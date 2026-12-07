@@ -8,7 +8,7 @@
 use eo_landmarks::vegetation::{Cover, Kind, Lithology, Plant, Site, Switches};
 use eo_render::props::GpuPropInstance;
 use eo_render::props_lib2::vegetation_models as vm;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Steeper than this the sand tone is a cliff, not a beach (degrees; a dry
@@ -185,6 +185,20 @@ pub fn naip_box(side: f64, scale: f64) -> (i64, i64) {
 /// green shares 0.3 and more).
 const WILD_PARK_OPEN: f32 = 0.6;
 const WILD_PARK_LUSH: f32 = 0.3;
+/// Minimum low-vegetation (grass) share in the NAIP box so pure bare concrete/gravel
+/// promenades (`n.bare >= 0.6, n.low < 0.35`) in formal civic plazas never read as wild
+/// annual grassland.
+const WILD_PARK_LOW_MIN: f32 = 0.35;
+/// Minimum terrain slope (degrees) for a lower-elevation park (below `WILD_HILL_REAL_M`)
+/// to be treated as unmanaged wild hillside rather than a manicured urban park or square.
+const WILD_PARK_SLOPE_DEG: f64 = 12.0;
+/// Real elevation (m) above which SF hill summits (Twin Peaks, Bernal Heights, Corona
+/// Heights, Mt. Davidson, Tank Hill, upper McLaren Park) are natural coastal grassland.
+const WILD_HILL_REAL_M: f64 = 105.0;
+/// Clearance margin (m) from hardscape (streets, sidewalks, kerbs, ramps, buildings, paved
+/// plazas, Ferry Building forecourt) for wild grass/meadow patch centers so ~1.1 m blade
+/// patches do not poke through adjacent concrete sidewalk slabs or plaza pavers.
+const GRASS_HARDSCAPE_MARGIN_M: f64 = 0.35;
 
 pub fn naip_shares_at(n: &eo_farshore::survey::naip::Naip, x: f64, z: f64, side: f64, slope_deg: f64) -> Option<eo_landmarks::vegetation::Naip> {
     let (lon, lat) = lon_lat(x, z);
@@ -281,17 +295,130 @@ pub const SERPENTINE_SHORE_M: f64 = eo_landmarks::flora::BLUFF_SHORE_M;
 /// maps' units) decides wherever it maps bedrock.
 pub const CITY_LITHOLOGY_SWITCH: &str = "--no-city-lithology";
 
+/// A paved plaza polygon (`ground == "paved"` in `sf-lots-parks.json.gz`), in game metres.
+struct PavedPoly {
+    ring: Vec<[f64; 2]>,
+    holes: Vec<Vec<[f64; 2]>>,
+    min: [f64; 2],
+    max: [f64; 2],
+}
+
+/// Oriented bounding box of the Ferry Building paved forecourt (Harry Bridges Plaza and
+/// side walks out to `ferry_building::FORECOURT_M`, in game metres).
+#[derive(Clone, Copy)]
+struct FerryForecourt {
+    o: [f64; 2],
+    u: [f64; 2],
+    n: [f64; 2],
+    u_min: f64,
+    u_max: f64,
+    v_min: f64,
+    v_max: f64,
+}
+
+impl FerryForecourt {
+    fn from_spec() -> Self {
+        let sp = eo_landmarks::ferry_building::spec();
+        let s = eo_data::groundscale::scale();
+        let sc = |p: [f64; 2]| [p[0] * s, p[1] * s];
+        let r = &sp.record;
+        let (nw, nb, sb, sw) = (sc(r.north_west), sc(r.north_bay), sc(r.south_bay), sc(r.south_west));
+        let len = (sw[0] - nw[0]).hypot(sw[1] - nw[1]);
+        let u = [(sw[0] - nw[0]) / len, (sw[1] - nw[1]) / len];
+        let mut n = [-u[1], u[0]];
+        if (nw[0] - nb[0]) * n[0] + (nw[1] - nb[1]) * n[1] < 0.0 {
+            n = [-n[0], -n[1]];
+        }
+        let local = |p: [f64; 2]| {
+            let (dx, dz) = (p[0] - nw[0], p[1] - nw[1]);
+            [dx * u[0] + dz * u[1], dx * n[0] + dz * n[1]]
+        };
+        let depth = -local(nb)[1].min(local(sb)[1]);
+        let length = local(sw)[0].max(local(sb)[0]);
+        let f = eo_landmarks::ferry_building::FORECOURT_M;
+        Self { o: nw, u, n, u_min: -f, u_max: length + f, v_min: -depth, v_max: f }
+    }
+
+    fn contains(&self, x: f64, z: f64) -> bool {
+        let (dx, dz) = (x - self.o[0], z - self.o[1]);
+        let lu = dx * self.u[0] + dz * self.u[1];
+        if lu < self.u_min || lu > self.u_max {
+            return false;
+        }
+        let lv = dx * self.n[0] + dz * self.n[1];
+        lv >= self.v_min && lv <= self.v_max
+    }
+}
+
+/// Grid-indexed hardscape plazas: every `ground == "paved"` area in `sf-lots-parks.json.gz`
+/// plus the Ferry Building forecourt. Ensures no wild grass blades or coastal scrub spawn
+/// on Embarcadero Plaza, Harry Bridges Plaza, Union Square, or any other paved plaza.
+struct PavedPlazas {
+    polys: Vec<PavedPoly>,
+    cells: HashMap<(i64, i64), Vec<u32>>,
+    ferry: FerryForecourt,
+}
+
+impl PavedPlazas {
+    const CELL: f64 = 64.0;
+
+    fn from_areas(greens: &[eo_landmarks::plaza::Area]) -> Self {
+        let mut polys = Vec::new();
+        let mut cells: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
+        for g in greens {
+            if g.ground != "paved" || g.polygon.len() < 3 {
+                continue;
+            }
+            let (mut mn, mut mx) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+            for p in &g.polygon {
+                mn[0] = mn[0].min(p[0]);
+                mn[1] = mn[1].min(p[1]);
+                mx[0] = mx[0].max(p[0]);
+                mx[1] = mx[1].max(p[1]);
+            }
+            let idx = polys.len() as u32;
+            for r in (mn[1] / Self::CELL).floor() as i64..=(mx[1] / Self::CELL).floor() as i64 {
+                for c in (mn[0] / Self::CELL).floor() as i64..=(mx[0] / Self::CELL).floor() as i64 {
+                    cells.entry((c, r)).or_default().push(idx);
+                }
+            }
+            polys.push(PavedPoly { ring: g.polygon.clone(), holes: g.holes.clone(), min: mn, max: mx });
+        }
+        Self { polys, cells, ferry: FerryForecourt::from_spec() }
+    }
+
+    fn contains(&self, x: f64, z: f64) -> bool {
+        if self.ferry.contains(x, z) {
+            return true;
+        }
+        let Some(list) = self.cells.get(&((x / Self::CELL).floor() as i64, (z / Self::CELL).floor() as i64)) else {
+            return false;
+        };
+        for &idx in list {
+            let p = &self.polys[idx as usize];
+            if x < p.min[0] || x > p.max[0] || z < p.min[1] || z > p.max[1] {
+                continue;
+            }
+            if eo_landmarks::waterfront::point_in_ring(&p.ring, x, z)
+                && !p.holes.iter().any(|h| h.len() >= 3 && eo_landmarks::waterfront::point_in_ring(h, x, z))
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 /// The Presidio's mapped park polygon: the largest park green holding
-/// `PRESIDIO_POINT` (None when the greens cannot be read).
-fn presidio_ring(repo_root: &std::path::Path) -> Option<Vec<[f64; 2]>> {
-    let (greens, _) = eo_landmarks::plaza::load_areas(repo_root).map_err(|e| eprintln!("vegetation: greens not read ({e:#})")).ok()?;
+/// `PRESIDIO_POINT` (None when not found).
+fn presidio_ring_from(greens: &[eo_landmarks::plaza::Area]) -> Option<Vec<[f64; 2]>> {
     let (px, pz) = game_xz(PRESIDIO_POINT.0, PRESIDIO_POINT.1);
     let area = |r: &[[f64; 2]]| (0..r.len()).map(|i| r[i][0] * r[(i + 1) % r.len()][1] - r[(i + 1) % r.len()][0] * r[i][1]).sum::<f64>().abs() / 2.0;
     greens
-        .into_iter()
+        .iter()
         .filter(|g| g.kind == "park" && g.polygon.len() >= 3 && eo_landmarks::waterfront::point_in_ring(&g.polygon, px, pz))
         .max_by(|a, b| area(&a.polygon).total_cmp(&area(&b.polygon)))
-        .map(|g| g.polygon)
+        .map(|g| g.polygon.clone())
 }
 
 /// The source footprint where a portal or an open approach replaces soil.
@@ -395,6 +522,8 @@ pub struct VegGround {
     presidio: (f64, f64, f64, f64),
     /// The Presidio's mapped park polygon (game metres), if the greens were read.
     presidio_ring: Option<Vec<[f64; 2]>>,
+    /// Grid-indexed paved plazas (`ground == "paved"`) and Ferry Building forecourt.
+    paved_plazas: PavedPlazas,
     baker_south_z: f64,
     serpentine: (f64, f64),
     /// The 128 m props tiles with land on them (the ones without a street tile plant vegetation only).
@@ -424,7 +553,12 @@ impl VegGround {
         if let Some(w) = water.clone() {
             eo_landmarks::vegetation::install_shore_distance(Box::new(move |x, z| w.field.signed_at(x, z).abs()));
         }
-        let presidio_ring = presidio_ring(repo_root);
+        let greens = eo_landmarks::plaza::load_areas(repo_root)
+            .map_err(|e| eprintln!("vegetation: greens not read ({e:#})"))
+            .map(|(g, _)| g)
+            .unwrap_or_default();
+        let presidio_ring = presidio_ring_from(&greens);
+        let paved_plazas = PavedPlazas::from_areas(&greens);
         if presidio_ring.is_none() {
             eprintln!("vegetation: the Presidio's park polygon not found in the greens; its coastal stands follow the mapped woods only");
         }
@@ -456,7 +590,7 @@ impl VegGround {
                 }
             }
         };
-        VegGround { park, grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles, farshore }
+        VegGround { park, grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, paved_plazas, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles, farshore }
     }
 
     /// Inside the Presidio: its mapped park polygon, or Baker Beach's strip.
@@ -607,12 +741,49 @@ impl VegGround {
         })
     }
 
-    /// (`--no-city-planting`) A mapped park's ground the image shows as cured or bare open
-    /// ground, not an irrigated lawn: in the summer image the annual grass has cured, so
-    /// a park lawn that is not green is unmown grassland (Bernal Heights, McLaren, the
-    /// hills' parks), which the parks' "grass" tone otherwise plants as a mown lawn.
-    fn wild_park(&self, x: f64, z: f64) -> bool {
-        self.city.is_some() && self.naip_at(x, z, eo_landmarks::vegetation::NAIP_TREE_BOX_M).is_some_and(|n| n.low + n.bare >= WILD_PARK_OPEN && n.lush < WILD_PARK_LUSH && n.green < WILD_PARK_LUSH)
+    /// True if `(x, z)` lies on hardscape (building footprint, street/sidewalk/kerb/ramp
+    /// paving, paved plaza polygon, Ferry Building forecourt, or park-blocked hardscape).
+    pub fn is_hardscape(&self, x: f64, z: f64) -> bool {
+        self.street.buildings.contains(x, z)
+            || self.street.paved_at(x, z).is_some()
+            || self.paved_plazas.contains(x, z)
+            || self.park.as_ref().is_some_and(|p| p.blocks_planting(x, z))
+    }
+
+    /// True if `(x, z)` lies on natural hills, coastal slopes, Presidio, Marin Headlands, or
+    /// explicitly mapped wild OSM cover (meadow/grassland/scrub/wood/duneScrub/dryGrass) —
+    /// NOT flat manicured urban civic squares, plazas, or downtown parks.
+    fn is_natural_hill_or_slope(&self, x: f64, z: f64, y: f64, slope_deg: f64) -> bool {
+        let wild_hill = y > eo_data::groundscale::lift_by(WILD_HILL_REAL_M, eo_data::groundscale::height_scale());
+        if wild_hill || slope_deg >= WILD_PARK_SLOPE_DEG || self.in_presidio(x, z) {
+            return true;
+        }
+        let sea = eo_water::SEA_LEVEL_Y;
+        if self.water.as_ref().is_some_and(|w| w.field.signed_at(x, z) > crate::ground_tone::FAR_LAND_SHORE_M && y > sea + crate::ground_tone::FAR_LAND_ABOVE_SEA_M) {
+            return true;
+        }
+        eo_landmarks::ground_cover::installed().is_some_and(|c| {
+            c.meadow_at(x, z) || matches!(c.tone_name_at(x, z), Some("understory" | "duneScrub" | "dryGrass"))
+        })
+    }
+
+    /// (`--no-city-planting`) A mapped park's ground the image shows as cured open grassland,
+    /// not an irrigated lawn or a gravel/concrete civic promenade: restricted to actual hills,
+    /// sloped hillsides, and the Presidio (Bernal Heights, McLaren, Twin Peaks, coastal bluffs)
+    /// so flat urban civic squares and plazas (Civic Center Plaza, Washington Square, Alamo
+    /// Square, etc.) stay manicured lawns.
+    fn wild_park(&self, x: f64, z: f64, y: f64, slope: f64) -> bool {
+        let wild_hill = y > eo_data::groundscale::lift_by(WILD_HILL_REAL_M, eo_data::groundscale::height_scale());
+        if !(wild_hill || slope >= WILD_PARK_SLOPE_DEG || self.in_presidio(x, z)) {
+            return false;
+        }
+        self.city.is_some()
+            && self.naip_at(x, z, eo_landmarks::vegetation::NAIP_TREE_BOX_M).is_some_and(|n| {
+                n.low >= WILD_PARK_LOW_MIN
+                    && n.low + n.bare >= WILD_PARK_OPEN
+                    && n.lush < WILD_PARK_LUSH
+                    && n.green < WILD_PARK_LUSH
+            })
     }
 
     /// The drawn ground's slope at (x, z) across one grid cell (degrees).
@@ -624,16 +795,28 @@ impl VegGround {
         Some((gx * gx + gz * gz).sqrt().atan().to_degrees())
     }
 
-    /// (`--no-city-grass`, Docs/HILLS-PLAN.md H6b) Whether (x, z) is the city's ground for
-    /// the annual grassland's canopy (`eo_landmarks::vegetation::MEADOW_ANNUAL`): the city
-    /// planting map is read (`--no-city-planting` off) and the point is outside the survey's
-    /// image box, whether or not the survey is read, so the Golden Gate keeps its own meadow.
+    /// (`--no-city-grass`, Docs/HILLS-PLAN.md H6b) Whether (x, z) is the city's natural hill
+    /// ground for the annual grassland's canopy (`eo_landmarks::vegetation::MEADOW_ANNUAL`):
+    /// the city planting map is read (`--no-city-planting` off), outside the Golden Gate
+    /// survey image box, off hardscape and tended urban lawns, and on actual natural hills,
+    /// unmanaged slopes, or explicitly mapped wild cover.
     fn city_grass_at(&self, x: f64, z: f64) -> bool {
         if self.city.is_none() || !eo_landmarks::vegetation::city_grass() {
             return false;
         }
         let (lon, lat) = lon_lat(x, z);
-        naip_pixel(lon, lat).is_none()
+        if naip_pixel(lon, lat).is_some() {
+            return false;
+        }
+        if self.is_hardscape(x, z) {
+            return false;
+        }
+        if eo_landmarks::ground_cover::installed().is_some_and(|c| c.tended_lawn_at(x, z)) {
+            return false;
+        }
+        let Some(y) = self.ground_y(x, z) else { return false };
+        let slope = self.site_slope_deg(x, z).unwrap_or(0.0);
+        self.is_natural_hill_or_slope(x, z, y, slope)
     }
 
     /// The round-3 planting context for `plant_coarse_with` / `plant_fine_with`.
@@ -729,7 +912,7 @@ impl VegGround {
         if !far && s > -1.5 {
             return None; // the water, the shore line itself
         }
-        if self.street.buildings.contains(x, z) || self.street.paved_at(x, z).is_some() || self.park.as_ref().is_some_and(|p| p.blocks_planting(x,z)) {
+        if self.is_hardscape(x, z) {
             return None;
         }
         // Keep grass and scrub off concrete retaining skirts / tilted road-cut aprons
@@ -766,7 +949,7 @@ impl VegGround {
             // Wild SF hill summits above 105 m real elevation (Twin Peaks, Bernal Heights,
             // Corona Heights, Mt. Davidson, Glen Canyon ridge, Tank Hill, McLaren Park)
             // are natural coastal grassland rather than irrigated mown lawns.
-            let wild_hill = y > eo_data::groundscale::lift_by(105.0, eo_data::groundscale::height_scale());
+            let wild_hill = y > eo_data::groundscale::lift_by(WILD_HILL_REAL_M, eo_data::groundscale::height_scale());
             match green {
                 Some(("wildGrass" | "dryGrass", _, _, _)) if class == 10 && canopy.is_some_and(|s| s.canopy > 0.62) => Some(Cover::WoodGreen),
                 Some((name, tc, meadow, tended_lawn)) => match name {
@@ -779,7 +962,7 @@ impl VegGround {
                     "grass" if self.in_presidio(x, z) && (class == 20 || class == 90) => Some(Cover::Scrub),
                     "grass" if mown && tended_lawn && !meadow && !self.in_presidio(x, z) => Some(Cover::Lawn),
                     "grass" if slope > 18.0 || (self.in_presidio(x, z) && class == 60) => Some(Cover::WildGrass),
-                    "grass" if self.wild_park(x, z) => Some(Cover::WildGrass),
+                    "grass" if self.wild_park(x, z, y, slope) => Some(Cover::WildGrass),
                     "grass" => Some(Cover::Lawn),
                     "understory" if tc == 1 => Some(Cover::WoodGreen),
                     "understory" => Some(Cover::Scrub),
@@ -791,16 +974,28 @@ impl VegGround {
                 },
                 None => {
                     let presidio = self.in_presidio(x, z);
+                    // Outside mapped parks and the Presidio, only natural hills and slopes
+                    // carry wild grassland/scrub from raw 10 m WorldCover so flat downtown
+                    // waterfront strips, plaza edges, and urban courtyards stay clean.
+                    let natural = presidio || wild_hill || slope >= WILD_PARK_SLOPE_DEG;
                     match class {
                         10 if presidio => Some(Cover::Wood),
-                        20 | 90 => Some(Cover::Scrub),
-                        30 | 100 => Some(Cover::WildGrass),
-                        60 => Some(Cover::Bare),
+                        20 | 90 if natural => Some(Cover::Scrub),
+                        30 | 100 if natural => Some(Cover::WildGrass),
+                        60 if natural => Some(Cover::Bare),
                         _ => None,
                     }
                 }
             }
         };
+        // Keep wild grass/meadow/scrub patch centers slightly clear of hardscape edges so
+        // ~1.1 m blade patches do not poke through adjacent concrete sidewalk slabs or pavers.
+        if matches!(cover, Some(Cover::WildGrass | Cover::Scrub | Cover::TallScrub | Cover::DuneScrub | Cover::Bare)) {
+            let m = GRASS_HARDSCAPE_MARGIN_M;
+            if [(m, 0.0), (-m, 0.0), (0.0, m), (0.0, -m)].into_iter().any(|(dx, dz)| self.is_hardscape(x + dx, z + dz)) {
+                return None;
+            }
+        }
         let l = (gx * gx + 1.0 + gz * gz).sqrt();
         let normal = [-gx / l, 1.0 / l, -gz / l];
         let r = 12.0;
@@ -987,5 +1182,36 @@ mod tests {
         // past the diagonal the upper triangle (with (15, 15)) answers.
         assert!((g.height(14.0, 14.0).unwrap() - 1.0).abs() < 1e-9);
         assert_eq!(g.height(-1.0, 5.0), None);
+    }
+
+    #[test]
+    fn paved_plazas_exclude_paved_areas_holes_and_ferry_forecourt() {
+        let areas = vec![
+            eo_landmarks::plaza::Area {
+                id: "osm-green-test-plaza".into(),
+                kind: "park".into(),
+                ground: "paved".into(),
+                surface: "paving_stones".into(),
+                polygon: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+                holes: vec![vec![[40.0, 40.0], [60.0, 40.0], [60.0, 60.0], [40.0, 60.0]]],
+            },
+            eo_landmarks::plaza::Area {
+                id: "osm-green-test-lawn".into(),
+                kind: "park".into(),
+                ground: "vegetated".into(),
+                surface: String::new(),
+                polygon: vec![[200.0, 0.0], [300.0, 0.0], [300.0, 100.0], [200.0, 100.0]],
+                holes: vec![],
+            },
+        ];
+        let plazas = PavedPlazas::from_areas(&areas);
+        assert!(plazas.contains(10.0, 10.0), "inside paved plaza");
+        assert!(!plazas.contains(50.0, 50.0), "inside unpaved hole of paved plaza");
+        assert!(!plazas.contains(250.0, 50.0), "vegetated park is not a paved plaza");
+        // Ferry Building forecourt point (just in front of the plaza facade).
+        let f = &plazas.ferry;
+        let fx = f.o[0] + f.u[0] * 20.0 + f.n[0] * 10.0;
+        let fz = f.o[1] + f.u[1] * 20.0 + f.n[1] * 10.0;
+        assert!(plazas.contains(fx, fz), "Ferry Building forecourt is excluded as hardscape");
     }
 }
