@@ -59,6 +59,7 @@ pub mod lit_fog; // the lit fog hook (lighting)
 pub mod look;
 pub mod occlusion; // occlusion
 pub mod pace;
+pub mod split_finish; // (`--split-finish`, opt-in) a frame's command buffers finished on worker threads
 pub mod people_hero; // (`--npc-hero`, `--player-dna`) the near-field hero people: skin, subsurface, eyes, hair, morphs, live poses
 pub mod people_hero_probe; // (`--npc-hero`) the hero's local street reflection and SH9 bounce probe
 pub mod people_strands; // (`--player-dna`) the digital humans' strand hair and its deep opacity map
@@ -861,6 +862,9 @@ pub struct Renderer {
     pub light_shadow: light_shadow::LightShadowGpu,
     pub lit_fog: lit_fog::LitFogGpu,
     lighting_ts: lighting::LightingTimer,
+    /// (empty unless `--split-finish`) the workers that finish an armed
+    /// frame's parts (split_finish.rs, `attach_split_finish`).
+    split_finish: std::sync::OnceLock<split_finish::FinishPool>,
     /// (`--rt-gi`, `--rt-reflect`, `--rt-shadows`) the traced scene (rt_scene.rs), the
     /// G-buffer and composite (rt_composite.rs), the ray-traced diffuse light
     /// (rt_gi.rs), reflections (rt_reflect.rs) and primary sun shadows (rt_shadow.rs),
@@ -2056,6 +2060,7 @@ impl Renderer {
             light_shadow: light_shadow::LightShadowGpu::new(d),
             lit_fog: lit_fog::LitFogGpu::new(d),
             lighting_ts: Default::default(),
+            split_finish: std::sync::OnceLock::new(),
             structures: std::sync::OnceLock::new(),
             rt_scene,
             rt_composite,
@@ -3573,6 +3578,36 @@ impl Renderer {
         }
     }
 
+    /// Finish armed frames' parts on worker threads (split_finish.rs; once, the
+    /// pool stays). Off (the default; `--split-finish` turns it on): every frame one command buffer.
+    pub fn attach_split_finish(&self, device: &wgpu::Device) {
+        let _ = self.split_finish.get_or_init(|| split_finish::FinishPool::new(device, split_finish::WORKERS));
+    }
+
+    /// Cut the next `encode` into parts the pool's workers finish (nothing
+    /// without a pool). The frame's encoder then goes to `finish_frame`.
+    pub fn arm_split_finish(&self) {
+        if let Some(p) = self.split_finish.get() {
+            p.arm();
+        }
+    }
+
+    /// The frame's command buffers in their order: the armed frame's parts,
+    /// then `enc` (what the caller recorded after `encode` goes in it) finished.
+    pub fn finish_frame(&self, enc: wgpu::CommandEncoder) -> Vec<wgpu::CommandBuffer> {
+        match self.split_finish.get() {
+            Some(p) => p.take(enc),
+            None => vec![enc.finish()],
+        }
+    }
+
+    /// (split finish) at a pass boundary of an armed frame: what `enc` holds to a worker.
+    fn cut_frame(&self, enc: &mut wgpu::CommandEncoder) {
+        if let Some(p) = self.split_finish.get().filter(|p| p.armed()) {
+            p.cut(enc);
+        }
+    }
+
     /// Record one frame: LOD + cull pass, then one render pass with one
     /// indirect multi-draw per pipeline (opaque, then transparent).
     /// `resolve` is the MSAA resolve target when sample_count > 1; `ids` the
@@ -3661,6 +3696,7 @@ impl Renderer {
         self.look.encode_sky_lights(enc, self.agents.get(), self.props.get(), ts);
         // lamp and headlight shadow maps from this frame's lights, before the city samples them (lighting).
         self.light_shadow.encode(enc, self, lts);
+        self.cut_frame(enc); // (split finish) the culls, shadows, probes and lights finish on a worker
         let output = resolve.unwrap_or(color);
         let out_size = (output.texture().width(), output.texture().height());
         let allow_scale = !self.debug_ids
@@ -4079,6 +4115,7 @@ impl Renderer {
             a.encode_contact(enc, &self.look, &hdr, active_depth); // (`--car-contact`) the street round the cars, before the water and the occlusion pass
             a.encode_hero_ssss(enc, &self.look, &hdr, active_depth); // (`--npc-hero`) the heroes' separable subsurface blur
         }
+        self.cut_frame(enc); // (split finish) the city passes finish on a worker
         // the FFT (+ the plain patch cull), the frame copy and the water
         // pass, the city's and the agents' glass drawn over it in the same pass.
         if let Some(w) = water {
@@ -4146,6 +4183,7 @@ impl Renderer {
                 p.draw_wires(enc, color, resolve, active_depth, &self.look); // the overhead wires, a timed pass of their own
             }
         }
+        self.cut_frame(enc); // (split finish) the water and the wires finish on a worker
         self.look.encode_ao(enc, active_depth, &hdr, ts); // surfaces
         if let (Some(c), Some((scene, _, _))) = (&self.rt_contact, &rt) {
             c.encode(enc, scene, &self.look, active_depth); // (`--rt-contact`) the traced near field into the occlusion target
