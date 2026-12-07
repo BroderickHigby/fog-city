@@ -1,0 +1,730 @@
+{
+  "version": "station-heroes-v1",
+  "generator": "scripts/blender-subway/build_station_heroes.py",
+  "atlasGenerator": "scripts/blender-subway/build_station_hero_atlases.py",
+  "blenderVersion": "5.3.0",
+  "cc0Sources": [
+    {
+      "key": "metal_brushed",
+      "source": "ambientcg",
+      "id": "Metal009",
+      "licence": "CC0-1.0",
+      "page": "https://ambientcg.com/view?id=Metal009",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 9536319,
+          "sha256": "3f6c8c6ca8289db1f14d0cb35c7c98e303b614328e56d7cb1fceb02c81e2a743"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/ambientcg/Metal009/x/Metal009_4K-JPG_Roughness.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 7257558,
+          "sha256": "2abdd853150082b153fddca838cc91b0460ebe02f2abbcca744d15e1f748f389"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 20580492,
+          "sha256": "61bfbe2ee019745ffb2117d64a2c864398505b3d66ec188e7a2564c64f9695f9"
+        }
+      ]
+    },
+    {
+      "key": "metal_painted",
+      "source": "polyhaven",
+      "id": "blue_metal_plate",
+      "licence": "CC0-1.0",
+      "page": "https://polyhaven.com/a/blue_metal_plate",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/polyhaven/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 5753951,
+          "sha256": "297bf7902e3b808bfa75629066cd7010a54e0c5c8f8389e1c2cf3b61444d8e76"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/polyhaven/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 6396167,
+          "sha256": "558570872361d2ac1605e46a4c1e604153a25fbb11d4b72d8a0ddce27f0b8502"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/polyhaven/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 4223201,
+          "sha256": "8fc214ed6506e46ed797bd1bd9ec4a3640697a0f0aa91de25185085f2b899777"
+        }
+      ]
+    },
+    {
+      "key": "metal_shutter",
+      "source": "polyhaven",
+      "id": "painted_metal_shutter",
+      "licence": "CC0-1.0",
+      "page": "https://polyhaven.com/a/painted_metal_shutter",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/polyhaven/painted_metal_shutter/painted_metal_shutter_diff_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 9072625,
+          "sha256": "76ef4c5dc63b0e13fd91c35601cfedbbb78af992704098559c296160f4a8a785"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/polyhaven/painted_metal_shutter/painted_metal_shutter_arm_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 10095668,
+          "sha256": "188022ea9ccabbac2ff47597f4546cc0bcb14969a60e7a2732c6d8cee7bec767"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/polyhaven/painted_metal_shutter/painted_metal_shutter_nor_gl_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 12037178,
+          "sha256": "9dc8aa8263fa1ee37d94459baed40cb75691b780979f2d4c251f11cd6b6bc39c"
+        }
+      ]
+    },
+    {
+      "key": "rubber_grain",
+      "source": "polyhaven",
+      "id": "asphalt_04",
+      "licence": "CC0-1.0",
+      "page": "https://polyhaven.com/a/asphalt_04",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/polyhaven/asphalt_04/asphalt_04_diff_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 17095862,
+          "sha256": "8bdcf7db4ca716160802c32d548e0c342d11ea50eeea97791fde9cb957cc8616"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/polyhaven/asphalt_04/asphalt_04_arm_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 11844679,
+          "sha256": "73b7ce11fdb758b9ce57b31623dc9b1d0b0c2e26ffd79f2631e86c0a412be1db"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/polyhaven/asphalt_04/asphalt_04_nor_gl_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 18878597,
+          "sha256": "5ff28cbd81475580706f4fdba64a4656c0ddec697411f575ee1dfcb888714add"
+        }
+      ]
+    }
+  ],
+  "assets": {
+    "clipper_tvm_hero": {
+      "path": "public/assets/stations/heroes/clipper_tvm_hero.glb",
+      "url": "/assets/stations/heroes/clipper_tvm_hero.glb",
+      "slot": "concourse_clipper_tvm",
+      "pivotAnchor": "bottom_center_front_plus_z",
+      "sha256": "3f8f05a5e1e9a1eb86e3717a9349b9fafcb4bdcadd5009161ab1959b57eb0221",
+      "bytes": 1214164,
+      "triangles": 6564,
+      "dimensionsM": [
+        0.88,
+        1.88,
+        0.713
+      ],
+      "boundsM": {
+        "min": [
+          -0.438,
+          0,
+          -0.316
+        ],
+        "max": [
+          0.442,
+          1.88,
+          0.397
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "tvm_graphics_emit",
+        "tvm_graphics_matte",
+        "tvm_screen",
+        "clear_glass",
+        "led_green_bar",
+        "led_task_white",
+        "smoked_glass"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 18977
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 267423
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 223440
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 108513
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 17466
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 30324
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 127401
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "elevator_cab_hero": {
+      "path": "public/assets/stations/heroes/elevator_cab_hero.glb",
+      "url": "/assets/stations/heroes/elevator_cab_hero.glb",
+      "slot": "moving_elevator_cab",
+      "pivotAnchor": "floor_center_doors_plus_z",
+      "sha256": "ef160972bf426f32735a42afde17af93aae00ed9a6e96d802a660754a3d63358",
+      "bytes": 1365132,
+      "triangles": 11574,
+      "dimensionsM": [
+        2.308,
+        3.305,
+        1.637
+      ],
+      "boundsM": {
+        "min": [
+          -1.154,
+          -0.105,
+          -0.822
+        ],
+        "max": [
+          1.154,
+          3.2,
+          0.815
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "elevator_emit",
+        "elevator_floor",
+        "elevator_ui",
+        "clear_glass",
+        "led_button_emerg",
+        "led_button_halo",
+        "led_warm_downlight",
+        "smoked_dome"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 21108
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 229890
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 218169
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 49701
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 26380
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 11228
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 22893
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 24946
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 116552
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 30741
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "elevator_door_left_hero": {
+      "path": "public/assets/stations/heroes/elevator_door_left_hero.glb",
+      "url": "/assets/stations/heroes/elevator_door_left_hero.glb",
+      "slot": "moving_elevator_door_left",
+      "pivotAnchor": "bottom_center_face_plus_z",
+      "sha256": "d367b481680284b5f456b1f0c69b71796e6c677ca346d600a3b56fecb5d92b0b",
+      "bytes": 331848,
+      "triangles": 1076,
+      "dimensionsM": [
+        0.5485,
+        2.1894,
+        0.044
+      ],
+      "boundsM": {
+        "min": [
+          -0.275,
+          0,
+          -0.022
+        ],
+        "max": [
+          0.2735,
+          2.1894,
+          0.022
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "smoked_glass"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 22384
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 106249
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 130731
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "elevator_door_right_hero": {
+      "path": "public/assets/stations/heroes/elevator_door_right_hero.glb",
+      "url": "/assets/stations/heroes/elevator_door_right_hero.glb",
+      "slot": "moving_elevator_door_right",
+      "pivotAnchor": "bottom_center_face_plus_z",
+      "sha256": "c51a0f8f7e27ad99130c478e4fca6b229b3a795406062a9c65f4d40967c79e19",
+      "bytes": 328544,
+      "triangles": 1076,
+      "dimensionsM": [
+        0.5485,
+        2.1894,
+        0.044
+      ],
+      "boundsM": {
+        "min": [
+          -0.2735,
+          0,
+          -0.022
+        ],
+        "max": [
+          0.275,
+          2.1894,
+          0.022
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "smoked_glass"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 22300
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 106173
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 127584
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "elevator_landing_portal_hero": {
+      "path": "public/assets/stations/heroes/elevator_landing_portal_hero.glb",
+      "url": "/assets/stations/heroes/elevator_landing_portal_hero.glb",
+      "slot": "elevator_landing_portal",
+      "pivotAnchor": "floor_center_face_plus_z",
+      "sha256": "9ff46ade67fb8c47c3ab2ebad52a26c94f563d4e53317f9f7d838b52da58ac08",
+      "bytes": 594376,
+      "triangles": 1398,
+      "dimensionsM": [
+        2.372,
+        2.325,
+        0.225
+      ],
+      "boundsM": {
+        "min": [
+          -1.186,
+          0,
+          -0.01
+        ],
+        "max": [
+          1.186,
+          2.325,
+          0.215
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "elevator_emit",
+        "elevator_ui",
+        "led_button_halo",
+        "led_cyan_glow"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 28827
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 114898
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 130000
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 49701
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 24946
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 116552
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 30741
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "elevator_shaft_mechanics_hero": {
+      "path": "public/assets/stations/heroes/elevator_shaft_mechanics_hero.glb",
+      "url": "/assets/stations/heroes/elevator_shaft_mechanics_hero.glb",
+      "slot": "elevator_shaft_mechanics",
+      "pivotAnchor": "shaft_floor_center_doors_plus_z",
+      "sha256": "00a392cbac3118d8e9490dd1948d5ba21677a6f4107d8307a7385c8d70bf3ae8",
+      "bytes": 1112332,
+      "triangles": 10208,
+      "dimensionsM": [
+        3.49,
+        5.2,
+        2.6773
+      ],
+      "boundsM": {
+        "min": [
+          -1.745,
+          0,
+          -1.695
+        ],
+        "max": [
+          1.745,
+          5.2,
+          0.9823
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 43933
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 235874
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 271642
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    }
+  }
+}

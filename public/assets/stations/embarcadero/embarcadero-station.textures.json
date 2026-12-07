@@ -648,27 +648,6 @@
    },
    "normal": 1.0
   },
-  "tvm_navy": {
-   "set": "Metal009",
-   "repeat_m": 0.8,
-   "albedo": [
-    0.045,
-    0.095,
-    0.195
-   ],
-   "flatten": 0.35,
-   "saturation": 0.75,
-   "tile_tone": null,
-   "tile_shift": null,
-   "joints": null,
-   "roughness": {
-    "base": 0.14,
-    "gain": 0.5
-   },
-   "normal": 0.35,
-   "metalness": 0.42,
-   "ao": 0.65
-  },
   "warning": {
    "set": "TactilePaving003",
    "repeat_m": 1.8,

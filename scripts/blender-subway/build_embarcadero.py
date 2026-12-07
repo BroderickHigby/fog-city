@@ -993,7 +993,7 @@ M = {
     "esc_step_moving": material("esc_step_moving", maps=METAL_4K, scale=0.55, albedo=(0.24, 0.25, 0.27), metal=0.78, flatten=0.30, sat=0.10, rough_remap=(0.14, 0.56), normal_strength=0.65, ao_strength=0.72),
     "esc_step_yellow_moving": material("esc_step_yellow_moving", base=(0.88, 0.62, 0.04), rough=0.46, spec=0.35),
     # Deep BART/Clipper dark-navy brushed steel cabinet casing for Ticket Vending Machines
-    "tvm_navy": material("tvm_navy", maps=METAL_4K, scale=0.80, albedo=(0.045, 0.095, 0.195), metal=0.42, flatten=0.35, sat=0.75, rough_remap=(0.14, 0.50), normal_strength=0.35, ao_strength=0.65),
+    # `tvm_navy` removed: Clipper TVMs are now standalone `F_UV0_MAPS` hero GLBs (`clipper_tvm_hero.glb`).
     # Next-Gen clear polycarbonate faregate swing barriers (legacy alias kept unused on new faregates)
     "flap": material("flap", base=(0.74, 0.84, 0.86), rough=0.06, glass=0.78, spec=0.90),
     "arrow_go": material("arrow_go", base=(0.05, 0.62, 0.22), rough=0.35, emission=((0.10, 1.0, 0.32), 5.5)),
@@ -1027,7 +1027,8 @@ SIGN_UV_MAT_NAMES = [
     *(f"poster{i}" for i in range(8)),
     "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_dir_ew", "sign_exit_market",
     "sign_led_bart", "sign_led_muni", "sign_emergency",
-    "sign_tvm_ui", "sign_agent_booth", "sign_booth_monitor",
+    # `sign_tvm_ui` replaced by standalone `clipper_tvm_hero.glb` (`F_UV0_MAPS` UV0 screen atlas).
+    "sign_agent_booth", "sign_booth_monitor",
 ]
 POSTER_MATS = [M[f"poster{i}"] for i in range(8)]
 if args.texture_spec:
@@ -1990,14 +1991,10 @@ for core in L.get("lift_cores", []):
         doored = k == door_face
         t0, t1 = length / 2 - dw / 2, length / 2 + dw / 2
         if not doored:
-            for frac in (0.25, 0.75):
-                gp = at(length * frac)
-                B.chamfer_box(M["steel"], (gp[0] - n.x * 0.22, gp[1] - n.y * 0.22), (d.x, d.y), (n.x, n.y), 0.045, 0.045, y0, y1, bevel=0.008)
-            if k == ((door_face + 2) % 4 if door_face is not None else 2):
-                for frac in (0.18, 0.82):
-                    gp = at(length * frac)
-                    B.box(TUBE_MATS[0], (gp[0] - n.x * 0.26, gp[1] - n.y * 0.26), (d.x, d.y), (n.x, n.y), 0.055, 0.02, y0 + 0.4, y1 - 0.3)
-                B.box(M["trackwall"], (mid[0] - n.x * 0.30, mid[1] - n.y * 0.30), (d.x, d.y), (n.x, n.y), length / 2 - 0.18, 0.03, y0, y1)
+            # Open panoramic hoistway shaft: machined T-rails, stacked counterweight, braided hoist ropes,
+            # and X-shaped glass spider clamps are provided by `elevator_shaft_mechanics_hero.glb` while
+            # keeping the cab's panoramic rear observation window wide open into the Muni Atrium!
+            pass
         def glass_panel(ta, tb, ya, yb, mat, n_off=0.0, half_t=0.008, tag="panel"):
             if tb <= ta + 0.01 or yb <= ya + 0.01:
                 return
@@ -2055,34 +2052,16 @@ for core in L.get("lift_cores", []):
                     B.chamfer_box(M["steel"], (mid[0] + n.x * 0.038, mid[1] + n.y * 0.038), (d.x, d.y), (n.x, n.y), length / 2, 0.024, ys_f - 0.42, ys_f + 0.08, bevel=0.008, top_bevel=0.008, bot_bevel=0.008)
                     B.box(M["dark_panel"], (mid[0] + n.x * 0.056, mid[1] + n.y * 0.056), (d.x, d.y), (n.x, n.y), length / 2 - 0.06, 0.005, ys_f - 0.40, ys_f - 0.37)
                     B.box(M["dark_panel"], (mid[0] + n.x * 0.056, mid[1] + n.y * 0.056), (d.x, d.y), (n.x, n.y), length / 2 - 0.06, 0.005, ys_f + 0.04, ys_f + 0.065)
-        # Each doorway's chamfered stainless portal frame (clear behind outer landing doors) + detailed hall call
-        # button station + digital floor position indicator + framed illuminated header
+        # Framed illuminated 4:1 UV0 wayfinding header positioned cleanly ABOVE `elevator_landing_portal_hero`'s
+        # brushed stainless header canopy (`dy + dh + 0.195 m`); jambs, grooved floor sill, overhead amber dot-matrix
+        # floor indicator, and ADA call plates are provided by `elevator_landing_portal_hero` & `elevator_call_plate_hero`.
         if doored:
             for dy in door_ys:
-                for t in (t0 - 0.065, t1 + 0.065):
-                    q = (at(t)[0] + n.x * 0.044, at(t)[1] + n.y * 0.044)
-                    B.chamfer_box(M["steel"], q, (d.x, d.y), (n.x, n.y), 0.065, 0.014, dy, dy + dh + 0.14, bevel=0.006)
                 c = at(length / 2)
-                B.chamfer_box(M["steel"], (c[0] + n.x * 0.044, c[1] + n.y * 0.044), (d.x, d.y), (n.x, n.y), dw / 2 + 0.13, 0.014, dy + dh, dy + dh + 0.14, bevel=0.006, top_bevel=0.005)
-                # Digital floor-position indicator transom bar centered above doorway (at n_off=0.056, clear behind doors!)
-                B.box(M["dark_glass"], (c[0] + n.x * 0.057, c[1] + n.y * 0.057), (d.x, d.y), (n.x, n.y), 0.24, 0.005, dy + dh + 0.028, dy + dh + 0.112)
-                for p_idx, pu_off in enumerate((-0.14, -0.05, 0.05, 0.14)):
-                    pq = at(length / 2 + pu_off)
-                    p_mat = M["ui_amber"] if p_idx in (0, 3) else M["ui_cyan"]
-                    B.box(p_mat, (pq[0] + n.x * 0.061, pq[1] + n.y * 0.061), (d.x, d.y), (n.x, n.y), 0.022, 0.003, dy + dh + 0.052, dy + dh + 0.088)
-                # Framed illuminated 4:1 UV0 wayfinding header over each elevator doorway (above door track)
                 eh_w, eh_h = 1.44, 0.36
-                B.chamfer_box(M["steel"], (c[0] + n.x * 0.074, c[1] + n.y * 0.074), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.032, 0.034, dy + dh + 0.15, dy + dh + 0.15 + eh_h + 0.044, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
-                B.box(M["dark_panel"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.012, 0.032, dy + dh + 0.165, dy + dh + 0.165 + eh_h + 0.014)
-                add_uv_panel(M["sign_dir_ew"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (n.x, n.y), dy + dh + 0.172, dy + dh + 0.172 + eh_h, eh_w, off=0.036)
-                # Detailed brushed stainless hall call station outside retracted landing door pocket (t0 - 0.72)
-                q = at(t0 - 0.72)
-                B.chamfer_box(M["steel"], (q[0] + n.x * 0.042, q[1] + n.y * 0.042), (d.x, d.y), (n.x, n.y), 0.082, 0.016, dy + 0.92, dy + 1.30, bevel=0.006, top_bevel=0.005, bot_bevel=0.005)
-                B.box(M["dark_glass"], (q[0] + n.x * 0.058, q[1] + n.y * 0.058), (d.x, d.y), (n.x, n.y), 0.044, 0.005, dy + 1.00, dy + 1.24)
-                # Twin illuminated UP / DOWN hall call buttons with brushed bezels
-                B.box(M["indicator"], (q[0] + n.x * 0.064, q[1] + n.y * 0.064), (d.x, d.y), (n.x, n.y), 0.018, 0.004, dy + 1.14, dy + 1.185)
-                B.box(M["ui_amber"], (q[0] + n.x * 0.064, q[1] + n.y * 0.064), (d.x, d.y), (n.x, n.y), 0.018, 0.004, dy + 1.055, dy + 1.100)
-                B.box(M["dark_panel"], (q[0] + n.x * 0.058, q[1] + n.y * 0.058), (d.x, d.y), (n.x, n.y), 0.050, 0.004, dy + 0.945, dy + 0.985)
+                B.chamfer_box(M["steel"], (c[0] + n.x * 0.074, c[1] + n.y * 0.074), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.032, 0.034, dy + dh + 0.22, dy + dh + 0.22 + eh_h + 0.044, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
+                B.box(M["dark_panel"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.012, 0.032, dy + dh + 0.235, dy + dh + 0.235 + eh_h + 0.014)
+                add_uv_panel(M["sign_dir_ew"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (n.x, n.y), dy + dh + 0.242, dy + dh + 0.242 + eh_h, eh_w, off=0.036)
         # Chamfered illuminated 4:1 UV0 direction sign band over each platform on all non-doored faces
         for l in levels:
             if levels[l]["trackbed_y"] is None:
@@ -3628,39 +3607,14 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
         # Slim rear interior telemetry/electrical breaker cabinet mounted flush on back wall (leaves > 1.2 m open floor!)
         B.chamfer_box(M["steel"], bpt(in_side - 0.36, -in_fwd + 0.065), side_ax, fwd, 0.24, 0.065, y_conc + 0.98, y_conc + 1.66, bevel=0.008)
 
-    # 4) Authentic Clipper / BART Ticket Vending Machines (`tvms`, 1:1 human scale 1.84 m tall on UNPAID side)
+    # 4) Floor contact-AO tessellation under each Clipper / BART Ticket Vending Machine (`tvms`).
+    #    The full hyper-realistic 3D machines are instanced cleanly from `public/assets/stations/heroes/clipper_tvm_hero.glb`
+    #    (`station_heroes.rs`) so their deep recessed screen, keypad & dispenser hoppers stay 100% hollow with zero clipping!
     for tvm in fl_line.get("tvms", []):
         tc = tuple(tvm["center"])
-        fd = tvm["front_dir"]
-        fl_d = math.hypot(fd[0], fd[1])
-        fwd = (fd[0] / fl_d, fd[1] / fl_d)
-        side_ax = (fwd[1], -fwd[0])
         tw = float(tvm.get("width", 0.86))
         td = float(tvm.get("depth", 0.62))
-        hw_t, hd_t = tw * 0.5, td * 0.5
-        add_contact(tc[0], tc[1], y_conc, hw_t + 0.35, hd_t + 0.35, tight=True)
-        # Dark rubber floor toe-kick plinth (0.00..0.08 m)
-        B.chamfer_box(M["rubber"], tc, side_ax, fwd, hw_t - 0.03, hd_t - 0.03, y_conc, y_conc + 0.08, bevel=0.012)
-        # Sleek beveled BART/Clipper dark-navy & brushed stainless main cabinet body (0.08..1.78 m)
-        B.chamfer_box(M["tvm_navy"], tc, side_ax, fwd, hw_t, hd_t, y_conc + 0.08, y_conc + 1.78, bevel=0.016)
-        # Brushed stainless side trim rails framing the front panel
-        for sgn_s in (-1.0, 1.0):
-            tr_p = (tc[0] + side_ax[0] * sgn_s * (hw_t - 0.015) + fwd[0] * (hd_t - 0.004),
-                    tc[1] + side_ax[1] * sgn_s * (hw_t - 0.015) + fwd[1] * (hd_t - 0.004))
-            B.chamfer_box(M["steel"], tr_p, side_ax, fwd, 0.016, 0.011, y_conc + 0.08, y_conc + 1.78, bevel=0.004)
-        # Slim overhanging top canopy hood/lip (1.78..1.84 m -> exact 1.84 m total height!)
-        can_c = (tc[0] + fwd[0] * 0.020, tc[1] + fwd[1] * 0.020)
-        B.chamfer_box(M["dark_panel"], can_c, side_ax, fwd, hw_t + 0.016, hd_t + 0.024, y_conc + 1.78, y_conc + 1.84, bevel=0.012, top_bevel=0.008, bot_bevel=0.006)
-        # Subtle recessed lower cash/card dispenser tray lip at y + 0.44 m
-        lip_c = (tc[0] + fwd[0] * (hd_t + 0.012), tc[1] + fwd[1] * (hd_t + 0.012))
-        B.chamfer_box(M["steel"], lip_c, side_ax, fwd, hw_t * 0.52, 0.016, y_conc + 0.43, y_conc + 0.455, bevel=0.005)
-        # Clean front planar UV0 panel mapped to `sign_tvm_ui` (exact 1:2 portrait matching 1024x2048!)
-        panel_w = min(tw - 0.06, 0.80)
-        panel_h = min(1.66, panel_w * 2.0)
-        panel_w = panel_h * 0.5  # lock exact 1:2 portrait aspect ratio
-        py0 = y_conc + 0.09 + max(0.0, (1.68 - panel_h) * 0.5)
-        front_c = (tc[0] + fwd[0] * hd_t, tc[1] + fwd[1] * hd_t)
-        add_uv_panel(M["sign_tvm_ui"], front_c, fwd, py0, py0 + panel_h, panel_w, off=0.006)
+        add_contact(tc[0], tc[1], y_conc, tw * 0.5 + 0.35, td * 0.5 + 0.35, tight=True)
 
 # --------------------------------------------------------------- platform furniture
 BENCHES = []  # (centre, u, v, floor y): for the seated people

@@ -21,6 +21,7 @@ mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
 mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
 mod station_modular; // Embarcadero & reusable modular station F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
+mod station_heroes; // Hyper-realistic individual Clipper TVM & animated Elevator F_UV0_MAPS hero GLBs (`--uv0-maps`)
 mod subway_life; // Embarcadero commuters, ticketed faregate physics, TVM/booth prompts (`--subway`)
 mod park_aaa_assets;
 mod ggb_heroes; // Golden Gate Bridge F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
@@ -2213,6 +2214,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // below after terrain detail relief is installed (`--no-uv0-maps` skips loading and keeps UV0_MAPS off).
     let mut hero_uv0 = models::HeroUv0Registry::new();
     let mut station_modular_idx: Option<usize> = None;
+    let mut station_heroes_idx: Option<usize> = None;
     let mut ggb_heroes_idx: Option<usize> = None;
     let mut city_heroes_idx: Option<usize> = None;
     if uv0_maps_enabled() && kit_lib.is_some() {
@@ -2220,6 +2222,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             let loaded = station_modular::StationModularAssets::load(&paths.repo_root, &mut authored.materials);
             if !loaded.is_empty() {
                 station_modular_idx = Some(hero_uv0.register(loaded.into_library()));
+            }
+        }
+        if eo_landmarks::features::subway() || args.landmarks {
+            let loaded = station_heroes::StationHeroAssets::load(&paths.repo_root, &mut authored.materials);
+            if !loaded.is_empty() {
+                station_heroes_idx = Some(hero_uv0.register(loaded.into_library()));
             }
         }
         if args.landmarks {
@@ -2766,7 +2774,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let world_decals_on = world_decals_enabled();
     eo_render::cc0_decals::set_world_decals_enabled(world_decals_on);
     eo_render::cc0_decals::set_world_decals(Vec::new());
-    if eo_landmarks::features::subway() && (station_modular_idx.is_some() || world_decals_on) {
+    if eo_landmarks::features::subway() && (station_modular_idx.is_some() || station_heroes_idx.is_some() || world_decals_on) {
         let station_ground = |x: f64, z: f64| elevation.sample(x, z).unwrap_or(0.0);
         match station_modular::build_embarcadero_deck(&station_ground) {
             Ok(build) => {
@@ -2775,6 +2783,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     let stats = station_modular::append_placements_with_library(lib, &mut scene, &authored.materials, &placements);
                     eprintln!(
                         "station modular heroes: placed {} instances ({} tris, {} assets)",
+                        stats.instances, stats.triangles, stats.assets_loaded
+                    );
+                }
+                if let Some(lib) = station_heroes_idx.and_then(|i| hero_uv0.get(i)) {
+                    let placements = station_heroes::plan_embarcadero_static_heroes(&build);
+                    let stats = station_modular::append_placements_with_library(lib, &mut scene, &authored.materials, &placements);
+                    eprintln!(
+                        "station hyper heroes: placed {} instances ({} tris, {} assets)",
                         stats.instances, stats.triangles, stats.assets_loaded
                     );
                 }
@@ -2937,8 +2953,32 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 dock_walls = floating_dock_walls(&set.structures, sea);
             }
         }
-        let lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
+        let mut lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
         lift_defs = set.access.as_deref().map(|a| eo_net::game::decks_of(a).lifts).unwrap_or_default();
+        if eo_landmarks::features::lift_interior()
+            && !lm.lift_parts.is_empty()
+            && let Some(lib) = station_heroes_idx.and_then(|i| hero_uv0.get(i))
+            && let Some(access) = set.access.as_deref()
+        {
+            let access_lifts: Vec<eo_landmarks::access::Lift> = access
+                .decks
+                .iter()
+                .flat_map(|d| d.lifts.iter().cloned())
+                .collect();
+            let lstats = station_heroes::upgrade_lift_parts_with_heroes(
+                lib,
+                &mut scene,
+                &authored.materials,
+                &access_lifts,
+                &mut lm.lift_parts,
+            );
+            if lstats.instances > 0 {
+                eprintln!(
+                    "elevator hero rigs: upgraded {} moving lift parts ({} tris)",
+                    lstats.instances, lstats.triangles
+                );
+            }
+        }
         lift_cars = (!lm.lift_parts.is_empty()).then(|| std::sync::Mutex::new(lifts::LiftVisuals::new(&scene.vertices, &lm.lift_parts, &lift_defs)));
         // the cars as they stand between rides, in the scene before it is drawn in any mode (a tower's out of sight)
         if let Some(Ok(mut cars)) = lift_cars.as_ref().map(|c| c.lock()) {

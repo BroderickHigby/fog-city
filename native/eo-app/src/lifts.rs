@@ -89,9 +89,22 @@ impl LiftVisuals {
             // of the doors' width to its side)
             let car = match role {
                 Role::Landing(side) => {
-                    let n = rest.len().max(1) as f64;
-                    let mid = rest.iter().fold(DVec3::ZERO, |a, v| a + DVec3::new(v.pos[0] as f64, 0.0, v.pos[2] as f64)) / n;
-                    let foot = rest.iter().map(|v| v.pos[1] as f64).fold(f64::MAX, f64::min);
+                    let (mut min_x, mut max_x) = (f64::MAX, f64::MIN);
+                    let (mut min_z, mut max_z) = (f64::MAX, f64::MIN);
+                    let mut foot = f64::MAX;
+                    for v in &rest {
+                        let (x, y, z) = (v.pos[0] as f64, v.pos[1] as f64, v.pos[2] as f64);
+                        min_x = min_x.min(x);
+                        max_x = max_x.max(x);
+                        min_z = min_z.min(z);
+                        max_z = max_z.max(z);
+                        foot = foot.min(y);
+                    }
+                    let mid = if rest.is_empty() {
+                        DVec3::ZERO
+                    } else {
+                        DVec3::new(0.5 * (min_x + max_x), 0.0, 0.5 * (min_z + max_z))
+                    };
                     let (f, r) = frame(rests[lift].yaw);
                     DVec3::new(mid.x, foot, mid.z) - f * (eo_landmarks::access::CAR_DEPTH_M * 0.5 + 0.09) - r * side * eo_landmarks::access::CAR_DOOR_M * 0.25
                 }
