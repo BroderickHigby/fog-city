@@ -301,10 +301,15 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
 #[test]
 fn play_embarcadero_no_tunnels_compiles_agents_on_metal_gpu() {
     // Regression test for `--play --embarcadero --subway --subway-art --interior-pbr --supermarket
-    // --no-structures --no-tunnels`: `car_finish = 1` with `car_signals = false`, `garage_lights = false`,
-    // `tunnels = false` must compile `draw-blend-rt`, `agent-opaque`, `agent-opaque-people`, and `car-rt`
-    // cleanly on Apple Metal without `XPC_ERROR_CONNECTION_INTERRUPTED` or fragment buffer overflow.
+    // --no-structures --no-tunnels`: reproduces every play-mode LookOptions + agent global atomic
+    // (`people_shading`, `people_bounce`, `people_lamps`, `people_capsules`, `car_panels`,
+    // `soft_shadows`, `occluder_light`, `screen_gi`, `sun_bounce`, `ao_albedo`) on real Metal GPU.
     eo_render::rt_scene::set_wanted(true);
+    eo_render::agents::set_people_shading(true);
+    eo_render::agents::set_people_bounce(true);
+    eo_render::agents::set_people_lamps(true);
+    eo_render::agents::set_people_capsules(true);
+    eo_render::agents::set_car_panels(true);
     let opts = GpuOptions::default();
     let ctx = GpuContext::new(GpuContext::create_instance(&opts), None, opts).expect("a GPU adapter is required");
     let agent_lib = eo_data::DataPaths::discover()
@@ -325,6 +330,13 @@ fn play_embarcadero_no_tunnels_compiles_agents_on_metal_gpu() {
     };
     let look_opts = LookOptions {
         ao: true,
+        ao_albedo: true,
+        dome_env: true,
+        dome_yield: true,
+        occluder_light: true,
+        sun_bounce: true,
+        screen_gi: true,
+        soft_shadows: true,
         lighting,
         look: look::LookProfile::Cinematic,
         aaa_buildings: AAA_ALL,
@@ -340,6 +352,7 @@ fn play_embarcadero_no_tunnels_compiles_agents_on_metal_gpu() {
         window_sunlight: true,
         interior_pbr: true,
         interior_volumes: true,
+        cove_sediment: true,
         sky: eo_render::sky::SkyOptions {
             cinematic: true,
             wet_surfaces: true,
@@ -376,6 +389,11 @@ fn play_embarcadero_no_tunnels_compiles_agents_on_metal_gpu() {
         interior_pbr: true,
         interior_volumes: true,
         uv0_maps: true,
+        house: true,
+        grime: true,
+        street_life: true,
+        shop_light: true,
+        facade_clutter: true,
         ..ShaderFeatures::of(&look_opts, false, false, false)
     };
     let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -389,6 +407,11 @@ fn play_embarcadero_no_tunnels_compiles_agents_on_metal_gpu() {
             r.attach_agents(&ctx, lib).unwrap_or_else(|e| panic!("attach_agents (play-embarcadero-no-tunnels): {e:#}"));
         }
     });
+    eo_render::agents::set_people_shading(false);
+    eo_render::agents::set_people_bounce(false);
+    eo_render::agents::set_people_lamps(false);
+    eo_render::agents::set_people_capsules(false);
+    eo_render::agents::set_car_panels(false);
     if let Some(e) = pollster::block_on(scope.pop()) {
         panic!("Metal GPU validation error for play_embarcadero_no_tunnels: {e}");
     }

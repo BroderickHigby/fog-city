@@ -473,10 +473,10 @@ const LT_HEAD_LENS_SHARE: f32 = 0.06;\n{}{}",
 /// compiled out: the full ground lobe below them, the sunlit street's bounce
 /// under a deck), brighter than a deck's shade round them.
 fn agents_city_source() -> String {
-    agents_city_source_for(crate::look::shader_features().interior_volumes)
+    agents_city_source_for(crate::look::shader_features().interior_volumes, false)
 }
 
-fn agents_city_source_for(with_interior_volumes: bool) -> String {
+fn agents_city_source_for(with_interior_volumes: bool, strip_car_features: bool) -> String {
     let f = crate::look::shader_features();
     // Building-only `// sf:AAA_BUILDINGS+` blocks in `look_light.wgsl` (roof roughness,
     // skyline-field shadows/reflections, facade bounce) never apply to vehicles or people;
@@ -485,6 +485,14 @@ fn agents_city_source_for(with_interior_volumes: bool) -> String {
     // skyline, and HLOD keep full `AAA_ALL`.
     let mut ag_f = f;
     ag_f.interior_volumes = with_interior_volumes;
+    if strip_car_features {
+        ag_f.car_materials = false;
+        ag_f.car_reflections = false;
+        ag_f.car_lamps = false;
+        ag_f.car_wet = false;
+        ag_f.car_finish = false;
+        ag_f.car_signals = false;
+    }
     ag_f.aaa_buildings = 0;
     ag_f.unified_reflect = false;
     ag_f.window_sunlight = false;
@@ -549,13 +557,21 @@ fn agents_city_source_for(with_interior_volumes: bool) -> String {
     ag_f.photo_mode = false;
     ag_f.wire_light = false;
     let heavy_extra = f.tunnels || f.interior_volumes || (f.car_finish && (f.car_signals || f.garage_lights));
-    let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights) && heavy_extra;
-    let ambient = if f.car_finish && (f.car_signals || f.garage_lights) && heavy_extra {
+    let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights || (with_interior_volumes && (people_shading() || people_bounce() || people_lamps()))) && heavy_extra;
+    let ambient = if ((f.car_finish && (f.car_signals || f.garage_lights || f.interior_volumes))
+        || (with_interior_volumes && (people_shading() || people_bounce() || people_lamps())))
+        && heavy_extra
+    {
         crate::ambient::ShaderLevels::Plane
     } else {
         crate::ambient::ShaderLevels::Full
     };
-    let shadows = if (f.car_signals || f.garage_lights) && heavy_extra {
+    let shadows = if (f.car_signals
+        || f.garage_lights
+        || (f.car_finish && f.interior_volumes)
+        || (with_interior_volumes && (people_shading() || people_bounce() || people_lamps())))
+        && heavy_extra
+    {
         crate::look::ShadowLevels::Near
     } else {
         crate::look::ShadowLevels::Full
@@ -1760,10 +1776,10 @@ impl AgentsGpu {
         let fs = if debug_ids { "agent_fs_ids" } else { "agent_fs" };
         let cars = if split_pipes && (split.is_some() || !has_atlas_side(lib)) { 1u32 } else { 0u32 };
         // Cars (`AG_PIPE = 1u`) never enter subway stations or interior-volume buildings (garages
-        // use `GL_ENCLOSURE_EYE` and tunnels use the separate `bore` pipelines). Build the car-only
-        // module without `InteriorVolume` (`iv_eval`) or ground-contact entry points so `agent-opaque`
-        // and `agent-opaque-car-rt` stay well under Apple AGX's MTLCompilerService IR limit, while
-        // `agent-opaque-people` (`AG_PIPE = 2u`) and `people_contact` keep full `InteriorVolume`.
+        // use `GL_ENCLOSURE_EYE` and tunnels use the separate `bore` pipelines) and never draw
+        // people. Build the car-only module without `InteriorVolume`, people shading/bounce/lamps,
+        // or ground-contact entry points so `agent-opaque` and `agent-opaque-car-rt` stay well
+        // under Apple AGX's MTLCompilerService IR limit.
         let cars_draw_src = (cars == 1).then(|| {
             let mut car_sf = sf;
             car_sf.interior_volumes = false;
@@ -1771,9 +1787,8 @@ impl AgentsGpu {
             car_sf.supermarket = false;
             car_sf.interior_pbr = false;
             let mut src = format!(
-                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                agents_city_source_for(false),
-                people_shading_wgsl(),
+                "{}\nconst SF_PEOPLE_SHADING: bool = false;\nconst SF_PEOPLE_BOUNCE: bool = false;\nconst SF_PEOPLE_LAMPS: bool = false;\n{}\n{}\n{}\n{}\n{}",
+                agents_city_source_for(false, false),
                 car_wgsl(),
                 include_str!("agents_types.wgsl"),
                 include_str!("agents_common.wgsl"),
@@ -1785,8 +1800,31 @@ impl AgentsGpu {
             }
             src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1)
         });
-        let make_pipe_module = |pipe: u32| -> wgpu::ShaderModule {
-            let src = draw_src.replacen("const AG_PIPE: u32 = 0u;", &format!("const AG_PIPE: u32 = {pipe}u;"), 1);
+        // People (`AG_PIPE = 2u`) never draw vehicle paint/signals/lamps/panels; strip dead car
+        // code and ground-contact entry points from `agent-opaque-people` while keeping 100%
+        // `InteriorVolume` + `people_shading` + `people_bounce` + `people_lamps` active.
+        let make_people_module = || -> wgpu::ShaderModule {
+            let mut ppl_sf = sf;
+            ppl_sf.car_materials = false;
+            ppl_sf.car_reflections = false;
+            ppl_sf.car_lamps = false;
+            ppl_sf.car_wet = false;
+            ppl_sf.car_finish = false;
+            ppl_sf.car_signals = false;
+            let drl = DRL_CD / DRL_LENS_M2 / eo_sky::photometry::lux_per_unit();
+            let mut src = format!(
+                "{}\n{}\nconst SF_CAR_PANELS: bool = false;\nconst AG_CAR_DRL_DAY: f32 = {drl:.6};\n{}\n{}\n{}\n{}",
+                agents_city_source_for(sf.interior_volumes, true),
+                people_shading_wgsl(),
+                include_str!("agents_types.wgsl"),
+                include_str!("agents_common.wgsl"),
+                crate::look::with_shader_features(ppl_sf, || crate::look::sf_select(include_str!("agents_draw.wgsl"))),
+                crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+            );
+            if npc_fade() {
+                src = src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+            }
+            let src = src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 2u;", 1);
             d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(src.into()) })
         };
         let (opaque, glass) = if let Some(car_src) = &cars_draw_src {
@@ -1796,7 +1834,7 @@ impl AgentsGpu {
             (pipes.make("agent-opaque", fs, false), pipes.make("agent-glass", fs, true))
         };
         let people_pipes = split.map(|k| {
-            let m = make_pipe_module(2);
+            let m = make_people_module();
             (k, pipes.make_with_module(&m, "agent-opaque-people", fs, false), pipes.make_with_module(&m, "agent-glass-people", fs, true))
         });
         // (`--car-rt`) the cars' own module (`AG_PIPE` 1) kept for their traced pipelines (`enable_car_rt`).
