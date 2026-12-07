@@ -2433,6 +2433,31 @@ fn st_textured(s: ptr<function, Surface>, mi: u32, world: vec3<f32>, n: vec3<f32
     (*s).ao = (*s).ao * mix(1.0, scan_ao, ao_str);
     return t.rough_scuff;
 }
+
+// Resolution-aware (fwidth-filtered) multi-scale crystalline Carnelian granite enhancement
+// (`--station-patina`): soft ~0.85 m quarry clouding + coarse rose-feldspar flecks + pale
+// quartz crystal glints + fine dark biotite dots. Returns `vec4(albedo_mul.rgb, rough_delta)`.
+fn st_carnelian_grain(p: vec2<f32>, fw: f32) -> vec4<f32> {
+    let keep_cloud = 1.0 - smoothstep(0.18, 0.65, fw);
+    let keep_med = 1.0 - smoothstep(0.005, 0.022, fw);
+    let keep_fine = 1.0 - smoothstep(0.0016, 0.0075, fw);
+    let cloud = (st_noise(p * 1.2 + vec2<f32>(2.7, 6.1)) - 0.5) * keep_cloud;
+    let f_n = st_noise(p * 28.0 + vec2<f32>(11.3, 4.9));
+    let feldspar = smoothstep(0.60, 0.86, f_n) * keep_med;
+    let bio_m = (1.0 - smoothstep(0.14, 0.38, f_n)) * keep_med;
+    let q_n = st_noise(p * 82.0 + vec2<f32>(23.7, 15.1));
+    let b_n = st_noise(p * 96.0 + vec2<f32>(5.4, 31.8));
+    let quartz = smoothstep(0.68, 0.90, q_n) * keep_fine;
+    let biotite = (1.0 - smoothstep(0.12, 0.34, b_n)) * keep_fine;
+    let alb_mul = vec3<f32>(1.0)
+        + vec3<f32>(0.055, 0.048, 0.044) * cloud
+        + vec3<f32>(0.075, 0.040, 0.030) * feldspar
+        + vec3<f32>(0.080, 0.078, 0.075) * quartz
+        - vec3<f32>(0.060, 0.062, 0.064) * bio_m
+        - vec3<f32>(0.065, 0.066, 0.068) * biotite;
+    let rough_d = -0.032 * quartz - 0.015 * feldspar + 0.022 * biotite + 0.016 * bio_m;
+    return vec4<f32>(alb_mul, rough_d);
+}
 // sf:end
 
 fn shade(in: VOut) -> vec4<f32> {
@@ -4279,6 +4304,10 @@ fn shade(in: VOut) -> vec4<f32> {
             );
             let st_dy_ceil = max(st_lvl_ceil - in.world.y, 0.0);
             let st_keep_fine = 1.0 - smoothstep(0.0025, 0.018, st_fw);
+            // Distance from concourse level -1 floor/ceiling midpoint (`v_mid_fl = -0.477` vs
+            // `ST_ORIGIN` outline midpoint `v_mid_out = -0.404` -> `+0.0725 m` offset), aligning
+            // both North (`v = +7.52`) and South (`v = -8.48`) piers/barriers to exactly `8.00 m`.
+            let st_v_rel = abs(st_across + 0.0725);
             // Walkable marble/granite floors: human commuter wear lanes, anisotropic micro-scratches,
             // darkened 1.22 m hairline stone joints, and damp reflective recesses catching SSR/RT light.
             let st_is_walk_floor = !st_is_esc && st_s.metal < 0.15 && st_s.alpha > 0.95 && n.y > 0.80 && st_dy_floor < 0.18;
@@ -4299,11 +4328,14 @@ fn shade(in: VOut) -> vec4<f32> {
                     let scr_2 = (st_noise(vec2<f32>(st_along * 4.5 - st_across * 16.0, st_across * 11.5 + st_along * 2.1)) - 0.5) * st_keep_fine;
                     let scratch_m = abs(scr_1) * 0.65 + abs(scr_2) * 0.45;
                     let heel_scuff = smoothstep(0.62, 0.88, st_sf * 0.6 + st_noise(vec2<f32>(st_along * 5.4, st_across * 5.8)) * 0.4) * (0.35 + 0.65 * st_lane);
-                    // Subtle grime nestled inside the 1.22 m (4 ft) marble & Carnelian granite hairline joints.
-                    let j_u = abs(fract(st_along / 1.22) - 0.5) * 1.22;
-                    let j_v = abs(fract(st_across / 1.22) - 0.5) * 1.22;
+                    // Subtle architectural hairline joints aligned with `st_textured` 1.22 m (4 ft) stone seams
+                    // (phase-aligned via `+ 0.5` so seams never bisect slabs into bathroom tiles!).
+                    let j_u = abs(fract(st_along / 1.22 + 0.5) - 0.5) * 1.22;
+                    let j_v = abs(fract(st_across / 1.22 + 0.5) - 0.5) * 1.22;
                     let j_d = min(j_u, j_v);
-                    let j_grime = (1.0 - smoothstep(0.0018, 0.0060 + st_fw * 0.45, j_d)) * (1.0 - smoothstep(0.004, 0.024, st_fw));
+                    let j_lo = select(0.0018, 0.0012, st_on_conc);
+                    let j_hi = select(0.0060 + st_fw * 0.45, 0.0038 + st_fw * 0.40, st_on_conc);
+                    let j_grime = (1.0 - smoothstep(j_lo, j_hi, j_d)) * (1.0 - smoothstep(0.004, 0.024, st_fw));
                     // Organic damp recessed pockets clustered near stairwell approaches, floor drains
                     // & platform gutter edges (restrained on dry honed concourse corridors so the broad
                     // ceiling-sheen reflection reads cleanly like `corridor.jpg`).
@@ -4314,15 +4346,18 @@ fn shade(in: VOut) -> vec4<f32> {
                     let damp_hi = select(0.82, 0.88, st_on_conc);
                     let damp_w = smoothstep(damp_lo, damp_hi, 0.70 * dp0 + 0.30 * dp1 + 0.11 * edge_wet + 0.06 * j_grime);
                     let foot_polish = st_lane * smoothstep(0.28, 0.72, st_sm);
-                    let st_v_rel = abs(st_across + 0.48);
-                    let is_conc_granite = st_on_conc && st_v_rel > 7.45 && st_s.albedo.r < 0.36;
-                    let is_conc_marble = st_on_conc && st_v_rel <= 7.45 && st_s.albedo.r > 0.42;
+                    let is_conc_granite = st_on_conc && st_v_rel > 7.95 && st_s.albedo.r < 0.36;
+                    let is_conc_marble = st_on_conc && st_v_rel <= 8.05 && st_s.albedo.r > 0.42;
                     var fl_col = st_s.albedo * (1.0 - 0.08 * st_lane * st_sc) * (1.0 - 0.11 * heel_scuff);
+                    var gran_r = 0.0;
                     if (is_conc_granite) {
-                        // Refined dusty rose-taupe Carnelian granite mineral balance (`corridor.jpg` R/B ~ 1.37).
-                        fl_col = fl_col * vec3<f32>(1.03, 1.00, 0.99);
+                        // Refined dusty rose-taupe Carnelian granite mineral balance (`corridor.jpg` R/B ~ 1.37)
+                        // layered with fwidth-filtered crystalline feldspar/quartz/biotite micro-texture.
+                        let gran = st_carnelian_grain(vec2<f32>(st_along, st_across), st_fw);
+                        fl_col = fl_col * vec3<f32>(1.03, 1.00, 0.99) * gran.rgb;
+                        gran_r = gran.w;
                     }
-                    fl_col = fl_col * (1.0 + 0.055 * scr_1 - 0.060 * scratch_m) * (1.0 - 0.20 * j_grime);
+                    fl_col = fl_col * (1.0 + 0.055 * scr_1 - 0.060 * scratch_m) * (1.0 - select(0.20, 0.06, st_on_conc) * j_grime);
                     fl_col = fl_col * mix(1.0, select(0.74, 0.85, st_on_conc), damp_w);
                     st_s.albedo = max(fl_col, vec3<f32>(0.03));
                     var fl_r = clamp(
@@ -4331,22 +4366,22 @@ fn shade(in: VOut) -> vec4<f32> {
                             - select(0.12, 0.15, st_on_conc) * foot_polish
                             + 0.13 * heel_scuff
                             + 0.08 * scr_1
-                            + 0.22 * j_grime,
+                            + select(0.22, 0.09, st_on_conc) * j_grime,
                         0.12,
                         select(0.86, 0.42, st_on_conc)
                     );
                     if (is_conc_granite) {
-                        // Smooth honed Carnelian granite corridor sheen (`0.14..0.24`) catching the long soft
-                        // backlit egg-crate ceiling reflection straight down the walkway (`corridor.jpg`).
-                        let walk_center = exp(-pow((st_v_rel - 10.2) / 1.85, 2.0));
-                        fl_r = clamp(mix(fl_r, 0.20 + 0.06 * (st_sc - 0.5) - 0.05 * walk_center - 0.04 * foot_polish + 0.14 * j_grime, 0.78), 0.12, 0.36);
+                        // Smooth honed Carnelian granite corridor sheen (`0.14..0.23` along 11.0 m walkway center)
+                        // catching the long soft backlit 3.55 m egg-crate ceiling reflection straight down the corridor.
+                        let walk_center = exp(-pow((st_v_rel - 11.0) / 1.85, 2.0));
+                        fl_r = clamp(mix(fl_r, 0.20 + 0.055 * (st_sc - 0.5) - 0.05 * walk_center - 0.035 * foot_polish + 0.08 * j_grime + gran_r, 0.78), 0.13, 0.34);
                     } else if (is_conc_marble) {
                         // Semi-polished white Vermont marble concourse floor (`corridor.jpg` left): crisp creamy reflections.
-                        fl_r = clamp(mix(fl_r, 0.16 + 0.06 * (st_sc - 0.5) - 0.03 * foot_polish + 0.12 * j_grime, 0.65), 0.11, 0.30);
+                        fl_r = clamp(mix(fl_r, 0.16 + 0.055 * (st_sc - 0.5) - 0.03 * foot_polish + 0.07 * j_grime, 0.65), 0.11, 0.28);
                     }
                     fl_r = mix(fl_r, 0.10 + 0.06 * st_sf, damp_w);
                     st_s.rough = clamp(fl_r, 0.10, 0.92);
-                    st_s.ao = st_s.ao * (1.0 - select(0.26, 0.16, st_on_conc) * damp_w) * (1.0 - 0.22 * j_grime) * (1.0 - 0.06 * heel_scuff);
+                    st_s.ao = st_s.ao * (1.0 - select(0.26, 0.16, st_on_conc) * damp_w) * (1.0 - select(0.22, 0.07, st_on_conc) * j_grime) * (1.0 - 0.06 * heel_scuff);
                 } else {
                     st_s.rough = clamp(st_s.rough + (st_sc - 0.35) * st_sg * (0.35 + 0.65 * st_lane), 0.10, 0.75);
                     st_s.albedo = st_s.albedo * (1.0 - 0.045 * st_lane * st_sc);
@@ -4382,12 +4417,24 @@ fn shade(in: VOut) -> vec4<f32> {
                 st_s.ao = st_s.ao * mix(0.24, 1.0, deck_player_occlusion(in.world, n));
             }
             // Vertical station walls, columns & precast surfaces (`--station-patina`): grounded floor-contact
-            // AO, baseboard mop/boot grime, ceiling-cove darkening, human hand-rub sheen & concrete weathering.
+            // AO, baseboard mop/boot grime, ceiling-cove & pier-soffit darkening, human hand-rub sheen & weathering.
             if (SF_STATION_PATINA && abs(n.y) < 0.78 && st_s.alpha > 0.95) {
                 let c_tight = 0.38 + 0.62 * smoothstep(0.0, 0.22, st_dy_lvl);
                 let c_soft = 0.86 + 0.14 * smoothstep(0.0, 0.68, st_dy_lvl);
-                let c_ceil = 0.76 + 0.24 * smoothstep(0.0, 0.42, st_dy_ceil);
-                st_s.ao = st_s.ao * c_tight * c_soft * c_ceil;
+                // Crisp ceiling-reveal contact AO at the dropped 3.55 m corridor ceiling (`st_v_rel > 7.40`)
+                // plus soffit-contact AO where 1.10 m square piers meet the 2.70 m fascia beam soffit.
+                let corr_dy_ceil = select(
+                    st_dy_ceil,
+                    min(st_dy_ceil, abs(3.55 - st_dy_lvl)),
+                    st_on_conc && st_v_rel > 7.40 && st_dy_lvl <= 3.60
+                );
+                let c_ceil = 0.76 + 0.24 * smoothstep(0.0, 0.42, corr_dy_ceil);
+                let pier_top_ao = select(
+                    1.0,
+                    0.74 + 0.26 * smoothstep(0.0, 0.24, max(2.70 - st_dy_lvl, 0.0)),
+                    st_on_conc && st_v_rel > 7.40 && st_v_rel < 8.62 && st_dy_lvl > 2.30 && st_dy_lvl <= 2.72
+                );
+                st_s.ao = st_s.ao * c_tight * c_soft * c_ceil * pier_top_ao;
                 if (st_s.metal < 0.20) {
                     if (st_dy_lvl < 0.44) {
                         let base_m = 1.0 - smoothstep(0.0, 0.40, st_dy_lvl);
@@ -4395,16 +4442,23 @@ fn shade(in: VOut) -> vec4<f32> {
                         st_s.albedo = st_s.albedo * (1.0 - 0.18 * base_m * (0.50 + 0.50 * mop));
                         st_s.rough = clamp(st_s.rough + 0.14 * base_m, 0.04, 0.98);
                     }
-                    // Refined dusty rose-brown Carnelian granite tone on concourse walls, columns & fascia beams (`corridor.jpg`).
-                    if (st_on_conc && st_s.albedo.r < 0.34 && st_s.albedo.r > st_s.albedo.b * 1.06) {
-                        st_s.albedo = st_s.albedo * vec3<f32>(1.03, 1.00, 0.98);
-                        st_s.rough = clamp(st_s.rough - 0.04, 0.22, 0.62);
+                    // Refined deep umber-rose Carnelian granite tone + multi-scale crystalline mineral speckle
+                    // on concourse walls, 1.10 m structural piers & 0.85 m fascia beams (`corridor.jpg`).
+                    if (st_on_conc && st_s.albedo.r > 0.08 && st_s.albedo.r < 0.35 && st_s.albedo.r > st_s.albedo.b * 1.06) {
+                        let gran_p = select(
+                            vec2<f32>(st_along, in.world.y),
+                            vec2<f32>(st_across, in.world.y),
+                            abs(dot(n.xz, ST_AXIS)) > 0.5
+                        );
+                        let gran = st_carnelian_grain(gran_p, st_fw);
+                        st_s.albedo = max(st_s.albedo * vec3<f32>(1.03, 1.00, 0.98) * gran.rgb, vec3<f32>(0.025));
+                        st_s.rough = clamp(st_s.rough - 0.04 + gran.w, 0.24, 0.44);
                     }
                     // Subtle waist/hand-height human rub patina (0.85..1.38 m) on granite & concrete columns/walls.
                     let hand_band = smoothstep(0.75, 1.05, st_dy_lvl) * (1.0 - smoothstep(1.18, 1.48, st_dy_lvl));
                     if (hand_band > 0.01) {
                         let rub_n = smoothstep(0.38, 0.80, st_noise(vec2<f32>((st_along + st_across) * 1.4, st_dy_lvl * 3.1)));
-                        st_s.rough = clamp(st_s.rough - 0.14 * hand_band * rub_n, 0.18, 0.96);
+                        st_s.rough = clamp(st_s.rough - 0.14 * hand_band * rub_n, 0.22, 0.96);
                         st_s.albedo = st_s.albedo * (1.0 - 0.05 * hand_band * rub_n);
                     }
                     // Subtle vertical moisture & mineral patina on lower Muni & BART concrete track walls.
@@ -4415,6 +4469,13 @@ fn shade(in: VOut) -> vec4<f32> {
                         st_s.rough = clamp(st_s.rough + 0.10 * low_w * (streak - 0.4), 0.22, 0.96);
                     }
                 }
+            }
+            // Downward-facing Carnelian granite fascia beam soffits (`y_rel = 2.70 m`, `st_v_rel ∈ [7.45, 8.55]`):
+            // matching multi-scale crystalline granite speckle & rich deep umber roughness.
+            if (SF_STATION_PATINA && st_on_conc && n.y <= -0.78 && st_s.alpha > 0.95 && st_s.metal < 0.20 && st_s.albedo.r > 0.08 && st_s.albedo.r < 0.35 && st_s.albedo.r > st_s.albedo.b * 1.06) {
+                let gran = st_carnelian_grain(vec2<f32>(st_along, st_across), st_fw);
+                st_s.albedo = max(st_s.albedo * vec3<f32>(1.03, 1.00, 0.98) * gran.rgb, vec3<f32>(0.025));
+                st_s.rough = clamp(st_s.rough - 0.04 + gran.w, 0.24, 0.44);
             }
             // Brushed 304 stainless hardware subtle directional grain (+ human micro-scratches & touch polish).
             if (st_s.metal > 0.5 && st_s.alpha > 0.95) {
@@ -4435,35 +4496,47 @@ fn shade(in: VOut) -> vec4<f32> {
             }
             // Preserve textured emissive tint & AgX balance on backlit panels while keeping tubes/LEDs HDR for bloom.
             let st_max_e = max(m.emissive.r, max(m.emissive.g, m.emissive.b));
-            let st_v_ceil = abs(st_across + 0.48);
-            if (SF_STATION_PATINA && st_on_conc && n.y < -0.82 && st_v_ceil > 7.45 && st_dy_ceil < 0.40 && st_s.metal > 0.45 && st_max_e < 0.01) {
-                // Iconic Embarcadero concourse outer-corridor backlit silver aluminum egg-crate louvered
-                // ceiling (`corridor.jpg` upper-right): high-contrast gleaming metallic parabolic louver grid
-                // with bright backlit fluorescent plenum bands shining through open cells, dark metallic pewter
-                // fins and shadowed beam/wall edges (ZERO flat white office ceiling tiles!).
-                let keep_louver = 1.0 - smoothstep(0.008, 0.042, st_fw);
-                let cell_p = 0.040;
+            let st_v_ceil = st_v_rel;
+            if (SF_STATION_PATINA && st_on_conc && n.y < -0.82 && st_v_ceil > 8.45 && st_dy_lvl > 3.25 && st_dy_lvl < 4.55 && st_s.metal > 0.45 && st_max_e < 2.5) {
+                // Iconic Embarcadero concourse dropped 3.55 m backlit silver aluminum parabolic egg-crate
+                // ceiling (`corridor.jpg` upper-right): anisotropically filtered 36 mm metallic pewter grid
+                // with continuous longitudinal fluorescent plenum strips glowing through open cells along
+                // `st_v_ceil ∈ [9.3, 12.6]` and dark gleaming silver shadow against the 8.55 m beam & 13.44 m wall.
+                let st_ac_ax = vec2<f32>(-ST_AXIS.y, ST_AXIS.x);
+                let fw_u = abs(dot(dpx.xz, ST_AXIS)) + abs(dot(dpy.xz, ST_AXIS));
+                let fw_v = abs(dot(dpx.xz, st_ac_ax)) + abs(dot(dpy.xz, st_ac_ax));
+                let keep_u = 1.0 - smoothstep(0.009, 0.034, fw_u);
+                let keep_v = 1.0 - smoothstep(0.009, 0.034, fw_v);
+                let cell_p = 0.036;
                 let lu = abs(fract(st_along / cell_p) - 0.5) * cell_p;
                 let lv = abs(fract(st_across / cell_p) - 0.5) * cell_p;
-                let rib = (1.0 - smoothstep(0.0022, 0.0068 + st_fw * 0.45, min(lu, lv))) * keep_louver;
-                let seam_u = (1.0 - smoothstep(0.004, 0.010 + st_fw * 0.4, abs(fract(st_along / 1.22) - 0.5) * 1.22)) * (1.0 - smoothstep(0.016, 0.075, st_fw));
-                // Strong localized fluorescent plenum hot-spots aligned along corridor center (`st_v_ceil ~ 10.3 m`)
-                // and 6.0 m fixture bays, dropping sharply to dark gleaming silver pewter toward the beam & outer wall.
-                let edge_in = smoothstep(7.78, 8.75, st_v_ceil);
-                let edge_out = 1.0 - smoothstep(11.65, 13.15, st_v_ceil);
-                let strip_v = pow(0.32 + 0.68 * (0.5 + 0.5 * cos((st_v_ceil - 10.35) * 2.35)), 1.35);
-                let bay_u = 0.42 + 0.58 * pow(0.5 + 0.5 * cos(st_along * (6.2831853 / 6.0)), 1.4);
+                let rib_u = (1.0 - smoothstep(0.0018, 0.0052 + fw_u * 0.45, lu)) * keep_u;
+                let rib_v = (1.0 - smoothstep(0.0018, 0.0052 + fw_v * 0.45, lv)) * keep_v;
+                let rib = max(rib_u, rib_v);
+                let seam_u = (1.0 - smoothstep(0.003, 0.009 + fw_u * 0.45, abs(fract(st_along / 1.22 + 0.5) - 0.5) * 1.22)) * (1.0 - smoothstep(0.018, 0.08, fw_u));
+                let seam_v = (1.0 - smoothstep(0.003, 0.009 + fw_v * 0.45, abs(fract(st_across / 1.22 + 0.5) - 0.5) * 1.22)) * (1.0 - smoothstep(0.018, 0.08, fw_v));
+                let seam = max(seam_u, seam_v);
+                // Continuous twin longitudinal fluorescent plenum runs across `st_v_ceil ∈ [9.3, 12.6]`,
+                // dropping cleanly to dark silver shadow against the granite beam (8.55) & outer wall (13.44).
+                let edge_in = smoothstep(8.62, 9.35, st_v_ceil);
+                let edge_out = 1.0 - smoothstep(12.50, 13.34, st_v_ceil);
+                let tube_a = exp(-pow((st_v_ceil - 10.15) / 0.72, 2.0));
+                let tube_b = exp(-pow((st_v_ceil - 11.75) / 0.78, 2.0));
+                let strip_v = clamp(0.42 + 0.62 * max(tube_a, tube_b) + 0.16 * min(tube_a, tube_b), 0.0, 1.12);
+                let bay_u = 0.68 + 0.32 * pow(0.5 + 0.5 * cos(st_along * (6.2831853 / 4.8)), 1.25);
                 let plenum = edge_in * edge_out * strip_v * bay_u;
-                // Parabolic louver transmission: crisp metallic dark ribs (`1.0 - 0.80 * rib`) framing bright
-                // warm-neutral silver-white fluorescent cells (`R/B ~ 1.04`, matching `corridor.jpg`!).
-                let view_up = pow(clamp(abs(v.y), 0.14, 1.0), 0.42);
-                let open_cell = mix(0.56, 1.0 - 0.80 * rib, keep_louver) * (1.0 - 0.25 * seam_u);
-                let louver_glow = (0.085 + 1.48 * plenum * view_up) * open_cell;
-                m.emissive = vec4<f32>(vec3<f32>(1.00, 0.985, 0.955) * louver_glow, m.emissive.w);
-                st_s.albedo = mix(vec3<f32>(0.42, 0.43, 0.44), vec3<f32>(0.84, 0.84, 0.82), rib);
-                st_s.rough = clamp(mix(0.28, 0.14, rib), 0.12, 0.40);
-            }
-            if (st_max_e > 0.001) {
+                // Energy-conserving parabolic louver transmission: dark specular pewter ribs framing bright
+                // warm-neutral silver-white fluorescent open cells (`corridor.jpg` upper-right).
+                let view_up = pow(clamp(abs(v.y), 0.16, 1.0), 0.36);
+                let trans_u = mix(0.76, 1.0 - 0.82 * rib_u, keep_u);
+                let trans_v = mix(0.76, 1.0 - 0.82 * rib_v, keep_v);
+                let open_cell = trans_u * trans_v * (1.0 - 0.32 * seam);
+                let louver_glow = (0.075 + 1.55 * plenum * view_up) * open_cell;
+                m.emissive = vec4<f32>(vec3<f32>(1.00, 0.99, 0.96) * louver_glow, m.emissive.w);
+                let rib_vis = max(rib, seam * 0.75);
+                st_s.albedo = mix(vec3<f32>(0.36, 0.37, 0.39), vec3<f32>(0.76, 0.77, 0.78), rib_vis);
+                st_s.rough = clamp(mix(0.30, 0.14, rib_vis), 0.12, 0.38);
+            } else if (st_max_e > 0.001) {
                 var st_emit = select(
                     m.emissive.rgb,
                     m.emissive.rgb * clamp(st_s.albedo / max(m.base.rgb, vec3<f32>(0.04)), vec3<f32>(0.0), vec3<f32>(2.4)),
@@ -4481,19 +4554,18 @@ fn shade(in: VOut) -> vec4<f32> {
             }
             if (SF_STATION_PATINA) {
                 // Strip flat room-filling Cycles ambient wash while retaining physically grounded indirect
-                // radiosity: bright white-marble floor bounce up onto central concourse coffers (`corridor.jpg`
-                // left) and warm granite bounce along side corridors, while deep beam/column/platform recesses
-                // stay sculpted and dark.
+                // radiosity: bright cool-white paid marble floor & soffit/skylight-coffer bounce (`Y ~ 180-240`,
+                // `corridor.jpg` left) contrasting cleanly across the 8.00 m glass/pier boundary against warm
+                // Carnelian granite corridor bounce (`Y ~ 111`) and deeply sculpted dark granite piers/beams.
                 let bake_l = dot(in.color, vec3<f32>(0.2126, 0.7152, 0.0722));
                 let contrast_k = clamp(pow(clamp(bake_l * 0.78, 0.0, 1.5), 1.20) / max(bake_l, 0.08), 0.36, 1.25);
                 if (st_on_conc) {
-                    let in_marble_hall = 1.0 - smoothstep(7.25, 7.75, st_v_ceil);
-                    let is_conc_ceil_white = in_marble_hall * smoothstep(-0.15, -0.75, n.y);
-                    // Bright white-marble floor bounce onto central coffered concrete ceiling (`corridor.jpg` left),
-                    // while keeping dark vertical Carnelian granite beams, columns & crevices genuinely deep!
-                    let base_k = mix(0.072, 0.175, is_conc_ceil_white);
-                    let floor_k = select(base_k, mix(0.095, 0.135, in_marble_hall), n.y > 0.72);
-                    let corr_tint = mix(vec3<f32>(1.02, 0.99, 0.96), vec3<f32>(0.96, 0.99, 1.03), in_marble_hall);
+                    let in_marble_hall = 1.0 - smoothstep(7.75, 8.25, st_v_ceil);
+                    let pale_surf = smoothstep(0.38, 0.55, st_s.albedo.r);
+                    let is_conc_ceil_white = in_marble_hall * pale_surf * smoothstep(-0.08, 0.52, -n.y);
+                    let base_k = mix(0.068, 0.210, is_conc_ceil_white);
+                    let floor_k = select(base_k, mix(0.095, 0.155, in_marble_hall), n.y > 0.72);
+                    let corr_tint = mix(vec3<f32>(1.02, 0.99, 0.96), vec3<f32>(0.95, 0.99, 1.04), in_marble_hall);
                     iv_baked_irr = in.color * corr_tint * (floor_k * LK_PI * contrast_k);
                 } else {
                     let dir_b = mix(0.72, 1.18, clamp(-n.y * 0.5 + 0.5, 0.0, 1.0));

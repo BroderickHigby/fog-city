@@ -1596,7 +1596,9 @@ fn concourse_segment_clear(
                 return false;
             }
             if check_barriers {
-                if fl.barriers.iter().any(|br| seg_dist_2d(p, br.a, br.b) < 0.40) {
+                // Keep walking commuters >= 0.78 m clear of fare barriers (clears 1.10 m square
+                // Carnelian granite piers centered on longitudinal barriers: 0.55 m half-width + shoulder).
+                if fl.barriers.iter().any(|br| seg_dist_2d(p, br.a, br.b) < 0.78) {
                     return false;
                 }
             }
@@ -2059,7 +2061,7 @@ fn build_concourse_and_agent_routes(
                 if all_gates.iter().any(|g| (pos_xz[0] - g.center[0]).hypot(pos_xz[1] - g.center[1]) < 2.20) {
                     continue;
                 }
-                if all_barriers.iter().any(|br| seg_dist_2d(pos_xz, br.a, br.b) < 1.10) {
+                if all_barriers.iter().any(|br| seg_dist_2d(pos_xz, br.a, br.b) < 1.15) {
                     continue;
                 }
                 if built.ramps.iter().filter(|r| r.upper == -1 || r.lower == -1).any(|r| {
@@ -2151,7 +2153,7 @@ fn build_concourse_and_agent_routes(
                 if concourse.fare_lines.iter().any(|f| inside_booth_margin(cand, &f.booth, 0.90))
                     || all_tvms.iter().any(|t| (cand[0] - t.center[0]).hypot(cand[1] - t.center[1]) < 1.35)
                     || all_gates.iter().any(|g| (cand[0] - g.center[0]).hypot(cand[1] - g.center[1]) < 2.10)
-                    || all_barriers.iter().any(|br| seg_dist_2d(cand, br.a, br.b) < 0.85)
+                    || all_barriers.iter().any(|br| seg_dist_2d(cand, br.a, br.b) < 1.15)
                     || lean_taken.iter().any(|p| (p[0] - cand[0]).hypot(p[1] - cand[1]) < 1.8)
                     || phone_taken.iter().any(|p| (p[0] - cand[0]).hypot(p[1] - cand[1]) < 2.2)
                 {
@@ -4422,6 +4424,16 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+
+        // Verify concourse commuters keep clean pier-safe clearance from longitudinal glass barriers
+        // (1.10 x 1.10 m square Carnelian granite structural piers protrude 0.55 m from barrier centerline).
+        let all_barriers: Vec<&BarrierLayout> = roster.concourse.fare_lines.iter().flat_map(|fl| fl.barriers.iter()).collect();
+        for s in s0.iter().filter(|x| x.level == -1 && matches!(x.role, CommuterRole::WallLean | CommuterRole::PhoneBrowse)) {
+            for br in &all_barriers {
+                let d = seg_dist_2d([s.pos.x, s.pos.z], br.a, br.b);
+                assert!(d >= 1.15 - 1e-6, "{:?} concourse commuter too close to barrier/pier: {d:.3} m", s.role);
             }
         }
 
