@@ -1049,7 +1049,7 @@ fn rt_eval_local_lights(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
             let s_area = max(li.size, 0.5);
             let sin_s = clamp(0.40 * sqrt(s_area) / max(dist, 0.35), 0.0, 0.70);
             nl = clamp((nl_raw + 0.22 * sin_s) / (1.0 + 0.22 * sin_s), 0.0, 1.0);
-            d2_eff = d2c + 1.50 * s_area + 2.80;
+            d2_eff = d2c + 2.40 * s_area + 4.80;
 // sf:end
         }
         if (nl <= 0.0) {
@@ -1071,8 +1071,8 @@ fn rt_eval_local_lights(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
             let transom = 1.0 - 0.88 * smoothstep(0.08, 0.55, max(-l.y, 0.0));
             shape = smoothstep(0.18, 0.96, ca) * transom * 0.55;
 // sf:PHOTOREAL+
-            let transom = 1.0 - 0.70 * smoothstep(0.14, 0.65, max(-l.y, 0.0));
-            shape = smoothstep(-0.08, 0.74, ca) * transom * 1.05;
+            let transom = 1.0 - 0.72 * smoothstep(0.14, 0.65, max(-l.y, 0.0));
+            shape = smoothstep(-0.12, 0.72, ca) * transom * 0.62;
 // sf:end
         } else if (li.kind == 5u) {
             // Pavement bounce: attenuated slightly so `mb` multi-bounce does not double-count it.
@@ -1091,12 +1091,12 @@ fn rt_eval_local_lights(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
         var rt_lcol = li.color;
         if (is_shop) {
             let l_in = max(lk_luma(rt_lcol), 1e-4);
-            let warm_s = vec3<f32>(1.28, 0.85, 0.34);
-            rt_lcol = mix(rt_lcol, warm_s * (l_in / max(lk_luma(warm_s), 1e-4)), 0.82);
+            let warm_s = vec3<f32>(1.34, 0.78, 0.25);
+            rt_lcol = mix(rt_lcol, warm_s * (l_in / max(lk_luma(warm_s), 1e-4)), 0.86);
         } else if (li.kind == 0u || li.kind == 3u) {
             let l_in = max(lk_luma(rt_lcol), 1e-4);
-            let warm_l = rt_lcol * vec3<f32>(1.24, 0.89, 0.44);
-            rt_lcol = mix(rt_lcol, warm_l * (l_in / max(lk_luma(warm_l), 1e-4)), 0.72);
+            let warm_l = rt_lcol * vec3<f32>(1.30, 0.84, 0.36);
+            rt_lcol = mix(rt_lcol, warm_l * (l_in / max(lk_luma(warm_l), 1e-4)), 0.78);
         }
         let contrib = rt_lcol * atten;
 // sf:end
@@ -1405,11 +1405,13 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
             }
 // sf:PHOTOREAL+
             // (`--photoreal`) Vehicles in daytime overcast/drizzle run active taillights & brake
-            // lamps; emit vivid crimson into wet RT asphalt reflections matching the visible lenses.
-            let tail_wx = max(dusk_w, smoothstep(0.25, 0.75, look.wx.x) * 0.95);
-            let brake = select(1.15 * tail_wx, 2.40, (h.flags & RT_HF_CAR_PAINT) != 0u);
+            // lamps; emit vivid saturated crimson into wet RT asphalt reflections (`include_specular`)
+            // while keeping diffuse GI calm (`2.0`) to prevent stochastic red bounce fireflies.
+            let tail_wx = max(dusk_w, smoothstep(0.20, 0.65, look.wx.x));
+            let brake = select(1.45 * tail_wx, 2.85, (h.flags & RT_HF_CAR_PAINT) != 0u);
             if (brake > 0.02) {
-                out = out + vec3<f32>(1.90, 0.07, 0.03) * (brake * inv_ex);
+                let tail_col = select(vec3<f32>(2.0, 0.07, 0.03), vec3<f32>(9.2, 0.22, 0.06), include_specular);
+                out = out + tail_col * (brake * inv_ex);
             }
 // sf:end
         }
