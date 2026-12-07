@@ -1083,16 +1083,23 @@ impl LawnBladesData {
     }
 }
 
+fn cull_feature_consts() -> String {
+    let photoreal = sward::lawn_photoreal_enabled()
+        && (crate::look::shader_features().nature & crate::look::NATURE_TURF) != 0;
+    format!("const LB_LAWN_PHOTOREAL: bool = {photoreal};\n")
+}
+
 pub fn cull_plain_wgsl() -> String {
     format!(
-        "{}\nfn lb_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{ return false; }}\n",
+        "{}{}\nfn lb_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{ return false; }}\n",
+        cull_feature_consts(),
         include_str!("lawn_blades_cull.wgsl")
     )
 }
 
 pub fn cull_hzb_wgsl() -> String {
     format!(
-        "{}\n\
+        "{}{}\n\
 struct HzbInfo {{ screen: vec4<f32> }};\n\
 @group(1) @binding(0) var hzb: texture_2d<f32>;\n\
 @group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n\
@@ -1111,6 +1118,7 @@ fn lb_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{\n\
     if (hzb_z <= 1e-6) {{ return false; }}\n\
     return ndc.z < hzb_z * (1.0 - 2e-4);\n\
 }}\n",
+        cull_feature_consts(),
         include_str!("lawn_blades_cull.wgsl")
     )
 }
@@ -1824,7 +1832,16 @@ mod tests {
             ("NATURE_TURF", crate::look::ShaderFeatures { nature: crate::look::NATURE_TURF, ..crate::look::ShaderFeatures::NONE }),
             ("ALL + NATURE_ALL", crate::look::ShaderFeatures { nature: crate::look::NATURE_ALL, ..crate::look::ShaderFeatures::ALL }),
         ] {
-            crate::look::with_shader_features(features, || validate(&format!("lawn_blades_draw ({label})"), &draw_wgsl()));
+            crate::look::with_shader_features(features, || {
+                validate(&format!("lawn_blades_draw ({label})"), &draw_wgsl());
+                for photoreal in [false, true] {
+                    sward::with_lawn_photoreal(photoreal, || {
+                        validate(&format!("lawn_blades_cull plain ({label}, photoreal={photoreal})"), &cull_plain_wgsl());
+                        validate(&format!("lawn_blades_cull hzb ({label}, photoreal={photoreal})"), &cull_hzb_wgsl());
+                        validate(&format!("lawn_blades_draw ({label}, photoreal={photoreal})"), &draw_wgsl());
+                    });
+                }
+            });
         }
     }
 }

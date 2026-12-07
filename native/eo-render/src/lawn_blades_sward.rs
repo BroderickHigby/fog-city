@@ -1509,6 +1509,8 @@ mod tests {
                             }
                             validate(&format!("city mix={mix} kinds={kinds} photoreal={photoreal}"), &city);
                             validate(&format!("lawn_blades_draw mix={mix} kinds={kinds} photoreal={photoreal}"), &lb_draw);
+                            validate(&format!("lawn_blades_cull plain mix={mix} kinds={kinds} photoreal={photoreal}"), &super::super::cull_plain_wgsl());
+                            validate(&format!("lawn_blades_cull hzb mix={mix} kinds={kinds} photoreal={photoreal}"), &super::super::cull_hzb_wgsl());
                         });
                     });
                 });

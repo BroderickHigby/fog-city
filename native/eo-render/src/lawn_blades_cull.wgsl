@@ -76,6 +76,23 @@ fn lb_hash_cell(cx: i32, cz: i32, salt: u32) -> f32 {
     return f32(h & 0x00ffffffu) * (1.0 / 16777216.0);
 }
 
+fn lb_cull_hash2(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let d = dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * d);
+}
+
+fn lb_cull_noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = lb_cull_hash2(i);
+    let b = lb_cull_hash2(i + vec2<f32>(1.0, 0.0));
+    let c = lb_cull_hash2(i + vec2<f32>(0.0, 1.0));
+    let d = lb_cull_hash2(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
 fn lb_unpack_snorm8(b: u32) -> f32 {
     let s = bitcast<i32>((b & 0xffu) << 24u) >> 24;
     return clamp(f32(s) * (1.0 / 127.0), -1.0, 1.0);
@@ -233,18 +250,33 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
 
     // Dual-ring radial crossfade & far stochastic thinning.
     var ring_fade: f32;
+    var thin_w_mul = 1.0;
     if (is_ring0) {
         if (dist > lb.radii.y) {
             return;
+        }
+        if (LB_LAWN_PHOTOREAL && dist > 11.0) {
+            let r0_keep = mix(1.0, 0.68, smoothstep(11.0, lb.radii.y, dist));
+            if (h2 > r0_keep) {
+                return;
+            }
+            thin_w_mul = 1.0 / sqrt(r0_keep);
         }
         ring_fade = 1.0 - smoothstep(lb.radii.x, lb.radii.y, dist);
     } else {
         if (dist < lb.radii.x || dist > lb.radii.w) {
             return;
         }
-        let keep_prob = mix(1.0, 0.32, smoothstep(26.0, lb.radii.w, dist));
+        let keep_prob = select(
+            mix(1.0, 0.32, smoothstep(26.0, lb.radii.w, dist)),
+            mix(0.84, 0.20, smoothstep(18.0, lb.radii.w, dist)),
+            LB_LAWN_PHOTOREAL,
+        );
         if (h2 > keep_prob) {
             return;
+        }
+        if (LB_LAWN_PHOTOREAL) {
+            thin_w_mul = clamp(1.0 / sqrt(max(keep_prob, 0.25)), 1.0, 1.38);
         }
         let enter = smoothstep(lb.radii.x, lb.radii.y, dist);
         let exit = 1.0 - smoothstep(lb.radii.z, lb.radii.w, dist);
@@ -270,6 +302,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     let canopy_moist = clamp(nv.y, 0.0, 1.0);
     var lush_ring = canopy_moist * 0.46;
     var h_boost = 1.0 + canopy_moist * 0.14;
+    var trunk_clear = 10.0;
     let tree_count = u32(max(lb.cam.w, 0.0));
     if (canopy_moist > 0.01 && tree_count > 0u) {
         let n_trees = min(tree_count, arrayLength(&lb_trees));
@@ -279,6 +312,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             if (d < tr.z * 0.88) {
                 return;
             }
+            trunk_clear = min(trunk_clear, d - tr.z * 0.88);
             if (d < tr.w + 1.8) {
                 let collar = 1.0 - smoothstep(tr.z * 0.90, tr.z + 1.45, d);
                 let drip = 1.0 - smoothstep(tr.z + 0.5, tr.w + 1.8, d);
@@ -312,7 +346,100 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         1.0 + 0.044 * max(dist - 5.0, 0.0),
         1.28 + 0.048 * max(dist - 14.0, 0.0),
         !is_ring0,
-    );
+    ) * thin_w_mul;
+
+    let packed_n = pack2x16snorm(vec2<f32>(n.x, n.z));
+
+    if (LB_LAWN_PHOTOREAL && is_ring0 && dist < 11.8 && trunk_clear > 0.12) {
+        // Near-field lush canopy fill (0..11.8 m): up to 6 world-locked R2-stratified tufts per
+        // 0.105 m cell (~2,177 blades/m^2 in lush clumps at 0..4 m), modulated by a smooth organic
+        // clump field so ~15-22% natural inter-tuft soil & thatch crevices remain visible, with
+        // staggered per-cell jittered distance fades for a completely seamless near-to-mid transition.
+        let p_xz = vec2<f32>(wx, wz);
+        let cw = vec2<f32>(
+            lb_cull_noise2(p_xz / 0.72 + vec2<f32>(2.3, 6.7)),
+            lb_cull_noise2(p_xz / 0.72 + vec2<f32>(8.9, 1.4)),
+        ) - 0.5;
+        let pw = p_xz + cw * 0.18;
+        let clump_f = lb_cull_noise2(pw / 0.24 + vec2<f32>(4.1, 9.3)) * 0.62
+            + lb_cull_noise2(pw / 0.58 + vec2<f32>(11.7, 3.2)) * 0.38;
+        let in_gap = clump_f < 0.33;
+        let in_deep_gap = clump_f < 0.22;
+
+        // Per-sub-tuft staggered fade ranges (start, end) with cell-hash jitter so no ring forms.
+        let j_dist = (h1 - 0.5) * 1.1;
+        var sub_pos: array<vec3<f32>, 5>;
+        var sub_h: array<f32, 5>;
+        var sub_seed: array<f32, 5>;
+        var extra_n = 0u;
+        let inv_ny = 1.0 / max(n.y, 0.35);
+        for (var k = 1u; k <= 5u; k = k + 1u) {
+            if (in_deep_gap && k >= 2u) {
+                continue;
+            }
+            if (in_gap && k >= 3u) {
+                continue;
+            }
+            var f0 = 8.0;
+            var f1 = 11.4;
+            switch k {
+                case 1u: { f0 = 8.0; f1 = 11.4; }
+                case 2u: { f0 = 6.2; f1 = 9.2; }
+                case 3u: { f0 = 4.6; f1 = 7.2; }
+                case 4u: { f0 = 3.2; f1 = 5.4; }
+                default: { f0 = 2.0; f1 = 4.2; }
+            }
+            let sub_fade = 1.0 - smoothstep(f0 + j_dist, f1 + j_dist, dist);
+            if (sub_fade < 0.08) {
+                continue;
+            }
+            let sh0 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x9e3779b9u * (k + 2u)));
+            let sh1 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x85ebca6bu * (k + 3u)));
+            let sh2 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0xc2b2ae35u * (k + 5u)));
+            let sh3 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x27d4eb2fu * (k + 7u)));
+            // R2 plastic-constant stratified blue-noise spacing within the 0.105 m cell.
+            let cu = fract(h0 + f32(k) * 0.75487766 + (sh0 - 0.5) * 0.22);
+            let cv = fract(h1 + f32(k) * 0.56984029 + (sh1 - 0.5) * 0.22);
+            let sx = (f32(wx_i) + 0.05 + 0.90 * cu) * pitch;
+            let sz = (f32(wz_i) + 0.05 + 0.90 * cv) * pitch;
+            if (near_edge) {
+                let s_loc = vec2<f32>(sx, sz) - lb.grid_origin.xy - vec2<f32>(f32(cx_i), f32(cz_i)) * chunk_m;
+                let smx = i32(floor(s_loc.x * mask_scale));
+                let smz = i32(floor(s_loc.y * mask_scale));
+                if (smx < 0 || smz < 0 || smx >= 256 || smz >= 256 || lb_mask_bit(chunk, smx, smz)) {
+                    continue;
+                }
+            }
+            let sy = y - (n.x * (sx - wx) + n.z * (sz - wz)) * inv_ny;
+            let sh = mix(0.068, 0.132, sh3) * h_boost * edge_k * ring_fade * sqrt(sub_fade);
+            if (sh < 0.015) {
+                continue;
+            }
+            sub_pos[extra_n] = vec3<f32>(sx, sy, sz);
+            sub_h[extra_n] = sh;
+            sub_seed[extra_n] = sh2;
+            extra_n = extra_n + 1u;
+        }
+        let emit_n = 1u + extra_n;
+        if (atomicLoad(&lb_args[1]) >= lb.grid_dims.z) {
+            return;
+        }
+        let base_slot = atomicAdd(&lb_args[1], emit_n);
+        if (base_slot >= lb.grid_dims.z) {
+            atomicMin(&lb_args[1], lb.grid_dims.z);
+            return;
+        }
+        lb_tufts[base_slot] = LbTuft(vec4<f32>(root, h), packed_n, lush_ring, w_scale, h2);
+        for (var e = 0u; e < extra_n; e = e + 1u) {
+            let s = base_slot + 1u + e;
+            if (s >= lb.grid_dims.z) {
+                atomicMin(&lb_args[1], lb.grid_dims.z);
+                break;
+            }
+            lb_tufts[s] = LbTuft(vec4<f32>(sub_pos[e], sub_h[e]), packed_n, lush_ring, w_scale, sub_seed[e]);
+        }
+        return;
+    }
 
     if (atomicLoad(&lb_args[1]) >= lb.grid_dims.z) {
         return;
@@ -324,7 +451,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     lb_tufts[slot] = LbTuft(
         vec4<f32>(root, h),
-        pack2x16snorm(vec2<f32>(n.x, n.z)),
+        packed_n,
         lush_ring,
         w_scale,
         h2,
