@@ -19,7 +19,7 @@
 //! from the approved reference photographs.
 
 use super::rng::{Rng, hash_str};
-use super::species::{Form, Species, lin3};
+use super::species::{BED_MULCH_SRGB, Form, Species, lin3};
 
 pub type V = [f32; 3];
 
@@ -1425,20 +1425,55 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
     }
 }
 
-/// A planting bed: a unit square of soil and bark mulch, mounded to its middle
-/// (an instance scales it to the strip), mottled in the variant's tones.
+/// A planting bed: a unit square of dark coarse redwood bark mulch and damp
+/// organic soil, unevenly mounded to its middle and tucked beneath the concrete
+/// cutout lip at its rim (an instance scales it to the strip).
 fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
-    let n = 10;
-    let h = r.range(sp.height_m);
-    let base = lin3(sp.leaf_srgb[(r.next_u64() % sp.leaf_srgb.len() as u64) as usize]);
-    let mut idx = vec![0u32; (n + 1) * (n + 1)];
+    let n: usize = 16;
+    let h = r.range(sp.height_m).max(0.032);
+    let base = lin3(BED_MULCH_SRGB[(r.next_u64() % BED_MULCH_SRGB.len() as u64) as usize]);
+    let p0 = r.f() * std::f32::consts::TAU;
+    let p1 = r.f() * std::f32::consts::TAU;
+    let p2 = r.f() * std::f32::consts::TAU;
+    let mut ys = vec![0.0f32; (n + 1) * (n + 1)];
     for j in 0..=n {
         for i in 0..=n {
             let (x, z) = (i as f32 / n as f32 - 0.5, j as f32 / n as f32 - 0.5);
             let edge = (0.5 - x.abs()).min(0.5 - z.abs());
-            let y = if edge <= 1e-4 { -0.004 } else { h * (edge / 0.12).min(1.0).sqrt() * (0.8 + 0.4 * r.f()) };
-            let c = vary(if r.f() < 0.2 { lin3(*r.pick(&sp.leaf_srgb)) } else { base }, r, 0.22, 0.06);
-            idx[j * (n + 1) + i] = g.vert([x, y, z], [r.sym(0.15), 1.0, r.sym(0.15)], [0.5, 1.0], c, Part::Dry);
+            let y = if edge <= 1e-4 {
+                -0.014
+            } else {
+                let rim = (edge / 0.13).min(1.0);
+                let mound = rim * rim * (3.0 - 2.0 * rim);
+                let undul = 0.78
+                    + 0.20 * (x * 7.5 + z * 5.2 + p0).sin() * (z * 6.8 - x * 4.1 + p1).cos()
+                    + 0.14 * (x * 15.0 - z * 13.0 + p2).sin();
+                let clod = (r.f() - 0.45) * 0.016 * mound;
+                -0.004 + (h * mound * undul + clod).max(0.0)
+            };
+            ys[j * (n + 1) + i] = y;
+        }
+    }
+    let step = 1.0 / n as f32;
+    let mut idx = vec![0u32; (n + 1) * (n + 1)];
+    for j in 0..=n {
+        for i in 0..=n {
+            let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
+            let (x, z) = (u - 0.5, v - 0.5);
+            let edge = (0.5 - x.abs()).min(0.5 - z.abs());
+            let y = ys[j * (n + 1) + i];
+            let yl = ys[j * (n + 1) + i.saturating_sub(1)];
+            let yr = ys[j * (n + 1) + (i + 1).min(n)];
+            let yd = ys[j.saturating_sub(1) * (n + 1) + i];
+            let yu = ys[(j + 1).min(n) * (n + 1) + i];
+            let dx = (yr - yl) / (step * if i == 0 || i == n { 1.0 } else { 2.0 });
+            let dz = (yu - yd) / (step * if j == 0 || j == n { 1.0 } else { 2.0 });
+            let nrm = [-dx * 1.15 + r.sym(0.18), 1.0, -dz * 1.15 + r.sym(0.18)];
+            let pick = if r.f() < 0.35 { lin3(*r.pick(&BED_MULCH_SRGB)) } else { base };
+            let edge_ao = 0.56 + 0.44 * (edge / 0.12).min(1.0);
+            let mound_var = 0.86 + 0.26 * (y / h.max(0.01)).clamp(0.0, 1.2);
+            let c = mul(vary(pick, r, 0.24, 0.07), edge_ao * mound_var);
+            idx[j * (n + 1) + i] = g.vert([x, y, z], nrm, [u, v], c, Part::Dry);
         }
     }
     for j in 0..n {

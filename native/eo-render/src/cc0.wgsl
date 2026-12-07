@@ -264,6 +264,49 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     }
     let e0 = cc0_mats[mi * 4u];
     if (e0.x < 0.0) {
+        if (SF_PHOTO_TONEMAP && vertex_colour && i32(round(e0.y)) == -8 && (kind == 9u || kind == 10u)) {
+            // (`--photo-tonemap`) Mission Dolores Park curving brushed-concrete walkways
+            // (`dolores-park:walkways`): warm weathered California buff-tan broom-finished
+            // concrete driven by 4K `concrete_floor_worn_001` with fine mineral aggregate
+            // variation and subtle warm pedestrian wear patina.
+            let dist_w = length(frame.cam_pos.xyz - world);
+            let vfade_w = 1.0 - smoothstep(150.0, 220.0, dist_w);
+            let fr_w = fa_frame(n);
+            let fw_w = max(length(dpx), length(dpy));
+            // Shift stark chalk-white vertex base (`0xbab7af`, linear ~0.48) to warm sunlit buff-tan.
+            var alb_w = (*s).albedo * vec3<f32>(0.76, 0.67, 0.54);
+            var tn_w = vec2<f32>(0.0);
+            var ao_w = (*s).ao;
+            if (vfade_w > 0.001) {
+                let lw = CC0_L_CONCRETE_FLOOR_WORN_001;
+                let iw = cc0_linv(lw);
+                let uvw = vec2<f32>(dot(world, fr_w.t) * iw.x, -dot(world, fr_w.b) * iw.y);
+                let gxw = vec2<f32>(dot(dpx, fr_w.t) * iw.x, -dot(dpx, fr_w.b) * iw.y);
+                let gyw = vec2<f32>(dot(dpy, fr_w.t) * iw.x, -dot(dpy, fr_w.b) * iw.y);
+                let ta = cc0_tap(uvw, gxw, gyw, lw);
+                let tb = cc0_tap2(cc0_turn(uvw) + vec2<f32>(0.31, 0.57), cc0_turn(gxw), cc0_turn(gyw), lw);
+                let blend_w = smoothstep(0.28, 0.72, st_noise(world.xz / 12.5 + vec2<f32>(3.7, 8.2)));
+                let lm_w = cc0_lmean(lw);
+                let lx_w = cc0_lmisc(lw);
+                let rel_w = clamp(mix(ta.alb.rgb, tb.alb.rgb, blend_w) / max(lm_w.rgb, vec3<f32>(1e-3)), vec3<f32>(0.68), vec3<f32>(1.30));
+                alb_w = alb_w * mix(vec3<f32>(1.0), rel_w, 0.56 * vfade_w);
+                ao_w = ao_w * mix(1.0, clamp(ta.ao / max(lx_w.y, 0.05), 0.58, 1.0), 0.48 * vfade_w);
+                tn_w = mix(ta.n, vec2<f32>(tb.n.y, -tb.n.x), blend_w) * (0.48 * vfade_w);
+            }
+            // Fine California sand-aggregate speckle & subtle warm pedestrian wear.
+            let keep_agg = 1.0 - smoothstep(0.008, 0.055, fw_w);
+            let wear_w = st_noise(world.xz * 0.52 + vec2<f32>(2.9, 6.4)) * 0.62 + st_noise(world.xz * 1.9 + vec2<f32>(8.1, 1.7)) * 0.38;
+            let agg_m = st_noise(world.xz * 17.0 + vec2<f32>(4.3, 9.7));
+            let agg_f = st_noise(world.xz * 46.0 + vec2<f32>(11.2, 3.1));
+            let grit_w = ((agg_m - 0.5) * 0.085 + (agg_f - 0.5) * 0.070) * keep_agg;
+            let warm_dust = mix(vec3<f32>(0.95, 0.96, 0.98), vec3<f32>(1.05, 1.01, 0.94), wear_w);
+            alb_w = alb_w * warm_dust * (0.95 + 0.10 * wear_w) * (1.0 + grit_w);
+            (*s).albedo = alb_w;
+            (*s).ao = clamp(ao_w, 0.35, 1.0);
+            (*s).n = cc0_frame_normal(fr_w, tn_w, 1.0);
+            cc0_wall_hit = true;
+            return true;
+        }
         return false;
     }
     // Never overlay opaque masonry/metal scans onto procedurally glazed landmark pixels.
@@ -766,6 +809,17 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         }
     }
     if (vertex_colour) {
+        if (SF_PHOTO_TONEMAP && (kind == 9u || kind == 10u) && layer == CC0_L_WHITE_STUCCO && mode == CC0_MODE_DETAIL && e0.y > -1.5) {
+            // (`--photo-tonemap`) Dolores Park walkway curbs & recessed transverse expansion joints
+            // (`dolores-park:promenade-concrete`): match warm buff-tan California concrete and give
+            // recessed expansion-joint & gutter strips crisper dark groove contrast.
+            alb = alb * vec3<f32>(0.94, 0.86, 0.73);
+            let vc_lum = dot(vcol, CC0_LUMA);
+            if (n.y > 0.88 && vc_lum < 0.258) {
+                alb = alb * vec3<f32>(0.62, 0.58, 0.52);
+                micro_ao = micro_ao * 0.64;
+            }
+        }
         (*s).albedo = mix((*s).albedo, alb, vfade);
         let r_ratio = t.rough / max(lx.x, 0.05);
         let r_mod = select(r_ratio, clamp(r_ratio, 0.65, 1.35), lm_surf);
@@ -1991,8 +2045,22 @@ fn cc0_street_concrete(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy:
             let ab = tb.alb.rgb / max(cc0_lmean(lb).rgb, vec3<f32>(1e-3));
             let hb = clamp(dot(ab, CC0_LUMA) * 0.5, 0.0, 1.0);
             let w = clamp((wm - 0.5) * 3.0 + (hb - t.h) * 1.5 + 0.5, 0.0, 1.0);
-            alb = mix(alb, ab, w);
-            tn = mix(tn, vec2<f32>(tb.n.x, -tb.n.y), w);
+            let w_eff = select(w, mix(0.50, 0.88, w), SF_PHOTO_TONEMAP);
+            alb = mix(alb, ab, w_eff);
+            tn = mix(tn, vec2<f32>(tb.n.x, -tb.n.y), w_eff);
+        }
+    }
+    if (SF_PHOTO_TONEMAP && !plaza) {
+        // (`--photo-tonemap`) Soften heavy blotchy dark spots in `dirty_concrete` while preserving
+        // crisp fine dry California broom-finished mineral aggregate variation.
+        let keep_c = 1.0 - smoothstep(0.010, 0.065, max(length(gx), length(gy)));
+        alb = mix(vec3<f32>(1.0), clamp(alb, vec3<f32>(0.74), vec3<f32>(1.24)), select(0.64, 0.74, kerb));
+        if (!kerb && keep_c > 0.01) {
+            let g0 = st_noise(p * 18.0 + vec2<f32>(3.1, 7.4));
+            let g1 = st_noise(p * 48.0 + vec2<f32>(11.7, 2.3));
+            let agg_var = ((g0 - 0.5) * 0.08 + (g1 - 0.5) * 0.07) * keep_c;
+            alb = alb * (1.0 + agg_var);
+            rough = clamp(rough + (0.5 - g0) * 0.06 * keep_c, 0.72, 1.15);
         }
     }
     if (plaza) {
@@ -2106,9 +2174,11 @@ fn cc0_scoring(s: ptr<function, Surface>, rel: vec3<f32>, n_geom: vec3<f32>, acr
         let ga2 = vec2<f32>(dot(dpx.xz, tan), dot(dpx.xz, nrm)) / size;
         let gb2 = vec2<f32>(dot(dpy.xz, tan), dot(dpy.xz, nrm)) / size;
         let t = textureSampleGrad(cc0_dalbedo, cc0_samp, q, li, ga2, gb2);
-        let mot = clamp(dot(t.rgb, CC0_LUMA) / max(cc0_dmean(li).w, 1e-3), 0.45, 1.6);
-        (*s).albedo = (*s).albedo * mix(1.0, mot, (0.22 + 0.16 * rnd) * fade * seam);
-        (*s).rough = clamp((*s).rough * mix(1.0, 2.0 - mot, 0.12 * fade), 0.04, 1.0);
+        let mot_raw = dot(t.rgb, CC0_LUMA) / max(cc0_dmean(li).w, 1e-3);
+        let mot = select(clamp(mot_raw, 0.45, 1.6), clamp(mot_raw, 0.84, 1.16), SF_PHOTO_TONEMAP);
+        let mot_w = select(0.22 + 0.16 * rnd, 0.09 + 0.06 * rnd, SF_PHOTO_TONEMAP);
+        (*s).albedo = (*s).albedo * mix(1.0, mot, mot_w * fade * seam);
+        (*s).rough = clamp((*s).rough * mix(1.0, 2.0 - mot, select(0.12, 0.04, SF_PHOTO_TONEMAP) * fade), 0.04, 1.0);
     }
     // The tooled border along each joint: troweled smooth (lighter, less rough) inside the broomed field.
     let border = pitch * CC0_TOOLED_EDGE_FRAC;
@@ -2122,11 +2192,11 @@ fn cc0_scoring(s: ptr<function, Surface>, rel: vec3<f32>, n_geom: vec3<f32>, acr
     let broom_fade = (1.0 - smoothstep(0.004, 0.012, fa)) * (1.0 - band);
     if (broom_fade > 0.0) {
         let st = st_noise(vec2<f32>(la * pitch * 55.0 + rnd * 37.0, lc * pitch * 2.5));
-        (*s).albedo = (*s).albedo * (1.0 + (st - 0.5) * 0.07 * broom_fade);
+        (*s).albedo = (*s).albedo * (1.0 + (st - 0.5) * select(0.07, 0.09, SF_PHOTO_TONEMAP) * broom_fade);
     }
     // Grime held a few centimetres into the slab from each joint.
-    let jg = (1.0 - smoothstep(0.0, 0.07 + fw, dj)) * fade;
-    (*s).albedo = (*s).albedo * (1.0 - 0.07 * jg);
+    let jg = (1.0 - smoothstep(0.0, select(0.07, 0.024, SF_PHOTO_TONEMAP) + fw, dj)) * fade;
+    (*s).albedo = (*s).albedo * (1.0 - select(0.07, 0.032, SF_PHOTO_TONEMAP) * jg);
     // The groove's drawn half-width: a two-hundredth of the pitch (a shading choice, not a standard value).
     let hw = pitch * 0.005;
     let sa = fract(along / pitch + 0.5) - 0.5;
@@ -2289,8 +2359,12 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
     // Recalibrate bright cream-beige `pal("verge")` into weathered grey SF concrete / granite coping
     // matching `ST_CONCRETE_BASE` luminance (~0.18-0.22 linear) instead of raw bright cream (~0.68).
     let luma = dot((*s).albedo, CC0_LUMA);
-    let target_l = select(min(luma * 0.42, 0.21), min(luma * 0.35, 0.16), slope > 0.16);
-    let neutral_grey = vec3<f32>(1.01, 0.99, 0.94) * max(target_l, 0.08);
+    let target_l = select(
+        select(min(luma * 0.42, 0.21), min(luma * 0.35, 0.16), slope > 0.16),
+        select(min(max(luma * 0.56, 0.27), 0.31), min(max(luma * 0.52, 0.25), 0.29), slope > 0.16),
+        SF_PHOTO_TONEMAP
+    );
+    let neutral_grey = select(vec3<f32>(1.01, 0.99, 0.94), vec3<f32>(1.06, 1.01, 0.91), SF_PHOTO_TONEMAP) * max(target_l, 0.08);
     var alb = mix((*s).albedo, neutral_grey, 0.88 * fade);
     var tn = vec2<f32>(0.0);
     var ao = (*s).ao;
@@ -2298,7 +2372,7 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
     let wu = dot(world, fr.t);
     let wv = -dot(world, fr.b);
     if (cc0_on(CC0_RUN_STREET) || cc0_on(CC0_RUN_WALLS)) {
-        let lay = select(CC0_L_CONCRETE_FLOOR_WORN_001, CC0_L_GRAVEL_FLOOR_03, slope > 0.20);
+        let lay = select(select(CC0_L_CONCRETE_FLOOR_WORN_001, CC0_L_GRAVEL_FLOOR_03, slope > 0.20), CC0_L_CONCRETE_FLOOR_WORN_001, SF_PHOTO_TONEMAP);
         let inv = cc0_linv(lay);
         let uv = vec2<f32>(wu * inv.x, wv * inv.y);
         let gx = vec2<f32>(dot(dpx, fr.t) * inv.x, -dot(dpx, fr.b) * inv.y);
@@ -2306,35 +2380,52 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
         let t = cc0_tap(uv, gx, gy, lay);
         let lm = cc0_lmean(lay);
         let lx = cc0_lmisc(lay);
-        let rel = clamp(t.alb.rgb / max(lm.rgb, vec3<f32>(1e-3)), vec3<f32>(0.42), vec3<f32>(1.55));
-        alb = alb * mix(vec3<f32>(1.0), rel, 0.92 * fade);
-        ao = ao * mix(1.0, clamp(t.ao / max(lx.y, 0.05), 0.30, 1.0), 0.82 * fade);
+        let rel = clamp(t.alb.rgb / max(lm.rgb, vec3<f32>(1e-3)), select(vec3<f32>(0.42), vec3<f32>(0.72), SF_PHOTO_TONEMAP), select(vec3<f32>(1.55), vec3<f32>(1.28), SF_PHOTO_TONEMAP));
+        alb = alb * mix(vec3<f32>(1.0), rel, select(0.92, 0.68, SF_PHOTO_TONEMAP) * fade);
+        ao = ao * mix(1.0, clamp(t.ao / max(lx.y, 0.05), select(0.30, 0.52, SF_PHOTO_TONEMAP), 1.0), select(0.82, 0.62, SF_PHOTO_TONEMAP) * fade);
         rough = clamp(mix(rough, t.rough / max(lx.x, 0.05) * 0.92, 0.65 * fade), 0.76, 0.98);
-        tn = t.n * (1.15 * fade);
+        tn = t.n * (select(1.15, 0.78, SF_PHOTO_TONEMAP) * fade);
     }
     // Multi-scale weathered stone/concrete/soil mottling & cast-curb expansion joints (1.50 m)
     let m0 = st_noise(world.xz / 1.8 + vec2<f32>(4.3, 9.1));
     let m1 = st_noise(world.xz * 4.2 + vec2<f32>(world.y * 3.2, 1.7));
     let m2 = st_noise(world.xz * 12.0 + vec2<f32>(world.y * 7.5, 6.3));
-    let bank_var = 0.74 + 0.50 * (m0 * 0.45 + m1 * 0.35 + m2 * 0.20);
+    let bank_var = select(0.74 + 0.50 * (m0 * 0.45 + m1 * 0.35 + m2 * 0.20), 0.88 + 0.22 * (m0 * 0.45 + m1 * 0.35 + m2 * 0.20), SF_PHOTO_TONEMAP);
     alb = alb * mix(1.0, bank_var, fade);
     if (slope > 0.10) {
-        // Steep hillside / curb verge: weathered soil-grit strata, damp crevice shade & subtle moss
-        let strata = st_noise(vec2<f32>(wu * 1.1, world.y * 3.8 + m0 * 0.9));
-        let moss = smoothstep(0.58, 0.84, m0 * 0.60 + m1 * 0.40) * smoothstep(0.14, 0.36, slope);
-        alb = mix(alb, alb * vec3<f32>(0.64, 0.72, 0.52), moss * 0.48 * fade);
-        alb = alb * (0.80 + 0.36 * strata);
-        tn = tn + vec2<f32>((m1 - 0.5) * 0.55 + (m2 - 0.5) * 0.35, (strata - 0.5) * 0.55) * (fade * (0.35 + 0.65 * keep));
-        ao = ao * (1.0 - 0.30 * (1.0 - strata) * fade);
+        if (SF_PHOTO_TONEMAP) {
+            // Weathered California retaining-curb concrete face: subtle mineral pour grain
+            // and natural damp/earthy dirt grounding along the lower 10-18 cm where grass meets concrete.
+            let grain_r = 0.94 + 0.12 * (m1 * 0.6 + m2 * 0.4);
+            alb = alb * grain_r;
+            tn = tn + vec2<f32>((m1 - 0.5) * 0.28 + (m2 - 0.5) * 0.20, (m2 - 0.5) * 0.22) * (fade * (0.35 + 0.65 * keep));
+            if (amb_on()) {
+                let h_foot = max(world.y - amb_plane(world.xz + n.xz * 0.25).z, 0.0);
+                let foot_reach = 0.16 + 0.06 * m0;
+                let foot_damp = (1.0 - smoothstep(0.0, foot_reach, h_foot)) * smoothstep(0.14, 0.38, slope) * fade;
+                let foot_tight = (1.0 - smoothstep(0.0, 0.06, h_foot)) * smoothstep(0.14, 0.38, slope) * fade;
+                alb = mix(alb, alb * vec3<f32>(0.72, 0.68, 0.58), foot_damp * 0.72);
+                ao = ao * (1.0 - 0.28 * foot_damp - 0.16 * foot_tight);
+                rough = clamp(rough + 0.06 * foot_damp, 0.78, 0.98);
+            }
+        } else {
+            // Steep hillside / curb verge: weathered soil-grit strata, damp crevice shade & subtle moss
+            let strata = st_noise(vec2<f32>(wu * 1.1, world.y * 3.8 + m0 * 0.9));
+            let moss = smoothstep(0.58, 0.84, m0 * 0.60 + m1 * 0.40) * smoothstep(0.14, 0.36, slope);
+            alb = mix(alb, alb * vec3<f32>(0.64, 0.72, 0.52), moss * 0.48 * fade);
+            alb = alb * (0.80 + 0.36 * strata);
+            tn = tn + vec2<f32>((m1 - 0.5) * 0.55 + (m2 - 0.5) * 0.35, (strata - 0.5) * 0.55) * (fade * (0.35 + 0.65 * keep));
+            ao = ao * (1.0 - 0.30 * (1.0 - strata) * fade);
+        }
     }
     if (keep > 0.01) {
         // Cast-concrete curb / retaining expansion joints every 1.50 m
         let su = fract(wu / 1.50 + 0.5) - 0.5;
         let du = abs(su) * 1.50;
-        let joint = (1.0 - smoothstep(0.008, 0.024 + fw, du)) * keep * fade;
-        alb = alb * (1.0 - 0.34 * joint);
-        ao = ao * (1.0 - 0.42 * joint);
-        tn.x = tn.x + sign(su) * joint * 0.44;
+        let joint = (1.0 - smoothstep(select(0.008, 0.004, SF_PHOTO_TONEMAP), select(0.024, 0.013, SF_PHOTO_TONEMAP) + fw, du)) * keep * fade;
+        alb = alb * (1.0 - select(0.34, 0.22, SF_PHOTO_TONEMAP) * joint);
+        ao = ao * (1.0 - select(0.42, 0.26, SF_PHOTO_TONEMAP) * joint);
+        tn.x = tn.x + sign(su) * joint * select(0.44, 0.30, SF_PHOTO_TONEMAP);
     }
     (*s).albedo = alb;
     (*s).rough = rough;
@@ -2606,10 +2697,12 @@ fn cc0_street_decals(f: ptr<function, StTap>, world: vec3<f32>, cls: u32, dpx: v
                     let edge = (st_noise(vec2<f32>(along, across) * 3.1 + seed * 17.0) - 0.5) * 0.5;
                     let pool = 1.0 - smoothstep(0.25, 0.85, r + edge);
                     let m = clamp(pool * 0.55 + smoothstep(0.35, 0.7, a) * (1.0 - smoothstep(0.6, 1.0, r)), 0.0, 1.0) * (0.6 + 0.4 * seed);
-                    cc0_p_dark = cc0_p_dark * (1.0 - select(0.45, 0.24, kind == CC0_DK_STAIN) * m);
-                    cc0_p_rough = vec2<f32>(select(0.28, 0.6, kind == CC0_DK_STAIN), max(cc0_p_rough.y, m * 0.6));
+                    let walk_stain_pt = SF_PHOTO_TONEMAP && walk && kind == CC0_DK_STAIN;
+                    let dk_stain = select(select(0.45, 0.24, kind == CC0_DK_STAIN), 0.08, walk_stain_pt);
+                    cc0_p_dark = cc0_p_dark * (1.0 - dk_stain * m);
+                    cc0_p_rough = vec2<f32>(select(select(0.28, 0.6, kind == CC0_DK_STAIN), 0.85, walk_stain_pt), max(cc0_p_rough.y, m * select(0.6, 0.25, walk_stain_pt)));
                     if (wx_level() != 0u) {
-                        cc0_p_dark = cc0_p_dark * (1.0 - 0.25 * m); // weathering (`--grime`): darker spills and drips
+                        cc0_p_dark = cc0_p_dark * (1.0 - select(0.25, 0.05, walk_stain_pt) * m); // weathering (`--grime`): darker spills and drips
                     }
                 }
             } else if (kind == CC0_DK_TYRE) {
@@ -2736,6 +2829,10 @@ fn cc0_street_decals(f: ptr<function, StTap>, world: vec3<f32>, cls: u32, dpx: v
                     if (SF_PLAZA_SETTS && ss_here > 0.0) {
                         // (`--plaza-setts`) on setts the gum lies in a few trodden clusters, not a disc on every stone
                         a = a * smoothstep(0.6, 0.78, st_noise(vec2<f32>(along, across) / 1.3 + rnd * 3.0));
+                    }
+                    if (SF_PHOTO_TONEMAP) {
+                        a = a * 0.42;
+                        c = mix(c, vec3<f32>(0.18, 0.17, 0.155), 0.55);
                     }
                     cc0_p_alb = vec4<f32>(mix(cc0_p_alb.rgb, c, a), max(cc0_p_alb.w, a));
                     cc0_p_rough = vec2<f32>(0.55, max(cc0_p_rough.y, a));
@@ -2867,7 +2964,7 @@ fn cc0_kerb_grime(s: ptr<function, Surface>, p: vec2<f32>, gx: vec2<f32>, gy: ve
     let uv = vec2<f32>(p.x / size.x, clamp(1.0 - h / reach, 0.0, 0.995));
     let a = textureSampleGrad(cc0_dalbedo, cc0_samp, uv, li, vec2<f32>(gx.x / size.x, -gx.y / reach), vec2<f32>(gy.x / size.x, -gy.y / reach)).a;
     let m = a * (1.0 - smoothstep(reach * 0.5, reach, h));
-    (*s).albedo = (*s).albedo * (1.0 - 0.38 * m);
+    (*s).albedo = (*s).albedo * (1.0 - select(0.38, 0.16, SF_PHOTO_TONEMAP) * m);
     (*s).rough = min(1.0, (*s).rough + 0.05 * m);
 }
 

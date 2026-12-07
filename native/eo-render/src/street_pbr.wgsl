@@ -719,13 +719,17 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
     // or more (slabs read as a patchwork down the block).
     let h6 = st_hash(cell + vec2<f32>(37.3, 88.1));
     let h7 = st_hash(cell + vec2<f32>(63.7, 29.9));
-    var pour = 1.0 + (h6 - 0.5) * SP_SLAB_TONE * 2.0;
-    var hue = mix(vec3<f32>(0.985, 0.995, 1.02), vec3<f32>(1.025, 1.0, 0.97), h7);
+    var pour = 1.0 + (h6 - 0.5) * SP_SLAB_TONE * select(2.0, 1.5, SF_PHOTO_TONEMAP);
+    var hue = select(
+        mix(vec3<f32>(0.985, 0.995, 1.02), vec3<f32>(1.025, 1.0, 0.97), h7),
+        mix(vec3<f32>(0.992, 0.996, 1.005), vec3<f32>(1.028, 1.006, 0.972), h7),
+        SF_PHOTO_TONEMAP
+    );
     if (h6 > 1.0 - SP_SLAB_NEW_SHARE) {
-        pour = SP_SLAB_NEW_TONE * (0.96 + 0.08 * h7);
-        hue = vec3<f32>(0.98, 0.995, 1.025);
+        pour = select(SP_SLAB_NEW_TONE, 1.12, SF_PHOTO_TONEMAP) * (0.96 + 0.08 * h7);
+        hue = select(vec3<f32>(0.98, 0.995, 1.025), vec3<f32>(1.00, 1.00, 0.99), SF_PHOTO_TONEMAP);
     } else if (h7 > 1.0 - SP_SLAB_STAINED_SHARE) {
-        pour = pour * (0.78 + 0.1 * h6);
+        pour = pour * select(0.78 + 0.1 * h6, 0.89 + 0.07 * h6, SF_PHOTO_TONEMAP);
         hue = vec3<f32>(1.01, 1.0, 0.97);
     }
     let pk = (1.0 - smoothstep(pitch * 0.3, pitch * 0.9, fw)) * seam;
@@ -738,10 +742,10 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
         wr_joints(s, world, n_geom, r.along, r.k, kd, tan, nrm, dpx, dpy);
     } else {
         // the joints: tooled grooves holding dirt, their floor in shadow
-        let jk = wx_band(dj, pitch * 0.007, fw) * (0.6 + 0.4 * keep);
-        (*s).albedo = (*s).albedo * (1.0 - 0.5 * jk);
-        (*s).ao = (*s).ao * (1.0 - 0.45 * jk);
-        (*s).rough = min(1.0, (*s).rough + 0.1 * jk);
+        let jk = wx_band(dj, pitch * select(0.007, 0.0038, SF_PHOTO_TONEMAP), fw) * (0.6 + 0.4 * keep);
+        (*s).albedo = (*s).albedo * (1.0 - select(0.5, 0.30, SF_PHOTO_TONEMAP) * jk);
+        (*s).ao = (*s).ao * (1.0 - select(0.45, 0.28, SF_PHOTO_TONEMAP) * jk);
+        (*s).rough = min(1.0, (*s).rough + select(0.1, 0.08, SF_PHOTO_TONEMAP) * jk);
     }
     if (keep <= 0.0) {
         return;
@@ -791,8 +795,8 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
         sp_lean(s, (tan * dir.x + nrm * dir.y) * 0.03 * piece);
     }
     crack = crack * keep;
-    (*s).albedo = (*s).albedo * (1.0 - 0.55 * crack);
-    (*s).ao = (*s).ao * (1.0 - 0.3 * crack);
+    (*s).albedo = (*s).albedo * (1.0 - select(0.55, 0.36, SF_PHOTO_TONEMAP) * crack);
+    (*s).ao = (*s).ao * (1.0 - select(0.3, 0.22, SF_PHOTO_TONEMAP) * crack);
 }
 
 // ---- the street dispatch (draw.wgsl `street_surface`) ---------------------------------
@@ -1561,7 +1565,7 @@ fn sw_gum(q: vec2<f32>, fw: f32, kd: f32, act: f32, clean: f32) -> vec2<f32> {
         wait = (1.0 - smoothstep(0.25, 1.3, kd)) * smoothstep(0.35, 0.7, st_noise(q / 4.0 + 8.1));
     }
     // (an alley's kerb is no bus stop: at most a third of the cells hold a disc even where people wait)
-    let dens = clamp(0.02 + 0.32 * max(patches, 0.7 * wait), 0.0, 1.0) * (1.0 - 0.75 * clean) * select(0.5, 1.0, kd >= 0.0);
+    let dens = clamp(0.02 + 0.32 * max(patches, 0.7 * wait), 0.0, 1.0) * (1.0 - 0.75 * clean) * select(0.5, 1.0, kd >= 0.0) * select(1.0, 0.36, SF_PHOTO_TONEMAP);
     var o = vec2<f32>(0.0, 0.5);
     for (var g = 0; g < 2; g = g + 1) {
         let c = WX_GUM_CELL_M * select(1.0, 1.61, g == 1);
@@ -1572,7 +1576,8 @@ fn sw_gum(q: vec2<f32>, fw: f32, kd: f32, act: f32, clean: f32) -> vec2<f32> {
         let a = st_hash(cell + vec2<f32>(4.9, 66.2)) * 6.2832;
         let off = vec2<f32>(st_hash(cell + vec2<f32>(5.3, 2.9)), st_hash(cell + vec2<f32>(91.1, 33.3)));
         // mostly specks, a few trodden wide (u^3), each squashed along its own heading
-        let r = WX_GUM_R_MIN * 0.5 + (WX_GUM_R_MAX * 1.8 - WX_GUM_R_MIN * 0.5) * u * u * u;
+        let r_max = WX_GUM_R_MAX * select(1.8, 0.85, SF_PHOTO_TONEMAP);
+        let r = WX_GUM_R_MIN * 0.5 + (r_max - WX_GUM_R_MIN * 0.5) * u * u * u;
         let ctr = (cell + 0.15 + 0.7 * off) * c;
         let dv = pg - ctr;
         let ax = vec2<f32>(cos(a), sin(a));
@@ -1584,7 +1589,8 @@ fn sw_gum(q: vec2<f32>, fw: f32, kd: f32, act: f32, clean: f32) -> vec2<f32> {
         let mean = dens * WX_GUM_MEAN_AREA / (c * c) * select(1.0, 0.6, g == 1);
         let k = mix(mean, disc, keep);
         if (k > o.x) {
-            o = vec2<f32>(k, mix(0.5, st_hash(cell + vec2<f32>(61.9, 4.4)), keep));
+            let gum_age = select(st_hash(cell + vec2<f32>(61.9, 4.4)), 0.55 + 0.45 * st_hash(cell + vec2<f32>(61.9, 4.4)), SF_PHOTO_TONEMAP);
+            o = vec2<f32>(k, mix(0.5, gum_age, keep));
         }
     }
     return o;
@@ -2076,24 +2082,24 @@ fn wr_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
     }
     // the contraction joint: a dark gap across the face and the top
     let jk = wx_band(dj, WR_KERB_JOINT_M, fw);
-    a = a * (1.0 - 0.6 * jk);
-    ao = ao * (1.0 - 0.55 * jk);
+    a = a * (1.0 - select(0.6, 0.36, SF_PHOTO_TONEMAP) * jk);
+    ao = ao * (1.0 - select(0.55, 0.34, SF_PHOTO_TONEMAP) * jk);
     if (face) {
         // the silt and water line along the foot of the face, its height wandering with the
         // run-off and the sweeper; the concave corner under it in its own occlusion
         let tide = WR_TIDE_M * (0.45 + 0.9 * st_noise(vec2<f32>(along / 1.7, 5.5))) * mix(0.7, 1.3, hs2)
             + (st_noise(vec2<f32>(along / 0.045, 1.1)) - 0.5) * 0.006 * wx_keep(0.045, fw);
         let under = 1.0 - smoothstep(tide - 0.002 - 0.5 * fw, tide + 0.002 + 0.5 * fw, kd);
-        a = a * (1.0 - WR_TIDE_DARK * under);
+        a = a * (1.0 - select(WR_TIDE_DARK, WR_TIDE_DARK * 0.45, SF_PHOTO_TONEMAP) * under);
         rough = clamp(rough - 0.1 * under, 0.3, 1.0);
         let c = 1.0 - smoothstep(0.0, CC0_CURB_H * 0.35, kd);
-        ao = ao * (1.0 - 0.5 * c);
-        a = a * (1.0 - 0.12 * c);
+        ao = ao * (1.0 - select(0.5, 0.30, SF_PHOTO_TONEMAP) * c);
+        a = a * (1.0 - select(0.12, 0.07, SF_PHOTO_TONEMAP) * c);
         // tyre scuffs: rubber rubbed along the face a few centimetres up, in runs a tyre's length
         let band = smoothstep(0.01, 0.025, kd) * (1.0 - smoothstep(0.06, 0.1, kd));
         let sc = smoothstep(0.62, 0.8, st_noise(vec2<f32>(along / 0.9 + hs0 * 7.0, 1.3)) * 0.7 + st_noise(vec2<f32>(along / 0.23, 8.8)) * 0.3) * band;
         let scuff = mix(0.12 * band, sc, wx_keep(0.05, fw));
-        a = a * (1.0 - 0.5 * scuff);
+        a = a * (1.0 - select(0.5, 0.26, SF_PHOTO_TONEMAP) * scuff);
         rough = clamp(rough - 0.1 * scuff, 0.3, 1.0);
     }
     (*s).albedo = a;
@@ -2171,10 +2177,11 @@ fn wr_slab_h(cell: vec2<f32>) -> f32 {
 // footprint across it, `dir` the across direction away from the eye (world xz).
 // Returns (albedo factor, occlusion factor, the normal's lean x, z).
 fn wr_joint(x: f32, t: f32, hn: f32, hf: f32, fx: f32, dir: vec2<f32>) -> vec4<f32> {
-    let hw = WR_JOINT_HALF_M;
+    let hw = select(WR_JOINT_HALF_M, 0.0032, SF_PHOTO_TONEMAP);
+    let depth = select(WR_JOINT_DEPTH_M, 0.0085, SF_PHOTO_TONEMAP);
     let b1 = -hw + hn / t;
     let b2 = hw + hf / t;
-    let b3 = hw - WR_JOINT_DEPTH_M / t;
+    let b3 = hw - depth / t;
     let e1 = b1;
     let e2 = max(b1, min(b3, b2));
     let e3 = max(b1, b2);
@@ -2190,16 +2197,23 @@ fn wr_joint(x: f32, t: f32, hn: f32, hf: f32, fx: f32, dir: vec2<f32>) -> vec4<f
     let riser_in = cl - c2;
     let riser_lip = c3 - cl;
     // the tooled noses: the near one turning away from the eye, the far one toward it
-    let re = WR_NOSE_M;
+    let re = select(WR_NOSE_M, 0.0045, SF_PHOTO_TONEMAP);
     let nose_n = c1 - clamp((e1 - re - lo) / f, 0.0, 1.0);
     let nose_f = clamp((e3 + re - lo) / f, 0.0, 1.0) - c3;
     // the dirt the soles grind into the tooled noses and a little past them
-    let m = re + WR_MARGIN_M;
+    let m = re + select(WR_MARGIN_M, 0.0045, SF_PHOTO_TONEMAP);
     let margin = clamp((e3 + m - lo) / f, 0.0, 1.0) - clamp((e1 - m - lo) / f, 0.0, 1.0);
-    let alb = (1.0 - (1.0 - WR_FLOOR_TONE) * floor_k - (1.0 - WR_RISER_TONE) * riser_in) * (1.0 - (1.0 - WR_MARGIN_TONE) * margin);
-    let occ = 1.0 - (1.0 - WR_FLOOR_AO) * floor_k - (1.0 - WR_RISER_AO) * riser_in - (1.0 - WR_LIP_AO) * riser_lip;
+    let floor_tone = select(WR_FLOOR_TONE, 0.62, SF_PHOTO_TONEMAP);
+    let riser_tone = select(WR_RISER_TONE, 0.74, SF_PHOTO_TONEMAP);
+    let margin_tone = select(WR_MARGIN_TONE, 0.94, SF_PHOTO_TONEMAP);
+    let floor_ao = select(WR_FLOOR_AO, 0.64, SF_PHOTO_TONEMAP);
+    let riser_ao = select(WR_RISER_AO, 0.74, SF_PHOTO_TONEMAP);
+    let lip_ao = select(WR_LIP_AO, 0.92, SF_PHOTO_TONEMAP);
+    let alb = (1.0 - (1.0 - floor_tone) * floor_k - (1.0 - riser_tone) * riser_in) * (1.0 - (1.0 - margin_tone) * margin);
+    let occ = 1.0 - (1.0 - floor_ao) * floor_k - (1.0 - riser_ao) * riser_in - (1.0 - lip_ao) * riser_lip;
     // the riser faces the eye (-dir), a nose leans ~35 degrees off the top
-    let lean = -dir * (2.5 * (riser_in + riser_lip) + 0.7 * nose_f - 0.7 * nose_n);
+    let lean_k = select(1.0, 0.65, SF_PHOTO_TONEMAP);
+    let lean = -dir * (2.5 * (riser_in + riser_lip) + 0.7 * nose_f - 0.7 * nose_n) * lean_k;
     return vec4<f32>(alb, occ, lean);
 }
 
@@ -2212,12 +2226,12 @@ fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al:
     // Gate on `SF_AAA_BUILDINGS` (stays live in split `CITY_STREET` while `medium` keeps `false`):
     // measure elevation against the sloped sidewalk normal `n_geom` so uphill grades never drive
     // `v.y -> 0` and stretch 5 mm expansion joints into 30 cm black horizontal bars.
-    let v_up = select(v.y, dot(v, n_geom), SF_AAA_BUILDINGS);
+    let v_up = select(v.y, dot(v, n_geom), SF_AAA_BUILDINGS || SF_PHOTO_TONEMAP);
     if (v_up <= 0.002) {
         return;
     }
-    let t_min = select(0.0, 0.38, SF_AAA_BUILDINGS);
-    let h_scale = select(1.0, 0.30, SF_AAA_BUILDINGS);
+    let t_min = select(select(0.0, 0.38, SF_AAA_BUILDINGS), 0.70, SF_PHOTO_TONEMAP);
+    let h_scale = select(select(1.0, 0.30, SF_AAA_BUILDINGS), 0.18, SF_PHOTO_TONEMAP);
     var alb = 1.0;
     var occ = 1.0;
     var lean = vec2<f32>(0.0);
@@ -2255,7 +2269,16 @@ fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al:
             lean = lean + r.zw;
         }
     }
-    if (SF_AAA_BUILDINGS) {
+    if (SF_PHOTO_TONEMAP) {
+        // (`--photo-tonemap`) Thin subtle recessed grey concrete score joints (realistic 6-8 mm
+        // saw/tooled groove with gentle bevel shading, never heavy jet-black ink grid lines).
+        alb = max(alb, 0.64);
+        occ = max(occ, 0.68);
+        let ll = length(lean);
+        if (ll > 0.34) {
+            lean = lean * (0.34 / ll);
+        }
+    } else if (SF_AAA_BUILDINGS) {
         // Keep heaved uphill sidewalk joints as crisp dark-grey tooled grooves rather than
         // self-shadowed pitch-black horizontal bars.
         alb = max(alb, 0.50);
@@ -3104,10 +3127,10 @@ fn ssl_walk(
 
         // Recessed dirt-packed contraction joints with subtle normal bevel
         if (!SF_STREET_PBR || !SF_WALK_RELIEF) {
-            let jk = wx_band(dj, pitch * 0.0075, fw) * (0.65 + 0.35 * keep) * strength;
-            (*s).albedo = (*s).albedo * (1.0 - 0.52 * jk);
-            (*s).ao = (*s).ao * (1.0 - 0.45 * jk);
-            (*s).rough = min(1.0, (*s).rough + 0.10 * jk);
+            let jk = wx_band(dj, pitch * select(0.0075, 0.0038, SF_PHOTO_TONEMAP), fw) * (0.65 + 0.35 * keep) * strength;
+            (*s).albedo = (*s).albedo * (1.0 - select(0.52, 0.30, SF_PHOTO_TONEMAP) * jk);
+            (*s).ao = (*s).ao * (1.0 - select(0.45, 0.28, SF_PHOTO_TONEMAP) * jk);
+            (*s).rough = min(1.0, (*s).rough + select(0.10, 0.08, SF_PHOTO_TONEMAP) * jk);
             let nose = wx_band(abs(dj - 0.012), 0.008, fw) * keep * strength;
             if (nose > 0.01) {
                 let da = min(pl.x, pitch - pl.x);
@@ -3117,7 +3140,7 @@ fn ssl_walk(
                     tan * select(1.0, -1.0, pl.x < pitch * 0.5),
                     da < dc,
                 );
-                sp_lean(s, jdir * 0.16 * nose);
+                sp_lean(s, jdir * select(0.16, 0.11, SF_PHOTO_TONEMAP) * nose);
             }
         }
 
