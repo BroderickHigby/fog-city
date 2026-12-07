@@ -1604,6 +1604,32 @@ for _ci, _core in enumerate(L.get("lift_cores", [])):
             _ac = (_mid[0] + _nv.x * 1.35, _mid[1] + _nv.y * 1.35)
             CLEARANCE.lift_aprons.append(OBB(f"lift_apron[{_ci}@y={_dy:.2f}]", _ac[0], _ac[1], (_dv.x, _dv.y), (_nv.x, _nv.y), max(1.1, _dw * 0.5 + 0.55), 1.25, _dy - 0.05, _dy + _dh + 0.2))
 
+for _si, _shaft in enumerate(L.get("street_lifts", [])):
+    _ring = _shaft["ring"]
+    _cx = sum(q[0] for q in _ring) / 4.0
+    _cz = sum(q[1] for q in _ring) / 4.0
+    _d0 = Vector((_ring[1][0] - _ring[0][0], _ring[1][1] - _ring[0][1]))
+    _d1 = Vector((_ring[2][0] - _ring[1][0], _ring[2][1] - _ring[1][1]))
+    _hu, _hv = _d0.length * 0.5, _d1.length * 0.5
+    _u0 = (_d0.x / max(_d0.length, 1e-6), _d0.y / max(_d0.length, 1e-6))
+    _v0 = (_d1.x / max(_d1.length, 1e-6), _d1.y / max(_d1.length, 1e-6))
+    CLEARANCE.lift_shafts.append(OBB(f"street_lift[{_si}]", _cx, _cz, _u0, _v0, _hu + 0.12, _hv + 0.12, _shaft["concourse_y"], _shaft["top_y"]))
+    _df = _shaft.get("door_face", 0)
+    _a, _b = _ring[_df], _ring[(_df + 1) % 4]
+    _dv = Vector((_b[0] - _a[0], _b[1] - _a[1]))
+    _dlen = _dv.length
+    _dv.normalize()
+    _nv = Vector((_dv.y, -_dv.x))
+    _mid = ((_a[0] + _b[0]) * 0.5, (_a[1] + _b[1]) * 0.5)
+    if (_mid[0] - _cx) * _nv.x + (_mid[1] - _cz) * _nv.y < 0:
+        _nv = -_nv
+    _dw, _dh = 1.10, 2.13
+    _t0, _t1 = _dlen * 0.5 - _dw * 0.5, _dlen * 0.5 + _dw * 0.5
+    _dy = _shaft["concourse_y"]
+    CLEARANCE.lift_doorways.append((f"street_lift_door[{_si}@y={_dy:.2f}]", _a, _dv, _nv, _t0, _t1, _dy, _dh))
+    _ac = (_mid[0] + _nv.x * 1.35, _mid[1] + _nv.y * 1.35)
+    CLEARANCE.lift_aprons.append(OBB(f"street_lift_apron[{_si}@y={_dy:.2f}]", _ac[0], _ac[1], (_dv.x, _dv.y), (_nv.x, _nv.y), max(1.1, _dw * 0.5 + 0.55), 1.25, _dy - 0.05, _dy + _dh + 0.2))
+
 
 def is_concourse_wall_spot_clear(pt_xz, pad=1.35):
     """Ensure concourse wall posters & call boxes never collide with faregate barriers, booths, TVMs, or ramps."""
@@ -2074,6 +2100,57 @@ for core in L.get("lift_cores", []):
                 B.chamfer_box(M["steel"], (mid[0] + n.x * 0.078, mid[1] + n.y * 0.078), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.036, 0.028, sy0 - 0.030, sy0 + sh_e + 0.030, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
                 B.box(M["dark_panel"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.012, 0.032, sy0 - 0.010, sy0 + sh_e + 0.010)
                 add_uv_panel(M["sign_dir_ew"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (n.x, n.y), sy0, sy0 + sh_e, sw_e, off=0.036)
+
+# Street-to-Concourse Glass Elevator Underground Hoistway Sleeve (`street_lifts`):
+# Encloses the shaft between Concourse -1 floor (`concourse_y`) and the dropped concourse ceiling
+# (`concourse_y + DROPPED_CONCOURSE`) with clear tempered glass sides, stainless piers & head spandrel
+# matching `elevator_landing_portal_hero` on the `-v` lobby doorway, while `street_elevator_pavilion_hero`
+# owns the above-ground Market Street headhouse pavilion, granite plinth, spider clamps & T-rails!
+for _si, shaft in enumerate(L.get("street_lifts", [])):
+    ring = shaft["ring"]
+    y0 = shaft["concourse_y"]
+    y1 = min(shaft["street_y"], levels[-1]["y"] + DROPPED_CONCOURSE)
+    door_face = shaft.get("door_face", 0)
+    dw, dh = 1.10, 2.13
+    cx = (sum(q[0] for q in ring) / 4, sum(q[1] for q in ring) / 4)
+    add_contact(cx[0], cx[1], y0, 1.8, 1.6, tight=False)
+    enclosure_lights.append((G(cx[0], y0 + 2.6, cx[1]), 95.0, 0.35, (1.0, 0.94, 0.84)))
+    for corner in ring:
+        B.chamfer_box(M["dark_panel"], (corner[0], corner[1]), (1.0, 0.0), (0.0, 1.0), 0.068, 0.068, y0, y0 + 0.14, bevel=0.012, top_bevel=0.006)
+    for k in range(4):
+        a, b = ring[k], ring[(k + 1) % 4]
+        d = Vector((b[0] - a[0], b[1] - a[1]))
+        length = d.length
+        d.normalize()
+        n = Vector((d.y, -d.x))
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if (mid[0] - cx[0]) * n.x + (mid[1] - cx[1]) * n.y < 0:
+            n = -n
+        at = lambda t: (a[0] + d.x * t, a[1] + d.y * t)
+        doored = k == door_face
+        t0, t1 = length / 2 - dw / 2, length / 2 + dw / 2
+        if doored:
+            for ta, tb, ya, yb, tag in (
+                (0.0, t0, y0, y1, "s_left"),
+                (t1, length, y0, y1, "s_right"),
+                (t0, t1, y0 + dh, y1, "s_head"),
+            ):
+                if tb > ta + 0.01 and yb > ya + 0.01:
+                    cm = at((ta + tb) / 2)
+                    pc = (cm[0] + n.x * 0.022, cm[1] + n.y * 0.022)
+                    B.box(M["steel"], pc, (d.x, d.y), (n.x, n.y), (tb - ta) / 2, 0.012, ya, yb)
+                    CLEARANCE.lift_static_boxes.append(OBB(f"street_lift_{tag}", pc[0], pc[1], (d.x, d.y), (n.x, n.y), (tb - ta) / 2, 0.012, ya, yb))
+            # Illuminated 4:1 UV0 `Exit to Market St` header cleanly above `elevator_landing_portal_hero`'s transom
+            c_mid = at(length / 2)
+            eh_w, eh_h = 1.44, 0.36
+            if y0 + dh + 0.24 + eh_h + 0.06 < y1:
+                B.chamfer_box(M["steel"], (c_mid[0] + n.x * 0.074, c_mid[1] + n.y * 0.074), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.032, 0.034, y0 + dh + 0.22, y0 + dh + 0.22 + eh_h + 0.044, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
+                B.box(M["dark_panel"], (c_mid[0] + n.x * 0.080, c_mid[1] + n.y * 0.080), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.012, 0.032, y0 + dh + 0.235, y0 + dh + 0.235 + eh_h + 0.014)
+                add_uv_panel(M["sign_exit_market"], (c_mid[0] + n.x * 0.080, c_mid[1] + n.y * 0.080), (n.x, n.y), y0 + dh + 0.242, y0 + dh + 0.242 + eh_h, eh_w, off=0.036)
+        else:
+            # Clear tempered glass underground hoistway walls + stainless ceiling collar trim
+            B.box(M["guard_glass"], mid, (d.x, d.y), (n.x, n.y), length / 2, 0.008, y0, y1)
+            B.chamfer_box(M["steel"], (mid[0] + n.x * 0.022, mid[1] + n.y * 0.022), (d.x, d.y), (n.x, n.y), length / 2, 0.018, y1 - 0.09, y1, bevel=0.006)
 
 # -------------------------------------------------- walls, ceilings, fixtures
 order = sorted(levels)  # -3, -2, -1
@@ -3312,45 +3389,17 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
             for hy_cl in (y_conc + 0.34, y_conc + 1.05, y_conc + bh - 0.18):
                 B.chamfer_box(M["steel"], (px, pz), dd, nn, 0.044, 0.030, hy_cl, hy_cl + 0.060, bevel=0.005)
 
-    # 2) Next-Gen 72-inch (1.83 m) BART Faregate Array (`gates`)
+    # 2) Next-Gen 72-inch (1.83 m) BART Faregate Array (`gates`):
+    #    Standalone hyper-realistic `F_UV0_MAPS` GLB pedestals (`faregate_console_hero.glb`),
+    #    72-inch clear polycarbonate swing doors (`faregate_door_hero.glb`), and animated emerald
+    #    Clipper tap-confirmation beacons (`faregate_beacon_hero.glb`) are instanced directly by
+    #    `eo-app/src/station_heroes.rs` so they never double-draw; retain tight marble floor contact
+    #    AO baking around every faregate lane here!
     gates = fl_line.get("gates", [])
-    pedestals = []  # list of (pos_xz, ax_across, ax_paid, is_ada)
     for g in gates:
-        CLEARANCE.faregate_lanes.append(g)
         gc = g["center"]
-        pd = g["paid_dir"]
-        ad = g["across_dir"]
-        pdl = math.hypot(pd[0], pd[1])
-        adl = math.hypot(ad[0], ad[1])
-        ax_p = (pd[0] / pdl, pd[1] / pdl)
-        ax_a = (ad[0] / adl, ad[1] / adl)
         lw = float(g["lane_w"])
-        is_ada = bool(g.get("ada", False))
         add_contact(gc[0], gc[1], y_conc, lw * 0.65 + 0.45, CAB_L * 0.65 + 0.45, tight=True)
-        # Deduplicated flanking pedestal centers at +/- (lane_w/2 + CAB_W/2) along across_dir
-        for side_s in (-1.0, 1.0):
-            off_p = side_s * (lw * 0.5 + CAB_W * 0.5)
-            pc = (gc[0] + ax_a[0] * off_p, gc[1] + ax_a[1] * off_p)
-            merged = False
-            for pi, (ep, ea, epd, eada) in enumerate(pedestals):
-                if math.hypot(ep[0] - pc[0], ep[1] - pc[1]) < 0.16:
-                    pedestals[pi] = (((ep[0] + pc[0]) * 0.5, (ep[1] + pc[1]) * 0.5), ea, epd, eada or is_ada)
-                    merged = True
-                    break
-            if not merged:
-                pedestals.append((pc, ax_a, ax_p, is_ada))
-            # Stationary tall brushed stainless torque-tube hinge column at the cabinet lane edge (up to 1.85 m!)
-            hc = (gc[0] + ax_a[0] * side_s * (lw * 0.5 + 0.022), gc[1] + ax_a[1] * side_s * (lw * 0.5 + 0.022))
-            B.cylinder(M["steel"], hc[0], hc[1], y_conc + 0.14, y_conc + DOOR_Y1 + 0.02, 0.020, 0.020, segs=10, cap_top=True, cap_bot=True)
-            B.cylinder(M["dark_panel"], hc[0], hc[1], y_conc + 0.10, y_conc + 0.18, 0.028, 0.026, segs=10, cap_top=True, cap_bot=True)
-            # Twin 72-inch (1.83 m) clear polycarbonate swing door leaves (`faregate_glass_door`):
-            # strictly separated from center by +/-12 mm so left (<0) and right (>0) leaves classify 100% cleanly!
-            leaf_span = max(0.14, lw * 0.5 - 0.024)
-            leaf_mid_off = side_s * (0.012 + leaf_span * 0.5)
-            lc = (gc[0] + ax_a[0] * leaf_mid_off, gc[1] + ax_a[1] * leaf_mid_off)
-            B.chamfer_box(M["faregate_glass_door"], lc, ax_a, ax_p, leaf_span * 0.5, 0.008, y_conc + DOOR_Y0, y_conc + DOOR_Y1, bevel=0.004, top_bevel=0.005, bot_bevel=0.005)
-    for pc, ax_a, ax_p, is_ada in pedestals:
-        build_faregate_pedestal(pc, ax_a, ax_p, is_ada=is_ada)
 
     # Framed 4:1 UV0 wayfinding sign centered cleanly above the faregate array (4.55 m concourse ceiling,
     # 4.00 m clear under coffer beams: bottom at y_conc + 2.90 m with sleek twin stainless ceiling drop rods!)
@@ -4084,7 +4133,7 @@ if args.people:
                 continue
             if lv["trackbed_y"] is not None and not all(covered(fl, q[0], q[1] + dv) for dv in (-1.4, 1.4)):
                 continue
-            if any(inside((x, z), core["ring"]) for core in L.get("lift_cores", [])) or any(math.hypot(x - px, z - pz) < 0.6 for px, pz in taken):
+            if any(inside((x, z), core["ring"]) for core in L.get("lift_cores", [])) or any(inside((x, z), sh["ring"]) for sh in L.get("street_lifts", [])) or any(math.hypot(x - px, z - pz) < 0.6 for px, pz in taken):
                 continue
             o = cast[used % len(cast)].copy()
             used += 1
@@ -4726,6 +4775,24 @@ def export_station_lights(out_path, layout_sha256):
                 "candela": 420.0,
                 "shadow": False,
             })
+
+    # Market Street <-> Concourse street elevator warm-neutral practical accent
+    for si, sh in enumerate(L.get("street_lifts", [])):
+        ring = sh["ring"]
+        cx = sum(q[0] for q in ring) / len(ring)
+        cz = sum(q[1] for q in ring) / len(ring)
+        curated.append({
+            "id": f"street_lift_conc_{si}",
+            "level": -1,
+            "pos": [round(cx, 3), round(sh["concourse_y"] + 2.85, 3), round(cz, 3)],
+            "dir": [0.0, -1.0, 0.0],
+            "tube_kind": "tube_y",
+            "half_len_m": 0.55,
+            "range_m": 9.0,
+            "color_rgb": unit_luma((1.0, 0.94, 0.84)),
+            "candela": 440.0,
+            "shadow": False,
+        })
 
     payload = {
         "version": "embarcadero-lights-v1",

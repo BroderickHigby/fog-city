@@ -1,7 +1,7 @@
 {
  "version": "embarcadero-lights-v1",
  "builder": "scripts/blender-subway/build_embarcadero.py",
- "layout_sha256": "82230e2a92b81dfedcce223d174577c261c294f3740ffa483f7d343558b1408a",
+ "layout_sha256": "1ab61838426f4ffd1c876a2816d5df64d6041282e95ad6b8f04574eae2d02af2",
  "station_axis": [
   -0.710185,
   0.704015
@@ -6084,6 +6084,30 @@
     0.85516
    ],
    "candela": 420.0,
+   "shadow": false
+  },
+  {
+   "id": "street_lift_conc_0",
+   "level": -1,
+   "pos": [
+    2043.941,
+    -0.414,
+    -1721.487
+   ],
+   "dir": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "tube_kind": "tube_y",
+   "half_len_m": 0.55,
+   "range_m": 9.0,
+   "color_rgb": [
+    1.0576,
+    0.99415,
+    0.88839
+   ],
+   "candela": 440.0,
    "shadow": false
   }
  ]

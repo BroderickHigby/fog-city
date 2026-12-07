@@ -63,8 +63,9 @@ use std::sync::{Arc, OnceLock, RwLock};
 /// Outside this radius (or without `--subway`) subway life does zero work.
 pub const ACTIVE_RADIUS_M: f64 = 160.0;
 
-/// Faregate door open/close swing duration (s) and max swing angle (~85 deg).
-const GATE_SWING_S: f64 = 0.35;
+/// Faregate door open/close swing durations (fast STraffic servo swing, s) and max swing angle (~85 deg).
+const GATE_OPEN_S: f64 = 0.24;
+const GATE_CLOSE_S: f64 = 0.36;
 const GATE_MAX_ANGLE_RAD: f32 = 1.48;
 /// Standard SF transit fare deducted automatically on unpaid faregate entry ($2.40).
 pub const SF_FARE_CENTS: u32 = 240;
@@ -153,6 +154,78 @@ pub fn init_capture_layout(elevation: &ElevationGrid) {
     if let Ok(roster) = build_embarcadero_roster(&|x, z| elevation.sample(x, z).unwrap_or(0.0) + lift) {
         if let Ok(mut w) = lock.write() {
             *w = Some(Arc::new(roster));
+        }
+    }
+}
+
+/// Upload dynamic hero faregate door-leaf angles & emerald Clipper tap-confirmation beacon pulses
+/// matching the deterministic commuter roster at `sim_time_s` (used only by action showcase stills
+/// in `bench/shots.rs` when a shot explicitly requests `"agent_sim_time_s"`, or reset cleanly via
+/// `sim_time_s = None`).
+pub fn sync_capture_faregates(
+    queue: &eo_render::wgpu::Queue,
+    renderer: &eo_render::Renderer,
+    leaves: &[DoorLeaf],
+    beacons: &[GateBeacon],
+    sim_time_s: Option<f64>,
+) {
+    if leaves.is_empty() && beacons.is_empty() {
+        return;
+    }
+    let roster_opt = sim_time_s.and_then(|_| {
+        CAPTURE_ROSTER
+            .get()
+            .and_then(|lock| lock.read().ok())
+            .and_then(|g| g.clone())
+    });
+    let mut gate_open: HashMap<&str, f32> = HashMap::new();
+    let mut gate_beacon: HashMap<&str, f32> = HashMap::new();
+    if let (Some(t), Some(roster)) = (sim_time_s, &roster_opt) {
+        let conc_y = roster.concourse.level_y;
+        for route in &roster.routes {
+            if route.role != CommuterRole::ConcourseFaregate {
+                continue;
+            }
+            let s = route.sample(t);
+            if (s.pos.y - conc_y).abs() > 1.2 {
+                continue;
+            }
+            for fl in &roster.concourse.fare_lines {
+                for g in &fl.gates {
+                    let d = (s.pos.x - g.center[0]).hypot(s.pos.z - g.center[1]);
+                    if d <= GATE_NPC_TRIGGER_M {
+                        if s.pose == SubwayPose::FaregateTap {
+                            let prog = s.transition_progress.unwrap_or(0.0);
+                            if prog >= 0.35 {
+                                let open = ((prog - 0.35) / 0.35).clamp(0.0, 1.0);
+                                gate_open
+                                    .entry(g.id.as_str())
+                                    .and_modify(|v| *v = v.max(open))
+                                    .or_insert(open);
+                                gate_beacon.insert(g.id.as_str(), 1.0);
+                            }
+                        } else {
+                            gate_open.insert(g.id.as_str(), 1.0);
+                            gate_beacon
+                                .entry(g.id.as_str())
+                                .and_modify(|v| *v = v.max(0.85))
+                                .or_insert(0.85);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for leaf in leaves {
+        let open = gate_open.get(leaf.gate_id.as_str()).copied().unwrap_or(0.0);
+        for (at, verts) in write_door_leaf(leaf, open) {
+            renderer.write_vertices(queue, at, &verts);
+        }
+    }
+    for beacon in beacons {
+        let pulse = gate_beacon.get(beacon.gate_id.as_str()).copied().unwrap_or(0.0);
+        for (at, verts) in write_gate_beacon(beacon, pulse) {
+            renderer.write_vertices(queue, at, &verts);
         }
     }
 }
@@ -425,6 +498,20 @@ fn parse_lift_cores(layout: &serde_json::Value) -> Vec<LiftCoreMeta> {
             }
         }
     }
+    if let Some(arr) = layout.get("street_lifts").and_then(|v| v.as_array()) {
+        for item in arr {
+            let ring: Vec<[f64; 2]> = item
+                .get("ring")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let y0 = item.get("concourse_y").and_then(|v| v.as_f64()).unwrap_or(-3.3);
+            let y1 = item.get("top_y").and_then(|v| v.as_f64()).unwrap_or(5.8);
+            let door_face = item.get("door_face").and_then(|v| v.as_u64()).map(|v| v as usize);
+            if ring.len() >= 3 {
+                out.push(LiftCoreMeta { ring, y0, y1, door_face });
+            }
+        }
+    }
     out
 }
 
@@ -571,6 +658,17 @@ pub struct DoorLeaf {
     pub verts: Vec<(u32, Vertex)>,
 }
 
+/// One faregate's animated emerald-green optical Clipper tap-confirmation beacon
+/// (`faregate_beacon_hero.glb`) mounted atop the lane's right-hand reader pedestal.
+#[derive(Clone, Debug)]
+pub struct GateBeacon {
+    pub gate_id: String,
+    /// World-space base pivot of the beacon collar (vertices collapse here when idle).
+    pub pivot: [f32; 3],
+    /// `(scene_vertex_idx, rest_vertex)` for every vertex belonging to this beacon.
+    pub verts: Vec<(u32, Vertex)>,
+}
+
 /// Compute `swing_sign` (`+1.0` or `-1.0`) so rotating a closed leaf extending from
 /// `hinge = center + side * across * (lane_w/2)` toward `center` by `+angle * swing_sign`
 /// swings the leaf forward into `paid_dir`.
@@ -672,17 +770,24 @@ pub fn collect_door_leaves_from_scene(
 /// Rotate one faregate door leaf around its Y hinge by `smoothstep(open_frac) * 1.48 * swing_sign`,
 /// returning coalesced `(first_vertex, vertices)` spans for `Renderer::write_vertices`.
 pub fn write_door_leaf(leaf: &DoorLeaf, open_frac: f32) -> Vec<(u32, Vec<Vertex>)> {
+    write_door_leaf_with_nudge(leaf, open_frac, 0.0)
+}
+
+/// Rotate one faregate door leaf with an optional subtle locked-latch recoil angle (`nudge_rad`,
+/// signed around the closed position when an unticketed rider nudges a locked lane).
+pub fn write_door_leaf_with_nudge(leaf: &DoorLeaf, open_frac: f32, nudge_rad: f32) -> Vec<(u32, Vec<Vertex>)> {
     if leaf.verts.is_empty() {
         return Vec::new();
     }
     let t = open_frac.clamp(0.0, 1.0);
+    // Crisp ease-out servo swing (`t^2 * (3 - 2t)` blended with slight fast-open snap)
     let eased = t * t * (3.0 - 2.0 * t);
-    let angle = eased * GATE_MAX_ANGLE_RAD * leaf.swing_sign;
+    let angle = (eased * GATE_MAX_ANGLE_RAD + nudge_rad) * leaf.swing_sign;
     let rot = Quat::from_rotation_y(angle);
     let pivot = Vec3::from_array(leaf.hinge);
 
     let transform = |rest: Vertex| -> Vertex {
-        if eased <= 1e-6 {
+        if angle.abs() <= 1e-6 {
             return rest;
         }
         let pos = (pivot + rot * (Vec3::from_array(rest.pos) - pivot)).to_array();
@@ -697,6 +802,37 @@ pub fn write_door_leaf(leaf: &DoorLeaf, open_frac: f32) -> Vec<(u32, Vec<Vertex>
     let mut out: Vec<(u32, Vec<Vertex>)> = Vec::new();
     for (idx, rest) in sorted {
         let v = transform(rest);
+        match out.last_mut() {
+            Some((start, buf)) if *start + buf.len() as u32 == idx => buf.push(v),
+            _ => out.push((idx, vec![v])),
+        }
+    }
+    out
+}
+
+/// Animate one faregate's emerald-green optical Clipper tap-confirmation beacon (`pulse_frac in 0..=1`):
+/// collapses invisibly to `beacon.pivot` when idle (`<= 1e-4`), and pops out cleanly with an optical
+/// glow pulse when a commuter or player taps Clipper!
+pub fn write_gate_beacon(beacon: &GateBeacon, pulse_frac: f32) -> Vec<(u32, Vec<Vertex>)> {
+    if beacon.verts.is_empty() {
+        return Vec::new();
+    }
+    let p = pulse_frac.clamp(0.0, 1.0);
+    let pivot = Vec3::from_array(beacon.pivot);
+    let scale = if p <= 1e-4 { 0.0 } else { 0.78 + 0.28 * p.sqrt() };
+    let lift_y = if p <= 1e-4 { 0.0 } else { 0.008 * p };
+
+    let mut sorted = beacon.verts.clone();
+    sorted.sort_unstable_by_key(|(idx, _)| *idx);
+    let mut out: Vec<(u32, Vec<Vertex>)> = Vec::new();
+    for (idx, rest) in sorted {
+        let v = if scale <= 0.0 {
+            Vertex { pos: beacon.pivot, ..rest }
+        } else {
+            let rel = Vec3::from_array(rest.pos) - pivot;
+            let pos = (pivot + rel * scale + Vec3::new(0.0, lift_y, 0.0)).to_array();
+            Vertex { pos, ..rest }
+        };
         match out.last_mut() {
             Some((start, buf)) if *start + buf.len() as u32 == idx => buf.push(v),
             _ => out.push((idx, vec![v])),
@@ -749,11 +885,16 @@ pub enum SubwayPose {
     StandUp,
     /// Casual commuter leaning back against a station marble wall or shaft face (`LeanWall`).
     LeanWall,
+    /// Non-looping reach-out & Clipper card/phone tap onto the angled faregate NFC pad (`0.0..=1.0`).
+    FaregateTap,
+    /// Standing commuter poking the Clipper TVM touchscreen & lower keypad/NFC pad (`TvmUse`).
+    TvmUse,
 }
 
 impl SubwayPose {
     /// Map directly onto `eo_agents::motion::Family` (including Round 4 transit poses
-    /// `SitBench`, `SitBenchPhone`, `SitDown`, `StandUp`, `LeanWall`, and `PhoneBrowse`).
+    /// `SitBench`, `SitBenchPhone`, `SitDown`, `StandUp`, `LeanWall`, `PhoneBrowse`,
+    /// `FaregateTap`, and `TvmUse`).
     #[inline]
     pub const fn to_family(self) -> Family {
         match self {
@@ -767,6 +908,8 @@ impl SubwayPose {
             SubwayPose::SitDown => Family::SitDown,
             SubwayPose::StandUp => Family::StandUp,
             SubwayPose::LeanWall => Family::LeanWall,
+            SubwayPose::FaregateTap => Family::FaregateTap,
+            SubwayPose::TvmUse => Family::TvmUse,
         }
     }
 
@@ -1178,6 +1321,8 @@ pub fn resolve_pose_clip(
         SubwayPose::SitBenchPhone => &[Family::SitBench, Family::SitChair, Family::Text, Family::Idle],
         SubwayPose::SitDown | SubwayPose::StandUp => &[Family::SitBench, Family::SitChair, Family::SitLounge, Family::Idle],
         SubwayPose::LeanWall => &[Family::Wait, Family::Idle],
+        SubwayPose::FaregateTap => &[Family::Wait, Family::Idle],
+        SubwayPose::TvmUse => &[Family::Wait, Family::Idle],
     };
     for &fam in fallbacks {
         if let Some(prog) = one_shot_progress {
@@ -1754,8 +1899,8 @@ fn build_concourse_and_agent_routes(
                     segs.push(Segment::Dwell {
                         pos: p3(tvm_stand),
                         yaw: yaw_toward(-tvm.front_dir[0], -tvm.front_dir[1]),
-                        duration_s: 2.8,
-                        pose: SubwayPose::Idle,
+                        duration_s: 3.4,
+                        pose: SubwayPose::TvmUse,
                     });
                     segs.push(Segment::Walk { a: p3(tvm_stand), b: p3(tvm_step_out), speed: spd * 0.95 });
                     segs.push(Segment::Walk { a: p3(tvm_step_out), b: p3(in_unpaid_far), speed: spd });
@@ -1766,20 +1911,21 @@ fn build_concourse_and_agent_routes(
                     segs.push(Segment::Dwell {
                         pos: p3(tvm_stand),
                         yaw: yaw_toward(-tvm.front_dir[0], -tvm.front_dir[1]),
-                        duration_s: 2.8,
-                        pose: SubwayPose::Idle,
+                        duration_s: 3.4,
+                        pose: SubwayPose::TvmUse,
                     });
                     segs.push(Segment::Walk { a: p3(tvm_stand), b: p3(in_unpaid_far), speed: spd });
                 }
             }
 
-            // Approach & tap Clipper at `g_in`, then pass smoothly through lane into paid zone!
+            // Approach & tap Clipper (`FaregateTap` 0.85 s one-shot reach-out onto right-hand NFC pad!),
+            // then pass smoothly through the open polycarbonate lane into the paid zone!
             segs.push(Segment::Walk { a: p3(in_unpaid_far), b: p3(in_tap), speed: spd });
-            segs.push(Segment::Dwell {
+            segs.push(Segment::Transition {
                 pos: p3(in_tap),
                 yaw: yaw_toward(g_in.paid_dir[0], g_in.paid_dir[1]),
-                duration_s: 0.55,
-                pose: SubwayPose::Wait,
+                duration_s: 0.85,
+                pose: SubwayPose::FaregateTap,
             });
             segs.push(Segment::Walk { a: p3(in_tap), b: p3(in_paid_exit), speed: spd * 0.95 });
 
@@ -1801,11 +1947,11 @@ fn build_concourse_and_agent_routes(
                 // Return back out the same gate cleanly if lateral cross is obstructed.
                 let back_tap = [g_in.center[0] + g_in.paid_dir[0] * 0.75, g_in.center[1] + g_in.paid_dir[1] * 0.75];
                 segs.push(Segment::Walk { a: p3(paid_a), b: p3(back_tap), speed: spd });
-                segs.push(Segment::Dwell {
+                segs.push(Segment::Transition {
                     pos: p3(back_tap),
                     yaw: yaw_toward(-g_in.paid_dir[0], -g_in.paid_dir[1]),
-                    duration_s: 0.45,
-                    pose: SubwayPose::Wait,
+                    duration_s: 0.85,
+                    pose: SubwayPose::FaregateTap,
                 });
                 segs.push(Segment::Walk { a: p3(back_tap), b: p3(in_unpaid_far), speed: spd * 0.95 });
                 if (start_pt[0] - in_unpaid_far[0]).hypot(start_pt[1] - in_unpaid_far[1]) > 0.3 {
@@ -1828,11 +1974,11 @@ fn build_concourse_and_agent_routes(
             }
 
             // Tap & exit cleanly through `g_out` back to unpaid side!
-            segs.push(Segment::Dwell {
+            segs.push(Segment::Transition {
                 pos: p3(out_paid_tap),
                 yaw: yaw_toward(-g_out.paid_dir[0], -g_out.paid_dir[1]),
-                duration_s: 0.45,
-                pose: SubwayPose::Wait,
+                duration_s: 0.85,
+                pose: SubwayPose::FaregateTap,
             });
             segs.push(Segment::Walk { a: p3(out_paid_tap), b: p3(out_unpaid_exit), speed: spd * 0.95 });
             segs.push(Segment::Walk { a: p3(out_unpaid_exit), b: p3(out_unpaid_far), speed: spd });
@@ -3210,7 +3356,12 @@ struct GateRuntime {
     npc_open_timer: f64,
     open_frac: f32,
     last_uploaded_frac: f32,
+    locked_nudge_timer: f64,
+    last_uploaded_nudge: f32,
+    beacon_timer: f64,
+    last_beacon_pulse: f32,
     leaves: Vec<DoorLeaf>,
+    beacon: Option<GateBeacon>,
 }
 
 impl GateRuntime {
@@ -3310,25 +3461,42 @@ impl SubwayLife {
             .iter()
             .flat_map(|fl| fl.gates.iter().cloned())
             .collect();
-        let leaves = collect_door_leaves_from_scene(
-            &world.scene,
-            &world.authored.materials,
-            world.station_objects,
-            &all_gates,
-            roster.concourse.level_y,
-        );
+        let (leaves, beacons) = if !world.hero_faregate_leaves.is_empty() {
+            (world.hero_faregate_leaves.clone(), world.hero_faregate_beacons.clone())
+        } else {
+            (
+                collect_door_leaves_from_scene(
+                    &world.scene,
+                    &world.authored.materials,
+                    world.station_objects,
+                    &all_gates,
+                    roster.concourse.level_y,
+                ),
+                Vec::new(),
+            )
+        };
         let wells: Vec<WellSoffit> = built
             .wells
             .iter()
             .map(|w| WellSoffit { p: w.p, u: w.u, r: w.r, half: w.half, open: w.open, s_end: w.s_end, head_y: w.head_y })
             .collect();
-        let mut life = Self::from_parts(roster, leaves, cw);
+        let mut life = Self::from_parts_with_beacons(roster, leaves, beacons, cw);
         life.wells = wells;
         Ok(life)
     }
 
     /// Construct from prebuilt roster & door leaves (used both by `new` and unit/integration tests).
-    pub fn from_parts(roster: SubwayRoster, mut leaves: Vec<DoorLeaf>, cw: &mut CollisionWorld) -> Self {
+    pub fn from_parts(roster: SubwayRoster, leaves: Vec<DoorLeaf>, cw: &mut CollisionWorld) -> Self {
+        Self::from_parts_with_beacons(roster, leaves, Vec::new(), cw)
+    }
+
+    /// Construct from prebuilt roster, polycarbonate door leaves, and animated Clipper tap beacons.
+    pub fn from_parts_with_beacons(
+        roster: SubwayRoster,
+        mut leaves: Vec<DoorLeaf>,
+        mut beacons: Vec<GateBeacon>,
+        cw: &mut CollisionWorld,
+    ) -> Self {
         let level_y = roster.concourse.level_y;
         let mut gates = Vec::new();
         for fl in &roster.concourse.fare_lines {
@@ -3347,6 +3515,10 @@ impl SubwayLife {
                         i += 1;
                     }
                 }
+                let beacon = beacons
+                    .iter()
+                    .position(|b| b.gate_id == g.id)
+                    .map(|idx| beacons.swap_remove(idx));
                 gates.push(GateRuntime {
                     layout: g.clone(),
                     level_y,
@@ -3358,7 +3530,12 @@ impl SubwayLife {
                     npc_open_timer: 0.0,
                     open_frac: 0.0,
                     last_uploaded_frac: 0.0,
+                    locked_nudge_timer: 0.0,
+                    last_uploaded_nudge: 0.0,
+                    beacon_timer: 0.0,
+                    last_beacon_pulse: 0.0,
                     leaves: gate_leaves,
+                    beacon,
                 });
             }
         }
@@ -3417,15 +3594,14 @@ impl SubwayLife {
             return None;
         }
         let c = &self.roster.concourse;
-        // Inside the central glass elevator shaft (`lift_cores`), track the moving cab's roof
-        // (`CAR_HEIGHT_M = 2.35 m`) continuously across Concourse (-1), Muni (-2), and BART (-3)
-        // so level soffit transitions never slam the camera below the rider.
-        if self.roster.lift_cores.iter().any(|core| {
+        // Inside any glass elevator shaft (central atrium core OR Market St <-> Concourse street shaft),
+        // track the moving cab's roof (`CAR_HEIGHT_M = 2.35 m`) continuously across every floor!
+        if let Some(core) = self.roster.lift_cores.iter().find(|core| {
             pos.y >= core.y0 - 0.5
                 && pos.y <= core.y1
                 && point_in_poly_or_near([pos.x, pos.z], &core.ring, 0.25)
         }) {
-            return Some((pos.y + eo_landmarks::access::CAR_HEIGHT_M).min(c.ceiling_y));
+            return Some((pos.y + eo_landmarks::access::CAR_HEIGHT_M).min(core.y1));
         }
         // Street stairwell wells: open sky over the outdoor stair run, covered soffit past `open`.
         if pos.y > c.level_y + 0.25 {
@@ -3552,7 +3728,12 @@ impl SubwayLife {
         // Skip expensive checks if player is far away AND all gates are shut/idle.
         let player_near_station = self.is_near([player_feet.x, player_feet.z]);
         let any_gate_active = self.gates.iter().any(|g| {
-            g.open_frac > 0.0 || g.player_open_timer > 0.0 || g.npc_open_timer > 0.0 || g.collider_open
+            g.open_frac > 0.0
+                || g.player_open_timer > 0.0
+                || g.npc_open_timer > 0.0
+                || g.beacon_timer > 0.0
+                || g.locked_nudge_timer > 0.0
+                || g.collider_open
         });
         if !player_near_station && !any_gate_active {
             self.active_prompt = None;
@@ -3564,7 +3745,9 @@ impl SubwayLife {
             };
         }
 
-        // 1. Evaluate nearby NPC commuters to visually swing their faregate lane open.
+        // 1. Evaluate nearby NPC commuters: trigger door swing + emerald Clipper confirmation beacon
+        //    at the exact moment their right hand contacts the blue NFC pad (`FaregateTap` >= 0.35),
+        //    and keep the doors cleanly open as they step through the lane!
         let conc_y = self.roster.concourse.level_y;
         if player_near_station {
             for route in &self.roster.routes {
@@ -3578,7 +3761,15 @@ impl SubwayLife {
                 for g in &mut self.gates {
                     let d = (s.pos.x - g.layout.center[0]).hypot(s.pos.z - g.layout.center[1]);
                     if d <= GATE_NPC_TRIGGER_M {
-                        g.npc_open_timer = g.npc_open_timer.max(GATE_NPC_OPEN_S);
+                        if s.pose == SubwayPose::FaregateTap {
+                            let prog = s.transition_progress.unwrap_or(0.0);
+                            if prog >= 0.35 {
+                                g.npc_open_timer = g.npc_open_timer.max(GATE_NPC_OPEN_S);
+                                g.beacon_timer = g.beacon_timer.max(0.75);
+                            }
+                        } else {
+                            g.npc_open_timer = g.npc_open_timer.max(GATE_NPC_OPEN_S);
+                        }
                     }
                 }
             }
@@ -3666,6 +3857,7 @@ impl SubwayLife {
                         if in_auto_range {
                             g.player_open_timer = GATE_PLAYER_OPEN_S;
                             g.player_exiting_paid = false;
+                            g.beacon_timer = g.beacon_timer.max(0.85);
                             g.sync_collider(cw, true);
                             if self.fare_charge_cooldown_s <= 0.0 {
                                 self.clipper_balance_cents = self.clipper_balance_cents.saturating_sub(SF_FARE_CENTS);
@@ -3691,7 +3883,11 @@ impl SubwayLife {
                             ));
                         }
                     } else {
-                        // Unticketed or insufficient balance: keep doors strictly LOCKED & SOLID!
+                        // Unticketed or insufficient balance: keep doors strictly LOCKED & SOLID
+                        // with a crisp brief latch-check recoil nudge if the rider walks right up!
+                        if in_auto_range && g.locked_nudge_timer <= 0.0 && gate_dist <= 1.25 {
+                            g.locked_nudge_timer = 0.42;
+                        }
                         prompt = Some((
                             "!".into(),
                             "Clipper Ticket Required — Use Ticket Machine [E]".into(),
@@ -3703,6 +3899,7 @@ impl SubwayLife {
                         if g.player_open_timer <= 0.0 {
                             g.player_open_timer = GATE_PLAYER_OPEN_S;
                             g.player_exiting_paid = true;
+                            g.beacon_timer = g.beacon_timer.max(0.75);
                             g.sync_collider(cw, true);
                         } else {
                             g.player_open_timer = g.player_open_timer.max(GATE_PLAYER_HOLD_S);
@@ -3770,20 +3967,53 @@ impl SubwayLife {
             if g.npc_open_timer > 0.0 {
                 g.npc_open_timer = (g.npc_open_timer - dt).max(0.0);
             }
+            if g.beacon_timer > 0.0 {
+                g.beacon_timer = (g.beacon_timer - dt).max(0.0);
+            }
+            if g.locked_nudge_timer > 0.0 {
+                g.locked_nudge_timer = (g.locked_nudge_timer - dt).max(0.0);
+            }
 
             // Rapier collision ONLY unlocks for authorized player openings (never NPC piggybacking!).
             let want_collider_open = g.player_open_timer > 0.0;
             g.sync_collider(cw, want_collider_open);
 
-            // Visual swing opens for BOTH player taps and approaching NPC commuters.
+            // Visual swing opens fast (`0.24 s`) for crisp BART STraffic response, closes smoothly (`0.36 s`).
             let want_visual_open = want_collider_open || g.npc_open_timer > 0.0;
-            let delta = (dt / GATE_SWING_S) as f32 * if want_visual_open { 1.0 } else { -1.0 };
+            let swing_dur = if want_visual_open { GATE_OPEN_S } else { GATE_CLOSE_S };
+            let delta = (dt / swing_dur) as f32 * if want_visual_open { 1.0 } else { -1.0 };
             g.open_frac = (g.open_frac + delta).clamp(0.0, 1.0);
 
-            if (g.open_frac - g.last_uploaded_frac).abs() > 1e-4 {
+            // Brief damped mechanical latch recoil when an unticketed rider hits a locked gate.
+            let nudge_rad = if !want_visual_open && g.open_frac <= 1e-4 && g.locked_nudge_timer > 0.0 {
+                let u = 1.0 - (g.locked_nudge_timer / 0.42).clamp(0.0, 1.0);
+                (0.032 * (-5.0 * u).exp() * (u * std::f64::consts::TAU * 2.5).sin()) as f32
+            } else {
+                0.0
+            };
+
+            if (g.open_frac - g.last_uploaded_frac).abs() > 1e-4
+                || (nudge_rad - g.last_uploaded_nudge).abs() > 1e-4
+            {
                 g.last_uploaded_frac = g.open_frac;
+                g.last_uploaded_nudge = nudge_rad;
                 for leaf in &g.leaves {
-                    door_writes.extend(write_door_leaf(leaf, g.open_frac));
+                    door_writes.extend(write_door_leaf_with_nudge(leaf, g.open_frac, nudge_rad));
+                }
+            }
+
+            // Emerald-green optical Clipper tap-confirmation beacon pulse!
+            let beacon_pulse = if g.beacon_timer > 0.0 {
+                let norm = (g.beacon_timer / 0.80).clamp(0.0, 1.0) as f32;
+                let wave = 0.85 + 0.15 * (self.sim_clock_s * 14.0).sin() as f32;
+                (norm * wave).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            if (beacon_pulse - g.last_beacon_pulse).abs() > 1e-3 {
+                g.last_beacon_pulse = beacon_pulse;
+                if let Some(beacon) = &g.beacon {
+                    door_writes.extend(write_gate_beacon(beacon, beacon_pulse));
                 }
             }
         }
@@ -4593,13 +4823,37 @@ mod tests {
         assert_eq!(SubwayPose::StandUp.to_family(), Family::StandUp);
         assert_eq!(SubwayPose::LeanWall.to_family(), Family::LeanWall);
         assert_eq!(SubwayPose::PhoneBrowse.to_family(), Family::PhoneBrowse);
+        assert_eq!(SubwayPose::FaregateTap.to_family(), Family::FaregateTap);
+        assert_eq!(SubwayPose::TvmUse.to_family(), Family::TvmUse);
         assert!(SubwayPose::PhoneBrowse.holds_phone());
         assert!(SubwayPose::SitBenchPhone.holds_phone());
+        assert!(SubwayPose::FaregateTap.holds_phone());
+        assert!(!SubwayPose::TvmUse.holds_phone());
         assert!(!SubwayPose::SitBench.holds_phone());
         assert!(!SubwayPose::LeanWall.holds_phone());
         assert!((BENCH_SIT_DOWN_S as f32 - eo_agents::motion::SIT_DOWN_SECONDS).abs() < 1e-4);
         assert!((BENCH_STAND_UP_S as f32 - eo_agents::motion::STAND_UP_SECONDS).abs() < 1e-4);
         assert!((BENCH_SEAT_HEIGHT_M as f32 - eo_agents::pose_edit::BENCH_SEAT_HEIGHT_M).abs() < 1e-4);
+
+        // Verify Embarcadero concourse commuters actually perform BOTH FaregateTap & TvmUse!
+        let roster = build_embarcadero_roster(&|_, _| 2.5).expect("Embarcadero roster");
+        let mut saw_faregate_tap = false;
+        let mut saw_tvm_use = false;
+        for step in 0..400 {
+            let t = step as f64 * 0.15;
+            for s in roster.sample_all(t) {
+                if s.role == CommuterRole::ConcourseFaregate {
+                    if s.pose == SubwayPose::FaregateTap && s.transition_progress.is_some() {
+                        saw_faregate_tap = true;
+                    }
+                    if s.pose == SubwayPose::TvmUse {
+                        saw_tvm_use = true;
+                    }
+                }
+            }
+        }
+        assert!(saw_faregate_tap, "concourse commuters must perform animated FaregateTap check-ins");
+        assert!(saw_tvm_use, "concourse commuters must perform animated TvmUse interactions at TVMs");
     }
 
     #[test]

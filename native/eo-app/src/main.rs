@@ -1780,6 +1780,10 @@ pub struct World {
     pub station_zone: Option<eo_render::sky::StationZone>,
     /// (`--subway-art`) its textured materials, resolved to the CC0 layers in models.rs.
     pub station_textures: Option<station::Textures>,
+    /// (`--uv0-maps`, `--subway`) dynamic 72-inch clear polycarbonate Next-Gen faregate door
+    /// leaves and emerald Clipper tap-confirmation beacons handed directly to `SubwayLife`.
+    pub hero_faregate_leaves: Vec<subway_life::DoorLeaf>,
+    pub hero_faregate_beacons: Vec<subway_life::GateBeacon>,
     /// The lifts in the collision world's order (eo-net `decks_of`), and their cars as drawn (lifts.rs), cut from
     /// the scene's vertices while it holds them: the clip bench's rides (`"ride"`).
     pub lift_defs: Vec<eo_player::LiftDef>,
@@ -2774,6 +2778,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let world_decals_on = world_decals_enabled();
     eo_render::cc0_decals::set_world_decals_enabled(world_decals_on);
     eo_render::cc0_decals::set_world_decals(Vec::new());
+    let mut hero_faregate_leaves = Vec::new();
+    let mut hero_faregate_beacons = Vec::new();
     if eo_landmarks::features::subway() && (station_modular_idx.is_some() || station_heroes_idx.is_some() || world_decals_on) {
         let station_ground = |x: f64, z: f64| elevation.sample(x, z).unwrap_or(0.0);
         match station_modular::build_embarcadero_deck(&station_ground) {
@@ -2789,9 +2795,17 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 if let Some(lib) = station_heroes_idx.and_then(|i| hero_uv0.get(i)) {
                     let placements = station_heroes::plan_embarcadero_static_heroes(&build);
                     let stats = station_modular::append_placements_with_library(lib, &mut scene, &authored.materials, &placements);
+                    let (fg_leaves, fg_beacons, fg_stats) = station_heroes::append_hero_faregate_doors_and_beacons(
+                        lib,
+                        &mut scene,
+                        &authored.materials,
+                        &build,
+                    );
+                    hero_faregate_leaves = fg_leaves;
+                    hero_faregate_beacons = fg_beacons;
                     eprintln!(
-                        "station hyper heroes: placed {} instances ({} tris, {} assets)",
-                        stats.instances, stats.triangles, stats.assets_loaded
+                        "station hyper heroes: placed {} static ({} tris) + {} faregate animated ({} tris, {} assets)",
+                        stats.instances, stats.triangles, fg_stats.instances, fg_stats.triangles, stats.assets_loaded
                     );
                 }
                 if world_decals_on {
@@ -3108,7 +3122,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

@@ -3917,9 +3917,9 @@ mod tests {
         use eo_sim::output::{AgentBuffer, AgentInstance, KIND_WALKER_BASE};
 
         let rings = eo_landmarks::subway_deck::all_opening_rings().expect("Embarcadero opening rings");
-        assert_eq!(rings.len(), 6, "Embarcadero has 6 street stairwell openings");
+        assert_eq!(rings.len(), 7, "Embarcadero has 6 street stairwell openings + 1 Market Street elevator shaft");
         let zones: Vec<SubwayOpeningZone> = rings.iter().cloned().filter_map(SubwayOpeningZone::from_ring).collect();
-        assert_eq!(zones.len(), 6);
+        assert_eq!(zones.len(), 7);
 
         let station = eo_landmarks::subway::station("Embarcadero").expect("Embarcadero");
         let dims = eo_landmarks::subway::dimensions().expect("dims");

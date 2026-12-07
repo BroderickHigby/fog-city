@@ -724,6 +724,130 @@ def build_pirelli_floor(out_dir: str):
     tile_map(o_cell).save(os.path.join(out_dir, "elevator_floor_orm.png"))
 
 
+def build_faregate_and_pavilion_atlases(out_dir: str):
+    """High-DPI backlit atlases for Next-Gen BART Faregates (`faregate_emit_albedo.png`)
+    and Market St Glass Elevator Pavilion (`street_pavilion_emit_albedo.png`)."""
+    W = OUT_RES * SS
+    H = OUT_RES * SS
+
+    def uv_box(u0, v0, u1, v1):
+        return (int(round(u0 * W)), int(round((1.0 - v1) * H)), int(round(u1 * W)), int(round((1.0 - v0) * H)))
+
+    # ---- A: Next-Gen BART Faregate Backlit Graphics (`faregate_emit_albedo.png`)
+    fg = Image.new("RGB", (W, H), (8, 12, 18))
+    df = ImageDraw.Draw(fg)
+
+    # 1) Glowing cobalt-blue Clipper contactless NFC tap pad (`u: 0.02..0.48, v: 0.42..0.98`)
+    nb = uv_box(0.02, 0.42, 0.48, 0.98)
+    draw_rrect(df, nb, radius=68, fill=(10, 68, 162), outline=(66, 178, 252), width=14)
+    draw_rrect(df, (nb[0] + 24, nb[1] + 24, nb[2] - 24, nb[3] - 24), radius=52, fill=(14, 92, 206), outline=(142, 218, 255), width=6)
+    ncx = (nb[0] + nb[2]) * 0.5
+    ncy = (nb[1] + nb[3]) * 0.5 - 64
+    # Crisp contactless arcs radiating upward/outward + stylized Clipper card emblem
+    for rr in (78, 124, 170):
+        df.arc((ncx - rr, ncy - rr - 30, ncx + rr, ncy + rr - 30), start=224, end=316, fill=(242, 250, 255), width=14)
+    # Stylized transit card / sailboat wave triangle inside NFC target
+    df.polygon([(ncx, ncy - 10), (ncx - 78, ncy + 116), (ncx + 78, ncy + 116)], fill=(238, 248, 255))
+    df.polygon([(ncx, ncy + 26), (ncx - 42, ncy + 94), (ncx + 42, ncy + 94)], fill=(14, 92, 206))
+    df.line((ncx - 92, ncy + 138, ncx + 92, ncy + 138), fill=(116, 214, 255), width=12)
+    draw_centered_text(df, ncx, nb[3] - 148, "CLIPPER", load_font(104, bold=True), (246, 252, 255))
+    draw_centered_text(df, ncx, nb[3] - 66, "TAP CARD OR PHONE", load_font(42, bold=True), (184, 228, 255))
+
+    # 2) Backlit Rider Status LCD (`u: 0.52..0.98, v: 0.62..0.98`): "GO  /  $24.50"
+    lb = uv_box(0.52, 0.62, 0.98, 0.98)
+    draw_rrect(df, lb, radius=32, fill=(14, 22, 34), outline=(74, 92, 114), width=8)
+    draw_rrect(df, (lb[0] + 24, lb[1] + 24, lb[2] - 24, lb[3] - 24), radius=22, fill=(214, 234, 248), outline=(52, 86, 122), width=6)
+    lcx = (lb[0] + lb[2]) * 0.5
+    draw_rrect(df, (lb[0] + 44, lb[1] + 42, lb[2] - 44, lb[1] + 126), radius=12, fill=(18, 128, 66))
+    draw_centered_text(df, lcx, lb[1] + 84, "CLIPPER  •  VALID", load_font(44, bold=True), (242, 255, 246))
+    draw_centered_text(df, lcx, lb[1] + 270, "GO", load_font(196, bold=True), (16, 38, 68))
+    draw_centered_text(df, lcx, lb[3] - 118, "BAL  $24.50", load_font(76, bold=True), (28, 66, 108))
+
+    # 3) Front Bullnose Emerald-Green Pixelated LED Directional Entry Arrow (`u: 0.02..0.48, v: 0.02..0.38`)
+    ab = uv_box(0.02, 0.02, 0.48, 0.38)
+    draw_rrect(df, ab, radius=36, fill=(4, 7, 10), outline=(44, 54, 62), width=8)
+    acx = (ab[0] + ab[2]) * 0.5
+    acy = (ab[1] + ab[3]) * 0.5
+    # Crisp glowing emerald-green downward-left / lane entry LED matrix arrow
+    arrow_grid = [
+        "...........",
+        "....###....",
+        "....###....",
+        "....###....",
+        "....###....",
+        ".#########.",
+        "..#######..",
+        "...#####...",
+        "....###....",
+        ".....#.....",
+        "...........",
+    ]
+    step_a = 52
+    for ri, row in enumerate(arrow_grid):
+        for ci, ch in enumerate(row):
+            px = acx + (ci - 5.0) * step_a
+            py = acy + (ri - 5.0) * step_a
+            col = (24, 255, 102) if ch == "#" else (8, 24, 14)
+            rr = 19 if ch == "#" else 12
+            df.ellipse((px - rr, py - rr, px + rr, py + rr), fill=col)
+
+    # 4) Accessible Wide-Lane Cyan Badge (`u: 0.52..0.98, v: 0.02..0.58`)
+    wb = uv_box(0.52, 0.02, 0.98, 0.58)
+    draw_rrect(df, wb, radius=36, fill=(10, 48, 92), outline=(68, 178, 244), width=10)
+    wcx = (wb[0] + wb[2]) * 0.5
+    wcy = (wb[1] + wb[3]) * 0.5 - 40
+    df.ellipse((wcx - 210, wcy - 210, wcx + 210, wcy + 210), fill=(12, 86, 168), outline=(238, 248, 255), width=16)
+    draw_centered_text(df, wcx, wcy, "ADA", load_font(148, bold=True), (242, 250, 255))
+    draw_centered_text(df, wcx, wb[3] - 110, "ACCESSIBLE LANE", load_font(58, bold=True), (192, 232, 255))
+
+    fg.resize((OUT_RES, OUT_RES), Image.Resampling.LANCZOS).save(os.path.join(out_dir, "faregate_emit_albedo.png"))
+
+    # ---- B: Market Street Glass Elevator Headhouse Pavilion Fascia (`street_pavilion_emit_albedo.png`)
+    sp = Image.new("RGB", (W, H), (14, 18, 24))
+    ds = ImageDraw.Draw(sp)
+
+    # 1) Iconic Market Street Canopy Header Sign (`u: 0.02..0.98, v: 0.68..0.98` -> wide ~3.2:1 fascia aspect!)
+    hb = uv_box(0.02, 0.68, 0.98, 0.98)
+    draw_rrect(ds, hb, radius=20, fill=(14, 20, 28), outline=(146, 158, 170), width=10)
+    # Left square BART/Muni Elevator emblem
+    ecx, ecy = hb[0] + 150, (hb[1] + hb[3]) * 0.5 - 18
+    draw_rrect(ds, (ecx - 96, ecy - 96, ecx + 96, ecy + 96), radius=20, fill=(14, 92, 178), outline=(234, 244, 255), width=10)
+    ds.polygon([(ecx - 34, ecy - 56), (ecx - 64, ecy - 10), (ecx - 4, ecy - 10)], fill=(246, 250, 255))
+    ds.rectangle((ecx - 43, ecy - 12, ecx - 25, ecy + 52), fill=(246, 250, 255))
+    ds.polygon([(ecx + 34, ecy + 56), (ecx + 4, ecy + 10), (ecx + 64, ecy + 10)], fill=(246, 250, 255))
+    ds.rectangle((ecx + 25, ecy - 52, ecx + 43, ecy + 12), fill=(246, 250, 255))
+    # Main illuminated architectural typography (proportioned cleanly for 5.2:1 horizontal canopy fascia!)
+    ds.text((hb[0] + 290, hb[1] + 54), "EMBARCADERO STATION", font=load_font(62, bold=True), fill=(112, 198, 248))
+    ds.text((hb[0] + 286, hb[1] + 138), "ELEVATOR TO TRAINS", font=load_font(132, bold=True), fill=(248, 252, 255))
+    ds.text((hb[0] + 290, hb[1] + 318), "CONCOURSE  •  MUNI METRO  •  BART", font=load_font(56, bold=True), fill=(204, 224, 244))
+    # Bottom SF transit stripe (cyan / white / amber)
+    sy = hb[3] - 72
+    ds.rectangle((hb[0] + 10, sy, hb[2] - 10, sy + 22), fill=(26, 172, 238))
+    ds.rectangle((hb[0] + 10, sy + 22, hb[2] - 10, sy + 36), fill=(242, 248, 255))
+    ds.rectangle((hb[0] + 10, sy + 36, hb[2] - 10, sy + 62), fill=(244, 146, 36))
+
+    # 2) Street-Level Outdoor Jamb Call Plate (`u: 0.02..0.48, v: 0.04..0.60`)
+    cb = uv_box(0.02, 0.04, 0.48, 0.60)
+    draw_rrect(ds, cb, radius=24, fill=(20, 24, 30), outline=(176, 184, 194), width=10)
+    ccx = (cb[0] + cb[2]) * 0.5
+    draw_centered_text(ds, ccx, cb[1] + 108, "MARKET STREET", load_font(66, bold=True), (156, 210, 248))
+    draw_centered_text(ds, ccx, cb[1] + 196, "LEVEL 0  •  STREET", load_font(50, bold=True), (234, 240, 248))
+    # Glowing down-call circular bezel centered exactly at 52% down from top (`v = 0.48` inside box)
+    bcy = cb[1] + (cb[3] - cb[1]) * 0.52
+    ds.ellipse((ccx - 160, bcy - 160, ccx + 160, bcy + 160), fill=(26, 32, 42), outline=(255, 198, 86), width=20)
+    ds.polygon([(ccx, bcy + 86), (ccx - 82, bcy - 48), (ccx + 82, bcy - 48)], fill=(255, 224, 134))
+    draw_centered_text(ds, ccx, cb[3] - 106, "DOWN TO CONCOURSE", load_font(52, bold=True), (218, 228, 240))
+
+    # 3) Street Pavilion Overhead Amber Floor Readout (`u: 0.52..0.98, v: 0.04..0.60`)
+    sb = uv_box(0.52, 0.04, 0.98, 0.60)
+    ds.rectangle(sb, fill=(4, 5, 8))
+    scy = (sb[1] + sb[3]) * 0.5
+    draw_dot_matrix_char(ds, sb[0] + (sb[2] - sb[0]) * 0.34, scy, "C", step=52, rad=18, lit_col=(255, 174, 34), dim_col=(24, 15, 6))
+    draw_dot_matrix_char(ds, sb[0] + (sb[2] - sb[0]) * 0.68, scy, "v", step=48, rad=16, lit_col=(255, 174, 34), dim_col=(24, 15, 6))
+
+    sp.resize((OUT_RES, OUT_RES), Image.Resampling.LANCZOS).save(os.path.join(out_dir, "street_pavilion_emit_albedo.png"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", required=True)
@@ -733,7 +857,8 @@ def main():
     build_tvm_graphics(args.out_dir)
     build_elevator_atlases(args.out_dir)
     build_pirelli_floor(args.out_dir)
-    print(f"[hero-atlases] generated crisp 1024x1024 UI, graphics & Pirelli floor atlases in {args.out_dir}")
+    build_faregate_and_pavilion_atlases(args.out_dir)
+    print(f"[hero-atlases] generated crisp 1024x1024 TVM, elevator, faregate & street pavilion atlases in {args.out_dir}")
 
 
 if __name__ == "__main__":

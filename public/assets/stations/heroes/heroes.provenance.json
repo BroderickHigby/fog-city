@@ -159,6 +159,45 @@
           "sha256": "5ff28cbd81475580706f4fdba64a4656c0ddec697411f575ee1dfcb888714add"
         }
       ]
+    },
+    {
+      "key": "granite_stone",
+      "source": "polyhaven",
+      "id": "granite_wall",
+      "licence": "CC0-1.0",
+      "page": "https://polyhaven.com/a/granite_wall",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/polyhaven/granite_wall/granite_wall_diff_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 13722014,
+          "sha256": "9e1910ed11bece84ccba41b4be09b424c5a068d82f566d830ddf93dd524eb980"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/polyhaven/granite_wall/granite_wall_arm_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 7273852,
+          "sha256": "dd3c7f1302b86a7c17944662d8e0df818ca75cf9ce7bc0bae18ec0a82d2332b5"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/polyhaven/granite_wall/granite_wall_nor_gl_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 17037124,
+          "sha256": "a67e666c72819db8c2d53cf5655ca34267ede731165481ce377079ba51fe06be"
+        }
+      ]
     }
   ],
   "assets": {
@@ -719,6 +758,307 @@
             1024
           ],
           "bytes": 271642
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "faregate_beacon_hero": {
+      "path": "public/assets/stations/heroes/faregate_beacon_hero.glb",
+      "url": "/assets/stations/heroes/faregate_beacon_hero.glb",
+      "slot": "concourse_faregate_beacon",
+      "pivotAnchor": "bottom_center_on_console_top",
+      "sha256": "1c53b50e62271fcbc163ebb009b51deb942d601c578a775638a719581cead1b7",
+      "bytes": 56152,
+      "triangles": 354,
+      "dimensionsM": [
+        0.232,
+        0.078,
+        0.27
+      ],
+      "boundsM": {
+        "min": [
+          -0.116,
+          0,
+          -0.135
+        ],
+        "max": [
+          0.116,
+          0.078,
+          0.135
+        ]
+      },
+      "atlasPx": 512,
+      "materials": [
+        "body",
+        "led_beacon_green"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 5645
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 13523
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 18680
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "faregate_console_hero": {
+      "path": "public/assets/stations/heroes/faregate_console_hero.glb",
+      "url": "/assets/stations/heroes/faregate_console_hero.glb",
+      "slot": "concourse_faregate_console",
+      "pivotAnchor": "bottom_center_paid_plus_z",
+      "sha256": "b41c2491b25d9c6a299be787f0d1e86cc21545922de479375a71fb320529c7bf",
+      "bytes": 767296,
+      "triangles": 3968,
+      "dimensionsM": [
+        0.356,
+        1.1756,
+        1.369
+      ],
+      "boundsM": {
+        "min": [
+          -0.178,
+          0,
+          -0.6845
+        ],
+        "max": [
+          0.178,
+          1.1756,
+          0.6845
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "faregate_emit",
+        "led_cyan_glow",
+        "smoked_dome",
+        "smoked_glass"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 24215
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 219107
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 193979
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 87184
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "faregate_door_hero": {
+      "path": "public/assets/stations/heroes/faregate_door_hero.glb",
+      "url": "/assets/stations/heroes/faregate_door_hero.glb",
+      "slot": "concourse_faregate_door",
+      "pivotAnchor": "hinge_floor_extends_plus_x",
+      "sha256": "0673a1b64de2c6107b12b54915bc4244f4d1c1fafb9cf2d69138db0ad83f07cf",
+      "bytes": 368440,
+      "triangles": 1500,
+      "dimensionsM": [
+        0.424,
+        1.725,
+        0.0496
+      ],
+      "boundsM": {
+        "min": [
+          -0.024,
+          0.105,
+          -0.0248
+        ],
+        "max": [
+          0.4,
+          1.83,
+          0.0248
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "clear_glass",
+        "frosted_glass"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 23174
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 121944
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 139948
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked maps + Pillow high-DPI UI atlases (scripts/blender-subway/build_station_heroes.py)",
+        "licence": "Apache-2.0 (model + UI graphics); CC0-1.0 (4K PBR texture sources)"
+      }
+    },
+    "street_elevator_pavilion_hero": {
+      "path": "public/assets/stations/heroes/street_elevator_pavilion_hero.glb",
+      "url": "/assets/stations/heroes/street_elevator_pavilion_hero.glb",
+      "slot": "market_street_elevator_pavilion",
+      "pivotAnchor": "street_doorway_center_outward_plus_z",
+      "sha256": "a12c655342c97edd41208271b19dbf867021d6b12668bef3a7b1b95a56b2d37a",
+      "bytes": 993104,
+      "triangles": 7380,
+      "dimensionsM": [
+        3.08,
+        9.118,
+        3.3925
+      ],
+      "boundsM": {
+        "min": [
+          -1.54,
+          -5.85,
+          -2.4125
+        ],
+        "max": [
+          1.54,
+          3.268,
+          0.98
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "street_pavilion_emit",
+        "clear_glass",
+        "led_button_halo",
+        "led_warm_downlight"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 33795
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 221630
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 223281
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 80922
         }
       ],
       "source": {

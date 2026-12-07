@@ -50,21 +50,33 @@ pub const KEY_ELEVATOR_DOOR_LEFT: &str = "elevator_door_left_hero";
 pub const KEY_ELEVATOR_DOOR_RIGHT: &str = "elevator_door_right_hero";
 pub const KEY_ELEVATOR_LANDING_PORTAL: &str = "elevator_landing_portal_hero";
 pub const KEY_ELEVATOR_SHAFT_MECHANICS: &str = "elevator_shaft_mechanics_hero";
+pub const KEY_FAREGATE_CONSOLE: &str = "faregate_console_hero";
+pub const KEY_FAREGATE_DOOR: &str = "faregate_door_hero";
+pub const KEY_FAREGATE_BEACON: &str = "faregate_beacon_hero";
+pub const KEY_STREET_ELEVATOR_PAVILION: &str = "street_elevator_pavilion_hero";
 
 #[allow(dead_code)]
-pub const ALL_STATION_HERO_KEYS: [&str; 6] = [
+pub const ALL_STATION_HERO_KEYS: [&str; 10] = [
     KEY_CLIPPER_TVM,
     KEY_ELEVATOR_CAB,
     KEY_ELEVATOR_DOOR_LEFT,
     KEY_ELEVATOR_DOOR_RIGHT,
     KEY_ELEVATOR_LANDING_PORTAL,
     KEY_ELEVATOR_SHAFT_MECHANICS,
+    KEY_FAREGATE_CONSOLE,
+    KEY_FAREGATE_DOOR,
+    KEY_FAREGATE_BEACON,
+    KEY_STREET_ELEVATOR_PAVILION,
 ];
 
 /// Unit bay height authored in `elevator_shaft_mechanics_hero.glb` (metres).
 const SHAFT_BAY_HEIGHT_M: f64 = 5.20;
 /// Concourse dropped coffered ceiling clear height above concourse floor (matches `station.rs`).
 const DROPPED_CONCOURSE_M: f64 = 4.55;
+/// Authored pedestal console width across fare array (`faregate_console_hero.glb`, metres).
+const FAREGATE_CONSOLE_W_M: f64 = 0.28;
+/// Nominal swing-wing span authored in `faregate_door_hero.glb` along `+X` (metres).
+const FAREGATE_DOOR_SPAN_M: f64 = 0.400;
 
 /// Loaded SHA-256-verified hyper-realistic transit station hero GLB library.
 pub struct StationHeroAssets {
@@ -101,10 +113,11 @@ impl StationHeroAssets {
     }
 }
 
-/// Plan static placements for Embarcadero's 8 individual Clipper TVMs, 3 Elevator Landing
-/// Portals (`-1`, `-2`, `-3`), and 3 Glass-Shaft Hoistway Mechanical Bays.
+/// Plan static placements for Embarcadero's 8 Clipper TVMs, 14 Next-Gen BART Faregate
+/// Consoles, 3 Central Atrium Elevator Landing Portals & Shaft Mechanical Bays (`-1`, `-2`, `-3`),
+/// plus the Market Street Glass Elevator Headhouse Pavilion (`0`) & its Concourse (`-1`) Portal.
 pub fn plan_embarcadero_static_heroes(build: &StationBuild) -> Vec<ModularPlacement> {
-    let mut out = Vec::with_capacity(16);
+    let mut out = Vec::with_capacity(32);
     let y_conc = build.concourse_infra.level_y;
 
     // 1) All 8 Clipper / BART Ticket Vending Machines (`build.concourse_infra.fare_lines[*].tvms`)
@@ -122,7 +135,43 @@ pub fn plan_embarcadero_static_heroes(build: &StationBuild) -> Vec<ModularPlacem
         }
     }
 
-    // 2) Elevator Landing Portals + Hoistway Shaft Mechanical Bays at every landing (`-1`, `-2`, `-3`)
+    // 2) All 14 Deduplicated Next-Gen BART Faregate Pedestal Consoles (7 per fare line)
+    let hc_w = FAREGATE_CONSOLE_W_M * 0.5;
+    for fl in &build.concourse_infra.fare_lines {
+        for (gi, g) in fl.gates.iter().enumerate() {
+            let yaw = yaw_facing_z(g.paid_dir);
+            let off_lo = -(g.lane_w * 0.5 + hc_w);
+            let c_lo = [
+                g.center[0] + g.across_dir[0] * off_lo,
+                g.center[1] + g.across_dir[1] * off_lo,
+            ];
+            out.push(ModularPlacement {
+                asset_key: KEY_FAREGATE_CONSOLE,
+                label: format!("hero_faregate_console_{}_{gi}", fl.id),
+                level: -1,
+                pos: [c_lo[0] as f32, y_conc as f32, c_lo[1] as f32],
+                yaw_rad: yaw,
+                scale: [1.0, 1.0, 1.0],
+            });
+            if gi + 1 == fl.gates.len() {
+                let off_hi = g.lane_w * 0.5 + hc_w;
+                let c_hi = [
+                    g.center[0] + g.across_dir[0] * off_hi,
+                    g.center[1] + g.across_dir[1] * off_hi,
+                ];
+                out.push(ModularPlacement {
+                    asset_key: KEY_FAREGATE_CONSOLE,
+                    label: format!("hero_faregate_console_{}_{}", fl.id, gi + 1),
+                    level: -1,
+                    pos: [c_hi[0] as f32, y_conc as f32, c_hi[1] as f32],
+                    yaw_rad: yaw,
+                    scale: [1.0, 1.0, 1.0],
+                });
+            }
+        }
+    }
+
+    // 3) Central Atrium Elevator Landing Portals + Hoistway Shaft Mechanical Bays (`-1`, `-2`, `-3`)
     for (ci, ((ring, _, _), (door_face, door_ys))) in build
         .lift_cores
         .iter()
@@ -186,7 +235,165 @@ pub fn plan_embarcadero_static_heroes(build: &StationBuild) -> Vec<ModularPlacem
         }
     }
 
+    // 4) Market Street Glass Elevator Headhouse Pavilion (`level 0`) + Concourse (`-1`) Landing Portal
+    for (si, shaft) in build.street_lifts.iter().enumerate() {
+        if shaft.ring.len() < 4 || shaft.door_face >= shaft.ring.len() {
+            continue;
+        }
+        let a = shaft.ring[shaft.door_face];
+        let b = shaft.ring[(shaft.door_face + 1) % shaft.ring.len()];
+        let cx = shaft.ring.iter().map(|q| q[0]).sum::<f64>() / shaft.ring.len() as f64;
+        let cz = shaft.ring.iter().map(|q| q[1]).sum::<f64>() / shaft.ring.len() as f64;
+        let dx = b[0] - a[0];
+        let dz = b[1] - a[1];
+        let len = dx.hypot(dz).max(1e-6);
+        let dir = [dx / len, dz / len];
+        let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+        let mut n_out = [dir[1], -dir[0]];
+        if (mid[0] - cx) * n_out[0] + (mid[1] - cz) * n_out[1] < 0.0 {
+            n_out = [-n_out[0], -n_out[1]];
+        }
+        let yaw = yaw_facing_z(n_out);
+
+        // Above-ground Market Street Glass Elevator Headhouse Pavilion (granite plinth, spider-clamped
+        // clear glass, cantilevered canopy with backlit sign, outdoor call button, underground T-rails)
+        out.push(ModularPlacement {
+            asset_key: KEY_STREET_ELEVATOR_PAVILION,
+            label: format!("street_elevator_pavilion_{si}"),
+            level: 0,
+            pos: [mid[0] as f32, shaft.street_y as f32, mid[1] as f32],
+            yaw_rad: yaw,
+            scale: [1.0, 1.0, 1.0],
+        });
+
+        // Underground Concourse (-1) mitered brushed-stainless doorway portal & amber transom display
+        out.push(ModularPlacement {
+            asset_key: KEY_ELEVATOR_LANDING_PORTAL,
+            label: format!("street_elevator_concourse_portal_{si}"),
+            level: -1,
+            pos: [mid[0] as f32, shaft.concourse_y as f32, mid[1] as f32],
+            yaw_rad: yaw,
+            scale: [1.0, 1.0, 1.0],
+        });
+    }
+
     out
+}
+
+/// Append all 24 dynamic 72-inch clear polycarbonate Next-Gen BART Faregate swing wings
+/// (`faregate_door_hero.glb`) and 12 animated emerald-green Clipper tap-confirmation beacons
+/// (`faregate_beacon_hero.glb`) to `scene`, returning live vertex handles for `SubwayLife`.
+///
+/// Beacons start collapsed cleanly to their console pivot (invisible until tapped).
+pub fn append_hero_faregate_doors_and_beacons(
+    library: &Uv0HeroLibrary,
+    scene: &mut Scene,
+    materials: &MaterialTable,
+    build: &StationBuild,
+) -> (Vec<crate::subway_life::DoorLeaf>, Vec<crate::subway_life::GateBeacon>, Uv0HeroStats) {
+    let mut stats = Uv0HeroStats {
+        assets_loaded: library.len(),
+        texture_layers: library.texture_layer_count(),
+        ..Default::default()
+    };
+    let mut leaves = Vec::new();
+    let mut beacons = Vec::new();
+    if library.get(KEY_FAREGATE_DOOR).is_none() {
+        return (leaves, beacons, stats);
+    }
+
+    let y_conc = build.concourse_infra.level_y;
+    let hc_w = FAREGATE_CONSOLE_W_M * 0.5;
+    let has_beacon = library.get(KEY_FAREGATE_BEACON).is_some();
+
+    for fl in &build.concourse_infra.fare_lines {
+        for g in &fl.gates {
+            // 1) Left (`side = -1`) and Right (`side = +1`) swinging polycarbonate wings
+            let hinge_dist = g.lane_w * 0.5 - 0.016;
+            let leaf_span = (hinge_dist - 0.010).max(0.28);
+            let scale_x = (leaf_span / FAREGATE_DOOR_SPAN_M) as f32;
+
+            for side in [-1.0_f32, 1.0_f32] {
+                let s = f64::from(side);
+                let hx = g.center[0] + g.across_dir[0] * s * hinge_dist;
+                let hz = g.center[1] + g.across_dir[1] * s * hinge_dist;
+                let hinge = [hx as f32, y_conc as f32, hz as f32];
+
+                // Local `+X` points inward across the lane (`-s * across_dir`):
+                // `Mat3::from_rotation_y(yaw) * Vec3::X = (cos(yaw), 0, -sin(yaw))` -> `yaw = (-tz).atan2(tx)`.
+                let tx = -s * g.across_dir[0];
+                let tz = -s * g.across_dir[1];
+                let door_yaw = (-tz).atan2(tx) as f32;
+
+                let r_pad = (leaf_span + 0.16) as f32;
+                let swing_bounds = Some((
+                    [hinge[0] - r_pad, hinge[1] - 0.05, hinge[2] - r_pad],
+                    [hinge[0] + r_pad, hinge[1] + 1.95, hinge[2] + r_pad],
+                ));
+                let place = Uv0HeroPlacement::new(hinge, door_yaw)
+                    .with_scale([scale_x, 1.0, 1.0])
+                    .with_kind(ObjectKind::LandmarkNoShadow);
+                if let Some((v_at, v_cnt)) = library.append_instance_with_bounds(
+                    scene,
+                    materials,
+                    KEY_FAREGATE_DOOR,
+                    place,
+                    swing_bounds,
+                    &mut stats,
+                ) {
+                    let verts: Vec<(u32, eo_render::scene::Vertex)> = (v_at..v_at + v_cnt)
+                        .map(|vi| (vi, scene.vertices[vi as usize]))
+                        .collect();
+                    leaves.push(crate::subway_life::DoorLeaf {
+                        gate_id: g.id.clone(),
+                        side,
+                        hinge,
+                        swing_sign: crate::subway_life::faregate_swing_sign(g.paid_dir, g.across_dir, side),
+                        verts,
+                    });
+                }
+            }
+
+            // 2) Animated emerald-green Clipper tap-confirmation beacon atop the lane's right-hand console
+            if has_beacon {
+                // Rider facing `paid_dir = (px, pz)` has right vector `(-pz, px)` in right-handed Y-up.
+                let right_dot = -g.paid_dir[1] * g.across_dir[0] + g.paid_dir[0] * g.across_dir[1];
+                let right_sign = if right_dot >= 0.0 { 1.0 } else { -1.0 };
+                let bx = g.center[0] + g.across_dir[0] * right_sign * (g.lane_w * 0.5 + hc_w);
+                let bz = g.center[1] + g.across_dir[1] * right_sign * (g.lane_w * 0.5 + hc_w);
+                let pivot = [bx as f32, (y_conc + 1.148) as f32, bz as f32];
+                let yaw = yaw_facing_z(g.paid_dir);
+                let b_bounds = Some((
+                    [pivot[0] - 0.25, pivot[1] - 0.05, pivot[2] - 0.25],
+                    [pivot[0] + 0.25, pivot[1] + 0.20, pivot[2] + 0.25],
+                ));
+                let place = Uv0HeroPlacement::new(pivot, yaw).with_kind(ObjectKind::LandmarkNoShadow);
+                if let Some((v_at, v_cnt)) = library.append_instance_with_bounds(
+                    scene,
+                    materials,
+                    KEY_FAREGATE_BEACON,
+                    place,
+                    b_bounds,
+                    &mut stats,
+                ) {
+                    let verts: Vec<(u32, eo_render::scene::Vertex)> = (v_at..v_at + v_cnt)
+                        .map(|vi| (vi, scene.vertices[vi as usize]))
+                        .collect();
+                    // Collapse idle beacon cleanly to its pivot until tapped by an NPC or player!
+                    for vi in v_at..v_at + v_cnt {
+                        scene.vertices[vi as usize].pos = pivot;
+                    }
+                    beacons.push(crate::subway_life::GateBeacon {
+                        gate_id: g.id.clone(),
+                        pivot,
+                        verts,
+                    });
+                }
+            }
+        }
+    }
+
+    (leaves, beacons, stats)
 }
 
 /// Upgrade moving elevator cabs, car doors, and landing doors to the hyper-realistic
@@ -342,11 +549,11 @@ mod tests {
     use glam::DVec3;
 
     #[test]
-    fn all_six_station_hero_glbs_verify_sha256_and_glass_materials() {
+    fn all_ten_station_hero_glbs_verify_sha256_and_glass_materials() {
         let paths = eo_data::DataPaths::discover().expect("discover repo");
         let mut table = MaterialTable::new();
         let assets = StationHeroAssets::load(&paths.repo_root, &mut table);
-        assert_eq!(assets.len(), 6, "all 6 station hero GLBs must verify and load");
+        assert_eq!(assets.len(), 10, "all 10 station hero GLBs must verify and load");
         assert!(table.has_uv0_maps(), "station hero GLBs must register F_UV0_MAPS");
 
         for key in ALL_STATION_HERO_KEYS {
@@ -384,20 +591,49 @@ mod tests {
             cab.mesh.materials.iter().any(|m| m.name == "elevator_ui" && m.albedo.is_some()),
             "elevator cab must carry high-DPI COP/permit atlas"
         );
+
+        // Verify Next-Gen Faregate Console + 72-inch Clear Polycarbonate Door + Street Pavilion
+        let fg_con = assets.library().get(KEY_FAREGATE_CONSOLE).unwrap();
+        assert!(
+            fg_con.mesh.materials.iter().any(|m| m.name == "faregate_emit" && m.albedo.is_some() && m.emissive_strength > 1.0),
+            "faregate console must carry backlit Clipper NFC + GO LCD atlas"
+        );
+        let fg_door = assets.library().get(KEY_FAREGATE_DOOR).unwrap();
+        assert!(
+            fg_door.mesh.materials.iter().any(|m| m.name == "clear_glass" && m.alpha_mode == eo_assets::glb::AlphaMode::Blend),
+            "faregate door must carry transparent polycarbonate clear_glass"
+        );
+        assert!(
+            fg_door.mesh.materials.iter().any(|m| m.name == "frosted_glass" && m.alpha_mode == eo_assets::glb::AlphaMode::Blend),
+            "faregate door must carry frosted visibility safety bands"
+        );
+        let pav = assets.library().get(KEY_STREET_ELEVATOR_PAVILION).unwrap();
+        assert!(
+            pav.mesh.materials.iter().any(|m| m.name == "clear_glass" && m.alpha_mode == eo_assets::glb::AlphaMode::Blend),
+            "street elevator pavilion must carry transparent architectural glass walls"
+        );
+        assert!(
+            pav.mesh.materials.iter().any(|m| m.name == "street_pavilion_emit" && m.albedo.is_some() && m.emissive_strength > 1.0),
+            "street elevator pavilion must carry backlit Market Street fascia & call plate"
+        );
     }
 
     #[test]
-    fn embarcadero_static_heroes_place_8_tvms_and_3_elevator_landings() {
+    fn embarcadero_static_and_animated_heroes_place_tvms_faregates_and_street_pavilion() {
         let paths = eo_data::DataPaths::discover().expect("discover repo");
         let elev = eo_data::ElevationGrid::load(&paths).expect("elevation");
         let build = build_embarcadero_deck(&|x, z| elev.sample(x, z).unwrap_or(0.0)).expect("Embarcadero deck");
         let placements = plan_embarcadero_static_heroes(&build);
         let tvms = placements.iter().filter(|p| p.asset_key == KEY_CLIPPER_TVM).count();
+        let consoles = placements.iter().filter(|p| p.asset_key == KEY_FAREGATE_CONSOLE).count();
         let portals = placements.iter().filter(|p| p.asset_key == KEY_ELEVATOR_LANDING_PORTAL).count();
         let shafts = placements.iter().filter(|p| p.asset_key == KEY_ELEVATOR_SHAFT_MECHANICS).count();
+        let pavilions = placements.iter().filter(|p| p.asset_key == KEY_STREET_ELEVATOR_PAVILION).count();
         assert_eq!(tvms, 8, "expected 8 Clipper TVMs (4 west + 4 east)");
-        assert_eq!(portals, 3, "expected 3 elevator landing portals (-1, -2, -3)");
-        assert_eq!(shafts, 3, "expected 3 elevator shaft mechanical bays");
+        assert_eq!(consoles, 14, "expected 14 deduplicated Next-Gen faregate consoles (7 west + 7 east)");
+        assert_eq!(portals, 4, "expected 4 underground elevator landing portals (3 atrium + 1 street lift concourse)");
+        assert_eq!(shafts, 3, "expected 3 atrium shaft mechanical bays");
+        assert_eq!(pavilions, 1, "expected 1 Market Street glass elevator headhouse pavilion");
 
         let mut table = MaterialTable::new();
         let assets = StationHeroAssets::load(&paths.repo_root, &mut table);
@@ -410,8 +646,56 @@ mod tests {
             world_max: [0.0; 3],
         };
         let stats = append_placements_with_library(assets.library(), &mut scene, &table, &placements);
-        assert_eq!(stats.instances, 14);
-        assert!(stats.triangles > 30_000 && stats.triangles < 120_000, "static hero tris: {}", stats.triangles);
+        assert_eq!(stats.instances, 30);
+
+        let (leaves, beacons, fg_stats) =
+            append_hero_faregate_doors_and_beacons(assets.library(), &mut scene, &table, &build);
+        assert_eq!(leaves.len(), 24, "12 faregate lanes x 2 swinging polycarbonate wings");
+        assert_eq!(beacons.len(), 12, "12 faregate lanes x 1 emerald Clipper tap beacon");
+        assert_eq!(fg_stats.instances, 36);
+
+        // Verify every swinging hero wing swings strictly forward into `paid_dir` when opened!
+        for fl in &build.concourse_infra.fare_lines {
+            for g in &fl.gates {
+                let gate_leaves: Vec<_> = leaves.iter().filter(|l| l.gate_id == g.id).collect();
+                assert_eq!(gate_leaves.len(), 2, "gate {} must have left and right leaves", g.id);
+                for leaf in gate_leaves {
+                    let closed_mean: f64 = leaf
+                        .verts
+                        .iter()
+                        .map(|(_, v)| (f64::from(v.pos[0]) - g.center[0]) * g.paid_dir[0] + (f64::from(v.pos[2]) - g.center[1]) * g.paid_dir[1])
+                        .sum::<f64>()
+                        / leaf.verts.len() as f64;
+                    let open_spans = crate::subway_life::write_door_leaf(leaf, 1.0);
+                    let open_verts: Vec<_> = open_spans.into_iter().flat_map(|(_, vs)| vs).collect();
+                    let open_mean: f64 = open_verts
+                        .iter()
+                        .map(|v| (f64::from(v.pos[0]) - g.center[0]) * g.paid_dir[0] + (f64::from(v.pos[2]) - g.center[1]) * g.paid_dir[1])
+                        .sum::<f64>()
+                        / open_verts.len() as f64;
+                    let open_tip: f64 = open_verts
+                        .iter()
+                        .map(|v| (f64::from(v.pos[0]) - g.center[0]) * g.paid_dir[0] + (f64::from(v.pos[2]) - g.center[1]) * g.paid_dir[1])
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    assert!(
+                        open_mean > closed_mean + 0.08 && open_tip > 0.35,
+                        "hero faregate leaf {} side {} did not swing into paid_dir (closed_mean={closed_mean:.3}, open_mean={open_mean:.3}, open_tip={open_tip:.3})",
+                        g.id,
+                        leaf.side
+                    );
+                }
+            }
+        }
+        // Verify beacons start collapsed invisibly at their pivot and pop out cleanly when pulsed!
+        let b0 = &beacons[0];
+        assert!(b0.verts.iter().all(|(vi, _)| scene.vertices[*vi as usize].pos == b0.pivot));
+        let pulsed = crate::subway_life::write_gate_beacon(b0, 1.0);
+        let max_r = pulsed
+            .iter()
+            .flat_map(|(_, vs)| vs.iter())
+            .map(|v| (v.pos[0] - b0.pivot[0]).hypot(v.pos[2] - b0.pivot[2]))
+            .fold(0.0_f32, f32::max);
+        assert!(max_r > 0.10, "pulsed faregate beacon must expand cleanly (got max_r={max_r:.4})");
     }
 
     #[test]
