@@ -637,7 +637,8 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     let above_top = smoothstep(skyu.cloud0.y, skyu.cloud0.y + 100.0, eye_y);
     let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
     let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
-    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.96, 1.00, 1.05), SF_PHOTOREAL), 0.7) * select(0.6, 0.66, SF_PHOTOREAL);
+    let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.99, 1.00, 1.015), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.86, ph_ov_d), SF_PHOTOREAL);
     if (above_top > 0.0) {
         colw = mix(colw, mix(vec3<f32>(cl), vol_atmo_sky(dh_dir), skyu.atmo2.y), above_top);
     }
@@ -688,7 +689,8 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let above_top = smoothstep(skyu.cloud0.y, skyu.cloud0.y + 100.0, eye_y);
         let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
         let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
-        var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.96, 1.00, 1.05), SF_PHOTOREAL), 0.7) * select(0.6, 0.66, SF_PHOTOREAL);
+        let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
+        var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.99, 1.00, 1.015), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.86, ph_ov_d), SF_PHOTOREAL);
         if (above_top > 0.0) {
             let cs = vol_atmo_sky(dh_dir);
             colw = mix(colw, mix(vec3<f32>(cl), cs, skyu.atmo2.y), above_top);
@@ -765,7 +767,8 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     // dome's low sky is ~1.4 x as bright as the bank the volume draws there.
     // x 0.6: at 0.7 fogged far land read ~1.4 x (linear) the fog sky drawn just above it, at 0.5
     // it stood dark against it.
-    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.96, 1.00, 1.05), SF_PHOTOREAL), 0.7) * select(0.6, 0.66, SF_PHOTOREAL);
+    let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.99, 1.00, 1.015), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.86, ph_ov_d), SF_PHOTOREAL);
     // seen from above, the fog is its sunlit top: the dome's low-sky brightness, neutral
     if (skyu.atmo2.x > 0.5) {
         // the sky's own horizon colour (its blue-white), so the fog sea meets the sky with no hue step
@@ -2642,15 +2645,26 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let veil = select(1.0 - exp(-dist / 9000.0), 1.0, dist > 1e8);
         // x 0.4 over the ground and the water (the city's glow scattered in over the
         // bay drew it glowing brown, as bright as the horizon sky)
-        let dn_g = select(0.0, smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0)), SF_PHOTOREAL);
-        let glow_k = select(select(0.4, 1.0, dist > 1e8), select(mix(0.4, 0.14, dn_g), mix(1.0, 0.06, dn_g), dist > 1e8), SF_PHOTOREAL);
+        let dn_g = select(0.0, smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0)) * (1.0 - smoothstep(-0.20, -0.10, skyu.atmo.y)), SF_PHOTOREAL);
+        let glow_k = select(select(0.4, 1.0, dist > 1e8), select(mix(0.4, 0.14, dn_g), mix(1.0, 0.02, dn_g), dist > 1e8), SF_PHOTOREAL);
         L = L + sky_city_glow(dir, eye, skyu.amb_top.w) * veil * glow_k * mix(1.0, T, 0.5);
     }
     if (SF_PHOTOREAL && d <= 0.0 && dist > 1e8) {
         // (`--photoreal`) Keep clear deep-night sky authentic obsidian-navy rather than bright slate-blue.
-        let dn_s = smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0));
+        // Preserve `T + tdisc == T_cloud` so `sky_resolve.wgsl::rs_soft_twi_cloud` never misclassifies
+        // the darkened clear sky as a night cloud (`raw_cov_n`) and dissolves it back to full dome/glow.
+        // Safe at `atmo.y < -0.12` because `sky_resolve.wgsl` gates solar disc/corona on `el_s > -0.015`.
+        let dn_s = smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0)) * (1.0 - smoothstep(-0.20, -0.12, skyu.atmo.y));
         if (dn_s > 0.001) {
-            T = T * mix(1.0, 0.10, dn_s);
+            let dark_w = 0.94 * dn_s;
+            tdisc = clamp(tdisc + T * dark_w, 0.0, 1.0);
+            T = T * (1.0 - dark_w);
+        }
+        // (`--photoreal`) Luminous neutral silver-white SF coastal overcast sky under dense daytime decks.
+        let ov_sky = clamp(look.wx.x, 0.0, 1.0) * smoothstep(0.06, 0.22, skyu.atmo.y) * smoothstep(0.35, 0.80, skyu.cloud0.z);
+        if (ov_sky > 0.001) {
+            let ll = lk_luma(L);
+            L = mix(L, vec3<f32>(ll) * vec3<f32>(0.99, 1.00, 1.015), 0.42 * ov_sky) * mix(1.0, 1.62, ov_sky);
         }
     }
     // (`--weather-fx` / `--volumetric-clouds`) Physical sunshower rainbow: when rain falls while

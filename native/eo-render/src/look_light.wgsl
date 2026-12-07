@@ -1190,7 +1190,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // under-vehicle cavities; blend toward single-bounce raw visibility proportional to overcast.
     if (!(SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0))) {
         let ph_ov_ao = clamp(look.wx.x, 0.0, 1.0);
-        ao_d = mix(ao_d, vec3<f32>(s.ao * ao4.a), 0.30 + 0.58 * ph_ov_ao);
+        ao_d = mix(ao_d, vec3<f32>(s.ao * ao4.a), clamp(0.30 + 0.66 * ph_ov_ao, 0.0, 0.96));
     }
 // sf:end
     var indirect_d = irr * diffuse / LK_PI * (vec3<f32>(1.0) - fss) * ao_d;
@@ -1265,12 +1265,12 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SKY_CINE_FULL && (cine_on || ph_on) && lk_out_w > 0.01 && lk_is_out) {
         if (SF_PHOTOREAL) {
             let ph_ov = clamp(look.wx.x, 0.0, 1.0);
-            lk_micro_occ = smoothstep(0.02, mix(0.42, 0.58, ph_ov), ao4.a * s.ao);
-            indirect_d = indirect_d * mix(mix(0.62, 0.24, ph_ov), 1.0, lk_micro_occ);
+            lk_micro_occ = smoothstep(0.02, mix(0.42, 0.60, ph_ov), ao4.a * s.ao);
+            indirect_d = indirect_d * mix(mix(0.62, 0.16, ph_ov), 1.0, lk_micro_occ);
             if (amb && ph_ov > 0.10) {
                 // Deepen recessed architectural arches & covered porches under diffuse overcast light.
-                let av_cav = smoothstep(0.06, 0.58, amb_vis(av, n));
-                indirect_d = indirect_d * mix(1.0, mix(0.40, 1.0, av_cav), ph_ov);
+                let av_cav = smoothstep(0.06, 0.64, amb_vis(av, n));
+                indirect_d = indirect_d * mix(1.0, mix(0.24, 1.0, av_cav), ph_ov);
             }
             if (ph_day > 0.001) {
                 let sun_hit_c = smoothstep(0.0, 0.28, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));
@@ -1376,7 +1376,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // ~0.45-0.5 lobe at half resolution is mostly sky misses, a light grey wash over the wet
     // road. It keeps the screen-space reflection, the unified environment and its streaks;
     // near-mirror water (puddles, ponds: LB_MIRROR_ROUGH) stays traced.
-    let lb_wet_film = (LB_PARTS & LB_PART_WET) != 0u && !glass && !kitchen && ng.y > 0.6 && sky_w2_water > 0.0 && rough > LB_MIRROR_ROUGH;
+    let lb_wet_cut = select(LB_MIRROR_ROUGH, 0.38, SF_PHOTOREAL);
+    let lb_wet_film = (LB_PARTS & LB_PART_WET) != 0u && !glass && !kitchen && ng.y > 0.6 && sky_w2_water > 0.0 && rough > lb_wet_cut;
     let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film;
 // sf:end
     let lk_rt_blend_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && rough <= 0.20 && lk_vd > 0.0 && lk_vd < 180.0;
