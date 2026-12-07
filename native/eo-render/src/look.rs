@@ -3296,7 +3296,10 @@ pub const BLEND_GLASS_RT_MARKER: &str = "    // BLEND_GLASS_RT_HOOK";
 /// in `blend_pipeline` (storefronts, doors, lobbies, clear/tinted panes, and future 3D room panes),
 /// spliced into `look_light.wgsl` ONLY when `blend_pipeline` binds `RtScene` at `@group(2)`.
 const BLEND_GLASS_RT_HOOK: &str = r#"    // (`--glass-rt`) inline 3D hardware ray-traced reflection on transparent (`F_BLEND`) building glass
-    if (SF_GLASS_RT && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && rough <= 0.20 && frame.copy_step.z < 0.5) {
+    // Skipped inside sealed interiors (`lk_blend_rt_skip`: `iv.seal_sky > 0.05` or `sm_enc > 0.5`) so
+    // stacked underground elevator/balustrade/faregate panes and interior market glass use their already-
+    // evaluated parallax interior cubemap IBL with zero wasted outdoor-BVH ray queries or blocky glitches.
+    if (SF_GLASS_RT && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && !lk_blend_rt_skip && rough <= 0.20 && frame.copy_step.z < 0.5) {
         let b_vd = length(world - look.cam_pos.xyz);
         if (b_vd < 220.0) {
             let b_ndv = max(dot(ng, v), 0.0);

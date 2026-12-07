@@ -351,7 +351,17 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     in_int_floor = in_int_floor || (rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85);
 // sf:end
 // sf:INTERIOR_VOLUMES_ALL+
-    in_int_floor = in_int_floor || (rt_iv_eval(c.xyz + rr.cam.xyz).seal_sky > 0.5 && n.y > 0.85);
+    let iv_tr = rt_iv_eval(c.xyz + rr.cam.xyz);
+    // Vertical/sloped brushed or rough surfaces inside sky-sealed interiors (e.g. underground
+    // brushed stainless elevator doors, portals & walls) keep smooth interior parallax cubemap
+    // IBL instead of noisy 1-spp half-res BVH traces; horizontal honed floors (`n.y >= 0.70`)
+    // and mirror-smooth surfaces (`rough < 0.10`) remain traced.
+    if (iv_tr.seal_sky > 0.5 && n.y < 0.70 && rough >= 0.10) {
+        textureStore(rr_out_a, hp, vec4<f32>(0.0));
+        textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
+        return;
+    }
+    in_int_floor = in_int_floor || (iv_tr.seal_sky > 0.5 && n.y > 0.85);
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let trace_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));

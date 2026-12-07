@@ -911,3 +911,177 @@ fn phase3_station_uv0_maps_and_world_decals_compile_cleanly_on_gpu() {
         assert!(!hdr_4.is_empty());
     }
 }
+
+/// Phase 3 underground glass & brushed stainless reflection boundary verification:
+/// 1. Naga validation + contract assertions across outdoor-default, station+interior_volumes,
+///    supermarket+interior_pbr, and `--no-glass-rt` kill-switch permutations.
+/// 2. Live Metal GPU pipeline compile & 2-frame render with `station + interior_volumes +
+///    glass_rt + rt_reflect + rt_refine + uv0_maps + supermarket + interior_pbr` active
+///    (verifying Metal's 29-buffer fragment limit on `draw-blend-rt` and zero validation errors).
+#[test]
+fn underground_glass_and_brushed_metal_rt_gates_validate_and_render_on_gpu() {
+    use eo_render::interior_volumes::{IV_DEPTH_HAZE, IV_MICRO_AO, IV_PARALLAX_PROBE, IV_SEAL_SKY, IV_SEAL_SUN, IV_TUBE_SPEC, InteriorVolume};
+    use wgpu::naga;
+
+    fn validate_wgsl(label: &str, src: &str) {
+        let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    let outdoor_rt = ShaderFeatures {
+        glass_rt: true,
+        rt_reflect: true,
+        rt_refine: true,
+        unified_reflect: true,
+        aaa_buildings: look::AAA_ALL,
+        ..ShaderFeatures::ALL
+    };
+    let station_iv_rt = ShaderFeatures {
+        station: true,
+        interior_volumes: true,
+        uv0_maps: true,
+        glass_rt: true,
+        rt_reflect: true,
+        rt_refine: true,
+        unified_reflect: true,
+        light_balance: true,
+        aaa_buildings: look::AAA_ALL,
+        ..ShaderFeatures::ALL
+    };
+    let market_iv_rt = ShaderFeatures {
+        supermarket: true,
+        interior_pbr: true,
+        interior_volumes: true,
+        uv0_maps: true,
+        glass_rt: true,
+        rt_reflect: true,
+        rt_refine: true,
+        unified_reflect: true,
+        ..ShaderFeatures::ALL
+    };
+    let station_no_glass_rt = ShaderFeatures {
+        station: true,
+        interior_volumes: true,
+        uv0_maps: true,
+        glass_rt: false,
+        rt_reflect: false,
+        ..ShaderFeatures::ALL
+    };
+
+    // 1. Outdoor default (`interior_volumes == false, station == false, supermarket == false`):
+    //    zero interior-volume code compiled into city/blend-rt/rt_reflect/rt_composite.
+    look::with_shader_features(outdoor_rt, || {
+        let blend_rt = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        let refl = eo_render::rt_reflect::shader_source();
+        let comp = eo_render::rt_composite::shader_source();
+        validate_wgsl("outdoor blend-rt", &blend_rt);
+        validate_wgsl("outdoor rt-reflect", &refl);
+        validate_wgsl("outdoor rt-composite", &comp);
+        assert!(!blend_rt.contains("if (iv.seal_sky"), "outdoor blend-rt must compile out iv.seal_sky branches");
+        assert!(!blend_rt.contains("fn iv_eval("), "outdoor blend-rt must compile out iv_eval");
+        assert!(!refl.contains("iv_tr"), "outdoor rt-reflect must compile out iv_tr");
+        assert!(!comp.contains("in_box > 0.5 && n_up.y < 0.70"), "outdoor rt-composite must compile out interior vertical skip");
+    });
+
+    // 2. Station + InteriorVolumes + glass_rt + rt_reflect + light_balance:
+    //    verify single-rule boundary across look_light.wgsl, BLEND_GLASS_RT_HOOK, rt_reflect.wgsl, and rt_composite.wgsl.
+    look::with_shader_features(station_iv_rt, || {
+        let blend_rt = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        let general = look::city_shader_source_class(look::CITY_GENERAL);
+        let special = look::city_shader_source_class(look::CITY_SPECIAL);
+        let props = look::props_city_source(look::city_shader_source_variant_probes(
+            eo_render::ambient::ShaderLevels::Plane,
+            look::ShadowLevels::Near,
+            false,
+        ));
+        let refl = eo_render::rt_reflect::shader_source();
+        let comp = eo_render::rt_composite::shader_source();
+        for (label, src) in [
+            ("station blend-rt", &blend_rt),
+            ("station general", &general),
+            ("station special", &special),
+            ("station props", &props),
+            ("station rt-reflect", &refl),
+            ("station rt-composite", &comp),
+        ] {
+            validate_wgsl(label, src);
+            assert!(!src.contains("// sf:"), "{label}: leftover sf directive");
+        }
+        assert!(blend_rt.contains("if (iv.seal_sky > 0.05) {\n        lk_blend_rt_skip = true;"), "blend-rt must gate sealed interiors into lk_blend_rt_skip");
+        assert_eq!(blend_rt.matches("&& !lk_blend_rt_skip &&").count(), 2, "both lk_rt_blend_cov and BLEND_GLASS_RT_HOOK must share !lk_blend_rt_skip");
+        assert!(blend_rt.contains("if (iv_clear_glass) {"), "blend-rt must unify station F_THIN_GLASS and hero GLB clear/smoked glass");
+        assert!(blend_rt.contains("let loc_iv_cap = 0.65"), "blend-rt must soft-shoulder nearby tube specular glints on stacked glass");
+        assert!(general.contains("if (lk_iv_skip_rt && !lk_rt_is_glass) {"), "CITY_GENERAL must gate vertical brushed indoor metals past max_rough");
+        assert!(special.contains("if (lk_iv_skip_rt && !lk_rt_is_glass) {"), "CITY_SPECIAL must gate vertical brushed indoor metals past max_rough");
+        assert!(refl.contains("if (iv_tr.seal_sky > 0.5 && n.y < 0.70 && rough >= 0.10) {"), "rt_reflect must skip vertical rough/brushed indoor surfaces");
+        assert!(refl.contains("in_int_floor = in_int_floor || (iv_tr.seal_sky > 0.5 && n.y > 0.85);"), "rt_reflect must keep honed interior marble floors");
+        assert!(comp.contains("if (!is_glass && in_box > 0.5 && n_up.y < 0.70) {"), "rt_composite must prevent floor-to-door seam bleed on vertical indoor surfaces");
+        assert!(!props.contains("if (iv.seal_sky") && !props.contains("fn iv_eval("), "props must strip all InteriorVolume code");
+    });
+
+    // 3. Supermarket + interior_pbr + interior_volumes + glass_rt:
+    //    preserve supermarket bottle Beer-Lambert shading (`iv_in_sm`) while skipping interior bottle BVH traces (`sm_enc > 0.5`).
+    look::with_shader_features(market_iv_rt, || {
+        let blend_rt = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        let refl = eo_render::rt_reflect::shader_source();
+        let comp = eo_render::rt_composite::shader_source();
+        validate_wgsl("market blend-rt", &blend_rt);
+        validate_wgsl("market rt-reflect", &refl);
+        validate_wgsl("market rt-composite", &comp);
+        assert!(blend_rt.contains("iv_in_sm = LK_INTERIOR_PBR && sm_enc > 0.05;"), "supermarket bottles must stay on INTERIOR_PBR optics");
+        assert!(blend_rt.contains("if (LK_INTERIOR_PBR && sm_enc > 0.5) {\n        lk_blend_rt_skip = true;"), "supermarket interior glass must skip outdoor BVH traces while outer storefront stays traced");
+    });
+
+    // 4. `--no-glass-rt` kill-switch with station + interior_volumes: validates cleanly without RT.
+    look::with_shader_features(station_no_glass_rt, || {
+        let blend = look::city_shader_source_blend();
+        let special = look::city_shader_source_class(look::CITY_SPECIAL);
+        validate_wgsl("station no-glass-rt blend", &blend);
+        validate_wgsl("station no-glass-rt special", &special);
+        assert!(blend.contains("const SF_GLASS_RT: bool = false;"));
+    });
+
+    // 5. Real Metal GPU compile & 2-frame render with station + supermarket + interior_volumes + glass_rt + rt_reflect + uv0_maps.
+    eo_render::rt_scene::set_wanted(true);
+    let ctx = ctx();
+    let gpu_opts = LookOptions {
+        ao: false,
+        interior_pbr: true,
+        interior_volumes: true,
+        glass_rt: true,
+        unified_reflect: true,
+        window_sunlight: true,
+        rt_refine: true,
+        aaa_buildings: look::AAA_ALL,
+        lighting: LightingOptions { rt_reflect: true, ..LightingOptions::OFF },
+        ..LookOptions::default()
+    };
+    let mut gpu_f = ShaderFeatures::of(&gpu_opts, false, false, false);
+    gpu_f.station = true;
+    gpu_f.supermarket = true;
+    gpu_f.uv0_maps = true;
+    gpu_f.interior_volumes = true;
+    let iv = InteriorVolume::from_basis(
+        [-20.0, -20.0],
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [40.0, 40.0],
+        -5.0,
+        12.0,
+        IV_SEAL_SUN | IV_SEAL_SKY | IV_DEPTH_HAZE | IV_MICRO_AO | IV_PARALLAX_PROBE | IV_TUBE_SPEC,
+    )
+    .unwrap()
+    .with_ambient_floor([0.65, 0.68, 0.72], 0.06);
+
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut r = scene(&ctx, gpu_f, gpu_opts.lighting);
+    r.look.set_options(&ctx.device, gpu_opts);
+    r.look.set_interior_volumes(&ctx.queue, &[iv]);
+    let raw = render(&ctx, &r, gpu_f);
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("Metal GPU validation error (station+supermarket+iv+glass_rt+rt_reflect): {e}");
+    }
+    assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "underground glass-rt frame must draw cleanly on GPU");
+}

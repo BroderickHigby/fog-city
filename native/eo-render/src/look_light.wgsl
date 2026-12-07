@@ -919,6 +919,20 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let lake = SF_PARK_MATERIALS && s.env == ENV_PARK_LAKE;
     if (lake) { f0 = vec3<f32>(0.0204); } // air / freshwater at normal incidence
     let glass = LK_GLASS_COAT && LK_GLASS && (m.flags & F_GLASS) != 0u;
+// sf:INTERIOR_VOLUMES+
+    var iv_in_sm = false;
+// sf:INTERIOR_VOLUMES&INTERIOR_PBR+
+    iv_in_sm = LK_INTERIOR_PBR && sm_enc > 0.05;
+// sf:INTERIOR_VOLUMES+
+    // Clear/tinted architectural glass inside interior volumes: station `F_THIN_GLASS` panes plus
+    // hero GLB `F_BLEND | F_GLASS` elevator cab `clear_glass`, door vision `smoked_glass`, and
+    // faregate wings (excluding supermarket bottles which keep `LK_INTERIOR_PBR` Beer-Lambert tint
+    // and frosted glass `rough > 0.20`).
+    let iv_clear_glass = (m.flags & F_BLEND) != 0u && glass && (
+        (iv.weight > 0.05 && (m.flags & F_THIN_GLASS) != 0u)
+        || (iv.seal_sky > 0.05 && rough <= 0.20 && !iv_in_sm)
+    );
+// sf:end
 // sf:WINDOW_SUNLIGHT+
     if ((SF_WINDOW_SUNLIGHT || SF_GLASS_RT) && glass && lk_win_f0 > 0.0) {
         f0 = vec3<f32>(lk_win_f0);
@@ -1251,9 +1265,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // the scene-scale occlusion and bounce (previous frame).
     var ao4 = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 // sf:INTERIOR_VOLUMES+
-    // Thin transparent glass inside interior volumes discards diffuse/bounce and should not
+    // Clear transparent glass inside interior volumes discards diffuse/bounce and should not
     // sample opaque geometry behind the pane into `spec_occ`.
-    let iv_skip_ao = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
+    let iv_skip_ao = iv_clear_glass;
     if (!iv_skip_ao && frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
 // sf:INTERIOR_VOLUMES-
     if (frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
@@ -1432,20 +1446,42 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // (`--glass-rt`) Within the full-weight hardware RT reflection zone (< 290 m opaque,
     // < 180 m inline F_BLEND glass), `rt_composite` / `BLEND_GLASS_RT_HOOK` replaces
     // `indirect_s` completely; skip redundant 2.5D heightfield & vertical SSR ray-marches.
+    // Inside sky-sealed interiors (`iv.seal_sky > 0.05` / `sm_enc > 0.5`), stacked `F_BLEND` glass
+    // skips inline BVH traces (`lk_blend_rt_skip`) and vertical/sloped brushed or rough opaque
+    // surfaces (`iv.seal_sky > 0.5 && ng.y < 0.70 && rough >= 0.10`) skip half-res BVH traces
+    // (`lk_iv_skip_rt`), using the smooth parallax interior cubemap IBL directly.
+    var lk_iv_skip_rt = false;
+    var lk_blend_rt_skip = false;
+// sf:INTERIOR_PBR+
+    if (LK_INTERIOR_PBR && sm_enc > 0.5) {
+        lk_blend_rt_skip = true;
+    }
+// sf:end
+// sf:INTERIOR_VOLUMES+
+    if (iv.seal_sky > 0.05) {
+        lk_blend_rt_skip = true;
+    }
+    if (iv.seal_sky > 0.5 && !glass && !kitchen && ng.y < 0.70 && rough >= 0.10) {
+        lk_iv_skip_rt = true;
+    }
+// sf:end
 // sf:LIGHT_BALANCE&GLASS_RT-
-    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0;
+    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lk_iv_skip_rt;
 // sf:LIGHT_BALANCE&GLASS_RT+
     // (`--light-balance`, light_balance.rs) the wet film on the ground is not traced: its one
     // ~0.45-0.5 lobe at half resolution is mostly sky misses, a light grey wash over the wet
     // road. It keeps the screen-space reflection, the unified environment and its streaks;
     // near-mirror water (puddles, ponds: LB_MIRROR_ROUGH) stays traced.
     let lb_wet_film = (LB_PARTS & LB_PART_WET) != 0u && !glass && !kitchen && ng.y > 0.6 && sky_w2_water > 0.0 && rough > LB_MIRROR_ROUGH;
-    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film;
+    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film && !lk_iv_skip_rt;
 // sf:end
-    let lk_rt_blend_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && rough <= 0.20 && lk_vd > 0.0 && lk_vd < 180.0;
+    let lk_rt_blend_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && !lk_blend_rt_skip && rough <= 0.20 && lk_vd > 0.0 && lk_vd < 180.0;
 // sf:UNIFIED_REFLECT+
     let ur_cls = lk_refl_class(rough, s.metal, glass, coat_on, sky_streak_w, s.env);
-    let ur_outdoor = (SF_UNIFIED_REFLECT || SF_GLASS_RT) && !kitchen && ur_cls != REFL_NONE && !(SF_HOUSE && room_enclosure > 0.5);
+    var ur_outdoor = (SF_UNIFIED_REFLECT || SF_GLASS_RT) && !kitchen && ur_cls != REFL_NONE && !(SF_HOUSE && room_enclosure > 0.5);
+// sf:UNIFIED_REFLECT&INTERIOR_VOLUMES+
+    ur_outdoor = ur_outdoor && iv.seal_sky < 0.999;
+// sf:UNIFIED_REFLECT+
     if (ur_outdoor && !lk_rt_opaque_cov && !lk_rt_blend_cov) {
         let has_p = fa_probe_on() || (pg && pgs.cover > 0.0);
         let u_env = lk_unified_env(r, rough, world, ng, rad, has_p, glass);
@@ -1466,11 +1502,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     var ssr = vec4<f32>(0.0);
 // sf:INTERIOR_VOLUMES+
-    // Stacked thin architectural glass (`F_THIN_GLASS`, 4-6 layers at booths/faregates/balustrades)
+    // Stacked clear architectural glass (4-6 layers at elevator shafts/cabs/doors/booths/faregates)
     // reflects the real 3D parallax cubemap + crisp tube glints directly without multi-layer SSR;
     // vertical opaque SSR stays gated to smooth chrome (`rough <= 0.22`), and glossy marble floors
     // keep crisp interior SSR (`iv_ssr_interior`).
-    let iv_thin_glass_ssr = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
+    let iv_thin_glass_ssr = iv_clear_glass;
     let iv_ssr_vert = iv.weight > 0.05 && n.y < 0.6 && !iv_thin_glass_ssr && (glass || rough <= 0.22);
     iv_ssr_allow = iv_ssr_vert;
     iv_ssr_interior = iv.weight > 0.05 && !lake;
@@ -1848,6 +1884,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lk_rt_fss = fss * mix(0.86, 1.0, spec_occ);
         lk_rt_is_glass = true;
     }
+// sf:INTERIOR_VOLUMES+
+    if (lk_iv_skip_rt && !lk_rt_is_glass) {
+        // Gate vertical/sloped brushed or rough opaque surfaces inside sky-sealed interiors (e.g.
+        // brushed stainless elevator doors, portals & station walls) past `RtReflectConfig::max_rough`
+        // so `rt_reflect.wgsl` skips them and `rt_composite.wgsl` preserves smooth parallax cubemap IBL.
+        lk_rt_rough = 1.0;
+    }
+// sf:end
     if (look.ao_params.z > 0.5 && look.ao_params.z < 9.5) {
         // EO_AO_DEBUG=1: visibility; =2: the bounce irradiance fraction.
         if (look.ao_params.z > 1.5) {
@@ -1900,9 +1944,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
 // sf:INTERIOR_VOLUMES+
     var loc_diff = diffuse;
-    if (glass && (m.flags & F_THIN_GLASS) != 0u) {
-        // Clear architectural thin glass reflects specular glints only (zero opaque Lambertian
-        // diffuse wash divided by `alpha` on booth, elevator-shaft, and balustrade panes).
+    if (glass && ((m.flags & F_THIN_GLASS) != 0u || iv_clear_glass)) {
+        // Clear architectural interior glass reflects specular glints only (zero opaque Lambertian
+        // diffuse wash divided by `alpha` on booth, elevator shaft/cab/door, and balustrade panes).
         loc_diff = vec3<f32>(0.0);
     }
     iv_tube_on = iv.weight > 0.05 && (iv.flags & IV_TUBE_SPEC) != 0u;
@@ -2177,22 +2221,33 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let fv_t = select(fv, clamp(lk_luma(fss), fv, 1.0), SF_GLASS_RT);
             alpha = clamp(1.0 - (1.0 - fv_t) * (1.0 - m.thin_absorption), 0.04, 1.0);
             lit = select(indirect_s + direct_s, (indirect_s + direct_s) / alpha, SF_GLASS_RT && (m.flags & F_BLEND) != 0u);
-// sf:INTERIOR_VOLUMES+
-            if (iv.weight > 0.05 && (m.flags & F_BLEND) != 0u) {
-                // Crystal-clear architectural tempered glass inside interior volumes: physically conserved
-                // Fresnel reflection (parallax cubemap + SSR + overhead tube glints) + subtle tempered edge tint,
-                // with zero milky alpha floor (~0.05-0.12 head-on).
-                let fv_iv = clamp(lk_luma(fss), fv, 1.0);
-                alpha = clamp(1.0 - (1.0 - fv_iv) * (1.0 - m.thin_absorption), 0.04, 1.0);
-                let edge_tint = s.albedo * (m.thin_absorption * (0.20 + 0.80 * pow(1.0 - nv, 2.2)));
-                let spec_tot = indirect_s + direct_s + local_lit;
-                lit = spec_tot / max(alpha, 0.04) + edge_tint;
-            }
-// sf:end
 // sf:RT_SHADOWS+
             lk_sun_u = vec3<f32>(0.0);
 // sf:end
         }
+// sf:INTERIOR_VOLUMES+
+        if (iv_clear_glass) {
+            // Crystal-clear or tinted architectural glass inside interior volumes (station shaft,
+            // booth, balustrade `F_THIN_GLASS` panes plus hero GLB elevator cab `clear_glass`,
+            // door vision `smoked_glass`, and faregate wings): physically conserved Fresnel
+            // reflection (parallax cubemap + soft-shouldered tube glints) + ambient-grounded
+            // tempered edge tint, with zero milky diffuse wash or blown-out white bloom blobs.
+            let fv_iv = clamp(lk_luma(fss), fv, 1.0);
+            let abs_iv = select(clamp(s.alpha, 0.04, 0.75), m.thin_absorption, (m.flags & F_THIN_GLASS) != 0u);
+            alpha = clamp(1.0 - (1.0 - fv_iv) * (1.0 - abs_iv), 0.04, 1.0);
+            let edge_amb = clamp(max(iv_base, 0.045) * 1.35, 0.05, 0.24);
+            let edge_tint = s.albedo * (abs_iv * edge_amb * (0.25 + 0.75 * pow(1.0 - nv, 2.2)));
+            var loc_iv = local_lit;
+            let loc_iv_cap = 0.65 / max(look.key.w, 0.25);
+            let loc_iv_l = lk_luma(loc_iv);
+            if (loc_iv_l > 1e-5) {
+                let loc_iv_out = loc_iv_cap * (loc_iv_l / (loc_iv_l + loc_iv_cap));
+                loc_iv = loc_iv * (loc_iv_out / loc_iv_l);
+            }
+            let spec_tot = indirect_s + direct_s + loc_iv;
+            lit = spec_tot / max(alpha, 0.04) + edge_tint + m.emissive.rgb;
+        }
+// sf:end
     }
     // three's range fog on view depth.
     var vd = lk_vd;

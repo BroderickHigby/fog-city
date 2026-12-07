@@ -286,16 +286,26 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     if (rc_view.misc.y > 0.5) {
         let fade = (1.0 - lk_smooth(rc_view.refl.z, rc_view.refl.w, vd)) * rc_view.refl.y;
         let is_glass = rc_view.refl.x > 0.5 && gn.a >= RC_GLASS_ALPHA;
-        var s: RcSample;
-        if (is_glass) {
-            let gv = textureLoad(rc_glass_refl, p, 0);
-            s = RcSample(gv, select(0.0, 1.0, gv.a >= 0.0));
-        } else {
-// sf:RT_REFINE-
-            s = rc_upsample(rc_refl, rc_refl_z, p, vd);
-// sf:RT_REFINE+
-            s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
+        var rc_skip_refl = false;
+// sf:INTERIOR_VOLUMES_ALL+
+        // Prevent half-res floor reflections from bleeding across perpendicular seams onto
+        // vertical/sloped brushed stainless doors, portals & walls inside sky-sealed interiors.
+        if (!is_glass && in_box > 0.5 && n_up.y < 0.70) {
+            rc_skip_refl = textureLoad(rc_gb_c, p, 0).a >= 0.10;
+        }
 // sf:end
+        var s = RcSample(vec4<f32>(0.0), 0.0);
+        if (!rc_skip_refl) {
+            if (is_glass) {
+                let gv = textureLoad(rc_glass_refl, p, 0);
+                s = RcSample(gv, select(0.0, 1.0, gv.a >= 0.0));
+            } else {
+// sf:RT_REFINE-
+                s = rc_upsample(rc_refl, rc_refl_z, p, vd);
+// sf:RT_REFINE+
+                s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
+// sf:end
+            }
         }
         if (fade > 0.0 && s.w > 0.0) {
             let gc = textureLoad(rc_gb_c, p, 0);
