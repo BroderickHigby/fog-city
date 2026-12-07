@@ -253,19 +253,56 @@ fn the_lift_core_is_a_shaft_from_the_lowest_platform_with_a_car_to_every_level()
             assert!(blocked(&b, out, inn), "side {k} of the core is open on level {l}");
         }
     }
-    // one car to every level: three lifts sharing its stops, each stop on its level's floor in front of the doors
-    let lifts = &b.deck.lifts;
-    assert_eq!(lifts.len(), 3, "{:?}", lifts.iter().map(|l| &l.id).collect::<Vec<_>>());
-    for l in lifts {
+    // one car to every underground level: three atrium lifts sharing its stops, each stop on its level's floor in front of the doors
+    let atrium_lifts: Vec<_> = b.deck.lifts.iter().filter(|l| l.id != "subway-embarcadero-street-lift").collect();
+    assert_eq!(atrium_lifts.len(), 3, "{:?}", atrium_lifts.iter().map(|l| &l.id).collect::<Vec<_>>());
+    for l in &atrium_lifts {
         assert!(l.landing_doors && l.speed > 0.0 && l.accel > 0.0);
         for s in [&l.bottom, &l.top] {
             let lv = *b.level_y.iter().find(|(_, y)| (**y - s.feet[1]).abs() < 1e-9).expect("a stop off every level").0;
             assert!(b.component(lv, s.feet[0], s.feet[2]).is_some(), "{}: its stop on level {lv} stands on no floor", l.id);
         }
     }
-    let stops: Vec<[f64; 3]> = lifts.iter().flat_map(|l| [l.bottom.feet, l.top.feet]).collect();
+    let stops: Vec<[f64; 3]> = atrium_lifts.iter().flat_map(|l| [l.bottom.feet, l.top.feet]).collect();
     let distinct = stops.iter().filter(|p| stops.iter().filter(|q| (p[0] - q[0]).hypot(p[2] - q[2]) < 1e-6 && (p[1] - q[1]).abs() < 1e-6).count() == 2).count();
     assert_eq!(distinct, 6, "the three lifts share three stops, two each");
+}
+
+#[test]
+fn the_street_elevator_connects_market_street_to_the_unpaid_concourse() {
+    let (_, b) = build();
+    assert_eq!(b.street_lifts.len(), 1, "Embarcadero must expose its Market Street <-> Concourse elevator shaft");
+    assert_eq!(b.deck.lifts.len(), 4, "3 atrium pairs + 1 street-to-concourse lift");
+    assert_eq!(b.deck.openings.len(), b.openings.len() + 1, "street elevator must cut a GroundOpening in the sidewalk");
+
+    let shaft = &b.street_lifts[0];
+    let lift = b.deck.lifts.iter().find(|l| l.id == "subway-embarcadero-street-lift").expect("street lift");
+    assert!(lift.landing_doors && lift.speed > 0.0 && lift.accel > 0.0);
+    assert_eq!(lift.name, "Market Street");
+    assert_eq!(lift.bottom_name, "concourse");
+    assert!((lift.bottom.feet[1] - b.level_y[&-1]).abs() < 1e-9);
+    assert!((lift.top.feet[1] - STREET_Y).abs() < 1e-9);
+
+    // Shaft center has no concourse floor; concourse stop sits solidly on walkable concourse floor!
+    let c = shaft.ring.iter().fold([0.0, 0.0], |acc, q| [acc[0] + q[0] * 0.25, acc[1] + q[1] * 0.25]);
+    assert!(b.component(-1, c[0], c[1]).is_none(), "no concourse floor inside street elevator shaft");
+    assert!(
+        b.component(-1, lift.bottom.feet[0], lift.bottom.feet[2]).is_some(),
+        "street elevator concourse stop must sit on walkable concourse floor"
+    );
+
+    // All 4 shaft walls block walking directly into the hoistway on both Concourse (-1) and Market St (0)
+    for &probe_y in &[b.level_y[&-1] + 1.0, STREET_Y + 1.0] {
+        for k in 0..4 {
+            let (a, d) = (shaft.ring[k], shaft.ring[(k + 1) % 4]);
+            let m = [(a[0] + d[0]) * 0.5, (a[1] + d[1]) * 0.5];
+            let (dx, dz) = (m[0] - c[0], m[1] - c[1]);
+            let len = dx.hypot(dz);
+            let out = [m[0] + dx / len * 0.7, probe_y, m[1] + dz / len * 0.7];
+            let inn = [m[0] - dx / len * 0.7, probe_y, m[1] - dz / len * 0.7];
+            assert!(blocked(&b, out, inn), "street lift shaft side {k} open at y={probe_y:.2}");
+        }
+    }
 }
 
 #[test]

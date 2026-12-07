@@ -117,6 +117,13 @@ const BENCH_ESC_NEWEL_M: f64 = 0.70;
 const BENCH_TACTILE_CLEAR_M: f64 = 2.20;
 const BENCH_END_CLEAR_M: f64 = 5.0;
 const BENCH_BAY_PITCH_M: f64 = 14.0;
+/// Street-to-Concourse Market Street Glass Elevator Pavilion shaft dimensions (m, West Unpaid Lobby,
+/// matching `street_elevator_pavilion_hero.glb` 2.60 m x 2.10 m clear hoistway & 3.24 m canopy).
+const STREET_LIFT_U_M: f64 = -91.5;
+const STREET_LIFT_V_FRONT_M: f64 = 10.00;
+const STREET_LIFT_W_M: f64 = 2.60;
+const STREET_LIFT_D_M: f64 = 2.10;
+const STREET_LIFT_CANOPY_H_M: f64 = 3.24;
 
 /// Every station's street openings (`opening_rings`), for `eo_street::set_ground_openings` at start-up (`--subway`).
 pub fn all_opening_rings() -> Result<Vec<Vec<[f64; 2]>>> {
@@ -129,9 +136,15 @@ pub fn all_opening_rings() -> Result<Vec<Vec<[f64; 2]>>> {
 }
 
 /// The street openings' rings alone (game metres; they do not depend on the ground's heights):
-/// what the street mesh and the terrain are cut by before the ground is known.
+/// what the street mesh and the terrain are cut by before the ground is known (stairwells + street elevator shaft).
 pub fn opening_rings(station: &Station, dims: &Dimensions) -> Result<Vec<Vec<[f64; 2]>>> {
-    Ok(build(station, dims, &|_, _| 0.0)?.openings.into_iter().map(|o| o.ring).collect())
+    let built = build(station, dims, &|_, _| 0.0)?;
+    Ok(built
+        .openings
+        .into_iter()
+        .map(|o| o.ring)
+        .chain(built.street_lifts.into_iter().map(|s| s.ring))
+        .collect())
 }
 
 /// The plain blockout colours (linear-ish sRGB triples as the landmark meshes take them).
@@ -304,6 +317,19 @@ pub struct Opening {
     pub floor_y: f64,
 }
 
+/// A street-to-concourse glass elevator shaft connecting the Market Street sidewalk (`level 0`)
+/// directly into the unpaid Concourse (`level -1`), matching OSM surveyed elevator accessibility
+/// (`levels: [-1, 0]`) while keeping riders strictly on the unpaid side of the faregate line.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct StreetLiftShaft {
+    pub id: String,
+    pub ring: Vec<[f64; 2]>,
+    pub door_face: usize,
+    pub concourse_y: f64,
+    pub street_y: f64,
+    pub top_y: f64,
+}
+
 pub struct StationBuild {
     pub deck: Deck,
     pub openings: Vec<Opening>,
@@ -343,6 +369,8 @@ pub struct StationBuild {
     pub lift_cores: Vec<(Vec<[f64; 2]>, f64, f64)>,
     /// Each lift core's doors: the ring edge they are in (from corner k to k+1) and the floors they open on.
     pub lift_doors: Vec<(usize, Vec<f64>)>,
+    /// Street-to-concourse glass elevator shafts (connecting Market Street `level 0` to unpaid Concourse `-1`).
+    pub street_lifts: Vec<StreetLiftShaft>,
     /// Authoritative paid/unpaid concourse infrastructure (fare lines, booths, gates, barriers, TVMs).
     pub concourse_infra: ConcourseInfra,
     /// Moving interior escalator belts (matching `deck.conveyors` when `running_escalators()` is on).
@@ -424,6 +452,7 @@ impl StationBuild {
             "rails": self.rails.iter().map(|(l, r)| serde_json::json!({ "level": l, "a": r[0], "b": r[1] })).collect::<Vec<_>>(),
             "lamps": self.lamps,
             "lift_cores": self.lift_cores.iter().zip(&self.lift_doors).map(|((ring, y0, y1), (face, ys))| serde_json::json!({ "ring": ring, "y0": y0, "y1": y1, "door_face": face, "door_ys": ys, "door_w": crate::access::CAR_DOOR_M, "door_h": crate::access::CAR_DOOR_H_M })).collect::<Vec<_>>(),
+            "street_lifts": self.street_lifts,
             "interior_conveyors": self.interior_conveyors,
             "concourse_infra": self.concourse_infra,
         })
@@ -1114,6 +1143,42 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         }
     }
 
+    // Surveyed street-to-concourse glass elevator shaft (OSM elevator node `levels: [-1, 0]`):
+    // placed in the West Unpaid Concourse Lobby beside stairwell A1 (`2.60 x 2.10 m`, facing `-v`
+    // toward Market Street promenade at level 0 and straight toward the West Clipper TVMs &
+    // Next-Gen Faregates on Concourse -1 so riders always pass through fare control legitimately).
+    let mut street_lifts: Vec<StreetLiftShaft> = vec![];
+    if station.entrances.iter().any(|e| e.elevator && e.levels.contains(&0.0) && e.levels.contains(&-1.0)) {
+        let cg = &grids[&-1];
+        let u0 = STREET_LIFT_U_M - STREET_LIFT_W_M * 0.5;
+        let u1 = STREET_LIFT_U_M + STREET_LIFT_W_M * 0.5;
+        let v0 = STREET_LIFT_V_FRONT_M;
+        let v1 = STREET_LIFT_V_FRONT_M + STREET_LIFT_D_M;
+        let ring = vec![
+            cg.f.to_xz([u0, v0]),
+            cg.f.to_xz([u1, v0]),
+            cg.f.to_xz([u1, v1]),
+            cg.f.to_xz([u0, v1]),
+        ];
+        let mid = [(ring[0][0] + ring[1][0]) * 0.5, (ring[0][1] + ring[1][1]) * 0.5];
+        let sy_door = street_y(mid[0], mid[1]);
+        // Clear Concourse -1 walkable floor inside the street elevator hoistway so the car descends flush.
+        if let Some(fl) = floors.get_mut(&-1) {
+            let in_shaft = cg.mask(|p| inside(p, &ring));
+            for (c, x) in fl.iter_mut().enumerate() {
+                *x = *x && !in_shaft[c];
+            }
+        }
+        street_lifts.push(StreetLiftShaft {
+            id: "subway-embarcadero-street-lift".into(),
+            ring,
+            door_face: 0,
+            concourse_y: concourse,
+            street_y: sy_door,
+            top_y: sy_door + STREET_LIFT_CANOPY_H_M,
+        });
+    }
+
     let mut b = B::new("subway-embarcadero");
     // (`--subway-art`, eo-app station.rs) the station's drawing from its baked art: the deck keeps the
     // street entrances' curbs, railings and well walls (the art stops at the stair tops) and draws nothing else
@@ -1257,13 +1322,19 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                 (0..in_box.len()).map(|c| in_box[c] && !ug.cell_of(g.centre(c % g.nu, c / g.nu)).is_some_and(|(i, j)| uo[j * ug.nu + i])).collect()
             }
         };
-        // (none in the lift's shaft)
+        // (none in the lift's shaft or street-elevator hoistway)
         let over: Vec<bool> = match &core {
             Some((ring, _)) => {
                 let in_core = g.mask(|p| inside(p, ring));
                 (0..over.len()).map(|c| over[c] && !in_core[c]).collect()
             }
             None => over,
+        };
+        let over: Vec<bool> = if idx == 0 && !street_lifts.is_empty() {
+            let in_street_lift = g.mask(|p| street_lifts.iter().any(|s| inside(p, &s.ring)));
+            (0..over.len()).map(|c| over[c] && !in_street_lift[c]).collect()
+        } else {
+            over
         };
         surface(&mut b, "interior", g, &over, ceiling, CEILING, false);
         ceiling_y.insert(l, ceiling);
@@ -1361,6 +1432,53 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                 landing_doors: true,
             });
         }
+    }
+    // Street-to-Concourse Glass Elevator (`Market Street 0 <-> Concourse -1`, West Unpaid Lobby):
+    // 4 solid shaft collision walls from Concourse slab up to the canopy top, flush walkable
+    // threshold aprons at both doorways, and a working `Lift` sharing `LiftVisuals` panoramic cars.
+    for shaft in &street_lifts {
+        let (a, c) = (shaft.ring[shaft.door_face], shaft.ring[(shaft.door_face + 1) % 4]);
+        let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
+        let centre = shaft.ring.iter().fold([0.0, 0.0], |s, q| [s[0] + q[0] * 0.25, s[1] + q[1] * 0.25]);
+        let d = [mid[0] - centre[0], mid[1] - centre[1]];
+        let l = d[0].hypot(d[1]).max(1e-9);
+        let n = [d[0] / l, d[1] / l];
+        let edge_len = (c[0] - a[0]).hypot(c[1] - a[1]).max(1e-9);
+        let tang = [(c[0] - a[0]) / edge_len, (c[1] - a[1]) / edge_len];
+        for k in 0..4 {
+            let (p0, p1) = (shaft.ring[k], shaft.ring[(k + 1) % 4]);
+            b.wall(p0, p1, shaft.concourse_y - 0.2, shaft.top_y);
+            if !art {
+                b.m("interior").quad(
+                    [p0[0], shaft.concourse_y, p0[1]],
+                    [p1[0], shaft.concourse_y, p1[1]],
+                    [p1[0], shaft.top_y, p1[1]],
+                    [p0[0], shaft.top_y, p0[1]],
+                    LIFT,
+                );
+            }
+        }
+        // Seamless walkable threshold aprons outside both Market Street (0) and Concourse (-1) sills
+        let half_apron = edge_len * 0.5 + 0.15;
+        for &fy in &[shaft.concourse_y, shaft.street_y] {
+            let pt = |t_s: f64, n_s: f64| [mid[0] + tang[0] * t_s + n[0] * n_s, fy, mid[1] + tang[1] * t_s + n[1] * n_s];
+            b.walk_quad(pt(-half_apron, -0.04), pt(half_apron, -0.04), pt(half_apron, 1.55), pt(-half_apron, 1.55));
+        }
+        let heading_deg = crate::access::heading_of(n[0], n[1]);
+        let stop_at = |fy: f64| Stop {
+            feet: [mid[0] + n[0] * crate::access::CAR_SILL_M, fy, mid[1] + n[1] * crate::access::CAR_SILL_M],
+            heading_deg,
+        };
+        lifts.push(crate::access::Lift {
+            id: shaft.id.clone(),
+            name: "Market Street".into(),
+            bottom_name: "concourse".into(),
+            bottom: stop_at(shaft.concourse_y),
+            top: stop_at(shaft.street_y),
+            speed: STATION_LIFT_SPEED,
+            accel: STATION_LIFT_ACCEL,
+            landing_doors: true,
+        });
     }
 
     // Authoritative paid/unpaid concourse zone layout (`ConcourseInfra`), platform island benches,
@@ -1465,15 +1583,20 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let mut deck = b.finish(&format!("{} station", station.name), "subway", lifts, vec![], view, -5.0, (eye, look), concourse, [0.0, 0.0]);
     // the stairwells open the ground over them; the box and the stairwells are under the ground
     let low = trackbed_y.values().cloned().fold(concourse, f64::min) - 1.0;
-    deck.openings = openings.iter().map(|o| GroundOpening { ring: o.ring.clone(), floor_y: o.floor_y }).collect();
+    deck.openings = openings
+        .iter()
+        .map(|o| GroundOpening { ring: o.ring.clone(), floor_y: o.floor_y })
+        .chain(street_lifts.iter().map(|s| GroundOpening { ring: s.ring.clone(), floor_y: s.concourse_y }))
+        .collect();
     deck.conveyors = conveyors;
     // (a well's covered run is under the street: up to its soffit only, so the sidewalk over it stays the street)
     deck.underground = std::iter::once(Underground { ring: outline.clone(), y0: low, y1: datum_y + UNDERGROUND_ABOVE_M })
         .chain(openings.iter().map(|o| Underground { ring: o.ring.clone(), y0: o.floor_y - 1.0, y1: o.top_y + UNDERGROUND_ABOVE_M }))
+        .chain(street_lifts.iter().map(|s| Underground { ring: s.ring.clone(), y0: s.concourse_y - 1.0, y1: s.street_y + UNDERGROUND_ABOVE_M }))
         .chain(wells.iter().map(|w| Underground { ring: w.covered_ring(), y0: w.floor_y - 1.0, y1: w.head_y }))
         .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
-    Ok(StationBuild { deck, openings, wells, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores, lift_doors, concourse_infra, interior_conveyors })
+    Ok(StationBuild { deck, openings, wells, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores, lift_doors, street_lifts, concourse_infra, interior_conveyors })
 }
 
 /// Pair adjacent parallel interior escalators between the same `(upper, lower)` levels as alternating
