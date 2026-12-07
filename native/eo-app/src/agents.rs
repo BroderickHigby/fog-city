@@ -3016,6 +3016,9 @@ fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared:
 pub struct PlayerVisual {
     pub phase: f64,
     pub spins: Vec<f64>,
+    /// (`--no-steer-slew`) each car's drawn front-wheel angle, following the physics steering
+    /// at a road wheel's rate (`steer_follow`); None until the car is first drawn.
+    pub steers: Vec<Option<f64>>,
     pub time: f64,
     /// (`--people-gait`) unified biomechanical locomotion state for the player.
     pub loco: eo_agents::locomotion::LocomotionState,
@@ -3277,12 +3280,20 @@ impl PlayerVisual {
         eo_render::deck_rooms::set_player(drawn);
         crate::bicycle::instances(lib, player, body_visible, out);
         self.spins.resize(player.vehicles.len(), 0.0);
+        self.steers.resize(player.vehicles.len(), None);
         for (k, v) in player.vehicles.iter().enumerate() {
             let speed = v.forward_speed(cw);
             self.spins[k] += speed * dt / v.spec.wheel_radius.max(0.2);
             let (_, rot) = v.pose(cw);
             let datum = v.datum(cw);
-            let steer = v.controller.wheels().first().map(|w| w.steering as f64).unwrap_or(0.0);
+            let raw_steer = v.controller.wheels().first().map(|w| w.steering as f64).unwrap_or(0.0);
+            let steer = if STEER_SLEW.load(std::sync::atomic::Ordering::Relaxed) {
+                let s = steer_follow(self.steers[k].unwrap_or(raw_steer), raw_steer, dt);
+                self.steers[k] = Some(s);
+                s
+            } else {
+                raw_steer
+            };
             let braking = v.controls.brake > 0.0 || v.controls.handbrake;
             let (body, paint) = self.vehicle_overrides.get(k).and_then(|o| o.as_ref()).map_or((v.spec.config.model.body(), PLAYER_CAR_PAINT), |(b, p)| (b.as_str(), p.as_str()));
             if let Some(mut c) = eo_agents::feed::player_car(lib, body, [datum.x, datum.y, datum.z], [rot.x, rot.y, rot.z, rot.w], self.spins[k], steer, speed, braking, paint) {
@@ -3292,6 +3303,55 @@ impl PlayerVisual {
                 out.push(c);
             }
         }
+    }
+}
+
+/// (`--no-steer-slew`: the raw physics angle, as before) the player car's front wheels drawn at a
+/// road wheel's pace. The road rack swings to full lock (35-41 degrees) in 0.10 s on keys and in one
+/// step on a stick, 400-2,000 degrees a second, which read as the wheels snapping and lagging.
+/// A road wheel turns about 25-65 degrees a second (a 14-16:1 rack at 360-1,000 degrees a second
+/// on the hand wheel); a game wants it crisper, so the drawn angle eases towards the physics angle
+/// (time constant `STEER_TAU_S`) and never turns faster than `STEER_RATE_RAD_S`. Physics and
+/// handling are unchanged: only the drawn wheels trail a fast flick, by up to ~0.3 s.
+pub static STEER_SLEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+const STEER_TAU_S: f64 = 0.08;
+const STEER_RATE_RAD_S: f64 = 120.0 * std::f64::consts::PI / 180.0;
+
+/// The drawn front-wheel angle after `dt` seconds following `target` from `cur`.
+fn steer_follow(cur: f64, target: f64, dt: f64) -> f64 {
+    let dt = dt.clamp(0.0, 0.1);
+    let eased = (target - cur) * (1.0 - (-dt / STEER_TAU_S).exp());
+    let cap = STEER_RATE_RAD_S * dt;
+    cur + eased.clamp(-cap, cap)
+}
+
+#[cfg(test)]
+mod steer_follow_tests {
+    use super::*;
+
+    #[test]
+    fn the_drawn_wheels_never_turn_faster_than_a_road_wheel_and_settle_on_the_rack() {
+        let lock = 0.605_f64; // the fleet sedan's 34.7 degree rack
+        for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 30.0, 0.1] {
+            // a key tap to full lock, a reversal through the centre, a stick flick in one step
+            let mut cur = 0.0;
+            let mut t = 0.0;
+            while t < 3.0 {
+                let target = if t < 1.0 { lock } else if t < 2.0 { -lock } else { 0.0 };
+                let next = steer_follow(cur, target, dt);
+                assert!((next - cur).abs() <= STEER_RATE_RAD_S * dt + 1e-12, "dt {dt}: {} rad/s", (next - cur).abs() / dt);
+                cur = next;
+                t += dt;
+                if (0.9..1.0).contains(&t) { assert!((cur - lock).abs() < 1e-3, "dt {dt}: settles on the lock, {cur}"); }
+            }
+            assert!(cur.abs() < 1e-3, "dt {dt}: back to centre, {cur}");
+        }
+        // lock to lock takes about 0.6 s, not the rack's 0.135 s
+        let mut cur = lock;
+        let mut t = 0.0;
+        while cur > -lock + 0.01 { cur = steer_follow(cur, -lock, 1.0 / 60.0); t += 1.0 / 60.0; }
+        assert!((0.55..0.9).contains(&t), "lock to lock {t} s");
+        assert_eq!(steer_follow(0.2, 0.2, 1.0 / 60.0), 0.2, "at rest it stays");
     }
 }
 
