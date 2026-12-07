@@ -46,6 +46,7 @@ ap.add_argument("--bake-samples", type=int, default=128, help="--export: Cycles 
 ap.add_argument("--bake-smooth", type=int, default=3, help="--export: neighbour-averaging passes over the baked light")
 ap.add_argument("--texture-spec", default="", help="write each textured material's recipe for the game (JSON) and stop")
 ap.add_argument("--lights-out", default="", help="write curated real-time clustered practical lights, probes & InteriorVolumes JSON (auto beside --export if omitted)")
+ap.add_argument("--lights-only", action="store_true", help="build station geometry/luminaires and write --lights-out JSON without running Cycles bake or GLB export")
 ap.add_argument("--validate-only", action="store_true", help="build geometry, run hard 3D clearance & UV0 checks, print tri counts, and exit")
 ap.add_argument("--allow-fallback-infra", action="store_true", help="dry-run only: synthesize concourse_infra/interior_conveyors if absent from layout JSON")
 args = ap.parse_args(argv)
@@ -5075,10 +5076,12 @@ def export_station_lights(out_path, layout_sha256):
         )
 
     # 1) 3 Level InteriorVolume definitions (Concourse -1, Muni -2, BART -3)
+    # Restrained physically-grounded shadow bounce floors (no flat room-filling ambient wash):
+    # warm-neutral concourse bounce vs cool subterranean slate shadows on Muni & BART platforms.
     vol_specs = [
-        (-1, "embarcadero_concourse", [0.78, 0.72, 0.64], 0.080, [0.18, 0.22, 0.28], 0.0020),
-        (-2, "embarcadero_muni",      [0.58, 0.63, 0.70], 0.050, [0.12, 0.16, 0.22], 0.0030),
-        (-3, "embarcadero_bart",      [0.54, 0.60, 0.68], 0.045, [0.10, 0.14, 0.21], 0.0034),
+        (-1, "embarcadero_concourse", [0.72, 0.66, 0.60], 0.018, [0.16, 0.20, 0.27], 0.0022),
+        (-2, "embarcadero_muni",      [0.52, 0.62, 0.80], 0.012, [0.10, 0.15, 0.23], 0.0032),
+        (-3, "embarcadero_bart",      [0.48, 0.60, 0.80], 0.010, [0.08, 0.13, 0.22], 0.0036),
     ]
     volumes = []
     for lv_id, vid, amb_rgb, base_irrad, haze_rgb, haze_dens in vol_specs:
@@ -5141,13 +5144,17 @@ def export_station_lights(out_path, layout_sha256):
             "radius_m": rad,
         })
 
-    # 3) Curated real-time clustered practical tubes (~6 m pitch across Concourse/Muni/BART + booths + atrium)
+    # 3) Curated real-time directional practicals ONLY where real physical luminaires exist,
+    # with authentic San Francisco warm-vs-cool color temperature contrast and shadow rhythm:
+    # - Concourse (-1): warm architectural 3200-3500K recessed coffers & vestibule pools
+    #   contrasting against cool ~6500K SF daylight pouring down Market St street stairwells.
+    # - Muni (-2) & BART (-3): crisp cool 4800-5400K recessed linear transit coves & baffles
+    #   contrasting against warm 3000-3200K elevator cab/atrium & booth glow.
     # Flag top 8 hero practicals with `"shadow": true` for cached atlas shadow tiles!
     hero_targets = [
         ("hero_conc_east_fare",  -1, -84.0, -1.0),
         ("hero_conc_west_fare",  -1,  96.0, -1.0),
         ("hero_conc_atrium",     -1,  -4.0, -5.5),
-        ("hero_conc_lift",       -1,  14.0,  3.5),
         ("hero_muni_atrium",     -2, -12.0,  0.0),
         ("hero_muni_mid",        -2,  36.0,  0.0),
         ("hero_bart_central",    -3,   4.0,  0.0),
@@ -5157,14 +5164,14 @@ def export_station_lights(out_path, layout_sha256):
     for idx_a, ((lv_l, is_conc_l, s_l, vf_l, uu_l, p_l, u_l, v_l, ceil_l, fy_l, e_scale_l), _obb, half_len_v, _is_corr) in enumerate(accepted_luminaires):
         if is_conc_l:
             keep = (s_l % 2 == 0 and abs(vf_l - 0.50) < 0.25) or (s_l % 4 == 0 and abs(vf_l - 0.50) >= 0.25)
-            candela = 680.0 if abs(vf_l - 0.50) < 0.25 else 480.0
-            rng = 10.5 if abs(vf_l - 0.50) < 0.25 else 9.2
-            col = unit_luma((0.93, 0.98, 1.00) if (s_l % 4 == 0) else (0.96, 0.98, 0.94))
+            candela = 760.0 if abs(vf_l - 0.50) < 0.25 else 540.0
+            rng = 8.4 if abs(vf_l - 0.50) < 0.25 else 7.4
+            col = unit_luma((1.00, 0.89, 0.72) if abs(vf_l - 0.50) < 0.25 else (1.00, 0.84, 0.65))
         else:
             keep = (s_l % 2 == 0 and abs(vf_l - 0.50) < 0.08) or (s_l % 4 == 2 and abs(vf_l - 0.50) >= 0.08)
-            candela = (560.0 if lv_l == -2 else 510.0) if abs(vf_l - 0.50) < 0.08 else (400.0 if lv_l == -2 else 360.0)
-            rng = 9.8 if abs(vf_l - 0.50) < 0.08 else 8.8
-            col = unit_luma((0.92, 0.97, 1.00) if lv_l == -2 else (0.90, 0.96, 1.00))
+            candela = (650.0 if lv_l == -2 else 600.0) if abs(vf_l - 0.50) < 0.08 else (440.0 if lv_l == -2 else 410.0)
+            rng = 7.8 if abs(vf_l - 0.50) < 0.08 else 7.2
+            col = unit_luma((0.84, 0.94, 1.00) if lv_l == -2 else (0.80, 0.92, 1.00))
         if not keep:
             continue
         b = LEVEL_BOUNDS[lv_l]
@@ -5183,7 +5190,7 @@ def export_station_lights(out_path, layout_sha256):
             "shadow": False,
             "_uv": (rel_u, rel_v),
         })
-    # Pick 8 distinct closest ceiling luminaires for static shadow-map tiles
+    # Pick 7 distinct closest ceiling luminaires for static shadow-map tiles (8th hero goes to B1 stairwell mouth below)
     used_heroes = set()
     for _hname, h_lv, h_u, h_v in hero_targets:
         best_i, best_d2 = None, 1e18
@@ -5198,11 +5205,11 @@ def export_station_lights(out_path, layout_sha256):
         if best_i is not None:
             used_heroes.add(best_i)
             curated[best_i]["shadow"] = True
-            curated[best_i]["candela"] = round(curated[best_i]["candela"] * 1.15, 1)
-            curated[best_i]["range_m"] = round(curated[best_i]["range_m"] + 1.5, 2)
+            curated[best_i]["candela"] = round(curated[best_i]["candela"] * 1.18, 1)
+            curated[best_i]["range_m"] = round(curated[best_i]["range_m"] + 1.4, 2)
     for rec in curated:
         rec.pop("_uv", None)
-    # Station Agent Booth warm interior task practicals
+    # Station Agent Booth warm 2950K interior task practicals
     for bid, b_xz, by, blv in BOOTH_PRACTICALS:
         curated.append({
             "id": f"booth_{bid}",
@@ -5211,12 +5218,12 @@ def export_station_lights(out_path, layout_sha256):
             "dir": [0.0, -1.0, 0.0],
             "tube_kind": "tube_x",
             "half_len_m": 0.45,
-            "range_m": 6.5,
-            "color_rgb": unit_luma((1.0, 0.89, 0.72)),
-            "candela": 360.0,
+            "range_m": 5.8,
+            "color_rgb": unit_luma((1.00, 0.80, 0.56)),
+            "candela": 420.0,
             "shadow": False,
         })
-    # Central elevator atrium warm-neutral hero accent practicals
+    # Central elevator cab/shaft warm 3100K accent practicals contrasting against cool Muni/BART platforms
     for core in L.get("lift_cores", []):
         ring = core["ring"]
         cx = sum(q[0] for q in ring) / len(ring)
@@ -5230,13 +5237,13 @@ def export_station_lights(out_path, layout_sha256):
                 "dir": [0.0, -1.0, 0.0],
                 "tube_kind": "tube_y",
                 "half_len_m": 0.55,
-                "range_m": 9.0,
-                "color_rgb": unit_luma((1.0, 0.93, 0.80)),
-                "candela": 420.0,
+                "range_m": 7.4,
+                "color_rgb": unit_luma((1.00, 0.86, 0.66)),
+                "candela": 480.0,
                 "shadow": False,
             })
 
-    # Market Street <-> Concourse street elevator warm-neutral practical accent
+    # Market Street <-> Concourse street elevator warm 3100K practical accent
     for si, sh in enumerate(L.get("street_lifts", [])):
         ring = sh["ring"]
         cx = sum(q[0] for q in ring) / len(ring)
@@ -5248,19 +5255,20 @@ def export_station_lights(out_path, layout_sha256):
             "dir": [0.0, -1.0, 0.0],
             "tube_kind": "tube_y",
             "half_len_m": 0.55,
-            "range_m": 9.0,
-            "color_rgb": unit_luma((1.0, 0.94, 0.84)),
-            "candela": 440.0,
+            "range_m": 7.4,
+            "color_rgb": unit_luma((1.00, 0.87, 0.68)),
+            "candela": 480.0,
             "shadow": False,
         })
 
-    # Street stairwell concourse-mouth illumination: ensure every Market St stairwell mouth (`A1..A3, B1..B3`)
-    # has a nearby neutral-white overhead practical on the concourse ceiling + soft landing threshold fill
-    # so transitions into the street stairwells (`after/09_street_stair_behind_wall.png`) are cleanly lit!
+    # Street stairwell concourse-mouth ceiling fixtures ONLY (zero fake mid-air stairwell bulbs!):
+    # Warm 3050K architectural vestibule light on the concourse ceiling outside each street stairwell
+    # contrasts naturally against cool ~6500K SF street daylight pouring down from the open sky throat.
     conc_ceil_y = LEVEL_BOUNDS[-1]["ceil"]
     conc_y = LEVEL_BOUNDS[-1]["y"]
     existing_conc = [l for l in curated if l["level"] == -1]
     st_added = 0
+    mouth_hero_assigned = False
     for ri, r in enumerate(L.get("ramps", [])):
         line = r.get("line")
         if not line or len(line) < 2 or line[0][1] <= 0.0 or abs(line[-1][1] - conc_y) > 0.6:
@@ -5270,9 +5278,11 @@ def export_station_lights(out_path, layout_sha256):
         dl_s = math.hypot(dx_s, dz_s) or 1.0
         ux_s, uz_s = dx_s / dl_s, dz_s / dl_s
         p_out = (lo[0] + ux_s * 1.45, lo[2] + uz_s * 1.45)
-        p_in = (lo[0] - ux_s * 0.90, lo[2] - uz_s * 0.90)
         d_near = min((math.hypot(l["pos"][0] - lo[0], l["pos"][2] - lo[2]) for l in existing_conc), default=99.0)
         if d_near >= 4.0:
+            is_hero = not mouth_hero_assigned
+            if is_hero:
+                mouth_hero_assigned = True
             curated.append({
                 "id": f"street_mouth_out_{ri}",
                 "level": -1,
@@ -5280,27 +5290,14 @@ def export_station_lights(out_path, layout_sha256):
                 "dir": [0.0, -1.0, 0.0],
                 "tube_kind": "tube_x",
                 "half_len_m": 0.85,
-                "range_m": 11.0,
-                "color_rgb": unit_luma((1.0, 0.96, 0.90)),
-                "candela": 680.0,
-                "shadow": False,
+                "range_m": 9.8 if is_hero else 8.4,
+                "color_rgb": unit_luma((1.00, 0.83, 0.62)),
+                "candela": 740.0 if is_hero else 620.0,
+                "shadow": is_hero,
             })
             st_added += 1
-        curated.append({
-            "id": f"street_mouth_in_{ri}",
-            "level": -1,
-            "pos": [round(p_in[0], 3), round(lo[1] + 3.10, 3), round(p_in[1], 3)],
-            "dir": [0.0, -1.0, 0.0],
-            "tube_kind": "tube_x",
-            "half_len_m": 0.70,
-            "range_m": 9.5,
-            "color_rgb": unit_luma((0.97, 0.98, 1.0)),
-            "candela": 520.0,
-            "shadow": False,
-        })
-        st_added += 1
     if st_added:
-        print(f"export_lights: added {st_added} street stairwell concourse-mouth practicals", flush=True)
+        print(f"export_lights: added {st_added} warm concourse street-mouth vestibule practicals (hero={mouth_hero_assigned})", flush=True)
 
     payload = {
         "version": "embarcadero-lights-v1",
@@ -5322,6 +5319,12 @@ def export_station_lights(out_path, layout_sha256):
     )
 
 
+if args.lights_only:
+    import hashlib
+    layout_sha = hashlib.sha256(Path(args.layout).read_bytes()).hexdigest()
+    lights_out = Path(args.lights_out) if args.lights_out else (OUT / "embarcadero-lights.json")
+    export_station_lights(lights_out, layout_sha)
+    sys.exit(0)
 if args.export:
     export_station(args.export)
     sys.exit(0)
