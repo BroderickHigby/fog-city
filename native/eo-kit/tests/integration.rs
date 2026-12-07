@@ -1,5 +1,6 @@
 mod clutter;
 mod determinism;
+mod front_doors;
 mod garages;
 mod ground_level_storeys;
 mod kit_relief;

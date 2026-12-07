@@ -13,6 +13,7 @@ mod clouds;
 mod count_cuts;
 mod culling;
 mod delivered;
+mod enterable_houses;
 mod facade;
 mod facade_weather;
 mod far_shadow;
