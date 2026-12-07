@@ -1077,3 +1077,144 @@ fn smooth_curb_step_stays_well_under_step_time_budget() {
     assert!(med < 0.5, "median step time {med:.4} ms >= 0.5 ms budget");
     assert!(p95 < 2.0, "p95 step time {p95:.4} ms >= 2.0 ms hitch budget");
 }
+
+#[test]
+fn walks_real_sf_steep_hill_route_with_zero_floor_penetration() {
+    let paths = eo_data::DataPaths::discover().expect("discover data paths");
+    let city = eo_data::City::load(&paths).expect("load city");
+    let elevation = Arc::new(eo_data::ElevationGrid::load(&paths).expect("load elevation"));
+    let lift: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../eo-assets/data/authored-placement.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let buildings = Arc::new(BuildingSet::from_city(
+        &city,
+        lift["constructionLiftM"].as_f64().unwrap(),
+    ));
+    let sg = Arc::new(StreetGround::build(&city, elevation.clone()).expect("build StreetGround"));
+    let mut world = CollisionWorld::new(sg.clone(), buildings, 2);
+    let route = routes::walk_route(&city, &elevation);
+    // Match `eo-app --bench --play`'s `walk_player` uphill route on 24th Street (29.5% grade).
+    let (uphill_path, steep_s) = {
+        let mut dense = vec![(route.path[0], 0.0)];
+        let mut s = 0.0;
+        for w in route.path.windows(2) {
+            let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            let k = (l / 5.0).ceil().max(1.0) as usize;
+            for j in 1..=k {
+                let t = j as f64 / k as f64;
+                dense.push((
+                    [
+                        w[0][0] + (w[1][0] - w[0][0]) * t,
+                        w[0][1] + (w[1][1] - w[0][1]) * t,
+                    ],
+                    s + l * t,
+                ));
+            }
+            s += l;
+        }
+        let mut best = (0.0_f64, 0usize);
+        let mut j = 0usize;
+        for i in 0..dense.len() {
+            while j < dense.len() && dense[j].1 - dense[i].1 < 20.0 {
+                j += 1;
+            }
+            if j >= dense.len() {
+                break;
+            }
+            let g = (elevation.ground(dense[j].0[0], dense[j].0[1])
+                - elevation.ground(dense[i].0[0], dense[i].0[1]))
+                / (dense[j].1 - dense[i].1);
+            if g.abs() > best.0 {
+                best = (g.abs(), i);
+            }
+        }
+        let i = best.1;
+        let j = (i + 4).min(dense.len() - 1);
+        let rising = elevation.ground(dense[j].0[0], dense[j].0[1])
+            > elevation.ground(dense[i].0[0], dense[i].0[1]);
+        if rising {
+            (route.path.clone(), dense[i].1)
+        } else {
+            let mut r = route.path.clone();
+            r.reverse();
+            (r, routes::polyline_length(&route.path) - dense[i].1)
+        }
+    };
+    let s0 = (steep_s - 450.0).max(0.0);
+    let mut path = Vec::new();
+    let mut acc = 0.0;
+    for w in uphill_path.windows(2) {
+        let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        if acc + l >= s0 {
+            if path.is_empty() {
+                let t = ((s0 - acc) / l.max(1e-9)).clamp(0.0, 1.0);
+                path.push([
+                    w[0][0] + (w[1][0] - w[0][0]) * t,
+                    w[0][1] + (w[1][1] - w[0][1]) * t,
+                ]);
+            }
+            path.push(w[1]);
+        }
+        acc += l;
+    }
+    let p0 = path[0];
+    let p1 = path[1];
+    let yaw0 = (p1[0] - p0[0]).atan2(p1[1] - p0[1]);
+    let start_y = {
+        world.load_blocking(DVec3::new(p0[0], elevation.ground(p0[0], p0[1]), p0[1]), 160.0);
+        world.surface_y(p0[0], p0[1])
+    };
+    let mut player = Player::new(DVec3::new(p0[0], start_y, p0[1]), yaw0);
+    player.character.smooth_curb_step = true;
+    let mut pilot = WalkPilot::new(path, true);
+
+    let mut min_gap = f64::INFINITY;
+    let mut under_ground = 0usize;
+    let mut first_breach_logged = 0usize;
+    for tick in 0..8000 {
+        let prior = player.character.feet();
+        world.load_blocking(prior, 120.0);
+        let input = pilot.input(&mut player, &world);
+        if pilot.done() {
+            break;
+        }
+        player.fixed_step(&mut world, &input);
+        let pos = player.character.feet();
+        let surf = world.surface_below(pos.x, pos.z, prior.y.max(pos.y) + 0.25);
+        let gap = pos.y - surf;
+        min_gap = min_gap.min(gap);
+        if gap < -0.05 {
+            under_ground += 1;
+            if first_breach_logged < 12 {
+                let floor = world.floor_y(pos.x, pos.z);
+                let top_street = world
+                    .raycast(DVec3::new(pos.x, floor + 3.0, pos.z), DVec3::NEG_Y, 3.5, layer::STREET, None)
+                    .map(|h| (h.point.y, h.normal.y));
+                let low_street = world
+                    .raycast(DVec3::new(pos.x, pos.y + 0.05, pos.z), DVec3::NEG_Y, 1.0, layer::STREET, None)
+                    .map(|h| (h.point.y, h.normal.y));
+                eprintln!(
+                    "BREACH tick={tick} prior=({:.3},{:.3},{:.3}) pos=({:.3},{:.3},{:.3}) surf={surf:.3} floor={floor:.3} gap={gap:.3} grd={} top_st={top_street:?} low_st={low_street:?}",
+                    prior.x, prior.y, prior.z, pos.x, pos.y, pos.z, player.character.grounded
+                );
+                first_breach_logged += 1;
+            }
+        }
+    }
+    eprintln!(
+        "real SF walk_route with smooth_curb_step: min_gap={min_gap:.4} m, under_ground={under_ground}"
+    );
+    assert_eq!(
+        under_ground, 0,
+        "walk_route penetrated route floor {under_ground} frames (min_gap={min_gap:.4} m)"
+    );
+    assert!(
+        min_gap > -0.05,
+        "min_ground_gap_m too low: {min_gap:.4} m"
+    );
+}
