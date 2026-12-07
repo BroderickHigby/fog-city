@@ -70,6 +70,10 @@ BEAM_PITCH = 3.0  # ceiling beams along the box (INFERRED from refs 2, 5, 7: a b
 BEAM_DEPTH, BEAM_W = 0.55, 0.35  # deep platform structural beams (INFERRED from refs)
 CONCOURSE_BEAM_DEPTH = 0.55  # deep architectural waffle-coffer beams under 4.55 m concourse ceiling (4.00 m clear!)
 DROPPED_CONCOURSE = 4.55  # 1:1 real Embarcadero coffered concourse hall (~15 ft; matches eo-app DROPPED_CONCOURSE_M = 4.55)
+CORRIDOR_CEIL_H = 3.55  # 1:1 dropped unbroken silver egg-crate ceiling in outer concourse corridors (~11 ft 8 in, corridor.jpg)
+CORRIDOR_BEAM_SOFFIT = 2.70  # 1:1 Carnelian granite fascia beam soffit / square pier top (clears 2.59 m BART min)
+CORRIDOR_SPLIT_V = 8.00  # 1:1 paid/unpaid boundary |v - v_mid_conc| = 8.00 m (v = +7.52 north, -8.48 south)
+PAID_SOFFIT_H = 3.48  # 1:1 smooth bright white paid-hall soffit band (|v - v_mid_conc| in [5.20, 7.45], corridor.jpg upper-left)
 COLUMN_PITCH = 9.0  # island columns (INFERRED from refs 5, 7)
 # Tunnel mouths at the box's ends (Stage 4 in brief, art only for now): a bore about the car's size and a
 # little more, 30 m deep, dark concrete with dim lamps on one side, fading to black (INFERRED from the refs'
@@ -906,28 +910,32 @@ def resolve_4k_set(preferred_src, preferred_id, fallback_src, fallback_id, label
 TACTILE_4K_ID = ("ambientcg", "TactilePaving003")
 BRUTALIST_4K_ID = ("ambientcg", "Concrete042A")
 
+CARNELIAN_4K_ID = ("ambientcg", "Granite001B")
+
 MARBLE = cc0_set_maps("ambientcg", "Marble012")
 METAL_4K = cc0_set_maps("ambientcg", "Metal009")
 GRATE_4K = cc0_set_maps("polyhaven", "painted_metal_shutter")
-CARNELIAN_4K = cc0_set_maps("polyhaven", "clean_asphalt")  # uniform fine crystalline mineral speckle (zero masonry blocks)
+CARNELIAN_4K = resolve_4k_set(*CARNELIAN_4K_ID, "polyhaven", "clean_asphalt", "honed speckled Carnelian granite")
 TACTILE_4K = resolve_4k_set(*TACTILE_4K_ID, "polyhaven", "concrete_floor_worn_001", "ADA tactile paving")
 BRUTALIST_4K = resolve_4k_set(*BRUTALIST_4K_ID, "polyhaven", "concrete_wall_008", "brutalist architectural concrete")
 STAIN = acg("Leaking003", "Opacity")
 IMPERF = acg("SurfaceImperfections008", "Opacity")
 OIL = acg("Leaking001", "Opacity")  # oil and brake dust down the track's middle
 M = {
-    # 1:1 Embarcadero floor: 1.22 m x 1.22 m (4 ft x 4 ft) warm-white/pale-ivory honed Vermont marble slabs
-    # with delicate wispy veining (flatten=0.56 kills dark grey spots; zero chewing gum) & 2.5 mm hairline joints.
-    "marble": material("marble", maps=MARBLE, scale=1.65, albedo=(0.70, 0.69, 0.66), sat=0.35, tile_tone=(1.22, 1.22, 0.96), tile_shift=(1.22, 1.22), flatten=0.56, joints=(1.22, 1.22, 0.0025 / 1.22, (0.46, 0.45, 0.43)), rough_remap=(0.18, 0.42), rough_scuff=(IMPERF, 0.65, 0.05), normal_strength=0.22, grout_depth=0.22, grout_rough=0.72, ao_strength=0.32),
-    "marble_wall": material("marble_wall", maps=MARBLE, scale=1.60, albedo=(0.68, 0.67, 0.64), sat=0.35, tile_shift=(1.22, 0.80), flatten=0.52, joints=(1.22, 1.22, 0.0025 / 1.22, (0.46, 0.45, 0.43)), rough_remap=(0.20, 0.48), normal_strength=0.25, grout_depth=0.22, grout_rough=0.74, ao_strength=0.35),
-    # 1:1 Concourse outer side corridors (corridor.jpg): rich brownish-rose honed Carnelian granite 1.22 m x 1.22 m hairline slabs
-    "carnelian_floor": material("carnelian_floor", maps=CARNELIAN_4K, scale=0.50, albedo=(0.22, 0.155, 0.130), sat=0.95, tile_tone=(1.22, 1.22, 0.93), tile_shift=(1.22, 1.22), flatten=0.05, joints=(1.22, 1.22, 0.0025 / 1.22, (0.09, 0.065, 0.055)), rough_remap=(0.20, 0.44), normal_strength=0.22, grout_depth=0.26, grout_rough=0.80, ao_strength=0.48),
-    # 1:1 Concourse perimeter walls, back-of-house room walls, pilasters & corridor fascia beams (corridor.jpg)
-    "carnelian_granite": material("carnelian_granite", maps=CARNELIAN_4K, scale=0.55, albedo=(0.20, 0.140, 0.115), sat=0.95, tile_tone=(1.22, 2.44, 0.92), tile_shift=(1.22, 2.44), flatten=0.05, joints=(1.22, 2.44, 0.0028 / 1.22, (0.08, 0.055, 0.048)), rough_remap=(0.26, 0.46), normal_strength=0.28, grout_depth=0.30, grout_rough=0.82, ao_strength=0.52),
-    # 1:1 Concourse side-corridor recessed silver/aluminum egg-crate louvered ceiling grid (corridor.jpg upper right)
+    # 1:1 Embarcadero floor: 1.22 m x 1.22 m (4 ft x 4 ft) luminous honed Vermont marble slabs
+    # with delicate wispy veining (flatten=0.56 kills dark grey spots) & soft hairline joints (corridor.jpg left).
+    "marble": material("marble", maps=MARBLE, scale=1.65, albedo=(0.76, 0.76, 0.75), sat=0.30, tile_tone=(1.22, 1.22, 0.97), tile_shift=(1.22, 1.22), flatten=0.56, joints=(1.22, 1.22, 0.0020 / 1.22, (0.62, 0.62, 0.60)), rough_remap=(0.15, 0.36), rough_scuff=(IMPERF, 0.65, 0.05), normal_strength=0.20, grout_depth=0.14, grout_rough=0.68, ao_strength=0.28),
+    "marble_wall": material("marble_wall", maps=MARBLE, scale=1.60, albedo=(0.72, 0.72, 0.70), sat=0.32, tile_shift=(1.22, 0.80), flatten=0.52, joints=(1.22, 1.22, 0.0020 / 1.22, (0.58, 0.58, 0.56)), rough_remap=(0.18, 0.44), normal_strength=0.22, grout_depth=0.16, grout_rough=0.72, ao_strength=0.32),
+    # 1:1 Concourse outer side corridors (corridor.jpg): 4K CC0 speckled crystalline honed Carnelian granite (`Granite001B`, rough mean 0.661 -> ~0.225 floor) with soft 1.8 mm hairline butt-joints
+    "carnelian_floor": material("carnelian_floor", maps=CARNELIAN_4K, scale=0.60, albedo=(0.22, 0.155, 0.130), sat=0.88, tile_tone=(1.22, 1.22, 0.94), tile_shift=(1.22, 1.22), flatten=0.04, joints=(1.22, 1.22, 0.0018 / 1.22, (0.165, 0.125, 0.108)), rough_remap=(0.04, 0.28), normal_strength=0.24, grout_depth=0.14, grout_rough=0.72, ao_strength=0.38),
+    # 1:1 Concourse perimeter walls, back-of-house room walls, square piers & massive fascia beams (`Granite001B`, rough mean 0.661 -> ~0.358 walls/piers)
+    "carnelian_granite": material("carnelian_granite", maps=CARNELIAN_4K, scale=0.65, albedo=(0.20, 0.140, 0.115), sat=0.88, tile_tone=(1.22, 2.44, 0.93), tile_shift=(1.22, 2.44), flatten=0.04, joints=(1.22, 2.44, 0.0018 / 1.22, (0.165, 0.125, 0.108)), rough_remap=(0.12, 0.36), normal_strength=0.30, grout_depth=0.16, grout_rough=0.76, ao_strength=0.42),
+    # 1:1 Concourse side-corridor unbroken 3.55 m silver/aluminum parabolic egg-crate louvered ceiling (corridor.jpg upper right)
     "egg_crate": material("egg_crate", maps=GRATE_4K, scale=0.32, albedo=(0.74, 0.76, 0.78), metal=0.78, flatten=0.22, sat=0.06, joints=(0.60, 0.60, 0.014 / 0.60, (0.34, 0.36, 0.38)), rough_remap=(0.14, 0.40), normal_strength=0.90, grout_depth=0.45, grout_rough=0.55, ao_strength=0.55),
-    # Concourse central architectural precast concrete ceiling & coffer beams (corridor.jpg / elevator_mezz.jpg)
-    "concourse_ceiling": material("concourse_ceiling", rough=0.82, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.56, 0.54, 0.49), flatten=0.32, sat=0.40, ao_strength=0.55),
+    # Concourse central architectural precast concrete ceiling slab (bright painted off-white inside skylight coffers, corridor.jpg)
+    "concourse_ceiling": material("concourse_ceiling", rough=0.78, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.74, 0.74, 0.72), flatten=0.44, sat=0.14, ao_strength=0.38),
+    # 1:1 Concourse paid-hall bright pale-white architectural soffit band, flared skylight coffer cheeks & closure spandrel (corridor.jpg upper-left)
+    "concourse_white_soffit": material("concourse_white_soffit", rough=0.72, maps=BRUTALIST_4K, scale=2.4, albedo=(0.76, 0.76, 0.74), flatten=0.45, sat=0.12, rough_remap=(0.56, 0.24), normal_strength=0.18, ao_strength=0.34),
     "nosing_strip": material("nosing_strip", base=(0.045, 0.045, 0.048), rough=0.68),
     "insulator": material("insulator", base=(0.58, 0.46, 0.34), rough=0.22, spec=0.65),  # glazed brown-ivory ceramic porcelain insulator
     "lightbar": material("lightbar", base=(0.08, 0.62, 0.30), rough=0.28, emission=((0.12, 0.95, 0.38), 2.4)),
@@ -1030,16 +1038,31 @@ M = {
     "sign_tvm_ui": material("sign_tvm_ui", base=(0.06, 0.14, 0.28), rough=0.16, emission=((0.10, 0.22, 0.40), 0.40)),
     "sign_agent_booth": material("sign_agent_booth", base=(0.015, 0.016, 0.018), rough=0.22, emission=((0.24, 0.25, 0.26), 0.35)),
     "sign_booth_monitor": material("sign_booth_monitor", base=(0.03, 0.08, 0.16), rough=0.12, emission=((0.12, 0.30, 0.48), 0.55)),
+    # 1:1 Concourse Corridor hanging 'Metro | Exit' blade & vivid right-wall gallery posters (corridor.jpg)
+    "sign_corridor_metro_exit": material("sign_corridor_metro_exit", base=(0.014, 0.016, 0.018), rough=0.22, emission=((0.22, 0.34, 0.26), 0.42)),
+    "poster_gallery_yellow": material("poster_gallery_yellow", base=(0.86, 0.72, 0.06), rough=0.24),
+    "poster_gallery_magenta": material("poster_gallery_magenta", base=(0.76, 0.08, 0.38), rough=0.24),
+    "poster_gallery_orange": material("poster_gallery_orange", base=(0.84, 0.28, 0.06), rough=0.24),
+    "poster_gallery_green": material("poster_gallery_green", base=(0.24, 0.58, 0.26), rough=0.24),
 }
 SIGN_UV_MAT_NAMES = [
     *(f"poster{i}" for i in range(8)),
+    "poster_gallery_yellow", "poster_gallery_magenta", "poster_gallery_orange", "poster_gallery_green",
     "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_muni_dir", "sign_dir_ew",
-    "sign_exit_platform", "sign_exit_market", "sign_elev_to_trains", "sign_letter_e",
+    "sign_exit_platform", "sign_exit_market", "sign_elev_to_trains", "sign_corridor_metro_exit", "sign_letter_e",
     "sign_led_bart", "sign_led_muni", "sign_emergency",
     # `sign_tvm_ui` replaced by standalone `clipper_tvm_hero.glb` (`F_UV0_MAPS` UV0 screen atlas).
     "sign_agent_booth", "sign_booth_monitor",
 ]
 POSTER_MATS = [M[f"poster{i}"] for i in range(8)]
+GALLERY_POSTER_MATS = [
+    M["poster_gallery_yellow"],
+    M["poster_gallery_magenta"],
+    M["poster_gallery_green"],
+    M["poster_gallery_orange"],
+    M["poster0"],
+    M["poster1"],
+]
 if args.texture_spec:
     # the game's copy draws these from its CC0 arrays (eo-app station.rs, draw.wgsl `st_textured`); nothing is built
     Path(args.texture_spec).write_text(json.dumps({
@@ -1079,6 +1102,7 @@ CEILING_MEP_LEVELS = []  # deferred camera domes & PA speakers placed after all 
 CEILING_LUMINAIRES = []  # deferred suspended ceiling luminaires placed after all hanging signs (>= 0.65 m clear!)
 LEVEL_BEAM_U0 = {}  # level_id -> beam grid origin u0 so hanging signs snap cleanly to open ceiling bay centers
 INTERIOR_ESC_CONVEYORS = []  # authoritative interior conveyors for step-pitch validation & reserve-step light propagation
+CONCOURSE_PIERS = []  # (pu, pv, half_u, half_v) built 1.10x1.10 m granite structural piers in concourse (u, v) frame
 
 
 # ---------------------------------------------- 3D clearance & zero-clipping validator
@@ -1837,6 +1861,64 @@ def build_poster(c, d, n, y0, h, idx, level=None, wall_key=None, u_center=None):
         CLEARANCE.posters.append((level, wall_key, float(u_center), bezel_hw, y0 - 0.072, y1 + 0.072, p_obb))
 
 
+def build_gallery_poster(c, d, n, y0, w, h, mat, level=None, wall_key=None, u_center=None):
+    """Build a 1:1 Embarcadero concourse corridor right-wall slim-framed gallery poster (`corridor.jpg` #9):
+    flush 22 mm dark-anodized outer bezel (`0.024 m` deep), crisp 6 mm inner shadow frame, and flat UV0 poster face."""
+    y1 = y0 + h
+    bezel = 0.022
+    bezel_hw = w * 0.5 + bezel
+    fc = (c[0] + n.x * 0.012, c[1] + n.y * 0.012)
+    B.chamfer_box(M["dark_panel"], fc, (d.x, d.y), (n.x, n.y), bezel_hw, 0.012, y0 - bezel, y1 + bezel, bevel=0.004, top_bevel=0.003, bot_bevel=0.003)
+    B.box(M["black"], (c[0] + n.x * 0.023, c[1] + n.y * 0.023), (d.x, d.y), (n.x, n.y), w * 0.5 + 0.004, 0.003, y0 - 0.004, y1 + 0.004)
+    add_uv_panel(mat, c, (n.x, n.y), y0, y1, w, off=0.028)
+    if level is not None and wall_key is not None and u_center is not None:
+        p_obb = OBB(f"gallery_poster(lv={level} {wall_key} u={u_center:.1f})", fc[0], fc[1], (d.x, d.y), (n.x, n.y), bezel_hw, 0.032, y0 - bezel, y1 + bezel, level=level)
+        CLEARANCE.posters.append((level, wall_key, float(u_center), bezel_hw, y0 - bezel, y1 + bezel, p_obb))
+
+
+def build_paid_trash_bin(c, u_ax, v_ax, y_fl, label="paid_bin"):
+    """Build a 1:1 Embarcadero paid-concourse boxy brushed-stainless hooded transit trash receptacle
+    (`0.58 x 0.58 x 1.02 m`, matching `corridor.jpg` lower-left through the frameless glass partition)."""
+    hw = 0.29
+    add_contact(c[0], c[1], y_fl, 0.58, 0.58, tight=True)
+    # Recessed dark base toe-kick (0.00..0.06 m)
+    B.chamfer_box(M["rubber"], c, u_ax, v_ax, hw - 0.03, hw - 0.03, y_fl, y_fl + 0.06, bevel=0.008)
+    # Main brushed 4K stainless square architectural body (0.06..0.76 m) with subtle dark recessed trim seams
+    B.chamfer_box(M["steel"], c, u_ax, v_ax, hw, hw, y_fl + 0.06, y_fl + 0.76, bevel=0.012, top_bevel=0.006, bot_bevel=0.006)
+    B.box(M["dark_panel"], c, u_ax, v_ax, hw + 0.002, hw - 0.06, y_fl + 0.73, y_fl + 0.755)
+    B.box(M["dark_panel"], c, u_ax, v_ax, hw - 0.06, hw + 0.002, y_fl + 0.73, y_fl + 0.755)
+    # Tapered stainless hooded canopy (0.76..1.02 m) with dual dark disposal chutes facing +/-v_ax
+    B.chamfer_box(M["steel"], c, u_ax, v_ax, hw + 0.008, hw + 0.008, y_fl + 0.76, y_fl + 0.80, bevel=0.008)
+    # Side cheeks of sloped hood (along +/-u_ax) & sloped roof cap
+    for su_s in (-1.0, 1.0):
+        sc = (c[0] + u_ax[0] * su_s * (hw - 0.035), c[1] + u_ax[1] * su_s * (hw - 0.035))
+        B.chamfer_box(M["steel"], sc, u_ax, v_ax, 0.035, hw - 0.01, y_fl + 0.80, y_fl + 0.99, bevel=0.008, top_bevel=0.010)
+    B.chamfer_box(M["steel"], c, u_ax, v_ax, hw - 0.01, hw * 0.76, y_fl + 0.96, y_fl + 1.02, bevel=0.012, top_bevel=0.012)
+    # Dark interior chute throat visible from both paid hall and corridor
+    B.box(M["dark_panel"], c, u_ax, v_ax, hw - 0.075, hw - 0.025, y_fl + 0.80, y_fl + 0.96)
+    CLEARANCE.furniture.append(OBB(label, c[0], c[1], u_ax, v_ax, hw + 0.02, hw + 0.02, y_fl, y_fl + 1.02, level=-1))
+
+
+def build_blue_plus_marker(c, u_ax, v_ax, y_bot, ceil_y, label="blue_plus"):
+    """Build the small royal-blue double-sided hanging `+` transit ceiling marker tucked along the
+    paid-hall white soffit edge (`corridor.jpg` mid-left: ~0.38 x 0.38 m backlit blue square with crisp white `+`)."""
+    size = 0.38
+    hs = size * 0.5
+    y_top = y_bot + size
+    yc = 0.5 * (y_bot + y_top)
+    # Slim central dark drop stem + ceiling collar up to white soffit (`ceil_y`)
+    B.cylinder(M["dark_panel"], c[0], c[1], y_top, ceil_y, 0.012, 0.012, segs=6, cap_top=False, cap_bot=False)
+    B.cylinder(M["housing"], c[0], c[1], ceil_y - 0.016, ceil_y, 0.038, 0.042, segs=8, cap_top=False, cap_bot=True)
+    # Thin backlit transit-blue square housing
+    B.chamfer_box(M["ticket_header"], c, u_ax, v_ax, 0.028, hs, y_bot, y_top, bevel=0.006)
+    B.box(M["decal"], c, u_ax, v_ax, 0.030, hs - 0.012, y_bot + 0.012, y_top - 0.012)
+    # Crisp glowing white `+` cross bars on BOTH +/-u_ax faces (visible walking either direction!)
+    for sgn_f in (-1.0, 1.0):
+        fc = (c[0] + u_ax[0] * sgn_f * 0.032, c[1] + u_ax[1] * sgn_f * 0.032)
+        B.box(M["sign_face"], fc, u_ax, v_ax, 0.003, 0.115, yc - 0.026, yc + 0.026)
+        B.box(M["sign_face"], fc, u_ax, v_ax, 0.003, 0.026, yc - 0.115, yc + 0.115)
+
+
 def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False, skip_ceil_flange=False, floor_y=None, label="hanging_sign", beam_depth=BEAM_DEPTH, height=None, box_style="blade"):
     """Build an authentic 1:1 Embarcadero hanging sign box matched to its exact texture aspect ratio:
     - `blade`: razor-slim dark-anodized BART 6-inch/12-inch modular lightbox on slim dark drop rods
@@ -1955,9 +2037,10 @@ for lv in L["levels"]:
                 vv0 = v_base + jv * fl_cell
                 vv1 = vv0 + fl_cell
                 v_ctr = 0.5 * (vv0 + vv1)
-                # Concourse (-1) outer side corridors (|v - v_mid| > 7.5 m) use warm brownish-rose Carnelian granite
-                # slabs matching corridor.jpg 1:1; central concourse, Muni (-2), & BART (-3) use warm-white marble!
-                cell_mat = M["carnelian_floor"] if (lv_id == -1 and abs(v_ctr - v_mid_fl) > 7.5) else M["marble"]
+                # Concourse (-1) outer side corridors (|v - v_mid| > 8.00 m -> v = +7.52 north, -8.48 south) use honed
+                # Carnelian granite slabs dead-aligned under the frameless glass barrier & 1.10 m square piers;
+                # central paid hall, Muni (-2), & BART (-3) use luminous white Vermont marble!
+                cell_mat = M["carnelian_floor"] if (lv_id == -1 and abs(v_ctr - v_mid_fl) > CORRIDOR_SPLIT_V) else M["marble"]
                 for iu in range(iu0, iu1):
                     if (iu, jv) in emitted_cells:
                         continue
@@ -2438,9 +2521,9 @@ for _si, shaft in enumerate(L.get("street_lifts", [])):
             B.chamfer_box(M["steel"], (mid[0] + n.x * 0.022, mid[1] + n.y * 0.022), (d.x, d.y), (n.x, n.y), length / 2, 0.018, y1 - 0.09, y1, bevel=0.006)
 
 # Warm-neutral Cycles bake fill right outside each street stairwell concourse mouth (A1..A3, B1..B3)
-# so wing concourse floors & granite walls flanking street entrances bake evenly (`after/09_street_stair_behind_wall.png`)!
+# placed cleanly below the 3.55 m dropped corridor ceiling so stairwell mouths & granite walls bake evenly!
 _conc_lv = levels[-1]
-_conc_ceil_fill = min(_conc_lv["ceiling_y"], _conc_lv["y"] + DROPPED_CONCOURSE) - 0.35
+_conc_ceil_fill = min(_conc_lv["ceiling_y"], _conc_lv["y"] + CORRIDOR_CEIL_H) - 0.25
 for _r_st in L.get("ramps", []):
     _ln_st = _r_st.get("line")
     if _ln_st and len(_ln_st) >= 2 and _ln_st[0][1] > 0.0 and abs(_ln_st[-1][1] - _conc_lv["y"]) < 0.6:
@@ -2752,7 +2835,10 @@ for l in order:
                 wall_lights.append((G(wp[0], wy, wp[1]), Vector((n.x, -n.y, 0.0)), Vector((d.x, -d.y, 0.0)), cove_w, 88.0, (1.0, 0.93, 0.84)))
     else:
         crs_c = rects(lv["ceiling"], fr)
-        # Subtle warm granite perimeter accent wash along concourse walls
+        fl_conc_r = rects(lv["floor"], fr)
+        v_mid_conc = 0.5 * (min(r[2] for r in fl_conc_r) + max(r[3] for r in fl_conc_r)) if fl_conc_r else 0.5 * (v0 + v1)
+        ceil_corr_c = min(ceil, y + CORRIDOR_CEIL_H)
+        # Subtle warm granite perimeter accent wash along concourse walls (kept cleanly below 3.55 m corridor ceiling!)
         for a, b in merge_edges(lv["wall_edges"] + lv.get("room_edges", []), fr):
             dw = Vector((b[0] - a[0], b[1] - a[1]))
             ln_w = dw.length
@@ -2767,7 +2853,14 @@ for l in order:
                 pz = a[1] + dw.y * t_w + n_w.y * 0.85
                 pq = uvq((px, pz))
                 if covered(room, pq[0], pq[1]) or (not covered(crs_c, pq[0], pq[1]) and inside((px, pz), outline)):
-                    wall_lights.append((G(px, ceil - CONCOURSE_BEAM_DEPTH - 0.14, pz), Vector((n_w.x, -n_w.y, 0.0)), Vector((d_w.x, -d_w.y, 0.0)), 64.0, 92.0, (1.0, 0.88, 0.72)))
+                    v_rel_w = abs(pq[1] - v_mid_conc)
+                    if v_rel_w > CORRIDOR_SPLIT_V:
+                        wy_w = ceil_corr_c - 0.14
+                    elif v_rel_w > 5.0:
+                        wy_w = y + PAID_SOFFIT_H - 0.14
+                    else:
+                        wy_w = ceil - CONCOURSE_BEAM_DEPTH - 0.14
+                    wall_lights.append((G(px, wy_w, pz), Vector((n_w.x, -n_w.y, 0.0)), Vector((d_w.x, -d_w.y, 0.0)), 58.0, 92.0, (1.0, 0.88, 0.72)))
 
         def build_plaza_portal(c, d_w, n_w, y_fl, title_txt):
             """Authentic Embarcadero Center / One Market Plaza glazed double-door concourse corridor portal
@@ -2794,9 +2887,17 @@ for l in order:
             B.chamfer_box(M["dark_panel"], hc, (d_w.x, d_w.y), (n_w.x, n_w.y), 1.48, 0.044, y_fl + 2.74, y_fl + 3.08, bevel=0.008)
             texts.append((title_txt, G(hc[0] + n_w.x * 0.050, y_fl + 2.91, hc[1] + n_w.y * 0.050), Vector((n_w.x, -n_w.y, 0.0)), 0.145, M["sign_face"]))
 
-        # Outer concourse Carnelian granite walls (`corridor.jpg`): brushed stainless baseboard, Carnelian granite
-        # engaged wall pilasters every 6 m, backlit poster lightboxes, Emergency Call Boxes, and Embarcadero Center /
-        # One Market Plaza glazed double-door corridor portals on unpaid concourse perimeter walls!
+        def in_flush_corridor_wall(p_uv):
+            """True along the two long outer Carnelian granite glass-barrier corridor walls (`corridor.jpg`):
+            North wing u in [32, 100] at v=+13.02 and South wing u in [-86, -12] at v=-13.98."""
+            is_n = abs(p_uv[1] - (v_mid_conc + 13.50)) < 1.0 and (32.0 <= p_uv[0] <= 100.0)
+            is_s = abs(p_uv[1] - (v_mid_conc - 13.50)) < 1.0 and (-86.0 <= p_uv[0] <= -12.0)
+            return is_n or is_s
+
+        # Outer concourse Carnelian granite walls (`corridor.jpg`): brushed stainless baseboard, flush honed granite
+        # along the 70 m North & South glass-barrier corridor walls (zero protruding pilasters!), rhythmic right-wall
+        # poster gallery clusters (`1.12 x 1.50 m` at `2.10 m` pitch), Emergency Call Boxes strictly at end bays,
+        # and Embarcadero Center / One Market Plaza glazed double-door portals on unpaid perimeter walls!
         plaza_portals_placed = 0
         plaza_titles = ("EMBARCADERO CENTER", "ONE MARKET PLAZA")
         for wi_e, (a, b) in enumerate(merge_edges(lv["wall_edges"], fr)):
@@ -2810,15 +2911,18 @@ for l in order:
             B.chamfer_box(M["steel"], (mid_[0] + n_w.x * 0.018, mid_[1] + n_w.y * 0.018), (d_w.x, d_w.y), (n_w.x, n_w.y), ln_w * 0.5, 0.018, y, y + 0.16, bevel=0.005, top_bevel=0.006)
             B.box(M["dark_panel"], (mid_[0] + n_w.x * 0.010, mid_[1] + n_w.y * 0.010), (d_w.x, d_w.y), (n_w.x, n_w.y), ln_w * 0.5, 0.010, y + 0.16, y + 0.182)
             portal_ts = []
-            # Place glazed Embarcadero Center / One Market Plaza portals on unpaid perimeter ends (clear of stairs/fare lines)
+            # Place glazed Embarcadero Center / One Market Plaza portals on unpaid perimeter ends/mid-bays (outside hero poster galleries!)
             if plaza_portals_placed < 2 and ln_w >= 14.0:
-                for cand_t in (ln_w * 0.15, ln_w * 0.85, ln_w * 0.50):
+                for cand_t in (ln_w * 0.06, ln_w * 0.94, ln_w * 0.44, ln_w * 0.56, ln_w * 0.28, ln_w * 0.72):
                     if plaza_portals_placed >= 2:
                         break
                     pt_c = (a[0] + d_w.x * cand_t, a[1] + d_w.y * cand_t)
                     p_uv = uvq(pt_c)
-                    # Prefer unpaid ends outside fare lines (u < -88 or u > 102) or clear wide corridor bays
-                    if (p_uv[0] < -88.0 or p_uv[0] > 102.0 or ln_w > 50.0) and is_concourse_wall_spot_clear(pt_c, pad=2.6):
+                    if in_flush_corridor_wall(p_uv):
+                        continue
+                    if not covered(fl_conc_r, p_uv[0] + (n_w.x * u[0] + n_w.y * u[1]) * 0.6, p_uv[1] + (n_w.x * v[0] + n_w.y * v[1]) * 0.6):
+                        continue
+                    if is_concourse_wall_spot_clear(pt_c, pad=2.6):
                         if all(abs(cand_t - ot) > 10.0 for ot in portal_ts):
                             build_plaza_portal(pt_c, d_w, n_w, y, plaza_titles[plaza_portals_placed])
                             portal_ts.append(cand_t)
@@ -2828,33 +2932,79 @@ for l in order:
                 t_pil = 6.0 * pj
                 if any(abs(t_pil - pt_) < 2.2 for pt_ in portal_ts):
                     continue
-                pp = (a[0] + d_w.x * t_pil + n_w.x * 0.032, a[1] + d_w.y * t_pil + n_w.y * 0.032)
-                B.chamfer_box(M["carnelian_granite"], pp, (d_w.x, d_w.y), (n_w.x, n_w.y), 0.11, 0.032, y + 0.18, ceil - CONCOURSE_BEAM_DEPTH, bevel=0.008)
+                p_raw = (a[0] + d_w.x * t_pil, a[1] + d_w.y * t_pil)
+                p_uv_pil = uvq(p_raw)
+                # Suppress protruding 6 m pilasters along the long outer granite corridor walls so slabs read flush like corridor.jpg!
+                if not in_flush_corridor_wall(p_uv_pil):
+                    pil_top = min(ceil - CONCOURSE_BEAM_DEPTH, ceil_corr_c) if abs(p_uv_pil[1] - v_mid_conc) > CORRIDOR_SPLIT_V else (ceil - CONCOURSE_BEAM_DEPTH)
+                    pp = (p_raw[0] + n_w.x * 0.032, p_raw[1] + n_w.y * 0.032)
+                    B.chamfer_box(M["carnelian_granite"], pp, (d_w.x, d_w.y), (n_w.x, n_w.y), 0.11, 0.032, y + 0.18, pil_top, bevel=0.008)
                 if pj % 4 == 2 and ln_w > 16.0:
                     ecp = (a[0] + d_w.x * (t_pil + 0.55), a[1] + d_w.y * (t_pil + 0.55))
-                    if all(abs((t_pil + 0.55) - pt_) > 2.4 for pt_ in portal_ts) and is_concourse_wall_spot_clear(ecp, pad=1.25):
+                    ec_uv = uvq(ecp)
+                    # Keep Emergency Call Boxes strictly at corridor end bays (never breaking mid-corridor poster gallery!)
+                    in_mid_gallery = (
+                        (abs(ec_uv[1] - (v_mid_conc + 13.50)) < 1.0 and 38.0 <= ec_uv[0] <= 95.0)
+                        or (abs(ec_uv[1] - (v_mid_conc - 13.50)) < 1.0 and -81.0 <= ec_uv[0] <= -17.0)
+                    )
+                    if (not in_mid_gallery) and all(abs((t_pil + 0.55) - pt_) > 2.4 for pt_ in portal_ts) and is_concourse_wall_spot_clear(ecp, pad=1.25):
                         build_emergency_call_box(ecp, d_w, n_w, y, freestanding=False)
             for pj in range(int((ln_w - 6.0) // 12.0)):
                 off_t = 3.0 + 12.0 * pj
                 if any(abs(off_t - pt_) < 2.8 for pt_ in portal_ts):
                     continue
-                cp = (a[0] + d_w.x * off_t + n_w.x * 0.062, a[1] + d_w.y * off_t + n_w.y * 0.062)
+                cp_raw = (a[0] + d_w.x * off_t, a[1] + d_w.y * off_t)
+                if in_flush_corridor_wall(uvq(cp_raw)):
+                    continue
+                cp = (cp_raw[0] + n_w.x * 0.062, cp_raw[1] + n_w.y * 0.062)
                 if is_concourse_wall_spot_clear(cp, pad=1.55):
                     build_poster(cp, d_w, n_w, y + 0.90, 1.62, wi_e + pj * 3)
+
+        # Rhythmic right-wall slim-framed Poster Gallery clusters along BOTH long outer Carnelian granite corridor walls
+        # (`corridor.jpg` #9: sets of 5-6 slim 22 mm dark-bezel 1.12 x 1.50 m vivid color-block posters at 2.10 m pitch, y_rel = 0.85..2.35 m)
+        gallery_specs = [
+            # North corridor outer wall (v = +13.02, inward normal = -v): Cluster 1 foreground/mid, Cluster 2 mid/far, Cluster 3 east end
+            ("conc_wall_N", v_mid_conc + 13.50, Vector((u[0], u[1])), Vector((-v[0], -v[1])),
+             [48.0, 50.1, 52.2, 54.3, 56.4, 58.5, 72.0, 74.1, 76.2, 78.3, 80.4, 82.5, 90.0, 92.1, 94.2]),
+            # South corridor outer wall (v = -13.98, inward normal = +v): mirrored for -u vista from u = -23
+            ("conc_wall_S", v_mid_conc - 13.50, Vector((-u[0], -u[1])), Vector((v[0], v[1])),
+             [-29.0, -31.1, -33.2, -35.3, -37.4, -39.5, -53.0, -55.1, -57.2, -59.3, -61.4, -63.5, -71.0, -73.1, -75.2]),
+        ]
+        gallery_placed = 0
+        for wk_g, v_wall_g, d_g, n_g, u_list_g in gallery_specs:
+            for gi_p, ug_p in enumerate(u_list_g):
+                gp_w = xz((ug_p, v_wall_g))
+                gp_chk = (gp_w[0] + n_g.x * 0.45, gp_w[1] + n_g.y * 0.45)
+                gp_uv = uvq(gp_chk)
+                if not covered(fl_conc_r, gp_uv[0], gp_uv[1]):
+                    continue
+                if not is_concourse_wall_spot_clear(gp_w, pad=1.05):
+                    continue
+                mat_g = GALLERY_POSTER_MATS[gi_p % len(GALLERY_POSTER_MATS)]
+                build_gallery_poster(gp_w, d_g, n_g, y + 0.85, 1.12, 1.50, mat_g, level=-1, wall_key=wk_g, u_center=ug_p)
+                gallery_placed += 1
+        print(f"concourse_gallery: placed {gallery_placed} slim-framed corridor gallery posters", flush=True)
     # 1:1 Embarcadero Ceiling Architecture & Recessed Lighting (#3):
     # - BART (-3): deep transverse concrete beams + continuous recessed transverse luminous light troughs tucked
     #   flush up inside ceiling bays (ZERO hanging office LED boxes!) + twin longitudinal brushed-steel ceiling rails!
     # - Muni (-2): transverse concrete beams + recessed linear ceiling troughs + cantilevered precast concrete track
     #   light-baffle blocks above + flared angled white concrete coffers overhead across the central atrium!
-    # - Concourse (-1): Carnelian granite longitudinal corridor fascia beams at |v - v_mid| = 7.5 m, iconic recessed
-    #   aluminum egg-crate louvered luminous ceiling panels along both outer side corridors (`corridor.jpg`),
-    #   recessed central coffer linear troughs, and flared white trapezoidal concrete atrium coffers (`muni_platform.jpg`)!
+    # - Concourse (-1):
+    #   * Dropped 3.55 m unbroken silver egg-crate louver corridor ceiling (`|v - v_mid| in [8.55, 13.44]`) with 6 cm dark reveal
+    #   * Massive 1.10 m x 0.85 m Carnelian granite fascia beam (`y + 2.70..3.55`) & 1.10x1.10 m square piers every 9.0 m on |v - v_mid| = 8.00 m
+    #   * Smooth bright white architectural soffit band (`|v - v_mid| in [5.20, 7.45]`, `y + 3.48 m`) + 45-deg flared skylight coffer slopes
+    #   * Wide 6.0 m pitch bright white flared transverse skylight coffer ribs across central hall (`|v - v_mid| <= 5.20`)!
     crs = rects(lv["ceiling"], fr)
     fl_lvl_r = rects(lv["floor"], fr)
     beam_d = CONCOURSE_BEAM_DEPTH if is_concourse else BEAM_DEPTH
     cmat = M["concourse_ceiling"] if is_concourse else M["ceiling"]
-    bmat = M["concourse_ceiling"] if is_concourse else M["beam"]
-    v_mid_lvl = 0.5 * (v0 + v1)
+    bmat = M["concourse_white_soffit"] if is_concourse else M["beam"]
+    v_fl0 = min(r[2] for r in fl_lvl_r) if fl_lvl_r else v0
+    v_fl1 = max(r[3] for r in fl_lvl_r) if fl_lvl_r else v1
+    v_mid_lvl = 0.5 * (v_fl0 + v_fl1) if is_concourse else 0.5 * (v0 + v1)
+    ceil_corr = min(ceil, y + CORRIDOR_CEIL_H)
+    beam_soffit_corr = y + CORRIDOR_BEAM_SOFFIT
+    paid_soffit_y = y + PAID_SOFFIT_H
     for q in lv["ceiling"]:
         pts = [(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])]
         B.quad_down(cmat, pts, ceil)
@@ -2868,48 +3018,65 @@ for l in order:
     for s in range(nb + 1):
         uu = u0 + s * BEAM_PITCH
         vs = [v0 + k * 0.5 for k in range(int((v1 - v0) / 0.5) + 1)]
-        run = None
-        for vv in vs + [None]:
-            # On concourse (-1), transverse concrete beams span central hall strictly INSIDE Carnelian corridor beams (|v - v_mid| <= 7.25 m)!
-            in_corridor = is_concourse and vv is not None and abs(vv - v_mid_lvl) > 7.25
-            on = vv is not None and (not in_corridor) and covered(crs, uu, vv) and inside(to_xz((uu, vv)), outline)
-            if on and run is None:
-                run = vv
-            elif not on and run is not None:
-                last = vv - 0.5 if vv is not None else vs[-1]
-                if last - run >= (0.5 if is_concourse else 10.0):
-                    B.chamfer_box(bmat, to_xz((uu, (run + last) / 2)), u, v, BEAM_W / 2, (last - run) / 2, ceil - beam_d, ceil, bevel=0.0, bot_bevel=0.024)
-                run = None
+        # On concourse (-1), widen transverse skylight coffer pitch to 6.0 m (skip odd s) and shape wide flared white ribs!
+        if not (is_concourse and (s % 2 == 1)):
+            run = None
+            for vv in vs + [None]:
+                in_corridor = is_concourse and vv is not None and abs(vv - v_mid_lvl) > 5.20
+                on = vv is not None and (not in_corridor) and covered(crs, uu, vv) and inside(to_xz((uu, vv)), outline)
+                if on and run is None:
+                    run = vv
+                elif not on and run is not None:
+                    last = vv - 0.5 if vv is not None else vs[-1]
+                    if last - run >= (0.5 if is_concourse else 10.0):
+                        if is_concourse:
+                            # Sculpted bright white flared skylight coffer transverse rib (0.56 m flat soffit at y+3.50 flaring to 1.32 m at ceil)
+                            r_va, r_vb = run, last
+                            y_rib_lo, y_rib_hi = paid_soffit_y + 0.02, ceil
+                            hu_lo, hu_hi = 0.28, 0.66
+                            U_r = Vector((u[0], -u[1], 0.0))
+                            V_r = Vector((v[0], -v[1], 0.0))
+                            p_la0, p_lb0 = to_xz((uu - hu_lo, r_va)), to_xz((uu - hu_lo, r_vb))
+                            p_ra0, p_rb0 = to_xz((uu + hu_lo, r_va)), to_xz((uu + hu_lo, r_vb))
+                            p_la1, p_lb1 = to_xz((uu - hu_hi, r_va)), to_xz((uu - hu_hi, r_vb))
+                            p_ra1, p_rb1 = to_xz((uu + hu_hi, r_va)), to_xz((uu + hu_hi, r_vb))
+                            # Flat bottom soffit
+                            B.quad_oriented(bmat, G(p_la0[0], y_rib_lo, p_la0[1]), G(p_ra0[0], y_rib_lo, p_ra0[1]), G(p_rb0[0], y_rib_lo, p_rb0[1]), G(p_lb0[0], y_rib_lo, p_lb0[1]), Vector((0.0, 0.0, -1.0)))
+                            # Angled flared white cheeks facing -u and +u (catching luminous skylight bounce like corridor.jpg!)
+                            B.quad_oriented(bmat, G(p_la0[0], y_rib_lo, p_la0[1]), G(p_lb0[0], y_rib_lo, p_lb0[1]), G(p_lb1[0], y_rib_hi, p_lb1[1]), G(p_la1[0], y_rib_hi, p_la1[1]), (-U_r + Vector((0.0, 0.0, -0.55))).normalized())
+                            B.quad_oriented(bmat, G(p_ra0[0], y_rib_lo, p_ra0[1]), G(p_ra1[0], y_rib_hi, p_ra1[1]), G(p_rb1[0], y_rib_hi, p_rb1[1]), G(p_rb0[0], y_rib_lo, p_rb0[1]), (U_r + Vector((0.0, 0.0, -0.55))).normalized())
+                            # End closures at r_va and r_vb
+                            B.quad_oriented(bmat, G(p_la0[0], y_rib_lo, p_la0[1]), G(p_la1[0], y_rib_hi, p_la1[1]), G(p_ra1[0], y_rib_hi, p_ra1[1]), G(p_ra0[0], y_rib_lo, p_ra0[1]), -V_r)
+                            B.quad_oriented(bmat, G(p_lb0[0], y_rib_lo, p_lb0[1]), G(p_rb0[0], y_rib_lo, p_rb0[1]), G(p_rb1[0], y_rib_hi, p_rb1[1]), G(p_lb1[0], y_rib_hi, p_lb1[1]), V_r)
+                        else:
+                            B.chamfer_box(bmat, to_xz((uu, (run + last) / 2)), u, v, BEAM_W / 2, (last - run) / 2, ceil - beam_d, ceil, bevel=0.0, bot_bevel=0.024)
+                    run = None
         uu_bay = uu + BEAM_PITCH * 0.5
         # Flared angled white architectural concrete atrium coffers over open double-height Muni atrium (`muni_platform.jpg` top!)
-        if is_concourse and uu_bay < u1 - 2.0:
-            if covered(crs, uu_bay, v_mid_lvl) and (not covered(fl_lvl_r, uu_bay, v_mid_lvl)) and inside(to_xz((uu_bay, v_mid_lvl)), outline):
-                # Sculpted flared trapezoidal white precast coffer wings sloping smoothly between transverse beams
-                # (central bright soffit flat at |v - v_mid| <= 2.35 m, flared side skirts out to ±3.85 m)
-                c_ctr = to_xz((uu_bay, v_mid_lvl))
-                B.chamfer_box(M["relief"], c_ctr, u, v, 0.72, 2.35, ceil - beam_d + 0.04, ceil - 0.04, bevel=0.02, bot_bevel=0.16)
+        if is_concourse and (s % 2 == 0) and uu_bay < u1 - 2.0:
+            uu_mid6 = uu + BEAM_PITCH
+            if covered(crs, uu_mid6, v_mid_lvl) and (not covered(fl_lvl_r, uu_mid6, v_mid_lvl)) and inside(to_xz((uu_mid6, v_mid_lvl)), outline):
+                c_ctr = to_xz((uu_mid6, v_mid_lvl))
+                B.chamfer_box(M["concourse_white_soffit"], c_ctr, u, v, 0.72, 2.35, ceil - beam_d + 0.04, ceil - 0.04, bevel=0.02, bot_bevel=0.16)
                 for sv_w in (-1.0, 1.0):
                     w_v = v_mid_lvl + sv_w * 3.10
-                    if covered(crs, uu_bay, w_v):
-                        # Angled trapezoidal flank wing sloping cleanly upward from inner coffer soffit (`ceil - beam_d + 0.04`
-                        # at |v - v_mid| = 2.35) to outer ceiling soffit (`ceil - 0.08` at |v - v_mid| = 3.85; `muni_platform.jpg` top!)
+                    if covered(crs, uu_mid6, w_v):
                         v_in_w = v_mid_lvl + sv_w * 2.35
                         v_out_w = v_mid_lvl + sv_w * 3.85
-                        u_a_w, u_b_w = uu_bay - 0.62, uu_bay + 0.62
+                        u_a_w, u_b_w = uu_mid6 - 0.62, uu_mid6 + 0.62
                         y_in_lo = ceil - beam_d + 0.04
                         y_out_lo = ceil - 0.08
                         y_hi_w = ceil - 0.02
                         p_ia, p_ib = to_xz((u_a_w, v_in_w)), to_xz((u_b_w, v_in_w))
                         p_oa, p_ob = to_xz((u_a_w, v_out_w)), to_xz((u_b_w, v_out_w))
-                        # Downward-facing angled white architectural concrete wing soffit
-                        B.quad_oriented(M["relief"], G(p_ia[0], y_in_lo, p_ia[1]), G(p_ib[0], y_in_lo, p_ib[1]), G(p_ob[0], y_out_lo, p_ob[1]), G(p_oa[0], y_out_lo, p_oa[1]), Vector((0.0, 0.0, -1.0)))
-                        # Side end-caps facing -u and +u
+                        B.quad_oriented(M["concourse_white_soffit"], G(p_ia[0], y_in_lo, p_ia[1]), G(p_ib[0], y_in_lo, p_ib[1]), G(p_ob[0], y_out_lo, p_ob[1]), G(p_oa[0], y_out_lo, p_oa[1]), Vector((0.0, 0.0, -1.0)))
                         U_w = Vector((u[0], -u[1], 0.0))
-                        B.quad_oriented(M["relief"], G(p_ia[0], y_in_lo, p_ia[1]), G(p_oa[0], y_out_lo, p_oa[1]), G(p_oa[0], y_hi_w, p_oa[1]), G(p_ia[0], y_hi_w, p_ia[1]), -U_w)
-                        B.quad_oriented(M["relief"], G(p_ib[0], y_in_lo, p_ib[1]), G(p_ib[0], y_hi_w, p_ib[1]), G(p_ob[0], y_hi_w, p_ob[1]), G(p_ob[0], y_out_lo, p_ob[1]), U_w)
+                        B.quad_oriented(M["concourse_white_soffit"], G(p_ia[0], y_in_lo, p_ia[1]), G(p_oa[0], y_out_lo, p_oa[1]), G(p_oa[0], y_hi_w, p_oa[1]), G(p_ia[0], y_hi_w, p_ia[1]), -U_w)
+                        B.quad_oriented(M["concourse_white_soffit"], G(p_ib[0], y_in_lo, p_ib[1]), G(p_ib[0], y_hi_w, p_ib[1]), G(p_ob[0], y_hi_w, p_ob[1]), G(p_ob[0], y_out_lo, p_ob[1]), U_w)
         # Defer recessed ceiling luminaires until AFTER all hanging signs are placed so ZERO fixtures collide with sign rods!
         if is_concourse:
-            # Concourse (-1): egg-crate louvered corridor luminous panels (vf=0.10, 0.90) + recessed central coffer bays (0.30, 0.50, 0.70)
+            # Concourse (-1): outer backlit corridor plenum bays (vf=0.10, 0.90 centered on |v - v_mid| = 11.0 m at 3.55 m)
+            # + luminous bright white central skylight coffer bays (0.30, 0.50, 0.70 strictly inside |v - v_mid| < 4.20 m!)
             v_fracs = (0.10, 0.30, 0.50, 0.70, 0.90)
             e_scale = 0.96
         else:
@@ -2917,19 +3084,41 @@ for l in order:
             v_fracs = (0.20, 0.50, 0.80)
             e_scale = 0.88 if lv["level"] == -2 else 0.84
         for vf in v_fracs:
-            vv = v0 + (v1 - v0) * vf
+            if is_concourse:
+                if vf <= 0.15:
+                    vv = v_mid_lvl - 11.00
+                elif vf >= 0.85:
+                    vv = v_mid_lvl + 11.00
+                elif vf < 0.40:
+                    vv = v_mid_lvl - 3.05
+                elif vf > 0.60:
+                    vv = v_mid_lvl + 3.05
+                else:
+                    vv = v_mid_lvl
+            else:
+                vv = v0 + (v1 - v0) * vf
             p = to_xz((uu_bay, vv))
             if not inside(p, outline) or not covered(crs, uu_bay, vv):
                 continue
-            is_corr_l = is_concourse and abs(vv - v_mid_lvl) > 7.5
-            fy = (ceil - 0.18) if is_corr_l else ((ceil - 0.055) if is_concourse else (ceil - 0.032))
+            is_corr_l = is_concourse and abs(vv - v_mid_lvl) > CORRIDOR_SPLIT_V
+            if is_corr_l and not all(covered(crs, uu_bay, vv + dv_c) for dv_c in (-1.5, 0.0, 1.5)):
+                continue
+            fy = ceil_corr if is_corr_l else ((ceil - 0.055) if is_concourse else (ceil - 0.032))
             CEILING_LUMINAIRES.append((lv["level"], is_concourse, s, vf, uu, p, tuple(u), tuple(v), ceil, fy, e_scale))
     if is_concourse:
-        # Concourse iconic Carnelian granite longitudinal corridor fascia beams at |v - v_mid| = 7.5 m (`corridor.jpg`)
-        # + central architectural concrete longitudinal coffer beams + recessed silver aluminum egg-crate side corridor ceilings!
+        # 1:1 Concourse Corridor Architecture (`corridor.jpg`):
+        # 1) Massive 1.10 m x 0.85 m Carnelian granite fascia beam (`y + 2.70..3.55`) centered on |v - v_mid| = 8.00 m
+        #    + bright white upper closure spandrel (`y + 3.48..4.55`) sealing the corridor plenum cleanly!
+        # 2) Smooth bright white architectural soffit band (`|v - v_mid| in [5.20, 7.45]`, `y + 3.48 m`) + 45-deg flared
+        #    white skylight coffer bevel walls (`|v - v_mid| in [4.20, 5.20]`, rising smoothly from `y+3.48` to `y+4.55`)!
+        # 3) Dropped 3.55 m unbroken silver egg-crate corridor ceiling (`|v - v_mid| in [8.55, 13.44]`) with crisp 6 cm
+        #    dark shadow reveal (`13.44..13.50`) against the flush outer granite wall & plenum end-caps at street wells!
+        # 4) 1.10 x 1.10 m square Carnelian granite structural piers every 9.0 m centered on |v - v_mid| = 8.00 m!
+        us_c = [u0 + k * 0.5 for k in range(int((u1 - u0) / 0.5) + 1)]
+        U_vec_c = Vector((u[0], -u[1], 0.0))
+        V_vec_c = Vector((v[0], -v[1], 0.0))
         for sv_c in (-1.0, 1.0):
-            vv_beam = v_mid_lvl + sv_c * 7.50
-            us_c = [u0 + k * 0.5 for k in range(int((u1 - u0) / 0.5) + 1)]
+            vv_beam = v_mid_lvl + sv_c * CORRIDOR_SPLIT_V
             run = None
             for uu in us_c + [None]:
                 on = uu is not None and covered(crs, uu, vv_beam) and inside(to_xz((uu, vv_beam)), outline)
@@ -2938,39 +3127,131 @@ for l in order:
                 elif not on and run is not None:
                     last = uu - 0.5 if uu is not None else us_c[-1]
                     if last - run >= 0.5:
-                        B.chamfer_box(M["carnelian_granite"], to_xz(((run + last) / 2, vv_beam)), u, v, (last - run) / 2, 0.22, ceil - beam_d, ceil, bevel=0.0, bot_bevel=0.018)
+                        u_mid_b = 0.5 * (run + last)
+                        hu_b = 0.5 * (last - run)
+                        # Massive 1.10 m wide x 0.85 m deep Carnelian granite fascia beam (`y + 2.70 .. y + 3.55`)
+                        B.chamfer_box(M["carnelian_granite"], to_xz((u_mid_b, vv_beam)), u, v, hu_b, 0.55, beam_soffit_corr, ceil_corr, bevel=0.0, bot_bevel=0.012)
+                        # Bright white upper closure spandrel on paid-hall side (`v_rel = 7.45..7.65`, `y + 3.48 .. ceil`)
+                        B.box(M["concourse_white_soffit"], to_xz((u_mid_b, v_mid_lvl + sv_c * 7.55)), u, v, hu_b, 0.10, paid_soffit_y, ceil)
+                        # Corridor-side plenum seal above fascia beam (`v_rel = 8.35..8.55`, `y + 3.55 .. ceil`)
+                        B.box(M["carnelian_granite"], to_xz((u_mid_b, v_mid_lvl + sv_c * 8.45)), u, v, hu_b, 0.10, ceil_corr, ceil)
+                        # Crisp 15 mm dark recessed trim where silver egg-crate meets the granite fascia beam (`v_rel = 8.55`)
+                        B.box(M["dark_panel"], to_xz((u_mid_b, v_mid_lvl + sv_c * 8.555)), u, v, hu_b, 0.010, ceil_corr - 0.014, ceil_corr + 0.012)
                     run = None
-            # Recessed silver/aluminum egg-crate louvered ceiling grid spanning outer side corridor (`|v - v_mid| ∈ [7.72..12.90]`)
-            v_in_c = v_mid_lvl + sv_c * 7.72
-            v_out_c = (v1 - 0.12) if sv_c > 0 else (v0 + 0.12)
+
+            # Smooth bright white architectural paid-hall soffit band (`|v - v_mid| in [5.20, 7.45]`, `y = y_conc + 3.48 m`)
+            # + 45-deg flared angled white skylight coffer side slope (`|v - v_mid| in [4.20, 5.20]`, `y = 3.48 -> 4.55 m`)!
+            v_sof_in = v_mid_lvl + sv_c * 5.20
+            v_sof_out = v_mid_lvl + sv_c * 7.45
+            v_slope_top = v_mid_lvl + sv_c * 4.20
+            v_slo, v_shi = min(v_sof_in, v_sof_out), max(v_sof_in, v_sof_out)
+            v_sof_mid = 0.5 * (v_slo + v_shi)
+            run_sf = None
+            for uu in us_c + [None]:
+                on_sf = uu is not None and covered(crs, uu, v_sof_mid) and covered(crs, uu, v_sof_in) and inside(to_xz((uu, v_sof_mid)), outline)
+                if on_sf and run_sf is None:
+                    run_sf = uu
+                elif not on_sf and run_sf is not None:
+                    last_sf = uu - 0.5 if uu is not None else us_c[-1]
+                    if last_sf - run_sf >= 1.0:
+                        B.quad_down(M["concourse_white_soffit"], [to_xz((run_sf, v_slo)), to_xz((last_sf, v_slo)), to_xz((last_sf, v_shi)), to_xz((run_sf, v_shi))], paid_soffit_y)
+                        # Flared 45-deg angled white skylight coffer slope facing downward & inward into the paid hall
+                        p_ba, p_bb = to_xz((run_sf, v_sof_in)), to_xz((last_sf, v_sof_in))
+                        p_ta, p_tb = to_xz((run_sf, v_slope_top)), to_xz((last_sf, v_slope_top))
+                        n_slope = (-V_vec_c * sv_c + Vector((0.0, 0.0, -0.95))).normalized()
+                        B.quad_oriented(M["concourse_white_soffit"], G(p_ba[0], paid_soffit_y, p_ba[1]), G(p_bb[0], paid_soffit_y, p_bb[1]), G(p_tb[0], ceil, p_tb[1]), G(p_ta[0], ceil, p_ta[1]), n_slope)
+                        # Seal vertical soffit end-caps where run starts/ends
+                        for u_cap, cap_n in ((run_sf, -U_vec_c), (last_sf, U_vec_c)):
+                            if u0 + 1.5 < u_cap < u1 - 1.5:
+                                c_in = to_xz((u_cap, v_sof_in))
+                                c_out = to_xz((u_cap, v_sof_out))
+                                B.quad_oriented(M["concourse_white_soffit"], G(c_in[0], paid_soffit_y, c_in[1]), G(c_out[0], paid_soffit_y, c_out[1]), G(c_out[0], ceil, c_out[1]), G(c_in[0], ceil, c_in[1]), cap_n)
+                    run_sf = None
+
+            # Dropped 3.55 m unbroken silver/aluminum egg-crate corridor ceiling (`|v - v_mid| in [8.55, 13.44]`)
+            # + crisp 6 cm recessed dark shadow reveal (`13.44..13.50`) against the flush outer granite wall!
+            v_in_c = v_mid_lvl + sv_c * 8.55
+            v_out_c = v_mid_lvl + sv_c * 13.44
+            v_wall_c = v_mid_lvl + sv_c * 13.50
             v_lo_c, v_hi_c = min(v_in_c, v_out_c), max(v_in_c, v_out_c)
+            v_rev_lo, v_rev_hi = min(v_out_c, v_wall_c), max(v_out_c, v_wall_c)
             if v_hi_c - v_lo_c > 0.6:
                 v_ec_mid = 0.5 * (v_lo_c + v_hi_c)
                 run_ec = None
                 for uu in us_c + [None]:
-                    on_ec = uu is not None and covered(crs, uu, v_ec_mid) and inside(to_xz((uu, v_ec_mid)), outline)
+                    on_ec = (
+                        uu is not None
+                        and all(covered(crs, uu, vv_s) for vv_s in (v_lo_c + 0.15, v_ec_mid, v_hi_c - 0.15))
+                        and inside(to_xz((uu, v_ec_mid)), outline)
+                    )
                     if on_ec and run_ec is None:
                         run_ec = uu
                     elif not on_ec and run_ec is not None:
                         last_ec = uu - 0.5 if uu is not None else us_c[-1]
                         if last_ec - run_ec >= 1.0:
-                            B.quad_down(M["egg_crate"], [to_xz((run_ec, v_lo_c)), to_xz((last_ec, v_lo_c)), to_xz((last_ec, v_hi_c)), to_xz((run_ec, v_hi_c))], ceil - 0.16)
+                            B.quad_down(M["egg_crate"], [to_xz((run_ec, v_lo_c)), to_xz((last_ec, v_lo_c)), to_xz((last_ec, v_hi_c)), to_xz((run_ec, v_hi_c))], ceil_corr)
+                            # 6 cm dark shadow reveal recessed 12 cm above louver plane + thin dark edge return (zero bright gap leak!)
+                            B.quad_down(M["black"], [to_xz((run_ec, v_rev_lo)), to_xz((last_ec, v_rev_lo)), to_xz((last_ec, v_rev_hi)), to_xz((run_ec, v_rev_hi))], ceil_corr + 0.12)
+                            B.box(M["dark_panel"], to_xz((0.5 * (run_ec + last_ec), v_out_c - sv_c * 0.008)), u, v, 0.5 * (last_ec - run_ec), 0.008, ceil_corr, ceil_corr + 0.12)
+                            # Vertical granite plenum end closures where dropped 3.55 m ceiling meets street escalator/lift openings
+                            for u_cap, cap_n in ((run_ec, -U_vec_c), (last_ec, U_vec_c)):
+                                if u0 + 1.5 < u_cap < u1 - 1.5:
+                                    e_lo = to_xz((u_cap, v_lo_c))
+                                    e_hi = to_xz((u_cap, v_wall_c))
+                                    B.quad_oriented(M["carnelian_granite"], G(e_lo[0], ceil_corr, e_lo[1]), G(e_hi[0], ceil_corr, e_hi[1]), G(e_hi[0], ceil, e_hi[1]), G(e_lo[0], ceil, e_lo[1]), cap_n)
                         run_ec = None
-        # Central hall longitudinal concrete coffer beams (strictly inside |v - v_mid| < 7.0 m)
-        for vv in [v0 + k * BEAM_PITCH for k in range(int((v1 - v0) / BEAM_PITCH) + 1)]:
-            if abs(vv - v_mid_lvl) >= 6.8:
-                continue
-            us = [u0 + k * 0.5 for k in range(int((u1 - u0) / 0.5) + 1)]
-            run = None
-            for uu in us + [None]:
-                on = uu is not None and covered(crs, uu, vv) and inside(to_xz((uu, vv)), outline)
-                if on and run is None:
-                    run = uu
-                elif not on and run is not None:
-                    last = uu - 0.5 if uu is not None else us[-1]
-                    if last - run >= 0.5:
-                        B.chamfer_box(cmat, to_xz(((run + last) / 2, vv)), u, v, (last - run) / 2, BEAM_W / 2, ceil - beam_d * 0.8, ceil, bevel=0.0, bot_bevel=0.024)
-                    run = None
+
+        # 1.10 x 1.10 m square Carnelian granite structural piers every 9.0 m supporting the massive fascia beam
+        # along BOTH longitudinal glass-barrier wings AND matching opposite paid-side wings (`corridor.jpg` left & center!)
+        transverse_walls_u = []
+        for a_w, b_w in merge_edges(lv["wall_edges"] + lv.get("room_edges", []), fr):
+            au_w, bu_w = uvq(a_w), uvq(b_w)
+            if abs(au_w[0] - bu_w[0]) < 0.25:
+                transverse_walls_u.append((0.5 * (au_w[0] + bu_w[0]), min(au_w[1], bu_w[1]), max(au_w[1], bu_w[1])))
+
+        def pier_spot_clear(pu, pv):
+            if not all(covered(fl_lvl_r, pu + du, pv + dv) and covered(crs, pu + du, pv + dv) for du in (-0.50, 0.50) for dv in (-0.50, 0.50)):
+                return False
+            pc_x, pc_z = to_xz((pu, pv))
+            for fl_l in CONCOURSE_INFRA.get("fare_lines", []):
+                b_ = fl_l.get("booth")
+                if b_:
+                    rad = max(float(b_.get("len_u", 2.6)), float(b_.get("len_v", 4.0))) * 0.5 + 2.4
+                    if math.hypot(pc_x - b_["center"][0], pc_z - b_["center"][1]) < rad:
+                        return False
+                for g_ in fl_l.get("gates", []):
+                    if math.hypot(pc_x - g_["center"][0], pc_z - g_["center"][1]) < 2.4:
+                        return False
+            for wu, wv0, wv1 in transverse_walls_u:
+                if abs(pu - wu) < 2.4 and (wv0 - 1.2 <= pv <= wv1 + 1.2):
+                    return False
+            for ap_ in CLEARANCE.ramp_aprons:
+                if ap_.level == -1 and math.hypot(pc_x - ap_.cx, pc_z - ap_.cz) < max(ap_.hu, ap_.hv) + 1.4:
+                    return False
+            return True
+
+        pier_specs = [
+            # North longitudinal glass-barrier wing (v = +7.52)
+            (v_mid_lvl + CORRIDOR_SPLIT_V, (35.0, 44.0, 53.0, 62.0, 71.0, 80.0, 89.0, 98.0)),
+            # South longitudinal glass-barrier wing (v = -8.48)
+            (v_mid_lvl - CORRIDOR_SPLIT_V, (-83.0, -74.0, -65.0, -56.0, -47.0, -38.0, -29.0, -20.0)),
+            # Opposite paid-side wings supporting the far granite fascia beam visible across the marble hall (corridor.jpg left!)
+            (v_mid_lvl - CORRIDOR_SPLIT_V, (44.0, 53.0, 62.0, 71.0, 80.0, 89.0, 98.0)),
+            (v_mid_lvl + CORRIDOR_SPLIT_V, (-83.0, -74.0, -65.0, -56.0, -47.0, -38.0, -29.0)),
+        ]
+        for pv_p, pu_list in pier_specs:
+            for pu_p in pu_list:
+                if not pier_spot_clear(pu_p, pv_p):
+                    print(f"concourse_pier: skipped blocked candidate u={pu_p:.1f} v={pv_p:.2f}", flush=True)
+                    continue
+                pc_p = to_xz((pu_p, pv_p))
+                CONCOURSE_PIERS.append((pu_p, pv_p, 0.55, 0.55))
+                add_contact(pc_p[0], pc_p[1], y, 1.05, 1.05, tight=True)
+                # 4 cm dark recessed architectural toe-kick reveal at floor base
+                B.chamfer_box(M["dark_panel"], pc_p, u, v, 0.525, 0.525, y, y + 0.04, bevel=0.008)
+                # 1.10 x 1.10 m honed Carnelian granite structural pier shaft (12 mm vertical edge chamfers, flush into 2.70 m fascia beam!)
+                B.chamfer_box(M["carnelian_granite"], pc_p, u, v, 0.55, 0.55, y + 0.04, beam_soffit_corr + 0.002, bevel=0.012, top_bevel=0.0, bot_bevel=0.005)
+        print(f"concourse_piers: built {len(CONCOURSE_PIERS)} 1.10x1.10 m Carnelian granite structural piers", flush=True)
     elif l == min(order):
         # BART (`-3`): iconic twin continuous longitudinal brushed-steel ceiling rails / conduit runners (`bart_platform.jpg` & `circle_reliefs.jpg`)
         pv_bart = 0.5 * (min(r[2] for r in fl_lvl_r) + max(r[3] for r in fl_lvl_r)) if fl_lvl_r else v_mid_lvl
@@ -2981,8 +3262,8 @@ for l in order:
             B.box(M["steel"], to_xz((0.5 * (u0 + u1), vv_r)), u, v, (u1 - u0 - 8.0) * 0.5, 0.024, rail_y - 0.016, rail_y + 0.016)
             B.box(M["dark_panel"], to_xz((0.5 * (u0 + u1), vv_r)), u, v, (u1 - u0 - 8.0) * 0.5, 0.014, rail_y + 0.016, ceil - beam_d + 0.005)
     # Overhead MEP & transit infrastructure under the beams: galvanized conduit bundles on unistrut trapeze
-    # hangers every 3 m, industrial red fire-sprinkler main with pendant sprinkler heads every 6 m,
-    # hemispherical security camera domes every 18 m, and angled ceiling PA speakers halfway between cameras.
+    # hangers every 3 m & industrial red fire-sprinkler main strictly on lower BART/Muni platforms (ZERO exposed
+    # pipes or conduits in the sleek Carnelian granite concourse corridors, matching `corridor.jpg` #2!).
     sy = ceil - beam_d - 0.11
 
     def under_slab(vv):
@@ -2999,36 +3280,37 @@ for l in order:
                     out.append((start, end))
                 start = None
         return out
-    for side, vv in ((1, v0 + 0.35), (-1, v1 - 0.35)):
-        # 2 rounded stainless/galvanized conduit pipes + cable tray
-        for j, off in enumerate((0.0, 0.12)):
-            for ua, ub in under_slab(vv + side * off):
-                a_, b_ = to_xz((ua, vv + side * off)), to_xz((ub, vv + side * off))
-                B.rounded_bar(M["steel"], (a_[0], sy - 0.025 * j, a_[1]), (b_[0], sy - 0.025 * j, b_[1]), 0.032, 0.032, round_profile=True, segs=6)
-        for ua, ub in under_slab(vv + side * 0.55):
-            a_, b_ = to_xz((ua, vv + side * 0.55)), to_xz((ub, vv + side * 0.55))
-            B.box(M["housing"], to_xz(((ua + ub) * 0.5, vv + side * 0.55)), u, v, (ub - ua) * 0.5, 0.15, sy - 0.085, sy - 0.015)
-            # Unistrut trapeze hanger bars + twin threaded ceiling drop rods every 4.5 m
-            for hi in range(int((ub - ua) / 4.5)):
-                uh = ua + 2.25 + hi * 4.5
-                hc = to_xz((uh, vv + side * 0.34))
-                B.box(M["steel"], hc, u, v, 0.022, 0.38, sy - 0.102, sy - 0.082)
-                for sv_r in (-0.34, 0.34):
-                    rp = to_xz((uh, vv + side * (0.34 + sv_r)))
-                    B.box(M["steel"], rp, u, v, 0.008, 0.008, sy - 0.082, ceil)
-        # Industrial fire-sprinkler main pipe with couplings & pendant sprinkler heads every 6.0 m
-        sp_v = vv + side * 0.92
-        for ua, ub in under_slab(sp_v):
-            a_, b_ = to_xz((ua, sp_v)), to_xz((ub, sp_v))
-            B.rounded_bar(M["sprinkler_pipe"], (a_[0], sy - 0.02, a_[1]), (b_[0], sy - 0.02, b_[1]), 0.044, 0.044, round_profile=True, segs=6)
-            for si in range(int((ub - ua) / 6.0)):
-                us_p = ua + 3.0 + si * 6.0
-                sp_q = to_xz((us_p, sp_v))
-                B.cylinder(M["sprinkler_pipe"], sp_q[0], sp_q[1], sy - 0.085, sy - 0.01, 0.026, 0.028, segs=6, cap_top=True, cap_bot=True)
-                B.cylinder(M["steel"], sp_q[0], sp_q[1], sy - 0.125, sy - 0.085, 0.016, 0.024, segs=6, cap_top=False, cap_bot=True)
+    if not is_concourse:
+        for side, vv in ((1, v0 + 0.35), (-1, v1 - 0.35)):
+            # 2 rounded stainless/galvanized conduit pipes + cable tray
+            for j, off in enumerate((0.0, 0.12)):
+                for ua, ub in under_slab(vv + side * off):
+                    a_, b_ = to_xz((ua, vv + side * off)), to_xz((ub, vv + side * off))
+                    B.rounded_bar(M["steel"], (a_[0], sy - 0.025 * j, a_[1]), (b_[0], sy - 0.025 * j, b_[1]), 0.032, 0.032, round_profile=True, segs=6)
+            for ua, ub in under_slab(vv + side * 0.55):
+                a_, b_ = to_xz((ua, vv + side * 0.55)), to_xz((ub, vv + side * 0.55))
+                B.box(M["housing"], to_xz(((ua + ub) * 0.5, vv + side * 0.55)), u, v, (ub - ua) * 0.5, 0.15, sy - 0.085, sy - 0.015)
+                # Unistrut trapeze hanger bars + twin threaded ceiling drop rods every 4.5 m
+                for hi in range(int((ub - ua) / 4.5)):
+                    uh = ua + 2.25 + hi * 4.5
+                    hc = to_xz((uh, vv + side * 0.34))
+                    B.box(M["steel"], hc, u, v, 0.022, 0.38, sy - 0.102, sy - 0.082)
+                    for sv_r in (-0.34, 0.34):
+                        rp = to_xz((uh, vv + side * (0.34 + sv_r)))
+                        B.box(M["steel"], rp, u, v, 0.008, 0.008, sy - 0.082, ceil)
+            # Industrial fire-sprinkler main pipe with couplings & pendant sprinkler heads every 6.0 m
+            sp_v = vv + side * 0.92
+            for ua, ub in under_slab(sp_v):
+                a_, b_ = to_xz((ua, sp_v)), to_xz((ub, sp_v))
+                B.rounded_bar(M["sprinkler_pipe"], (a_[0], sy - 0.02, a_[1]), (b_[0], sy - 0.02, b_[1]), 0.044, 0.044, round_profile=True, segs=6)
+                for si in range(int((ub - ua) / 6.0)):
+                    us_p = ua + 3.0 + si * 6.0
+                    sp_q = to_xz((us_p, sp_v))
+                    B.cylinder(M["sprinkler_pipe"], sp_q[0], sp_q[1], sy - 0.085, sy - 0.01, 0.026, 0.028, segs=6, cap_top=True, cap_bot=True)
+                    B.cylinder(M["steel"], sp_q[0], sp_q[1], sy - 0.125, sy - 0.085, 0.016, 0.024, segs=6, cap_top=False, cap_bot=True)
     # Defer ceiling security camera domes & PA speakers until after all hanging signs are placed so every
     # fixture stays >= 3.0 m clear (in plan) of concourse faregate, ramp EXIT, and platform hanging signs.
-    CEILING_MEP_LEVELS.append((u0, u1, v0, v1, is_concourse, tuple(o), tuple(u), tuple(v), crs, ceil, sy, beam_d))
+    CEILING_MEP_LEVELS.append((u0, u1, v0, v1, is_concourse, tuple(o), tuple(u), tuple(v), crs, ceil, sy, beam_d, v_mid_lvl, y))
 
 # --------------------------------------------------------------- ramps
 for r in L["ramps"]:
@@ -3766,16 +4048,66 @@ def build_faregate_pedestal(p, ax_across, ax_paid, is_ada=False):
         B.box(M["ui_cyan"] if is_ada else M["lightbar"], lb, ax_across, ax_paid, 0.005, hd - 0.34, y_conc + CAB_H - 0.030, y_conc + CAB_H - 0.016)
 
 
+conc_fr_bar = levels[-1]["frame"]
+o_cb, u_cb, v_cb = conc_fr_bar["origin"], conc_fr_bar["u"], conc_fr_bar["v"]
+to_uv_cb = uv_of(conc_fr_bar)
+to_xz_cb = lambda uu_, vv_: (o_cb[0] + uu_ * u_cb[0] + vv_ * v_cb[0], o_cb[1] + uu_ * u_cb[1] + vv_ * v_cb[1])
+
 for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
     line_id = fl_line.get("id", "line")
-    # 1) Full-height (1.85 m) tempered clear glass & brushed stainless perimeter barrier fences
+    # 1) Tempered clear glass fare partitions:
+    #    - Longitudinal corridor partitions (along v = +7.52 / -8.48): 1:1 sleek 1.22 m (48 in) frameless butt-jointed
+    #      clear tempered glass (`corridor.jpg` #4), split cleanly around 1.10 m granite piers (zero glass inside piers!),
+    #      with a 5 cm dark floor shoe, 3 mm vertical silicone butt-joints every 1.50 m, and slim 42x34 mm stainless cap rail!
+    #    - Transverse faregate-line wing fences: full-height 1.85 m security barrier fences next to Next-Gen faregates!
     for bi, bar in enumerate(fl_line.get("barriers", [])):
         pa, pb = bar["a"], bar["b"]
-        bh = max(1.85, float(bar.get("height", 1.85)))
         dv = Vector((pb[0] - pa[0], pb[1] - pa[1]))
         blen = dv.length
         if blen < 0.08:
             continue
+        is_longitudinal = abs(dv.x * u_cb[0] + dv.y * u_cb[1]) > 0.8 * blen
+        if is_longitudinal:
+            bh = 1.22
+            auv, buv = to_uv_cb(pa), to_uv_cb(pb)
+            u_lo_b, u_hi_b = min(auv[0], buv[0]), max(auv[0], buv[0])
+            v_bar = 0.5 * (auv[1] + buv[1])
+            # Split cleanly around every 1.10 m granite pier footprint [pu - 0.55, pu + 0.55] on this barrier axis
+            cuts = sorted(
+                (pu - hu, pu + hu)
+                for pu, pv, hu, hv in CONCOURSE_PIERS
+                if abs(pv - v_bar) < 0.80 and (pu + hu) > u_lo_b + 0.02 and (pu - hu) < u_hi_b - 0.02
+            )
+            spans = []
+            cur_u = u_lo_b
+            for ca, cb in cuts:
+                if ca > cur_u + 0.05:
+                    spans.append((cur_u, min(ca, u_hi_b)))
+                cur_u = max(cur_u, cb)
+            if u_hi_b > cur_u + 0.05:
+                spans.append((cur_u, u_hi_b))
+            for su0, su1 in spans:
+                seg_len = su1 - su0
+                if seg_len < 0.08:
+                    continue
+                seg_mid = to_xz_cb(0.5 * (su0 + su1), v_bar)
+                add_contact(seg_mid[0], seg_mid[1], y_conc, seg_len * 0.5 + 0.35, 0.45, tight=False)
+                # Sleek 5 cm dark anodized / stone floor shoe curb (`corridor.jpg` #4)
+                B.chamfer_box(M["dark_panel"], seg_mid, u_cb, v_cb, seg_len * 0.5, 0.026, y_conc, y_conc + 0.050, bevel=0.005, top_bevel=0.004)
+                # Frameless 1.22 m clear tempered architectural glass panel (ZERO stanchions, ZERO clamps, ZERO opaque bands!)
+                B.box(M["guard_glass"], seg_mid, u_cb, v_cb, max(0.02, seg_len * 0.5 - 0.003), 0.007, y_conc + 0.050, y_conc + bh - 0.034)
+                # Razor-thin 3 mm vertical silicone butt-joint mullions every 1.50 m
+                n_panes = max(1, int(round(seg_len / 1.50)))
+                for pi_g in range(1, n_panes):
+                    u_jt = su0 + seg_len * (pi_g / n_panes)
+                    B.box(M["dark_panel"], to_xz_cb(u_jt, v_bar), u_cb, v_cb, 0.0018, 0.0085, y_conc + 0.050, y_conc + bh - 0.034)
+                # Slim 42 mm x 34 mm brushed-stainless top cap rail terminating cleanly into each granite pier face
+                B.chamfer_box(M["steel"], seg_mid, u_cb, v_cb, seg_len * 0.5, 0.021, y_conc + bh - 0.034, y_conc + bh, bevel=0.005, top_bevel=0.005, bot_bevel=0.004)
+                # Sleek wall/pier stainless end-socket collars at bay terminations
+                for u_end in (su0 + 0.006, su1 - 0.006):
+                    B.box(M["steel"], to_xz_cb(u_end, v_bar), u_cb, v_cb, 0.006, 0.028, y_conc + bh - 0.042, y_conc + bh + 0.004)
+            continue
+        bh = max(1.85, float(bar.get("height", 1.85)))
         dd = (dv.x / blen, dv.y / blen)
         nn = (-dd[1], dd[0])
         mid_b = ((pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5)
@@ -4410,59 +4742,129 @@ for lv in L["levels"]:
                     height=led_h, box_style="led",
                 )
 
-# Concourse (-1) razor-slim 6-inch hanging `<- [icons] Elevator to Trains` blades along the atrium balconies
-# (exact 1:1 match to the upper-right hanging blade in real Embarcadero Station photos!)
+# Concourse (-1) hanging wayfinding blades & paid-side props:
+# 1) Razor-slim 6-inch `<- [icons] Elevator to Trains` blades along the paid-hall white soffit atrium balconies
+# 2) Iconic 1:1 `↑ ← Metro | [↑ Exit]` corridor hanging blades (`2.40 x 0.36 m`, `y_rel = 2.64..3.00 m`, bezel >= 2.624 m)
+#    suspended cleanly from the dropped 3.55 m silver egg-crate ceiling in both North & South unpaid corridors (`corridor.jpg` #6)
+# 3) Brushed-stainless hooded transit trash receptacles (`0.58 x 0.58 x 1.02 m`) & royal-blue `+` ceiling fare markers
+#    on the paid marble side visible through the 1.22 m frameless glass partition (`corridor.jpg` left!)
 lv_conc = levels.get(-1)
 if lv_conc is not None:
     fr_c = lv_conc["frame"]
     o_c, u_c, v_c = fr_c["origin"], fr_c["u"], fr_c["v"]
+    xz_c = lambda uu_, vv_: (o_c[0] + uu_ * u_c[0] + vv_ * v_c[0], o_c[1] + uu_ * u_c[1] + vv_ * v_c[1])
     fl_c = rects(lv_conc["floor"], fr_c)
     ceil_c = rects(lv_conc["ceiling"], fr_c)
+    v_mid_c_s = 0.5 * (min(r[2] for r in fl_c) + max(r[3] for r in fl_c)) if fl_c else -0.48
     ceil_y_c = min(lv_conc["ceiling_y"], lv_conc["y"] + DROPPED_CONCOURSE)
+    ceil_corr_c_s = min(ceil_y_c, lv_conc["y"] + CORRIDOR_CEIL_H)
+    paid_sof_y_c = lv_conc["y"] + PAID_SOFFIT_H
     el_w = 1.60
     el_h = el_w / 8.0  # 0.20 m razor-slim 6-inch BART blade (exact 8:1 matching 2048x256 sign_elev_to_trains.png)
-    el_y = max(lv_conc["y"] + 2.86, min(ceil_y_c - CONCOURSE_BEAM_DEPTH - el_h - 0.14, lv_conc["y"] + 3.22))
+    el_y = lv_conc["y"] + 2.86
     for u_tgt in (-14.0, 14.0):
-        for v_tgt in (-8.6, 8.6):
+        for v_tgt in (v_mid_c_s - 6.25, v_mid_c_s + 6.25):
             hit_el = find_clear_sign_u(-1, u_tgt, v_tgt, el_w, 0.024, el_y, fl_c, ceil_c, o_c, u_c, v_c, search_offsets=(0.0, 3.0, -3.0, 6.0, -6.0), min_sign_clear=2.2, height=el_h)
             if hit_el:
                 uu_el, c_el = hit_el
                 build_hanging_sign(
-                    c_el, u_c, v_c, 0.024, el_w, el_y, ceil_y_c,
+                    c_el, u_c, v_c, 0.024, el_w, el_y, paid_sof_y_c,
                     M["sign_elev_to_trains"], M["sign_elev_to_trains"], is_led=False,
                     floor_y=lv_conc["y"], label=f"elev_to_trains(u={uu_el:.1f} v={v_tgt:.1f})",
-                    beam_depth=CONCOURSE_BEAM_DEPTH, height=el_h, box_style="blade",
+                    beam_depth=0.0, height=el_h, box_style="blade",
                 )
+
+    # 1:1 Concourse Corridor hanging `↑ ← Metro | [↑ Exit]` blades (`2.40 x 0.36 m`, exact 6.65:1 `sign_corridor_metro_exit`)
+    # Bezel bottom = y_conc + 2.64 - 0.016 = 2.624 m (>= 2.62 m gate & 2.59 m BART min!), twin black rods to 3.55 m ceiling!
+    me_w, me_h = 2.40, 0.36
+    me_y = lv_conc["y"] + 2.64
+    corridor_sign_specs = [
+        ("N_mid",  66.5, v_mid_c_s + 11.00),
+        ("N_far",  93.5, v_mid_c_s + 11.00),
+        ("S_mid", -34.5, v_mid_c_s - 11.00),
+        ("S_far", -61.5, v_mid_c_s - 11.00),
+    ]
+    corr_signs_placed = 0
+    for tag_s, u_s, v_s in corridor_sign_specs:
+        if all(covered(ceil_c, u_s, v_s + dv_) for dv_ in (-1.2, 0.0, 1.2)) and covered(fl_c, u_s, v_s):
+            c_me = xz_c(u_s, v_s)
+            me_obb = OBB(f"corridor_metro_exit({tag_s})", c_me[0], c_me[1], u_c, v_c, 0.044, me_w * 0.5 + 0.03, me_y - 0.02, me_y + me_h + 0.02)
+            if CLEARANCE.is_hanging_sign_clear(me_obb, min_ramp_clear=0.90, min_sign_clear=2.0):
+                build_hanging_sign(
+                    c_me, u_c, v_c, 0.028, me_w, me_y, ceil_corr_c_s,
+                    M["sign_corridor_metro_exit"], M["sign_corridor_metro_exit"], is_led=False,
+                    floor_y=lv_conc["y"], label=f"corridor_metro_exit({tag_s} u={u_s:.1f})",
+                    beam_depth=0.0, height=me_h, box_style="blade",
+                )
+                corr_signs_placed += 1
+    print(f"concourse_signs: placed {corr_signs_placed} corridor Metro|Exit hanging blades", flush=True)
+
+    # Brushed-stainless hooded transit trash receptacles (`0.58 x 0.58 x 1.02 m`) on paid marble side inside glass barrier
+    paid_bin_specs = [
+        ("paid_bin_N1",  50.5,  5.20),
+        ("paid_bin_N2",  79.0,  5.20),
+        ("paid_bin_S1", -31.5, -6.16),
+        ("paid_bin_S2", -60.0, -6.16),
+    ]
+    for b_lbl, bu_b, bv_b in paid_bin_specs:
+        if all(covered(fl_c, bu_b + du_, bv_b + dv_) for du_ in (-0.5, 0.5) for dv_ in (-0.5, 0.5)):
+            bc_pt = xz_c(bu_b, bv_b)
+            cand_b = OBB(b_lbl, bc_pt[0], bc_pt[1], u_c, v_c, 0.31, 0.31, lv_conc["y"], lv_conc["y"] + 1.04, level=-1)
+            if CLEARANCE.is_furniture_clear(cand_b, pad_ramp=0.25):
+                build_paid_trash_bin(bc_pt, u_c, v_c, lv_conc["y"], label=b_lbl)
+
+    # Small royal-blue `+` hanging ceiling fare/info markers along the paid white soffit inner edge (`corridor.jpg` mid-left)
+    for mu_p, mv_p, m_tag in (
+        ( 53.0, v_mid_c_s + 5.55, "N1"),
+        ( 80.0, v_mid_c_s + 5.55, "N2"),
+        (-38.0, v_mid_c_s - 5.55, "S1"),
+        (-65.0, v_mid_c_s - 5.55, "S2"),
+    ):
+        if covered(ceil_c, mu_p, mv_p):
+            build_blue_plus_marker(xz_c(mu_p, mv_p), u_c, v_c, lv_conc["y"] + 2.86, paid_sof_y_c, label=f"blue_plus({m_tag})")
 
 # Ceiling security camera domes & PA speakers (deferred until after all signs so every fixture stays >= 3.0 m clear)
 def clear_of_signs(p, y_ref, min_dist=3.0):
     d2 = min_dist * min_dist
     return all((p[0] - sx) ** 2 + (p[1] - sz) ** 2 >= d2 or abs(y_ref - syb) > 1.8 for sx, sz, syb in HANGING_SIGN_POS)
 
-for u0, u1, v0, v1, is_concourse, o_m, u_m, v_m, crs, ceil, sy, beam_d_m in CEILING_MEP_LEVELS:
-    vc = (v0 + v1) / 2 + (0.0 if is_concourse else 1.5)
+for u0, u1, v0, v1, is_concourse, o_m, u_m, v_m, crs, ceil, sy, beam_d_m, v_mid_m, y_m in CEILING_MEP_LEVELS:
+    vc = v_mid_m if is_concourse else ((v0 + v1) / 2 + 1.5)
+    stem_top = ceil if is_concourse else (ceil - beam_d_m + 0.01)
     for k in range(int((u1 - u0 - 12.0) / 18.0)):
         u_cam = u0 + 6.0 + 18.0 * (k + 0.5)
         q = (o_m[0] + u_cam * u_m[0] + vc * v_m[0], o_m[1] + u_cam * u_m[1] + vc * v_m[1])
         if inside(q, outline) and covered(crs, u_cam, vc) and clear_of_signs(q, sy):
-            B.cylinder(M["steel"], q[0], q[1], ceil - beam_d_m - 0.018, ceil - beam_d_m + 0.01, 0.068, 0.072, segs=8, cap_top=False, cap_bot=True)
-            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, ceil - beam_d_m - 0.018, 0.022, 0.022, segs=8, cap_top=False, cap_bot=False)
+            B.cylinder(M["steel"], q[0], q[1], stem_top - 0.022, stem_top, 0.068, 0.072, segs=8, cap_top=False, cap_bot=True)
+            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, stem_top - 0.022, 0.022, 0.022, segs=8, cap_top=False, cap_bot=False)
             B.cylinder(M["housing"], q[0], q[1], sy - 0.065, sy - 0.015, 0.095, 0.082, segs=12, cap_top=True, cap_bot=True)
             B.dome(M["dark_glass"], q[0], q[1], sy - 0.065, 0.082, 0.078, segs=12, rings=3, down=True)
         u_pa = u_cam + 9.0
         qp = (o_m[0] + u_pa * u_m[0] + vc * v_m[0], o_m[1] + u_pa * u_m[1] + vc * v_m[1])
         if u_pa < u1 - 6.0 and inside(qp, outline) and covered(crs, u_pa, vc) and clear_of_signs(qp, sy):
-            B.cylinder(M["steel"], qp[0], qp[1], sy - 0.01, ceil - beam_d_m + 0.01, 0.018, 0.018, segs=8, cap_top=False, cap_bot=False)
+            B.cylinder(M["steel"], qp[0], qp[1], sy - 0.01, stem_top, 0.018, 0.018, segs=8, cap_top=False, cap_bot=False)
             B.chamfer_box(M["housing"], qp, u_m, v_m, 0.14, 0.18, sy - 0.14, sy - 0.01, bevel=0.016, bot_bevel=0.014, top_bevel=0.010)
             for sp_s in (-1, 1):
                 B.box(M["dark_panel"], (qp[0] + u_m[0] * sp_s * 0.142, qp[1] + u_m[1] * sp_s * 0.142), u_m, v_m, 0.006, 0.14, sy - 0.12, sy - 0.03)
+    if is_concourse:
+        # Clean white security camera domes on short white pendant stems along the paid-hall smooth white soffit band (`corridor.jpg` upper-left!)
+        y_sof_m = y_m + PAID_SOFFIT_H
+        for sv_cam in (-1.0, 1.0):
+            v_cam_s = v_mid_m + sv_cam * 6.25
+            for u_sc in range(-76, 98, 18):
+                qs = (o_m[0] + u_sc * u_m[0] + v_cam_s * v_m[0], o_m[1] + u_sc * u_m[1] + v_cam_s * v_m[1])
+                if inside(qs, outline) and covered(crs, u_sc, v_cam_s) and clear_of_signs(qs, y_sof_m - 0.28):
+                    B.cylinder(M["concourse_white_soffit"], qs[0], qs[1], y_sof_m - 0.025, y_sof_m, 0.058, 0.064, segs=8, cap_top=False, cap_bot=True)
+                    B.cylinder(M["concourse_white_soffit"], qs[0], qs[1], y_sof_m - 0.24, y_sof_m - 0.02, 0.018, 0.018, segs=8, cap_top=False, cap_bot=False)
+                    B.cylinder(M["concourse_white_soffit"], qs[0], qs[1], y_sof_m - 0.30, y_sof_m - 0.23, 0.088, 0.076, segs=12, cap_top=True, cap_bot=True)
+                    B.dome(M["dark_glass"], qs[0], qs[1], y_sof_m - 0.30, 0.074, 0.070, segs=12, rings=3, down=True)
 
-# 1:1 Embarcadero Recessed Ceiling Luminaires (#3 — ZERO rod-hung office LED boxes!):
+# 1:1 Embarcadero Recessed Ceiling Luminaires (#3 — ZERO bolted-on corridor office troffers!):
 # - BART (-3) & Muni (-2): continuous recessed transverse luminous light coves/troughs tucked flush up inside
-#   ceiling bays between deep transverse beams (`fy = ceil - 0.08`) with dark anodized side baffle flanges.
-# - Concourse (-1) outer side corridors (`vf in (0.10, 0.90)`): recessed aluminum egg-crate luminous ceiling bays
-#   with glowing flush panels framed by slim silver T-bar & cross-louver blades (`corridor.jpg` upper right!).
-# - Concourse (-1) central coffered hall: crisp recessed linear luminous troughs flush in coffer bays.
+#   ceiling bays between deep transverse beams (`fy = ceil - 0.032`) with dark anodized side baffle flanges.
+# - Concourse (-1) outer side corridors (`vf in (0.10, 0.90)`): ZERO visible troffer boxes beneath the unbroken 3.55 m
+#   silver egg-crate ceiling (`corridor.jpg` #1); concealed plenum luminaires emit soft Cycles AREA & real-time practicals!
+# - Concourse (-1) central skylight coffers (`vf in (0.30, 0.50, 0.70)`): crisp recessed linear luminous troughs flush in coffers.
 omitted_light_bays = set()
 accepted_luminaires = []
 omitted_light_count = 0
@@ -4473,8 +4875,13 @@ for item in CEILING_LUMINAIRES:
         # BART (-3) center bay spans cleanly between twin steel ceiling rails (`bart_platform.jpg`); outer track bays 1.55 m
         half_len_v = (2.05 if abs(vf_l - 0.5) < 0.10 else 1.55) if lv_l == min(levels) else 1.48
     else:
-        half_len_v = 1.35 if is_corr_l else 1.05
-    l_obb = OBB(f"light(lv={lv_l} s={s_l} vf={vf_l:.2f})", p_l[0], p_l[1], u_l, v_l, 0.190, half_len_v + 0.04, fy_l - 0.040, ceil_l + 0.010, level=lv_l)
+        half_len_v = 1.45 if is_corr_l else 1.05
+    if is_corr_l:
+        # Concealed corridor fluorescent plenum sits ABOVE the 3.55 m egg-crate louvers (`fy_l + 0.09..0.22`),
+        # so hanging corridor sign drop rods anchored at 3.55 m pass cleanly with zero omitted light holes!
+        l_obb = OBB(f"light(lv={lv_l} s={s_l} vf={vf_l:.2f})", p_l[0], p_l[1], u_l, v_l, 0.190, half_len_v + 0.04, fy_l + 0.09, fy_l + 0.22, level=lv_l)
+    else:
+        l_obb = OBB(f"light(lv={lv_l} s={s_l} vf={vf_l:.2f})", p_l[0], p_l[1], u_l, v_l, 0.190, half_len_v + 0.04, fy_l - 0.040, ceil_l + 0.010, level=lv_l)
     blocked = False
     for _s_obb, _fl_y, _bs_y, rod_obb in CLEARANCE.hanging_signs:
         if obb_3d_overlap(l_obb, rod_obb, pad_xz=0.55, pad_y=0.10):
@@ -4490,24 +4897,21 @@ for (lv_l, is_conc_l, s_l, vf_l, uu_l, p_l, u_l, v_l, ceil_l, fy_l, e_scale_l), 
     ti = (len(lights) * 7 + int(uu_l * 3)) % 23
     tube = 3 if ti == 0 else ti % 3
     if is_corr_l:
-        # Concourse outer side corridor (`corridor.jpg`): flush recessed luminous bay behind silver aluminum egg-crate grid!
-        B.box(TUBE_MATS[tube % len(TUBE_MATS)], p_l, u_l, v_l, 0.44, half_len_v, fy_l + 0.008, fy_l + 0.022)
-        # Slim silver aluminum T-bar border frame + transverse louver blades beneath glowing diffuser
-        for su_f in (-0.46, 0.0, 0.46):
-            B.box(M["steel"], (p_l[0] + u_l[0] * su_f, p_l[1] + u_l[1] * su_f), u_l, v_l, 0.014, half_len_v + 0.02, fy_l - 0.014, fy_l + 0.010)
-        for bi_l in range(-4, 5):
-            sv_b = bi_l * (half_len_v / 4.5)
-            B.box(M["steel"], (p_l[0] + v_l[0] * sv_b, p_l[1] + v_l[1] * sv_b), u_l, v_l, 0.46, 0.012, fy_l - 0.014, fy_l + 0.010)
+        # ZERO bolted-on white office troffer boxes beneath the unbroken 3.55 m silver egg-crate ceiling (`corridor.jpg` #1)!
+        # Concealed Cycles AREA emitter placed 3.5 cm below egg_crate (`fy_l - 0.035`) with gentle distance-calibrated
+        # scale (0.76) so floor GI & pier contact AO bake richly without egg_crate occluding direct rays!
+        corr_scale = e_scale_l * 0.76
     else:
-        # BART (-3), Muni (-2), & Concourse central hall: sleek flush recessed transverse linear luminous cove
-        # tucked tight against the concrete ceiling slab between beams (`bart_platform.jpg`, ZERO drop rods!).
+        # BART (-3), Muni (-2), & Concourse central skylight coffers: sleek flush recessed transverse linear luminous cove
+        # tucked tight against the ceiling slab between beams (`bart_platform.jpg`, ZERO drop rods!).
         B.box(M["dark_panel"], p_l, u_l, v_l, 0.168, half_len_v + 0.025, fy_l - 0.002, ceil_l - 0.001)
         B.box(TUBE_MATS[tube % len(TUBE_MATS)], p_l, u_l, v_l, 0.138, half_len_v, fy_l - 0.008, fy_l + 0.006)
         for su_b in (-0.156, 0.156):
             B.box(M["steel"], (p_l[0] + u_l[0] * su_b, p_l[1] + u_l[1] * su_b), u_l, v_l, 0.010, half_len_v + 0.015, fy_l - 0.014, fy_l + 0.002)
+        corr_scale = e_scale_l
     CLEARANCE.lights.append(l_obb)
     boost = 1.15 if (lv_l, s_l) in omitted_light_bays else 1.0
-    lights.append((G(p_l[0], fy_l - 0.035, p_l[1]), u_l, v_l, tube, e_scale_l * boost, lv_l))
+    lights.append((G(p_l[0], fy_l - 0.035, p_l[1]), u_l, v_l, tube, corr_scale * boost, lv_l))
 print(f"luminaires: emitted={len(CLEARANCE.lights)}, omitted_for_signs={omitted_light_count}", flush=True)
 
 # Hard-failing 3D clearance & asset integrity validation BEFORE emitting/exporting GLB!
@@ -4632,27 +5036,52 @@ if args.people:
     print(f"people: {sat} seated", flush=True)
 
 # --------------------------------------------------------------- lights
-# Focused 78-deg downward ceiling fluorescent troughs with zero flat omnidirectional `fixture_halo` fill:
-# overhead bays create luminous pools on the marble floor while coffered ceilings, escalator undersides,
-# and Muni/BART track vaults drop into rich moody shadow pockets illuminated naturally by Cycles multi-bounce GI.
+# Focused 78-deg downward ceiling fluorescent troughs on Muni/BART platforms; warm-neutral 3600K broad backlit
+# egg-crate plenum wash in 3.55 m concourse corridors (`corridor.jpg` right); bright 4800K cool-white skylight
+# coffer downlights + soft upward cove bounce illuminating the flared white architectural coffers (`corridor.jpg` left!).
+_conc_corr_z = levels[-1]["y"] + CORRIDOR_CEIL_H
 for i, (p, u, v, tube, e_scale, lv_l) in enumerate(lights):
     ld = bpy.data.lights.new(f"fixture{i}", "AREA")
     ld.shape = "RECTANGLE"
-    ld.size, ld.size_y = 0.24, 2.2
-    ld.energy = 128.0 * TUBES[tube][1] * e_scale  # W (calibrated for recessed ceiling bays -> marble median L ~ 1.6..2.2 inside station.rs [1.0..4.0])
-    ld.spread = math.radians(TUBE_SPREAD_DEG)
+    is_conc_corr = (lv_l == -1) and (abs(p.z - _conc_corr_z) < 0.25)
+    is_conc_coffer = (lv_l == -1) and (not is_conc_corr)
+    if is_conc_corr:
+        ld.size, ld.size_y = 0.42, 3.0
+        ld.spread = math.radians(102.0)
+    elif is_conc_coffer:
+        ld.size, ld.size_y = 0.28, 2.2
+        ld.spread = math.radians(110.0)
+    else:
+        ld.size, ld.size_y = 0.24, 2.2
+        ld.spread = math.radians(TUBE_SPREAD_DEG)
+    ld.energy = 128.0 * TUBES[tube][1] * e_scale  # W (calibrated for recessed ceiling bays -> marble median L ~ 1.6..2.4 inside station.rs [1.0..4.0])
     tc = TUBES[tube][0]
     if lv_l == -3:
         ld.color = (tc[0] * 0.94, tc[1] * 0.98, min(1.0, tc[2] * 1.04))  # cooler atmospheric BART platform vault
     elif lv_l == -2:
         ld.color = (tc[0] * 0.97, tc[1] * 0.99, min(1.0, tc[2] * 1.02))  # slightly cooler Muni platform vault
+    elif is_conc_corr:
+        ld.color = (1.00, 0.94, 0.86)  # warm-neutral 3600K backlit corridor egg-crate plenum (`corridor.jpg`)
     else:
-        ld.color = tc  # crisp ~4400 K cool-neutral concourse fluorescent
+        ld.color = (0.90, 0.96, 1.00)  # bright cool-white ~4800K paid-hall skylight coffers (`corridor.jpg` left)
     lo = bpy.data.objects.new(f"fixture{i}", ld)
     lo.location = p
     vb = (v[0], -v[1])  # the fixture's long axis (the level's v) in Blender's plan
-    lo.rotation_euler = (0.0, 0.0, math.atan2(-vb[0], vb[1]))
+    yaw_l = math.atan2(-vb[0], vb[1])
+    lo.rotation_euler = (0.0, 0.0, yaw_l)
     bpy.context.scene.collection.objects.link(lo)
+    # Recessed ~4800K upward skylight coffer cove glow illuminating the flared white architectural coffers & white soffit!
+    if is_conc_coffer and (i % 2 == 0):
+        uld = bpy.data.lights.new(f"coffer_uplight{i}", "AREA")
+        uld.shape = "RECTANGLE"
+        uld.size, uld.size_y = 0.36, 2.4
+        uld.energy = 54.0
+        uld.spread = math.radians(140.0)
+        uld.color = (0.89, 0.96, 1.00)
+        ulo = bpy.data.objects.new(f"coffer_uplight{i}", uld)
+        ulo.location = Vector((p.x, p.y, p.z - 0.72))
+        ulo.rotation_euler = (math.pi, 0.0, yaw_l)
+        bpy.context.scene.collection.objects.link(ulo)
 # Restrained warm interior lights inside the glazed elevator hoistway, station agent booths & tunnel mouths
 for ei, (ep, e_energy, e_rad, e_col) in enumerate(enclosure_lights):
     eld = bpy.data.lights.new(f"enclosure{ei}", "POINT")
@@ -4764,7 +5193,8 @@ except Exception as e:  # noqa: BLE001 - the frame still renders without them
 # ZERO unwelded bisect seams, fewer total tris, and finer uniform Cycles contact shadows!).
 BAKE_GRID = {"nosing": 1.9, "warning": 1.9, "marble_wall": 2.1, "concrete": 3.5,
              "trackwall": 2.1, "carnelian_granite": 2.1, "panel_wall": 2.1, "egg_crate": 3.0,
-             "trackbed": 3.5, "tunnel": 5.5, "ceiling": 3.6, "beam": 3.8, "concourse_ceiling": 3.8}
+             "trackbed": 3.5, "tunnel": 5.5, "ceiling": 3.6, "beam": 3.8, "concourse_ceiling": 3.8,
+             "concourse_white_soffit": 2.6}
 
 
 def _in_boxes(p, boxes):
@@ -4858,7 +5288,7 @@ def export_station(path):
         "marble", "marble_wall", "carnelian_floor", "carnelian_granite", "egg_crate",
         "nosing", "warning", "nosing_strip", "trackbed", "tunnel", "black",
         "panel_wall", "trackwall",
-        "concrete", "ceiling", "concourse_ceiling", "beam", "relief", "relief_recess", "booth_floor", "upholstery",
+        "concrete", "ceiling", "concourse_ceiling", "concourse_white_soffit", "beam", "relief", "relief_recess", "booth_floor", "upholstery",
         "steel", "floor_plate", "bin_flute", "bin", "dark_panel", "dark_glass", "rubber", "housing", "grate", "drain",
         "guard_glass", "booth_glass", "shaft_glass", "smoked", "glass", "flap", "faregate_glass_door", "shaft_glow",
         "esc_step_moving", "esc_step_yellow_moving", "tvm_navy",
@@ -4867,8 +5297,9 @@ def export_station(path):
         "ticket_header", "screen", "ui_cyan", "ui_card", "ui_amber", "decal", "paper", "booth_light",
         "tube0", "tube1", "tube2", "tube3",
         "poster0", "poster1", "poster2", "poster3", "poster4", "poster5", "poster6", "poster7",
+        "poster_gallery_yellow", "poster_gallery_magenta", "poster_gallery_orange", "poster_gallery_green",
         "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_muni_dir", "sign_dir_ew",
-        "sign_exit_platform", "sign_exit_market", "sign_elev_to_trains", "sign_letter_e",
+        "sign_exit_platform", "sign_exit_market", "sign_elev_to_trains", "sign_corridor_metro_exit", "sign_letter_e",
         "sign_led_bart", "sign_led_muni", "sign_emergency",
         "sign_tvm_ui", "sign_agent_booth", "sign_booth_monitor",
     }
@@ -5006,7 +5437,7 @@ def export_station(path):
                 if np.any(is_riser):
                     c[is_riser, :3] = np.maximum(c[is_riser, :3], riser_floor)
         peak = max(peak, float(c[:, :3].max()) if len(c) else 0.0)
-        if mat_o in ("marble", "carnelian_floor", "concourse_ceiling", "ceiling", "beam", "trackwall", "carnelian_granite", "floor_plate") and len(c):
+        if mat_o in ("marble", "carnelian_floor", "concourse_ceiling", "concourse_white_soffit", "ceiling", "beam", "trackwall", "carnelian_granite", "floor_plate") and len(c):
             g_ch = np.clip(c[:, 1], 0.0, None)
             p10, p50, p90 = (float(np.percentile(g_ch, q)) for q in (10, 50, 90))
             print(f"export: {mat_o:18s} L p10={p10:.3f} p50={p50:.3f} p90={p90:.3f} max={float(g_ch.max()):.3f}", flush=True)
@@ -5049,7 +5480,7 @@ def export_station(path):
         "blender": bpy.app.version_string, "triangles": tris, "meshes": len(meshes),
         "bake": {"engine": "Cycles", "type": "DIFFUSE (direct + indirect, no colour; metals and glass baked as diffuse)", "target": "per-vertex colour baked_light (COLOR_0)", "encoding": "E = sqrt(L / (1 + L)) per channel; L = E^2 / (1 - E^2)", "samples": args.bake_samples, "vertex_grid_m": args.vertex_grid, "smooth_passes": args.bake_smooth, "lights": len(lights), "tube_spread_deg": TUBE_SPREAD_DEG, "uplight": UPLIGHT},
         "materials": sorted({m.name for o in meshes for m in o.data.materials if m}),
-        "sources": f"4K CC0 PBR textures from external/cc0 (Poly Haven *_4k.jpg & ambientCG Marble012/Metal009/{TACTILE_4K_ID[1]}/{BRUTALIST_4K_ID[1]} 4K, pinned in native/assets/cc0-manifest.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)",
+        "sources": f"4K CC0 PBR textures from external/cc0 (Poly Haven *_4k.jpg & ambientCG Marble012/Metal009/{CARNELIAN_4K_ID[1]}/{TACTILE_4K_ID[1]}/{BRUTALIST_4K_ID[1]} 4K, pinned in native/assets/cc0-manifest.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)",
     }
     Path(path).with_suffix(".provenance.json").write_text(json.dumps(side, indent=1))
     print(f"export: wrote {path} ({len(data) / 1e6:.1f} MB, sha256 {side['sha256'][:12]})", flush=True)
@@ -5156,7 +5587,7 @@ def export_station_lights(out_path, layout_sha256):
     hero_targets = [
         ("hero_conc_east_fare",  -1, -84.0, -1.0),
         ("hero_conc_west_fare",  -1,  96.0, -1.0),
-        ("hero_conc_corridor",   -1,  -6.0,  9.5),
+        ("hero_conc_corridor",   -1,  58.0, 10.5),
         ("hero_muni_atrium",     -2, -12.0,  0.0),
         ("hero_muni_mid",        -2,  36.0,  0.0),
         ("hero_bart_central",    -3,   4.0,  0.0),
@@ -5167,8 +5598,8 @@ def export_station_lights(out_path, layout_sha256):
         if is_conc_l:
             if is_corr_l:
                 keep = True
-                candela = 740.0
-                rng = 12.6
+                candela = 520.0  # inverse-square calibrated for dropped 3.55 m corridor ceiling (matches 740 cd @ 4.33 m!)
+                rng = 11.8
                 col = unit_luma((1.00, 0.93, 0.82))
                 eff_half_len = max(half_len_v, 1.65)
             else:
@@ -5276,7 +5707,7 @@ def export_station_lights(out_path, layout_sha256):
     # Street stairwell concourse-mouth ceiling fixtures ONLY (zero fake mid-air stairwell bulbs!):
     # Warm 3050K architectural vestibule light on the concourse ceiling outside each street stairwell
     # contrasts naturally against cool ~6500K SF street daylight pouring down from the open sky throat.
-    conc_ceil_y = LEVEL_BOUNDS[-1]["ceil"]
+    conc_ceil_y = min(LEVEL_BOUNDS[-1]["ceil"], LEVEL_BOUNDS[-1]["y"] + CORRIDOR_CEIL_H)
     conc_y = LEVEL_BOUNDS[-1]["y"]
     existing_conc = [l for l in curated if l["level"] == -1]
     st_added = 0
