@@ -686,6 +686,9 @@ pub struct Network {
     pub contract_crosswalks: Vec<PedCrosswalkBand>,
     /// Mapping from `StreetContract` `u64` lane IDs to runtime `LaneId`s.
     contract_lanes: HashMap<u64, LaneId>,
+    /// Directed `(from_cid, to_cid)` contract turn arcs stored so cross-tile arcs wire up
+    /// automatically as neighboring 256 m tiles arrive.
+    pending_contract_arcs: Vec<(u64, u64)>,
 }
 
 impl Network {
@@ -731,6 +734,7 @@ impl Network {
             contract_signal_plans: Vec::new(),
             contract_crosswalks: Vec::new(),
             contract_lanes: HashMap::new(),
+            pending_contract_arcs: Vec::new(),
         }
     }
 
@@ -742,6 +746,10 @@ impl Network {
     pub fn with_emergency_rule(mut self, rule: EmergencyCorridorRule) -> Self {
         self.emergency_rule = rule;
         self
+    }
+
+    pub fn has_contract(&self) -> bool {
+        !self.contract_lanes.is_empty()
     }
 
     /// Whether any resident tile carries 2D building-wall occluders.
@@ -1224,7 +1232,9 @@ impl Network {
                 street,
                 highway: match dl.kind {
                     crate::contract::StripKind::Ramp => "motorway_link",
-                    crate::contract::StripKind::SharedStreet | crate::contract::StripKind::Alley => "living_street",
+                    crate::contract::StripKind::SharedStreet
+                    | crate::contract::StripKind::SharedYield
+                    | crate::contract::StripKind::Alley => "living_street",
                     _ => "secondary",
                 }
                 .to_string(),
@@ -1400,6 +1410,108 @@ impl Network {
             }
         }
 
+        // Wire `ControlKind::Signal` + `JunctionInput` from `contract.signal_plans` so vehicles
+        // obey real synchronized signal phases at signalized intersections!
+        for sp in &contract.signal_plans {
+            if sp.phases.is_empty() {
+                continue;
+            }
+            let c = sp.center_xz;
+            let mut approaches: Vec<(usize, f64, f64)> = Vec::new();
+            for (li, lb) in build.lanes.iter().enumerate() {
+                if lb.level != 0
+                    || lb.role == LaneRole::BikeOnly
+                    || !matches!(lb.control, ControlKind::None)
+                    || lb.points.len() < 2
+                {
+                    continue;
+                }
+                let p_end = lb.points[lb.points.len() - 1];
+                let p_prev = lb.points[lb.points.len() - 2];
+                let to_cx = c[0] - p_end[0];
+                let to_cz = c[1] - p_end[1];
+                let dist_c = to_cx.hypot(to_cz);
+                if dist_c > 36.0 {
+                    continue;
+                }
+                let dx = p_end[0] - p_prev[0];
+                let dz = p_end[1] - p_prev[1];
+                let dl = dx.hypot(dz);
+                if dl < 1e-4 {
+                    continue;
+                }
+                if dist_c > 0.5 && (dx * to_cx + dz * to_cz) / (dl * dist_c) < 0.40 {
+                    continue;
+                }
+                let bearing = dx.atan2(dz).rem_euclid(std::f64::consts::PI);
+                approaches.push((li, bearing, dist_c));
+            }
+            if approaches.is_empty() {
+                continue;
+            }
+            let base_b = approaches[0].1;
+            let mut ax0: Vec<usize> = Vec::new();
+            let mut ax1: Vec<usize> = Vec::new();
+            for &(li, b, _) in &approaches {
+                let mut d = (b - base_b).abs() % std::f64::consts::PI;
+                if d > std::f64::consts::FRAC_PI_2 {
+                    d = std::f64::consts::PI - d;
+                }
+                if d <= std::f64::consts::FRAC_PI_4 {
+                    ax0.push(li);
+                } else {
+                    ax1.push(li);
+                }
+            }
+            if ax0.is_empty() || ax1.is_empty() {
+                continue;
+            }
+            let j_idx = build.junctions.len() as JunctionId;
+            let mut axes = Vec::with_capacity(2);
+            let mut crossing_m = Vec::with_capacity(2);
+            for (ai, members_idx) in [ax0, ax1].into_iter().enumerate() {
+                let bearing = if ai == 0 {
+                    base_b
+                } else {
+                    (base_b + std::f64::consts::FRAC_PI_2).rem_euclid(std::f64::consts::PI)
+                };
+                let mut members = Vec::with_capacity(members_idx.len());
+                let mut span = 0.0f64;
+                for li in members_idx {
+                    let lane_len = geom::cumulative(&build.lanes[li].points).last().copied().unwrap_or(0.0);
+                    let stop_offset = (dims.crosswalk_m + dims.limit_line_setback_m).min((lane_len * 0.30).max(0.5));
+                    build.lanes[li].control = ControlKind::Signal {
+                        junction: j_idx,
+                        axis: ai as u8,
+                        stop_offset_m: stop_offset,
+                        bar_depth_m: dims.limit_line_width_m,
+                        drawn: false,
+                    };
+                    span += build.lanes[li].width;
+                    members.push(crate::signals::MemberInput {
+                        lane: li as u32,
+                        highway: build.lanes[li].highway.clone(),
+                        posted_mps: build.lanes[li].max_speed,
+                        recorded_mps: Some(build.lanes[li].max_speed),
+                        stop_offset_m: stop_offset,
+                        carriageway_half_m: Some(build.lanes[li].width),
+                    });
+                }
+                axes.push(crate::signals::AxisInput { bearing, members });
+                crossing_m.push(span.max(dims.city_lane_m * 2.0));
+            }
+            let j_tile = TileKey::of(c[0], c[1]);
+            build.junctions.push(JunctionInput {
+                signal_ids: vec![format!("contract-sig:{}", sp.junction_id)],
+                centre: c,
+                phase_offset: 0.0,
+                orphan: false,
+                axes,
+                crossing_m,
+                tile: Some((j_tile.x, j_tile.z)),
+            });
+        }
+
         self.add(build);
 
         // Merge contract-level parking, crosswalks, and synchronized signal plans.
@@ -1414,6 +1526,49 @@ impl Network {
                 self.contract_lanes.insert(cid, id);
                 mapped.insert(cid, id);
             }
+        }
+
+        // Stitch cross-tile `turn_arcs` cleanly as neighboring tiles arrive!
+        for arc in &contract.traffic_graph.turn_arcs {
+            if !self.pending_contract_arcs.contains(&(arc.from_lane_id, arc.to_lane_id)) {
+                self.pending_contract_arcs.push((arc.from_lane_id, arc.to_lane_id));
+            }
+        }
+        let mut relink_nodes: Vec<NodeId> = Vec::new();
+        for &(from_cid, to_cid) in &self.pending_contract_arcs {
+            let (Some(&from_id), Some(&to_id)) = (
+                self.contract_lanes.get(&from_cid),
+                self.contract_lanes.get(&to_cid),
+            ) else {
+                continue;
+            };
+            if !self.lanes[from_id as usize].alive || !self.lanes[to_id as usize].alive {
+                continue;
+            }
+            let to_key = format!("contract:{to_cid}");
+            let explicit = self.lanes[from_id as usize].explicit.get_or_insert_with(Vec::new);
+            let had_key = explicit.iter().any(|(k, _)| k == &to_key);
+            if !had_key {
+                explicit.push((to_key, Some(true)));
+            }
+            let already_linked = self.lanes[from_id as usize].links.iter().any(|l| l.to == to_id);
+            if !had_key || !already_linked {
+                relink_nodes.push(self.lanes[from_id as usize].end_node);
+            }
+        }
+        if !relink_nodes.is_empty() {
+            relink_nodes.sort_unstable();
+            relink_nodes.dedup();
+            self.relink_nodes(&relink_nodes);
+        }
+        if self.pending_contract_arcs.len() > 8192 {
+            let live = &self.contract_lanes;
+            let lanes = &self.lanes;
+            self.pending_contract_arcs.retain(|&(f, t)| {
+                let f_ok = live.get(&f).map_or(true, |&id| lanes[id as usize].alive);
+                let t_ok = live.get(&t).map_or(true, |&id| lanes[id as usize].alive);
+                f_ok && t_ok
+            });
         }
         mapped
     }

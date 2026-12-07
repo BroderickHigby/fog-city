@@ -91,6 +91,10 @@ pub struct RegionConfig {
     /// group's line turned from square across the walk by its own keyed
     /// angle (`GROUP_STAGGER_RAD`).
     pub stagger: bool,
+    /// (eo-app `--people-gait`; false, the default, as before) ~6% of solo
+    /// sidewalk pedestrians jog at 2.55..3.25 m/s while obeying signals,
+    /// crossings, and traffic clearances.
+    pub joggers: bool,
     /// The traffic by street class and hour (eo-app `--car-density`) in place of
     /// the JS pool's even spread and its fixed local target; None (the default) as before.
     pub traffic: Option<TrafficDensity>,
@@ -194,6 +198,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            joggers: false,
             incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
             npc_routines: false,
             npc_vehicles: false,
@@ -223,6 +228,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            joggers: false,
             incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
             npc_routines: false,
             npc_vehicles: false,
@@ -832,13 +838,19 @@ impl Region {
             let _cadence = rng.next_f64();
             let gait = rng.next_f64() * 6.28;
             let _bob = rng.next_f64();
-            let walker_speed = match solo {
+            let mut walker_speed = match solo {
                 Some(u) => solo_cruise_speed(speed, u),
                 None => speed,
             };
             let s = js_clamp(base + (m as f64 - (members - 1) as f64 / 2.0) * 0.9, lo, hi);
             let key = self.crowd.next_key;
             self.crowd.next_key += 1;
+            if self.cfg.joggers && !as_group {
+                let jr = crate::rng::keyed_random(&format!("ambient-{key}"), "jogger");
+                if jr < 0.06 {
+                    walker_speed = 2.55 + (jr / 0.06) * 0.70;
+                }
+            }
             self.crowd.push(Walker::new(key, footway, s, dir, walker_speed, lateral, f.road_side, as_group, gait));
         }
         // (`--people-groups`) the group keeps together: its first member leads
@@ -1779,6 +1791,7 @@ impl Region {
             let mut ambient_inputs = Vec::new();
             let mut extra_peds = Vec::with_capacity(self.crowd.walkers.len());
             if !self.crowd.walkers.is_empty() {
+                let mut active_keys = Vec::with_capacity(self.crowd.walkers.len());
                 let mut new_keys = Vec::new();
                 for (wi, w) in self.crowd.walkers.iter().enumerate() {
                     let yaw = if w.yaw.is_finite() { w.yaw } else { 0.0 };
@@ -1797,8 +1810,11 @@ impl Region {
                     });
                     if life.enable_social {
                         let is_party_follower = w.party.is_some_and(|p| p.slot > 0);
-                        if !is_party_follower && self.ambient_social_seeded.insert(w.key) {
-                            new_keys.push(w.key);
+                        if !is_party_follower {
+                            active_keys.push(w.key);
+                            if self.ambient_social_seeded.insert(w.key) {
+                                new_keys.push(w.key);
+                            }
                         }
                         ambient_inputs.push(SocialActorInput {
                             citizen_id: w.key,
@@ -1810,8 +1826,12 @@ impl Region {
                         });
                     }
                 }
-                if life.enable_social && new_keys.len() >= 2 {
-                    life.social.graph.seed_ambient_sparse(&new_keys, self.cfg.seed_int ^ 0x51a7_c0de);
+                if life.enable_social && !new_keys.is_empty() && active_keys.len() >= 2 {
+                    life.social.graph.seed_ambient_sparse_against(
+                        &new_keys,
+                        &active_keys,
+                        self.cfg.seed_int ^ 0x51a7_c0de,
+                    );
                 }
             }
             life.focus_yaw = self.focus.yaw;

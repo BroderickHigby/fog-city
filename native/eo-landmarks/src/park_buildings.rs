@@ -114,7 +114,10 @@ pub fn build_exteriors_with_grounds(
         }
     } else {
         let (frame, glass) = conservatory(&conservatory_ring, conservatory_ground);
-        result.extend([structure(frame, 0.69), structure(glass, 0.23)]);
+        result.extend([
+            surface_structure(frame, "lm-victorian-woodwork", 0.69, 0.0, "facade-painted", None),
+            structure(glass, 0.23),
+        ]);
     }
     Ok(result)
 }
@@ -164,13 +167,23 @@ fn structure(mesh: MeshArrays, roughness: f64) -> Structure {
     }
 }
 
-fn kit_structure(mesh: MeshArrays, kit: &str, roughness: f64, metalness: f64) -> Structure {
+fn surface_structure(
+    mesh: MeshArrays,
+    surface: &str,
+    roughness: f64,
+    metalness: f64,
+    env: &str,
+    options: Option<serde_json::Value>,
+) -> Structure {
+    let mut material = plain_material(roughness, metalness, env);
+    material.surface = Some(surface.into());
+    material.surface_options = options;
     Structure {
         name: mesh.name.clone(),
         cast: true,
         footway: false,
-        kit: Some(kit.into()),
-        material: plain_material(roughness, metalness, "facade-masonry"),
+        kit: None,
+        material,
         mesh: mesh.freeze(),
     }
 }
@@ -261,6 +274,9 @@ fn push_barrier_box(barrier: &mut Vec<[V3; 3]>, p: &[V3; 8]) {
 
 /// Shared geometric frame & elevation survey for one octagonal windmill.
 struct WindmillFrame {
+    name: &'static str,
+    murphy: bool,
+    door_yaw: f64,
     cx: f64,
     cz: f64,
     /// Local +u (right) unit vector in world XZ.
@@ -322,7 +338,7 @@ impl WindmillFrame {
             min_g = min_g.min(g);
             max_g = max_g.max(g);
         }
-        let [dx, dz] = to_xz(0.0, a_out + 1.55);
+        let [dx, dz] = to_xz(0.0, a_out + 0.95);
         let door_ground = ground(dx, dz);
         let floor_y = max_g + 0.24;
         let h_chamber = if spec.murphy { 4.55 } else { 4.35 };
@@ -333,6 +349,9 @@ impl WindmillFrame {
         let r_gear = if spec.murphy { 1.10 } else { 1.24 };
 
         Self {
+            name: spec.name,
+            murphy: spec.murphy,
+            door_yaw: spec.door_yaw,
             cx,
             cz,
             right,
@@ -434,8 +453,8 @@ fn build_wall_facet(
     opening: Option<WallOpening>,
     masonry: &mut MeshArrays,
     plaster: &mut MeshArrays,
-    planks: &mut MeshArrays,
-    hewn_oak: &mut MeshArrays,
+    timber_planks: &mut MeshArrays,
+    oak_vertical: &mut MeshArrays,
     iron: &mut MeshArrays,
     glazing: &mut MeshArrays,
 ) {
@@ -445,30 +464,79 @@ fn build_wall_facet(
     let neg_t = [-t_vec[0], -t_vec[1], -t_vec[2]];
 
     let stone_tone = 0.94 + 0.12 * tree_hash(k as i64, 1, 701);
-    let stone_col = shade(srgb_hex(0xa69d8c), stone_tone);
-    let stone_trim = shade(srgb_hex(0xb8b09f), stone_tone);
-    let plaster_base = shade(srgb_hex(0xd6cab6), 0.96 + 0.06 * tree_hash(k as i64, 2, 702));
-    let plaster_shadow = shade(plaster_base, 0.82);
-    let reveal_plaster = shade(srgb_hex(0xcbc0ac), 0.96 + 0.06 * tree_hash(k as i64, 3, 703));
-    let oak_dark = srgb_hex(0x68482c);
-    let oak_mid = srgb_hex(0x8e6640);
-    let oak_dado = shade(srgb_hex(0x7c5836), 0.94 + 0.10 * tree_hash(k as i64, 4, 704));
-    let iron_col = srgb_hex(0x24262a);
+    let stone_col = shade(srgb_hex(0xa49b88), stone_tone);
+    let stone_plinth = shade(srgb_hex(0x8c8474), stone_tone);
+    let stone_trim = shade(srgb_hex(0xb8af9c), stone_tone);
+    let stone_reveal = shade(srgb_hex(0x888070), stone_tone);
+    let plaster_base = shade(srgb_hex(0xd6cbb6), 0.96 + 0.06 * tree_hash(k as i64, 2, 702));
+    let reveal_plaster = shade(srgb_hex(0xc4b8a2), 0.96 + 0.06 * tree_hash(k as i64, 3, 703));
+    let oak_dark = srgb_hex(0x5e4026);
+    let oak_mid = srgb_hex(0x88613c);
+    let oak_dado = shade(srgb_hex(0x765232), 0.94 + 0.10 * tree_hash(k as i64, 4, 704));
+    let oak_cap = srgb_hex(0x4e341e);
+    let iron_col = srgb_hex(0x282b30);
+    let iron_bolt = srgb_hex(0x363a40);
 
     let y_dado = f.floor_y + 0.86;
     let y_in_lo = f.floor_y;
     let y_in_hi = f.ceil_y;
+    let y_plinth_top = (f.floor_y - 0.04).max(y_outer_lo + 0.25);
 
-    let plaster_shade = |y: f64| {
-        let t = ((y - y_dado) / (y_in_hi - y_dado).max(0.1)).clamp(0.0, 1.0);
-        // Subtle architectural AO darkening near ceiling plate and dado rail.
-        let ao = 0.86 + 0.14 * (PI * t).sin().powf(0.55);
-        shade(plaster_base, ao)
+    // 2D baked interior lime-plaster AO: damp warm-shadow softening near dado rail,
+    // ceiling plate, and horizontal edges beside dark oak corner posts / jambs.
+    let plaster_shade = |y: f64, horiz_ao: f64| {
+        let ty = ((y - y_dado) / (y_in_hi - y_dado).max(0.1)).clamp(0.0, 1.0);
+        let vert_ao = 0.80 + 0.20 * (PI * ty).sin().powf(0.55);
+        // Slightly warmer patina near dado rail, cooler soft shadow near ceiling.
+        let base = shade(plaster_base, vert_ao * horiz_ao);
+        [base[0], base[1] * (0.99 + 0.01 * ty), base[2] * (0.97 + 0.03 * ty)]
+    };
+
+    let add_plaster_panel = |plaster: &mut MeshArrays, s0: f64, s1: f64, y0: f64, y1: f64| {
+        if (s1 - s0).abs() < 1e-4 || (y1 - y0).abs() < 1e-4 {
+            return;
+        }
+        let span = (s1 - s0).abs();
+        let cols: Vec<(f64, f64)> = if span > 0.50 {
+            let m = (span * 0.22).min(0.28);
+            vec![(s0, 0.87), (s0 + m, 1.0), (s1 - m, 1.0), (s1, 0.87)]
+        } else {
+            vec![(s0, 0.90), (0.5 * (s0 + s1), 0.98), (s1, 0.90)]
+        };
+        let rows: Vec<f64> = if (y1 - y0).abs() > 1.2 {
+            vec![y0, y0 + 0.32, 0.5 * (y0 + y1), y1 - 0.34, y1]
+        } else {
+            vec![y0, 0.5 * (y0 + y1), y1]
+        };
+        for c_pair in cols.windows(2) {
+            let ((sa, ha), (sb, hb)) = (c_pair[0], c_pair[1]);
+            for r_pair in rows.windows(2) {
+                let (ya, yb) = (r_pair[0], r_pair[1]);
+                let a = f.facet_pt(k, sa, f.a_in, ya);
+                let b = f.facet_pt(k, sb, f.a_in, ya);
+                let c = f.facet_pt(k, sb, f.a_in, yb);
+                let e = f.facet_pt(k, sa, f.a_in, yb);
+                shaded_oriented_quad(
+                    plaster,
+                    a,
+                    b,
+                    c,
+                    e,
+                    n_in,
+                    [
+                        plaster_shade(ya, ha),
+                        plaster_shade(ya, hb),
+                        plaster_shade(yb, hb),
+                        plaster_shade(yb, ha),
+                    ],
+                );
+            }
+        }
     };
 
     let add_wall_strip = |masonry: &mut MeshArrays,
                           plaster: &mut MeshArrays,
-                          planks: &mut MeshArrays,
+                          timber_planks: &mut MeshArrays,
                           s0: f64,
                           s1: f64,
                           y0: f64,
@@ -485,26 +553,90 @@ fn build_wall_facet(
         if outer {
             oriented_quad(masonry, a, b, c, e, n_out, stone_col);
         } else if y1 <= y_dado + 1e-4 {
-            oriented_quad(planks, a, b, c, e, n_in, oak_dado);
+            oriented_quad(timber_planks, a, b, c, e, n_in, oak_dado);
         } else if y0 >= y_dado - 1e-4 {
-            let c0 = plaster_shade(y0);
-            let c1 = plaster_shade(y1);
-            shaded_oriented_quad(plaster, a, b, c, e, n_in, [c0, c0, c1, c1]);
+            add_plaster_panel(plaster, s0, s1, y0, y1);
         } else {
             let am = f.facet_pt(k, s0, d, y_dado);
             let bm = f.facet_pt(k, s1, d, y_dado);
-            oriented_quad(planks, a, b, bm, am, n_in, oak_dado);
-            let c0 = plaster_shade(y_dado);
-            let c1 = plaster_shade(y1);
-            shaded_oriented_quad(plaster, am, bm, c, e, n_in, [c0, c0, c1, c1]);
+            oriented_quad(timber_planks, a, b, bm, am, n_in, oak_dado);
+            add_plaster_panel(plaster, s0, s1, y_dado, y1);
         }
     };
 
-    // Vertical rough-hewn oak corner wall framing post & ceiling plate along inner face.
+    // Helper: 2-piece moulded overhanging wainscot cap rail + beveled timber skirting board.
+    let add_wainscot_trim = |timber_planks: &mut MeshArrays, s0: f64, s1: f64| {
+        if (s1 - s0).abs() < 1e-4 {
+            return;
+        }
+        // Top moulded wainscot rail overhang ledge.
+        timber_planks.beam(
+            f.facet_pt(k, s0, f.a_in - 0.048, y_dado + 0.014),
+            f.facet_pt(k, s1, f.a_in - 0.048, y_dado + 0.014),
+            0.105,
+            0.052,
+            oak_cap,
+        );
+        // Recessed cove bead molding directly beneath the cap ledge.
+        timber_planks.beam(
+            f.facet_pt(k, s0, f.a_in - 0.030, y_dado - 0.032),
+            f.facet_pt(k, s1, f.a_in - 0.030, y_dado - 0.032),
+            0.068,
+            0.042,
+            oak_dark,
+        );
+        // Heavy oak skirting baseboard + top chamfer bead.
+        timber_planks.beam(
+            f.facet_pt(k, s0, f.a_in - 0.032, y_in_lo + 0.072),
+            f.facet_pt(k, s1, f.a_in - 0.032, y_in_lo + 0.072),
+            0.072,
+            0.144,
+            oak_dark,
+        );
+        timber_planks.beam(
+            f.facet_pt(k, s0, f.a_in - 0.022, y_in_lo + 0.150),
+            f.facet_pt(k, s1, f.a_in - 0.022, y_in_lo + 0.150),
+            0.046,
+            0.024,
+            oak_cap,
+        );
+    };
+
+    // Helper: projecting weathered limestone base water-table plinth along exterior wall foot.
+    let add_outer_plinth = |masonry: &mut MeshArrays, s0: f64, s1: f64| {
+        if (s1 - s0).abs() < 1e-4 || y_plinth_top <= y_outer_lo + 0.05 {
+            return;
+        }
+        let d0 = f.a_out - 0.02;
+        let d1 = f.a_out + 0.065;
+        let y_bevel = y_plinth_top + 0.06;
+        // Vertical plinth face.
+        oriented_quad(
+            masonry,
+            f.facet_pt(k, s0, d1, y_outer_lo),
+            f.facet_pt(k, s1, d1, y_outer_lo),
+            f.facet_pt(k, s1, d1, y_plinth_top),
+            f.facet_pt(k, s0, d1, y_plinth_top),
+            n_out,
+            stone_plinth,
+        );
+        // Chamfered water-table drip bevel shedding rainwater off the tower base.
+        oriented_quad(
+            masonry,
+            f.facet_pt(k, s0, d1, y_plinth_top),
+            f.facet_pt(k, s1, d1, y_plinth_top),
+            f.facet_pt(k, s1, d0, y_bevel),
+            f.facet_pt(k, s0, d0, y_bevel),
+            normalise([n_out[0] * 0.65, 0.76, n_out[2] * 0.65]),
+            stone_trim,
+        );
+    };
+
+    // Vertical rough-hewn oak corner wall framing post (`oak_vertical`) & ceiling plate (`timber_planks`).
     let corner_l = f.facet_pt(k, -f.hw_in + 0.08, f.a_in - 0.07, y_in_lo);
     let corner_l_top = f.facet_pt(k, -f.hw_in + 0.08, f.a_in - 0.07, y_in_hi);
-    hewn_oak.beam(corner_l, corner_l_top, 0.18, 0.16, oak_dark);
-    hewn_oak.beam(
+    oak_vertical.beam(corner_l, corner_l_top, 0.18, 0.16, oak_dark);
+    timber_planks.beam(
         f.facet_pt(k, -f.hw_in, f.a_in - 0.08, y_in_hi - 0.10),
         f.facet_pt(k, f.hw_in, f.a_in - 0.08, y_in_hi - 0.10),
         0.18,
@@ -514,117 +646,140 @@ fn build_wall_facet(
 
     let Some(op) = opening else {
         // Solid wall facet (e.g., Facet 3 behind upper flight of wooden staircase).
-        add_wall_strip(masonry, plaster, planks, -f.hw_out, f.hw_out, y_outer_lo, y_outer_hi, true);
-        add_wall_strip(masonry, plaster, planks, -f.hw_in, f.hw_in, y_in_lo, y_in_hi, false);
-        // Molded wooden dado rail & baseboard along inner wall.
-        hewn_oak.beam(
-            f.facet_pt(k, -f.hw_in, f.a_in - 0.04, y_dado),
-            f.facet_pt(k, f.hw_in, f.a_in - 0.04, y_dado),
-            0.09,
-            0.08,
-            oak_dark,
-        );
-        hewn_oak.beam(
-            f.facet_pt(k, -f.hw_in, f.a_in - 0.03, y_in_lo + 0.07),
-            f.facet_pt(k, f.hw_in, f.a_in - 0.03, y_in_lo + 0.07),
-            0.07,
-            0.14,
-            oak_dark,
-        );
+        add_wall_strip(masonry, plaster, timber_planks, -f.hw_out, f.hw_out, y_outer_lo, y_outer_hi, true);
+        add_outer_plinth(masonry, -f.hw_out, f.hw_out);
+        add_wall_strip(masonry, plaster, timber_planks, -f.hw_in, f.hw_in, y_in_lo, y_in_hi, false);
+        add_wainscot_trim(timber_planks, -f.hw_in, f.hw_in);
         return;
     };
 
     let ow = op.half_w;
     // Left and right solid piers (outer masonry + inner plaster/wainscot).
-    add_wall_strip(masonry, plaster, planks, -f.hw_out, -ow, y_outer_lo, y_outer_hi, true);
-    add_wall_strip(masonry, plaster, planks, ow, f.hw_out, y_outer_lo, y_outer_hi, true);
-    add_wall_strip(masonry, plaster, planks, -f.hw_in, -ow, y_in_lo, y_in_hi, false);
-    add_wall_strip(masonry, plaster, planks, ow, f.hw_in, y_in_lo, y_in_hi, false);
+    add_wall_strip(masonry, plaster, timber_planks, -f.hw_out, -ow, y_outer_lo, y_outer_hi, true);
+    add_wall_strip(masonry, plaster, timber_planks, ow, f.hw_out, y_outer_lo, y_outer_hi, true);
+    add_outer_plinth(masonry, -f.hw_out, -ow);
+    add_outer_plinth(masonry, ow, f.hw_out);
+    add_wall_strip(masonry, plaster, timber_planks, -f.hw_in, -ow, y_in_lo, y_in_hi, false);
+    add_wall_strip(masonry, plaster, timber_planks, ow, f.hw_in, y_in_lo, y_in_hi, false);
 
-    // Baseboard and dado rail across both side piers.
-    for (s0, s1) in [(-f.hw_in, -ow), (ow, f.hw_in)] {
-        hewn_oak.beam(
-            f.facet_pt(k, s0, f.a_in - 0.04, y_dado),
-            f.facet_pt(k, s1, f.a_in - 0.04, y_dado),
-            0.09,
-            0.08,
-            oak_dark,
-        );
-        hewn_oak.beam(
-            f.facet_pt(k, s0, f.a_in - 0.03, y_in_lo + 0.07),
-            f.facet_pt(k, s1, f.a_in - 0.03, y_in_lo + 0.07),
-            0.07,
-            0.14,
-            oak_dark,
-        );
-    }
+    // Moulded wainscot cap rail and baseboard skirting across both side piers.
+    add_wainscot_trim(timber_planks, -f.hw_in, -ow);
+    add_wainscot_trim(timber_planks, ow, f.hw_in);
+
+    let d_frame = f.a_in + 0.18;
 
     // Wall below opening (for windows, or buried footing below doorway threshold).
     if op.is_door {
-        add_wall_strip(masonry, plaster, planks, -ow, ow, y_outer_lo, f.floor_y - 0.02, true);
+        add_wall_strip(masonry, plaster, timber_planks, -ow, ow, y_outer_lo, f.floor_y - 0.02, true);
     } else {
-        add_wall_strip(masonry, plaster, planks, -ow, ow, y_outer_lo, op.y_sill, true);
-        add_wall_strip(masonry, plaster, planks, -ow, ow, y_in_lo, op.y_sill, false);
-        // Sill reveal + projecting interior oak sill + exterior weathered stone sill.
+        add_wall_strip(masonry, plaster, timber_planks, -ow, ow, y_outer_lo, op.y_sill, true);
+        add_outer_plinth(masonry, -ow, ow);
+        add_wall_strip(masonry, plaster, timber_planks, -ow, ow, y_in_lo, op.y_sill, false);
+        // Split recessed sill reveal: interior oak/plaster sill ledge inside `d_frame`, weathered
+        // beveled limestone sill outside `d_frame` (no bright plaster leaking outside!).
         oriented_quad(
-            plaster,
+            timber_planks,
             f.facet_pt(k, -ow, f.a_in, op.y_sill),
             f.facet_pt(k, ow, f.a_in, op.y_sill),
-            f.facet_pt(k, ow, f.a_out, op.y_sill),
-            f.facet_pt(k, -ow, f.a_out, op.y_sill),
+            f.facet_pt(k, ow, d_frame, op.y_sill),
+            f.facet_pt(k, -ow, d_frame, op.y_sill),
             [0.0, 1.0, 0.0],
-            reveal_plaster,
+            oak_mid,
         );
-        hewn_oak.beam(
-            f.facet_pt(k, -ow - 0.10, f.a_in - 0.04, op.y_sill - 0.02),
-            f.facet_pt(k, ow + 0.10, f.a_in - 0.04, op.y_sill - 0.02),
-            0.14,
-            0.09,
+        oriented_quad(
+            masonry,
+            f.facet_pt(k, -ow, d_frame, op.y_sill),
+            f.facet_pt(k, ow, d_frame, op.y_sill),
+            f.facet_pt(k, ow, f.a_out + 0.04, op.y_sill - 0.025),
+            f.facet_pt(k, -ow, f.a_out + 0.04, op.y_sill - 0.025),
+            normalise([n_out[0] * 0.10, 0.995, n_out[2] * 0.10]),
+            stone_trim,
+        );
+        // Projecting interior beveled oak window sill + recessed apron trim.
+        timber_planks.beam(
+            f.facet_pt(k, -ow - 0.12, f.a_in - 0.055, op.y_sill - 0.018),
+            f.facet_pt(k, ow + 0.12, f.a_in - 0.055, op.y_sill - 0.018),
+            0.15,
+            0.068,
+            oak_cap,
+        );
+        timber_planks.beam(
+            f.facet_pt(k, -ow - 0.08, f.a_in - 0.032, op.y_sill - 0.075),
+            f.facet_pt(k, ow + 0.08, f.a_in - 0.032, op.y_sill - 0.075),
+            0.072,
+            0.055,
             oak_dark,
         );
+        // Projecting carved weathered limestone exterior window sill with drip shadow.
         masonry.beam(
-            f.facet_pt(k, -ow - 0.12, f.a_out + 0.05, op.y_sill - 0.04),
-            f.facet_pt(k, ow + 0.12, f.a_out + 0.05, op.y_sill - 0.04),
-            0.18,
+            f.facet_pt(k, -ow - 0.14, f.a_out + 0.065, op.y_sill - 0.055),
+            f.facet_pt(k, ow + 0.14, f.a_out + 0.065, op.y_sill - 0.055),
+            0.20,
             0.12,
             stone_trim,
         );
-        hewn_oak.beam(
-            f.facet_pt(k, -ow, f.a_in - 0.03, y_in_lo + 0.07),
-            f.facet_pt(k, ow, f.a_in - 0.03, y_in_lo + 0.07),
-            0.07,
-            0.14,
+        // Baseboard skirting beneath window wainscot.
+        timber_planks.beam(
+            f.facet_pt(k, -ow, f.a_in - 0.032, y_in_lo + 0.072),
+            f.facet_pt(k, ow, f.a_in - 0.032, y_in_lo + 0.072),
+            0.072,
+            0.144,
             oak_dark,
+        );
+        timber_planks.beam(
+            f.facet_pt(k, -ow, f.a_in - 0.022, y_in_lo + 0.150),
+            f.facet_pt(k, ow, f.a_in - 0.022, y_in_lo + 0.150),
+            0.046,
+            0.024,
+            oak_cap,
         );
     }
 
-    // Left and right vertical masonry/plaster reveals through the 0.50 m wall thickness.
+    // Left and right vertical reveals split cleanly at `d_frame`:
+    // inner plaster reveal (`a_in..d_frame`) + exterior stone reveal (`d_frame..a_out`).
     let reveal_lo = if op.is_door { f.floor_y } else { op.y_sill };
     oriented_quad(
         plaster,
         f.facet_pt(k, -ow, f.a_in, reveal_lo),
-        f.facet_pt(k, -ow, f.a_out, reveal_lo),
-        f.facet_pt(k, -ow, f.a_out, op.y_spring),
+        f.facet_pt(k, -ow, d_frame, reveal_lo),
+        f.facet_pt(k, -ow, d_frame, op.y_spring),
         f.facet_pt(k, -ow, f.a_in, op.y_spring),
         t_vec,
         reveal_plaster,
     );
     oriented_quad(
+        masonry,
+        f.facet_pt(k, -ow, d_frame, reveal_lo),
+        f.facet_pt(k, -ow, f.a_out, reveal_lo),
+        f.facet_pt(k, -ow, f.a_out, op.y_spring),
+        f.facet_pt(k, -ow, d_frame, op.y_spring),
+        t_vec,
+        stone_reveal,
+    );
+    oriented_quad(
         plaster,
-        f.facet_pt(k, ow, f.a_out, reveal_lo),
+        f.facet_pt(k, ow, d_frame, reveal_lo),
         f.facet_pt(k, ow, f.a_in, reveal_lo),
         f.facet_pt(k, ow, f.a_in, op.y_spring),
-        f.facet_pt(k, ow, f.a_out, op.y_spring),
+        f.facet_pt(k, ow, d_frame, op.y_spring),
         neg_t,
         reveal_plaster,
     );
+    oriented_quad(
+        masonry,
+        f.facet_pt(k, ow, f.a_out, reveal_lo),
+        f.facet_pt(k, ow, d_frame, reveal_lo),
+        f.facet_pt(k, ow, d_frame, op.y_spring),
+        f.facet_pt(k, ow, f.a_out, op.y_spring),
+        neg_t,
+        stone_reveal,
+    );
 
-    // Semicircular arch spandrels (outer masonry + inner plaster) and curved soffit reveal.
+    // Semicircular arch spandrels (outer masonry + inner plaster) and split curved soffit reveals.
     let arch_pt = |i: usize| -> (f64, f64) {
         let theta = PI * i as f64 / ARCH_SEGMENTS as f64;
         (-ow * theta.cos(), op.y_spring + op.arch_h * theta.sin())
     };
-    let d_frame = f.a_in + 0.18;
     for i in 0..ARCH_SEGMENTS {
         let (s0, y0) = arch_pt(i);
         let (s1, y1) = arch_pt(i + 1);
@@ -638,7 +793,9 @@ fn build_wall_facet(
             n_out,
             stone_col,
         );
-        // Inner plaster spandrel strip above arch curve up to ceiling (shaded softly near top).
+        // Inner plaster spandrel strip above arch curve up to ceiling (2D soft arch & cornice AO).
+        let edge_ao0 = if i == 0 || i == ARCH_SEGMENTS { 0.89 } else { 0.96 };
+        let edge_ao1 = if i + 1 == ARCH_SEGMENTS { 0.89 } else { 0.96 };
         shaded_oriented_quad(
             plaster,
             f.facet_pt(k, s0, f.a_in, y0),
@@ -646,9 +803,14 @@ fn build_wall_facet(
             f.facet_pt(k, s1, f.a_in, y_in_hi),
             f.facet_pt(k, s0, f.a_in, y_in_hi),
             n_in,
-            [plaster_shade(y0), plaster_shade(y1), plaster_shadow, plaster_shadow],
+            [
+                plaster_shade(y0, edge_ao0),
+                plaster_shade(y1, edge_ao1),
+                plaster_shade(y_in_hi, edge_ao1 * 0.94),
+                plaster_shade(y_in_hi, edge_ao0 * 0.94),
+            ],
         );
-        // Curved underside soffit reveal connecting a_in to a_out.
+        // Curved underside soffit reveal split at `d_frame` (inner plaster + outer stone).
         let mid_theta = PI * (i as f64 + 0.5) / ARCH_SEGMENTS as f64;
         let inward_arch = normalise([
             t_vec[0] * mid_theta.cos(),
@@ -658,28 +820,41 @@ fn build_wall_facet(
         oriented_quad(
             plaster,
             f.facet_pt(k, s0, f.a_in, y0),
-            f.facet_pt(k, s0, f.a_out, y0),
-            f.facet_pt(k, s1, f.a_out, y1),
+            f.facet_pt(k, s0, d_frame, y0),
+            f.facet_pt(k, s1, d_frame, y1),
             f.facet_pt(k, s1, f.a_in, y1),
             inward_arch,
             reveal_plaster,
         );
-        // Exterior arched stone voussoir hood molding + interior oak architrave.
-        masonry.beam(
-            f.facet_pt(k, s0, f.a_out + 0.03, y0 + 0.05),
-            f.facet_pt(k, s1, f.a_out + 0.03, y1 + 0.05),
-            0.12,
-            0.12,
-            stone_trim,
+        oriented_quad(
+            masonry,
+            f.facet_pt(k, s0, d_frame, y0),
+            f.facet_pt(k, s0, f.a_out, y0),
+            f.facet_pt(k, s1, f.a_out, y1),
+            f.facet_pt(k, s1, d_frame, y1),
+            inward_arch,
+            stone_reveal,
         );
-        hewn_oak.beam(
-            f.facet_pt(k, s0, f.a_in - 0.02, y0),
-            f.facet_pt(k, s1, f.a_in - 0.02, y1),
-            0.09,
-            0.10,
+        // Exterior alternating carved limestone voussoir arch blocks + projecting keystone.
+        let is_keystone = i == ARCH_SEGMENTS / 2 || i + 1 == ARCH_SEGMENTS / 2;
+        let v_tone = if i % 2 == 0 { 1.04 } else { 0.92 };
+        let v_col = shade(stone_trim, v_tone);
+        masonry.beam(
+            f.facet_pt(k, s0, f.a_out + if is_keystone { 0.055 } else { 0.032 }, y0 + 0.055),
+            f.facet_pt(k, s1, f.a_out + if is_keystone { 0.055 } else { 0.032 }, y1 + 0.055),
+            if is_keystone { 0.16 } else { 0.13 },
+            if is_keystone { 0.16 } else { 0.125 },
+            v_col,
+        );
+        // Interior arched timber architrave & inset sash frame.
+        timber_planks.beam(
+            f.facet_pt(k, s0, f.a_in - 0.022, y0),
+            f.facet_pt(k, s1, f.a_in - 0.022, y1),
+            0.092,
+            0.102,
             oak_dark,
         );
-        hewn_oak.beam(
+        timber_planks.beam(
             f.facet_pt(k, s0, d_frame, y0),
             f.facet_pt(k, s1, d_frame, y1),
             0.075,
@@ -688,16 +863,16 @@ fn build_wall_facet(
         );
     }
 
-    // Timber vertical jamb casing on inner face and inset frame plane.
+    // Timber vertical jamb casings (`oak_vertical` so grain runs vertically!).
     for side in [-1.0, 1.0] {
-        hewn_oak.beam(
-            f.facet_pt(k, side * ow, f.a_in - 0.02, reveal_lo),
-            f.facet_pt(k, side * ow, f.a_in - 0.02, op.y_spring),
-            0.09,
-            0.10,
+        oak_vertical.beam(
+            f.facet_pt(k, side * ow, f.a_in - 0.022, reveal_lo),
+            f.facet_pt(k, side * ow, f.a_in - 0.022, op.y_spring),
+            0.092,
+            0.102,
             oak_dark,
         );
-        hewn_oak.beam(
+        oak_vertical.beam(
             f.facet_pt(k, side * (ow - 0.02), d_frame, reveal_lo),
             f.facet_pt(k, side * (ow - 0.02), d_frame, op.y_spring),
             0.08,
@@ -709,21 +884,21 @@ fn build_wall_facet(
     let glass_tint = srgb_hex(0xb8ccd0);
     if op.is_door {
         // Horizontal transom beam at spring height (y_spring = floor_y + 2.34 m -> generous headroom!).
-        hewn_oak.beam(
+        timber_planks.beam(
             f.facet_pt(k, -ow, d_frame, op.y_spring),
             f.facet_pt(k, ow, d_frame, op.y_spring),
             0.11,
             0.11,
             oak_dark,
         );
-        // Radiating wooden fanlight spokes + clear double-glazed arched fanlight glass.
+        // Radiating wooden fanlight spokes + delicate forged-iron inner ring + clear fanlight glass.
         let hub_in = f.facet_pt(k, 0.0, d_frame - 0.008, op.y_spring);
         let hub_out = f.facet_pt(k, 0.0, d_frame + 0.008, op.y_spring);
         for i in 0..ARCH_SEGMENTS {
             let (s0, y0) = arch_pt(i);
             let (s1, y1) = arch_pt(i + 1);
             if i > 0 && i % 2 == 0 {
-                hewn_oak.beam(
+                timber_planks.beam(
                     f.facet_pt(k, 0.0, d_frame, op.y_spring),
                     f.facet_pt(k, s0, d_frame, y0),
                     0.042,
@@ -731,6 +906,16 @@ fn build_wall_facet(
                     oak_dark,
                 );
             }
+            // Delicate inner iron fanlight glazing arc bar.
+            let t0 = PI * i as f64 / ARCH_SEGMENTS as f64;
+            let t1 = PI * (i + 1) as f64 / ARCH_SEGMENTS as f64;
+            iron.beam(
+                f.facet_pt(k, -ow * 0.52 * t0.cos(), d_frame, op.y_spring + op.arch_h * 0.52 * t0.sin()),
+                f.facet_pt(k, -ow * 0.52 * t1.cos(), d_frame, op.y_spring + op.arch_h * 0.52 * t1.sin()),
+                0.016,
+                0.022,
+                iron_col,
+            );
             oriented_tri(
                 glazing,
                 hub_out,
@@ -769,7 +954,7 @@ fn build_wall_facet(
                     hinge_v + dir_v * t_along + norm_v * thick,
                 )
             };
-            // Vertical oak planks across the door leaf.
+            // Vertical oak planks across the door leaf (`oak_vertical` -> authentic vertical grain!).
             let n_planks = 5;
             for p_idx in 0..n_planks {
                 let t0 = leaf_w * p_idx as f64 / n_planks as f64;
@@ -778,7 +963,7 @@ fn build_wall_facet(
                 let n_pos = f.dir(norm_u, 0.0, norm_v);
                 let n_neg = [-n_pos[0], -n_pos[1], -n_pos[2]];
                 oriented_quad(
-                    hewn_oak,
+                    oak_vertical,
                     leaf_pt(t0, 0.0, 0.032),
                     leaf_pt(t1, 0.0, 0.032),
                     leaf_pt(t1, leaf_h, 0.032),
@@ -787,7 +972,7 @@ fn build_wall_facet(
                     col,
                 );
                 oriented_quad(
-                    hewn_oak,
+                    oak_vertical,
                     leaf_pt(t0, 0.0, -0.032),
                     leaf_pt(t1, 0.0, -0.032),
                     leaf_pt(t1, leaf_h, -0.032),
@@ -796,19 +981,25 @@ fn build_wall_facet(
                     col,
                 );
             }
-            // Heavy oak stiles, rails, diagonal Z-brace & forged-iron strap hinges.
+            // Heavy oak stiles (`oak_vertical`), rails & Z-brace (`timber_planks`), forged-iron hardware (`iron`).
             for y_rail in [0.10, leaf_h * 0.50, leaf_h - 0.10] {
-                hewn_oak.beam(leaf_pt(0.0, y_rail, 0.0), leaf_pt(leaf_w, y_rail, 0.0), 0.10, 0.09, oak_dark);
+                timber_planks.beam(
+                    leaf_pt(0.0, y_rail, 0.0),
+                    leaf_pt(leaf_w, y_rail, 0.0),
+                    0.10,
+                    0.09,
+                    oak_dark,
+                );
             }
-            hewn_oak.beam(leaf_pt(0.05, 0.0, 0.0), leaf_pt(0.05, leaf_h, 0.0), 0.09, 0.09, oak_dark);
-            hewn_oak.beam(
+            oak_vertical.beam(leaf_pt(0.05, 0.0, 0.0), leaf_pt(0.05, leaf_h, 0.0), 0.09, 0.09, oak_dark);
+            oak_vertical.beam(
                 leaf_pt(leaf_w - 0.05, 0.0, 0.0),
                 leaf_pt(leaf_w - 0.05, leaf_h, 0.0),
                 0.09,
                 0.09,
                 oak_dark,
             );
-            hewn_oak.beam(
+            timber_planks.beam(
                 leaf_pt(0.08, 0.16, 0.0),
                 leaf_pt(leaf_w - 0.08, leaf_h * 0.48, 0.0),
                 0.08,
@@ -818,40 +1009,57 @@ fn build_wall_facet(
             for y_hinge in [0.38, leaf_h - 0.42] {
                 iron.beam(
                     leaf_pt(0.0, y_hinge, 0.0),
-                    leaf_pt(leaf_w * 0.56, y_hinge, 0.0),
-                    0.055,
-                    0.105,
+                    leaf_pt(leaf_w * 0.58, y_hinge, 0.0),
+                    0.056,
+                    0.108,
                     iron_col,
                 );
+                // Forged-iron strap bolt heads protruding on both faces of the strap hinge.
+                for frac in [0.14, 0.34, 0.52] {
+                    iron.beam(
+                        leaf_pt(leaf_w * frac, y_hinge, -0.058),
+                        leaf_pt(leaf_w * frac, y_hinge, 0.058),
+                        0.024,
+                        0.024,
+                        iron_bolt,
+                    );
+                }
             }
-            // Forged-iron handle pull near outer stile.
+            // Forged-iron latch escutcheon backplate & heavy iron pull handle near outer stile.
+            iron.beam(
+                leaf_pt(leaf_w - 0.14, 0.96, 0.0),
+                leaf_pt(leaf_w - 0.14, 1.30, 0.0),
+                0.052,
+                0.088,
+                iron_col,
+            );
             iron.beam(
                 leaf_pt(leaf_w - 0.14, 1.02, 0.0),
                 leaf_pt(leaf_w - 0.14, 1.24, 0.0),
-                0.032,
-                0.13,
-                iron_col,
+                0.030,
+                0.145,
+                iron_bolt,
             );
         }
     } else {
         // Arched timber window mullions (meeting rail, vertical center mullion, 6-pane grid,
-        // arched fanlight bars) + thin double-glazed clear panes letting daylight pour inside!
+        // delicate leaded iron saddle bars, arched fanlight bars) + double-glazed clear panes!
         let y_mid = (op.y_sill + op.y_spring) * 0.52;
-        hewn_oak.beam(
+        timber_planks.beam(
             f.facet_pt(k, -ow, d_frame, op.y_spring),
             f.facet_pt(k, ow, d_frame, op.y_spring),
             0.055,
             0.070,
             oak_dark,
         );
-        hewn_oak.beam(
+        timber_planks.beam(
             f.facet_pt(k, -ow, d_frame, y_mid),
             f.facet_pt(k, ow, d_frame, y_mid),
             0.058,
             0.072,
             oak_dark,
         );
-        hewn_oak.beam(
+        oak_vertical.beam(
             f.facet_pt(k, 0.0, d_frame, op.y_sill),
             f.facet_pt(k, 0.0, d_frame, op.y_spring),
             0.044,
@@ -862,12 +1070,22 @@ fn build_wall_facet(
             op.y_sill + (y_mid - op.y_sill) * 0.5,
             y_mid + (op.y_spring - y_mid) * 0.5,
         ] {
-            hewn_oak.beam(
+            timber_planks.beam(
                 f.facet_pt(k, -ow, d_frame, y_bar),
                 f.facet_pt(k, ow, d_frame, y_bar),
                 0.028,
                 0.042,
                 oak_dark,
+            );
+        }
+        // Subtle leaded iron glazing sub-mullions inside left/right lights for historic leaded sparkle.
+        for x_lead in [-ow * 0.50, ow * 0.50] {
+            iron.beam(
+                f.facet_pt(k, x_lead, d_frame, op.y_sill + 0.02),
+                f.facet_pt(k, x_lead, d_frame, op.y_spring),
+                0.012,
+                0.016,
+                iron_col,
             );
         }
         // Rectangular lower glazing (outer + inner thin panes).
@@ -882,14 +1100,14 @@ fn build_wall_facet(
                 glass_tint,
             );
         }
-        // Arched fanlight muntin spokes + glazing.
+        // Arched fanlight muntin spokes + leaded inner iron arc + glazing.
         let hub_out = f.facet_pt(k, 0.0, d_frame + 0.008, op.y_spring);
         let hub_in = f.facet_pt(k, 0.0, d_frame - 0.008, op.y_spring);
         for i in 0..ARCH_SEGMENTS {
             let (s0, y0) = arch_pt(i);
             let (s1, y1) = arch_pt(i + 1);
             if i == 3 || i == 5 || i == 7 {
-                hewn_oak.beam(
+                timber_planks.beam(
                     f.facet_pt(k, 0.0, d_frame, op.y_spring),
                     f.facet_pt(k, s0, d_frame, y0),
                     0.028,
@@ -897,6 +1115,15 @@ fn build_wall_facet(
                     oak_dark,
                 );
             }
+            let t0 = PI * i as f64 / ARCH_SEGMENTS as f64;
+            let t1 = PI * (i + 1) as f64 / ARCH_SEGMENTS as f64;
+            iron.beam(
+                f.facet_pt(k, -ow * 0.54 * t0.cos(), d_frame, op.y_spring + op.arch_h * 0.54 * t0.sin()),
+                f.facet_pt(k, -ow * 0.54 * t1.cos(), d_frame, op.y_spring + op.arch_h * 0.54 * t1.sin()),
+                0.012,
+                0.016,
+                iron_col,
+            );
             oriented_tri(
                 glazing,
                 hub_out,
@@ -921,62 +1148,84 @@ fn build_windmill_interior_furnishings(
     f: &WindmillFrame,
     masonry: &mut MeshArrays,
     brick: &mut MeshArrays,
-    planks: &mut MeshArrays,
-    hewn_oak: &mut MeshArrays,
+    timber_planks: &mut MeshArrays,
+    oak_vertical: &mut MeshArrays,
     iron: &mut MeshArrays,
 ) {
-    let oak_plank = srgb_hex(0xb89066);
-    let oak_beam = srgb_hex(0x7e5a38);
-    let oak_dark = srgb_hex(0x5e4026);
-    let oak_shaft = srgb_hex(0x725030);
+    let oak_plank = srgb_hex(0xb68d62);
+    let oak_beam = srgb_hex(0x7c5836);
+    let oak_dark = srgb_hex(0x5c3e24);
+    let oak_cap = srgb_hex(0x4c321c);
+    let oak_shaft = srgb_hex(0x704e2e);
     let oak_check = srgb_hex(0x3a2614);
-    let oak_gear = srgb_hex(0x8a643e);
-    let oak_cog = srgb_hex(0xa47c50);
-    let brick_base = srgb_hex(0xc8907e);
-    let iron_col = srgb_hex(0x222428);
-    let stone_step = srgb_hex(0xa8a090);
+    let oak_gear = srgb_hex(0x88623c);
+    let oak_cog = srgb_hex(0xa67e52);
+    let brick_base = srgb_hex(0xba6e58);
+    let iron_col = srgb_hex(0x282b30);
+    let iron_bolt = srgb_hex(0x3a3e46);
+    let stone_step = srgb_hex(0xa49b8a);
+    let stone_nosing = srgb_hex(0xb4ab98);
 
-    // 1. Central octagonal red-brick hearth apron + mitered oak header border.
+    // 1. Central octagonal worn red-brick hearth (3 concentric patina rings) + beveled mitered oak curb.
     let brick_a = f.r_brick * (PI / 8.0).cos();
     let y_brick = f.floor_y + 0.005;
-    let center_top = f.pt(0.0, y_brick, 0.0);
+    let r_rings = [0.24, 0.66, 1.32, brick_a];
+    let ring_ao = [0.76, 0.96, 1.00, 0.84];
     for k in 0..8 {
-        let p0 = f.oct_corner(k, brick_a, y_brick);
-        let p1 = f.oct_corner(k + 1, brick_a, y_brick);
-        let col = shade(brick_base, 0.90 + 0.18 * tree_hash(k as i64, 1, 801));
-        oriented_tri(brick, center_top, p0, p1, [0.0, 1.0, 0.0], col);
-        // Mitered dark oak border plank framing the brick octagon.
-        let b0 = f.oct_corner(k, brick_a + 0.16, f.floor_y + 0.006);
-        let b1 = f.oct_corner(k + 1, brick_a + 0.16, f.floor_y + 0.006);
-        oriented_quad(planks, p0, p1, b1, b0, [0.0, 1.0, 0.0], oak_beam);
+        let sector_var = 0.92 + 0.14 * tree_hash(k as i64, 1, 801);
+        let col_at = |ri: usize| shade(brick_base, sector_var * ring_ao[ri]);
+        for ri in 0..r_rings.len() - 1 {
+            let a0 = r_rings[ri];
+            let a1 = r_rings[ri + 1];
+            let c0 = col_at(ri);
+            let c1 = col_at(ri + 1);
+            shaded_oriented_quad(
+                brick,
+                f.oct_corner(k, a0, y_brick),
+                f.oct_corner(k + 1, a0, y_brick),
+                f.oct_corner(k + 1, a1, y_brick),
+                f.oct_corner(k, a1, y_brick),
+                [0.0, 1.0, 0.0],
+                [c0, c0, c1, c1],
+            );
+        }
+        // Mitered heavy dark-oak hearth curb border with crisp chamfered inner/outer edge.
+        let p0 = f.oct_corner(k, brick_a, f.floor_y + 0.008);
+        let p1 = f.oct_corner(k + 1, brick_a, f.floor_y + 0.008);
+        let b0 = f.oct_corner(k, brick_a + 0.17, f.floor_y + 0.008);
+        let b1 = f.oct_corner(k + 1, brick_a + 0.17, f.floor_y + 0.008);
+        oriented_quad(timber_planks, p0, p1, b1, b0, [0.0, 1.0, 0.0], oak_dark);
     }
 
-    // 2. Concentric heavy timber floor planks across all 8 octagonal sectors.
+    // 2. Concentric heavy timber floor planks across all 8 octagonal sectors (with perimeter contact AO).
     let plank_bands = 7usize;
-    let r_start = brick_a + 0.16;
+    let r_start = brick_a + 0.17;
     let r_end = f.a_in + 0.06;
     for k in 0..8 {
         for band in 0..plank_bands {
             let a0 = r_start + (r_end - r_start) * band as f64 / plank_bands as f64;
             let a1 = r_start + (r_end - r_start) * (band + 1) as f64 / plank_bands as f64;
             let tone = 0.86 + 0.24 * tree_hash(k as i64 * 17 + band as i64, band as i64, 811);
-            let col = shade(oak_plank, tone);
-            oriented_quad(
-                planks,
+            let edge_ao = if band == plank_bands - 1 { 0.88 } else { 1.0 };
+            let col0 = shade(oak_plank, tone);
+            let col1 = shade(oak_plank, tone * edge_ao);
+            shaded_oriented_quad(
+                timber_planks,
                 f.oct_corner(k, a0, f.floor_y),
                 f.oct_corner(k + 1, a0, f.floor_y),
                 f.oct_corner(k + 1, a1, f.floor_y),
                 f.oct_corner(k, a1, f.floor_y),
                 [0.0, 1.0, 0.0],
-                col,
+                [col0, col0, col1, col1],
             );
         }
     }
 
-    // 3. Stone entrance threshold & approach steps outside Facet 0 (+v).
-    let step_hw = 1.26;
+    // 3. Weathered carved limestone entrance threshold, beveled approach steps & low cheek curbs (+v),
+    //    sized cleanly inside the verge island so the bottom step seats flush before the front street curb.
+    let step_hw = 1.12;
     let v_thresh_in = f.a_in - 0.04;
-    let v_thresh_out = f.a_out + 0.68;
+    let v_thresh_out = f.a_out + 0.26;
     let box_local = |mesh: &mut MeshArrays, u0: f64, u1: f64, y0: f64, y1: f64, v0: f64, v1: f64, col: Rgb| {
         let b = [
             f.pt(u0, y0, v1),
@@ -1002,9 +1251,20 @@ fn build_windmill_interior_furnishings(
         v_thresh_out,
         stone_step,
     );
+    // Overhanging beveled threshold nosing slab.
+    box_local(
+        masonry,
+        -step_hw - 0.03,
+        step_hw + 0.03,
+        f.floor_y - 0.068,
+        f.floor_y - 0.006,
+        v_thresh_out - 0.04,
+        v_thresh_out + 0.03,
+        stone_nosing,
+    );
     let rise_total = (f.floor_y - f.door_ground).max(0.08);
     let n_steps = ((rise_total / 0.16).ceil() as usize).clamp(1, 4);
-    let tread_d = 0.34;
+    let tread_d = 0.23;
     for s_idx in 0..n_steps {
         let frac = 1.0 - (s_idx + 1) as f64 / (n_steps + 1) as f64;
         let y_top = f.door_ground + rise_total * frac;
@@ -1020,54 +1280,146 @@ fn build_windmill_interior_furnishings(
             v1,
             shade(stone_step, 0.96 - 0.03 * s_idx as f64),
         );
+        // Subtle proud beveled step nosing lip casting a crisp shadow onto the riser below.
+        box_local(
+            masonry,
+            -step_hw - 0.08,
+            step_hw + 0.08,
+            y_top - 0.055,
+            y_top + 0.004,
+            v1 - 0.05,
+            v1 + 0.025,
+            shade(stone_nosing, 0.98 - 0.03 * s_idx as f64),
+        );
+    }
+    // Flanking low carved stone cheek curbs bounding the stone entrance landing.
+    for side in [-1.0_f64, 1.0] {
+        let u0 = if side < 0.0 { -step_hw - 0.24 } else { step_hw + 0.02 };
+        let u1 = if side < 0.0 { -step_hw - 0.02 } else { step_hw + 0.24 };
+        box_local(
+            masonry,
+            u0,
+            u1,
+            f.min_g - 0.6,
+            f.floor_y + 0.12,
+            f.a_out - 0.02,
+            v_thresh_out + 0.08,
+            stone_nosing,
+        );
     }
 
-    // 4. Eight heavy square-hewn vertical oak structural posts + base blocks + ceiling ring girder.
+    // 4. Eight heavy vertical rough-hewn oak posts (`oak_vertical`, vertical Y grain!),
+    //    stepped plinths & capitals, chamfered oak corbels, forged-iron tie straps + bolts,
+    //    and octagonal ceiling ring girder + radial tie beams (`timber_planks`).
     let y_girder = f.ceil_y - 0.18;
     for k in 0..8 {
         let [pu, pv] = f.post_uv(k);
         let p_col = shade(oak_beam, 0.90 + 0.16 * tree_hash(k as i64, 5, 821));
-        hewn_oak.beam(f.pt(pu, f.floor_y, pv), f.pt(pu, f.ceil_y, pv), 0.24, 0.24, p_col);
-        // Subtle vertical adze-hewn chamfer edge strips & wood check groove along each post.
+        oak_vertical.beam(f.pt(pu, f.floor_y, pv), f.pt(pu, f.ceil_y, pv), 0.24, 0.24, p_col);
+        // Subtle vertical adze-hewn chamfer edge strips along each upright post.
         for (du, dv) in [(-0.105, -0.105), (0.105, -0.105), (0.105, 0.105), (-0.105, 0.105)] {
-            hewn_oak.beam(
-                f.pt(pu + du, f.floor_y + 0.18, pv + dv),
-                f.pt(pu + du, f.ceil_y - 0.18, pv + dv),
-                0.028,
-                0.028,
+            oak_vertical.beam(
+                f.pt(pu + du, f.floor_y + 0.20, pv + dv),
+                f.pt(pu + du, f.ceil_y - 0.22, pv + dv),
+                0.026,
+                0.026,
                 oak_dark,
             );
         }
-        // Chamfered timber post plinth collar at floor.
-        hewn_oak.beam(
+        // Stepped chamfered timber post plinth collar at floor.
+        oak_vertical.beam(
             f.pt(pu, f.floor_y, pv),
-            f.pt(pu, f.floor_y + 0.18, pv),
+            f.pt(pu, f.floor_y + 0.14, pv),
+            0.32,
+            0.32,
+            oak_cap,
+        );
+        oak_vertical.beam(
+            f.pt(pu, f.floor_y + 0.14, pv),
+            f.pt(pu, f.floor_y + 0.21, pv),
+            0.275,
+            0.275,
+            oak_dark,
+        );
+        // Chamfered timber capital bolster directly beneath the octagonal ceiling ring girder.
+        oak_vertical.beam(
+            f.pt(pu, y_girder - 0.22, pv),
+            f.pt(pu, y_girder - 0.12, pv),
             0.30,
             0.30,
             oak_dark,
         );
-        // Octagonal ring girder connecting adjacent posts below ceiling deck.
+        oak_vertical.beam(
+            f.pt(pu, y_girder - 0.12, pv),
+            f.pt(pu, y_girder - 0.04, pv),
+            0.34,
+            0.34,
+            oak_cap,
+        );
+        // Forged-iron T-strap tie band + raised square bolt heads clamping each post to the ceiling girder.
+        let r_len = pu.hypot(pv).max(1e-6);
+        let (ru, rv) = (pu / r_len, pv / r_len);
+        iron.beam(
+            f.pt(pu, y_girder - 0.34, pv),
+            f.pt(pu, y_girder + 0.02, pv),
+            0.268,
+            0.056,
+            iron_col,
+        );
+        for yb_off in [-0.28, -0.14, -0.02] {
+            for side in [-1.0, 1.0] {
+                iron.beam(
+                    f.pt(pu + side * ru * 0.148, y_girder + yb_off, pv + side * rv * 0.148),
+                    f.pt(pu + side * ru * 0.168, y_girder + yb_off, pv + side * rv * 0.168),
+                    0.024,
+                    0.024,
+                    iron_bolt,
+                );
+            }
+        }
+        // Octagonal ring girder connecting adjacent posts below ceiling deck (`timber_planks`).
         let [qu, qv] = f.post_uv((k + 1) % 8);
-        hewn_oak.beam(f.pt(pu, y_girder, pv), f.pt(qu, y_girder, qv), 0.24, 0.30, oak_dark);
-        // Diagonal timber knee braces stiffening post-to-girder joints.
-        let mid_u = pu + (qu - pu) * 0.28;
-        let mid_v = pv + (qv - pv) * 0.28;
-        hewn_oak.beam(
-            f.pt(pu, y_girder - 0.52, pv),
-            f.pt(mid_u, y_girder - 0.06, mid_v),
-            0.12,
-            0.14,
-            oak_dark,
-        );
+        let [prev_u, prev_v] = f.post_uv((k + 7) % 8);
+        timber_planks.beam(f.pt(pu, y_girder, pv), f.pt(qu, y_girder, qv), 0.24, 0.30, oak_dark);
+        // Paired chamfered oak post corbels / knee braces stiffening BOTH sides of every post-to-girder joint!
+        for [nu, nv] in [[qu, qv], [prev_u, prev_v]] {
+            let mid_u = pu + (nu - pu) * 0.26;
+            let mid_v = pv + (nv - pv) * 0.26;
+            timber_planks.beam(
+                f.pt(pu, y_girder - 0.56, pv),
+                f.pt(mid_u, y_girder - 0.06, mid_v),
+                0.13,
+                0.15,
+                oak_dark,
+            );
+            // Stepped lower corbel heel block seated neatly against the post face.
+            let heel_u = pu + (nu - pu) * 0.07;
+            let heel_v = pv + (nv - pv) * 0.07;
+            timber_planks.beam(
+                f.pt(pu, y_girder - 0.62, pv),
+                f.pt(heel_u, y_girder - 0.44, heel_v),
+                0.15,
+                0.10,
+                oak_cap,
+            );
+        }
         // Radial main ceiling tie beam from central shaft collar out to outer wall corner.
         let outer_ang = (k as f64 + 0.5) * FRAC_PI_4;
         let r_wall = f.a_in / (PI / 8.0).cos();
-        hewn_oak.beam(
+        timber_planks.beam(
             f.pt(0.24 * outer_ang.sin(), y_girder + 0.02, 0.24 * outer_ang.cos()),
             f.pt(r_wall * outer_ang.sin(), y_girder + 0.02, r_wall * outer_ang.cos()),
             0.22,
             0.28,
             oak_beam,
+        );
+        // Inward chamfered corbel knee brace supporting the radial ceiling tie beam from each post.
+        timber_planks.beam(
+            f.pt(pu, y_girder - 0.48, pv),
+            f.pt(pu - ru * 0.44, y_girder - 0.06, pv - rv * 0.44),
+            0.11,
+            0.13,
+            oak_dark,
         );
     }
 
@@ -1082,23 +1434,24 @@ fn build_windmill_interior_furnishings(
         let c_mid1 = f.oct_corner(k + 1, f.r_post * (PI / 8.0).cos(), y_soffit);
         let ceil_col = shade(oak_dark, 0.86 + 0.18 * tree_hash(k as i64, 7, 831));
         // Inner ceiling octagon sector (always closed around central drive shaft).
-        oriented_tri(planks, center_ceil, c_mid0, c_mid1, [0.0, -1.0, 0.0], ceil_col);
+        oriented_tri(timber_planks, center_ceil, c_mid0, c_mid1, [0.0, -1.0, 0.0], ceil_col);
         // Outer ceiling sector: leave Facet 3 (NE) open as the loft stairwell hatch!
         if k != 3 {
-            oriented_quad(planks, c_mid0, c_mid1, p1, p0, [0.0, -1.0, 0.0], ceil_col);
+            oriented_quad(timber_planks, c_mid0, c_mid1, p1, p0, [0.0, -1.0, 0.0], ceil_col);
         }
         // Intermediate parallel timber ceiling joist halfway across each sector.
         let m0 = [0.5 * (c_mid0[0] + p0[0]), y_soffit - 0.12, 0.5 * (c_mid0[2] + p0[2])];
         let m1 = [0.5 * (c_mid1[0] + p1[0]), y_soffit - 0.12, 0.5 * (c_mid1[2] + p1[2])];
         if k != 3 {
-            hewn_oak.beam(m0, m1, 0.14, 0.18, oak_beam);
+            timber_planks.beam(m0, m1, 0.14, 0.18, oak_beam);
         }
     }
 
-    // 5. Hero centerpiece: central vertical wooden main drive shaft + vertical drying checks
-    //    + forged-iron binding collars + large spoked wooden crown/spur gearwheel.
+    // 5. Hero centerpiece: central vertical oak main drive shaft (`oak_vertical` -> strictly vertical Y grain!)
+    //    + longitudinal seasoning checks + forged-iron binding collars w/ raised bolt heads & rivets
+    //    + large 48-cog spoked wooden crown/spur gearwheel (`timber_planks`).
     let r_shaft = 0.22;
-    hewn_oak.lathe(
+    oak_vertical.lathe(
         f.cx,
         f.cz,
         &[
@@ -1116,22 +1469,22 @@ fn build_windmill_interior_furnishings(
         let ang = (i as f64 + 0.15) * TAU / 6.0;
         let (sn, cs) = ang.sin_cos();
         let r_c = r_shaft * 0.99;
-        hewn_oak.beam(
+        oak_vertical.beam(
             f.pt(r_c * sn, f.floor_y + 0.36, r_c * cs),
             f.pt(r_c * sn, f.ceil_y - 0.10, r_c * cs),
-            0.016,
-            0.018,
+            0.015,
+            0.017,
             if i % 2 == 0 { oak_check } else { oak_dark },
         );
     }
-    // Bolted forged-iron floor socket base plate & 4 forged-iron binding collars on the shaft.
+    // Bolted forged-iron floor socket base plate + 8 forged hexagonal anchor bolts.
     iron.lathe(
         f.cx,
         f.cz,
         &[
-            [0.34, f.floor_y + 0.005],
-            [0.34, f.floor_y + 0.08],
-            [0.25, f.floor_y + 0.12],
+            [0.35, f.floor_y + 0.005],
+            [0.35, f.floor_y + 0.085],
+            [0.26, f.floor_y + 0.125],
             [0.25, f.floor_y + 0.34],
             [0.22, f.floor_y + 0.36],
         ],
@@ -1140,34 +1493,97 @@ fn build_windmill_interior_furnishings(
         None,
         None,
     );
-    for h_band in [0.88, 1.82, 2.74, 3.74] {
-        let yb = f.floor_y + h_band;
-        iron.lathe(
-            f.cx,
-            f.cz,
-            &[
-                [r_shaft, yb - 0.065],
-                [r_shaft + 0.026, yb - 0.055],
-                [r_shaft + 0.026, yb + 0.055],
-                [r_shaft, yb + 0.065],
-            ],
-            12,
-            iron_col,
-            None,
-            None,
+    for i in 0..8 {
+        let ang = (i as f64 + 0.5) * FRAC_PI_4;
+        let (sn, cs) = ang.sin_cos();
+        iron.beam(
+            f.pt(0.305 * sn, f.floor_y + 0.075, 0.305 * cs),
+            f.pt(0.305 * sn, f.floor_y + 0.125, 0.305 * cs),
+            0.032,
+            0.032,
+            iron_bolt,
         );
-        // Protruding iron clamp ears / bolt lugs on opposite sides of each band.
-        for side in [-1.0, 1.0] {
-            iron.beam(
-                f.pt(side * r_shaft, yb, -0.04),
-                f.pt(side * (r_shaft + 0.075), yb, -0.04),
-                0.048,
-                0.068,
+    }
+    // 4 forged-iron binding collars on the shaft, each with twin clamp lugs, cross-bolts & forged rivets.
+    let aaa_sup = crate::park_aaa::suppressed();
+    let collar_heights: [f64; 4] = [0.88, 1.82, 2.74, 3.74];
+    let collar_positions = collar_heights.map(|h| [f.cx, f.floor_y + h, f.cz]);
+    let y_gear = f.floor_y + 3.18;
+    let wm_scale = if f.murphy { 0.88 } else { 1.0 };
+    crate::park_aaa::record_windmill_anchor(crate::park_aaa::WindmillAnchor {
+        name: f.name,
+        is_murphy: f.murphy,
+        center: [f.cx, f.cz],
+        floor_y: f.floor_y,
+        door_yaw: f.door_yaw,
+        gear_pos: [f.cx, y_gear, f.cz],
+        gear_radius_m: f.r_gear,
+        collar_positions,
+        floor_props: vec![
+            // Historic wooden barrel & bucket tucked cleanly against the west inner wall (clear of walk circle!)
+            crate::park_aaa::PlacementAnchor {
+                pos: f.pt(-2.85 * wm_scale, f.floor_y, -1.25 * wm_scale),
+                yaw: f.door_yaw + 0.42,
+                scale: [1.0, 1.0, 1.0],
+                variant: 0,
+            },
+            crate::park_aaa::PlacementAnchor {
+                pos: f.pt(-2.35 * wm_scale, f.floor_y, -2.02 * wm_scale),
+                yaw: f.door_yaw + 1.15,
+                scale: [1.0, 1.0, 1.0],
+                variant: 1,
+            },
+        ],
+    });
+    if (aaa_sup & crate::park_aaa::SUPPRESS_WINDMILL_COLLARS) == 0 {
+        for h_band in collar_heights {
+            let yb = f.floor_y + h_band;
+            iron.lathe(
+                f.cx,
+                f.cz,
+                &[
+                    [r_shaft, yb - 0.068],
+                    [r_shaft + 0.028, yb - 0.056],
+                    [r_shaft + 0.028, yb + 0.056],
+                    [r_shaft, yb + 0.068],
+                ],
+                12,
                 iron_col,
+                None,
+                None,
             );
+            // Protruding forged clamp lugs + transverse hex clamp bolts on opposite sides of each band.
+            for side in [-1.0, 1.0] {
+                iron.beam(
+                    f.pt(side * r_shaft, yb, -0.04),
+                    f.pt(side * (r_shaft + 0.078), yb, -0.04),
+                    0.052,
+                    0.072,
+                    iron_col,
+                );
+                iron.beam(
+                    f.pt(side * (r_shaft + 0.052), yb, -0.095),
+                    f.pt(side * (r_shaft + 0.052), yb, 0.015),
+                    0.024,
+                    0.024,
+                    iron_bolt,
+                );
+            }
+            // 8 raised forged-iron rivet studs spaced evenly around each binding band.
+            for r_idx in 0..8 {
+                let ang = (r_idx as f64 + 0.5) * FRAC_PI_4;
+                let (sn, cs) = ang.sin_cos();
+                iron.beam(
+                    f.pt((r_shaft + 0.020) * sn, yb, (r_shaft + 0.020) * cs),
+                    f.pt((r_shaft + 0.044) * sn, yb, (r_shaft + 0.044) * cs),
+                    0.020,
+                    0.020,
+                    iron_bolt,
+                );
+            }
         }
     }
-    // Ceiling iron journal bearing flange around shaft.
+    // Ceiling forged-iron journal bearing flange around shaft + 8 bolt heads.
     iron.lathe(
         f.cx,
         f.cz,
@@ -1182,88 +1598,125 @@ fn build_windmill_interior_furnishings(
         None,
         None,
     );
-
-    // Large horizontal spoked wooden crown/spur gearwheel at y = floor_y + 3.18 m.
-    let y_gear = f.floor_y + 3.18;
-    let rim_h = 0.19;
-    let r_rim_out = f.r_gear;
-    let r_rim_in = r_rim_out - 0.21;
-    let rim_segs = 24usize;
-    for i in 0..rim_segs {
-        let a0 = TAU * i as f64 / rim_segs as f64;
-        let a1 = TAU * (i + 1) as f64 / rim_segs as f64;
-        let ring_pt = |r: f64, ang: f64, y: f64| f.pt(r * ang.sin(), y, r * ang.cos());
-        let y0 = y_gear - rim_h * 0.5;
-        let y1 = y_gear + rim_h * 0.5;
-        let rim_col = shade(oak_gear, 0.90 + 0.16 * tree_hash(i as i64, 9, 841));
-        let b = [
-            ring_pt(r_rim_in, a0, y0),
-            ring_pt(r_rim_out, a0, y0),
-            ring_pt(r_rim_out, a1, y0),
-            ring_pt(r_rim_in, a1, y0),
-        ];
-        let t = [
-            ring_pt(r_rim_in, a0, y1),
-            ring_pt(r_rim_out, a0, y1),
-            ring_pt(r_rim_out, a1, y1),
-            ring_pt(r_rim_in, a1, y1),
-        ];
-        hewn_oak.hexahedron(b, t, rim_col, ALL);
-    }
-    // 8 radial oak spokes + diagonal knee braces connecting central shaft hub to gear rim.
     for i in 0..8 {
-        let ang = (i as f64 + 0.25) * FRAC_PI_4;
+        let ang = (i as f64 + 0.5) * FRAC_PI_4;
         let (sn, cs) = ang.sin_cos();
-        hewn_oak.beam(
-            f.pt(0.20 * sn, y_gear, 0.20 * cs),
-            f.pt((r_rim_in + 0.04) * sn, y_gear, (r_rim_in + 0.04) * cs),
-            0.11,
-            0.13,
-            oak_beam,
+        iron.beam(
+            f.pt(0.36 * sn, f.ceil_y - 0.105, 0.36 * cs),
+            f.pt(0.36 * sn, f.ceil_y - 0.065, 0.36 * cs),
+            0.028,
+            0.028,
+            iron_bolt,
         );
-        hewn_oak.beam(
-            f.pt(0.22 * sn, y_gear - 0.34, 0.22 * cs),
-            f.pt((r_rim_in - 0.02) * sn, y_gear - 0.05, (r_rim_in - 0.02) * cs),
-            0.078,
-            0.088,
+    }
+
+    // Large horizontal spoked wooden crown/spur gearwheel at y = floor_y + 3.18 m (`timber_planks`).
+    if (aaa_sup & crate::park_aaa::SUPPRESS_WINDMILL_GEAR) == 0 {
+        let rim_h = 0.19;
+        let r_rim_out = f.r_gear;
+        let r_rim_in = r_rim_out - 0.21;
+        // Mortised octagonal oak hub collar + forged-iron key wedge band clamping gear spokes to the drive shaft.
+        timber_planks.lathe(
+            f.cx,
+            f.cz,
+            &[
+                [r_shaft + 0.02, y_gear - 0.16],
+                [r_shaft + 0.12, y_gear - 0.13],
+                [r_shaft + 0.12, y_gear + 0.13],
+                [r_shaft + 0.02, y_gear + 0.16],
+            ],
+            12,
             oak_dark,
+            None,
+            None,
         );
-    }
-    // 48 finely spaced hardwood spur gear cogs around the outer perimeter + 36 crown pegs.
-    let cogs = 48usize;
-    for i in 0..cogs {
-        let ang = TAU * i as f64 / cogs as f64;
-        let (sn, cs) = ang.sin_cos();
-        hewn_oak.beam(
-            f.pt((r_rim_out - 0.02) * sn, y_gear, (r_rim_out - 0.02) * cs),
-            f.pt((r_rim_out + 0.078) * sn, y_gear, (r_rim_out + 0.078) * cs),
-            0.046,
-            0.13,
-            oak_cog,
-        );
-    }
-    let pegs = 36usize;
-    let r_peg = (r_rim_in + r_rim_out) * 0.5;
-    for i in 0..pegs {
-        let ang = TAU * i as f64 / pegs as f64;
-        let (sn, cs) = ang.sin_cos();
-        hewn_oak.beam(
-            f.pt(r_peg * sn, y_gear + rim_h * 0.45, r_peg * cs),
-            f.pt(r_peg * sn, y_gear + rim_h * 0.45 + 0.10, r_peg * cs),
-            0.044,
-            0.044,
-            oak_cog,
-        );
+        let rim_segs = 24usize;
+        for i in 0..rim_segs {
+            let a0 = TAU * i as f64 / rim_segs as f64;
+            let a1 = TAU * (i + 1) as f64 / rim_segs as f64;
+            let ring_pt = |r: f64, ang: f64, y: f64| f.pt(r * ang.sin(), y, r * ang.cos());
+            let y0 = y_gear - rim_h * 0.5;
+            let y1 = y_gear + rim_h * 0.5;
+            let rim_col = shade(oak_gear, 0.90 + 0.16 * tree_hash(i as i64, 9, 841));
+            let b = [
+                ring_pt(r_rim_in, a0, y0),
+                ring_pt(r_rim_out, a0, y0),
+                ring_pt(r_rim_out, a1, y0),
+                ring_pt(r_rim_in, a1, y0),
+            ];
+            let t = [
+                ring_pt(r_rim_in, a0, y1),
+                ring_pt(r_rim_out, a0, y1),
+                ring_pt(r_rim_out, a1, y1),
+                ring_pt(r_rim_in, a1, y1),
+            ];
+            timber_planks.hexahedron(b, t, rim_col, ALL);
+        }
+        // 8 radial oak spokes + diagonal knee braces connecting central shaft hub to gear rim.
+        for i in 0..8 {
+            let ang = (i as f64 + 0.25) * FRAC_PI_4;
+            let (sn, cs) = ang.sin_cos();
+            timber_planks.beam(
+                f.pt(0.20 * sn, y_gear, 0.20 * cs),
+                f.pt((r_rim_in + 0.04) * sn, y_gear, (r_rim_in + 0.04) * cs),
+                0.11,
+                0.13,
+                oak_beam,
+            );
+            timber_planks.beam(
+                f.pt(0.22 * sn, y_gear - 0.34, 0.22 * cs),
+                f.pt((r_rim_in - 0.02) * sn, y_gear - 0.05, (r_rim_in - 0.02) * cs),
+                0.078,
+                0.088,
+                oak_dark,
+            );
+            // Forged-iron spoke bolt plate on underside of gear rim.
+            iron.beam(
+                f.pt((r_rim_in + 0.09) * sn, y_gear - rim_h * 0.5 - 0.018, (r_rim_in + 0.09) * cs),
+                f.pt((r_rim_in + 0.09) * sn, y_gear + rim_h * 0.5 + 0.018, (r_rim_in + 0.09) * cs),
+                0.024,
+                0.024,
+                iron_bolt,
+            );
+        }
+        // 48 finely spaced hardwood spur gear cogs around the outer perimeter + 36 crown pegs.
+        let cogs = 48usize;
+        for i in 0..cogs {
+            let ang = TAU * i as f64 / cogs as f64;
+            let (sn, cs) = ang.sin_cos();
+            timber_planks.beam(
+                f.pt((r_rim_out - 0.02) * sn, y_gear, (r_rim_out - 0.02) * cs),
+                f.pt((r_rim_out + 0.078) * sn, y_gear, (r_rim_out + 0.078) * cs),
+                0.046,
+                0.13,
+                oak_cog,
+            );
+        }
+        let pegs = 36usize;
+        let r_peg = (r_rim_in + r_rim_out) * 0.5;
+        for i in 0..pegs {
+            let ang = TAU * i as f64 / pegs as f64;
+            let (sn, cs) = ang.sin_cos();
+            timber_planks.beam(
+                f.pt(r_peg * sn, y_gear + rim_h * 0.45, r_peg * cs),
+                f.pt(r_peg * sn, y_gear + rim_h * 0.45 + 0.10, r_peg * cs),
+                0.044,
+                0.044,
+                oak_cog,
+            );
+        }
     }
 
     // 6. Corner wooden staircase climbing along Facet 2 (East) & Facet 3 (NE) to upper loft.
+    //    Stringers, newel posts, and vertical balusters -> `oak_vertical`; treads & handrails -> `timber_planks`.
     let s_w = 0.88;
     let d_stair = f.a_in - 0.50;
     let y_landing = f.floor_y + (f.ceil_y - f.floor_y) * 0.44;
     let f1_start = f.facet_pt(2, -1.25, d_stair, f.floor_y);
     let f1_end = f.facet_pt(2, 1.05, d_stair, y_landing);
     let n2 = f.facet_out_normal(2);
-    let build_flight = |hewn_oak: &mut MeshArrays,
+    let build_flight = |timber_planks: &mut MeshArrays,
+                        oak_vertical: &mut MeshArrays,
                         a: V3,
                         b: V3,
                         out_n: V3,
@@ -1273,8 +1726,9 @@ fn build_windmill_interior_furnishings(
             let off = [out_n[0] * side * half_w, 0.0, out_n[2] * side * half_w];
             let p0 = [a[0] + off[0], a[1] + 0.06, a[2] + off[2]];
             let p1 = [b[0] + off[0], b[1] + 0.06, b[2] + off[2]];
-            hewn_oak.beam(p0, p1, 0.075, 0.24, oak_dark);
+            oak_vertical.beam(p0, p1, 0.078, 0.24, oak_dark);
         }
+        let in_off = [-out_n[0] * (half_w + 0.04), 0.0, -out_n[2] * (half_w + 0.04)];
         for i in 1..=steps {
             let t = i as f64 / (steps + 1) as f64;
             let cx = a[0] + (b[0] - a[0]) * t;
@@ -1282,31 +1736,59 @@ fn build_windmill_interior_furnishings(
             let cz = a[2] + (b[2] - a[2]) * t;
             let p0 = [cx - out_n[0] * half_w, cy, cz - out_n[2] * half_w];
             let p1 = [cx + out_n[0] * half_w, cy, cz + out_n[2] * half_w];
-            hewn_oak.beam(
+            timber_planks.beam(
                 p0,
                 p1,
-                0.26,
-                0.055,
+                0.27,
+                0.058,
                 shade(oak_plank, 0.90 + 0.14 * tree_hash(i as i64, steps as i64, 851)),
             );
+            // Vertical oak stair baluster rising from inner stringer up to handrail.
+            oak_vertical.beam(
+                [cx + in_off[0], cy + 0.04, cz + in_off[2]],
+                [cx + in_off[0], cy + 0.94, cz + in_off[2]],
+                0.036,
+                0.036,
+                oak_dark,
+            );
         }
-        let in_off = [-out_n[0] * (half_w + 0.04), 0.0, -out_n[2] * (half_w + 0.04)];
         let bot_base = [a[0] + in_off[0], a[1], a[2] + in_off[2]];
-        let bot_top = [a[0] + in_off[0], a[1] + 0.96, a[2] + in_off[2]];
+        let bot_top = [a[0] + in_off[0], a[1] + 1.00, a[2] + in_off[2]];
         let top_base = [b[0] + in_off[0], b[1], b[2] + in_off[2]];
-        let top_top = [b[0] + in_off[0], b[1] + 0.96, b[2] + in_off[2]];
-        hewn_oak.beam(bot_base, bot_top, 0.10, 0.10, oak_dark);
-        hewn_oak.beam(top_base, top_top, 0.10, 0.10, oak_dark);
-        hewn_oak.beam(bot_top, top_top, 0.075, 0.085, oak_beam);
-        hewn_oak.beam(
+        let top_top = [b[0] + in_off[0], b[1] + 1.00, b[2] + in_off[2]];
+        oak_vertical.beam(bot_base, bot_top, 0.105, 0.105, oak_dark);
+        oak_vertical.beam(top_base, top_top, 0.105, 0.105, oak_dark);
+        // Chamfered newel cap blocks atop both stair newel posts.
+        timber_planks.beam(
+            [bot_top[0], bot_top[1] - 0.01, bot_top[2]],
+            [bot_top[0], bot_top[1] + 0.055, bot_top[2]],
+            0.135,
+            0.135,
+            oak_cap,
+        );
+        timber_planks.beam(
+            [top_top[0], top_top[1] - 0.01, top_top[2]],
+            [top_top[0], top_top[1] + 0.055, top_top[2]],
+            0.135,
+            0.135,
+            oak_cap,
+        );
+        timber_planks.beam(
+            [bot_top[0], bot_top[1] - 0.04, bot_top[2]],
+            [top_top[0], top_top[1] - 0.04, top_top[2]],
+            0.082,
+            0.090,
+            oak_beam,
+        );
+        timber_planks.beam(
             [bot_base[0], bot_base[1] + 0.50, bot_base[2]],
             [top_base[0], top_base[1] + 0.50, top_base[2]],
-            0.05,
-            0.055,
+            0.048,
+            0.054,
             oak_dark,
         );
     };
-    build_flight(hewn_oak, f1_start, f1_end, n2, 7, s_w * 0.5);
+    build_flight(timber_planks, oak_vertical, f1_start, f1_end, n2, 7, s_w * 0.5);
 
     let f2_start = f.facet_pt(3, -1.15, d_stair, y_landing);
     let f2_end = f.facet_pt(3, 1.35, d_stair, f.ceil_y);
@@ -1316,21 +1798,21 @@ fn build_windmill_interior_furnishings(
         y_landing,
         0.5 * (f1_end[2] + f2_start[2]),
     ];
-    hewn_oak.beam(
+    oak_vertical.beam(
         [land_c[0] - n2[0] * 0.44, f.floor_y, land_c[2] - n2[2] * 0.44],
         [land_c[0] - n2[0] * 0.44, y_landing, land_c[2] - n2[2] * 0.44],
         0.13,
         0.13,
         oak_dark,
     );
-    hewn_oak.beam(
+    timber_planks.beam(
         [f1_end[0], y_landing - 0.04, f1_end[2]],
         [f2_start[0], y_landing - 0.04, f2_start[2]],
         0.92,
         0.10,
         oak_beam,
     );
-    build_flight(hewn_oak, f2_start, f2_end, n3, 8, s_w * 0.5);
+    build_flight(timber_planks, oak_vertical, f2_start, f2_end, n3, 8, s_w * 0.5);
 }
 
 fn windmill_structures(
@@ -1342,10 +1824,11 @@ fn windmill_structures(
     let mut masonry = MeshArrays::new(&format!("{}:masonry", spec.name));
     let mut plaster = MeshArrays::new(&format!("{}:plaster", spec.name));
     let mut brick = MeshArrays::new(&format!("{}:brick", spec.name));
-    let mut planks = MeshArrays::new(&format!("{}:planks", spec.name));
-    let mut hewn_oak = MeshArrays::new(&format!("{}:hewn-oak", spec.name));
+    let mut timber_planks = MeshArrays::new(&format!("{}:timber-planks", spec.name));
+    let mut oak_vertical = MeshArrays::new(&format!("{}:oak-vertical", spec.name));
     let mut shingle = MeshArrays::new(&format!("{}:shingle", spec.name));
     let mut iron = MeshArrays::new(&format!("{}:iron", spec.name));
+    let mut sail_canvas = MeshArrays::new(&format!("{}:sail-canvas", spec.name));
     let mut glazing = MeshArrays::new(&format!("{}:glazing", spec.name));
 
     let y_base_top = (f.center_y + f.h_total * 0.21).max(f.ceil_y + 0.30);
@@ -1380,34 +1863,36 @@ fn windmill_structures(
             opening,
             &mut masonry,
             &mut plaster,
-            &mut planks,
-            &mut hewn_oak,
+            &mut timber_planks,
+            &mut oak_vertical,
             &mut iron,
             &mut glazing,
         );
     }
 
-    // 2. Walkable ground-floor interior: brick hearth, timber plank floor, oak posts,
-    //    heavy timber ceiling joists, central drive shaft + iron bands + spoked crown
-    //    gearwheel, and corner timber staircase to the upper loft.
+    // 2. Walkable ground-floor interior: worn brick hearth, radial timber plank floor,
+    //    vertical oak posts w/ corbels & iron straps, ceiling joists, central oak drive
+    //    shaft + iron collars/bolts + 48-cog spoked crown gearwheel, and timber staircase.
     build_windmill_interior_furnishings(
         &f,
         &mut masonry,
         &mut brick,
-        &mut planks,
-        &mut hewn_oak,
+        &mut timber_planks,
+        &mut oak_vertical,
         &mut iron,
     );
 
     // 3. Authentic exterior upper silhouette: stone shoulder taper, cantilevered wooden
-    //    gallery deck with railings, tapered shingle octagonal tower, curved domed cap,
-    //    and 4 sweeping west-facing lattice sails (`cast: true`).
+    //    gallery deck with railings, tapered weathered cedar-shingle octagonal tower,
+    //    curved domed cap, and 4 sweeping west-facing lattice sails w/ woven canvas cloth (`cast: true`).
     let stone_col = srgb_hex(0xa29988);
-    let shingle_col = srgb_hex(if spec.murphy { 0x7a786c } else { 0x8d7258 });
-    let roof_col = srgb_hex(if spec.murphy { 0x6a6456 } else { 0x6c6e66 });
-    let gallery_col = srgb_hex(0x6e4f34);
-    let sail_timber = srgb_hex(if spec.murphy { 0x6c685c } else { 0x7c5a3e });
-    let sail_trim = srgb_hex(0xd6ccb6);
+    let shingle_col = srgb_hex(if spec.murphy { 0x7c796c } else { 0x8e7258 });
+    let roof_col = srgb_hex(if spec.murphy { 0x6a6456 } else { 0x6b6d65 });
+    let gallery_col = srgb_hex(0x6c4d32);
+    let sail_timber = srgb_hex(if spec.murphy { 0x6c685c } else { 0x7a583c });
+    let sail_trim = srgb_hex(0xcfc2a8);
+    let canvas_col = srgb_hex(0xe4dcc8);
+    let iron_hub = srgb_hex(0x282b30);
 
     // Align the upper octagonal shoulder & tower corners with our 8 ground-floor masonry walls.
     let oct_ring = |radius: f64| -> Vec<[f64; 2]> {
@@ -1441,7 +1926,7 @@ fn windmill_structures(
         f.center_y + f.h_total * 0.54,
         &oct_ring(f.r_out * 0.50),
         f.center_y + f.h_total * 0.83,
-        shingle_col,
+        shade(shingle_col, 0.96),
         false,
     );
     shingle.lathe(
@@ -1459,9 +1944,9 @@ fn windmill_structures(
         None,
         None,
     );
-    // Cantilevered wooden gallery stage deck + knee brackets + perimeter timber railing.
+    // Cantilevered wooden gallery stage deck (`timber_planks`) + vertical posts (`oak_vertical`).
     let r_deck = f.r_out * 1.12;
-    hewn_oak.lathe(
+    timber_planks.lathe(
         f.cx,
         f.cz,
         &[
@@ -1479,21 +1964,21 @@ fn windmill_structures(
         let a0 = TAU * k as f64 / 16.0;
         let a1 = TAU * (k + 1) as f64 / 16.0;
         let rail_pt = |r: f64, ang: f64, y: f64| [f.cx + r * ang.cos(), y, f.cz - r * ang.sin()];
-        hewn_oak.beam(
+        oak_vertical.beam(
             rail_pt(r_deck - 0.08, a0, y_gallery + 0.18),
             rail_pt(r_deck - 0.08, a0, y_gallery + 1.18),
             0.09,
             0.09,
             gallery_col,
         );
-        hewn_oak.beam(
+        timber_planks.beam(
             rail_pt(r_deck - 0.08, a0, y_gallery + 1.14),
             rail_pt(r_deck - 0.08, a1, y_gallery + 1.14),
             0.08,
             0.08,
             gallery_col,
         );
-        hewn_oak.beam(
+        timber_planks.beam(
             rail_pt(r_deck - 0.08, a0, y_gallery + 0.68),
             rail_pt(r_deck - 0.08, a1, y_gallery + 0.68),
             0.06,
@@ -1501,7 +1986,7 @@ fn windmill_structures(
             gallery_col,
         );
         if k % 2 == 0 {
-            hewn_oak.beam(
+            timber_planks.beam(
                 rail_pt(f.r_out * 0.92, a0, y_gallery - 1.05),
                 rail_pt(r_deck - 0.12, a0, y_gallery - 0.14),
                 0.12,
@@ -1511,51 +1996,96 @@ fn windmill_structures(
         }
     }
 
-    // Four west-facing historic lattice sails (authentic prevailing Ocean Beach wind).
+    // Four west-facing historic lattice sails + central forged-iron windshaft hub + woven canvas sailcloth!
     let hub = [f.cx - f.r_out * 0.68, f.center_y + f.h_total * 0.88, f.cz];
     let tip = spec.span_ft * FOOT_M * 0.5;
+    iron.beam(
+        [hub[0] + 0.55, hub[1], hub[2]],
+        [hub[0] - 0.45, hub[1], hub[2]],
+        0.58,
+        0.58,
+        iron_hub,
+    );
     for i in 0..4 {
         let angle = (i as f64 + 0.43) * FRAC_PI_2;
         let (s, c) = angle.sin_cos();
-        let point = |rad: f64, w: f64| {
+        let point = |rad: f64, w: f64, bow: f64| {
             [
-                hub[0] - rad * 0.06,
+                hub[0] - rad * 0.06 + bow,
                 hub[1] + c * rad - s * w,
                 hub[2] + s * rad + c * w,
             ]
         };
-        hewn_oak.beam(hub, point(tip, 0.0), 0.29, 0.31, sail_timber);
-        hewn_oak.beam(point(tip * 0.21, 0.0), point(tip * 0.22, 1.05), 0.09, 0.11, sail_trim);
-        hewn_oak.beam(point(tip * 0.22, 1.05), point(tip * 0.98, 0.65), 0.10, 0.12, sail_trim);
+        timber_planks.beam(hub, point(tip, 0.0, 0.0), 0.29, 0.31, sail_timber);
+        timber_planks.beam(point(tip * 0.21, 0.0, 0.0), point(tip * 0.22, 1.05, 0.0), 0.09, 0.11, sail_trim);
+        timber_planks.beam(point(tip * 0.22, 1.05, 0.0), point(tip * 0.98, 0.65, 0.0), 0.10, 0.12, sail_trim);
         for slat in 0..14 {
             let t = slat as f64 / 13.0;
             let radius = tip * (0.23 + 0.74 * t);
-            hewn_oak.beam(
-                point(radius, 0.0),
-                point(radius, 1.05 - 0.40 * t),
+            timber_planks.beam(
+                point(radius, 0.0, 0.0),
+                point(radius, 1.05 - 0.40 * t, 0.0),
                 0.06,
                 0.08,
                 sail_trim,
             );
         }
+        // Double-sided woven off-white canvas sailcloth laced along the outer 74% of the trailing sail lattice
+        // with subtle wind-camber billow so the sails read authentically from both west and east viewpoints.
+        let cloth_segs = 6usize;
+        for cs in 0..cloth_segs {
+            let t0 = cs as f64 / cloth_segs as f64;
+            let t1 = (cs + 1) as f64 / cloth_segs as f64;
+            let r0 = tip * (0.24 + 0.73 * t0);
+            let r1 = tip * (0.24 + 0.73 * t1);
+            let w0 = (1.02 - 0.38 * t0) * 0.92;
+            let w1 = (1.02 - 0.38 * t1) * 0.92;
+            let c_tone = 0.94 + 0.10 * tree_hash(i as i64 * 11 + cs as i64, cs as i64, 881);
+            let col = shade(canvas_col, c_tone);
+            // Two-strip cambered sailcloth panel (leading half + wind-bellied trailing half),
+            // cleanly forward of the 0.06 m wooden lattice slats to avoid any z-fighting.
+            for (u_frac0, u_frac1, bow0, bow1) in [
+                (0.06, 0.52, -0.048, -0.118),
+                (0.52, 1.00, -0.118, -0.056),
+            ] {
+                let p00 = point(r0, w0 * u_frac0, bow0);
+                let p10 = point(r1, w1 * u_frac0, bow0);
+                let p11 = point(r1, w1 * u_frac1, bow1);
+                let p01 = point(r0, w0 * u_frac1, bow1);
+                // West-facing (windward) & east-facing (leeward) surfaces for clean double-sided visibility.
+                oriented_quad(&mut sail_canvas, p00, p10, p11, p01, [-1.0, 0.0, 0.0], col);
+                let q00 = point(r0, w0 * u_frac0, bow0 + 0.014);
+                let q10 = point(r1, w1 * u_frac0, bow0 + 0.014);
+                let q11 = point(r1, w1 * u_frac1, bow1 + 0.014);
+                let q01 = point(r0, w0 * u_frac1, bow1 + 0.014);
+                oriented_quad(
+                    &mut sail_canvas,
+                    q00,
+                    q01,
+                    q11,
+                    q10,
+                    [1.0, 0.0, 0.0],
+                    shade(col, 0.92),
+                );
+            }
+        }
     }
 
+    // Synced with @surface-polish Phase 5 Landmark Surface-Tag Contract (#89).
+    let floor_opt = Some(serde_json::json!({ "floorY": f.floor_y }));
+    let base_opt = Some(serde_json::json!({ "floorY": f.door_ground }));
+    let gallery_opt = Some(serde_json::json!({ "floorY": y_gallery }));
+
     vec![
-        kit_structure(masonry, "limestone-ashlar*0.8", 0.84, 0.0),
-        kit_structure(plaster, "scanned-painted-plaster", 0.86, 0.0),
-        kit_structure(brick, "brick-running-bond*0.5", 0.84, 0.0),
-        kit_structure(planks, "wood-siding*1.6", 0.78, 0.0),
-        kit_structure(hewn_oak, "wood-siding*2.8", 0.80, 0.0),
-        kit_structure(shingle, "cedar-shingle", 0.84, 0.0),
-        Structure {
-            name: iron.name.clone(),
-            cast: true,
-            footway: false,
-            kit: None,
-            material: plain_material(0.42, 0.78, "painted-metal"),
-            mesh: iron.freeze(),
-        },
-        glass_structure(glazing, 0.18),
+        surface_structure(masonry, "lm-carved-limestone", 0.84, 0.0, "facade-masonry", base_opt),
+        surface_structure(plaster, "lm-lime-plaster", 0.88, 0.0, "facade-painted", floor_opt.clone()),
+        surface_structure(brick, "lm-aged-brick", 0.86, 0.0, "facade-masonry", floor_opt.clone()),
+        surface_structure(timber_planks, "lm-timber-plank", 0.78, 0.0, "facade-masonry", floor_opt.clone()),
+        surface_structure(oak_vertical, "lm-oak-vertical", 0.80, 0.0, "facade-masonry", floor_opt.clone()),
+        surface_structure(shingle, "lm-cedar-shingle", 0.85, 0.0, "facade-masonry", gallery_opt),
+        surface_structure(iron, "lm-forged-iron", 0.42, 0.82, "painted-metal", floor_opt),
+        surface_structure(sail_canvas, "lm-sail-canvas", 0.90, 0.0, "facade-painted", None),
+        glass_structure(glazing, 0.22),
     ]
 }
 
@@ -1584,12 +2114,12 @@ fn build_windmill_collision(
 
     // 2. Walkable threshold slab + continuous-incline approach ramp across the stone steps
     //    so a standing capsule walks smoothly up from bare park ground straight inside.
-    let door_hw = 1.15;
+    let door_hw = 1.12;
     let v_in = f.a_in - 0.12;
-    let v_land = f.a_out + 0.68;
+    let v_land = f.a_out + 0.26;
     let rise_total = (f.floor_y - f.door_ground).max(0.08);
     let n_steps = ((rise_total / 0.16).ceil() as usize).clamp(1, 4);
-    let v_foot = v_land + n_steps as f64 * 0.34 + 0.35;
+    let v_foot = v_land + n_steps as f64 * 0.23 + 0.30;
     push_walk_quad(
         &mut walk,
         f.pt(-door_hw, f.floor_y, v_in),
@@ -1842,10 +2372,36 @@ mod tests {
             // Sloped terrain across the footprint (~0.36 m rise) to verify floor stays clear.
             let ground = |x: f64, z: f64| 7.7 + (z - 836.0) * 0.03 + (x + 7920.0) * 0.015;
             let parts = windmill_structures(spec, &ring, &ground);
-            assert_eq!(parts.len(), 8, "{}: expected 8 material batches", spec.name);
-            for part in &parts {
+            assert_eq!(parts.len(), 9, "{}: expected 9 material batches", spec.name);
+            let expected_surfaces = [
+                (":masonry", Some("lm-carved-limestone")),
+                (":plaster", Some("lm-lime-plaster")),
+                (":brick", Some("lm-aged-brick")),
+                (":timber-planks", Some("lm-timber-plank")),
+                (":oak-vertical", Some("lm-oak-vertical")),
+                (":shingle", Some("lm-cedar-shingle")),
+                (":iron", Some("lm-forged-iron")),
+                (":sail-canvas", Some("lm-sail-canvas")),
+                (":glazing", None),
+            ];
+            for (suffix, expected_surface) in expected_surfaces {
+                let part = parts
+                    .iter()
+                    .find(|p| p.name.ends_with(suffix))
+                    .unwrap_or_else(|| panic!("{}: missing batch {suffix}", spec.name));
                 assert!(!part.mesh.is_empty(), "empty windmill batch {}", part.name);
-                if part.name.ends_with(":glazing") {
+                assert!(
+                    part.kit.is_none(),
+                    "windmill batch {} must route via landmark surface PBR rather than generic facade kit",
+                    part.name
+                );
+                assert_eq!(
+                    part.material.surface.as_deref(),
+                    expected_surface,
+                    "unexpected surface tag on {}",
+                    part.name
+                );
+                if suffix == ":glazing" {
                     assert!(!part.cast, "glazing must not block sunbeams into the chamber");
                     assert_eq!(part.material.draw.as_deref(), Some("glass-pane"));
                 } else {
@@ -1908,5 +2464,41 @@ mod tests {
                 cam.eye[1] - frame.floor_y
             );
         }
+    }
+
+    #[test]
+    fn windmill_aaa_suppression_removes_gear_and_collars_and_records_anchors() {
+        use crate::park_aaa::*;
+        let ground = |_x: f64, _z: f64| 10.0;
+        for spec in [DUTCH_SPEC, MURPHY_SPEC] {
+            let r = spec.base_ft * FOOT_M * 0.5;
+            let ring: Vec<[f64; 2]> = (0..8)
+                .map(|k| {
+                    let a = (k as f64 + 0.5) * FRAC_PI_4;
+                    [100.0 + r * a.sin(), -50.0 + r * a.cos()]
+                })
+                .collect();
+            let base = with_test_suppressed(0, || windmill_structures(spec, &ring, &ground));
+            let sup = with_test_suppressed(SUPPRESS_WINDMILL_GEAR | SUPPRESS_WINDMILL_COLLARS, || {
+                windmill_structures(spec, &ring, &ground)
+            });
+            let tris = |parts: &[Structure], suffix: &str| -> usize {
+                let want = format!("{}{suffix}", spec.name);
+                parts.iter().find(|s| s.name == want).map_or(0, |s| s.mesh.indices.len() / 3)
+            };
+            assert!(
+                tris(&sup, ":timber-planks") < tris(&base, ":timber-planks"),
+                "{}: crown gear suppression must remove procedural gear triangles",
+                spec.name
+            );
+            assert!(
+                tris(&sup, ":iron") < tris(&base, ":iron"),
+                "{}: collar suppression must remove procedural shaft collar triangles",
+                spec.name
+            );
+        }
+        let (_, windmills) = snapshot_anchors();
+        assert!(windmills.iter().any(|w| w.name == "dutch-windmill" && (w.gear_radius_m - 1.24).abs() < 1e-6));
+        assert!(windmills.iter().any(|w| w.name == "murphy-windmill" && (w.gear_radius_m - 1.10).abs() < 1e-6));
     }
 }

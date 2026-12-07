@@ -1145,6 +1145,13 @@ impl FarTrees {
         let _ = self.counted.set(counts.register("far-trees", &self.count_buf, vec![list]));
     }
 
+    /// Mark whether the far-trees count-emulation entry is active this frame.
+    pub fn set_counted_active(&self, active: bool) {
+        if let Some(c) = self.counted.get() {
+            c.set_active(active);
+        }
+    }
+
     /// Frustum, near-distance and (after the pyramid) occlusion test of every block.
     pub fn encode_cull(&self, pass: &mut wgpu::ComputePass<'_>, hzb: Option<&wgpu::BindGroup>) {
         let n = self.block_count();

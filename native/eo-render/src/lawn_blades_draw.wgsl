@@ -207,18 +207,18 @@ fn lawn_vs(
     let dry_f = lb_field(q, 21.0, 6.0);
     let dry_k = smoothstep(0.66, 0.88, dry_f);
     let h_wave = mix(0.78, 1.24, lb_noise2(p / 3.8 + vec2<f32>(2.1, 6.7)) * 0.65 + lb_noise2(p / 9.5 + vec2<f32>(8.3, 1.9)) * 0.35);
-    let h = tuft_h * h_wave * mix(0.74, 1.28, s2) * mix(1.0, 0.68, dry_k);
-    let half_w = mix(0.0054, 0.0086, s3) * w_scale;
-    // Diverse natural arch: supple upright shoots beside gracefully drooping overlapping blades.
-    let bend = mix(0.36, 0.96, s1 * s1) * h;
+    let h = tuft_h * h_wave * mix(0.70, 1.18, s2) * mix(1.0, 0.68, dry_k);
+    let half_w = mix(0.0062, 0.0098, s3) * w_scale;
+    // Diverse supple natural arch: lush overarching ribbons instead of rigid vertical spikes.
+    let bend = mix(0.54, 1.18, pow(s1, 1.25)) * h;
 
-    let arch_h = h * (t_v - 0.32 * t_v * t_v);
+    let arch_h = h * (t_v - 0.34 * t_v * t_v);
     let arch_l = (bend + wind_wave) * (t_v * sqrt(max(t_v, 1e-4)));
     let world = root_blade + up * arch_h + lean_dir * arch_l + width_dir * (side_u * half_w);
 
-    // Smooth analytic curved-blade normal with subtle midrib convexity for velvety satin sheen.
-    let tang = normalize(up * max(1.0 - 0.64 * t_v, 0.15) + lean_dir * (1.5 * (bend / max(h, 0.01)) * sqrt(max(t_v, 1e-4))));
-    let n_face = normalize(cross(width_dir, tang) + width_dir * (side_u * 0.28));
+    // Smooth analytic curved-blade normal with crisp midrib keel convexity for velvety satin sheen.
+    let tang = normalize(up * max(1.0 - 0.68 * t_v, 0.14) + lean_dir * (1.5 * (bend / max(h, 0.01)) * sqrt(max(t_v, 1e-4))));
+    let n_face = normalize(cross(width_dir, tang) + width_dir * (side_u * 0.36));
 
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
@@ -243,9 +243,13 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
     let is_flower = flower_kind > 0.5;
     let p = in.world.xz;
 
-    // Warm sunlit California chlorophyll base matched 1:1 to `NT_LT_TURF = (0.625, 1.0, 0.185)`
-    // at linear luminance ~0.049 (rich living ryegrass/bluegrass, zero cool mint or khaki).
-    var alb = vec3<f32>(0.0355, 0.0569, 0.0105);
+    // Warm sunlit California chlorophyll base: matches Mission Dolores `NT_LT_TURF` in east SF
+    // while smoothly calibrating to Golden Gate Park's sunlit irrigated lawn turf (`x < -2400`)
+    // so 3D GPU grass blades weave seamlessly into Conservatory & Polo Fields lawns with zero dark spikes.
+    let ggp_w = smoothstep(-2400.0, -2750.0, p.x) * smoothstep(250.0, 480.0, p.y) * (1.0 - smoothstep(1450.0, 1750.0, p.y));
+    var alb = mix(vec3<f32>(0.0355, 0.0569, 0.0105), vec3<f32>(0.078, 0.116, 0.028), ggp_w);
+    let fw_lb = length(dpdx(in.world)) + length(dpdy(in.world));
+    let ultra_lb = 1.0 - smoothstep(0.0005, 0.0055, fw_lb);
     let wp = lb_turn(p / 29.0, 0.4);
     let q = p + (vec2<f32>(lb_noise2(wp + vec2<f32>(1.7, 9.2)), lb_noise2(wp + vec2<f32>(6.3, 2.8))) - 0.5) * 14.0;
 
@@ -307,10 +311,10 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
         rough = 0.66;
         shade_n = normalize(mix(n_terr, n_blade, 0.42));
     } else {
-        // Velvety botanical root-to-tip gradient: soft turf-matched base (eliminates dark hatch ticks
-        // on close slopes) warming gracefully into sunlit golden-chlorophyll tips.
-        let root_tint = vec3<f32>(0.82, 0.86, 0.74);
-        let tip_tint = vec3<f32>(1.24, 1.28, 0.66);
+        // Velvety botanical root-to-tip gradient: seamless terrain-matched roots warming into
+        // luminous sunlit golden-chlorophyll tips (eliminating dark vertical spike contrast).
+        let root_tint = vec3<f32>(0.90, 0.94, 0.80);
+        let tip_tint = vec3<f32>(1.28, 1.32, 0.66);
         alb = alb * mix(root_tint, tip_tint, smoothstep(0.0, 0.88, t_v));
 
         // Individual blade diversity: subtle tonal spread + ~3.8% warm golden-straw dry blades
@@ -329,43 +333,47 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
         // Match `nt_turf` sunlit warmth vs luminous cool forest-emerald shadow hue (no luma crush).
         let mv = clamp(dot(n_terr, v), 0.2, 1.0);
         let sun_k = s_vis * clamp((0.46 + 0.54 * (1.0 - mv)) * 0.74, 0.0, 1.0);
-        let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.11, 1.06, 0.77), sun_k);
+        let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.12, 1.06, 0.76), sun_k);
         let shade_tint = mix(vec3<f32>(0.84, 1.04, 1.12), vec3<f32>(1.0), s_vis);
         alb = alb * sun_tint * shade_tint;
 
-        // Soft canopy occlusion: gently deeper in direct sun (0.64..1.0), lifted in shade (0.84..1.0)
-        // so steep wall/restroom shadows stay luminous velvety emerald with zero black crushing.
-        let root_ao = mix(0.84, 0.64, s_vis);
+        // Grounded root-contact occlusion: velvety depth right at soil contact without dark spike pinholes.
+        let root_ao = mix(mix(0.86, 0.74, s_vis), 0.86, ggp_w * 0.55);
         let trunk_ao = 1.0 - 0.14 * smoothstep(0.55, 1.0, lush_ring) * (1.0 - t_v) * s_vis;
-        ao = mix(root_ao, 1.0, smoothstep(0.0, 0.70, t_v)) * trunk_ao;
-        // Soft matte base -> subtle waxy epicuticular satin sheen on upper curved arches.
-        rough = mix(0.90, 0.48, smoothstep(0.18, 1.0, t_v));
-        // Slope-anchored normal avoids pitch-dark edge-away ticks on steep hillsides while
-        // full `n_blade` drives the grazing satin sheen below.
-        shade_n = normalize(mix(n_terr, n_blade, 0.20));
+        ao = mix(root_ao, 1.02, smoothstep(0.0, 0.68, t_v)) * trunk_ao;
+        // 4K sub-mm longitudinal blade-rib variation & soft matte base -> waxy epicuticular satin sheen.
+        let rib_4k = select(0.5, lb_noise2(in.world.xz * 120.0 + vec2<f32>(t_v * 24.0, b_seed * 13.0)), ultra_lb > 0.01);
+        alb = alb * (1.0 + (rib_4k - 0.5) * 0.12 * ultra_lb);
+        rough = clamp(mix(0.88, 0.46, smoothstep(0.16, 1.0, t_v)) + (rib_4k - 0.5) * 0.10 * ultra_lb, 0.40, 0.94);
+        // Slope-anchored normal with gentle blade-arch & 4K rib micro-perturbation for continuous sunlit turf.
+        let n_rib = normalize(n_blade + vec3<f32>((rib_4k - 0.5) * 0.18 * ultra_lb, 0.0, (0.5 - rib_4k) * 0.18 * ultra_lb));
+        shade_n = normalize(mix(n_terr, n_rib, 0.28));
     }
 
-    // Dual-lobe sunlit tip translucency + grazing waxy satin sheen + daytime shadow bounce fill:
-    //   Lobe 1: backlit/forward-scattered chlorophyll transmission (warm golden-green)
-    //   Lobe 2: wrap internal scatter + Fresnel-weighted epicuticular satin glint along curved arches
-    //   Shadow fill: open-sky + sunlit-hillside grass bounce lifts deep wall/restroom shadows from
-    //   crushed coal black into readable luminous forest-emerald (0 at night / in direct sun).
+    // Physical normal-distorted backlit subsurface translucency (`dot(V, -L + N * distort)`),
+    // grazing sunlit epicuticular velvet sheen, and daytime shaded-turf bounce fill:
     var trans = vec3<f32>(0.0);
     if (s_vis > 0.001) {
-        let back_lobe = pow(clamp(dot(-v, sun_l) * 0.5 + 0.5, 0.0, 1.0), 2.1);
-        let tip_w = select(smoothstep(0.14, 0.92, t_v), 0.58, is_flower);
+        let back_h = normalize(-sun_l + n_blade * 0.44);
+        let back_sss = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.0);
+        let wrap_sun = max((dot(n_blade, sun_l) + 0.34) / 1.34, 0.0);
+        let tip_w = select(smoothstep(0.10, 0.92, t_v), 0.64, is_flower);
         let tr_col = select(
-            alb * vec3<f32>(1.18, 1.24, 0.16),
-            select(vec3<f32>(0.46, 0.36, 0.06), vec3<f32>(0.46, 0.46, 0.38), flower_kind < 1.5),
+            alb * vec3<f32>(1.24, 1.28, 0.16),
+            select(vec3<f32>(0.48, 0.38, 0.06), vec3<f32>(0.48, 0.48, 0.40), flower_kind < 1.5),
             is_flower,
         );
-        trans = look.key.xyz * (s_vis * tip_w * (0.24 + 0.52 * back_lobe) / LK_PI) * tr_col;
+        trans = look.key.xyz * (s_vis * tip_w * (0.22 * wrap_sun + 0.86 * back_sss) / LK_PI) * tr_col;
         if (!is_flower) {
             let half_v = normalize(sun_l + v);
             let ndh = max(dot(n_blade, half_v), 0.0);
-            let fres_g = pow(1.0 - max(dot(n_blade, v), 0.0), 2.8);
-            let satin = (0.14 + 0.46 * fres_g) * pow(ndh, 12.0) * smoothstep(0.25, 0.95, t_v) * (1.0 - lush_ring * 0.45);
-            trans = trans + look.key.xyz * (s_vis * satin * 0.042 / LK_PI) * vec3<f32>(1.06, 1.12, 0.86);
+            let fres_g = pow(1.0 - max(dot(shade_n, v), 0.0), 3.2);
+            let rib_g = 0.82 + 0.36 * lb_noise2(in.world.xz * 42.0 + vec2<f32>(t_v * 10.0, b_seed * 7.0));
+            let spec_glint = (0.14 + 0.46 * fres_g) * pow(ndh, 12.0) * 0.044;
+            let velvet_rim = fres_g * (0.28 + 0.72 * back_sss) * 0.14 * rib_g;
+            let sheen_w = smoothstep(0.22, 0.95, t_v) * (1.0 - lush_ring * 0.40);
+            trans = trans + look.key.xyz * (s_vis * sheen_w / LK_PI)
+                * (vec3<f32>(1.08, 1.14, 0.84) * spec_glint + alb * vec3<f32>(1.10, 1.18, 0.42) * velvet_rim);
         }
     }
     let shade_w = (1.0 - s_vis) * smoothstep(0.05, 0.25, sun_l.y);

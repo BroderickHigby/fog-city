@@ -55,6 +55,16 @@ impl<T: HeapBytes> HeapBytes for Arc<T> {
 
 /// A tile nobody read for this long (s) is forgotten.
 pub(crate) const IDLE_S: u32 = 30;
+
+/// While loading (`TileCache::set_loading`), every budget is this many times
+/// larger and nothing is forgotten for being idle: stage A6's street joins
+/// (eo-structures `build_joined`) read the same tiles across the city once a
+/// solve, a solve longer than `IDLE_S`, and at 1:1 they need more than the
+/// play budgets (census 2026-12-05: meshes 992 MB, paving 1229 MB, surfaces
+/// 192 MB, against 640 / 128 / 288 MB), so the play budgets rebuilt each
+/// tile up to twice a solve. A cache returns what the same inputs build, so
+/// this changes only how often a tile is built.
+pub(crate) const LOADING_SCALE: usize = 16;
 /// The clock is read once per this many reads (an entry records the clock
 /// then: a tile's idle time is late by at most that many reads).
 const CLOCK_EVERY: u32 = 256;
@@ -95,8 +105,8 @@ impl<V> Inner<V> {
     /// Forget the tiles nobody read for `IDLE_S` (an entry's `used_s` grows
     /// with its `stamp`, so these are the oldest), then the oldest while more
     /// than `budget` bytes are held (the newest stays, whatever its size).
-    fn evict(&mut self, budget: usize) {
-        if self.swept_s != self.now_s {
+    fn evict(&mut self, budget: usize, keep_idle: bool) {
+        if self.swept_s != self.now_s && !keep_idle {
             self.swept_s = self.now_s;
             let now_s = self.now_s;
             let mut freed = 0;
@@ -126,7 +136,11 @@ pub struct Held {
 }
 
 pub(crate) struct TileCache<V> {
-    budget: usize,
+    /// The budget in force: `base`, or `LOADING_SCALE` times it while loading.
+    budget: std::sync::atomic::AtomicUsize,
+    base: usize,
+    /// While loading: tiles nobody read for `IDLE_S` stay.
+    loading: std::sync::atomic::AtomicBool,
     started: std::time::Instant,
     inner: Mutex<Inner<V>>,
 }
@@ -135,7 +149,29 @@ impl<V: Clone + HeapBytes> TileCache<V> {
     /// A cache holding at most `budget` bytes (always the newest tile, whatever its size).
     pub(crate) fn new(budget: usize) -> Self {
         let inner = Inner { map: HashMap::new(), clock: 0, bytes: 0, now_s: 0, ops: 0, swept_s: 0, hits: 0, misses: 0 };
-        Self { budget, started: std::time::Instant::now(), inner: Mutex::new(inner) }
+        Self { budget: budget.into(), base: budget, loading: false.into(), started: std::time::Instant::now(), inner: Mutex::new(inner) }
+    }
+
+    fn budget(&self) -> usize {
+        self.budget.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn keep_idle(&self) -> bool {
+        self.loading.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Loading (`LOADING_SCALE`): a larger budget and no idle rule; off, the
+    /// budget is the one it was made with again and what is past it goes now.
+    pub(crate) fn set_loading(&self, on: bool) {
+        let mut c = self.inner.lock().unwrap();
+        self.budget.store(if on { self.base * LOADING_SCALE } else { self.base }, std::sync::atomic::Ordering::Relaxed);
+        self.loading.store(on, std::sync::atomic::Ordering::Relaxed);
+        c.evict(self.budget(), on);
+    }
+
+    /// The tiles held now.
+    pub(crate) fn keys(&self) -> Vec<Key> {
+        self.inner.lock().unwrap().map.keys().copied().collect()
     }
 
     /// Every `CLOCK_EVERY` reads: read the clock, forget the idle tiles.
@@ -144,7 +180,7 @@ impl<V: Clone + HeapBytes> TileCache<V> {
         if c.ops >= CLOCK_EVERY {
             c.ops = 0;
             c.now_s = self.started.elapsed().as_secs().min(u32::MAX as u64) as u32;
-            c.evict(self.budget);
+            c.evict(self.budget(), self.keep_idle());
         }
     }
 
@@ -172,7 +208,7 @@ impl<V: Clone + HeapBytes> TileCache<V> {
         let (stamp, used_s) = (c.clock, c.now_s);
         c.map.insert(key, Entry { value: value.clone(), stamp, bytes, used_s });
         c.bytes += bytes;
-        c.evict(self.budget);
+        c.evict(self.budget(), self.keep_idle());
         value
     }
 
@@ -193,7 +229,7 @@ impl<V: Clone + HeapBytes> TileCache<V> {
     fn set_clock(&self, s: u32) {
         let mut c = self.inner.lock().unwrap();
         c.now_s = s;
-        c.evict(self.budget);
+        c.evict(self.budget(), self.keep_idle());
     }
 }
 
@@ -252,5 +288,30 @@ mod tests {
         assert_eq!(c.held().bytes, 10);
         c.set_clock(1000);
         assert_eq!(c.held(), Held { tiles: 0, bytes: 0, hits: 2, misses: 2 }, "everything idle goes");
+    }
+
+    #[test]
+    fn a_loading_cache_keeps_its_idle_tiles_and_more_bytes_until_it_stops() {
+        let n = 2 * LOADING_SCALE as i32;
+        let c = TileCache::new(200);
+        c.set_loading(true);
+        for i in 0..n {
+            c.insert((i, 0), Blob(100));
+        }
+        assert_eq!(c.held().tiles, n as usize, "{LOADING_SCALE} x 200 bytes hold every tile");
+        let mut keys = c.keys();
+        keys.sort();
+        assert_eq!(keys, (0..n).map(|i| (i, 0)).collect::<Vec<_>>());
+        c.set_loading(false);
+        assert_eq!(c.held().bytes, 200, "back to its own budget: the tiles read longest ago go at once");
+        assert!(c.get((n - 1, 0)).is_some() && c.get((n - 2, 0)).is_some(), "the newest stay");
+
+        let c = TileCache::new(1 << 20);
+        c.set_loading(true);
+        c.insert((0, 0), Blob(10));
+        c.set_clock(1000);
+        assert_eq!(c.held().tiles, 1, "no tile is forgotten for being idle while loading");
+        c.set_loading(false);
+        assert_eq!(c.held().tiles, 0, "stopped, the idle rule holds again");
     }
 }

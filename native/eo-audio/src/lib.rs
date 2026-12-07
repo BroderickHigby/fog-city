@@ -27,6 +27,7 @@ pub mod bank;
 pub mod city;
 pub mod cues; // (`--audio-cues`) the world's cues
 pub mod mixer;
+pub mod radio;
 pub mod spatial;
 pub mod stream;
 pub mod synth; // (`--audio-cues`) the procedural cues
@@ -126,6 +127,21 @@ impl Engine {
     /// read from its own folder ([`Bank::attach`]; `--npc-life` dogs, `--pigeons`:
     /// the shipped animal sounds). With none the bank is as before.
     pub fn start_with_extra(output: Output, root: Option<std::path::PathBuf>, procedural_cues: bool, extra: Vec<(bank::Manifest, std::path::PathBuf)>) -> Engine {
+        Self::start_with_packs(output, root, procedural_cues, extra, false)
+    }
+
+    /// Load the optional car radio pack on the same worker as the sound bank.
+    pub fn start_with_radio(
+        output: Output,
+        root: Option<std::path::PathBuf>,
+        procedural_cues: bool,
+        radio: bool,
+    ) -> Engine {
+        Self::start_with_packs(output, root, procedural_cues, vec![], radio)
+    }
+
+    pub fn start_with_packs(output: Output, root: Option<std::path::PathBuf>, procedural_cues: bool,
+                            extra: Vec<(bank::Manifest, std::path::PathBuf)>, radio: bool) -> Engine {
         let bank: Arc<OnceLock<Arc<Bank>>> = Arc::new(OnceLock::new());
         let stats = Arc::new(Stats::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -164,6 +180,9 @@ impl Engine {
                         }
                         for (m, r) in &extra {
                             b.attach(m, r);
+                        }
+                        if radio {
+                            b.attach_radio();
                         }
                         if !b.errors.is_empty() {
                             eprintln!("audio: {} clips refused, first: {}", b.errors.len(), b.errors[0]);

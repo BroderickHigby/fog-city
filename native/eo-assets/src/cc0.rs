@@ -19,7 +19,8 @@
 //!   digests; payload SHA-256 at the end, a damaged file is re-cooked); a
 //!   cache hit reads no source file but still requires every source file to
 //!   be present with the manifest's size.
-//! * **Layers**: `MATERIAL_SETS` (2048 px) and `DECAL_SETS` (1024 px) fix the
+//! * **Layers**: `MATERIAL_SETS` (4096 px by default; 2048 px with
+//!   `--no-cc0-4k` / `--cc0-res 2048`) and `DECAL_SETS` (1024 px) fix the
 //!   texture array layer of every set; eo-render maps the game's material
 //!   classes onto them.
 
@@ -27,15 +28,36 @@ use anyhow::{Context, Result, anyhow, bail};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The repository's provenance manifest (small JSON, tracked).
 pub const MANIFEST_JSON: &str = include_str!("../../assets/cc0-manifest.json");
 /// Bump when the cooked layout or the encoder settings change.
 pub const COOK_VERSION: &str = "eo-cc0-cook-v1";
-pub const MATERIAL_RES: u32 = 2048;
+pub const MATERIAL_RES_2K: u32 = 2048;
+pub const MATERIAL_RES_4K: u32 = 4096;
+pub const MATERIAL_RES: u32 = MATERIAL_RES_4K;
 pub const DECAL_RES: u32 = 1024;
 /// Smallest mip kept (one BC block).
 pub const MIN_MIP: u32 = 4;
+
+static RUNTIME_MATERIAL_RES: AtomicU32 = AtomicU32::new(MATERIAL_RES);
+
+/// Active CC0 material texture resolution (4096 by default; 2048 with `--no-cc0-4k` / `--cc0-res 2048`).
+pub fn material_res() -> u32 {
+    RUNTIME_MATERIAL_RES.load(Ordering::Relaxed)
+}
+
+/// Set the active CC0 material texture resolution (`MATERIAL_RES_2K` or `MATERIAL_RES_4K`).
+pub fn set_material_res(res: u32) -> Result<()> {
+    match res {
+        MATERIAL_RES_2K | MATERIAL_RES_4K => {
+            RUNTIME_MATERIAL_RES.store(res, Ordering::Relaxed);
+            Ok(())
+        }
+        _ => bail!("CC0 material resolution must be {MATERIAL_RES_2K} or {MATERIAL_RES_4K}, got {res}"),
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Cc0File {
@@ -43,8 +65,15 @@ pub struct Cc0File {
     pub path: String,
     pub bytes: u64,
     pub sha256: String,
+    pub resolution: String,
     pub url: Option<String>,
     pub archive: Option<String>,
+}
+
+/// Whether a manifest file resolution string is at least 4K (`4k`, `4K-JPG`, `4K-PNG`, `8k`, ...).
+pub fn is_4k_resolution(res: &str) -> bool {
+    let lower = res.to_ascii_lowercase();
+    lower == "4k" || lower.starts_with("4k-") || lower == "8k" || lower.starts_with("8k-")
 }
 
 #[derive(Clone, Debug)]
@@ -91,6 +120,7 @@ impl Cc0Manifest {
                     path: s(&f["path"]),
                     bytes: f["bytes"].as_u64().unwrap_or(0),
                     sha256: s(&f["sha256"]),
+                    resolution: s(&f["resolution"]),
                     url: f["url"].as_str().map(|u| u.to_string()),
                     archive: f["archive"].as_str().map(|u| u.to_string()),
                 })
@@ -168,7 +198,7 @@ const fn d(id: &'static str, size: [f32; 2]) -> SetDef {
 /// Texture array layer order of the material sets (eo-render names them CC0_L_*).
 /// The kit's clapboard board is 0.15 m and its shingle course 0.14 m
 /// (kit-material-specs.json `painted-clapboard` / `cedar-shingle`).
-pub const MATERIAL_SETS: [SetDef; 34] = [
+pub const MATERIAL_SETS: [SetDef; 35] = [
     m("white_stucco"),
     mp("WoodSiding009", 0.15, 0.62),
     mp("Planks010", 0.15, 0.75),
@@ -205,6 +235,8 @@ pub const MATERIAL_SETS: [SetDef; 34] = [
     SetDef { id: "Grass004", kind: SetKind::Material, scale: Scale::Metres([1.6, 1.6]), rough_default: 0.9 },
     // Poly Haven granite block wall (fetched & verified in cc0-manifest.json; granite towers, plinths, shore armour).
     m("granite_wall"),
+    // Poly Haven painted metal plate (Golden Gate Bridge, Bay Bridge, landmark & architectural steel in MODE_PAINTED).
+    m("blue_metal_plate"),
 ];
 
 /// Decal layers: the size one decal (or one repeat of a tiling mask) covers on
@@ -231,6 +263,20 @@ pub const DECAL_SETS: [SetDef; 14] = [
     d("Leaking008", [3.2, 0.8]),
     d("Grate002", [0.9, 0.9]),
     d("RoadLines004", [0.6, 0.6]),
+];
+
+/// Opt-in 4K station material sets (`--subway-art`; loaded by `eo-render` only
+/// when station textures are enabled, after set A's loaded sets). Each entry
+/// uses `SetKind::Material` so it cooks at 4096 px by default and switches
+/// cleanly to 2048 px with `--no-cc0-4k` / `--cc0-res 2048`.
+pub const STATION_SETS: [SetDef; 5] = [
+    SetDef { id: "Marble012", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.3 },
+    m("plastered_wall_02"),
+    SetDef { id: "Metal009", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.32 },
+    // 6 x 6 grid of 0.30 m (12 in) yellow ADA truncated-dome warning tiles (5 x 5 domes per tile).
+    SetDef { id: "TactilePaving003", kind: SetKind::Material, scale: Scale::Metres([1.8, 1.8]), rough_default: 0.55 },
+    // Seamless monolithic raw architectural cast concrete (William Mitchell reliefs & platform coping).
+    SetDef { id: "Concrete042A", kind: SetKind::Material, scale: Scale::Metres([2.0, 2.0]), rough_default: 0.85 },
 ];
 
 /// One cooked set: BC blocks per mip (mip 0 = `res`), and the measures the
@@ -310,6 +356,28 @@ struct Img {
 
 impl Img {
     fn decode(bytes: &[u8], channels: usize) -> Result<Self> {
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+            dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+            let mut reader = dec.read_info()?;
+            let mut buf = vec![0u8; reader.output_buffer_size().ok_or_else(|| anyhow!("png: unknown buffer size"))?];
+            let info = reader.next_frame(&mut buf)?;
+            let data = &buf[..info.buffer_size()];
+            let (w, h) = (info.width as usize, info.height as usize);
+            let c = channels.min(3);
+            let px = match (info.color_type, c) {
+                (png::ColorType::Grayscale, 1) => data.iter().map(|&v| v as f32 / 255.0).collect(),
+                (png::ColorType::Grayscale, _) => data.iter().flat_map(|&v| { let f = v as f32 / 255.0; [f, f, f] }).collect(),
+                (png::ColorType::GrayscaleAlpha, 1) => data.chunks_exact(2).map(|p| p[0] as f32 / 255.0).collect(),
+                (png::ColorType::GrayscaleAlpha, _) => data.chunks_exact(2).flat_map(|p| { let f = p[0] as f32 / 255.0; [f, f, f] }).collect(),
+                (png::ColorType::Rgb, 1) => data.chunks_exact(3).map(|p| p[0] as f32 / 255.0).collect(),
+                (png::ColorType::Rgb, _) => data.iter().map(|&v| v as f32 / 255.0).collect(),
+                (png::ColorType::Rgba, 1) => data.chunks_exact(4).map(|p| p[0] as f32 / 255.0).collect(),
+                (png::ColorType::Rgba, _) => data.chunks_exact(4).flat_map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect(),
+                (other, _) => bail!("png: unsupported color type {other:?}"),
+            };
+            return Ok(Self { w, h, c, px });
+        }
         let (w, h, rgb) = crate::jpeg::decode_rgb(bytes)?;
         let px = match channels {
             1 => rgb.chunks(3).map(|p| p[0] as f32 / 255.0).collect(),
@@ -453,7 +521,7 @@ fn bc5(level: &[[f32; 4]], r: u32) -> Vec<u8> {
 }
 
 fn set_res(def: &SetDef) -> u32 {
-    if def.kind == SetKind::Decal { DECAL_RES } else { MATERIAL_RES }
+    if def.kind == SetKind::Decal { DECAL_RES } else { material_res() }
 }
 
 /// Cache key of one set: cook version, resolution, the set's definition and its files' digests.
@@ -710,6 +778,9 @@ mod tests {
                 assert_eq!(f.sha256.len(), 64, "{} {}", a.id, f.path);
                 assert!(f.bytes > 0);
                 assert!(!f.path.contains(".."), "{}", f.path);
+                if def.kind == SetKind::Material {
+                    assert!(is_4k_resolution(&f.resolution), "{} {} is {}, must be >= 4K", a.id, f.path, f.resolution);
+                }
             }
         }
         assert!(man.downloaded_bytes > 0 && man.downloaded_bytes < 3_000_000_000);
@@ -717,8 +788,98 @@ mod tests {
 
     #[test]
     fn mip_chain_stops_at_one_block() {
+        assert_eq!(mip_count(4096), 11);
         assert_eq!(mip_count(2048), 10);
         assert_eq!(mip_count(1024), 9);
+    }
+
+    #[test]
+    fn material_res_defaults_to_4k_and_switches_cleanly() {
+        assert_eq!(MATERIAL_RES_2K, 2048);
+        assert_eq!(MATERIAL_RES_4K, 4096);
+        assert_eq!(MATERIAL_RES, 4096);
+        assert_eq!(material_res(), MATERIAL_RES_4K);
+        assert!(set_material_res(1024).is_err());
+        assert!(set_material_res(8192).is_err());
+        set_material_res(MATERIAL_RES_2K).unwrap();
+        assert_eq!(material_res(), MATERIAL_RES_2K);
+        assert_eq!(set_res(&MATERIAL_SETS[0]), MATERIAL_RES_2K);
+        for def in &STATION_SETS {
+            assert_eq!(set_res(def), MATERIAL_RES_2K, "{}", def.id);
+        }
+        assert_eq!(set_res(&DECAL_SETS[0]), DECAL_RES);
+        set_material_res(MATERIAL_RES_4K).unwrap();
+        assert_eq!(material_res(), MATERIAL_RES_4K);
+        assert_eq!(set_res(&MATERIAL_SETS[0]), MATERIAL_RES_4K);
+        for def in &STATION_SETS {
+            assert_eq!(set_res(def), MATERIAL_RES_4K, "{}", def.id);
+        }
+    }
+
+    #[test]
+    fn station_sets_are_4k_cc0_verified() {
+        let man = Cc0Manifest::get();
+        for def in &STATION_SETS {
+            assert_eq!(def.kind, SetKind::Material, "{}", def.id);
+            let a = man.asset(def.id).unwrap_or_else(|| panic!("{} not in the manifest", def.id));
+            assert_eq!(a.licence, "CC0-1.0", "{}", a.id);
+            assert!(a.page.starts_with("https://polyhaven.com/a/") || a.page.starts_with("https://ambientcg.com/a/"), "{}", a.page);
+            assert!(!a.authors.is_empty(), "{}", a.id);
+            assert!(a.file("albedo").is_some() && a.file("normal").is_some(), "{}", a.id);
+            for f in &a.files {
+                assert_eq!(f.sha256.len(), 64, "{} {}", a.id, f.path);
+                assert!(f.bytes > 0, "{} {}", a.id, f.path);
+                assert!(!f.path.contains(".."), "{}", f.path);
+                assert!(is_4k_resolution(&f.resolution), "{} {} is {}, must be >= 4K", a.id, f.path, f.resolution);
+            }
+        }
+        let tactile = man.asset("TactilePaving003").expect("TactilePaving003");
+        assert!(tactile.file("roughness").is_some() && tactile.file("height").is_some());
+        let concrete = man.asset("Concrete042A").expect("Concrete042A");
+        assert!(concrete.file("roughness").is_some() && concrete.file("ao").is_some() && concrete.file("height").is_some());
+    }
+
+    #[test]
+    fn decode_handles_png_rgb_and_gray() {
+        let mut buf = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut buf, 2, 2);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128]).unwrap();
+        }
+        let rgb = Img::decode(&buf, 3).unwrap();
+        assert_eq!((rgb.w, rgb.h, rgb.c), (2, 2, 3));
+        assert!((rgb.px[0] - 1.0).abs() < 1e-6 && rgb.px[1].abs() < 1e-6);
+        let gray = Img::decode(&buf, 1).unwrap();
+        assert_eq!((gray.w, gray.h, gray.c), (2, 2, 1));
+        assert!((gray.px[0] - 1.0).abs() < 1e-6 && gray.px[1].abs() < 1e-6);
+    }
+
+    #[test]
+    #[ignore = "cooks 4K BC7/BC5 textures from EO_CC0_ROOT / external/cc0"]
+    fn cook_new_station_sets_4k_from_disk() {
+        let r = root().expect("CC0 root");
+        for id in ["TactilePaving003", "Concrete042A"] {
+            let def = STATION_SETS.iter().find(|d| d.id == id).unwrap();
+            let cooked = cook(&r, def).unwrap_or_else(|e| panic!("cooking {id}: {e:#}"));
+            eprintln!(
+                "cooked {id} @ {}px: mean_rgb={:?} rough={:.3} ao={:.3} height={:.3} ({:.1} MB, {:.0} ms)",
+                cooked.res,
+                cooked.mean_rgb,
+                cooked.mean_rough,
+                cooked.mean_ao,
+                cooked.mean_height,
+                cooked.bytes() as f64 / 1e6,
+                cooked.ms
+            );
+            assert_eq!(cooked.res, MATERIAL_RES_4K);
+            assert_eq!(cooked.maps[0].len(), mip_count(MATERIAL_RES_4K) as usize);
+            assert!(cooked.mean_rgb.iter().all(|v| v.is_finite() && *v >= 0.0));
+            assert!(cooked.mean_rgb.iter().copied().sum::<f32>() > 0.05);
+            assert!(cooked.mean_rough.is_finite() && (0.05..=1.0).contains(&cooked.mean_rough));
+        }
     }
 
     #[test]

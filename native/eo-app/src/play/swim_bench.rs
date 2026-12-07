@@ -221,7 +221,7 @@ fn route(name: &str, world: &World) -> Result<Route> {
 /// (`--no-render`) The sea the water would draw for the run's hour and weather
 /// (eo-render water.rs `set_sea`: the same plan inputs), on the CPU: the
 /// swimmer's sea without a renderer, so the physics' switches run alike.
-fn cpu_sea(args: &Args, world: &World) -> Option<std::sync::Arc<eo_player::harbour::Sea>> {
+pub(super) fn cpu_sea(args: &Args, world: &World) -> Option<std::sync::Arc<eo_player::harbour::Sea>> {
     use eo_water::waves;
     let wx = eo_render::sky::weather_of(&args.look.sky, args.look.sky.world_time_s);
     let (h, w, sev) = waves::unquantise(waves::quantise(args.time_of_day, wx.wind, wx.severity));
@@ -342,7 +342,7 @@ pub(super) fn run(
     let mut probe = args.capture.then(|| SwimWaterFeed::new(eo_player::swim::SwimOptions { waves: true, ..Default::default() }, world));
     let mut probe_player = Player::new(start, 0.0);
     let mut cpu_probe: Option<std::sync::Arc<eo_player::harbour::Sea>> = None;
-    let first = to_camera(&player_view(&mut player, &cw, world, false, false, dt, aspect as f64), aspect, args.far);
+    let first = to_camera(&player_view(&mut player, &cw, world, false, dt, aspect as f64), aspect, args.far);
     let world_t0 = args.look.sky.world_time_s;
     let mut rock_probe: Option<super::swim_water::HabitatRocks> = None;
     let mut settle_ms = 0.0;
@@ -452,7 +452,7 @@ pub(super) fn run(
         player.advance(&mut cw, &input, dt);
         let pos = player.position(&cw);
         cw.pump(pos);
-        let view = player_view(&mut player, &cw, world, false, false, dt, aspect as f64);
+        let view = player_view(&mut player, &cw, world, false, dt, aspect as f64);
         player_ms.push(t0.elapsed().as_secs_f64() * 1e3);
         let swimming = player.is_swimming(&cw);
         if last_swimming.is_some_and(|w| w != swimming) {
@@ -493,7 +493,7 @@ pub(super) fn run(
         let (eye_rock, body_rock) = if swimming { (rock_r(view.eye), rock_r(feet + DVec3::Y * eo_player::swim::BODY_MID_M)) } else { (None, None) };
         log.push(json!({
             "i": i, "leg": pilot.leg,
-            "mode": match player.mode { Mode::OnFoot if swimming => "swim", Mode::OnFoot => "walk", Mode::Driving(_) => "drive" },
+            "mode": match player.mode { Mode::OnFoot if swimming => "swim", Mode::OnFoot => "walk", Mode::Driving(_) => "drive", Mode::Boating(_) => "boat", Mode::Cycling(_) => "bicycle" },
             "floating": player.swim.floating,
             "feet": [feet.x, feet.y, feet.z],
             "eye": [view.eye.x, view.eye.y, view.eye.z],
@@ -530,7 +530,7 @@ pub(super) fn run(
             renderer.encode(&mut enc, attach, resolve, &targets.depth, None);
             subs.push(eo_render::pace::submit(&ctx.queue, [enc.finish()]));
             frame_cpu_ms.push(t0.elapsed().as_secs_f64() * 1e3 + charged_ms);
-            if args.capture && i % opts.capture_every == 0 {
+            if args.capture && i % opts.capture_every.unwrap_or(6) == 0 {
                 let rgba = crate::bench::read_color(ctx, color)?;
                 crate::bench::write_png(&route_dir.join(format!("{i:05}.png")), color.width(), color.height(), &rgba)?;
             }

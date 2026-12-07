@@ -415,7 +415,7 @@ struct DynPlaced {
 struct DynModelEntry {
     /// Byte/element ranges already uploaded into `dyn_buf`.
     geo_base: u32,
-    parts: Vec<(u32, u32, u32, u32)>, // (first_vertex_abs, vertex_count, first_index_abs, index_count)
+    parts: Vec<(u32, u32, u32, u32, u32)>, // (first_vertex_abs, vertex_count, first_index_abs, index_count, part_flags)
     triangles: u64,
     radius: f32,
     blas: Option<wgpu::Blas>,
@@ -693,6 +693,8 @@ pub struct RtScene {
     local_count_buf: wgpu::Buffer,
     /// (`--interior-pbr`) rt_scene.wgsl bindings 7 and 8 (made only with its code compiled in).
     interior_bufs: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    /// (`--interior-volumes`) rt_scene.wgsl binding 18 (compute-only; `blend-rt` reads Group 1's `lx_interiors`).
+    interior_volumes_buf: Option<wgpu::Buffer>,
     tlas: Mutex<wgpu::Tlas>,
     bgl: wgpu::BindGroupLayout,
     bg: wgpu::BindGroup,
@@ -752,6 +754,7 @@ pub fn blend_trace_wgsl(group: u32) -> String {
         let trimmed = line.trim_start();
         if trimmed.starts_with("@group(0) @binding(0) var<uniform> look:")
             || trimmed.starts_with("@group(0) @binding(16) var<storage, read> rt_local_lights:")
+            || trimmed.starts_with("@group(0) @binding(18) var<storage, read> rt_interiors:")
         {
             continue;
         }
@@ -759,6 +762,10 @@ pub fn blend_trace_wgsl(group: u32) -> String {
             out.push_str(
                 "    let sl = sky_lights[i];\n    return RtLocalLight(sl.pos, sl.intensity, sl.color, sl.range, sl.dir, sl.cos_outer, sl.cos_inner, sl.kind, sl.size, sl.pad);\n",
             );
+            continue;
+        }
+        if trimmed.contains("// RT_BLEND_INTERIOR_FETCH") {
+            out.push_str("    return lx_interiors[i];\n");
             continue;
         }
         out.push_str(&line.replace("@group(0)", &format!("@group({group})")));
@@ -1152,6 +1159,16 @@ impl RtScene {
             ec(16, sbuf),
             e(17, sbuf),
         ]);
+        // (`--interior-volumes`) multi-volume interior descriptors: COMPUTE-only binding 18 so
+        // `blend-rt` keeps zero additional fragment buffer slots (reads Group 1's `lx_interiors`).
+        let interior_volumes_buf = features.interior_volumes_active().then(|| {
+            layout_entries.push(ec(18, sbuf));
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("rt-interior-volumes-dummy"),
+                contents: &[0u8; 128],
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+        });
         let albedo_samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("rt-albedo-sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -1222,8 +1239,10 @@ impl RtScene {
             &water_buf,
             &local_lights_buf,
             &local_count_buf,
+            interior_volumes_buf.as_ref(),
         );
-        let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size());
+        let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size())
+            + interior_volumes_buf.as_ref().map_or(0, |b| b.size());
         Self {
             config,
             device: device.clone(),
@@ -1245,6 +1264,7 @@ impl RtScene {
             local_lights_buf,
             local_count_buf,
             interior_bufs,
+            interior_volumes_buf,
             tlas: Mutex::new(tlas),
             bgl,
             bg,
@@ -1303,6 +1323,7 @@ impl RtScene {
         water_buf: &wgpu::Buffer,
         local_lights_buf: &wgpu::Buffer,
         local_count_buf: &wgpu::Buffer,
+        interior_volumes_buf: Option<&wgpu::Buffer>,
     ) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: look_buf.as_entire_binding() },
@@ -1330,6 +1351,9 @@ impl RtScene {
             wgpu::BindGroupEntry { binding: 16, resource: local_lights_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 17, resource: local_count_buf.as_entire_binding() },
         ]);
+        if let Some(iv_buf) = interior_volumes_buf {
+            entries.push(wgpu::BindGroupEntry { binding: 18, resource: iv_buf.as_entire_binding() });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-scene-bg"), layout: bgl, entries: &entries })
     }
 
@@ -1355,7 +1379,17 @@ impl RtScene {
             &self.water_buf,
             &self.local_lights_buf,
             &self.local_count_buf,
+            self.interior_volumes_buf.as_ref(),
         );
+    }
+
+    /// Bind `LookGpu`'s multi-volume `InteriorVolume` buffer (`interior_volumes_buffer`) into
+    /// `@group(0) @binding(18)` when `INTERIOR_VOLUMES_ALL` is compiled in.
+    pub fn bind_interior_volumes(&mut self, buf: &wgpu::Buffer) {
+        if self.interior_volumes_buf.is_some() {
+            self.interior_volumes_buf = Some(buf.clone());
+            self.rebuild_bg();
+        }
     }
 
     /// Rebind the kit albedo texture array (`D2Array`, sRGB) before storing `RtScene` in `Renderer`.
@@ -1519,7 +1553,7 @@ impl RtScene {
                 let i_abs = DYN_IDX_BASE_W as u32 + i_cursor;
                 let i_byte = i_abs as u64 * 4;
                 self.queue.write_buffer(&self.dyn_buf, i_byte, bytemuck::cast_slice(&ix[..count as usize]));
-                parts_meta.push((v_abs, nv, i_abs, count));
+                parts_meta.push((v_abs, nv, i_abs, count, *part_flags));
                 geo_words.push([v_rel, i_cursor, *part_flags, 0]);
                 i_cursor += count;
                 tris += (count / 3) as u64;
@@ -1852,12 +1886,19 @@ impl RtScene {
             let sizes: Vec<wgpu::BlasTriangleGeometrySizeDescriptor> = m
                 .parts
                 .iter()
-                .map(|&(_, vc, _, ic)| wgpu::BlasTriangleGeometrySizeDescriptor {
+                .map(|&(_, vc, _, ic, part_flags)| wgpu::BlasTriangleGeometrySizeDescriptor {
                     vertex_format: wgpu::VertexFormat::Float32x3,
                     vertex_count: vc,
                     index_format: Some(wgpu::IndexFormat::Uint32),
                     index_count: Some(ic),
-                    flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+                    // Foliage parts are non-opaque so `rt_hit` evaluates lacy twig-gap cutout in
+                    // reflections without waking the shader on any opaque geometry; shadow rays pass
+                    // `RAY_FLAG_FORCE_OPAQUE` for peak hardware speed.
+                    flags: if part_flags == RT_DYN_PART_FOLIAGE {
+                        wgpu::AccelerationStructureGeometryFlags::empty()
+                    } else {
+                        wgpu::AccelerationStructureGeometryFlags::OPAQUE
+                    },
                 })
                 .collect();
             let blas = self.device.create_blas(
@@ -1954,7 +1995,7 @@ impl RtScene {
                     m.parts
                         .iter()
                         .zip(sizes)
-                        .map(|(&(v_abs, _, i_abs, _), s)| wgpu::BlasTriangleGeometry {
+                        .map(|(&(v_abs, _, i_abs, _, _), s)| wgpu::BlasTriangleGeometry {
                             size: s,
                             vertex_buffer: &self.dyn_buf,
                             first_vertex: v_abs,
@@ -2337,6 +2378,23 @@ mod tests {
         assert!(SCENE_WGSL.contains(&format!("const RT_DYN_VTAG_PERSON: u32 = {RT_DYN_VTAG_PERSON}u;")));
         assert!(SCENE_WGSL.contains(&format!("const RT_VEH_PARKED: u32 = {RT_VEH_PARKED}u;")));
         assert!(SCENE_WGSL.contains(&format!("const RT_VEH_HEADLAMPS: u32 = {RT_VEH_HEADLAMPS}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_SURFACE_SHIFT: u32 = {}u;", crate::landmarks::SURFACE_SHIFT)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_SURFACE_HIGH_SHIFT: u32 = {}u;", crate::landmarks::SURFACE_HIGH_SHIFT)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PRECAST: u32 = {}u;", crate::landmarks::SURFACE_PRECAST)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_FIN_CURTAIN: u32 = {}u;", crate::landmarks::SURFACE_FIN_CURTAIN)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_GILDED: u32 = {}u;", crate::landmarks::SURFACE_GILDED_CLADDING)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_AUTHORED: u32 = {}u;", crate::landmarks::SURFACE_AUTHORED)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_LAKE: u32 = {}u;", crate::landmarks::SURFACE_LAKE)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PARK_PATH: u32 = {}u;", crate::landmarks::SURFACE_PARK_PATH)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PARK_TRAIL: u32 = {}u;", crate::landmarks::SURFACE_PARK_TRAIL)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_LITTORAL: u32 = {}u;", crate::landmarks::SURFACE_LITTORAL)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_GARDEN_SOIL: u32 = {}u;", crate::landmarks::SURFACE_GARDEN_SOIL)));
+        assert!(SCENE_WGSL.contains("if (lmk == RT_LM_PARK_TRAIL)"), "park trails pack edge/canopy in vertex RGB and must decode via finish/base.rgb");
+        assert!(SCENE_WGSL.contains("lmk == RT_LM_LITTORAL"), "littoral lake surface packs bank distance in vertex R and must decode to freshwater albedo");
+        assert!(SCENE_WGSL.contains("lmk == RT_LM_GARDEN_SOIL"), "garden soil packs rim/mottle in vertex RG and must decode to loam albedo");
+        assert!(SCENE_WGSL.contains("let is_tower_lm ="), "rt_tower_facade must stay restricted to skyline towers, not park landmarks");
+        assert!(SCENE_WGSL.contains("rayQueryConfirmIntersection(&rq);"), "rt_hit must evaluate non-opaque lacy foliage cutout");
+        assert!(SCENE_WGSL.contains("RAY_FLAG_FORCE_OPAQUE"), "shadow & local-light queries must stay hardware-opaque");
         assert!(SCENE_WGSL.contains("fn rt_sun_visibility("));
         assert!(SCENE_WGSL.contains("fn rt_sun_visibility_primary("));
         assert!(SCENE_WGSL.contains("fn rt_headlight_shape("));

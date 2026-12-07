@@ -50,7 +50,7 @@ pub(crate) fn join(plan: &Plan, city: &StreetCity, geometry: &mut [EntryGeom]) {
         let (nx, nz) = (fa.nx + sign * fb.nx, fa.nz + sign * fb.nz);
         let den = nx * fa.nx + nz * fa.nz;
         // Same miter limit as an interior vertex of a single surveyed run.
-        if den <= 2. * 0.25_f64.powi(2) || (2. - den).abs() <= 1e-12 {
+        if den <= 2. * crate::plan::MITER_MIN_COS.powi(2) || (2. - den).abs() <= 1e-12 {
             continue;
         }
         let offset = [nx / den, nz / den];

@@ -53,6 +53,7 @@ const POLYHAVEN = [
   ['wood_textured_concrete', 'board-formed concrete (landmark piers, seawall faces)'],
   ['corrugated_iron_02', 'corrugated metal cladding'],
   ['box_profile_metal_sheet', 'standing-seam and box-profile metal panels'],
+  ['blue_metal_plate', 'painted structural and architectural steel (Golden Gate Bridge, Bay Bridge, landmark & building steel, in MODE_PAINTED)'],
   ['rectangular_facade_tiles', 'shopfront glazed tile'],
   ['concrete_block_wall', 'painted concrete block'],
   ['painted_metal_shutter', 'sectional and roll-up garage doors'],
@@ -87,10 +88,10 @@ const POLYHAVEN = [
 ];
 // [id, resolution, use]
 const AMBIENTCG = [
-  ['WoodSiding009', '2K-JPG', 'painted clapboard, fresh paint'],
-  ['Planks010', '2K-JPG', 'painted clapboard, weathered paint'],
-  ['WoodSiding011', '2K-JPG', 'shingle siding (cedar and painted shingle)'],
-  ['Grass004', '2K-JPG', 'irrigated park lawn'],
+  ['WoodSiding009', '4K-JPG', 'painted clapboard, fresh paint'],
+  ['Planks010', '4K-JPG', 'painted clapboard, weathered paint'],
+  ['WoodSiding011', '4K-JPG', 'shingle siding (cedar and painted shingle)'],
+  ['Grass004', '4K-JPG', 'irrigated park lawn'],
   ['AsphaltDamage001', '2K-JPG', 'decal: carriageway cracks'],
   ['ManholeCover004', '1K-JPG', 'decal: manhole cover (fetched; not drawn: its cobbled surround is not a San Francisco street)'],
   ['ManholeCover003', '1K-JPG', 'decal: utility vault cover (concrete-filled) beside the kerb'],
@@ -108,6 +109,13 @@ const AMBIENTCG = [
   ['Grate002', '1K-JPG', 'decal: storm-drain inlet grate in the gutter'],
   ['RoadLines004', '1K-JPG', 'mask: worn-paint pattern inside the geometric lane markings (never marking geometry)'],
   ['RoadLines001', '1K-JPG', 'worn-paint candidate (fetched; not drawn: RoadLines004 laid along each marking serves every width)'],
+  // the stations (--subway-art; owner-approved 2026-12-01): the pale grey-veined marble of Embarcadero's floors and walls,
+  // brushed architectural stainless steel for transit hardware, yellow ADA truncated-dome warning tiles, and raw cast concrete
+  // for William Mitchell's brutalist wall reliefs and platform coping edges.
+  ['Marble012', '4K-JPG', 'the stations\' marble floors and wall cladding (--subway-art)'],
+  ['Metal009', '4K-JPG', 'the stations\' brushed stainless steel hardware, faregates, benches and trim (--subway-art)'],
+  ['TactilePaving003', '4K-JPG', 'the stations\' yellow ADA truncated-dome platform warning tiles (--subway-art)'],
+  ['Concrete042A', '4K-JPG', 'the stations\' raw architectural cast concrete for William Mitchell wall reliefs and platform coping edges (--subway-art)'],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -143,8 +151,8 @@ function fileEntry(role, path, extra) {
 }
 
 // The system's archive tool (Windows bsdtar reads zip); each archive into its own new empty folder.
-function extract(zip, dest) {
-  if (existsSync(dest) && readdirSync(dest).length > 0) return;
+function extract(zip, dest, prefix) {
+  if (existsSync(dest) && readdirSync(dest).some((f) => !prefix || f.startsWith(prefix))) return;
   mkdirSync(dest, { recursive: true });
   const tar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'bsdtar';
   execFileSync(tar, ['-xf', zip, '-C', dest], { stdio: 'inherit' });
@@ -172,9 +180,10 @@ async function main() {
   // recorded size and SHA-256 is kept as recorded: no request is made for it.
   const previousManifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
   const previous = previousManifest.assets || [];
-  const kept = (source, id, use) => {
+  const kept = (source, id, res, use) => {
     const a = previous.find((p) => p.source === source && p.id === id);
     if (!a || !a.files?.length) return null;
+    if (!a.files.every((f) => f.resolution === res)) return null;
     for (const f of a.files) {
       const p = join(root, f.path);
       if (!existsSync(p) || statSync(p).size !== f.bytes || sha256(p) !== f.sha256) return null;
@@ -183,7 +192,7 @@ async function main() {
     return { ...a, use };
   };
   for (const [id, use] of POLYHAVEN) {
-    const k = kept('polyhaven', id, use);
+    const k = kept('polyhaven', id, '4k', use);
     if (k) {
       assets.push(k);
       continue;
@@ -191,20 +200,20 @@ async function main() {
     const info = await getJson(`https://api.polyhaven.com/info/${id}`);
     const files = await getJson(`https://api.polyhaven.com/files/${id}`);
     const pick = [
-      ['albedo', files.Diffuse?.['2k']?.jpg],
-      ['normal', files.nor_gl?.['2k']?.jpg],
-      ['arm', files.arm?.['2k']?.jpg],
-      ['height', files.Displacement?.['2k']?.jpg],
+      ['albedo', files.Diffuse?.['4k']?.jpg],
+      ['normal', files.nor_gl?.['4k']?.jpg],
+      ['arm', files.arm?.['4k']?.jpg],
+      ['height', files.Displacement?.['4k']?.jpg],
     ];
     const entries = [];
     for (const [role, f] of pick) {
-      if (!f) throw new Error(`${id}: no 2k jpg ${role}`);
+      if (!f) throw new Error(`${id}: no 4k jpg ${role}`);
       const path = join(root, 'polyhaven', id, f.url.split('/').pop());
       if (total + f.size > BUDGET_BYTES) throw new Error(`stopping: ${id} would pass the ${BUDGET_BYTES} B download budget`);
       const got = await download(f.url, path, f.size);
       total += f.size;
       if (flag('--dry-run')) continue;
-      entries.push(fileEntry(role, path, { url: f.url, resolution: '2k', md5: f.md5 }));
+      entries.push(fileEntry(role, path, { url: f.url, resolution: '4k', md5: f.md5 }));
       if (got) console.log(`  ${rel(path)} ${(f.size / 1e6).toFixed(1)} MB`);
     }
     assets.push({
@@ -222,7 +231,7 @@ async function main() {
     await sleep(300);
   }
   for (const [id, res, use] of AMBIENTCG) {
-    const k = kept('ambientcg', id, use);
+    const k = kept('ambientcg', id, res, use);
     if (k) {
       assets.push(k);
       continue;
@@ -239,9 +248,11 @@ async function main() {
     if (flag('--dry-run')) continue;
     if (got) console.log(`  ${rel(zip)} ${(dl.size / 1e6).toFixed(1)} MB`);
     const dest = join(root, 'ambientcg', id, 'x');
-    extract(zip, dest);
+    const prefix = `${id}_${res}_`;
+    extract(zip, dest, prefix);
     const entries = [fileEntry('archive', zip, { url: dl.downloadLink, resolution: res })];
     for (const f of readdirSync(dest).sort()) {
+      if (!f.startsWith(prefix)) continue;
       const role = acgRole(f);
       if (role) entries.push(fileEntry(role, join(dest, f), { archive: rel(zip), resolution: res }));
     }
