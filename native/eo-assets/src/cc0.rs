@@ -269,7 +269,7 @@ pub const DECAL_SETS: [SetDef; 14] = [
 /// when station textures are enabled, after set A's loaded sets). Each entry
 /// uses `SetKind::Material` so it cooks at 4096 px by default and switches
 /// cleanly to 2048 px with `--no-cc0-4k` / `--cc0-res 2048`.
-pub const STATION_SETS: [SetDef; 5] = [
+pub const STATION_SETS: [SetDef; 6] = [
     SetDef { id: "Marble012", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.3 },
     m("plastered_wall_02"),
     SetDef { id: "Metal009", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.32 },
@@ -277,6 +277,8 @@ pub const STATION_SETS: [SetDef; 5] = [
     SetDef { id: "TactilePaving003", kind: SetKind::Material, scale: Scale::Metres([1.8, 1.8]), rough_default: 0.55 },
     // Seamless monolithic raw architectural cast concrete (William Mitchell reliefs & platform coping).
     SetDef { id: "Concrete042A", kind: SetKind::Material, scale: Scale::Metres([2.0, 2.0]), rough_default: 0.85 },
+    // Seamless honed speckled crystalline granite (Embarcadero Carnelian granite floors, walls, piers & fascia beams).
+    SetDef { id: "Granite001B", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.66 },
 ];
 
 /// One cooked set: BC blocks per mip (mip 0 = `res`), and the measures the
@@ -837,6 +839,8 @@ mod tests {
         assert!(tactile.file("roughness").is_some() && tactile.file("height").is_some());
         let concrete = man.asset("Concrete042A").expect("Concrete042A");
         assert!(concrete.file("roughness").is_some() && concrete.file("ao").is_some() && concrete.file("height").is_some());
+        let granite = man.asset("Granite001B").expect("Granite001B");
+        assert!(granite.file("roughness").is_some() && granite.file("height").is_some());
     }
 
     #[test]
@@ -861,7 +865,7 @@ mod tests {
     #[ignore = "cooks 4K BC7/BC5 textures from EO_CC0_ROOT / external/cc0"]
     fn cook_new_station_sets_4k_from_disk() {
         let r = root().expect("CC0 root");
-        for id in ["TactilePaving003", "Concrete042A"] {
+        for id in ["TactilePaving003", "Concrete042A", "Granite001B"] {
             let def = STATION_SETS.iter().find(|d| d.id == id).unwrap();
             let cooked = cook(&r, def).unwrap_or_else(|e| panic!("cooking {id}: {e:#}"));
             eprintln!(
