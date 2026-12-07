@@ -204,6 +204,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         }
         crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
+        eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
         eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.glass_rt || args.look.rt_shadows);
         eo_render::shade_fix::set_from_args(&raw); // (`--shade-fix`) before any pipeline or the traced library
         eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
@@ -340,6 +341,7 @@ fn base_args() -> Args {
         structures: None, // `--structures` (quality::Switches)
         facade_clutter: 0, // `--facade-clutter` (quality::Switches)
         kit_detail: false, // `--kit-detail` (quality::Switches)
+        urban_curb_edges: false, // `--urban-curb-edges` (quality::Switches)
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)

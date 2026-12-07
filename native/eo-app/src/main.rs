@@ -241,6 +241,10 @@ pub struct Args {
     /// eo-kit `typology::set_detail`): off on `low`/`medium` to keep the 10 ms
     /// triangle budget, on in `high`/`hyper`/`--play`. Set by `quality::Switches::apply`.
     pub kit_detail: bool,
+    /// vertical concrete curb edges on paved sidewalks instead of sloped verge banks
+    /// (`--urban-curb-edges`, `--no-urban-curb-edges`; eo-street `options::set_urban_curb_edges`):
+    /// off on `low`/`medium` default, on in `high`/`hyper`/`--play-look`/`--play`.
+    pub urban_curb_edges: bool,
     /// other players' ground contact is drawn (`--connect` without
     /// `--no-player-contact` or `--no-remote-bodies`; net.rs): its shader
     /// code is compiled in (`ShaderFeatures::player_contact`). False
@@ -615,6 +619,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         structures: None, // `--structures` (quality::Switches)
         facade_clutter: 0, // `--facade-clutter` (quality::Switches)
         kit_detail: false, // `--kit-detail` (quality::Switches)
+        urban_curb_edges: false, // `--urban-curb-edges` (quality::Switches)
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
@@ -1800,6 +1805,7 @@ pub fn load_world(args: &Args) -> Result<World> {
 fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let palm_leaflets = args.palm_leaflets;
     eo_kit::typology::set_detail(args.kit_detail);
+    eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
     eo_render::park_tree_mesh::set_wind_forms(args.golden_gate_park && args.park_materials && args.park_margins);
     // Each world build starts its own terrain workers. Let unit tests share
     // the machine by constructing one world at a time.
@@ -1921,13 +1927,27 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 // stands well over the carpet (ground + openGroundLift) the JS also keeps it above.
                 let o = &sw.o;
                 let mut s = eo_landmarks::LandmarkSet::default();
-                let r = s.add_plazas_with(&root, &|x, z| sw.buildings.contains(x, z), &fps, &|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), o.verge_max_drop, bay_tones)?; // bay tones
+                let r = s.add_plazas_stitched(
+                    &root,
+                    &|x, z| sw.buildings.contains(x, z),
+                    &fps,
+                    &|x, z| sw.ground(x, z) + o.footway_lift,
+                    &|x, z| sw.paved_hard_at(x, z),
+                    &|min_x, min_z, max_x, max_z| sw.sidewalk_clip_segments_in_bbox(min_x, min_z, max_x, max_z),
+                    o.verge_max_drop,
+                    bay_tones,
+                )?; // bay tones
                 let carpet = |x: f64, z: f64| sw.carpet_y(x, z);
                 let pr = s.add_promenades(&carpet, &carpet);
                 // the Ferry Building on the footway datum (eo-landmarks ferry_building.rs) and the
                 // corridor's streetcar rails in the drawn paving, a paint step over the junction paint.
                 if bay_tones {
-                    let _ = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), &|x, z| sw.carpet_y(x, z));
+                    let _ = s.add_ferry_building_stitched(
+                        &|x, z| sw.ground(x, z) + o.footway_lift,
+                        &|x, z| sw.paved_hard_at(x, z),
+                        &|min_x, min_z, max_x, max_z| sw.sidewalk_clip_segments_in_bbox(min_x, min_z, max_x, max_z),
+                        &|x, z| sw.carpet_y(x, z),
+                    );
                     let _ = s.add_dolores_landmarks(&|x, z| sw.ground(x, z) + o.footway_lift);
                     let lift = o.junction_paint_lift + (o.junction_paint_lift - o.marking_lift).abs();
                     if let Err(e) = s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
@@ -2046,6 +2066,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         // the facade clutter the kit tiles are cooked with (`--facade-clutter`; 0: none, the tiles and their key as before).
         eo_kit::clutter::set_level(args.facade_clutter);
         eo_kit::typology::set_detail(args.kit_detail);
+    eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
         kit_city_rx = Some(eo_render::kit::spawn_kit_city(city.clone(), paths.repo_root.clone(), set.palette.clone(), args.streets, street_tag));
         set.streets = street_world.clone();
         kit_set = Some(Arc::new(set));
@@ -3007,6 +3028,7 @@ fn main() -> Result<()> {
         g.apply();
     }
     eo_kit::typology::set_detail(args.kit_detail);
+    eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
     // Enable play-mode facade defaults (glass depth, weather, canyon glass, patina, window depth)
     // whenever `--aaa-buildings` (`--quality high`/`hyper`) is active so `--shots` captures match `--play`
     // while keeping default `medium` untouched and honoring every `--no-<feature>` kill switch.

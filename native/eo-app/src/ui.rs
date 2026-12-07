@@ -1058,6 +1058,7 @@ fn default_args() -> Args {
         structures: None, // `--structures` (quality::Switches)
         facade_clutter: 0, // `--facade-clutter` (quality::Switches)
         kit_detail: false, // `--kit-detail` (quality::Switches)
+        urban_curb_edges: false, // `--urban-curb-edges` (quality::Switches)
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
@@ -1946,6 +1947,7 @@ mod window {
             eprintln!("settings: quality {}, sun shadows {}, grade-separated roads {s} (the settings file under the line's switches; --no-settings-apply ignores it)", args.quality.name(), if args.look.shadows { "on" } else { "off" });
         }
         eo_kit::typology::set_detail(args.kit_detail);
+        eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
         let world = load_world(args)?;
         let spawn = crate::bench::spawn();
         let ground = world.elevation.ground(spawn[0] as f64, spawn[1] as f64) as f32;
