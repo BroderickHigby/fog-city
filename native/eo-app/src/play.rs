@@ -749,6 +749,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--split-finish" | "--no-split-finish" => a.split_finish = s == "--split-finish",
             // (`--no-steer-slew`: the raw rack angle) the player car's front wheels at a road wheel's pace (agents.rs `steer_follow`)
             "--steer-slew" | "--no-steer-slew" => crate::agents::STEER_SLEW.store(s == "--steer-slew", std::sync::atomic::Ordering::Relaxed),
+            // (`--no-motion-interp`: the newest whole step, as before) the movers at the display time (agents.rs `AGENT_INTERP`, `PLAYER_INTERP`)
+            "--motion-interp" | "--no-motion-interp" | "--agent-interp" | "--no-agent-interp" | "--player-interp" | "--no-player-interp" => crate::agents::set_motion_interp(s),
             "--no-occlusion" => a.perf.occlusion = false,           // occlusion
             "--no-view-detail" => a.perf.view_detail.enabled = false,
             "--agent-density" => a.agent_density = val()?.parse::<u32>()?.clamp(1, 64),
@@ -1591,7 +1593,8 @@ fn player_view_ext(
     if player.mode == Mode::OnFoot && (forced_eye || first_person) {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
-            eye: feet + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
+            // (`--no-player-interp`: the feet at the newest step) the eye over the body as drawn
+            eye: player.drawn_feet() + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
             forward: DVec3::new(player.yaw.sin() * player.pitch.cos(), -player.pitch.sin(), player.yaw.cos() * player.pitch.cos()),
             body_visible: false,
             ..view
@@ -2086,6 +2089,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             if live_contacts && let Some(rt) = agents_rt.as_mut() {
                 rt.sync_local_bodies(&mut traffic, &mut people, &player, &mut cw, opts.contact_physics, opts.pedestrian_physics, props_rt.as_ref());
             }
+            player.step_blend = crate::agents::PLAYER_INTERP.load(std::sync::atomic::Ordering::Relaxed); // (`--no-player-interp`)
             if (access_path || boat_access) && args.vehicle_entry {
                 let lib = agents_rt.as_ref().and_then(|rt| rt.lib.as_deref());
                 car_access.advance_all(&mut player, &mut cw, lib, &visual, input, dt);
@@ -2214,7 +2218,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                 }
                 if let Some(rt) = agents_rt.as_mut() {
                     if live_contacts {
-                        rt.publish_physical_poses(&cw);
+                        rt.publish_physical_poses(&cw, player.step_alpha());
                         rt.set_traffic_obstacle(&player,&cw);
                     }
                     let transfer = rt.lib.as_ref().and_then(|lib| lib.test_player.as_ref())
@@ -3058,6 +3062,7 @@ mod window {
                         g.visual.clear_emote();
                     }
                 }
+                self.player.step_blend = crate::agents::PLAYER_INTERP.load(std::sync::atomic::Ordering::Relaxed); // (`--no-player-interp`)
                 if self.start_boat.is_none() && !bench_step.controls_locked && !self.clipper_kiosk_open {
                     if self.args.vehicle_entry && let Some(g) = &self.gfx {
                         self.car_access.advance_all(&mut self.player, &mut self.cw, g.agents.lib.as_deref(), &g.visual, input, dt);
@@ -3070,7 +3075,7 @@ mod window {
                 }
             }
             if let Some(g) = &mut self.gfx {
-                g.agents.publish_physical_poses(&self.cw);
+                g.agents.publish_physical_poses(&self.cw, self.player.step_alpha());
                 if self.npc_interact {
                     let p = self.player.position(&self.cw);
                     g.agents.drain_player_bumps(&mut self.cw, p); // (`--npc-interact`) the walkers bumped, to the residents

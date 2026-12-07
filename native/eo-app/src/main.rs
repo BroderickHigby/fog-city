@@ -698,6 +698,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--split-finish" | "--no-split-finish" => a.split_finish = s == "--split-finish",
             // (`--no-steer-slew`: the raw rack angle) the player car's front wheels at a road wheel's pace (agents.rs `steer_follow`)
             "--steer-slew" | "--no-steer-slew" => crate::agents::STEER_SLEW.store(s == "--steer-slew", std::sync::atomic::Ordering::Relaxed),
+            // (`--no-motion-interp`: the newest whole step, as before) the movers at the display time (agents.rs `AGENT_INTERP`, `PLAYER_INTERP`)
+            "--motion-interp" | "--no-motion-interp" | "--agent-interp" | "--no-agent-interp" | "--player-interp" | "--no-player-interp" => crate::agents::set_motion_interp(s),
             "--no-indirect-count" => a.no_indirect_count = true,
             "--no-count-emulation" => a.no_count_emulation = true,
             // the agents' draw shader with Metal's fast math, as before (eo-render agents.rs DRAW_MODULE_LABEL)

@@ -1162,6 +1162,10 @@ pub struct AgentRuntime {
     posed_agents: Vec<GpuAgent>,
     reset_walkers: bool,
     last: Option<Arc<Vec<GpuAgent>>>,
+    /// (`--no-agent-interp`: `last`, the newest whole step) the feed's builds drawn at the
+    /// display time (eo-agents interp.rs), and the list drawn this frame.
+    interp: eo_agents::interp::MotionInterp,
+    interp_drawn: Vec<GpuAgent>,
     /// (`--npc-hero`) the feed's latest near-field hero output (None without it).
     last_hero: Option<Arc<eo_agents::HeroFrameOutput>>,
     /// (`--npc-hero`) the hero renderer holds `last_hero`'s frame: a pump with no new one
@@ -1470,6 +1474,8 @@ impl AgentRuntime {
             posed_agents: Vec::new(),
             reset_walkers: false,
             last: None,
+            interp: Default::default(),
+            interp_drawn: Vec::new(),
             last_hero: None,
             hero_on_gpu: false,
             player_hero_input: None,
@@ -1637,6 +1643,7 @@ impl AgentRuntime {
         self.feed = None;
         self.feed_failed = false;
         self.last = None;
+        self.interp.clear();
         self.last_hero = None;
         self.hero_on_gpu = false;
         self.walker_slots.clear();
@@ -2144,9 +2151,11 @@ impl AgentRuntime {
         }
     }
 
-    pub fn publish_physical_poses(&mut self, cw: &eo_player::CollisionWorld) {
+    /// The contact-physics traffic and walkers to draw this frame; `alpha` (`Player::step_alpha`,
+    /// None with `--no-player-interp`) draws the driven cars between their last two physics steps.
+    pub fn publish_physical_poses(&mut self, cw: &eo_player::CollisionWorld, alpha: Option<f64>) {
         self.physical_traffic.clear();
-        self.physical_traffic.extend(cw.contact_traffic.poses(cw).map(|(id, p, r, v)| (id, (p, r, v))));
+        self.physical_traffic.extend(cw.contact_traffic.poses_at(cw, alpha).map(|(id, p, r, v)| (id, (p, r, v))));
         let observations = map_traffic_observations(
             cw.contact_traffic.active_observations(cw),
             &self.ground,
@@ -2192,6 +2201,13 @@ impl AgentRuntime {
             let level = surface_level(&self.ground, self.structures.as_deref(), p.x, p.y, p.z);
             TrafficObstacle { pos: [p.x, p.z], yaw: car.yaw(cw), length: car.spec.length, width: car.spec.width, level }
         });
+    }
+
+    /// (`AGENT_INTERP`) Whether the feed's builds are drawn at the display time this frame.
+    fn interp_on(&self) -> bool {
+        AGENT_INTERP.load(Ordering::Relaxed)
+            && !self.remote_mode
+            && self.last_hero.as_deref().is_none_or(|h| h.instances.is_empty())
     }
 
     /// Once a frame on the render thread, before `Renderer::update`.
@@ -2364,6 +2380,9 @@ impl AgentRuntime {
                 self.walker_slots = o.walkers;
                 self.vehicle_slots = o.vehicles;
                 self.dog_sounds = o.dog_sounds;
+                if self.interp_on() {
+                    self.interp.push(o.agents.clone(), o.time);
+                }
                 self.last = Some(o.agents);
                 self.last_hero = o.hero; // (`--npc-hero`)
                 self.hero_on_gpu = false;
@@ -2375,9 +2394,23 @@ impl AgentRuntime {
             }
             st.feed_ms = ms;
         }
+        // (`--no-agent-interp`: the newest build) the traffic and people at the display time
+        let interp_on = self.interp_on();
+        let mut drawn_interp = false;
+        if interp_on {
+            self.interp.advance(dt);
+            if self.last.as_ref().is_some_and(|l| self.interp.holds(l)) {
+                let lib = self.lib.as_deref();
+                drawn_interp = self.interp.draw(|m| lib.and_then(|l| l.models.get(m as usize)).is_some_and(|m| m.class == eo_agents::CLASS_VEHICLE), &mut self.interp_drawn);
+            }
+        } else {
+            self.interp.clear();
+        }
+        // the clock the scripted extras (Dolores visitors, subway commuters) are posed at
+        let pose_time = if drawn_interp { self.interp.clock().unwrap_or(self.sim_time) } else { self.sim_time };
         if let Some(g) = gpu {
             if self.opts.on {
-                let base: &[GpuAgent] = self.last.as_deref().map(|v| v.as_slice()).unwrap_or(&[]);
+                let base: &[GpuAgent] = if drawn_interp { &self.interp_drawn } else { self.last.as_deref().map(|v| v.as_slice()).unwrap_or(&[]) };
                 let base = if self.physical_walkers.is_empty() && self.physical_traffic.is_empty() {
                     base
                 } else {
@@ -2437,14 +2470,14 @@ impl AgentRuntime {
                     self.scratch.extend_from_slice(&self.extras);
                     if dolores_on {
                         if let Some(lib) = self.lib.as_deref() {
-                            crate::dolores_visitors::append_visitors(lib, &self.ground, self.decks.as_deref(), focus, self.sim_time, &mut self.scratch);
+                            crate::dolores_visitors::append_visitors(lib, &self.ground, self.decks.as_deref(), focus, pose_time, &mut self.scratch);
                         }
                     }
                     if subway_extra_on {
                         self.scratch.extend_from_slice(&self.extra_people);
                     } else if subway_capture_on {
                         if let Some(lib) = self.lib.as_deref() {
-                            crate::subway_life::append_capture_commuters(lib, &self.ground, focus, self.sim_time, &mut self.scratch);
+                            crate::subway_life::append_capture_commuters(lib, &self.ground, focus, pose_time, &mut self.scratch);
                         }
                     }
                     if self.physical_traffic.is_empty() {
@@ -2672,7 +2705,7 @@ impl AgentRuntime {
                     let car = &player.vehicles[i];
                     lib.model(visual.override_body(i).unwrap_or(car.spec.config.model.body()))
                         .and_then(|model| lib.meta.driver_cabins.get(&model))
-                        .map(|c| car.datum(cw) + car.pose(cw).1 * (glam::DVec3::from(c.seat.map(f64::from)) * eo_data::groundscale::vehicles()))
+                        .map(|c| player.drawn_vehicle_datum(i, cw) + player.drawn_vehicle_pose(i, cw).1 * (glam::DVec3::from(c.seat.map(f64::from)) * eo_data::groundscale::vehicles()))
                 } else { None };
                 let posed = match (transfer, placement) {
                     (Some(frame), _) => Some(visual.test.car_frame(body, frame)),
@@ -2711,7 +2744,7 @@ impl AgentRuntime {
                     // The actual drawn body may be an acquired vehicle with a different cabin.
                     let car = &player.vehicles[index];
                     let body = visual.override_body(index).unwrap_or(car.spec.config.model.body());
-                    let datum = car.datum(cw).as_vec3().to_array();
+                    let datum = player.drawn_vehicle_datum(index, cw).as_vec3().to_array();
                     if let Some(id) = lib.model(body)
                         && let Some(c) = self.extras.iter().find(|a| a.model == id && a.pos == datum)
                         && let Some(mut person) = eo_agents::occupants::seated(lib, c, lib.meta.player_model, eo_data::groundscale::people() as f32) {
@@ -3202,7 +3235,7 @@ impl PlayerVisual {
         self.phase = eo_agents::gait::advance_phase(self.phase, player.ground_speed, dt, height);
         let mut drawn = None;
         if player.mode == Mode::OnFoot && body_visible {
-            let f = player.character.feet();
+            let f = player.drawn_feet(); // (`--no-player-interp`: the feet at the newest step)
             // a held pose (an emote, a platform bench sit) steps the gait at rest.
             let held = self.emote != Emote::None || self.bench_pose != crate::subway_life::PlayerBenchPose::None;
             let body = if lib.meta.motion.realistic_gait && lib.meta.motion.styled() {
@@ -3284,8 +3317,9 @@ impl PlayerVisual {
         for (k, v) in player.vehicles.iter().enumerate() {
             let speed = v.forward_speed(cw);
             self.spins[k] += speed * dt / v.spec.wheel_radius.max(0.2);
-            let (_, rot) = v.pose(cw);
-            let datum = v.datum(cw);
+            // (`--no-player-interp`: the newest step) the car at the frame's time
+            let (_, rot) = player.drawn_vehicle_pose(k, cw);
+            let datum = player.drawn_vehicle_datum(k, cw);
             let raw_steer = v.controller.wheels().first().map(|w| w.steering as f64).unwrap_or(0.0);
             let steer = if STEER_SLEW.load(std::sync::atomic::Ordering::Relaxed) {
                 let s = steer_follow(self.steers[k].unwrap_or(raw_steer), raw_steer, dt);
@@ -3303,6 +3337,49 @@ impl PlayerVisual {
                 out.push(c);
             }
         }
+    }
+}
+
+/// (`--no-agent-interp`, `--no-motion-interp`: the newest whole step, as before) The traffic and
+/// people drawn at the display time between the feed's last builds (eo-agents interp.rs), not at
+/// the newest whole 1/60 s step: at frame times that are not whole steps a frame showed 0, 1 or 2
+/// steps of motion, and a repeated frame lost its motion blur. Off with `--npc-hero`'s live
+/// poses (the heroes' bodies are posed at the newest build) and online (the client blends the
+/// server's frames already).
+pub static AGENT_INTERP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// (`--no-player-interp`, `--no-motion-interp`: the newest step, as before) The player's body and
+/// cars, the cameras on them and the contact-physics traffic drawn between their last two fixed
+/// steps at the frame's time (eo-player `Player::step_blend`), up to one step (16.7 ms) behind
+/// the physics.
+pub static PLAYER_INTERP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `--motion-interp` / `--no-motion-interp` (both parts), `--[no-]agent-interp`, `--[no-]player-interp`.
+pub fn set_motion_interp(flag: &str) {
+    let (agent, player) = motion_interp_parts(flag);
+    if let Some(on) = agent {
+        AGENT_INTERP.store(on, Ordering::Relaxed);
+    }
+    if let Some(on) = player {
+        PLAYER_INTERP.store(on, Ordering::Relaxed);
+    }
+}
+
+/// What a motion-interp switch sets: (the traffic and people's part, the player's part).
+fn motion_interp_parts(flag: &str) -> (Option<bool>, Option<bool>) {
+    let on = !flag.starts_with("--no-");
+    (Some(on).filter(|_| !flag.contains("player")), Some(on).filter(|_| !flag.contains("agent")))
+}
+
+#[cfg(test)]
+mod motion_interp_switch_tests {
+    #[test]
+    fn the_switches_set_their_parts() {
+        let parts = super::motion_interp_parts;
+        assert_eq!(parts("--no-motion-interp"), (Some(false), Some(false)));
+        assert_eq!(parts("--motion-interp"), (Some(true), Some(true)));
+        assert_eq!(parts("--no-agent-interp"), (Some(false), None));
+        assert_eq!(parts("--player-interp"), (None, Some(true)));
+        assert!(super::AGENT_INTERP.load(super::Ordering::Relaxed) && super::PLAYER_INTERP.load(super::Ordering::Relaxed), "on by default");
     }
 }
 
@@ -3581,6 +3658,8 @@ mod tests {
             posed_agents: Vec::new(),
             reset_walkers: false,
             last: None,
+            interp: Default::default(),
+            interp_drawn: Vec::new(),
             last_hero: None,
             hero_on_gpu: false,
             player_hero_input: None,
