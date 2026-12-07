@@ -224,7 +224,7 @@ pub const AREA_SOIL: [f64; 2] = [0.06, 0.14];
 pub const AREA_EDGE_DIRT: f64 = 0.2;
 pub const AREA_TYRE: f64 = 0.25;
 
-/// `--white-posts` (set by eo-app, on in the play look; read when the shaders
+/// `--white-posts` (set by eo-app, opt-in, not in the play look; read when the shaders
 /// are built): paint on an upright face is a tubular marker's side (eo-street
 /// `tubular_marker`, the only upright street paint), a white post standing
 /// above the road, so it keeps its paint: none of the road paint's wear (the
@@ -240,7 +240,7 @@ pub fn white_posts() -> bool {
     WHITE_POSTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// `--matte-lane-paint` (set by eo-app, on in the play look; read when the
+/// `--matte-lane-paint` (set by eo-app, opt-in, not in the play look; read when the
 /// shaders are built): a wide coloured surfacing (`--area-paint`'s areas, a
 /// green bike lane or a red transit lane) is an anti-skid resin carrying its
 /// aggregate, as rough as the road it is laid on, so it takes the
