@@ -5301,6 +5301,123 @@ fn nt_lawn_keep(tone: vec3<f32>, aerial: vec3<f32>) -> f32 {
 }
 // sf:end
 // sf:TURF+
+// Organic palm/tree root mulch collar weight `(collar_w, core_w)` for Dolores St median
+// & Dolores Park foreground palms under `LB_LAWN_PHOTOREAL` (zero cost outside Dolores bbox).
+fn nt_palm_mulch_collar(p: vec2<f32>, dist: f32) -> vec2<f32> {
+    if (dist > 45.0 || p.x < -715.0 || p.x > -556.0 || p.y < 1845.0 || p.y > 2175.0) {
+        return vec2<f32>(0.0);
+    }
+    var collar_w = 0.0;
+    var core_w = 0.0;
+    if (p.x > -588.0 && p.x < -556.0) {
+        // Dolores St median & east-perimeter palms (matching `DOLORES_PARK_PLANTS`, 1:1 m): (wx, wz, base_r)
+        var med_palms = array<vec3<f32>, 34>(
+            vec3<f32>(-585.60, 1850.60, 0.72), vec3<f32>(-583.30, 1866.00, 0.62),
+            vec3<f32>(-583.40, 1879.80, 0.70), vec3<f32>(-583.50, 1891.90, 0.58),
+            vec3<f32>(-583.54, 1910.14, 0.60), vec3<f32>(-581.60, 1910.20, 0.62),
+            vec3<f32>(-581.94, 1929.42, 0.58), vec3<f32>(-580.00, 1931.60, 0.70),
+            vec3<f32>(-582.89, 1945.48, 0.64), vec3<f32>(-580.40, 1947.20, 0.74),
+            vec3<f32>(-578.10, 1959.96, 0.62), vec3<f32>(-576.20, 1961.80, 0.72),
+            vec3<f32>(-580.58, 1975.03, 0.56), vec3<f32>(-577.80, 1976.30, 0.72),
+            vec3<f32>(-577.40, 1991.50, 0.70), vec3<f32>(-575.30, 1992.20, 0.70),
+            vec3<f32>(-574.92, 2027.20, 0.72), vec3<f32>(-572.60, 2029.10, 0.62),
+            vec3<f32>(-574.86, 2039.39, 0.68), vec3<f32>(-572.00, 2040.90, 0.64),
+            vec3<f32>(-572.56, 2050.88, 0.72), vec3<f32>(-570.70, 2052.00, 0.66),
+            vec3<f32>(-571.74, 2063.42, 0.70), vec3<f32>(-569.60, 2064.90, 0.68),
+            vec3<f32>(-570.62, 2077.32, 0.64), vec3<f32>(-568.30, 2078.90, 0.68),
+            vec3<f32>(-573.50, 2090.50, 0.64), vec3<f32>(-570.50, 2098.00, 0.64),
+            vec3<f32>(-567.50, 2105.50, 0.62), vec3<f32>(-565.50, 2116.30, 0.68),
+            vec3<f32>(-565.70, 2129.20, 0.72), vec3<f32>(-563.10, 2142.20, 0.74),
+            vec3<f32>(-562.80, 2155.10, 0.72), vec3<f32>(-561.00, 2166.70, 0.74),
+        );
+        for (var i = 0u; i < 34u; i = i + 1u) {
+            let tr = med_palms[i];
+            let d_xz = p - tr.xy;
+            if (abs(d_xz.x) > 1.85 || abs(d_xz.y) > 1.85) {
+                continue;
+            }
+            let d = length(d_xz);
+            let ang = atan2(d_xz.y, d_xz.x);
+            let cn = st_noise(vec2<f32>(cos(ang), sin(ang)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53)) * 0.62
+                + st_noise(p / 0.34 + vec2<f32>(3.1, 7.7)) * 0.38;
+            let r_outer = tr.z * mix(0.88, 1.38, cn);
+            let cw = 1.0 - smoothstep(r_outer * 0.62, r_outer + 0.32, d);
+            let kw = 1.0 - smoothstep(r_outer * 0.35, r_outer * 0.82, d);
+            collar_w = clamp(collar_w + cw * (1.0 - collar_w * 0.5), 0.0, 1.0);
+            core_w = max(core_w, kw);
+        }
+    } else if (p.x > -712.0 && p.x < -682.0 && p.y > 2088.0 && p.y < 2146.0) {
+        // Foreground Dolores Park SW rim palms (`golden_park`)
+        var rim_palms = array<vec3<f32>, 10>(
+            vec3<f32>(-695.75, 2090.57, 0.58), vec3<f32>(-696.94, 2096.90, 0.58),
+            vec3<f32>(-700.38, 2102.83, 0.62), vec3<f32>(-696.20, 2104.18, 0.62),
+            vec3<f32>(-695.74, 2109.58, 0.58), vec3<f32>(-701.39, 2111.92, 0.58),
+            vec3<f32>(-708.26, 2112.38, 0.56), vec3<f32>(-704.46, 2114.50, 0.56),
+            vec3<f32>(-692.69, 2126.44, 0.58), vec3<f32>(-691.86, 2131.18, 0.60),
+        );
+        for (var i = 0u; i < 10u; i = i + 1u) {
+            let tr = rim_palms[i];
+            let d_xz = p - tr.xy;
+            if (abs(d_xz.x) > 1.6 || abs(d_xz.y) > 1.6) {
+                continue;
+            }
+            let d = length(d_xz);
+            let ang = atan2(d_xz.y, d_xz.x);
+            let cn = st_noise(vec2<f32>(cos(ang), sin(ang)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53)) * 0.62
+                + st_noise(p / 0.34 + vec2<f32>(3.1, 7.7)) * 0.38;
+            let r_outer = tr.z * mix(0.86, 1.32, cn);
+            let cw = 1.0 - smoothstep(r_outer * 0.60, r_outer + 0.28, d);
+            let kw = 1.0 - smoothstep(r_outer * 0.35, r_outer * 0.78, d);
+            collar_w = max(collar_w, cw);
+            core_w = max(core_w, kw);
+        }
+    }
+    return vec2<f32>(collar_w, core_w);
+}
+
+// Organic bark-mulch / root-flare soil shading for palm/tree collars under `LB_LAWN_PHOTOREAL`.
+fn nt_apply_palm_mulch(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    collar: vec2<f32>,
+) {
+    let cw = collar.x;
+    if (cw <= 0.005) {
+        return;
+    }
+    let kw = collar.y;
+    let p = world.xz;
+    let fw = max(length(dpx), length(dpy));
+    let keep_chip = 1.0 - smoothstep(0.012, 0.085, fw);
+    let n_broad = st_noise(p / 0.52 + vec2<f32>(2.4, 8.1));
+    let n_chip = st_noise(p * 14.5 + vec2<f32>(7.3, 1.9));
+    let n_fine = mix(0.5, st_noise(p * 42.0 + vec2<f32>(11.2, 5.7)), keep_chip);
+    let n_fiber = mix(0.5, st_noise(p * 86.0 + vec2<f32>(3.7, 13.4)), keep_chip);
+    // Rich dark California redwood bark mulch & humic soil with dry fibrous palm-bark flecks.
+    let dark_soil = vec3<f32>(0.024, 0.017, 0.010);
+    let bark_mid = vec3<f32>(0.052, 0.036, 0.021);
+    let bark_dry = vec3<f32>(0.098, 0.072, 0.042);
+    var mulch = mix(dark_soil, bark_mid, smoothstep(0.24, 0.76, n_broad * 0.45 + n_chip * 0.55));
+    mulch = mix(mulch, bark_dry, smoothstep(0.68, 0.90, n_fine * 0.60 + n_fiber * 0.40) * (0.55 + 0.45 * keep_chip));
+    if (cc0_on(CC0_RUN_GROUND)) {
+        let fr = fa_frame(n);
+        let uv = vec2<f32>(dot(world, fr.t), dot(world, fr.b));
+        let du = vec2<f32>(dot(dpx, fr.t), dot(dpx, fr.b));
+        let dv = vec2<f32>(dot(dpy, fr.t), dot(dpy, fr.b));
+        let tap = lm_cc0_tap(uv, du, dv, CC0_L_PARK_DIRT, vec2<f32>(1.45, 1.45), false);
+        mulch = mulch * mix(vec3<f32>(1.0), tap.alb.rgb, 0.55);
+        (*s).n = normalize(mix((*s).n, lm_blend_cc0_normal(n, fr.t, fr.b, tap.n, 0.48), cw));
+    }
+    // Root-flare crevices right around trunk base darken further into deep damp organic mulch.
+    mulch = mulch * mix(1.0, 0.62, kw);
+    (*s).albedo = mix((*s).albedo, mulch, cw);
+    (*s).rough = mix((*s).rough, 0.94, cw);
+    (*s).ao = clamp((*s).ao * mix(1.0, mix(0.76, 0.34, kw), cw), 0.16, 1.0);
+}
+
 fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     if (w.y <= 0.0 || n.y < 0.5) {
         return;
@@ -5326,7 +5443,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, vec3<f32>(0.2126, 0.7152, 0.0722));
     let share = key / max(key + amb, 1e-6);
-    let canopy = clamp(mix(sky, sun, share), 0.68, 1.46);
+    var canopy = clamp(mix(sky, sun, share), 0.68, 1.46);
     var alb = (*s).albedo;
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
@@ -5398,8 +5515,10 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     var sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
     var moist_k = 0.0;
     var wall_lift = 1.0;
+    var sky_v_t = 1.0;
     if (amb_on()) {
         let sky_v = amb_vis(amb_sample(world, n), n);
+        sky_v_t = sky_v;
         // Only apply canopy moisture darkening on sunlit/dappled ground; in deep wall shadow,
         // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce.
         moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
@@ -5409,50 +5528,98 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let canopy_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.76, 0.90, 0.80), vec3<f32>(0.88, 0.92, 0.76), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), moist_k * 0.55);
     var shade_base_t = select(vec3<f32>(0.84, 1.05, 1.14), vec3<f32>(1.06, 1.01, 0.82), LB_LAWN_MIX);
     var ao_sh_floor = 0.66;
+    var pr_crevice_ao = 1.0;
+    var pr_trim_crease = 0.0;
+    var pr_collar = vec2<f32>(0.0);
     if (LB_LAWN_PHOTOREAL) {
+        let dist_t = length(frame.cam_pos.xyz - world);
         let env_i_pr = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
         let sky_irr_pr = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(n) * env_i_pr;
         let amb_len = max(length(sky_irr_pr), 0.05);
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
-        // Near-field root/soil/thatch floor right underneath 3D blades (`< 10.5 m`, flatness-gated
-        // so sloped curb bevels stay fibrous dark-green grass): dark park loam concentrates in
-        // recessed RHM crevices while raised areas show olive-umber thatch, transitioning cleanly
-        // into mid-ground fibrous turf by ~11 m.
-        let flat_k = smoothstep(0.85, 0.95, n.y);
-        let soil_share = nt_lawn_floor.y;
+
+        // Eliminate stretched planar-XZ ribbed yellow-green texture on sloped median shoulders:
+        // relax stretched planar normals toward geometric `n`, inject isotropic 3D micro-turf grain,
+        // and tame grazing RPV/sun blowup on steep banks.
+        let slope_bank = smoothstep(0.93, 0.60, n.y) * w.x;
+        if (slope_bank > 0.005) {
+            (*s).n = normalize(mix((*s).n, n, slope_bank * 0.76));
+            let iso_a = lm_noise(world * 3.8 + vec3<f32>(1.7, 4.3, 9.1));
+            let iso_b = lm_noise(world * 12.5 + vec3<f32>(6.2, 2.1, 3.7));
+            let iso_mod = clamp(1.0 + (iso_a * 0.14 + iso_b * 0.09) * (1.0 - smoothstep(0.04, 0.25, fw)), 0.80, 1.20);
+            let bank_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let calm_turf = mix(vec3<f32>(bank_l) * vec3<f32>(0.76, 1.08, 0.22), alb, 0.55) * iso_mod;
+            alb = mix(alb, calm_turf, slope_bank * 0.62);
+            canopy = mix(canopy, clamp(canopy, 0.76, 1.06), slope_bank * 0.82);
+            sun_tint = mix(sun_tint, vec3<f32>(1.03, 1.05, 0.84), slope_bank * 0.65);
+        }
+
+        // Near-field root/soil/thatch floor right underneath 3D blades (`< 10.5 m`), extending
+        // smoothly onto sloped median shoulders (`n.y >= 0.58`) so both flat lawns and sloped curb
+        // shoulders sit over rich grounded dark soil & olive-umber thatch crevices (`p01 ~ 4–8`).
+        let flat_k = smoothstep(0.58, 0.84, n.y);
+        let synth_near = (1.0 - smoothstep(3.5, 10.5, dist_t)) * flat_k;
+        let near_floor_w = max(nt_lawn_floor.x, synth_near * slope_bank);
+        let soil_share = select(nt_lawn_floor.y, clamp(0.32 + 0.35 * st_noise(p / 0.55 + vec2<f32>(4.2, 8.7)), 0.0, 1.0), nt_lawn_floor.x < 0.05);
+        let rhm_ao_val = select(nt_lawn_floor.z, 0.65, nt_lawn_floor.x < 0.05);
         let view_gap = smoothstep(0.08, 0.32, mv);
-        let soil_floor_w = nt_lawn_floor.x * w.x * flat_k * mix(0.60, 1.0, view_gap);
+        let soil_floor_w = near_floor_w * w.x * flat_k * mix(0.60, 1.0, view_gap);
         if (soil_floor_w > 0.001) {
             let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let rhm_crevice = 1.0 - smoothstep(0.46, 0.88, nt_lawn_floor.z);
+            let rhm_crevice = 1.0 - smoothstep(0.46, 0.88, rhm_ao_val);
             let soil_crev = clamp(soil_share * (0.45 + 0.55 * rhm_crevice), 0.0, 1.0);
-            let soil_l_mul = mix(0.74, 0.64, sun_contrast);
-            let thatch_l_mul = mix(0.92, 0.88, sun_contrast);
-            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.26, 0.97, 0.50) * soil_l_mul);
-            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.12, 1.02, 0.48) * thatch_l_mul);
+            let soil_l_mul = mix(0.74, mix(0.34, 0.46, share), sun_contrast);
+            let thatch_l_mul = mix(0.92, mix(0.54, 0.70, share), sun_contrast);
+            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.24, 0.94, 0.48) * soil_l_mul);
+            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.10, 0.98, 0.46) * thatch_l_mul);
             let floor_col = mix(thatch_col, soil_col, soil_crev);
-            let floor_mix = soil_floor_w * mix(0.32, 0.55, soil_crev);
+            let floor_mix = soil_floor_w * mix(0.36, 0.62, soil_crev);
             alb = mix(alb, floor_col, floor_mix);
             sun_tint = mix(sun_tint, vec3<f32>(1.0), soil_floor_w * soil_crev * 0.55);
+            pr_crevice_ao = mix(1.0, mix(0.88, 0.44, sun_contrast), soil_floor_w * (0.45 + 0.55 * rhm_crevice));
         }
+
+        // Tight 2–5 cm dark soil/thatch trim crease + contact AO where lawn meets curbs, retaining
+        // walls & flush sidewalks (perturbed with fine organic noise so no synthetic line forms).
+        let near_edge_fade = 1.0 - smoothstep(10.0, 26.0, dist_t);
+        if (near_edge_fade > 0.005) {
+            let margin_crease = smoothstep(0.03, 0.22, w.x) * (1.0 - smoothstep(0.42, 0.86, w.x));
+            let curb_tuck = smoothstep(0.95, 0.74, n.y) * smoothstep(0.48, 0.66, n.y);
+            let wall_foot = select(0.0, 1.0 - smoothstep(0.24, 0.76, sky_v_t), amb_on()) * w.x;
+            let crease_n = st_noise(p / 0.35 + vec2<f32>(3.4, 7.2)) * 0.65 + st_noise(p / 0.11 + vec2<f32>(9.1, 2.8)) * 0.35;
+            pr_trim_crease = clamp(max(margin_crease * 0.85, max(curb_tuck * 0.52, wall_foot * 0.70)), 0.0, 1.0)
+                * near_edge_fade * mix(0.68, 1.15, crease_n);
+            if (pr_trim_crease > 0.005) {
+                let trim_col = vec3<f32>(0.028, 0.022, 0.013);
+                alb = mix(alb, trim_col, clamp(pr_trim_crease * 0.46, 0.0, 0.55));
+                (*s).rough = mix((*s).rough, 0.94, pr_trim_crease * 0.7);
+            }
+        }
+
+        pr_collar = nt_palm_mulch_collar(p, dist_t);
+
         // Warm-bottom (overhead view into roots/thatch) vs cool-top (grazing waxy cuticle sky sheen) in shadow & overcast,
         // with extreme-crest rolloff and cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast).
-        // Under the near 3D blade canopy, keep the earthy soil/thatch floor slightly darker and warmer than upper blades.
+        // Under the near 3D blade canopy, keep the earthy soil/thatch floor darker and grounded than upper blades.
         let crest_tame = smoothstep(0.04, 0.28, mv);
         let canopy_shade_t = mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame);
-        shade_base_t = mix(canopy_shade_t, vec3<f32>(1.08, 0.98, 0.84), soil_floor_w);
+        shade_base_t = mix(canopy_shade_t, vec3<f32>(1.04, 0.94, 0.80), soil_floor_w);
         let cast_sh = (1.0 - share) * sun_contrast * smoothstep(0.05, 0.25, l.y) * w.x;
         if (cast_sh > 0.001) {
-            let target_lift = mix(vec3<f32>(1.38, 1.56, 1.68), vec3<f32>(1.10, 0.98, 0.86), soil_floor_w);
+            let target_lift = mix(vec3<f32>(1.38, 1.56, 1.68), vec3<f32>(0.62, 0.56, 0.48), soil_floor_w);
             let cast_lift = mix(vec3<f32>(1.0), target_lift, cast_sh);
             shade_base_t = shade_base_t * cast_lift;
         }
-        ao_sh_floor = mix(0.66, mix(0.56, 0.44, sun_contrast), soil_floor_w);
+        ao_sh_floor = mix(0.66, mix(0.54, 0.24, sun_contrast), soil_floor_w);
     }
     let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - share) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
     (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - share) * w.x);
+    if (LB_LAWN_PHOTOREAL) {
+        (*s).ao = clamp((*s).ao * pr_crevice_ao * (1.0 - 0.36 * pr_trim_crease), 0.16, 1.0);
+        nt_apply_palm_mulch(s, world, n, dpx, dpy, pr_collar);
+    }
 // sf:end
 // sf:TURF&TURF_SWARD+
     // (`--turf-sward`) on a mapped lawn (the pre-aerial tone's weight, `nt_lawn_keep`) the
@@ -5521,6 +5688,8 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     (*s).ao = mix((*s).ao, max((*s).ao, ts_ao_sh_floor), (1.0 - share) * w.x);
     if (LB_LAWN_PHOTOREAL) {
         (*s).ao = clamp((*s).ao * ts_ao_mod, mix(0.45, 0.34, ts_soil_w), 1.10);
+        let ts_dist = length(frame.cam_pos.xyz - world);
+        nt_apply_palm_mulch(s, world, n, dpx, dpy, nt_palm_mulch_collar(p, ts_dist));
     }
 // sf:end
 // sf:TURF+

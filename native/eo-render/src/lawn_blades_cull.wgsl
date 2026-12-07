@@ -43,7 +43,8 @@ struct LbVert {
 struct LbTuft {
     // xyz = root world position, w = tuft blade height (m)
     pos_h: vec4<f32>,
-    // pack2x16snorm(vec2(n.x, n.z))
+    // default: pack2x16snorm(vec2(n.x, n.z));
+    // LB_LAWN_PHOTOREAL: pack4x8snorm(vec4(n.x, n.z, edge_lean.x, edge_lean.y))
     norm_xz: u32,
     // 0..1 lush tree/canopy moisture & walkway-border richness
     lush_ring: f32,
@@ -52,6 +53,11 @@ struct LbTuft {
     // deterministic tuft seed in [0, 1)
     seed: f32,
 };
+
+const LB_MASK_SIDE: u32 = select(256u, 512u, LB_LAWN_PHOTOREAL);
+const LB_MASK_SIDE_I: i32 = i32(LB_MASK_SIDE);
+const LB_MASK_SIDE_F: f32 = f32(LB_MASK_SIDE);
+const LB_MASK_WORDS: u32 = (LB_MASK_SIDE * LB_MASK_SIDE) / 32u;
 
 @group(0) @binding(0) var<uniform> lb: LbParams;
 @group(0) @binding(1) var<storage, read> lb_grid: array<u32>;
@@ -107,11 +113,11 @@ fn lb_unpack_vert(v: LbVert) -> vec4<f32> {
 }
 
 fn lb_mask_bit(chunk: u32, ix: i32, iz: i32) -> bool {
-    if (ix < 0 || iz < 0 || ix >= 256 || iz >= 256) {
+    if (ix < 0 || iz < 0 || ix >= LB_MASK_SIDE_I || iz >= LB_MASK_SIDE_I) {
         return false;
     }
-    let bit = u32(iz) * 256u + u32(ix);
-    return (lb_mask[chunk * 2048u + (bit >> 5u)] & (1u << (bit & 31u))) != 0u;
+    let bit = u32(iz) * LB_MASK_SIDE + u32(ix);
+    return (lb_mask[chunk * LB_MASK_WORDS + (bit >> 5u)] & (1u << (bit & 31u))) != 0u;
 }
 
 fn lb_in_frustum(c: vec3<f32>, r: f32) -> bool {
@@ -193,11 +199,11 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
 
-    // Lock 2: 256 x 256 hardscape & picnic-blanket exclusion bitmask (2048 u32 per chunk).
+    // Lock 2: Per-chunk hardscape & picnic-blanket exclusion bitmask (256^2 default; 512^2 photoreal).
     let local = rel - vec2<f32>(f32(cx_i), f32(cz_i)) * chunk_m;
-    let mask_scale = 256.0 / chunk_m;
-    let mx = min(u32(max(local.x, 0.0) * mask_scale), 255u);
-    let mz = min(u32(max(local.y, 0.0) * mask_scale), 255u);
+    let mask_scale = LB_MASK_SIDE_F / chunk_m;
+    let mx = min(u32(max(local.x, 0.0) * mask_scale), LB_MASK_SIDE - 1u);
+    let mz = min(u32(max(local.y, 0.0) * mask_scale), LB_MASK_SIDE - 1u);
     if (lb_mask_bit(chunk, i32(mx), i32(mz))) {
         return;
     }
@@ -236,11 +242,15 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     let lawn_w = nv.w;
-    if (lawn_w < 0.36) {
+    let min_lawn_w = select(0.36, 0.18, LB_LAWN_PHOTOREAL);
+    if (lawn_w < min_lawn_w) {
         return;
     }
     let ny2 = 1.0 - nv.x * nv.x - nv.z * nv.z;
-    if (ny2 < 0.4624) {
+    // Relax sloped-shoulder culling under LB_LAWN_PHOTOREAL (ny >= 0.58) so sunlit blades cover
+    // sloped median shoulders right up to the curb top.
+    let min_ny2 = select(0.4624, 0.3364, LB_LAWN_PHOTOREAL);
+    if (ny2 < min_ny2) {
         return;
     }
     let n = normalize(vec3<f32>(nv.x, sqrt(ny2), nv.z));
@@ -298,44 +308,126 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
 
-    // Lock 3: Darker lush moisture rings around palm/tree trunks & under canopies.
+    // Lock 3: Darker lush moisture rings & organic palm/tree root mulch collars.
     let canopy_moist = clamp(nv.y, 0.0, 1.0);
     var lush_ring = canopy_moist * 0.46;
     var h_boost = 1.0 + canopy_moist * 0.14;
+    var mulch_h_mul = 1.0;
     var trunk_clear = 10.0;
     let tree_count = u32(max(lb.cam.w, 0.0));
-    if (canopy_moist > 0.01 && tree_count > 0u) {
+    let check_trees = tree_count > 0u && (canopy_moist > 0.01 || (LB_LAWN_PHOTOREAL && (canopy_moist > 0.003 || dist < 18.0)));
+    if (check_trees) {
         let n_trees = min(tree_count, arrayLength(&lb_trees));
         for (var ti = 0u; ti < n_trees; ti = ti + 1u) {
             let tr = lb_trees[ti];
-            let d = length(vec2<f32>(wx - tr.x, wz - tr.y));
-            if (d < tr.z * 0.88) {
-                return;
+            let dx_t = wx - tr.x;
+            let dz_t = wz - tr.y;
+            let reach = tr.w + 2.0;
+            if (abs(dx_t) > reach || abs(dz_t) > reach) {
+                continue;
             }
-            trunk_clear = min(trunk_clear, d - tr.z * 0.88);
-            if (d < tr.w + 1.8) {
-                let collar = 1.0 - smoothstep(tr.z * 0.90, tr.z + 1.45, d);
-                let drip = 1.0 - smoothstep(tr.z + 0.5, tr.w + 1.8, d);
-                lush_ring = max(lush_ring, max(0.50 + 0.50 * collar, 0.52 * drip));
-                h_boost = max(h_boost, 1.0 + 0.28 * collar);
+            let d = length(vec2<f32>(dx_t, dz_t));
+            if (LB_LAWN_PHOTOREAL && tr.w >= 2.4) {
+                // Organic noise-perturbed 0.48–0.80 m palm/tree root mulch collar where 3D blades
+                // clear cleanly around the root flare and feather naturally out of the soil ring.
+                let ang_t = atan2(dz_t, dx_t);
+                let c_ang = lb_cull_noise2(vec2<f32>(cos(ang_t), sin(ang_t)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53));
+                let c_loc = lb_cull_noise2(vec2<f32>(wx, wz) / 0.34 + vec2<f32>(3.1, 7.7));
+                let collar_n = c_ang * 0.62 + c_loc * 0.38;
+                let bare_r = max(tr.z * 1.48, 0.50) * mix(0.84, 1.24, collar_n);
+                let feather_r = bare_r + mix(0.24, 0.44, collar_n);
+                if (d < bare_r) {
+                    return;
+                }
+                trunk_clear = min(trunk_clear, d - bare_r);
+                if (d < feather_r) {
+                    let t_ring = clamp((d - bare_r) / max(feather_r - bare_r, 0.05), 0.0, 1.0);
+                    let keep_ring = smoothstep(0.0, 0.88, t_ring);
+                    if (h2 > keep_ring) {
+                        return;
+                    }
+                    mulch_h_mul = min(mulch_h_mul, mix(0.42, 1.0, t_ring));
+                    lush_ring = max(lush_ring, (1.0 - t_ring) * 0.48);
+                }
+                if (d < tr.w + 1.8) {
+                    let drip = 1.0 - smoothstep(feather_r, tr.w + 1.8, d);
+                    lush_ring = max(lush_ring, 0.46 * drip);
+                    h_boost = max(h_boost, 1.0 + 0.14 * drip * smoothstep(bare_r, feather_r + 0.30, d));
+                }
+            } else {
+                if (d < tr.z * 0.88) {
+                    return;
+                }
+                trunk_clear = min(trunk_clear, d - tr.z * 0.88);
+                if (d < tr.w + 1.8) {
+                    let collar = 1.0 - smoothstep(tr.z * 0.90, tr.z + 1.45, d);
+                    let drip = 1.0 - smoothstep(tr.z + 0.5, tr.w + 1.8, d);
+                    lush_ring = max(lush_ring, max(0.50 + 0.50 * collar, 0.52 * drip));
+                    h_boost = max(h_boost, 1.0 + 0.28 * collar);
+                }
             }
         }
     }
 
-    // Organic feathered border grass softly kissing concrete walkways & draped picnic blankets.
-    let near_edge = lb_mask_bit(chunk, i32(mx) - 1, i32(mz))
-        || lb_mask_bit(chunk, i32(mx) + 1, i32(mz))
-        || lb_mask_bit(chunk, i32(mx), i32(mz) - 1)
-        || lb_mask_bit(chunk, i32(mx), i32(mz) + 1);
-    if (near_edge) {
-        h_boost = max(h_boost, mix(1.08, 1.26, h3));
-        lush_ring = max(lush_ring, 0.26);
+    // Organic feathered border grass & 8-neighbor blocked-hardscape direction vector for
+    // photographic irregular grass-over-concrete overhang clumps under LB_LAWN_PHOTOREAL.
+    let imx = i32(mx);
+    let imz = i32(mz);
+    var near_edge = false;
+    var edge_lean = vec2<f32>(0.0);
+    if (LB_LAWN_PHOTOREAL) {
+        var e_vec = vec2<f32>(0.0);
+        var e_hits = 0.0;
+        var hits_r1 = 0.0;
+        // 8-neighbor ring at 1 cell (~12.5 cm)
+        if (lb_mask_bit(chunk, imx - 1, imz))     { e_vec = e_vec + vec2<f32>(-1.0, 0.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx + 1, imz))     { e_vec = e_vec + vec2<f32>( 1.0, 0.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx, imz - 1))     { e_vec = e_vec + vec2<f32>(0.0, -1.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx, imz + 1))     { e_vec = e_vec + vec2<f32>(0.0,  1.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx - 1, imz - 1)) { e_vec = e_vec + vec2<f32>(-0.5, -0.5); hits_r1 = hits_r1 + 0.7071; }
+        if (lb_mask_bit(chunk, imx + 1, imz - 1)) { e_vec = e_vec + vec2<f32>( 0.5, -0.5); hits_r1 = hits_r1 + 0.7071; }
+        if (lb_mask_bit(chunk, imx - 1, imz + 1)) { e_vec = e_vec + vec2<f32>(-0.5,  0.5); hits_r1 = hits_r1 + 0.7071; }
+        if (lb_mask_bit(chunk, imx + 1, imz + 1)) { e_vec = e_vec + vec2<f32>( 0.5,  0.5); hits_r1 = hits_r1 + 0.7071; }
+        e_hits = hits_r1;
+        // 4-neighbor ring at 2 cells (~25 cm) for soft organic depth behind the concrete lip
+        if (lb_mask_bit(chunk, imx - 2, imz)) { e_vec = e_vec + vec2<f32>(-0.38, 0.0); e_hits = e_hits + 0.38; }
+        if (lb_mask_bit(chunk, imx + 2, imz)) { e_vec = e_vec + vec2<f32>( 0.38, 0.0); e_hits = e_hits + 0.38; }
+        if (lb_mask_bit(chunk, imx, imz - 2)) { e_vec = e_vec + vec2<f32>(0.0, -0.38); e_hits = e_hits + 0.38; }
+        if (lb_mask_bit(chunk, imx, imz + 2)) { e_vec = e_vec + vec2<f32>(0.0,  0.38); e_hits = e_hits + 0.38; }
+        near_edge = hits_r1 > 0.0;
+        let e_len = length(e_vec);
+        if (e_hits > 0.1 && e_len > 0.05) {
+            let e_dir = e_vec / e_len;
+            // Low-frequency organic clump noise (0.55 m + 1.45 m) breaks the straight edge into
+            // irregular natural clumps (never a uniform comb line!).
+            let b_clump = lb_cull_noise2(vec2<f32>(wx, wz) / 0.55 + vec2<f32>(5.3, 1.9)) * 0.60
+                + lb_cull_noise2(vec2<f32>(wx, wz) / 1.45 + vec2<f32>(11.2, 7.4)) * 0.40;
+            let clump_k = smoothstep(0.24, 0.78, b_clump);
+            let direct_edge = smoothstep(0.22, 1.05, e_hits);
+            edge_lean = e_dir * (direct_edge * mix(0.26, 1.0, clump_k));
+            let edge_h = mix(1.02, 1.38, clump_k) * mix(0.94, 1.10, h3);
+            h_boost = max(h_boost, mix(1.0, edge_h, direct_edge));
+            lush_ring = max(lush_ring, 0.24 * direct_edge);
+        }
+    } else {
+        near_edge = lb_mask_bit(chunk, imx - 1, imz)
+            || lb_mask_bit(chunk, imx + 1, imz)
+            || lb_mask_bit(chunk, imx, imz - 1)
+            || lb_mask_bit(chunk, imx, imz + 1);
+        if (near_edge) {
+            h_boost = max(h_boost, mix(1.08, 1.26, h3));
+            lush_ring = max(lush_ring, 0.26);
+        }
     }
 
     // Living manicured park grass height (6..16 cm across open/trampled/lush/border zones),
     // tapering smoothly at lawn margins and across ring crossfades.
-    let edge_k = smoothstep(0.36, 0.72, lawn_w);
-    let base_h = mix(0.068, 0.132, h3) * h_boost;
+    let edge_k = select(
+        smoothstep(0.36, 0.72, lawn_w),
+        select(smoothstep(0.18, 0.48, lawn_w), smoothstep(0.14, 0.30, lawn_w), near_edge),
+        LB_LAWN_PHOTOREAL,
+    );
+    let base_h = mix(0.068, 0.132, h3) * h_boost * mulch_h_mul;
     let h = base_h * edge_k * ring_fade;
     if (h < 0.015) {
         return;
@@ -348,7 +440,11 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         !is_ring0,
     ) * thin_w_mul;
 
-    let packed_n = pack2x16snorm(vec2<f32>(n.x, n.z));
+    let packed_n = select(
+        pack2x16snorm(vec2<f32>(n.x, n.z)),
+        pack4x8snorm(vec4<f32>(n.x, n.z, edge_lean.x, edge_lean.y)),
+        LB_LAWN_PHOTOREAL,
+    );
 
     if (LB_LAWN_PHOTOREAL && is_ring0 && dist < 11.8 && trunk_clear > 0.12) {
         // Near-field lush canopy fill (0..11.8 m): up to 6 world-locked R2-stratified tufts per
@@ -406,12 +502,12 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 let s_loc = vec2<f32>(sx, sz) - lb.grid_origin.xy - vec2<f32>(f32(cx_i), f32(cz_i)) * chunk_m;
                 let smx = i32(floor(s_loc.x * mask_scale));
                 let smz = i32(floor(s_loc.y * mask_scale));
-                if (smx < 0 || smz < 0 || smx >= 256 || smz >= 256 || lb_mask_bit(chunk, smx, smz)) {
+                if (smx < 0 || smz < 0 || smx >= LB_MASK_SIDE_I || smz >= LB_MASK_SIDE_I || lb_mask_bit(chunk, smx, smz)) {
                     continue;
                 }
             }
             let sy = y - (n.x * (sx - wx) + n.z * (sz - wz)) * inv_ny;
-            let sh = mix(0.068, 0.132, sh3) * h_boost * edge_k * ring_fade * sqrt(sub_fade);
+            let sh = mix(0.068, 0.132, sh3) * h_boost * mulch_h_mul * edge_k * ring_fade * sqrt(sub_fade);
             if (sh < 0.015) {
                 continue;
             }

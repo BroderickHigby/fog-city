@@ -728,7 +728,7 @@ fn build_walkways(
         .map(|spec| {
             let scaled: Vec<[f64; 2]> = spec.pts.iter().map(|&p| plan(p)).collect();
             let smoothed = smooth_polyline(&scaled, 2);
-            let pts = subdivide_polyline(&smoothed, 1.85);
+            let pts = subdivide_polyline(&smoothed, 1.20);
             let hw = spec.width_m * 0.5 * w_scale;
             (pts, hw)
         })
@@ -775,7 +775,21 @@ fn build_walkways(
             gl: f64,
             gr: f64,
         }
-        let min_clear = 0.105;
+        // Conservative terrain-grid height at `(px, pz)`: accounts for both the exact
+        // `ground()` surface and 2.0–2.5 m triangulated terrain cell edges/diagonals
+        // bridging across curved playground-bowl rims.
+        let grid_ground = |px: f64, pz: f64| -> f64 {
+            let g0 = ground(px, pz);
+            let d = 1.0 * s;
+            let gx = 0.5 * (ground(px - d, pz) + ground(px + d, pz));
+            let gz = 0.5 * (ground(px, pz - d) + ground(px, pz + d));
+            let gd = 0.5 * (ground(px - d, pz + d) + ground(px + d, pz - d));
+            g0.max(gx).max(gz).max(gd)
+        };
+
+        let min_clear = 0.115;
+        let gutter_clear = 0.090;
+        let curb_clear = 0.055;
         let mut sts = Vec::with_capacity(pts.len());
         for i in 0..pts.len() {
             let p = pts[i];
@@ -788,13 +802,18 @@ fn build_walkways(
             let rg = [p[0] - n[0] * (hw + gutter_w), p[1] - n[1] * (hw + gutter_w)];
             let lo = [p[0] + n[0] * (hw + gutter_w + curb_w), p[1] + n[1] * (hw + gutter_w + curb_w)];
             let ro = [p[0] - n[0] * (hw + gutter_w + curb_w), p[1] - n[1] * (hw + gutter_w + curb_w)];
-            let gl = ground(l[0], l[1]);
-            let glq = ground(lq[0], lq[1]);
-            let gc = ground(p[0], p[1]);
-            let grq = ground(rq[0], rq[1]);
-            let gr = ground(r[0], r[1]);
-            // Follow natural hillside cross-slope up to 22% while sampling all 5
-            // cross-section points so convex ridges never poke through the concrete.
+            let gl = grid_ground(l[0], l[1]);
+            let glq = grid_ground(lq[0], lq[1]);
+            let gc = grid_ground(p[0], p[1]);
+            let grq = grid_ground(rq[0], rq[1]);
+            let gr = grid_ground(r[0], r[1]);
+            let glg = grid_ground(lg[0], lg[1]);
+            let grg = grid_ground(rg[0], rg[1]);
+            let glo = grid_ground(lo[0], lo[1]);
+            let gro = grid_ground(ro[0], ro[1]);
+            // Follow natural hillside cross-slope up to 22% while sampling all
+            // cross-section points (deck + gutters + curb outer lip) so convex ridges
+            // and terrain-grid diagonals never poke through the concrete.
             let max_cross = hw * 2.0 * 0.22;
             let raw_diff = (gl - gr).clamp(-max_cross, max_cross);
             let mut yl = gc + raw_diff * 0.5;
@@ -807,6 +826,10 @@ fn build_walkways(
                 .max(gc + min_clear - y_c)
                 .max(grq + min_clear - y_rq)
                 .max(gr + min_clear - yr)
+                .max(glg + gutter_clear - (yl - 0.008))
+                .max(grg + gutter_clear - (yr - 0.008))
+                .max(glo + curb_clear - (yl - 0.004))
+                .max(gro + curb_clear - (yr - 0.004))
                 .max(min_clear);
             // When a narrower spur meets a wider main walkway, feather its end down
             // slightly so the main concrete deck flows cleanly without a crossing rib.
@@ -822,42 +845,102 @@ fn build_walkways(
             sts.push(Station { c: p, l, r, lg, rg, lo, ro, yl, yr, gl, gr });
         }
 
-        // Mid-segment convexity clearance pass: check terrain at the center & edges
-        // between consecutive stations so convex hill humps never poke through quads.
-        for i in 0..sts.len() - 1 {
-            let ml = lerp2(sts[i].l, sts[i + 1].l, 0.5);
-            let mc = lerp2(sts[i].c, sts[i + 1].c, 0.5);
-            let mr = lerp2(sts[i].r, sts[i + 1].r, 0.5);
-            let y_ml = 0.5 * (sts[i].yl + sts[i + 1].yl);
-            let y_mr = 0.5 * (sts[i].yr + sts[i + 1].yr);
-            let y_mc = 0.5 * (y_ml + y_mr);
-            let bulge = (ground(ml[0], ml[1]) + 0.095 - y_ml)
-                .max(ground(mc[0], mc[1]) + 0.095 - y_mc)
-                .max(ground(mr[0], mr[1]) + 0.095 - y_mr)
-                .max(0.0);
-            if bulge > 0.0 {
-                sts[i].yl += bulge;
-                sts[i].yr += bulge;
-                sts[i + 1].yl += bulge;
-                sts[i + 1].yr += bulge;
+        // Multi-pass exact triangle-plane & terrain-grid diagonal clearance over every quad:
+        // tests a dense 5x7 interior grid against both emitted walkway triangles (including
+        // bilinear diagonal sag and recessed expansion joints/gutters) so ZERO green terrain
+        // triangles clip through curved concrete walkways.
+        let deck_clear = 0.110;
+        let max_cross = hw * 2.0 * 0.24;
+        for _pass in 0..3 {
+            let mut any_lifted = false;
+            for i in 0..sts.len() - 1 {
+                let mut need_l = 0.0_f64;
+                let mut need_r = 0.0_f64;
+                for ti in 0..=4 {
+                    let t = ti as f64 * 0.25;
+                    let pl = lerp2(sts[i].l, sts[i + 1].l, t);
+                    let pr = lerp2(sts[i].r, sts[i + 1].r, t);
+                    let plg = lerp2(sts[i].lg, sts[i + 1].lg, t);
+                    let prg = lerp2(sts[i].rg, sts[i + 1].rg, t);
+                    let yl_t = sts[i].yl + (sts[i + 1].yl - sts[i].yl) * t;
+                    let yr_t = sts[i].yr + (sts[i + 1].yr - sts[i].yr) * t;
+
+                    // Gutter edges (`yl - 0.008`, `yr - 0.008`)
+                    need_l = need_l.max(grid_ground(plg[0], plg[1]) + gutter_clear - (yl_t - 0.008));
+                    need_r = need_r.max(grid_ground(prg[0], prg[1]) + gutter_clear - (yr_t - 0.008));
+
+                    // Dense interior deck samples tested against the lower of the two
+                    // quad diagonal triangulations `(a_l, a_r, b_r)/(a_l, b_r, b_l)` and
+                    // `(a_l, a_r, b_l)/(a_r, b_r, b_l)` minus 3 mm expansion-joint recess.
+                    for si in 0..=6 {
+                        let u = si as f64 / 6.0;
+                        let p = lerp2(pl, pr, u);
+                        let y_d1 = if u >= t {
+                            sts[i].yl * (1.0 - u) + sts[i].yr * (u - t) + sts[i + 1].yr * t
+                        } else {
+                            sts[i].yl * (1.0 - t) + sts[i + 1].yl * (t - u) + sts[i + 1].yr * u
+                        };
+                        let y_d2 = if u + t <= 1.0 {
+                            sts[i].yl * (1.0 - u - t) + sts[i].yr * u + sts[i + 1].yl * t
+                        } else {
+                            sts[i + 1].yr * (u + t - 1.0) + sts[i].yr * (1.0 - t) + sts[i + 1].yl * (1.0 - u)
+                        };
+                        let y_deck = y_d1.min(y_d2) - 0.003;
+                        let need = grid_ground(p[0], p[1]) + deck_clear - y_deck;
+                        if need > 0.0 {
+                            if u <= 0.55 {
+                                need_l = need_l.max(need);
+                            }
+                            if u >= 0.45 {
+                                need_r = need_r.max(need);
+                            }
+                        }
+                    }
+                }
+                if need_l > 1e-4 || need_r > 1e-4 {
+                    sts[i].yl += need_l;
+                    sts[i + 1].yl += need_l;
+                    sts[i].yr += need_r;
+                    sts[i + 1].yr += need_r;
+                    // Keep deck cross-slope bounded by raising the lower edge if needed (never lower).
+                    for k in [i, i + 1] {
+                        if sts[k].yl - sts[k].yr > max_cross {
+                            sts[k].yr = sts[k].yl - max_cross;
+                        } else if sts[k].yr - sts[k].yl > max_cross {
+                            sts[k].yl = sts[k].yr - max_cross;
+                        }
+                    }
+                    any_lifted = true;
+                }
+            }
+            if !any_lifted {
+                break;
             }
         }
 
+        let mut bay_arc = 0.0_f64;
+        let mut bay_idx = 0usize;
         for i in 0..sts.len() - 1 {
             let (a, b) = (&sts[i], &sts[i + 1]);
-            // Subtle slab-to-slab weathered concrete variation (every 2 stations = ~2.6 m bay),
+            let seg_len = dist2(a.c, b.c).max(0.1);
+            bay_arc += seg_len;
+            let emit_joint = bay_arc >= 2.55;
+            // Subtle slab-to-slab weathered concrete variation (~2.6 m bay),
             // staying cleanly above cobblestone luma threshold (`min luma ~0.587 > 0.578`).
-            let jitter = 0.970 + 0.055 * tone_hash(wi * 13 + 5, i / 2);
+            let jitter = 0.970 + 0.055 * tone_hash(wi * 13 + 5, bay_idx);
+            if emit_joint {
+                bay_arc = 0.0;
+                bay_idx += 1;
+            }
             let c = shade(walk_col, jitter);
             let a_l = [a.l[0], a.yl, a.l[1]];
             let a_r = [a.r[0], a.yr, a.r[1]];
             let b_r = [b.r[0], b.yr, b.r[1]];
             let b_l = [b.l[0], b.yl, b.l[1]];
 
-            // Emit crisp subtle transverse expansion-joint band onto `curb_mesh` at every
-            // 2nd station (~2.6 m) so dark control joints never trigger footway cobblestone.
-            if i % 2 == 1 {
-                let seg_len = dist2(a.c, b.c).max(0.1);
+            // Emit crisp subtle transverse expansion-joint band onto `curb_mesh` every ~2.6 m
+            // so dark control joints never trigger footway cobblestone.
+            if emit_joint {
                 let jf = (0.045 / seg_len).clamp(0.02, 0.08);
                 let m_l = lerp3(a_l, b_l, 1.0 - jf);
                 let m_r = lerp3(a_r, b_r, 1.0 - jf);
@@ -901,21 +984,22 @@ fn build_walkways(
                 let nl = [a.lo[0] - a.l[0], 0.0, a.lo[1] - a.l[1]];
                 facing_quad(curb_mesh, al_bot, bl_bot, bl_out, al_out, nl, shade(cc, 0.78));
                 facing_quad(curb_mesh, al_g1, bl_g1, bl_in, al_in, [-nl[0], 0.0, -nl[2]], shade(cc, 0.74));
-                // Narrow dark soil/contact shadow edge strip hugging ground outside curb
+                // Tight 4.5 cm dark soil/thatch trim crease hugging the curb foot (keeps
+                // 3D grass blades right against the concrete lip instead of a 16 cm bald strip).
                 let l_len = (a.lo[0] - a.l[0]).hypot(a.lo[1] - a.l[1]).max(1e-4);
                 let l_dir = [(a.lo[0] - a.l[0]) / l_len, (a.lo[1] - a.l[1]) / l_len];
-                let al_s = [a.lo[0] + l_dir[0] * 0.16, a.lo[1] + l_dir[1] * 0.16];
-                let bl_s = [b.lo[0] + l_dir[0] * 0.16, b.lo[1] + l_dir[1] * 0.16];
+                let al_s = [a.lo[0] + l_dir[0] * 0.045, a.lo[1] + l_dir[1] * 0.045];
+                let bl_s = [b.lo[0] + l_dir[0] * 0.045, b.lo[1] + l_dir[1] * 0.045];
                 let ya_g = ground(a.lo[0], a.lo[1]);
                 let yb_g = ground(b.lo[0], b.lo[1]);
                 let ya_s = ground(al_s[0], al_s[1]);
                 let yb_s = ground(bl_s[0], bl_s[1]);
                 up_quad(
                     soil_mesh,
-                    [al_s[0], ya_s + 0.012, al_s[1]],
-                    [a.lo[0], (ya_g + 0.022).min(a.yl - 0.01), a.lo[1]],
-                    [b.lo[0], (yb_g + 0.022).min(b.yl - 0.01), b.lo[1]],
-                    [bl_s[0], yb_s + 0.012, bl_s[1]],
+                    [al_s[0], (ya_s + 0.008).min(a.yl - 0.018), al_s[1]],
+                    [a.lo[0], (ya_g + 0.014).min(a.yl - 0.016), a.lo[1]],
+                    [b.lo[0], (yb_g + 0.014).min(b.yl - 0.016), b.lo[1]],
+                    [bl_s[0], (yb_s + 0.008).min(b.yl - 0.018), bl_s[1]],
                     edge_soil,
                 );
             }
@@ -942,18 +1026,18 @@ fn build_walkways(
                 facing_quad(curb_mesh, ar_g1, br_g1, br_in, ar_in, [-nr[0], 0.0, -nr[2]], shade(cc, 0.74));
                 let r_len = (a.ro[0] - a.r[0]).hypot(a.ro[1] - a.r[1]).max(1e-4);
                 let r_dir = [(a.ro[0] - a.r[0]) / r_len, (a.ro[1] - a.r[1]) / r_len];
-                let ar_s = [a.ro[0] + r_dir[0] * 0.16, a.ro[1] + r_dir[1] * 0.16];
-                let br_s = [b.ro[0] + r_dir[0] * 0.16, b.ro[1] + r_dir[1] * 0.16];
+                let ar_s = [a.ro[0] + r_dir[0] * 0.045, a.ro[1] + r_dir[1] * 0.045];
+                let br_s = [b.ro[0] + r_dir[0] * 0.045, b.ro[1] + r_dir[1] * 0.045];
                 let ya_g = ground(a.ro[0], a.ro[1]);
                 let yb_g = ground(b.ro[0], b.ro[1]);
                 let ya_s = ground(ar_s[0], ar_s[1]);
                 let yb_s = ground(br_s[0], br_s[1]);
                 up_quad(
                     soil_mesh,
-                    [a.ro[0], (ya_g + 0.022).min(a.yr - 0.01), a.ro[1]],
-                    [ar_s[0], ya_s + 0.012, ar_s[1]],
-                    [br_s[0], yb_s + 0.012, br_s[1]],
-                    [b.ro[0], (yb_g + 0.022).min(b.yr - 0.01), b.ro[1]],
+                    [a.ro[0], (ya_g + 0.014).min(a.yr - 0.016), a.ro[1]],
+                    [ar_s[0], (ya_s + 0.008).min(a.yr - 0.018), ar_s[1]],
+                    [br_s[0], (yb_s + 0.008).min(b.yr - 0.018), br_s[1]],
+                    [b.ro[0], (yb_g + 0.014).min(b.yr - 0.016), b.ro[1]],
                     edge_soil,
                 );
             }
@@ -3189,5 +3273,52 @@ mod tests {
         // Middle of open grass lawn (should NOT be hardscape)
         assert!(is_dolores_park(-685.0 * s, 1950.0 * s));
         assert!(!is_hardscape(-685.0 * s, 1950.0 * s));
+    }
+
+    #[test]
+    fn walkways_clear_2m_triangulated_terrain_grid_over_bowl_rim() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_enabled(true);
+        // Simulate a 2.0 m (1,0)-(0,1) triangulated terrain relief patch with sharp convex/concave
+        // rim ridges matching `detail_ground::relief_height` around `PLAYGROUND_WEST_RIM_WALK`.
+        let grid_tri_ground = |x: f64, z: f64| -> f64 {
+            let step = 2.0 * eo_data::groundscale::scale();
+            let gx = (x / step).floor();
+            let gz = (z / step).floor();
+            let u = (x / step - gx).clamp(0.0, 1.0);
+            let v = (z / step - gz).clamp(0.0, 1.0);
+            let h = |ix: f64, iz: f64| {
+                let wx = ix * step;
+                let wz = iz * step;
+                // Add realistic 0.14 m terrain relief ripples on top of the playground rim slope
+                flat_slope_ground(wx, wz) + 0.14 * (wx * 0.35).sin() * (wz * 0.31).cos()
+            };
+            let (h00, h10, h01, h11) = (h(gx, gz), h(gx + 1.0, gz), h(gx, gz + 1.0), h(gx + 1.0, gz + 1.0));
+            if u + v <= 1.0 {
+                h00 + u * (h10 - h00) + v * (h01 - h00)
+            } else {
+                h11 + (1.0 - u) * (h01 - h11) + (1.0 - v) * (h10 - h11)
+            }
+        };
+        let dp = build(&grid_tri_ground);
+        for tri in &dp.walk_faces {
+            // Check every triangle at vertices, edge midpoints, and centroid.
+            for &(w0, w1, w2) in &[
+                (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0),
+                (0.5, 0.5, 0.0),
+                (0.5, 0.0, 0.5),
+                (0.0, 0.5, 0.5),
+            ] {
+                let x = tri[0][0] as f64 * w0 + tri[1][0] as f64 * w1 + tri[2][0] as f64 * w2;
+                let y = tri[0][1] as f64 * w0 + tri[1][1] as f64 * w1 + tri[2][1] as f64 * w2;
+                let z = tri[0][2] as f64 * w0 + tri[1][2] as f64 * w1 + tri[2][2] as f64 * w2;
+                let g = grid_tri_ground(x, z);
+                assert!(
+                    y >= g + 0.03,
+                    "walkway triangle point ({x:.2}, {z:.2}) clipped terrain: y={y:.3} vs ground={g:.3}"
+                );
+            }
+        }
+        clear_override();
     }
 }
