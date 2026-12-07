@@ -1205,6 +1205,9 @@ pub const B_CLOUD_REFL: u32 = 23;
 /// Group 1 binding of the citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal
 /// map (2048^2 RGBA16F, 5 mips; skyline_field.rs, look_light.wgsl `lx_skyline_field`).
 pub const B_SKYLINE_FIELD: u32 = 24;
+/// Group 1 binding of the near-cascade ground-light map (256^2 RGBA16F, 3.2 km window;
+/// clouds.rs `ground_light_view`, sky_light_core.wgsl `sky_ground_light`).
+pub const B_GROUND_LIGHT: u32 = 25;
 
 /// What group 1 bindings 12-19 hold: a feature's real resources, or the
 /// 1 x 1 stand-ins made once with the look (`LookGpu::lighting_stand_ins`).
@@ -4130,6 +4133,8 @@ impl LookGpu {
                 entry(B_CLOUD_REFL, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 // the citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal map (skyline_field.rs `lx_skyline_field`)
                 entry(B_SKYLINE_FIELD, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // the near-cascade ground-light map (sky_light_core.wgsl `sky_ground_light`)
+                entry(B_GROUND_LIGHT, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
         let (lighting_stand_ins, stand_in_bytes) = LightingBindings::stand_ins(device);
@@ -4514,6 +4519,7 @@ impl LookGpu {
                 wgpu::BindGroupEntry { binding: B_LAMP_MAP, resource: wgpu::BindingResource::TextureView(&sky.lamp_map_view) },
                 wgpu::BindGroupEntry { binding: B_CLOUD_REFL, resource: wgpu::BindingResource::TextureView(sky.cloud_refl_view()) },
                 wgpu::BindGroupEntry { binding: B_SKYLINE_FIELD, resource: wgpu::BindingResource::TextureView(&lighting.skyline_field) },
+                wgpu::BindGroupEntry { binding: B_GROUND_LIGHT, resource: wgpu::BindingResource::TextureView(sky.cloud_ground_light_view()) },
             ],
         })
     }

@@ -38,6 +38,10 @@ pub const VOL_WEATHER_MIPS: u32 = 5;
 pub const BLUE_RES: usize = 64;
 /// sky_common.wgsl `SKY_CSHADOW_RES`.
 pub const SHADOW_RES: u32 = 384;
+/// Near-cascade ground-light map (`--ground-light`): 256x256 world-anchored RGBA16F
+/// (3.2 km window = 12.5 m/texel; `.r` near direct sun transmittance, `.g` hemispherical
+/// sky-light-on-ground transmittance). Dispatched quarter-rate staggered at 128x128 (16x16 WG).
+pub const GROUND_LIGHT_RES: u32 = 256;
 /// Hemispherical off-screen cloud reflection dome resolution (`--volumetric-clouds`, hemi-octahedral,
 /// 128x128 with 5 mip levels for glossy-to-rough building & water reflections; updated 1/16 per frame
 /// via 4x4 Bayer staggered dispatch = 1,024 threads for ~0.03 ms steady-state cost incl. mip chain).
@@ -73,6 +77,8 @@ pub struct CloudGpu {
     pub(crate) blue_view: wgpu::TextureView,
     /// The cloud-shadow map (the look's group-1 binding 7, the volume's 18).
     pub(crate) shadow_view: wgpu::TextureView,
+    /// Near-cascade ground-light map (the look's group-1 binding 25; 256^2 RGBA16F).
+    pub(crate) ground_light_view: wgpu::TextureView,
     /// Hemispherical cloud reflection dome (water pass group-0 binding 21, look group-1 binding 23; 128^2, 5 mips).
     pub(crate) refl_view: wgpu::TextureView,
     blue: wgpu::Texture,
@@ -82,6 +88,9 @@ pub struct CloudGpu {
     shadow_pipe: wgpu::ComputePipeline,
     shadow_full_pipe: wgpu::ComputePipeline,
     shadow_bg: wgpu::BindGroup,
+    ground_light_pipe: wgpu::ComputePipeline,
+    ground_light_full_pipe: wgpu::ComputePipeline,
+    ground_light_bg: wgpu::BindGroup,
     refl_pipe: wgpu::ComputePipeline,
     refl_full_pipe: wgpu::ComputePipeline,
     refl_bg: wgpu::BindGroup,
@@ -254,6 +263,7 @@ impl CloudGpu {
         let su = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING;
         let blue = tex2(d, "clouds-blue-noise", BLUE_RES as u32, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
         let shadow = tex2(d, "clouds-shadow-map", SHADOW_RES, wgpu::TextureFormat::Rgba16Float, su);
+        let ground_light = tex2(d, "clouds-ground-light", GROUND_LIGHT_RES, wgpu::TextureFormat::Rgba16Float, su);
         let refl = tex2_mips(d, "clouds-refl-dome", REFL_RES, REFL_MIPS, wgpu::TextureFormat::Rgba16Float, su);
         let refl_mip = |m: u32| refl.create_view(&wgpu::TextureViewDescriptor { base_mip_level: m, mip_level_count: Some(1), ..Default::default() });
         let cs = wgpu::ShaderStages::COMPUTE;
@@ -281,6 +291,7 @@ impl CloudGpu {
         let vol_detail_view = vol_noise.detail.create_view(&Default::default());
         let vol_weather_view = vol_noise.weather.create_view(&Default::default());
         let shadow_view = shadow.create_view(&Default::default());
+        let ground_light_view = ground_light.create_view(&Default::default());
         let refl_view = refl.create_view(&Default::default());
         let shadow_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("clouds-shadow-bg"),
@@ -297,6 +308,38 @@ impl CloudGpu {
                 wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(&shadow_view) },
                 wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&vol_detail_view) },
                 wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(&vol_weather_view) },
+            ],
+        });
+        let ground_light_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("clouds-ground-light-bgl"),
+            entries: &[
+                entry(0, ubuf),
+                entry(1, ubuf),
+                entry(3, t2),
+                entry(5, samp),
+                entry(15, t3(true)),
+                entry(17, t2),
+                entry(23, t3(true)),
+                entry(24, t2),
+                entry(27, st2(wgpu::TextureFormat::Rgba16Float)),
+            ],
+        });
+        let ground_light_layout = layout("clouds-ground-light-layout", &ground_light_bgl);
+        let ground_light_pipe = compute("clouds-ground-light", &ground_light_layout, inp.module, "cl_ground_light_main");
+        let ground_light_full_pipe = compute("clouds-ground-light-full", &ground_light_layout, inp.module, "cl_ground_light_full_main");
+        let ground_light_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("clouds-ground-light-bg"),
+            layout: &ground_light_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: inp.look_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: inp.sky_uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(inp.sheet) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(inp.repeat) },
+                wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&base_view) },
+                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&curl_view) },
+                wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&vol_detail_view) },
+                wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(&vol_weather_view) },
+                wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&ground_light_view) },
             ],
         });
         let refl_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -366,6 +409,7 @@ impl CloudGpu {
             + (VOL_WEATHER_RES as u64).pow(2) * 4 * 4 / 3
             + (BLUE_RES as u64).pow(2) * 4
             + (SHADOW_RES as u64).pow(2) * 8
+            + (GROUND_LIGHT_RES as u64).pow(2) * 8
             + (REFL_RES as u64).pow(2) * 8 * 4 / 3;
         Self {
             detail_view: noise.detail.create_view(&Default::default()),
@@ -377,6 +421,7 @@ impl CloudGpu {
             vol_weather_view,
             blue_view: blue.create_view(&Default::default()),
             shadow_view,
+            ground_light_view,
             refl_view,
             blue,
             blue_ready: AtomicBool::new(false),
@@ -385,6 +430,9 @@ impl CloudGpu {
             shadow_pipe,
             shadow_full_pipe,
             shadow_bg,
+            ground_light_pipe,
+            ground_light_full_pipe,
+            ground_light_bg,
             refl_pipe,
             refl_full_pipe,
             refl_bg,
@@ -424,7 +472,7 @@ impl CloudGpu {
     /// Before the city pass: the one-time noise bake, then this frame's cloud-shadow map.
     /// `ts`: the bench's query set and this pass's first slot (sky.rs `Q_CLOUD_SHADOW`).
     /// `full_refresh`: fill all 2x2 texels immediately (sun direction moved past threshold).
-    pub(crate) fn encode(&self, enc: &mut wgpu::CommandEncoder, ts: Option<(&wgpu::QuerySet, u32)>, vol_clouds: bool, full_refresh: bool) {
+    pub(crate) fn encode(&self, enc: &mut wgpu::CommandEncoder, ts: Option<(&wgpu::QuerySet, u32)>, vol_clouds: bool, ground_light: bool, full_refresh: bool) {
         let tw = ts.map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b), end_of_pass_write_index: Some(b + 1) });
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("clouds-shadow"), timestamp_writes: tw });
         if !self.baked.swap(true, Ordering::Relaxed) {
@@ -440,6 +488,14 @@ impl CloudGpu {
         pass.set_pipeline(if full_refresh { &self.shadow_full_pipe } else { &self.shadow_pipe });
         pass.set_bind_group(0, &self.shadow_bg, &[]);
         pass.dispatch_workgroups(half.div_ceil(8), half.div_ceil(8), 1);
+        if ground_light {
+            // Near-cascade ground-light map (256^2 at 12.5 m/texel = 3.2 km window):
+            // quarter-rate staggered 128x128 dispatch (16x16 workgroups).
+            let half_gl = GROUND_LIGHT_RES / 2;
+            pass.set_pipeline(if full_refresh { &self.ground_light_full_pipe } else { &self.ground_light_pipe });
+            pass.set_bind_group(0, &self.ground_light_bg, &[]);
+            pass.dispatch_workgroups(half_gl.div_ceil(8), half_gl.div_ceil(8), 1);
+        }
     }
 
     /// Hemispherical off-screen cloud reflection dome (`--volumetric-clouds`, run inside

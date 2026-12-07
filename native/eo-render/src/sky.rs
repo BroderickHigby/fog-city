@@ -548,6 +548,16 @@ pub struct SkyOptions {
     /// eliminating hard direct sun shadows on overcast lawns/streets while leaving fair, clear,
     /// marine and sun-rain skies unchanged. Off by default (`medium` unchanged).
     pub deck_sun: bool,
+    /// (`--ground-light` / `--no-ground-light`) Stage 2 near-cascade ground-light map (256^2,
+    /// 3.2 km window = 12.5 m/texel): sharp near direct sun cloud transmittance blended into the
+    /// 32 km cloud-shadow map and hemispherical sky-light-on-ground transmittance modulating
+    /// diffuse sky irradiance. Off by default (`medium` unchanged).
+    pub ground_light: bool,
+    /// (`--cloud-fringe` / `--no-cloud-fringe`) Stage 3 wispy cloud fringes (curl-sheared wisp
+    /// field in legacy `cl_detail.a`, torn volumetric cloud edges + denser shaded bases, KSFO
+    /// ~2.5 okta fair-cumulus cover, and neutral cool silvery-grey overcast stratus).
+    /// Off by default (`medium` unchanged).
+    pub cloud_fringe: bool,
 }
 
 impl Default for SkyOptions {
@@ -623,6 +633,8 @@ impl Default for SkyOptions {
             motion_blur: false,
             bloom_karis: false,
             deck_sun: false,
+            ground_light: false,
+            cloud_fringe: false,
         }
     }
 }
@@ -1994,6 +2006,11 @@ impl SkyGpu {
     pub fn cloud_refl_view(&self) -> &wgpu::TextureView {
         &self.clouds.refl_view
     }
+    /// Near-cascade ground-light map (`256 x 256` RGBA16F, 3.2 km window, 12.5 m/texel),
+    /// refreshed each frame inside `clouds-shadow` when `--ground-light` is on.
+    pub fn cloud_ground_light_view(&self) -> &wgpu::TextureView {
+        &self.clouds.ground_light_view
+    }
     /// the frame whose scene-meter reading the exposure waits on (after a cut or a turn), if any.
     pub fn meter_snap_pending(&self) -> Option<u32> {
         self.state.lock().unwrap().meter_snap_after
@@ -2614,6 +2631,9 @@ impl SkyGpu {
         let decks = if o.volumetric_clouds {
             vol_decks = eo_sky::clouds::volumetric_decks_with(w, o.fair_cumulus);
             &vol_decks
+        } else if o.cloud_fringe {
+            vol_decks = eo_sky::clouds::decks_with_fringe(w);
+            &vol_decks
         } else {
             &terms.decks
         };
@@ -2970,7 +2990,22 @@ impl SkyGpu {
             atmo_g,
             cirrus: {
                 let c = decks.cirrus();
-                [c.alt_m as f32, c.opacity as f32, if o.volumetric_clouds { 1.0 } else { 0.0 }, if o.weather_fx { 1.0 } else { 0.0 }]
+                // (`--cloud-fringe`, `--ground-light`) z encodes (volumetric_clouds, cloud_fringe)
+                // and w encodes (weather_fx, ground_light) preserving `> 0.5` for existing checks:
+                // 0.0/1.0 when off, -1.0/2.0 when on.
+                let z_flag = match (o.volumetric_clouds, o.cloud_fringe) {
+                    (false, false) => 0.0,
+                    (true, false) => 1.0,
+                    (false, true) => -1.0,
+                    (true, true) => 2.0,
+                };
+                let w_flag = match (o.weather_fx, o.ground_light) {
+                    (false, false) => 0.0,
+                    (true, false) => 1.0,
+                    (false, true) => -1.0,
+                    (true, true) => 2.0,
+                };
+                [c.alt_m as f32, c.opacity as f32, z_flag, w_flag]
             },
             // (`--far-street-light`) the far streets' lamp light: rgb the lamps' colour (unit
             // luminance; SF's LED under the lighting's `led`) x units per lux x lamps on, w on.
@@ -3116,12 +3151,12 @@ impl SkyGpu {
                 pass.dispatch_workgroups(r.div_ceil(4), r.div_ceil(4), r.div_ceil(4));
             }
         }
-        let (vol_clouds, shadow_refresh) = {
+        let (vol_clouds, ground_light, shadow_refresh) = {
             let mut s = self.state.lock().unwrap();
-            (s.opts.volumetric_clouds, std::mem::take(&mut s.shadow_full_refresh))
+            (s.opts.volumetric_clouds, s.opts.ground_light, std::mem::take(&mut s.shadow_full_refresh))
         };
-        // the cloud noise (once) and this frame's cloud-shadow map, before the city pass reads it
-        self.clouds.encode(enc, ts.map(|(q, b)| (q, b + Q_CLOUD_SHADOW)), vol_clouds, shadow_refresh);
+        // the cloud noise (once) and this frame's cloud-shadow (+ optional near ground-light) map, before the city pass reads it
+        self.clouds.encode(enc, ts.map(|(q, b)| (q, b + Q_CLOUD_SHADOW)), vol_clouds, ground_light, shadow_refresh);
         let mut s = self.state.lock().unwrap();
         let on = s.opts.lights && (s.lights_live || s.shops_live || s.opts.cinematic);
         enc.clear_buffer(&self.counter, 0, None);
@@ -4176,10 +4211,10 @@ mod tests {
     #[test]
     fn pillar5_taa_polish_and_taau_validate_and_default_off() {
         let def = SkyOptions::default();
-        assert!(!def.taa_polish && (def.render_scale - 1.0).abs() < 1e-6 && !def.rcas && !def.auto_exposure_v2 && !def.dof && !def.motion_blur && !def.bloom_karis && !def.deck_sun);
+        assert!(!def.taa_polish && (def.render_scale - 1.0).abs() < 1e-6 && !def.rcas && !def.auto_exposure_v2 && !def.dof && !def.motion_blur && !def.bloom_karis && !def.deck_sun && !def.ground_light && !def.cloud_fringe);
         assert!(!def.needs_post_hdr(), "medium default must not allocate post_hdr");
         let off = SkyOptions::off();
-        assert!(!off.taa_polish && (off.render_scale - 1.0).abs() < 1e-6 && !off.needs_post_hdr() && !off.deck_sun);
+        assert!(!off.taa_polish && (off.render_scale - 1.0).abs() < 1e-6 && !off.needs_post_hdr() && !off.deck_sun && !off.ground_light && !off.cloud_fringe);
 
         assert_eq!(taau_halton_phases(1.0), 8);
         assert_eq!(taau_halton_phases(0.75), 15);
