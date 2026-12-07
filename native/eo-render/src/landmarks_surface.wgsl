@@ -4819,6 +4819,27 @@ fn lm_pulse(x: f32, w: f32, duty: f32) -> f32 {
 // 4 cd/m2 (an LED field behind a perforated screen, read against the lit
 // windows' 8 cd/m2).
 // INFERRED: an office floor's lighting zone (a bay of the ceiling grid), 6 m.
+// Skyline curtain-wall panes (lm_authored3/4): each module x storey cell's random tilt and the
+// smooth wave over the wall, radians. Off: at least 0.8-1.26 degree a pane (and 0.23-0.57 of
+// wave), so the per-pixel traced mirror broke a tower's picture into pane-sized pieces (60 % of
+// Millennium Tower's joints showed a different piece on each side).
+// sf:WINDOW_GLASS-
+const LM_PANE_TILT_LO: f32 = 0.014;
+const LM_PANE_TILT_HI: f32 = 0.022;
+const LM_PANE_WAVE_LO: f32 = 0.004;
+const LM_PANE_WAVE_HI: f32 = 0.010;
+const LM_PANE_DATA_TILT: bool = true;
+// sf:end
+// sf:WINDOW_GLASS+
+// (`--window-glass`) set as kit glazing is (rooms.wgsl FG_TILT, WG_WAVE_SLOPE): a pane within
+// ~0.13 degree of its neighbours' plane and a ~0.06 degree roller wave, whatever the facade's
+// data jitter, so a tower reflects its street as one picture broken at the joints.
+const LM_PANE_TILT_LO: f32 = 0.0022;
+const LM_PANE_TILT_HI: f32 = 0.0022;
+const LM_PANE_WAVE_LO: f32 = 0.0011;
+const LM_PANE_WAVE_HI: f32 = 0.0011;
+const LM_PANE_DATA_TILT: bool = false;
+// sf:end
 const LM_ZONE_M: f32 = 6.0;
 
 // The crown's height over the top floor: 'the top 150 feet (46 m) above the
@@ -4994,7 +5015,7 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        let tilt_eff = select(r3.y, max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
         if (tilt_eff > 0.0) {
             let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
@@ -5031,11 +5052,11 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
             (*s).rough = mix((*s).rough, 0.24, curtain_w * 0.85);
             (*s).metal = mix((*s).metal, 0.74, curtain_w * 0.85);
         }
-        let tilt_amp = max(r3.y, mix(0.014, 0.022, curtain_w));
+        let tilt_amp = max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, curtain_w));
         let far_k = lm_ss(0.40, 1.35, max(fu, fv));
         let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * (tilt_amp * (1.0 - far_k));
         let wave_a = vec2<f32>(u * 0.22 + seed.x * 5.0, v * 0.30);
-        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(0.004, 0.010, curtain_w);
+        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(LM_PANE_WAVE_LO, LM_PANE_WAVE_HI, curtain_w);
         let tt = vec3<f32>(t.x, 0.0, t.y);
         let gn = normalize(n + tt * (j.x + jm.x) + vec3<f32>(0.0, j.y + jm.y, 0.0));
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
@@ -5334,7 +5355,7 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        let tilt_eff = select(r3.y, max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
         if (tilt_eff > 0.0) {
             let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
@@ -5402,10 +5423,10 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                 (*s).ao = clamp((*s).ao * mix(1.0, select(0.52, 0.82, view.y > 0.0), rev_w * 0.65), 0.18, 1.0);
             }
         }
-        let tilt_amp = max(r3.y, mix(0.014, 0.022, curtain_w));
+        let tilt_amp = max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, curtain_w));
         let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * (tilt_amp * (1.0 - far_k));
         let wave_a = vec2<f32>(u * 0.22 + seed.x * 5.0, v * 0.30);
-        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(0.004, 0.010, curtain_w);
+        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(LM_PANE_WAVE_LO, LM_PANE_WAVE_HI, curtain_w);
         let gn = normalize(n + tt * (j.x + jm.x) + vec3<f32>(0.0, j.y + jm.y, 0.0));
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
         let g_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / g_lum, vec3<f32>(0.68), vec3<f32>(1.28)), 0.55);
