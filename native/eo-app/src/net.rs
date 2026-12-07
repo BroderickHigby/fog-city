@@ -383,6 +383,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
+            // (`--car-rt-maps`, render-only) the near cars' traced maps (eo-render `agents::set_car_rt_maps`)
+            "--car-rt-maps" | "--no-car-rt-maps" => eo_render::agents::set_car_rt_maps(s == "--car-rt-maps"),
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
             "--cache" => a.cache_dir = Some(val()?.into()),
