@@ -1072,8 +1072,20 @@ fn pr_palm(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, uv: ve
 // sf:PALM+
     (*s).albedo = alb;
     (*s).metal = 0.0;
-    if (SF_PHOTOREAL && leaflet) {
-        (*s).albedo = (*s).albedo * vec3<f32>(1.26, 1.34, 1.06);
+    if (SF_PHOTOREAL) {
+        // Sunlit California Canary Island date palms (card1): warm golden-olive outer canopy
+        // chlorophyll, warm dry straw skirt/rachises, waxy cuticle sheen (Toksvig-filtered below),
+        // and deep rain-soaked coastal olive darkening in drizzle (card5).
+        let wet_p = select(0.0, smoothstep(0.08, 0.45, skyu.wet.x), sky_on(skyu.flags.x, SKY_WET));
+        let outer_p = smoothstep(0.85, 3.6, rh) * smoothstep(-1.6, 1.3, rel.y);
+        if (leaflet) {
+            let sun_palm = mix(vec3<f32>(1.52, 1.44, 0.88), vec3<f32>(2.05, 1.76, 0.84), outer_p);
+            (*s).albedo = (*s).albedo * sun_palm * mix(1.0, 0.56, wet_p);
+            (*s).rough = mix(0.46, 0.36, outer_p) + 0.07 * lw;
+            (*s).ao = mix((*s).ao, max((*s).ao, mix(0.54, 0.92, outer_p)), 0.55);
+        } else {
+            (*s).albedo = (*s).albedo * vec3<f32>(1.42, 1.30, 0.96) * mix(1.0, 0.62, wet_p);
+        }
     }
     // the leaflets' normals: toward the crown's outward normal, each turned its own way
     let nv = pr_rot(inst.yaw, normalize(rel / vec3<f32>(4.0, 2.4, 4.0)));
@@ -2592,9 +2604,13 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 s.ao = pow(clamp(s.ao, 0.04, 1.0), 1.34) * mix(0.54, 1.0, v_exp) * mix(0.56, 1.0, root_bushes);
             } else {
                 // Restore Toksvig-filtered waxy leaf cuticle highlights on sunlit dry street trees
-                // (`0.51..0.68`) while keeping grazing backlit glare suppression (`0.94`).
-                s.rough = max(s.rough, mix(mix(0.51, 0.68, tok_lf), 0.94, back_glare) * dry_w * leaf);
-                s.ao = pow(clamp(s.ao, 0.05, 1.0), select(1.16, 1.32, SF_PHOTOREAL)) * mix(0.64, 1.0, root_bushes);
+                // (`0.51..0.68`) while keeping grazing backlit glare suppression (`0.94`); keep
+                // Market St palms (`PR_PALM`) waxy (`0.42..0.56`) and uncrushed in AO under `SF_PHOTOREAL`.
+                let is_pr_palm = SF_PHOTOREAL && inst.model == PR_PALM;
+                let lf_r_min = select(mix(mix(0.51, 0.68, tok_lf), 0.94, back_glare), mix(0.42, 0.56, tok_lf), is_pr_palm);
+                s.rough = max(s.rough, lf_r_min * dry_w * leaf);
+                let lf_ao_pow = select(select(1.16, 1.32, SF_PHOTOREAL), 0.88, is_pr_palm);
+                s.ao = pow(clamp(s.ao, 0.05, 1.0), lf_ao_pow) * select(mix(0.64, 1.0, root_bushes), 1.0, is_pr_palm);
                 if (SF_PHOTOREAL) {
                     // Ground overly bright lime-green non-arbor street canopies (card3) into
                     // natural California forest-olive while preserving sunlit palm chlorophyll.
@@ -2609,8 +2625,10 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         // it passes the light on its far face (in the emissive slot: look_light
         // adds it before its fog); sample shadow across backlit & oblique grazing sun angles.
         var leaf_sh = 0.0;
-        if (dot(-n, look.key_dir.xyz) > -0.28) {
-            leaf_sh = lk_shadow(in.world, -n);
+        let is_palm_pr = SF_PHOTOREAL && inst.model == PR_PALM;
+        if (dot(-n, look.key_dir.xyz) > -0.28 || (is_palm_pr && look.sun.y > -0.02)) {
+            let sh_n_lf = select(-n, select(-n, n, n.y > 0.0), is_palm_pr);
+            leaf_sh = lk_shadow(in.world, sh_n_lf);
         }
         // (the light through the leaf rides on the emission, which look_light takes at the
         // practicals' gain with `--night-photometry`: it is light, not a practical, so it
@@ -2618,16 +2636,22 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let leaf_g = leaf / lk_practical_gain();
         let leaf_tr = pr_foliage(s.albedo, n, v, in.world, leaf_sh) * leaf_g;
         let tr_w = select(1.0, bot_trans, is_park_leaf);
-        let tr_boost = select(
+        var tr_boost = select(
             vec3<f32>(1.14, 1.18, 0.72) * mix(0.88, 1.46, smoothstep(0.28, 0.86, s.ao)),
             vec3<f32>(1.16, 1.14, 0.56) * mix(0.16, 1.30, smoothstep(0.24, 0.90, s.ao * v_exp)),
             is_park_leaf
         );
+        if (is_palm_pr) {
+            // Warm sunlit golden-olive backlit chlorophyll translucency through Market St palm fronds (card1)
+            tr_boost = tr_boost * mix(vec3<f32>(1.0), vec3<f32>(2.15, 1.72, 0.58), dry_w);
+        }
         // Subtle grazing sunlit botanical velvet rim (chlorophyll-gold, never chalky white; 0 in shade/night).
         let leaf_fres = pow(1.0 - clamp(dot(s.n, v), 0.0, 1.0), 3.4);
         let leaf_rim_w = smoothstep(-0.04, 0.08, look.sun.y) * leaf_sh * sky_cloud_transmittance(in.world)
             * clamp(dot(v, -look.key_dir.xyz) * 0.5 + 0.5, 0.0, 1.0) * smoothstep(0.32, 0.92, s.ao * v_exp);
-        let leaf_rim = look.key.xyz * (s.albedo * vec3<f32>(0.96, 1.08, 0.34)) * (0.22 * leaf_fres * leaf_rim_w / LK_PI) * leaf_g;
+        let rim_k_lf = select(0.22, mix(0.22, 0.48, dry_w), is_palm_pr);
+        let rim_tint_lf = select(vec3<f32>(0.96, 1.08, 0.34), vec3<f32>(1.10, 1.08, 0.30), is_palm_pr);
+        let leaf_rim = look.key.xyz * (s.albedo * rim_tint_lf) * (rim_k_lf * leaf_fres * leaf_rim_w / LK_PI) * leaf_g;
         let leaf_tr_col = select(leaf_tr * tr_w, leaf_tr * tr_boost * tr_w, SF_DOLORES_OPTICS) + leaf_rim;
         m.emissive = vec4<f32>(m.emissive.rgb + leaf_tr_col, m.emissive.w);
         // The street's lamps light the leaves from every side: what falls on

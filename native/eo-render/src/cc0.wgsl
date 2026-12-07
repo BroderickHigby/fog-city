@@ -627,27 +627,34 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
             }
 // sf:PHOTOREAL_CITY+
             // Crisp granite & sandstone ashlar micro-grain, deeper mortar-joint cavity AO,
-            // crystalline honed-stone specular contrast (card3 columns), and rain-damp mortar soak (card5 Ferry Building).
+            // crystalline honed-stone specular contrast (card3 columns), and coastal rain-streak &
+            // damp ashlar mortar contrast on Ferry Building Colusa sandstone (card5).
             let stone_fine_k = 1.0 - smoothstep(0.006, 0.055, fw);
             let stone_j_k = joint * keep_j;
-            micro_ao = micro_ao * (1.0 - 0.30 * stone_j_k);
-            alb = alb * (1.0 - 0.14 * stone_j_k);
+            micro_ao = micro_ao * (1.0 - 0.32 * stone_j_k);
+            alb = alb * (1.0 - 0.16 * stone_j_k);
             if (stone_fine_k > 0.01) {
                 let crystal = st_noise(vec2<f32>(wall_u, wall_v) * 34.0 + seed * 3.1);
                 let block_var = st_noise(vec2<f32>(floor(wall_u / 0.85), floor(wall_v / 0.42)) + seed * 7.3);
-                let grain_amp = select(0.075, 0.11, granite);
-                alb = alb * (1.0 + ((crystal - 0.5) * grain_amp + (block_var - 0.5) * 0.065) * stone_fine_k);
+                let grain_amp = select(0.085, 0.11, granite);
+                alb = alb * (1.0 + ((crystal - 0.5) * grain_amp + (block_var - 0.5) * 0.095) * stone_fine_k);
                 micro_rough = mix(micro_rough * (0.90 + 0.20 * crystal), 1.24, stone_j_k);
                 // Specular AA on mineral micro-relief & mortar edges
                 let pr_sr = clamp(micro_rough, 0.32, 1.24);
                 micro_rough = sqrt(clamp(pr_sr * pr_sr + min(0.14, 0.10 * smoothstep(0.008, 0.07, fw)), 0.0009, 1.54));
             }
             if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
-                let ww = skyu.wet.x;
-                let ledge_damp = 1.0 - smoothstep(0.0, 2.2, max(world.y - bldg_base_y, 0.0));
-                let damp_stone = clamp(0.32 + 0.48 * joint + 0.30 * ledge_damp, 0.0, 1.0) * ww;
-                alb = alb * (1.0 - 0.24 * damp_stone);
-                micro_rough = mix(micro_rough, min(micro_rough, select(0.62, 0.44, granite)), ww * (1.0 - joint) * 0.55);
+                let ww_r = smoothstep(0.08, 0.45, skyu.wet.x);
+                let ledge_damp = 1.0 - smoothstep(0.0, 2.8, max(world.y - bldg_base_y, 0.0));
+                let r_streak = smoothstep(0.38, 0.82, st_noise(vec2<f32>(wall_u / 0.34, wall_v * 0.16) + seed * 2.3));
+                let damp_stone = clamp(0.28 + 0.52 * joint + 0.32 * ledge_damp + 0.24 * r_streak, 0.0, 1.0) * ww_r;
+                alb = alb * (1.0 - 0.30 * damp_stone);
+                micro_ao = micro_ao * (1.0 - 0.24 * stone_j_k * ww_r);
+                if (!granite) {
+                    // Weathered coastal Colusa sandstone cools slightly & deepens in joints when wet (card5)
+                    alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.94, 0.96, 1.00), ww_r * (0.45 + 0.35 * r_streak));
+                }
+                micro_rough = mix(micro_rough, min(micro_rough, select(0.54, 0.38, granite)), ww_r * (1.0 - joint) * 0.65);
             }
 // sf:end
             // Low garden retaining walls (`ob.max.y - ob.min.y < 2.6 m`): weathered damp base & mortar moss patina
@@ -1359,8 +1366,8 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
                 (*s).ao = (*s).ao * clamp(0.84 + 0.26 * ridge_m, 0.70, 1.0);
             }
 // sf:PHOTOREAL_CITY+
-            // Richer sunlit grass-tuft vs dry-soil contrast on Market St & park verges (card1/card6)
-            lawn_mod = lawn_mod * mix(vec3<f32>(1.04, 1.08, 0.90), vec3<f32>(1.14, 1.08, 0.84), smoothstep(0.35, 0.85, n_s));
+            // Richer grounded grass-tuft vs dark soil contrast on Market St & park verges (card1/card6)
+            lawn_mod = lawn_mod * mix(vec3<f32>(0.92, 0.98, 0.78), vec3<f32>(0.96, 0.88, 0.70), smoothstep(0.35, 0.85, n_s));
 // sf:end
             (*s).albedo = (*s).albedo * lawn_mod;
             (*s).rough = max((*s).rough, 0.62);

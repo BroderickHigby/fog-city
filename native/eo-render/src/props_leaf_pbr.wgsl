@@ -201,13 +201,13 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     }
 // sf:PHOTOREAL+
     // Deeper inner-crown self-occlusion, lush sunlit chlorophyll backlit translucency,
-    // and rain-slicked wet cuticle sheen in coastal drizzle (card5).
+    // and drizzle-responsive rain-slicked wet cuticle sheen in coastal drizzle (card5).
     s.ao = nt.a * pow(tone, 1.48);
     t = t * mix(vec3<f32>(0.80, 0.86, 0.88), vec3<f32>(1.26, 1.32, 0.62), smoothstep(0.42, 0.92, tone));
     if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
-        let lw_p = skyu.wet.x;
-        s.albedo = s.albedo * mix(1.0, 0.78, lw_p);
-        s.rough = mix(s.rough, min(s.rough, 0.34), lw_p * 0.75);
+        let lw_p = smoothstep(0.08, 0.45, skyu.wet.x);
+        s.albedo = s.albedo * mix(1.0, 0.72, lw_p);
+        s.rough = mix(s.rough, min(s.rough, 0.30), lw_p * 0.82);
     }
 // sf:end
     let sun_in = exp(-LP_CROWN_KL * clamp((1.0 - tone) / 0.6, 0.0, 1.0));
