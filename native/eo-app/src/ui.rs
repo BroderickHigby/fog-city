@@ -2643,18 +2643,26 @@ mod tests {
     }
 
     /// All subway switches parse in `--ui`, `--ui-bench`, and `--capture-ui` without
-    /// changing default args or enabling `--subway` / `--subway-art` by default.
+    /// changing default args or enabling `--subway` / `--subway-art` by default. The one
+    /// arg `--subway` does change is its interior lighting (quality.rs: `--interior-volumes`
+    /// follows `--subway` unless given), so that field is compared apart.
     #[test]
     fn the_ui_line_takes_the_subway_switches() {
         let base = args(&["--ui"], None);
         let d = Settings::default();
+        let but_volumes = |mut a: Args| {
+            a.look.interior_volumes = base.look.interior_volumes;
+            a
+        };
         for &flag in crate::SUBWAY_SWITCHES {
-            assert!(same(&args(&["--ui", flag], None), &base), "--ui {flag}");
-            assert!(same(&args(&["--ui", flag], Some(&d)), &base), "--ui {flag} with defaults");
+            assert!(same(&but_volumes(args(&["--ui", flag], None)), &base), "--ui {flag}");
+            assert!(same(&but_volumes(args(&["--ui", flag], Some(&d))), &base), "--ui {flag} with defaults");
             assert!(Flags::parse_with(&line(&["--ui-bench", flag]), None).is_ok(), "--ui-bench {flag}");
             assert!(Flags::parse_with(&line(&["--capture-ui", "hud", flag]), None).is_ok(), "--capture-ui hud {flag}");
         }
-        assert!(same(&args(&["--ui", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"], None), &base));
+        assert!(same(&but_volumes(args(&["--ui", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"], None)), &base));
+        assert!(args(&["--ui", "--subway"], None).look.interior_volumes, "--subway brings its interior lighting");
+        assert!(!args(&["--ui", "--subway", "--no-interior-volumes"], None).look.interior_volumes);
         assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
     }
 }
