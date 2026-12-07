@@ -1209,10 +1209,7 @@ fn play_look_defaults_with(
     g.bikeways = Some(query("--bikeways", "--no-bikeways", Some(("--street-survey", "--no-street-survey"))));
     // the bike lane's green at the standards' colour (eo-street `bikeway::srgb_bytes`; with `--bikeways`)
     g.bike_lane_green = Some(query("--bike-lane-green", "--no-bike-lane-green", None));
-    // a bike lane's tubular markers white, none of the road paint's wear (eo-render `weathering::white_posts`)
-    g.white_posts = Some(query("--white-posts", "--no-white-posts", None));
-    // a wide coloured surfacing as rough as the road (eo-render `weathering::matte_lane_paint`)
-    g.matte_lane_paint = Some(query("--matte-lane-paint", "--no-matte-lane-paint", None));
+    // (`--white-posts`, `--matte-lane-paint`: opt-in, not in the play look; parse_full reads them)
     g.survey_parking = Some(query("--survey-parking", "--no-survey-parking", Some(("--street-survey", "--no-street-survey"))));
     g.midblock_crossings = Some(query("--midblock-crossings", "--no-midblock-crossings", Some(("--street-survey", "--no-street-survey"))));
     // Market Street's footways in the surveyed red brick herringbone (eo-street `special_paving`, HALS CA-164)
@@ -5637,8 +5634,12 @@ mod play_defaults_tests {
         assert_eq!(g.street_tapers, Some(true));
         assert_eq!(g.bikeways, Some(true));
         assert_eq!(g.bike_lane_green, Some(true));
-        assert_eq!(g.white_posts, Some(true));
-        assert_eq!(g.matte_lane_paint, Some(true));
+        assert_eq!(g.white_posts, None, "--white-posts is opt-in, not the play look's");
+        assert_eq!(g.matte_lane_paint, None, "--matte-lane-paint is opt-in, not the play look's");
+        let (_, _, g_paint) = parse_full(&raw(&["--play", "--white-posts", "--matte-lane-paint"])).unwrap();
+        assert_eq!((g_paint.white_posts, g_paint.matte_lane_paint), (Some(true), Some(true)));
+        let (_, _, g_paint) = parse_full(&raw(&["--play", "--white-posts", "--no-white-posts", "--matte-lane-paint", "--no-matte-lane-paint"])).unwrap();
+        assert_eq!((g_paint.white_posts, g_paint.matte_lane_paint), (Some(false), Some(false)), "the last switch wins");
         assert_eq!(g.survey_parking, Some(true));
         assert_eq!(g.midblock_crossings, Some(true));
         // (set by `PlayGlobals::apply`, not by parsing: the process-wide switch stays off here)

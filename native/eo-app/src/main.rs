@@ -1768,14 +1768,14 @@ pub fn bike_lane_green() -> bool {
     last_switch("bike-lane-green").unwrap_or(false)
 }
 
-/// `--white-posts` (on in `--play` and `--play-look`, play.rs): a bike lane's
+/// `--white-posts` (opt-in in every mode, not in the play look): a bike lane's
 /// tubular markers keep their white paint, none of the road paint's wear
 /// (eo-render `weathering::white_posts`); `--no-white-posts` as before.
 pub fn white_posts() -> bool {
     last_switch("white-posts").unwrap_or(false)
 }
 
-/// `--matte-lane-paint` (on in `--play` and `--play-look`, play.rs): a wide
+/// `--matte-lane-paint` (opt-in in every mode, not in the play look): a wide
 /// coloured surfacing (a green bike lane) as rough as the road (eo-render
 /// `weathering::matte_lane_paint`); `--no-matte-lane-paint` as before.
 pub fn matte_lane_paint() -> bool {
