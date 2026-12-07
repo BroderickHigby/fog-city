@@ -142,7 +142,7 @@ fn kerb_u(sw: &StreetWorld, e: &Entry, s: f64, side: f64) -> Option<f64> {
 }
 
 /// Feet on the drawn footway `back` metres past the kerb on `side`, and the kerb's distance from the centreline.
-fn footway_feet(sw: &StreetWorld, e: &Entry, s: f64, side: f64, back: f64) -> Option<(DVec3, f64)> {
+pub(crate) fn footway_feet(sw: &StreetWorld, e: &Entry, s: f64, side: f64, back: f64) -> Option<(DVec3, f64)> {
     let k = kerb_u(sw, e, s, side)?;
     let (c, _, n) = frame_at(e, s);
     let p = c + n * side * (k + back);

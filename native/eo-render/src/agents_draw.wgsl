@@ -486,6 +486,15 @@ fn ag_ray_box(p: vec3<f32>, d: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> bool 
     return far >= max(near, 0.0);
 }
 
+fn ag_iv_active() -> bool {
+// sf:INTERIOR_VOLUMES_AGENTS+
+    return SF_INTERIOR_VOLUMES && iv_enabled();
+// sf:end
+// sf:INTERIOR_VOLUMES_AGENTS-
+    return false;
+// sf:end
+}
+
 fn ag_contact(in: AgOut, a: AgAgent) -> vec4<f32> {
     let inv = vec4<f32>(-a.rot.xyz, a.rot.w);
     let q = ag_rotate(inv, in.world - a.pos);
@@ -499,10 +508,23 @@ fn ag_contact(in: AgOut, a: AgAgent) -> vec4<f32> {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
     let l = look.key_dir.xyz;
+    var iv_sun_keep = 1.0;
+    var iv_sky_seal = 0.0;
+    var iv_weight = 0.0;
+    var iv_amb_floor = vec4<f32>(0.0);
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled()) {
+        let iv_c = iv_eval(in.world);
+        iv_sun_keep = 1.0 - iv_c.seal_sun;
+        iv_sky_seal = iv_c.seal_sky;
+        iv_weight = iv_c.weight;
+        iv_amb_floor = iv_c.ambient_floor;
+    }
+// sf:end
     var e_key = 0.0;
     var blocked = 0.0;
-    if (l.y > 0.0) {
-        e_key = dot(look.key.xyz, lum) * l.y * lk_shadow(in.world, up) * sky_cloud_transmittance(in.world) * sky_contact_shadow(in.world, up);
+    if (l.y > 0.0 && iv_sun_keep > 0.001) {
+        e_key = dot(look.key.xyz, lum) * l.y * lk_shadow(in.world, up) * sky_cloud_transmittance(in.world) * sky_contact_shadow(in.world, up) * iv_sun_keep;
         if (((a.color >> 8u) & 1u) != 0u && ag_ray_box(vec3<f32>(q.x, 0.0, q.z), ag_rotate(inv, l), vec3<f32>(-hx, h0, -hz), vec3<f32>(hx, h1, hz))) {
             // Only the first few centimetres past the footprint: beyond them
             // the cascades and the screen-space ray draw the shadow (taking
@@ -511,13 +533,27 @@ fn ag_contact(in: AgOut, a: AgAgent) -> vec4<f32> {
             blocked = 1.0 - smoothstep(0.01, 0.05, length(o));
         }
     }
-    let e_rim = dot(look.rim.xyz, lum) * max(look.rim_dir.y, 0.0);
+    let e_rim = dot(look.rim.xyz, lum) * max(look.rim_dir.y, 0.0) * (1.0 - max(1.0 - iv_sun_keep, iv_sky_seal));
     let env_i = look.ambient.w * look.env_class.w;
-    let e_ind = dot(look.hemi_sky.xyz + look.ambient.xyz + lk_sh(up) * env_i, lum) * ao_multi_bounce(ao_fetch(in.world).a);
+    var e_amb = dot(look.hemi_sky.xyz + look.ambient.xyz + lk_sh(up) * env_i, lum);
+    if (iv_sky_seal > 0.001) {
+        let iv_base = select(max(e_amb * 0.18, 0.030 / max(look.key.w, 0.25)), iv_amb_floor.w, iv_amb_floor.w > 0.0);
+        let iv_lum = max(dot(iv_amb_floor.rgb * 1.08, lum) * iv_base, 1e-4);
+        e_amb = mix(e_amb, iv_lum, iv_sky_seal);
+    }
+    let e_ind = e_amb * ao_multi_bounce(ao_fetch(in.world).a);
     let total = e_key + e_rim + e_ind;
     let share = (f * (e_rim + e_ind) + blocked * e_key) / max(total, 1e-6);
     let weight = f32(a.color & 255u) / 255.0;
-    return vec4<f32>(0.0, 0.0, 0.0, clamp(share * weight * window, 0.0, 0.98));
+    var fog_keep = 1.0;
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled()) {
+        let vd = dot(in.world - look.cam_pos.xyz, look.cam_fwd.xyz);
+        let fog = lk_smooth(look.fog.x, look.fog.y, vd) * (1.0 - iv_weight);
+        fog_keep = 1.0 - fog;
+    }
+// sf:end
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(share * weight * window * fog_keep, 0.0, 0.98));
 }
 
 // A fragment's surface, its material (the lamps' glow set), the view and the
@@ -527,6 +563,7 @@ struct AgSurf {
     m: Material,
     v: vec3<f32>,
     n: vec3<f32>,
+    ng: vec3<f32>,
 };
 
 // `bore`: whether the pipeline draws the agents in a tunnel's bore (eo_agents
@@ -557,12 +594,20 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
         }
     }
     let v = normalize(frame.cam_pos.xyz - in.world);
+    let dn = cross(dpx, dpy);
     var n = normalize(in.normal);
     if (dot(in.normal, in.normal) < 1e-8) {
-        n = normalize(cross(dpx, dpy));
+        n = normalize(dn);
     }
     if (dot(n, v) < 0.0) {
         n = -n;
+    }
+    var ng = n;
+    if (dot(dn, dn) > 1e-12) {
+        ng = normalize(dn);
+        if (dot(ng, v) < 0.0) {
+            ng = -ng;
+        }
     }
     var s: Surface;
     s.albedo = m.base.rgb;
@@ -627,6 +672,11 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
             em = ag_sig_lamp_eval(in.agent, m.flags, in.local.x, m.emissive.rgb);
         }
 // sf:end
+        // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep tail/brake/head
+        // lamps off at night even when `--car-lamps` is off or `--car-signals` is active.
+        if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
+            em = vec3<f32>(0.0);
+        }
         if (SF_AAA_BRDF) {
             let night_l = max(1.0 - smoothstep(-0.04, 0.08, look.sun.y), ag_lamp_night());
             if (night_l > 0.02) {
@@ -651,7 +701,7 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
         m.emissive = vec4<f32>(em, 0.0);
     }
     s.rough = clamp(s.rough, 0.03, 1.0);
-    return AgSurf(s, m, v, n);
+    return AgSurf(s, m, v, n, ng);
 }
 
 // (`--look cinematic`, stage L3; eo-sky `cine_wet`, kept equal by eo-render
@@ -878,6 +928,10 @@ fn pl_cluster(world: vec3<f32>) -> vec2<u32> {
     return vec2<u32>(gr.x * gr.y * gr.z + c * SKY_CLUSTER_CAP, min(sky_clusters[c], SKY_CLUSTER_CAP));
 }
 
+const PL_SHOP_KIND: u32 = 4u;
+const PL_GL_DECK_KIND: u32 = 10u;
+const PL_INTERIOR_SHADOW_KIND: u32 = 11u;
+
 fn pl_person(g: AgSurf, world: vec3<f32>) -> vec3<f32> {
     let cls = pp_class(g.s.rough);
     if (cls == PP_NONE || !sky_on(skyu.flags.x, SKY_LIGHTS) || skyu.lights.x == 0u || frame.copy_step.z > 0.5) {
@@ -887,26 +941,83 @@ fn pl_person(g: AgSurf, world: vec3<f32>) -> vec3<f32> {
     let cine = SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
     let n = g.s.n;
     let reach = select(0.0, -PP_SKIN_WRAP_REACH, cls == PP_SKIN);
+// sf:INTERIOR_VOLUMES_AGENTS+
+    let iv_pl = iv_eval(world);
+// sf:end
     var out = vec3<f32>(0.0);
     for (var k = 0u; k < cl.y; k = k + 1u) {
         let li = sky_lights[sky_clusters[cl.x + k]];
-        let d = li.pos - world;
+        if (li.kind == PL_GL_DECK_KIND) {
+            continue;
+        }
+        let d_raw = li.pos - world;
+        let r_max = max(li.range, 1e-4);
+        let d2_center = dot(d_raw, d_raw);
+        if (d2_center >= r_max * r_max) {
+            continue;
+        }
+        var d = d_raw;
+        let is_int_tube = (li.kind == PL_SHOP_KIND || li.kind == PL_INTERIOR_SHADOW_KIND) && li.cos_outer < 0.0;
+// sf:INTERIOR_VOLUMES_AGENTS+
+        if (is_int_tube && iv_enabled()) {
+            // Project onto the linear fluorescent tube segment so skin SSS wrap, cloth Charlie sheen,
+            // and hair highlights respond smoothly along full overhead station/store practicals.
+            let t_axis = select(vec3<f32>(0.0, 0.0, 1.0), iv_tube_axis(iv_pl.inv_basis, li.cos_outer), iv_pl.weight > 0.01);
+            let half_len = clamp(li.size, 0.06, 2.5);
+            let proj = clamp(dot(-d_raw, t_axis), -half_len, half_len);
+            d = d_raw + t_axis * proj;
+        }
+// sf:end
         let dist = max(length(d), 1e-3);
         let l = d / dist;
         let nl = dot(n, l);
         if (nl <= reach || (nl <= 0.0 && cls != PP_SKIN)) {
             continue;
         }
-        var e = pl_shape(li, l, dist, cine);
+        var e = 0.0;
+        if (is_int_tube) {
+            let ca = dot(-l, li.dir);
+            if (ca <= li.cos_outer) {
+                continue;
+            }
+            let r2 = d2_center / (r_max * r_max);
+            let w = clamp(1.0 - r2 * r2, 0.0, 1.0);
+            let w2 = w * w;
+            if (w2 < 0.015) {
+                continue;
+            }
+            let d2_tube = max(dot(d, d) + 0.06, 0.16);
+            e = li.intensity * smoothstep(li.cos_outer, li.cos_inner, ca) * w2 / d2_tube;
+            if (LS_SHADER && li.pad >= 1.0) {
+                e = e * g.s.ao * ls_light_visibility(u32(li.pad) - 1u, world, g.n);
+            } else {
+                e = e * mix(1.0, g.s.ao, 0.68);
+            }
+            let cap_e = 6.0 / max(look.key.w, 0.20);
+            e = min(e, cap_e);
+        } else {
+            e = pl_shape(li, l, dist, cine);
+            if (e <= 0.0) {
+                continue;
+            }
+            if (LS_SHADER && li.pad >= 1.0) {
+                e = e * ls_light_visibility(u32(li.pad) - 1u, world, g.n);
+            }
+        }
         if (e <= 0.0) {
             continue;
         }
-        if (LS_SHADER && li.pad >= 1.0) {
-            e = e * ls_light_visibility(u32(li.pad) - 1u, world, g.n);
-        }
         out = out + pp_lobes(g, cls, l, nl, li.color * e);
     }
-    return out * (1.0 - lk_fog_out);
+    var fog_keep = 1.0 - lk_fog_out;
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled() && (iv_pl.flags & IV_DEPTH_HAZE) != 0u && iv_pl.haze_params.w > 0.0 && iv_pl.weight > 0.01) {
+        let iv_dist = length(world - look.cam_pos.xyz);
+        let iv_h = clamp((1.0 - exp(-iv_dist * iv_pl.haze_params.w)) * iv_pl.weight, 0.0, 0.72);
+        fog_keep = fog_keep * (1.0 - iv_h);
+    }
+// sf:end
+    return out * fog_keep;
 }
 
 // ---- the ground's light on a person (`--people-bounce`; agents.rs `SF_PEOPLE_BOUNCE`) ----
@@ -937,6 +1048,9 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     var sum = vec3<f32>(0.0);
     var found = 0.0;
+    var brightest = vec3<f32>(0.0);
+    var peak = 0.0;
+    var runner_up = 0.0;
     for (var k = 0u; k < PB_SAMPLES; k = k + 1u) {
         let a = (f32(k) + 0.5) * (2.0 * LK_PI / f32(PB_SAMPLES));
         let p = foot + vec3<f32>(cos(a) * PB_RING_M, 0.02, sin(a) * PB_RING_M);
@@ -953,17 +1067,23 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
         if (z <= 0.0 || abs(zr - z) > PB_DEPTH_TOL.x + PB_DEPTH_TOL.y * zr) {
             continue;
         }
-        // Soft-compress specular HDR spikes from wet-pavement reflections relative to
-        // camera exposure so only diffuse ground bounce lights a pedestrian's undersides.
         let tap = max(textureSampleLevel(sky_prev, lk_ao_samp, uv, 0.0).rgb, vec3<f32>(0.0));
-        let tl = dot(tap, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let cap = min(1.4, 0.65 / max(look.key.w, 0.25)) * mix(1.0, 0.72, clamp(skyu.wet.x, 0.0, 1.0));
-        let soft = tl / (1.0 + tl / max(cap, 0.05));
-        sum = sum + tap * (soft / max(tl, 1e-4));
+        let luminance = dot(tap, vec3<f32>(0.2126, 0.7152, 0.0722));
+        runner_up = max(runner_up, min(peak, luminance));
+        if (luminance > peak) {
+            peak = luminance;
+            brightest = tap;
+        }
+        sum += tap;
         found = found + 1.0;
     }
     if (found < 1.0) {
         return vec4<f32>(0.0);
+    }
+    // A single reflected lamp is a poor estimate of diffuse irradiance. Limit
+    // that tap to its brightest neighbour, preserving uniform light at any exposure.
+    if (found >= 3.0 && peak > 0.0) {
+        sum -= brightest * (1.0 - runner_up / peak);
     }
     return vec4<f32>(sum / found, found / f32(PB_SAMPLES));
 }
@@ -971,6 +1091,17 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
 // What the measured ground adds to a person's fragment (outgoing radiance,
 // before the fog; may be negative where the ground is darker than the rig's).
 fn pb_person(g: AgSurf, world: vec3<f32>, foot: vec3<f32>) -> vec3<f32> {
+    var iv_pb_keep = 1.0;
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled()) {
+        // Inside sky-sealed interior volumes `look_light` already replaced the outdoor ground lobe
+        // with `iv.ambient_floor`, so skip subtracting outdoor `look.hemi_ground` here.
+        iv_pb_keep = 1.0 - iv_eval(world).seal_sky;
+        if (iv_pb_keep <= 0.005) {
+            return vec3<f32>(0.0);
+        }
+    }
+// sf:end
     let lg = pb_ground(foot);
     if (lg.w <= 0.0) {
         return vec3<f32>(0.0);
@@ -990,7 +1121,7 @@ fn pb_person(g: AgSurf, world: vec3<f32>, foot: vec3<f32>) -> vec3<f32> {
     if (frame.copy_step.z < 0.5) {
         ao = ao * ao_multi_bounce(ao_fetch(world).a);
     }
-    return (measured - rig) * lg.w * diffuse / LK_PI * (vec3<f32>(1.0) - fss) * ao;
+    return (measured - rig) * lg.w * iv_pb_keep * diffuse / LK_PI * (vec3<f32>(1.0) - fss) * ao;
 }
 
 // Every agent but those in a tunnel's bore: the city's light rig (look_light.wgsl).
@@ -999,7 +1130,13 @@ fn pb_person(g: AgSurf, world: vec3<f32>, foot: vec3<f32>) -> vec3<f32> {
 fn ag_sun_pre(in: AgOut) {
     let dn = cross(dpdx(in.world), dpdy(in.world));
     var n = in.normal;
-    if (dot(n, n) < 1e-8) {
+    if ((ag.misc.z & 32u) != 0u) {
+        if (dot(dn, dn) > 1e-12) {
+            n = dn;
+        } else if (dot(n, n) < 1e-8) {
+            n = vec3<f32>(0.0, 1.0, 0.0);
+        }
+    } else if (dot(n, n) < 1e-8) {
         n = dn;
     }
     n = normalize(n);
@@ -1099,12 +1236,18 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         g.s.metal = 0.0;
         g.s.rough = sqrt(min(0.042 * 0.042 + min(0.5 * aaa_dn, 0.10), 1.0));
         g.m.flags = g.m.flags | F_THIN_GLASS;
-        g.m.thin_absorption = select(0.68, 0.84, is_tint);
+        g.m.thin_absorption = select(select(0.68, 0.84, is_tint), g.m.thin_absorption, g.m.thin_absorption > 0.0);
         sky_coat = 1.0;
         sky_coat_rough = g.s.rough;
     }
     // (`--people-shading`) a person's skin, cloth and hair; compiled out without it.
-    let is_person = ag_pipe_people() && (g.m.flags & AG_M_ATLAS) != 0u && ag_models[ag_agents[in.agent].model].model_class == AG_PERSON; // (`AG_PIPE`)
+    let is_person_model = ag_pipe_people() && ag_models[ag_agents[in.agent].model].model_class == AG_PERSON;
+    // Universal grounded shoe-sole contact AO under unified InteriorVolume lighting.
+    if (ag_iv_active() && is_person_model) {
+        let h_foot = max(in.world.y - ag_agents[in.agent].pos.y, 0.0);
+        g.s.ao = g.s.ao * mix(0.58, 1.0, smoothstep(0.0, 0.22, h_foot));
+    }
+    let is_person = is_person_model && (g.m.flags & AG_M_ATLAS) != 0u; // (`AG_PIPE`)
     let person = SF_PEOPLE_SHADING && is_person;
     if (person && pp_class(g.s.rough) == PP_SKIN) {
         lk_vis_wrap = PP_SKIN_WRAP_REACH; // the key's visibility past the terminator, for the band's tail
@@ -1119,7 +1262,11 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
 // sf:end
     let coat_atten_aaa = select(1.0, 1.0 - sky_coat * (0.04 + 0.96 * pow(1.0 - max(dot(g.n, g.v), 1e-4), 5.0)), SKY_CINE_FULL && sky_coat > 0.0);
     // AG_CAR_RT_TRACE (`--car-rt`: agents.rs `car_rt_source` splices the cars' traced reflections in here, in their own pipelines only)
-    var c = look_light(g.s, g.m, g.v, in.world, g.n, 0u);
+    let stable_sh = (ag.misc.z & 32u) != 0u;
+    let sh_ng = select(g.n, g.ng, stable_sh);
+    lk_no_contact_shadow = ag_is_car && stable_sh;
+    var c = look_light(g.s, g.m, g.v, in.world, sh_ng, 0u);
+    lk_no_contact_shadow = false;
     if (car_on) {
         c = ag_car_finish(c, car, in.world, g, in.local, cd.px); // (a person comes back as it went: `ag_car_prepare` leaves them out)
     }
@@ -1128,9 +1275,15 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         let nv_v = max(dot(g.n, g.v), 1e-3);
         let fv_v = 0.05 + 0.95 * pow(1.0 - nv_v, 4.5);
         let refl_v = reflect(-g.v, g.n);
-        let nr_v = select(vec3<f32>(0.0), ag_aaa_night_refl(refl_v, in.world, night_w), night_w > 0.01);
+        var nr_v = select(vec3<f32>(0.0), ag_aaa_night_refl(refl_v, in.world, night_w), night_w > 0.01);
+// sf:GARAGE_LIGHTS+
+        nr_v = nr_v * gl_e_last;
+// sf:end
         if (ag_is_window) {
             var live_env = ag_aaa_glass_env(refl_v, g.s.rough);
+// sf:GARAGE_LIGHTS+
+            live_env = live_env * gl_e_last;
+// sf:end
             if (night_w > 0.01) {
                 live_env = max(live_env, nr_v * 0.65) + nr_v * 0.55;
             }
@@ -1142,7 +1295,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
                 let base_spec = max(c.rgb - ff_g, vec3<f32>(0.0));
                 let tint_body = vec3<f32>(0.008, 0.015, 0.014) * max(lk_luma(live_env), 0.015);
                 let refl_col = mix(base_spec, live_env * fv_v * g.s.ao, 0.88) + tint_body * (1.0 - fv_v) + l_glint * (1.0 - fog_w);
-                let a_g = clamp(max(c.a, 0.35), 0.35, 0.98);
+                let a_g = select(clamp(max(c.a, 0.35), 0.35, 0.98), clamp(c.a, 0.04, 0.98), materials[in.material].thin_absorption > 0.0);
                 c = vec4<f32>(refl_col / a_g + ff_g, a_g);
             } else if (SF_AAA_CLOUD_REFL) {
                 let day_g = smoothstep(0.02, 0.16, look.sun.y);
@@ -1180,6 +1333,32 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
     // (`--people-bounce`) the ground round the feet in place of the rig's ground lobe; compiled out without it.
     if (SF_PEOPLE_BOUNCE && is_person) {
         c = vec4<f32>(max(c.rgb + pb_person(g, in.world, ag_agents[in.agent].pos) * (1.0 - lk_fog_out), vec3<f32>(0.0)), c.a);
+    }
+    // Legacy hardcoded Embarcadero Station character fill: strictly gated behind `!ag_iv_active()`
+    // (`--no-interior-volumes` kill-switch). When `--interior-volumes` is active, characters shade
+    // directly through unified `look_light()` + `InteriorVolume` + clustered practicals + `foot_ao`.
+    if (!ag_iv_active() && SF_LANDMARK_ACCESS && is_person_model) {
+        let ap = ag_agents[in.agent].pos;
+        if (ap.x > 1870.0 && ap.x < 2095.0 && ap.z > -1755.0 && ap.z < -1530.0 && ap.y < 1.2) {
+            let sub_w = smoothstep(0.8, -1.6, ap.y);
+            if (sub_w > 0.001) {
+                let h_foot = max(in.world.y - ap.y, 0.0);
+                let foot_ao = mix(0.46, 1.0, smoothstep(0.0, 0.24, h_foot))
+                    * mix(0.86, 1.0, smoothstep(0.0, 0.55, h_foot));
+                let l_top = normalize(vec3<f32>(0.22, 0.94, -0.24));
+                let ndl_wrap = 0.52 + 0.48 * clamp(dot(g.n, l_top) * 0.65 + 0.35, 0.0, 1.0);
+                let overhead = vec3<f32>(1.01, 1.00, 0.96) * (1.42 * ndl_wrap);
+                let floor_bounce = vec3<f32>(0.92, 0.93, 0.96) * (0.34 + 0.24 * max(-g.n.y, 0.0));
+                let wall_fill = vec3<f32>(0.97, 0.96, 0.93) * (0.28 * (1.0 - abs(g.n.y)));
+                let st_irrad = overhead + floor_bounce + wall_fill;
+                let char_ao = g.s.ao * foot_ao;
+                let diff_c = g.s.albedo * (1.0 - g.s.metal) * st_irrad * char_ao;
+                let f0_p = mix(vec3<f32>(0.04), g.s.albedo, g.s.metal);
+                let r_p = clamp(g.s.rough, 0.24, 0.96);
+                let spec_c = vec3<f32>(1.01, 1.00, 0.96) * lk_ggx(g.n, g.v, l_top, f0_p, r_p) * (0.90 * max(dot(g.n, l_top), 0.0) * char_ao);
+                c = vec4<f32>(mix(c.rgb, diff_c + spec_c + g.m.emissive.rgb, sub_w), c.a);
+            }
+        }
     }
     return c;
 }
@@ -1951,6 +2130,10 @@ fn ag_car_badge(g: ptr<function, AgSurf>, uv: vec2<f32>, d: AgCarD, nb: vec3<f32
 // indicator lamp's, a clear one the headlamp's in front, the reversing
 // lamp's behind.
 fn ag_car_lens(tinted: bool, red: bool, local: vec3<f32>, md: AgModel, a: AgAgent, agent_idx: u32) -> vec3<f32> {
+    // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep taillight covers dark at night.
+    if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
+        return vec3<f32>(0.0);
+    }
 // sf:CAR_SIGNALS+
     if (SF_CAR_SIGNALS && ag_car_signals_on()) {
         return ag_sig_lens(tinted, red, local, md.center, agent_idx);

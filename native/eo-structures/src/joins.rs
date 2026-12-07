@@ -239,11 +239,78 @@ pub fn rebuild_streets(streets: &StreetWorld, joins: StructureJoins) -> StreetWo
     rebuild_with_landings(streets, joins, &streets.o.landings)
 }
 
+/// `--no-join-warm`: stage A6's probe streets keep the play tile budgets and
+/// each solve builds its tiles as it reads them (the load until 2026-12-05).
+static JOIN_WARM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Stage A6 (`build_joined`) warms its probe streets (and the caller's, when the
+/// first solve reads it): their tile caches load
+/// (eo-street `set_tile_caches_loading`) and each solve's tiles are built on
+/// every core before it reads them (`warm_tiles`, the last solve's tiles). The
+/// joined streets and structures are the same either way; only the load is
+/// shorter (census 2026-12-05 at 1:1: ten solves of about 43 s, each building
+/// its 1550 meshes and 2966 paving tiles one by one, some twice).
+pub fn set_join_warm(on: bool) {
+    JOIN_WARM.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The switch that turns `set_join_warm` off for the process (read here).
+pub const NO_JOIN_WARM_SWITCH: &str = "--no-join-warm";
+
+fn join_warm() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    JOIN_WARM.load(std::sync::atomic::Ordering::Relaxed) && !*OFF.get_or_init(|| std::env::args().any(|a| a == NO_JOIN_WARM_SWITCH))
+}
+
+/// The caller's street world in loading mode while a joins solve reads it,
+/// back to its play budgets however `build_joined` ends.
+struct LoadingWhile<'a>(Option<&'a StreetWorld>);
+
+impl LoadingWhile<'_> {
+    fn set(&self, on: bool) {
+        if let Some(w) = self.0 {
+            w.set_tile_caches_loading(on);
+        }
+    }
+}
+
+impl Drop for LoadingWhile<'_> {
+    fn drop(&mut self) {
+        self.set(false);
+    }
+}
+
+/// A probe street world for the joins (`set_join_warm`): its caches loading,
+/// and the tiles `from` held built into it.
+fn probe(w: StreetWorld, from: Option<&StreetWorld>) -> StreetWorld {
+    if join_warm() {
+        w.set_tile_caches_loading(true);
+        if let Some(from) = from {
+            w.warm_tiles(&from.tile_cache_keys(), warm_threads());
+        }
+    }
+    w
+}
+
+fn warm_threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get())
+}
+
 fn rebuild_with_landings(streets: &StreetWorld, joins: StructureJoins, landings: &[(P2, Rise)]) -> StreetWorld {
+    rebuild_with_landings_mode(streets, joins, landings, streets.o.streetscape)
+}
+
+fn rebuild_with_landings_mode(
+    streets: &StreetWorld,
+    joins: StructureJoins,
+    landings: &[(P2, Rise)],
+    streetscape: bool,
+) -> StreetWorld {
     let c = &streets.city;
     let city = StreetCity { segments: c.segments.clone(), intersections: c.intersections.clone(), crossings: c.crossings.clone(), crossing_nodes: c.crossing_nodes.clone(), continental: c.continental.clone() };
     let mut o = streets.o.clone().with_structures(Some(std::sync::Arc::new(joins)));
     o.landings = landings.to_vec();
+    o.streetscape = streetscape;
     StreetWorld::build(o, city, streets.terrain.clone(), BuildingIndex::new(streets.buildings.rings.clone()))
 }
 
@@ -286,10 +353,25 @@ pub fn build_joined(
     landmarks: &eo_landmarks::LandmarksJs,
     options: crate::StructureOptions,
 ) -> anyhow::Result<Joined> {
-    let first = StructureWorld::solve_only(streets, city, standards, landmarks, options)?;
-    let mut asked = first.street_joins(streets);
+    let want_streetscape = streets.o.streetscape;
+    // Stage A6 probes structure abutment elevations across up to 10 intermediate street rebuilds.
+    // Run those intermediate elevation probes on the fast base street surface (`streetscape = false`)
+    // so startup stays fast (~70s instead of 300s+) and structure clearances stay deterministic,
+    // then restore `streetscape = true` on the final returned `StreetWorld` before handoff/rendering.
+    let probe_owned = want_streetscape.then(|| {
+        let joins = streets.o.structures.as_deref().cloned().unwrap_or_default();
+        probe(rebuild_with_landings_mode(streets, joins, &streets.o.landings, false), None)
+    });
+    let probe_streets: &StreetWorld = probe_owned.as_ref().unwrap_or(streets);
+    // Without the probe copy the first solve reads the caller's street world itself: it loads too
+    // while a solve reads it (the probes hold its tiles once the first is built).
+    let lend = LoadingWhile((probe_owned.is_none() && join_warm()).then_some(streets));
+    lend.set(true);
+
+    let first = StructureWorld::solve_only(probe_streets, city, standards, landmarks, options)?;
+    let mut asked = first.street_joins(probe_streets);
     let approach_grade = standards.metric_key("freeway-profile-grade-max", "rolling")?;
-    let direct_landings = direct_landmark_landings(&first, streets, approach_grade);
+    let direct_landings = direct_landmark_landings(&first, probe_streets, approach_grade);
     let mut landings = direct_landings.clone();
     for c in first.held() {
         for (e, end) in c.ends.iter().enumerate() {
@@ -328,7 +410,7 @@ pub fn build_joined(
     }
     if asked.is_empty() && direct_landings.is_empty() {
         let mut w = first;
-        w.attach(streets, city, standards, landmarks)?;
+        w.attach(probe_streets, city, standards, landmarks)?;
         return Ok(Joined { streets: None, structures: w });
     }
     // Where an adjacent junction pad already covers a stub, its upper paving
@@ -365,9 +447,10 @@ pub fn build_joined(
         }
     };
     if options.tunnels {
-        crate::tunnel_clearance::freeway_crossings(&first.chains, streets, standards, &mut landings)?;
+        crate::tunnel_clearance::freeway_crossings(&first.chains, probe_streets, standards, &mut landings)?;
     }
-    let mut second_streets = rebuild_with_landings(streets, asked.clone(), &landings);
+    let mut second_streets = probe(rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false), Some(probe_streets));
+    lend.set(false);
     let mut second;
     let mut pass = 0;
     // Residual clearance at a trimmed junction may raise its next connected approach.
@@ -376,9 +459,13 @@ pub fn build_joined(
     loop {
         pass += 1;
         if second_streets.o.structures.as_deref() == Some(&asked) {
+            let held = (join_warm() && second_streets.o.landings != landings).then(|| second_streets.tile_cache_keys());
             second_streets.update_structure_landings(&landings);
+            if let Some(held) = held {
+                second_streets.warm_tiles(&held, warm_threads());
+            }
         } else {
-            second_streets = rebuild_with_landings(streets, asked.clone(), &landings);
+            second_streets = probe(rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false), Some(&second_streets));
         }
         second = StructureWorld::solve_only(&second_streets, city, standards, landmarks, options)?;
         if pass == 1 {
@@ -478,12 +565,13 @@ pub fn build_joined(
     let (mut final_streets, mut w) = if kept == asked {
         (second_streets, second)
     } else if kept.is_empty() && direct_landings.is_empty() {
-        let mut w = StructureWorld::solve_only(streets, city, standards, landmarks, options)?;
-        w.attach(streets, city, standards, landmarks)?;
+        lend.set(true);
+        let mut w = StructureWorld::solve_only(probe_streets, city, standards, landmarks, options)?;
+        w.attach(probe_streets, city, standards, landmarks)?;
         return Ok(Joined { streets: None, structures: w });
     } else {
         let remaining_landings = if kept.is_empty() { &direct_landings } else { &landings };
-        let s3 = rebuild_with_landings(streets, kept, remaining_landings);
+        let s3 = probe(rebuild_with_landings_mode(probe_streets, kept, remaining_landings, false), Some(&second_streets));
         let w3 = StructureWorld::solve_only(&s3, city, standards, landmarks, options)?;
         stats.passes += 1;
         (s3, w3)
@@ -497,6 +585,11 @@ pub fn build_joined(
     if !w.tiles.openings.is_empty() {
         final_streets.set_road_openings(w.tiles.openings.clone());
     }
+    if want_streetscape {
+        final_streets.set_streetscape(true);
+    }
+    // the streets drawn and walked from here keep the play budgets.
+    final_streets.set_tile_caches_loading(false);
     Ok(Joined { streets: Some(final_streets), structures: w })
 }
 
