@@ -1000,11 +1000,12 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_key_unsh = vec3<f32>(0.0);
     var lk_sun_vis = 1.0;
 // sf:end
-    var iv_sun_open = true;
 // sf:INTERIOR_VOLUMES+
-    iv_sun_open = iv.seal_sun < 0.999;
-// sf:end
+    let iv_sun_open = iv.seal_sun < 0.999;
     if (iv_sun_open && nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
+// sf:INTERIOR_VOLUMES-
+    if (nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
+// sf:end
         var sun_vis = lk_sun_pre;
         if (!LK_SUN_PRE) {
             sun_vis = lk_shadow(world, ng);
@@ -1087,16 +1088,22 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
     var direct_d = key * diffuse / LK_PI;
-// sf:RT_SHADOWS-
+// sf:INTERIOR_VOLUMES&!RT_SHADOWS+
     var direct_s = vec3<f32>(0.0);
     if (any(key > vec3<f32>(0.0))) {
         direct_s = key * lk_ggx(n, v, l, f0, rough);
     }
-// sf:RT_SHADOWS+
+// sf:!INTERIOR_VOLUMES&!RT_SHADOWS+
+    var direct_s = key * lk_ggx(n, v, l, f0, rough);
+// sf:INTERIOR_VOLUMES&RT_SHADOWS+
     var lk_sun_ggx = vec3<f32>(0.0);
     if (any(key > vec3<f32>(0.0)) || any(lk_key_unsh > vec3<f32>(0.0))) {
         lk_sun_ggx = lk_ggx(n, v, l, f0, rough);
     }
+    var direct_s = key * lk_sun_ggx;
+    var lk_sun_u = lk_key_unsh * (diffuse / LK_PI + lk_sun_ggx);
+// sf:!INTERIOR_VOLUMES&RT_SHADOWS+
+    let lk_sun_ggx = lk_ggx(n, v, l, f0, rough);
     var direct_s = key * lk_sun_ggx;
     var lk_sun_u = lk_key_unsh * (diffuse / LK_PI + lk_sun_ggx);
 // sf:end
@@ -1132,27 +1139,29 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // Suppress the rig's synthetic rim-light glare on glossy rain puddles so storm puddles reflect the sky instead of a false white sun.
         rim_spec_w = rim_spec_w * (1.0 - smoothstep(0.32, 0.06, rough) * skyu.wet.x);
     }
+// sf:WEATHER_FX_FLOOR&INTERIOR_VOLUMES+
     if (any(rim > vec3<f32>(0.0)) && rim_spec_w > 0.0) {
         direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_spec_w;
     }
+// sf:WEATHER_FX_FLOOR&!INTERIOR_VOLUMES+
+    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_spec_w;
 // sf:end
-// sf:WEATHER_FX_FLOOR-
+// sf:!WEATHER_FX_FLOOR&INTERIOR_VOLUMES+
     let rim_sw = select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR);
     if (any(rim > vec3<f32>(0.0)) && rim_sw > 0.0) {
         direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_sw; // the rig's rim light draws no false sun in a water film
     }
+// sf:!WEATHER_FX_FLOOR&!INTERIOR_VOLUMES+
+    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
 // sf:end
 
     // Indirect diffuse.
+    let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+// sf:INTERIOR_VOLUMES+
     // Skip outdoor SH, probe grid, and ambient-volume lookups inside completely sky-sealed
     // interior volumes where `iv` replaces both `irr` and `rad_e`.
-    var iv_sky_open = true;
-    var iv_has_floor = false;
-// sf:INTERIOR_VOLUMES+
-    iv_sky_open = iv.seal_sky < 0.999;
-    iv_has_floor = !iv_sky_open && iv.ambient_floor.w > 0.0;
-// sf:end
-    let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+    let iv_sky_open = iv.seal_sky < 0.999;
+    let iv_has_floor = !iv_sky_open && iv.ambient_floor.w > 0.0;
     var env_e = vec3<f32>(0.0);
     let pg = iv_sky_open && pg_live() && frame.copy_step.z < 0.5;
     var pgs = PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
@@ -1168,9 +1177,25 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
     var irr = hemi + look.ambient.xyz + env_e * env_i;
-    // the ambient volume (`--ambient-volume`, ambient.wgsl): the sky terms
-    // by the large-scale sky visibility round the normal.
     let amb = iv_sky_open && amb_on();
+// sf:INTERIOR_VOLUMES-
+    var env_e = lk_sh(n);
+    // the probe grid (`--probe-grid`, probe_grid.wgsl): the two probes round
+    // the point by distance and presence, in the single probe's place (never
+    // inside the probe pass).
+    let pg = pg_live() && frame.copy_step.z < 0.5;
+    var pgs = PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
+    if (pg) {
+        pgs = pg_select(world);
+    }
+    if (fa_probe_on() && (fa_run() & 16u) != 0u) {
+        env_e = fa_probe_irradiance(n); // the bound scene probe's diffuse
+    } else if (pg && pgs.cover > 0.0 && (fa_run() & 16u) != 0u) {
+        env_e = mix(env_e, pg_irradiance(pgs, n), pgs.cover); // the grid's diffuse (`--probe-yield`)
+    }
+    var irr = hemi + look.ambient.xyz + env_e * env_i;
+    let amb = amb_on();
+// sf:end
     var av = AMB_OPEN;
     if (amb) {
         av = amb_sample_ground(world, ng, n);
@@ -1224,14 +1249,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let dfg = lk_dfg(nv, rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
     // the scene-scale occlusion and bounce (previous frame).
+    var ao4 = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+// sf:INTERIOR_VOLUMES+
     // Thin transparent glass inside interior volumes discards diffuse/bounce and should not
     // sample opaque geometry behind the pane into `spec_occ`.
-    var iv_skip_ao = false;
-// sf:INTERIOR_VOLUMES+
-    iv_skip_ao = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
-// sf:end
-    var ao4 = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    let iv_skip_ao = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
     if (!iv_skip_ao && frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
+// sf:INTERIOR_VOLUMES-
+    if (frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
+// sf:end
         ao4 = ao_fetch(world); // no screen-space AO inside the probe pass (nor in the house's measured rooms: their bake holds it)
         if (SF_HOUSE && measured_front > 0.0) {
             ao4 = vec4<f32>(ao4.rgb * (1.0 - measured_front), ao4.a); // (the house's measured site carries its share of the bounce)
@@ -1331,10 +1357,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 
     // Indirect specular: the sky along the reflection, blurred with roughness.
     let r = reflect(-v, n);
-    var rad = vec3<f32>(0.0);
     let sharp = 1.0 - lk_smooth(0.15, 0.5, rough);
+// sf:INTERIOR_VOLUMES+
+    var rad = vec3<f32>(0.0);
     if (iv_sky_open) {
         rad = lk_sh(r) / LK_PI;
+// sf:INTERIOR_VOLUMES-
+    var rad = lk_sh(r) / LK_PI;
+// sf:end
         if (SF_HOUSE && (s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR)) { // (only the house's surfaces take these classes)
             rad = room_radiance;
         } else if (fa_probe_on()) {
@@ -1362,7 +1392,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 rad = mix(rad, pg_reflect(pgs, r, world, rough, glass), pgs.cover);
             }
         }
+// sf:INTERIOR_VOLUMES+
     }
+// sf:end
 // sf:AAA_BUILDINGS+
     if (SF_AAA_BRDF && !(SF_UNIFIED_REFLECT || SF_GLASS_RT) && fa_probe_on() && !glass && sharp > 0.0 && !(SF_HOUSE && (s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR))) {
         let pw_p = lk_phys();
@@ -1433,19 +1465,19 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
     var ssr = vec4<f32>(0.0);
-    var iv_skip_ssr = false;
 // sf:INTERIOR_VOLUMES+
     // Stacked thin architectural glass (`F_THIN_GLASS`, 4-6 layers at booths/faregates/balustrades)
     // reflects the real 3D parallax cubemap + crisp tube glints directly without multi-layer SSR;
     // vertical opaque SSR stays gated to smooth chrome (`rough <= 0.22`), and glossy marble floors
     // keep crisp interior SSR (`iv_ssr_interior`).
     let iv_thin_glass_ssr = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
-    iv_skip_ssr = iv_thin_glass_ssr;
     let iv_ssr_vert = iv.weight > 0.05 && n.y < 0.6 && !iv_thin_glass_ssr && (glass || rough <= 0.22);
     iv_ssr_allow = iv_ssr_vert;
     iv_ssr_interior = iv.weight > 0.05 && !lake;
+    if (!iv_thin_glass_ssr && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
+// sf:INTERIOR_VOLUMES-
+    if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
 // sf:end
-    if (!iv_skip_ssr && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
         let ssr_n = select(n, select(ng, n, lk_no_contact_shadow), coat_on);
 // sf:UNIFIED_REFLECT-
@@ -1866,8 +1898,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:end
-    var loc_diff = diffuse;
 // sf:INTERIOR_VOLUMES+
+    var loc_diff = diffuse;
     if (glass && (m.flags & F_THIN_GLASS) != 0u) {
         // Clear architectural thin glass reflects specular glints only (zero opaque Lambertian
         // diffuse wash divided by `alpha` on booth, elevator-shaft, and balustrade panes).
@@ -1875,10 +1907,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     iv_tube_on = iv.weight > 0.05 && (iv.flags & IV_TUBE_SPEC) != 0u;
     iv_tube_inv_basis = iv.inv_basis;
-// sf:end
-    var local_lit = sky_local_lights_ao(world, n, v, loc_diff, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
-// sf:INTERIOR_VOLUMES+
+    var local_lit = sky_local_lights_ao(world, n, v, loc_diff, f0, rough_loc, ao);
     iv_tube_on = false;
+// sf:INTERIOR_VOLUMES-
+    var local_lit = sky_local_lights_ao(world, n, v, diffuse, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
 // sf:end
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR) {

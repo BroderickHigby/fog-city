@@ -297,3 +297,99 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
     eo_render::agents::set_car_rt(false);
     eo_render::people_hero::set_hero_features(eo_render::people_hero::HeroPeopleFeatures::NONE);
 }
+
+#[test]
+fn play_embarcadero_no_tunnels_compiles_agents_on_metal_gpu() {
+    // Regression test for `--play --embarcadero --subway --subway-art --interior-pbr --supermarket
+    // --no-structures --no-tunnels`: `car_finish = 1` with `car_signals = false`, `garage_lights = false`,
+    // `tunnels = false` must compile `draw-blend-rt`, `agent-opaque`, `agent-opaque-people`, and `car-rt`
+    // cleanly on Apple Metal without `XPC_ERROR_CONNECTION_INTERRUPTED` or fragment buffer overflow.
+    eo_render::rt_scene::set_wanted(true);
+    let opts = GpuOptions::default();
+    let ctx = GpuContext::new(GpuContext::create_instance(&opts), None, opts).expect("a GPU adapter is required");
+    let agent_lib = eo_data::DataPaths::discover()
+        .ok()
+        .and_then(|p| eo_agents::library::Library::load(&p.repo_root, Some(&eo_assets::default_cache_dir())).ok());
+
+    let lighting = LightingOptions {
+        cascade_blend: true,
+        far_shadows: 1,
+        ambient_volume: 1,
+        light_shadows: 1,
+        headlight_shadows: 2,
+        lit_fog: 1,
+        smooth_time: true,
+        ground_bounce: true,
+        rt_reflect: true,
+        ..LightingOptions::OFF
+    };
+    let look_opts = LookOptions {
+        ao: true,
+        lighting,
+        look: look::LookProfile::Cinematic,
+        aaa_buildings: AAA_ALL,
+        nature: NATURE_ALL,
+        car_materials: 1,
+        car_contact: 1,
+        car_reflections: 1,
+        car_finish: 1,
+        car_signals: false,
+        glass_rt: true,
+        hybrid_rooms: true,
+        unified_reflect: true,
+        window_sunlight: true,
+        interior_pbr: true,
+        interior_volumes: true,
+        sky: eo_render::sky::SkyOptions {
+            cinematic: true,
+            wet_surfaces: true,
+            screen_reflect: true,
+            wet_relief: true,
+            lamp_streaks: true,
+            night_photometry: true,
+            lit_rooms: true,
+            office_floors: true,
+            room_depth: true,
+            lamp_bounce: true,
+            lamp_units: true,
+            luminaires: true,
+            rear_lamps: true,
+            signal_spill: true,
+            wire_light: true,
+            urban_sky: true,
+            taa_polish: true,
+            rcas: true,
+            auto_exposure_v2: true,
+            dof: true,
+            motion_blur: true,
+            bloom_karis: true,
+            cine_camera: true,
+            ..Default::default()
+        },
+        ..LookOptions::default()
+    };
+    let f = ShaderFeatures {
+        station: true,
+        escalators: true,
+        lift_car: true,
+        supermarket: true,
+        interior_pbr: true,
+        interior_volumes: true,
+        uv0_maps: true,
+        ..ShaderFeatures::of(&look_opts, false, false, false)
+    };
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    look::with_shader_features(f, || {
+        let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+        quad_box(Vec3::new(-60.0, -1.0, -60.0), Vec3::new(60.0, 0.0, 60.0), ObjectKind::Terrain, &mut v, &mut i, &mut o);
+        quad_box(Vec3::new(-2.0, 0.0, -2.0), Vec3::new(2.0, 10.0, 2.0), ObjectKind::Building, &mut v, &mut i, &mut o);
+        let mut r = Renderer::from_parts(&ctx, &v, &i, &o, wgpu::TextureFormat::Bgra8UnormSrgb, 1).unwrap();
+        r.look.set_options(&ctx.device, look_opts);
+        if let Some(lib) = &agent_lib {
+            r.attach_agents(&ctx, lib).unwrap_or_else(|e| panic!("attach_agents (play-embarcadero-no-tunnels): {e:#}"));
+        }
+    });
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("Metal GPU validation error for play_embarcadero_no_tunnels: {e}");
+    }
+}

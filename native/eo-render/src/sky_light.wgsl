@@ -1449,20 +1449,22 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);
-// sf:UNIFIED_REFLECT-
-    var iv_vert = false;
+// sf:!INTERIOR_VOLUMES&!UNIFIED_REFLECT+
+    if ((lake && r.y <= 0.0) || r.y > 0.5 || n.y < 0.6) {
+        return vec4<f32>(0.0);
+    }
 // sf:INTERIOR_VOLUMES&!UNIFIED_REFLECT+
-    iv_vert = iv_ssr_allow && !lake;
-// sf:UNIFIED_REFLECT-
+    let iv_vert = iv_ssr_allow && !lake;
     if ((lake && r.y <= 0.0) || r.y > select(0.5, 0.72, iv_vert) || (n.y < 0.6 && !iv_vert)) {
         return vec4<f32>(0.0);
     }
-// sf:end
-// sf:UNIFIED_REFLECT+
-    var iv_vert = false;
+// sf:!INTERIOR_VOLUMES&UNIFIED_REFLECT+
+    let ur_vert = SF_UNIFIED_REFLECT && n.y < 0.6 && !lake;
+    if ((lake && r.y <= 0.0) || r.y > select(0.5, 0.65, ur_vert) || (n.y < 0.6 && (!SF_UNIFIED_REFLECT || lake || (!sky_sr_glass && rough > 0.30)))) {
+        return vec4<f32>(0.0);
+    }
 // sf:INTERIOR_VOLUMES&UNIFIED_REFLECT+
-    iv_vert = iv_ssr_allow && !lake;
-// sf:UNIFIED_REFLECT+
+    let iv_vert = iv_ssr_allow && !lake;
     let ur_vert = (SF_UNIFIED_REFLECT || iv_vert) && n.y < 0.6 && !lake;
     if ((lake && r.y <= 0.0) || r.y > select(0.5, select(0.65, 0.72, iv_vert), ur_vert) || (n.y < 0.6 && ((!SF_UNIFIED_REFLECT && !iv_vert) || lake || (!sky_sr_glass && !iv_vert && rough > 0.30)))) {
         return vec4<f32>(0.0);
@@ -1470,9 +1472,8 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
 // sf:end
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     let range = length(world - skyu.eye.xyz);
-    var iv_int_ssr = false;
 // sf:INTERIOR_VOLUMES+
-    iv_int_ssr = iv_ssr_interior && !lake;
+    let iv_int_ssr = iv_ssr_interior && !lake;
     if (iv_int_ssr && range > 26.0) {
         return vec4<f32>(0.0);
     }
@@ -1487,14 +1488,22 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
         return vec4<f32>(0.0);
     }
 // sf:end
+// sf:INTERIOR_VOLUMES+
     var step = select(0.22, 0.24, iv_int_ssr) * max(range / 30.0, 1.0);
+// sf:INTERIOR_VOLUMES-
+    var step = 0.22 * max(range / 30.0, 1.0);
+// sf:end
     // Start beyond the water plane’s own depth footprint at grazing angles.
     var t = select(0.12, max(0.4, 0.12 / max(0.015, r.y)), lake);
     var t_prev = 0.0;
     var hit = -1.0;
+// sf:INTERIOR_VOLUMES+
     let ssr_steps = select(12, 8, iv_int_ssr);
     let step_grow = select(1.7, 1.75, iv_int_ssr);
     for (var i = 0; i < ssr_steps; i = i + 1) {
+// sf:INTERIOR_VOLUMES-
+    for (var i = 0; i < 12; i = i + 1) {
+// sf:end
         let p = world + r * t;
         let clip = look.ao_vp * vec4<f32>(p, 1.0);
         if (clip.w <= 1e-3) {
@@ -1517,15 +1526,23 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
         }
         t_prev = t;
         t = t + step;
+// sf:INTERIOR_VOLUMES+
         step = step * step_grow;
+// sf:INTERIOR_VOLUMES-
+        step = step * 1.7;
+// sf:end
     }
     if (hit < 0.0) {
         return vec4<f32>(0.0);
     }
     var lo = t_prev;
     var hi = hit;
+// sf:INTERIOR_VOLUMES+
     let ssr_refine = select(6, 2, iv_int_ssr);
     for (var i = 0; i < ssr_refine; i = i + 1) {
+// sf:INTERIOR_VOLUMES-
+    for (var i = 0; i < 6; i = i + 1) {
+// sf:end
         let mid = 0.5 * (lo + hi);
         let p = world + r * mid;
         let clip = look.ao_vp * vec4<f32>(p, 1.0);
@@ -1555,9 +1572,11 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     let cap = 8.0 / max(look.key.w, 0.1);
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-// sf:UNIFIED_REFLECT-
+// sf:INTERIOR_VOLUMES&!UNIFIED_REFLECT+
     let iv_df = select(select(1.0, 1.0 - smoothstep(16.0, 26.0, range), iv_int_ssr), 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
     let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y)) * iv_df;
+// sf:!INTERIOR_VOLUMES&!UNIFIED_REFLECT+
+    let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y));
 // sf:end
 // sf:UNIFIED_REFLECT+
     let ry_fade = 1.0 - smoothstep(select(0.3, 0.45, ur_vert), select(0.5, 0.65, ur_vert), r.y);
