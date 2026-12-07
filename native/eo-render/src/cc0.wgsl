@@ -1367,7 +1367,7 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             }
 // sf:PHOTOREAL_CITY+
             // Richer grounded grass-tuft vs dark soil contrast on Market St & park verges (card1/card6)
-            lawn_mod = lawn_mod * mix(vec3<f32>(0.92, 0.98, 0.78), vec3<f32>(0.96, 0.88, 0.70), smoothstep(0.35, 0.85, n_s));
+            lawn_mod = lawn_mod * mix(vec3<f32>(0.84, 0.90, 0.70), vec3<f32>(0.86, 0.78, 0.62), smoothstep(0.35, 0.85, n_s));
 // sf:end
             (*s).albedo = (*s).albedo * lawn_mod;
             (*s).rough = max((*s).rough, 0.62);
@@ -1383,6 +1383,10 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             );
             let micro = 1.0 + ((n_s - 0.5) * 0.18 + (n_f - 0.5) * 0.16 * fine_fade + ((n_hi - 0.5) * 0.16 + (n_grit - 0.5) * 0.12) * micro_fade);
             (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), yard_tint * micro, 0.70 * mid_fade);
+// sf:PHOTOREAL_CITY+
+            // Ground pale bare verge dirt/earth into richer dark California loam (card1/card6)
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.66, 0.58), mid_fade);
+// sf:end
             (*s).ao = (*s).ao * (1.0 - 0.12 * shrub * (1.0 - n_f) * mid_fade);
             (*s).rough = max((*s).rough, 0.92);
             if (fine_fade > 0.01 && !cc0_is_grass(sets.x)) {
