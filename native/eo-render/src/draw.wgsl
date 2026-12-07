@@ -4255,6 +4255,7 @@ fn shade(in: VOut) -> vec4<f32> {
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
         var st_unified = false;
         var st_decal_ok = false;
+        var st_conc_walk = false;
 // sf:STATION+
         if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_SPECIAL) && st_is_sign(in)) {
             return st_sign_light(s, m, in.material, v, n, in.world, in.color, in.ft, scan_dx, scan_dy);
@@ -4336,15 +4337,16 @@ fn shade(in: VOut) -> vec4<f32> {
                     let j_lo = select(0.0018, 0.0012, st_on_conc);
                     let j_hi = select(0.0060 + st_fw * 0.45, 0.0038 + st_fw * 0.40, st_on_conc);
                     let j_grime = (1.0 - smoothstep(j_lo, j_hi, j_d)) * (1.0 - smoothstep(0.004, 0.024, st_fw));
-                    // Organic damp recessed pockets clustered near stairwell approaches, floor drains
-                    // & platform gutter edges (restrained on dry honed concourse corridors so the broad
-                    // ceiling-sheen reflection reads cleanly like `corridor.jpg`).
+                    // Subtle recessed moisture variation restricted to lower platform gutters/drains
+                    // (`st_on_conc` stays dry satin-honed stone with zero wet-puddle blotches).
                     let edge_wet = smoothstep(st_half_w * 0.65, st_half_w * 0.98, abs(st_across));
                     let dp0 = st_noise(vec2<f32>(st_along * 0.22 + 3.1, st_across * 0.28 + 8.4));
                     let dp1 = st_noise(vec2<f32>(st_along * 0.92 + 1.7, st_across * 1.05 + 5.2));
-                    let damp_lo = select(0.60, 0.68, st_on_conc);
-                    let damp_hi = select(0.82, 0.88, st_on_conc);
-                    let damp_w = smoothstep(damp_lo, damp_hi, 0.70 * dp0 + 0.30 * dp1 + 0.11 * edge_wet + 0.06 * j_grime);
+                    let damp_w = select(
+                        smoothstep(0.60, 0.82, 0.70 * dp0 + 0.30 * dp1 + 0.11 * edge_wet + 0.06 * j_grime) * 0.28,
+                        0.0,
+                        st_on_conc
+                    );
                     let foot_polish = st_lane * smoothstep(0.28, 0.72, st_sm);
                     let is_conc_granite = st_on_conc && st_v_rel > 7.95 && st_s.albedo.r < 0.36;
                     let is_conc_marble = st_on_conc && st_v_rel <= 8.05 && st_s.albedo.r > 0.42;
@@ -4371,22 +4373,23 @@ fn shade(in: VOut) -> vec4<f32> {
                             + 0.13 * heel_scuff
                             + 0.08 * scr_1
                             + select(0.22, 0.09, st_on_conc) * j_grime,
-                        0.12,
+                        0.19,
                         select(0.86, 0.42, st_on_conc)
                     );
                     if (is_conc_granite) {
-                        // Broad smooth honed Carnelian granite corridor sheen (`0.13..0.24` across the full
-                        // corridor width including near the right poster wall & left glass, with hairline
-                        // joints rougher) so grazing ceiling, poster, pier & hall reflections slide cleanly.
+                        // Dry satin-honed Carnelian granite corridor sheen (`0.21..0.31` across the full
+                        // corridor width, with hairline joints rougher) so poster & ceiling slides stay
+                        // silky like `corridor.jpg` without wet-mirror blotches.
                         let walk_center = exp(-pow((st_v_rel - 11.0) / 2.65, 2.0));
-                        let honed_r = 0.195 + 0.052 * (st_sc - 0.5) - 0.042 * walk_center - 0.025 * foot_polish + 0.07 * j_grime + gran_r;
-                        fl_r = clamp(mix(fl_r, honed_r, 0.86), 0.13, 0.25 + 0.05 * j_grime);
+                        let honed_r = 0.255 + 0.042 * (st_sc - 0.5) - 0.030 * walk_center - 0.018 * foot_polish + 0.050 * j_grime + gran_r;
+                        fl_r = clamp(mix(fl_r, honed_r, 0.88), 0.21, 0.31 + 0.04 * j_grime);
                     } else if (is_conc_marble) {
-                        // Semi-polished white Vermont marble concourse floor (`corridor.jpg` left): crisp creamy reflections.
-                        fl_r = clamp(mix(fl_r, 0.16 + 0.055 * (st_sc - 0.5) - 0.03 * foot_polish + 0.07 * j_grime, 0.65), 0.11, 0.28);
+                        // Dry satin-waxed white Vermont marble concourse floor (`corridor.jpg` left): clean
+                        // satin sheen (`0.20..0.30`) with zero puddle spots.
+                        fl_r = clamp(mix(fl_r, 0.235 + 0.045 * (st_sc - 0.5) - 0.025 * foot_polish + 0.050 * j_grime, 0.78), 0.20, 0.30 + 0.04 * j_grime);
                     }
-                    fl_r = mix(fl_r, 0.10 + 0.06 * st_sf, damp_w);
-                    st_s.rough = clamp(fl_r, 0.10, 0.92);
+                    fl_r = mix(fl_r, 0.21 + 0.06 * st_sf, damp_w);
+                    st_s.rough = clamp(fl_r, 0.19, 0.92);
                     st_s.ao = st_s.ao * (1.0 - select(0.26, 0.16, st_on_conc) * damp_w) * (1.0 - select(0.22, 0.07, st_on_conc) * j_grime) * (1.0 - 0.06 * heel_scuff);
                 } else {
                     st_s.rough = clamp(st_s.rough + (st_sc - 0.35) * st_sg * (0.35 + 0.65 * st_lane), 0.10, 0.75);
@@ -4456,7 +4459,7 @@ fn shade(in: VOut) -> vec4<f32> {
                     if (st_v_rel > 7.35 && st_v_rel < 8.70) {
                         let beam_band = smoothstep(2.62, 2.78, st_dy_lvl) * (1.0 - smoothstep(3.56, 3.66, st_dy_lvl));
                         let beam_top = smoothstep(2.70, 3.52, st_dy_lvl);
-                        c_louver_cut = mix(1.0, mix(0.34, 0.22, beam_top), beam_band);
+                        c_louver_cut = mix(1.0, mix(0.24, 0.15, beam_top), beam_band);
                         louver_rough_add = 0.08 * beam_band;
                     } else if (st_v_rel > 12.60) {
                         let wall_top = smoothstep(2.45, 3.48, st_dy_lvl) * (1.0 - smoothstep(3.56, 3.66, st_dy_lvl));
@@ -4599,12 +4602,12 @@ fn shade(in: VOut) -> vec4<f32> {
                     // outer floor margins while keeping `0..0.15 m` floor-contact shadow tight and
                     // the `2.70..3.55 m` granite fascia beam deeply sculpted (`Y ~ 45..55`).
                     let low_outer_wall = smoothstep(12.2, 13.0, st_v_ceil) * smoothstep(0.06, 0.22, st_dy_lvl) * (1.0 - smoothstep(1.90, 2.50, st_dy_lvl)) * (1.0 - abs(n.y));
-                    let wall_k = mix(0.068, 0.245, low_outer_wall);
+                    let wall_k = mix(0.068, 0.295, low_outer_wall);
                     let base_k = mix(wall_k, 0.210, is_conc_ceil_white);
                     let near_glass = (1.0 - smoothstep(8.10, 9.65, st_v_ceil)) * (1.0 - in_marble_hall);
-                    let corr_edge_b = smoothstep(11.3, 12.9, st_v_ceil) * 0.088 + near_glass * 0.062;
-                    let gran_fl_k = 0.095 + corr_edge_b;
-                    let floor_k = select(base_k, mix(gran_fl_k, 0.405, in_marble_hall), n.y > 0.72);
+                    let corr_edge_b = smoothstep(11.3, 12.9, st_v_ceil) * 0.118 + near_glass * 0.088;
+                    let gran_fl_k = 0.128 + corr_edge_b;
+                    let floor_k = select(base_k, mix(gran_fl_k, 0.425, in_marble_hall), n.y > 0.72);
                     let glass_cool = near_glass * select(0.0, 0.55, n.y > 0.72);
                     let corr_tint = mix(
                         mix(vec3<f32>(1.02, 0.99, 0.96), vec3<f32>(0.94, 0.99, 1.07), glass_cool),
@@ -4623,11 +4626,20 @@ fn shade(in: VOut) -> vec4<f32> {
             n_light = n;
             st_unified = true;
             st_decal_ok = !st_is_esc && s.alpha > 0.95 && (m.flags & F_GLASS) == 0u;
+            st_conc_walk = SF_STATION_PATINA && st_on_conc && n.y > 0.80 && st_s.metal < 0.15 && st_s.alpha > 0.95;
         }
 // sf:end
 // sf:WORLD_DECALS_STATION+
         if (CC0_WORLD_DECALS && st_decal_ok) {
+            let st_pre_decal_r = s.rough;
+            let st_pre_decal_a = s.albedo;
             cc0_station_decals(&s, in.world, n, dpx, dpy);
+            if (st_conc_walk) {
+                // Keep subtle floor wear organic on satin-honed concourse stone without sharp
+                // matte rectangular decal cutouts interrupting glossy reflections.
+                s.rough = clamp(s.rough, st_pre_decal_r - 0.025, min(st_pre_decal_r + 0.055, 0.34));
+                s.albedo = mix(st_pre_decal_a, s.albedo, 0.45);
+            }
         }
 // sf:end
 // sf:WORLD_DECALS_PLAZA+

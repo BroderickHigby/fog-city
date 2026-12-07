@@ -1327,8 +1327,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:INTERIOR_VOLUMES+
     if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
         // Deepen ambient occlusion inside recessed stair crevices, wall-floor coves, and damp ground pockets
-        // while keeping smooth damp specular reflections alive below (`spec_occ`).
-        ao = s.ao * pow(clamp(ao_vis, 0.0, 1.0), 1.42);
+        // while keeping smooth specular reflections alive below (`spec_occ`). On upward-facing honed
+        // station floors (`n.y > 0.72`), ease broad 9.5 m horizon occlusion so open granite/marble floors
+        // lift cleanly under multi-bounce SSGI while walls, baseboards, and stairs keep full crevice AO.
+        if (iv.seal_sky > 0.5 && n.y > 0.72) {
+            let ao_s = pow(clamp(ao_vis, 0.0, 1.0), 1.15);
+            ao = s.ao * mix(1.0, ao_s, 0.58);
+        } else {
+            ao = s.ao * pow(clamp(ao_vis, 0.0, 1.0), 1.42);
+        }
     }
 // sf:end
     if (SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0)) {
@@ -1342,7 +1349,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
             // Preserve Jimenez chromatic multi-bounce saturation in warm granite, bright marble,
             // and golden tactile corners while keeping tight crevice occlusion crisp.
-            ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.24)), 0.40);
+            if (iv.seal_sky > 0.5 && n.y > 0.72) {
+                ao_d = s.ao * mix(vec3<f32>(1.0), ao_multi_bounce_albedo(ao4.a, diffuse), 0.58);
+            } else {
+                ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.24)), 0.40);
+            }
         }
 // sf:end
     }
@@ -1697,6 +1708,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // The bounce is outgoing Lambert radiance (bounce x diffuse albedo), added
     // outside the occlusion multiply as the JS adds it on the emissive slot.
     var bounce = ao4.rgb * diffuse;
+// sf:INTERIOR_VOLUMES+
+    if (SF_STATION_PATINA && iv.seal_sky > 0.5 && world.y < 1.8) {
+        if (n.y > 0.72) {
+            // Lift upward-facing honed station floor multi-bounce pools & poster color bleed
+            // so `--station-gi` ON cleanly brightens granite/marble floors (`ΔY > 0`).
+            bounce = bounce * 1.25;
+        } else if (abs(n.y) < 0.35 && s.ao < 0.45) {
+            // Keep louver-shielded upper granite fascia beam & tight wall reveals darkly sculpted.
+            bounce = bounce * mix(0.45, 1.0, smoothstep(0.18, 0.45, s.ao));
+        }
+    }
+// sf:end
 // sf:GARAGE_LIGHTS+
     // (`--garage-enclosure`) attenuate outdoor far-sun-map `ao_sun_bounce` and screen-space
     // exterior bleed inside covered decks so IGN bounce noise never amplifies under indoor exposure.
