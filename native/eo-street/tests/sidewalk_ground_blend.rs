@@ -1,0 +1,990 @@
+//! Verification-first tests for `--sidewalk-blend`:
+//! 1. Open-ground sidewalk outer edges transition smoothly to `edge_ground` with
+//!    walkable slope (`<= verge_grade_tan`), flush attachment (0 mm undercut lip),
+//!    no vertical `CurbFace` drop-off > curb height when clearance exists, and
+//!    2 m `ground_overlay` lattice vertices snapping flush to the apron's outer foot.
+//! 2. Steep terrain (> retaining threshold) and tight/building-adjacent edges retain
+//!    crisp retaining walls / flush frontage + foundation closure with zero gaps.
+//! 3. Zero ground / lot / verge triangle overlaps or rises > 1 cm above road or
+//!    sidewalk paving (while preserving lots under grade-separated decks separated
+//!    by >= vertical clearance).
+//! 4. Toggle OFF (`sidewalk_blend = false`) restores exact previous mesh output
+//!    byte-for-byte and deterministically.
+
+use eo_data::standards::Rulebook;
+use eo_data::{City, DataPaths, ElevationGrid, ElevationMeta};
+use eo_street::city::Segment;
+use eo_street::grounding::{FrontEdge, measure};
+use eo_street::lots::{Lot, LotLayout, LotSet, Stall, StallKind};
+use eo_street::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain, TileMesh};
+use std::sync::Arc;
+
+/// Build a synthetic `ElevationGrid` spanning `[-128..256] x [-128..256]` at `cell` m spacing.
+fn synthetic_elevation_with_cell(cell: f64, f: impl Fn(f64, f64) -> f64) -> Arc<ElevationGrid> {
+    let origin_x = -128.0;
+    let origin_z = -128.0;
+    let span = 384.0;
+    let width = (span / cell).round() as usize;
+    let height = width;
+    let mut lidar = vec![0.0f32; width * height];
+    let topobathy = vec![-32768i16; width * height];
+    for r in 0..height {
+        for c in 0..width {
+            let x = origin_x + (c as f64 + 0.5) * cell;
+            let z = origin_z + (r as f64 + 0.5) * cell;
+            lidar[r * width + c] = f(x, z) as f32;
+        }
+    }
+    Arc::new(ElevationGrid {
+        meta: ElevationMeta {
+            version: "synthetic".into(),
+            origin_x,
+            origin_z,
+            cell_size: cell,
+            width,
+            height,
+            nodata: -32768,
+        },
+        lidar,
+        topobathy,
+        height_scale: 1.0,
+    })
+}
+
+/// Build a synthetic `ElevationGrid` spanning `[-128..256] x [-128..256]` at 8 m spacing.
+fn synthetic_elevation(f: impl Fn(f64, f64) -> f64) -> Arc<ElevationGrid> {
+    synthetic_elevation_with_cell(8.0, f)
+}
+
+fn make_segment(id: &str, points: Vec<[f64; 2]>, width: f64, walk: f64) -> Segment {
+    Segment {
+        key: Some(id.into()),
+        id: id.into(),
+        street_name: format!("Synthetic {id}"),
+        street_id: Some(id.into()),
+        highway: "residential".into(),
+        width,
+        lanes: Some(2.0),
+        oneway: "both".into(),
+        sidewalk_w: Some(walk),
+        sidewalk_left: Some(walk),
+        sidewalk_right: Some(walk),
+        points,
+        separated: false,
+        lane_layout: None,
+        parking: [0.0, 0.0],
+        cycle: [0.0, 0.0],
+        cycle_kerbside: [false, false],
+        cycle_buffer: [0.0, 0.0],
+        shoulder: [0.0, 0.0],
+        median: 0.0,
+        street_type: None,
+        maxspeed_kmh: Some(40.0),
+        maxspeed: "25 mph".into(),
+        right_of_way: None,
+        pedestrian_eligible: true,
+    }
+}
+
+fn synthetic_city(segments: Vec<Segment>) -> StreetCity {
+    StreetCity {
+        segments,
+        intersections: vec![],
+        crossings: vec![],
+        crossing_nodes: vec![],
+        continental: vec![],
+    }
+}
+
+fn build_synthetic_world(
+    segments: Vec<Segment>,
+    elev_fn: impl Fn(f64, f64) -> f64,
+    buildings: Vec<Vec<[f64; 2]>>,
+    streetscape: bool,
+    sidewalk_blend: bool,
+) -> StreetWorld {
+    let mut o = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
+    o.streetscape = streetscape;
+    o.sidewalk_blend = sidewalk_blend;
+    let lift = o.open_ground_lift;
+    StreetWorld::build(
+        o,
+        synthetic_city(segments),
+        Terrain { grid: synthetic_elevation(elev_fn), carpet_lift: lift },
+        BuildingIndex::new(buildings),
+    )
+}
+
+fn push_quad(m: &mut TileMesh, layer: Layer, pts: [[f64; 3]; 4]) {
+    let base = m.positions.len() as u32;
+    for p in pts {
+        m.positions.push([p[0] as f32, p[1] as f32, p[2] as f32]);
+        m.normals.push([0.0, 1.0, 0.0]);
+        m.colors.push(0xff808080);
+        m.kerb.push(-1.0);
+    }
+    m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    m.layers.push(layer);
+    m.layers.push(layer);
+}
+
+fn tri_height(m: &TileMesh, t: usize, x: f64, z: f64) -> Option<f64> {
+    let [a, b, c] = [m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]]
+        .map(|i| m.positions[i as usize]);
+    let (ax, az, bx, bz, cx, cz) = (
+        a[0] as f64, a[2] as f64, b[0] as f64, b[2] as f64, c[0] as f64, c[2] as f64,
+    );
+    let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let wa = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+    let wb = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+    let wc = 1.0 - wa - wb;
+    if wa < -1e-6 || wb < -1e-6 || wc < -1e-6 {
+        return None;
+    }
+    Some(wa * a[1] as f64 + wb * b[1] as f64 + wc * c[1] as f64)
+}
+
+fn tri_slope(m: &TileMesh, t: usize) -> f64 {
+    let [a, b, c] = [m.indices[3 * t], m.indices[3 * t + 1], m.indices[3 * t + 2]]
+        .map(|i| m.positions[i as usize].map(f64::from));
+    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let nx = u[1] * v[2] - u[2] * v[1];
+    let ny = u[2] * v[0] - u[0] * v[2];
+    let nz = u[0] * v[1] - u[1] * v[0];
+    (nx * nx + nz * nz).sqrt() / ny.abs().max(1e-9)
+}
+
+fn mesh_bytes_equal(a: &TileMesh, b: &TileMesh) -> bool {
+    a.positions == b.positions
+        && a.normals == b.normals
+        && a.colors == b.colors
+        && a.indices == b.indices
+        && a.layers == b.layers
+        && a.kerb == b.kerb
+        && a.semantics.len() == b.semantics.len()
+        && a.semantics.iter().zip(&b.semantics).all(|(x, y)| {
+            x.surface_kind == y.surface_kind
+                && x.material_id == y.material_id
+                && x.lane_id == y.lane_id
+                && x.uv == y.uv
+                && x.wheel_path_coord == y.wheel_path_coord
+                && x.stop_line_dist_m == y.stop_line_dist_m
+                && x.gutter_dist_m == y.gutter_dist_m
+                && x.wear_seed == y.wear_seed
+                && x.flags == y.flags
+        })
+}
+
+/// 1. Open-ground sidewalk outer edge transitions smoothly to `edge_ground` with
+///    walkable slope (`<= verge_grade_tan`), zero undercut vertical lip, no vertical
+///    `Layer::CurbFace` drop-off > curb height, and flush 2 m ground-overlay attachment.
+#[test]
+fn open_ground_sidewalk_blends_smoothly_to_edge_ground_without_undercut_or_dropoff() {
+    // East-west street across tile (0, 0) surrounded by flat/gently sloped open park ground.
+    // Gently tilted plane ensures `terrain_cap` digs below `street_ground` so `ground_overlay`
+    // is actively drawn right up to the apron's outer foot.
+    let seg = make_segment("park-rd", vec![[8.0, 64.0], [120.0, 64.0]], 10.0, 3.0);
+    let w = build_synthetic_world(
+        vec![seg],
+        |x, z| 20.0 + 0.015 * (x - 64.0) + 0.04 * (z - 64.0),
+        vec![],
+        true,
+        true,
+    );
+
+    let mesh = w.cached_mesh((0, 0));
+    let drawn = w.drawn_mesh((0, 0));
+    let overlay = w.ground_overlay((0, 0));
+
+    let verge_tris: Vec<usize> = mesh
+        .layers
+        .iter()
+        .enumerate()
+        .filter_map(|(t, &l)| (l == Layer::Verge).then_some(t))
+        .collect();
+    assert!(!verge_tris.is_empty(), "open-ground sidewalk must emit smooth walkable graded apron triangles");
+
+    // Check every apron triangle:
+    // - Slope must stay walkable (<= verge_grade_tan + tiny f32 tolerance).
+    // - Lowest outer vertex must sit FLUSH with `edge_ground.max(carpet_y)` (NO 10 cm undercut!).
+    let max_slope_allowed = w.o.verge_grade_tan + 0.02;
+    let mut checked_outer_feet = 0usize;
+    for &t in &verge_tris {
+        let s = tri_slope(&mesh, t);
+        assert!(
+            s <= max_slope_allowed,
+            "open-ground apron triangle {t} has unwalkable slope {s:.3} > {:.3}",
+            max_slope_allowed
+        );
+        let pts = [0, 1, 2].map(|k| mesh.positions[mesh.indices[3 * t + k] as usize]);
+        // Find the outer-foot vertices (farthest from street centerline z = 64).
+        for p in pts {
+            let dist_from_cl = (p[2] as f64 - 64.0).abs();
+            // Sidewalk outer edge is ~half(5) + walk(3) = 8 m; outer apron foot is > 8.2 m.
+            if dist_from_cl > 8.25 && p[0] > 20.0 && p[0] < 108.0 {
+                let eg = w.edge_ground(p[0] as f64, p[2] as f64).max(w.carpet_y(p[0] as f64, p[2] as f64));
+                let diff = (p[1] as f64 - eg).abs();
+                assert!(
+                    diff <= 0.015,
+                    "apron outer foot at ({:.2}, {:.2}) is not flush with edge_ground: y={:.4} vs eg={:.4} (diff={:.4} m)",
+                    p[0], p[2], p[1], eg, diff
+                );
+                checked_outer_feet += 1;
+            }
+        }
+    }
+    assert!(checked_outer_feet >= 4, "expected outer apron foot vertices along open park road");
+
+    // Verify NO vertical `Layer::CurbFace` drop-off > curb height exists along the outer sidewalk
+    // edge (z > 70.5 or z < 57.5, well past the carriageway kerb at z = 64 ± 5).
+    for (t, &l) in mesh.layers.iter().enumerate() {
+        if l != Layer::CurbFace {
+            continue;
+        }
+        let pts = [0, 1, 2].map(|k| mesh.positions[mesh.indices[3 * t + k] as usize]);
+        let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+        let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        let y_span = (pts[0][1].max(pts[1][1]).max(pts[2][1]) - pts[0][1].min(pts[1][1]).min(pts[2][1])) as f64;
+        if mx > 20.0 && mx < 108.0 && (mz - 64.0).abs() > 6.5 {
+            assert!(
+                y_span <= w.o.curb_face_height + 0.01,
+                "unexpected vertical CurbFace drop-off ({y_span:.3} m) on open-ground outer sidewalk at ({mx:.1}, {mz:.1})"
+            );
+        }
+    }
+
+    // Verify 2 m ground overlay lattice snaps directly to the apron's outer foot (no lip, no overlap).
+    assert!(
+        !overlay.indices.is_empty(),
+        "expected ground_overlay to draw on sloped park tile"
+    );
+    // Walk outward from sidewalk outer edge across the apron into open ground on the uphill/downhill side:
+    // consecutive 0.25 m samples of `drawn_mesh` top walkable surface must never step vertically
+    // by > 0.15 m (smooth continuous ramp + flush ground handoff!).
+    for &side in &[-1.0_f64, 1.0_f64] {
+        let x = 64.0;
+        let mut prev_y: Option<f64> = None;
+        for step in 0..=40 {
+            let z = 64.0 + side * (6.5 + step as f64 * 0.25);
+            let mut top: Option<f64> = None;
+            for t in 0..drawn.triangles() {
+                if !drawn.layers[t].walkable() {
+                    continue;
+                }
+                if let Some(h) = tri_height(&drawn, t, x, z) {
+                    top = Some(top.map_or(h, |cur| cur.max(h)));
+                }
+            }
+            let y = top.unwrap_or_else(|| w.carpet_y(x, z));
+            if let Some(py) = prev_y {
+                let jump = (y - py).abs();
+                assert!(
+                    jump <= 0.15,
+                    "vertical step/cliff of {jump:.3} m at ({x:.1}, {z:.2}) side={side} (prev={py:.3}, cur={y:.3})"
+                );
+            }
+            prev_y = Some(y);
+        }
+    }
+
+    // Verify ZERO ground_overlay triangle pokes > 1 cm above any road/sidewalk/apron triangle.
+    for t in 0..overlay.triangles() {
+        if overlay.layers[t] != Layer::Ground {
+            continue;
+        }
+        let pts = [0, 1, 2].map(|k| overlay.positions[overlay.indices[3 * t + k] as usize]);
+        for &(wa, wb) in &[(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
+            let wc = 1.0 - wa - wb;
+            let gx = pts[0][0] as f64 * wa + pts[1][0] as f64 * wb + pts[2][0] as f64 * wc;
+            let gy = pts[0][1] as f64 * wa + pts[1][1] as f64 * wb + pts[2][1] as f64 * wc;
+            let gz = pts[0][2] as f64 * wa + pts[1][2] as f64 * wb + pts[2][2] as f64 * wc;
+            for (h, layer) in w.paved_layers(gx, gz) {
+                if matches!(layer, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp) {
+                    assert!(
+                        gy <= h + 0.01,
+                        "ground_overlay triangle {t} pokes above {layer:?} at ({gx:.2}, {gz:.2}): ground={gy:.4} > paved={h:.4}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// 2. Steep hillside drop (> verge_max_drop) and steep uphill cut (> curb_face_height)
+///    preserve crisp `Layer::CurbFace` retaining walls with zero gaps, while building-adjacent
+///    sidewalks keep flush level frontage and foundation closure (`float_gap <= 0`).
+#[test]
+fn building_adjacent_and_steep_sidewalks_keep_flush_frontage_and_retaining_closure() {
+    // Street along z = 64:
+    // - North side (z < 64): building footprint directly adjacent at z = [44, 54.5], x = [36, 60].
+    // - South side (z > 64): open steep cliff dropping 3.5 m (> verge_max_drop = 1.6 m) right outside walk!
+    let seg = make_segment("hill-bldg-rd", vec![[8.0, 64.0], [120.0, 64.0]], 10.0, 3.0);
+    let bldg_ring = vec![[36.0, 44.0], [60.0, 44.0], [60.0, 54.5], [36.0, 54.5]];
+    let w = build_synthetic_world(
+        vec![seg],
+        |_x, z| {
+            if z > 72.5 {
+                // Steep drop-off exceeding `verge_max_drop` on the south side.
+                25.0 - ((z - 72.5) * 1.4).min(5.0)
+            } else {
+                25.0
+            }
+        },
+        vec![bldg_ring.clone()],
+        true,
+        true,
+    );
+
+    let mesh = w.cached_mesh((0, 0));
+
+    // A. Building-adjacent side: must retain flush concrete frontage (`Layer::Sidewalk`), NOT a sinking earth ramp!
+    let front = FrontEdge {
+        start: [36.0, 54.5],
+        u: [1.0, 0.0],
+        n: [0.0, 1.0],
+        length: 24.0,
+    };
+    let floor = w.street_front_floor(&bldg_ring, Some(&front));
+    let fnd = w.foundation(&bldg_ring, floor.y, w.o.archetype_foundation_skirt_m);
+    let g = measure(&w, &bldg_ring, floor.y, fnd.bottom_y, Some(&front), floor.clamped);
+    assert!(
+        g.float_gap <= 1e-4,
+        "building foundation must have zero visible gap under walls: float_gap={:.4}",
+        g.float_gap
+    );
+    // Frontage between building wall (z=54.5) and sidewalk back edge (z~56.0) must be `Layer::Sidewalk`.
+    let frontage_layer = w.paved_layer_at(48.0, 55.2);
+    assert_eq!(
+        frontage_layer,
+        Some(Layer::Sidewalk),
+        "building-adjacent frontage at (48, 55.2) must stay concrete Sidewalk, got {frontage_layer:?}"
+    );
+
+    // B. Steep downhill drop (> verge_max_drop) on south side (z > 71.5): must emit crisp retaining wall
+    //    (`Layer::CurbFace`), NOT an unwalkable steep earth apron!
+    let mut has_retaining_wall = false;
+    for (t, &l) in mesh.layers.iter().enumerate() {
+        let pts = [0, 1, 2].map(|k| mesh.positions[mesh.indices[3 * t + k] as usize]);
+        let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+        let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        if mx > 30.0 && mx < 95.0 && mz > 71.0 {
+            if l == Layer::CurbFace {
+                let y_span = (pts[0][1].max(pts[1][1]).max(pts[2][1]) - pts[0][1].min(pts[1][1]).min(pts[2][1])) as f64;
+                if y_span > w.o.curb_face_height {
+                    has_retaining_wall = true;
+                }
+            }
+            if l == Layer::Verge {
+                let s = tri_slope(&mesh, t);
+                assert!(
+                    s <= w.o.verge_grade_tan + 0.05,
+                    "steep slope verge triangle ({s:.3}) should have been a retaining wall"
+                );
+            }
+        }
+    }
+    assert!(
+        has_retaining_wall,
+        "steep drop (> verge_max_drop) outside sidewalk must emit crisp Layer::CurbFace retaining closure"
+    );
+}
+
+/// 3. Parking lot polygons clip cleanly outside same-level road + sidewalk corridors
+///    (zero overlap / z-fighting), meet the sidewalk's outer back edge smoothly, and
+///    respect vertical level clearance (`level_gap_m`) under grade-separated decks!
+#[test]
+fn lots_clip_outside_same_level_streets_blend_to_sidewalk_and_survive_under_elevated_deck() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let o = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
+    let level_gap = rb.parking_vertical_clearance_accessible().unwrap();
+
+    // Construct a tile mesh containing:
+    // - Ground carriageway at x in [20, 30], z in [10, 90], y = 10.45
+    // - Ground sidewalk   at x in [30, 33], z in [10, 90], y = 10.60
+    // - Elevated viaduct  at x in [45, 55], z in [10, 90], y = 10.45 + level_gap + 3.0 (grade-separated!)
+    let mut base_mesh = TileMesh::default();
+    let road_y = 10.0 + o.road_lift;
+    let walk_y = 10.0 + o.footway_lift;
+    let deck_y = road_y + level_gap + 3.0;
+    push_quad(
+        &mut base_mesh,
+        Layer::Carriageway,
+        [[20.0, road_y, 10.0], [30.0, road_y, 10.0], [30.0, road_y, 90.0], [20.0, road_y, 90.0]],
+    );
+    push_quad(
+        &mut base_mesh,
+        Layer::Sidewalk,
+        [[30.0, walk_y, 10.0], [33.0, walk_y, 10.0], [33.0, walk_y, 90.0], [30.0, walk_y, 90.0]],
+    );
+    push_quad(
+        &mut base_mesh,
+        Layer::Carriageway,
+        [[45.0, deck_y, 10.0], [55.0, deck_y, 10.0], [55.0, deck_y, 90.0], [45.0, deck_y, 90.0]],
+    );
+    let street_tris_before = base_mesh.triangles();
+
+    // Parking lot polygon intentionally overlapping the road & sidewalk (x=25..70, z=20..80)
+    // AND passing underneath the elevated deck (x=45..55)!
+    let ring = vec![[25.0, 20.0], [70.0, 20.0], [70.0, 80.0], [25.0, 80.0]];
+    let stall = Stall {
+        corners: [[26.0, 30.0], [31.0, 30.0], [31.0, 35.0], [26.0, 35.0]],
+        centre: [28.5, 32.5],
+        inward: [1.0, 0.0],
+        kind: StallKind::Regular,
+    };
+    let stall_clear = Stall {
+        corners: [[58.0, 30.0], [63.0, 30.0], [63.0, 35.0], [58.0, 35.0]],
+        centre: [60.5, 32.5],
+        inward: [1.0, 0.0],
+        kind: StallKind::Regular,
+    };
+    let layout = LotLayout {
+        stalls: vec![stall, stall_clear],
+        access_aisles: vec![],
+        angle: 90,
+        hatch_spacing: 0.9,
+        required: None,
+        aisles: vec![],
+    };
+    let set = LotSet::from_lots(vec![Lot::new(
+        "synthetic-overlap-lot".into(),
+        ring,
+        vec![],
+        vec![],
+        layout,
+    )]);
+
+    let carpet_y = 10.0 + o.open_ground_lift;
+    let carpet = |_x: f64, _z: f64| carpet_y;
+
+    let mut blended = base_mesh.clone();
+    set.draw_with_blend(
+        (0, 0),
+        &mut blended,
+        &carpet,
+        8.0,
+        [0.0, 0.0],
+        eo_street::ground::SHOW_M,
+        o.marking_lift,
+        Some(o.line_width_local[0]),
+        true,
+        true,
+        &o,
+    );
+
+    // Check every newly added lot triangle (index >= street_tris_before):
+    assert!(
+        blended.triangles() > street_tris_before,
+        "lot must still emit geometry outside the street corridor"
+    );
+    let mut covered_under_deck = false;
+    let mut met_sidewalk_back_edge = false;
+    for t in street_tris_before..blended.triangles() {
+        let pts = [0, 1, 2].map(|k| blended.positions[blended.indices[3 * t + k] as usize]);
+        let cx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        let cy = (pts[0][1] + pts[1][1] + pts[2][1]) as f64 / 3.0;
+        let cz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+
+        // 1. ZERO lot triangles (paving, oil, or markings) may overlap the same-level
+        //    road [20, 30] or sidewalk [30, 33]!
+        assert!(
+            cx >= 33.0 - 0.01,
+            "lot triangle {t} ({:?}) leaked into street/sidewalk corridor at ({cx:.2}, {cz:.2}) y={cy:.3}",
+            blended.layers[t]
+        );
+        // 2. Check lot survives under elevated deck (x in [45, 55])!
+        if blended.layers[t] == Layer::Carriageway && cx > 46.0 && cx < 54.0 && cz > 30.0 && cz < 70.0 {
+            covered_under_deck = true;
+        }
+        // 3. Check lot vertices right along the sidewalk's back edge (x ~= 33.0) rise smoothly
+        //    to meet `walk_y` without exceeding it by > 1 cm!
+        for p in pts {
+            if (p[0] as f64 - 33.0).abs() < 0.05 && (p[2] as f64) > 25.0 && (p[2] as f64) < 75.0 {
+                assert!(
+                    (p[1] as f64 - walk_y).abs() <= 0.02,
+                    "lot boundary at sidewalk back edge ({:.2}, {:.2}) did not meet walk_y={walk_y:.3}, got {:.3}",
+                    p[0], p[2], p[1]
+                );
+                met_sidewalk_back_edge = true;
+            }
+            if (p[0] as f64) <= 33.05 {
+                assert!(
+                    p[1] as f64 <= walk_y + 0.01,
+                    "lot vertex pokes > 1 cm above sidewalk: {:.3} > {:.3}",
+                    p[1], walk_y
+                );
+            }
+        }
+    }
+    assert!(
+        covered_under_deck,
+        "lot paving underneath elevated grade-separated deck (+{:.1} m > level_gap) must NOT be clipped!",
+        level_gap + 3.0
+    );
+    assert!(
+        met_sidewalk_back_edge,
+        "lot vertices along sidewalk back edge (x=33) must attach cleanly at walk_y"
+    );
+
+    // Toggle OFF via draw_with_blend(..., false, ...) must match legacy `draw` byte-for-byte.
+    let mut legacy_a = base_mesh.clone();
+    set.draw(
+        (0, 0),
+        &mut legacy_a,
+        &carpet,
+        8.0,
+        [0.0, 0.0],
+        eo_street::ground::SHOW_M,
+        o.marking_lift,
+        Some(o.line_width_local[0]),
+        true,
+    );
+    let mut legacy_b = base_mesh;
+    set.draw_with_blend(
+        (0, 0),
+        &mut legacy_b,
+        &carpet,
+        8.0,
+        [0.0, 0.0],
+        eo_street::ground::SHOW_M,
+        o.marking_lift,
+        Some(o.line_width_local[0]),
+        true,
+        false,
+        &o,
+    );
+    assert!(mesh_bytes_equal(&legacy_a, &legacy_b), "toggle OFF must restore exact legacy lot mesh");
+}
+
+/// 4. Toggle OFF (`sidewalk_blend = false`) restores exact previous mesh output
+///    deterministically for both `--streetscape` and legacy `StreetWorld` builds,
+///    and real city tiles with `sidewalk_blend = true` hold 0 fights and 0 verge pokes.
+#[test]
+fn toggle_off_is_byte_identical_and_real_tiles_blend_without_pokes_or_fights() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+    let rings: Vec<Vec<[f64; 2]>> = city
+        .buildings
+        .iter()
+        .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+        .collect();
+
+    // Build two identical worlds with `sidewalk_blend = false` and one with `sidewalk_blend = true`.
+    let build_real = |streetscape: bool, blend: bool| {
+        let mut o = StreetOptions::load().unwrap();
+        o.streetscape = streetscape;
+        o.sidewalk_blend = blend;
+        let lift = o.open_ground_lift;
+        StreetWorld::build(
+            o,
+            StreetCity::load().unwrap(),
+            Terrain { grid: elev.clone(), carpet_lift: lift },
+            BuildingIndex::new(rings.clone()),
+        )
+    };
+
+    let w_off_1 = build_real(true, false);
+    let w_off_2 = build_real(true, false);
+    let w_on = build_real(true, true);
+
+    // Select a deterministic sample of real tiles purely by tile index (zero city-specific coords).
+    let mut keys = w_on.tile_keys();
+    keys.sort_unstable();
+    let sample: Vec<(i32, i32)> = keys.into_iter().step_by(80).take(12).collect();
+    assert!(sample.len() >= 8);
+
+    for &k in &sample {
+        let m1 = w_off_1.drawn_mesh(k);
+        let m2 = w_off_2.drawn_mesh(k);
+        assert!(
+            mesh_bytes_equal(&m1, &m2),
+            "toggle OFF tile {k:?} must be strictly deterministic and byte-identical"
+        );
+
+        let m_on = w_on.cached_mesh(k);
+        let o_on = w_on.ground_overlay(k);
+
+        // Zero verge pokes > 1 cm above paving on `--streetscape` + `--sidewalk-blend`.
+        for t in 0..m_on.triangles() {
+            if m_on.layers[t] != Layer::Verge {
+                continue;
+            }
+            let pts = [0, 1, 2].map(|v| m_on.positions[m_on.indices[3 * t + v] as usize]);
+            for &(wa, wb) in &[(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
+                let wc = 1.0 - wa - wb;
+                let x = pts[0][0] as f64 * wa + pts[1][0] as f64 * wb + pts[2][0] as f64 * wc;
+                let y = pts[0][1] as f64 * wa + pts[1][1] as f64 * wb + pts[2][1] as f64 * wc;
+                let z = pts[0][2] as f64 * wa + pts[1][2] as f64 * wb + pts[2][2] as f64 * wc;
+                for (h, layer) in w_on.paved_layers(x, z) {
+                    if matches!(layer, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp)
+                        && (h - y).abs() < eo_street::ground::CLEAR_M
+                    {
+                        assert!(
+                            y <= h + 0.01,
+                            "tile {k:?} verge pokes above {layer:?} at ({x:.1}, {z:.1}): {y:.3} > {h:.3}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Zero ground_overlay pokes > 1 cm above same-level road/sidewalk paving.
+        for t in 0..o_on.triangles() {
+            if o_on.layers[t] != Layer::Ground {
+                continue;
+            }
+            let pts = [0, 1, 2].map(|v| o_on.positions[o_on.indices[3 * t + v] as usize]);
+            for &(wa, wb) in &[(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
+                let wc = 1.0 - wa - wb;
+                let x = pts[0][0] as f64 * wa + pts[1][0] as f64 * wb + pts[2][0] as f64 * wc;
+                let y = pts[0][1] as f64 * wa + pts[1][1] as f64 * wb + pts[2][1] as f64 * wc;
+                let z = pts[0][2] as f64 * wa + pts[1][2] as f64 * wb + pts[2][2] as f64 * wc;
+                for (h, layer) in w_on.paved_layers(x, z) {
+                    if matches!(layer, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp)
+                        && (h - y).abs() < eo_street::ground::CLEAR_M
+                    {
+                        assert!(
+                            y <= h + 0.01,
+                            "tile {k:?} ground_overlay pokes above {layer:?} at ({x:.1}, {z:.1}): {y:.3} > {h:.3}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 5. Enclosed open park block (4 streets with no buildings) blends smoothly inward on all
+///    4 sides with walkable slopes and flush attachment; uphill cuts > curb height emit crisp
+///    retaining walls; legacy mode (`streetscape = false, sidewalk_blend = true`) eliminates
+///    the 10 cm verge undercut lip and keeps toggle OFF byte-identical.
+#[test]
+fn enclosed_park_block_uphill_cut_and_legacy_mode_blend_cleanly() {
+    // 5a. Enclosed 4-street park block (no buildings) on flat ground: inner sidewalk ring
+    //     must blend smoothly inward with walkable slopes and zero inner CurbFace cliffs.
+    let block_segs = vec![
+        make_segment("b-north", vec![[20.0, 24.0], [108.0, 24.0]], 10.0, 3.0),
+        make_segment("b-south", vec![[20.0, 104.0], [108.0, 104.0]], 10.0, 3.0),
+        make_segment("b-west", vec![[24.0, 20.0], [24.0, 108.0]], 10.0, 3.0),
+        make_segment("b-east", vec![[104.0, 20.0], [104.0, 108.0]], 10.0, 3.0),
+    ];
+    let w_park = build_synthetic_world(block_segs, |_, _| 15.0, vec![], true, true);
+    let m_park = w_park.cached_mesh((0, 0));
+    let mut inner_verges = 0usize;
+    for t in 0..m_park.triangles() {
+        let pts = [0, 1, 2].map(|k| m_park.positions[m_park.indices[3 * t + k] as usize]);
+        let cx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        let cz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+        // Strictly inside the park interior (inside the 4 sidewalk inner edges [32..96]).
+        if cx > 32.0 && cx < 96.0 && cz > 32.0 && cz < 96.0 {
+            if m_park.layers[t] == Layer::Verge {
+                let s = tri_slope(&m_park, t);
+                assert!(
+                    s <= w_park.o.verge_grade_tan + 0.02,
+                    "park interior apron slope {s:.3} > {:.3}",
+                    w_park.o.verge_grade_tan
+                );
+                inner_verges += 1;
+            }
+            if m_park.layers[t] == Layer::CurbFace {
+                let y_span = (pts[0][1].max(pts[1][1]).max(pts[2][1]) - pts[0][1].min(pts[1][1]).min(pts[2][1])) as f64;
+                assert!(
+                    y_span <= w_park.o.curb_face_height + 0.01,
+                    "unexpected vertical CurbFace drop-off ({y_span:.3} m) inside flat park block at ({cx:.1}, {cz:.1})"
+                );
+            }
+        }
+    }
+    assert!(inner_verges >= 8, "enclosed park block must emit inward walkable aprons on all sides");
+
+    // 5b. Steep uphill cut behind a sidewalk (exceeding the cut-slope band so `edge_ground`
+    //     stands > curb_face_height above walk): must emit crisp uphill retaining wall
+    //     (`Layer::CurbFace`) and zero steep uphill verge aprons.
+    let cut_seg = make_segment("cut-rd", vec![[8.0, 64.0], [120.0, 64.0]], 10.0, 3.0);
+    let w_cut = {
+        let mut o = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
+        o.streetscape = true;
+        o.sidewalk_blend = true;
+        let lift = o.open_ground_lift;
+        // High-res (1 m) elevation grid so the sheer cliff starts strictly behind the walk edge
+        // at z = 72.1 while the street and sidewalk (z <= 72.0) stay completely level.
+        let grid = synthetic_elevation_with_cell(1.0, |_x, z| if z > 72.1 { 30.0 } else { 20.0 });
+        StreetWorld::build(
+            o,
+            synthetic_city(vec![cut_seg]),
+            Terrain { grid, carpet_lift: lift },
+            BuildingIndex::new(vec![]),
+        )
+    };
+    let m_cut = w_cut.cached_mesh((0, 0));
+    let mut uphill_wall = false;
+    for t in 0..m_cut.triangles() {
+        let pts = [0, 1, 2].map(|k| m_cut.positions[m_cut.indices[3 * t + k] as usize]);
+        let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+        if m_cut.layers[t] == Layer::Verge && mx > 30.0 && mx < 95.0 && mz > 71.0 {
+            let s = tri_slope(&m_cut, t);
+            assert!(
+                s <= w_cut.o.verge_grade_tan + 0.02,
+                "uphill side must never emit unwalkable steep verge apron (slope {s:.3} > {:.3})",
+                w_cut.o.verge_grade_tan
+            );
+        }
+        if m_cut.layers[t] != Layer::CurbFace {
+            continue;
+        }
+        let y_span = (pts[0][1].max(pts[1][1]).max(pts[2][1]) - pts[0][1].min(pts[1][1]).min(pts[2][1])) as f64;
+        if mx > 30.0 && mx < 95.0 && mz > 71.0 && y_span > w_cut.o.curb_face_height {
+            uphill_wall = true;
+        }
+    }
+    assert!(uphill_wall, "steep uphill cut behind sidewalk must retain crisp Layer::CurbFace wall");
+
+    // 5c. Legacy mode (`streetscape = false`): toggle OFF is byte-identical; toggle ON lifts
+    //     open-ground verge outer feet flush to `drawn_open_ground` (zero 10 cm undercut!).
+    let leg_seg = make_segment("leg-park", vec![[8.0, 64.0], [120.0, 64.0]], 10.0, 3.0);
+    let w_leg_off_1 = build_synthetic_world(vec![leg_seg.clone()], |_, _| 20.0, vec![], false, false);
+    let w_leg_off_2 = build_synthetic_world(vec![leg_seg.clone()], |_, _| 20.0, vec![], false, false);
+    assert!(
+        mesh_bytes_equal(&w_leg_off_1.drawn_mesh((0, 0)), &w_leg_off_2.drawn_mesh((0, 0))),
+        "legacy toggle OFF must be byte-identical"
+    );
+    let w_leg_on = build_synthetic_world(vec![leg_seg], |_, _| 20.0, vec![], false, true);
+    let d_leg_on = w_leg_on.drawn_mesh((0, 0));
+    let mut legacy_feet = 0usize;
+    for t in 0..d_leg_on.triangles() {
+        if d_leg_on.layers[t] != Layer::Verge {
+            continue;
+        }
+        for k in 0..3 {
+            let p = d_leg_on.positions[d_leg_on.indices[3 * t + k] as usize];
+            if (p[2] as f64 - 64.0).abs() > 8.25 && (p[0] as f64) > 20.0 && (p[0] as f64) < 108.0 {
+                let eg = w_leg_on.drawn_open_ground(p[0] as f64, p[2] as f64);
+                assert!(
+                    (p[1] as f64 - eg).abs() <= 0.015,
+                    "legacy open-ground verge outer foot must be flush with edge_ground: {:.4} vs {:.4}",
+                    p[1], eg
+                );
+                legacy_feet += 1;
+            }
+        }
+    }
+    assert!(legacy_feet >= 4, "expected lifted open-ground verge feet in legacy mode");
+}
+
+/// 6. Standards compliance: `standards_check` passes and `level_gap_m()` reads directly from
+///    the active Rulebook (zero hardcoded street dimensions).
+#[test]
+fn standards_and_rulebook_level_gap_are_consistent() {
+    let ca = eo_data::CaStandards::bundled().unwrap();
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut o = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
+    o.sidewalk_blend = true;
+    let checks = eo_street::options::standards_check(&o, &ca).unwrap();
+    for c in &checks {
+        assert!(
+            (c.js - c.rust).abs() < 1e-6,
+            "standards_check failed for {}: js={} rust={} ({})",
+            c.option, c.js, c.rust, c.rule
+        );
+    }
+    assert!(
+        (eo_street::ground::level_gap_m() - rb.parking_vertical_clearance_accessible().unwrap()).abs() < 1e-9,
+        "level_gap_m must match Rulebook parking-vertical-clearance-accessible"
+    );
+    assert!(o.structures_tag().contains("sidewalk-blend-v1"));
+    o.sidewalk_blend = false;
+    assert!(!o.structures_tag().contains("sidewalk-blend-v1"));
+}
+
+/// 7. Synthetic multi-sidewalk urban plaza & building setback: in BOTH default (`streetscape = false`)
+///    and `--streetscape` (`streetscape = true`), open ground between nearby sidewalks and in front
+///    of building setbacks stitches flush to sidewalk elevation with zero ~0.49 m sunken pits,
+///    zero vertical `CurbFace` slab cliffs > curb height, and zero ground-over-paving pokes.
+#[test]
+fn inter_sidewalk_plaza_and_building_setback_stitch_flush_without_cliffs() {
+    // Two parallel streets at z = 44 and z = 84 (half = 5, walk = 3 -> outer sidewalk edges at
+    // z = 52 and z = 76; 24 m apart), plus a third street along x = 44 (outer walk edge at x = 52)
+    // and a building setback at x in [66, 86], z in [56, 70] (forming an inter-sidewalk plaza +
+    // building setback courtyard).
+    let segs = vec![
+        make_segment("plaza-north", vec![[8.0, 44.0], [120.0, 44.0]], 10.0, 3.0),
+        make_segment("plaza-south", vec![[8.0, 84.0], [120.0, 84.0]], 10.0, 3.0),
+        make_segment("plaza-west", vec![[44.0, 8.0], [44.0, 120.0]], 10.0, 3.0),
+    ];
+    let bldg = vec![[66.0, 56.0], [86.0, 56.0], [86.0, 70.0], [66.0, 70.0]];
+
+    for streetscape in [false, true] {
+        let w = build_synthetic_world(segs.clone(), |_, _| 20.0, vec![bldg.clone()], streetscape, true);
+        let d = w.drawn_mesh((0, 0));
+        let ov = w.ground_overlay((0, 0));
+        let expected_walk = 20.0 + w.o.footway_lift;
+
+        // Open plaza points between sidewalks (x=58, z=64) and in front of building setback (x=63, z=63)
+        // must stitch flush near sidewalk elevation (NOT sunken 0.49 m at 20.11 m!).
+        for (px, pz) in [(58.0, 64.0), (63.0, 63.0), (56.0, 56.0), (56.0, 72.0)] {
+            let y = w
+                .paved_at(px, pz)
+                .or_else(|| w.overlay_height(px, pz))
+                .unwrap_or_else(|| w.carpet_y(px, pz));
+            assert!(
+                y >= expected_walk - 0.12,
+                "ss={streetscape} plaza point ({px}, {pz}) sank into pit: y={y:.3} vs expected_walk={expected_walk:.3}"
+            );
+        }
+
+        // Zero vertical CurbFace slab cliffs > curb height facing into the plaza interior.
+        for t in 0..d.triangles() {
+            if d.layers[t] != Layer::CurbFace {
+                continue;
+            }
+            let pts = [0, 1, 2].map(|k| d.positions[d.indices[3 * t + k] as usize]);
+            let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+            let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+            let y_span = (pts[0][1].max(pts[1][1]).max(pts[2][1]) - pts[0][1].min(pts[1][1]).min(pts[2][1])) as f64;
+            if mx > 51.5 && mx < 90.0 && mz > 51.5 && mz < 76.5 {
+                assert!(
+                    y_span <= w.o.curb_face_height + 0.05,
+                    "ss={streetscape} unexpected vertical CurbFace cliff ({y_span:.3} m) in plaza at ({mx:.1}, {mz:.1})"
+                );
+            }
+        }
+
+        // Zero ground_overlay pokes > 1 cm above same-level road/sidewalk paving.
+        for t in 0..ov.triangles() {
+            if ov.layers[t] != Layer::Ground {
+                continue;
+            }
+            let pts = [0, 1, 2].map(|k| ov.positions[ov.indices[3 * t + k] as usize]);
+            let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+            let my = (pts[0][1] + pts[1][1] + pts[2][1]) as f64 / 3.0;
+            let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+            for (h, lay) in w.paved_layers(mx, mz) {
+                if matches!(lay, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp)
+                    && (h - my).abs() < eo_street::ground::level_gap_m()
+                {
+                    assert!(
+                        my <= h + 0.01,
+                        "ss={streetscape} ground_overlay pokes above {lay:?} at ({mx:.1}, {mz:.1}): {my:.3} > {h:.3}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// 8. Real Embarcadero BART Elevator / Market St plaza regression test (both default `eo-street`
+///    and `--streetscape`): eliminates the ~0.49–0.60 m sunken bare-ground pit under the elevator
+///    and between adjacent sidewalks/building setbacks, eliminates tall `CurbFace` slab cliffs,
+///    preserves existing sidewalks, and keeps toggle OFF byte-identical in legacy mode too.
+#[test]
+fn embarcadero_plaza_eliminates_sunken_pit_and_slab_cliffs_in_both_modes() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+    let rings: Vec<Vec<[f64; 2]>> = city
+        .buildings
+        .iter()
+        .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+        .collect();
+    let s = eo_data::groundscale::scale();
+    // OSM Embarcadero BART elevator entrance (node 4343738941) & Market St plaza.
+    let (ex, ez) = (1989.16 * s, -1666.22 * s);
+    let tile = eo_street::tile_key(ex, ez);
+
+    let build = |streetscape: bool, blend: bool| {
+        let mut o = StreetOptions::load().unwrap();
+        o.streetscape = streetscape;
+        o.sidewalk_blend = blend;
+        let lift = o.open_ground_lift;
+        StreetWorld::build(
+            o,
+            StreetCity::load().unwrap(),
+            Terrain { grid: elev.clone(), carpet_lift: lift },
+            BuildingIndex::new(rings.clone()),
+        )
+    };
+
+    // Legacy toggle OFF determinism & byte-identity on real city tile.
+    let w_leg_off_a = build(false, false);
+    let w_leg_off_b = build(false, false);
+    assert!(
+        mesh_bytes_equal(&w_leg_off_a.drawn_mesh(tile), &w_leg_off_b.drawn_mesh(tile)),
+        "legacy toggle OFF must be strictly deterministic on real Embarcadero tile {tile:?}"
+    );
+
+    for streetscape in [false, true] {
+        let w = build(streetscape, true);
+        let d = w.drawn_mesh(tile);
+        let ov = w.ground_overlay(tile);
+
+        // Existing Market St sidewalk just south of the elevator must remain intact.
+        let sw_pt = (ex, ez + 5.0 * s);
+        assert!(
+            w.paved_layers(sw_pt.0, sw_pt.1).iter().any(|&(_, l)| l == Layer::Sidewalk),
+            "ss={streetscape} Market St sidewalk south of elevator must be preserved"
+        );
+
+        // Open plaza points right around the elevator and between surrounding sidewalks / setback
+        // must be stitched flush near sidewalk datum (`g + footway_lift`), NOT in a 0.49 m pit!
+        for (label, dx, dz) in [("elev", 0.0, 0.0), ("N5", 0.0, -5.0), ("W5", -5.0, 0.0), ("NW8", -6.0, -6.0)] {
+            let (px, pz) = (ex + dx * s, ez + dz * s);
+            let walk_ref = w.ground(px, pz) + w.o.footway_lift;
+            let got = w
+                .paved_at(px, pz)
+                .or_else(|| w.overlay_height(px, pz))
+                .unwrap_or_else(|| w.carpet_y(px, pz));
+            assert!(
+                got >= walk_ref - 0.15,
+                "ss={streetscape} Embarcadero plaza probe {label} ({px:.1}, {pz:.1}) sank below sidewalk datum: got={got:.3} vs walk_ref={walk_ref:.3}"
+            );
+        }
+
+        // Zero tall vertical CurbFace slab cliffs (> curb_face_height + 0.15 m, previously 25 walls
+        // up to 1.20 m tall in default mode!) within 25 m of the elevator.
+        for t in 0..d.triangles() {
+            if d.layers[t] != Layer::CurbFace {
+                continue;
+            }
+            let pts = [0, 1, 2].map(|k| d.positions[d.indices[3 * t + k] as usize]);
+            let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+            let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+            let y_span = (pts[0][1].max(pts[1][1]).max(pts[2][1]) - pts[0][1].min(pts[1][1]).min(pts[2][1])) as f64;
+            if (mx - ex).hypot(mz - ez) <= 25.0 * s {
+                assert!(
+                    y_span <= w.o.curb_face_height + 0.15,
+                    "ss={streetscape} tall vertical CurbFace cliff ({y_span:.3} m) near Embarcadero elevator at ({mx:.1}, {mz:.1})"
+                );
+            }
+        }
+
+        // Zero ground_overlay pokes > 1 cm above same-level road/sidewalk paving within 30 m.
+        for t in 0..ov.triangles() {
+            if ov.layers[t] != Layer::Ground {
+                continue;
+            }
+            let pts = [0, 1, 2].map(|k| ov.positions[ov.indices[3 * t + k] as usize]);
+            let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+            let my = (pts[0][1] + pts[1][1] + pts[2][1]) as f64 / 3.0;
+            let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+            if (mx - ex).hypot(mz - ez) > 30.0 * s {
+                continue;
+            }
+            for (h, lay) in w.paved_layers(mx, mz) {
+                if matches!(lay, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp)
+                    && (h - my).abs() < eo_street::ground::level_gap_m()
+                {
+                    assert!(
+                        my <= h + 0.01,
+                        "ss={streetscape} ground_overlay pokes above {lay:?} at ({mx:.1}, {mz:.1}): {my:.3} > {h:.3}"
+                    );
+                }
+            }
+        }
+    }
+}

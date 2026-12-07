@@ -193,6 +193,11 @@ pub struct StreetOptions {
     /// renderer's footway terms only: no vertex moves (the collision world and
     /// the kit's floors are unchanged). Off, the default: as before.
     pub market_brick: bool,
+    /// (`--sidewalk-blend` / `--no-sidewalk-blend`) Automatic walkable
+    /// sidewalk-to-ground blending, flush 2 m ground-overlay attachment, and
+    /// overlap-free lot/frontage corridor clipping. Off by default so turning
+    /// it off restores exact previous mesh output byte-for-byte.
+    pub sidewalk_blend: bool,
 }
 
 /// `--market-brick` for every street world this process builds (as `set_tapers`).
@@ -215,6 +220,17 @@ pub fn set_streetscape(on: bool) {
 
 pub fn streetscape() -> bool {
     STREETSCAPE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--sidewalk-blend` / `--no-sidewalk-blend` for every street world this process builds (default: false).
+static SIDEWALK_BLEND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_sidewalk_blend(on: bool) {
+    SIDEWALK_BLEND.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn sidewalk_blend() -> bool {
+    SIDEWALK_BLEND.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--survey-parking` for every street world this process builds (as `set_tapers`).
@@ -330,12 +346,24 @@ impl StreetOptions {
                 options.surveyed_junction = Some(std::sync::Arc::new(survey));
             }
         }
-        // Honor explicit CLI kill switches `--streetscape` / `--no-streetscape` (last flag wins).
+        if let Ok(v) = std::env::var("EO_SIDEWALK_BLEND") {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "on" | "yes" => options.sidewalk_blend = true,
+                "0" | "false" | "off" | "no" => options.sidewalk_blend = false,
+                _ => {}
+            }
+        }
+        // Honor explicit CLI kill switches `--streetscape` / `--no-streetscape`
+        // and `--sidewalk-blend` / `--no-sidewalk-blend` (last flag wins).
         for arg in std::env::args_os() {
             if arg == "--streetscape" {
                 options.streetscape = true;
             } else if arg == "--no-streetscape" {
                 options.streetscape = false;
+            } else if arg == "--sidewalk-blend" {
+                options.sidewalk_blend = true;
+            } else if arg == "--no-sidewalk-blend" {
+                options.sidewalk_blend = false;
             }
         }
         Ok(options)
@@ -470,6 +498,7 @@ impl StreetOptions {
             kerb_stalls: kerb_stalls(),
             streetscape: streetscape(),
             market_brick: market_brick(),
+            sidewalk_blend: sidewalk_blend(),
         })
     }
 
@@ -507,6 +536,7 @@ impl StreetOptions {
             (self.lot_surface && self.lot_oil, "lot-oil-v1"),
             (self.kerb_stalls, "kerb-stalls-v1"),
             (self.streetscape, "streetscape-v1"),
+            (self.sidewalk_blend, "sidewalk-blend-v1"),
         ] {
             if on {
                 tag.push_str(if tag.is_empty() { "street:" } else { ":" });
