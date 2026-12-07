@@ -265,7 +265,7 @@ fn vs(
     }
 // sf:UV0_MAPS+
     // (`--uv0-maps`, `--supermarket`, `--park-aaa-assets`) a hand-built model's or landmark hero's UV0-mapped material: the colour bytes are its UV0, the tint white.
-    if ((kind == 4u || kind == 9u || kind == 10u) && (materials[out.material].flags & F_UV0_MAPS) != 0u) {
+    if (CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && (kind == 4u || kind == 9u || kind == 10u) && (materials[out.material].flags & F_UV0_MAPS) != 0u) {
         out.ft = unpack2x16float(pack4x8unorm(color));
         out.color = vec3<f32>(1.0);
         out.aux.x = 255.0;
@@ -275,18 +275,20 @@ fn vs(
     // (`--subway-art`, eo-app station.rs) the station's Cycles light pass (ST_BAKED_W = 24),
     // moving interior escalator steps (ST_ESC_W = 26), or packed 12-bit UV0 + 8-bit baked luma
     // for high-res station signs & ad lightboxes (ST_SIGN_W = 25).
-    let st_w = normal.w * 127.0;
-    if (kind == 4u && (abs(st_w - ST_BAKED_W) < 0.5 || abs(st_w - ST_ESC_W) < 0.5)) {
-        let e = min(color.rgb, vec3<f32>(0.998));
-        out.color = e * e / (vec3<f32>(1.0) - e * e);
-    } else if (kind == 4u && abs(st_w - ST_SIGN_W) < 0.5) {
-        let cb = vec4<u32>(round(color * 255.0));
-        let u12 = cb.r | ((cb.b & 15u) << 8u);
-        let v12 = cb.g | ((cb.b >> 4u) << 8u);
-        out.ft = vec2<f32>(f32(u12), f32(v12)) / 4095.0;
-        let el = min(color.a, 0.998);
-        let ll = el * el / (1.0 - el * el);
-        out.color = vec3<f32>(ll);
+    if (CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_SPECIAL) {
+        let st_w = normal.w * 127.0;
+        if (kind == 4u && (abs(st_w - ST_BAKED_W) < 0.5 || abs(st_w - ST_ESC_W) < 0.5)) {
+            let e = min(color.rgb, vec3<f32>(0.998));
+            out.color = e * e / (vec3<f32>(1.0) - e * e);
+        } else if (kind == 4u && abs(st_w - ST_SIGN_W) < 0.5) {
+            let cb = vec4<u32>(round(color * 255.0));
+            let u12 = cb.r | ((cb.b & 15u) << 8u);
+            let v12 = cb.g | ((cb.b >> 4u) << 8u);
+            out.ft = vec2<f32>(f32(u12), f32(v12)) / 4095.0;
+            let el = min(color.a, 0.998);
+            let ll = el * el / (1.0 - el * el);
+            out.color = vec3<f32>(ll);
+        }
     }
 // sf:end
     if (kind == 5u) {
@@ -1850,12 +1852,18 @@ const ST_SIGN_PLAQUE: u32 = 3u;
 const ST_ENV_SHARE: f32 = 0.35;
 
 fn st_baked(in: VOut) -> bool {
+    if (CITY_CLASS != CITY_ALL && CITY_CLASS != CITY_SPECIAL) {
+        return false;
+    }
     let w = in.aux.y * 127.0;
     return (objects[in.object].kind & 255u) == 4u
         && (abs(w - ST_BAKED_W) < 0.5 || abs(w - ST_ESC_W) < 0.5);
 }
 
 fn st_is_sign(in: VOut) -> bool {
+    if (CITY_CLASS != CITY_ALL && CITY_CLASS != CITY_SPECIAL) {
+        return false;
+    }
     return (objects[in.object].kind & 255u) == 4u && abs(in.aux.y * 127.0 - ST_SIGN_W) < 0.5;
 }
 
@@ -2550,13 +2558,13 @@ fn shade(in: VOut) -> vec4<f32> {
     s.alpha = m.base.a;
     s.env = -1;
     // a kit vertex carries raw bytes (see vs): the paint decodes here.
-    let kit_object = (objects[in.object].kind & 255u) == 5u;
+    let kit_object = (CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_GENERAL) && (objects[in.object].kind & 255u) == 5u;
     // (the house builder's finishes: a model vertex's normal w over 0.49 comes from it alone, SF_HOUSE)
     let house_finish = SF_HOUSE && (objects[in.object].kind & 255u) == 4u && in.aux.y > 0.49;
     let interior_transfer = house_finish && in.aux.y > 64.5 / 127.0;
     var vcol = select(in.color, vec3<f32>(1.0), house_finish);
 // sf:STATION+
-    if (st_baked(in) || st_is_sign(in)) {
+    if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_SPECIAL) && (st_baked(in) || st_is_sign(in))) {
         vcol = vec3<f32>(1.0); // (`--subway-art`) the colour is the station's light or packed UV0, not a tint
     }
 // sf:end
@@ -2615,7 +2623,7 @@ fn shade(in: VOut) -> vec4<f32> {
         }
     }
     // the terrain's ground scans around its tone (not the beach sand: below), before the wet margin.
-    let cc0_terrain = (m.flags & F_VERTEX_COLOUR) != 0u && (objects[in.object].kind & 255u) == 1u;
+    let cc0_terrain = CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && (m.flags & F_VERTEX_COLOUR) != 0u && (objects[in.object].kind & 255u) == 1u;
     let cc0_sand = cc0_terrain && (m.flags & LM_F_WET_GROUND) != 0u && in.aux.x < 253.5;
     // the terrain surface pass's ground (its vertices' alpha GG3_MATERIAL_ALPHA): cc0.wgsl gg3_terrain
     let gg3_ground = GG3_MATERIALS && cc0_terrain && abs(in.aux.x - GG3_MATERIAL_ALPHA) < 0.5;
@@ -2710,7 +2718,9 @@ fn shade(in: VOut) -> vec4<f32> {
         s.albedo = marin_image(wide, LM_MARIN_FINE, 0.5, p, dpx.xz, dpy.xz);
     }
     var lm_road_or_marking = false;
-    if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_LANDMARK) && lm_kind(m.flags) != 0u) { // (the landmark class's own pipeline, or the one pipeline)
+    var lm_is_marking = false;
+    let lm_is_surf = lm_kind(m.flags) != 0u;
+    if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_LANDMARK) && lm_is_surf) { // (the landmark class's own pipeline, or the one pipeline)
         let gate_deck = LM_GG_APPROACH && lm_kind(m.flags) == 2u && lm_is_gg(in.world);
         if (gate_deck && n.y > 0.8 && distance(in.color, LM_GG_PAVEMENT) < 0.0001) {
             lm_road_or_marking = true;
@@ -2738,9 +2748,6 @@ fn shade(in: VOut) -> vec4<f32> {
             s.n = normalize(n + vec3<f32>(scan.tn.x, 0., scan.tn.y) * ST_ASPHALT_NORMAL);
             s.metal = 0.;
             s.env = ENV_ASPHALT;
-            if (CC0_WORLD_DECALS) {
-                cc0_world_decals(&s, in.world, n, dpx, dpy);
-            }
             if (LM_GG_SURFACES) {
                 // An exposed, drained epoxy-asphalt course. Its thin film coats
                 // the scanned aggregate. Viewing angle changes Fresnel in the
@@ -2766,9 +2773,6 @@ fn shade(in: VOut) -> vec4<f32> {
             // Caltrans identifies the wearing course on both western decks as
             // polyester concrete. Only the exposed road receives rainfall.
             bridge_polyester_concrete(&s, in.world.xz, dpx.xz, dpy.xz, n);
-            if (CC0_WORLD_DECALS) {
-                cc0_world_decals(&s, in.world, n, dpx, dpy);
-            }
             let c = dot(in.world.xz - LM_BAY_ORIGIN, LM_BAY_AXIS);
             if (in.world.y > lm_bay_deck_top(c) - 0.5 * LM_BAY_DECK[6]) {
                 sky_wet_street(&s, in.world, n, -1., false);
@@ -2781,6 +2785,7 @@ fn shade(in: VOut) -> vec4<f32> {
                 && (!lm_is_gg(in.world) || distance(in.color, LM_GG_PAVEMENT) > 0.0001)
                 && in.aux.y >= 31.5/127. && in.aux.y <= 52.5/127.) {
             lm_road_or_marking = true;
+            lm_is_marking = true;
             // Authored white and yellow marking quads share the streets' scan
             // of worn marking paint. The offset keeps unmarked vertices at zero.
             let across = clamp((in.aux.y * 127. - 32.) / 20., 0., 1.);
@@ -2957,7 +2962,7 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:UV0_MAPS-
     }
 // sf:UV0_MAPS+
-    } else if ((m.flags & F_UV0_MAPS) != 0u && m.layer >= 0) {
+    } else if (CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && (m.flags & F_UV0_MAPS) != 0u && m.layer >= 0) {
         // (`--supermarket`, `--park-aaa-assets`) direct UV0-mapped PBR maps (512 x 512: albedo sRGB, normal tangent-space +Y, ORM).
 // sf:UV0_MAPS&!TAAU+
         let alb = textureSampleGrad(kit_albedo, kit_sampler, in.ft, m.layer, scan_dx, scan_dy);
@@ -3901,7 +3906,7 @@ fn shade(in: VOut) -> vec4<f32> {
         // and the player's body on a deck: its contact occlusion (landmarks_deck.wgsl).
         // (`SF_LANDMARK_ACCESS`: compiled out with `--no-landmark-access`.)
         let lm_kind = objects[in.object].kind & 255u;
-        if (SF_LANDMARK_ACCESS && (lm_kind == 9u || lm_kind == 10u)) {
+        if (SF_LANDMARK_ACCESS && CITY_CLASS != CITY_SPECIAL && (lm_kind == 9u || lm_kind == 10u)) {
             if (in.aux.x < 254.5) {
                 s.ao = s.ao * (in.aux.x / 254.0);
             }
@@ -4079,17 +4084,20 @@ fn shade(in: VOut) -> vec4<f32> {
             }
         }
 
-        if (CC0_WORLD_DECALS && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
-            cc0_world_decals(&s, in.world, n, dpx, dpy);
+// sf:WORLD_DECALS_LANDMARK+
+        if (CC0_WORLD_DECALS && !lm_is_marking && (CITY_CLASS == CITY_LANDMARK || lm_is_surf) && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
+            cc0_landmark_decals(&s, in.world, n, dpx, dpy);
         }
+// sf:end
 
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
         var st_unified = false;
+        var st_decal_ok = false;
 // sf:STATION+
-        if (st_is_sign(in)) {
+        if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_SPECIAL) && st_is_sign(in)) {
             return st_sign_light(s, m, in.material, v, n, in.world, in.color, in.ft, scan_dx, scan_dy);
         }
-        if (st_baked(in)) {
+        if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_SPECIAL) && st_baked(in)) {
             var st_s = s;
             let st_has_tex = st_tex(in.material).layer >= 0 && cc0_on(CC0_RUN_ON);
             let st_scuff = st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's 4K CC0 textures
@@ -4100,9 +4108,6 @@ fn shade(in: VOut) -> vec4<f32> {
                 esc_step_finish(&st_s, in.world, st_s.n, dpx, dpy);
             }
 // sf:STATION+
-            if (CC0_WORLD_DECALS && !st_is_esc && st_s.alpha > 0.95 && (m.flags & F_GLASS) == 0u) {
-                cc0_world_decals(&st_s, in.world, n, dpx, dpy);
-            }
             if (!iv_enabled()) {
                 return st_baked_light(st_s, m, v, n, in.world, in.color, dpx, dpy, st_scuff, st_is_esc, st_has_tex); // legacy `--no-interior-volumes` kill-switch
             }
@@ -4166,6 +4171,17 @@ fn shade(in: VOut) -> vec4<f32> {
             s = st_s;
             n_light = n;
             st_unified = true;
+            st_decal_ok = !st_is_esc && s.alpha > 0.95 && (m.flags & F_GLASS) == 0u;
+        }
+// sf:end
+// sf:WORLD_DECALS_STATION+
+        if (CC0_WORLD_DECALS && st_decal_ok) {
+            cc0_station_decals(&s, in.world, n, dpx, dpy);
+        }
+// sf:end
+// sf:WORLD_DECALS_PLAZA+
+        if (CC0_WORLD_DECALS && !st_unified && !lm_is_surf && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
+            cc0_plaza_decals(&s, in.world, n, dpx, dpy);
         }
 // sf:end
         if (!st_unified && sx_in_bore(in.object)) {

@@ -54,6 +54,11 @@ pub const F_ALPHA_MASK: u32 = 1 << 20;
 /// Playable house material routed to `CITY_SPECIAL` (`cull.wgsl::city_class`) so
 /// `CITY_GENERAL` can compile out `SF_HOUSE` and `HOUSE_VARYINGS` for all other buildings.
 pub const F_HOUSE_SPECIAL: u32 = 1 << 24;
+/// Opaque subway-station material routed to `CITY_SPECIAL` (`cull.wgsl::city_class`) so
+/// `CITY_GENERAL` can compile out the station's multi-material texture/sign shader while
+/// keeping `F_UV0_MAPS` and city buildings/landmarks inside Apple AGX's compiler budget.
+/// Reuses bit 24 (`CC_F_HOUSE_MASK` is inspected solely by `cull.wgsl::city_class`).
+pub const F_STATION_SPECIAL: u32 = F_HOUSE_SPECIAL;
 
 /// One material (64 bytes, std430).
 #[repr(C)]

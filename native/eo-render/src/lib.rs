@@ -682,7 +682,7 @@ struct ClassPipelines {
     general: wgpu::RenderPipeline,
     street: wgpu::RenderPipeline,
     landmark: wgpu::RenderPipeline,
-    /// Optional 4th class (`CITY_SPECIAL`) compiled only when house / structures / tunnels / seabed are active.
+    /// Optional 4th class (`CITY_SPECIAL`) compiled only when house / structures / tunnels / seabed / station are active.
     special: Option<wgpu::RenderPipeline>,
 }
 
@@ -1240,12 +1240,12 @@ impl Renderer {
         // lists only, not with the bounded draws' guards (they bound three
         // lists). Kept active when `rt_live` is true via `class_rt_pipelines`.
         let classes = ctx.compaction() && !ctx.bounded_draws && CityClasses::wanted();
-        let special_active = classes && (rt_features.house || rt_features.structures || rt_features.tunnels || rt_features.seabed);
+        let special_active = classes && (rt_features.house || rt_features.structures || rt_features.tunnels || rt_features.seabed || rt_features.station);
         // Opaque list at [0, n), transparent list at [n, 2n); the
         // late opaque list at [2n, 3n) (compacted lists only); with the
         // classes split, the street's early and late lists at [3n, 4n) and
         // [4n, 5n), the landmarks' at [5n, 6n) and [6n, 7n), and optional
-        // special (structures/tunnels/seabed/house) at [7n, 8n) and [8n, 9n).
+        // special (structures/tunnels/seabed/house/station) at [7n, 8n) and [8n, 9n).
         let lists = if special_active { 9 } else if classes { 7 } else if ctx.compaction() { 3 } else { 2 };
         let draw_bytes = (object_count.max(1) as u64) * lists * DRAW_ARGS_BYTES;
         let draw_buf = buffer("indirect-draws", draw_bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST); // COPY_DST: the count emulation and the bounded lists zero it
@@ -1395,9 +1395,9 @@ impl Renderer {
             },
             count: None,
         };
-        // (`--supermarket`, `--park-aaa-assets`) the vertex stage reads a model's material for its UV0 maps (draw.wgsl `vs`).
+        // (`--uv0-maps`, `--supermarket`, `--park-aaa-assets`) the vertex stage reads a model's/hero's material for its UV0 maps (draw.wgsl `vs`).
         let sf = look::shader_features();
-        let materials_vis = if sf.supermarket || sf.park_aaa { vf } else { fs };
+        let materials_vis = if sf.supermarket || sf.park_aaa || sf.uv0_maps { vf } else { fs };
         let mut draw_entries = vec![
                 buf_entry(0, vf, wgpu::BufferBindingType::Uniform),
                 buf_entry(1, vf, storage(true)),

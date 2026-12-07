@@ -1464,9 +1464,14 @@ pub fn city_shader_source() -> String {
 /// the sun's shadow is the far map's alone (`ShadowLevels::Far`). Omits house
 /// and streetscape varyings and folds out close-up-only flags unreachable past
 /// the far-layer threshold.
+const WD_STATION: u32 = 1;
+const WD_PLAZA: u32 = 2;
+const WD_LANDMARK: u32 = 4;
+const WD_ALL: u32 = WD_STATION | WD_PLAZA | WD_LANDMARK;
+
 pub fn city_shader_source_far() -> String {
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Plane, ShadowLevels::Far, true, false, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Plane, ShadowLevels::Far, true, false, false, false, 0),
         &[
             "SF_HOUSE",
             "SF_STRUCTURES",
@@ -1521,7 +1526,7 @@ pub fn city_shader_source_far() -> String {
 /// house, vehicle, structure and seabed features wires never reach.
 pub fn city_shader_source_wire() -> String {
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false, 0),
         &[
             "SF_HOUSE",
             "SF_STRUCTURES",
@@ -2556,11 +2561,11 @@ fn night_gain(on: bool, f: &LookFrame) -> f32 {
 /// at the edge of what Apple's compiler takes (the props' cut-out) compiles as
 /// before, and with a bit in it holds its code alone, not the code it replaces.
 pub fn sf_select(src: &str) -> String {
-    sf_select_full(src, true, true, true, true, false)
+    sf_select_full(src, true, true, true, true, false, WD_ALL)
 }
 
 fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> String {
-    sf_select_full(src, weather_fx_floor, aaa_buildings, true, weather_fx_floor, false)
+    sf_select_full(src, weather_fx_floor, aaa_buildings, true, weather_fx_floor, false, if weather_fx_floor { WD_ALL } else { 0 })
 }
 
 fn sf_select_full(
@@ -2570,6 +2575,7 @@ fn sf_select_full(
     park_aaa_mask: bool,
     interior_volumes: bool,
     tag_iv_for_props: bool,
+    world_decals_mask: u32,
 ) -> String {
     let f = shader_features();
     let on = |name: &str, iv_on: bool| match name {
@@ -2683,6 +2689,12 @@ fn sf_select_full(
         "INTERIOR_VOLUMES" => f.interior_volumes_active() && iv_on,
         "INTERIOR_VOLUMES_AGENTS" => f.interior_volumes,
         "INTERIOR_VOLUMES_ALL" => f.interior_volumes_active(),
+        // (`--world-decals`, `--no-world-decals`) Class-specialized Y-banded world PBR weathering decals:
+        // 100% stripped when `--no-world-decals` is active and out of `CITY_STREET`,
+        // `draw-blend`, `draw-probe`, `draw-wire`, `hlod-draw`, `props`, and `agents`.
+        "WORLD_DECALS_STATION" => crate::cc0_decals::world_decals_enabled() && weather_fx_floor && (world_decals_mask & WD_STATION) != 0 && f.station,
+        "WORLD_DECALS_PLAZA" => crate::cc0_decals::world_decals_enabled() && weather_fx_floor && (world_decals_mask & WD_PLAZA) != 0,
+        "WORLD_DECALS_LANDMARK" => crate::cc0_decals::world_decals_enabled() && weather_fx_floor && (world_decals_mask & WD_LANDMARK) != 0,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -2966,7 +2978,14 @@ pub fn city_shader_source_class(class: u32) -> String {
         _ => f.street & STREETSCAPE_LOOK != 0,
     };
     let park_aaa_mask = class == CITY_GENERAL || class == 0;
-    let src = city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, house_v, streetscape_v, park_aaa_mask);
+    let wd_mask = match class {
+        CITY_GENERAL => WD_PLAZA,
+        CITY_LANDMARK => WD_LANDMARK,
+        CITY_SPECIAL => WD_STATION,
+        CITY_STREET => 0,
+        _ => WD_ALL,
+    };
+    let src = city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, house_v, streetscape_v, park_aaa_mask, wd_mask);
     debug_assert_eq!(src.matches(CITY_CLASS_ALL_WGSL).count(), 1);
     let s = src.replacen(CITY_CLASS_ALL_WGSL, &format!("const CITY_CLASS: u32 = {class}u; // (look.rs city_shader_source_class)\n"), 1);
     match class {
@@ -3116,11 +3135,11 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "LK_STREAKS",
             ],
         ),
-        CITY_SPECIAL => fold_const_false(
-            s,
-            &[
+        CITY_SPECIAL => {
+            let mut flags = vec![
                 // `CITY_SPECIAL` draws grade-separated concrete, non-street tunnel bore parts,
-                // underwater seabed habitats, and the playable Beaver House; never kit/street/landmark/far-box.
+                // underwater seabed habitats, the playable Beaver House, and opaque Embarcadero
+                // Station geometry (`F_STATION_SPECIAL`); never kit/street/landmark/far-box.
                 "SF_STREET_PBR",
                 "SF_STREET_WEAR",
                 "SF_STREET_GLARE",
@@ -3146,7 +3165,6 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_FAR_FACADE",
                 "SF_FAR_FACADES",
                 "SF_FAR_RELIEF",
-                "SF_LANDMARK_ACCESS",
                 "SF_AAA_CLOUD_REFL",
                 "SF_AAA_BOUNCE",
                 "SF_AAA_DETAIL",
@@ -3168,8 +3186,13 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "LK_INTERIOR_PBR",
                 "LK_COAT",
                 "LK_STREAKS",
-            ],
-        ),
+            ];
+            // Embarcadero Station uses `deck_player_occlusion` (`SF_LANDMARK_ACCESS`) on floors/stairs.
+            if !f.station {
+                flags.push("SF_LANDMARK_ACCESS");
+            }
+            fold_const_false(s, &flags)
+        }
         _ => s,
     }
 }
@@ -3181,7 +3204,7 @@ pub fn city_shader_source_class(class: u32) -> String {
 pub fn city_shader_source_blend() -> String {
     let f = shader_features();
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, f.house, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, f.house, false, false, 0),
         &[
             "SF_STREET_PBR",
             "SF_STREET_WEAR",
@@ -3234,7 +3257,7 @@ pub fn city_shader_source_probe() -> String {
     // Omit `PARK_AAA` (`discard`) from 128 px cubemap probe faces so the combined `CITY_ALL`
     // probe shader stays well under Apple AGX's Metal compiler IR limit while keeping `UV0_MAPS`.
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false, 0),
         &[
             // Strictly dead when `frame.copy_step.z > 0.5` or skipped by `probe_cull.wgsl`:
             "SF_SOFT_SHADOWS",
@@ -3718,10 +3741,11 @@ pub fn props_city_base_source() -> String {
 pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool) -> String {
     let f = shader_features();
     let streetscape_on = single_probe && shadow != ShadowLevels::Far && (f.street & STREETSCAPE_LOOK != 0);
-    city_shader_source_variant_ex(ambient, shadow, single_probe, f.house && single_probe && shadow != ShadowLevels::Far, streetscape_on, true)
+    let wd_mask = if single_probe && shadow != ShadowLevels::Far { WD_ALL } else { 0 };
+    city_shader_source_variant_ex(ambient, shadow, single_probe, f.house && single_probe && shadow != ShadowLevels::Far, streetscape_on, true, wd_mask)
 }
 
-fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_varyings: bool, park_aaa_mask: bool) -> String {
+fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_varyings: bool, park_aaa_mask: bool, world_decals_mask: u32) -> String {
     // The far layer (`ShadowLevels::Far`: hlod-draw, hlod-trees, hlod-lights) lies past
     // street-level puddle/rain-ring range and stands at Apple's shader compiler's limit.
     // `single_probe` is true for city & far-layer building shaders and false for props/agents,
@@ -3736,6 +3760,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
         park_aaa_mask,
         interior_volumes,
         !single_probe && interior_volumes,
+        world_decals_mask,
     ); // the natural-detail, weather-fx and building blocks (`// sf:`) of the features compiled in
     if ambient == crate::ambient::ShaderLevels::Plane {
         // (`--occluder-light`) the plane-only pipelines (the far layer, the props) keep the
