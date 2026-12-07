@@ -206,8 +206,7 @@ impl StreetscapeWorld {
     ) -> Result<Self> {
         let coverage = source.coverage_summary();
         let (patched_src_owned, switchback_way_ids) = if opts.switchback_streets {
-            let (s, ids) = switchback::prepare_switchback_source(source, terrain, rb)?;
-            (Some(s), ids)
+            switchback::prepare_switchback_source(source, terrain, rb)?
         } else {
             (None, std::collections::HashSet::new())
         };
@@ -222,7 +221,7 @@ impl StreetscapeWorld {
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
         heights::apply_heights_to_contract(&network, &sections, &junctions, &heights, &mut contract, &mut handoff);
-        let switchbacks = if opts.switchback_streets {
+        let switchbacks = if opts.switchback_streets && !switchback_way_ids.is_empty() {
             switchback::build_switchback_layout(
                 &network,
                 &sections,

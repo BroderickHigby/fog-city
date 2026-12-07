@@ -16,6 +16,7 @@ use eo_streetscape::paving_material::{PavingMaterial, unpack_material_id};
 use eo_streetscape::validate::validate_world;
 use eo_streetscape::SurfaceKind;
 use std::sync::Arc;
+use std::time::Instant;
 
 #[test]
 fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
@@ -60,9 +61,16 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
 
     // 1. Lombard St: tiles (-1, -21) and (0, -21) straddling x = 0.0!
     for key in [(-1, -21), (0, -21)] {
+        let t0 = Instant::now();
         let sw = w_on
             .streetscape_tile(key)
             .unwrap_or_else(|| panic!("expected StreetscapeWorld on Lombard tile {key:?}"));
+        let cook_ms = t0.elapsed().as_secs_f64() * 1e3;
+        println!("Lombard tile {:?} streetscape_tile cook = {:.1} ms", key, cook_ms);
+        assert!(
+            cook_ms < 1000.0,
+            "Lombard tile {key:?} cook took {cook_ms:.1} ms (>= 1000 ms budget)"
+        );
         let val = validate_world(&sw);
         assert!(
             val.is_zero_error(),
@@ -168,9 +176,16 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
 
     // 2. Vermont St: tiles (10, 16) and (10, 17) straddling z = 2176.0!
     for key in [(10, 16), (10, 17)] {
+        let t0 = Instant::now();
         let sw = w_on
             .streetscape_tile(key)
             .unwrap_or_else(|| panic!("expected StreetscapeWorld on Vermont tile {key:?}"));
+        let cook_ms = t0.elapsed().as_secs_f64() * 1e3;
+        println!("Vermont tile {:?} streetscape_tile cook = {:.1} ms", key, cook_ms);
+        assert!(
+            cook_ms < 1000.0,
+            "Vermont tile {key:?} cook took {cook_ms:.1} ms (>= 1000 ms budget)"
+        );
         let val = validate_world(&sw);
         assert!(
             val.is_zero_error(),
@@ -280,7 +295,8 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
         );
     }
 
-    // 5. Kill switch OFF (`switchback_streets = false`) preserves exact previous state (0 switchbacks, 0 terrace marks).
+    // 5. Kill switch OFF (`switchback_streets = false`) preserves exact previous state (0 switchbacks, 0 terrace marks)
+    //    and non-switchback dense urban tiles pay near-zero overhead when `switchback_streets = true`.
     let w_off = StreetWorld::build(
         o_off,
         StreetCity::load().unwrap(),
@@ -293,5 +309,47 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
     assert!(
         drawn_off.colors.iter().all(|&c| (c >> 24) != TERRACE_GROUND_MARK),
         "switchback_streets=false must emit 0 TERRACE_GROUND_MARK vertices"
+    );
+
+    // Measure 8 diverse dense non-switchback SF tiles (Financial District, SoMa, Mission,
+    // Marina, Pacific Heights, Sunset, Castro, North Beach) ON vs OFF.
+    let normal_tiles = [
+        (8, -10),
+        (5, -4),
+        (2, 12),
+        (-12, -20),
+        (-6, -15),
+        (-28, 8),
+        (-10, 11),
+        (3, -20),
+    ];
+    let t_off0 = Instant::now();
+    for &k in &normal_tiles {
+        let _ = w_off.streetscape_tile(k);
+    }
+    let off_ms = t_off0.elapsed().as_secs_f64() * 1e3;
+
+    let t_on0 = Instant::now();
+    for &k in &normal_tiles {
+        if let Some(sw) = w_on.streetscape_tile(k) {
+            assert!(
+                sw.switchbacks.is_empty(),
+                "normal SF tile {k:?} must detect 0 switchbacks"
+            );
+        }
+    }
+    let on_ms = t_on0.elapsed().as_secs_f64() * 1e3;
+    let delta_per_tile_ms = (on_ms - off_ms) / normal_tiles.len() as f64;
+    println!(
+        "Non-switchback 8-tile bench: OFF={:.1} ms ({:.1} ms/tile), ON={:.1} ms ({:.1} ms/tile), delta={:+.2} ms/tile",
+        off_ms,
+        off_ms / normal_tiles.len() as f64,
+        on_ms,
+        on_ms / normal_tiles.len() as f64,
+        delta_per_tile_ms
+    );
+    assert!(
+        on_ms <= off_ms * 1.25 + 40.0,
+        "non-switchback tiles must have near-zero switchback overhead (ON={on_ms:.1} ms vs OFF={off_ms:.1} ms)"
     );
 }
