@@ -1273,6 +1273,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_render::shade_fix::SWITCHES.contains(&s) => {} // read by its crate (`--shade-fix`: the traced sun shadow only darkens)
             s if eo_render::lawn_blades::sward::LAWN_MIX_SWITCHES.contains(&s) => {} // read by its crate (`--lawn-mix`; play look sets it via PlayGlobals)
             s if eo_render::lawn_blades::sward::LAWN_KINDS_SWITCHES.contains(&s) => {} // read by its crate (`--lawn-kinds`; play look sets it via PlayGlobals)
+            s if eo_render::lawn_blades::sward::LAWN_PHOTOREAL_SWITCHES.contains(&s) => {} // read by its crate (`--lawn-photoreal`; play look sets it via PlayGlobals)
+            s if eo_render::props_lib2::FOLIAGE_PHOTOREAL_SWITCHES.contains(&s) => {} // read by its crate (`--foliage-photoreal`; play look sets it via PlayGlobals)
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             s if eo_landmarks::suspension::AGING_SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's aging)
             // (`--rt-contact`; off by default, in no tier nor the play look) traced contact grounding.
@@ -1478,9 +1480,11 @@ Display, world, capture, streaming & hardware:\n\
     eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows);
     // (`--shade-fix`, off by default) before any pipeline or the traced prop library is made.
     eo_render::shade_fix::set_from_args(raw);
-    // (`--lawn-mix`, `--lawn-kinds`; off by default on medium, enabled by `--play-look` via PlayGlobals)
+    // (`--lawn-mix`, `--lawn-kinds`, `--lawn-photoreal`, `--foliage-photoreal`; off by default on medium, enabled by `--play-look` via PlayGlobals)
     eo_render::lawn_blades::sward::set_lawn_mix_from_args(raw);
     eo_render::lawn_blades::sward::set_lawn_kinds_from_args(raw);
+    eo_render::lawn_blades::sward::set_lawn_photoreal_from_args(raw);
+    eo_render::props_lib2::set_foliage_photoreal(eo_render::props_lib2::foliage_photoreal_in_args(raw));
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
     eo_render::hybrid_rooms::set_enabled(a.look.hybrid_rooms);
     // (`--light-balance`) indirect light of the right amount and kind; off by default

@@ -116,6 +116,8 @@ pub struct PlayGlobals {
     mown_grass: Option<bool>,
     lawn_mix: Option<bool>,
     lawn_kinds: Option<bool>,
+    lawn_photoreal: Option<bool>,
+    foliage_photoreal: Option<bool>,
     car_density: Option<bool>,
     car_panels: Option<bool>,
     traffic_street_plan: Option<bool>,
@@ -168,6 +170,8 @@ impl PlayGlobals {
         if let Some(v) = self.mown_grass { eo_landmarks::ground_cover::set_mown_grass(v); }
         if let Some(v) = self.lawn_mix { eo_render::lawn_blades::sward::set_lawn_mix(v); }
         if let Some(v) = self.lawn_kinds { eo_render::lawn_blades::sward::set_lawn_kinds(v); }
+        if let Some(v) = self.lawn_photoreal { eo_render::lawn_blades::sward::set_lawn_photoreal(v); }
+        if let Some(v) = self.foliage_photoreal { eo_render::props_lib2::set_foliage_photoreal(v); }
         if let Some(v) = self.car_density { crate::agents::set_car_density(v); }
         if let Some(v) = self.car_panels { eo_render::agents::set_car_panels(v); }
         if let Some(v) = self.traffic_street_plan { crate::agents::set_traffic_street_plan(v); }
@@ -201,6 +205,8 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         let settings_apply = !opts.bench && !raw.iter().any(|a| a == "--no-settings-apply");
         eo_render::lawn_blades::sward::set_lawn_mix_from_args(&raw);
         eo_render::lawn_blades::sward::set_lawn_kinds_from_args(&raw);
+        eo_render::lawn_blades::sward::set_lawn_photoreal_from_args(&raw);
+        eo_render::props_lib2::set_foliage_photoreal(eo_render::props_lib2::foliage_photoreal_in_args(&raw));
         globals.apply();
         if settings_apply {
             if let Some(p) = eo_ui::settings::default_path() {
@@ -851,6 +857,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-lawn-mix" => g.lawn_mix = Some(false),
             "--lawn-kinds" => g.lawn_kinds = Some(true),
             "--no-lawn-kinds" => g.lawn_kinds = Some(false),
+            "--lawn-photoreal" => g.lawn_photoreal = Some(true),
+            "--no-lawn-photoreal" => g.lawn_photoreal = Some(false),
+            "--foliage-photoreal" => g.foliage_photoreal = Some(true),
+            "--no-foliage-photoreal" => g.foliage_photoreal = Some(false),
             "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
             "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
             "--lawn-tone" => a.look.nature |= eo_render::look::NATURE_LAWN_TONE,
@@ -1277,9 +1287,11 @@ fn play_look_defaults_with(
     g.palm_detail = Some(nat & eo_render::look::NATURE_PALM != 0);
     // (`--mown-grass`) OSM's mown grass planted and toned as lawn, not as wild grassland
     g.mown_grass = Some(query("--mown-grass", "--no-mown-grass", None));
-    // (`--lawn-mix`, `--lawn-kinds`) Stage 4-5 warm SF lawn palette/mix and blade botanical kinds
+    // (`--lawn-mix`, `--lawn-kinds`, `--lawn-photoreal`, `--foliage-photoreal`) warm SF lawn palette/mix, blade kinds, photoreal turf and foliage
     g.lawn_mix = Some(query("--lawn-mix", "--no-lawn-mix", None));
     g.lawn_kinds = Some(query("--lawn-kinds", "--no-lawn-kinds", None));
+    g.lawn_photoreal = Some(query("--lawn-photoreal", "--no-lawn-photoreal", None));
+    g.foliage_photoreal = Some(query("--foliage-photoreal", "--no-foliage-photoreal", None));
     // V8. The street's ground plants (eo-props `ground_plants`; the owner's word of 2026-11-29:
     // default in the game): every part on, each `--no-<part>` turning its part off and
     // `--no-ground-plants` all of them.

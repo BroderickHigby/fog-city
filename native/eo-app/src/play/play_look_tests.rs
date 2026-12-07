@@ -315,16 +315,24 @@ fn play_look_draws_the_sky_tracks_features() {
             && asked.look.sky.cloud_fringe,
         "asked for without the play look"
     );
-    // Stage 4-5 lawn switches: on in play look, each `--no-` disables its own, off on plain medium
+    // Stage 4-5 lawn & foliage switches: on in play look, each `--no-` disables its own, off on plain medium
     let (_, g_on) = play(&[]);
     assert_eq!(g_on.lawn_mix, Some(true));
     assert_eq!(g_on.lawn_kinds, Some(true));
+    assert_eq!(g_on.lawn_photoreal, Some(true));
+    assert_eq!(g_on.foliage_photoreal, Some(true));
     let (_, g_no_mix) = play(&["--no-lawn-mix"]);
     assert_eq!(g_no_mix.lawn_mix, Some(false));
     assert_eq!(g_no_mix.lawn_kinds, Some(true));
     let (_, g_no_kinds) = play(&["--no-lawn-kinds"]);
     assert_eq!(g_no_kinds.lawn_mix, Some(true));
     assert_eq!(g_no_kinds.lawn_kinds, Some(false));
+    let (_, g_no_lawn_pr) = play(&["--no-lawn-photoreal"]);
+    assert_eq!(g_no_lawn_pr.lawn_photoreal, Some(false));
+    assert_eq!(g_no_lawn_pr.foliage_photoreal, Some(true));
+    let (_, g_no_foliage_pr) = play(&["--no-foliage-photoreal"]);
+    assert_eq!(g_no_foliage_pr.lawn_photoreal, Some(true));
+    assert_eq!(g_no_foliage_pr.foliage_photoreal, Some(false));
     assert!(plain.play_globals.is_none());
 }
 

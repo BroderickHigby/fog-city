@@ -788,6 +788,8 @@ impl Flags {
                 "--no-cloud-fringe" => args.look.sky.cloud_fringe = false,
                 "--lawn-mix" | "--no-lawn-mix" => {}
                 "--lawn-kinds" | "--no-lawn-kinds" => {}
+                "--lawn-photoreal" | "--no-lawn-photoreal" => {}
+                "--foliage-photoreal" | "--no-foliage-photoreal" => {}
                 "--volumetric-clouds" => args.look.sky.volumetric_clouds = true,
                 "--no-volumetric-clouds" => args.look.sky.volumetric_clouds = false,
                 "--weather-fx" => args.look.sky.weather_fx = true,
