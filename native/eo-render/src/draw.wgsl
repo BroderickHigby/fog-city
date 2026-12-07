@@ -4348,7 +4348,8 @@ fn shade(in: VOut) -> vec4<f32> {
                     let foot_polish = st_lane * smoothstep(0.28, 0.72, st_sm);
                     let is_conc_granite = st_on_conc && st_v_rel > 7.95 && st_s.albedo.r < 0.36;
                     let is_conc_marble = st_on_conc && st_v_rel <= 8.05 && st_s.albedo.r > 0.42;
-                    var fl_col = st_s.albedo * (1.0 - 0.08 * st_lane * st_sc) * (1.0 - 0.11 * heel_scuff);
+                    let fl_wear_k = select(1.0, 0.45, is_conc_marble);
+                    var fl_col = st_s.albedo * (1.0 - 0.08 * fl_wear_k * st_lane * st_sc) * (1.0 - 0.11 * fl_wear_k * heel_scuff);
                     var gran_r = 0.0;
                     if (is_conc_granite) {
                         // Refined dusty rose-taupe Carnelian granite mineral balance (`corridor.jpg` R/B ~ 1.37)
@@ -4356,9 +4357,12 @@ fn shade(in: VOut) -> vec4<f32> {
                         let gran = st_carnelian_grain(vec2<f32>(st_along, st_across), st_fw);
                         fl_col = fl_col * vec3<f32>(1.03, 1.00, 0.99) * gran.rgb;
                         gran_r = gran.w;
+                    } else if (is_conc_marble) {
+                        // Crisp cool-white Vermont marble paid-hall floor (`corridor.jpg` left, R/B ~ 0.96).
+                        fl_col = fl_col * vec3<f32>(0.985, 1.00, 1.025);
                     }
                     fl_col = fl_col * (1.0 + 0.055 * scr_1 - 0.060 * scratch_m) * (1.0 - select(0.20, 0.06, st_on_conc) * j_grime);
-                    fl_col = fl_col * mix(1.0, select(0.74, 0.85, st_on_conc), damp_w);
+                    fl_col = fl_col * mix(1.0, select(0.74, select(0.85, 0.93, is_conc_marble), st_on_conc), damp_w);
                     st_s.albedo = max(fl_col, vec3<f32>(0.03));
                     var fl_r = clamp(
                         st_s.rough
@@ -4434,7 +4438,26 @@ fn shade(in: VOut) -> vec4<f32> {
                     0.74 + 0.26 * smoothstep(0.0, 0.24, max(2.70 - st_dy_lvl, 0.0)),
                     st_on_conc && st_v_rel > 7.40 && st_v_rel < 8.62 && st_dy_lvl > 2.30 && st_dy_lvl <= 2.72
                 );
-                st_s.ao = st_s.ao * c_tight * c_soft * c_ceil * pier_top_ao;
+                let is_conc_vert_granite = st_on_conc && st_s.metal < 0.20 && st_s.albedo.r > 0.08 && st_s.albedo.r < 0.35 && st_s.albedo.r > st_s.albedo.b * 1.06;
+                // Physically motivated parabolic-louver shielding cutoff near the 3.55 m corridor ceiling:
+                // keeps the 1.10 x 0.85 m granite fascia beam deeply sculpted dark umber (`Y ~ 45..60`,
+                // `corridor.jpg`) and smoothly rolls the upper outer granite wall (`> 2.45 m`) into the
+                // dark 6 cm ceiling shadow reveal without periodic overhead light scallops.
+                var c_louver_cut = 1.0;
+                var louver_rough_add = 0.0;
+                if (is_conc_vert_granite) {
+                    if (st_v_rel > 7.35 && st_v_rel < 8.70) {
+                        let beam_band = smoothstep(2.62, 2.78, st_dy_lvl) * (1.0 - smoothstep(3.56, 3.66, st_dy_lvl));
+                        let beam_top = smoothstep(2.70, 3.52, st_dy_lvl);
+                        c_louver_cut = mix(1.0, mix(0.34, 0.22, beam_top), beam_band);
+                        louver_rough_add = 0.08 * beam_band;
+                    } else if (st_v_rel > 12.60) {
+                        let wall_top = smoothstep(2.45, 3.48, st_dy_lvl) * (1.0 - smoothstep(3.56, 3.66, st_dy_lvl));
+                        c_louver_cut = mix(1.0, 0.34, wall_top * wall_top);
+                        louver_rough_add = 0.12 * wall_top;
+                    }
+                }
+                st_s.ao = st_s.ao * c_tight * c_soft * c_ceil * pier_top_ao * c_louver_cut;
                 if (st_s.metal < 0.20) {
                     if (st_dy_lvl < 0.44) {
                         let base_m = 1.0 - smoothstep(0.0, 0.40, st_dy_lvl);
@@ -4444,7 +4467,7 @@ fn shade(in: VOut) -> vec4<f32> {
                     }
                     // Refined deep umber-rose Carnelian granite tone + multi-scale crystalline mineral speckle
                     // on concourse walls, 1.10 m structural piers & 0.85 m fascia beams (`corridor.jpg`).
-                    if (st_on_conc && st_s.albedo.r > 0.08 && st_s.albedo.r < 0.35 && st_s.albedo.r > st_s.albedo.b * 1.06) {
+                    if (is_conc_vert_granite) {
                         let gran_p = select(
                             vec2<f32>(st_along, in.world.y),
                             vec2<f32>(st_across, in.world.y),
@@ -4452,7 +4475,7 @@ fn shade(in: VOut) -> vec4<f32> {
                         );
                         let gran = st_carnelian_grain(gran_p, st_fw);
                         st_s.albedo = max(st_s.albedo * vec3<f32>(1.03, 1.00, 0.98) * gran.rgb, vec3<f32>(0.025));
-                        st_s.rough = clamp(st_s.rough - 0.04 + gran.w, 0.24, 0.44);
+                        st_s.rough = clamp(st_s.rough - 0.04 + gran.w + louver_rough_add, 0.24, 0.48);
                     }
                     // Subtle waist/hand-height human rub patina (0.85..1.38 m) on granite & concrete columns/walls.
                     let hand_band = smoothstep(0.75, 1.05, st_dy_lvl) * (1.0 - smoothstep(1.18, 1.48, st_dy_lvl));
@@ -4520,22 +4543,22 @@ fn shade(in: VOut) -> vec4<f32> {
                 // dropping cleanly to dark silver shadow against the granite beam (8.55) & outer wall (13.44).
                 let edge_in = smoothstep(8.62, 9.35, st_v_ceil);
                 let edge_out = 1.0 - smoothstep(12.50, 13.34, st_v_ceil);
-                let tube_a = exp(-pow((st_v_ceil - 10.15) / 0.72, 2.0));
-                let tube_b = exp(-pow((st_v_ceil - 11.75) / 0.78, 2.0));
-                let strip_v = clamp(0.42 + 0.62 * max(tube_a, tube_b) + 0.16 * min(tube_a, tube_b), 0.0, 1.12);
-                let bay_u = 0.68 + 0.32 * pow(0.5 + 0.5 * cos(st_along * (6.2831853 / 4.8)), 1.25);
+                let tube_a = exp(-pow((st_v_ceil - 10.15) / 0.66, 2.0));
+                let tube_b = exp(-pow((st_v_ceil - 11.75) / 0.72, 2.0));
+                let strip_v = clamp(0.24 + 0.84 * max(tube_a, tube_b) + 0.14 * min(tube_a, tube_b), 0.0, 1.18);
+                let bay_u = 0.86 + 0.14 * pow(0.5 + 0.5 * cos(st_along * (6.2831853 / 4.8)), 1.25);
                 let plenum = edge_in * edge_out * strip_v * bay_u;
                 // Energy-conserving parabolic louver transmission: dark specular pewter ribs framing bright
-                // warm-neutral silver-white fluorescent open cells (`corridor.jpg` upper-right).
-                let view_up = pow(clamp(abs(v.y), 0.16, 1.0), 0.36);
-                let trans_u = mix(0.76, 1.0 - 0.82 * rib_u, keep_u);
-                let trans_v = mix(0.76, 1.0 - 0.82 * rib_v, keep_v);
-                let open_cell = trans_u * trans_v * (1.0 - 0.32 * seam);
-                let louver_glow = (0.075 + 1.55 * plenum * view_up) * open_cell;
+                // glistening warm-neutral silver-white fluorescent open cells (`corridor.jpg` upper-right).
+                let view_up = pow(clamp(abs(v.y), 0.16, 1.0), 0.34);
+                let trans_u = mix(0.74, 1.0 - 0.88 * rib_u, keep_u);
+                let trans_v = mix(0.74, 1.0 - 0.88 * rib_v, keep_v);
+                let open_cell = trans_u * trans_v * (1.0 - 0.36 * seam);
+                let louver_glow = (0.065 + 2.28 * plenum * view_up) * open_cell;
                 m.emissive = vec4<f32>(vec3<f32>(1.00, 0.99, 0.96) * louver_glow, m.emissive.w);
                 let rib_vis = max(rib, seam * 0.75);
-                st_s.albedo = mix(vec3<f32>(0.36, 0.37, 0.39), vec3<f32>(0.76, 0.77, 0.78), rib_vis);
-                st_s.rough = clamp(mix(0.30, 0.14, rib_vis), 0.12, 0.38);
+                st_s.albedo = mix(vec3<f32>(0.52, 0.53, 0.55), vec3<f32>(0.22, 0.23, 0.25), rib_vis);
+                st_s.rough = clamp(mix(0.28, 0.13, rib_vis), 0.11, 0.36);
             } else if (st_max_e > 0.001) {
                 var st_emit = select(
                     m.emissive.rgb,
@@ -4564,7 +4587,7 @@ fn shade(in: VOut) -> vec4<f32> {
                     let pale_surf = smoothstep(0.38, 0.55, st_s.albedo.r);
                     let is_conc_ceil_white = in_marble_hall * pale_surf * smoothstep(-0.08, 0.52, -n.y);
                     let base_k = mix(0.068, 0.210, is_conc_ceil_white);
-                    let floor_k = select(base_k, mix(0.095, 0.155, in_marble_hall), n.y > 0.72);
+                    let floor_k = select(base_k, mix(0.095, 0.310, in_marble_hall), n.y > 0.72);
                     let corr_tint = mix(vec3<f32>(1.02, 0.99, 0.96), vec3<f32>(0.95, 0.99, 1.04), in_marble_hall);
                     iv_baked_irr = in.color * corr_tint * (floor_k * LK_PI * contrast_k);
                 } else {
