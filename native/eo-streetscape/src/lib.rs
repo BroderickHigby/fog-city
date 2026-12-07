@@ -23,6 +23,7 @@ pub mod ingest;
 pub mod junction;
 pub mod mesh;
 pub mod network;
+pub mod paving_material;
 pub mod report;
 pub mod section;
 pub mod structures_handoff;
