@@ -1169,6 +1169,50 @@
       "quote": "8%以下",
       "applicability": "binding national",
       "confidence": "primary-source-checked"
+    },
+    {
+      "id": "paving-palette-default",
+      "topic": "street and sidewalk paving",
+      "value": {
+        "carriagewayHighway": "asphalt_fresh",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_pavers",
+        "sidewalkAlley": "asphalt_worn",
+        "sidewalkPark": "gravel",
+        "plaza": "concrete_pavers",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "unit": null,
+      "metricValue": {
+        "carriagewayHighway": "asphalt_fresh",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_pavers",
+        "sidewalkAlley": "asphalt_worn",
+        "sidewalkPark": "gravel",
+        "plaza": "concrete_pavers",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "condition": "Tokyo Metropolitan Government standard sidewalk and carriageway paving palette: permeable interlocking concrete block pavers (60-80 mm) and 30 cm flat concrete slabs on urban commercial and residential sidewalks, open-graded asphalt on carriageways and kerb-free narrow residential lanes, precast concrete boundary curbs (歩車道境界ブロック), and flush barrier-free transitions on shared community streets.",
+      "source": "Tokyo Metropolitan Government Bureau of Construction Sidewalk Pavement Structure Standards (東京都建設局 歩道舗装構造基準) & MLIT Technical Standards for Pavement Structure (国土交通省 舗装の構造に関する技術基準)",
+      "section": "Sidewalk Pavement Structure (インターロッキングブロック舗装・コンクリート平板舗装・歩車道境界ブロック)",
+      "url": "https://www.kensetsu.metro.tokyo.lg.jp/",
+      "quote": "透水性インターロッキングブロック舗装・歩車道境界ブロック標準構造",
+      "applicability": "local agency standard",
+      "confidence": "primary-source-checked"
     }
   ]
 }

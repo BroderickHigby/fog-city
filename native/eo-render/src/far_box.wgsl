@@ -640,7 +640,21 @@ fn fb_apply(s: ptr<function, Surface>, in: VOut, n: vec3<f32>, v: vec3<f32>, dpx
         let batch_fb = (st_noise(wp_fb * 1.35 + vec2<f32>(4.1, 7.9)) - 0.5) * 0.16;
         aaa_bldg_on = true;
         aaa_glass_cov = aaa_cov;
+// sf:AAA_BUILDINGS&!FAR_FILTER+
         aaa_glass_rough = mix(0.018, 0.044, a);
+// sf:AAA_BUILDINGS&FAR_FILTER+
+        // (`--far-filter`) the pane-by-pane tilt the fade takes away (`pj_fb`, and a curtain
+        // wall's `ph` above: uniform over their widths, variance width^2 / 12 a slope axis)
+        // comes back as roughness once the panes are under a pixel, so the face reflects as its
+        // many panes do, not as one mirror: the slope variance of the GGX lobe (alpha = rough^2,
+        // look_light.wgsl `lk_ggx`) plus the lost one, alpha'^2 = alpha^2 + (s_x^2 + s_y^2)
+        // (Toksvig 2005; Kaplanyan et al. 2016). A near pane (a = 0) keeps its own roughness.
+        let curtain_fb = sys == FB_SYS_CURTAIN_FLUSH || sys == FB_SYS_CURTAIN_MULLION;
+        let tilt_var_fb = (0.044 * 0.044 + 0.044 * 0.044) / 12.0 + select(0.0, (0.035 * 0.035 + 0.03 * 0.03) / 12.0, curtain_fb);
+        let r0_fb = mix(0.018, 0.044, a);
+        let a2_fb = r0_fb * r0_fb * r0_fb * r0_fb + tilt_var_fb * (1.0 - (1.0 - a) * (1.0 - a));
+        aaa_glass_rough = sqrt(sqrt(a2_fb));
+// sf:AAA_BUILDINGS+
         aaa_glass_f0 = clamp(aaa_f0 * (1.0 + batch_fb), vec3<f32>(0.09), vec3<f32>(0.46));
         aaa_glass_n = gn_fb;
         aaa_glass_room = aaa_body * mix(1.0, occ, 0.45) * select(0.75, 0.28, is_curt);

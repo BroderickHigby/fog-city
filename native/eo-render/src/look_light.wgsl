@@ -27,6 +27,8 @@ const ENV_LOCAL_PROBE: i32 = 5;
 // The water pass accounts for air-interface reflection on submerged terrain.
 const ENV_SUBMERGED: i32 = 6;
 const ENV_PARK_LAKE: i32 = 8;
+// Conservatory interior lily pools & basins (unified AAA water: SSR/RT reflections over vault fallback).
+const ENV_INDOOR_WATER: i32 = 9;
 // The house's waxed boards, reflecting their surveyed room (draw.wgsl `floor_reflected_room`).
 const ENV_INTERIOR_FLOOR: i32 = 7;
 // GLAZING_PROBE_ROUGHNESS_FLOOR (src/render/materials/glazing-environment.js:
@@ -77,9 +79,67 @@ fn lk_far_street_light(world: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let uv = (world.xz - vec2<f32>(LK_LAMP_MAP_ORIGIN_M)) / (LK_LAMP_MAP_TEXEL_M * LK_LAMP_MAP_SIZE);
-    let lux = textureSampleLevel(lk_lamp_map, lk_ao_samp, uv, 0.0).r;
+    var lux = textureSampleLevel(lk_lamp_map, lk_ao_samp, uv, 0.0).r;
+// sf:NIGHT_LIGHT+
+    if (SF_NIGHT_LIGHT) {
+        // (`--night-light`) the map read through a cubic B-spline (Sigg & Hadwiger 2005: four
+        // bilinear taps), a bell as wide as a pool's shoulder, in place of the bilinear tent
+        // whose 8 m texels drew each far pool as a flat-topped diamond and a street of them
+        // as one slab; each pool's peak over the street's mean restored (`lk_nl_far_pools`),
+        // so far streets read as chains of pools.
+        lux = lk_nl_far_pools(world.xz);
+    }
+// sf:end
     return skyu.spare.rgb * (lux * w / LK_PI);
 }
+// sf:NIGHT_LIGHT+
+/// (`--night-light`) The pools' contrast against the street's mean two texels each way:
+/// the cobra heads' pools stand ~1.6-2.5 x a lit street's mean (RP-8's 3:1 average to
+/// minimum); the batwing the map is baked with (sky.rs `bake_lamp_map`) flattens them to
+/// ~1.2 x. INFERRED: a power of 1.6 about the local mean.
+const LK_NL_FAR_CONTRAST: f32 = 0.6;
+
+/// (`--night-light`) The lamp map's lux at `p` (m, x and z) through a cubic B-spline.
+fn lk_nl_bspline(p: vec2<f32>) -> f32 {
+    let t = (p - vec2<f32>(LK_LAMP_MAP_ORIGIN_M)) / LK_LAMP_MAP_TEXEL_M - 0.5;
+    let i = floor(t);
+    let f = t - i;
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let h0 = (i + 0.5 + w1 / g0 - 1.0) / LK_LAMP_MAP_SIZE;
+    let h1 = (i + 0.5 + w3 / g1 + 1.0) / LK_LAMP_MAP_SIZE;
+    let a = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h0.x, h0.y), 0.0).r;
+    let b = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h1.x, h0.y), 0.0).r;
+    let c = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h0.x, h1.y), 0.0).r;
+    let d = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h1.x, h1.y), 0.0).r;
+    return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
+}
+
+/// (`--night-light`) The far street's lux at `p`: the B-spline's, its contrast about the
+/// street's local mean raised by `LK_NL_FAR_CONTRAST` (a pool's centre gains, the gap between
+/// poles loses), held to 0.25-2.5 x that mean so a lone lamp's rim does not ring.
+fn lk_nl_far_pools(p: vec2<f32>) -> f32 {
+    let e = lk_nl_bspline(p);
+    let s = 2.0 * LK_LAMP_MAP_TEXEL_M;
+    let o = vec2<f32>(LK_LAMP_MAP_ORIGIN_M);
+    let k = 1.0 / (LK_LAMP_MAP_TEXEL_M * LK_LAMP_MAP_SIZE);
+    let m = 0.25 * (textureSampleLevel(lk_lamp_map, lk_ao_samp, (p + vec2<f32>(s, 0.0) - o) * k, 0.0).r
+        + textureSampleLevel(lk_lamp_map, lk_ao_samp, (p - vec2<f32>(s, 0.0) - o) * k, 0.0).r
+        + textureSampleLevel(lk_lamp_map, lk_ao_samp, (p + vec2<f32>(0.0, s) - o) * k, 0.0).r
+        + textureSampleLevel(lk_lamp_map, lk_ao_samp, (p - vec2<f32>(0.0, s) - o) * k, 0.0).r);
+    let mean = 0.5 * (e + m);
+    if (mean <= 1e-4) {
+        return e;
+    }
+    return mean * clamp(pow(max(e, 0.0) / mean, 1.0 + LK_NL_FAR_CONTRAST), 0.25, 2.5);
+}
+// sf:end
 
 // the physical daylight's weight in this frame (eo-look `phys`; 0 with the rig's light,
 // and compiled out with `--no-phys-sky` at start: look.rs `ShaderFeatures::phys_sky`)
@@ -95,7 +155,21 @@ fn lk_phys() -> f32 {
 // and the sky's light (the ground's radiance), blended over the horizon's few degrees.
 fn lk_phys_sky(r: vec3<f32>) -> vec3<f32> {
     let up = normalize(vec3<f32>(r.x, max(r.y, 0.0), r.z) + vec3<f32>(0.0, 1e-4, 0.0));
-    let sky = at_spectral(textureSampleLevel(lk_atmo_view, lk_ao_samp, at_view_uv(up, skyu.atmo.xyz), 0.0).rgb * skyu.atmo4.rgb, 1.0);
+    var sky = at_spectral(textureSampleLevel(lk_atmo_view, lk_ao_samp, at_view_uv(up, skyu.atmo.xyz), 0.0).rgb * skyu.atmo4.rgb, 1.0);
+// sf:WEATHER_FX_FLOOR+
+    if (SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && skyu.atmo.y > -0.02) {
+        let cs = max(dot(up, skyu.atmo.xyz), 0.0);
+        let cs2 = cs * cs;
+        let cs4 = cs2 * cs2;
+        let cs16 = cs4 * cs4 * cs4 * cs4;
+        let beam = clamp(skyu.beam.x, 0.0, 1.0) * smoothstep(-0.02, 0.08, skyu.atmo.y);
+        let low_s = smoothstep(0.45, 0.06, look.sun.y) * smoothstep(-0.01, 0.05, look.sun.y);
+        let mie_c = mix(vec3<f32>(1.04, 0.99, 0.92), vec3<f32>(1.20, 0.92, 0.62), low_s);
+        let aureole = (cs4 * cs * 0.06 + cs16 * 0.12) * beam;
+        let hz_mie = exp(-max(up.y, 0.0) * 7.5) * cs2 * (0.024 + 0.045 * low_s) * beam;
+        sky = sky + look.key.xyz * mie_c * ((aureole + hz_mie) * 0.032);
+    }
+// sf:end
     let below = lk_sh(r) / LK_PI;
     return mix(below, sky, smoothstep(-0.03, 0.02, r.y));
 }
@@ -358,7 +432,11 @@ fn lk_shadow_ex(world: vec3<f32>, ng: vec3<f32>, soft: bool) -> f32 {
     var vis = 0.0;
     // (the agents' module, LK_SUN_PRE, keeps the penumbra's branch uniform: with the
     // resolve test in it Apple's compiler aborted their opaque pipeline again, r2i2)
-    if (soft && SF_SOFT_SHADOWS && LK_SHADOW_SOFT && look.cascade_bias[0].w > 0.0 && !probe && (LK_SUN_PRE || lk_soft_resolves(c, vd))) {
+    // When `SF_RT_SHADOWS` is compiled on, hardware RT shadows replace primary opaque
+    // sun visibility in `rt_composite` while CSM only supplies lacy tree foliage (`fol_w`)
+    // and distant blockers (> 85 m), where the fast 3x3 hardware PCF tent (`lk_cascade`)
+    // matches visually and eliminates 28-tap PCSS register pressure from the RT opaque shader.
+    if (soft && SF_SOFT_SHADOWS && LK_SHADOW_SOFT && !SF_RT_SHADOWS && look.cascade_bias[0].w > 0.0 && !probe && (LK_SUN_PRE || lk_soft_resolves(c, vd))) {
         vis = lk_cascades_soft(c, world, ng, vd); // (`--soft-shadows`) the penumbra, one cascade a pixel
     } else {
         vis = lk_cascade(c, world, ng, probe);
@@ -455,6 +533,8 @@ var<private> lm_glaze: f32;
 // the share of a landmark wall's pixel its own relief shades from the key
 // light (landmarks_surface.wgsl `lm_authored4`: fins, sunshades and reveals).
 var<private> lm_unlit: f32;
+// Analytic glasshouse vault reflection fallback set by `lm_conservatory_water` (`ENV_INDOOR_WATER`).
+var<private> lm_water_env: vec3<f32>;
 
 // (`--people-shading`, agents_draw.wgsl `pp_person`) what `look_light` found:
 // the key's visibility (shadow x clouds x contact; 0 where it did not look)
@@ -464,6 +544,10 @@ var<private> lm_unlit: f32;
 var<private> lk_key_vis: f32;
 var<private> lk_fog_out: f32;
 var<private> lk_vis_wrap: f32;
+// (`--stable-car-shadows`, agents_draw.wgsl `ag_shade`) bypass the previous
+// frame's half-resolution screen-space contact shadow raymarch on vehicles so
+// moving/bouncing cars do not flicker against stale Halton-jittered depth.
+var<private> lk_no_contact_shadow: bool;
 // sf:CROWN+
 // (`--crown-light`) the share of the key `look_light` lays on the surface's own
 // normal: 0 for a far crown, whose sun the far trees add as a volume's
@@ -548,12 +632,24 @@ fn aaa_sky_with_clouds(dir: vec3<f32>, rough: f32) -> vec3<f32> {
         sky = mix(sky, indigo * (nl_s * 1.15), night_s * 0.85);
     }
     if ((SF_AAA_CLOUD_REFL || SF_UNIFIED_REFLECT || SF_GLASS_RT) && skyu.atmo.y > -0.02) {
-        // Subtle broad Mie atmospheric halo only (no sharp second sun spike that double-counts
-        // `g_dir_s` and clips mirror-aligned golden-hour facades to white).
+        // Subtle broad Mie atmospheric halo + soft golden-hour horizon scatter (no sharp second sun
+        // spike that double-counts `g_dir_s` and clips mirror-aligned golden-hour facades to white).
         let cs = max(dot(sky_up, skyu.atmo.xyz), 0.0);
         let beam = clamp(skyu.beam.x, 0.0, 1.0) * smoothstep(-0.02, 0.08, skyu.atmo.y);
-        let corona = pow(cs, 8.0) * 0.11 * beam * (1.0 - clamp(rough * 2.2, 0.0, 0.85));
-        sky = sky + look.key.xyz * (corona * 0.035);
+        let low_s = smoothstep(0.45, 0.06, look.sun.y) * smoothstep(-0.01, 0.05, look.sun.y);
+        let rough_d = 1.0 - clamp(rough * 2.2, 0.0, 0.85);
+        let corona = pow(cs, 8.0) * 0.11 * beam * rough_d;
+        var mie_add = look.key.xyz * (corona * 0.035);
+        if (SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+            let cs2 = cs * cs;
+            let cs4 = cs2 * cs2;
+            let cs16 = cs4 * cs4 * cs4 * cs4;
+            let mie_c = mix(vec3<f32>(1.05, 0.99, 0.91), vec3<f32>(1.20, 0.92, 0.62), low_s);
+            let fwd_mie = (cs4 * 0.055 + cs16 * 0.09) * beam * rough_d;
+            let hz_mie = exp(-max(sky_up.y, 0.0) * 7.2) * cs2 * (0.024 + 0.048 * low_s) * beam;
+            mie_add = mie_add + look.key.xyz * mie_c * ((fwd_mie + hz_mie) * 0.032);
+        }
+        sky = sky + mie_add;
         // At golden hour (`look.sun.y < 0.26`), softly roll off extreme forward-sun horizon Mie
         // aureole radiance so curved/faceted curtain walls (`101 California`, `One Steuart Lane`)
         // reflect natural warm golden-hour sky without harsh orange vertical banding.
@@ -632,7 +728,7 @@ const REFL_MIRROR: u32 = 2u;
 /// Universal reflector classification derived from continuous physical surface properties
 /// (windows, clearcoat, wet surfaces, bare metals, glossy stone) without consuming occupied flag bits.
 fn lk_refl_class(rough: f32, metal: f32, glass: bool, coat_on: bool, wet_w: f32, env: i32) -> u32 {
-    if (glass || coat_on || env == ENV_WET_FILM || wet_w > 0.35 || (rough <= 0.14 && (metal >= 0.45 || rough <= 0.09))) {
+    if (glass || coat_on || env == ENV_WET_FILM || env == ENV_PARK_LAKE || env == ENV_INDOOR_WATER || wet_w > 0.35 || (rough <= 0.14 && (metal >= 0.45 || rough <= 0.09))) {
         return REFL_MIRROR;
     }
     if (rough <= 0.34 || metal >= 0.35 || wet_w > 0.08) {
@@ -725,27 +821,49 @@ fn lk_cloud_t(world: vec3<f32>, cached: ptr<function, f32>) -> f32 {
     return *cached;
 }
 
+// sf:INTERIOR_VOLUMES+
+// Optional low-frequency indirect diffuse irradiance fed by unified station shading (`draw.wgsl`),
+// attenuated by real GTAO inside `look_light` and reset to zero on exit.
+var<private> iv_baked_irr: vec3<f32> = vec3<f32>(0.0);
+// Active interior volume tube-axis state for `sky_local_lights_ao` linear-tube speculars.
+var<private> iv_tube_on: bool = false;
+var<private> iv_tube_inv_basis: vec4<f32> = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+// Allows vertical/grazing SSR on smooth surfaces inside interior volumes, and enables
+// compact interior-room SSR march bounds (`iv_ssr_interior`) on glossy marble floors.
+var<private> iv_ssr_allow: bool = false;
+var<private> iv_ssr_interior: bool = false;
+// sf:end
+
 fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: vec3<f32>, object: u32) -> vec4<f32> {
     var s = s_in; // sky
-// sf:INTERIOR_PBR-
-    if ((m.flags & F_GLASS) == 0u && s.env <= 0 && (!SF_HOUSE || room_enclosure < 0.5)) { // (not inside the house's rooms)
+// sf:INTERIOR_VOLUMES+
+    let iv = iv_eval(world);
+// sf:end
+    var allow_wet = (m.flags & F_GLASS) == 0u && s.env <= 0 && (!SF_HOUSE || room_enclosure < 0.5);
 // sf:INTERIOR_PBR+
     // (`--interior-pbr`) the market's enclosure weight (0 outside it)
     var sm_enc = 0.0;
     if (LK_INTERIOR_PBR) {
         sm_enc = lk_sm_enclosure(world);
+        allow_wet = allow_wet && sm_enc < 0.5;
     }
-    if ((m.flags & F_GLASS) == 0u && s.env <= 0 && (!SF_HOUSE || room_enclosure < 0.5) && (!LK_INTERIOR_PBR || sm_enc < 0.5)) { // (not inside the house's rooms or the market)
 // sf:end
+// sf:INTERIOR_VOLUMES+
+    allow_wet = allow_wet && iv.seal_sky < 0.5;
+// sf:end
+    if (allow_wet) {
         sky_wet_generic_at(&s, ng, world, object != 0u); // roofs, ground, walls, bodies in the rain (the street wets itself)
     }
 // sf:AAA_BUILDINGS+
     var dry_flat_roof = false;
-// sf:AAA_BUILDINGS&!SUPERMARKET+
-    if (SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u)) {
-// sf:AAA_BUILDINGS&SUPERMARKET+
-    // (`--supermarket`) not on a UV0-mapped surface: the market's floor and goods are no roof
-    if (SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u) && (m.flags & F_UV0_MAPS) == 0u) {
+    var allow_dry_roof = true;
+// sf:AAA_BUILDINGS&INTERIOR_VOLUMES+
+    allow_dry_roof = iv.seal_sky < 0.5;
+// sf:AAA_BUILDINGS&!UV0_MAPS+
+    if (allow_dry_roof && SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u)) {
+// sf:AAA_BUILDINGS&UV0_MAPS+
+    // (`--supermarket`, `--park-aaa-assets`) not on a UV0-mapped surface: market goods and park heroes are no roof
+    if (allow_dry_roof && SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u) && (m.flags & F_UV0_MAPS) == 0u) {
 // sf:AAA_BUILDINGS+
         let rk = objects[object].kind & 255u;
         if (rk == 0u || rk == 4u || rk == 5u || rk == 9u || rk == 10u) {
@@ -807,7 +925,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         f0 = mix(vec3<f32>(0.04 * dielectric_scale), s.albedo, s.metal); // (the house's fitted cloth and oiled boards)
     }
     let lake = SF_PARK_MATERIALS && s.env == ENV_PARK_LAKE;
-    if (lake) { f0 = vec3<f32>(0.0204); } // air / freshwater at normal incidence
+    let indoor_water = s.env == ENV_INDOOR_WATER;
+    let is_water = lake || indoor_water;
+    if (is_water) { f0 = vec3<f32>(select(0.0204, 0.048, indoor_water)); } // air / freshwater Fresnel (mirrored calm indoor pools)
     let glass = LK_GLASS_COAT && LK_GLASS && (m.flags & F_GLASS) != 0u;
 // sf:WINDOW_SUNLIGHT+
     if ((SF_WINDOW_SUNLIGHT || SF_GLASS_RT) && glass && lk_win_f0 > 0.0) {
@@ -866,29 +986,67 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // Cached cloud transmittance at `world` so key, ground bounce and skyline bounce
     // never perform duplicate cloud-shadow map fetches for the same fragment.
     var cloud_t = -1.0;
+// sf:WEATHER_FX_FLOOR+
+    // Cinematic warm golden-sun directional energy scaling (noon crisp gold -> golden-hour amber),
+    // applied identically to `key` and `lk_key_unsh` so cascaded and RT shadows stay 1:1 matched.
+    // Compiled into near city pipelines only (`WEATHER_FX_FLOOR`), leaving `agent-opaque`,
+    // `prop-opaque`/`prop-cutout`, and far-layer shaders at baseline Apple Metal IR complexity.
+    var lk_out_w = 1.0;
+// sf:WEATHER_FX_FLOOR&INTERIOR_PBR+
+    lk_out_w = 1.0 - sm_enc;
+// sf:WEATHER_FX_FLOOR&INTERIOR_VOLUMES+
+    lk_out_w = lk_out_w * (1.0 - iv.seal_sky);
+// sf:WEATHER_FX_FLOOR+
+    let cine_on = SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
+    let cine_day = select(0.0, smoothstep(0.02, 0.16, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.85) * lk_out_w, cine_on && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0)));
+    let cine_low_sun = smoothstep(0.46, 0.07, look.sun.y);
+    let lk_sun_col = look.key.xyz * mix(vec3<f32>(1.0), mix(vec3<f32>(1.105, 1.065, 0.980), vec3<f32>(1.260, 1.100, 0.865), cine_low_sun), cine_day);
+    var lk_sun_vis_c = 0.0;
+// sf:end
+// sf:WEATHER_FX_FLOOR-
+    let lk_sun_col = look.key.xyz;
+// sf:end
 // sf:RT_SHADOWS+
     var lk_key_unsh = vec3<f32>(0.0);
     var lk_sun_vis = 1.0;
 // sf:end
-    if (nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
+    var iv_sun_open = true;
+// sf:INTERIOR_VOLUMES+
+    iv_sun_open = iv.seal_sun < 0.999;
+// sf:end
+    if (iv_sun_open && nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
         var sun_vis = lk_sun_pre;
         if (!LK_SUN_PRE) {
             sun_vis = lk_shadow(world, ng);
         }
         cloud_t = sky_cloud_transmittance(world);
-        let kv = vec3<f32>(sun_vis, cloud_t, sky_contact_shadow(world, ng));
+        var contact_vis = 1.0;
+        if (!lk_no_contact_shadow) {
+            contact_vis = sky_contact_shadow(world, ng);
+        }
+        let kv = vec3<f32>(sun_vis, cloud_t, contact_vis);
         // Smooth geometric horizon terminator: prevents normal-mapped back-faces
         // and near-parallel grazing faces from flashing stretched shadow texels.
         var g_term = 1.0;
         if (lk_vis_wrap <= 0.0) {
             g_term = lk_smooth(0.0, 0.10, ngl);
         }
-        key = look.key.xyz * max(nl, 0.0) * g_term * kv.x * kv.y * kv.z * lm_key_vis * (1.0 - lm_unlit); // cloud and contact shadows (and a bridge deck's, a landmark's relief: landmarks_surface.wgsl)
+        key = lk_sun_col * max(nl, 0.0) * g_term * kv.x * kv.y * kv.z * lm_key_vis * (1.0 - lm_unlit); // cloud and contact shadows (and a bridge deck's, a landmark's relief: landmarks_surface.wgsl)
 // sf:RT_SHADOWS+
-        lk_key_unsh = look.key.xyz * max(nl, 0.0) * g_term * kv.y * lm_key_vis * (1.0 - lm_unlit);
+        lk_key_unsh = lk_sun_col * max(nl, 0.0) * g_term * kv.y * lm_key_vis * (1.0 - lm_unlit);
         lk_sun_vis = kv.x * kv.z;
 // sf:end
+// sf:SHADE_FIX&RT_SHADOWS+
+        // (`--shade-fix`, shade_fix.rs) the traced pass draws the contact-scale shadows: the raster floor
+        // the composite clamps to is the shadow map alone (the screen-space contact term's halo behind a
+        // walker's legs would otherwise stay as a ghost beside the traced shadow).
+        key = lk_key_unsh * kv.x;
+        lk_sun_vis = kv.x;
+// sf:end
         lk_key_vis = kv.x * kv.y * kv.z; // (`--people-shading`)
+// sf:WEATHER_FX_FLOOR+
+        lk_sun_vis_c = lk_key_vis * lm_key_vis * (1.0 - lm_unlit);
+// sf:end
 // sf:CROWN+
         key = key * lk_leaf_sun; // (`--crown-light`)
 // sf:CROWN&RT_SHADOWS+
@@ -900,7 +1058,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             lk_key_unsh = lk_key_unsh * sp_sun_vis;
 // sf:end
         }
+// sf:FAR_CITY-
         if (SF_FAR_RELIEF || SF_WINDOW_DEPTH) {
+// sf:FAR_CITY+
+        if (SF_FAR_RELIEF || SF_WINDOW_DEPTH || SF_FAR_CITY) { // (`--far-city`, hlod_draw.wgsl `fc_sun`) the far canyons' shade
+// sf:end
             key = key * fr_sun_vis; // (`--far-relief`, hlod_draw.wgsl) the far layer's relief over the key; (`--window-depth`, rooms.wgsl) a kit pane's reveal
 // sf:RT_SHADOWS+
             lk_key_unsh = lk_key_unsh * fr_sun_vis;
@@ -924,11 +1086,27 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
 // sf:end
     }
+// sf:INTERIOR_VOLUMES+
+    if (iv.seal_sun > 0.0) {
+        let iv_sun_keep = 1.0 - iv.seal_sun;
+        key = key * iv_sun_keep;
+        lk_key_vis = lk_key_vis * iv_sun_keep;
+// sf:INTERIOR_VOLUMES&RT_SHADOWS+
+        lk_key_unsh = lk_key_unsh * iv_sun_keep;
+// sf:INTERIOR_VOLUMES+
+    }
+// sf:end
     var direct_d = key * diffuse / LK_PI;
 // sf:RT_SHADOWS-
-    var direct_s = key * lk_ggx(n, v, l, f0, rough);
+    var direct_s = vec3<f32>(0.0);
+    if (any(key > vec3<f32>(0.0))) {
+        direct_s = key * lk_ggx(n, v, l, f0, rough);
+    }
 // sf:RT_SHADOWS+
-    let lk_sun_ggx = lk_ggx(n, v, l, f0, rough);
+    var lk_sun_ggx = vec3<f32>(0.0);
+    if (any(key > vec3<f32>(0.0)) || any(lk_key_unsh > vec3<f32>(0.0))) {
+        lk_sun_ggx = lk_ggx(n, v, l, f0, rough);
+    }
     var direct_s = key * lk_sun_ggx;
     var lk_sun_u = lk_key_unsh * (diffuse / LK_PI + lk_sun_ggx);
 // sf:end
@@ -944,39 +1122,65 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         rim = rim * (1.0 - sm_enc); // (`--interior-pbr`) no outdoor rim light inside the market
     }
 // sf:end
+// sf:INTERIOR_VOLUMES+
+    if (iv.seal_sun > 0.0 || iv.seal_sky > 0.0) {
+        rim = rim * (1.0 - max(iv.seal_sun, iv.seal_sky));
+    }
+// sf:end
+// sf:GARAGE_LIGHTS+
+    // (`--garage-lights`, `--no-garage-enclosure` off) evaluate covered-storey enclosure once
+    // as a single scalar (`1.0` outdoors or off, `0.012..0.55` inside a covered deck), keeping
+    // `look_light` branch-free and well inside Apple Metal's IR limit on `agent-opaque`.
+    let gl_e = select(select(1.0, mix(1.0, 0.16, clamp(look.lx[17].w, 0.0, 1.0)), GL_ENCLOSURE_EYE), gl_enclosure(world), GL_ENCLOSURE);
+    gl_e_last = gl_e;
+    rim = rim * gl_e;
+// sf:end
     direct_d = direct_d + rim * diffuse / LK_PI;
 // sf:WEATHER_FX_FLOOR+
-    var rim_spec_w = select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
+    var rim_spec_w = select(1.0, 0.0, is_water || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
     if (sky_weather_fx_on(skyu.cirrus) && skyu.wet.x > 0.05 && ng.y > 0.92) {
         // Suppress the rig's synthetic rim-light glare on glossy rain puddles so storm puddles reflect the sky instead of a false white sun.
         rim_spec_w = rim_spec_w * (1.0 - smoothstep(0.32, 0.06, rough) * skyu.wet.x);
     }
-    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_spec_w;
+    if (any(rim > vec3<f32>(0.0)) && rim_spec_w > 0.0) {
+        direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_spec_w;
+    }
 // sf:end
 // sf:WEATHER_FX_FLOOR-
-    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
+    let rim_sw = select(1.0, 0.0, is_water || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR);
+    if (any(rim > vec3<f32>(0.0)) && rim_sw > 0.0) {
+        direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_sw; // the rig's rim light draws no false sun in a water film
+    }
 // sf:end
 
     // Indirect diffuse.
+    // Skip outdoor SH, probe grid, and ambient-volume lookups inside completely sky-sealed
+    // interior volumes where `iv` replaces both `irr` and `rad_e`.
+    var iv_sky_open = true;
+    var iv_has_floor = false;
+// sf:INTERIOR_VOLUMES+
+    iv_sky_open = iv.seal_sky < 0.999;
+    iv_has_floor = !iv_sky_open && iv.ambient_floor.w > 0.0;
+// sf:end
     let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-    var env_e = lk_sh(n);
-    // the probe grid (`--probe-grid`, probe_grid.wgsl): the two probes round
-    // the point by distance and presence, in the single probe's place (never
-    // inside the probe pass).
-    let pg = pg_live() && frame.copy_step.z < 0.5;
+    var env_e = vec3<f32>(0.0);
+    let pg = iv_sky_open && pg_live() && frame.copy_step.z < 0.5;
     var pgs = PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
-    if (pg) {
-        pgs = pg_select(world);
-    }
-    if (fa_probe_on() && (fa_run() & 16u) != 0u) {
-        env_e = fa_probe_irradiance(n); // the bound scene probe's diffuse
-    } else if (pg && pgs.cover > 0.0 && (fa_run() & 16u) != 0u) {
-        env_e = mix(env_e, pg_irradiance(pgs, n), pgs.cover); // the grid's diffuse (`--probe-yield`)
+    if (!iv_has_floor) {
+        env_e = lk_sh(n);
+        if (pg) {
+            pgs = pg_select(world);
+        }
+        if (fa_probe_on() && (fa_run() & 16u) != 0u) {
+            env_e = fa_probe_irradiance(n); // the bound scene probe's diffuse
+        } else if (pg && pgs.cover > 0.0 && (fa_run() & 16u) != 0u) {
+            env_e = mix(env_e, pg_irradiance(pgs, n), pgs.cover); // the grid's diffuse (`--probe-yield`)
+        }
     }
     var irr = hemi + look.ambient.xyz + env_e * env_i;
     // the ambient volume (`--ambient-volume`, ambient.wgsl): the sky terms
     // by the large-scale sky visibility round the normal.
-    let amb = amb_on();
+    let amb = iv_sky_open && amb_on();
     var av = AMB_OPEN;
     if (amb) {
         av = amb_sample_ground(world, ng, n);
@@ -990,6 +1194,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             }
         }
     }
+// sf:GARAGE_LIGHTS+
+    // (`--garage-lights`, `--no-garage-enclosure` off) inside a covered garage storey (`gl_e < 0.99`),
+    // outdoor daylight enters laterally through the open perimeter bays, mixing horizon sky
+    // (`look.lx[17].xyz`, precomputed from `hemi_sky + env_sh` so `--phys-sky` stays full-scale)
+    // and sunlit street bounce (`look.lx[22].xyz`): upward decks see the bright perimeter band
+    // directly while downward soffits see only secondary bounce off the deck.
+    let gl_open_sky = look.lx[17].xyz * 0.54 + look.lx[22].xyz * 0.46;
+    irr = mix(irr, gl_open_sky * (gl_e * mix(0.24, 1.0, clamp(n.y * 0.5 + 0.5, 0.0, 1.0))), select(0.0, 1.0, GL_ENCLOSURE && gl_e < 0.99));
+// sf:end
     // the playable house (`--house-*`, SF_HOUSE): inside, the room's daylight transfer
     // or its measured irradiance; outside, the measured site irradiance.
     let indoor_field = (0.30 + 0.70 * sqrt(room_daylight)) * vec3<f32>(1.0, 0.92, 0.80);
@@ -1007,12 +1220,28 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         irr = mix(irr, sm_bounce, sm_enc);
     }
 // sf:end
+// sf:INTERIOR_VOLUMES+
+    // Multi-volume sky-IBL seal + low-frequency station indirect bounce (attenuated by GTAO `ao_d`).
+    var iv_base = 0.0;
+    if (iv.seal_sky > 0.0) {
+        iv_base = select(max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)), iv.ambient_floor.w, iv.ambient_floor.w > 0.0);
+        let iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
+        irr = mix(irr, iv_floor_col, iv.seal_sky);
+    }
+    irr = irr + iv_baked_irr;
+// sf:end
     let nv = max(dot(n, v), 1e-4);
     let dfg = lk_dfg(nv, rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
     // the scene-scale occlusion and bounce (previous frame).
+    // Thin transparent glass inside interior volumes discards diffuse/bounce and should not
+    // sample opaque geometry behind the pane into `spec_occ`.
+    var iv_skip_ao = false;
+// sf:INTERIOR_VOLUMES+
+    iv_skip_ao = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
+// sf:end
     var ao4 = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    if (frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
+    if (!iv_skip_ao && frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
         ao4 = ao_fetch(world); // no screen-space AO inside the probe pass (nor in the house's measured rooms: their bake holds it)
         if (SF_HOUSE && measured_front > 0.0) {
             ao4 = vec4<f32>(ao4.rgb * (1.0 - measured_front), ao4.a); // (the house's measured site carries its share of the bounce)
@@ -1043,9 +1272,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // prevents ambient volume + SSAO from double-crushing urban courtyards & canyons into
         // muddy dark brown/black (`04`, `05a`, `05b`) while keeping tight contact crevices crisp.
 // sf:AAA_BUILDINGS&!INTERIOR_PBR+
-        let day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75);
+        var day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75);
 // sf:AAA_BUILDINGS&INTERIOR_PBR+
-        let day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75) * out_w;
+        var day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75) * out_w;
+// sf:AAA_BUILDINGS&GARAGE_LIGHTS+
+        day_cool = day_cool * gl_e; // no unshadowed outdoor sky fill through garage slabs
+// sf:AAA_BUILDINGS&INTERIOR_VOLUMES+
+        day_cool = day_cool * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         // (`--shade-fill`, `SF_AAA_SHADE_FILL`; look.rs `AAA_SHADE_FILL`)
         if (SF_AAA_SHADE_FILL && day_cool > 0.001) {
@@ -1068,9 +1301,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // Subtle cool midnight-indigo skylight ambient at night so unlit upper facades, roofs & asphalt
         // read photographic midnight-navy instead of flat brown-black (`06a`, `06b`).
 // sf:AAA_BUILDINGS&!INTERIOR_PBR+
-        let night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y));
+        var night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y));
 // sf:AAA_BUILDINGS&INTERIOR_PBR+
-        let night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y)) * out_w;
+        var night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y)) * out_w;
+// sf:AAA_BUILDINGS&GARAGE_LIGHTS+
+        night_cool = night_cool * gl_e;
+// sf:AAA_BUILDINGS&INTERIOR_VOLUMES+
+        night_cool = night_cool * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         // (`--night-indigo`, `SF_AAA_NIGHT_INDIGO`; look.rs `AAA_NIGHT_INDIGO`)
         if (SF_AAA_NIGHT_INDIGO && night_cool > 0.001) {
@@ -1083,36 +1320,57 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_HOUSE && (objects[object].kind & TABLE_LIGHT_BIT) != 0u) {
         indirect_d += surface_fixture * diffuse * (vec3<f32>(1.0) - fss);
     }
+// sf:WEATHER_FX_FLOOR+
+    // Cinematic warm-sun vs cool coastal sky-blue shadow chroma separation (without milky lift)
+    // plus tight micro-cavity grounding so architectural joints, plinths, and props seat crisply.
+    var lk_micro_occ = 1.0;
+    if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
+        lk_micro_occ = smoothstep(0.03, 0.36, ao4.a * s.ao);
+        indirect_d = indirect_d * mix(0.84, 1.0, lk_micro_occ);
+        if (cine_day > 0.001) {
+            let sun_hit_c = smoothstep(0.0, 0.30, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));
+            let in_shade_c = 1.0 - sun_hit_c;
+            let surf_cool = select(1.0, 0.42, ng.y > 0.72);
+            let sky_exp = (0.30 + 0.45 * ao_vis) * (0.45 + 0.55 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+            let cool_w = in_shade_c * cine_day * surf_cool * sky_exp;
+            let cool_tint = mix(vec3<f32>(0.91, 0.99, 1.13), vec3<f32>(0.86, 0.97, 1.19), cine_low_sun);
+            indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * 0.72, 0.0, 0.72));
+        }
+    }
+// sf:end
 
     // Indirect specular: the sky along the reflection, blurred with roughness.
     let r = reflect(-v, n);
-    var rad = lk_sh(r) / LK_PI;
+    var rad = vec3<f32>(0.0);
     let sharp = 1.0 - lk_smooth(0.15, 0.5, rough);
-    if (SF_HOUSE && (s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR)) { // (only the house's surfaces take these classes)
-        rad = room_radiance;
-    } else if (fa_probe_on()) {
-        // the scene probe is the specular environment (glass reads it
-        // through the glazing floor and canyon parallax).
-        if (glass) {
-            rad = fa_glazing(r, world, rough);
-        } else {
+    if (iv_sky_open) {
+        rad = lk_sh(r) / LK_PI;
+        if (SF_HOUSE && (s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR)) { // (only the house's surfaces take these classes)
+            rad = room_radiance;
+        } else if (fa_probe_on()) {
+            // the scene probe is the specular environment (glass reads it
+            // through the glazing floor and canyon parallax).
+            if (glass) {
+                rad = fa_glazing(r, world, rough);
+            } else {
 // sf:AAA_BUILDINGS-
-            rad = fa_probe_sample(r, fa_probe_lod(rough));
+                rad = fa_probe_sample(r, fa_probe_lod(rough));
 // sf:end
 // sf:AAA_BUILDINGS+
-            if (!SF_AAA_BRDF || sharp > 0.0 || lk_phys() <= 0.0) {
-                rad = fa_probe_sample(r, fa_probe_lod(rough));
-            }
+                if (!SF_AAA_BRDF || sharp > 0.0 || lk_phys() <= 0.0) {
+                    rad = fa_probe_sample(r, fa_probe_lod(rough));
+                }
 // sf:end
-        }
-    } else {
-        if (sharp > 0.0) {
-            rad = mix(rad, lk_sky_spec(r, lk_sky_sample(r)), sharp);
-        }
-        if (pg && pgs.cover > 0.0) {
-            // the probe grid is the specular environment where its probes reach
-            // (glass through the glazing floor and the canyon lift).
-            rad = mix(rad, pg_reflect(pgs, r, world, rough, glass), pgs.cover);
+            }
+        } else {
+            if (sharp > 0.0) {
+                rad = mix(rad, lk_sky_spec(r, lk_sky_sample(r)), sharp);
+            }
+            if (pg && pgs.cover > 0.0) {
+                // the probe grid is the specular environment where its probes reach
+                // (glass through the glazing floor and the canyon lift).
+                rad = mix(rad, pg_reflect(pgs, r, world, rough, glass), pgs.cover);
+            }
         }
     }
 // sf:AAA_BUILDINGS+
@@ -1184,19 +1442,45 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         spec_occ = mix(0.45, 1.0, spec_occ);
     }
 // sf:end
+    if (is_water) {
+        spec_occ = 1.0;
+    }
     var ssr = vec4<f32>(0.0);
-    if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
+    var iv_skip_ssr = false;
+// sf:INTERIOR_VOLUMES+
+    // Stacked thin architectural glass (`F_THIN_GLASS`, 4-6 layers at booths/faregates/balustrades)
+    // reflects the real 3D parallax cubemap + crisp tube glints directly without multi-layer SSR;
+    // vertical opaque SSR stays gated to smooth chrome (`rough <= 0.22`), and glossy marble floors
+    // keep crisp interior SSR (`iv_ssr_interior`).
+    let iv_thin_glass_ssr = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
+    iv_skip_ssr = iv_thin_glass_ssr;
+    let iv_ssr_vert = iv.weight > 0.05 && n.y < 0.6 && !iv_thin_glass_ssr && (glass || rough <= 0.22);
+    iv_ssr_allow = iv_ssr_vert;
+    iv_ssr_interior = iv.weight > 0.05 && !is_water; // (the park lake and the indoor pools keep the full march)
+// sf:end
+    if (!iv_skip_ssr && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
+        let ssr_n = select(n, select(ng, n, lk_no_contact_shadow), coat_on);
 // sf:UNIFIED_REFLECT-
-        ssr = sky_surface_reflection(world, select(n, ng, coat_on), v, select(rough, sky_coat_rough, coat_on), lake);
+        ssr = sky_surface_reflection(world, ssr_n, v, select(rough, sky_coat_rough, coat_on), is_water);
 // sf:end
 // sf:UNIFIED_REFLECT+
         let ssr_r = select(select(rough, min(rough, 0.08), glass), sky_coat_rough, coat_on);
-        ssr = sky_surface_reflection(world, select(n, ng, coat_on), v, ssr_r, lake);
+        ssr = sky_surface_reflection(world, ssr_n, v, ssr_r, is_water);
 // sf:end
     }
+// sf:INTERIOR_VOLUMES+
+    iv_ssr_allow = false;
+    iv_ssr_interior = false;
+    if (iv_ssr_vert && !glass && ssr.a > 0.0) {
+        let iv_v_fade = smoothstep(0.24, 0.12, rough) * select(1.0, 0.45, s.metal > 0.5);
+        ssr = vec4<f32>(ssr.rgb, ssr.a * iv_v_fade);
+    }
+// sf:end
     var rad_e = rad;
-    if (!kitchen) {
+    if (indoor_water) {
+        rad_e = lm_water_env;
+    } else if (!kitchen) {
         rad_e = rad * env_s;
         if (amb) {
             // the ambient volume: the environment by the sky seen along the
@@ -1233,14 +1517,51 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             rad_e = mix(rad_e, lk_sm_env_rad(r, sm_base), sm_enc);
         }
 // sf:end
+// sf:INTERIOR_VOLUMES+
+        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
+            let iv_fb_rad = iv_env_fallback(r, iv.ambient_floor.rgb, max(iv_base, 0.08));
+            var iv_env_rad = iv_fb_rad;
+            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u && (glass || s.metal > 0.15 || rough <= 0.72)) {
+                // Single-probe parallax lookup on stacked thin transparent glass (`slot_hint < -1.5`).
+                let iv_slot_h = select(iv.probe_box_min.w, -2.0, iv_thin_glass_ssr && iv.probe_box_min.w < 0.0);
+                let pg_iv = pg_sample_interior(world, r, rough, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv_slot_h);
+                iv_env_rad = mix(iv_fb_rad, pg_iv.rgb, pg_iv.w);
+            }
+            let iv_spec_w = select(iv.seal_sky, max(iv.seal_sky, iv.weight * 0.85), (iv.flags & IV_PARALLAX_PROBE) != 0u);
+            rad_e = mix(rad_e, iv_env_rad, clamp(iv_spec_w, 0.0, 1.0));
+        }
+// sf:end
+// sf:GARAGE_LIGHTS+
+        rad_e = rad_e * gl_e; // (`--garage-enclosure`) attenuate outdoor sky IBL inside covered decks
+// sf:end
     }
     var indirect_s = sky_sr_spec(rad_e, ssr, fss, spec_occ); // (`--screen-reflect`) the occlusion on what the trace did not find
     // BLEND_GLASS_RT_HOOK
+// sf:WINDOW_GLASS+
+    if (glass) {
+        indirect_s = indirect_s * (1.0 - WG_FILM_REFL * wg_dirt); // (`--window-glass`, rooms.wgsl `wg_film`) the old glass's film
+    }
+// sf:end
     if (SF_HOUSE && measured_wall > 0.0) {
         // Rough plaster sees the enclosing passage in its broad reflection (the house's measured walls).
         let spec_e = mix(mix(rad_e, ssr.rgb, ssr.a), front_ambient / LK_PI, measured_wall * smoothstep(0.30, 0.75, rough));
         indirect_s = spec_e * fss * spec_occ;
     }
+// sf:WEATHER_FX_FLOOR+
+    if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && !glass && !is_water && s.env != ENV_WET_FILM && s.env != ENV_SUBMERGED && !kitchen && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
+        indirect_s = indirect_s * mix(0.76, 1.0, lk_micro_occ);
+        if (cine_day > 0.001 && !aaa_bldg_on && abs(ng.y) < 0.75 && rough > 0.20) {
+            let om = 1.0 - max(dot(n, v), 0.0);
+            let om2 = om * om;
+            let rim_f = om2 * om2 * (1.0 - smoothstep(0.22, 0.74, abs(ng.y)));
+            let back_s = smoothstep(-0.12, 0.72, dot(v, -l));
+            let sun_rim_c = lk_sun_col * (lk_sun_vis_c * (0.016 + 0.038 * back_s) / LK_PI);
+            let sky_rim_c = look.hemi_sky.xyz * vec3<f32>(0.84, 0.94, 1.12) * (0.024 * ao_vis / LK_PI);
+            let mat_w = mix(1.0, 0.48, smoothstep(0.25, 0.95, rough));
+            indirect_s = indirect_s + (sun_rim_c + sky_rim_c) * (rim_f * mat_w * spec_occ * cine_day);
+        }
+    }
+// sf:end
     // (the playable house, SF_HOUSE) its source-lit joinery takes its measured diffuse
     // light in place of the rig's. The house's terms replace the rig's inputs (here and
     // at the occlusion fetch above), so the default frame's sums stay the same
@@ -1256,6 +1577,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // The bounce is outgoing Lambert radiance (bounce x diffuse albedo), added
     // outside the occlusion multiply as the JS adds it on the emissive slot.
     var bounce = ao4.rgb * diffuse;
+// sf:GARAGE_LIGHTS+
+    // (`--garage-enclosure`) attenuate outdoor far-sun-map `ao_sun_bounce` and screen-space
+    // exterior bleed inside covered decks so IGN bounce noise never amplifies under indoor exposure.
+    bounce = bounce * gl_e;
+// sf:end
     var lk_rt_rough = rough;
     var lk_rt_fss = fss * spec_occ;
     var lk_rt_n = ng;
@@ -1280,6 +1606,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lk_rt_n = n;
         lk_rt_fss = max(fss, igu_f) * mix(0.86, 1.0, spec_occ);
         lk_rt_is_glass = true;
+// sf:WINDOW_GLASS+
+        // (`--window-glass`, rooms.wgsl `wg_single`, `wg_film`) a home's single glazing (two faces of
+        // F0 0.04, Schlick) in place of the sealed unit, and the old glass's film
+        let wg_r1 = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 1e-3), 4.0);
+        let wg_sg = (2.0 * wg_r1) / (1.0 + wg_r1) * mix(0.86, 1.0, spec_occ);
+        lk_rt_fss = mix(lk_rt_fss, min(lk_rt_fss, vec3<f32>(wg_sg)), wg_single) * (1.0 - WG_FILM_REFL * wg_dirt);
+// sf:end
     }
 // sf:AAA_BUILDINGS+
     if (SF_AAA_BRDF) {
@@ -1520,7 +1853,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_AAA_BRDF) {
         // Anti-firefly roughness broadening for point/spot lamps on normal-mapped/bumped facades
         // and vehicles so steep micro-normal texels never produce isolated red/white GGX dots at night.
-        let n_dev = clamp(1.0 - dot(n, ng), 0.0, 1.0);
+        let n_dev = clamp(1.0 - dot(n, select(ng, n, lk_no_contact_shadow)), 0.0, 1.0);
 // sf:AAA_BUILDINGS&INTERIOR_PBR+
         if (LK_INTERIOR_PBR && sm_enc > 0.05 && (m.flags & F_UV0_MAPS) != 0u) {
             // (`--interior-pbr`) the honed terrazzo and the glossy tiles and produce keep their
@@ -1548,7 +1881,20 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:end
-    var local_lit = sky_local_lights_ao(world, n, v, diffuse, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
+    var loc_diff = diffuse;
+// sf:INTERIOR_VOLUMES+
+    if (glass && (m.flags & F_THIN_GLASS) != 0u) {
+        // Clear architectural thin glass reflects specular glints only (zero opaque Lambertian
+        // diffuse wash divided by `alpha` on booth, elevator-shaft, and balustrade panes).
+        loc_diff = vec3<f32>(0.0);
+    }
+    iv_tube_on = iv.weight > 0.05 && (iv.flags & IV_TUBE_SPEC) != 0u;
+    iv_tube_inv_basis = iv.inv_basis;
+// sf:end
+    var local_lit = sky_local_lights_ao(world, n, v, loc_diff, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
+// sf:INTERIOR_VOLUMES+
+    iv_tube_on = false;
+// sf:end
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR) {
         sm_bottle_sparkle = 0.0;
@@ -1703,6 +2049,20 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
 // sf:end
         rad_c = sky_sr_glass_mix(rad_c, ssr, env_i); // (`--screen-reflect`) the trace over the probes
+// sf:INTERIOR_VOLUMES+
+        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
+            let iv_fb_c = iv_env_fallback(rc, iv.ambient_floor.rgb, max(iv_base, 0.08));
+            var iv_c_rad = iv_fb_c;
+            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u) {
+                let pg_c = pg_sample_interior(world, rc, ccr, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv.probe_box_min.w);
+                iv_c_rad = mix(iv_fb_c, pg_c.rgb, pg_c.w);
+            }
+            rad_c = mix(rad_c, iv_c_rad / max(env_i, 1e-3), clamp(max(iv.seal_sky, iv.weight * 0.85), 0.0, 1.0));
+        }
+// sf:end
+// sf:GARAGE_LIGHTS+
+        rad_c = rad_c * gl_e; // (`--garage-enclosure`) attenuate outdoor sky on glass inside covered decks
+// sf:end
         let dfg_c = lk_dfg(nvc, ccr);
         // Keep physical clearcoat F0 = 0.04 on street-level kit/GLB windows (hills sit at world.y ~ 60 m,
         // so commercial tower low-E F0 belongs solely in the dedicated `aaa_bldg_on` skyscraper lobe).
@@ -1730,10 +2090,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // the sky or the probe grid along its reflection (the street where the
         // screen-space reflection finds it), the key, and the street's lights
         // (gathered in the clusters' loop, `sky_coat_lights`).
+        // Keep car clearcoat reflections smooth on `n` when `ng` carries the flat geometric
+        // triangle normal for shadow bias (`lk_no_contact_shadow`), preserving `ng` for streets.
+        let coat_n = select(ng, n, lk_no_contact_shadow);
         let ccr = sky_coat_rough;
-        let nvc = max(dot(ng, v), 1e-4);
+        let nvc = max(dot(coat_n, v), 1e-4);
         let fcc = 0.04 + 0.96 * pow(1.0 - nvc, 5.0);
-        let rc = reflect(-v, ng);
+        let rc = reflect(-v, coat_n);
         var rad_c = mix(lk_sh(rc) / LK_PI, lk_sky_sample(rc), 1.0 - lk_smooth(0.15, 0.5, ccr));
         if (pg && pgs.cover > 0.0) {
             rad_c = mix(rad_c, pg_reflect(pgs, rc, world, ccr, false), pgs.cover);
@@ -1745,11 +2108,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let awc = amb_reflection(av, rc);
             rad_ce = rad_ce * awc.x + amb_occluder_light() * (env_s * awc.y / LK_PI);
         }
+// sf:GARAGE_LIGHTS+
+        rad_ce = rad_ce * gl_e; // (`--garage-enclosure`) attenuate outdoor sky clearcoat inside covered decks
+// sf:end
         rad_c = mix(rad_ce, ssr.rgb, ssr.a); // the street it stands on, where the reflection finds it
         let dfg_c = lk_dfg(nvc, ccr);
         var cc_dir = vec3<f32>(0.0);
         if (nl > 0.0) {
-            cc_dir = key * lk_ggx(ng, v, l, vec3<f32>(0.04), ccr) / max(nl, 1e-4) * max(dot(ng, l), 0.0);
+            cc_dir = key * lk_ggx(coat_n, v, l, vec3<f32>(0.04), ccr) / max(nl, 1e-4) * max(dot(coat_n, l), 0.0);
         }
         var coat_l = sky_coat_lights;
 // sf:AAA_BUILDINGS+
@@ -1794,6 +2160,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let fv_t = select(fv, clamp(lk_luma(fss), fv, 1.0), SF_GLASS_RT);
             alpha = clamp(1.0 - (1.0 - fv_t) * (1.0 - m.thin_absorption), 0.04, 1.0);
             lit = select(indirect_s + direct_s, (indirect_s + direct_s) / alpha, SF_GLASS_RT && (m.flags & F_BLEND) != 0u);
+// sf:INTERIOR_VOLUMES+
+            if (iv.weight > 0.05 && (m.flags & F_BLEND) != 0u) {
+                // Crystal-clear architectural tempered glass inside interior volumes: physically conserved
+                // Fresnel reflection (parallax cubemap + SSR + overhead tube glints) + subtle tempered edge tint,
+                // with zero milky alpha floor (~0.05-0.12 head-on).
+                let fv_iv = clamp(lk_luma(fss), fv, 1.0);
+                alpha = clamp(1.0 - (1.0 - fv_iv) * (1.0 - m.thin_absorption), 0.04, 1.0);
+                let edge_tint = s.albedo * (m.thin_absorption * (0.20 + 0.80 * pow(1.0 - nv, 2.2)));
+                let spec_tot = indirect_s + direct_s + local_lit;
+                lit = spec_tot / max(alpha, 0.04) + edge_tint;
+            }
+// sf:end
 // sf:RT_SHADOWS+
             lk_sun_u = vec3<f32>(0.0);
 // sf:end
@@ -1815,6 +2193,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
     var fog = lk_smooth(look.fog.x, look.fog.y, lm_fog_depth(m, vd)); // the set's capped sight distance
+// sf:GARAGE_LIGHTS+
+    // (`--garage-enclosure`) outdoor marine-layer sky haze does not fill a covered parking deck.
+    fog = fog * gl_e;
+// sf:end
+// sf:INTERIOR_VOLUMES+
+    // Outdoor marine fog does not enter sky-sealed interior volumes.
+    fog = fog * (1.0 - iv.seal_sky);
+// sf:end
 // sf:AAA_AERIAL+
     if (frame.copy_step.z < 0.5 && skyu.atmo2.x > 0.5 && skyu.flags.w == 1u) {
         fog = 0.0; // physical volume aerial perspective owns atmospheric attenuation (zero double-fog)
@@ -1822,6 +2208,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     lk_fog_out = fog; // (`--people-shading`)
     lit = mix(lit, look.fog_color.xyz, fog);
+// sf:INTERIOR_VOLUMES+
+    // Subterranean vault / humid conservatory distance haze (`IV_DEPTH_HAZE`).
+    if ((iv.flags & IV_DEPTH_HAZE) != 0u && iv.haze_params.w > 0.0 && iv.weight > 0.01) {
+        let iv_dist = length(world - look.cam_pos.xyz);
+        let iv_h = (1.0 - exp(-iv_dist * iv.haze_params.w)) * iv.weight;
+        lit = mix(lit, iv.haze_params.rgb, clamp(iv_h, 0.0, 0.72));
+    }
+    iv_baked_irr = vec3<f32>(0.0);
+// sf:end
     // the radiance probe (`lk_probe`): one term of the light in place of the whole
     if (look.ao_params.z > 9.5) {
         lit = lk_probe(i32(round(look.ao_params.z)), lit, direct_d, direct_s, indirect_d, indirect_s, bounce + m.emissive.rgb + rm_emit, s.albedo);
@@ -1840,6 +2235,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lk_rt_k = vec4<f32>(0.0);
     }
 // sf:end
+    lk_no_contact_shadow = false;
     // RT_GI_HOOK
     return vec4<f32>(lit, alpha);
 }

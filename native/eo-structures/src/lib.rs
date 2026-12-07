@@ -144,7 +144,7 @@ use eo_street::StreetWorld;
 use eo_street::plan::{Frame, frame_at};
 
 pub use census::{Census, Extreme, Km};
-pub use joins::{JoinStats, Joined, LEG_LINE_M, RISE_MARGIN_M, build_joined, rebuild_streets};
+pub use joins::{JoinStats, Joined, LEG_LINE_M, RISE_MARGIN_M, build_joined, rebuild_streets, set_join_warm, NO_JOIN_WARM_SWITCH};
 pub use clear::{BarrierPoint, ENVELOPE_PAD_M, ENVELOPE_PAD_Y_M, Obstruction, Part};
 
 /// Target span between bents (plan metres). INFERRED, structure-only: the

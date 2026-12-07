@@ -14,7 +14,7 @@
  },
  "credit": "The 100STYLE Dataset - Ian Mason",
  "changes_made": "Trimmed with the dataset's Frame_Cuts.csv, converted from centimetres to metres, exported as glTF 2.0; the source skeleton clips keep the original joint rotations and the root motion.",
- "local_changes": "Cooked at load by native/eo-agents/src/motion.rs and rocketbox.rs: one gait cycle cut from each forward walk, made in place and looped, retargeted onto the Rocketbox Bip01 skeletons (world rotation changes from the source T-pose; hips travel scaled by the leg length; relaxed fingers from a Rocketbox idle), sampled into the baked joint-matrix tables. The downloaded files are not modified.",
+ "local_changes": "Cooked at load by native/eo-agents/src/motion.rs and rocketbox.rs: one gait cycle cut from each forward walk or run, made in place and looped, retargeted onto the Rocketbox Bip01 skeletons (world rotation changes from the source T-pose; hips travel scaled by the leg length; relaxed fingers from a Rocketbox idle), sampled into the baked joint-matrix tables. The downloaded files are not modified.",
  "files": [
   {
    "path": "LICENSES.md",
@@ -119,6 +119,21 @@
    "description": "As large steps as possible",
    "seconds": 88.202,
    "frames": 5292,
+   "fps": 59.999
+  },
+  {
+   "path": "skeleton/Crouched_FW/Crouched_FW_skeleton.glb",
+   "url": "https://huggingface.co/datasets/codepawl/100style-glb/resolve/964ff0f96f1aeb87aa4256d19b2fe1bfd6497583/skeleton/Crouched_FW/Crouched_FW_skeleton.glb",
+   "revision": "964ff0f96f1aeb87aa4256d19b2fe1bfd6497583",
+   "bytes": 2441596,
+   "sha256": "929c9de4c080eadbdb37b3562aeea68fa8afe0349480d274259eabd34e8461d9",
+   "licence": "CC-BY-4.0",
+   "credit": "The 100STYLE Dataset - Ian Mason",
+   "clip": "Crouched_FW",
+   "style": "Crouched",
+   "description": "Sqaut slightly and bend back",
+   "seconds": 105.535,
+   "frames": 6332,
    "fps": 59.999
   },
   {
@@ -242,6 +257,21 @@
    "fps": 59.999
   },
   {
+   "path": "skeleton/Neutral_FR/Neutral_FR_skeleton.glb",
+   "url": "https://huggingface.co/datasets/codepawl/100style-glb/resolve/964ff0f96f1aeb87aa4256d19b2fe1bfd6497583/skeleton/Neutral_FR/Neutral_FR_skeleton.glb",
+   "revision": "964ff0f96f1aeb87aa4256d19b2fe1bfd6497583",
+   "bytes": 1496156,
+   "sha256": "0ab0d9c2651c2f4fdf23fabe2e9dc70fafac0c5ce5697516ff028726d17832c3",
+   "licence": "CC-BY-4.0",
+   "credit": "The 100STYLE Dataset - Ian Mason",
+   "clip": "Neutral_FR",
+   "style": "Neutral",
+   "description": "Normal walking",
+   "seconds": 64.501,
+   "frames": 3870,
+   "fps": 59.999
+  },
+  {
    "path": "skeleton/Neutral_FW/Neutral_FW_skeleton.glb",
    "url": "https://huggingface.co/datasets/codepawl/100style-glb/resolve/964ff0f96f1aeb87aa4256d19b2fe1bfd6497583/skeleton/Neutral_FW/Neutral_FW_skeleton.glb",
    "revision": "964ff0f96f1aeb87aa4256d19b2fe1bfd6497583",
@@ -317,6 +347,21 @@
    "fps": 59.999
   },
   {
+   "path": "skeleton/Proud_FR/Proud_FR_skeleton.glb",
+   "url": "https://huggingface.co/datasets/codepawl/100style-glb/resolve/964ff0f96f1aeb87aa4256d19b2fe1bfd6497583/skeleton/Proud_FR/Proud_FR_skeleton.glb",
+   "revision": "964ff0f96f1aeb87aa4256d19b2fe1bfd6497583",
+   "bytes": 1523800,
+   "sha256": "03d97ead30cda286aeaa70e764615b476785d620f71f73c1c64d652ded700055",
+   "licence": "CC-BY-4.0",
+   "credit": "The 100STYLE Dataset - Ian Mason",
+   "clip": "Proud_FR",
+   "style": "Proud",
+   "description": "Straight back arms move as if marching to a lesser degree",
+   "seconds": 65.701,
+   "frames": 3942,
+   "fps": 59.999
+  },
+  {
    "path": "skeleton/Proud_FW/Proud_FW_skeleton.glb",
    "url": "https://huggingface.co/datasets/codepawl/100style-glb/resolve/964ff0f96f1aeb87aa4256d19b2fe1bfd6497583/skeleton/Proud_FW/Proud_FW_skeleton.glb",
    "revision": "964ff0f96f1aeb87aa4256d19b2fe1bfd6497583",
@@ -329,6 +374,21 @@
    "description": "Straight back arms move as if marching to a lesser degree",
    "seconds": 94.735,
    "frames": 5684,
+   "fps": 59.999
+  },
+  {
+   "path": "skeleton/Rushed_FR/Rushed_FR_skeleton.glb",
+   "url": "https://huggingface.co/datasets/codepawl/100style-glb/resolve/964ff0f96f1aeb87aa4256d19b2fe1bfd6497583/skeleton/Rushed_FR/Rushed_FR_skeleton.glb",
+   "revision": "964ff0f96f1aeb87aa4256d19b2fe1bfd6497583",
+   "bytes": 902872,
+   "sha256": "4058d299deb55ea3518498466427188a86a525b0f68f7f9af6d47b9f818338eb",
+   "licence": "CC-BY-4.0",
+   "credit": "The 100STYLE Dataset - Ian Mason",
+   "clip": "Rushed_FR",
+   "style": "Rushed",
+   "description": "Rushing about swinging arms for extra momentum",
+   "seconds": 38.751,
+   "frames": 2325,
    "fps": 59.999
   },
   {

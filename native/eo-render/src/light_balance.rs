@@ -207,7 +207,7 @@ mod tests {
                 for (label, src) in shaders() {
                     if label == "occlusion" {
                         // the crowns' map and its fold at the occlusion pass's (and the gather's) stores
-                        assert!(src.contains("@binding(9) var cn_map") && src.contains("fn ao_canopy("), "{name} {label}: the canopy");
+                        assert!(src.contains("@binding(10) var cn_map") && src.contains("fn ao_canopy("), "{name} {label}: the canopy");
                         assert_eq!(src.matches("let lb_cn = ao_canopy(").count(), if f.screen_gi { 2 } else { 1 }, "{name} {label}");
                     } else {
                         assert!(src.contains("const LB_PARTS: u32"), "{name} {label}: the constants");

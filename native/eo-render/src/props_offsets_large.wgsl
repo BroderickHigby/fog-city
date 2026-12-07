@@ -14,6 +14,10 @@ fn offsets_large(@builtin(local_invocation_index) view: u32) {
         let n = atomicLoad(&pr_counts[view * meshes + j]);
         atomicStore(&pr_counts[(PR_VIEWS + view) * meshes + j], visible);
         let mesh = pr_meshes[j];
+// mg:on+
+        pr_glass_cmd(mesh, view, n, visible_base + visible);
+        if (view == 0u || view == 4u) { triangles += n * mesh.glass_count / 3u; }
+// mg:end
 // lp:on+
         // (`--leaf-pbr`) a routed mesh's alpha-tested part in a camera view keeps the slot of
         // its own index, past the compacted list's (props.rs draws that range in the leaf pipeline)

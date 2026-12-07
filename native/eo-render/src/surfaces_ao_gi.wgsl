@@ -115,6 +115,12 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let world = P + look.cam_pos.xyz;
     let vd = dot(P, fwd);
     textureStore(ao_zout, hp, vec4<f32>(vd));
+    // (`--no-underground-cull`, bit 5) inside an enclosed baked station: zero station
+    // pixels read `lk_ao` (only `lk_ao_z` is read by `sky_ssr`), so skip the GI gather.
+    if ((u32(look.ao_params.w + 0.5) & 32u) != 0u) {
+        textureStore(ao_out, hp, vec4<f32>(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
     // Normal from the depth neighbours, the smaller step on each axis (at the
     // frame's edge the clamped neighbour is the point itself: the other one;
     // a NaN here would live on in the history and spread through it).
