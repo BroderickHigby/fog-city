@@ -1985,18 +1985,21 @@ fn st_sign_light(
         let e_luma = dot(raw_e, vec3<f32>(0.2126, 0.7152, 0.0722));
         emit_c = raw_e / (1.0 + 0.32 * e_luma);
     } else if (sg.kind == ST_SIGN_WAYFINDING) {
-        // Backlit polycarbonate BART/Muni wayfinding sign, TVM front panel, and booth fascia/monitors.
-        glass_r = 0.08;
-        ssr_scale = 0.46;
-        spec_scale = 0.70;
-        diff_scale = 0.20;
-        acrylic_w = 0.34;
+        // Opaque matte-black acrylic mask BART/Muni backlit wayfinding lightbox: black background
+        // blocks internal fluorescent transmission while cutout letters, arrows & colored badges glow.
+        glass_r = 0.14;
+        ssr_scale = 0.28;
+        spec_scale = 0.55;
+        diff_scale = 0.35;
+        acrylic_w = 0.22;
+        let tex_luma = dot(tex_c, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let backlit_mask = smoothstep(0.010, 0.075, tex_luma);
         let diffuser = (0.94 + 0.06 * smoothstep(0.0, 0.04, edge_d)) * (0.97 + 0.04 * sin(uv.y * 3.14159265));
-        let raw_e = tex_c * (sg.emissive * diffuser * border_ao);
+        let raw_e = tex_c * (sg.emissive * diffuser * border_ao * backlit_mask);
         let e_luma = dot(raw_e, vec3<f32>(0.2126, 0.7152, 0.0722));
-        emit_c = raw_e / (1.0 + 0.20 * e_luma);
+        emit_c = raw_e / (1.0 + 0.16 * e_luma);
     } else if (sg.kind == ST_SIGN_LED) {
-        // Smoked-acrylic overhead LED arrival board: deep smoked glazing + warm-amber fluorescent/LED halation.
+        // Smoked-acrylic overhead LED arrival board: deep smoked glazing + true-color RGB LED halation.
         glass_r = 0.06;
         ssr_scale = 0.62;
         spec_scale = 0.80;
@@ -2005,7 +2008,7 @@ fn st_sign_light(
         frame_ao = mix(0.82, 1.0, smoothstep(0.0, 0.025, edge_d));
         let px_luma = dot(tex_c, vec3<f32>(0.2126, 0.7152, 0.0722));
         let led_mask = smoothstep(0.015, 0.14, px_luma);
-        // Subtle 4-tap smoked-acrylic internal warm-amber LED halation around active dot-matrix characters.
+        // Subtle 4-tap smoked-acrylic internal true-color LED halation around active characters/line bullets.
         let h_off = vec2<f32>(0.0045, 0.0085);
         let h_gx = gx * 4.5;
         let h_gy = gy * 4.5;
@@ -2015,15 +2018,15 @@ fn st_sign_light(
         let h3 = textureSampleGrad(st_signs, kit_sampler, clamp(uv_s - vec2<f32>(0.0, h_off.y), mip_half, vec2<f32>(1.0) - mip_half), sg.slice, h_gx, h_gy).rgb;
         let halo_avg = 0.25 * (h0 + h1 + h2 + h3);
         let halo_luma = dot(halo_avg, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let warm_halation = mix(halo_avg, vec3<f32>(1.06, 0.66, 0.20) * halo_luma, 0.55) * (sg.emissive * 0.26 * smoothstep(0.02, 0.24, halo_luma));
-        emit_c = (tex_c * (sg.emissive * (0.18 + 1.00 * led_mask)) + warm_halation) * frame_ao;
+        let led_halation = halo_avg * (sg.emissive * 0.24 * smoothstep(0.02, 0.24, halo_luma));
+        emit_c = (tex_c * (sg.emissive * (0.04 + 1.04 * led_mask)) + led_halation) * frame_ao;
     } else {
-        // Ambient-lit brushed aluminum / enamel Emergency Call Box graphic plate.
-        glass_r = 0.28;
+        // Ambient-lit matte vinyl/enamel/anodized architectural plaque (Muni shaft direction plaque, wall 'E', Emergency Box).
+        glass_r = 0.36;
         ssr_scale = 0.0;
-        spec_scale = 0.85;
+        spec_scale = 0.52;
         diff_scale = 1.0;
-        frame_ao = mix(0.84, 1.0, smoothstep(0.0, 0.025, edge_d));
+        frame_ao = mix(0.86, 1.0, smoothstep(0.0, 0.025, edge_d));
         emit_c = tex_c * sg.emissive;
     }
     let dfg = lk_dfg(nv, glass_r);
