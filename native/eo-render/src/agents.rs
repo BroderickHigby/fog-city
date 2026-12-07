@@ -526,6 +526,7 @@ fn agents_city_source() -> String {
     // (`agents_rt.wgsl` splices into `agent-opaque-car-rt` via outer `shader_features()`).
     ag_f.rt_gi = false;
     ag_f.rt_reflect = false;
+    ag_f.path_trace = false;
     ag_f.rt_refine = false;
     ag_f.rt_shadows = false;
     ag_f.rt_contact = false;

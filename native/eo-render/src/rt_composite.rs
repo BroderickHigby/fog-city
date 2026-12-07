@@ -603,6 +603,35 @@ mod tests {
         assert_eq!(span as usize, std::mem::offset_of!(RtCompositeView, int_origin_extent));
     }
 
+    /// (`--path-trace`) The path tracer's composite (`// sf:PATH_TRACE`) is compiled in only with
+    /// its switch: without it the composite is the one-bounce GI's; with it (alone or beside
+    /// `--rt-gi`) the composite and the city's G-buffer validate.
+    #[test]
+    fn path_trace_composite_only_with_its_switch() {
+        let validate = |label: &str, src: &str| {
+            let m = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        };
+        for f in [crate::look::ShaderFeatures::NONE, crate::look::ShaderFeatures::ALL] {
+            assert!(!f.path_trace, "no preset compiles the path tracer in");
+            let off = crate::look::with_shader_features(crate::look::ShaderFeatures { rt_gi: true, ..f }, shader_source);
+            assert!(!off.contains("rc_upsample_pt") && !off.contains("misc.x > 1.5"), "off: no trace of the path tracer");
+            validate("composite (off)", &off);
+            for rt_gi in [false, true] {
+                crate::look::with_shader_features(crate::look::ShaderFeatures { path_trace: true, rt_gi, ..f }, || {
+                    let on = shader_source();
+                    assert!(on.contains("fn rc_upsample_pt") && on.contains("misc.x > 1.5"), "on: the path tracer's composite");
+                    validate("composite (on)", &on);
+                    let city = crate::look::city_shader_source();
+                    assert!(city.contains("fn fs_rtg") && city.contains("rtg_a = vec4"), "on: the city writes the G-buffer the path tracer reads");
+                    validate("city (on)", &city);
+                });
+            }
+        }
+    }
+
     /// Every lit pipeline's shader as composed with the options off is, after
     /// translation to Metal, the shader of the frame before the options
     /// existed: the composition differs from the old one only by the hook's

@@ -1,15 +1,16 @@
 //! Opt-in multi-bounce path tracer (`--path-trace`): hardware ray queries
 //! (wgpu `EXPERIMENTAL_RAY_QUERY`) against the static city (`rt_scene.rs`),
-//! half resolution, tracing 2-3 bounces (diffuse cosine + glossy GGX VNDF,
-//! Russian roulette, next-event direct sun + analytic sky) from the G-buffer
-//! (`rt_composite.rs`), with progressive temporal accumulation when the camera
-//! is stationary and reprojected variance-clamped blending when moving
-//! (`rt_path_trace.wgsl`).
+//! half resolution, tracing diffuse cosine paths of up to `max_bounces` bounces
+//! (Russian roulette, next-event direct sun on the first hit, the analytic sky
+//! on a miss) from the G-buffer (`rt_composite.rs`), with progressive temporal
+//! accumulation when the camera is stationary, reprojected variance-clamped
+//! blending when moving, and an SVGF-style a-trous filter (`rt_path_trace.wgsl`).
+//! It takes the one-bounce GI's place (`rt_gi.rs` is not made with it).
 //!
 //! The switch: `LightingOptions::path_trace` / `ShaderFeatures::path_trace`
-//! (off by default, no tier turns it on); gated on `GpuContext::ray_query`
-//! (Metal) with a single-sample target. When off, shader text, layouts and
-//! passes are unchanged.
+//! (`--path-trace` / `--no-path-trace`; off by default, no tier turns it on);
+//! gated on `GpuContext::ray_query` (Metal) with a single-sample target. When
+//! off, shader text (`// sf:PATH_TRACE`), layouts and passes are unchanged.
 
 use crate::lighting;
 use crate::rt_scene::RtScene;
