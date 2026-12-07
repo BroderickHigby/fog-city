@@ -139,7 +139,8 @@ pub struct CineUniform {
     /// (`--auto-exposure-v2`) x tunnel-bore awareness (`0..1`, expands daytime stop-down
     /// headroom looking out sunlit tunnel mouths), y `auto_exposure_v2` enabled (`1/0`);
     /// z (`--air-lens`) the highlights' push knee (EV over grey; read only behind `SF_AIR_LENS`,
-    /// `air_lens_terms`); w reserved. Zero without the features.
+    /// `air_lens_terms`); w (`--photo-tonemap`) daytime photographic AgX blend weight (`0..1`,
+    /// strictly `0` through blue hour and night, `1` by day). Zero without the features.
     pub cam9: [f32; 4],
 }
 
@@ -646,30 +647,109 @@ pub fn air_lens_terms(u: &mut CineUniform, sun_alt_deg: f64) {
     }
 }
 
-/// (`--photo-tonemap`) Photographic daytime dynamic-range headroom, overcast exposure lift,
-/// and shadow chroma preservation on the camera uniform (night and blue hour stay unchanged):
-/// - daytime `highlight_room_ev` (`cam3.y`) raised from 2.5 to 3.15 EV so sunlit clouds and
-///   concrete render crisp and luminous without clipping;
-/// - overcast exposure compensation (`cam1.z`) nudged +0.22 EV (paired with sky-suppressed
-///   ground metering in `cine_camera.wgsl`) so overcast turf sits naturally at ~0.07-0.12;
-/// - daytime `shadow_contrast` floor (`cam0.x`) raised from 0.70 to 0.78 and daytime shadow
-///   chroma floor (`cam5.z`) raised from 0.70 to 0.88 so dark crevices keep crisp depth and
-///   natural colour instead of milky grey.
+/// (`--photo-tonemap`) Photographic daytime dynamic-range headroom, overcast ground exposure lift,
+/// shadow chroma preservation, and digital-crunch taming on the camera uniform. Strictly `0` through
+/// blue hour (`sun_alt <= -1 deg`) and night so night/blue-hour renders remain byte-for-byte unchanged:
+/// - `cam9.w`: daytime photographic AgX blend weight (`smoothstep(-1, 5, sun_alt_deg)`);
+/// - daytime `highlight_room_ev` (`cam3.y`) raised from 2.5 to 3.15 EV so bilateral local exposure
+///   avoids HDR halo compression on bright skies and leaves highlight roll-off to the AgX shoulder;
+/// - overcast exposure compensation (`cam1.z`) lifted +0.36 EV (paired with sky-suppressed ground
+///   metering in `cine_camera.wgsl`) to offset the -0.32 EV filmic key headroom so overcast grass
+///   stays naturally exposed while overcast clouds remain airy and unclipped;
+/// - daytime `shadow_contrast` floor (`cam0.x`) raised from 0.70 to 0.78 and daytime shadow chroma
+///   floor (`cam5.z`) raised from 0.70 to 0.88 so shaded foliage retains deep evergreen density;
+/// - daytime local detail (`cam3.z`), RCAS (`cam5.w`), and 3x3 unsharp (`cam5.y`) moderated from
+///   1.35 / 0.90 / 0.65 toward 1.12 / 0.56 / 0.22 so fine grass blades and foliage read softly
+///   photographic rather than digitally oversharpened while architecture remains crisp.
 pub fn photo_tonemap_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64) {
-    let day = day_share(sun_alt_deg);
+    let day = if sun_alt_deg.is_nan() { 1.0 } else { eo_look::math::smoothstep(-1.0, 5.0, sun_alt_deg) };
     if day <= 0.0 {
         return;
     }
+    u.cam9[3] = day as f32;
     let room = u.cam3[1] as f64;
     u.cam3[1] = (room + (3.15f64.max(room) - room) * day) as f32;
     let ov = eo_look::math::smoothstep(0.35, 0.90, overcast.clamp(0.0, 1.0)) * day;
-    u.cam1[2] += (0.22 * ov) as f32;
+    u.cam1[2] += (0.36 * ov) as f32;
     let sc = u.cam0[0] as f64;
     u.cam0[0] = (sc + (0.78f64.max(sc) - sc) * day) as f32;
     if u.cam5[2] > 0.0 {
         let sat = u.cam5[2] as f64;
         u.cam5[2] = (sat + (0.88f64.max(sat) - sat) * day) as f32;
     }
+    let detail = u.cam3[2] as f64;
+    if detail > 1.12 {
+        u.cam3[2] = (detail + (1.12 - detail) * day) as f32;
+    }
+    let unsharp = u.cam5[1] as f64;
+    if unsharp > 0.22 {
+        u.cam5[1] = (unsharp + (0.22 - unsharp) * day) as f32;
+    }
+    let rcas = u.cam5[3] as f64;
+    if rcas > 0.56 {
+        u.cam5[3] = (rcas + (0.56 - rcas) * day) as f32;
+    }
+}
+
+/// (`--photo-tonemap`) CPU reference of `look_cine_camera.wgsl` `cam_photo_tone_log`:
+/// strictly monotonic C-infinity log-EV response pivoted about middle grey (0 EV) with
+/// `-0.32 EV` photographic key headroom, `1.21` midtone slope, velvety `0.65` shadow toe
+/// about `-3.15 EV`, and airy `0.96` highlight shoulder easing above `+1.30 EV`.
+pub fn photo_agx_tone_log(u: f64) -> f64 {
+    let sp = |x: f64| x.max(0.0) + (-x.abs()).exp().ln_1p();
+    let ue = u - 0.32;
+    let k_toe = (1.21 - 0.65) * 0.58 * sp(3.15 / 0.58);
+    let k_hi0 = sp(-1.30 / 1.05);
+    let z = 0.65 * ue + (1.21 - 0.65) * 0.58 * sp((ue + 3.15) / 0.58) - k_toe;
+    z - (1.21 - 0.96) * 1.05 * (sp((ue - 1.30) / 1.05) - k_hi0)
+}
+
+/// (`--photo-tonemap`) CPU reference of `look_cine_camera.wgsl` `cam_photo_agx`:
+/// Rec. 709 CIE xy chromaticity inset + primary rotation -> per-channel `photo_agx_tone_log`
+/// & 6th-order AgX log-sigmoid -> restrained outset -> neutral-preserving Oklab print-emulsion
+/// dye separation -> soft Rec. 709 gamut mapping (`gamut`). Exposed scene linear -> display linear.
+pub fn photo_agx_display(x: [f64; 3]) -> [f64; 3] {
+    // Column-major matrices matching `look_cine_camera.wgsl` `cam_photo_agx`.
+    const M_IN: [[f64; 3]; 3] = [
+        [0.891679603, 0.053841243, 0.039286645],
+        [0.058220129, 0.837361637, 0.068521677],
+        [0.050100268, 0.108797121, 0.892191678],
+    ];
+    const M_OUT: [[f64; 3]; 3] = [
+        [1.161590292, -0.043420590, -0.043420590],
+        [-0.074695395, 1.130315487, -0.074695395],
+        [-0.086894897, -0.086894897, 1.118115985],
+    ];
+    let mul = |m: &[[f64; 3]; 3], v: [f64; 3]| [0, 1, 2].map(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2]);
+    let g = 0.18f64.log2();
+    let [lo_ev, hi_ev] = CAM_AGX_EV;
+    let v = mul(&M_IN, x.map(|c| c.max(0.0))).map(|c| {
+        let u = (g + photo_agx_tone_log(c.max(1e-10).log2() - g)).clamp(lo_ev, hi_ev);
+        let t = (u - lo_ev) / (hi_ev - lo_ev);
+        let (t2, t4) = (t * t, t * t * t * t);
+        (15.5 * t4 * t2 - 40.14 * t4 * t + 31.96 * t4 - 6.868 * t2 * t + 0.4298 * t2 + 0.1191 * t - 0.00232).clamp(0.0, 1.0)
+    });
+    let l = luma(v);
+    let v = v.map(|c| (l + (c - l) * 1.15).clamp(0.0, 1.0).powf(2.2));
+    let mut out = mul(&M_OUT, v).map(|c| c.clamp(0.0, 1.0));
+    let lab = oklab(out);
+    let chroma = lab[1].hypot(lab[2]);
+    if chroma > 1e-5 {
+        let (ua, ub) = (lab[1] / chroma, lab[2] / chroma);
+        let d_sky = (ua * -0.20791169 + ub * -0.97814760).clamp(-1.0, 1.0).acos();
+        let w_sky = (1.0 - eo_look::math::smoothstep(0.0, 0.76794487, d_sky)) * eo_look::math::smoothstep(0.35, 0.62, lab[0]);
+        let d_grn = (ua * -0.55919290 + ub * 0.82903757).clamp(-1.0, 1.0).acos();
+        let w_grn = (1.0 - eo_look::math::smoothstep(0.0, 0.59341195, d_grn))
+            * eo_look::math::smoothstep(0.10, 0.24, lab[0])
+            * (1.0 - eo_look::math::smoothstep(0.68, 0.85, lab[0]));
+        let dtheta = -0.14835299 * w_sky + 0.11344640 * w_grn;
+        let c_scale = (1.0 + 0.04 * w_sky * eo_look::math::smoothstep(0.55, 0.82, lab[0])) * (1.0 - 0.04 * w_grn);
+        let (cs, sn) = (dtheta.cos(), dtheta.sin());
+        let a2 = (lab[1] * cs - lab[2] * sn) * c_scale;
+        let b2 = (lab[1] * sn + lab[2] * cs) * c_scale;
+        out = oklab_inv([lab[0], a2, b2]);
+    }
+    gamut(out)
 }
 
 /// (`--lens-flare`) the most point sources the meter keeps a frame.
@@ -3276,7 +3356,7 @@ mod tests {
         let on_opts = crate::look::LookOptions { photo_tonemap: true, ..def };
         assert!(crate::look::ShaderFeatures::of(&on_opts, false, false, false).photo_tonemap);
 
-        let bits = CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_METER | CAM_BIT_HUE | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL;
+        let bits = CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_METER | CAM_BIT_HUE | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL | CAM_BIT_SHARPEN;
         let base_day = CineUniform::with_camera_v2(52.0, bits, true, None, false);
         let mut clear = base_day;
         photo_tonemap_terms(&mut clear, 52.0, 0.0);
@@ -3284,15 +3364,60 @@ mod tests {
         assert!((clear.cam1[2] - base_day.cam1[2]).abs() < 1e-6, "clear-sky compensation unchanged");
         assert!(clear.cam0[0] >= 0.779, "daytime shadow_contrast floor lifted: {}", clear.cam0[0]);
         assert!(clear.cam5[2] >= 0.879, "daytime shadow chroma preserved: {}", clear.cam5[2]);
+        assert!((clear.cam9[3] - 1.0).abs() < 1e-5, "daytime AgX blend weight is 1.0: {}", clear.cam9[3]);
+        assert!(clear.cam3[2] <= 1.13 && clear.cam3[2] < base_day.cam3[2], "daytime detail crunch moderated: {}", clear.cam3[2]);
+        assert!(clear.cam5[1] <= 0.23 && clear.cam5[1] < base_day.cam5[1], "daytime unsharp crunch moderated: {}", clear.cam5[1]);
+        assert!(clear.cam5[3] <= 0.57 && clear.cam5[3] < base_day.cam5[3], "daytime RCAS crunch moderated: {}", clear.cam5[3]);
 
         let mut overcast = base_day;
         photo_tonemap_terms(&mut overcast, 52.0, 1.0);
-        assert!(overcast.cam1[2] > base_day.cam1[2] + 0.18, "overcast compensation lifted: {} vs {}", overcast.cam1[2], base_day.cam1[2]);
+        assert!(overcast.cam1[2] > base_day.cam1[2] + 0.30, "overcast compensation lifted: {} vs {}", overcast.cam1[2], base_day.cam1[2]);
 
-        let base_night = CineUniform::with_camera_v2(-20.0, bits, true, None, false);
-        let mut night = base_night;
-        photo_tonemap_terms(&mut night, -20.0, 1.0);
-        assert_eq!(bytemuck::bytes_of(&night), bytemuck::bytes_of(&base_night), "night unchanged");
+        for (label, alt) in [("blue-hour", -5.0), ("night", -20.0)] {
+            let base = CineUniform::with_camera_v2(alt, bits, true, None, false);
+            let mut after = base;
+            photo_tonemap_terms(&mut after, alt, 1.0);
+            assert_eq!(bytemuck::bytes_of(&after), bytemuck::bytes_of(&base), "{label} must remain byte-for-byte unchanged");
+        }
+
+        // Verify strict monotonicity, achromatic neutrality, velvety toe, airy cloud shoulder,
+        // cerulean sky hue, clean meadow grass hue, and faithful skin hue on `photo_agx_display`.
+        let srgb = |l: f64| 255.0 * if l <= 0.0031308 { 12.92 * l } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+        let mut prev_log = f64::NEG_INFINITY;
+        let mut prev_luma = -1.0;
+        for step in -120..=80 {
+            let ev = step as f64 * 0.1;
+            let z = photo_agx_tone_log(ev);
+            assert!(z > prev_log, "photo_agx_tone_log must be strictly monotonic at {ev} EV");
+            prev_log = z;
+            if (-60..=60).contains(&step) {
+                let y = 0.18 * 2f64.powf(ev);
+                let rgb = photo_agx_display([y; 3]);
+                let spread = rgb[0].max(rgb[1]).max(rgb[2]) - rgb[0].min(rgb[1]).min(rgb[2]);
+                assert!(spread < 1e-5, "achromatic neutrality failed at {ev} EV: {rgb:?}");
+                assert!(rgb[1] >= prev_luma - 1e-9, "display luminance must stay monotonic at {ev} EV");
+                prev_luma = rgb[1];
+            }
+        }
+        let toe_srgb = srgb(photo_agx_display([0.18 * 2f64.powf(-4.0); 3])[1]);
+        assert!((12.0..20.0).contains(&toe_srgb), "velvety shadow toe at -4 EV: {toe_srgb}");
+        let cloud_srgb = srgb(photo_agx_display([0.18 * 2f64.powf(2.6); 3])[1]);
+        assert!((195.0..226.0).contains(&cloud_srgb), "airy cloud shoulder at +2.6 EV: {cloud_srgb}");
+        let hue_deg = |c: [f64; 3]| {
+            let lab = oklab(c);
+            (lab[2].atan2(lab[1]).to_degrees()).rem_euclid(360.0)
+        };
+        let sky_out = photo_agx_display([0.246, 0.400, 0.708]);
+        let sky_h = hue_deg(sky_out);
+        let sky_c = oklab(sky_out)[1].hypot(oklab(sky_out)[2]);
+        assert!((236.0..248.0).contains(&sky_h), "photographic cerulean sky hue: {sky_h}");
+        assert!(sky_c < 0.075, "attenuated photographic sky chroma: {sky_c}");
+        let grass_out = photo_agx_display([0.121, 0.148, 0.050]);
+        let grass_h = hue_deg(grass_out);
+        assert!((120.0..129.0).contains(&grass_h), "clean meadow grass hue: {grass_h}");
+        let skin_in = [0.400, 0.250, 0.185];
+        let skin_dh = ((hue_deg(photo_agx_display(skin_in)) - hue_deg(skin_in) + 180.0).rem_euclid(360.0)) - 180.0;
+        assert!(skin_dh.abs() < 5.0, "skin tone hue preserved: dh={skin_dh}");
 
         let validate = |label: &str, src: &str| {
             let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));

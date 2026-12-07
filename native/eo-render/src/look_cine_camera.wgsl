@@ -144,36 +144,79 @@ fn cam_hue_tone(x0: vec3<f32>) -> vec3<f32> {
     return cam_gamut(d);
 }
 
-/// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Photographic filmic log-EV shaper pivoted at
-/// middle grey (0 EV): adds crisp midtone separation and a clean non-crushing shadow toe
-/// for dark crevices and root pockets while preserving smooth AgX highlight roll-off.
-/// Strictly monotonic across the full EV range (minimum derivative > 0.80).
-fn cam_photo_filmic_ev(ev: f32) -> f32 {
-    let t = ev * 0.65;
-    let mid_s = 0.16 * (t * inverseSqrt(1.0 + t * t));
-    let toe_band = smoothstep(-5.2, -3.4, ev) * (1.0 - smoothstep(-2.2, -0.8, ev));
-    return ev + mid_s - 0.22 * toe_band;
+/// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Strictly monotonic photographic filmic log-EV
+/// response pivoted about middle grey (0 EV) in the AgX inset space:
+/// - subtle key headroom shift (`-0.32 EV`) keeps daylight sky and clouds off harsh clipping;
+/// - moderate midtone slope (`1.21`) replaces crunchy S-curve contrast with natural gradation;
+/// - velvety shadow toe (`0.65` slope easing about `-3.15 EV`) preserves deep pine shadows
+///   without crushing dark crevices or lifting blacks into grey;
+/// - airy highlight shoulder (`0.96` slope easing smoothly above `+1.30 EV`) feeds cleanly
+///   into the AgX log-sigmoid for smooth, clip-free cloud roll-off.
+fn cam_photo_tone_log(u: vec3<f32>) -> vec3<f32> {
+    let ue = u - vec3<f32>(0.32);
+    let xt = (ue - vec3<f32>(-3.15)) / 0.58;
+    let sp_t = max(xt, vec3<f32>(0.0)) + log(vec3<f32>(1.0) + exp(-abs(xt)));
+    // (1.21 - 0.65) * 0.58 * softplus(3.15 / 0.58) = 1.765419053
+    var z = 0.65 * ue + (1.21 - 0.65) * 0.58 * sp_t - vec3<f32>(1.765419053);
+    let xh = (ue - vec3<f32>(1.30)) / 1.05;
+    let sp_h = max(xh, vec3<f32>(0.0)) + log(vec3<f32>(1.0) + exp(-abs(xh)));
+    // softplus(-1.30 / 1.05) = 0.254592567
+    z = z - (1.21 - 0.96) * 1.05 * (sp_h - vec3<f32>(0.254592567));
+    return z;
 }
 
-/// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Hue-preserving photographic AgX display transform:
-/// shapes exposed luminance with `cam_photo_filmic_ev`, passes through `cam_agx` for smooth
-/// shoulder roll-off, restores natural midtone Oklab chroma (+7%) without shifting hue,
-/// rolls bright highlights smoothly to white over +1.6..+4.5 EV, and applies soft gamut mapping.
-fn cam_photo_hue_tone(x0: vec3<f32>) -> vec3<f32> {
-    let x = max(x0, vec3<f32>(0.0));
-    let y = dot(x, CAM_LW);
-    if (!(y > 1e-10)) {
-        return vec3<f32>(0.0);
+/// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Photographic AgX display transform with calibrated
+/// CIE xy chromaticity inset & primary rotation, smooth filmic log-sigmoid (`cam_photo_tone_log`),
+/// restrained outset, neutral-preserving Oklab print-emulsion hue separation (cerulean sky blue
+/// and clean meadow foliage while keeping skin, brick, golden light, and neutrals faithful),
+/// and soft Rec. 709 gamut mapping.
+fn cam_photo_agx(x0: vec3<f32>) -> vec3<f32> {
+    // Column-major Rec. 709 -> inset working space (CIE xy inset (0.20, 0.18, 0.22),
+    // primary rotation (+1.5, +0.5, -2.0) deg; every row sums to 1.0, every entry > 0).
+    let m_in = mat3x3<f32>(
+        vec3<f32>(0.891679603, 0.053841243, 0.039286645),
+        vec3<f32>(0.058220129, 0.837361637, 0.068521677),
+        vec3<f32>(0.050100268, 0.108797121, 0.892191678),
+    );
+    // Column-major restrained outset back to Rec. 709 (inverse of unrotated (0.17, 0.16, 0.18)
+    // inset; every row sums to 1.0 for exact achromatic preservation).
+    let m_out = mat3x3<f32>(
+        vec3<f32>(1.161590292, -0.043420590, -0.043420590),
+        vec3<f32>(-0.074695395, 1.130315487, -0.074695395),
+        vec3<f32>(-0.086894897, -0.086894897, 1.118115985),
+    );
+    var v = m_in * max(x0, vec3<f32>(0.0));
+    let g = log2(0.18);
+    v = vec3<f32>(g) + cam_photo_tone_log(log2(max(v, vec3<f32>(1e-10))) - vec3<f32>(g));
+    v = clamp(v, vec3<f32>(CAM_AGX_LO), vec3<f32>(CAM_AGX_HI));
+    v = (v - vec3<f32>(CAM_AGX_LO)) / (CAM_AGX_HI - CAM_AGX_LO);
+    let v2 = v * v;
+    let v4 = v2 * v2;
+    v = clamp(15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - vec3<f32>(0.00232), vec3<f32>(0.0), vec3<f32>(1.0));
+    let l = dot(v, CAM_LW);
+    v = pow(clamp(vec3<f32>(l) + (v - vec3<f32>(l)) * 1.15, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.2));
+    var out = clamp(m_out * v, vec3<f32>(0.0), vec3<f32>(1.0));
+    // Smooth, neutral-preserving print-emulsion dye separation in Oklab:
+    // - rotates digital periwinkle sky (~258 deg) gently toward cerulean (~241 deg) and cools
+    //   lavender overcast skies while preserving upper-sky chroma clarity;
+    // - shifts olive-yellow foliage (~118 deg) cleanly toward natural meadow green (~123 deg)
+    //   without touching skin tones (40..75 deg), red brick (15..40 deg), or neutrals (C = 0).
+    let lab = cam_oklab(out);
+    let chroma = length(lab.yz);
+    if (chroma > 1e-5) {
+        let uab = lab.yz / chroma;
+        let d_sky = acos(clamp(dot(uab, vec2<f32>(-0.20791169, -0.97814760)), -1.0, 1.0));
+        let w_sky = (1.0 - smoothstep(0.0, 0.76794487, d_sky)) * smoothstep(0.35, 0.62, lab.x);
+        let d_grn = acos(clamp(dot(uab, vec2<f32>(-0.55919290, 0.82903757)), -1.0, 1.0));
+        let w_grn = (1.0 - smoothstep(0.0, 0.59341195, d_grn)) * smoothstep(0.10, 0.24, lab.x) * (1.0 - smoothstep(0.68, 0.85, lab.x));
+        let dtheta = -0.14835299 * w_sky + 0.11344640 * w_grn;
+        let c_scale = (1.0 + 0.04 * w_sky * smoothstep(0.55, 0.82, lab.x)) * (1.0 - 0.04 * w_grn);
+        let cs = cos(dtheta);
+        let sn = sin(dtheta);
+        let ab2 = vec2<f32>(lab.y * cs - lab.z * sn, lab.y * sn + lab.z * cs) * c_scale;
+        out = cam_oklab_inv(vec3<f32>(lab.x, ab2));
     }
-    let ev = log2(y / 0.18);
-    let y_shaped = 0.18 * exp2(cam_photo_filmic_ev(ev));
-    let yd = dot(cam_agx(vec3<f32>(y_shaped)), CAM_LW);
-    var d = x * (yd / y);
-    let lab = cam_oklab(d);
-    let mid_c = 1.0 + 0.07 * smoothstep(0.10, 0.28, lab.x) * (1.0 - smoothstep(0.68, 0.90, lab.x));
-    let hi_k = 1.0 - smoothstep(1.6, 4.5, ev);
-    d = cam_oklab_inv(vec3<f32>(lab.x, lab.yz * (mid_c * hi_k)));
-    return cam_gamut(d);
+    return cam_gamut(out);
 }
 
 /// The local exposure's gain at a pixel of log2 luminance `lx` (exposed by the
@@ -318,6 +361,14 @@ fn cam_sharpen(p: vec2<i32>, c: vec3<f32>, e: f32, strength: f32) -> vec3<f32> {
             // texture keeps the band's gain, a dark shape on the sky takes no ring.
             amt = amt * (1.0 - smoothstep(CAM_AIR_SHARPEN_EDGE.x, CAM_AIR_SHARPEN_EDGE.y, (mx9 - mn9) / max(mx9, 1e-5)));
             ov = 0.0;
+        }
+        if (SF_PHOTO_TONEMAP && cine.cam9.w > 0.001) {
+            // (`--photo-tonemap`) eliminate overshoot halos and soften digital crunch on
+            // high-contrast fine foliage/grass micro-edges while keeping architecture crisp.
+            let pw = clamp(cine.cam9.w, 0.0, 1.0);
+            let edge_c = smoothstep(0.12, 0.38, (mx9 - mn9) / max(mx9, 1e-5));
+            amt = amt * (1.0 - 0.72 * pw * edge_c);
+            ov = ov * (1.0 - pw);
         }
         ls = clamp(ls + amt * (ec - blur), max(mn9 - ov, 0.0), min(mx9 + ov, 0.999));
     }
@@ -604,8 +655,13 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     }
     // the sharpen, before the lens spreads anything (the bloom is smooth already); not where
     // the focus blurs (it reads the unblurred neighbours).
-    // (`--camera-sharpen`: stronger, `cam5.w`, with its unsharp band)
-    c = mix(cam_sharpen(vec2<i32>(pos), c, e0 * cam_state.gain, select(CAM_SHARPEN, cine.cam5.w, SF_CAM_SHARPEN)), c, smoothstep(0.6, 1.5, coc0));
+    // (`--camera-sharpen`: stronger, `cam5.w`, with its unsharp band; `--photo-tonemap` softens
+    // daytime base RCAS when `--camera-sharpen` is off while `photo_tonemap_terms` moderates `cam5.w` when on)
+    var sharp_s = select(CAM_SHARPEN, cine.cam5.w, SF_CAM_SHARPEN);
+    if (SF_PHOTO_TONEMAP && !SF_CAM_SHARPEN) {
+        sharp_s = sharp_s * mix(1.0, 0.72, clamp(cine.cam9.w, 0.0, 1.0));
+    }
+    c = mix(cam_sharpen(vec2<i32>(pos), c, e0 * cam_state.gain, sharp_s), c, smoothstep(0.6, 1.5, coc0));
     // the bloom, energy kept: the pixel gives up the share the lens spreads
     // (`cam_bloom_part`, as the prefilter took it at adapted exposure) and the levels give it back.
     // Skipped when photo mode already composited bloom upstream (`SF_PHOTO_MODE && cine.bloom.y > 0.5`).
@@ -676,18 +732,32 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         x = cam_filmic_finish(x);
     }
     // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
+    // (`--photo-tonemap`) daytime photographic AgX inset + velvety toe + airy shoulder, fading
+    // smoothly to the baseline path across sunrise/sunset so blue hour and night stay untouched.
     var d: vec3<f32>;
     if (SF_CAM_HUE) {
         if (SF_PHOTO_TONEMAP) {
-            d = to_srgb(cam_photo_hue_tone(x));
+            let pw = clamp(cine.cam9.w, 0.0, 1.0);
+            if (pw >= 0.999) {
+                d = to_srgb(cam_photo_agx(x));
+            } else if (pw > 0.001) {
+                d = to_srgb(mix(cam_hue_tone(x), cam_photo_agx(x), pw));
+            } else {
+                d = to_srgb(cam_hue_tone(x));
+            }
         } else {
             d = to_srgb(cam_hue_tone(x));
         }
     } else {
         if (SF_PHOTO_TONEMAP) {
-            let yx = dot(max(x, vec3<f32>(0.0)), CAM_LW);
-            let scale = select(1.0, 0.18 * exp2(cam_photo_filmic_ev(log2(max(yx, 1e-10) / 0.18))) / max(yx, 1e-10), yx > 1e-10);
-            d = to_srgb(cam_agx(x * scale));
+            let pw = clamp(cine.cam9.w, 0.0, 1.0);
+            if (pw >= 0.999) {
+                d = to_srgb(cam_photo_agx(x));
+            } else if (pw > 0.001) {
+                d = to_srgb(mix(cam_agx(x), cam_photo_agx(x), pw));
+            } else {
+                d = to_srgb(cam_agx(x));
+            }
         } else {
             d = to_srgb(cam_agx(x));
         }

@@ -163,13 +163,15 @@ fn finish_color(radiance: vec3<f32>, pos: vec4<f32>, dims: vec2<f32>) -> vec4<f3
     var c = finish_mesopic(radiance);
     let exposure = look.key.w;
     if (SF_PHOTO_TONEMAP && !finish_blender_camera()) {
+        // Non-camera fallback photographic response (daytime only; night and blue hour stay untouched):
+        // soft airy highlight headroom and velvety shadow toe without harsh midtone S-curve crunch.
+        let day_w = smoothstep(-0.02, 0.09, look.sun.y);
         let ye = lk_luma(max(c, vec3<f32>(0.0))) * exposure;
-        if (ye > 1e-10) {
+        if (day_w > 0.001 && ye > 1e-10) {
             let ev = log2(ye / 0.18);
-            let t = ev * 0.65;
-            let mid_s = 0.16 * (t * inverseSqrt(1.0 + t * t));
-            let toe_band = smoothstep(-5.2, -3.4, ev) * (1.0 - smoothstep(-2.2, -0.8, ev));
-            let scale = exp2(mid_s - 0.22 * toe_band);
+            let toe_lift = 0.14 * (1.0 - smoothstep(-4.8, -2.0, ev)) * smoothstep(-7.0, -4.6, ev);
+            let hi_ease = -0.22 * smoothstep(0.8, 3.6, ev);
+            let scale = exp2((toe_lift + hi_ease - 0.18) * day_w);
             c = c * scale;
         }
     }

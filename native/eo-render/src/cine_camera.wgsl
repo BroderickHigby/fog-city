@@ -137,12 +137,16 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
             let sky = am > 16000.0;
             var mw = cam_meter_weight(uv);
             if (SF_PHOTO_TONEMAP) {
-                // Ground-aware center-lower metering: suppress bright sky (especially overcast)
-                // so overcast ground and foliage expose naturally without clipping cloud texture.
-                let ov = clamp(look.wx.x, 0.0, 1.0);
-                let sky_w = mix(0.45, 0.12, ov);
-                let ground_w = 1.0 + 0.35 * smoothstep(0.35, 0.80, uv.y) * (1.0 - 0.35 * smoothstep(0.22, 0.50, abs(uv.x - 0.5)));
-                mw = mw * select(ground_w, sky_w, sky);
+                // Ground-aware center-lower metering by day (`cine.cam9.w` == 0 at night and blue hour):
+                // suppress bright sky (especially overcast) so ground and foliage expose naturally
+                // without clipping cloud texture.
+                let pw = clamp(cine.cam9.w, 0.0, 1.0);
+                if (pw > 0.001) {
+                    let ov = clamp(look.wx.x, 0.0, 1.0);
+                    let sky_w = mix(0.45, 0.12, ov);
+                    let ground_w = 1.0 + 0.35 * smoothstep(0.35, 0.80, uv.y) * (1.0 - 0.35 * smoothstep(0.22, 0.50, abs(uv.x - 0.5)));
+                    mw = mix(mw, mw * select(ground_w, sky_w, sky), pw);
+                }
             }
             atomicAdd(&wg_hist[hb], u32(mw * 64.0 + 0.5));
             if (SF_CAM_WB && !sky && am >= 2.0) {
