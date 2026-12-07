@@ -570,10 +570,10 @@ pub fn footprint_slab(ring: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
     (r.len() >= 3 && area.sum::<f64>().abs() / 2.0 >= SLAB_MIN_AREA_M2).then_some(r)
 }
 
-/// (`--enterable-houses`) how thick an upper floor is drawn (m): its underside is the ceiling below.
 /// (`--enterable-houses`) the floors' and stairs' tint over the kit's board texture
 /// (`wood-siding`): a finished oak floor's colour, sRGB 0xRRGGBB.
 const INTERIOR_FLOOR_TINT: u32 = 0x9c7048;
+/// (`--enterable-houses`) how thick an upper floor is drawn (m): its underside is the ceiling below.
 const INTERIOR_FLOOR_THICKNESS_M: f64 = 0.2;
 /// (`--house-plans`) the rooms' door leaves: a warm white enamel (sRGB).
 const INTERIOR_DOOR_TINT: u32 = 0xf4eee2;
@@ -1502,8 +1502,7 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             }
             // (`--enterable-houses`, the near pack) the house's floors above the ground and its stairs
             if k == 0 {
-                if let (Some(d), Some(sw)) = (&door, &set.streets) {
-                    let _ = sw;
+                if let (Some(d), Some(_)) = (&door, &set.streets) {
                     let ring: Vec<[f64; 2]> = eo_street::grounding::open_ring(&kc.records[i].polygon.iter().map(|p| [p.x, p.z]).collect::<Vec<_>>());
                     let inner = crate::enterable::interior_of(&planned, d, base_y, &ring, b);
                     let pal = *set.palette_index.get("wood-siding").unwrap_or(&skirt_pal);
