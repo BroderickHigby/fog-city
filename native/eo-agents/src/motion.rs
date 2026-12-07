@@ -207,18 +207,33 @@ pub enum Family {
     LeanWall,
     /// Standing commuter gazing downward (`~25°`) at a smartphone held in front of the lower chest.
     PhoneBrowse,
+    /// Smooth one-shot (`0.85 s`) faregate Clipper contactless tap gesture: right arm reaches
+    /// forward and down onto the angled right-hand NFC reader pad holding card/phone, pauses on
+    /// tap confirmation, and retracts cleanly back into stride.
+    FaregateTap,
+    /// Looping (`4.0 s`) Clipper Ticket Vending Machine interaction: standing squarely before
+    /// the TVM, raising the right hand to tap touchscreen options and lower payment pad.
+    TvmUse,
 }
 
 impl Family {
-    /// True for one-shot non-looping transition clips (`SitDown`, `StandUp`) that
+    /// True for one-shot non-looping transition clips (`SitDown`, `StandUp`, `FaregateTap`) that
     /// must be sampled with clamped `[0, 1]` progress (`MotionMeta::sample_transition`).
     pub const fn is_transition(self) -> bool {
-        matches!(self, Family::SitDown | Family::StandUp)
+        matches!(self, Family::SitDown | Family::StandUp | Family::FaregateTap)
     }
 
-    /// True for poses where the character holds a smartphone prop in hand.
+    /// True for poses where the character holds a smartphone / contactless transit card prop in hand.
     pub const fn holds_phone(self) -> bool {
-        matches!(self, Family::PhoneBrowse | Family::SitBenchPhone | Family::Call | Family::Text | Family::Photo)
+        matches!(
+            self,
+            Family::PhoneBrowse
+                | Family::SitBenchPhone
+                | Family::FaregateTap
+                | Family::Call
+                | Family::Text
+                | Family::Photo
+        )
     }
 }
 
@@ -294,6 +309,12 @@ pub enum Edit {
     /// Standing commuter browsing a smartphone held in front of lower chest (~0.32 m
     /// forward, ~95 deg elbow bend, palm toward eyes, head pitched ~25 deg down).
     PhoneBrowse,
+    /// One-shot (`0.85 s`) faregate Clipper NFC tap: commuter leans subtly toward the
+    /// right-hand faregate console, extends right hand down onto the angled NFC reader,
+    /// holds briefly on confirmation, and retracts cleanly.
+    FaregateTap,
+    /// Looping (`4.0 s`) Ticket Vending Machine screen & keypad interaction.
+    TvmUse,
 }
 
 impl Edit {
@@ -313,14 +334,23 @@ impl Edit {
                 | Edit::StandUp
                 | Edit::LeanWall
                 | Edit::PhoneBrowse
+                | Edit::FaregateTap
+                | Edit::TvmUse
         )
     }
 
-    /// True for the six transit bench, wall-lean, smartphone-browse, and sit/stand transition edits.
+    /// True for the transit bench, wall-lean, smartphone-browse, faregate-tap, TVM-use, and sit/stand edits.
     pub const fn is_transit(self) -> bool {
         matches!(
             self,
-            Edit::SitBench | Edit::SitBenchPhone | Edit::SitDown | Edit::StandUp | Edit::LeanWall | Edit::PhoneBrowse
+            Edit::SitBench
+                | Edit::SitBenchPhone
+                | Edit::SitDown
+                | Edit::StandUp
+                | Edit::LeanWall
+                | Edit::PhoneBrowse
+                | Edit::FaregateTap
+                | Edit::TvmUse
         )
     }
 }
@@ -411,22 +441,26 @@ pub const LOUNGE_MOTIONS_VERSION: u32 = 2;
 pub const SIT_DOWN_SECONDS: f32 = 0.70;
 /// Duration (seconds) of the smooth one-shot `StandUp` skeletal transition clip.
 pub const STAND_UP_SECONDS: f32 = 0.65;
+/// Duration (seconds) of the smooth one-shot `FaregateTap` Clipper card tap clip.
+pub const FAREGATE_TAP_SECONDS: f32 = 0.85;
 
 /// (`CookOptions::lounge_motions`) Transit & everyday commuter procedural loops
-/// and sit/stand transition clips appended to slot 3 after `LOUNGE_ROLES`.
+/// and sit/stand/faregate-tap transition clips appended to slot 3 after `LOUNGE_ROLES`.
 /// Each role keeps `fps * seconds >= 60.0` so short transitions stay smooth and
 /// pass the 60-frame floor check.
-pub const TRANSIT_ROLES: [Role; 6] = [
+pub const TRANSIT_ROLES: [Role; 8] = [
     role("sit-bench", 3, Family::SitBench, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, 6.0, 12.0).with(Edit::SitBench),
     role("sit-bench-phone", 3, Family::SitBenchPhone, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, 6.0, 12.0).with(Edit::SitBenchPhone),
     role("sit-down", 3, Family::SitDown, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, SIT_DOWN_SECONDS, 90.0).with(Edit::SitDown),
     role("stand-up", 3, Family::StandUp, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, STAND_UP_SECONDS, 96.0).with(Edit::StandUp),
     role("lean-wall", 3, Family::LeanWall, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, 6.5, 12.0).with(Edit::LeanWall),
     role("phone-browse", 3, Family::PhoneBrowse, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, 6.0, 12.0).with(Edit::PhoneBrowse),
+    role("faregate-tap", 3, Family::FaregateTap, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, FAREGATE_TAP_SECONDS, 72.0).with(Edit::FaregateTap),
+    role("tvm-use", 3, Family::TvmUse, "f-idle-neutral-01", "m-idle-neutral-01", 1.0, 1.0, 4.0, 16.0).with(Edit::TvmUse),
 ];
 
 /// Bump when `TRANSIT_ROLES` or transit `pose_edit` kinematics change (part of cache key only when `lounge_motions` is enabled).
-pub const TRANSIT_MOTIONS_VERSION: u32 = 1;
+pub const TRANSIT_MOTIONS_VERSION: u32 = 2;
 
 /// (`--people-idles`) The standing repertoire past `ROLES`' three neutral
 /// idles and two waits, whose arms all hang at the sides (elbows bent about
@@ -1398,7 +1432,7 @@ pub fn standing_for_family(m: &MotionMeta, w: &mut WalkerMotion, fam: Family, id
         Family::AngryListen | Family::Accept | Family::Laugh => Family::Listen,
         Family::SitBenchPhone => Family::SitBench,
         Family::SitBench => Family::SitChair,
-        Family::LeanWall => Family::Wait,
+        Family::LeanWall | Family::FaregateTap | Family::TvmUse => Family::Wait,
         Family::PhoneBrowse => Family::Text,
         _ => Family::Idle,
     };
@@ -1594,7 +1628,7 @@ mod tests {
 
     #[test]
     fn transit_roles_and_clamped_transition_phases_stay_in_bounds() {
-        assert_eq!(TRANSIT_ROLES.len(), 6);
+        assert_eq!(TRANSIT_ROLES.len(), 8);
         let c = Manifest::clips().unwrap();
         for r in TRANSIT_ROLES {
             assert!(r.edit.is_transit() && r.edit.is_lounge(), "{} edit flags", r.name);
@@ -1603,10 +1637,10 @@ mod tests {
                 assert!(c.file(&clip_file(id)).is_some(), "{} clip {id} missing from manifest", r.name);
             }
         }
-        assert!(Family::SitDown.is_transition() && Family::StandUp.is_transition());
-        assert!(!Family::SitBench.is_transition() && !Family::LeanWall.is_transition());
-        assert!(Family::PhoneBrowse.holds_phone() && Family::SitBenchPhone.holds_phone());
-        assert!(!Family::SitBench.holds_phone() && !Family::LeanWall.holds_phone());
+        assert!(Family::SitDown.is_transition() && Family::StandUp.is_transition() && Family::FaregateTap.is_transition());
+        assert!(!Family::SitBench.is_transition() && !Family::LeanWall.is_transition() && !Family::TvmUse.is_transition());
+        assert!(Family::PhoneBrowse.holds_phone() && Family::SitBenchPhone.holds_phone() && Family::FaregateTap.holds_phone());
+        assert!(!Family::SitBench.holds_phone() && !Family::LeanWall.holds_phone() && !Family::TvmUse.holds_phone());
 
         // `roles_all` keeps default roles unchanged when lounge == false and appends TRANSIT_ROLES when true.
         assert_eq!(roles_all(false, false, false).len(), ROLES.len());
