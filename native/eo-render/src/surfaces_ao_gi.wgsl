@@ -153,6 +153,9 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let noise = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
     let jitter = fract(noise * 7.13 + 0.37);
     let fade_rnd = fract(noise * 3.61 + 0.73);
+    // (`--photoreal`) Distance-scaled tangent bias (4 mm..30 mm over 1.5..16 m) captures real
+    // tyre, shoe, kerb, and arch-base contact crevices that a flat 3 cm bias skips.
+    let tan_bias = select(0.03, mix(0.004, 0.03, smoothstep(1.5, 16.0, vd)), SF_PHOTOREAL);
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
@@ -193,7 +196,7 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     continue;
                 }
                 // coplanar detail (paint, a kerb lip seen edge-on) is not an occluder.
-                if (dot(delta, N) < 0.03) {
+                if (dot(delta, N) < tan_bias) {
                     continue;
                 }
                 // the reach fades out (1 - d^2 / R^2 of the samples count, chosen per pixel and frame).
@@ -234,7 +237,8 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         vis = 1.0;
     }
-    vis = 1.0 - AO_INTENSITY * (1.0 - vis);
+    let ao_int = select(AO_INTENSITY, min(AO_INTENSITY * 1.18, 1.35), SF_PHOTOREAL);
+    vis = clamp(1.0 - ao_int * (1.0 - vis), 0.0, 1.0);
     gi_store(hp, vec4<f32>(bounce + sun_b, vis), world);
 }
 

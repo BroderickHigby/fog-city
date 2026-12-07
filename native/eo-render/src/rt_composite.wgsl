@@ -255,8 +255,8 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             let day_out = smoothstep(0.02, 0.16, look.sun.y);
             let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
             let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis));
-            let e = s.v.rgb + hemi_floor + look.ambient.xyz + rc_sh(n) * cool_sh * ga.a * mix(0.26, 1.0, sky_vis);
+            let hemi_floor = hemi * cool_sh * (select(0.24, 0.0, SF_PHOTOREAL) * (1.0 - sky_vis));
+            let e = s.v.rgb + hemi_floor + look.ambient.xyz + rc_sh(n) * cool_sh * ga.a * mix(select(0.26, 0.08, SF_PHOTOREAL), 1.0, sky_vis);
 // sf:INTERIOR_PBR+
             // (`--interior-pbr`) inside the market the outdoor sky's ambient is cut: the shelves' crevices stay rich.
             let inside = smoothstep(0.05, 0.35, in_box);
@@ -268,8 +268,8 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             let day_out = smoothstep(0.02, 0.16, look.sun.y) * (1.0 - inside);
             let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
             let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis) * (1.0 - inside));
-            let e = s.v.rgb + hemi_floor + look.ambient.xyz * amb_scale + rc_sh(n) * cool_sh * ga.a * mix(0.26 * (1.0 - inside), 1.0, sky_vis);
+            let hemi_floor = hemi * cool_sh * (select(0.24, 0.0, SF_PHOTOREAL) * (1.0 - sky_vis) * (1.0 - inside));
+            let e = s.v.rgb + hemi_floor + look.ambient.xyz * amb_scale + rc_sh(n) * cool_sh * ga.a * mix(select(0.26, 0.08, SF_PHOTOREAL) * (1.0 - inside), 1.0, sky_vis);
 // sf:!INTERIOR_PBR+
             let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - rc_view.gi.x));
 // sf:INTERIOR_PBR+

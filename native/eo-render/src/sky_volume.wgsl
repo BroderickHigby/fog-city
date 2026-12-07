@@ -132,6 +132,17 @@ fn vol_atmo_sky(d: vec3<f32>) -> vec3<f32> {
     let lc = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
     let gex = clamp((c.g - max(c.r, c.b)) / max(c.g, 1e-6) * 12.0, 0.0, 0.9);
     c = mix(c, lc * vec3<f32>(1.08, 0.99, 0.86), gex);
+    if (SF_PHOTOREAL) {
+        // (`--photoreal`) Restore clear California midday Rayleigh cobalt-azure richness above
+        // the horizon (luminance-preserving chroma recovery, zero effect at golden hour or overcast).
+        let clear_day = smoothstep(0.35, 0.65, skyu.atmo.y) * (1.0 - clamp(skyu.atmo3.x * 4.0, 0.0, 1.0)) * smoothstep(0.08, 0.36, d.y);
+        if (clear_day > 0.001) {
+            let l_sky = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let c_sat = max(vec3<f32>(l_sky) + (c - vec3<f32>(l_sky)) * 1.24, vec3<f32>(0.0));
+            let l_sat = max(dot(c_sat, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-6);
+            c = mix(c, c_sat * (l_sky / l_sat), clear_day * 0.85);
+        }
+    }
     // no shift of green's excess into red and blue (it drew a magenta stripe over a
     // khaki one); the aerosol's colour in the tables fixes the cause.
     // the Earth's shadow and the pink belt over it, opposite a sun from 3 deg up
@@ -600,7 +611,8 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     // the horizon in that azimuth.
     let urban = VOL_AIR_URBAN_EXT_KM * 0.001 * vol_air_mean_exp(eye_y * 0.001, (eye_y + dir.y * dl) * 0.001, VOL_AIR_URBAN_H_KM);
     let golden = skyu.atmo3.y * VOL_CINE_GOLDEN_GAIN * vol_cine_low_sun() * vol_cine_density(eye_y, eye_y + dir.y * dl);
-    let tau_x = (urban + golden) * dl;
+    let near_ap = select(1.0, smoothstep(35.0, 260.0, dl), SF_PHOTOREAL);
+    let tau_x = select((urban + golden) * dl, (0.45 * urban + 0.55 * golden) * dl * near_ap, SF_PHOTOREAL);
     if (tau_x > 1e-5) {
         let tg = exp(-tau_x * skyu.atmo_s.rgb);
         let col = vol_air_cine_sky(dir);
@@ -624,7 +636,7 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     let above_top = smoothstep(skyu.cloud0.y, skyu.cloud0.y + 100.0, eye_y);
     let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
     let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
-    var colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.96, 1.00, 1.05), SF_PHOTOREAL), 0.7) * select(0.6, 0.66, SF_PHOTOREAL);
     if (above_top > 0.0) {
         colw = mix(colw, mix(vec3<f32>(cl), vol_atmo_sky(dh_dir), skyu.atmo2.y), above_top);
     }
@@ -656,7 +668,8 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let lo_y = min(eye_y, y1);
         let hi_y = max(eye_y, y1);
         let inside = select(clamp((ptop - lo_y) / max(hi_y - lo_y, 1e-3), 0.0, 1.0), 1.0, hi_y <= ptop);
-        wv = skyu.atmo3.x * wk * vol_veil_scale() * (1.0 - exp(-3.0 * dist * inside / max(skyu.atmo3.w, 1.0)));
+        let drizzle_near = select(1.0, smoothstep(18.0, 85.0, dist), SF_PHOTOREAL && skyu.atmo3.w > 1200.0);
+        wv = skyu.atmo3.x * wk * vol_veil_scale() * drizzle_near * (1.0 - exp(-3.0 * dist * inside / max(skyu.atmo3.w, 1.0)));
     }
     // (`--look cinematic` keeps its own golden haze below: stage L4's in-scatter and the
     // volume's would both add the sun's phase)
@@ -674,7 +687,7 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let above_top = smoothstep(skyu.cloud0.y, skyu.cloud0.y + 100.0, eye_y);
         let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
         let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
-        var colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
+        var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.96, 1.00, 1.05), SF_PHOTOREAL), 0.7) * select(0.6, 0.66, SF_PHOTOREAL);
         if (above_top > 0.0) {
             let cs = vol_atmo_sky(dh_dir);
             colw = mix(colw, mix(vec3<f32>(cl), cs, skyu.atmo2.y), above_top);
@@ -751,7 +764,7 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     // dome's low sky is ~1.4 x as bright as the bank the volume draws there.
     // x 0.6: at 0.7 fogged far land read ~1.4 x (linear) the fog sky drawn just above it, at 0.5
     // it stood dark against it.
-    var colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.96, 1.00, 1.05), SF_PHOTOREAL), 0.7) * select(0.6, 0.66, SF_PHOTOREAL);
     // seen from above, the fog is its sunlit top: the dome's low-sky brightness, neutral
     if (skyu.atmo2.x > 0.5) {
         // the sky's own horizon colour (its blue-white), so the fog sea meets the sky with no hue step
