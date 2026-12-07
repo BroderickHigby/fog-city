@@ -1035,8 +1035,10 @@ fn sp_pave_cal(la: i32) -> f32 {
 // stochastic tiling where `stochastic` (the random setts; a bonded pattern
 // keeps its one tiling). Sets `sp_sun_vis`.
 fn sp_pave(la: i32, p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, world: vec3<f32>, stochastic: bool) -> SpPave {
-    // (`--plaza-setts`) the grey-stone setts' joints filled to a level of their own (ss_fill)
+    // (`--plaza-setts`) the grey-stone setts' joints filled to a level of their own (ss_fill),
+    // and concrete/brick plaza pavers given per-stone tonal variation, recessed joint AO and worn crowns.
     let setts = SF_PLAZA_SETTS && la == CC0_L_COBBLESTONE_FLOOR_08;
+    let pavers = SF_PLAZA_SETTS && (la == CC0_L_PATTERNED_CONCRETE_PAVERS || la == CC0_L_HERRINGBONE_PAVEMENT);
     var fill = ss_fill(p, setts);
     var o: SpPave;
     let ia = cc0_linv(la);
@@ -1130,6 +1132,9 @@ fn sp_pave(la: i32, p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, world: vec3<f32>
     if (setts) {
         // (`--plaza-setts`) each sett's wear, its polished crown and the joints' fill
         ss_setts(&o, &crown_g, p, t.h, fill, traffic, m0, t.alb / max(lm.rgb, vec3<f32>(1e-3)) * lm.w, uvp, la, ugx, ugy);
+    } else if (pavers) {
+        // (`--plaza-setts`) concrete/brick plaza pavers: per-stone tone & mineral breakup, recessed gritty joint AO, worn crowns
+        ss_pavers(&o, &crown_g, p, max(length(gx), length(gy)), t.h, t.ao, lx.z, lx.y, low, traffic, m0, la == CC0_L_HERRINGBONE_PAVEMENT);
     }
     if (SF_STREET_GLARE) {
         // (`--street-glare`) the crowns the feet polish, a layer that grows toward grazing (the setts' relief masks the joints)
@@ -1896,6 +1901,55 @@ fn ss_setts(o: ptr<function, SpPave>, crown_g: ptr<function, f32>, p: vec2<f32>,
         rough = mix(rough, 1.15, kf);
         (*o).ao = mix((*o).ao, fill_ao, kf);
         (*o).tn = (*o).tn * (1.0 - kf);
+    }
+    (*o).alb = rel;
+    (*o).rough = clamp(rough, 0.3, 1.6);
+}
+
+// (`--plaza-setts`) Concrete and brick plaza pavers (patterned_concrete_pavers,
+// herringbone_pavement): zero extra texture taps, calibrated against the scan's
+// own mean height `h_mean` and mean AO `ao_mean` so far mips converge cleanly.
+fn ss_pavers(o: ptr<function, SpPave>, crown_g: ptr<function, f32>, p: vec2<f32>, fw: f32, h: f32, ao: f32, h_mean: f32, ao_mean: f32, low: f32, traffic: f32, damp: f32, brick: bool) {
+    ss_here = 1.0;
+    let stone_m = select(SS_PAVER_CONCRETE_M, SS_PAVER_BRICK_M, brick);
+    let base_alb = select(SP_CONCRETE_PAVER_ALBEDO, SP_BRICK_PAVER_ALBEDO, brick);
+    // Recessed joints: height below the scan's mean or AO dip in narrow crevices (converges to 0 at far mip mean).
+    let joint_h = clamp((h_mean - 0.015 - h) / max(h_mean * 0.42, 0.14), 0.0, 1.0);
+    let ao_dip = clamp((ao_mean - ao) / max(ao_mean * 0.25, 0.06), 0.0, 1.0);
+    let joint = max(joint_h, ao_dip * 0.65);
+    let top = 1.0 - smoothstep(0.15, 0.65, joint);
+    let crown_p = smoothstep(h_mean - 0.02, h_mean + 0.14, h) * top;
+    // Per-stone / paver-scale tonal variation and subtle warm-cool mineral shift (zero-mean, mip-safe).
+    let q = cc0_turn(p);
+    let keep_stone = 1.0 - smoothstep(stone_m * 0.6, stone_m * 2.2, fw);
+    let wear = (st_noise(q / stone_m + 3.7) * 0.68 + st_noise(q / (stone_m * 2.3) + 8.1) * 0.32 - 0.5) * 2.0;
+    let tint_n = (st_noise(q / (stone_m * 1.45) + 14.3) - 0.5) * 2.0;
+    let mineral_tint = vec3<f32>(1.0 + tint_n * 0.045, 1.0 + tint_n * 0.01, 1.0 - tint_n * 0.055);
+    var rel = (*o).alb * mix(vec3<f32>(1.0), mineral_tint * (1.0 + wear * SS_PAVER_TONE), top * keep_stone);
+    // Fine porous mineral breakup on stone faces near the eye (fades cleanly with footprint).
+    let keep_grain = 1.0 - smoothstep(0.02, 0.14, fw);
+    if (keep_grain > 0.01) {
+        let grain = (st_noise(p / 0.065 + 4.3) * 0.6 + st_noise(p / 0.028 + 11.7) * 0.4 - 0.5) * 2.0;
+        rel = rel * (1.0 + grain * SS_PAVER_GRAIN * top * keep_grain);
+    }
+    // Worn stone crowns cleaned and subtly polished by foot traffic, catching grazing sky sheen.
+    let pol = crown_p * (0.45 + 0.55 * traffic);
+    rel = rel * (1.0 + SS_PAVER_CROWN_CLEAN * pol);
+    var rough = (*o).rough * (1.0 - SS_PAVER_CROWN_POLISH * pol);
+    *crown_g = max(*crown_g * 0.5, pol);
+    // Gritty/dusty recessed joints with deepened sky AO so joints stay crisp in building shadows.
+    if (joint > 0.01) {
+        let jn = st_noise(p / 0.43 + 9.2);
+        var fa = mix(SS_SAND, SS_SOIL, smoothstep(0.32, 0.72, jn * 0.65 + damp * 0.35));
+        let fill_k = joint * SS_PAVER_JOINT_FILL * (1.0 - 0.25 * traffic);
+        rel = mix(rel, fa / base_alb, fill_k);
+        // Crevice darkening without double-darkening where `sp_pave`'s `low` already darkened.
+        rel = rel * (1.0 - SS_PAVER_JOINT_DARK * joint * (1.0 - 0.5 * low));
+        rough = mix(rough, max(rough, 1.18), joint);
+        (*o).ao = (*o).ao * (1.0 - SS_PAVER_JOINT_AO * joint);
+        // Flatten only the very bottom of deep joints while keeping crisp bevel normals.
+        let floor_flat = smoothstep(0.65, 1.0, joint);
+        (*o).tn = (*o).tn * (1.0 - 0.45 * floor_flat);
     }
     (*o).alb = rel;
     (*o).rough = clamp(rough, 0.3, 1.6);

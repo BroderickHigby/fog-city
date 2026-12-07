@@ -356,9 +356,10 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         // (`--street-pbr`, street_pbr.wgsl) the paving's scan stochastically tiled (the random setts), in relief, self-shadowed
         let pv = sp_pave(layer, world.xz, dpx.xz, dpy.xz, world, layer == CC0_L_COBBLESTONE_FLOOR_08);
         (*s).albedo = mix((*s).albedo, (*s).albedo * max(mix(vec3<f32>(1.0), pv.alb, e3.z), vec3<f32>(0.0)), vfade);
-        (*s).rough = clamp((*s).rough * mix(1.0, pv.rough, 0.7 * vfade), 0.04, 1.0);
-        (*s).ao = mix((*s).ao, clamp(mix(1.0, pv.ao, 0.85), 0.25, 1.0), vfade);
-        (*s).n = normalize(n + vec3<f32>(pv.tn.x, 0.0, pv.tn.y) * e2.w * vfade);
+        (*s).rough = clamp((*s).rough * mix(1.0, pv.rough, select(0.7, 0.85, SF_PLAZA_SETTS) * vfade), 0.04, 1.0);
+        let pv_ao = clamp(mix(1.0, pv.ao, select(0.85, 0.95, SF_PLAZA_SETTS)), select(0.25, 0.20, SF_PLAZA_SETTS), 1.0);
+        (*s).ao = mix((*s).ao, select(pv_ao, (*s).ao * pv_ao, SF_PLAZA_SETTS), vfade);
+        (*s).n = normalize(n + vec3<f32>(pv.tn.x, 0.0, pv.tn.y) * e2.w * select(1.0, 1.15, SF_PLAZA_SETTS) * vfade);
         cc0_wall_hit = true;
         return true;
     }

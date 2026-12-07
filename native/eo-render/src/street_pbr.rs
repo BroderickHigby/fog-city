@@ -394,6 +394,19 @@ pub const SETT_STONE_M: f64 = 0.23;
 pub const SETT_STONE_TONE: f64 = 0.12;
 pub const SETT_CROWN_CLEAN: f64 = 0.1;
 pub const SETT_CROWN_POLISH: f64 = 0.35;
+/// Concrete and brick plaza pavers (`CC0_L_PATTERNED_CONCRETE_PAVERS`,
+/// `CC0_L_HERRINGBONE_PAVEMENT` under `--plaza-setts`): paver-scale tone and
+/// mineral variation, fine porous grain breakup, recessed joint grit and sky
+/// occlusion, and worn crown polish (shading choices).
+pub const PAVER_CONCRETE_STONE_M: f64 = 0.30;
+pub const PAVER_BRICK_STONE_M: f64 = 0.22;
+pub const PAVER_STONE_TONE: f64 = 0.11;
+pub const PAVER_GRAIN_TONE: f64 = 0.075;
+pub const PAVER_CROWN_CLEAN: f64 = 0.06;
+pub const PAVER_CROWN_POLISH: f64 = 0.24;
+pub const PAVER_JOINT_FILL: f64 = 0.55;
+pub const PAVER_JOINT_DARK: f64 = 0.18;
+pub const PAVER_JOINT_AO: f64 = 0.52;
 
 // ---- `--walk-relief` (look::WALK_RELIEF; street_pbr.wgsl `wr_*`) ---------------------------
 //
@@ -935,6 +948,15 @@ pub fn wgsl() -> String {
         ("SS_STONE_TONE", SETT_STONE_TONE),
         ("SS_CROWN_CLEAN", SETT_CROWN_CLEAN),
         ("SS_CROWN_POLISH", SETT_CROWN_POLISH),
+        ("SS_PAVER_CONCRETE_M", PAVER_CONCRETE_STONE_M),
+        ("SS_PAVER_BRICK_M", PAVER_BRICK_STONE_M),
+        ("SS_PAVER_TONE", PAVER_STONE_TONE),
+        ("SS_PAVER_GRAIN", PAVER_GRAIN_TONE),
+        ("SS_PAVER_CROWN_CLEAN", PAVER_CROWN_CLEAN),
+        ("SS_PAVER_CROWN_POLISH", PAVER_CROWN_POLISH),
+        ("SS_PAVER_JOINT_FILL", PAVER_JOINT_FILL),
+        ("SS_PAVER_JOINT_DARK", PAVER_JOINT_DARK),
+        ("SS_PAVER_JOINT_AO", PAVER_JOINT_AO),
     ] {
         s.push_str(&format!("const {k}: f32 = {};\n", f(v)));
     }
@@ -1095,8 +1117,11 @@ mod tests {
         let l = |a: [f64; 3]| 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
         assert!(l(SETT_SOIL) < l(SETT_SAND) && l(SETT_SAND) < 0.45 && l(SETT_SOIL) > 0.05);
         assert!(SETT_MOSS[1] > SETT_MOSS[0] && SETT_MOSS[1] > SETT_MOSS[2] && l(SETT_MOSS) < 0.1);
+        assert!(PAVER_BRICK_STONE_M < PAVER_CONCRETE_STONE_M && PAVER_STONE_TONE > 0.0 && PAVER_STONE_TONE < 0.25);
+        assert!(PAVER_GRAIN_TONE > 0.0 && PAVER_GRAIN_TONE < 0.15 && PAVER_CROWN_POLISH > 0.0 && PAVER_CROWN_POLISH < 0.5);
+        assert!(PAVER_JOINT_AO > 0.2 && PAVER_JOINT_AO < 0.8 && PAVER_JOINT_FILL > 0.0 && PAVER_JOINT_FILL <= 1.0);
         let w = wgsl();
-        for k in ["WR_KERB_SQUARES", "WR_SPALL_SHARE", "WR_JOINT_HALF_M", "WR_LIP_M", "SS_FILL_LOW", "SS_SAND"] {
+        for k in ["WR_KERB_SQUARES", "WR_SPALL_SHARE", "WR_JOINT_HALF_M", "WR_LIP_M", "SS_FILL_LOW", "SS_SAND", "SS_PAVER_CONCRETE_M", "SS_PAVER_JOINT_AO"] {
             assert!(w.contains(&format!("const {k}: ")), "{k}");
         }
     }
