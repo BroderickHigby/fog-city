@@ -184,7 +184,7 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         // (all of it under `CAM_SUNLIT_SHADE_EV.x`, none from `.y`: the sunlit ground keeps the hold).
 // sf:PHOTOREAL+
         // (`--photoreal`) taper sunlit-hold lift in deep crevices so shadows retain authentic depth.
-        let give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb)) * (0.35 * smoothstep(-4.2, -1.8, rb));
+        let give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb)) * (0.25 * smoothstep(-4.0, -1.6, rb));
 // sf:PHOTOREAL-
         let give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb));
 // sf:end
@@ -746,10 +746,11 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     let y = clamp(dot(d, CAM_LW), 0.0, 1.0);
     let seed = u32(max(look.post2.w, 0.0)) % 4096u;
 // sf:PHOTOREAL+
-    // (`--photoreal`, post-TAA) exposure-density-enveloped 35mm organic dye-cloud film grain
-    // (strictly 0 at pure black y < 0.02 and gone in bright skies y > 0.72), right before dither.
-    let gw_p = smoothstep(0.02, 0.14, y) * (1.0 - smoothstep(0.38, 0.72, y));
-    let amp_p = cine.cam2.x * select(1.0, sqrt(clamp(cam_state.gain, 0.5, 2.5)), SF_CAM_TONE) * gw_p;
+    // (`--photoreal`, post-TAA) exposure-density-enveloped 35mm organic dye-cloud film grain:
+    // strictly 0 in deep shadows (`y < 0.06`, keeping night dark dirt & crevices silky clean and
+    // preserving `f(0) = 0`) and gone in bright skies (`y > 0.66`), right before triangular dither.
+    let gw_p = smoothstep(0.06, 0.18, y) * (1.0 - smoothstep(0.36, 0.66, y));
+    let amp_p = cine.cam2.x * select(1.0, sqrt(clamp(cam_state.gain, 0.6, 1.5)), SF_CAM_TONE) * gw_p;
     d = clamp(d + cam_grain_photoreal(pos, dims, seed) * amp_p, vec3<f32>(0.0), vec3<f32>(1.0));
 // sf:PHOTOREAL-
     let gw = smoothstep(0.02, 0.12, y) * (1.0 - smoothstep(0.35, 0.65, y));
