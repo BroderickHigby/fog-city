@@ -11,6 +11,11 @@ Examples:
     python3 scripts/test-changed.py --release        # release tests (matches AGENTS.md matrix)
     python3 scripts/test-changed.py --base main      # compare against main
     python3 scripts/test-changed.py --dry-run        # show what would run
+    python3 scripts/test-changed.py --check-listed   # fail on a tests/*.rs no test binary builds
+
+Before running anything it fails on a file in a crate's tests/ that no test
+target builds: with `autotests = false` a crate builds only its
+tests/integration.rs, so a file not listed there as `mod <name>;` never runs.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import deque
@@ -65,12 +71,51 @@ def get_changed_files(base: str | None) -> set[str]:
     return files
 
 
-def load_workspace_graph() -> tuple[dict[str, Path], dict[str, set[str]]]:
+def load_metadata() -> dict:
     raw = run_capture(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
         cwd=NATIVE_DIR,
     )
-    meta = json.loads(raw)
+    return json.loads(raw)
+
+
+MOD_LINE = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.MULTILINE
+)
+
+
+def unlisted_test_files(meta: dict) -> list[Path]:
+    """Files directly in a crate's tests/ that no test target builds.
+
+    A file there is built if it is a test target's root or a `mod <name>;` of a
+    root in the same folder (subfolders are modules, not test files).
+    """
+    unlisted: list[Path] = []
+    for pkg in meta["packages"]:
+        tests_dir = Path(pkg["manifest_path"]).resolve().parent / "tests"
+        if not tests_dir.is_dir():
+            continue
+        roots = [Path(t["src_path"]).resolve() for t in pkg["targets"] if "test" in t["kind"]]
+        built = set(roots)
+        for root in roots:
+            if root.parent == tests_dir:
+                built.update(tests_dir / f"{m}.rs" for m in MOD_LINE.findall(root.read_text()))
+        unlisted.extend(f for f in sorted(tests_dir.glob("*.rs")) if f.resolve() not in built)
+    return unlisted
+
+
+def report_unlisted(meta: dict) -> int:
+    unlisted = unlisted_test_files(meta)
+    if not unlisted:
+        return 0
+    sys.stderr.write("error: no test binary builds these files, so they never run:\n")
+    for f in unlisted:
+        sys.stderr.write(f"  {f.relative_to(REPO_ROOT).as_posix()}\n")
+    sys.stderr.write("List each as `mod <name>;` in its crate's tests/integration.rs.\n")
+    return 1
+
+
+def load_workspace_graph(meta: dict) -> tuple[dict[str, Path], dict[str, set[str]]]:
     crate_dirs: dict[str, Path] = {}
     workspace_names: set[str] = set()
     for pkg in meta["packages"]:
@@ -167,18 +212,29 @@ def main() -> int:
         help="Print affected crates and cargo command without executing.",
     )
     parser.add_argument(
+        "--check-listed",
+        action="store_true",
+        help="Only check that a test target builds every tests/*.rs file, then exit.",
+    )
+    parser.add_argument(
         "extra",
         nargs=argparse.REMAINDER,
         help="Extra arguments passed through to cargo test (prefix with --).",
     )
     args = parser.parse_args()
 
+    if args.check_listed:
+        return report_unlisted(load_metadata())
+
     changed = get_changed_files(args.base)
     if not changed:
         print("No changed files detected. Nothing to test.")
         return 0
 
-    crate_dirs, rev_deps = load_workspace_graph()
+    meta = load_metadata()
+    if report_unlisted(meta):
+        return 1
+    crate_dirs, rev_deps = load_workspace_graph(meta)
     direct, all_crates = map_files_to_crates(changed, crate_dirs)
 
     if all_crates:
