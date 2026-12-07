@@ -1,4 +1,4 @@
-// ---- (`--car-rt`; agents_car_rt.rs `CarProbes`) Each near car's traced environment map:
+// ---- (`--car-rt-maps`; agents_car_rt.rs `CarProbes`) Each near car's traced environment map:
 // from the middle of its body, one ray per texel of an `AG_RT_HI`-texel octahedral map
 // (world directions, y up) against the traced scene (group 0, rt_scene.wgsl), past the
 // car's own traced copy: what it meets, lit as the traced scene lights it, and how much

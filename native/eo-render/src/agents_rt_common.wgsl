@@ -1,4 +1,4 @@
-// ---- (`--car-rt`) What the cars' traced reflections (agents_rt.wgsl) and their traced maps
+// ---- (`--car-rt-maps`) What the cars' traced reflections (agents_rt_maps.wgsl) and their traced maps
 // (agents_rt_probe.wgsl) share: the ray against the traced scene (rt_scene.wgsl), the test
 // that skips the car's own traced copy, and the maps' octahedral directions. Both modules
 // bind `look`, `ag_agents` and `ag_models` (the cars' at their groups 1 and 2, the maps'

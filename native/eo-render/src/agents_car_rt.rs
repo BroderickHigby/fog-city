@@ -1,16 +1,16 @@
-//! (`--car-rt`) The near cars' traced environment maps (agents_rt_probe.wgsl): each frame
+//! (`--car-rt-maps`) The near cars' traced environment maps (agents_rt_probe.wgsl): each frame
 //! the cars within `RANGE_M` of the eye (the nearest `SLOTS` of them) trace their own
 //! surroundings from the middle of their body, one ray per texel of an octahedral map
 //! (`HI` texels a side, about 3 degrees a texel; and `LO`, its 4 x 4 means), against the
 //! traced scene: what each direction meets, lit as the traced scene lights it (rt_scene.wgsl
 //! `rt_hit_light`), and how much of it is open sky. The paint's lacquer and base coat read
-//! their reflection from it (agents_rt.wgsl `ag_rt_map_*`): the street, the facades and
+//! their reflection from it (agents_rt_maps.wgsl `ag_rt_map_*`): the street, the facades and
 //! the cars round each car where they are, from every side, without the screen's holes
 //! and edges, blurred no less than a map's texel (so a body's rippled normals bend a
 //! smooth image, not a broken one).
 //!
-//! Made only with the switch (`AgentsGpu` builds it when `ShaderFeatures::car_rt` is on);
-//! nothing of it exists without it.
+//! Made only with the switch (`AgentsGpu::new` builds it when `ShaderFeatures::car_rt` is on
+//! and `agents::car_rt_maps()`); nothing of it exists without it.
 
 use bytemuck::{Pod, Zeroable};
 use eo_agents::GpuAgent;
@@ -19,13 +19,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Cars with a map at once, the atlas's columns of maps (agents_rt_common.wgsl `AG_RT_SLOTS`,
 /// `AG_RT_COLS`), the maps' sides in texels (`AG_RT_HI`, `AG_RT_LO`) and the reach (m) of the
-/// cars that take one (agents_rt.wgsl `AG_RT_END_M`).
+/// cars that take one (agents_rt_maps.wgsl `AG_RT_END_M`).
 pub const SLOTS: u32 = 48;
 pub const COLS: u32 = 8;
 pub const HI: u32 = 64;
 pub const LO: u32 = 16;
 pub const RANGE_M: f32 = 60.0;
-/// The slot table's width (agents_rt.wgsl `AG_RT_MAP_W`): agent `i` at (i % 256, i / 256).
+/// The slot table's width (agents_rt_maps.wgsl `AG_RT_MAP_W`): agent `i` at (i % 256, i / 256).
 pub const MAP_W: u32 = 256;
 /// No map for this agent (agents_rt_common.wgsl `AG_RT_NONE`).
 pub const NONE: u32 = u32::MAX;
