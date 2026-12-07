@@ -114,7 +114,7 @@ fn ts_field_fw(xz: vec2<f32>, p: TsPatch, fw: f32) -> TsField {
         + mix(0.5, ts_noise(ts_turn(q / 2.1, 2.0) + vec2<f32>(5.1, 8.8)), k2) * 0.26
         + mix(0.5, ts_noise(ts_turn(xz / 0.7, 0.4) + vec2<f32>(7.7, 1.3)), k3) * 0.12;
     let mix_on = TS_LAWN_MIX || TS_LAWN_PHOTOREAL;
-    let cure_share = select(pr.cure, clamp(pr.cure + select(0.12, 0.15, TS_LAWN_PHOTOREAL), 0.0, 0.85), mix_on);
+    let cure_share = select(pr.cure, clamp(pr.cure + select(0.12, 0.04, TS_LAWN_PHOTOREAL), 0.0, 0.85), mix_on);
     let thr = 0.715 - 0.41 * cure_share;
     let base_cure = smoothstep(thr - 0.11, thr + 0.11, cn - select(0.08, 0.14, mix_on) * vig);
     // the worn band along the lawn's edge, ragged
@@ -229,10 +229,10 @@ fn ts_surface(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         alb = alb * mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.98, 0.92), vec3<f32>(1.08, 1.01, 0.80), tuft_sp), tk * 0.60);
         if (mk > 0.001) {
             let clump_n = ts_noise(world.xz / 0.16 + vec2<f32>(2.1, 6.4));
-            let crevice = smoothstep(0.32, 0.72, 1.0 - clump_n);
-            let earth_thatch = mix(pr.soil, pr.straw * 0.68, 0.32) * det;
-            alb = mix(alb, earth_thatch, crevice * mk * 0.38);
-            (*s).ao = (*s).ao * mix(1.0, mix(1.02, 0.68, crevice), mk);
+            let crevice = smoothstep(0.36, 0.76, 1.0 - clump_n);
+            let earth_thatch = mix(pr.soil, pr.straw * 0.72, 0.36) * det;
+            alb = mix(alb, earth_thatch, crevice * mk * 0.28);
+            (*s).ao = (*s).ao * mix(1.0, mix(1.02, 0.84, crevice), mk);
         }
     }
     (*s).albedo = alb;

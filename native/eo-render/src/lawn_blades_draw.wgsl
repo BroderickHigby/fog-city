@@ -254,12 +254,13 @@ fn lawn_vs(
     // Diverse supple natural arch: lush overarching ribbons instead of rigid vertical spikes.
     var bend = mix(0.54, 1.18, pow(s1, 1.25)) * h;
     if (LB_LAWN_PHOTOREAL) {
-        // Macro height & vigor variation (0.55x..1.55x) + radial tuft crown height/lean profile.
+        // Macro height & vigor variation (0.62x..1.48x) + radial tuft crown height/lean profile.
         let h_clump = tuft_sp * 0.55 + lb_noise2(p / 2.6 + vec2<f32>(9.2, 1.8)) * 0.45;
-        let h_var = mix(0.55, 1.55, h_clump) * mix(1.22, 0.72, crown_r * crown_r);
-        h = tuft_h * h_var * mix(0.84, 1.16, s2) * mix(1.0, 0.70, dry_k);
-        half_w = half_w * mix(0.84, 1.22, s0);
-        bend = h * mix(0.36, 1.48, crown_r * 0.65 + pow(s1, 1.2) * 0.35);
+        let h_var = mix(0.62, 1.48, h_clump) * mix(1.20, 0.74, crown_r * crown_r);
+        h = tuft_h * h_var * mix(0.86, 1.16, s2) * mix(1.0, 0.72, dry_k);
+        // Fuller live blade width so tufts fill out lushly instead of sparse sticks.
+        half_w = half_w * mix(1.16, 1.40, s0);
+        bend = h * mix(0.42, 1.48, crown_r * 0.62 + pow(s1, 1.15) * 0.38);
     }
     var blade_kind = 0.0; // 0.0 live, 3.0 dying/dead straw, 4.0 low curled thatch, 5.0 flat weed rosette, 6.0 clover cluster
     var arch_drop = 0.34;
@@ -288,31 +289,36 @@ fn lawn_vs(
         let weed_p = smoothstep(0.64, 0.86, lb_noise2(p / 4.2 + vec2<f32>(8.1, 2.7)));
         let clover_p = smoothstep(0.58, 0.80, lb_field(q, 4.8, 2.0));
         let straw_f_v = lb_field(q, 6.5, 6.0);
-        let straw_cut = clamp(select(0.18, 0.22, LB_LAWN_PHOTOREAL) + 0.34 * smoothstep(0.42, 0.80, straw_f_v), 0.18, 0.54);
-        if (LB_LAWN_PHOTOREAL && clover_p > 0.20 && kind_h < 0.09 * clover_p) {
+        let straw_cut = select(
+            clamp(0.18 + 0.34 * smoothstep(0.42, 0.80, straw_f_v), 0.16, 0.52),
+            clamp(0.10 + 0.14 * smoothstep(0.42, 0.82, straw_f_v), 0.10, 0.24),
+            LB_LAWN_PHOTOREAL,
+        );
+        let thatch_cut = select(0.15, 0.11, LB_LAWN_PHOTOREAL);
+        if (LB_LAWN_PHOTOREAL && clover_p > 0.20 && kind_h < 0.08 * clover_p) {
             blade_kind = 6.0; // subtle 3-leaf clover broadleaf cluster
-            h = h * mix(0.42, 0.60, s2);
-            bend = h * mix(1.0, 1.6, s1);
-            half_w = half_w * 1.75;
-            arch_drop = 0.48;
-        } else if (kind_h < 0.048 * weed_p) {
+            h = h * mix(0.44, 0.62, s2);
+            bend = h * mix(1.0, 1.55, s1);
+            half_w = half_w * 1.45;
+            arch_drop = 0.46;
+        } else if (kind_h < 0.045 * weed_p) {
             blade_kind = 5.0; // flat weed rosette
-            h = h * 0.36;
-            bend = h * mix(1.4, 2.1, s1);
-            half_w = half_w * 1.95;
-            arch_drop = 0.56;
-        } else if (kind_h < select(0.15, 0.19, LB_LAWN_PHOTOREAL)) {
+            h = h * 0.38;
+            bend = h * mix(1.4, 2.0, s1);
+            half_w = half_w * 1.55;
+            arch_drop = 0.54;
+        } else if (kind_h < thatch_cut) {
             blade_kind = 4.0; // low horizontal curled warm-brown thatch strand near the crown (1-2 cm)
             h = select(h * mix(0.36, 0.52, s2), clamp(h * mix(0.24, 0.38, s2), 0.012, 0.026), LB_LAWN_PHOTOREAL);
             bend = h * mix(1.45, 2.15, s1);
-            half_w = half_w * 0.86;
-            arch_drop = 0.56;
-        } else if (kind_h < select(0.15, 0.19, LB_LAWN_PHOTOREAL) + straw_cut) {
+            half_w = half_w * 0.78;
+            arch_drop = 0.54;
+        } else if (kind_h < thatch_cut + straw_cut) {
             blade_kind = 3.0; // dying/dead straw tuft (dying tip-down, leaning slightly flatter)
-            h = h * 0.88;
-            bend = bend * 1.38;
-            half_w = half_w * 0.88;
-            arch_drop = 0.42;
+            h = h * 0.90;
+            bend = bend * 1.32;
+            half_w = half_w * 0.82;
+            arch_drop = 0.40;
         }
     }
 
@@ -551,14 +557,16 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
         let n_rib = normalize(n_blade + vec3<f32>((rib_4k - 0.5) * 0.18 * ultra_lb, 0.0, (0.5 - rib_4k) * 0.18 * ultra_lb));
         shade_n = normalize(mix(n_terr, n_rib, 0.28));
         if (LB_LAWN_PHOTOREAL) {
-            // Steep vertical root-to-tip sky AO + tuft-interior micro-occlusion + V-fold midrib crease.
-            let ao_vert = mix(0.14, 1.0, pow(t_v, 1.35));
-            let tuft_occ = mix(0.74, 1.0, smoothstep(0.0, 0.85, crown_r * 0.65 + t_v * 0.72));
-            let midrib_ao = 1.0 - 0.11 * (1.0 - smoothstep(0.0, 0.24, abs(side_u)));
-            let ao_near = clamp(ao_vert * tuft_occ * midrib_ao * trunk_ao, 0.12, 1.0);
+            // Grounded root-only sky AO (0.52 at soil contact rising to 1.06 by mid-blade) + gentle
+            // tuft-interior & midrib occlusion so blades have crisp 3D depth without ever turning into
+            // black needles or creating a dark overcast foreground ring.
+            let ao_vert = mix(0.52, 1.06, smoothstep(0.0, 0.55, t_v));
+            let tuft_occ = mix(0.88, 1.02, smoothstep(0.0, 0.85, crown_r * 0.65 + t_v * 0.72));
+            let midrib_ao = 1.0 - 0.05 * (1.0 - smoothstep(0.0, 0.24, abs(side_u)));
+            let ao_near = clamp(ao_vert * tuft_occ * midrib_ao * trunk_ao, 0.48, 1.08);
             ao = mix(ao_near, ao, fade_far);
-            // Energy-balanced upper-tip lift so mean radiance matches mid/far terrain seamlessly.
-            alb = alb * mix(mix(0.94, 1.18, smoothstep(0.25, 0.95, t_v)), 1.0, fade_far);
+            // Energy-balanced upper-blade lift so integrated blade radiance matches terrain 1:1 in overcast.
+            alb = alb * mix(mix(0.96, 1.18, smoothstep(0.15, 0.80, t_v)), 1.0, fade_far);
             // Waxy cuticle roughness (0.32..0.44 on upper live blades).
             let pr_rough = clamp(mix(0.46, 0.34, smoothstep(0.15, 0.95, t_v)) + (rib_4k - 0.5) * 0.08 * ultra_lb, 0.32, 0.52);
             rough = select(
@@ -566,8 +574,8 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
                 0.92,
                 is_thatch_strand,
             );
-            // Stronger V-fold curved blade normal near the eye for crisp tuft separation in shadow & overcast.
-            shade_n = normalize(mix(n_terr, n_rib, mix(0.56, 0.28, fade_far)));
+            // Keep diffuse normal strongly terrain-anchored so upright blades receive full sky irradiance.
+            shade_n = normalize(mix(n_terr, n_rib, mix(0.30, 0.24, fade_far)));
         }
     }
 
@@ -586,26 +594,31 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
             trans = look.key.xyz * (s_vis * tip_sss * sss_k * (0.24 * wrap_sun + 0.96 * back_sss) / LK_PI) * (alb * sss_tint);
             let half_v = normalize(sun_l + v);
             let ndh = max(dot(n_blade, half_v), 0.0);
-            let fres_sun = 0.035 + 0.965 * pow(1.0 - max(dot(n_blade, v), 0.0), 4.0);
-            let spec_glint = fres_sun * pow(ndh, 16.0) * 0.10 * select(1.0, 0.18, is_dry);
-            trans = trans + look.key.xyz * (s_vis * smoothstep(0.28, 0.92, t_v) / LK_PI) * (vec3<f32>(1.06, 1.12, 0.88) * spec_glint);
+            let fres_sun = 0.04 + 0.96 * pow(1.0 - max(dot(n_blade, v), 0.0), 3.6);
+            let spec_glint = fres_sun * pow(ndh, 16.0) * 0.10 * select(1.0, 0.20, is_dry);
+            trans = trans + look.key.xyz * (s_vis * smoothstep(0.26, 0.90, t_v) / LK_PI) * (vec3<f32>(1.06, 1.12, 0.88) * spec_glint);
         }
-        // 2. Waxy cuticle grazing Fresnel sky sheen in BOTH cast tree shadows, overcast, and sun.
+        // 2. Waxy cuticle grazing Fresnel sky sheen on curved upper blade backs.
         let ndv = clamp(dot(n_blade, v), 0.0, 1.0);
-        let fres_sky = (0.035 + 0.965 * pow(1.0 - ndv, 4.0)) * smoothstep(0.0, 0.7, n_blade.y);
-        let cuticle_w = smoothstep(0.32, 0.90, t_v) * select(1.0, 0.18, is_dry);
-        let sky_hemi = look.hemi_sky.xyz + look.ambient.xyz * 0.5;
-        let sky_sheen = sky_hemi * (fres_sky * cuticle_w * 0.56 * (1.0 - fade_far * 0.65) / LK_PI);
+        let fres_sky = (0.04 + 0.96 * pow(1.0 - ndv, 3.4)) * smoothstep(-0.08, 0.68, n_blade.y);
+        let cuticle_w = smoothstep(0.24, 0.86, t_v) * select(1.0, 0.22, is_dry);
+        let amb_col = look.hemi_sky.xyz + look.ambient.xyz;
+        let amb_len = max(length(amb_col), 0.05);
+        let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+        let sky_hemi = look.hemi_sky.xyz + look.ambient.xyz * 0.45;
+        let sheen_gain = mix(0.32, 0.82, sun_contrast * (1.0 - s_vis));
+        let sky_sheen = sky_hemi * vec3<f32>(0.92, 1.04, 1.16) * (fres_sky * cuticle_w * sheen_gain * (1.0 - fade_far * 0.70) / LK_PI);
         trans = trans + sky_sheen;
-        // 3. Warm-bottom / cool-top multi-bounce shadow colour gradient (cast tree shadows & overcast):
-        // Lower roots & horizontal thatch strands receive warm earthy olive-ochre indirect canopy/soil bounce
-        // normalized by LK_PI and capped cleanly so it never creates a 15 m fade seam.
-        let shade_w = 1.0 - s_vis * smoothstep(0.02, 0.18, sun_l.y);
+        // 3. Cast-tree-shadow multi-bounce: gated by `sun_contrast` so overcast matches terrain 1:1
+        // with zero seam, while cast tree shadows lift upper curved tips cool & brighter than the floor
+        // and keep lower roots/thatch warm earthy olive-ochre.
+        let shade_w = (1.0 - s_vis) * smoothstep(0.05, 0.25, sun_l.y) * sun_contrast;
         if (shade_w > 0.001) {
-            let lower_w = select(mix(1.0, 0.16, smoothstep(0.0, 0.70, t_v)), 1.0, is_thatch_strand);
-            let amb_col = look.hemi_sky.xyz + look.ambient.xyz;
-            let warm_floor_bounce = amb_col * vec3<f32>(1.18, 0.96, 0.54) * alb * (0.28 * lower_w * shade_w * (1.0 - fade_far * 0.75) / LK_PI);
-            trans = trans + min(warm_floor_bounce, amb_col * alb * (0.32 / LK_PI));
+            let tip_k = smoothstep(0.25, 0.88, t_v);
+            let lower_w = select(1.0 - tip_k, 1.0, is_thatch_strand);
+            let warm_floor = amb_col * vec3<f32>(1.18, 0.98, 0.56) * alb * (0.34 * lower_w / LK_PI);
+            let cool_top = amb_col * vec3<f32>(0.88, 1.08, 1.18) * alb * (0.42 * tip_k / LK_PI);
+            trans = trans + (warm_floor + cool_top) * (shade_w * (1.0 - fade_far * 0.65));
         }
     } else {
         if (s_vis > 0.001) {
