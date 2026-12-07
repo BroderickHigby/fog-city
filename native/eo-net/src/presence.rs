@@ -147,11 +147,11 @@ impl Emote {
     }
 }
 
-/// The player entity's `anim` byte: the emote and its start count.
 /// How long the door one-shot plays (s): the leaf's 0.45 s swing and a step
 /// through (`--enterable-houses`).
 pub const OPEN_DOOR_S: f64 = 1.1;
 
+/// The player entity's `anim` byte: the emote and its start count.
 pub fn pack_anim(e: Emote, count: u8) -> u8 {
     (e as u8 & 0x0F) | (count << 4)
 }
