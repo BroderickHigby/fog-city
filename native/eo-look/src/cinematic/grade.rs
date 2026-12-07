@@ -307,11 +307,11 @@ pub const RETUNE_GRADE_KEYS: [GradeKey; KEY_COUNT] = [KEY_NIGHT, KEY_BLUE, RETUN
 
 pub const PHOTOREAL_KEY_NIGHT: GradeKey = GradeKey {
     name: "night-photoreal",
-    contrast: 1.32,
-    pivot: 0.28,
+    contrast: 1.22,
+    pivot: 0.25,
     sat_shadow: 0.96,
-    sat_highlight: 1.24,
-    shadow_balance: [0.97, 0.995, 1.04],
+    sat_highlight: 1.22,
+    shadow_balance: [1.0, 1.0, 1.0],
     highlight_balance: [1.03, 1.0, 0.96],
     split: 0.30,
     gain: [1.01, 1.0, 0.985],
@@ -355,13 +355,13 @@ pub const PHOTOREAL_KEY_DAY: GradeKey = GradeKey {
 
 pub const PHOTOREAL_KEY_OVERCAST: GradeKey = GradeKey {
     name: "overcast-photoreal",
-    contrast: 1.18,
-    pivot: 0.47,
+    contrast: 1.28,
+    pivot: 0.54,
     sat_shadow: 0.98,
     sat_highlight: 1.04,
-    shadow_balance: [0.99, 1.0, 1.015],
-    highlight_balance: [1.005, 1.0, 0.995],
-    split: 0.40,
+    shadow_balance: [1.0, 1.0, 1.0],
+    highlight_balance: [1.0, 1.0, 1.0],
+    split: 0.42,
     gain: [1.0, 1.0, 1.0],
 };
 
