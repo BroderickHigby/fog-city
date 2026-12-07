@@ -133,14 +133,15 @@ fn vol_atmo_sky(d: vec3<f32>) -> vec3<f32> {
     let gex = clamp((c.g - max(c.r, c.b)) / max(c.g, 1e-6) * 12.0, 0.0, 0.9);
     c = mix(c, lc * vec3<f32>(1.08, 0.99, 0.86), gex);
     if (SF_PHOTOREAL) {
-        // (`--photoreal`) Restore clear California midday Rayleigh cobalt-azure richness above
-        // the horizon (luminance-preserving chroma recovery, zero effect at golden hour or overcast).
-        let clear_day = smoothstep(0.35, 0.65, skyu.atmo.y) * (1.0 - clamp(skyu.atmo3.x * 4.0, 0.0, 1.0)) * smoothstep(0.08, 0.36, d.y);
+        // (`--photoreal`) Deepen clear California midday Rayleigh cobalt-azure sky down into AgX's
+        // rich chroma band (avoiding pale cyan-white washout above the horizon).
+        let clear_day = smoothstep(0.35, 0.65, skyu.atmo.y) * (1.0 - clamp(skyu.atmo3.x * 4.0, 0.0, 1.0)) * smoothstep(0.03, 0.26, d.y);
         if (clear_day > 0.001) {
             let l_sky = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let c_sat = max(vec3<f32>(l_sky) + (c - vec3<f32>(l_sky)) * 1.24, vec3<f32>(0.0));
-            let l_sat = max(dot(c_sat, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-6);
-            c = mix(c, c_sat * (l_sky / l_sat), clear_day * 0.85);
+            let c_cob = c * vec3<f32>(0.52, 0.94, 1.38);
+            let l_cob = max(dot(c_cob, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-6);
+            let c_deep = c_cob * ((l_sky * 0.64) / l_cob);
+            c = mix(c, c_deep, clear_day * 0.92);
         }
     }
     // no shift of green's excess into red and blue (it drew a magenta stripe over a
@@ -2641,7 +2642,16 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let veil = select(1.0 - exp(-dist / 9000.0), 1.0, dist > 1e8);
         // x 0.4 over the ground and the water (the city's glow scattered in over the
         // bay drew it glowing brown, as bright as the horizon sky)
-        L = L + sky_city_glow(dir, eye, skyu.amb_top.w) * veil * select(0.4, 1.0, dist > 1e8) * mix(1.0, T, 0.5);
+        let dn_g = select(0.0, smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0)), SF_PHOTOREAL);
+        let glow_k = select(select(0.4, 1.0, dist > 1e8), select(mix(0.4, 0.14, dn_g), mix(1.0, 0.06, dn_g), dist > 1e8), SF_PHOTOREAL);
+        L = L + sky_city_glow(dir, eye, skyu.amb_top.w) * veil * glow_k * mix(1.0, T, 0.5);
+    }
+    if (SF_PHOTOREAL && d <= 0.0 && dist > 1e8) {
+        // (`--photoreal`) Keep clear deep-night sky authentic obsidian-navy rather than bright slate-blue.
+        let dn_s = smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0));
+        if (dn_s > 0.001) {
+            T = T * mix(1.0, 0.10, dn_s);
+        }
     }
     // (`--weather-fx` / `--volumetric-clouds`) Physical sunshower rainbow: when rain falls while
     // direct sunlight breaks through (`--weather sun-rain`), water droplets disperse sunlight at

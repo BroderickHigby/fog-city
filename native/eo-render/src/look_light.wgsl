@@ -247,21 +247,11 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
     let nl = dot(ng, look.key_dir.xyz);
     // On extreme grazing faces where direct sun is nearly parallel to the surface,
     // fall back to the grazing-protected hardware tent.
-// sf:PHOTOREAL_CITY-
     if (nl <= 0.10) {
         return -1.0;
     }
     let g_fade = smoothstep(0.10, 0.42, nl);
     let grazing_pad = (1.0 - clamp(nl, 0.0, 1.0)) * 0.75 * b.y;
-// sf:PHOTOREAL_CITY+
-    // (`--photoreal`) Keep PCSS active down to 0.025 N.L so low golden-hour grazing walls and
-    // granite columns stay smoothly penumbra-filtered instead of snapping back to a hard tent.
-    if (nl <= 0.025) {
-        return -1.0;
-    }
-    let g_fade = smoothstep(0.025, 0.36, nl);
-    let grazing_pad = (1.0 - clamp(nl, 0.0, 1.0)) * 1.15 * b.y;
-// sf:end
     let dims = vec2<f32>(textureDimensions(lk_shadow_map).xy);
     let texel = 1.0 / dims.x;
     // the receiver's plane: dz per uv (rows r0, r1 and the normal solved for the tangent offset).
@@ -306,15 +296,9 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
             }
         }
     }
-// sf:PHOTOREAL_CITY-
     let graz = 1.0 - lk_smooth(0.10, 0.45, nl);
     let rf_max = min(rs, 6.0);
     let rf_floor = min(mix(1.75, 2.35, graz), rf_max);
-// sf:PHOTOREAL_CITY+
-    let graz = 1.0 - lk_smooth(0.025, 0.42, nl);
-    let rf_max = min(rs, 6.0);
-    let rf_floor = min(mix(1.75, 2.75, graz), rf_max);
-// sf:end
     // Verify sparse-disc early-outs against a gapless 4-tap bilinear box covering
     // [-1.95, +1.95]^2 texels around uv (with receiver-plane slope) so thin 1-texel
     // shadow edges or sunlit slits never snap along texel-grid boundaries.
@@ -987,7 +971,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let cine_low_sun = smoothstep(0.46, 0.07, look.sun.y);
     let lk_sun_tint = select(
         mix(vec3<f32>(1.105, 1.065, 0.980), vec3<f32>(1.260, 1.100, 0.865), cine_low_sun),
-        mix(vec3<f32>(1.120, 1.068, 0.958), vec3<f32>(1.210, 1.035, 0.805), cine_low_sun),
+        mix(vec3<f32>(1.105, 1.032, 0.962), vec3<f32>(1.260, 1.035, 0.760), cine_low_sun),
         SF_PHOTOREAL,
     );
     let lk_sun_col = look.key.xyz * mix(vec3<f32>(1.0), lk_sun_tint, select(cine_day, ph_day, SF_PHOTOREAL));
@@ -1201,6 +1185,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_AO_ALBEDO && ao_run(2u) && !(SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0))) {
         ao_d = s.ao * ao_multi_bounce_albedo(ao4.a, diffuse);
     }
+// sf:PHOTOREAL_CITY+
+    // (`--photoreal`) Under overcast skies, multi-bounce diffuse AO washes out recessed arches and
+    // under-vehicle cavities; blend toward single-bounce raw visibility proportional to overcast.
+    if (!(SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0))) {
+        let ph_ov_ao = clamp(look.wx.x, 0.0, 1.0);
+        ao_d = mix(ao_d, vec3<f32>(s.ao * ao4.a), 0.30 + 0.58 * ph_ov_ao);
+    }
+// sf:end
     var indirect_d = irr * diffuse / LK_PI * (vec3<f32>(1.0) - fss) * ao_d;
 // sf:AAA_BUILDINGS+
 // sf:AAA_BUILDINGS&!INTERIOR_PBR+
@@ -1272,16 +1264,26 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_micro_occ = 1.0;
     if (SKY_CINE_FULL && (cine_on || ph_on) && lk_out_w > 0.01 && lk_is_out) {
         if (SF_PHOTOREAL) {
-            lk_micro_occ = smoothstep(0.02, 0.42, ao4.a * s.ao);
-            indirect_d = indirect_d * mix(0.66, 1.0, lk_micro_occ);
+            let ph_ov = clamp(look.wx.x, 0.0, 1.0);
+            lk_micro_occ = smoothstep(0.02, mix(0.42, 0.58, ph_ov), ao4.a * s.ao);
+            indirect_d = indirect_d * mix(mix(0.62, 0.24, ph_ov), 1.0, lk_micro_occ);
+            if (amb && ph_ov > 0.10) {
+                // Deepen recessed architectural arches & covered porches under diffuse overcast light.
+                let av_cav = smoothstep(0.06, 0.58, amb_vis(av, n));
+                indirect_d = indirect_d * mix(1.0, mix(0.40, 1.0, av_cav), ph_ov);
+            }
             if (ph_day > 0.001) {
                 let sun_hit_c = smoothstep(0.0, 0.28, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));
                 let in_shade_c = 1.0 - sun_hit_c;
                 let surf_cool = select(1.0, 0.45, ng.y > 0.72);
                 let sky_exp = (0.25 + 0.55 * ao_vis) * (0.35 + 0.65 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
                 let cool_w = in_shade_c * ph_day * surf_cool * sky_exp;
-                let cool_tint = mix(vec3<f32>(0.90, 0.98, 1.12), vec3<f32>(0.84, 0.95, 1.18), cine_low_sun);
-                indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * 0.68, 0.0, 0.68));
+                // Keep midday clear shadows crisp cool-neutral; at golden hour, separate sky-facing
+                // cool slate from warm reflected golden-tower canyon bounce on shaded walls & soffits.
+                let cool_tint = mix(vec3<f32>(0.93, 0.98, 1.09), vec3<f32>(0.88, 0.96, 1.14), cine_low_sun);
+                let wall_sh = (1.0 - smoothstep(0.25, 0.75, max(n.y, 0.0))) * cine_low_sun * in_shade_c * ph_day;
+                let sh_tint = mix(cool_tint, vec3<f32>(1.16, 1.00, 0.84), clamp(wall_sh * 0.88, 0.0, 0.88));
+                indirect_d = mix(indirect_d, indirect_d * sh_tint, clamp(max(cool_w * 0.58, wall_sh * 0.62), 0.0, 0.68));
             }
         } else {
             lk_micro_occ = smoothstep(0.03, 0.36, ao4.a * s.ao);
@@ -1547,7 +1549,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             // cap by peak RGB channel (not luma, since pure-red brake/taillight bounce has luma = 0.21*R)
             // at dusk & night so stochastic bounce rays never stamp pink/red specks onto dark walls (`10`, `06b`).
             let red_spike = smoothstep(2.2, 3.8, ao4.r / max(ao4.g, 1e-4));
-            let b_cap = select(0.032, mix(0.18, 0.032, red_spike), SF_PHOTOREAL) / max(look.key.w, 0.5);
+            let b_cap = select(0.032, mix(0.036, 0.022, red_spike), SF_PHOTOREAL) / max(look.key.w, 0.5);
             let b_pk = max(max(ao4.r, ao4.g), ao4.b);
             if (b_pk > 1e-6) {
                 let b_soft = b_cap * (b_pk / (b_pk + b_cap));
