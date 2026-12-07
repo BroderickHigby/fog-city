@@ -421,6 +421,9 @@ fn collect_interior_shop_lights(world: &World, interior_volumes: bool) -> Vec<eo
 pub fn make_renderer(ctx: &GpuContext, world: &mut World, args: &Args, format: wgpu::TextureFormat, debug_ids: bool) -> Result<(Renderer, Bases)> {
     anyhow::ensure!(!world.scene_released, "the static scene's vertices were freed after this world's first renderer");
     let made = build_renderer(ctx, world, args, format, debug_ids)?;
+    if args.split_finish {
+        made.0.attach_split_finish(&ctx.device); // the frame loops that arm it finish their parts on workers
+    }
     world.release_scene_geometry();
     Ok(made)
 }

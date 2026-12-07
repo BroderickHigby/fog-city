@@ -303,6 +303,7 @@ fn base_args() -> Args {
         height: 1080,
         msaa: 1,
         indirect_validation: true,
+        split_finish: false,
         no_indirect_count: false,
         no_count_emulation: false,
         bounded_draws: false,
@@ -733,6 +734,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if a.props2.parse_flag(s) => {}
             "--no-thread-priority" => a.perf.thread_priority = false, // hitch
             "--no-submit-pacing" => a.perf.submit_pacing = false,
+            "--split-finish" | "--no-split-finish" => a.split_finish = s == "--split-finish",
             "--no-occlusion" => a.perf.occlusion = false,           // occlusion
             "--no-view-detail" => a.perf.view_detail.enabled = false,
             "--agent-density" => a.agent_density = val()?.parse::<u32>()?.clamp(1, 64),
@@ -3189,6 +3191,7 @@ mod window {
             {
                 let ts = g.perf.gpu_ts_begin(&g.renderer, &fg);
                 eo_render::hitch::timed(eo_render::hitch::Phase::Encode, || {
+                    g.renderer.arm_split_finish(); // (`--split-finish`; off: nothing) its parts finish on workers
                     g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, ts);
                 });
             }
@@ -3363,9 +3366,9 @@ mod window {
             }
             audio_in.radio_audible = !frozen && !self.car_access.is_active() && matches!(self.player.mode, Mode::Driving(_));
             g.audio.frame(audio_in); // audio
-            let cb = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || enc.finish());
+            let cbs = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || g.renderer.finish_frame(enc)); // (and the parts' workers)
             eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
-                eo_render::pace::submit(&g.ctx.queue, [cb]); // counted
+                eo_render::pace::submit(&g.ctx.queue, cbs); // counted
             });
             g.window.pre_present_notify();
             g.ctx.queue.present(surf);
