@@ -431,7 +431,7 @@ impl Quality {
             taa_polish: None, rcas: None, auto_exposure_v2: None, dof: None, motion_blur: None, bloom_karis: None,
             lighting: LightingOptions::OFF,
         };
-        let high = LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false };
+        let high = LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false };
         match self {
             Quality::Low => Tier { shadow_map: Some(2048), ssr: Some(false), contact_shadows: Some(false), sky_quality: Some(0), ao: Some(false), shafts: Some(false), bloom: Some(false), surveyed_furniture: Some(true), tree_basins: Some(true), ..none },
             // the street look, the default since the owner's approval of 2026-11-20 (citywide street audit).
@@ -520,6 +520,8 @@ pub struct Switches {
     rt_gi: Option<bool>,
     // the ray-traced reflections (`--rt-reflect`, `--no-rt-reflect`; no tier sets it).
     rt_reflect: Option<bool>,
+    // the multi-bounce path tracer (`--path-trace`, `--no-path-trace`; no tier sets it).
+    path_trace: Option<bool>,
     // the ray-traced light's refinements (`--rt-refine`, `--no-rt-refine`; no tier sets it).
     rt_refine: Option<bool>,
     // true 3D hardware ray-traced glass reflections (`--glass-rt`, `--no-glass-rt`; no tier sets it).
@@ -741,6 +743,10 @@ impl Switches {
             }
             "--rt-reflect" | "--no-rt-reflect" => {
                 self.rt_reflect = Some(flag == "--rt-reflect");
+                0
+            }
+            "--path-trace" | "--no-path-trace" => {
+                self.path_trace = Some(flag == "--path-trace");
                 0
             }
             // (`--rt-refine`; off by default, in no tier) with `--rt-gi` or `--rt-reflect`.
@@ -1316,6 +1322,7 @@ impl Switches {
         given_b(&mut l.smooth_time, self.smooth_time);
         given_b(&mut l.rt_gi, self.rt_gi);
         given_b(&mut l.rt_reflect, self.rt_reflect);
+        given_b(&mut l.path_trace, self.path_trace);
         // the ground bounce lives in the ambient volume: on with it unless `--no-ground-bounce`, never without it.
         l.ground_bounce = l.ambient_volume > 0 && self.ground_bounce.unwrap_or(true);
         a.look.lighting = l;
@@ -1511,6 +1518,7 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "audio_cues": args.audio_cues,
     });
     if let Some(m) = v.as_object_mut() {
+        m.insert("path_trace".into(), l.path_trace.into());
         m.insert("interior_volumes".into(), args.look.interior_volumes.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
@@ -1551,6 +1559,13 @@ pub fn rt_json(args: &Args, renderer: &eo_render::Renderer) -> serde_json::Value
             "config": renderer.rt_shadow().map(|r| r.config.json()),
             "stats": renderer.rt_shadow().map(|r| r.stats().json()),
             "target_bytes": renderer.rt_shadow().map(|r| r.target_bytes()),
+        },
+        "path_trace": {
+            "asked": args.look.lighting.path_trace,
+            "live": renderer.rt_path_trace().is_some(),
+            "config": renderer.rt_path_trace().map(|r| r.config.json()),
+            "stats": renderer.rt_path_trace().map(|r| r.stats().json()),
+            "target_bytes": renderer.rt_path_trace().map(|r| r.target_bytes()),
         },
         "gbuffer_bytes": renderer.rt_composite().map(|c| c.bytes()),
         "scene_config": renderer.rt_scene().map(|s| s.config.json()),
@@ -1994,13 +2009,13 @@ mod tests {
         assert_eq!((high.look.shadow_map, high.look.sky.ssr, high.look.sky.contact, high.look.sky.quality), (d.look.shadow_map, d.look.sky.ssr, d.look.sky.contact, d.look.sky.quality));
         assert_eq!(
             high.look.lighting,
-            LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false }
+            LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false }
         );
         let hyper = parse(&["--quality", "hyper"]);
         assert_eq!((hyper.look.shadow_map, hyper.look.sky.quality), (4096, 2));
         assert_eq!(
             hyper.look.lighting,
-            LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false }
+            LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false }
         );
         assert_eq!(hyper.quality, Quality::Hyper);
         // no tier entry equals a default (it would be a no-op that hides a mistake); the street look's

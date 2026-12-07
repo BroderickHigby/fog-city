@@ -1,6 +1,8 @@
 # Vegetation: photoreal plants, anywhere on Earth
 
-Status: plan only, written 2026-12-03. Nothing here is built. The code was
+Status: plan only, written 2026-12-03; growth over time, every tree its
+own and the algorithm choice (sections 4.10-4.12) added 2026-12-05.
+Nothing here is built. The code was
 read at `origin/main` `cf1c3826`. The plan starts on the true 1:1 line
 (`world/true-scale-1to1`) and plugs into the planet-scale plan
 (`PLANET-SCALE-PLAN.md`, commit `d19dd645`, not yet on `main`: it is on
@@ -21,8 +23,8 @@ How to read the numbers:
 
 1. **A plant in the game holds up beside a photograph of the same plant** at
    arm's length, across a street, inside a park, on a hill 2 km away and
-   from the air, in sun, shade, wind and every season. The judge is the
-   visual gate, not this plan.
+   from the air, in sun, shade, wind and every season, and as it ages.
+   The judge is the visual gate, not this plan.
 2. **The same code, formats and budgets draw vegetation anywhere on Earth**
    from open data with recorded licences. San Francisco is the surveyed
    island. It is data, never a special case in code.
@@ -43,7 +45,8 @@ This plan covers eleven things:
 1. Where we start.
 2. What photoreal takes, and how it is judged.
 3. The vegetation record: where plants are, and what they are.
-4. The plant library: how a plant is made.
+4. The plant library: how a plant is made, how it ages, and what makes
+   each one its own.
 5. Drawing it: levels, light, shadow, ground, wind, seasons and budgets.
 6. Physical presence.
 7. Data sources and licences.
@@ -99,6 +102,14 @@ This plan covers eleven things:
 - **The data stack is open and commercial.** Eight global layers come to
   about 0.41 TB. The sources that are non-commercial, no-derivatives or
   unlicensed are listed with their substitutes.
+- **Every tree is its own, and trees age with the date** (sections
+  4.10-4.12). A tree's form is a function of its id, its record and the
+  date, so nothing is stored or simulated per tree, and the planting dates
+  already ship. Every plant drawn within about 155 m gets its own trunk and
+  limbs; leaves and shoots stay shared. Growth runs on workers, about once a
+  year per tree at the real calendar and capped under a faster one, and adds
+  nothing to the frame. No new algorithm: the planned engine is made stable
+  from year to year, and V3 tests it.
 - **Vegetation has no frame line today,** and play's look already runs
   12-16 ms against the 10 ms rule. No vegetation cost has ever been
   isolated. The plan proposes 1.3 ms at `medium` and 2.5 ms at `high`, and
@@ -189,6 +200,12 @@ Francisco:
 - **Twelve vegetation switches that play's look turns on draw nothing.**
   Their code never landed. The trait, region and wind modules
   (`veg_traits.rs`, `veg_region.rs`, `veg_wind.rs`) are empty.
+
+- **No tree changes with time.** The list's planting dates are read
+  (`TreeRow::planted` in `eo-data`), and the urban tree database's young
+  trees by year (`Young::by_age`) size placeholder trunks under
+  `--young-trees`. No form reads the date, and the city's trees share a
+  small mesh set: 288 grown forms and 8 legacy street forms.
 
 ### Leaves and light
 
@@ -782,6 +799,12 @@ coppice and clipped hedges. Nothing in the engine knows a place.
   skeleton are derived from it.
 - **It is written in Rust, with no new dependency,** and runs at cook time
   or on streaming workers, never in the frame.
+- **Its year step is stable** (section 4.10): year n is year n-1 plus that
+  year's growth, minus logged removals. Every random value is keyed on the
+  plant, the node and the year, and a bud reads its neighbours as
+  envelopes at their age, never their grown graphs. That is what lets a
+  tree age with the date, and lets plants grow independently on any
+  worker.
 - **It grows from the two branches in flight, in stages.**
   `vegetation/arbor2` has space colonization inside a crown envelope,
   pipe-model radii and collared joins. `vegetation/arbor3` has a tree grown
@@ -1021,7 +1044,7 @@ repeats only below branch scale, and the plan copies that.
 | --- | --- | --- | --- |
 | **Leaf** | One mesh set and one material row | Shared by a look class | |
 | **Shoot and branch module** | A shoot or small branch grown to the leaf, by vigour, light and age class. It holds its leaf list at three densities and its own baked card | Shared by a look class: 16-32 shoots and about 24 branch modules | 10-13 MB per look class, all levels |
-| **Frame** | The trunk and scaffold of one plant, with sockets where modules attach. Grown from the plant's own record: seed, trunk diameter, height, crown radius, neighbours and walls, management state | Unique for the nearest plants (a few hundred nodes, grown in milliseconds). Beyond them a **template**: the same generator run for the middle of a size bin, K templates per bin | Small |
+| **Frame** | The trunk and scaffold of one plant, with sockets where modules attach. Grown from the plant's own record: seed, trunk diameter, height, crown radius, neighbours and walls, management state | Unique for every plant drawn at L0 to L2 (section 4.11): a few hundred nodes, grown in milliseconds. At L3 a **template**: the same generator run for the middle of a size bin, K templates per bin, varied per instance | Small |
 | **Instance** | A frame or a template, a transform, and a seed for module choice, wind phase, leaf drop and tint inside the species' range | Unique per plant, from its plant id | 48 bytes |
 | **Impostor** | Baked from an assembled plant | One per template | 0.41 MB today |
 | **Landmark** | A flagged exception with every part its own | Unique | |
@@ -1064,8 +1087,9 @@ The design is reached in two stages, and two tests decide how far it goes:
      the tree built from modules, that archetype gets more modules, or keeps
      whole plants.
    - **The hand-over from a plant's own frame to its template.** It must
-     pass the tests of section 4.6. If it does not, the plant uses its
-     template at every distance, and the template pool grows instead.
+     pass the tests of section 4.6. If it does not, the hand-over moves
+     nearer and the template pool grows. Shrinking the range of a plant's
+     own frame below L2 needs the owner's word (decision VO23).
 
 ### 4.8 The plant builder
 
@@ -1135,6 +1159,196 @@ reach 423 species, let alone the Earth.
   owner-approved photographs, with hard numeric gates.
 - **Lidar skeletons are priors, never shipped geometry:** they are leaf-off,
   lose fine twigs and cover few species.
+
+### 4.10 Growth over time
+
+Added 2026-12-05, at the owner's request: trees grow with time, every tree
+is its own (section 4.11), and the cost stays bounded.
+
+**What already ships.**
+
+- San Francisco's street-tree list gives many records a planting date.
+  `eo-data` reads it as `TreeRow::planted` (yyyymmdd). V0 counts how many
+  records carry one.
+- The urban tree database's measured young trees, by years since planting
+  (quartiles of trunk diameter, height and crown), ship as
+  `Young::by_age`, with the nursery years that a 24-inch-box tree has
+  already grown. Today they size only the placeholder trunks under
+  `--young-trees`.
+- No tree's form reads the date.
+
+**A plant's age is a function of the date, not a state.**
+
+- age(t) = t - birth.
+  - An inventory tree's birth is its planting date minus the nursery years.
+  - A tree with no planting date gets the age at which its species' age
+    curve gives its recorded trunk diameter on the survey date. The curve is
+    held to its application range, as the sizes already are.
+  - A base plant, which has no record, draws its age from its stand's age
+    distribution: `hash(plant id, "age")` inside the cohort noise of
+    section 3.3. A street never ages in step.
+- **The survey anchors the curve.** On the survey date a tree matches its
+  record: trunk diameter, height and crown. Away from that date its size
+  follows its species' curve, scaled by the tree's own ratio to the curve
+  on the survey date, so a fast tree stays fast. The curve's range, the
+  site (walls, wires) and the street clearance set the ceiling.
+- **Nothing is stored or simulated per plant.** The record gains one birth
+  field, about 2 bytes (about 0.3 MB for the inventory's 136,595 trees). A
+  plant's form on any date is computed from (plant id, record, date), like
+  any frame (section 4.8). Two players on one date see the same tree, and
+  winding the date back shrinks a tree along the path it grew.
+
+**Two clocks.**
+
+| Clock | What changes | How often | What it costs |
+| --- | --- | --- | --- |
+| The structural year | The engine grows one more year (section 4.1): trunk, limbs and shoots extend; shedding, pruning and pollarding happen | Once per plant-year, on a growth day hashed per plant inside its dormant season, so the city never regrows at once | Worker time only, capped as below |
+| The season inside a year | This year's shoots extend and its leaves expand, from bud-break to full size, read from `season_at` (section 5.8) | Continuously | One value per instance, read in the vertex shader. No new triangles and no re-cook |
+
+- **The pollarded plane shows it best.** It is cut back to its knuckles in
+  winter and pushes new wands through the season. The hero prototype
+  grows shoots of 0.3-1.1 m by May. The in-season clock carries that every
+  year without a re-cook.
+- **Management is scheduled by rule,** as events in the structural year:
+  the pollard's cut every winter, or every second one by record; the crown
+  raised to the street clearance as the tree grows, with the clearance
+  taken from the street standards table; a crown topped under wires.
+
+**A tree never jumps from one year to the next.**
+
+- **The year-n graph is the year-(n-1) graph plus that year's growth,
+  minus the year's logged removals** (shedding, pruning, cuts). Nothing
+  else changes: no branch moves, no node is re-seeded.
+- So every random value of the engine is `hash(plant id, node id, year,
+  purpose)`. A node id is its parent's id plus its bud index, so ids are
+  stable across years.
+- **A bud reads its neighbours as envelopes at their age:** height and
+  crown radius from each neighbour's own curve, never its grown graph.
+  Walls and wires come from the occluder grid. So no plant's growth needs
+  another plant's growth: plants grow independently, in any order, on any
+  worker, and a cell's plants never wait on the next cell.
+- **A test holds it:** grow a reference plant of each archetype from year 1
+  to year 60, and check that each year is the previous one plus growth,
+  minus logged removals. The test sits in CI beside the golden digest of
+  section 4.8.
+- **Regrowing from seed:** a frame is a few hundred nodes, and growing 60
+  years of one is estimated at a few milliseconds. V3 measures it. If old
+  trees are too slow, the cook keeps one checkpoint per decade per
+  template, keyed like any cooked form, and a frame grows on from the
+  nearest one.
+
+**How fast time runs.** The calendar is decision VO12: the real date at the
+place by default. At real speed a street tree adds about a centimetre of
+trunk a year and well under a metre of height. A player returning after a
+year sees the change; one session does not. A server may scale the
+calendar, and growth then follows it, under the cap below.
+
+**Life and death** (decision VO21). At the real calendar the inventory is
+the truth: removals and new plantings arrive as data updates, the deltas
+and tombstones of the record (VR21). Under a scaled calendar an optional
+lifecycle applies. A tree's death year comes from `hash(plant id)` and its
+species' urban mortality, and a sapling of the same species replaces it on
+the same site as the plant id's next generation. It is off by default.
+
+**What growth costs.**
+
+- **The frame: nothing new on the render thread.** The in-season value is
+  one number per instance. V8b checks that it fits the 48-byte instance.
+- **Workers:** only resident plants regrow, and only when they cross a
+  growth day.
+  - At real speed that is once a year per resident plant, spread over the
+    dormant season, which is effectively nothing.
+  - Under a scaled calendar regrowth is capped. Proposal: at most 30
+    regrows a second, about a tenth of one worker at an estimated 3 ms
+    each, nearest and off-screen first. A plant past the cap takes a larger
+    step later.
+  - A plant in view within 70 m changes only by the dithered cross-fade of
+    section 4.8, never by a pop.
+- **Far levels:** a template stands for a size bin (section 4.7). A plant
+  growing inside its bin rescales, by at most about 10 %. Crossing into the
+  next bin, it takes that bin's template off-screen or in the fade. Growth
+  moves plants between bins that already exist, so it adds no templates.
+- **Memory and disk: nothing per plant.** Checkpoints, if V3 shows they are
+  needed, live in the `flora` cache group.
+
+### 4.11 Every tree its own
+
+Section 4.7 gives the nearest few hundred plants their own frame and draws
+templates beyond them. The owner's rule is now every tree. Here is what
+"its own" means at each level, and what it costs beyond section 4.7:
+
+| Level | What makes a plant its own | Cost beyond section 4.7 |
+| --- | --- | --- |
+| L0, to 20 m | Its own frame, grown from its record, age and site. Modules chosen per socket by its seed. Leaves thinned, sized and tinted per leaf by hash | None |
+| L1 and L2, to about 155 m for a 15 m tree | Its own frame, where section 4.7 had a template past the nearest plants: the trunk and limbs as its own mesh in the plant arena, with cards on its own sockets | Cooking a frame when the plant enters the ring, and arena memory. Estimates below |
+| L3, the impostor | Its size bin's and crowding class's template, one of K, plus per-instance values: azimuth (free, because the views cover it), mirror, a height and crown stretch within 10 %, a tint inside the species' range, the leaf-on fraction and a season offset. Neighbours never share the same template, azimuth bucket and mirror | Instance data only |
+| L4, the canopy surface | Per-crown relief from its record (section 5.6) | None |
+
+**The honest limit:** beyond L2 a plant is its own in what it shows (its
+size, its outline's turn, its colour, its season), not in its geometry. A
+crown there is under 0.1 of the screen's height. The repetition score
+decides whether that is enough. If reviewers find repeats, K grows per bin.
+That costs impostor memory against the 128-atlas line, not frame time.
+
+**Why it is affordable.** The expensive parts stay shared. A frame is the
+trunk and scaffold, a few hundred nodes. Leaves, shoots and branch modules
+are shared per look class. The 143 GB of section 4.7 is the cost of a
+whole welded tree per record. A frame is a small part of that.
+
+All figures here are estimates. V4 measures them.
+
+- **How many plants:** about 100 inside L2's range on a street, and up to
+  about 1,000 in a dense park or wood.
+- **How fast they arrive:** about 5 frames a second enter the ring at
+  walking speed, and up to about 50 a second when driving through a wood.
+- **Cook time:** about 3 ms a frame, so driving costs about 0.15 of one
+  worker, inside the existing three-job worker line.
+- **Memory:** about 20-60 kB for the L1-L2 mesh of a frame, so 20-60 MB for
+  1,000 frames, inside the 0.6 GB vegetation line of section 5.9.
+- **Draws:** frames share one arena and are drawn by indirect draws, so
+  the draw count does not grow with the number of trees.
+- **Fallback:** until its frame is cooked a plant draws its template, under
+  the swap rules of section 4.8. A late frame costs looks for a moment,
+  never a hitch.
+
+**Uniqueness is tested, not asserted.** For every pair of plants of one
+species inside 100 m that are drawn at L0 to L2, their silhouettes from
+eight directions overlap less than 0.9. The threshold is an estimate, set
+in V4. The repetition score on the street-row card checks it by eye.
+
+### 4.12 Whether to change the tree algorithm
+
+| Option | What it is | For | Against |
+| --- | --- | --- | --- |
+| A. Space colonization (`vegetation/arbor2`) | Branches grow toward points scattered in a crown envelope | In the game today. Cheap. Suits pruned street trees | The envelope sets the shape, not light. A young tree is a prefix of an old one only if the envelopes and points are nested. The owner's verdict on its last round: still fake |
+| B. A bud-fate engine driven by light (section 4.1) | Buds live, sleep or die by their light each year; radii from the pipe model | Growth over time is its native form. Mature crowns come from reiteration and shedding. Stable from year to year by construction | More values to calibrate. Slower per year. Nothing of it is built yet |
+| C. Architecture rules per archetype (the hero plane's framework in `vegetation/arbor3`) | Scripted knuckles and zig-zag orders | The best look so far (round 11) | No time axis. One script per archetype does not reach 26 archetypes |
+| D. Learned from data | A model fitted to lidar skeletons or photographs | It could learn shapes nobody wrote rules for | Open lidar skeletons cover a few dozen species, leaf-off. A new dependency and licence questions. No time axis |
+
+**Recommendation: no wholly new algorithm.**
+
+- B is the engine, as section 4.1 already plans.
+- A becomes one of B's drivers. It runs one year at a time with nested
+  envelopes and a fixed, ranked point field, so the points of a smaller
+  envelope are a subset of a larger one. That makes it stable from year
+  to year too.
+- C's framework becomes the pollard rule and its modifier. Its welded wood
+  stays.
+- D stays a calibration source (section 4.9), never shipped geometry.
+- The engine's interface is one year step:
+  `grow_year(graph, year, inputs) -> (graph, events)`, with a driver chosen
+  per archetype.
+
+**V3 settles it by measurement.**
+
+1. Grow the hero plane with A on nested envelopes and with B, at 5, 10,
+   20 and 40 years.
+2. Run the year test of section 4.10 on both.
+3. Time a year of growth with each.
+4. Show each beside photographs of planes of those ages, blind.
+
+If neither passes, a new algorithm is the owner's call (decision VO22),
+made with that evidence.
 
 ## 5. Drawing it
 
@@ -1530,6 +1744,8 @@ only, and two whole-frame runs of one side have differed by 3.2 ms. So:
 | Vegetation on the CPU | 0.3 GB, inside the 3 GB world line | Not counted. 136 MB for lawn chunks prebuilt for the whole city |
 | Impostor atlases resident | At most 128, with a fallback to the archetype's default | 0.41 MB a form; 108 forms |
 | Plant builder workers | Three jobs of 256 MB, inside the 1 GB worker line | None |
+| Own frames for L1 and L2 (section 4.11) | 20-60 MB for about 1,000 frames, inside the vegetation GPU line. About 0.15 of one worker when driving through a wood | None: plants past the nearest few hundred share templates |
+| Growth over time (section 4.10) | Nothing per plant. At the real calendar each resident plant regrows once a year; under a scaled calendar at most 30 regrows a second | None: no tree reads the date |
 | `flora` cache group | 4 GB of the 40 GB cache, about 300 look classes | One library file is 279-394 MB per build |
 | Startup | No whole-city prebuild | About 19 s cold in one run: library 4.9 s, impostors 6.5 s, lawn 7.7 s |
 
@@ -1774,12 +1990,13 @@ Added in V0 and enforced from then on:
 | **V2a** Repair: light under trees | It starts from the light work already in flight: `--light-balance` on `wip/aaa-bounce-light-2026-12-04`, and the branch `wip/canopy-light`. They are judged at 1:1 first, and V2a builds on what passes. First, each light term under a crown is isolated at fixed exposure, because an earlier canopy-shade attempt changed nothing on screen. Then the canopy map. Every plant class in every sun-visibility path, the ray-traced one included. The near form casts. Blades take the ground's shadow. Tree occluders in the ambient volume. Collar shade and a contact shadow at every trunk. Wires, signal arms, awnings and balconies in the occluder grid | `--no-canopy-shade` | Ground under a crown against open ground: 0.12-0.30 at clear noon (today 0.89-1.01). Blades against the ground under them: about 1 (today 16-30 times darker). Sidewalk in tree shade over sun: 0.09-0.15 (today 0.196). Shaded walls in the same matched round. Fleck diameter and penumbra width within 25 % of the photograph's at a matched sun height (proposals). Shade across cascades 0-2 within 0.05 EV, or within the stated noise floor if that is larger. Cost per path |
 | **V2b** Repair: far trees match near trees | Impostors rebaked from each form's full near mesh, with coverage renormalised over the views that cover a pixel before the one alpha test, in the draw and the shadow shader. Impostor size from the record, not from a street model. One leaf tone for cards and impostors | `--no-far-match` | Impostor against near form at the hand-over, from eight directions: outline overlap at least 0.9 (41-60 % of the outline is kept today) and a width ratio of 0.95-1.05 (park trees are at 0.43-0.60 today). The hill and aerial cards. `canopy_aerial` cost |
 | **V2c** Repair: parks and hills from measured crowns | Drawn with today's tree meshes, so the data path is proved before the new tree exists. Measured crowns from the 2 m height map, the park survey and the hill lidar replace the 14 m lattice wherever the height map shows canopy in a green, not limited to OSM polygons: a position, a height and a crown radius per tree. The stand budget. Rank-prefix impostors with area kept. The 27 park flags and their coordinate boxes become records. It stays inside today's caps: 262,144 far records and 131,072 arena slots. Crowns are derived again from the height map and the lidar without filtering by OSM polygons, so the crown table carries no ODbL duty | `--no-measured-crowns` | Per 100 m cell: canopy cover within 10 points of the height map in 90 % of park cells, and height quantiles within 2 m (estimates). For one park that means about 60 % cover and a 23 m median, against about 10 % and saplings today. The false-crown rate on a hand-checked sample (crowns that are roofs, poles or shadows). The park-interior and forest-edge cards. `forest_walk`, `park_trail` and `canopy_aerial` costs. Resident records and VRAM |
-| **V3** One tree right, in the game | The plant path, version 1: its own arenas, culling and draws, with today's forms drawn through it first, equal at the noise floor. The mesh library has 32 free slots of 1,280, so the paged path comes before any new form. Then the hero, the pollarded London plane (about 9,100 trees across the inventory's plane rows, and the most common tree on the gate's corridor): cooked whole, six plants in each of three size classes, with a shoot library. Welded wood. Leaves on their own twig nodes. The leaf program in the repository. The one light model. L0 to L3 from the in-engine baker. Hashed alpha with motion vectors, and the wind skeleton, in the first bake. Directional crown light with the multiple-scattering gain. Leaf undersides and bark relief for the hero species | Four switches, so a fault has one cause: `--grown-trees` (the forms), `--leaf-light` (the light model), `--leaf-hash` (hashed alpha and the card rules) and `--grown-far` (cards and impostors from the grown plant) | Attachment: no leaf stalk beyond 5 mm of drawn wood, every card on its node. Hard edge steps (today 45-49 %; the path-traced reference 4-5 %). Sun-to-shade gap in a crown (today 0.93 EV; photographs 2.2-3.4). The hand-over tests of section 4.6, from the full view set. Forced-level stills of L1, L2 and L3. The trunk card. The crossed-card A/B as card-pass time per path from `--veg-timers`. Bytes and L0 time of the directional crown light. The round is about ten captures, two sessions of both slots The near-leaf, single-tree, street-row and backlight cards, blind, against photographs of the species. `tree_street` and `under_crown` costs against the cap VX1 set. Seconds to cook a form. The walk-through clip's pop measure. The first human round on game frames (section 8.4) |
-| **V4** Every listed species from one grammar | In waves, by what is drawn most. Wave 0: the Canary Island date palm and the Indian laurel fig, which complete the gate's corridor. The corridor's 35 palms are generated-service models today: before wave 0 builds on them they are recorded under the generated-asset policy with their terms, or replaced first. Wave 1: about nine archetypes, which cover about 90 % of the listed trees and the park conifers and eucalypts that V2c made visible. Wave 2: the rest of the city's list. The 423 rows read into the global trait schema; look classes. The plant builder, with its acceptance test. Branch modules and per-plant frames, after the two tests of section 4.7. Engine additions one at a time (light competition, sag, shedding, reiteration), each kept only if it wins a blind comparison. Bark classes from scans. Real sizes: placeholder diameters resolved from the height map and allometry. The no-repeat rule. The legacy generator and the generated-service palm models retire behind the switch | `--grown-trees` now covers every species; `--no-grown-trees` once it is a default | The share of listed trees on the grammar after each wave. The repetition score on the street-row card, across the row and inside one crown. No branch inside a wall, on every street-row card. Age and damage on the trunk card. Drawn height and crown against the record for every tree. Blind samples per rung-1 species against its photo set; a species with no photograph is reported as unjudged (57 of 315 today). Library memory against its line. Forms waiting, and the hitch at the 99th percentile at driving speed. The builder's acceptance test. The invariants pass for every form |
+| **V3** One tree right, in the game | The plant path, version 1: its own arenas, culling and draws, with today's forms drawn through it first, equal at the noise floor. The mesh library has 32 free slots of 1,280, so the paged path comes before any new form. Then the hero, the pollarded London plane (about 9,100 trees across the inventory's plane rows, and the most common tree on the gate's corridor): cooked whole, six plants in each of three size classes, with a shoot library. Welded wood. Leaves on their own twig nodes. The leaf program in the repository. The one light model. L0 to L3 from the in-engine baker. Hashed alpha with motion vectors, and the wind skeleton, in the first bake. Directional crown light with the multiple-scattering gain. Leaf undersides and bark relief for the hero species. The engine's year step for the plane, and the algorithm test of section 4.12 | Four switches, so a fault has one cause: `--grown-trees` (the forms), `--leaf-light` (the light model), `--leaf-hash` (hashed alpha and the card rules) and `--grown-far` (cards and impostors from the grown plant) | Attachment: no leaf stalk beyond 5 mm of drawn wood, every card on its node. Hard edge steps (today 45-49 %; the path-traced reference 4-5 %). Sun-to-shade gap in a crown (today 0.93 EV; photographs 2.2-3.4). The hand-over tests of section 4.6, from the full view set. Forced-level stills of L1, L2 and L3. The trunk card. The crossed-card A/B as card-pass time per path from `--veg-timers`. Bytes and L0 time of the directional crown light. The round is about ten captures, two sessions of both slots The near-leaf, single-tree, street-row and backlight cards, blind, against photographs of the species. `tree_street` and `under_crown` costs against the cap VX1 set. Seconds to cook a form. The walk-through clip's pop measure. The algorithm test of section 4.12: the year test, milliseconds per year of growth for each driver, and the blind pairs at 5, 10, 20 and 40 years. The first human round on game frames (section 8.4) |
+| **V4** Every listed species from one grammar | In waves, by what is drawn most. Wave 0: the Canary Island date palm and the Indian laurel fig, which complete the gate's corridor. The corridor's 35 palms are generated-service models today: before wave 0 builds on them they are recorded under the generated-asset policy with their terms, or replaced first. Wave 1: about nine archetypes, which cover about 90 % of the listed trees and the park conifers and eucalypts that V2c made visible. Wave 2: the rest of the city's list. The 423 rows read into the global trait schema; look classes. The plant builder, with its acceptance test. Branch modules and per-plant frames, after the two tests of section 4.7. Every plant drawn at L0 to L2 gets its own frame, and impostors vary per instance (section 4.11). Engine additions one at a time (light competition, sag, shedding, reiteration), each kept only if it wins a blind comparison. Bark classes from scans. Real sizes: placeholder diameters resolved from the height map and allometry. The no-repeat rule. The legacy generator and the generated-service palm models retire behind the switch | `--grown-trees` now covers every species; `--no-grown-trees` once it is a default | The share of listed trees on the grammar after each wave. The repetition score on the street-row card, across the row and inside one crown. No branch inside a wall, on every street-row card. Age and damage on the trunk card. Drawn height and crown against the record for every tree. Blind samples per rung-1 species against its photo set; a species with no photograph is reported as unjudged (57 of 315 today). Library memory against its line. Forms waiting, and the hitch at the 99th percentile at driving speed. The builder's acceptance test. The invariants pass for every form. The uniqueness test of section 4.11. Frames cooked per second and frame-arena memory at walking and driving speed |
 | **V5** Stands, understory and the far canopy | Where canopy is measured but no crown was segmented, stems are placed from cover and allometry (section 3.6), with suppressed and young trees, clusters and edges. Understory layers from the ecotope. Shrub archetypes in place of the sphere scrub. Dead wood and a continuous forest floor. The canopy surface and its shadow; the resident far list shrinks to what the impostor ring needs | `--no-stands`, `--no-canopy-surface` | Stems per hectare per 100 m cell inside the range for the stand type from open forest-inventory plots, not from segmented crowns. Crowns segmented from a 1-2 m model merge neighbours, so their 20-39 per hectare is a lower bound, and a stand placed from them would pass by construction (the lattice draws 16, and the code's own comment cites 124-600 stems for the Presidio). Interior darkness against the park photograph. The forest-edge, park-interior, hill and aerial cards. The step in lightness and hue where the canopy surface takes over. `forest_walk`, `hill_scrub` and `canopy_aerial` costs. Resident far records (about 155,000 today) |
 | **V6** Ground that reads as ground | Stage 1: the mapped lawn colour that play's look discards today is kept; `--turf-sward` and `--natural-ground` are rebased to 1:1, captured in matched pairs and judged. Stage 2: the ground field and the one generator: blades, herbs, litter, the far material, wear, cure, clumps, mulch rings, soft edges, the lawn floor and the edge-distance channel. Stage 3: the seven old layers retire behind their switches | `--no-ground-gen`, and the two existing switches | Lawn red/green 0.90-1.12 and straw share against photographs. Blade width at 1 m; density at 1 m and 4 m. Floor visibility at 1 m and 4 m and floor brightness against photographs (today's arithmetic: about 78 % of the pixels 1 m ahead show the floor at 2,000 blades per m²). Mid-scale contrast (today 0.087; photograph 0.186). A July hill is cured (red/green at least 1.1). `lawn_walk` and `hill_scrub` inside the line. The 7 s and 136 MB of startup prebuild gone |
 | **V7** Plants in the built street | Tree wells cut by the street cook; root flare and slab lift. Planting strips, hedges, planters and front gardens from the roadside zones and the yard survey, as line and polygon records. Climbers. Crack weeds from the ground field | `--no-street-planting` | A standards audit: every dimension traced to the table or to survey data. The trunk-and-ground-contact item of the rubric (1.0 of 5 today). `sidewalk_walk` cost |
 | **V8** Alive | One wind field; per-branch motion; every level moves. `season_at` computed from the climate record, with the soil-water gate. Seasons as pigment states (the pigment model of section 4.4): leaf-out, colour, leaf fall and litter; flowers and fruit from the trait table. Wet foliage. The world date on the wire, in the same protocol change as the planet plan's P4 | `--no-veg-wind`, `--no-veg-season` | The wind clip: flicker energy and a blind review of motion. The computed season reproduces today's hand-made coastal grass curve within 14 days (estimate), and that table is then deleted. Season dates against the satellite product at San Francisco and four other latitudes. Deciduous street trees follow their species' dates (28 % of the street trees are deciduous or semi-deciduous): the planes are bare in January. Server and client agree on the date. Flowers, fruit and seed heads as organs. The blossom, bare-winter, wet and night cards |
+| **V8b** Growth over time | The birth field in the record: the planting date less the nursery years, or the age that gives the surveyed trunk. The engine's year step made stable for every archetype (section 4.10). The in-season shoot clock. Management by rule: pollard cuts, the crown raised to the clearance, crowns topped under wires. The regrow scheduler and its cap. The optional lifecycle under a scaled calendar (decision VO21) | `--tree-growth`; `--tree-lifecycle`, only with a scaled calendar | The year test for every archetype over 60 years. On the survey date every tree matches its record. Sizes at 5, 10, 20 and 40 years inside the urban tree database's quartiles for the species. A 12-month clip of the corridor on a scaled calendar: no pop within 70 m. Regrows a second and worker time at walking and driving speed under the cap. Frame time equal at the noise floor with the switch on and the date pinned |
 | **V9** San Francisco from global data only | It starts only after the legal review of decision VO6. The global trait table from open sources, with provenance. The palette builder. Base placement from tier-G fields. The cook's gates and the validation map. Then the four arms of section 3.7 are drawn: today, G, R and S | `--veg-tier g`, `--veg-tier r` (comparison modes, like the planet plan's `--no-sf-island`) | Per 100 m cell: canopy cover within 5 points, 95th-percentile height within 2 m or 15 % (estimates). Species overlap with the inventory: top-ten overlap, and a Bray-Curtis distance of at most 0.35 where the evidence grade is A (estimate). Zero trunks inside masks. A blind A/B between the arms on the aerial and street cards. Published bytes per km² |
 | **V10** Physical presence | Colliders from the record on client and server. The plant-data digest in the handshake, in the same protocol change as the planet plan's P4, so the protocol version moves once. Perches, shade and ground queries for life. Rustle and footsteps | `--no-plant-colliders` | `cargo test -p eo-player -p eo-server`: the same colliders on both sides. A drive into a trunk. Step time unchanged |
 | **V11** The Bay Area ring | Tier R around the city, with the planet plan's P7 and P10: lidar crowns, forest inventory rasters, regional land cover. Redwood forest, oak woodland and chaparral. The far canopy on the shores seen from San Francisco. Cards and bench paths generated from data, not chosen by hand | `--planet-detail` (the planet plan's) | The structural gates per cell. The generated cards. Cost on the generated paths. Cook seconds per cell and cache bytes per km² against their targets |
@@ -1807,6 +2024,9 @@ The order matters for these reasons:
   cap and the cook cost before they are multiplied by 400 species.
 - **V4 in waves.** The corridor first, because the gate asks for depth
   before breadth. Then the forms that cover the most canopy.
+- **V8b after V4 and V8.** It regrows the frames V4 makes, on the date V8
+  puts on the wire. Its rule for the engine is set in V3, so no form is
+  built that cannot age.
 - **V5 after V4.** Stems placed by rule, an understory and shrubs multiply
   whatever tree exists. Placed before the new forms, they would multiply
   the tree the owner has rejected.
@@ -1820,8 +2040,8 @@ The order matters for these reasons:
 match near ones, and parks with their real canopy. V3: one species that
 holds up at arm's length. V4: every street reads as its own trees. V5:
 woods with an understory, and canopy to the horizon. V6 and V7: the ground
-and the street edge. V8: it moves and has seasons. V9 onward: the same
-anywhere.
+and the street edge. V8: it moves and has seasons. V8b: it ages with the
+date. V9 onward: the same anywhere.
 
 **The corridor first: what the game's AAA milestone needs.** The project's
 master plan for an AAA-level game (`AAA-PLAN.md`, a draft not yet on
@@ -1851,7 +2071,7 @@ months.
 | Size | Steps |
 | --- | --- |
 | S | VX1, VX2, VX3, V2b |
-| M | V2a, V2c, V7, V10 |
+| M | V2a, V2c, V7, V8b, V10 |
 | L | V0, V1, V3, V4, V5, V6, V8, V9, V11, V12, V13 |
 
 **Lanes.** After V0 and V1 the work splits into lanes that touch different
@@ -1861,7 +2081,7 @@ files and can run side by side:
 | --- | --- | --- |
 | Light | V2a, then V8 | V2a needs only V1 |
 | Stands | V2b, V2c, then V5 | V2c needs V1's record. V5 needs the forms of V4 |
-| Trees | V3, V4 | V3 needs VX1 and VX3. V4 gives V2c's parks their right forms |
+| Trees | V3, V4, V8b | V3 needs VX1 and VX3. V4 gives V2c's parks their right forms. V8b needs V8's date |
 | Ground | V6, V7 | V6 stage 2 reads the canopy map of V2a |
 | Data | VX2, V9, V11, V13 | V9 needs the archetypes of V4 |
 | Presence | V10 | V1 only |
@@ -1917,6 +2137,9 @@ tree.
 | VR20 | **Colour gates chase a moving camera.** Exposure and white balance are still being changed by other tracks, and absolute colour bands were set before two camera changes | Within-frame ratios only. The camera state is pinned and recorded with every pair |
 | VR21 | **A record format frozen too early.** A published format is hard to change on a planet | A compression bake-off before v1. Format and placement versions in every key. Deltas and tombstones from the first version |
 | VR22 | **Pooled forms do not fit their sites.** A symmetric crown on a 3.7 m walk ends inside a facade, or is shrunk until the street trees are a storey tall | Crowding classes from the occluder grid. No branch through a wall. Drawn size checked against the record |
+| VR23 | **A tree jumps when it ages.** A re-seeded node or a moved branch between two years reads as a different tree | The stable year step of section 4.10, keyed on plant, node and year. The year test per archetype in CI. Changes in view within 70 m only through the cross-fade |
+| VR24 | **Own frames cost streaming time.** Driving through a wood, about 50 frames a second enter the ring (estimate) | The regrow cap and the template fallback (section 4.11). V4 measures frames a second and the 99th-percentile hitch. If it does not fit, the owner decides whether the range of own frames shrinks (VO23); it is never shrunk silently |
+| VR25 | **Growth drifts from the city.** On a scaled calendar trees outgrow wires, walls and clearances, or a whole street ages in step | Growth is clipped by the occluder grid and the management rules every year. Surveyed trees are anchored on their survey date. Base ages come from the stand distribution, never one age per street |
 
 ## 10. Decisions needed from the owner
 
@@ -1942,6 +2165,9 @@ tree.
 | VO18 | How surveyed trees are stored inside the city | San Francisco's trees live in the region's own 128 m tiles (section 3.4) as exceptions, in the same record as the global cells, and the global cells under the city's outline hold no exceptions of their own | It decides whether a city is a special case in data, and what a second surveyed city does |
 | VO19 | What "real leaves to 20 m" means for needles and scale leaves | Opaque fascicle and spray meshes in L0, never alpha cards, at the same 20 m. Decided after VX1's needle case, before V4 wave 1 | The decision was made for broad leaves; conifers and cypresses cost more triangles per metre of shoot |
 | VO20 | Test hardware, new standards rows and the palms | A base Apple chip and one Vulkan PC for VX1, and who runs them. A tree-well row added to the street standards table. The corridor's generated palms recorded under the generated-asset policy, or replaced before V4 wave 0 | Hardware access and cost; the standards table and asset terms are the owner's |
+| VO21 | Growth over time | Growth follows the world date (VO12), anchored on the survey date, and winding the date back shrinks a tree along its path. No death or replanting at the real calendar: the inventory's updates are the truth. A deterministic lifecycle only under a scaled calendar, off by default | It changes what a returning player sees, and a lifecycle makes the city drift from its survey |
+| VO22 | The tree algorithm | No wholly new algorithm: the year-stepped engine of section 4.1, with space colonization as a stable driver and the hero's framework as the pollard rule (section 4.12). V3's test decides; a new algorithm only if neither driver passes | It sets the engine every later step builds on |
+| VO23 | How far "every tree its own" reaches in geometry | Every plant drawn at L0 to L2 has its own frame; beyond, per-instance variation and the no-repeat rule (section 4.11). Shrunk to L1 only on the owner's word, if V4's cost does not fit | It is the owner's rule, and it sets the streaming cost |
 
 ## 11. The next deliverable
 
@@ -1963,4 +2189,5 @@ V0, in San Francisco. Nothing in it changes a pixel of the game:
 Before it starts, five decisions are needed: VO3 (reviewers), VO4 (the base
 line), VO5 (the first download), VO14 (backups) and VO15 (disk). VO10 and
 VO18 are needed before V1 and V3, VO19 before V4 wave 1, and VO20 before
-VX1 runs beyond the dev machine.
+VX1 runs beyond the dev machine. VO22 is needed before V3, VO23 before V4
+and VO21 before V8b.
