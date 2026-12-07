@@ -25,9 +25,18 @@ use eo_streetscape::paving_material::{
     unpack_material_id, with_block_variation,
 };
 use eo_streetscape::structures_handoff::StructuresHandoff;
-use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, stable_id};
+use eo_streetscape::{
+    StreetscapeBuildOptions, StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, stable_id,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+
+/// Alpha marker on `Layer::Verge` vertices belonging to `SurfaceKind::Grass` switchback
+/// teardrop planter terraces (`--switchback-streets`). `eo-render/src/street.rs` routes
+/// marked Near-LOD terrace triangles into `ObjectKind::Terrain` so they render with full
+/// 4K CC0 PBR scanned garden turf (`CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS`) instead of flat
+/// untextured `StreetPaint` vertex colour.
+pub const TERRACE_GROUND_MARK: u32 = 0xa9;
 
 /// Resolve the nearest ground corridor's `ResolvedPaving` for an urban storefront apron
 /// behind a sidewalk ring so special paving (e.g. Market St brick) flows cleanly to storefronts.
@@ -565,7 +574,7 @@ impl StreetWorld {
         if stm.indices.is_empty() {
             return Some(TileMesh::default());
         }
-        let mut mesh = self.convert_streetscape_tile_mesh(stm);
+        let mut mesh = self.convert_streetscape_tile_mesh(stm, lod);
         if lod == StreetscapeLod::Near {
             let verge_groups = if self.o.sidewalk_blend {
                 self.append_streetscape_verge_skirts_blended(key, &sw, &mut mesh)
@@ -627,6 +636,13 @@ impl StreetWorld {
                     .iter()
                     .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
                     .map(|j| (ring_aabb(&j.polygon), j.polygon.as_slice())),
+            )
+            .chain(
+                sw.switchbacks
+                    .corridors
+                    .iter()
+                    .filter(|sb| sb.envelope_polygon.len() >= 3)
+                    .map(|sb| (ring_aabb(&sb.envelope_polygon), sb.envelope_polygon.as_slice())),
             )
             .filter(|(bb, _)| in_tile_pad(*bb))
             .collect();
@@ -1107,6 +1123,13 @@ impl StreetWorld {
                     .iter()
                     .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
                     .map(|j| (ring_aabb(&j.polygon), j.polygon.as_slice())),
+            )
+            .chain(
+                sw.switchbacks
+                    .corridors
+                    .iter()
+                    .filter(|sb| sb.envelope_polygon.len() >= 3)
+                    .map(|sb| (ring_aabb(&sb.envelope_polygon), sb.envelope_polygon.as_slice())),
             )
             .filter(|(bb, _)| in_tile_pad(*bb))
             .collect();
@@ -2090,6 +2113,9 @@ impl StreetWorld {
                     (p0[0] as f64 + p1[0] as f64 + p2[0] as f64) / 3.0,
                     (p0[2] as f64 + p1[2] as f64 + p2[2] as f64) / 3.0,
                 ];
+                if sw.switchbacks.point_near_any_envelope(mid2, 2.0) {
+                    continue;
+                }
                 let replaced = blended_open_edges.iter().any(|&(ea, eb)| {
                     mid2[0] >= ea[0].min(eb[0]) - match_tol
                         && mid2[0] <= ea[0].max(eb[0]) + match_tol
@@ -2977,6 +3003,26 @@ impl StreetWorld {
                     tri_to_group.insert(t, (t0, t1));
                 }
             }
+            // Group welded `SurfaceKind::Grass` teardrop terrace triangles by `wear_seed`
+            // so adjacent triangles of the same switchback planter terrace never pit against
+            // each other in verge-vs-verge anti-fight!
+            let mut grass_seed_to_ord: HashMap<u32, usize> = HashMap::new();
+            let mut tri_grass_ord: HashMap<usize, usize> = HashMap::new();
+            if self.o.switchback_streets && !mesh.semantics.is_empty() {
+                for &t in &verge_tris {
+                    if tri_to_group.contains_key(&t) {
+                        continue;
+                    }
+                    let vi0 = mesh.indices[3 * t] as usize;
+                    if vi0 < mesh.semantics.len()
+                        && mesh.semantics[vi0].surface_kind == SurfaceKind::Grass as u8
+                    {
+                        let seed = mesh.semantics[vi0].wear_seed;
+                        let ord = *grass_seed_to_ord.entry(seed).or_insert(t);
+                        tri_grass_ord.insert(t, ord);
+                    }
+                }
+            }
             let mut all_walk: Vec<(usize, bool, ((i32, i32), usize), [[f64; 3]; 3], [f64; 4])> = Vec::new();
             let mut vgrid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
             for (t, &layer) in mesh.layers.iter().enumerate() {
@@ -2986,7 +3032,11 @@ impl StreetWorld {
                 let pts = tri_pts(mesh, t);
                 let bb = tri_bbox(&pts);
                 let idx = all_walk.len();
-                let ord_id = tri_to_group.get(&t).map_or(t, |&(t0, _)| t0);
+                let ord_id = tri_to_group
+                    .get(&t)
+                    .map(|&(t0, _)| t0)
+                    .or_else(|| tri_grass_ord.get(&t).copied())
+                    .unwrap_or(t);
                 insert_grid(&mut vgrid, idx, &bb, 8.0);
                 all_walk.push((t, layer == Layer::Verge, (key, ord_id), pts, bb));
             }
@@ -3262,18 +3312,29 @@ impl StreetWorld {
                 net.lots.extend(access.lots);
             }
         }
+        if self.o.switchback_streets {
+            net.buildings = self.buildings.rings_in_aabb(min_x, max_x, min_z, max_z);
+        }
         let sampler = StreetWorldSampler::for_tile(self, key);
-        if self.o.real_paving {
+        if self.o.real_paving || self.o.switchback_streets {
             let rb = eo_data::standards::Rulebook::bundled("us-ca-sf").ok()?;
-            let overlay = self
-                .streetscape_paving_overlay
-                .get_or_init(|| {
-                    crate::special_paving::build_city_overlay(&self.city, &rb)
-                        .ok()
-                        .map(Arc::new)
-                })
-                .as_deref();
-            StreetscapeWorld::build_with_options(&net, &rb, &sampler, overlay, true).ok()
+            let overlay = if self.o.real_paving {
+                self.streetscape_paving_overlay
+                    .get_or_init(|| {
+                        crate::special_paving::build_city_overlay(&self.city, &rb)
+                            .ok()
+                            .map(Arc::new)
+                    })
+                    .as_deref()
+            } else {
+                None
+            };
+            let opts = StreetscapeBuildOptions {
+                paving_overlay: overlay,
+                real_paving: self.o.real_paving,
+                switchback_streets: self.o.switchback_streets,
+            };
+            StreetscapeWorld::build_with_build_options(&net, &rb, &sampler, opts).ok()
         } else {
             StreetscapeWorld::build(&net, &sampler).ok()
         }
@@ -3843,7 +3904,11 @@ impl StreetWorld {
     /// Convert a native `eo-streetscape` `StreetscapeTileMesh` into `eo-street`'s `TileMesh`,
     /// mapping `SurfaceKind -> Layer` and SF-calibrated `StreetMaterial` tints while preserving
     /// exact 32-byte `VertexSemantics` verbatim and keeping ground paving cleanly above `carpet_y`.
-    fn convert_streetscape_tile_mesh(&self, stm: &StreetscapeTileMesh) -> TileMesh {
+    fn convert_streetscape_tile_mesh(
+        &self,
+        stm: &StreetscapeTileMesh,
+        lod: StreetscapeLod,
+    ) -> TileMesh {
         let mat = crate::material::StreetMaterial::get();
         let asphalt_rgba = crate::mesh::rgba(mat.tint("arterial"));
         let gutter_rgba = crate::mesh::rgba(mat.tint("gutterPan"));
@@ -3852,6 +3917,14 @@ impl StreetWorld {
         let walk_rgba = crate::mesh::rgba(mat.tint("sidewalk"));
         let ramp_rgba = crate::mesh::rgba(mat.tint("ramp"));
         let verge_rgba = crate::mesh::rgba(mat.tint("verge"));
+        // Garden-terrace turf colour routed to 4K CC0 PBR `CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS`
+        // (`cc0.wgsl::cc0_ground_sets`: g > 1.08*r, g > 1.2*b, luma > 0.055).
+        let terrace_grass_rgb: u32 = 86u32 | (124u32 << 8) | (66u32 << 16);
+        let terrace_grass_rgba: u32 = if lod == StreetscapeLod::Near {
+            terrace_grass_rgb | (TERRACE_GROUND_MARK << 24)
+        } else {
+            terrace_grass_rgb | (255u32 << 24)
+        };
         let bike_rgba = self
             .bike_dims
             .as_ref()
@@ -3886,17 +3959,25 @@ impl StreetWorld {
             let sem = stm.semantics[vi];
             let is_red = (sem.flags & sem_flags::RED_CURB) != 0;
             let is_ground_lvl = (sem.flags & (sem_flags::ELEVATED | sem_flags::UNDERGROUND)) == 0;
+            let is_switchback_grass =
+                self.o.switchback_streets && sem.surface_kind == SurfaceKind::Grass as u8;
             if is_ground_lvl
-                && !matches!(
+                && (!matches!(
                     sem.surface_kind,
                     x if x == SurfaceKind::Verge as u8
                         || x == SurfaceKind::Grass as u8
                         || x == SurfaceKind::CurbFace as u8
                         || x == SurfaceKind::RetainingWall as u8
-                )
+                ) || is_switchback_grass)
             {
                 let p = positions[vi];
-                let lift = if sem.surface_kind == SurfaceKind::Marking as u8 { 0.035 } else { 0.022 };
+                let lift = if sem.surface_kind == SurfaceKind::Marking as u8 {
+                    0.035
+                } else if is_switchback_grass {
+                    0.025
+                } else {
+                    0.022
+                };
                 let floor = (self.carpet_y(p[0] as f64, p[2] as f64) + lift) as f32;
                 if positions[vi][1] < floor {
                     positions[vi][1] = floor;
@@ -3919,6 +4000,7 @@ impl StreetWorld {
                     || x == SurfaceKind::Plaza as u8
                     || x == SurfaceKind::Median as u8 => walk_rgba,
                 x if x == SurfaceKind::CurbRamp as u8 => ramp_rgba,
+                x if x == SurfaceKind::Grass as u8 && self.o.switchback_streets => terrace_grass_rgba,
                 x if x == SurfaceKind::Verge as u8 || x == SurfaceKind::Grass as u8 => verge_rgba,
                 x if x == SurfaceKind::BikeLane as u8 => bike_rgba,
                 _ => stm.colors[vi],

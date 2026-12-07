@@ -234,6 +234,33 @@ impl BuildingIndex {
         self.at(x, z).is_some()
     }
 
+    /// Unique building footprint rings overlapping `[min_x..max_x] x [min_z..max_z]`.
+    pub fn rings_in_aabb(&self, min_x: f64, max_x: f64, min_z: f64, max_z: f64) -> Vec<Vec<[f64; 2]>> {
+        let gx0 = (min_x / self.cell).floor() as i32;
+        let gx1 = (max_x / self.cell).floor() as i32;
+        let gz0 = (min_z / self.cell).floor() as i32;
+        let gz1 = (max_z / self.cell).floor() as i32;
+        let mut seen: HashSet<u32> = HashSet::new();
+        let mut out = Vec::new();
+        for gz in gz0..=gz1 {
+            for gx in gx0..=gx1 {
+                let Some(list) = self.buckets.get(&(gx, gz)) else { continue };
+                for &i in list {
+                    if !seen.insert(i) {
+                        continue;
+                    }
+                    let ring = &self.rings[i as usize];
+                    if ring.len() >= 3
+                        && ring.iter().any(|p| p[0] >= min_x && p[0] <= max_x && p[1] >= min_z && p[1] <= max_z)
+                    {
+                        out.push(ring.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Unique building indices whose bucket bounds reach within `margin` of `(x, z)`.
     fn nearby(&self, x: f64, z: f64, margin: f64, out: &mut Vec<u32>) {
         out.clear();

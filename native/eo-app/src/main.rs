@@ -1163,6 +1163,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--sidewalk-blend" | "--no-sidewalk-blend"
             | "--driveway-cuts" | "--no-driveway-cuts"
             | "--real-paving" | "--no-real-paving"
+            | "--switchback-streets" | "--no-switchback-streets"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
@@ -1384,6 +1385,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --sidewalk-blend     Automatic walkable sidewalk-to-ground blending & urban plaza stitching (opt-in; --no-sidewalk-blend)\n\
     --driveway-cuts      3D depressed driveway, drive-through, and parking-lot curb cuts in --streetscape (opt-in; --no-driveway-cuts)\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
+    --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
     --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
     --no-lot-oil         With --lot-surface: no oil drips under the stalls\n\
     --lot-cars           With --lot-surface: parked cars in the lots' stalls (opt-in; --no-lot-cars)\n\
@@ -1750,6 +1752,13 @@ pub fn driveway_cuts() -> bool {
 /// Off by default.
 pub fn real_paving() -> bool {
     last_switch("real-paving").unwrap_or(false)
+}
+
+/// `--switchback-streets`: universal Z-style serpentine switchback roadways, concentric
+/// rounded curb rims, curved retaining walls & watertight teardrop planter terraces in
+/// `--streetscape` (`eo_street::options::switchback_streets`). Off by default.
+pub fn switchback_streets() -> bool {
+    last_switch("switchback-streets").unwrap_or(false)
 }
 
 pub fn street_tapers() -> bool {
@@ -3346,6 +3355,7 @@ fn main() -> Result<()> {
     eo_street::options::set_driveway_cuts(driveway_cuts());
     eo_street::options::set_real_paving(real_paving());
     eo_render::street_pbr::set_real_paving(real_paving());
+    eo_street::options::set_switchback_streets(switchback_streets());
     eo_street::options::set_market_brick(market_brick());
     // `--subway` / `--subway-art` (strictly opt-in across every mode and tier) and companion switches:
     // initialized before `net::intercept`, `play::intercept`, `ui::run`, and `parse_args()` so every mode

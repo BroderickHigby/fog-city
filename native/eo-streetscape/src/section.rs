@@ -807,6 +807,64 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             continue;
         }
 
+        // Universal Z-style serpentine switchback corridor (`--switchback-streets`):
+        // single centered narrow lane from `Rulebook` with crisp concentric curb rim and
+        // ZERO wide folded sidewalks or parking lanes inside the Z-curves.
+        if c.is_switchback {
+            let sb_cfg = crate::switchback::SwitchbackDetectConfig::from_rulebook(rb)?;
+            let half = 0.5 * sb_cfg.carriageway_width_m;
+            let dir = match c.oneway {
+                SourceOneway::Forward => 1i8,
+                SourceOneway::Reverse => -1i8,
+                SourceOneway::Both => 0i8,
+            };
+            strips.push(StripSpec {
+                ordinal: 0,
+                kind: StripKind::Kerb,
+                role: None,
+                direction: 0,
+                u_lo: -(half + curb_h),
+                u_hi: -half,
+                parking_hint: ParkingSideHint::None,
+            });
+            strips.push(StripSpec {
+                ordinal: 1,
+                kind: StripKind::Travel,
+                role: Some(LaneRole::AllMovements),
+                direction: dir,
+                u_lo: -half,
+                u_hi: half,
+                parking_hint: ParkingSideHint::None,
+            });
+            strips.push(StripSpec {
+                ordinal: 2,
+                kind: StripKind::Kerb,
+                role: None,
+                direction: 0,
+                u_lo: half,
+                u_hi: half + curb_h,
+                parking_hint: ParkingSideHint::None,
+            });
+            sections.push(CorridorSection {
+                corridor_idx: ci,
+                corridor_id: c.id,
+                driving_side: side,
+                strips,
+                carriage_left_m: half,
+                carriage_right_m: half,
+                kerb_width_left_m: curb_h,
+                kerb_width_right_m: curb_h,
+                walk_left_m: 0.0,
+                walk_right_m: 0.0,
+                verge_left_m: 0.0,
+                verge_right_m: 0.0,
+                has_kerb: true,
+                speed_limit_mps: speed_mps,
+                tapers: Vec::new(),
+            });
+            continue;
+        }
+
         let lw = lane_width_for_class(&c.highway, rb)?;
         let (fwd_n, bwd_n) = match c.oneway {
             SourceOneway::Forward => (c.lanes.or(c.lanes_forward).unwrap_or(1).max(1), 0),

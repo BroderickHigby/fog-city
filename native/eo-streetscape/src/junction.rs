@@ -874,15 +874,21 @@ pub fn build_junctions_and_shed(
 
             let mut order: Vec<usize> = (0..trimmed_corridors.len()).collect();
             order.sort_by(|&a, &b| {
-                let area_a: f64 = trimmed_corridors[a]
-                    .all_carriageway_polygons()
-                    .map(|p| crate::geom2d::polygon_area(p))
-                    .sum();
-                let area_b: f64 = trimmed_corridors[b]
-                    .all_carriageway_polygons()
-                    .map(|p| crate::geom2d::polygon_area(p))
-                    .sum();
-                area_b.total_cmp(&area_a)
+                // Keep detected switchback corridors strictly intact so minor terminating side
+                // approaches clip cleanly against the switchback outer boundary (never vice versa).
+                let sb_a = net.corridors[a].is_switchback;
+                let sb_b = net.corridors[b].is_switchback;
+                sb_b.cmp(&sb_a).then_with(|| {
+                    let area_a: f64 = trimmed_corridors[a]
+                        .all_carriageway_polygons()
+                        .map(|p| crate::geom2d::polygon_area(p))
+                        .sum();
+                    let area_b: f64 = trimmed_corridors[b]
+                        .all_carriageway_polygons()
+                        .map(|p| crate::geom2d::polygon_area(p))
+                        .sum();
+                    area_b.total_cmp(&area_a)
+                })
             });
             for idx_pos in 0..order.len() {
                 let ci = order[idx_pos];
@@ -1104,12 +1110,32 @@ fn build_trimmed_corridors(
         let start_mouth = [left_kerb_edge[0], right_kerb_edge[0]];
         let end_mouth = [*left_kerb_edge.last().unwrap(), *right_kerb_edge.last().unwrap()];
 
-        let mut poly = left_kerb_edge.clone();
-        let mut r_rev = right_kerb_edge.clone();
-        r_rev.reverse();
-        poly.extend(r_rev);
-        let mid_pt = center_pts[center_pts.len() / 2];
-        let carriageway_polygon = sanitize_simple_polygon(&poly, mid_pt);
+        let carriageway_polygon = if c.is_switchback {
+            let carr_w = sec.carriage_left_m + sec.carriage_right_m;
+            let stroked = crate::geom2d::poly_stroke_round(&center_pts, carr_w, 0.14);
+            stroked
+                .into_iter()
+                .max_by(|a, b| {
+                    crate::geom2d::polygon_area(&a.outer)
+                        .total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                })
+                .map(|s| s.outer)
+                .unwrap_or_else(|| {
+                    let mut poly = left_kerb_edge.clone();
+                    let mut r_rev = right_kerb_edge.clone();
+                    r_rev.reverse();
+                    poly.extend(r_rev);
+                    let mid_pt = center_pts[center_pts.len() / 2];
+                    sanitize_simple_polygon(&poly, mid_pt)
+                })
+        } else {
+            let mut poly = left_kerb_edge.clone();
+            let mut r_rev = right_kerb_edge.clone();
+            r_rev.reverse();
+            poly.extend(r_rev);
+            let mid_pt = center_pts[center_pts.len() / 2];
+            sanitize_simple_polygon(&poly, mid_pt)
+        };
 
         trimmed_corridors.push(TrimmedCorridor {
             corridor_idx: ci,
@@ -1358,6 +1384,7 @@ fn build_junction_areas(
             if cl.level_id == 0
                 && !is_service_driveway_junc
                 && net.corridors[ma.corridor_idx].highway != "service"
+                && !net.corridors[ma.corridor_idx].is_switchback
                 && sec_k.has_kerb
                 && sec_k.walk_left_m > 0.0
                 && sec_k.walk_right_m > 0.0

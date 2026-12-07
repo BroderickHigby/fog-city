@@ -1,0 +1,576 @@
+//! Verification-first integration tests for Step 1 universal Z-style serpentine
+//! switchback roadways, concentric rounded curb rims, curved retaining walls,
+//! watertight teardrop planter terraces, and exported Step 2 / Step 3 metadata
+//! across worldwide rulebooks (`us-ca-sf`, `jp-tokyo`, `nl-amsterdam`,
+//! `un-vienna-baseline`) and real San Francisco sites (Lombard St & Vermont St).
+
+use eo_data::standards::Rulebook;
+use eo_streetscape::geom2d::{
+    P2, dist, distance_to_ring_boundary, point_in_polygon, poly_overlap_area,
+    polygon_centroid, polygons_strictly_overlap, project_point_to_polyline,
+    segments_strictly_cross, signed_area,
+};
+use eo_streetscape::heights::{ElevationSampler, GridElevationSampler};
+use eo_streetscape::ingest::{GlobalFrame, SourceNetwork, SourceOneway, SourceWay};
+use eo_streetscape::paving_material::{PavingMaterial, unpack_material_id};
+use eo_streetscape::switchback::{
+    SwitchbackCorridor, SwitchbackDetectConfig, detect_switchback_polyline,
+};
+use eo_streetscape::validate::validate_world;
+use eo_streetscape::{StreetscapeBuildOptions, StreetscapeWorld, SurfaceKind};
+
+#[derive(Clone, Copy, Debug)]
+struct SlopedHillTerrain {
+    base_y: f64,
+    grade_x: f64,
+    grade_z: f64,
+}
+
+impl ElevationSampler for SlopedHillTerrain {
+    fn sample_ground(&self, x: f64, z: f64) -> f64 {
+        self.base_y + self.grade_x * x + self.grade_z * z
+    }
+}
+
+fn make_network(name: &str, rulebook_id: &str) -> SourceNetwork {
+    let (lat, lon) = match rulebook_id {
+        "jp-tokyo" => (35.6895, 139.6917),
+        "nl-amsterdam" => (52.3676, 4.9041),
+        _ => (37.7780, -122.4194),
+    };
+    SourceNetwork::empty(name, rulebook_id, GlobalFrame::at_lat_lon(lat, lon, 1.0))
+}
+
+/// Build a synthetic Z-style serpentine switchback running along +X from `x = 0` to `x = span_x`
+/// with `num_turns` alternating hairpin bends of transverse half-amplitude `amp_z` plus straight
+/// cross streets at both ends.
+fn build_synthetic_switchback_network(
+    name: &str,
+    rulebook_id: &str,
+    num_turns: usize,
+    span_x: f64,
+    amp_z: f64,
+    surface: Option<&str>,
+) -> SourceNetwork {
+    let mut net = make_network(name, rulebook_id);
+    let lead = 11.0;
+    let body = span_x - 2.0 * lead;
+    let mut pts: Vec<P2> = Vec::with_capacity(num_turns + 4);
+    pts.push([0.0, 0.0]);
+    pts.push([lead, 0.0]);
+    for k in 0..num_turns {
+        let frac = (k as f64 + 0.5) / (num_turns as f64);
+        let x = lead + body * frac;
+        let z = if k % 2 == 0 { -amp_z } else { amp_z };
+        pts.push([x, z]);
+    }
+    pts.push([span_x - lead, 0.0]);
+    pts.push([span_x, 0.0]);
+
+    let mut sb = SourceWay::simple("sb-main", "Serpentine Way", "residential", pts);
+    sb.oneway = SourceOneway::Forward;
+    sb.lanes = Some(1);
+    sb.sidewalk_left_m = Some(5.5);
+    sb.sidewalk_right_m = Some(5.5);
+    sb.surface = surface.map(str::to_string);
+
+    // Top cross street at x = 0 and bottom cross street at x = span_x
+    let mut top_cross =
+        SourceWay::simple("cross-top", "Summit St", "tertiary", vec![[0.0, -45.0], [0.0, 45.0]]);
+    top_cross.lanes = Some(2);
+    let mut bot_cross = SourceWay::simple(
+        "cross-bot",
+        "Valley St",
+        "residential",
+        vec![[span_x, -45.0], [span_x, 45.0]],
+    );
+    bot_cross.lanes = Some(2);
+
+    // Straight continuations past top and bottom cross streets
+    let west_cont =
+        SourceWay::simple("cont-west", "Summit Approach", "tertiary", vec![[-45.0, 0.0], [0.0, 0.0]]);
+    let east_cont = SourceWay::simple(
+        "cont-east",
+        "Valley Continuation",
+        "residential",
+        vec![[span_x, 0.0], [span_x + 45.0, 0.0]],
+    );
+
+    net.ways.extend([sb, top_cross, bot_cross, west_cont, east_cont]);
+    net
+}
+
+fn ring_self_intersects(ring: &[P2]) -> bool {
+    let n = ring.len();
+    if n < 4 {
+        return false;
+    }
+    for i in 0..n {
+        let a1 = ring[i];
+        let a2 = ring[(i + 1) % n];
+        for j in (i + 2)..n {
+            if i == 0 && j + 1 == n {
+                continue;
+            }
+            let b1 = ring[j];
+            let b2 = ring[(j + 1) % n];
+            if segments_strictly_cross(a1, a2, b1, b2, 1e-3) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn tri_y_at(a: [f32; 3], b: [f32; 3], c: [f32; 3], x: f64, z: f64, eps: f64) -> Option<f64> {
+    let (ax, az) = (a[0] as f64, a[2] as f64);
+    let (bx, bz) = (b[0] as f64, b[2] as f64);
+    let (cx, cz) = (c[0] as f64, c[2] as f64);
+    let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if det.abs() < 1e-10 {
+        return None;
+    }
+    let w0 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+    let w1 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+    let w2 = 1.0 - w0 - w1;
+    if w0 >= -eps && w1 >= -eps && w2 >= -eps {
+        Some(w0 * a[1] as f64 + w1 * b[1] as f64 + w2 * c[1] as f64)
+    } else {
+        None
+    }
+}
+
+fn sample_surface_ys(world: &StreetscapeWorld, kind: SurfaceKind, p: P2) -> Vec<f64> {
+    let mut ys = Vec::new();
+    for tile in world.meshes.tiles.values() {
+        for (ti, &sk) in tile.surface_kinds.iter().enumerate() {
+            if sk != kind {
+                continue;
+            }
+            let a = tile.positions[tile.indices[3 * ti] as usize];
+            let b = tile.positions[tile.indices[3 * ti + 1] as usize];
+            let c = tile.positions[tile.indices[3 * ti + 2] as usize];
+            if let Some(y) = tri_y_at(a, b, c, p[0], p[1], 1e-4) {
+                ys.push(y);
+            }
+        }
+    }
+    ys
+}
+
+fn min_vertex_dist_to_surface(world: &StreetscapeWorld, kind: SurfaceKind, pos: [f64; 3]) -> f64 {
+    let mut best = f64::INFINITY;
+    for tile in world.meshes.tiles.values() {
+        for (vi, p) in tile.positions.iter().enumerate() {
+            if tile.semantics[vi].surface_kind != kind as u8 {
+                continue;
+            }
+            let dx = p[0] as f64 - pos[0];
+            let dy = p[1] as f64 - pos[1];
+            let dz = p[2] as f64 - pos[2];
+            best = best.min((dx * dx + dy * dy + dz * dz).sqrt());
+        }
+    }
+    best
+}
+
+fn assert_switchback_invariants(world: &StreetscapeWorld, sb: &SwitchbackCorridor, terrain: &dyn ElevationSampler) {
+    assert!(sb.carriageway_polygon.len() >= 12);
+    assert!(signed_area(&sb.carriageway_polygon) > 0.0, "carriageway must have positive winding");
+    assert!(!ring_self_intersects(&sb.carriageway_polygon), "carriageway must not self-intersect");
+
+    // ZERO miter pie-wedge overshoots: every carriageway vertex stays within half_w + 0.12 m of smoothed centerline.
+    let max_cw_off = sb.carriageway_half_w + 0.12;
+    for &pt in &sb.carriageway_polygon {
+        let (_, _, d, _) = project_point_to_polyline(pt, &sb.smoothed_centerline).unwrap();
+        assert!(
+            d <= max_cw_off,
+            "carriageway vertex {pt:?} overshoots smoothed centerline by {d:.3} m > {max_cw_off:.3} m (miter spike/pie-wedge)"
+        );
+    }
+
+    // Concentric curb rim shapes: strictly disjoint from carriageway, no self-intersections, concentric radius.
+    assert!(!sb.curb_rim_shapes.is_empty(), "switchback must emit concentric curb rim shapes");
+    let max_rim_off = sb.carriageway_half_w + sb.curb_rim_width + 0.15;
+    for rim in &sb.curb_rim_shapes {
+        assert!(signed_area(&rim.outer) > 0.0, "curb rim must have positive winding");
+        assert!(!ring_self_intersects(&rim.outer), "curb rim must not self-intersect");
+        assert!(
+            poly_overlap_area(&rim.outer, &sb.carriageway_polygon)
+                - rim.holes.iter().map(|h| poly_overlap_area(h, &sb.carriageway_polygon)).sum::<f64>()
+                < 0.05,
+            "curb rim must not overlap carriageway"
+        );
+        for &pt in &rim.outer {
+            let (_, _, d, _) = project_point_to_polyline(pt, &sb.smoothed_centerline).unwrap();
+            assert!(
+                d <= max_rim_off,
+                "curb rim vertex {pt:?} overshoots centerline by {d:.3} m > {max_rim_off:.3} m"
+            );
+        }
+    }
+
+    // ZERO wide folded sidewalks inside the Z-curve pockets!
+    for ext in &world.blocks.exterior_strips {
+        assert_ne!(
+            ext.corridor_idx, sb.corridor_idx,
+            "switchback corridor must NOT emit folded inner exterior sidewalk strips"
+        );
+    }
+    for j in &world.junctions.junctions {
+        for r in &j.curb_ramps {
+            assert_ne!(
+                r.corridor_idx, sb.corridor_idx,
+                "switchback corridor must NOT emit mid-switchback yellow CurbRamps"
+            );
+        }
+    }
+
+    // Terraces strictly disjoint from carriageway & curb rim, zero holes, valid sloped elevation!
+    assert!(!sb.terraces.is_empty(), "switchback must produce enclosed teardrop planter terraces");
+    for ter in &sb.terraces {
+        assert!(ter.area_m2 >= 0.75, "terrace {} degenerate area {:.2}", ter.id, ter.area_m2);
+        assert!(signed_area(&ter.polygon) > 0.0, "terrace {} non-positive winding", ter.id);
+        assert!(!ring_self_intersects(&ter.polygon), "terrace {} self-intersects", ter.id);
+        assert!(
+            !polygons_strictly_overlap(&ter.polygon, &sb.carriageway_polygon, 0.05),
+            "terrace {} overlaps carriageway",
+            ter.id
+        );
+        let probe = if point_in_polygon(ter.centroid_3d_xz(), &ter.polygon)
+            && distance_to_ring_boundary(ter.centroid_3d_xz(), &ter.polygon) > 0.25
+        {
+            ter.centroid_3d_xz()
+        } else {
+            let c = polygon_centroid(&ter.polygon);
+            c
+        };
+        if point_in_polygon(probe, &ter.polygon)
+            && distance_to_ring_boundary(probe, &ter.polygon) > 0.25
+        {
+            let ys = sample_surface_ys(world, SurfaceKind::Grass, probe);
+            assert!(
+                !ys.is_empty(),
+                "terrace {} has a hole at interior point {probe:?} (0 SurfaceKind::Grass tris)",
+                ter.id
+            );
+            let g = terrain.sample_ground(probe[0], probe[1]);
+            for y in ys {
+                assert!(y.is_finite(), "terrace {} non-finite y", ter.id);
+                assert!(
+                    y >= g + 0.01,
+                    "terrace {} dips below terrain at {probe:?}: y={y:.3} < ground={g:.3}",
+                    ter.id
+                );
+            }
+        }
+    }
+
+    // Exported Step 2 outer flank corridors present!
+    assert!(!sb.flanks.is_empty(), "switchback must export outer flank corridors for Step 2 stairs");
+}
+
+#[test]
+fn pure_geometric_detector_classifies_synthetic_and_real_sf_switchbacks_and_rejects_normal_hills() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let cfg = SwitchbackDetectConfig::from_rulebook(&rb).unwrap();
+
+    // 1. Synthetic 8-turn Z-switchback (27% slope)
+    let syn8 = build_synthetic_switchback_network("syn-8turn", "us-ca-sf", 8, 145.0, 8.0, Some("bricks"));
+    let hill27 = SlopedHillTerrain { base_y: 60.0, grade_x: -0.27, grade_z: 0.0 };
+    let det8 = detect_switchback_polyline(&syn8.ways[0].points, Some(&hill27), &cfg);
+    assert!(det8.is_some(), "synthetic 8-turn 27% Z-switchback must be detected");
+    let m8 = det8.unwrap();
+    assert!(m8.sinuosity >= 1.18, "sinuosity={:.3}", m8.sinuosity);
+    assert!(m8.reversals >= 6, "reversals={}", m8.reversals);
+    assert!(m8.turn_density_deg_per_m >= 2.0, "turn_density={:.2}", m8.turn_density_deg_per_m);
+
+    // 2. Synthetic 6-turn concrete switchback (14% slope)
+    let syn6 = build_synthetic_switchback_network("syn-6turn", "us-ca-sf", 6, 115.0, 8.5, None);
+    let hill14 = SlopedHillTerrain { base_y: 40.0, grade_x: -0.14, grade_z: 0.0 };
+    let det6 = detect_switchback_polyline(&syn6.ways[0].points, Some(&hill14), &cfg);
+    assert!(det6.is_some(), "synthetic 6-turn 14% switchback must be detected");
+    let m6 = det6.unwrap();
+    assert!(m6.reversals >= 4, "reversals={}", m6.reversals);
+
+    // 3. Normal gently winding hillside road (~0.5 deg/m like Corbett Ave / Twin Peaks Blvd) -> REJECTED!
+    let mut gentle_pts = Vec::new();
+    for i in 0..=40 {
+        let x = i as f64 * 10.0;
+        let z = 18.0 * (x / 110.0 * std::f64::consts::PI).sin();
+        gentle_pts.push([x, z]);
+    }
+    assert!(
+        detect_switchback_polyline(&gentle_pts, Some(&hill14), &cfg).is_none(),
+        "gently winding hillside road (~0.5 deg/m) must NOT be misclassified as switchback"
+    );
+
+    // 4. Straight road -> REJECTED!
+    let straight = vec![[0.0, 0.0], [50.0, 0.0], [100.0, 0.0], [150.0, 0.0]];
+    assert!(detect_switchback_polyline(&straight, Some(&hill27), &cfg).is_none());
+
+    // 5. Real SF Lombard St (id=402111597) AND Vermont St (id=799023220) from SimSource!
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let sim = eo_data::sim_source::SimSource::load(&paths).unwrap();
+    let elev = eo_data::ElevationGrid::load(&paths).unwrap();
+    let sampler = GridElevationSampler(&elev);
+
+    let lomb = sim.roads.iter().find(|r| r.id == "402111597").expect("Lombard St 402111597 in SimSource");
+    let det_lomb = detect_switchback_polyline(&lomb.points, Some(&sampler), &cfg);
+    assert!(det_lomb.is_some(), "real SF Lombard St (402111597) must be detected purely geometrically");
+    let ml = det_lomb.unwrap();
+    assert!(ml.reversals >= 6 && ml.sinuosity >= 1.18 && ml.turn_density_deg_per_m >= 2.0, "Lombard metrics: {ml:?}");
+
+    let verm = sim.roads.iter().find(|r| r.id == "799023220").expect("Vermont St 799023220 in SimSource");
+    let det_verm = detect_switchback_polyline(&verm.points, Some(&sampler), &cfg);
+    assert!(det_verm.is_some(), "real SF Vermont St (799023220) must be detected purely geometrically");
+    let mv = det_verm.unwrap();
+    assert!(mv.reversals >= 4 && mv.sinuosity >= 1.18 && mv.turn_density_deg_per_m >= 2.0, "Vermont metrics: {mv:?}");
+}
+
+#[test]
+fn concentric_shell_curved_retaining_walls_and_station_coherent_elevation_pass_zero_error() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let hill27 = SlopedHillTerrain { base_y: 65.0, grade_x: -0.27, grade_z: 0.0 };
+    let net = build_synthetic_switchback_network("syn-lombard", "us-ca-sf", 8, 145.0, 8.0, Some("bricks"));
+
+    // Kill switch OFF (default): must emit 0 switchback overrides (exact legacy output).
+    let world_off = StreetscapeWorld::build_with_build_options(
+        &net,
+        &rb,
+        &hill27,
+        StreetscapeBuildOptions {
+            paving_overlay: None,
+            real_paving: true,
+            switchback_streets: false,
+        },
+    )
+    .unwrap();
+    assert!(world_off.switchbacks.corridors.is_empty(), "switchback_streets=false must keep switchbacks empty");
+
+    // Kill switch ON:
+    let world = StreetscapeWorld::build_with_build_options(
+        &net,
+        &rb,
+        &hill27,
+        StreetscapeBuildOptions {
+            paving_overlay: None,
+            real_paving: true,
+            switchback_streets: true,
+        },
+    )
+    .unwrap();
+    let rep = validate_world(&world);
+    assert!(rep.is_zero_error(), "8-turn 27% switchback failed validation: {rep:?} ({:?})", rep.defects);
+    assert_eq!(world.switchbacks.corridors.len(), 1, "expected 1 detected switchback corridor");
+
+    let sb = &world.switchbacks.corridors[0];
+    assert_switchback_invariants(&world, sb, &hill27);
+
+    // Station-coherent elevation: monotonically non-increasing down the 27% hill (no cross-leg snapping spikes!).
+    assert!(sb.profile_y.len() == sb.smoothed_centerline.len());
+    for w in sb.profile_y.windows(2) {
+        assert!(
+            w[1] <= w[0] + 0.15,
+            "station elevation jumped uphill unexpectedly ({:.3} -> {:.3}), indicating cross-leg snap",
+            w[0],
+            w[1]
+        );
+    }
+
+    // Curved retaining walls close 100% of vertical drops with < 2 mm weld to CurbTop!
+    assert!(!sb.retaining_walls.is_empty(), "27% sloped switchback must emit curved retaining walls");
+    let mut rw_tris = 0usize;
+    for tile in world.meshes.tiles.values() {
+        rw_tris += tile
+            .surface_kinds
+            .iter()
+            .filter(|&&sk| sk == SurfaceKind::RetainingWall)
+            .count();
+    }
+    assert!(rw_tris >= 40, "expected >= 40 curved retaining wall triangles, got {rw_tris}");
+
+    for rw in &sb.retaining_walls {
+        assert_eq!(rw.points_top.len(), rw.points_bot.len());
+        assert!(rw.points_top.len() >= 2);
+        for (&top, &bot) in rw.points_top.iter().zip(rw.points_bot.iter()) {
+            assert!(top[1] > bot[1] + 0.05, "retaining wall top {:.3} must exceed bot {:.3}", top[1], bot[1]);
+            let weld_d = min_vertex_dist_to_surface(&world, SurfaceKind::CurbTop, top);
+            assert!(
+                weld_d < 0.002,
+                "retaining wall top vertex {top:?} not welded within 2 mm of CurbTop (dist={weld_d:.4} m)"
+            );
+            let g = hill27.sample_ground(bot[0], bot[2]);
+            assert!(
+                bot[1] <= g + 0.50,
+                "retaining wall bottom {:.3} floats above ground {:.3}",
+                bot[1],
+                g
+            );
+        }
+    }
+
+    // Real-paving preservation: explicit OSM `surface=bricks` stays BrickRunningBond on the Z-roadway!
+    let mid_p = sb.smoothed_centerline[sb.smoothed_centerline.len() / 2];
+    let mut found_brick = false;
+    for tile in world.meshes.tiles.values() {
+        for (vi, p) in tile.positions.iter().enumerate() {
+            if tile.semantics[vi].surface_kind == SurfaceKind::Asphalt as u8
+                && dist([p[0] as f64, p[2] as f64], mid_p) < 3.0
+            {
+                if let Some((mat, _)) = unpack_material_id(tile.semantics[vi].material_id) {
+                    if matches!(mat, PavingMaterial::BrickRunningBond | PavingMaterial::BrickHerringbone) {
+                        found_brick = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(found_brick, "switchback roadway must preserve --real-paving brick material");
+}
+
+#[test]
+fn teardrop_terraces_and_switchbacks_pass_zero_error_across_all_four_worldwide_rulebooks() {
+    let hill14 = SlopedHillTerrain { base_y: 45.0, grade_x: -0.14, grade_z: 0.0 };
+    for rb_id in ["us-ca-sf", "jp-tokyo", "nl-amsterdam", "un-vienna-baseline"] {
+        let rb = Rulebook::bundled(rb_id).unwrap();
+        let net = build_synthetic_switchback_network(&format!("worldwide-{rb_id}"), rb_id, 6, 115.0, 8.5, None);
+        let world = StreetscapeWorld::build_with_build_options(
+            &net,
+            &rb,
+            &hill14,
+            StreetscapeBuildOptions {
+                paving_overlay: None,
+                real_paving: true,
+                switchback_streets: true,
+            },
+        )
+        .unwrap();
+        let rep = validate_world(&world);
+        assert!(
+            rep.is_zero_error(),
+            "worldwide switchback failed under {rb_id}: {rep:?} ({:?})",
+            rep.defects
+        );
+        assert_eq!(world.switchbacks.corridors.len(), 1, "{rb_id}: expected 1 switchback");
+        let sb = &world.switchbacks.corridors[0];
+        assert_switchback_invariants(&world, sb, &hill14);
+        assert!(!sb.retaining_walls.is_empty(), "{rb_id}: 14% switchback must emit curved retaining walls");
+        assert!(sb.terraces.len() >= 4, "{rb_id}: expected >= 4 teardrop terraces, got {}", sb.terraces.len());
+    }
+}
+
+#[test]
+fn real_sf_lombard_and_vermont_switchbacks_and_segmented_chains_pass_zero_error() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let sim = eo_data::sim_source::SimSource::load(&paths).unwrap();
+    let elev = eo_data::ElevationGrid::load(&paths).unwrap();
+    let sampler = GridElevationSampler(&elev);
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+
+    // Real SF Lombard St (centered mid-block at x=52, z=-2666, radius 115 m)
+    let lomb_src = SourceNetwork::from_sf_sim_source(
+        "sf-lombard-switchback",
+        &sim,
+        None,
+        Some(([52.0, -2666.0], 115.0)),
+    );
+    let w_lomb = StreetscapeWorld::build_with_build_options(
+        &lomb_src,
+        &rb,
+        &sampler,
+        StreetscapeBuildOptions {
+            paving_overlay: None,
+            real_paving: true,
+            switchback_streets: true,
+        },
+    )
+    .unwrap();
+    let rep_lomb = validate_world(&w_lomb);
+    assert!(
+        rep_lomb.is_zero_error(),
+        "real SF Lombard St failed validation: {rep_lomb:?} ({:?})",
+        rep_lomb.defects
+    );
+    assert!(
+        !w_lomb.switchbacks.corridors.is_empty(),
+        "real SF Lombard St must be detected and built as a switchback corridor"
+    );
+    for sb in &w_lomb.switchbacks.corridors {
+        assert_switchback_invariants(&w_lomb, sb, &sampler);
+    }
+
+    // Real SF Vermont St (centered mid-block at x=1360, z=2155, radius 115 m)
+    let verm_src = SourceNetwork::from_sf_sim_source(
+        "sf-vermont-switchback",
+        &sim,
+        None,
+        Some(([1360.0, 2155.0], 115.0)),
+    );
+    let w_verm = StreetscapeWorld::build_with_build_options(
+        &verm_src,
+        &rb,
+        &sampler,
+        StreetscapeBuildOptions {
+            paving_overlay: None,
+            real_paving: true,
+            switchback_streets: true,
+        },
+    )
+    .unwrap();
+    let rep_verm = validate_world(&w_verm);
+    assert!(
+        rep_verm.is_zero_error(),
+        "real SF Vermont St failed validation: {rep_verm:?} ({:?})",
+        rep_verm.defects
+    );
+    assert!(
+        !w_verm.switchbacks.corridors.is_empty(),
+        "real SF Vermont St must be detected and built as a switchback corridor"
+    );
+    for sb in &w_verm.switchbacks.corridors {
+        assert_switchback_invariants(&w_verm, sb, &sampler);
+    }
+
+    // Segmented 2-point chain (matching `street-city.json.gz` per-leg splitting) must ALSO
+    // stitch and detect purely topologically with zero street names!
+    let mut seg_net = make_network("segmented-chain", "us-ca-sf");
+    let raw_pts = [
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [22.0, -8.5],
+        [38.0, 8.5],
+        [52.0, -8.5],
+        [68.0, 8.5],
+        [82.0, -8.5],
+        [98.0, 8.5],
+        [110.0, 0.0],
+        [120.0, 0.0],
+    ];
+    for (k, w) in raw_pts.windows(2).enumerate() {
+        let mut sw = SourceWay::simple(&format!("seg-{k}"), "", "residential", vec![w[0], w[1]]);
+        sw.oneway = SourceOneway::Forward;
+        sw.lanes = Some(1);
+        seg_net.ways.push(sw);
+    }
+    let hill18 = SlopedHillTerrain { base_y: 50.0, grade_x: -0.18, grade_z: 0.0 };
+    let w_seg = StreetscapeWorld::build_with_build_options(
+        &seg_net,
+        &rb,
+        &hill18,
+        StreetscapeBuildOptions {
+            paving_overlay: None,
+            real_paving: true,
+            switchback_streets: true,
+        },
+    )
+    .unwrap();
+    let rep_seg = validate_world(&w_seg);
+    assert!(rep_seg.is_zero_error(), "segmented switchback chain failed: {rep_seg:?}");
+    assert_eq!(
+        w_seg.switchbacks.corridors.len(),
+        1,
+        "unnamed segmented 2-point switchback chain must stitch and detect cleanly"
+    );
+    assert_switchback_invariants(&w_seg, &w_seg.switchbacks.corridors[0], &hill18);
+}

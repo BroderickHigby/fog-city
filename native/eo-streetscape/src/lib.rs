@@ -27,6 +27,7 @@ pub mod paving_material;
 pub mod report;
 pub mod section;
 pub mod structures_handoff;
+pub mod switchback;
 pub mod validate;
 
 use anyhow::Result;
@@ -124,6 +125,17 @@ impl Default for VertexSemantics {
 
 const _: () = assert!(std::mem::size_of::<VertexSemantics>() == 32);
 
+/// Build options for [`StreetscapeWorld::build_with_build_options`].
+#[derive(Clone, Debug, Default)]
+pub struct StreetscapeBuildOptions<'a> {
+    pub paving_overlay: Option<&'a paving_material::PavingOverlay>,
+    pub real_paving: bool,
+    /// Opt-in universal Z-style serpentine switchback roadway, curved retaining walls,
+    /// concentric curb rim, and watertight teardrop terraces (`--switchback-streets`).
+    /// Defaults to `false` so existing output is 100% preserved when off.
+    pub switchback_streets: bool,
+}
+
 /// Immutable solved streetscape world produced by running stages S0–S9 end-to-end.
 #[derive(Clone, Debug)]
 pub struct StreetscapeWorld {
@@ -139,6 +151,7 @@ pub struct StreetscapeWorld {
     pub heights: heights::HeightSolution,
     pub handoff: structures_handoff::StructuresHandoff,
     pub paving_plan: Option<paving_material::ResolvedPavingPlan>,
+    pub switchbacks: switchback::SwitchbackLayout,
     pub meshes: mesh::MeshWorld,
 }
 
@@ -171,22 +184,67 @@ impl StreetscapeWorld {
         paving_overlay: Option<&paving_material::PavingOverlay>,
         real_paving: bool,
     ) -> Result<Self> {
+        Self::build_with_build_options(
+            source,
+            rb,
+            terrain,
+            StreetscapeBuildOptions {
+                paving_overlay,
+                real_paving,
+                switchback_streets: false,
+            },
+        )
+    }
+
+    /// Run the full worldwide S0–S9 pipeline with explicit [`StreetscapeBuildOptions`]
+    /// (including `--real-paving` and opt-in `--switchback-streets`).
+    pub fn build_with_build_options(
+        source: &ingest::SourceNetwork,
+        rb: &Rulebook,
+        terrain: &dyn heights::ElevationSampler,
+        opts: StreetscapeBuildOptions<'_>,
+    ) -> Result<Self> {
         let coverage = source.coverage_summary();
-        let mut network = network::clean_network(source, rb)?;
+        let (patched_src_owned, switchback_way_ids) = if opts.switchback_streets {
+            let (s, ids) = switchback::prepare_switchback_source(source, terrain, rb)?;
+            (Some(s), ids)
+        } else {
+            (None, std::collections::HashSet::new())
+        };
+        let active_src = patched_src_owned.as_ref().unwrap_or(source);
+
+        let mut network = network::clean_network_with_switchbacks(active_src, rb, &switchback_way_ids)?;
         let mut sections = section::build_sections(&network, rb)?;
         let junctions = junction::build_junctions_and_shed(&mut network, &mut sections, rb)?;
         let blocks = blocks::build_blocks_and_sidewalks(&network, &sections, &junctions, rb)?;
-        let access = access::build_access_and_roadside(source, &network, &sections, &junctions, &blocks, rb)?;
-        let mut contract = contract::build_street_contract(source, &network, &sections, &junctions, &blocks, &access, rb)?;
+        let access = access::build_access_and_roadside(active_src, &network, &sections, &junctions, &blocks, rb)?;
+        let mut contract = contract::build_street_contract(active_src, &network, &sections, &junctions, &blocks, &access, rb)?;
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
         heights::apply_heights_to_contract(&network, &sections, &junctions, &heights, &mut contract, &mut handoff);
-        let paving_plan = if real_paving {
-            Some(paving_material::resolve_network_paving(&network, &junctions, paving_overlay, rb)?)
+        let switchbacks = if opts.switchback_streets {
+            switchback::build_switchback_layout(
+                &network,
+                &sections,
+                &junctions,
+                &heights,
+                active_src,
+                terrain,
+                rb,
+            )?
+        } else {
+            switchback::SwitchbackLayout::default()
+        };
+        let paving_plan = if opts.real_paving {
+            let mut plan = paving_material::resolve_network_paving(&network, &junctions, opts.paving_overlay, rb)?;
+            if !switchbacks.is_empty() {
+                paving_material::apply_switchback_grade_paving(&mut plan, &switchbacks);
+            }
+            Some(plan)
         } else {
             None
         };
-        let meshes = mesh::build_meshes_lod_with_paving(
+        let meshes = mesh::build_meshes_lod_full(
             &network,
             &sections,
             &junctions,
@@ -198,6 +256,7 @@ impl StreetscapeWorld {
             &mut handoff,
             mesh::StreetscapeLod::Near,
             paving_plan.as_ref(),
+            &switchbacks,
         );
 
         Ok(Self {
@@ -213,6 +272,7 @@ impl StreetscapeWorld {
             heights,
             handoff,
             paving_plan,
+            switchbacks,
             meshes,
         })
     }
@@ -225,7 +285,7 @@ impl StreetscapeWorld {
         lod: mesh::StreetscapeLod,
     ) -> mesh::MeshWorld {
         let mut dummy_handoff = structures_handoff::StructuresHandoff::default();
-        mesh::build_meshes_lod_with_paving(
+        mesh::build_meshes_lod_full(
             &self.network,
             &self.sections,
             &self.junctions,
@@ -237,6 +297,7 @@ impl StreetscapeWorld {
             &mut dummy_handoff,
             lod,
             self.paving_plan.as_ref(),
+            &self.switchbacks,
         )
     }
 

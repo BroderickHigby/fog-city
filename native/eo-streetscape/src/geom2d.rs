@@ -1129,6 +1129,78 @@ pub fn poly_offset(ring: &[P2], delta_m: f64) -> Vec<PolyShape> {
     shapes_from_overlay(raw)
 }
 
+/// Exact snap-rounded polygon offset using circular round joins (`LineJoin::Round`),
+/// preventing miter spikes on acute convex corners.
+pub fn poly_offset_round(ring: &[P2], delta_m: f64, arc_step_rad: f64) -> Vec<PolyShape> {
+    use i_overlay::mesh::float::outline::offset::OutlineOffset;
+    use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+
+    let Some(poly) = prep_poly_for_overlay(ring) else {
+        return Vec::new();
+    };
+    if delta_m.abs() <= 1e-6 {
+        return vec![PolyShape { outer: poly, holes: Vec::new() }];
+    }
+    let style = OutlineStyle::new(delta_m).line_join(LineJoin::Round(arc_step_rad.clamp(0.05, 0.5)));
+    let raw = poly.outline_as::<i64>(&style);
+    shapes_from_overlay(raw)
+}
+
+/// Exact snap-rounded open-polyline stroke with circular round joins (`LineJoin::Round`)
+/// and square/butt ends (`LineCap::Butt`) via `i_overlay` `i64` stroke engine:
+/// automatic inner cusp & bow-tie removal, zero miter spikes, zero pie-wedge overshoots!
+pub fn poly_stroke_round(pts: &[P2], width_m: f64, arc_step_rad: f64) -> Vec<PolyShape> {
+    use i_overlay::mesh::float::stroke::offset::StrokeOffset;
+    use i_overlay::mesh::float::style::{LineCap, LineJoin, StrokeStyle};
+
+    let clean = dedupe_polyline(pts, 1e-4);
+    if clean.len() < 2 || !width_m.is_finite() || width_m <= 1e-4 {
+        return Vec::new();
+    }
+    let style = StrokeStyle::new(width_m)
+        .start_cap(LineCap::Butt)
+        .end_cap(LineCap::Butt)
+        .line_join(LineJoin::Round(arc_step_rad.clamp(0.05, 0.5)));
+    let raw = clean.stroke_as::<i64>(style, false);
+    shapes_from_overlay(raw)
+}
+
+/// 2D positive-winding convex hull (Andrew's monotone chain).
+pub fn convex_hull_2d(pts: &[P2]) -> Vec<P2> {
+    if pts.len() < 3 {
+        return pts.to_vec();
+    }
+    let mut sorted: Vec<P2> = pts
+        .iter()
+        .copied()
+        .filter(|p| p[0].is_finite() && p[1].is_finite())
+        .collect();
+    sorted.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    sorted.dedup_by(|a, b| dist(*a, *b) < 1e-5);
+    if sorted.len() < 3 {
+        return sorted;
+    }
+    let mut lower: Vec<P2> = Vec::with_capacity(sorted.len());
+    for &p in &sorted {
+        while lower.len() >= 2 && orient2d(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 1e-9 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<P2> = Vec::with_capacity(sorted.len());
+    for &p in sorted.iter().rev() {
+        while upper.len() >= 2 && orient2d(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 1e-9 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    ensure_positive_winding(&mut lower);
+    lower
+}
+
 /// Extract exact enclosed city blocks as the interior holes of `Union(all_road_polygons)`.
 /// Uses a tiny 2 cm morphological close to seal diagonal floating-point quantization slits
 /// across corridor-junction mouths, then restores exact un-dilated kerb boundaries via

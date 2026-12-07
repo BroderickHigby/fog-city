@@ -612,7 +612,7 @@ pub fn build_street_contract(
 
         // Centerline & lane-divider markings in regional color (Yellow US, White Japan/Netherlands),
         // derived strictly from the S2 strip boundary between opposing-direction motor lanes.
-        if c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05 {
+        if !c.is_switchback && c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05 {
             let u_center = sec
                 .strips
                 .windows(2)
@@ -830,7 +830,9 @@ pub fn build_street_contract(
         }
         let cl = &net.clusters[j.cluster_idx];
         for (mi, mouth) in j.leg_mouths.iter().enumerate() {
-            if net.corridors[mouth.corridor_idx].highway == "service" {
+            if net.corridors[mouth.corridor_idx].highway == "service"
+                || net.corridors[mouth.corridor_idx].is_switchback
+            {
                 continue;
             }
             let sec = &sections[mouth.corridor_idx];

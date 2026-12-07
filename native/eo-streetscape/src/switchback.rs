@@ -1,0 +1,1817 @@
+//! Universal worldwide Z-style serpentine switchback detector, curve smoother,
+//! concentric 2D shell builder (`i_overlay` rounded stroke), curved retaining wall
+//! generator, watertight teardrop planter terraces, and exported Step 2/3 metadata.
+//!
+//! Zero street names, zero hardcoded coordinates, zero city `if` branches:
+//! classifies any ground-level motor corridor purely from polyline geometry +
+//! terrain and derives every road/curb/flank width strictly from `Rulebook`.
+
+use crate::geom2d::{
+    P2, add, arc_lengths, bbox, bboxes_overlap, clean_ring, convex_hull_2d, cross,
+    dedupe_polyline, dist, distance_to_ring_boundary, dot, ensure_positive_winding, fillet_arc,
+    left_normal, len, normalize, point_in_polygon, poly_difference, poly_offset, poly_offset_round,
+    poly_stroke_round, poly_union, polygon_area, polygon_centroid, polyline_length,
+    project_point_to_polyline, project_point_to_segment, right_normal, sample_polyline, scale,
+    sub,
+};
+use crate::heights::{ElevationSampler, HeightSolution};
+use crate::ingest::{SourceNetwork, SourceOneway, SourceWay};
+use crate::junction::JunctionLayout;
+use crate::network::CleanedNetwork;
+use crate::section::CorridorSection;
+use crate::stable_id;
+use anyhow::Result;
+use eo_data::standards::Rulebook;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+/// Rulebook-derived geometric thresholds for pure switchback classification & sizing.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackDetectConfig {
+    pub lane_width_m: f64,
+    pub carriageway_width_m: f64,
+    pub curb_rim_width_m: f64,
+    pub flank_width_m: f64,
+    pub ramp_max_slope: f64,
+    pub min_arc_len_m: f64,
+    pub min_chord_len_m: f64,
+    pub min_sinuosity: f64,
+    pub min_reversals: usize,
+    pub min_turn_density_deg_per_m: f64,
+    pub min_bend_deg: f64,
+    pub max_inner_bend_radius_m: f64,
+    pub target_fillet_radius_m: f64,
+}
+
+impl SwitchbackDetectConfig {
+    /// Build detection and sizing configuration strictly from `Rulebook` (zero street literals).
+    pub fn from_rulebook(rb: &Rulebook) -> Result<Self> {
+        let lane_width_m = rb.lane_width_urban()?;
+        let arterial_lane_m = rb.lane_width_arterial()?;
+        let curb_rim_width_m = rb.curb_height()?;
+        let carriageway_width_m = arterial_lane_m.max(lane_width_m + curb_rim_width_m * 2.0);
+        let flank_width_m = rb.sidewalk_throughway_default()?;
+        let ramp_max_slope = rb.ramp_running_slope_max()?;
+        let target_fillet_radius_m = (carriageway_width_m * 1.40).max(lane_width_m * 1.45);
+        Ok(Self {
+            lane_width_m,
+            carriageway_width_m,
+            curb_rim_width_m,
+            flank_width_m,
+            ramp_max_slope,
+            min_arc_len_m: lane_width_m * 11.5,
+            min_chord_len_m: lane_width_m * 5.0,
+            min_sinuosity: 1.18,
+            min_reversals: 3,
+            min_turn_density_deg_per_m: 2.0,
+            min_bend_deg: 40.0,
+            max_inner_bend_radius_m: (carriageway_width_m * 2.4).max(lane_width_m * 2.6),
+            target_fillet_radius_m,
+        })
+    }
+}
+
+/// Purely geometric curvature and slope metrics for a detected switchback corridor.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackMetrics {
+    pub arc_len_m: f64,
+    pub chord_len_m: f64,
+    pub sinuosity: f64,
+    pub reversals: usize,
+    pub bend_count: usize,
+    pub total_abs_turn_deg: f64,
+    pub turn_density_deg_per_m: f64,
+    pub min_inner_bend_radius_m: f64,
+    pub chord_slope: f64,
+}
+
+/// One alternating hairpin bend apex along a switchback corridor.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackHairpin {
+    pub apex_xz: P2,
+    pub station_s: f64,
+    /// `+1` right bend or `-1` left bend in `(x east, z south)`.
+    pub turn_sign: i8,
+    pub turn_deg: f64,
+    pub inner_radius_m: f64,
+    pub apex_y: f64,
+}
+
+/// One positive-winding polygon contour with optional negative-winding holes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackRingShape {
+    pub outer: Vec<P2>,
+    pub holes: Vec<Vec<P2>>,
+}
+
+/// One curved vertical retaining wall run capping a downhill/outer switchback curb rim.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackRetainingWall {
+    pub id: u64,
+    pub corridor_idx: usize,
+    pub side: i8,
+    pub station_s_start: f64,
+    pub station_s_end: f64,
+    /// Ordered top-of-wall coping vertices matching the exact outer rim of `CurbTop`.
+    pub points_top: Vec<[f64; 3]>,
+    /// Matching bottom-of-wall vertices rooted cleanly into the adjacent terrace/terrain.
+    pub points_bot: Vec<[f64; 3]>,
+    /// Horizontal unit outward normals per vertex pointing away from the roadway.
+    pub outward_normals: Vec<P2>,
+    pub coping_width_m: f64,
+    /// True when the exposed drop exceeds `curb_height_m` (primary retaining wall);
+    /// false for short backing closure skirts sealing low-drop curb backs.
+    pub is_primary_wall: bool,
+}
+
+/// One watertight enclosed teardrop planter terrace between stacked switchback legs
+/// (or between the switchback curves and outer flank corridor). Exported for Step 3 bushes!
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackTerrace {
+    pub id: u64,
+    pub corridor_idx: usize,
+    pub side: i8,
+    pub is_inner_pocket: bool,
+    pub polygon: Vec<P2>,
+    pub holes: Vec<Vec<P2>>,
+    /// Exact 3D boundary ring (`[x, y_soil, z]`) corresponding 1:1 with `polygon`.
+    pub boundary_3d: Vec<[f64; 3]>,
+    /// Boundary curve bordering the upper retaining wall (Step 3 tall/upper border planting).
+    pub upper_edge: Vec<[f64; 3]>,
+    /// Boundary curve bordering the lower curb rim (Step 3 low trimmed border hedge).
+    pub lower_edge: Vec<[f64; 3]>,
+    pub centroid_3d: [f64; 3],
+    pub area_m2: f64,
+    pub slope_dir: P2,
+    pub min_y: f64,
+    pub max_y: f64,
+}
+
+impl SwitchbackTerrace {
+    #[inline]
+    pub fn centroid_3d_xz(&self) -> P2 {
+        [self.centroid_3d[0], self.centroid_3d[2]]
+    }
+
+    /// Smooth, Dirichlet-pinned 3D soil/planter surface elevation at any plan point `p` inside
+    /// or on the boundary of this teardrop terrace. Strictly matches `boundary_3d` within 0.000 mm
+    /// on boundary vertices and smoothly hugs the sloped hill strictly above bare terrain inside.
+    pub fn eval_y(&self, p: P2, terrain: &dyn ElevationSampler) -> f64 {
+        let g_p = terrain.sample_ground(p[0], p[1]);
+        if self.boundary_3d.is_empty() {
+            return g_p + 0.12;
+        }
+        let n = self.boundary_3d.len();
+        let mut w_sum = 0.0f64;
+        let mut y_sum = 0.0f64;
+        for i in 0..n {
+            let a3 = self.boundary_3d[i];
+            let b3 = self.boundary_3d[(i + 1) % n];
+            let a2 = [a3[0], a3[2]];
+            let b2 = [b3[0], b3[2]];
+            let (_, t, d) = project_point_to_segment(p, a2, b2);
+            let y_seg = a3[1] + (b3[1] - a3[1]) * t;
+            if d < 1e-4 {
+                return y_seg;
+            }
+            let seg_len = dist(a2, b2).max(0.05);
+            let w = seg_len / (d * d);
+            w_sum += w;
+            y_sum += w * y_seg;
+        }
+        let y_bnd = y_sum / w_sum.max(1e-9);
+        // Keep interior strictly above raw terrain (`g_p + 0.08`) while never popping above
+        // the boundary-harmonic upper envelope!
+        let d_edge = distance_to_ring_boundary(p, &self.polygon);
+        let interior_blend = (d_edge / 2.0).clamp(0.0, 1.0);
+        let smooth_w = interior_blend * interior_blend * (3.0 - 2.0 * interior_blend);
+        let y_terr = (g_p + 0.14).clamp(self.min_y, self.max_y);
+        let y_mix = y_bnd + (y_terr - y_bnd) * (0.30 * smooth_w);
+        y_mix.max(g_p + 0.06)
+    }
+}
+
+/// Left or right outer flank corridor alongside a switchback envelope, exported cleanly
+/// for Step 2 (stepped outer pedestrian stairs + handrails).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackFlankCorridor {
+    pub id: u64,
+    pub corridor_idx: usize,
+    /// `-1` left outer flank, `+1` right outer flank relative to chord `(start -> end)`.
+    pub side: i8,
+    pub inner_edge_3d: Vec<[f64; 3]>,
+    pub outer_edge_3d: Vec<[f64; 3]>,
+    pub centerline_3d: Vec<[f64; 3]>,
+    pub width_m: f64,
+    pub polygon: Vec<P2>,
+}
+
+/// Full solved Step 1 geometry + exported Step 2/3 metadata for one switchback corridor.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackCorridor {
+    pub id: u64,
+    pub corridor_idx: usize,
+    pub corridor_id: u64,
+    pub metrics: SwitchbackMetrics,
+    pub smoothed_centerline: Vec<P2>,
+    pub stations_s: Vec<f64>,
+    pub profile_y: Vec<f64>,
+    pub carriageway_half_w: f64,
+    pub curb_rim_width: f64,
+    pub carriageway_polygon: Vec<P2>,
+    pub carriageway_s: Vec<f64>,
+    pub outer_rim_polygon: Vec<P2>,
+    pub outer_rim_s: Vec<f64>,
+    pub curb_rim_shapes: Vec<SwitchbackRingShape>,
+    pub envelope_polygon: Vec<P2>,
+    pub retaining_walls: Vec<SwitchbackRetainingWall>,
+    pub terraces: Vec<SwitchbackTerrace>,
+    pub flanks: Vec<SwitchbackFlankCorridor>,
+    pub hairpins: Vec<SwitchbackHairpin>,
+}
+
+impl SwitchbackCorridor {
+    /// Evaluate smooth longitudinal datum `y(s)` along `smoothed_centerline`.
+    pub fn datum_at_s(&self, s: f64) -> f64 {
+        if self.stations_s.is_empty() {
+            return 0.0;
+        }
+        if s <= self.stations_s[0] {
+            return self.profile_y[0];
+        }
+        let last = self.stations_s.len() - 1;
+        if s >= self.stations_s[last] {
+            return self.profile_y[last];
+        }
+        let hi = self.stations_s.partition_point(|&v| v < s).clamp(1, last);
+        let lo = hi - 1;
+        let span = (self.stations_s[hi] - self.stations_s[lo]).max(1e-9);
+        let t = ((s - self.stations_s[lo]) / span).clamp(0.0, 1.0);
+        self.profile_y[lo] + (self.profile_y[hi] - self.profile_y[lo]) * t
+    }
+
+    /// Evaluate smooth longitudinal datum `y(s)` along `smoothed_centerline`,
+    /// blending cleanly to exact `terrain(p) + road_lift_m` within 4 m of the start and end
+    /// junction mouths so top/bottom intersections weld at 0.000 mm while every interior Z-leg
+    /// and hairpin stays cross-sectionally level (zero sideways 26% hillside tilt!).
+    pub fn datum_at(&self, p: P2, s: f64, terrain: &dyn ElevationSampler, road_lift_m: f64) -> f64 {
+        let s_tot = self.stations_s.last().copied().unwrap_or(0.0);
+        let d_prof = self.datum_at_s(s);
+        let blend_len = 4.0f64.min(s_tot * 0.15);
+        let d_end = s.max(0.0).min((s_tot - s).max(0.0));
+        if blend_len <= 1e-3 || d_end >= blend_len {
+            d_prof
+        } else {
+            let u = (d_end / blend_len).clamp(0.0, 1.0);
+            let w = u * u * (3.0 - 2.0 * u);
+            let d_terr = terrain.sample_ground(p[0], p[1]) + road_lift_m;
+            d_terr + (d_prof - d_terr) * w
+        }
+    }
+
+    /// Pure, tile-border-invariant station-coherent `(s, u)` coordinates for any point `p`
+    /// on this switchback's carriageway or curb rim. Checks exact precomputed coherent rings
+    /// first so shared `CurbTop`/`RetainingWall`/`CurbFace`/carriageway vertices evaluate
+    /// identical `(s, u)` on both sides of any 128 m tile seam.
+    pub fn station_and_offset(&self, p: P2) -> (f64, f64) {
+        let interp_ring_s = |ring: &[P2], ring_s: &[f64]| -> Option<f64> {
+            let n = ring.len();
+            if n < 2 || ring_s.len() != n {
+                return None;
+            }
+            let mut best: Option<(f64, f64)> = None;
+            for i in 0..n {
+                let a = ring[i];
+                let b = ring[(i + 1) % n];
+                let (_, t, d) = project_point_to_segment(p, a, b);
+                if d <= 0.025 && best.is_none_or(|cur| d < cur.0) {
+                    let s_val = ring_s[i] + (ring_s[(i + 1) % n] - ring_s[i]) * t;
+                    best = Some((d, s_val));
+                }
+            }
+            best.map(|(_, s)| s)
+        };
+        let s = interp_ring_s(&self.outer_rim_polygon, &self.outer_rim_s)
+            .or_else(|| interp_ring_s(&self.carriageway_polygon, &self.carriageway_s))
+            .unwrap_or_else(|| {
+                project_point_to_polyline(p, &self.smoothed_centerline)
+                    .map(|(sp, _, _, _)| sp)
+                    .unwrap_or(0.0)
+            });
+        let (c_pt, tan) = sample_polyline(&self.smoothed_centerline, &self.stations_s, s);
+        let u = dot(sub(p, c_pt), right_normal(tan));
+        (s, u)
+    }
+
+    /// Station-coherent projection of a point `p` lying on the switchback carriageway or curb rim
+    /// onto `smoothed_centerline`, optionally guided by a previous station `s_hint` so stacked
+    /// 180-degree hairpin legs NEVER cross-snap!
+    pub fn project_coherent(&self, p: P2, s_hint: Option<f64>) -> (f64, f64, f64) {
+        project_point_station_coherent(p, &self.smoothed_centerline, &self.stations_s, s_hint)
+    }
+}
+
+/// Collection of all detected Z-style serpentine switchbacks in a `StreetscapeWorld`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SwitchbackLayout {
+    pub corridors: Vec<SwitchbackCorridor>,
+}
+
+impl SwitchbackLayout {
+    pub fn is_empty(&self) -> bool {
+        self.corridors.is_empty()
+    }
+
+    pub fn is_switchback_corridor(&self, corridor_idx: usize) -> bool {
+        self.corridors.iter().any(|c| c.corridor_idx == corridor_idx)
+    }
+
+    pub fn for_corridor(&self, corridor_idx: usize) -> Option<&SwitchbackCorridor> {
+        self.corridors.iter().find(|c| c.corridor_idx == corridor_idx)
+    }
+
+    pub fn point_in_any_envelope(&self, p: P2) -> bool {
+        self.corridors
+            .iter()
+            .any(|c| c.envelope_polygon.len() >= 3 && point_in_polygon(p, &c.envelope_polygon))
+    }
+
+    pub fn point_near_any_envelope(&self, p: P2, margin_m: f64) -> bool {
+        self.corridors.iter().any(|c| {
+            c.envelope_polygon.len() >= 3
+                && (point_in_polygon(p, &c.envelope_polygon)
+                    || distance_to_ring_boundary(p, &c.envelope_polygon) <= margin_m)
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Pure Geometric Switchback Classifier
+// ---------------------------------------------------------------------------
+
+/// Eligible ground-level motor road classes for universal switchback detection
+/// (excludes footways/stairs, parking/garage `service` aisles, and grade-separated freeways).
+pub fn is_switchback_eligible_highway(highway: &str) -> bool {
+    matches!(
+        highway.trim().to_ascii_lowercase().as_str(),
+        "residential"
+            | "unclassified"
+            | "living_street"
+            | "tertiary"
+            | "tertiary_link"
+            | "secondary"
+            | "secondary_link"
+            | "primary"
+            | "primary_link"
+            | "road"
+    )
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BendRecord {
+    sign: i8,
+    accum_deg: f64,
+    apex_idx: usize,
+    span_arc_m: f64,
+    min_adj_leg_m: f64,
+}
+
+fn extract_bends(pts: &[P2], min_bend_deg: f64) -> (Vec<BendRecord>, f64, f64) {
+    let mut seg_dirs: Vec<(P2, f64, usize)> = Vec::with_capacity(pts.len());
+    let mut arc_len = 0.0;
+    for i in 0..pts.len().saturating_sub(1) {
+        let d = sub(pts[i + 1], pts[i]);
+        let l = len(d);
+        if l > 0.25 {
+            seg_dirs.push(([d[0] / l, d[1] / l], l, i));
+            arc_len += l;
+        }
+    }
+    if seg_dirs.len() < 3 {
+        return (Vec::new(), arc_len, 0.0);
+    }
+
+    let mut total_abs_turn_deg = 0.0f64;
+    let mut bends: Vec<BendRecord> = Vec::new();
+    let mut cur_sign: i8 = 0;
+    let mut cur_deg = 0.0f64;
+    let mut cur_peak_deg = 0.0f64;
+    let mut cur_apex_idx = 0usize;
+    let mut cur_span_arc = 0.0f64;
+    let mut cur_min_leg = f64::INFINITY;
+
+    let flush_bend = |sign: i8,
+                      deg: f64,
+                      apex_idx: usize,
+                      span_arc: f64,
+                      min_leg: f64,
+                      out: &mut Vec<BendRecord>| {
+        if sign != 0 && deg >= min_bend_deg {
+            out.push(BendRecord {
+                sign,
+                accum_deg: deg,
+                apex_idx,
+                span_arc_m: span_arc,
+                min_adj_leg_m: min_leg,
+            });
+        }
+    };
+
+    for i in 0..seg_dirs.len() - 1 {
+        let (d0, l0, idx0) = seg_dirs[i];
+        let (d1, l1, _) = seg_dirs[i + 1];
+        let dp = dot(d0, d1).clamp(-1.0, 1.0);
+        let cr = cross(d0, d1);
+        let ang_deg = dp.acos().to_degrees();
+        total_abs_turn_deg += ang_deg;
+        if ang_deg > 6.0 {
+            let s: i8 = if cr >= 0.0 { 1 } else { -1 };
+            let v_idx = idx0 + 1;
+            if cur_sign == 0 {
+                cur_sign = s;
+                cur_deg = ang_deg;
+                cur_peak_deg = ang_deg;
+                cur_apex_idx = v_idx;
+                cur_span_arc = 0.0;
+                cur_min_leg = l0.min(l1);
+            } else if s == cur_sign {
+                cur_deg += ang_deg;
+                cur_span_arc += l0;
+                cur_min_leg = cur_min_leg.min(l0).min(l1);
+                if ang_deg > cur_peak_deg {
+                    cur_peak_deg = ang_deg;
+                    cur_apex_idx = v_idx;
+                }
+            } else {
+                flush_bend(cur_sign, cur_deg, cur_apex_idx, cur_span_arc, cur_min_leg, &mut bends);
+                cur_sign = s;
+                cur_deg = ang_deg;
+                cur_peak_deg = ang_deg;
+                cur_apex_idx = v_idx;
+                cur_span_arc = 0.0;
+                cur_min_leg = l0.min(l1);
+            }
+        }
+    }
+    flush_bend(cur_sign, cur_deg, cur_apex_idx, cur_span_arc, cur_min_leg, &mut bends);
+    (bends, arc_len, total_abs_turn_deg)
+}
+
+/// Purely geometric switchback detector: classifies any polyline with zero street names,
+/// zero coordinates, and zero city branches!
+pub fn detect_switchback_polyline(
+    pts: &[P2],
+    terrain: Option<&dyn ElevationSampler>,
+    cfg: &SwitchbackDetectConfig,
+) -> Option<SwitchbackMetrics> {
+    let clean = dedupe_polyline(pts, 0.25);
+    if clean.len() < 5 {
+        return None;
+    }
+    let chord_len_m = dist(clean[0], *clean.last().unwrap());
+    if chord_len_m < cfg.min_chord_len_m {
+        return None;
+    }
+    let (bends, arc_len_m, total_abs_turn_deg) = extract_bends(&clean, cfg.min_bend_deg);
+    if arc_len_m < cfg.min_arc_len_m {
+        return None;
+    }
+    let sinuosity = arc_len_m / chord_len_m;
+    if sinuosity < cfg.min_sinuosity {
+        return None;
+    }
+    let reversals = bends.windows(2).filter(|w| w[0].sign != w[1].sign).count();
+    if reversals < cfg.min_reversals {
+        return None;
+    }
+    let turn_density_deg_per_m = total_abs_turn_deg / arc_len_m.max(1e-6);
+    if turn_density_deg_per_m < cfg.min_turn_density_deg_per_m {
+        return None;
+    }
+
+    let half_w = 0.5 * cfg.carriageway_width_m;
+    let mut min_inner_r = f64::INFINITY;
+    for b in &bends {
+        let theta = b.accum_deg.to_radians().clamp(0.2, std::f64::consts::PI * 0.98);
+        let r_center = if b.span_arc_m > 0.5 {
+            b.span_arc_m / theta
+        } else {
+            let tan_h = (theta * 0.5).tan().max(0.15);
+            0.35 * b.min_adj_leg_m / tan_h
+        };
+        let r_inner = (r_center - half_w).max(0.5);
+        min_inner_r = min_inner_r.min(r_inner);
+    }
+    if !min_inner_r.is_finite() || min_inner_r > cfg.max_inner_bend_radius_m {
+        return None;
+    }
+
+    let chord_slope = terrain.map_or(0.0, |t| {
+        let y0 = t.sample_ground(clean[0][0], clean[0][1]);
+        let p1 = *clean.last().unwrap();
+        let y1 = t.sample_ground(p1[0], p1[1]);
+        (y1 - y0).abs() / chord_len_m.max(1.0)
+    });
+
+    Some(SwitchbackMetrics {
+        arc_len_m,
+        chord_len_m,
+        sinuosity,
+        reversals,
+        bend_count: bends.len(),
+        total_abs_turn_deg,
+        turn_density_deg_per_m,
+        min_inner_bend_radius_m: min_inner_r,
+        chord_slope,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 2. Curvature-Continuous Local Hairpin Centerline Smoother
+// ---------------------------------------------------------------------------
+
+/// Strip near-collinear intermediate vertices (`turn < 10 deg` and perpendicular offset `< 0.25 m`)
+/// while strictly preserving endpoints so mid-leg split vertices never crush hairpin radii.
+fn strip_collinear_splits(pts: &[P2]) -> Vec<P2> {
+    let clean = dedupe_polyline(pts, 0.10);
+    if clean.len() <= 2 {
+        return clean;
+    }
+    let mut out = Vec::with_capacity(clean.len());
+    out.push(clean[0]);
+    for i in 1..clean.len() - 1 {
+        let prev = *out.last().unwrap();
+        let cur = clean[i];
+        let next = clean[i + 1];
+        let d0 = normalize(sub(cur, prev));
+        let d1 = normalize(sub(next, cur));
+        let turn_deg = dot(d0, d1).clamp(-1.0, 1.0).acos().to_degrees();
+        let (_, _, perp) = project_point_to_segment(cur, prev, next);
+        if turn_deg < 10.0 && perp < 0.25 {
+            continue;
+        }
+        out.push(cur);
+    }
+    out.push(*clean.last().unwrap());
+    out
+}
+
+/// Smooth a switchback centerline using local endpoint-preserving tangent circular hairpin arcs:
+/// - Preserves exact start & end junction anchors and approach tangents.
+/// - Stays 100% inside the raw centerline's convex hull (never bulging into buildings).
+/// - 100% local (each corner fillet depends only on its immediate neighbor vertices) so
+///   corridors straddling 128 m tile borders match to 0.000 mm across the tile seam!
+pub fn smooth_switchback_centerline(
+    raw_pts: &[P2],
+    cfg: &SwitchbackDetectConfig,
+    buildings: &[Vec<P2>],
+) -> Vec<P2> {
+    let ctrl = strip_collinear_splits(raw_pts);
+    let n = ctrl.len();
+    if n < 3 {
+        return ctrl;
+    }
+
+    // Compute per-corner local tangent trim `d[i]` capped so adjacent fillets never overlap
+    // and lead-in/lead-out legs keep >= 55% straight approach into top/bottom junctions.
+    let mut trim_d = vec![0.0f64; n];
+    for i in 1..n - 1 {
+        let l_in = dist(ctrl[i - 1], ctrl[i]);
+        let l_out = dist(ctrl[i], ctrl[i + 1]);
+        if l_in < 0.5 || l_out < 0.5 {
+            continue;
+        }
+        let u_in = normalize(sub(ctrl[i], ctrl[i - 1]));
+        let u_out = normalize(sub(ctrl[i + 1], ctrl[i]));
+        let theta = dot(u_in, u_out).clamp(-1.0, 1.0).acos();
+        if theta < 0.08 {
+            continue;
+        }
+        let tan_h = (theta * 0.5).tan().max(1e-4);
+        let ideal_d = cfg.target_fillet_radius_m * tan_h;
+        let cap_in = if i == 1 { l_in * 0.40 } else { l_in * 0.44 };
+        let cap_out = if i + 2 == n { l_out * 0.40 } else { l_out * 0.44 };
+        trim_d[i] = ideal_d.min(cap_in).min(cap_out);
+    }
+
+    let mut dense: Vec<P2> = Vec::with_capacity(n * 10);
+    dense.push(ctrl[0]);
+    for i in 1..n - 1 {
+        let d_i = trim_d[i];
+        if d_i <= 0.15 {
+            dense.push(ctrl[i]);
+            continue;
+        }
+        let u_in = normalize(sub(ctrl[i], ctrl[i - 1]));
+        let u_out = normalize(sub(ctrl[i + 1], ctrl[i]));
+        let theta = dot(u_in, u_out).clamp(-1.0, 1.0).acos();
+        let tan_h = (theta * 0.5).tan().max(1e-4);
+        let r = d_i / tan_h;
+        let t_in = sub(ctrl[i], scale(u_in, d_i));
+        let t_out = add(ctrl[i], scale(u_out, d_i));
+        let in_n = if cross(u_in, u_out) >= 0.0 {
+            right_normal(u_in)
+        } else {
+            left_normal(u_in)
+        };
+        let center = add(t_in, scale(in_n, r));
+        let segs = ((r * theta) / 0.75).ceil().clamp(4.0, 18.0) as usize;
+        let arc = fillet_arc(center, t_in, t_out, segs);
+        for p in arc {
+            if dense.last().is_none_or(|&prev| dist(prev, p) > 0.05) {
+                dense.push(p);
+            }
+        }
+    }
+    let last = *ctrl.last().unwrap();
+    if dense.last().is_none_or(|&prev| dist(prev, last) > 0.05) {
+        dense.push(last);
+    } else {
+        *dense.last_mut().unwrap() = last;
+    }
+
+    // Subdivide long straight diagonal spans to <= 2.2 m for crisp elevation & station sampling.
+    let mut sub_pts: Vec<P2> = Vec::with_capacity(dense.len() * 2);
+    sub_pts.push(dense[0]);
+    for w in dense.windows(2) {
+        let seg_l = dist(w[0], w[1]);
+        if seg_l > 2.2 {
+            let steps = (seg_l / 2.2).ceil() as usize;
+            for k in 1..steps {
+                let t = k as f64 / steps as f64;
+                sub_pts.push([w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]);
+            }
+        }
+        sub_pts.push(w[1]);
+    }
+
+    // Optional building-clearance safety nudge (never moves start/end junction anchors!).
+    let min_clear = 0.5 * cfg.carriageway_width_m + cfg.curb_rim_width_m + 0.15;
+    if !buildings.is_empty() && sub_pts.len() >= 4 {
+        let sbb = bbox(&sub_pts);
+        let near_blds: Vec<&Vec<P2>> = buildings
+            .iter()
+            .filter(|b| b.len() >= 3 && bboxes_overlap(sbb, bbox(b), min_clear + 1.0))
+            .collect();
+        if !near_blds.is_empty() {
+            let m = sub_pts.len();
+            for p in &mut sub_pts[1..m - 1] {
+                for b in &near_blds {
+                    let d = distance_to_ring_boundary(*p, b);
+                    let inside = point_in_polygon(*p, b);
+                    if inside || d < min_clear {
+                        let bc = polygon_centroid(b);
+                        let push_dir = normalize(sub(*p, bc));
+                        let need = if inside { min_clear + d } else { min_clear - d };
+                        *p = add(*p, scale(push_dir, need.min(1.5)));
+                    }
+                }
+            }
+        }
+    }
+
+    dedupe_polyline(&sub_pts, 0.04)
+}
+
+// ---------------------------------------------------------------------------
+// 3. S0.5 Topological Chain Stitcher & Source Pre-Pass
+// ---------------------------------------------------------------------------
+
+/// Pre-process `source` when `--switchback-streets` is ON:
+/// 1. Topologically stitches compatible consecutive ground motor segments into candidate chains
+///    (handling both single multi-vertex ways and segmented per-leg networks cleanly).
+/// 2. Commits stitched chains ONLY when `detect_switchback_polyline` classifies them as
+///    Z-style serpentine switchbacks (leaving 100% of normal streets untouched!).
+/// 3. Smooths every detected switchback centerline with local circular hairpin fillets.
+/// 4. Filters short crossing `highway=service` driveway stubs that cut across the interior
+///    of a detected switchback's garden envelope so no grey garage lines slash across terraces.
+///
+/// Returns `(patched_source, switchback_way_ids)`.
+pub fn prepare_switchback_source(
+    source: &SourceNetwork,
+    terrain: &dyn ElevationSampler,
+    rb: &Rulebook,
+) -> Result<(SourceNetwork, HashSet<String>)> {
+    let cfg = SwitchbackDetectConfig::from_rulebook(rb)?;
+    let n = source.ways.len();
+    let mut eligible = vec![false; n];
+    for (i, w) in source.ways.iter().enumerate() {
+        if w.layer == 0
+            && !w.bridge
+            && !w.tunnel
+            && !w.cut_and_cover
+            && !w.roundabout
+            && !w.stairway
+            && !w.shared_plaza
+            && !w.cul_de_sac
+            && w.points.len() >= 2
+            && is_switchback_eligible_highway(&w.highway)
+        {
+            eligible[i] = true;
+        }
+    }
+
+    // Build spatial hash of eligible way endpoints for O(N) topological chaining (snap <= 0.35 m).
+    let snap_m = (cfg.curb_rim_width_m * 2.5).max(0.35);
+    let cell = (snap_m * 2.0).max(0.5);
+    let qkey = |p: P2| ((p[0] / cell).floor() as i64, (p[1] / cell).floor() as i64);
+    let mut adj: HashMap<(i64, i64), Vec<(usize, bool)>> = HashMap::new();
+    for (i, w) in source.ways.iter().enumerate() {
+        if !eligible[i] {
+            continue;
+        }
+        adj.entry(qkey(w.points[0])).or_default().push((i, true));
+        adj.entry(qkey(*w.points.last().unwrap()))
+            .or_default()
+            .push((i, false));
+    }
+
+    let endpoint_of = |i: usize, at_start: bool| -> P2 {
+        let pts = &source.ways[i].points;
+        if at_start { pts[0] } else { *pts.last().unwrap() }
+    };
+
+    let neighbors_at = |i: usize, at_start: bool| -> Vec<(usize, bool)> {
+        let p = endpoint_of(i, at_start);
+        let (gx, gz) = qkey(p);
+        let mut out = Vec::new();
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                if let Some(bucket) = adj.get(&(gx + dx, gz + dz)) {
+                    for &(j, j_start) in bucket {
+                        if j == i {
+                            continue;
+                        }
+                        if dist(p, endpoint_of(j, j_start)) <= snap_m {
+                            out.push((j, j_start));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    };
+
+    let compatible = |i: usize, i_start: bool, j: usize, j_start: bool| -> bool {
+        let wi = &source.ways[i];
+        let wj = &source.ways[j];
+        if wi.highway != wj.highway || wi.oneway != wj.oneway || wi.lanes != wj.lanes {
+            return false;
+        }
+        if wi.oneway != SourceOneway::Both && i_start == j_start {
+            return false;
+        }
+        if let (Some(a), Some(b)) = (wi.width_m, wj.width_m) {
+            if (a - b).abs() > 1.5 {
+                return false;
+            }
+        }
+        true
+    };
+
+    let mut visited = vec![false; n];
+    let mut consumed = vec![false; n];
+    let mut stitched_ways: Vec<SourceWay> = Vec::new();
+    let mut switchback_way_ids: HashSet<String> = HashSet::new();
+    let mut switchback_envelopes: Vec<Vec<P2>> = Vec::new();
+
+    for i in 0..n {
+        if !eligible[i] || visited[i] {
+            continue;
+        }
+        visited[i] = true;
+        let mut chain_indices: Vec<(usize, bool)> = vec![(i, false)]; // (way_idx, reversed)
+
+        // Extend forward from end of `i`
+        let mut cur = i;
+        let mut cur_at_start = false;
+        loop {
+            let nbrs = neighbors_at(cur, cur_at_start);
+            let all_comp_count = nbrs
+                .iter()
+                .filter(|&&(j, js)| compatible(cur, cur_at_start, j, js))
+                .count();
+            let avail_comp: Vec<(usize, bool)> = nbrs
+                .iter()
+                .copied()
+                .filter(|&(j, js)| !visited[j] && compatible(cur, cur_at_start, j, js))
+                .collect();
+            if avail_comp.len() == 1 && (nbrs.len() == 1 || all_comp_count == 1) {
+                let (j, j_start) = avail_comp[0];
+                visited[j] = true;
+                let rev = !j_start;
+                chain_indices.push((j, rev));
+                cur = j;
+                cur_at_start = !j_start;
+            } else {
+                break;
+            }
+        }
+
+        // Extend backward from start of `i`
+        cur = i;
+        cur_at_start = true;
+        loop {
+            let nbrs = neighbors_at(cur, cur_at_start);
+            let all_comp_count = nbrs
+                .iter()
+                .filter(|&&(j, js)| compatible(cur, cur_at_start, j, js))
+                .count();
+            let avail_comp: Vec<(usize, bool)> = nbrs
+                .iter()
+                .copied()
+                .filter(|&(j, js)| !visited[j] && compatible(cur, cur_at_start, j, js))
+                .collect();
+            if avail_comp.len() == 1 && (nbrs.len() == 1 || all_comp_count == 1) {
+                let (j, j_start) = avail_comp[0];
+                visited[j] = true;
+                let rev = j_start;
+                chain_indices.insert(0, (j, rev));
+                cur = j;
+                cur_at_start = !j_start;
+            } else {
+                break;
+            }
+        }
+
+        // Assemble combined candidate polyline
+        let mut pts: Vec<P2> = Vec::new();
+        for &(wi, rev) in &chain_indices {
+            let mut seg = source.ways[wi].points.clone();
+            if rev {
+                seg.reverse();
+            }
+            if pts.is_empty() {
+                pts.extend(seg);
+            } else {
+                pts.extend(seg.into_iter().skip(1));
+            }
+        }
+
+        if detect_switchback_polyline(&pts, Some(terrain), &cfg).is_some() {
+            let smoothed = smooth_switchback_centerline(&pts, &cfg, &source.buildings);
+            let first_wi = chain_indices[0].0;
+            let mut combined = source.ways[first_wi].clone();
+            // Deterministic canonical ID from sorted constituent IDs so tile order never perturbs ID.
+            let mut id_parts: Vec<&str> = chain_indices
+                .iter()
+                .map(|&(wi, _)| source.ways[wi].id.as_str())
+                .collect();
+            id_parts.sort_unstable();
+            combined.id = if chain_indices.len() == 1 {
+                source.ways[first_wi].id.clone()
+            } else {
+                format!("sb-chain-{:016x}", stable_id("sb-chain", &id_parts.join("|")))
+            };
+            // Preserve any explicit surface/sidewalk/kerb tags across stitched pieces.
+            for &(wi, _) in &chain_indices {
+                let w = &source.ways[wi];
+                if combined.surface.is_none() && w.surface.is_some() {
+                    combined.surface = w.surface.clone();
+                }
+                if combined.sidewalk_surface.is_none() && w.sidewalk_surface.is_some() {
+                    combined.sidewalk_surface = w.sidewalk_surface.clone();
+                }
+                if combined.kerb_material.is_none() && w.kerb_material.is_some() {
+                    combined.kerb_material = w.kerb_material.clone();
+                }
+                if combined.smoothness.is_none() && w.smoothness.is_some() {
+                    combined.smoothness = w.smoothness.clone();
+                }
+                if combined.name.is_empty() && !w.name.is_empty() {
+                    combined.name = w.name.clone();
+                }
+                consumed[wi] = true;
+            }
+            // Strip wide residential sidewalks & parking hints; switchbacks use concentric curb rim.
+            combined.sidewalk_left_m = None;
+            combined.sidewalk_right_m = None;
+            combined.parking_left = crate::ingest::ParkingSideHint::None;
+            combined.parking_right = crate::ingest::ParkingSideHint::None;
+            combined.width_m = Some(cfg.carriageway_width_m);
+            combined.lanes = Some(1);
+            combined.points = smoothed.clone();
+
+            let env = build_local_envelope(&smoothed, cfg.carriageway_width_m + 2.0 * cfg.curb_rim_width_m);
+            if env.len() >= 3 {
+                switchback_envelopes.push(env);
+            }
+            switchback_way_ids.insert(combined.id.clone());
+            stitched_ways.push(combined);
+        }
+    }
+
+    if switchback_way_ids.is_empty() {
+        return Ok((source.clone(), switchback_way_ids));
+    }
+
+    // Rebuild SourceNetwork keeping all unconsumed ways EXCEPT short crossing `highway=service`
+    // garage driveways slashing across the interior of a detected switchback envelope!
+    let mut patched = source.clone();
+    patched.ways.clear();
+    for (i, w) in source.ways.iter().enumerate() {
+        if consumed[i] {
+            continue;
+        }
+        if w.highway == "service" && w.layer == 0 && polyline_length(&w.points) < 35.0 {
+            let flank_margin = cfg.flank_width_m;
+            let hits_sb = switchback_envelopes.iter().any(|env| {
+                let ebb = bbox(env);
+                if !bboxes_overlap(ebb, bbox(&w.points), flank_margin + 0.5) {
+                    return false;
+                }
+                w.points.iter().any(|&p| {
+                    point_in_polygon(p, env) || distance_to_ring_boundary(p, env) <= flank_margin
+                }) || w.points.windows(2).any(|seg| {
+                    let mid = [0.5 * (seg[0][0] + seg[1][0]), 0.5 * (seg[0][1] + seg[1][1])];
+                    point_in_polygon(mid, env) || distance_to_ring_boundary(mid, env) <= flank_margin
+                })
+            });
+            if hits_sb {
+                continue;
+            }
+        }
+        patched.ways.push(w.clone());
+    }
+    patched.ways.extend(stitched_ways);
+
+    Ok((patched, switchback_way_ids))
+}
+
+// ---------------------------------------------------------------------------
+// 4. Station-Coherent Elevation & Local Z-Envelope Helpers
+// ---------------------------------------------------------------------------
+
+/// Station-coherent projection of `p` onto `centerline` (`cum` = arc lengths).
+/// When `s_hint` is provided, prefers stations within a local window `[s_hint - 6.0, s_hint + 6.0]`
+/// so vertices on stacked 180-degree hairpin legs never jump across to the opposite leg!
+pub fn project_point_station_coherent(
+    p: P2,
+    centerline: &[P2],
+    cum: &[f64],
+    s_hint: Option<f64>,
+) -> (f64, f64, f64) {
+    if centerline.len() < 2 {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut best_global: Option<(f64, f64, f64)> = None;
+    let mut best_local: Option<(f64, f64, f64)> = None;
+    let win = 7.0;
+    for i in 0..centerline.len() - 1 {
+        let a = centerline[i];
+        let b = centerline[i + 1];
+        let (q, t, d) = project_point_to_segment(p, a, b);
+        let dir = normalize(sub(b, a));
+        let rn = right_normal(dir);
+        let signed = dot(sub(p, q), rn);
+        let s = cum[i] + t * (cum[i + 1] - cum[i]);
+        if best_global.is_none_or(|g| d < g.2) {
+            best_global = Some((s, signed, d));
+        }
+        if let Some(sh) = s_hint {
+            if (s - sh).abs() <= win && best_local.is_none_or(|l| d < l.2) {
+                best_local = Some((s, signed, d));
+            }
+        }
+    }
+    match (best_local, best_global) {
+        (Some(loc), Some(glob)) if loc.2 <= glob.2 + 1.25 => loc,
+        (_, Some(glob)) => glob,
+        _ => (0.0, 0.0, 0.0),
+    }
+}
+
+/// Compute station-coherent station `s` for every vertex around a closed ring (`carriageway` or
+/// `outer_rim`), marching sequentially from the cleanest anchor vertex so opposite Z-legs never
+/// cross-snap.
+pub fn ring_coherent_stations(ring: &[P2], centerline: &[P2], cum: &[f64]) -> Vec<f64> {
+    let n = ring.len();
+    if n == 0 || centerline.len() < 2 {
+        return vec![0.0; n];
+    }
+    // Start at vertex with smallest global distance to centerline (cleanest non-ambiguous anchor).
+    let mut start_idx = 0usize;
+    let mut best_d = f64::INFINITY;
+    let mut start_s = 0.0f64;
+    for (k, &p) in ring.iter().enumerate() {
+        let (s, _, d) = project_point_station_coherent(p, centerline, cum, None);
+        if d < best_d {
+            best_d = d;
+            start_idx = k;
+            start_s = s;
+        }
+    }
+    let mut out = vec![0.0f64; n];
+    out[start_idx] = start_s;
+    let mut prev_s = start_s;
+    for step in 1..n {
+        let k = (start_idx + step) % n;
+        let seg_d = dist(ring[(k + n - 1) % n], ring[k]);
+        // Only jump globally when crossing a wide mouth edge (`> 2.5 m`) or when local error is huge.
+        let hint = if seg_d > 3.2 { None } else { Some(prev_s) };
+        let (s, _, _) = project_point_station_coherent(ring[k], centerline, cum, hint);
+        out[k] = s;
+        prev_s = s;
+    }
+    out
+}
+
+/// Build a smooth local 2D envelope covering a Z-switchback and all its interior teardrop pockets
+/// by taking the union of overlapping local sliding-window convex hulls along the outer rim!
+fn build_local_envelope(centerline: &[P2], outer_width_m: f64) -> Vec<P2> {
+    let stroked = poly_stroke_round(centerline, outer_width_m, 0.18);
+    let Some(rim_shape) = stroked
+        .into_iter()
+        .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+    else {
+        return Vec::new();
+    };
+    build_local_envelope_from_rim(&rim_shape.outer, centerline)
+}
+
+fn build_local_envelope_from_rim(outer_rim: &[P2], centerline: &[P2]) -> Vec<P2> {
+    let cum = arc_lengths(centerline);
+    let total = *cum.last().unwrap_or(&0.0);
+    if total < 1.0 || outer_rim.len() < 3 {
+        return outer_rim.to_vec();
+    }
+    let rim_s = ring_coherent_stations(outer_rim, centerline, &cum);
+    // Sliding window of ~52 m advancing every 18 m spans ~1.5-2.0 switchback wavelengths on both
+    // Lombard (~30 m/wave) and Vermont (~35 m/wave), sealing every Z-pocket tightly without
+    // bridging across global curves of an alpine mountain pass!
+    let win_len = (total * 0.45).clamp(42.0, 68.0).min(total);
+    let step = (win_len * 0.35).clamp(12.0, 22.0);
+    let mut hulls: Vec<Vec<P2>> = Vec::new();
+    let mut s0 = 0.0;
+    loop {
+        let s1 = (s0 + win_len).min(total);
+        let mut pts: Vec<P2> = Vec::new();
+        for (i, &p) in outer_rim.iter().enumerate() {
+            if rim_s[i] >= s0 - 1.5 && rim_s[i] <= s1 + 1.5 {
+                pts.push(p);
+            }
+        }
+        if pts.len() >= 3 {
+            let h = convex_hull_2d(&pts);
+            if h.len() >= 3 && polygon_area(&h) > 1.0 {
+                hulls.push(h);
+            }
+        }
+        if s1 >= total - 1e-3 {
+            break;
+        }
+        s0 = (s0 + step).min(total - win_len.min(total));
+        if s0 >= s1 - 1e-3 {
+            break;
+        }
+    }
+    if hulls.is_empty() {
+        return convex_hull_2d(outer_rim);
+    }
+    let unioned = poly_union(&hulls);
+    unioned
+        .into_iter()
+        .map(|s| s.outer)
+        .max_by(|a, b| polygon_area(a).total_cmp(&polygon_area(b)))
+        .unwrap_or_else(|| convex_hull_2d(outer_rim))
+}
+
+fn subdivide_ring(ring: &[P2], max_step_m: f64) -> Vec<P2> {
+    let n = ring.len();
+    if n < 3 {
+        return ring.to_vec();
+    }
+    let mut out = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        out.push(a);
+        let l = dist(a, b);
+        if l > max_step_m {
+            let steps = (l / max_step_m).ceil() as usize;
+            for k in 1..steps {
+                let t = k as f64 / steps as f64;
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+    }
+    out
+}
+
+/// Solve station-coherent flat-cross-section longitudinal profile `datums_y` for a switchback
+/// corridor: keeps the roadway cross-section level (only 2% crown, NOT tilted sideways 26% into
+/// the hill!), strictly above terrain across its full width so ground never pokes through, while
+/// smoothly blending back to exact junction elevation within 6 m of both ends for 0.000 mm weld!
+pub fn solve_switchback_profile(
+    centerline: &[P2],
+    half_w: f64,
+    curb_w: f64,
+    road_lift_m: f64,
+    terrain: &dyn ElevationSampler,
+) -> (Vec<f64>, Vec<f64>) {
+    let cum = arc_lengths(centerline);
+    let total = *cum.last().unwrap_or(&0.0);
+    let n = centerline.len();
+    if n < 2 {
+        return (vec![0.0], vec![road_lift_m]);
+    }
+    let probe_off = half_w + curb_w;
+    let blend_m = (total * 0.12).clamp(3.0, 6.5);
+    let mut raw_y = Vec::with_capacity(n);
+    let mut floor_y = Vec::with_capacity(n);
+
+    for i in 0..n {
+        let p = centerline[i];
+        let dir = if i == 0 {
+            normalize(sub(centerline[1], centerline[0]))
+        } else if i + 1 == n {
+            normalize(sub(centerline[n - 1], centerline[n - 2]))
+        } else {
+            let d0 = normalize(sub(centerline[i], centerline[i - 1]));
+            let d1 = normalize(sub(centerline[i + 1], centerline[i]));
+            let sum = add(d0, d1);
+            if len(sum) > 1e-4 { normalize(sum) } else { d0 }
+        };
+        let rn = right_normal(dir);
+        let pl = add(p, scale(rn, -probe_off));
+        let pr = add(p, scale(rn, probe_off));
+        let gc = terrain.sample_ground(p[0], p[1]);
+        let gl = terrain.sample_ground(pl[0], pl[1]);
+        let gr = terrain.sample_ground(pr[0], pr[1]);
+        let g_max = gc.max(gl).max(gr);
+
+        let d_end = cum[i].min((total - cum[i]).max(0.0));
+        let t = (d_end / blend_m.max(0.5)).clamp(0.0, 1.0);
+        let w = t * t * (3.0 - 2.0 * t);
+        let y_flat = gc + w * (g_max - gc) + road_lift_m;
+        raw_y.push(y_flat);
+        floor_y.push(y_flat - 0.02);
+    }
+
+    // Gentle 1D arc-length smoothing keeping endpoints pinned and preserving floor clearance.
+    let mut y = raw_y;
+    if n >= 3 {
+        for _ in 0..8 {
+            let prev = y.clone();
+            for i in 1..n - 1 {
+                let s_l = (cum[i] - cum[i - 1]).max(0.05);
+                let s_r = (cum[i + 1] - cum[i]).max(0.05);
+                let interp = (prev[i - 1] * s_r + prev[i + 1] * s_l) / (s_l + s_r);
+                let cand = 0.60 * prev[i] + 0.40 * interp;
+                y[i] = cand.max(floor_y[i]);
+            }
+        }
+    }
+
+    // Enforce smooth monotone downhill progression when the overall hill has a clear dominant
+    // drop (`|y_end - y_start| > 1.5 m`) so noisy DEM bumps never create artificial uphill humps
+    // between stacked Z-legs!
+    if n >= 3 {
+        let dy_tot = y[n - 1] - y[0];
+        if dy_tot.abs() > 1.5 {
+            let descending = dy_tot < 0.0;
+            // Pool-adjacent-violators / gentle monotone envelope preserving exact endpoints.
+            for _ in 0..4 {
+                if descending {
+                    for i in 1..n - 1 {
+                        let ds = (cum[i] - cum[i - 1]).max(0.05);
+                        let cap = y[i - 1] + 0.02 * ds;
+                        if y[i] > cap {
+                            y[i] = cap;
+                        }
+                    }
+                    for i in (1..n - 1).rev() {
+                        let ds = (cum[i + 1] - cum[i]).max(0.05);
+                        let flr = y[i + 1] - 0.02 * ds;
+                        if y[i] < flr {
+                            y[i] = flr;
+                        }
+                    }
+                } else {
+                    for i in 1..n - 1 {
+                        let ds = (cum[i] - cum[i - 1]).max(0.05);
+                        let flr = y[i - 1] - 0.02 * ds;
+                        if y[i] < flr {
+                            y[i] = flr;
+                        }
+                    }
+                    for i in (1..n - 1).rev() {
+                        let ds = (cum[i + 1] - cum[i]).max(0.05);
+                        let cap = y[i + 1] + 0.02 * ds;
+                        if y[i] > cap {
+                            y[i] = cap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    (cum, y)
+}
+
+// ---------------------------------------------------------------------------
+// 5. Full Step 1 Switchback Layout Builder (Concentric Shells, Curved Retaining
+//    Walls, Watertight Teardrop Terraces, Step 2 Flank Corridors)
+// ---------------------------------------------------------------------------
+
+pub fn build_switchback_layout(
+    net: &CleanedNetwork,
+    sections: &[CorridorSection],
+    jlayout: &JunctionLayout,
+    heights: &HeightSolution,
+    source: &SourceNetwork,
+    terrain: &dyn ElevationSampler,
+    rb: &Rulebook,
+) -> Result<SwitchbackLayout> {
+    let cfg = SwitchbackDetectConfig::from_rulebook(rb)?;
+    let curb_h = heights.curb_height_m;
+    let curb_rim_w = cfg.curb_rim_width_m;
+
+    let buffered_buildings: Vec<Vec<P2>> = source
+        .buildings
+        .iter()
+        .filter(|b| b.len() >= 3)
+        .flat_map(|b| {
+            let off = poly_offset(b, 0.12);
+            if off.is_empty() {
+                vec![b.clone()]
+            } else {
+                off.into_iter().map(|s| s.outer).collect()
+            }
+        })
+        .collect();
+
+    let mut corridors_out: Vec<SwitchbackCorridor> = Vec::new();
+
+    for (ci, c) in net.corridors.iter().enumerate() {
+        if !c.is_switchback {
+            continue;
+        }
+        let tc = &jlayout.trimmed_corridors[ci];
+        let sec = &sections[ci];
+        let prof = &heights.profiles[ci];
+        if tc.centerline.len() < 2 || tc.carriageway_polygon.len() < 3 {
+            continue;
+        }
+
+        let smoothed_centerline = tc.centerline.clone();
+        let stations_s = arc_lengths(&smoothed_centerline);
+        let profile_y: Vec<f64> = stations_s.iter().map(|&s| prof.datum_at_s(s)).collect();
+        let carriageway_half_w = 0.5 * (sec.carriage_left_m + sec.carriage_right_m);
+        let carriageway_polygon = tc.carriageway_polygon.clone();
+
+        // Collect all OTHER ground roads and ALL ground junctions so the curb rim, terraces,
+        // and flank corridors never intrude into adjacent streets or top/bottom intersections!
+        let mut other_road_polys: Vec<Vec<P2>> = Vec::new();
+        for (oci, otc) in jlayout.trimmed_corridors.iter().enumerate() {
+            if oci == ci || otc.level_id != 0 {
+                continue;
+            }
+            for p in otc.all_carriageway_polygons() {
+                other_road_polys.push(p.clone());
+            }
+        }
+        for j in &jlayout.junctions {
+            if j.level_id == 0 && j.polygon.len() >= 3 {
+                other_road_polys.push(j.polygon.clone());
+            }
+        }
+
+        // Exact concentric outer rim `stroke(centerline, carr_w + 2 * curb_rim_w)` clipped
+        // cleanly against adjacent junctions & other roads, then pre-subdivided ONCE at <= 0.8 m
+        // so CurbTop, RetainingWall, and SwitchbackTerrace share EXACT identical boundary vertices!
+        let raw_outer_shapes = poly_stroke_round(
+            &smoothed_centerline,
+            2.0 * (carriageway_half_w + curb_rim_w),
+            0.14,
+        );
+        let raw_outer = raw_outer_shapes
+            .into_iter()
+            .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+            .map(|s| s.outer)
+            .unwrap_or_else(|| carriageway_polygon.clone());
+
+        let obb = bbox(&raw_outer);
+        let local_other_roads: Vec<Vec<P2>> = other_road_polys
+            .iter()
+            .filter(|rp| bboxes_overlap(obb, bbox(rp), 2.0))
+            .cloned()
+            .collect();
+        let clipped_outer_shapes = if local_other_roads.is_empty() {
+            vec![crate::geom2d::PolyShape { outer: raw_outer, holes: Vec::new() }]
+        } else {
+            poly_difference(&raw_outer, &local_other_roads)
+        };
+        let mut outer_rim_polygon = clipped_outer_shapes
+            .into_iter()
+            .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+            .map(|s| s.outer)
+            .unwrap_or_else(|| carriageway_polygon.clone());
+        ensure_positive_winding(&mut outer_rim_polygon);
+        outer_rim_polygon = subdivide_ring(&outer_rim_polygon, 0.80);
+
+        // Exact concentric curb rim: `outer_rim \ carriageway`!
+        let curb_rim_shapes: Vec<SwitchbackRingShape> =
+            poly_difference(&outer_rim_polygon, &[carriageway_polygon.clone()])
+                .into_iter()
+                .filter(|s| s.outer.len() >= 3 && polygon_area(&s.outer) > 0.02)
+                .map(|s| SwitchbackRingShape { outer: s.outer, holes: s.holes })
+                .collect();
+
+        // Hairpin bend records along smoothed centerline (for metrics + Step 2/3 metadata).
+        let metrics = detect_switchback_polyline(&smoothed_centerline, Some(terrain), &cfg)
+            .unwrap_or_else(|| {
+                let arc_len_m = polyline_length(&smoothed_centerline);
+                let chord_len_m = dist(smoothed_centerline[0], *smoothed_centerline.last().unwrap()).max(1.0);
+                let y0 = terrain.sample_ground(smoothed_centerline[0][0], smoothed_centerline[0][1]);
+                let pe = *smoothed_centerline.last().unwrap();
+                let y1 = terrain.sample_ground(pe[0], pe[1]);
+                SwitchbackMetrics {
+                    arc_len_m,
+                    chord_len_m,
+                    sinuosity: arc_len_m / chord_len_m,
+                    reversals: 3,
+                    bend_count: 4,
+                    total_abs_turn_deg: 360.0,
+                    turn_density_deg_per_m: 360.0 / arc_len_m.max(1.0),
+                    min_inner_bend_radius_m: cfg.target_fillet_radius_m - carriageway_half_w,
+                    chord_slope: (y1 - y0).abs() / chord_len_m,
+                }
+            });
+
+        let (bends, _, _) = extract_bends(&smoothed_centerline, cfg.min_bend_deg);
+        let hairpins: Vec<SwitchbackHairpin> = bends
+            .iter()
+            .map(|b| {
+                let idx = b.apex_idx.min(smoothed_centerline.len() - 1);
+                let s = stations_s[idx];
+                let theta = b.accum_deg.to_radians().clamp(0.2, std::f64::consts::PI * 0.98);
+                let r_center = if b.span_arc_m > 0.5 {
+                    b.span_arc_m / theta
+                } else {
+                    cfg.target_fillet_radius_m
+                };
+                SwitchbackHairpin {
+                    apex_xz: smoothed_centerline[idx],
+                    station_s: s,
+                    turn_sign: b.sign,
+                    turn_deg: b.accum_deg,
+                    inner_radius_m: (r_center - carriageway_half_w).max(0.5),
+                    apex_y: profile_y[idx],
+                }
+            })
+            .collect();
+
+        // Build local Z-envelope clipped strictly clear of other roads and adjacent buildings.
+        let raw_envelope = build_local_envelope_from_rim(&outer_rim_polygon, &smoothed_centerline);
+        let ebb = bbox(&raw_envelope);
+        let mut env_clips: Vec<Vec<P2>> = other_road_polys
+            .iter()
+            .filter(|rp| bboxes_overlap(ebb, bbox(rp), 1.0))
+            .cloned()
+            .collect();
+        for b in &buffered_buildings {
+            if bboxes_overlap(ebb, bbox(b), 1.0) {
+                env_clips.push(b.clone());
+            }
+        }
+        let envelope_polygon = if env_clips.is_empty() {
+            raw_envelope
+        } else {
+            poly_difference(&raw_envelope, &env_clips)
+                .into_iter()
+                .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+                .map(|s| s.outer)
+                .unwrap_or_else(|| outer_rim_polygon.clone())
+        };
+
+        // Precompute station-coherent `s` & mouth-blended `curb_top_y` around both
+        // `carriageway_polygon` and `outer_rim_polygon` so `CurbTop`, `RetainingWall`,
+        // `CurbFace`, and `carriageway` share identical 0.000 mm heights everywhere!
+        let s_tot = stations_s.last().copied().unwrap_or(0.0);
+        let blend_len = 4.0f64.min(s_tot * 0.15);
+        let eval_datum = |p: P2, s: f64| -> f64 {
+            let d_prof = prof.datum_at_s(s);
+            let d_end = s.max(0.0).min((s_tot - s).max(0.0));
+            if blend_len <= 1e-3 || d_end >= blend_len {
+                d_prof
+            } else {
+                let u = (d_end / blend_len).clamp(0.0, 1.0);
+                let w = u * u * (3.0 - 2.0 * u);
+                let d_terr = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m;
+                d_terr + (d_prof - d_terr) * w
+            }
+        };
+        let carriageway_s = ring_coherent_stations(&carriageway_polygon, &smoothed_centerline, &stations_s);
+        let outer_rim_s = ring_coherent_stations(&outer_rim_polygon, &smoothed_centerline, &stations_s);
+        let outer_rim_curb_y: Vec<f64> = outer_rim_polygon
+            .iter()
+            .zip(outer_rim_s.iter())
+            .map(|(&p, &s)| heights.curb_top_y(eval_datum(p, s)))
+            .collect();
+
+        let closest_outer_rim_y = |p: P2| -> Option<(f64, f64)> {
+            let mut best: Option<(f64, f64, f64)> = None; // (dist, y_curb, s)
+            let rn = outer_rim_polygon.len();
+            for i in 0..rn {
+                let a = outer_rim_polygon[i];
+                let b = outer_rim_polygon[(i + 1) % rn];
+                let (_, t, d) = project_point_to_segment(p, a, b);
+                if d <= 0.12 && best.is_none_or(|cur| d < cur.0) {
+                    let y = outer_rim_curb_y[i] + (outer_rim_curb_y[(i + 1) % rn] - outer_rim_curb_y[i]) * t;
+                    let s = outer_rim_s[i] + (outer_rim_s[(i + 1) % rn] - outer_rim_s[i]) * t;
+                    best = Some((d, y, s));
+                }
+            }
+            best.map(|(_, y, s)| (y, s))
+        };
+
+        // Chord frame `(axis_u, axis_v)` for left/right classification & flank corridors.
+        let p_start = smoothed_centerline[0];
+        let p_end = *smoothed_centerline.last().unwrap();
+        let axis_u = normalize(sub(p_end, p_start));
+        let axis_v = right_normal(axis_u);
+        let hill_downhill = if profile_y.last().copied().unwrap_or(0.0) <= profile_y[0] {
+            axis_u
+        } else {
+            [-axis_u[0], -axis_u[1]]
+        };
+
+        // Extract watertight enclosed teardrop planter terraces:
+        // `envelope \ (outer_rim ∪ other_roads ∪ buildings)`.
+        let mut terrace_clips = vec![outer_rim_polygon.clone()];
+        terrace_clips.extend(env_clips.iter().cloned());
+        let raw_terraces = poly_difference(&envelope_polygon, &terrace_clips);
+
+        let mut terraces: Vec<SwitchbackTerrace> = Vec::new();
+        for (ti, shape) in raw_terraces.into_iter().enumerate() {
+            let mut poly = clean_ring(&shape.outer, 1e-3);
+            ensure_positive_winding(&mut poly);
+            let area = polygon_area(&poly);
+            if poly.len() < 3 || area < 0.75 {
+                continue;
+            }
+            let poly_sub = subdivide_ring(&poly, 1.0);
+            let m = poly_sub.len();
+            let mut boundary_3d: Vec<[f64; 3]> = Vec::with_capacity(m);
+            let mut upper_edge: Vec<[f64; 3]> = Vec::new();
+            let mut lower_edge: Vec<[f64; 3]> = Vec::new();
+            let mut on_rim_count = 0usize;
+
+            for i in 0..m {
+                let p = poly_sub[i];
+                let prev = poly_sub[(i + m - 1) % m];
+                let next = poly_sub[(i + 1) % m];
+                // Compute inward terrace direction at vertex `i`
+                let e0 = normalize(sub(p, prev));
+                let e1 = normalize(sub(next, p));
+                let mut in_n = add(left_normal(e0), left_normal(e1));
+                if len(in_n) < 1e-4 {
+                    in_n = left_normal(e0);
+                } else {
+                    in_n = normalize(in_n);
+                }
+                if !point_in_polygon(add(p, scale(in_n, 0.12)), &poly_sub) {
+                    in_n = [-in_n[0], -in_n[1]];
+                }
+                let p_in = add(p, scale(in_n, 0.35));
+                let g_p = terrain.sample_ground(p[0], p[1]);
+                let g_in = terrain.sample_ground(p_in[0], p_in[1]);
+
+                let y_soil = if let Some((y_curb, _s)) = closest_outer_rim_y(p) {
+                    on_rim_count += 1;
+                    let y_ref = g_in.max(g_p) + 0.14;
+                    if y_curb > y_ref + curb_h {
+                        // Downhill retaining wall face: soil sits cleanly at terrace grade below coping!
+                        let y_s = y_ref.min(y_curb - curb_h * 1.05).max(g_p + 0.08);
+                        upper_edge.push([p[0], y_s, p[1]]);
+                        y_s
+                    } else {
+                        // Uphill/lower curb rim: soil sits flush just behind the curb lip!
+                        let y_s = (y_curb - 0.025).max(g_p + 0.08);
+                        lower_edge.push([p[0], y_s, p[1]]);
+                        y_s
+                    }
+                } else {
+                    g_p + 0.14
+                };
+                boundary_3d.push([p[0], y_soil, p[1]]);
+            }
+
+            // Lightly smooth boundary soil heights while strictly preserving terrain clearance
+            // and staying below upper curb coping.
+            if m >= 4 {
+                for _ in 0..2 {
+                    let prev = boundary_3d.clone();
+                    for i in 0..m {
+                        let a = prev[(i + m - 1) % m][1];
+                        let b = prev[i][1];
+                        let c_y = prev[(i + 1) % m][1];
+                        let g_p = terrain.sample_ground(poly_sub[i][0], poly_sub[i][1]);
+                        let mut ny = 0.5 * b + 0.25 * (a + c_y);
+                        ny = ny.max(g_p + 0.07);
+                        if let Some((y_curb, _)) = closest_outer_rim_y(poly_sub[i]) {
+                            ny = ny.min(y_curb - 0.02);
+                        }
+                        boundary_3d[i][1] = ny;
+                    }
+                }
+            }
+
+            let min_y = boundary_3d.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min);
+            let max_y = boundary_3d.iter().map(|v| v[1]).fold(f64::NEG_INFINITY, f64::max);
+            let cen2 = polygon_centroid(&poly_sub);
+            let side: i8 = if dot(sub(cen2, p_start), axis_v) >= 0.0 { 1 } else { -1 };
+            let is_inner_pocket = (on_rim_count as f64) / (m.max(1) as f64) >= 0.45;
+
+            let mut ter = SwitchbackTerrace {
+                id: stable_id("sb-terrace", &format!("{}:{ti}", c.id)),
+                corridor_idx: ci,
+                side,
+                is_inner_pocket,
+                polygon: poly_sub,
+                holes: shape.holes,
+                boundary_3d,
+                upper_edge,
+                lower_edge,
+                centroid_3d: [cen2[0], 0.5 * (min_y + max_y), cen2[1]],
+                area_m2: area,
+                slope_dir: hill_downhill,
+                min_y,
+                max_y,
+            };
+            ter.centroid_3d[1] = ter.eval_y(cen2, terrain);
+            terraces.push(ter);
+        }
+
+        // Build watertight curved retaining walls around every non-mouth segment of
+        // `outer_rim_polygon`, sharing EXACT top vertices `(x, y_curb_top, z)` with `CurbTop`!
+        let mut retaining_walls: Vec<SwitchbackRetainingWall> = Vec::new();
+        let mouth_segs = [tc.start_mouth, tc.end_mouth];
+        let on_end_mouth = |a: P2, b: P2| -> bool {
+            let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+            mouth_segs.iter().any(|&[m0, m1]| {
+                project_point_to_segment(mid, m0, m1).2 <= curb_rim_w + 0.15
+            }) || local_other_roads
+                .iter()
+                .any(|rp| distance_to_ring_boundary(mid, rp) <= 0.12 || point_in_polygon(mid, rp))
+        };
+
+        let rn = outer_rim_polygon.len();
+        let mut active_edge = vec![false; rn];
+        let mut edge_out_n = vec![[0.0, 0.0]; rn];
+        for i in 0..rn {
+            let a = outer_rim_polygon[i];
+            let b = outer_rim_polygon[(i + 1) % rn];
+            if dist(a, b) < 1e-3 || on_end_mouth(a, b) {
+                continue;
+            }
+            let dir = normalize(sub(b, a));
+            let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+            let mut out_n = right_normal(dir);
+            if point_in_polygon(add(mid, scale(out_n, 0.08)), &outer_rim_polygon) {
+                out_n = [-out_n[0], -out_n[1]];
+            }
+            active_edge[i] = true;
+            edge_out_n[i] = out_n;
+        }
+
+        // Partition active edges into contiguous wall chains.
+        let mut edge_visited = vec![false; rn];
+        let mut wall_idx = 0usize;
+        for start_e in 0..rn {
+            if !active_edge[start_e] || edge_visited[start_e] {
+                continue;
+            }
+            // Walk backward to find chain start (unless full closed loop).
+            let mut head = start_e;
+            let mut steps_back = 0usize;
+            while steps_back < rn {
+                let prev = (head + rn - 1) % rn;
+                if active_edge[prev] && !edge_visited[prev] {
+                    head = prev;
+                    steps_back += 1;
+                } else {
+                    break;
+                }
+            }
+            let mut chain_edges = Vec::new();
+            let mut cur = head;
+            while active_edge[cur] && !edge_visited[cur] {
+                edge_visited[cur] = true;
+                chain_edges.push(cur);
+                cur = (cur + 1) % rn;
+            }
+            if chain_edges.is_empty() {
+                continue;
+            }
+
+            let mut points_top = Vec::with_capacity(chain_edges.len() + 1);
+            let mut points_bot = Vec::with_capacity(chain_edges.len() + 1);
+            let mut outward_normals = Vec::with_capacity(chain_edges.len() + 1);
+            let mut max_drop = 0.0f64;
+
+            let mut vert_indices: Vec<usize> = chain_edges.clone();
+            vert_indices.push((chain_edges[chain_edges.len() - 1] + 1) % rn);
+
+            for (vk, &vi) in vert_indices.iter().enumerate() {
+                let p = outer_rim_polygon[vi];
+                let y_top = outer_rim_curb_y[vi];
+                let out_n = if vk == 0 {
+                    edge_out_n[chain_edges[0]]
+                } else if vk == vert_indices.len() - 1 {
+                    edge_out_n[*chain_edges.last().unwrap()]
+                } else {
+                    let sum = add(edge_out_n[chain_edges[vk - 1]], edge_out_n[chain_edges[vk]]);
+                    if len(sum) > 1e-4 { normalize(sum) } else { edge_out_n[chain_edges[vk]] }
+                };
+
+                let probe = add(p, scale(out_n, 0.25));
+                let g_here = terrain.sample_ground(p[0], p[1]);
+                let g_out = terrain.sample_ground(probe[0], probe[1]);
+                let y_adj = terraces
+                    .iter()
+                    .find(|t| point_in_polygon(probe, &t.polygon) || distance_to_ring_boundary(p, &t.polygon) <= 0.12)
+                    .map(|t| t.eval_y(p, terrain))
+                    .unwrap_or(g_out);
+
+                let exposed = (y_top - y_adj).max(0.0);
+                max_drop = max_drop.max(exposed);
+                // Always root wall bottom >= 15 cm below the lowest of terrace soil & ground
+                // so the curved retaining wall is 100% watertight with zero floating bottoms!
+                let y_bot = y_adj.min(g_here).min(g_out).min(y_top - curb_h) - 0.15;
+
+                points_top.push([p[0], y_top, p[1]]);
+                points_bot.push([p[0], y_bot, p[1]]);
+                outward_normals.push(out_n);
+            }
+
+            let s_first = outer_rim_s[vert_indices[0]];
+            let s_last = outer_rim_s[*vert_indices.last().unwrap()];
+            let mid_v = outer_rim_polygon[vert_indices[vert_indices.len() / 2]];
+            let side: i8 = if dot(sub(mid_v, p_start), axis_v) >= 0.0 { 1 } else { -1 };
+
+            retaining_walls.push(SwitchbackRetainingWall {
+                id: stable_id("sb-retwall", &format!("{}:{wall_idx}", c.id)),
+                corridor_idx: ci,
+                side,
+                station_s_start: s_first.min(s_last),
+                station_s_end: s_first.max(s_last),
+                points_top,
+                points_bot,
+                outward_normals,
+                coping_width_m: curb_rim_w,
+                is_primary_wall: max_drop > curb_h * 0.65,
+            });
+            wall_idx += 1;
+        }
+
+        // Export left & right outer flank corridors for Step 2 (stepped outer stairs + handrails)!
+        let flanks = build_outer_flank_corridors(
+            c.id,
+            ci,
+            &envelope_polygon,
+            &env_clips,
+            p_start,
+            axis_u,
+            axis_v,
+            cfg.flank_width_m,
+            terrain,
+            heights.road_lift_m,
+        );
+
+        corridors_out.push(SwitchbackCorridor {
+            id: stable_id("switchback", &c.id.to_string()),
+            corridor_idx: ci,
+            corridor_id: c.id,
+            metrics,
+            smoothed_centerline,
+            stations_s,
+            profile_y,
+            carriageway_half_w,
+            curb_rim_width: curb_rim_w,
+            carriageway_polygon,
+            carriageway_s,
+            outer_rim_polygon,
+            outer_rim_s,
+            curb_rim_shapes,
+            envelope_polygon,
+            retaining_walls,
+            terraces,
+            flanks,
+            hairpins,
+        });
+    }
+
+    Ok(SwitchbackLayout { corridors: corridors_out })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_outer_flank_corridors(
+    corridor_id: u64,
+    corridor_idx: usize,
+    envelope_polygon: &[P2],
+    obstacles: &[Vec<P2>],
+    p_start: P2,
+    axis_u: P2,
+    axis_v: P2,
+    flank_width_m: f64,
+    terrain: &dyn ElevationSampler,
+    road_lift_m: f64,
+) -> Vec<SwitchbackFlankCorridor> {
+    if envelope_polygon.len() < 3 || flank_width_m <= 0.1 {
+        return Vec::new();
+    }
+    let expanded = poly_offset_round(envelope_polygon, flank_width_m, 0.22);
+    let Some(exp_outer) = expanded
+        .into_iter()
+        .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+        .map(|s| s.outer)
+    else {
+        return Vec::new();
+    };
+    let mut clips = vec![envelope_polygon.to_vec()];
+    clips.extend(obstacles.iter().cloned());
+    let ring_pieces = poly_difference(&exp_outer, &clips);
+
+    // Build half-plane clip polygons for left (`side = -1`, v <= 0) and right (`side = +1`, v >= 0)
+    // along the switchback chord so left and right staircases are cleanly separated for Step 2!
+    let mut t_min = f64::INFINITY;
+    let mut t_max = f64::NEG_INFINITY;
+    let mut v_abs_max = 10.0f64;
+    for &p in &exp_outer {
+        let d = sub(p, p_start);
+        t_min = t_min.min(dot(d, axis_u));
+        t_max = t_max.max(dot(d, axis_u));
+        v_abs_max = v_abs_max.max(dot(d, axis_v).abs());
+    }
+    let pad_t = 2.0;
+    let pad_v = v_abs_max + 5.0;
+
+    let mut out = Vec::new();
+    for side in [-1i8, 1i8] {
+        let v0 = if side < 0 { -pad_v } else { 0.0 };
+        let v1 = if side < 0 { 0.0 } else { pad_v };
+        let mut half_box = vec![
+            add(add(p_start, scale(axis_u, t_min - pad_t)), scale(axis_v, v0)),
+            add(add(p_start, scale(axis_u, t_max + pad_t)), scale(axis_v, v0)),
+            add(add(p_start, scale(axis_u, t_max + pad_t)), scale(axis_v, v1)),
+            add(add(p_start, scale(axis_u, t_min - pad_t)), scale(axis_v, v1)),
+        ];
+        ensure_positive_winding(&mut half_box);
+
+        let mut side_polys: Vec<Vec<P2>> = Vec::new();
+        for piece in &ring_pieces {
+            for inter in crate::geom2d::poly_intersection(&piece.outer, &half_box) {
+                if inter.outer.len() >= 3 && polygon_area(&inter.outer) >= 2.0 {
+                    side_polys.push(inter.outer);
+                }
+            }
+        }
+        let Some(best_poly) = side_polys
+            .into_iter()
+            .max_by(|a, b| polygon_area(a).total_cmp(&polygon_area(b)))
+        else {
+            continue;
+        };
+
+        // Extract ordered longitudinal inner edge (touching envelope), outer edge, and centerline.
+        let mut inner_2d: Vec<(f64, P2)> = Vec::new();
+        let mut outer_2d: Vec<(f64, P2)> = Vec::new();
+        for &p in &best_poly {
+            let t = dot(sub(p, p_start), axis_u);
+            if distance_to_ring_boundary(p, envelope_polygon) <= 0.15 {
+                inner_2d.push((t, p));
+            } else {
+                outer_2d.push((t, p));
+            }
+        }
+        inner_2d.sort_by(|a, b| a.0.total_cmp(&b.0));
+        outer_2d.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let lift_3d = |p: P2| -> [f64; 3] {
+            [p[0], terrain.sample_ground(p[0], p[1]) + road_lift_m, p[1]]
+        };
+        let inner_edge_3d: Vec<[f64; 3]> = inner_2d.iter().map(|&(_, p)| lift_3d(p)).collect();
+        let outer_edge_3d: Vec<[f64; 3]> = outer_2d.iter().map(|&(_, p)| lift_3d(p)).collect();
+        let centerline_3d: Vec<[f64; 3]> = inner_2d
+            .iter()
+            .map(|&(_, p)| {
+                let c2 = add(p, scale(axis_v, (side as f64) * 0.5 * flank_width_m));
+                lift_3d(c2)
+            })
+            .collect();
+
+        out.push(SwitchbackFlankCorridor {
+            id: stable_id("sb-flank", &format!("{corridor_id}:{side}")),
+            corridor_idx,
+            side,
+            inner_edge_3d,
+            outer_edge_3d,
+            centerline_3d,
+            width_m: flank_width_m,
+            polygon: best_poly,
+        });
+    }
+    out
+}

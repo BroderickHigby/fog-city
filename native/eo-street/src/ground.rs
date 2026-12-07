@@ -710,7 +710,7 @@ impl StreetWorld {
     /// decks/tunnels and include live walkable `Layer::Verge` graded aprons so the 2 m
     /// ground-overlay lattice snaps flush to the apron's outer foot with zero overlap.
     fn low_paving_layer(&self, x: f64, z: f64) -> Option<(f64, Layer)> {
-        if !self.o.sidewalk_blend {
+        if !self.o.sidewalk_blend && !self.o.switchback_streets {
             let (p, l) = self
                 .paved_layers(x, z)
                 .into_iter()
@@ -719,7 +719,7 @@ impl StreetWorld {
             return (p - self.street_ground(x, z) < CLEAR_M).then_some((p, l));
         }
         let sg = self.street_ground(x, z);
-        let gap = level_gap_m();
+        let gap = if self.o.sidewalk_blend { level_gap_m() } else { CLEAR_M };
         let mut paved: Option<(f64, Layer)> = None;
         let mut verge: Option<f64> = None;
         for (p, l) in self.paved_layers(x, z) {
@@ -727,7 +727,8 @@ impl StreetWorld {
                 continue;
             }
             if l == Layer::Verge {
-                // Keep live walkable graded aprons; ignore deeply tucked verges.
+                // Keep live walkable graded aprons and elevated switchback teardrop terraces;
+                // ignore deeply tucked verge skirts.
                 if p >= sg - self.o.curb_face_height {
                     verge = Some(verge.map_or(p, |cur| cur.max(p)));
                 }

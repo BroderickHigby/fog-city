@@ -1,0 +1,297 @@
+//! End-to-end integration tests for `--switchback-streets` (`EO_SWITCHBACK_STREETS=1|0`)
+//! through `eo-street::StreetWorld` on live San Francisco data (`street-city.json.gz`,
+//! real DEM, real building footprints, `--real-paving`, and `--sidewalk-blend`):
+//! 1. Detects BOTH Lombard St (`(-1, -21)` & `(0, -21)`) and Vermont St (`(10, 16)` & `(10, 17)`)
+//!    purely geometrically from segmented `street-city.json.gz` with ZERO street-name/coord hacks.
+//! 2. Rejects normal gently winding SF hills (Corbett Ave / Twin Peaks).
+//! 3. Preserves curved retaining walls under `--sidewalk-blend`, stamps `TERRACE_GROUND_MARK`
+//!    for 4K CC0 PBR turf on teardrop terraces, preserves Lombard brick + Vermont concrete under
+//!    `--real-paving`, and passes `validate_world().is_zero_error()` on all switchback tiles.
+//! 4. Toggle OFF (`switchback_streets = false`, the default) preserves exact previous output.
+
+use eo_data::{City, DataPaths, ElevationGrid};
+use eo_street::streetscape_adapter::TERRACE_GROUND_MARK;
+use eo_street::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain};
+use eo_streetscape::paving_material::{PavingMaterial, unpack_material_id};
+use eo_streetscape::validate::validate_world;
+use eo_streetscape::SurfaceKind;
+use std::sync::Arc;
+
+#[test]
+fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+    let rings: Vec<Vec<[f64; 2]>> = city
+        .buildings
+        .iter()
+        .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+        .collect();
+    // Verify default opt-in is strictly OFF.
+    let base_opts = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
+    assert!(!base_opts.switchback_streets, "switchback_streets must default to false");
+    assert!(
+        !base_opts.structures_tag().contains("switchback-streets"),
+        "structures_tag must not include switchback tag when off"
+    );
+
+    let mut o_off = StreetOptions::parse(eo_street::options::OPTIONS_JSON).unwrap();
+    o_off.streetscape = true;
+    o_off.sidewalk_blend = true;
+    o_off.driveway_cuts = true;
+    o_off.real_paving = true;
+    o_off.switchback_streets = false;
+
+    let mut o_on = o_off.clone();
+    o_on.switchback_streets = true;
+    assert!(
+        o_on.structures_tag().contains("switchback-streets-v1"),
+        "structures_tag must bump when switchback_streets is on: {}",
+        o_on.structures_tag()
+    );
+
+    let lift = o_on.open_ground_lift;
+    let w_on = StreetWorld::build(
+        o_on,
+        StreetCity::load().unwrap(),
+        Terrain { grid: elev.clone(), carpet_lift: lift },
+        BuildingIndex::new(rings.clone()),
+    );
+
+    // 1. Lombard St: tiles (-1, -21) and (0, -21) straddling x = 0.0!
+    for key in [(-1, -21), (0, -21)] {
+        let sw = w_on
+            .streetscape_tile(key)
+            .unwrap_or_else(|| panic!("expected StreetscapeWorld on Lombard tile {key:?}"));
+        let val = validate_world(&sw);
+        assert!(
+            val.is_zero_error(),
+            "Lombard tile {key:?} must pass zero-error validation, got {:?}",
+            val.defects
+        );
+        assert_eq!(
+            sw.switchbacks.corridors.len(),
+            1,
+            "expected exactly 1 detected switchback on Lombard tile {key:?}, got {}",
+            sw.switchbacks.corridors.len()
+        );
+        let sb = &sw.switchbacks.corridors[0];
+        println!(
+            "Lombard tile {:?}: hairpins={}, terraces={} (area={:.1}m2), walls={} (primary={}), flanks={}, width={:.2}m",
+            key,
+            sb.hairpins.len(),
+            sb.terraces.len(),
+            sb.terraces.iter().map(|t| t.area_m2).sum::<f64>(),
+            sb.retaining_walls.len(),
+            sb.retaining_walls.iter().filter(|w| w.is_primary_wall).count(),
+            sb.flanks.len(),
+            sb.carriageway_half_w * 2.0,
+        );
+        assert!(sb.terraces.len() >= 3, "Lombard tile {key:?} needs >= 3 teardrop terraces");
+        assert!(
+            sb.retaining_walls.iter().any(|w| w.is_primary_wall),
+            "Lombard tile {key:?} needs primary curved retaining walls"
+        );
+
+        let drawn = w_on.drawn_mesh(key);
+        let mut brick_tris = 0usize;
+        let mut rw_tris = 0usize;
+        let mut grass_marked_tris = 0usize;
+        let mut curb_top_tris = 0usize;
+        let mut sb_ramps = 0usize;
+        let mut sb_markings = 0usize;
+        let surviving_service_in_sb = sw
+            .network
+            .corridors
+            .iter()
+            .filter(|c| {
+                c.highway == "service"
+                    && c.points.iter().any(|&p| {
+                        eo_streetscape::geom2d::point_in_polygon(p, &sb.envelope_polygon)
+                            || eo_streetscape::geom2d::distance_to_ring_boundary(p, &sb.envelope_polygon) <= 1.5
+                    })
+            })
+            .count();
+        assert_eq!(
+            surviving_service_in_sb, 0,
+            "Lombard tile {key:?} must strip all short crossing highway=service driveway spurs, found {surviving_service_in_sb}"
+        );
+        for t in 0..drawn.triangles() {
+            let i0 = drawn.indices[3 * t] as usize;
+            let p0 = drawn.positions[i0];
+            let p1 = drawn.positions[drawn.indices[3 * t + 1] as usize];
+            let p2 = drawn.positions[drawn.indices[3 * t + 2] as usize];
+            let mid = [
+                (p0[0] + p1[0] + p2[0]) as f64 / 3.0,
+                (p0[2] + p1[2] + p2[2]) as f64 / 3.0,
+            ];
+            let in_env = eo_streetscape::geom2d::point_in_polygon(mid, &sb.envelope_polygon);
+            if !sb.envelope_polygon.is_empty()
+                && !in_env
+                && eo_streetscape::geom2d::distance_to_ring_boundary(mid, &sb.envelope_polygon) > 2.0
+            {
+                continue;
+            }
+            if drawn.layers[t] == Layer::Ramp {
+                sb_ramps += 1;
+            }
+            if drawn.layers[t] == Layer::Marking && in_env {
+                sb_markings += 1;
+            }
+            if drawn.layers[t] == Layer::CurbTop {
+                curb_top_tris += 1;
+            }
+            if i0 < drawn.semantics.len() {
+                let sem = drawn.semantics[i0];
+                if sem.surface_kind == SurfaceKind::Asphalt as u8 {
+                    if let Some((PavingMaterial::BrickHerringbone | PavingMaterial::BrickRunningBond, _)) =
+                        unpack_material_id(sem.material_id)
+                    {
+                        brick_tris += 1;
+                    }
+                } else if sem.surface_kind == SurfaceKind::RetainingWall as u8 {
+                    rw_tris += 1;
+                } else if sem.surface_kind == SurfaceKind::Grass as u8
+                    && (drawn.colors[i0] >> 24) == TERRACE_GROUND_MARK
+                {
+                    grass_marked_tris += 1;
+                }
+            }
+        }
+        assert!(brick_tris >= 20, "Lombard tile {key:?} must preserve brick roadway paving, got {brick_tris}");
+        assert!(rw_tris >= 20, "Lombard tile {key:?} must preserve curved retaining walls under --sidewalk-blend, got {rw_tris}");
+        assert!(grass_marked_tris >= 20, "Lombard tile {key:?} must emit TERRACE_GROUND_MARK turf terraces, got {grass_marked_tris}");
+        assert!(curb_top_tris >= 20, "Lombard tile {key:?} must emit concentric CurbTop rim, got {curb_top_tris}");
+        assert_eq!(sb_ramps, 0, "Lombard tile {key:?} must have 0 mid-switchback CurbRamps");
+        assert_eq!(sb_markings, 0, "Lombard tile {key:?} must have 0 double-yellow/crosswalk markings inside switchback envelope");
+    }
+
+    // 2. Vermont St: tiles (10, 16) and (10, 17) straddling z = 2176.0!
+    for key in [(10, 16), (10, 17)] {
+        let sw = w_on
+            .streetscape_tile(key)
+            .unwrap_or_else(|| panic!("expected StreetscapeWorld on Vermont tile {key:?}"));
+        let val = validate_world(&sw);
+        assert!(
+            val.is_zero_error(),
+            "Vermont tile {key:?} must pass zero-error validation, got {:?}",
+            val.defects
+        );
+        assert_eq!(
+            sw.switchbacks.corridors.len(),
+            1,
+            "expected exactly 1 detected switchback on Vermont tile {key:?}, got {}",
+            sw.switchbacks.corridors.len()
+        );
+        let sb = &sw.switchbacks.corridors[0];
+        println!(
+            "Vermont tile {:?}: hairpins={}, terraces={} (area={:.1}m2), walls={} (primary={}), flanks={}, width={:.2}m",
+            key,
+            sb.hairpins.len(),
+            sb.terraces.len(),
+            sb.terraces.iter().map(|t| t.area_m2).sum::<f64>(),
+            sb.retaining_walls.len(),
+            sb.retaining_walls.iter().filter(|w| w.is_primary_wall).count(),
+            sb.flanks.len(),
+            sb.carriageway_half_w * 2.0,
+        );
+        assert!(sb.terraces.len() >= 3, "Vermont tile {key:?} needs >= 3 teardrop terraces");
+        let drawn = w_on.drawn_mesh(key);
+        let mut concrete_tris = 0usize;
+        let mut rw_tris = 0usize;
+        let mut grass_marked_tris = 0usize;
+        for t in 0..drawn.triangles() {
+            let i0 = drawn.indices[3 * t] as usize;
+            let p0 = drawn.positions[i0];
+            let p1 = drawn.positions[drawn.indices[3 * t + 1] as usize];
+            let p2 = drawn.positions[drawn.indices[3 * t + 2] as usize];
+            let mid = [
+                (p0[0] + p1[0] + p2[0]) as f64 / 3.0,
+                (p0[2] + p1[2] + p2[2]) as f64 / 3.0,
+            ];
+            if !eo_streetscape::geom2d::point_in_polygon(mid, &sb.envelope_polygon)
+                && eo_streetscape::geom2d::distance_to_ring_boundary(mid, &sb.envelope_polygon) > 2.0
+            {
+                continue;
+            }
+            if i0 < drawn.semantics.len() {
+                let sem = drawn.semantics[i0];
+                if sem.surface_kind == SurfaceKind::Asphalt as u8 {
+                    if let Some((PavingMaterial::ConcreteBroom, _)) = unpack_material_id(sem.material_id) {
+                        concrete_tris += 1;
+                    }
+                } else if sem.surface_kind == SurfaceKind::RetainingWall as u8 {
+                    rw_tris += 1;
+                } else if sem.surface_kind == SurfaceKind::Grass as u8
+                    && (drawn.colors[i0] >> 24) == TERRACE_GROUND_MARK
+                {
+                    grass_marked_tris += 1;
+                }
+            }
+        }
+        assert!(concrete_tris >= 20, "Vermont tile {key:?} must render poured concrete roadway, got {concrete_tris}");
+        assert!(rw_tris >= 20, "Vermont tile {key:?} must preserve curved retaining walls, got {rw_tris}");
+        assert!(grass_marked_tris >= 20, "Vermont tile {key:?} must emit TERRACE_GROUND_MARK turf terraces, got {grass_marked_tris}");
+    }
+
+    // 3. Cross-tile seam weld on Lombard St across x = 0.0 (`(-1, -21)` vs `(0, -21)`):
+    let lm = w_on.drawn_mesh((-1, -21));
+    let rm = w_on.drawn_mesh((0, -21));
+    let seam_pts = |m: &eo_street::TileMesh| -> Vec<[f32; 3]> {
+        m.positions
+            .iter()
+            .enumerate()
+            .filter(|&(vi, p)| {
+                p[0].abs() < 0.02
+                    && p[2] > -2695.0
+                    && p[2] < -2655.0
+                    && vi < m.semantics.len()
+                    && m.semantics[vi].surface_kind == SurfaceKind::Asphalt as u8
+            })
+            .map(|(_, &p)| p)
+            .collect()
+    };
+    let lp = seam_pts(&lm);
+    let rp = seam_pts(&rm);
+    assert!(!lp.is_empty() && !rp.is_empty(), "expected Lombard roadway vertices on x=0 tile seam");
+    let mut max_seam_dy = 0.0f32;
+    for a in &lp {
+        let best_dy = rp
+            .iter()
+            .filter(|b| (a[2] - b[2]).abs() < 0.08)
+            .map(|b| (a[1] - b[1]).abs())
+            .fold(f32::INFINITY, f32::min);
+        if best_dy.is_finite() {
+            max_seam_dy = max_seam_dy.max(best_dy);
+        }
+    }
+    println!("Lombard x=0.0 cross-tile roadway max_seam_dy = {:.4} m ({} left / {} right seam verts)", max_seam_dy, lp.len(), rp.len());
+    assert!(
+        max_seam_dy <= 0.015,
+        "Lombard St x=0.0 tile seam step {max_seam_dy:.4} m exceeds 1.5 cm"
+    );
+
+    // 4. Negative control: Twin Peaks / Corbett Ave winding hillside tile must detect 0 switchbacks.
+    let tp_key = eo_street::tile_key(-2350.0, 2250.0);
+    if let Some(tp_sw) = w_on.streetscape_tile(tp_key) {
+        assert!(
+            tp_sw.switchbacks.is_empty(),
+            "Twin Peaks winding hillside tile {tp_key:?} must NOT trigger switchback detector"
+        );
+    }
+
+    // 5. Kill switch OFF (`switchback_streets = false`) preserves exact previous state (0 switchbacks, 0 terrace marks).
+    let w_off = StreetWorld::build(
+        o_off,
+        StreetCity::load().unwrap(),
+        Terrain { grid: elev, carpet_lift: lift },
+        BuildingIndex::new(rings),
+    );
+    let sw_off = w_off.streetscape_tile((0, -21)).unwrap();
+    assert!(sw_off.switchbacks.is_empty(), "switchback_streets=false must produce empty switchbacks");
+    let drawn_off = w_off.drawn_mesh((0, -21));
+    assert!(
+        drawn_off.colors.iter().all(|&c| (c >> 24) != TERRACE_GROUND_MARK),
+        "switchback_streets=false must emit 0 TERRACE_GROUND_MARK vertices"
+    );
+}
