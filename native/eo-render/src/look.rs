@@ -6070,6 +6070,7 @@ impl LookGpu {
             let cli_no_dof = *CLI_NO_DOF.get_or_init(|| std::env::args().any(|a| a == "--no-dof"));
             let allow_legacy_dof = !cli_no_dof && !sky_o.dof && !self.compiled.dof;
             let lift_car_w = crate::lift_car::eye_weight(cam.eye).0;
+            let station_indoor = if self.options.station_patina { self.sky.station_weight(cam.eye) as f32 } else { 0.0 };
             // (`--npc-hero`) the portrait focus: a caller's lock, else the nearest hero's eyes.
             if shader_features().portrait_dof {
                 c.set_portrait_dof(self.portrait_dof_override.lock().unwrap().or(*self.portrait_dof_auto.lock().unwrap()));
@@ -6086,6 +6087,7 @@ impl LookGpu {
                 allow_legacy_dof,
                 lift_car_w,
                 garage_indoor,
+                station_indoor,
             );
         }
         let mut planes = [[0f32; 4]; 18];

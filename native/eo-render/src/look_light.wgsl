@@ -1273,9 +1273,12 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         iv_base = select(max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)), iv.ambient_floor.w, iv.ambient_floor.w > 0.0);
         var iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
         if (SF_STATION_PATINA && world.y < 1.8) {
-            // Strip flat room-filling ambient wash: keep unlit recesses in genuine cool-slate shadow
-            // while directional fixtures and real street openings sculpt the space.
-            iv_floor_col = iv_floor_col * vec3<f32>(0.88, 0.95, 1.08) * 0.52;
+            // Strip flat room-filling ambient wash: warm-neutral stone shadow bounce on concourse
+            // (`world.y >= -3.8`, preserving rich Carnelian granite shadow warmth per `corridor.jpg`)
+            // vs cool subterranean slate shadow depth on deep Muni & BART platforms (`world.y < -3.8`).
+            let is_conc_lvl = world.y >= -3.8;
+            let sh_tint = select(vec3<f32>(0.84, 0.94, 1.12) * 0.52, vec3<f32>(1.06, 0.98, 0.89) * 0.64, is_conc_lvl);
+            iv_floor_col = iv_floor_col * sh_tint;
         }
         if (iv_has_deck_sky) {
             // Landmark deck stairwell inside a sky-sealed station volume (Embarcadero street wells):
@@ -1547,11 +1550,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     var spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
 // sf:INTERIOR_VOLUMES+
-    if (SF_STATION_PATINA && iv.seal_sky > 0.05 && !glass && ng.y > 0.70 && rough <= 0.34 && world.y < 1.8) {
-        // Complement deeply occluded damp recessed ground & worn foot-polished marble with crisp
-        // real-time grazing reflections (SSR + RT reflections + parallax probes) off wet/burnished stone.
-        let damp_refl_keep = 1.0 - smoothstep(0.14, 0.34, rough);
-        spec_occ = mix(spec_occ, max(spec_occ, 0.62 + 0.38 * ao_vis), damp_refl_keep * 0.72);
+    if (SF_STATION_PATINA && iv.seal_sky > 0.05 && !glass && ng.y > 0.70 && rough <= 0.42 && world.y < 1.8) {
+        // Complement deeply occluded damp recessed ground & honed/burnished granite and marble with
+        // crisp real-time grazing reflections (SSR + RT reflections + parallax probes) off the floor.
+        let damp_refl_keep = 1.0 - smoothstep(0.16, 0.42, rough);
+        spec_occ = mix(spec_occ, max(spec_occ, 0.65 + 0.35 * ao_vis), damp_refl_keep * 0.76);
     }
 // sf:end
 // sf:UNIFIED_REFLECT+

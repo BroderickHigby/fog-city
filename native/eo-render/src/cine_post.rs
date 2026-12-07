@@ -139,7 +139,8 @@ pub struct CineUniform {
     /// (`--auto-exposure-v2`) x tunnel-bore awareness (`0..1`, expands daytime stop-down
     /// headroom looking out sunlit tunnel mouths), y `auto_exposure_v2` enabled (`1/0`);
     /// z (`--air-lens`) the highlights' push knee (EV over grey; read only behind `SF_AIR_LENS`,
-    /// `air_lens_terms`); w reserved. Zero without the features.
+    /// `air_lens_terms`); w (`--station-patina`) underground station adaptation weight (`0..1`,
+    /// `0.0` outdoors and with `--no-station-patina`). Zero without the features.
     pub cam9: [f32; 4],
 }
 
@@ -160,6 +161,28 @@ pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = -0.22;
 /// (`--garage-enclosure`) daytime indoor histogram metering window balancing dark shaded bays and
 /// luminous open perimeter edges. INFERRED.
 pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.28, 0.85];
+/// (`--station-patina`) underground transit station camera-meter & tone calibration matched to
+/// real Embarcadero concourse architectural photography (`corridor.jpg`): preserves mixed warm
+/// Carnelian granite (`3400K`) vs cool-white marble hall (`4700K`) lighting instead of outdoor
+/// high-sun AWB warm-cancellation (`CAM_WB_HIGH_SUN_DEGREE = 1.0`), keeps rich deep architectural
+/// shadow density (`p1 ~ 11`, no lifted grey veil), and expands highlight latitude (`3.45 EV`) so
+/// backlit egg-crate ceilings and white marble roll off smoothly to creamy photographic highlights.
+pub const CAM_STATION_INDOOR_COMP_EV: f64 = 0.36;
+pub const CAM_STATION_INDOOR_LIFT_EV: f64 = 2.8;
+pub const CAM_STATION_INDOOR_CUT_EV: f64 = 1.2;
+pub const CAM_STATION_INDOOR_WINDOW: [f64; 2] = [0.24, 0.88];
+pub const CAM_STATION_INDOOR_SHADOW_CONTRAST: f64 = 0.94;
+pub const CAM_STATION_INDOOR_HIGHLIGHT_CONTRAST: f64 = 0.62;
+pub const CAM_STATION_INDOOR_SHADOW_ROOM_EV: f64 = 5.2;
+pub const CAM_STATION_INDOOR_HIGHLIGHT_ROOM_EV: f64 = 3.55;
+pub const CAM_STATION_INDOOR_DETAIL: f64 = 1.34;
+pub const CAM_STATION_INDOOR_KNEE_EV: f64 = 1.5;
+pub const CAM_STATION_INDOOR_SHADE_SAT: f64 = 0.96;
+pub const CAM_STATION_INDOOR_WB_WARM: f64 = 0.14;
+pub const CAM_STATION_INDOOR_WB_COOL: f64 = 0.12;
+pub const CAM_STATION_INDOOR_WB_TINT: f64 = 0.18;
+pub const CAM_STATION_INDOOR_CHROMA: f64 = 1.16;
+pub const CAM_STATION_INDOOR_TOE: f64 = 0.82;
 
 /// (`--auto-exposure-v2`) tunnel-bore awareness factor (`0.0` outside a tunnel,
 /// smoothly rising to `1.0` over `structures::BORE_ADAPT_M` inside a bore) for `cine.cam9.x`.
@@ -252,6 +275,64 @@ impl CineUniform {
         self.cam1[1] = (w1 + (CAM_GARAGE_INDOOR_WINDOW[1] - w1) * t) as f32;
         self.cam8[2] *= 1.0 - w;
         self.cam8[3] *= 1.0 - w;
+    }
+
+    /// (`--station-patina`) Adapt the camera meter, white balance, and local exposure for an eye
+    /// descending into an artificially lit underground transit station (`station_w` in `0.0..=1.0`,
+    /// `0.0` outdoors or when `--no-station-patina` is active):
+    /// - replaces outdoor high-sun grey-world warm-cancellation (`cam6.x = 1.0`) with restrained
+    ///   architectural mixed-CCT adaptation so warm Carnelian granite corridors and cool-white
+    ///   marble concourse halls keep their real warm-vs-cool contrast;
+    /// - releases outdoor `--sunlit-meter` (`cam8.z`), `--shade-balance` (`cam8.w`), veiling floor
+    ///   (`cam5.x`), and shadow desaturation (`cam5.z`) so beam/column shadows hold deep warm-umber
+    ///   richness rather than flat lifted grey;
+    /// - widens shadow & highlight room and sets photographic indoor key (`+0.32 EV`) for natural
+    ///   midtone luminance and smooth highlight roll-off on backlit louver ceilings and marble.
+    /// Exact bit-for-bit no-op when `station_w <= 0.0`.
+    pub fn apply_station_indoor(&mut self, station_w: f32) {
+        let w = station_w.clamp(0.0, 1.0);
+        if w <= 0.0 {
+            return;
+        }
+        let wf = w as f64;
+        let lerp = |a: f32, b: f64| (a as f64 + (b - a as f64) * wf) as f32;
+        self.cam0[0] = lerp(self.cam0[0], CAM_STATION_INDOOR_SHADOW_CONTRAST);
+        self.cam0[1] = lerp(self.cam0[1], CAM_STATION_INDOOR_HIGHLIGHT_CONTRAST);
+        self.cam0[2] = lerp(self.cam0[2], CAM_STATION_INDOOR_LIFT_EV);
+        self.cam1[0] = lerp(self.cam1[0], CAM_STATION_INDOOR_WINDOW[0]);
+        self.cam1[1] = lerp(self.cam1[1], CAM_STATION_INDOOR_WINDOW[1]);
+        self.cam1[2] = lerp(self.cam1[2], CAM_STATION_INDOOR_COMP_EV);
+        self.cam1[3] = lerp(self.cam1[3], CAM_STATION_INDOOR_CUT_EV);
+        self.cam3[0] = lerp(self.cam3[0], CAM_STATION_INDOOR_SHADOW_ROOM_EV);
+        self.cam3[1] = lerp(self.cam3[1], CAM_STATION_INDOOR_HIGHLIGHT_ROOM_EV);
+        self.cam3[2] = lerp(self.cam3[2], CAM_STATION_INDOOR_DETAIL);
+        self.cam3[3] = lerp(self.cam3[3], CAM_STATION_INDOOR_KNEE_EV);
+        // Zero veiling glare floor & preserve shadowed stone chroma underground.
+        self.cam5[0] *= 1.0 - w;
+        if self.cam5[2] > 0.0 {
+            self.cam5[2] = lerp(self.cam5[2], CAM_STATION_INDOOR_SHADE_SAT);
+        }
+        // Preserve mixed warm/cool station lighting (stop midday high-sun AWB from greying warm granite).
+        if self.cam6[3] > 0.0 {
+            self.cam6[0] = lerp(self.cam6[0], CAM_STATION_INDOOR_WB_WARM);
+            self.cam6[1] = lerp(self.cam6[1], CAM_STATION_INDOOR_WB_COOL);
+            self.cam6[2] = lerp(self.cam6[2], CAM_STATION_INDOOR_WB_TINT);
+        }
+        if self.cam7[3] > 0.0 {
+            self.cam7[0] = lerp(self.cam7[0], 1.0);
+            self.cam7[1] = lerp(self.cam7[1], 1.0);
+            self.cam7[2] = lerp(self.cam7[2], 1.0);
+            self.cam7[3] = lerp(self.cam7[3], CAM_STATION_INDOOR_CHROMA);
+        }
+        // Constant 24/7 architectural print toe underground + release outdoor sunlit-hold & sky-shade balance.
+        if self.cam8[0] > 0.0 {
+            let lo = self.cam8[0] as f64 + (CAM_STATION_INDOOR_TOE - self.cam8[0] as f64) * wf;
+            self.cam8[0] = lo as f32;
+            self.cam8[1] = toe_offset_at(lo) as f32;
+        }
+        self.cam8[2] *= 1.0 - w;
+        self.cam8[3] *= 1.0 - w;
+        self.cam9[3] = w;
     }
 
     /// (`--cine-camera`) as `with_camera` for the later features `bits` (`CAM_BIT_*`).
@@ -2191,13 +2272,15 @@ impl CineGpu {
     }
 
     pub(crate) fn write(&self, queue: &wgpu::Queue, photo: Option<&crate::photo::PhotoUniform>, sun_alt_deg: f64, hour: f64, overcast: f64, camera: bool) -> bool {
-        self.write_with_options(queue, photo, sun_alt_deg, hour, overcast, camera, None, false, true, 0.0, 0.0)
+        self.write_with_options(queue, photo, sun_alt_deg, hour, overcast, camera, None, false, true, 0.0, 0.0, 0.0)
     }
 
     /// As `write`, with Pillar 5 `--auto-exposure-v2`, tunnel-bore awareness (`bore_depth_m`),
     /// legacy single-pass DoF bypass (`allow_legacy_dof = false` when `--dof` or `--no-dof`),
     /// lift-car indoor adaptation weight (`lift_car_w`, `0.0` outside finished lift cars),
-    /// and covered-garage indoor exposure share (`garage_indoor` in `0.0..=1.0`).
+    /// covered-garage indoor exposure share (`garage_indoor` in `0.0..=1.0`), and underground
+    /// station architectural exposure/WB adaptation (`station_indoor` in `0.0..=1.0`, `0.0`
+    /// outdoors or when `--no-station-patina` is set).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_with_options(
         &self,
@@ -2212,6 +2295,7 @@ impl CineGpu {
         allow_legacy_dof: bool,
         lift_car_w: f64,
         garage_indoor: f32,
+        station_indoor: f32,
     ) -> bool {
         let camera = camera && self.camera.is_some();
         let w = grade::key_weights(sun_alt_deg, hour, overcast);
@@ -2233,6 +2317,9 @@ impl CineGpu {
         }
         if camera && crate::look::shader_features().air_lens {
             air_lens_terms(&mut u, sun_alt_deg);
+        }
+        if camera && station_indoor > 0.0 {
+            u.apply_station_indoor(station_indoor);
         }
         // (`--npc-hero`) the portrait focus in the bloom's spare words (look_cine_camera.wgsl `cam_coc`).
         if camera && crate::look::shader_features().portrait_dof {
@@ -3236,5 +3323,26 @@ mod tests {
         assert!((inside_night.cam1[0] - base_night.cam1[0]).abs() < 1e-6, "night window lo unchanged");
         assert!((inside_night.cam1[1] - base_night.cam1[1]).abs() < 1e-6, "night window hi unchanged");
         assert!((inside_night.cam1[2] - base_night.cam1[2]).abs() < 1e-6, "night comp unchanged");
+    }
+
+    #[test]
+    fn station_indoor_tone_preserves_mixed_cct_and_is_noop_outdoors() {
+        let mut base = CineUniform::with_camera_v2(52.0, CAM_BITS_ALL, true, None, false);
+        base.cam7 = [1.03, 1.0, 0.94, 1.15];
+        let mut out = base;
+        out.apply_station_indoor(0.0);
+        assert_eq!(bytemuck::bytes_of(&out), bytemuck::bytes_of(&base), "0.0 must be bit-identical");
+
+        let mut inside = base;
+        inside.apply_station_indoor(1.0);
+        assert!((inside.cam6[0] as f64 - CAM_STATION_INDOOR_WB_WARM).abs() < 1e-5, "warm AWB damped: {}", inside.cam6[0]);
+        assert!((inside.cam6[1] as f64 - CAM_STATION_INDOOR_WB_COOL).abs() < 1e-5, "cool AWB damped: {}", inside.cam6[1]);
+        assert!((inside.cam5[2] as f64 - CAM_STATION_INDOOR_SHADE_SAT).abs() < 1e-5, "shadow chroma preserved: {}", inside.cam5[2]);
+        assert_eq!(inside.cam5[0], 0.0, "veiling floor zeroed for crisp deep blacks");
+        assert_eq!(inside.cam8[2], 0.0, "outdoor sunlit-meter released underground");
+        assert_eq!(inside.cam8[3], 0.0, "outdoor shade-balance released underground");
+        assert!((inside.cam3[1] as f64 - CAM_STATION_INDOOR_HIGHLIGHT_ROOM_EV).abs() < 1e-4, "highlight room expanded: {}", inside.cam3[1]);
+        assert!((inside.cam9[3] - 1.0).abs() < 1e-6, "station_w carried in cam9.w");
+        assert_eq!(inside.cam7[0], 1.0, "outdoor hour WB neutralized underground");
     }
 }

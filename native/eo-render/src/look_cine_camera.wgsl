@@ -522,10 +522,14 @@ fn cam_grain_4k(pos: vec2<f32>, dims: vec2<f32>, seed: u32) -> f32 {
     return (g0 + g1) * inverseSqrt(max((s0 + s1) * (1.0 / 3.0), 1e-4));
 }
 
-/// Authentic 35mm cinema print-stock shadow tone & highlight rolloff in exposed linear space:
-/// sculpts rich deep shadow print density with subtle cool organic slate-cyan shadow tone
-/// (-4.8 .. -0.5 EV, rolling cleanly into true black) balanced against warm creamy highlight
-/// rolloff (> +0.9 EV, protected off clear blue skies) without altering middle grey (0.18).
+/// Authentic 35mm photographic film tone mapping & print-stock finish in exposed linear space
+/// (`SF_CINEMATIC_SHADERS`, anchored at 0.18 middle grey):
+/// - Film S-curve toe density (-5.5..-0.35 EV) with warm-preserving shadow tone (keeps warm
+///   Carnelian granite/wood/brick shadows rich umber while keeping neutral/cool shadows crisp slate);
+/// - Clean photographic midtone contrast & subtle Oklab dye vitality (-1.5..+1.5 EV);
+/// - Silky AgX-inspired highlight shoulder compression above +1.65 EV (stronger inside artificially
+///   lit transit stations via `cine.cam9.w`) so bright fluorescent ceiling louvers, backlit signs,
+///   and floor specular glints roll off smoothly to creamy white instead of harsh digital clipping.
 fn cam_filmic_finish(x0: vec3<f32>) -> vec3<f32> {
     let x = max(x0, vec3<f32>(0.0));
     let y = dot(x, CAM_LW);
@@ -533,16 +537,39 @@ fn cam_filmic_finish(x0: vec3<f32>) -> vec3<f32> {
         return x;
     }
     let ev = log2(y / 0.18);
-    // Authentic 35mm print shadow toe density & subtle cool-slate film shadow tone (-5.0 .. -0.4 EV).
-    let shadow_band = smoothstep(-5.2, -2.5, ev) * (1.0 - smoothstep(-1.4, -0.25, ev));
-    let y_sculpt = 1.0 - 0.105 * shadow_band;
-    let shadow_tone = mix(vec3<f32>(1.0), vec3<f32>(0.925, 0.985, 1.075), shadow_band * 0.72);
-    // Warm creamy golden highlight shoulder (> +0.95 EV) kept strictly off cobalt blue skies.
+    let st_w = clamp(cine.cam9.w, 0.0, 1.0);
+    // 1) Photographic film S-curve luminance shaping (exact identity at middle grey `ev = 0`):
+    //    - Deep shadow toe density (-5.5 .. -0.35 EV) without crushing black texture
+    //    - Subtle midtone contrast punch (-1.5 .. +1.5 EV)
+    //    - Smooth rational highlight shoulder above +1.65 EV preventing hard 250+ lamp plateaus
+    let toe_w = smoothstep(-5.8, -2.9, ev) * (1.0 - smoothstep(-1.35, -0.25, ev));
+    let mid_w = 1.0 - smoothstep(0.95, 2.55, abs(ev));
+    let sh_knee = mix(1.85, 1.55, st_w);
+    let sh_k = mix(0.12, 0.28, st_w);
+    let d_hi = max(ev - sh_knee, 0.0);
+    let ev_hi = d_hi / (1.0 + sh_k * d_hi) - d_hi;
+    let ev_out = ev - (0.16 + 0.16 * st_w) * toe_w + (0.055 + 0.045 * st_w) * ev * mid_w + ev_hi;
+    let y_scale = exp2(ev_out - ev);
+    // 2) Warm-preserving shadow tone: preserve natural deep umber on warm stone/granite/wood
+    //    shadows (`x.r > x.b`), while giving neutral/cool shadows a subtle crisp 35mm slate depth.
+    let shadow_band = smoothstep(-5.2, -2.4, ev) * (1.0 - smoothstep(-1.4, -0.25, ev));
+    let warm_surf = smoothstep(0.03, 0.24, (x.r - x.b) / max(y, 1e-4));
+    let cool_sh = vec3<f32>(0.965, 0.994, 1.042);
+    let warm_sh = vec3<f32>(1.018, 0.996, 0.972);
+    let shadow_tone = mix(vec3<f32>(1.0), mix(cool_sh, warm_sh, warm_surf), shadow_band * mix(0.62, 0.72, st_w));
+    // 3) Creamy photographic highlight shoulder tint (> +1.1 EV), kept strictly off blue skies
+    //    and cool-white daylight marble/aluminum louvers so warm/cool separation stays authentic.
     let blue_excess = (x.b - 0.5 * (x.r + x.g)) / max(y, 1e-4);
-    let not_sky = 1.0 - smoothstep(0.02, 0.16, blue_excess);
-    let hi_w = smoothstep(0.95, 3.0, ev) * not_sky;
-    let warm_tint = mix(vec3<f32>(1.0), vec3<f32>(1.045, 1.008, 0.940), hi_w);
-    return x * (shadow_tone * warm_tint * y_sculpt);
+    let not_sky = 1.0 - smoothstep(0.015, 0.14, blue_excess);
+    let hi_w = smoothstep(1.10, 3.2, ev) * not_sky * (1.0 - 0.55 * st_w);
+    let warm_tint = mix(vec3<f32>(1.0), vec3<f32>(1.028, 1.005, 0.962), hi_w);
+    var res = x * (shadow_tone * warm_tint * y_scale);
+    // 4) Subtle film-dye midtone chroma vitality (-1.6 .. +1.6 EV, zero boost on clipped lights).
+    let yr = dot(res, CAM_LW);
+    let chroma_w = smoothstep(-2.4, -0.8, ev) * (1.0 - smoothstep(1.1, 2.5, ev));
+    let sat_boost = 1.0 + (0.045 + 0.045 * st_w) * chroma_w;
+    res = max(vec3<f32>(yr) + (res - vec3<f32>(yr)) * sat_boost, vec3<f32>(0.0));
+    return res;
 }
 
 /// The camera model's display value of a pixel.
