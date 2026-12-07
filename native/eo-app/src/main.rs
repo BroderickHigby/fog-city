@@ -3375,12 +3375,16 @@ mod tests {
     }
 
     /// The underwater environment's opt-in parts (eo-render `ocean_life::ENV_*`)
-    /// parse in every mode, stay off unless asked for, and the last form wins.
+    /// parse in every mode, stay off unless asked for (the pier piles: on in the
+    /// play look with `--play-round3`), and the last form wins.
     #[test]
     fn the_underwater_environment_switches_parse_and_stay_opt_in() {
         use eo_render::ocean_life::{ENV_FISH_FLIGHT, ENV_KELP_VARIETY, ENV_PIER_PILES, ENV_SWITCHES};
         let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(super::parse_args_from(&raw(&["--play-look"])).unwrap().look.habitat_env, 0);
+        // (the blind review's round 3) the pier piles alone come with `--play-round3`
+        assert_eq!(super::parse_args_from(&raw(&["--play-look", "--play-round3"])).unwrap().look.habitat_env, ENV_PIER_PILES);
+        assert_eq!(super::parse_args_from(&raw(&["--play-look", "--play-round3", "--no-pier-piles"])).unwrap().look.habitat_env, 0);
         assert_eq!(super::parse_args_from(&raw(&["--underwater-habitats"])).unwrap().look.habitat_env, 0);
         for (bit, name) in ENV_SWITCHES.iter().enumerate() {
             for form in [format!("--{name}"), format!("--no-{name}")] {

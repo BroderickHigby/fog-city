@@ -142,6 +142,9 @@ pub struct PlayGlobals {
     night_light: Option<bool>,
     window_glass: Option<bool>,
     tree_crowns: Option<bool>,
+    // (its third round) the underground stations, a world switch, and their baked art
+    subway: Option<bool>,
+    subway_art: Option<bool>,
 }
 
 impl PlayGlobals {
@@ -197,6 +200,15 @@ impl PlayGlobals {
         if let Some(v) = self.night_light { eo_sky::night::set_night_light(v); }
         if let Some(v) = self.window_glass { eo_render::hybrid_rooms::set_window_glass(v); }
         if let Some(v) = self.tree_crowns { eo_props::eztree::crown::set_tree_crowns_enabled(v); }
+        if let Some(v) = self.subway_art { eo_landmarks::features::set_subway_art(v); }
+        // `--subway`: the stations and the street's and terrain's openings over their stairwells
+        // (as eo-server and main.rs set them), before any street world draws; not again when
+        // `--subway` itself already set them.
+        if let Some(v) = self.subway {
+            if v != eo_landmarks::features::subway() || (v && eo_street::ground_openings().is_empty()) {
+                eo_net::game::set_subway(v);
+            }
+        }
     }
 }
 
@@ -359,7 +371,7 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
         npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna` (off, also in the play look)
-        pigeons: false, // `--pigeons` (off, also in the play look)
+        pigeons: false, // `--pigeons` (off; `--play-round3` turns it on in the play look)
         animal_sounds: true, // `--no-animal-sounds`
         player_dna: None, // `--player-dna`
         supermarket: false, // `--supermarket` (off; on in the play look)
@@ -871,7 +883,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             // (`--npc-life`; off by default, not part of the play look) resident NPC life.
             "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
             "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
-            "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons", // (off by default, not in the play look)
+            "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons", // (off by default; `--play-round3` turns it on in the play look)
             "--animal-sounds" | "--no-animal-sounds" => a.animal_sounds = s == "--animal-sounds", // (on with the animals)
             // (`--supermarket`; off by default, on in the play look) the walkable Bay Market.
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
@@ -1068,8 +1080,13 @@ pub fn play_tier(tier: &mut crate::quality::Switches) -> Result<()> {
 /// `--no-<feature>` kill switch read from `raw`. Shared with main.rs, so
 /// `--shots`, `--scene-cards`, `--clip` and `--bench` with `--play-look` draw
 /// exactly the frame the player sees.
+/// Round 3 of the blind review (residents, pigeons, pier piles, the stations and their art):
+/// off in the play look until their cost comes down; `--play-round3` turns the five on.
+const ROUND3: (&str, &str) = ("--play-round3", "--no-play-round3");
+
 pub fn play_look_defaults(raw: &[String], a: &mut Args, g: &mut PlayGlobals) {
     play_look_defaults_with(a, g, &mut |on, off, group| match group {
+        Some(grp) if grp == ROUND3 => group_flag_default(raw, on, off, grp.0, grp.1, false),
         Some((g_on, g_off)) => group_flag_default(raw, on, off, g_on, g_off, true),
         None => flag_default(raw, on, off, true),
     });
@@ -1372,6 +1389,21 @@ fn play_look_defaults_with(
     a.look.rt_refine = query("--rt-refine", "--no-rt-refine", None);
     g.kit_relief = Some(query("--kit-relief", "--no-kit-relief", None));
     a.supermarket = query("--supermarket", "--no-supermarket", None);
+    // 12. (the blind review's third round, 2026-12-05; off unless `--play-round3`) the residents (4-0-1 where they show),
+    // the pigeons (0-1-4), the pier piles (1-0-4), the underground stations (5-0 on both street
+    // poses) and their baked art (5-0 on both platforms). The residents' parts alone: the hero
+    // renderer's switches and `--no-npc-dogs` stay as they were given.
+    let life = query("--npc-life", "--no-npc-life", Some(ROUND3));
+    (a.npc.routines, a.npc.vehicles, a.npc.social, a.npc.props) = (life, life, life, life);
+    a.pigeons = query("--pigeons", "--no-pigeons", Some(ROUND3));
+    let piles = eo_render::ocean_life::ENV_PIER_PILES;
+    if query("--pier-piles", "--no-pier-piles", Some(ROUND3)) {
+        a.look.habitat_env |= piles;
+    } else {
+        a.look.habitat_env &= !piles;
+    }
+    g.subway = Some(query("--subway", "--no-subway", Some(ROUND3)));
+    g.subway_art = Some(query("--subway-art", "--no-subway-art", Some(ROUND3)));
 }
 
 fn load_world(args: &Args) -> Result<World> {
@@ -5373,6 +5405,9 @@ mod play_defaults_tests {
         assert_eq!(a.npc.mask(), NPC_HERO_MASK | NPC_LIFE_SIM_MASK);
         let a = parse_full(&raw(&["--play", "--player-dna", "3", "--npc-hero"])).unwrap().0;
         assert_eq!((a.npc.mask(), a.player_dna.as_deref()), (NPC_HERO_MASK | NPC_PLAYER_DNA_MASK, Some("3")));
+        // (round 3, `--play-round3`) the residents come with the play look, beside the hero renderer
+        let a = parse_full(&raw(&["--play", "--play-round3", "--player-dna", "3", "--npc-hero"])).unwrap().0;
+        assert_eq!((a.npc.mask(), a.player_dna.as_deref()), (NPC_HERO_MASK | NPC_PLAYER_DNA_MASK | NPC_LIFE_SIM_MASK, Some("3")));
         assert!(!parse_full(&raw(&["--play", "--npc-hero", "--no-npc-hero"])).unwrap().0.npc.any_hero());
         let a = parse_full(&raw(&["--play", "--play-look", "--npc-hero"])).unwrap().0;
         assert_eq!(a.npc.mask(), NPC_HERO_MASK, "the hero does not bring the portrait focus");
@@ -5461,14 +5496,18 @@ mod play_defaults_tests {
     #[test]
     fn npc_life_is_off_in_play_and_every_tier_until_asked_for() {
         use crate::quality::NpcLifeOptions;
-        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"], &["--play", "--play-round3", "--no-npc-life"]] {
             assert_eq!(parse_full(&raw(line)).unwrap().0.npc, NpcLifeOptions::OFF, "{line:?}");
+        }
+        // (the blind review's round 3) on in the play look with `--play-round3`
+        for line in [&["--play", "--play-round3"][..], &["--play", "--bench", "--play-look", "--play-round3"], &["--play", "--quality", "hyper", "--play-round3"]] {
+            assert_eq!(parse_full(&raw(line)).unwrap().0.npc, NpcLifeOptions::life(true), "{line:?}");
         }
         let on = parse_full(&raw(&["--play", "--npc-life"])).unwrap().0.npc;
         assert_eq!(on, NpcLifeOptions::life(true));
         assert!(on.routines && on.vehicles && on.social && on.props && on.any_sim());
         assert_eq!(parse_full(&raw(&["--play", "--npc-life", "--no-npc-life"])).unwrap().0.npc, NpcLifeOptions::OFF);
-        assert!(!play_look_switches().iter().any(|s| s.contains("npc-life")), "--npc-life is not part of the play look");
+        assert!(play_look_switches().iter().any(|s| s == "--play-round3"), "--npc-life is part of round 3 in the play look");
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-life"])).is_ok(), "--connect accepts it");
     }
 
@@ -5476,10 +5515,14 @@ mod play_defaults_tests {
     fn the_underwater_environment_parts_are_opt_in_in_play() {
         use eo_render::ocean_life::{ENV_BED_RIPPLES, ENV_PIER_PILES};
         assert_eq!(parse_full(&raw(&["--play"])).unwrap().0.look.habitat_env, 0);
+        // (the blind review's round 3) the pier piles alone come with `--play-round3`
+        assert_eq!(parse_full(&raw(&["--play", "--play-round3"])).unwrap().0.look.habitat_env, ENV_PIER_PILES);
+        assert_eq!(parse_full(&raw(&["--play", "--play-round3", "--no-pier-piles"])).unwrap().0.look.habitat_env, 0);
         let (a, _, _) = parse_full(&raw(&["--play", "--dive-site", "kelp", "--pier-piles", "--bed-ripples"])).unwrap();
         assert_eq!(a.look.habitat_env, ENV_PIER_PILES | ENV_BED_RIPPLES);
         assert!(a.look.ocean_life, "the parts draw with the habitats");
-        assert!(!play_look_switches().iter().any(|s| s.contains("pier-piles")), "not part of the play look");
+        assert!(play_look_switches().iter().any(|s| s == "--no-pier-piles"), "part of the play look");
+        assert!(!play_look_switches().iter().any(|s| s.contains("bed-ripples")), "the other parts are not");
     }
 
     #[test]
