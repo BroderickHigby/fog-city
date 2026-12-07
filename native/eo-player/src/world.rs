@@ -369,13 +369,14 @@ impl BuildingSet {
         Self { buildings, by_tile, ground_lift_m, decks: Arc::default(), separate: false }
     }
 
-    /// The same buildings with landmark decks (their lifts, the prisms they open).
-    /// (`--enterable-houses`) each building's prism its own collider.
+    /// (`--enterable-houses`) each building's prism its own collider, so one can be
+    /// set aside while it stands open (off: a tile's prisms are one collider, as before).
     pub fn with_separate_prisms(mut self, on: bool) -> Self {
         self.separate = on;
         self
     }
 
+    /// The same buildings with landmark decks (their lifts, the prisms they open).
     pub fn with_decks(mut self, decks: Decks) -> Self {
         self.decks = Arc::new(InstalledDecks { colliders: deck_colliders(&decks), layout: decks });
         self
