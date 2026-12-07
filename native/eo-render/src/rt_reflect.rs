@@ -149,8 +149,8 @@ struct State {
     made: Option<Cam>,
     glass_ready: bool,
     targets: Option<Targets>,
-    /// Group 1 (the uniform, depth, G-buffer n/c/d, clouds, atmo LUT, sampler, skyline field).
-    frame_bg: Option<((wgpu::Texture, wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>,
+    /// Group 1 per sky-history parity (uniform, depth, G-buffer n/c/d, clouds, atmo LUT, sampler, skyline field, prev HDR+Hi-Z).
+    frame_bg: [Option<((wgpu::Texture, wgpu::Texture, wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>; 2],
     stats: RtReflectStats,
 }
 
@@ -226,7 +226,7 @@ impl RtReflect {
         });
         let bgl_frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt-reflect-bgl-frame"),
-            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt)],
+            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt), e(9, tex_filt)],
         });
         let bgl_trace = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-trace"), entries: &[e(4, store(RESULT_FORMAT)), e(5, store(G_FORMAT))] });
         let bgl_glass = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-glass"), entries: &[e(4, store(RESULT_FORMAT))] });
@@ -264,7 +264,7 @@ impl RtReflect {
             trace_glass,
             temporal,
             atrous,
-            state: Mutex::new(State { frame: 0, made: None, glass_ready: false, targets: None, frame_bg: None, stats: RtReflectStats::default() }),
+            state: Mutex::new(State { frame: 0, made: None, glass_ready: false, targets: None, frame_bg: [None, None], stats: RtReflectStats::default() }),
         }
     }
 
@@ -367,8 +367,10 @@ impl RtReflect {
             st.made = None;
         }
         let skyline_view = look.lighting_bindings().skyline_field;
-        let key = (dt.clone(), gb_n.texture().clone(), skyline_view.texture().clone());
-        if st.frame_bg.as_ref().is_none_or(|(k, _)| *k != key) {
+        let sky_p = look.sky.parity();
+        let prev_hdr = look.sky.reflect_view(1 - sky_p).unwrap_or_else(|| look.sky.dummy_hist.clone());
+        let key = (dt.clone(), gb_n.texture().clone(), skyline_view.texture().clone(), prev_hdr.texture().clone());
+        if st.frame_bg[sky_p].as_ref().is_none_or(|(k, _)| *k != key) {
             crate::hitch::mark(crate::hitch::Mark::BindGroupCreated, 1);
             let tv = |v| wgpu::BindingResource::TextureView(v);
             let (atmo_view, _) = look.sky.atmo_tables();
@@ -385,9 +387,10 @@ impl RtReflect {
                     wgpu::BindGroupEntry { binding: 6, resource: tv(atmo_view) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.sky_sampler) },
                     wgpu::BindGroupEntry { binding: 8, resource: tv(&skyline_view) },
+                    wgpu::BindGroupEntry { binding: 9, resource: tv(&prev_hdr) },
                 ],
             });
-            st.frame_bg = Some((key, bg));
+            st.frame_bg[sky_p] = Some((key, bg));
         }
         st.frame = st.frame.wrapping_add(1);
         let prev = st.made;
@@ -420,7 +423,7 @@ impl RtReflect {
             let groups = (size.0.div_ceil(8), size.1.div_ceil(8));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("rt-reflect"), timestamp_writes: lighting::compute_writes(ts, lighting::Q_RT_REFLECT) });
             pass.set_bind_group(0, scene.bind_group(), &[]);
-            pass.set_bind_group(1, &st.frame_bg.as_ref().unwrap().1, &[]);
+            pass.set_bind_group(1, &st.frame_bg[sky_p].as_ref().unwrap().1, &[]);
             pass.set_pipeline(&self.trace);
             pass.set_bind_group(2, &t.trace[p], &[]);
             pass.dispatch_workgroups(groups.0, groups.1, 1);
@@ -502,6 +505,7 @@ mod tests {
                 assert!(src.contains("fn rr_trace_glass("), "missing full-res glass trace entry point");
                 assert!(src.contains("fn rr_skyline_far_hit("), "missing skyline field miss handoff");
                 assert!(src.contains("rr_skyline_field"), "missing skyline field binding");
+                assert!(src.contains("rr_prev_hdr") && src.contains("fn rr_ssr_water("), "missing Hybrid Hi-Z SSR water reflection path");
                 assert!(src.contains("atmo_gain"), "missing exact physical sun_toa gain");
                 assert!(src.contains("let is_reveal =") && src.contains("let is_self ="), "missing recessed reveal & curved self-hit retry skip");
                 assert!(src.contains("smoothstep(0.0, pen, h - ray_y)"), "rr_skyline_far_hit must not falsely darken open sky above skyline");

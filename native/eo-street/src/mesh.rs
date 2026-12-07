@@ -39,6 +39,23 @@ pub(crate) use apron::Apron;
 /// not a street standard.
 const FRONTAGE_SAMPLE_M: f64 = 1.0;
 const FRONTAGE_SAMPLES_MAX: f64 = 64.0;
+/// (`--front-walk-floor`) How far the frontage runs on into a building's
+/// outline (m): the deepest recess a front cuts (a stucco row's stair porch,
+/// about 5 m), with room to spare; it stops sooner where it leaves the outline.
+const FRONTAGE_INTO_OUTLINE_M: f64 = 6.0;
+/// (`--front-yards`) How far past the walk's back edge the frontage runs on to
+/// a facade set back behind the property line (m): a front yard. INFERRED from
+/// the citywide sample of residential fronts (eo-render `examples/front_yard_scan`:
+/// the facade stands within 10 m of the walk for 94.5 % of them at 1:1); a facade
+/// farther back keeps the ground before it (a deep lawn, a forecourt).
+pub const FRONT_YARD_REACH_M: f64 = 10.0;
+/// (`--front-yards`) The yard is paved at the walk's level only over ground
+/// between this far under it (m; deeper, its side edges would stand as cliffs
+/// over the lowered ground) and `FRONT_YARD_RISE_M` over it (higher, the ground
+/// would show through it: an uphill yard keeps its bank). INFERRED: the lowered
+/// ground in front of houses lies about 0.5 m under the walk (front_yard_scan).
+const FRONT_YARD_DROP_M: f64 = 1.2;
+const FRONT_YARD_RISE_M: f64 = 0.03;
 
 use crate::plan::{self, Approach, CurbStation, Entry, Frame, Node, RampWin};
 use crate::{Layer, StreetWorld};
@@ -366,7 +383,7 @@ impl TileMesh {
 
     /// `tri`, recording each vertex's across-the-marking coordinate (a
     /// marking's wear mask reads it; -1, `tri`'s, reads as worn away).
-    fn tri_kerb(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3], kerb: [f32; 3]) {
+    pub(crate) fn tri_kerb(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3], kerb: [f32; 3]) {
         let first = self.positions.len();
         self.tri(layer, p, c);
         if self.positions.len() == first + 3 {
@@ -374,7 +391,7 @@ impl TileMesh {
         }
     }
 
-    fn tri(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3]) {
+    pub(crate) fn tri(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3]) {
         if tri_area(&p[0], &p[1], &p[2]) <= 1e-9 {
             return;
         }
@@ -456,6 +473,12 @@ pub struct EntryGeom {
     /// where it is drawn whole; empty where no station is clipped.
     pub lo: Vec<f64>,
     pub hi: Vec<f64>,
+    /// (`seams`) when whole-lane snapping pulls `lo`/`hi` inward from the busier
+    /// road's edge to avoid leaving an undrivable partial-lane sliver, these hold
+    /// the raw clipped boundary so the snapped-off wedge is paved as a raised
+    /// concrete gore/median instead of an open gap; empty where none.
+    pub seam_gore_lo: Vec<f64>,
+    pub seam_gore_hi: Vec<f64>,
     /// (`seams`) the datums were moved to meet a busier run's surface.
     pub seamed: bool,
     /// (`seams`) a run clipped by a busier one at another level: the busier
@@ -574,7 +597,9 @@ impl StreetWorld {
         let e = &self.plan.entries[ei];
         let seg = &self.city.segments[e.road];
         let m = crate::material::StreetMaterial::get();
-        (m.carriageway_tint(&seg.id, seg.street_id.as_deref(), &e.highway), m.footway_tint(&seg.id, seg.street_id.as_deref()))
+        // (`--market-brick`) a surveyed brick footway's tint (special_paving).
+        let walk = if self.brick_walk(ei) { m.brick_tint(&seg.id, seg.street_id.as_deref()) } else { m.footway_tint(&seg.id, seg.street_id.as_deref()) };
+        (m.carriageway_tint(&seg.id, seg.street_id.as_deref(), &e.highway), walk)
     }
 
     /// Kerb top at a station with depression `dep`: the full kerb at 0, the
@@ -617,6 +642,10 @@ impl StreetWorld {
     /// One bank strip between two outer rail points, outward along `out`.
     #[allow(clippy::too_many_arguments)]
     fn bank(&self, m: &mut TileMesh, own: Option<usize>, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2]) {
+        if self.o.sidewalk_blend {
+            self.bank_blended(m, own, a, ay, a_out, b, by, b_out);
+            return;
+        }
         let foot = |p: [f64; 2], y: f64, out: [f64; 2]| {
             let carpet = self.edge_ground(p[0], p[1]);
             let drop = y - (carpet - self.o.verge_undercut);
@@ -753,6 +782,207 @@ impl StreetWorld {
         m.quad(Layer::Verge, [p3(a, ay), p3(b, by), p3(fb, fby), p3(fa, fay)], [edge, edge, VERGE(), VERGE()], None);
     }
 
+    /// (`--sidewalk-blend`) Walkable sidewalk-to-ground blending & overlap-free attachment for
+    /// default (`!streetscape`) street tiles:
+    /// - Steep uphill cuts (`> curb_face_height`) retain crisp vertical `Layer::CurbFace` walls.
+    /// - Steep open-ground drops (`> verge_max_drop`) retain crisp vertical `Layer::CurbFace` walls.
+    /// - Adjacent buildings within frontage reach receive flush `Layer::Sidewalk` concrete closure
+    ///   (never a 0.5–1.2 m vertical cliff into a pit in front of the building).
+    /// - Nearby lower paving within `curb_face_height` closes only the shallow step down to the
+    ///   adjacent paving (never dangling `RETAINING_TUCK_M` down into an open plaza).
+    /// - Flanked urban plazas, inter-sidewalk gaps, transit entrances, and building setbacks omit
+    ///   downward-diving verge trenches and vertical cliffs so `ground_overlay` stitches the entire
+    ///   plaza seamlessly flush to the surrounding sidewalks.
+    /// - Open parks and unbuilt ground emit smooth walkable graded aprons (`slope <= verge_grade_tan`,
+    ///   preferring `ideal_grade_tan`) flush to `drawn_open_ground` with zero `verge_undercut`.
+    #[allow(clippy::too_many_arguments)]
+    fn bank_blended(&self, m: &mut TileMesh, own: Option<usize>, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2]) {
+        let curb_h = self.o.curb_face_height;
+        let verge_grade_tan = self.o.verge_grade_tan.max(1e-3);
+        let ideal_grade_tan = (verge_grade_tan * 0.65).max(self.o.ramp_running_slope_max);
+        let verge_min_reach = self.o.verge_min_reach.max(0.05);
+        let verge_max_drop = self.o.verge_max_drop.max(curb_h);
+        let max_blend_reach = (verge_max_drop / verge_grade_tan).max(self.o.verge_reach);
+        let step = self.o.frontage_step.max(0.05);
+        let probe = self.o.walk_probe_m.max(step);
+        let embed = self.o.foundation_embed_m.max(0.05);
+        let face_out = [a_out[0] + b_out[0], a_out[1] + b_out[1]];
+        let face_in = [-face_out[0], -face_out[1]];
+
+        // 1. Steep uphill cut (`> curb_face_height` behind the walk): crisp uphill retaining wall.
+        let rise = |p: [f64; 2], y: f64, out: [f64; 2]| -> Option<f64> {
+            let q = [p[0] + out[0] * probe, p[1] + out[1] * probe];
+            let g = self.edge_ground(q[0], q[1]);
+            (g - y > curb_h).then_some(g)
+        };
+        let (ra, rb) = (rise(a, ay, a_out), rise(b, by, b_out));
+        if ra.is_some() || rb.is_some() {
+            let (ta, tb) = (ra.unwrap_or(ay).max(ay), rb.unwrap_or(by).max(by));
+            let (a2, b2) = ([a[0] + a_out[0] * COPING_WIDTH_M, a[1] + a_out[1] * COPING_WIDTH_M], [b[0] + b_out[0] * COPING_WIDTH_M, b[1] + b_out[1] * COPING_WIDTH_M]);
+            let cope = self.o.pavement_repairs
+                && wall_coping()
+                && (ta - ay).max(tb - by) > COPING_MIN_RISE_M
+                && !self.buildings.contains(a2[0], a2[1])
+                && !self.buildings.contains(b2[0], b2[1]);
+            let (ca, cb) = if cope { (ta + COPING_UPSTAND_M, tb + COPING_UPSTAND_M) } else { (ta, tb) };
+            m.quad(Layer::CurbFace, [p3(a, ay - RETAINING_TUCK_M), p3(b, by - RETAINING_TUCK_M), p3(b, cb), p3(a, ca)], [CURB_FACE(); 4], Some(face_in));
+            if cope {
+                let first_coping = m.layers.len();
+                m.quad(Layer::CurbTop, [p3(a, ca), p3(b, cb), p3(b2, cb), p3(a2, ca)], [CURB_TOP(); 4], None);
+                m.mark_edge_paving(first_coping);
+                let back = |p: [f64; 2], top: f64| (self.edge_ground(p[0], p[1]) - self.o.verge_undercut).min(top) - RETAINING_TUCK_M;
+                m.quad(Layer::CurbFace, [p3(a2, ca), p3(b2, cb), p3(b2, back(b2, cb)), p3(a2, back(a2, ca))], [CURB_FACE(); 4], Some(face_out));
+            }
+            return;
+        }
+
+        let qa0 = [a[0] + a_out[0] * probe, a[1] + a_out[1] * probe];
+        let qb0 = [b[0] + b_out[0] * probe, b[1] + b_out[1] * probe];
+        let ga0 = self.drawn_open_ground(qa0[0], qa0[1]);
+        let gb0 = self.drawn_open_ground(qb0[0], qb0[1]);
+        let drop_a0 = ay - ga0;
+        let drop_b0 = by - gb0;
+
+        // 2. Check if another same-level street's paving sits directly outside this edge.
+        let level_gap = crate::ground::level_gap_m();
+        let near_pave = |p: [f64; 2], y: f64, out: [f64; 2]| -> Option<(f64, f64)> {
+            let mut s = step * 0.5;
+            while s <= verge_min_reach.max(probe * 2.0) + 1e-6 {
+                let q = [p[0] + out[0] * s, p[1] + out[1] * s];
+                if let Some(lv) = self.paving_level_beside(q[0], q[1], own) {
+                    if (y - lv).abs() < level_gap {
+                        return Some((s, lv));
+                    }
+                }
+                s += step;
+            }
+            None
+        };
+        let (pa, pb) = (near_pave(a, ay, a_out), near_pave(b, by, b_out));
+        if let (Some((_, lva)), Some((_, lvb))) = (pa, pb) {
+            let step_a = (ay - lva).max(0.0);
+            let step_b = (by - lvb).max(0.0);
+            // Flush or shallow step into adjacent sidewalk/curb: close only down to the adjacent
+            // paving (never `RETAINING_TUCK_M` down into bare ground!).
+            if step_a.max(step_b) > 0.03 {
+                let tuck = 0.02;
+                let ba = (lva - tuck).min(ay);
+                let bb = (lvb - tuck).min(by);
+                m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, bb), p3(a, ba)], [CURB_FACE(); 4], Some(face_out));
+            }
+            return;
+        }
+
+        // 3. Steep drop (> verge_max_drop) right outside the walk: crisp downward retaining wall.
+        if drop_a0 > verge_max_drop || drop_b0 > verge_max_drop {
+            let ba = (ga0 - embed).min(ay - curb_h);
+            let bb = (gb0 - embed).min(by - curb_h);
+            m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, bb), p3(a, ba)], [CURB_FACE(); 4], Some(face_out));
+            return;
+        }
+
+        // 4. Adjacent building within frontage reach (not a sheer drop): bridge flush with concrete
+        //    instead of emitting a vertical `CurbFace` cliff into a recessed pit.
+        let frontage_lim = self.o.frontage_reach + self.o.frontage_past_line;
+        let bldg_hit = |p: [f64; 2], out: [f64; 2]| -> Option<f64> {
+            if self.buildings.contains(p[0] + out[0] * probe, p[1] + out[1] * probe) {
+                return Some(probe);
+            }
+            self.buildings.ray_wall(p, out, frontage_lim).map(|h| h.t)
+        };
+        if let (Some(da), Some(db)) = (bldg_hit(a, a_out), bldg_hit(b, b_out)) {
+            let ra_b = (da + step * 2.0).min(frontage_lim);
+            let rb_b = (db + step * 2.0).min(frontage_lim);
+            let clear = |p: [f64; 2], out: [f64; 2], r: f64| -> bool {
+                let mut s = step;
+                while s <= r {
+                    let q = [p[0] + out[0] * s, p[1] + out[1] * s];
+                    if self.paving_level_beside(q[0], q[1], own).is_some() {
+                        return false;
+                    }
+                    s += step;
+                }
+                true
+            };
+            if clear(a, a_out, ra_b) && clear(b, b_out, rb_b) {
+                let walk_c = crate::material::StreetMaterial::get().tint("sidewalk");
+                let a2 = [a[0] + a_out[0] * ra_b, a[1] + a_out[1] * ra_b];
+                let b2 = [b[0] + b_out[0] * rb_b, b[1] + b_out[1] * rb_b];
+                let first_bridge = m.layers.len();
+                m.quad(Layer::Sidewalk, [p3(a, ay), p3(b, by), p3(b2, by), p3(a2, ay)], [walk_c; 4], None);
+                m.mark_edge_paving(first_bridge);
+                return;
+            }
+        }
+
+        // 5. Flanked urban plaza, inter-sidewalk gap, transit entrance, or building setback:
+        //    omit downward-sinking verge ditches and vertical cliffs so `ground_overlay` stitches
+        //    the entire plaza smoothly flush to the surrounding sidewalks.
+        if self.flanked_plaza_side(a, ay, a_out, own) || self.flanked_plaza_side(b, by, b_out, own) {
+            return;
+        }
+
+        // 6. Open ground / wide park: smooth walkable graded apron (`slope <= verge_grade_tan`,
+        //    preferring `ideal_grade_tan`) meeting `drawn_open_ground` flush (ZERO `verge_undercut`!).
+        let solve_foot = |p: [f64; 2], y: f64, out: [f64; 2]| -> Option<([f64; 2], f64)> {
+            let mut max_clear = max_blend_reach;
+            let mut s = step;
+            while s <= max_blend_reach + 1e-6 {
+                let q = [p[0] + out[0] * s, p[1] + out[1] * s];
+                let hit_pave = self.paving_level_beside(q[0], q[1], own).is_some_and(|lv| (lv - y).abs() < level_gap);
+                if hit_pave || self.buildings.contains(q[0], q[1]) || self.cut_floor(q[0], q[1]).is_some() || self.shore_pressed(q[0], q[1]) {
+                    max_clear = (s - step).max(0.0);
+                    break;
+                }
+                s += step;
+            }
+            if max_clear < verge_min_reach {
+                return None;
+            }
+            let mut best_ideal: Option<([f64; 2], f64)> = None;
+            let mut best_walkable: Option<([f64; 2], f64)> = None;
+            let mut r = verge_min_reach;
+            loop {
+                let rc = r.min(max_clear);
+                let fp = [p[0] + out[0] * rc, p[1] + out[1] * rc];
+                let eg = self.drawn_open_ground(fp[0], fp[1]);
+                let d_down = y - eg;
+                let d_up = eg - y;
+                let slope = d_down.max(d_up).max(0.0) / rc;
+                if d_down <= verge_max_drop && d_up <= curb_h {
+                    if slope <= ideal_grade_tan && best_ideal.is_none() {
+                        best_ideal = Some((fp, eg));
+                        break;
+                    }
+                    if slope <= verge_grade_tan && best_walkable.is_none() {
+                        best_walkable = Some((fp, eg));
+                    }
+                }
+                if rc >= max_clear - 1e-6 {
+                    break;
+                }
+                r += step;
+            }
+            best_ideal.or(best_walkable)
+        };
+        if let (Some((fa, fay)), Some((fb, fby))) = (solve_foot(a, ay, a_out), solve_foot(b, by, b_out)) {
+            let edge = tone(VERGE(), 1.15);
+            m.quad(Layer::Verge, [p3(a, ay), p3(b, by), p3(fb, fby), p3(fa, fay)], [edge, edge, VERGE(), VERGE()], None);
+        } else if let (Some((_, lva)), _) | (_, Some((_, lva))) = (pa, pb) {
+            let lvb = pb.map(|(_, l)| l).unwrap_or(lva);
+            let lva = pa.map(|(_, l)| l).unwrap_or(lvb);
+            if (ay - lva).max(by - lvb) > 0.03 {
+                let tuck = 0.02;
+                m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, (lvb - tuck).min(by)), p3(a, (lva - tuck).min(ay))], [CURB_FACE(); 4], Some(face_out));
+            }
+        } else if drop_a0 > curb_h || drop_b0 > curb_h {
+            // Tight clearance with a drop > curb height and no adjacent plaza -> crisp retaining wall.
+            let ba = (ga0 - embed).min(ay - curb_h);
+            let bb = (gb0 - embed).min(by - curb_h);
+            m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, bb), p3(a, ba)], [CURB_FACE(); 4], Some(face_out));
+        }
+    }
+
     /// Frontage depth at a frame and side (a simplified `frontageDepth`): pave to
     /// a facade met within reach (or within `frontagePastLine` past the property
     /// line), else to the surveyed property line; another street's carriageway
@@ -768,14 +998,53 @@ impl StreetWorld {
             Some(l) => (l + o.frontage_past_line).max(o.frontage_reach),
             None => o.frontage_reach,
         };
+        // (`--front-yards`) on past the property line to a facade within FRONT_YARD_REACH_M:
+        // the front yard between them is paved at the walk's level too, not left as the
+        // lowered ground. Past where the frontage stopped without it (the property line and
+        // `frontagePastLine`, or without a surveyed line the frontage reach), not over another
+        // street's paving or frontage, nor over ground that rises over the walk or falls far
+        // under it.
+        let yards = crate::grounding::front_yards();
+        let past = to_line.map_or(o.frontage_reach, |l| l + o.frontage_past_line);
+        let far = if yards { far.max(FRONT_YARD_REACH_M) } else { far };
+        let walk_y = if yards {
+            let u = side * (base - 0.1);
+            self.walk_level_beside(f.x + f.nx * u * f.miter, f.z + f.nz * u * f.miter, None)
+        } else {
+            None
+        };
         let step = o.frontage_step.max(0.05);
         let mut t = step;
         while t <= far + 1e-6 {
             let u = side * (base + t);
             let x = f.x + f.nx * u * f.miter;
             let z = f.z + f.nz * u * f.miter;
+            if yards && t > past + 1e-6 && !self.buildings.contains(x, z) {
+                let ground = self.carpet_y(x, z).max(self.edge_ground(x, z));
+                let off = walk_y.is_none_or(|y| ground > y + FRONT_YARD_RISE_M || ground < y - FRONT_YARD_DROP_M);
+                if off || self.paving_level_beside(x, z, Some(ei)).is_some() {
+                    return to_line.unwrap_or(0.0);
+                }
+            }
             if self.buildings.contains(x, z) {
-                return if t <= limit + o.frontage_past_line + 1e-6 || to_line.is_none() { t } else { to_line.unwrap_or(0.0) };
+                let met = if t <= limit + o.frontage_past_line + 1e-6 || to_line.is_none() || yards { t } else { return to_line.unwrap_or(0.0) };
+                // (`--front-walk-floor`) on into the outline, up to FRONTAGE_INTO_OUTLINE_M or
+                // until it leaves it: the recesses and the strips the kit's straightened walls
+                // leave inside it are paved in the walk's own concrete, level with the yard.
+                // (`--ground-level`) not into it: the paving ends a step inside the outline,
+                // under the kit's foundation slab, which floors the recesses and strips.
+                if !crate::grounding::front_walk_floor() || crate::grounding::ground_level() {
+                    return met;
+                }
+                let mut d = met;
+                while d < met + FRONTAGE_INTO_OUTLINE_M {
+                    let u = side * (base + d + step);
+                    if !self.buildings.contains(f.x + f.nx * u * f.miter, f.z + f.nz * u * f.miter) {
+                        break;
+                    }
+                    d += step;
+                }
+                return d;
             }
             if self.on_other_carriageway(x, z, ei) {
                 return if t <= limit { 0.0 } else { to_line.unwrap_or(0.0) };
@@ -806,14 +1075,22 @@ impl StreetWorld {
         let gutter = GUTTER();
         let tapered = (ha - half).abs() > 1e-4 || (hb - half).abs() > 1e-4;
         if tapered && g.lo.is_empty() {
-            let (offs_a, offs_b) = (g.section_offsets(o, ha), g.section_offsets(o, hb));
-            let (offs_a, offs_b) = if offs_a.len() == offs_b.len() {
-                (offs_a, offs_b)
-            } else {
-                ha = half;
-                hb = half;
-                (g.section_offsets(o, half), g.section_offsets(o, half))
-            };
+            let mut offs_a = g.section_offsets(o, ha).into_owned();
+            let mut offs_b = g.section_offsets(o, hb).into_owned();
+            if offs_a.len() != offs_b.len() {
+                if offs_a.len() == 3 && offs_b.len() == 5 {
+                    let ga = (ha - o.gutter_width).max(0.0);
+                    offs_a = vec![-ha, -ga, 0.0, ga, ha];
+                } else if offs_b.len() == 3 && offs_a.len() == 5 {
+                    let gb = (hb - o.gutter_width).max(0.0);
+                    offs_b = vec![-hb, -gb, 0.0, gb, hb];
+                } else {
+                    ha = half;
+                    hb = half;
+                    offs_a = g.section_offsets(o, half).into_owned();
+                    offs_b = offs_a.clone();
+                }
+            }
             let (gs_a, gs_b) = ((ha - o.gutter_width).max(0.0), (hb - o.gutter_width).max(0.0));
             let col = |u: f64, gs: f64| if u.abs() <= gs + 1e-9 { asphalt } else { gutter };
             let kd = |h: f64, u: f64| (h - u.abs()).max(0.0) as f32;
@@ -916,6 +1193,49 @@ impl StreetWorld {
                     m.quad_kerb(Layer::Carriageway, q, c, k);
                 }
             }
+            // (`seams`) flush paved shoulder/gore over any partial-lane strip
+            // snapped off to prevent undrivable seam slivers (keeps surface closed
+            // without introducing a sudden raised curb inside a merge/parallel zone).
+            if !g.seam_gore_lo.is_empty() && ch - cl > 1e-4 {
+                let gore_lo_a = g.seam_gore_lo[i].clamp(-ha, cla);
+                let gore_lo_b = g.seam_gore_lo[i + 1].clamp(-hb, clb);
+                if (cla - gore_lo_a > 0.02) || (clb - gore_lo_b > 0.02) {
+                    let ya_in = g.pavement_y(o, i, cla, ha);
+                    let yb_in = g.pavement_y(o, i + 1, clb, hb);
+                    let ya_out = g.pavement_y(o, i, gore_lo_a, ha);
+                    let yb_out = g.pavement_y(o, i + 1, gore_lo_b, hb);
+                    m.quad_kerb(
+                        Layer::Carriageway,
+                        [
+                            p3(a.at(gore_lo_a), ya_out),
+                            p3(b.at(gore_lo_b), yb_out),
+                            p3(b.at(clb), yb_in),
+                            p3(a.at(cla), ya_in),
+                        ],
+                        [gutter; 4],
+                        [0.0, 0.0, kd(hb, clb), kd(ha, cla)],
+                    );
+                }
+                let gore_hi_a = g.seam_gore_hi[i].clamp(cha, ha);
+                let gore_hi_b = g.seam_gore_hi[i + 1].clamp(chb, hb);
+                if (gore_hi_a - cha > 0.02) || (gore_hi_b - chb > 0.02) {
+                    let ya_in = g.pavement_y(o, i, cha, ha);
+                    let yb_in = g.pavement_y(o, i + 1, chb, hb);
+                    let ya_out = g.pavement_y(o, i, gore_hi_a, ha);
+                    let yb_out = g.pavement_y(o, i + 1, gore_hi_b, hb);
+                    m.quad_kerb(
+                        Layer::Carriageway,
+                        [
+                            p3(a.at(cha), ya_in),
+                            p3(b.at(chb), yb_in),
+                            p3(b.at(gore_hi_b), yb_out),
+                            p3(a.at(gore_hi_a), ya_out),
+                        ],
+                        [gutter; 4],
+                        [kd(ha, cha), kd(hb, chb), 0.0, 0.0],
+                    );
+                }
+            }
             // (`seams`) a busier run at another level along a clipped edge: a face between the two.
             if !g.face_lo.is_empty() {
                 for (faces, side, ea, eb) in [(&g.face_hi, 1.0, cha, chb), (&g.face_lo, -1.0, cla, clb)] {
@@ -985,11 +1305,14 @@ impl StreetWorld {
             );
             let (wya, wyb) = (o.sidewalk_surface_y(da, ha + ra, ha), o.sidewalk_surface_y(db, hb + rb, hb));
             let (ramp_c, top_c) = (RAMP(), CURB_TOP());
-            let top_col = |d: f64| if d > 0.0 { ramp_c } else { top_c };
+            // (`--street-dress`) a driveway apron with no crossing ramp in it is poured like the
+            // walk it crosses, in the walk's tint, not the crossing ramp's near white (off: as before).
+            let apron = |j: usize| crate::street_dress::street_dress() && mesh_dep(g, k, j) <= 0.0;
+            let top_col = |d: f64, j: usize| if d > 0.0 { if apron(j) { walk_tint } else { ramp_c } } else { top_c };
             m.quad(
                 if pa > 0.0 || pb > 0.0 { Layer::Ramp } else { Layer::CurbTop },
                 [p3(a.at(side * ha), ka), p3(b.at(side * hb), kb), p3(b.at(side * (hb + rb)), wyb), p3(a.at(side * (ha + ra)), wya)],
-                [top_col(pa), top_col(pb), top_col(pb), top_col(pa)],
+                [top_col(pa, i), top_col(pb, i + 1), top_col(pb, i + 1), top_col(pa, i)],
                 None,
             );
             // (`seams`) a walk narrowed to a busier one alongside meets it at its edge;
@@ -1002,13 +1325,14 @@ impl StreetWorld {
             if wa > ra + 0.02 || wb > rb + 0.02 {
                 let wc = walk_tint;
                 let (wa2, wb2) = (wa.max(ra), wb.max(rb));
-                // each vertex's distance across the walk from the kerb line.
-                m.quad_kerb(
-                    Layer::Sidewalk,
-                    [p3(a.at(side * (ha + ra)), wya), p3(b.at(side * (hb + rb)), wyb), p3(b.at(side * (hb + wb2)), eyb), p3(a.at(side * (ha + wa2)), eya)],
-                    [wc; 4],
-                    [ra as f32, rb as f32, wb2 as f32, wa2 as f32],
-                );
+                let walk_quad = [p3(a.at(side * (ha + ra)), wya), p3(b.at(side * (hb + rb)), wyb), p3(b.at(side * (hb + wb2)), eyb), p3(a.at(side * (ha + wa2)), eya)];
+                if self.brick_walk(ei) {
+                    // (`--market-brick`) laid pavers, not a scored pour: no kerb distance (special_paving).
+                    m.quad(Layer::Sidewalk, walk_quad, [wc; 4], None);
+                } else {
+                    // each vertex's distance across the walk from the kerb line.
+                    m.quad_kerb(Layer::Sidewalk, walk_quad, [wc; 4], [ra as f32, rb as f32, wb2 as f32, wa2 as f32]);
+                }
             }
             // a walk meeting a busier one at its level: no frontage, no bank (the other walk goes on).
             let level = met && [i, i + 1].iter().all(|&j| g.walk_y[k].get(j).is_some_and(|y| y.is_finite()) || !g.walk_met(k, j, walk));
@@ -1035,6 +1359,8 @@ impl StreetWorld {
                 let (mut ox_a, mut ox_b, mut oy_a, mut oy_b) = (lerp(out_x_a, out_x_b, ta), lerp(out_x_a, out_x_b, tb), eya, eyb);
                 if fa > step || fb > step {
                     let (ya, yb) = (eya + o.frontage_lift, eyb + o.frontage_lift);
+                    // (`--ground-level`) the house's own yard past the property line, from its planned front
+                    if !(crate::grounding::ground_level() && self.frontage_ground_level(m, ei, &a, &b, side, walk, fa, fb, ya, yb, walk_tint)) {
                     m.quad(
                         Layer::Sidewalk,
                         [
@@ -1046,6 +1372,7 @@ impl StreetWorld {
                         [walk_tint; 4],
                         None,
                     );
+                    }
                     ox_a += fa;
                     ox_b += fb;
                     oy_a = ya;
@@ -1075,6 +1402,10 @@ impl StreetWorld {
             // (`--bikeways`) the kerbside bike lane as the city's network builds it.
             if self.bikeway(ei).is_some() {
                 self.emit_bikeway(m, ei, i);
+            }
+            // (`--kerb-stalls`) the metered kerbs' stall marks along this span.
+            if self.kerb_stalls.get(ei).is_some_and(|k| !k[0].is_empty() || !k[1].is_empty()) {
+                self.emit_kerb_stalls(m, ei, i);
             }
             // (`--midblock-crossings`) a crossing between junctions whose centre lies in this span.
             if self.midblock.get(ei).is_some_and(|v| !v.is_empty()) {
@@ -1212,9 +1543,11 @@ impl StreetWorld {
     }
 
     /// The bike lane's green: the palette's, or with `--bikeways` the green
-    /// colored pavement of the standards (crate::bikeway).
+    /// colored pavement of the standards (crate::bikeway), encoded as the
+    /// street shader decodes it with `--bike-lane-green` (as before without).
     fn bike_green(&self) -> [u8; 3] {
         match &self.bike_dims {
+            Some(d) if self.o.bikeways && self.o.bike_lane_green => crate::bikeway::srgb_bytes(d.green),
             Some(d) if self.o.bikeways => crate::bikeway::albedo_bytes(d.green),
             _ => GREEN(),
         }
@@ -1226,6 +1559,59 @@ impl StreetWorld {
     /// symbol with its arrow downstream after each intersection, per
     /// direction the lane carries. Each piece is drawn by the span its start
     /// lies in.
+    /// (`--kerb-stalls`, `kerb_stalls`) Run `ei`'s stall marks in span `i`: on each kerb side's
+    /// parking lane line (`parking_lane_width` in from the kerb), a T where two stalls meet (its
+    /// bar along the line an arm each way, its stem an arm toward the kerb), an L at a run's end
+    /// (its bar into the stall alone), white, the stall line's width, a `marking_lift` up.
+    fn emit_kerb_stalls(&self, m: &mut TileMesh, ei: usize, i: usize) {
+        let (Some(d), Some(sides)) = (self.stall_dims, self.kerb_stalls.get(ei)) else { return };
+        let o = &self.o;
+        let e = &self.plan.entries[ei];
+        let g = &self.geoms[ei];
+        let (a, b) = (g.stations[i], g.stations[i + 1]);
+        let (da, db) = (g.datums[i], g.datums[i + 1]);
+        let span = (b.s - a.s).max(1e-9);
+        // a point on the drawn surface (its markings scaled with a taper as the paint is)
+        let pt = |s: f64, u: f64| -> [f64; 3] {
+            let h = self.half_at(ei, s);
+            let u = if h == e.half { u } else { u * h / e.half.max(1e-6) };
+            let t = (s - a.s) / span;
+            let (pa, pb) = (a.at(u), b.at(u));
+            let dat = da + (db - da) * t;
+            [pa[0] + (pb[0] - pa[0]) * t, o.cross_section_y(dat, u, h) + o.marking_lift, pa[1] + (pb[1] - pa[1]) * t]
+        };
+        let white = WHITE();
+        let hw = d.line / 2.0;
+        // a quad from s0 to s1 between u0 and u1, cut to the span
+        let mut paint = |s0: f64, s1: f64, u0: f64, u1: f64| {
+            let (s0, s1) = (s0.max(a.s), s1.min(b.s));
+            if s1 - s0 > 1e-4 {
+                m.quad_kerb(Layer::Marking, [pt(s0, u0), pt(s1, u0), pt(s1, u1), pt(s0, u1)], [white; 4], [0.0, 0.0, 1.0, 1.0]);
+            }
+        };
+        for (k, side) in [(0usize, 1.0f64), (1, -1.0)] {
+            if sides[k].is_empty() {
+                continue;
+            }
+            let line_u = side * (e.half - self.parking_lane_width(ei, k));
+            let (bar_lo, bar_hi) = (line_u - hw, line_u + hw);
+            // the stem from the line's kerb edge an arm toward the kerb
+            let (stem_a, stem_b) = (line_u + side * hw, line_u + side * (hw + d.arm));
+            let (stem_lo, stem_hi) = (stem_a.min(stem_b), stem_a.max(stem_b));
+            for mk in crate::kerb_stalls::marks(&sides[k]) {
+                let (at, from, to) = match mk {
+                    crate::kerb_stalls::Mark::T(s) => (s, s - d.arm, s + d.arm),
+                    crate::kerb_stalls::Mark::L(s, dir) => (s, s.min(s + dir * d.arm), s.max(s + dir * d.arm)),
+                };
+                if to < a.s || from > b.s {
+                    continue;
+                }
+                paint(from, to, bar_lo, bar_hi);
+                paint(at - hw, at + hw, stem_lo, stem_hi);
+            }
+        }
+    }
+
     fn emit_bikeway(&self, m: &mut TileMesh, ei: usize, i: usize) {
         let (Some(st), Some(d)) = (self.bikeway(ei).copied(), self.bike_dims) else { return };
         let o = &self.o;
@@ -1239,10 +1625,23 @@ impl StreetWorld {
         if !(hi - lo > 0.05) {
             return;
         }
-        // a point on the drawn surface (its markings scaled with a taper as the paint is)
+        // (`--street-tapers`) shift kerbside bikeway markings inward cleanly with `half_at(ei, s)`
+        // instead of accordion-squashing every lane; skip spans where the bikeway drops or is seam-clipped.
+        let shift_bike_u = |s: f64, u: f64, uc_side: f64| -> Option<f64> {
+            let h = self.half_at(ei, s);
+            let delta = (e.half - h).max(0.0);
+            let u_new = if delta > 1e-4 { u - uc_side.signum() * delta } else { u };
+            let (cl, ch) = g.clip_at(s, e.half);
+            let lo_u = cl.max(-h + 0.04);
+            let hi_u = ch.min(h - 0.04);
+            if u_new < lo_u || u_new > hi_u || u_new * uc_side <= 0.0 {
+                None
+            } else {
+                Some(u_new)
+            }
+        };
         let pt = |s: f64, u: f64, lift: f64| -> [f64; 3] {
             let h = self.half_at(ei, s);
-            let u = if h == e.half { u } else { u * h / e.half.max(1e-6) };
             let t = (s - a.s) / span;
             let (pa, pb) = (a.at(u), b.at(u));
             let dat = da + (db - da) * t;
@@ -1252,6 +1651,28 @@ impl StreetWorld {
         let white = WHITE();
         for lane in lines.iter().filter(|l| l.role == "cycle-lane") {
             let (uc, w) = (lane.u, lane.width);
+            let smid = 0.5 * (lo + hi);
+            let Some(uc_mid) = shift_bike_u(smid, uc, uc) else {
+                continue;
+            };
+            if shift_bike_u(lo, uc - w * 0.5, uc).is_none()
+                || shift_bike_u(lo, uc + w * 0.5, uc).is_none()
+                || shift_bike_u(hi, uc - w * 0.5, uc).is_none()
+                || shift_bike_u(hi, uc + w * 0.5, uc).is_none()
+            {
+                continue;
+            }
+            let pt_bike = |s: f64, u: f64, lift: f64| -> [f64; 3] {
+                let h = self.half_at(ei, s);
+                let delta = (e.half - h).max(0.0);
+                let (cl, ch) = g.clip_at(s, e.half);
+                let lo_u = cl.max(-h + 0.03);
+                let hi_u = ch.min(h - 0.03);
+                let raw = if delta > 1e-4 { u - uc.signum() * delta } else { u };
+                let u_s = if hi_u > lo_u { raw.clamp(lo_u, hi_u) } else { 0.5 * (lo_u + hi_u) };
+                pt(s, u_s, lift)
+            };
+            let _ = uc_mid;
             let buffer = lines.iter().filter(|l| l.role == "cycle-buffer").min_by(|x, y| (x.u - uc).abs().total_cmp(&(y.u - uc).abs())).map(|l| (l.u, l.width));
             // a. a two-way bikeway's broken yellow centre line (Section 9E.13), phased from the run's start
             if st.two_way {
@@ -1266,7 +1687,7 @@ impl StreetWorld {
                     for [p0, p1] in self.cut_midblock(ei, p0, p1) {
                         if p1 > p0 + 0.02 {
                             let hw = d.line_width / 2.0;
-                            m.quad_kerb(Layer::Marking, [pt(p0, uc - hw, o.marking_lift), pt(p1, uc - hw, o.marking_lift), pt(p1, uc + hw, o.marking_lift), pt(p0, uc + hw, o.marking_lift)], [YELLOW(); 4], [0.0, 0.0, 1.0, 1.0]);
+                            m.quad_kerb(Layer::Marking, [pt_bike(p0, uc - hw, o.marking_lift), pt_bike(p1, uc - hw, o.marking_lift), pt_bike(p1, uc + hw, o.marking_lift), pt_bike(p0, uc + hw, o.marking_lift)], [YELLOW(); 4], [0.0, 0.0, 1.0, 1.0]);
                         }
                     }
                     k += 1.0;
@@ -1285,7 +1706,7 @@ impl StreetWorld {
                             break;
                         }
                         if !self.midblock_gaps(ei).iter().any(|g| sp > g[0] && sp < g[1]) {
-                            self.tubular_marker(m, pt(sp, ue, 0.0), d.post_width / 2.0, d.post_height);
+                            self.tubular_marker(m, pt_bike(sp, ue, 0.0), d.post_width / 2.0, d.post_height);
                         }
                         k += 1.0;
                     }
@@ -1293,6 +1714,11 @@ impl StreetWorld {
             }
             if let Some((ub, wb)) = buffer {
                 let (u_in, u_out) = (ub - wb / 2.0, ub + wb / 2.0);
+                if shift_bike_u(lo, u_in, uc).is_some()
+                    && shift_bike_u(lo, u_out, uc).is_some()
+                    && shift_bike_u(hi, u_in, uc).is_some()
+                    && shift_bike_u(hi, u_out, uc).is_some()
+                {
                 if st.island {
                     // d. the raised island over the buffer, a kerb's height, short of the run's ends
                     // (at a plain joint the island runs on into the next run: no nose, no gap)
@@ -1304,8 +1730,8 @@ impl StreetWorld {
                     let (nose0, nose1) = ((j0 && s0 == is0) || gaps.iter().any(|g| g[1] == s0), (j1 && s1 == is1) || gaps.iter().any(|g| g[0] == s1));
                     if s1 > s0 + 0.02 {
                         let hgt = o.curb_face_height;
-                        let top = |s: f64, u: f64| pt(s, u, hgt);
-                        let base = |s: f64, u: f64| pt(s, u, 0.0);
+                        let top = |s: f64, u: f64| pt_bike(s, u, hgt);
+                        let base = |s: f64, u: f64| pt_bike(s, u, 0.0);
                         let first_island = m.layers.len();
                         m.quad(Layer::CurbTop, [top(s0, u_in), top(s1, u_in), top(s1, u_out), top(s0, u_out)], [CURB_TOP(); 4], None);
                         m.mark_edge_paving(first_island);
@@ -1332,7 +1758,7 @@ impl StreetWorld {
                         }
                         let gapped = self.midblock_gaps(ei).iter().any(|g| s0 + wb + lw > g[0] && s0 < g[1]);
                         if s0 + wb + lw <= m1 && !gapped {
-                            m.quad_kerb(Layer::Marking, [pt(s0, u_in, o.marking_lift), pt(s0 + lw, u_in, o.marking_lift), pt(s0 + wb + lw, u_out, o.marking_lift), pt(s0 + wb, u_out, o.marking_lift)], [white; 4], [0.0, 0.0, 1.0, 1.0]);
+                            m.quad_kerb(Layer::Marking, [pt_bike(s0, u_in, o.marking_lift), pt_bike(s0 + lw, u_in, o.marking_lift), pt_bike(s0 + wb + lw, u_out, o.marking_lift), pt_bike(s0 + wb, u_out, o.marking_lift)], [white; 4], [0.0, 0.0, 1.0, 1.0]);
                         }
                         k += 1.0;
                     }
@@ -1348,10 +1774,11 @@ impl StreetWorld {
                             break;
                         }
                         if !self.midblock_gaps(ei).iter().any(|g| sp > g[0] && sp < g[1]) {
-                            self.tubular_marker(m, pt(sp, ub, 0.0), d.post_width / 2.0, d.post_height);
+                            self.tubular_marker(m, pt_bike(sp, ub, 0.0), d.post_width / 2.0, d.post_height);
                         }
                         k += 1.0;
                     }
+                }
                 }
             }
             // e. the bicycle symbol, its arrow downstream, after each intersection per direction served
@@ -1378,7 +1805,7 @@ impl StreetWorld {
                         continue;
                     }
                     for t in &shape {
-                        let p = t.map(|q| pt(at + dir * q[0], u0 + dir * q[1], o.marking_lift * 1.5));
+                        let p = t.map(|q| pt_bike(at + dir * q[0], u0 + dir * q[1], o.marking_lift * 1.5));
                         m.tri_kerb(Layer::Marking, p, [white; 3], [0.5; 3]);
                     }
                 }
@@ -1405,12 +1832,38 @@ impl StreetWorld {
             [xz[0], o.cross_section_y(datum, u, h) + lift, xz[1]]
         };
         for c in self.midblock[ei].iter().filter(|c| c.s >= a && c.s < b) {
-            let h = self.half_at(ei, c.s);
             let (b0, b1) = (c.s - c.depth / 2.0, c.s + c.depth / 2.0);
+            let h_cw = self.half_at(ei, c.s).min(self.half_at(ei, b0)).min(self.half_at(ei, b1));
+            let (cl, ch) = g.clip_at(c.s, e.half);
+            let (cl, ch) = (cl.max(-h_cw + 0.02), ch.min(h_cw - 0.02));
             let lift = o.junction_paint_lift;
-            for v in &crate::paint::crossing_stripes(h, o).stripes {
+            for v in &crate::paint::crossing_stripes(h_cw, o).stripes {
+                if o.pavement_repairs {
+                    marking::paint_tapered(
+                        m,
+                        g,
+                        o,
+                        e.half,
+                        |s| self.half_at(ei, s),
+                        [b0, b1],
+                        |_s, h| {
+                            let lim = (h - o.crosswalk_edge_inset).max(0.0);
+                            let lo = v[0].max(-lim);
+                            let hi = v[1].min(lim);
+                            (hi - lo > 0.02).then_some([lo, hi])
+                        },
+                        marking::StripeWidth::AcrossRoad,
+                        CROSSWALK(),
+                        lift,
+                    );
+                    continue;
+                }
+                let (v0, v1) = (v[0].max(cl), v[1].min(ch));
+                if v1 - v0 <= 0.02 {
+                    continue;
+                }
                 for [d0, d1] in [[b0, c.s], [c.s, b1]] {
-                    m.quad_kerb(Layer::Marking, [at(d0, v[0], lift), at(d1, v[0], lift), at(d1, v[1], lift), at(d0, v[1], lift)], [CROSSWALK(); 4], [0.0, 0.0, 1.0, 1.0]);
+                    m.quad_kerb(Layer::Marking, [at(d0, v0, lift), at(d1, v0, lift), at(d1, v1, lift), at(d0, v1, lift)], [CROSSWALK(); 4], [0.0, 0.0, 1.0, 1.0]);
                 }
             }
             if c.kind > 2 {
@@ -1418,19 +1871,52 @@ impl StreetWorld {
             }
             let boundary = self.lines[ei].iter().find(|l| l.role == "centre" || l.role == "unpainted-centre" || l.role == "centre-turn-boundary").map(|l| l.u).unwrap_or(0.0);
             let inset = o.stop_bar_edge_inset;
-            let mut bars = vec![];
-            if e.oneway {
-                bars.push((b0 - o.stop_bar_clearance, -1.0, -h + inset, h - inset));
+            let bar_specs = if e.oneway {
+                vec![(b0 - o.stop_bar_clearance, -1.0, true, false)]
             } else {
-                bars.push((b0 - o.stop_bar_clearance, -1.0, boundary.max(-h + inset), h - inset));
-                bars.push((b1 + o.stop_bar_clearance, 1.0, -h + inset, boundary.min(h - inset)));
-            }
-            for (d_near, dir, lo, hi) in bars {
+                vec![
+                    (b0 - o.stop_bar_clearance, -1.0, false, true),
+                    (b1 + o.stop_bar_clearance, 1.0, false, false),
+                ]
+            };
+            for (d_near, dir, is_oneway, pos_side) in bar_specs {
+                let d_far = d_near + dir * o.stop_bar_depth;
+                let h_bar = self.half_at(ei, d_near).min(self.half_at(ei, d_far));
+                let (cl_n, ch_n) = g.clip_at(d_near, e.half);
+                let (cl_f, ch_f) = g.clip_at(d_far, e.half);
+                let cl_b = cl_n.max(cl_f).max(-h_bar + inset);
+                let ch_b = ch_n.min(ch_f).min(h_bar - inset);
+                let (lo, hi) = if is_oneway {
+                    (cl_b, ch_b)
+                } else if pos_side {
+                    (boundary.max(cl_b), ch_b)
+                } else {
+                    (cl_b, boundary.min(ch_b))
+                };
                 if hi - lo < 0.5 {
                     continue;
                 }
-                let d_far = d_near + dir * o.stop_bar_depth;
-                m.quad_kerb(Layer::Marking, [at(d_near, lo, lift), at(d_far, lo, lift), at(d_far, hi, lift), at(d_near, hi, lift)], [WHITE(); 4], [0.0, 1.0, 1.0, 0.0]);
+                if o.pavement_repairs {
+                    marking::paint_tapered(
+                        m,
+                        g,
+                        o,
+                        e.half,
+                        |s| self.half_at(ei, s),
+                        [d_near, d_far],
+                        |_s, h| {
+                            let lim = (h - inset).max(0.0);
+                            let u0 = lo.max(-lim);
+                            let u1 = hi.min(lim);
+                            (u1 - u0 > 0.25).then_some([u0, u1])
+                        },
+                        marking::StripeWidth::AlongRoad,
+                        WHITE(),
+                        lift,
+                    );
+                } else {
+                    m.quad_kerb(Layer::Marking, [at(d_near, lo, lift), at(d_far, lo, lift), at(d_far, hi, lift), at(d_near, hi, lift)], [WHITE(); 4], [0.0, 1.0, 1.0, 0.0]);
+                }
             }
         }
     }
@@ -1451,6 +1937,67 @@ impl StreetWorld {
         }
     }
 
+    /// CA MUTCD Section 3B.09 / 3B.12 lateral stripe bounds `[u0, u1]` at drawn half-width `h`.
+    /// - Untapered (`h == orig_half`): exact original `[l.u - l.width/2, l.u + l.width/2]`.
+    /// - Edge lines & kerbside bikeway lines shift cleanly inward with the narrowing curb (never squashing
+    ///   lanes and never crossing the curb into the sidewalk).
+    /// - Interior lane dividers hold their constant lane position and terminate cleanly before the tapering
+    ///   outer edge line (discrete lane drop, never crossing into the sidewalk).
+    fn tapered_line_across(l: &crate::paint::Line, orig_half: f64, h: f64, o: &crate::StreetOptions) -> Option<[f64; 2]> {
+        let hw = l.width * 0.5;
+        let margin = 0.02;
+        if (h - orig_half).abs() <= 1e-4 {
+            let u0 = l.u - hw;
+            let u1 = l.u + hw;
+            if u0 < -h + margin - 1e-4 || u1 > h - margin + 1e-4 {
+                let c0 = u0.max(-h + margin);
+                let c1 = u1.min(h - margin);
+                return (c1 - c0 > 0.01).then_some([c0, c1]);
+            }
+            return Some([u0, u1]);
+        }
+        let delta = (orig_half - h).max(0.0);
+        match l.role {
+            "edge" => {
+                let inset = (orig_half - l.u.abs()).max(hw + margin);
+                let sgn = if l.u >= 0.0 { 1.0 } else { -1.0 };
+                let u_new = sgn * (h - inset);
+                if u_new * sgn <= hw + margin || u_new.abs() + hw > h - margin {
+                    None
+                } else {
+                    Some([u_new - hw, u_new + hw])
+                }
+            }
+            "cycle-lane" | "cycle-lane-edge" | "cycle-buffer" | "cycle-buffer-edge" | "cycle-buffer-inner" => {
+                let sgn = if l.u >= 0.0 { 1.0 } else { -1.0 };
+                let u_new = l.u - sgn * delta;
+                if u_new * sgn <= hw + 0.05 || u_new.abs() + hw > h - margin {
+                    None
+                } else {
+                    Some([u_new - hw, u_new + hw])
+                }
+            }
+            "divider" => {
+                // CA MUTCD 3B.09 discrete lane-drop termination: terminate cleanly before the tapering edge line.
+                let edge_clear = o.gutter_width + o.edge_line_width + hw + 0.15;
+                if l.u.abs() > h - edge_clear {
+                    None
+                } else {
+                    Some([l.u - hw, l.u + hw])
+                }
+            }
+            _ => {
+                // Centerlines / TWLTL / median edges keep their alignment while inside the drawn carriageway.
+                let edge_clear = o.gutter_width.min(0.25) + hw + margin;
+                if l.u.abs() > h - edge_clear {
+                    None
+                } else {
+                    Some([l.u - hw, l.u + hw])
+                }
+            }
+        }
+    }
+
     fn emit_span_paint(&self, m: &mut TileMesh, ei: usize, i: usize) {
         let o = &self.o;
         let e = &self.plan.entries[ei];
@@ -1467,18 +2014,15 @@ impl StreetWorld {
         }
         let (da, db) = (g.datums[i], g.datums[i + 1]);
         let span = (b.s - a.s).max(1e-9);
-        let at = |s: f64, u: f64| -> [f64; 3] {
+        let at_raw = |s: f64, u: f64, h: f64| -> [f64; 3] {
             let t = ((s - a.s) / span).clamp(0.0, 1.0);
-            // (`--street-tapers`) the markings eased in with the kerb: every line at its
-            // share of the drawn half, so none is cut and the layout narrows as one
-            let h = self.half_at(ei, s);
-            let u = if h == e.half { u } else { u * h / e.half.max(1e-6) };
             let (pa, pb) = (a.at(u), b.at(u));
             let xz = [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t];
             let d = da + (db - da) * t;
             [xz[0], o.cross_section_y(d, u, h) + o.marking_lift, xz[1]]
         };
         let (mark, gap) = crate::paint::broken_line_pattern(&self.city.segments[e.road], &e.highway, o);
+        let ((cla, cha), (clb, chb)) = (g.clip(i, e.half), g.clip(i + 1, e.half));
         for l in lines {
             let c = match l.paint {
                 crate::paint::Paint::White => WHITE(),
@@ -1489,7 +2033,6 @@ impl StreetWorld {
             if !(l.width > 0.0) {
                 continue;
             }
-            let (u0, u1) = (l.u - l.width / 2.0, l.u + l.width / 2.0);
             let mut pieces: Vec<[f64; 2]> = vec![];
             if l.dashed {
                 let (dm, dg) = if l.role == "centre-turn-boundary" { (o.twltl_dash_mark, o.twltl_dash_gap) } else { (mark, gap) };
@@ -1510,11 +2053,6 @@ impl StreetWorld {
             } else {
                 pieces.push([lo, hi]);
             }
-            // (`seams`) a line on the part of the section a busier run covers is not drawn.
-            let (cl, ch) = { let ((la, ha), (lb, hb)) = (g.clip(i, e.half), g.clip(i + 1, e.half)); (la.max(lb), ha.min(hb)) };
-            if u0 < cl - 0.01 || u1 > ch + 0.01 {
-                continue;
-            }
             // (`--midblock-crossings`) no lane line across a mid-block crosswalk and its limit lines
             let pieces: Vec<[f64; 2]> = pieces.into_iter().flat_map(|p| self.cut_midblock(ei, p[0], p[1])).filter(|p| p[1] > p[0] + 0.02).collect();
             for [s0, s1] in pieces {
@@ -1523,9 +2061,32 @@ impl StreetWorld {
                 }
                 // each vertex's across-the-line coordinate, 0..1 (the renderer's worn-paint mask follows the line).
                 if o.pavement_repairs {
-                    marking::paint(m, g, o, e.half, [s0,s1], [u0,u1], marking::StripeWidth::AcrossRoad, c, o.marking_lift);
+                    marking::paint_tapered(
+                        m,
+                        g,
+                        o,
+                        e.half,
+                        |s| self.half_at(ei, s),
+                        [s0, s1],
+                        |_s, h| Self::tapered_line_across(l, e.half, h, o),
+                        marking::StripeWidth::AcrossRoad,
+                        c,
+                        o.marking_lift,
+                    );
                 } else {
-                    m.quad_kerb(Layer::Marking, [at(s0, u0), at(s1, u0), at(s1, u1), at(s0, u1)], [c; 4], [0.0, 0.0, 1.0, 1.0]);
+                    let h0 = self.half_at(ei, s0);
+                    let h1 = self.half_at(ei, s1);
+                    let (Some([u0a, u1a]), Some([u0b, u1b])) = (
+                        Self::tapered_line_across(l, e.half, h0, o),
+                        Self::tapered_line_across(l, e.half, h1, o),
+                    ) else {
+                        continue;
+                    };
+                    let (cl, ch) = (cla.max(clb), cha.min(chb));
+                    if u0a < cl - 0.01 || u1a > ch + 0.01 || u0b < cl - 0.01 || u1b > ch + 0.01 {
+                        continue;
+                    }
+                    m.quad_kerb(Layer::Marking, [at_raw(s0, u0a, h0), at_raw(s1, u0b, h1), at_raw(s1, u1b, h1), at_raw(s0, u1a, h0)], [c; 4], [0.0, 0.0, 1.0, 1.0]);
                 }
             }
         }
@@ -1712,12 +2273,18 @@ impl StreetWorld {
                     _ => 0.0,
                 })
                 .collect();
+            // (`--market-brick`) a corner beside a surveyed brick run is laid in its brick (special_paving).
+            let walk_c = [path.a, path.b]
+                .iter()
+                .filter_map(|&k| node.approaches.get(k).map(|ap| ap.entry))
+                .find(|&ei| self.brick_walk(ei))
+                .map_or_else(WALK, |ei| self.run_tints(ei).1);
             for k in 0..st.len().saturating_sub(1) {
                 let (sa, sb) = (&st[k], &st[k + 1]);
                 if (sa.x - sb.x).abs() < 1e-7 && (sa.z - sb.z).abs() < 1e-7 {
                     continue;
                 }
-                self.ring_span(m, ni, sa, sb, datums[k], datums[k + 1], deps[k], deps[k + 1], retained, with_edges);
+                self.ring_span(m, ni, sa, sb, datums[k], datums[k + 1], deps[k], deps[k + 1], retained, with_edges, walk_c);
             }
         }
         self.trim_arterial_corner(m, node, first_corner_face, first_corner_vertex);
@@ -1990,7 +2557,7 @@ impl StreetWorld {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ring_span(&self, m: &mut TileMesh, ni: usize, sa: &CurbStation, sb: &CurbStation, da: f64, db: f64, pa: f64, pb: f64, leg: bool, with_edges: bool) {
+    fn ring_span(&self, m: &mut TileMesh, ni: usize, sa: &CurbStation, sb: &CurbStation, da: f64, db: f64, pa: f64, pb: f64, leg: bool, with_edges: bool, walk_c: [u8; 3]) {
         let o = &self.o;
         let off = |s: &CurbStation, d: f64| [s.x + s.out[0] * d * s.scale, s.z + s.out[1] * d * s.scale];
         // a corner return lying on a neighbouring junction's pad (a cluster of
@@ -2031,7 +2598,7 @@ impl StreetWorld {
             m.quad(
                 Layer::Sidewalk,
                 [p3(off(sa, ra), walk_y(da, ra)), p3(off(sb, rb), walk_y(db, rb)), p3(off(sb, wb2), walk_y(db, wb2)), p3(off(sa, wa2), walk_y(da, wa2))],
-                [WALK(); 4],
+                [walk_c; 4],
                 None,
             );
         }
@@ -2160,13 +2727,31 @@ impl StreetWorld {
             let xz = f.at(sgn * lat);
             [xz[0], o.cross_section_y(datum, lat, app.half) + lift, xz[1]]
         };
+        let station = |d: f64| if app.at_start { d } else { e.length - d };
         if let Some([band0, band1]) = self.painted_crossing_band(node, app) {
-            let stripes = crate::paint::crossing_stripes(app.half, o);
+            let s_mid = station(0.5 * (band0 + band1));
+            let h_cw = self.half_at(app.entry, s_mid).min(app.half);
+            let stripes = crate::paint::crossing_stripes(h_cw, o);
             for v in &stripes.stripes {
                 if o.pavement_repairs {
-                    let station = |d| if app.at_start { d } else { e.length - d };
-                    marking::paint(m, g, o, e.half, [station(band0), station(band1)], [sgn*v[0], sgn*v[1]],
-                        marking::StripeWidth::AcrossRoad, CROSSWALK(), lift);
+                    marking::paint_tapered(
+                        m,
+                        g,
+                        o,
+                        e.half,
+                        |s| self.half_at(app.entry, s),
+                        [station(band0), station(band1)],
+                        |_s, h| {
+                            let lim = (h - o.crosswalk_edge_inset).max(0.0);
+                            let (a0, a1) = (sgn * v[0], sgn * v[1]);
+                            let lo = a0.min(a1).max(-lim);
+                            let hi = a0.max(a1).min(lim);
+                            (hi - lo > 0.02).then_some(if a0 <= a1 { [lo, hi] } else { [hi, lo] })
+                        },
+                        marking::StripeWidth::AcrossRoad,
+                        CROSSWALK(),
+                        lift,
+                    );
                     continue;
                 }
                 let dm = (band0 + band1) / 2.0;
@@ -2180,8 +2765,10 @@ impl StreetWorld {
             let d0 = band1 + o.stop_bar_clearance;
             let d1 = d0 + o.stop_bar_depth;
             let inset = o.stop_bar_edge_inset;
+            let s_mid = station(0.5 * (d0 + d1));
+            let h_sb = self.half_at(app.entry, s_mid).min(app.half);
             let (lo, hi) = if app.oneway {
-                (-app.half + inset, app.half - inset)
+                (-h_sb + inset, h_sb - inset)
             } else {
                 // Right-hand traffic arriving along -u keeps to -perpCCW(u):
                 // from the kerb to the direction boundary.
@@ -2190,13 +2777,28 @@ impl StreetWorld {
                     .find(|l| l.role == "centre" || l.role == "unpainted-centre" || l.role == "centre-turn-boundary")
                     .map(|l| l.u * sgn)
                     .unwrap_or(0.0);
-                (-app.half + inset, boundary.min(app.half - inset))
+                (-h_sb + inset, boundary.min(h_sb - inset))
             };
             if hi - lo > 0.5 {
                 if o.pavement_repairs {
-                    let station = |d| if app.at_start { d } else { e.length - d };
-                    marking::paint(m, g, o, e.half, [station(d0), station(d1)], [sgn*lo, sgn*hi],
-                        marking::StripeWidth::AlongRoad, WHITE(), lift);
+                    marking::paint_tapered(
+                        m,
+                        g,
+                        o,
+                        e.half,
+                        |s| self.half_at(app.entry, s),
+                        [station(d0), station(d1)],
+                        |_s, h| {
+                            let lim = (h - inset).max(0.0);
+                            let (a0, a1) = (sgn * lo, sgn * hi);
+                            let u0 = a0.min(a1).max(-lim);
+                            let u1 = a0.max(a1).min(lim);
+                            (u1 - u0 > 0.25).then_some(if a0 <= a1 { [u0, u1] } else { [u1, u0] })
+                        },
+                        marking::StripeWidth::AlongRoad,
+                        WHITE(),
+                        lift,
+                    );
                 } else {
                     m.quad_kerb(Layer::Marking, [at(d0, lo), at(d1, lo), at(d1, hi), at(d0, hi)], [WHITE(); 4], [0.0, 1.0, 1.0, 0.0]);
                 }
@@ -2312,6 +2914,40 @@ impl StreetWorld {
             m.tri(Layer::Carriageway, [apex, p3(q, qy), p3(p, py)], [PAD(); 3]);
         }
         let _ = (o, PI);
+    }
+}
+
+#[cfg(test)]
+mod taper_marking_tests {
+    use super::*;
+    use crate::paint::{Line, Paint};
+
+    #[test]
+    fn tapered_lines_stay_inside_drawn_half_and_drop_discretely() {
+        let o = crate::StreetOptions::load().expect("bundled CA standards");
+        let orig_half = 8.0;
+        let edge = Line { u: 7.4, width: 0.15, paint: Paint::White, dashed: false, role: "edge", direction: 0, side: 1 };
+        let outer_div = Line { u: 4.5, width: 0.15, paint: Paint::White, dashed: true, role: "divider", direction: 1, side: 0 };
+        let inner_div = Line { u: 1.5, width: 0.15, paint: Paint::White, dashed: true, role: "divider", direction: 1, side: 0 };
+        let centre = Line { u: 0.0, width: 0.15, paint: Paint::Yellow, dashed: false, role: "centre", direction: 0, side: 0 };
+
+        // Taper from 8.0m down to 4.5m:
+        let h = 4.5;
+        let [e0, e1] = StreetWorld::tapered_line_across(&edge, orig_half, h, &o).expect("edge shifts inward");
+        assert!(e1 < h - 0.01 && e0 > 0.0, "edge line [{e0}, {e1}] must stay inside drawn half {h}");
+        assert!((h - 0.5 * (e0 + e1) - 0.6).abs() < 1e-6, "edge keeps 0.6m kerb inset");
+
+        // Outer divider at u=4.5 drops cleanly instead of crossing into sidewalk or squashing lanes.
+        assert!(
+            StreetWorld::tapered_line_across(&outer_div, orig_half, h, &o).is_none(),
+            "outer divider at u=4.5 must terminate before tapered edge at h=4.5"
+        );
+        // Inner divider at u=1.5 keeps its true lane offset (zero lateral squashing).
+        let [d0, d1] = StreetWorld::tapered_line_across(&inner_div, orig_half, h, &o).expect("inner divider stays");
+        assert!((0.5 * (d0 + d1) - 1.5).abs() < 1e-6, "inner divider must not squash laterally");
+        // Centre line stays at u=0.
+        let [c0, c1] = StreetWorld::tapered_line_across(&centre, orig_half, h, &o).expect("centre stays");
+        assert!((0.5 * (c0 + c1)).abs() < 1e-6);
     }
 }
 

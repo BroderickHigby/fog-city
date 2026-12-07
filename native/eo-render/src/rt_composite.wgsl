@@ -285,9 +285,15 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     let w4 = look.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
     let vd = dot(w4.xyz / w4.w, look.cam_fwd.xyz);
     let n_up = normalize(gn.xyz * 2.0 - 1.0);
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let rel = w4.xyz / w4.w;
-    let in_box = rc_in_interior(rel + look.cam_pos.xyz); // (`--interior-pbr`) the market's enclosure
+    var in_box = 0.0;
+// sf:end
+// sf:INTERIOR_PBR+
+    in_box = max(in_box, rc_in_interior(rel + look.cam_pos.xyz)); // (`--interior-pbr`) the market's enclosure
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    in_box = max(in_box, iv_eval(rel + look.cam_pos.xyz).seal_sky); // (`--interior-volumes`) sealed interior volumes
 // sf:end
     var add = vec3<f32>(0.0);
     var dbg = vec3<f32>(0.0);
@@ -317,10 +323,10 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     if (rc_view.misc.x > 0.5) {
         // At night (`look.sun.y < 0`) the static RT BVH carries no streetlamps/shop lights,
         // so ease RTGI blend down toward the rig's night ambient fill while keeping full daytime bounce.
-// sf:INTERIOR_PBR-
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
         let day_gi = mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y));
-// sf:INTERIOR_PBR+
-        // (`--interior-pbr`) the market's practicals are in the traced scene: its traced light stays whole at night
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+        // Interior practicals are in the traced scene: their traced light stays whole at night.
         let day_gi = max(mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y)), in_box);
 // sf:end
         let fade = (1.0 - lk_smooth(rc_view.gi.z, rc_view.gi.w, vd)) * rc_view.gi.y * day_gi;
@@ -336,33 +342,28 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             // Keep a realistic residual indirect canyon floor so deeply occluded alleys never
             // collapse to pure black, while preserving crisp traced bounce color & occlusion.
             let sky_vis = clamp(s.v.a, 0.0, 1.0);
-// sf:!RT_REFINE&!INTERIOR_PBR+
-            let e = s.v.rgb + look.ambient.xyz + rc_sh(n) * ga.a * mix(0.08, 1.0, sky_vis);
-// sf:RT_REFINE&!INTERIOR_PBR+
-            // (`--rt-refine`) a floor of the cool Pacific sky in the traced shade (none in the open
-            // sky, so it is never counted twice): shaded brick, walks and the facades across the street airy.
-            let day_out = smoothstep(0.02, 0.16, look.sun.y);
-            let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
-            let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis));
-            let e = s.v.rgb + hemi_floor + look.ambient.xyz + rc_sh(n) * cool_sh * ga.a * mix(0.26, 1.0, sky_vis);
-// sf:INTERIOR_PBR+
-            // (`--interior-pbr`) inside the market the outdoor sky's ambient is cut: the shelves' crevices stay rich.
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
+            let inside = 0.0;
+            let amb_scale = 1.0;
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+            // Inside a sealed interior cut outdoor sky ambient so shelves, benches & niches stay rich.
             let inside = smoothstep(0.05, 0.35, in_box);
             let amb_scale = mix(1.0, mix(0.18, 0.85, sky_vis), inside);
-// sf:!RT_REFINE&INTERIOR_PBR+
+// sf:end
+// sf:RT_REFINE-
             let e = s.v.rgb + look.ambient.xyz * amb_scale + rc_sh(n) * ga.a * mix(0.08 * (1.0 - inside), 1.0, sky_vis);
-// sf:RT_REFINE&INTERIOR_PBR+
-            // (`--rt-refine`) the sky floor in the traced shade outdoors, none in the market.
+// sf:RT_REFINE+
+            // (`--rt-refine`) the sky floor in the traced shade outdoors, none inside sealed interiors.
             let day_out = smoothstep(0.02, 0.16, look.sun.y) * (1.0 - inside);
             let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
             let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
             let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis) * (1.0 - inside));
             let e = s.v.rgb + hemi_floor + look.ambient.xyz * amb_scale + rc_sh(n) * cool_sh * ga.a * mix(0.26 * (1.0 - inside), 1.0, sky_vis);
-// sf:!INTERIOR_PBR+
+// sf:end
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
             let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - rc_view.gi.x));
-// sf:INTERIOR_PBR+
-            // (`--interior-pbr`) near the eye (< 12 m) in the market the bottles', jars' and shelves' contact occlusion stays.
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+            // Near the eye (< 12 m) inside an interior volume preserve close-range contact occlusion.
             let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - max(rc_view.gi.x, mix(rc_view.gi.x, 0.78, inside * (1.0 - lk_smooth(2.5, 12.0, vd))))));
 // sf:end
             let traced = gb.rgb * e * ao;
@@ -388,11 +389,10 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
         if (fade > 0.0 && s.w > 0.0) {
             let gc = textureLoad(rc_gb_c, p, 0);
             let gd = textureLoad(rc_gb_d, p, 0);
-// sf:INTERIOR_PBR-
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
             let traced = gd.rgb * s.v.rgb;
-// sf:INTERIOR_PBR+
-            // (`--interior-pbr`) the market's honed floor (roughness <= 0.14): a waxed coat's Fresnel, so
-            // the ceiling bars, the oak endcaps and the coolers gleam across it.
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+            // Honed marble/terrazzo floors inside sealed interiors keep a clear sealer coat Fresnel.
             let n_c = normalize(gn.xyz * 2.0 - 1.0);
             let floor_coat = smoothstep(0.05, 0.35, in_box) * smoothstep(0.80, 0.92, n_c.y) * (1.0 - smoothstep(0.11, 0.18, gc.a));
             var gd_eff = gd.rgb;
@@ -443,6 +443,12 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
                 let long_w = smoothstep(85.0, 130.0, s.v.g);
                 vis_rt = mix(vis_rt, vis_csm, long_w);
             }
+// sf:SHADE_FIX+
+            // (`--shade-fix`, shade_fix.rs) the traced pass only adds shadow: it never lights a texel
+            // the raster map has in shade, since a crown missing from the traced scene (or larger than
+            // its stand-in) would otherwise lose its leaf shadow to full sun.
+            vis_rt = min(vis_rt, vis_csm);
+// sf:end
             let sun_unshad = max(gk.rgb, vec3<f32>(0.0));
             add = add + fade * sun_unshad * (vis_rt - vis_csm);
             if (rc_view.shadow_dbg.x > 0.5) {

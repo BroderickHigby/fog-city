@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "station": "Bay Jazz",
+      "title": "Tidal Satellite",
+      "artist": "Kainotomic",
+      "path": "bay-jazz/tidal-satellite.wav",
+      "bytes": 17280290,
+      "sha256": "e418228510fb41f4260394022ddc1e914152a11ef7e5e70fc5b2c5344450b455",
+      "url": "https://kaino.dev/api/library/music/jazz-04/download?format=wav",
+      "source_page": "https://kaino.dev/library/music?page=18#asset-jazz-04",
+      "license": "CC0-1.0"
+    },
+    {
+      "station": "Bay Jazz",
+      "title": "Quiet Voltage",
+      "artist": "Kainotomic",
+      "path": "bay-jazz/quiet-voltage.wav",
+      "bytes": 17280288,
+      "sha256": "e058b2ecea33e95d2c970a30d5bacf3e8da2712acca2512d3521190ccba5e395",
+      "url": "https://kaino.dev/api/library/music/jazz-07/download?format=wav",
+      "source_page": "https://kaino.dev/library/music?page=19#asset-jazz-07",
+      "license": "CC0-1.0"
+    },
+    {
+      "station": "Sunset Circuit",
+      "title": "Quiet Spark",
+      "artist": "Kainotomic",
+      "path": "sunset-circuit/quiet-spark.wav",
+      "bytes": 11520302,
+      "sha256": "0e2f9d7a4812fde845cd71e8a874bbb48452d11f8dc88521e6c8da5d39220adb",
+      "url": "https://kaino.dev/api/library/music/tech-explainer-01/download?format=wav",
+      "source_page": "https://kaino.dev/library/music?page=22#asset-tech-explainer-01",
+      "license": "CC0-1.0"
+    },
+    {
+      "station": "Sunset Circuit",
+      "title": "Drifting Anthem",
+      "artist": "Kainotomic",
+      "path": "sunset-circuit/drifting-anthem.wav",
+      "bytes": 11520306,
+      "sha256": "192a098925da9df2485e2e882fe7267b3f9f058e1cc54a0d899a10b50574ecbd",
+      "url": "https://kaino.dev/api/library/music/tech-explainer-06/download?format=wav",
+      "source_page": "https://kaino.dev/library/music?page=22#asset-tech-explainer-06",
+      "license": "CC0-1.0"
+    }
+  ]
+}

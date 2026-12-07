@@ -1,0 +1,150 @@
+{
+  "model": "commuter",
+  "licence": "Apache-2.0",
+  "attribution": "Earth Online contributors",
+  "generator": "scripts/assets/build-commuter-bicycle.py",
+  "sourceSha256": "874114b5dcaf1fa084254c195f4935406238daae812e68a824b366dc8bc1449a",
+  "blenderVersion": "5.3.0",
+  "source": "Original hand-authored frame, components, materials and rig built in Blender with this script.",
+  "dimensionReference": {
+    "source": "Trek FX 2 Disc Gen 3, rim, tyre, crank and component specifications",
+    "url": "https://www.trekbikes.com/us/en_US/bikes/hybrid-bikes/active-fitness-bikes/fx/fx-2-disc-gen-3/a/5258271/",
+    "use": "Reference for scale and component construction. Model geometry and paint are original."
+  },
+  "frame": "metres, +Y up, +Z forward, +X left, ground between the axles",
+  "wheelRadiusM": 0.349,
+  "crankLengthM": 0.17,
+  "wheelbaseM": 1.08,
+  "pedalTreadAboveSpindleM": 0.012,
+  "anchors": {
+    "saddle": [
+      0,
+      0.945,
+      -0.245
+    ],
+    "gripLeft": [
+      0.265,
+      1.025,
+      0.245
+    ],
+    "gripRight": [
+      -0.265,
+      1.025,
+      0.245
+    ],
+    "frontAxle": [
+      0,
+      0.349,
+      0.55
+    ],
+    "rearAxle": [
+      0,
+      0.349,
+      -0.53
+    ],
+    "crank": [
+      0,
+      0.282,
+      -0.103
+    ],
+    "pedalLeft": [
+      0.14,
+      0.282,
+      0.067
+    ],
+    "pedalRight": [
+      -0.14,
+      0.282,
+      -0.273
+    ],
+    "steerLower": [
+      0,
+      0.744,
+      0.377
+    ],
+    "steerUpper": [
+      0,
+      0.893,
+      0.328
+    ]
+  },
+  "paintMaterial": "VehiclePaint",
+  "palette": [
+    {
+      "name": "teal",
+      "hex": "#187d7b"
+    },
+    {
+      "name": "red",
+      "hex": "#b7463d"
+    },
+    {
+      "name": "blue",
+      "hex": "#315eae"
+    },
+    {
+      "name": "ivory",
+      "hex": "#d6ceae"
+    },
+    {
+      "name": "gold",
+      "hex": "#ce9237"
+    }
+  ],
+  "lods": [
+    {
+      "file": "commuter-lod0.glb",
+      "bytes": 543352,
+      "sha256": "342e366dd0cdba4c233543e622333be32cf37096bd226a537da466c9f303aca2",
+      "triangles": 21912,
+      "boundsM": {
+        "min": [
+          -0.3278,
+          0.0,
+          -0.904835
+        ],
+        "max": [
+          0.3278,
+          1.0458,
+          0.899
+        ]
+      }
+    },
+    {
+      "file": "commuter-lod1.glb",
+      "bytes": 241896,
+      "sha256": "583eda5a69df14bc0e4737f0c5410d6c2f4b0e8e94009e339cdd334722c46d4b",
+      "triangles": 8484,
+      "boundsM": {
+        "min": [
+          -0.327671,
+          0.0,
+          -0.903444
+        ],
+        "max": [
+          0.327671,
+          1.045443,
+          0.899
+        ]
+      }
+    },
+    {
+      "file": "commuter-lod2.glb",
+      "bytes": 61812,
+      "sha256": "5b0ada15db1b8aa890ff54385b14c4b263d65f7b72e657a1161e89cb1a067025",
+      "triangles": 1522,
+      "boundsM": {
+        "min": [
+          -0.324668,
+          0.0,
+          -0.903835
+        ],
+        "max": [
+          0.324668,
+          1.04594,
+          0.899
+        ]
+      }
+    }
+  ]
+}

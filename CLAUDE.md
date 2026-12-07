@@ -23,19 +23,38 @@ the two differ, AGENTS.md wins.
   digest. Only `artifacts/ASSETS.lock.json` and provenance are tracked under
   `artifacts/`; run `npm run verify:asset-lock` when anything there changes.
   See [Docs/ASSET-STORE.md](Docs/ASSET-STORE.md).
-- **Street standards.** Street, sidewalk, kerb, marking, crossing, signal,
+- **Street standards & 1:1 real-world references.** Never build streets or
+  sidewalks blindly: ground every street, sidewalk, curb, driveway cut,
+  plaza transition, junction, and paving change in real-world open/public
+  references (Caltrans HDM/Standard Plans, CA MUTCD, SF Public Works
+  Standard Plans & Better Streets Plan, HALS, international rulebooks,
+  OpenStreetMap/DataSF/USGS open data, and open/public-domain reference
+  photos) — never Google Maps, Google Earth, Street View, or committed
+  third-party photos. Street, sidewalk, kerb, marking, crossing, signal,
   sign, curb colour, parking and traffic-rule values come from
   `scripts/world-data/sources/california-street-standards.json` through
   `native/eo-data/src/standards.rs`, or from survey data. No literals. A
   departure is a deviation the owner approves, recorded in
-  `CALIFORNIA_STREET_DEVIATIONS`. See
-  [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.md).
+  `CALIFORNIA_STREET_DEVIATIONS`. Verify visible changes with matched
+  before/after captures checked against real-world reference traits. See
+  [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.md)
+  and [AGENTS.md](AGENTS.md#real-world-open-references-for-11-streets-and-sidewalks).
 - **Quality claims.** No visual claim from functional checks; before/after
   means two matched captures; never weaken a failing gate. The visual gate's
   recorded verdict is REJECT, and only a new blind review under
   [Docs/VISUAL_QUALITY_GATE.md](Docs/VISUAL_QUALITY_GATE.md) can change it.
 - **Frame budget.** The whole frame stays under 10 ms. State the cost of a
   change per bench path.
+- **Materials and 4K textures.** Building walls, bridges, landmarks,
+  parks/open-space structures and streets use at least **4K (4096x4096)**
+  scanned PBR textures through the shared CC0 pipeline (`--no-cc0-4k` /
+  `--cc0-res 2048` restores 2048 px). Always reuse and tag into existing shared
+  materials first (kit names in `native/eo-assets/data/kit-material-specs.json`,
+  `materials.street()`, or standard `surface` kinds / `:steel`, `:concrete`,
+  `:stone`, `:granite`, `:brick`, `:stucco`, `:wood`, `:plaza`, `:sand`,
+  `:planting`, `:park`, `:asphalt` tags for `eo_render::cc0::structure_class_for()`);
+  add a new 4K `CC0-1.0` set only when no existing material fits. See
+  [AGENTS.md](AGENTS.md#materials-and-4k-textures).
 - **Kill switches.** Every visual feature has a `--no-<feature>` switch that
   restores the previous output; a new feature adds one.
 - **Paths.** Optional assets live in the git-ignored `external/` folder,

@@ -28,6 +28,16 @@ const MAP: usize = 1024;
 const NO_SLOT: u16 = u16::MAX;
 /// Stream read window per slot (frames kept around the playhead).
 const WIN: usize = 4096;
+/// Ground-reflection comb delay ring size per emitter slot (power of two).
+const COMB_LEN: usize = 64;
+/// Nominal dry tire-on-asphalt contact frequency at `rate = 1.0`, Hz.
+const TIRE_CONTACT_HZ: f32 = 920.0;
+/// `lowpass_hz` above which wet-road spray (> 2.5 kHz) blends in, Hz.
+const TIRE_WET_START_HZ: f32 = 2_600.0;
+const TIRE_WET_SPAN_HZ: f32 = 3_800.0;
+/// Output scalar calibrating `Source::Noise` at `gain = 1.0`, `rate = 1.0`, dry
+/// (`lp = 2.3 kHz`) to the bank's -24 LUFS loop loudness target.
+const TIRE_REF_SCALE: f32 = 0.150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -37,9 +47,10 @@ pub enum Bus {
     Footsteps = 2,
     Effects = 3,
     Ui = 4,
+    Radio = 5,
 }
-pub const BUSES: usize = 5;
-pub const BUS_NAMES: [&str; BUSES] = ["ambience", "traffic", "footsteps", "effects", "ui"];
+pub const BUSES: usize = 6;
+pub const BUS_NAMES: [&str; BUSES] = ["ambience", "traffic", "footsteps", "effects", "ui", "radio"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
@@ -47,7 +58,10 @@ pub enum Source {
     /// `looping`, the clip's own loop region (else the whole range with a 60 ms
     /// crossfade) repeats until stopped.
     Clip { clip: ClipId, start: u32, len: u32, looping: bool },
-    /// Broadband noise (tyre and road roar), shaped by the voice's high cut.
+    /// Physical rubber-tire-on-asphalt noise (calibrated to the bank's -24 LUFS loop target):
+    /// Doppler-shifted toroidal air-cavity resonance, multi-pitch tread-block rolling whir,
+    /// dry aggregate contact grain, front/rear axle seam micro-thumps, ground-reflection comb
+    /// sweep, and bubbly wet-road spray when `lowpass_hz` opens past dry asphalt (> 2.6 kHz).
     Noise { seed: u32 },
 }
 
@@ -94,6 +108,7 @@ pub enum Cmd {
     Bus { bus: Bus, gain: f32 },
     Master(f32),
     StopAll { fade_s: f32 },
+    StopAllExcept { bus: Bus, fade_s: f32 },
 }
 
 /// What the audio thread reports (read from any thread).
@@ -116,6 +131,10 @@ pub struct Stats {
     pub refused_plays: AtomicU32,
     pub streams: AtomicU32,
     pub rate: AtomicU32,
+    /// Latest radio play handle in the high 32 bits, next source frame in the low
+    /// 32 bits. A frame of `u32::MAX` means the handle has ended or was refused.
+    /// Zero means the mixer has yet to process a radio play command.
+    pub radio_transport: AtomicU64,
 }
 
 impl Stats {
@@ -136,6 +155,46 @@ struct Window {
     start: u64,
     generation: u32,
     ended: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct TireState {
+    // Hollow toroidal tire air-cavity SVF (~215 Hz * rate, Doppler-shifted).
+    ic1_cav: f32,
+    ic2_cav: f32,
+    // Staggered multi-pitch tread-block impact SVFs (~410 Hz & ~585 Hz * rate).
+    ic1_tr1: f32,
+    ic2_tr1: f32,
+    ic1_tr2: f32,
+    ic2_tr2: f32,
+    // Dry rubber-asphalt contact SVF (~920 Hz * rate; HP output feeds wet spray).
+    ic1_ct: f32,
+    ic2_ct: f32,
+    // Wet-road spray high-pass (> 2.5 kHz) and macrotexture bump state.
+    z_whp: f32,
+    z_bump: f32,
+    // Variable-pitch tread block phase accumulators (smeared across 3 ratios).
+    tread_ph1: f32,
+    tread_ph2: f32,
+    tread_ph3: f32,
+    // Irregular pavement seam micro-thump (front axle followed by rear axle after wheelbase).
+    seam_timer: f32,
+    rear_axle_samp: u32,
+    seam_pulse: f32,
+    // Ring cursor into `Mixer::comb_bufs[slot]`.
+    comb_idx: u8,
+}
+
+impl TireState {
+    fn seeded(seed: u32) -> Self {
+        Self {
+            tread_ph1: ((seed >> 8) & 0xff) as f32 * (1.0 / 256.0),
+            tread_ph2: ((seed >> 16) & 0xff) as f32 * (1.0 / 256.0),
+            tread_ph3: ((seed >> 24) & 0xff) as f32 * (1.0 / 256.0),
+            seam_timer: 0.4 + (((seed >> 4) & 0xff) as f32 * (1.4 / 255.0)),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -169,14 +228,14 @@ struct Em {
     rate: f32,
     lp_a: f32,
     z1: f32,
-    z2: f32,
+    tire: TireState,
     rng: u32,
     est: f32,
     started: bool,
     /// Not yet chosen once: a new voice starts at full voice gain (its own fade-in shapes it).
     fresh: bool,
-    // this step's terms (left, right, rate, cut)
-    t: [f32; 4],
+    // this step's terms (left, right, rate, cut, distance_m)
+    t: [f32; 5],
 }
 
 pub struct Mixer {
@@ -186,6 +245,7 @@ pub struct Mixer {
     bank: Option<Arc<Bank>>,
     pub stats: Arc<Stats>,
     ems: Vec<Em>,
+    comb_bufs: Vec<[f32; COMB_LEN]>,
     map: Vec<u16>,
     listener: Listener,
     bus_t: [f32; BUSES],
@@ -201,8 +261,37 @@ pub struct Mixer {
     stream_gen: Vec<u32>,
     windows: Vec<Window>,
     peak: f32,
+    radio_id: u32,
+    radio_slot: u16,
     /// Select at the next step (a new source, or a stream's first data).
     reselect: bool,
+}
+
+#[inline]
+fn xorshift_f32(s: &mut u32) -> f32 {
+    let mut x = *s;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *s = x;
+    (x as f32 * (1.0 / 2147483648.0)) - 1.0
+}
+
+#[inline]
+fn svf_coeffs(fc: f32, q: f32, rate: f32) -> (f32, f32, f32, f32) {
+    let f = fc.clamp(30.0, rate * 0.4);
+    let g = (std::f32::consts::PI * f / rate).tan();
+    let k = 1.0 / q;
+    let a1 = 1.0 / (1.0 + g * (g + k));
+    let a2 = g * a1;
+    (a1, a2, g * a2, k)
+}
+
+/// Fast C1-smooth sine approximation on phase `p` in `[0, 1)` (peak +-1, no trig call).
+#[inline]
+fn fast_sin_unit(p: f32) -> f32 {
+    let x = 2.0 * p - 1.0;
+    4.0 * x * (1.0 - x.abs())
 }
 
 #[inline]
@@ -254,12 +343,12 @@ impl Mixer {
             rate: 1.0,
             lp_a: 1.0,
             z1: 0.0,
-            z2: 0.0,
+            tire: TireState::default(),
             rng: 1,
             est: 0.0,
             started: false,
             fresh: true,
-            t: [0.0, 0.0, 1.0, 20_000.0],
+            t: [0.0, 0.0, 1.0, 20_000.0, 0.0],
         };
         let n = streams.len();
         Mixer {
@@ -269,6 +358,7 @@ impl Mixer {
             bank: None,
             stats,
             ems: vec![empty; MAX_EMITTERS],
+            comb_bufs: vec![[0.0; COMB_LEN]; MAX_EMITTERS],
             map: vec![NO_SLOT; MAP],
             listener: Listener::default(),
             bus_t: [1.0; BUSES],
@@ -284,6 +374,8 @@ impl Mixer {
             stream_gen: vec![0; n],
             windows: (0..n).map(|_| Window { buf: Vec::with_capacity(WIN + stream::CHUNK), start: 0, generation: 0, ended: false }).collect(),
             peak: 0.0,
+            radio_id: 0,
+            radio_slot: NO_SLOT,
             reselect: true,
         }
     }
@@ -305,6 +397,9 @@ impl Mixer {
 
     fn free(&mut self, k: usize) {
         let id = self.ems[k].id;
+        if self.radio_slot == k as u16 {
+            self.radio_slot = NO_SLOT;
+        }
         if self.map[id as usize % MAP] == k as u16 {
             self.map[id as usize % MAP] = NO_SLOT;
         }
@@ -348,8 +443,9 @@ impl Mixer {
         e.mixed = false;
         e.gl = 0.0;
         e.gr = 0.0;
+        e.lp_a = if p.lowpass_hz >= 18_000.0 { 1.0 } else { spatial::one_pole_coeff(p.lowpass_hz, self.rate) };
         e.z1 = 0.0;
-        e.z2 = 0.0;
+        e.tire = TireState::default();
         e.stream = NO_SLOT;
         e.looping = None;
         e.started = false;
@@ -362,8 +458,8 @@ impl Mixer {
                     return;
                 };
                 let lo = start.min(c.frames);
-                let hi = if len == 0 { c.frames } else { (start + len).min(c.frames) };
-                if hi <= lo + 4 {
+                let hi = if len == 0 { c.frames } else { start.saturating_add(len).min(c.frames) };
+                if hi.saturating_sub(lo) <= 4 {
                     self.stats.refused_plays.fetch_add(1, Ordering::Relaxed);
                     return;
                 }
@@ -375,6 +471,18 @@ impl Mixer {
                 if looping {
                     let xf = (0.06 * c.rate as f32) as u32;
                     e.looping = Some(c.loop_region.unwrap_or([lo + xf.min((hi - lo) / 4), hi, xf.min((hi - lo) / 4)]));
+                    if let Some([ls, le, lxf]) = c.loop_region {
+                        // Start inside the clip's steady loop window (skipping pre-loop intros
+                        // such as engine cranks) with a deterministic phase offset so nearby cars
+                        // sharing a clip do not comb-filter in lockstep.
+                        let ls = ls.min(hi.saturating_sub(1));
+                        let le = le.min(hi);
+                        if start == 0 && le > ls {
+                            let span = (le - ls).saturating_sub(lxf).max(1) as u64;
+                            let phase = ((id as u64).wrapping_mul(0x9E37_79B1) >> 16) % span;
+                            e.head = (ls as u64 + phase) as f64;
+                        }
+                    }
                 }
                 if c.streamed() {
                     let Some(s) = self.stream_owner.iter().position(|&o| o == 0) else {
@@ -403,18 +511,30 @@ impl Mixer {
                 e.hi = u32::MAX;
                 e.head = 0.0;
                 e.clip_rate = 1.0;
-                e.rate = 1.0;
-                e.rng = seed | 1;
+                e.rate = p.pitch.clamp(0.1, 4.0);
+                let s = seed | 1;
+                e.rng = s;
+                e.tire = TireState::seeded(s);
+                self.comb_bufs[k] = [0.0; COMB_LEN];
             }
         }
         self.ems[k] = e;
         self.map[id as usize % MAP] = k as u16;
+        if p.bus == Bus::Radio {
+            self.radio_slot = k as u16;
+        }
         self.reselect = true;
     }
 
     fn apply(&mut self, c: Cmd) {
         match c {
-            Cmd::Play { id, p } => self.start(id, p),
+            Cmd::Play { id, p } => {
+                if p.bus == Bus::Radio {
+                    self.radio_id = id;
+                    self.radio_slot = NO_SLOT;
+                }
+                self.start(id, p);
+            }
             Cmd::Update { id, pos, vel, gain, pitch, lowpass_hz } => {
                 if let Some(k) = self.find(id) {
                     let e = &mut self.ems[k];
@@ -441,12 +561,15 @@ impl Mixer {
             Cmd::Listener(l) => self.listener = l,
             Cmd::Bus { bus, gain } => self.bus_t[bus as usize] = gain.max(0.0),
             Cmd::Master(g) => self.master_t = g.max(0.0),
-            Cmd::StopAll { fade_s } => {
-                for k in 0..self.ems.len() {
-                    if self.ems[k].id != 0 {
-                        self.stop_slot(k, fade_s);
-                    }
-                }
+            Cmd::StopAll { fade_s } => self.stop_voices(fade_s, None),
+            Cmd::StopAllExcept { bus, fade_s } => self.stop_voices(fade_s, Some(bus)),
+        }
+    }
+
+    fn stop_voices(&mut self, fade_s: f32, except: Option<Bus>) {
+        for k in 0..self.ems.len() {
+            if self.ems[k].id != 0 && Some(self.ems[k].p.bus) != except {
+                self.stop_slot(k, fade_s);
             }
         }
     }
@@ -463,8 +586,8 @@ impl Mixer {
     }
 
     /// Spatial terms of one emitter for this step: (left, right) gain before
-    /// the voice fade, the playback rate, the high-cut coefficient.
-    fn terms(&self, e: &Em, bank_gain: f32) -> (f32, f32, f32, f32) {
+    /// the voice fade, the playback rate, the high-cut Hz, and distance m (0 for 2D).
+    fn terms(&self, e: &Em, bank_gain: f32) -> (f32, f32, f32, f32, f32) {
         let bus = self.bus_g[e.p.bus as usize];
         let rate_scale = e.clip_rate * e.pitch_t.clamp(0.1, 4.0);
         match e.p.spatial {
@@ -474,12 +597,12 @@ impl Mixer {
                 let (l, r) = spatial::pan_gains(x);
                 let dop = if s.doppler > 0.0 { spatial::doppler(&self.listener, e.pos, e.vel, s.doppler) } else { 1.0 };
                 let cut = spatial::air_cutoff_hz(d, z).min(e.lp_t);
-                (g * l, g * r, rate_scale * dop, cut)
+                (g * l, g * r, rate_scale * dop, cut, d)
             }
             None => {
                 let g = e.gain_t * bus * bank_gain;
                 let (l, r) = spatial::pan_gains(e.pan_t);
-                (g * l, g * r, rate_scale, e.lp_t)
+                (g * l, g * r, rate_scale, e.lp_t, 0.0)
             }
         }
     }
@@ -557,6 +680,15 @@ impl Mixer {
         st.render_ns.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
         let pk = (self.peak * 1e6) as u32;
         st.peak_micro.fetch_max(pk, Ordering::Relaxed);
+        if self.radio_id != 0 {
+            let source_frame = if self.radio_slot == NO_SLOT {
+                u32::MAX
+            } else {
+                (self.ems[self.radio_slot as usize].head as u32).min(u32::MAX - 1)
+            };
+            let transport = (u64::from(self.radio_id) << 32) | u64::from(source_frame);
+            st.radio_transport.store(transport, Ordering::Relaxed);
+        }
         self.peak = 0.0;
     }
 
@@ -583,9 +715,9 @@ impl Mixer {
                 Source::Clip { clip, .. } => bank.clip(clip).map(|c| c.gain).unwrap_or(1.0),
                 Source::Noise { .. } => 1.0,
             };
-            let (l, r, rate, cut) = self.terms(&e, bank_gain);
+            let (l, r, rate, cut, dist) = self.terms(&self.ems[i], bank_gain);
             self.ems[i].est = (l * l + r * r).sqrt() * e.fade.max(0.05);
-            self.ems[i].t = [l, r, rate, cut];
+            self.ems[i].t = [l, r, rate, cut, dist];
         }
         if self.step_count % SELECT_EVERY == 0 || self.reselect {
             self.reselect = false;
@@ -610,7 +742,7 @@ impl Mixer {
                 },
                 Source::Noise { .. } => None,
             };
-            let [tl, tr, trate, cut] = e.t;
+            let [tl, tr, trate, cut, dist] = e.t;
             // Voice fade toward chosen / not chosen.
             let vt = if e.chosen { 1.0 } else { 0.0 };
             let v0 = if e.fresh && e.chosen { 1.0 } else { e.vgain };
@@ -636,28 +768,157 @@ impl Mixer {
                 let dr = (trate - e.rate) * inv;
                 let da = (lp_a - e.lp_a) * inv;
                 let (mut gl, mut gr, mut rate, mut a) = (e.gl, e.gr, e.rate, e.lp_a);
-                let (mut z1, mut z2) = (e.z1, e.z2);
+                let mut z1 = e.z1;
+                let mut next_rate = trate;
                 match (e.p.source, data) {
                     (Source::Noise { .. }, _) => {
+                        // Physical rubber-tire-on-asphalt pass-by model calibrated to -24 LUFS:
+                        // - Hollow toroidal tire air-cavity resonance (~215 Hz * rate, Q 4.8)
+                        // - Two staggered tread-block impact resonators (~410 & ~585 Hz * rate)
+                        // - Dry aggregate rubber contact (~920 Hz * rate) + irregular axle seam
+                        //   micro-thumps (front + rear wheel across a 2.7 m wheelbase)
+                        // - Lloyd's mirror ground-reflection comb sweep for 3D passing cars
+                        // - Bubbly high-passed (> 2.5 kHz) water spray only when `lp_t > 2.6 kHz`
+                        let rk = if e.started { 1.0 - (-(n as f32) / (0.015 * self.rate)).exp() } else { 1.0 };
+                        e.started = true;
+                        next_rate = e.rate + (trate - e.rate) * rk;
+
+                        let sr = next_rate.clamp(0.15, 3.0);
+                        let (c_a1, c_a2, c_a3, c_k) = svf_coeffs(215.0 * sr, 4.8, self.rate);
+                        let (t1_a1, t1_a2, t1_a3, t1_k) = svf_coeffs(410.0 * sr, 3.0, self.rate);
+                        let (t2_a1, t2_a2, t2_a3, t2_k) = svf_coeffs(585.0 * sr, 3.0, self.rate);
+                        let (ct_a1, ct_a2, ct_a3, ct_k) = svf_coeffs(TIRE_CONTACT_HZ * sr, 1.7, self.rate);
+
+                        let wet_mix = ((e.lp_t - TIRE_WET_START_HZ) / TIRE_WET_SPAN_HZ).clamp(0.0, 1.0) * 0.16;
+                        let whp_a = spatial::one_pole_coeff(2_500.0, self.rate);
+                        let bump_a = spatial::one_pole_coeff((26.0 * sr).clamp(8.0, 60.0), self.rate);
+
+                        // Lloyd's mirror ground-reflection path delay (~0.8 m / d): coherent on
+                        // close pass-bys (< 24 m), decorrelated farther away; off for 2D.
+                        let comb_mix = if dist > 0.0 { 0.35 * (1.0 - ((dist - 4.0) / 20.0).clamp(0.0, 1.0)) } else { 0.0 };
+                        let delay_samp = ((0.8 / dist.max(1.8)) * (self.rate / spatial::SPEED_OF_SOUND)).clamp(3.0, (COMB_LEN - 3) as f32);
+                        let d_int = delay_samp.floor() as usize;
+                        let d_frac = delay_samp - d_int as f32;
+
+                        let inv_rate = 1.0 / self.rate;
+                        let f_tread = 350.0 * sr;
+                        let dt1 = f_tread * inv_rate;
+                        let dt2 = (f_tread * 1.18) * inv_rate;
+                        let dt3 = (f_tread * 1.37) * inv_rate;
+                        let seam_decay = (-1.0 / (0.0028 * self.rate)).exp();
+                        let axle_samples = ((0.21 / sr.max(0.25)) * self.rate).clamp(1200.0, self.rate) as u32;
+                        let norm = TIRE_REF_SCALE * (self.rate / (TIRE_CONTACT_HZ * sr)).sqrt();
+
                         let mut s = e.rng;
-                        // White noise; two one-poles make a road roar. Gain makes up the
-                        // first pole's loss of power so the level follows `gain`.
-                        let make_up = (1.0 / (lp_a / (2.0 - lp_a)).max(1e-4)).sqrt().min(30.0);
+                        let mut t = e.tire;
+                        let comb = &mut self.comb_bufs[i];
+                        let mut ci = t.comb_idx as usize & (COMB_LEN - 1);
                         for j in 0..n {
-                            s ^= s << 13;
-                            s ^= s >> 17;
-                            s ^= s << 5;
-                            let w = (s as f32 * (1.0 / 2147483648.0)) - 1.0;
-                            z1 += a * (w - z1);
-                            z2 += a * (z1 - z2);
-                            let y = z2 * make_up;
+                            // High-kurtosis asphalt aggregate micro-impacts (grainy rubber, not flat static).
+                            let u1 = xorshift_f32(&mut s);
+                            let u2 = xorshift_f32(&mut s);
+                            let w = 0.5 * (u1 + u2);
+                            let au1 = u1.abs();
+                            let grain = if au1 > 0.86 { u1.signum() * (au1 - 0.86) * 10.0 } else { 0.0 };
+                            let exc = w * 0.35 + (w * w * w * 2.2 + grain) * 0.65;
+
+                            // Smeared 3-ratio variable-pitch tread cadence (organic rubber whir).
+                            let u_bump = xorshift_f32(&mut s);
+                            t.z_bump += bump_a * (u_bump - t.z_bump);
+                            t.tread_ph1 += dt1 * (1.0 + 0.06 * t.z_bump);
+                            if t.tread_ph1 >= 1.0 {
+                                t.tread_ph1 -= 1.0;
+                            }
+                            t.tread_ph2 += dt2 * (1.0 - 0.05 * t.z_bump);
+                            if t.tread_ph2 >= 1.0 {
+                                t.tread_ph2 -= 1.0;
+                            }
+                            t.tread_ph3 += dt3;
+                            if t.tread_ph3 >= 1.0 {
+                                t.tread_ph3 -= 1.0;
+                            }
+                            let tread_mod = 1.0
+                                + (0.28 / 2.3)
+                                    * (fast_sin_unit(t.tread_ph1) + 0.75 * fast_sin_unit(t.tread_ph2) + 0.55 * fast_sin_unit(t.tread_ph3));
+
+                            // Subtle irregular pavement seam thump (front + rear axle pair).
+                            t.seam_timer -= inv_rate;
+                            if t.seam_timer <= 0.0 {
+                                let r01 = (xorshift_f32(&mut s) + 1.0) * 0.5;
+                                t.seam_timer = (0.75 + r01 * 1.6) / sr.max(0.35);
+                                t.seam_pulse += 0.8 + 0.4 * r01;
+                                t.rear_axle_samp = axle_samples;
+                            }
+                            if t.rear_axle_samp > 0 {
+                                t.rear_axle_samp -= 1;
+                                if t.rear_axle_samp == 0 {
+                                    t.seam_pulse += 0.75;
+                                }
+                            }
+                            t.seam_pulse *= seam_decay;
+                            let seam_imp = t.seam_pulse * u2;
+                            let road_exc = exc * tread_mod + seam_imp * 0.55;
+
+                            // 1) Hollow toroidal tire air cavity (~215 Hz * rate).
+                            let v3 = road_exc - t.ic2_cav;
+                            let v1 = c_a1 * t.ic1_cav + c_a2 * v3;
+                            let v2 = t.ic2_cav + c_a2 * t.ic1_cav + c_a3 * v3;
+                            t.ic1_cav = 2.0 * v1 - t.ic1_cav;
+                            t.ic2_cav = 2.0 * v2 - t.ic2_cav;
+                            let bp_cav = c_k * v1;
+
+                            // 2) Primary staggered tread impact band (~410 Hz * rate).
+                            let v3 = road_exc - t.ic2_tr1;
+                            let v1 = t1_a1 * t.ic1_tr1 + t1_a2 * v3;
+                            let v2 = t.ic2_tr1 + t1_a2 * t.ic1_tr1 + t1_a3 * v3;
+                            t.ic1_tr1 = 2.0 * v1 - t.ic1_tr1;
+                            t.ic2_tr1 = 2.0 * v2 - t.ic2_tr1;
+                            let bp_tr1 = t1_k * v1;
+
+                            // 3) Secondary staggered tread impact band (~585 Hz * rate).
+                            let v3 = road_exc - t.ic2_tr2;
+                            let v1 = t2_a1 * t.ic1_tr2 + t2_a2 * v3;
+                            let v2 = t.ic2_tr2 + t2_a2 * t.ic1_tr2 + t2_a3 * v3;
+                            t.ic1_tr2 = 2.0 * v1 - t.ic1_tr2;
+                            t.ic2_tr2 = 2.0 * v2 - t.ic2_tr2;
+                            let bp_tr2 = t2_k * v1;
+
+                            // 4) Dry rubber contact grain (~920 Hz * rate) + orthogonal HP for wet spray.
+                            let ct_exc = exc * (0.85 + 0.15 * tread_mod);
+                            let v3 = ct_exc - t.ic2_ct;
+                            let v1 = ct_a1 * t.ic1_ct + ct_a2 * v3;
+                            let v2 = t.ic2_ct + ct_a2 * t.ic1_ct + ct_a3 * v3;
+                            t.ic1_ct = 2.0 * v1 - t.ic1_ct;
+                            t.ic2_ct = 2.0 * v2 - t.ic2_ct;
+                            let bp_ct = ct_k * v1;
+                            let hp_ct = ct_exc - bp_ct - v2;
+
+                            // Bubbly high-frequency water spray (> 2.5 kHz) when wet.
+                            t.z_whp += whp_a * (hp_ct - t.z_whp);
+                            let wet_sig = (hp_ct - t.z_whp) * wet_mix * (0.75 + 0.5 * w.abs());
+
+                            let mut sig = bp_cav * 0.72 + bp_tr1 * 0.54 + bp_tr2 * 0.38 + bp_ct * 0.34 + wet_sig;
+
+                            if comb_mix > 0.0 {
+                                comb[ci] = sig;
+                                let r0 = ci.wrapping_sub(d_int) & (COMB_LEN - 1);
+                                let r1 = r0.wrapping_sub(1) & (COMB_LEN - 1);
+                                let delayed = comb[r0] * (1.0 - d_frac) + comb[r1] * d_frac;
+                                ci = (ci + 1) & (COMB_LEN - 1);
+                                sig -= comb_mix * delayed;
+                            }
+
+                            z1 += a * (sig - z1);
+                            let y = z1 * norm;
                             acc[2 * j] += y * gl;
                             acc[2 * j + 1] += y * gr;
                             gl += dgl;
                             gr += dgr;
                             a += da;
                         }
+                        t.comb_idx = ci as u8;
                         e.rng = s;
+                        e.tire = t;
                     }
                     (Source::Clip { .. }, Some(d)) => {
                         let (lo, hi) = (e.lo as i64, e.hi as i64);
@@ -740,10 +1001,9 @@ impl Mixer {
                 }
                 e.gl = tgl;
                 e.gr = tgr;
-                e.rate = trate;
+                e.rate = next_rate;
                 e.lp_a = lp_a;
                 e.z1 = z1;
-                e.z2 = z2;
                 if v1 == 0.0 {
                     e.mixed = false;
                 }
@@ -755,15 +1015,25 @@ impl Mixer {
                 e.lp_a = lp_a;
                 e.mixed = false;
                 match e.p.source {
-                    Source::Noise { .. } => {}
+                    Source::Noise { .. } => {
+                        e.z1 = 0.0;
+                        e.tire = TireState::seeded(e.rng);
+                        self.comb_bufs[i] = [0.0; COMB_LEN];
+                        e.started = false;
+                    }
                     Source::Clip { .. } => {
                         if e.stream != NO_SLOT {
                             // Keep the stream in step (its data is dropped).
                             let s = e.stream as usize;
-                            // Not heard yet: wait for its first data (then it is chosen); heard before: keep time.
+                            // Wait for the first data. Radio keeps time even when muted.
                             if !e.started {
-                                if self.fill(s, e.head as u64 + 8) {
+                                let have = self.fill(s, e.head as u64 + 8);
+                                let window = &self.windows[s];
+                                if have || !window.buf.is_empty() {
                                     self.reselect = true;
+                                    e.started = e.p.bus == Bus::Radio;
+                                } else if window.ended {
+                                    ended = true;
                                 }
                             } else {
                                 e.head += (trate as f64) * n as f64;
@@ -862,5 +1132,8 @@ impl Mixer {
 
 /// Memory the mixer holds outside the bank, bytes.
 pub fn mixer_bytes(cmd_ring: usize) -> usize {
-    MAX_EMITTERS * std::mem::size_of::<Em>() + stream::MAX_STREAMS * (WIN + stream::CHUNK) * 4 + cmd_ring * std::mem::size_of::<Cmd>() + MAP * 2
+    MAX_EMITTERS * (std::mem::size_of::<Em>() + std::mem::size_of::<[f32; COMB_LEN]>())
+        + stream::MAX_STREAMS * (WIN + stream::CHUNK) * 4
+        + cmd_ring * std::mem::size_of::<Cmd>()
+        + MAP * 2
 }

@@ -163,6 +163,11 @@ impl UploadQueue {
         self.jobs.len()
     }
 
+    /// Includes staged copies until their command buffer has been submitted.
+    pub fn pending_tag(&self, tag: u64) -> bool {
+        self.jobs.iter().any(|job| job.tag == tag)
+    }
+
     pub fn pending_bytes(&self) -> u64 {
         self.jobs.iter().map(|j| j.bytes()).sum()
     }

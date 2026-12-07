@@ -1,0 +1,538 @@
+{
+  "version": "city-heroes-v1",
+  "note": "San Francisco city landmark F_UV0_MAPS hero GLBs (Bay Bridge West Span, Ferry Building, Conservatory of Flowers, Mission Dolores Park) built deterministically by scripts/blender-landmarks/build_city_heroes.py from verified >= 4K CC0-1.0 PBR sources and Cycles AO/bevel bakes. Frame: glTF Y-up, single `body` material carrying 1024x1024 baseline-JPEG albedo, tangent-space normal, and ORM (R=AO, G=roughness, B=metalness) maps.",
+  "assets": {
+    "bay_bridge_luminaire_hero": {
+      "path": "public/assets/landmarks/city-heroes/bay_bridge_luminaire_hero.glb",
+      "url": "/assets/landmarks/city-heroes/bay_bridge_luminaire_hero.glb",
+      "landmark": "Bay Bridge West Span",
+      "slot": "bay_bridge_roadway_and_lower_deck_luminaire",
+      "pivotAnchor": "top stringer/arm mounting center (0, 0, 0); long axis along +X (2.44 m), hangs to y = -0.31 m",
+      "sha256": "410ea078539e792cdb1c254fb4b2c5a191193a45645a58b092cf5a539ab7fc85",
+      "bytes": 289860,
+      "triangles": 752,
+      "dimensionsM": [
+        2.44,
+        0.312,
+        0.394
+      ],
+      "boundsM": {
+        "min": [
+          -1.22,
+          -0.312,
+          -0.197
+        ],
+        "max": [
+          1.22,
+          0,
+          0.197
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 58463
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 88233
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 99210
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "Metal009",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg"
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model + Cycles-baked 4K CC0 PBR atlas (scripts/blender-landmarks/build_city_heroes.py)",
+        "script": "scripts/blender-landmarks/build_city_heroes.py",
+        "scriptSha256": "828d149e8228d77b2e35cd184c52347893caf3e17771bfd40cb4113d6136f9bc",
+        "blender": "5.3.0",
+        "license": "CC0-1.0 textures / authored geometry for this repository"
+      }
+    },
+    "conservatory_botanical_plaque_hero": {
+      "path": "public/assets/landmarks/city-heroes/conservatory_botanical_plaque_hero.glb",
+      "url": "/assets/landmarks/city-heroes/conservatory_botanical_plaque_hero.glb",
+      "landmark": "Conservatory of Flowers",
+      "slot": "conservatory_botanical_plaque_and_pedestal_urn",
+      "pivotAnchor": "floor plinth center (0, 0, 0); height 1.24 m, upward-angled bronze plaque faces +Z",
+      "sha256": "8a95b05d4cd87b387d1d817ab5f3916011945876704d7428430e9554ad78ea3b",
+      "bytes": 317628,
+      "triangles": 982,
+      "dimensionsM": [
+        0.46,
+        1.245,
+        0.5521
+      ],
+      "boundsM": {
+        "min": [
+          -0.23,
+          0,
+          -0.23
+        ],
+        "max": [
+          0.23,
+          1.245,
+          0.3221
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 89271
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 99124
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 83122
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "Concrete042A",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_NormalGL.jpg"
+        },
+        {
+          "id": "Metal009",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg"
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model + Cycles-baked 4K CC0 PBR atlas (scripts/blender-landmarks/build_city_heroes.py)",
+        "script": "scripts/blender-landmarks/build_city_heroes.py",
+        "scriptSha256": "828d149e8228d77b2e35cd184c52347893caf3e17771bfd40cb4113d6136f9bc",
+        "blender": "5.3.0",
+        "license": "CC0-1.0 textures / authored geometry for this repository"
+      }
+    },
+    "dolores_acorn_lamp_hero": {
+      "path": "public/assets/landmarks/city-heroes/dolores_acorn_lamp_hero.glb",
+      "url": "/assets/landmarks/city-heroes/dolores_acorn_lamp_hero.glb",
+      "landmark": "Mission Dolores Park",
+      "slot": "dolores_park_historic_sf_acorn_streetlamp",
+      "pivotAnchor": "ground base center (0, 0, 0); buried skirt to -0.22 m, globe at 4.65 m, finial 5.15 m",
+      "sha256": "084be5b7744c91547b6ec7110b50b3557849f10328f9ff37c9648abee9abf337",
+      "bytes": 236132,
+      "triangles": 748,
+      "dimensionsM": [
+        0.4157,
+        5.37,
+        0.4157
+      ],
+      "boundsM": {
+        "min": [
+          -0.2079,
+          -0.22,
+          -0.2079
+        ],
+        "max": [
+          0.2079,
+          5.15,
+          0.2079
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 48882
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 65808
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 87563
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "Metal009",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg"
+        },
+        {
+          "id": "Concrete042A",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_NormalGL.jpg"
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model + Cycles-baked 4K CC0 PBR atlas (scripts/blender-landmarks/build_city_heroes.py)",
+        "script": "scripts/blender-landmarks/build_city_heroes.py",
+        "scriptSha256": "828d149e8228d77b2e35cd184c52347893caf3e17771bfd40cb4113d6136f9bc",
+        "blender": "5.3.0",
+        "license": "CC0-1.0 textures / authored geometry for this repository"
+      }
+    },
+    "dolores_park_bench_hero": {
+      "path": "public/assets/landmarks/city-heroes/dolores_park_bench_hero.glb",
+      "url": "/assets/landmarks/city-heroes/dolores_park_bench_hero.glb",
+      "landmark": "Mission Dolores Park",
+      "slot": "dolores_park_redwood_and_concrete_bench",
+      "pivotAnchor": "ground center (0, 0, 0); long axis along +X (1.92 m), faces +Z, seat height 0.44 m",
+      "sha256": "5b15710186ccf343cb5f8d02ae64e7a6b6a4f2ff6124ea4a4c5973a7b27347ec",
+      "bytes": 372004,
+      "triangles": 1168,
+      "dimensionsM": [
+        1.92,
+        0.9884,
+        0.59
+      ],
+      "boundsM": {
+        "min": [
+          -0.96,
+          -0.12,
+          -0.34
+        ],
+        "max": [
+          0.96,
+          0.8684,
+          0.25
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 110495
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 85718
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 111297
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "Planks010",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Planks010/x/Planks010_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Planks010/x/Planks010_4K-JPG_NormalGL.jpg"
+        },
+        {
+          "id": "Concrete042A",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_NormalGL.jpg"
+        },
+        {
+          "id": "Metal009",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg"
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model + Cycles-baked 4K CC0 PBR atlas (scripts/blender-landmarks/build_city_heroes.py)",
+        "script": "scripts/blender-landmarks/build_city_heroes.py",
+        "scriptSha256": "828d149e8228d77b2e35cd184c52347893caf3e17771bfd40cb4113d6136f9bc",
+        "blender": "5.3.0",
+        "license": "CC0-1.0 textures / authored geometry for this repository"
+      }
+    },
+    "ferry_arcade_lantern_hero": {
+      "path": "public/assets/landmarks/city-heroes/ferry_arcade_lantern_hero.glb",
+      "url": "/assets/landmarks/city-heroes/ferry_arcade_lantern_hero.glb",
+      "landmark": "Ferry Building",
+      "slot": "ferry_building_arcade_hanging_lantern",
+      "pivotAnchor": "arcade ceiling canopy center (0, 0, 0); hangs down to y = -1.16 m",
+      "sha256": "4e931a3eec88875e78fa81be0392c19b75221db72e2bc15205cd5b1daf7dd9d0",
+      "bytes": 240388,
+      "triangles": 772,
+      "dimensionsM": [
+        0.4767,
+        1.165,
+        0.4767
+      ],
+      "boundsM": {
+        "min": [
+          -0.2384,
+          -1.165,
+          -0.2384
+        ],
+        "max": [
+          0.2384,
+          0,
+          0.2384
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 32999
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 76731
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 91424
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "Metal009",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg"
+        },
+        {
+          "id": "Concrete042A",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_NormalGL.jpg"
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model + Cycles-baked 4K CC0 PBR atlas (scripts/blender-landmarks/build_city_heroes.py)",
+        "script": "scripts/blender-landmarks/build_city_heroes.py",
+        "scriptSha256": "828d149e8228d77b2e35cd184c52347893caf3e17771bfd40cb4113d6136f9bc",
+        "blender": "5.3.0",
+        "license": "CC0-1.0 textures / authored geometry for this repository"
+      }
+    },
+    "ferry_bollard_hero": {
+      "path": "public/assets/landmarks/city-heroes/ferry_bollard_hero.glb",
+      "url": "/assets/landmarks/city-heroes/ferry_bollard_hero.glb",
+      "landmark": "Ferry Building",
+      "slot": "ferry_building_waterfront_arcade_bollard",
+      "pivotAnchor": "plaza ground center (0, 0, 0); height 1.04 m with 0.04 m buried base skirt",
+      "sha256": "9bd412ce5996b92da152a2d5ad6e9b9758da4e6eb4bebb3be9217ce5f56b115f",
+      "bytes": 235232,
+      "triangles": 816,
+      "dimensionsM": [
+        0.344,
+        1.085,
+        0.344
+      ],
+      "boundsM": {
+        "min": [
+          -0.172,
+          -0.04,
+          -0.172
+        ],
+        "max": [
+          0.172,
+          1.045,
+          0.172
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 49301
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 66508
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 82886
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "Metal009",
+          "source": "ambientcg",
+          "licence": "CC0-1.0",
+          "resolution": "4k",
+          "albedoRel": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "normalRel": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg"
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model + Cycles-baked 4K CC0 PBR atlas (scripts/blender-landmarks/build_city_heroes.py)",
+        "script": "scripts/blender-landmarks/build_city_heroes.py",
+        "scriptSha256": "828d149e8228d77b2e35cd184c52347893caf3e17771bfd40cb4113d6136f9bc",
+        "blender": "5.3.0",
+        "license": "CC0-1.0 textures / authored geometry for this repository"
+      }
+    }
+  }
+}

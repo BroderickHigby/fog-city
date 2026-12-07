@@ -89,8 +89,7 @@ impl Action {
             Action::Interact => &["KeyE"],
             Action::VehicleToggle => &["KeyF"],
             Action::ShiftDirection => &["KeyR"],
-            Action::Throttle => &["KeyW", "ArrowUp"],
-            Action::Brake => &["KeyS", "ArrowDown"],
+            Action::Throttle | Action::Brake => &[], // Keyboard drive uses the movement keys.
             Action::Handbrake => &["Space"],
             Action::LookBehind => &["KeyC"],
             Action::Pause => &["Escape"],

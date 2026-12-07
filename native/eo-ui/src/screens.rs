@@ -2581,7 +2581,11 @@ fn hud_screen(p: &mut Painter, c: &mut Ctx) {
         }
     }
 
-    // 5. Center-Bottom Contextual Interaction Prompt (`[E] ENTER VEHICLE`).
+    // 5. Center-Bottom Station Clipper Balance Pill (optional) & Contextual Interaction Prompt (`[E] ENTER VEHICLE`).
+    let prompt_visible = pl.show_prompts && hs.prompt.is_some();
+    if let Some(badge) = hs.clipper_badge.as_deref() {
+        crate::clipper::draw_hud_clipper_badge(p, vp, ey, badge, prompt_visible);
+    }
     if pl.show_prompts {
         if let Some((key, text)) = &hs.prompt {
             let ps = st(Stack::HudSans, 600, c.len(hud::FS_PROMPT)).tracking(0.06).upper();

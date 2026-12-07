@@ -137,6 +137,7 @@ impl Script {
                     s.vehicle_toggle = v.abs() < 0.3 && k % 2 == 0;
                 }
             }
+            Mode::Boating(_) | Mode::Cycling(_) => {}
         }
         s
     }
@@ -242,6 +243,7 @@ pub fn run_with_config(game: &Arc<GameWorld>, source: &Arc<eo_sim::native::Nativ
         match p.player.mode {
             Mode::OnFoot => walked += out.len(),
             Mode::Driving(_) => drove += out.len(),
+            Mode::Boating(_) | Mode::Cycling(_) => {}
         }
         drawn_offset_m.push(p.offset(dt).length());
         let t1 = Instant::now();
