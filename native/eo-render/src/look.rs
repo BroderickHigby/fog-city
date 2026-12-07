@@ -2065,6 +2065,12 @@ pub struct ShaderFeatures {
     /// `// sf:WINDOW_GLASS_ALL`: rooms.wgsl, rt_reflect.wgsl; `hybrid_rooms::window_glass_from_args`).
     /// Compiled in only with the switch (no runtime gate): `ALL` and `NONE` leave it false.
     pub window_glass: bool,
+    /// (`--traced-windows`) A window the traced glass reflection meets on another facade drawn
+    /// as its own reflection over its room, and a recessed shop front seeing past its own
+    /// building's outer plane (rt_reflect.wgsl `// sf:TRACED_WINDOWS`, `rr_trace_glass` only;
+    /// `rt_reflect::traced_windows_from_args`). Compiled in only with the switch (no runtime
+    /// gate): `ALL` and `NONE` leave it false, and no tier or look turns it on.
+    pub traced_windows: bool,
     /// (`--car-rt`) Traced reflections on the near cars' lacquer, glass and bare metal
     /// (agents_rt.wgsl; agents.rs `car_rt_source`, `AgentsGpu::enable_car_rt`): the cars' own
     /// traced pipelines are made only with it (and the traced scene), the agents' other
@@ -2139,6 +2145,7 @@ impl ShaderFeatures {
         cinematic_shaders: false,
         night_light: false,
         window_glass: false,
+        traced_windows: false,
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
@@ -2195,6 +2202,7 @@ impl ShaderFeatures {
         cinematic_shaders: false,
         night_light: false,
         window_glass: false,
+        traced_windows: false,
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
@@ -2306,6 +2314,7 @@ impl ShaderFeatures {
             cinematic_shaders: o.look.is_cinematic() && o.cinematic_shaders,
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
+            traced_windows: crate::rt_reflect::traced_windows_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
             interior_volumes: o.interior_volumes,
@@ -2765,6 +2774,8 @@ fn sf_select_full(
         // near pipelines (not the props', agents' or far layer's), `WINDOW_GLASS_ALL` the traced passes
         "WINDOW_GLASS" => f.window_glass && weather_fx_floor,
         "WINDOW_GLASS_ALL" => f.window_glass,
+        // (`--traced-windows`) the windows the traced glass reflection meets (rt_reflect.wgsl)
+        "TRACED_WINDOWS" => f.traced_windows,
         // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
         "RT_CONTACT" => f.rt_contact,
         // (`--interior-volumes`) multi-volume interior lighting: `INTERIOR_VOLUMES` in city near/blend/probe

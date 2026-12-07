@@ -305,8 +305,8 @@ fn rr_eval_miss(world: vec3<f32>, n: vec3<f32>, o: vec3<f32>, l: vec3<f32>, roug
     return vec4<f32>(rad, t);
 }
 
-// sf:WINDOW_GLASS_ALL+
-// (`--window-glass`) A window the glass's mirror ray meets on another facade (`RT_F_GLASS` on a
+// sf:TRACED_WINDOWS+
+// (`--traced-windows`) A window the glass's mirror ray meets on another facade (`RT_F_GLASS` on a
 // `RT_HF_FACADE` hit), in place of rt_scene.wgsl's secondary glass (dark glass under the open
 // sky's gradient, which made a shop front across the street a flat sunset band, and by night a
 // 3 m hash of flat lit tiles): what a pane is, its own reflection of the street it faces over
@@ -376,11 +376,11 @@ fn wg_window_hit(h: RtHit, o: vec3<f32>, d: vec3<f32>, rad_rig: vec3<f32>, env_i
         let h2 = rt_hit(o2, gr, 0.04, WG_HIT_FAR);
         var near_r: vec3<f32>;
         if (h2.hit) {
-// sf:WINDOW_GLASS_ALL&!RT_REFINE+
+// sf:TRACED_WINDOWS&!RT_REFINE+
             near_r = rt_hit_light_ex(h2, o2, gr, rr.params.z, 2.0 * rr.fwd.w, false);
-// sf:WINDOW_GLASS_ALL&RT_REFINE+
+// sf:TRACED_WINDOWS&RT_REFINE+
             near_r = rt_hit_light_ex(h2, o2, gr, rr.params.z, 2.0 * rr.fwd.w, 1.0, false);
-// sf:WINDOW_GLASS_ALL+
+// sf:TRACED_WINDOWS+
         } else {
             near_r = rr_miss_sky(gr, 0.06, env_i);
             // the sun in the pane, where the street lets the pane see it: a glint
@@ -792,12 +792,12 @@ fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
         let is_self = nd >= 0.48 && hit.t < self_lim;
         let rev_lim = select(side_lim, head_lim, abs(hit.n.y) >= 0.55);
         let is_reveal = nd < 0.48 && hit.t < rev_lim;
-// sf:WINDOW_GLASS_ALL-
+// sf:TRACED_WINDOWS-
         if (!is_self && !is_reveal) {
             break;
         }
-// sf:WINDOW_GLASS_ALL+
-        // (`--window-glass`) the building's own outer plane a little in front of a recessed pane (the
+// sf:TRACED_WINDOWS+
+        // (`--traced-windows`) the building's own outer plane a little in front of a recessed pane (the
         // traced scene's shell across an arcade or a set-back shop front, `WG_SHELL_M`): not what the
         // glass sees, so the street beyond it is (a facade across the street lies far further out)
         let is_shell = nd >= 0.9 && dot(o + l * hit.t - world, n) < WG_SHELL_M && (hit.flags & WG_KEEP_HITS) == 0u;
@@ -821,8 +821,8 @@ fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
         rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
 // sf:end
         t = hit.t;
-// sf:WINDOW_GLASS_ALL+
-        rad = wg_window_hit(hit, o, l, rad, gd.a); // (`--window-glass`) a window across the street: its reflection over its room
+// sf:TRACED_WINDOWS+
+        rad = wg_window_hit(hit, o, l, rad, gd.a); // (`--traced-windows`) a window across the street: its reflection over its room
 // sf:end
     } else {
         let miss = rr_eval_miss(world, n, o, l, min(gc.a, 0.06), gd.a * 4.0);
