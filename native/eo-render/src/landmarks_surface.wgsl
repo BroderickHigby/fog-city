@@ -5072,6 +5072,9 @@ const NT_TURF_THETA: f32 = -0.15;
 const NT_TURF_RHO0: f32 = 0.1;
 const NT_TURF_STRIPE_M: f32 = 1.6;
 const NT_TURF_STRIPE: f32 = 0.14;
+// (set by cc0.wgsl `cc0_ground` under LAWN_PHOTOREAL): x near soil/thatch weight (0..1 across 5..15 m),
+// y scanned soil-vs-thatch share (0 matted thatch .. 1 dark soil), z scanned RHM AO, w scanned RHM rough.
+var<private> nt_lawn_floor: vec4<f32> = vec4<f32>(0.0);
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
 // (`--lawn-albedo`) a mown lawn's luminance: measured healthy turfgrass canopies
@@ -5377,7 +5380,8 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         ts_s.ao = 1.0;
         ts_surface(&ts_s, world, n, dpx, dpy, ts_patch);
         alb = mix(alb, ts_s.albedo, ts_w);
-        (*s).rough = mix((*s).rough, ts_s.rough, ts_w);
+        let ts_rough = select(ts_s.rough, mix(ts_s.rough, nt_lawn_floor.w, 0.68), LB_LAWN_PHOTOREAL && nt_lawn_floor.w > 0.01);
+        (*s).rough = mix((*s).rough, ts_rough, ts_w);
         ts_ao_mod = mix(1.0, ts_s.ao, ts_w);
     }
 // sf:end
@@ -5391,7 +5395,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let ndh = max(dot((*s).n, half_v), 0.0);
     let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
     let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
-    let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    var sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
     var moist_k = 0.0;
     var wall_lift = 1.0;
     if (amb_on()) {
@@ -5404,23 +5408,46 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     }
     let canopy_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.76, 0.90, 0.80), vec3<f32>(0.88, 0.92, 0.76), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), moist_k * 0.55);
     var shade_base_t = select(vec3<f32>(0.84, 1.05, 1.14), vec3<f32>(1.06, 1.01, 0.82), LB_LAWN_MIX);
+    var ao_sh_floor = 0.66;
     if (LB_LAWN_PHOTOREAL) {
+        let env_i_pr = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
+        let sky_irr_pr = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(n) * env_i_pr;
+        let amb_len = max(length(sky_irr_pr), 0.05);
+        let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+        // Near-field root/soil/thatch floor right underneath 3D blades (`< 15 m`, modulated by
+        // canopy-gap view opening): reveals dark earthy park loam & tangled warm brown thatch
+        // between blades while transitioning seamlessly into fibrous olive-green turf across 5..15 m.
+        let soil_share = nt_lawn_floor.y;
+        let view_gap = smoothstep(0.08, 0.32, mv);
+        let soil_floor_w = nt_lawn_floor.x * w.x * mix(0.60, 1.0, view_gap);
+        if (soil_floor_w > 0.001) {
+            let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let soil_l_mul = mix(0.68, 0.56, sun_contrast);
+            let thatch_l_mul = mix(0.90, 0.85, sun_contrast);
+            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.30, 0.96, 0.48) * soil_l_mul);
+            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.28, 0.98, 0.41) * thatch_l_mul);
+            let floor_col = mix(thatch_col, soil_col, soil_share);
+            alb = mix(alb, floor_col, soil_floor_w * 0.88);
+            sun_tint = mix(sun_tint, vec3<f32>(1.0), soil_floor_w * soil_share * 0.65);
+        }
         // Warm-bottom (overhead view into roots/thatch) vs cool-top (grazing waxy cuticle sky sheen) in shadow & overcast,
         // with extreme-crest rolloff and cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast).
+        // Under the near 3D blade canopy, keep the earthy soil/thatch floor slightly darker and warmer than upper blades.
         let crest_tame = smoothstep(0.04, 0.28, mv);
-        shade_base_t = mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame);
-        let amb_len = max(length(look.hemi_sky.xyz + look.ambient.xyz), 0.05);
-        let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+        let canopy_shade_t = mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame);
+        shade_base_t = mix(canopy_shade_t, vec3<f32>(1.08, 0.98, 0.84), soil_floor_w);
         let cast_sh = (1.0 - share) * sun_contrast * smoothstep(0.05, 0.25, l.y) * w.x;
         if (cast_sh > 0.001) {
-            let cast_lift = mix(vec3<f32>(1.0), vec3<f32>(1.38, 1.56, 1.68), cast_sh);
+            let target_lift = mix(vec3<f32>(1.38, 1.56, 1.68), vec3<f32>(1.10, 0.98, 0.86), soil_floor_w);
+            let cast_lift = mix(vec3<f32>(1.0), target_lift, cast_sh);
             shade_base_t = shade_base_t * cast_lift;
         }
+        ao_sh_floor = mix(0.66, mix(0.56, 0.44, sun_contrast), soil_floor_w);
     }
     let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - share) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
-    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
+    (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - share) * w.x);
 // sf:end
 // sf:TURF&TURF_SWARD+
     // (`--turf-sward`) on a mapped lawn (the pre-aerial tone's weight, `nt_lawn_keep`) the
@@ -5433,7 +5460,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let ndh = max(dot((*s).n, half_v), 0.0);
     let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
     let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
-    let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    var sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
     var moist_k = 0.0;
     var wall_lift = 1.0;
     if (amb_on()) {
@@ -5444,28 +5471,47 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     }
     let canopy_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.76, 0.90, 0.80), vec3<f32>(0.88, 0.92, 0.76), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), moist_k * 0.55);
     let shade_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.84, 1.05, 1.14), vec3<f32>(1.06, 1.01, 0.82), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), (1.0 - share) * w.x);
-    let spectral_old = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
-    let ts_tint = ts_canopy_tint(alb, n, v, l, share, ts_patch);
     let crest_tame_ts = smoothstep(0.04, 0.28, mv);
     var ts_shade_col = select(vec3<f32>(1.05, 1.01, 0.84), mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame_ts), LB_LAWN_PHOTOREAL);
+    var ts_ao_sh_floor = 0.66;
+    var ts_soil_w = 0.0;
     if (LB_LAWN_PHOTOREAL) {
-        // Cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast so overcast stays 1:1 unchanged):
-        // smoothly lifts shaded turf without amplifying micro-noise into a grid.
-        let amb_len = max(length(look.hemi_sky.xyz + look.ambient.xyz), 0.05);
+        let env_i_pr = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
+        let sky_irr_pr = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(n) * env_i_pr;
+        let amb_len = max(length(sky_irr_pr), 0.05);
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+        let soil_share = nt_lawn_floor.y;
+        let view_gap = smoothstep(0.08, 0.32, mv);
+        ts_soil_w = nt_lawn_floor.x * w.x * mix(0.60, 1.0, view_gap);
+        if (ts_soil_w > 0.001) {
+            let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let soil_l_mul = mix(0.68, 0.56, sun_contrast);
+            let thatch_l_mul = mix(0.90, 0.85, sun_contrast);
+            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.30, 0.96, 0.48) * soil_l_mul);
+            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.28, 0.98, 0.41) * thatch_l_mul);
+            alb = mix(alb, mix(thatch_col, soil_col, soil_share), ts_soil_w * 0.88);
+            sun_tint = mix(sun_tint, vec3<f32>(1.0), ts_soil_w * soil_share * 0.65);
+        }
+        ts_shade_col = mix(ts_shade_col, vec3<f32>(1.08, 0.98, 0.84), ts_soil_w);
+        // Cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast so overcast stays 1:1 unchanged):
+        // smoothly lifts mid/far shaded turf while keeping the near soil/thatch floor darker and warmer than upper blades.
         let cast_sh = (1.0 - share) * sun_contrast * smoothstep(0.05, 0.25, l.y);
         if (cast_sh > 0.001) {
-            let cool_lift = vec3<f32>(1.36, 1.56, 1.66);
+            let cool_lift = mix(vec3<f32>(1.36, 1.56, 1.66), vec3<f32>(1.10, 0.98, 0.86), ts_soil_w);
             ts_shade_col = ts_shade_col * mix(vec3<f32>(1.0), cool_lift, cast_sh);
         }
+        ts_ao_sh_floor = mix(0.66, mix(0.56, 0.44, sun_contrast), ts_soil_w);
     }
+    let spectral_old = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
+    let ts_tint = ts_canopy_tint(alb, n, v, l, share, ts_patch);
+    let ts_tint_eff = mix(ts_tint, vec3<f32>(1.0), ts_soil_w * 0.55);
     let ts_shade = mix(vec3<f32>(1.0), ts_shade_col, (1.0 - share) * ts_w);
-    let spectral = mix(spectral_old, ts_tint * ts_shade * canopy_tint * wall_lift, ts_w);
+    let spectral = mix(spectral_old, ts_tint_eff * ts_shade * canopy_tint * wall_lift, ts_w);
     let canopy_ts = mix(canopy, min(canopy, mix(1.46, 1.24, fwd)), ts_w);
     (*s).albedo = mix((*s).albedo, alb * canopy_ts * spectral, w.y);
-    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
+    (*s).ao = mix((*s).ao, max((*s).ao, ts_ao_sh_floor), (1.0 - share) * w.x);
     if (LB_LAWN_PHOTOREAL) {
-        (*s).ao = clamp((*s).ao * ts_ao_mod, 0.45, 1.10);
+        (*s).ao = clamp((*s).ao * ts_ao_mod, mix(0.45, 0.34, ts_soil_w), 1.10);
     }
 // sf:end
 // sf:TURF+

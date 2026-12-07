@@ -848,7 +848,12 @@ fn cc0_ground_sets(c: vec3<f32>) -> vec3<i32> {
     let warm = c.r / max(c.b, 1e-4);
     if (c.g > c.r * 1.08 && c.g > c.b * 1.2) {
         if (l > 0.055) {
+// sf:LAWN_PHOTOREAL-
             return vec3<i32>(CC0_L_GRASS004, CC0_L_LEAFY_GRASS, 90); // lawn and park turf
+// sf:end
+// sf:LAWN_PHOTOREAL+
+            return vec3<i32>(CC0_L_LEAFY_GRASS, CC0_L_WITHERED_GRASS, 90); // lawn and park turf
+// sf:end
         }
 // sf:LEAF_LITTER-
         return vec3<i32>(CC0_L_FOREST_FLOOR, CC0_L_LEAFY_GRASS, 80); // understorey, scrub
@@ -1194,9 +1199,18 @@ fn cc0_grass_oct(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, sc: f
     let s = sin(ang);
     // Rotate normal from the turned UV frame back into cc0_ground_apply's (+x, -z) tangent frame.
     q.n = vec2<f32>(nr.x * c - nr.y * s, nr.x * s + nr.y * c);
+// sf:LAWN_PHOTOREAL-
     q.h = clamp(dot(q.alb.rgb, CC0_LUMA) * 0.5, 0.0, 1.0);
     q.rough = 1.0;
     q.ao = 1.0;
+// sf:end
+// sf:LAWN_PHOTOREAL+
+    let rhm = textureSampleGrad(cc0_rhm, cc0_samp, uv, l, gx, gy);
+    let lx = cc0_lmisc(l);
+    q.rough = rhm.x / max(lx.x, 0.05);
+    q.ao = rhm.y / max(lx.y, 0.05);
+    q.h = clamp(0.5 + (rhm.z - lx.z) * 2.2, 0.0, 1.0);
+// sf:end
     q.metal = 0.0;
     return q;
 }
@@ -1237,6 +1251,10 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
         ta.alb = vec4<f32>(max(vec3<f32>(1.0) + (mix(ta.alb.rgb, t_anti.alb.rgb, aw) - vec3<f32>(1.0)) * anorm, vec3<f32>(0.14)), ta.alb.a);
         ta.n = mix(ta.n, t_anti.n, aw) * anorm;
         ta.h = mix(ta.h, t_anti.h, aw);
+// sf:LAWN_PHOTOREAL+
+        ta.rough = clamp(1.0 + (mix(ta.rough, t_anti.rough, aw) - 1.0) * anorm, 0.45, 1.45);
+        ta.ao = clamp(1.0 + (mix(ta.ao, t_anti.ao, aw) - 1.0) * anorm, 0.35, 1.35);
+// sf:end
     }
     var tb = ta;
     var w = 0.0;
@@ -1247,6 +1265,7 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
         w = clamp(s_blend + jitter, 0.0, 1.0);
     }
     let inv_norm = inverseSqrt(max((1.0 - w) * (1.0 - w) + w * w, 0.5));
+// sf:LAWN_PHOTOREAL-
     // Preserve crisp blade-tip vs thatch-cavity contrast across mip 2.8-4.0 so parks and
     // hillsides keep tactile fibrous depth from 1 m to 250 m without blurring into a flat sheet.
     let detail_gain = mix(1.18, 1.50, smoothstep(0.15, 2.0, band));
@@ -1260,11 +1279,32 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
     // Deep blade-crevice self-occlusion and sunlit waxy blade-tip vs matte thatch roughness.
     out.ao = clamp(0.36 + 0.68 * smoothstep(0.26, 1.18, lum), 0.34, 1.0);
     out.rough = clamp(0.94 - 0.32 * smoothstep(0.42, 1.24, lum), 0.60, 0.98);
+// sf:end
+// sf:LAWN_PHOTOREAL+
+    // Real scanned 4K PBR roughness, AO, and displacement height propagated across octaves
+    // (waxy grazing sheen on raised blade mats vs matte porous soil and thatch crevices).
+    let detail_gain = mix(1.12, 1.45, smoothstep(0.15, 2.0, band));
+    var out: Cc0Tap;
+    let raw_alb = vec3<f32>(1.0) + (mix(ta.alb.rgb, tb.alb.rgb, w) - vec3<f32>(1.0)) * (inv_norm * detail_gain);
+    out.alb = vec4<f32>(clamp(raw_alb, vec3<f32>(0.18), vec3<f32>(1.68)), ta.alb.a);
+    let n_gain = mix(1.22, 2.15, smoothstep(0.0, 2.2, band));
+    out.n = clamp(mix(ta.n, tb.n, w) * inv_norm * n_gain, vec2<f32>(-0.80), vec2<f32>(0.80));
+    out.h = clamp(0.5 + (mix(ta.h, tb.h, w) - 0.5) * inv_norm, 0.0, 1.0);
+    let sc_ao = clamp(1.0 + (mix(ta.ao, tb.ao, w) - 1.0) * (inv_norm * 1.35), 0.35, 1.25);
+    let sc_rough = clamp(1.0 + (mix(ta.rough, tb.rough, w) - 1.0) * (inv_norm * 1.45), 0.55, 1.35);
+    let h_occ = smoothstep(0.18, 0.72, out.h);
+    let is_matte_floor = (l == CC0_L_PARK_DIRT || l == CC0_L_WITHERED_GRASS);
+    out.ao = clamp(sc_ao * mix(0.64, 1.06, h_occ), 0.38, 1.05);
+    out.rough = clamp(sc_rough * mix(select(1.06, 1.12, is_matte_floor), select(0.70, 0.90, is_matte_floor), h_occ), 0.56, 1.12);
+// sf:end
     out.metal = 0.0;
     return out;
 }
 
 fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+// sf:LAWN_PHOTOREAL+
+    nt_lawn_floor = vec4<f32>(0.0);
+// sf:end
     // Not the seabed (seen through the water, if at all, as before).
     if (!cc0_on(CC0_RUN_GROUND) || world.y < LM_SEA_LEVEL_Y - 0.5) {
         return;
@@ -1273,7 +1313,12 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     if (sets.x < 0) {
         return;
     }
+// sf:LAWN_PHOTOREAL-
     let is_lawn = sets.x == CC0_L_GRASS004;
+// sf:end
+// sf:LAWN_PHOTOREAL+
+    let is_lawn = sets.x == CC0_L_LEAFY_GRASS;
+// sf:end
     let is_grass = cc0_is_grass(sets.x);
     let base_alb = (*s).albedo;
     let dist = length(frame.cam_pos.xyz - world);
@@ -1311,8 +1356,16 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             let vigor_tint = mix(vec3<f32>(1.10, 1.04, 0.78), vec3<f32>(0.76, 1.03, 0.88), smoothstep(0.20, 0.80, sward));
             var lawn_mod = mix(vec3<f32>(1.0), vigor_tint * (1.0 + vigor), 0.88 * mid_fade);
             // Wind-brushed anisotropic turf fiber ridges (26 cm and 9 cm, footprint-filtered).
+// sf:LAWN_PHOTOREAL-
             let tuft_fade = (1.0 - smoothstep(0.09, 0.38, fw_g)) * mid_fade;
             let blade_fade = (1.0 - smoothstep(0.025, 0.12, fw_g)) * mid_fade;
+// sf:end
+// sf:LAWN_PHOTOREAL+
+            // Taper procedural blade ridges under the near 3D blade canopy so the 4K soil/thatch normal map drives close-ups.
+            let near_proc = smoothstep(4.5, 13.5, dist);
+            let tuft_fade = (1.0 - smoothstep(0.09, 0.38, fw_g)) * mid_fade * mix(0.35, 1.0, near_proc);
+            let blade_fade = (1.0 - smoothstep(0.025, 0.12, fw_g)) * mid_fade * near_proc;
+// sf:end
             if (tuft_fade > 0.01) {
                 let flow_a = st_noise(world.xz / 5.2 + vec2<f32>(3.7, 9.1)) * 6.2831853;
                 let fp = cc0_rot(world.xz, flow_a);
@@ -1404,11 +1457,73 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     var ta: Cc0Tap;
     var tb: Cc0Tap;
     var w = 0.0;
+// sf:LAWN_PHOTOREAL+
+    var lawn_near_w = 0.0;
+    var lawn_soil_share = 0.0;
+// sf:end
     if (is_lawn) {
+// sf:LAWN_PHOTOREAL-
         // Mown park & urban turf: always sample the cascaded Grass004 scan directly so
         // sunlit sloped lawns stay crisp green turf instead of switching to dead leaves.
         ta = cc0_grass_cascade(world, dpx, dpy, CC0_L_GRASS004, 0.0);
         tb = ta;
+// sf:end
+// sf:LAWN_PHOTOREAL+
+        // Near field right underneath 3D blades (`< 15 m`, fading smoothly across `5..15 m`):
+        // height-blend real 4K matted tangled withered thatch (`CC0_L_WITHERED_GRASS`) over
+        // dark earthy soil (`CC0_L_PARK_DIRT`) with real `cc0_rhm` AO & roughness.
+        // Mid/far field (`> 5 m`, full past `15 m`): fibrous living turf (`CC0_L_LEAFY_GRASS`)
+        // height-blended with linear withered-grass fibers (`CC0_L_WITHERED_GRASS`) out to 55 m.
+        let near_w = 1.0 - smoothstep(5.0, 15.0, dist);
+        let fib_w = 1.0 - smoothstep(35.0, 55.0, dist);
+        lawn_near_w = near_w;
+        var t_wither: Cc0Tap;
+        if (near_w > 0.005 || fib_w > 0.005) {
+            t_wither = cc0_grass_cascade(world, dpx, dpy, CC0_L_WITHERED_GRASS, 0.13);
+        }
+        var t_near = t_wither;
+        if (near_w > 0.005) {
+            // Scale park_dirt (3 m repeat) by 0.65 (~1.95 m) with rotation to match thatch fiber scale.
+            var t_dirt = cc0_grass_oct(world, dpx, dpy, CC0_L_PARK_DIRT, 0.65, 0.41, vec2<f32>(0.23, 0.61));
+            let dirt_h_occ = smoothstep(0.18, 0.72, t_dirt.h);
+            t_dirt.ao = clamp(clamp(1.0 + (t_dirt.ao - 1.0) * 1.35, 0.35, 1.25) * mix(0.62, 1.04, dirt_h_occ), 0.36, 1.04);
+            t_dirt.rough = clamp(clamp(1.0 + (t_dirt.rough - 1.0) * 1.35, 0.65, 1.30) * mix(1.12, 0.96, dirt_h_occ), 0.84, 1.14);
+            t_dirt.n = clamp(t_dirt.n * 1.28, vec2<f32>(-0.80), vec2<f32>(0.80));
+            // Organic soil-pocket field (0.58 m + 2.4 m): dark soil exposed in hollows between matted thatch strands.
+            let sp_lo = st_noise(cc0_rot(world.xz / 2.4, 0.73) + vec2<f32>(3.1, 8.7));
+            let sp_hi = st_noise(cc0_rot(world.xz / 0.58, 1.91) + vec2<f32>(11.4, 2.3));
+            let soil_bias = mix(0.28, 0.68, sp_lo * 0.60 + sp_hi * 0.40);
+            let soil_w = clamp(soil_bias + (t_dirt.h - t_wither.h) * 1.35, 0.0, 1.0);
+            lawn_soil_share = soil_w;
+            t_near.alb = vec4<f32>(mix(t_wither.alb.rgb, t_dirt.alb.rgb, soil_w), 1.0);
+            t_near.n = mix(t_wither.n, t_dirt.n, soil_w);
+            t_near.rough = mix(t_wither.rough, t_dirt.rough, soil_w);
+            t_near.ao = mix(t_wither.ao, t_dirt.ao, soil_w);
+            t_near.h = mix(t_wither.h, t_dirt.h, soil_w);
+        }
+        var t_mid = t_near;
+        if (near_w < 0.995) {
+            let t_leafy = cc0_grass_cascade(world, dpx, dpy, CC0_L_LEAFY_GRASS, 0.0);
+            t_mid = t_leafy;
+            if (fib_w > 0.005) {
+                let dry_mix = mix(0.22, 0.42, st_noise(cc0_rot(world.xz / 9.5, 0.58) + vec2<f32>(6.3, 4.1)));
+                let w_fib = clamp(dry_mix + (t_wither.h - t_leafy.h) * 0.55, 0.0, 1.0) * fib_w;
+                t_mid.alb = vec4<f32>(mix(t_leafy.alb.rgb, t_wither.alb.rgb, w_fib), 1.0);
+                t_mid.n = mix(t_leafy.n, t_wither.n, w_fib);
+                t_mid.rough = mix(t_leafy.rough, t_wither.rough, w_fib);
+                t_mid.ao = mix(t_leafy.ao, t_wither.ao, w_fib);
+                t_mid.h = mix(t_leafy.h, t_wither.h, w_fib);
+            }
+        }
+        ta = t_mid;
+        if (near_w > 0.005) {
+            tb = t_near;
+            w = near_w;
+        } else {
+            tb = t_mid;
+            w = 0.0;
+        }
+// sf:end
     } else {
         let field = coarse * 0.65 + st_noise(world.xz / 9.0 + 8.1) * 0.35;
         // The terrain is drawn under the streets and lots too (whatever covers it
@@ -1456,17 +1571,31 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     }
     var rel = mix(ta.alb.rgb, tb.alb.rgb * shift, w);
     if (is_lawn) {
-        // Keep Grass004's natural blade-to-blade chromaticity (warm sunlit tips,
-        // deep shaded thatch) vibrant after cc0_ground_apply's 0.6 chroma blend.
+        // Keep natural blade-to-blade chromaticity balanced after cc0_ground_apply's 0.6 chroma blend.
         let rl = dot(rel, CC0_LUMA);
+// sf:LAWN_PHOTOREAL-
         rel = max(mix(vec3<f32>(rl), rel, 1.40), vec3<f32>(0.0));
+// sf:end
+// sf:LAWN_PHOTOREAL+
+        rel = max(mix(vec3<f32>(rl), rel, mix(1.05, 0.72, lawn_near_w)), vec3<f32>(0.0));
+// sf:end
     }
     if (cc0_on(CC0_RUN_TILING)) {
         rel = rel * select(0.9 + 0.2 * st_noise(world.xz / 17.0 + 1.9), 0.94 + 0.12 * st_noise(world.xz / 21.0 + 1.9), is_lawn);
     }
     let out_tn = clamp(mix(ta.n, tb.n, w) * near + aaa_tn, vec2<f32>(-0.78), vec2<f32>(0.78));
     let contrast = select(f32(sets.z) / 100.0, 1.0, is_lawn) * near;
+// sf:LAWN_PHOTOREAL-
     cc0_ground_apply(s, n, rel, mix(ta.rough, tb.rough, w), mix(ta.ao, tb.ao, w), out_tn, contrast);
+// sf:end
+// sf:LAWN_PHOTOREAL+
+    let out_rough = mix(ta.rough, tb.rough, w);
+    let out_ao = mix(ta.ao, tb.ao, w);
+    cc0_ground_apply(s, n, rel, select(out_rough, mix(1.0, out_rough, near), is_lawn), select(out_ao, mix(1.0, out_ao, near), is_lawn), out_tn, contrast);
+    if (is_lawn) {
+        nt_lawn_floor = vec4<f32>(lawn_near_w * near, lawn_soil_share, out_ao, (*s).rough);
+    }
+// sf:end
 // sf:COVER+
     cc0_ground_relief(s, world, n, dpx, dpy, dist, base_alb, is_lawn);
 // sf:end
