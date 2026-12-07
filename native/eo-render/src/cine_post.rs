@@ -655,8 +655,8 @@ pub const CAM_PHOTOREAL_VIGNETTE: f64 = 0.14;
 /// strictly C^1 monotonic, middle grey (0.18) invariant, f(0) = 0; gentle night toe (0.56) avoids
 /// crushing dark brick/asphalt while clear day (1.08) and overcast (+0.08) anchor deep architectural shade.
 pub const CAM_PHOTOREAL_TOE: [f64; 2] = [0.56, 1.08];
-/// (`--photoreal`) extra H&D toe depth blended in under overcast skies (0.0 clear -> +0.08 overcast).
-pub const CAM_PHOTOREAL_OVERCAST_TOE_ADD: f64 = 0.08;
+/// (`--photoreal`) extra H&D toe depth blended in under overcast skies (0.0 clear -> +0.15 overcast).
+pub const CAM_PHOTOREAL_OVERCAST_TOE_ADD: f64 = 0.15;
 /// (`--photoreal`) bilateral local-exposure shadow-compression floors (night, clear day): prevents
 /// local exposure from lifting crevices, soffits, arches, and wet asphalt flat (overcast raises
 /// further toward 0.99 to disable milky shadow lifting).
@@ -675,15 +675,15 @@ pub const CAM_PHOTOREAL_SHARPEN_DETAIL: f64 = 0.40;
 pub const CAM_PHOTOREAL_CLEAR_DAY_EV: f64 = 0.14;
 /// (`--photoreal`) golden-hour low-sun exposure trim (EV) preserving moody canyon shadow contrast.
 pub const CAM_PHOTOREAL_GOLDEN_EV: f64 = -0.04;
-/// (`--photoreal`) overcast daytime exposure cut (EV) anchoring wet overcast darks/arches while
-/// `cam_push` keeps the coastal overcast sky luminous (`p95 ~ 230-236`).
-pub const CAM_PHOTOREAL_OVERCAST_EV: f64 = -0.34;
+/// (`--photoreal`) overcast daytime exposure trim (EV) recovering bright coastal overcast sky
+/// (`p95 ~ 230-236`) while deeper overcast H&D toe and S-curve pull wet darks to `p01 <= 12`.
+pub const CAM_PHOTOREAL_OVERCAST_EV: f64 = -0.18;
 /// (`--photoreal`) additional night key & lift headroom (EV on top of `--air-lens`'s +0.55 EV)
-/// keeping foreground night brick/road legible (`p50 ~ 28-32`, crush `< 5%`) against `f(0)=0` pitch blacks.
-pub const CAM_PHOTOREAL_NIGHT_EV: f64 = 0.22;
+/// keeping foreground night brick/road breathable (`p50 ~ 28-32`, crush `< 4.5%`) against `f(0)=0` pitch blacks.
+pub const CAM_PHOTOREAL_NIGHT_EV: f64 = 0.28;
 /// (`--photoreal`) night highlight expansion cap (replaces `1.5` so lifted night exposure keeps
-/// storefronts/headlights cleanly on AgX path-to-white without blowing out `p95`).
-pub const CAM_PHOTOREAL_NIGHT_EXPAND: f64 = 1.32;
+/// storefronts/headlights cleanly on AgX path-to-white around `p95 ~ 150` without blowing out).
+pub const CAM_PHOTOREAL_NIGHT_EXPAND: f64 = 1.26;
 /// (`--photoreal`) daytime shadow chroma retention (replaces `CAM_TONE_SHADE_SAT[1] = 0.70`,
 /// since `--shade-balance` already removes excess sky-blue cast).
 pub const CAM_PHOTOREAL_SHADE_SAT_DAY: f64 = 0.86;
@@ -727,10 +727,10 @@ pub fn photoreal_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64, bit
     // 2. Highlight headroom & outdoor exposure balance (indoor garages/lifts kept intact).
     let room = u.cam3[1] as f64;
     u.cam3[1] = (room + (CAM_PHOTOREAL_HIGHLIGHT_ROOM_EV.max(room) - room) * day) as f32;
-    u.cam4[0] = (u.cam4[0] as f64 + (CAM_PHOTOREAL_NIGHT_EXPAND - u.cam4[0] as f64) * (1.0 - day) + 0.15 * day * ov) as f32;
+    u.cam4[0] = (u.cam4[0] as f64 + (CAM_PHOTOREAL_NIGHT_EXPAND - u.cam4[0] as f64) * (1.0 - day) + 0.20 * day * ov) as f32;
     u.cam4[1] = (u.cam4[1] as f64 + (CAM_PHOTOREAL_DAY_TOP_EV - u.cam4[1] as f64) * day) as f32;
     if u.cam9[2] > 0.0 {
-        u.cam9[2] = ((u.cam9[2] as f64) - 0.15 * day * ov).max(0.5) as f32;
+        u.cam9[2] = ((u.cam9[2] as f64) - 0.20 * day * ov).max(0.5) as f32;
     }
     let exp_delta = CAM_PHOTOREAL_CLEAR_DAY_EV * clear_midday
         + CAM_PHOTOREAL_GOLDEN_EV * golden
@@ -1462,31 +1462,32 @@ pub const CAM_GRADE_KEYS_RETUNE: [grade::GradeKey; grade::KEY_COUNT] = [
 /// high-contrast overcast wet-street response (`contrast: 1.32, pivot: 0.56`) anchoring wet darks
 /// while pushing coastal overcast skies cleanly to luminous white.
 pub const CAM_GRADE_KEYS_PHOTOREAL: [grade::GradeKey; grade::KEY_COUNT] = [
-    grade::GradeKey { name: "cam-photo-night", contrast: 1.16, pivot: 0.26, sat_shadow: 0.96, sat_highlight: 1.20, shadow_balance: [0.98, 0.998, 1.025], highlight_balance: [1.05, 1.0, 0.93], split: 0.30, gain: [1.01, 1.0, 0.985] },
+    grade::GradeKey { name: "cam-photo-night", contrast: 1.14, pivot: 0.24, sat_shadow: 0.96, sat_highlight: 1.20, shadow_balance: [0.98, 0.998, 1.025], highlight_balance: [1.05, 1.0, 0.93], split: 0.30, gain: [1.01, 1.0, 0.985] },
     grade::GradeKey { name: "cam-photo-blue-hour", contrast: 1.16, pivot: 0.38, sat_shadow: 1.02, sat_highlight: 1.16, shadow_balance: [0.95, 0.99, 1.07], highlight_balance: [1.06, 1.0, 0.92], split: 0.36, gain: [0.98, 1.0, 1.03] },
     grade::GradeKey { name: "cam-photo-golden-am", contrast: 1.16, pivot: 0.44, sat_shadow: 1.0, sat_highlight: 1.10, shadow_balance: [0.98, 0.996, 1.025], highlight_balance: [1.045, 1.002, 0.94], split: 0.38, gain: [1.004, 1.0, 0.992] },
     grade::GradeKey { name: "cam-photo-golden-pm", contrast: 1.18, pivot: 0.44, sat_shadow: 1.0, sat_highlight: 1.12, shadow_balance: [0.985, 0.996, 1.02], highlight_balance: [1.055, 1.002, 0.925], split: 0.36, gain: [1.006, 1.0, 0.988] },
     grade::GradeKey { name: "cam-photo-day", contrast: 1.18, pivot: 0.46, sat_shadow: 1.0, sat_highlight: 1.10, shadow_balance: [1.0, 1.0, 1.0], highlight_balance: [1.015, 1.0, 0.982], split: 0.40, gain: [1.002, 1.0, 0.996] },
-    grade::GradeKey { name: "cam-photo-overcast", contrast: 1.32, pivot: 0.56, sat_shadow: 0.98, sat_highlight: 1.04, shadow_balance: [1.0, 1.0, 1.0], highlight_balance: [1.0, 1.0, 1.0], split: 0.42, gain: [1.0, 1.0, 1.0] },
+    grade::GradeKey { name: "cam-photo-overcast", contrast: 1.50, pivot: 0.60, sat_shadow: 0.98, sat_highlight: 1.04, shadow_balance: [1.0, 1.0, 1.0], highlight_balance: [1.0, 1.0, 1.0], split: 0.42, gain: [1.0, 1.0, 1.0] },
 ];
 
-/// (`--photoreal` with `--white-balance`) neutral-shadow print balance for camera LUT keys so
-/// real scene lighting drives shadow chromaticity without artificial cyan/blue post casts.
+/// (`--photoreal` with `--white-balance`) neutral-shadow print balance for camera LUT keys:
+/// subtle +2% warm cyan-counterbalance on clear daytime shadows (`card1` neutral shadow fidelity)
+/// and strictly neutral `[1.0; 3]` shadows at night/overcast.
 pub fn photoreal_show_key(k: &grade::GradeKey) -> grade::GradeKey {
-    let sb = [1.0, 1.0, 1.0];
+    let sb = if k.name.contains("day") { [1.022, 0.996, 0.982] } else { [1.0, 1.0, 1.0] };
     let hb = [1.0, 0.996, 0.990];
     grade::GradeKey { shadow_balance: sb, highlight_balance: hb, sat_shadow: 1.0, sat_highlight: 1.0, gain: [1.0; 3], ..*k }
 }
 
 /// (`--photoreal`) S-curve blend weight: spares deep night shadows (`pivot < 0.35`, `y < 0.12`)
-/// to prevent black crush while shaping overcast (`pivot > 0.50`, `0.03..0.30`) and clear-day
+/// to prevent black crush while shaping overcast (`pivot > 0.50`, `0.015..0.20`) and clear-day
 /// lower midtones smoothly with strict `f(0) = 0`.
 fn photoreal_s_weight(y: f64, pivot: f64) -> f64 {
     use eo_look::math::smoothstep;
     if pivot < 0.35 {
         smoothstep(0.12, pivot + 0.10, y)
     } else if pivot > 0.50 {
-        smoothstep(0.03, 0.30, y)
+        smoothstep(0.015, 0.20, y)
     } else {
         smoothstep(0.06, pivot + 0.08, y)
     }
@@ -3581,11 +3582,12 @@ mod tests {
             } else if alt < 10.0 && alt > 0.0 && ov == 0.0 {
                 assert!(u.cam1[2] <= before_comp, "golden canyon does not over-lift");
             } else if ov > 0.5 {
-                assert!(u.cam1[2] < before_comp - 0.22, "overcast wet cuts midtone/shadow exposure: {}", u.cam1[2] - before_comp);
+                assert!(u.cam1[2] < before_comp - 0.12 && u.cam1[2] > before_comp - 0.24, "overcast trims moderately to keep sky bright: {}", u.cam1[2] - before_comp);
                 assert!(u.cam0[0] >= 0.98, "overcast disables bilateral shadow lift: {}", u.cam0[0]);
+                assert!(u.cam8[0] > (CAM_PHOTOREAL_TOE[1] + 0.10) as f32, "overcast deepens H&D toe: {}", u.cam8[0]);
             } else if alt < -15.0 {
-                assert!(u.cam1[2] > before_comp + 0.15, "night lifts exposure to prevent crush");
-                assert!(u.cam4[0] < 1.38, "night highlight expand moderated: {}", u.cam4[0]);
+                assert!(u.cam1[2] > before_comp + 0.22, "night lifts exposure for breathable midtones");
+                assert!(u.cam4[0] < 1.30, "night highlight expand moderated: {}", u.cam4[0]);
                 assert!(u.cam6[0] < 0.10 && u.cam6[1] > 0.30, "night WB keeps tungsten warm & cools blue");
             }
         }
