@@ -1697,6 +1697,16 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         sky_coat = 1.0 - AG_CAR_FILM_COVER * grime;
         let coat = mix(mix(AG_CAR_COAT_NEW, AG_CAR_COAT_OLD, age), AG_CAR_COAT_FILMED, grime);
         sky_coat_rough = ag_car_aa(mix(coat, AG_CAR_GLASS_COAT_ROUGH, wet * smoothstep(0.3, 0.8, nb.y)), d.dn);
+// sf:PHOTOREAL+
+        // Crisp automotive clearcoat reflections across all panels in dry golden hour (card3)
+        // and rain-sheened wet body gloss + richer wet base coat in drizzle (card5).
+        sky_coat = clamp(sky_coat + 0.12 * (1.0 - grime) + 0.14 * wet, 0.0, 1.0);
+        let wet_panel = wet * (0.55 + 0.45 * smoothstep(0.05, 0.65, nb.y));
+        sky_coat_rough = ag_car_aa(mix(coat * 0.78, AG_CAR_GLASS_COAT_ROUGH, wet_panel), d.dn);
+        if (wet > 0.02) {
+            (*g).s.albedo = (*g).s.albedo * mix(1.0, 0.84, wet);
+        }
+// sf:end
         k.far = 1u;
         k.far_rough = ag_car_aa(sky_coat_rough, AG_CAR_FAR_AA * d.dn);
         if (ag_car_finish_on()) {
@@ -1751,6 +1761,10 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
             (*g).m.thin_absorption = absorb;
             sky_coat = 1.0;
             sky_coat_rough = ag_car_aa(AG_CAR_GLASS_COAT_ROUGH + 0.04 * dirt * age, d.dn);
+// sf:PHOTOREAL+
+            (*g).m.thin_absorption = clamp(absorb * 1.18, absorb, 0.94);
+            sky_coat_rough = ag_car_aa(AG_CAR_GLASS_COAT_ROUGH + 0.02 * dirt * age * (1.0 - wet), d.dn);
+// sf:end
             k.glass = true;
             k.far = 1u;
             k.far_rough = sky_coat_rough;
@@ -1808,6 +1822,12 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
                 (*g).s.rough = mix((*g).s.rough, AG_CF_WET_RUBBER_ROUGH, wet);
             }
             (*g).s.ao = (*g).s.ao * mix(0.55, 1.0, smoothstep(0.55, 0.95, rr));
+// sf:PHOTOREAL+
+            // Deep carbon-black tire rubber & wheel-arch grounding (kills chalky grey tires in card3/card5)
+            (*g).s.albedo = (*g).s.albedo * mix(0.76, 0.56, wet);
+            (*g).s.rough = mix((*g).s.rough, min((*g).s.rough, 0.28), wet * 0.75);
+            (*g).s.ao = (*g).s.ao * mix(0.68, 1.0, smoothstep(0.45, 0.92, rr));
+// sf:end
         }
         case 4u: {
             let rear = local.z < md.center.z;

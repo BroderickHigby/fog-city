@@ -156,6 +156,12 @@ fn sp_asphalt(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_
     // The relief that holds water (metres below the surface round it): the
     // ruts below, and settled birdbaths over the whole carriageway.
     var dip = SP_BIRDBATH_M * smoothstep(0.6, 0.9, st_noise(q / 4.3 + 7.1)) * (0.6 + 0.4 * st_noise(q / 1.1 + 3.3));
+// sf:PHOTOREAL_CITY+
+    // Coherent carriageway drainage basins & settled wheel-lane water sheets in rain/drizzle
+    // (eliminates moth-eaten speckle puddles while keeping dry raised aggregate crowns).
+    let basin_m = smoothstep(0.36, 0.80, st_noise(q / 7.4 + 5.3) * 0.62 + st_noise(q / 2.6 + 1.9) * 0.38);
+    dip = max(dip, SP_BIRDBATH_M * 1.18 * basin_m * (0.72 + 0.28 * st_noise(q / 1.4 + 8.2)));
+// sf:end
     let g = wx_kerb_grad();
     let gl = length(g);
     var wpath = 0.0; // (`--street-glare`) the wheel paths' polish share
@@ -290,6 +296,18 @@ fn sp_asphalt(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_
         wpath = wpath * (1.0 - sw_patch);
     }
     sp_wet_relief(&a, &rough, q, dip * (1.0 - lid), fw, SP_WET_DARKEN);
+// sf:PHOTOREAL_CITY+
+    // Subtle dry-asphalt wheel-path polish & coarse-aggregate roughness separation
+    // (catches warm golden-hour & night streetlamp grazing sheen without sky-blue wash).
+    let pr_dry = 1.0 - select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+    if (pr_dry > 0.05) {
+        let wp_r = mix(rough, min(rough, 0.58), clamp(wpath * 0.52, 0.0, 0.55) * (1.0 - lid));
+        rough = mix(rough, wp_r, pr_dry);
+        // Subtle pixel-footprint specular AA on exposed aggregate transitions
+        let pr_s2 = min(0.10, 0.05 * smoothstep(0.008, 0.08, fw));
+        rough = sqrt(clamp(rough * rough + pr_s2, 0.0009, 1.0));
+    }
+// sf:end
     (*s).albedo = a;
     (*s).rough = rough;
     if (SF_STREET_GLARE) {
@@ -374,10 +392,19 @@ fn sp_wet_relief(a: ptr<function, vec3<f32>>, rough: ptr<function, f32>, q: vec2
         sp_pond_water = max(sp_pond_water, -0.05);
         return;
     }
+// sf:PHOTOREAL_CITY-
     let micro = (st_noise(q / 0.11 + 1.7) - 0.5) * 0.0016 + (st_noise(q / 0.031 + 6.1) - 0.5) * 0.0008 * wx_keep(0.03, fw);
     let water = dip + micro - SP_POND_DRAIN_M * (1.0 - fill);
     // a few tenths of a millimetre of edge, wider as the pixel grows (the relief's slope ~1.5 %)
     let pond = smoothstep(0.0, 3e-4 + fw * 0.015, water);
+// sf:end
+// sf:PHOTOREAL_CITY+
+    // Smoother capillary aggregate shoreline without high-frequency speckle confetti,
+    // holding connected standing water sheets in wheel ruts, gutters, and settled slabs.
+    let micro = (st_noise(q / 0.24 + 1.7) - 0.5) * 0.00075 + (st_noise(q / 0.055 + 6.1) - 0.5) * 0.00035 * wx_keep(0.05, fw);
+    let water = dip + micro - SP_POND_DRAIN_M * 0.84 * (1.0 - fill);
+    let pond = smoothstep(0.0, 4.5e-4 + fw * 0.018, water);
+// sf:end
     sp_pond = max(sp_pond, pond * w);
     sp_pond_water = max(sp_pond_water, water); // (`--wet-relief`, the reflect track: sky_light.wgsl `sky_wr_pond`)
 }
@@ -733,6 +760,29 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
     // where the fragment is in its slab (metres) and its distance to the nearest joint
     let pl = vec2<f32>(la, lc) * pitch;
     let dj = min(min(pl.x, pitch - pl.x), min(pl.y, pitch - pl.y));
+// sf:PHOTOREAL_CITY+
+    // Per-slab foot-traffic roughness contrast (worn walk center catches golden-hour grazing light;
+    // joints & rough edges stay matte) + coherent wet slab puddles & water-darkened expansion joints.
+    let center_wear = smoothstep(0.04, 0.24, dj) * (0.45 + 0.55 * st_noise(world.xz / 2.2 + 3.9));
+    let slab_r_var = (h7 - 0.5) * 0.14 * pk;
+    (*s).rough = clamp((*s).rough + slab_r_var - 0.14 * center_wear, 0.52, 0.96);
+    if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
+        let ww = skyu.wet.x;
+        // Deeply water-soaked expansion joints & capillary dark groove rim
+        let j_soak = (1.0 - smoothstep(0.005, 0.026 + fw * 0.7, dj)) * (1.0 - smoothstep(0.06, 0.32, fw));
+        (*s).albedo = (*s).albedo * (1.0 - 0.34 * j_soak * ww);
+        (*s).ao = (*s).ao * (1.0 - 0.32 * j_soak * ww);
+        // Coherent slab-aware puddle pooling (settled low slabs + promenade basins + joint troughs);
+        // darken=1.0 so sky_light.wgsl's sky_wr_darken owns porous concrete darkening cleanly.
+        let settled = smoothstep(0.32, 0.78, (1.0 - h1) * 0.42 + st_noise(world.xz / 5.4 + 2.7) * 0.58);
+        let bowl = smoothstep(0.02, 0.28, dj);
+        let j_trough = (1.0 - smoothstep(0.004, 0.045, dj)) * 0.0024;
+        let slab_dip = max(SP_BIRDBATH_M * 1.05 * settled * (0.55 + 0.45 * bowl), j_trough);
+        var dummy_a = (*s).albedo;
+        var dummy_r = (*s).rough;
+        sp_wet_relief(&dummy_a, &dummy_r, world.xz, slab_dip, fw, 1.0);
+    }
+// sf:end
     if (SF_WALK_RELIEF) {
         // (`--walk-relief`) the joints in relief: the slabs' lips, the groove, the noses
         wr_joints(s, world, n_geom, r.along, r.k, kd, tan, nrm, dpx, dpy);
@@ -1126,6 +1176,21 @@ fn sp_pave(la: i32, p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, world: vec3<f32>
     o.rough = clamp(t.rough / max(lx.x, 0.05) * (1.0 - 0.22 * crown * traffic) * (1.0 + 0.12 * low), 0.3, 1.6);
     o.ao = clamp(t.ao / max(lx.y, 0.05), 0.0, 1.5);
     o.tn = vec2<f32>(t.nrm.x, -t.nrm.y);
+// sf:PHOTOREAL_CITY+
+    if (la == CC0_L_HERRINGBONE_PAVEMENT) {
+        // Crisp Market St clay herringbone brick: deep sandy mortar-joint cavity AO, warm clay
+        // crown richness, and foot-traffic worn brick specular sheen (catches warm night storefront
+        // reflections & midday sun contrast), protected by footprint Tokuyoshi-Kaplanyan AA.
+        let fw_p = max(length(gx), length(gy));
+        let joint_k = low * (1.0 - smoothstep(0.015, 0.14, fw_p));
+        o.ao = clamp(o.ao * (1.0 - 0.44 * joint_k), 0.16, 1.35);
+        o.alb = o.alb * mix(vec3<f32>(1.0), vec3<f32>(1.05, 0.99, 0.94), crown * 0.65) * (1.0 - 0.18 * joint_k);
+        let brick_r = mix(mix(0.54, 0.36, traffic), 0.94, low);
+        let aa_s2 = min(0.22, 0.18 * smoothstep(0.008, 0.09, fw_p));
+        let aa_r = sqrt(clamp(brick_r * brick_r + aa_s2, 0.0009, 1.0));
+        o.rough = clamp(aa_r / max(lx.x, 0.05), 0.32, 1.6);
+    }
+// sf:end
     var crown_g = crown;
     if (setts) {
         // (`--plaza-setts`) each sett's wear, its polished crown and the joints' fill
@@ -1291,25 +1356,50 @@ fn sp_paint_wet_at(s: ptr<function, Surface>, p: vec2<f32>, has_pos: bool, worn:
     }
     let wn = clamp(worn, 0.0, 1.0);
     if (darken_albedo) {
+// sf:PHOTOREAL_CITY-
         let dk = mix(SP_PAINT_WET_DARKEN, 0.62, wn);
         (*s).albedo = (*s).albedo * mix(1.0, dk, w);
+// sf:end
+// sf:PHOTOREAL_CITY+
+        // Porous worn-through asphalt darkens strongly while intact wet paint deepens chroma cleanly.
+        let dk = mix(0.84, 0.44, wn);
+        var wet_a = (*s).albedo * mix(1.0, dk, w);
+        let al = dot(wet_a, CC0_LUMA);
+        wet_a = max(mix(vec3<f32>(al), wet_a, 1.0 + 0.22 * w * (1.0 - wn)), vec3<f32>(0.0));
+        (*s).albedo = wet_a;
+// sf:end
     }
     let micro = select(0.5, st_noise(p * 1.35 + vec2<f32>(4.1, 9.7)), has_pos);
     let gloss_r = clamp(SP_PAINT_WET_GLOSS + (micro - 0.5) * 0.055, 0.12, 0.18);
     let worn_r = clamp(SP_PAINT_WET_WORN + (micro - 0.5) * 0.09, 0.32, 0.42);
-    let wet_r = mix(gloss_r, worn_r, wn);
+    var wet_r = mix(gloss_r, worn_r, wn);
+    var paint_pud = 0.0;
+// sf:PHOTOREAL_CITY+
+    // Continuous rainwater sheeting & puddles across crosswalk bars and bike lanes so sky and
+    // taillight reflections flow uninterrupted across road markings in drizzle/rain.
+    if (has_pos) {
+        let fill = clamp(skyu.wet.y, 0.0, 1.0);
+        let sheet = smoothstep(0.36, 0.80, st_noise(p / 7.4 + 5.3) * 0.62 + st_noise(p / 2.6 + 1.9) * 0.38);
+        let p_water = SP_BIRDBATH_M * 1.15 * sheet - SP_POND_DRAIN_M * 0.86 * (1.0 - fill);
+        paint_pud = smoothstep(0.0, 0.0012, p_water) * w;
+        let pr_gloss = clamp(0.075 + (micro - 0.5) * 0.035, 0.045, 0.115);
+        let pr_worn = clamp(0.20 + (micro - 0.5) * 0.06, 0.14, 0.26);
+        wet_r = mix(mix(pr_gloss, pr_worn, wn), 0.028, paint_pud);
+        (*s).n = normalize(mix((*s).n, vec3<f32>(0.0, 1.0, 0.0), clamp(w * 0.68 + paint_pud * 0.30, 0.0, 0.96)));
+    }
+// sf:end
     let w_r = pow(clamp(w, 0.0, 1.0), 0.78);
     (*s).rough = mix((*s).rough, min((*s).rough, wet_r), w_r);
     if (sky_w2_on()) {
-        sky_w2_water = max(sky_w2_water, w);
+        sky_w2_water = max(sky_w2_water, max(w, paint_pud));
     }
     if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
         sky_streak_w = w;
-        sky_streak_pud = 0.0;
+        sky_streak_pud = paint_pud;
     }
     if (SKY_WR_FULL) {
         let pk = wet_r / max(SKY_CINE_WET_ROUGH.x, 0.05);
-        sky_wr_alpha_k = clamp(pk * pk, 0.45, 4.2);
+        sky_wr_alpha_k = clamp(pk * pk, select(0.45, 0.12, SF_PHOTOREAL), 4.2);
     }
 }
 

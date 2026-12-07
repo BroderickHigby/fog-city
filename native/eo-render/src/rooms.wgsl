@@ -1479,7 +1479,17 @@ fn rm_hybrid_room(
     if (!use_shop_light) {
         let ground_cap = select(0.50, 0.92, SF_AAA_DETAIL);
         let res_lit_cap = select(RD_LIT_CAP * 1.15, RD_LIT_CAP * 0.44, SF_AAA_DETAIL);
-        let cap = select(select(0.32, ground_cap, lobby || shop > 0.5), mix(0.28, res_lit_cap, lit_share), rd_on);
+        var cap = select(select(0.32, ground_cap, lobby || shop > 0.5), mix(0.28, res_lit_cap, lit_share), rd_on);
+        if (SF_PHOTOREAL) {
+            // Preserve interior wall/ceiling/blind contrast in night office & apartment windows (card6)
+            // instead of clipping whole panes into flat cream-white rectangles.
+            if (office > 0.5 && !lobby && shop < 0.5) {
+                cap = cap * 0.76;
+                radiance = radiance * mix(vec3<f32>(1.04, 0.96, 0.86), vec3<f32>(0.94, 0.98, 1.05), rm_h(seed, 49.0));
+            } else if (lobby || shop > 0.5) {
+                radiance = radiance * vec3<f32>(1.06, 0.97, 0.85);
+            }
+        }
         let over = h_peak / cap;
         radiance = radiance * pow(1.0 + over * over * over, -1.0 / 3.0);
     } else {

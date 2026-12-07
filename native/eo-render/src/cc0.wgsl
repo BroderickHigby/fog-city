@@ -559,6 +559,12 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
                     let bev = max(bu, bv);
                     micro_tn = micro_tn + vec2<f32>(select(1.0, -1.0, fuv.x < 0.5) * bu, select(1.0, -1.0, fuv.y < 0.5) * bv) * 0.28;
                     micro_rough = micro_rough * (1.0 - 0.14 * bev);
+// sf:PHOTOREAL_CITY+
+                    // Crisp precast groove cavity depth + subtle chamfer specular highlight (with footprint AA)
+                    micro_ao = micro_ao * (1.0 - 0.20 * groove);
+                    let pr_br = clamp(micro_rough * (1.0 - 0.08 * bev), 0.38, 1.15);
+                    micro_rough = sqrt(clamp(pr_br * pr_br + min(0.14, 0.12 * smoothstep(0.01, 0.09, fw)), 0.0009, 1.32));
+// sf:end
                 }
             }
 // sf:STUCCO_WEAR-
@@ -619,6 +625,31 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
                 let fleck = st_noise(vec2<f32>(wall_u, wall_v) * 18.0);
                 micro_rough = micro_rough * (0.86 + 0.26 * fleck);
             }
+// sf:PHOTOREAL_CITY+
+            // Crisp granite & sandstone ashlar micro-grain, deeper mortar-joint cavity AO,
+            // crystalline honed-stone specular contrast (card3 columns), and rain-damp mortar soak (card5 Ferry Building).
+            let stone_fine_k = 1.0 - smoothstep(0.006, 0.055, fw);
+            let stone_j_k = joint * keep_j;
+            micro_ao = micro_ao * (1.0 - 0.30 * stone_j_k);
+            alb = alb * (1.0 - 0.14 * stone_j_k);
+            if (stone_fine_k > 0.01) {
+                let crystal = st_noise(vec2<f32>(wall_u, wall_v) * 34.0 + seed * 3.1);
+                let block_var = st_noise(vec2<f32>(floor(wall_u / 0.85), floor(wall_v / 0.42)) + seed * 7.3);
+                let grain_amp = select(0.075, 0.11, granite);
+                alb = alb * (1.0 + ((crystal - 0.5) * grain_amp + (block_var - 0.5) * 0.065) * stone_fine_k);
+                micro_rough = mix(micro_rough * (0.90 + 0.20 * crystal), 1.24, stone_j_k);
+                // Specular AA on mineral micro-relief & mortar edges
+                let pr_sr = clamp(micro_rough, 0.32, 1.24);
+                micro_rough = sqrt(clamp(pr_sr * pr_sr + min(0.14, 0.10 * smoothstep(0.008, 0.07, fw)), 0.0009, 1.54));
+            }
+            if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
+                let ww = skyu.wet.x;
+                let ledge_damp = 1.0 - smoothstep(0.0, 2.2, max(world.y - bldg_base_y, 0.0));
+                let damp_stone = clamp(0.32 + 0.48 * joint + 0.30 * ledge_damp, 0.0, 1.0) * ww;
+                alb = alb * (1.0 - 0.24 * damp_stone);
+                micro_rough = mix(micro_rough, min(micro_rough, select(0.62, 0.44, granite)), ww * (1.0 - joint) * 0.55);
+            }
+// sf:end
             // Low garden retaining walls (`ob.max.y - ob.min.y < 2.6 m`): weathered damp base & mortar moss patina
             if (blender_ext && (ob.max.y - ob.min.y) < 2.6) {
                 let h_ret = max(world.y - ob.min.y, 0.0);
@@ -1327,6 +1358,10 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
                 lawn_mod = lawn_mod * (1.0 + fiber);
                 (*s).ao = (*s).ao * clamp(0.84 + 0.26 * ridge_m, 0.70, 1.0);
             }
+// sf:PHOTOREAL_CITY+
+            // Richer sunlit grass-tuft vs dry-soil contrast on Market St & park verges (card1/card6)
+            lawn_mod = lawn_mod * mix(vec3<f32>(1.04, 1.08, 0.90), vec3<f32>(1.14, 1.08, 0.84), smoothstep(0.35, 0.85, n_s));
+// sf:end
             (*s).albedo = (*s).albedo * lawn_mod;
             (*s).rough = max((*s).rough, 0.62);
         } else if (mid_fade > 0.01) {
