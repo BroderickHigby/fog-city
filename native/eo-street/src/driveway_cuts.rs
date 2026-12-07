@@ -197,16 +197,24 @@ fn is_curbed_host_entry(world: &StreetWorld, e: &Entry) -> bool {
     e.walks[0] > 0.1 || e.walks[1] > 0.1
 }
 
-/// Project an off-street point `pt` (garage entrance, lot mouth, etc.) to the nearest curbed
-/// host street's kerb edge among `host_entries`, returning `(entry_idx, side, kerb_pt, outward_n, dist_from_kerb)`.
+/// Project an off-street point `pt` (garage entrance, lot mouth, service-way tip, etc.)
+/// to the nearest curbed host street's kerb edge among `host_entries`, returning
+/// `(entry_idx, side, kerb_pt, outward_n, dist_from_kerb)`.
+///
+/// When `pt` lies on/inside the host street's carriageway (standard OSM topology where
+/// parking-lot mouths and `highway=service` ways snap directly onto the host street centerline,
+/// e.g. 5th St lot `w33925304`) and `interior_hint` gives a point inside the lot or service way,
+/// `interior_hint` selects the exact kerb side facing the property so the curb cut snaps cleanly
+/// to that kerb edge instead of being discarded.
 fn nearest_host_kerb(
     world: &StreetWorld,
     host_entries: &[usize],
     pt: [f64; 2],
     max_kerb_dist: f64,
     facing_normal: Option<[f64; 2]>,
+    interior_hint: Option<[f64; 2]>,
 ) -> Option<(usize, usize, [f64; 2], [f64; 2], f64)> {
-    let mut best: Option<(usize, usize, [f64; 2], [f64; 2], f64)> = None;
+    let mut best: Option<(usize, usize, [f64; 2], [f64; 2], f64, f64)> = None;
     for &ei in host_entries {
         let e = &world.plan.entries[ei];
         let (s, d_center) = nearest_station(e, pt);
@@ -215,13 +223,32 @@ fn nearest_host_kerb(
         }
         let f = e.frame(s, false);
         let lateral = (pt[0] - f.x) * f.nx + (pt[1] - f.z) * f.nz;
-        let sign = if lateral >= 0.0 { 1.0 } else { -1.0 };
+        let (sign, kerb_dist, score) = if lateral.abs() < e.half - 0.2 {
+            let Some(hint) = interior_hint else {
+                continue;
+            };
+            let hint_lat = (hint[0] - f.x) * f.nx + (hint[1] - f.z) * f.nz;
+            if hint_lat.abs() < e.half * 0.5 {
+                continue;
+            }
+            let h_dist = (hint_lat.abs() - e.half).max(0.0);
+            if h_dist > max_kerb_dist + 45.0 {
+                continue;
+            }
+            let sgn = if hint_lat >= 0.0 { 1.0 } else { -1.0 };
+            // Prefer exact centerline attachment (`d_center <= e.half`), ranking by how close
+            // `pt` lies to the street centerline plus a small fraction of hint distance.
+            (sgn, 0.0, d_center * 0.25 + h_dist * 0.05)
+        } else {
+            let sgn = if lateral >= 0.0 { 1.0 } else { -1.0 };
+            let kd = lateral.abs() - e.half;
+            if kd < -0.2 || kd > max_kerb_dist {
+                continue;
+            }
+            (sgn, kd.max(0.0), kd.abs())
+        };
         let side = if sign > 0.0 { 0usize } else { 1usize };
         if e.walks[side] <= 0.1 {
-            continue;
-        }
-        let kerb_dist = lateral.abs() - e.half;
-        if kerb_dist < -0.2 || kerb_dist > max_kerb_dist {
             continue;
         }
         let out_n = [f.nx * sign, f.nz * sign];
@@ -233,12 +260,24 @@ fn nearest_host_kerb(
             }
         }
         let kerb_pt = [f.x + out_n[0] * e.half, f.z + out_n[1] * e.half];
-        let _ = d_center;
-        if best.is_none_or(|b| kerb_dist.abs() < b.4.abs()) {
-            best = Some((ei, side, kerb_pt, out_n, kerb_dist.max(0.0)));
+        if best.is_none_or(|b| score < b.5) {
+            best = Some((ei, side, kerb_pt, out_n, kerb_dist, score));
         }
     }
-    best
+    best.map(|(ei, side, kp, on, kd, _)| (ei, side, kp, on, kd))
+}
+
+fn ring_centroid(ring: &[[f64; 2]]) -> [f64; 2] {
+    if ring.is_empty() {
+        return [0.0, 0.0];
+    }
+    let (mut sx, mut sz) = (0.0, 0.0);
+    for p in ring {
+        sx += p[0];
+        sz += p[1];
+    }
+    let inv = 1.0 / ring.len() as f64;
+    [sx * inv, sz * inv]
 }
 
 fn push_dedup_driveway(out: &mut Vec<SourceDriveway>, cand: SourceDriveway, min_sep_m: f64) {
@@ -338,7 +377,7 @@ pub fn extract_tile_access(
                 continue;
             }
             let Some((ei, side, kerb_pt, out_n, kerb_d)) =
-                nearest_host_kerb(world, &host_entries, c, max_door_reach, Some(door.normal))
+                nearest_host_kerb(world, &host_entries, c, max_door_reach, Some(door.normal), None)
             else {
                 continue;
             };
@@ -391,12 +430,16 @@ pub fn extract_tile_access(
                 }
                 let raw_w = (w.hi - w.lo).abs();
                 let is_garage = w.node == GARAGE_NODE;
+                if !is_garage {
+                    // Non-garage `Entry::driveway_cuts` come from legacy `eo-street` turning OSM
+                    // `highway=service` ways into curb cuts; `eo-streetscape` already models
+                    // connected service ways as full corridors/junctions (and Section 4 handles
+                    // detached dead-end drive-throughs), so emitting them here double-draws grey
+                    // concrete aprons on top of existing service junctions (e.g. Lombard St).
+                    continue;
+                }
                 let width_m = raw_w.clamp(min_cut_w, two_way_max);
-                let id = if is_garage {
-                    format!("res-garage-cut:{}:s{side}:{wi}", e.id)
-                } else {
-                    format!("service-drive-cut:{}:s{side}:{wi}", e.id)
-                };
+                let id = format!("res-garage-cut:{}:s{side}:{wi}", e.id);
                 let reach = e.walks[side] + drv_apron_d;
                 let inner_point = [kerb_pt[0] + out_n[0] * reach, kerb_pt[1] + out_n[1] * reach];
                 push_dedup_driveway(
@@ -416,7 +459,7 @@ pub fn extract_tile_access(
                 continue;
             }
             let Some((ei, side, kerb_pt, out_n, kerb_d)) =
-                nearest_host_kerb(world, &host_entries, g.at, max_g_reach, None)
+                nearest_host_kerb(world, &host_entries, g.at, max_g_reach, None, None)
             else {
                 continue;
             };
@@ -446,20 +489,28 @@ pub fn extract_tile_access(
         }
         let srv_w = (e.half * 2.0).clamp(comm_dt_w, two_way_max);
         for end in 0..2 {
+            let has_junction =
+                if end == 0 { e.approach_start.is_some() } else { e.approach_end.is_some() };
+            if has_junction || e.driveway_owners[end].is_some() {
+                // Already connected to a streetscape junction or crossing the host carriageway
+                // (`eo-streetscape` already ingests `highway=service` ways as corridors).
+                continue;
+            }
             let tip = if end == 0 { e.points[0] } else { *e.points.last().unwrap() };
+            let interior = if end == 0 { e.points[1] } else { e.points[e.points.len() - 2] };
             if !pt_in_aabb(tip, min_x, max_x, min_z, max_z) {
                 continue;
             }
-            // Prefer explicit `driveway_owners` host; fall back to nearest curbed host kerb.
-            let target_host = e
-                .driveway_owners[end]
-                .filter(|&oi| is_curbed_host_entry(world, &world.plan.entries[oi]))
-                .and_then(|oi| nearest_host_kerb(world, &[oi], tip, max_srv_reach, None))
-                .or_else(|| nearest_host_kerb(world, &host_entries, tip, max_srv_reach, None));
-            let Some((hi, side, kerb_pt, out_n, kerb_d)) = target_host else {
+            let Some((hi, side, kerb_pt, out_n, kerb_d)) =
+                nearest_host_kerb(world, &host_entries, tip, max_srv_reach, None, Some(interior))
+            else {
                 continue;
             };
             let host = &world.plan.entries[hi];
+            // Skip endpoints that already sit inside the host carriageway (already joined in streetscape).
+            if nearest_station(host, tip).1 <= host.half + 0.25 {
+                continue;
+            }
             let inner_d = kerb_d.max(host.walks[side] + drv_apron_d);
             let inner_point = [kerb_pt[0] + out_n[0] * inner_d, kerb_pt[1] + out_n[1] * inner_d];
             push_dedup_driveway(
@@ -489,11 +540,12 @@ pub fn extract_tile_access(
                     if !aabb_overlaps(ring_bbox(&lot.ring), min_x, max_x, min_z, max_z) {
                         continue;
                     }
+                    let lot_center = ring_centroid(&lot.ring);
                     let entry_point = lot
                         .mouths
                         .first()
                         .copied()
-                        .unwrap_or_else(|| lot.ring[0]);
+                        .unwrap_or(lot_center);
                     let stall_angle = match lot.layout.angle {
                         45 => LotStallAngle::Deg45,
                         60 => LotStallAngle::Deg60,
@@ -513,13 +565,14 @@ pub fn extract_tile_access(
                         entry_point,
                         aisles,
                     });
-                    // Additional entry/exit mouths beyond the first also receive curb cuts.
-                    for (mi, &mouth) in lot.mouths.iter().enumerate().skip(1) {
+                    // Emit explicit curb cuts for ALL mapped lot mouths (including centerline-snapped
+                    // OSM mouths like 5th St lot `w33925304`) oriented toward `lot_center`!
+                    for (mi, &mouth) in lot.mouths.iter().enumerate() {
                         if !pt_in_aabb(mouth, min_x, max_x, min_z, max_z) {
                             continue;
                         }
                         if let Some((hi, side, kerb_pt, out_n, kerb_d)) =
-                            nearest_host_kerb(world, &host_entries, mouth, max_mouth_reach, None)
+                            nearest_host_kerb(world, &host_entries, mouth, max_mouth_reach, None, Some(lot_center))
                         {
                             let host = &world.plan.entries[hi];
                             let inner_d = kerb_d.max(host.walks[side] + drv_apron_d);
@@ -546,11 +599,12 @@ pub fn extract_tile_access(
             {
                 continue;
             }
+            let lot_center = ring_centroid(&lot.ring);
             let entry_point = lot
                 .mouths
                 .first()
                 .map(|m| m.pos)
-                .unwrap_or_else(|| lot.ring[0]);
+                .unwrap_or(lot_center);
             out.lots.push(SourceLot {
                 id: lot.osm.clone(),
                 polygon: lot.ring.clone(),
@@ -558,12 +612,12 @@ pub fn extract_tile_access(
                 entry_point,
                 aisles: Vec::new(),
             });
-            for (mi, mouth) in lot.mouths.iter().enumerate().skip(1) {
+            for (mi, mouth) in lot.mouths.iter().enumerate() {
                 if !pt_in_aabb(mouth.pos, min_x, max_x, min_z, max_z) {
                     continue;
                 }
                 if let Some((hi, side, kerb_pt, out_n, kerb_d)) =
-                    nearest_host_kerb(world, &host_entries, mouth.pos, max_mouth_reach, None)
+                    nearest_host_kerb(world, &host_entries, mouth.pos, max_mouth_reach, None, Some(lot_center))
                 {
                     let host = &world.plan.entries[hi];
                     let inner_d = kerb_d.max(host.walks[side] + drv_apron_d);

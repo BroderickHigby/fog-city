@@ -1130,7 +1130,7 @@ impl StreetWorld {
                     }
                     let y_walk = walk_ysum / walk_wsum;
                     let delta = y_walk - y_raw;
-                    if delta <= 0.0 || delta > self.o.verge_max_drop {
+                    if delta < -self.o.curb_face_height || delta > self.o.verge_max_drop {
                         continue;
                     }
                     // Opposing-ray plaza/setback weight: full stitch where flanked by sidewalks
@@ -1187,12 +1187,19 @@ impl StreetWorld {
                     };
                     let w = w_plaza.max(w_edge);
                     if w > 1e-4 {
-                        let y_s = (y_raw + w * delta).min(y_walk).min(road_cap);
-                        if y_s > y_raw + 1e-4 {
-                            stitch_y[k] = y_s;
-                            if w_plaza >= 0.35 {
-                                plaza_stitch_g[k] = true;
+                        if delta > 0.0 {
+                            let y_s = (y_raw + w * delta).min(y_walk).min(road_cap);
+                            if y_s > y_raw + 1e-4 {
+                                stitch_y[k] = y_s;
+                                if w_plaza >= 0.35 {
+                                    plaza_stitch_g[k] = true;
+                                }
                             }
+                        } else if w_plaza >= 0.35 && y_raw <= road_cap + 1e-4 {
+                            // Already flush with the surrounding sidewalk/building plaza (e.g. a
+                            // corner doorway alcove on a hillside where terrain meets the walk
+                            // without needing lift): keep raw elevation and shade as urban plaza.
+                            plaza_stitch_g[k] = true;
                         }
                     }
                 }
@@ -1222,15 +1229,15 @@ impl StreetWorld {
                             if sy.is_finite() {
                                 sum += sy;
                                 cnt += 1;
-                                adj_plaza |= ext_plaza[nk];
                             }
+                            adj_plaza |= ext_plaza[nk];
                         }
                     }
                     if cnt > 0 {
                         stitch_y[k] = sum / cnt as f64 - UNDER_PAVING_M;
-                        if adj_plaza {
-                            plaza_stitch_g[k] = true;
-                        }
+                    }
+                    if adj_plaza {
+                        plaza_stitch_g[k] = true;
                     }
                 }
             }
@@ -1594,26 +1601,35 @@ impl StreetWorld {
             }
         }
         if blend {
-            let pre_plaza = plaza_stitch_g.clone();
-            for j in 0..ge {
-                for i in 0..ge {
-                    let k = j * ge + i;
-                    if pre_plaza[k]
-                        || !stitch_y[k].is_finite()
-                        || !matches!(edge_layer[k], Some(Layer::Sidewalk | Layer::Ramp | Layer::CurbTop))
-                    {
-                        continue;
-                    }
-                    let adj_plaza = STAR.iter().any(|&(di, dj)| {
-                        let (ni, nj) = (i as i64 + di, j as i64 + dj);
-                        ni >= 0
-                            && nj >= 0
-                            && ni < ge as i64
-                            && nj < ge as i64
-                            && pre_plaza[nj as usize * ge + ni as usize]
-                    });
-                    if adj_plaza {
-                        plaza_stitch_g[k] = true;
+            for _pass in 0..2 {
+                let pre_plaza = plaza_stitch_g.clone();
+                for j in 0..ge {
+                    for i in 0..ge {
+                        let k = j * ge + i;
+                        let walk_snapped = matches!(
+                            edge_layer[k],
+                            Some(Layer::Sidewalk | Layer::Ramp | Layer::CurbTop | Layer::Verge)
+                        );
+                        // Also allow sidewalk-tucked (`under[k]` / `was_under[k]`) and verge-snapped
+                        // boundary vertices directly adjacent to an exterior or walk-snapped plaza
+                        // vertex to inherit `plaza_stitch` so chamfered corner doorway alcoves
+                        // (e.g. Portola x Woodside) render as flush concrete instead of dark-grey
+                        // bare dirt triangles!
+                        let eligible = walk_snapped || under[k] || was_under[k];
+                        if pre_plaza[k] || !eligible {
+                            continue;
+                        }
+                        let adj_plaza = STAR.iter().any(|&(di, dj)| {
+                            let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                            ni >= 0
+                                && nj >= 0
+                                && ni < ge as i64
+                                && nj < ge as i64
+                                && pre_plaza[nj as usize * ge + ni as usize]
+                        });
+                        if adj_plaza {
+                            plaza_stitch_g[k] = true;
+                        }
                     }
                 }
             }

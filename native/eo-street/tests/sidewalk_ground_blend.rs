@@ -988,3 +988,260 @@ fn embarcadero_plaza_eliminates_sunken_pit_and_slab_cliffs_in_both_modes() {
         }
     }
 }
+
+/// 9. Regression test for real SF streetscape polish:
+///    - Beaver St `CurbTop` sub-cell triangulation (zero 50 m cross-block chords, flush with sidewalk)
+///    - 5th St parking lot `w33925304` carved `DrivewayApron` onto 5th Street
+///    - Portola × Woodside flush corner doorway alcove shaded as concrete plaza
+///    - Lombard St brick switchbacks free of duplicate service-way aprons and hairpin curb ramps.
+#[test]
+fn beaver_driveway_seams_fifth_st_lot_and_lombard_hairpins() {
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+    let rings: Vec<Vec<[f64; 2]>> = city
+        .buildings
+        .iter()
+        .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+        .collect();
+    let mut o = StreetOptions::load().unwrap();
+    o.streetscape = true;
+    o.sidewalk_blend = true;
+    o.driveway_cuts = true;
+    o.real_paving = true;
+    o.bikeways = true;
+    o.survey_parking = true;
+    o.market_brick = true;
+    let lift = o.open_ground_lift;
+    // Install 4 deterministic Beaver St residential garage doors (matching real Beaver St spacing)
+    // so the test exercises multi-driveway sidewalk welding without depending on local disk cache.
+    eo_street::street_dress::install(Arc::new(vec![
+        eo_street::street_dress::GarageDoor {
+            jambs: [[-1298.1, 1427.0], [-1295.9, 1427.0]],
+            normal: [0.0, 1.0],
+            width: 2.2,
+            use_: eo_street::street_dress::DoorUse::Garage,
+            building: 101,
+            clear: 20.0,
+        },
+        eo_street::street_dress::GarageDoor {
+            jambs: [[-1311.2, 1428.0], [-1309.0, 1428.0]],
+            normal: [0.0, 1.0],
+            width: 2.2,
+            use_: eo_street::street_dress::DoorUse::Garage,
+            building: 102,
+            clear: 20.0,
+        },
+        eo_street::street_dress::GarageDoor {
+            jambs: [[-1318.7, 1428.5], [-1316.5, 1428.5]],
+            normal: [0.0, 1.0],
+            width: 2.2,
+            use_: eo_street::street_dress::DoorUse::Garage,
+            building: 103,
+            clear: 20.0,
+        },
+        eo_street::street_dress::GarageDoor {
+            jambs: [[-1324.4, 1429.0], [-1322.2, 1429.0]],
+            normal: [0.0, 1.0],
+            width: 2.2,
+            use_: eo_street::street_dress::DoorUse::Garage,
+            building: 104,
+            clear: 20.0,
+        },
+    ]));
+    let w = StreetWorld::build(
+        o,
+        StreetCity::load().unwrap(),
+        Terrain { grid: elev, carpet_lift: lift },
+        BuildingIndex::new(rings),
+    );
+
+    let tri_bary_y = |pts: &[[f32; 3]; 3], px: f64, pz: f64| -> Option<f64> {
+        let (ax, az) = (pts[0][0] as f64, pts[0][2] as f64);
+        let (bx, bz) = (pts[1][0] as f64, pts[1][2] as f64);
+        let (cx, cz) = (pts[2][0] as f64, pts[2][2] as f64);
+        let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if det.abs() < 1e-10 {
+            return None;
+        }
+        let w0 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / det;
+        let w1 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / det;
+        let w2 = 1.0 - w0 - w1;
+        if w0 >= -1e-4 && w1 >= -1e-4 && w2 >= -1e-4 {
+            Some(w0 * pts[0][1] as f64 + w1 * pts[1][1] as f64 + w2 * pts[2][1] as f64)
+        } else {
+            None
+        }
+    };
+
+    // A. Beaver St CurbTop: zero cross-block chords (> 12 m) and flush (<= 0.025 m) with Sidewalk!
+    let b_tile = eo_street::tile_key(-1308.0, 1433.0);
+    let b_mesh = w.drawn_mesh(b_tile);
+    let mut max_ct_edge = 0.0_f64;
+    let mut ct_probe_y: Option<f64> = None;
+    let mut sw_probe_y: Option<f64> = None;
+    for t in 0..b_mesh.triangles() {
+        let pts = [0, 1, 2].map(|k| b_mesh.positions[b_mesh.indices[3 * t + k] as usize]);
+        if b_mesh.layers[t] == Layer::CurbTop {
+            for e in 0..3 {
+                let a = pts[e];
+                let b = pts[(e + 1) % 3];
+                let elen = ((a[0] - b[0]) as f64).hypot((a[2] - b[2]) as f64);
+                max_ct_edge = max_ct_edge.max(elen);
+            }
+            if let Some(y) = tri_bary_y(&pts, -1305.0, 1433.10) {
+                ct_probe_y = Some(ct_probe_y.map_or(y, |cur| cur.max(y)));
+            }
+        } else if b_mesh.layers[t] == Layer::Sidewalk {
+            if let Some(y) = tri_bary_y(&pts, -1305.0, 1433.00) {
+                sw_probe_y = Some(sw_probe_y.map_or(y, |cur| cur.max(y)));
+            }
+        }
+    }
+    assert!(
+        max_ct_edge <= 12.0,
+        "Beaver St tile CurbTop must stay sub-cell triangulated (max edge {max_ct_edge:.2} m > 12 m)"
+    );
+    let ct_y = ct_probe_y.expect("expected CurbTop triangle at Beaver St (-1305.0, 1433.10)");
+    let sw_y = sw_probe_y.expect("expected Sidewalk triangle at Beaver St (-1305.0, 1433.00)");
+    assert!(
+        (ct_y - sw_y).abs() <= 0.025,
+        "Beaver St CurbTop ({ct_y:.3}) must be flush with adjacent Sidewalk ({sw_y:.3}), diff={:.3} m",
+        ct_y - sw_y
+    );
+    // Verify zero multi-driveway T-junction vertical steps (> 1.2 cm) across Sidewalk and
+    // Sidewalk <-> DrivewayApron along Beaver St (previously -3.1 to -6.7 cm exposed green slit!).
+    for &tx in &[-1303.0f64, -1305.0f64, -1309.0f64] {
+        let mut prev: Option<(f64, f64, u8)> = None;
+        for step in 0..160 {
+            let tz = 1430.5 + step as f64 * 0.02;
+            let mut top: Option<(f64, u8)> = None;
+            for t in 0..b_mesh.triangles() {
+                if !matches!(b_mesh.layers[t], Layer::Sidewalk | Layer::CurbTop) {
+                    continue;
+                }
+                let pts = [0, 1, 2].map(|k| b_mesh.positions[b_mesh.indices[3 * t + k] as usize]);
+                if let Some(y) = tri_bary_y(&pts, tx, tz) {
+                    let sk = b_mesh.semantics[b_mesh.indices[3 * t] as usize].surface_kind;
+                    if top.is_none_or(|(ty, _)| y > ty) {
+                        top = Some((y, sk));
+                    }
+                }
+            }
+            if let Some((y, sk)) = top {
+                if let Some((pz, py, psk)) = prev {
+                    assert!(
+                        (y - py).abs() <= 0.012,
+                        "Beaver St x={tx} z={pz:.2}->{tz:.2} vertical seam step {:.4} m (sk={psk}->{sk}, y={py:.4}->{y:.4}) exceeds 1.2 cm",
+                        y - py
+                    );
+                }
+                prev = Some((tz, y, sk));
+            } else {
+                prev = None;
+            }
+        }
+    }
+
+    // B. 5th St parking lot `w33925304`: carved DrivewayApron on 5th Street near (1287.9, -358.5).
+    let f_tile = eo_street::tile_key(1288.0, -358.0);
+    let f_mesh = w.drawn_mesh(f_tile);
+    let mut fifth_apron_tris = 0usize;
+    for t in 0..f_mesh.triangles() {
+        let i0 = f_mesh.indices[3 * t] as usize;
+        if f_mesh.semantics[i0].surface_kind != eo_streetscape::SurfaceKind::DrivewayApron as u8 {
+            continue;
+        }
+        let pts = [0, 1, 2].map(|k| f_mesh.positions[f_mesh.indices[3 * t + k] as usize]);
+        let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+        if (mx - 1287.9).hypot(mz + 358.5) <= 8.0 {
+            fifth_apron_tris += 1;
+        }
+    }
+    assert!(
+        fifth_apron_tris >= 4,
+        "expected carved 5th St parking lot DrivewayApron near (1287.9, -358.5), found {fifth_apron_tris} tris"
+    );
+
+    // C. Portola × Woodside corner doorway alcove must shade as concrete plaza, NOT dark bare ground!
+    let p_tile = eo_street::tile_key(-2888.0, 3586.0);
+    let p_ov = w.ground_overlay(p_tile);
+    let mut alcove_checked = 0usize;
+    for t in 0..p_ov.triangles() {
+        if p_ov.layers[t] != Layer::Ground {
+            continue;
+        }
+        let pts = [0, 1, 2].map(|k| p_ov.positions[p_ov.indices[3 * t + k] as usize]);
+        let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+        if (mx + 2885.9).hypot(mz - 3593.4) <= 2.5 {
+            alcove_checked += 1;
+            let c = p_ov.colors[p_ov.indices[3 * t] as usize];
+            let rgb = [c & 255, (c >> 8) & 255, (c >> 16) & 255];
+            assert_eq!(
+                rgb,
+                [236, 238, 239],
+                "Portola × Woodside doorway alcove triangle at ({mx:.1}, {mz:.1}) must shade as concrete plaza, got {rgb:?}"
+            );
+        }
+    }
+    assert!(
+        alcove_checked >= 2,
+        "expected >= 2 Portola × Woodside doorway alcove overlay triangles, found {alcove_checked}"
+    );
+
+    // D. Lombard St brick switchbacks: zero duplicate service-way DrivewayApron trapezoids,
+    //    zero hairpin CurbRamps, and zero bogus service-junction crosswalk stripes!
+    let l_tile = eo_street::tile_key(84.0, -2675.0);
+    let l_mesh = w.drawn_mesh(l_tile);
+    let mut lombard_aprons = 0usize;
+    let mut lombard_ramps = 0usize;
+    let mut lombard_crosswalks = 0usize;
+    for t in 0..l_mesh.triangles() {
+        let i0 = l_mesh.indices[3 * t] as usize;
+        let sem = l_mesh.semantics[i0];
+        let sk = sem.surface_kind;
+        let is_cw = sk == eo_streetscape::SurfaceKind::Marking as u8
+            && (sem.flags & eo_streetscape::sem_flags::CROSSWALK) != 0;
+        if sk != eo_streetscape::SurfaceKind::DrivewayApron as u8
+            && sk != eo_streetscape::SurfaceKind::CurbRamp as u8
+            && !is_cw
+        {
+            continue;
+        }
+        let pts = [0, 1, 2].map(|k| l_mesh.positions[l_mesh.indices[3 * t + k] as usize]);
+        let mx = (pts[0][0] + pts[1][0] + pts[2][0]) as f64 / 3.0;
+        let mz = (pts[0][2] + pts[1][2] + pts[2][2]) as f64 / 3.0;
+        if (mx - 85.0).hypot(mz + 2675.0) <= 10.0 {
+            if sk == eo_streetscape::SurfaceKind::DrivewayApron as u8 {
+                lombard_aprons += 1;
+            } else if is_cw {
+                lombard_crosswalks += 1;
+            } else {
+                lombard_ramps += 1;
+            }
+        }
+    }
+    assert_eq!(
+        lombard_aprons, 0,
+        "Lombard St brick switchbacks must have 0 duplicate service-way DrivewayAprons"
+    );
+    assert_eq!(
+        lombard_ramps, 0,
+        "Lombard St brick switchbacks must have 0 hairpin CurbRamps"
+    );
+    assert_eq!(
+        lombard_crosswalks, 0,
+        "Lombard St brick switchbacks must have 0 bogus service-junction crosswalk stripes"
+    );
+
+    // E. Steep-hill hardset tile (9, 25) (Holladay Ave) must have 0 eo-streetscape validation errors!
+    let h_sw = w.streetscape_tile((9, 25)).unwrap();
+    let h_val = eo_streetscape::validate::validate_world(&h_sw);
+    assert!(
+        h_val.is_zero_error(),
+        "tile (9, 25) must have 0 validation errors, got {:?}",
+        h_val.defects
+    );
+}
