@@ -4945,11 +4945,14 @@ impl LookGpu {
         }
         let t = ao.as_mut().unwrap();
         // (`--screen-gi` / `--station-gi`) the gather, its filter and the history's copies, in place of the 4 m search.
-        let run_gi = self.options.screen_gi
-            || (self.options.station_patina
-                && self.options.station_gi
-                && self.options.interior_volumes
-                && self.sky.underground_frame().below_street);
+        // Underground inside a station volume with `--station-patina`, honor `--station-gi` / `--no-station-gi`
+        // directly even when `--play-look` enables outdoor `--screen-gi`, so `--no-station-gi` is a clean A/B toggle.
+        let ug_station = self.options.interior_volumes && self.sky.underground_frame().below_street;
+        let run_gi = if ug_station && self.options.station_patina {
+            self.options.station_gi
+        } else {
+            self.options.screen_gi
+        };
         if let (Some(p), Some(g), true) = (self.ao_gi.as_ref(), t.gi.as_mut(), run_gi) {
             let ht = hdr.texture();
             if g.bind.as_ref().is_none_or(|(d, h, _)| d != dt || h != ht) {

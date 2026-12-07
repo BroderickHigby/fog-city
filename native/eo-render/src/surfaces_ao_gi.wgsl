@@ -42,12 +42,20 @@ fn gi_luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
+// Helper for 2D Interleaved Gradient Noise (Jimenez 2014): high-frequency spatial
+// distribution that pairs cleanly with the 5x5 bilateral filter.
+fn gi_ign(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
 // A sample's radiance as a bounce: under the base pass's ceiling, and by day
 // at most a white diffuse surface's under the whole rig (eo-look `diffuse_cap`:
 // a glint is light sent one way, not to the point). Inside a sky-sealed
-// interior volume (`iv_in`), use an exposure-relative Reinhard soft-knee on
-// peak RGB so vivid backlit posters, luminous marble floors, and warm stone
-// walls bounce accurate color bleed without HDR bare-lamp fireflies.
+// interior volume (`iv_in`), preserve diffuse, marble, and backlit poster
+// radiance 1:1 linearly up to `1.15 * iv_inv_exp`, then compress smoothly with
+// a C1 soft-shoulder ceiling (`2.45 * iv_inv_exp`) and gentle HDR bare-lamp
+// spike roll-off strictly above `3.5 * iv_inv_exp` so vivid color bleeding stays
+// rich without lamp fireflies.
 fn gi_radiance(sp: vec2<i32>, dims: vec2<i32>, iv_in: bool) -> vec3<f32> {
     let raw = max(textureLoad(ao_hdr_in, clamp(sp, vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(0.0));
     if (iv_in) {
@@ -56,10 +64,15 @@ fn gi_radiance(sp: vec2<i32>, dims: vec2<i32>, iv_in: bool) -> vec3<f32> {
         if (r_pk <= 1e-5) {
             return vec3<f32>(0.0);
         }
-        let iv_cap = 1.35 * iv_inv_exp;
-        let spike_damp = smoothstep(7.5 * iv_inv_exp, 2.8 * iv_inv_exp, r_pk);
-        let soft = iv_cap * (r_pk / (r_pk + iv_cap));
-        return raw * ((soft / r_pk) * mix(0.45, 1.0, spike_damp));
+        let knee = 1.15 * iv_inv_exp;
+        let headroom = 1.30 * iv_inv_exp; // C1 asymptote at knee + headroom = 2.45 * iv_inv_exp
+        var out_pk = r_pk;
+        if (r_pk > knee) {
+            let d = r_pk - knee;
+            out_pk = knee + headroom * (d / (d + headroom));
+        }
+        let spike_damp = smoothstep(10.0 * iv_inv_exp, 3.5 * iv_inv_exp, r_pk);
+        return raw * ((out_pk / r_pk) * mix(0.42, 1.0, spike_damp));
     }
     var rad = min(raw, vec3<f32>(AO_RADIANCE_CAP));
     let fill = gi_luma(look.hemi_sky.rgb) + gi_luma(look.hemi_ground.rgb) + gi_luma(look.ambient.rgb) + gi_luma(look.rim.rgb);
@@ -192,10 +205,16 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let fi = look.post2.w;
-    let noise = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
-    let jitter = fract(noise * 7.13 + 0.37);
-    let fade_rnd = fract(noise * 3.61 + 0.73);
+    let noise_out = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
+    // Indoors, decorrelate slice angle (`phi`), radial step jitter, and reach fade across
+    // orthogonal IGN fields + Weyl/R2 temporal sequences so compact bright posters & Exit
+    // signs never lock radial step phase to bearing (eliminating ceiling/floor slice banding).
+    let hp_f = vec2<f32>(hp);
+    let noise = select(noise_out, fract(gi_ign(hp_f) + fi * 0.61803399), gi_iv_in);
+    let jitter_base = select(fract(noise_out * 7.13 + 0.37), fract(gi_ign(hp_f.yx + vec2<f32>(17.0, 31.0)) + fi * 0.75487767), gi_iv_in);
+    let fade_base = select(fract(noise_out * 3.61 + 0.73), fract(gi_ign(vec2<f32>(hp_f.x + hp_f.y, hp_f.x - hp_f.y) + vec2<f32>(29.0, 11.0)) + fi * 0.56984029), gi_iv_in);
     let gi_slices = select(i32(GI_SLICES), 2, gi_iv_in);
+    let gi_steps = select(i32(GI_STEPS), 14, gi_iv_in);
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
@@ -223,9 +242,13 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         var slice_mvis = 0.0;
         for (var side = 0; side < 2; side = side + 1) {
             let sg = select(-1.0, 1.0, side == 1);
-            for (var j = 0; j < i32(GI_STEPS); j = j + 1) {
-                let t = (f32(j) + jitter) / f32(GI_STEPS);
-                let off = dir * sg * (t * t * reach + 1.0);
+            let ss_id = f32(s * 2 + side);
+            let jitter = select(jitter_base, fract(jitter_base + 0.56984029 * ss_id), gi_iv_in);
+            let fade_rnd = select(fade_base, fract(fade_base + 0.73205081 * ss_id), gi_iv_in);
+            for (var j = 0; j < gi_steps; j = j + 1) {
+                let t = (f32(j) + jitter) / f32(gi_steps);
+                let t_rad = select(t * t, t * (0.12 + 0.88 * t), gi_iv_in);
+                let off = dir * sg * (t_rad * reach + 1.0);
                 let sp = px + vec2<i32>(round(off));
                 let S = ao_pos(sp, dims);
                 if (S.w <= 0.0) {
@@ -324,8 +347,8 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         bounce = bounce / norm;
         if (gi_iv_in && SF_STATION_PATINA) {
             // Compensate screen-space back-hemisphere truncation indoors while guaranteeing
-            // recursive multi-bounce convergence (`gain * max_occluded_share * max_albedo < 0.6`).
-            bounce = bounce * 1.35;
+            // unconditional recursive multi-bounce convergence (`1.65 * 0.5 * 0.76 = 0.627 < 0.70`).
+            bounce = bounce * 1.65;
         }
     } else {
         vis = 1.0;

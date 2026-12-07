@@ -11,14 +11,17 @@
 @group(0) @binding(1) var gf_z: texture_2d<f32>;
 @group(0) @binding(2) var gf_out: texture_storage_2d<rgba16float, write>;
 
-fn gf_depth(p: vec2<i32>, dims: vec2<i32>) -> f32 {
-    return textureLoad(gf_z, clamp(p, vec2<i32>(0), dims - 1), 0).r;
+fn gf_inv_depth(p: vec2<i32>, dims: vec2<i32>) -> f32 {
+    let z = textureLoad(gf_z, clamp(p, vec2<i32>(0), dims - 1), 0).r;
+    return select(0.0, 1.0 / z, z > 0.0);
 }
 
-// The view depth's step per texel along one axis: the smaller one-sided step (a silhouette's far side left out).
-fn gf_slope(zc: f32, a: f32, b: f32) -> f32 {
-    let da = zc - a;
-    let db = b - zc;
+// The inverse view depth's step per texel along one axis: the smaller one-sided
+// step (a silhouette's far side left out). In perspective projection, `1 / z` is
+// exact-linear on any flat 3D plane (floor, wall, ceiling) even at grazing angles.
+fn gf_slope(izc: f32, a: f32, b: f32) -> f32 {
+    let da = izc - a;
+    let db = b - izc;
     if (a <= 0.0) {
         return select(0.0, db, b > 0.0);
     }
@@ -28,10 +31,17 @@ fn gf_slope(zc: f32, a: f32, b: f32) -> f32 {
     return select(da, db, abs(db) < abs(da));
 }
 
-// The 5-tap binomial (1 4 6 4 1) at offset i.
+// The 5-tap binomial (1 4 6 4 1) for crisp crevice AO.
 fn gf_binomial(i: i32) -> f32 {
     let a = abs(i);
     return select(select(1.0, 4.0, a == 1), 6.0, a == 0);
+}
+
+// Slightly broader 5-tap kernel (2 5 7 5 2) for smooth diffuse multi-bounce GI
+// within the exact same plane-stopped 5x5 footprint.
+fn gf_gi_kernel(i: i32) -> f32 {
+    let a = abs(i);
+    return select(select(2.0, 5.0, a == 1), 7.0, a == 0);
 }
 
 @compute @workgroup_size(8, 8)
@@ -42,17 +52,22 @@ fn ao_gi_filter(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let c = textureLoad(gf_in, hp, 0);
-    let zc = gf_depth(hp, dims);
+    let zc = textureLoad(gf_z, clamp(hp, vec2<i32>(0), dims - 1), 0).r;
     if (zc <= 0.0) {
         textureStore(gf_out, hp, vec4<f32>(c.rgb, clamp(c.a, 0.0, 1.0)));
         return;
     }
-    let gx = gf_slope(zc, gf_depth(hp - vec2<i32>(1, 0), dims), gf_depth(hp + vec2<i32>(1, 0), dims));
-    let gy = gf_slope(zc, gf_depth(hp - vec2<i32>(0, 1), dims), gf_depth(hp + vec2<i32>(0, 1), dims));
+    let izc = 1.0 / zc;
+    let igx = gf_slope(izc, gf_inv_depth(hp - vec2<i32>(1, 0), dims), gf_inv_depth(hp + vec2<i32>(1, 0), dims));
+    let igy = gf_slope(izc, gf_inv_depth(hp - vec2<i32>(0, 1), dims), gf_inv_depth(hp + vec2<i32>(0, 1), dims));
     let tol = GI_FILTER_PLANE_M + GI_FILTER_PLANE_REL * zc;
-    var acc = vec4<f32>(0.0);
-    var wsum = 0.0;
+    var acc_rgb = vec3<f32>(0.0);
+    var wsum_rgb = 0.0;
+    var acc_a = 0.0;
+    var wsum_a = 0.0;
     for (var y = -2; y <= 2; y = y + 1) {
+        let by = gf_binomial(y);
+        let gy = gf_gi_kernel(y);
         for (var x = -2; x <= 2; x = x + 1) {
             let q = hp + vec2<i32>(x, y);
             if (any(q < vec2<i32>(0)) || any(q >= dims)) {
@@ -62,13 +77,20 @@ fn ao_gi_filter(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (z <= 0.0) {
                 continue;
             }
-            let off = z - (zc + gx * f32(x) + gy * f32(y));
-            let w = gf_binomial(x) * gf_binomial(y) * exp(-abs(off) / tol);
-            acc = acc + w * textureLoad(gf_in, q, 0);
-            wsum = wsum + w;
+            let iz_pred = izc + igx * f32(x) + igy * f32(y);
+            let off = abs(1.0 - z * iz_pred) * zc;
+            let plane_w = exp(-off / tol);
+            let s = textureLoad(gf_in, q, 0);
+            let w_rgb = gf_gi_kernel(x) * gy * plane_w;
+            let w_a = gf_binomial(x) * by * plane_w;
+            acc_rgb = acc_rgb + w_rgb * s.rgb;
+            wsum_rgb = wsum_rgb + w_rgb;
+            acc_a = acc_a + w_a * s.a;
+            wsum_a = wsum_a + w_a;
         }
     }
     // (the history may hold a visibility a little past 0..1: one slice a frame weighted against two)
-    let o = select(c, acc / wsum, wsum > 1e-6);
-    textureStore(gf_out, hp, vec4<f32>(o.rgb, clamp(o.a, 0.0, 1.0)));
+    let o_rgb = select(c.rgb, acc_rgb / wsum_rgb, wsum_rgb > 1e-6);
+    let o_a = select(c.a, acc_a / wsum_a, wsum_a > 1e-6);
+    textureStore(gf_out, hp, vec4<f32>(o_rgb, clamp(o_a, 0.0, 1.0)));
 }

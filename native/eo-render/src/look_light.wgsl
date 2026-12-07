@@ -1342,7 +1342,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
             // Preserve Jimenez chromatic multi-bounce saturation in warm granite, bright marble,
             // and golden tactile corners while keeping tight crevice occlusion crisp.
-            ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.18)), 0.55);
+            ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.24)), 0.40);
         }
 // sf:end
     }
@@ -1517,7 +1517,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (iv.seal_sky > 0.05) {
         lk_blend_rt_skip = true;
     }
-    if (iv.seal_sky > 0.5 && !glass && !kitchen && ng.y < 0.70 && rough >= 0.10) {
+    if (iv.seal_sky > 0.5 && !glass && !kitchen && rough >= 0.10 && (ng.y < 0.70 || (SF_STATION_PATINA && world.y < 0.0))) {
         lk_iv_skip_rt = true;
     }
 // sf:end
@@ -1552,11 +1552,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     var spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
 // sf:INTERIOR_VOLUMES+
-    if (SF_STATION_PATINA && iv.seal_sky > 0.05 && !glass && ng.y > 0.70 && rough <= 0.42 && world.y < 1.8) {
+    if (SF_STATION_PATINA && iv.seal_sky > 0.05 && !glass && ng.y > 0.70 && rough <= 0.48 && world.y < 1.8) {
         // Complement deeply occluded damp recessed ground & honed/burnished granite and marble with
         // crisp real-time grazing reflections (SSR + RT reflections + parallax probes) off the floor.
-        let damp_refl_keep = 1.0 - smoothstep(0.16, 0.42, rough);
-        spec_occ = mix(spec_occ, max(spec_occ, 0.65 + 0.35 * ao_vis), damp_refl_keep * 0.76);
+        let damp_refl_keep = 1.0 - smoothstep(0.18, 0.48, rough);
+        spec_occ = mix(spec_occ, max(spec_occ, s.ao * (0.66 + 0.34 * ao_vis)), damp_refl_keep * 0.80);
     }
 // sf:end
 // sf:UNIFIED_REFLECT+
@@ -1736,7 +1736,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:AAA_BUILDINGS+
     if (SF_AAA_BRDF) {
-        let night_b = max(clamp(look.rooms_env.x, 0.0, 1.0), smoothstep(0.25, 0.75, skyu.night.z)) * (1.0 - smoothstep(-0.01, 0.08, look.sun.y));
+        var night_b = max(clamp(look.rooms_env.x, 0.0, 1.0), smoothstep(0.25, 0.75, skyu.night.z)) * (1.0 - smoothstep(-0.01, 0.08, look.sun.y));
+// sf:AAA_BUILDINGS&INTERIOR_VOLUMES+
+        night_b = night_b * (1.0 - iv.seal_sky);
+// sf:AAA_BUILDINGS+
         if (night_b > 0.001) {
             // surfaces_ao.wgsl clamps per-sample radiance at raw AO_RADIANCE_CAP=4.0 unscaled by exposure;
             // cap by peak RGB channel (not luma, since pure-red brake/taillight bounce has luma = 0.21*R)
