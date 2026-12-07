@@ -221,18 +221,26 @@ fn ts_surface(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     let det = clamp(ts_luma((*s).albedo) / max(pr.green_luma, 1e-4), 0.45, 2.0);
     var alb = ts_albedo(f, p) * det;
     if (TS_LAWN_PHOTOREAL) {
-        // Mirror tuft clumping & micro-thatch crevices directly on the terrain surface
-        // (replaces the flat floor quad seamlessly at 0-3 m and dissolves smoothly into mid/far hills).
-        let mk = 1.0 - smoothstep(0.03, 0.18, fw);
+        // Mirror tuft clumping, micro-thatch crevices, and deep inter-tuft shadow cavities
+        // directly on the terrain surface (replaces the flat floor quad seamlessly at 0-3 m
+        // and dissolves smoothly into mid/far hills).
+        let mk = 1.0 - smoothstep(0.03, 0.20, fw);
+        let mk_fine = 1.0 - smoothstep(0.012, 0.085, fw);
         let tk = 1.0 - smoothstep(0.14, 0.55, fw);
         let tuft_sp = ts_noise(world.xz / 0.68 + vec2<f32>(3.4, 7.1));
         alb = alb * mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.98, 0.92), vec3<f32>(1.08, 1.01, 0.80), tuft_sp), tk * 0.60);
         if (mk > 0.001) {
-            let clump_n = ts_noise(world.xz / 0.16 + vec2<f32>(2.1, 6.4));
-            let crevice = smoothstep(0.36, 0.76, 1.0 - clump_n);
-            let earth_thatch = mix(pr.soil, pr.straw * 0.72, 0.36) * det;
-            alb = mix(alb, earth_thatch, crevice * mk * 0.28);
-            (*s).ao = (*s).ao * mix(1.0, mix(1.02, 0.84, crevice), mk);
+            let clump_n = ts_noise(world.xz / 0.17 + vec2<f32>(2.1, 6.4));
+            let gap_n = mix(0.5, ts_noise(ts_turn(world.xz / 0.075, 0.7) + vec2<f32>(8.3, 1.9)), mk_fine);
+            let crevice = smoothstep(0.34, 0.76, 1.0 - clump_n);
+            let dark_spot = smoothstep(0.54, 0.84, (1.0 - clump_n) * 0.58 + (1.0 - gap_n) * 0.42);
+            let earth_thatch = mix(pr.soil, pr.straw * 0.68, 0.34) * det;
+            alb = mix(alb, earth_thatch, crevice * mk * 0.36);
+            // Energy-balanced crown lift vs deep inter-tuft dark-spot cavity (high 8-32 mm RMS contrast, 1:1 mean in overcast).
+            let crown_mod = mix(1.10, 0.88, crevice) * mix(1.0, 0.62, dark_spot);
+            alb = alb * mix(1.0, crown_mod, mk);
+            let cavity_ao = mix(1.06, 0.74, crevice) * mix(1.0, 0.52, dark_spot);
+            (*s).ao = (*s).ao * mix(1.0, cavity_ao, mk);
         }
     }
     (*s).albedo = alb;
@@ -262,9 +270,13 @@ fn ts_canopy_tint(alb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shar
     let sheen = 0.04 * ggx * pow(graz, 1.5) / max(pr.green_luma * 12.0, 1e-3);
     var tint = vec3<f32>(1.0) + share * (trans + vec3<f32>(min(sheen, 0.6)));
     if (TS_LAWN_PHOTOREAL) {
-        // Grazing waxy cuticle sky sheen in shadow & overcast so mid/far hillsides match near blades seamlessly.
-        let sky_sheen = (1.0 - share) * pow(graz, 4.0) * 0.16;
+        // Grazing waxy cuticle sky sheen in shadow & overcast, rolled off at extreme glancing
+        // hill-crest angles (NdotV < 0.20) so overcast ridges never form a bright foreground band.
+        let crest_tame = smoothstep(0.02, 0.22, clamp(dot(n, v), 0.0, 1.0));
+        let sky_sheen = (1.0 - share) * pow(graz, 3.6) * crest_tame * 0.11;
         tint = tint + vec3<f32>(0.92, 1.02, 1.12) * sky_sheen;
+        // Crisp sunlit tip sheen contrast on mid-ground turf.
+        tint = tint + vec3<f32>(1.04, 1.08, 0.72) * (share * (0.06 + 0.08 * fwd));
     }
     return tint;
 }
