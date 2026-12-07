@@ -269,7 +269,7 @@ impl Buildings {
 /// `buildRoadwayIndex(plan)` of street-furniture.js (its own: whole ribbons and the corner pads).
 struct Roadway {
     cells: HashMap<(i32, i32), Vec<u32>>,
-    pieces: Vec<(P2, P2, f64)>,
+    pieces: Vec<(P2, P2, f64, i32, u32)>,
     pads: HashMap<(i32, i32), Vec<u32>>,
     rings: Vec<(Vec<P2>, P2, P2)>,
 }
@@ -280,11 +280,11 @@ impl Roadway {
     fn new(w: &PropsWorld) -> Self {
         let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
         let mut pieces = vec![];
-        for e in &w.street.plan.entries {
+        for (ei, e) in w.street.plan.entries.iter().enumerate() {
             for i in 0..e.points.len().saturating_sub(1) {
                 let (a, b) = (e.points[i], e.points[i + 1]);
                 let id = pieces.len() as u32;
-                pieces.push((a, b, e.half));
+                pieces.push((a, b, e.half, e.class_rank, ei as u32));
                 let reach = e.half + 3.0;
                 for gx in ((a[0].min(b[0]) - reach) / R_CELL).floor() as i32..=((a[0].max(b[0]) + reach) / R_CELL).floor() as i32 {
                     for gz in ((a[1].min(b[1]) - reach) / R_CELL).floor() as i32..=((a[1].max(b[1]) + reach) / R_CELL).floor() as i32 {
@@ -319,14 +319,34 @@ impl Roadway {
 
     /// `onPavedRoadway(index, x, z, radius)`.
     fn hit(&self, x: f64, z: f64, radius: f64) -> bool {
+        self.hit_ranked(x, z, radius, i32::MIN, None)
+    }
+
+    /// Whether `(x, z)` lies within `radius` of any public street roadway (`class_rank >= 2`)
+    /// or junction pad (used to keep alley utility meters clear of public street sidewalks/corners).
+    fn hit_public_street(&self, x: f64, z: f64, radius: f64) -> bool {
+        self.hit_ranked(x, z, radius, 2, None)
+    }
+
+    /// Whether `(x, z)` lies within `radius` of any public street other than `exclude_ei`,
+    /// or any junction pad (used to keep side-wall meters off corner-lot cross-streets).
+    fn hit_other_public_street(&self, exclude_ei: usize, x: f64, z: f64, radius: f64) -> bool {
+        self.hit_ranked(x, z, radius, 2, Some(exclude_ei as u32))
+    }
+
+    fn hit_ranked(&self, x: f64, z: f64, radius: f64, min_rank: i32, exclude_ei: Option<u32>) -> bool {
         let (gx, gz) = ((x / R_CELL).floor() as i32, (z / R_CELL).floor() as i32);
-        for i in -1..=1 {
-            for j in -1..=1 {
+        let span = ((radius + 12.0) / R_CELL).ceil().max(1.0) as i32;
+        for i in -span..=span {
+            for j in -span..=span {
                 let key = (gx + i, gz + j);
                 if let Some(v) = self.cells.get(&key) {
                     for &id in v {
-                        let (a, b, half) = self.pieces[id as usize];
-                        if crate::roadway::seg_distance(x, z, a, b) < half + radius {
+                        let (a, b, half, rank, ei) = self.pieces[id as usize];
+                        if Some(ei) == exclude_ei {
+                            continue;
+                        }
+                        if rank >= min_rank && crate::roadway::seg_distance(x, z, a, b) < half + radius {
                             return true;
                         }
                     }
@@ -664,6 +684,15 @@ pub struct Furniture {
     /// (`--arbor`) every list tree's arbor variant (`arbor::assign_variants` over the list: no
     /// two of a species within `arbor::NEIGHBOUR_M` alike); empty without the switch.
     pub arbor_variants: Vec<u8>,
+    /// (`--wall-meter-model`) San Francisco realistic wall-meter placement (alleys, tucked side walls,
+    /// and flush recessed rowhouse cabinet doors).
+    pub wall_meter_model: bool,
+    /// Whether `eo-kit` facade clutter (`--facade-clutter >= 1`, High/Hyper) is already placing
+    /// building-attached side-wall meters (when true, `eo-props` skips side-wall surface meters).
+    pub wall_meter_facade_clutter: bool,
+    /// Resolved building heights (m), indexed 1-to-1 with `w.street.buildings.rings` (used to keep
+    /// single-family flush recessed rowhouse doors on 1-2 storey homes rather than 3+ storey apartments).
+    building_heights: Vec<f32>,
     lamp_colour: [f32; 3],
     node_cache: Mutex<HashMap<u32, Arc<Vec<Item>>>>,
     entry_cache: Mutex<HashMap<u32, Arc<EntryFurniture>>>,
@@ -793,6 +822,7 @@ impl Furniture {
         let tree_over = js.tree_overrides.iter().map(|t| (t.i, t.clone())).collect();
         let c = js.consts.lamp_practicals.color;
         let lamp_colour = [((c >> 16) & 255) as f64, ((c >> 8) & 255) as f64, (c & 255) as f64].map(|v| srgb_to_linear(v / 255.0) as f32);
+        let building_heights: Vec<f32> = buildings.iter().map(|b| b.height).collect();
         let mut f = Furniture {
             seed: w.seed.clone(),
             kinds,
@@ -819,6 +849,9 @@ impl Furniture {
             tree_join: None,
             arbor: crate::arbor::enabled(),
             arbor_variants: vec![],
+            wall_meter_model: crate::wall_meter::enabled(),
+            wall_meter_facade_clutter: crate::wall_meter::facade_clutter_active(),
+            building_heights,
             lamp_colour,
             node_cache: Mutex::new(HashMap::new()),
             entry_cache: Mutex::new(HashMap::new()),
@@ -867,14 +900,27 @@ impl Furniture {
                 let dbh_in = j.table.trees.get(k as usize)?.dbh_in.filter(|d| *d > 3.0)?;
                 h.filter(|h| *h > 1.0).map(|h| dbh_in * 0.0254 / h)
             };
+            let arbor2 = crate::arbor::flags().arbor2;
             let pts: Vec<crate::arbor::TreePoint> = (0..n)
                 .map(|i| {
                     let r = f.tree(w, i);
                     let taxon = if r.form == "palm" { None } else { crate::arbor::taxon_for_genus(&r.genus) };
-                    ([r.x, r.z], taxon, taxon.and_then(|_| slender(i, r.height_m)))
+                    // (the grown trees match by their size class, not the old pool's trunk)
+                    ([r.x, r.z], taxon, if arbor2 { None } else { taxon.and_then(|_| slender(i, r.height_m)) })
                 })
                 .collect();
-            f.arbor_variants = crate::arbor::assign_variants(&pts, crate::arbor::NEIGHBOUR_M);
+            f.arbor_variants = if arbor2 {
+                // (`--arbor2`) a tree's recorded diameter picks its variants' size class
+                let dbh = |i: u32| -> Option<f64> {
+                    let j = f.tree_join.as_ref()?;
+                    let k = (*j.record.get(i as usize)?)?;
+                    j.table.trees.get(k as usize)?.dbh_in.filter(|d| *d > 3.0)
+                };
+                let d: Vec<Option<f64>> = (0..n).map(dbh).collect();
+                crate::arbor::assign_variants_sized(&pts, &d, crate::arbor::NEIGHBOUR_M)
+            } else {
+                crate::arbor::assign_variants(&pts, crate::arbor::NEIGHBOUR_M)
+            };
         }
         // The lamps' `through` is the CA throughway minimum (`STREET_LIGHT_THROUGH_M`).
         for k in f.kinds.iter_mut() {
@@ -1220,7 +1266,7 @@ impl Furniture {
         }
         let mut items = own;
         items.append(&mut walk.items);
-        let mut out = self.finish(w, items);
+        let mut out = self.finish(w, ei, ids, items);
         out.tree_fates = walk.tree_fates;
         out
     }
@@ -1230,13 +1276,20 @@ impl Furniture {
         kind.exclusive.unwrap_or(kind.radius)
     }
 
-    fn finish(&self, w: &PropsWorld, items: Vec<Item>) -> EntryFurniture {
+    fn finish(&self, w: &PropsWorld, ei: usize, ids: Option<&SeedIds>, items: Vec<Item>) -> EntryFurniture {
         let mut props = vec![];
         let mut lights = vec![];
         let hoardings = poster_hoardings();
+        let wall_meter_on = self.wall_meter_model;
         for it in &items {
             let Some(model) = self.model_of(it.kind) else { continue };
             if model == Model::PosterHoarding && !hoardings {
+                continue;
+            }
+            // (`--wall-meter-model`) Real SF buildings keep surface-mounted utility meters off
+            // public sidewalks; drop legacy street-walk wallMeters and place our surface &
+            // recessed PG&E models in realistic San Francisco positions below.
+            if model == Model::WallMeter && wall_meter_on {
                 continue;
             }
             props.push(Prop {
@@ -1251,8 +1304,474 @@ impl Furniture {
                 lights.push(l);
             }
         }
-        let _ = w;
+        if wall_meter_on {
+            self.alley_wall_meters(w, ei, ids, &items, &mut props);
+            self.residential_wall_meters(w, ei, ids, &items, &mut props);
+        }
         EntryFurniture { items, props, lights, tree_fates: vec![] }
+    }
+
+    fn is_trade_frontage(&self, x: f64, z: f64, reach: f64) -> bool {
+        let Some(id) = self.buildings.frontage_at(x, z, reach) else { return false };
+        let r = &self.buildings.recs[id as usize];
+        r.retail
+            || r.shop
+            || r.use_.is_some()
+            || r.usage.is_some_and(|u| self.js.consts.frontage_trade_usages.iter().any(|x| x == &self.buildings.usages[u as usize]))
+    }
+
+    /// (`--wall-meter-model`) Place PG&E electric wall meters (`wallMeter-v1.glb`) strictly along
+    /// interior urban service alleys (`highway == "service" | "alley"`, `class_rank == 1`), flush
+    /// against solid flanking building corner piers well back from public street sidewalks.
+    fn alley_wall_meters(&self, w: &PropsWorld, ei: usize, ids: Option<&SeedIds>, all_items: &[Item], out: &mut Vec<Prop>) {
+        const MIN_ALLEY_LEN_M: f64 = 24.0;
+        const END_SETBACK_M: f64 = 8.0;
+        const PUBLIC_STREET_CLEAR_M: f64 = 8.0;
+        const MIN_ALLEY_GAP_M: f64 = 36.0;
+        const MIN_WORLD_GAP_M: f64 = 10.0;
+        const MIN_PROP_CLEAR_M: f64 = 1.5;
+        const METER_CLEAR_LANE_M: f64 = 0.25;
+        const MAX_WALL_OFFSET_M: f64 = 3.0;
+        const OPPOSITE_WALL_MAX_M: f64 = 8.5;
+        const MIN_EDGE_LEN_M: f64 = 3.5;
+        const PIER_INSET_M: f64 = 0.28;
+        const WALL_STANDOFF_M: f64 = 0.002;
+        const SPAWN_CHANCE: f64 = 0.55;
+
+        let e = &w.street.plan.entries[ei];
+        if e.class_rank != 1 || !(e.highway == "service" || e.highway == "alley") || e.structure_leg.is_some() || e.length < MIN_ALLEY_LEN_M {
+            return;
+        }
+        let s_lo = e.trim_start + END_SETBACK_M;
+        let s_hi = e.length - e.trim_end - END_SETBACK_M;
+        if s_hi - s_lo < 4.0 {
+            return;
+        }
+
+        let seg_id = self.entry_seed(w, ei, ids);
+        let mut placed: Vec<(i8, f64, [f64; 2])> = vec![];
+
+        for side in [1.0f64, -1.0] {
+            let side_i = if side > 0.0 { 1i8 } else { -1i8 };
+            let mut rng = StreetRandom::new(&format!("{}:alley_meter:{}:{}", self.seed, seg_id, int_str(side)));
+            let mut station = s_lo + rng.next() * 6.0;
+            while station <= s_hi {
+                let step = 12.0 + rng.next() * 6.0;
+                let pick = rng.next();
+                let st_try = station;
+                station += step;
+                if pick > SPAWN_CHANCE || e.in_yield_span(st_try) {
+                    continue;
+                }
+                let st = station_at(e, st_try, false);
+                let nlen = st.nx.hypot(st.nz);
+                if !(nlen > 1e-9) {
+                    continue;
+                }
+                let dir = [side * st.nx / nlen, side * st.nz / nlen];
+                let max_ray = e.half + MAX_WALL_OFFSET_M;
+                let Some(hit) = w.street.buildings.ray_wall([st.x, st.z], dir, max_ray) else { continue };
+                if hit.t < e.half + METER_CLEAR_LANE_M || hit.length < MIN_EDGE_LEN_M {
+                    continue;
+                }
+                let face_dot = hit.normal[0] * (-dir[0]) + hit.normal[1] * (-dir[1]);
+                if face_dot < 0.80 {
+                    continue;
+                }
+                // Require an enclosed urban alley (flanked by a building across the lane too),
+                // rejecting open parking lots, gas stations, and park service drives.
+                let opp = [-dir[0], -dir[1]];
+                if w.street.buildings.ray_wall([st.x, st.z], opp, e.half + OPPOSITE_WALL_MAX_M).is_none() {
+                    continue;
+                }
+
+                let u = [(hit.b[0] - hit.a[0]) / hit.length, (hit.b[1] - hit.a[1]) / hit.length];
+                let near_s = if hit.s <= hit.length * 0.5 { PIER_INSET_M } else { hit.length - PIER_INSET_M };
+                let far_s = hit.length - near_s;
+
+                for s_cand in [near_s, far_s] {
+                    let q = [hit.a[0] + u[0] * s_cand, hit.a[1] + u[1] * s_cand];
+
+                    // Skip commercial/glass-storefront trade buildings (indoor utility rooms,
+                    // protruding ground-floor curtain-wall pilasters).
+                    if self.is_trade_frontage(q[0], q[1], 1.5) {
+                        continue;
+                    }
+
+                    // Solid building mass behind the full 0.36 m cabinet width and open alley in front.
+                    let backed_by_wall = [-0.17, 0.0, 0.17].iter().all(|&du| {
+                        w.street.buildings.contains(q[0] + u[0] * du - hit.normal[0] * 0.10, q[1] + u[1] * du - hit.normal[1] * 0.10)
+                    });
+                    if !backed_by_wall {
+                        continue;
+                    }
+                    let clear_box = [(0.0, 0.04), (0.0, 0.30), (0.0, 0.55), (-0.22, 0.14), (0.22, 0.14)].iter().all(|&(du, dn)| {
+                        !w.street.buildings.contains(q[0] + u[0] * du + hit.normal[0] * dn, q[1] + u[1] * du + hit.normal[1] * dn)
+                    });
+                    if !clear_box {
+                        continue;
+                    }
+
+                    // Keep strictly away from public streets, sidewalks, and cross-street junctions.
+                    if self.roadway.hit_public_street(q[0], q[1], PUBLIC_STREET_CLEAR_M) {
+                        continue;
+                    }
+                    // Never encroach on the alley carriageway or any crossing service lane.
+                    if self.roadway.hit(q[0] + hit.normal[0] * 0.14, q[1] + hit.normal[1] * 0.14, 0.08) {
+                        continue;
+                    }
+
+                    let Some((q_st, _, signed_lat)) = project(e, q[0], q[1]) else { continue };
+                    let q_lat = signed_lat * side;
+                    if q_st < s_lo || q_st > s_hi || e.in_yield_span(q_st) {
+                        continue;
+                    }
+                    if q_lat < e.half + METER_CLEAR_LANE_M || q_lat > max_ray {
+                        continue;
+                    }
+
+                    if all_items.iter().any(|other| (q[0] - other.x).hypot(q[1] - other.z) < MIN_PROP_CLEAR_M) {
+                        continue;
+                    }
+                    let too_close = placed.iter().any(|&(ps, pst, pxz)| {
+                        (ps == side_i && (q_st - pst).abs() < MIN_ALLEY_GAP_M)
+                            || (q[0] - pxz[0]).hypot(q[1] - pxz[1]) < MIN_WORLD_GAP_M
+                    });
+                    if too_close {
+                        continue;
+                    }
+
+                    // Ground at wall must match alley grade (reject retaining walls / sudden drops).
+                    let y_wall = w.ground(q[0] + hit.normal[0] * 0.05, q[1] + hit.normal[1] * 0.05);
+                    let st_q = station_at(e, q_st, false);
+                    let y_alley = w.ground(st_q.x, st_q.z);
+                    if (y_wall - y_alley).abs() > 0.35 {
+                        continue;
+                    }
+
+                    // Local +Z faces into wall (-normal); local -Z faces outward into alley (+normal).
+                    let yaw = (-hit.normal[0]).atan2(-hit.normal[1]);
+                    let pos = [q[0] + hit.normal[0] * WALL_STANDOFF_M, y_wall, q[1] + hit.normal[1] * WALL_STANDOFF_M];
+                    placed.push((side_i, q_st, [pos[0], pos[2]]));
+                    out.push(Prop {
+                        model: Model::WallMeter,
+                        pos,
+                        yaw,
+                        scale: [1.0, 1.0, 1.0],
+                        variant: crate::wall_meter::VARIANT_SURFACE,
+                        live: Live::None,
+                    });
+                    break;
+                }
+            }
+        }
+    }
+
+    /// (`--wall-meter-model`) Realistic San Francisco residential electric meter positions:
+    /// 1. Detached/semi-detached homes with an open side passage/driveway: surface-mounted PG&E
+    ///    meter (`VARIANT_SURFACE`, `wallMeter-v1.glb`) tucked 1.75..2.40 m back on the exposed
+    ///    perpendicular side wall (off the sidewalk; skipped when `--facade-clutter` is active so
+    ///    `eo-kit` owns side-wall meters without duplicating them).
+    /// 2. Zero-lot-line attached rowhouses touching a neighbour wall-to-wall: flush recessed
+    ///    stucco metal cabinet door (`VARIANT_RECESSED`, `wallMeterRecessed-v1.glb`, only 23 mm
+    ///    proud) seated cleanly on the solid party-wall front pier clear of corner downspouts.
+    fn residential_wall_meters(&self, w: &PropsWorld, ei: usize, ids: Option<&SeedIds>, all_items: &[Item], out: &mut Vec<Prop>) {
+        const END_SETBACK_M: f64 = 6.0;
+        const MIN_FRONT_LEN_M: f64 = 4.2;
+        const MIN_RECESSED_FRONT_LEN_M: f64 = 6.0;
+        const MIN_SIDE_LEN_M: f64 = 4.5;
+        const SIDE_SETBACK_MIN_M: f64 = 1.75;
+        const SIDE_SETBACK_SPAN_M: f64 = 0.65;
+        // Center of the 0.24 m wide flush recessed stucco cabinet at 0.145 m from the party-wall
+        // corner spans 0.025..0.265 m, staying strictly inside every 0.28-0.50 m solid end pier.
+        const RECESSED_PIER_INSET_M: f64 = 0.145;
+        const MIN_SIDE_BLOCK_GAP_M: f64 = 38.0;
+        const MIN_RECESSED_BLOCK_GAP_M: f64 = 44.0;
+        const MIN_WORLD_GAP_M: f64 = 11.0;
+        const MIN_PROP_CLEAR_M: f64 = 1.5;
+        const WALL_STANDOFF_M: f64 = 0.002;
+        const SIDE_SPAWN_CHANCE: f64 = 0.50;
+        const RECESSED_SPAWN_CHANCE: f64 = 0.35;
+
+        let e = &w.street.plan.entries[ei];
+        if e.class_rank != 3 || e.highway != "residential" || e.structure_leg.is_some() {
+            return;
+        }
+        let s_lo = e.trim_start + END_SETBACK_M;
+        let s_hi = e.length - e.trim_end - END_SETBACK_M;
+        if s_hi - s_lo < 6.0 {
+            return;
+        }
+
+        let seg_id = self.entry_seed(w, ei, ids);
+        let ramp_clear = self.js.options.kerb_ramp_clear_m;
+        let mut visited_buildings: HashSet<u32> = HashSet::new();
+        let mut placed: Vec<(i8, f64, [f64; 2], u16)> = vec![];
+
+        for side in [1.0f64, -1.0] {
+            let Some(band) = w.band(e, side, self.js.options.through_route) else { continue };
+            let side_i = if side > 0.0 { 1i8 } else { -1i8 };
+            let ramps = &segment_kerb_ramps(e, &w.street.o)[if side > 0.0 { 0 } else { 1 }];
+            let mut rng = StreetRandom::new(&format!("{}:res_meter:{}:{}", self.seed, seg_id, int_str(side)));
+            let mut station = s_lo + rng.next() * 7.0;
+
+            while station <= s_hi {
+                let st_try = station;
+                station += 14.0 + rng.next() * 8.0;
+                let side_roll = rng.next();
+                let rec_roll = rng.next();
+                let corner_flip = rng.next() < 0.5;
+                let side_setback = SIDE_SETBACK_MIN_M + rng.next() * SIDE_SETBACK_SPAN_M;
+
+                if e.in_yield_span(st_try) {
+                    continue;
+                }
+                let st = station_at(e, st_try, false);
+                let nlen = st.nx.hypot(st.nz);
+                if !(nlen > 1e-9) {
+                    continue;
+                }
+                let dir = [side * st.nx / nlen, side * st.nz / nlen];
+                let kerb = [st.x + dir[0] * band.inner, st.z + dir[1] * band.inner];
+                let max_ray = (band.outer - band.inner) + 3.0;
+                let Some(hit) = w.street.buildings.ray_wall(kerb, dir, max_ray) else { continue };
+                if hit.length < MIN_FRONT_LEN_M {
+                    continue;
+                }
+                let face_dot = hit.normal[0] * (-dir[0]) + hit.normal[1] * (-dir[1]);
+                if face_dot < 0.80 {
+                    continue;
+                }
+                if !visited_buildings.insert(hit.building) {
+                    continue;
+                }
+                if self.is_trade_frontage(hit.point[0], hit.point[1], 2.0) {
+                    continue;
+                }
+
+                let ring = &w.street.buildings.rings[hit.building as usize];
+                let n = ring.len();
+                if n < 3 {
+                    continue;
+                }
+                let front_u = [(hit.b[0] - hit.a[0]) / hit.length, (hit.b[1] - hit.a[1]) / hit.length];
+                // Adjacent edges meeting front_hit.a (prev) and front_hit.b (next).
+                let corners = if corner_flip {
+                    [(hit.a, ring[(hit.edge + n - 1) % n], true), (hit.b, ring[(hit.edge + 2) % n], false)]
+                } else {
+                    [(hit.b, ring[(hit.edge + 2) % n], false), (hit.a, ring[(hit.edge + n - 1) % n], true)]
+                };
+
+                let mut placed_here = false;
+
+                // 1) Try tucked-back exposed side wall first (surface PG&E meter, Medium/default).
+                if !self.wall_meter_facade_clutter && side_roll <= SIDE_SPAWN_CHANCE {
+                    for &(corner, far, _is_a) in &corners {
+                        let se = [far[0] - corner[0], far[1] - corner[1]];
+                        let slen = se[0].hypot(se[1]);
+                        if slen < MIN_SIDE_LEN_M || slen < side_setback + 0.6 {
+                            continue;
+                        }
+                        let sdir = [se[0] / slen, se[1] / slen];
+                        // Side wall must run nearly perpendicularly back away from the street.
+                        let back_dot = sdir[0] * (-hit.normal[0]) + sdir[1] * (-hit.normal[1]);
+                        let perp_dot = (sdir[0] * front_u[0] + sdir[1] * front_u[1]).abs();
+                        if back_dot < 0.72 || perp_dot > 0.30 {
+                            continue;
+                        }
+
+                        // Compute outward normal of this side wall (verified outside `ring`).
+                        let q = [corner[0] + sdir[0] * side_setback, corner[1] + sdir[1] * side_setback];
+                        let mut side_n = [sdir[1], -sdir[0]];
+                        if eo_street::point_in_ring(q[0] + side_n[0] * 0.06, q[1] + side_n[1] * 0.06, ring) {
+                            side_n = [-side_n[0], -side_n[1]];
+                        }
+                        if eo_street::point_in_ring(q[0] + side_n[0] * 0.06, q[1] + side_n[1] * 0.06, ring) {
+                            continue;
+                        }
+
+                        // Solid building mass behind the cabinet width on THIS ring.
+                        let backed = [-0.18, 0.0, 0.18].iter().all(|&du| {
+                            eo_street::point_in_ring(
+                                q[0] + sdir[0] * du - side_n[0] * 0.12,
+                                q[1] + sdir[1] * du - side_n[1] * 0.12,
+                                ring,
+                            )
+                        });
+                        if !backed {
+                            continue;
+                        }
+                        // PG&E Greenbook working clearance (>= 1.0 m open passage in front of meter).
+                        let clear_passage = [(0.0, 0.05), (0.0, 0.35), (0.0, 0.70), (0.0, 1.00), (-0.26, 0.25), (0.26, 0.25)].iter().all(|&(du, dn)| {
+                            !w.street.buildings.contains(q[0] + sdir[0] * du + side_n[0] * dn, q[1] + sdir[1] * du + side_n[1] * dn)
+                        });
+                        if !clear_passage {
+                            continue;
+                        }
+
+                        // Keep strictly off corner-lot cross-streets and public roadways.
+                        if self.roadway.hit(q[0], q[1], 2.2)
+                            || self.roadway.hit_other_public_street(ei, q[0], q[1], 4.5)
+                            || self.roadway.hit_other_public_street(ei, q[0] + side_n[0] * 4.5, q[1] + side_n[1] * 4.5, 4.0)
+                        {
+                            continue;
+                        }
+                        let Some((q_st, _, signed_lat)) = project(e, q[0], q[1]) else { continue };
+                        let q_lat = signed_lat * side;
+                        if q_st < s_lo || q_st > s_hi || q_lat < band.outer + 1.1 {
+                            continue;
+                        }
+                        if all_items.iter().any(|other| (q[0] - other.x).hypot(q[1] - other.z) < MIN_PROP_CLEAR_M) {
+                            continue;
+                        }
+                        let too_close = placed.iter().any(|&(ps, pst, pxz, _)| {
+                            (ps == side_i && (q_st - pst).abs() < MIN_SIDE_BLOCK_GAP_M)
+                                || (q[0] - pxz[0]).hypot(q[1] - pxz[1]) < MIN_WORLD_GAP_M
+                        });
+                        if too_close {
+                            continue;
+                        }
+
+                        let y_wall = w.ground(q[0] + side_n[0] * 0.08, q[1] + side_n[1] * 0.08);
+                        let st_q = station_at(e, q_st, false);
+                        let nq = st_q.nx.hypot(st_q.nz).max(1e-9);
+                        let y_walk = w.ground(
+                            st_q.x + (side * st_q.nx / nq) * (band.inner + 0.5),
+                            st_q.z + (side * st_q.nx / nq) * (band.inner + 0.5),
+                        );
+                        if (y_wall - y_walk).abs() > 0.45 {
+                            continue;
+                        }
+
+                        let yaw = (-side_n[0]).atan2(-side_n[1]);
+                        let pos = [q[0] + side_n[0] * WALL_STANDOFF_M, y_wall, q[1] + side_n[1] * WALL_STANDOFF_M];
+                        placed.push((side_i, q_st, [pos[0], pos[2]], crate::wall_meter::VARIANT_SURFACE));
+                        out.push(Prop {
+                            model: Model::WallMeter,
+                            pos,
+                            yaw,
+                            scale: [1.0, 1.0, 1.0],
+                            variant: crate::wall_meter::VARIANT_SURFACE,
+                            live: Live::None,
+                        });
+                        placed_here = true;
+                        break;
+                    }
+                }
+
+                if placed_here {
+                    continue;
+                }
+
+                // 2) Attached zero-lot-line 1-2 storey rowhouse front: flush recessed stucco cabinet door
+                //    (only 22 mm proud) on a verified coplanar party-wall corner pier.
+                //    Taller 3+ storey apartment blocks (> 8.5 m) use indoor meter rooms (and carry corner
+                //    downspouts under --facade-clutter).
+                const MAX_RECESSED_BUILDING_H_M: f32 = 8.5;
+                let low_rise_rowhouse = self.building_heights.get(hit.building as usize).is_none_or(|&h| h <= MAX_RECESSED_BUILDING_H_M);
+                if rec_roll <= RECESSED_SPAWN_CHANCE
+                    && low_rise_rowhouse
+                    && hit.length >= MIN_RECESSED_FRONT_LEN_M
+                    && hit.t >= w.std.throughway_min + 0.10
+                    && hit.t <= (band.outer - band.inner) + 1.4
+                {
+                    for &(corner, _far, is_a) in &corners {
+                        // Outward along front_hit past `corner` toward the adjacent lot line.
+                        let away_u = if is_a { [-front_u[0], -front_u[1]] } else { front_u };
+                        let into_u = [-away_u[0], -away_u[1]];
+                        // Verify this corner is a flush, coplanar attached party wall touching a
+                        // neighbour building (rejecting stepped/recessed front jogs).
+                        let touches_neighbour = [0.20, 0.50, 0.80].iter().any(|&du| {
+                            let px = corner[0] + away_u[0] * du - hit.normal[0] * 0.40;
+                            let pz = corner[1] + away_u[1] * du - hit.normal[1] * 0.40;
+                            w.street.buildings.at(px, pz).is_some_and(|other| other != hit.building)
+                        });
+                        let neighbour_projects = w.street.buildings.contains(
+                            corner[0] + away_u[0] * 0.35 + hit.normal[0] * 0.25,
+                            corner[1] + away_u[1] * 0.35 + hit.normal[1] * 0.25,
+                        );
+                        if !touches_neighbour || neighbour_projects {
+                            continue;
+                        }
+
+                        let q = [corner[0] + into_u[0] * RECESSED_PIER_INSET_M, corner[1] + into_u[1] * RECESSED_PIER_INSET_M];
+                        if self.is_trade_frontage(q[0], q[1], 1.5) {
+                            continue;
+                        }
+                        let backed = [-0.11, 0.0, 0.11].iter().all(|&du| {
+                            eo_street::point_in_ring(
+                                q[0] + front_u[0] * du - hit.normal[0] * 0.12,
+                                q[1] + front_u[1] * du - hit.normal[1] * 0.12,
+                                ring,
+                            )
+                        });
+                        if !backed {
+                            continue;
+                        }
+                        let clear_front = [(0.0, 0.04), (0.0, 0.40), (-0.22, 0.10), (0.22, 0.10)].iter().all(|&(du, dn)| {
+                            !w.street.buildings.contains(q[0] + front_u[0] * du + hit.normal[0] * dn, q[1] + front_u[1] * du + hit.normal[1] * dn)
+                        });
+                        if !clear_front {
+                            continue;
+                        }
+                        if self.roadway.hit(q[0] + hit.normal[0] * 0.10, q[1] + hit.normal[1] * 0.10, 0.40) {
+                            continue;
+                        }
+
+                        let Some((q_st, _, signed_lat)) = project(e, q[0], q[1]) else { continue };
+                        let q_lat = signed_lat * side;
+                        if q_st < s_lo || q_st > s_hi || q_lat < band.inner + w.std.throughway_min + 0.10 || q_lat > band.outer + 1.4 {
+                            continue;
+                        }
+                        if self.in_driveway(w, ei, side, q_st, 0.9) {
+                            continue;
+                        }
+                        let in_ramp = ramps.iter().any(|rw| {
+                            let lo = (if rw.flare_lo.is_finite() { rw.flare_lo.min(rw.lo) } else { rw.lo }) - ramp_clear;
+                            let hi = (if rw.flare_hi.is_finite() { rw.flare_hi.max(rw.hi) } else { rw.hi }) + ramp_clear;
+                            q_st > lo && q_st < hi
+                        });
+                        if in_ramp {
+                            continue;
+                        }
+                        if all_items.iter().any(|other| (q[0] - other.x).hypot(q[1] - other.z) < MIN_PROP_CLEAR_M) {
+                            continue;
+                        }
+                        let too_close = placed.iter().any(|&(ps, pst, pxz, _)| {
+                            (ps == side_i && (q_st - pst).abs() < MIN_RECESSED_BLOCK_GAP_M)
+                                || (q[0] - pxz[0]).hypot(q[1] - pxz[1]) < MIN_WORLD_GAP_M
+                        });
+                        if too_close {
+                            continue;
+                        }
+
+                        let y_wall = w.ground(q[0] + hit.normal[0] * 0.05, q[1] + hit.normal[1] * 0.05);
+                        let st_q = station_at(e, q_st, false);
+                        let nq = st_q.nx.hypot(st_q.nz).max(1e-9);
+                        let y_walk = w.ground(
+                            st_q.x + (side * st_q.nx / nq) * (band.inner + 0.5),
+                            st_q.z + (side * st_q.nx / nq) * (band.inner + 0.5),
+                        );
+                        if (y_wall - y_walk).abs() > 0.30 {
+                            continue;
+                        }
+
+                        let yaw = (-hit.normal[0]).atan2(-hit.normal[1]);
+                        let pos = [q[0] + hit.normal[0] * WALL_STANDOFF_M, y_wall, q[1] + hit.normal[1] * WALL_STANDOFF_M];
+                        placed.push((side_i, q_st, [pos[0], pos[2]], crate::wall_meter::VARIANT_RECESSED));
+                        out.push(Prop {
+                            model: Model::WallMeter,
+                            pos,
+                            yaw,
+                            scale: [1.0, 1.0, 1.0],
+                            variant: crate::wall_meter::VARIANT_RECESSED,
+                            live: Live::None,
+                        });
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     /// The district lights' median spacing on one ribbon (`placeStreetLights`: by the

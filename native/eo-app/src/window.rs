@@ -135,7 +135,7 @@ impl App {
         let agents = crate::agents::AgentRuntime::start(&self.world, &self.args, crate::agents::AgentRuntime::focus_of(self.cam.eye, self.cam.forward())); // agents
         crate::props::global_start(&self.world, &self.args); // props
         let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
-        let audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, self.args.audio_cues); // audio
+        let audio = crate::audio::AudioRuntime::start(&self.world, eo_audio::Output::Device, &self.args); // audio
         self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, audio, pacer, perf });
         Ok(())
     }
@@ -249,13 +249,14 @@ impl App {
         {
             let ts = g.perf.gpu_ts_begin(&g.renderer, &fg);
             eo_render::hitch::timed(eo_render::hitch::Phase::Encode, || {
+                g.renderer.arm_split_finish(); // (`--split-finish`; off: nothing) its parts finish on workers
                 g.renderer.encode(&mut enc, attach, resolve, &g.targets.depth, ts);
             });
         }
         g.perf.gpu_ts_resolve(&mut enc, &g.renderer);
-        let cb = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || enc.finish());
+        let cbs = eo_render::hitch::timed(eo_render::hitch::Phase::Finish, || g.renderer.finish_frame(enc));
         eo_render::hitch::timed(eo_render::hitch::Phase::Submit, || {
-            eo_render::pace::submit(&g.ctx.queue, [cb]); // counted
+            eo_render::pace::submit(&g.ctx.queue, cbs); // counted
         });
         g.window.pre_present_notify();
         g.ctx.queue.present(frame);

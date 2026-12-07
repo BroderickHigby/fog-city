@@ -18,10 +18,13 @@
 //!              (plain data a host hands in; off by default).
 
 pub mod city;
+pub mod driveway_cuts;
 pub mod evidence;
 pub mod ground;
 pub mod grounding;
 pub mod joins;
+pub mod lots; // (`--lot-surface`) the open-air car parks' paving and stalls
+pub mod kerb_stalls; // (`--kerb-stalls`, parking plan P10) the marked stalls of the metered kerbs
 pub mod material;
 pub mod mesh;
 pub mod options;
@@ -36,8 +39,10 @@ mod driveway;
 mod roadbed;
 mod continuous;
 pub mod seams;
+pub mod special_paving; // (`--market-brick`) Market Street's surveyed brick footways
 pub mod tile_cache;
 pub mod streetscape_adapter;
+pub mod street_dress; // (`--street-dress`) kerb cuts at the kit's garage doors
 
 pub use city::StreetCity;
 pub use mesh::TileMesh;
@@ -77,6 +82,14 @@ pub const STREET_TILE_M: f64 = 128.0;
 /// overlays; a quarter of them thrashed the structures' joins); the drawn
 /// meshes, read round the camera (the street's near packs within 250 m,
 /// collision), about 500.
+/// The tiles a street world held (`StreetWorld::tile_cache_keys`), to build
+/// into another ahead of its readers (`StreetWorld::warm_tiles`).
+#[derive(Clone, Debug, Default)]
+pub struct WarmTiles {
+    pub meshes: Vec<(i32, i32)>,
+    pub surfaces: Vec<(i32, i32)>,
+}
+
 const MESH_CACHE_BYTES: usize = 640 << 20;
 const SURFACE_CACHE_BYTES: usize = 288 << 20;
 const PAVING_CACHE_BYTES: usize = 128 << 20;
@@ -149,6 +162,26 @@ impl Terrain {
         let (y0, y1, y2, y3) = (vy(cx, cz), vy(cx + 1.0, cz), vy(cx, cz + 1.0), vy(cx + 1.0, cz + 1.0));
         if u + v <= 1.0 { y0 + (y1 - y0) * u + (y2 - y0) * v } else { y3 + (y2 - y3) * (1.0 - u) + (y1 - y3) * (1.0 - v) }
     }
+}
+
+/// The nearest building exterior wall edge intersected by a 2D ray.
+#[derive(Clone, Copy, Debug)]
+pub struct WallHit {
+    pub building: u32,
+    /// Edge index within `BuildingIndex::rings[building]`.
+    pub edge: usize,
+    /// Distance along the unit ray direction from `origin` to `point`.
+    pub t: f64,
+    pub point: [f64; 2],
+    /// Endpoints of the intersected wall edge.
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    /// Length of edge `a..b` (m).
+    pub length: f64,
+    /// Distance along `a..b` from `a` to `point` (m).
+    pub s: f64,
+    /// Unit outward normal of the wall edge (pointing outside the building).
+    pub normal: [f64; 2],
 }
 
 /// Footprints, for the frontage march and the measurement.
@@ -334,6 +367,68 @@ impl BuildingIndex {
         }
         moved.then_some([px, pz])
     }
+
+    /// Cast a 2D ray from `origin` along unit `dir` up to `max_t` and return
+    /// the nearest building exterior wall intersection.
+    pub fn ray_wall(&self, origin: [f64; 2], dir: [f64; 2], max_t: f64) -> Option<WallHit> {
+        let dl = dir[0].hypot(dir[1]);
+        if !(dl > 1e-9 && max_t > 0.0) {
+            return None;
+        }
+        let r = [dir[0] / dl, dir[1] / dl];
+        let mid = [origin[0] + r[0] * (max_t * 0.5), origin[1] + r[1] * (max_t * 0.5)];
+        let mut cands = Vec::new();
+        self.nearby(mid[0], mid[1], max_t * 0.5 + 1.0, &mut cands);
+        if cands.is_empty() {
+            return None;
+        }
+        let ring_sign = |ring: &[[f64; 2]]| -> f64 {
+            let mut a = 0.0;
+            for i in 0..ring.len() {
+                let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+                a += p[0] * q[1] - q[0] * p[1];
+            }
+            if a >= 0.0 { 1.0 } else { -1.0 }
+        };
+        let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+        let mut best: Option<WallHit> = None;
+        for &bi in &cands {
+            let ring = &self.rings[bi as usize];
+            if ring.len() < 3 {
+                continue;
+            }
+            let sign = ring_sign(ring);
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let e = [b[0] - a[0], b[1] - a[1]];
+                let len = e[0].hypot(e[1]);
+                if len < 1e-6 {
+                    continue;
+                }
+                let denom = cross(r, e);
+                if denom.abs() < 1e-10 {
+                    continue;
+                }
+                let ap = [a[0] - origin[0], a[1] - origin[1]];
+                let t = cross(ap, e) / denom;
+                let u = cross(ap, r) / denom;
+                if t < 0.0 || t > max_t || !(0.0..=1.0).contains(&u) {
+                    continue;
+                }
+                if best.is_some_and(|w| t >= w.t) {
+                    continue;
+                }
+                let point = [origin[0] + r[0] * t, origin[1] + r[1] * t];
+                let mut normal = if sign > 0.0 { [e[1] / len, -e[0] / len] } else { [-e[1] / len, e[0] / len] };
+                // Verify normal points strictly outside the polygon.
+                if point_in_ring(point[0] + normal[0] * 0.05, point[1] + normal[1] * 0.05, ring) {
+                    normal = [-normal[0], -normal[1]];
+                }
+                best = Some(WallHit { building: bi, edge: k, t, point, a, b, length: len, s: u * len, normal });
+            }
+        }
+        best
+    }
 }
 
 /// What a tile draws: the spans and nodes anchored in it.
@@ -470,6 +565,29 @@ impl SurfaceTile {
     }
 }
 
+/// How far under and over the ground a street-surface opening clips, m
+/// (the sidewalk stands a kerb's height or so over the bare ground; a
+/// junction's paving within a few tenths of it).
+pub const GROUND_OPENING_DEPTH_M: f64 = 2.0;
+
+static GROUND_OPENINGS: std::sync::RwLock<Vec<Vec<[f64; 2]>>> = std::sync::RwLock::new(Vec::new());
+
+/// Open the street surface over underground decks: a subway station's
+/// stairwells down from the sidewalk (eo-landmarks `subway_deck::opening_rings`,
+/// `--subway`): plan rings of cross-sections, game metres: one side from the
+/// entrance end to the far end, then the other side back, so corner k and
+/// corner n-1-k are one cross-section's two ends (four corners: a straight
+/// well; more: a well with a rounded far end). Process-wide, set once at
+/// start-up before any street world draws a tile; none: the street as before.
+pub fn set_ground_openings(rings: Vec<Vec<[f64; 2]>>) {
+    *GROUND_OPENINGS.write().unwrap_or_else(|e| e.into_inner()) = rings;
+}
+
+/// The street-surface openings `set_ground_openings` set.
+pub fn ground_openings() -> Vec<Vec<[f64; 2]>> {
+    GROUND_OPENINGS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 pub struct StreetWorld {
     pub o: StreetOptions,
     pub city: StreetCity,
@@ -491,6 +609,8 @@ pub struct StreetWorld {
     surface_cache: tile_cache::TileCache<Arc<SurfaceTile>>,
     mesh_cache: tile_cache::TileCache<Arc<TileMesh>>,
     road_openings: Arc<road_openings::RoadOpenings>,
+    /// The street surface's openings over underground decks (`set_ground_openings`), on this world's ground.
+    ground_openings: std::sync::OnceLock<road_openings::RoadOpenings>,
     driveway_openings: HashMap<usize, road_openings::RoadOpenings>,
     divided_carriageways: HashMap<String, road_openings::RoadOpenings>,
     pavement_overlap: pavement_overlap::PavementOverlap,
@@ -542,11 +662,22 @@ pub struct StreetWorld {
     /// (`--midblock-crossings`, `StreetOptions::midblock`) each run's crossings
     /// between junctions, by arc length.
     pub midblock: Vec<Vec<MidCrossing>>,
+    /// (`--market-brick`, `StreetOptions::market_brick`) each run's footway laid
+    /// in the surveyed brick (`special_paving`); empty when the switch is off.
+    pub(crate) brick_walks: Vec<bool>,
+    /// (`--lot-surface`) the open-air car parks with their stall layouts (`lots::LotSet`).
+    pub lots: Option<lots::LotSet>,
+    /// (`--kerb-stalls`) each run's marked stalls by kerb side (0: the +u side), by arc length,
+    /// and the marks' sizes (empty, None without the switch).
+    pub kerb_stalls: Vec<[Vec<kerb_stalls::KerbStall>; 2]>,
+    pub stall_dims: Option<kerb_stalls::StallDims>,
     /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
     /// solved world cache (empty when `--streetscape` is off).
     pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
     /// Lazy tile-bucketed signal & crossing points for `--streetscape` (empty when off).
     pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
+    /// (`--streetscape` + `--real-paving`) lazily cached SF cited special-paving corridor overlay.
+    pub(crate) streetscape_paving_overlay: std::sync::OnceLock<Option<Arc<eo_streetscape::paving_material::PavingOverlay>>>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -751,6 +882,7 @@ impl StreetWorld {
             surface_cache: tile_cache::TileCache::new(SURFACE_CACHE_BYTES),
             mesh_cache: tile_cache::TileCache::new(MESH_CACHE_BYTES),
             road_openings: Arc::default(),
+            ground_openings: std::sync::OnceLock::new(),
             driveway_openings: HashMap::new(),
             divided_carriageways: HashMap::new(),
             pavement_overlap: Default::default(),
@@ -773,8 +905,13 @@ impl StreetWorld {
             bikeways: vec![],
             bike_dims: None,
             midblock: vec![],
+            brick_walks: vec![],
+            lots: None,
+            kerb_stalls: vec![],
+            stall_dims: None,
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
+            streetscape_paving_overlay: std::sync::OnceLock::new(),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
@@ -788,6 +925,21 @@ impl StreetWorld {
         if w.o.midblock {
             w.plan_midblock();
         }
+        if w.o.market_brick || w.o.real_paving {
+            match w.plan_brick_walks() {
+                Ok(b) => {
+                    eprintln!("market brick: {} runs' footways laid in the surveyed brick ({})", b.iter().filter(|&&x| x).count(), special_paving::MARKET_BRICK_ID);
+                    w.brick_walks = b;
+                }
+                Err(e) => eprintln!("market brick: {e:#}; footways as before"),
+            }
+        }
+        if w.o.lot_surface {
+            w.load_lots();
+        }
+        if w.o.kerb_stalls {
+            w.plan_kerb_stalls();
+        }
         w.rises_ok = w.check_rises();
         w.geoms = (0..w.plan.entries.len()).map(|ei| w.entry_geom(ei)).collect();
         if w.o.pavement_repairs { continuous::join(&w.plan, &w.city, &mut w.geoms); }
@@ -796,6 +948,7 @@ impl StreetWorld {
             w.apply_seams();
             w.seam_walks();
         }
+        w.clamp_all_miters();
         let mut tiles: HashMap<(i32, i32), TileRefs> = HashMap::new();
         for (ei, g) in w.geoms.iter().enumerate() {
             for i in 0..g.stations.len().saturating_sub(1) {
@@ -857,6 +1010,7 @@ impl StreetWorld {
                 self.apply_seams();
                 self.seam_walks();
             }
+            self.clamp_all_miters();
             self.divided_carriageways = self.index_divided_carriageways();
             self.fit_driveways();
             self.pavement_overlap = pavement_overlap::PavementOverlap::build(self);
@@ -870,10 +1024,34 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
         self.terrain.ground(x, z)
+    }
+
+    /// The street surface's openings (`ground_openings()`), as clip volumes
+    /// round this world's ground: each ring's cross-sections (corners k and
+    /// n-1-k, `set_ground_openings`), a volume between each two in turn, from
+    /// `GROUND_OPENING_DEPTH_M` under the ground to as far over it, so the
+    /// sidewalk, kerb and verge faces inside are left out
+    /// (`TileMesh::open_roadways`: every layer but the carriageway's and the
+    /// markings'), and the street ground's (`ground_overlay`).
+    fn build_ground_openings(&self) -> road_openings::RoadOpenings {
+        let mut out = road_openings::RoadOpenings::default();
+        for (k, ring) in ground_openings().iter().enumerate() {
+            let n = ring.len();
+            if n < 4 || n % 2 != 0 {
+                continue;
+            }
+            let p = |q: [f64; 2]| [q[0], self.ground(q[0], q[1]), q[1]];
+            for i in 0..n / 2 - 1 {
+                let (a, b) = ([p(ring[i]), p(ring[n - 1 - i])], [p(ring[i + 1]), p(ring[n - 2 - i])]);
+                out.add(u32::MAX - k as u32, a, b, GROUND_OPENING_DEPTH_M, GROUND_OPENING_DEPTH_M);
+            }
+        }
+        out
     }
 
     /// (`--street-tapers`) The half-width run `ei` is drawn at, at arc length
@@ -1036,6 +1214,97 @@ impl StreetWorld {
         self.midblock = out;
     }
 
+    /// (`--kerb-stalls`, parking plan P10) Each single-space meter of the city's inventory on the
+    /// street (eo-data `parking_census`) on the run whose kerb it stands beside (within its half
+    /// width, its footway on that side and `kerb_stalls::METER_PAST_WALK_M`, at least
+    /// `kerb_stalls::METER_LAT_MIN` of the half width out), on the side it stands; each side's
+    /// stalls laid from its meters (`kerb_stalls::lay`) between the run's marking trims, clear of
+    /// its mid-block crossings.
+    fn plan_kerb_stalls(&mut self) {
+        let Some(census) = eo_data::DataPaths::discover().ok().and_then(|p| eo_data::parking_census::ParkingCensus::load(&p).ok()) else {
+            eprintln!("kerb stalls: sf-parking.json.gz did not load; none marked");
+            return;
+        };
+        let s = eo_data::groundscale::scale();
+        let dims = match eo_data::standards::Rulebook::bundled("us-ca-sf").and_then(|rb| kerb_stalls::StallDims::load(&rb, s)) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("kerb stalls: {e:#}; none marked");
+                return;
+            }
+        };
+        let mut at: Vec<[Vec<(f64, eo_data::parking_census::MeterUse)>; 2]> = vec![[vec![], vec![]]; self.plan.entries.len()];
+        let (mut meters, mut placed) = (0, 0);
+        for m in census.meters.iter().filter(|m| m.marks_a_stall()) {
+            meters += 1;
+            let p = [m.at[0] * s, m.at[1] * s];
+            let key = ((p[0] / 32.0).floor() as i32, (p[1] / 32.0).floor() as i32);
+            let mut best: Option<(usize, f64, f64)> = None; // (entry, station, signed lateral)
+            for &id in self.road_cells.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+                let (ei, a, b, half) = self.road_pieces[id as usize];
+                let e = &self.plan.entries[ei as usize];
+                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = dx * dx + dz * dz;
+                if l2 < 1e-9 {
+                    continue;
+                }
+                let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2;
+                if !(0.0..=1.0).contains(&t) {
+                    continue;
+                }
+                let lat = ((p[0] - a[0]) * -dz + (p[1] - a[1]) * dx) / l2.sqrt();
+                let walk = e.walks[if lat > 0.0 { 0 } else { 1 }];
+                if lat.abs() > half + walk + kerb_stalls::METER_PAST_WALK_M || lat.abs() < kerb_stalls::METER_LAT_MIN * half {
+                    continue;
+                }
+                let i = seg_index(e, a);
+                if best.is_none_or(|bb| lat.abs() < bb.2.abs()) {
+                    best = Some((ei as usize, e.cum[i] + t * l2.sqrt(), lat));
+                }
+            }
+            let Some((ei, station, lat)) = best else { continue };
+            at[ei][if lat > 0.0 { 0 } else { 1 }].push((station, m.use_));
+            placed += 1;
+        }
+        let mut out: Vec<[Vec<kerb_stalls::KerbStall>; 2]> = vec![[vec![], vec![]]; self.plan.entries.len()];
+        let mut stalls = 0;
+        for (ei, sides) in at.iter().enumerate() {
+            let e = &self.plan.entries[ei];
+            let (m0, m1) = (e.marking_trim_start.max(e.s0()), (e.length - e.marking_trim_end).min(e.s1()));
+            let gaps = self.midblock_gaps(ei);
+            for k in 0..2 {
+                if sides[k].is_empty() {
+                    continue;
+                }
+                let laid: Vec<_> = kerb_stalls::lay(&sides[k], &dims, m0, m1).into_iter().filter(|st| !gaps.iter().any(|g| st.s1 > g[0] && st.s0 < g[1])).collect();
+                stalls += laid.len();
+                out[ei][k] = laid;
+            }
+        }
+        eprintln!("kerb stalls: {stalls} stalls marked from {placed} of {meters} single-space street meters beside a run");
+        self.kerb_stalls = out;
+        self.stall_dims = Some(dims);
+    }
+
+    /// (`--kerb-stalls`) The parking lane's width on side `k` of run `ei`: the drawn parking line's
+    /// (a two-way run's), else its segment's parking on that side, else the standard lane's.
+    pub fn parking_lane_width(&self, ei: usize, k: usize) -> f64 {
+        let e = &self.plan.entries[ei];
+        let side = if k == 0 { 1.0 } else { -1.0 };
+        if let Some(l) = self.lines.get(ei).and_then(|ls| ls.iter().find(|l| l.role == "parking" && l.u * side > 0.0)) {
+            return e.half - l.u.abs();
+        }
+        let g = &self.city.segments[e.road];
+        // the segment's sides by its own direction: swapped where the run runs against it
+        let along = |pts: &[[f64; 2]]| pts.last().zip(pts.first()).map(|(b, a)| [b[0] - a[0], b[1] - a[1]]).unwrap_or([0.0, 0.0]);
+        let (de, dg) = (along(&e.points), along(&g.points));
+        let kk = if de[0] * dg[0] + de[1] * dg[1] < 0.0 { 1 - k } else { k };
+        if g.parking[kk] > 0.0 {
+            return g.parking[kk];
+        }
+        self.stall_dims.map(|d| d.lane).unwrap_or(0.0)
+    }
+
     /// (`--midblock-crossings`) The stretches of run `ei` its mid-block
     /// crossings keep the lane lines off: the crosswalk and the limit lines
     /// either side of it.
@@ -1177,6 +1446,7 @@ impl StreetWorld {
             self.mesh_cache.clear();
             self.drawn_cache.clear();
             self.overlay_cache.clear();
+            self.streetscape_cache.lock().unwrap().clear();
         }
     }
 
@@ -1414,6 +1684,40 @@ impl StreetWorld {
         best
     }
 
+    /// (`--front-yards`) Whether (x, z) lies in a street's right of way: within its
+    /// surveyed property line (half its `right_of_way` from the centreline), or,
+    /// where the survey has none, within its carriageway and walk. Past it a
+    /// house's front yard is its own (eo-render `front_yard`).
+    pub fn in_right_of_way(&self, x: f64, z: f64) -> bool {
+        let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
+        for gz in k.1 - 1..=k.1 + 1 {
+            for gx in k.0 - 1..=k.0 + 1 {
+                let Some(list) = self.road_cells.get(&(gx, gz)) else { continue };
+                for &id in list {
+                    let (ei, a, b, half) = self.road_pieces[id as usize];
+                    let e = &self.plan.entries[ei as usize];
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let len2 = dx * dx + dz * dz;
+                    if len2 < 1e-12 {
+                        continue;
+                    }
+                    let t = ((x - a[0]) * dx + (z - a[1]) * dz) / len2;
+                    if !(0.0..=1.0).contains(&t) {
+                        continue;
+                    }
+                    let (px, pz) = (a[0] + dx * t, a[1] + dz * t);
+                    let left = (x - px) * -dz + (z - pz) * dx > 0.0;
+                    let walk = if left { e.walks[0] } else { e.walks[1] };
+                    let row = self.city.segments[e.road].right_of_way.filter(|r| *r > 0.0).map_or(0.0, |r| r / 2.0);
+                    if ((x - px).powi(2) + (z - pz).powi(2)).sqrt() <= row.max(half + walk) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// the lowest paving another run lays at (x, z): its gutter
     /// invert over its carriageway, its walk level over its footway, and its
     /// frontage level (walk + frontageLift) out to its surveyed property line
@@ -1577,10 +1881,51 @@ impl StreetWorld {
             self.raise_stub(e, &stations, &mut datums);
         }
         driveway::insert_curb_stations(&e.driveway_cuts, &mut stations, &mut datums);
+        let u_pos = e.half + if e.walks[0] >= o.min_sidewalk_width { e.walks[0] } else { 0.0 };
+        let u_neg = e.half + if e.walks[1] >= o.min_sidewalk_width { e.walks[1] } else { 0.0 };
+        let ex: Vec<(f64, f64, f64, f64)> = stations
+            .iter()
+            .map(|st| {
+                let h = self.half_at(ei, st.s);
+                (-h, h, u_neg, u_pos)
+            })
+            .collect();
+        plan::clamp_station_miters_extents(&mut stations, &ex);
         let keep: Vec<bool> = (0..stations.len().saturating_sub(1)).map(|i| !e.in_yield_span((stations[i].s + stations[i + 1].s) / 2.0)).collect();
         let drawn = plan::segment_kerb_ramps(e, o);
         let dep = [0, 1].map(|k| stations.iter().map(|st| mesh::dep_at(&drawn[k], st.s)).collect::<Vec<f64>>());
         EntryGeom { stations, datums, keep, dep, ..Default::default() }
+    }
+
+    fn clamp_all_miters(&mut self) {
+        let min_walk = self.o.min_sidewalk_width;
+        let n_entries = self.geoms.len();
+        for ei in 0..n_entries {
+            if self.geoms[ei].stations.len() < 2 {
+                continue;
+            }
+            let e = &self.plan.entries[ei];
+            let g = &self.geoms[ei];
+            let ex: Vec<(f64, f64, f64, f64)> = (0..g.stations.len())
+                .map(|i| {
+                    let h = self.half_at(ei, g.stations[i].s);
+                    let (cl, ch) = g.clip(i, e.half);
+                    let (la, ua) = (cl.clamp(-h, h), ch.clamp(-h, h));
+                    let wp = if e.walks[0] >= min_walk {
+                        e.half + g.walk_at(0, i, e.walks[0])
+                    } else {
+                        h
+                    };
+                    let wn = if e.walks[1] >= min_walk {
+                        e.half + g.walk_at(1, i, e.walks[1])
+                    } else {
+                        h
+                    };
+                    (la, ua, wn, wp)
+                })
+                .collect();
+            plan::clamp_station_miters_extents(&mut self.geoms[ei].stations, &ex);
+        }
     }
 
     /// Which structure ends' rises are drawn: a ramp from the end at its
@@ -1690,10 +2035,31 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
+    }
+
+    /// Toggle opt-in `--streetscape` mode on a built `StreetWorld` and invalidate tile caches.
+    pub fn set_streetscape(&mut self, on: bool) {
+        if self.o.streetscape == on {
+            return;
+        }
+        self.o.streetscape = on;
+        self.paving_cache.clear();
+        self.surface_cache.clear();
+        self.mesh_cache.clear();
+        self.drawn_cache.clear();
+        self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
     }
 
     /// The near (full) street surface of one tile.
     pub fn tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Near) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = self.draw_tile(key, true);
         if self.o.pavement_repairs {
             self.finish_paving(key, &mut m);
@@ -1703,6 +2069,9 @@ impl StreetWorld {
         if self.o.streetscape {
             self.apply_streetscape_tile_pass(key, &mut m);
         }
+        // the car parks after the street surfaces are resolved: they lie on the
+        // drawn ground, apart from the streets, and change none of them
+        self.draw_lots(key, &mut m);
         m
     }
 
@@ -1716,8 +2085,12 @@ impl StreetWorld {
     fn apply_surface_overlays(&self, key: (i32, i32), mesh: &mut TileMesh) {
         if let Some(surface) = &self.surveyed_junction {
             surface.draw(key, mesh, self.o.junction_paint_lift);
+            if !mesh.semantics.is_empty() && mesh.semantics.len() < mesh.positions.len() {
+                mesh.semantics.resize(mesh.positions.len(), Default::default());
+            }
         }
         mesh.open_roadways(&self.road_openings);
+        mesh.open_roadways(self.ground_openings.get_or_init(|| self.build_ground_openings()));
     }
 
     fn street_tile(&self, key: (i32, i32), with_edges: bool) -> TileMesh {
@@ -1788,6 +2161,12 @@ impl StreetWorld {
 
     /// The far level of one tile.
     pub fn far_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Far) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = TileMesh::default();
         if let Some(refs) = self.tiles.get(&key) {
             for (ei, i0, i1) in self.span_runs(&refs.spans, 2) {
@@ -1806,6 +2185,12 @@ impl StreetWorld {
 
     /// The coarse level of one tile: every 4th station of each run anchored here.
     pub fn coarse_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Coarse) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = TileMesh::default();
         let Some(refs) = self.tiles.get(&key) else { return m };
         for (ei, i0, i1) in self.span_runs(&refs.spans, 4) {
@@ -1866,12 +2251,78 @@ impl StreetWorld {
             .join(", ")
     }
 
+    /// (`--lot-surface`) Load and lay out the open-air car parks (`lots::LotSet`).
+    fn load_lots(&mut self) {
+        let loaded = eo_data::DataPaths::discover().and_then(|p| {
+            let rb = eo_data::standards::Rulebook::bundled("us-ca-sf")?;
+            lots::LotSet::load(&p, &rb, eo_data::groundscale::scale())
+        });
+        match loaded {
+            Ok(set) => {
+                eprintln!("lot surface: {} car parks, {} stalls laid", set.lots.len(), set.stall_count());
+                self.lots = Some(set);
+            }
+            Err(e) => eprintln!("lot surface: {e:#}; the car parks as before"),
+        }
+    }
+
+    /// (`--lot-surface`) The car parks reaching tile `key`: their paving on the
+    /// drawn ground (`ground::SHOW_M` over the carpet) and, once the stall line's
+    /// width is approved (`lot-stall-line-width`), their stall lines a
+    /// `marking_lift` over the paving.
+    fn draw_lots(&self, key: (i32, i32), m: &mut TileMesh) {
+        let Some(set) = &self.lots else { return };
+        let meta = &self.terrain.grid.meta;
+        let line = eo_data::standards::deviation("lot-stall-line-width").ok();
+        set.draw(key, m, &|x, z| self.carpet_y(x, z), meta.cell_size as f64, [meta.origin_x as f64, meta.origin_z as f64], ground::SHOW_M, self.o.marking_lift, line, self.o.lot_oil);
+    }
+
     /// The near mesh of a tile, shared (built once, kept while it is read; `MESH_CACHE_BYTES`).
     pub fn cached_mesh(&self, key: (i32, i32)) -> Arc<TileMesh> {
         if let Some(m) = self.mesh_cache.get(key) {
             return m;
         }
         self.mesh_cache.insert(key, Arc::new(self.tile_mesh(key)))
+    }
+
+    /// Stage A6's street joins (eo-structures `build_joined`): while loading,
+    /// the near meshes, walking surfaces and paving are kept whole
+    /// (`tile_cache::LOADING_SCALE`, no idle rule); off, the play budgets again.
+    pub fn set_tile_caches_loading(&self, on: bool) {
+        self.mesh_cache.set_loading(on);
+        self.surface_cache.set_loading(on);
+        self.paving_cache.set_loading(on);
+    }
+
+    /// The near meshes and walking surfaces held now (`warm_tiles`).
+    pub fn tile_cache_keys(&self) -> WarmTiles {
+        WarmTiles { meshes: self.mesh_cache.keys(), surfaces: self.surface_cache.keys() }
+    }
+
+    /// Build `tiles` (another street world's `tile_cache_keys`) into the
+    /// caches on `threads` threads, the meshes and then their surfaces. A
+    /// tile is the same whoever builds it and when (the caches return what
+    /// the same inputs build): this only moves the builds off the reader.
+    pub fn warm_tiles(&self, tiles: &WarmTiles, threads: usize) {
+        let threads = threads.max(1);
+        let run = |keys: &[(i32, i32)], build: &(dyn Fn((i32, i32)) + Sync)| {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            std::thread::scope(|sc| {
+                for _ in 0..threads.min(keys.len()) {
+                    sc.spawn(|| loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&k) = keys.get(i) else { break };
+                        build(k);
+                    });
+                }
+            });
+        };
+        run(&tiles.meshes, &|k| {
+            self.cached_mesh(k);
+        });
+        run(&tiles.surfaces, &|k| {
+            self.surface_tile(k);
+        });
     }
 
     fn surface_tile(&self, key: (i32, i32)) -> Arc<SurfaceTile> {
@@ -1970,5 +2421,20 @@ mod tests {
         let g = idx.push_outside(-0.1, 5.0, 0.4).expect("grazing wall");
         assert!(!idx.contains(g[0], g[1]));
         assert!((g[0] + 0.4).abs() < 1e-6 && (g[1] - 5.0).abs() < 1e-6, "got {g:?}");
+    }
+
+    #[test]
+    fn building_index_ray_wall_returns_nearest_edge_and_outward_normal() {
+        let b1 = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let b2 = vec![[0.0, 14.0], [10.0, 14.0], [10.0, 24.0], [0.0, 24.0]];
+        let idx = BuildingIndex::new(vec![b1, b2]);
+        let hit = idx.ray_wall([4.0, -3.0], [0.0, 1.0], 10.0).expect("hits south wall of b1");
+        assert_eq!(hit.building, 0);
+        assert_eq!(hit.edge, 0);
+        assert!((hit.t - 3.0).abs() < 1e-6);
+        assert!((hit.point[0] - 4.0).abs() < 1e-6 && hit.point[1].abs() < 1e-6);
+        assert!((hit.length - 10.0).abs() < 1e-6);
+        assert!((hit.normal[0]).abs() < 1e-6 && (hit.normal[1] + 1.0).abs() < 1e-6, "outward south normal: {:?}", hit.normal);
+        assert!(idx.ray_wall([4.0, -3.0], [0.0, -1.0], 10.0).is_none());
     }
 }

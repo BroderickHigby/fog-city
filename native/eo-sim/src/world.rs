@@ -32,9 +32,10 @@ use std::time::Instant;
 use crate::consts::FIXED_STEP_S;
 use crate::network::Network;
 use crate::corridor::Corridors;
+use crate::fauna::{BirdInstance, FaunaEvent, Pigeons};
 use crate::output::{AgentBuffer, CorridorInstance, SimCommand};
 use crate::region::{Focus, Region};
-use crate::vehicles::TrafficObstacle;
+use crate::vehicles::{TrafficObservation, TrafficObstacle};
 
 #[derive(Clone, Copy)]
 struct Task {
@@ -195,6 +196,15 @@ pub struct World {
     corridor_due: i64,
     /// Fixed steps the corridor layer has run.
     pub corridor_steps: u64,
+    /// (`--pigeons`) the rock-pigeon flocks (`fauna`), stepped on this clock
+    /// by `advance` after the corridor layer, on their own count as it is
+    /// (every posted second kept, so a still replays). None: no layer, and
+    /// nothing else changes.
+    pub fauna: Option<Pigeons>,
+    /// The pigeon layer's fixed steps due, in thousandths of a step.
+    fauna_due: i64,
+    /// Fixed steps the pigeon layer has run.
+    pub fauna_steps: u64,
 }
 
 /// The most fixed steps the corridor layer catches up in one `advance` (10 s;
@@ -209,7 +219,7 @@ pub const MAX_STEPS_PER_ADVANCE: u32 = 8;
 
 impl World {
     pub fn new(net: Network) -> Self {
-        World { net, regions: vec![], time: 0.0, steps: 0, accumulator: 0.0, pool: None, last: StepTiming::default(), corridors: None, corridor_due: 0, corridor_steps: 0 }
+        World { net, regions: vec![], time: 0.0, steps: 0, accumulator: 0.0, pool: None, last: StepTiming::default(), corridors: None, corridor_due: 0, corridor_steps: 0, fauna: None, fauna_due: 0, fauna_steps: 0 }
     }
 
     /// Use `helpers` worker threads besides the stepping thread (0: step inline).
@@ -263,8 +273,39 @@ impl World {
         n as u32
     }
 
+    /// (`--pigeons`) The pigeon layer's due fixed steps (`frame_dt` more
+    /// posted), with the first region's focus standing in for a player the
+    /// caller has not given and the regions' walkers as the people the birds
+    /// step aside from. Returns how many ran.
+    fn advance_fauna(&mut self, frame_dt: f64) -> u32 {
+        let Some(p) = &mut self.fauna else { return 0 };
+        self.fauna_due += (frame_dt.max(0.0) / FIXED_STEP_S * CORRIDOR_STEP_PARTS as f64).round() as i64;
+        if self.fauna_due < CORRIDOR_STEP_PARTS {
+            return 0;
+        }
+        let t1 = Instant::now();
+        let focus = self.regions.first().map(|r| [r.focus.x, r.focus.z]);
+        p.begin(focus, self.regions.iter().flat_map(|r| r.out.walkers.iter().map(move |a| [r.out.origin[0] + a.pos[0] as f64, r.out.origin[1] + a.pos[2] as f64])));
+        let mut n = 0;
+        while self.fauna_due >= CORRIDOR_STEP_PARTS && n < CORRIDOR_CATCH_UP_STEPS {
+            self.fauna_due -= CORRIDOR_STEP_PARTS;
+            p.step(FIXED_STEP_S);
+            n += 1;
+        }
+        if n == CORRIDOR_CATCH_UP_STEPS {
+            self.fauna_due = self.fauna_due.min(CORRIDOR_STEP_PARTS - 1);
+        }
+        p.write_output();
+        self.fauna_steps += n as u64;
+        let ns = t1.elapsed().as_nanos() as u64;
+        p.last_ns = ns;
+        self.last.cpu_ns += ns;
+        self.last.wall_ns += ns;
+        n as u32
+    }
+
     /// Run the fixed steps a frame of `frame_dt` seconds makes due. Returns how
-    /// many ran (the regions' and the corridor layer's).
+    /// many ran (the regions', the corridor layer's and the pigeon layer's).
     pub fn advance(&mut self, frame_dt: f64) -> u32 {
         self.accumulator += frame_dt.max(0.0);
         let mut n = 0;
@@ -276,7 +317,7 @@ impl World {
         if n == MAX_STEPS_PER_ADVANCE {
             self.accumulator = self.accumulator.min(FIXED_STEP_S);
         }
-        n + self.advance_corridors(frame_dt)
+        n + self.advance_corridors(frame_dt) + self.advance_fauna(frame_dt)
     }
 
     pub fn set_focus(&mut self, region: usize, focus: Focus) {
@@ -301,6 +342,11 @@ pub struct Frame {
     pub corridor_time: f64,
     /// The last fixed step's timing on the simulation thread.
     pub timing: StepTiming,
+    /// (`--pigeons`) the birds in range (empty without the layer).
+    pub fauna: Vec<BirdInstance>,
+    /// (`--pigeons`) the flushes of the last few seconds, each with its fauna
+    /// step: play those newer than the last one played.
+    pub fauna_events: Vec<FaunaEvent>,
 }
 
 impl Frame {
@@ -330,6 +376,12 @@ impl Frame {
             self.corridor.extend_from_slice(&c.out);
             self.corridor_time = c.time();
         }
+        self.fauna.clear();
+        self.fauna_events.clear();
+        if let Some(p) = &world.fauna {
+            self.fauna.extend_from_slice(&p.out);
+            self.fauna_events.extend_from_slice(&p.events);
+        }
     }
 }
 
@@ -338,6 +390,7 @@ struct Mailbox {
     pending_dt: f64,
     foci: Vec<Option<Focus>>,
     traffic_obstacle: Option<(Option<TrafficObstacle>, Option<TrafficObstacle>)>,
+    traffic_observations: Option<Vec<TrafficObservation>>,
     /// (`--npc-interact`) the player's actions since the last step; empty without it.
     pending_commands: Vec<SimCommand>,
     middle: Frame,
@@ -374,6 +427,7 @@ impl AsyncSim {
                 pending_dt: 0.0,
                 foci: vec![None; regions],
                 traffic_obstacle: None,
+                traffic_observations: None,
                 pending_commands: Vec::new(),
                 middle: first.clone(),
                 fresh: false,
@@ -388,7 +442,7 @@ impl AsyncSim {
                 let mut back = Frame::default();
                 let mut foci: Vec<Option<Focus>> = vec![None; regions];
                 loop {
-                    let (dt, obstacle, commands) = {
+                    let (dt, obstacle, observations, commands) = {
                         let mut m = s.mail.lock().unwrap();
                         while m.pending_dt <= 0.0 && m.pending_commands.is_empty() && !m.shutdown {
                             m = s.wake.wait(m).unwrap();
@@ -400,7 +454,12 @@ impl AsyncSim {
                         for f in m.foci.iter_mut() {
                             *f = None;
                         }
-                        (std::mem::take(&mut m.pending_dt), m.traffic_obstacle.take(), std::mem::take(&mut m.pending_commands))
+                        (
+                            std::mem::take(&mut m.pending_dt),
+                            m.traffic_obstacle.take(),
+                            m.traffic_observations.take(),
+                            std::mem::take(&mut m.pending_commands),
+                        )
                     };
                     for (i, f) in foci.iter().enumerate() {
                         if let Some(f) = f {
@@ -410,6 +469,9 @@ impl AsyncSim {
                     if let (Some((vehicle, person)), Some(region)) = (obstacle, world.regions.first_mut()) {
                         region.traffic_obstacle = vehicle;
                         region.on_foot_player = person;
+                    }
+                    if let (Some(observations), Some(region)) = (observations, world.regions.first_mut()) {
+                        region.traffic_observations = observations;
                     }
                     hook(&mut world); // agents
                     // (`--npc-interact`) the player's actions, on the first region (the local one).
@@ -461,6 +523,13 @@ impl AsyncSim {
 
     pub fn post_local(&self, frame_dt: f64, foci: &[(usize, Focus)], vehicle: Option<TrafficObstacle>, person: Option<TrafficObstacle>) {
         self.post_frame(frame_dt, foci, Some((vehicle,person)));
+    }
+
+    /// Stream live physical-chassis observations (e.g. `ContactTraffic` vehicles
+    /// and displaced parked cars) into the local region before subsequent steps.
+    pub fn set_traffic_observations(&self, observations: Vec<TrafficObservation>) {
+        let mut m = self.shared.mail.lock().unwrap();
+        m.traffic_observations = Some(observations);
     }
 
     fn post_frame(&self, frame_dt: f64, foci: &[(usize, Focus)], obstacle: Option<(Option<TrafficObstacle>,Option<TrafficObstacle>)>) {

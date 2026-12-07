@@ -255,6 +255,15 @@ pub struct PackBuilding {
     pub splits: Vec<(u32, u32, u8)>,
     /// the packed appearance (eo-kit appearance.rs, the JS `archetypeAge`).
     pub age: [f32; 4],
+    /// (`--hybrid-rooms`, RUNG_NEAR only) Contiguous Tier A glass indices packed at the end
+    /// of `[index_start .. index_start + index_count)`, drawn as `ObjectKind::Kit | BLEND_BIT`.
+    /// Opaque geometry is `[index_start .. index_start + index_count - tier_a_index_count)`.
+    pub tier_a_index_count: u32,
+    pub tier_a_min: [f32; 3],
+    pub tier_a_max: [f32; 3],
+    /// Slice `[room_start .. room_start + room_count)` inside `Pack::rooms` owned by this building.
+    pub room_start: u32,
+    pub room_count: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -265,7 +274,11 @@ pub struct Pack {
     /// Indices local to each building's first vertex.
     pub indices: Vec<u32>,
     pub buildings: Vec<PackBuilding>,
+    /// (`--hybrid-rooms`, RUNG_NEAR only) Qualified Tier A 3D interior rooms for this tile.
+    pub rooms: Vec<eo_kit::interiors::PlannedRoom>,
 }
+
+const PACK_HYBRID_MAGIC: &[u8; 4] = b"HR02";
 
 impl Pack {
     pub fn bytes(&self) -> usize {
@@ -276,8 +289,11 @@ impl Pack {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(self.bytes() + self.buildings.len() * 64 + 64);
+        let has_hybrid = !self.rooms.is_empty() || self.buildings.iter().any(|pb| pb.tier_a_index_count > 0);
+        let extra = if has_hybrid { 8 + self.buildings.len() * 28 + self.rooms.len() * 88 } else { 0 };
+        let mut b = Vec::with_capacity(self.bytes() + self.buildings.len() * 64 + extra + 64);
         let u32le = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
+        let f32le = |b: &mut Vec<u8>, v: f32| b.extend_from_slice(&v.to_le_bytes());
         b.extend_from_slice(CACHE_MAGIC);
         u32le(&mut b, CACHE_VERSION);
         u32le(&mut b, self.tile);
@@ -292,13 +308,45 @@ impl Pack {
                 u32le(&mut b, v);
             }
             for v in pb.min.iter().chain(&pb.max).chain(&pb.age) {
-                b.extend_from_slice(&v.to_le_bytes());
+                f32le(&mut b, *v);
             }
             u32le(&mut b, pb.splits.len() as u32);
             for (s, c, m) in &pb.splits {
                 u32le(&mut b, *s);
                 u32le(&mut b, *c);
                 u32le(&mut b, *m as u32);
+            }
+        }
+        // Only append the optional hybrid-rooms section when populated so default v3
+        // `.eokt` packs remain byte-identical to before.
+        if has_hybrid {
+            b.extend_from_slice(PACK_HYBRID_MAGIC);
+            for pb in &self.buildings {
+                u32le(&mut b, pb.tier_a_index_count);
+                u32le(&mut b, pb.room_start);
+                u32le(&mut b, pb.room_count);
+                for v in pb.tier_a_min.iter().chain(&pb.tier_a_max) {
+                    f32le(&mut b, *v);
+                }
+            }
+            u32le(&mut b, self.rooms.len() as u32);
+            for r in &self.rooms {
+                for v in r.origin.iter().chain(&r.right).chain(&r.into).chain(&r.up) {
+                    f32le(&mut b, *v);
+                }
+                for v in [r.rw, r.rh, r.d_safe, r.kelvin] {
+                    f32le(&mut b, v);
+                }
+                for v in r.wall_rgb.iter().chain(&r.floor_rgb) {
+                    f32le(&mut b, *v);
+                }
+                u32le(&mut b, r.seed);
+                let packed_meta = (r.archetype as u32)
+                    | ((r.tier_b_room as u32) << 8)
+                    | ((u32::from(r.flip_x)) << 16)
+                    | ((r.storey as u32) << 20)
+                    | ((r.kind as u32) << 24);
+                u32le(&mut b, packed_meta);
             }
         }
         let digest = Sha256::digest(&b);
@@ -342,6 +390,7 @@ impl Pack {
             *at += 4;
             Ok(u32::from_le_bytes(s.try_into().unwrap()))
         };
+        let rdf = |at: &mut usize| -> Result<f32, String> { Ok(f32::from_bits(rd(at)?)) };
         let mut buildings = Vec::with_capacity(nb);
         for _ in 0..nb {
             let mut pb = PackBuilding {
@@ -353,7 +402,7 @@ impl Pack {
                 ..Default::default()
             };
             for k in 0..10 {
-                let v = f32::from_bits(rd(&mut at)?);
+                let v = rdf(&mut at)?;
                 if k < 3 {
                     pb.min[k] = v;
                 } else if k < 6 {
@@ -368,10 +417,62 @@ impl Pack {
             }
             buildings.push(pb);
         }
+        let mut rooms = Vec::new();
+        if at < body.len() {
+            if body.get(at..at + 4) != Some(PACK_HYBRID_MAGIC.as_slice()) {
+                return Err("trailing bytes".into());
+            }
+            at += 4;
+            for pb in &mut buildings {
+                pb.tier_a_index_count = rd(&mut at)?;
+                pb.room_start = rd(&mut at)?;
+                pb.room_count = rd(&mut at)?;
+                for k in 0..3 {
+                    pb.tier_a_min[k] = rdf(&mut at)?;
+                }
+                for k in 0..3 {
+                    pb.tier_a_max[k] = rdf(&mut at)?;
+                }
+            }
+            let nr = rd(&mut at)? as usize;
+            rooms.reserve(nr);
+            for _ in 0..nr {
+                let origin = [rdf(&mut at)?, rdf(&mut at)?, rdf(&mut at)?];
+                let right = [rdf(&mut at)?, rdf(&mut at)?, rdf(&mut at)?];
+                let into = [rdf(&mut at)?, rdf(&mut at)?, rdf(&mut at)?];
+                let up = [rdf(&mut at)?, rdf(&mut at)?, rdf(&mut at)?];
+                let rw = rdf(&mut at)?;
+                let rh = rdf(&mut at)?;
+                let d_safe = rdf(&mut at)?;
+                let kelvin = rdf(&mut at)?;
+                let wall_rgb = [rdf(&mut at)?, rdf(&mut at)?, rdf(&mut at)?];
+                let floor_rgb = [rdf(&mut at)?, rdf(&mut at)?, rdf(&mut at)?];
+                let seed = rd(&mut at)?;
+                let meta = rd(&mut at)?;
+                rooms.push(eo_kit::interiors::PlannedRoom {
+                    origin,
+                    right,
+                    into,
+                    up,
+                    rw,
+                    rh,
+                    d_safe,
+                    archetype: (meta & 0xff) as u8,
+                    tier_b_room: ((meta >> 8) & 0xff) as u8,
+                    seed,
+                    flip_x: ((meta >> 16) & 1) != 0,
+                    kelvin,
+                    wall_rgb,
+                    floor_rgb,
+                    storey: ((meta >> 20) & 0x0f) as u8,
+                    kind: ((meta >> 24) & 0xff) as u8,
+                });
+            }
+        }
         if at != body.len() {
             return Err("trailing bytes".into());
         }
-        Ok(Pack { tile, rung, vertices, indices, buildings })
+        Ok(Pack { tile, rung, vertices, indices, buildings, rooms })
     }
 }
 
@@ -395,7 +496,11 @@ pub fn kit_floor(kc: &KitCity, streets: &eo_street::StreetWorld, b: u32) -> (eo_
             if front.source != "street" && front.source != "service" {
                 return None;
             }
-            frame.edges.iter().find(|e| e.index == front.index).map(|e| eo_street::grounding::FrontEdge {
+            // (`--row-front-floor`) the frame's own front: a stucco row's frame is rebuilt by
+            // `row_house_front` with an edge numbering of its own, where the chooser's index
+            // (`front.index`, the source outline's) names a side or rear wall, or no edge.
+            let fi = eo_kit::pipeline::front_edge_index(&frame, &front);
+            frame.edges.iter().find(|e| e.index == fi).map(|e| eo_street::grounding::FrontEdge {
                 start: [e.start.x, e.start.z],
                 u: [e.u.x, e.u.z],
                 n: [e.n.x, e.n.z],
@@ -405,6 +510,253 @@ pub fn kit_floor(kc: &KitCity, streets: &eo_street::StreetWorld, b: u32) -> (eo_
     let floor = streets.street_front_floor(&ring, front.as_ref());
     let foundation = streets.foundation(&ring, floor.y, streets.o.archetype_foundation_skirt_m);
     (floor, foundation, front)
+}
+
+/// The smallest slab drawn (m²).
+const SLAB_MIN_AREA_M2: f64 = 0.1;
+/// How far the slab's top lies under the floor (m): under the street's paving,
+/// which with `--front-walk-floor` runs on into the outline at the floor's
+/// level and draws its visible part in the walk's own concrete; the slab shows
+/// only where the paving does not reach (deeper inside the house).
+const SLAB_BELOW_FLOOR_M: f64 = 0.03;
+
+/// (`--front-walk-floor`) A kit building's foundation slab: its whole outline,
+/// floored at the floor. The street pass paves up to the outline and no further,
+/// and the walls the kit draws stand inside it where it straightens a stepped or
+/// notched outline (a bay or garage projecting past the archetype front edge, a
+/// notch in a back wall) or cuts a recess (an entry, a stair porch, a garage):
+/// without the slab those strips stood over the lowered ground inside the
+/// outline (dark pits at a wall's foot). Inside closed walls it is hidden. The
+/// outline without its closing point, or None for a sliver.
+pub fn footprint_slab(ring: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
+    let r = eo_street::grounding::open_ring(ring);
+    let area = (0..r.len()).map(|k| {
+        let (a, b) = (r[k], r[(k + 1) % r.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    });
+    (r.len() >= 3 && area.sum::<f64>().abs() / 2.0 >= SLAB_MIN_AREA_M2).then_some(r)
+}
+
+/// A flat polygon at `y` as triangles facing both ways (a foundation slab), its
+/// normal straight up (a kit vertex's packed normal: 0 does not decode to up,
+/// and the paving drew black).
+fn apron_triangles(poly: &[[f64; 2]], y: f32, color: u32, verts: &mut Vec<Vertex>, idx: &mut Vec<u32>) {
+    let mut tri: Vec<u32> = vec![];
+    earcut::Earcut::<f64>::new().earcut(poly.iter().copied(), &[] as &[u32], &mut tri);
+    let o = verts.len() as u32;
+    let up = eo_assets::glb::pack_normal(Vec3::Y);
+    for p in poly {
+        verts.push(Vertex { pos: [p[0] as f32, y, p[1] as f32], normal: up, color });
+    }
+    for t in tri.chunks_exact(3) {
+        idx.extend_from_slice(&[o + t[0], o + t[1], o + t[2], o + t[0], o + t[2], o + t[1]]);
+    }
+}
+
+/// How far out of a garage portal the street's paving is looked for (a sidewalk's width and
+/// the frontage the ground plan's scale can leave between it and a facade), and the step.
+const DRIVEWAY_REACH_M: f64 = 6.0;
+const DRIVEWAY_STEP_M: f64 = 0.1;
+
+/// A kit building planned as its tiles draw it: `pipeline::plan_building` at `base_y`, and a
+/// garage (`--garage-structures`, archetype `parking-structure`) fitted to its streets (eo-kit
+/// `parking_structure`): at three stations across each portal, the street's paving where it
+/// begins out of the facade; the ground deck's floor and the deck each portal opens on that
+/// let the most portals in (`choose_decks`: a hill garage's upper streets meet upper decks;
+/// the floor moves a storey at most); the open bays walled up to the ground where a hill
+/// rises against the garage (the ground outside each bay, `walls_bay`); then the plan again
+/// with that site (`garages::with_site`) and its aprons and driveways (`add_aprons`, the ground
+/// deck's on fill to the foundation). The floor drawn is the plan's `base_y`. The drawn mesh,
+/// the decks' collision and the cars parked on them all plan here.
+pub fn plan_kit_building(kc: &KitCity, streets: Option<&eo_street::StreetWorld>, b: u32, base_y: f64) -> Option<eo_kit::pipeline::Planned> {
+    use eo_kit::archetypes::parking_structure as ps;
+    let rec = kc.records.get(b as usize)?;
+    let mut planned = eo_kit::pipeline::plan_building(rec, &kc.world, b, base_y)?;
+    let (Some(sw), Some(reg)) = (streets.filter(|_| planned.classified.archetype == eo_kit::classify::PARKING_STRUCTURE), eo_kit::garages::registry()) else {
+        return Some(planned);
+    };
+    let edge = |i: usize| planned.frame.edges.iter().find(|e| e.index == i);
+    let portals = ps::portals(&planned.plan);
+    let mut levels: Vec<ps::PortalLevel> = portals
+        .iter()
+        .filter_map(|p| {
+            let e = edge(p.edge)?;
+            // out from the facade to where the street's paving begins (`DRIVEWAY_REACH_M` at
+            // most; the drawn surface `walk_probe_m` out where none is found)
+            let stations: Vec<(f64, f64)> = [0.25, 0.5, 0.75]
+                .iter()
+                .map(|t| {
+                    let s = p.s0 + (p.s1 - p.s0) * t;
+                    let mut d = DRIVEWAY_STEP_M;
+                    while d <= DRIVEWAY_REACH_M {
+                        let (x, z) = e.basis.at(s, d);
+                        if let Some(y) = sw.paved_at(x, z) {
+                            return (d - DRIVEWAY_STEP_M, y);
+                        }
+                        d += DRIVEWAY_STEP_M;
+                    }
+                    let (x, z) = e.basis.at(s, sw.o.walk_probe_m);
+                    (0.0, sw.surface_at(x, z, Some(e.basis.n)))
+                })
+                .collect();
+            let reach = stations.iter().map(|q| q.0).fold(0.0, f64::max);
+            let outside_y = stations.iter().map(|q| q.1).sum::<f64>() / stations.len() as f64;
+            Some(ps::PortalLevel { edge: p.edge, s0: p.s0, s1: p.s1, outside_y, reach, deck: 0 })
+        })
+        .collect();
+    let choice = ps::choose_decks(&planned.plan, &planned.frame, &levels, reg.portal_clearance, reg.floor_to_floor);
+    let floor0 = planned.plan.storeys.first().map(|s| s.y0).unwrap_or(0.0);
+    let mut site = eo_kit::garages::Site::default();
+    for ((lv, p), d) in levels.iter_mut().zip(&portals).zip(&choice.decks) {
+        lv.deck = d.unwrap_or(0);
+        if lv.deck > 0 {
+            site.portal_decks.insert((p.edge, p.bay), (lv.deck, ps::throat_sill(&planned.plan, lv.outside_y, choice.base_y, lv.deck)));
+        }
+    }
+    // the ground outside each bay, over the ground deck's floor (the highest of three stations)
+    for er in &planned.plan.edges {
+        let Some(e) = edge(er.index) else { continue };
+        for bay in &er.bays {
+            let g = [0.1, 0.5, 0.9]
+                .iter()
+                .map(|t| {
+                    let (x, z) = e.basis.at(bay.s0 + (bay.s1 - bay.s0) * t, sw.o.walk_probe_m);
+                    sw.surface_at(x, z, Some(e.basis.n))
+                })
+                .fold(f64::MIN, f64::max)
+                - (choice.base_y + floor0);
+            if ps::walls_bay(g) {
+                site.bay_grade.insert((er.index, bay.index), g);
+            }
+        }
+    }
+    if !site.is_empty() || (choice.base_y - base_y).abs() > 1e-9 {
+        planned = eo_kit::garages::with_site(&rec.key, site, || eo_kit::pipeline::plan_building(rec, &kc.world, b, choice.base_y))?;
+    }
+    // the ground deck and its aprons on fill down to the foundation's bottom
+    let fill = kit_floor(kc, sw, b).1.bottom_y;
+    ps::add_aprons(&mut planned.plan, &planned.frame, &levels, Some(fill));
+    // (`--garage-deck-finish`) the stalls' lines on every deck
+    crate::garage_stalls::place_pillars(&mut planned, rec); // (`--garage-pillars`) the columns where the stalls put them
+    crate::garage_ceiling::build(&mut planned, rec); // (`--garage-ceiling`) the beams over them, the services, the conduit
+    crate::garage_stalls::letter_signs(&mut planned); // (`--garage-cores`) the lift lobbies' signs' words
+    crate::garage_stalls::paint(&mut planned, rec, sw.o.marking_lift);
+    Some(planned)
+}
+
+/// A footprint (a simple polygon) as convex pieces of at most four corners: its triangulation,
+/// each triangle joined with a neighbour across a shared side where the quad is convex (a
+/// triangle repeats its last corner).
+pub fn convex_pieces(ring: &[[f64; 2]]) -> Vec<[[f64; 2]; 4]> {
+    let mut ear = earcut::Earcut::<f64>::new();
+    let mut idx: Vec<u32> = vec![];
+    ear.earcut(ring.iter().copied(), &[] as &[u32], &mut idx);
+    let tris: Vec<[usize; 3]> = idx.chunks_exact(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
+    let convex = |q: [[f64; 2]; 4]| {
+        let turn = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        let t: Vec<f64> = (0..4).map(|i| turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4])).collect();
+        t.iter().all(|v| *v > 1e-9) || t.iter().all(|v| *v < -1e-9)
+    };
+    let mut used = vec![false; tris.len()];
+    let mut out = vec![];
+    for i in 0..tris.len() {
+        if used[i] {
+            continue;
+        }
+        used[i] = true;
+        let t = tris[i];
+        let mut piece = None;
+        'join: for j in (i + 1)..tris.len() {
+            if used[j] {
+                continue;
+            }
+            for k in 0..3 {
+                // t's side (a, b) shared with j, and the corners opposite it
+                let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                let u = tris[j];
+                if u.contains(&a) && u.contains(&b) {
+                    let d = *u.iter().find(|&&v| v != a && v != b).unwrap();
+                    let q = [ring[c], ring[a], ring[d], ring[b]];
+                    if convex(q) {
+                        used[j] = true;
+                        piece = Some(q);
+                        break 'join;
+                    }
+                }
+            }
+        }
+        out.push(piece.unwrap_or([ring[t[0]], ring[t[1]], ring[t[2]], ring[t[2]]]));
+    }
+    out
+}
+
+/// The parking garages' excavations (`--garage-structures`): a garage the kit draws as a
+/// parking structure stands on its own ground deck and walls, so the terrain inside its
+/// footprint is cut out exactly, as a tunnel portal's canopy is (eo-structures `TerrainCut`,
+/// `canopy`: the renderer's terrain and the collision heightfield leave out what is inside and
+/// keep the ground outside up to the footprint's edge), and a hillside stands against its
+/// walled bays. Each footprint is cut as its convex pieces (`convex_pieces`). A cut's floor (a
+/// query's fallback inside the hole) is a storey under the lowest drawn ground round the
+/// footprint, as low as the garage's ground deck can stand. `skip(key)`: the records the kit
+/// does not draw (authored, claimed, excluded). None without the rule, or with
+/// `--no-garage-excavation`.
+pub fn garage_terrain_cuts(city: &eo_data::City, sw: &eo_street::StreetWorld, skip: &dyn Fn(&str) -> bool) -> Vec<eo_structures::TerrainCut> {
+    let Some(reg) = eo_kit::garages::registry().filter(|_| eo_kit::garages::enabled() && GARAGE_EXCAVATION.load(Ordering::Relaxed)) else { return vec![] };
+    let mut out = vec![];
+    for b in &city.buildings {
+        let key = b.id.trim_start_matches("sf-building-");
+        if !reg.garages.contains_key(key) || skip(key) {
+            continue;
+        }
+        let mut ring: Vec<[f64; 2]> = b.points.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+        if ring.len() > 1 && ring.first() == ring.last() {
+            ring.pop();
+        }
+        if ring.len() < 3 {
+            continue;
+        }
+        let floor = sw.street_front_floor(&ring, None).y - reg.floor_to_floor;
+        for (i, q) in convex_pieces(&ring).into_iter().enumerate() {
+            let min = [0, 1].map(|k| q.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
+            let max = [0, 1].map(|k| q.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
+            out.push(eo_structures::TerrainCut { chain: GARAGE_CUT_CHAIN, s0: i as f64, s1: i as f64, ring: q.to_vec(), floor, min, max, canopy: true, buried_roof: None });
+        }
+    }
+    out
+}
+
+static GARAGE_EXCAVATION: AtomicBool = AtomicBool::new(true);
+
+/// (`--no-garage-excavation`) Leave the terrain inside the garages' footprints (as before the
+/// excavation): `garage_terrain_cuts` gives none.
+pub fn set_garage_excavation(on: bool) {
+    GARAGE_EXCAVATION.store(on, Ordering::Relaxed);
+}
+
+/// The chain the garages' cuts name: none of the structures' (a tunnel's open cut only joins the
+/// canopies of its own chain).
+pub const GARAGE_CUT_CHAIN: u32 = u32::MAX;
+
+/// The spans of a garage's facade where its foundation skirt stops under an apron that runs
+/// down to a street below the ground deck: (facade points at the portal's ends, the skirt's top
+/// there: the apron's underside at the facade, so its mouth shows). None for every other building.
+pub fn apron_skirt_cuts(planned: &eo_kit::pipeline::Planned) -> Vec<([f32; 2], [f32; 2], f32)> {
+    let Some(aprons) = planned.plan.extra.get("archetype").and_then(|a| a.get("aprons")).and_then(|v| v.as_array()) else { return vec![] };
+    aprons
+        .iter()
+        .filter_map(|ap| {
+            let edge = ap.get("edge")?.as_u64()? as usize;
+            let (s0, s1) = (ap.get("s")?.get(0)?.as_f64()?, ap.get("s")?.get(1)?.as_f64()?);
+            let (out, deck, under) = (ap.get("outsideY")?.as_f64()?, ap.get("deckY")?.as_f64()?, ap.get("underY")?.as_f64()?);
+            // (the ground deck's: an upper deck's apron stands over the skirt)
+            if out >= deck || ap.get("deck").and_then(|d| d.as_u64()).unwrap_or(0) != 0 {
+                return None;
+            }
+            let e = planned.frame.edges.iter().find(|e| e.index == edge)?;
+            let (a, b) = (e.basis.at(s0, 0.0), e.basis.at(s1, 0.0));
+            Some(([a.0 as f32, a.1 as f32], [b.0 as f32, b.1 as f32], under as f32))
+        })
+        .collect()
 }
 
 /// a cheap estimate of a kit building's street-front floor for its
@@ -784,6 +1136,78 @@ pub struct CookStats {
     pub unknown_materials: BTreeMap<String, usize>,
 }
 
+/// Extend solid concrete/stone retaining plinths down to the drawn hillside
+/// sidewalk under any outward-projecting ground-level stoop (`stoop`,
+/// `stoop-step`, `entry-step`) whose underside hovers over a sloped street.
+fn append_stoop_plinths(
+    plan: &eo_kit::elevation::Plan,
+    sw: &eo_street::StreetWorld,
+    base_y: f64,
+    foundation_bottom: f64,
+    color: u32,
+    verts: &mut Vec<Vertex>,
+    idx: &mut Vec<u32>,
+) {
+    let embed = sw.o.foundation_embed_m.max(0.12);
+    for part in plan.parts.iter().chain(plan.stoop_parts.iter()) {
+        let is_stoop = part.kind == "stoop"
+            || part.kind == "stoop-step"
+            || (part.kind == "canopy"
+                && part.meta.get("part").and_then(|v| v.as_str()) == Some("entry-step"));
+        if !is_stoop || !(part.s1 > part.s0 + 1e-3) {
+            continue;
+        }
+        let (w0, w1, y0) = match &part.shape {
+            eo_kit::elevation::Shape::Box => (part.w0, part.w1, part.y0),
+            eo_kit::elevation::Shape::Profile(pts) if !pts.is_empty() => {
+                let mut w_lo = f64::INFINITY;
+                let mut w_hi = f64::NEG_INFINITY;
+                let mut y_lo = f64::INFINITY;
+                for p in pts {
+                    w_lo = w_lo.min(p[0]);
+                    w_hi = w_hi.max(p[0]);
+                    y_lo = y_lo.min(p[1]);
+                }
+                (w_lo, w_hi, y_lo)
+            }
+            _ => continue,
+        };
+        if !(w1 > 0.05 && y0 <= base_y + 0.08) {
+            continue;
+        }
+        let w_in = w0.max(-0.04).min(0.0);
+        let b = &part.basis;
+        let corners = [
+            b.at(part.s0, w_in),
+            b.at(part.s1, w_in),
+            b.at(part.s1, w1),
+            b.at(part.s0, w1),
+        ];
+        let mid_front = b.at(0.5 * (part.s0 + part.s1), w1);
+        let mut lo_ground = f64::INFINITY;
+        for (x, z) in corners.into_iter().chain(std::iter::once(mid_front)) {
+            lo_ground = lo_ground.min(sw.surface_at(x, z, Some(b.n)));
+        }
+        if !lo_ground.is_finite() || y0 <= lo_ground + 0.02 {
+            continue;
+        }
+        let mut ring: [[f32; 2]; 4] = corners.map(|(x, z)| [x as f32, z as f32]);
+        // `skirt_quads` emits outward normals for rings with negative x-z shoelace area.
+        let mut area2 = 0.0f64;
+        for k in 0..4 {
+            let a = corners[k];
+            let c = corners[(k + 1) % 4];
+            area2 += a.0 * c.1 - c.0 * a.1;
+        }
+        if area2 > 0.0 {
+            ring.reverse();
+        }
+        let top = (y0 + 0.02) as f32;
+        let bot = (lo_ground - embed).min(foundation_bottom) as f32;
+        crate::scene::skirt_quads(&ring, top, bot, color, verts, idx);
+    }
+}
+
 /// Cook one tile: plan every kit building, mesh rungs 0 and 2.
 pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
     let set = &ctx.set;
@@ -795,29 +1219,52 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
     let skirt_pal = *set.palette_index.get("concrete-precast").unwrap_or(&fallback);
     for &b in &t.buildings {
         let i = b as usize;
-        let (base_y, skirt) = match &set.streets {
+        let (base_y, skirt, apron) = match &set.streets {
             Some(sw) => {
                 let (floor, f, _) = kit_floor(kc, sw, b);
-                (floor.y, Some(f.bottom_y))
+                // (`--front-walk-floor`) the foundation slab: the outline floored at the floor
+                let apron = if eo_street::grounding::front_walk_floor() {
+                    let ring: Vec<[f64; 2]> = kc.records[i].polygon.iter().map(|p| [p.x, p.z]).collect();
+                    // (`--ground-level`) the street's paving stops at the outline: the slab floors the
+                    // recesses at the floor (a centimetre under the paving tucked under it)
+                    let below = if crate::ground_level::on() { crate::ground_level::SLAB_BELOW_FLOOR_M } else { SLAB_BELOW_FLOOR_M };
+                    footprint_slab(&ring).map(|p| (p, (floor.y - below) as f32))
+                } else {
+                    None
+                };
+                (floor.y, Some(f.bottom_y), apron)
             }
-            None => (set.base_y[i] as f64, None),
+            None => (set.base_y[i] as f64, None, None),
         };
-        let planned = eo_kit::pipeline::plan_building(&kc.records[i], &kc.world, b, base_y);
+        let planned = plan_kit_building(kc, set.streets.as_deref(), b, base_y);
         let Some(planned) = planned else {
             st.unplanned += 1;
             continue;
         };
+        // (a garage's decks may stand over the street-front floor: `plan_kit_building`)
+        let base_y = if planned.plan.base_y.is_nan() { base_y } else { planned.plan.base_y };
         st.buildings += 1;
+        // (`--front-yards`) the front yard's driveways, paths, beds and lawn (none without it)
+        let yard = set.streets.as_ref().and_then(|sw| crate::front_yard::plan(&planned, sw, b));
         // the building's appearance, packed as the JS tile stream packs it.
         let age = eo_kit::appearance::planned_appearance(&kc.records[i], &planned, base_y);
         let ft = FACADE_TEST.load(Ordering::Relaxed);
         let wd = crate::facade::window_depth_from_args();
+        let g = set.building_group[i];
+        // Never plan or emit Tier A rooms for landmark-claimed buildings (skyline towers,
+        // 21 Beaver St., Bay Market, etc. marked `GROUP_KIND_CLAIMED`): `cull.wgsl` never
+        // draws their kit mesh, so emitting kit rooms would float boxes through the landmark.
+        let is_claimed = g != NO_GROUP
+            && set.groups.get((g - set.group_base) as usize).is_some_and(|gr| gr.kind == GROUP_KIND_CLAIMED);
+        let hybrid = crate::hybrid_rooms::enabled() && !is_claimed;
         let mut planned = planned;
         for (k, rung) in [if ft != 0 { 3u32 } else { 0 }, 2].into_iter().enumerate() {
             // (`--window-depth`) the near rung's ribbons behind piers and floor bands drawn as the openings they leave
             let split = if wd && rung == 0 { split_ribbons(&planned.plan) } else { None };
             let whole = split.map(|p| std::mem::replace(&mut planned.plan, p));
             let mesh = eo_kit::pipeline::build_rung(&planned, rung);
+            // (`--hybrid-rooms`, RUNG_NEAR only) Plan Tier A 3D interior rooms & glass opening rects.
+            let interior_plan = (hybrid && k == 0).then(|| eo_kit::interiors::plan_building_rooms(&planned));
             // (`--facade-weather`) the wall pieces under the windows (none without it: the packs as before).
             let weather = (crate::facade::weather_from_args() && (rung == 0 || rung == 2)).then(|| weather_marks(&planned, rung, &mesh));
             // (`--window-depth`) what stands in front of the glass round its openings
@@ -831,9 +1278,15 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             let index_start = pack.indices.len() as u32;
             let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
             let mut splits = vec![];
+            let tier_a_openings: &[eo_kit::interiors::TierAOpeningRect] = interior_plan.as_ref().map(|p| p.openings.as_slice()).unwrap_or(&[]);
+            let mut matched_rooms = vec![false; interior_plan.as_ref().map_or(0, |p| p.rooms.len())];
+            let mut tier_a_indices: Vec<u32> = Vec::new();
+            let (mut ta_mn, mut ta_mx) = ([f32::MAX; 3], [f32::MIN; 3]);
             for (gi, (name, tint, sink)) in mesh.groups.iter().enumerate() {
-                // a lit sign face's glow code (eo-kit clutter.rs; none without `--facade-clutter`).
-                let glow = mesh.glow.get(gi).copied().unwrap_or(0) as u32;
+                // a lit sign face's glow code (eo-kit clutter.rs; none without `--facade-clutter`);
+                // (`--garage-lights`) a garage luminaire's lens: its own code (garage_lights.rs)
+                let lens = planned.classified.archetype == eo_kit::classify::PARKING_STRUCTURE && eo_kit::pipeline::base_material_name(name) == "lamp-lens";
+                let glow = if lens { crate::garage_lights::GLOW_CODE as u32 } else { mesh.glow.get(gi).copied().unwrap_or(0) as u32 };
                 // (stage S1) a lettered sign's vertex bytes (rgb, the normal's y and w; draw.wgsl `sgn_decode`).
                 let letters = mesh.letters.get(gi).filter(|l| !l.is_empty() && l.len() == sink.positions.len());
                 let base = eo_kit::pipeline::base_material_name(name);
@@ -844,7 +1297,8 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                         fallback
                     }
                 };
-                let rgb = tint.unwrap_or(0xffffff);
+                // (a material painted after its `@`: the garages' marks, columns and bays)
+                let rgb = tint.or_else(|| eo_kit::pipeline::material_tint(name)).unwrap_or(0xffffff);
                 let color = ((rgb >> 16) & 255) | (((rgb >> 8) & 255) << 8) | ((rgb & 255) << 16) | ((pal as u32) << 24);
                 let first_vertex = pack.vertices.len() as u32 - vertex_start;
                 let split_start = pack.indices.len() as u32;
@@ -891,20 +1345,78 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                         ft_top = Some(ft_top.map_or(t, |a| a.max(t)));
                     }
                 }
-                pack.indices.extend(sink.indices.iter().map(|ix| ix + first_vertex));
+                let is_tier_a_glass = !tier_a_openings.is_empty() && (crate::rooms::kit_glass_room(base) != 0 || base.starts_with("glass-"));
+                if !is_tier_a_glass {
+                    pack.indices.extend(sink.indices.iter().map(|ix| ix + first_vertex));
+                } else {
+                    for tri in sink.indices.chunks_exact(3) {
+                        let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+                        let (p0, p1, p2) = (sink.positions[i0], sink.positions[i1], sink.positions[i2]);
+                        let center = [
+                            (p0[0] + p1[0] + p2[0]) / 3.0,
+                            (p0[1] + p1[1] + p2[1]) / 3.0,
+                            (p0[2] + p1[2] + p2[2]) / 3.0,
+                        ];
+                        let (n0, n1, n2) = (sink.normals[i0], sink.normals[i1], sink.normals[i2]);
+                        let mut avg_n = [n0[0] + n1[0] + n2[0], n0[1] + n1[1] + n2[1], n0[2] + n1[2] + n2[2]];
+                        let nlen = (avg_n[0] * avg_n[0] + avg_n[1] * avg_n[1] + avg_n[2] * avg_n[2]).sqrt();
+                        if nlen > 1e-5 {
+                            avg_n = [avg_n[0] / nlen, avg_n[1] / nlen, avg_n[2] / nlen];
+                        } else {
+                            avg_n = n0;
+                        }
+                        if let Some(op) = tier_a_openings.iter().find(|op| op.contains_point(center, avg_n)) {
+                            // Keep only the outward-facing glass quad (+op.n) in `tier_a_glass_obj`
+                            // and omit the redundant inward back-face (-op.n) of the 2 cm glass box
+                            // so `opaque_pipeline`/`look_shadow` (`cull_mode: None`) let real sun
+                            // shadows stream in and `blend_pipeline` never double-blends or double-RT-traces.
+                            if op.is_outward(avg_n) {
+                                if let Some(slot) = matched_rooms.get_mut(op.room_index as usize) {
+                                    *slot = true;
+                                }
+                                tier_a_indices.extend_from_slice(&[
+                                    tri[0] + first_vertex,
+                                    tri[1] + first_vertex,
+                                    tri[2] + first_vertex,
+                                ]);
+                                for p in [p0, p1, p2] {
+                                    for a in 0..3 {
+                                        let v = p[a] as f32;
+                                        ta_mn[a] = ta_mn[a].min(v);
+                                        ta_mx[a] = ta_mx[a].max(v);
+                                    }
+                                }
+                            }
+                        } else {
+                            pack.indices.extend_from_slice(&[
+                                tri[0] + first_vertex,
+                                tri[1] + first_vertex,
+                                tri[2] + first_vertex,
+                            ]);
+                        }
+                    }
+                }
                 let count = pack.indices.len() as u32 - split_start;
                 if count > 0 {
                     splits.push((split_start, count, pal));
                 }
             }
             // The foundation skirt: the outline walled from the floor down to
-            // below the lowest ground round it (planBuildingFoundation).
+            // below the lowest ground round it (planBuildingFoundation), plus
+            // solid retaining plinths under outward-projecting stoops on sloped
+            // hillsides so steps never hover over downhill sidewalks.
             if let Some(bottom) = skirt {
                 let ring: Vec<[f32; 2]> = kc.records[i].polygon.iter().map(|p| [p.x as f32, p.z as f32]).collect();
                 let color = 0xd8d8d8 | ((skirt_pal as u32) << 24);
                 let mut sv = vec![];
                 let mut si = vec![];
-                crate::scene::skirt_quads(&ring, base_y as f32, bottom as f32, color, &mut sv, &mut si);
+                // (a garage's aprons down to a street below its deck: the skirt stops at the street there)
+                crate::scene::skirt_quads_cut(&ring, base_y as f32, bottom as f32, &apron_skirt_cuts(&planned), color, &mut sv, &mut si);
+                if eo_street::grounding::hillside_grounding_enabled()
+                    && let Some(sw) = &set.streets
+                {
+                    append_stoop_plinths(&planned.plan, sw, base_y, bottom, color, &mut sv, &mut si);
+                }
                 if !si.is_empty() {
                     let first_vertex = pack.vertices.len() as u32 - vertex_start;
                     let split_start = pack.indices.len() as u32;
@@ -919,6 +1431,48 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                     splits.push((split_start, pack.indices.len() as u32 - split_start, skirt_pal));
                 }
             }
+            // (`--front-walk-floor`) the foundation slab at the floor, as the skirt's concrete
+            // (none without it: the packs as before).
+            if let Some((poly, y)) = &apron {
+                // (`--ground-level`) in smooth cast stone, not the skirt's board-formed concrete
+                let skirt_pal = if crate::ground_level::on() { *set.palette_index.get("cast-stone").unwrap_or(&skirt_pal) } else { skirt_pal };
+                let color = 0xffffff | ((skirt_pal as u32) << 24);
+                let (mut av, mut ai) = (vec![], vec![]);
+                apron_triangles(poly, *y, color, &mut av, &mut ai);
+                if !ai.is_empty() {
+                    let first_vertex = pack.vertices.len() as u32 - vertex_start;
+                    let split_start = pack.indices.len() as u32;
+                    for v in &av {
+                        for a in 0..3 {
+                            mn[a] = mn[a].min(v.pos[a]);
+                            mx[a] = mx[a].max(v.pos[a]);
+                        }
+                    }
+                    pack.vertices.extend(av);
+                    pack.indices.extend(ai.iter().map(|ix| ix + first_vertex));
+                    splits.push((split_start, pack.indices.len() as u32 - split_start, skirt_pal));
+                }
+            }
+            // (`--front-yards`) the front yard's dressing, on the near rung (the packs as before without it)
+            if let Some(y) = yard.as_ref().filter(|_| k == 0) {
+                crate::front_yard::emit(y, &set.palette_index, vertex_start, &mut pack.vertices, &mut pack.indices, &mut splits, &mut mn, &mut mx);
+            }
+            // Pack Tier A glass indices contiguously at the tail of this building's index slice so
+            // `rt_pending` keeps the building's full index range solid for opposing-window RT reflections.
+            // Only emit a `PlannedRoom` when outward Tier A glass triangles were actually cut for THAT room.
+            let tier_a_index_count = tier_a_indices.len() as u32;
+            let room_start = pack.rooms.len() as u32;
+            if tier_a_index_count > 0 {
+                pack.indices.extend_from_slice(&tier_a_indices);
+                if let Some(plan) = interior_plan {
+                    for (ri, room) in plan.rooms.into_iter().enumerate() {
+                        if matched_rooms.get(ri).copied().unwrap_or(false) {
+                            pack.rooms.push(room);
+                        }
+                    }
+                }
+            }
+            let room_count = pack.rooms.len() as u32 - room_start;
             let index_count = pack.indices.len() as u32 - index_start;
             if index_count == 0 {
                 continue;
@@ -937,6 +1491,11 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                 max: mx,
                 splits,
                 age,
+                tier_a_index_count,
+                tier_a_min: if tier_a_index_count > 0 { ta_mn } else { [0.0; 3] },
+                tier_a_max: if tier_a_index_count > 0 { ta_mx } else { [0.0; 3] },
+                room_start,
+                room_count,
             });
         }
     }
@@ -971,9 +1530,17 @@ pub fn inputs_key_with(repo_root: &Path, palette: &[String], streets: bool, stre
         // Slice 4: floors and skirts stand on the street surface.
         h.update(eo_street::STREET_PORT_VERSION.as_bytes());
         h.update(eo_street::STREET_SOURCE_HASH.as_bytes());
+        // (`--front-walk-floor`) floors raised to the walk and foundation slabs (off: the key is unchanged)
+        let walk = eo_street::grounding::cache_tag();
+        if !walk.is_empty() {
+            h.update(walk.as_bytes());
+        }
         if !street_tag.is_empty() {
             h.update(street_tag.as_bytes()); // the structures' joins (none: the key is unchanged)
         }
+    }
+    if !eo_street::grounding::hillside_grounding_enabled() {
+        h.update(b"no-hillside-grounding-v1");
     }
     h.update(KIT_TILE_M.to_le_bytes());
     // a scaled ground plan cooks into its own folder (scale and plan
@@ -1013,6 +1580,13 @@ pub fn inputs_key_with(repo_root: &Path, palette: &[String], streets: bool, stre
         h.update(f.as_bytes());
         h.update(std::fs::read(repo_root.join(f)).unwrap_or_default());
     }
+    // (`--garage-structures`) the garages and the survey their decks and columns read; off: the key is unchanged
+    if eo_kit::garages::enabled() {
+        for f in ["public/data/sf/sf-garages.json.gz", "public/data/sf/sf-lot-survey.json.gz"] {
+            h.update(f.as_bytes());
+            h.update(std::fs::read(repo_root.join(f)).unwrap_or_default());
+        }
+    }
     let d = h.finalize();
     d.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
@@ -1021,6 +1595,8 @@ pub fn inputs_key_with(repo_root: &Path, palette: &[String], streets: bool, stre
 pub const WEATHER_CACHE_TAG: &str = "|facade-weather-v1";
 /// What `--window-depth` adds to the kit tile cache key (`glass_depths`; off: the key is unchanged).
 pub const WINDOW_DEPTH_CACHE_TAG: &str = "|window-depth-v2";
+/// What `--hybrid-rooms` adds to the kit tile cache key (Tier A glass split + planned rooms; off: unchanged).
+pub const HYBRID_ROOMS_CACHE_TAG: &str = "|hybrid-rooms-v2";
 
 /// The kit tile cache folder for the planner's inputs key: the key itself,
 /// or with the facade clutter on (`eo_kit::clutter::cache_tag`, `--facade-clutter`)
@@ -1033,6 +1609,9 @@ pub fn tile_cache_key(inputs_key: &str) -> String {
     }
     if crate::facade::window_depth_from_args() {
         tag.push_str(WINDOW_DEPTH_CACHE_TAG); // (`--window-depth`) the panes' depths cook into their own folder
+    }
+    if crate::hybrid_rooms::enabled() {
+        tag.push_str(HYBRID_ROOMS_CACHE_TAG); // (`--hybrid-rooms`) Tier A rooms & split glass cook into their own folder
     }
     if tag.is_empty() {
         return inputs_key.to_string();
@@ -1281,6 +1860,9 @@ pub struct KitRuntime {
     /// (`--rt-gi`) each uploading pack's buildings as acceleration-structure
     /// geometries, handed to the renderer when the pack is resident.
     rt_pending: HashMap<(u32, u8), (Vec<crate::rt_scene::RtGeom>, Vec3, Vec3)>,
+    /// (`--hybrid-rooms`) each uploading `RUNG_NEAR` tile's Tier A 3D rooms,
+    /// registered into `Renderer::hybrid_rooms` when resident and evicted with the tile.
+    rooms_pending: HashMap<u32, Vec<eo_kit::interiors::PlannedRoom>>,
     /// Reusable per-frame scratch sets (`update`) to avoid heap allocations.
     wanted_scratch: HashSet<(u32, u8)>,
     gone_scratch: HashSet<(u32, u8)>,
@@ -1301,7 +1883,10 @@ impl KitRuntime {
     pub fn split_near(&mut self, vertices: u32, indices: u32, objects: u32) {
         assert!(self.vtx.used == 0 && self.idx.used == 0 && self.obj.used == 0, "split_near before the first pack");
         let a = self.arena;
-        let (v, i, o) = (vertices.min(a.vertex_capacity / 2), indices.min(a.index_capacity / 2), objects.min(a.object_capacity / 2));
+        // (`--hybrid-rooms`) Buildings with >= 1 Tier A opening split into 2 GpuObjects (opaque +
+        // `tier_a_glass_obj`), so give the near pool 2x object headroom when enabled.
+        let o_req = if crate::hybrid_rooms::enabled() { objects.saturating_mul(2) } else { objects };
+        let (v, i, o) = (vertices.min(a.vertex_capacity / 2), indices.min(a.index_capacity / 2), o_req.min(a.object_capacity / 2));
         self.vtx = RangeAlloc::new(a.vertex_capacity - v);
         self.idx = RangeAlloc::new(a.index_capacity - i);
         self.obj = RangeAlloc::new(a.object_capacity - o);
@@ -1447,6 +2032,7 @@ impl KitRuntime {
             near_pool: None,
             freed: [false; 2],
             rt_pending: HashMap::new(),
+            rooms_pending: HashMap::new(),
             wanted_scratch: HashSet::new(),
             gone_scratch: HashSet::new(),
             evict_zeros: vec![],
@@ -1584,6 +2170,9 @@ impl KitRuntime {
                     Some(Slot::Uploading(a)) => {
                         self.free(a);
                         self.rt_pending.remove(&k);
+                        if k.1 == RUNG_NEAR {
+                            self.rooms_pending.remove(&k.0);
+                        }
                         self.stats.packs_dropped_unneeded += 1;
                     }
                     _ => {}
@@ -1679,8 +2268,16 @@ impl KitRuntime {
     }
 
     fn make_job(&mut self, a: &mut PackArrival, rt_gi: bool) -> Option<(Job, Alloc)> {
-        let objects_needed: u32 =
-            if self.split_materials { a.pack.buildings.iter().map(|b| b.splits.len() as u32).sum() } else { a.pack.buildings.len() as u32 };
+        let building_objs = |b: &PackBuilding| -> u32 {
+            let opaque_count = b.index_count.saturating_sub(b.tier_a_index_count);
+            let tier_a = u32::from(b.tier_a_index_count > 0);
+            if self.split_materials {
+                b.splits.len() as u32 + tier_a
+            } else {
+                u32::from(opaque_count > 0) + tier_a
+            }
+        };
+        let objects_needed: u32 = a.pack.buildings.iter().map(building_objs).sum();
         let (v, i, o, pooled) = self.alloc_ranges(a.pack.rung == RUNG_NEAR, a.nv, a.ni, objects_needed)?;
         let pack = &a.pack;
         let alloc = Alloc { vertex: v, vertices: a.nv, index: i, indices: a.ni, object: o, objects: objects_needed, near_pool: pooled };
@@ -1690,42 +2287,74 @@ impl KitRuntime {
         for b in &pack.buildings {
             let group = self.set.building_group[b.building as usize];
             let base_vertex = (ar.vertex_base + v + b.vertex_start) as i32;
-            let mk = |first: u32, count: u32| {
-                let mut ob = GpuObject::new(ObjectKind::Kit, b.min, b.max, ar.index_base + i + first, count, base_vertex);
+            let mk = |first: u32, count: u32, mn: [f32; 3], mx: [f32; 3], blend: bool| {
+                let mut ob = GpuObject::new(ObjectKind::Kit, mn, mx, ar.index_base + i + first, count, base_vertex);
+                if blend {
+                    ob.kind |= crate::scene::BLEND_BIT;
+                }
                 ob.material = self.set.palette_base;
                 ob.lod_group = group;
                 ob.lod_role = role;
                 ob
             };
+            let opaque_count = b.index_count.saturating_sub(b.tier_a_index_count);
             if self.split_materials {
                 for (s, c, _) in &b.splits {
-                    objects.push(mk(*s, *c));
+                    objects.push(mk(*s, *c, b.min, b.max, false));
                 }
-            } else {
-                objects.push(mk(b.index_start, b.index_count));
+            } else if opaque_count > 0 {
+                objects.push(mk(b.index_start, opaque_count, b.min, b.max, false));
+            }
+            if b.tier_a_index_count > 0 {
+                objects.push(mk(b.index_start + opaque_count, b.tier_a_index_count, b.tier_a_min, b.tier_a_max, true));
             }
         }
         if rt_gi {
-            // (`--rt-gi`) one geometry a building, its range in the arena.
-            let (mut mn, mut mx) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-            let geoms = pack
-                .buildings
-                .iter()
-                .map(|b| {
-                    mn = mn.min(Vec3::from(b.min));
-                    mx = mx.max(Vec3::from(b.max));
-                    crate::rt_scene::RtGeom {
-                        base_vertex: ar.vertex_base + v + b.vertex_start,
-                        vertex_count: b.vertex_count,
-                        first_index: ar.index_base + i + b.index_start,
-                        index_count: b.index_count / 3 * 3,
-                        material: self.set.palette_base,
-                        kind: ObjectKind::Kit as u32,
-                    }
-                })
-                .collect();
-            self.rt_pending.insert((pack.tile, pack.rung), (geoms, mn, mx));
+            // (`--rt-gi`) one geometry per active (non-claimed) building, its FULL contiguous range
+            // in the arena (opaque + Tier A outward glass panes) so opposing windows stay solid in
+            // RT reflections while claimed landmarks (Conservatory, Windmills, Ferry Building,
+            // 21 Beaver St, Bay Market) never inject invisible phantom kit shells into RT shadows.
+            if let Some(entry) = build_rt_geoms(
+                &pack.buildings,
+                &self.set.building_group,
+                &self.set.groups,
+                self.set.group_base,
+                ar.vertex_base + v,
+                ar.index_base + i,
+                self.set.palette_base,
+            ) {
+                self.rt_pending.insert((pack.tile, pack.rung), entry);
+            }
         }
+        let tile_id = pack.tile;
+        let rung_id = pack.rung;
+        if rung_id == RUNG_NEAR && !a.pack.rooms.is_empty() {
+            // Re-filter against live `GROUP_KIND_CLAIMED` even when loaded from disk cache so
+            // dynamic landmark claims (`--supermarket`, `--beaver-house`, skyline towers) never
+            // register phantom Tier A rooms.
+            let raw_rooms = std::mem::take(&mut a.pack.rooms);
+            let mut active_rooms = Vec::with_capacity(raw_rooms.len());
+            for b in &a.pack.buildings {
+                if b.room_count == 0 {
+                    continue;
+                }
+                let g = self.set.building_group[b.building as usize];
+                let claimed = g != NO_GROUP
+                    && self.set.groups.get((g - self.set.group_base) as usize).is_some_and(|gr| gr.kind == GROUP_KIND_CLAIMED);
+                if claimed {
+                    continue;
+                }
+                let s = b.room_start as usize;
+                let e = (s + b.room_count as usize).min(raw_rooms.len());
+                if s < e {
+                    active_rooms.extend_from_slice(&raw_rooms[s..e]);
+                }
+            }
+            if !active_rooms.is_empty() {
+                self.rooms_pending.insert(tile_id, active_rooms);
+            }
+        }
+        let pack = &a.pack;
         let vsize = std::mem::size_of::<Vertex>() as u64;
         let osize = std::mem::size_of::<GpuObject>() as u64;
         // the buildings' appearance, one contiguous write over the tile's groups.
@@ -1777,6 +2406,10 @@ impl KitRuntime {
     fn evict(&mut self, renderer: &crate::Renderer, queue: &wgpu::Queue, key: (u32, u8), a: Alloc) {
         crate::hitch::count(crate::hitch::Event::Eviction, 1); // hitch
         renderer.rt_remove(crate::rt_scene::RtKey::Kit(key.0, key.1)); // (`--rt-gi`) out of the traced set this frame
+        if key.1 == RUNG_NEAR {
+            self.rooms_pending.remove(&key.0);
+            renderer.evict_hybrid_rooms(queue, key.0);
+        }
         // Not ready first, then the objects emptied; the ranges are reused only
         // by later writes, which the queue orders after the frames in flight.
         self.set_ready(key.0, key.1, false);
@@ -1836,6 +2469,13 @@ impl KitRuntime {
             if let Some((g, mn, mx)) = self.rt_pending.remove(&key) {
                 renderer.rt_add(crate::rt_scene::RtKey::Kit(key.0, key.1), g, mn, mx); // (`--rt-gi`) traced from the next encode
             }
+            if key.1 == RUNG_NEAR {
+                if let Some(rooms) = self.rooms_pending.remove(&key.0) {
+                    renderer.register_hybrid_rooms(queue, key.0, &rooms);
+                } else if renderer.hybrid_rooms_live() {
+                    renderer.evict_hybrid_rooms(queue, key.0);
+                }
+            }
             crate::hitch::mark(crate::hitch::Mark::KitPackResident, 1);
             self.set_ready(key.0, key.1, true);
             self.write_groups(renderer, queue, key.0);
@@ -1894,6 +2534,43 @@ impl Drop for KitRuntime {
             let _ = h.join();
         }
     }
+}
+
+/// Build RT acceleration-structure geometries for a kit tile pack while excluding
+/// buildings claimed by hand-built landmarks (`GROUP_KIND_CLAIMED`), so cached kit
+/// packs never inject invisible opaque shells into `--rt-shadows`/`--rt-reflect`/`--rt-gi`.
+fn build_rt_geoms(
+    buildings: &[PackBuilding],
+    building_group: &[u32],
+    groups: &[GpuLodGroup],
+    group_base: u32,
+    vertex_base: u32,
+    index_base: u32,
+    palette_base: u32,
+) -> Option<(Vec<crate::rt_scene::RtGeom>, Vec3, Vec3)> {
+    let (mut mn, mut mx) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let mut geoms = Vec::with_capacity(buildings.len());
+    for b in buildings {
+        let g = building_group.get(b.building as usize).copied().unwrap_or(NO_GROUP);
+        let claimed = g != NO_GROUP
+            && g.checked_sub(group_base)
+                .and_then(|idx| groups.get(idx as usize))
+                .is_some_and(|gr| gr.kind == GROUP_KIND_CLAIMED);
+        if claimed {
+            continue;
+        }
+        mn = mn.min(Vec3::from(b.min));
+        mx = mx.max(Vec3::from(b.max));
+        geoms.push(crate::rt_scene::RtGeom {
+            base_vertex: vertex_base + b.vertex_start,
+            vertex_count: b.vertex_count,
+            first_index: index_base + b.index_start,
+            index_count: b.index_count / 3 * 3,
+            material: palette_base,
+            kind: ObjectKind::Kit as u32,
+        });
+    }
+    (!geoms.is_empty()).then_some((geoms, mn, mx))
 }
 
 impl GpuObject {
@@ -2014,5 +2691,116 @@ mod window_depth_tests {
         // without the piers and bands it is a punched window 0.26 m behind the wall's face
         let d = glass_depths(&frame, &[], &positions, &normals, &indices, &frames);
         assert!(d.iter().all(|v| *v == 9 | (9 << 4)), "{d:?}");
+    }
+
+    #[test]
+    fn hybrid_rooms_pack_round_trip_and_cache_tag() {
+        // Default pack (empty rooms, zero tier_a_index_count) encodes without trailer.
+        let base_pack = Pack {
+            tile: 7,
+            rung: RUNG_NEAR,
+            vertices: vec![Vertex { pos: [1.0, 2.0, 3.0], normal: 0, color: 0xff }],
+            indices: vec![0, 0, 0],
+            buildings: vec![PackBuilding {
+                building: 11,
+                vertex_start: 0,
+                vertex_count: 1,
+                index_start: 0,
+                index_count: 3,
+                min: [0.0; 3],
+                max: [1.0; 3],
+                splits: vec![(0, 3, 1)],
+                age: [0.1, 0.2, 0.3, 1.0],
+                tier_a_index_count: 0,
+                tier_a_min: [0.0; 3],
+                tier_a_max: [0.0; 3],
+                room_start: 0,
+                room_count: 0,
+            }],
+            rooms: vec![],
+        };
+        let enc_plain = base_pack.encode();
+        let dec_plain = Pack::decode(&enc_plain).expect("plain v3 decode");
+        assert_eq!(dec_plain, base_pack);
+
+        // Hybrid pack with Tier A glass range + PlannedRoom round-trips identically.
+        let mut hyb_pack = base_pack.clone();
+        hyb_pack.indices = vec![0, 0, 0, 0, 0, 0];
+        hyb_pack.buildings[0].index_count = 6;
+        hyb_pack.buildings[0].tier_a_index_count = 3;
+        hyb_pack.buildings[0].tier_a_min = [0.2, 0.5, 0.0];
+        hyb_pack.buildings[0].tier_a_max = [1.8, 2.6, 0.1];
+        hyb_pack.buildings[0].room_start = 0;
+        hyb_pack.buildings[0].room_count = 1;
+        hyb_pack.rooms.push(eo_kit::interiors::PlannedRoom {
+            origin: [1.0, 0.0, -0.3],
+            right: [1.0, 0.0, 0.0],
+            into: [0.0, 0.0, -1.0],
+            up: [0.0, 1.0, 0.0],
+            rw: 3.4,
+            rh: 3.1,
+            d_safe: 3.8,
+            archetype: 0,
+            tier_b_room: 18,
+            seed: 98765,
+            flip_x: true,
+            kelvin: 2850.0,
+            wall_rgb: [0.75, 0.70, 0.64],
+            floor_rgb: [0.30, 0.21, 0.13],
+            storey: 0,
+            kind: 1,
+        });
+        let enc_hyb = hyb_pack.encode();
+        assert!(enc_hyb.len() > enc_plain.len());
+        let dec_hyb = Pack::decode(&enc_hyb).expect("hybrid v3+HR01 decode");
+        assert_eq!(dec_hyb, hyb_pack);
+
+        // Cache key changes when hybrid rooms is toggled on and returns unchanged when off.
+        let prev = crate::hybrid_rooms::enabled();
+        crate::hybrid_rooms::set_enabled(false);
+        let k_off = tile_cache_key("deadbeef");
+        crate::hybrid_rooms::set_enabled(true);
+        let k_on = tile_cache_key("deadbeef");
+        crate::hybrid_rooms::set_enabled(prev);
+        assert_ne!(k_off, k_on);
+    }
+
+    #[test]
+    fn rt_geoms_skips_claimed_landmark_buildings() {
+        let mk_b = |building: u32, vertex_start: u32, index_start: u32, mn: [f32; 3], mx: [f32; 3]| PackBuilding {
+            building,
+            vertex_start,
+            vertex_count: 12,
+            index_start,
+            index_count: 18,
+            min: mn,
+            max: mx,
+            splits: vec![(index_start, 18, 1)],
+            age: [0.0; 4],
+            tier_a_index_count: 0,
+            tier_a_min: [0.0; 3],
+            tier_a_max: [0.0; 3],
+            room_start: 0,
+            room_count: 0,
+        };
+        let b_claimed = mk_b(0, 0, 0, [-3630.0, 74.0, 588.0], [-3553.0, 94.0, 613.0]);
+        let b_active = mk_b(1, 12, 18, [-3500.0, 70.0, 500.0], [-3480.0, 82.0, 520.0]);
+        let group_base = 100u32;
+        let groups = [
+            GpuLodGroup { center: [0.0; 3], radius: 20.0, ready: 0, detailed: 0, kind: GROUP_KIND_CLAIMED, level: LEVEL_NONE },
+            GpuLodGroup { center: [0.0; 3], radius: 10.0, ready: 0, detailed: 0, kind: GROUP_KIND_KIT, level: 0 },
+        ];
+        let building_group = [group_base, group_base + 1];
+
+        let (geoms, mn, mx) = build_rt_geoms(&[b_claimed.clone(), b_active], &building_group, &groups, group_base, 1000, 2000, 7)
+            .expect("active kit building remains traced");
+        assert_eq!(geoms.len(), 1, "claimed landmark must be excluded from Kit RT BLAS");
+        assert_eq!(geoms[0].base_vertex, 1012);
+        assert_eq!(geoms[0].first_index, 2018);
+        assert_eq!(mn, Vec3::new(-3500.0, 70.0, 500.0));
+        assert_eq!(mx, Vec3::new(-3480.0, 82.0, 520.0));
+
+        // Tile containing ONLY claimed landmarks must return None (never empty/inverted bounds).
+        assert!(build_rt_geoms(&[b_claimed], &building_group, &groups, group_base, 1000, 2000, 7).is_none());
     }
 }

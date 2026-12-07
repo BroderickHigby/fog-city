@@ -399,10 +399,14 @@ pub struct VegGround {
     serpentine: (f64, f64),
     /// The 128 m props tiles with land on them (the ones without a street tile plant vegetation only).
     pub tiles: HashSet<(i32, i32)>,
+    /// Regional cooked farshore DEM for close-up coastal grassland/scrub on Marin,
+    /// Mt. Tamalpais, Angel Island, East Bay hills and San Bruno Mountain (`None` with
+    /// `--no-mountain-collision`).
+    farshore: Option<Arc<eo_farshore::FarTerrain>>,
 }
 
 impl VegGround {
-    pub fn new(grid: Arc<TerrainGrid>, street: Arc<eo_street::StreetWorld>, portal_ground: Option<Arc<eo_structures::StructureWorld>>, land: Option<eo_data::LandCover>, water: Option<Arc<eo_water::WaterData>>, switches: Switches, repo_root: &std::path::Path, park: Option<Arc<crate::park::Preview>>) -> Self {
+    pub fn new(grid: Arc<TerrainGrid>, street: Arc<eo_street::StreetWorld>, portal_ground: Option<Arc<eo_structures::StructureWorld>>, land: Option<eo_data::LandCover>, water: Option<Arc<eo_water::WaterData>>, farshore: Option<Arc<eo_farshore::FarTerrain>>, switches: Switches, repo_root: &std::path::Path, park: Option<Arc<crate::park::Preview>>) -> Self {
         let tm = eo_street::STREET_TILE_M;
         let mut tiles = HashSet::new();
         for j in 0..grid.h {
@@ -452,7 +456,7 @@ impl VegGround {
                 }
             }
         };
-        VegGround { park, grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles }
+        VegGround { park, grid, street, portal_ground, land, water, switches, g3, naip, city, bedrock, presidio: presidio(), presidio_ring, baker_south_z: game_xz(BAKER_STRIP_SOUTH_LAT, -122.48).1, serpentine: serpentine_bound(), tiles, farshore }
     }
 
     /// Inside the Presidio: its mapped park polygon, or Baker Beach's strip.
@@ -472,12 +476,88 @@ impl VegGround {
         self.water.as_ref().map(|w| w.field.signed_at(x, z).abs()).unwrap_or(1e3)
     }
 
+    /// Regional farshore mountain height (game m) at `(x, z)` when available.
+    fn farshore_height(&self, x: f64, z: f64) -> Option<f64> {
+        let fs = self.farshore.as_ref()?;
+        let hd = &fs.header;
+        let ps = eo_data::groundscale::scale();
+        let hs = eo_data::groundscale::height_scale();
+        let sx = x / ps;
+        let sz = z / ps;
+        let pad = eo_farshore::OUTER_TAPER_M;
+        if sx < hd.origin_x + pad || sx > hd.origin_x + hd.width as f64 * hd.texel_m - pad
+            || sz < hd.origin_z + pad || sz > hd.origin_z + hd.height as f64 * hd.texel_m - pad
+        {
+            return None;
+        }
+        let y = fs.sample_game(x, z, ps, hs);
+        y.is_finite().then_some(y)
+    }
+
+    /// Close-up California coastal vegetation site on a farshore mountain peak
+    /// outside the SF elevation grid (Marin Headlands, Mt. Tamalpais, Angel Island,
+    /// East Bay hills, San Bruno Mountain).
+    fn farshore_site(&self, x: f64, z: f64) -> Option<Site> {
+        let fs = self.farshore.as_ref()?;
+        let sea = eo_water::SEA_LEVEL_Y;
+        let y = self.farshore_height(x, z)?;
+        if y < sea + 1.2 {
+            return None;
+        }
+        let hd = &fs.header;
+        let ps = eo_data::groundscale::scale();
+        let hs = eo_data::groundscale::height_scale();
+        let sx = x / ps;
+        let sz = z / ps;
+        let ci = (((sx - hd.origin_x) / (hd.texel_m * 2.0)).floor() as isize).clamp(0, fs.class_width.saturating_sub(1) as isize) as usize;
+        let cj = (((sz - hd.origin_z) / (hd.texel_m * 2.0)).floor() as isize).clamp(0, fs.class_height.saturating_sub(1) as isize) as usize;
+        let [urban, lake, wood, marsh] = fs.classes.get(cj * fs.class_width + ci).copied().unwrap_or([0; 4]);
+        if urban > 96 || lake > 96 || marsh > 128 {
+            return None;
+        }
+        let d = 2.0;
+        let h = |dx: f64, dz: f64| fs.sample_game(x + dx, z + dz, ps, hs);
+        let gx = (h(d, 0.0) - h(-d, 0.0)) / (2.0 * d);
+        let gz = (h(0.0, d) - h(0.0, -d)) / (2.0 * d);
+        let l = (gx * gx + 1.0 + gz * gz).sqrt();
+        let normal = [-gx / l, 1.0 / l, -gz / l];
+        let slope = gx.hypot(gz).atan().to_degrees();
+        let r = 12.0;
+        let ring: f64 = (0..8)
+            .map(|k| (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos())
+            .map(|(sn, cs)| h(cs * r, sn * r))
+            .sum::<f64>()
+            / 8.0;
+        let hollow_m = ring - y;
+        let cover = if slope > 40.0 {
+            Some(Cover::Bare)
+        } else if wood > 110 || (slope > 22.0 && hollow_m > 0.3) {
+            Some(Cover::Scrub)
+        } else {
+            Some(Cover::WildGrass)
+        };
+        let lithology = if z < -5000.0 { Lithology::Chert } else { Lithology::Sandstone };
+        let shore_m = self.water.as_ref().map(|w| w.field.signed_at(x, z).abs()).unwrap_or(500.0);
+        Some(Site { y, normal, ground: season_grass(x, z), cover, lithology, shore_m, hollow_m })
+    }
+
+    /// Lock-free O(1) terrain elevation for render-thread streaming distance
+    /// checks (`PropsRuntime::pump_ring`): avoids synchronous
+    /// `street.overlay_height` tile builds on the render thread while still
+    /// resolving SF terrain and regional farshore peaks.
+    pub fn fast_height(&self, x: f64, z: f64) -> Option<f64> {
+        self.grid.height(x, z).or_else(|| self.farshore_height(x, z))
+    }
+
     /// The drawn ground's height at (x, z): the detail ground where one is
     /// set (`eo_data::detail_ground`, none yet), else the terrain triangle,
     /// or the street ground's triangle where it is drawn over it (eo-street
-    /// `ground`, `--street-ground`: the terrain is lower and hidden there).
+    /// `ground`, `--street-ground`: the terrain is lower and hidden there),
+    /// falling back to cooked regional farshore terrain outside SF.
     pub fn ground_y(&self, x: f64, z: f64) -> Option<f64> {
-        let y = eo_data::detail_ground::height(x, z).or_else(|| self.grid.height(x, z))?;
+        let y = eo_data::detail_ground::height(x, z)
+            .or_else(|| self.grid.height(x, z))
+            .or_else(|| self.farshore_height(x, z))?;
         Some(self.street.overlay_height(x, z).map_or(y, |o| y.max(o)))
     }
 
@@ -613,11 +693,13 @@ impl VegGround {
     /// The drawn ground at (x, z) and what grows there (None: nothing can).
     pub fn site(&self, x: f64, z: f64) -> Option<Site> {
         let sea = eo_water::SEA_LEVEL_Y;
+        let Some((ground, alpha)) = self.grid.colour(x, z) else {
+            return self.farshore_site(x, z);
+        };
         let y = self.ground_y(x, z)?;
         if y < sea + 0.4 {
             return None;
         }
-        let (ground, alpha) = self.grid.colour(x, z)?;
         let c = self.grid.cell;
         let h = |dx: f64, dz: f64| self.ground_y(x + dx, z + dz).unwrap_or(y);
         let (gx, gz) = ((h(c, 0.0) - h(-c, 0.0)) / (2.0 * c), (h(0.0, c) - h(0.0, -c)) / (2.0 * c));
@@ -650,6 +732,14 @@ impl VegGround {
         if self.street.buildings.contains(x, z) || self.street.paved_at(x, z).is_some() || self.park.as_ref().is_some_and(|p| p.blocks_planting(x,z)) {
             return None;
         }
+        // Keep grass and scrub off concrete retaining skirts / tilted road-cut aprons
+        // beside elevated sidewalks and hillside roadways (e.g. Twin Peaks Overlook).
+        if [(1.2, 0.0), (-1.2, 0.0), (0.0, 1.2), (0.0, -1.2), (2.2, 0.0), (-2.2, 0.0), (0.0, 2.2), (0.0, -2.2)]
+            .into_iter()
+            .any(|(dx, dz)| self.street.paved_at(x + dx, z + dz).is_some_and(|py| (py - y) > 0.18))
+        {
+            return None;
+        }
         let class = self.land.as_ref().map(|l| l.class_at(x, z)).unwrap_or(0);
         let cover = if mapped_rock {
             Some(Cover::Rock)
@@ -664,25 +754,30 @@ impl VegGround {
                 _ => None,
             }
         } else {
-            let green = eo_landmarks::ground_cover::installed().and_then(|c| c.tone_name_at(x, z).map(|n| (n, c.tree_class_at(x, z), c.meadow_at(x, z))));
+            let green = eo_landmarks::ground_cover::installed().and_then(|c| c.tone_name_at(x, z).map(|n| (n, c.tree_class_at(x, z), c.meadow_at(x, z), c.tended_lawn_at(x, z))));
             let canopy = self.park.as_ref().filter(|p| p.contains(x, z)).and_then(|p| p.ground_sample(x, z));
             // (`--mown-grass`) OSM's `landuse=grass` is mown grass: only a meadow or grassland is
-            // wild by its tag; the rest meets the park's rules below (too steep, the Presidio's
-            // cover, cured in the image) like the park's own grass, or is a lawn.
+            // wild by its tag; mapped manicured lawns and irrigated lawn-dominated urban parks
+            // (Mission Dolores Park, Alamo Square, etc., outside the Presidio) stay mown lawns
+            // even on steep slopes or where the summer aerial image sees picnic blankets, worn
+            // turf or walkway shoulders. Wild hill parks (Bernal, McLaren, Twin Peaks) keep their
+            // annual grassland and coastal scrub.
             let mown = eo_landmarks::ground_cover::mown_grass();
+            // Wild SF hill summits above 105 m real elevation (Twin Peaks, Bernal Heights,
+            // Corona Heights, Mt. Davidson, Glen Canyon ridge, Tank Hill, McLaren Park)
+            // are natural coastal grassland rather than irrigated mown lawns.
+            let wild_hill = y > eo_data::groundscale::lift_by(105.0, eo_data::groundscale::height_scale());
             match green {
-                Some(("wildGrass" | "dryGrass", _, _)) if class == 10 && canopy.is_some_and(|s| s.canopy > 0.62) => Some(Cover::WoodGreen),
-                Some((name, tc, meadow)) => match name {
+                Some(("wildGrass" | "dryGrass", _, _, _)) if class == 10 && canopy.is_some_and(|s| s.canopy > 0.62) => Some(Cover::WoodGreen),
+                Some((name, tc, meadow, tended_lawn)) => match name {
                     "grass" if tc == 2 && class == 10 && self.park.as_ref().is_some_and(|p| p.contains(x, z)) => Some(Cover::WoodGreen),
+                    "grass" if wild_hill => Some(Cover::WildGrass),
                     "grass" if tc == 7 && (meadow || !mown) => Some(Cover::WildGrass),
                     // the Presidio's park polygon spans forest, scrub and bluffs: there the land cover
                     // decides; a park's slope too steep to mow (INFERRED 18 degrees) is wild grass.
                     "grass" if self.in_presidio(x, z) && class == 10 => Some(Cover::Wood),
                     "grass" if self.in_presidio(x, z) && (class == 20 || class == 90) => Some(Cover::Scrub),
-                    // (`--mown-grass`) mapped mown grass the summer image shows irrigated is mown on any
-                    // slope (Dolores Park's steep lawn is): the slope rule below is for open ground whose
-                    // green, on a hillside, is as likely evergreen scrub as turf
-                    "grass" if tc == 7 && mown && !meadow && self.city.is_some() && !self.wild_park(x, z) => Some(Cover::Lawn),
+                    "grass" if mown && tended_lawn && !meadow && !self.in_presidio(x, z) => Some(Cover::Lawn),
                     "grass" if slope > 18.0 || (self.in_presidio(x, z) && class == 60) => Some(Cover::WildGrass),
                     "grass" if self.wild_park(x, z) => Some(Cover::WildGrass),
                     "grass" => Some(Cover::Lawn),
@@ -744,6 +839,7 @@ fn model_of(k: Kind) -> u32 {
         Kind::ForkedTree(i) => vm::V_FORK + i as u32,
         Kind::Bank(form) => vm::V_BANK + form as u32,
         Kind::Meadow(i) => vm::V_MEADOW + (i as u32).min(vm::V_MEADOWS - 1),
+        Kind::ParkSpecimen(i) => vm::V_SPECIMEN + (i as u32).min(vm::V_SPECIMENS - 1),
     }
 }
 
@@ -784,6 +880,7 @@ pub fn instances(plants: &[Plant], out: &mut Vec<GpuPropInstance>, counts: &mut 
             Kind::ForkedTree(_) => "forked park tree",
             Kind::Bank(form) => ["park cattail", "bank willow", "woodland fern", "lake rush"][form as usize],
             Kind::Meadow(i) => ["meadow sward", "meadow wild oats", "meadow fescue", "meadow clover and forbs", "meadow ice plant", "meadow thatch", "scrub coyote brush", "scrub sagebrush", "scrub bush lupine", "bare soil", "scrub poison oak", "scrub monkeyflower", "scrub coffeeberry", "scrub toyon", "seed stalks", "bluff buckwheat", "bluff herbs", "mustard", "bloom", "annual grassland"][(i as usize).min(19)],
+            Kind::ParkSpecimen(i) => ["park fan palm", "park tall fan palm", "park date palm", "park blossom tree", "park hedge shrub", "park flax agave", "park fan palm b", "park medium fan palm", "park weeping eucalyptus", "park fan palm c"][(i as usize).min(9)],
         };
         *counts.entry(name).or_insert(0) += 1;
         let crown=match p.kind {

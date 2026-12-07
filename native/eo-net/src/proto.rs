@@ -56,7 +56,10 @@ pub const MAGIC: u32 = 0x454F_4E01;
 /// 9: tile loads preserve simulation time and unoccupied cars share the weather.
 /// 10: car interactions respect intervening floors and a jump resolves ceiling contacts.
 /// 11: a standing rider follows the vehicle roof and carries its velocity into a fall.
-pub const PROTOCOL_VERSION: u16 = 11;
+/// 12: held keyboard direction inputs share the brake and range-selection logic.
+/// 13: keyboard steering uses a quicker ramp and a revised speed-dependent limit.
+/// 14: road-vehicle keyboard steering gives more authority at highway speeds.
+pub const PROTOCOL_VERSION: u16 = 14;
 
 /// this process's ground-plan scale in parts per million (the
 /// handshake's ground plan; 1,250,000 by default). hills: when the ground

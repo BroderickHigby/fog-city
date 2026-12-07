@@ -105,7 +105,6 @@ fn bridge_traffic_lanes_carry_the_same_loaded_van_on_server_and_client() {
 #[test]
 fn every_landmark_lift_through_the_server_agrees_bit_for_bit() {
     use eo_player::StepInput;
-    use eo_player::lift::RIDE_STEPS;
     let g = game();
     let lifts = g.buildings.decks.lifts.clone();
     assert!(lifts.len() >= 7, "the server's world has {} lifts", lifts.len());
@@ -125,7 +124,7 @@ fn every_landmark_lift_through_the_server_agrees_bit_for_bit() {
         let mut client_cw = g.collision_world(2);
         let mut client = rebuild_player(&mut client_cw, &read_player_state(&bytes).unwrap(), &[]);
         assert_eq!(client.state(&client_cw), server.state(&server_cw), "{}: the client starts where the server is", l.name);
-        let ride = RIDE_STEPS as usize;
+        let ride = eo_player::lift::ride_steps(l) as usize;
         let script: Vec<(usize, StepInput)> = vec![
             (30, StepInput::default()),
             (1, StepInput { interact: true, ..Default::default() }),
@@ -190,6 +189,7 @@ fn server_and_client_agree_bit_for_bit_walking_and_driving() {
         match server.mode {
             Mode::Driving(_) => drove += 1,
             Mode::OnFoot => walked += 1,
+            Mode::Boating(_) | Mode::Cycling(_) => panic!("the online world assigned a local-only vehicle"),
         }
         let p = server.position(&server_cw);
         travelled += (p - last).length();

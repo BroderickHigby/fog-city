@@ -1,7 +1,7 @@
 use eo_data::sim_source::{TrafficJunction, TrafficRibbon, TrafficSection};
 use std::sync::Arc;
 
-use crate::consts::{JUNCTION_SWEEP_STEP_M, TURN_SETBACK_MAX};
+use crate::consts::{JUNCTION_SWEEP_STEP_M, PRESENTED_LENGTH, TURN_SETBACK_MAX};
 use crate::geom::{P2, Plan};
 
 const PATCH_GRID_SIDE: usize = 8;
@@ -79,6 +79,55 @@ pub struct JunctionSurface {
     rim: Vec<RimVertex>,
     triangles: Vec<Triangle>,
     through: Option<Box<ThroughPavement>>,
+    /// 2D paved carriageway quads from incident street ribbons within reach of
+    /// this junction pad, used for turn curb-containment checks.
+    approaches: Vec<PavementQuad>,
+}
+
+#[derive(Debug)]
+struct PavementQuad {
+    bounds: [P2; 2],
+    corners: [P2; 4],
+}
+
+impl PavementQuad {
+    fn new(corners: [P2; 4]) -> Self {
+        let mut lo = [f64::INFINITY; 2];
+        let mut hi = [f64::NEG_INFINITY; 2];
+        for p in corners {
+            for axis in 0..2 {
+                lo[axis] = lo[axis].min(p[axis]);
+                hi[axis] = hi[axis].max(p[axis]);
+            }
+        }
+        Self { bounds: [lo, hi], corners }
+    }
+
+    fn contains(&self, p: P2) -> bool {
+        const EPS: f64 = 1e-6;
+        let [lo, hi] = self.bounds;
+        if p[0] < lo[0] - EPS || p[0] > hi[0] + EPS || p[1] < lo[1] - EPS || p[1] > hi[1] + EPS {
+            return false;
+        }
+        let [a, b, c, d] = self.corners;
+        tri_contains_2d(a, b, c, p) || tri_contains_2d(a, c, d, p)
+    }
+}
+
+fn tri_contains_2d(a: P2, b: P2, c: P2, p: P2) -> bool {
+    let u = [b[0] - a[0], b[1] - a[1]];
+    let v = [c[0] - a[0], c[1] - a[1]];
+    let det = u[0] * v[1] - u[1] * v[0];
+    if det.abs() < 1e-12 {
+        return false;
+    }
+    let inv = det.recip();
+    let dx = p[0] - a[0];
+    let dz = p[1] - a[1];
+    let w0 = (dx * v[1] - dz * v[0]) * inv;
+    let w1 = (u[0] * dz - u[1] * dx) * inv;
+    let w2 = 1.0 - w0 - w1;
+    w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6
 }
 
 #[derive(Debug)]
@@ -166,7 +215,73 @@ impl JunctionSurface {
         } else {
             !triangles.is_empty()
         };
-        valid.then_some(Self { position, elevation, bounds, rim, triangles, through: None })
+        valid.then_some(Self { position, elevation, bounds, rim, triangles, through: None, approaches: Vec::new() })
+    }
+
+    /// Record the 2D carriageway footprint of incident street sections within
+    /// reach of this junction pad for turn curb-containment checks.
+    pub(crate) fn register_approach_pavement(&mut self, sections: &[&TrafficSection]) {
+        let max_len = f64::from(PRESENTED_LENGTH.into_iter().fold(0.0f32, f32::max));
+        let reach = TURN_SETBACK_MAX + max_len / 2.0 + 1.0;
+        let in_reach = |bounds: [P2; 2]| {
+            (0..2).all(|i| bounds[0][i] <= self.position[i] + reach && bounds[1][i] >= self.position[i] - reach)
+        };
+        for section in sections {
+            if let Some(ribbon) = &section.ribbon
+                && ribbon.columns >= 2
+            {
+                let cols = ribbon.columns;
+                for run in &ribbon.runs {
+                    if run.len() % cols != 0 || !run.iter().flatten().all(|v| v.is_finite()) {
+                        continue;
+                    }
+                    let rows = run.chunks_exact(cols);
+                    for (a, b) in rows.clone().zip(rows.skip(1)) {
+                        let quad = PavementQuad::new([
+                            [f64::from(a[0][0]), f64::from(a[0][2])],
+                            [f64::from(b[0][0]), f64::from(b[0][2])],
+                            [f64::from(b[cols - 1][0]), f64::from(b[cols - 1][2])],
+                            [f64::from(a[cols - 1][0]), f64::from(a[cols - 1][2])],
+                        ]);
+                        if in_reach(quad.bounds) {
+                            self.approaches.push(quad);
+                        }
+                    }
+                }
+            } else if section.points.len() >= 2 && section.half.is_finite() && section.half > 0.0 {
+                for edge in section.points.windows(2) {
+                    let [p, q] = [edge[0], edge[1]];
+                    let dx = q[0] - p[0];
+                    let dz = q[1] - p[1];
+                    let len = dx.hypot(dz);
+                    if len < 1e-6 {
+                        continue;
+                    }
+                    let nx = -dz / len * section.half;
+                    let nz = dx / len * section.half;
+                    let quad = PavementQuad::new([
+                        [p[0] + nx, p[1] + nz],
+                        [q[0] + nx, q[1] + nz],
+                        [q[0] - nx, q[1] - nz],
+                        [p[0] - nx, p[1] - nz],
+                    ]);
+                    if in_reach(quad.bounds) {
+                        self.approaches.push(quad);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn has_approach_pavement(&self) -> bool {
+        !self.approaches.is_empty()
+    }
+
+    /// True when `at` lies on this drawn junction pad or any registered incident
+    /// street carriageway ribbon.
+    pub(super) fn supports_carriageway_at(&self, at: P2) -> bool {
+        self.height_at_mouth(at, self.elevation).is_some()
+            || self.approaches.iter().any(|quad| quad.contains(at))
     }
 
     /// Keep only the through road's drawn ribbons in reach of this curve.

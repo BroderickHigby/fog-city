@@ -459,6 +459,10 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
     }
     if (i == 0u) {
         let ev_hour = log2(max(look.key.w, 1e-12));
+        let v2 = cine.cam9.y > 0.5;
+        // (`--auto-exposure-v2`) tunnel-bore awareness (`cine.cam9.x` in 0..1) grants extra
+        // stop-down headroom when exiting a tunnel into bright sunlight.
+        let cut_limit = cine.cam1.w + select(0.0, 3.0 * clamp(cine.cam9.x, 0.0, 1.0), v2);
         var st = cam_state;
         var corr = 0.0;
         var held_t = 0.0; // (`--sunlit-meter`) what the hold takes off the correction
@@ -478,8 +482,8 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                     raw = mix(raw, min(raw, log2(0.18) + cine.cam1.z - mean_sun), hold);
                 }
             }
-            corr = clamp(raw, -cine.cam1.w, cine.cam0.z);
-            held_t = max(clamp(raw0, -cine.cam1.w, cine.cam0.z) - corr, 0.0);
+            corr = clamp(raw, -cut_limit, cine.cam0.z);
+            held_t = max(clamp(raw0, -cut_limit, cine.cam0.z) - corr, 0.0);
         }
         let target_ev = ev_hour + corr;
         // a cut (no history), the first frame, or a far jump snaps; else converge.
@@ -487,9 +491,20 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
         var ev = target_ev;
         if (!cut) {
             let dt = clamp(skyu.taa.w, 1.0 / 240.0, 0.25);
-            ev = st.ev + (target_ev - st.ev) * (1.0 - exp(-dt * CAM_ADAPT_RATE));
+            if (v2) {
+                let diff = target_ev - st.ev;
+                if (abs(diff) <= CAM_ADAPT_DEADBAND_EV) {
+                    ev = st.ev;
+                } else {
+                    let eff = diff - sign(diff) * CAM_ADAPT_DEADBAND_EV;
+                    let rate = select(CAM_ADAPT_RATE_FALL, CAM_ADAPT_RATE_RISE, diff > 0.0);
+                    ev = st.ev + eff * (1.0 - exp(-dt * rate));
+                }
+            } else {
+                ev = st.ev + (target_ev - st.ev) * (1.0 - exp(-dt * CAM_ADAPT_RATE));
+            }
         }
-        let rel = clamp(ev - ev_hour, -cine.cam1.w, cine.cam0.z);
+        let rel = clamp(ev - ev_hour, -cut_limit, cine.cam0.z);
         st.ev = ev_hour + rel;
         st.gain = exp2(rel);
         if (SF_CAM_SUNLIT) {
@@ -546,6 +561,15 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 kh = clamp((cine.cam3.y - knee) / max(hi - knee, 1e-3), cine.cam0.y, 1.0);
             } else if (top > knee + 0.5 && top < cine.cam4.y) {
                 kh = clamp((cine.cam4.y - knee) / (top - knee), 1.0, max(cine.cam4.x, 1.0));
+            }
+            if (SF_AIR_LENS && !(hi > cine.cam3.y)) {
+                // (`--air-lens`) the expansion over the push's own knee (`cam9.z`; by day under the
+                // local exposure's, cine_post.rs `CAM_AIR_DAY_PUSH_KNEE_EV`), as `cam_push` takes it.
+                let kp = cine.cam9.z;
+                kh = 1.0;
+                if (top > kp + 0.5 && top < cine.cam4.y) {
+                    kh = clamp((cine.cam4.y - kp) / (top - kp), 1.0, max(cine.cam4.x, 1.0));
+                }
             }
         }
         if (cut || !(st.k_shadow > 0.0) || !(st.k_high > 0.0)) {

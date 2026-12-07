@@ -37,8 +37,11 @@ struct RtRefl {
     // x the fade's start (m), y its end, z the roughest surface traced, w a
     // rough sample's luminance clamp
     limits: vec4<f32>,
-    // x volumetric clouds on (1/0), y physical sky LUT on (1/0), z sun beam (0..1), w spare
+    // x volumetric clouds on (1/0), y physical sky LUT on (1/0), z sun beam (0..1),
+    // w full-resolution architectural glass RT pass on (1/0)
     sky_flags: vec4<f32>,
+    // Physical sky-view LUT gain: rgb = Daylight::sun_toa (skyu.atmo4.rgb), w = daylight weight (0..1)
+    atmo_gain: vec4<f32>,
     // half-resolution size (xy), full-resolution size (zw)
     size: vec4<u32>,
 };
@@ -51,8 +54,11 @@ struct RtRefl {
 @group(1) @binding(5) var rr_cloud_refl: texture_2d<f32>;
 @group(1) @binding(6) var rr_atmo_view: texture_2d<f32>;
 @group(1) @binding(7) var rr_sky_samp: sampler;
+@group(1) @binding(8) var rr_skyline_field: texture_2d<f32>;
+// Previous resolved HDR scene pyramid (level 0: full-res HDR scene; levels 1..7: mip colour + Hi-Z view depth in .a).
+@group(1) @binding(9) var rr_prev_hdr: texture_2d<f32>;
 
-// The stage's own targets (group 2): trace 4 5; temporal 0 1 2 3 8, 4 5;
+// The stage's own targets (group 2): trace 4 5; trace_glass 4; temporal 0 1 2 3 8, 4 5;
 // a-trous 0 1 2, 4 6 7.
 @group(2) @binding(0) var rr_in_a: texture_2d<f32>;
 @group(2) @binding(1) var rr_in_b: texture_2d<f32>;
@@ -67,6 +73,8 @@ struct RtRefl {
 const RR_NONE: f32 = -1.0;
 // below this roughness a surface is a mirror: no history, no filter.
 const RR_MIRROR: f32 = 0.06;
+// architectural glass alpha threshold in `rr_gb_n.a` (Rgb10a2Unorm: 0 sky, 0.67 non-glass, 1.0 glass).
+const RR_GLASS_ALPHA: f32 = 0.85;
 // the filter's luminance stop: standard deviations of the history.
 const RR_LUMA_SIGMA: f32 = 3.0;
 
@@ -107,40 +115,63 @@ fn rr_hemi_oct(d: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(p.x + p.y, p.x - p.y) * 0.5 + 0.5;
 }
 
-// Physical sky LUT + live volumetric cloud reflection dome + horizon/Bay fallback
-// for rays that escape the traced BVH scene.
+// Physical sky LUT (exact sun_toa radiance scale matching `look_light.wgsl::aaa_sky_with_clouds`)
+// + live volumetric cloud reflection dome + horizon/night fallback for rays escaping the BVH.
 fn rr_miss_sky(l: vec3<f32>, rough: f32, env_i: f32) -> vec3<f32> {
-    let up = normalize(vec3<f32>(l.x, max(l.y, 0.008), l.z) + vec3<f32>(1e-5, 0.0, 0.0));
+    let up = normalize(vec3<f32>(l.x, max(l.y, 0.004), l.z) + vec3<f32>(1e-5, 0.0, 0.0));
+    let lift = 0.045 * (1.0 - smoothstep(0.0, 0.35, up.y));
+    let sky_up = normalize(vec3<f32>(up.x, clamp(up.y + lift * 0.72, 0.035, 0.995), up.z));
     let phys = clamp(look.hemi_sky.w, 0.0, 1.0) * rr.sky_flags.y;
-    var sky = lk_sky_sample(up) * env_i;
+    var sky = lk_sky_sample(sky_up) * env_i;
     if (phys > 0.001) {
-        // Scale the normalized physical sky-view LUT to match `look.sh` upper-hemisphere radiance
-        // (matching `look_light.wgsl::lk_phys_sky` without needing a separate Sky uniform buffer).
         let sun_d = look.sun.xyz;
-        let raw_dir = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(up, sun_d), 0.0).rgb;
-        let raw_zen = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(vec3<f32>(0.0, 1.0, 0.0), sun_d), 0.0).rgb;
-        let sh_hz = normalize(vec2<f32>(sun_d.x, sun_d.z) + vec2<f32>(1e-5, 0.0));
-        let raw_s = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(vec3<f32>(sh_hz.x * 0.707, 0.707, sh_hz.y * 0.707), sun_d), 0.0).rgb;
-        let raw_o = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(vec3<f32>(-sh_hz.x * 0.707, 0.707, -sh_hz.y * 0.707), sun_d), 0.0).rgb;
-        let raw_mean = max(lk_luma(raw_zen * 0.36 + (raw_s + raw_o) * 0.32), 1e-6);
-        let sh_up = lk_luma(rt_sh(vec3<f32>(0.0, 1.0, 0.0)) / LK_PI);
-        let phys_sky = at_spectral(raw_dir * (sh_up / raw_mean), 1.0) * env_i;
+        let raw_dir = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(sky_up, sun_d), 0.0).rgb;
+        var phys_sky: vec3<f32>;
+        if (rr.atmo_gain.w > 0.001 && (rr.atmo_gain.r + rr.atmo_gain.g + rr.atmo_gain.b) > 1e-4) {
+            // Exact physical sky scale matching `look_light.wgsl::lk_phys_sky` and `sky_volume.wgsl`.
+            phys_sky = at_spectral(raw_dir * rr.atmo_gain.rgb, 1.0);
+        } else {
+            let raw_zen = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(vec3<f32>(0.0, 1.0, 0.0), sun_d), 0.0).rgb;
+            let sh_hz = normalize(vec2<f32>(sun_d.x, sun_d.z) + vec2<f32>(1e-5, 0.0));
+            let raw_s = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(vec3<f32>(sh_hz.x * 0.707, 0.707, sh_hz.y * 0.707), sun_d), 0.0).rgb;
+            let raw_o = textureSampleLevel(rr_atmo_view, rr_sky_samp, at_view_uv(vec3<f32>(-sh_hz.x * 0.707, 0.707, -sh_hz.y * 0.707), sun_d), 0.0).rgb;
+            let raw_mean = max(lk_luma(raw_zen * 0.36 + (raw_s + raw_o) * 0.32), 1e-6);
+            let sh_up = lk_luma(rt_sh(vec3<f32>(0.0, 1.0, 0.0)) / LK_PI);
+            phys_sky = at_spectral(raw_dir * (sh_up / raw_mean), 1.0) * env_i;
+        }
         sky = mix(sky, phys_sky, phys);
     }
+    let day_c = smoothstep(0.05, 0.24, look.sun.y);
+    if (day_c > 0.001) {
+        // Preserve bright clear-day San Francisco azure brilliance in low-F0 storefront & window glass
+        // reflections without altering golden-hour (`sun.y <= 0.05`) or night photometry.
+        sky = sky * mix(vec3<f32>(1.0), vec3<f32>(1.02, 1.14, 1.32), day_c * 0.72);
+    }
     if (rr.sky_flags.x > 0.5 && look.sun.y > -0.06) {
-        let mip = clamp((rough - 0.035) * 6.5, 0.0, 3.5);
-        let cl_up = normalize(vec3<f32>(up.x, max(up.y, 0.04) + 0.035 * (1.0 - smoothstep(0.0, 0.28, up.y)), up.z));
+        let mip = clamp((rough - 0.03) * 5.0, 0.0, 3.0);
+        let cl_up = normalize(vec3<f32>(up.x, clamp(up.y + lift * 0.90, 0.055, 0.995), up.z));
         let cr = textureSampleLevel(rr_cloud_refl, rr_sky_samp, rr_hemi_oct(cl_up), mip);
-        let comp = sky * (1.0 - clamp(cr.a, 0.0, 1.0)) + max(cr.rgb, vec3<f32>(0.0)) * env_i;
+        let cloud_env = mix(env_i, 1.0, phys);
+        let comp = sky * (1.0 - clamp(cr.a, 0.0, 1.0)) + max(cr.rgb, vec3<f32>(0.0)) * (1.14 * cloud_env);
         let base_l = lk_luma(sky);
         let comp_l = lk_luma(comp);
-        sky = comp * min(1.0, (base_l * 7.5 + 1e-4) / max(comp_l, 1e-6));
+        sky = comp * min(1.0, (base_l * 6.5 + 1e-4) / max(comp_l, 1e-6));
     }
     if (look.sun.y > -0.02) {
-        let cs = max(dot(up, look.sun.xyz), 0.0);
+        let cs = max(dot(sky_up, look.sun.xyz), 0.0);
         let beam = rr.sky_flags.z * smoothstep(-0.02, 0.08, look.sun.y);
-        let corona = (pow(cs, 16.0) * 0.28 + pow(cs, 84.0) * 0.90) * beam * (1.0 - clamp(rough * 2.2, 0.0, 0.85));
-        sky = sky + look.key.xyz * (corona * 0.10);
+        let corona = (pow(cs, 16.0) * 0.24 + pow(cs, 84.0) * 0.72) * beam * (1.0 - clamp(rough * 2.2, 0.0, 0.85));
+        sky = sky + look.key.xyz * (corona * 0.08);
+        // Gentle golden-hour Mie shoulder so low-sun forward sky reflections never blow out.
+        let low_sun = (1.0 - smoothstep(0.10, 0.26, look.sun.y)) * smoothstep(0.0, 0.05, look.sun.y);
+        if (low_sun > 0.001 && cs > 0.25) {
+            let sky_cap = 0.65 / max(look.key.w, 0.05);
+            let sl = lk_luma(sky);
+            if (sl > sky_cap) {
+                let comp_s = sky_cap * (1.0 + 0.18 * log(sl / sky_cap)) / max(sl, 1e-5);
+                sky = mix(sky, sky * comp_s, low_sun * smoothstep(0.25, 0.72, cs));
+            }
+        }
     }
     let night_w = 1.0 - smoothstep(-0.08, 0.02, look.sun.y);
     if (night_w > 0.01) {
@@ -153,8 +184,274 @@ fn rr_miss_sky(l: vec3<f32>, rough: f32, env_i: f32) -> vec3<f32> {
     if (l.y >= 0.03) {
         return sky;
     }
-    let below = (rt_sh(l) / LK_PI) * env_i * mix(vec3<f32>(0.62, 0.68, 0.76), vec3<f32>(0.42, 0.56, 0.88), night_w);
+    let below_env = mix(env_i, 1.0, phys);
+    let below = (rt_sh(l) / LK_PI) * below_env * mix(vec3<f32>(0.62, 0.68, 0.76), vec3<f32>(0.42, 0.56, 0.88), night_w);
     return mix(below, sky, smoothstep(-0.04, 0.03, l.y));
+}
+
+// 5-step max-pooled citywide 2.5D skyline heightfield march BEYOND the BVH reach (`start_m`)
+// so iconic SF towers & hills >380-420 m away hand off seamlessly from 3D BVH geometry.
+// Returns vec3(hit_coverage, sunlit_hint, hit_dist_m).
+fn rr_skyline_far_hit(world: vec3<f32>, r: vec3<f32>, start_m: f32) -> vec3<f32> {
+    let inv_ext = look.lx[15].z;
+    if (inv_ext <= 0.0) {
+        return vec3<f32>(0.0, 0.0, 1e6);
+    }
+    let max_y = look.lx[15].w;
+    if (r.y > 0.72 || (world.y >= max_y - 2.0 && r.y >= 0.0)) {
+        return vec3<f32>(0.0, 0.0, 1e6);
+    }
+    let rh = length(r.xz);
+    if (rh < 0.05) {
+        return vec3<f32>(0.0, 0.0, 1e6);
+    }
+    let dir = r.xz / rh;
+    let slope = r.y / rh;
+    let origin_xz = look.lx[15].xy;
+    var d = max(start_m, 260.0);
+    var mip = 1.2;
+    var hit = 0.0;
+    var hint = 0.0;
+    var hit_d = 1e6;
+    for (var i = 0; i < 5; i = i + 1) {
+        let ray_y = world.y + d * slope;
+        if (ray_y > max_y + 4.0) {
+            break;
+        }
+        let uv = (world.xz + dir * d - origin_xz) * inv_ext;
+        if (any(uv <= vec2<f32>(0.001)) || any(uv >= vec2<f32>(0.999))) {
+            break;
+        }
+        let s = textureSampleLevel(rr_skyline_field, rr_sky_samp, uv, mip);
+        let h = s.r;
+        // Skip open Bay/Ocean surface so downward waterfront rays fall through to analytic water.
+        let is_water = h <= 4.0 && s.g > 0.85;
+        if (!is_water) {
+            let pen = max(d * 0.035, 4.0);
+            let step_hit = smoothstep(0.0, pen, h - ray_y);
+            if (step_hit > 0.01) {
+                let dist_w = 1.0 - 0.28 * smoothstep(1400.0, 4200.0, d);
+                let eff = step_hit * dist_w;
+                if (eff > hit) {
+                    hit = eff;
+                    let rel_h = clamp(1.0 - max(h - ray_y, 0.0) / max(h, 28.0), 0.0, 1.0);
+                    hint = clamp(0.55 * rel_h + 0.45 * s.g, 0.0, 1.0);
+                    hit_d = d;
+                }
+            }
+            if (hit >= 0.96) {
+                break;
+            }
+        }
+        d = d * 1.92;
+        mip = min(mip + 0.65, 3.6);
+    }
+    return vec3<f32>(clamp(hit, 0.0, 1.0), hint, hit_d);
+}
+
+// Unified miss resolver shared by half-res `rr_trace` and full-res `rr_trace_glass`:
+// evaluates physical sky + live volumetric clouds + >380m SF skyline heightfield handoff +
+// shore-masked analytic SF Bay / Pacific water plane beyond BVH reach. Returns vec4(radiance, effective_t).
+fn rr_eval_miss(world: vec3<f32>, n: vec3<f32>, o: vec3<f32>, l: vec3<f32>, rough: f32, env_i: f32) -> vec4<f32> {
+// sf:INTERIOR_PBR+
+    if (l.y < 0.0 && rt_in_interior_enclosure(world) > 0.5) {
+        return vec4<f32>(rt_interior_miss_radiance(), rr.fwd.w);
+    }
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    let iv_m = rt_iv_eval(world);
+    if (iv_m.seal_sky > 0.5) {
+        return vec4<f32>(iv_m.ambient * 0.45, rr.fwd.w);
+    }
+// sf:end
+    var rad = rr_miss_sky(l, rough, env_i);
+    var t = rr.fwd.w;
+    let far = rr_skyline_far_hit(world, l, rr.fwd.w * 0.78);
+    var sea_d = 1e6;
+    let fw = rt_eval_far_water(o, l, rr.fwd.w * 0.95, rr.fwd.w * 5.0, env_i);
+    if (fw.a > 0.0) {
+        sea_d = fw.a;
+        let sea_w = 1.0 - smoothstep(rr.fwd.w * 2.5, rr.fwd.w * 5.0, fw.a);
+        rad = mix(rad, fw.rgb, sea_w);
+        t = min(fw.a, rr.fwd.w);
+    }
+    if (far.x > 0.01 && far.z < sea_d) {
+        var sky_up = rad;
+        if (l.y < 0.03) {
+            sky_up = rr_miss_sky(normalize(vec3<f32>(l.x, max(l.y, 0.015), l.z) + vec3<f32>(1e-5, 0.0, 0.0)), rough, env_i);
+        }
+        let day_w = smoothstep(-0.02, 0.10, look.sun.y);
+        let night_w = 1.0 - day_w;
+        let r_hz = normalize(l.xz + vec2<f32>(1e-5, 0.0));
+        let sun_hz = normalize(look.sun.xz + vec2<f32>(1e-5, 0.0));
+        let face_sun = smoothstep(-0.22, 0.72, dot(-r_hz, sun_hz)) * day_w * rr.sky_flags.z;
+        let sky_l = lk_luma(sky_up);
+        let dark_bldg = vec3<f32>(0.045, 0.068, 0.105) * sky_l + sky_up * (0.085 + 0.145 * far.y);
+        let warm_bldg = look.key.xyz * vec3<f32>(0.22, 0.19, 0.155) * (0.30 + 0.70 * far.y) * face_sun;
+        var bldg_refl = dark_bldg + warm_bldg;
+        if (night_w > 0.02) {
+            let win_h = fract(sin(dot(floor(l.xz * 34.0 + l.y * 24.0), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+            let win_col = mix(vec3<f32>(1.12, 0.70, 0.30), vec3<f32>(0.70, 0.90, 1.24), step(0.48, fract(win_h * 7.3)));
+            let inv_ex = 1.0 / max(look.key.w, 0.22);
+            bldg_refl = bldg_refl + win_col * (0.14 * inv_ex * (0.25 + 0.75 * win_h) * night_w);
+        }
+        // Soft aerial haze into horizon sky so far towers >1.5 km sit naturally in SF atmosphere.
+        let haze = clamp(1.0 - exp(-far.z / 3600.0), 0.0, 0.68);
+        bldg_refl = mix(bldg_refl, sky_up, haze);
+        let refl_w = far.x * mix(0.95, 0.72, smoothstep(0.02, 0.25, rough));
+        rad = mix(rad, bldg_refl, refl_w);
+        t = min(t, min(far.z, rr.fwd.w));
+    }
+    return vec4<f32>(rad, t);
+}
+
+// Hybrid Hi-Z screen-space reflection for calm water & wet puddles (`n.y > 0.55 && rough <= 0.22`):
+// marches the previous resolved frame's Hi-Z depth pyramid (`rr_prev_hdr` levels 1..7 `.a`) so
+// on-screen branching trees, lacy leaves, shoreline bushes, ducks, bridges, Conservatory palms, and
+// *Victoria* lily pads reflect with exact 1:1 raster fidelity, while fading seamlessly into hardware
+// RT at screen borders, sky gaps, and off-screen treetops.
+struct RrSsrHit {
+    col: vec3<f32>,
+    w: f32,
+    t: f32,
+};
+
+fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
+    let miss = RrSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (rr.prev_cam.w < 0.5 || textureNumLevels(rr_prev_hdr) <= 2u || r.y < -0.02 || r.y > 0.88) {
+        return miss;
+    }
+    let d0 = dot(world - rr.prev_cam.xyz, rr.prev_fwd.xyz);
+    let dr = dot(r, rr.prev_fwd.xyz);
+    var reach = min(rr.fwd.w, 165.0);
+    if (dr < -1e-4) {
+        reach = min(reach, (0.45 - d0) / dr);
+    }
+    if (reach < 0.25 || d0 < 0.35) {
+        return miss;
+    }
+    let c0 = rr.prev_vp * vec4<f32>(world, 1.0);
+    let c1 = rr.prev_vp * vec4<f32>(world + r * reach, 1.0);
+    if (c0.w <= 1e-3 || c1.w <= 1e-3) {
+        return miss;
+    }
+    let dims = vec2<f32>(textureDimensions(rr_prev_hdr, 1));
+    let k0 = 1.0 / c0.w;
+    let k1 = 1.0 / c1.w;
+    let q0 = d0 * k0;
+    let q1 = (d0 + dr * reach) * k1;
+    let s0 = vec2<f32>(c0.x * k0 * 0.5 + 0.5, 0.5 - c0.y * k0 * 0.5) * dims;
+    let s1 = vec2<f32>(c1.x * k1 * 0.5 + 0.5, 0.5 - c1.y * k1 * 0.5) * dims;
+    let ds = s1 - s0;
+    var f_end = 1.0;
+    if (s1.x < 0.0) { f_end = min(f_end, -s0.x / ds.x); }
+    if (s1.x > dims.x) { f_end = min(f_end, (dims.x - s0.x) / ds.x); }
+    if (s1.y < 0.0) { f_end = min(f_end, -s0.y / ds.y); }
+    if (s1.y > dims.y) { f_end = min(f_end, (dims.y - s0.y) / ds.y); }
+    let len = length(ds);
+    if (len * max(f_end, 0.0) < 2.0) {
+        return miss;
+    }
+    let l_top = min(5, i32(textureNumLevels(rr_prev_hdr)) - 2);
+    let inv = vec2<f32>(select(1e30, 1.0 / ds.x, abs(ds.x) > 1e-6), select(1e30, 1.0 / ds.y, abs(ds.y) > 1e-6));
+    let toward = select(vec2<f32>(0.0), vec2<f32>(1.0), ds > vec2<f32>(0.0));
+    let nudge = 1e-3 / len;
+    var f = 1.75 / len;
+    var lvl = 0;
+    var f_prev = f;
+    var f_hit = -1.0;
+    var hit_gap = 0.0;
+    var hit_thick = 1.0;
+    for (var i = 0; i < 44; i = i + 1) {
+        if (f >= f_end) {
+            break;
+        }
+        let cs = exp2(f32(lvl));
+        let cell = floor((s0 + ds * f) / cs);
+        let tb = ((cell + toward) * cs - s0) * inv;
+        let f_out = min(max(min(tb.x, tb.y), f), f_end);
+        let za = mix(q0, q1, f) / mix(k0, k1, f);
+        let zb = mix(q0, q1, f_out) / mix(k0, k1, f_out);
+        let hiz_max = max(vec2<i32>(textureDimensions(rr_prev_hdr, lvl + 1)) - 1, vec2<i32>(0));
+        let z = textureLoad(rr_prev_hdr, clamp(vec2<i32>(cell), vec2<i32>(0), hiz_max), lvl + 1).a;
+        let bias = 0.035 + 0.008 * z;
+        if (max(za, zb) <= z + bias) {
+            f = f_out + nudge;
+            lvl = min(lvl + 1, l_top);
+            continue;
+        }
+        if (lvl > 0) {
+            lvl = lvl - 1;
+            continue;
+        }
+        // `sky_reflect.wgsl` stores sky/empty Hi-Z depth as `RP_FAR_M = 65000.0` (f16 max 65504).
+        let solid = z > 0.25 && z < 60000.0;
+        let f_mid = 0.5 * (f + f_out);
+        let k_mid = mix(k0, k1, f_mid);
+        let ray_t = reach * k1 * f_mid / max(k_mid, 1e-6);
+        let ray_z = mix(q0, q1, f_mid) / max(k_mid, 1e-6);
+        let p_ray = world + r * ray_t;
+        // Reject self-reflection of the water plane itself while preserving floating lily pads & ducks,
+        // and reject foreground cattails closer to the camera than the water pixel.
+        let surf_y = rr.prev_cam.y + (p_ray.y - rr.prev_cam.y) * (z / max(ray_z, 1e-3));
+        let above = surf_y > world.y + 0.035;
+        let not_fg = z > d0 - 0.15 || dr < 0.0;
+        let thick = 0.85 + 0.095 * z + abs(zb - za);
+        let gap = min(za, zb) - z;
+        if (solid && above && not_fg && gap < thick) {
+            f_prev = f;
+            f_hit = f_out;
+            hit_gap = max(gap, 0.0);
+            hit_thick = thick;
+            break;
+        }
+        f = f_out + nudge;
+        lvl = min(1, l_top);
+    }
+    if (f_hit < 0.0) {
+        return miss;
+    }
+    let hiz0_max = max(vec2<i32>(dims) - 1, vec2<i32>(0));
+    var lo = f_prev;
+    var hi = f_hit;
+    for (var j = 0; j < 3; j = j + 1) {
+        let mid = 0.5 * (lo + hi);
+        let zm = mix(q0, q1, mid) / mix(k0, k1, mid);
+        let zp = textureLoad(rr_prev_hdr, clamp(vec2<i32>(s0 + ds * mid), vec2<i32>(0), hiz0_max), 1).a;
+        if (zp > 0.25 && zp < 60000.0 && zm > zp + 0.03) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let f_best = hi;
+    let sp = s0 + ds * f_best;
+    let uv = sp / dims;
+    if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) {
+        return miss;
+    }
+    let z_best = textureLoad(rr_prev_hdr, clamp(vec2<i32>(sp), vec2<i32>(0), hiz0_max), 1).a;
+    if (z_best <= 0.25 || z_best >= 60000.0) {
+        return miss;
+    }
+    let k_best = mix(k0, k1, f_best);
+    let t_best = reach * k1 * f_best / max(k_best, 1e-6);
+    let ray_z_best = mix(q0, q1, f_best) / max(k_best, 1e-6);
+    let p_best = world + r * t_best;
+    let surf_y_best = rr.prev_cam.y + (p_best.y - rr.prev_cam.y) * (z_best / max(ray_z_best, 1e-3));
+    if (surf_y_best <= world.y + 0.030) {
+        return miss;
+    }
+    let mip = clamp((rough - 0.02) * 10.0, 0.0, 1.8);
+    let col = max(textureSampleLevel(rr_prev_hdr, rr_sky_samp, uv, mip).rgb, vec3<f32>(0.0));
+    if (any(col != col)) {
+        return miss;
+    }
+    let ex = smoothstep(0.0, 0.035, min(uv.x, 1.0 - uv.x));
+    let ey = smoothstep(0.0, 0.065, uv.y) * smoothstep(0.0, 0.035, 1.0 - uv.y);
+    let tw = 1.0 - smoothstep(hit_thick * 0.68, hit_thick, hit_gap);
+    let w = ex * ey * tw;
+    return RrSsrHit(col, w, clamp(t_best, 0.1, rr.fwd.w));
 }
 
 // ---------------------------------------------------------------------------
@@ -176,6 +473,13 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let gn = textureLoad(rr_gb_n, px, 0);
     let gc = textureLoad(rr_gb_c, px, 0);
     let gd = textureLoad(rr_gb_d, px, 0);
+    // (`--glass-rt`) Architectural glass (`gn.a >= RR_GLASS_ALPHA`) is traced at native full
+    // resolution in `rr_trace_glass`; skip it here so glass never bleeds into rough mullions.
+    if (rr.sky_flags.w > 0.5 && gn.a >= RR_GLASS_ALPHA) {
+        textureStore(rr_out_a, hp, vec4<f32>(0.0));
+        textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
+        return;
+    }
     let c = rr_pos(px);
     let vd = dot(c.xyz, rr.fwd.xyz);
     let rough = gc.a;
@@ -189,17 +493,25 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (dot(n, v) < 0.0) {
         n = -n; // a two-sided face seen from behind
     }
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+    // Interior honed marble/terrazzo floors narrow the VNDF lobe toward the mirror ray so 1 ray/texel
+    // crisply resolves overhead fluorescent tubes, signs, and columns.
+    var in_int_floor = false;
+// sf:end
 // sf:INTERIOR_PBR+
-    // (`--interior-pbr`) on the market's honed floor (roughness <= 0.12) the lobe narrows toward the
-    // mirror ray: one ray a texel finds the 0.14 m ceiling bars, the endcaps and the coolers.
-    let in_int_floor = rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85;
+    in_int_floor = in_int_floor || (rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85);
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    in_int_floor = in_int_floor || (rt_iv_eval(c.xyz + rr.cam.xyz).seal_sky > 0.5 && n.y > 0.85);
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let trace_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
 // sf:end
     var l = reflect(-v, n);
-// sf:INTERIOR_PBR-
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
     if (rough >= RR_MIRROR) {
         let h = rr_vndf(v, n, rough * rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     if (trace_rough >= RR_MIRROR) {
         let h = rr_vndf(v, n, trace_rough * trace_rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
 // sf:end
@@ -209,42 +521,63 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let world = c.xyz + rr.cam.xyz;
-// sf:RT_REFINE-
-    let o = world + n * (rr.params.x + rr.params.y * vd);
-// sf:RT_REFINE+
-    // (`--rt-refine`) up close the ray starts nearer the surface
-    let o = world + n * (min(rr.params.x, max(0.003, vd * 0.004)) + rr.params.y * vd);
-// sf:end
-    let hit = rt_hit(o, l, 0.0, rr.fwd.w);
-    var rad: vec3<f32>;
+    let r_mirror = reflect(-v, n);
+    // Hybrid SSR-first on smooth upward water & wet puddle surfaces: exact 1:1 rasterized trees,
+    // branches, bushes, ducks, Conservatory palms & lily pads; falls through seamlessly to RT on
+    // misses, sky gaps, and off-screen treetops (skipping BVH trace completely on solid SSR hits).
+    var ssr = RrSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (n.y > 0.55 && rough <= 0.22) {
+        ssr = rr_ssr_water(world, r_mirror, rough);
+    }
+    var rad = vec3<f32>(0.0);
     var t = rr.fwd.w;
-    if (hit.hit) {
-// sf:RT_REFINE-
-        rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w);
-// sf:RT_REFINE+
-        rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
-// sf:end
-        t = hit.t;
-// sf:INTERIOR_PBR+
-    } else if (l.y < 0.0 && rt_in_interior_enclosure(world) > 0.5) {
-        rad = rt_interior_miss_radiance(); // (`--interior-pbr`) a downward ray out through a seam: the store
-// sf:end
+    var em_hit = false;
+    if (ssr.w >= 0.98) {
+        rad = ssr.col;
+        t = ssr.t;
     } else {
-        rad = rr_miss_sky(l, rough, gd.a);
+// sf:RT_REFINE-
+        let o = world + n * (rr.params.x + rr.params.y * vd);
+// sf:RT_REFINE+
+        // (`--rt-refine`) up close the ray starts nearer the surface
+        let o = world + n * (min(rr.params.x, max(0.003, vd * 0.004)) + rr.params.y * vd);
+// sf:end
+        let hit = rt_hit(o, l, 0.0, rr.fwd.w);
+        if (hit.hit) {
+// sf:RT_REFINE-
+            rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w);
+// sf:RT_REFINE+
+            rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
+// sf:end
+            t = hit.t;
+            em_hit = (hit.flags & (RT_HF_NEON_SIGN | RT_HF_HEADLIGHT | RT_HF_TAILLIGHT | RT_HF_LAMP_GLOW)) != 0u || lk_luma(hit.emissive) > 0.5;
+        } else {
+            let miss = rr_eval_miss(world, n, o, l, rough, gd.a * 4.0);
+            rad = miss.rgb;
+            t = miss.a;
+        }
+        if (ssr.w > 0.001) {
+            rad = mix(rad, ssr.col, ssr.w);
+            t = mix(t, ssr.t, ssr.w);
+        }
+    }
+    rad = max(rad, vec3<f32>(0.0));
+    if (any(rad != rad)) {
+        rad = vec3<f32>(0.0);
     }
     // Exposure-aware firefly suppression (tighter on rough stochastic lobes, generous safety ceiling on mirrors).
+    // Preserve full saturated contrast on smooth wet film/puddles hitting glowing neon signs, lamps, or vehicles.
     let exp_cap = min(rr.limits.w, 8.0 / max(look.key.w, 0.15));
+    let inv_exp = 1.0 / max(look.key.w, 0.15);
+    let smooth_em = select(0.0, 1.0 - smoothstep(0.16, 0.32, rough), em_hit);
 // sf:!RT_REFINE&!INTERIOR_PBR+
-    let cap = select(exp_cap * 3.0, exp_cap, rough >= RR_MIRROR);
+    let cap = max(select(exp_cap * 3.0, exp_cap, rough >= RR_MIRROR), smooth_em * (22.0 * inv_exp));
 // sf:!RT_REFINE&INTERIOR_PBR+
-    let cap = select(exp_cap * 3.0, exp_cap, trace_rough >= RR_MIRROR);
+    let cap = max(select(exp_cap * 3.0, exp_cap, trace_rough >= RR_MIRROR), smooth_em * (22.0 * inv_exp));
 // sf:RT_REFINE+
     // (`--rt-refine`) a rough lobe's cap by its roughness; a smooth surface keeps an emissive hit's
     // contrast (a lit sign, an LED diffuser: 25-40 x the diffuse around it).
-    let em_hit = hit.hit && lk_luma(hit.emissive) > 0.5;
     let rough_cap = mix(exp_cap * 1.6, exp_cap * 0.80, smoothstep(0.14, 0.50, rough));
-    let smooth_em = select(0.0, 1.0 - smoothstep(0.16, 0.32, rough), em_hit);
-    let inv_exp = 1.0 / max(look.key.w, 0.15);
 // sf:RT_REFINE&!INTERIOR_PBR+
     let cap = max(select(exp_cap * 3.0, rough_cap, rough >= RR_MIRROR), smooth_em * (24.0 * inv_exp));
 // sf:RT_REFINE&INTERIOR_PBR+
@@ -261,6 +594,98 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     textureStore(rr_out_a, hp, vec4<f32>(rad, t));
     textureStore(rr_out_b, hp, vec4<f32>(n, vd));
+}
+
+// ---------------------------------------------------------------------------
+// Stage 1b (`--glass-rt`): full-resolution mirror glass trace.
+// Fast tile-coherent early-out: non-glass pixels read only 4-byte `rr_gb_n`
+// and exit immediately without loading depth, writing memory, or tracing rays.
+// Architectural glass pixels (`gn.a >= RR_GLASS_ALPHA`) trace 1 deterministic
+// sharp mirror ray per full-res pixel using the bowed per-pane normal stored
+// in `rr_gb_n.rgb`, eliminating 2x2 bilinear blockiness, salt-and-pepper VNDF
+// noise, temporal ghosting, and recessed-frame self-intersection.
+// ---------------------------------------------------------------------------
+
+@compute @workgroup_size(8, 8)
+fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= rr.size.z || gid.y >= rr.size.w) {
+        return;
+    }
+    let px = vec2<i32>(gid.xy);
+    let gn = textureLoad(rr_gb_n, px, 0);
+    if (gn.a < RR_GLASS_ALPHA) {
+        return;
+    }
+    let gc = textureLoad(rr_gb_c, px, 0);
+    let gd = textureLoad(rr_gb_d, px, 0);
+    let c = rr_pos(px);
+    let vd = dot(c.xyz, rr.fwd.xyz);
+    if (c.w <= 0.0 || vd >= rr.limits.y || max(gd.r, max(gd.g, gd.b)) < 1e-3) {
+        textureStore(rr_out_a, px, vec4<f32>(0.0, 0.0, 0.0, RR_NONE));
+        return;
+    }
+    let v = normalize(-c.xyz);
+    var n = normalize(gn.xyz * 2.0 - 1.0);
+    if (dot(n, v) < 0.0) {
+        n = -n;
+    }
+    let l = reflect(-v, n);
+    let world = c.xyz + rr.cam.xyz;
+    // Grazing-aware normal offset + reveal/self-hit skip prevents recessed window jambs/lintels
+    // (15-35 cm punched openings), double-skin overlaps, and curved-cylinder chord triangles
+    // from self-occluding while preserving close storefront awnings, parked cars, trees, and facades.
+    let ndotv = max(dot(n, v), 0.04);
+    let graze_push = mix(0.065, 0.026, smoothstep(0.08, 0.45, ndotv));
+    let o = world + n * (max(rr.params.x, graze_push) + max(rr.params.y, 0.0028) * vd);
+    let side_lim = mix(0.32, 0.90, smoothstep(4.5, 14.0, vd));
+    let head_lim = mix(0.24, 0.68, smoothstep(4.5, 14.0, vd));
+    let self_lim = mix(0.28, 1.05, smoothstep(5.0, 28.0, vd)) + vd * 0.004;
+    var t_start = 0.05;
+    var hit = rt_hit(o, l, t_start, rr.fwd.w);
+    for (var retry = 0; retry < 3; retry = retry + 1) {
+        if (!hit.hit) {
+            break;
+        }
+        let nd = abs(dot(hit.n, n));
+        let is_self = nd >= 0.48 && hit.t < self_lim;
+        let rev_lim = select(side_lim, head_lim, abs(hit.n.y) >= 0.55);
+        let is_reveal = nd < 0.48 && hit.t < rev_lim;
+        if (!is_self && !is_reveal) {
+            break;
+        }
+        t_start = hit.t + 0.06;
+        if (t_start >= rr.fwd.w) {
+            hit.hit = false;
+            break;
+        }
+        hit = rt_hit(o, l, t_start, rr.fwd.w);
+    }
+    var rad: vec3<f32>;
+    var t = rr.fwd.w;
+    if (hit.hit) {
+// sf:RT_REFINE-
+        rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w);
+// sf:RT_REFINE+
+        rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
+// sf:end
+        t = hit.t;
+    } else {
+        let miss = rr_eval_miss(world, n, o, l, min(gc.a, 0.06), gd.a * 4.0);
+        rad = miss.rgb;
+        t = miss.a;
+    }
+    rad = max(rad, vec3<f32>(0.0));
+    if (any(rad != rad)) {
+        rad = vec3<f32>(0.0);
+    }
+    // Deterministic mirror ray has zero Monte Carlo fireflies; keep a generous exposure ceiling
+    // so bright sunlit SF facades, white clouds, and night windows reflect with full dynamic range.
+    let glass_cap = 32.0 / max(look.key.w, 0.15);
+    let y = lk_luma(rad);
+    if (y > glass_cap) {
+        rad = rad * (glass_cap / max(y, 1e-6));
+    }
+    textureStore(rr_out_a, px, vec4<f32>(rad, t));
 }
 
 // ---------------------------------------------------------------------------
@@ -284,18 +709,25 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let px = min(hp * 2, vec2<i32>(rr.size.zw) - 1);
     let rough = textureLoad(rr_gb_c, px, 0).a;
-// sf:!RT_REFINE&!INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, rough));
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+    var in_int_floor = false;
+// sf:end
 // sf:INTERIOR_PBR+
-    // (`--interior-pbr`) the market's honed floor keeps a mirror's short history
-    let in_int_floor = rt_in_interior_enclosure(rr_pos(px).xyz + rr.cam.xyz) > 0.5 && g.y > 0.85;
+    in_int_floor = in_int_floor || (rt_in_interior_enclosure(rr_pos(px).xyz + rr.cam.xyz) > 0.5 && g.y > 0.85);
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    in_int_floor = in_int_floor || (rt_iv_eval(rr_pos(px).xyz + rr.cam.xyz).seal_sky > 0.5 && g.y > 0.85);
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let eff_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
-// sf:!RT_REFINE&INTERIOR_PBR+
+// sf:end
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
+    let eff_rough = rough;
+// sf:end
+// sf:RT_REFINE-
     let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, eff_rough));
-// sf:RT_REFINE&!INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, pow(clamp((rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
-// sf:RT_REFINE&INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, pow(clamp((eff_rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85));
+// sf:RT_REFINE+
+    let most = mix(1.0, rr.params.w, pow(clamp((eff_rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
 // sf:end
     var hist = vec4<f32>(0.0);
     var mom = vec4<f32>(0.0);

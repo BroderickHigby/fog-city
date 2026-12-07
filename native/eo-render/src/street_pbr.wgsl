@@ -369,6 +369,9 @@ fn sp_wet_relief(a: ptr<function, vec3<f32>>, rough: ptr<function, f32>, q: vec2
     *a = *a * mix(1.0, darken, w);
     let fill = clamp(skyu.wet.y, 0.0, 1.0);
     if (fill <= 0.0) {
+        // Mark the road relief as active even with zero puddle fill (e.g. `--wet` / coastal fog)
+        // so `sky_w2_street` still routes through `sky_wr_film_k` for varied wet-film roughness.
+        sp_pond_water = max(sp_pond_water, -0.05);
         return;
     }
     let micro = (st_noise(q / 0.11 + 1.7) - 0.5) * 0.0016 + (st_noise(q / 0.031 + 6.1) - 0.5) * 0.0008 * wx_keep(0.03, fw);
@@ -518,6 +521,80 @@ fn sp_gutter(s: ptr<function, Surface>, world: vec3<f32>, kd: f32, tint: vec3<f3
 
 // ---- kerbs -------------------------------------------------------------------------
 
+// Historic San Francisco downtown & cable-car corridor granite kerbs: cool-warm
+// Sierra/Raymond granite crystalline mineral grain and dry crystalline roughness
+// variation (`0.42–0.78`) across FiDi, Union Square, Chinatown, Nob Hill, North
+// Beach, and the Powell/Hyde/Mason/California cable-car corridors.
+fn sp_kerb_granite(s: ptr<function, Surface>, world: vec3<f32>, face: bool, kd: f32, fw: f32) -> f32 {
+    // SF_FRAME origin (0, 0) = Civic Center (37.778, -122.4194); +x East, -z North.
+    let hx = smoothstep(80.0, 260.0, world.x) * (1.0 - smoothstep(2350.0, 2550.0, world.x));
+    let hz = smoothstep(-3350.0, -3100.0, world.z) * (1.0 - smoothstep(-450.0, -250.0, world.z));
+    let historic = hx * hz;
+    if (historic <= 0.01) {
+        return 0.0;
+    }
+    // Core Powell / Mason / Hyde / California cable-car & Chinatown/FiDi blocks are
+    // predominantly granite; surrounding historic blocks retain ~75% granite per block.
+    let cx = smoothstep(580.0, 740.0, world.x) * (1.0 - smoothstep(1820.0, 1980.0, world.x));
+    let cz = smoothstep(-2580.0, -2420.0, world.z) * (1.0 - smoothstep(-1050.0, -900.0, world.z));
+    let block_h = st_hash(floor(world.xz / 95.0) + vec2<f32>(17.3, 41.9));
+    let block_on = select(select(0.0, 1.0, block_h < 0.76), 1.0, cx * cz > 0.3);
+    let granite = historic * block_on;
+    if (granite <= 0.01) {
+        return 0.0;
+    }
+    let keep = wx_keep(0.014, fw);
+    let macro_n = st_noise(world.xz / 1.85 + vec2<f32>(4.3, 9.1));
+    let cryst_hi = 0.55 * st_noise(world.xz / 0.024 + world.y * 28.0 + vec2<f32>(1.7, 5.3))
+        + 0.45 * st_noise(world.xz / 0.009 + world.y * 62.0 + vec2<f32>(7.1, 2.9));
+    let cryst = mix(0.5, cryst_hi, keep);
+    let biotite = smoothstep(0.75, 0.89, cryst) * keep;
+    let mica = smoothstep(0.24, 0.10, cryst) * keep;
+    let tone = mix(vec3<f32>(0.94, 0.96, 0.99), vec3<f32>(1.03, 1.01, 0.97), macro_n);
+    let grain_mul = (0.90 + 0.20 * cryst) * (1.0 - 0.24 * biotite) * (1.0 + 0.10 * mica);
+    (*s).albedo = mix((*s).albedo, (*s).albedo * tone * grain_mul, granite * 0.76);
+    // Dry crystalline roughness (`0.42–0.78`): foot-worn tops and cleaved quartz/mica
+    // facets stay smoother (`0.42–0.56`), bush-hammered faces stay rougher (`0.60–0.78`).
+    let worn_top = select(0.18, 0.0, face);
+    let dry_t = clamp(0.18 + 0.78 * cryst - worn_top - 0.14 * mica + 0.10 * biotite, 0.0, 1.0);
+    let dry_r = mix(SP_GRANITE_DRY_MIN, SP_GRANITE_DRY_MAX, dry_t);
+    (*s).rough = mix((*s).rough, dry_r, granite);
+    return granite;
+}
+
+// Wet kerb shading: real splash-zone darkening (`SP_KERB_WET_DARKEN = 0.72`) near
+// the gutter toe on kerb faces (`SC_KERB_FACE`), subtle wet grazing sheen on kerb
+// tops, and crystalline granite (`0.28–0.46`) vs concrete (`0.38–0.52`) wet roughness.
+fn sp_kerb_wet(s: ptr<function, Surface>, world: vec3<f32>, face: bool, kd: f32, granite: f32) {
+    var w = skyu.wet.x;
+    if (!sky_on(skyu.flags.x, SKY_WET) || w < 0.02) {
+        return;
+    }
+    if (sky_on(skyu.flags.x, SKY_DAMP)) {
+        w = w * sky_damp_left(world.xz, 0.0);
+    }
+    let splash = select(0.32, 1.0 - smoothstep(0.0, CC0_CURB_H * 0.85, max(kd, 0.0)), face);
+    // Curb face splash zone takes full road-spray darkening (`SP_KERB_WET_DARKEN`);
+    // curb top takes subtle edge/arris darkening before `sky_wet_street`.
+    let dk_w = select(w * 0.35, w * (0.30 + 0.70 * splash), face);
+    (*s).albedo = (*s).albedo * mix(1.0, SP_KERB_WET_DARKEN, dk_w);
+    let wr_active = SKY_WR_FULL && sky_w2_on();
+    let v = normalize(skyu.eye.xyz - world);
+    let graze = select(smoothstep(0.34, 0.06, abs(v.y)), 0.0, face);
+    if (!wr_active) {
+        let gran_t = clamp(((*s).rough - SP_GRANITE_DRY_MIN) / max(SP_GRANITE_DRY_MAX - SP_GRANITE_DRY_MIN, 0.05), 0.0, 1.0);
+        let gran_wet = mix(SP_GRANITE_WET_MIN, SP_GRANITE_WET_MAX, gran_t);
+        let conc_wet = mix(0.48, 0.36, clamp(splash * 0.65 + graze * 0.55, 0.0, 1.0));
+        let target_r = mix(conc_wet, gran_wet, granite) - 0.05 * graze;
+        let w_r = pow(clamp(w, 0.0, 1.0), 0.78);
+        (*s).rough = mix((*s).rough, clamp(target_r, SP_GRANITE_WET_MIN, 0.55), w_r * (0.45 + 0.55 * max(splash, graze)));
+    } else if (!face && graze > 0.01) {
+        // Under `--wet-relief`, nudge curb tops gently smoother toward grazing so
+        // `sky_wr_film_k` produces a subtle wet grazing highlight along curb tops & arrises.
+        (*s).rough = mix((*s).rough, max((*s).rough * 0.82, SP_GRANITE_DRY_MIN), w * graze * 0.65);
+    }
+}
+
 // A rounded, worn arris (a share of the standard kerb height), the concave
 // corner at the flow line in its own occlusion, tyre scuffs low on the face.
 // `kd`: on the face the height above the flow line, on the top the distance
@@ -588,6 +665,19 @@ fn sp_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
         (*s).n = normalize((*s).n + bend * keep);
         (*s).albedo = (*s).albedo * (1.0 + 0.1 * t * keep);
     }
+    if (!SF_STREETSCAPE_LOOK) {
+        let g_k = sp_kerb_granite(s, world, cls == SC_KERB_FACE, kd, fw);
+        sp_kerb_wet(s, world, cls == SC_KERB_FACE, kd, g_k);
+    }
+// sf:TAA_POLISH+
+    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+        // Analytic curb-arris sub-pixel normal-variance specular AA (Tokuyoshi-Kaplanyan).
+        let e_aa = select(max(kd, 0.0), max(CC0_CURB_H - kd, 0.0), cls == SC_KERB_FACE);
+        let ratio = clamp(fw / max(r, 0.01), 0.0, 1.5);
+        let arris_w = 1.0 - smoothstep(0.0, r * 1.5, e_aa);
+        (*s).rough = lk_spec_aa_rough((*s).rough, min(0.18, 0.24 * ratio * ratio * arris_w));
+    }
+// sf:end
 }
 
 // ---- the scored walk ----------------------------------------------------------------
@@ -720,6 +810,9 @@ fn sp_street(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u
         sp_kerb(s, world, cls, kd, n_geom, fw);
     } else if (cls == SC_FOOTWAY && kd >= 0.0) {
         sp_slabs(s, world, rel, kd, n_geom, fw, dpx, dpy);
+        if (SF_REAL_PAVING && !SF_STREETSCAPE_LOOK && cc0_p_plaza.w < 0.5) {
+            rp_block_concrete_tint(s, world.xz, -1.0, fw);
+        }
     }
 }
 
@@ -805,14 +898,23 @@ fn sp_hex(uv: vec2<f32>) -> SpHex {
 // The tiles' heights at `uv` (only those `m` keeps; the rest read 0).
 fn sp_hex_hs(uv: vec2<f32>, hx: SpHex, m: vec3<f32>, la: i32, gx: vec2<f32>, gy: vec2<f32>) -> vec3<f32> {
     var h = vec3<f32>(0.0);
+// sf:TAAU-
+    let sgx = gx;
+    let sgy = gy;
+// sf:end
+// sf:TAAU+
+    let gs_hx = taau_grad_scale();
+    let sgx = gx * gs_hx;
+    let sgy = gy * gs_hx;
+// sf:end
     if (m.x > 0.0) {
-        h.x = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o0, la, gx, gy).z;
+        h.x = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o0, la, sgx, sgy).z;
     }
     if (m.y > 0.0) {
-        h.y = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o1, la, gx, gy).z;
+        h.y = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o1, la, sgx, sgy).z;
     }
     if (m.z > 0.0) {
-        h.z = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o2, la, gx, gy).z;
+        h.z = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o2, la, sgx, sgy).z;
     }
     return h;
 }
@@ -853,18 +955,27 @@ struct SpTaps {
 
 fn sp_pave_taps(uv: vec2<f32>, hx: SpHex, m: vec3<f32>, la: i32, ugx: vec2<f32>, ugy: vec2<f32>) -> SpTaps {
     var t: SpTaps;
+// sf:TAAU-
+    let gx_p = ugx;
+    let gy_p = ugy;
+// sf:end
+// sf:TAAU+
+    let gs_p = taau_grad_scale();
+    let gx_p = ugx * gs_p;
+    let gy_p = ugy * gs_p;
+// sf:end
     // roughness, occlusion, height of each tile that may show (one read each)
     var r0 = vec4<f32>(0.0);
     var r1 = vec4<f32>(0.0);
     var r2 = vec4<f32>(0.0);
     if (m.x > 0.0) {
-        r0 = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o0, la, ugx, ugy);
+        r0 = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o0, la, gx_p, gy_p);
     }
     if (m.y > 0.0) {
-        r1 = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o1, la, ugx, ugy);
+        r1 = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o1, la, gx_p, gy_p);
     }
     if (m.z > 0.0) {
-        r2 = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o2, la, ugx, ugy);
+        r2 = textureSampleGrad(cc0_rhm, cc0_samp, uv + hx.o2, la, gx_p, gy_p);
     }
     let hs = vec3<f32>(r0.z, r1.z, r2.z);
     let wb = sp_hex_blend(hx.w, hs, m);
@@ -886,8 +997,8 @@ fn sp_pave_taps(uv: vec2<f32>, hx: SpHex, m: vec3<f32>, la: i32, ugx: vec2<f32>,
             off = hx.o2;
         }
         let q = uv + off;
-        t.alb = t.alb + wk * textureSampleGrad(cc0_albedo, cc0_samp, q, la, ugx, ugy).rgb;
-        t.nrm = t.nrm + wk * (textureSampleGrad(cc0_normal, cc0_samp, q, la, ugx, ugy).xy * 2.0 - 1.0);
+        t.alb = t.alb + wk * textureSampleGrad(cc0_albedo, cc0_samp, q, la, gx_p, gy_p).rgb;
+        t.nrm = t.nrm + wk * (textureSampleGrad(cc0_normal, cc0_samp, q, la, gx_p, gy_p).xy * 2.0 - 1.0);
         // each tile its own small shift of tone (another quarry lot, another soiling); none on the scan's own tiling
         t.tone = t.tone + wk * select(0.0, st_hash(off * 97.0 + 1.7) - 0.5, any(off != vec2<f32>(0.0)));
     }
@@ -1158,23 +1269,59 @@ fn sp_paint_wear(s: ptr<function, Surface>, world: vec3<f32>, an: f32, dpx: vec3
         let film = (1.0 - SG_WIDE_MATTE * wide) * (1.0 - 0.5 * worn);
         sg_coat(SG_POLISH_WHEEL * film * sg_top_share(SP_UP, v, SG_MACRO_SLOPE, SG_TOPS_WHEEL) * (1.0 - clamp(sp_seal.x, 0.0, 1.0)), SG_COAT_ROUGH_WHEEL, SP_UP, v);
     }
+    sp_paint_pos = q;
+    sp_paint_worn_k = worn;
+    sp_paint_has_pos = true;
 }
 
 // ---- wet paint (draw.wgsl, the street paint) -------------------------------------------
+
+var<private> sp_paint_pos: vec2<f32> = vec2<f32>(0.0);
+var<private> sp_paint_worn_k: f32 = 0.0;
+var<private> sp_paint_has_pos: bool = false;
+
+// Wet thermoplastic marking shading: follows `--weather damp` drying patches
+// (`sky_damp_left`) and distinguishes intact glossy thermoplastic (`0.12–0.18`)
+// from worn-through rough asphalt patches (`0.32–0.42`) so crosswalk bars break
+// up wet light trails realistically instead of reading as uniform tape.
+fn sp_paint_wet_at(s: ptr<function, Surface>, p: vec2<f32>, has_pos: bool, worn: f32, kd: f32, darken_albedo: bool) {
+    var w = skyu.wet.x;
+    if (!sky_on(skyu.flags.x, SKY_WET) || w < 0.02) {
+        return;
+    }
+    if (has_pos && sky_on(skyu.flags.x, SKY_DAMP)) {
+        w = w * sky_damp_left(p, kd);
+    }
+    let wn = clamp(worn, 0.0, 1.0);
+    if (darken_albedo) {
+        let dk = mix(SP_PAINT_WET_DARKEN, 0.62, wn);
+        (*s).albedo = (*s).albedo * mix(1.0, dk, w);
+    }
+    let micro = select(0.5, st_noise(p * 1.35 + vec2<f32>(4.1, 9.7)), has_pos);
+    let gloss_r = clamp(SP_PAINT_WET_GLOSS + (micro - 0.5) * 0.055, 0.12, 0.18);
+    let worn_r = clamp(SP_PAINT_WET_WORN + (micro - 0.5) * 0.09, 0.32, 0.42);
+    let wet_r = mix(gloss_r, worn_r, wn);
+    let w_r = pow(clamp(w, 0.0, 1.0), 0.78);
+    (*s).rough = mix((*s).rough, min((*s).rough, wet_r), w_r);
+    if (sky_w2_on()) {
+        sky_w2_water = max(sky_w2_water, w);
+    }
+    if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+        sky_streak_w = w;
+        sky_streak_pud = 0.0;
+    }
+    if (SKY_WR_FULL) {
+        let pk = wet_r / max(SKY_CINE_WET_ROUGH.x, 0.05);
+        sky_wr_alpha_k = clamp(pk * pk, 0.45, 4.2);
+    }
+}
 
 // Thermoplastic and paint do not soak: the film over them darkens them a
 // little (its index against the paint's) and makes them glossy, and they take
 // the film's streaks of the lamps (sky_light.wgsl) as the asphalt round them.
 fn sp_paint_wet(s: ptr<function, Surface>) {
-    let w = skyu.wet.x;
-    if (!sky_on(skyu.flags.x, SKY_WET) || w < 0.02) {
-        return;
-    }
-    (*s).albedo = (*s).albedo * mix(1.0, SP_PAINT_WET_DARKEN, w);
-    (*s).rough = mix((*s).rough, min((*s).rough, SP_PAINT_WET_ROUGH), w);
-    if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
-        sky_streak_w = w;
-    }
+    sp_paint_wet_at(s, sp_paint_pos, sp_paint_has_pos, sp_paint_worn_k, -1.0, true);
+    sp_paint_has_pos = false;
 }
 
 // ---- `--street-wear`: the carriageway's distress by its causes (SF_STREET_WEAR) ---------
@@ -1902,6 +2049,17 @@ fn wr_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
     (*s).ao = ao;
     (*s).rough = rough;
     (*s).n = n;
+    if (!SF_STREETSCAPE_LOOK) {
+        let g_k = sp_kerb_granite(s, world, face, kd, fw);
+        sp_kerb_wet(s, world, face, kd, g_k);
+    }
+// sf:TAA_POLISH+
+    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+        let ratio = clamp(fw / max(r, 0.01), 0.0, 1.5);
+        let arris_w = 1.0 - smoothstep(0.0, r * 1.5, e);
+        (*s).rough = lk_spec_aa_rough((*s).rough, min(0.18, 0.24 * ratio * ratio * arris_w));
+    }
+// sf:end
 }
 
 // The walk's along coordinate (as weathering.wgsl `wx_run`) anchored on the
@@ -2000,15 +2158,16 @@ fn wr_joint(x: f32, t: f32, hn: f32, hf: f32, fx: f32, dir: vec2<f32>) -> vec4<f
 fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al: f32, k: f32, kd: f32, tan: vec2<f32>, nrm: vec2<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let pitch = CC0_SCORING_M;
     let v = normalize(frame.cam_pos.xyz - world);
-    // Gate on `SF_AAA_BUILDINGS` (stays live in split `CITY_STREET` while `medium` keeps `false`):
+    // Gate on `SF_AAA_BUILDINGS || SF_STREETSCAPE_LOOK` (keeps legacy `medium` byte-identical):
     // measure elevation against the sloped sidewalk normal `n_geom` so uphill grades never drive
     // `v.y -> 0` and stretch 5 mm expansion joints into 30 cm black horizontal bars.
-    let v_up = select(v.y, dot(v, n_geom), SF_AAA_BUILDINGS);
+    let wr_slope_safe = SF_AAA_BUILDINGS || SF_STREETSCAPE_LOOK;
+    let v_up = select(v.y, dot(v, n_geom), wr_slope_safe);
     if (v_up <= 0.002) {
         return;
     }
-    let t_min = select(0.0, 0.38, SF_AAA_BUILDINGS);
-    let h_scale = select(1.0, 0.30, SF_AAA_BUILDINGS);
+    let t_min = select(0.0, 0.38, wr_slope_safe);
+    let h_scale = select(1.0, 0.30, wr_slope_safe);
     var alb = 1.0;
     var occ = 1.0;
     var lean = vec2<f32>(0.0);
@@ -2046,7 +2205,7 @@ fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al:
             lean = lean + r.zw;
         }
     }
-    if (SF_AAA_BUILDINGS) {
+    if (wr_slope_safe) {
         // Keep heaved uphill sidewalk joints as crisp dark-grey tooled grooves rather than
         // self-shadowed pitch-black horizontal bars.
         alb = max(alb, 0.50);
@@ -2480,6 +2639,8 @@ fn ssl_road(
     fw: f32,
     has_sem: bool,
     is_junction: bool,
+    is_bike: bool,
+    tint: vec3<f32>,
     uv_wp: vec4<f32>,
     low_spot_w: f32,
     lane_id: u32,
@@ -2493,7 +2654,32 @@ fn ssl_road(
     var rough = (*s).rough;
     var lean = vec2<f32>(0.0);
 
-    // If `--street-pbr` is off, establish physically calibrated weathered-asphalt variation.
+    // Protected green bikeways (`SurfaceKind::BikeLane`): clean anti-skid FHWA green resin
+    // with rotated multi-octave quartz-grit roughness (zero axis-aligned honeycomb tiling!)
+    // and NEVER overlaid with black cross-lane tyre skids or oil.
+    if (is_bike) {
+        let q1 = vec2<f32>(q.x * 0.80 - q.y * 0.60, q.x * 0.60 + q.y * 0.80);
+        let q2 = vec2<f32>(q.x * 0.36 + q.y * 0.933, -q.x * 0.933 + q.y * 0.36);
+        let warp = vec2<f32>(st_noise(q1 / 0.65 + 2.3), st_noise(q2 / 0.65 + 8.9)) * 0.045;
+        let grit = st_noise((q1 + warp) / 0.13 + 3.1) * 0.45
+            + st_noise((q2 - warp) / 0.055 + 7.7) * 0.35
+            + st_noise((q1 * 1.37 + q2 * 0.61) / 0.027 + 13.4) * 0.20;
+        let wear = 0.92 + 0.08 * st_noise(q1 / 4.8 + 1.9);
+        var ba = tint * vec3<f32>(0.90, 0.98, 0.90) * wear * (0.95 + 0.10 * grit * wx_keep(0.08, fw));
+        var br = clamp(0.76 + (grit - 0.5) * 0.12 - 0.34 * wet, 0.22, 0.95);
+        if (wet > 0.01) {
+            ba = ba * mix(1.0, 0.68, wet);
+        }
+        (*s).albedo = ba;
+        (*s).rough = br;
+        (*s).ao = 1.0;
+        (*s).n = n_geom;
+        return;
+    }
+
+    // Calibrate aged SF asphalt under `--streetscape-look` to realistic coarse-aggregate
+    // charcoal-slate (strong tonal contrast against warm light-grey concrete sidewalks, while
+    // keeping shaded downtown lanes legible rather than pitch black).
     if (!SF_STREET_PBR) {
         let m1 = st_noise(q / 34.0 + 3.7);
         let m2 = st_noise(q / 8.7 + 9.1);
@@ -2504,6 +2690,14 @@ fn ssl_road(
         a = a * mix(vec3<f32>(0.97, 0.985, 1.02), vec3<f32>(1.045, 1.0, 0.935), ox);
         rough = clamp(SP_ASPHALT_ROUGH * clamp(rough / max(ST_ASPHALT_ROUGHNESS, 0.1), 0.65, 1.15), 0.35, 0.98);
     }
+    let agg_c = st_noise(q / 0.14 + 5.3);
+    let agg_f = st_noise(q / 0.032 + 11.7);
+    let agg = (agg_c * 0.55 + agg_f * 0.45 - 0.5) * wx_keep(0.05, fw);
+    a = a * vec3<f32>(0.62, 0.64, 0.67) * (1.0 + 0.16 * agg);
+    rough = clamp(mix(rough, 0.84, 0.35) + 0.08 * agg, 0.35, 0.98);
+    let agg_nx = (st_noise(q / 0.045 + vec2<f32>(1.7, 4.1)) - 0.5) * 0.06 * wx_keep(0.045, fw);
+    let agg_nz = (st_noise(q / 0.045 + vec2<f32>(8.3, 2.9)) - 0.5) * 0.06 * wx_keep(0.045, fw);
+    lean = lean + vec2<f32>(agg_nx, agg_nz);
 
     // Resolve lane-aligned frame: explicit semantics -> DK_LANE decal -> kerb gradient.
     let fr = sp_frame();
@@ -2583,13 +2777,22 @@ fn ssl_road(
         dip = max(dip, rut_d * wp * 0.8);
     }
 
+    let wr_active = SKY_WR_FULL && sky_w2_on();
+    let dry_keep = select(1.0 - wet, 1.0, wr_active);
     if (wp > 0.005) {
         // Harmonize strength when `--street-pbr` / `--road-wear` already applied track polish.
         let p_scale = select(1.0, 0.45, SF_STREET_PBR || SF_ROAD_WEAR);
         let lk = wx_keep(0.06, fw);
         let tread = mix(0.25, smoothstep(0.45, 0.82, st_noise(vec2<f32>(along / 1.9, across / 0.07 + 5.1))), lk);
         a = a * mix(vec3<f32>(1.0), vec3<f32>(1.085, 1.085, 1.10), wp * p_scale) * (1.0 - 0.06 * tread * wp * p_scale);
-        rough = mix(rough, sp_wheel_polish(), 0.72 * wp * p_scale * (1.0 - wet));
+        rough = mix(rough, sp_wheel_polish(), 0.72 * wp * p_scale * dry_keep);
+    }
+    if (wr_active) {
+        // Unworn shoulders and coarse aggregate strips stay rough so `sky_wr_film_k`
+        // separates polished wheel ruts (0.13-0.18) from coarse damp shoulders (0.30-0.44).
+        let coarse_n = st_noise(q / 3.4 + vec2<f32>(2.7, 8.3));
+        let shoulder = clamp(1.0 - wp * 1.4, 0.0, 1.0);
+        rough = clamp(rough + 0.10 * shoulder * coarse_n, 0.25, 0.96);
     }
 
     // 2. Braking rubber & idle oil-drip buildup ahead of stop lines (and bus stops).
@@ -2609,7 +2812,7 @@ fn ssl_road(
             let streak = mix(0.55, st_noise(vec2<f32>(along / 1.35, across / 0.11 + vseed * 9.0)) * 0.65 + st_noise(vec2<f32>(along / 0.42, across / 0.045 + 3.3)) * 0.35, wx_keep(0.08, fw));
             let rub = brake_z * wp * clamp(streak, 0.0, 1.0);
             a = a * (1.0 - 0.28 * rub);
-            rough = mix(rough, 0.42, 0.45 * rub * (1.0 - wet));
+            rough = mix(rough, 0.42, 0.45 * rub * dry_keep);
         }
         if (queue_z > 0.01 && abs(lane_norm) < 0.55) {
             let ctr = 1.0 - smoothstep(0.06, 0.46, abs(lane_norm));
@@ -2639,7 +2842,7 @@ fn ssl_road(
         let scrub = mix(0.55, st_noise(q / 0.9 + 5.7) * 0.6 + st_noise(q / 0.22 + 2.1) * 0.4, wx_keep(0.22, fw));
         let scuff = arcs * vary * scrub;
         a = a * (1.0 - 0.16 * scuff);
-        rough = mix(rough, sp_wheel_polish() * 1.15, 0.42 * scuff * (1.0 - wet));
+        rough = mix(rough, sp_wheel_polish() * 1.15, 0.42 * scuff * dry_keep);
         // Subtle junction core oil & tyre dust
         let core_oil = smoothstep(0.48, 0.85, st_noise(q / 2.7 + 9.3)) * 0.40;
         a = a * (1.0 - 0.10 * core_oil * (1.0 - 0.6 * wet));
@@ -2668,10 +2871,11 @@ fn ssl_road(
     let wet_darken = select(SP_WET_DARKEN, 1.0, SF_STREET_PBR);
     sp_wet_relief(&a, &rough, q, dip, fw, wet_darken);
     if (wet > 0.01) {
-        // Physically legible wet roughness: damp porous asphalt drops sharply in wheel tracks
-        // and stays slightly coarser on unworn shoulders; pooled low spots become glossy basins.
-        let damp_r = mix(0.46, 0.24, clamp(wp * 0.85 + low_spot_w * 0.5, 0.0, 1.0));
-        rough = mix(rough, min(rough, damp_r), wet * 0.82);
+        if (!wr_active) {
+            // Without `--wet-relief`, apply damp roughness shift directly here.
+            let damp_r = mix(0.46, 0.24, clamp(wp * 0.85 + low_spot_w * 0.5, 0.0, 1.0));
+            rough = mix(rough, min(rough, damp_r), wet * 0.82);
+        }
         // Dark soaked capillary rim around standing puddles
         let rim = smoothstep(0.02, 0.35, sp_pond) * (1.0 - smoothstep(0.55, 0.95, sp_pond));
         a = a * (1.0 - 0.12 * rim * wet);
@@ -2730,8 +2934,11 @@ fn ssl_gutter(
     let streak = mix(0.55, st_noise(vec2<f32>(along / 2.1, kd_pos / 0.055) + 4.4) * 0.65 + st_noise(vec2<f32>(along / 0.55, kd_pos / 0.025) + 8.3) * 0.35, wx_keep(0.055, fw));
     let grime = flow * (0.55 + 0.45 * streak);
     let g_scale = select(1.0, 0.55, SF_STREET_PBR);
-    a = a * mix(vec3<f32>(1.0), vec3<f32>(0.56, 0.54, 0.49), grime * 0.72 * g_scale);
+    a = a * 1.12 * mix(vec3<f32>(1.0), vec3<f32>(0.52, 0.50, 0.45), grime * 0.72 * g_scale);
     rough = clamp(rough + 0.06 * grime - 0.14 * flow * ssl_wet_factor(), 0.24, 1.0);
+    // Crisp curb-to-gutter flow-line contact ambient occlusion so curb transitions read clearly.
+    let toe_ao = mix(0.46, 1.0, smoothstep(0.0, 0.14, kd_pos));
+    (*s).ao = (*s).ao * toe_ao;
 
     // Standing runoff puddle in flow line and low spots.
     let reach = 0.60 + 0.85 * st_noise(vec2<f32>(along / 3.7, 8.1)) + 0.65 * low_spot_w;
@@ -2749,6 +2956,8 @@ fn ssl_kerb(
     cls: u32,
     kd: f32,
     n_geom: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
     fw: f32,
     has_sem: bool,
     sk: u32,
@@ -2756,6 +2965,8 @@ fn ssl_kerb(
     red_curb_w: f32,
     flags: u32,
     vseed: f32,
+    rp_packed: bool,
+    rp_curb_id: u32,
 ) {
     if (CC0_CURB_H <= 0.0) {
         return;
@@ -2763,6 +2974,12 @@ fn ssl_kerb(
     let face = select(cls == SC_KERB_FACE, sk == SSL_KIND_KERB_FACE, has_sem);
     if (!(SF_STREET_PBR && SF_WALK_RELIEF) && kd >= 0.0) {
         wr_kerb(s, world, cls, kd, n_geom, fw);
+    }
+    var granite = 0.0;
+    if (SF_REAL_PAVING && rp_packed) {
+        granite = rp_curb_apply(s, world, face, kd, n_geom, dpx, dpy, fw, rp_curb_id);
+    } else {
+        granite = sp_kerb_granite(s, world, face, kd, fw);
     }
 
     // Explicit red daylighting / no-park zone paint driven by `StreetVertexSemantics`.
@@ -2783,13 +3000,18 @@ fn ssl_kerb(
         (*s).rough = mix((*s).rough, 0.72, clamp(cover, 0.0, 1.0));
     }
 
-    // Wet kerb darkening and darkened splash zone near gutter toe.
-    let wet = ssl_wet_factor();
-    if (wet > 0.01) {
-        let splash = select(0.35, 1.0 - smoothstep(0.0, CC0_CURB_H * 0.85, max(kd, 0.0)), face);
-        (*s).albedo = (*s).albedo * mix(1.0, SP_CONCRETE_WET_DARKEN, wet * (0.45 + 0.55 * splash));
-        (*s).rough = mix((*s).rough, 0.38, wet * (0.35 + 0.45 * splash));
+    // Wet kerb splash darkening (`SP_KERB_WET_DARKEN = 0.72`), curb-top grazing sheen,
+    // and granite/concrete damp roughness.
+    sp_kerb_wet(s, world, face, kd, granite);
+// sf:STREETSCAPE_LOOK&TAA_POLISH+
+    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+        let r_aa = CC0_CURB_H * SP_ARRIS_SHARE;
+        let e_aa = select(max(kd, 0.0), max(CC0_CURB_H - kd, 0.0), face);
+        let ratio = clamp(fw / max(r_aa, 0.01), 0.0, 1.5);
+        let arris_w = 1.0 - smoothstep(0.0, r_aa * 1.5, e_aa);
+        (*s).rough = lk_spec_aa_rough((*s).rough, min(0.18, 0.24 * ratio * ratio * arris_w));
     }
+// sf:STREETSCAPE_LOOK+
 }
 
 // Block-perimeter aligned concrete sidewalk slabs, varied pour tones, and curb-ramp tactile domes.
@@ -2809,14 +3031,26 @@ fn ssl_walk(
     uv_wp: vec4<f32>,
     low_spot_w: f32,
     flags: u32,
+    vseed: f32,
+    rp_packed: bool,
+    rp_pave_id: u32,
 ) {
-    // Do not overwrite laid stone/brick plazas.
-    if (cc0_p_plaza.w > 0.5) {
+    // Do not overwrite legacy laid stone/brick plazas unless explicitly dispatched by `--real-paving`.
+    if (cc0_p_plaza.w > 0.5 && !(SF_REAL_PAVING && rp_packed)) {
         return;
     }
     let pitch = CC0_SCORING_M;
-    if (pitch <= 0.0) {
+    if (!SF_REAL_PAVING && pitch <= 0.0) {
         return;
+    }
+
+    let rp_laid_paver = SF_REAL_PAVING && rp_packed && !rp_is_scored_concrete(rp_pave_id);
+    if (SF_REAL_PAVING) {
+        if (rp_packed) {
+            rp_paving_apply(s, world, n_geom, dpx, dpy, fw, rp_pave_id, vseed, false);
+        } else {
+            rp_block_concrete_tint(s, world.xz, select(-1.0, vseed, has_sem), fw);
+        }
     }
 
     let g = wx_kerb_grad();
@@ -2841,8 +3075,36 @@ fn ssl_walk(
         k_off = dot(tile, vec2<f32>(131.0, 977.0));
     }
 
+    // Subtle broom-finish concrete micro-grain + warm light-concrete contrast vs dark asphalt,
+    // or monolithic heavy-pour driveway apron finish (distinct tone, transverse broom grain,
+    // crisp gutter-lip joint, and subtle vehicle tire tracks) on `SSL_KIND_DRIVEWAY`.
+    let is_driveway = has_sem && sk == SSL_KIND_DRIVEWAY;
+    if (is_driveway) {
+        let keep_d = wx_keep(0.06, fw);
+        let broom_d = (st_noise(vec2<f32>(along * 3.5, across * 24.0) + 2.7) - 0.5) * keep_d;
+        let tire = smoothstep(0.18, 0.75, across) * (0.5 + 0.5 * sin(along * 3.8 + vseed * 6.283)) * wx_keep(0.35, fw);
+        let lip_joint = wx_band(across, 0.022, fw) * wx_keep(0.08, fw);
+        let slope_k = smoothstep(0.9992, 0.991, n_geom.y);
+        (*s).albedo = (*s).albedo
+            * vec3<f32>(0.90, 0.895, 0.88)
+            * (1.0 + 0.06 * broom_d - 0.08 * tire - 0.38 * lip_joint - 0.04 * slope_k);
+        (*s).rough = clamp((*s).rough + 0.04 * broom_d - 0.06 * tire + 0.08 * lip_joint, 0.52, 0.98);
+        (*s).ao = mix((*s).ao, 0.95, 0.55) * (1.0 - 0.35 * lip_joint);
+        (*s).n = normalize(mix((*s).n, n_geom, 0.72));
+    } else if (!rp_laid_paver) {
+        let broom = (st_noise(world.xz / 0.06 + 4.3) - 0.5) * wx_keep(0.06, fw);
+        (*s).albedo = (*s).albedo * vec3<f32>(1.06, 1.05, 1.02) * (1.0 + 0.05 * broom);
+        (*s).rough = clamp((*s).rough + 0.05 * broom, 0.55, 0.98);
+    }
+
     // 1. Slab scoring, varied pour tones, settlement tilt, cracks, and recessed joints.
-    if (has_frame && (!SF_STREET_PBR || has_sem)) {
+    //    When `SF_STREET_PBR && gl > 0.3`, `sp_slabs` + `wr_joints` already rendered crisp
+    //    kerb-aligned 3 ft SF concrete squares from the linear kerb gradient — do NOT double-draw
+    //    a competing world-X/Z grid on top; apply semantic slab scoring only when `!SF_STREET_PBR`
+    //    or on wide islands/plazas where `gl <= 0.3`. Suppressed on non-concrete laid paving
+    //    and monolithic poured driveway aprons.
+    let need_ssl_slabs = pitch > 0.0 && !rp_laid_paver && !is_driveway && has_frame && (!SF_STREET_PBR || gl <= 0.3);
+    if (need_ssl_slabs) {
         let cell = floor(vec2<f32>(along, across) / pitch) + vec2<f32>(k_off, 0.0);
         let la = fract(along / pitch);
         let lc = fract(across / pitch);
@@ -2854,7 +3116,7 @@ fn ssl_walk(
         let h6 = st_hash(cell + vec2<f32>(37.3, 88.1));
         let h7 = st_hash(cell + vec2<f32>(63.7, 29.9));
 
-        let strength = select(1.0, 0.55, SF_STREET_PBR);
+        let strength = select(1.0, 0.72, SF_STREET_PBR);
         var tilt = (vec2<f32>(h1, h2) - 0.5) * 2.0 * SP_SLAB_TILT * strength;
         if (h3 < SP_SLAB_HEAVE_SHARE) {
             tilt = tilt * 3.0;
@@ -2877,23 +3139,22 @@ fn ssl_walk(
         let pk = (1.0 - smoothstep(pitch * 0.3, pitch * 0.9, fw)) * seam * strength;
         (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), hue * pour, pk);
 
-        // Recessed dirt-packed contraction joints with subtle normal bevel
-        if (!SF_STREET_PBR || !SF_WALK_RELIEF) {
-            let jk = wx_band(dj, pitch * 0.0075, fw) * (0.65 + 0.35 * keep) * strength;
-            (*s).albedo = (*s).albedo * (1.0 - 0.52 * jk);
-            (*s).ao = (*s).ao * (1.0 - 0.45 * jk);
-            (*s).rough = min(1.0, (*s).rough + 0.10 * jk);
-            let nose = wx_band(abs(dj - 0.012), 0.008, fw) * keep * strength;
-            if (nose > 0.01) {
-                let da = min(pl.x, pitch - pl.x);
-                let dc = min(pl.y, pitch - pl.y);
-                let jdir = select(
-                    nrm * select(1.0, -1.0, pl.y < pitch * 0.5),
-                    tan * select(1.0, -1.0, pl.x < pitch * 0.5),
-                    da < dc,
-                );
-                sp_lean(s, jdir * 0.16 * nose);
-            }
+        // Recessed dirt-packed contraction joints with subtle normal bevel.
+        let j_str = select(strength, 0.85, has_sem);
+        let jk = wx_band(dj, pitch * 0.011, fw) * (0.72 + 0.28 * keep) * j_str;
+        (*s).albedo = (*s).albedo * (1.0 - 0.58 * jk);
+        (*s).ao = (*s).ao * (1.0 - 0.50 * jk);
+        (*s).rough = min(1.0, (*s).rough + 0.12 * jk);
+        let nose = wx_band(abs(dj - 0.012), 0.008, fw) * keep * j_str;
+        if (nose > 0.01) {
+            let da = min(pl.x, pitch - pl.x);
+            let dc = min(pl.y, pitch - pl.y);
+            let jdir = select(
+                nrm * select(1.0, -1.0, pl.y < pitch * 0.5),
+                tan * select(1.0, -1.0, pl.x < pitch * 0.5),
+                da < dc,
+            );
+            sp_lean(s, jdir * 0.16 * nose);
         }
 
         // Occasional hairline crack across older slabs
@@ -2971,6 +3232,10 @@ fn ssl_street(
     let sm = vo_ss_meta(in);
     let has_sem = sm.w != 0u && gut_w.w > 0.5;
     let sk = select(255u, sm.x & 255u, has_sem);
+    let mat_id = select(0u, (sm.x >> 8u) & 255u, has_sem);
+    let rp_packed = SF_REAL_PAVING && has_sem && (mat_id & RP_PACKED_BIT) != 0u;
+    let rp_pave_id = mat_id & 15u;
+    let rp_curb_id = (mat_id >> 4u) & 7u;
     let lane_id = (sm.x >> 16u) & 65535u;
     let flags = select(0u, sm.z, has_sem);
     let vseed = select(0.5, f32(sm.y & 65535u) / 65535.0, has_sem);
@@ -2983,18 +3248,39 @@ fn ssl_street(
     let is_gutter = (has_sem && sk == SSL_KIND_GUTTER) || (!has_sem && cls == SC_GUTTER);
     let is_kerb = (has_sem && (sk == SSL_KIND_KERB_FACE || sk == SSL_KIND_KERB_TOP))
         || (!has_sem && (cls == SC_KERB_FACE || cls == SC_KERB_TOP));
-    let is_walk = (has_sem && (sk == SSL_KIND_SIDEWALK || sk == SSL_KIND_CURB_RAMP || sk == SSL_KIND_MEDIAN || sk == SSL_KIND_DRIVEWAY))
+    let is_walk = (has_sem && (sk == SSL_KIND_SIDEWALK || sk == SSL_KIND_CURB_RAMP || sk == SSL_KIND_MEDIAN || sk == SSL_KIND_DRIVEWAY || (SF_REAL_PAVING && sk == SSL_KIND_PLAZA)))
         || (!has_sem && (cls == SC_FOOTWAY || cls == SC_RAMP));
 
     if (is_road) {
         let is_junc = (has_sem && (sk == SSL_KIND_JUNCTION || (flags & SSL_FLAG_JUNCTION) != 0u)) || (!has_sem && cls == SC_PAD);
-        ssl_road(s, in.world, kd, eff_kd, n_geom, fw, has_sem, is_junc, uv_wp, low_spot_w, lane_id, flags, vseed);
+        let is_bike = has_sem && sk == SSL_KIND_BIKE_LANE;
+        let is_non_asphalt_road = SF_REAL_PAVING && rp_packed && !is_bike
+            && rp_pave_id != RP_MAT_ASPHALT_FRESH
+            && rp_pave_id != RP_MAT_ASPHALT_WORN
+            && rp_pave_id != RP_MAT_ASPHALT_DAMAGED;
+        if (is_non_asphalt_road) {
+            rp_paving_apply(s, in.world, n_geom, dpx, dpy, fw, rp_pave_id, vseed, true);
+            let wet = ssl_wet_factor();
+            if (wet > 0.01) {
+                let dip = SP_BIRDBATH_M * (0.5 * smoothstep(0.60, 0.90, st_noise(in.world.xz / 4.1 + 7.1)) + low_spot_w);
+                var wa = (*s).albedo;
+                var wr = (*s).rough;
+                sp_wet_relief(&wa, &wr, in.world.xz, dip, fw, SP_CONCRETE_WET_DARKEN);
+                (*s).albedo = wa;
+                (*s).rough = mix(wr, min(wr, 0.34), wet * 0.72);
+            }
+        } else {
+            ssl_road(s, in.world, kd, eff_kd, n_geom, fw, has_sem, is_junc, is_bike, tint, uv_wp, low_spot_w, lane_id, flags, vseed);
+            if (SF_REAL_PAVING && rp_packed && !is_bike && rp_pave_id != RP_MAT_ASPHALT_WORN) {
+                rp_paving_apply(s, in.world, n_geom, dpx, dpy, fw, rp_pave_id, vseed, true);
+            }
+        }
     } else if (is_gutter) {
         ssl_gutter(s, in.world, eff_kd, tint, dpx, dpy, fw, has_sem, uv_wp, low_spot_w);
     } else if (is_kerb) {
-        ssl_kerb(s, in.world, cls, kd, n_geom, fw, has_sem, sk, uv_wp, red_curb_w, flags, vseed);
+        ssl_kerb(s, in.world, cls, kd, n_geom, dpx, dpy, fw, has_sem, sk, uv_wp, red_curb_w, flags, vseed, rp_packed, rp_curb_id);
     } else if (is_walk) {
-        ssl_walk(s, in.world, in.rel, cls, kd, eff_kd, n_geom, fw, dpx, dpy, has_sem, sk, uv_wp, low_spot_w, flags);
+        ssl_walk(s, in.world, in.rel, cls, kd, eff_kd, n_geom, fw, dpx, dpy, has_sem, sk, uv_wp, low_spot_w, flags, vseed, rp_packed, rp_pave_id);
     }
 }
 
@@ -3063,8 +3349,8 @@ fn ssl_paint(s: ptr<function, Surface>, in: VOut, an: f32, dpx: vec3<f32>, dpy: 
 
     (*s).albedo = a;
     (*s).rough = rough;
-    if (!SF_STREET_PBR) {
-        sp_paint_wet(s);
-    }
+    let worn_all = max(worn, select(0.0, sp_paint_worn_k, SF_STREET_PBR));
+    let kd_p = select(-1.0, gut_w.x, has_sem);
+    sp_paint_wet_at(s, q, true, worn_all, kd_p, !SF_STREET_PBR);
 }
 // sf:end

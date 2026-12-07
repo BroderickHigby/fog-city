@@ -7,6 +7,7 @@
 //! `vehicle.rs` for the car, `camera.rs` for the rigs, `routes.rs` for the
 //! scripted walk and drive the bench and tests run.
 
+pub mod bicycle;
 pub mod camera;
 pub mod character;
 pub mod harbour; // moored boats floating on the drawn sea
@@ -24,7 +25,9 @@ pub mod tuning;
 pub mod vehicle;
 pub mod weather;
 pub mod world;
+pub mod world_ground;
 
-pub use player::{CameraView, Mode, Player, PlayerState, StepInput}; // + PlayerState
+pub use player::{BoardingTarget, CameraView, Mode, Player, PlayerState, StepInput}; // + PlayerState
 pub use weather::WeatherPhysics;
-pub use world::{BuildingSet, CollisionWorld, DeckPart, Decks, ElevationGround, GroundProvider, LiftDef, PrismCut, SurfaceMesh, TileFeed, TileKey}; // + TileFeed, decks
+pub use world::{BuildingSet, CollisionWorld, DeckOpening, DeckPart, Decks, ElevationGround, GroundProvider, LiftDef, PrismCut, SurfaceMesh, TileFeed, TileKey, UndergroundRegion}; // + TileFeed, decks, deck openings
+pub use world_ground::{FarshoreDem, RegionalDem, WorldGround};

@@ -9,7 +9,7 @@ use eo_data::{CaStandards, DataPaths};
 use eo_sim::consts::FIXED_STEP_S;
 use eo_sim::geom::LaneRole;
 use eo_sim::life::{
-    AgeGroup, Citizen, CitizenLeg, CitizenProfile, CompanionDog, LifeSim, Occupation, OwnedVehicle,
+    AgeGroup, Citizen, CitizenLeg, CitizenProfile, CompanionDog, DogMind, LifeSim, Occupation, OwnedVehicle,
     PedObstacle, RESIDENT_DOG_ID_BASE, RESIDENT_VEHICLE_ID_BASE, RESIDENT_WALKER_ID_BASE,
     ScheduleBlock, WealthTier,
 };
@@ -1566,7 +1566,7 @@ fn deep_citizen_profiles_wealth_schools_kids_and_companion_dogs() {
         out.npc_rich.iter().any(|n| n.body_kind == NpcBodyKind::Child),
         "walking child citizen must emit NpcBodyKind::Child"
     );
-    let _ = CompanionDog { walker_id: 0, pos: [0.0, 0.0], yaw: 0.0, speed: 0.0, gait: 0.0, active: false };
+    let _ = CompanionDog { walker_id: 0, pos: [0.0, 0.0], yaw: 0.0, speed: 0.0, gait: 0.0, active: false, mind: DogMind::default() };
 }
 
 #[test]

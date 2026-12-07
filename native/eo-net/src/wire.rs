@@ -24,6 +24,8 @@ pub mod button {
     /// A tap: ride a landmark lift (eo-player lift.rs).
     pub const INTERACT: u16 = 256;
     pub const SHIFT_DIRECTION: u16 = 512;
+    pub const KEYBOARD_FORWARD: u16 = 1024;
+    pub const KEYBOARD_REVERSE: u16 = 2048;
     /// The taps (act on one step; a stood-in input drops them).
     pub const TAPS: u16 = JUMP | VEHICLE_TOGGLE | INTERACT | SHIFT_DIRECTION;
 }
@@ -72,6 +74,8 @@ impl NetInput {
             (s.handbrake, button::HANDBRAKE),
             (s.look_behind, button::LOOK_BEHIND),
             (s.interact, button::INTERACT),
+            (s.keyboard_forward, button::KEYBOARD_FORWARD),
+            (s.keyboard_reverse, button::KEYBOARD_REVERSE),
         ] {
             if on {
                 b |= bit;
@@ -98,6 +102,8 @@ impl NetInput {
             handbrake: b(button::HANDBRAKE),
             look_behind: b(button::LOOK_BEHIND),
             interact: b(button::INTERACT),
+            keyboard_forward: b(button::KEYBOARD_FORWARD),
+            keyboard_reverse: b(button::KEYBOARD_REVERSE),
         }
     }
 
@@ -423,6 +429,27 @@ mod tests {
         p.write(&mut b);
         assert_eq!(InputPacket::read(&b).unwrap(), p);
         assert!(b.len() < 120, "20 inputs in {} bytes", b.len());
+    }
+
+    #[test]
+    fn keyboard_directions_round_trip_as_held_inputs() {
+        let directions = [(true, false), (false, true), (true, true), (false, false)];
+        let inputs = directions.map(|(keyboard_forward, keyboard_reverse)| {
+            NetInput::quantize(
+                &StepInput { keyboard_forward, keyboard_reverse, ..Default::default() },
+                0.0,
+            )
+        });
+        let packet = InputPacket { inputs: inputs.to_vec(), ..Default::default() };
+        let mut bytes = Vec::new();
+        packet.write(&mut bytes);
+        let decoded = InputPacket::read(&bytes).unwrap();
+        assert_eq!(decoded, packet);
+        for (mut input, expected) in decoded.inputs.into_iter().zip(directions) {
+            input.buttons &= !button::TAPS;
+            let step = input.step_input();
+            assert_eq!((step.keyboard_forward, step.keyboard_reverse), expected);
+        }
     }
 
     #[test]

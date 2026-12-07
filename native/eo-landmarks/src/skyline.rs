@@ -551,6 +551,20 @@ pub fn plain_material(roughness: f64, metalness: f64, env: &str, flood: Option<[
     Material { roughness, metalness, env_class: env.into(), surface: None, draw: None, wire: false, surface_options: flood.map(|f| json!({ "flood": f })) }
 }
 
+/// Weathered architectural metal & painted-steel surface material (`surface: "lm-forged-iron"`,
+/// modulating around the material's own roughness, metalness, and vertex color).
+fn metal_surface_material(roughness: f64, metalness: f64, env: &str, floor_y: Option<f64>) -> Material {
+    Material {
+        roughness,
+        metalness,
+        env_class: env.into(),
+        surface: Some("lm-forged-iron".into()),
+        draw: None,
+        wire: false,
+        surface_options: floor_y.map(|y| json!({ "floorY": y })),
+    }
+}
+
 /// Weathered landmark roof, cornice & masonry-trim material (`surface: "precast"` with
 /// `bayM: 0, storeyM: 0`, signalling `landmarks_surface.wgsl` kind 4u to apply stone/brick
 /// micro-grain, rain-drip darkening, and corrugated clay-tile ribbing on warm pitched roofs).
@@ -2628,9 +2642,9 @@ pub fn build_tower(e: &Entry, points: &[f64], ground_at: &dyn Fn(f64, f64) -> f6
         draws.push(Draw { key: "roof".into(), role: Role::Near, material: roof_trim_material(), mesh: ms.roof_near.freeze() });
     }
     let metal_mat = if crate::towers4_on() {
-        plain_material(METAL4_ROUGHNESS, METAL4_METALNESS, "facade-metal", None)
+        metal_surface_material(METAL4_ROUGHNESS, METAL4_METALNESS, "facade-metal", None)
     } else {
-        plain_material(0.35, 0.7, "facade-metal", None)
+        metal_surface_material(0.35, 0.7, "facade-metal", None)
     };
     if !ms.metal_near.indices.is_empty() {
         draws.push(Draw { key: "metal".into(), role: Role::Near, material: metal_mat.clone(), mesh: ms.metal_near.freeze() });
@@ -2991,8 +3005,8 @@ pub fn build_ferry_night_illumination(height_at: &(dyn Fn(f64, f64) -> Option<f6
 /// an active working harbour at mid-range and street level (`lights` empty so tower beacon counts stay exact).
 pub fn build_moored_bay_vessels(sea_y: f64) -> Vec<Landmark> {
     let mut out = Vec::new();
-    let metal_mat = plain_material(0.34, 0.58, "facade-metal", None);
-    let hull_mat = plain_material(0.56, 0.06, "facade-masonry", None);
+    let metal_mat = metal_surface_material(0.34, 0.58, "facade-metal", None);
+    let hull_mat = metal_surface_material(0.56, 0.06, "facade-masonry", Some(sea_y));
     let glass_mat = plain_material(0.05, 0.35, "facade-glass", None);
 
     // Helper: assemble a sleek twin-hull SF Bay Catamaran Commuter Ferry with real glossy panoramic glass & mullions.

@@ -237,6 +237,38 @@ fn a_car_casts_a_sun_shadow_and_people_draw() {
     assert!(changed > 600, "person changed {changed} pixels");
 }
 
+/// With the camera's view culled late (against the occlusion pyramid,
+/// `cull_camera`) and no sun cascade refreshed (the sun at the horizon: no
+/// shadows), the camera still draws every car and person in view, as at noon:
+/// the tier cutoffs its `assign` reads are made on every frame. (They were
+/// made only on a frame with a cascade to refresh, so at sunrise and sunset no
+/// agent but the player was drawn.)
+#[test]
+fn the_camera_draws_agents_on_a_frame_with_no_cascade() {
+    let ctx = ctx();
+    let lib = library();
+    let r = renderer(&ctx, &lib);
+    assert!(r.occlusion_on(), "the late camera cull needs the occlusion pass (the compacted lists)");
+    let a = r.agents.get().unwrap();
+    let cam = Camera::new(Vec3::new(0.0, 1.7, 0.0), 0.0, 0.0, W as f32 / H as f32);
+    // Three sedans 12 m ahead and three people 5 m ahead, all in view.
+    let mut list: Vec<GpuAgent> = (0..3).map(|k| car(&lib, "sedan", Vec3::new(-5.0 + k as f32 * 5.0, 0.0, -12.0), 0.0)).collect();
+    list.extend((0..3).map(|k| person(&lib, Vec3::new(k as f32 - 1.0, 0.0, -5.0), 1.2)));
+    a.upload(&ctx.queue, &list);
+    let drawn = |hour: f64| {
+        r.look.set_time_of_day(hour);
+        render(&ctx, &r, &cam, 3);
+        (r.look.encoded_shadow_mask(), a.stats_readback(&ctx).unwrap()[0])
+    };
+    let (mask, noon) = drawn(12.0);
+    assert_ne!(mask, 0, "at noon a cascade is refreshed on every frame");
+    assert_eq!(noon, 6, "at noon the camera draws the 3 cars and 3 people");
+    // 07:00 on the game's 22 September: the sun 0.1 degrees under the horizon.
+    let (mask, dawn) = drawn(7.0);
+    assert_eq!(mask, 0, "with the sun under the horizon no cascade is refreshed");
+    assert_eq!(dawn, 6, "at sunrise the camera draws the same 3 cars and 3 people");
+}
+
 /// A car in a tunnel's bore (eo_agents `AGENT_IN_BORE`, `--tunnels`) is lit by
 /// the bore (structures.wgsl `sx_bore_light_at`), not by the sun and sky: at
 /// noon its roof reads at the bore's interior level, far under the same car
@@ -522,4 +554,78 @@ fn car_signals_pipelines_compile_across_high_hyper_and_play_stacks() {
                 .unwrap_or_else(|e| panic!("{label}: attach_agents: {e:#}"));
         });
     }
+}
+
+/// A creature (eo-agents `CLASS_CREATURE`, here the synthetic two-joint one)
+/// is skinned from its own clip set, culled in tiers of its own (its cap
+/// demotes the ninth nearest, and the cars' and people's tiers are as
+/// without it), its walk weight is its steer, and a leash's segment draws
+/// stretched by its steer.
+#[test]
+fn a_creature_is_skinned_from_its_own_clips_and_culled_in_its_own_tiers() {
+    use eo_agents::creatures::testing::{TINY, tiny_dir};
+    let ctx = ctx();
+    let mut lib = library();
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    lib.install_creatures(&paths.repo_root);
+    let model = lib.install_creature_from(&tiny_dir("gpu"), &TINY).expect("the tiny creature");
+    let leash = lib.meta.leash_model.expect("the leash's segment");
+    let meta = lib.meta.creatures.iter().find(|c| c.name == "tiny").unwrap().clone();
+    let r = renderer(&ctx, &lib);
+    let a = r.agents.get().unwrap();
+    let cam = Camera::new(Vec3::new(0.0, 1.7, 0.0), 0.0, 0.0, W as f32 / H as f32);
+    let critter = |pos: Vec3, anim: f32, steer: f32| GpuAgent { pos: pos.to_array(), model, rot: Quat::IDENTITY.to_array(), color: 0xffffffff, anim, steer, scale: 1.0, clip: 1, ..Default::default() };
+    let mut list = vec![];
+    for k in 0..6 {
+        list.push(car(&lib, "sedan", Vec3::new(-6.0 + k as f32 * 2.5, 0.0, -8.0 - k as f32 * 2.0), 0.0));
+    }
+    for k in 0..12 {
+        list.push(critter(Vec3::new(-1.5 + (k % 4) as f32, 0.0, -3.0 - (k / 4) as f32), 0.0, 0.0));
+    }
+    list.push(GpuAgent { pos: [0.5, 0.5, -3.0], model: leash, rot: Quat::IDENTITY.to_array(), flags: eo_agents::AGENT_PLAYER, steer: 0.3, scale: 0.006, ..Default::default() });
+    a.upload(&ctx.queue, &list);
+    render(&ctx, &r, &cam, 1);
+    let stats = a.stats_readback(&ctx).unwrap();
+    assert_eq!((stats[8], stats[9], stats[10]), (6, 0, 13), "submitted per class: vehicles, people, creatures");
+    let cmds = a.commands_readback(&ctx).unwrap();
+    let sedan = lib.models[lib.model("sedan").unwrap() as usize];
+    assert_eq!((cmds[sedan.meshes[0] as usize][1], cmds[sedan.meshes[1] as usize][1]), (2, 4), "the cars' tiers as without creatures");
+    let m = lib.models[model as usize];
+    let tiers: Vec<u32> = (0..4).map(|k| cmds[m.meshes[k] as usize][1]).collect();
+    // the cap stops at a whole distance bin (0.5 m): at most 8 at LOD0, the rest at LOD1.
+    assert!(tiers[0] > 0 && tiers[0] <= 8 && tiers[0] + tiers[1] == 12 && tiers[2] + tiers[3] == 0, "the creature cap: {tiers:?}");
+    let lm = lib.models[leash as usize];
+    assert_eq!(cmds[lm.meshes[0] as usize][1], 1, "the leash's segment is drawn");
+
+    // Pixels: one creature 1.5 m before a camera at its height.
+    let cam2 = Camera::new(Vec3::new(0.0, 0.3, 1.5), 0.0, 0.0, W as f32 / H as f32);
+    let walk = meta.find("Walk").unwrap();
+    let shot = |agents: &[GpuAgent]| {
+        a.upload(&ctx.queue, agents);
+        render(&ctx, &r, &cam2, 16)
+    };
+    let none = shot(&[]);
+    let start = shot(&[critter(Vec3::ZERO, meta.phase(walk, 0.0, true), 1.0)]);
+    let again = shot(&[critter(Vec3::ZERO, meta.phase(walk, 0.0, true), 1.0)]);
+    let turned = shot(&[critter(Vec3::ZERO, meta.phase(walk, 0.97, true), 1.0)]);
+    let standing = shot(&[critter(Vec3::ZERO, meta.phase(walk, 0.97, true), 0.0)]);
+    // Only the pixels about the creature (the frame's exposure settles between shots).
+    let (x0, y0) = project(&cam2, Vec3::new(-0.35, 0.65, 0.0));
+    let (x1, y1) = project(&cam2, Vec3::new(0.35, 0.0, 0.0));
+    let diff = |p: &[f32], q: &[f32]| {
+        let mut n = 0;
+        for y in y0.min(H - 1)..=y1.min(H - 1) {
+            for x in x0.min(W - 1)..=x1.min(W - 1) {
+                let i = (y * W + x) as usize;
+                n += ((p[i] - q[i]).abs() > 0.25 * q[i].abs().max(1e-3)) as usize;
+            }
+        }
+        n
+    };
+    let noise = diff(&again, &start);
+    eprintln!("creature px: drawn {} turned {} standing {} noise {noise}", diff(&start, &none), diff(&turned, &start), diff(&standing, &start));
+    assert!(diff(&start, &none) > 50 + noise, "the creature draws: {} px (noise {noise})", diff(&start, &none));
+    assert!(diff(&turned, &start) > 20 + 2 * noise, "its walk clip turns its neck: {} px (noise {noise})", diff(&turned, &start));
+    // steer 0: the standing slot's Idle at phase 0 (the bind), whatever the walk's phase.
+    assert!(diff(&standing, &start) <= noise + diff(&turned, &start) / 4, "steer 0 plays the standing clip: {} vs {} (noise {noise})", diff(&standing, &start), diff(&turned, &start));
 }

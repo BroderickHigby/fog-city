@@ -639,11 +639,24 @@ pub fn wet_darken() -> f64 {
 pub const WET_FILL: f64 = 0.55;
 /// The gutter pan's concrete soaks as the wet layer has it (no extra).
 pub const GUTTER_WET_DARKEN: f64 = 1.0;
+/// Splash-zone darkening on damp/wet kerb faces near the gutter toe (vertical
+/// kerb faces take road spray and retain moisture longer than upper slabs).
+pub const KERB_WET_DARKEN: f64 = 0.72;
+/// Historic San Francisco downtown / cable-car granite kerb crystalline
+/// roughness bands: dry weathered/bush-hammered granite (`0.42–0.78`) and
+/// damp/wet crystalline stone (`0.28–0.46`).
+pub const KERB_GRANITE_DRY_MIN: f64 = 0.42;
+pub const KERB_GRANITE_DRY_MAX: f64 = 0.78;
+pub const KERB_GRANITE_WET_MIN: f64 = 0.28;
+pub const KERB_GRANITE_WET_MAX: f64 = 0.46;
 /// Thermoplastic and paint do not soak: the film darkens them only by its
 /// own interface (Lekner & Dorf: a few to ten percent for a bright,
-/// non-porous surface) and makes them glossy (a water film's roughness).
+/// non-porous surface) and makes intact thermoplastic crisp and glossy
+/// (`0.12–0.18`) while worn-through aggregate patches stay rougher (`0.32–0.42`).
 pub const PAINT_WET_DARKEN: f64 = 0.9;
 pub const PAINT_WET_ROUGH: f64 = 0.15;
+pub const PAINT_WET_GLOSS: f64 = 0.15;
+pub const PAINT_WET_WORN: f64 = 0.37;
 
 /// Crack sealant (hot-poured rubberised bitumen, ASTM D6690, laid as an
 /// overband over the routed crack): fresh, its reflectance is the binder's
@@ -685,6 +698,60 @@ pub const PAINT_ROUGH_AGED: f64 = 0.52;
 pub const SETT_ALBEDO: f64 = 0.22;
 pub const BRICK_PAVER_ALBEDO: f64 = 0.28;
 pub const CONCRETE_PAVER_ALBEDO: f64 = 0.3;
+
+/// (`--real-paving` / `--no-real-paving`) Switch names for real-life street/sidewalk paving dispatch.
+pub const REAL_PAVING_SWITCH: &str = "--real-paving";
+pub const NO_REAL_PAVING_SWITCH: &str = "--no-real-paving";
+
+/// Canonical `PavingMaterial` / `CurbMaterial` shader IDs, compile-time synchronized
+/// with `eo_street::special_paving` (`eo_streetscape::paving_material`).
+pub const RP_PACKED_BIT: u32 = eo_street::special_paving::REAL_PAVING_PACKED_BIT as u32;
+pub const RP_MAT_CONCRETE_BROOM: u32 = eo_street::special_paving::PavingMaterial::ConcreteBroom as u32;
+pub const RP_MAT_CONCRETE_COMMERCIAL: u32 = eo_street::special_paving::PavingMaterial::ConcreteCommercial as u32;
+pub const RP_MAT_CONCRETE_PAVERS: u32 = eo_street::special_paving::PavingMaterial::ConcretePavers as u32;
+pub const RP_MAT_BRICK_HERRINGBONE: u32 = eo_street::special_paving::PavingMaterial::BrickHerringbone as u32;
+pub const RP_MAT_BRICK_RUNNING_BOND: u32 = eo_street::special_paving::PavingMaterial::BrickRunningBond as u32;
+pub const RP_MAT_GRANITE_SETT: u32 = eo_street::special_paving::PavingMaterial::GraniteSett as u32;
+pub const RP_MAT_COBBLESTONE: u32 = eo_street::special_paving::PavingMaterial::Cobblestone as u32;
+pub const RP_MAT_GRAVEL: u32 = eo_street::special_paving::PavingMaterial::Gravel as u32;
+pub const RP_MAT_COMPACTED: u32 = eo_street::special_paving::PavingMaterial::Compacted as u32;
+pub const RP_MAT_ASPHALT_FRESH: u32 = eo_street::special_paving::PavingMaterial::AsphaltFresh as u32;
+pub const RP_MAT_ASPHALT_WORN: u32 = eo_street::special_paving::PavingMaterial::AsphaltWorn as u32;
+pub const RP_MAT_ASPHALT_DAMAGED: u32 = eo_street::special_paving::PavingMaterial::AsphaltDamaged as u32;
+pub const RP_CURB_CONCRETE: u32 = eo_street::special_paving::CurbMaterial::ConcreteCurb as u32;
+pub const RP_CURB_GRANITE: u32 = eo_street::special_paving::CurbMaterial::GraniteCurb as u32;
+pub const RP_CURB_FLUSH: u32 = eo_street::special_paving::CurbMaterial::FlushCurb as u32;
+
+static REAL_PAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    static REAL_PAVING_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Enable or disable `--real-paving` process-wide (default: false until verified).
+pub fn set_real_paving(on: bool) {
+    REAL_PAVING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True when `--real-paving` shader dispatch is active.
+pub fn real_paving() -> bool {
+    REAL_PAVING_SCOPE
+        .with(|s| s.get())
+        .unwrap_or_else(|| REAL_PAVING.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Run `body` with `--real-paving` forced to `on` on the current thread (for deterministic tests).
+pub fn with_real_paving<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = REAL_PAVING_SCOPE.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REAL_PAVING_SCOPE.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
 
 /// The street dimensions the pass reads from the standards table.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -768,8 +835,15 @@ pub fn wgsl() -> String {
         ("SP_WET_DARKEN", wet_darken()),
         ("SP_WET_FILL", WET_FILL),
         ("SP_CONCRETE_WET_DARKEN", GUTTER_WET_DARKEN),
+        ("SP_KERB_WET_DARKEN", KERB_WET_DARKEN),
+        ("SP_GRANITE_DRY_MIN", KERB_GRANITE_DRY_MIN),
+        ("SP_GRANITE_DRY_MAX", KERB_GRANITE_DRY_MAX),
+        ("SP_GRANITE_WET_MIN", KERB_GRANITE_WET_MIN),
+        ("SP_GRANITE_WET_MAX", KERB_GRANITE_WET_MAX),
         ("SP_PAINT_WET_DARKEN", PAINT_WET_DARKEN),
         ("SP_PAINT_WET_ROUGH", PAINT_WET_ROUGH),
+        ("SP_PAINT_WET_GLOSS", PAINT_WET_GLOSS),
+        ("SP_PAINT_WET_WORN", PAINT_WET_WORN),
         ("SP_SEAL_ALBEDO", SEAL_ALBEDO),
         ("SP_SEAL_ALBEDO_AGED", SEAL_ALBEDO_AGED),
         ("SP_SEAL_ROUGH", SEAL_ROUGH),
@@ -937,8 +1011,279 @@ pub fn wgsl() -> String {
         s.push_str(&format!("const SA_MEAN_AO{i}: f32 = {};\n", f(*ao)));
         s.push_str(&format!("const SA_MEAN_TOPS{i}: f32 = {};\n", f(*tops)));
     }
+    // (`--real-paving` / `--no-real-paving`) compile-time shader feature toggle and canonical IDs.
+    // When off (default), emits empty 1-line stubs so default/agent/prop Metal shaders pay zero IR cost.
+    let rp_on = real_paving() || (crate::look::shader_features().street & crate::look::REAL_PAVING != 0);
+    s.push_str(&format!("const SF_REAL_PAVING: bool = {rp_on};\n"));
+    for (k, v) in [
+        ("RP_PACKED_BIT", RP_PACKED_BIT),
+        ("RP_MAT_CONCRETE_BROOM", RP_MAT_CONCRETE_BROOM),
+        ("RP_MAT_CONCRETE_COMMERCIAL", RP_MAT_CONCRETE_COMMERCIAL),
+        ("RP_MAT_CONCRETE_PAVERS", RP_MAT_CONCRETE_PAVERS),
+        ("RP_MAT_BRICK_HERRINGBONE", RP_MAT_BRICK_HERRINGBONE),
+        ("RP_MAT_BRICK_RUNNING_BOND", RP_MAT_BRICK_RUNNING_BOND),
+        ("RP_MAT_GRANITE_SETT", RP_MAT_GRANITE_SETT),
+        ("RP_MAT_COBBLESTONE", RP_MAT_COBBLESTONE),
+        ("RP_MAT_GRAVEL", RP_MAT_GRAVEL),
+        ("RP_MAT_COMPACTED", RP_MAT_COMPACTED),
+        ("RP_MAT_ASPHALT_FRESH", RP_MAT_ASPHALT_FRESH),
+        ("RP_MAT_ASPHALT_WORN", RP_MAT_ASPHALT_WORN),
+        ("RP_MAT_ASPHALT_DAMAGED", RP_MAT_ASPHALT_DAMAGED),
+        ("RP_CURB_CONCRETE", RP_CURB_CONCRETE),
+        ("RP_CURB_GRANITE", RP_CURB_GRANITE),
+        ("RP_CURB_FLUSH", RP_CURB_FLUSH),
+    ] {
+        s.push_str(&format!("const {k}: u32 = {v}u;\n"));
+    }
+    if rp_on {
+        s.push_str(RP_WGSL_ACTIVE);
+    } else {
+        s.push_str(RP_WGSL_STUBS);
+    }
     s
 }
+
+/// Zero-IR-overhead WGSL stubs emitted when `--real-paving` is off.
+const RP_WGSL_STUBS: &str = r#"
+fn rp_is_scored_concrete(pave_id: u32) -> bool { return true; }
+fn rp_block_concrete_tint(s: ptr<function, Surface>, world_xz: vec2<f32>, vseed: f32, fw: f32) {}
+fn rp_paving_apply(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, fw: f32, pave_id: u32, vseed: f32, is_road: bool) {}
+fn rp_curb_apply(s: ptr<function, Surface>, world: vec3<f32>, face: bool, kd: f32, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, fw: f32, curb_id: u32) -> f32 { return 0.0; }
+"#;
+
+/// Compact single-tap 4K CC0 paving & curb dispatch emitted only when `--real-paving` is active.
+const RP_WGSL_ACTIVE: &str = r#"
+fn rp_is_scored_concrete(pave_id: u32) -> bool {
+    return pave_id == RP_MAT_CONCRETE_BROOM || pave_id == RP_MAT_CONCRETE_COMMERCIAL;
+}
+
+// Deterministic per-block concrete pour tone, cement warmth, and roughness aging (~96 m noise cell,
+// matching `sp_kerb_granite`'s block hash; not a street dimension) so adjacent city blocks read as
+// distinct concrete pours rather than uniform copy-pasted grey strips.
+fn rp_block_concrete_tint(s: ptr<function, Surface>, world_xz: vec2<f32>, vseed: f32, fw: f32) {
+    let blk = floor(world_xz / 96.0);
+    let h0 = select(st_hash(blk + vec2<f32>(19.3, 73.1)), fract(vseed * 7.31 + 0.17), vseed >= 0.0);
+    let h1 = select(st_hash(blk + vec2<f32>(47.7, 11.9)), fract(vseed * 13.73 + 0.43), vseed >= 0.0);
+    let h2 = st_hash(blk + vec2<f32>(83.1, 29.5));
+    let keep = 1.0 - smoothstep(1.2, 4.5, fw);
+    let tone = mix(0.91, 1.09, 0.65 * h0 + 0.35 * h2);
+    let warm = (h1 - 0.5) * 0.07;
+    let tint = vec3<f32>(1.0 + warm, 1.0, 1.0 - warm) * tone;
+    (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), tint, keep);
+    (*s).rough = clamp((*s).rough + (h0 - 0.5) * 0.08 * keep, 0.48, 0.98);
+}
+
+// Single-tap 4K CC0 dispatch for all 12 canonical `PavingMaterial` classes.
+fn rp_paving_apply(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n_geom: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    fw: f32,
+    pave_id: u32,
+    vseed: f32,
+    is_road: bool,
+) {
+    var la: i32 = CC0_L_DIRTY_CONCRETE;
+    var base_alb: vec3<f32> = vec3<f32>(0.30, 0.295, 0.285);
+    var target_rough: f32 = 0.85;
+    var uv_scale: f32 = 1.0;
+    var n_str: f32 = 0.72;
+    var blend_k: f32 = 0.88;
+
+    switch (pave_id) {
+        case RP_MAT_CONCRETE_BROOM: {
+            la = CC0_L_DIRTY_CONCRETE;
+            base_alb = vec3<f32>(0.31, 0.305, 0.295);
+            target_rough = 0.86;
+            n_str = 0.45;
+            blend_k = 0.55;
+        }
+        case RP_MAT_CONCRETE_COMMERCIAL: {
+            la = CC0_L_CONCRETE_FLOOR_WORN_001;
+            base_alb = vec3<f32>(0.275, 0.272, 0.265);
+            target_rough = 0.76;
+            n_str = 0.55;
+            blend_k = 0.68;
+        }
+        case RP_MAT_CONCRETE_PAVERS: {
+            la = CC0_L_PATTERNED_CONCRETE_PAVERS;
+            base_alb = vec3<f32>(SP_CONCRETE_PAVER_ALBEDO) * vec3<f32>(0.99, 0.98, 0.96);
+            target_rough = 0.76;
+            n_str = 0.85;
+        }
+        case RP_MAT_BRICK_HERRINGBONE: {
+            la = CC0_L_HERRINGBONE_PAVEMENT;
+            base_alb = vec3<f32>(SP_BRICK_PAVER_ALBEDO) * vec3<f32>(1.18, 0.68, 0.52);
+            target_rough = 0.74;
+            n_str = 0.90;
+        }
+        case RP_MAT_BRICK_RUNNING_BOND: {
+            la = CC0_L_RED_BRICKS_04;
+            base_alb = vec3<f32>(SP_BRICK_PAVER_ALBEDO) * vec3<f32>(1.04, 0.66, 0.50);
+            target_rough = 0.76;
+            uv_scale = 1.35;
+            n_str = 0.88;
+        }
+        case RP_MAT_GRANITE_SETT: {
+            la = CC0_L_COBBLESTONE_FLOOR_08;
+            base_alb = vec3<f32>(SP_SETT_ALBEDO) * vec3<f32>(0.96, 0.98, 1.02);
+            target_rough = 0.66;
+            n_str = 0.95;
+        }
+        case RP_MAT_COBBLESTONE: {
+            la = CC0_L_COBBLESTONE_FLOOR_08;
+            base_alb = vec3<f32>(SP_SETT_ALBEDO) * vec3<f32>(1.02, 0.96, 0.88);
+            target_rough = 0.74;
+            uv_scale = 1.15;
+            n_str = 1.0;
+        }
+        case RP_MAT_GRAVEL: {
+            la = CC0_L_GRAVEL_FLOOR_03;
+            base_alb = vec3<f32>(0.24, 0.23, 0.21);
+            target_rough = 0.93;
+            n_str = 0.82;
+        }
+        case RP_MAT_COMPACTED: {
+            la = CC0_L_GRAVEL_FLOOR_03;
+            base_alb = vec3<f32>(0.27, 0.235, 0.185);
+            target_rough = 0.91;
+            uv_scale = 0.85;
+            n_str = 0.62;
+        }
+        case RP_MAT_ASPHALT_FRESH: {
+            la = CC0_L_CLEAN_ASPHALT;
+            base_alb = vec3<f32>(SP_ASPHALT_ALBEDO * 0.58) * vec3<f32>(0.97, 0.98, 1.01);
+            target_rough = 0.76;
+            n_str = 0.45;
+            blend_k = select(0.75, 0.65, is_road);
+        }
+        case RP_MAT_ASPHALT_WORN: {
+            la = CC0_L_WORN_ASPHALT;
+            base_alb = vec3<f32>(SP_ASPHALT_ALBEDO) * vec3<f32>(0.98, 0.99, 1.01);
+            target_rough = 0.84;
+            n_str = 0.55;
+            blend_k = select(0.70, 0.40, is_road);
+        }
+        case RP_MAT_ASPHALT_DAMAGED: {
+            la = CC0_L_ROAD_DAMAGED;
+            base_alb = vec3<f32>(SP_ASPHALT_ALBEDO * 0.88) * vec3<f32>(1.01, 0.99, 0.96);
+            target_rough = 0.90;
+            n_str = 0.80;
+            blend_k = select(0.85, 0.72, is_road);
+        }
+        default: {
+            return;
+        }
+    }
+
+    let is_laid = !rp_is_scored_concrete(pave_id) && pave_id < RP_MAT_ASPHALT_FRESH;
+    if (is_laid) {
+        blend_k = 0.96;
+    }
+
+    let dist = length(frame.cam_pos.xyz - world);
+    let near_k = 1.0 - smoothstep(CC0_EXTRA_FAR * 0.75, CC0_EXTRA_FAR * 1.15, dist);
+    let macro_n = 0.92 + 0.16 * st_noise(world.xz / 14.0 + vseed * 9.0);
+    var alb = base_alb * macro_n;
+    var rough = target_rough;
+    var ao = 1.0;
+
+    if (near_k > 0.01 && cc0_on(CC0_RUN_STREET)) {
+        let inv = cc0_linv(la) * uv_scale;
+        let off = vec2<f32>(fract(vseed * 3.17), fract(vseed * 5.71)) * 0.25;
+        let t = cc0_tap(world.xz * inv + off, dpx.xz * inv, dpy.xz * inv, la);
+        let lm = cc0_lmean(la);
+        let lx = cc0_lmisc(la);
+        let rel = clamp(t.alb.rgb / max(lm.rgb, vec3<f32>(1e-3)), vec3<f32>(0.42), vec3<f32>(1.75));
+        alb = alb * mix(vec3<f32>(1.0), rel, near_k);
+        rough = clamp(target_rough * mix(1.0, t.rough / max(lx.x, 0.05), 0.65 * near_k), 0.28, 0.98);
+        ao = clamp(mix(1.0, t.ao / max(lx.y, 0.05), 0.75 * near_k), 0.35, 1.0);
+        if (is_laid) {
+            (*s).n = normalize(n_geom + vec3<f32>(t.n.x, 0.0, -t.n.y) * (n_str * near_k));
+        } else {
+            sp_lean(s, vec2<f32>(t.n.x, -t.n.y) * (n_str * near_k * blend_k));
+        }
+    } else if (is_laid) {
+        (*s).n = n_geom;
+    }
+
+    (*s).albedo = mix((*s).albedo, alb, blend_k);
+    (*s).rough = mix((*s).rough, rough, blend_k);
+    if (is_laid) {
+        (*s).ao = mix((*s).ao, ao, blend_k);
+    } else {
+        (*s).ao = (*s).ao * mix(1.0, ao, blend_k);
+    }
+
+    if (rp_is_scored_concrete(pave_id)) {
+        rp_block_concrete_tint(s, world.xz, vseed, fw);
+    }
+}
+
+// Single-tap 4K CC0 curb material dispatch (`ConcreteCurb`, `GraniteCurb`, `FlushCurb`).
+// Returns granite weight (`0.0..=1.0`) for `sp_kerb_wet`.
+fn rp_curb_apply(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    face: bool,
+    kd: f32,
+    n_geom: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    fw: f32,
+    curb_id: u32,
+) -> f32 {
+    if (curb_id == RP_CURB_CONCRETE) {
+        return 0.0;
+    }
+    let dist = length(frame.cam_pos.xyz - world);
+    let near_k = 1.0 - smoothstep(CC0_EXTRA_FAR * 0.65, CC0_EXTRA_FAR, dist);
+    let la = select(CC0_L_GRANITE_WALL, CC0_L_PATTERNED_CONCRETE_PAVERS, curb_id == RP_CURB_FLUSH);
+
+    var p = world.xz;
+    var gx = dpx.xz;
+    var gy = dpy.xz;
+    if (abs(n_geom.y) < 0.6) {
+        if (abs(n_geom.x) > abs(n_geom.z)) {
+            p = world.zy;
+            gx = dpx.zy;
+            gy = dpy.zy;
+        } else {
+            p = world.xy;
+            gx = dpx.xy;
+            gy = dpy.xy;
+        }
+    }
+
+    if (near_k > 0.01 && cc0_on(CC0_RUN_STREET)) {
+        let inv = cc0_linv(la) * select(1.4, 1.0, curb_id == RP_CURB_FLUSH);
+        let t = cc0_tap(p * inv, gx * inv, gy * inv, la);
+        let lm = cc0_lmean(la);
+        let lx = cc0_lmisc(la);
+        let rel = clamp(t.alb.rgb / max(lm.rgb, vec3<f32>(1e-3)), vec3<f32>(0.55), vec3<f32>(1.55));
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), rel, 0.72 * near_k);
+        (*s).ao = (*s).ao * mix(1.0, clamp(t.ao / max(lx.y, 0.05), 0.50, 1.0), 0.65 * near_k);
+    }
+
+    if (curb_id == RP_CURB_GRANITE) {
+        let keep = wx_keep(0.014, fw);
+        let macro_n = st_noise(world.xz / 1.85 + vec2<f32>(4.3, 9.1));
+        let cryst = mix(0.5, st_noise(world.xz / 0.022 + world.y * 28.0 + vec2<f32>(1.7, 5.3)), keep);
+        let tone = mix(vec3<f32>(0.93, 0.95, 0.99), vec3<f32>(1.03, 1.01, 0.97), macro_n);
+        (*s).albedo = (*s).albedo * tone * (0.91 + 0.18 * cryst);
+        let worn_top = select(0.18, 0.0, face);
+        let dry_t = clamp(0.22 + 0.72 * cryst - worn_top, 0.0, 1.0);
+        (*s).rough = mix((*s).rough, mix(SP_GRANITE_DRY_MIN, SP_GRANITE_DRY_MAX, dry_t), 0.88);
+        return 1.0;
+    }
+
+    (*s).albedo = (*s).albedo * vec3<f32>(0.96, 0.95, 0.93);
+    (*s).rough = clamp(mix((*s).rough, 0.78, 0.6), 0.45, 0.95);
+    return 0.0;
+}
+"#;
 
 #[cfg(test)]
 mod tests {
@@ -1094,5 +1439,142 @@ mod tests {
         assert!(RUT_M > POND_DRAIN_M * (1.0 - 0.6));
         // a mean rut stays under ASTM D6433's low-severity rutting (6 mm)
         assert!(RUT_M < 0.006);
+        // wet kerb splash darkening, historic SF granite kerb bands, and wet crosswalk paint bands
+        assert!((0.65..=0.78).contains(&KERB_WET_DARKEN), "{KERB_WET_DARKEN}");
+        assert!(KERB_GRANITE_DRY_MIN >= 0.40 && KERB_GRANITE_DRY_MAX <= 0.80 && KERB_GRANITE_DRY_MIN < KERB_GRANITE_DRY_MAX);
+        assert!(KERB_GRANITE_WET_MIN >= 0.25 && KERB_GRANITE_WET_MAX <= 0.48 && KERB_GRANITE_WET_MIN < KERB_GRANITE_WET_MAX);
+        assert!((0.12..=0.18).contains(&PAINT_WET_GLOSS) && (0.32..=0.42).contains(&PAINT_WET_WORN));
+        let w = wgsl();
+        for k in ["SP_KERB_WET_DARKEN", "SP_GRANITE_DRY_MIN", "SP_GRANITE_WET_MAX", "SP_PAINT_WET_GLOSS", "SP_PAINT_WET_WORN"] {
+            assert!(w.contains(&format!("const {k}: f32 = ")), "{k}");
+        }
+    }
+
+    #[test]
+    fn real_paving_shaders_validate_on_and_off() {
+        use crate::look::{
+            CITY_GENERAL, CITY_LANDMARK, CITY_SPECIAL, CITY_STREET, PAVEMENT_AGE, ROAD_WEAR,
+            STREETSCAPE_LOOK, ShaderFeatures, WALK_RELIEF, city_shader_source_class,
+            with_shader_features,
+        };
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+
+        // Default off: SF_REAL_PAVING must be false and WGSL must validate cleanly.
+        assert!(!real_paving(), "--real-paving must default to off until verified");
+        with_real_paving(false, || {
+            let w = wgsl();
+            assert!(w.contains("const SF_REAL_PAVING: bool = false;"), "off must emit SF_REAL_PAVING = false");
+            assert!(!w.contains("switch (pave_id)"), "off must omit real-paving switch body (zero Metal IR cost)");
+            for f in [
+                ShaderFeatures::NONE,
+                ShaderFeatures { street: STREETSCAPE_LOOK, ..ShaderFeatures::NONE },
+                ShaderFeatures {
+                    street_pbr: true,
+                    grime: true,
+                    street: STREETSCAPE_LOOK | WALK_RELIEF | ROAD_WEAR | PAVEMENT_AGE,
+                    ..ShaderFeatures::NONE
+                },
+            ] {
+                with_shader_features(f, || {
+                    let s = city_shader_source_class(CITY_STREET);
+                    assert!(s.contains("const SF_REAL_PAVING: bool = false;"));
+                    validate("real-paving-off-street", &s);
+                });
+            }
+        });
+
+        // Enabled: SF_REAL_PAVING = true, all canonical RP_MAT_* / RP_CURB_* constants emitted,
+        // and naga validates every city class (standalone and stacked with street_pbr/streetscape_look).
+        with_real_paving(true, || {
+            let w = wgsl();
+            assert!(w.contains("const SF_REAL_PAVING: bool = true;"), "on must emit SF_REAL_PAVING = true");
+            for k in [
+                "RP_PACKED_BIT",
+                "RP_MAT_CONCRETE_BROOM",
+                "RP_MAT_CONCRETE_COMMERCIAL",
+                "RP_MAT_CONCRETE_PAVERS",
+                "RP_MAT_BRICK_HERRINGBONE",
+                "RP_MAT_BRICK_RUNNING_BOND",
+                "RP_MAT_GRANITE_SETT",
+                "RP_MAT_COBBLESTONE",
+                "RP_MAT_GRAVEL",
+                "RP_MAT_COMPACTED",
+                "RP_MAT_ASPHALT_FRESH",
+                "RP_MAT_ASPHALT_WORN",
+                "RP_MAT_ASPHALT_DAMAGED",
+                "RP_CURB_CONCRETE",
+                "RP_CURB_GRANITE",
+                "RP_CURB_FLUSH",
+            ] {
+                assert!(w.contains(&format!("const {k}: u32 = ")), "missing WGSL constant {k}");
+            }
+            for f in [
+                ShaderFeatures::NONE,
+                ShaderFeatures { street_pbr: true, ..ShaderFeatures::NONE },
+                ShaderFeatures { street: STREETSCAPE_LOOK, ..ShaderFeatures::NONE },
+                ShaderFeatures {
+                    street_pbr: true,
+                    grime: true,
+                    street: STREETSCAPE_LOOK | WALK_RELIEF | ROAD_WEAR | PAVEMENT_AGE,
+                    ..ShaderFeatures::NONE
+                },
+            ] {
+                with_shader_features(f, || {
+                    for (name, class) in [
+                        ("street", CITY_STREET),
+                        ("general", CITY_GENERAL),
+                        ("landmark", CITY_LANDMARK),
+                        ("special", CITY_SPECIAL),
+                    ] {
+                        let s = city_shader_source_class(class);
+                        assert!(s.contains("fn rp_paving_apply("), "{name}: missing rp_paving_apply");
+                        assert!(s.contains("fn rp_curb_apply("), "{name}: missing rp_curb_apply");
+                        assert!(s.contains("switch (pave_id)"), "{name}: missing active real-paving switch");
+                        validate(&format!("real-paving-on-{name}"), &s);
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn real_paving_cc0_assets_are_4k_cc0_and_in_material_sets() {
+        use eo_street::special_paving::{CurbMaterial, PavingMaterial};
+        let manifest = eo_assets::cc0::Cc0Manifest::get();
+        for &m in &PavingMaterial::ALL {
+            let id = m.cc0_asset_id();
+            assert!(
+                eo_assets::cc0::MATERIAL_SETS.iter().any(|s| s.id == id),
+                "PavingMaterial::{m:?} asset \"{id}\" missing from MATERIAL_SETS"
+            );
+            let asset = manifest
+                .asset(id)
+                .unwrap_or_else(|| panic!("PavingMaterial::{m:?} asset \"{id}\" missing from cc0-manifest.json"));
+            assert_eq!(asset.licence, "CC0-1.0", "{id} must be CC0-1.0");
+            let alb = asset.file("albedo").expect("albedo file");
+            assert!(eo_assets::cc0::is_4k_resolution(&alb.resolution), "{id} albedo must be >= 4K, got {}", alb.resolution);
+        }
+        for &c in &CurbMaterial::ALL {
+            let id = c.cc0_asset_id();
+            assert!(
+                eo_assets::cc0::MATERIAL_SETS.iter().any(|s| s.id == id),
+                "CurbMaterial::{c:?} asset \"{id}\" missing from MATERIAL_SETS"
+            );
+            let asset = manifest
+                .asset(id)
+                .unwrap_or_else(|| panic!("CurbMaterial::{c:?} asset \"{id}\" missing from cc0-manifest.json"));
+            assert_eq!(asset.licence, "CC0-1.0", "{id} must be CC0-1.0");
+            let alb = asset.file("albedo").expect("albedo file");
+            assert!(eo_assets::cc0::is_4k_resolution(&alb.resolution), "{id} albedo must be >= 4K, got {}", alb.resolution);
+        }
     }
 }

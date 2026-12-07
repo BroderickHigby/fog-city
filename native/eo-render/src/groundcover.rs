@@ -30,6 +30,10 @@ pub use rock::{CAST_DISTANCE_M, MAX_DISTANCE_M, MIN_PX, drawn_rocks};
 pub struct GroundCover {
     /// The scanned rock, once built (None: placed, but nothing to draw).
     rock: Arc<OnceLock<Option<rock::RockGpu>>>,
+    /// Near-field 3D manicured lawn blades (`lawn_blades.rs`; None when off or no lawn tiles).
+    lawn: OnceLock<Option<crate::lawn_blades::LawnBladesGpu>>,
+    /// (`--turf-sward`) the mown sward in place of the tufts (lawn_blades_sward.rs; None when off).
+    sward: OnceLock<Option<crate::lawn_blades::sward::SwardGpu>>,
     /// Whether the worker that builds it has been started.
     started: AtomicBool,
     /// Whether the city pass writes the debug ids target (0 not told: read
@@ -57,6 +61,79 @@ impl GroundCover {
         self.rock.get().and_then(|r| r.as_ref())
     }
 
+    fn lawn(&self) -> Option<&crate::lawn_blades::LawnBladesGpu> {
+        self.lawn.get().and_then(|l| l.as_ref())
+    }
+
+    fn sward(&self) -> Option<&crate::lawn_blades::sward::SwardGpu> {
+        self.sward.get().and_then(|l| l.as_ref())
+    }
+
+    /// Initialize the GPU near-field 3D manicured lawn blades from the static scene
+    /// (`--turf-sward`: the sward in their place, reading the aerial survey `aerial` as a wear mask).
+    #[allow(clippy::too_many_arguments)]
+    pub fn init_lawn(
+        &self,
+        device: &wgpu::Device,
+        main_bgl: &wgpu::BindGroupLayout,
+        sample_count: u32,
+        debug_ids: bool,
+        objects: &[crate::scene::GpuObject],
+        vertices: &[crate::scene::Vertex],
+        indices: &[u32],
+        aerial: &wgpu::TextureView,
+    ) {
+        if crate::lawn_blades::sward::on() {
+            let _ = self.lawn.set(None);
+            let _ = self.sward.set(crate::lawn_blades::sward::SwardGpu::new(device, main_bgl, sample_count, debug_ids, aerial, objects, vertices, indices));
+            return;
+        }
+        let _ = self.lawn.set(crate::lawn_blades::LawnBladesGpu::new(
+            device,
+            main_bgl,
+            sample_count,
+            debug_ids,
+            objects,
+            vertices,
+            indices,
+        ));
+    }
+
+    /// Sync newly streamed street `ground_overlay` heights and street paving masks
+    /// into overlapping lawn blade chunks (no-op when off or outside park lawns).
+    pub(crate) fn apply_street_pack(
+        &self,
+        queue: &wgpu::Queue,
+        min: [f32; 3],
+        max: [f32; 3],
+        verts: &[crate::scene::Vertex],
+        ground_indices: &[u32],
+        street_indices: &[u32],
+    ) {
+        if let Some(l) = self.lawn() {
+            l.apply_street_pack(queue, min, max, verts, ground_indices, street_indices);
+        }
+        if let Some(s) = self.sward() {
+            s.apply_street_pack(min, max, verts, ground_indices, street_indices);
+        }
+    }
+
+    /// (`--turf-sward`) Draw flat lawn pieces (lawn_blades_sward.rs `LawnPatch`) under `key`,
+    /// replacing what `key` drew before: blades only inside each outline, from its own plane.
+    /// A no-op without the sward.
+    pub fn upsert_lawn_patches(&self, key: u64, patches: &[crate::lawn_blades::sward::LawnPatch]) {
+        if let Some(s) = self.sward() {
+            s.upsert_lawn_patches(key, patches);
+        }
+    }
+
+    /// (`--turf-sward`) Take `key`'s lawn pieces out. A no-op without the sward.
+    pub fn remove_lawn_patches(&self, key: u64) {
+        if let Some(s) = self.sward() {
+            s.remove_lawn_patches(key);
+        }
+    }
+
     /// Tell the ground cover whether the renderer's city pass writes the
     /// debug ids target (its pipelines must match the pass). Call before
     /// the first `update`.
@@ -71,9 +148,9 @@ impl GroundCover {
         }
     }
 
-    /// The scanned rock's GPU bytes (0 when none is attached).
+    /// The ground cover's GPU bytes (scanned rock + near-field lawn blades; 0 when none attached).
     pub fn bytes(&self) -> u64 {
-        self.rock().map(|r| r.bytes).unwrap_or(0)
+        self.rock().map(|r| r.bytes).unwrap_or(0) + self.lawn().map(|l| l.bytes).unwrap_or(0) + self.sward().map(|l| l.bytes).unwrap_or(0)
     }
 
     /// Whether everything placed so far is attached: no placement yet, or
@@ -129,12 +206,24 @@ impl GroundCover {
             r.update(queue, cam, occlusion);
             r.report_stats(&look.device, queue);
         }
+        if let Some(l) = self.lawn() {
+            l.update(queue, cam, occlusion);
+        }
+        if let Some(s) = self.sward() {
+            s.update(queue, cam, look, occlusion);
+        }
     }
 
     /// Before the shadow and city passes: cascade cull and casters (beside the props' `encode_pre`).
     pub fn encode_pre(&self, enc: &mut wgpu::CommandEncoder, _look: &LookGpu) {
         if let Some(r) = self.rock() {
             r.encode_pre(enc);
+        }
+        if let Some(l) = self.lawn() {
+            l.encode_pre(enc);
+        }
+        if let Some(s) = self.sward() {
+            s.encode_pre(enc);
         }
     }
 
@@ -152,17 +241,28 @@ impl GroundCover {
         if let Some(r) = self.rock() {
             r.cull_camera(pass, hzb_bg);
         }
+        if let Some(l) = self.lawn() {
+            l.cull_camera(pass, hzb_bg);
+        }
+        if let Some(s) = self.sward() {
+            s.cull_camera(pass, hzb_bg);
+        }
     }
 
     /// In the city pass after the street props. Returns true when it bound
     /// buffers of its own, so the caller rebinds the city's.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, look: &LookGpu) -> bool {
-        match self.rock() {
-            Some(r) => {
-                r.draw(pass, look);
-                true
-            }
-            None => false,
+        let mut drew = false;
+        if let Some(r) = self.rock() {
+            r.draw(pass, look);
+            drew = true;
         }
+        if let Some(l) = self.lawn() {
+            drew |= l.draw(pass, look);
+        }
+        if let Some(s) = self.sward() {
+            drew |= s.draw(pass, look);
+        }
+        drew
     }
 }

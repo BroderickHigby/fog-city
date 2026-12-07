@@ -31,6 +31,8 @@ const PR_MEADOW_THICK: u32 = 4194304u;
 const PR_MEADOW_SOIL: u32 = 8388608u;
 // a tree's crown core (`--tree-crowns`): its leaves are drawn on it (`pr_crown_leaves`; props_lib2.rs `P_CROWN`, clear of the lens bits 24..25).
 const PR_CROWN: u32 = 67108864u;
+// curated park botanical PBR cards & bark (props_lib.rs `P_PARK_BOTANICAL`, bit 27).
+const PR_PARK_BOT: u32 = 134217728u;
 // (signal models) the lens and face images: a 2 x 2 grid, each lens or face inset by
 // PR_SIGNAL_INSET of the image in its cell (the provenance's `cellInset`, props_lib
 // SIGNAL_CELL_INSET); a cell spans PR_SIGNAL_CELL of the image.
@@ -111,16 +113,18 @@ fn pr_vs_core(pos: vec3<f32>, normal: vec4<f32>, uv: vec2<f32>, color: vec4<f32>
     let word = pr_visible[ii];
     let idx = word & PR_INDEX_MASK;
     let inst = pr_instances[idx];
-    let is_leaf = (pr_materials[material].flags & PR_LEAF) != 0u;
+    let mflags = pr_materials[material].flags;
+    let is_leaf = (mflags & PR_LEAF) != 0u || ((mflags & (PR_PARK_BOT | PR_CUT)) == (PR_PARK_BOT | PR_CUT));
     var vpos = pos;
     if (PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 6u) {
-        // Smooth GPU distance thinning and height taper for 3D Golden Gate Park lawn sward (22..66 m).
+        // Uniform height taper into sunlit turf plane (24..56 m) with gentle late thinning (>34 m)
+        // so distant lawns blend seamlessly without sparse mid-range speckles.
         let cam_d = distance(inst.pos, pr.cam.xyz);
-        let keep = mix(1.0, 0.16, clamp((cam_d - 22.0) / 42.0, 0.0, 1.0));
-        let thin_k = 1.0 - smoothstep(keep, keep + 0.09, inst.slope);
-        let far_fade = 1.0 - smoothstep(46.0, 66.0, cam_d);
+        let keep = mix(1.0, 0.24, clamp((cam_d - 34.0) / 30.0, 0.0, 1.0));
+        let thin_k = 1.0 - smoothstep(keep, keep + 0.12, inst.slope);
+        let far_fade = 1.0 - smoothstep(24.0, 56.0, cam_d);
         let lh = thin_k * far_fade;
-        vpos = vec3<f32>(pos.x * mix(0.35, 1.0, lh), pos.y * lh, pos.z * mix(0.35, 1.0, lh));
+        vpos = vec3<f32>(pos.x * mix(0.45, 1.0, lh), pos.y * lh, pos.z * mix(0.45, 1.0, lh));
     }
     let world = pr_world_leaf(inst, vpos, uv, sway, is_leaf);
     var out: PrOut;
@@ -224,6 +228,25 @@ fn pr_noise3(p: vec3<f32>) -> f32 {
     let c = mix(pr_hash3(i + vec3<f32>(0.0, 0.0, 1.0)), pr_hash3(i + vec3<f32>(1.0, 0.0, 1.0)), u.x);
     let d = mix(pr_hash3(i + vec3<f32>(0.0, 1.0, 1.0)), pr_hash3(i + vec3<f32>(1.0, 1.0, 1.0)), u.x);
     return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
+}
+
+// Analytic UV-space micro-normal perturbation for leaf veins, petal ribs, bark ridges, and timber grain.
+fn pr_uv_bump(n_in: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, duvx: vec2<f32>, duvy: vec2<f32>, gu: f32, gv: f32) -> vec3<f32> {
+    let r1 = cross(dpy, n_in);
+    let r2 = cross(n_in, dpx);
+    let t = r1 * duvx.x + r2 * duvy.x;
+    let b = r1 * duvx.y + r2 * duvy.y;
+    let t2 = dot(t, t);
+    let b2 = dot(b, b);
+    var out_n = n_in;
+    if (t2 > 1e-20) {
+        out_n = out_n - t * (inverseSqrt(t2) * gu);
+    }
+    if (b2 > 1e-20) {
+        out_n = out_n - b * (inverseSqrt(b2) * gv);
+    }
+    let nb = normalize(out_n);
+    return select(n_in, nb, all(nb == nb));
 }
 
 // interleaved gradient noise, the dither of the cross-fade.
@@ -653,13 +676,18 @@ fn pr_foliage(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world: vec3<f32>, s
     let b = -n;
     let l = look.key_dir.xyz;
     var e = vec3<f32>(0.0);
-    let bl = dot(b, l);
-    if (bl > 0.0) {
+    let bl = max(dot(b, l), 0.0);
+    let wrap_bl = max((dot(b, l) + 0.30) / 1.30, 0.0);
+    if (wrap_bl > 0.0 && sh > 0.0) {
         let g = PR_LEAF_FWD_G;
         let cs = dot(-v, l);
         let hg = (1.0 - g * g) / (4.0 * LK_PI * pow(max(1.0 + g * g - 2.0 * g * cs, 1e-4), 1.5));
         let phase = (1.0 - PR_LEAF_FWD_SHARE) / LK_PI + PR_LEAF_FWD_SHARE * hg;
-        e = look.key.xyz * bl * sh * sky_cloud_transmittance(world) * phase * LK_PI;
+        // Normal-distorted backlit subsurface scattering (`dot(V, -L + N * distort)`).
+        let back_h = normalize(-l + n * 0.46);
+        let back_sss = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.2);
+        let sss_gain = bl * phase * LK_PI + wrap_bl * back_sss * 0.72;
+        e = look.key.xyz * sss_gain * sh * sky_cloud_transmittance(world);
     }
     let env_i = look.ambient.w * look.env_class.x;
     var irr = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, b.y * 0.5 + 0.5) + look.ambient.xyz + lk_sh(b) * env_i;
@@ -1419,7 +1447,7 @@ fn pr_sl_glass(s: ptr<function, Surface>, glass: vec4<f32>, sun_vis: f32) -> vec
 }
 // sl:end
 
-fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
+fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
 // sf:PROP_FAR+
     lk_far_vertex = in.far_sun; // (`--prop-far-shadow`)
 // sf:end
@@ -1436,12 +1464,30 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     let pr_dny = dpdy(in.normal);
     let pr_dn = dot(pr_dnx, pr_dnx) + dot(pr_dny, pr_dny);
 // sf:end
+    let is_park_bot = (m.flags & PR_PARK_BOT) != 0u;
+    let is_park_leaf = is_park_bot && (m.flags & PR_CUT) != 0u;
+    let is_park_bark = is_park_bot && !is_park_leaf;
+    var uv_s = in.uv;
+    var dux = duvx;
+    var duy = duvy;
+    if (is_park_bark && inst.model >= PR_VEG_BASE + PR_VEG_SPECIMEN && inst.model < PR_VEG_BASE + PR_VEG_SPECIMEN_END) {
+        let sp_b = inst.model - (PR_VEG_BASE + PR_VEG_SPECIMEN);
+        if (sp_b < 32u && ((PR_VEG_PALM_MASK >> sp_b) & 1u) != 0u) {
+            // Palm trunks span 4-29 m (`uv16` clamps to [0,1]); tile seamlessly from `in.local.y`
+            // negated so top-down texture row 0 faces +Y for raking overhead midday sun.
+            // Washingtonia (`0.65`) gives ~5.5 cm fine rings matching `bark_fan`; Phoenix (`0.60`) keeps bold diamonds.
+            let v_scale = select(0.65, 0.60, sp_b == PR_VEG_DATE_PALM);
+            uv_s = vec2<f32>(in.uv.x, -in.local.y * v_scale);
+            dux = vec2<f32>(duvx.x, -dlx.y * v_scale);
+            duy = vec2<f32>(duvy.x, -dly.y * v_scale);
+        }
+    }
     var albedo_tex = vec4<f32>(1.0);
     if ((m.flags & PR_TEX) != 0u) {
         if ((m.flags & PR_BIG) != 0u) {
-            albedo_tex = textureSampleGrad(pr_big, kit_sampler, in.uv, m.layer, duvx, duvy);
+            albedo_tex = textureSampleGrad(pr_big, kit_sampler, uv_s, m.layer, dux, duy);
         } else {
-            albedo_tex = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx, duvy);
+            albedo_tex = textureSampleGrad(kit_albedo, kit_sampler, uv_s, m.layer, dux, duy);
         }
     }
     if ((m.flags & PR_LEAF) != 0u && m.params.w > 0.0) {
@@ -1465,20 +1511,28 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     s.ao = 1.0;
     s.n = n;
     s.alpha = 1.0;
+    var bot_trans = 0.0;
     if ((m.flags & PR_GLB_MAPS) != 0u) {
-        // glTF metallic-roughness: G roughness, B metalness.
-        let orm = textureSampleGrad(kit_orm, kit_sampler, in.uv, m.layer, duvx, duvy);
+        // glTF metallic-roughness: G roughness, B metalness (+ park botanical R baked-AO, A translucency, normal.A micro-AO).
+        let orm = textureSampleGrad(kit_orm, kit_sampler, uv_s, m.layer, dux, duy);
         s.rough = orm.g;
         s.metal = orm.b;
-        let nt = textureSampleGrad(kit_normal, kit_sampler, in.uv, m.layer, duvx, duvy).xyz * 2.0 - 1.0;
+        let n_samp = textureSampleGrad(kit_normal, kit_sampler, uv_s, m.layer, dux, duy);
+        let nt = n_samp.xyz * 2.0 - 1.0;
         let r1 = cross(dpy, n);
         let r2 = cross(n, dpx);
-        let t = r1 * duvx.x + r2 * duvy.x;
-        let b = r1 * duvx.y + r2 * duvy.y;
+        let t = r1 * dux.x + r2 * duy.x;
+        let b = r1 * dux.y + r2 * duy.y;
         let inv = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let nm = normalize(t * inv * nt.x - b * inv * nt.y + n * max(nt.z, 0.05));
+        let n_str = select(1.0, 0.62, is_park_bark);
+        let nm = normalize((t * inv * nt.x - b * inv * nt.y) * n_str + n * max(nt.z, 0.05));
         if (all(nm == nm)) {
             s.n = nm;
+        }
+        if (is_park_bot) {
+            let raw_ao = orm.r * n_samp.a;
+            s.ao = s.ao * select(raw_ao, mix(0.62, 1.0, raw_ao), is_park_bark);
+            bot_trans = orm.a;
         }
     }
     if ((m.flags & PR_PLATE) != 0u) {
@@ -1538,6 +1592,17 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         pr_yard_item(&s, inst, m.params.w, in.local, in.uv, dlx, dly); // the yards' objects and back stairs (props_yards.wgsl)
     }
 // yd:end
+// cl:on+
+    if (inst.model == PR_CHAIN_FABRIC) {
+        pr_chain_fabric(&s, inst, in.local, in.world, in.clip.xy, dlx, dly); // chain-link fabric (props_lib2 chain_link_models.rs, `--underpass-dressing`)
+    }
+    if (inst.model == PR_CHAIN_SCREEN) {
+        pr_windscreen(&s, inst, in.local, dlx, dly); // its black windscreen
+    }
+    if (inst.model >= PR_CHAIN_FABRIC && inst.model <= PR_CHAIN_SCREEN) {
+        s.ao = s.ao * pr_chain_sky(inst); // the sky past the decks overhead
+    }
+// cl:end
     m.emissive = vec4<f32>(0.0);
 // sl:on+
     // (`--signal-light`) a lens's, a face's or a lit visor's pixel, marked for the bounce (`PR_SL_AO_MARK`).
@@ -1687,7 +1752,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let t = smoothstep(6.0, 25.0, distance(in.world, frame.cam_pos.xyz));
         s.albedo = in.color * m.base.rgb * mix(albedo_tex.rgb, vec3<f32>(PR_VEG_GRASS_CELL_MEAN), t);
     }
-    if (pr_is_veg(inst.model) && inst.lamp != 0u && (m.flags & (PR_LEAF | PR_ROCK)) != 0u) {
+    if (pr_is_veg(inst.model) && inst.lamp != 0u && ((m.flags & (PR_LEAF | PR_ROCK)) != 0u || is_park_leaf)) {
         // the vegetation's own colour on its leaves, blades and rock (the bark keeps its own): sRGB x 4 in the lamp word.
         s.albedo = s.albedo * srgb_decode(unpack4x8unorm(inst.lamp).rgb) * 4.0;
     }
@@ -1721,8 +1786,9 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         }
         s.albedo = mix(s.albedo, tip_col, smoothstep(0.62, 0.92, up) * amount * 0.7 * fade);
     }
-    // a meadow blade's diffuse transmittance (linear; zero for everything else).
+    // a meadow blade's diffuse transmittance and grazing velvet cuticle sheen (linear; zero for everything else).
     var blade_t = vec3<f32>(0.0);
+    var blade_velvet = vec3<f32>(0.0);
     var n_light = n;
     if ((m.flags & PR_MEADOW) != 0u) {
         let dist = distance(in.world, frame.cam_pos.xyz);
@@ -1732,11 +1798,10 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
             live = live * srgb_decode(unpack4x8unorm(inst.lamp).rgb) * 4.0;
         }
         if ((m.flags & PR_MEADOW_MAT) != 0u) {
-            if (PR_MEADOW_BREAKUP) {
-                // a lobed rim (`--no-meadow-breakup`): a world-space field cuts the mats
-                // back from their discs, the same on every mat overlapping a point, so
-                // the cover opens in irregular gaps where the terrain's tone shows
-                // instead of meeting its neighbours along disc edges.
+            if (allow_cut && PR_MEADOW_BREAKUP) {
+                // a lobed rim (`--no-meadow-breakup`): runs only in `prop_fs_cut` (`allow_cut == true`,
+                // with `P_CUT` set on `P_MEADOW_MAT`), keeping `prop_fs` (`prop-opaque`) 100% discard-free
+                // for Apple Silicon TBDR hardware HSR.
                 let rl = length(in.local.xz) / 0.95;
                 let lobe = pr_noise3(vec3<f32>(in.world.xz * 1.6, 2.0)) * 0.65 + pr_noise3(vec3<f32>(in.world.xz * 5.0, 4.0)) * 0.35;
                 if (rl > 0.4 + 0.8 * lobe) {
@@ -1845,6 +1910,10 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 let along = clamp(in.uv.y, 0.0, 1.0);
                 let across = in.uv.x * 2.0 - 1.0;
                 let thick = (m.flags & PR_MEADOW_THICK) != 0u;
+                let is_spec_blade = SF_DOLORES_OPTICS && inst.model >= PR_VEG_BASE + PR_VEG_SPECIMEN && inst.model < PR_VEG_BASE + PR_VEG_SPECIMEN_END;
+                let spec_k = select(99u, inst.model - (PR_VEG_BASE + PR_VEG_SPECIMEN), is_spec_blade);
+                let is_palm_blade = is_spec_blade && spec_k < 32u && ((PR_VEG_PALM_MASK >> spec_k) & 1u) != 0u;
+                let is_shrub_spec = is_spec_blade && spec_k == 4u;
                 // clump occlusion: inside a clump the base sees little sun and a
                 // narrow cone of sky, so it is darker and cooler (sky-lit); the tips
                 // stand in the open. (A blade's position along itself stands in for
@@ -1854,17 +1923,26 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 // its sky light falls down the canopy by height (`pr_annual_sky`).
                 let annual = inst.model == PR_VEG_BASE + PR_VEG_ANNUAL;
                 let open = select(clamp(0.3 + 0.7 * along, 0.0, 1.0), 1.0, annual);
-                s.albedo = s.albedo * mix(vec3<f32>(0.68, 0.75, 0.85), vec3<f32>(1.0), open);
-                s.ao = select(mix(0.45, 1.0, open), pr_annual_sky(in.local.y), annual);
-                // the blade's keel (a V fold at the midrib) and rolled margins as a
+                if (is_spec_blade) {
+                    // (`--dolores-optics`) Curated palm frond & specimen foliage: `uv.y` encodes
+                    // crown exposure (0 deep shadowed heart .. 1 outer sunlit frond tips).
+                    let exp_f = smoothstep(0.04, 0.90, along);
+                    s.albedo = s.albedo * mix(vec3<f32>(0.68, 0.74, 0.82), vec3<f32>(1.08, 1.05, 0.92), exp_f);
+                    s.ao = mix(0.44, 1.0, exp_f);
+                } else {
+                    s.albedo = s.albedo * mix(vec3<f32>(0.68, 0.75, 0.85), vec3<f32>(1.0), open);
+                    let root_c = select(mix(0.66, 1.0, smoothstep(-0.02, 0.24, in.local.y)), 1.0, annual);
+                    s.ao = select(mix(0.45, 1.0, open) * root_c, pr_annual_sky(in.local.y), annual);
+                }
+                // the blade's keel (a V fold at the midrib), parallel ribs, and rolled margins as a
                 // normal map: the across direction from the screen derivatives of u.
-                let near = 1.0 - smoothstep(6.0, 18.0, dist);
+                let near = select(1.0 - smoothstep(6.0, 18.0, dist), 1.0 - smoothstep(22.0, 88.0, dist), is_spec_blade);
                 let r1 = cross(dpy, n);
                 let r2 = cross(n, dpx);
                 let tq = r1 * duvx.x + r2 * duvy.x;
                 if (!thick && near > 0.0 && dot(tq, tq) > 1e-24) {
                     let t = normalize(tq);
-                    let fold = sign(across) * 0.45 + across * abs(across) * 0.55;
+                    let fold = sign(across) * 0.45 + across * abs(across) * 0.55 + 0.18 * sin(across * 28.0);
                     let nb = normalize(s.n - t * fold * near);
                     if (all(nb == nb)) {
                         s.n = nb;
@@ -1886,12 +1964,27 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 // BRDF: Bousquet et al. 2005, Remote Sens. Environ. 98, 201-211):
                 // dielectric F0 0.04, rough 0.5 to 0.6, not a plastic sheen.
                 if (thick) {
-                    blade_t = s.albedo * vec3<f32>(0.5, 0.6, 0.2) * 0.3;
-                    s.rough = 0.38;
+                    blade_t = s.albedo * select(vec3<f32>(0.5, 0.6, 0.2) * 0.3, vec3<f32>(0.92, 0.95, 0.28) * mix(0.28, 0.62, along), is_spec_blade);
+                    s.rough = select(0.38, 0.54, is_spec_blade);
                 } else if ((m.flags & PR_MEADOW_LIVE) != 0u) {
                     // (the annual canopy's cured straw passes its own hue: `ANNUAL_STRAW_T`.)
-                    blade_t = select(s.albedo * vec3<f32>(0.95, 0.9, 0.3) * 0.9, s.albedo * PR_ANNUAL_T, annual);
-                    s.rough = 0.55;
+                    if (is_spec_blade) {
+                        blade_t = s.albedo * vec3<f32>(1.28, 1.22, 0.28) * mix(0.45, 1.32, along);
+                        blade_velvet = vec3<f32>(0.24, 0.28, 0.12) * smoothstep(0.18, 0.95, along);
+                        let fw_sp = max(length(dpx), length(dpy));
+                        if (is_shrub_spec || !is_palm_blade) {
+                            // Keep park hedge shrubs & woody broadleaf sprays naturally matte (no glossy plastic sheen).
+                            s.rough = clamp(mix(0.84, 0.74, along), 0.72, 0.90);
+                        } else {
+                            let wax_r = mix(0.56, 0.46, along);
+                            let a2_sp = wax_r * wax_r;
+                            s.rough = sqrt(min(sqrt(a2_sp * a2_sp + 0.14 * smoothstep(0.015, 0.12, fw_sp)), 0.88));
+                        }
+                    } else {
+                        blade_t = select(s.albedo * vec3<f32>(0.95, 0.9, 0.3) * 0.9, s.albedo * PR_ANNUAL_T, annual);
+                        blade_velvet = vec3<f32>(0.22, 0.26, 0.10) * smoothstep(0.25, 0.95, along);
+                        s.rough = 0.55;
+                    }
                 } else {
                     blade_t = s.albedo * vec3<f32>(0.75, 0.6, 0.35) * 0.6;
                     s.rough = 0.72;
@@ -1908,47 +2001,106 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     }
     if (is_park_bedding || is_park_monkey || is_park_verge_item) {
         let fw = length(dpx) + length(dpy);
-        let near_k = 1.0 - smoothstep(0.0025, 0.022, fw);
+        let near_k = 1.0 - smoothstep(0.0025, 0.026, fw);
+        // 4K macro-detail octave: unlocks sub-mm tertiary veins, petal trichomes & bark fibres at 3840x2160.
+        let ultra_k = 1.0 - smoothstep(0.0005, 0.0052, fw);
         let mottle = pr_noise3(in.world * 22.0 + vec3<f32>(3.1, 1.7, 5.3));
         let is_green_leaf = s.albedo.g > max(s.albedo.r, s.albedo.b) * 1.04;
+        let is_leaf_litter = PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 9u;
+        let is_bed_mulch = is_park_bedding && !is_green_leaf && in.local.y < 0.026 && s.albedo.r < 0.34 && s.albedo.r >= s.albedo.b && s.albedo.r < s.albedo.g * 1.95;
         if (is_park_bedding || is_park_monkey) {
             let ph = st_hash(floor(inst.pos.xz * 20.0) + vec2<f32>(1.7, 4.3));
             let pv = st_hash(floor(inst.pos.xz * 20.0) + vec2<f32>(8.9, 2.1));
             if (is_green_leaf) {
-                let plant_tint = mix(vec3<f32>(0.84, 0.92, 0.80), vec3<f32>(1.14, 1.08, 0.88), ph) * (0.88 + 0.24 * pv);
+                // Organic per-plant leaf-age chlorophyll variety & deep grounded soil-contact root AO.
+                let plant_tint = mix(vec3<f32>(0.78, 0.90, 0.78), vec3<f32>(1.16, 1.08, 0.84), ph) * (0.84 + 0.30 * pv);
+                let canopy_ao = mix(0.56, 1.04, smoothstep(0.0, 0.22, in.local.y));
                 s.albedo = s.albedo * plant_tint;
-            } else {
-                s.albedo = s.albedo * (0.90 + 0.20 * pv);
+                s.ao = s.ao * canopy_ao;
+            } else if (!is_bed_mulch) {
+                let bloom_shift = mix(vec3<f32>(0.90, 0.88, 0.92), vec3<f32>(1.08, 1.04, 0.96), ph);
+                s.albedo = s.albedo * bloom_shift * (0.88 + 0.24 * pv);
+                s.ao = s.ao * mix(0.76, 1.02, smoothstep(0.0, 0.16, in.local.y));
             }
         }
-        if (is_green_leaf) {
+        if (is_leaf_litter || is_bed_mulch) {
+            // Matte dried eucalyptus leaves, shredded bark strips, twigs, and organic bed mulch
+            // with 4K fibrous bark micro-striations and flush soil-contact AO.
+            let bark_g = pr_noise3(in.world * 38.0 + vec3<f32>(5.2, 2.1, 8.7));
+            let fibre = select(0.5, pr_noise3(in.world * 115.0 + vec3<f32>(1.9, 7.3, 4.1)), ultra_k > 0.01);
+            s.albedo = s.albedo * mix(1.0, 0.80 + 0.36 * (0.55 * bark_g + 0.30 * mottle + 0.15 * fibre), near_k);
+            s.rough = clamp(0.84 + 0.12 * (bark_g - 0.5) + 0.06 * (fibre - 0.5) * ultra_k, 0.74, 0.96);
+            s.ao = s.ao * mix(0.68, 1.0, smoothstep(0.0, 0.018, in.local.y));
+            if (near_k > 0.01) {
+                let gu = (bark_g - 0.5) * 0.42 * near_k + (fibre - 0.5) * 0.28 * ultra_k;
+                let gv = (mottle - 0.5) * 0.30 * near_k + (fibre - 0.5) * 0.18 * ultra_k;
+                s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, gu, gv);
+            }
+        } else if (is_green_leaf) {
             let is_lawn_sward = PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 6u;
             if (is_lawn_sward) {
-                // Velvety upward-biased turf normals & soft tip glow so blades melt seamlessly into park lawns.
+                // Terrain-calibrated sunlit velvety turf shading with longitudinal blade-rib relief,
+                // backlit golden-chlorophyll SSS, and grazing sunlit velvet sheen.
                 let along = clamp(in.uv.y, 0.0, 1.0);
-                let lawn_n = normalize(mix(s.n, vec3<f32>(0.0, 1.0, 0.0), 0.72));
-                s.n = lawn_n;
-                n_light = lawn_n;
-                s.ao = s.ao * mix(0.86, 1.0, along);
-                s.albedo = s.albedo * (0.94 + 0.14 * mottle);
-                s.rough = clamp(0.60 + 0.10 * (mottle - 0.5), 0.48, 0.76);
-                blade_t = s.albedo * vec3<f32>(0.76, 0.98, 0.28) * (0.38 + 0.28 * along);
-            } else {
-                // Botanical micro-veins (central midrib + chevron lateral veins) and waxy cuticle sheen.
                 let across = in.uv.x - 0.5;
-                let midrib = exp(-across * across * 85.0) * (1.0 - smoothstep(0.75, 1.0, in.uv.y));
-                let chevron = sin((in.uv.y - abs(across) * 0.72) * 56.0);
-                let vein = 1.0 + near_k * (0.14 * midrib + 0.065 * chevron + 0.14 * (mottle - 0.5));
+                let turf_drift = pr_noise3(in.world * 1.35 + vec3<f32>(2.4, 0.0, 6.1));
+                let lawn_n = normalize(mix(s.n, vec3<f32>(0.0, 1.0, 0.0), 0.84));
+                if (near_k > 0.01) {
+                    let rib = across * 0.24 * near_k + sin(across * 34.0) * 0.10 * ultra_k;
+                    s.n = pr_uv_bump(lawn_n, dpx, dpy, duvx, duvy, rib, 0.0);
+                } else {
+                    s.n = lawn_n;
+                }
+                n_light = lawn_n;
+                s.ao = s.ao * mix(0.88, 1.07, smoothstep(0.0, 0.78, along));
+                s.albedo = s.albedo * (0.98 + 0.12 * mottle) * (0.96 + 0.14 * turf_drift);
+                s.rough = clamp(0.74 + 0.10 * (mottle - 0.5), 0.62, 0.88);
+                blade_t = s.albedo * vec3<f32>(0.96, 1.12, 0.28) * (0.28 + 0.48 * along);
+                blade_velvet = vec3<f32>(0.34, 0.38, 0.14) * (0.20 + 0.80 * along);
+            } else {
+                // Soft velvety botanical satin with organic curved arcuate pinnate venation,
+                // 4K sub-mm reticulated tertiary vein web & serrated margin roll, grounded root AO,
+                // backlit chlorophyll SSS, and grazing cuticle velvet sheen.
+                let across = in.uv.x - 0.5;
+                let abs_a = abs(across);
+                let mid_env = exp(-across * across * 78.0) * (1.0 - smoothstep(0.74, 1.0, in.uv.y));
+                let vein_mask = (1.0 - smoothstep(0.28, 0.49, abs_a)) * (1.0 - smoothstep(0.72, 0.98, in.uv.y)) * smoothstep(0.03, 0.16, in.uv.y);
+                let arc_p = (in.uv.y - pow(abs_a + 1e-4, 1.32) * 0.88 + (mottle - 0.5) * 0.055) * 44.0;
+                let lat_v = sin(arc_p) * vein_mask;
+                let cell_n = select(0.5, pr_noise3(in.world * 125.0 + vec3<f32>(4.1, 2.3, 6.7)), ultra_k > 0.01);
+                let retic = select(0.0, sin((in.uv.x * 46.0 + in.uv.y * 30.0) + mottle * 3.2) * (0.5 + 0.5 * cell_n), ultra_k > 0.01);
+                let edge_serr = smoothstep(0.32, 0.48, abs_a) * sin(in.uv.y * 58.0 + mottle * 2.0);
+                let vein = 1.0 + near_k * (0.12 * mid_env + 0.040 * lat_v + 0.15 * (mottle - 0.5)) + ultra_k * (0.028 * retic + 0.025 * (cell_n - 0.5));
                 s.albedo = s.albedo * vein;
-                s.rough = clamp(mix(0.50, 0.36, near_k) + 0.08 * (mottle - 0.5), 0.30, 0.68);
-                // Backlit chlorophyll leaf translucency via shared blade transmission path.
-                blade_t = s.albedo * vec3<f32>(0.68, 0.96, 0.24) * select(0.45, 0.62, is_park_bedding || is_park_monkey);
+                s.rough = clamp(mix(0.72, 0.60, near_k) + 0.10 * (mottle - 0.5) + 0.05 * (cell_n - 0.5) * ultra_k, 0.54, 0.84);
+                if (near_k > 0.01) {
+                    let d_arc = cos(arc_p) * vein_mask;
+                    let gu = (across * mid_env * 1.45 - d_arc * sign(across) * 0.12 + (mottle - 0.5) * 0.15) * near_k
+                        + (edge_serr * 0.18 + (cell_n - 0.5) * 0.16) * ultra_k;
+                    let gv = (d_arc * 0.15 + (mottle - 0.5) * 0.12) * near_k
+                        + (retic * 0.11 + (cell_n - 0.5) * 0.12) * ultra_k;
+                    s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, gu, gv);
+                }
+                if (is_park_verge_item) {
+                    s.ao = s.ao * mix(0.66, 1.02, smoothstep(0.0, 0.08, in.local.y));
+                }
+                blade_t = s.albedo * vec3<f32>(0.78, 1.04, 0.22) * select(0.50, 0.70, is_park_bedding || is_park_monkey);
+                blade_velvet = vec3<f32>(0.26, 0.32, 0.14) * select(0.75, 1.0, is_park_bedding || is_park_monkey);
             }
         } else if (is_park_bedding || is_park_monkey) {
-            // Silky flower petals and crimson salvia calyces: soft velvety micro-grain + backlit glow.
-            s.albedo = s.albedo * mix(1.0, 0.92 + 0.18 * mottle, near_k);
-            s.rough = clamp(0.48 + 0.08 * (mottle - 0.5), 0.38, 0.64);
-            blade_t = s.albedo * vec3<f32>(0.96, 0.70, 0.56) * 0.68;
+            // Velvety flower petals & crimson salvia calyces: silky petal-rib micro-normals,
+            // 4K epidermal trichome velvet grain, luminous backlit translucency & rim sheen.
+            let flute = cos(in.uv.x * 26.0 + mottle * 2.2);
+            let trich = select(0.5, pr_noise3(in.world * 145.0 + vec3<f32>(7.4, 3.1, 2.8)), ultra_k > 0.01);
+            s.albedo = s.albedo * (mix(1.0, 0.90 + 0.20 * mottle + 0.045 * flute, near_k) + 0.05 * (trich - 0.5) * ultra_k);
+            s.rough = clamp(0.60 + 0.10 * (mottle - 0.5) + 0.07 * (trich - 0.5) * ultra_k, 0.48, 0.76);
+            if (near_k > 0.01) {
+                let gu = flute * 0.20 * near_k + (trich - 0.5) * 0.20 * ultra_k;
+                let gv = (mottle - 0.5) * 0.13 * near_k + (trich - 0.5) * 0.14 * ultra_k;
+                s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, gu, gv);
+            }
+            blade_t = s.albedo * vec3<f32>(1.04, 0.72, 0.54) * 0.78;
+            blade_velvet = vec3<f32>(0.42, 0.28, 0.20);
         }
     } else if (pr_mallard(inst)) {
         let fw = length(dpx) + length(dpy);
@@ -1978,16 +2130,21 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
             s.rough = clamp(s.rough + 0.06 * (f_noise - 0.5), 0.42, 0.68);
         }
     } else if (PR_VERGE_LIFE && inst.model > PR_BLACKBIRD + 1u) {
-        // Golden Gate Park timber benches, dark-green fluted lampposts, and iron bollards.
+        // Golden Gate Park timber benches, dark-green fluted lampposts, and iron bollards
+        // with grounded turf/soil-contact AO and redwood slat grain relief.
         let fw = length(dpx) + length(dpy);
         let fk = 1.0 - smoothstep(0.004, 0.035, fw);
         let base_grime = (1.0 - smoothstep(0.0, 0.30, max(in.local.y, 0.0))) * 0.24;
+        s.ao = s.ao * mix(0.56, 1.0, smoothstep(-0.02, 0.24, in.local.y));
         if (s.metal < 0.10 && s.rough > 0.50) {
-            // Weathered redwood/cedar bench slats: horizontal wood-grain fibres along local X.
+            // Weathered redwood/cedar bench slats: horizontal wood-grain fibres & micro-normal bump along local X.
             let grain = pr_noise3(vec3<f32>(in.local.x * 5.0, in.local.y * 42.0, in.local.z * 38.0));
             let streak = pr_noise3(vec3<f32>(in.local.x * 1.4, in.local.y * 18.0, in.local.z * 16.0));
             s.albedo = s.albedo * mix(1.0, 0.82 + 0.30 * (0.6 * grain + 0.4 * streak), fk);
             s.rough = clamp(0.68 + 0.14 * (1.0 - grain), 0.58, 0.88);
+            if (fk > 0.01) {
+                s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, (streak - 0.5) * 0.14 * fk, (grain - 0.5) * 0.28 * fk);
+            }
         } else if (s.metal >= 0.25) {
             // Cast-iron scrollwork & dark park-green enamel micro-grain with base splash grime.
             let cast_g = pr_noise3(in.world * 24.0 + vec3<f32>(1.3, 6.7, 2.9));
@@ -2037,36 +2194,89 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
             }
         }
         if ((inst.lamp >> 24u) == PR_TIP_SCALY) {
-            // the flora pass's serpentinite (eo_landmarks::flora TIP_SCALY): a scaly,
-            // sheared fabric, slick polished lens-shaped scales (field guide 4.2), as
-            // cells of noise stretched along a foliation turned by the block's yaw;
-            // each lens its own value and polish, darker seams between, and the
-            // weathered skin buff to rusty brown on the upward faces.
+            // Franciscan serpentinite / coastal bluff rock: matte multi-octave
+            // fractured foliation and mineral grain (avoiding glossy iso-contour
+            // loops that read as cel-shaded Voronoi cobwebs).
             let fw = length(dpx) + length(dpy);
-            let ks = 1.0 - smoothstep(0.03, 0.15, fw);
-            let fol = vec3<f32>(cos(inst.yaw), 0.35, sin(inst.yaw));
-            let p = in.world * 3.0;
-            let along = dot(p, normalize(fol));
-            let q = p - normalize(fol) * along * 0.75;
-            let lens = pr_noise3(q * 1.6 + vec3<f32>(along * 0.4));
-            let seam = smoothstep(0.42, 0.5, lens) * (1.0 - smoothstep(0.5, 0.58, lens));
-            let scale = pr_noise3(q * 0.8 + vec3<f32>(13.0));
-            s.albedo = s.albedo * mix(1.0, (0.85 + 0.3 * scale) * (1.0 - 0.45 * seam), ks);
-            let rust = smoothstep(0.55, 0.8, pr_noise3(in.world * 0.9 + vec3<f32>(3.0))) * clamp(s.n.y, 0.0, 1.0) * 0.55;
-            s.albedo = mix(s.albedo, vec3<f32>(dot(s.albedo, vec3<f32>(0.33))) * vec3<f32>(1.35, 1.05, 0.7), rust);
-            // polished scales: smoother where the lens is whole, rough at the seams.
-            s.rough = mix(s.rough, mix(0.38, 0.8, seam), ks * (1.0 - rust));
+            let ks = 1.0 - smoothstep(0.03, 0.22, fw);
+            let fol = normalize(vec3<f32>(cos(inst.yaw), 0.35, sin(inst.yaw)));
+            let p = in.world * 2.2;
+            let along = dot(p, fol);
+            let q = p - fol * along * 0.62;
+            let warp = vec3<f32>(
+                pr_noise3(in.world * 1.4 + vec3<f32>(2.1, 5.7, 1.3)),
+                pr_noise3(in.world * 1.4 + vec3<f32>(8.3, 1.9, 6.4)),
+                pr_noise3(in.world * 1.4 + vec3<f32>(4.7, 9.1, 3.2)),
+            ) - vec3<f32>(0.5);
+            let f0 = pr_noise3(q * 1.5 + warp * 0.85 + vec3<f32>(along * 0.35));
+            let f1 = pr_noise3(in.world * 5.2 + warp * 1.4 + vec3<f32>(13.0, 4.0, 7.0));
+            let f2 = pr_noise3(in.world * 15.0 + vec3<f32>(3.7, 11.2, 8.9));
+            let grain = 0.52 * f0 + 0.32 * f1 + 0.16 * f2;
+            let fissure = smoothstep(0.72, 0.92, abs(f0 - f1) * 2.1);
+            s.albedo = s.albedo * mix(1.0, (0.82 + 0.34 * grain) * (1.0 - 0.16 * fissure), ks);
+            let rust = smoothstep(0.58, 0.86, pr_noise3(in.world * 0.85 + vec3<f32>(3.0, 7.0, 2.0))) * clamp(s.n.y, 0.0, 1.0) * 0.28;
+            s.albedo = mix(s.albedo, vec3<f32>(dot(s.albedo, vec3<f32>(0.33))) * vec3<f32>(1.18, 1.04, 0.86), rust);
+            // Weathered coastal Franciscan rock stays matte (0.80..0.94 roughness).
+            s.rough = clamp(mix(0.84, 0.94, fissure) + (0.5 - f1) * 0.08, 0.78, 0.96);
         }
         s.albedo = mix(s.albedo, vec3<f32>(dot(s.albedo, vec3<f32>(0.33))) * vec3<f32>(1.05, 1.08, 0.9), stain);
-        let e = 0.04;
-        let gx = pr_noise3((in.world + vec3<f32>(e, 0.0, 0.0)) * 9.0) - pr_noise3(in.world * 9.0);
-        let gy = pr_noise3((in.world + vec3<f32>(0.0, e, 0.0)) * 9.0) - pr_noise3(in.world * 9.0);
-        let gz = pr_noise3((in.world + vec3<f32>(0.0, 0.0, e)) * 9.0) - pr_noise3(in.world * 9.0);
+        let e = 0.035;
+        let n0 = pr_noise3(in.world * 6.5) * 0.65 + pr_noise3(in.world * 19.0) * 0.35;
+        let gx = (pr_noise3((in.world + vec3<f32>(e, 0.0, 0.0)) * 6.5) * 0.65 + pr_noise3((in.world + vec3<f32>(e, 0.0, 0.0)) * 19.0) * 0.35) - n0;
+        let gy = (pr_noise3((in.world + vec3<f32>(0.0, e, 0.0)) * 6.5) * 0.65 + pr_noise3((in.world + vec3<f32>(0.0, e, 0.0)) * 19.0) * 0.35) - n0;
+        let gz = (pr_noise3((in.world + vec3<f32>(0.0, 0.0, e)) * 6.5) * 0.65 + pr_noise3((in.world + vec3<f32>(0.0, 0.0, e)) * 19.0) * 0.35) - n0;
         let grad = vec3<f32>(gx, gy, gz) / e;
-        let bump = normalize(s.n - (grad - s.n * dot(grad, s.n)) * 0.012 * k);
+        let bump = normalize(s.n - (grad - s.n * dot(grad, s.n)) * 0.032 * k);
         if (all(bump == bump)) {
             s.n = bump;
         }
+    }
+    if (SF_DOLORES_OPTICS && m.flags == 0u && inst.model >= PR_VEG_BASE + PR_VEG_SPECIMEN && inst.model < PR_VEG_BASE + PR_VEG_SPECIMEN_END) {
+        // (`--dolores-optics`) Curated park palm & specimen bark relief + grounded root-collar
+        // contact AO (`in.local.y` in 0..0.55 m): weathered silver-brown ringed Washingtonia bark
+        // & diamond Canary Island date palm leaf-base lattice (`uv = [azimuth 0..1, height_m]`).
+        let sp_k = inst.model - (PR_VEG_BASE + PR_VEG_SPECIMEN);
+        let is_palm_sp = sp_k < 32u && ((PR_VEG_PALM_MASK >> sp_k) & 1u) != 0u;
+        let root_f = smoothstep(-0.06, 0.55, in.local.y);
+        s.ao = s.ao * mix(0.56, 1.0, root_f);
+        if (is_palm_sp) {
+            let pseed = st_hash(inst.pos.xz * 0.41 + vec2<f32>(2.7, 8.3));
+            let fw_t = max(length(dpx), length(dpy));
+            let keep_b = 1.0 - smoothstep(0.015, 0.16, fw_t);
+            // Warm weathered silver-brown California palm bark lift (never crushed charcoal).
+            let weathered = mix(s.albedo * 1.52, vec3<f32>(0.155, 0.138, 0.116), 0.32) * mix(0.82, 1.0, root_f);
+            if (sp_k == PR_VEG_DATE_PALM) {
+                let a = in.uv.x * 18.0;
+                let b = in.uv.y / 0.19;
+                let dp = fract(vec2<f32>(a + b, a - b)) - vec2<f32>(0.5);
+                let groove = smoothstep(0.56, 0.96, 2.0 * max(abs(dp.x), abs(dp.y))) * keep_b;
+                let fib = st_noise(vec2<f32>(in.uv.x * 36.0 + pseed * 5.0, in.uv.y * 4.5));
+                s.albedo = weathered * mix(0.90 + 0.22 * fib, 0.56, groove);
+                s.ao = s.ao * (1.0 - 0.36 * groove);
+                s.rough = clamp(0.86 + 0.10 * groove, 0.84, 0.98);
+                let nb = normalize(s.n + vec3<f32>(0.0, (dp.x - dp.y) * 0.36 * keep_b, 0.0));
+                s.n = select(s.n, nb, all(nb == nb));
+            } else {
+                let ring_p = in.uv.y * 22.0 + 1.8 * st_noise(vec2<f32>(in.uv.x * 8.0, in.uv.y * 0.7 + pseed * 9.0));
+                let scar = sin(ring_p);
+                let fissure = smoothstep(0.54, 0.88, st_noise(vec2<f32>(in.uv.x * 42.0 + pseed * 7.0, in.uv.y * 1.4)));
+                s.albedo = weathered * (0.94 + 0.14 * scar * keep_b) * (1.0 - 0.22 * fissure * keep_b);
+                s.ao = s.ao * (1.0 - 0.20 * fissure * keep_b - 0.10 * max(-scar, 0.0) * keep_b);
+                s.rough = clamp(0.86 + 0.09 * fissure, 0.84, 0.96);
+                let nb = normalize(s.n + vec3<f32>(0.0, 0.24 * cos(ring_p) * keep_b, 0.0));
+                s.n = select(s.n, nb, all(nb == nb));
+            }
+        } else {
+            s.albedo = s.albedo * mix(0.78, 1.0, root_f);
+        }
+    } else if (SF_DOLORES_OPTICS && is_park_bark) {
+        // (`--dolores-optics`) Textured PBR park palm & hardwood bark: gentle grounded root-collar
+        // contact AO (`in.local.y` in 0..0.55 m) + weathered California silver-taupe sky-fill bounce.
+        let root_f = smoothstep(-0.06, 0.55, in.local.y);
+        let bseed = st_hash(inst.pos.xz * 0.41 + vec2<f32>(2.7, 8.3));
+        s.ao = s.ao * mix(0.72, 1.0, root_f);
+        s.albedo = s.albedo * mix(vec3<f32>(0.94, 0.96, 1.00), vec3<f32>(1.06, 1.02, 0.94), bseed) * mix(0.88, 1.0, root_f);
+        s.rough = clamp(s.rough, 0.78, 0.98);
     }
 // sf:FOLIAGE|PALM+
     var palm_leaf = -1.0;
@@ -2077,7 +2287,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     }
 // sf:end
 // sf:WEATHER_FX+
-    if ((m.flags & PR_LEAF) != 0u && sky_weather_fx_on(skyu.cirrus)) {
+    if (((m.flags & PR_LEAF) != 0u || is_park_leaf) && sky_weather_fx_on(skyu.cirrus)) {
         // Subtle normal shimmer in sync with leaf flutter so wet/sunlit leaves catch light as they wiggle.
         let ws = pr.wire.w;
         let lt = pr.lens.z * (6.5 + 8.5 * ws);
@@ -2095,13 +2305,9 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 // sf:end
 // sf:AAA_DETAIL+
     if (SF_AAA_DETAIL) {
-        // Keep wild coastal scrub mounds/shrubs off the Embarcadero Plaza cobblestone pavers.
         let is_wild_shrub = (inst.model >= PR_VEG_BASE + 3u && inst.model < PR_VEG_BASE + PR_VEG_GRASS)
             || (inst.model >= PR_VEG_BASE + PR_VEG_MOUND && inst.model < PR_VEG_BASE + PR_VEG_MOUND_END)
             || (inst.model >= PR_VEG_BASE + PR_VEG_SPECIES && inst.model < PR_VEG_BASE + PR_VEG_SPECIES_END);
-        if (is_wild_shrub && inst.pos.x > 2692.0 && inst.pos.x < 2878.0 && inst.pos.z > -2486.0 && inst.pos.z < -2238.0) {
-            discard;
-        }
         if (inst.model == PR_TACTILE_PAD) {
             // Tone down overly loud canary-yellow ADA tactile curb pads with realistic SF
             // street dust, subtle tire/foot wear, and matte polymer roughness (`05b`).
@@ -2296,7 +2502,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 // sf:FOLIAGE+
     // (`--foliage-light`) a leaf card, or a palm's frond (the palm's one
     // material: its green parts; with `--palm-detail` its leaflets by the atlas).
-    var leaf = select(0.0, 1.0, (m.flags & PR_LEAF) != 0u);
+    var leaf = select(0.0, 1.0, (m.flags & PR_LEAF) != 0u || is_park_leaf);
     if (inst.model == PR_PALM) {
         leaf = select(smoothstep(1.0, 1.3, s.albedo.g / max(s.albedo.r, 1e-4)), palm_leaf, palm_leaf >= 0.0);
     }
@@ -2331,32 +2537,79 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         // while keeping warm translucent scatter (`pr_foliage`) and wet cuticle sheen.
         let dry_w = 1.0 - select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
         let back_glare = smoothstep(0.15, 0.85, dot(-v, look.key_dir.xyz)) * (1.0 - smoothstep(0.18, 0.62, dot(s.n, v)));
-        s.rough = max(s.rough, mix(0.90, 0.98, back_glare) * dry_w * leaf);
+        let v_exp = smoothstep(0.18, 0.88, max(in.color.r, max(in.color.g, in.color.b)));
+        let fw_lf = length(dpx) + length(dpy);
+        let lf_ultra = 1.0 - smoothstep(0.0012, 0.014, fw_lf);
+        if (lf_ultra > 0.01) {
+            // 4K close-up botanical card micro-normal relief: breaks up flat shrub/tea-tree/willow cards.
+            let l_micro = pr_noise3(in.world * 64.0 + vec3<f32>(2.3, 5.7, 1.9));
+            let l_vein = sin((in.uv.x * 38.0 + in.uv.y * 26.0) + l_micro * 3.0);
+            s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, (l_micro - 0.5) * 0.26 * lf_ultra, l_vein * 0.14 * lf_ultra);
+        }
+        if (SF_DOLORES_OPTICS) {
+            let tok_lf = smoothstep(0.010, 0.11, max(length(dpx), length(dpy)));
+            let root_bushes = smoothstep(-0.04, 0.48, in.local.y);
+            if (is_park_leaf) {
+                // (`--dolores-optics`) Photographic California midday botanical foliage:
+                // keep every dry leaf strictly above `SKY_CINE_SSR_ROUGH.y = 0.50` and `look_light`'s
+                // `sharp` 0.50 cutoff so sunlit Metrosideros/flax cards never fire white SSR sky
+                // mirrors or chalk-white GGX spikes, while preserving velvety waxy sheen (0.51..0.92),
+                // matte undersides, and deep ink-dark interior crown + soil-contact root contrast.
+                var r_bot = mix(0.51, 0.92, clamp((s.rough - 0.22) / 0.70, 0.0, 1.0));
+                if (!front) {
+                    r_bot = mix(r_bot, max(r_bot, 0.76), 0.60);
+                }
+                let a2_b = r_bot * r_bot;
+                let r_tok = sqrt(min(sqrt(a2_b * a2_b + 0.14 * tok_lf), 0.94));
+                s.rough = mix(max(s.rough, 0.51), mix(r_tok, max(r_tok, 0.90), back_glare * 0.78), dry_w);
+                s.ao = pow(clamp(s.ao, 0.04, 1.0), 1.34) * mix(0.54, 1.0, v_exp) * mix(0.56, 1.0, root_bushes);
+            } else {
+                // Restore Toksvig-filtered waxy leaf cuticle highlights on sunlit dry street trees
+                // (`0.51..0.68`) while keeping grazing backlit glare suppression (`0.94`).
+                s.rough = max(s.rough, mix(mix(0.51, 0.68, tok_lf), 0.94, back_glare) * dry_w * leaf);
+                s.ao = pow(clamp(s.ao, 0.05, 1.0), 1.16) * mix(0.64, 1.0, root_bushes);
+            }
+        } else {
+            s.rough = max(s.rough, mix(0.90, 0.98, back_glare) * dry_w * leaf);
+        }
         // it passes the light on its far face (in the emissive slot: look_light
-        // adds it before its fog); the sun's shadow there only when the sun is behind it.
+        // adds it before its fog); sample shadow across backlit & oblique grazing sun angles.
         var leaf_sh = 0.0;
-        if (dot(-n, look.key_dir.xyz) > 0.0) {
+        if (dot(-n, look.key_dir.xyz) > -0.28) {
             leaf_sh = lk_shadow(in.world, -n);
         }
         // (the light through the leaf rides on the emission, which look_light takes at the
         // practicals' gain with `--night-photometry`: it is light, not a practical, so it
         // is carried over that gain, as the lenses' radiance is above)
         let leaf_g = leaf / lk_practical_gain();
-        m.emissive = vec4<f32>(m.emissive.rgb + pr_foliage(s.albedo, n, v, in.world, leaf_sh) * leaf_g, m.emissive.w);
+        let leaf_tr = pr_foliage(s.albedo, n, v, in.world, leaf_sh) * leaf_g;
+        let tr_w = select(1.0, bot_trans, is_park_leaf);
+        let tr_boost = select(
+            vec3<f32>(1.14, 1.18, 0.72) * mix(0.88, 1.46, smoothstep(0.28, 0.86, s.ao)),
+            vec3<f32>(1.16, 1.14, 0.56) * mix(0.16, 1.30, smoothstep(0.24, 0.90, s.ao * v_exp)),
+            is_park_leaf
+        );
+        // Subtle grazing sunlit botanical velvet rim (chlorophyll-gold, never chalky white; 0 in shade/night).
+        let leaf_fres = pow(1.0 - clamp(dot(s.n, v), 0.0, 1.0), 3.4);
+        let leaf_rim_w = smoothstep(-0.04, 0.08, look.sun.y) * leaf_sh * sky_cloud_transmittance(in.world)
+            * clamp(dot(v, -look.key_dir.xyz) * 0.5 + 0.5, 0.0, 1.0) * smoothstep(0.32, 0.92, s.ao * v_exp);
+        let leaf_rim = look.key.xyz * (s.albedo * vec3<f32>(0.96, 1.08, 0.34)) * (0.22 * leaf_fres * leaf_rim_w / LK_PI) * leaf_g;
+        let leaf_tr_col = select(leaf_tr * tr_w, leaf_tr * tr_boost * tr_w, SF_DOLORES_OPTICS) + leaf_rim;
+        m.emissive = vec4<f32>(m.emissive.rgb + leaf_tr_col, m.emissive.w);
         // The street's lamps light the leaves from every side: what falls on
         // the far face passes through as the sun's does (T = R x T/R), so a
         // crown over a lamp glows a warm green from below. The same lights'
         // loop on the far face (-n) with the leaf's transmittance as its
         // diffuse; no specular there (f0 0, the eye on that face's normal).
         if (skyu.lights.x != 0u) {
-            let tl = s.albedo * PR_LEAF_T_OVER_R;
+            let tl = s.albedo * PR_LEAF_T_OVER_R * tr_w;
             m.emissive = vec4<f32>(m.emissive.rgb + sky_local_lights_ao(in.world, -n, -n, tl, vec3<f32>(0.0), 1.0, 1.0) * leaf_g, m.emissive.w);
         }
     }
 // sf:end
     var c = look_light(s, m, v, in.world, n_light, 0u);
 // sf:FOLIAGE-
-    if ((m.flags & PR_LEAF) != 0u && (pr.mode.z & PR_F_LEAF) != 0u) {
+    if (((m.flags & PR_LEAF) != 0u || is_park_leaf) && (pr.mode.z & PR_F_LEAF) != 0u) {
         // back-lit leaves. A thin leaf passes part of the sun it does not
         // reflect: a diffuse transmission through the card (the sun behind the
         // leaf as seen from here) plus a forward-scattered lobe toward the sun,
@@ -2386,18 +2639,23 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         }
     }
 // sf:end
-    if (blade_t.g > 0.0) {
-        // light through the blade: diffuse transmission when the sun is behind
-        // it (as seen from here) and a forward lobe toward the sun, shadowed and
-        // fogged as the key light. The geometric normal faces the eye.
+    if (blade_t.g > 0.0 || blade_t.r > 0.0) {
+        // Physical backlit subsurface translucency (`dot(V, -L + N * distort)`), sunlit leaf wrap,
+        // and grazing velvet cuticle sheen on petals, leaves, fronds, and 3D lawn grass blades.
         let l = look.key_dir.xyz;
-        let through = max(dot(-n, l), 0.0);
-        let lobe = pow(max(dot(-v, l), 0.0), 4.0);
-        let sh = lk_shadow(in.world, n);
+        let sh_n = normalize(s.n);
+        let back_h = normalize(-l + sh_n * 0.44);
+        let back_sss = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.0);
+        let through = max((dot(-sh_n, l) + 0.30) / 1.30, 0.0);
+        let wrap_front = max((dot(sh_n, l) + 0.20) / 1.20, 0.0);
+        let fres = pow(1.0 - clamp(dot(sh_n, v), 0.0, 1.0), 3.2);
+        let sh = lk_shadow(in.world, n) * sky_cloud_transmittance(in.world);
         let vd = dot(in.world - look.cam_pos.xyz, look.cam_fwd.xyz);
         let fog = lk_smooth(look.fog.x, look.fog.y, vd);
         let blade_day = select(1.0, smoothstep(-0.04, 0.08, look.sun.y), SF_AAA_DETAIL);
-        let trans = look.key.xyz * blade_t * (through + lobe * 0.8) * sh * blade_day / LK_PI;
+        let sss_term = through * 0.82 + back_sss * 1.15 + wrap_front * 0.14;
+        let velvet_rim = blade_velvet * fres * (0.26 + 0.74 * clamp(dot(v, -l) * 0.5 + 0.5, 0.0, 1.0)) * (0.30 + 0.70 * wrap_front);
+        let trans = look.key.xyz * (blade_t * sss_term + s.albedo * velvet_rim) * sh * blade_day / LK_PI;
         c = vec4<f32>(c.rgb + trans * (1.0 - fog), c.a);
     }
 // sl:on+
@@ -2413,7 +2671,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 
 @fragment
 fn prop_fs(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return pr_shade(in, front);
+    return pr_shade(in, front, false);
 }
 
 // Alpha-tested parts: the JS foliage material's alpha test (leaf cards), and
@@ -2442,6 +2700,9 @@ fn pr_cut(in: PrOut) {
         }
         return;
     }
+    if ((m.flags & PR_MEADOW) != 0u) {
+        return;
+    }
     if ((m.flags & PR_PLATE) != 0u) {
         let tile = pr_face_tile(inst.variant);
         if (tile.z > 0.0) {
@@ -2465,6 +2726,10 @@ fn pr_cut(in: PrOut) {
         } else {
             a = textureSampleGrad(pr_big, kit_sampler, in.uv, m.layer, duvx, duvy).a;
         }
+    } else if ((m.flags & PR_PARK_BOT) != 0u) {
+        // Sharpen alpha lookup by 1 mip (`0.5`, matching `props_leaf_pbr.wgsl`) alongside
+        // coverage-preserving mips so fine palm fingers & lance leaves stay crisp from 1 m to 250 m.
+        a = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx * 0.5, duvy * 0.5).a;
     } else {
         a = textureSampleGrad(kit_albedo, kit_sampler, in.uv, m.layer, duvx, duvy).a;
     }
@@ -2476,20 +2741,20 @@ fn pr_cut(in: PrOut) {
 @fragment
 fn prop_fs_cut(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_cut(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, true);
 }
 
 @fragment
 fn prop_fs_fade(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_fade_test(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, false);
 }
 
 @fragment
 fn prop_fs_cut_fade(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_fade_test(in);
     pr_cut(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, true);
 }
 
 struct PrIdsOut {
@@ -2497,11 +2762,33 @@ struct PrIdsOut {
     @location(1) ids: vec2<u32>,
 };
 
+// The authored normal-incidence reflectance and grazing response blend with the
+// completed HDR scene. The opaque cabin and skipper stay visible through the pane.
+fn pr_marine_glass(in: PrOut) -> vec4<f32> {
+    let m = materials[in.material];
+    let normal = normalize(in.normal);
+    let view = normalize(pr.cam.xyz - in.world);
+    let r = reflect(-view, normal);
+    let incidence = clamp(abs(dot(view, normal)), 0.0, 1.0);
+    let alpha = mix(m.base.a, 1.0, pow(1.0 - incidence, 5.0)) * (1.0 - in.fade.x);
+    return vec4<f32>(m.base.rgb * lk_sky_spec(r, lk_sky_sample(r)), alpha);
+}
+
+@fragment
+fn prop_fs_marine_glass(in: PrOut) -> @location(0) vec4<f32> {
+    return pr_marine_glass(in);
+}
+
+@fragment
+fn prop_fs_marine_glass_ids(in: PrOut) -> PrIdsOut {
+    return PrIdsOut(pr_marine_glass(in), vec2<u32>(0xfffffffdu, in.material));
+}
+
 @fragment
 fn prop_fs_cut_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     pr_cut(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, true);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2509,7 +2796,7 @@ fn prop_fs_cut_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
 @fragment
 fn prop_fs_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, false);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2518,7 +2805,7 @@ fn prop_fs_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
 fn prop_fs_fade_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     pr_fade_test(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, false);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2528,7 +2815,7 @@ fn prop_fs_cut_fade_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsO
     pr_fade_test(in);
     pr_cut(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, true);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }

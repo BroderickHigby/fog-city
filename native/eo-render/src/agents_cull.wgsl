@@ -31,8 +31,18 @@ const AG_BINS: u32 = 512u;
 const AG_BIN_M: f32 = 0.5;
 const AG_NONE: u32 = 0xffffffffu;
 // Counter words of `ag_stats`: per view instances drawn and triangles; then
-// per class instances submitted.
+// per class instances submitted (vehicles, people, creatures).
 const AG_STATS: u32 = 12u;
+// sf:NPC_HERO+
+// (`--npc-hero`) eo_agents::AGENT_HERO_CLAIMED (1 << 15): a person the hero
+// renderer draws this frame (people_hero.rs), while `ag.misc.z` bit 6 says it
+// draws any. The crowd leaves it out of the camera view and cascade 0 (the
+// hero draws both) and keeps it in cascades 1 and 2.
+const AG_HERO_CLAIMED: u32 = 32768u;
+fn ag_hero_claimed(a: AgAgent, cls: u32) -> bool {
+    return (ag.misc.z & 64u) != 0u && cls == 1u && (a.flags & AG_HERO_CLAIMED) != 0u;
+}
+// sf:end
 
 @group(0) @binding(0) var<uniform> ag: AgParams;
 @group(0) @binding(1) var<storage, read> ag_agents: array<AgAgent>;
@@ -43,7 +53,7 @@ const AG_STATS: u32 = 12u;
 @group(0) @binding(5) var<storage, read_write> ag_visible: array<u32>;
 // [0, 4M) counts per (view, mesh); [4M, 8M) offsets.
 @group(0) @binding(6) var<storage, read_write> ag_counts: array<atomic<u32>>;
-// [0, 2 BINS) histograms per class; [2 BINS, 2 BINS + 8) cutoff bins (class * 4 + tier).
+// [0, 3 BINS) histograms per class (vehicles, people, creatures); [3 BINS, 3 BINS + 12) cutoff bins (class * 4 + tier).
 @group(0) @binding(7) var<storage, read_write> ag_hist: array<atomic<u32>>;
 // 5 lists of M commands: camera opaque, camera transparent, cascades 0..2.
 @group(0) @binding(8) var<storage, read_write> ag_cmds: array<u32>;
@@ -93,6 +103,22 @@ fn ag_bin(d: f32) -> u32 {
     return min(u32(d / AG_BIN_M), AG_BINS - 1u);
 }
 
+// The cull class: vehicles 0, people 1, creatures 2.
+fn ag_class(m: AgModel) -> u32 {
+    return min(m.model_class, 2u);
+}
+
+// The distance the tiers are taken at: the true one, except a creature's,
+// scaled to the reference body (`AG_CRE_REF_R`): a body twice as large keeps
+// each tier twice as far out, as its size on screen would.
+fn ag_tier_distance(cls: u32, s: AgSphere) -> f32 {
+    let d = distance(s.c, ag.cam.xyz);
+    if (cls == 2u) {
+        return d * AG_CRE_REF_R / max(s.r, 0.05);
+    }
+    return d;
+}
+
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
@@ -105,11 +131,16 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let m = ag_models[a.model];
     let s = ag_sphere(a, m);
-    if (!ag_in_camera(s)) {
+    if (!ag_in_camera(s) || (m.model_class == AG_PERSON && a.clip == AG_CABIN_CLIP)) {
         return;
     }
-    let cls = min(m.model_class, 1u);
-    atomicAdd(&ag_hist[cls * AG_BINS + ag_bin(distance(s.c, ag.cam.xyz))], 1u);
+    let cls = ag_class(m);
+    // sf:NPC_HERO+
+    if (ag_hero_claimed(a, cls)) {
+        return;
+    }
+    // sf:end
+    atomicAdd(&ag_hist[cls * AG_BINS + ag_bin(ag_tier_distance(cls, s))], 1u);
 }
 
 // Workgroup copies for the two one-workgroup passes (histograms; counts and offsets).
@@ -119,12 +150,12 @@ var<workgroup> ag_wg_b: array<u32, 2048>;
 
 @compute @workgroup_size(256)
 fn cutoffs(@builtin(local_invocation_index) l: u32) {
-    for (var k = l; k < 2u * AG_BINS; k = k + 256u) {
+    for (var k = l; k < 3u * AG_BINS; k = k + 256u) {
         ag_wg_a[k] = atomicLoad(&ag_hist[k]);
     }
     workgroupBarrier();
     // One invocation per class walks its histogram in workgroup memory.
-    if (l < 2u) {
+    if (l < 3u) {
         let cls = l;
         var b = 0u;
         for (var t = 0u; t < 3u; t = t + 1u) {
@@ -133,6 +164,9 @@ fn cutoffs(@builtin(local_invocation_index) l: u32) {
             if (cls == 1u) {
                 cap = ag.ped_cap[t];
                 radius = ag.ped_radius[t];
+            } else if (cls == 2u) {
+                cap = ag.cre_cap[t];
+                radius = ag.cre_radius[t];
             }
             var n = 0u;
             loop {
@@ -146,12 +180,14 @@ fn cutoffs(@builtin(local_invocation_index) l: u32) {
                 n = n + h;
                 b = b + 1u;
             }
-            atomicStore(&ag_hist[2u * AG_BINS + cls * 4u + t], b);
+            atomicStore(&ag_hist[3u * AG_BINS + cls * 4u + t], b);
         }
         // The last tier keeps its own cap (the crowd's far band); vehicles: none.
         var cap3 = ag.veh_cap[3];
         if (cls == 1u) {
             cap3 = ag.ped_cap[3];
+        } else if (cls == 2u) {
+            cap3 = ag.cre_cap[3];
         }
         var n3 = 0u;
         var b3 = b;
@@ -166,7 +202,7 @@ fn cutoffs(@builtin(local_invocation_index) l: u32) {
             n3 = n3 + h;
             b3 = b3 + 1u;
         }
-        atomicStore(&ag_hist[2u * AG_BINS + cls * 4u + 3u], b3);
+        atomicStore(&ag_hist[3u * AG_BINS + cls * 4u + 3u], b3);
     }
 }
 
@@ -175,6 +211,8 @@ fn ag_tier_by_distance(cls: u32, d: f32) -> u32 {
     var r = ag.veh_radius;
     if (cls == 1u) {
         r = ag.ped_radius;
+    } else if (cls == 2u) {
+        r = ag.cre_radius;
     }
     if (d < r.x) {
         return 0u;
@@ -215,9 +253,18 @@ fn assign(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let m = ag_models[a.model];
     let s = ag_sphere(a, m);
-    let d = distance(s.c, ag.cam.xyz);
-    let cls = min(m.model_class, 1u);
+    let cls = ag_class(m);
+    let d = ag_tier_distance(cls, s);
     let by_distance = ag_tier_by_distance(cls, d);
+    // Cabin occupants have their own small feed budget. They consume no street crowd
+    // hero slots and the enclosing vehicle casts their exterior shadow.
+    if (cls == AG_PERSON && a.clip == AG_CABIN_CLIP) {
+        if ((views & 1u) != 0u && d <= 32.0 && ag_in_camera(s) && !ag_occluded(s.c - vec3<f32>(s.r), s.c + vec3<f32>(s.r))) {
+            let lod = max(by_distance, select(select(3u, 2u, d < 16.0), 1u, d < 6.0));
+            if (lod < 4u) { ag_records[i * AG_VIEWS] = ag_take(0u, m.meshes[lod], lod); }
+        }
+        return;
+    }
     if ((views & 14u) != 0u) {
         atomicAdd(&ag_stats[8u + cls], 1u);
     }
@@ -225,14 +272,20 @@ fn assign(@builtin(global_invocation_id) gid: vec3<u32>) {
     // false before the pyramid exists; after it, `hzb_occluded` on the box
     // around the agent's bounding sphere).
     let r3 = vec3<f32>(s.r);
+    // sf:NPC_HERO-
     if ((views & 1u) != 0u && ag_in_camera(s) && !ag_occluded(s.c - r3, s.c + r3)) {
+    // sf:end
+    // sf:NPC_HERO+
+    let hero_claimed = ag_hero_claimed(a, cls);
+    if (!hero_claimed && (views & 1u) != 0u && ag_in_camera(s) && !ag_occluded(s.c - r3, s.c + r3)) {
+    // sf:end
         var lod = by_distance;
         if ((a.flags & AG_PLAYER) == 0u) {
             // The tiers the cutoffs leave this distance bin.
             let b = ag_bin(d);
             lod = 4u;
             for (var t = 0u; t < 4u; t = t + 1u) {
-                if (b < atomicLoad(&ag_hist[2u * AG_BINS + cls * 4u + t])) {
+                if (b < atomicLoad(&ag_hist[3u * AG_BINS + cls * 4u + t])) {
                     lod = t;
                     break;
                 }
@@ -252,12 +305,23 @@ fn assign(@builtin(global_invocation_id) gid: vec3<u32>) {
     // the mid tier, cascade 1 cars at LOD2 and people at the far tier,
     // cascade 2 boxes and far tiers).
     for (var c = 0u; c < 3u; c = c + 1u) {
+        // sf:NPC_HERO-
         if ((views & (2u << c)) == 0u || by_distance >= 4u || !ag_in_cascade(c, s)) {
+        // sf:end
+        // sf:NPC_HERO+
+        if ((hero_claimed && c == 0u) || (views & (2u << c)) == 0u || by_distance >= 4u || !ag_in_cascade(c, s)) {
+        // sf:end
+            continue;
+        }
+        // creatures cast in the nearest cascade alone, at LOD 1 or coarser.
+        if (cls == 2u && c > 0u) {
             continue;
         }
         var floor_lod = 1u + c;
         if (cls == 1u) {
             floor_lod = min(2u + c, 3u);
+        } else if (c == 0u && (a.flags & AG_PLAYER) != 0u && (ag.misc.z & 64u) != 0u) {
+            floor_lod = 0u;
         }
         let lod = min(max(by_distance, floor_lod), 3u);
         ag_records[i * AG_VIEWS + 1u + c] = ag_take(1u + c, m.meshes[lod], lod);

@@ -14,7 +14,7 @@
 use std::sync::Mutex;
 
 /// Timestamps the lighting hooks write per frame: begin/end pairs.
-pub const QUERIES_PER_FRAME: u32 = 20;
+pub const QUERIES_PER_FRAME: u32 = 28;
 /// The far sun shadow map (`far_shadow`).
 pub const Q_FAR_SHADOW: u32 = 0;
 /// The ambient volume's uploads (`ambient`).
@@ -38,8 +38,16 @@ pub const Q_CITY_REST: u32 = 14;
 pub const Q_RT_REFLECT: u32 = 16;
 /// The traced passes' deferred composite (`rt_composite`).
 pub const Q_RT_COMPOSITE: u32 = 18;
+/// The ray-traced primary sun shadows' trace, temporal and a-trous passes (`rt_shadow`).
+pub const Q_RT_SHADOW: u32 = 20;
+/// The camera model's meter, adapt and bilateral-grid passes (`cine_post`, `--cine-camera`).
+pub const Q_CINE_CAMERA: u32 = 22;
+/// Subtle gameplay depth of field (`dof`, `--dof`).
+pub const Q_DOF: u32 = 24;
+/// Per-pixel camera & object motion blur (`motion_blur`, `--motion-blur`).
+pub const Q_MOTION_BLUR: u32 = 26;
 /// Every pass and its slot, in slot order (the bench's `lighting_passes_ms` names).
-pub const PASSES: [(&str, u32); 10] = [
+pub const PASSES: [(&str, u32); 14] = [
     ("far_shadow", Q_FAR_SHADOW),
     ("ambient_upload", Q_AMBIENT_UPLOAD),
     ("probe_grid", Q_PROBE_GRID),
@@ -50,6 +58,10 @@ pub const PASSES: [(&str, u32); 10] = [
     ("city_rest", Q_CITY_REST),
     ("rt_reflect", Q_RT_REFLECT),
     ("rt_composite", Q_RT_COMPOSITE),
+    ("rt_shadow", Q_RT_SHADOW),
+    ("cine_camera", Q_CINE_CAMERA),
+    ("dof", Q_DOF),
+    ("motion_blur", Q_MOTION_BLUR),
 ];
 
 /// This frame's lighting timestamps: the set and its first slot for this frame.
@@ -519,8 +531,8 @@ mod tests {
                     crate::agents::car_wgsl(), // (`--car-panels`, `--car-lamps`)
                     include_str!("agents_types.wgsl"),
                     include_str!("agents_common.wgsl"),
-                    include_str!("agents_draw.wgsl"),
-                    include_str!("sky_velocity.wgsl")
+                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
+                    crate::look::sf_select(include_str!("sky_velocity.wgsl"))
                 );
                 parse(&format!("{name}: agents"), &agents);
                 // (`--sun-bounce`) the occlusion pass, with its gather or the stub.
@@ -616,7 +628,7 @@ mod tests {
         assert_eq!(look::ShaderFeatures::of(&o, false, false, false), look::ShaderFeatures::NONE, "the default options compile nothing in");
         assert!(!look::ShaderFeatures::of(&o, false, true, false).tunnels, "no tunnels without the structures");
         let on = look::LookOptions {
-            lighting: LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false },
+            lighting: LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, ..LightingOptions::OFF },
             grime: 2,
             street_life: 1,
             sky: crate::sky::SkyOptions { shop_light: 2, night_photometry: true, lamp_bounce: true, urban_sky: true, office_floors: true, room_depth: true, lamp_units: true, luminaires: true, rear_lamps: true, signal_spill: true, lit_rooms: true, wire_light: true, ..o.sky },

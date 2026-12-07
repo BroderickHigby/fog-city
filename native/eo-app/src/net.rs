@@ -81,6 +81,7 @@ struct NetOpts {
     connect: String,
     name: String,
     spawn: Option<[f64; 3]>,
+    subway_spawn: bool,
     cond: Conditions,
     frames: usize,
     seconds: f64,
@@ -98,6 +99,7 @@ struct NetOpts {
     weather_start_tick: u32,
     weather_physics: bool,
     day_rate: f64,
+    people_gait: Option<bool>,
 }
 
 /// What the client draws of the other players (each a kill switch).
@@ -125,6 +127,9 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         return None;
     }
     Some(parse(&raw).and_then(|(args, o)| {
+        if let Some(v) = o.people_gait {
+            eo_agents::motion::set_realistic_gait(v);
+        }
         crate::props::ground_plants::apply(&args);
         Ok((args, o))
     }).and_then(|(args, o)| match o.mode {
@@ -195,6 +200,7 @@ fn base_args() -> Args {
         park_trails: false,
         park_lake_optics: false,
         park_widths: false,
+        park_aaa_assets: false,
         bench: false,
         start_underwater: false,
         dive_site: None,
@@ -212,6 +218,7 @@ fn base_args() -> Args {
         height: 1080,
         msaa: 1,
         indirect_validation: true,
+        split_finish: false,
         no_indirect_count: false,
         no_count_emulation: false,
         bounded_draws: false,
@@ -244,11 +251,17 @@ fn base_args() -> Args {
         look: Default::default(),
         agents: true,
         agent_density: 1,
+        bicycle: false,
+        vehicle_occupants: false,
+        vehicle_entry: false,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
+        lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true,
         props2: Default::default(),
+        boat_interiors: false,
+        palm_leaflets: false,
         perf: Default::default(),
         landmarks: true, // landmarks
         landmarks2: true,
@@ -260,6 +273,9 @@ fn base_args() -> Args {
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
+        pigeons: false,
+        animal_sounds: true,
+        player_dna: None, // `--player-dna`: not online
         supermarket: false, // `--supermarket` (accepted, no effect online)
         audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
@@ -273,7 +289,7 @@ pub(crate) fn parse_connect_for_test(raw: &[String]) -> Result<()> {
 
 fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
     let mut a = base_args();
-    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0 };
+    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, subway_spawn: false, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0, people_gait: None };
     let mut tier = crate::quality::Switches::default(); // `--quality` and the lighting switches
     let mut it = raw.iter();
     while let Some(s) = it.next() {
@@ -292,8 +308,11 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--name" => o.name = val()?,
             "--spawn" => {
                 let v: Vec<f64> = val()?.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
+                anyhow::ensure!(v.len() == 2 || v.len() == 3, "--spawn expects X,Z or X,Z,YAW");
                 o.spawn = Some([v[0], v[1], v.get(2).copied().unwrap_or(0.0)]);
             }
+            "--embarcadero" | "--spawn-subway" => o.subway_spawn = true,
+            "--no-embarcadero" | "--no-spawn-subway" => o.subway_spawn = false,
             "--net-sim" => o.cond = Conditions::parse(&val()?).ok_or_else(|| anyhow!("--net-sim RTT,JITTER,LOSS"))?,
             "--frames" => o.frames = val()?.parse()?,
             "--seconds" => o.seconds = val()?.parse()?,
@@ -304,13 +323,15 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-player-contact" => o.presence.contact = false,
             "--traffic-contact" | "--no-traffic-contact" => {} // read when starting the embedded server
             // (`--npc-life`) accepted, no effect: the server runs the simulation, and it has no residents yet.
-            "--npc-life" | "--no-npc-life" => {}
+            "--npc-life" | "--no-npc-life" | "--npc-dogs" | "--no-npc-dogs" => {}
+            // (`--pigeons`) accepted, no effect online: the server runs the simulation, and it has no flocks yet.
+            "--pigeons" | "--no-pigeons" | "--animal-sounds" | "--no-animal-sounds" => {}
             // (`--npc-interact`) accepted, no effect online: the server's cars and walkers are not the player's to take.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
             "--supermarket" | "--no-supermarket" => {}
-            // (`--audio-cues`) accepted, no effect online: the client plays no sound, and the server has no residents.
-            "--audio-cues" | "--no-audio-cues" => {}
+            // The online client plays car radio only and reads output flags when opening it.
+            "--audio-cues" | "--no-audio-cues" | "--no-audio" | "--audio-null" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,
             "--net-shots" => {
                 o.mode = Mode2::Shots;
@@ -348,6 +369,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
             "--haze-medium" => a.look.sky.haze_medium = true,
             "--no-haze-medium" => a.look.sky.haze_medium = false,
+            "--far-haze" | "--no-far-haze" => a.look.far_haze = s == "--far-haze",
+            "--far-filter" | "--no-far-filter" => a.look.far_filter = s == "--far-filter",
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
@@ -358,6 +381,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned day and golden hours (render-only, opt-in)
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
@@ -386,7 +410,9 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks and lifts (a local server follows)
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
+            "--people-gait" | "--no-people-gait" => o.people_gait = Some(s == "--people-gait"),
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
+            "--lounge" | "--no-lounge" => a.lounge_motions = s == "--lounge", // ground-lounging loops & controls (on by default)
             "--no-thread-priority" => a.perf.thread_priority = false,
             "--no-submit-pacing" => a.perf.submit_pacing = false,
             "--time-of-day" => a.time_of_day = val()?.parse()?,
@@ -398,6 +424,11 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--low-camera" | "--default-camera" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             "--no-external" => {} // main's `external_flag`
+            "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
+            "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
+            "--cc0-res" => {
+                val()?;
+            }
             // the ground plants' parts (eo-props `ground_plants`), as the line gives them.
             s if eo_props::ground_plants::FLAGS.contains(&s) => {
                 a.props2.parse_flag(s);
@@ -409,13 +440,32 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
             | "--white-posts" | "--no-white-posts" | "--matte-lane-paint" | "--no-matte-lane-paint"
-            | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
+            | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
+            // (render-only: colour and footway shading, no vertex moves; set at startup by main)
+            | "--market-brick" | "--no-market-brick"
+            | "--smooth-curb-step" | "--no-smooth-curb-step"
+            | "--sidewalk-blend" | "--no-sidewalk-blend"
+            | "--driveway-cuts" | "--no-driveway-cuts"
+            | "--real-paving" | "--no-real-paving" => {}
             // the CC0 set A uses (render-only: the server needs none; models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
+            // the kit look switches (main.rs `kit_look_switch`): the client plans the buildings it draws
+            flag if crate::kit_look_switch(flag) => {}
+            // the underwater environment's opt-in parts (render-only; main's `apply_cove_look` reads them)
+            s if eo_render::ocean_life::is_env_switch(s) => {}
+            // the underwater light and effects (render-only, eo-render `water::UNDERWATER_FX_*` reads them)
+            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
+            "--no-real-stature" => {} // read by eo-data (stature.rs): drawn people only
+            // Underground stations (opt-in; world switch initialized at startup by main.rs `subway_flags()`).
+            s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
     tier.apply(&mut a);
+    // (`--npc-hero`, `--player-dna`) accepted (Switches::take), no effect online yet: the people
+    // drawn as before, the player's own body as before.
+    a.npc = crate::quality::NpcLifeOptions::OFF;
+    a.player_dna = None;
     crate::apply_cove_look(&mut a, raw);
     // The contact patches' shading compiled in only when they are drawn (`ShaderFeatures::player_contact`).
     a.player_contact = o.presence.bodies && o.presence.contact;
@@ -435,6 +485,17 @@ fn game_world(world: &World, access: bool) -> Result<Arc<GameWorld>> {
     let ground: Arc<dyn GroundProvider> = match &world.street {
         Some(s) => Arc::new(eo_player::street_ground::StreetGround::new(s.world.clone(), world.structures.clone())),
         None => Arc::new(ElevationGround(elevation.clone())),
+    };
+    let ground: Arc<dyn GroundProvider> = if eo_player::world_ground::mountain_collision_enabled() {
+        let openings = world.structures.as_ref().map(|s| s.road_openings());
+        let outcrops = eo_player::world_ground::OutcropColliders::from_global(openings).map(Arc::new);
+        Arc::new(
+            eo_player::WorldGround::with_farshore(ground, elevation.clone(), world.farshore.clone())
+                .with_detail_or_cached_relief()
+                .with_outcrops(outcrops),
+        )
+    } else {
+        ground
     };
     let decks = eo_net::game::city_decks(&world.paths, &elevation, ground.as_ref(), access)?;
     let mut buildings = BuildingSet::from_city(&world.city, lift);
@@ -615,6 +676,7 @@ const TAG_OVER_HEAD_M: f64 = 0.25;
 /// Without a body to read the head from: this far over the feet (a 1.75 m body plus a hand's breadth).
 const TAG_OVER_FEET_M: f64 = 2.02;
 const TAG_OVER_FEET_CROUCHED_M: f64 = 1.45;
+const TAG_OVER_FEET_LOUNGE_M: f64 = 0.85;
 /// The second line (what the player is doing) is shown nearer than this.
 const TAG_DETAIL_M: f64 = 12.0;
 /// The name's size at 1600 x 900: 18 px at 7 m, falling as the square root
@@ -680,8 +742,15 @@ impl NetSession {
     }
 
     /// Start an emote (Emote::None ends one); the server shows it to everyone.
-    pub fn emote(&self, e: Emote) {
+    pub fn emote(&mut self, e: Emote) {
+        self.visual.set_emote(e);
         self.client.command(vec![msg::EMOTE, e as u8]);
+    }
+
+    /// Cycle relaxed ground-lounging poses (LieBack -> LieSide -> LieStomach -> SitLounge -> stand).
+    pub fn cycle_lounge(&mut self) {
+        let next = self.visual.cycle_lounge();
+        self.client.command(vec![msg::EMOTE, next as u8]);
     }
 
     /// Ask the server for a fast trip to viewpoint `i` (it may refuse).
@@ -819,6 +888,16 @@ impl NetSession {
     /// The local player: one drawn frame of input, predicted at once, handed to the network thread.
     pub fn step(&mut self, input: &StepInput, dt: f64) {
         let Some(p) = self.pred.as_mut() else { return };
+        if self.visual.emote != Emote::None
+            && (input.move_x.abs() > 0.05
+                || input.move_y.abs() > 0.05
+                || input.jump
+                || input.crouch
+                || input.vehicle_toggle)
+        {
+            self.visual.clear_emote();
+            self.client.command(vec![msg::EMOTE, Emote::None as u8]);
+        }
         self.out.clear();
         let t0 = Instant::now();
         p.frame(input, dt, &mut self.out);
@@ -833,7 +912,21 @@ impl NetSession {
         let p = self.pred.as_mut()?;
         let off = p.offset(dt);
         let mut v = p.player.camera(&p.cw, dt, aspect);
+        let feet = p.player.character.feet();
+        let underground_or_lift = p.cw.is_underground(feet.x, feet.z, feet.y) || p.player.lift.is_some();
+        if p.player.mode == Mode::OnFoot && underground_or_lift {
+            let crouch_drop = 2.0 * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - p.player.character.half_extent_y());
+            v = CameraView {
+                eye: feet + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
+                forward: DVec3::new(p.player.yaw.sin() * p.player.pitch.cos(), -p.player.pitch.sin(), p.player.yaw.cos() * p.player.pitch.cos()),
+                body_visible: false,
+                ..v
+            };
+        }
         v.eye += off;
+        if p.player.mode == Mode::OnFoot && !underground_or_lift {
+            crate::play::apply_lounge_camera(&mut v, &p.cw, self.visual.camera_drop_m());
+        }
         Some((v, off))
     }
 
@@ -909,7 +1002,29 @@ impl NetSession {
                         if s.flags & flag::DRIVING == 0 {
                             let body = self.bodies.entry(s.id).or_default();
                             let inp = RemoteInput { feet: s.pos, yaw: s.yaw, speed: s.speed, sprint: s.flags & flag::SPRINT != 0, airborne: s.flags & flag::AIRBORNE != 0, emote: emote_family(emote as u8), emote_count: count, key: local, look: s.kind as usize, time: v.sim_time, dt };
-                            if let Some(b) = body.step(lib, &inp) {
+                            if let Some(mut b) = body.step(lib, &inp) {
+                                // Align lounging remote players with sloped open ground (stay level on flat decks/floors).
+                                if emote.is_lounge() {
+                                    let gy = self.game.ground.ground_y(s.pos[0], s.pos[2]);
+                                    if (s.pos[1] - gy).abs() <= 0.35 {
+                                        let eps = 0.65;
+                                        let dx = (self.game.ground.ground_y(s.pos[0] + eps, s.pos[2]) - self.game.ground.ground_y(s.pos[0] - eps, s.pos[2])) / (2.0 * eps);
+                                        let dz = (self.game.ground.ground_y(s.pos[0], s.pos[2] + eps) - self.game.ground.ground_y(s.pos[0], s.pos[2] - eps)) / (2.0 * eps);
+                                        let raw_n = Vec3::new(-dx as f32, 1.0, -dz as f32).normalize_or(Vec3::Y);
+                                        let max_sin = 25.0_f32.to_radians().sin();
+                                        let horiz = raw_n.x.hypot(raw_n.z);
+                                        let n = if horiz > max_sin {
+                                            let sc = max_sin / horiz;
+                                            Vec3::new(raw_n.x * sc, (1.0 - max_sin * max_sin).sqrt(), raw_n.z * sc)
+                                        } else {
+                                            raw_n
+                                        };
+                                        let blend = if emote == Emote::SitLounge { 0.88 } else { 1.0 };
+                                        let up = Vec3::Y.lerp(n, blend).normalize_or(Vec3::Y);
+                                        b.rot = (glam::Quat::from_rotation_arc(Vec3::Y, up) * glam::Quat::from_rotation_y(s.yaw as f32)).normalize().to_array();
+                                        b.pos[1] += 0.016;
+                                    }
+                                }
                                 // The head the name tag hangs over, in this pose; the selfie's phone in the hand.
                                 if let Some(o) = self.others.last_mut().filter(|o| o.id == local) {
                                     o.head = eo_agents::rig::head(lib, &b);
@@ -935,12 +1050,13 @@ impl NetSession {
                     }
                     // `--no-remote-bodies`: the previous drawing.
                     let r = self.remote.entry(s.id).or_insert((0.0, 0.0));
-                    let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64;
+                    let height = lib.meta.drawn_height(0);
                     r.0 = eo_agents::gait::advance_phase(r.0, s.speed, dt, height);
                     if s.flags & 1 == 0 {
                         if let Some(mut b) = eo_agents::feed::player_body(lib, s.pos, s.yaw, s.speed, r.0, v.sim_time) {
                             if !lib.meta.people_models.is_empty() {
                                 b.model = lib.meta.people_models[s.kind as usize % lib.meta.people_models.len()];
+                                b.scale = lib.meta.model_scale(b.model) as f32;
                             }
                             agents.extras.push(b);
                         }
@@ -993,6 +1109,7 @@ impl NetSession {
                 e.pos[2] += offset.z as f32;
                 if e.model == lib.meta.player_model && !lib.meta.people_models.is_empty() {
                     e.model = lib.meta.people_models[look as usize % lib.meta.people_models.len()];
+                    e.scale = lib.meta.model_scale(e.model) as f32;
                 } else {
                     e.color = eo_agents::hex_packed(PAINTS[look as usize % PAINTS.len()]);
                 }
@@ -1104,8 +1221,14 @@ impl NetSession {
             let (anchor, centre) = match o.head {
                 Some(h) => (DVec3::new(h.joint.x as f64, h.joint.y as f64 + TAG_OVER_HEAD_M * scale, h.joint.z as f64), h.centre.as_dvec3()),
                 None => {
-                    // Down on the heels the head is lower (the crouch loop's pelvis sits 0.3 m under standing).
-                    let over = if o.emote == Emote::Sit { TAG_OVER_FEET_CROUCHED_M } else { TAG_OVER_FEET_M };
+                    // Down on the heels or lounging the head is lower.
+                    let over = if o.emote.is_lounge() {
+                        TAG_OVER_FEET_LOUNGE_M
+                    } else if o.emote == Emote::Sit {
+                        TAG_OVER_FEET_CROUCHED_M
+                    } else {
+                        TAG_OVER_FEET_M
+                    };
                     let a = DVec3::new(o.feet[0], o.feet[1] + over * scale, o.feet[2]);
                     (a, a - DVec3::Y * 0.3 * scale)
                 }
@@ -1166,13 +1289,7 @@ impl NetSession {
                 continue;
             }
             let name = self.names.get(&o.id).cloned().unwrap_or_else(|| format!("player {}", o.id));
-            let detail = match o.emote {
-                Emote::Wave => Some("waving"),
-                Emote::Point => Some("pointing"),
-                Emote::Sit => Some("crouching"),
-                Emote::Selfie => Some("taking a selfie"),
-                Emote::None => None,
-            };
+            let detail = o.emote.label();
             // What they are doing only up close (past 12 m it is clutter: the pose says it).
             let detail = if d < TAG_DETAIL_M { detail.map(String::from) } else { None };
             let ds = (fs * 0.8).max(TAG_DETAIL_MIN_PX * px);
@@ -1567,6 +1684,7 @@ fn bench(args: &Args, o: &NetOpts, process_start: Instant) -> Result<()> {
         match s.pred.as_ref().unwrap().player.mode {
             Mode::OnFoot => walked += 1,
             Mode::Driving(_) => drove += 1,
+            Mode::Boating(_) | Mode::Cycling(_) => {}
         }
         let (view, off) = s.camera(dt, aspect as f64).unwrap();
         s.draw(&mut agents, None, dt, view.body_visible, off);
@@ -1879,6 +1997,7 @@ mod window {
         pacer: eo_render::pace::WaitPacer, // the driver's submission spike, taken in the swapchain wait
         probe: TagProbe,
         fade: crate::fade::Fade, // the landmark lift's fade
+        radio: Option<crate::audio::RadioOutput>,
     }
 
     struct App {
@@ -1905,7 +2024,14 @@ mod window {
         let world = load_world(args)?;
         let game = game_world(&world, args.landmark_access)?;
         let s = crate::bench::spawn();
-        let spawn = o.spawn.unwrap_or([s[0] as f64, s[1] as f64, 0.0]);
+        let spawn = if let Some(sp) = o.spawn {
+            sp
+        } else if o.subway_spawn {
+            let (feet, yaw) = crate::play::embarcadero_spawn(&world.elevation)?;
+            [feet.x, feet.z, yaw]
+        } else {
+            [s[0] as f64, s[1] as f64, 0.0]
+        };
         let (addr, local) = server_addr(&world, &game, o, [spawn[0], spawn[1]])?;
         let mut session = NetSession::connect(game, client_config(addr, &o.name, o, spawn, std::process::id() as u64))?;
         session.presence = o.presence;
@@ -1963,7 +2089,7 @@ mod window {
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
             let probe = TagProbe::new(&ctx.device);
             let fade = crate::fade::Fade::new(&ctx.device, format);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, props, ui, pacer, probe, fade });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, props, ui, pacer, probe, fade, radio: None });
             Ok(())
         }
 
@@ -1997,6 +2123,10 @@ mod window {
                     p.player.look(frame.look_yaw, frame.look_pitch);
                 }
                 s.step(&StepInput::from_frame(&frame), dt);
+            }
+            let driving = s.pred.as_ref().is_some_and(|p| matches!(p.player.mode, Mode::Driving(_)));
+            if let Some(radio) = &mut g.radio {
+                radio.frame(dt as f32, driving && !photo_on);
             }
             let (mut cam, mut body, off) = match s.camera(dt, aspect) {
                 Some((v, off)) => (to_camera(&v, aspect as f32, self.args.far), v.body_visible, off),
@@ -2046,6 +2176,15 @@ mod window {
                 g.agents.parked = g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec();
             }
             g.agents.pump(&g.ctx, &g.renderer, [cam.eye.x as f64, cam.eye.z as f64, 0.0], dt);
+            // a lift's car on a ride, or closing after it (lifts.rs)
+            if let Some(cars) = &self.world.lift_cars
+                && let Ok(mut cars) = cars.lock()
+            {
+                let ride = s.pred.as_ref().and_then(|p| p.player.lift_car(&p.cw));
+                for (at, v) in cars.update(ride, dt) {
+                    g.renderer.write_vertices(&g.ctx.queue, at, &v);
+                }
+            }
             g.renderer.update(&g.ctx.queue, &cam);
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
             g.renderer.encode(&mut enc, &view, None, &g.targets.depth, None);
@@ -2054,7 +2193,18 @@ mod window {
             // a landmark lift ride: the predicted player's fade (the server runs the same ride);
             // photo mode's free camera is not faded, and its frozen input cannot ride (no prompt).
             g.fade.draw(&mut enc, &view, if photo_on { 0.0 } else { s.pred.as_ref().map(|p| p.player.lift_fade()).unwrap_or(0.0) });
-            g.ui.hud.prompt = if photo_on { None } else { s.pred.as_ref().and_then(|p| p.player.lift_prompt(&p.cw)).map(|p| ("E".to_string(), crate::fade::prompt_text(&p))) };
+            g.ui.hud.prompt = if photo_on {
+                None
+            } else {
+                s.pred.as_ref()
+                    .and_then(|p| {
+                        p.player
+                            .lift_prompt(&p.cw)
+                            .map(|pr| crate::fade::prompt_text(&pr))
+                            .or_else(|| p.player.lift_choice(&p.cw).map(|(o, n)| crate::fade::choice_text(&o, &n)))
+                    })
+                    .map(|t| ("E".to_string(), t))
+            };
             // HUD: the connection state and ping in the objective chip.
             let (title, sub) = s.hud();
             if let Some(p) = s.pred.as_ref() {
@@ -2062,7 +2212,7 @@ mod window {
                 g.ui.hud.player = [f.x as f32, f.z as f32];
                 g.ui.hud.heading = (std::f64::consts::PI - p.player.yaw) as f32;
                 g.ui.hud.mode = match p.player.mode {
-                    Mode::OnFoot => eo_ui::HudMode::OnFoot,
+                    Mode::OnFoot | Mode::Boating(_) | Mode::Cycling(_) => eo_ui::HudMode::OnFoot,
                     Mode::Driving(i) => eo_ui::HudMode::Drive { speed_kph: (p.player.vehicles[i].forward_speed(&p.cw).abs() * 3.6) as f32 },
                 };
             }
@@ -2092,10 +2242,16 @@ mod window {
                 let st = s.client.status();
                 let range = s.pred.as_ref().and_then(|p| match p.player.mode {
                     Mode::Driving(i) => Some(if p.player.vehicles[i].reverse_selected() { " (R)" } else { " (D)" }),
-                    Mode::OnFoot => None,
+                    Mode::OnFoot | Mode::Boating(_) | Mode::Cycling(_) => None,
                 }).unwrap_or("");
+                let radio_hint = if driving && !photo_on {
+                    g.radio.as_ref().map(|radio| format!(" - M: radio ({})", radio.label()))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 g.window.set_title(&format!(
-                    "Earth Online native - online - {:.0} fps - {}{range} - ping {:.0} ms - net {:.3} ms max - F: car, P: photo mode, Esc: mouse",
+                    "Earth Online native - online - {:.0} fps - {}{range} - ping {:.0} ms - net {:.3} ms max - F: car, L: lounge, P: photo mode, Esc: mouse{radio_hint}",
                     self.fps_frames as f64 / el,
                     st.phase.label(),
                     st.rtt_ms,
@@ -2204,16 +2360,32 @@ mod window {
                                     }
                                     return;
                                 }
-                                // Presence: emotes and fast travel (sent once per press).
-                                if !event.repeat {
+                                // Presence: emotes, lounging and fast travel (sent once per press).
+                                if !event.repeat && !photo_on {
                                     match code {
+                                        KeyCode::KeyL if self.args.lounge_motions => self.session.cycle_lounge(),
                                         KeyCode::Digit1 => self.session.emote(Emote::Wave),
                                         KeyCode::Digit2 => self.session.emote(Emote::Point),
                                         KeyCode::Digit3 => self.session.emote(Emote::Sit),
                                         KeyCode::Digit4 => self.session.emote(Emote::Selfie),
+                                        KeyCode::Digit5 if self.args.lounge_motions => self.session.emote(Emote::LieBack),
+                                        KeyCode::Digit6 if self.args.lounge_motions => self.session.emote(Emote::LieSide),
+                                        KeyCode::Digit7 if self.args.lounge_motions => self.session.emote(Emote::LieStomach),
+                                        KeyCode::Digit8 if self.args.lounge_motions => self.session.emote(Emote::SitLounge),
                                         KeyCode::Digit0 => self.session.emote(Emote::None),
                                         KeyCode::KeyT => self.session.travel_next(),
                                         _ => {}
+                                    }
+                                }
+                                if code == KeyCode::KeyM && !event.repeat && !photo_on
+                                    && self.session.pred.as_ref().is_some_and(|p| matches!(p.player.mode, Mode::Driving(_)))
+                                    && let Some(g) = self.gfx.as_mut()
+                                {
+                                    if g.radio.is_none() {
+                                        g.radio = crate::audio::RadioOutput::start();
+                                    }
+                                    if let Some(radio) = &mut g.radio {
+                                        radio.cycle();
                                     }
                                 }
                                 if code == KeyCode::KeyR {
@@ -2367,7 +2539,7 @@ mod net_shots {
             _ => fr.yaw,
         };
         let emote = match v["emote"].as_str() {
-            Some(e) => Emote::parse(e).ok_or_else(|| anyhow!("player {name}: emote {e:?} is not wave, point, sit or selfie"))?,
+            Some(e) => Emote::parse(e).ok_or_else(|| anyhow!("player {name}: emote {e:?} is not wave, point, sit, selfie, lie-back, lie-side, lie-stomach or sit-lounge"))?,
             None => Emote::None,
         };
         let start_s = v["start_s"].as_f64().unwrap_or(0.0);
@@ -2746,5 +2918,16 @@ mod tests {
         assert_eq!(args(&[]), (false, false, false));
         assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
         assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
+    }
+
+    #[test]
+    fn stable_car_shadows_switch_online() {
+        let on = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.look.stable_car_shadows
+        };
+        assert!(on(&[]));
+        assert!(!on(&["--no-stable-car-shadows"]));
+        assert!(on(&["--no-stable-car-shadows", "--stable-car-shadows"]));
     }
 }

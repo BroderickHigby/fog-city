@@ -141,6 +141,22 @@ impl SceneMeter {
         self.collect(device);
     }
 
+    /// Harvest any already-completed readbacks without ever blocking on the GPU
+    /// (used inside enclosed underground stations where `StationZone` supplies a
+    /// fixed exposure and the meter reading is discarded).
+    pub fn poll_nonblocking(&self, device: &wgpu::Device) {
+        for s in &self.slots {
+            let s = s.lock().unwrap();
+            if s.stage.load(Ordering::Acquire) == 1 {
+                s.stage.store(2, Ordering::Release);
+                let flag = s.stage.clone();
+                s.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| flag.store(if r.is_ok() { 3 } else { 4 }, Ordering::Release));
+            }
+        }
+        let _ = device.poll(wgpu::PollType::Poll);
+        self.collect(device);
+    }
+
     /// Make sure the coming frame has a free readback slot when its reading is
     /// needed (`must`: the first frame of a new view): with every slot in flight
     /// (a loop running ahead of the GPU) wait for them. Otherwise a frame with no
@@ -206,6 +222,17 @@ impl SceneMeter {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, avg, 0.0, 0.0]));
     }
 
+    /// (`--auto-exposure-v2`) As `set_prior`, enabling smooth lower-center Gaussian weighting
+    /// (`grey.z = 1.0`) when `v2` is true, or delegating bit-identically to `set_prior` when false.
+    pub fn set_prior_v2(&self, queue: &wgpu::Queue, prior: f64, v2: bool) {
+        if !v2 {
+            self.set_prior(queue, prior);
+            return;
+        }
+        let grey = (0.18 * 0.6 / prior.max(1e-12)) as f32;
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, 0.0, 1.0, 0.0]));
+    }
+
     /// The reading the coming frame's exposure uses: the newest of frame `need`
     /// or older (`poll` with the same `need` first). The older ones are passed
     /// over for good (`need` only moves on).
@@ -246,5 +273,22 @@ impl SceneMeter {
         s.prior = prior;
         s.frame = frame;
         s.stage.store(1, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::naga;
+
+    #[test]
+    fn look_meter_shader_validates_with_v2_weighting() {
+        let src = wgsl();
+        assert!(src.contains("mt.grey.z > 0.5"), "auto-exposure v2 lower-center Gaussian weight gate present");
+        let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("look_meter.wgsl: {}", e.emit_to_string(&src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("look_meter.wgsl validate: {e:?}"));
+        assert!(module.entry_points.iter().any(|e| e.name == "meter_main"));
     }
 }

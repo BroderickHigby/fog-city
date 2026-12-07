@@ -208,10 +208,14 @@ struct LsAgMesh {
 @group(1) @binding(0) var<storage, read_write> ls_args: array<u32>;
 
 const LS_NONE: u32 = 0xffffffffu;
+const LS_VEHICLE: u32 = 0u;
 const LS_PERSON: u32 = 1u;
 const LS_MODE_LAMP: u32 = 0u;
 const LS_MODE_MOVING: u32 = 1u;
 const LS_MODE_HEAD: u32 = 2u;
+/// Shadow-casting hero interior practical emitted by `sky_lights.wgsl::lt_interior_shop`
+/// (`interior_volumes.rs::INTERIOR_SHADOW_LIGHT_KIND`).
+const LS_INTERIOR_SHADOW_KIND: u32 = 11u;
 
 // ---- the frame list in a stable order ----
 
@@ -228,8 +232,13 @@ fn ls_view(p: vec3<f32>) -> vec3<f32> {
 /// (`--lamp-bounce`) A pool's bounce ranks after the shop windows.
 fn ls_key(l: LsLight) -> vec4<u32> {
     let d = l.pos - skyu.eye.xyz;
-    // (`--signal-spill`, `--rear-lamps`) a signal lens's or rear lamp's light ranks with the shop windows
-    var d2 = select(dot(d, d), dot(d, d) + LS_SHOP_RANK_M2, l.kind == SHOP_KIND || l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND);
+    // (`--shop-light`, `--neon-lights`, `--signal-spill`, `--rear-lamps`, `--car-lamps`, `--car-signals`)
+    // secondary/accent local lights rank after streetlamps and headlights, nearest first among them.
+    let tier1 = l.kind == SHOP_KIND || l.kind == NEON_KIND || l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND || l.kind == 8u || l.kind == 2u;
+    var d2 = select(dot(d, d), dot(d, d) + LS_SHOP_RANK_M2, tier1);
+// sf:GARAGE_LIGHTS+
+    d2 = select(d2, dot(d, d) + LS_SHOP_RANK_M2, l.kind == GL_KIND || l.kind == GL_DECK_KIND); // (`--garage-lights`) ranked as the shops: no lamp's map for them
+// sf:end
     if (LT_LAMP_BOUNCE && l.kind == LT_BOUNCE_KIND) {
         d2 = dot(d, d) + 2.0 * LS_SHOP_RANK_M2;
     }
@@ -335,11 +344,16 @@ fn ls_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_i
         if (k < n) {
             idx = ls_order[k];
             let l = ls_lights[idx];
-            let v = ls_view(l.pos);
+            // Tighten headlight cluster culling to forward bounding sphere (`center = pos + dir * 0.5 * r`,
+            // `radius = 0.55 * r`), matching `sky_lights.wgsl::lt_cluster_hit` and cutting behind-car overlap ~4x.
+            let is_head = l.kind == 1u;
+            let center = select(l.pos, l.pos + l.dir * (0.5 * l.range), is_head);
+            let rad = select(l.range, 0.55 * l.range, is_head);
+            let v = ls_view(center);
             let dd = v - clamp(v, lo, hi);
             // (`--signal-spill`) a signal's lens stays out of the clusters (sky_lights.wgsl
             // `lights_cluster`: its beam has no shadow); its light shows in the wet streaks only.
-            hit = select(0u, 1u, dot(dd, dd) <= l.range * l.range && l.kind != NT_SIGNAL_KIND);
+            hit = select(0u, 1u, dot(dd, dd) <= rad * rad && l.kind != NT_SIGNAL_KIND);
         }
         lsc_hits[lid] = hit;
         workgroupBarrier();
@@ -366,9 +380,9 @@ fn ls_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_i
 
 // ---- the lamps and vehicles that get a map ----
 
-/// A street lamp: the fallback's (kind 0) or a props district light's (kind 3), lit.
+/// A street lamp (fallback kind 0, props kind 3) or flagged hero interior practical (kind 11), lit.
 fn ls_is_lamp(l: LsLight) -> bool {
-    return (l.kind == 0u || l.kind == 3u) && l.intensity > 0.0;
+    return (l.kind == 0u || l.kind == 3u || l.kind == LS_INTERIOR_SHADOW_KIND) && l.intensity > 0.0;
 }
 
 /// Where a lamp's light leaves its luminaire: a props light's source stands `size` over its head.
@@ -429,7 +443,7 @@ fn ls_vehicles(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let m = ls_ag_models[a.model];
-    if (m.model_class == LS_PERSON || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0)) {
+    if (m.model_class != LS_VEHICLE || (a.flags & 16384u) != 0u || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0)) {
         return;
     }
     let d = distance(a.pos, skyu.eye.xyz);
@@ -868,7 +882,7 @@ fn ls_cull_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let m = ls_ag_models[a.model];
-    let lod = select(LS_VEHICLE_LOD, LS_PERSON_LOD, m.model_class == LS_PERSON);
+    let lod = select(LS_VEHICLE_LOD, LS_PERSON_LOD, m.model_class != LS_VEHICLE);
     let mesh = m.meshes[lod];
     if (mesh >= arrayLength(&ls_ag_meshes)) {
         return;
@@ -877,9 +891,9 @@ fn ls_cull_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (g.index_count < 3u) {
         return;
     }
-    // a parked car (eo-app props: stopped, speed 0, wheels never turned) is part of the
-    // street a lamp's map keeps; moving things only in the maps drawn every frame.
-    let parked = a.flags == 2u && a.speed == 0.0 && a.anim == 0.0;
+    // a parked car (AG_FLAG_PARKED, or eo-app props: stopped, speed 0, wheels never turned) is part of
+    // the street a lamp's map keeps; moving things only in the maps drawn every frame.
+    let parked = ((a.flags & 16384u) != 0u) || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0);
     let c = a.pos + ls_rotate(a.rot, m.center * a.scale);
     let rad = m.radius * a.scale;
     for (var r = 0u; r < LS_REDRAWS; r = r + 1u) {

@@ -115,6 +115,8 @@ pub struct NativeSource {
     emergency_rule: EmergencyCorridorRule,
     /// Sourced city bikeways (`sf-bikeways.json.gz`), emitting `LaneRole::BikeOnly` lanes.
     bikeways: Option<Arc<eo_data::bikeways::Bikeways>>,
+    /// (`--streetscape`) Live per-256m-tile `StreetContract` provider from `eo-streetscape`.
+    contract_provider: Option<Arc<dyn Fn((i32, i32)) -> Option<crate::contract::StreetContract> + Send + Sync>>,
     /// A two-way way's through lanes along and against its points, from the
     /// OSM table (eo-data `way_traffic`, `with_lane_splits`). A way without
     /// one splits its lanes (n + 1) / 2 along, n / 2 (at least 1) against.
@@ -177,7 +179,7 @@ struct PavedMatch<'a> {
     /// Displacement from the mapped centreline along its (dz, -dx) normal.
     lateral: f64,
     reversed: bool,
-    drawn_chord: Option<[P2; 2]>,
+    drawn_chord: Option<Vec<P2>>,
 }
 
 #[derive(Default)]
@@ -247,6 +249,180 @@ impl PavedMatch<'_> {
         self.section.paint.iter().any(|mark| mark.divider == self.direction(decreasing)
             && mark.broken && !mark.yellow && (mark.lateral - middle).abs() <= mark.width / 2.0)
     }
+}
+
+/// Stitch contiguous `TrafficSection`s of the same way that share an identical
+/// cross-section into a single polyline oriented along the simulation segment.
+fn contiguous_drawn_polyline(
+    candidates: &[TrafficSection],
+    first: &TrafficSection,
+    reversed: bool,
+    street_ramp: bool,
+    matched: [&TrafficSection; 3],
+) -> Option<Vec<P2>> {
+    let same_profile = |sec: &TrafficSection| {
+        (!street_ramp || !sec.carriageway_spans.is_empty())
+            && sec.points.len() >= 2
+            && sec.half == first.half
+            && sec.walks == first.walks
+            && sec.shared_bidirectional == first.shared_bidirectional
+            && sec.lanes == first.lanes
+    };
+    let oriented = |sec: &TrafficSection| -> Vec<P2> {
+        if reversed {
+            sec.points.iter().rev().copied().collect()
+        } else {
+            sec.points.clone()
+        }
+    };
+    let same_pt = |a: P2, b: P2| geom::hypot(a[0] - b[0], a[1] - b[1]) <= NODE_TOLERANCE_M;
+    let unit_dir = |a: P2, b: P2| {
+        let dx = b[0] - a[0];
+        let dz = b[1] - a[1];
+        let l = geom::hypot(dx, dz).max(1e-9);
+        [dx / l, dz / l]
+    };
+
+    let first_idx = candidates.iter().position(|sec| std::ptr::eq(sec, first))?;
+    let mut used = vec![false; candidates.len()];
+    used[first_idx] = true;
+    let mut chain = oriented(first);
+    let mut included = vec![first as *const TrafficSection];
+
+    // Extend forward from chain's tail.
+    loop {
+        let tail = *chain.last()?;
+        let tail_dir = unit_dir(chain[chain.len() - 2], tail);
+        let best = candidates
+            .iter()
+            .enumerate()
+            .filter(|&(i, sec)| !used[i] && same_profile(sec))
+            .filter_map(|(i, sec)| {
+                let pts = oriented(sec);
+                if !same_pt(pts[0], tail) {
+                    return None;
+                }
+                let d = unit_dir(pts[0], pts[1]);
+                let dot = tail_dir[0] * d[0] + tail_dir[1] * d[1];
+                (dot >= SECTION_MATCH_COS).then_some((dot, i, pts))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, idx, pts)) = best else { break };
+        used[idx] = true;
+        included.push(&candidates[idx] as *const TrafficSection);
+        chain.extend_from_slice(&pts[1..]);
+    }
+
+    // Extend backward from chain's head.
+    loop {
+        let head = chain[0];
+        let head_dir = unit_dir(head, chain[1]);
+        let best = candidates
+            .iter()
+            .enumerate()
+            .filter(|&(i, sec)| !used[i] && same_profile(sec))
+            .filter_map(|(i, sec)| {
+                let pts = oriented(sec);
+                let last = *pts.last()?;
+                if !same_pt(last, head) {
+                    return None;
+                }
+                let d = unit_dir(pts[pts.len() - 2], last);
+                let dot = head_dir[0] * d[0] + head_dir[1] * d[1];
+                (dot >= SECTION_MATCH_COS).then_some((dot, i, pts))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, idx, mut pts)) = best else { break };
+        used[idx] = true;
+        included.push(&candidates[idx] as *const TrafficSection);
+        pts.pop();
+        pts.extend(chain);
+        chain = pts;
+    }
+
+    if !matched.iter().all(|&sec| included.contains(&(sec as *const TrafficSection))) {
+        return None;
+    }
+    Some(chain)
+}
+
+/// Trim a contiguous drawn section polyline to `sim`'s projected start and end
+/// stations, snapping endpoints to drawn junction pad centers when covered, and
+/// dropping strictly collinear interior seam vertices so straight runs remain
+/// 2-point chords.
+fn trim_drawn_polyline(
+    chain: &[P2],
+    sim: &Seg,
+    max_end_dist: f64,
+    on_drawn_node: impl Fn(P2, P2) -> bool,
+) -> Option<Vec<P2>> {
+    if chain.len() < 2 || sim.pts.len() < 2 {
+        return None;
+    }
+    let cum = geom::cumulative(chain);
+    let total = *cum.last()?;
+    let sim_start = sim.pts[0];
+    let sim_end = *sim.pts.last()?;
+    let (mut s_start, _) = geom::project_arc(chain, &cum, sim_start);
+    let (mut s_end, _) = geom::project_arc(chain, &cum, sim_end);
+    if on_drawn_node(sim.nodes[0], chain[0])
+        && geom::hypot(chain[0][0] - sim_start[0], chain[0][1] - sim_start[1]) <= max_end_dist
+    {
+        s_start = 0.0;
+    }
+    let chain_last = *chain.last()?;
+    if on_drawn_node(sim.nodes[1], chain_last)
+        && geom::hypot(chain_last[0] - sim_end[0], chain_last[1] - sim_end[1]) <= max_end_dist
+    {
+        s_end = total;
+    }
+    if !(s_end > s_start + junctions::MIN_SEGMENT_M) {
+        return None;
+    }
+    let (sx, sz, _, _, _) = geom::at_arc(chain, &cum, s_start);
+    let (ex, ez, _, _, _) = geom::at_arc(chain, &cum, s_end);
+    if geom::hypot(sx - sim_start[0], sz - sim_start[1]) > max_end_dist
+        || geom::hypot(ex - sim_end[0], ez - sim_end[1]) > max_end_dist
+    {
+        return None;
+    }
+    let mut raw = Vec::with_capacity(chain.len());
+    raw.push([sx, sz]);
+    for (&p, &s) in chain.iter().zip(&cum) {
+        if s > s_start + 1e-4 && s < s_end - 1e-4 {
+            if raw.last().is_none_or(|q| geom::hypot(p[0] - q[0], p[1] - q[1]) > 1e-4) {
+                raw.push(p);
+            }
+        }
+    }
+    let end_pt = [ex, ez];
+    if raw.last().is_none_or(|q| geom::hypot(end_pt[0] - q[0], end_pt[1] - q[1]) > 1e-4) {
+        raw.push(end_pt);
+    }
+    if raw.len() < 2 {
+        return None;
+    }
+    // Simplify collinear interior seam vertices (e.g. split straight sections).
+    let mut simplified = Vec::with_capacity(raw.len());
+    simplified.push(raw[0]);
+    for i in 1..raw.len() - 1 {
+        let a = *simplified.last().unwrap();
+        let b = raw[i];
+        let c = raw[i + 1];
+        let ac = [c[0] - a[0], c[1] - a[1]];
+        let ac_len = geom::hypot(ac[0], ac[1]);
+        let ab = [b[0] - a[0], b[1] - a[1]];
+        let bc = [c[0] - b[0], c[1] - b[1]];
+        let collinear = ac_len > 1e-6
+            && (ab[0] * ac[0] + ab[1] * ac[1]) > 0.0
+            && (bc[0] * ac[0] + bc[1] * ac[1]) > 0.0
+            && ((ab[0] * ac[1] - ab[1] * ac[0]).abs() / ac_len) < 1e-3;
+        if !collinear {
+            simplified.push(b);
+        }
+    }
+    simplified.push(*raw.last().unwrap());
+    (simplified.len() >= 2 && simplified[0] != *simplified.last().unwrap()).then_some(simplified)
 }
 
 impl SectionIndex {
@@ -832,7 +1008,7 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, lane_splits: HashMap::new(), lane_openings: LANE_OPENINGS.load(std::sync::atomic::Ordering::Relaxed) }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, contract_provider: None, lane_splits: HashMap::new(), lane_openings: LANE_OPENINGS.load(std::sync::atomic::Ordering::Relaxed) }
     }
 
     /// Enter (or not) the lanes that open beside a through lane.
@@ -862,6 +1038,16 @@ impl NativeSource {
 
     pub fn with_bikeways(mut self, bikeways: Arc<eo_data::bikeways::Bikeways>) -> Self {
         self.bikeways = Some(bikeways);
+        self
+    }
+
+    /// Supply a live per-256m-tile `StreetContract` provider emitted by `eo-streetscape`
+    /// (`--streetscape`); each newly streamed tile feeds `Network::add_contract` directly.
+    pub fn with_contract_provider(
+        mut self,
+        provider: Arc<dyn Fn((i32, i32)) -> Option<crate::contract::StreetContract> + Send + Sync>,
+    ) -> Self {
+        self.contract_provider = Some(provider);
         self
     }
 
@@ -936,8 +1122,8 @@ impl NativeSource {
             return Default::default();
         }
         let cum = geom::cumulative(points);
-        let mut heights = Vec::new();
-        let mut register = |&[x, y, z]: &[f64; 3]| {
+        let length = *cum.last().unwrap_or(&0.0);
+        let project = |&[x, y, z]: &[f64; 3]| {
             if ![x, y, z].iter().all(|p| p.is_finite()) {
                 return None;
             }
@@ -947,9 +1133,21 @@ impl NativeSource {
                 (dist, arc)
             }).min_by(|a, b| a.0.total_cmp(&b.0));
             let (dist, arc) = best.filter(|(dist, _)| *dist <= reach)?;
-            heights.push((arc, dist, y));
-            Some(arc)
+            Some((arc, dist, y))
         };
+        let pad_error = |arc: f64, y: f64| -> f64 {
+            let (pad, at) = if arc <= 1e-3 {
+                (pads[0].as_ref(), points[0])
+            } else if arc >= length - 1e-3 {
+                (pads[1].as_ref(), points[points.len() - 1])
+            } else {
+                return 0.0;
+            };
+            pad.and_then(|pad| pad.height_near(at, y).or_else(|| pad.height_near(pad.position, y)))
+                .map_or(0.0, |py| (y - py).abs())
+        };
+        // (arc, endpoint_only, dist, pad_error, y)
+        let mut heights: Vec<(f64, bool, f64, f64, f64)> = Vec::new();
         let mut carriageway = Vec::new();
         let mut ribbon_heights = Vec::new();
         let mut ribbon_spans = Vec::new();
@@ -957,7 +1155,9 @@ impl NativeSource {
             || deck.is_some_and(|surfaces| surfaces.iter().any(|surface| surface.ribbon.is_some()));
         for surface in deck.into_iter().flatten() {
             for sample in &surface.points {
-                register(sample);
+                if let Some((arc, dist, y)) = project(sample) {
+                    heights.push((arc, false, dist, pad_error(arc, y), y));
+                }
             }
             if let Some(ribbon) = &surface.ribbon {
                 sample_ribbon(ribbon, points, &cum, &mut ribbon_heights, &mut ribbon_spans);
@@ -968,17 +1168,32 @@ impl NativeSource {
             if let Some(ribbon) = &section.ribbon {
                 sample_ribbon(ribbon, points, &cum, &mut ribbon_heights, &mut ribbon_spans);
             }
+            let projected: Vec<_> = section.surface.iter().map(project).collect();
+            let (min_arc, max_arc) = projected.iter().flatten().fold(
+                (f64::INFINITY, f64::NEG_INFINITY),
+                |(lo, hi), &(arc, _, _)| (lo.min(arc), hi.max(arc)),
+            );
+            let covers_interior = max_arc > min_arc + 1e-3;
+            for &(arc, dist, y) in projected.iter().flatten() {
+                // Only treat a sample at a lane end as interior-covering when its
+                // section actually extends into the lane from that end; adjacent
+                // sections on the other side of a seam node collapse to that end.
+                let covers_side = if arc <= 1e-3 {
+                    max_arc > arc + 1e-3
+                } else if arc >= length - 1e-3 {
+                    min_arc < arc - 1e-3
+                } else {
+                    covers_interior
+                };
+                heights.push((arc, !covers_side, dist, pad_error(arc, y), y));
+            }
             if ribbon_spans.len() != previous_spans || !use_carriageway || section.carriageway_spans.is_empty() {
-                for sample in &section.surface {
-                    register(sample);
-                }
                 continue;
             }
-            let arcs: Vec<_> = section.surface.iter().map(&mut register).collect();
             for &[lo, hi] in &section.carriageway_spans {
-                let Some(span) = arcs.get(lo..=hi) else { continue };
-                for run in span.split(|arc| arc.is_none()) {
-                    let range = run.iter().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], &arc| {
+                let Some(span) = projected.get(lo..=hi) else { continue };
+                for run in span.split(|sample| sample.is_none()) {
+                    let range = run.iter().flatten().fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], &(arc, _, _)| {
                         [lo.min(arc), hi.max(arc)]
                     });
                     if range[0] < range[1] {
@@ -987,9 +1202,14 @@ impl NativeSource {
                 }
             }
         }
-        heights.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        heights.dedup_by(|a, b| a.0 == b.0);
-        let mut heights: Vec<_> = heights.into_iter().map(|(arc, _, y)| [arc, y]).collect();
+        heights.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
+                .then(a.3.total_cmp(&b.3))
+        });
+        heights.dedup_by(|a, b| (a.0 - b.0).abs() <= 1e-6);
+        let mut heights: Vec<_> = heights.into_iter().map(|(arc, _, _, _, y)| [arc, y]).collect();
         if !ribbon_spans.is_empty() {
             let ribbon_spans = merge_intervals(ribbon_spans);
             heights = join_ribbon_profile(heights, ribbon_heights, &ribbon_spans);
@@ -1060,6 +1280,12 @@ impl NativeSource {
             }
         }
         self.junctions = junctions::DrawnJunctions::new(plan.junctions, |pad, ways| {
+            let incident: Vec<&TrafficSection> = ways
+                .iter()
+                .filter_map(|way| self.traffic_sections.get(way))
+                .flatten()
+                .collect();
+            pad.register_approach_pavement(&incident);
             if let Some(way) = through_bends.get(&pad.position.map(f64::to_bits)).filter(|way| ways.contains(way)) {
                 let sections = self.traffic_sections.get(way).map_or(&[][..], Vec::as_slice);
                 pad.register_through_pavement(way.clone(), sections);
@@ -1185,36 +1411,75 @@ impl NativeSource {
         }
         if samples.iter().any(|(_, m)| (m.lateral - first.lateral).abs() > SECTION_REGISTER_VARIATION_M) {
             if first.lane_counts(sim.forward, sim.backward).is_none()
-                || !samples.iter().all(|(inside, m)| *inside && std::ptr::eq(first.section, m.section))
+                || !samples.iter().all(|(inside, _)| *inside)
             {
                 return registration;
             }
-            let ([a, b], [p, q]) = (sim.pts.as_slice(), first.section.points.as_slice()) else {
-                return registration;
-            };
-            let [p, q] = if first.reversed { [q, p] } else { [p, q] };
-            let matching_end = |a: &P2, b: &P2| geom::hypot(a[0] - b[0], a[1] - b[1]) <= SECTION_MATCH_M;
-            let single_lane = road.oneway != Oneway::Both
-                && first.section.lanes.len() == 1
-                && sim.forward + sim.backward > 1
-                && matching_end(a, p) && matching_end(b, q);
-            // Move a complete connector between offset junctions. A piece
-            // of a longer way must stay registered with the adjoining
-            // pieces. Each drawn end identifies a node that still covers
-            // the corresponding mapped end.
-            let on_drawn_node = |mapped: P2, drawn: P2| {
-                let position = drawn.map(|v| f64::from(v as f32));
-                self.junctions.pads(&road.id).is_some_and(|pads| pads.iter().any(|pad| {
-                    pad.position == position && pad.height_near(mapped, 0.0).is_some()
-                }))
-            };
-            if single_lane
-                || (sim.pts == road.points && p != q
-                    && on_drawn_node(sim.nodes[0], *p) && on_drawn_node(sim.nodes[1], *q))
+            if samples.iter().all(|(_, m)| std::ptr::eq(first.section, m.section))
+                && let ([a, b], [p, q]) = (sim.pts.as_slice(), first.section.points.as_slice())
             {
-                registration.profile = Some(PavedMatch {
-                    section: first.section, lateral: 0.0, reversed: first.reversed, drawn_chord: Some([*p, *q]),
-                });
+                let [p, q] = if first.reversed { [q, p] } else { [p, q] };
+                let matching_end = |a: &P2, b: &P2| geom::hypot(a[0] - b[0], a[1] - b[1]) <= SECTION_MATCH_M;
+                let single_lane = road.oneway != Oneway::Both
+                    && first.section.lanes.len() == 1
+                    && sim.forward + sim.backward > 1
+                    && matching_end(a, p) && matching_end(b, q);
+                // Move a complete connector between offset junctions. A piece
+                // of a longer way must stay registered with the adjoining
+                // pieces. Each drawn end identifies a node that still covers
+                // the corresponding mapped end.
+                let on_drawn_node = |mapped: P2, drawn: P2| {
+                    let position = drawn.map(|v| f64::from(v as f32));
+                    self.junctions.pads(&road.id).is_some_and(|pads| pads.iter().any(|pad| {
+                        pad.position == position && pad.height_near(mapped, 0.0).is_some()
+                    }))
+                };
+                if single_lane
+                    || (sim.pts == road.points && p != q
+                        && on_drawn_node(sim.nodes[0], *p) && on_drawn_node(sim.nodes[1], *q))
+                {
+                    registration.profile = Some(PavedMatch {
+                        section: first.section, lateral: 0.0, reversed: first.reversed, drawn_chord: Some(vec![*p, *q]),
+                    });
+                    return registration;
+                }
+            }
+            // When drawn junction pads are present (full street plan), a segment
+            // whose centerline smoothly drifts laterally from its drawn section(s)
+            // (e.g. one end relocated to a junction pad or 2-3 m extract offset)
+            // projects directly onto the contiguous drawn section polyline so
+            // lanes follow the authored cross-section instead of falling back.
+            if self.junctions.has_pads() {
+                let mid_expected = 0.5 * (samples[0].1.lateral + samples[2].1.lateral);
+                if (samples[1].1.lateral - mid_expected).abs() <= SECTION_REGISTER_VARIATION_M {
+                    let matched = [samples[0].1.section, samples[1].1.section, samples[2].1.section];
+                    if let Some(chain) = contiguous_drawn_polyline(
+                        candidates,
+                        first.section,
+                        first.reversed,
+                        street_ramp,
+                        matched,
+                    ) && let Some(trimmed) = trim_drawn_polyline(
+                        &chain,
+                        sim,
+                        sim.half + first.section.half,
+                        |mapped, drawn| {
+                            let position = drawn.map(|v| f64::from(v as f32));
+                            self.junctions.pads(&road.id).is_some_and(|pads| {
+                                pads.iter().any(|pad| {
+                                    pad.position == position && pad.height_near(mapped, 0.0).is_some()
+                                })
+                            })
+                        },
+                    ) {
+                        registration.profile = Some(PavedMatch {
+                            section: first.section,
+                            lateral: 0.0,
+                            reversed: first.reversed,
+                            drawn_chord: Some(trimmed),
+                        });
+                    }
+                }
             }
             return registration;
         }
@@ -1492,7 +1757,7 @@ impl NativeSource {
             let (paved_lanes, forward, backward) = paved[si].profile.as_ref()
                 .and_then(|p| p.lane_counts(s.forward, s.backward).map(|(f, b)| (Some(p), f, b)))
                 .unwrap_or((None, s.forward, s.backward));
-            let centreline = paved_lanes.and_then(|p| p.drawn_chord.as_ref()).map_or(s.pts.as_slice(), |p| p.as_slice());
+            let centreline = paved_lanes.and_then(|p| p.drawn_chord.as_deref()).unwrap_or(s.pts.as_slice());
             // Painted bridge tracks register to an entire one-way way. Keep
             // the mapped endpoints for routing and tile ownership.
             let road_nodes = self.junctions.road(&road.id).map_or(&road.points, |p| &p.nodes);
@@ -1583,11 +1848,12 @@ impl NativeSource {
                         if let Some((left, left_offset)) = adjacent {
                             if p.broken_divider(dir_decreasing, offset, left_offset) {
                                 build.passing.push((index, LanePass { to: left, span }));
+                                build.passing_right.push((left, LanePass { to: index, span }));
                             }
                         }
                         adjacent = Some((index, offset));
                     }
-                    if count >= 3 {
+                    if count >= 2 {
                         if k == 0 {
                             build.lane_outer_side.push((index, -1));
                         } else if k + 1 == count {
@@ -1889,8 +2155,8 @@ impl NativeSource {
                 continue;
             }
             let level = self.level_of(road);
-            let centreline = paved[si].profile.as_ref().and_then(|p| p.drawn_chord.as_ref())
-                .map_or(s.pts.as_slice(), |p| p.as_slice());
+            let centreline = paved[si].profile.as_ref().and_then(|p| p.drawn_chord.as_deref())
+                .unwrap_or(s.pts.as_slice());
             if !(road.bridge || road.tunnel) {
                 let (half, points) = match &paved[si].profile {
                     Some(p) => (p.section.half, geom::junction_lane_points(centreline, p.lateral, false)),
@@ -2229,7 +2495,111 @@ pub fn stream(world: &mut crate::World, source: &NativeSource, radius: f64) -> (
     }
     let add: Vec<TileKey> = wanted.into_iter().filter(|t| !world.net.tiles.contains_key(t)).collect();
     if !add.is_empty() {
-        world.net.add(source.build(&add));
+        if let Some(ref provider) = source.contract_provider {
+            for &t in &add {
+                if let Some(mut contract) = provider((t.x, t.z)) {
+                    // Keep strictly tile-owned contract lanes so 48 m halo corridors never duplicate
+                    // across neighboring tiles, and replace legacy vehicle lanes cleanly instead
+                    // of stacking two overlapping traffic graphs on top of each other!
+                    contract.traffic_graph.lanes.retain(|dl| {
+                        dl.centerline_3d.len() >= 2 && {
+                            let m = dl.centerline_3d[dl.centerline_3d.len() / 2];
+                            TileKey::of(m[0], m[2]) == t
+                        }
+                    });
+                    if !contract.traffic_graph.lanes.is_empty() {
+                        let mut b = source.build(&[t]);
+                        b.lanes.clear();
+                        b.passing.clear();
+                        b.vehicle_envelopes.clear();
+                        b.lane_surfaces.clear();
+                        b.lane_carriageway_spans.clear();
+                        b.lane_junctions.clear();
+                        b.lane_pavement_patches.clear();
+                        b.lane_through_bends.clear();
+                        b.lane_outer_side.clear();
+                        b.split_pockets.clear();
+                        b.zipper_merges.clear();
+                        b.emergency_shoulders.clear();
+                        // Keep ground sidewalk footways strictly outside wider `eo-streetscape`
+                        // carriageways (e.g. Taraval St where solved carriageway exceeds legacy
+                        // `e.half` so walkers never stroll in the outer asphalt travel lane!).
+                        let lane_segs: Vec<([f64; 2], [f64; 2], f64)> = contract
+                            .traffic_graph
+                            .lanes
+                            .iter()
+                            .filter(|dl| dl.level_id == 0 && dl.centerline_3d.len() >= 2)
+                            .flat_map(|dl| {
+                                let hw = dl.width_m * 0.5;
+                                dl.centerline_3d
+                                    .windows(2)
+                                    .map(move |w| ([w[0][0], w[0][2]], [w[1][0], w[1][2]], hw))
+                            })
+                            .collect();
+                        if !lane_segs.is_empty() {
+                            for fb in &mut b.footways {
+                                if fb.points.len() < 2 || fb.highway == "plaza" || fb.highway == "path" {
+                                    continue;
+                                }
+                                let p0 = fb.points[0];
+                                let p1 = *fb.points.last().unwrap();
+                                let fdx = p1[0] - p0[0];
+                                let fdz = p1[1] - p0[1];
+                                let fl = fdx.hypot(fdz);
+                                if fl < 2.0 {
+                                    continue;
+                                }
+                                let fdir = [fdx / fl, fdz / fl];
+                                for pt in &mut fb.points {
+                                    for &(a, c, hw) in &lane_segs {
+                                        let dx = c[0] - a[0];
+                                        let dz = c[1] - a[1];
+                                        let l2 = dx * dx + dz * dz;
+                                        if l2 < 1e-4 {
+                                            continue;
+                                        }
+                                        let l = l2.sqrt();
+                                        let ldir = [dx / l, dz / l];
+                                        if (fdir[0] * ldir[0] + fdir[1] * ldir[1]).abs() < 0.72 {
+                                            continue;
+                                        }
+                                        let u = (((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dz) / l2).clamp(0.0, 1.0);
+                                        let qx = a[0] + dx * u;
+                                        let qz = a[1] + dz * u;
+                                        let rx = pt[0] - qx;
+                                        let rz = pt[1] - qz;
+                                        let d = rx.hypot(rz);
+                                        let min_clear = hw + 0.75;
+                                        if d < min_clear {
+                                            let push = min_clear + 0.65 - d;
+                                            // Prefer pushing along footway's own outward normal so we
+                                            // always move toward the building edge, never across the road!
+                                            let nlen = fb.normal[0].hypot(fb.normal[1]);
+                                            let (nx, nz) = if nlen > 0.5 {
+                                                let sgn = if rx * fb.normal[0] + rz * fb.normal[1] >= 0.0 { 1.0 } else { -1.0 };
+                                                (fb.normal[0] / nlen * sgn, fb.normal[1] / nlen * sgn)
+                                            } else if d > 1e-4 {
+                                                (rx / d, rz / d)
+                                            } else {
+                                                (-ldir[1], ldir[0])
+                                            };
+                                            pt[0] += nx * push;
+                                            pt[1] += nz * push;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        world.net.add(b);
+                        world.net.add_contract(&contract, &source.dims);
+                        continue;
+                    }
+                }
+                world.net.add(source.build(&[t]));
+            }
+        } else {
+            world.net.add(source.build(&add));
+        }
         for r in world.regions.iter_mut() {
             r.network_changed(&world.net);
         }
@@ -2272,6 +2642,9 @@ impl NativeSource {
         let before = self.roads.len();
         self.roads.retain(|r| !pred(r));
         self.index_lane_roads();
+        if !self.traffic_sections.is_empty() {
+            self.walk_lane_clearance = walk_gaps::WalkLaneClearance::from_plan(&self.roads, &self.traffic_sections);
+        }
         before - self.roads.len()
     }
 
@@ -2380,5 +2753,341 @@ impl NativeSource {
             out.push(Chain { points, lanes: n, lane_w: self.lane_width(first_road), speed_mps: mode(&speeds).map(|(x, _)| x), tunnel, bridge, names: road_names });
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::Movement;
+    use crate::network::Network;
+    use crate::standards::{SignalTiming, Standards};
+    use eo_data::sim_source::{TrafficJunction, TrafficLane, TrafficPaint};
+
+    fn dims_and_timing() -> (Standards, StreetDims, SignalTiming) {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let stds = Standards::load(&paths).unwrap();
+        let dims = StreetDims::from_standards(&stds).unwrap();
+        let timing = SignalTiming::from_standards(&stds).unwrap();
+        (stds, dims, timing)
+    }
+
+    fn road(id: &str, highway: &str, oneway: Oneway, lanes: u32, points: Vec<P2>) -> SimRoad {
+        SimRoad {
+            id: id.into(),
+            name: id.into(),
+            highway: highway.into(),
+            oneway,
+            lanes: Some(lanes),
+            maxspeed: String::new(),
+            sidewalk: "both".into(),
+            bridge: false,
+            tunnel: false,
+            layer: 0,
+            points,
+        }
+    }
+
+    fn square_pad(center: P2, ways: &[&str], half: f32) -> TrafficJunction {
+        let [cx, cz] = [center[0] as f32, center[1] as f32];
+        TrafficJunction {
+            ways: ways.iter().map(|w| (*w).into()).collect(),
+            covered_ways: vec![],
+            center: [cx, 0.0, cz],
+            rim: vec![
+                [cx - half, 0.0, cz - half],
+                [cx + half, 0.0, cz - half],
+                [cx + half, 0.0, cz + half],
+                [cx - half, 0.0, cz + half],
+            ],
+            triangles: vec![],
+        }
+    }
+
+    #[test]
+    fn offset_and_contiguous_chords_stay_registered_to_drawn_sections() {
+        let (_, dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+
+        // 1. Offset/relocated chord (Howard/Guerrero pattern): start meets a drawn
+        //    2-way junction pad at (0, 0), mapped far end sits 2.5 m laterally off
+        //    the drawn centerline (linear drift > SECTION_REGISTER_VARIATION_M).
+        //    Raw OSM tags 3 one-way lanes; drawn cross-section authors 2 asymmetric
+        //    through lanes at laterals [-0.30, +2.75] (parking lane on one side).
+        let main = road("706532923", "secondary", Oneway::Forward, 3, vec![[0.0, 0.0], [100.0, 2.5]]);
+        let cross = road("cross0", "secondary", Oneway::Both, 2, vec![[0.0, -40.0], [0.0, 0.0], [0.0, 40.0]]);
+        let authored = vec![
+            TrafficLane { direction: 1, lateral: -0.30, width: lw },
+            TrafficLane { direction: 1, lateral: -0.30 + lw, width: lw },
+        ];
+        let drawn_sec = TrafficSection {
+            way: "706532923".into(),
+            points: vec![[0.0, 0.0], [100.0, 0.0]],
+            half: 1.5 * lw,
+            walks: [dims.throughway_m; 2],
+            walk_gaps: Default::default(),
+            lanes: authored.clone(),
+            shared_bidirectional: false,
+            paint_span: None,
+            paint: vec![],
+            crosses_road: false,
+            surface: vec![],
+            carriageway_spans: vec![],
+            ribbon: None,
+        };
+        let plan = TrafficPlan {
+            sections: vec![drawn_sec],
+            junctions: vec![square_pad([0.0, 0.0], &["706532923", "cross0"], 6.0)],
+            ..Default::default()
+        };
+        let src = NativeSource::new(SimSource { roads: vec![main, cross], signals: vec![] }, dims.clone(), timing.clone())
+            .with_traffic_plan(plan);
+        let tile = TileKey::of(100.0, 2.5);
+        let build = src.build(&[tile]);
+        let main_lanes: Vec<_> = build.lanes.iter().filter(|l| l.segment == "n706532923:0").collect();
+        // Accepts drawn 2-lane cross-section even though raw OSM tagged 3 lanes.
+        assert_eq!(main_lanes.len(), 2, "must adopt drawn 2-lane count over OSM 3");
+        // Lanes follow the drawn chord (z = 0) at authored laterals, not raw (z -> 2.5).
+        let expected_z = [-(-0.30 + lw), -(-0.30)];
+        for (lane, ez) in main_lanes.iter().zip(expected_z) {
+            for p in &lane.points {
+                assert!(
+                    (p[1] - ez).abs() < 1e-6,
+                    "lane {} drifted off drawn chord: point {:?}, expected z={}",
+                    lane.key, p, ez
+                );
+            }
+        }
+
+        // 2. Contiguous collinear sections (16th St pattern): drawn street is split
+        //    across two contiguous sections with identical cross-section while one
+        //    mapped endpoint is laterally offset.
+        let sixteenth = road("26929832", "tertiary", Oneway::Both, 3, vec![[0.0, 0.0], [120.0, 1.8]]);
+        let cross1 = road("cross1", "secondary", Oneway::Both, 2, vec![[0.0, -40.0], [0.0, 0.0], [0.0, 40.0]]);
+        let lanes16 = vec![
+            TrafficLane { direction: 1, lateral: -lw, width: lw },
+            TrafficLane { direction: 1, lateral: 0.0, width: lw },
+            TrafficLane { direction: -1, lateral: lw, width: lw },
+        ];
+        let sec_a = TrafficSection {
+            way: "26929832".into(),
+            points: vec![[0.0, 0.0], [90.0, 0.0]],
+            half: 2.0 * lw,
+            walks: [dims.throughway_m; 2],
+            walk_gaps: Default::default(),
+            lanes: lanes16.clone(),
+            shared_bidirectional: false,
+            paint_span: None,
+            paint: vec![],
+            crosses_road: false,
+            surface: vec![],
+            carriageway_spans: vec![],
+            ribbon: None,
+        };
+        let sec_b = TrafficSection {
+            points: vec![[90.0, 0.0], [120.0, 0.0]],
+            ..sec_a.clone()
+        };
+        let plan2 = TrafficPlan {
+            sections: vec![sec_a, sec_b],
+            junctions: vec![square_pad([0.0, 0.0], &["26929832", "cross1"], 6.0)],
+            ..Default::default()
+        };
+        let src2 = NativeSource::new(SimSource { roads: vec![sixteenth, cross1], signals: vec![] }, dims, timing)
+            .with_traffic_plan(plan2);
+        let tiles2 = [TileKey::of(0.0, 0.0), TileKey::of(120.0, 1.8)];
+        let build2 = src2.build(&tiles2);
+        let fwd: Vec<_> = build2.lanes.iter().filter(|l| l.key.starts_with("n26929832:0-forward-")).collect();
+        assert_eq!(fwd.len(), 2);
+        // Collinear seam vertex at x = 90 is simplified so straight chord has 3 junction_lane_points
+        // (start, midpoint, end) all strictly at authored z = 0.0 and z = +lw.
+        for (lane, ez) in fwd.iter().zip([0.0, lw]) {
+            assert_eq!(lane.points.len(), 3, "simplified straight chord produces 3 lane points");
+            assert!((lane.points.last().unwrap()[0] - 120.0).abs() < 1e-6);
+            for p in &lane.points {
+                assert!((p[1] - ez).abs() < 1e-6, "got {:?}, expected z={ez}", p);
+            }
+        }
+    }
+
+    #[test]
+    fn two_lane_approach_enforces_outer_lane_discipline_and_allows_t_exit() {
+        let (_, dims, timing) = dims_and_timing();
+        let center = [60.0, 60.0];
+        let main = road("main", "secondary", Oneway::Forward, 2, vec![[0.0, 60.0], center, [120.0, 60.0]]);
+        let cross = road("cross", "secondary", Oneway::Both, 2, vec![[60.0, 0.0], center, [60.0, 120.0]]);
+        let src = NativeSource::new(SimSource { roads: vec![main, cross], signals: vec![] }, dims.clone(), timing.clone());
+        let tiles = [TileKey::of(60.0, 60.0), TileKey::of(120.0, 60.0), TileKey::of(60.0, 0.0), TileKey::of(60.0, 120.0)];
+        let build = src.build(&tiles);
+
+        let lane1 = build.lanes.iter().position(|l| l.key == "nmain:0-forward-1").unwrap() as LaneId;
+        let lane2 = build.lanes.iter().position(|l| l.key == "nmain:0-forward-2").unwrap() as LaneId;
+        assert!(build.lane_outer_side.contains(&(lane1, -1)), "median lane marked -1");
+        assert!(build.lane_outer_side.contains(&(lane2, 1)), "curb lane marked +1");
+
+        let mut net = Network::new(timing.clone());
+        net.add(build);
+        let median = &net.lanes[net.lane_by_key("nmain:0-forward-1").unwrap() as usize];
+        let curb = &net.lanes[net.lane_by_key("nmain:0-forward-2").unwrap() as usize];
+        assert!(median.links.iter().any(|l| l.movement == Movement::Through && l.legal));
+        assert!(median.links.iter().any(|l| l.movement == Movement::Left && l.legal));
+        assert!(
+            median.links.iter().filter(|l| l.movement == Movement::Right).all(|l| !l.legal),
+            "2-lane median lane must not make curb turn when through/left exits exist"
+        );
+        assert!(curb.links.iter().any(|l| l.movement == Movement::Through && l.legal));
+        assert!(curb.links.iter().any(|l| l.movement == Movement::Right && l.legal));
+        assert!(
+            curb.links.iter().filter(|l| l.movement == Movement::Left).all(|l| !l.legal),
+            "2-lane curb lane must not make median turn when through/right exits exist"
+        );
+
+        // T-intersection where only a Right turn exists: median lane must keep
+        // Right legal rather than trapping traffic.
+        let t_in = road("tin", "secondary", Oneway::Forward, 2, vec![[0.0, 60.0], center]);
+        let t_right = road("tright", "secondary", Oneway::Forward, 2, vec![center, [60.0, 120.0]]);
+        let t_src = NativeSource::new(SimSource { roads: vec![t_in, t_right], signals: vec![] }, dims, timing.clone());
+        let mut t_net = Network::new(timing);
+        t_net.add(t_src.build(&tiles));
+        let t_median = &t_net.lanes[t_net.lane_by_key("ntin:0-forward-1").unwrap() as usize];
+        assert!(
+            t_median.links.iter().any(|l| l.movement == Movement::Right && l.legal),
+            "median lane must retain its sole legal exit at a right-only T-junction"
+        );
+    }
+
+    #[test]
+    fn bidirectional_passing_registers_left_and_right_across_broken_white_dividers() {
+        let (stds, dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+        let line_w = stds.metric_key("line-width-local", "min").unwrap();
+        let pts = vec![[10.0, 50.0], [110.0, 50.0]];
+        let ave = road("ave", "secondary", Oneway::Forward, 3, pts.clone());
+        let make_section = |broken: bool, yellow: bool| TrafficSection {
+            way: "ave".into(),
+            points: pts.clone(),
+            half: 1.5 * lw,
+            walks: [dims.throughway_m; 2],
+            walk_gaps: Default::default(),
+            lanes: vec![
+                TrafficLane { direction: 1, lateral: -lw, width: lw },
+                TrafficLane { direction: 1, lateral: 0.0, width: lw },
+                TrafficLane { direction: 1, lateral: lw, width: lw },
+            ],
+            shared_bidirectional: false,
+            paint_span: Some([10.0, 90.0]),
+            paint: vec![
+                TrafficPaint {
+                    lateral: -0.5 * lw,
+                    width: line_w,
+                    broken,
+                    yellow,
+                    divider: 1,
+                    points: vec![[20.0, 50.0], [100.0, 50.0]],
+                    dash: None,
+                },
+                TrafficPaint {
+                    lateral: 0.5 * lw,
+                    width: line_w,
+                    broken,
+                    yellow,
+                    divider: 1,
+                    points: vec![[20.0, 50.0], [100.0, 50.0]],
+                    dash: None,
+                },
+            ],
+            crosses_road: false,
+            surface: vec![],
+            carriageway_spans: vec![],
+            ribbon: None,
+        };
+        let tiles = [TileKey::of(110.0, 50.0)];
+        let broken_src = NativeSource::new(SimSource { roads: vec![ave.clone()], signals: vec![] }, dims.clone(), timing.clone())
+            .with_traffic_sections(vec![make_section(true, false)])
+            .with_passing(true);
+        let build = broken_src.build(&tiles);
+        assert_eq!(build.passing.len(), 2, "two left-passing pairs expected");
+        assert_eq!(build.passing_right.len(), 2, "two right-passing pairs expected");
+
+        let mut net = Network::new(timing.clone());
+        net.add(build);
+        let l1 = net.lane_by_key("nave:0-forward-1").unwrap();
+        let l2 = net.lane_by_key("nave:0-forward-2").unwrap();
+        let l3 = net.lane_by_key("nave:0-forward-3").unwrap();
+        assert!(net.lanes[l1 as usize].passing.is_none());
+        assert_eq!(net.lanes[l1 as usize].passing_right.map(|p| p.to), Some(l2));
+        assert_eq!(net.lanes[l2 as usize].passing.map(|p| p.to), Some(l1));
+        assert_eq!(net.lanes[l2 as usize].passing_right.map(|p| p.to), Some(l3));
+        assert_eq!(net.lanes[l3 as usize].passing.map(|p| p.to), Some(l2));
+        assert!(net.lanes[l3 as usize].passing_right.is_none());
+        assert_eq!(net.lanes[l1 as usize].passing_right.unwrap().span, net.lanes[l2 as usize].passing.unwrap().span);
+
+        // Solid white or yellow dividers register neither left nor right passes.
+        for (broken, yellow) in [(false, false), (true, true)] {
+            let blocked = NativeSource::new(SimSource { roads: vec![ave.clone()], signals: vec![] }, dims.clone(), timing.clone())
+                .with_traffic_sections(vec![make_section(broken, yellow)])
+                .with_passing(true)
+                .build(&tiles);
+            assert!(blocked.passing.is_empty());
+            assert!(blocked.passing_right.is_empty());
+        }
+    }
+
+    #[test]
+    fn lane_surface_prefers_interior_section_over_adjacent_seam_endpoint() {
+        let (_, dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+        // Two consecutive segments of the same way meeting at a junction node (100, 0)
+        // with distinct mouth elevations (sec0 ends at 137.50, sec1 starts at 133.47).
+        let main = road("790906564", "secondary", Oneway::Forward, 1, vec![[0.0, 0.0], [100.0, 0.0], [160.0, 0.0]]);
+        let cross = road("cross", "secondary", Oneway::Both, 2, vec![[100.0, -40.0], [100.0, 0.0], [100.0, 40.0]]);
+        let sec0 = TrafficSection {
+            way: "790906564".into(),
+            points: vec![[0.0, 0.0], [100.0, 0.0]],
+            half: lw,
+            walks: [dims.throughway_m; 2],
+            walk_gaps: Default::default(),
+            lanes: vec![TrafficLane { direction: 1, lateral: 0.0, width: lw }],
+            shared_bidirectional: false,
+            paint_span: None,
+            paint: vec![],
+            crosses_road: false,
+            surface: vec![[0.0, 128.0, 0.0], [90.0, 137.5, 0.0], [100.0, 137.5, 0.0]],
+            carriageway_spans: vec![[0, 1]],
+            ribbon: None,
+        };
+        let sec1 = TrafficSection {
+            points: vec![[100.0, 0.0], [160.0, 0.0]],
+            surface: vec![[100.0, 133.47, 0.0], [108.0, 133.47, 0.0], [160.0, 125.5, 0.0]],
+            carriageway_spans: vec![[1, 2]],
+            ..sec0.clone()
+        };
+        let mut pad = square_pad([100.0, 0.0], &["790906564", "cross"], 8.0);
+        pad.center[1] = 135.38;
+        for v in &mut pad.rim {
+            v[1] = 135.38;
+        }
+        let src = NativeSource::new(SimSource { roads: vec![main, cross], signals: vec![] }, dims, timing)
+            .with_traffic_plan(TrafficPlan {
+                sections: vec![sec0, sec1],
+                junctions: vec![pad],
+                ..Default::default()
+            });
+        let tiles = [TileKey::of(0.0, 0.0), TileKey::of(100.0, 0.0), TileKey::of(160.0, 0.0)];
+        let build = src.build(&tiles);
+
+        let lane0 = build.lanes.iter().position(|l| l.key == "n790906564:0-forward-1").unwrap() as LaneId;
+        let lane1 = build.lanes.iter().position(|l| l.key == "n790906564:1-forward-1").unwrap() as LaneId;
+        let surf0 = build.lane_surfaces.iter().find(|(id, _)| *id == lane0).map(|(_, s)| s).expect("lane0 surface");
+        let surf1 = build.lane_surfaces.iter().find(|(id, _)| *id == lane1).map(|(_, s)| s).expect("lane1 surface");
+
+        assert!(
+            (surf0.last().unwrap()[1] - 137.5).abs() < 1e-3,
+            "lane0 end must keep sec0 elevation 137.5, got {:?}", surf0.last()
+        );
+        assert!(
+            (surf1.first().unwrap()[1] - 133.47).abs() < 1e-3,
+            "lane1 start must keep sec1 elevation 133.47 rather than adjacent sec0 137.5, got {:?}", surf1.first()
+        );
     }
 }

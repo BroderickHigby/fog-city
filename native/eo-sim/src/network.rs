@@ -228,8 +228,10 @@ impl VehicleEnvelope {
 pub struct NetworkBuild {
     pub tiles: Vec<TileKey>,
     pub lanes: Vec<LaneBuild>,
-    /// Source lane index and its passing lane index within this delivery.
+    /// Source lane index and its passing-side (left in RHT) lane index within this delivery.
     pub passing: Vec<(LaneId, LanePass)>,
+    /// Source lane index and its curb-side (right in RHT) lane-change index within this delivery.
+    pub passing_right: Vec<(LaneId, LanePass)>,
     /// Measured envelopes for lanes with a verified chassis restriction, indexed in this delivery.
     pub vehicle_envelopes: Vec<(LaneId, VehicleEnvelope)>,
     pub footways: Vec<FootwayBuild>,
@@ -269,7 +271,7 @@ pub struct NetworkBuild {
     pub driving_side: Option<DrivingSide>,
     /// Regional emergency-corridor yielding rule (None preserves the network's current rule).
     pub emergency_rule: Option<EmergencyCorridorRule>,
-    /// Outer-lane hint on unpainted 3+ lane approaches (`-1` median-most, `+1` curb-most).
+    /// Outer-lane hint on unpainted 2+ lane approaches (`-1` median-most, `+1` curb-most).
     pub lane_outer_side: Vec<(LaneId, i8)>,
     /// 1->2 splits and turn-only pockets (indices within this delivery).
     pub split_pockets: Vec<SplitPocket>,
@@ -325,6 +327,8 @@ pub struct Lane {
     /// every movement's swept path through the node.
     pub hold: [f64; 4],
     pub passing: Option<LanePass>,
+    /// Adjacent curb-side (right in RHT) broken-white-divider lane change, if any.
+    pub passing_right: Option<LanePass>,
     /// Structure level (`LaneBuild::level`): 0 at grade.
     pub level: i8,
     continuous_heading: bool,
@@ -335,7 +339,7 @@ pub struct Lane {
     junction_pads: [Option<LaneJunction>; 2],
     pavement_patches: Box<[Arc<PavementPatch>]>,
     through_bends: [Option<std::num::NonZeroU32>; 2],
-    /// `-1` median-most lane on unpainted 3+ lane approach, `+1` curb-most, `0` otherwise.
+    /// `-1` median-most lane on unpainted 2+ lane approach, `+1` curb-most, `0` otherwise.
     pub outer_lane_side: i8,
     /// Verified paved shoulder for emergency pull-over (None when bounded by kerb/barrier).
     pub shoulder: Option<RuntimeShoulder>,
@@ -682,6 +686,9 @@ pub struct Network {
     pub contract_crosswalks: Vec<PedCrosswalkBand>,
     /// Mapping from `StreetContract` `u64` lane IDs to runtime `LaneId`s.
     contract_lanes: HashMap<u64, LaneId>,
+    /// Directed `(from_cid, to_cid)` contract turn arcs stored so cross-tile arcs wire up
+    /// automatically as neighboring 256 m tiles arrive.
+    pending_contract_arcs: Vec<(u64, u64)>,
 }
 
 impl Network {
@@ -727,6 +734,7 @@ impl Network {
             contract_signal_plans: Vec::new(),
             contract_crosswalks: Vec::new(),
             contract_lanes: HashMap::new(),
+            pending_contract_arcs: Vec::new(),
         }
     }
 
@@ -738,6 +746,10 @@ impl Network {
     pub fn with_emergency_rule(mut self, rule: EmergencyCorridorRule) -> Self {
         self.emergency_rule = rule;
         self
+    }
+
+    pub fn has_contract(&self) -> bool {
+        !self.contract_lanes.is_empty()
     }
 
     /// Whether any resident tile carries 2D building-wall occluders.
@@ -979,6 +991,7 @@ impl Network {
                 terminus: true,
                 hold: [0.0; 4],
                 passing: None,
+                passing_right: None,
                 level: lb.level,
                 continuous_heading: build.continuous_lane_heading,
                 vehicle_envelope: None,
@@ -1017,6 +1030,9 @@ impl Network {
         }
         for (from, pass) in &build.passing {
             self.lanes[ids[*from as usize] as usize].passing = Some(LanePass { to: ids[pass.to as usize], span: pass.span });
+        }
+        for (from, pass) in &build.passing_right {
+            self.lanes[ids[*from as usize] as usize].passing_right = Some(LanePass { to: ids[pass.to as usize], span: pass.span });
         }
         for (source, envelope) in build.vehicle_envelopes {
             self.lanes[ids[source as usize] as usize].vehicle_envelope = Some(envelope);
@@ -1216,7 +1232,9 @@ impl Network {
                 street,
                 highway: match dl.kind {
                     crate::contract::StripKind::Ramp => "motorway_link",
-                    crate::contract::StripKind::SharedStreet | crate::contract::StripKind::Alley => "living_street",
+                    crate::contract::StripKind::SharedStreet
+                    | crate::contract::StripKind::SharedYield
+                    | crate::contract::StripKind::Alley => "living_street",
                     _ => "secondary",
                 }
                 .to_string(),
@@ -1260,13 +1278,9 @@ impl Network {
             build.lanes[from as usize].legal = Some(leg);
         }
 
-        // Passing links between adjacent same-corridor, same-direction travel lanes on the passing side.
+        // Passing links between adjacent same-corridor, same-direction travel lanes on both sides.
         let pass_sign = contract.driving_side.passing_side_sign();
         for &(id_a, corr_a, dir_a, lvl_a, left_ok, right_ok, len_a, _) in &lane_meta {
-            let can_pass = if pass_sign > 0.0 { left_ok } else { right_ok };
-            if !can_pass {
-                continue;
-            }
             let a_idx = local_idx[&id_a];
             let lane_a = &build.lanes[a_idx as usize];
             if lane_a.role != LaneRole::Through && lane_a.role != LaneRole::ThroughOnly {
@@ -1279,25 +1293,36 @@ impl Network {
             if l <= 1e-3 {
                 continue;
             }
-            let (px, pz) = ((dz / l) * pass_sign, -(dx / l) * pass_sign);
-            let mut best: Option<(f64, LaneId)> = None;
-            for &(id_b, corr_b, dir_b, lvl_b, ..) in &lane_meta {
-                if id_b == id_a || corr_b != corr_a || dir_b != dir_a || lvl_b != lvl_a {
+            for (side_sign, is_right_pass) in [(pass_sign, false), (-pass_sign, true)] {
+                let can_pass = if side_sign > 0.0 { left_ok } else { right_ok };
+                if !can_pass {
                     continue;
                 }
-                let b_idx = local_idx[&id_b];
-                let lane_b = &build.lanes[b_idx as usize];
-                if lane_b.role.is_turn_only() || matches!(lane_b.role, LaneRole::BikeOnly | LaneRole::BusOnly) {
-                    continue;
+                let (px, pz) = ((dz / l) * side_sign, -(dx / l) * side_sign);
+                let mut best: Option<(f64, LaneId)> = None;
+                for &(id_b, corr_b, dir_b, lvl_b, ..) in &lane_meta {
+                    if id_b == id_a || corr_b != corr_a || dir_b != dir_a || lvl_b != lvl_a {
+                        continue;
+                    }
+                    let b_idx = local_idx[&id_b];
+                    let lane_b = &build.lanes[b_idx as usize];
+                    if lane_b.role.is_turn_only() || matches!(lane_b.role, LaneRole::BikeOnly | LaneRole::BusOnly) {
+                        continue;
+                    }
+                    let b0 = lane_b.points[0];
+                    let lat = (b0[0] - a0[0]) * px + (b0[1] - a0[1]) * pz;
+                    if lat > 0.5 && lat <= dims.state_lane_m * 1.6 && best.is_none_or(|(d, _)| lat < d) {
+                        best = Some((lat, b_idx));
+                    }
                 }
-                let b0 = lane_b.points[0];
-                let lat = (b0[0] - a0[0]) * px + (b0[1] - a0[1]) * pz;
-                if lat > 0.5 && lat <= dims.state_lane_m * 1.6 && best.is_none_or(|(d, _)| lat < d) {
-                    best = Some((lat, b_idx));
+                if let Some((_, b_idx)) = best {
+                    let pass = LanePass { to: b_idx, span: [0.0, len_a] };
+                    if is_right_pass {
+                        build.passing_right.push((a_idx, pass));
+                    } else {
+                        build.passing.push((a_idx, pass));
+                    }
                 }
-            }
-            if let Some((_, b_idx)) = best {
-                build.passing.push((a_idx, LanePass { to: b_idx, span: [0.0, len_a] }));
             }
         }
 
@@ -1385,6 +1410,108 @@ impl Network {
             }
         }
 
+        // Wire `ControlKind::Signal` + `JunctionInput` from `contract.signal_plans` so vehicles
+        // obey real synchronized signal phases at signalized intersections!
+        for sp in &contract.signal_plans {
+            if sp.phases.is_empty() {
+                continue;
+            }
+            let c = sp.center_xz;
+            let mut approaches: Vec<(usize, f64, f64)> = Vec::new();
+            for (li, lb) in build.lanes.iter().enumerate() {
+                if lb.level != 0
+                    || lb.role == LaneRole::BikeOnly
+                    || !matches!(lb.control, ControlKind::None)
+                    || lb.points.len() < 2
+                {
+                    continue;
+                }
+                let p_end = lb.points[lb.points.len() - 1];
+                let p_prev = lb.points[lb.points.len() - 2];
+                let to_cx = c[0] - p_end[0];
+                let to_cz = c[1] - p_end[1];
+                let dist_c = to_cx.hypot(to_cz);
+                if dist_c > 36.0 {
+                    continue;
+                }
+                let dx = p_end[0] - p_prev[0];
+                let dz = p_end[1] - p_prev[1];
+                let dl = dx.hypot(dz);
+                if dl < 1e-4 {
+                    continue;
+                }
+                if dist_c > 0.5 && (dx * to_cx + dz * to_cz) / (dl * dist_c) < 0.40 {
+                    continue;
+                }
+                let bearing = dx.atan2(dz).rem_euclid(std::f64::consts::PI);
+                approaches.push((li, bearing, dist_c));
+            }
+            if approaches.is_empty() {
+                continue;
+            }
+            let base_b = approaches[0].1;
+            let mut ax0: Vec<usize> = Vec::new();
+            let mut ax1: Vec<usize> = Vec::new();
+            for &(li, b, _) in &approaches {
+                let mut d = (b - base_b).abs() % std::f64::consts::PI;
+                if d > std::f64::consts::FRAC_PI_2 {
+                    d = std::f64::consts::PI - d;
+                }
+                if d <= std::f64::consts::FRAC_PI_4 {
+                    ax0.push(li);
+                } else {
+                    ax1.push(li);
+                }
+            }
+            if ax0.is_empty() || ax1.is_empty() {
+                continue;
+            }
+            let j_idx = build.junctions.len() as JunctionId;
+            let mut axes = Vec::with_capacity(2);
+            let mut crossing_m = Vec::with_capacity(2);
+            for (ai, members_idx) in [ax0, ax1].into_iter().enumerate() {
+                let bearing = if ai == 0 {
+                    base_b
+                } else {
+                    (base_b + std::f64::consts::FRAC_PI_2).rem_euclid(std::f64::consts::PI)
+                };
+                let mut members = Vec::with_capacity(members_idx.len());
+                let mut span = 0.0f64;
+                for li in members_idx {
+                    let lane_len = geom::cumulative(&build.lanes[li].points).last().copied().unwrap_or(0.0);
+                    let stop_offset = (dims.crosswalk_m + dims.limit_line_setback_m).min((lane_len * 0.30).max(0.5));
+                    build.lanes[li].control = ControlKind::Signal {
+                        junction: j_idx,
+                        axis: ai as u8,
+                        stop_offset_m: stop_offset,
+                        bar_depth_m: dims.limit_line_width_m,
+                        drawn: false,
+                    };
+                    span += build.lanes[li].width;
+                    members.push(crate::signals::MemberInput {
+                        lane: li as u32,
+                        highway: build.lanes[li].highway.clone(),
+                        posted_mps: build.lanes[li].max_speed,
+                        recorded_mps: Some(build.lanes[li].max_speed),
+                        stop_offset_m: stop_offset,
+                        carriageway_half_m: Some(build.lanes[li].width),
+                    });
+                }
+                axes.push(crate::signals::AxisInput { bearing, members });
+                crossing_m.push(span.max(dims.city_lane_m * 2.0));
+            }
+            let j_tile = TileKey::of(c[0], c[1]);
+            build.junctions.push(JunctionInput {
+                signal_ids: vec![format!("contract-sig:{}", sp.junction_id)],
+                centre: c,
+                phase_offset: 0.0,
+                orphan: false,
+                axes,
+                crossing_m,
+                tile: Some((j_tile.x, j_tile.z)),
+            });
+        }
+
         self.add(build);
 
         // Merge contract-level parking, crosswalks, and synchronized signal plans.
@@ -1399,6 +1526,49 @@ impl Network {
                 self.contract_lanes.insert(cid, id);
                 mapped.insert(cid, id);
             }
+        }
+
+        // Stitch cross-tile `turn_arcs` cleanly as neighboring tiles arrive!
+        for arc in &contract.traffic_graph.turn_arcs {
+            if !self.pending_contract_arcs.contains(&(arc.from_lane_id, arc.to_lane_id)) {
+                self.pending_contract_arcs.push((arc.from_lane_id, arc.to_lane_id));
+            }
+        }
+        let mut relink_nodes: Vec<NodeId> = Vec::new();
+        for &(from_cid, to_cid) in &self.pending_contract_arcs {
+            let (Some(&from_id), Some(&to_id)) = (
+                self.contract_lanes.get(&from_cid),
+                self.contract_lanes.get(&to_cid),
+            ) else {
+                continue;
+            };
+            if !self.lanes[from_id as usize].alive || !self.lanes[to_id as usize].alive {
+                continue;
+            }
+            let to_key = format!("contract:{to_cid}");
+            let explicit = self.lanes[from_id as usize].explicit.get_or_insert_with(Vec::new);
+            let had_key = explicit.iter().any(|(k, _)| k == &to_key);
+            if !had_key {
+                explicit.push((to_key, Some(true)));
+            }
+            let already_linked = self.lanes[from_id as usize].links.iter().any(|l| l.to == to_id);
+            if !had_key || !already_linked {
+                relink_nodes.push(self.lanes[from_id as usize].end_node);
+            }
+        }
+        if !relink_nodes.is_empty() {
+            relink_nodes.sort_unstable();
+            relink_nodes.dedup();
+            self.relink_nodes(&relink_nodes);
+        }
+        if self.pending_contract_arcs.len() > 8192 {
+            let live = &self.contract_lanes;
+            let lanes = &self.lanes;
+            self.pending_contract_arcs.retain(|&(f, t)| {
+                let f_ok = live.get(&f).map_or(true, |&id| lanes[id as usize].alive);
+                let t_ok = live.get(&t).map_or(true, |&id| lanes[id as usize].alive);
+                f_ok && t_ok
+            });
         }
         mapped
     }
@@ -1587,7 +1757,10 @@ impl Network {
                 SiblingExit { points: &o.pts, length: o.length, allows_through: o.role.allows(Movement::Through) }
             })
             .collect();
+        let curb_turn = self.driving_side.curb_turn();
+        let report = self.model_footprints.as_ref().map(|(report, _)| report.as_ref());
         let mut links = Vec::with_capacity(succ.len());
+        let mut curb_fits: Vec<Option<(bool, bool)>> = Vec::with_capacity(succ.len());
         for (k, (to, legal)) in succ.iter().enumerate() {
             let o = &self.lanes[*to as usize];
             let movement = if signed_continuation { Movement::Through } else { geom::classify_movement(&lane.pts, &o.pts) };
@@ -1602,14 +1775,25 @@ impl Network {
                 self.merge_max_lateral_m,
                 f64::INFINITY,
             );
+            let mut curb_fit = None;
             if signed_continuation && let Some(fitted) = geom::view_area_continuation(&lane.pts, &o.pts, f64::INFINITY) {
                 plan = Some(fitted);
             } else if movement == Movement::Through && let Some(pavement) = lane.through_bend_to(o)
                 && let Some(bend) = plan.as_ref().and_then(|p| {
-                    through_bend::select(lane, o, p, pavement, self.model_footprints.as_ref().map(|(report, _)| report.as_ref()))
+                    through_bend::select(lane, o, p, pavement, report)
                 })
             {
                 plan = Some(bend);
+            } else if !signed_continuation
+                && (movement == curb_turn || movement == Movement::Through)
+                && let Some(pad) = lane.junction_to(o)
+                && let Some(ordinary) = plan.as_ref().filter(|p| p.kind == geom::PlanKind::Arc && p.drivable())
+            {
+                let fit = through_bend::select_contained_turn(lane, o, ordinary, pad, report);
+                if movement == curb_turn {
+                    curb_fit = Some((fit.sedan_wheels_ok, fit.bus_wheels_ok));
+                }
+                plan = Some(fit.plan);
             }
             if let Some(p) = plan.as_mut().filter(|p| p.kind == geom::PlanKind::Line && p.drivable())
                 && p.arc_len == geom::LEGACY_LINE_MIN_M
@@ -1646,11 +1830,13 @@ impl Network {
             let legal = legal.unwrap_or_else(|| signed_continuation || lane.role.allows(movement));
             let weight = if legal { lane.role.route_weight(movement) } else { 0.0 };
             links.push(Link { to: *to, movement, legal, weight, drivable, plan, opening: false });
+            curb_fits.push(curb_fit);
         }
         // Multi-lane outer-lane discipline (CVC §22100 / worldwide equivalent):
-        // on unpainted 3+ lane approaches, the far-median lane never crosses 2+
-        // lanes for a curb turn (and the far-curb lane never crosses 2+ lanes
-        // for a median turn) whenever another legal drivable exit exists.
+        // on unpainted 2+ lane same-direction approaches, the median-most lane
+        // never crosses lanes for a curb turn (and the curb-most lane never
+        // crosses lanes for a median turn) whenever another legal drivable exit
+        // exists.
         if lane.explicit.is_none()
             && lane.role == LaneRole::Through
             && lane.outer_lane_side != 0
@@ -1670,6 +1856,51 @@ impl Network {
                 }
             }
         }
+        // Curb-turn carriageway containment: when a multi-lane receiving road
+        // offers a wider receiving lane that clears the corner without mounting
+        // the sidewalk, disallow tight curb-cutting sibling lanes; if even a
+        // sedan's wheels climb the sidewalk on a tight acute corner, disallow
+        // that link whenever another legal drivable exit exists.
+        if lane.explicit.is_none() && !signed_continuation {
+            let mut seg_best: HashMap<u32, (bool, bool)> = HashMap::new();
+            for (idx, link) in links.iter().enumerate() {
+                if link.drivable && link.legal && link.movement == curb_turn
+                    && let Some((sedan_ok, bus_ok)) = curb_fits[idx]
+                {
+                    let seg = self.lanes[link.to as usize].segment;
+                    let entry = seg_best.entry(seg).or_insert((false, false));
+                    entry.0 |= sedan_ok;
+                    entry.1 |= bus_ok;
+                }
+            }
+            for (idx, link) in links.iter_mut().enumerate() {
+                if !(link.drivable && link.legal && link.movement == curb_turn) {
+                    continue;
+                }
+                let Some((sedan_ok, bus_ok)) = curb_fits[idx] else { continue };
+                let seg = self.lanes[link.to as usize].segment;
+                let (any_sedan, any_bus) = seg_best.get(&seg).copied().unwrap_or((false, false));
+                if (any_bus && !bus_ok) || (!any_bus && any_sedan && !sedan_ok) {
+                    link.legal = false;
+                    link.weight = 0.0;
+                }
+            }
+            for idx in 0..links.len() {
+                if !(links[idx].drivable && links[idx].legal && links[idx].movement == curb_turn) {
+                    continue;
+                }
+                let Some((sedan_ok, _)) = curb_fits[idx] else { continue };
+                if !sedan_ok {
+                    let has_other_legal = links.iter().enumerate().any(|(j, l)| {
+                        j != idx && l.drivable && l.legal && curb_fits[j].is_none_or(|(s, _)| s)
+                    });
+                    if has_other_legal {
+                        links[idx].legal = false;
+                        links[idx].weight = 0.0;
+                    }
+                }
+            }
+        }
         let terminus = !links.iter().any(|l| l.drivable);
         let lane = &mut self.lanes[id as usize];
         lane.links = links;
@@ -1677,12 +1908,28 @@ impl Network {
     }
 
     /// Two movements through one node conflict when their driven paths cross
-    /// or pass within a body width of each other, or they land on the same
-    /// lane - the box mutex then admits them one at a time. Movements from the
-    /// same lane never conflict here (the queue on that lane orders them).
+    /// or pass within presented body width plus corner-swing margin of each
+    /// other, or they land on the same lane - the box mutex then admits them
+    /// one at a time. Movements from the same lane never conflict here (the
+    /// queue on that lane orders them).
     fn rebuild_conflicts(&mut self, n: NodeId) {
+        let max_w = f64::from(
+            crate::consts::PRESENTED_WIDTH.into_iter().fold(0.0f32, f32::max),
+        );
+        // Use standard passenger-car length for the kind-agnostic static box
+        // conflict bitset (heavy trucks and 12 m buses are additionally checked
+        // per-body by `swept_claims_clear`, `turn_path_clear`, and `rebuild_holds`
+        // so wide multi-lane arterials do not statically lock out parallel turns).
+        let sweep_l = f64::from(crate::consts::PRESENTED_LENGTH[0]);
+        let base_clearance = max_w + crate::consts::CROSS_LATERAL_MARGIN;
+        let obb_w = max_w + crate::consts::CROSS_LATERAL_MARGIN * 0.5;
+
         let mut movements: Vec<(LaneId, u16)> = vec![];
         let mut paths: Vec<[P2; 9]> = vec![];
+        let mut path_yaws: Vec<[f64; 9]> = vec![];
+        let mut turning: Vec<bool> = vec![];
+        let mut box_reach = 0.0f64;
+
         for &l in &self.nodes[n as usize].incoming {
             let lane = &self.lanes[l as usize];
             if !lane.alive {
@@ -1693,30 +1940,95 @@ impl Network {
                     continue;
                 }
                 let mut samples = [[0.0; 2]; 9];
+                let mut yaws = [0.0f64; 9];
                 let out = &self.lanes[link.to as usize];
-                for (i, s) in samples.iter_mut().enumerate() {
+                for (i, (s, yaw)) in samples.iter_mut().zip(yaws.iter_mut()).enumerate() {
                     let u = i as f64 / 8.0;
-                    *s = match &link.plan {
+                    match &link.plan {
                         Some(p) => {
-                            let (x, z, _) = p.pose_at(u * p.arc_len);
-                            [x, z]
+                            let (x, z, y) = p.pose_at(u * p.arc_len);
+                            *s = [x, z];
+                            *yaw = y;
                         }
                         None => {
                             let a = lane.pts[lane.pts.len() - 1];
                             let b = out.pts[0];
-                            [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+                            *s = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+                            *yaw = (b[0] - a[0]).atan2(b[1] - a[1]);
                         }
-                    };
+                    }
                 }
+                let is_turn = match &link.plan {
+                    Some(p) if p.kind == geom::PlanKind::Arc && p.radius.is_finite() && p.radius > 0.0
+                        && p.theta.abs() >= crate::consts::TURN_MIN_ANGLE =>
+                    {
+                        box_reach = box_reach.max(p.entry_setback).max(p.exit_arc);
+                        true
+                    }
+                    Some(p) if p.kind == geom::PlanKind::Merge && p.radius.is_finite() && p.radius > 0.0 => {
+                        let base_yaw = yaws[0];
+                        let max_dev = yaws.iter().map(|&y| geom::wrap_pi(y - base_yaw).abs()).fold(0.0f64, f64::max);
+                        if max_dev >= crate::consts::TURN_MIN_ANGLE {
+                            box_reach = box_reach.max(p.entry_setback).max(p.exit_arc);
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                };
                 movements.push((l, k as u16));
                 paths.push(samples);
+                path_yaws.push(yaws);
+                turning.push(is_turn);
             }
         }
+        box_reach = box_reach.min(crate::consts::TURN_SETBACK_MAX);
+
+        // Straight through movements can have near-zero `plan.arc_len` right at
+        // the node while an adjacent turning vehicle swings its tail into their
+        // approach/exit lane within `box_reach`. Sample those corridors once
+        // with their tangent headings for swept-body OBB overlap tests.
+        let corridors: Vec<Vec<(P2, f64)>> = movements
+            .iter()
+            .enumerate()
+            .map(|(idx, &(l, k))| {
+                if box_reach <= 0.0 || turning[idx] {
+                    return Vec::new();
+                }
+                let lane = &self.lanes[l as usize];
+                let link = &lane.links[k as usize];
+                if link.plan.as_ref().is_some_and(|p| p.kind != geom::PlanKind::Line) {
+                    return Vec::new();
+                }
+                let out = &self.lanes[link.to as usize];
+                let mut pts = Vec::with_capacity(10);
+                let in_span = box_reach.min(lane.length);
+                let out_span = box_reach.min(out.length);
+                for step in 1..=5 {
+                    let d = in_span * (step as f64 / 5.0);
+                    let (x, z, dx, dz, _) = geom::at_arc(&lane.pts, &lane.cum, (lane.length - d).max(0.0));
+                    pts.push(([x, z], dx.atan2(dz)));
+                }
+                for step in 1..=5 {
+                    let d = out_span * (step as f64 / 5.0);
+                    let (x, z, dx, dz, _) = geom::at_arc(&out.pts, &out.cum, d.min(out.length));
+                    pts.push(([x, z], dx.atan2(dz)));
+                }
+                pts
+            })
+            .collect();
+
+        let obb_overlap = |pa: P2, ya: f64, pb: P2, yb: f64| -> bool {
+            geom::obb_penetration(
+                (pa[0], pa[1], ya, sweep_l, obb_w),
+                (pb[0], pb[1], yb, sweep_l, obb_w),
+            ) > 0.0
+        };
+
         let m = movements.len();
         let words = m.div_ceil(64).max(1);
         let mut conflicts = vec![0u64; m * words];
-        // A presented body width plus margin (QUEUE_SEPARATION widths are 1.86-2.59 m).
-        let clearance = 2.6f64;
         for a in 0..m {
             for b in (a + 1)..m {
                 let (la, ka) = movements[a];
@@ -1738,11 +2050,34 @@ impl Network {
                     }
                 }
                 if !conflict {
-                    'near: for pa in &paths[a] {
-                        for pb in &paths[b] {
-                            if geom::hypot(pa[0] - pb[0], pa[1] - pb[1]) < clearance {
+                    let swept = turning[a] || turning[b];
+                    'near: for (i, pa) in paths[a].iter().enumerate() {
+                        for (j, pb) in paths[b].iter().enumerate() {
+                            if geom::hypot(pa[0] - pb[0], pa[1] - pb[1]) < base_clearance
+                                || (swept && obb_overlap(*pa, path_yaws[a][i], *pb, path_yaws[b][j]))
+                            {
                                 conflict = true;
                                 break 'near;
+                            }
+                        }
+                    }
+                }
+                if !conflict && turning[a] && !corridors[b].is_empty() {
+                    'tail_a: for (i, pa) in paths[a].iter().enumerate() {
+                        for &(pb, yb) in &corridors[b] {
+                            if obb_overlap(*pa, path_yaws[a][i], pb, yb) {
+                                conflict = true;
+                                break 'tail_a;
+                            }
+                        }
+                    }
+                }
+                if !conflict && turning[b] && !corridors[a].is_empty() {
+                    'tail_b: for (j, pb) in paths[b].iter().enumerate() {
+                        for &(pa, ya) in &corridors[a] {
+                            if obb_overlap(pa, ya, *pb, path_yaws[b][j]) {
+                                conflict = true;
+                                break 'tail_b;
                             }
                         }
                     }
@@ -1918,7 +2253,20 @@ impl Network {
         };
         let steerable =
             matches!(replan.kind, geom::PlanKind::Arc | geom::PlanKind::Merge) && replan.radius >= crate::consts::TURN_RADIUS_MIN;
-        (steerable && (replan.entry_setback - remaining).abs() <= 1e-6).then_some(replan)
+        if !(steerable && (replan.entry_setback - remaining).abs() <= 1e-6) {
+            return None;
+        }
+        if k.movement == self.driving_side.curb_turn()
+            && let Some(pad) = l.junction_to(o)
+        {
+            let report = self.model_footprints.as_ref().map(|(r, _)| r.as_ref());
+            if through_bend::turn_wheels_fit(l, o, plan, pad, report)
+                && !through_bend::turn_wheels_fit(l, o, &replan, pad, report)
+            {
+                return None;
+            }
+        }
+        Some(replan)
     }
 
     /// Is link `link` of `lane` still drivable from `arc` (`cornerFilletFromArc` non-null)?
@@ -2017,5 +2365,248 @@ impl Network {
             ControlKind::Signal { stop_offset_m, .. } | ControlKind::MappedStop { stop_offset_m, .. } => stop_offset_m,
             _ => crate::consts::LEGACY_STOP_LINE,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::standards::{SignalTiming, Standards, StreetDims};
+    use eo_data::sim_source::{TrafficJunction, TrafficSection};
+
+    fn dims_and_timing() -> (StreetDims, SignalTiming) {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let stds = Standards::load(&paths).unwrap();
+        (StreetDims::from_standards(&stds).unwrap(), SignalTiming::from_standards(&stds).unwrap())
+    }
+
+    fn lane_build(key: &str, segment: &str, width: f64, points: Vec<P2>, start_node: P2, end_node: P2) -> LaneBuild {
+        LaneBuild {
+            key: key.into(),
+            segment: segment.into(),
+            street: segment.into(),
+            highway: "secondary".into(),
+            role: LaneRole::Through,
+            painted_through_mapped: false,
+            width,
+            points,
+            start_node,
+            end_node,
+            max_speed: 10.0,
+            control: ControlKind::None,
+            outgoing: None,
+            legal: None,
+            tile: Some(TileKey::of(0.0, 0.0)),
+            level: 0,
+        }
+    }
+
+    fn section_rect(way: &str, a: P2, b: P2, half: f64) -> TrafficSection {
+        TrafficSection {
+            way: way.into(),
+            points: vec![a, b],
+            half,
+            walks: [0.0; 2],
+            walk_gaps: Default::default(),
+            lanes: vec![],
+            shared_bidirectional: false,
+            paint_span: None,
+            paint: vec![],
+            crosses_road: false,
+            surface: vec![],
+            carriageway_spans: vec![],
+            ribbon: None,
+        }
+    }
+
+    fn drawn_pad(rim_xz: &[[f32; 2]], sections: &[TrafficSection]) -> Arc<JunctionSurface> {
+        let tj = TrafficJunction {
+            ways: vec!["in".into(), "out".into()],
+            covered_ways: vec![],
+            center: [0.0, 0.0, 0.0],
+            rim: rim_xz.iter().map(|&[x, z]| [x, 0.0, z]).collect(),
+            triangles: vec![],
+        };
+        let mut pad = JunctionSurface::from_drawn(&tj).expect("valid drawn pad");
+        let refs: Vec<&TrafficSection> = sections.iter().collect();
+        pad.register_approach_pavement(&refs);
+        Arc::new(pad)
+    }
+
+    #[test]
+    fn right_turn_tightens_fillet_to_keep_wheels_on_drawn_junction_surface() {
+        let (dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+        let half = lw;
+        // Eastbound curb lane (z = +lw/2, curb at z = +lw) turning South (+Z)
+        // onto Southbound curb lane (x = -lw/2, curb at x = -lw).
+        // SW corner has a tight 1.2 m bevel: nominal 6.0 m fillet puts inner wheel
+        // on the sidewalk, whereas a tightened fillet (>= TURN_RADIUS_MIN) clears.
+        let h = half as f32;
+        let bevel = 1.2f32;
+        let rim = [
+            [-h, -h],
+            [h, -h],
+            [h, h],
+            [-h, h + bevel],
+            [-h - bevel, h],
+        ];
+        let sections = [
+            section_rect("in", [-50.0, 0.0], [-half, 0.0], half),
+            section_rect("out", [0.0, half], [0.0, 50.0], half),
+        ];
+        let pad = drawn_pad(&rim, &sections);
+
+        let build = NetworkBuild {
+            tiles: vec![TileKey::of(0.0, 0.0)],
+            lanes: vec![
+                lane_build("in", "in", lw, vec![[-50.0, lw / 2.0], [0.0, lw / 2.0]], [-50.0, 0.0], [0.0, 0.0]),
+                lane_build("out", "out", lw, vec![[-lw / 2.0, 0.0], [-lw / 2.0, 50.0]], [0.0, 0.0], [0.0, 50.0]),
+            ],
+            lane_junctions: vec![
+                (0, [None, Some(Arc::clone(&pad))]),
+                (1, [Some(Arc::clone(&pad)), None]),
+            ],
+            ..Default::default()
+        };
+        let mut net = Network::new(timing);
+        net.add(build);
+        let in_lane = &net.lanes[0];
+        let out_lane = &net.lanes[1];
+        let link = &in_lane.links[0];
+        assert_eq!(link.movement, Movement::Right);
+        assert!(link.legal && link.drivable);
+        let plan = link.plan.as_ref().expect("right turn arc");
+        let nominal = geom::corner_fillet(&in_lane.pts, in_lane.length, &out_lane.pts, out_lane.length, f64::INFINITY)
+            .expect("nominal fillet");
+        assert!(
+            !through_bend::turn_wheels_fit(in_lane, out_lane, &nominal, &pad, None),
+            "fixture must fail nominal 6.0 m fillet"
+        );
+        assert!(
+            plan.radius < nominal.radius && plan.radius >= crate::consts::TURN_RADIUS_MIN,
+            "expected tightened drivable radius < {}, got {}",
+            nominal.radius, plan.radius
+        );
+        assert!(
+            through_bend::turn_wheels_fit(in_lane, out_lane, plan, &pad, None),
+            "selected right turn must keep sedan wheels strictly on carriageway"
+        );
+    }
+
+    #[test]
+    fn right_turn_prefers_wider_receiving_lane_and_disallows_impossible_acute_curb_cut() {
+        let (dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+
+        // Case A: 2-lane southbound receiving road with a tight SW corner.
+        // Curb receiving lane (x = -1.5*lw) clips long-bus wheels even at tightest
+        // fillet, while the wider interior receiving lane (x = -0.5*lw) clears.
+        let in_half = lw;
+        let out_half = 2.0 * lw;
+        let ih = in_half as f32;
+        let oh = out_half as f32;
+        let rim_a = [
+            [-oh, -ih],
+            [oh, -ih],
+            [oh, ih],
+            [-oh, ih + 1.1],
+            [-oh - 1.1, ih],
+        ];
+        let sections_a = [
+            section_rect("in", [-50.0, 0.0], [-out_half, 0.0], in_half),
+            section_rect("out", [0.0, in_half], [0.0, 50.0], out_half),
+        ];
+        let pad_a = drawn_pad(&rim_a, &sections_a);
+        let build_a = NetworkBuild {
+            tiles: vec![TileKey::of(0.0, 0.0)],
+            lanes: vec![
+                lane_build("in", "in", lw, vec![[-50.0, lw / 2.0], [0.0, lw / 2.0]], [-50.0, 0.0], [0.0, 0.0]),
+                lane_build("out-curb", "out", lw, vec![[-1.5 * lw, 0.0], [-1.5 * lw, 50.0]], [0.0, 0.0], [0.0, 50.0]),
+                lane_build("out-inner", "out", lw, vec![[-0.5 * lw, 0.0], [-0.5 * lw, 50.0]], [0.0, 0.0], [0.0, 50.0]),
+            ],
+            lane_junctions: vec![
+                (0, [None, Some(Arc::clone(&pad_a))]),
+                (1, [Some(Arc::clone(&pad_a)), None]),
+                (2, [Some(Arc::clone(&pad_a)), None]),
+            ],
+            ..Default::default()
+        };
+        let mut net_a = Network::new(timing.clone());
+        net_a.add(build_a);
+        let curb_link = net_a.lanes[0].links.iter().find(|l| l.to == 1).unwrap();
+        let inner_link = net_a.lanes[0].links.iter().find(|l| l.to == 2).unwrap();
+        assert!(!curb_link.legal, "curb-cutting receiving lane should be disallowed when interior sibling clears");
+        assert!(inner_link.legal, "wider receiving lane must remain legal");
+
+        // Case B: impossible tight corner with zero curb return where even a sedan's
+        // wheels climb the sidewalk at TURN_RADIUS_MIN, while a legal Through exit exists.
+        let rim_b = [[-ih, -ih], [ih, -ih], [ih, ih], [-ih, ih]];
+        let sections_b = [
+            section_rect("in", [-50.0, 0.0], [-in_half, 0.0], in_half),
+            section_rect("thru", [in_half, 0.0], [50.0, 0.0], in_half),
+            section_rect("out", [0.0, in_half], [0.0, 50.0], in_half),
+        ];
+        let pad_b = drawn_pad(&rim_b, &sections_b);
+        let build_b = NetworkBuild {
+            tiles: vec![TileKey::of(0.0, 0.0)],
+            lanes: vec![
+                lane_build("in", "in", lw, vec![[-50.0, lw / 2.0], [0.0, lw / 2.0]], [-50.0, 0.0], [0.0, 0.0]),
+                lane_build("thru", "thru", lw, vec![[0.0, lw / 2.0], [50.0, lw / 2.0]], [0.0, 0.0], [50.0, 0.0]),
+                lane_build("out", "out", lw, vec![[-lw / 2.0, 0.0], [-lw / 2.0, 50.0]], [0.0, 0.0], [0.0, 50.0]),
+            ],
+            lane_junctions: vec![
+                (0, [None, Some(Arc::clone(&pad_b))]),
+                (1, [Some(Arc::clone(&pad_b)), None]),
+                (2, [Some(Arc::clone(&pad_b)), None]),
+            ],
+            ..Default::default()
+        };
+        let mut net_b = Network::new(timing);
+        net_b.add(build_b);
+        let thru_link = net_b.lanes[0].links.iter().find(|l| l.movement == Movement::Through).unwrap();
+        let right_link = net_b.lanes[0].links.iter().find(|l| l.movement == Movement::Right).unwrap();
+        assert!(thru_link.legal);
+        assert!(
+            !right_link.legal,
+            "impossible sidewalk-climbing right turn must be disallowed when a legal Through exit exists"
+        );
+    }
+
+    #[test]
+    fn rebuild_conflicts_marks_turning_tail_swing_without_blocking_parallel_straight_lanes() {
+        let (dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+        // 2-lane eastbound approach (z = -lw/2 and z = +lw/2) meeting a 2-lane
+        // eastbound continuation and a southbound right-turn exit.
+        let build = NetworkBuild {
+            tiles: vec![TileKey::of(0.0, 0.0)],
+            lanes: vec![
+                lane_build("in-1", "in", lw, vec![[-50.0, -lw / 2.0], [0.0, -lw / 2.0]], [-50.0, 0.0], [0.0, 0.0]),
+                lane_build("in-2", "in", lw, vec![[-50.0, lw / 2.0], [0.0, lw / 2.0]], [-50.0, 0.0], [0.0, 0.0]),
+                lane_build("thru-1", "thru", lw, vec![[0.0, -lw / 2.0], [50.0, -lw / 2.0]], [0.0, 0.0], [50.0, 0.0]),
+                lane_build("thru-2", "thru", lw, vec![[0.0, lw / 2.0], [50.0, lw / 2.0]], [0.0, 0.0], [50.0, 0.0]),
+                lane_build("right", "right", lw, vec![[-lw / 2.0, 0.0], [-lw / 2.0, 50.0]], [0.0, 0.0], [0.0, 50.0]),
+            ],
+            ..Default::default()
+        };
+        let mut net = Network::new(timing);
+        net.add(build);
+        let node = net.lanes[0].end_node;
+        let thru_1 = net.lanes[0].links.iter().position(|l| l.to == 2).unwrap() as u16;
+        let thru_2 = net.lanes[1].links.iter().position(|l| l.to == 3).unwrap() as u16;
+        let right_2 = net.lanes[1].links.iter().position(|l| l.to == 4).unwrap() as u16;
+        let m_thru_1 = net.movement_index(node, 0, thru_1).unwrap();
+        let m_thru_2 = net.movement_index(node, 1, thru_2).unwrap();
+        let m_right_2 = net.movement_index(node, 1, right_2).unwrap();
+
+        assert!(
+            !net.movements_conflict(node, m_thru_1, m_thru_2),
+            "parallel straight through lanes spaced by {lw} m must not falsely conflict"
+        );
+        assert!(
+            net.movements_conflict(node, m_thru_1, m_right_2),
+            "adjacent curb right turn whose tail swings across the straight corridor must conflict"
+        );
     }
 }

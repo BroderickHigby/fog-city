@@ -112,9 +112,9 @@ impl VehicleSpec {
             braking_scale: 1.6,
             fade_exponent: 4.0,
             tyre_friction: 1.3,
-            suspension_stiffness: 22.0,
-            suspension_compression: 1.4,
-            suspension_relaxation: 2.3,
+            suspension_stiffness: 21.0,
+            suspension_compression: 2.55,
+            suspension_relaxation: 4.0,
             handbrake_decel_mps2: 4.2,
             max_suspension_force: 120000.0,
             max_suspension_travel: 0.3,
@@ -126,9 +126,9 @@ impl VehicleSpec {
     pub fn design_gap(&self) -> f64 {
         (self.wheel_radius * 0.94).min(0.46).max(0.24)
     }
-    /// Free length = design gap + static deflection `2.18 / k`.
+    /// Free length = design gap + curb static deflection `g / (4 * k)`.
     pub fn suspension_free_length(&self) -> f64 {
-        self.design_gap() + 2.18 / self.suspension_stiffness
+        self.design_gap() + tuning::GRAVITY_MPS2 / 4.0 / self.suspension_stiffness
     }
     pub fn wheel_connection_height(&self) -> f64 {
         self.wheel_radius + self.design_gap() - self.height / 2.0
@@ -137,11 +137,28 @@ impl VehicleSpec {
     /// Chassis pose with the wheel datum at the requested point and the nose
     /// facing the requested map heading. Used for both spawn and fast travel.
     pub fn ground_pose(&self, world: &CollisionWorld, datum: DVec3, yaw: f64) -> (DVec3, DQuat) {
+        self.ground_pose_excluding(world, datum, yaw, None)
+    }
+
+    /// Like [`Self::ground_pose`], excluding a rigid body (such as the vehicle
+    /// itself while recovering it from a flipped or wedged pose).
+    pub fn ground_pose_excluding(
+        &self,
+        world: &CollisionWorld,
+        datum: DVec3,
+        yaw: f64,
+        exclude: Option<RigidBodyHandle>,
+    ) -> (DVec3, DQuat) {
         // Starting horizontal on a grade buries one axle and leaves the
         // other beyond suspension travel. Probe only at the chosen level.
         let level = DQuat::from_rotation_y(yaw);
         let reach = tuning::kerb::GROUND_CONTACT_TOLERANCE_M;
-        let hit = world.raycast(datum + DVec3::Y * reach, DVec3::NEG_Y, 2.0 * reach, layer::WORLD | layer::STREET, None);
+        let hit = world
+            .raycast(datum + DVec3::Y * reach, DVec3::NEG_Y, 2.0 * reach, layer::WORLD | layer::STREET, exclude)
+            .or_else(|| {
+                let wide = 0.25;
+                world.raycast(datum + DVec3::Y * wide, DVec3::NEG_Y, 2.0 * wide, layer::WORLD | layer::STREET, exclude)
+            });
         let rot = match hit {
             Some(hit) if hit.normal.y >= tuning::capsule::MAX_SLOPE_DEGREES.to_radians().cos() => {
                 let up = hit.normal.normalize();
@@ -185,22 +202,40 @@ impl VehicleSpec {
     }
 }
 
-/// `DRIVE_FEEL` (src/player/drive-feel.js), the values the port uses.
+/// `DRIVE_FEEL` steering authority and keyboard shaping parameters.
 pub mod feel {
-    pub const LATERAL_ACCEL_TARGET_MPS2: f64 = 8.5;
+    pub const LATERAL_ACCEL_TARGET_MPS2: f64 = 7.5;
     pub const MAX_STEER_ANGLE_RAD: f64 = 0.5;
-    pub const AUTHORITY_HOLD_SPEED_MPS: f64 = 17.5;
-    pub const MIN_STEER_AUTHORITY: f64 = 0.12;
-    pub const STEER_RISE_SECONDS: f64 = 0.16;
-    pub const STEER_RELEASE_SECONDS: f64 = 0.125;
+    pub const AUTHORITY_HOLD_SPEED_MPS: f64 = 34.0;
+    pub const MIN_STEER_AUTHORITY: f64 = 0.06;
+    pub const STEER_RISE_SECONDS: f64 = 0.28;
+    pub const STEER_RELEASE_SECONDS: f64 = 0.17;
+    /// Extra rise-time factor applied smoothly up to `STEER_SPEED_RAMP_REF_MPS`
+    /// so highway keyboard inputs steer calmly while parking stays responsive.
+    pub const STEER_SPEED_RAMP_GAIN: f64 = 0.65;
+    pub const STEER_SPEED_RAMP_REF_MPS: f64 = 25.0;
+    /// Subtle progressive curve on keyboard normalized steering so brief taps
+    /// produce gentle lane adjustments rather than abrupt swerves.
+    pub const STEER_KEYBOARD_EXPONENT: f64 = 1.35;
+    /// Road-powertrain keyboard steering (`powertrain.is_some()`): crisp parking
+    /// taps paired with horizontal-speed curvature limiting (`a = v² tan(rack) / L`)
+    /// so full-physics fleet cars stay responsive at low speed and planted at speed.
+    pub const ROAD_STEER_RISE_SECONDS: f64 = 0.10;
+    pub const ROAD_STEER_RELEASE_SECONDS: f64 = 0.09;
+    /// On a deliberate opposite keypress, cross the old half of the rack in
+    /// two to three fixed ticks before building steering toward the new side.
+    pub const COUNTERSTEER_CENTER_SECONDS: f64 = 0.035;
+    pub const KEYBOARD_CITY_LATERAL_ACCEL_MPS2: f64 = 7.0;
+    pub const KEYBOARD_HIGHWAY_LATERAL_ACCEL_MPS2: f64 = 8.0;
+    pub const KEYBOARD_CITY_SPEED_MPS: f64 = 50.0 / 3.6;
+    pub const KEYBOARD_HIGHWAY_SPEED_MPS: f64 = 100.0 / 3.6;
     pub const STEER_RACK_REFERENCE_WHEELBASE_M: f64 = 2.82;
     pub const STEER_RACK_WHEELBASE_EXPONENT: f64 = 0.6;
     pub const MAX_RANGE_SHIFT_SPEED_MPS: f64 = 0.25;
     pub const MAX_DELTA_SECONDS: f64 = 0.1;
 }
 
-/// The drive input shaper (`createDriveInputShaper` with counter-steer and
-/// steering feel off).
+/// Ramps keyboard steering and resolves conflicts between the pedals.
 #[derive(Clone, Debug)]
 pub struct DriveShaper {
     pub wheelbase: f64,
@@ -236,17 +271,25 @@ impl DriveShaper {
         ((LATERAL_ACCEL_TARGET_MPS2 * self.wheelbase) / (s * s * MAX_STEER_ANGLE_RAD)).clamp(self.authority_floor(), 1.0)
     }
 
-    /// `steerRampSeconds`: (rise, release).
+    /// `steerRampSeconds`: (rise, release) at rest.
     pub fn ramp_seconds(&self) -> (f64, f64) {
         use feel::*;
         let scale = (self.wheelbase / STEER_RACK_REFERENCE_WHEELBASE_M).powf(STEER_RACK_WHEELBASE_EXPONENT);
         (STEER_RISE_SECONDS * scale, STEER_RELEASE_SECONDS * scale)
     }
 
+    /// Speed-scaled `(rise, release)` seconds for keyboard steering.
+    pub fn ramp_seconds_at(&self, speed: f64) -> (f64, f64) {
+        use feel::*;
+        let (base_rise, release) = self.ramp_seconds();
+        let speed_factor = (speed.abs() / STEER_SPEED_RAMP_REF_MPS).clamp(0.0, 1.0);
+        (base_rise * (1.0 + STEER_SPEED_RAMP_GAIN * speed_factor), release)
+    }
+
     pub fn update(&mut self, steer_in: f64, throttle_in: f64, brake_in: f64, handbrake: bool, analog: bool, speed: f64, delta: f64) -> Controls {
         let dt = delta.clamp(0.0, feel::MAX_DELTA_SECONDS);
         let steer_input = steer_in.clamp(-1.0, 1.0);
-        let (rise, release) = self.ramp_seconds();
+        let (rise, release) = self.ramp_seconds_at(speed);
         let analog = analog || (steer_input != 0.0 && steer_input.abs() < 0.999);
         if analog {
             self.steer_normalized = steer_input;
@@ -260,10 +303,43 @@ impl DriveShaper {
             self.steer_normalized = if self.steer_normalized > 0.0 { (self.steer_normalized - step).max(0.0) } else { (self.steer_normalized + step).min(0.0) };
         }
         self.steer_normalized = self.steer_normalized.clamp(-1.0, 1.0);
-        let steer = (self.steer_normalized * self.authority_at(speed)).clamp(-1.0, 1.0);
+        let shaped = if analog {
+            self.steer_normalized
+        } else {
+            self.steer_normalized.signum() * self.steer_normalized.abs().powf(feel::STEER_KEYBOARD_EXPONENT)
+        };
+        let steer = (shaped * self.authority_at(speed)).clamp(-1.0, 1.0);
         let brake = brake_in.clamp(0.0, 1.0);
         let throttle = if brake > 0.0 { 0.0 } else { throttle_in.clamp(0.0, 1.0) };
         Controls { throttle, brake, steer, handbrake }
+    }
+
+    /// Linear keyboard ramp for road-powertrain vehicles (`powertrain.is_some()`),
+    /// paired with the horizontal-speed curvature limit in [`Vehicle::pre_step_with_weather`].
+    pub(crate) fn update_road_rack(&mut self, steer_in: f64, throttle_in: f64, brake_in: f64, handbrake: bool, analog: bool, delta: f64) -> Controls {
+        use feel::*;
+        let dt = delta.clamp(0.0, MAX_DELTA_SECONDS);
+        let steer_input = steer_in.clamp(-1.0, 1.0);
+        let scale = (self.wheelbase / STEER_RACK_REFERENCE_WHEELBASE_M).powf(STEER_RACK_WHEELBASE_EXPONENT);
+        let (rise, release) = (ROAD_STEER_RISE_SECONDS * scale, ROAD_STEER_RELEASE_SECONDS * scale);
+        let analog = analog || (steer_input != 0.0 && steer_input.abs() < 0.999);
+        if analog {
+            self.steer_normalized = steer_input;
+        } else if steer_input != 0.0 {
+            let crossing = self.steer_normalized != 0.0 && steer_input.signum() != self.steer_normalized.signum();
+            let rate = if crossing {
+                1.0 / (COUNTERSTEER_CENTER_SECONDS * scale)
+            } else { 1.0 / rise };
+            let step = rate * dt;
+            self.steer_normalized = if self.steer_normalized < steer_input { steer_input.min(self.steer_normalized + step) } else { steer_input.max(self.steer_normalized - step) };
+        } else {
+            let step = dt / release;
+            self.steer_normalized = if self.steer_normalized > 0.0 { (self.steer_normalized - step).max(0.0) } else { (self.steer_normalized + step).min(0.0) };
+        }
+        self.steer_normalized = self.steer_normalized.clamp(-1.0, 1.0);
+        let brake = brake_in.clamp(0.0, 1.0);
+        let throttle = if brake > 0.0 { 0.0 } else { throttle_in.clamp(0.0, 1.0) };
+        Controls { throttle, brake, steer: self.steer_normalized, handbrake }
     }
 }
 
@@ -282,6 +358,25 @@ pub struct Vehicle {
 /// Wheel roles in catalogue order: front-left, front-right, rear-left, rear-right.
 pub const DRIVEN: [bool; 4] = [false, false, true, true];
 
+/// Corner rounding radius (metres) for vehicle chassis colliders so tapered
+/// bumper corners do not catch on empty square brick corners.
+pub(crate) const CHASSIS_BORDER_RADIUS_M: f64 = 0.16;
+
+/// Rounded cuboid whose outer half-extents equal `half` (`inner + border == half`).
+pub(crate) fn chassis_round_cuboid(half: DVec3) -> RoundCuboid {
+    let min_half = half.x.min(half.y).min(half.z).max(0.0);
+    let border = CHASSIS_BORDER_RADIUS_M.min(0.25 * min_half);
+    let inner = (half - DVec3::splat(border)).max(DVec3::ZERO);
+    RoundCuboid {
+        inner_shape: Cuboid::new(Vector::new(inner.x as f32, inner.y as f32, inner.z as f32)),
+        border_radius: border as f32,
+    }
+}
+
+pub(crate) fn chassis_collider_builder(half: DVec3) -> ColliderBuilder {
+    ColliderBuilder::new(SharedShape::new(chassis_round_cuboid(half)))
+}
+
 impl Vehicle {
     /// Spawn with the road datum (bottom of the wheels) at `datum`, nose along `yaw`
     /// (forward = (sin yaw, 0, cos yaw)).
@@ -292,11 +387,94 @@ impl Vehicle {
         Self::spawn_chassis(world, spec, pose, offset, half)
     }
 
+    /// Spawn with the chassis collider sized to measured road-datum mesh bounds
+    /// `(min, max)` (in scaled metres) so the physical hitbox matches the drawn body.
+    pub fn spawn_with_bounds(
+        world: &mut CollisionWorld,
+        mut spec: VehicleSpec,
+        datum: DVec3,
+        yaw: f64,
+        min: glam::Vec3,
+        max: glam::Vec3,
+    ) -> Self {
+        let mut lo = min.as_dvec3();
+        let hi = max.as_dvec3();
+        let valid = lo.is_finite()
+            && hi.is_finite()
+            && hi.x > lo.x
+            && hi.y > lo.y.max(0.0)
+            && hi.z > lo.z;
+        if !valid {
+            return Self::spawn(world, spec, datum, yaw);
+        }
+        if lo.y <= 0.0 {
+            lo.y = spec.sill_y.min(hi.y / 2.0);
+        }
+        let road_center = (lo + hi) / 2.0;
+        let half = (hi - lo) / 2.0;
+        let height = hi.y;
+        spec.width = half.x * 2.0;
+        spec.length = half.z * 2.0;
+        spec.sill_y = lo.y;
+        if spec.height > 0.0 {
+            spec.com_offset_y *= height / spec.height;
+        }
+        spec.height = height;
+        let pose = spec.ground_pose(world, datum, yaw);
+        let offset = road_center - DVec3::Y * (spec.height / 2.0);
+        Self::spawn_chassis(world, spec, pose, offset, half)
+    }
+
+    /// Resize an already-spawned vehicle's chassis collider to measured road-datum
+    /// mesh bounds `(min, max)` without disturbing its rigid body pose or suspension.
+    pub fn fit_chassis_bounds(
+        &mut self,
+        world: &mut CollisionWorld,
+        min: glam::Vec3,
+        max: glam::Vec3,
+    ) -> bool {
+        let mut lo = min.as_dvec3();
+        let hi = max.as_dvec3();
+        let valid = lo.is_finite()
+            && hi.is_finite()
+            && hi.x > lo.x
+            && hi.y > lo.y.max(0.0)
+            && hi.z > lo.z;
+        if !valid {
+            return false;
+        }
+        if lo.y <= 0.0 {
+            lo.y = self.spec.sill_y.min(hi.y / 2.0);
+        }
+        let road_center = (lo + hi) / 2.0;
+        let half = (hi - lo) / 2.0;
+        let offset = road_center - DVec3::Y * (self.spec.height / 2.0);
+        self.spec.width = half.x * 2.0;
+        self.spec.length = half.z * 2.0;
+        self.spec.sill_y = lo.y;
+        if let Some(collider) = world.physics.colliders.get_mut(self.collider) {
+            collider.set_shape(SharedShape::new(chassis_round_cuboid(half)));
+            collider.set_position_wrt_parent(Pose::translation(
+                offset.x as f32,
+                offset.y as f32,
+                offset.z as f32,
+            ));
+            true
+        } else {
+            false
+        }
+    }
+
     pub(crate) fn spawn_chassis(world: &mut CollisionWorld, spec: VehicleSpec, pose: (DVec3, DQuat), offset: DVec3, half: DVec3) -> Self {
         let (center, rot) = pose;
         let body = RigidBodyBuilder::dynamic()
             .pose(Pose::from_parts(Vector::new(center.x as f32, center.y as f32, center.z as f32), Rotation::from_array(rot.as_quat().to_array())))
             .ccd_enabled(true)
+            // Rapier's sleep detector tracks an unexposed `sleep_prev_pose` that
+            // `set_state` cannot restore on rebuilt network clients; with well-damped
+            // shocks a settled fleet chassis falls below the sleep drift threshold,
+            // causing `time_since_can_sleep` to diverge between server and client.
+            .can_sleep(spec.powertrain.is_none())
             .additional_mass_properties(MassProperties::new(
                 Vector::new(0.0, spec.com_offset_y as f32, spec.com_offset_z as f32),
                 spec.mass_kg as f32,
@@ -304,12 +482,12 @@ impl Vehicle {
             ))
             .build();
         let body = world.physics.insert_body(body);
-        let collider = ColliderBuilder::cuboid(half.x as f32, half.y as f32, half.z as f32)
+        let collider = chassis_collider_builder(half)
             .translation(Vector::from_array(offset.as_vec3().to_array()))
             .density(0.0)
             .friction(0.4)
             .restitution(0.05)
-            .collision_groups(InteractionGroups::new(layer::VEHICLE, layer::WORLD | layer::STREET | layer::VEHICLE | layer::CHARACTER | layer::BOAT | layer::PEDESTRIAN, InteractionTestMode::And))
+            .collision_groups(InteractionGroups::new(layer::VEHICLE, layer::WORLD | layer::STREET | layer::VEHICLE | layer::CHARACTER | layer::BOAT | layer::BOAT_HULL | layer::PEDESTRIAN, InteractionTestMode::And))
             .build();
         let collider = world.physics.insert_collider(collider, Some(body));
         // Mass properties are otherwise only computed on the next world step,
@@ -340,13 +518,19 @@ impl Vehicle {
             let mut axle_tuning = tuning;
             let mut rest = spec.suspension_free_length();
             if spec.powertrain.is_some() {
+                let is_front = z == spec.front_axle_z;
                 let curb_fraction = spec.curb_mass_kg / spec.mass_kg;
-                let share = if z == spec.front_axle_z { spec.curb_front_share } else { 1.0 - spec.curb_front_share };
+                let share = if is_front { spec.curb_front_share } else { 1.0 - spec.curb_front_share };
                 let per_wheel = 0.5 * share;
                 let stiffness = spec.suspension_stiffness * per_wheel * 4.0;
                 axle_tuning.suspension_stiffness = (stiffness * curb_fraction) as f32;
                 axle_tuning.suspension_compression *= (curb_fraction * per_wheel * 4.0) as f32;
                 axle_tuning.suspension_damping *= (curb_fraction * per_wheel * 4.0) as f32;
+                let loaded_front_share = ((spec.com_offset_z - spec.rear_axle_z) / spec.wheelbase).clamp(0.1, 0.9);
+                let loaded_share = if is_front { loaded_front_share } else { 1.0 - loaded_front_share };
+                let curb_wheel_load = per_wheel * spec.curb_mass_kg * tuning::GRAVITY_MPS2;
+                let loaded_wheel_load = 0.5 * loaded_share * spec.mass_kg * tuning::GRAVITY_MPS2;
+                axle_tuning.max_suspension_force = (4.5 * curb_wheel_load).max(3.2 * loaded_wheel_load) as f32;
                 rest = spec.design_gap() + tuning::GRAVITY_MPS2 * per_wheel / stiffness;
             }
             controller.add_wheel(Vector::new(x as f32, y, z as f32), Vector::new(0.0, -1.0, 0.0), Vector::new(-1.0, 0.0, 0.0), rest as f32, spec.wheel_radius as f32, &axle_tuning);
@@ -401,6 +585,51 @@ impl Vehicle {
         self.transmission.reverse_selected
     }
 
+    /// A held keyboard key commands travel in one direction. Brake while
+    /// switching range or when gravity has rolled the car the other way.
+    pub(crate) fn keyboard_pedals(&mut self, world: &CollisionWorld, reverse: bool) -> (f64, f64) {
+        if self.reverse_selected() != reverse {
+            self.toggle_drive_direction(world);
+        }
+        let direction = if reverse { -1.0 } else { 1.0 };
+        if self.reverse_selected() != reverse
+            || direction * self.forward_speed(world) < -feel::MAX_RANGE_SHIFT_SPEED_MPS
+        {
+            (0.0, 1.0)
+        } else {
+            (1.0, 0.0)
+        }
+    }
+
+    pub fn is_flooded(&self) -> bool {
+        self.flood_ticks > 0
+    }
+
+    /// Relocate the vehicle upright onto a verified clear road or ground datum,
+    /// zeroing velocity, steering, transmission state and water flooding.
+    pub fn recover_to(&mut self, world: &mut CollisionWorld, datum: DVec3, yaw: f64) {
+        let (center, rot) = self.spec.ground_pose_excluding(world, datum, yaw, Some(self.body));
+        let b = &mut world.physics.bodies[self.body];
+        if !b.is_enabled() {
+            b.set_enabled(true);
+        }
+        b.set_position(
+            Pose::from_parts(
+                Vector::new(center.x as f32, center.y as f32, center.z as f32),
+                Rotation::from_array(rot.as_quat().to_array()),
+            ),
+            true,
+        );
+        b.set_linvel(Vector::ZERO, true);
+        b.set_angvel(Vector::ZERO, true);
+        b.wake_up(true);
+        self.flood_ticks = 0;
+        self.transmission = Transmission::default();
+        self.shaper = DriveShaper::new(self.spec.wheelbase);
+        self.controls = Controls::default();
+        world.physics.detect_collisions(&(), &());
+    }
+
     /// Submit this step's controls and run the wheel solve (before the world step),
     /// using dry calm road conditions.
     pub fn pre_step(&mut self, world: &mut CollisionWorld, steer_in: f64, throttle_in: f64, brake_in: f64, handbrake: bool, analog: bool) {
@@ -424,14 +653,27 @@ impl Vehicle {
         if !world.physics.bodies[self.body].is_enabled() { world.physics.bodies[self.body].set_enabled(true); }
         let speed = self.forward_speed(world);
         let dt = tuning::FIXED_STEP_S;
-        let mut c = self.shaper.update(steer_in, throttle_in, brake_in, handbrake, analog, speed, dt);
+        let mut c = if self.spec.powertrain.is_some() {
+            self.shaper.update_road_rack(steer_in, throttle_in, brake_in, handbrake, analog, dt)
+        } else {
+            self.shaper.update(steer_in, throttle_in, brake_in, handbrake, analog, speed, dt)
+        };
         if self.transmission.reverse_selected {
             c.throttle = -c.throttle;
         }
-        if analog && self.spec.powertrain.is_some() {
-            // A steering-axis command requests an actual rack angle. Keyboard
-            // steering retains the ramp and high-speed assistance.
-            c.steer = self.shaper.steer_normalized;
+        if self.spec.powertrain.is_some() && !analog && c.steer != 0.0 {
+            // Limit the rack angle using a = v² tan(angle) / wheelbase.
+            // Use horizontal speed so a slide cannot restore full lock.
+            use feel::*;
+            const CITY_SPEED_SQ: f64 = KEYBOARD_CITY_SPEED_MPS * KEYBOARD_CITY_SPEED_MPS;
+            const HIGHWAY_SPEED_SQ: f64 = KEYBOARD_HIGHWAY_SPEED_MPS * KEYBOARD_HIGHWAY_SPEED_MPS;
+            let v = world.physics.bodies[self.body].linvel();
+            let speed_sq = f64::from(v.x).powi(2) + f64::from(v.z).powi(2);
+            let blend = ((speed_sq - CITY_SPEED_SQ) / (HIGHWAY_SPEED_SQ - CITY_SPEED_SQ)).clamp(0.0, 1.0);
+            let lateral = KEYBOARD_CITY_LATERAL_ACCEL_MPS2
+                + (KEYBOARD_HIGHWAY_LATERAL_ACCEL_MPS2 - KEYBOARD_CITY_LATERAL_ACCEL_MPS2) * blend;
+            let rack_limit = (lateral * self.spec.wheelbase).atan2(speed_sq);
+            c.steer *= (rack_limit / self.spec.max_steer_rad).min(1.0);
         }
         self.controls = c;
         if self.spec.powertrain.is_some() {

@@ -54,7 +54,7 @@ pub struct CloudNoise {
 }
 
 /// High-definition noise volumes for `--volumetric-clouds`, baked lazily on first use:
-/// * `detail` (128^3 RGBA8, 5 mips): 3D curl-advected cauliflower florets, micro-billows, fibrous wisps, turbulence
+/// * `detail` (64^3 RGBA8, 4 mips): 3D curl-advected cauliflower florets, micro-billows, fibrous wisps, turbulence
 /// * `weather` (512^2 RGBA8, 5 mips): multi-scale synoptic coverage, convective development, moisture, cirrus silk
 pub struct VolCloudNoise {
     pub detail: wgpu::Texture,
@@ -80,8 +80,10 @@ pub struct CloudGpu {
     baked: AtomicBool,
     vol_baked: AtomicBool,
     shadow_pipe: wgpu::ComputePipeline,
+    shadow_full_pipe: wgpu::ComputePipeline,
     shadow_bg: wgpu::BindGroup,
     refl_pipe: wgpu::ComputePipeline,
+    refl_full_pipe: wgpu::ComputePipeline,
     refl_bg: wgpu::BindGroup,
     refl_down_pipe: wgpu::ComputePipeline,
     refl_down_bgs: Vec<(wgpu::BindGroup, u32)>,
@@ -271,7 +273,9 @@ impl CloudGpu {
             label: Some("clouds-shadow-bgl"),
             entries: &[entry(0, ubuf), entry(1, ubuf), entry(3, t2), entry(5, samp), entry(12, samp), entry(14, t2), entry(15, t3(true)), entry(17, t2), entry(21, st2(wgpu::TextureFormat::Rgba16Float)), entry(23, t3(true)), entry(24, t2)],
         });
-        let shadow_pipe = compute("clouds-shadow", &layout("clouds-shadow-layout", &shadow_bgl), inp.module, "cl_shadow_main");
+        let shadow_layout = layout("clouds-shadow-layout", &shadow_bgl);
+        let shadow_pipe = compute("clouds-shadow", &shadow_layout, inp.module, "cl_shadow_main");
+        let shadow_full_pipe = compute("clouds-shadow-full", &shadow_layout, inp.module, "cl_shadow_full_main");
         let base_view = noise.base.create_view(&Default::default());
         let curl_view = noise.curl.create_view(&Default::default());
         let vol_detail_view = vol_noise.detail.create_view(&Default::default());
@@ -312,7 +316,9 @@ impl CloudGpu {
                 entry(25, st2(wgpu::TextureFormat::Rgba16Float)),
             ],
         });
-        let refl_pipe = compute("clouds-refl", &layout("clouds-refl-layout", &refl_bgl), inp.module, "cl_refl_main");
+        let refl_layout = layout("clouds-refl-layout", &refl_bgl);
+        let refl_pipe = compute("clouds-refl", &refl_layout, inp.module, "cl_refl_main");
+        let refl_full_pipe = compute("clouds-refl-full", &refl_layout, inp.module, "cl_refl_full_main");
         let refl_mip0 = refl_mip(0);
         let refl_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("clouds-refl-bg"),
@@ -377,8 +383,10 @@ impl CloudGpu {
             baked: AtomicBool::new(false),
             vol_baked: AtomicBool::new(false),
             shadow_pipe,
+            shadow_full_pipe,
             shadow_bg,
             refl_pipe,
+            refl_full_pipe,
             refl_bg,
             refl_down_pipe,
             refl_down_bgs,
@@ -415,7 +423,8 @@ impl CloudGpu {
 
     /// Before the city pass: the one-time noise bake, then this frame's cloud-shadow map.
     /// `ts`: the bench's query set and this pass's first slot (sky.rs `Q_CLOUD_SHADOW`).
-    pub(crate) fn encode(&self, enc: &mut wgpu::CommandEncoder, ts: Option<(&wgpu::QuerySet, u32)>, vol_clouds: bool) {
+    /// `full_refresh`: fill all 2x2 texels immediately (sun direction moved past threshold).
+    pub(crate) fn encode(&self, enc: &mut wgpu::CommandEncoder, ts: Option<(&wgpu::QuerySet, u32)>, vol_clouds: bool, full_refresh: bool) {
         let tw = ts.map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b), end_of_pass_write_index: Some(b + 1) });
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("clouds-shadow"), timestamp_writes: tw });
         if !self.baked.swap(true, Ordering::Relaxed) {
@@ -424,23 +433,23 @@ impl CloudGpu {
         if vol_clouds && !self.vol_baked.swap(true, Ordering::Relaxed) {
             self.vol_noise.encode(&mut pass);
         }
-        // Dispatches at half-res (SHADOW_RES / 2): fills all 2x2 texels on cuts, wrap-seam
-        // bands, and the ClSky LUT row, and refreshes 1/4 texels per steady frame (full 32 km
-        // world-anchored shadow map refresh every 4 frames).
+        // Dispatches at half-res (SHADOW_RES / 2): fills all 2x2 texels on cuts, sun moves,
+        // wrap-seam bands, and the ClSky LUT row, and refreshes 1/4 texels per steady frame
+        // (full 32 km world-anchored shadow map refresh every 4 frames).
         let half = SHADOW_RES / 2;
-        pass.set_pipeline(&self.shadow_pipe);
+        pass.set_pipeline(if full_refresh { &self.shadow_full_pipe } else { &self.shadow_pipe });
         pass.set_bind_group(0, &self.shadow_bg, &[]);
         pass.dispatch_workgroups(half.div_ceil(8), half.div_ceil(8), 1);
     }
 
     /// Hemispherical off-screen cloud reflection dome (`--volumetric-clouds`, run inside
     /// the volume compute pass after `sky-atmosphere` has updated the atmosphere LUTs).
-    /// Dispatches quarter-res `REFL_RES / 4` (32x32 = 1,024 threads): fills 4x4 blocks on cut frames,
-    /// refines in 4x4 Bayer order (effective 64^2 in 4 frames, full 128^2 in 16 frames), then builds
-    /// its 4 box-filtered mip levels (64 -> 32 -> 16 -> 8) for glossy-to-rough building reflections.
-    pub(crate) fn encode_refl(&self, pass: &mut wgpu::ComputePass) {
+    /// Dispatches quarter-res `REFL_RES / 4` (32x32 = 1,024 threads): fills 4x4 blocks on cut
+    /// or sun-move frames (`full_refresh`), refines in 4x4 Bayer order (effective 64^2 in 4 frames,
+    /// full 128^2 in 16 frames), then builds its 4 box-filtered mip levels (64 -> 32 -> 16 -> 8).
+    pub(crate) fn encode_refl(&self, pass: &mut wgpu::ComputePass, full_refresh: bool) {
         let q = REFL_RES / 4;
-        pass.set_pipeline(&self.refl_pipe);
+        pass.set_pipeline(if full_refresh { &self.refl_full_pipe } else { &self.refl_pipe });
         pass.set_bind_group(0, &self.refl_bg, &[]);
         pass.dispatch_workgroups(q.div_ceil(8), q.div_ceil(8), 1);
         pass.set_pipeline(&self.refl_down_pipe);

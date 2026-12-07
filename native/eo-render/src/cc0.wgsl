@@ -36,6 +36,7 @@ const CC0_EXTRA_FAR: f32 = 140.0;
 // sheet's knotted-pine / plaster cells then stand down), and the street's
 // footway gradient of its across-the-walk coordinate (scoring joints).
 var<private> cc0_wall_hit: bool;
+var<private> cc0_world_decal_done: bool;
 var<private> cc0_daux: vec2<f32>;
 var<private> cc0_drx: vec3<f32>;
 var<private> cc0_dry: vec3<f32>;
@@ -182,8 +183,9 @@ fn cc0_frame_normal(fr: FaFrame, tn: vec2<f32>, strength: f32) -> vec3<f32> {
 // material has none (it then draws as before). `vertex_colour`: the material's
 // colour is the vertex colour (open spaces), not the kit bake.
 fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, vcol: vec3<f32>, object: u32, vertex_colour: bool) -> bool {
+    let lm_surf = vertex_colour && ((m.flags & LM_F_LANDMARK) != 0u || lm_kind(m.flags) != 0u);
     // The switch first: until the sets are resident the table is a 16-byte placeholder.
-    if (!cc0_on(select(CC0_RUN_WALLS, CC0_RUN_GROUND, vertex_colour))) {
+    if (!cc0_on(select(CC0_RUN_WALLS, CC0_RUN_GROUND, vertex_colour && !lm_surf))) {
         return false;
     }
     let ob = objects[object];
@@ -265,6 +267,10 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     if (e0.x < 0.0) {
         return false;
     }
+    // Never overlay opaque masonry/metal scans onto procedurally glazed landmark pixels.
+    if (lm_surf && lm_glaze > 0.05) {
+        return false;
+    }
     let e1 = cc0_mats[mi * 4u + 1u];
     let e2 = cc0_mats[mi * 4u + 2u];
     let e3 = cc0_mats[mi * 4u + 3u];
@@ -338,8 +344,11 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         // (`--street-pbr`, street_pbr.wgsl) the paving at its material's albedo, at every distance
         (*s).albedo = (*s).albedo * sp_pave_cal(layer);
     }
+    let lm_long = (m.flags & LM_F_LANDMARK) != 0u || lm_kind(m.flags) == 1u;
     if (vertex_colour) {
-        vfade = 1.0 - smoothstep(150.0, 220.0, dist);
+        let f_near = select(150.0, 450.0, lm_long);
+        let f_far = select(220.0, 750.0, lm_long);
+        vfade = 1.0 - smoothstep(f_near, f_far, dist);
         if (vfade <= 0.0) {
             return false;
         }
@@ -487,6 +496,43 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
             alb = alb * (1.0 - 0.24 * damp_s - 0.26 * tight_s);
             micro_ao = micro_ao * (1.0 - 0.48 * contact_s) * (1.0 - 0.34 * tight_s);
             micro_rough = micro_rough * (1.0 - 0.12 * damp_s);
+        } else if (CC0_GARAGE_PATINA && mode == CC0_MODE_PAINTED && (layer == CC0_L_CONCRETE_WALL_008 || (look.lx[17].w > 0.0 && layer != CC0_L_DIRTY_CONCRETE))) {
+            // (`--garage-patina`) Interior cast-in-place painted concrete (garage columns, beams)
+            // and painted CMU elevator lobby walls: no exterior precast cladding V-grooves; subtle
+            // mineral mottle, matte latex roller patina & chalky wear on colour-coded bands, clean
+            // subtle floor-contact crease (no smeared black splash), car-bumper scuffs, and genuine
+            // top-down soffit-to-wall / beam-to-slab corner crevice shadow shading.
+            let m0 = st_noise(vec2<f32>(wall_u, wall_v) / 1.6 + seed * 1.9);
+            let m1 = st_noise(vec2<f32>(wall_u, wall_v) / 0.42 + seed * 5.3);
+            let m2 = st_noise(vec2<f32>(wall_u, wall_v) * 6.5 + seed * 11.1);
+            alb = alb * (0.94 + 0.08 * m0 + 0.05 * (m1 - 0.5));
+            let rel_y = max(world.y - kit_base_y, 0.0);
+            let h_deck = fract((rel_y + 0.02) / CC0_GARAGE_DECK_H) * CC0_GARAGE_DECK_H;
+            let base_grime = 1.0 - smoothstep(0.0, 0.24, h_deck);
+            let base_tight = 1.0 - smoothstep(0.0, 0.08, h_deck);
+            let top_grad = smoothstep(1.35, CC0_GARAGE_DECK_H - 0.28, h_deck);
+            let top_cove = smoothstep(CC0_GARAGE_DECK_H - 0.62, CC0_GARAGE_DECK_H - 0.26, h_deck);
+            let scuff_band = smoothstep(0.38, 0.54, h_deck) * (1.0 - smoothstep(0.95, 1.25, h_deck));
+            let scuff_n = smoothstep(0.58, 0.86, st_noise(vec2<f32>(wall_u * 2.4, wall_v * 4.1) + seed * 8.7));
+            let scuff = scuff_band * scuff_n;
+            // Colour-coded painted bands (level paint on columns/lobby walls): subtle matte roller
+            // stipple, chalky concrete pore bleed-through, and door-height rub wear.
+            let c_max = max(alb.r, max(alb.g, alb.b));
+            let c_min = min(alb.r, min(alb.g, alb.b));
+            let paint_band = smoothstep(0.10, 0.28, (c_max - c_min) / max(c_max, 1e-4));
+            if (paint_band > 0.01) {
+                let pore = (1.0 - smoothstep(lx.z - 0.28, lx.z + 0.05, t.h)) * (1.0 - smoothstep(0.012, 0.06, fw));
+                let chalk = (0.08 + 0.08 * m0 + 0.14 * pore + 0.22 * scuff) * paint_band;
+                let concrete_under = vec3<f32>(0.36, 0.35, 0.33);
+                alb = mix(alb, concrete_under, clamp(chalk, 0.0, 0.42));
+                alb = alb * (1.0 + (m2 - 0.5) * 0.05 * paint_band * (1.0 - smoothstep(0.01, 0.05, fw)));
+                micro_rough = clamp(micro_rough * (0.98 + 0.12 * m1 + 0.10 * scuff), 0.82, 1.15);
+            } else {
+                alb = mix(alb, vec3<f32>(0.34, 0.33, 0.31), scuff * 0.22);
+                micro_rough = clamp(micro_rough * (1.04 + 0.08 * scuff), 0.84, 1.15);
+            }
+            alb = alb * (1.0 - 0.09 * base_grime - 0.12 * base_tight - 0.14 * top_grad - 0.18 * top_cove);
+            micro_ao = micro_ao * (1.0 - 0.14 * base_grime) * (1.0 - 0.18 * base_tight) * (1.0 - 0.18 * top_grad) * (1.0 - 0.34 * top_cove);
         } else if (layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_WOOD_TEXTURED_CONCRETE) {
             // Architectural precast panel V-grooves (1.8 m x 3.2 m modules) + subtle per-panel pour variation.
             let pu = wall_u / 1.8;
@@ -601,7 +647,8 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     // rolled torch-down bitumen cap-sheet seams (1.05 m near + 3.4 m architectural panel joints mid-range),
     // tar-mastic repair patches, gravel/ballast drift, drainage ponding soot, rubber service walkways,
     // and bold inward parapet flashing & shadow-gutter AO — reads cleanly from 20 m to 350 m.
-    let roof_deck_cap = SF_AAA_DETAIL && n.y > 0.85 && world.y > ob.max.y - 1.8
+    let garage_painted = CC0_GARAGE_PATINA && kind == 5u && layer == CC0_L_CONCRETE_WALL_008 && mode == CC0_MODE_PAINTED;
+    let roof_deck_cap = SF_AAA_DETAIL && !garage_painted && n.y > 0.85 && world.y > ob.max.y - 1.8
 // sf:STUCCO_WEAR-
         && (layer == CC0_L_WHITE_STUCCO || layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_WOOD_TEXTURED_CONCRETE);
 // sf:end
@@ -668,17 +715,70 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         alb = alb * (1.0 - 0.24 * flash - 0.20 * gutter);
         micro_ao = micro_ao * (1.0 - 0.42 * gutter);
     }
+    // (`--garage-patina`) Garage painted-concrete soffits (plywood-formwork panel tone & mineral damp
+    // mottling) and floor markings (traffic-scuffed, lightly weathered yellow/white paint).
+    if (!vertex_colour && garage_painted) {
+        let fw = max(length(dpx), length(dpy));
+        if (n.y < -0.65) {
+            let pcell = floor(world.xz / vec2<f32>(1.22, 2.44));
+            let pfuv = fract(world.xz / vec2<f32>(1.22, 2.44));
+            let pvar = (st_hash(pcell + vec2<f32>(seed * 3.7, 7.1)) - 0.5) * 0.07;
+            let keep_s = 1.0 - smoothstep(0.03, 0.16, fw);
+            let du = min(pfuv.x, 1.0 - pfuv.x) * 1.22;
+            let dv = min(pfuv.y, 1.0 - pfuv.y) * 2.44;
+            let fseam = max(1.0 - smoothstep(0.004, 0.015, du), 1.0 - smoothstep(0.004, 0.015, dv)) * keep_s;
+            let damp0 = st_noise(world.xz / 5.2 + seed * 4.1);
+            let damp1 = st_noise(world.xz / 1.5 + seed * 9.3);
+            let stain = smoothstep(0.54, 0.86, damp0 * 0.65 + damp1 * 0.35);
+            alb = alb * (1.0 + pvar - 0.07 * fseam) * mix(vec3<f32>(1.0), vec3<f32>(0.88, 0.86, 0.82), stain * 0.55);
+            micro_ao = micro_ao * (1.0 - 0.08 * fseam);
+            micro_rough = max(micro_rough, 1.02);
+        } else if (n.y > 0.65) {
+            let wear_lo = st_noise(world.xz / 2.2 + seed * 3.1);
+            let wear_hi = st_noise(world.xz / 0.28 + seed * 11.7);
+            let chip = smoothstep(0.56, 0.86, wear_lo * 0.55 + wear_hi * 0.45);
+            let grime = smoothstep(0.45, 0.85, st_noise(world.xz / 4.5 + seed * 6.3));
+            alb = mix(alb, vec3<f32>(0.36, 0.35, 0.33), chip * 0.32) * (1.0 - 0.14 * grime);
+            micro_rough = max(micro_rough, 0.96);
+        }
+    }
+    // (`--garage-floor`, `--no-garage-floor` off) a garage deck's floor (`deck-concrete`: the only
+    // kit finish on the dirty concrete scan, cc0.rs): the slab's cure and trowel mottle, plus
+    // (`--garage-floor-decals`) directional aisle tyre tracks and centered stall oil drips from
+    // the garage stall layout (or, when `--no-garage-floor-decals`, the earlier cell-grid oil pools).
+    if (!vertex_colour && kind == 5u && n.y > 0.65 && layer == CC0_L_DIRTY_CONCRETE) {
+        let fw = max(length(dpx), length(dpy));
+        let near = 1.0 - smoothstep(0.3, 1.6, fw);
+        let mott = st_noise(world.xz / 6.3 + seed * 2.3) * 0.6 + st_noise(world.xz / 1.7 + seed * 7.1) * 0.4;
+        alb = alb * (0.95 + 0.10 * mott);
+        if (CC0_GARAGE_FLOOR_DECALS) {
+            cc0_garage_floor_decals(world, dpx, dpy, &alb, &micro_rough, near);
+        } else {
+            let cell = floor(world.xz / 2.6);
+            let h1 = st_hash(cell + vec2<f32>(seed * 5.7, 3.1));
+            let c = (cell + vec2<f32>(0.25, 0.25) + 0.5 * vec2<f32>(st_hash(cell + 11.3), st_hash(cell + 23.9))) * 2.6;
+            let rad = 0.3 + 0.6 * st_hash(cell + 41.7);
+            let d = (world.xz - c) / rad;
+            let edge = (st_noise((world.xz - c) * 2.7 + h1 * 19.0) - 0.5) * 0.7;
+            let pool = (1.0 - smoothstep(0.15, 1.0, length(d * vec2<f32>(1.0, 1.4)) + edge)) * step(0.6, h1);
+            alb = alb * (1.0 - 0.42 * pool);
+            micro_rough = mix(micro_rough, 0.45, pool * 0.6 * near);
+        }
+    }
     if (vertex_colour) {
         (*s).albedo = mix((*s).albedo, alb, vfade);
-        (*s).rough = clamp((*s).rough * mix(1.0, t.rough / max(lx.x, 0.05), 0.7 * vfade), 0.04, 1.0);
+        let r_ratio = t.rough / max(lx.x, 0.05);
+        let r_mod = select(r_ratio, clamp(r_ratio, 0.65, 1.35), lm_surf);
+        (*s).rough = clamp((*s).rough * mix(1.0, r_mod, 0.7 * vfade), 0.04, 1.0);
     } else {
         (*s).albedo = alb * m.base.rgb * vcol;
         var out_rough = clamp(m.params.x * mix(1.0, micro_rough, 0.85), 0.04, 1.0);
         // Guard dry building flat roofs against mirror-like specular/SSR pool artifacts
         // (both non-metal roofs and weathered metal roof decks stay above `SKY_CINE_SSR_ROUGH.y = 0.50`,
-        // excluding playable-house interior floors/counters).
+        // excluding playable-house interior floors/counters; worn garage deck tracks & oil stay >= 0.56).
         if ((kind == 5u || (kind == 4u && (*s).env <= 0 && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u))) && n.y > 0.65) {
-            out_rough = max(out_rough, select(0.78, 0.62, m.params.y >= 0.25));
+            let rough_floor = select(0.78, 0.42, layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS);
+            out_rough = max(out_rough, select(rough_floor, 0.62, m.params.y >= 0.25));
         }
         if (kit_skirt) {
             out_rough = max(out_rough, 0.76);
@@ -692,8 +792,23 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         (*s).rough = out_rough;
         (*s).metal = out_metal;
     }
-    (*s).ao = mix((*s).ao, clamp(micro_ao, 0.16, 1.0), vfade);
-    (*s).n = cc0_frame_normal(fr, micro_tn, n_str * vfade);
+    if (lm_surf) {
+        // Preserve procedural bridge/landmark self-shadowing, under-deck sky occlusion,
+        // rivets, plate seams, and board-formed joints from `lm_surface` while layering
+        // 4K scanned micro-AO and micro-normal relief on top.
+        (*s).ao = (*s).ao * mix(1.0, clamp(micro_ao, 0.25, 1.0), vfade);
+        let sn = normalize((*s).n);
+        let t_raw = fr.t - sn * dot(fr.t, sn);
+        let t_len2 = dot(t_raw, t_raw);
+        let st = select(fa_frame(sn).t, t_raw * inverseSqrt(t_len2), t_len2 > 1e-8);
+        let sb = normalize(cross(sn, st));
+        let sb_aligned = select(-sb, sb, dot(sb, fr.b) >= 0.0);
+        let sfr = FaFrame(st, sb_aligned, sn);
+        (*s).n = cc0_frame_normal(sfr, micro_tn, n_str * vfade);
+    } else {
+        (*s).ao = mix((*s).ao, clamp(micro_ao, 0.16, 1.0), vfade);
+        (*s).n = cc0_frame_normal(fr, micro_tn, n_str * vfade);
+    }
     if (SF_AAA_DETAIL && vertex_colour && (kind == 9u || kind == 10u) && n.y > 0.85 && mode != CC0_MODE_PLAZA && mode != CC0_MODE_SAND
         && (layer == CC0_L_WOOD_TEXTURED_CONCRETE || layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_DIRTY_CONCRETE || layer == CC0_L_CONCRETE_FLOOR_WORN_001)) {
         cc0_promenade_scoring(s, world, n, dpx, dpy);
@@ -941,7 +1056,9 @@ fn cc0_cliff_scan(world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>
 
 // Apply multi-scale hillside micro-relief and steep-cliff Franciscan rock strata/scans
 // (`--ground-cover`), eliminating smooth mid-range blobs and planar-XZ cliff smearing.
-fn cc0_ground_relief(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, dist: f32, base_alb: vec3<f32>) {
+// Mown park lawns (`is_lawn`) skip the 3.4 m hillside billows so flat/sloping turf
+// carries crisp fibrous blade/tuft relief from `cc0_grass_cascade` instead of wavy lumps.
+fn cc0_ground_relief(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, dist: f32, base_alb: vec3<f32>, is_lawn: bool) {
     let fw = max(length(dpx), length(dpy));
     let far_m = 1.0 - smoothstep(700.0, 1400.0, dist);
     if (far_m <= 0.0) {
@@ -953,7 +1070,7 @@ fn cc0_ground_relief(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, 
     let rock_w = smoothstep(0.76, 0.44, n.y);
 
     // 1. Mid- and fine-scale hillside grain and subtle matte surface-gradient normal relief.
-    if (rock_w < 0.99 && k5 > 0.0) {
+    if (!is_lawn && rock_w < 0.99 && k5 > 0.0) {
         let eps = clamp(fw * 1.25, 0.25, 2.0);
         let h0 = cc0_hill_h(world.xz, k5, k15, k04);
         let hx = cc0_hill_h(world.xz + vec2<f32>(eps, 0.0), k5, k15, k04);
@@ -961,16 +1078,16 @@ fn cc0_ground_relief(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, 
         let gx_h = (hx - h0) / eps;
         let gz_h = (hz - h0) / eps;
         let grain_w = (1.0 - rock_w) * far_m;
-        let mid_boost = mix(0.55, 1.0, smoothstep(60.0, 160.0, dist));
+        let mid_boost = mix(0.45, 0.85, smoothstep(80.0, 220.0, dist));
         let macro_v = st_noise(world.xz / 13.0 + vec2<f32>(4.2, 9.7)) - 0.5;
-        let alb_mod = (1.0 + (h0 - 0.5) * 0.40 * mid_boost * grain_w) * (1.0 + macro_v * 0.14 * grain_w);
-        (*s).albedo = (*s).albedo * clamp(alb_mod, 0.74, 1.26);
-        (*s).ao = clamp((*s).ao * mix(1.0, 0.88 + 0.22 * h0, grain_w * 0.8), 0.40, 1.0);
+        let alb_mod = (1.0 + (h0 - 0.5) * 0.28 * mid_boost * grain_w) * (1.0 + macro_v * 0.12 * grain_w);
+        (*s).albedo = (*s).albedo * clamp(alb_mod, 0.80, 1.20);
+        (*s).ao = clamp((*s).ao * mix(1.0, 0.90 + 0.18 * h0, grain_w * 0.7), 0.42, 1.0);
         (*s).rough = clamp(max((*s).rough, 0.91 - 0.05 * h0), 0.86, 0.98);
         let vx = vec3<f32>(1.0, 0.0, 0.0) - n * n.x;
         let ta = select(normalize(cross(vec3<f32>(0.0, 1.0, 0.0), n)), normalize(vx), dot(vx, vx) > 1e-4);
         let tb = normalize(cross(n, ta));
-        let bump = 0.85 * grain_w * mid_boost;
+        let bump = 0.50 * grain_w * mid_boost;
         (*s).n = normalize((*s).n + (-ta * gx_h + tb * gz_h) * bump);
     }
 
@@ -1041,6 +1158,112 @@ fn cc0_ground_relief(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, 
 }
 // sf:end
 
+fn cc0_is_grass(l: i32) -> bool {
+    return l == CC0_L_GRASS004 || l == CC0_L_LEAFY_GRASS || l == CC0_L_WITHERED_GRASS;
+}
+
+fn cc0_rot(q: vec2<f32>, a: f32) -> vec2<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec2<f32>(q.x * c - q.y * s, q.x * s + q.y * c);
+}
+
+// One octave of a scanned grass texture at scale factor `sc` (>= 1) and rotation `ang`.
+// Coarse octaves (`sc > 1.5`) carry a gentle low-frequency UV warp so open parks and
+// hills never exhibit a periodic tile grid.
+fn cc0_grass_oct(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, sc: f32, ang: f32, off: vec2<f32>) -> Cc0Tap {
+    let inv = cc0_linv(l) / sc;
+    var p = world.xz;
+    if (sc > 1.5) {
+        let ws = sc * 3.8;
+        let wp = vec2<f32>(
+            st_noise(p / ws + vec2<f32>(1.7, 5.3) + off * 7.0),
+            st_noise(p / ws + vec2<f32>(8.3, 2.9) + off * 11.0),
+        ) - 0.5;
+        p = p + wp * (sc * 0.24);
+    }
+    let uv = cc0_rot(p * inv, ang) + off;
+    let gx = cc0_rot(dpx.xz * inv, ang);
+    let gy = cc0_rot(dpy.xz * inv, ang);
+    var q: Cc0Tap;
+    let raw = textureSampleGrad(cc0_albedo, cc0_samp, uv, l, gx, gy);
+    let lm = cc0_lmean(l);
+    q.alb = vec4<f32>(raw.rgb / max(lm.rgb, vec3<f32>(1e-3)), raw.a);
+    let nr = textureSampleGrad(cc0_normal, cc0_samp, uv, l, gx, gy).xy * 2.0 - 1.0;
+    let c = cos(ang);
+    let s = sin(ang);
+    // Rotate normal from the turned UV frame back into cc0_ground_apply's (+x, -z) tangent frame.
+    q.n = vec2<f32>(nr.x * c - nr.y * s, nr.x * s + nr.y * c);
+    q.h = clamp(dot(q.alb.rgb, CC0_LUMA) * 0.5, 0.0, 1.0);
+    q.rough = 1.0;
+    q.ao = 1.0;
+    q.metal = 0.0;
+    return q;
+}
+
+// Multi-scale cascaded grass scan: keeps scanned turf and wild-grass detail crisp from
+// 1 m out to 350 m by advancing continuously through rotated 3x octaves as the pixel's
+// anisotropic UV footprint outgrows the 1.6-2 m base scan, with variance-preserving
+// blending (Heitz & Neyret 2018), close-range anti-tiling, and blade-crevice micro-AO.
+fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, off: f32) -> Cc0Tap {
+    let inv = cc0_linv(l);
+    let gx0 = dpx.xz * inv;
+    let gy0 = dpy.xz * inv;
+    let major_uv = max(length(gx0), length(gy0));
+    let minor_uv = min(length(gx0), length(gy0));
+    // Effective anisotropic mip footprint (sampler clamps at 16x; conservative 8x guard).
+    let eff_uv = max(minor_uv, major_uv * 0.125);
+    // Step to the next 3x octave once eff_uv passes 0.0075 (~9.5 m on 1.6 m Grass004),
+    // holding the active scan around mip 2.8..4.0 so blade fiber stays crisp across slopes.
+    let log3 = 1.5849625;
+    let raw_band = max(0.0, log2(max(eff_uv / 0.0075, 1.0)) / log3);
+    let band = min(raw_band, 2.999);
+    let k = floor(band);
+    let f = fract(band);
+    let sc_a = pow(3.0, k);
+    let sc_b = sc_a * 3.0;
+    let ang_a = k * 1.17 + off * 2.1;
+    let ang_b = (k + 1.0) * 1.17 + off * 2.1;
+    let off_a = vec2<f32>(k * 0.37 + off, k * 0.71 + off * 0.53);
+    let off_b = vec2<f32>((k + 1.0) * 0.37 + off, (k + 1.0) * 0.71 + off * 0.53);
+
+    var ta = cc0_grass_oct(world, dpx, dpy, l, sc_a, ang_a, off_a);
+    // Close range (0-10 m, octave 0): break the 1.6 m base repeat with a second rotated
+    // phase at near-1x scale, fading cleanly to 0 as octave 1 blends in.
+    if (k < 0.5 && f < 0.35 && cc0_on(CC0_RUN_TILING)) {
+        let t_anti = cc0_grass_oct(world, dpx, dpy, l, 1.08, ang_a + 0.62, off_a + vec2<f32>(0.37, 0.71));
+        let aw = clamp((st_noise(world.xz / 7.3 + off * 13.0) - 0.5) * 3.0 + (t_anti.h - ta.h) * 1.6 + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.35, f));
+        let anorm = inverseSqrt(max((1.0 - aw) * (1.0 - aw) + aw * aw, 0.5));
+        ta.alb = vec4<f32>(max(vec3<f32>(1.0) + (mix(ta.alb.rgb, t_anti.alb.rgb, aw) - vec3<f32>(1.0)) * anorm, vec3<f32>(0.14)), ta.alb.a);
+        ta.n = mix(ta.n, t_anti.n, aw) * anorm;
+        ta.h = mix(ta.h, t_anti.h, aw);
+    }
+    var tb = ta;
+    var w = 0.0;
+    if (f > 0.005) {
+        tb = cc0_grass_oct(world, dpx, dpy, l, sc_b, ang_b, off_b);
+        let s_blend = smoothstep(0.0, 1.0, f);
+        let jitter = (tb.h - ta.h) * 0.35 * sin(s_blend * 3.14159265);
+        w = clamp(s_blend + jitter, 0.0, 1.0);
+    }
+    let inv_norm = inverseSqrt(max((1.0 - w) * (1.0 - w) + w * w, 0.5));
+    // Preserve crisp blade-tip vs thatch-cavity contrast across mip 2.8-4.0 so parks and
+    // hillsides keep tactile fibrous depth from 1 m to 250 m without blurring into a flat sheet.
+    let detail_gain = mix(1.18, 1.50, smoothstep(0.15, 2.0, band));
+    var out: Cc0Tap;
+    let raw_alb = vec3<f32>(1.0) + (mix(ta.alb.rgb, tb.alb.rgb, w) - vec3<f32>(1.0)) * (inv_norm * detail_gain);
+    out.alb = vec4<f32>(clamp(raw_alb, vec3<f32>(0.14), vec3<f32>(1.72)), ta.alb.a);
+    let n_gain = mix(1.38, 2.35, smoothstep(0.0, 2.2, band));
+    out.n = clamp(mix(ta.n, tb.n, w) * inv_norm * n_gain, vec2<f32>(-0.82), vec2<f32>(0.82));
+    let lum = dot(out.alb.rgb, CC0_LUMA);
+    out.h = clamp(lum * 0.5, 0.0, 1.0);
+    // Deep blade-crevice self-occlusion and sunlit waxy blade-tip vs matte thatch roughness.
+    out.ao = clamp(0.36 + 0.68 * smoothstep(0.26, 1.18, lum), 0.34, 1.0);
+    out.rough = clamp(0.94 - 0.32 * smoothstep(0.42, 1.24, lum), 0.60, 0.98);
+    out.metal = 0.0;
+    return out;
+}
+
 fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     // Not the seabed (seen through the water, if at all, as before).
     if (!cc0_on(CC0_RUN_GROUND) || world.y < LM_SEA_LEVEL_Y - 0.5) {
@@ -1050,90 +1273,90 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     if (sets.x < 0) {
         return;
     }
+    let is_lawn = sets.x == CC0_L_GRASS004;
+    let is_grass = cc0_is_grass(sets.x);
     let base_alb = (*s).albedo;
     let dist = length(frame.cam_pos.xyz - world);
-    let near = select(1.0 - smoothstep(130.0, 190.0, dist), 1.0 - smoothstep(260.0, 420.0, dist), SF_AAA_DETAIL);
+    let aaa_near = select(1.0 - smoothstep(260.0, 420.0, dist), 1.0 - smoothstep(340.0, 560.0, dist), is_grass);
+    let near = select(1.0 - smoothstep(130.0, 190.0, dist), aaa_near, SF_AAA_DETAIL);
     let slope = 1.0 - clamp(n.y, 0.0, 1.0);
-    // (`--aaa-buildings`) Naturalize synthetic lime/emerald park turf toward coastal California
-    // olive-sage & sun-dappled dry-gold, break up bare urban hillside yards/backlots out to 950 m,
-    // and texture steep neutral-grey urban cut-banks/slopes (`05a` & `05b` terrain blobs).
+    // (`--aaa-buildings`) Subtle organic multi-scale variation on open ground and steep
+    // urban cut-banks, without discontinuous parcel-cell seams or blurry paint blotches.
     var aaa_tn = vec2<f32>(0.0);
     let aaa_paved = SF_AAA_DETAIL && n.y > 0.97 && world.y < LM_SEA_LEVEL_Y + 6.5 && hm_ground_w < 0.05 && sets.x == CC0_L_CONCRETE_FLOOR_WORN_001;
     if (SF_AAA_DETAIL && !aaa_paved) {
         let mid_fade = 1.0 - smoothstep(550.0, 1050.0, dist);
-        if (sets.x == CC0_L_GRASS004) {
-            // Pull overly vivid lime park/yard vertex tones into coastal SF olive-sage & sunlit dry turf.
-            let l_g = dot((*s).albedo, CC0_LUMA);
-            let olive = vec3<f32>(l_g * 0.90, l_g * 0.96, l_g * 0.62);
-            (*s).albedo = mix((*s).albedo, olive, 0.36);
-            (*s).rough = max((*s).rough, 0.93);
-        }
         if (mid_fade > 0.001) {
         let fw_g = max(length(dpx), length(dpy));
         let fine_fade = 1.0 - smoothstep(0.18, 0.95, fw_g);
         let micro_fade = 1.0 - smoothstep(0.03, 0.24, fw_g);
-        // Domain-warped organic multi-scale noise (eliminates wavy ripples while keeping crisp hillside texture)
-        let w0 = vec2<f32>(st_noise(world.xz / 7.5 + vec2<f32>(2.3, 8.1)), st_noise(world.xz / 7.5 + vec2<f32>(11.9, 4.7))) - 0.5;
-        let p_org = world.xz + w0 * 3.4;
-        let n_m = st_noise(p_org / 13.5 + vec2<f32>(4.1, 7.3));
-        let n_s = st_noise(p_org / 3.8 + vec2<f32>(11.7, 2.9));
-        let n_f = st_noise(p_org / 1.15 + vec2<f32>(3.3, 19.1));
+        // Domain-warped continuous multi-scale noise (never discontinuous floor() grid cells).
+        let w0 = vec2<f32>(st_noise(world.xz / 13.5 + vec2<f32>(2.3, 8.1)), st_noise(world.xz / 13.5 + vec2<f32>(11.9, 4.7))) - 0.5;
+        let p_org = world.xz + w0 * 5.2;
+        let n_m = st_noise(cc0_rot(p_org / 26.0, 0.52) + vec2<f32>(4.1, 7.3));
+        let n_s = st_noise(cc0_rot(p_org / 8.4, 1.19) + vec2<f32>(11.7, 2.9));
+        let n_f = st_noise(p_org / 1.45 + vec2<f32>(3.3, 19.1));
         var n_hi = 0.5;
         var n_grit = 0.5;
         if (micro_fade > 0.0 || slope > 0.12) {
             n_hi = st_noise(world.xz * 2.6 + vec2<f32>(7.1, 13.7));
             n_grit = st_noise(world.xz * 7.8 + vec2<f32>(19.3, 5.4));
         }
-        if (sets.x == CC0_L_GRASS004) {
-            // Organic garden-bed / shrubbery / mulch / soil breakup so hillside yards (`05a`) read natural.
-            let yard_cell = floor((world.xz + w0 * 2.2) / 9.5);
-            let yard_h = st_hash(yard_cell + vec2<f32>(6.1, 3.7));
-            let shrub = smoothstep(0.54, 0.80, n_s * 0.58 + n_f * 0.42);
-            let dry_bed = smoothstep(0.54, 0.82, n_m * 0.55 + (1.0 - n_s) * 0.45);
-            let garden_tint = mix(
-                mix(vec3<f32>(0.85, 0.90, 0.76), vec3<f32>(1.22, 1.08, 0.80), dry_bed),
-                vec3<f32>(0.56, 0.66, 0.46),
-                shrub * (0.50 + 0.35 * yard_h),
-            );
-            let parcel_var = 0.86 + 0.28 * yard_h;
-            let clump = 1.0 + ((n_s - 0.5) * 0.32 + (n_f - 0.5) * 0.24 * fine_fade + ((n_hi - 0.5) * 0.22 + (n_grit - 0.5) * 0.16) * micro_fade);
-            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), garden_tint * parcel_var * clump, 0.86 * mid_fade);
-            (*s).ao = (*s).ao * (1.0 - 0.20 * shrub * (1.0 - n_f) * mid_fade);
-            if (fine_fade > 0.01) {
-                let gx_n = st_noise((p_org + vec2<f32>(0.25, 0.0)) / 1.15 + vec2<f32>(3.3, 19.1)) - n_f;
-                let gz_n = st_noise((p_org + vec2<f32>(0.0, 0.25)) / 1.15 + vec2<f32>(3.3, 19.1)) - n_f;
-                let gx_h = st_noise((world.xz + vec2<f32>(0.08, 0.0)) * 2.6 + vec2<f32>(7.1, 13.7)) - n_hi;
-                let gz_h = st_noise((world.xz + vec2<f32>(0.0, 0.08)) * 2.6 + vec2<f32>(7.1, 13.7)) - n_hi;
-                aaa_tn = vec2<f32>(gx_n * 0.48 + gx_h * 0.72 * micro_fade, -(gz_n * 0.48 + gz_h * 0.72 * micro_fade)) * (fine_fade * mid_fade);
+        if (is_lawn) {
+            // Mown park and yard turf: keep healthy warm-chlorophyll turf chroma intact,
+            // add organic living sward vigor and footprint-filtered directional brushed-blade
+            // tuft micro-grain (breaks flat isotropic look on 10-90 m hillsides).
+            let sward = n_m * 0.60 + n_s * 0.40;
+            let vigor = (n_m - 0.5) * 0.28 + (n_s - 0.5) * 0.22;
+            let vigor_tint = mix(vec3<f32>(1.10, 1.04, 0.78), vec3<f32>(0.76, 1.03, 0.88), smoothstep(0.20, 0.80, sward));
+            var lawn_mod = mix(vec3<f32>(1.0), vigor_tint * (1.0 + vigor), 0.88 * mid_fade);
+            // Wind-brushed anisotropic turf fiber ridges (26 cm and 9 cm, footprint-filtered).
+            let tuft_fade = (1.0 - smoothstep(0.09, 0.38, fw_g)) * mid_fade;
+            let blade_fade = (1.0 - smoothstep(0.025, 0.12, fw_g)) * mid_fade;
+            if (tuft_fade > 0.01) {
+                let flow_a = st_noise(world.xz / 5.2 + vec2<f32>(3.7, 9.1)) * 6.2831853;
+                let fp = cc0_rot(world.xz, flow_a);
+                let ridge_m = st_noise(vec2<f32>(fp.x * 2.1, fp.y * 5.8) + vec2<f32>(4.2, 11.7));
+                var fiber = (ridge_m - 0.5) * 0.36 * tuft_fade;
+                if (blade_fade > 0.01) {
+                    let ridge_f = st_noise(vec2<f32>(fp.x * 6.2, fp.y * 17.5) + vec2<f32>(13.1, 2.7));
+                    let gx_b = st_noise(vec2<f32>(fp.x * 6.2 + 0.18, fp.y * 17.5) + vec2<f32>(13.1, 2.7)) - ridge_f;
+                    let gy_b = st_noise(vec2<f32>(fp.x * 6.2, fp.y * 17.5 + 0.18) + vec2<f32>(13.1, 2.7)) - ridge_f;
+                    fiber = fiber + (ridge_f - 0.5) * 0.38 * blade_fade;
+                    aaa_tn = cc0_rot(vec2<f32>(gx_b, gy_b), -flow_a) * (0.60 * blade_fade);
+                }
+                lawn_mod = lawn_mod * (1.0 + fiber);
+                (*s).ao = (*s).ao * clamp(0.84 + 0.26 * ridge_m, 0.70, 1.0);
             }
+            (*s).albedo = (*s).albedo * lawn_mod;
+            (*s).rough = max((*s).rough, 0.62);
         } else if (mid_fade > 0.01) {
-            // Urban hillside yards, backlots, earth & scrub: multi-scale garden/soil/shrub/patio breakup
-            let lot_cell = floor((world.xz + w0 * 2.0) / 9.5);
-            let lot_h = st_hash(lot_cell + vec2<f32>(2.7, 8.3));
-            let shrub = smoothstep(0.54, 0.80, n_s * 0.58 + n_f * 0.42);
-            let soil_patch = smoothstep(0.52, 0.80, n_m * 0.55 + (1.0 - n_s) * 0.45);
+            // Unmown hills, wild grass, earth & scrub: smooth continuous organic breakup
+            // (no discontinuous 9.5 m lot_cell grid boundaries).
+            let shrub = smoothstep(0.58, 0.84, n_s * 0.58 + n_f * 0.42);
+            let soil_patch = smoothstep(0.56, 0.84, n_m * 0.55 + (1.0 - n_s) * 0.45);
             let yard_tint = mix(
-                mix(vec3<f32>(0.80, 0.78, 0.72), vec3<f32>(1.08, 0.98, 0.82), soil_patch),
-                vec3<f32>(0.56, 0.65, 0.46),
-                shrub * (0.48 + 0.35 * lot_h),
+                mix(vec3<f32>(0.90, 0.89, 0.84), vec3<f32>(1.08, 1.01, 0.88), soil_patch),
+                vec3<f32>(0.72, 0.79, 0.64),
+                shrub * 0.55,
             );
-            let lot_var = 0.85 + 0.30 * lot_h;
-            let micro = 1.0 + ((n_s - 0.5) * 0.32 + (n_f - 0.5) * 0.24 * fine_fade + ((n_hi - 0.5) * 0.24 + (n_grit - 0.5) * 0.18) * micro_fade);
-            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), yard_tint * lot_var * micro, 0.86 * mid_fade);
-            (*s).ao = (*s).ao * (1.0 - 0.20 * shrub * (1.0 - n_f) * mid_fade);
+            let micro = 1.0 + ((n_s - 0.5) * 0.18 + (n_f - 0.5) * 0.16 * fine_fade + ((n_hi - 0.5) * 0.16 + (n_grit - 0.5) * 0.12) * micro_fade);
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), yard_tint * micro, 0.70 * mid_fade);
+            (*s).ao = (*s).ao * (1.0 - 0.12 * shrub * (1.0 - n_f) * mid_fade);
             (*s).rough = max((*s).rough, 0.92);
-            if (fine_fade > 0.01) {
-                let gx_n = st_noise((p_org + vec2<f32>(0.25, 0.0)) / 1.15 + vec2<f32>(3.3, 19.1)) - n_f;
-                let gz_n = st_noise((p_org + vec2<f32>(0.0, 0.25)) / 1.15 + vec2<f32>(3.3, 19.1)) - n_f;
+            if (fine_fade > 0.01 && !cc0_is_grass(sets.x)) {
+                let gx_n = st_noise((p_org + vec2<f32>(0.25, 0.0)) / 1.45 + vec2<f32>(3.3, 19.1)) - n_f;
+                let gz_n = st_noise((p_org + vec2<f32>(0.0, 0.25)) / 1.45 + vec2<f32>(3.3, 19.1)) - n_f;
                 let gx_h = st_noise((world.xz + vec2<f32>(0.08, 0.0)) * 2.6 + vec2<f32>(7.1, 13.7)) - n_hi;
                 let gz_h = st_noise((world.xz + vec2<f32>(0.0, 0.08)) * 2.6 + vec2<f32>(7.1, 13.7)) - n_hi;
-                aaa_tn = vec2<f32>(gx_n * 0.48 + gx_h * 0.72 * micro_fade, -(gz_n * 0.48 + gz_h * 0.72 * micro_fade)) * (fine_fade * mid_fade);
+                aaa_tn = vec2<f32>(gx_n * 0.32 + gx_h * 0.52 * micro_fade, -(gz_n * 0.32 + gz_h * 0.52 * micro_fade)) * (fine_fade * mid_fade);
             }
         }
-        // Steep urban cut-banks & retaining slopes (`slope > 0.12`, e.g. `05b` raw grey hillside wedge):
-        // crisp gravelly soil/shale strata, fine pebble tooth, and coastal ivy/moss tufts.
-        if (slope > 0.12 && mid_fade > 0.01) {
-            let cut_w = smoothstep(0.12, 0.28, slope) * mid_fade;
+        // Steep urban cut-banks & retaining slopes (`slope > 0.12`, e.g. `05b` raw grey hillside wedge;
+        // raised threshold on mapped lawns so steep park slopes keep their turf).
+        let cut_min = select(0.12, 0.36, is_lawn);
+        if (slope > cut_min && mid_fade > 0.01) {
+            let cut_w = smoothstep(cut_min, cut_min + 0.16, slope) * mid_fade;
             let strata = st_noise(vec2<f32>(dot(world.xz, vec2<f32>(0.7, 0.7)) / 1.6, world.y * 3.4 + n_s * 1.2));
             let pebble = n_hi * 0.55 + n_grit * 0.45;
             let ivy = smoothstep(0.56, 0.82, n_s * 0.65 + pebble * 0.35);
@@ -1146,19 +1369,19 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         }
     }
     // Macro variation at any distance: set B's hue (at set A's luminance) over
-    // a slow field, 40 % of the way (dry patches in turf, bare earth in scrub),
-    // its finer octave and the scans only near.
+    // a slow field, 40 % of the way (bare earth in scrub/wild grass); suppressed on
+    // mown park lawns so sloped lawns never flip to brown fallen leaves.
     let ma = cc0_lmean(sets.x);
     let mb = cc0_lmean(sets.y);
     let hue_b = (mb.rgb / max(mb.w, 1e-3)) / max(ma.rgb / max(ma.w, 1e-3), vec3<f32>(1e-3));
 // sf:COVER-
-    let shift = mix(vec3<f32>(1.0), clamp(hue_b, vec3<f32>(0.4), vec3<f32>(2.5)), 0.4);
+    let shift = mix(vec3<f32>(1.0), clamp(hue_b, vec3<f32>(0.4), vec3<f32>(2.5)), select(0.4, 0.0, is_lawn));
 // sf:end
 // sf:COVER+
     // Where the aerial survey supplies real hillside colour (`hm_ground_w`), suppress
     // the synthetic set-to-set hue shift so hue-threshold boundaries never invert into
     // artificial slate-blue vs rust-orange contour bands.
-    let shift = mix(vec3<f32>(1.0), clamp(hue_b, vec3<f32>(0.4), vec3<f32>(2.5)), 0.4 * (1.0 - hm_ground_w));
+    let shift = mix(vec3<f32>(1.0), clamp(hue_b, vec3<f32>(0.4), vec3<f32>(2.5)), select(0.4 * (1.0 - hm_ground_w), 0.0, is_lawn));
 // sf:end
     let coarse = st_noise(world.xz / 41.0 + 3.3);
     let far_fade = 1.0 - smoothstep(2500.0, 4000.0, dist);
@@ -1174,48 +1397,78 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             (*s).n = normalize(ta * tn_c.x + tb * tn_c.y + n * z);
         }
 // sf:COVER+
-        cc0_ground_relief(s, world, n, dpx, dpy, dist, base_alb);
+        cc0_ground_relief(s, world, n, dpx, dpy, dist, base_alb, is_lawn);
 // sf:end
         return;
     }
-    let field = coarse * 0.65 + st_noise(world.xz / 9.0 + 8.1) * 0.35;
-    // The terrain is drawn under the streets and lots too (whatever covers it
-    // later still ran this): one set's taps where the field is decided, both
-    // only in the transition, height-blended (the higher relief wins).
-    let w0 = (field + slope * 0.8 - 0.62) * 14.0 + 0.5;
     var ta: Cc0Tap;
     var tb: Cc0Tap;
     var w = 0.0;
-    if (w0 <= -1.0) {
-// sf:COVER-
-        ta = cc0_ground_tap(world, dpx, dpy, sets.x, 0.0, false);
-// sf:end
-// sf:COVER+
-        ta = gg3_ground_tap(world, dpx, dpy, sets.x, 0.0);
-// sf:end
+    if (is_lawn) {
+        // Mown park & urban turf: always sample the cascaded Grass004 scan directly so
+        // sunlit sloped lawns stay crisp green turf instead of switching to dead leaves.
+        ta = cc0_grass_cascade(world, dpx, dpy, CC0_L_GRASS004, 0.0);
         tb = ta;
-    } else if (w0 >= 2.0) {
+    } else {
+        let field = coarse * 0.65 + st_noise(world.xz / 9.0 + 8.1) * 0.35;
+        // The terrain is drawn under the streets and lots too (whatever covers it
+        // later still ran this): one set's taps where the field is decided, both
+        // only in the transition, height-blended (the higher relief wins).
+        let w0 = (field + slope * 0.8 - 0.62) * 14.0 + 0.5;
+        if (w0 <= -1.0) {
+            if (cc0_is_grass(sets.x)) {
+                ta = cc0_grass_cascade(world, dpx, dpy, sets.x, 0.0);
+            } else {
 // sf:COVER-
-        tb = cc0_ground_tap(world, dpx, dpy, sets.y, 0.37, false);
+                ta = cc0_ground_tap(world, dpx, dpy, sets.x, 0.0, false);
 // sf:end
 // sf:COVER+
-        tb = gg3_ground_tap(world, dpx, dpy, sets.y, 0.37);
+                ta = gg3_ground_tap(world, dpx, dpy, sets.x, 0.0);
 // sf:end
-        ta = tb;
-        w = 1.0;
-    } else {
-        ta = cc0_ground_tap(world, dpx, dpy, sets.x, 0.0, false);
-        tb = cc0_ground_tap(world, dpx, dpy, sets.y, 0.37, false);
-        w = clamp(w0 + (tb.h - ta.h), 0.0, 1.0);
+            }
+            tb = ta;
+        } else if (w0 >= 2.0) {
+            if (cc0_is_grass(sets.y)) {
+                tb = cc0_grass_cascade(world, dpx, dpy, sets.y, 0.37);
+            } else {
+// sf:COVER-
+                tb = cc0_ground_tap(world, dpx, dpy, sets.y, 0.37, false);
+// sf:end
+// sf:COVER+
+                tb = gg3_ground_tap(world, dpx, dpy, sets.y, 0.37);
+// sf:end
+            }
+            ta = tb;
+            w = 1.0;
+        } else {
+            if (cc0_is_grass(sets.x)) {
+                ta = cc0_grass_cascade(world, dpx, dpy, sets.x, 0.0);
+            } else {
+                ta = cc0_ground_tap(world, dpx, dpy, sets.x, 0.0, false);
+            }
+            if (cc0_is_grass(sets.y)) {
+                tb = cc0_grass_cascade(world, dpx, dpy, sets.y, 0.37);
+            } else {
+                tb = cc0_ground_tap(world, dpx, dpy, sets.y, 0.37, false);
+            }
+            w = clamp(w0 + (tb.h - ta.h), 0.0, 1.0);
+        }
     }
     var rel = mix(ta.alb.rgb, tb.alb.rgb * shift, w);
-    if (cc0_on(CC0_RUN_TILING)) {
-        rel = rel * (0.9 + 0.2 * st_noise(world.xz / 17.0 + 1.9));
+    if (is_lawn) {
+        // Keep Grass004's natural blade-to-blade chromaticity (warm sunlit tips,
+        // deep shaded thatch) vibrant after cc0_ground_apply's 0.6 chroma blend.
+        let rl = dot(rel, CC0_LUMA);
+        rel = max(mix(vec3<f32>(rl), rel, 1.40), vec3<f32>(0.0));
     }
-    let out_tn = clamp(mix(ta.n, tb.n, w) * near + aaa_tn, vec2<f32>(-0.75), vec2<f32>(0.75));
-    cc0_ground_apply(s, n, rel, mix(ta.rough, tb.rough, w), mix(ta.ao, tb.ao, w), out_tn, f32(sets.z) / 100.0 * near);
+    if (cc0_on(CC0_RUN_TILING)) {
+        rel = rel * select(0.9 + 0.2 * st_noise(world.xz / 17.0 + 1.9), 0.94 + 0.12 * st_noise(world.xz / 21.0 + 1.9), is_lawn);
+    }
+    let out_tn = clamp(mix(ta.n, tb.n, w) * near + aaa_tn, vec2<f32>(-0.78), vec2<f32>(0.78));
+    let contrast = select(f32(sets.z) / 100.0, 1.0, is_lawn) * near;
+    cc0_ground_apply(s, n, rel, mix(ta.rough, tb.rough, w), mix(ta.ao, tb.ao, w), out_tn, contrast);
 // sf:COVER+
-    cc0_ground_relief(s, world, n, dpx, dpy, dist, base_alb);
+    cc0_ground_relief(s, world, n, dpx, dpy, dist, base_alb, is_lawn);
 // sf:end
     if (aaa_paved) {
         // Paved waterfront / urban concrete terrain (`w27146063` Embarcadero promenade in `08`):
@@ -1315,14 +1568,17 @@ fn fl2_codes(grass_in: f32) -> vec2<f32> {
 // them. Faded where a pixel spans the feature. Returns the albedo factor; bends `nn`.
 fn fl2_knoll(world: vec3<f32>, n: vec3<f32>, fw: f32, k: f32, nn: ptr<function, vec3<f32>>) -> f32 {
     var f = 1.0;
-    let kc = (1.0 - smoothstep(0.04, 0.2, fw)) * k;
+    let kc = (1.0 - smoothstep(0.04, 0.25, fw)) * k;
     if (kc > 0.0) {
-        let p = world.xz / 0.25 + vec2<f32>(st_noise(world.xz * 1.7) - 0.5, st_noise(world.xz * 1.7 + 4.1) - 0.5) * 0.8;
-        let cell = st_hash(floor(p));
-        let e = fract(p);
-        let edge = min(min(e.x, 1.0 - e.x), min(e.y, 1.0 - e.y));
-        let seam = 1.0 - smoothstep(0.0, 0.12, edge);
-        f = f * mix(1.0, (0.72 + 0.5 * cell) * (1.0 - 0.35 * seam), kc);
+        // Golden-angle rotated domain-warped chert scree & shale mottling (zero square tile grid).
+        let rot1 = vec2<f32>(world.x * 0.8090 - world.z * 0.5878, world.x * 0.5878 + world.z * 0.8090);
+        let rot2 = vec2<f32>(world.x * 0.3090 + world.z * 0.9511, -world.x * 0.9511 + world.z * 0.3090);
+        let w = vec2<f32>(st_noise(rot1 * 0.7 + vec2<f32>(2.3, 5.1)), st_noise(rot2 * 0.7 + vec2<f32>(7.4, 1.9))) - 0.5;
+        let c0 = st_noise(rot1 * 1.9 + w * 1.4);
+        let c1 = st_noise(rot2 * 4.6 - w * 1.1 + vec2<f32>(9.2, 3.7));
+        let c2 = st_noise(rot1 * 10.5 + vec2<f32>(4.1, 8.3));
+        let grain = 0.45 * c0 + 0.35 * c1 + 0.20 * c2;
+        f = f * mix(1.0, 0.74 + 0.48 * grain, kc);
     }
     let hz = length(n.xz);
     if (FL2_KNOLL_RELIEF && hz > 0.3) {
@@ -1344,26 +1600,25 @@ fn fl2_knoll(world: vec3<f32>, n: vec3<f32>, fw: f32, k: f32, nn: ptr<function, 
     return f;
 }
 
-// The bluff's sheared serpentinite (FL2_BLUFF): scaly, lens-shaped blocks 1-4 m
-// along the shear (field guide 4.2: "slick, polished and lens-shaped"; hard blocks
-// standing out of a softer sheared matrix) with dark seams and joints, so the face
-// reads as fractured rock at 50-200 m and past it as a mottled dark face. In the
-// face's own plane (along the strike and up it). Returns the albedo factor.
+// The bluff's sheared serpentinite (FL2_BLUFF): organic rotated multi-octave
+// shear foliation and mineral mottling along the face plane (zero rectangular
+// tile grid or grout lines). Returns the albedo factor.
 fn fl2_bluff(world: vec3<f32>, n: vec3<f32>, fw: f32, b: f32) -> f32 {
     let hz = max(length(n.xz), 1e-3);
     let strike = vec2<f32>(-n.z, n.x) / hz;
     let u = dot(world.xz, strike);
     let v = world.y + 0.35 * u; // the shear dips along the strike
-    let q = vec2<f32>(u / 3.2, v / 1.1);
-    let w = vec2<f32>(st_noise(q * 0.7 + 2.3), st_noise(q * 0.7 + 7.1)) - 0.5;
-    let p = q + w * 0.9;
-    let lens = st_hash(floor(p));
-    let e = fract(p);
-    let edge = min(min(e.x, 1.0 - e.x), min(e.y, 1.0 - e.y));
-    let kf = 1.0 - smoothstep(0.4, 1.6, fw);
-    let seam = (1.0 - smoothstep(0.0, 0.1, edge)) * kf;
-    let mottle = 0.7 + 0.6 * st_noise(vec2<f32>(u, v) / 9.0);
-    return mix(1.0, mottle, b) * mix(1.0, (0.6 + 0.7 * lens) * (1.0 - 0.6 * seam), b * kf);
+    let uv0 = vec2<f32>(u * 0.36, v * 0.85);
+    let uv1 = vec2<f32>(u * 0.62 - v * 0.48, u * 0.48 + v * 0.62);
+    let w = vec2<f32>(st_noise(uv0 * 0.65 + vec2<f32>(2.3, 4.1)), st_noise(uv1 * 0.65 + vec2<f32>(7.1, 1.8))) - 0.5;
+    let f0 = st_noise(uv0 * 1.4 + w * 1.3);
+    let f1 = st_noise(uv1 * 3.1 - w * 1.1 + vec2<f32>(5.4, 8.2));
+    let f2 = st_noise(uv0 * 7.2 + vec2<f32>(11.3, 2.9));
+    let kf = 1.0 - smoothstep(0.35, 1.6, fw);
+    let grain = 0.48 * f0 + 0.34 * f1 + 0.18 * f2;
+    let crack = smoothstep(0.68, 0.90, abs(f0 - f1) * 2.0) * kf;
+    let mottle = 0.74 + 0.52 * st_noise(vec2<f32>(u, v) / 9.0 + w * 0.6);
+    return mix(1.0, mottle, b) * mix(1.0, (0.76 + 0.44 * grain) * (1.0 - 0.24 * crack), b * kf);
 }
 
 fn gg3_terrain(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, grass_in: f32) {
@@ -1425,12 +1680,12 @@ fn gg3_terrain(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: v
     var ts = gg3_ground_tap(world, dpx, dpy, soil_l, 0.0);
     var tg = ts;
     if (grass > 0.02) {
-        tg = gg3_ground_tap(world, dpx, dpy, grass_l, 0.41);
+        tg = cc0_grass_cascade(world, dpx, dpy, grass_l, 0.41);
     }
     // the higher relief wins at the cover's edge
     let gw = clamp(mix(grass, tufts, near * fine) + (tg.h - ts.h) * 0.6 * near * fine, 0.0, 1.0) * (1.0 - rock);
-    let detail = select(max(fine, GG3_FINE_KEEP), max(fine, 0.62), SF_AAA_DETAIL);
-    var rel = mix(mix(vec3<f32>(1.0), ts.alb.rgb, detail) * sub, mix(vec3<f32>(1.0), tg.alb.rgb, detail) * grass_col, gw);
+    let detail = select(max(fine, GG3_FINE_KEEP), max(fine, 0.78), SF_AAA_DETAIL);
+    var rel = mix(mix(vec3<f32>(1.0), ts.alb.rgb, detail) * sub, mix(vec3<f32>(1.0), tg.alb.rgb, max(detail, 0.85)) * grass_col, gw);
     var tn = mix(ts.n, tg.n, gw);
     if (rock > 0.0) {
         let tr = gg3_rock_tap(world, n, dpx, dpy);
@@ -1456,6 +1711,29 @@ fn gg3_terrain(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: v
         let gxt = st_noise((world.xz + vec2<f32>(0.32, 0.0)) / 1.5 + vec2<f32>(1.9, 14.3)) - c2;
         let gzt = st_noise((world.xz + vec2<f32>(0.0, 0.32)) / 1.5 + vec2<f32>(1.9, 14.3)) - c2;
         tn = clamp(tn + vec2<f32>(gxt, -gzt) * (1.25 * kf_t * mf_t), vec2<f32>(-0.78), vec2<f32>(0.78));
+        // Close-range (< 28 m) tactile hillside soil crumbs, chert scree gravel, and
+        // dry grass-litter micro-grain so near bare earth never reads as airbrushed clay.
+        let near_grit = (1.0 - smoothstep(10.0, 28.0, dist)) * (1.0 - smoothstep(0.008, 0.045, fw_t));
+        if (near_grit > 0.005) {
+            let r1 = vec2<f32>(world.x * 0.809 - world.z * 0.588, world.x * 0.588 + world.z * 0.809);
+            let r2 = vec2<f32>(world.x * 0.309 + world.z * 0.951, -world.x * 0.951 + world.z * 0.309);
+            let g0 = st_noise(r1 / 0.36 + vec2<f32>(5.3, 11.7));
+            let g1 = st_noise(r2 / 0.11 + vec2<f32>(19.4, 3.1));
+            let g2 = st_noise(r1 / 0.036 + vec2<f32>(43.2, 27.8));
+            let grit = 0.42 * g0 + 0.36 * g1 + 0.22 * g2;
+            let peb = smoothstep(0.64, 0.88, g1 * 0.55 + g2 * 0.45);
+            let crumb = mix(0.70, 1.32, grit);
+            rel = rel * mix(1.0, crumb, 0.72 * near_grit);
+            rel = mix(rel, rel * vec3<f32>(1.14, 1.08, 0.98) + vec3<f32>(0.012, 0.010, 0.008), peb * 0.42 * near_grit);
+            let de = 0.025;
+            let r1x = vec2<f32>((world.x + de) * 0.809 - world.z * 0.588, (world.x + de) * 0.588 + world.z * 0.809);
+            let r1z = vec2<f32>(world.x * 0.809 - (world.z + de) * 0.588, world.x * 0.588 + (world.z + de) * 0.809);
+            let r2x = vec2<f32>((world.x + de) * 0.309 + world.z * 0.951, -(world.x + de) * 0.951 + world.z * 0.309);
+            let r2z = vec2<f32>(world.x * 0.309 + (world.z + de) * 0.951, -world.x * 0.951 + (world.z + de) * 0.309);
+            let hx = (st_noise(r2x / 0.11 + vec2<f32>(19.4, 3.1)) * 0.6 + st_noise(r1x / 0.036 + vec2<f32>(43.2, 27.8)) * 0.4) - (g1 * 0.6 + g2 * 0.4);
+            let hz = (st_noise(r2z / 0.11 + vec2<f32>(19.4, 3.1)) * 0.6 + st_noise(r1z / 0.036 + vec2<f32>(43.2, 27.8)) * 0.4) - (g1 * 0.6 + g2 * 0.4);
+            tn = clamp(tn + vec2<f32>(hx, -hz) * (2.2 * near_grit), vec2<f32>(-0.82), vec2<f32>(0.82));
+        }
     }
     // (cc0_ground_apply multiplies the albedo by the detail: start from one)
     if (codes.x + codes.y > 0.0) {
@@ -1540,7 +1818,7 @@ fn cc0_street_concrete(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy:
         if (warm > 0.5 * (pb.r - pb.b) / max(dot(pb, CC0_LUMA), 1e-3)) {
             la = CC0_L_HERRINGBONE_PAVEMENT;
             plaza = true;
-        } else if (l < 1.25 * dot(ps, CC0_LUMA) && abs(warm) < 0.06) {
+        } else if (l < 1.25 * dot(ps, CC0_LUMA) && warm > -0.08 && warm < 0.05) {
             la = CC0_L_COBBLESTONE_FLOOR_08;
             plaza = true;
         } else if (warm > 0.5 * (pc.r - pc.b) / max(dot(pc, CC0_LUMA), 1e-3)) {
@@ -1685,7 +1963,13 @@ fn cc0_scoring(s: ptr<function, Surface>, rel: vec3<f32>, n_geom: vec3<f32>, acr
         let li = CC0_D_SURFACEIMPERFECTIONS008;
         let size = cc0_dsize(li).x;
         let off = vec2<f32>(st_hash(cell + vec2<f32>(1.7, 0.3)), st_hash(cell + vec2<f32>(9.2, 4.4))) * 3.0;
-        let q = vec2<f32>(la, lc) * pitch / size + off;
+        // Extend the stain scan across the pour. Resetting its UV at every joint
+        // cuts damp patches off at a square boundary, even through a continuous low spot.
+        var q = vec2<f32>(la, lc) * pitch / size + off;
+        if (cc0_on(CC0_RUN_WALK_SCORING)) {
+            let p = rel.xz + frame.cam_pos.xz;
+            q = vec2<f32>(dot(p, tan), dot(p, nrm)) / size;
+        }
         let ga2 = vec2<f32>(dot(dpx.xz, tan), dot(dpx.xz, nrm)) / size;
         let gb2 = vec2<f32>(dot(dpy.xz, tan), dot(dpy.xz, nrm)) / size;
         let t = textureSampleGrad(cc0_dalbedo, cc0_samp, q, li, ga2, gb2);
@@ -1743,6 +2027,10 @@ fn cc0_scoring(s: ptr<function, Surface>, rel: vec3<f32>, n_geom: vec3<f32>, acr
 // grid, 6.40 m control-joint saw cuts, per-slab pour tone variation, joint silt/AO, bevelled
 // normals, and broomed coastal concrete aggregate mottling.
 fn cc0_promenade_scoring(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+    // Several upward-facing slabs and station platforms lack a kerb coordinate.
+    // Their scanned concrete already supplies its finish. A world-aligned square
+    // here would cross the poured street, tram rails and adjacent tile boundaries.
+    if (cc0_on(CC0_RUN_WALK_SCORING)) { return; }
     let pitch = 1.60;
     let fx = abs(dpx.x) + abs(dpy.x);
     let fz = abs(dpx.z) + abs(dpy.z);
@@ -1922,6 +2210,7 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
 }
 
 fn cc0_reset_post() {
+    cc0_world_decal_done = false;
     cc0_p_dark = 1.0;
     cc0_p_rough = vec2<f32>(0.0);
     cc0_p_alb = vec4<f32>(0.0);
@@ -1931,6 +2220,497 @@ fn cc0_reset_post() {
 // sf:STREETSCAPE_LOOK+
     ssl_reset_lane();
 // sf:end
+}
+
+// (`--garage-floor-decals`) Garage concrete floor wear from the shared decal grid:
+// directional two-way/one-way aisle tyre tracks with dusty unworn center/edges, and
+// per-stall centered engine/gearbox oil drips + pull-in tracks varied per storey.
+fn cc0_garage_floor_decals(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, alb: ptr<function, vec3<f32>>, rough: ptr<function, f32>, near: f32) {
+    if (!cc0_on(CC0_RUN_DECALS) || length(frame.cam_pos.xyz - world) > CC0_EXTRA_FAR) {
+        return;
+    }
+    let tk = vec2<i32>(floor(world.xz / CC0_TILE_M));
+    let sx = ((tk.x % CC0_SLOT_SIDE) + CC0_SLOT_SIDE) % CC0_SLOT_SIDE;
+    let sz = ((tk.y % CC0_SLOT_SIDE) + CC0_SLOT_SIDE) % CC0_SLOT_SIDE;
+    let slot = u32(sx + CC0_SLOT_SIDE * sz);
+    let hd = cc0_grid[slot];
+    if (bitcast<i32>(hd.x) != tk.x || bitcast<i32>(hd.y) != tk.y || hd.w == 0u) {
+        return;
+    }
+    let local = world.xz - vec2<f32>(tk) * CC0_TILE_M;
+    let ci = clamp(vec2<i32>(floor(local / (CC0_TILE_M / f32(CC0_CELLS)))), vec2<i32>(0), vec2<i32>(i32(CC0_CELLS) - 1));
+    let cell = cc0_grid[CC0_SLOTS + slot * CC0_CELLS * CC0_CELLS + u32(ci.y) * CC0_CELLS + u32(ci.x)];
+    // Per-storey deterministic seed (~3 m deck pitch) so stacked decks have distinct stains & wear
+    let storey_seed = floor((world.y + 1.0) / 2.8);
+    var track_w = 0.0;
+    var dust_w = 0.0;
+    var oil_w = 0.0;
+    for (var k = 0u; k < 8u; k = k + 1u) {
+        let idx = (cell[k / 2u] >> ((k % 2u) * 16u)) & 0xffffu;
+        if (idx == 0xffffu) {
+            break;
+        }
+        let rec = (slot * CC0_MAX_DECALS + idx) * 2u;
+        let d0 = cc0_decals[rec];
+        let d1 = cc0_decals[rec + 1u];
+        let kind = u32(d1.z + 0.5);
+        let k8 = kind & 255u;
+        if (k8 != CC0_DK_GARAGE_AISLE && k8 != CC0_DK_GARAGE_STALL_ROW) {
+            continue;
+        }
+        let q = world.xz - d0.xy;
+        let ax = d0.zw;
+        let px = vec2<f32>(-ax.y, ax.x);
+        let along = dot(q, ax);
+        let across = dot(q, px);
+        if (abs(along) > d1.x || abs(across) > d1.y) {
+            continue;
+        }
+        let seed = d1.w;
+        let gxa = vec2<f32>(dot(dpx.xz, ax), dot(dpx.xz, px));
+        let gya = vec2<f32>(dot(dpy.xz, ax), dot(dpy.xz, px));
+        if (k8 == CC0_DK_GARAGE_AISLE) {
+            let one_way = (kind & CC0_GARAGE_AISLE_ONE_WAY) != 0u;
+            let inner_hw = max(d1.y - 0.35, 1.5);
+            let end_fade = smoothstep(d1.x, d1.x - min(2.0, d1.x * 0.25), abs(along));
+            let side_fade = 1.0 - smoothstep(inner_hw - 0.15, d1.y, abs(across));
+            let lc = select(clamp(inner_hw * 0.48, 1.35, 1.85), 0.0, one_way);
+            let lane_d = select(abs(abs(across) - lc), abs(across), one_way);
+            let wander = (st_noise(vec2<f32>(along * 0.12 + seed * 19.0, storey_seed * 3.7 + sign(across) * 2.1)) - 0.5) * 0.22;
+            let td = abs(lane_d + wander - CC0_HALF_TRACK_M);
+            let band = exp(-(td * td) / (2.0 * 0.32 * 0.32));
+            let along_var = 0.65 + 0.35 * st_noise(vec2<f32>(along * 0.22 + seed * 31.0, across * 0.6 + storey_seed * 5.3));
+            let streak = 0.78 + 0.22 * st_noise(vec2<f32>(along * 0.65 + seed * 7.0, across * 3.8 + storey_seed * 11.1));
+            let lt = CC0_D_TIRETRACKS001;
+            let uv_t = vec2<f32>(along * 0.45 + seed * 5.0, across * 1.1 + storey_seed * 0.37);
+            let tread_h = textureSampleGrad(cc0_drhm, cc0_samp, uv_t, lt, gxa * 0.45, gya * 1.1).z;
+            let tread = mix(1.0, 0.82 + 0.36 * (1.0 - tread_h), near * 0.5);
+            track_w = max(track_w, band * along_var * streak * tread * end_fade * side_fade);
+            let center_dust = select(exp(-(across * across) / (2.0 * 0.48 * 0.48)), 0.0, one_way);
+            let mid_lane_dust = exp(-(lane_d * lane_d) / (2.0 * 0.36 * 0.36)) * 0.55;
+            let edge_dust = smoothstep(inner_hw - 0.85, inner_hw - 0.10, abs(across)) * (1.0 - smoothstep(inner_hw - 0.05, d1.y, abs(across))) * 0.7;
+            dust_w = max(dust_w, max(center_dust, max(mid_lane_dust, edge_dust)) * end_fade);
+        } else {
+            let pitch = max(f32((kind >> CC0_GARAGE_ROW_PITCH_SHIFT) & 0xfffu) * 0.002, 1.5);
+            let inward_s = select(1.0, -1.0, (kind & CC0_GARAGE_ROW_INWARD_NEG) != 0u);
+            let stall_f = (along + d1.x) / pitch;
+            let stall_i = floor(stall_f);
+            let lx = (fract(stall_f) - 0.5) * pitch;
+            let depth = max(d1.y * 2.0, 2.0);
+            let u_in = (across * inward_s) / depth + 0.5;
+            let sh = vec2<f32>(stall_i + seed * 137.0, storey_seed * 23.7 + seed * 41.0);
+            let h0 = st_hash(sh);
+            let h1 = st_hash(sh + vec2<f32>(11.3, 7.1));
+            let h2 = st_hash(sh + vec2<f32>(29.7, 17.9));
+            let h3 = st_hash(sh + vec2<f32>(53.1, 3.7));
+            let pull_td = abs(abs(lx) - CC0_HALF_TRACK_M);
+            let pull_band = exp(-(pull_td * pull_td) / (2.0 * 0.24 * 0.24));
+            let pull_len = (1.0 - smoothstep(0.62, 0.86, u_in)) * smoothstep(-0.02, 0.08, u_in);
+            track_w = max(track_w, pull_band * pull_len * (0.40 + 0.30 * h1));
+            if (h0 > 0.28) {
+                let cx = (h1 - 0.5) * 0.26;
+                let cy_u = select(0.64, 0.34, h2 > 0.65) + (h3 - 0.5) * 0.12;
+                let ox = lx - cx;
+                let oy = (u_in - cy_u) * depth;
+                let rx = 0.28 + 0.28 * h2;
+                let ry = 0.38 + 0.42 * h3;
+                let r = length(vec2<f32>(ox / rx, oy / ry));
+                let li = CC0_D_SURFACEIMPERFECTIONS002;
+                let sc = cc0_dsize(li).x * 0.45;
+                let stain_a = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(ox, oy) / sc + vec2<f32>(h1 * 7.3, h2 * 11.1), li, gxa / sc, gya / sc).a;
+                let rag = (st_noise(vec2<f32>(ox, oy) * 3.4 + sh * 2.1) - 0.5) * 0.55;
+                let core = 1.0 - smoothstep(0.18, 0.92, r + rag);
+                let halo = (1.0 - smoothstep(0.45, 1.35, r + rag * 0.6)) * smoothstep(0.32, 0.72, stain_a) * 0.55;
+                let strength = 0.45 + 0.55 * fract(h0 * 7.13);
+                oil_w = max(oil_w, clamp(core * 0.85 + halo, 0.0, 1.0) * strength);
+                if (h2 < 0.48) {
+                    let oy2 = (u_in - (cy_u + select(-0.22, 0.22, cy_u < 0.5))) * depth;
+                    let r2 = length(vec2<f32>((lx + cx * 0.5) / 0.22, oy2 / 0.28));
+                    let core2 = 1.0 - smoothstep(0.15, 0.90, r2 + rag * 0.7);
+                    oil_w = max(oil_w, core2 * 0.65 * strength);
+                }
+            }
+            let stall_dust = max(smoothstep(0.78, 0.98, u_in), smoothstep(pitch * 0.34, pitch * 0.48, abs(lx)) * 0.65);
+            dust_w = max(dust_w, stall_dust * 0.65);
+        }
+    }
+    let dw = clamp(dust_w, 0.0, 1.0);
+    let tw = clamp(track_w, 0.0, 1.0);
+    let ow = clamp(oil_w, 0.0, 1.0);
+    // Aged pale dusty concrete in unworn spine/edges vs glossy rubber-rubbed directional tyre tracks vs dark oil drips
+    *alb = mix(*alb, *alb * vec3<f32>(1.07, 1.06, 1.04), dw * 0.58);
+    *alb = *alb * (1.0 - 0.34 * tw);
+    *alb = *alb * mix(vec3<f32>(1.0), vec3<f32>(0.42, 0.40, 0.38), ow);
+    *rough = mix(*rough, 1.08, dw * 0.55);
+    *rough = mix(*rough, 0.44, tw * 0.86 * near);
+    *rough = mix(*rough, 0.40, ow * 0.82 * near);
+}
+
+fn cc0_wd_band_half(band: u32) -> f32 {
+    if (band == 1u) {
+        return 0.75;
+    }
+    if (band == 2u) {
+        return 3.50;
+    }
+    if (band == 3u) {
+        return 8.00;
+    }
+    return 1.60;
+}
+
+// (`--world-decals`, `--no-world-decals` off) Generalized Y-banded world PBR weathering decals
+// for Embarcadero Station, Golden Gate Bridge, Bay Bridge, Ferry Building, Conservatory & Dolores
+// Park (`DK_STATION_SCUFF..=DK_PLAZA_PATINA`). Reuses the shared 128 m tile grid + 1K CC0 decal
+// arrays with zero extra render pass and 0 ms cost on tiles carrying no world decals.
+fn cc0_world_decals(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+    if (!CC0_WORLD_DECALS || cc0_world_decal_done || !cc0_on(CC0_RUN_DECALS)) {
+        return;
+    }
+    let dist = length(frame.cam_pos.xyz - world);
+    let dist_fade = 1.0 - smoothstep(130.0, 215.0, dist);
+    if (dist_fade <= 0.001) {
+        return;
+    }
+    let tk = vec2<i32>(floor(world.xz / CC0_TILE_M));
+    let sx = ((tk.x % CC0_SLOT_SIDE) + CC0_SLOT_SIDE) % CC0_SLOT_SIDE;
+    let sz = ((tk.y % CC0_SLOT_SIDE) + CC0_SLOT_SIDE) % CC0_SLOT_SIDE;
+    let slot = u32(sx + CC0_SLOT_SIDE * sz);
+    let hd = cc0_grid[slot];
+    if (bitcast<i32>(hd.x) != tk.x || bitcast<i32>(hd.y) != tk.y || (hd.w & CC0_HEADER_WORLD_DECALS) == 0u) {
+        return;
+    }
+    let local = world.xz - vec2<f32>(tk) * CC0_TILE_M;
+    let ci = clamp(vec2<i32>(floor(local / (CC0_TILE_M / f32(CC0_CELLS)))), vec2<i32>(0), vec2<i32>(i32(CC0_CELLS) - 1));
+    let cell = cc0_grid[CC0_SLOTS + slot * CC0_CELLS * CC0_CELLS + u32(ci.y) * CC0_CELLS + u32(ci.x)];
+    if (cell.x == 0xffffffffu) {
+        return;
+    }
+    cc0_world_decal_done = true;
+
+    var dark = 1.0;
+    var ao_mul = 1.0;
+    var tint_col = vec3<f32>(0.0);
+    var tint_w = 0.0;
+    var rough_tgt = (*s).rough;
+    var rough_w = 0.0;
+
+    for (var k = 0u; k < 8u; k = k + 1u) {
+        let idx = (cell[k / 2u] >> ((k % 2u) * 16u)) & 0xffffu;
+        if (idx == 0xffffu) {
+            break;
+        }
+        let rec = (slot * CC0_MAX_DECALS + idx) * 2u;
+        let d1 = cc0_decals[rec + 1u];
+        let kind = u32(d1.z + 0.5);
+        let k8 = kind & 255u;
+        if (k8 < CC0_DK_STATION_SCUFF || k8 > CC0_DK_PLAZA_PATINA) {
+            continue;
+        }
+        // Strict quantized Y-band isolation prevents multi-level station & double-deck bridge bleed.
+        let y_q = (kind >> CC0_WD_Y_SHIFT) & CC0_WD_Y_MASK;
+        let y_center = CC0_WD_Y_OFFSET + f32(y_q) * CC0_WD_Y_STEP;
+        let y_half = cc0_wd_band_half((kind >> CC0_WD_BAND_SHIFT) & 3u);
+        let dy = world.y - y_center;
+        if (abs(dy) > y_half) {
+            continue;
+        }
+        let d0 = cc0_decals[rec];
+        let q = world.xz - d0.xy;
+        let ax = d0.zw;
+        let px = vec2<f32>(-ax.y, ax.x);
+        let along = dot(q, ax);
+        let across = dot(q, px);
+        if (abs(along) > d1.x || abs(across) > d1.y) {
+            continue;
+        }
+
+        let alt = (kind & CC0_WD_ALT) != 0u;
+        let seed = d1.w;
+        let w_int = select(clamp(floor(seed) * 0.125, 0.125, 1.5), 1.0, seed < 1.0);
+        let h = fract(seed);
+        let y_env = 1.0 - smoothstep(y_half * 0.72, y_half, abs(dy));
+        let u_env = 1.0 - smoothstep(0.65, 1.0, abs(along) / max(d1.x, 0.05));
+        let v_env = 1.0 - smoothstep(0.55, 1.0, abs(across) / max(d1.y, 0.05));
+        let env = u_env * v_env * y_env * w_int;
+        let gxa = vec2<f32>(dot(dpx.xz, ax), dot(dpx.xz, px));
+        let gya = vec2<f32>(dot(dpy.xz, ax), dot(dpy.xz, px));
+
+        if (k8 == CC0_DK_STATION_SCUFF) {
+            if (n.y > 0.55) {
+                let li = select(CC0_D_SURFACEIMPERFECTIONS008, CC0_D_SURFACEIMPERFECTIONS002, alt);
+                let sz = cc0_dsize(li);
+                let sc = select(vec2<f32>(sz.x * 1.4, sz.y * 0.9), vec2<f32>(sz.x * 0.65, sz.y * 0.65), alt);
+                let m = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sc + vec2<f32>(h * 7.3, h * 11.1), li, gxa / sc, gya / sc).a;
+                let breakup = 0.60 + 0.40 * st_noise(vec2<f32>(along * 0.45 + h * 13.0, across * 1.1 + 3.7));
+                let w = clamp(smoothstep(0.24, 0.78, m) * breakup * env, 0.0, 1.0);
+                dark = dark * (1.0 - select(0.14, 0.28, alt) * w);
+                ao_mul = ao_mul * (1.0 - select(0.08, 0.14, alt) * w);
+                let rt = select(0.38, 0.54, alt);
+                let rw = w * select(0.55, 0.75, alt);
+                if (rw > rough_w) {
+                    rough_tgt = rt;
+                    rough_w = rw;
+                }
+            } else if (abs(n.y) <= 0.55) {
+                // Baseboard & booth plinth mop/scuff grime rising from the floor line.
+                let base_h = world.y - (y_center - y_half * 0.35);
+                let reach = 0.48;
+                if (base_h >= -0.05 && base_h < reach) {
+                    let li = CC0_D_LEAKING008;
+                    let sz = cc0_dsize(li);
+                    let u_w = along / sz.x + h * 5.7;
+                    let v_w = clamp(1.0 - max(base_h, 0.0) / reach, 0.0, 0.995);
+                    let gxu = vec2<f32>(dot(dpx.xz, ax) / sz.x, -dpx.y / reach);
+                    let gyu = vec2<f32>(dot(dpy.xz, ax) / sz.x, -dpy.y / reach);
+                    let a = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(u_w, v_w), li, gxu, gyu).a;
+                    let w = clamp(a * (1.0 - smoothstep(reach * 0.45, reach, base_h)) * u_env * w_int, 0.0, 1.0);
+                    dark = dark * (1.0 - 0.26 * w);
+                    ao_mul = ao_mul * (1.0 - 0.16 * w);
+                    if (w * 0.6 > rough_w) {
+                        rough_tgt = 0.78;
+                        rough_w = w * 0.6;
+                    }
+                }
+            }
+        } else if (k8 == CC0_DK_STATION_VAULT_STREAK) {
+            if (abs(n.y) < 0.60) {
+                // Vertical concrete vault water-seepage & mineral efflorescence streaks running downward.
+                let span_y = max(2.0 * y_half, 0.6);
+                let v_dn = clamp(((y_center + y_half) - world.y) / span_y, 0.0, 0.995);
+                let li = select(CC0_D_LEAKING001, CC0_D_LEAKING003, h > 0.5);
+                let sz = cc0_dsize(li);
+                let u_w = along / sz.x + h * 9.1;
+                let gxu = vec2<f32>(dot(dpx.xz, ax) / sz.x, -dpx.y / span_y);
+                let gyu = vec2<f32>(dot(dpy.xz, ax) / sz.x, -dpy.y / span_y);
+                let a = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(u_w, v_dn), li, gxu, gyu).a;
+                let v_fade = smoothstep(0.0, 0.14, v_dn) * (1.0 - smoothstep(0.68, 1.0, v_dn));
+                let w = clamp(a * v_fade * u_env * w_int, 0.0, 1.0);
+                dark = dark * (1.0 - select(0.32, 0.38, alt) * w);
+                ao_mul = ao_mul * (1.0 - 0.18 * w);
+                if (!alt) {
+                    // Subtle damp mineral seepage sheen on water-streaked vault concrete.
+                    let wet_w = w * 0.55;
+                    if (wet_w > rough_w) {
+                        rough_tgt = 0.40;
+                        rough_w = wet_w;
+                    }
+                } else if (w * 0.65 > rough_w) {
+                    rough_tgt = 0.86;
+                    rough_w = w * 0.65;
+                }
+            } else if (n.y >= 0.60) {
+                if (!alt) {
+                    // Stair-nosing wear & platform-edge brake-dust strip.
+                    let li = CC0_D_SURFACEIMPERFECTIONS008;
+                    let sz = cc0_dsize(li);
+                    let m = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sz + vec2<f32>(h * 4.3, 2.1), li, gxa / sz, gya / sz).a;
+                    let w = clamp((0.35 + 0.65 * smoothstep(0.28, 0.75, m)) * env, 0.0, 1.0);
+                    dark = dark * (1.0 - 0.22 * w);
+                    ao_mul = ao_mul * (1.0 - 0.12 * w);
+                    if (w * 0.55 > rough_w) {
+                        rough_tgt = 0.58;
+                        rough_w = w * 0.55;
+                    }
+                } else {
+                    // Trackbed oil & rail-grease pools.
+                    let li = CC0_D_SURFACEIMPERFECTIONS002;
+                    let sc = cc0_dsize(li).x * 0.6;
+                    let m = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sc + vec2<f32>(h * 11.3, h * 5.9), li, gxa / sc, gya / sc).a;
+                    let w = clamp(smoothstep(0.26, 0.74, m) * env, 0.0, 1.0);
+                    dark = dark * (1.0 - 0.46 * w);
+                    ao_mul = ao_mul * (1.0 - 0.22 * w);
+                    if (w * 0.80 > rough_w) {
+                        rough_tgt = 0.26;
+                        rough_w = w * 0.80;
+                    }
+                }
+            }
+        } else if (k8 == CC0_DK_BRIDGE_DECK_WEAR) {
+            if (n.y > 0.55) {
+                if (!alt) {
+                    // 6-lane GGB / 5-lane Bay Bridge vehicular wheel-path tire polish & center oil drip strip.
+                    let wander = (st_noise(vec2<f32>(along * 0.08 + h * 17.0, 2.3)) - 0.5) * 0.18;
+                    let td = abs(abs(across + wander) - CC0_HALF_TRACK_M);
+                    let track = exp(-(td * td) / (2.0 * 0.30 * 0.30)) * (0.72 + 0.28 * st_noise(vec2<f32>(along * 0.25 + h * 23.0, across * 1.4)));
+                    let tw = clamp(track * u_env * y_env * w_int, 0.0, 1.0);
+                    dark = dark * (1.0 - 0.16 * tw);
+                    if (tw * 0.72 > rough_w) {
+                        rough_tgt = 0.46;
+                        rough_w = tw * 0.72;
+                    }
+                    let oil_band = exp(-(across * across) / (2.0 * 0.28 * 0.28));
+                    if (oil_band > 0.05) {
+                        let li = CC0_D_SURFACEIMPERFECTIONS002;
+                        let sz = cc0_dsize(li);
+                        let sc = vec2<f32>(sz.x * 1.5, sz.y * 0.55);
+                        let oa = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sc + vec2<f32>(h * 9.0, 3.1), li, gxa / sc, gya / sc).a;
+                        let ow = clamp(smoothstep(0.36, 0.76, oa) * oil_band * u_env * y_env * w_int, 0.0, 1.0);
+                        dark = dark * (1.0 - 0.30 * ow);
+                        if (ow * 0.65 > rough_w) {
+                            rough_tgt = 0.34;
+                            rough_w = ow * 0.65;
+                        }
+                    }
+                } else {
+                    // Pedestrian bridge walkway center foot-wear strip & railing-base marine salt grime.
+                    let li = CC0_D_SURFACEIMPERFECTIONS008;
+                    let sz = cc0_dsize(li);
+                    let m = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sz + vec2<f32>(h * 6.1, 1.9), li, gxa / sz, gya / sz).a;
+                    let cw = exp(-(across * across) / max(2.0 * (d1.y * 0.44) * (d1.y * 0.44), 0.04));
+                    let foot = clamp(cw * (0.45 + 0.55 * smoothstep(0.28, 0.78, m)) * u_env * y_env * w_int, 0.0, 1.0);
+                    let edge_frac = abs(across) / max(d1.y, 0.1);
+                    let rail_band = smoothstep(0.62, 0.96, edge_frac);
+                    let rail_grime = clamp(rail_band * (0.50 + 0.50 * m) * u_env * y_env * w_int, 0.0, 1.0);
+                    dark = dark * (1.0 - 0.13 * foot - 0.25 * rail_grime);
+                    ao_mul = ao_mul * (1.0 - 0.08 * foot - 0.18 * rail_grime);
+                    let wmax = max(foot * 0.5, rail_grime * 0.65);
+                    if (wmax > rough_w) {
+                        rough_tgt = 0.84;
+                        rough_w = wmax;
+                    }
+                }
+            }
+        } else if (k8 == CC0_DK_BRIDGE_JOINT_GRIME) {
+            if (n.y > 0.45) {
+                if (!alt) {
+                    // Expansion-joint bituminous tar & grime band across bridge deck/walkway.
+                    let li = CC0_D_SURFACEIMPERFECTIONS002;
+                    let sz = cc0_dsize(li);
+                    let m = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / (sz * 0.5) + vec2<f32>(h * 7.7, 4.3), li, gxa / (sz * 0.5), gya / (sz * 0.5)).a;
+                    let core = 1.0 - smoothstep(0.18, 0.92, abs(across) / max(d1.y, 0.05));
+                    let w = clamp((core * 0.72 + core * smoothstep(0.30, 0.75, m) * 0.40) * u_env * y_env * w_int, 0.0, 1.0);
+                    dark = dark * (1.0 - 0.44 * w);
+                    ao_mul = ao_mul * (1.0 - 0.28 * w);
+                    if (w * 0.70 > rough_w) {
+                        rough_tgt = 0.42;
+                        rough_w = w * 0.70;
+                    }
+                } else {
+                    // Toll-lane braking tire skid & centered engine oil drip pool.
+                    let lt = CC0_D_TIRETRACKS001;
+                    let tread_h = textureSampleGrad(cc0_drhm, cc0_samp, vec2<f32>(along * 0.55 + h * 5.0, across * 1.15), lt, gxa * 0.55, gya * 1.15).z;
+                    let td = abs(abs(across) - CC0_HALF_TRACK_M);
+                    let skid = exp(-(td * td) / (2.0 * 0.24 * 0.24)) * smoothstep(0.68, 0.28, tread_h) * env;
+                    let li = CC0_D_SURFACEIMPERFECTIONS002;
+                    let sc = cc0_dsize(li).x * 0.45;
+                    let oa = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sc + vec2<f32>(h * 13.7, h * 4.1), li, gxa / sc, gya / sc).a;
+                    let r = length(vec2<f32>(along / max(d1.x, 0.2), across / max(d1.y * 0.55, 0.2)));
+                    let pool = (1.0 - smoothstep(0.20, 0.95, r)) * (0.45 + 0.55 * smoothstep(0.32, 0.72, oa)) * y_env * w_int;
+                    let w = clamp(max(skid * 0.85, pool), 0.0, 1.0);
+                    dark = dark * (1.0 - 0.42 * w);
+                    ao_mul = ao_mul * (1.0 - 0.20 * w);
+                    if (w * 0.75 > rough_w) {
+                        rough_tgt = 0.34;
+                        rough_w = w * 0.75;
+                    }
+                }
+            }
+        } else if (k8 == CC0_DK_BRIDGE_RUST_STREAK) {
+            if (abs(n.y) < 0.72 || n.y < -0.45) {
+                let span_y = max(2.0 * y_half, 0.8);
+                let v_dn = clamp(((y_center + y_half) - world.y) / span_y, 0.0, 0.995);
+                let li = select(CC0_D_LEAKING001, CC0_D_LEAKING003, h > 0.5);
+                let sz = cc0_dsize(li);
+                let u_w = (along + across * 0.35) / sz.x + h * 11.7;
+                let gxu = vec2<f32>(dot(dpx.xz, ax) / sz.x, -dpx.y / span_y);
+                let gyu = vec2<f32>(dot(dpy.xz, ax) / sz.x, -dpy.y / span_y);
+                let a = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(u_w, v_dn), li, gxu, gyu).a;
+                let v_fade = smoothstep(0.0, 0.12, v_dn) * (1.0 - smoothstep(0.65, 1.0, v_dn));
+                let w = clamp(a * v_fade * u_env * w_int, 0.0, 1.0);
+                if (!alt) {
+                    // Warm salt-air iron-oxide rust streaks beneath bridge tower rivets, ledges & drains.
+                    let rust_col = vec3<f32>(0.24, 0.095, 0.045);
+                    let rw = w * 0.58;
+                    tint_col = mix(tint_col, rust_col, rw / max(tint_w + rw, 1e-4));
+                    tint_w = min(tint_w + rw, 0.68);
+                    dark = dark * (1.0 - 0.18 * w);
+                    ao_mul = ao_mul * (1.0 - 0.14 * w);
+                    if (w * 0.72 > rough_w) {
+                        rough_tgt = 0.84;
+                        rough_w = w * 0.72;
+                    }
+                } else {
+                    // Paint-chalk (exposed vertical steel) & Bay Bridge lower-deck exhaust soot (undersides).
+                    let underside = n.y < -0.35;
+                    if (underside) {
+                        let soot = clamp((0.35 + 0.65 * a) * u_env * v_env * y_env * w_int, 0.0, 1.0);
+                        dark = dark * (1.0 - 0.38 * soot);
+                        ao_mul = ao_mul * (1.0 - 0.18 * soot);
+                        if (soot * 0.75 > rough_w) {
+                            rough_tgt = 0.88;
+                            rough_w = soot * 0.75;
+                        }
+                    } else {
+                        let chalk_col = (*s).albedo * vec3<f32>(1.14, 1.12, 1.10) + vec3<f32>(0.025);
+                        let cw = w * 0.34;
+                        tint_col = mix(tint_col, chalk_col, cw / max(tint_w + cw, 1e-4));
+                        tint_w = min(tint_w + cw, 0.45);
+                        if (w * 0.65 > rough_w) {
+                            rough_tgt = 0.86;
+                            rough_w = w * 0.65;
+                        }
+                    }
+                }
+            }
+        } else if (k8 == CC0_DK_PLAZA_PATINA) {
+            if (n.y > 0.50) {
+                if (!alt) {
+                    // Ferry Building arcade terrazzo/sandstone foot-wear & Dolores walkway/court scuffs.
+                    let li = CC0_D_SURFACEIMPERFECTIONS008;
+                    let sz = cc0_dsize(li);
+                    let m = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sz + vec2<f32>(h * 8.3, h * 3.7), li, gxa / sz, gya / sz).a;
+                    let w = clamp(smoothstep(0.24, 0.78, m) * env, 0.0, 1.0);
+                    dark = dark * (1.0 - 0.18 * w);
+                    ao_mul = ao_mul * (1.0 - 0.10 * w);
+                    if (w * 0.55 > rough_w) {
+                        rough_tgt = 0.70;
+                        rough_w = w * 0.55;
+                    }
+                } else {
+                    // Conservatory damp herringbone-brick moss & mineral water rings around lily basin / planters.
+                    let li = CC0_D_SURFACEIMPERFECTIONS002;
+                    let sz = cc0_dsize(li) * 0.65;
+                    let m = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(along, across) / sz + vec2<f32>(h * 5.1, h * 9.7), li, gxa / sz, gya / sz).a;
+                    let damp = clamp((0.35 + 0.65 * smoothstep(0.25, 0.75, m)) * env, 0.0, 1.0);
+                    let moss_n = st_noise(world.xz * 2.1 + h * 19.0);
+                    let moss = smoothstep(0.48, 0.82, moss_n + m * 0.35) * damp;
+                    let moss_col = (*s).albedo * vec3<f32>(0.54, 0.68, 0.42);
+                    let mw = moss * 0.48;
+                    tint_col = mix(tint_col, moss_col, mw / max(tint_w + mw, 1e-4));
+                    tint_w = min(tint_w + mw, 0.55);
+                    dark = dark * (1.0 - 0.28 * damp);
+                    ao_mul = ao_mul * (1.0 - 0.16 * damp);
+                    if (damp * 0.70 > rough_w) {
+                        rough_tgt = 0.36;
+                        rough_w = damp * 0.70;
+                    }
+                }
+            } else {
+                // Ferry Building / Conservatory cornice rainwater drip streaks & plinth salt grime.
+                let span_y = max(2.0 * y_half, 0.8);
+                let v_dn = clamp(((y_center + y_half) - world.y) / span_y, 0.0, 0.995);
+                let li = select(CC0_D_LEAKING008, CC0_D_LEAKING001, alt);
+                let sz = cc0_dsize(li);
+                let u_w = along / sz.x + h * 6.7;
+                let gxu = vec2<f32>(dot(dpx.xz, ax) / sz.x, -dpx.y / span_y);
+                let gyu = vec2<f32>(dot(dpy.xz, ax) / sz.x, -dpy.y / span_y);
+                let a = textureSampleGrad(cc0_dalbedo, cc0_samp, vec2<f32>(u_w, v_dn), li, gxu, gyu).a;
+                let w = clamp(a * (1.0 - smoothstep(0.60, 1.0, v_dn)) * u_env * w_int, 0.0, 1.0);
+                dark = dark * (1.0 - 0.24 * w);
+                ao_mul = ao_mul * (1.0 - 0.14 * w);
+                if (w * 0.60 > rough_w) {
+                    rough_tgt = 0.78;
+                    rough_w = w * 0.60;
+                }
+            }
+        }
+    }
+
+    let eff_dark = mix(1.0, clamp(dark, 0.35, 1.0), dist_fade);
+    (*s).albedo = mix((*s).albedo * eff_dark, tint_col, clamp(tint_w * dist_fade, 0.0, 0.75));
+    (*s).rough = clamp(mix((*s).rough, rough_tgt, clamp(rough_w * dist_fade, 0.0, 0.88)), 0.05, 0.98);
+    (*s).ao = clamp((*s).ao * mix(1.0, clamp(ao_mul, 0.40, 1.0), dist_fade), 0.15, 1.0);
 }
 
 // Street decals (cc0_decals.rs): the tile's grid cell under the fragment, each

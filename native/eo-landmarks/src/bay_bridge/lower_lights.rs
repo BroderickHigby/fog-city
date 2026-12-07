@@ -35,6 +35,19 @@ pub fn lens_luminance(js: &crate::LandmarksJs) -> f64 {
         / (std::f64::consts::PI * BODY_LENGTH_M * BODY_WIDTH_M * GLASS_FRACTION)
 }
 
+/// Crisp 4,000 K neutral-cool LED chromaticity (linear RGB at unit luminance)
+/// for the modern West Span lower-deck luminaires (BATA 2025 Toll Bridge Report).
+pub fn led_colour_linear() -> [f32; 3] {
+    crate::lights::unit_luminance(0xf2f6ff)
+}
+
+/// HDR emissive luminance (cd/m²) for the lower-deck LED linear diffuser strips
+/// so they register crisp practical bloom under the upper deck. Grounded in the
+/// Lambertian lower bound `lens_luminance(js)` with physical diffuser peak gain.
+pub fn hdr_lens_luminance(js: &crate::LandmarksJs) -> f64 {
+    lens_luminance(js) * 1.65
+}
+
 // The historical design average is three foot-candles. Use its maintained
 // illuminance as a proxy until modern as-built photometry is available.
 pub const ROAD_LUX: f64 = 3.0 / (0.3048 * 0.3048);
@@ -104,9 +117,7 @@ pub(super) fn draw(
         let b = end(1., -w, y);
         let c = end(1., w, y);
         let d = end(-1., w, y);
-        if linear_lenses() {
-            steel.lens_quads.push(steel.vertex_count());
-        }
+        steel.lens_quads.push(steel.vertex_count());
         // Frame::inward differs by span. The glass always faces the road.
         if (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) < 0. {
             steel.quad(a, b, c, d, lens);
@@ -157,13 +168,14 @@ pub(crate) fn lights(
     let cd = candela(height, panel, roadway, a.offset, range);
     let outer = eo_sky::lights::STREET_CUTOFF_DEG.to_radians();
     let inner = eo_sky::lights::STREET_PEAK_DEG.to_radians();
+    let led_rgb = led_colour_linear();
     fixtures
         .iter()
         .map(|s| {
             let mut l = crate::lights::light(
                 f.P(s.station, s.offset, lens_y(p, s.station)),
                 f.P(s.station, s.offset, p.lower_top(s.station)),
-                [1.; 3],
+                led_rgb,
                 cd,
                 range,
                 outer,

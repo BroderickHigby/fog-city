@@ -14,6 +14,9 @@ use std::time::Instant;
 pub const SPAWN_SURVEYED: [f32; 2] = [1539.0, -366.0];
 /// Eye height above ground for the street walk.
 pub(crate) const EYE_HEIGHT_M: f32 = 1.7;
+/// The bench's animals line: sampled every this many frames, "near" within this of the eye.
+const ANIMALS_EVERY: usize = 10;
+const ANIMALS_NEAR_M: f32 = 30.0;
 /// Walking speed, metres per frame at a nominal 60 frames per second.
 const WALK_M_PER_FRAME: f32 = 1.4 / 60.0;
 /// Length of the authored-street walk over one segment.
@@ -135,7 +138,9 @@ mod structures_bench; // the grade-separated roads' paths (`--structures`)
 mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
-mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
+pub(crate) mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
+mod scale_card; // the scale check card (`--scale-card`)
+mod depth_probe; // the scale card's read of the scene depth
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
 pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
 
@@ -448,7 +453,68 @@ fn segments(world: &World, args: &Args, aspect: f32, far: f32) -> Vec<Segment> {
     .chain(structures_bench::under_viaduct_segment(world, frames, aspect, far))
     .chain(landmarks_bench::segments(world, frames, aspect, far)) // landmarks
     .chain(view_bench::turn_segments(world, frames, args.warmup, aspect, far))
+    .chain(subway_segment(world, frames, aspect, far)) // (`--subway`) None without the stations
     .collect()
+}
+
+/// (`--subway`; with `--subway-art` the station's baked art) Embarcadero from the street down:
+/// the eye down the first street flight to the concourse, then along each level's walk (its
+/// floor's centre, the box's axis +-30 m), teleporting between levels. The waypoints are the
+/// deck's (on eo-net's ground, as station.rs builds it), not literals.
+fn subway_segment(world: &World, frames: usize, aspect: f32, far: f32) -> Option<Segment> {
+    if !eo_landmarks::features::subway() {
+        return None;
+    }
+    let elev = &world.elevation;
+    let b = eo_landmarks::subway_deck::build_on_terrain(eo_landmarks::subway::station(crate::station::STATION).ok()?, eo_landmarks::subway::dimensions().ok()?, &|x, z| elev.sample(x, z).unwrap_or(0.0)).ok()?;
+    let ramp = b.ramps.iter().find(|r| r.upper == 0)?;
+    let eye = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32 + EYE_HEIGHT_M, p[2] as f32);
+    let axis = {
+        let h = b.deck.view.heading_deg.to_radians() as f32;
+        Vec3::new(h.sin(), 0.0, -h.cos())
+    };
+    // each level's walk: the mean of its walkable triangles at its height
+    let centre = |level: i32| -> Option<Vec3> {
+        let y = *b.level_y.get(&level)?;
+        let pts: Vec<[f64; 3]> = b.deck.walk.iter().filter(|t| t.iter().all(|p| (p[1] - y).abs() < 0.05)).map(|t| [(t[0][0] + t[1][0] + t[2][0]) / 3.0, y, (t[0][2] + t[1][2] + t[2][2]) / 3.0]).collect();
+        (!pts.is_empty()).then(|| {
+            let n = pts.len() as f64;
+            eye([pts.iter().map(|p| p[0]).sum::<f64>() / n, y, pts.iter().map(|p| p[2]).sum::<f64>() / n])
+        })
+    };
+    let mut legs: Vec<(Vec3, Vec3)> = vec![(eye(ramp.line[0]) + Vec3::Y * 0.3, eye(ramp.line[ramp.line.len() - 1]))];
+    for level in [-1, -2, -3] {
+        let c = centre(level)?;
+        legs.push((c - axis * 30.0, c + axis * 30.0));
+    }
+    let total: f32 = legs.iter().map(|(a, z)| a.distance(*z)).sum();
+    Some(Segment {
+        name: "subway_walk",
+        description: format!(
+            "Embarcadero station (--subway{}): down the street flight from ({:.0}, {:.0}), then 60 m along the concourse, the Muni and the BART platforms' walks (the eye {EYE_HEIGHT_M} m up, looking along the way), {total:.0} m over the segment",
+            if eo_landmarks::features::subway_art() { " --subway-art" } else { "" },
+            ramp.line[0][0],
+            ramp.line[0][2]
+        ),
+        camera: Box::new(move |i, n| {
+            let mut d = total * i as f32 / n.max(1) as f32;
+            let last = legs[legs.len() - 1];
+            let (mut pos, mut dir) = (last.1, (last.1 - last.0).normalize_or(axis));
+            for l in &legs {
+                let len = l.0.distance(l.1);
+                if d <= len {
+                    pos = l.0.lerp(l.1, d / len.max(1e-3));
+                    dir = (l.1 - l.0).normalize_or(axis);
+                    break;
+                }
+                d -= len;
+            }
+            Camera { far, ..Camera::new(pos, yaw_of(dir), (dir.y * 0.6).asin(), aspect) }
+        }),
+        frames,
+        paced: false,
+        streams: false,
+    })
 }
 
 /// Middle of the drawn buildings' extent (x -8348..5434, z -5964..8100), surveyed (`plan32` scales it).
@@ -470,13 +536,13 @@ const TS_RING: usize = 4;
 
 /// Bytes one resolved set of `per_frame` queries a frame takes in a resolve
 /// target (resolve offsets are 256-byte aligned).
-fn ts_chunk_stride(per_frame: u32) -> u64 {
+pub(crate) fn ts_chunk_stride(per_frame: u32) -> u64 {
     (per_frame as u64 * TS_FRAMES as u64 * 8).div_ceil(256) * 256
 }
 
 /// The timestamps of the first `chunks` sets resolved into `target` at
 /// `stride` bytes each (the alignment padding dropped).
-fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
+pub(crate) fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
     let bytes = chunks as u64 * stride;
     if bytes == 0 {
         return Ok(vec![]);
@@ -683,6 +749,18 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let cam = crate::park::conservatory_camera(&world, aspect, args.far);
             segs.push(Segment { name: "park_conservatory", description: "Standing on the Conservatory Valley garden path".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
         }
+        if only.iter().any(|s| s == "park_conservatory_interior") {
+            let cam = crate::park::conservatory_interior_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_interior", description: "Eye-level inside the Conservatory South Vestibule / Central Palm Dome".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_conservatory_wing") {
+            let cam = crate::park::conservatory_wing_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_wing", description: "Eye-level inside the Conservatory West Aquatic Plants wing".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_conservatory_east") {
+            let cam = crate::park::conservatory_east_wing_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_east", description: "Eye-level inside the Conservatory East Potted Plants wing".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
         // Match the standing and aerial review cameras for the cycling oval.
         for (name, description, eye, target, fov) in [
             ("park_cycle_verge", "Standing at the mown edge of the cycle track",
@@ -716,6 +794,18 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let cam = crate::park::flowerbed_camera(&world, aspect, args.far);
             segs.push(Segment { name: "park_flowerbeds", description: "At the eastern Conservatory beds at player eye height".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
         }
+        if only.iter().any(|s| s == "park_windmill_interior") {
+            let cam = crate::park::windmill_interior_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_windmill_interior", description: "Eye-level inside the Dutch Windmill octagonal timber ground chamber".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_rustic_bridge") {
+            let cam = crate::park::rustic_bridge_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_rustic_bridge", description: "Close-up oblique view of the Rustic Stone Bridge across Blue Heron Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_roman_bridge") {
+            let cam = crate::park::roman_bridge_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_roman_bridge", description: "Close-up oblique view of the Roman Bridge across Blue Heron Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
         segs.retain(|s| only.iter().any(|o| o == s.name));
     }
     anyhow::ensure!(!segs.is_empty() || args.capture_park, "no matching benchmark path");
@@ -725,7 +815,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     // the simulation, feed and agent library, live while the paths run.
     let mut agents = crate::agents::AgentRuntime::start(&world, args, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()));
     let mut props = crate::props::PropsRuntime::start(&world, args); // props
-    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args.audio_cues); // the null output (a bench never sounds); `--no-audio` for A/B
+    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args); // the null output (a bench never sounds); `--no-audio` for A/B
 
     // First frame: the load-time end point (footprints stand in for everything streamed).
     {
@@ -783,7 +873,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 let lib = agents.lib.as_ref().expect("capture has an agent library");
                 let height = lib.test_player.as_ref().map(|p| p.height).or_else(|| lib.meta.family_heights.first().copied());
                 agents.extras.push(body);
-                println!("scale reference {name}: {} at {:?}, model height {height:?} m, people scale {}", lib.meta.model_names[body.model as usize], p.feet, body.scale);
+                println!("scale reference {name}: {} at {:?}, model height {height:?} m, drawn scale {} (drawn height {:?} m)", lib.meta.model_names[body.model as usize], p.feet, body.scale, height.map(|h| h * body.scale));
             }
             settle_p(&ctx, &renderer, &world, &mut models, Some(&mut props), &cam, 600.0)?;
             crate::props::sync_parked(&ctx, &renderer, &mut props, &mut agents, &cam);
@@ -957,7 +1047,13 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the lighting additions' passes, a query set beside each, only with one of them on
         // (all off, the frame records no lighting pass and the bench runs as before).
         let lq = eo_render::lighting::QUERIES_PER_FRAME;
-        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps && args.look.lighting.any() {
+        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps
+            && (args.look.lighting.any()
+                || args.look.rt_shadows
+                || args.look.sky.dof
+                || args.look.sky.motion_blur
+                || args.look.sky.cine_camera)
+        {
             (0..ring).map(|_| ctx.device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("lighting-timestamps"), ty: wgpu::QueryType::Timestamp, count: lq * TS_FRAMES as u32 })).collect()
         } else {
             vec![]
@@ -1017,6 +1113,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut traces: Vec<FrameRecord> = Vec::with_capacity(total);
         let mut warmup = args.warmup;
         let mut cam_last = 0;
+        let mut animals: Vec<[u32; 4]> = vec![]; // the dogs and pigeons drawn, every `ANIMALS_EVERY`th frame after the warm-up
         let mut idle_ms = 0.0; // the last frame's wait for the GPU (prepay included)
         let bounds_before = renderer.bound_stats(); // (`--bounded-draws`) the bounded lists over this path (warm-up included)
         let counted_before = renderer.counts.as_ref().map(|c| c.stats()); // (the count emulation) its lists over this path, the same way
@@ -1081,8 +1178,12 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 }
                 agents.parked = hitch::timed(hitch::Phase::ParkedAgents, || props.parked_agents(agents.lib.as_deref(), cam.eye).to_vec()); // timed
             }
+            agents.driver_eye = Some(cam.eye);
             hitch::timed(hitch::Phase::Agents, || agents.pump(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), sim_dt)); // agents (counted in the pump)
             audio.frame(crate::audio::FrameIn::camera(&cam, sim_dt, &mut agents, &renderer, &world.elevation)); // audio (counted in the pump)
+            if cam_i >= args.warmup && i % ANIMALS_EVERY == 0 {
+                animals.push(agents.animals_drawn(cam.eye, ANIMALS_NEAR_M));
+            }
             let tp = Instant::now();
             if let Some(w) = renderer.water.get() {
                 w.set_time(cam_i as f64 * FRAME_PERIOD_S); // the sea's clock follows the path's
@@ -1098,6 +1199,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if !lighting_qsets.is_empty() {
                 renderer.set_lighting_timestamps(slot.map(|k| (lighting_qsets[k].clone(), lq * (i % TS_FRAMES) as u32)));
             }
+            renderer.arm_split_finish(); // (`--split-finish`; off: nothing) its parts finish on workers
             renderer.encode(&mut enc, attach, resolve, &targets.depth, ts);
             enc.copy_buffer_to_buffer(renderer.counter_buffer(), 0, &stats_buf, i as u64 * cw, cw);
             enc.copy_buffer_to_buffer(renderer.look.shadow_counter_buffer(), 0, &shadow_stats_buf, i as u64 * scw, scw);
@@ -1117,9 +1219,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if let Some((issued, slots)) = renderer.draw_range_stats() {
                 range_slots.push((issued as f64, slots as f64));
             }
-            let cmd = hitch::timed(hitch::Phase::Finish, || enc.finish());
+            let cmds = hitch::timed(hitch::Phase::Finish, || renderer.finish_frame(enc)); // (and the parts' workers)
             let t1 = Instant::now();
-            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, [cmd]))); // counted
+            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, cmds))); // counted
             let t2 = Instant::now();
             let c1 = hitch::thread_cycles();
             traces.push(FrameRecord { trace: hitch::take(), on_cpu_ms: hitch::on_cpu_ms(c0, c1), wait_ms, alloc, prepay: (prepay, prepay_ms, charged_ms) }); // + prepay
@@ -1246,6 +1348,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut probe_pass = vec![]; // facade
         let mut sky_passes: [Vec<f64>; 6] = Default::default(); // the sky passes, then the cloud-shadow map
         let (mut water_fft, mut water_copy, mut water_pass) = (vec![], vec![], vec![]); // water
+        let mut measured_water_gaps = Vec::new();
         let (mut water_ppr, mut scene_meter, mut wire_overlay) = (vec![], vec![], vec![]); // the gap's projected-reflection pass, the scene meter, the bridges' wire overlay
         // each pass's serial share: its end minus the previous pass's end in the frame's
         // order (Apple GPUs start a pass's clock while earlier passes still run, so
@@ -1286,7 +1389,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 // FFT (+ plain cull), the copy (the gap before the water pass), the water pass (+ the glass after the water).
                 let (qf, qw) = (eo_render::Q_WATER_FFT as usize, eo_render::Q_WATER as usize);
                 water_fft.push(ms(ts[b + qf], ts[b + qf + 1]));
-                water_copy.push(ms(ts[b + qf + 1], ts[b + qw]));
+                // Optional passes can have an unwritten (zero) timestamp, or
+                // overlap on tile GPUs. Neither gives a measured serial gap.
+                let gap_start = ts[b + qf + 1];
+                let gap_end = ts[b + qw];
+                water_copy.push((ts[b] != 0 && ts[b] <= gap_start && gap_start <= gap_end && gap_end <= ts[b + 9]).then(|| ms(gap_start, gap_end)));
                 let (qr, qm) = (eo_render::Q_WATER_PPR as usize, eo_render::Q_SCENE_METER as usize);
                 water_ppr.push(ms(ts[b + qr], ts[b + qr + 1]));
                 scene_meter.push(ms(ts[b + qm], ts[b + qm + 1]));
@@ -1306,6 +1413,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                     prev = prev.max(end);
                 }
             }
+            measured_water_gaps.extend(water_copy.iter().flatten().copied());
             let probe_json = {
                 let p = renderer.probe.stats(); // facade
                 json!({ "captures": p.captures, "faces": p.faces, "transfer": p.transfer, "frames_per_capture": p.last_capture_frames, "look_transfer_in_use": renderer.look.transfer(), "face_count_passes": p.count_passes, "face_count_waits": p.count_waits, "faces_without_count": p.uncounted_faces })
@@ -1337,7 +1445,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 "sky": sky_shots::describe(&renderer),
                 // water
                 "water_fft_pass_ms (FFT when water was seen lately, + the patch cull without occlusion)": summary(&water_fft),
-                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&water_copy),
+                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&measured_water_gaps),
+                "water_copy_frames_unmeasured": water_copy.iter().filter(|v| v.is_none()).count(),
                 "water_ppr_pass_ms (the projected reflection, inside that gap)": summary(&water_ppr),
                 "scene_meter_pass_ms (the reflected-light meter's histogram, before post)": summary(&scene_meter),
                 "wire_overlay_pass_ms (the bridges' wires over the resolved frame, before the scene meter)": summary(&wire_overlay),
@@ -1413,6 +1522,14 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             percentile(pump_b, 100.0),
         );
         audio.segment_report(seg.name, warmup); // audio
+        if animals.iter().any(|n| n[0] + n[2] > 0) {
+            let most = |k: usize| animals.iter().map(|n| n[k]).max().unwrap_or(0);
+            let share = |k: usize| 100.0 * animals.iter().filter(|n| n[k] > 0).count() as f64 / animals.len().max(1) as f64;
+            println!(
+                "    animals drawn (every {ANIMALS_EVERY}th frame): dogs at most {} ({} within {ANIMALS_NEAR_M} m, one or more near in {:.0} % of frames); pigeons at most {} ({} within {ANIMALS_NEAR_M} m, {:.0} %)",
+                most(0), most(1), share(1), most(2), most(3), share(3)
+            );
+        }
         println!(
             "    look (median / p95 ms): shadow cull {:.3} / {:.3}, shadow depth (3 cascades) {:.3} / {:.3}, ao {:.3} / {:.3}, probe {:.3} / {:.3} max {:.3}, post {:.3} / {:.3}; shadow casters {:.0}, shadow triangles {:.2} M",
             percentile(&sh_cull, 50.0),
@@ -1458,8 +1575,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             percentile(&water_occluded, 50.0),
             percentile(&water_fft, 50.0),
             percentile(&water_fft, 95.0),
-            percentile(&water_copy, 50.0),
-            percentile(&water_copy, 95.0),
+            percentile(&measured_water_gaps, 50.0),
+            percentile(&measured_water_gaps, 95.0),
             percentile(&water_pass, 50.0),
             percentile(&water_pass, 95.0),
             water_frames.map(|f| f.1).unwrap_or(0),
@@ -1513,7 +1630,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_ao", ao_pass[k]),
                 ("gpu_post", post[k]),
                 ("gpu_water_fft", water_fft[k]), // water
-                ("gpu_water_copy", water_copy[k]),
                 ("gpu_water_ppr", water_ppr[k]),
                 ("gpu_scene_meter", scene_meter[k]),
                 ("gpu_wire_overlay", wire_overlay[k]),
@@ -1530,7 +1646,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_props_casters", pr_casters.get(k).copied().unwrap_or(0.0)),
                 ("gpu_props_wires", pr_wires.get(k).copied().unwrap_or(0.0)),
             ];
-            let timed: f64 = v.iter().map(|p| p.1).sum::<f64>() - water_ppr[k]; // (the PPR pass lies inside the water gap)
+            let mut timed: f64 = v.iter().map(|p| p.1).sum();
+            if let Some(gap) = water_copy[k] {
+                v.push(("gpu_water_copy", gap));
+                timed += gap - water_ppr[k]; // The PPR pass lies inside a measured water gap.
+            }
             v.push(("gpu_untimed (agents compute/casters, gaps, other processes)", (gpu_total_ms[k] - timed).max(0.0)));
             v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
             v
@@ -1558,7 +1678,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 over += 1;
                 // + the frame's marks and bytes by target
                 println!(
-                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      marks {:?}; bytes by target {:?}",
+                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      gpu serial {:?}\n      marks {:?}; bytes by target {:?}",
                     k + args.warmup,
                     frame_total[k],
                     cpu,
@@ -1581,6 +1701,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                             format!("; allocator blocks {b}, reserved {:.1} MB{}", res as f64 / 1e6, next.map(|(nb, nr)| format!(" (this frame: {:+} blocks, {:+.1} MB)", nb as i64 - b as i64, (nr as f64 - res as f64) / 1e6)).unwrap_or_default())
                         })
                         .unwrap_or_default(),
+                    // each pass's own share (its end minus the previous pass's end): Apple GPUs start a pass's
+                    // clock while earlier passes run, so the windows above overlap and the longest misleads.
+                    SERIAL.iter().zip(&serial).filter_map(|((n, _), v)| v.get(k).filter(|d| **d >= 0.05).map(|d| format!("{n} {d:.2}"))).collect::<Vec<_>>(),
                     r.trace.marks(),
                     r.trace.target_bytes(),
                 );
@@ -1753,6 +1876,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         }
         if let Some(r) = renderer.rt_reflect() {
             report["rt_reflect"] = r.stats().json();
+        }
+        if let Some(r) = renderer.rt_shadow() {
+            report["rt_shadow"] = r.stats().json();
         }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
@@ -1968,6 +2094,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "texture_arrays_used": true,
             "timestamp_query": ctx.timestamps,
             "wgpu_indirect_call_validation": args.indirect_validation,
+            "split_finish": args.split_finish,
             "timestamp_period_ns": period_ns,
         },
         "settings": {
@@ -1986,8 +2113,13 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadow_map": renderer.look.options.shadow_map,
             "shadows": renderer.look.options.shadows,
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
+            "stable_car_shadows": renderer.look.options.stable_car_shadows,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
+            "render_scale": renderer.look.effective_render_scale(),
+            "render_size": renderer.look.render_size(),
+            "dof_bytes": renderer.dof_bytes(),
+            "motion_blur_bytes": renderer.motion_blur_bytes(),
         },
         "loaded": {
             "static_objects": st.objects, "objects_in_gpu_table": renderer.object_count, "static_triangles": st.triangles, "static_vertices": st.vertices,
@@ -2076,8 +2208,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the count emulation (no MULTI_DRAW_INDIRECT_COUNT): what every list drew against its count.
         for s in c.stats() {
             println!(
-                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound), {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
-                s.label, s.readbacks, s.overflows, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
+                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound; {} recovered from the window), {} recovery culls waited for, {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
+                s.label, s.readbacks, s.overflows, s.window_recoveries, s.recovery_syncs, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
             );
         }
     }
@@ -2101,32 +2233,58 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["settings"]["quality"] = json!(args.quality.name());
     out["settings"]["budget_ms"] = json!(budget_ms);
     out["lighting"] = crate::quality::lighting_json(args);
-    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`) whether the passes ran, their settings and what they traced
+    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
+    out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
+    out["rt_shadows"] = serde_json::json!(args.look.rt_shadows); // primary hardware RT sun shadows (`--rt-shadows`)
+    out["rt_local_lights"] = serde_json::json!(args.look.rt_local_lights); // real `lt_frame` local lights inside `RtScene` (`--rt-local-lights`)
+    out["neon_lights"] = serde_json::json!(args.look.sky.neon_lights); // analytical neon sign local lights & wet streaks (`--neon-lights`)
+    out["wet_override"] = serde_json::json!(args.look.sky.wet_override); // explicit damp/wet ground override (`--wet [0..1]` / `--no-wet`)
+    out["vehicle_signal_lights"] = serde_json::json!(args.look.sky.vehicle_signal_lights); // decoupled compute turn/hazard/strobe ground lights (`--vehicle-signal-lights`)
+    out["god_rays"] = serde_json::json!(args.look.sky.god_rays); // 3D shadow-occluded froxel + far sun shafts (`--god-rays`)
+    out["marine_fog"] = serde_json::json!(args.look.sky.marine_fog); // 2D SF geographic marine layer & 16-step march (`--marine-fog`)
+    out["hybrid_rooms"] = serde_json::json!({
+        "enabled": args.look.hybrid_rooms,
+        "live": renderer.hybrid_rooms_live(),
+        "atlas_hybrid": renderer.rooms.is_hybrid,
+        "stats": renderer.hybrid_rooms_stats().map(|s| serde_json::json!({
+            "resident_tiles": s.resident_tiles,
+            "resident_rooms": s.resident_rooms,
+            "resident_instances": s.resident_instances,
+            "kits_loaded": s.kits_loaded,
+            "gpu_bytes": s.gpu_bytes,
+        })),
+    });
     out["grime"] = crate::quality::grime_json(args); // surface weathering (`--grime`)
     out["street_life"] = crate::quality::street_life_json(args); // litter, graffiti, posters (`--street-life`)
     out["stand_ins"] = crate::quality::stand_ins_json(args); // procedural models for absent prop GLBs (`--stand-ins`)
     out["surveyed_furniture"] = crate::quality::surveyed_furniture_json(args); // the furniture walk's mode (`--surveyed-furniture`)
     out["tree_basins"] = crate::quality::tree_basins_json(args); // the street trees' basins (`--tree-basins`)
-    out["street_pbr"] = serde_json::json!(crate::street_pbr()); // the street's physically based surface (`--street-pbr`)
-    out["street_wear"] = serde_json::json!(crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
-    out["road_wear"] = serde_json::json!(crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
-    out["pavement_age"] = serde_json::json!(crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
+    let street_pbr_on = args.look.street_pbr || crate::street_pbr();
+    out["street_pbr"] = serde_json::json!(street_pbr_on); // the street's physically based surface (`--street-pbr`)
+    out["street_wear"] = serde_json::json!(street_pbr_on || crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
+    out["road_wear"] = serde_json::json!(street_pbr_on || crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
+    out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
+    out["smooth_curb_step"] = serde_json::json!(crate::smooth_curb_step()); // smooth angled pedestrian curb traversal (`--smooth-curb-step`)
+    out["sidewalk_blend"] = serde_json::json!(eo_street::options::sidewalk_blend()); // walkable sidewalk-to-ground blending (`--sidewalk-blend`)
+    out["driveway_cuts"] = serde_json::json!(eo_street::options::driveway_cuts()); // 3D depressed driveway & lot curb cuts (`--driveway-cuts`)
+    out["real_paving"] = serde_json::json!(eo_street::options::real_paving() || eo_render::street_pbr::real_paving()); // 3-tier 4K CC0 paving materials (`--real-paving`)
     out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
     out["car_signals"] = serde_json::json!(args.look.car_signals); // live vehicle signals & emergency strobes (`--car-signals`)
     out["injury_fx"] = serde_json::json!(args.look.injury_fx); // optional incident smoke/debris (`--no-injury-fx`)
     out["street_tapers"] = serde_json::json!(crate::street_tapers()); // the kerbs tapered at plain joints (`--street-tapers`)
+    out["market_brick"] = serde_json::json!(eo_street::options::market_brick()); // Market Street's surveyed brick footways (`--market-brick`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["bike_lane_green"] = serde_json::json!(eo_street::options::bike_lane_green()); // their green at the standards' colour (`--bike-lane-green`)
     out["white_posts"] = serde_json::json!(eo_render::weathering::white_posts()); // their tubular markers white (`--white-posts`)
     out["matte_lane_paint"] = serde_json::json!(eo_render::weathering::matte_lane_paint()); // a wide coloured surfacing matte (`--matte-lane-paint`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
-    out["street_aggregate"] = serde_json::json!(crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
-    out["plaza_setts"] = serde_json::json!(crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
-    out["walk_relief"] = serde_json::json!(crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
-    out["street_glare"] = serde_json::json!(crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
+    out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
+    out["plaza_setts"] = serde_json::json!(street_pbr_on || crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
+    out["walk_relief"] = serde_json::json!(street_pbr_on || crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
+    out["street_glare"] = serde_json::json!(street_pbr_on || crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
     out["quay_fill"] = serde_json::json!(crate::quay_fill()); // the promenade paved on to the street's walk (`--quay-fill`)
     out["car_detail"] = crate::quality::car_detail_json(args); // far bodies and nearer full-detail cars (`--car-detail`)
     out["fleet_v4"] = serde_json::json!(args.fleet_v4); // the fleet-v4 car bodies (`--fleet-v4`)
@@ -2240,8 +2398,18 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             // (the frames were captured at the default noon, clear, before).
             let sky = sky_shots::enter(&renderer, args, seg.name);
             for i in frames {
-                // a frame looking into a wall or standing in a building moves on along the path.
-                let (i, moved) = clear_path_frame(seg, i, total);
+                // a frame looking into a wall or standing in a building moves on along the path
+                // (except interior showcase segments which intentionally stand inside walkable landmarks).
+                let is_interior = matches!(
+                    seg.name,
+                    "park_conservatory_interior"
+                        | "park_conservatory_wing"
+                        | "park_conservatory_east"
+                        | "park_windmill_interior"
+                        | "park_rustic_bridge"
+                        | "park_roman_bridge"
+                );
+                let (i, moved) = if is_interior { (i, None) } else { clear_path_frame(seg, i, total) };
                 if let Some(m) = moved {
                     println!("capture: {}: {m}", seg.name);
                 }
@@ -2413,7 +2581,7 @@ fn capture_street(eye: Vec3) -> Option<&'static eo_street::StreetWorld> {
 }
 
 /// the footprint a street-level eye stands in, if any.
-fn eye_inside_building(eye: Vec3) -> Option<u32> {
+pub(crate) fn eye_inside_building(eye: Vec3) -> Option<u32> {
     capture_street(eye)?.buildings.at(eye.x as f64, eye.z as f64)
 }
 
@@ -2434,6 +2602,20 @@ fn wall_ahead(eye: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         d += 0.1;
     }
     None
+}
+
+/// whether the level line between two street-level points crosses no
+/// building footprint (every 0.1 m; true off the street or without the
+/// capture's buildings).
+pub(crate) fn ground_line_clear(a: Vec3, b: Vec3) -> bool {
+    let Some(w) = capture_street(a) else { return true };
+    let v = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
+    let len = v.length();
+    let steps = (len / 0.1).ceil() as usize;
+    (0..=steps).all(|k| {
+        let p = a + v * (k as f32 / steps.max(1) as f32);
+        !w.buildings.contains(p.x as f64, p.z as f64)
+    })
 }
 
 /// why a camera would not show the street (inside a building, or a
@@ -2513,7 +2695,7 @@ pub(crate) fn capture(
 }
 
 /// The offscreen colour target written to `path` as a PNG.
-fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std::path::Path) -> Result<()> {
+pub(crate) fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std::path::Path) -> Result<()> {
     let rgba = read_color(ctx, color)?;
     write_png(path, color.width(), color.height(), &rgba)
 }
@@ -2522,8 +2704,9 @@ fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std::path::Path
 fn draw(ctx: &GpuContext, renderer: &Renderer, attach: &wgpu::TextureView, resolve: Option<&wgpu::TextureView>, depth: &wgpu::TextureView, cam: &Camera) {
     renderer.update(&ctx.queue, cam);
     let mut enc = ctx.device.create_command_encoder(&Default::default());
+    renderer.arm_split_finish(); // (`--split-finish`; off: nothing) the captures take the frame loops' path
     renderer.encode(&mut enc, attach, resolve, depth, None);
-    eo_render::pace::submit(&ctx.queue, [enc.finish()]); // counted
+    eo_render::pace::submit(&ctx.queue, renderer.finish_frame(enc)); // counted
 }
 
 /// The offscreen colour target read back, tightly packed RGBA8 rows.

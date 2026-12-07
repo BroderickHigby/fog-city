@@ -307,11 +307,38 @@ struct Green {
     /// (`--mown-grass`) OSM `landuse=meadow` or `natural=grassland` (kind "meadow" or
     /// "grassland"): grass left to grow, which `tree_class_of` lumps with `landuse=grass`.
     meadow: bool,
+    /// (`--mown-grass`) A mapped manicured lawn (`landuse=grass`), garden bed (`leisure=garden`),
+    /// or an irrigated urban park whose interior mapped `landuse=grass` lawns cover at least
+    /// `TENDED_PARK_GRASS_SHARE` of its area (e.g. Mission Dolores Park). Never planted as wild
+    /// annual oats or coastal scrub even on steep slopes or path/picnic edges.
+    tended_lawn: bool,
+    /// Helen Diller Playground (`w276125152`): when `dolores_park` draws its crisp curved
+    /// surfacing pads and retaining walls, keep the underlying 8 m terrain vertices green lawn
+    /// instead of coarse `playSurface` blocks bleeding onto the surrounding turf.
+    dolores_playground: bool,
     /// Kept ground the sand round a beach does not cover (`beach_sand_fit`):
     /// a lawn, garden, pitch, playground or other tended green, a paved
     /// green, inland water. Wild cover (scrub, heath, grassland, wetland,
     /// wood: the dunes behind a beach) and an enclosing park are not.
     own_ground: bool,
+}
+
+/// Share of a `leisure=park`'s area covered by interior `landuse=grass` polygons above which
+/// the enclosing park (its walkway borders and lawn margins) is treated as a tended urban lawn
+/// park rather than wild hill grassland (Mission Dolores Park is ~0.53; Bernal, McLaren, Twin
+/// Peaks, Corona Heights and Glen Canyon are 0.00).
+const TENDED_PARK_GRASS_SHARE: f64 = 0.35;
+
+/// OSM way id of Mission Dolores Park in `sf-lots-parks.json.gz` (bounded by 18th, 20th,
+/// Church and Dolores Streets; `plaza::load_areas` prefixes `"osm-green-"`).
+const DOLORES_PARK_ID: &str = "w23871270";
+
+/// OSM way id of Helen Diller Playground inside Mission Dolores Park (`sf-lots-parks.json.gz`;
+/// `plaza::load_areas` prefixes `"osm-green-"`).
+const DOLORES_PLAYGROUND_ID: &str = "w276125152";
+
+fn green_id_is(id: &str, raw: &str) -> bool {
+    id == raw || id.strip_prefix("osm-green-") == Some(raw)
 }
 
 /// `Green::own_ground`'s tended green kinds.
@@ -344,6 +371,8 @@ pub struct GroundCover {
     cells: HashMap<(i64, i64), Vec<u32>>,
     beaches: Vec<(Vec<[f64; 2]>, [f64; 2], [f64; 2])>,
     beach_cells: HashMap<(i64, i64), Vec<u32>>,
+    /// Index of Mission Dolores Park (`w23871270`), if present in the loaded greens.
+    dolores_park: Option<usize>,
 }
 
 const CELL: f64 = 64.0;
@@ -400,7 +429,10 @@ impl GroundCover {
 
     pub fn new(greens: &[Area], water: &[Area], beaches: &[BeachFeature]) -> Self {
         let bare = ["sand", "duneScrub", "bareEarth", "bareRock", "reservoirLid"];
+        let ring_area = |r: &[[f64; 2]]| (0..r.len()).map(|i| r[i][0] * r[(i + 1) % r.len()][1] - r[(i + 1) % r.len()][0] * r[i][1]).sum::<f64>().abs() / 2.0;
         let mut list = Vec::new();
+        let mut dolores_park = None;
+        let mut grass_info: Vec<([f64; 2], f64)> = Vec::new();
         for g in greens {
             let (mut mn, mut mx) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
             for p in &g.polygon {
@@ -412,6 +444,18 @@ impl GroundCover {
             let tone = tone_of(g);
             let surface = surface_tone(g);
             let tree_class = if surface.is_some_and(|s| !bare.contains(&s)) && g.kind != "pitch" && g.kind != "playground" { tree_class_of(&g.kind) } else { 0 };
+            let meadow = matches!(g.kind.as_str(), "meadow" | "grassland");
+            let tended_lawn = matches!(g.kind.as_str(), "grass" | "garden");
+            let dolores_playground = green_id_is(&g.id, DOLORES_PLAYGROUND_ID) && g.kind == "playground";
+            if g.kind == "grass" && g.polygon.len() >= 3 {
+                let n = g.polygon.len() as f64;
+                let cx = g.polygon.iter().map(|p| p[0]).sum::<f64>() / n;
+                let cz = g.polygon.iter().map(|p| p[1]).sum::<f64>() / n;
+                grass_info.push(([cx, cz], ring_area(&g.polygon)));
+            }
+            if green_id_is(&g.id, DOLORES_PARK_ID) && g.kind == "park" {
+                dolores_park = Some(list.len());
+            }
             list.push(Green {
                 ring: g.polygon.clone(),
                 holes: g.holes.clone(),
@@ -421,9 +465,31 @@ impl GroundCover {
                 tone,
                 beds: g.kind == "playground" && tone == Some("playSurface"),
                 tree_class,
-                meadow: matches!(g.kind.as_str(), "meadow" | "grassland"),
+                meadow,
+                tended_lawn,
+                dolores_playground,
                 own_ground: g.kind != "park" && (tone.is_none() || TENDED.contains(&g.kind.as_str())),
             });
+        }
+        // An enclosing urban park whose mapped `landuse=grass` lawns cover a large share of
+        // its area (e.g. Mission Dolores Park at 53%) keeps its walkway margins and lawn
+        // shoulders tended too (wild hill parks like Bernal/McLaren/Twin Peaks have 0%).
+        for g in &mut list {
+            if g.order.0 != 0 || g.ring.len() < 3 {
+                continue;
+            }
+            let area = ring_area(&g.ring);
+            if area <= 0.0 {
+                continue;
+            }
+            let interior_grass: f64 = grass_info
+                .iter()
+                .filter(|(c, ga)| *ga < area && c[0] >= g.min[0] && c[0] <= g.max[0] && c[1] >= g.min[1] && c[1] <= g.max[1] && in_ring(&g.ring, c[0], c[1]))
+                .map(|(_, ga)| *ga)
+                .sum();
+            if interior_grass / area >= TENDED_PARK_GRASS_SHARE {
+                g.tended_lawn = true;
+            }
         }
         // Inland standing water, painted after every green (no tree stands in it).
         for w in water.iter().filter(|w| w.kind != "beach") {
@@ -434,7 +500,7 @@ impl GroundCover {
                     mx[k] = mx[k].max(p[k]);
                 }
             }
-            list.push(Green { ring: w.polygon.clone(), holes: w.holes.clone(), min: mn, max: mx, order: (2, 0.0), tone: Some("water"), beds: false, tree_class: 0, meadow: false, own_ground: true });
+            list.push(Green { ring: w.polygon.clone(), holes: w.holes.clone(), min: mn, max: mx, order: (2, 0.0), tone: Some("water"), beds: false, tree_class: 0, meadow: false, tended_lawn: false, dolores_playground: false, own_ground: true });
         }
         let mut cells: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
         for (i, g) in list.iter().enumerate() {
@@ -462,7 +528,7 @@ impl GroundCover {
             }
             bl.push((b.polygon.clone(), mn, mx));
         }
-        Self { greens: list, cells, beaches: bl, beach_cells }
+        Self { greens: list, cells, beaches: bl, beach_cells, dolores_park }
     }
 
     /// The green (or inland water) painted last at (x, z), by the JS order.
@@ -484,10 +550,20 @@ impl GroundCover {
         best
     }
 
+    fn tone_name_for(&self, x: f64, z: f64, dolores_park_on: bool) -> Option<&'static str> {
+        let g = self.top(x, z)?;
+        if dolores_park_on && g.dolores_playground {
+            Some("grass")
+        } else if g.beds && play_bed_field(x, z) < 0.5 {
+            Some("grass")
+        } else {
+            g.tone
+        }
+    }
+
     /// The ground tone at (x, z), linear, or None (no green, or a paved one).
     pub fn tone_at(&self, x: f64, z: f64) -> Option<Linear> {
-        let g = self.top(x, z)?;
-        let name = if g.beds && play_bed_field(x, z) < 0.5 { "grass" } else { g.tone? };
+        let name = self.tone_name_for(x, z, crate::dolores_park::enabled())?;
         let (a, b) = pair(name)?;
         let (a, b) = (hex(a), hex(b));
         let t = ground_mottle(x, z);
@@ -496,8 +572,7 @@ impl GroundCover {
 
     /// the tone name `tone_at` draws at (x, z) (`grass`, `understory`, `court`, ...), or None.
     pub fn tone_name_at(&self, x: f64, z: f64) -> Option<&'static str> {
-        let g = self.top(x, z)?;
-        if g.beds && play_bed_field(x, z) < 0.5 { Some("grass") } else { g.tone }
+        self.tone_name_for(x, z, crate::dolores_park::enabled())
     }
 
     /// The park-tree class at (x, z) (`treeClassOf` of the green painted there; 0 none).
@@ -509,6 +584,19 @@ impl GroundCover {
     /// (OSM `landuse=meadow`, `natural=grassland`), not as mown grass (`landuse=grass`).
     pub fn meadow_at(&self, x: f64, z: f64) -> bool {
         self.top(x, z).is_some_and(|g| g.meadow)
+    }
+
+    /// (`--mown-grass`) Whether (x, z) lies on a mapped manicured lawn (`landuse=grass`),
+    /// garden bed (`leisure=garden`), or an irrigated lawn-dominated urban park (such as
+    /// Mission Dolores Park). Never carries wild annual oats or coyote-brush scrub.
+    pub fn tended_lawn_at(&self, x: f64, z: f64) -> bool {
+        let dp = crate::dolores_park::enabled();
+        self.top(x, z).is_some_and(|g| (g.tended_lawn || (dp && g.dolores_playground)) && !g.meadow)
+    }
+
+    /// Whether (x, z) lies inside Mission Dolores Park (`w23871270`).
+    pub fn in_dolores_park(&self, x: f64, z: f64) -> bool {
+        self.dolores_park.is_some_and(|i| self.in_green(i, x, z))
     }
 
     /// `beachSandSampler`: inside a mapped beach, or within `BEACH_SAND_REACH_M`
@@ -660,12 +748,16 @@ impl GroundCover {
         const CELL_M: f64 = 2.0;
         const MAX_NEAR: usize = 150;
         const ROOT_SINK_M: f64 = 0.08;
+        let skip_dolores = crate::vegetation::dolores_foliage();
         let mut out: Vec<(ParkTree, f64)> = Vec::new();
         for iz in (z0 / S).floor() as i64 - 1..=(z1 / S).ceil() as i64 {
             for ix in (x0 / S).floor() as i64 - 1..=(x1 / S).ceil() as i64 {
                 let x = (ix as f64 + 0.15 + tree_hash(ix, iz, 1) * 0.7) * S;
                 let z = (iz as f64 + 0.15 + tree_hash(ix, iz, 2) * 0.7) * S;
                 if x < x0 || x >= x1 || z < z0 || z >= z1 {
+                    continue;
+                }
+                if skip_dolores && self.in_dolores_park(x, z) {
                     continue;
                 }
                 let Some(rule) = tree_rule(self.tree_class_at(x, z)) else { continue };
@@ -768,5 +860,35 @@ mod mown_grass_tests {
         assert!(mown_grass());
         set_mown_grass(false);
         assert!(!mown_grass());
+    }
+
+    #[test]
+    fn lawn_dominated_urban_parks_keep_walkway_margins_tended() {
+        // An urban park with >= 35% interior mapped `landuse=grass` (like Mission Dolores Park,
+        // whose `plaza::load_areas` id carries the `"osm-green-"` prefix) keeps its margins tended;
+        // a wild hill park with no mapped `landuse=grass` does not.
+        let urban_park = Area { polygon: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]], ..area("osm-green-w23871270", "park", 0.0, 0.0) };
+        let lawn = Area { polygon: vec![[10.0, 10.0], [80.0, 10.0], [80.0, 80.0], [10.0, 80.0]], ..area("osm-green-l1", "grass", 0.0, 0.0) };
+        let wild_park = Area { polygon: vec![[200.0, 0.0], [300.0, 0.0], [300.0, 100.0], [200.0, 100.0]], ..area("osm-green-w_hill", "park", 0.0, 0.0) };
+        let c = GroundCover::new(&[urban_park, lawn, wild_park], &[], &[]);
+        assert!(c.tended_lawn_at(40.0, 40.0), "mapped landuse=grass");
+        assert!(c.tended_lawn_at(5.0, 5.0), "tended urban park margin");
+        assert!(c.in_dolores_park(5.0, 5.0));
+        assert!(!c.tended_lawn_at(250.0, 50.0), "wild hill park stays wild");
+        assert!(!c.in_dolores_park(250.0, 50.0));
+        // Helen Diller Playground keeps green terrain vertices while dolores_park is active,
+        // and restores its legacy mixed playSurface tone when disabled.
+        let pg = Area { id: "osm-green-w276125152".into(), kind: "playground".into(), ground: "mixed".into(), surface: String::new(), polygon: vec![[20.0, 20.0], [60.0, 20.0], [60.0, 60.0], [20.0, 60.0]], holes: vec![] };
+        let c2 = GroundCover::new(&[pg], &[], &[]);
+        let mut saw_play_surface_off = false;
+        for iy in 22..58 {
+            for ix in 22..58 {
+                assert_eq!(c2.tone_name_for(ix as f64, iy as f64, true), Some("grass"));
+                if c2.tone_name_for(ix as f64, iy as f64, false) == Some("playSurface") {
+                    saw_play_surface_off = true;
+                }
+            }
+        }
+        assert!(saw_play_surface_off, "disabling dolores_park restores playSurface beds");
     }
 }

@@ -456,10 +456,24 @@ impl Crowd {
         let reach = WALKER_LEN_M + WALKER_SLOW_GAP_M + WALKER_WIDTH_M;
         let mut clearance = WalkClearance::default();
         let mut closest = (f64::INFINITY, u32::MAX);
+        let mut cross_people: Vec<crate::vehicles::TrafficObstacle> = Vec::new();
+        let cross_avoid = net.has_contract();
         grid.query(x - reach, z - reach, x + reach, z + reach, |j| {
             let other = &self.walkers[j as usize];
-            if other.key == w.key || other.footway != w.footway || other.leg.is_some()
+            if other.key == w.key || other.leg.is_some()
                 || w.party.zip(other.party).is_some_and(|(a, b)| a.leader == b.leader) {
+                return;
+            }
+            if other.footway != w.footway {
+                if cross_avoid {
+                    cross_people.push(crate::vehicles::TrafficObstacle {
+                        pos: [self.x[j as usize], self.z[j as usize]],
+                        yaw: 0.0,
+                        length: WALKER_LEN_M,
+                        width: WALKER_WIDTH_M,
+                        level: 0,
+                    });
+                }
                 return;
             }
             let (dx, dz) = (self.x[j as usize] - x, self.z[j as usize] - z);
@@ -515,6 +529,9 @@ impl Crowd {
             apply_person(player);
         }
         for &person in extra_people {
+            apply_person(person);
+        }
+        for &person in &cross_people {
             apply_person(person);
         }
         clearance
@@ -1908,6 +1925,102 @@ mod corner_tests {
             walker.s, walker.leg_blocked, walker.leg.map(|l| (l.retreating, l.total)), prev_pos
         );
     }
+
+    #[test]
+    fn a_walker_trapped_inside_a_stopped_car_steps_clear_cleanly() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let timing = SignalTiming::from_standards(&Standards::load(&paths).unwrap()).unwrap();
+        let mut net = Network::new(timing);
+        net.add(NetworkBuild {
+            lanes: vec![crate::network::LaneBuild {
+                key: "road".into(),
+                segment: "street".into(),
+                street: "street".into(),
+                highway: "residential".into(),
+                role: crate::geom::LaneRole::Through,
+                painted_through_mapped: false,
+                width: 3.6,
+                points: vec![[0.0, 0.0], [0.0, 40.0]],
+                start_node: [0.0, 0.0],
+                end_node: [0.0, 40.0],
+                max_speed: 10.0,
+                control: crate::network::ControlKind::None,
+                outgoing: None,
+                legal: None,
+                tile: None,
+                level: 0,
+            }],
+            footways: vec![FootwayBuild {
+                points: vec![[0.0, 0.0], [0.0, 40.0]],
+                highway: "residential".into(),
+                segment: "street".into(),
+                road_side: 1,
+                normal: [1.0, 0.0],
+                cross_index: [None; 2],
+                original_arc_start: None,
+                node_keys: None,
+                tile: None,
+                ends: std::array::from_fn(|_| FootEndBuild {
+                    kerb_trim: 0.0,
+                    crossing_arc: 0.0,
+                    no_crossing: true,
+                    zebra_only: false,
+                }),
+            }],
+            ..Default::default()
+        });
+        let mut fleet = Fleet::default();
+        let mut rng = crate::rng::Mulberry32::new(91);
+        assert!(fleet.spawn(&net, &[0], &mut rng, 91));
+        fleet.cars[0].kind = 0;
+        fleet.cars[0].len = f64::from(PRESENTED_LENGTH[0]);
+        fleet.cars[0].wid = f64::from(PRESENTED_WIDTH[0]);
+        fleet.place(&net, 0, 0, 20.0, 0.0);
+        let car_body = (fleet.x[0], fleet.z[0], fleet.yaw[0], fleet.cars[0].len, fleet.cars[0].wid);
+
+        // Case A: Walker trapped inside stopped car's side footprint steps smoothly out.
+        let mut walker = Walker::new(1, 0, 22.0, -1, 1.2, 0.55, 1, false, 0.0);
+        let start = position_at(&net, &walker, walker.s);
+        assert!(geom::obb_clearance(start[0], start[1], car_body) <= 0.0, "test must start inside car OBB");
+        let ctx = walk_context(&net, &fleet, None);
+        let mut stats = CrowdStats::default();
+        let mut prev = start;
+        let mut cleared_step = None;
+        for step in 1..=180 {
+            step_walker(&ctx, &mut walker, FIXED_STEP_S, f64::INFINITY, &mut stats);
+            let cur = position_at(&net, &walker, walker.s);
+            let moved = geom::hypot(cur[0] - prev[0], cur[1] - prev[1]);
+            assert!(moved < 0.15, "escape step must stay smooth (jumped {moved:.3} m on step {step})");
+            if geom::obb_clearance(cur[0], cur[1], car_body) > 0.0 {
+                cleared_step = Some(step);
+                break;
+            }
+            prev = cur;
+        }
+        assert!(cleared_step.is_some(), "walker trapped inside stopped car must step clear");
+
+        // Case B: Walker pinned at footway end (`s = 40.0`) inside a stopped car walks backward clear.
+        fleet.place(&net, 0, 0, 38.5, 0.0);
+        let end_body = (fleet.x[0], fleet.z[0], fleet.yaw[0], fleet.cars[0].len, fleet.cars[0].wid);
+        let mut end_walker = Walker::new(2, 0, 40.0, 1, 1.2, 0.0, 1, false, 0.0);
+        let end_start = position_at(&net, &end_walker, end_walker.s);
+        assert!(geom::obb_clearance(end_start[0], end_start[1], end_body) <= 0.0, "Case B must start inside car");
+        let ctx_b = walk_context(&net, &fleet, None);
+        let mut prev_b = end_start;
+        let mut cleared_b = None;
+        for step in 1..=480 {
+            step_walker(&ctx_b, &mut end_walker, FIXED_STEP_S, f64::INFINITY, &mut stats);
+            let cur = position_at(&net, &end_walker, end_walker.s);
+            let moved = geom::hypot(cur[0] - prev_b[0], cur[1] - prev_b[1]);
+            assert!(moved < 0.15, "path-exit escape jumped {moved:.3} m on step {step}");
+            if geom::obb_clearance(cur[0], cur[1], end_body) > 0.0 {
+                cleared_b = Some(step);
+                break;
+            }
+            prev_b = cur;
+        }
+        assert!(cleared_b.is_some(), "walker pinned at footway end inside stopped car must clear backward");
+    }
 }
 
 /// `updateKerbWait`: true while the walker stands at the kerb.
@@ -1955,9 +2068,282 @@ fn update_kerb_wait(ctx: &WalkCtx, w: &mut Walker, dt: f64, stats: &mut CrowdSta
     true
 }
 
+/// If a walker is already trapped inside a stopped vehicle's footprint
+/// (`car.speed <= STALL_SPEED_MS`), step smoothly out toward the nearest clear
+/// side (lateral first when clearance increases, falling back along the path
+/// when lateral room saturates) rather than mutually freezing inside the car.
+fn escape_stopped_vehicle(ctx: &WalkCtx, w: &mut Walker, dt: f64, walk_end0: f64, walk_end1: f64) -> bool {
+    let net = ctx.net;
+    let start = position_at(net, w, w.s);
+    let mut trap: Option<(f64, usize, (f64, f64, f64, f64, f64))> = None;
+    let mut check_stopped = |i: usize| {
+        let car = &ctx.fleet.cars[i];
+        let stopped_or_crawling_brake = car.speed <= STALL_SPEED_MS || (car.braking && car.speed <= 1.5);
+        if ctx.fleet.level[i] != 0
+            || !stopped_or_crawling_brake
+            || ctx.traffic_observations.iter().any(|o| o.fleet_id == Some(car.id))
+        {
+            return;
+        }
+        let body = (ctx.fleet.x[i], ctx.fleet.z[i], ctx.fleet.yaw[i], car.len, car.wid);
+        let reach = car.len.hypot(car.wid) * 0.5 + 0.1;
+        if (body.0 - start[0]).powi(2) + (body.1 - start[1]).powi(2) > reach * reach {
+            return;
+        }
+        let clr = geom::obb_signed_clearance(start[0], start[1], body);
+        if clr <= 0.05 && trap.is_none_or(|(best, _, _)| clr < best) {
+            trap = Some((clr, i, body));
+        }
+    };
+    if let Some((grid, reach)) = ctx.obstacle_grid {
+        let r = reach + 0.1;
+        grid.query(start[0] - r, start[1] - r, start[0] + r, start[1] + r, |i| check_stopped(i as usize));
+    } else {
+        (0..ctx.fleet.cars.len()).for_each(check_stopped);
+    }
+    let Some((_, trap_idx, trap_body)) = trap else {
+        return false;
+    };
+
+    let min_other_clearance = |p: P2| -> f64 {
+        let mut best = f64::INFINITY;
+        let mut check_other = |c: TrafficObstacle| {
+            if c.level != 0 {
+                return;
+            }
+            let reach = c.length.hypot(c.width) * 0.5 + PERSON_CAPSULE_R_M + 0.5;
+            if (c.pos[0] - p[0]).powi(2) + (c.pos[1] - p[1]).powi(2) <= reach * reach {
+                let body = (c.pos[0], c.pos[1], c.yaw, c.length, c.width);
+                best = best.min(geom::obb_signed_clearance(p[0], p[1], body));
+            }
+        };
+        let mut fleet_car = |i: usize| {
+            if i == trap_idx || ctx.fleet.level[i] != 0 {
+                return;
+            }
+            let car = &ctx.fleet.cars[i];
+            if !ctx.traffic_observations.iter().any(|o| o.fleet_id == Some(car.id)) {
+                check_other(TrafficObstacle {
+                    pos: [ctx.fleet.x[i], ctx.fleet.z[i]],
+                    yaw: ctx.fleet.yaw[i],
+                    length: car.len,
+                    width: car.wid,
+                    level: 0,
+                });
+            }
+        };
+        if let Some((grid, reach)) = ctx.obstacle_grid {
+            let r = reach + PERSON_CAPSULE_R_M + 0.5;
+            grid.query(p[0] - r, p[1] - r, p[0] + r, p[1] + r, |i| fleet_car(i as usize));
+        } else {
+            (0..ctx.fleet.cars.len()).for_each(fleet_car);
+        }
+        ctx.vehicle.into_iter().chain(ctx.traffic_observations.iter().map(|o| o.obstacle)).for_each(check_other);
+        best
+    };
+
+    let start_other_clr = min_other_clearance(start);
+    let score = |p: P2| -> (f64, f64) {
+        let clr = geom::obb_signed_clearance(p[0], p[1], trap_body);
+        let (dx, dz) = (p[0] - trap_body.0, p[1] - trap_body.1);
+        let (s, c) = trap_body.2.sin_cos();
+        let df = (dx * s + dz * c).abs() - trap_body.3 * 0.5;
+        let dl = (dx * c - dz * s).abs() - trap_body.4 * 0.5;
+        (clr, df + dl)
+    };
+    let start_score = score(start);
+
+    let step_m = w.speed.max(GROUP_STEP_ASIDE_MPS) * dt;
+    let diag = step_m * std::f64::consts::FRAC_1_SQRT_2;
+    let keep_side = w.leg.filter(|l| l.kind == LegKind::Cross)
+        .map_or(0.0, |l| {
+            let sign = if l.retreating { -1.0 } else { 1.0 };
+            crossing_offset(w.s, l.total) * f64::from(w.dir) * sign
+        });
+    let lat_lo = -WALKER_LATERAL_LIMIT_M - keep_side - w.passing_offset;
+    let lat_hi = WALKER_LATERAL_LIMIT_M - keep_side - w.passing_offset;
+    let (lat_min, lat_max) = (lat_lo.min(lat_hi), lat_lo.max(lat_hi));
+    let (s_min, s_max) = if walk_end0 <= walk_end1 {
+        (walk_end0, walk_end1)
+    } else {
+        (0.0, w.total(net).max(0.0))
+    };
+
+    let prev_s = w.s;
+    let prev_lat = w.lateral;
+    let mut best_choice: Option<((f64, f64), f64, f64, P2)> = None;
+
+    // 1. Check whether pure lateral stepping within `[lat_min, lat_max]` reaches
+    // clearance > 0.05 at the current `s` (monotonic toward nearest clear side).
+    let mut best_lat_exit: Option<(f64, f64)> = None;
+    for dir in [1.0_f64, -1.0_f64] {
+        let mut off = 0.25_f64;
+        while off <= WALKER_LATERAL_LIMIT_M * 2.0 + 0.25 {
+            let cand_lat = (prev_lat + dir * off).clamp(lat_min, lat_max);
+            w.s = prev_s;
+            w.lateral = cand_lat;
+            let pos = position_at(net, w, prev_s);
+            if geom::obb_signed_clearance(pos[0], pos[1], trap_body) > 0.05 {
+                let other_clr = min_other_clearance(pos);
+                if other_clr >= PERSON_CAPSULE_R_M || other_clr >= start_other_clr - 1e-9 {
+                    let dist = (cand_lat - prev_lat).abs();
+                    if best_lat_exit.is_none_or(|(d, _)| dist < d) {
+                        best_lat_exit = Some((dist, cand_lat));
+                    }
+                    break;
+                }
+            }
+            if (cand_lat - lat_min).abs() < 1e-6 && dir < 0.0
+                || (cand_lat - lat_max).abs() < 1e-6 && dir > 0.0
+            {
+                break;
+            }
+            off += 0.25;
+        }
+    }
+    w.s = prev_s;
+    w.lateral = prev_lat;
+    if let Some((_, target_lat)) = best_lat_exit {
+        let cand_lat = prev_lat + (target_lat - prev_lat).clamp(-step_m, step_m);
+        w.s = prev_s;
+        w.lateral = cand_lat;
+        let pos = position_at(net, w, prev_s);
+        w.lateral = prev_lat;
+        if geom::hypot(pos[0] - start[0], pos[1] - start[1]) > 1e-6 {
+            best_choice = Some((score(pos), prev_s, cand_lat, pos));
+        }
+    }
+
+    // 2. If lateral room alone cannot clear the car at `prev_s`, scan both
+    // directions along `s` within `[s_min, s_max]` for the shortest clear exit
+    // along the path (monotonic — prevents local-maximum ping-pong at footway ends).
+    if best_choice.is_none() {
+        let scan_max = trap_body.3 + trap_body.4 + 2.0;
+        let scan_step = 0.5_f64;
+        let mut best_exit: Option<(f64, i8, f64)> = None;
+        for dir in [1i8, -1i8] {
+            let mut dist = scan_step;
+            while dist <= scan_max {
+                let raw_s = prev_s + f64::from(dir) * dist;
+                if raw_s < s_min - 1e-6 || raw_s > s_max + 1e-6 {
+                    break;
+                }
+                let cand_s = raw_s.clamp(s_min, s_max);
+                for cand_lat in [prev_lat, lat_min, lat_max] {
+                    let cand_lat = cand_lat.clamp(lat_min, lat_max);
+                    w.s = cand_s;
+                    w.lateral = cand_lat;
+                    let pos = position_at(net, w, cand_s);
+                    if geom::obb_signed_clearance(pos[0], pos[1], trap_body) > 0.05 {
+                        let other_clr = min_other_clearance(pos);
+                        if other_clr >= PERSON_CAPSULE_R_M || other_clr >= start_other_clr - 1e-9 {
+                            if best_exit.is_none_or(|(d, _, _)| dist < d) {
+                                best_exit = Some((dist, dir, cand_lat));
+                            }
+                            break;
+                        }
+                    }
+                }
+                if best_exit.is_some_and(|(d, _, _)| d <= dist) {
+                    break;
+                }
+                dist += scan_step;
+            }
+        }
+        w.s = prev_s;
+        w.lateral = prev_lat;
+        if let Some((_, dir, target_lat)) = best_exit {
+            let cand_s = (prev_s + f64::from(dir) * step_m).clamp(s_min, s_max);
+            let cand_lat = prev_lat + (target_lat - prev_lat).clamp(-step_m, step_m);
+            w.s = cand_s;
+            w.lateral = cand_lat;
+            let pos = position_at(net, w, cand_s);
+            w.s = prev_s;
+            w.lateral = prev_lat;
+            if geom::hypot(pos[0] - start[0], pos[1] - start[1]) > 1e-6 {
+                best_choice = Some((score(pos), cand_s, cand_lat, pos));
+            }
+        }
+    }
+
+    // 3. Fallback when the whole reachable path lies inside the footprint:
+    // take any local 8-direction step that increases signed clearance.
+    if best_choice.is_none() {
+        for (ds, dlat) in [
+            (0.0, step_m),
+            (0.0, -step_m),
+            (step_m, 0.0),
+            (-step_m, 0.0),
+            (diag, diag),
+            (diag, -diag),
+            (-diag, diag),
+            (-diag, -diag),
+        ] {
+            let cand_s = (prev_s + ds).clamp(s_min, s_max);
+            let cand_lat = (prev_lat + dlat).clamp(lat_min, lat_max);
+            w.s = cand_s;
+            w.lateral = cand_lat;
+            let pos = position_at(net, w, cand_s);
+            let moved = geom::hypot(pos[0] - start[0], pos[1] - start[1]);
+            if moved <= 1e-6 {
+                continue;
+            }
+            let other_clr = min_other_clearance(pos);
+            if other_clr < PERSON_CAPSULE_R_M && other_clr < start_other_clr - 1e-9 {
+                continue;
+            }
+            let sc = score(pos);
+            let improves = sc.0 > start_score.0 + 1e-9
+                || ((sc.0 - start_score.0).abs() <= 1e-9 && sc.1 > start_score.1 + 1e-9);
+            if !improves {
+                continue;
+            }
+            let better = best_choice.is_none_or(|(bsc, ..)| {
+                sc.0 > bsc.0 + 1e-9 || ((sc.0 - bsc.0).abs() <= 1e-9 && sc.1 > bsc.1)
+            });
+            if better {
+                best_choice = Some((sc, cand_s, cand_lat, pos));
+            }
+        }
+        w.s = prev_s;
+        w.lateral = prev_lat;
+    }
+
+    let Some((_, best_s, best_lat, best_pos)) = best_choice else {
+        return false;
+    };
+    let moved = geom::hypot(best_pos[0] - start[0], best_pos[1] - start[1]);
+    w.s = best_s;
+    w.lateral = best_lat;
+    if w.leg.is_none() && (best_s - prev_s).abs() > 1e-6 {
+        w.dir = if best_s > prev_s { 1 } else { -1 };
+    }
+    w.ground_speed = moved / dt;
+    w.gait += w.gait_freq * dt * (w.ground_speed / w.speed.max(0.4));
+    let target = (best_pos[0] - start[0]).atan2(best_pos[1] - start[1]);
+    if w.yaw.is_nan() {
+        w.yaw = target;
+    } else {
+        let turn = PEDESTRIAN_TURN_RATE * dt.max(0.0);
+        let diff = normalize_angle(target - w.yaw);
+        w.yaw = normalize_angle(w.yaw + js_clamp(diff, -turn, turn));
+    }
+    true
+}
+
 /// `updatePedestrian` for an ambient walker.
 fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut CrowdStats) {
     let net = ctx.net;
+    let total = w.total(net);
+    let routed = w.leg.is_none();
+    let (walk_end0, walk_end1) = if routed {
+        (foot_end_arc(net, w.footway, 0), total - foot_end_arc(net, w.footway, 1))
+    } else {
+        (0.0, total)
+    };
+    if dt > 0.0 && escape_stopped_vehicle(ctx, w, dt, walk_end0, walk_end1) {
+        return;
+    }
     let waiting = update_kerb_wait(ctx, w, dt, stats);
     let on_leg = w.leg.is_some();
     let scheduled = if waiting || on_leg { false } else { w.advance_activity(net, ctx.hour, dt, ctx.groups, ctx.windows) };
@@ -2183,32 +2569,44 @@ fn step_walker(ctx: &WalkCtx, w: &mut Walker, dt: f64, gap: f64, stats: &mut Cro
         }
     }
     if w.s >= walk_end1 {
-        w.s = walk_end1;
-        match route_at_end(ctx, w, 1, stats) {
-            PathEnd::Reverse => w.dir = -1,
-            PathEnd::Wait if ctx.squeeze_deadlocks && moving && w.kerb.is_none() => {
-                w.leg_blocked += dt;
-                if w.leg_blocked >= 3.5 {
-                    w.dir = -1;
-                    w.leg_blocked = 0.0;
-                    stats.reversals += 1;
+        let snap_ok = (walk_end1 - w.s).abs() <= 1e-3
+            || vehicle_hit_fraction(ctx, position_at(net, w, w.s), position_at(net, w, walk_end1), PERSON_CAPSULE_R_M, false) >= 1.0;
+        if snap_ok {
+            w.s = walk_end1;
+            match route_at_end(ctx, w, 1, stats) {
+                PathEnd::Reverse => w.dir = -1,
+                PathEnd::Wait if ctx.squeeze_deadlocks && moving && w.kerb.is_none() => {
+                    w.leg_blocked += dt;
+                    if w.leg_blocked >= 3.5 {
+                        w.dir = -1;
+                        w.leg_blocked = 0.0;
+                        stats.reversals += 1;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
+        } else {
+            w.dir = -1;
         }
     } else if w.s <= walk_end0 {
-        w.s = walk_end0;
-        match route_at_end(ctx, w, 0, stats) {
-            PathEnd::Reverse => w.dir = 1,
-            PathEnd::Wait if ctx.squeeze_deadlocks && moving && w.kerb.is_none() => {
-                w.leg_blocked += dt;
-                if w.leg_blocked >= 3.5 {
-                    w.dir = 1;
-                    w.leg_blocked = 0.0;
-                    stats.reversals += 1;
+        let snap_ok = (walk_end0 - w.s).abs() <= 1e-3
+            || vehicle_hit_fraction(ctx, position_at(net, w, w.s), position_at(net, w, walk_end0), PERSON_CAPSULE_R_M, false) >= 1.0;
+        if snap_ok {
+            w.s = walk_end0;
+            match route_at_end(ctx, w, 0, stats) {
+                PathEnd::Reverse => w.dir = 1,
+                PathEnd::Wait if ctx.squeeze_deadlocks && moving && w.kerb.is_none() => {
+                    w.leg_blocked += dt;
+                    if w.leg_blocked >= 3.5 {
+                        w.dir = 1;
+                        w.leg_blocked = 0.0;
+                        stats.reversals += 1;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
+        } else {
+            w.dir = 1;
         }
     }
     // Heading: a body turns at a walking rate.

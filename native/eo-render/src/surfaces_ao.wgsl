@@ -69,6 +69,13 @@ fn ao_sm_inside(world: vec3<f32>) -> bool {
 }
 
 // sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+/// (`--interior-volumes`) Whether a world point lies inside an interior volume with `IV_MICRO_AO`.
+fn ao_iv_micro_inside(world: vec3<f32>) -> bool {
+    let iv = iv_eval(world);
+    return iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u;
+}
+// sf:end
 @compute @workgroup_size(8, 8)
 fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let half_dims = vec2<i32>(textureDimensions(ao_out));
@@ -88,6 +95,14 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let P = c.xyz;
     let vd = dot(P, fwd);
     textureStore(ao_zout, hp, vec4<f32>(vd));
+    // (`--no-underground-cull`, bit 5) inside an enclosed baked station on the legacy path
+    // (`--no-interior-volumes`): station pixels do not read `lk_ao` (only `lk_ao_z` is read
+    // by `sky_ssr`), so skip the horizon search. When `interior_volumes` is active
+    // (`look.lx[21].w > 0.5`), full GTAO + micro-GTAO runs underground.
+    if ((u32(look.ao_params.w + 0.5) & 32u) != 0u && look.lx[21].w < 0.5) {
+        textureStore(ao_out, hp, vec4<f32>(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
     // Normal from the depth neighbours, the smaller step on each axis.
     let r = ao_pos(px + vec2<i32>(1, 0), dims).xyz - P;
     let l = P - ao_pos(px - vec2<i32>(1, 0), dims).xyz;
@@ -124,10 +139,23 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fi = look.post2.w;
     let noise = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
     let jitter = fract(noise * 7.13 + 0.37);
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+    // (`--interior-pbr` / `--interior-volumes`) inside an interior with micro-GTAO within 10 m:
+    // close-range 4 mm..45 cm crevices (shelf lips, stair treads, benches, fare-gate bases).
+    var interior_macro = false;
+// sf:end
 // sf:INTERIOR_PBR+
-    // (`--interior-pbr`) inside the market and within 10 m: the 4 mm..45 cm crevices under bottles,
-    // jars, boxes and shelf lips (a tighter tangent bias and a second, short horizon search).
-    let interior_macro = vd < 10.0 && ao_sm_inside(P + look.cam_pos.xyz);
+    interior_macro = interior_macro || (vd < 10.0 && ao_sm_inside(P + look.cam_pos.xyz));
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    let iv_here = iv_eval(P + look.cam_pos.xyz);
+    let iv_in = iv_here.weight > 0.05;
+    interior_macro = interior_macro || (vd < 10.0 && iv_in && (iv_here.flags & IV_MICRO_AO) != 0u);
+    if (iv_here.seal_sun > 0.0) {
+        sun_b = sun_b * (1.0 - iv_here.seal_sun);
+    }
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let tan_bias = select(0.03, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
     let macro_reach = select(0.0, min(0.45 * focal / max(vd, 0.1), 42.0), interior_macro);
     var macro_vis = 0.0;
@@ -150,7 +178,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let cos_n = clamp(dot(pn / plen, V), -1.0, 1.0);
         let n = sign(dot(ortho, pn)) * acos(cos_n);
         var slice_vis = 0.0;
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
         var slice_mvis = 0.0;
 // sf:end
         var slice_b = vec3<f32>(0.0);
@@ -173,10 +201,10 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 // Coplanar detail (paint lifted 12 mm, a kerb lip seen edge-on)
                 // is not an occluder: under 3 cm above the tangent plane is open.
-// sf:INTERIOR_PBR-
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL-
                 if (dot(delta, N) < 0.03) {
-// sf:INTERIOR_PBR+
-                if (dot(delta, N) < tan_bias) { // (`--interior-pbr`: 4 mm up close in the market)
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+                if (dot(delta, N) < tan_bias) { // (`--interior-pbr` / `--interior-volumes`: 4 mm up close indoors)
 // sf:end
                     continue;
                 }
@@ -197,6 +225,22 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let w = abs(ao_arc(h, n) - ao_arc(ch, n));
                     let hs = textureLoad(ao_hdr_in, clamp(sp, vec2<i32>(0), dims - 1), 0);
                     var rad = min(hs.rgb, vec3<f32>(AO_RADIANCE_CAP));
+// sf:INTERIOR_VOLUMES_ALL+
+                    if (iv_in) {
+                        // Reject HDR emissive sources (ceiling tubes, LED arrival boards, lightboxes)
+                        // from 2-slice stochastic GTAO color bounce and soft-clamp remaining diffuse
+                        // bounce by exposure-relative peak RGB channel so ceilings, beams, and tile
+                        // walls stay free of white/orange fireflies while crevice `ao_out.a` stays full.
+                        let iv_inv_exp = 1.0 / max(look.key.w, 0.25);
+                        let hs_pk = max(hs.r, max(hs.g, hs.b));
+                        let em_keep = smoothstep(1.05 * iv_inv_exp, 0.65 * iv_inv_exp, hs_pk);
+                        let iv_cap = 0.18 * iv_inv_exp;
+                        let r_pk = max(rad.r, max(rad.g, rad.b));
+                        if (r_pk > 1e-5) {
+                            rad = rad * ((iv_cap / (r_pk + iv_cap)) * em_keep);
+                        }
+                    }
+// sf:end
                     if (SL_AO_BOUND && abs(hs.a - SL_AO_MARK) < 0.004) {
                         // (`--signal-light`, props.rs `SL_AO_MARK`) a signal's lens or lit visor: its light no
                         // brighter than SL_AO_CAP of the display's white (a few samples of a source many times
@@ -212,7 +256,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             // The visible arc on this side (GTAO's IntegrateArc at the horizon).
             slice_vis = slice_vis + ao_arc(h, n);
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
             if (interior_macro && macro_reach >= 2.0) {
                 var hm = n + sg * 0.5 * LK_PI;
                 let m_open = hm;
@@ -250,7 +294,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // the bounce weights are fractions of the cosine-weighted hemisphere.
         let open_total = ao_arc(n + 0.5 * LK_PI, n) + ao_arc(n - 0.5 * LK_PI, n);
         vis = vis + plen * slice_vis;
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
         if (interior_macro && macro_reach >= 2.0) {
             macro_vis = macro_vis + plen * slice_mvis;
         }
@@ -260,7 +304,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (norm > 1e-4) {
         vis = clamp(vis / norm, 0.0, 1.0);
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
         if (interior_macro && macro_reach >= 2.0) {
             let mv = clamp(macro_vis / norm, 0.0, 1.0);
             let mw = 1.0 - smoothstep(4.0, 10.0, vd);

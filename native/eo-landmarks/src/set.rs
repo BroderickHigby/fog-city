@@ -195,6 +195,10 @@ pub fn claimed_records() -> std::collections::HashSet<String> {
     if crate::features::ferry_building() {
         out.insert(crate::ferry_building::RECORD.to_string());
     }
+    if crate::dolores_park::enabled() {
+        out.extend(crate::dolores_park::CLAIMED_BUILDINGS.iter().map(|s| (*s).to_string()));
+    }
+    out.extend(crate::dolores_landmarks::claims().iter().map(|s| (*s).to_string()));
     out
 }
 
@@ -228,7 +232,10 @@ fn railing_landmark_of(solid: Frozen, pickets: Frozen) -> Landmark {
             mx[k] = mx[k].max(p[k]);
         }
     }
-    let paint = plain_material(0.5, 0.0, "painted-metal");
+    let paint = Material {
+        surface: Some("lm-forged-iron".into()),
+        ..plain_material(0.5, 0.0, "painted-metal")
+    };
     let mut draws = vec![
         Draw { key: "rails".into(), role: Role::Near, material: paint.clone(), mesh: solid.clone() },
         Draw { key: "rails-far".into(), role: Role::Far, material: paint.clone(), mesh: solid },
@@ -828,7 +835,18 @@ impl LandmarkSet {
             let mut inner_feet = wf::PileFeet::default();
             if opts.cove_detail && let Some(mesh) = wf::municipal_parapet_with_feet(&piers, &mut inner_feet) {
                 municipal_feet.push((structures.len(), inner_feet));
-                structures.push(Structure { cast: true, footway: false, kit: None, name: "waterfront:municipal-pier-parapet".into(), material: plain_material(0.93, 0.0, "facade-masonry"), mesh });
+                structures.push(Structure {
+                    cast: true,
+                    footway: false,
+                    kit: None,
+                    name: "waterfront:municipal-pier-parapet".into(),
+                    material: Material {
+                        surface: Some("lm-park-concrete".into()),
+                        surface_options: Some(serde_json::json!({ "floorY": js.sea_level_y })),
+                        ..plain_material(0.93, 0.0, "facade-masonry")
+                    },
+                    mesh,
+                });
             }
             piers_built = (m.decks, m.piles);
             pier_piles = wf::pier_piles(&piers, &m.pile_sites);
@@ -1024,21 +1042,68 @@ impl LandmarkSet {
         let tone = |style: &str| crate::geometry::srgb_hex(hex(os.colors.get(&format!("plaza{}{}", &style[..1].to_uppercase(), &style[1..])).or(os.colors.get("path")).map(|s| s.as_str()).unwrap_or("#808080")));
         // Each piece's street test and heights (the street's surface tiles are
         // built on first use: most of the time), over a few threads, in order.
+        // Partially-covered bays along a sidewalk edge (e.g. Ferry Building / Embarcadero)
+        // subdivide up to 2 levels (~1.2 m) instead of punching a 4.8 m gap exposing terrain.
+        fn collect_uncovered(
+            poly: &[[f64; 2]],
+            depth: u8,
+            level_at: &(dyn Fn(f64, f64) -> f64 + Sync),
+            paved_at: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+            band_m: f64,
+            out: &mut Vec<Vec<[f64; 2]>>,
+        ) {
+            if poly.len() < 3 {
+                return;
+            }
+            let is_cov = |p: [f64; 2]| {
+                let level = level_at(p[0], p[1]);
+                paved_at(p[0], p[1]).is_some_and(|h| h >= level - 0.65 && h - level <= band_m)
+            };
+            let m = crate::plaza::convex_centroid(poly);
+            let m_cov = is_cov(m);
+            let v_cov_cnt = poly.iter().filter(|&&p| is_cov(p)).count();
+            if v_cov_cnt == 0 && !m_cov {
+                out.push(poly.to_vec());
+                return;
+            }
+            if v_cov_cnt == poly.len() && m_cov {
+                return;
+            }
+            if depth == 0 {
+                if !m_cov {
+                    out.push(poly.to_vec());
+                }
+                return;
+            }
+            let n = poly.len();
+            for i in 0..n {
+                let v = poly[i];
+                let prev = poly[(i + n - 1) % n];
+                let next = poly[(i + 1) % n];
+                let mp = [0.5 * (v[0] + prev[0]), 0.5 * (v[1] + prev[1])];
+                let mn = [0.5 * (v[0] + next[0]), 0.5 * (v[1] + next[1])];
+                let sub = [v, mn, m, mp];
+                collect_uncovered(&sub, depth - 1, level_at, paved_at, band_m, out);
+            }
+        }
+
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
         let chunk = pieces.len().div_ceil(threads).max(1);
-        let lifted: Vec<Option<Vec<[f64; 3]>>> = std::thread::scope(|s| {
+        let lifted: Vec<Vec<(Vec<[f64; 2]>, Vec<[f64; 3]>)>> = std::thread::scope(|s| {
             let hs: Vec<_> = pieces
                 .chunks(chunk)
                 .map(|part| {
                     s.spawn(move || {
                         part.iter()
                             .map(|(_, piece)| {
-                                let m = crate::plaza::convex_centroid(piece);
-                                let level = level_at(m[0], m[1]);
-                                if paved_at(m[0], m[1]).is_some_and(|h| h - level <= band_m) {
-                                    return None;
-                                }
-                                Some(piece.iter().map(|p| [p[0], level_at(p[0], p[1]), p[1]]).collect())
+                                let mut kept = Vec::new();
+                                collect_uncovered(piece, 2, level_at, paved_at, band_m, &mut kept);
+                                kept.into_iter()
+                                    .map(|sub| {
+                                        let pts3 = sub.iter().map(|p| [p[0], level_at(p[0], p[1]), p[1]]).collect();
+                                        (sub, pts3)
+                                    })
+                                    .collect::<Vec<_>>()
                             })
                             .collect::<Vec<_>>()
                     })
@@ -1050,45 +1115,47 @@ impl LandmarkSet {
         let mut colours: Vec<[f64; 3]> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let (mut laid, mut covered) = (0usize, 0usize);
-        for ((pi, piece), lifted) in pieces.iter().zip(lifted) {
-            let Some(lifted) = lifted else {
+        for ((pi, _orig_piece), subs) in pieces.iter().zip(lifted) {
+            if subs.is_empty() {
                 covered += 1;
                 continue;
-            };
-            let mut c = tone(&plan.plazas[*pi].style);
-            if bay_tones {
-                // each bay's own tone (street-surface-v2.js `emitPavedPlazas`:
-                // `1 + ((hash32('plaza:<id>:<A.k>:<C.k>:00') % 41) - 20) / 20 x plazaUnitTone` on
-                // the style's sRGB tone), the bay found from the piece's centre in the plaza frame.
-                let p = &plan.plazas[*pi];
-                let m = crate::plaza::convex_centroid(piece);
-                let (u, v) = (p.frame, [-p.frame[1], p.frame[0]]);
-                let (a, cc) = (m[0] * u[0] + m[1] * u[1], m[0] * v[0] + m[1] * v[1]);
-                let key = format!("plaza:{}:{}:{}:00", p.id, (a / bay).floor() as i64, (cc / bay).floor() as i64);
-                let jitter = 1.0 + (((crate::plaza::hash32(&key) % 41) as f64 - 20.0) / 20.0) * os.plaza_unit_tone;
-                let lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-                let srgb = |v: f64| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
-                c = c.map(|v| lin((srgb(v) * jitter).min(1.0)));
             }
-            let base = positions.len() as u32;
-            for p in lifted {
-                positions.push(p);
-                colours.push(c);
-            }
-            // A convex piece, wound either way: fan it facing up (the sign of
-            // the whole ring's area, as a cut can leave its first three points in line).
-            let up = (0..piece.len()).map(|i| {
-                let (a, b) = (piece[i], piece[(i + 1) % piece.len()]);
-                a[0] * b[1] - b[0] * a[1]
-            }).sum::<f64>() < 0.0;
-            for k in 1..piece.len() as u32 - 1 {
-                if up {
-                    indices.extend_from_slice(&[base, base + k, base + k + 1]);
-                } else {
-                    indices.extend_from_slice(&[base, base + k + 1, base + k]);
+            for (piece, lifted) in subs {
+                let mut c = tone(&plan.plazas[*pi].style);
+                if bay_tones {
+                    // each bay's own tone (street-surface-v2.js `emitPavedPlazas`:
+                    // `1 + ((hash32('plaza:<id>:<A.k>:<C.k>:00') % 41) - 20) / 20 x plazaUnitTone` on
+                    // the style's sRGB tone), the bay found from the piece's centre in the plaza frame.
+                    let p = &plan.plazas[*pi];
+                    let m = crate::plaza::convex_centroid(&piece);
+                    let (u, v) = (p.frame, [-p.frame[1], p.frame[0]]);
+                    let (a, cc) = (m[0] * u[0] + m[1] * u[1], m[0] * v[0] + m[1] * v[1]);
+                    let key = format!("plaza:{}:{}:{}:00", p.id, (a / bay).floor() as i64, (cc / bay).floor() as i64);
+                    let jitter = 1.0 + (((crate::plaza::hash32(&key) % 41) as f64 - 20.0) / 20.0) * os.plaza_unit_tone;
+                    let lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+                    let srgb = |v: f64| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+                    c = c.map(|v| lin((srgb(v) * jitter).min(1.0)));
                 }
+                let base = positions.len() as u32;
+                for p in lifted {
+                    positions.push(p);
+                    colours.push(c);
+                }
+                // A convex piece, wound either way: fan it facing up (the sign of
+                // the whole ring's area, as a cut can leave its first three points in line).
+                let up = (0..piece.len()).map(|i| {
+                    let (a, b) = (piece[i], piece[(i + 1) % piece.len()]);
+                    a[0] * b[1] - b[0] * a[1]
+                }).sum::<f64>() < 0.0;
+                for k in 1..piece.len() as u32 - 1 {
+                    if up {
+                        indices.extend_from_slice(&[base, base + k, base + k + 1]);
+                    } else {
+                        indices.extend_from_slice(&[base, base + k + 1, base + k]);
+                    }
+                }
+                laid += 1;
             }
-            laid += 1;
         }
         let mut mesh = flat_mesh("plaza-paving", &positions, &indices, [1.0; 3]);
         // flat_mesh unshares the vertices; give each its piece's tone.
@@ -1291,7 +1358,18 @@ impl LandmarkSet {
         }
         let ways = crate::tram::load_corridor_ways(repo_root, crate::ferry_building::spec().tower.centre_surveyed)?;
         let t = crate::tram::build(&ways, surface_at, lift);
-        let tris = t.heads.triangles() + t.grooves.triangles() + t.sides.triangles() + t.polish.triangles();
+        let tris = t.heads.triangles() + t.grooves.triangles() + t.sides.triangles() + t.polish.triangles() + t.bed.triangles();
+        // Flush weathered concrete trackway bed separating surface streetcar rails from scored sidewalks.
+        if !t.bed.is_empty() {
+            self.structures.push(Structure {
+                cast: false,
+                footway: false,
+                kit: None,
+                name: "tram:bed".into(),
+                material: Material { surface: Some("concrete".into()), ..plain_material(0.92, 0.0, "asphalt") },
+                mesh: t.bed,
+            });
+        }
         // the polished heads as bare steel; the grooves a matte dark. With the
         // finish (tram.rs): the worn band less glossy, the oxidised edges a rough dielectric.
         let (band_rough, band_metal) = if t.sides.is_empty() { (0.36, 1.0) } else { (crate::tram::BAND_ROUGHNESS, crate::tram::BAND_METALNESS) };
@@ -1311,18 +1389,69 @@ impl LandmarkSet {
     /// surface); nothing when `--no-corridor-palms`. `palms` gives every palm
     /// record of the street tree list (x, z, crown m, height m, record) on the
     /// drawn plan; `blocked` refuses a site (inside a building). Returns (palms, triangles).
-    pub fn add_corridor_palms(&mut self, palms: &[(f64, f64, Option<f64>, Option<f64>, u32)], ground_at: &dyn Fn(f64, f64) -> f64, blocked: &dyn Fn(f64, f64) -> bool) -> Option<(usize, usize)> {
+    pub fn add_corridor_palms(&mut self, palms: &[(f64, f64, Option<f64>, Option<f64>, u32)], ground_at: &dyn Fn(f64, f64) -> f64, blocked: &dyn Fn(f64, f64) -> bool, leaflets: bool) -> Option<(usize, usize)> {
         if !crate::features::corridor_palms() {
             return None;
         }
         let centre = eo_data::groundscale::plan(crate::ferry_building::spec().tower.centre_surveyed);
         let sites: Vec<crate::palms::Site> = crate::palms::corridor_sites(palms, centre).into_iter().filter(|s| !blocked(s.x, s.z)).collect();
-        let p = crate::palms::build(&sites, ground_at);
+        let p = crate::palms::build_leaflets(&sites, ground_at, crate::features::palm_detail(), leaflets);
         let tris = p.trunks.triangles() + p.leaves.triangles();
         self.structures.push(Structure { cast: true, footway: false, kit: None, name: "palms:trunks".into(), material: plain_material(0.9, 0.0, "facade-masonry"), mesh: p.trunks });
         // the leaves' waxy cuticle: a dielectric of moderate gloss.
         self.structures.push(Structure { cast: true, footway: false, kit: None, name: "palms:leaves".into(), material: plain_material(0.55, 0.0, "facade-painted"), mesh: p.leaves });
         Some((p.count, tris))
+    }
+
+    /// Mission Dolores Park hardscape (dolores_park.rs) seated on the drawn
+    /// ground (`ground_at`): curving walkways, Helen Diller Playground, iconic
+    /// red steel truss footbridge, sports courts, staircases, restroom pavilions,
+    /// benches, park lamps, and night lights. Nothing when `--no-dolores-park`.
+    pub fn add_dolores_park(&mut self, ground_at: &dyn Fn(f64, f64) -> f64) -> Option<usize> {
+        if !crate::dolores_park::enabled() {
+            return None;
+        }
+        let dp = crate::dolores_park::build(ground_at);
+        let tris = dp.triangles;
+        self.structures.extend(dp.structures);
+        if let Some(lm) = dp.wire_landmark {
+            self.landmarks.push(lm);
+        }
+        self.lights.extend(dp.lights);
+        if !dp.walk_faces.is_empty() || !dp.barrier_faces.is_empty() {
+            self.promenade_surfaces.push(crate::promenade::Surfaces {
+                name: "Mission Dolores Park",
+                walk: dp.walk_faces,
+                barrier: dp.barrier_faces,
+            });
+        }
+        Some(tris)
+    }
+
+    /// Mission Dolores Park sunlit picnic life (dolores_life.rs: terrain-draped
+    /// woven blankets, backpacks/totes/coolers, shade tents, and parked bicycles)
+    /// seated on the drawn ground (`ground_at`). Nothing when `--no-dolores-life`.
+    pub fn add_dolores_life(&mut self, ground_at: &dyn Fn(f64, f64) -> f64) -> Option<usize> {
+        if !crate::dolores_life::enabled() {
+            return None;
+        }
+        let dl = crate::dolores_life::build(ground_at);
+        let tris = dl.triangles;
+        self.structures.extend(dl.structures);
+        Some(tris)
+    }
+
+    /// Hero landmark buildings bordering Mission Dolores Park
+    /// (dolores_landmarks.rs: Mission High School, 601 Dolores St Gothic
+    /// brick church, 651 Dolores St domed church) on `level_at`. Nothing when
+    /// `--no-dolores-landmarks`.
+    pub fn add_dolores_landmarks(&mut self, level_at: &dyn Fn(f64, f64) -> f64) -> Option<crate::dolores_landmarks::Report> {
+        if !crate::dolores_landmarks::enabled() {
+            return None;
+        }
+        let (structs, report) = crate::dolores_landmarks::build_structures(level_at);
+        self.structures.extend(structs);
+        Some(report)
     }
 
     pub fn triangles(&self, role: Role) -> usize {

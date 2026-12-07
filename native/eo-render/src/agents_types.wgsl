@@ -30,6 +30,11 @@ struct AgParams {
     misc: vec4<u32>,
     // the camera's view-projection (the pyramid test).
     view_proj: mat4x4<f32>,
+    // creatures (eo-agents CLASS_CREATURE): tier radii at the reference
+    // body radius `AG_CRE_REF_R` (a larger body keeps its tier further out)
+    // and the tiers' caps.
+    cre_radius: vec4<f32>,
+    cre_cap: vec4<u32>,
 };
 
 struct AgAgent {
@@ -71,7 +76,17 @@ struct AgMesh {
     live_palette: u32,
 };
 
+const AG_VEHICLE: u32 = 0u;
 const AG_PERSON: u32 = 1u;
+// eo-agents CLASS_CREATURE: an animal skinned from its own clip set (the
+// model's wheel[0] the frames of each slot, wheel[1] where each slot starts,
+// as whole numbers) with the instance's steer as its walk weight; with
+// `AG_CREATURE_STRETCH` in pad.w an unskinned part stretched along local z by
+// steer (a leash's segment).
+const AG_CREATURE: u32 = 2u;
+const AG_CREATURE_STRETCH: u32 = 1u;
+// The body radius (m) the creature tier radii are given at.
+const AG_CRE_REF_R: f32 = 0.2;
 const AG_FLAG_BRAKING: u32 = 1u;
 const AG_FLAG_STOPPED: u32 = 2u;
 const AG_FLAG_TURN_LEFT: u32 = 4u;
@@ -87,6 +102,9 @@ const AG_FLAG_INCIDENT_DEBRIS: u32 = 4096u;
 const AG_FLAG_EMERGENCY_STROBE: u32 = 8192u;
 const AG_FLAG_PARKED: u32 = 16384u;
 const AG_FLAG_HORN: u32 = 32768u;
+const AG_CABIN_CLIP: u32 = 259u;
+const AG_RIDING_CLIP: u32 = 515u;
+const AG_MOUNTING_BICYCLE_CLIP: u32 = 771u;
 const AG_PLAYER: u32 = 65536u;
 const AG_BLINK_ON: u32 = 131072u;
 // eo-agents AGENT_CORRIDOR: a corridor vehicle, drawn as its box rung past

@@ -22,10 +22,12 @@
 //! tests, which must never make a sound), [`Output::Off`] (`--no-audio`:
 //! no mixer at all), and [`Offline`] (render on demand into a buffer).
 
+pub mod animals; // (`--npc-life` dogs, `--pigeons`) the animals' sounds
 pub mod bank;
 pub mod city;
 pub mod cues; // (`--audio-cues`) the world's cues
 pub mod mixer;
+pub mod radio;
 pub mod spatial;
 pub mod stream;
 pub mod synth; // (`--audio-cues`) the procedural cues
@@ -118,6 +120,28 @@ impl Engine {
     /// [`Engine::start`]; with `procedural_cues` (`--audio-cues`) the loader also adds
     /// the synthesised cues (synth.rs) to the bank. Without it none is made.
     pub fn start_with(output: Output, root: Option<std::path::PathBuf>, procedural_cues: bool) -> Engine {
+        Self::start_with_extra(output, root, procedural_cues, vec![])
+    }
+
+    /// [`Engine::start_with`], the loader then adding each extra manifest's clips
+    /// read from its own folder ([`Bank::attach`]; `--npc-life` dogs, `--pigeons`:
+    /// the shipped animal sounds). With none the bank is as before.
+    pub fn start_with_extra(output: Output, root: Option<std::path::PathBuf>, procedural_cues: bool, extra: Vec<(bank::Manifest, std::path::PathBuf)>) -> Engine {
+        Self::start_with_packs(output, root, procedural_cues, extra, false)
+    }
+
+    /// Load the optional car radio pack on the same worker as the sound bank.
+    pub fn start_with_radio(
+        output: Output,
+        root: Option<std::path::PathBuf>,
+        procedural_cues: bool,
+        radio: bool,
+    ) -> Engine {
+        Self::start_with_packs(output, root, procedural_cues, vec![], radio)
+    }
+
+    pub fn start_with_packs(output: Output, root: Option<std::path::PathBuf>, procedural_cues: bool,
+                            extra: Vec<(bank::Manifest, std::path::PathBuf)>, radio: bool) -> Engine {
         let bank: Arc<OnceLock<Arc<Bank>>> = Arc::new(OnceLock::new());
         let stats = Arc::new(Stats::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -153,6 +177,12 @@ impl Engine {
                         };
                         if procedural_cues {
                             b.attach_procedural_cues(); // (`--audio-cues`)
+                        }
+                        for (m, r) in &extra {
+                            b.attach(m, r);
+                        }
+                        if radio {
+                            b.attach_radio();
                         }
                         if !b.errors.is_empty() {
                             eprintln!("audio: {} clips refused, first: {}", b.errors.len(), b.errors[0]);

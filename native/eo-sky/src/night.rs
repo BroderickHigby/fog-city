@@ -309,11 +309,18 @@ pub fn cinematic_display_grey(v: f64, exposure: f64) -> f64 {
 }
 
 /// (`--look cinematic`) the night solve: `night_exposure` against the
-/// cinematic display and `CINE_NIGHT_UNLIT_DISPLAY_255`, in [0.05, 5.2].
+/// cinematic display and its unlit target (`cine_unlit_display_255`), in [0.05, 5.2].
 pub fn cinematic_night_exposure(f: &LookFrame, extra_ground_units: f64) -> f64 {
+    cinematic_night_exposure_to(f, extra_ground_units, cine_unlit_display_255())
+}
+
+/// (`--look cinematic`) `cinematic_night_exposure` solved for unlit ground at
+/// `display_255` (0-255) whatever `--night-lift` says: a solve at a named
+/// target (`CINE_NIGHT_UNLIT_DISPLAY_255`, `CINE_NIGHT_LIFT_UNLIT_DISPLAY_255`).
+pub fn cinematic_night_exposure_to(f: &LookFrame, extra_ground_units: f64, display_255: f64) -> f64 {
     let e = ground_fill(f, SIDEWALK_ENV) + key_on_ground(f) + extra_ground_units;
     let radiance = 0.18 * e / std::f64::consts::PI;
-    let target = cine_unlit_display_255() / 255.0;
+    let target = display_255 / 255.0;
     let (mut lo, mut hi) = (0.05, 5.2);
     for _ in 0..40 {
         let mid = 0.5 * (lo + hi);
@@ -377,6 +384,10 @@ pub struct Adaptation {
 
 pub const ADAPT_TAU_RISE_S: f64 = 0.8;
 pub const ADAPT_TAU_FALL_S: f64 = 0.3;
+/// (`--auto-exposure-v2`) asymmetric adaptation time constants (seconds) and EV hysteresis deadband.
+pub const ADAPT_V2_TAU_FALL_S: f64 = 0.3;
+pub const ADAPT_V2_TAU_RISE_S: f64 = 0.9;
+pub const ADAPT_V2_DEADBAND_EV: f64 = 0.03;
 
 impl Adaptation {
     pub fn step(&mut self, target: f64, hour: f64, dt: f64) -> f64 {
@@ -387,6 +398,31 @@ impl Adaptation {
                 let tau = if target > c { ADAPT_TAU_RISE_S } else { ADAPT_TAU_FALL_S };
                 let next = c + (target - c) * (1.0 - (-dt.max(0.0) / tau).exp());
                 if (next - target).abs() < 1e-4 { target } else { next }
+            }
+            _ => target,
+        };
+        self.current = Some(cur);
+        cur
+    }
+
+    /// (`--auto-exposure-v2`) Asymmetric log2-EV adaptation (`tau_fall = 0.3s` bright-ward,
+    /// `tau_rise = 0.9s` dark-ward) with `0.03 EV` hysteresis deadband to prevent micro-pumping.
+    /// Snaps on `cut`, uninitialized state, or extreme jumps (>= 12 EV).
+    pub fn step_v2(&mut self, target: f64, hour: f64, dt: f64, cut: bool) -> f64 {
+        self.last_hour = Some(hour);
+        let cur = match self.current {
+            Some(c) if !cut && c > 0.0 && target > 0.0 => {
+                let diff_ev = (target / c).log2();
+                if !diff_ev.is_finite() || diff_ev.abs() >= 12.0 {
+                    target
+                } else if diff_ev.abs() <= ADAPT_V2_DEADBAND_EV {
+                    c
+                } else {
+                    let eff = diff_ev - diff_ev.signum() * ADAPT_V2_DEADBAND_EV;
+                    let tau = if diff_ev > 0.0 { ADAPT_V2_TAU_RISE_S } else { ADAPT_V2_TAU_FALL_S };
+                    let next_ev = c.log2() + eff * (1.0 - (-dt.max(0.0) / tau).exp());
+                    next_ev.exp2()
+                }
             }
             _ => target,
         };
@@ -733,6 +769,112 @@ pub fn scene_meter(sun_alt_deg: f64, hist: &[u32], shoulder: f64) -> f64 {
     scene_meter_factor(hist, shoulder).powf(1.0 - n)
 }
 
+/// (`--auto-exposure-v2`) percentile trim window: drop bottom 10 % and top 5 % bins.
+pub const SCENE_METER_V2_LO_SHARE: f64 = 0.10;
+pub const SCENE_METER_V2_HI_SHARE: f64 = 0.95;
+/// (`--auto-exposure-v2`) smooth EV clamp limit `[-2.5, +2.5]` stops about incident prior.
+pub const SCENE_METER_V2_RANGE_EV: f64 = 2.5;
+/// (`--auto-exposure-v2`) gentle atmospheric under-key (EV) inside tunnel bores so interior walls
+/// stay rich and sunlit exit portals preserve highlight detail.
+pub const SCENE_METER_V2_BORE_KEY_EV: f64 = -0.35;
+
+fn soft_clamp_ev(ev: f64, limit: f64) -> f64 {
+    let knee = limit * 0.8;
+    let a = ev.abs();
+    if a <= knee {
+        ev
+    } else {
+        let room = (limit - knee).max(1e-6);
+        ev.signum() * (knee + room * ((a - knee) / room).tanh())
+    }
+}
+
+fn soft_clamp_asym_ev(ev: f64, lo_ev: f64, hi_ev: f64) -> f64 {
+    if ev >= 0.0 {
+        let lim = hi_ev.max(0.0);
+        if lim <= 1e-6 { 0.0 } else { soft_clamp_ev(ev, lim) }
+    } else {
+        let lim = (-lo_ev).max(0.0);
+        if lim <= 1e-6 { 0.0 } else { -soft_clamp_ev(-ev, lim) }
+    }
+}
+
+fn scene_meter_mean_ev_v2(hist: &[u32]) -> Option<f64> {
+    let total: f64 = hist.iter().map(|&w| w as f64).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let lo = SCENE_METER_V2_LO_SHARE * total;
+    let hi = SCENE_METER_V2_HI_SHARE * total;
+    let centre = |b: usize| SCENE_METER_LO_EV + (b as f64 + 0.5) / SCENE_METER_BINS_PER_EV;
+    let mut acc = 0.0;
+    let mut ev_sum = 0.0;
+    let mut w_sum = 0.0;
+    for (b, &w_u32) in hist.iter().enumerate() {
+        let w = w_u32 as f64;
+        if w <= 0.0 {
+            continue;
+        }
+        let next = acc + w;
+        let in_win = (next.min(hi) - acc.max(lo)).max(0.0);
+        if in_win > 0.0 {
+            ev_sum += in_win * centre(b);
+            w_sum += in_win;
+        }
+        acc = next;
+    }
+    if w_sum > 0.0 { Some(ev_sum / w_sum) } else { None }
+}
+
+/// (`--auto-exposure-v2`) Percentile-trimmed log-average meter over `[10%, 95%]`
+/// of weighted histogram mass (drops bottom 10 % shadow voids and top 5 % sun glints/sky),
+/// smoothly clamped to `[-2.5, +2.5]` EV about the incident prior.
+pub fn scene_meter_factor_v2(hist: &[u32]) -> f64 {
+    let Some(mean_ev) = scene_meter_mean_ev_v2(hist) else {
+        return 1.0;
+    };
+    soft_clamp_ev(-mean_ev, SCENE_METER_V2_RANGE_EV).exp2()
+}
+
+/// (`--auto-exposure-v2`) `scene_meter_factor_v2` blended out by night.
+pub fn scene_meter_v2(sun_alt_deg: f64, hist: &[u32]) -> f64 {
+    let n = nightness(sun_alt_deg);
+    if n >= 1.0 {
+        return 1.0;
+    }
+    scene_meter_factor_v2(hist).powf(1.0 - n)
+}
+
+/// (`--auto-exposure-v2`) Histogram-driven exposure factor inside a tunnel bore.
+///
+/// Expands the positive/negative EV clamp bounds smoothly with `bore_t` (`0..1` over
+/// `BORE_ADAPT_M`) up to the open-loop bore gain `bore_full_ev` while preserving full
+/// stop-down headroom when bright threshold walls or a sunlit exit portal fill the view.
+/// At `bore_t == 0` this equals `scene_meter_v2(sun_alt_deg, hist)`.
+pub fn scene_meter_bore_v2(sun_alt_deg: f64, hist: &[u32], bore_t: f64, bore_full_ev: f64) -> f64 {
+    let t = bore_t.clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return scene_meter_v2(sun_alt_deg, hist);
+    }
+    let Some(mean_ev) = scene_meter_mean_ev_v2(hist) else {
+        return 1.0;
+    };
+    let n = nightness(sun_alt_deg);
+    let active = 1.0 - n * (1.0 - t);
+    if active <= 0.0 {
+        return 1.0;
+    }
+    let hi_ev = SCENE_METER_V2_RANGE_EV + (bore_full_ev.max(SCENE_METER_V2_RANGE_EV) - SCENE_METER_V2_RANGE_EV) * t;
+    let lo_ev = -(SCENE_METER_V2_RANGE_EV + ((-bore_full_ev).max(SCENE_METER_V2_RANGE_EV) - SCENE_METER_V2_RANGE_EV) * t);
+    let target_ev = -mean_ev + SCENE_METER_V2_BORE_KEY_EV * t;
+    (soft_clamp_asym_ev(target_ev, lo_ev, hi_ev) * active).exp2()
+}
+
+/// Dispatch `scene_meter_v2` when `v2` is true, else legacy `scene_meter`.
+pub fn scene_meter_with_v2(sun_alt_deg: f64, hist: &[u32], shoulder: f64, v2: bool) -> f64 {
+    if v2 { scene_meter_v2(sun_alt_deg, hist) } else { scene_meter(sun_alt_deg, hist, shoulder) }
+}
+
 #[cfg(test)]
 mod scene_meter_tests {
     use super::*;
@@ -784,6 +926,75 @@ mod scene_meter_tests {
     #[test]
     fn night_leaves_the_exposure_to_the_night_solve() {
         assert_eq!(scene_meter(-10.0, &hist_of(&[(-3.0, 100)]), 2.0), 1.0);
+        assert_eq!(scene_meter_v2(-10.0, &hist_of(&[(-3.0, 100)])), 1.0);
+    }
+
+    #[test]
+    fn auto_exposure_v2_trims_glints_and_voids_with_smooth_ev_clamps() {
+        // 8 % deep black void (-8 EV), 88 % neutral grey (0 EV), 4 % bright sun glint (+4.5 EV):
+        // trimming bottom 10 % and top 5 % leaves pure 0 EV -> exposure factor stays near 1.0!
+        let h = hist_of(&[(-8.0, 80), (0.0, 880), (4.5, 40)]);
+        let k_v2 = scene_meter_factor_v2(&h);
+        assert!(k_v2.log2().abs() < 0.12, "trimmed log-average ignores outliers: {} EV", k_v2.log2());
+        // Legacy arithmetic mean would have been pulled heavily dark by the 4 % +4.5 EV glint.
+        let k_old = scene_meter_factor_with(&h, 100.0, false);
+        assert!(k_old.log2() < -0.7, "legacy arithmetic mean drops on glint: {} EV", k_old.log2());
+
+        // Smooth [-2.5, +2.5] EV clamps: linear within +-2 EV, C1 saturating inside +-2.5 EV.
+        let dark = scene_meter_factor_v2(&hist_of(&[(-6.0, 1000)]));
+        let bright = scene_meter_factor_v2(&hist_of(&[(4.5, 1000)]));
+        assert!(dark.log2() > 2.2 && dark.log2() <= SCENE_METER_V2_RANGE_EV, "dark clamp: {}", dark.log2());
+        assert!(bright.log2() < -2.2 && bright.log2() >= -SCENE_METER_V2_RANGE_EV, "bright clamp: {}", bright.log2());
+        let mid_lift = scene_meter_factor_v2(&hist_of(&[(-1.5, 1000)]));
+        assert!((mid_lift.log2() - 1.5).abs() < 0.1, "mid lift linear: {}", mid_lift.log2());
+    }
+
+    #[test]
+    fn auto_exposure_v2_adaptation_is_asymmetric_with_deadband() {
+        // Within 0.03 EV deadband: holds steady with zero micro-pumping.
+        let mut a = Adaptation::default();
+        let e0 = a.step_v2(1.0, 12.0, 1.0 / 60.0, true);
+        assert_eq!(e0, 1.0);
+        let tiny_up = a.step_v2(2f64.powf(0.02), 12.0, 0.5, false);
+        assert_eq!(tiny_up, 1.0, "inside +0.03 EV deadband must hold steady");
+        let tiny_dn = a.step_v2(2f64.powf(-0.025), 12.0, 0.5, false);
+        assert_eq!(tiny_dn, 1.0, "inside -0.03 EV deadband must hold steady");
+
+        // Asymmetric rates over 0.3 s: falling (bright-ward, tau=0.3s) covers much more EV than rising (dark-ward, tau=0.9s).
+        let mut fall = Adaptation::default();
+        fall.step_v2(1.0, 12.0, 0.016, true);
+        let after_fall = fall.step_v2(0.25, 12.0, 0.3, false); // -2 EV target
+        let mut rise = Adaptation::default();
+        rise.step_v2(1.0, 12.0, 0.016, true);
+        let after_rise = rise.step_v2(4.0, 12.0, 0.3, false); // +2 EV target
+        assert!(after_fall.log2().abs() > after_rise.log2().abs() * 1.8, "fall ({}) must be faster than rise ({})", after_fall.log2(), after_rise.log2());
+        // Camera cut snaps immediately.
+        let snapped = rise.step_v2(0.5, 12.0, 0.016, true);
+        assert_eq!(snapped, 0.5);
+    }
+
+    #[test]
+    fn auto_exposure_v2_bore_stops_down_on_portal_and_lifts_in_dark_bore() {
+        // At portal entry (bore_t == 0): matches outdoor scene_meter_v2 exactly.
+        let h_mid = hist_of(&[(-1.2, 1000)]);
+        assert_eq!(scene_meter_bore_v2(45.0, &h_mid, 0.0, 5.5), scene_meter_v2(45.0, &h_mid));
+
+        // Sunlit tunnel portal view (bright threshold walls + sunlit exit portal, mean ~ -1.2 EV):
+        // stops far down from open-loop +5.5 EV boost so walls stay detailed & portal doesn't blow out.
+        let portal = scene_meter_bore_v2(45.0, &hist_of(&[(-2.0, 500), (-0.4, 420), (2.5, 80)]), 1.0, 5.5);
+        assert!(portal.log2() > 0.2 && portal.log2() < 2.0, "portal view must not blow out: {} EV", portal.log2());
+
+        // Bright glare at portal (mean +1.5 EV): preserves stop-down headroom below 1.0.
+        let glare = scene_meter_bore_v2(45.0, &hist_of(&[(1.5, 1000)]), 1.0, 5.5);
+        assert!(glare.log2() < -1.2 && glare.log2() >= -SCENE_METER_V2_RANGE_EV, "portal glare stop-down: {} EV", glare.log2());
+
+        // Deep dark tunnel bore (mean -7.0 EV, no daylight): lifts past +2.5 EV up toward bore_full_ev (+5.5 EV).
+        let deep = scene_meter_bore_v2(45.0, &hist_of(&[(-7.0, 1000)]), 1.0, 5.5);
+        assert!(deep.log2() > 4.2 && deep.log2() <= 5.5, "deep bore must lift cleanly up to bore_full_ev: {} EV", deep.log2());
+
+        // Night lit tunnel bore (roadway +2.0 EV brighter than unlit night street): stops down smoothly.
+        let night_bore = scene_meter_bore_v2(-20.0, &hist_of(&[(2.0, 1000)]), 1.0, -2.0);
+        assert!(night_bore.log2() < -1.5 && night_bore.log2() >= -SCENE_METER_V2_RANGE_EV, "night lit bore stop-down: {} EV", night_bore.log2());
     }
 }
 
@@ -823,5 +1034,138 @@ mod photocell_tests {
         }
         let f = LookFrame::new(h);
         assert!(lamps_on_photocell(&f, &rain) >= lamps_on_photocell(&f, &clear));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// (`--night-light`, the night-light track; off by default in every tier and in
+// the play look) Night practicals: the unlit fill at the city's own skyglow and
+// spill, the lamps' pools, glare and low beams shaped in the shaders
+// (eo-render `ShaderFeatures::night_light`, `SF_NIGHT_LIGHT`, `// sf:NIGHT_LIGHT+`).
+//
+// The fill. Under `--night-photometry` the rig's unlit fill stands for
+// `night_photometry::NIGHT_UNLIT_PHYSICAL_LUX` (0.8 lux) at full night, chosen
+// to carry, besides the sky's glow, the street canyon's inter-reflection of the
+// lamps (RP-8's minimum between poles). That light now has its own records: each
+// lamp's pool is a bounce light (`--lamp-bounce`, `lamp_bounce.rs`: walls, kerbs
+// and car sides near a pool take it, the gaps between poles do not) and the
+// cobra pools themselves overlap to RP-8's minimum on the road. Kept in a
+// fill that reaches every face alike, it lit a white wall far from any lamp and
+// every roof of the city as one blue-grey (card 6, view 6). With the switch the
+// fill stands for what no light record carries: the sky's glow and the spill of
+// windows, porches and signs the gather leaves out (`NIGHT_LIGHT_UNLIT_LUX`).
+// The lamps keep their lux (`lamp_units_per_lux` reads the rig unscaled) and the
+// exposure keeps its meter on the lit street (`night_photometry::meter_exposure`),
+// so only the unlit city moves: down by `night_light_fill_scale`.
+
+/// `--night-light` (`--no-night-light`): the last of the two on the command
+/// line wins; off without either, unless the play look set it
+/// (`set_night_light`). Read once.
+pub fn night_light() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    match NIGHT_LIGHT_SET.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => *ON.get_or_init(|| night_light_from(&std::env::args().collect::<Vec<_>>())),
+    }
+}
+
+/// (`set_night_light`) 0 while unset, 1 off, 2 on.
+static NIGHT_LIGHT_SET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The play look's `--night-light` (on unless `--no-night-light` is last of
+/// the two), set before the world loads; it wins over the command line's own
+/// reading (eo-app `PlayGlobals::apply`).
+pub fn set_night_light(on: bool) {
+    NIGHT_LIGHT_SET.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `night_light` over an argument list.
+pub fn night_light_from(args: &[String]) -> bool {
+    let mut on = false;
+    for a in args {
+        match a.as_str() {
+            "--night-light" => on = true,
+            "--no-night-light" => on = false,
+            _ => {}
+        }
+    }
+    on
+}
+
+/// (`--night-light`) The horizontal illuminance (lux, at the lamps' scale) the
+/// rig's unlit fill stands for at full night: the glow of a Bortle 8-9 city sky,
+/// 0.03-0.05 lux on the horizontal (Kyba et al. 2015, Sci. Rep. 5:8409), and the
+/// spill of the windows, porch lights and signs the light gather does not carry
+/// and the far lamps' light past the clusters on surfaces other than the
+/// street (INFERRED: ~0.35 lux, half of RP-8's local-road minimum between poles,
+/// 0.67 lux, as a lit block's stray light). The moon, when it is up, keys the
+/// scene on top of it (`moon.rs`, 0.267 lux full at the zenith).
+pub const NIGHT_LIGHT_UNLIT_LUX: f64 = 0.4;
+
+/// (`--night-light`) The night fill's scale at a frame's `nightness` (the JS
+/// night blend): `NIGHT_LIGHT_UNLIT_LUX` over the 0.8 lux the fill stands for
+/// under `--night-photometry`, reached geometrically through dusk (1 by day).
+pub fn night_light_fill_scale(nightness: f64) -> f64 {
+    let n = nightness.clamp(0.0, 1.0);
+    if n <= 0.0 {
+        return 1.0;
+    }
+    (NIGHT_LIGHT_UNLIT_LUX / crate::night_photometry::NIGHT_UNLIT_PHYSICAL_LUX).powf(n)
+}
+
+/// (`--night-light`) Scales a frame's night fill (the hemisphere's sky and
+/// ground lobes, the ambient and the environment's diffuse) by
+/// `night_light_fill_scale`; the key (sun or moon) and the rim untouched.
+/// Nothing by day or without the switch (`on`).
+pub fn apply_night_light_fill(f: &mut LookFrame, nightness: f64, on: bool) {
+    if !on {
+        return;
+    }
+    let s = night_light_fill_scale(nightness);
+    if s >= 1.0 {
+        return;
+    }
+    f.hemi_sky = f.hemi_sky.map(|v| v * s);
+    f.hemi_ground = f.hemi_ground.map(|v| v * s);
+    f.ambient = f.ambient.map(|v| v * s);
+    f.rig.environment_intensity *= s;
+}
+
+#[cfg(test)]
+mod night_light_tests {
+    use super::*;
+
+    #[test]
+    fn the_switch_is_off_unless_asked_and_the_last_word_wins() {
+        let a = |v: &[&str]| night_light_from(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(!a(&[]) && !a(&["--play-look"]));
+        assert!(a(&["--night-light"]) && !a(&["--night-light", "--no-night-light"]) && a(&["--no-night-light", "--night-light"]));
+        assert!(!night_light(), "the test binary's own arguments carry no switch");
+    }
+
+    #[test]
+    fn the_fill_falls_to_the_unlit_lux_at_night_and_stays_by_day() {
+        assert_eq!(night_light_fill_scale(0.0), 1.0);
+        let full = night_light_fill_scale(1.0);
+        assert!((full - NIGHT_LIGHT_UNLIT_LUX / crate::night_photometry::NIGHT_UNLIT_PHYSICAL_LUX).abs() < 1e-12);
+        assert!(full < 1.0 && full > 0.25, "about a stop under the photometric night's fill: {full}");
+        let mut last = 1.0;
+        for i in 0..=20 {
+            let s = night_light_fill_scale(i as f64 / 20.0);
+            assert!(s <= last + 1e-12);
+            last = s;
+        }
+        // a day frame is untouched, and the switch off leaves every frame as it was
+        let day = LookFrame::new(12.0);
+        let mut f = day;
+        apply_night_light_fill(&mut f, 0.0, true);
+        assert_eq!(f.hemi_sky, day.hemi_sky);
+        let night = LookFrame::new(22.0);
+        let mut g = night;
+        apply_night_light_fill(&mut g, 1.0, false);
+        assert_eq!(g.hemi_sky, night.hemi_sky);
+        apply_night_light_fill(&mut g, 1.0, true);
+        assert!(luminance(g.hemi_sky) < luminance(night.hemi_sky) && g.key == night.key);
     }
 }

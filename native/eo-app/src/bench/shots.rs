@@ -28,8 +28,8 @@
 //! one pose, and optional `fov` (vertical, degrees), `far` (metres),
 //! `time_of_day` (hours), `day_of_year` (1-365 of a common year: the sun is
 //! placed on that date; the game's 22 September, day 265, without it;
-//! `--no-photo-date` ignores it), `weather` (`clear`, `overcast`, `fog`,
-//! `drizzle`, `rain`, `storm`), `sky` (a clear day's sky: `cloudless`,
+//! `--no-photo-date` ignores it), `weather` (`clear`, `marine`, `overcast`, `fog`,
+//! `drizzle`, `light-rain`, `sun-rain`, `rain`, `heavy-rain`, `storm`, `damp`), `sky` (a clear day's sky: `cloudless`,
 //! `cirrus` or `fair_cumulus`, the observation of the shot's day; drawn from
 //! the month's statistics without it, eo-sky `clouds::sky_state`),
 //! `sky_oktas` (a cirrus sky's amount in eighths, the day's METAR: FEW 1-2,
@@ -120,6 +120,8 @@ pub enum Mode {
     SceneCards,
     /// `--clip FILE.json`: moving clips along camera paths (clip.rs).
     Clip(PathBuf),
+    /// `--scale-card`: the scale check card (scale_card.rs).
+    ScaleCard,
 }
 
 impl Mode {
@@ -129,6 +131,7 @@ impl Mode {
             Mode::File(_) => "shots",
             Mode::SceneCards => "scene-cards",
             Mode::Clip(_) => "clip",
+            Mode::ScaleCard => "scale-card",
         }
     }
 }
@@ -151,6 +154,10 @@ pub fn requested() -> Option<Mode> {
     }
     if let Some(f) = arg("--clip") {
         return Some(Mode::Clip(f.into()));
+    }
+    // (before `--scene-cards`, so a scene-card capture script runs the card by adding the switch)
+    if std::env::args().any(|a| a == "--scale-card") {
+        return Some(Mode::ScaleCard);
     }
     std::env::args().any(|a| a == "--scene-cards").then_some(Mode::SceneCards)
 }
@@ -226,7 +233,7 @@ pub struct Spec {
     pub input: Value,
 }
 
-const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person"];
+const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "frame"];
 
 // ---------------------------------------------------------------------------
 // Photo mode's shots.
@@ -355,11 +362,52 @@ fn parse_subject(name: &str, v: &Value) -> Result<SubjectSpec> {
     })
 }
 
+/// Drawn surface height at game `(x, z)` for `geo_eye` cameras and `"subject"`
+/// feet: prefers scanned CC0 rock outcrops and live 2 m detail relief
+/// (`eo_data::detail_ground`) on open hills, then the solved street/carpet
+/// surface inside SF, falling back seamlessly to farshore mountain terrain
+/// outside the SF elevation grid.
+fn shot_ground_y(world: &World, x: f64, z: f64) -> f64 {
+    let paved = world.street.as_ref().is_some_and(|st| st.world.paved_at(x, z).is_some());
+    let base = world
+        .street
+        .as_ref()
+        .map(|st| st.world.surface_at(x, z, None))
+        .unwrap_or_else(|| world.elevation.ground(x, z));
+    if !eo_player::world_ground::mountain_collision_enabled() {
+        return base;
+    }
+    if world.elevation.has_data(x, z) {
+        let mut y = if !paved {
+            eo_data::detail_ground::height(x, z).unwrap_or(base)
+        } else {
+            base
+        };
+        if !paved
+            && let Some(rock_y) = eo_player::world_ground::outcrop_top_y(x, z)
+            && rock_y > y
+            && rock_y - y < 8.0
+        {
+            y = rock_y;
+        }
+        return y;
+    }
+    if base <= eo_data::SEA_FLOOR_Y + 0.5
+        && let Some(fs) = &world.farshore
+    {
+        let y = fs.sample_game(x, z, eo_data::groundscale::scale(), eo_data::groundscale::height_scale());
+        if y.is_finite() {
+            return y;
+        }
+    }
+    base
+}
+
 /// The subject's feet on the drawn street (or the ground) and its body yaw
 /// (eo-agents: facing (sin yaw, cos yaw) in x, z).
 fn subject_place(world: &World, s: &SubjectSpec, eye: DVec3) -> ([f64; 3], f64) {
     let [x, z] = s.at;
-    let y = world.street.as_ref().map(|st| st.world.surface_at(x, z, None)).unwrap_or_else(|| world.elevation.ground(x, z));
+    let y = shot_ground_y(world, x, z);
     let face = match s.facing_deg {
         Some(c) => {
             let r = c.to_radians();
@@ -502,7 +550,7 @@ pub fn parse_specs(v: &Value) -> Result<Vec<Spec>> {
         }
         let weather = match o.get("weather") {
             None | Some(Value::Null) => None,
-            Some(Value::String(w)) => Some(Kind::parse(w).ok_or_else(|| anyhow!("shot \"{name}\": weather \"{w}\" is not clear, overcast, fog, drizzle, rain or storm"))?),
+            Some(Value::String(w)) => Some(Kind::parse(w).ok_or_else(|| anyhow!("shot \"{name}\": weather \"{w}\" is not clear, marine, overcast, fog, drizzle, light-rain, sun-rain, rain, heavy-rain, storm or damp"))?),
             Some(_) => bail!("shot \"{name}\": weather is not a string"),
         };
         let far = num(o, "far")?.map(|f| f as f32);
@@ -674,7 +722,7 @@ pub fn resolve(spec: &Spec, world: &World, gf: &GeoFrame, args: &Args, aspect: f
         Pose::GeoEye { lat, lon, height_m, heading, pitch } => {
             let g = gf.to_game(lat, lon, 0.0, grid);
             let (x, z) = (g.p[0], g.p[2]);
-            let surface = world.street.as_ref().map(|st| st.world.surface_at(x, z, None)).unwrap_or_else(|| world.elevation.ground(x, z));
+            let surface = shot_ground_y(world, x, z);
             let eye = DVec3::new(x, surface + height_m * eo_data::groundscale::people(), z);
             let lim = MAX_PITCH_DEG;
             info.insert(
@@ -809,6 +857,7 @@ pub fn first_camera(world: &World, args: &Args, aspect: f32) -> Result<Option<Ca
         }
         Some(Mode::SceneCards) => Ok(super::scene_cards::first_camera(world, args, aspect)),
         Some(Mode::Clip(p)) => super::clip::first_camera(&p, args.far.max(SHOTS_FAR_M), aspect),
+        Some(Mode::ScaleCard) => super::scale_card::first_camera(world, args, aspect).map(Some),
         None => Ok(None),
     }
 }
@@ -887,7 +936,7 @@ impl Io<'_> {
     }
 
     /// Pump with dt 0 until the instance list stops changing (the feed caught up).
-    fn hold_agents(&mut self, focus: [f64; 3]) {
+    pub(crate) fn hold_agents(&mut self, focus: [f64; 3]) {
         let mut last: Vec<GpuAgent> = vec![];
         let mut same = 0;
         for _ in 0..400 {
@@ -1097,6 +1146,7 @@ pub fn look_digest(args: &Args) -> String {
     a.segments = None;
     a.stream_threads = 0;
     a.kit_threads = 0;
+    a.split_finish = false; // (`--split-finish`) the frame's CPU finish, not its look
     eo_assets::glb::sha256_hex(format!("{a:?}").as_bytes())
 }
 
@@ -1208,10 +1258,96 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
     v
 }
 
+/// `"frame": {"creature": "bulldog" | "pigeon", "distance_m", "height_m",
+/// "side_deg", "within_m"}`: once the simulation has placed its agents, the
+/// camera stands `distance_m` (default 2.4) from the creature nearest the
+/// shot's eye (within `within_m`: 200 for pigeons, any drawn dog for the
+/// bulldog), `height_m` (default 0.7) above its feet and `side_deg` (default
+/// 50) round from its nose toward its left, looking at it; for pigeons, at the
+/// middle of the birds within 6 m of the nearest. Where that eye would stand
+/// in a building or look through one, it turns round the animal (30 degrees
+/// at a time, both ways) and then steps 1.6 times further back, taking the
+/// first clear eye; with none round the nearest animal, the next nearest
+/// (`clear_view`, `tried`, `nearest_rank` in the manifest). The shot keeps its
+/// lens, and (`--crowd`) the street just placed: no cut round the moved camera.
+/// Nothing found: the pose as given.
+fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
+    let Some(lib) = io.agents.lib.clone() else { return json!({ "found": false, "why": "no agent library" }) };
+    let which = spec.get("creature").and_then(Value::as_str).unwrap_or("bulldog");
+    let names: &[&str] = if which == "pigeon" { &[eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name] } else { &[eo_agents::creatures::BULLDOG.name] };
+    let models: Vec<u32> = names.iter().filter_map(|n| lib.creature(n)).map(|c| c.model).collect();
+    let num = |k: &str, d: f32| spec.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
+    // a dog anywhere the simulation drew one (few are out at a time); a flock near the eye.
+    let within = num("within_m", if which == "pigeon" { 200.0 } else { f32::INFINITY });
+    let (dist, height, side) = (num("distance_m", 2.4), num("height_m", 0.7), num("side_deg", 50.0).to_radians());
+    let snap = io.agents.snapshot();
+    let flat = |p: Vec3| Vec3::new(p.x, 0.0, p.z);
+    let away = |a: &GpuAgent| flat(Vec3::from(a.pos)).distance(flat(cam.eye));
+    let mut near: Vec<&GpuAgent> = snap.iter().filter(|a| models.contains(&a.model) && away(a) <= within).collect();
+    near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    let count = snap.iter().filter(|a| models.contains(&a.model)).count();
+    if near.is_empty() {
+        return json!({ "creature": which, "found": false, "drawn": count, "why": format!("no {which} within {within} m of the eye") });
+    }
+    // where it stands, where the camera looks and which way its nose points.
+    let place = |a: &GpuAgent| {
+        let mut target = Vec3::from(a.pos);
+        let mut flock = 1;
+        if which == "pigeon" {
+            let birds: Vec<Vec3> = snap.iter().filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0).map(|b| Vec3::from(b.pos)).collect();
+            flock = birds.len();
+            target = birds.iter().copied().sum::<Vec3>() / birds.len().max(1) as f32;
+        }
+        let nose = glam::Quat::from_array(a.rot) * Vec3::Z;
+        let nose = Vec3::new(nose.x, 0.0, nose.z).normalize_or(Vec3::Z);
+        (target, flock, nose, Vec3::new(target.x, a.pos[1], target.z))
+    };
+    // the asked side first, then round both ways, then a step further back: the first
+    // eye that stands outside every building with no footprint between it and the animal;
+    // the nearest animal first, then the next (at most `CANDIDATES`) when none of its eyes is clear.
+    const CANDIDATES: usize = 12;
+    let turns = [0.0f32, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0];
+    let mut tried = 0;
+    let mut pick = None;
+    'animals: for (rank, a) in near.iter().take(CANDIDATES).enumerate() {
+        let (target, flock, nose, feet) = place(a);
+        for (sd, ds) in [1.0f32, 1.6].iter().flat_map(|&k| turns.iter().map(move |&t| (side + t.to_radians(), dist * k))) {
+            tried += 1;
+            let eye = feet + glam::Quat::from_rotation_y(sd) * nose * ds + Vec3::Y * height;
+            if crate::bench::eye_inside_building(eye).is_none() && crate::bench::ground_line_clear(eye, feet) {
+                pick = Some((rank, target, flock, eye, sd, ds));
+                break 'animals;
+            }
+        }
+    }
+    let clear = pick.is_some();
+    let (rank, target, flock, eye, sd, ds) = pick.unwrap_or_else(|| {
+        let (target, flock, nose, feet) = place(near[0]);
+        (0, target, flock, feet + glam::Quat::from_rotation_y(side) * nose * dist + Vec3::Y * height, side, dist)
+    });
+    let aim = target + Vec3::Y * if which == "pigeon" { 0.12 } else { 0.28 };
+    let d = (aim - eye).normalize();
+    cam.eye = eye;
+    cam.yaw = d.x.atan2(-d.z);
+    cam.pitch = d.y.clamp(-1.0, 1.0).asin();
+    // what the simulation drew within 4 m of the animal (the model's class, flags, transform and clip), so a
+    // shot that frames an empty spot says what should have been there.
+    let near_list: Vec<Value> = snap
+        .iter()
+        .filter(|b| flat(Vec3::from(b.pos)).distance(flat(target)) < 4.0)
+        .map(|b| {
+            let m = lib.models.get(b.model as usize);
+            json!({ "model": b.model, "class": m.map(|m| m.class), "flags": format!("{:#x}", b.flags), "pos": b.pos, "rot": b.rot,
+                    "scale": b.scale, "clip": b.clip, "clip_phase": b.clip_phase, "anim": b.anim, "steer": b.steer, "speed": b.speed })
+        })
+        .collect();
+    json!({ "creature": which, "found": true, "drawn": count, "flock": flock, "near": near_list, "target": [target.x, target.y, target.z], "distance_m": ds, "height_m": height, "side_deg": sd.to_degrees(), "clear_view": clear, "tried": tried, "nearest_rank": rank, "candidates": near.len().min(CANDIDATES) })
+}
+
 /// Take one still: look, traffic, settle, converge, PNG and manifest.
 pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, timeout_s: f64) -> Result<Value> {
     let t0 = Instant::now();
-    let cam = shot.cam;
+    let mut cam = shot.cam;
     eprintln!("shots: {}: eye ({:.1}, {:.1}, {:.1}), heading {:.1}, pitch {:.1}, {} h, {}", shot.name, cam.eye.x, cam.eye.y, cam.eye.z, compass(cam.yaw as f64), (cam.pitch as f64).to_degrees(), shot.hour, weather_name(shot.weather));
     if let Some(w) = crate::bench::capture_street_world() {
         eprintln!("shots: {}: street caches: {}", shot.name, w.tile_caches_line());
@@ -1241,6 +1377,14 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     io.renderer.look.sky.snap_adaptation();
     let agents = io.place_agents(shot.focus);
     io.agents.extras = shot.extras.clone();
+    // (`"frame"`) the camera turned on the nearest creature the simulation placed.
+    let framed = shot.info.get("input").and_then(|i| i.get("frame")).map(|spec| frame_creature(io, spec, &mut cam));
+    if framed.as_ref().is_some_and(|f| f["found"] == json!(true)) {
+        // the street just placed is the one the animal is in: a `--crowd` cut round the
+        // moved camera (often hundreds of metres from the shot's focus) would build
+        // another population, and the animal framed would not be in it.
+        io.agents.keep_focus(crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), io.renderer.look.time_of_day());
+    }
     let settle = io.settle(&cam, timeout_s)?;
     // the look frame, and the daylight's ground albedo with it, is made on an hour or weather
     // change from the camera drawn last (the shot before's): once this shot's camera has
@@ -1290,10 +1434,20 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     m.insert("water_clock_s".into(), shot.info.get("water_clock_s").cloned().unwrap_or(json!(WATER_CLOCK_S)));
     m.insert("cloud_clock_s".into(), json!(io.renderer.look.sky.world_time()));
     m.insert("agents".into(), agents);
+    if let Some(f) = framed {
+        m.insert("framed".into(), f);
+        m.insert("resolved_framed".into(), json!({ "eye": [cam.eye.x, cam.eye.y, cam.eye.z], "yaw_rad": cam.yaw, "pitch_rad": cam.pitch }));
+    }
     m.insert("settle".into(), settle);
     m.insert("taa".into(), taa);
     m.insert("blocked_view".into(), json!(blocked));
     m.insert("eye_inside_building".into(), json!(inside));
+    if let Some(c) = io.renderer.ocean_life.get().and_then(|o| o.fish_census()) {
+        // (`--fish-life`) the fish window and the fish drawn for this shot, by species, and the nearest.
+        let total: usize = c.drawn.iter().map(|(_, n)| n).sum();
+        let nearest: Vec<Value> = c.nearest.iter().map(|(s, p)| json!({ "species": s, "at": p })).collect();
+        m.insert("fish".into(), json!({ "window": c.window, "drawn": total, "species": c.drawn.into_iter().collect::<std::collections::BTreeMap<_, _>>(), "nearest": nearest }));
+    }
     m.insert("notes".into(), json!(notes));
     m.insert("shot_s".into(), json!(t0.elapsed().as_secs_f64()));
     // the process's memory as this shot is written (bench `process_memory`: zeros where unread).
@@ -1331,6 +1485,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                         let mut a = eo_agents::feed::player_body(l, feet, yaw, speed, phase, 0.0)?;
                         if let Some(m) = model.and_then(|k| l.meta.people_models.get(k)) {
                             a.model = *m;
+                            a.scale = l.meta.model_scale(a.model) as f32;
                         }
                         Some(a)
                     });
@@ -1349,7 +1504,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                         shot.notes.push("no person: the agent library has no people (the optional people assets are absent)".into());
                     }
                     // the body on a landmark deck: its contact occlusion and the room's light (eo-render deck_rooms.rs).
-                    let height = io.agents.lib.as_deref().and_then(|l| l.meta.family_heights.first().copied()).unwrap_or(1.75) as f64;
+                    let height = io.agents.lib.as_deref().map_or(1.75, |l| l.meta.drawn_height(0));
                     eo_render::deck_rooms::set_player(body.is_some().then_some((feet.to_array(), height)));
                     shot.extras.extend(body);
                     io.agents.hide_near.push((feet.as_vec3().to_array(), 0.8));
@@ -1364,6 +1519,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
         }
         Mode::SceneCards => super::scene_cards::run(io, dir, timeout),
         Mode::Clip(path) => super::clip::run(io, &path, dir, timeout),
+        Mode::ScaleCard => super::scale_card::run(io, dir, timeout),
     };
     let base = io.args.look.sky;
     // back to the live calendar (the game's date at the start, `--no-live-calendar` always)
@@ -1456,7 +1612,7 @@ mod tests {
             r#"[
                 {"name": "a", "geo": {"lat": 37.7952, "lon": -122.4028, "alt": 110, "range": 800, "fov": 35, "heading": 30, "tilt": 75}, "time_of_day": 13, "weather": "clear"},
                 {"name": "b", "lat": 37.7952, "lon": -122.4028, "alt": 110, "range": 800, "fov": 35, "heading": 30, "tilt": 75},
-                {"name": "c", "eye": [1, 2, 3], "yaw": 90, "pitch": -10, "fov": 50},
+                {"name": "c", "eye": [1, 2, 3], "yaw": 90, "pitch": -10, "fov": 50, "weather": "marine"},
                 {"name": "d", "eye": [1, 2, 3], "look_at": [11, 2, 3], "_comment": "x"}
             ]"#,
         )
@@ -1464,7 +1620,7 @@ mod tests {
         let s = parse_specs(&v).unwrap();
         assert!(matches!(s[0].pose, Pose::Geo { tilt, .. } if tilt == 75.0) && s[0].fov == 35.0 && s[0].hour == Some(13.0) && s[0].weather == Some(Kind::Clear));
         assert!(matches!(s[1].pose, Pose::Geo { heading, .. } if heading == 30.0) && s[1].fov == 35.0);
-        assert!(matches!(s[2].pose, Pose::YawPitch { yaw, pitch, .. } if yaw == 90.0 && pitch == -10.0));
+        assert!(matches!(s[2].pose, Pose::YawPitch { yaw, pitch, .. } if yaw == 90.0 && pitch == -10.0) && s[2].weather == Some(Kind::Marine));
         assert!(matches!(s[3].pose, Pose::LookAt { .. }) && s[3].fov == GAME_FOV_Y_DEG as f64);
         // look_at due east: yaw 90 degrees, level.
         let (yaw, pitch) = aim(DVec3::new(1.0, 2.0, 3.0), DVec3::new(11.0, 2.0, 3.0), 0.0);

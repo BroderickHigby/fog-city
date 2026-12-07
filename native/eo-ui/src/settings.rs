@@ -734,6 +734,22 @@ pub const FEATURE_SPECS: &[FeatureSpec] = &[
         flag: "--cine-camera",
         note: "Filmic tone curve, white balance, lens halation, flare, bloom and photo finish.",
     },
+    FeatureSpec {
+        key: "dof",
+        label: "Depth of field",
+        category: SettingsCategory::Life,
+        apply: ApplyMode::LiveIfCompiled,
+        flag: "--dof",
+        note: "Subtle thin-lens depth separation on close foreground objects and distant backgrounds.",
+    },
+    FeatureSpec {
+        key: "motionBlur",
+        label: "Motion blur",
+        category: SettingsCategory::Life,
+        apply: ApplyMode::LiveIfCompiled,
+        flag: "--motion-blur",
+        note: "Subtle per-pixel camera and vehicle motion blur (180° shutter, clamped); keeps the HUD sharp.",
+    },
     // Experimental / Apple Metal caution (5)
     FeatureSpec {
         key: "rtGi",
@@ -765,7 +781,7 @@ pub const FEATURE_SPECS: &[FeatureSpec] = &[
         category: SettingsCategory::Experimental,
         apply: ApplyMode::Experimental,
         flag: "--tree-crowns",
-        note: "Known visual issue: 70-200 m crown hulls can appear blobbed on street trees.",
+        note: "On in play since the blind review of 2026-12-05; 70-200 m crown hulls once read as blobs.",
     },
     FeatureSpec {
         key: "carWetLamps",
@@ -908,6 +924,10 @@ pub struct FeatureSettings {
     pub car_finish: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cine_camera: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dof: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion_blur: Option<bool>,
     // Experimental / Metal caution
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rt_gi: Option<bool>,
@@ -980,6 +1000,8 @@ impl FeatureSettings {
             "crowdDetail" => self.crowd_detail,
             "carFinish" => self.car_finish,
             "cineCamera" => self.cine_camera,
+            "dof" => self.dof,
+            "motionBlur" => self.motion_blur,
             "rtGi" => self.rt_gi,
             "rtReflect" => self.rt_reflect,
             "farFacades" => self.far_facades,
@@ -1012,6 +1034,8 @@ impl FeatureSettings {
             "crowdDetail" => &mut self.crowd_detail,
             "carFinish" => &mut self.car_finish,
             "cineCamera" => &mut self.cine_camera,
+            "dof" => &mut self.dof,
+            "motionBlur" => &mut self.motion_blur,
             "rtGi" => &mut self.rt_gi,
             "rtReflect" => &mut self.rt_reflect,
             "farFacades" => &mut self.far_facades,
@@ -1025,8 +1049,12 @@ impl FeatureSettings {
     /// What a boolean feature defaults to when `None`, given the quality tier
     /// and whether interactive `--play` AAA defaults are active.
     pub fn default_bool(key: &str, tier: &str, play_defaults: bool) -> bool {
-        if matches!(key, "rtGi" | "rtReflect" | "farFacades" | "treeCrowns" | "carWetLamps") {
+        if matches!(key, "rtGi" | "rtReflect" | "farFacades" | "carWetLamps") {
             return false;
+        }
+        // (`--tree-crowns`: on in the play look since the blind review of 2026-12-05, off elsewhere)
+        if key == "treeCrowns" {
+            return play_defaults;
         }
         if play_defaults {
             return true;
@@ -1035,7 +1063,7 @@ impl FeatureSettings {
         let hyper = tier == "hyper";
         match key {
             "physSky" | "volumetricClouds" | "landmarkAccess" | "signalsFurniture" => true,
-            "aaaBuildings" | "waterDetail" | "cineCamera" => high_plus,
+            "aaaBuildings" | "waterDetail" | "cineCamera" | "dof" | "motionBlur" => high_plus,
             "streetPbr" | "weatherFx" => high_plus,
             "softShadows" | "screenGi" | "wetSurfaces" | "nightPhotometry" | "foliageLight" | "crowdDetail" | "carFinish" => hyper,
             "bridgeDetail" | "streetSurvey" | "streetTrees" | "yardDetail" | "underwaterHabitats" => false,
@@ -1139,7 +1167,7 @@ impl FeatureSettings {
             "nightPhotometry", "physSky", "bridgeDetail", "aaaBuildings", "streetPbr",
             "streetSurvey", "signalsFurniture", "foliageLight", "streetTrees", "yardDetail",
             "waterDetail", "underwaterHabitats", "landmarkAccess", "crowdDetail",
-            "carFinish", "cineCamera",
+            "carFinish", "cineCamera", "dof", "motionBlur",
         ];
         match key {
             "low" => {
@@ -1159,6 +1187,7 @@ impl FeatureSettings {
                     &[
                         "physSky", "volumetricClouds", "weatherFx", "aaaBuildings",
                         "streetPbr", "signalsFurniture", "waterDetail", "landmarkAccess", "cineCamera",
+                        "dof", "motionBlur",
                     ],
                     true,
                 );
@@ -1172,7 +1201,7 @@ impl FeatureSettings {
                         "softShadows", "screenGi", "volumetricClouds", "weatherFx", "wetSurfaces",
                         "nightPhotometry", "physSky", "aaaBuildings", "streetPbr",
                         "signalsFurniture", "foliageLight", "waterDetail", "landmarkAccess",
-                        "crowdDetail", "carFinish", "cineCamera",
+                        "crowdDetail", "carFinish", "cineCamera", "dof", "motionBlur",
                     ],
                     true,
                 );
@@ -2185,6 +2214,22 @@ mod tests {
         assert_eq!(s.features.weather.as_deref(), Some("schedule"));
         s.features.cycle_weather(-1);
         assert_eq!(s.features.weather, None);
+
+        // Pillar 5: DoF and Motion Blur default off on low/medium, on in high/hyper/--play, and toggle cleanly.
+        let mut p5 = Settings::default();
+        assert!(!p5.features.effective_bool("dof", "medium", false));
+        assert!(!p5.features.effective_bool("motionBlur", "medium", false));
+        assert!(p5.features.effective_bool("dof", "high", false));
+        assert!(p5.features.effective_bool("motionBlur", "high", false));
+        assert!(p5.features.effective_bool("dof", "medium", true));
+        assert!(p5.features.effective_bool("motionBlur", "medium", true));
+        p5.apply_feature_preset("medium");
+        assert_eq!((p5.features.dof, p5.features.motion_blur), (Some(false), Some(false)));
+        p5.apply_feature_preset("high");
+        assert_eq!((p5.features.dof, p5.features.motion_blur), (Some(true), Some(true)));
+        p5.features.toggle("dof", &p5.performance.lighting, false);
+        p5.features.toggle("motionBlur", &p5.performance.lighting, false);
+        assert_eq!((p5.features.dof, p5.features.motion_blur), (Some(false), Some(false)));
     }
 
     #[test]

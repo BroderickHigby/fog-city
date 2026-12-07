@@ -195,6 +195,104 @@ fn vol_cine_on() -> bool {
     return SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
 }
 
+/// (`--god-rays`, carried in `skyu.cam_fwd.w`) 3D shadow-occluded sun shafts enabled.
+fn vol_god_rays_on() -> bool {
+    return skyu.cam_fwd.w > 0.5;
+}
+
+/// (`--marine-fog`, carried in `skyu.cam_right.w`: 0 off, 1 normal weather, 2 `Kind::Marine`).
+fn vol_marine_fog_on() -> bool {
+    return skyu.cam_right.w >= 0.5;
+}
+
+/// Anti-triple-stacking scale on the uniform weather veil (`vol_aerial` & `lf_density`)
+/// when `--marine-fog` is active so `--weather fog` matches Koschmieder `V = 900 m` cleanly.
+fn vol_veil_scale() -> f32 {
+    if (!vol_marine_fog_on()) {
+        return 1.0;
+    }
+    return mix(1.0, 0.35, clamp(skyu.cloud3.x / 0.00435, 0.0, 1.0));
+}
+
+/// Shared 2D San Francisco geographic marine-layer advection field (matches `lit_fog.wgsl`
+/// and `sky_resolve.wgsl` 1:1; zero extra texture binds).
+/// `sh_b` is the rolling top sheet value in `[0, 1]` (`0.5` when no sheet is bound).
+/// Returns `vec3<f32>(sig0, top_m, roll_m)`.
+fn vol_sf_marine_params(xz: vec2<f32>, sh_b: f32) -> vec3<f32> {
+    let mf_mode = skyu.cam_right.w;
+    let base_top = skyu.cloud3.y + skyu.cloud3.z * (sh_b * 2.0 - 1.0);
+    if (mf_mode < 0.5) {
+        let off = smoothstep(-13000.0, -16000.0, xz.x);
+        let sig0 = max(skyu.cloud3.x, 0.35 * skyu.cloud3.w * off);
+        let top = select(base_top, base_top * 0.55, skyu.cloud3.x <= 0.0);
+        return vec3<f32>(sig0, top, mix(70.0, 180.0, off));
+    }
+    let gdir = vec2<f32>(0.970725, -0.240192);
+    let gp = xz - vec2<f32>(-7500.0, -5700.0);
+    let along = dot(gp, gdir);
+    let across = abs(dot(gp, vec2<f32>(-gdir.y, gdir.x)));
+    let half_w = mix(1750.0, 3400.0, clamp(along / 9000.0, 0.0, 1.0));
+    let gate = (1.0 - smoothstep(half_w * 0.45, half_w * 1.25, across))
+        * smoothstep(-4500.0, -500.0, along)
+        * (1.0 - smoothstep(4800.0, 10800.0, along));
+    let ocean = smoothstep(-5800.0, -11200.0, xz.x);
+    let d_tp = length((xz - vec2<f32>(-3500.0, 3100.0)) / vec2<f32>(2600.0, 2800.0));
+    let d_mh = length((xz - vec2<f32>(-8000.0, -7600.0)) / vec2<f32>(2800.0, 2200.0));
+    let dam = max(exp(-d_tp * d_tp), exp(-d_mh * d_mh));
+    let lee = smoothstep(-2800.0, 1200.0, xz.x) * smoothstep(-4200.0, -1600.0, xz.y);
+    if (mf_mode > 1.5) {
+        let adv = clamp(max(ocean, max(gate * 0.95, 0.45 * exp(-d_tp * d_tp))), 0.0, 1.0);
+        let spatial = mix(max(adv, 0.14), max(adv * 0.65, 0.14), lee * 0.75);
+        return vec3<f32>(skyu.cloud3.x * spatial, base_top + 45.0 * dam - 35.0 * (1.0 - adv), mix(55.0, 95.0, 1.0 - adv));
+    }
+    if (skyu.cloud3.x > 0.0) {
+        let adv = clamp(max(ocean, gate), 0.0, 1.0);
+        return vec3<f32>(skyu.cloud3.x * mix(0.62, 1.15, adv), base_top + 35.0 * dam, mix(75.0, 60.0, adv));
+    }
+    let off = clamp(max(
+        smoothstep(-11500.0, -15000.0, xz.x),
+        (1.0 - smoothstep(1400.0, 3200.0, across))
+            * smoothstep(-5000.0, -1200.0, along)
+            * (1.0 - smoothstep(-200.0, 1600.0, along))
+            * 0.55
+    ), 0.0, 1.0);
+    return vec3<f32>(0.40 * skyu.cloud3.w * off, base_top * 0.58, 140.0);
+}
+
+/// Unified medium extinction (1/m) and marine overhead attenuation `(sigma, sun_atten)` at `p`
+/// for far sun shafts (`300–900 m`), matching `lit_fog.wgsl::lf_density` 1:1.
+fn vol_shaft_medium(p: vec3<f32>, sun_dir: vec3<f32>, bits: u32, atmo_on: bool, cine_on: bool) -> vec2<f32> {
+    var s = 0.0;
+    var sun_atten = 1.0;
+    if (sky_on(bits, SKY_FOG) && (skyu.cloud3.x > 0.0 || skyu.cloud3.w > 0.0)) {
+        let sh = textureSampleLevel(vol_sheet, vol_rep, (p.xz + skyu.cloud4.xy) / SKY_MARINE_TILE, 1.0);
+        let mp = vol_sf_marine_params(p.xz, sh.b);
+        if (mp.x > 0.0 && p.y < mp.y) {
+            let fq = textureSampleLevel(vol_noise, vol_rep, (p + vec3<f32>(skyu.cloud4.x, 0.0, skyu.cloud4.y)) / 600.0, 1.0);
+            let wisp = select(0.35 + 1.3 * fq.r, (0.30 + 1.15 * fq.r) * (0.72 + 0.56 * fq.g), vol_marine_fog_on());
+            let sig_m = mp.x * smoothstep(mp.y, mp.y - mp.z, p.y) * (0.55 + 0.9 * sh.a) * wisp;
+            s = s + sig_m;
+            if (sig_m > 0.0) {
+                let tau_up = sig_m * max(mp.y - p.y, 0.0) / max(sun_dir.y, 0.06);
+                sun_atten = exp(-min(tau_up, 8.0) * 0.12);
+            }
+        }
+    }
+    if (sky_on(bits, SKY_FOG) && atmo_on && skyu.atmo3.x > 0.0 && p.y <= skyu.cloud0.y) {
+        s = s + skyu.atmo3.x * vol_veil_scale() * (3.0 / max(skyu.atmo3.w, 1.0));
+    }
+    if (cine_on) {
+        s = s + vol_cine_aerosol() * vol_cine_density_at(p.y);
+    } else if (sky_on(bits, SKY_SHAFTS)) {
+        s = s + skyu.cloud4.z * exp(-max(p.y, 0.0) / max(skyu.cloud4.w, 1.0));
+    }
+    let rate = skyu.wet.z;
+    if (sky_on(bits, SKY_RAIN) && rate > 0.5 && skyu.cloud0.z > 0.75 && p.y < skyu.cloud0.x) {
+        s = s + 3.912 / mix(6000.0, 1800.0, clamp(rate / 20.0, 0.0, 1.0)) * 0.6;
+    }
+    return vec2<f32>(s, sun_atten);
+}
+
 /// 0..1: a low sun (under 25 deg, full under 8 deg, gone 4 deg below the horizon).
 fn vol_cine_low_sun() -> f32 {
     let alt = asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578;
@@ -284,6 +382,256 @@ fn vol_ap(dir: vec3<f32>, dist: f32) -> VolAp {
     return o;
 }
 
+// ---- (`--air-lens`, `SF_AIR_LENS`; compiled out without it) the air under the cinematic look ----
+// The cinematic haze's analytic height law and its single luminance transmittance give way
+// to the aerial-perspective table (`vol_ap`: the medium of the sky's own tables, `--haze-medium`'s
+// aerosol, with its Mie phase toward the sun, the planet's shadow and the multiple scattering):
+// distance lifts the shade toward the sky's blue and veils the sunlit faces, brighter and warmer
+// toward the sun. The golden hour's denser marine air and the shade carved out of the haze
+// (`cine_shade`) stay deltas on top. The resolve carries the medium's colour through the
+// transmittance (sky_resolve.wgsl `rs_air_chroma`).
+// Past the table's reach the path relaxes to the sky the frame draws at the horizon in that
+// azimuth (`vol_atmo_sky` at elevation 0), so the sea and the far land seen within a degree
+// of the horizon meet the sky with no step (the flat sea plane reaches elevation 0 only at
+// infinity; the 40 km table alone ended darker than the sky above it, the analytic haze
+// lighter, by the horizon sky's own 1.7 deg colour).
+
+/// (`--air-lens`) the twilight sky's zenith (V mag/arcsec^2) by the sun's depression (deg):
+/// 11.0 at 6, 13.3 at 8, 15.6 at 10, 17.9 at 12, 19.9 at 14, 21.0 at 16, 21.6 at 18 (the dark
+/// sky). INFERRED from measured clear-sky twilight brightness (Patat et al. 2006, A&A 455, 385:
+/// about 1.1-1.2 mag a degree between depressions 6 and 12, levelling to the night's 21.6 V).
+fn vol_air_twilight_mag(dep: f32) -> f32 {
+    let d = clamp(dep, 6.0, 18.0);
+    if (d < 12.0) {
+        return 11.0 + (d - 6.0) * 1.15;
+    }
+    if (d < 14.0) {
+        return 17.9 + (d - 12.0) * 1.0;
+    }
+    if (d < 16.0) {
+        return 19.9 + (d - 14.0) * 0.55;
+    }
+    return 21.0 + (d - 16.0) * 0.3;
+}
+
+/// (`--air-lens`) the city's clear zenith (eo-sky urban_sky `ZENITH_MAG_ARCSEC2`, mag/arcsec^2):
+/// the glow the volume draws (`sky_city_glow`) stands for it.
+const VOL_AIR_URBAN_ZENITH_MAG: f32 = 18.0;
+/// (`--air-lens`) the twilight zenith is held under this share of the hour's middle grey (a
+/// guard on the glow's anchor; INFERRED: a nautical-twilight sky over a lamp-lit street sits
+/// 2-5 EV under the street's grey in a night photograph).
+const VOL_AIR_TWI_CAP: f32 = 0.18;
+
+/// (`--air-lens`) the analytic twilight sky's horizon over its zenith all round (the long
+/// path's in-scatter: 1 + this on the horizon, falling with an e-fold of 15 deg of elevation),
+/// and over the set sun's azimuth its glow (1 + this on the horizon at 6 deg down, at 14;
+/// falling with an e-fold of 12 deg of elevation at 6 down, 6 deg at 14, and with the cube of
+/// the half-cosine of the azimuth from the sun). INFERRED from measured twilight sky
+/// distributions (the horizon about 1.5-2 x the zenith opposite the sun; the glow over the
+/// sun 5-10 x the zenith at the start of nautical twilight, 1.5-2 x at its end).
+const VOL_AIR_TWI_HORIZON: f32 = 0.6;
+const VOL_AIR_TWI_GLOW: vec2<f32> = vec2<f32>(7.0, 1.2);
+/// (`--air-lens`) the twilight's colours (linear, unit luminance before `lk_luma`): the zenith's
+/// deep blue (the ozone's Chappuis band takes the red and green from the light that reached the
+/// high air over the shadow), the low sky's paler lavender-blue, and the glow over the set sun,
+/// warm at 6 deg down, grey-rose by 14. INFERRED from the tables' own twilight colour where they
+/// still resolve it (sun 4-6 deg down).
+const VOL_AIR_TWI_ZENITH_RGB: vec3<f32> = vec3<f32>(0.40, 0.85, 3.3);
+const VOL_AIR_TWI_LOW_RGB: vec3<f32> = vec3<f32>(0.75, 0.92, 2.0);
+const VOL_AIR_TWI_GLOW_RGB: vec3<f32> = vec3<f32>(1.7, 0.98, 0.5);
+const VOL_AIR_TWI_LATE_RGB: vec3<f32> = vec3<f32>(1.15, 0.95, 1.05);
+
+/// (`--air-lens`) the cosine of the view's angle from the sun past which the light a veiling
+/// deck scattered onto the clouds under it takes no forward lobe (about 70 deg: the diffuse
+/// transmission of an altostratus veil of optical depth 1-3 is near cosine-weighted over its
+/// underside; INFERRED).
+const VOL_AIR_VEIL_COS: f32 = 0.35;
+
+/// (`--air-lens`) the twilight's window (sun 6.5-16 deg down). The sky tables hold radiance per
+/// unit solar illuminance in half floats, which past about 7 deg down run into their subnormals:
+/// the twilight sky drawn from them, brought up to the natural twilight's brightness, stepped
+/// into flat terraces with coloured rims. Inside the window the analytic twilight sky
+/// (`vol_air_twi_sky`) stands in for them.
+fn vol_air_twi_w() -> f32 {
+    let alt = asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578;
+    return smoothstep(-6.5, -8.0, alt) * smoothstep(-16.0, -14.0, alt);
+}
+
+/// (`--air-lens`) the twilight's zenith luminance (look units): the natural twilight's
+/// (`vol_air_twilight_mag`) on the city glow's photometric scale (the glow's clear zenith is
+/// `VOL_AIR_URBAN_ZENITH_MAG`; sky.rs fades the glow in from -6 to -12 deg, undone here), held
+/// under `VOL_AIR_TWI_CAP` of the hour's middle grey. Without a glow, the cap.
+fn vol_air_twi_zenith() -> f32 {
+    let alt = asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578;
+    let cap = VOL_AIR_TWI_CAP * 0.18 / max(look.key.w, 1e-6);
+    let fade = 1.0 - smoothstep(-12.0, -6.0, alt);
+    if (skyu.amb_top.w <= 0.0 || fade < 0.05) {
+        return cap;
+    }
+    let glow_z = lk_luma(sky_city_glow(vec3<f32>(0.0, 1.0, 0.0), skyu.eye.xyz, skyu.amb_top.w / fade));
+    let natural = glow_z * exp2(0.4 * 3.321928 * (VOL_AIR_URBAN_ZENITH_MAG - vol_air_twilight_mag(-alt)));
+    return min(natural, cap);
+}
+
+/// (`--air-lens`) the twilight sky along `d` (look units), the sun 6-16 deg down: the zenith's
+/// blue (`vol_air_twi_zenith`), brighter and paler toward the horizon all round, and the glow
+/// over the set sun's azimuth (`VOL_AIR_TWI_HORIZON`, `VOL_AIR_TWI_GLOW`), smooth everywhere.
+/// Under the horizon it continues the horizon's (the far land and sea fade into it).
+fn vol_air_twi_sky(d: vec3<f32>) -> vec3<f32> {
+    let dep = clamp(-asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578, 6.0, 18.0);
+    let el = max(asin(clamp(d.y, -1.0, 1.0)) * 57.29578, 0.0);
+    let sl = length(skyu.atmo.xz);
+    let dl = length(d.xz);
+    var ca = 0.0;
+    if (sl > 1e-5 && dl > 1e-5) {
+        ca = dot(d.xz / dl, skyu.atmo.xz / sl);
+    }
+    let toward = 0.5 + 0.5 * ca;
+    let late = smoothstep(6.0, 14.0, dep);
+    let hor = VOL_AIR_TWI_HORIZON * exp(-el / 15.0);
+    let glow = mix(VOL_AIR_TWI_GLOW.x, VOL_AIR_TWI_GLOW.y, late) * toward * toward * toward * exp(-el / mix(12.0, 6.0, late));
+    let zc = VOL_AIR_TWI_ZENITH_RGB / lk_luma(VOL_AIR_TWI_ZENITH_RGB);
+    let lc = VOL_AIR_TWI_LOW_RGB / lk_luma(VOL_AIR_TWI_LOW_RGB);
+    let gc0 = mix(VOL_AIR_TWI_GLOW_RGB, VOL_AIR_TWI_LATE_RGB, late);
+    let gc = gc0 / lk_luma(gc0);
+    let col = zc + lc * hor + gc * glow;
+    return col / max(lk_luma(col), 1e-6) * (vol_air_twi_zenith() * (1.0 + hor + glow));
+}
+
+/// (`--air-lens`) the sky the volume draws along `d` from the tables' (`a`, `vol_atmo_sky`):
+/// inside the twilight's window, the analytic twilight sky.
+fn vol_air_sky_from(a: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    let w = vol_air_twi_w();
+    if (w <= 0.0) {
+        return a;
+    }
+    return mix(a, vol_air_twi_sky(d), w);
+}
+
+fn vol_air_sky(d: vec3<f32>) -> vec3<f32> {
+    return vol_air_sky_from(vol_atmo_sky(d), d);
+}
+
+/// (`--air-lens`) the tables' clear sky seen under a deck: its sunward excess (the aerosol's
+/// aureole, the forward glow round the sun) by the beam through the deck (`cloud1.w`), the rest
+/// the sky at the same elevation 90 deg round from the sun. Through the gaps and the thin edges
+/// of a drizzle deck's clouds the clear sky's aureole drew a bright disc round a sun the street
+/// under it showed no shadow of.
+fn vol_air_veiled(a: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    let beam = clamp(skyu.cloud1.w, 0.0, 1.0);
+    if (beam >= 0.999) {
+        return a;
+    }
+    let sl = length(skyu.atmo.xz);
+    var rh = vec2<f32>(1.0, 0.0);
+    if (sl > 1e-5) {
+        rh = vec2<f32>(-skyu.atmo.z, skyu.atmo.x) / sl;
+    }
+    let hd = sqrt(max(1.0 - d.y * d.y, 0.0));
+    return mix(vol_atmo_sky(vec3<f32>(rh.x * hd, d.y, rh.y * hd)), a, beam);
+}
+
+/// (`--air-lens`) `vol_cine_sky` with the twilight's sky (`vol_air_sky`).
+fn vol_air_cine_sky(dir: vec3<f32>) -> vec3<f32> {
+    let dh_dir = normalize(vec3<f32>(dir.x, max(abs(dir.y), 0.03), dir.z));
+    var col = lk_sky_dome(dh_dir);
+    if (skyu.atmo2.x > 0.5) {
+        col = mix(col, vol_air_sky(dh_dir), skyu.atmo2.y);
+    }
+    return col;
+}
+
+/// (`--air-lens`) the city's own aerosol under its mixing height, over the tables' column aerosol
+/// (`atmo_m`, a column's optical depth spread over a 1-2 km scale height): extinction at the
+/// ground (1/km, 550 nm) and scale height (km). INFERRED: the tables' clear column puts ~0.09 /km
+/// at the ground (Koschmieder's 39 km); the city's surface air under the summer marine inversion
+/// (300-700 m) carries its own: PM2.5 of ~8 ug/m^3 at a mass extinction of ~4 m^2/g, about doubled
+/// by hygroscopic growth at the marine layer's 75-85 % humidity, with NO2's absorption, ~0.08 /km.
+/// The sum, ~0.18 /km, is a 22 km visual range, the order of the city's summer afternoon reports
+/// (10-15 mi). Mirrored in sky_resolve.wgsl.
+const VOL_AIR_URBAN_EXT_KM: f32 = 0.08;
+const VOL_AIR_URBAN_H_KM: f32 = 0.5;
+
+/// (`--air-lens`) the clear air's extinction (1/m, green) at a height (m): the tables' Rayleigh
+/// and aerosol (`atmo_r`, `atmo_m`, `atmo_s`) and the city's layer.
+fn vol_air_ext(h_m: f32) -> f32 {
+    let hk = max(h_m, 0.0) * 0.001;
+    let ray = skyu.atmo_r.g * exp(-hk / max(skyu.atmo_r.w, 0.5));
+    let mie = (skyu.atmo_m.x + skyu.atmo_m.y) * skyu.atmo_s.g * exp(-hk / max(skyu.atmo_m.z, 0.05));
+    let urban = VOL_AIR_URBAN_EXT_KM * skyu.atmo_s.g * exp(-hk / VOL_AIR_URBAN_H_KM);
+    return (ray + mie + urban) * 0.001;
+}
+
+/// (`--air-lens`) the mean of exp(-h / hs) between two heights (km).
+fn vol_air_mean_exp(h0: f32, h1: f32, hs: f32) -> f32 {
+    let a = max(h0, 0.0) / hs;
+    let b = max(h1, 0.0) / hs;
+    if (abs(b - a) < 1e-3) {
+        return exp(-0.5 * (a + b));
+    }
+    return (exp(-a) - exp(-b)) / (b - a);
+}
+
+/// (`--air-lens`) the aerial perspective under the cinematic look: (in-scattered light, the
+/// transmittance's luminance). `has_veil`, `wv`: the weather's veil as `vol_aerial` makes it.
+fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32) -> vec4<f32> {
+    let reach = skyu.atmo_s.w * 1000.0;
+    let dl = min(dist, reach);
+    let ap = vol_ap(dir, dl);
+    var ins = at_spectral(ap.ins * vol_atmo_scale(), clamp(vol_phys(), 0.0, 1.0));
+    var tr = ap.tr;
+    // the aerial-perspective table underflows with the sky's (`vol_air_twi_w`): inside the
+    // twilight's window the path fades toward the twilight sky over the horizon in this azimuth.
+    let tww = vol_air_twi_w();
+    let hd = normalize(vec3<f32>(dir.x, max(dir.y, 0.0), dir.z) + vec3<f32>(1e-6, 0.0, 0.0));
+    if (tww > 0.0) {
+        ins = mix(ins, vol_air_twi_sky(hd) * (1.0 - dot(tr, vec3<f32>(0.2126, 0.7152, 0.0722))), tww);
+    }
+    // under a deck the sun reaches the air through it (`cloud1.w`, the beam): the table's sunlit
+    // in-scatter by that share, the rest the light under the deck (the sky the frame draws over the
+    // horizon, the weather's dome by its overcast), so no glow round a hidden sun.
+    let beam = clamp(skyu.cloud1.w, 0.0, 1.0);
+    if (beam < 0.999) {
+        ins = mix(vol_air_cine_sky(dir) * (1.0 - dot(tr, vec3<f32>(0.2126, 0.7152, 0.0722))), ins, beam);
+    }
+    // (deltas on the table's path) the city's layer (`VOL_AIR_URBAN_EXT_KM`) and stage L4's golden
+    // haze (the low sun's denser marine air), lit as the cinematic haze is: by the key through
+    // its phase (VOL_CINE_G, held under VOL_CINE_SUNWARD_CAP x the sky) and by the sky over
+    // the horizon in that azimuth.
+    let urban = VOL_AIR_URBAN_EXT_KM * 0.001 * vol_air_mean_exp(eye_y * 0.001, (eye_y + dir.y * dl) * 0.001, VOL_AIR_URBAN_H_KM);
+    let golden = skyu.atmo3.y * VOL_CINE_GOLDEN_GAIN * vol_cine_low_sun() * vol_cine_density(eye_y, eye_y + dir.y * dl);
+    let tau_x = (urban + golden) * dl;
+    if (tau_x > 1e-5) {
+        let tg = exp(-tau_x * skyu.atmo_s.rgb);
+        let col = vol_air_cine_sky(dir);
+        let lg = mix(col, vol_cine_direct(dir, col) * beam + col * VOL_CINE_SKY_SHARE, VOL_CINE_DIRECT_SHARE * vol_cine_day());
+        ins = ins * tg + lg * (vec3<f32>(1.0) - tg);
+        tr = tr * tg;
+    }
+    // past the table's reach: toward the sky drawn over the horizon in this azimuth.
+    if (dist > reach) {
+        let sky_h = vol_air_sky(hd);
+        let tx = exp(-vol_air_ext(0.5 * max(eye_y, 0.0)) * (dist - reach));
+        ins = mix(sky_h, ins, tx);
+        tr = tr * tx;
+    }
+    let ta = dot(tr, vec3<f32>(0.2126, 0.7152, 0.0722));
+    if (!has_veil) {
+        return vec4<f32>(ins, ta);
+    }
+    // the weather's veil, as the table's own branch in `vol_aerial` takes it
+    let dh_dir = normalize(vec3<f32>(dir.x, max(abs(dir.y), 0.03), dir.z));
+    let above_top = smoothstep(skyu.cloud0.y, skyu.cloud0.y + 100.0, eye_y);
+    let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
+    let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
+    var colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
+    if (above_top > 0.0) {
+        colw = mix(colw, mix(vec3<f32>(cl), vol_atmo_sky(dh_dir), skyu.atmo2.y), above_top);
+    }
+    let insv = mix(ins, colw * (1.0 - ta), skyu.atmo3.x);
+    return vec4<f32>(insv * (1.0 - wv) + colw * wv, ta * (1.0 - wv));
+}
+
 fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     let dh = dir.y * dist;
     let cine = vol_cine_on();
@@ -308,7 +656,7 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let lo_y = min(eye_y, y1);
         let hi_y = max(eye_y, y1);
         let inside = select(clamp((ptop - lo_y) / max(hi_y - lo_y, 1e-3), 0.0, 1.0), 1.0, hi_y <= ptop);
-        wv = skyu.atmo3.x * wk * (1.0 - exp(-3.0 * dist * inside / max(skyu.atmo3.w, 1.0)));
+        wv = skyu.atmo3.x * wk * vol_veil_scale() * (1.0 - exp(-3.0 * dist * inside / max(skyu.atmo3.w, 1.0)));
     }
     // (`--look cinematic` keeps its own golden haze below: stage L4's in-scatter and the
     // volume's would both add the sun's phase)
@@ -334,6 +682,18 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let ins = mix(base_ins, colw * (1.0 - ta), skyu.atmo3.x * wk);
         return vec4<f32>(ins * (1.0 - wv) + colw * wv, ta * (1.0 - wv));
     }
+    // (`--air-lens`) the table under the cinematic look, the golden haze a delta on it, as far
+    // as the tables draw the sky (`atmo2.y`: day and twilight; the deep night's haze keeps the
+    // dome's colour below)
+    var air = vec4<f32>(0.0);
+    var air_w = 0.0;
+    if (SF_AIR_LENS && cine && SF_AP_LUT && skyu.atmo_m.w > 0.5 && skyu.atmo2.x > 0.5 && skyu.atmo2.y > 0.0) {
+        air = vol_air_aerial(dir, dist, eye_y, has_veil, wv);
+        air_w = clamp(skyu.atmo2.y, 0.0, 1.0);
+        if (air_w >= 0.999) {
+            return air;
+        }
+    }
     var dens = sky_path_density(dh);
     // (stage L4) the golden haze: its own height law and the low sun's marine air.
     var aer = skyu.atmo3.y;
@@ -357,7 +717,13 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let ta = aer * dens * dist;
         let tr = dot(ray, vec3<f32>(0.2126, 0.7152, 0.0722)) * dist;
         let share = ta / max(ta + tr, 1e-12);
-        let direct = vol_cine_direct(dir, col);
+        var direct = vol_cine_direct(dir, col);
+        if (SF_AIR_LENS) {
+            // (`--air-lens`) the key's phase in the haze by the beam through the deck (`cloud1.w`):
+            // capped under the sky's 2.5 x, a veiled sun drew a flat white disc in the haze
+            // before the drizzle deck.
+            direct = direct * clamp(skyu.cloud1.w, 0.0, 1.0);
+        }
         // x the path's transmittance: a far point hazed out meets the sky drawn behind it (the
         // sky pixels take no phase term; at full weight the far land stood darker than the sky
         // above it away from the sun, a line along the horizon from the air).
@@ -366,6 +732,9 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     }
     let tl = dot(t, vec3<f32>(0.2126, 0.7152, 0.0722));
     if (!has_veil) {
+        if (SF_AIR_LENS && air_w > 0.0) {
+            return mix(vec4<f32>(col * (1.0 - tl), tl), air, air_w);
+        }
         return vec4<f32>(col * (1.0 - tl), tl);
     }
     // the weather's veil takes the light under its deck (the light the
@@ -394,6 +763,9 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     // too (grey, not the clear sky's blue: the part of a far object the veil left showed
     // bluer and lighter than the fog round it).
     let colc = mix(col, colw, skyu.atmo3.x * wk);
+    if (SF_AIR_LENS && air_w > 0.0) {
+        return mix(vec4<f32>(colc * (1.0 - tl) * (1.0 - wv) + colw * wv, tl * (1.0 - wv)), air, air_w);
+    }
     return vec4<f32>(colc * (1.0 - tl) * (1.0 - wv) + colw * wv, tl * (1.0 - wv));
 }
 
@@ -859,13 +1231,75 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // of the buildings with no second haze counted on top of the aerial's. The sky's pixels
     // (no aerial) keep the shafts below as they were: the lit air in front of the sky, the
     // glow round a low sun seen past the buildings.
+    // (A) Sun shafts & crepuscular god rays.
+    // - `--god-rays` ON (`vol_god_rays_on()`): `lit_fog` froxels integrate 0..froxel_far_t
+    //   (`0.5..300 m` view-Z) when `LX_BIT_LIT_FOG` is active, and this pass seamlessly marches
+    //   far shafts from `froxel_far_t..900 m` (or `0..900 m` when `--lit-fog 0`) across BOTH
+    //   geometry and sky pixels with zero `dist < 1e8` discontinuity.
+    // - `--look cinematic` (`vol_cine_on()`): `cine_shade` carves shadow corridors out of
+    //   `vol_aerial`'s unshadowed direct haze, faded cleanly by `(1.0 - skyu.atmo3.x)` so dense
+    //   weather fog is never subtracted dark, and sky pixels match adjacent buildings smoothly.
+    // - `medium` default (`!god_rays && !cine_on`): exact legacy 8-step cascade haze path.
     var cine_shade = vec3<f32>(0.0);
-    let cine = vol_cine_on() && dist < 1e8;
-    if (cine) {
-        if (sky_on(bits, SKY_SHAFTS) && look.key_dir.w > 0.0 && atmo_on) {
-            // inside the cascades' reach 8 steps on the cascades; past it, with the far rings
-            // drawn, 8 more out to VOL_CINE_SHADE_FAR_M on the far map (steps growing as the
-            // square), where the haze between the towers takes the shafts.
+    var far_shaft_L = vec3<f32>(0.0);
+    let god_rays = vol_god_rays_on();
+    let marine_on = vol_marine_fog_on();
+    let cine_on = vol_cine_on();
+    let cine = cine_on && dist < 1e8;
+    let cine_clear = 1.0 - clamp(skyu.atmo3.x, 0.0, 1.0);
+    if (god_rays) {
+        if (sky_on(bits, SKY_SHAFTS) && look.key_dir.w > 0.0 && skyu.sun_rad.w < 0.5) {
+            let froxel_rays = lk_lx_on(LX_BIT_LIT_FOG);
+            let froxel_far_t = skyu.cluster.y / max(dot(dir, skyu.cam_fwd.xyz), 0.25);
+            let s0 = select(0.0, froxel_far_t, froxel_rays);
+            let s1 = min(dist, VOL_CINE_SHADE_FAR_M);
+            if (s1 > s0 + 1.0) {
+                let alt_deg = asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578;
+                let gr_gain = mix(0.28, 0.62, smoothstep(28.0, 6.0, alt_deg) * smoothstep(-3.0, 0.5, alt_deg)) * smoothstep(-3.0, 1.5, alt_deg);
+                if (gr_gain > 0.001) {
+                    let ph_sun = min(0.80 * sky_hg(cos_sun, 0.78) + 0.20 * sky_hg(cos_sun, -0.25), 2.8);
+                    let sun_cap = max(lk_luma(key), 0.1) * 1.45;
+                    var tr_far = 1.0;
+                    if (s0 > 0.0) {
+                        let m0 = vol_shaft_medium(eye + dir * (s0 * 0.33), vol_l, bits, atmo_on, cine_on).x;
+                        let m1 = vol_shaft_medium(eye + dir * (s0 * 0.67), vol_l, bits, atmo_on, cine_on).x;
+                        tr_far = exp(-0.5 * (m0 + m1) * s0);
+                    }
+                    let n_far = select(12, 10, froxel_rays);
+                    let span = s1 - s0;
+                    let split = look.cascade_split.z;
+                    for (var i = 0; i < n_far; i = i + 1) {
+                        let u0 = f32(i) / f32(n_far);
+                        let u1 = (f32(i) + 1.0) / f32(n_far);
+                        let um = (f32(i) + jit) / f32(n_far);
+                        let f0 = 0.5 * u0 + 0.5 * u0 * u0;
+                        let f1 = 0.5 * u1 + 0.5 * u1 * u1;
+                        let fm = 0.5 * um + 0.5 * um * um;
+                        let dt = span * (f1 - f0);
+                        let t = s0 + span * fm;
+                        let p = eye + dir * t;
+                        let med = vol_shaft_medium(p, vol_l, bits, atmo_on, cine_on);
+                        if (med.x > 1e-6) {
+                            let od = med.x * dt;
+                            let step_t = exp(-od);
+                            let vis = select(vol_far_visibility(p), vol_sun_visibility(p), t < split) * vol_cloud_t(p);
+                            var sun_rgb = key * (vis * med.y * ph_sun * gr_gain);
+                            let sl = lk_luma(sun_rgb);
+                            if (sl > sun_cap) {
+                                sun_rgb = sun_rgb * (sun_cap / sl);
+                            }
+                            far_shaft_L = far_shaft_L + tr_far * sun_rgb * select(od, 1.0 - step_t, od > 1e-4);
+                            tr_far = tr_far * step_t;
+                            if (tr_far < 0.01) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Keep clear-air cinematic shadow carve-out on geometry pixels (`cine_clear` zeroes it in fog).
+        if (cine && cine_clear > 0.001 && sky_on(bits, SKY_SHAFTS) && look.key_dir.w > 0.0 && atmo_on) {
             let split = look.cascade_split.z;
             let reach = min(dist, split);
             let n = 8;
@@ -889,10 +1323,56 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     acc = acc + sig0 * vol_cine_density_at(p.y) * (1.0 - vol_far_visibility(p) * vol_cloud_t(p)) * span * (f1 * f1 - f0 * f0);
                 }
             }
-            // (the aerial's own direct term, its sunward cap included: uncapped, toward the sun the
-            // shade took more than the aerial had put in and blacked out the haze in shadow)
             if (acc > 0.0) {
-                cine_shade = vol_cine_direct(dir, vol_cine_sky(dir)) * (VOL_CINE_DIRECT_SHARE * vol_cine_day() * acc);
+                // Also fade subtractive `cine_shade` inside dense coastal marine banks (`Kind::Marine`).
+                let m_mid = vol_sf_marine_params((eye + dir * min(dist * 0.5, 400.0)).xz, 0.5);
+                let mar_clear = select(1.0, exp(-m_mid.x * 220.0), sky_on(bits, SKY_FOG) && m_mid.x > 0.0 && eye.y < m_mid.y);
+                cine_shade = vol_cine_direct(dir, vol_cine_sky(dir)) * (VOL_CINE_DIRECT_SHARE * vol_cine_day() * cine_clear * mar_clear * acc);
+            }
+        }
+    } else if (cine_on) {
+        if (sky_on(bits, SKY_SHAFTS) && look.key_dir.w > 0.0 && atmo_on && cine_clear > 0.001) {
+            // Inside the cascades' reach 8 steps on the cascades; past it, with the far rings
+            // drawn, 8 more out to VOL_CINE_SHADE_FAR_M on the far map. Both geometry (`dist < 1e8`)
+            // and sky (`dist >= 1e8`) share the same 0..900 m reach so building/tree silhouettes
+            // never exhibit a sky-pixel seam.
+            let split = look.cascade_split.z;
+            let eff_dist = min(dist, VOL_CINE_SHADE_FAR_M);
+            let reach = min(eff_dist, split);
+            let n = 8;
+            let dt = reach / f32(n);
+            let sig0 = vol_cine_aerosol();
+            var acc_shd = 0.0;
+            var acc_lit = 0.0;
+            for (var i = 0; i < n; i = i + 1) {
+                let t = (f32(i) + jit) * dt;
+                let p = eye + dir * t;
+                let vis = vol_sun_visibility(p) * vol_cloud_t(p);
+                let d_air = sig0 * vol_cine_density_at(p.y) * dt;
+                acc_shd = acc_shd + d_air * (1.0 - vis);
+                acc_lit = acc_lit + d_air * vis;
+            }
+            if (eff_dist > split && lk_lx_on(LX_BIT_FAR_SHADOWS) && look.lx[9].x > 0.0) {
+                let span = eff_dist - split;
+                for (var i = 0; i < n; i = i + 1) {
+                    let f0 = f32(i) / f32(n);
+                    let f1 = (f32(i) + 1.0) / f32(n);
+                    let fm = (f32(i) + jit) / f32(n);
+                    let t = split + span * fm * fm;
+                    let p = eye + dir * t;
+                    let vis = vol_far_visibility(p) * vol_cloud_t(p);
+                    let d_air = sig0 * vol_cine_density_at(p.y) * span * (f1 * f1 - f0 * f0);
+                    acc_shd = acc_shd + d_air * (1.0 - vis);
+                    acc_lit = acc_lit + d_air * vis;
+                }
+            }
+            if (cine) {
+                if (acc_shd > 0.0) {
+                    cine_shade = vol_cine_direct(dir, vol_cine_sky(dir)) * (VOL_CINE_DIRECT_SHARE * vol_cine_day() * cine_clear * acc_shd);
+                }
+            } else if (acc_lit > 0.0) {
+                // Sky pixel: match the sunlit direct-haze contribution of adjacent far geometry.
+                L = L + vol_cine_direct(dir, vol_cine_sky(dir)) * (VOL_CINE_DIRECT_SHARE * vol_cine_day() * cine_clear * acc_lit);
             }
         }
     } else if (sky_on(bits, SKY_SHAFTS) && look.key_dir.w > 0.0 && skyu.cloud4.z > 0.0) {
@@ -912,7 +1392,7 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let above = eye.y > skyu.cloud0.y;
     // (B) The marine layer: a bank whose top rolls over the hills.
-    let top_max = skyu.cloud3.y + skyu.cloud3.z;
+    let top_max = skyu.cloud3.y + skyu.cloud3.z + select(0.0, 45.0, marine_on);
     if (sky_on(bits, SKY_FOG) && (skyu.cloud3.x > 0.0 || skyu.cloud3.w > 0.0)) {
         var t0 = 0.0;
         var t1 = 0.0;
@@ -923,11 +1403,13 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             t1 = 1e9;
         }
         t1 = min(min(t1, dist), t0 + 9000.0);
-        // On clear days (`cloud3.x <= 0`), the offshore bank only exists west of x = -13000 m;
-        // skip the entire march (and per-step samples) whenever no point on [t0, t1] reaches it.
-        let marine_reach = skyu.cloud3.x > 0.0 || min(eye.x + dir.x * t0, eye.x + dir.x * t1) < -13000.0;
+        // On clear days (`cloud3.x <= 0`), skip the march whenever no point on [t0, t1] reaches the
+        // offshore Pacific / outer Golden Gate mouth bank (`-13000 m` legacy, `-5500 m` under `--marine-fog`).
+        let clear_cutoff_x = select(-13000.0, -5500.0, marine_on);
+        let marine_reach = skyu.cloud3.x > 0.0 || min(eye.x + dir.x * t0, eye.x + dir.x * t1) < clear_cutoff_x;
         if (t1 > t0 && marine_reach) {
-            let n = 10;
+            // Keep `medium` at 10 steps (`fog_elevated_sweep` budget); bump to 16 under `--marine-fog`.
+            let n = select(10, 16, marine_on);
             // Denser samples near the start of the segment.
             let span = t1 - t0;
             var tprev = t0;
@@ -938,51 +1420,52 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let dt = tn - tprev;
                 tprev = tn;
                 let p = eye + dir * t;
-                // offshore, the bank stands over the open Pacific from ~1.2 km west of
-                // Ocean Beach (waterline x ~ -10,300 m), dense from ~3.2 km out: a fog bank
-                // lurking on the horizon. It began at x -6,800 before, which put the whole
-                // Richmond and Sunset (and the beach cards' eye) inside fog of ~1 km
-                // visibility on a clear day: the milky white sky toward the sun.
-                // from ~2.7 km out, dense from ~5.7 km, and its top at 0.55 of
-                // the inland bank's: a low grey band on the sea horizon that the
-                // setting sun touches, where it stood ~5 deg high and hid it.
-                let off = smoothstep(-13000.0, -16000.0, p.x);
-                // the clear-day offshore bank is a third as dense: a grey haze band on
-                // the sea horizon, not a 25-30 px wall with a blown top and a dark shelf
-                // that hid the setting sun.
-                let sig0 = max(skyu.cloud3.x, 0.35 * skyu.cloud3.w * off);
-                if (sig0 <= 0.0) {
-                    continue;
+                var sig = 0.0;
+                var top = skyu.cloud3.y;
+                if (!marine_on) {
+                    let off = smoothstep(-13000.0, -16000.0, p.x);
+                    let sig0 = max(skyu.cloud3.x, 0.35 * skyu.cloud3.w * off);
+                    if (sig0 <= 0.0) {
+                        continue;
+                    }
+                    let s = textureSampleLevel(vol_sheet, vol_rep, (p.xz + skyu.cloud4.xy) / SKY_MARINE_TILE, clamp(log2(max(vol_footprint(t), 1.0) / 37.5), 0.0, 6.0));
+                    top = skyu.cloud3.y + skyu.cloud3.z * (s.b * 2.0 - 1.0);
+                    if (skyu.cloud3.x <= 0.0) {
+                        top = top * 0.55;
+                    }
+                    let fq = textureSampleLevel(vol_noise, vol_rep, (p + vec3<f32>(skyu.cloud4.x, 0.0, skyu.cloud4.y)) / 600.0, 1.0);
+                    sig = sig0 * smoothstep(top, top - mix(70.0, 180.0, off), p.y) * (0.55 + 0.9 * s.a) * (0.35 + 1.3 * fq.r);
+                } else {
+                    let s = textureSampleLevel(vol_sheet, vol_rep, (p.xz + skyu.cloud4.xy) / SKY_MARINE_TILE, clamp(log2(max(vol_footprint(t), 1.0) / 37.5), 0.0, 6.0));
+                    let mp = vol_sf_marine_params(p.xz, s.b);
+                    if (mp.x <= 0.0) {
+                        continue;
+                    }
+                    top = mp.y;
+                    let fq = textureSampleLevel(vol_noise, vol_rep, (p + vec3<f32>(skyu.cloud4.x, 0.0, skyu.cloud4.y)) / 600.0, 1.0);
+                    sig = mp.x * smoothstep(top, top - mp.z, p.y) * (0.55 + 0.9 * s.a) * (0.30 + 1.15 * fq.r) * (0.72 + 0.56 * fq.g);
                 }
-                let s = textureSampleLevel(vol_sheet, vol_rep, (p.xz + skyu.cloud4.xy) / SKY_MARINE_TILE, clamp(log2(max(vol_footprint(t), 1.0) / 37.5), 0.0, 6.0));
-                var top = skyu.cloud3.y + skyu.cloud3.z * (s.b * 2.0 - 1.0);
-                if (skyu.cloud3.x <= 0.0) {
-                    top = top * 0.55;
-                }
-                // banks and thinner gaps drifting through the fog (a 3D field at ~600 m).
-                let fq = textureSampleLevel(vol_noise, vol_rep, (p + vec3<f32>(skyu.cloud4.x, 0.0, skyu.cloud4.y)) / 600.0, 1.0);
-                let sig = sig0 * smoothstep(top, top - mix(70.0, 180.0, off), p.y) * (0.55 + 0.9 * s.a) * (0.35 + 1.3 * fq.r);
                 if (sig > 0.0) {
-                    // the key reaches a point in the bank through the
-                    // bank above it (optical depth along the key from the
-                    // point to the rolling top), scattered as the cloud deck
-                    // scatters it (three octaves of the cloud phase): a lit
-                    // top over a grey body, where every point used to take
-                    // the full key through the forward lobe (the white wall
-                    // at a low sun). The ambient is the sky's (the top) and
-                    // the ground's (the base), not the horizon-bright fog
-                    // colour.
                     let below = max(top - p.y, 0.0);
                     let tau = sig * below / max(vol_l.y, 0.035);
-                    // Under a continuous deck (rain, storm) the bank takes the
-                    // sky's diffuse light, not the sun through the sheet's gaps.
                     let shade = mix(1.0, skyu.cloud1.w, clamp((skyu.cloud0.z - 0.75) / 0.2, 0.0, 1.0));
-                    let sun = key * vol_ms(tau, cos_sun) * 2.5 * vol_cloud_t(p) * shade;
+                    var shadow_v = 1.0;
+                    if (marine_on && look.key_dir.w > 0.0 && skyu.sun_rad.w < 0.5) {
+                        if (t < look.cascade_split.z) {
+                            shadow_v = vol_sun_visibility(p);
+                        } else if (t < 3500.0) {
+                            shadow_v = vol_far_visibility(p);
+                        }
+                    }
+                    let sun = key * vol_ms(tau, cos_sun) * 2.5 * vol_cloud_t(p) * shade * mix(0.24, 1.0, shadow_v);
                     let fr = clamp(1.0 - below / 250.0, 0.0, 1.0);
                     let amb = (mix(skyu.amb_base.xyz, skyu.amb_top.xyz, fr) + vol_extra_amb(p, dir)) * (0.45 + 0.55 * fr);
                     let a = 1.0 - exp(-sig * dt);
                     L = L + T * (sun + amb) * a;
                     T = T * (1.0 - a);
+                    if (marine_on && T < 0.005) {
+                        break;
+                    }
                 }
             }
         }
@@ -1219,7 +1702,7 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         t1 = min(min(min(t1, t0 + max_span), max_far), dist);
         // no cumulus field unless EO_CUMULUS=1 or `--volumetric-clouds` (sky_clouds `cl_low_deck_on`)
         let march = t0 >= 0.0 && t1 > t0 && t0 < max_entry && cl_low_deck_on();
-        let high = dist > 1e8 && dir.y > 0.0 && (skyu.cloud1.z > 0.0 || (!vc_on && vol_ci2_on() && skyu.cirrus.y > 0.0));
+        let high = dist > 1e8 && dir.y > 0.0 && (skyu.cloud1.z > 0.0 || (vol_ci2_on() && skyu.cirrus.y > 0.0));
         var a_top = skyu.amb_top.xyz;
         var a_side = skyu.amb_top.xyz;
         var a_bot = skyu.amb_base.xyz;
@@ -1258,7 +1741,7 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             let span = s_end - s_start;
             if (span > 450.0) {
-                let sn = 6;
+                let sn = select(6, 10, marine_on || god_rays);
                 let map_span = SKY_CSHADOW_RES * SKY_CSHADOW_TEXEL;
                 let sun_el_w = smoothstep(0.025, 0.070, sh_l.y);
                 var air_tot = 0.0;
@@ -1479,6 +1962,17 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                             let spike_w = twi_spike_soft * (1.0 - 0.65 * smoothstep(32000.0, 74000.0, t));
                             let sub_top = ao_res.y * mix(1.0, 1.32 - 0.52 * s.z, day_hi);
                             sun = e_sun * vc_ms(tl.x, tl.y, tl.z, s.w, sub_top, spike_w, cl_cs, low_sun, strat) * VC_SUN_GAIN;
+                            if (SF_AIR_LENS && cine_on && skyu.cloud1.w < 0.999 && cl_cs > VOL_AIR_VEIL_COS) {
+                                // (`--air-lens`) a veiled sun (`cloud1.w`, the beam through the deck over
+                                // these clouds) reaches them as the beam, with the droplets' forward lobe, and
+                                // as the rest of `vc_beam`, the light the veil scattered, which arrives from a
+                                // wide patch of its underside round the sun: no forward lobe past
+                                // `VOL_AIR_VEIL_COS` (the drizzle deck's sunward clouds drew a hard white disc
+                                // over a shadowless street).
+                                let bs = clamp(heavy * clamp(skyu.cloud1.w, 0.0, 1.0) / max(vc_beam, 1e-4), 0.0, 1.0);
+                                let veiled = e_sun * vc_ms(tl.x, tl.y, tl.z, s.w, sub_top, spike_w, VOL_AIR_VEIL_COS, low_sun, strat) * VC_SUN_GAIN;
+                                sun = sun * bs + veiled * (1.0 - bs);
+                            }
                         }
                     }
                     hit_n = hit_n + 1;
@@ -1836,7 +2330,7 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // vertical slices through the 700 m slab with real 3D billowing thickness, sunlit upper
                 // puffs, shaded curved undersides, and parallax (0 extra 3D fetches on clear blue sky).
                 let fair_a = (1.0 - smoothstep(0.15, 0.62, strat)) * (1.0 - smoothstep(0.35, 0.72, night_d));
-                if (fair_a > 0.005) {
+                if (skyu.cloud1.z > 0.001 && fair_a > 0.005) {
                     let ta0 = cl_hit(eye.y, dir, 6400.0, false);
                     let ta1_raw = cl_hit(eye.y, dir, 7100.0, false);
                     if (ta0 > 0.0 && ta0 < 185000.0 && ta1_raw > ta0) {
@@ -1922,26 +2416,32 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // with gentle fallstreak hooks catch blazing high-altitude golden-hour light.
                 let fair_c = (1.0 - smoothstep(0.22, 0.68, strat)) * (1.0 - 0.85 * night_d);
                 if (fair_c > 0.005 && T > 0.004) {
-                    let t = cl_hit(eye.y, dir, skyu.cloud1.y, false);
+                    let ci2_active = vol_ci2_on() && skyu.cirrus.y > 0.0;
+                    let ci_amt = clamp(skyu.cirrus.y, 0.0, 1.0);
+                    let ci_alt = select(skyu.cloud1.y, max(skyu.cirrus.x, 8800.0), ci2_active);
+                    let t = cl_hit(eye.y, dir, ci_alt, false);
                     if (t > 0.0 && t < 245000.0) {
                         let p = eye + dir * t;
                         let qh = p.xz + skyu.cloud2.zw;
                         let fp_h = vol_footprint(t) * 0.65;
                         let c_macro_raw = textureSampleLevel(vc_weather, vol_rep, qh / VC_HIGH_TILE, clamp(log2(max(fp_h, 1.0) / 50.0), 0.0, 4.0)).a;
-                        let c_macro = smoothstep(0.15, 0.78, c_macro_raw);
+                        let lo_c = select(0.15, mix(0.58, 0.06, ci_amt), ci2_active);
+                        let hi_c = select(0.78, mix(0.88, 0.65, ci_amt), ci2_active);
+                        let c_macro = smoothstep(lo_c, hi_c, c_macro_raw);
                         if (c_macro > 0.004) {
                             let c_fine = textureSampleLevel(vc_weather, vol_rep, (qh + vec2<f32>(3200.0, -1900.0)) / 10240.0, clamp(log2(max(fp_h, 1.0) / 20.0), 0.0, 4.0)).a;
                             // Exact 51.2 km integer-periodic 5:1 jet-stream stretch (~18.4 deg WNW->ESE, wraps 3,1 / -5,15)
                             // with curved uncinus fallstreak hooks and zero drift-wrap seam.
                             let cj_along = dot(qh, vec2<f32>(0.75, 0.25));
                             let cj_cross = dot(qh, vec2<f32>(-0.25, 0.75)) + (c_fine - 0.5) * 1200.0;
-                            let c_u = vec3<f32>(cj_along / 12800.0, skyu.cloud1.y / 3200.0, cj_cross / 2560.0);
+                            let c_u = vec3<f32>(cj_along / 12800.0, ci_alt / 3200.0, cj_cross / 2560.0);
                             let c_wisp_s = textureSampleLevel(vc_detail, vol_rep, c_u, clamp(log2(max(fp_h, 1.0) / 40.0), 0.0, 3.0));
                             let c_wisp = smoothstep(0.22, 0.86, 0.65 * c_wisp_s.b + 0.35 * c_wisp_s.a);
                             let fil = c_macro * (0.24 + 0.76 * smoothstep(0.14, 0.80, c_fine)) * (0.28 + 0.72 * c_wisp);
-                            let a = clamp(fil * skyu.cloud1.z * 1.18 * fair_c * smoothstep(0.05, 0.22, dir.y), 0.0, 0.30);
+                            let ci_op = select(skyu.cloud1.z, max(skyu.cloud1.z, 0.16) * mix(0.65, 1.85, ci_amt), ci2_active);
+                            let a = clamp(fil * ci_op * 1.18 * fair_c * smoothstep(0.05, 0.22, dir.y), 0.0, select(0.30, 0.38, ci2_active));
                             if (a > 0.002) {
-                                let e_sun = cl_sun(skyu.cloud1.y) * heavy;
+                                let e_sun = cl_sun(ci_alt) * heavy;
                                 let fwd_ice = cl_hg(cl_cs, 0.76);
                                 let halo_ice = fwd_ice / (1.0 + 0.48 * fwd_ice);
                                 let ice_phase = 0.52 * halo_ice + 0.26 * cl_hg(cl_cs, 0.34) + 0.22 * cl_hg(cl_cs, -0.20);
@@ -2097,6 +2597,10 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (atmo_on && d <= 0.0 && dist > 1e8 && skyu.atmo2.y > 0.0) {
         let w = skyu.atmo2.y;
         var a = vol_atmo_sky(dir);
+        if (SF_AIR_LENS && cine_on) {
+            // (`--air-lens`) the twilight's own sky over the city's glow; under a deck, no aureole
+            a = vol_air_sky_from(vol_air_veiled(a, dir), dir);
+        }
         if (vc_on) {
             // Chappuis-ozone warm rose-peach balance across the low golden-hour horizon transition
             // eliminates any greenish-yellow band where blue Rayleigh sky meets sunset orange.
@@ -2114,6 +2618,11 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         tdisc = T * w;
         L = L + T * w * a;
         T = T * (1.0 - w);
+    }
+    if (god_rays) {
+        // Add 300–900 m far sun shafts uniformly across geometry & sky pixels (already carrying
+        // integrated Beer-Lambert transmittance from the eye, matching `rs_lit_fog`).
+        L = L + far_shaft_L;
     }
     if (skyu.amb_top.w > 0.0) {
         let veil = select(1.0 - exp(-dist / 9000.0), 1.0, dist > 1e8);

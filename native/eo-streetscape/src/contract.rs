@@ -610,10 +610,23 @@ pub fn build_street_contract(
             }
         }
 
-        // Centerline & lane-divider markings in regional color (Yellow US, White Japan/Netherlands).
+        // Centerline & lane-divider markings in regional color (Yellow US, White Japan/Netherlands),
+        // derived strictly from the S2 strip boundary between opposing-direction motor lanes.
         if c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05 {
+            let u_center = sec
+                .strips
+                .windows(2)
+                .find(|p| {
+                    p[0].kind.is_drivable_motor_lane()
+                        && p[1].kind.is_drivable_motor_lane()
+                        && p[0].direction != 0
+                        && p[1].direction != 0
+                        && p[0].direction != p[1].direction
+                })
+                .map(|p| p[0].u_hi)
+                .unwrap_or(0.0);
             let half_gap = 0.5 * (double_gap + line_w_max);
-            for (k, off) in [(-half_gap), half_gap].into_iter().enumerate() {
+            for (k, off) in [(u_center - half_gap), (u_center + half_gap)].into_iter().enumerate() {
                 markings.push(MarkingSpec {
                     id: stable_id("mark-cl", &format!("{}:{k}", c.id)),
                     kind: MarkingKind::CenterLineDouble,
@@ -642,7 +655,11 @@ pub fn build_street_contract(
                     level_id: c.level_id,
                 });
             }
-            if pair[0].kind == StripKind::BikeOnly || pair[1].kind == StripKind::BikeOnly {
+            if pair[0].kind == StripKind::BikeOnly
+                || pair[1].kind == StripKind::BikeOnly
+                || pair[0].kind == StripKind::BikeBuffer
+                || pair[1].kind == StripKind::BikeBuffer
+            {
                 let u_div = pair[0].u_hi;
                 markings.push(MarkingSpec {
                     id: stable_id("mark-bike", &format!("{}:{}", c.id, pair[0].ordinal)),
@@ -666,11 +683,156 @@ pub fn build_street_contract(
 
     for j in &jlayout.junctions {
         all_ramps.extend(j.curb_ramps.clone());
+
+        // Bridge continuous centerline, lane-divider, and bike-lane markings cleanly across
+        // collinear 2-leg through joints (e.g. Market St 4->2 lane joint, Embarcadero 3->2 lane
+        // joint) so markings never cut off abruptly across an unmarked trapezoid!
+        if j.leg_mouths.len() == 2 && j.polygon.len() >= 3 {
+            let m0 = &j.leg_mouths[0];
+            let m1 = &j.leg_mouths[1];
+            if dot(m0.out_dir, m1.out_dir) <= -0.75 {
+                let c0 = &net.corridors[m0.corridor_idx];
+                let c1 = &net.corridors[m1.corridor_idx];
+                let s0 = &sections[m0.corridor_idx];
+                let s1 = &sections[m1.corridor_idx];
+                let tc0 = &jlayout.trimmed_corridors[m0.corridor_idx];
+                let tc1 = &jlayout.trimmed_corridors[m1.corridor_idx];
+                let mouth_u_to_pt = |m: &crate::junction::LegMouth, sec: &CorridorSection, tc: &crate::junction::TrimmedCorridor, u: f64| -> (f64, P2) {
+                    let s_pos = if m.at_start { tc.trim_start_m } else { (net.corridors[m.corridor_idx].length() - tc.trim_end_m).max(0.0) };
+                    let hl = sec.carriageway_half_left_at(s_pos).max(0.1);
+                    let hr = sec.carriageway_half_right_at(s_pos).max(0.1);
+                    let base_l = sec.carriage_left_m.max(0.1);
+                    let base_r = sec.carriage_right_m.max(0.1);
+                    let u_s = if u >= 0.0 { u * (hr / base_r) } else { u * (hl / base_l) };
+                    let f = if m.at_start {
+                        ((u_s + hl) / (hl + hr)).clamp(0.02, 0.98)
+                    } else {
+                        ((hr - u_s) / (hl + hr)).clamp(0.02, 0.98)
+                    };
+                    let pt = [
+                        m.left_pt[0] + (m.right_pt[0] - m.left_pt[0]) * f,
+                        m.left_pt[1] + (m.right_pt[1] - m.left_pt[1]) * f,
+                    ];
+                    (f, pt)
+                };
+                // 1) Undivided two-way double centerline bridge.
+                if c0.oneway == crate::ingest::SourceOneway::Both
+                    && c1.oneway == crate::ingest::SourceOneway::Both
+                    && c0.divided_median_m <= 0.05
+                    && c1.divided_median_m <= 0.05
+                {
+                    let find_uc = |sec: &CorridorSection| {
+                        sec.strips
+                            .windows(2)
+                            .find(|p| {
+                                p[0].kind.is_drivable_motor_lane()
+                                    && p[1].kind.is_drivable_motor_lane()
+                                    && p[0].direction != 0
+                                    && p[1].direction != 0
+                                    && p[0].direction != p[1].direction
+                            })
+                            .map(|p| p[0].u_hi)
+                            .unwrap_or(0.0)
+                    };
+                    let uc0 = find_uc(s0);
+                    let uc1 = find_uc(s1);
+                    let half_gap = 0.5 * (double_gap + line_w_max);
+                    // Pair same physical sides across the joint (`m0`'s `+u` matches `m1`'s `-u` if directions align).
+                    let same_sense = m0.at_start != m1.at_start;
+                    for (k, sgn) in [(-1.0f64), (1.0f64)].into_iter().enumerate() {
+                        let (_, p0) = mouth_u_to_pt(m0, s0, tc0, uc0 + sgn * half_gap);
+                        let sgn1 = if same_sense { sgn } else { -sgn };
+                        let (_, p1) = mouth_u_to_pt(m1, s1, tc1, uc1 + sgn1 * half_gap);
+                        if dist(p0, p1) >= 0.10 {
+                            markings.push(MarkingSpec {
+                                id: stable_id("mark-jcl", &format!("{}:{k}", j.cluster_id)),
+                                kind: MarkingKind::CenterLineDouble,
+                                color_rgb: center_rgb,
+                                width_m: line_w_max,
+                                dashed: false,
+                                points: vec![p0, p1],
+                                level_id: j.level_id,
+                            });
+                        }
+                    }
+                }
+                // 2) Bike-lane border stripes & matching same-direction lane dividers across the joint.
+                let collect_lines = |m: &crate::junction::LegMouth, sec: &CorridorSection, tc: &crate::junction::TrimmedCorridor, flip_f: bool| -> Vec<(MarkingKind, f64, P2)> {
+                    let mut out = Vec::new();
+                    for pair in sec.strips.windows(2) {
+                        let kind = if pair[0].kind == StripKind::BikeOnly
+                            || pair[1].kind == StripKind::BikeOnly
+                            || pair[0].kind == StripKind::BikeBuffer
+                            || pair[1].kind == StripKind::BikeBuffer
+                        {
+                            Some(MarkingKind::BikeLaneLine)
+                        } else if pair[0].kind.is_drivable_motor_lane()
+                            && pair[1].kind.is_drivable_motor_lane()
+                            && pair[0].direction == pair[1].direction
+                        {
+                            Some(MarkingKind::LaneDividerBroken)
+                        } else {
+                            None
+                        };
+                        if let Some(mk) = kind {
+                            let (f, pt) = mouth_u_to_pt(m, sec, tc, pair[0].u_hi);
+                            let f_norm = if flip_f { 1.0 - f } else { f };
+                            out.push((mk, f_norm, pt));
+                        }
+                    }
+                    out
+                };
+                let l0 = collect_lines(m0, s0, tc0, false);
+                let l1 = collect_lines(m1, s1, tc1, true);
+                let mut used_l1 = vec![false; l1.len()];
+                for (li, &(mk0, f0, p0)) in l0.iter().enumerate() {
+                    let mut best: Option<(usize, f64)> = None;
+                    for (lj, &(mk1, f1, _)) in l1.iter().enumerate() {
+                        if used_l1[lj] || mk1 != mk0 {
+                            continue;
+                        }
+                        let df = (f0 - f1).abs();
+                        if df <= 0.18 && best.is_none_or(|b| df < b.1) {
+                            best = Some((lj, df));
+                        }
+                    }
+                    if let Some((lj, _)) = best {
+                        used_l1[lj] = true;
+                        let p1 = l1[lj].2;
+                        if dist(p0, p1) >= 0.10 {
+                            markings.push(MarkingSpec {
+                                id: stable_id("mark-jline", &format!("{}:{li}", j.cluster_id)),
+                                kind: mk0,
+                                color_rgb: white_rgb,
+                                width_m: if mk0 == MarkingKind::BikeLaneLine { line_w_max } else { line_w_min },
+                                dashed: mk0 == MarkingKind::LaneDividerBroken,
+                                points: vec![p0, p1],
+                                level_id: j.level_id,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
         if j.level_id != 0 || j.leg_mouths.len() < 3 {
+            continue;
+        }
+        // Skip crosswalk bars at `highway=service` driveway/alley T-junctions (where fewer than
+        // 3 through-street legs meet, e.g. Lombard St brick switchback alleys) and on service legs.
+        let non_service_legs = j
+            .leg_mouths
+            .iter()
+            .filter(|m| net.corridors[m.corridor_idx].highway != "service")
+            .count();
+        if non_service_legs < 3 {
             continue;
         }
         let cl = &net.clusters[j.cluster_idx];
         for (mi, mouth) in j.leg_mouths.iter().enumerate() {
+            if net.corridors[mouth.corridor_idx].highway == "service" {
+                continue;
+            }
             let sec = &sections[mouth.corridor_idx];
             if !sec.has_kerb {
                 continue;
@@ -684,6 +846,22 @@ pub fn build_street_contract(
             let p_l = add(mouth.left_pt, scale(mouth.out_dir, 0.2 + cw_min_w * 0.5));
             let p_r = add(mouth.right_pt, scale(mouth.out_dir, 0.2 + cw_min_w * 0.5));
             let cw_poly = rect_along(p_l, p_r, cw_min_w * 0.5);
+            let cw_mid = [(p_l[0] + p_r[0]) * 0.5, (p_l[1] + p_r[1]) * 0.5];
+            let cw_area = crate::geom2d::polygon_area(&cw_poly).max(0.1);
+            // Skip degenerate or overlapping crosswalks at tight acute 5-6 leg junctions
+            // (e.g. Geary & Masonic) so two legs never paint overlapping skewed zebras!
+            let in_any_junction = jlayout.junctions.iter().any(|oj| {
+                oj.level_id == j.level_id
+                    && oj.polygon.len() >= 3
+                    && crate::geom2d::point_in_polygon(cw_mid, &oj.polygon)
+            });
+            let overlaps_existing_cw = crosswalks.iter().any(|prev| {
+                prev.level_id == j.level_id
+                    && crate::geom2d::poly_overlap_area(&cw_poly, &prev.polygon_2d) > cw_area * 0.12
+            });
+            if in_any_junction || overlaps_existing_cw {
+                continue;
+            }
 
             // Match the two curb ramps on this leg mouth!
             let ramp_l = j
@@ -1378,6 +1556,84 @@ pub fn build_street_contract(
             .map(|(tc, _)| tc.carriageway_polygon.clone())
             .collect(),
     };
+
+    // Final strict marking-containment filter: clip every carriageway marking strictly to the
+    // solved same-level carriageway + junction polygons (with 2 cm inward margin) and clear of
+    // ground sidewalks/blocks so ZERO markings ever escape onto sidewalks or outside roads!
+    let mut road_polys_by_level: HashMap<i8, Vec<(Vec<P2>, (P2, P2))>> = HashMap::new();
+    for tc in &jlayout.trimmed_corridors {
+        for poly in tc.all_carriageway_polygons() {
+            let bb = crate::geom2d::bbox(poly);
+            road_polys_by_level
+                .entry(tc.level_id)
+                .or_default()
+                .push((poly.clone(), bb));
+        }
+    }
+    for j in &jlayout.junctions {
+        if j.polygon.len() >= 3 {
+            let bb = crate::geom2d::bbox(&j.polygon);
+            road_polys_by_level
+                .entry(j.level_id)
+                .or_default()
+                .push((j.polygon.clone(), bb));
+        }
+    }
+    let mut clipped_markings: Vec<MarkingSpec> = Vec::with_capacity(markings.len());
+    for m in markings {
+        if m.kind == MarkingKind::RedCurbPaint || m.points.len() < 2 {
+            clipped_markings.push(m);
+            continue;
+        }
+        let Some(level_polys) = road_polys_by_level.get(&m.level_id) else {
+            continue;
+        };
+        let mbb = crate::geom2d::bbox(&m.points);
+        let local_polys: Vec<&[P2]> = level_polys
+            .iter()
+            .filter(|(_, bb)| crate::geom2d::bboxes_overlap(mbb, *bb, 0.25))
+            .map(|(p, _)| p.as_slice())
+            .collect();
+        if local_polys.is_empty() {
+            continue;
+        }
+        let margin = if m.kind == MarkingKind::ParkingStallTick {
+            0.0
+        } else {
+            (m.width_m * 0.5).max(0.02)
+        };
+        let mut search_polys: Vec<&[P2]> = local_polys;
+        if m.kind == MarkingKind::ParkingStallTick && m.level_id == 0 {
+            for lot in &access.parking_lots {
+                if lot.polygon.len() >= 3
+                    && crate::geom2d::bboxes_overlap(mbb, crate::geom2d::bbox(&lot.polygon), 0.25)
+                {
+                    search_polys.push(&lot.polygon);
+                }
+            }
+        }
+        let sub_polylines = crate::geom2d::clip_polyline_to_polygons(&m.points, &search_polys, margin);
+        for (si, pts) in sub_polylines.into_iter().enumerate() {
+            if pts.len() < 2 || crate::geom2d::polyline_length(&pts) < 0.10 {
+                continue;
+            }
+            let id = if si == 0 {
+                m.id
+            } else {
+                stable_id("mark-clip", &format!("{}:{si}", m.id))
+            };
+            clipped_markings.push(MarkingSpec {
+                id,
+                kind: m.kind,
+                color_rgb: m.color_rgb,
+                width_m: m.width_m,
+                dashed: m.dashed,
+                points: pts,
+                level_id: m.level_id,
+            });
+        }
+    }
+    let markings = clipped_markings;
 
     Ok(StreetContract {
         driving_side: side,

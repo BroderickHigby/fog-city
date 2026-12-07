@@ -111,8 +111,9 @@ carries its sources under `meta.sources`.
 
 - **OpenStreetMap**: © OpenStreetMap contributors, Open Database License
   (ODbL) 1.0, https://www.openstreetmap.org/copyright. Used in
-  `sf-city.json.gz`, `sf-lots-parks.json.gz`, `sf-map-citywide.json.gz`,
-  `building-metadata/` and the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt),
+  `sf-city.json.gz`, `sf-lots-parks.json.gz`, `sf-parking-osm.json.gz`, `sf-lot-survey.json.gz`, `sf-garages.json.gz`,
+  `sf-map-citywide.json.gz`, `building-metadata/`, the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt)
+  and the [7th & Harrison underpass site](native/eo-props/data/underpass-7th-harrison.NOTICE.txt),
   and through the street grades of `native/assets/sf-decks-v1.json`.
   These are Derivative Databases of OpenStreetMap and
   are offered under the ODbL; publishing a modified version of them obliges
@@ -128,7 +129,10 @@ carries its sources under `meta.sources`.
   PCI Scores (`78va-8dhi`) in `sf-pavement.json.gz`, and the SFMTA's MTA Bike
   Network Linear Features (`ygmz-vaxd`) in `sf-bikeways.json.gz`, and its
   Parking regulations (`hi6h-neyh`), Parking Meters (`8vzz-qzz9`) and Traffic
-  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`, and the San Francisco
+  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`, and its On-Street
+  Parking Census (`9ivs-nf5y`), SFMTA Managed Off-street Parking
+  (`vqzx-t7c4`) and Blue Curb Spaces (`g69s-9jxr`), with the same regulations
+  and meters, in `sf-parking.json.gz`, and the San Francisco
   Plant Finder (`vmnk-skih`; its sidewalk plants' type, bloom time, flower colour
   and size) in `native/eo-props/data/sf-ground-plants-v1.json`.
 - **USDA Forest Service, Urban Tree Database** (`sf-tree-allometry.json`):
@@ -224,6 +228,24 @@ source, licence and SHA-256; the program refuses a file that does not match.
   bodies detailed in Blender by `scripts/assets/enhance-vehicles/`; no
   third-party geometry or pixels. Per-body provenance:
   `public/assets/vehicles/fleet-v4/fleet-v4.provenance.json`.
+- **Animals** (`public/assets/animals/`): a French bulldog and a rock
+  pigeon. Each began as a scan generated with Tripo on the owner's paid plan
+  (rights held by the owner; the generation task IDs were not recorded), was
+  rigged and animated for the owner, and is retopologised, baked and exported
+  in four LODs by `scripts/assets/animals/build-animals-v1.py`. The dog's
+  puddle and poop props come from the same rigged scene. Sources
+  (off-repository store, `artifacts/tripo/animals-v1/`), digests and the
+  build recipe are in `public/assets/animals/animals-v1.provenance.json` and
+  the provenance beside each file. Tripo's terms
+  (https://www.tripo3d.ai/terms, updated 2026-11-13) let a paid user
+  publish, distribute and license these models (section 5.2.2), on two
+  conditions (section 3.2) that go with them: each bulldog and pigeon file
+  says in its own metadata that it was AI-generated with Tripo
+  (`asset.generator`, `asset.extras.aiGenerated`), and that label may not be
+  removed, altered or obscured; and the models may not be used, nor may
+  anyone be permitted to use them, to develop, train or improve AI or
+  machine-learning models that compete with Tripo (Holymolly). The puddle and
+  poop props are not Tripo output.
 - **Street props** (`public/assets/street-props/`): three models, all
   from Poly Haven under CC0 1.0: `cafeSet` (Outdoor Table Chair Set 01,
   James Ray Cock), `sandwichBoard` (Standing Chalkboard 01, ParzivalCG) and
@@ -274,6 +296,46 @@ The demo's `characters/SOURCE.md` records the asset origins.
 - The robo-cab and urban-utility vehicles, whose source model's origin is
   not recorded.
 
+## Sounds (shipped)
+
+- **Animal sounds** (`public/assets/animals/sfx/`): the leashed bulldog's
+  23 clips (barks, breathing, sniffs, run taps, shaking, peeing, pooping,
+  straining), cut, filtered, faded and mixed to mono by
+  `scripts/assets/animals/build-animal-sounds-v1.py` from the originals
+  below (off-repository store, `artifacts/sfx/animals-v1/`). Per-clip
+  sources, cuts and digests are in
+  `public/assets/animals/sfx/animal-sounds-v1.provenance.json`; the game's
+  list of the clips is `native/assets/animal-sounds.json`.
+  - Freesound recordings, each dedicated to the public domain under
+    [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (licence
+    read on each sound's page, 2026-12-01; no attribution required, credited
+    here anyway):
+
+    | Author | Freesound ID | Title | Licence |
+    | --- | --: | --- | --- |
+    | PHetish | [398885](https://freesound.org/s/398885/) | dog.wav | CC0 1.0 |
+    | daddy\_z | [700079](https://freesound.org/s/700079/) | French Bulldog breaths heavy | CC0 1.0 |
+    | felix.blume | [134820](https://freesound.org/s/134820/) | A dog groaning, moaning, sniffing, panting and grunting | CC0 1.0 |
+    | td6d | [547563](https://freesound.org/s/547563/) | Dog - Snif - Sniffing - Animal - Breathing - Search.wav | CC0 1.0 |
+    | giddster | [435368](https://freesound.org/s/435368/) | Dog shaking himself dry | CC0 1.0 |
+    | launemax | [249926](https://freesound.org/s/249926/) | urinating on a wall | CC0 1.0 |
+    | Breviceps | [445109](https://freesound.org/s/445109/) | Mud Splat | CC0 1.0 |
+    | Funky\_Audio | [696017](https://freesound.org/s/696017/) | LIQImpt\_clay gentle drops plops and slaps\_Funky Audio\_FASS.wav | CC0 1.0 |
+    | 15GPanskaBokstefflova\_Nicola | [461522](https://freesound.org/s/461522/) | dog\_running on stone tiles 2.wav | CC0 1.0 |
+    | Nox\_Sound | [495390](https://freesound.org/s/495390/) | Foley\_Clothes\_Jacket\_Whoosh\_Sequence\_Stereo.wav | CC0 1.0 |
+
+  - Paw steps, landings, the ramp slide and the hind-paw scrapes (10
+    clips): generated with ElevenLabs Sound Effects on the owner's paid
+    plan; rights held by the owner. They are **not part of this repository
+    or its distribution**: the ElevenLabs Sound Effects terms
+    (https://elevenlabs.io/creative-terms, Exhibit 4 §2, updated
+    2026-10-09) forbid making the output available as isolated audio files.
+    They are kept in the owner's local copy (`external/animal-sfx`, or the
+    folder `EO_ANIMAL_SFX_ROOT` names) under those terms; the tracked
+    `native/assets/animal-sounds-owner.json` pins them by size and SHA-256.
+    A clone without them plays CC0 paw taps for the dog's steps; its
+    landings, slide and claw scrapes are silent.
+
 ## Read when present (not in the repository)
 
 These are downloaded from their source into `external/` by
@@ -287,9 +349,24 @@ read from the folder `EO_SURVEY_ROOT` names.
   and the in-place motion clips, read from CodePawl's GLB repackaging on
   Hugging Face. Manifests: `native/assets/people-manifest.json` and
   `native/assets/rocketbox-motions-manifest.json`.
+- **Unified digital-human inputs** (`--player-dna`; `external/human-dna/`,
+  downloaded by `scripts/setup-assets.py --only human-dna`, never committed;
+  `scripts/blender-humans/build_all.py` builds the pack the game reads from them):
+  - **MakeHuman Community asset packs** (`makehuman_system_assets_cc0.zip`,
+    `skins01_cc0.zip`, `skins02_cc0.zip`, `cheek01_cc0.zip`, `ears01_cc0.zip`,
+    `hands01_cc0.zip`, `nose01_cc0.zip`, `faceunits01.zip`, `visemes01.zip`),
+    https://static.makehumancommunity.org/assets/assetpacks.html: CC0 1.0
+    Universal Public Domain Dedication (each pack's own records say `CC0`).
+  - **Infinite, 3D Head Scan by Lee Perry-Smith** (`scans/lpshead/`): Creative
+    Commons Attribution 3.0 Unported (CC BY 3.0), based on a work at
+    www.triplegangers.com (Infinite-Realities, http://www.ir-ltd.net/), from
+    Morgan McGuire's Computer Graphics Archive and the three.js examples. The
+    licence notice is kept beside the scan as `Infinite-Scan_License.txt`.
+  Manifest: `native/assets/human-dna-manifest.json`.
 - **100STYLE dataset**, Ian Mason: Creative Commons Attribution 4.0
-  International (CC BY 4.0). Walking styles for the street people, read
-  from a GLB repackaging. Manifest: `native/assets/100style-manifest.json`.
+  International (CC BY 4.0). Walking and running styles for the street people
+  and player, read from a GLB repackaging. Manifest:
+  `native/assets/100style-manifest.json`.
 - **Sounds**: clips from Freesound through the FSD50K dataset (Fonseca et
   al., 2020, https://zenodo.org/records/4060432; the dataset is CC BY 4.0,
   each clip keeps its own licence, and only CC0 1.0 and CC BY 3.0 clips are
@@ -298,6 +375,13 @@ read from the folder `EO_SURVEY_ROOT` names.
   Freesound ID and title in
   [native/assets/AUDIO-CREDITS.md](native/assets/AUDIO-CREDITS.md).
   Manifest: `native/assets/audio-manifest.json`.
+- **In-car radio music**: Kainotomic released the tracks under CC0 1.0 in
+  the [Kaino Free Asset Library](https://kaino.dev/library/music). Bay Jazz
+  plays “Tidal Satellite” and “Quiet Voltage”. Sunset Circuit plays “Quiet
+  Spark” and “Drifting Anthem”. Install with
+  `python3 scripts/setup-assets.py --only radio`. The
+  [radio manifest](native/assets/radio-manifest.json) pins each original WAV
+  and records its source page.
 - **Poly Haven and ambientCG scanned surface sets**: CC0 1.0. Per-file
   source, authors, URL and digest in `native/assets/cc0-manifest.json`
   (written by `native/tools/fetch-cc0.mjs`, or `fetch_cc0.py` without Node).

@@ -1439,6 +1439,8 @@ fn is_escape_part(kind: &str) -> bool {
 fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
     let frame = &planned.frame;
     let plan = &planned.plan;
+    // the archetype front among the frame's edges (`--row-front-floor`: the frame's own).
+    let front_i = crate::pipeline::front_edge_index(frame, &planned.front);
     let front_ok = matches!(planned.front.source, "street" | "service") && planned.front.occluded != Some(true);
     let alley = planned.front.source == "service";
     let shop_edges: Vec<usize> = plan
@@ -1449,14 +1451,14 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
         .map(|a| a.iter().filter_map(|v| v.as_f64()).map(|v| v as usize).collect())
         .unwrap_or_default();
     let is_public_street = |e: &Edge| {
-        (e.index == planned.front.index && !alley)
+        (e.index == front_i && !alley)
             || e.street_return
             || e.role == "front-secondary"
             || (e.role == "front" && !alley)
     };
     let mut out = vec![];
     for edge in &frame.edges {
-        let street = ((edge.index == planned.front.index && front_ok) || edge.street_return)
+        let street = ((edge.index == front_i && front_ok) || edge.street_return)
             && !edge.party
             && edge.lot_line.is_none()
             && edge.length >= 3.0;
@@ -1469,7 +1471,7 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
             1
         } else if !is_public_street(edge) && edge.role == "back" {
             2
-        } else if alley && edge.index == planned.front.index && front_ok && edge.lot_line.is_none() {
+        } else if alley && edge.index == front_i && front_ok && edge.lot_line.is_none() {
             3
         } else {
             0
@@ -1521,7 +1523,7 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
         let reach = if !l.read {
             0.0
         } else if street {
-            if alley && edge.index == planned.front.index { l.alley_reach_m } else { l.street_reach_m }
+            if alley && edge.index == front_i { l.alley_reach_m } else { l.street_reach_m }
         } else {
             l.frontage_m.min(edge.allowance)
         };
@@ -1784,6 +1786,45 @@ pub struct Census {
     pub aerials: u32,
 }
 
+/// Kind of glowing storefront sign emitted as an analytical local night light (`--neon-lights`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignLightKind {
+    /// Neon fascia sign mounted flat on the shop signband (single-sided along wall outward normal).
+    NeonFascia,
+    /// Projecting neon blade sign (dual-sided along +/- wall tangent `u`, perpendicular to wall).
+    NeonBlade,
+    /// Hanging neon sign inside a ground-floor shop window (single-sided along wall outward normal).
+    WindowNeon,
+    /// Internally backlit lightbox fascia or blade sign (softer colored glow).
+    Lightbox,
+}
+
+/// Analytical local light source emitted by a glowing storefront sign (`--neon-lights`).
+///
+/// Coordinates are in the building's plan frame (`pos[1]` includes `plan.base_y`; when planned
+/// at `base_y = 0.0` via `plan_building(..., 0.0)`, add the building's street-front floor `base_y`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SignLightRecord {
+    /// Centre of the emitting sign face in world metres (plan frame).
+    pub pos: [f64; 3],
+    /// Primary outward face normal `(nx, ny, nz)` (unit length).
+    pub normal: [f64; 3],
+    /// Secondary outward face normal for dual-sided projecting blade signs (`None` for single-sided).
+    pub back_normal: Option<[f64; 3]>,
+    /// Linear sRGB tube or backlit sign colour (un-normalized vivid chromaticity).
+    pub color_rgb: [f32; 3],
+    /// Emitting face `[width, height]` in metres.
+    pub size: [f32; 2],
+    /// Plan edge index (for matching boarded fronts / tenancies).
+    pub edge: u32,
+    /// Span `[s0, s1]` along the edge basis (for matching boarded fronts).
+    pub span: [f64; 2],
+    /// Deterministic trade / schedule hash (matches sign roll & shop tenancy).
+    pub schedule_hash: u32,
+    /// Neon tube vs backlit lightbox sign kind.
+    pub kind: SignLightKind,
+}
+
 /// One building's clutter (planned once, drawn per rung).
 #[derive(Clone, Debug, Default)]
 pub struct ClutterPlan {
@@ -1807,6 +1848,9 @@ pub struct ClutterPlan {
     /// The port's escapes drawn here in their place (edge indices).
     pub replaced: Vec<usize>,
     pub census: Census,
+    /// Glowing storefront signs (neon fascia, dual-sided neon blades, window neon, backlit lightboxes)
+    /// collected for analytical local night lighting (`--neon-lights`).
+    pub sign_lights: Vec<SignLightRecord>,
     /// Every placed element's bounds: (kind, edge, box in that edge's basis)
     /// for street-face pieces (the tests check them against the plan's parts and each other).
     /// (the element's id: one element's pieces may touch each other.)
@@ -1875,6 +1919,144 @@ impl ClutterPlan {
             self.boxes.push((kind, f.edge.index, id, *b));
         }
     }
+    /// Glowing storefront signs collected for analytical local night lighting (`--neon-lights`).
+    pub fn sign_lights(&self) -> &[SignLightRecord] {
+        &self.sign_lights
+    }
+}
+
+fn srgb_u8_to_linear(c: [u8; 3]) -> [f32; 3] {
+    c.map(|v| (v as f32 / 255.0).powf(2.2))
+}
+
+/// Vivid linear neon tube colour matching `draw.wgsl::sgn_sign` (`SGN_NEON`) and `fc_glow`.
+fn neon_tube_rgb(ink: u8, cell: u8, hash: u32, detail_on: bool) -> [f32; 3] {
+    if detail_on {
+        let nh = (hash.wrapping_mul(2654435761) ^ (cell as u32).wrapping_mul(2246822519) ^ (ink as u32).wrapping_mul(3266489917)) % 6;
+        return match ink {
+            INK_BLUE => if (nh & 1) != 0 { [0.08, 0.92, 0.88] } else { [0.10, 0.56, 1.0] },
+            INK_PINK => if (nh & 1) != 0 { [0.96, 0.24, 0.92] } else { [1.0, 0.16, 0.58] },
+            INK_RED => if (nh & 1) != 0 { [1.0, 0.28, 0.08] } else { [1.0, 0.12, 0.10] },
+            INK_GOLD => if nh == 0 || nh == 3 { [0.14, 0.96, 0.44] } else { [1.0, 0.64, 0.10] },
+            INK_CREAM => if (nh & 1) != 0 { [1.0, 0.84, 0.52] } else { [0.92, 0.97, 1.0] },
+            _ => [1.0, 0.20, 0.48],
+        };
+    }
+    let lin = srgb_u8_to_linear(SIGN_INKS[ink.min(5) as usize]);
+    let m = lin[0].max(lin[1]).max(lin[2]).max(1e-4);
+    lin.map(|v| (v / m).powf(1.3))
+}
+
+/// Saturation-boosted tube colour for unlettered neon blade emblems (`draw.wgsl::fc_glow`).
+fn neon_raw_rgb(c: [u8; 3], detail_on: bool) -> [f32; 3] {
+    let lin = srgb_u8_to_linear(c);
+    if !detail_on {
+        return lin;
+    }
+    let m = lin[0].max(lin[1]).max(lin[2]).max(1e-4);
+    let gain = m.max(0.65);
+    lin.map(|v| (v / m).powf(1.28) * gain)
+}
+
+/// Collect analytical local light records from all glowing fascia, blade, and window signs.
+/// Pure read over planned clutter pieces; consumes no RNG.
+fn collect_sign_lights(out: &mut ClutterPlan, seed: u32, detail_on: bool) {
+    let mut recs = Vec::with_capacity(out.faces_signs.len() + out.blades.len() + out.window_signs.len());
+    for (idx, sf) in out.faces_signs.iter().enumerate() {
+        let Some(&(ei, e)) = out.bases.get(sf.face) else { continue };
+        let (kind, color_rgb, glow) = if let Some(l) = &sf.letters {
+            if l.glow == 0 || l.code.mode == LETTER_PAINTED {
+                continue;
+            }
+            let h = seed ^ (ei as u32).wrapping_mul(0x9e37_79b9) ^ (idx as u32).wrapping_mul(0x85eb_ca6b);
+            if l.code.mode == LETTER_NEON {
+                (SignLightKind::NeonFascia, neon_tube_rgb(l.code.ink, l.code.cell, h, detail_on), l.glow)
+            } else {
+                let c = if l.code.mode == LETTER_LIT_LETTERS {
+                    srgb_u8_to_linear(SIGN_INKS[l.code.ink.min(5) as usize])
+                } else {
+                    srgb_u8_to_linear(sign_field_colour(l.code.field as usize))
+                };
+                (SignLightKind::Lightbox, c, l.glow)
+            }
+        } else if sf.glow != 0 {
+            (SignLightKind::Lightbox, srgb_u8_to_linear(sf.field), sf.glow)
+        } else {
+            continue;
+        };
+        let hash = seed.wrapping_mul(2654435761) ^ (ei as u32).wrapping_mul(2246822519) ^ ((glow & 31) as u32).wrapping_mul(3266489917) ^ (idx as u32);
+        recs.push(SignLightRecord {
+            pos: e.p(0.5 * (sf.s0 + sf.s1), 0.5 * (sf.y0 + sf.y1), sf.w + FACE_PANEL_M),
+            normal: e.dn(),
+            back_normal: None,
+            color_rgb,
+            size: [((sf.s1 - sf.s0) as f32).max(0.2), ((sf.y1 - sf.y0) as f32).max(0.15)],
+            edge: ei as u32,
+            span: [sf.s0, sf.s1],
+            schedule_hash: hash,
+            kind,
+        });
+    }
+    for (idx, bl) in out.blades.iter().enumerate() {
+        let Some(&(ei, e)) = out.bases.get(bl.face) else { continue };
+        let h = seed ^ (ei as u32).wrapping_mul(0x9e37_79b9) ^ (idx as u32).wrapping_mul(0xc2b2_ae35);
+        let (kind, color_rgb, glow) = if let Some(l) = &bl.letters {
+            if l.glow == 0 || l.code.mode == LETTER_PAINTED {
+                continue;
+            }
+            if l.code.mode == LETTER_NEON || bl.neon {
+                (SignLightKind::NeonBlade, neon_tube_rgb(l.code.ink, l.code.cell, h, detail_on), l.glow)
+            } else {
+                let c = if l.code.mode == LETTER_LIT_LETTERS {
+                    srgb_u8_to_linear(SIGN_INKS[l.code.ink.min(5) as usize])
+                } else {
+                    srgb_u8_to_linear(sign_field_colour(l.code.field as usize))
+                };
+                (SignLightKind::Lightbox, c, l.glow)
+            }
+        } else if bl.neon && bl.glow != 0 {
+            (SignLightKind::NeonBlade, neon_raw_rgb(bl.tubes, detail_on), bl.glow)
+        } else if bl.glow != 0 {
+            (SignLightKind::Lightbox, srgb_u8_to_linear(bl.field), bl.glow)
+        } else {
+            continue;
+        };
+        let u = e.du();
+        let hash = seed.wrapping_mul(2654435761) ^ (ei as u32).wrapping_mul(2246822519) ^ ((glow & 31) as u32).wrapping_mul(3266489917) ^ ((idx as u32) + 1024);
+        recs.push(SignLightRecord {
+            pos: e.p(bl.s, 0.5 * (bl.y0 + bl.y1), 0.5 * (bl.w0 + bl.w1)),
+            normal: u,
+            back_normal: Some(neg(u)),
+            color_rgb,
+            size: [((bl.w1 - bl.w0) as f32).max(0.2), ((bl.y1 - bl.y0) as f32).max(0.2)],
+            edge: ei as u32,
+            span: [bl.s - 0.1, bl.s + 0.1],
+            schedule_hash: hash,
+            kind,
+        });
+    }
+    for (idx, ws) in out.window_signs.iter().enumerate() {
+        let Some(&(ei, e)) = out.bases.get(ws.face) else { continue };
+        let l = &ws.letters;
+        if l.glow == 0 {
+            continue;
+        }
+        let h = seed ^ (ei as u32).wrapping_mul(0x9e37_79b9) ^ (idx as u32).wrapping_mul(0x1656_67b1);
+        let color_rgb = neon_tube_rgb(l.code.ink, l.code.cell, h, detail_on);
+        let hash = seed.wrapping_mul(2654435761) ^ (ei as u32).wrapping_mul(2246822519) ^ ((l.glow & 31) as u32).wrapping_mul(3266489917) ^ ((idx as u32) + 2048);
+        recs.push(SignLightRecord {
+            pos: e.p(0.5 * (ws.s0 + ws.s1), 0.5 * (ws.y0 + ws.y1), ws.w0 + WINDOW_SIGN_M),
+            normal: e.dn(),
+            back_normal: None,
+            color_rgb,
+            size: [((ws.s1 - ws.s0) as f32).max(0.2), ((ws.y1 - ws.y0) as f32).max(0.15)],
+            edge: ei as u32,
+            span: [ws.s0, ws.s1],
+            schedule_hash: hash,
+            kind: SignLightKind::WindowNeon,
+        });
+    }
+    out.sign_lights = recs;
 }
 
 /// Plan a building's clutter at `level` (1 or 2; 0 plans nothing).
@@ -1898,6 +2080,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     let seed = c.seed;
     let mut faces = faces(planned, l);
     out.bases = faces.iter().map(|f| (f.edge.index, f.e)).collect();
+    let front_i = crate::pipeline::front_edge_index(&planned.frame, &planned.front);
     let density = street_density(district);
     let multi = matches!(use_code, "MRES" | "COMR") || matches!(c.archetype, "bay-window-apartment" | "edwardian-flats" | "downtown-tower" | "retail-strip" | "soma-warehouse");
 
@@ -2215,7 +2398,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     if storeys >= 4 && mrng.next() < 0.85 {
         let fdc_colour = if mrng.next() < 0.6 { BRASS } else { FDC_RED };
         for fi in 0..faces.len() {
-            if !faces[fi].street || !(faces[fi].edge.index == planned.front.index || faces[fi].shop) {
+            if !faces[fi].street || !(faces[fi].edge.index == front_i || faces[fi].shop) {
                 continue;
             }
             if let Some(fdc) = fit_fdc(&faces[fi], fi, floor, fdc_colour) {
@@ -2276,7 +2459,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
         }
         // pipe scaffolding on a building under work (rare).
         if storeys >= 2 && arng.next() < 0.009 {
-            if let Some(fi) = faces.iter().position(|f| f.street && f.edge.index == planned.front.index) {
+            if let Some(fi) = faces.iter().position(|f| f.street && f.edge.index == front_i) {
                 if let Some(sc) = fit_scaffold(&faces[fi], fi, floor, base + plan.envelope.wall_top) {
                     out.put(&mut faces[fi], "scaffold", &[Bx::new(sc.s0, sc.s1, sc.floor, sc.top, sc.w0, sc.w0 + 1.1)]);
                     out.census.scaffolds += 1;
@@ -2307,6 +2490,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     if !pitched {
         plan_roof(planned, &ap, year, multi, district, &mut out);
     }
+    collect_sign_lights(&mut out, seed, detail_on);
     out
 }
 
@@ -3005,12 +3189,15 @@ fn plan_roof(planned: &Planned, ap: &crate::appearance::Appearance, year: f64, m
     let footprint = |c: [f64; 2], h: [f64; 2]| -> ([f64; 2], [f64; 2], bool) {
         let v = [-u[1], u[0]];
         let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| [c[0] + u[0] * h[0] * a + v[0] * h[1] * b, c[1] + u[1] * h[0] * a + v[1] * h[1] * b]);
-        let inside = corners.iter().all(|p| frame.signed_distance(p[0], p[1]) < -inset);
         let (mut a, mut b) = ([f64::MAX; 2], [f64::MIN; 2]);
         for p in &corners {
             a = [a[0].min(p[0]), a[1].min(p[1])];
             b = [b[0].max(p[0]), b[1].max(p[1])];
         }
+        // the piece inside by the inset, and the world box it is kept as (`roof_boxes`,
+        // `taken`) on the roof too: on a turned or notched outline that box reaches
+        // further than the piece (a small 1:1 roof has no slack to hide it).
+        let inside = corners.iter().all(|p| frame.signed_distance(p[0], p[1]) < -inset) && [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]].iter().all(|p| frame.signed_distance(p[0], p[1]) < 0.0);
         (a, b, inside)
     };
     let fits = |c: [f64; 2], h: [f64; 2], taken: &Vec<([f64; 2], [f64; 2])>| -> bool {
@@ -4177,4 +4364,84 @@ pub fn add_to_rung(planned: &Planned, rung: u32, level: u8, drawn: &DrawnMateria
     let cp = plan(planned, level);
     emit(&cp, rung, drawn, out);
     cp
+}
+
+#[cfg(test)]
+mod sign_light_tests {
+    use super::*;
+
+    #[test]
+    fn collect_sign_lights_emits_fascia_dual_blade_and_window_neon() {
+        let mut plan = ClutterPlan::default();
+        let e = Eb { o: [10.0, 20.0], u: [1.0, 0.0], n: [0.0, 1.0] };
+        plan.bases.push((3, e));
+        // 1. Neon fascia sign
+        plan.faces_signs.push(SignFace {
+            face: 0,
+            s0: 1.0,
+            s1: 4.0,
+            y0: 3.2,
+            y1: 3.9,
+            w: 0.1,
+            field: [28, 30, 34],
+            shapes: vec![],
+            glow: glow_code(true, 7),
+            letters: Some(Lettering {
+                code: LetterCode { cell: 1, mode: LETTER_NEON, query: 0, ink: INK_PINK, field: FIELD_NEON_BOARD, emblem: EMBLEM_BORDER },
+                aspect: 3.0,
+                height: 0.4,
+                centre: [2.5, 3.55],
+                layout: 0,
+                glow: glow_code(true, 7),
+            }),
+        });
+        // 2. Dual-sided neon blade sign
+        plan.blades.push(Blade {
+            face: 0,
+            s: 4.5,
+            y0: 4.2,
+            y1: 5.8,
+            w0: 0.14,
+            w1: 0.84,
+            neon: true,
+            field: [28, 30, 34],
+            shapes: vec![],
+            tubes: NEON[2],
+            glow: glow_code(true, 11),
+            letters: None,
+        });
+        // 3. Hanging window neon sign
+        plan.window_signs.push(WindowSign {
+            face: 0,
+            s0: 1.5,
+            s1: 2.2,
+            y0: 2.1,
+            y1: 2.5,
+            w0: -0.15,
+            letters: Lettering {
+                code: LetterCode { cell: 2, mode: LETTER_NEON, query: 0, ink: INK_RED, field: FIELD_NEON_BOARD, emblem: EMBLEM_BORDER },
+                aspect: 1.8,
+                height: 0.2,
+                centre: [1.85, 2.3],
+                layout: 0,
+                glow: glow_code(true, 19),
+            },
+        });
+        collect_sign_lights(&mut plan, 42, true);
+        let recs = plan.sign_lights();
+        assert_eq!(recs.len(), 3);
+        assert_eq!(recs[0].kind, SignLightKind::NeonFascia);
+        assert!(recs[0].back_normal.is_none());
+        assert!((recs[0].normal[2] - 1.0).abs() < 1e-9);
+        assert_eq!(recs[1].kind, SignLightKind::NeonBlade);
+        assert_eq!(recs[1].normal, [1.0, 0.0, 0.0]);
+        assert_eq!(recs[1].back_normal, Some([-1.0, 0.0, 0.0]));
+        assert_eq!(recs[2].kind, SignLightKind::WindowNeon);
+        assert!(recs[2].back_normal.is_none());
+        for r in recs {
+            assert!(r.color_rgb.iter().all(|c| c.is_finite() && *c >= 0.0));
+            assert!(r.color_rgb[0] + r.color_rgb[1] + r.color_rgb[2] > 0.1);
+            assert!(r.size[0] >= 0.2 && r.size[1] >= 0.15);
+        }
+    }
 }

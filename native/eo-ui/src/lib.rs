@@ -16,6 +16,7 @@
 //! unchanged HUD frame writes nothing and records one render pass with one
 //! or two draw calls.
 
+pub mod clipper;
 pub mod draw;
 pub mod icons;
 pub mod map;
@@ -44,6 +45,12 @@ pub mod key {
     pub const TAB: u32 = 64;
     pub const SHIFT_TAB: u32 = 128;
     pub const RESET: u32 = 256;
+    pub const DIGIT_1: u32 = 512;
+    pub const DIGIT_2: u32 = 1024;
+    pub const DIGIT_3: u32 = 2048;
+    pub const DIGIT_4: u32 = 4096;
+    /// `Space` or `Enter` continuously held down (interactive Clipper NFC tap-and-hold disc).
+    pub const HOLD_CONFIRM: u32 = 8192;
 }
 
 /// what the interface did this frame, for its sounds (bits in [`Ui::cues`];
@@ -93,6 +100,10 @@ pub enum Event {
     SettingsChanged,
     /// Teleport the player to (x, z), city metres: the pause map's pin (`Ui::map_teleport`).
     Teleport { x: f32, z: f32 },
+    /// Player completed a Clipper card purchase or reload at the ticket kiosk.
+    ClipperPurchased { added_cents: u32, new_card: bool },
+    /// The Clipper ticket kiosk was dismissed (`Esc` / Close button or post-purchase auto-close).
+    ClipperClosed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +174,10 @@ pub struct HudState {
     pub weapon: Option<Weapon>,
     pub objective: Option<(String, String)>,
     pub prompt: Option<(String, String)>,
+    /// Compact cyan-accented station Clipper balance pill shown above/beside the
+    /// bottom HUD prompt when active (e.g. `"CLIPPER  $17.60"`). `None` by default
+    /// so exterior San Francisco HUD is 100% unchanged.
+    pub clipper_badge: Option<String>,
     /// `--hud-sky-r/g/b`.
     pub sky: theme::Color,
 }
@@ -181,6 +196,7 @@ impl Default for HudState {
             weapon: None,
             objective: Some(("Explore freely".into(), "San Francisco".into())),
             prompt: None,
+            clipper_badge: None,
             sky: theme::hud::SKY,
         }
     }
@@ -427,6 +443,9 @@ pub struct Ui {
     /// Live DevLogs drawer state supplied by the host (`--devlogs` / F9 / Settings).
     pub devlogs: DevLogsHud,
     last_devlogs: DevLogsHud,
+    /// Interactive BART / Clipper Ticket Kiosk modal overlay state.
+    pub(crate) clipper: clipper::ClipperKiosk,
+    clipper_manual_tick: bool,
     has_backdrop: bool,
     backdrop_from_scene: bool,
     title_blur_valid: bool,
@@ -513,6 +532,8 @@ impl Ui {
             last_photo: None,
             devlogs: DevLogsHud::default(),
             last_devlogs: DevLogsHud::default(),
+            clipper: clipper::ClipperKiosk::default(),
+            clipper_manual_tick: false,
             has_backdrop: false,
             backdrop_from_scene: false,
             title_blur_valid: false,
@@ -649,6 +670,58 @@ impl Ui {
         self.dirty = true;
     }
 
+    /// Open the interactive BART / Clipper Ticket Kiosk mini-game overlay
+    /// (requests blurred 3D scene backdrop via [`Ui::needs_backdrop_blur`]).
+    pub fn open_clipper_kiosk(&mut self, current_balance_cents: u32, has_card: bool, station_name: &str) {
+        self.clipper.open(current_balance_cents, has_card, station_name);
+        self.last_now = self.now;
+        self.cues |= cue::OPEN;
+        self.dirty = true;
+        self.animating = true;
+    }
+
+    /// Close the Clipper Ticket Kiosk overlay immediately.
+    pub fn close_clipper_kiosk(&mut self) {
+        if self.clipper.is_open() {
+            self.clipper.close();
+            self.dirty = true;
+        }
+    }
+
+    /// True while the Clipper Ticket Kiosk overlay is open (including its brief
+    /// post-purchase confirmation state).
+    pub fn is_clipper_kiosk_open(&self) -> bool {
+        self.clipper.is_open()
+    }
+
+    /// Advance the interactive Clipper Ticket Kiosk tap-and-hold NFC progress
+    /// ring and dispense feedback smoothly by `dt` seconds.
+    ///
+    /// Emits `Some(Event::ClipperPurchased { added_cents, new_card })` once
+    /// when the hold reaches 100%, and `Some(Event::ClipperClosed)` when the
+    /// `0.95 s` confirmation finishes and auto-closes.
+    pub fn tick_clipper_kiosk(&mut self, dt: f32) -> Option<Event> {
+        self.clipper_manual_tick = true;
+        if !self.clipper.is_open() {
+            return None;
+        }
+        let (ev, cues) = self.clipper.tick(dt);
+        self.cues |= cues;
+        self.dirty = true;
+        ev
+    }
+
+    /// Read-only access to the Clipper Ticket Kiosk state.
+    pub fn clipper_kiosk(&self) -> &clipper::ClipperKiosk {
+        &self.clipper
+    }
+
+    /// Mutable access to the Clipper Ticket Kiosk state (e.g. capture previews).
+    pub fn clipper_kiosk_mut(&mut self) -> &mut clipper::ClipperKiosk {
+        self.dirty = true;
+        &mut self.clipper
+    }
+
     pub fn save_settings(&self) {
         if let Some(p) = &self.settings_path {
             if let Err(e) = self.settings.save(p) {
@@ -670,10 +743,29 @@ impl Ui {
         }
         let dt = (self.now - self.last_now).clamp(0.0, 0.1) as f32;
         self.last_now = self.now;
-        let event = if *input != Input::default() { self.handle_input(input) } else { None };
-        if *input != Input::default() {
-            self.dirty = true;
-        }
+        let event = if self.clipper.is_open() {
+            let (in_ev, in_cues) = self.clipper.handle_input(input, self.vp);
+            self.cues |= in_cues;
+            let ev = if in_ev.is_some() {
+                in_ev
+            } else if !self.clipper_manual_tick && dt > 0.0 {
+                let (tick_ev, tick_cues) = self.clipper.tick(dt);
+                self.cues |= tick_cues;
+                tick_ev
+            } else {
+                None
+            };
+            if *input != Input::default() || ev.is_some() || self.clipper.is_open() {
+                self.dirty = true;
+            }
+            ev
+        } else {
+            let ev = if *input != Input::default() { self.handle_input(input) } else { None };
+            if *input != Input::default() {
+                self.dirty = true;
+            }
+            ev
+        };
         // Hover/focus transitions.
         let mut moving = false;
         for i in 0..self.hover_t.len() {
@@ -704,7 +796,7 @@ impl Ui {
             self.stats.rebuilds += 1;
             self.stats.uploads += 1;
             self.dirty = false;
-            if self.screen == Screen::Hud {
+            if self.screen == Screen::Hud && !self.clipper.is_open() {
                 self.last_hud = Some(self.hud.clone());
                 self.last_tags.clone_from(&self.tags);
                 self.last_avoid.clone_from(&self.tag_avoid);
@@ -714,8 +806,9 @@ impl Ui {
             self.has_backdrop = false;
             self.backdrop_from_scene = false;
             self.title_blur_valid = false;
-        } else if (self.screen == Screen::Pause && self.pause_tab == PauseTab::Map)
-            || (self.screen == Screen::Title && self.title_view != TitleView::Main && !self.backdrop_from_scene)
+        } else if !self.clipper.is_open()
+            && ((self.screen == Screen::Pause && self.pause_tab == PauseTab::Map)
+                || (self.screen == Screen::Title && self.title_view != TitleView::Main && !self.backdrop_from_scene))
         {
             // Self-blur the full-bleed map (Pause Map floating chrome, or Title Settings fallback) at 4 Hz.
             let refresh = !self.title_blur_valid || (self.now - self.title_blur_at).abs() >= 0.25;
@@ -750,7 +843,8 @@ impl Ui {
     /// True when the current screen displays frosted-glass panels that benefit
     /// from the 1/4-res Dual-Kawase backdrop blur (always `false` on HUD & Title Main).
     pub fn needs_backdrop_blur(&self) -> bool {
-        self.screen == Screen::Pause
+        self.clipper.is_open()
+            || self.screen == Screen::Pause
             || (self.screen == Screen::Hud && self.photo.is_some())
             || (self.screen == Screen::Title && self.title_view != TitleView::Main)
     }
@@ -777,7 +871,7 @@ impl Ui {
         src: &wgpu::Texture,
         src_view: Option<&wgpu::TextureView>,
     ) {
-        if !self.needs_backdrop_blur() || (self.screen == Screen::Pause && self.pause_tab == PauseTab::Map) {
+        if !self.needs_backdrop_blur() || (!self.clipper.is_open() && self.screen == Screen::Pause && self.pause_tab == PauseTab::Map) {
             return;
         }
         let ok = self.gpu.blur_from_texture(device, queue, enc, src, src_view);
@@ -989,16 +1083,24 @@ impl Ui {
             chrome: self.hud_chrome,
             devlogs: &self.devlogs,
         };
-        match (&self.photo, self.screen) {
-            // photo mode hides the HUD.
-            (Some(panel), Screen::Hud) => {
-                photo::draw(&mut p, self.vp, panel);
-                ctx.animating = false;
+        if self.clipper.is_open() {
+            self.clipper.draw(&mut p, self.vp, self.reduced_motion);
+            ctx.animating = !self.reduced_motion || self.clipper.is_holding() || self.clipper.hold_progress() > 0.0;
+            if self.devlogs.visible {
+                screens::devlogs_overlay(&mut p, &mut ctx);
             }
-            _ => {
-                screens::build(&mut p, &mut ctx);
-                if self.devlogs.visible {
-                    screens::devlogs_overlay(&mut p, &mut ctx);
+        } else {
+            match (&self.photo, self.screen) {
+                // photo mode hides the HUD.
+                (Some(panel), Screen::Hud) => {
+                    photo::draw(&mut p, self.vp, panel);
+                    ctx.animating = false;
+                }
+                _ => {
+                    screens::build(&mut p, &mut ctx);
+                    if self.devlogs.visible {
+                        screens::devlogs_overlay(&mut p, &mut ctx);
+                    }
                 }
             }
         }
@@ -1375,6 +1477,11 @@ impl Ui {
     }
 
     fn toggle_player_setting(&mut self, key: &str) {
+        if matches!(key, "dof" | "motionBlur") {
+            let tier = self.settings.performance.lighting.clone();
+            self.settings.features.toggle(key, &tier, self.play_defaults);
+            return;
+        }
         let pl = &mut self.settings.player;
         match key {
             "vsync" => pl.vsync = !pl.vsync,
@@ -1413,5 +1520,112 @@ impl Ui {
             "driveSens" => self.settings.player.drive_sensitivity = (((0.2 + f * 2.8) * 20.0).round() / 20.0).clamp(0.2, 3.0),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block_on_ready<F: std::future::Future>(fut: F) -> F::Output {
+        let mut fut = std::pin::pin!(fut);
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        loop {
+            match fut.as_mut().poll(&mut cx) {
+                std::task::Poll::Ready(v) => return v,
+                std::task::Poll::Pending => std::thread::yield_now(),
+            }
+        }
+    }
+
+    fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = block_on_ready(inst.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+        block_on_ready(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
+    }
+
+    #[test]
+    fn hud_state_default_has_no_clipper_badge() {
+        let hud = HudState::default();
+        assert_eq!(hud.clipper_badge, None, "exterior SF HUD must be unchanged by default");
+    }
+
+    #[test]
+    fn ui_clipper_kiosk_full_lifecycle_blur_purchase_and_dismiss() {
+        let Some((device, queue)) = test_device() else {
+            return;
+        };
+        let mut ui = Ui::new(&device, &queue, None, None, None);
+        ui.set_screen(Screen::Hud);
+        assert!(!ui.is_clipper_kiosk_open());
+        assert!(!ui.needs_backdrop_blur(), "regular HUD must never request backdrop blur");
+
+        // Open kiosk with no card -> requests blurred backdrop and defaults to BuyNewCard + $20.00.
+        ui.set_time(10.0);
+        ui.open_clipper_kiosk(0, false, "Embarcadero Station");
+        assert!(ui.is_clipper_kiosk_open());
+        assert!(ui.needs_backdrop_blur(), "Clipper kiosk modal must request blurred backdrop");
+        assert_eq!(ui.clipper_kiosk().selected_option().value_cents, 2000);
+        assert_eq!(ui.clipper_kiosk().mode(), clipper::KioskMode::BuyNewCard);
+
+        let prep = |ui: &mut Ui, input: &Input| -> Option<Event> {
+            let mut enc = device.create_command_encoder(&Default::default());
+            ui.prepare(&device, &queue, &mut enc, 1920, 1080, input)
+        };
+
+        // Pick option [4] ($40.00) via digit key, then click option [1] ($5.00).
+        assert_eq!(prep(&mut ui, &Input { keys: key::DIGIT_4, ..Default::default() }), None);
+        assert_eq!(ui.clipper_kiosk().selected_option().value_cents, 4000);
+
+        let lay = clipper::KioskLayout::compute(Viewport { w: 1920.0, h: 1080.0 });
+        let opt0 = lay.option_rects[0];
+        let click0 = Input { mouse: Some([opt0.x + 20.0, opt0.y + 20.0]), click: true, ..Default::default() };
+        assert_eq!(prep(&mut ui, &click0), None);
+        assert_eq!(ui.clipper_kiosk().selected_option().value_cents, 500);
+
+        // Early release on blue NFC target via mouse click/hold + tick_clipper_kiosk decays cleanly without purchasing.
+        let nfc_press = Input { mouse: Some(lay.nfc_center), click: true, held: true, ..Default::default() };
+        assert_eq!(prep(&mut ui, &nfc_press), None);
+        assert_eq!(ui.tick_clipper_kiosk(0.40), None);
+        assert!(ui.clipper_kiosk().hold_progress() > 0.40);
+        assert_eq!(prep(&mut ui, &Input { mouse: Some(lay.nfc_center), release: true, ..Default::default() }), None);
+        assert_eq!(ui.tick_clipper_kiosk(0.80), None);
+        assert_eq!(ui.clipper_kiosk().hold_progress(), 0.0);
+        assert!(ui.is_clipper_kiosk_open());
+
+        // Hold Space/Enter (`HOLD_CONFIRM`) for 0.85 s -> emits ClipperPurchased once, confirms, then auto-closes after 0.95 s.
+        assert_eq!(prep(&mut ui, &Input { keys: key::DIGIT_3, ..Default::default() }), None);
+        let hold = Input { keys: key::HOLD_CONFIRM, ..Default::default() };
+        let mut purchase_events = Vec::new();
+        for _ in 0..55 {
+            assert_eq!(prep(&mut ui, &hold), None);
+            if let Some(ev) = ui.tick_clipper_kiosk(1.0 / 60.0) {
+                purchase_events.push(ev);
+            }
+        }
+        assert_eq!(
+            purchase_events,
+            vec![Event::ClipperPurchased { added_cents: 2000, new_card: true }]
+        );
+        assert!(ui.is_clipper_kiosk_open(), "remains open briefly during emerald confirmation");
+
+        let mut close_events = Vec::new();
+        for _ in 0..70 {
+            let _ = prep(&mut ui, &Input::default());
+            if let Some(ev) = ui.tick_clipper_kiosk(1.0 / 60.0) {
+                close_events.push(ev);
+            }
+        }
+        assert_eq!(close_events, vec![Event::ClipperClosed]);
+        assert!(!ui.is_clipper_kiosk_open());
+        assert!(!ui.needs_backdrop_blur());
+
+        // Re-open with existing card ($20.00) and dismiss cleanly with Esc.
+        ui.open_clipper_kiosk(2000, true, "Embarcadero Station");
+        assert!(ui.is_clipper_kiosk_open());
+        assert_eq!(ui.clipper_kiosk().mode(), clipper::KioskMode::AddValue);
+        assert_eq!(prep(&mut ui, &Input { keys: key::ESCAPE, ..Default::default() }), Some(Event::ClipperClosed));
+        assert!(!ui.is_clipper_kiosk_open());
     }
 }

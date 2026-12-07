@@ -46,6 +46,160 @@ pub struct Atlas {
     pub bc_levels: u32,
 }
 
+/// High-resolution (1024x1024 or 2048x2048) head + hair + body texture layer cooked
+/// directly from Rocketbox's native 2048px WebP maps without atlas downsampling
+/// (`--people-hd-head`).
+///
+/// Each map is a concatenated BC mip chain from `res` down to 4 px:
+/// - `head_albedo_bc3`: BC3 sRGB head color (RGB) + facial zone oiliness/mask (A)
+/// - `head_normal_bc5`: BC5 tangent-space head normal XY
+/// - `hair_albedo_bc3`: BC3 sRGB hair/lash color (RGB) + coverage-preserved soft alpha (A)
+/// - `hair_aux_bc3`:    BC3 linear hair aux (R=soft opacity, G=flow_u, B=flow_v, A=root_to_tip)
+/// - `body_albedo_bc3`: BC3 sRGB native body/cloth color (RGB) + exposed body-skin mask (A: 1=skin, 0=cloth)
+/// - `body_normal_bc5`: BC5 tangent-space native body/cloth normal XY
+/// - `skin_aux_bc3`:    BC3 linear Unified DNA skin aux (R=roughness, G=cavity AO, B=SSS thickness, A=melanin/hemoglobin bias; empty on Rocketbox)
+/// - `wrinkle_normal_bc5`: BC5 tangent-space Unified DNA expression wrinkle tension normal XY (empty on Rocketbox)
+#[derive(Clone, Debug, Default)]
+pub struct HdHeadLayer {
+    pub res: u32,
+    pub bc_levels: u32,
+    pub head_albedo_bc3: Vec<u8>,
+    pub head_normal_bc5: Vec<u8>,
+    pub hair_albedo_bc3: Vec<u8>,
+    pub hair_aux_bc3: Vec<u8>,
+    pub body_albedo_bc3: Vec<u8>,
+    pub body_normal_bc5: Vec<u8>,
+    /// Optional 4K/2K skin auxiliary map (`roughness_cavity_sss.png`, Unified DNA; empty on Rocketbox).
+    pub skin_aux_bc3: Vec<u8>,
+    /// Optional 4K/2K dynamic expression wrinkle tension normal map (`wrinkle_normal.png`, Unified DNA; empty on Rocketbox).
+    pub wrinkle_normal_bc5: Vec<u8>,
+    /// Optional body/wardrobe map side length when different from `res` (`0` = same as `res`).
+    pub body_res: u32,
+}
+
+impl HdHeadLayer {
+    /// Decode level-0 `head_albedo_bc3` to RGBA8 sRGB (`res * res * 4` bytes).
+    pub fn head_albedo_rgba0(&self) -> Vec<u8> {
+        let n = crate::rocketbox::bc_level_bytes(0, self.res);
+        if self.head_albedo_bc3.len() < n || self.res == 0 {
+            return vec![];
+        }
+        crate::rocketbox::bc_level_rgba(0, &self.head_albedo_bc3[..n], self.res)
+    }
+
+    /// Decode level-0 `head_normal_bc5` to RGBA8 tangent normal (`res * res * 4` bytes).
+    pub fn head_normal_rgba0(&self) -> Vec<u8> {
+        let n = crate::rocketbox::bc_level_bytes(1, self.res);
+        if self.head_normal_bc5.len() < n || self.res == 0 {
+            return vec![];
+        }
+        crate::rocketbox::bc_level_rgba(1, &self.head_normal_bc5[..n], self.res)
+    }
+
+    /// Decode level-0 `hair_albedo_bc3` to RGBA8 sRGB (`res * res * 4` bytes).
+    pub fn hair_albedo_rgba0(&self) -> Vec<u8> {
+        let n = crate::rocketbox::bc_level_bytes(0, self.res);
+        if self.hair_albedo_bc3.len() < n || self.res == 0 {
+            return vec![];
+        }
+        crate::rocketbox::bc_level_rgba(0, &self.hair_albedo_bc3[..n], self.res)
+    }
+
+    /// Decode level-0 `hair_aux_bc3` to RGBA8 linear (`R=opacity, G=flow_u, B=flow_v, A=root_to_tip`).
+    pub fn hair_aux_rgba0(&self) -> Vec<u8> {
+        let n = crate::rocketbox::bc_level_bytes(0, self.res);
+        if self.hair_aux_bc3.len() < n || self.res == 0 {
+            return vec![];
+        }
+        crate::rocketbox::bc_level_rgba(0, &self.hair_aux_bc3[..n], self.res)
+    }
+
+    /// Decode level-0 `body_albedo_bc3` to RGBA8 sRGB (`RGB` = color, `A` = exposed body-skin mask).
+    pub fn body_albedo_rgba0(&self) -> Vec<u8> {
+        let n = crate::rocketbox::bc_level_bytes(0, self.res);
+        if self.body_albedo_bc3.len() < n || self.res == 0 {
+            return vec![];
+        }
+        crate::rocketbox::bc_level_rgba(0, &self.body_albedo_bc3[..n], self.res)
+    }
+
+    /// Decode level-0 `body_normal_bc5` to RGBA8 tangent normal (`res * res * 4` bytes).
+    pub fn body_normal_rgba0(&self) -> Vec<u8> {
+        let n = crate::rocketbox::bc_level_bytes(1, self.res);
+        if self.body_normal_bc5.len() < n || self.res == 0 {
+            return vec![];
+        }
+        crate::rocketbox::bc_level_rgba(1, &self.body_normal_bc5[..n], self.res)
+    }
+}
+
+/// Per-person hero metadata stored in `Library::meta.hero_models` (indexed by model or lookup).
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HeroModelMeta {
+    pub model: u32,
+    pub lod0_mesh: u32,
+    pub base_vertex: u32,
+    pub vertex_count: u32,
+    /// Layer index into `Library::hd_heads` (`u32::MAX` if no HD head layer).
+    pub hd_head_layer: u32,
+    /// True if at least one vertex of this LOD0 mesh has sparse morph deltas.
+    pub has_morphs: bool,
+    /// True if this model uses a dedicated Hero Close-Up Cast head/hair mesh.
+    pub is_hero_cast: bool,
+    /// True for male Rocketbox avatars (enables subtle jaw/upper-lip chromophore & stubble relief).
+    pub is_male: bool,
+    /// Dominant upper-body cloth weave hint (`0=cotton, 1=knit, 2=denim, 3=wool`).
+    pub cloth_kind: u8,
+    /// Age / wrinkle maturity tier (`0=young, 1=adult, 2=mature, 3=elder`).
+    pub age_wrinkle: u8,
+    /// True if this avatar carries 3D jaw/chin/upper-lip stubble shells.
+    pub has_stubble: bool,
+    /// True if this avatar carries subtle organic sun-freckles across nose & upper cheeks.
+    pub has_freckles: bool,
+    /// Sampled linear scalp/hair RGB (`[0.018..0.72]`) driving 3D micro-groom & fur/stubble color.
+    pub hair_rgb: [f32; 3],
+    /// Sampled cheek melanin index (`0` = fairest pale .. `255` = deepest melanin) for adaptive SSS/specular.
+    pub skin_melanin: u8,
+    /// Sampled natural iris atlas index (`0..=7`: brown, hazel, blue, green, dark-brown, amber,
+    /// steel-blue, warm-chestnut; `255` = unset fallback to procedural facial eye color).
+    #[serde(default = "default_iris_unset")]
+    pub iris_color_idx: u8,
+    /// Bind-space left eye center (xyz) and approximate eyeball radius (w), metres.
+    pub eye_left: [f32; 4],
+    /// Bind-space right eye center (xyz) and approximate eyeball radius (w), metres.
+    pub eye_right: [f32; 4],
+    /// Bind-space head center (xyz) and face height (w), metres.
+    pub head_center: [f32; 4],
+    /// True if this model was cooked from the Unified Digital-Human DNA pipeline.
+    #[serde(default)]
+    pub is_human_dna: bool,
+    /// First index in `Library::indices` of `prim 0` (`dna_face_skin`) for `.eohair` strand root skinning.
+    #[serde(default)]
+    pub face_first_index: u32,
+    /// Triangle count of `prim 0` (`dna_face_skin`) for `.eohair` sanity checks.
+    #[serde(default)]
+    pub face_tri_count: u32,
+    /// Index into `HumanDnaCatalog::identities` (`u16::MAX` on Rocketbox).
+    #[serde(default = "default_u16_unset")]
+    pub dna_identity_idx: u16,
+    /// Default `.eohair` groom indices (`[scalp, eyebrow, eyelash, facial_hair]`, `u32::MAX` = none).
+    #[serde(default = "default_grooms_unset")]
+    pub default_grooms: [u32; 4],
+}
+
+fn default_iris_unset() -> u8 {
+    255
+}
+
+fn default_u16_unset() -> u16 {
+    u16::MAX
+}
+
+fn default_grooms_unset() -> [u32; 4] {
+    [u32::MAX; 4]
+}
+
 /// One animation channel of a clip.
 #[derive(Clone, Debug)]
 pub struct Channel {
@@ -97,15 +251,24 @@ pub const CONTACT_JOINTS: [usize; 9] = [49, 49, 53, 53, 48, 52, 47, 51, 0];
 const CONTACT_CARRIERS: [&[usize]; 9] = [&[49, 50], &[49, 50], &[53, 54], &[53, 54], &[48], &[52], &[47], &[51], &[0]];
 const CONTACT_HALF: [i8; 9] = [-1, 1, -1, 1, 0, 0, 0, 0, 0];
 
+/// Pick the best mesh slot for fitting a person model's contact/capsule anchors:
+/// prefers the near tier (LOD 1, matching Rocketbox crowds), falling back to
+/// LOD 0/2/3 so single-LOD or synthetic person models still get grounded anchors.
+fn person_anchor_mesh(lib: &crate::library::Library, m: crate::GpuModel) -> Option<crate::GpuMesh> {
+    [1usize, 0, 2, 3]
+        .into_iter()
+        .find_map(|slot| lib.meshes.get(m.meshes[slot] as usize).copied())
+}
+
 /// (`--people-contact`) Each person model's contact anchors: for every
 /// `CONTACT_JOINTS` entry the centroid of the vertices of its near tier
-/// (LOD 1) that `CONTACT_CARRIERS` carry most (a shoe split at its median
-/// along z), in the bind pose and the cooked frame, and their RMS distance
-/// from it (a sphere of that radius has about their projected area),
-/// appended to the bone table after its matrices (`[x, y, z, radius]` each),
-/// its first index in `pad[0]` of the model and the count in `pad[1]`. Made
-/// at load, never cached; without it nothing is appended and the pads stay
-/// zero. An anchor nothing carries gets a zero radius: it hides nothing.
+/// (LOD 1, or LOD 0/2/3 fallback) that `CONTACT_CARRIERS` carry most (a shoe
+/// split at its median along z), in the bind pose and the cooked frame, and
+/// their RMS distance from it (a sphere of that radius has about their projected
+/// area), appended to the bone table after its matrices (`[x, y, z, radius]`
+/// each), its first index in `pad[0]` of the model and the count in `pad[1]`.
+/// Made at load, never cached; idempotent if called again on an already-anchored
+/// library. An anchor nothing carries gets a zero radius: it hides nothing.
 pub fn add_contact_anchors(lib: &mut crate::library::Library) {
     let n = CONTACT_JOINTS.len();
     for mi in 0..lib.models.len() {
@@ -113,7 +276,10 @@ pub fn add_contact_anchors(lib: &mut crate::library::Library) {
         if m.class != crate::CLASS_PERSON {
             continue;
         }
-        let Some(mesh) = lib.meshes.get(m.meshes[1] as usize).copied() else { continue };
+        if m.pad[1] as usize == n && (m.pad[0] as usize).saturating_add(n) <= lib.bones.len() {
+            continue;
+        }
+        let Some(mesh) = person_anchor_mesh(lib, m) else { continue };
         let (first, count) = (mesh.first_index as usize, mesh.index_count as usize);
         let mut seen = std::collections::HashSet::new();
         // each vertex's carrying joint, once
@@ -241,7 +407,10 @@ pub fn add_capsule_anchors(lib: &mut crate::library::Library) {
         if m.class != crate::CLASS_PERSON {
             continue;
         }
-        let Some(mesh) = lib.meshes.get(m.meshes[1] as usize).copied() else { continue };
+        if m.pad[1] as usize == n && (m.pad[0] as usize).saturating_add(2 * n) <= lib.bones.len() {
+            continue;
+        }
+        let Some(mesh) = person_anchor_mesh(lib, m) else { continue };
         let verts = carried_vertices(lib, mesh.first_index as usize, mesh.index_count as usize, mesh.base_vertex as i64);
         let at = lib.bones.len() as u32;
         for k in 0..n {
@@ -274,4 +443,102 @@ fn carried_vertices(lib: &crate::library::Library, first: usize, count: usize, b
         verts.push((best, v.pos));
     }
     verts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AgentVertex, CLASS_CREATURE, CLASS_PERSON, CLASS_VEHICLE, GpuAgent, GpuMesh, GpuModel, NO_MESH};
+
+    fn synthetic_person_mesh(lib: &mut crate::library::Library) -> u32 {
+        let base_vertex = lib.vertices.len() as i32;
+        let first_index = lib.indices.len() as u32;
+        let pts: &[(u8, [f32; 3])] = &[
+            // Left foot heel & toe (joint 49)
+            (49, [-0.11, 0.04, -0.08]), (49, [-0.09, 0.05, -0.04]),
+            (49, [-0.11, 0.03, 0.06]),  (49, [-0.09, 0.04, 0.14]),
+            // Right foot heel & toe (joint 53)
+            (53, [0.09, 0.04, -0.08]),  (53, [0.11, 0.05, -0.04]),
+            (53, [0.09, 0.03, 0.06]),   (53, [0.11, 0.04, 0.14]),
+            // Shins (48, 52), thighs (47, 51), pelvis (0), chest (2), head (5)
+            (48, [-0.10, 0.25, 0.0]),   (48, [-0.10, 0.42, 0.02]),
+            (52, [0.10, 0.25, 0.0]),    (52, [0.10, 0.42, 0.02]),
+            (47, [-0.10, 0.60, 0.0]),   (47, [-0.10, 0.82, 0.01]),
+            (51, [0.10, 0.60, 0.0]),    (51, [0.10, 0.82, 0.01]),
+            (0,  [-0.12, 0.94, -0.04]), (0,  [0.12, 0.98, 0.04]),
+            (2,  [-0.15, 1.28, -0.06]), (2,  [0.15, 1.38, 0.06]),
+            (5,  [-0.07, 1.62, -0.05]), (5,  [0.07, 1.74, 0.05]),
+        ];
+        for (i, &(j, pos)) in pts.iter().enumerate() {
+            lib.vertices.push(AgentVertex {
+                pos,
+                joints: [j, 0, 0, 0],
+                weights: [255, 0, 0, 0],
+                ..Default::default()
+            });
+            lib.indices.push(i as u32);
+        }
+        let mesh_id = lib.meshes.len() as u32;
+        lib.meshes.push(GpuMesh {
+            first_index,
+            index_count: pts.len() as u32,
+            base_vertex,
+            ..Default::default()
+        });
+        mesh_id
+    }
+
+    #[test]
+    fn contact_and_capsule_anchors_attach_to_all_person_models_and_stay_idempotent() {
+        let mut lib = crate::library::Library::default();
+        // Model 0: vehicle (must stay untouched)
+        lib.models.push(GpuModel { class: CLASS_VEHICLE, meshes: [0, NO_MESH, NO_MESH, NO_MESH], ..Default::default() });
+        // Model 1: standard multi-LOD person (LOD 1 populated)
+        let m1 = synthetic_person_mesh(&mut lib);
+        lib.models.push(GpuModel { class: CLASS_PERSON, meshes: [m1, m1, NO_MESH, NO_MESH], ..Default::default() });
+        // Model 2: LOD0-only person (LOD 1 = NO_MESH; must still get anchors via fallback)
+        let m2 = synthetic_person_mesh(&mut lib);
+        lib.models.push(GpuModel { class: CLASS_PERSON, meshes: [m2, NO_MESH, NO_MESH, NO_MESH], ..Default::default() });
+        // Model 3: creature (must stay untouched)
+        lib.models.push(GpuModel { class: CLASS_CREATURE, meshes: [m1, NO_MESH, NO_MESH, NO_MESH], ..Default::default() });
+        lib.meta.people_models = vec![1, 2];
+
+        add_contact_anchors(&mut lib);
+        let n = CONTACT_JOINTS.len();
+        assert_eq!(lib.bones.len(), 2 * n, "both person models receive 9 contact spheres");
+        assert_eq!(lib.models[0].pad, [0; 4], "vehicles untouched");
+        assert_eq!(lib.models[3].pad, [0; 4], "creatures untouched");
+        for &mi in &[1usize, 2] {
+            let pad = lib.models[mi].pad;
+            assert_eq!(pad[1] as usize, n, "model {mi} anchor count");
+            let anchors = &lib.bones[pad[0] as usize..pad[0] as usize + n];
+            assert!(anchors.iter().all(|a| a[3] > 0.0), "every part has positive radius: {anchors:?}");
+            assert!(anchors[0][1] < anchors[8][1], "shoes below pelvis");
+        }
+        // Idempotent second call appends zero duplicate rows.
+        add_contact_anchors(&mut lib);
+        assert_eq!(lib.bones.len(), 2 * n, "idempotent add_contact_anchors");
+
+        // Extra-people (e.g. station commuters/bench sitters) and corridor walkers using either model resolve valid anchors.
+        let sample_agents = [
+            GpuAgent { pos: [1986.0, -3.4, -1649.0], model: 1, scale: 1.0, ..Default::default() },
+            GpuAgent { pos: [-1400.0, 68.5, -6200.0], model: 2, scale: 1.0, ..Default::default() },
+        ];
+        for a in sample_agents {
+            let m = lib.models[a.model as usize];
+            assert_eq!(m.class, CLASS_PERSON);
+            assert!(m.pad[1] as usize >= n && (m.pad[0] as usize + n) <= lib.bones.len());
+        }
+
+        // Capsule anchors replace pads cleanly and stay idempotent too.
+        add_capsule_anchors(&mut lib);
+        let cn = CAPSULE_JOINTS.len();
+        let after_caps = lib.bones.len();
+        assert_eq!(after_caps, 2 * n + 2 * 2 * cn);
+        for &mi in &[1usize, 2] {
+            assert_eq!(lib.models[mi].pad[1] as usize, cn);
+        }
+        add_capsule_anchors(&mut lib);
+        assert_eq!(lib.bones.len(), after_caps, "idempotent add_capsule_anchors");
+    }
 }
