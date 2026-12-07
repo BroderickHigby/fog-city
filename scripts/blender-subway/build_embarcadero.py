@@ -5560,9 +5560,9 @@ def export_station_lights(out_path, layout_sha256):
     v_mid_p = 0.5 * (bc["v0"] + bc["v1"])
     corr_ceil_y = bc["y"] + CORRIDOR_CEIL_H
     probe_defs = [
-        ("concourse_east",   -1, bc,  30.5,  101.0, v_mid_p + 8.00, bc["v1"],        64.0,  10.4, bc["y"] + 1.65, bc["y"], corr_ceil_y, 55.0),
-        ("concourse_center", -1, bc, u_c0,   u_c1,  v_mid_p - 8.00, v_mid_p + 8.00,   0.0,  -0.5, bc["y"] + 1.95, bc["y"], bc["ceil"],  95.0),
-        ("concourse_west",   -1, bc, -87.7,  -10.9, bc["v0"],       v_mid_p - 8.00, -50.0, -11.2, bc["y"] + 1.65, bc["y"], corr_ceil_y, 55.0),
+        ("concourse_east",   -1, bc,  30.5,  101.0, v_mid_p + 8.00, bc["v1"],        62.0,  10.5, bc["y"] + 1.55, bc["y"], corr_ceil_y, 78.0),
+        ("concourse_center", -1, bc, u_c0,   u_c1,  v_mid_p - 8.00, v_mid_p + 8.00,   2.0,  -0.5, bc["y"] + 1.95, bc["y"], bc["ceil"],  95.0),
+        ("concourse_west",   -1, bc, -87.7,  -10.9, bc["v0"],       v_mid_p - 8.00, -42.0, -11.2, bc["y"] + 1.55, bc["y"], corr_ceil_y, 78.0),
         ("muni_atrium",      -2, bm, bm["u0"],  bm["u1"],  bm["v0"], bm["v1"], -14.0, -0.8, bm["y"] + 2.10, bm["trackbed_y"], bc["ceil"], 95.0),
         ("bart_platform",    -3, bb, bb["u0"],  bb["u1"],  bb["v0"], bb["v1"],  -8.0, -0.8, bb["y"] + 2.00, bb["trackbed_y"], bb["ceil"], 95.0),
     ]
@@ -5614,7 +5614,7 @@ def export_station_lights(out_path, layout_sha256):
             else:
                 is_center = abs(vf_l - 0.50) < 0.12
                 keep = (s_l % 2 == 0) if is_center else (s_l % 2 == 1)
-                candela = 2080.0 if is_center else 1740.0
+                candela = 2200.0 if is_center else 1840.0
                 rng = 13.5
                 col = unit_luma((0.86, 0.96, 1.00))
                 eff_half_len = half_len_v

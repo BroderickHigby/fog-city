@@ -226,7 +226,8 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     in_box = max(in_box, rc_in_interior(rel + look.cam_pos.xyz)); // (`--interior-pbr`) the market's enclosure
 // sf:end
 // sf:INTERIOR_VOLUMES_ALL+
-    in_box = max(in_box, iv_eval(rel + look.cam_pos.xyz).seal_sky); // (`--interior-volumes`) sealed interior volumes
+    let in_iv = iv_eval(rel + look.cam_pos.xyz).seal_sky;
+    in_box = max(in_box, in_iv); // (`--interior-volumes`) sealed interior volumes
 // sf:end
     var add = vec3<f32>(0.0);
     var dbg = vec3<f32>(0.0);
@@ -291,6 +292,11 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
         // Prevent half-res floor reflections from bleeding across perpendicular seams onto
         // vertical/sloped brushed stainless doors, portals & walls inside sky-sealed interiors.
         if (!is_glass && in_box > 0.5 && n_up.y < 0.70) {
+            rc_skip_refl = textureLoad(rc_gb_c, p, 0).a >= 0.10;
+        }
+        // Let underground honed station floors (`SF_STATION_PATINA`, `world.y < 0.0`) keep
+        // full-res textured SSR + local parallax corridor cubemap probes (`gc.rgb`).
+        if (!is_glass && SF_STATION_PATINA && in_iv > 0.5 && (rel.y + look.cam_pos.y) < 0.0) {
             rc_skip_refl = textureLoad(rc_gb_c, p, 0).a >= 0.10;
         }
 // sf:end

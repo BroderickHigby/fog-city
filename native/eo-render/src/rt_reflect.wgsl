@@ -361,6 +361,14 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
         return;
     }
+    // Underground honed station floors (`SF_STATION_PATINA`, `world.y < 0.0`) use full-res
+    // textured SSR + local parallax corridor cubemap probes instead of untextured half-res BVH
+    // traces so vivid UV0 gallery posters, procedural 3.55 m louvers, and bright halls reflect cleanly.
+    if (SF_STATION_PATINA && iv_tr.seal_sky > 0.5 && rough >= 0.10 && (c.y + rr.cam.y) < 0.0) {
+        textureStore(rr_out_a, hp, vec4<f32>(0.0));
+        textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
+        return;
+    }
     in_int_floor = in_int_floor || (iv_tr.seal_sky > 0.5 && n.y > 0.85);
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+

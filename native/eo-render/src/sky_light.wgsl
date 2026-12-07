@@ -1462,7 +1462,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
 // sf:INTERIOR_VOLUMES+
     let iv_int_ssr = iv_ssr_interior && !lake;
     let iv_fl_hi = SF_STATION_PATINA && iv_int_ssr && n.y > 0.70;
-    let ssr_rough_max = select(0.36, 0.44, iv_fl_hi);
+    let ssr_rough_max = select(0.36, 0.48, iv_fl_hi);
 // sf:INTERIOR_VOLUMES-
     let ssr_rough_max = 0.36;
 // sf:end
@@ -1476,7 +1476,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     }
 // sf:INTERIOR_VOLUMES&!UNIFIED_REFLECT+
     let iv_vert = iv_ssr_allow && !lake;
-    if ((lake && r.y <= 0.0) || r.y > select(0.5, 0.72, iv_vert) || (n.y < 0.6 && !iv_vert)) {
+    if ((lake && r.y <= 0.0) || r.y > select(0.5, 0.72, iv_vert || iv_fl_hi) || (n.y < 0.6 && !iv_vert)) {
         return vec4<f32>(0.0);
     }
 // sf:!INTERIOR_VOLUMES&UNIFIED_REFLECT+
@@ -1487,7 +1487,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
 // sf:INTERIOR_VOLUMES&UNIFIED_REFLECT+
     let iv_vert = iv_ssr_allow && !lake;
     let ur_vert = (SF_UNIFIED_REFLECT || iv_vert) && n.y < 0.6 && !lake;
-    if ((lake && r.y <= 0.0) || r.y > select(0.5, select(0.65, 0.72, iv_vert), ur_vert) || (n.y < 0.6 && ((!SF_UNIFIED_REFLECT && !iv_vert) || lake || (!sky_sr_glass && !iv_vert && rough > 0.30)))) {
+    if ((lake && r.y <= 0.0) || r.y > select(select(0.5, 0.72, iv_fl_hi), select(0.65, 0.72, iv_vert), ur_vert) || (n.y < 0.6 && ((!SF_UNIFIED_REFLECT && !iv_vert) || lake || (!sky_sr_glass && !iv_vert && rough > 0.30)))) {
         return vec4<f32>(0.0);
     }
 // sf:end
@@ -1592,7 +1592,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     if (!lake && iv_fl_hi) {
         // Soft vertical glossy lobe blur on honed station granite & marble floors so reflected
         // gallery posters, piers, glass rails, and bright hall stretch naturally like real stone.
-        let lobe_y = clamp(rough * rough * 0.048, 0.0018, 0.022);
+        let lobe_y = clamp(max(rough * rough * 0.14, 0.0045), 0.0045, 0.032);
         let b1 = vec2<f32>(0.0, lobe_y * 0.5);
         let b2 = vec2<f32>(0.0, lobe_y);
         c = c * 0.36
@@ -1608,15 +1608,15 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
 // sf:INTERIOR_VOLUMES&!UNIFIED_REFLECT+
     let iv_df = select(select(1.0, 1.0 - smoothstep(select(16.0, 24.0, iv_fl_hi), select(26.0, 42.0, iv_fl_hi), range), iv_int_ssr), 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
-    let r_fade = 1.0 - smoothstep(select(0.1, 0.18, iv_fl_hi), select(0.36, 0.44, iv_fl_hi), rough);
-    let w = edge * r_fade * (1.0 - smoothstep(0.3, 0.5, r.y)) * iv_df;
+    let r_fade = 1.0 - smoothstep(select(0.1, 0.28, iv_fl_hi), select(0.36, 0.48, iv_fl_hi), rough);
+    let w = edge * r_fade * (1.0 - smoothstep(select(0.3, 0.50, iv_fl_hi), select(0.5, 0.72, iv_fl_hi), r.y)) * iv_df;
 // sf:!INTERIOR_VOLUMES&!UNIFIED_REFLECT+
     let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y));
 // sf:end
 // sf:UNIFIED_REFLECT+
-    let ry_fade = 1.0 - smoothstep(select(0.3, 0.45, ur_vert), select(0.5, 0.65, ur_vert), r.y);
+    let ry_fade = 1.0 - smoothstep(select(select(0.3, 0.50, ssr_rough_max > 0.40), 0.45, ur_vert), select(select(0.5, 0.72, ssr_rough_max > 0.40), 0.65, ur_vert), r.y);
     let dist_fade = select(1.0, 1.0 - smoothstep(45.0, 95.0, range), ur_vert);
-    let r_fade_u = 1.0 - smoothstep(select(0.1, 0.18, ssr_rough_max > 0.40), ssr_rough_max, rough);
+    let r_fade_u = 1.0 - smoothstep(select(0.1, 0.28, ssr_rough_max > 0.40), ssr_rough_max, rough);
     let w = edge * r_fade_u * ry_fade * dist_fade;
 // sf:end
     return vec4<f32>(c, w * confidence);
@@ -1646,20 +1646,27 @@ fn sky_ssr_cine_uv(p: vec3<f32>) -> vec3<f32> {
 }
 
 fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32> {
-    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > SKY_CINE_SSR_ROUGH.y || frame.copy_step.z > 0.5) {
+// sf:INTERIOR_VOLUMES+
+    let iv_fl_hi = SF_STATION_PATINA && iv_ssr_interior && n.y > 0.70;
+    let cine_r_max = select(SKY_CINE_SSR_ROUGH.y, 0.52, iv_fl_hi);
+// sf:INTERIOR_VOLUMES-
+    let iv_fl_hi = false;
+    let cine_r_max = SKY_CINE_SSR_ROUGH.y;
+// sf:end
+    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > cine_r_max || frame.copy_step.z > 0.5) {
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);
     // (a car's clearcoat: its flanks too, the street and the fronts across it)
 // sf:UNIFIED_REFLECT-
-    if (r.y > 0.6 || (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0))) {
+    if (r.y > select(0.6, 0.78, iv_fl_hi) || (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0))) {
         return vec4<f32>(0.0);
     }
 // sf:end
 // sf:UNIFIED_REFLECT+
     let has_coat = LK_GLASS_COAT && LK_COAT && sky_coat > 0.0;
     let ur_vert = SF_UNIFIED_REFLECT && n.y < 0.6 && !has_coat;
-    if (r.y > select(0.6, 0.72, ur_vert) || (n.y < 0.6 && !has_coat && (!SF_UNIFIED_REFLECT || (!sky_sr_glass && rough > 0.30)))) {
+    if (r.y > select(select(0.6, 0.78, iv_fl_hi), 0.72, ur_vert) || (n.y < 0.6 && !has_coat && (!SF_UNIFIED_REFLECT || (!sky_sr_glass && rough > 0.30)))) {
         return vec4<f32>(0.0);
     }
 // sf:end
@@ -1718,7 +1725,11 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
         return vec4<f32>(0.0);
     }
     // the film's lobe along the frame's vertical (alpha, as a share of the frame's height)
-    let along = mix(rough * rough, mix(SKY_CINE_STREAK_ALONG, SKY_CINE_PUDDLE_ALPHA, sky_streak_pud), sky_streak_w);
+    var along = mix(rough * rough, mix(SKY_CINE_STREAK_ALONG, SKY_CINE_PUDDLE_ALPHA, sky_streak_pud), sky_streak_w);
+    if (iv_fl_hi) {
+        // Honed station granite & marble vertical anisotropic glossy lobe streaking for soft poster/pier/hall slides.
+        along = max(along * 1.30, 0.032);
+    }
     let spread = along / max(skyu.cluster.z, 0.1);
     var c = vec3<f32>(0.0);
 // sf:UNIFIED_REFLECT+
@@ -1740,14 +1751,24 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
 // sf:end
     let cap = SKY_CINE_SSR_CAP / max(look.key.w, 0.1);
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
+    if (iv_fl_hi) {
+        // Keep vivid posters & marble reflections 1:1 linear while gently rolling off >2.2x
+        // overhead louver glare so SSR complements analytic tube specular without double-burn.
+        let knee = 2.2 / max(look.key.w, 0.1);
+        let cl = lk_luma(c);
+        if (cl > knee) {
+            c = c * ((knee + 0.55 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
+        }
+    }
     let edge = smoothstep(0.0, 0.05, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
+    let r_fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, iv_fl_hi), cine_r_max, rough);
 // sf:UNIFIED_REFLECT-
-    let w = edge * solid * (1.0 - smoothstep(SKY_CINE_SSR_ROUGH.x, SKY_CINE_SSR_ROUGH.y, rough)) * (1.0 - smoothstep(0.4, 0.6, r.y));
+    let w = edge * solid * r_fade * (1.0 - smoothstep(select(0.4, 0.58, iv_fl_hi), select(0.6, 0.78, iv_fl_hi), r.y));
 // sf:end
 // sf:UNIFIED_REFLECT+
-    let ry_fade = 1.0 - smoothstep(select(0.4, 0.52, ur_vert), select(0.6, 0.72, ur_vert), r.y);
+    let ry_fade = 1.0 - smoothstep(select(select(0.4, 0.58, iv_fl_hi), 0.52, ur_vert), select(select(0.6, 0.78, iv_fl_hi), 0.72, ur_vert), r.y);
     let dist_fade = select(1.0, 1.0 - smoothstep(55.0, 110.0, range), ur_vert);
-    let w = edge * solid * (1.0 - smoothstep(SKY_CINE_SSR_ROUGH.x, SKY_CINE_SSR_ROUGH.y, rough)) * ry_fade * dist_fade;
+    let w = edge * solid * r_fade * ry_fade * dist_fade;
 // sf:end
     return vec4<f32>(c, w);
 }
@@ -2661,7 +2682,16 @@ fn sky_sr_dir(q: vec2<f32>) -> vec3<f32> {
 /// The reflection with the switch on (see above): rgb radiance, a weight.
 fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32> {
     sky_sr_hit = 0.0;
-    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > SKY_CINE_SSR_ROUGH.y || frame.copy_step.z > 0.5) {
+// sf:INTERIOR_VOLUMES+
+    let iv_int_ssr = iv_ssr_interior;
+    let iv_fl_hi = SF_STATION_PATINA && iv_int_ssr && n.y > 0.70;
+    let sr_rough_max = select(SKY_CINE_SSR_ROUGH.y, 0.52, iv_fl_hi);
+// sf:INTERIOR_VOLUMES-
+    let iv_int_ssr = false;
+    let iv_fl_hi = false;
+    let sr_rough_max = SKY_CINE_SSR_ROUGH.y;
+// sf:end
+    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > sr_rough_max || frame.copy_step.z > 0.5) {
         return vec4<f32>(0.0);
     }
     let glass = sky_sr_glass;
@@ -2694,10 +2724,16 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
     let ground = n.y >= SKY_SR_EXTEND_NY;
     let a_pud = max(SKY_CINE_PUDDLE_ALPHA, sky_w2_pud_alpha);
     let a_k = select(1.0, sky_wr_alpha_k, SKY_WR_FULL); // (`--wet-relief`) the film's lobes by the surface under it
-    let a_along = mix(rough * rough, mix(SKY_CINE_STREAK_ALONG * a_k, a_pud, sky_streak_pud), sky_streak_w);
+    var a_along = mix(rough * rough, mix(SKY_CINE_STREAK_ALONG * a_k, a_pud, sky_streak_pud), sky_streak_w);
     var a_across = mix(rough * rough, mix(SKY_CINE_STREAK_ACROSS * a_k, a_pud, sky_streak_pud), sky_streak_w);
     if (SKY_WR_FULL) {
         a_across = mix(a_across, a_along, sky_wr_iso * (1.0 - sky_streak_pud)); // (`--wet-relief`) a walk's film is isotropic
+    }
+    if (iv_fl_hi) {
+        // Honed station granite & marble vertical anisotropic glossy lobe streaking: keeps crisp
+        // horizontal separation between vivid posters/piers/glass while casting soft vertical slides.
+        a_along = max(rough * rough * 1.30, 0.032);
+        a_across = clamp(rough * rough * 0.80, 0.014, 0.082);
     }
     let cw = select(1.0, max(dot(n, v), 0.02), ground);
     // pixels a radian at the frame's centre
@@ -2705,7 +2741,7 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
     let ang = SKY_SR_CONE.x * vec2<f32>(a_across * cw, a_along) * ppr;
     let ang_r = SKY_SR_CONE.x * SKY_W2_RING_LOBE.y * vec2<f32>(cw, 1.0) * ppr;
     let ring = sky_w2_ring * sky_streak_pud;
-    let fade = 1.0 - smoothstep(SKY_CINE_SSR_ROUGH.x, SKY_CINE_SSR_ROUGH.y, rough);
+    let fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, iv_fl_hi), sr_rough_max, rough);
     let range = length(world - skyu.eye.xyz);
     let h = sky_sr_trace(world, r, j);
     var hit_w = 0.0;
@@ -2715,11 +2751,12 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
         contact = h.z / (range + h.z);
         hit_w = sky_sr_edge(h.xy, 0.05) * h.w;
     }
-    // the open sky along the ray's own direction (the point at infinity)
+    // the open sky along the ray's own direction (the point at infinity); skipped inside
+    // sky-sealed interior volumes so SSR misses fall back cleanly to local parallax probes.
     var q_sky = vec2<f32>(0.0);
     var sky_w = 0.0;
     var gain = 1.0;
-    if (hit_w < 1.0) {
+    if (hit_w < 1.0 && !iv_int_ssr) {
         let clip = look.ao_vp * vec4<f32>(r, 0.0);
         if (clip.w > 1e-4) {
             let escaped = h.z < 0.0;
@@ -2812,7 +2849,16 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
             sky_c = c * gain;
         }
     }
-    let c = (hit_c * hit_w + sky_c * sky_w * (1.0 - hit_w)) / w;
+    var c = (hit_c * hit_w + sky_c * sky_w * (1.0 - hit_w)) / w;
+    if (iv_fl_hi) {
+        // Keep vivid posters & marble reflections 1:1 linear while gently rolling off >2.2x
+        // overhead louver glare so SSR complements analytic tube specular without double-burn.
+        let knee = 2.2 / max(look.key.w, 0.1);
+        let cl = lk_luma(c);
+        if (cl > knee) {
+            c = c * ((knee + 0.55 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
+        }
+    }
 // sf:UNIFIED_REFLECT-
     return vec4<f32>(c, w * fade);
 // sf:end
