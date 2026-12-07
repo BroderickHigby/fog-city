@@ -938,6 +938,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // canonical group 2: indirect light & bounce (`--screen-gi` / `--no-screen-gi`, expanded after tier.apply)
             "--screen-gi" | "--no-screen-gi" => screen_gi = Some(s == "--screen-gi"),
             "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach",
+            // (`--canopy-light`, eo-render canopy.rs) the trees' crowns over the ground; off by default everywhere
+            "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             // weather (a preset or the shared schedule) and the stage switches.
             "--weather" => {
                 let v = val()?;
@@ -1167,6 +1169,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
+            | "--white-posts" | "--no-white-posts" | "--matte-lane-paint" | "--no-matte-lane-paint"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             // (`--market-brick`; on in the play look) Market Street's surveyed brick footways, read at startup
             | "--market-brick" | "--no-market-brick" => {}
@@ -1203,6 +1206,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // near cars' lacquer, glass and bare metal (eo-render agents_rt.wgsl; needs the traced scene,
             // `--glass-rt` or another RT switch, and the cars' own pipelines, `--car-finish`)
             "--car-rt" | "--no-car-rt" => eo_render::agents::set_car_rt(s == "--car-rt"),
+            // (`--car-rt-maps`; off by default, in every tier and the play look; with `--car-rt`)
+            // the near cars' paint from each car's own traced environment map (eo-render
+            // agents_car_rt.rs, agents_rt_maps.wgsl) instead of `--car-rt`'s mirror ray per pixel
+            "--car-rt-maps" | "--no-car-rt-maps" => eo_render::agents::set_car_rt_maps(s == "--car-rt-maps"),
             // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
@@ -1448,10 +1455,12 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --glass-rt           True 3D hardware RT reflections on building glass (opaque + blended; activates --rt-reflect + glass optics)\n\
     --rt-shadows         Primary hardware RT sun shadows (full-scene contact shadows & soft penumbrae; off in all presets)\n\
     --car-rt             Ray-traced reflections on near cars' paint lacquer, glass & chrome (with an RT switch and --car-finish; off in all presets)\n\
+    --car-rt-maps        With --car-rt: the near cars' paint reflects each car's own traced environment map (off in all presets and the play look)\n\
     --rt-contact         With a traced scene (--rt-shadows): traced near-field occlusion + contact-true RT sun shadows (off in all presets)\n\
     --rt-local-lights    Evaluate real per-frame lt_frame local lights inside RtScene at night (on when RT is active; --no-rt-local-lights restores legacy grid)\n\
     --hybrid-rooms       Hybrid 3D interiors: Tier A instanced 3D rooms (<56 m) + Tier B dual-BC7 parallax interiors (off in all presets)\n\
     --window-glass       Windows: coherent pane reflections, aged glass, tenant-run office floors, varied night window light (off in all presets)\n\
+    --traced-windows     With --glass-rt: a window the traced glass reflection meets shows its own reflection over its room (off in all presets and the play look)\n\
     --far-facades        HLOD far building facades (Metal shader compiler caution with High/Hyper)\n\
     --tree-crowns        Distant tree crown hulls past 70 m\n\
     --car-lamps          Dynamic vehicle lamp lights (Metal shader compiler caution with --tunnels)\n\
@@ -1478,6 +1487,8 @@ Display, world, capture, streaming & hardware:\n\
             "--play-look" => {}
             // (`--window-glass`; off by default, in no tier, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
+            // (`--traced-windows`; off by default, in no tier, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
+            "--traced-windows" | "--no-traced-windows" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
@@ -1509,8 +1520,8 @@ Display, world, capture, streaming & hardware:\n\
         play::play_look_defaults(raw, &mut a, &mut g);
         a.play_globals = Some(g);
     }
-    // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
-    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows);
+    // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
+    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.lighting.path_trace || a.look.glass_rt || a.look.rt_shadows);
     // (`--shade-fix`, off by default) before any pipeline or the traced prop library is made.
     eo_render::shade_fix::set_from_args(raw);
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
@@ -1771,6 +1782,20 @@ pub fn bikeways() -> bool {
 /// `bikeway::srgb_bytes`); `--no-bike-lane-green` draws it as before.
 pub fn bike_lane_green() -> bool {
     last_switch("bike-lane-green").unwrap_or(false)
+}
+
+/// `--white-posts` (opt-in in every mode, not in the play look): a bike lane's
+/// tubular markers keep their white paint, none of the road paint's wear
+/// (eo-render `weathering::white_posts`); `--no-white-posts` as before.
+pub fn white_posts() -> bool {
+    last_switch("white-posts").unwrap_or(false)
+}
+
+/// `--matte-lane-paint` (opt-in in every mode, not in the play look): a wide
+/// coloured surfacing (a green bike lane) as rough as the road (eo-render
+/// `weathering::matte_lane_paint`); `--no-matte-lane-paint` as before.
+pub fn matte_lane_paint() -> bool {
+    last_switch("matte-lane-paint").unwrap_or(false)
 }
 
 /// `--market-brick`: Market Street's footways between The Embarcadero and Octavia
@@ -3325,6 +3350,8 @@ fn main() -> Result<()> {
     eo_street::options::set_tapers(street_tapers());
     eo_street::options::set_bikeways(bikeways());
     eo_street::options::set_bike_lane_green(bike_lane_green());
+    eo_render::weathering::set_white_posts(white_posts());
+    eo_render::weathering::set_matte_lane_paint(matte_lane_paint());
     eo_street::options::set_survey_parking(group_switch("survey-parking", "street-survey").unwrap_or(false));
     eo_street::options::set_midblock(group_switch("midblock-crossings", "street-survey").unwrap_or(false));
     eo_street::options::set_lot_surface(last_switch("lot-surface").unwrap_or(false));
@@ -3451,6 +3478,21 @@ mod tests {
         let _ = ENV_FISH_FLIGHT;
     }
 
+    /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`, read by that crate)
+    /// parses here and with `--connect` (`--play`: play.rs), and is not part of the play look
+    /// or `--window-glass`.
+    #[test]
+    fn the_traced_windows_switch_parses_in_every_mode() {
+        for form in ["--traced-windows", "--no-traced-windows"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
+            assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+        let line = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--play-look", "--glass-rt", "--window-glass"])), "not in the play look");
+        assert!(eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--traced-windows"])));
+    }
+
     /// `--no-city-classes` (eo-render `CityClasses`, read by that crate) parses.
     #[test]
     fn the_city_classes_switch_parses() {
@@ -3557,7 +3599,7 @@ mod tests {
             "aaa-buildings", "street-pbr", "street-survey", "signals", "beaver-house",
             "foliage-light", "street-trees", "yard-detail", "water-detail", "underwater-habitats",
             "landmark-access", "crowd", "car-finish", "cine-camera",
-            "rt-gi", "rt-reflect", "far-facades", "tree-crowns", "car-lamps", "car-wet",
+            "rt-gi", "rt-reflect", "path-trace", "far-facades", "tree-crowns", "car-lamps", "car-wet",
         ];
         for g in CANONICAL_GROUPS {
             let on = format!("--{g}");

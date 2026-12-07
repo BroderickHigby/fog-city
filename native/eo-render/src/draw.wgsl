@@ -775,22 +775,33 @@ fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy
             let gp = wx_kerb_grad();
             let gg = dot(gp, gp);
             let area = WX_AREA_PAINT && paint_kind == 7u && gg > 0.0 && gg < 1.0 / (WX_AREA_MIN_W * WX_AREA_MIN_W);
-            if (!area) {
+            // (`--white-posts`, weathering.rs `white_posts`) paint on an upright face is a
+            // tubular marker's side: a white post, none of the road paint's wear
+            let post = WX_WHITE_POSTS && abs(in.normal.y) < 0.5;
+            if (!area && !post) {
                 cc0_paint_wear(&s, in.world, in.rel, in.aux.y * 6.35, cc0_drx, cc0_dry, scan_bare);
             }
-            if (wx_level() != 0u && paint_kind == 7u) {
+            if (wx_level() != 0u && paint_kind == 7u && !post) {
                 if (area) {
                     wx_area_paint(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
                 } else {
                     wx_paint(&s, in.world, dpx, dpy);
                 }
             }
-            if (SF_STREET_PBR && paint_kind == 7u) {
+            if (SF_STREET_PBR && paint_kind == 7u && !post) {
                 sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy);
+            }
+            // (`--matte-lane-paint`, weathering.rs `matte_lane_paint`) a wide coloured
+            // surfacing is an anti-skid resin with its aggregate: the road's roughness and reflection
+            if (WX_MATTE_LANE_PAINT && area) {
+                s.rough = max(s.rough, ST_ASPHALT_ROUGHNESS);
+                s.env = ENV_ASPHALT;
+            }
+            if (SF_STREET_PBR && paint_kind == 7u) {
                 sp_paint_wet(&s);
             }
 // sf:STREETSCAPE_LOOK+
-            if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
+            if (SF_STREETSCAPE_LOOK && paint_kind == 7u && !post) {
                 ssl_paint(&s, in, in.aux.y * 6.35, dpx, dpy);
             }
 // sf:end

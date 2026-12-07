@@ -111,6 +111,8 @@ pub struct PlayGlobals {
     street_tapers: Option<bool>,
     bikeways: Option<bool>,
     bike_lane_green: Option<bool>,
+    white_posts: Option<bool>,
+    matte_lane_paint: Option<bool>,
     survey_parking: Option<bool>,
     midblock_crossings: Option<bool>,
     streetscape: Option<bool>,
@@ -173,6 +175,8 @@ impl PlayGlobals {
         if let Some(v) = self.street_tapers { eo_street::options::set_tapers(v); }
         if let Some(v) = self.bikeways { eo_street::options::set_bikeways(v); }
         if let Some(v) = self.bike_lane_green { eo_street::options::set_bike_lane_green(v); }
+        if let Some(v) = self.white_posts { eo_render::weathering::set_white_posts(v); }
+        if let Some(v) = self.matte_lane_paint { eo_render::weathering::set_matte_lane_paint(v); }
         if let Some(v) = self.survey_parking { eo_street::options::set_survey_parking(v); }
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
@@ -240,7 +244,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         }
         crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
-        eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.glass_rt || args.look.rt_shadows);
+        eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.lighting.path_trace || args.look.glass_rt || args.look.rt_shadows);
         eo_render::shade_fix::set_from_args(&raw); // (`--shade-fix`) before any pipeline or the traced library
         eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
         eo_render::light_balance::set_enabled(eo_render::light_balance::in_args(&raw)); // (`--light-balance`)
@@ -805,6 +809,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--soft-shadows" | "--no-soft-shadows" => a.look.soft_shadows = s == "--soft-shadows",
             "--screen-gi" | "--no-screen-gi" => screen_gi = Some(s == "--screen-gi"),
             "--sun-bounce-reach" | "--no-sun-bounce-reach" => a.look.sun_bounce_reach = s == "--sun-bounce-reach",
+            // (`--canopy-light`, eo-render canopy.rs) the trees' crowns over the ground; off by default everywhere
+            "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             "--no-vol-sky-state" | "--no-measured-aerosol" | "--no-wb-high-sun" => {} // eo-look daylight crate switches
             "--wet-surfaces" | "--no-wet-surfaces" => wet_surfaces = Some(s == "--wet-surfaces"),
             "--car-finish" | "--no-car-finish" => {
@@ -939,6 +945,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--street-tapers" | "--no-street-tapers" => g.street_tapers = Some(s == "--street-tapers"),
             "--bikeways" | "--no-bikeways" => g.bikeways = Some(s == "--bikeways"),
             "--bike-lane-green" | "--no-bike-lane-green" => g.bike_lane_green = Some(s == "--bike-lane-green"),
+            "--white-posts" | "--no-white-posts" => g.white_posts = Some(s == "--white-posts"),
+            "--matte-lane-paint" | "--no-matte-lane-paint" => g.matte_lane_paint = Some(s == "--matte-lane-paint"),
             "--survey-parking" | "--no-survey-parking" => g.survey_parking = Some(s == "--survey-parking"),
             "--midblock-crossings" | "--no-midblock-crossings" => g.midblock_crossings = Some(s == "--midblock-crossings"),
             "--market-brick" | "--no-market-brick" => g.market_brick = Some(s == "--market-brick"),
@@ -989,6 +997,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-people-motion" => g.people_motion = Some(false),
             // (`--car-rt`; off in the play look too) traced reflections on the near cars (main.rs)
             "--car-rt" | "--no-car-rt" => eo_render::agents::set_car_rt(s == "--car-rt"),
+            // (`--car-rt-maps`; off in the play look too) the near cars' traced maps (main.rs)
+            "--car-rt-maps" | "--no-car-rt-maps" => eo_render::agents::set_car_rt_maps(s == "--car-rt-maps"),
             "--people-idles" => g.people_idles = Some(true),
             "--no-people-idles" => g.people_idles = Some(false),
             "--people-gait" => g.people_gait = Some(true),
@@ -1016,6 +1026,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if eo_render::light_balance::is_switch(flag) => {}
             // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
+            // (`--traced-windows`; off by default, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
+            "--traced-windows" | "--no-traced-windows" => {}
             // Underground stations (opt-in; initialized once at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             flag if test_character.parse(flag, &mut val)? => {}
@@ -1203,6 +1215,7 @@ fn play_look_defaults_with(
     g.bikeways = Some(query("--bikeways", "--no-bikeways", Some(("--street-survey", "--no-street-survey"))));
     // the bike lane's green at the standards' colour (eo-street `bikeway::srgb_bytes`; with `--bikeways`)
     g.bike_lane_green = Some(query("--bike-lane-green", "--no-bike-lane-green", None));
+    // (`--white-posts`, `--matte-lane-paint`: opt-in, not in the play look; parse_full reads them)
     g.survey_parking = Some(query("--survey-parking", "--no-survey-parking", Some(("--street-survey", "--no-street-survey"))));
     g.midblock_crossings = Some(query("--midblock-crossings", "--no-midblock-crossings", Some(("--street-survey", "--no-street-survey"))));
     // Market Street's footways in the surveyed red brick herringbone (eo-street `special_paving`, HALS CA-164)
@@ -5453,6 +5466,39 @@ mod play_defaults_tests {
         flags.iter().map(|s| (*s).to_string()).collect()
     }
 
+    /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`) parses with `--play`.
+    #[test]
+    fn play_takes_the_traced_windows_switch() {
+        for line in [&["--play", "--traced-windows"][..], &["--play", "--traced-windows", "--no-traced-windows"], &["--play", "--bench", "--no-traced-windows"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+        }
+        assert!(!play_look_switches().iter().any(|s| s.contains("traced-windows")), "opt-in, not part of the play look");
+    }
+
+    /// `--car-rt-maps` (eo-render `agents::set_car_rt_maps`, a process-wide switch: this is
+    /// the one test that sets it) parses in main.rs, `--play` and `--connect`, the last form
+    /// winning, and is not part of the play look.
+    #[test]
+    fn the_car_rt_maps_switch_parses_in_every_mode_and_stays_opt_in() {
+        use eo_render::agents::{car_rt_maps, set_car_rt_maps};
+        set_car_rt_maps(false);
+        crate::parse_args_from(&raw(&["--play-look"])).unwrap();
+        assert!(!car_rt_maps(), "not in the play look");
+        assert!(!play_look_switches().iter().any(|s| s.contains("car-rt-maps")), "opt-in, not part of the play look");
+        parse_full(&raw(&["--play", "--car-rt-maps"])).unwrap();
+        assert!(car_rt_maps(), "--play");
+        parse_full(&raw(&["--play", "--car-rt-maps", "--no-car-rt-maps"])).unwrap();
+        assert!(!car_rt_maps(), "--play: the last form wins");
+        crate::parse_args_from(&raw(&["--car-rt-maps"])).unwrap();
+        assert!(car_rt_maps(), "main");
+        crate::parse_args_from(&raw(&["--car-rt-maps", "--no-car-rt-maps"])).unwrap();
+        assert!(!car_rt_maps(), "main: the last form wins");
+        crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--car-rt-maps"])).unwrap();
+        assert!(car_rt_maps(), "--connect");
+        crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--car-rt-maps", "--no-car-rt-maps"])).unwrap();
+        assert!(!car_rt_maps(), "--connect: the last form wins");
+    }
+
     #[test]
     fn play_takes_the_fly_mode_kill_switch() {
         for line in [&["--play", "--no-fly-mode"][..], &["--play", "--bench", "--no-fly-mode"]] {
@@ -5748,6 +5794,12 @@ mod play_defaults_tests {
         assert_eq!(g.street_tapers, Some(true));
         assert_eq!(g.bikeways, Some(true));
         assert_eq!(g.bike_lane_green, Some(true));
+        assert_eq!(g.white_posts, None, "--white-posts is opt-in, not the play look's");
+        assert_eq!(g.matte_lane_paint, None, "--matte-lane-paint is opt-in, not the play look's");
+        let (_, _, g_paint) = parse_full(&raw(&["--play", "--white-posts", "--matte-lane-paint"])).unwrap();
+        assert_eq!((g_paint.white_posts, g_paint.matte_lane_paint), (Some(true), Some(true)));
+        let (_, _, g_paint) = parse_full(&raw(&["--play", "--white-posts", "--no-white-posts", "--matte-lane-paint", "--no-matte-lane-paint"])).unwrap();
+        assert_eq!((g_paint.white_posts, g_paint.matte_lane_paint), (Some(false), Some(false)), "the last switch wins");
         assert_eq!(g.survey_parking, Some(true));
         assert_eq!(g.midblock_crossings, Some(true));
         // (set by `PlayGlobals::apply`, not by parsing: the process-wide switch stays off here)
@@ -5798,6 +5850,8 @@ mod play_defaults_tests {
             "--no-street-tapers",
             "--no-bikeways",
             "--no-bike-lane-green",
+            "--no-white-posts",
+            "--no-matte-lane-paint",
             "--no-survey-parking",
             "--no-midblock-crossings",
         ])).unwrap();
@@ -5818,6 +5872,8 @@ mod play_defaults_tests {
         assert_eq!(g.street_tapers, Some(false));
         assert_eq!(g.bikeways, Some(false));
         assert_eq!(g.bike_lane_green, Some(false));
+        assert_eq!(g.white_posts, Some(false));
+        assert_eq!(g.matte_lane_paint, Some(false));
         assert_eq!(g.survey_parking, Some(false));
         assert_eq!(g.midblock_crossings, Some(false));
         assert_eq!(g.crowd, Some(false));
@@ -5936,6 +5992,8 @@ mod play_defaults_tests {
         assert_eq!(g.street_tapers, None);
         assert_eq!(g.bikeways, None);
         assert_eq!(g.bike_lane_green, None);
+        assert_eq!(g.white_posts, None);
+        assert_eq!(g.matte_lane_paint, None);
         assert_eq!(g.survey_parking, None);
         assert_eq!(g.midblock_crossings, None);
         assert_eq!(g.crowd, None);

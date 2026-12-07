@@ -398,7 +398,7 @@ impl RtComposite {
         interior: Option<[[f32; 4]; 3]>,
         ts: lighting::Ts<'_>,
     ) {
-        self.encode_all(enc, depth, hdr, gi, refl, glass_refl, None, interior, ts);
+        self.encode_all_inner(enc, depth, hdr, gi, refl, glass_refl, None, false, interior, ts);
     }
 
     /// The composite into `hdr` of all active traced passes: diffuse GI (`--rt-gi`),
@@ -414,6 +414,41 @@ impl RtComposite {
         refl: Option<RtResult>,
         glass_refl: Option<&wgpu::TextureView>,
         shadow: Option<RtResult>,
+        interior: Option<[[f32; 4]; 3]>,
+        ts: lighting::Ts<'_>,
+    ) {
+        self.encode_all_inner(enc, depth, hdr, gi, refl, glass_refl, shadow, false, interior, ts);
+    }
+
+    /// The composite into `hdr` with `--path-trace` (optionally alongside `--rt-reflect`,
+    /// `--glass-rt`, and `--rt-shadows`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_path_trace(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        hdr: &wgpu::TextureView,
+        pt: Option<RtResult>,
+        refl: Option<RtResult>,
+        glass_refl: Option<&wgpu::TextureView>,
+        shadow: Option<RtResult>,
+        interior: Option<[[f32; 4]; 3]>,
+        ts: lighting::Ts<'_>,
+    ) {
+        self.encode_all_inner(enc, depth, hdr, pt, refl, glass_refl, shadow, true, interior, ts);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encode_all_inner(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        hdr: &wgpu::TextureView,
+        gi: Option<RtResult>,
+        refl: Option<RtResult>,
+        glass_refl: Option<&wgpu::TextureView>,
+        shadow: Option<RtResult>,
+        path_trace: bool,
         interior: Option<[[f32; 4]; 3]>,
         ts: lighting::Ts<'_>,
     ) {
@@ -479,11 +514,12 @@ impl RtComposite {
             shadow_bound.as_ref().map(|r| r.debug).unwrap_or(0),
         );
         let glass_on = if glass_bound.is_some() { 1.0 } else { 0.0 };
+        let gi_mode = if gi.is_some() { if path_trace { 2.0 } else { 1.0 } } else { 0.0 };
         let v = RtCompositeView {
             gi: gi.as_ref().map(|r| [r.keep, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             refl: refl.as_ref().map(|r| [glass_on, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             size: [half.0, half.1, size.0 as f32, size.1 as f32],
-            misc: [gi.is_some() as u32 as f32, refl.is_some() as u32 as f32, debug.0 as f32, debug.1 as f32],
+            misc: [gi_mode, refl.is_some() as u32 as f32, debug.0 as f32, debug.1 as f32],
             shadow: shadow_bound.as_ref().map(|r| [1.0, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             shadow_dbg: [debug.2 as f32, shadow_bound.as_ref().map(|r| if r.keep > 0.0 { r.keep } else { 380.0 }).unwrap_or(380.0), 0.0, 0.0],
             int_origin_extent: interior.map_or([0.0; 4], |b| b[0]),
@@ -565,6 +601,35 @@ mod tests {
         let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
         // (without `--interior-pbr` compiled in: the view up to the enclosure's rows, the bytes written)
         assert_eq!(span as usize, std::mem::offset_of!(RtCompositeView, int_origin_extent));
+    }
+
+    /// (`--path-trace`) The path tracer's composite (`// sf:PATH_TRACE`) is compiled in only with
+    /// its switch: without it the composite is the one-bounce GI's; with it (alone or beside
+    /// `--rt-gi`) the composite and the city's G-buffer validate.
+    #[test]
+    fn path_trace_composite_only_with_its_switch() {
+        let validate = |label: &str, src: &str| {
+            let m = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        };
+        for f in [crate::look::ShaderFeatures::NONE, crate::look::ShaderFeatures::ALL] {
+            assert!(!f.path_trace, "no preset compiles the path tracer in");
+            let off = crate::look::with_shader_features(crate::look::ShaderFeatures { rt_gi: true, ..f }, shader_source);
+            assert!(!off.contains("rc_upsample_pt") && !off.contains("misc.x > 1.5"), "off: no trace of the path tracer");
+            validate("composite (off)", &off);
+            for rt_gi in [false, true] {
+                crate::look::with_shader_features(crate::look::ShaderFeatures { path_trace: true, rt_gi, ..f }, || {
+                    let on = shader_source();
+                    assert!(on.contains("fn rc_upsample_pt") && on.contains("misc.x > 1.5"), "on: the path tracer's composite");
+                    validate("composite (on)", &on);
+                    let city = crate::look::city_shader_source();
+                    assert!(city.contains("fn fs_rtg") && city.contains("rtg_a = vec4"), "on: the city writes the G-buffer the path tracer reads");
+                    validate("city (on)", &city);
+                });
+            }
+        }
     }
 
     /// Every lit pipeline's shader as composed with the options off is, after

@@ -176,6 +176,27 @@ pub struct RtReflect {
 }
 
 /// The pass's shader source (compiled with ray queries).
+/// `--traced-windows` (`--no-traced-windows`; off by default, in every tier and the play
+/// look): in the traced glass reflection (`rr_trace_glass`, with `--glass-rt`) a window
+/// across the street is its own reflection of the street over its room, by day and by
+/// night, not dark glass under the open sky's gradient, and a recessed shop front sees past
+/// its own building's outer plane to the street (rt_reflect.wgsl `wg_window_hit`,
+/// `WG_SHELL_M`). Compiled in only with the switch (`ShaderFeatures::traced_windows`,
+/// `// sf:TRACED_WINDOWS`): off, the pass's shader text is as before. Read once from the
+/// command line; the last of the two wins.
+pub fn traced_windows_from_args() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        traced_windows_in(&args)
+    })
+}
+
+/// Whether `--traced-windows` is the last of it and `--no-traced-windows` in `args` (neither: off).
+pub fn traced_windows_in(args: &[String]) -> bool {
+    args.iter().rev().find(|a| *a == "--traced-windows" || *a == "--no-traced-windows").is_some_and(|a| a == "--traced-windows")
+}
+
 pub fn shader_source() -> String {
     crate::rt_scene::module_source(include_str!("rt_reflect.wgsl"))
 }
@@ -515,6 +536,49 @@ mod tests {
                     .unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
                 let has_entry = m.entry_points.iter().any(|ep| ep.name == "rr_trace_glass");
                 assert!(has_entry, "naga module missing rr_trace_glass entry point");
+            }
+        }
+    }
+
+    /// (`--traced-windows`) off unless its switch is the last of the two; not part of `--window-glass`.
+    #[test]
+    fn traced_windows_is_off_unless_its_switch_is_last() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!traced_windows_in(&a(&[])), "off by default");
+        assert!(!traced_windows_in(&a(&["--play-look", "--glass-rt", "--window-glass"])), "not in the play look or the window glass");
+        assert!(traced_windows_in(&a(&["--shots", "v.json", "--play-look", "--traced-windows"])));
+        assert!(!traced_windows_in(&a(&["--traced-windows", "--no-traced-windows"])));
+        assert!(traced_windows_in(&a(&["--no-traced-windows", "--traced-windows", "--bench"])));
+        assert!(!traced_windows_in(&a(&["--traced-windowss"])), "exact names only");
+    }
+
+    /// (`--traced-windows`) the glass trace's window hits (`wg_window_hit`) validate with each
+    /// variant of the hit's light, and none of the switch's code is in the pass without it, the
+    /// window glass on or off.
+    #[test]
+    fn traced_windows_hits_validate_and_are_absent_when_off() {
+        for rt_refine in [false, true] {
+            for interior_pbr in [false, true] {
+                let base = crate::look::ShaderFeatures {
+                    rt_reflect: true,
+                    rt_refine,
+                    supermarket: interior_pbr,
+                    interior_pbr,
+                    unified_reflect: true,
+                    glass_rt: true,
+                    ..crate::look::ShaderFeatures::NONE
+                };
+                let on = crate::look::with_shader_features(crate::look::ShaderFeatures { traced_windows: true, ..base }, shader_source);
+                assert!(on.contains("fn wg_window_hit(") && on.contains("wg_window_hit(hit, o, l, rad, gd.a)"), "compiled in with the switch");
+                assert!(!on.contains("// sf:"), "no marker is left");
+                let m = wgpu::naga::front::wgsl::parse_str(&on).unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {}", e.emit_to_string(&on)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("window glass rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
+                let off = crate::look::with_shader_features(base, shader_source);
+                assert!(!off.contains("wg_window_hit") && !off.contains("WG_HIT_NEAR"), "off: none of the switch's code");
+                let glass = crate::look::with_shader_features(crate::look::ShaderFeatures { window_glass: true, ..base }, shader_source);
+                assert!(!glass.contains("wg_window_hit") && !glass.contains("WG_SHELL_M"), "--window-glass alone: none of the switch's code");
             }
         }
     }

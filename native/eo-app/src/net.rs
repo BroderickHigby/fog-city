@@ -381,8 +381,13 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned day and golden hours (render-only, opt-in)
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            // the trees' crowns over the ground (render-only, opt-in; eo-render canopy.rs)
+            "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
+            "--traced-windows" | "--no-traced-windows" => {} // read by eo-render `rt_reflect::traced_windows_from_args`
+            // (`--car-rt-maps`, render-only) the near cars' traced maps (eo-render `agents::set_car_rt_maps`)
+            "--car-rt-maps" | "--no-car-rt-maps" => eo_render::agents::set_car_rt_maps(s == "--car-rt-maps"),
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
             "--cache" => a.cache_dir = Some(val()?.into()),
@@ -439,6 +444,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--street-survey" | "--no-street-survey"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
+            | "--white-posts" | "--no-white-posts" | "--matte-lane-paint" | "--no-matte-lane-paint"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             // (render-only: colour and footway shading, no vertex moves; set at startup by main)
             | "--market-brick" | "--no-market-brick"
@@ -2928,5 +2934,18 @@ mod tests {
         assert!(on(&[]));
         assert!(!on(&["--no-stable-car-shadows"]));
         assert!(on(&["--no-stable-car-shadows", "--stable-car-shadows"]));
+    }
+
+    /// Online launches take the path tracer's switch (quality::Switches): off by default,
+    /// `--path-trace` asks for it, a later `--no-path-trace` turns it off again.
+    #[test]
+    fn path_trace_switch_online() {
+        let on = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.look.lighting.path_trace
+        };
+        assert!(!on(&[]));
+        assert!(on(&["--path-trace"]));
+        assert!(!on(&["--path-trace", "--no-path-trace"]));
     }
 }

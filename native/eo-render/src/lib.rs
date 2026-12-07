@@ -84,8 +84,10 @@ pub mod window_optics; // the playable house's traced window optics (`--house-wi
 pub mod rooms;
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
+pub mod canopy; // (`--light-balance`) the trees' crowns over the ground, for the occlusion pass
 pub mod rt_composite; // the ray-traced passes' G-buffer and deferred composite (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_gi; // ray-traced one-bounce diffuse light (`--rt-gi`)
+pub mod rt_path_trace; // opt-in multi-bounce path tracer (`--path-trace`)
 pub mod rt_reflect; // ray-traced reflections (`--rt-reflect`)
 pub mod rt_scene; // the traced scene every ray-traced pass shares (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_shadow; // primary hardware ray-traced sun shadows (`--rt-shadows`)
@@ -878,6 +880,8 @@ pub struct Renderer {
     rt_shadow: Option<rt_shadow::RtShadow>,
     /// (`--rt-contact`) the traced near-field occlusion folded into the occlusion target.
     rt_contact: Option<rt_contact::RtContact>,
+    /// (`--path-trace`) the multi-bounce path tracer, in `rt_gi`'s place when on.
+    rt_path_trace: Option<rt_path_trace::RtPathTrace>,
     /// grade-separated roads, attached once built (`attach_structures`).
     pub structures: std::sync::OnceLock<structures::StructuresGpu>,
     /// (no multi-draw-indirect-count) the CPU copy of the object table and the
@@ -1271,7 +1275,7 @@ impl Renderer {
         // single-sample target without the debug ids (the city's opaque pass writes their G-buffer).
         let rt_refl_on = rt_features.rt_reflect || rt_features.glass_rt;
         let rt_shad_on = rt_features.rt_shadows;
-        let rt_live = (rt_features.rt_gi || rt_refl_on || rt_shad_on) && ctx.ray_query && n == 1 && !init.debug_ids;
+        let rt_live = (rt_features.rt_gi || rt_refl_on || rt_shad_on || rt_features.path_trace) && ctx.ray_query && n == 1 && !init.debug_ids;
         let blas_input = if rt_live { wgpu::BufferUsages::BLAS_INPUT } else { wgpu::BufferUsages::empty() };
         let vertex_buf = buffer("vertices", vb_bytes, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE | blas_input);
         ctx.queue.write_buffer(&vertex_buf, 0, bytemuck::cast_slice(init.vertices));
@@ -1617,9 +1621,9 @@ impl Renderer {
                 write_mask: if blend { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL },
             };
             let targets_ids = [Some(color.clone()), Some(ids)];
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
+            // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
             let targets_rt: Vec<_> = std::iter::once(Some(color.clone()))
-                .chain(rt_composite::gbuffer_layout(rt_features.rt_gi, rt_refl_on, rt_shad_on).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
+                .chain(rt_composite::gbuffer_layout(rt_features.rt_gi || rt_features.path_trace, rt_refl_on || rt_features.path_trace, rt_shad_on).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
                 .collect();
             let targets = [Some(color)];
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1906,8 +1910,8 @@ impl Renderer {
             perf_log::log_shader("draw-blend-rt", &blend_rt_src, rt_t0.elapsed().as_secs_f64() * 1e3);
             pipe
         });
-        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new_with_interiors(d, &ctx.queue, look_gpu.look_buffer(), Some(look_gpu.interior_volumes_buffer()), rt_features.rt_gi, rt_refl_on, rt_shad_on));
-        let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi).map(|s| {
+        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new_with_interiors(d, &ctx.queue, look_gpu.look_buffer(), Some(look_gpu.interior_volumes_buffer()), rt_features.rt_gi || rt_features.path_trace, rt_refl_on || rt_features.path_trace, rt_shad_on));
+        let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi && !rt_features.path_trace).map(|s| {
             let r = rt_gi::RtGi::new(d, &ctx.queue, s);
             eprintln!("rt-gi: on ({:?})", r.config);
             r
@@ -1923,6 +1927,11 @@ impl Renderer {
         let rt_shadow = rt_scene.as_ref().filter(|_| rt_shad_on).map(|s| {
             let r = rt_shadow::RtShadow::new(d, &ctx.queue, s);
             eprintln!("rt-shadow: on ({:?})", r.config);
+            r
+        });
+        let rt_path_trace = rt_scene.as_ref().filter(|_| rt_features.path_trace).map(|s| {
+            let r = rt_path_trace::RtPathTrace::new(d, &ctx.queue, s);
+            eprintln!("path-trace: on ({:?})", r.config);
             r
         });
         let rt_contact = rt_scene.as_ref().filter(|_| rt_features.rt_contact).map(|s| {
@@ -2070,6 +2079,7 @@ impl Renderer {
             rt_reflect,
             rt_shadow,
             rt_contact,
+            rt_path_trace,
             ranges: (!ctx.compaction() && n == 1 && pace::draw_ranges_on()).then(|| std::sync::Mutex::new(draw_ranges::DrawRanges::new(&objects, hlod::HlodOptions::from_env().on))),
             frame_ranges: std::sync::Mutex::new(None),
             last_frustum: std::sync::Mutex::new(None),
@@ -2165,6 +2175,11 @@ impl Renderer {
     /// (`--rt-shadows`) The primary hardware RT sun shadows pass, when it runs.
     pub fn rt_shadow(&self) -> Option<&rt_shadow::RtShadow> {
         self.rt_shadow.as_ref()
+    }
+
+    /// (`--path-trace`) The opt-in multi-bounce path tracer, if active.
+    pub fn rt_path_trace(&self) -> Option<&rt_path_trace::RtPathTrace> {
+        self.rt_path_trace.as_ref()
     }
 
     /// (`--rt-contact`) The traced near-field occlusion pass, when it runs.
@@ -3762,6 +3777,9 @@ impl Renderer {
         let use_blend_rt = rt.is_some() && self.blend_rt_pipeline.is_some();
         // (`--car-rt`) the traced scene's group for the cars' traced pipelines, when it was built for this view.
         let car_rt_bg = rt.as_ref().map(|(s, _, _)| s.bind_group());
+        if let (Some(a), Some(bg)) = (self.agents.get(), car_rt_bg) {
+            a.encode_car_rt_maps(enc, bg); // (`--car-rt-maps`) the near cars' traced maps; nothing without it
+        }
         let active_blend = if use_blend_rt { self.blend_rt_pipeline.as_ref().unwrap() } else { &self.blend_pipeline };
         // the bridges' wire members over the resolved frame (single-sample depth only), not in the glass pass.
         let wire_overlay = !ug.no_sky_portal && !self.debug_ids && depth.texture().sample_count() == 1 && self.landmarks.get().is_some_and(|l| l.overlay());
@@ -4076,10 +4094,20 @@ impl Renderer {
             }
         }
         if let Some((scene, comp, _)) = &rt {
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`) trace against the scene updated before the
+            // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`) trace against the scene updated before the
             // opaque city pass, composite onto the opaque city, then draw the rest over it.
             let gb = |slot| comp.view(slot);
+            // (`--path-trace`) the multi-bounce path tracer takes the one-bounce GI's place, its timer slot
+            // and its composite term (`rt_gi` is not made with it); without it, the frame as before.
+            let pt = self.rt_path_trace.as_ref().map(|p| match (gb(rt_composite::GSlot::N), gb(rt_composite::GSlot::B), gb(rt_composite::GSlot::C), gb(rt_composite::GSlot::D)) {
+                (Some(n), Some(b), Some(c), Some(d)) => p.encode(enc, scene, &self.look, active_depth, &n, &b, &c, &d, lts),
+                _ => {
+                    lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-pt (no gbuf)");
+                    None
+                }
+            });
             let gi = match (&self.rt_gi, gb(rt_composite::GSlot::N)) {
+                _ if pt.is_some() => None,
                 (Some(g), Some(n)) => g.encode(enc, scene, &self.look, active_depth, &n, lts),
                 _ => {
                     lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");
@@ -4104,7 +4132,13 @@ impl Renderer {
             let refl_in = self.rt_reflect.as_ref().zip(refl.as_ref()).map(|(p, (r, z))| p.composite_input(r, z));
             let shad_in = self.rt_shadow.as_ref().zip(shad.as_ref()).map(|(sh, (r, z))| sh.composite_input(r, z));
             let glass_view = self.rt_reflect.as_ref().and_then(|r| r.glass_view());
-            comp.encode_all(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts);
+            match (&self.rt_path_trace, pt) {
+                (Some(p), Some(pt)) => {
+                    let pt_in = pt.as_ref().map(|(r, z)| p.composite_input(r, z));
+                    comp.encode_path_trace(enc, active_depth, &hdr, pt_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts);
+                }
+                _ => comp.encode_all(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts),
+            }
             city_pass(enc, true, true, CityPart::Rest, lts.map(|(q, b)| (q, b + lighting::Q_CITY_REST)));
         } else {
             lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");
