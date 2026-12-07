@@ -2576,6 +2576,9 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         "SHADE_FIX" => crate::shade_fix::enabled(),
         // (`--turf-sward`) the lawn sward's material, with the turf (`--no-turf` drops it as it drops the blades)
         "TURF_SWARD" => f.turf_sward && f.nature & NATURE_TURF != 0,
+        // (`--lawn-mix`, `--lawn-kinds`) Stage 4-5 warm SF lawn palette/mix and blade botanical kinds
+        "LAWN_MIX" => crate::lawn_blades::sward::lawn_mix_enabled() && f.nature & NATURE_TURF != 0,
+        "LAWN_KINDS" => crate::lawn_blades::sward::lawn_kinds_enabled() && f.nature & NATURE_TURF != 0,
         // (`--natural-ground`) the terrain's hook: the city's pipelines and the far layer only (the
         // props', agents' and hlod pipelines never draw the terrain: their shaders as before)
         "NATURAL_GROUND" => f.natural_ground && weather_fx_floor,

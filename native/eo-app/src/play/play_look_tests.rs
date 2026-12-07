@@ -238,20 +238,37 @@ fn play_look_turns_the_arbor_switches_on() {
     assert_eq!(digest(&back), digest(&m));
 }
 
-/// The sky track's switches (`--fair-cumulus`, `--haze-medium`, `--sky-ground-light`, `--deck-sun`):
-/// on in the play look, each `--no-` turns its own feature off and nothing else, and off
-/// outside the play look unless asked.
+/// The sky track's switches (`--fair-cumulus`, `--haze-medium`, `--sky-ground-light`, `--deck-sun`,
+/// `--ground-light`, `--cloud-fringe`): on in the play look, each `--no-` turns its own feature
+/// off and nothing else, and off outside the play look unless asked.
 #[test]
 fn play_look_draws_the_sky_tracks_features() {
     let (on, _) = play(&[]);
-    assert!(on.look.sky.fair_cumulus && on.look.sky.haze_medium && on.look.sky.sky_ground_light && on.look.sky.deck_sun, "the play look draws them");
+    assert!(
+        on.look.sky.fair_cumulus
+            && on.look.sky.haze_medium
+            && on.look.sky.sky_ground_light
+            && on.look.sky.deck_sun
+            && on.look.sky.ground_light
+            && on.look.sky.cloud_fringe,
+        "the play look draws them"
+    );
     let m = main_parse(&["--play-look"]);
-    assert!(m.look.sky.fair_cumulus && m.look.sky.haze_medium && m.look.sky.sky_ground_light && m.look.sky.deck_sun);
+    assert!(
+        m.look.sky.fair_cumulus
+            && m.look.sky.haze_medium
+            && m.look.sky.sky_ground_light
+            && m.look.sky.deck_sun
+            && m.look.sky.ground_light
+            && m.look.sky.cloud_fringe
+    );
     for (flag, get) in [
         ("--no-fair-cumulus", (|a: &Args| a.look.sky.fair_cumulus) as fn(&Args) -> bool),
         ("--no-haze-medium", |a: &Args| a.look.sky.haze_medium),
         ("--no-sky-ground-light", |a: &Args| a.look.sky.sky_ground_light),
         ("--no-deck-sun", |a: &Args| a.look.sky.deck_sun),
+        ("--no-ground-light", |a: &Args| a.look.sky.ground_light),
+        ("--no-cloud-fringe", |a: &Args| a.look.sky.cloud_fringe),
     ] {
         let off = main_parse(&["--play-look", flag]);
         assert!(!get(&off), "{flag}");
@@ -263,12 +280,52 @@ fn play_look_draws_the_sky_tracks_features() {
         back.sky.haze_medium = true;
         back.sky.sky_ground_light = true;
         back.sky.deck_sun = true;
+        back.sky.ground_light = true;
+        back.sky.cloud_fringe = true;
         assert_eq!(format!("{back:?}"), format!("{:?}", m.look), "{flag} changes only its feature");
     }
     let plain = main_parse(&["--shots", "cards.json", "--out", "caps"]);
-    assert!(!plain.look.sky.fair_cumulus && !plain.look.sky.haze_medium && !plain.look.sky.sky_ground_light && !plain.look.sky.deck_sun, "off without the play look");
-    let asked = main_parse(&["--shots", "cards.json", "--out", "caps", "--fair-cumulus", "--haze-medium", "--sky-ground-light", "--deck-sun"]);
-    assert!(asked.look.sky.fair_cumulus && asked.look.sky.haze_medium && asked.look.sky.sky_ground_light && asked.look.sky.deck_sun, "asked for without the play look");
+    assert!(
+        !plain.look.sky.fair_cumulus
+            && !plain.look.sky.haze_medium
+            && !plain.look.sky.sky_ground_light
+            && !plain.look.sky.deck_sun
+            && !plain.look.sky.ground_light
+            && !plain.look.sky.cloud_fringe,
+        "off without the play look"
+    );
+    let asked = main_parse(&[
+        "--shots",
+        "cards.json",
+        "--out",
+        "caps",
+        "--fair-cumulus",
+        "--haze-medium",
+        "--sky-ground-light",
+        "--deck-sun",
+        "--ground-light",
+        "--cloud-fringe",
+    ]);
+    assert!(
+        asked.look.sky.fair_cumulus
+            && asked.look.sky.haze_medium
+            && asked.look.sky.sky_ground_light
+            && asked.look.sky.deck_sun
+            && asked.look.sky.ground_light
+            && asked.look.sky.cloud_fringe,
+        "asked for without the play look"
+    );
+    // Stage 4-5 lawn switches: on in play look, each `--no-` disables its own, off on plain medium
+    let (_, g_on) = play(&[]);
+    assert_eq!(g_on.lawn_mix, Some(true));
+    assert_eq!(g_on.lawn_kinds, Some(true));
+    let (_, g_no_mix) = play(&["--no-lawn-mix"]);
+    assert_eq!(g_no_mix.lawn_mix, Some(false));
+    assert_eq!(g_no_mix.lawn_kinds, Some(true));
+    let (_, g_no_kinds) = play(&["--no-lawn-kinds"]);
+    assert_eq!(g_no_kinds.lawn_mix, Some(true));
+    assert_eq!(g_no_kinds.lawn_kinds, Some(false));
+    assert!(plain.play_globals.is_none());
 }
 
 /// The ground plants (eo-props `ground_plants`) are on in the play look, every part, as

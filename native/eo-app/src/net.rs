@@ -363,6 +363,12 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-haze-medium" => a.look.sky.haze_medium = false,
             "--deck-sun" => a.look.sky.deck_sun = true,
             "--no-deck-sun" => a.look.sky.deck_sun = false,
+            "--ground-light" => a.look.sky.ground_light = true,
+            "--no-ground-light" => a.look.sky.ground_light = false,
+            "--cloud-fringe" => a.look.sky.cloud_fringe = true,
+            "--no-cloud-fringe" => a.look.sky.cloud_fringe = false,
+            "--lawn-mix" | "--no-lawn-mix" => {}
+            "--lawn-kinds" | "--no-lawn-kinds" => {}
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,

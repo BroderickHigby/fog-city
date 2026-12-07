@@ -953,6 +953,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-haze-medium" => a.look.sky.haze_medium = false,
             "--deck-sun" => a.look.sky.deck_sun = true,
             "--no-deck-sun" => a.look.sky.deck_sun = false,
+            "--ground-light" => a.look.sky.ground_light = true,
+            "--no-ground-light" => a.look.sky.ground_light = false,
+            "--cloud-fringe" => a.look.sky.cloud_fringe = true,
+            "--no-cloud-fringe" => a.look.sky.cloud_fringe = false,
             // canonical group 3: volumetric clouds (`--volumetric-clouds` / `--no-volumetric-clouds`)
             "--volumetric-clouds" | "--no-volumetric-clouds" => {
                 let on = s == "--volumetric-clouds";
@@ -1267,6 +1271,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {} // read by its crate (the underwater light and effects)
             s if eo_landmarks::suspension::GG3_SWITCHES.contains(&s) => {} // read by its crate (the bridge finish)
             s if eo_render::shade_fix::SWITCHES.contains(&s) => {} // read by its crate (`--shade-fix`: the traced sun shadow only darkens)
+            s if eo_render::lawn_blades::sward::LAWN_MIX_SWITCHES.contains(&s) => {} // read by its crate (`--lawn-mix`; play look sets it via PlayGlobals)
+            s if eo_render::lawn_blades::sward::LAWN_KINDS_SWITCHES.contains(&s) => {} // read by its crate (`--lawn-kinds`; play look sets it via PlayGlobals)
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             s if eo_landmarks::suspension::AGING_SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's aging)
             // (`--rt-contact`; off by default, in no tier nor the play look) traced contact grounding.
@@ -1472,6 +1478,9 @@ Display, world, capture, streaming & hardware:\n\
     eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows);
     // (`--shade-fix`, off by default) before any pipeline or the traced prop library is made.
     eo_render::shade_fix::set_from_args(raw);
+    // (`--lawn-mix`, `--lawn-kinds`; off by default on medium, enabled by `--play-look` via PlayGlobals)
+    eo_render::lawn_blades::sward::set_lawn_mix_from_args(raw);
+    eo_render::lawn_blades::sward::set_lawn_kinds_from_args(raw);
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
     eo_render::hybrid_rooms::set_enabled(a.look.hybrid_rooms);
     // (`--light-balance`) indirect light of the right amount and kind; off by default

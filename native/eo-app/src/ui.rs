@@ -782,6 +782,12 @@ impl Flags {
                 "--no-haze-medium" => args.look.sky.haze_medium = false,
                 "--deck-sun" => args.look.sky.deck_sun = true,
                 "--no-deck-sun" => args.look.sky.deck_sun = false,
+                "--ground-light" => args.look.sky.ground_light = true,
+                "--no-ground-light" => args.look.sky.ground_light = false,
+                "--cloud-fringe" => args.look.sky.cloud_fringe = true,
+                "--no-cloud-fringe" => args.look.sky.cloud_fringe = false,
+                "--lawn-mix" | "--no-lawn-mix" => {}
+                "--lawn-kinds" | "--no-lawn-kinds" => {}
                 "--volumetric-clouds" => args.look.sky.volumetric_clouds = true,
                 "--no-volumetric-clouds" => args.look.sky.volumetric_clouds = false,
                 "--weather-fx" => args.look.sky.weather_fx = true,
