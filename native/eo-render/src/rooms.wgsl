@@ -1482,11 +1482,14 @@ fn rm_hybrid_room(
         var cap = select(select(0.32, ground_cap, lobby || shop > 0.5), mix(0.28, res_lit_cap, lit_share), rd_on);
         if (SF_PHOTOREAL) {
             // Preserve interior wall/ceiling/blind contrast in night office & apartment windows (card6)
-            // instead of clipping whole panes into flat cream-white rectangles.
+            // instead of clipping whole panes into flat cream-white rectangles, and warm lobby interiors (card3).
             if (office > 0.5 && !lobby && shop < 0.5) {
                 cap = cap * 0.76;
                 radiance = radiance * mix(vec3<f32>(1.04, 0.96, 0.86), vec3<f32>(0.94, 0.98, 1.05), rm_h(seed, 49.0));
-            } else if (lobby || shop > 0.5) {
+            } else if (lobby) {
+                radiance = radiance * vec3<f32>(1.10, 0.96, 0.80);
+                day_room = day_room * vec3<f32>(0.94, 0.86, 0.76);
+            } else if (shop > 0.5) {
                 radiance = radiance * vec3<f32>(1.06, 0.97, 0.85);
             }
         }
