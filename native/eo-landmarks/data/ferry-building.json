@@ -9,7 +9,7 @@
     "architecture-sf": "architecturesf.blogspot.com/2009/05/ferry-building-1896-1898.html (read 2026-11-18): the western front in Colusa sandstone, arcades spanning the full width of both the lower and upper stories, paired Corinthian columns on the entrance pavilion.",
     "cdmg-191": "California Division of Mines and Geology Bulletin 191 (1966), as quoted by quarriesandbeyond.org (read 2026-11-18): Colusa sandstone is blue-gray and buff, weathering to light brown.",
     "port-of-sf-restoration": "San Francisco Ferry Building exterior appearance (2003 restoration, Port of San Francisco / HABS CA-1792): main Beaux-Arts Colusa sandstone nave and entrance pavilion finished in painted/weathered cool slate blue-grey; 245-ft Giralda clock tower finished in smooth painted crisp off-white/pale cool-grey concrete/stucco above the pavilion parapet.",
-    "embarcadero-ribbon-of-light": "The Embarcadero Promenade 'Ribbon of Light' (Herb Caen Way..., Port of San Francisco / ROMA Design Group, 1995-2000): continuous pale-cream architectural concrete promenade inlay (~2.0 m wide) bordered on both sides by dark recessed glass-block/charcoal-granite runner strips (~0.30 m wide) running parallel to the 200 m Ferry Building frontage.",
+    "embarcadero-ribbon-of-light": "The Embarcadero Promenade 'Ribbon of Light' (Herb Caen Way..., Port of San Francisco / ROMA Design Group, 1995-2000): two pale cool-grey architectural concrete flanking bands (~0.85 m wide each) framing a single central recessed (~0.45 m wide) strip of 0.30 m modular translucent green-slate glass-block pavers running parallel to the 200 m Ferry Building frontage.",
     "polyhaven-sandstone": "Poly Haven 'White Sandstone Blocks 02' (CC0; native/assets/cc0-manifest.json; the scan the kit's limestone-ashlar finish draws): a 2 m x 2 m tile of eleven courses (counted on its albedo), 0.18 m a course."
   },
   "record": {
@@ -45,9 +45,9 @@
   "stone": {
     "source": "cdmg-191 (Colusa sandstone), architecture-sf (western front), and port-of-sf-restoration (cool slate blue-grey painted/weathered Colusa sandstone main body and entrance pavilion)",
     "kit": "limestone-ashlar",
-    "tintLinear": [0.425, 0.635, 0.905],
-    "trimTintLinear": [0.505, 0.752, 1.0],
-    "note": "multiplies limestone-ashlar's #d6cbb6 bake (linear 0.672, 0.597, 0.468) to San Francisco's iconic cool slate blue-grey Colusa sandstone (linear 0.286, 0.379, 0.424; ratio 0.75:1.00:1.12), and cast-stone-trim's #c9bfae bake (linear 0.584, 0.521, 0.423) to matching crisp slate blue-grey architectural trim (linear 0.295, 0.392, 0.423)"
+    "tintLinear": [0.405, 0.575, 0.945],
+    "trimTintLinear": [0.450, 0.630, 1.0],
+    "note": "multiplies limestone-ashlar's #d6cbb6 bake (linear 0.672, 0.597, 0.468) to San Francisco's iconic neutral cool steel-slate blue-grey Colusa sandstone (#889ba8; linear 0.272, 0.343, 0.442; ratio 0.79:1.00:1.29), and cast-stone-trim's #c9bfae bake (linear 0.584, 0.521, 0.423) to matching crisp steel-slate architectural trim (linear 0.263, 0.328, 0.423; ratio 0.80:1.00:1.29)"
   },
   "towerFinish": {
     "source": "port-of-sf-restoration: 245-ft Giralda clock tower finished in smooth painted crisp off-white / very pale cool-grey concrete/stucco above the slate blue-grey pavilion.",
@@ -110,7 +110,7 @@
     "crownMouldM": 0.14,
     "plinthM": 0.95,
     "plinthProudM": 0.17,
-    "plinthLinear": [0.34, 0.44, 0.54],
+    "plinthLinear": [0.35, 0.42, 0.58],
     "plinthContactTone": 0.62,
     "weatherTone": 0.86,
     "streakLengthM": 1.0,
