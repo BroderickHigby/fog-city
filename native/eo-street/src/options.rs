@@ -207,6 +207,11 @@ pub struct StreetOptions {
     /// cited regional overlay -> `Rulebook` palette + per-block slab variation).
     /// Off by default.
     pub real_paving: bool,
+    /// (`--switchback-streets` / `--no-switchback-streets`) Universal Z-style
+    /// serpentine switchback roadway, concentric rounded curb rims, curved
+    /// retaining walls, and watertight teardrop planter terraces in `eo-streetscape`.
+    /// Off by default so existing output is 100% preserved when disabled.
+    pub switchback_streets: bool,
 }
 
 /// `--market-brick` for every street world this process builds (as `set_tapers`).
@@ -262,6 +267,17 @@ pub fn set_real_paving(on: bool) {
 
 pub fn real_paving() -> bool {
     REAL_PAVING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--switchback-streets` / `--no-switchback-streets` for every street world this process builds (default: false).
+static SWITCHBACK_STREETS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_switchback_streets(on: bool) {
+    SWITCHBACK_STREETS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn switchback_streets() -> bool {
+    SWITCHBACK_STREETS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--survey-parking` for every street world this process builds (as `set_tapers`).
@@ -398,8 +414,15 @@ impl StreetOptions {
                 _ => {}
             }
         }
+        if let Ok(v) = std::env::var("EO_SWITCHBACK_STREETS") {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "on" | "yes" => options.switchback_streets = true,
+                "0" | "false" | "off" | "no" => options.switchback_streets = false,
+                _ => {}
+            }
+        }
         // Honor explicit CLI kill switches `--streetscape`, `--sidewalk-blend`,
-        // `--driveway-cuts`, and `--real-paving` (and their `--no-*` counterparts; last flag wins).
+        // `--driveway-cuts`, `--real-paving`, and `--switchback-streets` (last flag wins).
         for arg in std::env::args_os() {
             if arg == "--streetscape" {
                 options.streetscape = true;
@@ -417,6 +440,10 @@ impl StreetOptions {
                 options.real_paving = true;
             } else if arg == "--no-real-paving" {
                 options.real_paving = false;
+            } else if arg == "--switchback-streets" {
+                options.switchback_streets = true;
+            } else if arg == "--no-switchback-streets" {
+                options.switchback_streets = false;
             }
         }
         Ok(options)
@@ -554,6 +581,7 @@ impl StreetOptions {
             sidewalk_blend: sidewalk_blend(),
             driveway_cuts: driveway_cuts(),
             real_paving: real_paving(),
+            switchback_streets: switchback_streets(),
         })
     }
 
@@ -594,6 +622,7 @@ impl StreetOptions {
             (self.sidewalk_blend, "sidewalk-blend-v1"),
             (self.driveway_cuts, "driveway-cuts-v1"),
             (self.real_paving, "real-paving-v1"),
+            (self.switchback_streets, "switchback-streets-v1"),
         ] {
             if on {
                 tag.push_str(if tag.is_empty() { "street:" } else { ":" });

@@ -1175,6 +1175,12 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let rl = look.rim_dir.xyz;
     let rnl = max(dot(n, rl), 0.0);
     var rim = look.rim.xyz * rnl * lm_rim_vis; // (a bridge's night: landmarks_surface.wgsl)
+    if (SF_GAME_CINEMATIC) {
+        // (`--game-cinematic`) Zero unshadowed world rim fill on environment geometry so overcast,
+        // rain, twilight, and night shadows hold authentic contrast ratios without fake back-glare
+        // on wet pavement (hero characters compile with `game_cinematic = false` in `agents.rs`).
+        rim = vec3<f32>(0.0);
+    }
     if (SF_HOUSE && (room_enclosure > 0.0 || measured_wall > 0.0)) {
         rim = rim * (1.0 - room_enclosure) * (1.0 - measured_wall); // (the house's enclosed and measured surfaces)
     }
@@ -1371,7 +1377,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         night_cool = night_cool * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         // (`--night-indigo`, `SF_AAA_NIGHT_INDIGO`; look.rs `AAA_NIGHT_INDIGO`)
-        if (SF_AAA_NIGHT_INDIGO && night_cool > 0.001) {
+        if (SF_AAA_NIGHT_INDIGO && !SF_GAME_CINEMATIC && night_cool > 0.001) {
             let n_up = 0.35 + 0.65 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
             let n_sky = vec3<f32>(0.018, 0.044, 0.125) / max(look.key.w, 0.25);
             indirect_d = indirect_d + n_sky * (n_up * night_cool) * (diffuse / LK_PI) * ao_d;
@@ -1387,7 +1393,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_micro_occ = 1.0;
     if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
         lk_micro_occ = smoothstep(0.03, 0.36, ao4.a * s.ao);
-        indirect_d = indirect_d * mix(0.84, 1.0, lk_micro_occ);
+        indirect_d = indirect_d * mix(select(0.84, 0.74, SF_GAME_CINEMATIC), 1.0, lk_micro_occ);
+        if (SF_GAME_CINEMATIC) {
+            let gc_rain_w = clamp(look.wx.x, 0.0, 1.0);
+            let gc_night_w = 1.0 - smoothstep(-0.08, 0.04, look.sun.y);
+            // Outdoor negative fill: deepen broad unlit crevices on overcast/rainy days and
+            // night urban canyons while keeping sunlit faces & motivated practical pools crisp.
+            let gc_canyon_neg = mix(select(0.76, 0.64, gc_rain_w > 0.25), 1.0, smoothstep(0.06, 0.76, ao_vis));
+            indirect_d = indirect_d * mix(1.0, gc_canyon_neg, max(gc_rain_w * 0.86, gc_night_w * 0.88));
+        }
         if (cine_day > 0.001) {
             let sun_hit_c = smoothstep(0.0, 0.30, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));
             let in_shade_c = 1.0 - sun_hit_c;
@@ -1395,7 +1409,12 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let sky_exp = (0.30 + 0.45 * ao_vis) * (0.45 + 0.55 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
             let cool_w = in_shade_c * cine_day * surf_cool * sky_exp;
             let cool_tint = mix(vec3<f32>(0.91, 0.99, 1.13), vec3<f32>(0.86, 0.97, 1.19), cine_low_sun);
-            indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * 0.72, 0.0, 0.72));
+            indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * select(0.72, 0.88, SF_GAME_CINEMATIC), 0.0, 0.88));
+            if (SF_GAME_CINEMATIC) {
+                // Grounded daytime shadow-to-key separation (negative fill strictly in shadow).
+                let gc_shade_neg = mix(0.82, 1.0, smoothstep(0.10, 0.72, ao_vis));
+                indirect_d = indirect_d * mix(1.0, gc_shade_neg, in_shade_c * cine_day * 0.72);
+            }
         }
     }
 // sf:end
@@ -1471,15 +1490,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // (`--glass-rt`) Within the full-weight hardware RT reflection zone (< 290 m opaque,
     // < 180 m inline F_BLEND glass), `rt_composite` / `BLEND_GLASS_RT_HOOK` replaces
     // `indirect_s` completely; skip redundant 2.5D heightfield & vertical SSR ray-marches.
+    // (`--game-cinematic`) Keep wet non-mirror road films on full-res SSR + unified physical
+    // sky + real specular occlusion rather than half-res RT sky-miss glare wash.
+    let gc_wet_film = SF_GAME_CINEMATIC && !glass && !kitchen && ng.y > 0.6 && (sky_w2_water > 0.01 || sky_streak_w > 0.01) && rough > 0.10;
 // sf:LIGHT_BALANCE&GLASS_RT-
-    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0;
+    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !gc_wet_film;
 // sf:LIGHT_BALANCE&GLASS_RT+
     // (`--light-balance`, light_balance.rs) the wet film on the ground is not traced: its one
     // ~0.45-0.5 lobe at half resolution is mostly sky misses, a light grey wash over the wet
     // road. It keeps the screen-space reflection, the unified environment and its streaks;
     // near-mirror water (puddles, ponds: LB_MIRROR_ROUGH) stays traced.
     let lb_wet_film = (LB_PARTS & LB_PART_WET) != 0u && !glass && !kitchen && ng.y > 0.6 && sky_w2_water > 0.0 && rough > LB_MIRROR_ROUGH;
-    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film;
+    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film && !gc_wet_film;
 // sf:end
     let lk_rt_blend_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && rough <= 0.20 && lk_vd > 0.0 && lk_vd < 180.0;
 // sf:UNIFIED_REFLECT+
@@ -1499,7 +1521,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     var spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
 // sf:UNIFIED_REFLECT+
-    if (ur_outdoor && ur_cls == REFL_MIRROR) {
+    if (ur_outdoor && ur_cls == REFL_MIRROR && (!SF_GAME_CINEMATIC || glass)) {
         spec_occ = mix(0.45, 1.0, spec_occ);
     }
 // sf:end
@@ -1611,7 +1633,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:WEATHER_FX_FLOOR+
     if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && !glass && !is_water && s.env != ENV_WET_FILM && s.env != ENV_SUBMERGED && !kitchen && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
         indirect_s = indirect_s * mix(0.76, 1.0, lk_micro_occ);
-        if (cine_day > 0.001 && !aaa_bldg_on && abs(ng.y) < 0.75 && rough > 0.20) {
+        if (!SF_GAME_CINEMATIC && cine_day > 0.001 && !aaa_bldg_on && abs(ng.y) < 0.75 && rough > 0.20) {
             let om = 1.0 - max(dot(n, v), 0.0);
             let om2 = om * om;
             let rim_f = om2 * om2 * (1.0 - smoothstep(0.22, 0.74, abs(ng.y)));
@@ -1647,9 +1669,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_rt_fss = fss * spec_occ;
     var lk_rt_n = ng;
     var lk_rt_is_glass = false;
-    if (SF_GLASS_RT && !glass && !kitchen && ng.y > 0.7 && sky_streak_w > 0.05 && rough <= 0.45) {
+    if (SF_GLASS_RT && !SF_GAME_CINEMATIC && !glass && !kitchen && ng.y > 0.7 && sky_streak_w > 0.05 && rough <= 0.45) {
         // Hardware RT traces real curb/car/building occlusion; keep wet puddle/rut reflections crisp near curbs.
         lk_rt_fss = fss * mix(spec_occ, 1.0, 0.55 * clamp(sky_streak_w, 0.0, 1.0));
+    }
+    if (gc_wet_film) {
+        lk_rt_rough = 1.0;
+        lk_rt_fss = fss * spec_occ;
     }
 // sf:LIGHT_BALANCE&GLASS_RT+
     if (lb_wet_film) {
@@ -1828,12 +1854,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 let sky_aniso = face_sky * (0.18 + 0.18 * side_sun) * mix(0.45, 1.25, sf_sky_vis);
                 indirect_d = indirect_d + (dir_bounce + sky_aniso) * (diffuse / LK_PI) * ao_d * (wall_w * vert * day_b);
                 // Crisp vertical grazing Fresnel bevel/rim separation & warm backlit atmospheric edge bleed.
-                let rim_nv = max(dot(ng, v), 0.0);
-                let rim_f = pow(1.0 - rim_nv, 2.75) * vert * day_b;
-                let back_l = smoothstep(-0.15, 0.76, dot(v, -look.sun.xyz));
-                let sun_rim = look.key.xyz * (0.19 * clamp(skyu.beam.x, 0.0, 1.0));
-                let rim_col = mix(face_sky * 0.56, sun_rim + face_sky * 0.72, back_l);
-                indirect_s = indirect_s + rim_col * (rim_f * mix(0.26, 0.68, back_l) * spec_occ * mix(0.62, 1.32, sf_sky_vis));
+                if (!SF_GAME_CINEMATIC) {
+                    let rim_nv = max(dot(ng, v), 0.0);
+                    let rim_f = pow(1.0 - rim_nv, 2.75) * vert * day_b;
+                    let back_l = smoothstep(-0.15, 0.76, dot(v, -look.sun.xyz));
+                    let sun_rim = look.key.xyz * (0.19 * clamp(skyu.beam.x, 0.0, 1.0));
+                    let rim_col = mix(face_sky * 0.56, sun_rim + face_sky * 0.72, back_l);
+                    indirect_s = indirect_s + rim_col * (rim_f * mix(0.26, 0.68, back_l) * spec_occ * mix(0.62, 1.32, sf_sky_vis));
+                }
             }
         }
     } else if (SF_AAA_BRDF && !glass && (kind == 0u || kind == 4u) && lm_kind(m.flags) != 0u && abs(ng.y) < 0.45 && rough <= 0.14 && s.metal <= 0.42 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u)) {

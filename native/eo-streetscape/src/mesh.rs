@@ -115,7 +115,10 @@ impl TileBuilder {
             return;
         }
         n /= len;
-        let is_vertical = matches!(kind, SurfaceKind::CurbFace | SurfaceKind::RetainingWall);
+        let is_vertical = matches!(
+            kind,
+            SurfaceKind::CurbFace | SurfaceKind::RetainingWall | SurfaceKind::Handrail
+        );
         let flip = if is_vertical { false } else { n.y < 0.0 };
         let (ord, n_final) = if flip { ([0, 2, 1], -n) } else { ([0, 1, 2], n) };
         let i0 = self.push_vert(pts[ord[0]], n_final, rgba, sems[ord[0]]);
@@ -141,22 +144,42 @@ impl TileBuilder {
     }
 
     fn finish(mut self) -> StreetscapeTileMesh {
-        // Smooth area-weighted vertex normals across welded `Sidewalk` triangles so curved/bevel
-        // exterior sidewalk corners and doorsteps never show flat-shaded facet creases.
+        // Smooth area-weighted vertex normals across welded `Sidewalk`, `Grass` (sloped
+        // switchback teardrop terraces), vertical `RetainingWall` faces (`lane_id == 0`, keeping
+        // cheek-wall coping caps `lane_id == 1` and end-caps `lane_id == 2` razor-sharp!), and
+        // cylindrical `Handrail` barrels (`lane_id == 1 | 2`) so tubular rails shade smoothly.
         let mut accum: Vec<Vec3> = vec![Vec3::ZERO; self.positions.len()];
         let mut is_smooth = vec![false; self.positions.len()];
         for (ti, &sk) in self.surface_kinds.iter().enumerate() {
-            if sk != SurfaceKind::Sidewalk {
+            if !matches!(
+                sk,
+                SurfaceKind::Sidewalk
+                    | SurfaceKind::Grass
+                    | SurfaceKind::RetainingWall
+                    | SurfaceKind::Handrail
+            ) {
                 continue;
             }
             let i0 = self.indices[ti * 3] as usize;
             let i1 = self.indices[ti * 3 + 1] as usize;
             let i2 = self.indices[ti * 3 + 2] as usize;
+            if sk == SurfaceKind::RetainingWall && self.semantics[i0].lane_id != 0 {
+                continue;
+            }
+            if sk == SurfaceKind::Handrail
+                && !matches!(self.semantics[i0].lane_id, 1 | 2)
+            {
+                continue;
+            }
             let p0 = Vec3::from_array(self.positions[i0]);
             let p1 = Vec3::from_array(self.positions[i1]);
             let p2 = Vec3::from_array(self.positions[i2]);
             let mut fnrm = (p1 - p0).cross(p2 - p0);
-            if fnrm.y < 0.0 {
+            if sk == SurfaceKind::RetainingWall {
+                fnrm.y = 0.0;
+            } else if sk == SurfaceKind::Handrail {
+                // Keep exact outward 3D tube normal without flipping `fnrm.y < 0`.
+            } else if fnrm.y < 0.0 {
                 fnrm = -fnrm;
             }
             if fnrm.length_squared() > 1e-12 {
@@ -207,6 +230,7 @@ fn color_for_surface(kind: SurfaceKind) -> u32 {
         SurfaceKind::Plaza => [204, 194, 176],
         SurfaceKind::BikeLane => [62, 148, 98],
         SurfaceKind::Median => [124, 138, 114],
+        SurfaceKind::Handrail => [31, 35, 40],
     };
     pack_rgba(rgb)
 }
@@ -412,6 +436,39 @@ pub fn build_meshes_lod_with_paving(
     handoff: &mut StructuresHandoff,
     lod: StreetscapeLod,
     paving: Option<&ResolvedPavingPlan>,
+) -> MeshWorld {
+    build_meshes_lod_full(
+        net,
+        sections,
+        jlayout,
+        blocks,
+        access,
+        contract,
+        heights,
+        terrain,
+        handoff,
+        lod,
+        paving,
+        &crate::switchback::SwitchbackLayout::default(),
+    )
+}
+
+/// Build S9 welded 128 m tile-clipped meshes at `lod` with resolved `--real-paving` materials
+/// and optional universal Z-style switchback shells, curved retaining walls & teardrop terraces.
+#[allow(clippy::too_many_arguments)]
+pub fn build_meshes_lod_full(
+    net: &CleanedNetwork,
+    sections: &[CorridorSection],
+    jlayout: &JunctionLayout,
+    blocks: &BlockLayout,
+    access: &AccessAndRoadsideLayout,
+    contract: &StreetContract,
+    heights: &HeightSolution,
+    terrain: &dyn ElevationSampler,
+    handoff: &mut StructuresHandoff,
+    lod: StreetscapeLod,
+    paving: Option<&ResolvedPavingPlan>,
+    switchbacks: &crate::switchback::SwitchbackLayout,
 ) -> MeshWorld {
     let mut builders: BTreeMap<(i32, i32), TileBuilder> = BTreeMap::new();
     let corridor_paving = |ci: usize| -> Option<ResolvedPaving> {
@@ -906,6 +963,11 @@ pub fn build_meshes_lod_with_paving(
     };
 
     let eval_corridor_raw_y = |ci: usize, p2: P2| -> f64 {
+        if let Some(sb) = switchbacks.for_corridor(ci) {
+            let (sp, up) = sb.station_and_offset(p2);
+            let d_v = sb.datum_at(p2, sp, terrain, heights.road_lift_m);
+            return heights.cross_section_y(d_v, up, sb.carriageway_half_w, true);
+        }
         let tc = &jlayout.trimmed_corridors[ci];
         let c = &net.corridors[ci];
         let sec = &sections[ci];
@@ -1034,6 +1096,15 @@ pub fn build_meshes_lod_with_paving(
                     forbid_columns: true,
                 });
             }
+        }
+
+        // Universal Z-style switchback corridors are emitted in Step 1b below from exact
+        // concentric `i_overlay` rounded shells, curved retaining walls & teardrop terraces;
+        // standalone `highway=steps` corridors are emitted as 3D stepped stairways in Step 1c.
+        if switchbacks.for_corridor(tc.corridor_idx).is_some()
+            || switchbacks.is_stairway_corridor(tc.corridor_idx)
+        {
+            continue;
         }
 
         if lod != StreetscapeLod::Near {
@@ -1746,6 +1817,1072 @@ pub fn build_meshes_lod_with_paving(
         out
     };
 
+    // 1b. Universal Z-style switchback carriageways, concentric curb rims, curved retaining walls,
+    //     and watertight enclosed teardrop planter terraces.
+    for sb in &switchbacks.corridors {
+        let ci = sb.corridor_idx;
+        if ci >= jlayout.trimmed_corridors.len() || ci >= net.corridors.len() {
+            continue;
+        }
+        let tc = &jlayout.trimmed_corridors[ci];
+        let c = &net.corridors[ci];
+        let seed_base = (c.id & 0xFFFF_FFFF) as u32;
+        let c_paving = corridor_paving(ci);
+        let total_len = sb.stations_s.last().copied().unwrap_or(0.0);
+        let asphalt_rgba = color_for_surface(SurfaceKind::Asphalt);
+        let grass_rgba = color_for_surface(SurfaceKind::Grass);
+
+        if lod != StreetscapeLod::Near {
+            // Far / Coarse LOD: rounded switchback carriageway (+ terraces at Far LOD).
+            for (tkey, po, ph) in clip_poly_per_subcell(&sb.carriageway_polygon, &[], 8.0) {
+                let (verts, mut tris) = triangulate_polygon(&po, &ph);
+                crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
+                let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in tris {
+                    let su = tri.map(|vi| sb.station_and_offset(verts[vi]));
+                    let pts = [0, 1, 2].map(|k| {
+                        let p = verts[tri[k]];
+                        let (s_v, u_v) = su[k];
+                        let d_v = sb.datum_at(p, s_v, terrain, heights.road_lift_m);
+                        let y = heights.cross_section_y(d_v, u_v, sb.carriageway_half_w, true);
+                        [p[0], (y * 1000.0).round() * 0.001, p[1]]
+                    });
+                    let sems = [0, 1, 2].map(|k| {
+                        let (s_v, u_v) = su[k];
+                        let mut sem = VertexSemantics {
+                            surface_kind: SurfaceKind::Asphalt as u8,
+                            material_id: material_id_for(SurfaceKind::Asphalt),
+                            lane_id: 1,
+                            uv: [s_v as f32, u_v as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: -1.0,
+                            wear_seed: seed_base,
+                            flags: 0,
+                        };
+                        stamp_paving(&mut sem, SurfaceKind::Asphalt, c_paving);
+                        sem
+                    });
+                    tb.push_tri(pts, asphalt_rgba, SurfaceKind::Asphalt, sems);
+                }
+            }
+            if lod == StreetscapeLod::Far {
+                for ter in &sb.terraces {
+                    let ter_seed = (ter.id & 0xFFFF_FFFF) as u32;
+                    for (tkey, po, ph) in clip_poly_per_subcell(&ter.polygon, &ter.holes, 8.0) {
+                        let (verts, mut tris) = triangulate_polygon(&po, &ph);
+                        crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
+                        let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                        for tri in tris {
+                            let pts = tri.map(|vi| {
+                                let p = verts[vi];
+                                let y = (ter.eval_y(p, terrain) * 1000.0).round() * 0.001;
+                                [p[0], y, p[1]]
+                            });
+                            let sems = tri.map(|vi| VertexSemantics {
+                                surface_kind: SurfaceKind::Grass as u8,
+                                material_id: material_id_for(SurfaceKind::Grass),
+                                lane_id: 0,
+                                uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                                wheel_path_coord: -2.0,
+                                stop_line_dist_m: -1.0,
+                                gutter_dist_m: -1.0,
+                                wear_seed: ter_seed,
+                                flags: sem_flags::NO_PARK_ZONE,
+                            });
+                            tb.push_tri(pts, grass_rgba, SurfaceKind::Grass, sems);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+
+        // Near LOD A: Concentric rounded single-lane Z-style carriageway (pinning crown midpoint
+        // on start/end mouths so top & bottom junctions weld at 0.000 mm!).
+        let start_mid = [
+            0.5 * (tc.start_mouth[0][0] + tc.start_mouth[1][0]),
+            0.5 * (tc.start_mouth[0][1] + tc.start_mouth[1][1]),
+        ];
+        let end_mid = [
+            0.5 * (tc.end_mouth[0][0] + tc.end_mouth[1][0]),
+            0.5 * (tc.end_mouth[0][1] + tc.end_mouth[1][1]),
+        ];
+        let mouth_pins = [
+            tc.start_mouth[0],
+            start_mid,
+            tc.start_mouth[1],
+            tc.end_mouth[0],
+            end_mid,
+            tc.end_mouth[1],
+        ];
+        let on_sw_mouth = |a: P2, b: P2| -> bool {
+            for [m0, m1] in [tc.start_mouth, tc.end_mouth] {
+                if crate::geom2d::project_point_to_segment(a, m0, m1).2 <= 0.03
+                    && crate::geom2d::project_point_to_segment(b, m0, m1).2 <= 0.03
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        for (tkey, po, ph) in clip_poly_per_subcell(&sb.carriageway_polygon, &[], 4.0) {
+            let mut d_po = Vec::with_capacity(po.len() * 2);
+            let pn = po.len();
+            for k in 0..pn {
+                let a = po[k];
+                let b = po[(k + 1) % pn];
+                if on_sw_mouth(a, b) {
+                    // Insert exact crown midpoint pin if lying on this mouth edge, without extra
+                    // subdivision that would introduce T-junctions against the adjacent junction pad.
+                    let mut on_edge: Vec<(f64, P2)> = Vec::new();
+                    for &mp in &mouth_pins {
+                        let (_, t, d) = crate::geom2d::project_point_to_segment(mp, a, b);
+                        if d <= 0.015 && t > 1e-4 && t < 1.0 - 1e-4 {
+                            on_edge.push((t, mp));
+                        }
+                    }
+                    on_edge.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    d_po.push(a);
+                    for (_, mp) in on_edge {
+                        if dist(*d_po.last().unwrap(), mp) > 1e-3 && dist(mp, b) > 1e-3 {
+                            d_po.push(mp);
+                        }
+                    }
+                } else {
+                    d_po.push(a);
+                    let elen = dist(a, b);
+                    if elen > 1.0 {
+                        let steps = (elen / 1.0).ceil() as usize;
+                        for s_i in 1..steps {
+                            let t = s_i as f64 / steps as f64;
+                            d_po.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                        }
+                    }
+                }
+            }
+            let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 1.0)).collect();
+            let (verts, mut tris) = triangulate_polygon(&d_po, &d_ph);
+            crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
+            let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+            for tri in tris {
+                let su = tri.map(|vi| sb.station_and_offset(verts[vi]));
+                let pts = [0, 1, 2].map(|k| {
+                    let p = verts[tri[k]];
+                    let (s_v, u_v) = su[k];
+                    let d_v = sb.datum_at(p, s_v, terrain, heights.road_lift_m);
+                    let y = heights.cross_section_y(d_v, u_v, sb.carriageway_half_w, true);
+                    [p[0], (y * 1000.0).round() * 0.001, p[1]]
+                });
+                let sems = [0, 1, 2].map(|k| {
+                    let (s_v, u_v) = su[k];
+                    let wheel = (u_v / sb.carriageway_half_w.max(0.1)).clamp(-1.0, 1.0) as f32;
+                    let g_dist = (sb.carriageway_half_w - u_v.abs()).max(0.0) as f32;
+                    let mut sem = VertexSemantics {
+                        surface_kind: SurfaceKind::Asphalt as u8,
+                        material_id: material_id_for(SurfaceKind::Asphalt),
+                        lane_id: 1,
+                        uv: [s_v as f32, u_v as f32],
+                        wheel_path_coord: wheel,
+                        stop_line_dist_m: (total_len - s_v).max(0.0) as f32,
+                        gutter_dist_m: g_dist,
+                        wear_seed: seed_base,
+                        flags: sem_flags::NO_PARK_ZONE,
+                    };
+                    stamp_paving(&mut sem, SurfaceKind::Asphalt, c_paving);
+                    sem
+                });
+                tb.push_tri(pts, asphalt_rgba, SurfaceKind::Asphalt, sems);
+            }
+        }
+
+        // Near LOD B: Crisp inner vertical `CurbFace` along `sb.carriageway_polygon` (skipping
+        // start/end junction mouths and any segment abutting another ground road/junction).
+        let kf_rgba = color_for_surface(SurfaceKind::CurbFace);
+        let sw_pt_on_other_road = |p: P2| -> bool {
+            let pbb = (p, p);
+            for (ji, j) in jlayout.junctions.iter().enumerate() {
+                if j.level_id == 0
+                    && j.polygon.len() >= 3
+                    && crate::geom2d::bboxes_overlap(pbb, j_bboxes[ji], 0.20)
+                    && (point_in_polygon(p, &j.polygon)
+                        || crate::geom2d::distance_to_ring_boundary(p, &j.polygon) <= 0.12)
+                {
+                    return true;
+                }
+            }
+            for (oci, otc) in jlayout.trimmed_corridors.iter().enumerate() {
+                if oci == ci || otc.level_id != 0 {
+                    continue;
+                }
+                if crate::geom2d::bboxes_overlap(pbb, corr_bboxes[oci], 0.20)
+                    && otc.all_carriageway_polygons().any(|poly| {
+                        point_in_polygon(p, poly)
+                            || crate::geom2d::distance_to_ring_boundary(p, poly) <= 0.12
+                    })
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        let dense_carr = subdivide_ring_edges(&sb.carriageway_polygon, 0.90);
+        let dcn = dense_carr.len();
+        for k in 0..dcn {
+            let mut a = dense_carr[k];
+            let mut b = dense_carr[(k + 1) % dcn];
+            if dist(a, b) < 0.02 || on_sw_mouth(a, b) {
+                continue;
+            }
+            let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+            if sw_pt_on_other_road(mid) {
+                continue;
+            }
+            let dir = normalize(sub(b, a));
+            let mut in_n = crate::geom2d::left_normal(dir);
+            if !point_in_polygon(add(mid, scale(in_n, 0.12)), &sb.carriageway_polygon) {
+                in_n = [-in_n[0], -in_n[1]];
+            }
+            let d = sub(b, a);
+            if (-d[1] * in_n[0] + d[0] * in_n[1]) < 0.0 {
+                std::mem::swap(&mut a, &mut b);
+            }
+            let sa = sb.station_and_offset(a).0;
+            let sb_s = sb.station_and_offset(b).0;
+            let da = sb.datum_at(a, sa, terrain, heights.road_lift_m);
+            let db = sb.datum_at(b, sb_s, terrain, heights.road_lift_m);
+            let ya_bot = ((da - heights.gutter_depth_m) * 1000.0).round() * 0.001;
+            let yb_bot = ((db - heights.gutter_depth_m) * 1000.0).round() * 0.001;
+            let ya_top = (heights.curb_top_y(da) * 1000.0).round() * 0.001;
+            let yb_top = (heights.curb_top_y(db) * 1000.0).round() * 0.001;
+            let sem_kf = |s_val: f64, h: f32| {
+                let mut sem = VertexSemantics {
+                    surface_kind: SurfaceKind::CurbFace as u8,
+                    material_id: material_id_for(SurfaceKind::CurbFace),
+                    lane_id: 0,
+                    uv: [s_val as f32, h],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: 0.0,
+                    wear_seed: seed_base,
+                    flags: 0,
+                };
+                stamp_paving(&mut sem, SurfaceKind::CurbFace, c_paving);
+                sem
+            };
+            let pa_b = [a[0], ya_bot, a[1]];
+            let pb_b = [b[0], yb_bot, b[1]];
+            let pa_t = [a[0], ya_top, a[1]];
+            let pb_t = [b[0], yb_top, b[1]];
+            let sa_b = sem_kf(sa, 0.0);
+            let sb_b = sem_kf(sb_s, 0.0);
+            let sa_t = sem_kf(sa, heights.curb_height_m as f32);
+            let sb_t = sem_kf(sb_s, heights.curb_height_m as f32);
+            emit_tri!([pa_b, pb_b, pb_t], kf_rgba, SurfaceKind::CurbFace, [sa_b, sb_b, sb_t]);
+            emit_tri!([pa_b, pb_t, pa_t], kf_rgba, SurfaceKind::CurbFace, [sa_b, sb_t, sa_t]);
+        }
+
+        // Near LOD C: Exact concentric `CurbTop` rim (`outer_rim \ carriageway`), pinning EVERY
+        // curved retaining-wall top vertex so `CurbTop <-> RetainingWall` welds within < 1 mm!
+        let ct_rgba = color_for_surface(SurfaceKind::CurbTop);
+        let mut rim_pins: Vec<P2> = sb.carriageway_polygon.clone();
+        for rw in &sb.retaining_walls {
+            for pt in &rw.points_top {
+                rim_pins.push([pt[0], pt[2]]);
+            }
+        }
+        for rim in &sb.curb_rim_shapes {
+            for (tkey, po, ph) in clip_poly_per_subcell(&rim.outer, &rim.holes, 8.0) {
+                let d_po = subdivide_ring_with_pins(&po, 0.80, &rim_pins);
+                let d_ph: Vec<Vec<P2>> = ph
+                    .iter()
+                    .map(|h| subdivide_ring_with_pins(h, 0.80, &rim_pins))
+                    .collect();
+                let (verts, mut tris) = triangulate_polygon(&d_po, &d_ph);
+                crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
+                let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in tris {
+                    let su = tri.map(|vi| sb.station_and_offset(verts[vi]));
+                    let pts = [0, 1, 2].map(|k| {
+                        let p = verts[tri[k]];
+                        let (s_v, _) = su[k];
+                        let d_v = sb.datum_at(p, s_v, terrain, heights.road_lift_m);
+                        let y = (heights.curb_top_y(d_v) * 1000.0).round() * 0.001;
+                        [p[0], y, p[1]]
+                    });
+                    let sems = [0, 1, 2].map(|k| {
+                        let (s_v, u_v) = su[k];
+                        let mut sem = VertexSemantics {
+                            surface_kind: SurfaceKind::CurbTop as u8,
+                            material_id: material_id_for(SurfaceKind::CurbTop),
+                            lane_id: 0,
+                            uv: [s_v as f32, u_v as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: seed_base,
+                            flags: 0,
+                        };
+                        stamp_paving(&mut sem, SurfaceKind::CurbTop, c_paving);
+                        sem
+                    });
+                    tb.push_tri(pts, ct_rgba, SurfaceKind::CurbTop, sems);
+                }
+            }
+        }
+
+        // Near LOD D: Smooth curved vertical retaining walls (`SurfaceKind::RetainingWall`)
+        // capping the outer rim and dropping watertightly into the teardrop terraces / hill.
+        let rw_rgba = color_for_surface(SurfaceKind::RetainingWall);
+        for rw in &sb.retaining_walls {
+            let rw_seed = (rw.id & 0xFFFF_FFFF) as u32;
+            let mut s_run = 0.0f64;
+            for k in 0..rw.points_top.len().saturating_sub(1) {
+                let mut t0 = rw.points_top[k];
+                let mut t1 = rw.points_top[k + 1];
+                let mut b0 = rw.points_bot[k];
+                let mut b1 = rw.points_bot[k + 1];
+                t0[1] = (t0[1] * 1000.0).round() * 0.001;
+                t1[1] = (t1[1] * 1000.0).round() * 0.001;
+                b0[1] = (b0[1] * 1000.0).round() * 0.001;
+                b1[1] = (b1[1] * 1000.0).round() * 0.001;
+                let seg_len = dist([t0[0], t0[2]], [t1[0], t1[2]]);
+                if seg_len < 1e-4 {
+                    continue;
+                }
+                let out_n = rw.outward_normals[k];
+                let d = [t1[0] - t0[0], t1[2] - t0[2]];
+                let mut s0_u = s_run as f32;
+                let mut s1_u = (s_run + seg_len) as f32;
+                if (-d[1] * out_n[0] + d[0] * out_n[1]) < 0.0 {
+                    std::mem::swap(&mut t0, &mut t1);
+                    std::mem::swap(&mut b0, &mut b1);
+                    std::mem::swap(&mut s0_u, &mut s1_u);
+                }
+                let h0 = (t0[1] - b0[1]).max(0.0) as f32;
+                let h1 = (t1[1] - b1[1]).max(0.0) as f32;
+                let sem_rw = |su_v: f32, h_v: f32| VertexSemantics {
+                    surface_kind: SurfaceKind::RetainingWall as u8,
+                    material_id: material_id_for(SurfaceKind::RetainingWall),
+                    lane_id: 0,
+                    uv: [su_v, h_v],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: -1.0,
+                    wear_seed: rw_seed,
+                    flags: 0,
+                };
+                let sb0 = sem_rw(s0_u, -h0);
+                let sb1 = sem_rw(s1_u, -h1);
+                let st0 = sem_rw(s0_u, 0.0);
+                let st1 = sem_rw(s1_u, 0.0);
+                emit_tri!([b0, b1, t1], rw_rgba, SurfaceKind::RetainingWall, [sb0, sb1, st1]);
+                emit_tri!([b0, t1, t0], rw_rgba, SurfaceKind::RetainingWall, [sb0, st1, st0]);
+                s_run += seg_len;
+            }
+        }
+
+        // Near LOD E: Watertight enclosed teardrop planter terraces (`SurfaceKind::Grass`).
+        // Tag `lane_id = 1` for `FormalOrnamental` garden beds so `eo-street` routes them
+        // to shadowed mossy garden soil/forest-floor CC0 PBR under the dense flowering bushes,
+        // while `HillsideNatural` beds keep `lane_id = 0` muted hillside olive turf.
+        let ter_lane_id = u16::from(
+            sb.garden_style == crate::switchback::SwitchbackGardenStyle::FormalOrnamental,
+        );
+        for ter in &sb.terraces {
+            let ter_seed = (ter.id & 0xFFFF_FFFF) as u32;
+            for (tkey, po, ph) in clip_poly_per_subcell(&ter.polygon, &ter.holes, 4.0) {
+                let d_po = subdivide_ring_edges(&po, 1.2);
+                let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 1.2)).collect();
+                let (verts, mut tris) = triangulate_polygon(&d_po, &d_ph);
+                crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
+                let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in tris {
+                    let pts = tri.map(|vi| {
+                        let p = verts[vi];
+                        let y = (ter.eval_y(p, terrain) * 1000.0).round() * 0.001;
+                        [p[0], y, p[1]]
+                    });
+                    let sems = tri.map(|vi| VertexSemantics {
+                        surface_kind: SurfaceKind::Grass as u8,
+                        material_id: material_id_for(SurfaceKind::Grass),
+                        lane_id: ter_lane_id,
+                        uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: -1.0,
+                        wear_seed: ter_seed,
+                        flags: sem_flags::NO_PARK_ZONE,
+                    });
+                    tb.push_tri(pts, grass_rgba, SurfaceKind::Grass, sems);
+                }
+            }
+        }
+    }
+
+    // 1c. Universal 3D Stepped Pedestrian Stairways, Landings, Concrete Cheek-Walls, and
+    //     Continuous Dark-Painted Tubular Steel Handrails (switchback flanks + `highway=steps`).
+    if !switchbacks.stairways.is_empty() && lod != StreetscapeLod::Coarse {
+        let round_mm = |v: f64| (v * 1000.0).round() * 0.001;
+        let emit_oriented_tri = |builders: &mut BTreeMap<(i32, i32), TileBuilder>,
+                                 mut pts: [[f64; 3]; 3],
+                                 want_n: [f64; 3],
+                                 rgba: u32,
+                                 kind: SurfaceKind,
+                                 mut sems: [VertexSemantics; 3]| {
+            let ab = [
+                pts[1][0] - pts[0][0],
+                pts[1][1] - pts[0][1],
+                pts[1][2] - pts[0][2],
+            ];
+            let ac = [
+                pts[2][0] - pts[0][0],
+                pts[2][1] - pts[0][1],
+                pts[2][2] - pts[0][2],
+            ];
+            let cx = ab[1] * ac[2] - ab[2] * ac[1];
+            let cy = ab[2] * ac[0] - ab[0] * ac[2];
+            let cz = ab[0] * ac[1] - ab[1] * ac[0];
+            if cx * want_n[0] + cy * want_n[1] + cz * want_n[2] < 0.0 {
+                pts.swap(1, 2);
+                sems.swap(1, 2);
+            }
+            emit_clipped_tri_to_tiles(builders, pts, rgba, kind, sems);
+        };
+        let emit_oriented_quad = |builders: &mut BTreeMap<(i32, i32), TileBuilder>,
+                                  q: [[f64; 3]; 4],
+                                  want_n: [f64; 3],
+                                  rgba: u32,
+                                  kind: SurfaceKind,
+                                  sems: [VertexSemantics; 4]| {
+            emit_oriented_tri(builders, [q[0], q[1], q[2]], want_n, rgba, kind, [sems[0], sems[1], sems[2]]);
+            emit_oriented_tri(builders, [q[0], q[2], q[3]], want_n, rgba, kind, [sems[0], sems[2], sems[3]]);
+        };
+
+        let walk_rgba_st = color_for_surface(SurfaceKind::Sidewalk);
+        let riser_rgba_st = color_for_surface(SurfaceKind::CurbFace);
+        let cheek_rgba_st = color_for_surface(SurfaceKind::RetainingWall);
+        let rail_rgba_st = color_for_surface(SurfaceKind::Handrail);
+
+        for st_run in &switchbacks.stairways {
+            let st_seed = (st_run.id & 0xFFFF_FFFF) as u32;
+            let st_paving = corridor_paving(st_run.paving_corridor_idx);
+
+            let make_tread_sem = |s_val: f64,
+                                  u_val: f64,
+                                  u_norm: f32,
+                                  d_nosing: f32,
+                                  step_meta: u16,
+                                  extra_flags: u32|
+             -> VertexSemantics {
+                let mut sem = VertexSemantics {
+                    surface_kind: SurfaceKind::Sidewalk as u8,
+                    material_id: material_id_for(SurfaceKind::Sidewalk),
+                    lane_id: step_meta,
+                    uv: [s_val as f32, u_val as f32],
+                    wheel_path_coord: u_norm,
+                    stop_line_dist_m: d_nosing,
+                    gutter_dist_m: -1.0,
+                    wear_seed: st_seed,
+                    flags: sem_flags::NO_PARK_ZONE | extra_flags,
+                };
+                stamp_paving(&mut sem, SurfaceKind::Sidewalk, st_paving);
+                sem
+            };
+
+            if lod == StreetscapeLod::Far {
+                // Far LOD: smooth stepped ribbon covering the stairway clear corridor.
+                let n_seg = (st_run.total_length_m / 2.5).ceil().max(2.0) as usize;
+                for k in 0..n_seg {
+                    let s0 = st_run.total_length_m * (k as f64 / n_seg as f64);
+                    let s1 = st_run.total_length_m * ((k + 1) as f64 / n_seg as f64);
+                    let (c0, _, rn0, tw0) = st_run.sample_frame(s0);
+                    let (c1, _, rn1, tw1) = st_run.sample_frame(s1);
+                    let (_, hw0) = st_run.half_widths_at(tw0);
+                    let (_, hw1) = st_run.half_widths_at(tw1);
+                    let y0 = round_mm(st_run.walk_y_at(s0));
+                    let y1 = round_mm(st_run.walk_y_at(s1));
+                    let pl0 = add(c0, scale(rn0, -hw0));
+                    let pr0 = add(c0, scale(rn0, hw0));
+                    let pl1 = add(c1, scale(rn1, -hw1));
+                    let pr1 = add(c1, scale(rn1, hw1));
+                    let q = [
+                        [pl0[0], y0, pl0[1]],
+                        [pr0[0], y0, pr0[1]],
+                        [pr1[0], y1, pr1[1]],
+                        [pl1[0], y1, pl1[1]],
+                    ];
+                    let sems = [
+                        make_tread_sem(s0, -hw0, 0.0, -1.0, 0, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s0, hw0, 1.0, -1.0, 0, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, hw1, 1.0, -1.0, 0, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, -hw1, 0.0, -1.0, 0, sem_flags::STAIR_LANDING),
+                    ];
+                    emit_oriented_quad(&mut builders, q, [0.0, 1.0, 0.0], walk_rgba_st, SurfaceKind::Sidewalk, sems);
+                }
+                continue;
+            }
+
+            let make_riser_sem =
+                |u_val: f64, h_val: f64, u_norm: f32, step_meta: u16, extra_flags: u32| -> VertexSemantics {
+                    let mut sem = VertexSemantics {
+                        surface_kind: SurfaceKind::CurbFace as u8,
+                        material_id: material_id_for(SurfaceKind::CurbFace),
+                        lane_id: step_meta,
+                        uv: [u_val as f32, h_val as f32],
+                        wheel_path_coord: u_norm,
+                        stop_line_dist_m: h_val as f32,
+                        gutter_dist_m: 0.0,
+                        wear_seed: st_seed,
+                        flags: extra_flags,
+                    };
+                    stamp_paving(&mut sem, SurfaceKind::CurbFace, st_paving);
+                    sem
+                };
+            let make_cheek_sem = |lane_id: u16, u: f64, v: f64| -> VertexSemantics {
+                VertexSemantics {
+                    surface_kind: SurfaceKind::RetainingWall as u8,
+                    material_id: material_id_for(SurfaceKind::RetainingWall),
+                    lane_id,
+                    uv: [u as f32, v as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: -1.0,
+                    wear_seed: st_seed,
+                    flags: 0,
+                }
+            };
+            let make_rail_sem = |lane_id: u16, u: f64, v: f64| -> VertexSemantics {
+                VertexSemantics {
+                    surface_kind: SurfaceKind::Handrail as u8,
+                    material_id: material_id_for(SurfaceKind::Handrail),
+                    lane_id,
+                    uv: [u as f32, v as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: -1.0,
+                    wear_seed: st_seed,
+                    flags: 0,
+                }
+            };
+
+            // A. Level landings (bottom, intermediate, and top transitions).
+            for l in &st_run.landings {
+                let span = l.s_end - l.s_start;
+                if span < 1e-3 {
+                    continue;
+                }
+                let y_l = round_mm(l.elevation_y);
+                let segs = (span / 0.90).ceil().max(1.0) as usize;
+                for k in 0..segs {
+                    let s0 = l.s_start + span * (k as f64 / segs as f64);
+                    let s1 = l.s_start + span * ((k + 1) as f64 / segs as f64);
+                    let (c0, _, rn0, tw0) = st_run.sample_frame(s0);
+                    let (c1, _, rn1, tw1) = st_run.sample_frame(s1);
+                    let (hw0, _) = st_run.half_widths_at(tw0);
+                    let (hw1, _) = st_run.half_widths_at(tw1);
+                    let pl0 = add(c0, scale(rn0, -hw0));
+                    let pr0 = add(c0, scale(rn0, hw0));
+                    let pl1 = add(c1, scale(rn1, -hw1));
+                    let pr1 = add(c1, scale(rn1, hw1));
+                    let q = [
+                        [pl0[0], y_l, pl0[1]],
+                        [pr0[0], y_l, pr0[1]],
+                        [pr1[0], y_l, pr1[1]],
+                        [pl1[0], y_l, pl1[1]],
+                    ];
+                    let d_edge0 = (s0 - l.s_start).min(l.s_end - s0).max(0.0) as f32;
+                    let d_edge1 = (s1 - l.s_start).min(l.s_end - s1).max(0.0) as f32;
+                    let sems = [
+                        make_tread_sem(s0, -hw0, 0.0, d_edge0, k as u16, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s0, hw0, 1.0, d_edge0, k as u16, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, hw1, 1.0, d_edge1, k as u16, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, -hw1, 0.0, d_edge1, k as u16, sem_flags::STAIR_LANDING),
+                    ];
+                    emit_oriented_quad(&mut builders, q, [0.0, 1.0, 0.0], walk_rgba_st, SurfaceKind::Sidewalk, sems);
+                }
+            }
+            // Buried transition closure skirts at bottom (s = 0) & top (s = L) landing ends so
+            // cross-sloped cross-street sidewalks never expose a sliver gap beneath a landing edge.
+            for &(s_end_edge, n_sign) in &[(0.0, -1.0), (st_run.total_length_m, 1.0)] {
+                let (c, tan, rn, tw) = st_run.sample_frame(s_end_edge);
+                let (hw_clr, _) = st_run.half_widths_at(tw);
+                let pl = add(c, scale(rn, -hw_clr));
+                let pr = add(c, scale(rn, hw_clr));
+                let y_top = round_mm(st_run.walk_y_at(s_end_edge));
+                let y_bot = round_mm(y_top - 0.35);
+                let want_n = [tan[0] * n_sign, 0.0, tan[1] * n_sign];
+                let q = [
+                    [pl[0], y_bot, pl[1]],
+                    [pr[0], y_bot, pr[1]],
+                    [pr[0], y_top, pr[1]],
+                    [pl[0], y_top, pl[1]],
+                ];
+                let sems = [
+                    make_riser_sem(-hw_clr, 0.0, 0.0, 0, 0),
+                    make_riser_sem(hw_clr, 0.0, 1.0, 0, 0),
+                    make_riser_sem(hw_clr, 0.35, 1.0, 0, 0),
+                    make_riser_sem(-hw_clr, 0.35, 0.0, 0, 0),
+                ];
+                emit_oriented_quad(&mut builders, q, want_n, riser_rgba_st, SurfaceKind::CurbFace, sems);
+            }
+
+            // B. Crisp 3D flights: vertical risers + horizontal treads.
+            let mut global_step_idx: u16 = 0;
+            for f in &st_run.flights {
+                for st in &f.steps {
+                    let step_id = global_step_idx & 0x3FF;
+                    global_step_idx = global_step_idx.wrapping_add(1);
+                    let y_bot = round_mm(st.y_bottom);
+                    let y_top = round_mm(st.y_top);
+                    let (c0, tan0, rn0, tw0) = st_run.sample_frame(st.s_riser);
+                    let (hw0, _) = st_run.half_widths_at(tw0);
+                    let pl0 = add(c0, scale(rn0, -hw0));
+                    let pr0 = add(c0, scale(rn0, hw0));
+
+                    // Vertical riser face (facing downhill `-tan0`).
+                    if y_top > y_bot + 1e-4 {
+                        let rise_h = y_top - y_bot;
+                        let rise_cm = ((rise_h * 100.0).round() as u16).min(63);
+                        let riser_meta = step_id | (rise_cm << 10);
+                        let q_riser = [
+                            [pl0[0], y_bot, pl0[1]],
+                            [pr0[0], y_bot, pr0[1]],
+                            [pr0[0], y_top, pr0[1]],
+                            [pl0[0], y_top, pl0[1]],
+                        ];
+                        let sems_r = [
+                            make_riser_sem(-hw0, 0.0, 0.0, riser_meta, sem_flags::STAIR_RISER),
+                            make_riser_sem(hw0, 0.0, 1.0, riser_meta, sem_flags::STAIR_RISER),
+                            make_riser_sem(hw0, rise_h, 1.0, riser_meta, sem_flags::STAIR_RISER),
+                            make_riser_sem(-hw0, rise_h, 0.0, riser_meta, sem_flags::STAIR_RISER),
+                        ];
+                        emit_oriented_quad(
+                            &mut builders,
+                            q_riser,
+                            [-tan0[0], 0.0, -tan0[1]],
+                            riser_rgba_st,
+                            SurfaceKind::CurbFace,
+                            sems_r,
+                        );
+                    }
+
+                    // Horizontal tread surface over `[s_riser, s_tread_end]`.
+                    if st.s_tread_end > st.s_riser + 1e-4 {
+                        let tread_d = (st.s_tread_end - st.s_riser) as f32;
+                        let tread_cm = ((tread_d * 100.0).round() as u16).min(63);
+                        let tread_meta = step_id | (tread_cm << 10);
+                        let (c1, _, rn1, tw1) = st_run.sample_frame(st.s_tread_end);
+                        let (hw1, _) = st_run.half_widths_at(tw1);
+                        let pl1 = add(c1, scale(rn1, -hw1));
+                        let pr1 = add(c1, scale(rn1, hw1));
+                        let q_tread = [
+                            [pl0[0], y_top, pl0[1]],
+                            [pr0[0], y_top, pr0[1]],
+                            [pr1[0], y_top, pr1[1]],
+                            [pl1[0], y_top, pl1[1]],
+                        ];
+                        let sems_t = [
+                            make_tread_sem(st.s_riser, -hw0, 0.0, 0.0, tread_meta, sem_flags::STAIR_TREAD),
+                            make_tread_sem(st.s_riser, hw0, 1.0, 0.0, tread_meta, sem_flags::STAIR_TREAD),
+                            make_tread_sem(st.s_tread_end, hw1, 1.0, tread_d, tread_meta, sem_flags::STAIR_TREAD),
+                            make_tread_sem(st.s_tread_end, -hw1, 0.0, tread_d, tread_meta, sem_flags::STAIR_TREAD),
+                        ];
+                        emit_oriented_quad(
+                            &mut builders,
+                            q_tread,
+                            [0.0, 1.0, 0.0],
+                            walk_rgba_st,
+                            SurfaceKind::Sidewalk,
+                            sems_t,
+                        );
+                    }
+                }
+            }
+
+            // C. Continuous solid concrete cheek-walls / stair stringers along BOTH sides,
+            //    coping proud above step nosings & footings buried -0.45 m into ground/terrace.
+            let mut cheek_s: Vec<f64> = st_run.spine_s.clone();
+            for (fi, f) in st_run.flights.iter().enumerate() {
+                let prev_end = if fi == 0 { 0.0 } else { st_run.flights[fi - 1].s_end };
+                let s_ramp_start = (f.s_start - f.tread_d).max(prev_end);
+                cheek_s.push(s_ramp_start);
+                cheek_s.push(f.s_end);
+            }
+            cheek_s.sort_by(|a, b| a.total_cmp(b));
+            cheek_s.dedup_by(|a, b| (*a - *b).abs() < 0.02);
+            let mut dense_cheek_s: Vec<f64> = Vec::with_capacity(cheek_s.len() * 2);
+            dense_cheek_s.push(cheek_s[0]);
+            for w in cheek_s.windows(2) {
+                let span = w[1] - w[0];
+                let segs = (span / 0.90).ceil().max(1.0) as usize;
+                for k in 1..=segs {
+                    dense_cheek_s.push(w[0] + span * (k as f64 / segs as f64));
+                }
+            }
+
+            for side in [-1i8, 1i8] {
+                let s_sign = side as f64;
+                let cn = dense_cheek_s.len();
+                let mut in_top = Vec::with_capacity(cn);
+                let mut in_bot = Vec::with_capacity(cn);
+                let mut out_top = Vec::with_capacity(cn);
+                let mut out_bot = Vec::with_capacity(cn);
+                let mut out_n_xz = Vec::with_capacity(cn);
+                let mut tan_xz = Vec::with_capacity(cn);
+
+                for &sv in &dense_cheek_s {
+                    let (c, tan, rn, tw) = st_run.sample_frame(sv);
+                    let (hw_clr, hw_tot) = st_run.half_widths_at(tw);
+                    let pi = add(c, scale(rn, s_sign * hw_clr));
+                    let po = add(c, scale(rn, s_sign * hw_tot));
+                    let yt = round_mm(st_run.coping_y_at(sv));
+                    let g_min = terrain
+                        .sample_ground(pi[0], pi[1])
+                        .min(terrain.sample_ground(po[0], po[1]));
+                    let y_step = st_run.walk_y_at(sv);
+                    let yb = round_mm(g_min.min(y_step) - 0.45);
+                    in_top.push([pi[0], yt, pi[1]]);
+                    in_bot.push([pi[0], yb, pi[1]]);
+                    out_top.push([po[0], yt, po[1]]);
+                    out_bot.push([po[0], yb, po[1]]);
+                    out_n_xz.push([rn[0] * s_sign, rn[1] * s_sign]);
+                    tan_xz.push(tan);
+                }
+
+                for k in 0..cn.saturating_sub(1) {
+                    let s0 = dense_cheek_s[k];
+                    let s1 = dense_cheek_s[k + 1];
+                    let on = out_n_xz[k];
+                    let h0 = (out_top[k][1] - out_bot[k][1]).max(0.0);
+                    let h1 = (out_top[k + 1][1] - out_bot[k + 1][1]).max(0.0);
+
+                    // Outer cheek-wall vertical face (facing garden terraces / buildings).
+                    emit_oriented_quad(
+                        &mut builders,
+                        [out_bot[k], out_bot[k + 1], out_top[k + 1], out_top[k]],
+                        [on[0], 0.0, on[1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(0, s0, -h0),
+                            make_cheek_sem(0, s1, -h1),
+                            make_cheek_sem(0, s1, 0.0),
+                            make_cheek_sem(0, s0, 0.0),
+                        ],
+                    );
+                    // Inner cheek-wall vertical face (facing stair treads).
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_bot[k], in_bot[k + 1], in_top[k + 1], in_top[k]],
+                        [-on[0], 0.0, -on[1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(0, s0, -h0),
+                            make_cheek_sem(0, s1, -h1),
+                            make_cheek_sem(0, s1, 0.0),
+                            make_cheek_sem(0, s0, 0.0),
+                        ],
+                    );
+                    // Top concrete coping cap (`lane_id = 1`, crisp upward/sloped normal).
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_top[k], out_top[k], out_top[k + 1], in_top[k + 1]],
+                        [0.0, 1.0, 0.0],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(1, s0, 0.0),
+                            make_cheek_sem(1, s0, st_run.cheek_width_m),
+                            make_cheek_sem(1, s1, st_run.cheek_width_m),
+                            make_cheek_sem(1, s1, 0.0),
+                        ],
+                    );
+                }
+                // Closed vertical concrete end-caps at bottom (`k = 0`) and top (`k = cn - 1`).
+                if cn >= 2 {
+                    let last = cn - 1;
+                    let h_b = (out_top[0][1] - out_bot[0][1]).max(0.0);
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_bot[0], out_bot[0], out_top[0], in_top[0]],
+                        [-tan_xz[0][0], 0.0, -tan_xz[0][1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(2, 0.0, -h_b),
+                            make_cheek_sem(2, st_run.cheek_width_m, -h_b),
+                            make_cheek_sem(2, st_run.cheek_width_m, 0.0),
+                            make_cheek_sem(2, 0.0, 0.0),
+                        ],
+                    );
+                    let h_t = (out_top[last][1] - out_bot[last][1]).max(0.0);
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_bot[last], out_bot[last], out_top[last], in_top[last]],
+                        [tan_xz[last][0], 0.0, tan_xz[last][1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(2, 0.0, -h_t),
+                            make_cheek_sem(2, st_run.cheek_width_m, -h_t),
+                            make_cheek_sem(2, st_run.cheek_width_m, 0.0),
+                            make_cheek_sem(2, 0.0, 0.0),
+                        ],
+                    );
+                }
+            }
+
+            // D. Continuous dark-painted tubular steel handrails + mid-rails + vertical stanchion
+            //    posts (`SurfaceKind::Handrail`, 6-sided smooth tubular geometry, 0 extra draw calls).
+            const TUBE_SIDES: usize = 6;
+            let emit_tube_polyline = |builders: &mut BTreeMap<(i32, i32), TileBuilder>,
+                                      pts: &[[f64; 3]],
+                                      side_ns: &[P2],
+                                      radius: f64,
+                                      barrel_lane: u16| {
+                let m = pts.len();
+                if m < 2 || side_ns.len() != m || radius <= 1e-4 {
+                    return;
+                }
+                let mut rings: Vec<[[f64; 3]; TUBE_SIDES]> = Vec::with_capacity(m);
+                let mut r_nrms: Vec<[[f64; 3]; TUBE_SIDES]> = Vec::with_capacity(m);
+                let mut s_acc = Vec::with_capacity(m);
+                let mut acc = 0.0f64;
+                let norm3 = |v: [f64; 3]| -> [f64; 3] {
+                    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                    if l > 1e-9 { [v[0] / l, v[1] / l, v[2] / l] } else { [0.0, 1.0, 0.0] }
+                };
+                let cross3 = |a: [f64; 3], b: [f64; 3]| -> [f64; 3] {
+                    [
+                        a[1] * b[2] - a[2] * b[1],
+                        a[2] * b[0] - a[0] * b[2],
+                        a[0] * b[1] - a[1] * b[0],
+                    ]
+                };
+                for i in 0..m {
+                    if i > 0 {
+                        let dx = pts[i][0] - pts[i - 1][0];
+                        let dy = pts[i][1] - pts[i - 1][1];
+                        let dz = pts[i][2] - pts[i - 1][2];
+                        acc += (dx * dx + dy * dy + dz * dz).sqrt();
+                    }
+                    s_acc.push(acc);
+                    let tan = if i == 0 {
+                        norm3([pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]])
+                    } else if i + 1 == m {
+                        norm3([
+                            pts[m - 1][0] - pts[m - 2][0],
+                            pts[m - 1][1] - pts[m - 2][1],
+                            pts[m - 1][2] - pts[m - 2][2],
+                        ])
+                    } else {
+                        let t0 = norm3([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]]);
+                        let t1 = norm3([pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]]);
+                        norm3([t0[0] + t1[0], t0[1] + t1[1], t0[2] + t1[2]])
+                    };
+                    // Twist-free analytical Bishop frame: `u_axis` horizontal transverse, `v_axis = u x tan`.
+                    let u_raw = [side_ns[i][0], 0.0, side_ns[i][1]];
+                    let dot_ut = u_raw[0] * tan[0] + u_raw[1] * tan[1] + u_raw[2] * tan[2];
+                    let u_axis = norm3([
+                        u_raw[0] - tan[0] * dot_ut,
+                        u_raw[1] - tan[1] * dot_ut,
+                        u_raw[2] - tan[2] * dot_ut,
+                    ]);
+                    let v_axis = norm3(cross3(u_axis, tan));
+                    let mut ring = [[0.0; 3]; TUBE_SIDES];
+                    let mut nrms = [[0.0; 3]; TUBE_SIDES];
+                    for j in 0..TUBE_SIDES {
+                        let ang = (j as f64) * std::f64::consts::TAU / (TUBE_SIDES as f64);
+                        let ca = ang.cos();
+                        let sa = ang.sin();
+                        let rn = [
+                            u_axis[0] * ca + v_axis[0] * sa,
+                            u_axis[1] * ca + v_axis[1] * sa,
+                            u_axis[2] * ca + v_axis[2] * sa,
+                        ];
+                        nrms[j] = rn;
+                        ring[j] = [
+                            pts[i][0] + rn[0] * radius,
+                            pts[i][1] + rn[1] * radius,
+                            pts[i][2] + rn[2] * radius,
+                        ];
+                    }
+                    rings.push(ring);
+                    r_nrms.push(nrms);
+                }
+                for i in 0..m - 1 {
+                    for j in 0..TUBE_SIDES {
+                        let jn = (j + 1) % TUBE_SIDES;
+                        let n0 = r_nrms[i][j];
+                        let n1 = r_nrms[i][jn];
+                        let want_n = [n0[0] + n1[0], n0[1] + n1[1], n0[2] + n1[2]];
+                        let v0 = j as f64 / TUBE_SIDES as f64;
+                        let v1 = (j + 1) as f64 / TUBE_SIDES as f64;
+                        emit_oriented_quad(
+                            builders,
+                            [rings[i][j], rings[i][jn], rings[i + 1][jn], rings[i + 1][j]],
+                            want_n,
+                            rail_rgba_st,
+                            SurfaceKind::Handrail,
+                            [
+                                make_rail_sem(barrel_lane, s_acc[i], v0),
+                                make_rail_sem(barrel_lane, s_acc[i], v1),
+                                make_rail_sem(barrel_lane, s_acc[i + 1], v1),
+                                make_rail_sem(barrel_lane, s_acc[i + 1], v0),
+                            ],
+                        );
+                    }
+                }
+                // Closed end-caps (`lane_id = 3`).
+                let t_start = norm3([pts[0][0] - pts[1][0], pts[0][1] - pts[1][1], pts[0][2] - pts[1][2]]);
+                let t_end = norm3([
+                    pts[m - 1][0] - pts[m - 2][0],
+                    pts[m - 1][1] - pts[m - 2][1],
+                    pts[m - 1][2] - pts[m - 2][2],
+                ]);
+                let c_sem = make_rail_sem(3, 0.0, 0.0);
+                for j in 0..TUBE_SIDES {
+                    let jn = (j + 1) % TUBE_SIDES;
+                    emit_oriented_tri(
+                        builders,
+                        [pts[0], rings[0][j], rings[0][jn]],
+                        t_start,
+                        rail_rgba_st,
+                        SurfaceKind::Handrail,
+                        [c_sem; 3],
+                    );
+                    emit_oriented_tri(
+                        builders,
+                        [pts[m - 1], rings[m - 1][j], rings[m - 1][jn]],
+                        t_end,
+                        rail_rgba_st,
+                        SurfaceKind::Handrail,
+                        [c_sem; 3],
+                    );
+                }
+            };
+
+            for hr in &st_run.handrails {
+                emit_tube_polyline(
+                    &mut builders,
+                    &hr.top_rail_pts,
+                    &hr.rail_normals_xz,
+                    hr.top_radius_m,
+                    1,
+                );
+                emit_tube_polyline(
+                    &mut builders,
+                    &hr.mid_rail_pts,
+                    &hr.rail_normals_xz,
+                    hr.mid_radius_m,
+                    1,
+                );
+                for &(base_p, _coping_y, top_p) in &hr.posts {
+                    let pr = hr.post_radius_m;
+                    let mut bot_r = [[0.0; 3]; TUBE_SIDES];
+                    let mut top_r = [[0.0; 3]; TUBE_SIDES];
+                    let mut rad_n = [[0.0; 3]; TUBE_SIDES];
+                    for j in 0..TUBE_SIDES {
+                        let ang = (j as f64) * std::f64::consts::TAU / (TUBE_SIDES as f64);
+                        let (ca, sa) = (ang.cos(), ang.sin());
+                        rad_n[j] = [ca, 0.0, sa];
+                        bot_r[j] = [base_p[0] + ca * pr, base_p[1], base_p[2] + sa * pr];
+                        top_r[j] = [top_p[0] + ca * pr, top_p[1], top_p[2] + sa * pr];
+                    }
+                    let h_post = (top_p[1] - base_p[1]).max(0.05);
+                    for j in 0..TUBE_SIDES {
+                        let jn = (j + 1) % TUBE_SIDES;
+                        let want_n = [rad_n[j][0] + rad_n[jn][0], 0.0, rad_n[j][2] + rad_n[jn][2]];
+                        let v0 = j as f64 / TUBE_SIDES as f64;
+                        let v1 = (j + 1) as f64 / TUBE_SIDES as f64;
+                        emit_oriented_quad(
+                            &mut builders,
+                            [bot_r[j], bot_r[jn], top_r[jn], top_r[j]],
+                            want_n,
+                            rail_rgba_st,
+                            SurfaceKind::Handrail,
+                            [
+                                make_rail_sem(2, 0.0, v0),
+                                make_rail_sem(2, 0.0, v1),
+                                make_rail_sem(2, h_post, v1),
+                                make_rail_sem(2, h_post, v0),
+                            ],
+                        );
+                        emit_oriented_tri(
+                            &mut builders,
+                            [top_p, top_r[j], top_r[jn]],
+                            [0.0, 1.0, 0.0],
+                            rail_rgba_st,
+                            SurfaceKind::Handrail,
+                            [make_rail_sem(3, h_post, 0.0); 3],
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // Precompute padded switchback envelope & stairway clip polygons ONCE (empty = zero cost
+    // on 99.9% of city tiles) so flanking `CityBlock` sidewalks/curbs, `ExteriorWalkStrip`s,
+    // `CurbRamp`s, and legacy retaining walls stay 100% strictly clear of every switchback garden
+    // envelope AND stepped stairway!
+    let pad_ring = |ring: &[P2], margin: f64| -> Vec<P2> {
+        crate::geom2d::poly_offset(ring, margin)
+            .into_iter()
+            .max_by(|a, b| {
+                crate::geom2d::polygon_area(&a.outer)
+                    .total_cmp(&crate::geom2d::polygon_area(&b.outer))
+            })
+            .map(|s| s.outer)
+            .unwrap_or_else(|| ring.to_vec())
+    };
+    let mut sb_envelopes: Vec<((P2, P2), Vec<P2>)> = switchbacks
+        .corridors
+        .iter()
+        .filter(|sb| sb.envelope_polygon.len() >= 3)
+        .map(|sb| {
+            let padded = pad_ring(&sb.envelope_polygon, 0.06);
+            (crate::geom2d::bbox(&padded), padded)
+        })
+        .collect();
+    let mut stair_footprints: Vec<((P2, P2), Vec<P2>)> = Vec::new();
+    for st_run in &switchbacks.stairways {
+        if st_run.footprint_polygon.len() >= 3 {
+            let fp_pad = pad_ring(&st_run.footprint_polygon, 0.06);
+            let bb = crate::geom2d::bbox(&fp_pad);
+            stair_footprints.push((bb, fp_pad.clone()));
+            sb_envelopes.push((bb, fp_pad));
+        }
+        if st_run.flank_clip_polygon.len() >= 3 {
+            let fc_pad = pad_ring(&st_run.flank_clip_polygon, 0.04);
+            sb_envelopes.push((crate::geom2d::bbox(&fc_pad), fc_pad));
+        }
+    }
+    let pt_in_sb_env = |p: P2, pad: f64| -> bool {
+        if sb_envelopes.is_empty() {
+            return false;
+        }
+        let pbb = (p, p);
+        sb_envelopes.iter().any(|(ebb, ep)| {
+            crate::geom2d::bboxes_overlap(pbb, *ebb, pad + 0.05)
+                && (point_in_polygon(p, ep)
+                    || (pad > 0.0 && crate::geom2d::distance_to_ring_boundary(p, ep) <= pad))
+        })
+    };
+    let pt_near_stair = |p: P2, pad: f64| -> bool {
+        if stair_footprints.is_empty() {
+            return false;
+        }
+        let pbb = (p, p);
+        stair_footprints.iter().any(|(sbb, sp)| {
+            crate::geom2d::bboxes_overlap(pbb, *sbb, pad + 0.05)
+                && (point_in_polygon(p, sp)
+                    || (pad > 0.0 && crate::geom2d::distance_to_ring_boundary(p, sp) <= pad))
+        })
+    };
+
     // 2. Single-Polygon Junction Areas (clipped per 128 m tile before earcut for exact 0 mm seams!).
     for (ji, j) in jlayout.junctions.iter().enumerate() {
         let j_seed = (j.cluster_id & 0xFFFF_FFFF) as u32;
@@ -2180,7 +3317,7 @@ pub fn build_meshes_lod_with_paving(
                     let in_cw = contract.pedestrian_graph.crosswalks.iter().any(|cw| {
                         cw.level_id == 0 && cw.polygon_2d.len() >= 3 && point_in_polygon(mid, &cw.polygon_2d)
                     });
-                    if in_ramp || in_cw {
+                    if in_ramp || in_cw || pt_in_sb_env(mid, 0.15) {
                         s_acc += seg_len;
                         continue;
                     }
@@ -2274,6 +3411,14 @@ pub fn build_meshes_lod_with_paving(
                 // Verify the ramp apron actually seats onto a ground sidewalk (never floats over
                 // open air, planters, or hairpin bends).
                 let r_mid = crate::geom2d::polygon_centroid(&r.polygon);
+                if pt_in_sb_env(r_mid, 0.15)
+                    || pt_in_sb_env(r.kerb_point, 0.15)
+                    || r.polygon.iter().any(|&p| pt_in_sb_env(p, 0.05))
+                    || pt_near_stair(r_mid, 2.2)
+                    || pt_near_stair(r.kerb_point, 2.2)
+                {
+                    continue;
+                }
                 let on_walk = blocks.blocks.iter().any(|b| {
                     b.kerb_loop.len() >= 3
                         && point_in_polygon(r_mid, &b.kerb_loop)
@@ -2453,6 +3598,12 @@ pub fn build_meshes_lod_with_paving(
         let mut block_sw_cutters: Vec<Vec<P2>> = Vec::new();
         let mut block_ct_cutters: Vec<Vec<P2>> = Vec::new();
         let mut block_pins: Vec<P2> = Vec::new();
+        for (ebb, ep) in &sb_envelopes {
+            if crate::geom2d::bboxes_overlap(bbb, *ebb, 0.25) {
+                block_sw_cutters.push(ep.clone());
+                block_ct_cutters.push(ep.clone());
+            }
+        }
         for cg in &block_cgs {
             block_sw_cutters.push(cg.cutter_poly.clone());
             block_ct_cutters.push(cg.cutter_poly.clone());
@@ -2484,7 +3635,7 @@ pub fn build_meshes_lod_with_paving(
                             (tq_raw[0][0] + tq_raw[1][0] + tq_raw[2][0] + tq_raw[3][0]) * 0.25,
                             (tq_raw[0][1] + tq_raw[1][1] + tq_raw[2][1] + tq_raw[3][1]) * 0.25,
                         ];
-                        if !point_in_polygon(mid, &b.kerb_loop) {
+                        if !point_in_polygon(mid, &b.kerb_loop) || pt_in_sb_env(mid, 0.10) {
                             continue;
                         }
                         let mut tq = *tq_raw;
@@ -2782,6 +3933,12 @@ pub fn build_meshes_lod_with_paving(
             let mut ext_sw_cutters: Vec<Vec<P2>> = Vec::new();
             let mut ext_ct_cutters: Vec<Vec<P2>> = Vec::new();
             let mut ext_pins: Vec<P2> = Vec::new();
+            for (ebb_sb, ep) in &sb_envelopes {
+                if crate::geom2d::bboxes_overlap(ebb, *ebb_sb, 0.25) {
+                    ext_sw_cutters.push(ep.clone());
+                    ext_ct_cutters.push(ep.clone());
+                }
+            }
             for cg in &ext_cgs {
                 ext_sw_cutters.push(cg.cutter_poly.clone());
                 ext_ct_cutters.push(cg.cutter_poly.clone());
@@ -2870,7 +4027,7 @@ pub fn build_meshes_lod_with_paving(
                             (tq[0][0] + tq[1][0] + tq[2][0] + tq[3][0]) * 0.25,
                             (tq[0][1] + tq[1][1] + tq[2][1] + tq[3][1]) * 0.25,
                         ];
-                        if !point_in_polygon(mid, &ext.polygon) {
+                        if !point_in_polygon(mid, &ext.polygon) || pt_in_sb_env(mid, 0.10) {
                             continue;
                         }
                         let q3 = tq.map(|p| [p[0], eval_walk_y(p), p[1]]);
@@ -2996,7 +4153,27 @@ pub fn build_meshes_lod_with_paving(
         };
         let ext_fallback_paving = corridor_paving(ext.corridor_idx)
             .map(|rp| with_block_variation(rp, ext.id));
-        for (tkey, po, ph) in clip_poly_per_subcell(&ext.polygon, &ext.holes, 8.0) {
+        let ext_bb = crate::geom2d::bbox(&ext.polygon);
+        let ext_sb_clips: Vec<Vec<P2>> = sb_envelopes
+            .iter()
+            .filter(|(ebb_sb, _)| crate::geom2d::bboxes_overlap(ext_bb, *ebb_sb, 0.25))
+            .map(|(_, ep)| ep.clone())
+            .collect();
+        let ext_fallback_shapes: Vec<crate::geom2d::PolyShape> = if ext_sb_clips.is_empty() {
+            vec![crate::geom2d::PolyShape {
+                outer: ext.polygon.clone(),
+                holes: ext.holes.clone(),
+            }]
+        } else {
+            let mut sub_all = ext.holes.clone();
+            sub_all.extend(ext_sb_clips);
+            crate::geom2d::poly_difference(&ext.polygon, &sub_all)
+        };
+        for ef in &ext_fallback_shapes {
+            if ef.outer.len() < 3 || crate::geom2d::polygon_area(&ef.outer) < 0.02 {
+                continue;
+            }
+            for (tkey, po, ph) in clip_poly_per_subcell(&ef.outer, &ef.holes, 8.0) {
             let d_po = subdivide_ring_edges(&po, 8.0);
             let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 8.0)).collect();
             let (verts, tris) = triangulate_polygon(&d_po, &d_ph);
@@ -3035,6 +4212,7 @@ pub fn build_meshes_lod_with_paving(
                 tb.push_tri(pts, rgba, skind, sems);
             }
         }
+        }
     }
 
     // 4. Driveways, Surface Parking Lots, Retaining Walls & Pavement Markings (Near LOD only).
@@ -3047,6 +4225,9 @@ pub fn build_meshes_lod_with_paving(
     for cg in &carved_geoms {
         let d = &access.driveways[cg.d_idx];
         carved_done[cg.d_idx] = true;
+        if pt_in_sb_env(d.curb_point, 0.15) || pt_in_sb_env(d.inner_point, 0.15) {
+            continue;
+        }
         let seed = (d.id & 0xFFFF_FFFF) as u32;
         let d_paving = d.corridor_idx.and_then(&corridor_paving);
         let local_roads: Vec<((P2, P2), &[P2])> = ground_road_refs
@@ -3189,7 +4370,7 @@ pub fn build_meshes_lod_with_paving(
         }
     }
     for (di, d) in access.driveways.iter().enumerate() {
-        if carved_done[di] {
+        if carved_done[di] || pt_in_sb_env(d.curb_point, 0.15) || pt_in_sb_env(d.inner_point, 0.15) {
             continue;
         }
         let seed = (d.id & 0xFFFF_FFFF) as u32;
@@ -3274,6 +4455,10 @@ pub fn build_meshes_lod_with_paving(
 
     let rw_rgba = color_for_surface(SurfaceKind::RetainingWall);
     for rw in &heights.retaining_walls {
+        let mid2 = [0.5 * (rw.a_top[0] + rw.b_top[0]), 0.5 * (rw.a_top[2] + rw.b_top[2])];
+        if pt_in_sb_env(mid2, 0.25) {
+            continue;
+        }
         let seed = (rw.id & 0xFFFF_FFFF) as u32;
         let sem = VertexSemantics {
             surface_kind: SurfaceKind::RetainingWall as u8,
@@ -3457,6 +4642,19 @@ pub fn build_meshes_lod_with_paving(
                         blockers.push(wpoly.to_vec());
                     }
                 }
+                for sb in &switchbacks.corridors {
+                    if sb.envelope_polygon.len() >= 3
+                        && crate::geom2d::bboxes_overlap(qbb, crate::geom2d::bbox(&sb.envelope_polygon), 0.02)
+                        && quad_may_touch(&sb.envelope_polygon)
+                    {
+                        blockers.push(sb.envelope_polygon.clone());
+                    }
+                }
+                for (sbb, sp) in &stair_footprints {
+                    if crate::geom2d::bboxes_overlap(qbb, *sbb, 0.02) && quad_may_touch(sp) {
+                        blockers.push(sp.clone());
+                    }
+                }
             }
             if blockers.is_empty() {
                 let pts = q.map(|p| [p[0], eval_marking_y(p, m.level_id), p[1]]);
@@ -3509,9 +4707,9 @@ fn subdivide_ring_with_pins(ring: &[P2], max_step_m: f64, pins: &[P2]) -> Vec<P2
         }
         let mut on_edge: Vec<(f64, P2)> = Vec::new();
         for &p in pins {
-            let (_, t, d) = crate::geom2d::project_point_to_segment(p, a, b);
-            if d <= 0.015 && t > 1e-4 && t < 1.0 - 1e-4 {
-                on_edge.push((t, p));
+            let (q, t, d) = crate::geom2d::project_point_to_segment(p, a, b);
+            if d <= 0.003 && t > 1e-4 && t < 1.0 - 1e-4 {
+                on_edge.push((t, q));
             }
         }
         on_edge.sort_by(|x, y| x.0.total_cmp(&y.0));

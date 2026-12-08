@@ -1410,6 +1410,47 @@ pub fn build_access_and_roadside(
     Ok(out)
 }
 
+/// Append universal S6 terraced planting zones (`RoadsideZoneKind::Hedge` along curved
+/// retaining-wall/curb/stair borders and `RoadsideZoneKind::PlantingStrip` inside every
+/// teardrop terrace bed) emitted by solved `SwitchbackCorridor`s.
+pub fn append_switchback_roadside_zones(
+    access: &mut AccessAndRoadsideLayout,
+    switchbacks: &crate::switchback::SwitchbackLayout,
+) {
+    for sb in &switchbacks.corridors {
+        for hr in &sb.hedge_runs {
+            if hr.footprint_polygon.len() < 3 {
+                continue;
+            }
+            access.roadside_zones.push(RoadsideZone {
+                id: stable_id("sb-zone-hedge", &hr.id.to_string()),
+                kind: RoadsideZoneKind::Hedge,
+                corridor_idx: Some(sb.corridor_idx),
+                level_id: 0,
+                polygon: hr.footprint_polygon.clone(),
+                height_m: hr.height_m,
+                provenance: ProvenanceKind::Rulebook,
+            });
+        }
+        for ter in &sb.terraces {
+            for (pi, poly) in ter.planting_polygons.iter().enumerate() {
+                if poly.len() < 3 {
+                    continue;
+                }
+                access.roadside_zones.push(RoadsideZone {
+                    id: stable_id("sb-zone-bed", &format!("{}:{pi}", ter.id)),
+                    kind: RoadsideZoneKind::PlantingStrip,
+                    corridor_idx: Some(sb.corridor_idx),
+                    level_id: 0,
+                    polygon: poly.clone(),
+                    height_m: 0.0,
+                    provenance: ProvenanceKind::Rulebook,
+                });
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -498,7 +498,9 @@ pub fn apply_to_semantics(sem: &mut VertexSemantics, kind: SurfaceKind, resolved
         | SurfaceKind::CurbFace
         | SurfaceKind::CurbTop => resolved.sidewalk,
         SurfaceKind::Verge | SurfaceKind::Grass => PavingMaterial::Compacted,
-        SurfaceKind::Marking | SurfaceKind::RetainingWall | SurfaceKind::BikeLane => resolved.carriageway,
+        SurfaceKind::Marking | SurfaceKind::RetainingWall | SurfaceKind::BikeLane | SurfaceKind::Handrail => {
+            resolved.carriageway
+        }
     };
     sem.material_id = pack_material_id(paving, resolved.curb);
     // Preserve high 16 bits of caller wear_seed while encoding block variation seed in low 16 bits
@@ -608,6 +610,33 @@ pub fn resolve_network_paving(
     }
 
     Ok(ResolvedPavingPlan { corridors, junctions })
+}
+
+/// Apply steep-grade poured-concrete default on untagged Tier 3 switchbacks (`chord_slope >= 0.10`,
+/// matching real-world concrete hillside street standards, e.g. SF Public Works Subdivision Rules:
+/// concrete pavement on steep slopes) while strictly preserving all Tier 1 OSM `surface=` tags and
+/// Tier 2 regional overlays (e.g. Lombard St brick, cobblestone alleys, or explicit `surface=asphalt`).
+pub fn apply_switchback_grade_paving(
+    plan: &mut ResolvedPavingPlan,
+    switchbacks: &crate::switchback::SwitchbackLayout,
+) {
+    for sb in &switchbacks.corridors {
+        if sb.metrics.chord_slope < 0.10 {
+            continue;
+        }
+        if let Some(rp) = plan.corridors.get_mut(sb.corridor_idx) {
+            if rp.carriageway_tier == ResolutionTier::RulebookDefault
+                && matches!(
+                    rp.carriageway,
+                    PavingMaterial::AsphaltFresh
+                        | PavingMaterial::AsphaltWorn
+                        | PavingMaterial::AsphaltDamaged
+                )
+            {
+                rp.carriageway = PavingMaterial::ConcreteBroom;
+            }
+        }
+    }
 }
 
 /// Parse an OSM `surface=` or `sidewalk:surface=` tag (+ optional `smoothness=`).

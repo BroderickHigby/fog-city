@@ -442,6 +442,31 @@ pub fn solve_heights(
             LevelKind::TunnelBore | LevelKind::CutAndCover => max_grade_conn,
             LevelKind::Ground => max_grade_ramp * 4.5, // urban hills (e.g. SF 31.5% Filbert) follow surveyed terrain
         };
+        if c.is_switchback && c.level_kind == LevelKind::Ground && tc.centerline.len() >= 2 {
+            let sec = &sections[ci];
+            let half_w = 0.5 * (sec.carriage_left_m + sec.carriage_right_m);
+            let (stations_s, datums_y) = crate::switchback::solve_switchback_profile(
+                &tc.centerline,
+                half_w,
+                curb_height_m,
+                road_lift_m,
+                terrain,
+            );
+            let mut realized = 0.0f64;
+            for i in 0..datums_y.len().saturating_sub(1) {
+                let ds = (stations_s[i + 1] - stations_s[i]).max(0.1);
+                realized = realized.max(((datums_y[i + 1] - datums_y[i]) / ds).abs());
+            }
+            profiles.push(CorridorProfile {
+                corridor_idx: ci,
+                level_id: c.level_id,
+                max_grade_allowed: max_grade,
+                realized_max_grade: realized,
+                stations_s,
+                datums_y,
+            });
+            continue;
+        }
         let cum = arc_lengths(&tc.centerline);
         let total = *cum.last().unwrap_or(&0.0);
         // Never clamp ground corridor station spacing to 64 coarse steps (keeps long arterials
@@ -537,7 +562,7 @@ pub fn solve_heights(
     };
 
     for (ci, (tc, sec)) in jlayout.trimmed_corridors.iter().zip(sections).enumerate() {
-        if tc.level_id != 0 || tc.centerline.len() < 2 {
+        if tc.level_id != 0 || tc.centerline.len() < 2 || net.corridors[ci].is_switchback {
             continue;
         }
         let prof = &profiles[ci];

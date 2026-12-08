@@ -77,6 +77,8 @@ pub struct Corridor {
     pub cul_de_sac: bool,
     #[serde(default)]
     pub over_cut: bool,
+    #[serde(default)]
+    pub is_switchback: bool,
     pub taper_hint: crate::ingest::TaperHintKind,
     #[serde(default)]
     pub surface: Option<String>,
@@ -249,6 +251,16 @@ fn est_way_half_width(w: &SourceWay, lane_w: f64, parking_w: f64, gutter_w: f64)
 
 /// Run S1 Network Cleanup from S0 `SourceNetwork` using `Rulebook` parameters (zero literals).
 pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<CleanedNetwork> {
+    clean_network_with_switchbacks(source, rulebook, &HashSet::new())
+}
+
+/// Run S1 Network Cleanup with an optional set of detected switchback `SourceWay` IDs
+/// (empty when `--switchback-streets` is off, preserving exact previous behavior).
+pub fn clean_network_with_switchbacks(
+    source: &SourceNetwork,
+    rulebook: &Rulebook,
+    switchback_way_ids: &HashSet<String>,
+) -> Result<CleanedNetwork> {
     let lane_w = rulebook.lane_width_urban()?;
     let parking_w = rulebook.parking_parallel_width()?;
     let gutter_w = rulebook.gutter_width()?;
@@ -483,7 +495,11 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         }
         let wi = &vehicle_ways[i];
         let mut paired: Option<(usize, f64)> = None;
-        if wi.oneway != SourceOneway::Both && !wi.roundabout && !wi.highway.ends_with("_link") {
+        if wi.oneway != SourceOneway::Both
+            && !wi.roundabout
+            && !wi.highway.ends_with("_link")
+            && !switchback_way_ids.contains(&wi.id)
+        {
             let ci = arc_lengths(&wi.points);
             let li = *ci.last().unwrap();
             let (mi, di) = sample_polyline(&wi.points, &ci, li * 0.5);
@@ -499,6 +515,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                     || wj.highway != wi.highway
                     || wj.oneway == SourceOneway::Both
                     || wj.roundabout
+                    || switchback_way_ids.contains(&wj.id)
                 {
                     continue;
                 }
@@ -757,8 +774,13 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         let li = merged_ways[i].0.layer;
         let pi = &merged_ways[i].0.points;
         let ci = arc_lengths(pi);
+        let i_is_sb = switchback_way_ids.contains(&merged_ways[i].0.id);
         for j in (i + 1)..merged_ways.len() {
             if merged_ways[j].0.layer != li {
+                continue;
+            }
+            let j_is_sb = switchback_way_ids.contains(&merged_ways[j].0.id);
+            if i_is_sb || j_is_sb {
                 continue;
             }
             if !bboxes_overlap(way_bboxes[i], way_bboxes[j], 0.25) {
@@ -848,6 +870,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             for j in 0..merged_ways.len() {
                 if merged_ways[j].0.layer != li
                     || merged_ways[j].0.points.len() < 2
+                    || switchback_way_ids.contains(&merged_ways[j].0.id)
                     || members.iter().any(|&(mi, _)| mi == j)
                 {
                     continue;
@@ -967,6 +990,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 shared_plaza: w.shared_plaza,
                 cul_de_sac: w.cul_de_sac,
                 over_cut: w.over_cut,
+                is_switchback: switchback_way_ids.contains(&w.id),
                 taper_hint: w.taper_hint,
                 surface: w.surface.clone(),
                 sidewalk_surface: w.sidewalk_surface.clone(),

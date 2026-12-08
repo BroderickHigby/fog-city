@@ -793,6 +793,40 @@ pub struct AccessibleCount {
     pub van: u32,
 }
 
+/// Cited public stairway and continuous circular handrail dimensions read strictly from
+/// the active `Rulebook` (`stair-riser-height`, `stair-tread-depth`, `stair-landing-depth`,
+/// `stair-flight-rise-max`, `public-stair-circular-handrail`, and `ramp-running-slope-max`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StairStandards {
+    pub riser_min_m: f64,
+    pub riser_max_m: f64,
+    pub tread_min_m: f64,
+    pub landing_depth_m: f64,
+    pub flight_rise_max_m: f64,
+    pub handrail_height_min_m: f64,
+    pub handrail_height_max_m: f64,
+    pub handrail_diameter_min_m: f64,
+    pub handrail_diameter_max_m: f64,
+    pub handrail_extension_min_m: f64,
+    /// Maximum accessible pedestrian ramp running slope (ratio, e.g. 0.0833 = 1:12 in CA);
+    /// pedestrian flanks steeper than this transition to stepped stairways with handrails.
+    pub ramp_slope_max: f64,
+}
+
+impl StairStandards {
+    /// Nominal gripping height above stair nosings (midpoint of jurisdiction bounds).
+    #[inline]
+    pub fn handrail_height_m(&self) -> f64 {
+        0.5 * (self.handrail_height_min_m + self.handrail_height_max_m)
+    }
+
+    /// Nominal tubular steel circular handrail outer diameter (midpoint of jurisdiction bounds).
+    #[inline]
+    pub fn handrail_diameter_m(&self) -> f64 {
+        0.5 * (self.handrail_diameter_min_m + self.handrail_diameter_max_m)
+    }
+}
+
 /// Canonical entry ID for a jurisdiction's cited default street, sidewalk, plaza,
 /// and curb paving palette (`paving-palette-default`).
 pub const PAVING_PALETTE_ID: &str = "paving-palette-default";
@@ -1470,6 +1504,30 @@ impl Rulebook {
         self.metric("ramp-running-slope-max")
     }
 
+    /// Cited public stairway & circular handrail geometry (`stair-riser-height`,
+    /// `stair-tread-depth`, `stair-landing-depth`, `stair-flight-rise-max`,
+    /// `public-stair-circular-handrail`, and `ramp-running-slope-max`).
+    pub fn stair_standards(&self) -> Result<StairStandards> {
+        let hr_h = self.metric_range("public-stair-circular-handrail", "height")?;
+        let hr_d = self.metric_range("public-stair-circular-handrail", "diameter")?;
+        Ok(StairStandards {
+            riser_min_m: self.metric_key("stair-riser-height", "min")?,
+            riser_max_m: self.metric_key("stair-riser-height", "max")?,
+            tread_min_m: self.metric("stair-tread-depth")?,
+            landing_depth_m: self.metric("stair-landing-depth")?,
+            flight_rise_max_m: self.metric("stair-flight-rise-max")?,
+            handrail_height_min_m: hr_h[0],
+            handrail_height_max_m: hr_h[1],
+            handrail_diameter_min_m: hr_d[0],
+            handrail_diameter_max_m: hr_d[1],
+            handrail_extension_min_m: self.metric_key(
+                "public-stair-circular-handrail",
+                "horizontalExtensionMin",
+            )?,
+            ramp_slope_max: self.ramp_running_slope_max()?,
+        })
+    }
+
     /// Cited default street, sidewalk, plaza, and curb paving palette for this
     /// jurisdiction (`paving-palette-default`, inherited along the parent chain).
     pub fn paving_palette(&self) -> Result<PavingPalette> {
@@ -1504,6 +1562,28 @@ impl CaStandards {
         let v = self.metric_value(SPECIAL_PAVING_CORRIDORS_ID)?;
         serde_json::from_value(v.clone())
             .with_context(|| format!("California street standard \"{SPECIAL_PAVING_CORRIDORS_ID}\" has malformed corridor list"))
+    }
+
+    /// Cited California Building Code / 2010 ADA stairway & circular handrail dimensions.
+    pub fn stair_standards(&self) -> Result<StairStandards> {
+        let hr_h = self.metric_range("public-stair-circular-handrail", "height")?;
+        let hr_d = self.metric_range("public-stair-circular-handrail", "diameter")?;
+        Ok(StairStandards {
+            riser_min_m: self.metric_key("stair-riser-height", "min")?,
+            riser_max_m: self.metric_key("stair-riser-height", "max")?,
+            tread_min_m: self.metric("stair-tread-depth")?,
+            landing_depth_m: self.metric("stair-landing-depth")?,
+            flight_rise_max_m: self.metric("stair-flight-rise-max")?,
+            handrail_height_min_m: hr_h[0],
+            handrail_height_max_m: hr_h[1],
+            handrail_diameter_min_m: hr_d[0],
+            handrail_diameter_max_m: hr_d[1],
+            handrail_extension_min_m: self.metric_key(
+                "public-stair-circular-handrail",
+                "horizontalExtensionMin",
+            )?,
+            ramp_slope_max: self.metric("ramp-running-slope-max")?,
+        })
     }
 }
 
@@ -1611,6 +1691,15 @@ mod rulebook_tests {
             assert!(rb.barrier_height().unwrap() >= 0.8, "{id}");
             assert!(rb.barrier_base_width().unwrap() >= 0.4, "{id}");
             assert!(rb.ramp_running_slope_max().unwrap() >= 0.05, "{id}");
+            let st = rb.stair_standards().unwrap_or_else(|e| panic!("{id} stair_standards failed: {e}"));
+            assert!(st.riser_min_m >= 0.09 && st.riser_max_m <= 0.20 && st.riser_max_m > st.riser_min_m, "{id}: {st:?}");
+            assert!(st.tread_min_m >= 0.25 && st.tread_min_m <= 0.35, "{id}: {st:?}");
+            assert!(st.landing_depth_m >= 1.0 && st.landing_depth_m <= 2.0, "{id}: {st:?}");
+            assert!(st.flight_rise_max_m >= 2.4 && st.flight_rise_max_m <= 4.5, "{id}: {st:?}");
+            assert!(st.handrail_height_min_m >= 0.70 && st.handrail_height_max_m <= 1.05 && st.handrail_height_max_m > st.handrail_height_min_m, "{id}: {st:?}");
+            assert!(st.handrail_diameter_min_m >= 0.025 && st.handrail_diameter_max_m <= 0.06 && st.handrail_diameter_max_m > st.handrail_diameter_min_m, "{id}: {st:?}");
+            assert!(st.handrail_extension_min_m >= 0.25, "{id}: {st:?}");
+            assert!(st.ramp_slope_max >= 0.05 && st.ramp_slope_max <= 0.12, "{id}: {st:?}");
             assert!(rb.metric("definitely-missing-entry").is_err(), "{id}: missing key must error");
         }
     }

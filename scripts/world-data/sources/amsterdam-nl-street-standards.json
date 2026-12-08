@@ -1171,6 +1171,102 @@
       "confidence": "primary-source-checked"
     },
     {
+      "id": "stair-riser-height",
+      "topic": "public stairway geometry",
+      "value": {
+        "min": 120,
+        "max": 188
+      },
+      "unit": "mm",
+      "metricValue": {
+        "min": 0.12,
+        "max": 0.188
+      },
+      "condition": "Stair riser height (optrede <= 188 mm new construction; outdoor public stairs 120-180 mm)",
+      "source": "Besluit bouwwerken leefomgeving (Bbl) & CROW Richtlijn Toegankelijkheid",
+      "section": "Artikel 4.26 Tabel 4.26 Afmetingen trap",
+      "url": "https://wetten.overheid.nl/BWBR0041297",
+      "quote": "Maximale optrede 0,188 m",
+      "applicability": "binding national",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-tread-depth",
+      "topic": "public stairway geometry",
+      "value": 280,
+      "unit": "mm",
+      "metricValue": 0.28,
+      "condition": "Public outdoor accessible stair minimum tread depth (CROW >= 280 mm; Bbl minimum 220 mm residential)",
+      "source": "CROW Richtlijn Toegankelijkheid & Besluit bouwwerken leefomgeving (Bbl)",
+      "section": "Trappen in de openbare ruimte / Bbl Art. 4.26",
+      "url": "https://www.crow.nl/",
+      "quote": "Minimale aantrede buitentrap 280 mm",
+      "applicability": "national guideline",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-landing-depth",
+      "topic": "public stairway geometry",
+      "value": 1.2,
+      "unit": "m",
+      "metricValue": 1.2,
+      "condition": "Minimum clear depth of public outdoor stair landings (CROW >= 1.2 m; Bbl Art. 4.27 minimum 0.8 m)",
+      "source": "Besluit bouwwerken leefomgeving (Bbl) & CROW Richtlijn Toegankelijkheid",
+      "section": "Artikel 4.27 Trapbordes / CROW Trappen",
+      "url": "https://wetten.overheid.nl/BWBR0041297",
+      "quote": "Trapbordes bij buitenruimte minimaal 1,20 m diep",
+      "applicability": "national guideline",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-flight-rise-max",
+      "topic": "public stairway geometry",
+      "value": 4.0,
+      "unit": "m",
+      "metricValue": 4.0,
+      "condition": "Maximum vertical height difference bridged by a single stair flight without an intermediate landing (4.0 m)",
+      "source": "Besluit bouwwerken leefomgeving (Bbl)",
+      "section": "Artikel 4.26 Tabel 4.26 Afmetingen trap",
+      "url": "https://wetten.overheid.nl/BWBR0041297",
+      "quote": "Maximaal te overbruggen hoogteverschil 4 m zonder tussenbordes",
+      "applicability": "binding national",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "public-stair-circular-handrail",
+      "topic": "handrail at a public stair",
+      "value": {
+        "height": [
+          800,
+          1000
+        ],
+        "diameter": [
+          32,
+          50
+        ],
+        "horizontalExtensionMin": 300
+      },
+      "unit": "mm",
+      "metricValue": {
+        "height": [
+          0.8,
+          1.0
+        ],
+        "diameter": [
+          0.032,
+          0.05
+        ],
+        "horizontalExtensionMin": 0.3
+      },
+      "condition": "Continuous stair handrail height above nosings (0.80-1.00 m), circular grip diameter (32-50 mm), and minimum horizontal end extension (300 mm)",
+      "source": "Besluit bouwwerken leefomgeving (Bbl) & CROW Richtlijn Toegankelijkheid",
+      "section": "Artikel 4.28 Trapleuning / CROW Trappen",
+      "url": "https://wetten.overheid.nl/BWBR0041297",
+      "quote": "Bovenkant leuning tussen 0,8 m en 1,0 m boven voorkant tredevlak",
+      "applicability": "binding national",
+      "confidence": "primary-source-checked"
+    },
+    {
       "id": "paving-palette-default",
       "topic": "street and sidewalk paving",
       "value": {

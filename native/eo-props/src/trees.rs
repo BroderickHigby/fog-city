@@ -192,7 +192,9 @@ pub fn plan_entry_alone(w: &PropsWorld, ei: usize) -> Vec<Prop> {
                         overlap = true;
                         return false;
                     }
-                    if w.roadway.hit(x, z, depth).is_some() {
+                    if w.roadway.hit(x, z, depth).is_some()
+                        || w.street.streetscape_in_switchback_roadway_at(x, z, depth)
+                    {
                         return false;
                     }
                     let b = &w.street.buildings;

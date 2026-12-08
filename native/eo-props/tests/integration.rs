@@ -21,6 +21,7 @@ mod species_table;
 mod street_trees;
 mod structures;
 mod surveyed_furniture;
+mod switchback_plants;
 mod tree_basins;
 mod tree_impostor_fates;
 mod tunnels;

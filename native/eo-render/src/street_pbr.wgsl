@@ -2418,9 +2418,11 @@ const SSL_KIND_CURB_RAMP: u32 = 6u;
 const SSL_KIND_MARKING: u32 = 7u;
 const SSL_KIND_DRIVEWAY: u32 = 10u;
 const SSL_KIND_PARKING_LOT: u32 = 11u;
+const SSL_KIND_RETAINING_WALL: u32 = 12u;
 const SSL_KIND_PLAZA: u32 = 13u;
 const SSL_KIND_BIKE_LANE: u32 = 14u;
 const SSL_KIND_MEDIAN: u32 = 15u;
+const SSL_KIND_HANDRAIL: u32 = 16u;
 
 const SSL_FLAG_RED_CURB: u32 = 1u;
 const SSL_FLAG_CROSSWALK: u32 = 2u;
@@ -2430,6 +2432,9 @@ const SSL_FLAG_LOW_SPOT: u32 = 16u;
 const SSL_FLAG_TAPER: u32 = 32u;
 const SSL_FLAG_BUS_STOP: u32 = 64u;
 const SSL_FLAG_NO_PARK: u32 = 128u;
+const SSL_FLAG_STAIR_TREAD: u32 = 1024u;
+const SSL_FLAG_STAIR_RISER: u32 = 2048u;
+const SSL_FLAG_STAIR_LANDING: u32 = 4096u;
 
 // Nearest travel-lane decal recorded during `cc0_street_decals` for legacy fallback.
 var<private> ssl_lane_hit: bool = false;
@@ -2945,6 +2950,20 @@ fn ssl_gutter(
     let dip = SP_GUTTER_DIP_M * (1.0 - clamp(kd_pos / gw, 0.0, 1.0)) * reach;
     sp_wet_relief(&a, &rough, world.xz, dip, fw, select(SP_CONCRETE_WET_DARKEN, 1.0, SF_STREET_PBR));
 
+    if (SF_GAME_CINEMATIC) {
+        // Anchored gutter-trap capillary runoff stains & dried mineral salt tide-lines
+        // clustered strictly along the kerb flow-line trap (never scattered uniformly).
+        let trap_n = st_noise(vec2<f32>(along / 1.85, kd_pos / 0.14) + 11.3);
+        let stain_core = smoothstep(0.60, 0.82, trap_n) * (1.0 - smoothstep(0.0, 0.28, kd_pos)) * wx_keep(0.08, fw);
+        let salt_rim = smoothstep(0.52, 0.62, trap_n) * (1.0 - smoothstep(0.62, 0.74, trap_n))
+            * (1.0 - smoothstep(0.04, 0.34, kd_pos)) * (1.0 - ssl_wet_factor()) * wx_keep(0.06, fw);
+        a = a * mix(vec3<f32>(1.0), vec3<f32>(0.58, 0.56, 0.50), stain_core * 0.55);
+        a = mix(a, a * vec3<f32>(1.14, 1.13, 1.08), salt_rim * 0.32);
+        rough = mix(rough, clamp(rough - 0.18, 0.28, 0.78), stain_core * 0.55);
+        rough = min(0.98, rough + 0.08 * salt_rim);
+        (*s).ao = (*s).ao * (1.0 - 0.18 * stain_core);
+    }
+
     (*s).albedo = a;
     (*s).rough = rough;
 }
@@ -3014,6 +3033,313 @@ fn ssl_kerb(
 // sf:STREETSCAPE_LOOK+
 }
 
+// Poured-in-place curved/vertical concrete retaining wall (`SurfaceKind::RetainingWall = 12`):
+// uses continuous arc-length & elevation UVs (`wall_uv = (arc_len_m, world.y)`) so 4K CC0 PBR
+// concrete wraps smoothly around 180-degree switchback curves with zero planar XZ smear,
+// subtle 3 m control joints, faint horizontal form seams, coping lip shadow, and soil-toe damp.
+fn ssl_retaining_wall(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n_geom: vec3<f32>,
+    wall_uv: vec2<f32>,
+    wall_gx: vec2<f32>,
+    wall_gy: vec2<f32>,
+    depth_below_coping: f32,
+    fw: f32,
+    vseed: f32,
+) {
+    let dist = length(frame.cam_pos.xyz - world);
+    let near_k = 1.0 - smoothstep(CC0_EXTRA_FAR * 0.65, CC0_EXTRA_FAR, dist);
+    if (near_k > 0.01 && cc0_on(CC0_RUN_STREET)) {
+        let la = CC0_L_CONCRETE_FLOOR_WORN_001;
+        let lb = CC0_L_DIRTY_CONCRETE;
+        let ia = cc0_linv(la) * 0.85;
+        let ib = cc0_linv(lb) * 0.75;
+        let ta = cc0_tap(wall_uv * ia, wall_gx * ia, wall_gy * ia, la);
+        let tb = cc0_tap(wall_uv * ib + vec2<f32>(0.37, 0.19), wall_gx * ib, wall_gy * ib, lb);
+        let ra = clamp(ta.alb.rgb / max(cc0_lmean(la).rgb, vec3<f32>(1e-3)), vec3<f32>(0.55), vec3<f32>(1.45));
+        let rb = clamp(tb.alb.rgb / max(cc0_lmean(lb).rgb, vec3<f32>(1e-3)), vec3<f32>(0.55), vec3<f32>(1.45));
+        let wm = smoothstep(0.28, 0.72, st_noise(wall_uv / 2.6 + vseed * 7.0));
+        let rel = mix(ra, rb, wm * 0.55);
+        let ao_a = clamp(ta.ao / max(cc0_lmisc(la).y, 0.05), 0.55, 1.05);
+        let ao_b = clamp(tb.ao / max(cc0_lmisc(lb).y, 0.05), 0.55, 1.05);
+        let rough_a = clamp(ta.rough / max(cc0_lmisc(la).x, 0.05), 0.65, 1.25);
+        let rough_b = clamp(tb.rough / max(cc0_lmisc(lb).x, 0.05), 0.65, 1.25);
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), rel, 0.88 * near_k);
+        (*s).ao = (*s).ao * mix(1.0, mix(ao_a, ao_b, wm * 0.55), 0.72 * near_k);
+        (*s).rough = clamp((*s).rough * mix(1.0, mix(rough_a, rough_b, wm * 0.55), 0.70 * near_k), 0.58, 0.96);
+
+        // Perturb shading normal along exact curved wall tangent + vertical up axis (or horizontal
+        // coping tangent frame when `abs(n_geom.y) > 0.5` on stair cheek-wall top caps).
+        let tn = mix(ta.n, tb.n, wm * 0.55) * (0.45 * near_k);
+        if (abs(n_geom.y) > 0.5) {
+            let wt = normalize(vec3<f32>(1.0, 0.0, 0.0) - n_geom * n_geom.x);
+            let wb = normalize(cross(n_geom, wt));
+            (*s).n = normalize((*s).n + wt * tn.x + wb * tn.y);
+        } else {
+            let horiz_n = vec3<f32>(n_geom.x, 0.0, n_geom.z);
+            let hn_len = length(horiz_n);
+            let wn = select(vec3<f32>(1.0, 0.0, 0.0), horiz_n / hn_len, hn_len > 1e-4);
+            let wt = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), wn));
+            (*s).n = normalize((*s).n + wt * tn.x + vec3<f32>(0.0, 1.0, 0.0) * tn.y);
+        }
+    }
+
+    // Subtle 3.0 m vertical expansion joints, bay-to-bay pour tone variation,
+    // 0.6 m horizontal board-form lift seams, and crisp lip shadow under coping.
+    let bay = floor(wall_uv.x / 3.0);
+    let bay_h = st_hash(vec2<f32>(bay, vseed * 17.0 + 3.1));
+    let bay_tone = mix(0.94, 1.05, bay_h);
+    let jx = abs(wall_uv.x - round(wall_uv.x / 3.0) * 3.0);
+    let v_joint = wx_band(jx, 0.012, fw) * wx_keep(0.03, fw);
+    let is_top_cap = abs(n_geom.y) > 0.5;
+    let jy = abs(wall_uv.y - round(wall_uv.y / 0.60) * 0.60);
+    let h_seam = select(wx_band(jy, 0.008, fw) * wx_keep(0.04, fw) * 0.45, 0.0, is_top_cap);
+    let coping_lip = select((1.0 - smoothstep(0.0, 0.09, max(depth_below_coping, 0.0))) * 0.16, 0.0, is_top_cap);
+    let weather_streak = (st_noise(vec2<f32>(wall_uv.x / 0.45, wall_uv.y / 2.2 + vseed * 5.0)) - 0.5) * select(0.12, 0.06, is_top_cap);
+    let darken = (1.0 - 0.28 * v_joint) * (1.0 - 0.16 * h_seam) * (1.0 - coping_lip) * (1.0 + weather_streak);
+    (*s).albedo = (*s).albedo * bay_tone * darken;
+    (*s).ao = (*s).ao * (1.0 - 0.35 * v_joint) * (1.0 - 0.22 * coping_lip);
+    (*s).rough = clamp((*s).rough + 0.08 * v_joint, select(0.58, 0.42, SF_GAME_CINEMATIC), 0.98);
+    if (SF_GAME_CINEMATIC) {
+        // (`--game-cinematic`) Coping-edge micro-bevel catching grazing sunlight, gravity rain-drip
+        // trails beneath the coping lip & expansion joints, and capillary soil/moss footing patina.
+        let keep_w = wx_keep(0.025, fw);
+        let d_cop = max(depth_below_coping, 0.0);
+        let wet_w = ssl_wet_factor();
+        if (!is_top_cap) {
+            // 28 mm rounded concrete coping arris catching grazing sky/sun highlights.
+            let bevel_k = (1.0 - smoothstep(0.0, 0.028 + 0.5 * fw, d_cop)) * keep_w;
+            if (bevel_k > 0.005) {
+                (*s).n = normalize(mix((*s).n, normalize((*s).n + vec3<f32>(0.0, 0.78, 0.0)), bevel_k * 0.56));
+                (*s).rough = mix((*s).rough, 0.42, bevel_k * 0.62);
+            }
+            // Gravity rain-drip & mineral runoff trails beneath coping lip & 3 m joints.
+            let drip_n = st_noise(vec2<f32>(wall_uv.x / 0.14 + vseed * 9.0, wall_uv.y / 1.5)) * 0.65
+                + st_noise(vec2<f32>(wall_uv.x / 0.42 + vseed * 3.0, wall_uv.y / 3.2)) * 0.35;
+            let joint_drip = exp(-jx * 4.5) * 0.45;
+            let drip = clamp(smoothstep(0.46, 0.80, drip_n) * exp(-d_cop * 0.85) + joint_drip * smoothstep(0.35, 0.75, drip_n), 0.0, 1.0) * keep_w;
+            // Capillary damp soil / lichen / moss splash-back rising from the lower terrace bed.
+            let moss_n = st_noise(vec2<f32>(wall_uv.x / 0.85 + 4.2, wall_uv.y / 0.55)) * 0.65
+                + st_noise(vec2<f32>(wall_uv.x / 0.24 + 1.9, wall_uv.y / 0.28)) * 0.35;
+            let near_soil = smoothstep(0.28, 1.15, d_cop) * smoothstep(0.26, 0.72, moss_n);
+            let moss_tint = vec3<f32>(0.48, 0.58, 0.42);
+            (*s).albedo = (*s).albedo * (1.0 - (0.30 + 0.12 * wet_w) * drip) * mix(vec3<f32>(1.0), moss_tint, near_soil * (0.44 + 0.18 * wet_w));
+            (*s).ao = (*s).ao * (1.0 - 0.22 * drip) * (1.0 - 0.30 * near_soil);
+            (*s).rough = clamp((*s).rough - (0.10 + 0.08 * wet_w) * drip + 0.10 * near_soil * (1.0 - wet_w), 0.32, 0.98);
+        } else {
+            // Weathered stair cheek-wall / retaining-wall coping cap: buffed satin wear & edge bevel patina.
+            let cap_wear = smoothstep(0.22, 0.78, st_noise(wall_uv / 0.55 + vseed * 5.0));
+            let cap_edge = 1.0 - smoothstep(0.0, 0.026 + 0.5 * fw, min(wall_uv.y, max(0.22 - wall_uv.y, 0.0)));
+            (*s).albedo = (*s).albedo * mix(0.90, 1.06, cap_wear) * mix(1.0, 1.08, cap_edge * keep_w);
+            (*s).rough = clamp(mix((*s).rough, 0.38, cap_wear * 0.55 + cap_edge * 0.35), 0.34, 0.94);
+        }
+    }
+}
+
+// Dark-painted satin tubular steel stair handrails & vertical stanchions (`SurfaceKind::Handrail = 16`):
+// batched directly inside the tile street mesh (0 extra draw calls) with realistic dark charcoal/black
+// powder-coated steel albedo, subtle metallic sheen, and smooth cylindrical shading normal.
+fn ssl_handrail(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n_geom: vec3<f32>,
+    uv_wp: vec4<f32>,
+    lane_id: u32,
+    fw: f32,
+    vseed: f32,
+) {
+    let wet = ssl_wet_factor();
+    let patina = (st_noise(vec2<f32>(uv_wp.x * 1.4, world.y * 2.2) + vseed * 7.0) - 0.5) * 0.16;
+    var base_steel = vec3<f32>(0.022, 0.025, 0.029) * (1.0 + patina);
+    var rough = clamp(0.34 - 0.14 * wet + 0.04 * patina, 0.16, 0.52);
+    var metal = 0.85;
+    var ao = 1.0;
+    if (SF_GAME_CINEMATIC) {
+        // (`--game-cinematic`) Anthropogenic handrail wear: burnished top hand-grasp polish vs
+        // dusty matte underside & stanchion post-socket base grime/cavity AO.
+        let is_post = lane_id == 2u;
+        let top_grasp = select(smoothstep(0.20, 0.82, n_geom.y), 0.0, is_post);
+        let under_dust = select(smoothstep(-0.12, -0.75, n_geom.y), 0.0, is_post);
+        let rub = smoothstep(0.22, 0.78, st_noise(vec2<f32>(uv_wp.x * 0.65 + vseed * 11.0, 2.3)));
+        let grasp_w = top_grasp * (0.62 + 0.38 * rub);
+        base_steel = mix(base_steel, vec3<f32>(0.072, 0.078, 0.088), grasp_w * 0.80);
+        rough = mix(rough, clamp(0.16 - 0.04 * wet, 0.10, 0.21), grasp_w * 0.92);
+        metal = mix(metal, 0.95, grasp_w * 0.75);
+        base_steel = mix(base_steel, vec3<f32>(0.028, 0.027, 0.024), under_dust * 0.55);
+        rough = mix(rough, 0.66, under_dust * 0.80 * (1.0 - 0.45 * wet));
+        ao = mix(1.0, 0.62, under_dust);
+        if (is_post) {
+            let base_grime = 1.0 - smoothstep(0.0, 0.16, max(uv_wp.y, 0.0));
+            base_steel = mix(base_steel, vec3<f32>(0.036, 0.032, 0.026), base_grime * 0.65);
+            rough = mix(rough, 0.74, base_grime * 0.78);
+            ao = ao * mix(0.40, 1.0, smoothstep(0.0, 0.14, max(uv_wp.y, 0.0)));
+        }
+        // Thin-tube curvature NDF specular AA only once the tube shrinks near sub-pixel width,
+        // keeping close-up hand-burnished top specular crisp while stopping far-distance shimmer.
+        let tube_aa = min(0.09, smoothstep(0.022, 0.085, fw) * 0.075);
+        rough = sqrt(clamp(rough * rough + tube_aa, 0.0009, 1.0));
+    }
+    (*s).albedo = base_steel;
+    (*s).rough = rough;
+    (*s).metal = metal;
+    (*s).ao = ao;
+    (*s).n = n_geom;
+    (*s).env = ENV_PAINTED_METAL;
+}
+
+// (`--game-cinematic`) Flagship anthropogenic stair tread & landing aging ("Scratches of Time"):
+// central 50-65% walking-corridor polish, 6 mm edge-distance beveled leading nosing with
+// non-periodic per-step spalls/chips, dusty high-roughness cheek-wall margins & back tread-riser
+// cove cavity AO, plus per-step tone/crack variation. Modifies albedo/roughness/normal/AO only.
+fn ssl_stair_tread_wear(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n_geom: vec3<f32>,
+    uv_wp: vec4<f32>,
+    lane_id: u32,
+    flags: u32,
+    fw: f32,
+    vseed: f32,
+    is_laid_brick: bool,
+    fwd_dir: vec2<f32>,
+) {
+    let is_tread = (flags & SSL_FLAG_STAIR_TREAD) != 0u;
+    let u_across = clamp(uv_wp.z, 0.0, 1.0);
+    let d_nosing = max(uv_wp.w, 0.0);
+    let step_idx = f32(lane_id & 1023u);
+    let tread_d = max(f32((lane_id >> 10u) & 63u) * 0.01, 0.28);
+    let step_h1 = st_hash(vec2<f32>(step_idx * 1.37 + vseed * 19.0, 4.7));
+    let step_h2 = st_hash(vec2<f32>(step_idx * 3.11 + vseed * 7.0, 13.3));
+    let step_h3 = st_hash(vec2<f32>(step_idx * 5.73 + vseed * 3.0, 29.1));
+    let keep = wx_keep(0.035, fw);
+    let wet = ssl_wet_factor();
+
+    // 1. Central walking corridor (desire line: 50-65% width, slight organic wander per step).
+    let lane_center = 0.50 + (step_h1 - 0.5) * 0.06;
+    let du = (u_across - lane_center) / 0.24;
+    let across_wear = exp(-0.5 * du * du);
+    let tread_wear = select(
+        1.0,
+        smoothstep(0.0, 0.025, d_nosing) * (1.0 - smoothstep(0.18, tread_d * 0.92, d_nosing)),
+        is_tread,
+    );
+    let bottom_grit = select(0.0, 1.0 - smoothstep(0.0, 4.0, step_idx), is_tread);
+    let scuff_grain = st_noise(vec2<f32>(u_across * 14.0 + step_idx * 0.7, d_nosing * 3.5 + world.x * 0.4));
+    let walk_polish = clamp(across_wear * tread_wear * (0.72 + 0.28 * scuff_grain), 0.0, 1.0);
+
+    // Drop dry roughness decisively in the foot-polished desire line (satin 0.26-0.32 vs matte 0.94 margins).
+    let polish_r = select(0.32, 0.26, is_laid_brick);
+    (*s).rough = mix((*s).rough, min((*s).rough, polish_r), walk_polish * 0.90);
+    // Noticeable step-to-step pour/brick tone variation & foot-buffed worn corridor patina.
+    let step_tone = 1.0 + (step_h2 - 0.5) * 0.13;
+    let agg_lift = select(1.0 + 0.10 * walk_polish, 1.0 + 0.05 * walk_polish + 0.04 * across_wear * (1.0 - smoothstep(0.0, 0.06, d_nosing)), is_laid_brick);
+    (*s).albedo = (*s).albedo * step_tone * agg_lift;
+
+    // 2. Leading nosing edge (26 mm worn bullnose micro-bevel + irregular 5-25 mm chips/spalls + specular AA).
+    if (is_tread && d_nosing < 0.070) {
+        let arris_w = (1.0 - smoothstep(0.0, 0.044 + 0.5 * fw, d_nosing)) * (0.60 + 0.40 * across_wear);
+        // Non-periodic per-step spall/chip noise along the front arris (~20% broken edge length).
+        let spall_n = st_noise(vec2<f32>(u_across * 22.0 + step_h3 * 41.0, step_idx * 7.3)) * 0.65
+            + st_noise(vec2<f32>(u_across * 58.0 + step_h1 * 17.0, step_idx * 13.1)) * 0.35;
+        let spall_reach = 0.012 + 0.022 * smoothstep(0.60, 0.86, spall_n);
+        let spall = smoothstep(0.64, 0.80, spall_n) * (1.0 - smoothstep(0.0, spall_reach + 0.5 * fw, d_nosing)) * keep;
+        // Foot-buffed satin nosing pivot band vs chipped rough inner aggregate.
+        let nosing_r = mix(0.24, 0.92, spall);
+        (*s).rough = mix((*s).rough, nosing_r, arris_w * 0.88);
+        (*s).albedo = (*s).albedo * mix(1.04, 0.66, spall);
+        (*s).ao = (*s).ao * (1.0 - 0.34 * spall);
+        // Smooth edge-distance normal bevel tilting forward toward the 45-degree nosing bisector.
+        let bevel_k = (1.0 - smoothstep(0.0, 0.028 + 0.5 * fw, d_nosing)) * wx_keep(0.020, fw);
+        if (bevel_k > 0.005 && dot(fwd_dir, fwd_dir) > 1e-4) {
+            let bdir = normalize(fwd_dir);
+            let b_tilt = select(0.68, 0.34, spall > 0.25);
+            let b_n = normalize((*s).n - vec3<f32>(bdir.x, 0.0, bdir.y) * (b_tilt * bevel_k));
+            (*s).n = b_n;
+            // Fold micro-bevel curvature variance into NDF specular AA once sub-pixel to stop shimmer.
+            let ratio = clamp(fw / 0.028, 0.0, 1.5);
+            let nose_s2 = min(0.18, 0.18 * ratio * ratio * bevel_k);
+            (*s).rough = sqrt(clamp((*s).rough * (*s).rough + nose_s2, 0.0009, 1.0));
+        }
+    }
+
+    // 3. Dusty outer cheek-wall margins & inner tread-riser back cove (matte grit + strong cavity AO).
+    let d_cheek = min(u_across, 1.0 - u_across);
+    let margin_w = 1.0 - smoothstep(0.02, 0.20, d_cheek);
+    let d_back = max(tread_d - d_nosing, 0.0);
+    let back_cove = select(0.0, 1.0 - smoothstep(0.0, 0.085, d_back), is_tread);
+    let grit_n = 0.55 + 0.45 * st_noise(world.xz / 0.08 + step_idx * 2.1);
+    let dust_w = clamp(max(margin_w, back_cove) * grit_n + bottom_grit * 0.24 * (1.0 - across_wear), 0.0, 1.0);
+    // Organic sheltered-corner damp moss & silt strictly along cheek-wall creases.
+    let moss_w = (1.0 - smoothstep(0.0, 0.125, d_cheek))
+        * smoothstep(0.40, 0.78, st_noise(world.xz / 0.30 + 9.4))
+        * (0.55 + 0.45 * wet);
+    let dirt_tint = mix(vec3<f32>(0.58, 0.56, 0.50), vec3<f32>(0.42, 0.54, 0.35), moss_w * 0.75);
+    (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), dirt_tint, dust_w * 0.62);
+    (*s).rough = mix((*s).rough, 0.96, dust_w * 0.88 * (1.0 - 0.42 * wet));
+    (*s).ao = (*s).ao * mix(1.0, 0.36, clamp(back_cove * 0.92 + margin_w * 0.72, 0.0, 1.0));
+
+    // Occasional hairline crack on ~20% of concrete steps (never every step).
+    if (is_tread && !is_laid_brick && step_h3 < 0.22 && keep > 0.05) {
+        let cx = 0.22 + 0.56 * step_h1;
+        let wig = (st_noise(vec2<f32>(d_nosing * 12.0, step_idx * 4.3)) - 0.5) * 0.035;
+        let dc = abs((u_across - cx) + wig) * 1.8;
+        let ck = wx_band(dc, 0.003, fw) * keep;
+        (*s).albedo = (*s).albedo * (1.0 - 0.36 * ck);
+        (*s).ao = (*s).ao * (1.0 - 0.28 * ck);
+    }
+}
+
+// (`--game-cinematic`) Flagship anthropogenic stair riser aging:
+// lower 2-10 cm shoe toe-kick rubber scuffs in the walking corridor, overhanging nosing lip
+// micro-cavity contact shadow, bottom inner-cove dust/grit AO, and subtle vertical rain drips.
+fn ssl_stair_riser_wear(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n_geom: vec3<f32>,
+    uv_wp: vec4<f32>,
+    lane_id: u32,
+    fw: f32,
+    vseed: f32,
+) {
+    let u_across = clamp(uv_wp.z, 0.0, 1.0);
+    let h_riser = max(uv_wp.w, 0.0);
+    let step_idx = f32(lane_id & 1023u);
+    let rise_h = max(f32((lane_id >> 10u) & 63u) * 0.01, 0.15);
+    let step_h1 = st_hash(vec2<f32>(step_idx * 2.17 + vseed * 13.0, 9.2));
+    let keep = wx_keep(0.03, fw);
+
+    // Base cast-concrete riser tone variation per step.
+    (*s).albedo = (*s).albedo * (1.0 + (step_h1 - 0.5) * 0.08);
+    (*s).rough = clamp((*s).rough, 0.68, 0.94);
+
+    // 1. Lower 2-10 cm rubber toe-kick scuffs concentrated across the central walking corridor.
+    let du = (u_across - 0.50) / 0.26;
+    let walk_corridor = exp(-0.5 * du * du);
+    let kick_band = smoothstep(0.012, 0.032, h_riser) * (1.0 - smoothstep(0.075, 0.125, h_riser));
+    let scuff_n = st_noise(vec2<f32>(u_across * 16.0 + step_idx * 3.7, h_riser * 24.0 + 1.9)) * 0.6
+        + st_noise(vec2<f32>(u_across * 42.0 + step_h1 * 19.0, h_riser * 14.0)) * 0.4;
+    let scuff = smoothstep(0.42, 0.76, scuff_n) * walk_corridor * kick_band * keep;
+    (*s).albedo = mix((*s).albedo, (*s).albedo * vec3<f32>(0.34, 0.33, 0.31), scuff * 0.78);
+    (*s).rough = mix((*s).rough, 0.60, scuff * 0.65);
+
+    // 2. Top overhanging nosing lip shadow line (upper 3.6 cm) + subtle vertical runoff drips.
+    let d_top = max(rise_h - h_riser, 0.0);
+    let overhang_ao = mix(0.32, 1.0, smoothstep(0.0, 0.038, d_top));
+    let drip_n = st_noise(vec2<f32>(u_across * 18.0 + vseed * 5.0, step_idx * 0.45 + h_riser * 3.0));
+    let drip = smoothstep(0.56, 0.84, drip_n) * (1.0 - smoothstep(0.0, rise_h * 0.82, d_top)) * keep;
+    (*s).albedo = (*s).albedo * (1.0 - 0.24 * drip);
+
+    // 3. Bottom tread-riser inner cove & cheek-wall margins (settled grit + deep micro-cavity AO).
+    let d_cheek = min(u_across, 1.0 - u_across);
+    let bot_cove = 1.0 - smoothstep(0.0, 0.055, h_riser);
+    let side_cove = 1.0 - smoothstep(0.02, 0.15, d_cheek);
+    let cove_w = clamp(bot_cove * 0.94 + side_cove * 0.65, 0.0, 1.0);
+    (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.60, 0.54), cove_w * 0.50);
+    (*s).rough = mix((*s).rough, 0.96, cove_w * 0.72);
+    (*s).ao = (*s).ao * overhang_ao * mix(1.0, 0.36, cove_w);
+}
+
 // Block-perimeter aligned concrete sidewalk slabs, varied pour tones, and curb-ramp tactile domes.
 fn ssl_walk(
     s: ptr<function, Surface>,
@@ -3030,10 +3356,12 @@ fn ssl_walk(
     sk: u32,
     uv_wp: vec4<f32>,
     low_spot_w: f32,
+    lane_id: u32,
     flags: u32,
     vseed: f32,
     rp_packed: bool,
     rp_pave_id: u32,
+    stair_fwd: vec2<f32>,
 ) {
     // Do not overwrite legacy laid stone/brick plazas unless explicitly dispatched by `--real-paving`.
     if (cc0_p_plaza.w > 0.5 && !(SF_REAL_PAVING && rp_packed)) {
@@ -3103,7 +3431,8 @@ fn ssl_walk(
     //    a competing world-X/Z grid on top; apply semantic slab scoring only when `!SF_STREET_PBR`
     //    or on wide islands/plazas where `gl <= 0.3`. Suppressed on non-concrete laid paving
     //    and monolithic poured driveway aprons.
-    let need_ssl_slabs = pitch > 0.0 && !rp_laid_paver && !is_driveway && has_frame && (!SF_STREET_PBR || gl <= 0.3);
+    let is_stair_surf = has_sem && ((flags & (SSL_FLAG_STAIR_TREAD | SSL_FLAG_STAIR_LANDING)) != 0u);
+    let need_ssl_slabs = pitch > 0.0 && !rp_laid_paver && !is_driveway && has_frame && (!SF_STREET_PBR || gl <= 0.3) && !(SF_GAME_CINEMATIC && is_stair_surf);
     if (need_ssl_slabs) {
         let cell = floor(vec2<f32>(along, across) / pitch) + vec2<f32>(k_off, 0.0);
         let la = fract(along / pitch);
@@ -3203,6 +3532,11 @@ fn ssl_walk(
         }
     }
 
+    // 2b. Anthropogenic stair tread & landing aging (`--game-cinematic`).
+    if (SF_GAME_CINEMATIC && is_stair_surf) {
+        ssl_stair_tread_wear(s, world, n_geom, uv_wp, lane_id, flags, fw, vseed, rp_laid_paver, stair_fwd);
+    }
+
     // 3. Low-spot sidewalk puddles & wet concrete roughness shift.
     let wet = ssl_wet_factor();
     if (wet > 0.01) {
@@ -3248,10 +3582,35 @@ fn ssl_street(
     let is_gutter = (has_sem && sk == SSL_KIND_GUTTER) || (!has_sem && cls == SC_GUTTER);
     let is_kerb = (has_sem && (sk == SSL_KIND_KERB_FACE || sk == SSL_KIND_KERB_TOP))
         || (!has_sem && (cls == SC_KERB_FACE || cls == SC_KERB_TOP));
+    let is_retaining = has_sem && sk == SSL_KIND_RETAINING_WALL;
+    let is_handrail = has_sem && sk == SSL_KIND_HANDRAIL;
     let is_walk = (has_sem && (sk == SSL_KIND_SIDEWALK || sk == SSL_KIND_CURB_RAMP || sk == SSL_KIND_MEDIAN || sk == SSL_KIND_DRIVEWAY || (SF_REAL_PAVING && sk == SSL_KIND_PLAZA)))
         || (!has_sem && (cls == SC_FOOTWAY || cls == SC_RAMP));
 
-    if (is_road) {
+    // Compute curved retaining-wall & cheek-wall coping UV derivatives in uniform control flow (WGSL uniformity).
+    let wall_uv_v = vec2<f32>(uv_wp.x, in.world.y);
+    let wall_gx_v = dpdx(wall_uv_v);
+    let wall_gy_v = dpdy(wall_uv_v);
+    let wall_uv_h = uv_wp.xy;
+    let wall_gx_h = dpdx(wall_uv_h);
+    let wall_gy_h = dpdy(wall_uv_h);
+    let wall_top = abs(n_geom.y) > 0.5;
+    let wall_uv = select(wall_uv_v, wall_uv_h, wall_top);
+    let wall_gx = select(wall_gx_v, wall_gx_h, wall_top);
+    let wall_gy = select(wall_gy_v, wall_gy_h, wall_top);
+    // Compute world-space forward direction of increasing `d_nosing` (`uv_wp.w`) in uniform
+    // control flow so 6 mm stair nosing micro-bevels tilt cleanly downhill along `-stair_fwd`.
+    let dn_dx = dpdx(uv_wp.w);
+    let dn_dy = dpdy(uv_wp.w);
+    let det_xz = dpx.x * dpy.z - dpx.z * dpy.x;
+    var stair_fwd = vec2<f32>(0.0, 0.0);
+    if (abs(det_xz) > 1e-10) {
+        stair_fwd = vec2<f32>(dn_dx * dpy.z - dn_dy * dpx.z, dpx.x * dn_dy - dpy.x * dn_dx) / det_xz;
+    }
+
+    if (is_handrail) {
+        ssl_handrail(s, in.world, n_geom, uv_wp, lane_id, fw, vseed);
+    } else if (is_road) {
         let is_junc = (has_sem && (sk == SSL_KIND_JUNCTION || (flags & SSL_FLAG_JUNCTION) != 0u)) || (!has_sem && cls == SC_PAD);
         let is_bike = has_sem && sk == SSL_KIND_BIKE_LANE;
         let is_non_asphalt_road = SF_REAL_PAVING && rp_packed && !is_bike
@@ -3278,9 +3637,15 @@ fn ssl_street(
     } else if (is_gutter) {
         ssl_gutter(s, in.world, eff_kd, tint, dpx, dpy, fw, has_sem, uv_wp, low_spot_w);
     } else if (is_kerb) {
-        ssl_kerb(s, in.world, cls, kd, n_geom, dpx, dpy, fw, has_sem, sk, uv_wp, red_curb_w, flags, vseed, rp_packed, rp_curb_id);
+        if (SF_GAME_CINEMATIC && has_sem && (flags & SSL_FLAG_STAIR_RISER) != 0u) {
+            ssl_stair_riser_wear(s, in.world, n_geom, uv_wp, lane_id, fw, vseed);
+        } else {
+            ssl_kerb(s, in.world, cls, kd, n_geom, dpx, dpy, fw, has_sem, sk, uv_wp, red_curb_w, flags, vseed, rp_packed, rp_curb_id);
+        }
+    } else if (is_retaining) {
+        ssl_retaining_wall(s, in.world, n_geom, wall_uv, wall_gx, wall_gy, -uv_wp.y, fw, vseed);
     } else if (is_walk) {
-        ssl_walk(s, in.world, in.rel, cls, kd, eff_kd, n_geom, fw, dpx, dpy, has_sem, sk, uv_wp, low_spot_w, flags, vseed, rp_packed, rp_pave_id);
+        ssl_walk(s, in.world, in.rel, cls, kd, eff_kd, n_geom, fw, dpx, dpy, has_sem, sk, uv_wp, low_spot_w, lane_id, flags, vseed, rp_packed, rp_pave_id, stair_fwd);
     }
 }
 

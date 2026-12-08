@@ -1958,6 +1958,13 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
         } else {
             ph = sky_w2_puddle(world.xz, k, skyu.wet.y * select(SKY_W2_WALK_FILL, 1.0, asphalt), fp);
         }
+        if (SF_GAME_CINEMATIC) {
+            // Steep hills (> ~5-10% grade) drain rather than pooling flat mirror lakes;
+            // keep standing puddles strictly on flat/gently crowned streets while hills
+            // form darkened, glistening downhill runoff films.
+            let slope_flat = smoothstep(0.985, 0.9965, n_geom.y);
+            ph = ph * slope_flat;
+        }
     }
     let pud = ph.x;
     // the halo is saturated ground: as wet as the film can be
@@ -1985,6 +1992,17 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
         // coarse damp unworn aggregate/shoulders (0.30-0.44), and damp sidewalks (0.38-0.55),
         // keeping mirror puddles (0.02-0.04) visually distinct from wet film.
         film = wet_rough * sky_wr_film_k((*s).rough, asphalt);
+    }
+    if (SF_GAME_CINEMATIC && n_geom.y > 0.7 && n_geom.y < 0.9965) {
+        // Sloped hillside wet concrete/asphalt runoff: glistening porous sheen with natural
+        // downhill rivulet roughness breakup instead of uniform white mirror wash.
+        let hill_k = 1.0 - smoothstep(0.985, 0.9965, n_geom.y);
+        let slope_xz = normalize(vec2<f32>(n_geom.x, n_geom.z) + vec2<f32>(1e-5, 0.0));
+        let perp_xz = vec2<f32>(-slope_xz.y, slope_xz.x);
+        let riv = st_noise(vec2<f32>(dot(world.xz, perp_xz) * 3.2, dot(world.xz, slope_xz) * 0.55 + 4.1));
+        let riv_k = smoothstep(0.32, 0.78, riv);
+        film = mix(film, mix(0.32, 0.16, riv_k), hill_k * 0.85);
+        (*s).albedo = (*s).albedo * mix(1.0, mix(0.82, 0.68, riv_k), hill_k * soak);
     }
     let soak_r = pow(clamp(soak, 0.0, 1.0), 0.78);
     (*s).rough = mix(mix((*s).rough, film, soak_r), min(film, max(SKY_W2_WATER_ROUGH * 4.5, 0.095)), ph.y * 0.65);

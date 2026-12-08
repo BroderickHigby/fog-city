@@ -581,6 +581,7 @@ fn agents_city_source() -> String {
     ag_f.shop_patrons = false;
     ag_f.air_lens = false;
     ag_f.cinematic_shaders = false;
+    ag_f.game_cinematic = false;
     ag_f.dof = false;
     ag_f.motion_blur = false;
     ag_f.bloom_karis = false;

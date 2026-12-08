@@ -710,7 +710,7 @@ impl StreetWorld {
     /// decks/tunnels and include live walkable `Layer::Verge` graded aprons so the 2 m
     /// ground-overlay lattice snaps flush to the apron's outer foot with zero overlap.
     fn low_paving_layer(&self, x: f64, z: f64) -> Option<(f64, Layer)> {
-        if !self.o.sidewalk_blend {
+        if !self.o.sidewalk_blend && !self.o.switchback_streets {
             let (p, l) = self
                 .paved_layers(x, z)
                 .into_iter()
@@ -719,7 +719,7 @@ impl StreetWorld {
             return (p - self.street_ground(x, z) < CLEAR_M).then_some((p, l));
         }
         let sg = self.street_ground(x, z);
-        let gap = level_gap_m();
+        let gap = if self.o.sidewalk_blend { level_gap_m() } else { CLEAR_M };
         let mut paved: Option<(f64, Layer)> = None;
         let mut verge: Option<f64> = None;
         for (p, l) in self.paved_layers(x, z) {
@@ -727,7 +727,8 @@ impl StreetWorld {
                 continue;
             }
             if l == Layer::Verge {
-                // Keep live walkable graded aprons; ignore deeply tucked verges.
+                // Keep live walkable graded aprons and elevated switchback teardrop terraces;
+                // ignore deeply tucked verge skirts.
                 if p >= sg - self.o.curb_face_height {
                     verge = Some(verge.map_or(p, |cur| cur.max(p)));
                 }
@@ -1921,6 +1922,10 @@ impl StreetWorld {
             }
             *slot
         };
+        let sb_sw = (self.o.sidewalk_blend && self.o.switchback_streets)
+            .then(|| self.streetscape_tile(key))
+            .flatten()
+            .filter(|sw| !sw.switchbacks.is_empty());
         for j in 0..ncell {
             for i in 0..ncell {
                 let c = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
@@ -1928,8 +1933,19 @@ impl StreetWorld {
                     if !g.drawn[j * ncell + i][t] {
                         continue;
                     }
-                    let is_plaza = self.o.sidewalk_blend
+                    let mut is_plaza = self.o.sidewalk_blend
                         && tri.iter().all(|&(a, b)| g.plaza_stitch[b * side + a]);
+                    if is_plaza {
+                        if let Some(ref sw) = sb_sw {
+                            let p0 = g.pos[tri[0].1 * side + tri[0].0];
+                            let p1 = g.pos[tri[1].1 * side + tri[1].0];
+                            let p2 = g.pos[tri[2].1 * side + tri[2].0];
+                            let mid = [(p0[0] + p1[0] + p2[0]) / 3.0, (p0[2] + p1[2] + p2[2]) / 3.0];
+                            if sw.switchbacks.point_near_any_envelope_or_stairway(mid, 1.0) {
+                                is_plaza = false;
+                            }
+                        }
+                    }
                     let v: Vec<u32> = tri.iter().map(|&(a, b)| vert(&mut m, a, b, is_plaza)).collect();
                     m.indices.extend_from_slice(&v);
                     m.layers.push(Layer::Ground);

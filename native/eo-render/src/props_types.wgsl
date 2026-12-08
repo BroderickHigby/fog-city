@@ -257,7 +257,8 @@ fn pr_veg_grad(i: PrInstance) -> vec2<f32> {
     }
     let bank_flower = PR_BANK_FLOWERS && i.model >= PR_MONKEYFLOWER_BASE && i.model < PR_MONKEYFLOWER_BASE + 3u;
     let worn_turf = i.model >= PR_WORN_TURF_BASE && i.model < PR_WORN_TURF_BASE + 5u;
-    if (!pr_verge(i) && !worn_turf && !bank_flower && (!pr_is_veg(i.model) || i.model < PR_VEG_BASE + PR_VEG_TREES || i.model >= PR_VEG_FORK)) {
+    let sb_plant = i.model >= PR_SB_PLANT_BASE && i.model < PR_SB_PLANT_END;
+    if (!pr_verge(i) && !worn_turf && !bank_flower && !sb_plant && (!pr_is_veg(i.model) || i.model < PR_VEG_BASE + PR_VEG_TREES || i.model >= PR_VEG_FORK)) {
         return vec2<f32>(0.0);
     }
     return unpack2x16snorm(i.pad) * 4.0;

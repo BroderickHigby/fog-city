@@ -234,6 +234,33 @@ impl BuildingIndex {
         self.at(x, z).is_some()
     }
 
+    /// Unique building footprint rings overlapping `[min_x..max_x] x [min_z..max_z]`.
+    pub fn rings_in_aabb(&self, min_x: f64, max_x: f64, min_z: f64, max_z: f64) -> Vec<Vec<[f64; 2]>> {
+        let gx0 = (min_x / self.cell).floor() as i32;
+        let gx1 = (max_x / self.cell).floor() as i32;
+        let gz0 = (min_z / self.cell).floor() as i32;
+        let gz1 = (max_z / self.cell).floor() as i32;
+        let mut seen: HashSet<u32> = HashSet::new();
+        let mut out = Vec::new();
+        for gz in gz0..=gz1 {
+            for gx in gx0..=gx1 {
+                let Some(list) = self.buckets.get(&(gx, gz)) else { continue };
+                for &i in list {
+                    if !seen.insert(i) {
+                        continue;
+                    }
+                    let ring = &self.rings[i as usize];
+                    if ring.len() >= 3
+                        && ring.iter().any(|p| p[0] >= min_x && p[0] <= max_x && p[1] >= min_z && p[1] <= max_z)
+                    {
+                        out.push(ring.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Unique building indices whose bucket bounds reach within `margin` of `(x, z)`.
     fn nearby(&self, x: f64, z: f64, margin: f64, out: &mut Vec<u32>) {
         out.clear();
@@ -678,6 +705,9 @@ pub struct StreetWorld {
     pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
     /// (`--streetscape` + `--real-paving`) lazily cached SF cited special-paving corridor overlay.
     pub(crate) streetscape_paving_overlay: std::sync::OnceLock<Option<Arc<eo_streetscape::paving_material::PavingOverlay>>>,
+    /// (`--switchback-streets`) ultra-fast O(1) cached per-tile pre-check `(has_switchback, has_steps)`
+    /// avoiding `StreetscapeWorld` builds on non-switchback tiles during prop/sign queries.
+    pub(crate) switchback_tile_candidates: Mutex<HashMap<(i32, i32), (bool, bool)>>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -912,6 +942,7 @@ impl StreetWorld {
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
             streetscape_paving_overlay: std::sync::OnceLock::new(),
+            switchback_tile_candidates: Mutex::new(HashMap::new()),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
@@ -1025,6 +1056,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
@@ -1447,6 +1479,7 @@ impl StreetWorld {
             self.drawn_cache.clear();
             self.overlay_cache.clear();
             self.streetscape_cache.lock().unwrap().clear();
+            self.switchback_tile_candidates.lock().unwrap().clear();
         }
     }
 
@@ -2036,6 +2069,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// Toggle opt-in `--streetscape` mode on a built `StreetWorld` and invalidate tile caches.
@@ -2050,6 +2084,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// The near (full) street surface of one tile.

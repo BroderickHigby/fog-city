@@ -741,14 +741,43 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         sx_deck_weather(&s, in.world, in.aux.y * 6.35, n_geom, dpx, dpy, (objects[in.object].kind & SX_BORE_BIT) != 0u); // (`--structure-weather`, structures.wgsl)
     }
 // sf:end
+// sf:STREETSCAPE_LOOK+
+    var ssl_skip_street_wet = false;
+    var ssl_retaining_wet = false;
+    if (SF_GAME_CINEMATIC && SF_STREETSCAPE_LOOK && (objects[in.object].kind & 255u) != 11u) {
+        let sm_w = vo_ss_meta(in);
+        let gw_w = vo_ss_gut_w(in);
+        if (sm_w.w != 0u && gw_w.w > 0.5) {
+            let sk_w = sm_w.x & 255u;
+            if (sk_w == SSL_KIND_RETAINING_WALL) {
+                ssl_skip_street_wet = true;
+                ssl_retaining_wet = true;
+            } else if (sk_w == SSL_KIND_HANDRAIL) {
+                ssl_skip_street_wet = true;
+            }
+        }
+    }
+    if (ssl_retaining_wet) {
+        if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.0) {
+            sky_w2_generic(&s, n_geom, in.world, true);
+        }
+    } else if (!ssl_skip_street_wet) {
+        sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
+    }
+// sf:end
+// sf:STREETSCAPE_LOOK-
     sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
+// sf:end
 // sf:TAA_POLISH+
+    let gc_snx = dpdx(s.n);
+    let gc_sny = dpdy(s.n);
     if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
-        // Sub-pixel normal-deviation specular AA on kerbs & wet/textured pavement in motion.
+        // Sub-pixel normal-deviation specular AA on kerbs, beveled stair nosings, rails & wet pavement.
         let fw_st = max(length(dpx), length(dpy));
         let dn_dev = 1.0 - clamp(dot(s.n, n_geom), 0.0, 1.0);
         let st_s2 = min(0.18, dn_dev * smoothstep(0.02, 0.18, fw_st) * 1.4);
-        s.rough = lk_spec_aa_rough(s.rough, st_s2);
+        let ndf_s2 = select(0.0, min(0.18, 0.5 * (dot(gc_snx, gc_snx) + dot(gc_sny, gc_sny))), SF_GAME_CINEMATIC);
+        s.rough = lk_spec_aa_rough(s.rough, max(st_s2, ndf_s2));
     }
 // sf:end
     return s;
