@@ -154,7 +154,7 @@ pub fn species_used(bits: u32) -> Vec<usize> {
         names.extend(["agapanthus", "lavender", "rosemary", "ceanothus", "salvia", "valerian", "aeonium", "alyssum", "bed", "litter", "poa", "dandelion"]);
     }
     if bits & CRACK != 0 {
-        names.extend(["moss", "poa", "dandelion", "sowthistle", "alyssum", "plantain", "valerian"]);
+        names.extend(["moss", "poa", "dandelion", "sowthistle", "alyssum", "plantain", "valerian", "agapanthus"]);
     }
     if bits & IVY != 0 {
         names.push("ivy");
@@ -534,13 +534,16 @@ fn clear_of_surveyed_trunks(w: &PropsWorld, x: f64, z: f64, r_clear: f64) -> boo
     true
 }
 
-/// Organic low 3D coastal grass tufts, sedge tussocks, and edge weeds across unpaved street
-/// verges beside sidewalks (e.g. Market Street brick-to-verge borders): clumped naturally so
-/// bare loam shows between tussocks, keeping clean clearance from paving edges, curb edging,
-/// buildings, roadways, tree basins, and palm/tree trunks.
+/// Organic 3D coastal grass tufts, arching strap-leaf sedge tussocks, and low mossy ground
+/// patches across unpaved street verges beside sidewalks (e.g. Market Street brick-to-verge
+/// borders): clumped naturally into multi-tuft islands so bare dark loam shows between
+/// tussocks, keeping clean clearance from paving edges, curb edging, buildings, roadways,
+/// tree basins, and palm/tree trunks.
 fn verge_tufts(w: &PropsWorld, e: &Entry, props: &[Prop], basins: &[&Prop], o: &mut Out) {
-    let grass_mix = ids(&[("poa", 0.56), ("plantain", 0.16), ("moss", 0.14), ("dandelion", 0.08), ("sowthistle", 0.06)]);
-    let edge_mix = ids(&[("poa", 0.52), ("moss", 0.24), ("plantain", 0.14), ("alyssum", 0.10)]);
+    let grass_mix = ids(&[("poa", 0.74), ("moss", 0.16), ("plantain", 0.10)]);
+    let edge_mix = ids(&[("poa", 0.72), ("moss", 0.18), ("plantain", 0.10)]);
+    let poa_id = index("poa");
+    let strap_id = index("agapanthus");
     if grass_mix.is_empty() {
         return;
     }
@@ -556,17 +559,18 @@ fn verge_tufts(w: &PropsWorld, e: &Entry, props: &[Prop], basins: &[&Prop], o: &
     if s1 <= s0 {
         return;
     }
-    let clear_point = |walk_y: f64, x: f64, z: f64, f: &eo_street::plan::Frame| -> bool {
+    let clear_point = |walk_y: f64, x: f64, z: f64, f: &eo_street::plan::Frame, pad: f64, r_trunk: f64| -> bool {
         if !is_verge_soil(w, x, z) {
             return false;
         }
-        // Keep clean 16 cm margin from brick/concrete paving edges, edging curbs, and walls.
-        for (dx, dz) in [(f.nx * 0.16, f.nz * 0.16), (-f.nx * 0.16, -f.nz * 0.16), (f.tx * 0.16, f.tz * 0.16), (-f.tx * 0.16, -f.tz * 0.16)] {
+        // Keep clean margin (`pad` m) from brick/concrete paving edges, edging curbs, and walls
+        // so overarching grass or strap blades never clip into hardscape or storefront plinths.
+        for (dx, dz) in [(f.nx * pad, f.nz * pad), (-f.nx * pad, -f.nz * pad), (f.tx * pad, f.tz * pad), (-f.tx * pad, -f.tz * pad)] {
             if !is_verge_soil(w, x + dx, z + dz) {
                 return false;
             }
         }
-        if w.roadway.hit(x, z, 0.35).is_some() {
+        if w.roadway.hit(x, z, 0.35 + pad * 0.5).is_some() {
             return false;
         }
         // Stay on a real graded street verge (within `verge_max_drop` of the adjacent walk,
@@ -581,13 +585,13 @@ fn verge_tufts(w: &PropsWorld, e: &Entry, props: &[Prop], basins: &[&Prop], o: &
         if gx.hypot(gz) > 0.65 {
             return false;
         }
-        if basins.iter().any(|bs| in_basin(bs, x, z, 0.08)) {
+        if basins.iter().any(|bs| in_basin(bs, x, z, 0.08 + pad * 0.3)) {
             return false;
         }
-        if trunks.iter().any(|t| (t[0] - x).hypot(t[1] - z) < 0.72) {
+        if trunks.iter().any(|t| (t[0] - x).hypot(t[1] - z) < r_trunk) {
             return false;
         }
-        clear_of_surveyed_trunks(w, x, z, 0.72)
+        clear_of_surveyed_trunks(w, x, z, r_trunk)
     };
 
     // Find the sidewalk-to-verge soil boundary `(u_edge, walk_y)` outside the kerb on `side`
@@ -624,9 +628,9 @@ fn verge_tufts(w: &PropsWorld, e: &Entry, props: &[Prop], basins: &[&Prop], o: &
         None
     };
 
-    const FIELD_STEP_S: f64 = 0.65;
-    const FIELD_STEP_U: f64 = 0.62;
-    const VERGE_REACH_M: f64 = 5.4;
+    const FIELD_STEP_S: f64 = 0.56;
+    const FIELD_STEP_U: f64 = 0.56;
+    const VERGE_REACH_M: f64 = 8.6;
 
     for k in 0..2 {
         let walk = e.walks[k];
@@ -643,47 +647,108 @@ fn verge_tufts(w: &PropsWorld, e: &Entry, props: &[Prop], basins: &[&Prop], o: &
                 continue;
             };
 
-            // 1. Verge-edge seam tufts tucked cleanly just past the sidewalk/curb border (0.20..0.46 m).
+            // 1. Verge-edge seam tufts tucked cleanly just past the sidewalk/curb edging (0.28..0.62 m),
+            //    keeping >= 24 cm clearance so overarching grass blades kiss the edging without clipping brick.
             let re = hash_pos(s + 31.0, outer + k as f64 * 19.0 + e.points[0][0], 0x7e01);
-            if unit(re) < 0.58 {
-                let du = 0.20 + 0.26 * unit(re.rotate_left(5)) as f64;
-                let ss = (s + (unit(re.rotate_left(11)) as f64 - 0.5) * 0.45).clamp(0.2, e.length - 0.2);
-                let (x, z, f) = at(e, ss, side * (u_edge + du));
-                if clear_point(walk_y, x, z, &f) {
-                    let id = pick(&edge_mix, unit(re.rotate_left(17)) as f64);
-                    let sp = &table()[id];
-                    let scale = if sp.id == "poa" { 1.05 + 0.55 * unit(re.rotate_left(23)) } else { 0.85 + 0.35 * unit(re.rotate_left(23)) };
-                    let moss = sp.id == "moss";
-                    let yaw = moss.then(|| f.tx.atan2(f.tz) as f32);
-                    let stretch = if moss { 1.4 + 0.9 * unit(re.rotate_left(27)) } else { 1.0 };
-                    o.put(id, Site::Crack, x, w.ground(x, z), z, grad_at(w, x, z), yaw, scale, stretch);
+            let edge_du = 0.28 + 0.34 * unit(re.rotate_left(5)) as f64;
+            let edge_ss = (s + (unit(re.rotate_left(11)) as f64 - 0.5) * 0.42).clamp(0.2, e.length - 0.2);
+            let (ex, ez, ef) = at(e, edge_ss, side * (u_edge + edge_du));
+            let edge_patch = 0.6 * verge_clump(ex, ez, 2.0) + 0.4 * verge_clump(ex - 5.1, ez + 8.3, 0.9);
+            if (unit(re) as f64) < (0.35 + 0.55 * edge_patch) && clear_point(walk_y, ex, ez, &ef, 0.24, 0.72) {
+                let id = pick(&edge_mix, unit(re.rotate_left(17)) as f64);
+                let sp = &table()[id];
+                let scale = if sp.id == "poa" {
+                    0.85 + 0.50 * unit(re.rotate_left(23))
+                } else if sp.id == "moss" {
+                    1.75 + 0.95 * unit(re.rotate_left(23))
+                } else {
+                    0.95 + 0.45 * unit(re.rotate_left(23))
+                };
+                let moss = sp.id == "moss";
+                let yaw = moss.then(|| ef.tx.atan2(ef.tz) as f32);
+                let stretch = if moss { 1.5 + 0.9 * unit(re.rotate_left(27)) } else { 1.0 };
+                o.put(id, Site::Crack, ex, w.ground(ex, ez), ez, grad_at(w, ex, ez), yaw, scale, stretch);
+                // Add a tight companion grass tuft beside strong edge clusters.
+                if let Some(pid) = poa_id {
+                    if edge_patch > 0.48 && unit(re.rotate_left(29)) < 0.65 {
+                        let cx = ex + ef.tx * (unit(re.rotate_left(7)) as f64 - 0.5) * 0.44 + ef.nx * side * 0.18;
+                        let cz = ez + ef.tz * (unit(re.rotate_left(7)) as f64 - 0.5) * 0.44 + ef.nz * side * 0.18;
+                        if clear_point(walk_y, cx, cz, &ef, 0.24, 0.72) {
+                            let cscale = 0.85 + 0.45 * unit(re.rotate_left(13));
+                            o.put(pid, Site::Crack, cx, w.ground(cx, cz), cz, grad_at(w, cx, cz), None, cscale, 1.0);
+                        }
+                    }
                 }
             }
 
-            // 2. Clumped coastal grass & weed tussocks across the unpaved verge plane (0.55..5.4 m).
-            let mut du = 0.56;
+            // 2. Clumped 3D coastal grass & arching strap-sedge tussocks across the full unpaved
+            //    verge width (0.70..8.6 m), stopping cleanly before storefront walls or other roads.
+            let mut du = 0.70;
             while du <= VERGE_REACH_M {
                 let r = hash_pos(s * 1.3 + du * 7.1, outer + k as f64 * 53.0 + e.points[0][1], 0x7e02);
-                let ss = (s + (unit(r.rotate_left(3)) as f64 - 0.5) * 0.48).clamp(0.2, e.length - 0.2);
-                let uu = u_edge + du + (unit(r.rotate_left(9)) as f64 - 0.5) * 0.42;
+                let ss = (s + (unit(r.rotate_left(3)) as f64 - 0.5) * 0.44).clamp(0.2, e.length - 0.2);
+                let uu = u_edge + du + (unit(r.rotate_left(9)) as f64 - 0.5) * 0.38;
                 let (x, z, f) = at(e, ss, side * uu);
-                // Natural patch clumping: bare loam shows between organic tussock clusters.
-                let patch = 0.65 * verge_clump(x, z, 2.2) + 0.35 * verge_clump(x + 11.3, z - 7.7, 0.95);
-                let keep_p = if patch > 0.45 { ((patch - 0.45) / 0.55 * 0.80).min(0.76) } else { 0.06 };
-                if (unit(r) as f64) < keep_p && clear_point(walk_y, x, z, &f) {
-                    let id = pick(&grass_mix, unit(r.rotate_left(15)) as f64);
-                    let sp = &table()[id];
-                    let scale = if sp.id == "poa" {
-                        // Varied low coastal grass tufts (~10-22 cm tall) breaking up the flat verge.
-                        1.15 + 0.85 * unit(r.rotate_left(21))
-                    } else if sp.id == "moss" {
-                        0.95 + 0.55 * unit(r.rotate_left(21))
+                if w.street.buildings.contains(x, z) || w.roadway.hit(x, z, 0.35).is_some() {
+                    break;
+                }
+                // Two-scale organic patch clumping (1.55 m + 0.72 m): balanced multi-tuft coastal
+                // grass & sedge islands separated by natural 0.8-1.6 m bare dark dirt corridors.
+                let patch = 0.62 * verge_clump(x, z, 1.55) + 0.38 * verge_clump(x + 11.3, z - 7.7, 0.72);
+                let keep_p = if patch > 0.36 { ((patch - 0.36) / 0.64 * 0.90 + 0.14).min(0.86) } else { 0.03 };
+                if (unit(r) as f64) < keep_p {
+                    // Sculptural coastal strap-blade anchor tussocks (agapanthus foliage: LOD_STRIP
+                    // 14 m / 55 m + cascade-0 contact shadows) at the core of richer interior patches.
+                    let placed_anchor = if let Some(sid) = strap_id {
+                        if patch > 0.50 && du >= 1.25 && unit(r.rotate_left(19)) < 0.22 && clear_point(walk_y, x, z, &f, 0.58, 0.98) {
+                            let scale = 0.52 + 0.24 * unit(r.rotate_left(23));
+                            o.put(sid, Site::Crack, x, w.ground(x, z), z, grad_at(w, x, z), None, scale, 1.0);
+                            // Ring each anchor tussock with 2 tight satellite grass tufts for organic volume.
+                            if let Some(pid) = poa_id {
+                                for m in 0..2u32 {
+                                    let ang = unit(r.rotate_left(6 + m * 7)) as f64 * std::f64::consts::TAU;
+                                    let rad = 0.30 + 0.22 * unit(r.rotate_left(12 + m * 5)) as f64;
+                                    let (sx, sz) = (x + ang.cos() * rad, z + ang.sin() * rad);
+                                    if clear_point(walk_y, sx, sz, &f, 0.32, 0.72) {
+                                        let sscale = 0.92 + 0.55 * unit(r.rotate_left(17 + m * 3));
+                                        o.put(pid, Site::Crack, sx, w.ground(sx, sz), sz, grad_at(w, sx, sz), None, sscale, 1.0);
+                                    }
+                                }
+                            }
+                            true
+                        } else {
+                            false
+                        }
                     } else {
-                        0.85 + 0.45 * unit(r.rotate_left(21))
+                        false
                     };
-                    let moss = sp.id == "moss";
-                    let stretch = if moss { 1.3 + 0.7 * unit(r.rotate_left(25)) } else { 1.0 };
-                    o.put(id, Site::Crack, x, w.ground(x, z), z, grad_at(w, x, z), None, scale, stretch);
+                    if !placed_anchor && clear_point(walk_y, x, z, &f, 0.32, 0.72) {
+                        let id = pick(&grass_mix, unit(r.rotate_left(15)) as f64);
+                        let sp = &table()[id];
+                        let scale = if sp.id == "poa" {
+                            // Prominent arching coastal grass tufts (~18-30 cm tall, 35-56 cm wide).
+                            0.95 + 0.60 * unit(r.rotate_left(21))
+                        } else if sp.id == "moss" {
+                            1.80 + 1.00 * unit(r.rotate_left(21))
+                        } else {
+                            0.95 + 0.45 * unit(r.rotate_left(21))
+                        };
+                        let moss = sp.id == "moss";
+                        let stretch = if moss { 1.35 + 0.80 * unit(r.rotate_left(25)) } else { 1.0 };
+                        o.put(id, Site::Crack, x, w.ground(x, z), z, grad_at(w, x, z), None, scale, stretch);
+                        // Cluster a companion grass tuft inside denser patches so clumps read as organic mounds.
+                        if let Some(pid) = poa_id {
+                            if patch > 0.50 && unit(r.rotate_left(28)) < 0.55 {
+                                let ang = unit(r.rotate_left(11)) as f64 * std::f64::consts::TAU;
+                                let rad = 0.25 + 0.18 * unit(r.rotate_left(14)) as f64;
+                                let (sx, sz) = (x + ang.cos() * rad, z + ang.sin() * rad);
+                                if clear_point(walk_y, sx, sz, &f, 0.32, 0.72) {
+                                    let sscale = 0.88 + 0.52 * unit(r.rotate_left(26));
+                                    o.put(pid, Site::Crack, sx, w.ground(sx, sz), sz, grad_at(w, sx, sz), None, sscale, 1.0);
+                                }
+                            }
+                        }
+                    }
                 }
                 du += FIELD_STEP_U;
             }
