@@ -1,0 +1,335 @@
+{
+ "schemaVersion": 1,
+ "asset": "crow-v1",
+ "file": "public/assets/animals/crow-closed-lod0.glb",
+ "bytes": 3272284,
+ "sha256": "935246b50bb54e24b734ee563886a3b749ccf90a78d1079547449e7b2bafdc3a",
+ "animal": "American crow (Corvus brachyrhynchos)",
+ "variant": "wings folded: walking, idling, eating and perched",
+ "lod": 0,
+ "triangles": 5992,
+ "targetTriangles": 6000,
+ "vertices": 6550,
+ "boundsM": {
+  "min": [
+   -0.1381,
+   0.0013,
+   -0.4561
+  ],
+  "max": [
+   0.1379,
+   0.5515,
+   0.3384
+  ]
+ },
+ "units": "metres, +Y up",
+ "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
+ "gameScale": 0.5272,
+ "gameScaleBasis": {
+  "fieldGuideLengthM": [
+   0.4,
+   0.53
+  ],
+  "modelLengthM": 0.7966,
+  "note": "the wings-folded American crow scan at rest (standing), bill tip to tail tip, matched to a 0.42 m standing American crow (Cornell Lab All About Birds: 0.40-0.53 m total length); the same value applies to both crow-closed and crow-open meshes",
+  "standingLengthM": 0.42,
+  "value": 0.5272
+ },
+ "joints": 52,
+ "jointsSha256": "4ebce852c12c78e76fe74c55ee7b0a7920d98dacf0f9a7576bc839b67292be7c",
+ "parts": {
+  "body": "the retopologised skin",
+  "eyelids": "Bird_Eyelid_Upper.L_Idle, Bird_Eyelid_Lower.L_Idle, Bird_Eyelid_Upper.R_Idle, Bird_Eyelid_Lower.R_Idle (LODs [0])"
+ },
+ "clips": [
+  {
+   "name": "Eat",
+   "durationS": 3.9583,
+   "keyframes": 96,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 96,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "american_crow_rigged.blend action Bird_Eat"
+  },
+  {
+   "name": "Fly",
+   "durationS": 0.25,
+   "keyframes": 7,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 7,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "american_crow_rigged.blend action Bird_Fly"
+  },
+  {
+   "name": "Idle",
+   "durationS": 2.9583,
+   "keyframes": 72,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 72,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "american_crow_rigged.blend action Bird_Idle"
+  },
+  {
+   "name": "Land",
+   "durationS": 1.9583,
+   "keyframes": 48,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 48,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "american_crow_rigged.blend action Bird_Land"
+  },
+  {
+   "name": "TakeOff",
+   "durationS": 1.0417,
+   "keyframes": 26,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "method": "in place: Root path, turn and bank dropped; Root pitch kept as Pelvis pitch about the Spine head; last frame = the wingbeat in frames 128-142 closest to Fly frame 1",
+   "rootMotion": {
+    "frames": 26,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "american_crow_rigged.blend action Bird_Walk_And_Fly, frames 104-129"
+  },
+  {
+   "name": "Walk",
+   "durationS": 0.9583,
+   "keyframes": 24,
+   "channels": 156,
+   "interpolation": [
+    "LINEAR",
+    "STEP"
+   ],
+   "fps": 24.0,
+   "rootMotion": {
+    "frames": 24,
+    "maxM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "minM": [
+     0.0,
+     0.0,
+     -0.0
+    ],
+    "rootJoint": "Root",
+    "travelM": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "source": "american_crow_rigged.blend action Bird_Walk"
+  }
+ ],
+ "atlas": {
+  "bake": {
+   "aoDistanceM": 0.04,
+   "cageExtrusionM": 0.005,
+   "device": "CPU",
+   "engine": "Cycles",
+   "marginPx": 8,
+   "maxRayDistanceM": 0.015,
+   "pose": "rest",
+   "samples": {
+    "baseColor": 16,
+    "normal": 16,
+    "orm": 64
+   },
+   "seed": 0
+  },
+  "baseColor": "JPEG (sRGB)",
+  "lods": "embedded in LOD0 only; LOD1-3 have an untextured material and LOD0's UVs",
+  "metallicRoughness": "JPEG: R occlusion, G roughness, B metallic",
+  "normal": "PNG (tangent space, OpenGL +Y)",
+  "px": 1024,
+  "images": [
+   {
+    "mimeType": "image/png",
+    "px": [
+     1024,
+     1024
+    ],
+    "bytes": 1771875,
+    "sha256": "c91ca6fab5e513bae4fe890cd789629473133cf1b72a5a83fd0cb4fa36ca5fc2"
+   },
+   {
+    "mimeType": "image/jpeg",
+    "px": [
+     1024,
+     1024
+    ],
+    "bytes": 262174,
+    "sha256": "e688cadfaf1dd77873a6a792540453adf06a1f8a5e5b0f918ef585a555795ef4"
+   },
+   {
+    "mimeType": "image/jpeg",
+    "px": [
+     1024,
+     1024
+    ],
+    "bytes": 533140,
+    "sha256": "671a5dd13debcc6f0eeaaae68d0a1ca73188a1bc60b5dca6f0ac3441a0a93495"
+   }
+  ]
+ },
+ "retopology": {
+  "method": "voxel remesh of the rigged scan at rest, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-2 decimated from LOD0, LOD3 from a coarse 4 mm voxel copy of LOD0",
+  "voxel": {
+   "islands": 131,
+   "islandsKept": 1,
+   "sizeM": 0.0014,
+   "triangles": 1028828
+  },
+  "remeshPose": "rest",
+  "sourceTriangles": 4981156
+ },
+ "source": {
+  "file": "artifacts/tripo/crow-v1/american_crow_rigged.blend",
+  "sha256": "ed1ba1b46d5dfa1207ad2f7a2fe290301c36b4886008ef73bd598d481620d03d",
+  "bytes": 485020729,
+  "role": "the American crow: Bird_Mesh_Idle (wings folded, Tripo scan) and Bird_Mesh_Fly (wings spread, Tripo scan) on Bird_Rig (52 bones), eyelid and beak-interior meshes, actions Bird_Walk, Bird_Idle, Bird_Eat, Bird_Fly, Bird_Land, Bird_Walk_And_Fly at 24 fps; rigged and animated for the owner",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "sourceSha256": "ed1ba1b46d5dfa1207ad2f7a2fe290301c36b4886008ef73bd598d481620d03d",
+ "generator": "Tripo (paid plan, owner-held; material IDs tripo_material_8f8406e3 and tripo_material_f8b18dd8)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "useConditions": {
+  "aiGenerated": true,
+  "aiGenerator": "Tripo",
+  "statement": "AI-generated: made from 3D scans generated with Tripo, an AI 3D generator, on the owner's paid plan, then retopologised, rigged and animated. Under Tripo's terms (section 3.2) these models may not be used, and no third party may be permitted to use them, to develop, train or improve AI or machine-learning models that compete with Tripo (Holymolly); and the AI label they carry may not be removed, altered or obscured.",
+  "label": "each GLB's asset block: generator starts with \"Tripo (AI-generated scan); retopologised, rigged and exported with \", extras = {\"aiGenerated\": true, \"aiGenerator\": \"Tripo\"}; keep both in any re-export",
+  "terms": {
+   "url": "https://www.tripo3d.ai/terms",
+   "updated": "2026-11-13",
+   "sections": {
+    "3.2": "no removing, altering or obscuring a label, watermark or metadata that shows an output was generated or manipulated by AI; no using outputs, or permitting a third party to use them, to develop, train or improve AI that competes with Tripo (Holymolly)",
+    "5.2.2": "a paid user may publish and license the outputs"
+   }
+  }
+ },
+ "aiLabel": {
+  "asset.generator": "Tripo (AI-generated scan); retopologised, rigged and exported with Khronos glTF Blender I/O v5.3.43",
+  "asset.extras": {
+   "aiGenerated": true,
+   "aiGenerator": "Tripo"
+  }
+ },
+ "buildScript": "scripts/assets/animals/build-crow-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-crow-v1.py": "551833d78db7820045ae2199f10cd93f8bf78709d68dd11c86952ae0025317cb",
+  "scripts/assets/animals/run-crow-v1.py": "813b131c6a23cbc01bb0704d66ecb7c40cdb4da77288a0f38e4e224f78ce1f3b"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "status": "candidate; in-game and blind visual review required"
+}

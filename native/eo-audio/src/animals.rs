@@ -35,6 +35,7 @@ use std::collections::HashMap;
 pub enum Kind {
     Dog,
     Pigeon,
+    Crow,
 }
 
 /// The bulldog's clips, as [`Animal::clip`] numbers them.
@@ -180,14 +181,21 @@ pub fn pigeon_clip_ids() -> Vec<&'static str> {
     PIGEON_TAKEOFF.iter().chain(PIGEON_WINGS).chain(PIGEON_COO).copied().collect()
 }
 
-/// The pigeons' recordings, by id in the sound bank.
+/// Every clip id the American crows' sounds name (the sound bank's CC0 crow calls + wing recordings).
+pub fn crow_clip_ids() -> Vec<&'static str> {
+    PIGEON_TAKEOFF.iter().chain(PIGEON_WINGS).chain(CROW_CAW).copied().collect()
+}
+
+/// The pigeons' and crows' recordings, by id in the sound bank.
 const PIGEON_TAKEOFF: &[&str] = &["fsd-104954-pigeon", "fsd-94932-pigeon"];
 const PIGEON_WINGS: &[&str] = &["fsd-7156-pigeon"];
 const PIGEON_COO: &[&str] = &["fsd-129355-pigeon"];
+const CROW_CAW: &[&str] = &["fsd-182090-bird", "fsd-348192-bird", "fsd-389609-bird"];
 const TAKEOFF_REACH: Falloff = Falloff::new(2.0, 70.0, 1.0);
 const LAND_REACH: Falloff = Falloff::new(1.5, 40.0, 1.0);
 const FLY_REACH: Falloff = Falloff::new(2.0, 45.0, 1.0);
 const COO_REACH: Falloff = Falloff::new(1.0, 30.0, 1.0);
+const CAW_REACH: Falloff = Falloff::new(2.0, 75.0, 1.0);
 
 /// Dogs heard breathing at once, and from how far.
 pub const BREATHING_DOGS: usize = 3;
@@ -213,6 +221,7 @@ pub struct AnimalStats {
     pub takeoffs: u64,
     pub landings: u64,
     pub coos: u64,
+    pub caws: u64,
     /// Loops playing now: dogs breathing, flocks flying.
     pub breathing: usize,
     pub flying: usize,
@@ -285,7 +294,7 @@ impl AnimalSounds {
             .iter()
             .flat_map(|(v, _)| v.iter().flat_map(|c| c.clips.iter().copied()))
             .chain(["dog-breath", "dog-pant"])
-            .chain(PIGEON_TAKEOFF.iter().chain(PIGEON_WINGS).chain(PIGEON_COO).copied())
+            .chain(PIGEON_TAKEOFF.iter().chain(PIGEON_WINGS).chain(PIGEON_COO).chain(CROW_CAW).copied())
             .collect::<Vec<_>>();
         for w in wanted {
             if let Some(i) = bank.clips.iter().position(|c| c.id == w) {
@@ -361,8 +370,9 @@ impl AnimalSounds {
                         }
                     }
                 }
-                Kind::Pigeon => {
+                Kind::Pigeon | Kind::Crow => {
                     let f = flocks.entry(a.group).or_default();
+                    f.crow |= a.kind == Kind::Crow;
                     let add = |acc: &mut (u32, [f32; 3])| {
                         acc.0 += 1;
                         for i in 0..3 {
@@ -505,19 +515,29 @@ impl AnimalSounds {
         let now = self.time;
         let mut keys: Vec<u32> = flocks.keys().copied().collect();
         keys.sort_unstable();
-        let mut flying: Vec<(f32, u32, [f32; 3], u32)> = vec![];
+        let mut flying: Vec<(f32, u32, [f32; 3], u32, bool)> = vec![];
         for g in keys {
             let f = &flocks[&g];
-            let (up, down, fly) = (f.up, f.down, f.fly);
+            let (up, down, fly, crow) = (f.up, f.down, f.fly, f.crow);
             let (last_up, last_down) = self.flock_t.get(&g).copied().unwrap_or((-1e9, -1e9));
+            let mut took_off_caw = false;
             if up.0 > 0 && now - last_up > 1.0 {
                 let pos = centroid(up);
-                if spatial::len(spatial::sub(pos, listener)) < TAKEOFF_REACH.max_m {
+                let dist = spatial::len(spatial::sub(pos, listener));
+                if dist < TAKEOFF_REACH.max_m {
                     if let Some((_, clip)) = self.pick(PIGEON_TAKEOFF) {
                         let gain = (0.55 * (up.0 as f32).powf(0.35)).min(1.0);
-                        let pitch = 0.95 + 0.1 * self.next();
+                        let pitch = if crow { 0.78 + 0.08 * self.next() } else { 0.95 + 0.1 * self.next() };
                         self.shot(e, clip, [pos[0], pos[1] + 0.3, pos[2]], [0.0; 3], TAKEOFF_REACH, Bus::Ambience, 3, gain, pitch, 0, 0);
                         self.stats.takeoffs += 1;
+                    }
+                }
+                if crow && dist < CAW_REACH.max_m {
+                    if let Some((_, clip)) = self.pick(CROW_CAW) {
+                        let pitch = 0.94 + 0.12 * self.next();
+                        self.shot(e, clip, [pos[0], pos[1] + 0.4, pos[2]], [0.0; 3], CAW_REACH, Bus::Ambience, 3, 0.62, pitch, 0, 0);
+                        self.stats.caws += 1;
+                        took_off_caw = true;
                     }
                 }
                 self.flock_t.insert(g, (now, last_down));
@@ -531,7 +551,7 @@ impl AnimalSounds {
                         let (rate, frames) = bank.clip(clip).map_or((44_100.0, 0.0), |c| (c.rate as f32, c.frames as f32));
                         let len = (LAND_S * rate).min(frames);
                         let start = (self.next() * (frames - len).max(0.0)) as u32;
-                        let pitch = 0.95 + 0.1 * self.next();
+                        let pitch = if crow { 0.80 + 0.08 * self.next() } else { 0.95 + 0.1 * self.next() };
                         self.shot(e, clip, pos, [0.0; 3], LAND_REACH, Bus::Ambience, 2, gain, pitch, start, len as u32);
                         self.stats.landings += 1;
                     }
@@ -543,20 +563,33 @@ impl AnimalSounds {
                 let pos = centroid(fly);
                 let d = spatial::len(spatial::sub(pos, listener));
                 if d < FLY_REACH.max_m {
-                    flying.push((d, g, pos, fly.0));
+                    flying.push((d, g, pos, fly.0, crow));
                 }
             }
-            // Coos: about one a bird every 30 s, at most one every 4 s a flock.
+            // Calls from grounded or tree-perched birds: pigeon coos (~30 m) or crow caws (~75 m).
             let ground = &f.ground;
-            if !ground.is_empty() {
-                let near = ground.iter().any(|p| spatial::len(spatial::sub(*p, listener)) < COO_REACH.max_m);
-                let rate = (ground.len() as f32 / 30.0).min(0.25);
-                if near && self.next() < rate * dt.clamp(0.0, 0.25) {
-                    let p = ground[((self.next() * ground.len() as f32) as usize).min(ground.len() - 1)];
-                    if let Some((_, clip)) = self.pick(PIGEON_COO) {
-                        let pitch = 0.92 + 0.14 * self.next();
-                        self.shot(e, clip, [p[0], p[1] + 0.2, p[2]], [0.0; 3], COO_REACH, Bus::Ambience, 2, 0.45, pitch, 0, 0);
-                        self.stats.coos += 1;
+            if !ground.is_empty() && !took_off_caw {
+                if crow {
+                    let near = ground.iter().any(|p| spatial::len(spatial::sub(*p, listener)) < CAW_REACH.max_m);
+                    let rate = (ground.len() as f32 / 24.0).min(0.20);
+                    if near && self.next() < rate * dt.clamp(0.0, 0.25) {
+                        let p = ground[((self.next() * ground.len() as f32) as usize).min(ground.len() - 1)];
+                        if let Some((_, clip)) = self.pick(CROW_CAW) {
+                            let pitch = 0.93 + 0.14 * self.next();
+                            self.shot(e, clip, [p[0], p[1] + 0.25, p[2]], [0.0; 3], CAW_REACH, Bus::Ambience, 2, 0.55, pitch, 0, 0);
+                            self.stats.caws += 1;
+                        }
+                    }
+                } else {
+                    let near = ground.iter().any(|p| spatial::len(spatial::sub(*p, listener)) < COO_REACH.max_m);
+                    let rate = (ground.len() as f32 / 30.0).min(0.25);
+                    if near && self.next() < rate * dt.clamp(0.0, 0.25) {
+                        let p = ground[((self.next() * ground.len() as f32) as usize).min(ground.len() - 1)];
+                        if let Some((_, clip)) = self.pick(PIGEON_COO) {
+                            let pitch = 0.92 + 0.14 * self.next();
+                            self.shot(e, clip, [p[0], p[1] + 0.2, p[2]], [0.0; 3], COO_REACH, Bus::Ambience, 2, 0.45, pitch, 0, 0);
+                            self.stats.coos += 1;
+                        }
                     }
                 }
             }
@@ -567,11 +600,12 @@ impl AnimalSounds {
         for v in self.flying.values_mut() {
             v.seen = false;
         }
-        for &(_, g, pos, n) in flying.iter().take(FLYING_FLOCKS) {
+        for &(_, g, pos, n, crow) in flying.iter().take(FLYING_FLOCKS) {
             let gain = (0.22 * (n as f32).sqrt()).min(0.8);
+            let pitch = if crow { 0.80 } else { 1.0 };
             match self.flying.get_mut(&g) {
                 Some(v) => {
-                    e.update(v.h, pos, [0.0; 3], gain, 1.0, 20_000.0);
+                    e.update(v.h, pos, [0.0; 3], gain, pitch, 20_000.0);
                     v.seen = true;
                 }
                 None => {
@@ -581,7 +615,7 @@ impl AnimalSounds {
                         bus: Bus::Ambience,
                         priority: 2,
                         gain,
-                        pitch: 1.0,
+                        pitch,
                         pan: 0.0,
                         spatial: Some(Spatial { pos, vel: [0.0; 3], falloff: FLY_REACH, doppler: 0.0 }),
                         fade_in_s: 0.3,
@@ -618,6 +652,7 @@ impl AnimalSounds {
 /// summed position), and where its birds on the ground are.
 #[derive(Default)]
 struct FlockNow {
+    crow: bool,
     up: (u32, [f32; 3]),
     down: (u32, [f32; 3]),
     fly: (u32, [f32; 3]),
@@ -673,7 +708,7 @@ mod tests {
                 }
             }
         }
-        for c in ["dog-breath", "dog-pant"].iter().chain(PIGEON_TAKEOFF).chain(PIGEON_WINGS).chain(PIGEON_COO) {
+        for c in ["dog-breath", "dog-pant"].iter().chain(PIGEON_TAKEOFF).chain(PIGEON_WINGS).chain(PIGEON_COO).chain(CROW_CAW) {
             v.push(clip(c, "x"));
         }
         Arc::new(Bank::from_clips(v))
@@ -853,6 +888,33 @@ mod tests {
             assert_eq!(c.role, "pigeon", "{id}");
             assert!(c.licence == "CC0-1.0" || c.licence.starts_with("CC-BY"), "{id}: {}", c.licence);
         }
+    }
+
+    #[test]
+    fn the_crow_recordings_are_in_the_bank() {
+        let m = crate::bank::Manifest::embedded().unwrap();
+        for id in CROW_CAW {
+            let c = m.clips.iter().find(|c| c.id == *id).unwrap_or_else(|| panic!("{id} not in audio-manifest.json"));
+            assert!(c.licence == "CC0-1.0" || c.licence.starts_with("CC-BY"), "{id}: {}", c.licence);
+        }
+    }
+
+    #[test]
+    fn a_crow_family_caws_on_takeoff_and_perched() {
+        let b = bank();
+        let (mut e, _off) = Engine::offline(b.clone(), 48_000);
+        let mut s = AnimalSounds::new(14);
+        let crow = |key: u64, clip: u8, y: f32| Animal { key, kind: Kind::Crow, pos: [4.0, y, 3.0], vel: [0.0; 3], clip, t: 0.0, len: 0.0, weight: 1.0, group: 0x4000_0009 };
+        s.frame(&mut e, &b, EAR, 1.0 / 30.0, &[crow(1, 1, 0.0), crow(2, 1, 14.0)]);
+        let before_caws = s.stats.caws;
+        s.frame(&mut e, &b, EAR, 1.0 / 30.0, &[crow(1, BIRD_TAKEOFF, 0.5), crow(2, 1, 14.0)]);
+        assert_eq!(s.stats.takeoffs, 1);
+        assert_eq!(s.stats.caws, before_caws + 1, "alarm caw on crow takeoff");
+        let perched = [crow(1, 1, 14.0), crow(2, 1, 14.0), crow(3, 1, 15.0), crow(4, 1, 0.0)];
+        for _ in 0..(180 * 30) {
+            s.frame(&mut e, &b, EAR, 1.0 / 30.0, &perched);
+        }
+        assert!(s.stats.caws > 10 && s.stats.coos == 0, "crows caw ({}) and never coo ({})", s.stats.caws, s.stats.coos);
     }
 
     #[test]

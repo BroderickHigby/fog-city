@@ -907,6 +907,7 @@ impl Io<'_> {
         if self.agents.opts.npc.any_sim() {
             self.agents.set_life_hour(self.renderer.look.time_of_day()); // (`--npc-life`) the residents' day at the shot's hour
         }
+        self.agents.set_start_hour(self.renderer.look.time_of_day());
         self.agents.restart_sim(self.world, focus, self.agents.opts.density);
         while !self.agents.ready() && t.elapsed().as_secs_f64() < 300.0 {
             self.agents.pump(self.ctx, self.renderer, focus, 0.0);
@@ -1258,8 +1259,8 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
     v
 }
 
-/// `"frame": {"creature": "bulldog" | "pigeon", "distance_m", "height_m",
-/// "side_deg", "within_m"}`: once the simulation has placed its agents, the
+/// `"frame": {"creature": "bulldog" | "pigeon" | "crow" | "crow-closed" | "crow-open",
+/// "distance_m", "height_m", "side_deg", "within_m"}`: once the simulation has placed its agents, the
 /// camera stands `distance_m` (default 2.4) from the creature nearest the
 /// shot's eye (within `within_m`: 200 for pigeons, any drawn dog for the
 /// bulldog), `height_m` (default 0.7) above its feet and `side_deg` (default
@@ -1274,16 +1275,30 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
 fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     let Some(lib) = io.agents.lib.clone() else { return json!({ "found": false, "why": "no agent library" }) };
     let which = spec.get("creature").and_then(Value::as_str).unwrap_or("bulldog");
-    let names: &[&str] = if which == "pigeon" { &[eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name] } else { &[eo_agents::creatures::BULLDOG.name] };
+    let names: &[&str] = match which {
+        "pigeon" => &[eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name],
+        "crow" => &[eo_agents::creatures::CROW_CLOSED.name, eo_agents::creatures::CROW_OPEN.name],
+        "crow-closed" => &[eo_agents::creatures::CROW_CLOSED.name],
+        "crow-open" => &[eo_agents::creatures::CROW_OPEN.name],
+        _ => &[eo_agents::creatures::BULLDOG.name],
+    };
+    let is_bird = matches!(which, "pigeon" | "crow" | "crow-closed" | "crow-open");
+    let is_crow = matches!(which, "crow" | "crow-closed" | "crow-open");
     let models: Vec<u32> = names.iter().filter_map(|n| lib.creature(n)).map(|c| c.model).collect();
     let num = |k: &str, d: f32| spec.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
     // a dog anywhere the simulation drew one (few are out at a time); a flock near the eye.
-    let within = num("within_m", if which == "pigeon" { 200.0 } else { f32::INFINITY });
+    let within = num("within_m", if is_bird { 200.0 } else { f32::INFINITY });
+    let max_alt = spec.get("max_height_above_eye_m").and_then(Value::as_f64).map(|v| v as f32);
+    let min_alt = spec.get("min_height_above_eye_m").and_then(Value::as_f64).map(|v| v as f32);
     let (dist, height, side) = (num("distance_m", 2.4), num("height_m", 0.7), num("side_deg", 50.0).to_radians());
     let snap = io.agents.snapshot();
     let flat = |p: Vec3| Vec3::new(p.x, 0.0, p.z);
     let away = |a: &GpuAgent| flat(Vec3::from(a.pos)).distance(flat(cam.eye));
-    let mut near: Vec<&GpuAgent> = snap.iter().filter(|a| models.contains(&a.model) && away(a) <= within).collect();
+    let alt_ok = |a: &GpuAgent| {
+        let dy = a.pos[1] - cam.eye.y;
+        max_alt.is_none_or(|m| dy <= m) && min_alt.is_none_or(|m| dy >= m)
+    };
+    let mut near: Vec<&GpuAgent> = snap.iter().filter(|a| models.contains(&a.model) && away(a) <= within && alt_ok(a)).collect();
     near.sort_by(|a, b| away(a).total_cmp(&away(b)));
     let count = snap.iter().filter(|a| models.contains(&a.model)).count();
     if near.is_empty() {
@@ -1293,8 +1308,12 @@ fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     let place = |a: &GpuAgent| {
         let mut target = Vec3::from(a.pos);
         let mut flock = 1;
-        if which == "pigeon" {
-            let birds: Vec<Vec3> = snap.iter().filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0).map(|b| Vec3::from(b.pos)).collect();
+        if is_bird {
+            let birds: Vec<Vec3> = snap
+                .iter()
+                .filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0 && (b.pos[1] - target.y).abs() < 2.0)
+                .map(|b| Vec3::from(b.pos))
+                .collect();
             flock = birds.len();
             target = birds.iter().copied().sum::<Vec3>() / birds.len().max(1) as f32;
         }
@@ -1325,7 +1344,7 @@ fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
         let (target, flock, nose, feet) = place(near[0]);
         (0, target, flock, feet + glam::Quat::from_rotation_y(side) * nose * dist + Vec3::Y * height, side, dist)
     });
-    let aim = target + Vec3::Y * if which == "pigeon" { 0.12 } else { 0.28 };
+    let aim = target + Vec3::Y * if is_crow { 0.16 } else if which == "pigeon" { 0.12 } else { 0.28 };
     let d = (aim - eye).normalize();
     cam.eye = eye;
     cam.yaw = d.x.atan2(-d.z);

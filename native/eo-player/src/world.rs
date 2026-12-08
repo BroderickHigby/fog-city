@@ -968,6 +968,7 @@ pub trait TileFeed: Send + Sync {
 /// The Rapier world plus the tile stream.
 pub struct CollisionWorld {
     pub walking_bodies: crate::people_contact::WalkingBodies,
+    pub dog_bodies: crate::dog_contact::DogBodies,
     pub contact_traffic: crate::traffic_contact::ContactTraffic,
     pub physics: PhysicsWorld,
     pub ground: Arc<dyn GroundProvider>,
@@ -1143,13 +1144,13 @@ impl CollisionWorld {
             })
             .expect("spawn tile graveyard");
         let multi_level = ground.multi_level();
-        Self { walking_bodies: Default::default(), contact_traffic: Default::default(), physics, ground, buildings, cooker: Some(cooker), feed: None, resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: Some(graveyard), multi_level, harbour: None, open: HashMap::new(), open_ground: Vec::new() }
+        Self { walking_bodies: Default::default(), dog_bodies: Default::default(), contact_traffic: Default::default(), physics, ground, buildings, cooker: Some(cooker), feed: None, resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: Some(graveyard), multi_level, harbour: None, open: HashMap::new(), open_ground: Vec::new() }
     }
 
     /// a world whose tiles come from a shared feed (no threads of its own).
     pub fn fed(ground: Arc<dyn GroundProvider>, buildings: Arc<BuildingSet>, feed: Arc<dyn TileFeed>) -> Self {
         let multi_level = ground.multi_level();
-        Self { walking_bodies: Default::default(), contact_traffic: Default::default(), physics: new_physics(&buildings.decks), ground, buildings, cooker: None, feed: Some(feed), resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: None, multi_level, harbour: None, open: HashMap::new(), open_ground: Vec::new() }
+        Self { walking_bodies: Default::default(), dog_bodies: Default::default(), contact_traffic: Default::default(), physics: new_physics(&buildings.decks), ground, buildings, cooker: None, feed: Some(feed), resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: None, multi_level, harbour: None, open: HashMap::new(), open_ground: Vec::new() }
     }
 
     /// (x, z, y) is where a deck runs under the ground (a subway station: `Decks::underground`).
@@ -1171,6 +1172,11 @@ impl CollisionWorld {
             let mut walkers = std::mem::take(&mut self.walking_bodies);
             walkers.step(self);
             self.walking_bodies = walkers;
+        }
+        if !self.dog_bodies.is_empty() {
+            let mut dogs = std::mem::take(&mut self.dog_bodies);
+            dogs.step(self);
+            self.dog_bodies = dogs;
         }
         if !self.contact_traffic.is_empty() {
             let mut traffic = std::mem::take(&mut self.contact_traffic);

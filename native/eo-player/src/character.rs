@@ -1258,16 +1258,21 @@ impl Character {
                 }
             }
         }
-        if self.push_pedestrians {
-            // (`--npc-interact`) a walker's dynamic body hit at a run or a brisk walk: shoved and told.
-            self.pending_ped_pushes.clear();
+        self.pending_ped_pushes.clear();
+        if (self.push_pedestrians || !world.dog_bodies.is_empty()) && !collisions.is_empty() {
+            // Dynamic dogs always take realistic momentum transfer when bumped; human walkers
+            // only when `--npc-interact` (`push_pedestrians`) is active.
             let horiz_vel = Vector::new((d.x / step) as f32, 0.0, (d.z / step) as f32);
             let horiz_speed = horiz_vel.length();
-            if horiz_speed > 0.45 && !collisions.is_empty() {
+            if horiz_speed > 0.25 {
                 let move_dir = horiz_vel / horiz_speed;
                 for c in &collisions {
                     let col = &world.physics.colliders[c.handle];
                     if !col.collision_groups().memberships.contains(layer::PEDESTRIAN) {
+                        continue;
+                    }
+                    let is_dog = world.dog_bodies.contains_collider(c.handle);
+                    if !is_dog && (!self.push_pedestrians || horiz_speed <= 0.45) {
                         continue;
                     }
                     if let Some(bh) = col.parent().filter(|&bh| world.physics.bodies[bh].is_dynamic()) {
@@ -1358,11 +1363,14 @@ impl Character {
         (MoveResult { moved, grounded: self.grounded, support_motion, building_limited, kerb_lift: kerb_lifting }, floor)
     }
 
-    /// (`--npc-interact`) Apply the shoves queued during `step_before_physics` to the
-    /// walkers' dynamic bodies and record each bump (`WalkingBodies::take_player_bumps`).
-    /// Nothing is queued without `push_pedestrians`.
+    /// Apply the shoves queued during `step_before_physics` to dynamic dog bodies (realistic
+    /// mass-based momentum transfer) and (`--npc-interact`) walkers' dynamic bodies.
     pub fn apply_pedestrian_pushes(&mut self, world: &mut CollisionWorld) {
         for (col_handle, body_handle, push_dir, horiz_speed) in self.pending_ped_pushes.drain(..) {
+            if world.dog_bodies.contains_collider(col_handle) {
+                world.dog_bodies.apply_player_bump(&mut world.physics, col_handle, body_handle, push_dir, horiz_speed);
+                continue;
+            }
             if let Some(body) = world.physics.bodies.get_mut(body_handle) {
                 if body.is_dynamic() {
                     let mass = body.mass().max(40.0);
@@ -1388,7 +1396,7 @@ fn kerb_contact_toward(world: &CollisionWorld, contacts: &[CharacterCollision], 
         let Some(co) = world.physics.colliders.get(c.handle) else {
             continue;
         };
-        if co.collision_groups().memberships.intersects(layer::VEHICLE | layer::BOAT) {
+        if co.collision_groups().memberships.intersects(layer::VEHICLE | layer::BOAT | layer::PEDESTRIAN) {
             continue;
         }
         let n = c.hit.normal1;
