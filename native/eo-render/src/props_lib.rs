@@ -638,6 +638,10 @@ impl PropLibrary {
         if x.verge_life { h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs")); }
         if x.turf_fibres { h.update(b"worn turf clusters"); }
         if x.bank_flowers { h.update(include_bytes!("props_lib2/monkeyflower.rs")); }
+        if x.switchback_plants {
+            h.update(b"switchback-plants-v1");
+            h.update(include_bytes!("props_lib2/switchback_plants.rs"));
+        }
         h.update([x.bedding as u8, x.bed_edges as u8, x.park_birds as u8, x.bank_flowers as u8]);
         h.update(include_bytes!("park_tree_mesh.rs"));
         h.update([crate::park_tree_mesh::wind_forms() as u8]);
@@ -1348,6 +1352,10 @@ impl PropLibrary {
             }
             // the ground plants (`--basin-plants` .. `--wall-ivy`; none on: the library as before)
             crate::props_lib2::ground_plant_models::cook(&mut out);
+            // (`--switchback-streets`) universal terraced hedges & flowering bushes (0 meshes when off)
+            if extras.switchback_plants {
+                crate::props_lib2::switchback_plants::cook(&mut out);
+            }
             // (`--arbor`) the arbor trees, the library's last meshes (off: the library as before)
             let arbor = crate::props_lib2::arbor_models::cook(&mut out, repo, extras, m_bark);
             (info, arbor)

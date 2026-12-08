@@ -1161,6 +1161,7 @@ impl PropsRuntime {
                         arbor: arbor.as_deref(),
                         leaf_pbr: p2.leaf_pbr && arbor.is_some(),
                         tree_impostors: ti_on,
+                        switchback_plants: street.o.switchback_streets && street.o.streetscape,
                     };
                     eo_props::wall_meter::set_enabled(p2.wall_meter_model && p2.furniture);
                     let lib = PropLibrary::load_full(&paths.repo_root, &js, lens, &extras, dome, cache.as_deref())?;
@@ -2680,6 +2681,29 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     let mut counts: HashMap<Model, usize> = HashMap::new();
     let mut extra_counts: HashMap<&'static str, usize> = HashMap::new();
     vegetation::instances(&plants, &mut instances, &mut extra_counts);
+    // (`--switchback-streets`) Universal trimmed evergreen border hedges & lush flowering terrace
+    // bushes rooted on every solved `SwitchbackTerrace` (O(1) no-op on non-switchback tiles and
+    // when `--switchback-streets` is off).
+    if world.street.o.switchback_streets && world.street.o.streetscape {
+        for sp in eo_props::switchback_plants::plan_tile(world, key) {
+            let name = if sp.is_hedge {
+                "switchback border hedge"
+            } else {
+                "switchback garden bush"
+            };
+            *extra_counts.entry(name).or_insert(0) += 1;
+            instances.push(GpuPropInstance {
+                pos: [sp.pos[0] as f32, sp.pos[1] as f32, sp.pos[2] as f32],
+                yaw: sp.yaw,
+                scale: sp.scale,
+                model: lib2::SWITCHBACK_PLANT_BASE + sp.kind as u32,
+                variant: sp.seed & 255,
+                lamp: vegetation::pack_tint(sp.tint),
+                slope: 0.0,
+                pad: vegetation::pack_grad(sp.grad),
+            });
+        }
+    }
     // the street overhead of this tile (planned first: a pull box keeps off its cabinets)
     let t1 = Instant::now();
     let oh = (p2.overhead || p2.wires).then(|| eo_props::overhead::plan_tile(world, key));

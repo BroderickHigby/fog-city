@@ -187,6 +187,7 @@ pub fn build_blocks_and_sidewalks(
         let mut incident_walk = default_walk;
         let mut touches_motorway = false;
         let mut touches_curbed_walk = false;
+        let mut touches_switchback = false;
         let face_samples: Vec<P2> = face
             .iter()
             .enumerate()
@@ -209,7 +210,9 @@ pub fn build_blocks_and_sidewalks(
                         .iter()
                         .any(|&v| crate::geom2d::distance_to_ring_boundary(v, poly) <= 3.5);
                     if near_face {
-                        if matches!(c.highway.as_str(), "motorway" | "motorway_link") {
+                        if c.is_switchback {
+                            touches_switchback = true;
+                        } else if matches!(c.highway.as_str(), "motorway" | "motorway_link") {
                             touches_motorway = true;
                         } else if sec.has_kerb && (sec.walk_left_m > 0.1 || sec.walk_right_m > 0.1) {
                             touches_curbed_walk = true;
@@ -221,6 +224,11 @@ pub fn build_blocks_and_sidewalks(
                     }
                 }
             }
+        }
+        // Enclosed teardrop pockets trapped inside a switchback corridor belong to
+        // `SwitchbackTerrace` planter gardens, never concrete urban sidewalk slabs!
+        if touches_switchback && (!touches_curbed_walk || area_m2 < 600.0) {
+            continue;
         }
         if !touches_motorway {
             for j in &jlayout.junctions {
@@ -288,6 +296,7 @@ pub fn build_blocks_and_sidewalks(
             || !matches!(c.level_kind, LevelKind::Ground | LevelKind::Ramp)
             || c.shared_plaza
             || c.is_pedestrian_only()
+            || c.is_switchback
             || matches!(c.highway.as_str(), "motorway" | "motorway_link")
         {
             continue;
@@ -458,6 +467,9 @@ pub fn build_blocks_and_sidewalks(
             let ca = &net.corridors[la.corridor_idx];
             let cb = &net.corridors[lb.corridor_idx];
             if is_freeway(ca) && is_freeway(cb) {
+                continue;
+            }
+            if ca.is_switchback || cb.is_switchback {
                 continue;
             }
             let sa = &sections[la.corridor_idx];

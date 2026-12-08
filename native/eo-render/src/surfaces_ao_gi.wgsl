@@ -159,6 +159,9 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let noise = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
     let jitter = fract(noise * 7.13 + 0.37);
     let fade_rnd = fract(noise * 3.61 + 0.73);
+    // (`--game-cinematic`) Scale near-field horizon tangent bias smoothly down to 5 mm up close
+    // so stair tread-riser coves, curb toes, and cheek-wall joints resolve crisp contact AO.
+    let gi_tan_bias = select(0.03, mix(0.005, 0.03, smoothstep(1.5, 22.0, vd)), SF_GAME_CINEMATIC);
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
@@ -199,7 +202,7 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     continue;
                 }
                 // coplanar detail (paint, a kerb lip seen edge-on) is not an occluder.
-                if (dot(delta, N) < 0.03) {
+                if (dot(delta, N) < gi_tan_bias) {
                     continue;
                 }
                 // the reach fades out (1 - d^2 / R^2 of the samples count, chosen per pixel and frame).

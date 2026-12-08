@@ -1189,6 +1189,102 @@
       "confidence": "primary-source-checked"
     },
     {
+      "id": "stair-riser-height",
+      "topic": "public stairway geometry",
+      "value": {
+        "min": 150,
+        "max": 180
+      },
+      "unit": "mm",
+      "metricValue": {
+        "min": 0.15,
+        "max": 0.18
+      },
+      "condition": "Uniform riser height for accessible exterior and public stairs (150 mm to 180 mm)",
+      "source": "ISO 21542:2021",
+      "section": "Clause 14 Stairs",
+      "url": "https://www.iso.org/standard/71860.html",
+      "quote": "Riser height between 150 mm and 180 mm, uniform throughout each flight",
+      "applicability": "international standard",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-tread-depth",
+      "topic": "public stairway geometry",
+      "value": 280,
+      "unit": "mm",
+      "metricValue": 0.28,
+      "condition": "Minimum rectangular tread depth (going) for accessible public stairs (280 mm)",
+      "source": "ISO 21542:2021",
+      "section": "Clause 14 Stairs",
+      "url": "https://www.iso.org/standard/71860.html",
+      "quote": "Minimum going (tread depth) of 280 mm",
+      "applicability": "international standard",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-landing-depth",
+      "topic": "public stairway geometry",
+      "value": 1500,
+      "unit": "mm",
+      "metricValue": 1.5,
+      "condition": "Minimum clear depth of top, bottom, and intermediate landings on accessible stairs (1500 mm)",
+      "source": "ISO 21542:2021",
+      "section": "Clause 14 Stairs (Landings)",
+      "url": "https://www.iso.org/standard/71860.html",
+      "quote": "Landing length and width of at least 1500 mm",
+      "applicability": "international standard",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-flight-rise-max",
+      "topic": "public stairway geometry",
+      "value": 2.88,
+      "unit": "m",
+      "metricValue": 2.88,
+      "condition": "Maximum vertical rise of a single continuous stair flight before an intermediate landing (16 risers at 180 mm max)",
+      "source": "ISO 21542:2021",
+      "section": "Clause 14 Stairs (Flight rise)",
+      "url": "https://www.iso.org/standard/71860.html",
+      "quote": "Flights limited to at most 16 risers before an intermediate landing",
+      "applicability": "international standard",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "public-stair-circular-handrail",
+      "topic": "handrail at a public stair",
+      "value": {
+        "height": [
+          850,
+          950
+        ],
+        "diameter": [
+          32,
+          50
+        ],
+        "horizontalExtensionMin": 300
+      },
+      "unit": "mm",
+      "metricValue": {
+        "height": [
+          0.85,
+          0.95
+        ],
+        "diameter": [
+          0.032,
+          0.05
+        ],
+        "horizontalExtensionMin": 0.3
+      },
+      "condition": "Continuous circular gripping handrail height above stair nosings (850-950 mm), grip outside diameter (32-50 mm), and minimum horizontal end extension (300 mm)",
+      "source": "ISO 21542:2021",
+      "section": "Clause 16 Handrails",
+      "url": "https://www.iso.org/standard/71860.html",
+      "quote": "Handrail top height 850 mm to 950 mm, circular diameter 32 mm to 50 mm, horizontal extension 300 mm",
+      "applicability": "international standard",
+      "confidence": "primary-source-checked"
+    },
+    {
       "id": "paving-palette-default",
       "topic": "street and sidewalk paving",
       "value": {

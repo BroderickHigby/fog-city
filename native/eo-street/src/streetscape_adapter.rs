@@ -25,9 +25,18 @@ use eo_streetscape::paving_material::{
     unpack_material_id, with_block_variation,
 };
 use eo_streetscape::structures_handoff::StructuresHandoff;
-use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, stable_id};
+use eo_streetscape::{
+    StreetscapeBuildOptions, StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, stable_id,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+
+/// Alpha marker on `Layer::Verge` vertices belonging to `SurfaceKind::Grass` switchback
+/// teardrop planter terraces (`--switchback-streets`). `eo-render/src/street.rs` routes
+/// marked Near-LOD terrace triangles into `ObjectKind::Terrain` so they render with full
+/// 4K CC0 PBR scanned garden turf (`CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS`) instead of flat
+/// untextured `StreetPaint` vertex colour.
+pub const TERRACE_GROUND_MARK: u32 = 0xa9;
 
 /// Resolve the nearest ground corridor's `ResolvedPaving` for an urban storefront apron
 /// behind a sidewalk ring so special paving (e.g. Market St brick) flows cleanly to storefronts.
@@ -96,6 +105,7 @@ fn real_paving_vertex_rgba(
         || sem.surface_kind == SurfaceKind::Marking as u8
         || sem.surface_kind == SurfaceKind::Verge as u8
         || sem.surface_kind == SurfaceKind::Grass as u8
+        || sem.surface_kind == SurfaceKind::Handrail as u8
     {
         return fallback;
     }
@@ -423,12 +433,15 @@ impl StreetWorld {
 
     /// True if `(x, z)` lies on a true `eo-streetscape` sidewalk or curb ramp polygon
     /// (block perimeter sidewalk ring, exterior walk strip, or curb ramp), excluding
-    /// `Layer::Verge` slopes and private building-frontage aprons.
+    /// `Layer::Verge` slopes, private building-frontage aprons, and switchback stairways.
     pub fn streetscape_is_walk_surface_at(&self, x: f64, z: f64) -> bool {
         let Some(sw) = self.streetscape_tile(crate::tile_key(x, z)) else {
             return false;
         };
         let pt = [x, z];
+        if self.o.switchback_streets && sw.switchbacks.point_near_any_stairway(pt, 0.15) {
+            return false;
+        }
         for b in &sw.blocks.blocks {
             if b.kerb_loop.len() >= 3 && point_in_polygon(pt, &b.kerb_loop) {
                 let in_lot = b
@@ -458,6 +471,191 @@ impl StreetWorld {
             }
         }
         false
+    }
+
+    /// Ultra-fast O(1) cached pre-check returning `(has_switchback_candidate, has_steps)` for
+    /// 128 m tile `key` WITHOUT building `StreetscapeWorld`, extracting buildings, or running
+    /// S1–S9. Returns `(false, false)` in nanoseconds when `--switchback-streets` is off.
+    fn switchback_tile_flags(&self, key: (i32, i32)) -> (bool, bool) {
+        if !self.o.streetscape || !self.o.switchback_streets {
+            return (false, false);
+        }
+        if let Some(&cached) = self.switchback_tile_candidates.lock().unwrap().get(&key) {
+            return cached;
+        }
+        if let Some(Some(sw)) = self.streetscape_cache.lock().unwrap().get(&key) {
+            let flags = (!sw.switchbacks.corridors.is_empty(), !sw.switchbacks.stairways.is_empty());
+            self.switchback_tile_candidates.lock().unwrap().insert(key, flags);
+            return flags;
+        }
+        let halo = STREET_TILE_M;
+        let min_x = key.0 as f64 * STREET_TILE_M - halo;
+        let max_x = (key.0 + 1) as f64 * STREET_TILE_M + halo;
+        let min_z = key.1 as f64 * STREET_TILE_M - halo;
+        let max_z = (key.1 + 1) as f64 * STREET_TILE_M + halo;
+        let scale = eo_data::groundscale::scale();
+        let mut net = SourceNetwork::empty(
+            "sb-precheck",
+            "us-ca-sf",
+            GlobalFrame::at_lat_lon(37.778, -122.4194, scale),
+        );
+        let mut seen = HashSet::<u32>::new();
+        let mut has_steps = false;
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let Some(refs) = self.tiles.get(&(key.0 + di, key.1 + dj)) else { continue };
+                for &(ei, _) in &refs.spans {
+                    if !seen.insert(ei) {
+                        continue;
+                    }
+                    let e = &self.plan.entries[ei as usize];
+                    if e.points.len() < 2 {
+                        continue;
+                    }
+                    let seg = &self.city.segments[e.road];
+                    if seg.separated {
+                        continue;
+                    }
+                    let in_box = e
+                        .points
+                        .iter()
+                        .any(|p| p[0] >= min_x && p[0] <= max_x && p[1] >= min_z && p[1] <= max_z);
+                    if !in_box {
+                        continue;
+                    }
+                    if seg.highway == "steps" {
+                        has_steps = true;
+                        continue;
+                    }
+                    if !eo_streetscape::switchback::is_switchback_eligible_highway(&seg.highway) {
+                        continue;
+                    }
+                    let pts: Vec<P2> = e.points.iter().map(|p| [p[0], p[1]]).collect();
+                    let id = format!("e{ei}");
+                    net.ways.push(SourceWay::simple(&id, &seg.street_name, &seg.highway, pts));
+                }
+            }
+        }
+        static PRECHECK_RB: std::sync::OnceLock<eo_data::standards::Rulebook> =
+            std::sync::OnceLock::new();
+        let rb = PRECHECK_RB.get_or_init(|| {
+            eo_data::standards::Rulebook::bundled("us-ca-sf")
+                .expect("bundled us-ca-sf rulebook must parse")
+        });
+        let has_sb = !net.ways.is_empty()
+            && eo_streetscape::switchback::switchback_candidate_aabb(&net, rb)
+                .ok()
+                .flatten()
+                .is_some();
+        let flags = (has_sb, has_steps || has_sb);
+        let mut cache = self.switchback_tile_candidates.lock().unwrap();
+        if cache.len() > 4096 {
+            cache.clear();
+        }
+        cache.insert(key, flags);
+        flags
+    }
+
+    /// True ONLY when `--streetscape` + `--switchback-streets` are active AND tile `key`
+    /// contains a geometric switchback candidate (O(1) cached; 0 ms on 99.9% of city tiles).
+    pub fn has_switchback_candidate_tile(&self, key: (i32, i32)) -> bool {
+        self.switchback_tile_flags(key).0
+    }
+
+    /// True if `(x, z)` lies inside (or within `margin_m` of) a solved switchback carriageway
+    /// or concentric outer curb rim (`outer_rim_polygon`) when `--streetscape` + `--switchback-streets`
+    /// are active. O(1) cached `false` on all non-switchback tiles.
+    pub fn streetscape_in_switchback_roadway_at(&self, x: f64, z: f64, margin_m: f64) -> bool {
+        if !self.o.streetscape || !self.o.switchback_streets {
+            return false;
+        }
+        let key = crate::tile_key(x, z);
+        if !self.has_switchback_candidate_tile(key) {
+            return false;
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return false;
+        };
+        let pt = [x, z];
+        sw.switchbacks.corridors.iter().any(|sb| {
+            sb.outer_rim_polygon.len() >= 3
+                && (point_in_polygon(pt, &sb.outer_rim_polygon)
+                    || (margin_m > 0.0
+                        && eo_streetscape::geom2d::distance_to_ring_boundary(
+                            pt,
+                            &sb.outer_rim_polygon,
+                        ) < margin_m))
+        })
+    }
+
+    /// True if `(x, z)` lies inside (or within `margin_m` of) a solved switchback or standalone
+    /// pedestrian stairway footprint when `--switchback-streets` is active. O(1) false on all
+    /// non-switchback / non-steps tiles so sign placement pays zero overhead citywide.
+    pub fn streetscape_in_stairway_at(&self, x: f64, z: f64, margin_m: f64) -> bool {
+        if !self.o.streetscape || !self.o.switchback_streets {
+            return false;
+        }
+        let key = crate::tile_key(x, z);
+        let (has_sb, has_steps) = self.switchback_tile_flags(key);
+        if !has_sb && !has_steps {
+            return false;
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return false;
+        };
+        if margin_m <= 0.0 {
+            sw.switchbacks.point_in_any_stairway([x, z])
+        } else {
+            sw.switchbacks.point_near_any_stairway([x, z], margin_m)
+        }
+    }
+
+    /// Solved 3D switchback carriageway centerlines `(points_3d, carriageway_half_w)` on tile `key`
+    /// when `--streetscape` + `--switchback-streets` are active (empty on non-switchback tiles).
+    pub fn streetscape_switchback_paths(&self, key: (i32, i32)) -> Vec<(Vec<[f64; 3]>, f64)> {
+        if !self.o.streetscape || !self.o.switchback_streets || !self.has_switchback_candidate_tile(key) {
+            return Vec::new();
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return Vec::new();
+        };
+        sw.switchbacks
+            .corridors
+            .iter()
+            .filter(|sb| sb.smoothed_centerline.len() >= 2 && sb.profile_y.len() == sb.smoothed_centerline.len())
+            .map(|sb| {
+                let pts: Vec<[f64; 3]> = sb
+                    .smoothed_centerline
+                    .iter()
+                    .zip(sb.profile_y.iter())
+                    .map(|(p, &y)| [p[0], y, p[1]])
+                    .collect();
+                (pts, sb.carriageway_half_w)
+            })
+            .collect()
+    }
+
+    /// Evaluate the exact welded 3D terrace soil elevation `y` and local surface gradient
+    /// `[dy/dx, dy/dz]` on `terrace` at `(x, z)` using the identical `StreetWorldSampler` and
+    /// `carpet_y + 0.025` floor that `eo-street` uses when meshing the terrace triangles!
+    pub fn streetscape_terrace_surface(
+        &self,
+        key: (i32, i32),
+        terrace: &eo_streetscape::switchback::SwitchbackTerrace,
+        x: f64,
+        z: f64,
+    ) -> (f64, [f32; 2]) {
+        let sampler = StreetWorldSampler::for_tile(self, key);
+        let eval_one = |qx: f64, qz: f64| -> f64 {
+            let y_ter = (terrace.eval_y([qx, qz], &sampler) * 1000.0).round() * 0.001;
+            let floor = self.carpet_y(qx, qz) + 0.025;
+            y_ter.max(floor)
+        };
+        let y0 = eval_one(x, z);
+        let eps = 0.25;
+        let gx = ((eval_one(x + eps, z) - eval_one(x - eps, z)) / (2.0 * eps)).clamp(-0.55, 0.55);
+        let gz = ((eval_one(x, z + eps) - eval_one(x, z - eps)) / (2.0 * eps)).clamp(-0.55, 0.55);
+        (y0, [gx as f32, gz as f32])
     }
 
     /// Build live `StructuresHandoff` sections and gore joins directly from S1–S2
@@ -565,7 +763,7 @@ impl StreetWorld {
         if stm.indices.is_empty() {
             return Some(TileMesh::default());
         }
-        let mut mesh = self.convert_streetscape_tile_mesh(stm);
+        let mut mesh = self.convert_streetscape_tile_mesh(stm, lod);
         if lod == StreetscapeLod::Near {
             let verge_groups = if self.o.sidewalk_blend {
                 self.append_streetscape_verge_skirts_blended(key, &sw, &mut mesh)
@@ -627,6 +825,20 @@ impl StreetWorld {
                     .iter()
                     .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
                     .map(|j| (ring_aabb(&j.polygon), j.polygon.as_slice())),
+            )
+            .chain(
+                sw.switchbacks
+                    .corridors
+                    .iter()
+                    .filter(|sb| sb.envelope_polygon.len() >= 3)
+                    .map(|sb| (ring_aabb(&sb.envelope_polygon), sb.envelope_polygon.as_slice())),
+            )
+            .chain(
+                sw.switchbacks
+                    .stairways
+                    .iter()
+                    .filter(|st| st.footprint_polygon.len() >= 3)
+                    .map(|st| (ring_aabb(&st.footprint_polygon), st.footprint_polygon.as_slice())),
             )
             .filter(|(bb, _)| in_tile_pad(*bb))
             .collect();
@@ -715,6 +927,17 @@ impl StreetWorld {
             let e1 = [a_out[0] - a[0], a_out[1] - a[1]];
             let e2 = [b_out[0] - b[0], b_out[1] - b[1]];
             if (e0[0] * e1[1] - e0[1] * e1[0]).abs() < 1e-4 && (e0[0] * e2[1] - e0[1] * e2[0]).abs() < 1e-4 {
+                return;
+            }
+            let q_mid = [
+                0.25 * (a[0] + b[0] + a_out[0] + b_out[0]),
+                0.25 * (a[1] + b[1] + a_out[1] + b_out[1]),
+            ];
+            if !sw.switchbacks.is_empty()
+                && (sw.switchbacks.point_in_any_envelope_or_stairway(q_mid)
+                    || sw.switchbacks.point_in_any_envelope_or_stairway(a_out)
+                    || sw.switchbacks.point_in_any_envelope_or_stairway(b_out))
+            {
                 return;
             }
             let (p0, p1, p2, p3, out_layer, out_rgba, out_skind) = if is_urban {
@@ -858,11 +1081,19 @@ impl StreetWorld {
                 let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
                 // Never emit terrain verge skirts inside an `eo-structures` tunnel/viaduct cut
                 // (e.g. Presidio Parkway concrete retaining walls).
-                if self.cut_floor(mid[0], mid[1]).is_some() {
+                if self.cut_floor(mid[0], mid[1]).is_some()
+                    || (!sw.switchbacks.is_empty()
+                        && (sw.switchbacks.point_near_any_envelope_or_stairway(a, 0.25)
+                            || sw.switchbacks.point_near_any_envelope_or_stairway(c, 0.25)
+                            || sw.switchbacks.point_near_any_envelope_or_stairway(mid, 0.25)))
+                {
                     continue;
                 }
                 let probe = [mid[0] + out_n[0] * 0.35, mid[1] + out_n[1] * 0.35];
-                if point_on_road(probe) {
+                if point_on_road(probe)
+                    || (!sw.switchbacks.is_empty()
+                        && sw.switchbacks.point_near_any_envelope_or_stairway(probe, 0.25))
+                {
                     continue;
                 }
                 let abuts_other_walk = point_on_other_paving(probe, skip_block, skip_ext);
@@ -1107,6 +1338,20 @@ impl StreetWorld {
                     .iter()
                     .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
                     .map(|j| (ring_aabb(&j.polygon), j.polygon.as_slice())),
+            )
+            .chain(
+                sw.switchbacks
+                    .corridors
+                    .iter()
+                    .filter(|sb| sb.envelope_polygon.len() >= 3)
+                    .map(|sb| (ring_aabb(&sb.envelope_polygon), sb.envelope_polygon.as_slice())),
+            )
+            .chain(
+                sw.switchbacks
+                    .stairways
+                    .iter()
+                    .filter(|st| st.footprint_polygon.len() >= 3)
+                    .map(|st| (ring_aabb(&st.footprint_polygon), st.footprint_polygon.as_slice())),
             )
             .filter(|(bb, _)| in_tile_pad(*bb))
             .collect();
@@ -1379,11 +1624,20 @@ impl StreetWorld {
                 let raw_n = if inward { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
                 let out_n = [raw_n[0] * wind_sign, raw_n[1] * wind_sign];
                 let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
-                if self.cut_floor(mid[0], mid[1]).is_some() {
+                if self.cut_floor(mid[0], mid[1]).is_some()
+                    || (!sw.switchbacks.is_empty()
+                        && (sw.switchbacks.point_near_any_envelope_or_stairway(a, 0.25)
+                            || sw.switchbacks.point_near_any_envelope_or_stairway(c, 0.25)
+                            || sw.switchbacks.point_near_any_envelope_or_stairway(mid, 0.25)))
+                {
                     continue;
                 }
                 let probe = [mid[0] + out_n[0] * probe_m, mid[1] + out_n[1] * probe_m];
-                if point_on_road(probe) || self.on_other_carriageway(probe[0], probe[1], usize::MAX) {
+                if point_on_road(probe)
+                    || self.on_other_carriageway(probe[0], probe[1], usize::MAX)
+                    || (!sw.switchbacks.is_empty()
+                        && sw.switchbacks.point_near_any_envelope_or_stairway(probe, 0.25))
+                {
                     continue;
                 }
                 let abuts_other_walk = point_on_other_paving(probe, skip_block, skip_ext);
@@ -1727,6 +1981,18 @@ impl StreetWorld {
                 if mx_x < x0 || mn_x > x1 || mx_z < z0 || mn_z > z1 {
                     continue;
                 }
+                if !sw.switchbacks.is_empty() {
+                    let q_mid = [
+                        0.25 * (a[0] + b[0] + a_out[0] + b_out[0]),
+                        0.25 * (a[1] + b[1] + a_out[1] + b_out[1]),
+                    ];
+                    if sw.switchbacks.point_in_any_envelope_or_stairway(q_mid)
+                        || sw.switchbacks.point_in_any_envelope_or_stairway(a_out)
+                        || sw.switchbacks.point_in_any_envelope_or_stairway(b_out)
+                    {
+                        continue;
+                    }
+                }
                 let e0 = [b[0] - a[0], b[1] - a[1]];
                 let e1 = [a_out[0] - a[0], a_out[1] - a[1]];
                 let e2 = [b_out[0] - b[0], b_out[1] - b[1]];
@@ -1991,8 +2257,17 @@ impl StreetWorld {
                     continue;
                 }
                 let mid_out = [0.5 * (pb_out[0] + ca_out[0]), 0.5 * (pb_out[1] + ca_out[1])];
+                let tri_cen = [
+                    (v[0] + pb_out[0] + ca_out[0]) / 3.0,
+                    (v[1] + pb_out[1] + ca_out[1]) / 3.0,
+                ];
                 if point_on_other_paving(mid_out, skip_block, skip_ext)
                     || self.on_other_carriageway(mid_out[0], mid_out[1], usize::MAX)
+                    || (!sw.switchbacks.is_empty()
+                        && (sw.switchbacks.point_in_any_envelope_or_stairway(tri_cen)
+                            || sw.switchbacks.point_in_any_envelope_or_stairway(mid_out)
+                            || sw.switchbacks.point_in_any_envelope_or_stairway(pb_out)
+                            || sw.switchbacks.point_in_any_envelope_or_stairway(ca_out)))
                 {
                     continue;
                 }
@@ -2090,6 +2365,9 @@ impl StreetWorld {
                     (p0[0] as f64 + p1[0] as f64 + p2[0] as f64) / 3.0,
                     (p0[2] as f64 + p1[2] as f64 + p2[2] as f64) / 3.0,
                 ];
+                if sw.switchbacks.point_near_any_envelope_or_stairway(mid2, 2.0) {
+                    continue;
+                }
                 let replaced = blended_open_edges.iter().any(|&(ea, eb)| {
                     mid2[0] >= ea[0].min(eb[0]) - match_tol
                         && mid2[0] <= ea[0].max(eb[0]) + match_tol
@@ -2977,6 +3255,26 @@ impl StreetWorld {
                     tri_to_group.insert(t, (t0, t1));
                 }
             }
+            // Group welded `SurfaceKind::Grass` teardrop terrace triangles by `wear_seed`
+            // so adjacent triangles of the same switchback planter terrace never pit against
+            // each other in verge-vs-verge anti-fight!
+            let mut grass_seed_to_ord: HashMap<u32, usize> = HashMap::new();
+            let mut tri_grass_ord: HashMap<usize, usize> = HashMap::new();
+            if self.o.switchback_streets && !mesh.semantics.is_empty() {
+                for &t in &verge_tris {
+                    if tri_to_group.contains_key(&t) {
+                        continue;
+                    }
+                    let vi0 = mesh.indices[3 * t] as usize;
+                    if vi0 < mesh.semantics.len()
+                        && mesh.semantics[vi0].surface_kind == SurfaceKind::Grass as u8
+                    {
+                        let seed = mesh.semantics[vi0].wear_seed;
+                        let ord = *grass_seed_to_ord.entry(seed).or_insert(t);
+                        tri_grass_ord.insert(t, ord);
+                    }
+                }
+            }
             let mut all_walk: Vec<(usize, bool, ((i32, i32), usize), [[f64; 3]; 3], [f64; 4])> = Vec::new();
             let mut vgrid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
             for (t, &layer) in mesh.layers.iter().enumerate() {
@@ -2986,7 +3284,11 @@ impl StreetWorld {
                 let pts = tri_pts(mesh, t);
                 let bb = tri_bbox(&pts);
                 let idx = all_walk.len();
-                let ord_id = tri_to_group.get(&t).map_or(t, |&(t0, _)| t0);
+                let ord_id = tri_to_group
+                    .get(&t)
+                    .map(|&(t0, _)| t0)
+                    .or_else(|| tri_grass_ord.get(&t).copied())
+                    .unwrap_or(t);
                 insert_grid(&mut vgrid, idx, &bb, 8.0);
                 all_walk.push((t, layer == Layer::Verge, (key, ord_id), pts, bb));
             }
@@ -3124,111 +3426,115 @@ impl StreetWorld {
         );
 
         let mut seen_entries = HashSet::new();
+        let mut push_entry = |net: &mut SourceNetwork, ei: u32, ax0: f64, ax1: f64, az0: f64, az1: f64| {
+            let e = &self.plan.entries[ei as usize];
+            let seg = &self.city.segments[e.road];
+            // Never duplicate grade-separated structure legs owned by `eo-structures`.
+            if e.structure_leg.is_some() || e.points.len() < 2 {
+                return;
+            }
+            if !polyline_intersects_aabb(&e.points, ax0, ax1, az0, az1) {
+                return;
+            }
+            if !seen_entries.insert(ei) {
+                return;
+            }
+            // Subdivide long segments to <= 8 m (matching terrain elevation grid resolution)
+            // so corridors hug steep San Francisco hill crests without chord sag!
+            let pts = subdivide_polyline_max_step(&e.points, 8.0);
+            let base_id = seg
+                .street_id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| (!seg.id.is_empty()).then_some(seg.id.as_str()))
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("entry-{ei}"));
+            let id = format!("{base_id}:e{ei}");
+            let mut sw = SourceWay::simple(&id, &seg.street_name, &seg.highway, pts);
+            sw.stairway = self.o.switchback_streets && seg.highway == "steps";
+            sw.oneway = match seg.oneway.as_str() {
+                "increasing" | "true" | "yes" | "1" => SourceOneway::Forward,
+                "decreasing" | "-1" => SourceOneway::Reverse,
+                _ => SourceOneway::Both,
+            };
+            sw.lanes = seg.lanes.filter(|l| l.is_finite() && *l >= 1.0).map(|l| l.round() as u32);
+            let planned_w = e.half * 2.0;
+            if planned_w.is_finite() && planned_w >= 2.05 {
+                sw.width_m = Some(planned_w);
+            } else if seg.width.is_finite() && seg.width > 1.0 {
+                sw.width_m = Some(seg.width);
+            }
+            // In `eo-street`, `walks[0]` (`sidewalk_left`) sits on `+n = (-dz, dx)`, which
+            // matches `eo-streetscape`'s `+1` (`right_normal`), just like `parking[0]` and `cycle[0]`.
+            // Filter `> 0.1` so `Some(0.0)` never masks a paired carriageway's outer sidewalk,
+            // and never attach pedestrian sidewalks to motorways/trunks/ramps.
+            let is_motorway = matches!(
+                seg.highway.as_str(),
+                "motorway" | "motorway_link" | "trunk_link"
+            );
+            if !is_motorway {
+                sw.sidewalk_right_m = (e.walks[0] > 0.1)
+                    .then_some(e.walks[0])
+                    .or_else(|| seg.sidewalk_left.filter(|&w| w > 0.1))
+                    .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
+                sw.sidewalk_left_m = (e.walks[1] > 0.1)
+                    .then_some(e.walks[1])
+                    .or_else(|| seg.sidewalk_right.filter(|&w| w > 0.1))
+                    .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
+            }
+            if seg.parking[0] > 0.5 {
+                sw.parking_right = ParkingSideHint::Parallel;
+            }
+            if seg.parking[1] > 0.5 {
+                sw.parking_left = ParkingSideHint::Parallel;
+            }
+            if seg.cycle[0] > 0.5 {
+                sw.bike_right = true;
+            }
+            if seg.cycle[1] > 0.5 {
+                sw.bike_left = true;
+            }
+            // Also honor SF surveyed bikeways joined onto `self.lines[ei]` & `self.bikeway(ei)`
+            // (Embarcadero, Polk St, Market St Class II/IV green protected bike lanes + buffers!).
+            if let Some(lines) = self.lines.get(ei as usize) {
+                for l in lines {
+                    if l.role == "cycle-lane" {
+                        if l.u >= 0.0 {
+                            sw.bike_right = true;
+                        } else {
+                            sw.bike_left = true;
+                        }
+                    } else if l.role == "cycle-buffer" && l.width > 0.2 {
+                        sw.bike_separated = true;
+                    }
+                }
+            }
+            if let Some(st) = self.bikeway(ei as usize) {
+                if st.class == 4 || st.island || st.posts {
+                    sw.bike_separated = true;
+                }
+            }
+            sw.median_width_m = (seg.median > 0.2).then_some(seg.median);
+            sw.bridge = seg.separated;
+            let cut_hits = sw
+                .points
+                .iter()
+                .filter(|p| self.cut_floor(p[0], p[1]).is_some())
+                .count();
+            sw.over_cut = cut_hits >= 2
+                || (!sw.points.is_empty() && {
+                    let mid = sw.points[sw.points.len() / 2];
+                    self.cut_floor(mid[0], mid[1]).is_some()
+                });
+            sw.layer = if seg.separated { 1 } else { 0 };
+            sw.maxspeed_mps = seg.maxspeed_kmh.filter(|v| *v > 1.0).map(|v| v / 3.6);
+            net.ways.push(sw);
+        };
         for dj in -1..=1 {
             for di in -1..=1 {
                 let Some(refs) = self.tiles.get(&(key.0 + di, key.1 + dj)) else { continue };
                 for &(ei, _) in &refs.spans {
-                    if !seen_entries.insert(ei) {
-                        continue;
-                    }
-                    let e = &self.plan.entries[ei as usize];
-                    let seg = &self.city.segments[e.road];
-                    // Never duplicate grade-separated structure legs owned by `eo-structures`.
-                    if e.structure_leg.is_some() || e.points.len() < 2 {
-                        continue;
-                    }
-                    if !polyline_intersects_aabb(&e.points, min_x, max_x, min_z, max_z) {
-                        continue;
-                    }
-                    // Subdivide long segments to <= 8 m (matching terrain elevation grid resolution)
-                    // so corridors hug steep San Francisco hill crests without chord sag!
-                    let pts = subdivide_polyline_max_step(&e.points, 8.0);
-                    let base_id = seg
-                        .street_id
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                        .or_else(|| (!seg.id.is_empty()).then_some(seg.id.as_str()))
-                        .map(str::to_string)
-                        .unwrap_or_else(|| format!("entry-{ei}"));
-                    let id = format!("{base_id}:e{ei}");
-                    let mut sw = SourceWay::simple(&id, &seg.street_name, &seg.highway, pts);
-                    sw.oneway = match seg.oneway.as_str() {
-                        "increasing" | "true" | "yes" | "1" => SourceOneway::Forward,
-                        "decreasing" | "-1" => SourceOneway::Reverse,
-                        _ => SourceOneway::Both,
-                    };
-                    sw.lanes = seg.lanes.filter(|l| l.is_finite() && *l >= 1.0).map(|l| l.round() as u32);
-                    let planned_w = e.half * 2.0;
-                    if planned_w.is_finite() && planned_w >= 2.05 {
-                        sw.width_m = Some(planned_w);
-                    } else if seg.width.is_finite() && seg.width > 1.0 {
-                        sw.width_m = Some(seg.width);
-                    }
-                    // In `eo-street`, `walks[0]` (`sidewalk_left`) sits on `+n = (-dz, dx)`, which
-                    // matches `eo-streetscape`'s `+1` (`right_normal`), just like `parking[0]` and `cycle[0]`.
-                    // Filter `> 0.1` so `Some(0.0)` never masks a paired carriageway's outer sidewalk,
-                    // and never attach pedestrian sidewalks to motorways/trunks/ramps.
-                    let is_motorway = matches!(
-                        seg.highway.as_str(),
-                        "motorway" | "motorway_link" | "trunk_link"
-                    );
-                    if !is_motorway {
-                        sw.sidewalk_right_m = (e.walks[0] > 0.1)
-                            .then_some(e.walks[0])
-                            .or_else(|| seg.sidewalk_left.filter(|&w| w > 0.1))
-                            .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
-                        sw.sidewalk_left_m = (e.walks[1] > 0.1)
-                            .then_some(e.walks[1])
-                            .or_else(|| seg.sidewalk_right.filter(|&w| w > 0.1))
-                            .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
-                    }
-                    if seg.parking[0] > 0.5 {
-                        sw.parking_right = ParkingSideHint::Parallel;
-                    }
-                    if seg.parking[1] > 0.5 {
-                        sw.parking_left = ParkingSideHint::Parallel;
-                    }
-                    if seg.cycle[0] > 0.5 {
-                        sw.bike_right = true;
-                    }
-                    if seg.cycle[1] > 0.5 {
-                        sw.bike_left = true;
-                    }
-                    // Also honor SF surveyed bikeways joined onto `self.lines[ei]` & `self.bikeway(ei)`
-                    // (Embarcadero, Polk St, Market St Class II/IV green protected bike lanes + buffers!).
-                    if let Some(lines) = self.lines.get(ei as usize) {
-                        for l in lines {
-                            if l.role == "cycle-lane" {
-                                if l.u >= 0.0 {
-                                    sw.bike_right = true;
-                                } else {
-                                    sw.bike_left = true;
-                                }
-                            } else if l.role == "cycle-buffer" && l.width > 0.2 {
-                                sw.bike_separated = true;
-                            }
-                        }
-                    }
-                    if let Some(st) = self.bikeway(ei as usize) {
-                        if st.class == 4 || st.island || st.posts {
-                            sw.bike_separated = true;
-                        }
-                    }
-                    sw.median_width_m = (seg.median > 0.2).then_some(seg.median);
-                    sw.bridge = seg.separated;
-                    let cut_hits = sw
-                        .points
-                        .iter()
-                        .filter(|p| self.cut_floor(p[0], p[1]).is_some())
-                        .count();
-                    sw.over_cut = cut_hits >= 2
-                        || (!sw.points.is_empty() && {
-                            let mid = sw.points[sw.points.len() / 2];
-                            self.cut_floor(mid[0], mid[1]).is_some()
-                        });
-                    sw.layer = if seg.separated { 1 } else { 0 };
-                    sw.maxspeed_mps = seg.maxspeed_kmh.filter(|v| *v > 1.0).map(|v| v / 3.6);
-                    net.ways.push(sw);
+                    push_entry(&mut net, ei, min_x, max_x, min_z, max_z);
                 }
             }
         }
@@ -3263,19 +3569,77 @@ impl StreetWorld {
             }
         }
         let sampler = StreetWorldSampler::for_tile(self, key);
-        if self.o.real_paving {
-            let rb = eo_data::standards::Rulebook::bundled("us-ca-sf").ok()?;
-            let overlay = self
-                .streetscape_paving_overlay
-                .get_or_init(|| {
-                    crate::special_paving::build_city_overlay(&self.city, &rb)
-                        .ok()
-                        .map(Arc::new)
-                })
-                .as_deref();
-            StreetscapeWorld::build_with_options(&net, &rb, &sampler, overlay, true).ok()
+        static SF_RULEBOOK: std::sync::OnceLock<eo_data::standards::Rulebook> =
+            std::sync::OnceLock::new();
+        let rb = SF_RULEBOOK.get_or_init(|| {
+            eo_data::standards::Rulebook::bundled("us-ca-sf")
+                .expect("bundled us-ca-sf rulebook must parse")
+        });
+        // Ultra-fast O(N) zero-copy pre-check: on 99.9% of city tiles this returns `None`
+        // in ~0.02 ms with ZERO building extraction, ZERO cloning, and ZERO i_overlay work!
+        let mut sb_aabb = if self.o.switchback_streets {
+            eo_streetscape::switchback::switchback_candidate_aabb(&net, rb)
+                .ok()
+                .flatten()
         } else {
-            StreetscapeWorld::build(&net, &sampler).ok()
+            None
+        };
+        if let Some((sb_min, sb_max)) = sb_aabb {
+            // Pull the complete switchback chain + its cross-streets across tile borders
+            // (e.g. Lombard straddling x = 0.0 and Vermont straddling z = 2176.0) so BOTH
+            // adjacent tiles build 100% identical switchbacks, flanks, steps, and handrails!
+            let pad_sb = 110.0;
+            let ex0 = sb_min[0] - pad_sb;
+            let ex1 = sb_max[0] + pad_sb;
+            let ez0 = sb_min[1] - pad_sb;
+            let ez1 = sb_max[1] + pad_sb;
+            let tx0 = ((ex0 / STREET_TILE_M).floor() as i32).max(key.0 - 2);
+            let tx1 = ((ex1 / STREET_TILE_M).floor() as i32).min(key.0 + 2);
+            let tz0 = ((ez0 / STREET_TILE_M).floor() as i32).max(key.1 - 2);
+            let tz1 = ((ez1 / STREET_TILE_M).floor() as i32).min(key.1 + 2);
+            for tz in tz0..=tz1 {
+                for tx in tx0..=tx1 {
+                    let Some(refs) = self.tiles.get(&(tx, tz)) else { continue };
+                    for &(ei, _) in &refs.spans {
+                        push_entry(&mut net, ei, ex0, ex1, ez0, ez1);
+                    }
+                }
+            }
+            net.ways.sort_by(|a, b| a.id.cmp(&b.id));
+            sb_aabb = eo_streetscape::switchback::switchback_candidate_aabb(&net, rb)
+                .ok()
+                .flatten()
+                .or(sb_aabb);
+            if let Some((full_min, full_max)) = sb_aabb {
+                net.buildings = self.buildings.rings_in_aabb(
+                    full_min[0] - 24.0,
+                    full_max[0] + 24.0,
+                    full_min[1] - 24.0,
+                    full_max[1] + 24.0,
+                );
+            }
+        }
+        let has_stairway = self.o.switchback_streets && net.ways.iter().any(|w| w.stairway);
+        if self.o.real_paving || sb_aabb.is_some() || has_stairway {
+            let overlay = if self.o.real_paving {
+                self.streetscape_paving_overlay
+                    .get_or_init(|| {
+                        crate::special_paving::build_city_overlay(&self.city, rb)
+                            .ok()
+                            .map(Arc::new)
+                    })
+                    .as_deref()
+            } else {
+                None
+            };
+            let opts = StreetscapeBuildOptions {
+                paving_overlay: overlay,
+                real_paving: self.o.real_paving,
+                switchback_streets: sb_aabb.is_some() || has_stairway,
+            };
+            StreetscapeWorld::build_with_build_options(&net, rb, &sampler, opts).ok()
+        } else {
+            StreetscapeWorld::build_with_rulebook(&net, rb, &sampler).ok()
         }
     }
 
@@ -3843,7 +4207,11 @@ impl StreetWorld {
     /// Convert a native `eo-streetscape` `StreetscapeTileMesh` into `eo-street`'s `TileMesh`,
     /// mapping `SurfaceKind -> Layer` and SF-calibrated `StreetMaterial` tints while preserving
     /// exact 32-byte `VertexSemantics` verbatim and keeping ground paving cleanly above `carpet_y`.
-    fn convert_streetscape_tile_mesh(&self, stm: &StreetscapeTileMesh) -> TileMesh {
+    fn convert_streetscape_tile_mesh(
+        &self,
+        stm: &StreetscapeTileMesh,
+        lod: StreetscapeLod,
+    ) -> TileMesh {
         let mat = crate::material::StreetMaterial::get();
         let asphalt_rgba = crate::mesh::rgba(mat.tint("arterial"));
         let gutter_rgba = crate::mesh::rgba(mat.tint("gutterPan"));
@@ -3852,6 +4220,24 @@ impl StreetWorld {
         let walk_rgba = crate::mesh::rgba(mat.tint("sidewalk"));
         let ramp_rgba = crate::mesh::rgba(mat.tint("ramp"));
         let verge_rgba = crate::mesh::rgba(mat.tint("verge"));
+        // Muted hillside garden olive-green turf colour (`HillsideNatural`, `lane_id == 0`)
+        // routed to 4K CC0 PBR `CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS` (`cc0_ground_sets`:
+        // g > 1.08*r, g > 1.2*b, luma > 0.055), and deep shadowed mossy garden soil/forest-floor
+        // (`FormalOrnamental`, `lane_id == 1`, linear luma ~0.040 < 0.055, g > 1.08*r, g > 1.2*b)
+        // routed to 4K CC0 PBR `CC0_L_FOREST_FLOOR` / `CC0_L_FOREST_LEAVES_04` + `CC0_L_LEAFY_GRASS`
+        // so lush dark boxwood hedges and pastel hydrangea blooms pop over natural dark garden earth!
+        let terrace_grass_rgb: u32 = 74u32 | (96u32 << 8) | (56u32 << 16);
+        let terrace_garden_soil_rgb: u32 = 48u32 | (60u32 << 8) | (36u32 << 16);
+        let terrace_grass_rgba: u32 = if lod == StreetscapeLod::Near {
+            terrace_grass_rgb | (TERRACE_GROUND_MARK << 24)
+        } else {
+            terrace_grass_rgb | (255u32 << 24)
+        };
+        let terrace_garden_soil_rgba: u32 = if lod == StreetscapeLod::Near {
+            terrace_garden_soil_rgb | (TERRACE_GROUND_MARK << 24)
+        } else {
+            terrace_garden_soil_rgb | (255u32 << 24)
+        };
         let bike_rgba = self
             .bike_dims
             .as_ref()
@@ -3869,7 +4255,9 @@ impl StreetWorld {
                 | SurfaceKind::BikeLane
                 | SurfaceKind::ParkingLot
                 | SurfaceKind::Plaza => Layer::Carriageway,
-                SurfaceKind::CurbFace | SurfaceKind::RetainingWall => Layer::CurbFace,
+                SurfaceKind::CurbFace | SurfaceKind::RetainingWall | SurfaceKind::Handrail => {
+                    Layer::CurbFace
+                }
                 SurfaceKind::CurbTop => Layer::CurbTop,
                 SurfaceKind::Sidewalk | SurfaceKind::DrivewayApron | SurfaceKind::Median => Layer::Sidewalk,
                 SurfaceKind::CurbRamp => Layer::Ramp,
@@ -3886,17 +4274,26 @@ impl StreetWorld {
             let sem = stm.semantics[vi];
             let is_red = (sem.flags & sem_flags::RED_CURB) != 0;
             let is_ground_lvl = (sem.flags & (sem_flags::ELEVATED | sem_flags::UNDERGROUND)) == 0;
+            let is_switchback_grass =
+                self.o.switchback_streets && sem.surface_kind == SurfaceKind::Grass as u8;
             if is_ground_lvl
-                && !matches!(
+                && (!matches!(
                     sem.surface_kind,
                     x if x == SurfaceKind::Verge as u8
                         || x == SurfaceKind::Grass as u8
                         || x == SurfaceKind::CurbFace as u8
                         || x == SurfaceKind::RetainingWall as u8
-                )
+                        || x == SurfaceKind::Handrail as u8
+                ) || is_switchback_grass)
             {
                 let p = positions[vi];
-                let lift = if sem.surface_kind == SurfaceKind::Marking as u8 { 0.035 } else { 0.022 };
+                let lift = if sem.surface_kind == SurfaceKind::Marking as u8 {
+                    0.035
+                } else if is_switchback_grass {
+                    0.025
+                } else {
+                    0.022
+                };
                 let floor = (self.carpet_y(p[0] as f64, p[2] as f64) + lift) as f32;
                 if positions[vi][1] < floor {
                     positions[vi][1] = floor;
@@ -3919,8 +4316,16 @@ impl StreetWorld {
                     || x == SurfaceKind::Plaza as u8
                     || x == SurfaceKind::Median as u8 => walk_rgba,
                 x if x == SurfaceKind::CurbRamp as u8 => ramp_rgba,
+                x if x == SurfaceKind::Grass as u8 && self.o.switchback_streets => {
+                    if sem.lane_id == 1 {
+                        terrace_garden_soil_rgba
+                    } else {
+                        terrace_grass_rgba
+                    }
+                }
                 x if x == SurfaceKind::Verge as u8 || x == SurfaceKind::Grass as u8 => verge_rgba,
                 x if x == SurfaceKind::BikeLane as u8 => bike_rgba,
+                x if x == SurfaceKind::Handrail as u8 => crate::mesh::rgba([31, 35, 40]),
                 _ => stm.colors[vi],
             };
             let c = real_paving_vertex_rgba(mat, sem, base_c);

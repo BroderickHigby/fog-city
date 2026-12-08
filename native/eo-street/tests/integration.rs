@@ -11,4 +11,5 @@ mod street_survey;
 mod street_tapers;
 mod structure_joins;
 mod surface;
+mod switchback_streets;
 mod way_traffic;

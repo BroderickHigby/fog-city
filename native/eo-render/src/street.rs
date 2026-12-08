@@ -122,6 +122,7 @@ pub mod sem_kind {
     pub const PLAZA: u8 = 13;
     pub const BIKE_LANE: u8 = 14;
     pub const MEDIAN: u8 = 15;
+    pub const HANDRAIL: u8 = 16;
 }
 
 /// `StreetVertexSemantics::flags` bits (coordinated with `eo-streetscape`).
@@ -134,6 +135,9 @@ pub mod sem_flags {
     pub const TAPER: u32 = 1 << 5;
     pub const BUS_STOP: u32 = 1 << 6;
     pub const NO_PARK_ZONE: u32 = 1 << 7;
+    pub const STAIR_TREAD: u32 = 1 << 10;
+    pub const STAIR_RISER: u32 = 1 << 11;
+    pub const STAIR_LANDING: u32 = 1 << 12;
     /// Internal validity bit set automatically by `to_gpu_with_semantics` so
     /// zero-initialized GPU arena slots unambiguously fall back to legacy `eo-street`.
     pub const VALID: u32 = 1 << 31;
@@ -527,6 +531,8 @@ pub fn to_gpu_with_semantics(
     let mut ground_v = vec![false; m.positions.len()];
     let mut plaza_v = vec![false; m.positions.len()];
     let mut plaza_tri = vec![false; m.layers.len()];
+    let mut terrace_v = vec![false; m.positions.len()];
+    let mut terrace_tri = vec![false; m.layers.len()];
     for (t, layer) in m.layers.iter().enumerate() {
         if *layer == Layer::Ground {
             let tri = &m.indices[3 * t..3 * t + 3];
@@ -546,6 +552,16 @@ pub fn to_gpu_with_semantics(
                     plaza_v[vi as usize] = true;
                 } else {
                     ground_v[vi as usize] = true;
+                }
+            }
+        } else if *layer == Layer::Verge {
+            let tri = &m.indices[3 * t..3 * t + 3];
+            if tri.iter().all(|&vi| {
+                (m.colors[vi as usize] >> 24) == eo_street::streetscape_adapter::TERRACE_GROUND_MARK
+            }) {
+                terrace_tri[t] = true;
+                for &vi in tri {
+                    terrace_v[vi as usize] = true;
                 }
             }
         }
@@ -578,6 +594,14 @@ pub fn to_gpu_with_semantics(
             let color = (c & 0x00ff_ffff) | ((vcls[i].0 as u32) << 24);
             if plaza_v[i] && !ground_v[i] {
                 return make_plaza_vertex(i);
+            }
+            if terrace_v[i] && !ground_v[i] && !plaza_v[i] {
+                let n = eo_assets::glb::pack_normal(Vec3::from(normals[i]));
+                return Vertex {
+                    pos: m.positions[i],
+                    normal: n & 0x00ff_ffff,
+                    color: (c & 0x00ff_ffff) | (255 << 24),
+                };
             }
             if ground_v[i] {
                 return make_ground_vertex(i);
@@ -615,7 +639,7 @@ pub fn to_gpu_with_semantics(
                 };
                 tex.push(idx);
             }
-        } else if *layer == Layer::Ground {
+        } else if terrace_tri[t] || *layer == Layer::Ground {
             ground.extend_from_slice(tri);
         } else if textured && vcls[tri[0] as usize].1 {
             tex.extend_from_slice(tri)
@@ -1399,9 +1423,11 @@ mod tests {
             ("SSL_KIND_CURB_RAMP", sem_kind::CURB_RAMP),
             ("SSL_KIND_DRIVEWAY", sem_kind::DRIVEWAY_APRON),
             ("SSL_KIND_PARKING_LOT", sem_kind::PARKING_LOT),
+            ("SSL_KIND_RETAINING_WALL", sem_kind::RETAINING_WALL),
             ("SSL_KIND_PLAZA", sem_kind::PLAZA),
             ("SSL_KIND_BIKE_LANE", sem_kind::BIKE_LANE),
             ("SSL_KIND_MEDIAN", sem_kind::MEDIAN),
+            ("SSL_KIND_HANDRAIL", sem_kind::HANDRAIL),
         ] {
             assert!(wgsl.contains(&format!("const {name}: u32 = {val}u;")), "missing {name} = {val}");
         }
@@ -1604,5 +1630,30 @@ mod tests {
         let (_, tex2, _, ground2, _) = to_gpu_with_semantics(&m_plain, None, Some(&pal));
         assert!(tex2.is_empty());
         assert_eq!(ground2.len(), 3);
+    }
+
+    #[test]
+    fn terrace_ground_mark_routes_switchback_terraces_to_cc0_terrain() {
+        let grass_rgb: u32 = 86u32 | (124u32 << 8) | (66u32 << 16);
+        let marked = grass_rgb | (eo_street::streetscape_adapter::TERRACE_GROUND_MARK << 24);
+        let mut m = eo_street::TileMesh::default();
+        m.positions = vec![[0.0, 1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 1.0, 2.0]];
+        m.normals = vec![[0.0, 1.0, 0.0]; 3];
+        m.colors = vec![marked; 3];
+        m.indices = vec![0, 1, 2];
+        m.layers = vec![eo_street::Layer::Verge];
+        m.kerb = vec![-1.0; 3];
+        let pal = StreetPalette { base: 1 };
+        let (verts, tex, plain, ground, _) = to_gpu_with_semantics(&m, None, Some(&pal));
+        assert_eq!(ground.len(), 3, "TERRACE_GROUND_MARK verge must route to 4K CC0 PBR terrain");
+        assert!(tex.is_empty() && plain.is_empty());
+        assert_eq!(verts[0].color, grass_rgb | (255u32 << 24));
+        assert_eq!(verts[0].normal >> 24, 0);
+
+        // Unmarked `Layer::Verge` keeps legacy routing to `plain`.
+        m.colors = vec![grass_rgb | (255u32 << 24); 3];
+        let (_, tex2, plain2, ground2, _) = to_gpu_with_semantics(&m, None, Some(&pal));
+        assert_eq!(plain2.len(), 3);
+        assert!(tex2.is_empty() && ground2.is_empty());
     }
 }

@@ -189,6 +189,26 @@ fn prop_shader_validates_each_combination_using_tree_wind_weight() {
             assert!(source.contains(&format!("const SF_AAA_LEAF_PALETTE: bool = {};", aaa_buildings & crate::look::AAA_LEAF_PALETTE != 0)), "the palette follows its bit");
         }
     }
+    // Validate full `--play-look --game-cinematic` permutation on real `prop_draw_source` & `leaf_pbr_source`.
+    let gc_features = ShaderFeatures {
+        cinematic: true,
+        cinematic_shaders: true,
+        game_cinematic: true,
+        taa_polish: true,
+        aaa_buildings: crate::look::AAA_ALL,
+        nature: crate::look::NATURE_ALL,
+        ..ShaderFeatures::ALL
+    };
+    for (label, src) in [
+        ("prop_draw_source (game_cinematic)", crate::look::with_shader_features(gc_features, prop_draw_source)),
+        ("leaf_pbr_source (game_cinematic)", crate::look::with_shader_features(gc_features, leaf_pbr_source)),
+    ] {
+        let module = wgpu::naga::front::wgsl::parse_str(&src)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+    }
 }
 
 /// (`--leaf-pbr`) the leaf pipeline's module parses and validates with each nature and detail
@@ -479,10 +499,13 @@ pub(crate) fn pr_types_src() -> String {
 
 pub(crate) fn pr_types_src_with(birds: bool, bank_flowers: bool, verge_life: bool) -> String {
     // the chain-link fabric (props_lib2.rs `CHAIN_LINK_BASE`, `--underpass-dressing`): sheared along its length by its grade.
+    // and switchback terrace botanicals (`SWITCHBACK_PLANT_BASE`, `--switchback-streets`): sheared to exact terrace slope via `pr_veg_grad`.
     let chain = format!(
-        "const PR_CHAIN_FABRIC: u32 = {}u;\nconst PR_CHAIN_SCREEN: u32 = {}u;\n",
+        "const PR_CHAIN_FABRIC: u32 = {}u;\nconst PR_CHAIN_SCREEN: u32 = {}u;\nconst PR_SB_PLANT_BASE: u32 = {}u;\nconst PR_SB_PLANT_END: u32 = {}u;\n",
         crate::props_lib2::CHAIN_LINK_BASE + crate::props_lib2::chain_link_models::FABRIC,
-        crate::props_lib2::CHAIN_LINK_BASE + crate::props_lib2::chain_link_models::WINDSCREEN
+        crate::props_lib2::CHAIN_LINK_BASE + crate::props_lib2::chain_link_models::WINDSCREEN,
+        crate::props_lib2::SWITCHBACK_PLANT_BASE,
+        crate::props_lib2::SWITCHBACK_PLANT_BASE + crate::props_lib2::switchback_plants::COUNT
     );
     let boats = crate::props_lib2::BOAT_BASE..crate::props_lib2::SIGN_MODEL_BASE;
     let verge_base = crate::props_lib2::VERGE_LIFE_BASE;

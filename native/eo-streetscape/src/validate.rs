@@ -381,7 +381,10 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
     }
     for tile in world.meshes.tiles.values() {
         for (ti, &sk) in tile.surface_kinds.iter().enumerate() {
-            if matches!(sk, SurfaceKind::CurbFace | SurfaceKind::RetainingWall) {
+            if matches!(
+                sk,
+                SurfaceKind::CurbFace | SurfaceKind::RetainingWall | SurfaceKind::Handrail
+            ) {
                 continue;
             }
             let a = tile.positions[tile.indices[3 * ti] as usize];
@@ -571,7 +574,12 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
     for tile in world.meshes.tiles.values() {
         for (vi, p) in tile.positions.iter().enumerate() {
             let sk = tile.semantics[vi].surface_kind;
-            if matches!(sk, x if x == SurfaceKind::CurbFace as u8 || x == SurfaceKind::RetainingWall as u8) {
+            if matches!(
+                sk,
+                x if x == SurfaceKind::CurbFace as u8
+                    || x == SurfaceKind::RetainingWall as u8
+                    || x == SurfaceKind::Handrail as u8
+            ) {
                 continue;
             }
             let grade_tier = tile.semantics[vi].flags
