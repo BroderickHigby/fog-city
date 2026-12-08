@@ -111,6 +111,44 @@ fn lb_cull_noise2(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+// Shared deterministic world-space aged lawn wear & bare-earth clearing field (mirrored bit-for-bit
+// in `lawn_blades_draw.wgsl` & `landmarks_surface.wgsl` under `LB_LAWN_PHOTOREAL`).
+// Returns vec2(thin_w, bare_w) in [0, 1]: ~31% irregular thinned/patchy zones, ~11% bare-earth clearings.
+fn lb_wear_hash2(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let d = dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * d);
+}
+
+fn lb_wear_noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = lb_wear_hash2(i);
+    let b = lb_wear_hash2(i + vec2<f32>(1.0, 0.0));
+    let c = lb_wear_hash2(i + vec2<f32>(0.0, 1.0));
+    let d = lb_wear_hash2(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn lb_lawn_wear(p: vec2<f32>) -> vec2<f32> {
+    let w_rot = vec2<f32>(p.x * 0.8660254 - p.y * 0.5, p.x * 0.5 + p.y * 0.8660254);
+    let warp = vec2<f32>(
+        lb_wear_noise2(w_rot / 2.6 + vec2<f32>(3.7, 11.3)),
+        lb_wear_noise2(w_rot / 2.6 + vec2<f32>(14.1, 5.9)),
+    ) - 0.5;
+    let pw = p + warp * 0.95;
+    let r1 = vec2<f32>(pw.x * 0.7583619 - pw.y * 0.6518338, pw.x * 0.6518338 + pw.y * 0.7583619);
+    let r2 = vec2<f32>(pw.x * -0.3516244 - pw.y * 0.9361412, pw.x * 0.9361412 + pw.y * -0.3516244);
+    let n_mac = lb_wear_noise2(r1 / 7.5 + vec2<f32>(4.2, 9.1));
+    let n_mid = lb_wear_noise2(r2 / 2.1 + vec2<f32>(12.7, 3.4));
+    let n_fin = lb_wear_noise2(pw / 0.68 + vec2<f32>(6.3, 15.8));
+    let f = n_mac * 0.34 + n_mid * 0.44 + n_fin * 0.22;
+    let thin_w = smoothstep(0.485, 0.665, f);
+    let bare_w = smoothstep(0.635, 0.745, f);
+    return vec2<f32>(thin_w, bare_w);
+}
+
 fn lb_unpack_snorm8(b: u32) -> f32 {
     let s = bitcast<i32>((b & 0xffu) << 24u) >> 24;
     return clamp(f32(s) * (1.0 / 127.0), -1.0, 1.0);
@@ -543,11 +581,13 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     // Organic feathered border grass: flush concrete edges (`!wall_nearby`) get irregular bold
-    // overhanging clumps (45-55% of edge length, never a uniform comb) reaching 12-20 cm over
-    // sidewalks/walkways/curbs; vertical retaining walls (`wall_nearby`) get lush darker unmowed
-    // edge clumps hugging right up against the wall foot without poking through concrete.
+    // overhanging clumps reaching 10-18 cm across flush sidewalks/walkways/curbs; vertical
+    // retaining walls (`wall_nearby`, 0..25 cm band) sprout taller, darker unmowed wall-foot
+    // grass tufts hugging the weathered wall base without poking through concrete.
     var near_edge = false;
     var flush_edge = false;
+    var wall_foot = false;
+    var wall_k = 0.0;
     var edge_lean = vec2<f32>(0.0);
     if (LB_LAWN_PHOTOREAL) {
         near_edge = hits_r1 > 0.0;
@@ -564,26 +604,30 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 || lb_wall_bit(chunk, (imx + e_step4.x) / 4, (imz + e_step4.y) / 4)
                 || lb_wall_bit(chunk, (imx + e_step2.x + t_step2.x) / 4, (imz + e_step2.y + t_step2.y) / 4)
                 || lb_wall_bit(chunk, (imx + e_step2.x - t_step2.x) / 4, (imz + e_step2.y - t_step2.y) / 4);
-            // Low-frequency organic clump noise (0.52 m + 1.40 m) breaks straight edges into
-            // irregular natural clumps covering ~45-55% of edge length (never a uniform comb line).
-            let b_clump = lb_cull_noise2(vec2<f32>(wx, wz) / 0.52 + vec2<f32>(5.3, 1.9)) * 0.58
-                + lb_cull_noise2(vec2<f32>(wx, wz) / 1.40 + vec2<f32>(11.2, 7.4)) * 0.42;
-            let clump_k = smoothstep(0.30, 0.72, b_clump);
+            // Low-frequency organic clump noise (0.48 m + 1.35 m) breaks straight edges into
+            // irregular natural rhythmic clumps (zero straight ruler line, zero uniform comb).
+            let b_clump = lb_cull_noise2(vec2<f32>(wx, wz) / 0.48 + vec2<f32>(5.3, 1.9)) * 0.56
+                + lb_cull_noise2(vec2<f32>(wx, wz) / 1.35 + vec2<f32>(11.2, 7.4)) * 0.44;
+            let clump_k = smoothstep(0.20, 0.74, b_clump);
             let direct_edge = smoothstep(0.22, 1.05, e_hits);
+            let wall_edge = smoothstep(0.16, 0.85, e_hits);
             if (wall_nearby) {
-                // Vertical retaining wall / building foot: stay outside wall face, boost unmowed height & depth.
-                edge_lean = vec2<f32>(0.0);
-                let wall_h = mix(1.18, 1.64, clump_k) * mix(0.92, 1.14, h3);
-                h_boost = max(h_boost, mix(1.0, wall_h, direct_edge));
-                lush_ring = max(lush_ring, mix(0.42, 0.86, clump_k) * direct_edge);
+                // Vertical retaining wall / building foot (0..25 cm band): taller, darker unmowed
+                // tufts hugging the wall base; pass wall-ward direction scaled by `wall_k`.
+                wall_foot = true;
+                wall_k = wall_edge * mix(0.45, 1.0, clump_k);
+                edge_lean = e_dir * wall_k;
+                let wall_h = mix(1.30, 2.02, clump_k) * mix(0.92, 1.18, h3);
+                h_boost = max(h_boost, mix(1.0, wall_h, wall_edge));
+                lush_ring = max(lush_ring, mix(0.55, 0.96, clump_k) * wall_edge);
             } else {
-                // Flush sidewalk / walkway / curb lip: bold organic overhanging clumps reaching across the lip
-                // with full curb-kissing coverage along the outer edge so zero bare curb strip peeks through.
+                // Flush sidewalk / walkway / curb lip: richer irregular 10-18 cm overhanging
+                // clusters draping organically across the concrete lip with full curb-kissing coverage.
                 flush_edge = true;
-                edge_lean = e_dir * (direct_edge * mix(0.32, 1.0, clump_k));
-                let edge_h = mix(1.16, 1.68, clump_k) * mix(0.94, 1.18, h3);
+                edge_lean = e_dir * (direct_edge * mix(0.46, 1.0, clump_k));
+                let edge_h = mix(1.20, 1.76, clump_k) * mix(0.92, 1.18, h3);
                 h_boost = max(h_boost, mix(1.0, edge_h, direct_edge));
-                lush_ring = max(lush_ring, mix(0.12, 0.30, clump_k) * direct_edge);
+                lush_ring = max(lush_ring, mix(0.20, 0.42, clump_k) * direct_edge);
             }
         }
     } else {
@@ -597,6 +641,31 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
+    // Shared world-space aged lawn wear & bare-earth clearings under `LB_LAWN_PHOTOREAL`:
+    // naturally empties ~10% irregular bare patches (0-15% survival) and thins ~31% patchy pockets
+    // (45-70% survival) while strictly guarding steep curb skirts and retaining-wall bases.
+    var wear_keep = 1.0;
+    var wear_h_mul = 1.0;
+    if (LB_LAWN_PHOTOREAL) {
+        let slope_guard = smoothstep(0.76, 0.93, n.y);
+        let curb_guard = select(1.0, 0.0, ov_grass > 0.5 && (near_edge || n.y < 0.92));
+        let wall_guard = select(1.0, 0.0, wall_foot);
+        let flush_guard = select(1.0, 0.35, flush_edge);
+        let base_guard = slope_guard * curb_guard * wall_guard;
+        if (base_guard > 0.01) {
+            let raw_wear = lb_lawn_wear(vec2<f32>(wx, wz));
+            let is_median = wx > -588.0 && wx < -556.0 && wz > 1845.0 && wz < 2175.0;
+            let thin_w = raw_wear.x * base_guard * select(1.0, 0.78, is_median) * select(1.0, 0.65, flush_edge);
+            let bare_w = raw_wear.y * base_guard * select(1.0, 0.55, is_median) * flush_guard;
+            wear_keep = mix(mix(1.0, 0.46, thin_w), 0.05, bare_w);
+            let h_wear = lb_hash_cell(wx_i, wz_i, ring_salt ^ 0x517cc1b7u);
+            if (h_wear > wear_keep) {
+                return;
+            }
+            wear_h_mul = mix(1.0, 0.76, thin_w) * mix(1.0, 0.56, bare_w);
+        }
+    }
+
     // Living manicured park grass height (6..16 cm across open/trampled/lush/border zones),
     // tapering smoothly at lawn margins and across ring crossfades.
     let edge_k = select(
@@ -604,7 +673,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         select(smoothstep(0.18, 0.48, lawn_w), smoothstep(0.14, 0.30, lawn_w), near_edge),
         LB_LAWN_PHOTOREAL,
     );
-    let base_h = mix(0.068, 0.132, h3) * h_boost * mulch_h_mul;
+    let base_h = mix(0.068, 0.132, h3) * h_boost * mulch_h_mul * wear_h_mul;
     let h = base_h * edge_k * ring_fade;
     if (h < 0.015) {
         return;
@@ -622,8 +691,10 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         pack4x8snorm(vec4<f32>(n.x, n.z, edge_lean.x, edge_lean.y)),
         LB_LAWN_PHOTOREAL,
     );
+    let out_lush = select(lush_ring, 2.0 + clamp(wall_k, 0.05, 1.0), LB_LAWN_PHOTOREAL && wall_foot && wall_k > 0.04);
 
-    let sub_max_d = select(11.8, 14.5, flush_edge);
+    let edge_rich = flush_edge || wall_foot;
+    let sub_max_d = select(11.8, select(16.2, 17.5, flush_edge), edge_rich);
     if (LB_LAWN_PHOTOREAL && is_ring0 && dist < sub_max_d && trunk_clear > 0.08) {
         // Near-field lush canopy fill (0..11.8 m): up to 6 world-locked R2-stratified tufts per
         // 0.105 m cell (~2,177 blades/m^2 in lush clumps at 0..4 m), modulated by a smooth organic
@@ -648,10 +719,10 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         var extra_n = 0u;
         let inv_ny = 1.0 / max(n.y, 0.35);
         for (var k = 1u; k <= 5u; k = k + 1u) {
-            if (!near_edge && in_deep_gap && k >= 2u) {
+            if (!near_edge && !wall_foot && in_deep_gap && k >= 2u) {
                 continue;
             }
-            if (!near_edge && in_gap && k >= 3u) {
+            if (!near_edge && !wall_foot && in_gap && k >= 3u) {
                 continue;
             }
             var f0 = 8.0;
@@ -663,8 +734,11 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 case 4u: { f0 = 3.2; f1 = 5.4; }
                 default: { f0 = 2.0; f1 = 4.2; }
             }
-            if (flush_edge && k <= 3u) {
-                f0 = f0 + 3.4;
+            if (flush_edge && k <= 4u) {
+                f0 = f0 + 4.4;
+                f1 = f1 + 4.8;
+            } else if (wall_foot && k <= 3u) {
+                f0 = f0 + 3.2;
                 f1 = f1 + 3.6;
             }
             let sub_fade = 1.0 - smoothstep(f0 + j_dist, f1 + j_dist, dist);
@@ -675,12 +749,19 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             let sh1 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x85ebca6bu * (k + 3u)));
             let sh2 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0xc2b2ae35u * (k + 5u)));
             let sh3 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x27d4eb2fu * (k + 7u)));
+            if (wear_keep < 0.99) {
+                let sub_wear_keep = clamp(wear_keep * 1.05 - 0.12 * f32(k), 0.0, 1.0);
+                let sh_wear = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x517cc1b7u * (k + 1u)));
+                if (sh_wear > sub_wear_keep) {
+                    continue;
+                }
+            }
             // R2 plastic-constant stratified blue-noise spacing within the 0.105 m cell.
             let cu = fract(h0 + f32(k) * 0.75487766 + (sh0 - 0.5) * 0.22);
             let cv = fract(h1 + f32(k) * 0.56984029 + (sh1 - 0.5) * 0.22);
             let sx = (f32(wx_i) + 0.05 + 0.90 * cu) * pitch;
             let sz = (f32(wz_i) + 0.05 + 0.90 * cv) * pitch;
-            if (near_edge) {
+            if (near_edge || wall_foot) {
                 let s_loc = vec2<f32>(sx, sz) - lb.grid_origin.xy - vec2<f32>(f32(cx_i), f32(cz_i)) * chunk_m;
                 let smx = i32(floor(s_loc.x * mask_scale));
                 let smz = i32(floor(s_loc.y * mask_scale));
@@ -689,7 +770,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
             let sy = y - (n.x * (sx - wx) + n.z * (sz - wz)) * inv_ny;
-            let sh = mix(0.068, 0.132, sh3) * h_boost * mulch_h_mul * edge_k * ring_fade * sqrt(sub_fade);
+            let sh = mix(0.068, 0.132, sh3) * h_boost * mulch_h_mul * wear_h_mul * edge_k * ring_fade * sqrt(sub_fade);
             if (sh < 0.015) {
                 continue;
             }
@@ -707,14 +788,14 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             atomicMin(&lb_args[1], lb.grid_dims.z);
             return;
         }
-        lb_tufts[base_slot] = LbTuft(vec4<f32>(root, h), packed_n, lush_ring, w_scale, h2);
+        lb_tufts[base_slot] = LbTuft(vec4<f32>(root, h), packed_n, out_lush, w_scale, h2);
         for (var e = 0u; e < extra_n; e = e + 1u) {
             let s = base_slot + 1u + e;
             if (s >= lb.grid_dims.z) {
                 atomicMin(&lb_args[1], lb.grid_dims.z);
                 break;
             }
-            lb_tufts[s] = LbTuft(vec4<f32>(sub_pos[e], sub_h[e]), packed_n, lush_ring, w_scale, sub_seed[e]);
+            lb_tufts[s] = LbTuft(vec4<f32>(sub_pos[e], sub_h[e]), packed_n, out_lush, w_scale, sub_seed[e]);
         }
         return;
     }
@@ -730,7 +811,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     lb_tufts[slot] = LbTuft(
         vec4<f32>(root, h),
         packed_n,
-        lush_ring,
+        out_lush,
         w_scale,
         h2,
     );

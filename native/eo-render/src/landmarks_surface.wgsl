@@ -5428,6 +5428,89 @@ fn nt_apply_palm_mulch(
     (*s).ao = mix((*s).ao, mix(0.94, 0.84, kw), cw);
 }
 
+// Shared deterministic world-space aged lawn wear & bare-earth clearing field (mirrored bit-for-bit
+// with `lawn_blades_cull.wgsl` & `lawn_blades_draw.wgsl` under `LB_LAWN_PHOTOREAL`).
+fn nt_wear_hash2(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1030));
+    let d = dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * d);
+}
+
+fn nt_wear_noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = nt_wear_hash2(i);
+    let b = nt_wear_hash2(i + vec2<f32>(1.0, 0.0));
+    let c = nt_wear_hash2(i + vec2<f32>(0.0, 1.0));
+    let d = nt_wear_hash2(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn nt_lawn_wear(p: vec2<f32>) -> vec2<f32> {
+    let w_rot = vec2<f32>(p.x * 0.8660254 - p.y * 0.5, p.x * 0.5 + p.y * 0.8660254);
+    let warp = vec2<f32>(
+        nt_wear_noise2(w_rot / 2.6 + vec2<f32>(3.7, 11.3)),
+        nt_wear_noise2(w_rot / 2.6 + vec2<f32>(14.1, 5.9)),
+    ) - 0.5;
+    let pw = p + warp * 0.95;
+    let r1 = vec2<f32>(pw.x * 0.7583619 - pw.y * 0.6518338, pw.x * 0.6518338 + pw.y * 0.7583619);
+    let r2 = vec2<f32>(pw.x * -0.3516244 - pw.y * 0.9361412, pw.x * 0.9361412 + pw.y * -0.3516244);
+    let n_mac = nt_wear_noise2(r1 / 7.5 + vec2<f32>(4.2, 9.1));
+    let n_mid = nt_wear_noise2(r2 / 2.1 + vec2<f32>(12.7, 3.4));
+    let n_fin = nt_wear_noise2(pw / 0.68 + vec2<f32>(6.3, 15.8));
+    let f = n_mac * 0.34 + n_mid * 0.44 + n_fin * 0.22;
+    let thin_w = smoothstep(0.485, 0.665, f);
+    let bare_w = smoothstep(0.635, 0.745, f);
+    return vec2<f32>(thin_w, bare_w);
+}
+
+// Weathered compacted California brown-ochre dirt + dry matted tan thatch + grit/pebble micro-roughness
+// rendered under thinned & bare lawn clearings under `LB_LAWN_PHOTOREAL` (1:1 aligned with `lawn_blades_cull.wgsl`).
+fn nt_apply_lawn_wear(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    wear: vec2<f32>,
+    fw: f32,
+    earth_scale: f32,
+) {
+    let thin_w = wear.x;
+    let bare_w = wear.y;
+    let wear_mix = clamp(bare_w * 0.94 + thin_w * 0.32, 0.0, 1.0);
+    if (wear_mix <= 0.005) {
+        return;
+    }
+    let p = world.xz;
+    let keep_grit = 1.0 - smoothstep(0.015, 0.10, fw);
+    let n_clod = st_noise(p * 3.8 + vec2<f32>(5.1, 2.7));
+    let n_thatch = st_noise(p * 11.5 + vec2<f32>(8.3, 4.9));
+    let n_peb = mix(0.5, st_noise(p * 34.0 + vec2<f32>(2.4, 9.6)), keep_grit);
+    let compacted_dirt = vec3<f32>(0.088, 0.066, 0.040);
+    let dry_dust = vec3<f32>(0.132, 0.104, 0.064);
+    let matted_thatch = vec3<f32>(0.118, 0.092, 0.044);
+    let pebble_fleck = vec3<f32>(0.185, 0.160, 0.122);
+    var earth = mix(compacted_dirt, dry_dust, smoothstep(0.24, 0.78, n_clod * 0.62 + n_thatch * 0.38));
+    let thatch_rim = clamp(thin_w * (1.0 - bare_w * 0.75) * smoothstep(0.32, 0.74, n_thatch), 0.0, 1.0);
+    earth = mix(earth, matted_thatch, thatch_rim * 0.72);
+    let grit_k = smoothstep(0.68, 0.90, n_peb) * keep_grit;
+    earth = mix(earth, pebble_fleck, grit_k * 0.42 * bare_w);
+    if (cc0_on(CC0_RUN_GROUND)) {
+        let fr = fa_frame(n);
+        let uv = vec2<f32>(dot(world, fr.t), dot(world, fr.b));
+        let du = vec2<f32>(dot(dpx, fr.t), dot(dpx, fr.b));
+        let dv = vec2<f32>(dot(dpy, fr.t), dot(dpy, fr.b));
+        let tap = lm_cc0_tap(uv, du, dv, CC0_L_PARK_DIRT, vec2<f32>(1.25, 1.25), false);
+        earth = earth * mix(vec3<f32>(1.0), clamp(tap.alb.rgb, vec3<f32>(0.68), vec3<f32>(1.42)), 0.50);
+        (*s).n = normalize(mix((*s).n, lm_blend_cc0_normal(n, fr.t, fr.b, tap.n, 0.48), wear_mix));
+    }
+    (*s).albedo = mix((*s).albedo, earth * earth_scale, wear_mix);
+    (*s).rough = mix((*s).rough, clamp(0.91 + (n_peb - 0.5) * 0.06, 0.88, 0.95), wear_mix);
+    (*s).ao = mix((*s).ao, mix(0.84, 0.94, bare_w), wear_mix * 0.72);
+}
+
 fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     if (w.y <= 0.0 || (n.y < 0.5 && !(LB_LAWN_PHOTOREAL && w.x > 0.05 && n.y >= 0.02))) {
         return;
@@ -5542,6 +5625,10 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     var pr_trim_crease = 0.0;
     var pr_collar = vec2<f32>(0.0);
     var pr_mulch_boost = 1.0;
+    var pr_sh_use = share;
+    var pr_gold_cast = 0.0;
+    var pr_wear = vec2<f32>(0.0);
+    var pr_earth_scale = 1.0;
     if (LB_LAWN_PHOTOREAL) {
         let dist_t = length(frame.cam_pos.xyz - world);
         let env_i_pr = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
@@ -5551,11 +5638,17 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len) * (1.0 - wx_ov_t);
         pr_mulch_boost = 1.0 + (1.0 - share) * sun_contrast * 0.65 * (0.55 + 0.45 * clamp(wall_lift - 1.0, 0.0, 1.0));
         let high_sun_t = smoothstep(0.45, 0.72, l.y);
+        let low_sun_t = 1.0 - high_sun_t;
+        // Smooth physical sky-ratio shadow share under low-sun golden hour so parallel palm shadow
+        // penumbras never snap abruptly when `--phys-sky` reduces legacy `hemi_sky + ambient`.
+        let amb_pr_l = dot(max(sky_irr_pr, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+        let share_pr = key / max(key + amb_pr_l, 1e-6);
+        pr_sh_use = mix(share, share_pr, low_sun_t * sun_contrast);
         // Warm golden-olive sunlit hillside parity with sunlit 3D blades on high-sun midday lawns
         // (`day_edge` Pin 5); gated by `high_sun_t` so golden-hour meadows (`golden_park`) stay balanced.
         if (sun_contrast > 0.01 && high_sun_t > 0.01 && share > 0.005) {
-            let pr_sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.18, 1.12, 0.72), clamp(sun_glow * 0.78, 0.0, 1.0))
-                + vec3<f32>(1.08, 1.12, 0.76) * satin;
+            let pr_sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.25, 1.16, 0.65), clamp(sun_glow * 0.78, 0.0, 1.0))
+                + vec3<f32>(1.18, 1.14, 0.66) * satin;
             sun_tint = mix(sun_tint, pr_sun_tint, sun_contrast * high_sun_t);
         }
 
@@ -5597,62 +5690,96 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
             let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
             let rhm_crevice = 1.0 - smoothstep(0.46, 0.88, rhm_ao_val);
             let soil_crev = clamp(soil_share * (0.45 + 0.55 * rhm_crevice), 0.0, 1.0);
-            let soil_l_mul = mix(0.90, mix(0.42, 0.48, share), sun_contrast);
-            let thatch_l_mul = mix(0.98, mix(0.60, 0.72, share), sun_contrast);
+            let soil_sh_l = mix(0.76, 0.44, high_sun_t);
+            let soil_su_l = mix(0.68, 0.56, high_sun_t);
+            let soil_l_mul = mix(0.90, mix(soil_sh_l, soil_su_l, pr_sh_use), sun_contrast);
+            let thatch_sh_l = mix(0.88, 0.62, high_sun_t);
+            let thatch_su_l = mix(0.84, 0.78, high_sun_t);
+            let thatch_l_mul = mix(0.98, mix(thatch_sh_l, thatch_su_l, pr_sh_use), sun_contrast);
             let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.24, 0.94, 0.48) * soil_l_mul);
             let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.10, 0.98, 0.46) * thatch_l_mul);
             let floor_col = mix(thatch_col, soil_col, soil_crev);
             let floor_mix = soil_floor_w * mix(0.36, 0.60, soil_crev);
             alb = mix(alb, floor_col, floor_mix);
             sun_tint = mix(sun_tint, vec3<f32>(1.0), soil_floor_w * soil_crev * 0.55);
-            pr_crevice_ao = mix(1.0, mix(0.95, 0.54, sun_contrast), soil_floor_w * (0.45 + 0.55 * rhm_crevice));
+            let crev_sun_ao = mix(mix(0.82, 0.58, high_sun_t), mix(0.86, 0.72, high_sun_t), pr_sh_use);
+            pr_crevice_ao = mix(1.0, mix(0.95, crev_sun_ao, sun_contrast), soil_floor_w * (0.45 + 0.55 * rhm_crevice));
         }
 
-        // Tight 2–5 cm dark soil/thatch trim crease + contact AO where lawn meets curbs, retaining
+        // Tight 2–5 cm dark soil/thatch trim crease + damp contact AO where lawn meets curbs, retaining
         // walls & flush sidewalks (perturbed with fine organic noise so no synthetic line forms).
+        var wall_foot_t = 0.0;
         let near_edge_fade = 1.0 - smoothstep(10.0, 26.0, dist_t);
         if (near_edge_fade > 0.005) {
             let margin_crease = smoothstep(0.03, 0.22, w.x) * (1.0 - smoothstep(0.42, 0.86, w.x));
             let curb_tuck = smoothstep(0.95, 0.74, n.y) * smoothstep(0.48, 0.66, n.y);
-            let wall_foot = select(0.0, 1.0 - smoothstep(0.24, 0.76, sky_v_t), amb_on()) * w.x;
+            wall_foot_t = select(0.0, 1.0 - smoothstep(0.24, 0.76, sky_v_t), amb_on()) * w.x;
             let crease_n = st_noise(p / 0.35 + vec2<f32>(3.4, 7.2)) * 0.65 + st_noise(p / 0.11 + vec2<f32>(9.1, 2.8)) * 0.35;
-            pr_trim_crease = clamp(max(margin_crease * 0.85, max(curb_tuck * 0.52, wall_foot * 0.70)), 0.0, 1.0)
+            pr_trim_crease = clamp(max(margin_crease * 0.96, max(curb_tuck * 0.52, wall_foot_t * 0.88)), 0.0, 1.0)
                 * near_edge_fade * mix(0.68, 1.15, crease_n);
             if (pr_trim_crease > 0.005) {
-                let trim_col = vec3<f32>(0.028, 0.022, 0.013);
-                alb = mix(alb, trim_col, clamp(pr_trim_crease * 0.46, 0.0, 0.55));
-                (*s).rough = mix((*s).rough, 0.94, pr_trim_crease * 0.7);
+                let trim_col = vec3<f32>(0.025, 0.020, 0.012);
+                alb = mix(alb, trim_col, clamp(pr_trim_crease * 0.50, 0.0, 0.58));
+                (*s).rough = mix((*s).rough, 0.94, pr_trim_crease * 0.72);
             }
+        }
+
+        // Shared world-space aged lawn wear & bare-earth clearings (matching `lawn_blades_cull.wgsl` 1:1,
+        // strictly tapered to 0 on steep curb skirts and vertical retaining-wall bases).
+        let wear_slope_g = smoothstep(0.76, 0.93, n.y) * (1.0 - smoothstep(0.25, 0.70, wall_foot_t)) * w.x;
+        if (wear_slope_g > 0.01) {
+            let rw_t = nt_lawn_wear(p);
+            let is_med_t = p.x > -588.0 && p.x < -556.0 && p.y > 1845.0 && p.y < 2175.0;
+            pr_wear = vec2<f32>(
+                rw_t.x * wear_slope_g * select(1.0, 0.78, is_med_t),
+                rw_t.y * wear_slope_g * select(1.0, 0.55, is_med_t),
+            );
+            pr_earth_scale = mix(1.38, 1.0 + (1.0 - pr_sh_use) * mix(0.95, 0.42, high_sun_t), sun_contrast);
         }
 
         pr_collar = nt_palm_mulch_collar(p, dist_t);
 
-        // Warm-bottom (overhead view into roots/thatch) vs cool-top (grazing waxy cuticle sky sheen) in clear cast shadow,
-        // and cohesive warm olive-khaki overcast hillside calibration (`ov_hill_t`, strictly gated on `1 - sun_contrast`)
-        // matching foreground 3D blades 1:1 in both hue (`R/G ~ 0.98`) and luminance (`Y ~ 98-100`) with zero seam.
+        // Warm-bottom vs cool-top in midday cast shadow, warm golden-olive grazing shadow fill under
+        // low-sun golden hour (`golden_park` Pin 4), and cohesive warm olive-khaki overcast hillside
+        // calibration (`ov_hill_t`, strictly gated on `1 - sun_contrast`) matching 3D blades 1:1.
         let crest_tame = smoothstep(0.04, 0.28, mv);
-        let canopy_shade_t = mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame);
+        let high_shade_t = mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame);
+        let low_shade_t = mix(vec3<f32>(1.14, 1.04, 0.72), vec3<f32>(1.22, 1.10, 0.74), pow(graz, 1.6) * crest_tame);
+        let canopy_shade_t = mix(low_shade_t, high_shade_t, high_sun_t);
         let ov_hill_t = vec3<f32>(2.65, 2.02, 1.88);
         let shade_base_raw = mix(ov_hill_t, canopy_shade_t, sun_contrast);
-        let floor_shade_t = mix(ov_hill_t * vec3<f32>(0.95, 0.94, 0.90), vec3<f32>(1.04, 0.94, 0.80), sun_contrast);
+        let floor_sh_sun = mix(vec3<f32>(1.14, 1.02, 0.74), vec3<f32>(1.04, 0.94, 0.80), high_sun_t);
+        let floor_shade_t = mix(ov_hill_t * vec3<f32>(0.95, 0.94, 0.90), floor_sh_sun, sun_contrast);
         shade_base_t = mix(shade_base_raw, floor_shade_t, soil_floor_w);
-        let cast_sh = (1.0 - share) * sun_contrast * smoothstep(0.05, 0.25, l.y) * w.x;
+        let cast_sh = (1.0 - pr_sh_use) * sun_contrast * smoothstep(0.05, 0.25, l.y) * w.x;
+        pr_gold_cast = low_sun_t * cast_sh;
         if (cast_sh > 0.001) {
-            let low_sun_hill = (1.0 - high_sun_t) * (1.0 - soil_floor_w);
-            let mid_sh_lift = mix(vec3<f32>(1.38, 1.56, 1.68), vec3<f32>(1.62, 1.54, 1.32), low_sun_hill);
-            let target_lift = mix(mid_sh_lift, vec3<f32>(0.62, 0.56, 0.48), soil_floor_w);
+            let mid_sh_lift = mix(vec3<f32>(2.08, 1.92, 1.24), vec3<f32>(1.38, 1.56, 1.68), high_sun_t);
+            let floor_sh_lift = mix(vec3<f32>(1.72, 1.58, 1.04), vec3<f32>(0.62, 0.56, 0.48), high_sun_t);
+            let target_lift = mix(mid_sh_lift, floor_sh_lift, soil_floor_w);
             let cast_lift = mix(vec3<f32>(1.0), target_lift, cast_sh);
             shade_base_t = shade_base_t * cast_lift;
         }
-        ao_sh_floor = mix(mix(0.86, 0.66, sun_contrast), mix(0.84, 0.30, sun_contrast), soil_floor_w);
+        let ao_mid_sun = mix(0.88, 0.66, high_sun_t);
+        let ao_fl_sun = mix(0.82, 0.30, high_sun_t);
+        ao_sh_floor = mix(mix(0.86, ao_mid_sun, sun_contrast), mix(0.84, ao_fl_sun, sun_contrast), soil_floor_w);
     }
-    let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - share) * w.x);
+    let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - pr_sh_use) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
-    (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - share) * w.x);
+    (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - pr_sh_use) * w.x);
     if (LB_LAWN_PHOTOREAL) {
-        (*s).ao = clamp((*s).ao * pr_crevice_ao * (1.0 - 0.34 * pr_trim_crease), 0.22, 1.0);
+        (*s).ao = clamp((*s).ao * pr_crevice_ao * (1.0 - 0.44 * pr_trim_crease), 0.22, 1.0);
+        nt_apply_lawn_wear(s, world, n, dpx, dpy, pr_wear, fw, pr_earth_scale);
         nt_apply_palm_mulch(s, world, n, dpx, dpy, pr_collar, pr_mulch_boost);
+        // Physical warm golden-hour sunlit-hillside bounce lifting parallel palm shadows smoothly
+        // (matching `lawn_blades_draw.wgsl` `gold_bounce` 1:1; strictly 0 outside low-sun golden hour).
+        if (pr_gold_cast > 0.001) {
+            let gold_graz_t = 0.80 + 0.42 * graz;
+            let gold_base = mix(alb * canopy, (*s).albedo, clamp(pr_wear.y * 0.75, 0.0, 0.75));
+            let gold_emit = gold_base * look.key.xyz * vec3<f32>(0.24, 0.19, 0.08) * (pr_gold_cast * gold_graz_t * (1.0 - pr_collar.x) / 3.14159265);
+            rm_emit = rm_emit + gold_emit;
+        }
     }
 // sf:end
 // sf:TURF&TURF_SWARD+
