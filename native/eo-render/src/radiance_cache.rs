@@ -25,6 +25,7 @@
 use crate::rt_scene::RtScene;
 use glam::{Quat, Vec3};
 use std::collections::VecDeque;
+use std::sync::Mutex;
 use wgpu::util::DeviceExt;
 
 /// Number of nested toroidal clipmap cascades.
@@ -150,7 +151,7 @@ impl Default for RadianceCacheConfig {
 impl RadianceCacheConfig {
     pub fn from_env() -> Self {
         let mut cfg = Self::default();
-        if let Ok(v) = std::env::var("EO_RADIANCE_CACHE_DEBUG") {
+        if let Ok(v) = std::env::var("EO_RC_DEBUG").or_else(|_| std::env::var("EO_RADIANCE_CACHE_DEBUG")) {
             if let Ok(d) = v.parse::<u32>() {
                 cfg.debug_mode = d;
             }
@@ -711,6 +712,13 @@ fn create_atlas(device: &wgpu::Device, label: &str, width: u32, height: u32) -> 
     (tex, view)
 }
 
+struct RcRuntimeState {
+    scheduler: ProbeScheduler,
+    scratch_resets: Vec<u32>,
+    scratch_updates: Vec<[u32; 4]>,
+    stats: RadianceCacheStats,
+}
+
 /// GPU 3-cascade toroidal world-space multi-bounce DDGI radiance cache.
 pub struct RadianceCache {
     pub config: RadianceCacheConfig,
@@ -742,11 +750,8 @@ pub struct RadianceCache {
     pipe_blend_vis: wgpu::ComputePipeline,
     pipe_commit_irr: wgpu::ComputePipeline,
     pipe_commit_vis: wgpu::ComputePipeline,
-    scheduler: ProbeScheduler,
-    scratch_resets: Vec<u32>,
-    scratch_updates: Vec<[u32; 4]>,
+    state: Mutex<RcRuntimeState>,
     target_bytes: u64,
-    stats: RadianceCacheStats,
 }
 
 impl RadianceCache {
@@ -1023,11 +1028,13 @@ impl RadianceCache {
             pipe_blend_vis,
             pipe_commit_irr,
             pipe_commit_vis,
-            scheduler: ProbeScheduler::new(),
-            scratch_resets: Vec::with_capacity(TOTAL_PROBES),
-            scratch_updates: Vec::with_capacity(MAX_ACTIVE_PROBES),
+            state: Mutex::new(RcRuntimeState {
+                scheduler: ProbeScheduler::new(),
+                scratch_resets: Vec::with_capacity(TOTAL_PROBES),
+                scratch_updates: Vec::with_capacity(MAX_ACTIVE_PROBES),
+                stats: RadianceCacheStats::default(),
+            }),
             target_bytes: compute_target_bytes(),
-            stats: RadianceCacheStats::default(),
         }
     }
 
@@ -1042,7 +1049,19 @@ impl RadianceCache {
         rt_scene: &RtScene,
         frame_idx: u32,
     ) {
-        self.update_with_ts(queue, enc, camera_pos, rt_scene, frame_idx, None);
+        self.encode_with_ts(queue, enc, camera_pos, rt_scene, frame_idx, None);
+    }
+
+    /// Interior-mutable entry point for `Renderer::encode_with_ids(&self, ...)`.
+    pub fn encode(
+        &self,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        camera_pos: Vec3,
+        rt_scene: &RtScene,
+        frame_idx: u32,
+    ) {
+        self.encode_with_ts(queue, enc, camera_pos, rt_scene, frame_idx, None);
     }
 
     /// Same as [`Self::update`], with optional compute-pass GPU timestamp writes.
@@ -1055,8 +1074,22 @@ impl RadianceCache {
         frame_idx: u32,
         ts: Option<(&wgpu::QuerySet, u32)>,
     ) {
+        self.encode_with_ts(queue, enc, camera_pos, rt_scene, frame_idx, ts);
+    }
+
+    /// Interior-mutable version of [`Self::update_with_ts`].
+    pub fn encode_with_ts(
+        &self,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        camera_pos: Vec3,
+        rt_scene: &RtScene,
+        frame_idx: u32,
+        ts: Option<(&wgpu::QuerySet, u32)>,
+    ) {
         let t0 = std::time::Instant::now();
-        self.stats.frames += 1;
+        let mut st = self.state.lock().unwrap();
+        st.stats.frames += 1;
 
         if !camera_pos.is_finite() || !rt_scene.live() {
             if let Some((q, slot)) = ts {
@@ -1074,14 +1107,15 @@ impl RadianceCache {
 
         let budget = (self.config.active_probes_per_frame as usize).clamp(1, MAX_ACTIVE_PROBES);
         let rays_per_probe = self.config.rays_per_probe.clamp(8, MAX_RAYS_PER_PROBE);
-        let (scrolled, active) = self.scheduler.step(
+        let RcRuntimeState { scheduler, scratch_resets, scratch_updates, stats } = &mut *st;
+        let (scrolled, active) = scheduler.step(
             camera_pos,
             budget,
-            &mut self.scratch_resets,
-            &mut self.scratch_updates,
+            scratch_resets,
+            scratch_updates,
         );
 
-        let origins = self.scheduler.origins();
+        let origins = scheduler.origins();
         let mut origin_spacing = [[0.0f32; 4]; CASCADES];
         let mut dims_pad = [[0u32; 4]; CASCADES];
         let mut scroll_offset = [[0i32; 4]; CASCADES];
@@ -1108,13 +1142,13 @@ impl RadianceCache {
         };
         queue.write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniform));
 
-        let reset_count = self.scratch_resets.len() as u32;
+        let reset_count = scratch_resets.len() as u32;
         if reset_count > 0 {
-            queue.write_buffer(&self.reset_list_buf, 0, bytemuck::cast_slice(&self.scratch_resets));
+            queue.write_buffer(&self.reset_list_buf, 0, bytemuck::cast_slice(scratch_resets));
             queue.write_buffer(&self.reset_uni_buf, 0, bytemuck::cast_slice(&[reset_count, 0, 0, 0]));
         }
         if active > 0 {
-            queue.write_buffer(&self.update_list_buf, 0, bytemuck::cast_slice(&self.scratch_updates));
+            queue.write_buffer(&self.update_list_buf, 0, bytemuck::cast_slice(scratch_updates));
         }
 
         // Pass 1: Atlases bound strictly read-only (`TEXTURE_BINDING`).
@@ -1178,18 +1212,18 @@ impl RadianceCache {
             }
         }
 
-        self.stats.traced_frames += 1;
-        self.stats.probes_updated += active as u64;
-        self.stats.probes_scrolled += scrolled as u64;
-        self.stats.dirty_backlog = self.scheduler.dirty_backlog();
+        stats.traced_frames += 1;
+        stats.probes_updated += active as u64;
+        stats.probes_scrolled += scrolled as u64;
+        stats.dirty_backlog = scheduler.dirty_backlog();
         let ms = t0.elapsed().as_secs_f64() * 1e3;
-        self.stats.encode_ms_sum += ms;
-        self.stats.encode_ms_max = self.stats.encode_ms_max.max(ms);
+        stats.encode_ms_sum += ms;
+        stats.encode_ms_max = stats.encode_ms_max.max(ms);
     }
 
     /// Force full cascade invalidation on the next update (e.g. TOD jump or instant warp).
-    pub fn reset(&mut self) {
-        self.scheduler.reset();
+    pub fn reset(&self) {
+        self.state.lock().unwrap().scheduler.reset();
     }
 
     pub fn irr_view(&self) -> &wgpu::TextureView {
@@ -1225,7 +1259,7 @@ impl RadianceCache {
     }
 
     pub fn stats(&self) -> RadianceCacheStats {
-        self.stats
+        self.state.lock().unwrap().stats
     }
 }
 

@@ -577,6 +577,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect) && !ctx.ray_query {
         eprintln!("rt-gi, rt-reflect: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
     }
+    // (`--radiance-cache`) 3-cascade toroidal world-space DDGI cache requires hardware ray queries;
+    // gracefully falls back to screen-space GI + ambient volume / probe grid when unavailable.
+    features.radiance_cache = args.look.radiance_cache && ctx.ray_query;
+    if args.look.radiance_cache && !ctx.ray_query {
+        eprintln!(
+            "radiance-cache: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); falling back to screen-space GI and ambient volume",
+            ctx.info.name, ctx.info.backend
+        );
+    }
     // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
     let street_pbr_on = opt_street_switch("street-pbr", args.look.street_pbr || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
     features.street_pbr = street_pbr_on;

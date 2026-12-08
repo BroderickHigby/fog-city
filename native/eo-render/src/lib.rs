@@ -80,6 +80,7 @@ pub mod window_optics; // the playable house's traced window optics (`--house-wi
 pub mod rooms;
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
+pub mod radiance_cache; // cascaded world-space multi-bounce DDGI radiance cache (`--radiance-cache`)
 pub mod rt_composite; // the ray-traced passes' G-buffer and deferred composite (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_gi; // ray-traced one-bounce diffuse light (`--rt-gi`)
 pub mod rt_reflect; // ray-traced reflections (`--rt-reflect`)
@@ -857,11 +858,15 @@ pub struct Renderer {
     pub light_shadow: light_shadow::LightShadowGpu,
     pub lit_fog: lit_fog::LitFogGpu,
     lighting_ts: lighting::LightingTimer,
-    /// (`--rt-gi`, `--rt-reflect`, `--rt-shadows`) the traced scene (rt_scene.rs), the
-    /// G-buffer and composite (rt_composite.rs), the ray-traced diffuse light
-    /// (rt_gi.rs), reflections (rt_reflect.rs) and primary sun shadows (rt_shadow.rs),
-    /// with their options and a device with ray queries.
+    /// (`--rt-gi`, `--rt-reflect`, `--rt-shadows`, `--radiance-cache`) the traced scene
+    /// (rt_scene.rs), the 3-cascade DDGI radiance cache (radiance_cache.rs), the G-buffer
+    /// and composite (rt_composite.rs), the ray-traced diffuse light (rt_gi.rs), reflections
+    /// (rt_reflect.rs) and primary sun shadows (rt_shadow.rs), with their options and a
+    /// device with ray queries.
+    queue: wgpu::Queue,
     rt_scene: Option<rt_scene::RtScene>,
+    radiance_cache: Option<radiance_cache::RadianceCache>,
+    rc_frame: std::sync::atomic::AtomicU32,
     rt_composite: Option<rt_composite::RtComposite>,
     rt_gi: Option<rt_gi::RtGi>,
     rt_reflect: Option<rt_reflect::RtReflect>,
@@ -1213,9 +1218,10 @@ impl Renderer {
         // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the traced passes: a device with ray queries and a
         // single-sample target without the debug ids (the city's opaque pass writes their G-buffer).
         let rt_features = look::shader_features();
+        let rt_gi_or_rc = rt_features.rt_gi || rt_features.radiance_cache;
         let rt_refl_on = rt_features.rt_reflect || rt_features.glass_rt;
         let rt_shad_on = rt_features.rt_shadows;
-        let rt_live = (rt_features.rt_gi || rt_refl_on || rt_shad_on) && ctx.ray_query && n == 1 && !init.debug_ids;
+        let rt_live = (rt_gi_or_rc || rt_refl_on || rt_shad_on) && ctx.ray_query && n == 1 && !init.debug_ids;
         let blas_input = if rt_live { wgpu::BufferUsages::BLAS_INPUT } else { wgpu::BufferUsages::empty() };
         let vertex_buf = buffer("vertices", vb_bytes, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE | blas_input);
         ctx.queue.write_buffer(&vertex_buf, 0, bytemuck::cast_slice(init.vertices));
@@ -1309,7 +1315,12 @@ impl Renderer {
         // or `debug_ids`), skipping ~12-28 s of unused Metal compilation even when RT is active.
         let need_uber = !classes || init.debug_ids;
         let uber_module = need_uber.then(|| {
-            let src = look::city_shader_source();
+            let raw_src = look::city_shader_source();
+            let src = if rt_live {
+                rt_composite::ensure_rt_gbuf_wgsl(raw_src, rt_gi_or_rc, rt_refl_on, rt_shad_on)
+            } else {
+                raw_src
+            };
             let t0 = std::time::Instant::now();
             let m = d.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("draw.wgsl"),
@@ -1558,9 +1569,9 @@ impl Renderer {
                 write_mask: if blend { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL },
             };
             let targets_ids = [Some(color.clone()), Some(ids)];
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
+            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`, `--radiance-cache`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
             let targets_rt: Vec<_> = std::iter::once(Some(color.clone()))
-                .chain(rt_composite::gbuffer_layout(rt_features.rt_gi, rt_refl_on, rt_shad_on).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
+                .chain(rt_composite::gbuffer_layout(rt_gi_or_rc, rt_refl_on, rt_shad_on).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
                 .collect();
             let targets = [Some(color)];
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1613,7 +1624,12 @@ impl Renderer {
         let (class_pipelines, class_rt_pipelines) = if classes {
             let build_class = |class: u32, label: &str, rt_label: &str| {
                 let ct0 = std::time::Instant::now();
-                let csrc = look::city_shader_source_class(class);
+                let raw_csrc = look::city_shader_source_class(class);
+                let csrc = if rt_live {
+                    rt_composite::ensure_rt_gbuf_wgsl(raw_csrc, rt_gi_or_rc, rt_refl_on, rt_shad_on)
+                } else {
+                    raw_csrc
+                };
                 let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(csrc.as_str().into()) });
                 let pipe = make_with(&module, label, false, false);
                 perf_log::log_shader(label, &csrc, ct0.elapsed().as_secs_f64() * 1e3);
@@ -1848,10 +1864,27 @@ impl Renderer {
             perf_log::log_shader("draw-blend-rt", &blend_rt_src, rt_t0.elapsed().as_secs_f64() * 1e3);
             pipe
         });
-        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new_with_interiors(d, &ctx.queue, look_gpu.look_buffer(), Some(look_gpu.interior_volumes_buffer()), rt_features.rt_gi, rt_refl_on, rt_shad_on));
+        let radiance_cache = rt_scene.as_ref().filter(|_| rt_features.radiance_cache).map(|s| {
+            let rc = radiance_cache::RadianceCache::new(d, s);
+            eprintln!("radiance-cache: on ({:.1} MB, {:?})", rc.target_bytes() as f64 / 1e6, rc.config);
+            rc
+        });
+        let rc_bgl = radiance_cache.as_ref().map(|rc| rc.sample_bind_group_layout());
+        let rt_composite = rt_scene.as_ref().map(|_| {
+            rt_composite::RtComposite::new_with_interiors_and_rc(
+                d,
+                &ctx.queue,
+                look_gpu.look_buffer(),
+                Some(look_gpu.interior_volumes_buffer()),
+                rc_bgl,
+                rt_gi_or_rc,
+                rt_refl_on,
+                rt_shad_on,
+            )
+        });
         let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi).map(|s| {
-            let r = rt_gi::RtGi::new(d, &ctx.queue, s);
-            eprintln!("rt-gi: on ({:?})", r.config);
+            let r = rt_gi::RtGi::new_with_radiance_cache(d, &ctx.queue, s, rc_bgl);
+            eprintln!("rt-gi: on (radiance_cache={}, {:?})", rc_bgl.is_some(), r.config);
             r
         });
         let rt_reflect = rt_scene.as_ref().filter(|_| rt_refl_on).map(|s| {
@@ -2004,7 +2037,10 @@ impl Renderer {
             lit_fog: lit_fog::LitFogGpu::new(d),
             lighting_ts: Default::default(),
             structures: std::sync::OnceLock::new(),
+            queue: ctx.queue.clone(),
             rt_scene,
+            radiance_cache,
+            rc_frame: std::sync::atomic::AtomicU32::new(0),
             rt_composite,
             rt_gi,
             rt_reflect,
@@ -2090,6 +2126,11 @@ impl Renderer {
     /// (`--rt-gi`) The traced scene, when there is one.
     pub fn rt_scene(&self) -> Option<&rt_scene::RtScene> {
         self.rt_scene.as_ref()
+    }
+
+    /// (`--radiance-cache`) The 3-cascade toroidal world-space DDGI radiance cache, when active.
+    pub fn radiance_cache(&self) -> Option<&radiance_cache::RadianceCache> {
+        self.radiance_cache.as_ref()
     }
 
     /// (`--rt-gi`) The diffuse light's pass, when it runs.
@@ -3967,11 +4008,19 @@ impl Renderer {
             }
         }
         if let Some((scene, comp, _)) = &rt {
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`) trace against the scene updated before the
-            // opaque city pass, composite onto the opaque city, then draw the rest over it.
+            // (`--radiance-cache`) update the 3-cascade toroidal DDGI radiance cache before
+            // `rt_gi`, `rt_reflect`, and `rt_composite` sample it this frame.
+            if let (Some(rc), Some((_, eye, _, _))) = (&self.radiance_cache, self.look.current_camera()) {
+                let frame_idx = self.rc_frame.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                rc.encode(&self.queue, enc, eye, scene, frame_idx);
+            }
+            let rc_bg = self.radiance_cache.as_ref().map(|rc| rc.sample_bind_group());
+            let rc_debug = self.radiance_cache.as_ref().map_or(0, |rc| rc.config.debug_mode);
+            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--radiance-cache`) trace against the scene
+            // updated before the opaque city pass, composite onto the opaque city, then draw the rest over it.
             let gb = |slot| comp.view(slot);
             let gi = match (&self.rt_gi, gb(rt_composite::GSlot::N)) {
-                (Some(g), Some(n)) => g.encode(enc, scene, &self.look, active_depth, &n, lts),
+                (Some(g), Some(n)) => g.encode_with_rc(enc, scene, &self.look, active_depth, &n, rc_bg, lts),
                 _ => {
                     lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");
                     None
@@ -3995,7 +4044,7 @@ impl Renderer {
             let refl_in = self.rt_reflect.as_ref().zip(refl.as_ref()).map(|(p, (r, z))| p.composite_input(r, z));
             let shad_in = self.rt_shadow.as_ref().zip(shad.as_ref()).map(|(sh, (r, z))| sh.composite_input(r, z));
             let glass_view = self.rt_reflect.as_ref().and_then(|r| r.glass_view());
-            comp.encode_all(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts);
+            comp.encode_all_with_rc(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, rc_bg, rc_debug, scene.interior_box_gpu(), lts);
             city_pass(enc, true, true, CityPart::Rest, lts.map(|(q, b)| (q, b + lighting::Q_CITY_REST)));
         } else {
             lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");

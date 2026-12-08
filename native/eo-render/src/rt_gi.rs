@@ -150,6 +150,7 @@ struct State {
 /// The pass (made only with the option and a device with ray queries).
 pub struct RtGi {
     pub config: RtGiConfig,
+    has_radiance_cache: bool,
     device: wgpu::Device,
     queue: wgpu::Queue,
     trace_buf: wgpu::Buffer,
@@ -168,7 +169,11 @@ pub struct RtGi {
 
 /// The trace's shader source (compiled with ray queries).
 pub fn shader_source() -> String {
-    crate::rt_scene::module_source(include_str!("rt_gi.wgsl"))
+    let mut pass = String::from(include_str!("rt_gi.wgsl"));
+    if crate::look::shader_features().radiance_cache {
+        pass = format!("{}\n{}", crate::radiance_cache::sample_wgsl_at(3), pass);
+    }
+    crate::rt_scene::module_source(&pass)
 }
 
 fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
@@ -188,7 +193,19 @@ fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::Te
 
 impl RtGi {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &RtScene) -> Self {
+        Self::new_with_radiance_cache(device, queue, scene, None)
+    }
+
+    /// Construct the RTGI pass, optionally binding the 3-cascade DDGI radiance cache
+    /// at `@group(3)` when `ShaderFeatures::radiance_cache` is compiled in.
+    pub fn new_with_radiance_cache(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &RtScene,
+        rc_bgl: Option<&wgpu::BindGroupLayout>,
+    ) -> Self {
         let config = RtGiConfig::from_env();
+        let has_radiance_cache = crate::look::shader_features().radiance_cache && rc_bgl.is_some();
         let uni = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
         let trace_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rt-gi-trace"), size: std::mem::size_of::<RtTrace>() as u64, usage: uni, mapped_at_creation: false });
         // the a-trous steps (x the step, y 1 on the last pass, z the pass).
@@ -218,15 +235,21 @@ impl RtGi {
             entries: &[e(0, tex), e(1, tex), e(2, tex), e(4, store(GI_FORMAT)), e(6, store(GI_Z_FORMAT)), e(7, ubuf)],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rt_gi.wgsl"), source: wgpu::ShaderSource::Wgsl(shader_source().into()) });
-        let pipe = |label: &str, bgl: &wgpu::BindGroupLayout| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[Some(scene.bind_group_layout()), Some(&bgl_frame), Some(bgl)], immediate_size: 0 });
+        let pipe = |label: &str, bgl: &wgpu::BindGroupLayout, with_rc: bool| {
+            let layouts: Vec<Option<&wgpu::BindGroupLayout>> = if with_rc {
+                vec![Some(scene.bind_group_layout()), Some(&bgl_frame), Some(bgl), rc_bgl]
+            } else {
+                vec![Some(scene.bind_group_layout()), Some(&bgl_frame), Some(bgl)]
+            };
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &layouts, immediate_size: 0 });
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(label), layout: Some(&layout), module: &module, entry_point: Some(label), compilation_options: Default::default(), cache: None })
         };
-        let trace = pipe("rt_trace", &bgl_trace);
-        let temporal = pipe("rt_temporal", &bgl_temporal);
-        let atrous = pipe("rt_atrous", &bgl_atrous);
+        let trace = pipe("rt_trace", &bgl_trace, has_radiance_cache);
+        let temporal = pipe("rt_temporal", &bgl_temporal, false);
+        let atrous = pipe("rt_atrous", &bgl_atrous, false);
         Self {
             config,
+            has_radiance_cache,
             device: device.clone(),
             queue: queue.clone(),
             trace_buf,
@@ -291,6 +314,22 @@ impl RtGi {
     /// it). Returns the result and its view depth for the composite, or None
     /// when nothing was traced (the rig's light stays).
     pub fn encode(&self, enc: &mut wgpu::CommandEncoder, scene: &RtScene, look: &crate::look::LookGpu, depth: &wgpu::TextureView, gb_n: &wgpu::TextureView, ts: lighting::Ts<'_>) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
+        self.encode_with_rc(enc, scene, look, depth, gb_n, None, ts)
+    }
+
+    /// Same as [`Self::encode`], binding the DDGI radiance cache sample bind group at `@group(3)`
+    /// when `ShaderFeatures::radiance_cache` is active.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_with_rc(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        scene: &RtScene,
+        look: &crate::look::LookGpu,
+        depth: &wgpu::TextureView,
+        gb_n: &wgpu::TextureView,
+        rc_bg: Option<&wgpu::BindGroup>,
+        ts: lighting::Ts<'_>,
+    ) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
         let t0 = std::time::Instant::now();
         let mut guard = self.state.lock().unwrap();
         let st: &mut State = &mut guard;
@@ -348,6 +387,11 @@ impl RtGi {
             pass.set_bind_group(1, &st.frame_bg.as_ref().unwrap().1, &[]);
             pass.set_pipeline(&self.trace);
             pass.set_bind_group(2, &t.trace[p], &[]);
+            if self.has_radiance_cache {
+                if let Some(bg) = rc_bg {
+                    pass.set_bind_group(3, bg, &[]);
+                }
+            }
             pass.dispatch_workgroups(groups.0, groups.1, 1);
             pass.set_pipeline(&self.temporal);
             pass.set_bind_group(2, &t.temporal[p], &[]);
@@ -393,6 +437,12 @@ mod tests {
             span as usize
         };
         assert_eq!(span(&shader_source(), "RtTrace"), std::mem::size_of::<RtTrace>());
+        let rc_src = crate::look::with_shader_features(
+            crate::look::ShaderFeatures { rt_gi: true, radiance_cache: true, ..crate::look::ShaderFeatures::NONE },
+            shader_source,
+        );
+        assert_eq!(span(&rc_src, "RtTrace"), std::mem::size_of::<RtTrace>());
+        assert!(rc_src.contains("rc_sample_irradiance"), "radiance_cache variant must include DDGI sampler");
     }
 
     #[test]
