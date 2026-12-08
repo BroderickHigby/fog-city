@@ -612,6 +612,8 @@ pub struct Switches {
     facade_clutter: Option<u8>,
     // high-detail modular kit geometry (`--kit-detail`, `--no-kit-detail`; wins over the tier).
     kit_detail: Option<bool>,
+    // vertical concrete curb edges on paved sidewalks instead of sloped verge banks (`--urban-curb-edges`, `--no-urban-curb-edges`; wins over the tier).
+    urban_curb_edges: Option<bool>,
     // the lit shop windows (`--shop-light [1|2]`, `--no-shop-light`; wins over the tier).
     shop_light: Option<u8>,
     // the cars' detail (`--car-detail [1|2]`, `--no-car-detail`; wins over the tier).
@@ -1003,6 +1005,10 @@ impl Switches {
                 self.kit_detail = Some(flag == "--kit-detail");
                 0
             }
+            "--urban-curb-edges" | "--no-urban-curb-edges" => {
+                self.urban_curb_edges = Some(flag == "--urban-curb-edges");
+                0
+            }
             "--shop-light" => {
                 let (v, n) = level(flag, next, Quality::High.tier().shop_light.unwrap_or(1))?;
                 self.shop_light = Some(v);
@@ -1326,6 +1332,7 @@ impl Switches {
             a.facade_clutter = v;
         }
         a.kit_detail = self.kit_detail.unwrap_or(matches!(q, Quality::High | Quality::Hyper));
+        a.urban_curb_edges = self.urban_curb_edges.unwrap_or(matches!(q, Quality::High | Quality::Hyper));
         if let Some(v) = self.shop_light.or(t.shop_light) {
             a.look.sky.shop_light = v;
         }
@@ -2601,6 +2608,33 @@ mod tests {
         a.kit_detail = false;
         assert!(same(&a, &parse(&["--bench"])));
         assert!(same(&parse(&["--no-kit-detail", "--bench"]), &parse(&["--bench"])));
+    }
+
+    #[test]
+    fn urban_curb_edges_comes_with_high_and_hyper_and_its_switch_wins() {
+        assert!(!parse(&[]).urban_curb_edges, "off on default medium tier");
+        for (line, want) in [
+            (&["--quality", "low"][..], false),
+            (&["--quality", "medium"], false),
+            (&["--quality", "high"], true),
+            (&["--quality", "hyper"], true),
+            (&["--play-look"], true),
+            (&["--play-look", "--no-urban-curb-edges"], false),
+            (&["--urban-curb-edges"], true),
+            (&["--no-urban-curb-edges"], false),
+            (&["--quality", "medium", "--urban-curb-edges"], true),
+            (&["--urban-curb-edges", "--quality", "low"], true),
+            (&["--quality", "high", "--no-urban-curb-edges"], false),
+            (&["--no-urban-curb-edges", "--quality", "hyper"], false),
+            (&["--urban-curb-edges", "--no-urban-curb-edges"], false),
+            (&["--no-urban-curb-edges", "--urban-curb-edges"], true),
+        ] {
+            assert_eq!(parse(line).urban_curb_edges, want, "{line:?}");
+        }
+        let mut a = parse(&["--bench", "--urban-curb-edges"]);
+        a.urban_curb_edges = false;
+        assert!(same(&a, &parse(&["--bench"])));
+        assert!(same(&parse(&["--no-urban-curb-edges", "--bench"]), &parse(&["--bench"])));
     }
 
     #[test]

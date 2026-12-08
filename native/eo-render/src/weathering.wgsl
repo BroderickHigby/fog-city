@@ -112,7 +112,16 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
     // The aged concrete's fold on the walks' and kerbs' concrete; a plaza's pavers (the footway
     // layer with no kerb line) keep their own tone and take only the soiling below.
     if (cls != SC_FOOTWAY || kd >= 0.0) {
-        (*s).albedo = (*s).albedo * WX_WALK_FOLD;
+        if (SF_PHOTO_TONEMAP) {
+            // (`--photo-tonemap`) Warm buff-sandstone weathered California concrete:
+            // preserve overcast's neutral buff-grey while warming sunlit clear-day slabs
+            // ~10% further toward golden California sandstone-buff.
+            let clear_day = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
+            let walk_tint = mix(vec3<f32>(1.04, 0.96, 0.80), vec3<f32>(1.08, 0.96, 0.72), clear_day);
+            (*s).albedo = (*s).albedo * walk_tint;
+        } else {
+            (*s).albedo = (*s).albedo * WX_WALK_FOLD;
+        }
     }
     // Where people stop and walk most: a slow field (decals add the surveyed shop doors and stops).
     let act = smoothstep(0.28, 0.78, st_noise(world.xz / 11.0 + 7.3));
@@ -151,41 +160,78 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
             }
         }
         // Dirt along the kerb (gutter splash, leaves, grit).
-        let kb = (1.0 - smoothstep(0.0, WX_KERB_BAND_M, kd)) * mix(0.7, 0.45 + 0.55 * st_noise(world.xz / 0.9 + 4.1), wx_keep(0.9, fw));
-        (*s).albedo = (*s).albedo * (1.0 - WX_KERB_BAND_DARK * kb);
+        if (SF_PHOTO_TONEMAP) {
+            // Natural subtle damp/gritty dirt patina concentrated within 10-18 cm of the curb lip.
+            let kb_edge = (1.0 - smoothstep(0.0, 0.18, kd)) * mix(0.65, 0.45 + 0.55 * st_noise(world.xz / 0.55 + 4.1), wx_keep(0.55, fw));
+            let kb_far = (1.0 - smoothstep(0.0, 0.50, kd)) * 0.055;
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.72, 0.65), kb_edge * 0.64) * (1.0 - kb_far);
+        } else {
+            let kb = (1.0 - smoothstep(0.0, WX_KERB_BAND_M, kd)) * mix(0.7, 0.45 + 0.55 * st_noise(world.xz / 0.9 + 4.1), wx_keep(0.9, fw));
+            (*s).albedo = (*s).albedo * (1.0 - WX_KERB_BAND_DARK * kb);
+        }
     }
     if (cls == SC_FOOTWAY || cls == SC_RAMP) {
-        // Blotchy stains: under `--streetscape-look`, replace hard-thresholded camouflage spots
-        // with soft, subtle broom-finish concrete weathering; keep legacy threshold when off.
         let q = world.xz;
-        let warp = vec2<f32>(st_noise(q / 2.3 + 1.3), st_noise(q / 2.3 + 8.7)) - 0.5;
-        let b = st_noise(q / WX_STAIN_M + warp * 1.7);
-        var blot = smoothstep(0.56, 0.72, b);
-// sf:STREETSCAPE_LOOK+
-        if (SF_STREETSCAPE_LOOK) {
-            blot = smoothstep(0.22, 0.92, b) * 0.24;
-        }
-// sf:end
         let busy = 0.25 + 0.75 * act;
-        let st = mix(0.1, blot, wx_keep(WX_STAIN_M, fw)) * busy * (1.0 - 0.7 * clean);
-        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), WX_STAIN_TINT, st);
-        (*s).rough = (*s).rough * (1.0 - 0.18 * st);
-        // A broad mottle of soiling that reads past the stains' reach (worn, dirtier patches).
-        let mot = st_noise(q / 4.7 + 2.9) * 0.6 + st_noise(q / 1.9 + 6.1) * 0.4;
-        var mot_w = 0.20;
+        // (`--photo-tonemap`) an open plaza (`kd < 0.0`) weathers lighter and its gum is much sparser.
+        let plaza = SF_PHOTO_TONEMAP && cls == SC_FOOTWAY && kd < 0.0;
+        var dens = 0.0;
+        if (SF_PHOTO_TONEMAP) {
+            // Soft, multi-octave porous stains: feathery breakup across three scales,
+            // each filtered to its mean once under a pixel; dry grime stays matte.
+            let warp = (vec2<f32>(st_noise(q / 3.1 + 1.3), st_noise(q / 3.1 + 8.7)) - 0.5) * 0.9;
+            let n0 = mix(0.5, st_noise(q / WX_STAIN_M + warp), wx_keep(WX_STAIN_M, fw));
+            let n1 = mix(0.5, st_noise(q / (WX_STAIN_M * 0.43) + vec2<f32>(4.7, 9.2) + warp * 0.5), wx_keep(WX_STAIN_M * 0.43, fw));
+            let n2 = mix(0.5, st_noise(q / (WX_STAIN_M * 0.16) + vec2<f32>(11.3, 2.8)), wx_keep(WX_STAIN_M * 0.16, fw));
+            let fbm = n0 * 0.52 + n1 * 0.30 + n2 * 0.18;
+            let feather = smoothstep(0.36, 0.78, fbm) * (0.55 + 0.45 * n2);
+            let clear_day_st = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
+            let st_scale_pt = mix(0.64, 0.76, clear_day_st);
+            let st_tint_pt = mix(vec3<f32>(0.87, 0.84, 0.78), vec3<f32>(0.84, 0.79, 0.69), clear_day_st);
+            let st = feather * busy * (1.0 - 0.7 * clean) * select(1.0, WX_PLAZA_STAIN_SCALE, plaza) * st_scale_pt;
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), st_tint_pt, st);
+            // Gentle foot-traffic patina across larger patches.
+            let mot = mix(0.5, st_noise(q / 6.5 + 2.9), wx_keep(6.5, fw)) * 0.65 + mix(0.5, st_noise(q / 2.4 + 6.1), wx_keep(2.4, fw)) * 0.35;
+            let mot_k = select(WX_MOTTLE_DARK, WX_PLAZA_MOTTLE_DARK, plaza) * mix(0.80, 0.92, clear_day_st);
+            (*s).albedo = (*s).albedo * (1.0 - mot_k * smoothstep(0.30, 0.85, mot) * busy);
+            // Trodden gum: sparse clusters on busy sidewalks, much sparser on open plazas.
+            let clus = select(
+                0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3)),
+                smoothstep(0.55, 0.88, st_noise(q / 2.6 + 3.3)),
+                plaza
+            );
+            dens = clamp(WX_GUM_BASE + WX_GUM_GAIN * act, 0.0, 1.0) * clus * (1.0 - 0.75 * clean) * select(1.0, WX_PLAZA_GUM_SCALE, plaza);
+        } else {
+            // Blotchy stains: under `--streetscape-look`, replace hard-thresholded camouflage spots
+            // with soft, subtle broom-finish concrete weathering; keep legacy threshold when off.
+            let warp = vec2<f32>(st_noise(q / 2.3 + 1.3), st_noise(q / 2.3 + 8.7)) - 0.5;
+            let b = st_noise(q / WX_STAIN_M_LEGACY + warp * 1.7);
+            var blot = smoothstep(0.56, 0.72, b);
 // sf:STREETSCAPE_LOOK+
-        if (SF_STREETSCAPE_LOOK) {
-            mot_w = 0.08;
-        }
+            if (SF_STREETSCAPE_LOOK) {
+                blot = smoothstep(0.22, 0.92, b) * 0.24;
+            }
 // sf:end
-        (*s).albedo = (*s).albedo * (1.0 - mot_w * smoothstep(0.35, 0.8, mot) * busy);
-        // Trodden gum.
-        // gum lies in clusters (where people stood), thin between them.
-        let clus = 0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3));
-        let dens = clamp(WX_GUM_BASE + WX_GUM_GAIN * act, 0.0, 1.0) * clus * (1.0 - 0.75 * clean);
+            let st = mix(0.1, blot, wx_keep(WX_STAIN_M_LEGACY, fw)) * busy * (1.0 - 0.7 * clean);
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), WX_STAIN_TINT_LEGACY, st);
+            (*s).rough = (*s).rough * (1.0 - 0.18 * st);
+            // A broad mottle of soiling that reads past the stains' reach (worn, dirtier patches).
+            let mot = st_noise(q / 4.7 + 2.9) * 0.6 + st_noise(q / 1.9 + 6.1) * 0.4;
+            var mot_w = 0.20;
+// sf:STREETSCAPE_LOOK+
+            if (SF_STREETSCAPE_LOOK) {
+                mot_w = 0.08;
+            }
+// sf:end
+            (*s).albedo = (*s).albedo * (1.0 - mot_w * smoothstep(0.35, 0.8, mot) * busy);
+            // Trodden gum.
+            // gum lies in clusters (where people stood), thin between them.
+            let clus = 0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3));
+            dens = clamp(WX_GUM_BASE + WX_GUM_GAIN * act, 0.0, 1.0) * clus * (1.0 - 0.75 * clean);
+        }
         var gum = wx_gum(q, fw, dens);
         if (SF_STREET_WEAR) {
-            gum = sw_gum(q, fw, kd, act, clean); // (`--street-wear`, street_pbr.wgsl) where people stand, flattened discs of every size
+            gum = sw_gum(q, fw, kd, select(act, act * 0.35, plaza), select(clean, 1.0, plaza)); // (`--street-wear`, street_pbr.wgsl) where people stand, flattened discs of every size
         } else if (lvl >= 2u) {
             let g2 = wx_gum(q * 1.37 + vec2<f32>(5.1, 2.3), fw * 1.37, dens * 0.6);
             gum = select(gum, g2, g2.x > gum.x);
@@ -202,7 +248,7 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         // Grime rising from the gutter up the face, and the arris crumbled in places.
         let rise = 1.0 - smoothstep(0.0, CC0_CURB_H * 1.15, kd);
         let nz = mix(0.75, 0.45 + 0.55 * st_noise(world.xz / 0.4 + world.y * 2.0), wx_keep(0.4, fw));
-        (*s).albedo = (*s).albedo * (1.0 - WX_KERB_GRIME * rise * nz);
+        (*s).albedo = (*s).albedo * (1.0 - select(WX_KERB_GRIME, WX_KERB_GRIME * 0.52, SF_PHOTO_TONEMAP) * rise * nz);
         (*s).rough = min(1.0, (*s).rough + 0.05 * rise);
         if (!SF_WALK_RELIEF) {
             wx_chip(s, world, 1.0 - smoothstep(0.0, WX_CHIP_M, abs(CC0_CURB_H - kd)), fw); // (`--walk-relief`: spalls, street_pbr.wgsl `wr_kerb`)

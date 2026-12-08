@@ -2097,11 +2097,13 @@ impl<'a> Walk<'a> {
         let e = &w.street.plan.entries[sc.ei];
         let kind_id = f.kinds[spec.kind].id.as_str();
         let kind: &KindSpec = spec.fit.unwrap_or(&f.kinds[spec.kind]);
-        let band = &sc.band;
         let side = sc.side;
         let station = spec.station;
         if kind.zone != Zone::Building && self.ramp_blocked(sc, station) {
             return Err("in-kerb-ramp");
+        }
+        if kind.zone != Zone::Building && station_in_yield_span(e, side, station, 0.0) {
+            return Err("in-yield-span");
         }
         // (`--tree-keep`) a trunk off driveways and alley mouths.
         if f.tree_keep && matches!(kind_id, "tree" | "palm") && f.in_driveway(w, sc.ei, side, station, kind.radius) {
@@ -2111,9 +2113,23 @@ impl<'a> Walk<'a> {
         if kind.zone != Zone::Building && crate::street_dress::in_garage_cut(w, sc.ei, side, station, kind.radius) {
             return Err("in-garage-cut");
         }
+        // (`--street-tapers`) keep curb/sidewalk items behind the actual tapered kerb line.
+        let half_here = w.street.half_at(sc.ei, station);
+        let band = if (half_here - e.half).abs() > 1e-6 {
+            let inner = half_here + w.street.o.curb_top_width;
+            let outer = sc.band.outer;
+            let usable = outer - inner;
+            if !(usable > 0.25) {
+                return Err("inside-curb");
+            }
+            let clear = usable.min(sc.band.clear);
+            Band { side: sc.band.side, walk: outer - half_here, inner, outer, usable, clear }
+        } else {
+            sc.band
+        };
         let wall_reach = f.js.options.wall_reach;
         let reach_kind = KindSpec { reach: Some(wall_reach), ..kind.clone() };
-        let (lateral, limit) = self.lateral_for(&reach_kind, band);
+        let (lateral, limit) = self.lateral_for(&reach_kind, &band);
         if lateral - kind.depth < band.inner - 0.05 {
             return Err("inside-curb");
         }
@@ -2157,8 +2173,8 @@ impl<'a> Walk<'a> {
                 }
             }
         }
-        let x = st.x + nx * side * placed_lateral;
-        let z = st.z + nz * side * placed_lateral;
+        let mut x = st.x + nx * side * placed_lateral;
+        let mut z = st.z + nz * side * placed_lateral;
         let occ_r = kind.exclusive.unwrap_or(kind.radius);
         if occ && self.occ.hit(x, z, occ_r) {
             return Err("overlap");
@@ -2183,9 +2199,47 @@ impl<'a> Walk<'a> {
         if f.guard_pack && w.street.buildings.contains(x, z) {
             return Err("inside-building");
         }
+        // Verify curb/mid-zone furniture lands on drawn concrete sidewalk (`Layer::Sidewalk`),
+        // not on lower asphalt (`Carriageway`), `CurbTop`, `Ramp`, or sloped `Verge`.
+        // Checked after the cheap 2D guards so rejected candidates never trigger `SurfaceTile` builds.
+        if matches!(kind.zone, Zone::Curb | Zone::Mid)
+            && w.street.paved_layer_at(x, z) != Some(eo_street::Layer::Sidewalk)
+        {
+            let mut nudged = None;
+            for delta in [0.15, 0.30] {
+                let lat = placed_lateral + delta;
+                if lat + kind.depth > band.outer + 0.05 || lat + kind.depth > limit + 1e-6 {
+                    break;
+                }
+                let (nx_p, nz_p) = (st.x + nx * side * lat, st.z + nz * side * lat);
+                if occ && self.occ.hit(nx_p, nz_p, occ_r) {
+                    continue;
+                }
+                if self.on_roadway(kind, nx_p, nz_p, rotation.sin(), rotation.cos()) {
+                    continue;
+                }
+                if f.buildings.distance_within(nx_p, nz_p, clearance) <= clearance {
+                    continue;
+                }
+                if f.guard_pack && w.street.buildings.contains(nx_p, nz_p) {
+                    continue;
+                }
+                if w.street.paved_layer_at(nx_p, nz_p) != Some(eo_street::Layer::Sidewalk) {
+                    continue;
+                }
+                nudged = Some((lat, nx_p, nz_p));
+                break;
+            }
+            let Some((lat, nx_p, nz_p)) = nudged else {
+                return Err("off-sidewalk");
+            };
+            placed_lateral = lat;
+            x = nx_p;
+            z = nz_p;
+        }
         let o = &w.street.o;
         let surface_lateral = placed_lateral.min(band.outer);
-        if !(o.sidewalk_surface_y(0.0, surface_lateral, e.half) >= o.sidewalk_surface_y(0.0, e.half, e.half) - 1e-6) {
+        if !(o.sidewalk_surface_y(0.0, surface_lateral, half_here) >= o.sidewalk_surface_y(0.0, half_here, half_here) - 1e-6) {
             return Err("below-curb");
         }
         let y = w.ground(x, z);
@@ -3224,6 +3278,13 @@ struct ChooseCtx<'c> {
     absent: Option<&'c [observed::Window<'c>]>,
     last_placed: Option<usize>,
     along: &'c dyn Fn(f64) -> Option<u32>,
+}
+
+/// `stationInYieldSpan(segment, side, s, margin)` (same rule as `overhead.rs`).
+fn station_in_yield_span(e: &Entry, side: f64, s: f64, margin: f64) -> bool {
+    let pad = margin.max(0.0);
+    let walk = &e.walk_yield_spans[if side > 0.0 { 0 } else { 1 }];
+    walk.iter().chain(e.yield_spans.iter()).any(|sp| s >= sp[0] - pad && s <= sp[1] + pad)
 }
 
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 {

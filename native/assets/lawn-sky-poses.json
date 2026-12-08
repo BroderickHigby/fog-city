@@ -1,0 +1,96 @@
+[
+  {
+    "name": "dolores_fair",
+    "geo_eye": {
+      "lat": 37.758551,
+      "lon": -122.4276,
+      "height_m": 1.7,
+      "heading": 42.0,
+      "pitch": -2.0
+    },
+    "fov": 60.0,
+    "day_of_year": 265,
+    "time_of_day": 13.0,
+    "weather": "clear",
+    "sky": "fair_cumulus",
+    "what": "Mission Dolores Park SW hillside open lawn looking NE across turf toward downtown and fair-weather cumulus sky"
+  },
+  {
+    "name": "dolores_overcast",
+    "geo_eye": {
+      "lat": 37.758551,
+      "lon": -122.4276,
+      "height_m": 1.7,
+      "heading": 42.0,
+      "pitch": -2.0
+    },
+    "fov": 60.0,
+    "day_of_year": 265,
+    "time_of_day": 13.0,
+    "weather": "overcast",
+    "what": "Mission Dolores Park SW hillside open lawn looking NE under overcast stratus sky"
+  },
+  {
+    "name": "dolores_down",
+    "geo_eye": {
+      "lat": 37.758642,
+      "lon": -122.427521,
+      "height_m": 1.7,
+      "heading": 42.0,
+      "pitch": -38.0
+    },
+    "fov": 60.0,
+    "day_of_year": 265,
+    "time_of_day": 13.0,
+    "weather": "clear",
+    "sky": "fair_cumulus",
+    "what": "Mission Dolores Park looking down at irrigated lawn at ~1-4 m range under fair-weather cumulus"
+  },
+  {
+    "name": "ggp_conservatory_fair",
+    "geo_eye": {
+      "lat": 37.771959,
+      "lon": -122.460429,
+      "height_m": 1.7,
+      "heading": 12.0,
+      "pitch": 2.0
+    },
+    "fov": 60.0,
+    "day_of_year": 265,
+    "time_of_day": 13.0,
+    "weather": "clear",
+    "sky": "fair_cumulus",
+    "what": "Golden Gate Park Conservatory Valley manicured lawn looking NNE toward Conservatory of Flowers and fair-weather cumulus sky"
+  },
+  {
+    "name": "ggp_conservatory_overcast",
+    "geo_eye": {
+      "lat": 37.771959,
+      "lon": -122.460429,
+      "height_m": 1.7,
+      "heading": 12.0,
+      "pitch": 2.0
+    },
+    "fov": 60.0,
+    "day_of_year": 265,
+    "time_of_day": 13.0,
+    "weather": "overcast",
+    "what": "Golden Gate Park Conservatory Valley manicured lawn looking NNE under overcast stratus sky"
+  },
+  {
+    "name": "twin_peaks_hill",
+    "geo_eye": {
+      "lat": 37.7529,
+      "lon": -122.4474,
+      "height_m": 1.7,
+      "heading": 35.0,
+      "pitch": -4.0
+    },
+    "fov": 60.0,
+    "day_of_year": 265,
+    "time_of_day": 13.0,
+    "weather": "clear",
+    "sky": "fair_cumulus",
+    "what": "Twin Peaks unirrigated natural San Francisco hillside grassland looking NE under fair-weather cumulus sky"
+  }
+]

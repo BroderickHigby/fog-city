@@ -212,6 +212,23 @@ pub struct StreetOptions {
     /// retaining walls, and watertight teardrop planter terraces in `eo-streetscape`.
     /// Off by default so existing output is 100% preserved when disabled.
     pub switchback_streets: bool,
+    /// (`--urban-curb-edges`) Paved sidewalk outer edges close onto lower ground
+    /// with a crisp vertical concrete `Layer::CurbFace` retaining edge instead of
+    /// projecting a sloped `Layer::Verge` ramp wedge outward. Uncurbed / no-walk
+    /// embankments keep `Layer::Verge`. Off by default so the `medium` default
+    /// and existing verge-bank tests stay unchanged.
+    pub urban_curb_edges: bool,
+}
+
+/// `--urban-curb-edges` for every street world this process builds (as `set_tapers`).
+static URBAN_CURB_EDGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_urban_curb_edges(on: bool) {
+    URBAN_CURB_EDGES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn urban_curb_edges() -> bool {
+    URBAN_CURB_EDGES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--market-brick` for every street world this process builds (as `set_tapers`).
@@ -582,6 +599,7 @@ impl StreetOptions {
             driveway_cuts: driveway_cuts(),
             real_paving: real_paving(),
             switchback_streets: switchback_streets(),
+            urban_curb_edges: urban_curb_edges(),
         })
     }
 
@@ -623,6 +641,7 @@ impl StreetOptions {
             (self.driveway_cuts, "driveway-cuts-v1"),
             (self.real_paving, "real-paving-v1"),
             (self.switchback_streets, "switchback-streets-v1"),
+            (self.urban_curb_edges, "urban-curb-edges-v1"),
         ] {
             if on {
                 tag.push_str(if tag.is_empty() { "street:" } else { ":" });

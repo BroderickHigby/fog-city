@@ -270,6 +270,9 @@ const LOW_DRIFT_STORM: f64 = 0.6;
 const LOW_DRIFT_WIND: f64 = 0.5;
 /// the share of the JS clear deck's cover kept on a clear day.
 pub const FAIR_WEATHER_COVER: f64 = 0.4;
+/// (`--cloud-fringe`) Legacy fair-cumulus cover calibrated to KSFO's 2.5 oktas (~0.31 sky share)
+/// while keeping cloudless and cirrus days intact via `sky_state_kept`.
+pub const FAIR_FRINGE_COVER: f64 = 0.31;
 const DRIFT_HIGH_MS: f64 = 18.0;
 
 /// A clear day's sky: the clear rung (the weather's overcast under 0.3)
@@ -684,6 +687,20 @@ pub fn decks(w: &WeatherState) -> Decks {
         // one with the most weight
         raw_decks(w, f.clear_sky_state).with_sky(wc, m.dominant(), f.cirrus)
     }
+}
+
+/// (`--cloud-fringe`) Legacy cloud decks with fair-cumulus cover raised toward KSFO's
+/// 2.5 oktas (`FAIR_FRINGE_COVER`, ~0.31 sky share) on fair-cumulus days while preserving
+/// cloudless and cirrus-only days (`sky_state_kept`) and non-clear weather unchanged.
+pub fn decks_with_fringe(w: &WeatherState) -> Decks {
+    let mut d = decks(w);
+    let wc = clear_weight(w.profile.overcast);
+    if wc > 0.0 && d.coverage > 0.0 {
+        let kept = sky_state_kept(w);
+        let target = FAIR_FRINGE_COVER * kept;
+        d.coverage += (target - d.coverage) * wc;
+    }
+    d
 }
 
 /// High-verticality cloud slab bounds (m) for `--volumetric-clouds` per severity
@@ -1418,5 +1435,33 @@ mod tests {
             let r = VOL_WRAP_TILE_M % tile;
             assert!(r.abs() < 1e-9, "tile {tile} does not divide {VOL_WRAP_TILE_M}");
         }
+    }
+
+    #[test]
+    fn decks_with_fringe_raises_fair_cover_and_preserves_clear_odds() {
+        let find_day = |want: SkyState| {
+            (0..200u32)
+                .find(|&g| day_sky(g).0 == want)
+                .expect("a game day with the requested sky state")
+        };
+        let noon_of = |g: u32, kind: Kind| WeatherState {
+            day: g,
+            clock_s: g as f64 * 86400.0 + 12.0 * 3600.0,
+            ..crate::weather::preset(kind)
+        };
+        let fair = noon_of(find_day(SkyState::FairCumulus), Kind::Clear);
+        let base_fair = decks(&fair);
+        let fringe_fair = decks_with_fringe(&fair);
+        assert!(fringe_fair.coverage > base_fair.coverage, "fringe must raise fair cover above legacy {}", base_fair.coverage);
+        assert!((fringe_fair.coverage - FAIR_FRINGE_COVER).abs() < 1e-6, "fringe fair cover {} != {}", fringe_fair.coverage, FAIR_FRINGE_COVER);
+
+        let cloudless = noon_of(find_day(SkyState::Cloudless), Kind::Clear);
+        assert_eq!(decks_with_fringe(&cloudless).coverage, 0.0, "cloudless day must remain cloudless");
+
+        let cirrus = noon_of(find_day(SkyState::Cirrus), Kind::Clear);
+        assert_eq!(decks_with_fringe(&cirrus).coverage, 0.0, "cirrus-only day must keep zero low cumulus");
+
+        let ovc = crate::weather::preset(Kind::Overcast);
+        assert_eq!(decks_with_fringe(&ovc).coverage, decks(&ovc).coverage, "overcast cover must be untouched");
     }
 }

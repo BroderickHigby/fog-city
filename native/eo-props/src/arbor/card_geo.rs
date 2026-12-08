@@ -119,12 +119,11 @@ pub(super) fn leaves(out: &mut FormOut, level: Level, room: usize, crown: &Crown
     }
     let room = room / per_card;
     let pool = spread(&crown.ranked, room.min(crown.ranked.len()));
-    let (n, scale, _) = crown_search(&pool, optics, crown.target, room, cap, level == Level::Near);
+    let (chosen, scale, _) = crown_search(&pool, optics, crown.target, room, cap, level == Level::Near);
     // the cards under the walk's leaf clearance at this level's scale go
     let clearance = crown.clearance;
-    let drawn: Vec<&Card> = pool[..n]
-        .iter()
-        .copied()
+    let drawn: Vec<&Card> = chosen
+        .into_iter()
         .filter(|c| {
             let g = card_geo(c, optics, scale, fold);
             [g.lb, g.rb, g.lt, g.rt, g.b, g.t].iter().all(|p| p[1] >= clearance)
@@ -190,26 +189,31 @@ fn cover_of(cards: &[&Card], optics: &CardOptics, scale: f64) -> f64 {
 }
 
 /// The crown search for one level: of the cards ranked best first, how many to keep and at what
-/// scale to reach `target` (keep at most `max_cards`; scale at most `cap`).
-fn crown_search(ranked: &[&Card], optics: &CardOptics, target: f64, max_cards: usize, cap: f64, thin: bool) -> (usize, f64, f64) {
-    let mut n = ranked.len().min(max_cards).max(1.min(ranked.len()));
+/// scale to reach `target` (keep at most `max_cards`; scale at most `cap`). When thinning a dense
+/// near pool, spreads evenly across the ranked list so inner and lower crown fill stays cohesive.
+fn crown_search<'a>(ranked: &[&'a Card], optics: &CardOptics, target: f64, max_cards: usize, cap: f64, thin: bool) -> (Vec<&'a Card>, f64, f64) {
+    let n0 = ranked.len().min(max_cards).max(1.min(ranked.len()));
+    let mut chosen = if n0 < ranked.len() { spread(ranked, n0) } else { ranked[..n0].to_vec() };
     let mut scale = 1.0;
-    let mut cover = cover_of(&ranked[..n], optics, scale);
-    if thin && cover > target * 1.05 {
-        // too dense: keep fewer (the best ranked), never under 40 %
-        let floor = (n as f64 * 0.4) as usize;
-        let want = ((n as f64 * target / cover).ceil() as usize).max(floor).max(1);
-        n = want.min(n);
-        cover = cover_of(&ranked[..n], optics, scale);
+    let mut cover = cover_of(&chosen, optics, scale);
+    if thin && cover > target * 1.08 && chosen.len() > 1 {
+        // Too dense: keep a representative subset spread across both outer and inner crown
+        // rather than slicing off the inner/lower half, never under 55 %.
+        let floor = (chosen.len() as f64 * 0.55) as usize;
+        let want = ((chosen.len() as f64 * target / cover).ceil() as usize).max(floor).max(1);
+        if want < chosen.len() {
+            chosen = spread(&chosen, want);
+            cover = cover_of(&chosen, optics, scale);
+        }
     }
     let mut pass = 0;
     while pass < 6 && cover < target && scale < cap {
         let step = (target / cover.max(1e-3)).sqrt() * 1.02;
         scale = ((scale * step).min(cap) * 1000.0).round() / 1000.0;
-        cover = cover_of(&ranked[..n], optics, scale);
+        cover = cover_of(&chosen, optics, scale);
         pass += 1;
     }
-    (n, scale, cover)
+    (chosen, scale, cover)
 }
 
 /// The cards drawn at a level, evenly spread through the ranked list (so a level with fewer
