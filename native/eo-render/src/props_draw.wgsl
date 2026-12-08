@@ -1002,6 +1002,12 @@ fn pr_palm(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, uv: ve
     if (fibre_part) {
         (*s).albedo = (*s).albedo * 0.8;
         (*s).rough = 0.9;
+        if (SF_PHOTOREAL) {
+            let wet_f = select(0.0, smoothstep(0.08, 0.45, skyu.wet.x), sky_on(skyu.flags.x, SKY_WET));
+            let day_f = smoothstep(0.04, 0.22, look.sun.y) * (1.0 - wet_f);
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(1.72, 1.50, 1.06), day_f) * mix(1.0, 0.62, wet_f);
+            (*s).ao = mix((*s).ao, max((*s).ao, 0.70), 0.58 * day_f);
+        }
         return 0.0;
     }
     let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -1073,18 +1079,23 @@ fn pr_palm(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, uv: ve
     (*s).albedo = alb;
     (*s).metal = 0.0;
     if (SF_PHOTOREAL) {
-        // Sunlit California Canary Island date palms (card1): warm golden-olive outer canopy
-        // chlorophyll, warm dry straw skirt/rachises, waxy cuticle sheen (Toksvig-filtered below),
-        // and deep rain-soaked coastal olive darkening in drizzle (card5).
+        // Sunlit California Canary Island date palms (card1 Pin 2): warm golden-olive sunlit
+        // canopy plumes in clear daylight (balancing upgraded dense curved-pinna geometry &
+        // base-to-tip vertex tones), exact calibrated night tone (card6), and deep desaturated
+        // rain-soaked coastal olive in drizzle (card5).
         let wet_p = select(0.0, smoothstep(0.08, 0.45, skyu.wet.x), sky_on(skyu.flags.x, SKY_WET));
-        let outer_p = smoothstep(0.85, 3.6, rh) * smoothstep(-1.6, 1.3, rel.y);
+        let day_p = smoothstep(0.04, 0.22, look.sun.y) * (1.0 - wet_p);
+        let outer_p = smoothstep(0.55, 3.1, rh) * smoothstep(-2.4, 0.9, rel.y);
         if (leaflet) {
-            let sun_palm = mix(vec3<f32>(1.72, 1.54, 0.84), vec3<f32>(2.42, 2.00, 0.78), outer_p);
-            (*s).albedo = (*s).albedo * sun_palm * mix(1.0, 0.48, wet_p);
-            (*s).rough = mix(0.46, 0.36, outer_p) + 0.07 * lw;
-            (*s).ao = mix((*s).ao, max((*s).ao, mix(0.58, 0.94, outer_p)), 0.62);
+            let night_palm = mix(vec3<f32>(1.72, 1.54, 0.84), vec3<f32>(2.42, 2.00, 0.78), outer_p);
+            let day_palm = mix(vec3<f32>(2.48, 2.18, 0.94), vec3<f32>(3.68, 3.08, 1.02), outer_p);
+            let wet_tint = mix(vec3<f32>(1.0), vec3<f32>(0.36, 0.34, 0.34), wet_p);
+            (*s).albedo = (*s).albedo * mix(night_palm, day_palm, day_p) * wet_tint;
+            (*s).rough = mix(mix(0.46, 0.36, outer_p) + 0.07 * lw, 0.54, wet_p);
+            (*s).ao = mix((*s).ao, max((*s).ao, mix(0.62, 0.96, outer_p)), mix(0.62, 0.82, day_p));
         } else {
-            (*s).albedo = (*s).albedo * vec3<f32>(1.65, 1.46, 0.96) * mix(1.0, 0.56, wet_p);
+            let rach_tint = mix(vec3<f32>(1.65, 1.46, 0.96), vec3<f32>(2.38, 2.02, 1.06), day_p);
+            (*s).albedo = (*s).albedo * rach_tint * mix(1.0, 0.48, wet_p);
         }
     }
     // the leaflets' normals: toward the crown's outward normal, each turned its own way
@@ -2672,7 +2683,8 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         );
         if (is_palm_pr) {
             // Warm sunlit golden-olive backlit chlorophyll translucency through Market St palm fronds (card1)
-            tr_boost = tr_boost * mix(vec3<f32>(1.0), vec3<f32>(2.15, 1.72, 0.58), dry_w);
+            let palm_sun_k = smoothstep(0.06, 0.22, look.sun.y) * dry_w;
+            tr_boost = tr_boost * mix(vec3<f32>(1.0), vec3<f32>(2.85, 2.32, 0.68), palm_sun_k);
         }
         // Subtle grazing sunlit botanical velvet rim (chlorophyll-gold, never chalky white; 0 in shade/night).
         let leaf_fres = pow(1.0 - clamp(dot(s.n, v), 0.0, 1.0), 3.4);
@@ -2688,10 +2700,10 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
             // strictly 0 at night card6 and suppressed in wet overcast card5).
             let palm_day_k = smoothstep(0.08, 0.25, look.sun.y) * dry_w * dry_w;
             if (palm_day_k > 0.01) {
-                let sky_canyon = look.hemi_sky.xyz * vec3<f32>(1.24, 1.08, 0.72) + look.ambient.xyz * vec3<f32>(1.38, 1.16, 0.70);
-                let palm_t_ind = s.albedo * vec3<f32>(1.45, 1.24, 0.34);
-                let palm_crown_open = smoothstep(0.28, 0.88, s.ao) * smoothstep(-1.8, 1.2, in.local.y - 7.4);
-                leaf_tr_col = leaf_tr_col + sky_canyon * palm_t_ind * ((0.55 + 0.95 * palm_crown_open) * palm_day_k / LK_PI) * leaf_g;
+                let sky_canyon = look.hemi_sky.xyz * vec3<f32>(1.28, 1.12, 0.74) + look.ambient.xyz * vec3<f32>(1.42, 1.20, 0.72);
+                let palm_t_ind = s.albedo * vec3<f32>(1.68, 1.42, 0.42);
+                let palm_crown_open = smoothstep(0.24, 0.86, s.ao) * smoothstep(-2.4, 0.9, in.local.y - 7.4);
+                leaf_tr_col = leaf_tr_col + sky_canyon * palm_t_ind * ((0.95 + 1.45 * palm_crown_open) * palm_day_k / LK_PI) * leaf_g;
             }
         }
         m.emissive = vec4<f32>(m.emissive.rgb + leaf_tr_col, m.emissive.w);

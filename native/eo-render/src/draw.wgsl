@@ -3803,11 +3803,13 @@ fn shade(in: VOut) -> vec4<f32> {
                     rm_emit += vec3<f32>(0.96, 0.78, 0.54) * (0.068 * gr_r * r_var * night_r / max(look.key.w, 0.22));
                 }
             }
+            let is_corridor_palm_leaf = (m.flags & F_VERTEX_COLOUR) != 0u && m.params.y < 0.01 && abs(m.params.x - 0.55) < 0.015 && s.albedo.g > s.albedo.b * 1.32 && s.albedo.g > s.albedo.r * 0.92;
+            let is_corridor_palm_trunk = (m.flags & F_VERTEX_COLOUR) != 0u && m.params.y < 0.01 && abs(m.params.x - 0.90) < 0.015 && abs(n.y) < 0.55 && s.albedo.r > s.albedo.b * 1.12 && s.albedo.r < 0.30;
             // 1b. Wet coastal masonry plinth & arcade stone rain-splash darkening (card5 Pins 7 & 8):
             // Ferry Building buries a 1.2 m foundation skirt below grade (`ferry_building.rs`), so measure
             // height above true street-level ground (`amb_plane`) to ground the damp weathered charcoal
             // plinth (`0..0.98 m`), drip-cap shadow, base seam, and rain-soaked Colusa sandstone arches.
-            if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && (m.flags & F_GLASS) == 0u && s.metal < 0.25 && abs(n.y) < 0.65) {
+            if (!is_corridor_palm_leaf && !is_corridor_palm_trunk && sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && (m.flags & F_GLASS) == 0u && s.metal < 0.25 && abs(n.y) < 0.65) {
                 let w_lm = smoothstep(0.08, 0.45, skyu.wet.x);
                 let gnd_lm = select(objects[in.object].min.y + 1.2, amb_plane(in.world.xz).z, amb_on());
                 let h_lm = max(in.world.y - gnd_lm, 0.0);
@@ -3837,48 +3839,45 @@ fn shade(in: VOut) -> vec4<f32> {
                 }
             }
             // 2. Embarcadero corridor Canary Island date palms (`palms:leaves` & `palms:trunks`):
-            // warm sunlit golden-olive chlorophyll in sun, deep dark coastal wet olive in drizzle (card5),
-            // backlit chlorophyll translucency, and fibrous diamond bark relief.
-            if ((m.flags & F_VERTEX_COLOUR) != 0u && m.params.y < 0.01) {
-                let is_corridor_palm_leaf = abs(m.params.x - 0.55) < 0.015 && s.albedo.g > s.albedo.b * 1.32 && s.albedo.g > s.albedo.r * 0.92;
-                let is_corridor_palm_trunk = abs(m.params.x - 0.90) < 0.015 && abs(n.y) < 0.55 && s.albedo.r > s.albedo.b * 1.12 && s.albedo.r < 0.30;
-                if (is_corridor_palm_leaf) {
-                    let f_var = st_noise(in.world.xz * 2.8 + vec2<f32>(in.world.y * 1.9, 3.7));
-                    let tip_var = st_noise(in.world.xz * 9.5 + vec2<f32>(in.world.y * 6.5, 8.1));
-                    let wet_p = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
-                    let wet_pr = smoothstep(0.08, 0.45, wet_p);
-                    // Sunlit golden-olive in dry daylight; deep dark rain-soaked coastal olive in drizzle (card5 Pin 9)
-                    let palm_tint = mix(vec3<f32>(1.48, 1.44, 0.94), vec3<f32>(0.56, 0.65, 0.44), wet_pr);
-                    s.albedo = s.albedo * palm_tint * (0.84 + 0.32 * f_var) * (0.92 + 0.16 * tip_var);
-                    if (wet_p > 0.02) {
-                        let wr_p = mix(0.51, 0.26, wet_pr);
-                        s.rough = sqrt(clamp(wr_p * wr_p + min(0.14, 0.12 * smoothstep(0.01, 0.10, lm_fw)), 0.0009, 1.0));
-                    } else {
-                        let dr_p = mix(0.51, 0.58, 1.0 - tip_var);
-                        s.rough = sqrt(clamp(dr_p * dr_p + min(0.14, 0.10 * smoothstep(0.012, 0.11, lm_fw)), 0.0009, 1.0));
-                    }
-                    // Backlit & wrap chlorophyll subsurface translucency through pinnate palm leaflets
-                    let l_sun = look.key_dir.xyz;
-                    if (look.sun.y > -0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
-                        let sh_n_p = select(-s.n, s.n, s.n.y > 0.0);
-                        let sh_back = lk_shadow(in.world, sh_n_p) * sky_cloud_transmittance(in.world);
-                        let back_h = normalize(-l_sun + s.n * 0.42);
-                        let sss_lobe = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.2);
-                        let sss_diff = max((dot(-s.n, l_sun) + 0.28) / 1.28, 0.0);
-                        let sss_wrap = max((dot(s.n, l_sun) + 0.22) / 1.22, 0.0) * 0.24;
-                        let palm_t = s.albedo * vec3<f32>(1.32, 1.30, 0.32);
-                        rm_emit += look.key.xyz * palm_t * ((sss_diff * 0.52 + sss_lobe * 0.90 + sss_wrap) * sh_back / LK_PI);
-                    }
-                } else if (is_corridor_palm_trunk) {
-                    let b_keep = 1.0 - smoothstep(0.015, 0.14, lm_fw);
-                    let fib = st_noise(vec2<f32>(in.world.x * 16.0 + in.world.z * 16.0, in.world.y * 8.5));
-                    let scar = st_noise(vec2<f32>(in.world.x * 6.5 - in.world.z * 6.5, in.world.y * 3.8));
-                    let wet_b = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
-                    let wet_br = smoothstep(0.08, 0.45, wet_b);
-                    s.albedo = s.albedo * vec3<f32>(1.14, 1.10, 1.04) * mix(1.0, 0.78 + 0.42 * (0.6 * fib + 0.4 * scar), b_keep) * mix(1.0, 0.64, wet_br);
-                    s.ao = s.ao * mix(1.0, 0.72 + 0.28 * scar, b_keep);
-                    s.rough = mix(0.92, 0.64, wet_br);
+            // warm sunlit golden-olive chlorophyll in dry sun, deep desaturated rain-soaked coastal
+            // olive with dark inner-crown depth & waxy satin cuticle in drizzle (card5 Pin 9).
+            if (is_corridor_palm_leaf) {
+                let f_var = st_noise(in.world.xz * 2.8 + vec2<f32>(in.world.y * 1.9, 3.7));
+                let tip_var = st_noise(in.world.xz * 9.5 + vec2<f32>(in.world.y * 6.5, 8.1));
+                let wet_p = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+                let wet_pr = smoothstep(0.08, 0.45, wet_p);
+                let palm_tint = mix(vec3<f32>(1.48, 1.44, 0.94), vec3<f32>(0.34, 0.31, 0.28), wet_pr);
+                s.albedo = s.albedo * palm_tint * (0.84 + 0.32 * f_var) * (0.92 + 0.16 * tip_var);
+                s.ao = s.ao * mix(1.0, mix(0.36, 0.90, smoothstep(-0.35, 0.72, n.y)) * (0.64 + 0.36 * f_var), wet_pr);
+                if (wet_p > 0.02) {
+                    let wr_p = mix(0.54, 0.52, wet_pr);
+                    s.rough = sqrt(clamp(wr_p * wr_p + min(0.14, 0.12 * smoothstep(0.01, 0.10, lm_fw)), 0.0009, 1.0));
+                } else {
+                    let dr_p = mix(0.51, 0.58, 1.0 - tip_var);
+                    s.rough = sqrt(clamp(dr_p * dr_p + min(0.14, 0.10 * smoothstep(0.012, 0.11, lm_fw)), 0.0009, 1.0));
                 }
+                // Backlit & wrap chlorophyll subsurface translucency in clear sun (suppressed in wet overcast drizzle)
+                let sss_dry = 1.0 - wet_pr;
+                let l_sun = look.key_dir.xyz;
+                if (sss_dry > 0.01 && look.sun.y > -0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
+                    let sh_n_p = select(-s.n, s.n, s.n.y > 0.0);
+                    let sh_back = lk_shadow(in.world, sh_n_p) * sky_cloud_transmittance(in.world);
+                    let back_h = normalize(-l_sun + s.n * 0.42);
+                    let sss_lobe = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.2);
+                    let sss_diff = max((dot(-s.n, l_sun) + 0.28) / 1.28, 0.0);
+                    let sss_wrap = max((dot(s.n, l_sun) + 0.22) / 1.22, 0.0) * 0.24;
+                    let palm_t = s.albedo * vec3<f32>(1.32, 1.30, 0.32);
+                    rm_emit += look.key.xyz * palm_t * ((sss_diff * 0.52 + sss_lobe * 0.90 + sss_wrap) * sh_back * sss_dry / LK_PI);
+                }
+            } else if (is_corridor_palm_trunk) {
+                let b_keep = 1.0 - smoothstep(0.015, 0.14, lm_fw);
+                let fib = st_noise(vec2<f32>(in.world.x * 16.0 + in.world.z * 16.0, in.world.y * 8.5));
+                let scar = st_noise(vec2<f32>(in.world.x * 6.5 - in.world.z * 6.5, in.world.y * 3.8));
+                let wet_b = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+                let wet_br = smoothstep(0.08, 0.45, wet_b);
+                s.albedo = s.albedo * vec3<f32>(1.14, 1.10, 1.04) * mix(1.0, 0.78 + 0.42 * (0.6 * fib + 0.4 * scar), b_keep) * mix(1.0, 0.48, wet_br);
+                s.ao = s.ao * mix(1.0, 0.72 + 0.28 * scar, b_keep) * mix(1.0, 0.74, wet_br);
+                s.rough = mix(0.92, 0.68, wet_br);
             }
             // 3. Landmark tower ground-floor lobby colonnade glazing (`skyline.rs::emit_ground_arcade`,
             // `card3`): convert cool-blue 21% flat mirror (`lm_lobby_glass`) into warm dark smoked-bronze

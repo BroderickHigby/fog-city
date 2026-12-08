@@ -5346,21 +5346,24 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
     let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
     let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    let day_turf = select(1.0, smoothstep(-0.02, 0.12, look.sun.y), SF_PHOTOREAL);
     var moist_k = 0.0;
     var wall_lift = 1.0;
     if (amb_on()) {
         let sky_v = amb_vis(amb_sample(world, n), n);
         // Only apply canopy moisture darkening on sunlit/dappled ground; in deep wall shadow,
-        // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce.
+        // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce
+        // (strictly gated to daylight under `SF_PHOTOREAL` so night grass verges stay grounded).
         moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
         let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
-        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x;
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x * day_turf;
     }
     let canopy_tint = mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.90, 0.80), moist_k * 0.55);
     let shade_tint = mix(vec3<f32>(1.0), vec3<f32>(0.84, 1.05, 1.14), (1.0 - share) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
-    (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
-    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
+    let canopy_eff = select(canopy, mix(0.62, canopy, day_turf), SF_PHOTOREAL);
+    (*s).albedo = mix((*s).albedo, alb * canopy_eff * spectral, w.y);
+    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x * day_turf);
 // sf:end
 // sf:TURF&TURF_SWARD+
     // (`--turf-sward`) on a mapped lawn (the pre-aerial tone's weight, `nt_lawn_keep`) the
@@ -5374,22 +5377,24 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
     let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
     let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    let day_turf = select(1.0, smoothstep(-0.02, 0.12, look.sun.y), SF_PHOTOREAL);
     var moist_k = 0.0;
     var wall_lift = 1.0;
     if (amb_on()) {
         let sky_v = amb_vis(amb_sample(world, n), n);
         moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
         let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
-        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x * (1.0 - ts_w);
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x * (1.0 - ts_w) * day_turf;
     }
     let canopy_tint = mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.90, 0.80), moist_k * 0.55);
     let shade_tint = mix(vec3<f32>(1.0), vec3<f32>(0.84, 1.05, 1.14), (1.0 - share) * w.x);
     let spectral_old = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     let ts_tint = ts_canopy_tint(alb, n, v, l, share, ts_patch);
     let spectral = mix(spectral_old, ts_tint * canopy_tint * wall_lift, ts_w);
-    let canopy_ts = mix(canopy, min(canopy, mix(1.46, 1.12, fwd)), ts_w);
+    let canopy_eff = select(canopy, mix(0.62, canopy, day_turf), SF_PHOTOREAL);
+    let canopy_ts = mix(canopy_eff, min(canopy_eff, mix(1.46, 1.12, fwd)), ts_w);
     (*s).albedo = mix((*s).albedo, alb * canopy_ts * spectral, w.y);
-    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x * (1.0 - ts_w));
+    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x * (1.0 - ts_w) * day_turf);
 // sf:end
 // sf:TURF+
 }

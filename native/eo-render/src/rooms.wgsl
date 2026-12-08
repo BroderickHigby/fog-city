@@ -1338,9 +1338,11 @@ fn rm_hybrid_room(
             W, H, depth, blind_drop, blind_venetian, curt_lr, has_sash, tv_in,
         );
 // sf:HYBRID_ROOMS&!WINDOW_GLASS+
-        let s_night = shell_c.rgb * (0.08 + shell_n.a * 1.65) + vec3<f32>(shell_c.a * fix_gain);
+        let fix_c = select(shell_c.a * fix_gain, min(shell_c.a * fix_gain, 0.65), SF_PHOTOREAL && shop > 0.5 && !lobby);
+        let s_night = shell_c.rgb * (0.08 + shell_n.a * 1.65) + vec3<f32>(fix_c);
 // sf:HYBRID_ROOMS&WINDOW_GLASS+
-        var s_night = shell_c.rgb * (0.08 + shell_n.a * 1.65) + vec3<f32>(shell_c.a * fix_gain);
+        let fix_c = select(shell_c.a * fix_gain, min(shell_c.a * fix_gain, 0.65), SF_PHOTOREAL && shop > 0.5 && !lobby);
+        var s_night = shell_c.rgb * (0.08 + shell_n.a * 1.65) + vec3<f32>(fix_c);
         if (wg_has_lamp) {
             let to_l = wg_lamp - vec3<f32>(px, py, pz);
             let d2 = dot(to_l, to_l);
@@ -1378,9 +1380,9 @@ fn rm_hybrid_room(
             // Scale real SHOP_KIND window radiance down to calibrated interior surface luminance
             // (matching `rm_shop_pane`'s `SR_GAIN * RD_SHOP_SURFACE` scale instead of full window radiance).
             let shop_surf = select(1.0, RD_SHOP_SURFACE, SF_ROOM_DEPTH && (skyu.flags.x & SKY_ROOM_DEPTH) != 0u);
-            light_rad = shop_rad * (SR_GAIN * shop_surf * select(0.85, 1.18, SF_PHOTOREAL));
+            light_rad = shop_rad * (SR_GAIN * shop_surf * select(0.85, 1.06, SF_PHOTOREAL));
             if (SF_PHOTOREAL) {
-                light_rad = light_rad * vec3<f32>(1.07, 0.97, 0.84);
+                light_rad = light_rad * vec3<f32>(1.07, 0.96, 0.82);
             }
             lit = 1.0;
         } else {
@@ -1511,7 +1513,7 @@ fn rm_hybrid_room(
         if (SF_PHOTOREAL) {
             // Richer warm storefront shelf midtones with smoother highlight shoulder so bright
             // back walls never clip flat pure white while interior clutter glows (card6 Pin 2).
-            shop_cap = 0.84 * max(lk_practical_gain(), 1.0);
+            shop_cap = 0.56 * max(lk_practical_gain(), 1.0);
             let over_p = h_peak / shop_cap;
             radiance = radiance * pow(1.0 + over_p * over_p, -0.5);
         } else {
@@ -2693,9 +2695,9 @@ fn rm_shop_pane(f: SrFront, pos: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, distan
             // Preserve calibrated `shop_rooms.wgsl` shelf/aisle contrast with subtle shadow-corner fill
             // and a soft highlight shoulder so bright displays and cooler walls never clip flat white.
             let fill = min(room.day * tr_open, vec3<f32>(select(0.028, 0.056, SF_PHOTOREAL))) * (1.0 - fresnel) * dusk * (1.0 - far);
-            let s_col = o.night * select(0.78, 1.12, SF_PHOTOREAL) * select(vec3<f32>(1.0), vec3<f32>(1.06, 0.97, 0.85), SF_PHOTOREAL) + fill;
+            let s_col = o.night * select(0.78, 1.04, SF_PHOTOREAL) * select(vec3<f32>(1.0), vec3<f32>(1.06, 0.96, 0.82), SF_PHOTOREAL) + fill;
             let s_peak = max(max(max(s_col.x, s_col.y), s_col.z), 1e-4);
-            let s_cap = select(0.95, 0.86, SF_PHOTOREAL) * max(lk_practical_gain(), 1.0);
+            let s_cap = select(0.95, 0.56, SF_PHOTOREAL) * max(lk_practical_gain(), 1.0);
             let s_over = s_peak / s_cap;
             o.night = s_col * select(pow(1.0 + s_over * s_over * s_over, -1.0 / 3.0), pow(1.0 + s_over * s_over, -0.5), SF_PHOTOREAL);
         }

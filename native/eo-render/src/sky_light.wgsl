@@ -724,8 +724,8 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             // hotspot on adjacent flat matte grass/soil verges (card6 Pin 1) while preserving warm
             // satin sheen on worn brick (`rough < 0.55`) and upward amber kiss on fascia/palms (Pins 2, 3, 6).
             let transom = 1.0 - 0.30 * smoothstep(0.28, 0.78, max(-l.y, 0.0));
-            let matte_verge = smoothstep(0.65, 0.90, n.y) * smoothstep(0.58, 0.86, rough);
-            let verge_clamp = (1.0 - 0.54 * smoothstep(0.20, 0.65, max(l.y, 0.0)) * smoothstep(0.65, 0.90, n.y)) * (1.0 - 0.44 * matte_verge);
+            let matte_verge = smoothstep(0.50, 0.80, n.y) * smoothstep(0.58, 0.86, rough);
+            let verge_clamp = (1.0 - 0.58 * smoothstep(0.18, 0.62, max(l.y, 0.0)) * smoothstep(0.50, 0.80, n.y)) * (1.0 - 0.54 * matte_verge);
             shape = smoothstep(-0.22, 0.62, ca) * transom * verge_clamp * 0.66;
             d2_eff = d2 + 5.20 * area + 12.20;
 // sf:end
@@ -879,7 +879,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 // tram rails, cars) and taper steep nadir streetlamp pool boost on flat matte grass/dirt
                 // verges (`rough >= 0.86`) so card6 Pin 1 softens cleanly while Pins 3 & 5 keep warm sheen.
                 let satin_k = 1.0 - smoothstep(0.42, 0.78, rough);
-                let matte_gnd = smoothstep(0.72, 0.92, n.y) * smoothstep(0.62, 0.88, rough);
+                let matte_gnd = smoothstep(0.50, 0.80, n.y) * smoothstep(0.62, 0.88, rough);
                 if (is_shop) {
                     // Shift cool fluorescent storefront spill toward deep ~2450K warm tungsten amber.
                     let l_in = max(lk_luma(ph_col), 1e-4);
@@ -893,8 +893,8 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                     let warm_l = ph_col * vec3<f32>(1.30, 0.84, 0.36);
                     let w_norm = warm_l * (l_in / max(lk_luma(warm_l), 1e-4));
                     ph_col = mix(ph_col, w_norm, 0.78 * ph_night);
-                    let nadir_verge = smoothstep(0.38, 0.82, l.y) * matte_gnd;
-                    ph_e = ph_e * mix(1.0, mix(1.78, 0.56, nadir_verge), ph_night);
+                    let nadir_verge = smoothstep(0.32, 0.76, l.y) * matte_gnd;
+                    ph_e = ph_e * mix(1.0, mix(1.78, 0.42, nadir_verge), ph_night);
                     ph_spec = ph_spec * mix(1.0, mix(1.0, 2.15, satin_k), ph_night);
                 } else if (li.kind == 5u) {
                     let l_in = max(lk_luma(ph_col), 1e-4);
@@ -902,7 +902,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                     ph_col = mix(ph_col, warm_b * (l_in / max(lk_luma(warm_b), 1e-4)), 0.70 * ph_night);
                 }
                 if (matte_gnd > 0.01) {
-                    ph_spec = mix(ph_spec, min(ph_spec, vec3<f32>(0.22)), matte_gnd * ph_night);
+                    ph_spec = mix(ph_spec, min(ph_spec, vec3<f32>(0.12)), matte_gnd * ph_night);
                 }
             }
             out = out + ph_col * ph_e * (diffuse / LK_PI + ph_spec);
@@ -1964,6 +1964,14 @@ fn sky_w2_generic(s: ptr<function, Surface>, ng: vec3<f32>, world: vec3<f32>, al
     }
     let up = smoothstep(0.55, 0.9, ng.y);
     if (up > 0.0) {
+        if (SF_PHOTOREAL && (*s).metal < 0.05 && (*s).albedo.g > max((*s).albedo.r, (*s).albedo.b) * 1.18) {
+            // Keep rain-wetted upward-facing foliage & turf (e.g. Embarcadero palms, card5 Pin 9)
+            // waxy-satin instead of pouring a 0.16-roughness standing sky-mirror puddle across leaves.
+            let fw_wet = w * up;
+            (*s).rough = max(mix((*s).rough, min((*s).rough, 0.56), fw_wet), 0.50);
+            sky_w2_water = fw_wet * 0.12;
+            return;
+        }
         if (sky_on(skyu.flags.x, SKY_DAMP)) {
             w = w * sky_damp_left(world.xz, -1.0);
         }
