@@ -1,0 +1,146 @@
+{
+ "version": "arbor-leaves-v1",
+ "generator": "scripts/vegetation/leaf-gen.py",
+ "generatorSha256": "b9bdf881b7485a5a517cba131bdad0808f1304aec8c877e468bed1bf93dc8472",
+ "generatorVersion": "leaf-gen-v3",
+ "seed": 1729,
+ "packer": "scripts/vegetation/leaf-atlas.py",
+ "packerSha256": "b8ebd73682a3902be4149665d89ad9c51b7688b689e16875d5a05457c649e9ae",
+ "args": {
+  "species": "london-plane",
+  "variants": 4,
+  "tile": 512,
+  "genSize": 1024,
+  "cupInGeometry": false
+ },
+ "python": "3.11.11",
+ "numpy": "1.26.4",
+ "licence": "CC0-1.0 (procedural; made by the generator above from botanical descriptors, no outside image or model)",
+ "species": {
+  "key": "london-plane",
+  "latin": "Platanus x hispanica",
+  "lengthMm": 200
+ },
+ "layout": {
+  "tile": 512,
+  "cols": 2,
+  "rows": 2,
+  "uv": "x across the blade, y from the tip (row 0) toward the stalk; tiles in rows of two, variant 0 top left"
+ },
+ "channels": {
+  "albedo": "sRGB upper face, alpha = coverage (test at 0.5)",
+  "albedo-lower": "sRGB lower face, the same alpha",
+  "normal": "linear, OpenGL tangent frame (x across, y toward the tip)",
+  "trans": "sRGB diffuse transmission",
+  "rough": "linear: R upper-face roughness, G lower-face roughness, B 0"
+ },
+ "variants": [
+  {
+   "variant": 0,
+   "class": "old",
+   "tile": [
+    0,
+    0
+   ],
+   "mmPerTexelAtGenSize": 0.30529,
+   "tileMetres": 0.31262,
+   "stalkFoot": [
+    0.53174,
+    0.89258
+   ],
+   "bladeBase": [
+    0.5166,
+    0.6709
+   ],
+   "bladeWidth": 0.90234,
+   "lowerSharesUpper": false
+  },
+  {
+   "variant": 1,
+   "class": "sun",
+   "tile": [
+    1,
+    0
+   ],
+   "mmPerTexelAtGenSize": 0.26138,
+   "tileMetres": 0.26766,
+   "stalkFoot": [
+    0.46045,
+    0.91895
+   ],
+   "bladeBase": [
+    0.47217,
+    0.69043
+   ],
+   "bladeWidth": 0.91406,
+   "lowerSharesUpper": false
+  },
+  {
+   "variant": 2,
+   "class": "shade",
+   "tile": [
+    0,
+    1
+   ],
+   "mmPerTexelAtGenSize": 0.28288,
+   "tileMetres": 0.28967,
+   "stalkFoot": [
+    0.38184,
+    0.95312
+   ],
+   "bladeBase": [
+    0.43555,
+    0.74316
+   ],
+   "bladeWidth": 0.93164,
+   "lowerSharesUpper": false
+  },
+  {
+   "variant": 3,
+   "class": "young",
+   "tile": [
+    1,
+    1
+   ],
+   "mmPerTexelAtGenSize": 0.24066,
+   "tileMetres": 0.24644,
+   "stalkFoot": [
+    0.56445,
+    0.9502
+   ],
+   "bladeBase": [
+    0.52832,
+    0.63281
+   ],
+   "bladeWidth": 0.89746,
+   "lowerSharesUpper": false
+  }
+ ],
+ "files": [
+  {
+   "path": "public/assets/vegetation/arbor/leaves/london-plane-leaves-albedo.png",
+   "sha256": "f2b312cc2ccd56e71022b9a8c5dab4dbdb993fb56349ebe177c02138bf4e1ec8",
+   "bytes": 363133
+  },
+  {
+   "path": "public/assets/vegetation/arbor/leaves/london-plane-leaves-albedo-lower.png",
+   "sha256": "9494c181cef2981fb69dd1d1ed8f2f69cca0acec8be061623604dd298a5fd62d",
+   "bytes": 358048
+  },
+  {
+   "path": "public/assets/vegetation/arbor/leaves/london-plane-leaves-normal.png",
+   "sha256": "194c7a66e4dfbc35af037f2fe3917455bb444ef5ef8d2de924ab83d1ac3be9b6",
+   "bytes": 279743
+  },
+  {
+   "path": "public/assets/vegetation/arbor/leaves/london-plane-leaves-trans.png",
+   "sha256": "f2a1f5a4e19b754ef1de0914a7a9608b930566b29818072fd436f6b1b654f427",
+   "bytes": 373882
+  },
+  {
+   "path": "public/assets/vegetation/arbor/leaves/london-plane-leaves-rough.png",
+   "sha256": "88619510a2eaba41c8064a4d85bf68dc8b23dfccc8c56c8e44a620079b8e2608",
+   "bytes": 223407
+  }
+ ]
+}
