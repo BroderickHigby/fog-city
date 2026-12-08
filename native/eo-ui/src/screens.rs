@@ -54,6 +54,12 @@ pub(crate) struct Ctx<'a> {
     /// The pause map teleports (`Ui::map_teleport`): its pin, and the host's note on it.
     pub map_teleport: bool,
     pub map_pin: Option<[f32; 2]>,
+    /// The places the map pins (`crate::pins`; empty: the map as before), the one
+    /// the map pin marks, and where this frame put them (px), for the clicks.
+    /// The map's places (`MapPois::places`), pinned on the pause map (`crate::pins`).
+    pub map_places: &'a [crate::pins::PlaceMark],
+    pub map_place: Option<usize>,
+    pub map_pin_layout: &'a mut Vec<crate::pins::Placed>,
     pub map_note: Option<&'a str>,
     pub animating: bool,
     pub pause_pane: Rect,
@@ -1793,20 +1799,43 @@ fn draw_pause_top_nav(p: &mut Painter, c: &mut Ctx) {
 
 /// The pin's card (`Ui::map_teleport`): the street there and "Teleport here"
 /// (`Action::MapTeleport`), and the host's note when the last teleport could
-/// not land. Above the pin, or below it near the top; inside the window.
-fn map_pin_card(p: &mut Painter, c: &mut Ctx, world: [f32; 2], at: [f32; 2]) {
+/// not land. Above the pin, or below it near the top; inside the window. On a
+/// pinned place (`crate::pins`), its kind and its name in place of the street.
+/// Measured ([`pin_card`]) before the place pins are laid out, which keep
+/// clear of it, and drawn ([`map_pin_card`]) over the map.
+struct PinCard<'a> {
+    r: Rect,
+    eyebrow: &'a str,
+    street: &'a str,
+    note: Option<&'a str>,
+    eb_st: TextStyle,
+    str_st: TextStyle,
+    btn_st: TextStyle,
+    note_st: TextStyle,
+    act_sz: f32,
+    btn_w: f32,
+    btn_h: f32,
+}
+
+/// The card's text, styles and box for the pin at `world`, drawn at `at` px.
+fn pin_card<'a>(p: &mut Painter, c: &Ctx<'a>, world: [f32; 2], at: [f32; 2]) -> PinCard<'a> {
     let streets = c.map.as_ref().map(|m| m.streets);
-    let street = streets.and_then(|s| s.nearest(world[0], world[1], 120.0)).map_or("No street nearby", |(n, _)| n);
+    let place = c.map_place.and_then(|i| c.map_places.get(i));
+    let street = match place {
+        Some(pl) => pl.name.as_str(),
+        None => streets.and_then(|s| s.nearest(world[0], world[1], 120.0)).map_or("No street nearby", |(n, _)| n),
+    };
+    let eyebrow = place.map_or("Marked", |pl| pl.kind.label());
     let note = c.map_note;
     let eb_st = st(Stack::Pause, 500, 11.0).tracking(0.10).upper();
     let str_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(13.0), theme::vw(0.90), theme::px(16.0))));
     let act_sz = c.len(Len::Clamp(theme::px(13.0), theme::vw(0.88), theme::px(16.0)));
     let btn_st = st(Stack::PauseCondensed, 700, act_sz).tracking(0.08).upper();
     let note_st = st(Stack::Pause, 400, 12.0);
-    let pad = 16.0;
+    let pad = PIN_CARD_PAD;
     let btn_h = c.len(Len::Clamp(theme::px(32.0), theme::vh(3.6), theme::px(40.0)));
     let btn_w = p.text_width("Teleport here", btn_st) + 40.0;
-    let mut inner_w = p.text_width(street, str_st).max(btn_w).max(p.text_width("Marked", eb_st));
+    let mut inner_w = p.text_width(street, str_st).max(btn_w).max(p.text_width(eyebrow, eb_st));
     if let Some(n) = note {
         inner_w = inner_w.max(p.text_width(n, note_st));
     }
@@ -1820,11 +1849,20 @@ fn map_pin_card(p: &mut Painter, c: &mut Ctx, world: [f32; 2], at: [f32; 2]) {
     let y = y.min(h - edge - card_h).max(0.0);
     let x = (at[0] - card_w * 0.5).min(w - edge - card_w).max(edge);
     let r = Rect::new(x, y, card_w, card_h);
+    PinCard { r, eyebrow, street, note, eb_st, str_st, btn_st, note_st, act_sz, btn_w, btn_h }
+}
+
+/// The pin card's inner margin, px.
+const PIN_CARD_PAD: f32 = 16.0;
+
+fn map_pin_card(p: &mut Painter, c: &mut Ctx, card: &PinCard) {
+    let PinCard { r, eyebrow, street, note, eb_st, str_st, btn_st, note_st, act_sz, btn_w, btn_h } = *card;
+    let pad = PIN_CARD_PAD;
     p.shadow(r, 12.0, 8.0, 20.0, rgba(2, 5, 10, 0.50));
     p.glass(r, 12.0, rgba(24, 32, 44, 0.70), 0.16, 0.14);
     let mut cy = r.y + pad;
     let b0 = p.text.baseline(eb_st, cy, 1.1);
-    p.text(r.x + pad, b0, "Marked", eb_st, rgba(168, 180, 196, 0.84));
+    p.text(r.x + pad, b0, eyebrow, eb_st, rgba(168, 180, 196, 0.84));
     cy += eb_st.size * 1.1 + 4.0;
     let b1 = p.text.baseline(str_st, cy, 1.15);
     p.text(r.x + pad, b1, street, str_st, theme::hex(0xf8f6f2));
@@ -1846,6 +1884,7 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     let pane = Rect::new(0.0, 0.0, w, h);
     c.pause_pane = pane;
     c.hit(pane, Action::MapPane, false);
+    c.map_pin_layout.clear();
 
     // 1. Full-bleed edge-to-edge coastal-editorial San Francisco map.
     p.rect(pane, theme::map::WATER_DEEP);
@@ -1874,6 +1913,9 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     // 2. Cartographic San Francisco District Watermarks (`PRESIDIO`, `GOLDEN GATE PARK`, `SOMA`, etc.).
     let [pl_x, pl_y] = to_px(c.hud.player[0], c.hud.player[1]);
     let dist_st = st(Stack::PauseCondensed, 500, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.86), theme::px(16.0)))).tracking(0.22).upper();
+    // the map's own names drawn (these watermarks, and 2b's labels of its marks),
+    // which the place pins' names keep clear of.
+    let mut map_labels: Vec<Rect> = Vec::new();
     for &(name, lat, lon) in &[
         ("PRESIDIO", 37.7985, -122.4645),
         ("GOLDEN GATE PARK", 37.7694, -122.4820),
@@ -1889,6 +1931,7 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
             let tw = p.text_width(name, dist_st);
             let b = p.text.baseline(dist_st, py - dist_st.size * 0.5, 1.1);
             p.text_shadowed(px - tw * 0.5, b, name, dist_st, rgba(208, 220, 234, 0.58), 0.72);
+            map_labels.push(Rect::new(px - tw * 0.5, py - dist_st.size * 0.5, tw, dist_st.size * 1.1));
         }
     }
 
@@ -1898,13 +1941,15 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     if let Some(pois) = pois {
         let lab_st = st(Stack::PauseCondensed, 600, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.80), theme::px(14.0)))).tracking(0.10).upper();
         let in_view = |px: f32, py: f32| px > 90.0 && px < w - 90.0 && py > 100.0 && py < h - 100.0 && (px - pl_x).hypot(py - pl_y) > 46.0;
-        let label = |p: &mut Painter, at: [f32; 2], text: &str, color: Color| {
+        // (each label's box joins `map_labels`, which the place pins' names keep clear of)
+        let mut label = |p: &mut Painter, at: [f32; 2], text: &str, color: Color| {
             let [px, py] = to_px(at[0], at[1]);
             if !in_view(px, py) {
                 return;
             }
             let b = p.text.baseline(lab_st, py + lab_st.size * 0.36, 1.1);
             p.text_shadowed(px + 11.0, b, text, lab_st, color, 0.78);
+            map_labels.push(Rect::new(px + 11.0, py - lab_st.size * 0.6, p.text_width(text, lab_st), lab_st.size * 1.2));
         };
         for station in &pois.stations {
             if station.outline.is_empty() {
@@ -1929,6 +1974,25 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
         }
     }
 
+    // The pin a click marked (`Ui::map_teleport`) and its card: on a pinned
+    // place's badge where the map shows it, else at the pin.
+    let (edge, card_r) = pause_map_location_card(c);
+    let hint = pause_map_hint(p, c, edge);
+    let column = pause_map_controls_column(hint.2);
+    let pins_area = Rect::new(16.0, 96.0, w - 32.0, h - 96.0 - 16.0);
+    let chrome = [card_r, column, hint.2].map(|r| grown(r, 6.0));
+    let place_at = c.map_place.and_then(|i| c.map_places.get(i)).map(|pl| to_px(pl.at[0], pl.at[1])).filter(|&px| crate::pins::shown(px, pins_area, &chrome));
+    let pin = c.map_pin.map(|[wx, wz]| ([wx, wz], place_at.unwrap_or_else(|| to_px(wx, wz))));
+    let marked_card = pin.map(|(world, at)| pin_card(p, c, world, at));
+
+    // 2c. The places built by hand (`crate::pins`): a badge by kind and a name,
+    // a fixed size in pixels at every zoom, clear of the player, the cards and the controls.
+    if !c.map_places.is_empty() {
+        let mut covered = chrome.to_vec();
+        covered.extend(marked_card.as_ref().map(|k| grown(k.r, 6.0)));
+        map_place_pins(p, c, &to_px, [pl_x, pl_y], pins_area, &covered, &map_labels);
+    }
+
     // 3. Glowing Player Vision Cone & Directional Ivory/Amber Chevron (`ref_pause_map` 1:1).
     let (px, py) = (pl_x, pl_y);
     let cone_r = c.len(Len::Clamp(theme::px(90.0), theme::vw(8.5), theme::px(155.0)));
@@ -1936,9 +2000,9 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     p.radial(px, py, 30.0, 30.0, &[(0.0, ds::ACCENT_BRIGHT.alpha(0.50)), (0.5, ds::ACCENT.alpha(0.18)), (1.0, ds::ACCENT.with_a(0.0))]);
     arrow(p, px, py, c.hud.heading, 15.0, theme::hex(0xfff9ee), rgba(14, 18, 26, 0.85));
 
-    // 3b. The pin a click marked (`Ui::map_teleport`).
-    let pin = c.map_pin.map(|[wx, wz]| ([wx, wz], to_px(wx, wz)));
-    if let Some((_, [mx, my])) = pin {
+    // 3b. The pin a click marked: a pinned place is ringed on its badge (`pins::draw`).
+    let on_badge = c.map_place.is_some_and(|i| c.map_pin_layout.iter().any(|pl| pl.index == i));
+    if let Some((_, [mx, my])) = pin.filter(|_| !on_badge) {
         p.radial(mx, my, 26.0, 26.0, &[(0.0, ds::ACCENT_BRIGHT.alpha(0.45)), (1.0, ds::ACCENT.with_a(0.0))]);
         p.ellipse(mx, my, 8.5, 8.5, 0.0, rgba(14, 18, 26, 0.85));
         p.ellipse(mx, my, 6.5, 6.5, 0.0, ds::ACCENT_BRIGHT);
@@ -1950,15 +2014,11 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
 
     // 4. Floating Rounded Frosted-Glass Top Navigation Bar.
     draw_pause_top_nav(p, c);
-    if let Some((world, at)) = pin {
-        map_pin_card(p, c, world, at);
+    if let Some(card) = &marked_card {
+        map_pin_card(p, c, card);
     }
 
     // 5. Floating Bottom-Left Frosted-Glass Location Card (`ref_pause_map` 1:1).
-    let edge = c.len(Len::Clamp(theme::px(22.0), theme::vw(2.0), theme::px(36.0)));
-    let card_w = c.len(Len::Clamp(theme::px(270.0), theme::vw(20.5), theme::px(360.0)));
-    let card_h = c.len(Len::Clamp(theme::px(116.0), theme::vh(13.2), theme::px(146.0)));
-    let card_r = Rect::new(edge, h - edge - card_h, card_w, card_h);
     p.shadow(card_r, 14.0, 10.0, 22.0, rgba(2, 5, 10, 0.52));
     p.glass(card_r, 14.0, rgba(24, 32, 44, 0.64), 0.16, 0.14);
 
@@ -1992,25 +2052,17 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     *c.fmt = ctxt;
 
     // 6. Floating Bottom-Right Keybind Pill + Stacked Circular Compass & Vertical Zoom Capsule (`ref_pause_map` 1:1).
-    let hint_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.76), theme::px(13.5))));
-    let hint_txt = if c.map_teleport {
-        "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom  \u{b7}  [CLICK] Mark  \u{b7}  [DOUBLE-CLICK] Teleport"
-    } else {
-        "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom"
-    };
-    let hint_w = p.text_width(hint_txt, hint_st) + 32.0;
-    let hint_h = 34.0;
-    let hint_r = Rect::new(w - edge - hint_w, h - edge - hint_h, hint_w, hint_h);
+    let (hint_txt, hint_st, hint_r) = hint;
+    let hint_h = hint_r.h;
     p.shadow(hint_r, 10.0, 6.0, 16.0, rgba(2, 5, 10, 0.45));
     p.glass(hint_r, 10.0, rgba(24, 32, 44, 0.62), 0.16, 0.12);
     let hb = p.text.baseline(hint_st, hint_r.y + (hint_h - hint_st.size * 1.15) * 0.5, 1.15);
     p.text(hint_r.x + 16.0, hb, hint_txt, hint_st, rgba(214, 224, 236, 0.90));
 
     // Vertical Zoom Capsule (`+`, crosshair `Locate`, `-`) stacked cleanly above the keybind pill.
-    let cap_w = 46.0;
-    let cap_h = 132.0;
+    let (cap_w, cap_h) = (MAP_CAPSULE_W, MAP_CAPSULE_H);
     let cap_x = w - edge - cap_w;
-    let cap_y = hint_r.y - 14.0 - cap_h;
+    let cap_y = hint_r.y - MAP_CAPSULE_GAP - cap_h;
     let cap_r = Rect::new(cap_x, cap_y, cap_w, cap_h);
     p.shadow(cap_r, cap_w * 0.5, 8.0, 18.0, rgba(2, 5, 10, 0.48));
     p.glass(cap_r, cap_w * 0.5, rgba(24, 32, 44, 0.66), 0.16, 0.14);
@@ -2045,8 +2097,8 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     }
 
     // Circular Frosted-Glass Compass Badge (`N` + warm copper North triangle) directly above the zoom capsule.
-    let comp_d = 46.0;
-    let comp_r = Rect::new(cap_x, cap_y - 12.0 - comp_d, comp_d, comp_d);
+    let comp_d = MAP_COMPASS_D;
+    let comp_r = Rect::new(cap_x, cap_y - MAP_COMPASS_GAP - comp_d, comp_d, comp_d);
     let comp_cx = comp_r.x + comp_d * 0.5;
     let comp_cy = comp_r.y + comp_d * 0.5;
     let fidx = c.hit(comp_r, Action::MapFit, true);
@@ -2058,6 +2110,63 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     let nw = p.text_width("N", n_st);
     let nb = p.text.baseline(n_st, comp_cy - 4.0, 1.1);
     p.text(comp_cx - nw * 0.5, nb, "N", n_st, theme::hex(0xf4f2ed));
+}
+
+/// The pause map's margin and its location card (bottom left).
+fn pause_map_location_card(c: &Ctx) -> (f32, Rect) {
+    let h = c.vp.h;
+    let edge = c.len(Len::Clamp(theme::px(22.0), theme::vw(2.0), theme::px(36.0)));
+    let card_w = c.len(Len::Clamp(theme::px(270.0), theme::vw(20.5), theme::px(360.0)));
+    let card_h = c.len(Len::Clamp(theme::px(116.0), theme::vh(13.2), theme::px(146.0)));
+    (edge, Rect::new(edge, h - edge - card_h, card_w, card_h))
+}
+
+/// The pause map's key pill (bottom right): its text, style and box.
+fn pause_map_hint(p: &mut Painter, c: &Ctx, edge: f32) -> (&'static str, TextStyle, Rect) {
+    let hint_st = st(Stack::Pause, 400, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.76), theme::px(13.5))));
+    let hint_txt = if c.map_teleport {
+        "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom  \u{b7}  [CLICK] Mark  \u{b7}  [DOUBLE-CLICK] Teleport"
+    } else {
+        "[ESC] Resume  \u{b7}  [DRAG] Pan  \u{b7}  [SCROLL] Zoom"
+    };
+    let hint_w = p.text_width(hint_txt, hint_st) + 32.0;
+    let hint_h = 34.0;
+    (hint_txt, hint_st, Rect::new(c.vp.w - edge - hint_w, c.vp.h - edge - hint_h, hint_w, hint_h))
+}
+
+/// The pause map's zoom capsule and compass, stacked over the key pill (px).
+const MAP_CAPSULE_W: f32 = 46.0;
+const MAP_CAPSULE_H: f32 = 132.0;
+const MAP_CAPSULE_GAP: f32 = 14.0;
+const MAP_COMPASS_D: f32 = 46.0;
+const MAP_COMPASS_GAP: f32 = 12.0;
+
+/// The column of the compass and the zoom capsule over the key pill `hint`.
+fn pause_map_controls_column(hint: Rect) -> Rect {
+    let bottom = hint.y - MAP_CAPSULE_GAP;
+    let tall = MAP_CAPSULE_H + MAP_COMPASS_GAP + MAP_COMPASS_D;
+    Rect::new(hint.right() - MAP_CAPSULE_W, bottom - tall, MAP_CAPSULE_W, tall)
+}
+
+/// `r` grown by `by` px on every side.
+fn grown(r: Rect, by: f32) -> Rect {
+    Rect::new(r.x - by, r.y - by, r.w + 2.0 * by, r.h + 2.0 * by)
+}
+
+/// The pause map's pins (`crate::pins`): laid out in `area` (the map below the
+/// top bar), hidden under and named clear of `covered` (the cards and the
+/// controls), named clear of the player (at `player` px) and the map's own
+/// names drawn (`labels`: the districts, the marks' labels), then drawn. The
+/// layout is kept for the clicks on them (`Ui::map_pin_input`).
+fn map_place_pins(p: &mut Painter, c: &mut Ctx, to_px: &dyn Fn(f32, f32) -> [f32; 2], player: [f32; 2], area: Rect, covered: &[Rect], labels: &[Rect]) {
+    let mut keep_clear = vec![Rect::new(player[0] - 30.0, player[1] - 30.0, 60.0, 60.0)];
+    keep_clear.extend(labels.iter().map(|r| grown(*r, 4.0)));
+    let style = st(Stack::PauseCondensed, 600, c.len(Len::Clamp(theme::px(11.5), theme::vw(0.78), theme::px(14.0)))).tracking(0.06).upper();
+    let pins = c.map_places;
+    let mut size = |i: usize| crate::pins::label_size(p, &pins[i].name, style);
+    let placed = crate::pins::layout(pins, &|[x, z]| to_px(x, z), area, covered, &keep_clear, c.map_place, &mut size);
+    crate::pins::draw(p, pins, &placed, c.map_place, style);
+    *c.map_pin_layout = placed;
 }
 
 fn fit_scale(pane: Rect, b: [f32; 4]) -> f32 {

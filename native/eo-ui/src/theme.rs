@@ -583,3 +583,27 @@ pub mod map {
     pub const BACKDROP_H: u32 = 2000;
     pub const BACKDROP_METRES_WIDE: f32 = 3600.0;
 }
+
+/// The pause map's place pins (`pins::MapPin`): one colour per kind, and a
+/// fixed size in pixels, so a pin reads the same at every zoom.
+pub mod map_pins {
+    use super::*;
+
+    pub const STATION: Color = hex(0x4aa3ff);
+    pub const FUEL: Color = hex(0x3fbf7f);
+    pub const LANDMARK: Color = hex(0xe25d7d);
+    /// The glyph on the badge, and the badge's dark rim.
+    pub const GLYPH: Color = hex(0xfff9ee);
+    pub const RIM: Color = rgba(8, 12, 18, 0.90);
+    /// The name's pill and its text.
+    pub const LABEL_FILL: Color = rgba(10, 14, 20, 0.74);
+    pub const LABEL_INK: Color = hex(0xf4f2ed);
+    /// The badge's radius, its rim, and the slop a click on it may miss by (px).
+    pub const RADIUS_PX: f32 = 11.0;
+    pub const RIM_PX: f32 = 1.6;
+    pub const HIT_SLOP_PX: f32 = 5.0;
+    /// The gap between a badge and its name, and the name's pill padding (px).
+    pub const LABEL_GAP_PX: f32 = 5.0;
+    pub const LABEL_PAD_X: f32 = 7.0;
+    pub const LABEL_PAD_Y: f32 = 3.0;
+}

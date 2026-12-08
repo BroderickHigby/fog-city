@@ -21,6 +21,7 @@ pub mod draw;
 pub mod icons;
 pub mod map;
 pub mod photo; // the photo mode panel
+pub mod pins; // the pause map's place pins: `map::MapPois::places`, drawn and clicked (`Ui::set_map_places`)
 mod screens;
 pub mod settings;
 pub mod text;
@@ -426,6 +427,11 @@ pub struct Ui {
     pub map_teleport: bool,
     pub(crate) map_pin: Option<[f32; 2]>,
     map_clicks: map::MapClicks,
+    /// The pinned place the map pin marks (an index in the map's
+    /// `MapPois::places`), as a click on it put it.
+    map_place: Option<usize>,
+    /// Where the last pause map put its pins (px), for the clicks on them.
+    map_pin_layout: Vec<pins::Placed>,
     /// Why the last teleport did not happen (the host's answer), shown on the pin's card.
     pub(crate) map_note: Option<String>,
     /// The world is built and Start may be pressed.
@@ -523,6 +529,8 @@ impl Ui {
             map_teleport: false,
             map_pin: None,
             map_clicks: map::MapClicks::default(),
+            map_place: None,
+            map_pin_layout: Vec::new(),
             map_note: None,
             ready: true,
             reduced_motion: false,
@@ -992,6 +1000,7 @@ impl Ui {
         }
         // a pin is for this visit to the map
         self.map_pin = None;
+        self.map_place = None;
         self.map_note = None;
         self.map_clicks = map::MapClicks::default();
     }
@@ -1004,8 +1013,41 @@ impl Ui {
     /// Put the pause map's pin (a capture, or the host), or take it away.
     pub fn set_map_pin(&mut self, pin: Option<[f32; 2]>) {
         self.map_pin = pin;
+        self.map_place = None;
         self.map_note = None;
         self.dirty = true;
+    }
+
+    /// Set the places the map's marks pin on the pause map (`map::MapPois::places`:
+    /// a badge by kind and a name, a click marks the place), once the host has
+    /// built its world: they are drawn over the map, not in its images, so they
+    /// need no new mesh. Empty (`--no-map-places`, `--no-map-pois`): the map
+    /// as before. Without a map, nothing.
+    pub fn set_map_places(&mut self, places: Vec<pins::PlaceMark>) {
+        if let Some(m) = self.map.as_mut() {
+            m.pois.get_or_insert_with(Default::default).places = places;
+        }
+        self.map_place = None;
+        self.map_pin_layout.clear();
+        self.dirty = true;
+    }
+
+    /// The places the pause map pins (`map::MapPois::places`).
+    pub fn map_places(&self) -> &[pins::PlaceMark] {
+        self.map.as_ref().and_then(|m| m.pois.as_ref()).map_or(&[][..], |p| p.places.as_slice())
+    }
+
+    /// The pinned place the map pin marks, as a click on it (or `select_map_place`) put it.
+    pub fn map_place(&self) -> Option<&pins::PlaceMark> {
+        self.map_place.and_then(|i| self.map_places().get(i))
+    }
+
+    /// Mark the pinned place `index` as a click on it does (a capture, or the host):
+    /// the map pin at its teleport spot, its card naming it.
+    pub fn select_map_place(&mut self, index: usize) {
+        let Some(go) = self.map_places().get(index).map(|p| p.go) else { return };
+        self.set_map_pin(Some(go));
+        self.map_place = Some(index);
     }
 
     /// The host's answer to a teleport it could not make, shown on the pin's card.
@@ -1033,8 +1075,14 @@ impl Ui {
             return None;
         }
         let (px, click) = self.map_clicks.release(self.now)?;
-        let [x, z] = screens::pause_world_at(self.pause_view_or_default(), self.vp, px);
+        // On a pinned place: its teleport spot, its card naming it (`pins::hit`).
+        let place = pins::hit(&self.map_pin_layout, px).filter(|&i| i < self.map_places().len());
+        let [x, z] = match place {
+            Some(i) => self.map_places()[i].go,
+            None => screens::pause_world_at(self.pause_view_or_default(), self.vp, px),
+        };
         self.set_map_pin(Some([x, z]));
+        self.map_place = place;
         (click == map::MapClick::Go).then_some(Event::Teleport { x, z })
     }
 
@@ -1080,6 +1128,9 @@ impl Ui {
             pause_view: self.pause_view,
             map_teleport: self.map_teleport,
             map_pin: self.map_pin.filter(|_| self.map_teleport),
+            map_places: self.map.as_ref().and_then(|m| m.pois.as_ref()).map_or(&[][..], |p| p.places.as_slice()),
+            map_place: self.map_place.filter(|_| self.map_teleport && self.map_pin.is_some()),
+            map_pin_layout: &mut self.map_pin_layout,
             map_note: self.map_note.as_deref(),
             animating: false,
             pause_pane: Rect::new(0.0, 0.0, 0.0, 0.0),
@@ -1549,6 +1600,68 @@ mod tests {
         let inst = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on_ready(inst.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
         block_on_ready(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
+    }
+
+    /// The pause map's place pins (`pins`): a click on one marks that place (its card names
+    /// it), a second teleports to its spot; with none (`--no-map-places`) the same click marks
+    /// the map under it, as before.
+    #[test]
+    fn a_click_on_a_place_pin_marks_the_place_and_a_second_goes_there() {
+        let Some((device, queue)) = test_device() else {
+            return;
+        };
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let mut ui = Ui::new(&device, &queue, None, None, Some(MapInputs { city: &city, land: None, tunnels: false, pois: None, backdrop_centre: [0.0, 0.0] }));
+        let prep = |ui: &mut Ui, input: &Input| -> Option<Event> {
+            let mut enc = device.create_command_encoder(&Default::default());
+            ui.prepare(&device, &queue, &mut enc, 1920, 1080, input)
+        };
+        let (cx, cz, s) = (2000.0, -1700.0, theme::pause::LOCATE_SCALE);
+        let open = |ui: &mut Ui| {
+            ui.set_time(10.0);
+            ui.map_teleport = true;
+            ui.set_screen(Screen::Pause);
+            ui.set_pause_tab(PauseTab::Map);
+            ui.set_pause_map_view(Some((cx, cz, s)));
+        };
+        // A landmark 200 m east of the view's centre, its teleport at the street 6 m off.
+        let place = pins::PlaceMark::new(pins::PlaceKind::Landmark, "Ferry Building", [cx + 200.0, cz]).going_to([cx + 206.0, cz]);
+        let at = [960.0 + 200.0 * s, 540.0];
+        let click = |ui: &mut Ui, px: [f32; 2]| -> Option<Event> {
+            assert_eq!(prep(ui, &Input { mouse: Some(px), click: true, held: true, ..Default::default() }), None);
+            prep(ui, &Input { mouse: Some(px), release: true, ..Default::default() })
+        };
+
+        // The kill switch: no pins, and a click there marks the map under it, as before.
+        open(&mut ui);
+        prep(&mut ui, &Input::default());
+        assert_eq!(click(&mut ui, at), None);
+        let plain = ui.map_pin().expect("a pin on the map");
+        assert!((plain[0] - (cx + 200.0)).abs() < 0.01 && (plain[1] - cz).abs() < 0.01, "{plain:?}");
+        assert!(ui.map_place().is_none());
+        ui.release_pause_map();
+
+        // With the place pinned (the map's marks hold only it): the same click (4 px off its badge) marks it.
+        ui.set_map_places(vec![place.clone()]);
+        open(&mut ui);
+        prep(&mut ui, &Input::default());
+        ui.set_time(20.0);
+        assert_eq!(click(&mut ui, [at[0] + 4.0, at[1] - 3.0]), None, "the first click marks");
+        assert_eq!(ui.map_place(), Some(&place));
+        assert_eq!(ui.map_pin(), Some(place.go), "the teleport aims at the place's street");
+        // A second click on it at once goes there.
+        assert_eq!(click(&mut ui, at), Some(Event::Teleport { x: place.go[0], z: place.go[1] }));
+        // Off the pins, a click marks the map as before.
+        ui.set_time(30.0);
+        assert_eq!(click(&mut ui, [at[0] - 400.0, at[1] + 200.0]), None);
+        assert!(ui.map_place().is_none());
+        // Without the map teleport the pins show but a click marks nothing.
+        ui.release_pause_map();
+        ui.map_teleport = false;
+        prep(&mut ui, &Input::default());
+        assert_eq!(click(&mut ui, at), None);
+        assert_eq!((ui.map_pin(), ui.map_place()), (None, None));
     }
 
     #[test]

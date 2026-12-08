@@ -32,14 +32,20 @@ pub const CLASS_STATION: u32 = 12;
 pub const CLASS_ENTRANCE: u32 = 13;
 
 /// What the map marks over its cartography: the city's parking garages and the
-/// underground railway (its stations and the ways that run in tunnels). The
-/// host fills it from the switches that draw those things in the world
-/// (`--garage-structures`, `--subway`); empty, the map is as before.
+/// underground railway (its stations and the ways that run in tunnels), and
+/// the places built by hand (the landmarks, a fuel station). The host fills it
+/// from the switches that draw those things in the world (`--garage-structures`,
+/// `--subway`, the landmark sets); empty, the map is as before.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MapPois {
     pub garages: Vec<GarageMark>,
     pub stations: Vec<StationMark>,
     pub rails: Vec<RailWay>,
+    /// The places the pause map pins (`crate::pins`: a badge by kind and a
+    /// name over the map, a click marks the place and its teleport spot); not
+    /// drawn in the map images. The host sets them once its world is built
+    /// (`Ui::set_map_places`).
+    pub places: Vec<crate::pins::PlaceMark>,
 }
 
 /// One parking garage, at its footprint's centre (city metres).
@@ -882,6 +888,8 @@ mod tests {
                 lines: vec!["BART".into(), "Muni Metro".into()],
             }],
             rails: vec![RailWay { railway: "subway".into(), points: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0]] }],
+            // the places are pinned over the map (`crate::pins`), not drawn in its images.
+            places: vec![crate::pins::PlaceMark::new(crate::pins::PlaceKind::Landmark, "Coit Tower", [1192.7, -2697.9])],
         };
         // Without them the map is as before: no way and no mark in it.
         let plain = MapMesh::build_with_tunnels(&city, false);
