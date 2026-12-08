@@ -168,6 +168,42 @@ fn embarcadero_promenade_clears_weeds_and_places_lamps_cafes_trees_and_grates() 
         grates.len(),
     );
 
+    // Round 2 framing verification:
+    // 1. From exact-match camera (2314.8, 4.0, -1826.8, heading 324.4° NW), the hero teal
+    //    double-globe lamp (~194 m) stands unobstructed in front of the curb-side London plane
+    //    avenue, and the nearest London plane tree stands strictly LEFT of the lamp pole with
+    //    its canopy leaving the Ferry Building clock tower (-10.8° right) completely clear.
+    let cam_2761 = [2314.8 * s, -1826.8 * s];
+    let hdg = 324.4_f64.to_radians();
+    let fwd = [hdg.sin(), -hdg.cos()]; // +X east, -Z north
+    let left = [fwd[1], -fwd[0]]; // SW (-X, +Z) = left of NW view
+    let angle_left_deg = |p: [f64; 3]| {
+        let dx = p[0] - cam_2761[0];
+        let dz = p[2] - cam_2761[1];
+        let f = dx * fwd[0] + dz * fwd[1];
+        let l = dx * left[0] + dz * left[1];
+        (l.atan2(f).to_degrees(), f / s)
+    };
+    let (fg_grate, fg_u, _) = grates.first().expect("foreground grate");
+    let (hero_lamp, hero_u, _) = teal_lamps.first().expect("hero lamp");
+    let (tree_deg, tree_dist) = angle_left_deg(fg_grate.pos);
+    let (lamp_deg, lamp_dist) = angle_left_deg(hero_lamp.pos);
+    println!("emb_2761 framing: hero_lamp u={hero_u:.1} ({lamp_deg:+.2}° left @ {lamp_dist:.1} m), fg_tree u={fg_u:.1} ({tree_deg:+.2}° left @ {tree_dist:.1} m)");
+    assert!(
+        tree_deg > lamp_deg && tree_dist > lamp_dist + 3.0,
+        "nearest London plane ({tree_deg:+.2}° left @ {tree_dist:.1} m) must stand left of and behind hero teal lamp ({lamp_deg:+.2}° left @ {lamp_dist:.1} m)"
+    );
+
+    // 2. From Card 5 camera (2263.9, 4.0, -1893.0), nearest foreground teal lamp stands >= 13.5 m
+    //    away so both twin globes (4.97 m) and center finial (5.45 m) stay below the top edge.
+    let cam_c5 = [2263.9 * s, -1893.0 * s];
+    let min_c5_dist = teal_lamps
+        .iter()
+        .map(|(l, _, _)| (l.pos[0] - cam_c5[0]).hypot(l.pos[2] - cam_c5[1]) / s)
+        .fold(f64::INFINITY, f64::min);
+    println!("card5 nearest teal lamp distance: {min_c5_dist:.2} m");
+    assert!(min_c5_dist >= 13.5, "Card 5 foreground teal lamp too close ({min_c5_dist:.2} m < 13.5 m); twin globes would clip top frame edge");
+
     embarcadero_props::set_enabled(None);
     eo_props::arbor::set_enabled(false);
     eo_props::basins::set_tree_basins(false);
