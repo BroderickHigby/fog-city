@@ -57,7 +57,7 @@ pub const FRONT_YARD_REACH_M: f64 = 10.0;
 const FRONT_YARD_DROP_M: f64 = 1.2;
 const FRONT_YARD_RISE_M: f64 = 0.03;
 
-use crate::plan::{self, Approach, CurbStation, Entry, Frame, Node, RampWin};
+use crate::plan::{self, Approach, CORNER_IN_PAD_M, CurbStation, Entry, Frame, Node, RampWin};
 use crate::{Layer, StreetWorld};
 use std::f64::consts::PI;
 
@@ -155,10 +155,14 @@ fn tone(c: [u8; 3], k: f64) -> [u8; 3] {
     [(c[0] as f64 * k).clamp(0.0, 255.0) as u8, (c[1] as f64 * k).clamp(0.0, 255.0) as u8, (c[2] as f64 * k).clamp(0.0, 255.0) as u8]
 }
 
-/// A corner return whose walk lies this far inside its own junction's pad
-/// draws no walk (`ring_span`), game metres: its approach was trimmed short,
-/// and the walk would lie across the cross street's roadway.
-const CORNER_IN_PAD_M: f64 = 1.5;
+fn blend_col(a: [u8; 3], b: [u8; 3], t: f64) -> [u8; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        (a[0] as f64 + (b[0] as f64 - a[0] as f64) * t).round().clamp(0.0, 255.0) as u8,
+        (a[1] as f64 + (b[1] as f64 - a[1] as f64) * t).round().clamp(0.0, 255.0) as u8,
+        (a[2] as f64 + (b[2] as f64 - a[2] as f64) * t).round().clamp(0.0, 255.0) as u8,
+    ]
+}
 
 /// A junction's pad follows the survey filtered over this, game metres (`pad_ground`).
 const PAD_SMOOTH_M: f64 = 4.0;
@@ -371,6 +375,29 @@ impl TileMesh {
         }
         let area1 = tri_area(&p[0], &p[1], &p[2]);
         let area2 = tri_area(&p[0], &p[2], &p[3]);
+        if area1 > 1e-9 {
+            self.indices.extend_from_slice(&[base, base + 1, base + 2]);
+            self.layers.push(layer);
+        }
+        if area2 > 1e-9 {
+            self.indices.extend_from_slice(&[base, base + 2, base + 3]);
+            self.layers.push(layer);
+        }
+    }
+
+    /// A quad with explicit per-vertex upward normals (used on subdivided
+    /// curb-ramp flares so wet specular transitions smoothly without a flat
+    /// pinched triangle crease).
+    fn quad_smooth(&mut self, layer: Layer, p: [[f64; 3]; 4], n: [[f64; 3]; 4], c: [[u8; 3]; 4]) {
+        let area1 = tri_area(&p[0], &p[1], &p[2]);
+        let area2 = tri_area(&p[0], &p[2], &p[3]);
+        if area1 <= 1e-9 && area2 <= 1e-9 {
+            return;
+        }
+        let base = self.positions.len() as u32;
+        for k in 0..4 {
+            self.vert(p[k], norm(n[k]), c[k]);
+        }
         if area1 > 1e-9 {
             self.indices.extend_from_slice(&[base, base + 1, base + 2]);
             self.layers.push(layer);
@@ -736,7 +763,7 @@ impl StreetWorld {
                 return false;
             }
             let reach = self.o.graded_bank_reach(drop);
-            let mut s = 0.25;
+            let mut s = 0.0;
             while s <= reach + 1e-6 {
                 if self.buildings.contains(p[0] + out[0] * s, p[1] + out[1] * s) {
                     return true;
@@ -770,6 +797,54 @@ impl StreetWorld {
         }
         let edge = tone(VERGE(), 1.15);
         m.quad(Layer::Verge, [p3(a, ay), p3(b, by), p3(fb, fby), p3(fa, fay)], [edge, edge, VERGE(), VERGE()], None);
+    }
+
+    /// Pure spatial check (safe in both `draw_tile(key, false)` and `true` with
+    /// zero recursion into `paving_tile`): whether an outer sidewalk edge meets
+    /// open ground/verge rather than a building or another street's corridor,
+    /// so it should carry a flush concrete edging band of width `o.curb_top_width`.
+    fn open_verge_edge(&self, pa: [f64; 2], out_a: [f64; 2], pb: [f64; 2], out_b: [f64; 2], skip_entry: Option<usize>, skip_node: Option<usize>) -> bool {
+        if !self.o.pavement_repairs {
+            return false;
+        }
+        let probe = self.o.curb_top_width * 2.0;
+        let on_other_corridor = |x: f64, z: f64| -> bool {
+            let cell = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
+            let Some(list) = self.road_cells.get(&cell) else { return false };
+            for &id in list {
+                let (ei, a, b, half) = self.road_pieces[id as usize];
+                let eu = ei as usize;
+                if skip_entry == Some(eu) {
+                    continue;
+                }
+                if let Some(ni) = skip_node {
+                    if self.plan.nodes[ni].approaches.iter().any(|app| app.entry == eu) {
+                        continue;
+                    }
+                }
+                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                let len2 = dx * dx + dz * dz;
+                if len2 < 1e-12 {
+                    continue;
+                }
+                let t = ((x - a[0]) * dx + (z - a[1]) * dz) / len2;
+                if !(0.0..=1.0).contains(&t) {
+                    continue;
+                }
+                let e = &self.plan.entries[eu];
+                let reach = half + e.walks[0].max(e.walks[1]);
+                let d = ((x - a[0] - dx * t).powi(2) + (z - a[1] - dz * t).powi(2)).sqrt();
+                if d < reach {
+                    return true;
+                }
+            }
+            false
+        };
+        let clear = |p: [f64; 2], out: [f64; 2]| {
+            let q = [p[0] + out[0] * probe, p[1] + out[1] * probe];
+            !self.buildings.contains(q[0], q[1]) && !on_other_corridor(q[0], q[1])
+        };
+        clear(pa, out_a) && clear(pb, out_b)
     }
 
     /// Frontage depth at a frame and side (a simplified `frontageDepth`): pave to
@@ -1020,8 +1095,7 @@ impl StreetWorld {
             if e.walk_yield_spans[k].iter().any(|sp| mid_s >= sp[0] && mid_s <= sp[1]) {
                 continue;
             }
-            let (pa, pb) = (g.dep[k][i], g.dep[k][i + 1]);
-            let (ia, ib) = (da - o.gutter_depth, db - o.gutter_depth);
+            let (dep_a, dep_b) = (g.dep[k][i], g.dep[k][i + 1]);
             let section = |s, datum, dep| {
                 let driveway = dep_at(&e.driveway_cuts[k], s);
                 let full = o.curb_top_y(datum);
@@ -1030,29 +1104,12 @@ impl StreetWorld {
                 let apron = o.curb_top_width + driveway * (o.driveway.depth.min(walk) - o.curb_top_width);
                 (height, self.ramp_reach(dep).max(apron), dep.max(driveway))
             };
-            let (ka, ra, pa) = section(a.s, da, pa);
-            let (kb, rb, pb) = section(b.s, db, pb);
-            let face = [side * a.nx * -1.0, side * a.nz * -1.0];
-            // each vertex's height above the gutter flow line (the renderer's kerb-face grime).
-            m.quad_kerb_face(
-                Layer::CurbFace,
-                [p3(a.at(side * ha), ia), p3(b.at(side * hb), ib), p3(b.at(side * hb), kb), p3(a.at(side * ha), ka)],
-                [CURB_FACE(); 4],
-                Some(face),
-                [0.0, 0.0, (kb - ib).max(0.0) as f32, (ka - ia).max(0.0) as f32],
-            );
-            let (wya, wyb) = (o.sidewalk_surface_y(da, ha + ra, ha), o.sidewalk_surface_y(db, hb + rb, hb));
+            let (ka, ra, pa) = section(a.s, da, dep_a);
+            let (kb, rb, pb) = section(b.s, db, dep_b);
             let (ramp_c, top_c) = (RAMP(), CURB_TOP());
             // (`--street-dress`) a driveway apron with no crossing ramp in it is poured like the
             // walk it crosses, in the walk's tint, not the crossing ramp's near white (off: as before).
-            let apron = |j: usize| crate::street_dress::street_dress() && mesh_dep(g, k, j) <= 0.0;
-            let top_col = |d: f64, j: usize| if d > 0.0 { if apron(j) { walk_tint } else { ramp_c } } else { top_c };
-            m.quad(
-                if pa > 0.0 || pb > 0.0 { Layer::Ramp } else { Layer::CurbTop },
-                [p3(a.at(side * ha), ka), p3(b.at(side * hb), kb), p3(b.at(side * (hb + rb)), wyb), p3(a.at(side * (ha + ra)), wya)],
-                [top_col(pa, i), top_col(pb, i + 1), top_col(pb, i + 1), top_col(pa, i)],
-                None,
-            );
+            let apron_at = |dep: f64| crate::street_dress::street_dress() && dep <= 0.0;
             // (`seams`) a walk narrowed to a busier one alongside meets it at its edge;
             // (`--street-tapers`) the walk widens over a taper, its outer edge held at `half + walk`.
             let (wwa, wwb) = (g.walk_at(k, i, walk), g.walk_at(k, i + 1, walk));
@@ -1060,20 +1117,244 @@ impl StreetWorld {
             let outer_y = |j: usize, d: f64, w: f64, h: f64| g.walk_y[k].get(j).copied().filter(|y| y.is_finite()).unwrap_or_else(|| o.sidewalk_surface_y(d, half + w, h));
             let (eya, eyb) = (outer_y(i, da, wwa, ha), outer_y(i + 1, db, wwb, hb));
             let (wa, wb) = (half + wwa - ha, half + wwb - hb);
-            if wa > ra + 0.02 || wb > rb + 0.02 {
-                let wc = walk_tint;
-                let (wa2, wb2) = (wa.max(ra), wb.max(rb));
-                let walk_quad = [p3(a.at(side * (ha + ra)), wya), p3(b.at(side * (hb + rb)), wyb), p3(b.at(side * (hb + wb2)), eyb), p3(a.at(side * (ha + wa2)), eya)];
-                if self.brick_walk(ei) {
-                    // (`--market-brick`) laid pavers, not a scored pour: no kerb distance (special_paving).
-                    m.quad(Layer::Sidewalk, walk_quad, [wc; 4], None);
-                } else {
-                    // each vertex's distance across the walk from the kerb line.
-                    m.quad_kerb(Layer::Sidewalk, walk_quad, [wc; 4], [ra as f32, rb as f32, wb2 as f32, wa2 as f32]);
-                }
-            }
             // a walk meeting a busier one at its level: no frontage, no bank (the other walk goes on).
             let level = met && [i, i + 1].iter().all(|&j| g.walk_y[k].get(j).is_some_and(|y| y.is_finite()) || !g.walk_met(k, j, walk));
+            // Precompute frontage samples so we know whether the span borders
+            // an open verge (no frontage) and can add a flush concrete edging
+            // border of width `o.curb_top_width` without re-querying frontage.
+            let pieces = if crate::grounding::front_walk_floor() && !met { ((b.s - a.s).abs() / FRONTAGE_SAMPLE_M).ceil().clamp(1.0, FRONTAGE_SAMPLES_MAX) as usize } else { 1 };
+            let lerp = |va: f64, vb: f64, t: f64| if t <= 0.0 { va } else if t >= 1.0 { vb } else { va + (vb - va) * t };
+            let frame_at = |j: usize| if j == 0 { a } else if j == pieces { b } else { a.split(b, a.s + (b.s - a.s) * j as f64 / pieces as f64) };
+            let f_depths: Vec<f64> = if level || met {
+                vec![0.0; pieces + 1]
+            } else {
+                (0..=pieces).map(|j| self.frontage_depth(ei, &frame_at(j), side, walk)).collect()
+            };
+            let no_frontage = f_depths.iter().all(|&fd| fd <= o.frontage_step);
+            let edge_w = o.curb_top_width;
+            let (wa2_end, wb2_end) = (wa.max(ra), wb.max(rb));
+            let edging = !level
+                && !met
+                && no_frontage
+                && wa2_end > ra + edge_w * 2.0
+                && wb2_end > rb + edge_w * 2.0
+                && self.open_verge_edge(
+                    a.at(side * (ha + wa2_end)),
+                    [side * a.nx, side * a.nz],
+                    b.at(side * (hb + wb2_end)),
+                    [side * b.nx, side * b.nz],
+                    Some(ei),
+                    None,
+                );
+            let brick = self.brick_walk(ei);
+            let emit_walk_strip = |m: &mut TileMesh, fa_fr: Frame, fb_fr: Frame, h0: f64, h1: f64, r0: f64, r1: f64, wy0: f64, wy1: f64, w0: f64, w1: f64, ey0: f64, ey1: f64, border_sub: usize| {
+                if !(w0 > r0 + 0.02 || w1 > r1 + 0.02) {
+                    return;
+                }
+                let (w0, w1) = (w0.max(r0), w1.max(r1));
+                if edging && w0 > r0 + edge_w && w1 > r1 + edge_w {
+                    let (e0, e1) = (w0 - edge_w, w1 - edge_w);
+                    let t0 = (e0 - r0) / (w0 - r0).max(1e-9);
+                    let t1 = (e1 - r1) / (w1 - r1).max(1e-9);
+                    let (my0, my1) = (wy0 + (ey0 - wy0) * t0, wy1 + (ey1 - wy1) * t1);
+                    let sub = if border_sub > 1 {
+                        border_sub
+                    } else {
+                        ((fb_fr.s - fa_fr.s).abs() / FRONTAGE_SAMPLE_M).ceil().clamp(1.0, FRONTAGE_SAMPLES_MAX) as usize
+                    };
+                    if sub <= 1 {
+                        let walk_quad = [p3(fa_fr.at(side * (h0 + r0)), wy0), p3(fb_fr.at(side * (h1 + r1)), wy1), p3(fb_fr.at(side * (h1 + e1)), my1), p3(fa_fr.at(side * (h0 + e0)), my0)];
+                        if brick {
+                            m.quad(Layer::Sidewalk, walk_quad, [walk_tint; 4], None);
+                        } else {
+                            m.quad_kerb(Layer::Sidewalk, walk_quad, [walk_tint; 4], [r0 as f32, r1 as f32, e1 as f32, e0 as f32]);
+                        }
+                        let border_quad = [p3(fa_fr.at(side * (h0 + e0)), my0), p3(fb_fr.at(side * (h1 + e1)), my1), p3(fb_fr.at(side * (h1 + w1)), ey1), p3(fa_fr.at(side * (h0 + w0)), ey0)];
+                        m.quad(Layer::CurbTop, border_quad, [top_c; 4], None);
+                    } else {
+                        // Subdivide the 6 in edging strip along `s` to match `pieces`
+                        // (`<= 1 m` segments) so every outer vertex is bit-for-bit
+                        // shared with `bank()` and no razor-thin quad diagonal sits
+                        // within an f32 ULP of the verge seam.
+                        let mut in_pts = Vec::with_capacity(sub + 1);
+                        let mut out_pts = Vec::with_capacity(sub + 1);
+                        let mut ek = Vec::with_capacity(sub + 1);
+                        for j in 0..=sub {
+                            let tj = j as f64 / sub as f64;
+                            let fr = if j == 0 {
+                                fa_fr
+                            } else if j == sub {
+                                fb_fr
+                            } else {
+                                fa_fr.split(fb_fr, fa_fr.s + (fb_fr.s - fa_fr.s) * tj)
+                            };
+                            let ox = lerp(h0 + w0, h1 + w1, tj);
+                            let ex = lerp(h0 + e0, h1 + e1, tj);
+                            in_pts.push(p3(fr.at(side * ex), lerp(my0, my1, tj)));
+                            out_pts.push(p3(fr.at(side * ox), lerp(ey0, ey1, tj)));
+                            ek.push(lerp(e0, e1, tj) as f32);
+                        }
+                        let p_r0 = p3(fa_fr.at(side * (h0 + r0)), wy0);
+                        let p_r1 = p3(fb_fr.at(side * (h1 + r1)), wy1);
+                        let emit_walk_tri = |m: &mut TileMesh, pts: [[f64; 3]; 3], ks: [f32; 3]| {
+                            if brick {
+                                m.tri(Layer::Sidewalk, pts, [walk_tint; 3]);
+                            } else {
+                                m.tri_kerb(Layer::Sidewalk, pts, [walk_tint; 3], ks);
+                            }
+                        };
+                        let mid = sub / 2;
+                        for j in 0..mid {
+                            emit_walk_tri(m, [p_r0, in_pts[j + 1], in_pts[j]], [r0 as f32, ek[j + 1], ek[j]]);
+                        }
+                        emit_walk_tri(m, [p_r0, p_r1, in_pts[mid]], [r0 as f32, r1 as f32, ek[mid]]);
+                        for j in mid..sub {
+                            emit_walk_tri(m, [p_r1, in_pts[j + 1], in_pts[j]], [r1 as f32, ek[j + 1], ek[j]]);
+                        }
+                        for j in 0..sub {
+                            m.quad(Layer::CurbTop, [in_pts[j], in_pts[j + 1], out_pts[j + 1], out_pts[j]], [top_c; 4], None);
+                        }
+                    }
+                } else {
+                    let walk_quad = [p3(fa_fr.at(side * (h0 + r0)), wy0), p3(fb_fr.at(side * (h1 + r1)), wy1), p3(fb_fr.at(side * (h1 + w1)), ey1), p3(fa_fr.at(side * (h0 + w0)), ey0)];
+                    if brick {
+                        // (`--market-brick`) laid pavers, not a scored pour: no kerb distance (special_paving).
+                        m.quad(Layer::Sidewalk, walk_quad, [walk_tint; 4], None);
+                    } else {
+                        // each vertex's distance across the walk from the kerb line.
+                        m.quad_kerb(Layer::Sidewalk, walk_quad, [walk_tint; 4], [r0 as f32, r1 as f32, w1 as f32, w0 as f32]);
+                    }
+                }
+            };
+            let flare = o.pavement_repairs && (pa - pb).abs() > 1e-4;
+            if flare {
+                // Subdivide flared curb/driveway ramps along `s` so the twisted
+                // transition between full kerb and depressed throat never
+                // collapses into a pinched 2-triangle sliver with a harsh
+                // flat-quad normal fold.
+                let slices = ((b.s - a.s).abs() / 0.35).ceil().clamp(4.0, 8.0) as usize;
+                let mut frs = Vec::with_capacity(slices + 1);
+                let mut hs = Vec::with_capacity(slices + 1);
+                let mut is_y = Vec::with_capacity(slices + 1);
+                let mut ks = Vec::with_capacity(slices + 1);
+                let mut rs = Vec::with_capacity(slices + 1);
+                let mut ps = Vec::with_capacity(slices + 1);
+                let mut deps = Vec::with_capacity(slices + 1);
+                let mut wys = Vec::with_capacity(slices + 1);
+                let mut ws = Vec::with_capacity(slices + 1);
+                let mut eys = Vec::with_capacity(slices + 1);
+                let mut curb_pts = Vec::with_capacity(slices + 1);
+                let mut back_pts = Vec::with_capacity(slices + 1);
+                for q in 0..=slices {
+                    let t = q as f64 / slices as f64;
+                    let fq = if q == 0 { a } else if q == slices { b } else { a.split(b, a.s + (b.s - a.s) * t) };
+                    let dq = lerp(da, db, t);
+                    let hq = if q == 0 { ha } else if q == slices { hb } else { self.half_at(ei, fq.s) };
+                    let depq = lerp(dep_a, dep_b, t);
+                    let (kq, rq, pq) = section(fq.s, dq, depq);
+                    let iq = dq - o.gutter_depth;
+                    let wyq = o.sidewalk_surface_y(dq, hq + rq, hq);
+                    let wwq = lerp(wwa, wwb, t);
+                    let eyq = lerp(eya, eyb, t);
+                    let wq = half + wwq - hq;
+                    curb_pts.push(p3(fq.at(side * hq), kq));
+                    back_pts.push(p3(fq.at(side * (hq + rq)), wyq));
+                    frs.push(fq);
+                    hs.push(hq);
+                    is_y.push(iq);
+                    ks.push(kq);
+                    rs.push(rq);
+                    ps.push(pq);
+                    deps.push(depq);
+                    wys.push(wyq);
+                    ws.push(wq);
+                    eys.push(eyq);
+                }
+                let mut nc = vec![[0.0f64; 3]; slices + 1];
+                let mut nb = vec![[0.0f64; 3]; slices + 1];
+                let add_n = |dst: &mut [f64; 3], n: [f64; 3]| {
+                    dst[0] += n[0];
+                    dst[1] += n[1];
+                    dst[2] += n[2];
+                };
+                for q in 0..slices {
+                    let (c0, c1, b1, b0) = (curb_pts[q], curb_pts[q + 1], back_pts[q + 1], back_pts[q]);
+                    let mut n1 = cross(sub(c1, c0), sub(b1, c0));
+                    if n1[1] < 0.0 { n1 = [-n1[0], -n1[1], -n1[2]]; }
+                    add_n(&mut nc[q], n1);
+                    add_n(&mut nc[q + 1], n1);
+                    add_n(&mut nb[q + 1], n1);
+                    let mut n2 = cross(sub(b1, c0), sub(b0, c0));
+                    if n2[1] < 0.0 { n2 = [-n2[0], -n2[1], -n2[2]]; }
+                    add_n(&mut nc[q], n2);
+                    add_n(&mut nb[q + 1], n2);
+                    add_n(&mut nb[q], n2);
+                }
+                // Anchor the un-depressed shoulder to the flat sidewalk normal
+                // and the full-throat end to the pure cross-slope normal, and
+                // soften the back edge along the sidewalk seam so wet specular
+                // never flips sharply across the flare boundary.
+                let flat_n = quad_normal(&[back_pts[0], back_pts[slices], p3(b.at(side * (hb + wb2_end)), eyb), p3(a.at(side * (ha + wa2_end)), eya)], None).unwrap_or([0.0, 1.0, 0.0]);
+                for q in 0..=slices {
+                    if ps[q] <= 1e-4 {
+                        nc[q] = flat_n;
+                        nb[q] = flat_n;
+                    } else if ps[q] >= 1.0 - 1e-4 {
+                        let across = sub(back_pts[q], curb_pts[q]);
+                        let along = [frs[q].tx, 0.0, frs[q].tz];
+                        let mut tn = cross(along, across);
+                        if tn[1] < 0.0 { tn = [-tn[0], -tn[1], -tn[2]]; }
+                        let tn = norm(tn);
+                        nc[q] = tn;
+                        nb[q] = norm([tn[0] * 0.65 + flat_n[0] * 0.35, tn[1] * 0.65 + flat_n[1] * 0.35, tn[2] * 0.65 + flat_n[2] * 0.35]);
+                    } else {
+                        let bn = norm(nb[q]);
+                        nb[q] = norm([bn[0] * 0.6 + flat_n[0] * 0.4, bn[1] * 0.6 + flat_n[1] * 0.4, bn[2] * 0.6 + flat_n[2] * 0.4]);
+                    }
+                }
+                let flare_col = |p: f64, dep: f64| {
+                    let tgt = if apron_at(dep) { walk_tint } else { ramp_c };
+                    blend_col(top_c, tgt, p)
+                };
+                for q in 0..slices {
+                    let face = [side * frs[q].nx * -1.0, side * frs[q].nz * -1.0];
+                    m.quad_kerb_face(
+                        Layer::CurbFace,
+                        [p3(frs[q].at(side * hs[q]), is_y[q]), p3(frs[q + 1].at(side * hs[q + 1]), is_y[q + 1]), curb_pts[q + 1], curb_pts[q]],
+                        [CURB_FACE(); 4],
+                        Some(face),
+                        [0.0, 0.0, (ks[q + 1] - is_y[q + 1]).max(0.0) as f32, (ks[q] - is_y[q]).max(0.0) as f32],
+                    );
+                    let (c0, c1) = (flare_col(ps[q], deps[q]), flare_col(ps[q + 1], deps[q + 1]));
+                    m.quad_smooth(
+                        Layer::Ramp,
+                        [curb_pts[q], curb_pts[q + 1], back_pts[q + 1], back_pts[q]],
+                        [nc[q], nc[q + 1], nb[q + 1], nb[q]],
+                        [c0, c1, c1, c0],
+                    );
+                    emit_walk_strip(m, frs[q], frs[q + 1], hs[q], hs[q + 1], rs[q], rs[q + 1], wys[q], wys[q + 1], ws[q], ws[q + 1], eys[q], eys[q + 1], 1);
+                }
+            } else {
+                let (ia, ib) = (da - o.gutter_depth, db - o.gutter_depth);
+                let face = [side * a.nx * -1.0, side * a.nz * -1.0];
+                // each vertex's height above the gutter flow line (the renderer's kerb-face grime).
+                m.quad_kerb_face(
+                    Layer::CurbFace,
+                    [p3(a.at(side * ha), ia), p3(b.at(side * hb), ib), p3(b.at(side * hb), kb), p3(a.at(side * ha), ka)],
+                    [CURB_FACE(); 4],
+                    Some(face),
+                    [0.0, 0.0, (kb - ib).max(0.0) as f32, (ka - ia).max(0.0) as f32],
+                );
+                let (wya, wyb) = (o.sidewalk_surface_y(da, ha + ra, ha), o.sidewalk_surface_y(db, hb + rb, hb));
+                let top_col = |d: f64, dep: f64| if d > 0.0 { if apron_at(dep) { walk_tint } else { ramp_c } } else { top_c };
+                m.quad(
+                    if pa > 0.0 || pb > 0.0 { Layer::Ramp } else { Layer::CurbTop },
+                    [p3(a.at(side * ha), ka), p3(b.at(side * hb), kb), p3(b.at(side * (hb + rb)), wyb), p3(a.at(side * (ha + ra)), wya)],
+                    [top_col(pa, dep_a), top_col(pb, dep_b), top_col(pb, dep_b), top_col(pa, dep_a)],
+                    None,
+                );
+                emit_walk_strip(m, a, b, ha, hb, ra, rb, wya, wyb, wa, wb, eya, eyb, pieces);
+            }
             if level {
                 continue;
             }
@@ -1082,49 +1363,104 @@ impl StreetWorld {
             // every FRONTAGE_SAMPLE_M between them, so a front yard is paved up to its
             // own facade, not to the line between the facades met at the span's ends
             // (a deeper-set house kept a strip of lowered ground against its wall).
-            let pieces = if crate::grounding::front_walk_floor() && !met { ((b.s - a.s).abs() / FRONTAGE_SAMPLE_M).ceil().clamp(1.0, FRONTAGE_SAMPLES_MAX) as usize } else { 1 };
             let (out_x_a, out_x_b) = (ha + wa.max(ra), hb + wb.max(rb));
-            // a value at a fraction of the span (its ends exact: one piece draws as before)
-            let lerp = |va: f64, vb: f64, t: f64| if t <= 0.0 { va } else if t >= 1.0 { vb } else { va + (vb - va) * t };
-            let frame_at = |j: usize| if j == 0 { a } else if j == pieces { b } else { a.split(b, a.s + (b.s - a.s) * j as f64 / pieces as f64) };
             let by_leg = retained || self.by_leg_junction(e, mid_s);
-            for j in 0..pieces {
-                let (ta, tb) = (j as f64 / pieces as f64, (j + 1) as f64 / pieces as f64);
-                let (a, b) = (frame_at(j), frame_at(j + 1));
-                let (eya, eyb) = (lerp(eya, eyb, ta), lerp(eya, eyb, tb));
-                let (fa, fb) = if met { (0.0, 0.0) } else { (self.frontage_depth(ei, &a, side, walk), self.frontage_depth(ei, &b, side, walk)) };
-                let step = o.frontage_step;
-                let (mut ox_a, mut ox_b, mut oy_a, mut oy_b) = (lerp(out_x_a, out_x_b, ta), lerp(out_x_a, out_x_b, tb), eya, eyb);
+            let step = o.frontage_step;
+            let emit_frontage_piece = |m: &mut TileMesh, pa_fr: Frame, pb_fr: Frame, ey0: f64, ey1: f64, mut ox0: f64, mut ox1: f64, fa: f64, fb: f64| {
+                let (mut oy0, mut oy1) = (ey0, ey1);
                 if fa > step || fb > step {
-                    let (ya, yb) = (eya + o.frontage_lift, eyb + o.frontage_lift);
+                    let (ya, yb) = (ey0 + o.frontage_lift, ey1 + o.frontage_lift);
                     // (`--ground-level`) the house's own yard past the property line, from its planned front
-                    if !(crate::grounding::ground_level() && self.frontage_ground_level(m, ei, &a, &b, side, walk, fa, fb, ya, yb, walk_tint)) {
-                    m.quad(
-                        Layer::Sidewalk,
-                        [
-                            p3(a.at(side * (half + walk)), ya),
-                            p3(b.at(side * (half + walk)), yb),
-                            p3(b.at(side * (half + walk + fb)), yb),
-                            p3(a.at(side * (half + walk + fa)), ya),
-                        ],
-                        [walk_tint; 4],
-                        None,
-                    );
+                    if !(crate::grounding::ground_level() && self.frontage_ground_level(m, ei, &pa_fr, &pb_fr, side, walk, fa, fb, ya, yb, walk_tint)) {
+                        m.quad(
+                            Layer::Sidewalk,
+                            [
+                                p3(pa_fr.at(side * (half + walk)), ya),
+                                p3(pb_fr.at(side * (half + walk)), yb),
+                                p3(pb_fr.at(side * (half + walk + fb)), yb),
+                                p3(pa_fr.at(side * (half + walk + fa)), ya),
+                            ],
+                            [walk_tint; 4],
+                            None,
+                        );
                     }
-                    ox_a += fa;
-                    ox_b += fb;
-                    oy_a = ya;
-                    oy_b = yb;
+                    ox0 += fa;
+                    ox1 += fb;
+                    oy0 = ya;
+                    oy1 = yb;
                 }
-                if !with_edges { continue; }
+                if !with_edges {
+                    return;
+                }
                 // Verge bank from the outer edge down (or up) to the carpet.
-                let out_a = [side * a.nx, side * a.nz];
-                let out_b = [side * b.nx, side * b.nz];
+                let out_a = [side * pa_fr.nx, side * pa_fr.nz];
+                let out_b = [side * pb_fr.nx, side * pb_fr.nz];
                 if by_leg {
                     // (by a junction with a structure's leg: a face, as its corners.)
-                    self.ring_edge(m, a.at(side * ox_a), oy_a, out_a, b.at(side * ox_b), oy_b, out_b, true);
+                    self.ring_edge(m, pa_fr.at(side * ox0), oy0, out_a, pb_fr.at(side * ox1), oy1, out_b, true);
                 } else {
-                    self.bank(m, Some(ei), a.at(side * ox_a), oy_a, out_a, b.at(side * ox_b), oy_b, out_b);
+                    self.bank(m, Some(ei), pa_fr.at(side * ox0), oy0, out_a, pb_fr.at(side * ox1), oy1, out_b);
+                }
+            };
+            for j in 0..pieces {
+                let (ta, tb) = (j as f64 / pieces as f64, (j + 1) as f64 / pieces as f64);
+                let (pa_fr, pb_fr) = (frame_at(j), frame_at(j + 1));
+                let (ey0, ey1) = (lerp(eya, eyb, ta), lerp(eya, eyb, tb));
+                let (ox0, ox1) = (lerp(out_x_a, out_x_b, ta), lerp(out_x_a, out_x_b, tb));
+                let (fa, fb) = (f_depths[j], f_depths[j + 1]);
+                // Where frontage jumps abruptly at a building corner (zero on
+                // one end, deep on the other), bisect to the exact corner
+                // station so the frontage steps squarely with a clean vertical
+                // concrete cheek face instead of shearing a diagonal triangle
+                // and twisted triangular verge pit across the plaza.
+                if o.pavement_repairs && !met && (fa <= step) != (fb <= step) && (fa - fb).abs() > step * 2.0 {
+                    let a_has = fa > step;
+                    let (mut lo_s, mut hi_s) = (pa_fr.s, pb_fr.s);
+                    let (mut lo_f, mut hi_f) = (fa, fb);
+                    for _ in 0..6 {
+                        let mid = 0.5 * (lo_s + hi_s);
+                        let mf = pa_fr.split(pb_fr, mid);
+                        let fd = self.frontage_depth(ei, &mf, side, walk);
+                        if (fd > step) == a_has {
+                            lo_s = mid;
+                            lo_f = fd;
+                        } else {
+                            hi_s = mid;
+                            hi_f = fd;
+                        }
+                    }
+                    let span_s = (pb_fr.s - pa_fr.s).max(1e-9);
+                    let u_lo = ((lo_s - pa_fr.s) / span_s).clamp(0.0, 1.0);
+                    let u_hi = ((hi_s - pa_fr.s) / span_s).clamp(0.0, 1.0);
+                    let fr_lo = if u_lo <= 1e-6 { pa_fr } else { pa_fr.split(pb_fr, lo_s) };
+                    let fr_hi = if u_hi >= 1.0 - 1e-6 { pb_fr } else { pa_fr.split(pb_fr, hi_s) };
+                    let (ey_lo, ey_hi) = (lerp(ey0, ey1, u_lo), lerp(ey0, ey1, u_hi));
+                    let (ox_lo, ox_hi) = (lerp(ox0, ox1, u_lo), lerp(ox0, ox1, u_hi));
+                    if lo_s - pa_fr.s > 1e-4 {
+                        emit_frontage_piece(m, pa_fr, fr_lo, ey0, ey_lo, ox0, ox_lo, fa, lo_f);
+                    }
+                    if with_edges {
+                        let u_mid = 0.5 * (u_lo + u_hi);
+                        let fr_mid = pa_fr.split(pb_fr, 0.5 * (lo_s + hi_s));
+                        let ey_mid = lerp(ey0, ey1, u_mid) + o.frontage_lift;
+                        let ox_mid = lerp(ox0, ox1, u_mid);
+                        let f_deep = lo_f.max(hi_f);
+                        let p_in = fr_mid.at(side * ox_mid);
+                        let p_out = fr_mid.at(side * (ox_mid + f_deep));
+                        let foot = |p: [f64; 2]| (self.edge_ground(p[0], p[1]) - o.verge_undercut).min(ey_mid) - RETAINING_TUCK_M;
+                        let cheek_n = if a_has { [fr_mid.tx, fr_mid.tz] } else { [-fr_mid.tx, -fr_mid.tz] };
+                        m.quad(
+                            Layer::CurbFace,
+                            [p3(p_in, ey_mid), p3(p_out, ey_mid), p3(p_out, foot(p_out)), p3(p_in, foot(p_in))],
+                            [CURB_FACE(); 4],
+                            Some(cheek_n),
+                        );
+                    }
+                    if pb_fr.s - hi_s > 1e-4 {
+                        emit_frontage_piece(m, fr_hi, pb_fr, ey_hi, ey1, ox_hi, ox1, hi_f, fb);
+                    }
+                } else {
+                    emit_frontage_piece(m, pa_fr, pb_fr, ey0, ey1, ox0, ox1, fa, fb);
                 }
             }
         }
@@ -1560,18 +1896,63 @@ impl StreetWorld {
     }
 
     /// (`--bikeways`) A tubular marker: an octagonal white post of radius
-    /// `r`, `h` tall, standing at `base`.
+    /// `r`, `h` tall, anchored on a beveled dark rubber surface-mount base
+    /// collar standing at `base`.
     fn tubular_marker(&self, m: &mut TileMesh, base: [f64; 3], r: f64, h: f64) {
         let n = 8;
         let c = WHITE();
-        let p = |k: usize, y: f64| {
+        let rubber = [36, 38, 42];
+        let rubber_top = [46, 49, 54];
+        let ring = |rad: f64, k: usize, y: f64| {
             let t = k as f64 / n as f64 * std::f64::consts::TAU;
-            [base[0] + r * t.cos(), base[1] + y, base[2] + r * t.sin()]
+            [base[0] + rad * t.cos(), base[1] + y, base[2] + rad * t.sin()]
         };
+        // Surface-mount rubber base plate & flex boot collar proportioned to
+        // the CA MUTCD post radius `r` (`tubular-marker` minWidth / 2) and
+        // tucked slightly under `base[1]` so cambered asphalt leaves no gap.
+        let r_base = r * 3.8;
+        let r_collar = r * 1.65;
+        let y_tuck = -r * 0.3;
+        let y_flange = r * 0.65;
+        let y_bevel = r * 1.25;
+        let y_collar = (r * 2.4).min(h * 0.25);
         for k in 0..n {
             let t = (k as f64 + 0.5) / n as f64 * std::f64::consts::TAU;
-            m.quad_kerb_face(Layer::Marking, [p(k, 0.0), p(k + 1, 0.0), p(k + 1, h), p(k, h)], [c; 4], Some([t.cos(), t.sin()]), [0.5; 4]);
-            m.tri_kerb(Layer::Marking, [[base[0], base[1] + h, base[2]], p(k, h), p(k + 1, h)], [c; 3], [0.5; 3]);
+            let out = Some([t.cos(), t.sin()]);
+            m.quad_kerb_face(
+                Layer::Marking,
+                [ring(r_base, k, y_tuck), ring(r_base, k + 1, y_tuck), ring(r_base, k + 1, y_flange), ring(r_base, k, y_flange)],
+                [rubber; 4],
+                out,
+                [0.5; 4],
+            );
+            m.quad_kerb(
+                Layer::Marking,
+                [ring(r_base, k + 1, y_flange), ring(r_base, k, y_flange), ring(r_collar, k, y_bevel), ring(r_collar, k + 1, y_bevel)],
+                [rubber, rubber, rubber_top, rubber_top],
+                [0.5; 4],
+            );
+            m.quad_kerb_face(
+                Layer::Marking,
+                [ring(r_collar, k, y_bevel), ring(r_collar, k + 1, y_bevel), ring(r_collar, k + 1, y_collar), ring(r_collar, k, y_collar)],
+                [rubber_top; 4],
+                out,
+                [0.5; 4],
+            );
+            m.quad_kerb(
+                Layer::Marking,
+                [ring(r_collar, k + 1, y_collar), ring(r_collar, k, y_collar), ring(r, k, y_collar), ring(r, k + 1, y_collar)],
+                [rubber_top; 4],
+                [0.5; 4],
+            );
+            m.quad_kerb_face(
+                Layer::Marking,
+                [ring(r, k, y_collar), ring(r, k + 1, y_collar), ring(r, k + 1, h), ring(r, k, h)],
+                [c; 4],
+                out,
+                [0.5; 4],
+            );
+            m.tri_kerb(Layer::Marking, [[base[0], base[1] + h, base[2]], ring(r, k, h), ring(r, k + 1, h)], [c; 3], [0.5; 3]);
         }
     }
 
@@ -2135,13 +2516,18 @@ impl StreetWorld {
             let wp = [mid[0] + om[0] * wm * 0.6, mid[1] + om[1] * wm * 0.6];
             wm > 0.0 && (self.pads.on_other_pad(wp[0], wp[1], ni) || self.pads.deep_in_own_pad(wp[0], wp[1], ni, CORNER_IN_PAD_M))
         };
-        let (ia, ib) = (da - o.gutter_depth, db - o.gutter_depth);
-        let (ka, kb) = (self.kerb_y(da, pa), self.kerb_y(db, pb));
-        let face = [-(sa.out[0] + sb.out[0]), -(sa.out[1] + sb.out[1])];
-        // each vertex's height above the gutter flow line (the renderer's kerb-face grime).
-        m.quad_kerb_face(Layer::CurbFace, [p3([sa.x, sa.z], ia), p3([sb.x, sb.z], ib), p3([sb.x, sb.z], kb), p3([sa.x, sa.z], ka)], [CURB_FACE(); 4], Some(face), [0.0, 0.0, (kb - ib).max(0.0) as f32, (ka - ia).max(0.0) as f32]);
+        if walk_on_pad && o.pavement_repairs {
+            // The footway behind this corner span lies inside a junction pad:
+            // emitting a bare CurbFace + retaining back-face here would leave a
+            // freestanding curb wall standing in the middle of the roadway.
+            return;
+        }
         let (wa, wb) = if walk_on_pad { (0.0, 0.0) } else { (sa.walk, sb.walk) };
         if !(wa > 0.0 || wb > 0.0) {
+            let (ia, ib) = (da - o.gutter_depth, db - o.gutter_depth);
+            let (ka, kb) = (self.kerb_y(da, pa), self.kerb_y(db, pb));
+            let face = [-(sa.out[0] + sb.out[0]), -(sa.out[1] + sb.out[1])];
+            m.quad_kerb_face(Layer::CurbFace, [p3([sa.x, sa.z], ia), p3([sb.x, sb.z], ib), p3([sb.x, sb.z], kb), p3([sa.x, sa.z], ka)], [CURB_FACE(); 4], Some(face), [0.0, 0.0, (kb - ib).max(0.0) as f32, (ka - ia).max(0.0) as f32]);
             // A side with no footway: the bank starts at the kerb top.
             if with_edges { self.ring_edge(m, [sa.x, sa.z], ka, sa.out, [sb.x, sb.z], kb, sb.out, leg); }
             return;
@@ -2149,24 +2535,203 @@ impl StreetWorld {
         let (ra, rb) = (self.ramp_reach(pa).min(wa.max(o.curb_top_width)), self.ramp_reach(pb).min(wb.max(o.curb_top_width)));
         let walk_y = |d: f64, dist: f64| o.curb_top_y(d) + o.footway_rise_at(dist);
         let (ramp_c, top_c) = (RAMP(), CURB_TOP());
-        let top_col = |p: f64| if p > 0.0 { ramp_c } else { top_c };
-        m.quad(
-            if pa > 0.0 || pb > 0.0 { Layer::Ramp } else { Layer::CurbTop },
-            [p3([sa.x, sa.z], ka), p3([sb.x, sb.z], kb), p3(off(sb, rb), walk_y(db, rb)), p3(off(sa, ra), walk_y(da, ra))],
-            [top_col(pa), top_col(pb), top_col(pb), top_col(pa)],
-            None,
-        );
-        if wa > ra + 0.02 || wb > rb + 0.02 {
-            let (wa2, wb2) = (wa.max(ra), wb.max(rb));
+        let (wa2, wb2) = (wa.max(ra), wb.max(rb));
+        let edge_w = o.curb_top_width;
+        let edging = wa2 > ra + edge_w * 2.0
+            && wb2 > rb + edge_w * 2.0
+            && self.open_verge_edge(off(sa, wa2), sa.out, off(sb, wb2), sb.out, None, Some(ni));
+        let emit_ring_walk = |m: &mut TileMesh, a_st: &CurbStation, b_st: &CurbStation, d0: f64, d1: f64, r0: f64, r1: f64, w0: f64, w1: f64| {
+            if !(w0 > r0 + 0.02 || w1 > r1 + 0.02) {
+                return;
+            }
+            let (w0, w1) = (w0.max(r0), w1.max(r1));
+            if edging && w0 > r0 + edge_w && w1 > r1 + edge_w {
+                let (e0, e1) = (w0 - edge_w, w1 - edge_w);
+                m.quad(
+                    Layer::Sidewalk,
+                    [p3(off(a_st, r0), walk_y(d0, r0)), p3(off(b_st, r1), walk_y(d1, r1)), p3(off(b_st, e1), walk_y(d1, e1)), p3(off(a_st, e0), walk_y(d0, e0))],
+                    [walk_c; 4],
+                    None,
+                );
+                m.quad(
+                    Layer::CurbTop,
+                    [p3(off(a_st, e0), walk_y(d0, e0)), p3(off(b_st, e1), walk_y(d1, e1)), p3(off(b_st, w1), walk_y(d1, w1)), p3(off(a_st, w0), walk_y(d0, w0))],
+                    [top_c; 4],
+                    None,
+                );
+            } else {
+                m.quad(
+                    Layer::Sidewalk,
+                    [p3(off(a_st, r0), walk_y(d0, r0)), p3(off(b_st, r1), walk_y(d1, r1)), p3(off(b_st, w1), walk_y(d1, w1)), p3(off(a_st, w0), walk_y(d0, w0))],
+                    [walk_c; 4],
+                    None,
+                );
+            }
+        };
+        let chord_len = (sb.x - sa.x).hypot(sb.z - sa.z);
+        if o.pavement_repairs && (pa - pb).abs() > 1e-4 && chord_len > 0.25 {
+            let slices = (chord_len / 0.35).ceil().clamp(4.0, 8.0) as usize;
+            let mut sts = Vec::with_capacity(slices + 1);
+            let mut ds = Vec::with_capacity(slices + 1);
+            let mut ps = Vec::with_capacity(slices + 1);
+            let mut ks = Vec::with_capacity(slices + 1);
+            let mut rs = Vec::with_capacity(slices + 1);
+            let mut ws = Vec::with_capacity(slices + 1);
+            let mut curb_pts = Vec::with_capacity(slices + 1);
+            let mut back_pts = Vec::with_capacity(slices + 1);
+            for q in 0..=slices {
+                let t = q as f64 / slices as f64;
+                let st = if q == 0 {
+                    *sa
+                } else if q == slices {
+                    *sb
+                } else {
+                    let ox = sa.out[0] + (sb.out[0] - sa.out[0]) * t;
+                    let oz = sa.out[1] + (sb.out[1] - sa.out[1]) * t;
+                    let ol = ox.hypot(oz).max(1e-9);
+                    CurbStation {
+                        x: sa.x + (sb.x - sa.x) * t,
+                        z: sa.z + (sb.z - sa.z) * t,
+                        out: [ox / ol, oz / ol],
+                        scale: sa.scale + (sb.scale - sa.scale) * t,
+                        walk: sa.walk + (sb.walk - sa.walk) * t,
+                        ang: None,
+                        mouth: None,
+                    }
+                };
+                let dq = da + (db - da) * t;
+                let pq = pa + (pb - pa) * t;
+                let wq = wa + (wb - wa) * t;
+                let rq = self.ramp_reach(pq).min(wq.max(o.curb_top_width));
+                let kq = self.kerb_y(dq, pq);
+                curb_pts.push(p3([st.x, st.z], kq));
+                back_pts.push(p3(off(&st, rq), walk_y(dq, rq)));
+                sts.push(st);
+                ds.push(dq);
+                ps.push(pq);
+                ks.push(kq);
+                rs.push(rq);
+                ws.push(wq);
+            }
+            let mut nc = vec![[0.0f64; 3]; slices + 1];
+            let mut nb = vec![[0.0f64; 3]; slices + 1];
+            let add_n = |dst: &mut [f64; 3], n: [f64; 3]| {
+                dst[0] += n[0];
+                dst[1] += n[1];
+                dst[2] += n[2];
+            };
+            for q in 0..slices {
+                let (c0, c1, b1, b0) = (curb_pts[q], curb_pts[q + 1], back_pts[q + 1], back_pts[q]);
+                let mut n1 = cross(sub(c1, c0), sub(b1, c0));
+                if n1[1] < 0.0 { n1 = [-n1[0], -n1[1], -n1[2]]; }
+                add_n(&mut nc[q], n1);
+                add_n(&mut nc[q + 1], n1);
+                add_n(&mut nb[q + 1], n1);
+                let mut n2 = cross(sub(b1, c0), sub(b0, c0));
+                if n2[1] < 0.0 { n2 = [-n2[0], -n2[1], -n2[2]]; }
+                add_n(&mut nc[q], n2);
+                add_n(&mut nb[q + 1], n2);
+                add_n(&mut nb[q], n2);
+            }
+            let flat_n = quad_normal(&[back_pts[0], back_pts[slices], p3(off(sb, wb2), walk_y(db, wb2)), p3(off(sa, wa2), walk_y(da, wa2))], None).unwrap_or([0.0, 1.0, 0.0]);
+            for q in 0..=slices {
+                if ps[q] <= 1e-4 {
+                    nc[q] = flat_n;
+                    nb[q] = flat_n;
+                } else if ps[q] >= 1.0 - 1e-4 {
+                    let across = sub(back_pts[q], curb_pts[q]);
+                    let along = [-sts[q].out[1], 0.0, sts[q].out[0]];
+                    let mut tn = cross(along, across);
+                    if tn[1] < 0.0 { tn = [-tn[0], -tn[1], -tn[2]]; }
+                    let tn = norm(tn);
+                    nc[q] = tn;
+                    nb[q] = norm([tn[0] * 0.65 + flat_n[0] * 0.35, tn[1] * 0.65 + flat_n[1] * 0.35, tn[2] * 0.65 + flat_n[2] * 0.35]);
+                } else {
+                    let bn = norm(nb[q]);
+                    nb[q] = norm([bn[0] * 0.6 + flat_n[0] * 0.4, bn[1] * 0.6 + flat_n[1] * 0.4, bn[2] * 0.6 + flat_n[2] * 0.4]);
+                }
+            }
+            for q in 0..slices {
+                let (i0, i1) = (ds[q] - o.gutter_depth, ds[q + 1] - o.gutter_depth);
+                let face = [-(sts[q].out[0] + sts[q + 1].out[0]), -(sts[q].out[1] + sts[q + 1].out[1])];
+                m.quad_kerb_face(
+                    Layer::CurbFace,
+                    [p3([sts[q].x, sts[q].z], i0), p3([sts[q + 1].x, sts[q + 1].z], i1), curb_pts[q + 1], curb_pts[q]],
+                    [CURB_FACE(); 4],
+                    Some(face),
+                    [0.0, 0.0, (ks[q + 1] - i1).max(0.0) as f32, (ks[q] - i0).max(0.0) as f32],
+                );
+                let (c0, c1) = (blend_col(top_c, ramp_c, ps[q]), blend_col(top_c, ramp_c, ps[q + 1]));
+                m.quad_smooth(Layer::Ramp, [curb_pts[q], curb_pts[q + 1], back_pts[q + 1], back_pts[q]], [nc[q], nc[q + 1], nb[q + 1], nb[q]], [c0, c1, c1, c0]);
+                emit_ring_walk(m, &sts[q], &sts[q + 1], ds[q], ds[q + 1], rs[q], rs[q + 1], ws[q], ws[q + 1]);
+                let (w0, w1) = (ws[q].max(rs[q]), ws[q + 1].max(rs[q + 1]));
+                if with_edges {
+                    self.ring_edge(m, off(&sts[q], w0), walk_y(ds[q], w0), sts[q].out, off(&sts[q + 1], w1), walk_y(ds[q + 1], w1), sts[q + 1].out, leg);
+                }
+            }
+        } else {
+            let (ia, ib) = (da - o.gutter_depth, db - o.gutter_depth);
+            let (ka, kb) = (self.kerb_y(da, pa), self.kerb_y(db, pb));
+            let face = [-(sa.out[0] + sb.out[0]), -(sa.out[1] + sb.out[1])];
+            // each vertex's height above the gutter flow line (the renderer's kerb-face grime).
+            m.quad_kerb_face(Layer::CurbFace, [p3([sa.x, sa.z], ia), p3([sb.x, sb.z], ib), p3([sb.x, sb.z], kb), p3([sa.x, sa.z], ka)], [CURB_FACE(); 4], Some(face), [0.0, 0.0, (kb - ib).max(0.0) as f32, (ka - ia).max(0.0) as f32]);
+            let top_col = |p: f64| if p > 0.0 { ramp_c } else { top_c };
             m.quad(
-                Layer::Sidewalk,
-                [p3(off(sa, ra), walk_y(da, ra)), p3(off(sb, rb), walk_y(db, rb)), p3(off(sb, wb2), walk_y(db, wb2)), p3(off(sa, wa2), walk_y(da, wa2))],
-                [walk_c; 4],
+                if pa > 0.0 || pb > 0.0 { Layer::Ramp } else { Layer::CurbTop },
+                [p3([sa.x, sa.z], ka), p3([sb.x, sb.z], kb), p3(off(sb, rb), walk_y(db, rb)), p3(off(sa, ra), walk_y(da, ra))],
+                [top_col(pa), top_col(pb), top_col(pb), top_col(pa)],
                 None,
             );
+            let rsub = if edging && chord_len > FRONTAGE_SAMPLE_M && wa2 > ra + edge_w && wb2 > rb + edge_w {
+                (chord_len / FRONTAGE_SAMPLE_M).ceil().clamp(1.0, FRONTAGE_SAMPLES_MAX) as usize
+            } else {
+                1
+            };
+            if rsub <= 1 {
+                emit_ring_walk(m, sa, sb, da, db, ra, rb, wa, wb);
+                if with_edges { self.ring_edge(m, off(sa, wa2), walk_y(da, wa2), sa.out, off(sb, wb2), walk_y(db, wb2), sb.out, leg); }
+            } else {
+                let (ea, eb) = (wa2 - edge_w, wb2 - edge_w);
+                let (pa_in, pb_in) = (off(sa, ea), off(sb, eb));
+                let (pa_out, pb_out) = (off(sa, wa2), off(sb, wb2));
+                let (ya_in, yb_in) = (walk_y(da, ea), walk_y(db, eb));
+                let (ya_out, yb_out) = (walk_y(da, wa2), walk_y(db, wb2));
+                let mut in_pts = Vec::with_capacity(rsub + 1);
+                let mut out_xz = Vec::with_capacity(rsub + 1);
+                let mut out_y = Vec::with_capacity(rsub + 1);
+                let mut out_dir = Vec::with_capacity(rsub + 1);
+                for j in 0..=rsub {
+                    let tj = j as f64 / rsub as f64;
+                    let ix = pa_in[0] + (pb_in[0] - pa_in[0]) * tj;
+                    let iz = pa_in[1] + (pb_in[1] - pa_in[1]) * tj;
+                    let ox = pa_out[0] + (pb_out[0] - pa_out[0]) * tj;
+                    let oz = pa_out[1] + (pb_out[1] - pa_out[1]) * tj;
+                    let dx = sa.out[0] + (sb.out[0] - sa.out[0]) * tj;
+                    let dz = sa.out[1] + (sb.out[1] - sa.out[1]) * tj;
+                    let dl = dx.hypot(dz).max(1e-9);
+                    in_pts.push(p3([ix, iz], ya_in + (yb_in - ya_in) * tj));
+                    out_xz.push([ox, oz]);
+                    out_y.push(ya_out + (yb_out - ya_out) * tj);
+                    out_dir.push([dx / dl, dz / dl]);
+                }
+                let p_r0 = p3(off(sa, ra), walk_y(da, ra));
+                let p_r1 = p3(off(sb, rb), walk_y(db, rb));
+                let mid = rsub / 2;
+                for j in 0..mid {
+                    m.tri(Layer::Sidewalk, [p_r0, in_pts[j + 1], in_pts[j]], [walk_c; 3]);
+                }
+                m.tri(Layer::Sidewalk, [p_r0, p_r1, in_pts[mid]], [walk_c; 3]);
+                for j in mid..rsub {
+                    m.tri(Layer::Sidewalk, [p_r1, in_pts[j + 1], in_pts[j]], [walk_c; 3]);
+                }
+                for j in 0..rsub {
+                    m.quad(Layer::CurbTop, [in_pts[j], in_pts[j + 1], p3(out_xz[j + 1], out_y[j + 1]), p3(out_xz[j], out_y[j])], [top_c; 4], None);
+                    if with_edges {
+                        self.ring_edge(m, out_xz[j], out_y[j], out_dir[j], out_xz[j + 1], out_y[j + 1], out_dir[j + 1], leg);
+                    }
+                }
+            }
         }
-        let (wa2, wb2) = (wa.max(ra), wb.max(rb));
-        if with_edges { self.ring_edge(m, off(sa, wa2), walk_y(da, wa2), sa.out, off(sb, wb2), walk_y(db, wb2), sb.out, leg); }
     }
 
     /// The outer edge of a corner return: its verge bank; or, at a junction
@@ -2448,7 +3013,7 @@ impl StreetWorld {
 #[cfg(test)]
 mod tests {
     use crate::city::{Intersection, Lane, Segment};
-    use crate::{BuildingIndex, StreetCity, StreetOptions, StreetWorld, Terrain};
+    use crate::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain, TileMesh};
     use eo_data::{DataPaths, ElevationGrid};
     use std::sync::Arc;
 
@@ -2587,5 +3152,140 @@ mod tests {
             w.traffic_limit_line_edges(&node, &app).is_none(),
             "fully unkept stop bar must not export"
         );
+    }
+
+    #[test]
+    fn tubular_marker_has_grounded_rubber_base_collar() {
+        let paths = DataPaths::discover().unwrap();
+        let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+        let mut o = StreetOptions::load().unwrap();
+        o.bikeways = true;
+        let lift = o.open_ground_lift;
+        let w = StreetWorld::build(
+            o,
+            StreetCity {
+                segments: vec![],
+                intersections: vec![],
+                crossings: vec![],
+                crossing_nodes: vec![],
+                continental: vec![],
+            },
+            Terrain { grid: elev, carpet_lift: lift },
+            BuildingIndex::new(vec![]),
+        );
+        let d = w.bike_dims.expect("bike dims loaded from CaStandards");
+        let r = d.post_width / 2.0;
+        let h = d.post_height;
+        let mut m = TileMesh::default();
+        w.tubular_marker(&mut m, [10.0, 2.0, -5.0], r, h);
+        let mut dark_tris = 0usize;
+        let mut white_tris = 0usize;
+        let mut min_y = f32::INFINITY;
+        let mut max_r = 0.0f64;
+        for (idx, &layer) in m.indices.chunks_exact(3).zip(&m.layers) {
+            assert_eq!(layer, Layer::Marking);
+            let red = (m.colors[idx[0] as usize] & 0xff) as u8;
+            if red < 60 {
+                dark_tris += 1;
+            } else {
+                white_tris += 1;
+            }
+            for &vi in idx {
+                let p = m.positions[vi as usize];
+                min_y = min_y.min(p[1]);
+                max_r = max_r.max((p[0] as f64 - 10.0).hypot(p[2] as f64 + 5.0));
+            }
+        }
+        assert!(dark_tris >= 48, "expected beveled dark rubber base collar, got {dark_tris} dark tris");
+        assert!(white_tris >= 24, "expected white octagonal post shaft + cap, got {white_tris} white tris");
+        assert!(min_y < 2.0, "rubber base must tuck slightly below pavement plane, min_y={min_y}");
+        assert!(max_r > r * 3.0, "rubber mounting plate must flare wider than post radius, max_r={max_r:.4} vs r={r:.4}");
+    }
+
+    #[test]
+    fn sf_tier2_street_geometry_invariants() {
+        let paths = DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+        let mut o = StreetOptions::load().unwrap();
+        o.pavement_repairs = true;
+        o.tapers = true;
+        o.midblock = true;
+        o.market_brick = true;
+        let lift = o.open_ground_lift;
+        let rings: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+        let w = StreetWorld::build(o, StreetCity::load().unwrap(), Terrain { grid: elev, carpet_lift: lift }, BuildingIndex::new(rings));
+
+        let node = w
+            .plan
+            .nodes
+            .iter()
+            .find(|n| (n.position[0] - 2026.94).hypot(n.position[1] + 1689.61) < 5.0)
+            .expect("Market/Drumm/Main junction node");
+        for app in &node.approaches {
+            let e = &w.plan.entries[app.entry];
+            if w.city.segments[e.road].street_name == "Drumm Street" && e.length < 15.0 {
+                assert!(!e.walk_yield_spans[0].is_empty(), "short Drumm St stub walk must yield inside sf-int-100 pad");
+            }
+        }
+        // No floating Sidewalk slab on Market St carriageway at (2036.0, -1699.0).
+        let mid_pad = w.paved_layers(2036.0, -1699.0);
+        assert!(
+            mid_pad.iter().all(|(_, l)| *l == Layer::Carriageway),
+            "unexpected non-carriageway surface over Market/Drumm pad: {mid_pad:?}"
+        );
+
+        // 2. Market St foreground brick walk bordering open verge carries a flush concrete CurbTop edging band.
+        let m15 = w.cached_mesh(crate::tile_key(node.position[0], node.position[1]));
+        let mut edging_tris = 0usize;
+        for (idx, layer) in m15.indices.chunks_exact(3).zip(&m15.layers) {
+            if *layer != Layer::CurbTop {
+                continue;
+            }
+            let p = [0, 1, 2].map(|q| m15.positions[idx[q] as usize]);
+            let cx = (p[0][0] + p[1][0] + p[2][0]) as f64 / 3.0;
+            let cz = (p[0][2] + p[1][2] + p[2][2]) as f64 / 3.0;
+            if (2037.0..=2062.0).contains(&cx) && (-1710.0..=-1684.0).contains(&cz) && cx + cz > 351.0 {
+                edging_tris += 1;
+            }
+        }
+        assert!(edging_tris >= 2, "Market St foreground brick walk must have concrete edging CurbTop border, got {edging_tris}");
+
+        // 3. Embarcadero midblock curb-ramp flare is smoothly subdivided (not a 2-tri pinched fold).
+        let m17 = w.cached_mesh(crate::tile_key(2257.0, -1901.5));
+        let flare_tris = m17
+            .indices
+            .chunks_exact(3)
+            .zip(&m17.layers)
+            .filter(|(idx, layer)| {
+                if **layer != Layer::Ramp {
+                    return false;
+                }
+                let p = [0, 1, 2].map(|q| m17.positions[idx[q] as usize]);
+                let cx = (p[0][0] + p[1][0] + p[2][0]) as f64 / 3.0;
+                let cz = (p[0][2] + p[1][2] + p[2][2]) as f64 / 3.0;
+                (cx - 2257.0).hypot(cz + 1901.5) < 4.5
+            })
+            .count();
+        assert!(flare_tris >= 16, "Embarcadero curb-ramp flares must be subdivided, got {flare_tris} tris");
+
+        // 4. California St (150 California St corner): no steep sideways-tilted diagonal Verge pit.
+        let m14 = w.cached_mesh(crate::tile_key(1861.5, -1718.5));
+        let twisted_verge = m14
+            .indices
+            .chunks_exact(3)
+            .zip(&m14.layers)
+            .filter(|(idx, layer)| {
+                if **layer != Layer::Verge {
+                    return false;
+                }
+                let p = [0, 1, 2].map(|q| m14.positions[idx[q] as usize]);
+                let cx = (p[0][0] + p[1][0] + p[2][0]) as f64 / 3.0;
+                let cz = (p[0][2] + p[1][2] + p[2][2]) as f64 / 3.0;
+                let n = m14.normals[idx[0] as usize];
+                (1860.0..=1862.5).contains(&cx) && (-1723.5..=-1717.0).contains(&cz) && n[0].abs() > 0.5
+            })
+            .count();
+        assert_eq!(twisted_verge, 0, "California St building corner must not produce a sideways-tilted diagonal Verge pit");
     }
 }
