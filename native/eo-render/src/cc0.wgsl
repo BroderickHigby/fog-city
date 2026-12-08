@@ -2060,20 +2060,25 @@ fn cc0_street_concrete(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy:
         // (`--photo-tonemap`) Tactile dry California broom-finished concrete: keep authentic 4K
         // scanned mineral variation & relief (without harsh dark blotches) plus multi-scale
         // sandy aggregate grain, weathered concrete mottling, and fine mineral tooth.
+        // Enrich sunny clear-day patina/grit slightly while leaving overcast concrete unchanged.
+        let clear_day = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
         let fw_c = max(length(gx), length(gy));
         let keep_c = 1.0 - smoothstep(0.012, 0.085, fw_c);
         let keep_m = 1.0 - smoothstep(0.05, 0.35, fw_c);
-        alb = mix(vec3<f32>(1.0), clamp(alb, vec3<f32>(0.64), vec3<f32>(1.32)), select(0.82, 0.86, kerb));
+        let scan_w = mix(select(0.82, 0.86, kerb), select(0.92, 0.94, kerb), clear_day);
+        alb = mix(vec3<f32>(1.0), clamp(alb, vec3<f32>(0.64), vec3<f32>(1.32)), scan_w);
         let w_cloud = st_noise(p * 1.9 + vec2<f32>(5.3, 2.7)) * 0.58 + st_noise(p * 6.5 + vec2<f32>(1.1, 8.9)) * 0.42;
-        alb = alb * (1.0 + (w_cloud - 0.5) * 0.14 * keep_m);
+        let sand_pat = mix(vec3<f32>(1.0), mix(vec3<f32>(0.96, 0.96, 0.98), vec3<f32>(1.05, 1.00, 0.90), w_cloud), clear_day * keep_m);
+        alb = alb * sand_pat * (1.0 + (w_cloud - 0.5) * mix(0.14, 0.19, clear_day) * keep_m);
         if (keep_c > 0.01) {
             let g0 = st_noise(p * 22.0 + vec2<f32>(3.1, 7.4));
             let g1 = st_noise(p * 58.0 + vec2<f32>(11.7, 2.3));
             let pit = smoothstep(0.76, 0.94, g0 * 0.55 + g1 * 0.45) * keep_c;
-            let agg_var = ((g0 - 0.5) * 0.13 + (g1 - 0.5) * 0.11) * keep_c;
-            alb = alb * (1.0 + agg_var) * (1.0 - 0.18 * pit);
-            rough = clamp(rough + (0.5 - g0) * 0.09 * keep_c + 0.06 * pit, 0.72, 1.18);
-            tn = tn + vec2<f32>((g0 - 0.5) * 0.24, (g1 - 0.5) * 0.24) * keep_c;
+            let grit_boost = mix(1.0, 1.24, clear_day);
+            let agg_var = ((g0 - 0.5) * 0.13 + (g1 - 0.5) * 0.11) * grit_boost * keep_c;
+            alb = alb * (1.0 + agg_var) * (1.0 - mix(0.18, 0.23, clear_day) * pit);
+            rough = clamp(rough + (0.5 - g0) * 0.09 * grit_boost * keep_c + 0.06 * pit, 0.72, 1.18);
+            tn = tn + vec2<f32>((g0 - 0.5) * 0.24, (g1 - 0.5) * 0.24) * grit_boost * keep_c;
         }
     }
     if (plaza) {
@@ -2372,12 +2377,14 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
     // Recalibrate bright cream-beige `pal("verge")` into weathered grey SF concrete / granite coping
     // matching `ST_CONCRETE_BASE` luminance (~0.18-0.22 linear) instead of raw bright cream (~0.68).
     let luma = dot((*s).albedo, CC0_LUMA);
+    let clear_day_v = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
     let target_l = select(
         select(min(luma * 0.42, 0.21), min(luma * 0.35, 0.16), slope > 0.16),
-        select(min(max(luma * 0.64, 0.33), 0.38), min(max(luma * 0.62, 0.34), 0.39), slope > 0.16),
+        select(min(max(luma * 0.64, 0.33), 0.38), min(max(luma * 0.65, 0.34 + 0.03 * clear_day_v), 0.42), slope > 0.16),
         SF_PHOTO_TONEMAP
     );
-    let neutral_grey = select(vec3<f32>(1.01, 0.99, 0.94), vec3<f32>(1.10, 1.01, 0.84), SF_PHOTO_TONEMAP) * max(target_l, 0.08);
+    let pt_verge_tint = mix(vec3<f32>(1.10, 1.01, 0.84), vec3<f32>(1.18, 1.03, 0.74), clear_day_v);
+    let neutral_grey = select(vec3<f32>(1.01, 0.99, 0.94), pt_verge_tint, SF_PHOTO_TONEMAP) * max(target_l, 0.08);
     var alb = mix((*s).albedo, neutral_grey, 0.88 * fade);
     var tn = vec2<f32>(0.0);
     var ao = (*s).ao;
@@ -2415,11 +2422,11 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
             // patina, aggregate pitting, horizontal formwork lift grain, and damp soil foot.
             let streak = st_noise(vec2<f32>(wu * 2.4, world.y * 0.55 + m0 * 0.4));
             let fine_p = st_noise(vec2<f32>(wu * 24.0, world.y * 22.0 + 3.7));
-            let pit_w = smoothstep(0.72, 0.92, m2 * 0.5 + fine_p * 0.5) * keep;
-            let warm_pat = mix(vec3<f32>(0.90, 0.87, 0.81), vec3<f32>(1.06, 1.03, 0.97), streak);
-            alb = alb * warm_pat * (0.86 + 0.26 * (m1 * 0.55 + fine_p * 0.45)) * (1.0 - 0.22 * pit_w);
-            tn = tn + vec2<f32>((m1 - 0.5) * 0.48 + (fine_p - 0.5) * 0.32, (m2 - 0.5) * 0.42) * (fade * (0.40 + 0.60 * keep));
-            ao = ao * (1.0 - 0.22 * pit_w);
+            let pit_w = smoothstep(0.70, 0.91, m2 * 0.5 + fine_p * 0.5) * keep;
+            let warm_pat = mix(vec3<f32>(0.86, 0.81, 0.72), vec3<f32>(1.09, 1.04, 0.94), streak);
+            alb = alb * warm_pat * (0.85 + 0.28 * (m1 * 0.55 + fine_p * 0.45)) * (1.0 - 0.26 * pit_w);
+            tn = tn + vec2<f32>((m1 - 0.5) * 0.54 + (fine_p - 0.5) * 0.36, (m2 - 0.5) * 0.46) * (fade * (0.42 + 0.58 * keep));
+            ao = ao * (1.0 - 0.26 * pit_w);
             if (amb_on()) {
                 let h_foot = max(world.y - amb_plane(world.xz + n.xz * 0.25).z, 0.0);
                 let foot_reach = 0.22 + 0.08 * m0;
@@ -2444,10 +2451,10 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
         // Cast-concrete curb / retaining expansion joints every 1.50 m
         let su = fract(wu / 1.50 + 0.5) - 0.5;
         let du = abs(su) * 1.50;
-        let joint = (1.0 - smoothstep(select(0.008, 0.006, SF_PHOTO_TONEMAP), select(0.024, 0.018, SF_PHOTO_TONEMAP) + fw * 0.65, du)) * keep_j * fade;
-        alb = alb * (1.0 - select(0.34, 0.42, SF_PHOTO_TONEMAP) * joint);
-        ao = ao * (1.0 - select(0.42, 0.48, SF_PHOTO_TONEMAP) * joint);
-        tn.x = tn.x + sign(su) * joint * select(0.44, 0.55, SF_PHOTO_TONEMAP);
+        let joint = (1.0 - smoothstep(select(0.008, 0.006, SF_PHOTO_TONEMAP), select(0.024, 0.019, SF_PHOTO_TONEMAP) + fw * 0.65, du)) * keep_j * fade;
+        alb = alb * (1.0 - select(0.34, 0.48, SF_PHOTO_TONEMAP) * joint);
+        ao = ao * (1.0 - select(0.42, 0.54, SF_PHOTO_TONEMAP) * joint);
+        tn.x = tn.x + sign(su) * joint * select(0.44, 0.62, SF_PHOTO_TONEMAP);
     }
     (*s).albedo = alb;
     (*s).rough = rough;

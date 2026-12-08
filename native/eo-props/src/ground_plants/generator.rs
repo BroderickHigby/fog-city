@@ -1496,6 +1496,63 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
             }
         }
     }
+    // Stray fallen dry leaves & small redwood bark crumbs scattered 2.5-9.5 cm
+    // outside the concrete cutout rim (sits 2.5-5 mm above the sidewalk plane
+    // since `placement.rs` offsets the bed at `ground - 0.004`, and stays well
+    // inside the 15 cm curb top width).
+    const STRAY_LEAF_SRGB: [[u8; 3]; 5] = [
+        [152, 118, 78],
+        [136, 98, 62],
+        [118, 82, 50],
+        [164, 132, 88],
+        [102, 70, 44],
+    ];
+    let n_stray = 28 + (r.next_u64() % 7) as usize;
+    for k in 0..n_stray {
+        let side = k % 4;
+        let along = (r.f() - 0.5) * 0.94;
+        // Concentrate near the cutout lip (2.5-7 cm) with a few strays out to 9.5 cm.
+        let out = 0.028 + r.f() * r.f() * 0.068;
+        let (cx, cz) = match side {
+            0 => (0.5 + out, along),
+            1 => (-0.5 - out, along),
+            2 => (along, 0.5 + out),
+            _ => (along, -0.5 - out),
+        };
+        let is_leaf = r.f() < 0.65;
+        let len = if is_leaf { 0.015 + r.f() * 0.018 } else { 0.008 + r.f() * 0.012 };
+        let wid = len * if is_leaf { 0.45 + r.f() * 0.25 } else { 0.55 + r.f() * 0.35 };
+        // Ensure the entire stray quad stays strictly outside `[-0.5, +0.5]`.
+        let min_out = len.max(wid) + 0.005;
+        let (cx, cz) = match side {
+            0 => (cx.max(0.5 + min_out), cz),
+            1 => (cx.min(-0.5 - min_out), cz),
+            2 => (cx, cz.max(0.5 + min_out)),
+            _ => (cx, cz.min(-0.5 - min_out)),
+        };
+        let ang = r.f() * std::f32::consts::TAU;
+        let (ca, sa) = (ang.cos(), ang.sin());
+        let ux = ca * len;
+        let uz = sa * len;
+        let vx = -sa * wid;
+        let vz = ca * wid;
+        let y0 = 0.0064 + r.f() * 0.0012;
+        let arch = if is_leaf { 0.0024 + r.f() * 0.0018 } else { 0.0014 + r.f() * 0.0012 };
+        let col = if is_leaf {
+            lin3(*r.pick(&STRAY_LEAF_SRGB))
+        } else {
+            lin3(*r.pick(&BED_MULCH_SRGB))
+        };
+        let col = vary(col, r, 0.16, 0.05);
+        let tilt = [r.sym(0.28), 1.0, r.sym(0.28)];
+        let v0 = g.vert([cx - ux, y0 + arch * 0.45, cz - uz], tilt, [0.0, 0.5], col, Part::Dry);
+        let v1 = g.vert([cx + vx, y0, cz + vz], tilt, [0.5, 0.0], mul(col, 0.88), Part::Dry);
+        let v2 = g.vert([cx + ux, y0 + arch, cz + uz], tilt, [1.0, 0.5], mul(col, 1.06), Part::Dry);
+        let v3 = g.vert([cx - vx, y0, cz - vz], tilt, [0.5, 1.0], mul(col, 0.88), Part::Dry);
+        // Upward (+Y) front-face winding: (v1 - v0) x (v3 - v0) = +Y.
+        g.tri(v0, v1, v3);
+        g.tri(v1, v2, v3);
+    }
 }
 
 /// A side-view (x, y) and top-view (x, z) occupancy grid of a mesh, `n` x `n`

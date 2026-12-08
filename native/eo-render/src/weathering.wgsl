@@ -113,9 +113,12 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
     // layer with no kerb line) keep their own tone and take only the soiling below.
     if (cls != SC_FOOTWAY || kd >= 0.0) {
         if (SF_PHOTO_TONEMAP) {
-            // (`--photo-tonemap`) Warm buff-sandstone weathered California concrete
-            // (preserving crisp value separation against dark asphalt without bleaching sterile pale).
-            (*s).albedo = (*s).albedo * vec3<f32>(1.04, 0.96, 0.80);
+            // (`--photo-tonemap`) Warm buff-sandstone weathered California concrete:
+            // preserve overcast's neutral buff-grey while warming sunlit clear-day slabs
+            // ~10% further toward golden California sandstone-buff.
+            let clear_day = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
+            let walk_tint = mix(vec3<f32>(1.04, 0.96, 0.80), vec3<f32>(1.08, 0.96, 0.72), clear_day);
+            (*s).albedo = (*s).albedo * walk_tint;
         } else {
             (*s).albedo = (*s).albedo * WX_WALK_FOLD;
         }
@@ -179,11 +182,14 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         let n2 = mix(0.5, st_noise(q / (WX_STAIN_M * 0.16) + vec2<f32>(11.3, 2.8)), wx_keep(WX_STAIN_M * 0.16, fw));
         let fbm = n0 * 0.52 + n1 * 0.30 + n2 * 0.18;
         let feather = smoothstep(0.36, 0.78, fbm) * (0.55 + 0.45 * n2);
-        let st = feather * busy * (1.0 - 0.7 * clean) * select(1.0, WX_PLAZA_STAIN_SCALE, plaza) * select(1.0, 0.64, SF_PHOTO_TONEMAP);
-        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), select(WX_STAIN_TINT, vec3<f32>(0.87, 0.84, 0.78), SF_PHOTO_TONEMAP), st);
+        let clear_day_st = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
+        let st_scale_pt = mix(0.64, 0.76, clear_day_st);
+        let st_tint_pt = mix(vec3<f32>(0.87, 0.84, 0.78), vec3<f32>(0.84, 0.79, 0.69), clear_day_st);
+        let st = feather * busy * (1.0 - 0.7 * clean) * select(1.0, WX_PLAZA_STAIN_SCALE, plaza) * select(1.0, st_scale_pt, SF_PHOTO_TONEMAP);
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), select(WX_STAIN_TINT, st_tint_pt, SF_PHOTO_TONEMAP), st);
         // Gentle foot-traffic patina across larger patches.
         let mot = mix(0.5, st_noise(q / 6.5 + 2.9), wx_keep(6.5, fw)) * 0.65 + mix(0.5, st_noise(q / 2.4 + 6.1), wx_keep(2.4, fw)) * 0.35;
-        let mot_k = select(WX_MOTTLE_DARK, WX_PLAZA_MOTTLE_DARK, plaza) * select(1.0, 0.80, SF_PHOTO_TONEMAP);
+        let mot_k = select(WX_MOTTLE_DARK, WX_PLAZA_MOTTLE_DARK, plaza) * select(1.0, mix(0.80, 0.92, clear_day_st), SF_PHOTO_TONEMAP);
         (*s).albedo = (*s).albedo * (1.0 - mot_k * smoothstep(0.30, 0.85, mot) * busy);
         // Trodden gum: sparse clusters on busy sidewalks, much sparser on open plazas.
         let clus = select(
