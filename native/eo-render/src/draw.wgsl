@@ -711,6 +711,11 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         sx_deck_weather(&s, in.world, in.aux.y * 6.35, n_geom, dpx, dpy, (objects[in.object].kind & SX_BORE_BIT) != 0u); // (`--structure-weather`, structures.wgsl)
     }
 // sf:end
+// sf:GLOBAL_PATINA+
+    if (SF_GLOBAL_PATINA && cls == SC_FOOTWAY) {
+        cc0_global_footway_patina(&s, in.world, n_geom, dpx, dpy, cc0_p_plaza.w > 0.5);
+    }
+// sf:end
     sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
 // sf:TAA_POLISH+
     if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
@@ -2577,6 +2582,11 @@ fn shade(in: VOut) -> vec4<f32> {
             sl_structure(&s, in.world, n, dpx, dpy); // street life (`--street-life`): graffiti round the columns' bases
         }
         use_bore = sx_in_bore(in.object); // a tunnel bore's lining and walkways
+// sf:GLOBAL_PATINA+
+        if (SF_GLOBAL_PATINA && !use_bore) {
+            cc0_global_patina(&s, m, in.material, in.world, n, dpx, dpy, in.object, false, false);
+        }
+// sf:end
     } else {
     s.albedo = m.base.rgb;
     s.rough = m.params.x;
@@ -2862,10 +2872,16 @@ fn shade(in: VOut) -> vec4<f32> {
             lm_wet_ground(&s, in.world); // the wet margin at the waterline (beach-surface.js)
         }
     }
+// sf:GLOBAL_PATINA+
+    var gp_is_esc = false;
+// sf:end
 // sf:ESCALATORS+
     if (((objects[in.object].kind & 255u) == 9u || (objects[in.object].kind & 255u) == 10u) && abs(in.aux.y - ESC_TAG) < 0.004) {
         esc_step_finish(&s, in.world, n, dpx, dpy);
     }
+// sf:end
+// sf:ESCALATORS&GLOBAL_PATINA+
+    gp_is_esc = ((objects[in.object].kind & 255u) == 9u || (objects[in.object].kind & 255u) == 10u) && abs(in.aux.y - ESC_TAG) < 0.004;
 // sf:end
     if (SF_PARK_AERIAL_GROUND && (park_ground || surveyed_park_ground)) {
         let cover = select(in.aux.y, clamp((-127.0*in.aux.y-1.0)/126.0,0.0,1.0), surveyed_park_ground);
@@ -3994,7 +4010,7 @@ fn shade(in: VOut) -> vec4<f32> {
                         s.rough = clamp(0.25 + 0.09 * brush + 0.06 * mottle, 0.16, 0.42);
                         s.metal = 0.86;
                     }
-                } else if (acc_tag == -11 && (n.y > 0.72 || (SF_STATION_PATINA && abs(n.y) < 0.55))) {
+                } else if (acc_tag == -11 && (n.y > 0.72 || ((SF_STATION_PATINA || SF_GLOBAL_PATINA) && abs(n.y) < 0.55))) {
                     // Street-well concrete landings, stair treads & vertical risers aligned strictly to the
                     // well/escalator axis (zero 45-degree diagonal X-seams). Under `--station-patina`, adds
                     // lived-in human multi-walk wear lanes, scuffed/chipped nosings, riser-tread inner corner
@@ -4036,13 +4052,13 @@ fn shade(in: VOut) -> vec4<f32> {
                         let js = abs(fract((s_w + 0.55) / 1.15) - 0.5) * 1.15;
                         let jx = abs(fract((x_w + 0.55) / 1.15) - 0.5) * 1.15;
                         let joint_d = min(js, jx);
-                        let joint = (1.0 - smoothstep(0.0025, 0.0065 + acc_fw * 0.5, joint_d)) * keep_j * select(1.0, 0.25, SF_STATION_PATINA && on_flight);
+                        let joint = (1.0 - smoothstep(0.0025, 0.0065 + acc_fw * 0.5, joint_d)) * keep_j * select(1.0, 0.25, (SF_STATION_PATINA || SF_GLOBAL_PATINA) && on_flight);
                         let slab_id = floor((s_w + 0.55) / 1.15) * 13.7 + floor((x_w + 0.55) / 1.15) * 29.3;
                         let slab_var = 0.96 + 0.07 * st_noise(vec2<f32>(slab_id, 4.1));
                         let broom = (st_noise(vec2<f32>(s_w * 42.0, x_w * 6.0)) - 0.5) * (1.0 - smoothstep(0.003, 0.016, acc_fw));
                         s.albedo = s.albedo * slab_var * (1.0 + 0.07 * broom) * (1.0 - 0.34 * joint);
                         s.rough = clamp(s.rough + 0.08 * joint - 0.04 * broom, 0.65, 0.95);
-                        if (SF_STATION_PATINA) {
+                        if (SF_STATION_PATINA || SF_GLOBAL_PATINA) {
                             // Twin human commuter walking paths (ascending + descending lanes centered at +-0.34 m)
                             // with organic lateral wander so decades of footsteps look genuinely human, never striped.
                             let wander = (st_noise(vec2<f32>(s_w * 0.32, 3.7)) - 0.5) * 0.16;
@@ -4101,7 +4117,7 @@ fn shade(in: VOut) -> vec4<f32> {
                                 let near_wall = smoothstep(0.55, 1.45, abs(x_w));
                                 let near_foot = 1.0 - smoothstep(0.6, 3.2, abs(in.world.y - w_floor_y));
                                 let damp_raw = (0.68 * damp_n0 + 0.32 * damp_n1) + 0.16 * near_wall + 0.08 * joint;
-                                let damp_m = smoothstep(0.46, 0.74, damp_raw) * near_foot;
+                                let damp_m = select(0.0, smoothstep(0.46, 0.74, damp_raw) * near_foot, SF_STATION_PATINA);
                                 let scuff_k = (0.55 * wear_macro + 0.45 * wear_mid) * land_path;
                                 var col = s.albedo * (1.0 - 0.18 * scuff_k) * (1.0 - 0.20 * grit_speck * land_path);
                                 col = col * (1.0 + 0.10 * scr_a - 0.08 * scratches);
@@ -4113,7 +4129,7 @@ fn shade(in: VOut) -> vec4<f32> {
                                 s.ao = s.ao * (1.0 - 0.24 * damp_m) * (1.0 - 0.18 * joint) * (1.0 - 0.14 * near_wall);
                             }
                         }
-                    } else if (SF_STATION_PATINA) {
+                    } else if (SF_STATION_PATINA || SF_GLOBAL_PATINA) {
                         // Vertical stair risers: soft bottom tread-corner dust line, subtle high-frequency
                         // rubber heel-drag streaks in the walking lanes, and gentle per-riser concrete variation.
                         let step_h = fract((in.world.y - w_floor_y) / 0.165);
@@ -4132,7 +4148,7 @@ fn shade(in: VOut) -> vec4<f32> {
                         s.rough = clamp(mix(0.86, 0.56, toe_scuff) + 0.08 * bot_dirt - 0.05 * top_lip, 0.44, 0.96);
                         s.ao = s.ao * (1.0 - 0.34 * bot_dirt) * (1.0 - 0.12 * toe_scuff) * (1.0 - 0.12 * top_lip);
                     }
-                } else if (acc_tag == -12 && SF_STATION_PATINA) {
+                } else if (acc_tag == -12 && (SF_STATION_PATINA || SF_GLOBAL_PATINA)) {
                     // Street-well cast concrete retaining walls & bulkhead: board-form mineral seepage streaks,
                     // diagonal kick/mop grime along the stair edge, and subtle human hand-rub patina near rails.
                     let w_seed = in.world.x * 0.7071068 - in.world.z * 0.7071068;
@@ -4645,6 +4661,18 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:WORLD_DECALS_PLAZA+
         if (CC0_WORLD_DECALS && !st_unified && !lm_is_surf && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
             cc0_plaza_decals(&s, in.world, n, dpx, dpy);
+        }
+// sf:end
+// sf:GLOBAL_PATINA+
+        // (`--global-patina`) Engine-wide material-class & geometric surface patina.
+        // Skips `st_unified` when `SF_STATION_PATINA` is also active so Embarcadero's
+        // calibrated granite, marble & louver finishes compose cleanly with zero double-darkening.
+        if (SF_GLOBAL_PATINA && !(st_unified && SF_STATION_PATINA) && (!st_unified || st_decal_ok)
+            && !gp_is_esc && !lm_road_or_marking && !fc_on && !sgn_on && !house_finish
+            && (!SF_HOUSE || (objects[in.object].kind & 0xfffffe00u) == 0u)
+            && !sx_in_bore(in.object)) {
+            let gp_acc = SF_LANDMARK_ACCESS && CITY_CLASS != CITY_SPECIAL && (lm_kind == 9u || lm_kind == 10u);
+            cc0_global_patina(&s, m, in.material, in.world, n, dpx, dpy, in.object, gp_acc, st_unified);
         }
 // sf:end
         if (!st_unified && sx_in_bore(in.object)) {
