@@ -91,21 +91,6 @@ fn at(e: &Entry, s: f64, u: f64) -> (f64, f64, eo_street::plan::Frame) {
     (f.x + f.nx * u, f.z + f.nz * u, f)
 }
 
-fn grad_at(w: &PropsWorld, x: f64, z: f64) -> [f32; 2] {
-    let d = 0.3;
-    let gx = ((w.ground(x + d, z) - w.ground(x - d, z)) / (2.0 * d)) as f32;
-    let gz = ((w.ground(x, z + d) - w.ground(x, z - d)) / (2.0 * d)) as f32;
-    // Clamp vertical curb/retaining-wall discontinuities so slope shear cannot
-    // stretch a small ground plant into a tall polygon spike.
-    let mag = gx.hypot(gz);
-    if mag > 0.50 {
-        let s = 0.50 / mag;
-        [gx * s, gz * s]
-    } else {
-        [gx, gz]
-    }
-}
-
 /// Longitudinal street-tangent grade for curb/gutter/walk-joint crack plants:
 /// samples strictly along `(tx, tz)` so the 15 cm vertical curb step never
 /// enters the slope shear and stretches moss/weeds into spikes.
@@ -309,76 +294,237 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
     if s1 - s0 < 0.6 {
         return;
     }
-    // the bed: pieces about as long as the strip is wide, off the basin (its own soil).
-    let bed = index("bed");
-    let piece = width.clamp(0.6, 1.2);
-    let n = ((s1 - s0) / piece).ceil() as i32;
     let ulat = 0.5 * (u0 + u1);
-    for i in 0..n {
-        let (a, b) = (s0 + i as f64 * (s1 - s0) / n as f64, s0 + (i + 1) as f64 * (s1 - s0) / n as f64);
-        let sm = 0.5 * (a + b);
-        let (x, z, f) = at(e, sm, side * ulat);
-        if basin.is_some_and(|bs| in_basin(bs, x, z, -0.05)) && kind == Strip::Curb {
-            continue;
+    let u_in0 = (u0 + 0.04).min(ulat);
+    let u_in1 = (u1 - 0.04).max(ulat);
+    let valid_at = |s: f64| -> bool {
+        let (xm, zm, _) = at(e, s, side * ulat);
+        let (x0, z0, _) = at(e, s, side * u_in0);
+        let (x1, z1, _) = at(e, s, side * u_in1);
+        !w.street.buildings.contains(xm, zm)
+            && !w.street.buildings.contains(x0, z0)
+            && !w.street.buildings.contains(x1, z1)
+            && same_level(w, e, s, lat, xm, zm)
+    };
+    // Find the maximal valid contiguous span around the tree inside [s0, s1].
+    let s_anchor = s_t.clamp(s0, s1);
+    let (va, vb) = if valid_at(s_anchor) {
+        let mut a = s_anchor;
+        while a > s0 && valid_at((a - 0.20).max(s0)) {
+            a = (a - 0.20).max(s0);
         }
-        if w.street.buildings.contains(x, z) || !same_level(w, e, sm, lat, x, z) {
-            continue;
+        let mut b = s_anchor;
+        while b < s1 && valid_at((b + 0.20).min(s1)) {
+            b = (b + 0.20).min(s1);
         }
-        if let Some(bed) = bed {
+        (a, b)
+    } else {
+        (s0, s1)
+    };
+    if vb - va < 0.6 {
+        return;
+    }
+    // Planar sidewalk gradient strictly inside [u_in0, u_in1] x [sa, sb] so the 15 cm
+    // curb step never enters the bed or shrub slope shear.
+    let strip_grad = |sa: f64, sb: f64| -> [f32; 2] {
+        let sm = 0.5 * (sa + sb);
+        let (_, _, f) = at(e, sm, side * ulat);
+        let pad_s = 0.05 * (sb - sa);
+        let (xa, za, _) = at(e, sa + pad_s, side * ulat);
+        let (xb, zb, _) = at(e, sb - pad_s, side * ulat);
+        let ds = ((sb - sa) - 2.0 * pad_s).max(0.1);
+        let g_t = ((w.ground(xb, zb) - w.ground(xa, za)) / ds).clamp(-0.35, 0.35);
+        let (x0, z0, _) = at(e, sm, side * u_in0);
+        let (x1, z1, _) = at(e, sm, side * u_in1);
+        let dn = side * (u_in1 - u_in0);
+        let g_n = if dn.abs() > 0.08 {
+            ((w.ground(x1, z1) - w.ground(x0, z0)) / dn).clamp(-0.12, 0.12)
+        } else {
+            0.0
+        };
+        [(g_t * f.tx + g_n * f.nx) as f32, (g_t * f.tz + g_n * f.nz) as f32]
+    };
+    let full_grad = strip_grad(va, vb);
+    // Emit ONE continuous unbroken mulch bed spanning the entire [va, vb] strip
+    // right around the tree trunk (splitting only on sharply curved curbs, with
+    // segment centers >= 1.3 m apart so lattice deduplication never drops a piece).
+    if let Some(bed) = index("bed") {
+        let (xa, za, _) = at(e, va, side * ulat);
+        let (xb, zb, _) = at(e, vb, side * ulat);
+        let (xm, zm, _) = at(e, 0.5 * (va + vb), side * ulat);
+        let sagitta = (xm - 0.5 * (xa + xb)).hypot(zm - 0.5 * (za + zb));
+        let n_seg = if sagitta <= 0.045 { 1usize } else { ((vb - va) / 1.8).ceil().clamp(2.0, 4.0) as usize };
+        let sp = &table()[bed];
+        for seg_i in 0..n_seg {
+            let mut a = va + seg_i as f64 * (vb - va) / n_seg as f64;
+            let mut b = va + (seg_i + 1) as f64 * (vb - va) / n_seg as f64;
+            if seg_i > 0 {
+                a -= 0.05;
+            }
+            if seg_i + 1 < n_seg {
+                b += 0.05;
+            }
+            let sm = 0.5 * (a + b);
+            let (cx, cz, f) = at(e, sm, side * ulat);
+            let grad = strip_grad(a, b);
+            let mut y_base = f64::MIN;
+            for iu in 0..3 {
+                let u = u0 + 0.02 + (iu as f64 / 2.0) * (width - 0.04).max(0.0);
+                for is in 0..5 {
+                    let s = a + (is as f64 / 4.0) * (b - a);
+                    let (px, pz, _) = at(e, s, side * u);
+                    let plane_off = grad[0] as f64 * (px - cx) + grad[1] as f64 * (pz - cz);
+                    y_base = y_base.max(w.ground(px, pz) - plane_off);
+                }
+            }
+            let mut y_pos = y_base + 0.003;
+            // Ensure the bed's +12 mm top rim clears the tree basin panel by >= 3 mm
+            // across all 4 basin corners so the bed wraps the trunk with zero Z-fighting.
+            if let Some(bs) = basin.filter(|_| kind == Strip::Curb) {
+                let (bc, bax, baz) = basin_frame(bs);
+                let bslope = basins::slope_of(bs.variant);
+                let (ha, hc) = (0.5 * bs.scale[2] as f64, 0.5 * bs.scale[0] as f64);
+                for &(su, sv) in &[(-hc, -ha), (-hc, ha), (hc, -ha), (hc, ha)] {
+                    let px = bc[0] + bax[0] * su + baz[0] * sv;
+                    let pz = bc[1] + bax[1] * su + baz[1] * sv;
+                    let by = bs.pos[1] + sv * bslope;
+                    let plane_off = grad[0] as f64 * (px - cx) + grad[1] as f64 * (pz - cz);
+                    y_pos = y_pos.max(by - plane_off - 0.009);
+                }
+            }
             let yaw = f.tx.atan2(f.tz) as f32;
-            let y = w.ground(x, z);
-            let sp = &table()[bed];
-            let c = cell_of(sp, x, z);
+            let c = cell_of(sp, cx, cz);
             if o.taken.insert((bed as u16, c.0, c.1)) {
-                let (seed, _, _, _, tint) = jitter(sp, x, z);
-                o.plants.push(GroundPlant { species: bed as u16, site: Site::Kerb, pos: [x, y - 0.004, z], yaw, scale: [width as f32 * 1.02, 1.0, (b - a) as f32 * 1.04], lean: 0.0, tint, grad: grad_at(w, x, z), seed });
+                let (seed, _, _, _, tint) = jitter(sp, cx, cz);
+                o.plants.push(GroundPlant {
+                    species: bed as u16,
+                    site: Site::Kerb,
+                    pos: [cx, y_pos, cz],
+                    yaw,
+                    scale: [width as f32, 1.0, (b - a) as f32],
+                    lean: 0.0,
+                    tint,
+                    grad,
+                    seed,
+                });
             }
         }
     }
-    // the scheme: two to four plants, weighted by how common each is in the city's strips (INFERRED).
-    let all = ids(&[("agapanthus", 0.22), ("lavender", 0.14), ("rosemary", 0.14), ("ceanothus", 0.11), ("salvia", 0.1), ("valerian", 0.1), ("aeonium", 0.11), ("alyssum", 0.08)]);
-    let count = 2 + (unit(h.rotate_left(5)) * 2.99) as usize;
+    // the scheme: three to four lush Mediterranean SF strip plants in overlapping drifts (INFERRED).
+    let all = ids(&[
+        ("agapanthus", 0.24),
+        ("rosemary", 0.18),
+        ("ceanothus", 0.15),
+        ("salvia", 0.12),
+        ("lavender", 0.11),
+        ("valerian", 0.10),
+        ("aeonium", 0.05),
+        ("alyssum", 0.05),
+    ]);
+    let fillers = ids(&[
+        ("agapanthus", 1.0),
+        ("valerian", 1.0),
+        ("lavender", 1.0),
+        ("alyssum", 1.0),
+        ("rosemary", 1.0),
+        ("ceanothus", 1.0),
+    ]);
+    let target_count = 3 + (unit(h.rotate_left(5)) * 1.99) as usize;
     let mut scheme: Vec<(usize, f64)> = vec![];
-    for q in 0..count {
-        let id = pick(&all, unit(h.rotate_left(9 + 4 * q as u32)) as f64);
+    for q in 0..10 {
+        if scheme.len() >= target_count {
+            break;
+        }
+        let id = pick(&all, unit(h.rotate_left(9 + 3 * q as u32)) as f64);
         if !scheme.iter().any(|s| s.0 == id) {
             scheme.push((id, 1.0 + unit(h.rotate_left(23 + q as u32)) as f64));
         }
     }
-    // plant spacing: the scheme's mean spread, a little under (beds are planted full).
-    let pitch = scheme.iter().map(|s| 0.5 * (table()[s.0].spread_m[0] + table()[s.0].spread_m[1]) as f64).sum::<f64>() / scheme.len() as f64 * 0.58;
-    let pitch = pitch.max(0.25);
-    let nu = ((u1 - u0) / pitch).floor().max(1.0) as i32;
-    let nv = ((s1 - s0) / pitch).floor().max(1.0) as i32;
+    if scheme.is_empty() {
+        return;
+    }
+    // Pick the preferred species when its lattice cell is free, otherwise rotate through
+    // companion species in the strip scheme & lush fillers so 0.8 m lattice cells never
+    // leave bare gaps in the dense curbside planting pile.
+    let pick_free = |o: &Out, pref: usize, x: f64, z: f64, rot: usize| -> Option<usize> {
+        let free = |id: usize| {
+            let c = cell_of(&table()[id], x, z);
+            !o.taken.contains(&(id as u16, c.0, c.1))
+        };
+        if free(pref) {
+            return Some(pref);
+        }
+        for k in 0..scheme.len() {
+            let id = scheme[(rot + k) % scheme.len()].0;
+            if free(id) {
+                return Some(id);
+            }
+        }
+        for k in 0..fillers.len() {
+            let id = fillers[(rot + k) % fillers.len()].0;
+            if free(id) {
+                return Some(id);
+            }
+        }
+        None
+    };
+    // Dense staggered curbside planting grid: interlocking shrubs & perennials brimming
+    // across the unbroken mulch bed with zero bare separated gaps.
+    let mean_spread = scheme.iter().map(|s| 0.5 * (table()[s.0].spread_m[0] + table()[s.0].spread_m[1]) as f64).sum::<f64>() / scheme.len() as f64;
+    let pitch = (mean_spread * 0.36).clamp(0.20, 0.36);
+    let nu = ((u1 - u0) / pitch).round().max(if u1 - u0 >= 0.70 { 2.0 } else { 1.0 }) as i32;
+    let nv = ((vb - va) / pitch).round().max(3.0) as i32;
+    let u_step = (u1 - u0) / nu as f64;
+    let s_step = (vb - va) / nv as f64;
     for i in 0..nu {
         for j in 0..nv {
-            let u = u0 + (i as f64 + 0.5) * (u1 - u0) / nu as f64;
-            let s = s0 + (j as f64 + 0.5) * (s1 - s0) / nv as f64;
+            let u = u0 + (i as f64 + 0.5) * u_step;
+            let stagger = if i % 2 == 1 { 0.35 * s_step } else { 0.0 };
+            let s = va + (j as f64 + 0.5) * s_step + stagger;
             let r = hash_pos(s, u + e.half * 13.0 + tree.pos[0], 0x91a7);
-            let du = (unit(r) as f64 - 0.5) * 0.5 * (u1 - u0) / nu as f64;
-            let ds = (unit(r.rotate_left(11)) as f64 - 0.5) * 0.6 * pitch;
-            let (x, z, _) = at(e, s + ds, side * (u + du));
-            if (x - tree.pos[0]).hypot(z - tree.pos[2]) < TRUNK_CLEAR_M + 0.1 || w.street.buildings.contains(x, z) || !same_level(w, e, s + ds, lat, x, z) {
+            let du = (unit(r) as f64 - 0.5) * 0.45 * u_step;
+            let ds = (unit(r.rotate_left(11)) as f64 - 0.5) * 0.55 * s_step;
+            let u_clamped = (u + du).clamp(u0 + 0.08, u1 - 0.08);
+            let s_clamped = (s + ds).clamp(va + 0.09, vb - 0.09);
+            let (x, z, _) = at(e, s_clamped, side * u_clamped);
+            if (x - tree.pos[0]).hypot(z - tree.pos[2]) < 0.20 || w.street.buildings.contains(x, z) || !same_level(w, e, s_clamped, lat, x, z) {
                 continue;
             }
             // drifts: the species follows a slow field along the strip, mixed at its edges.
-            let drift = ((s / (2.0 * pitch)).floor() as i64 * 7919 + (h as i64 & 0xff)) as u32;
-            let pickv = 0.8 * unit(drift.wrapping_mul(0x9e37_79b9)) as f64 + 0.2 * unit(r.rotate_left(17)) as f64;
-            let id = pick(&scheme, pickv);
-            let in_b = basin.is_some_and(|bs| in_basin(bs, x, z, 0.0));
-            // (in the basin: on its panel, tilted with the street's grade along the kerb.)
-            let y = match basin.filter(|_| in_b) {
-                Some(b) => {
-                    let (c, _, az) = basin_frame(b);
-                    b.pos[1] + ((x - c[0]) * az[0] + (z - c[1]) * az[1]) * basins::slope_of(b.variant) + 0.002
-                }
-                None => w.ground(x, z) + 0.012,
-            };
-            // a strip plant is no wider than the strip leaves it (its spread held to the bed).
+            let drift = ((s_clamped / (2.2 * pitch)).floor() as i64 * 7919 + (h as i64 & 0xff)) as u32;
+            let pickv = 0.75 * unit(drift.wrapping_mul(0x9e37_79b9)) as f64 + 0.25 * unit(r.rotate_left(17)) as f64;
+            let pref = pick(&scheme, pickv);
+            let Some(id) = pick_free(o, pref, x, z, (i as usize + j as usize) + (r as usize & 7)) else { continue };
+            let y = w.ground(x, z) + 0.020;
             let sp = &table()[id];
-            let fit = ((u1 - u0) / sp.spread_m[1] as f64).clamp(0.55, 1.0) as f32;
-            o.put(id, Site::Kerb, x, y, z, grad_at(w, x, z), None, fit, 1.0);
+            // Allow shrubs & perennials to interlock smoothly across the bed width.
+            let fit = ((u1 - u0) / sp.spread_m[1] as f64 * 1.15).clamp(0.72, 1.22) as f32;
+            o.put(id, Site::Kerb, x, y, z, full_grad, None, fit, 1.0);
         }
+    }
+    // Lush trunk-hugging understory ring (0.23..0.44 m around the trunk) so the trunk
+    // rises seamlessly out of dense overlapping foliage instead of a bare mulch ring.
+    let collar_ring = ids(&[("agapanthus", 0.34), ("rosemary", 0.22), ("salvia", 0.16), ("lavender", 0.14), ("valerian", 0.14)]);
+    let n_collar = 6;
+    let a0 = unit(h.rotate_left(13)) as f64 * std::f64::consts::TAU;
+    for q in 0..n_collar {
+        let rq = hash_pos(tree.pos[0] + q as f64 * 0.37, tree.pos[2] - q as f64 * 0.29, 0x7a0c);
+        let ang = a0 + q as f64 * std::f64::consts::TAU / n_collar as f64 + (unit(rq) as f64 - 0.5) * 0.35;
+        let rad = 0.24 + 0.18 * unit(rq.rotate_left(7)) as f64;
+        let (x, z) = (tree.pos[0] + ang.cos() * rad, tree.pos[2] + ang.sin() * rad);
+        let Some((sc, _, lat_c)) = project(e, x, z) else { continue };
+        let u_abs = lat_c.abs();
+        if sc < va + 0.08 || sc > vb - 0.08 || u_abs < u0 + 0.06 || u_abs > u1 - 0.06 {
+            continue;
+        }
+        if w.street.buildings.contains(x, z) || !same_level(w, e, sc, lat, x, z) {
+            continue;
+        }
+        let pref = pick(&collar_ring, unit(rq.rotate_left(15)) as f64);
+        let Some(id) = pick_free(o, pref, x, z, q + (rq as usize & 7)) else { continue };
+        let sp = &table()[id];
+        let fit = ((u1 - u0) / sp.spread_m[1] as f64 * 0.95).clamp(0.65, 1.08) as f32;
+        o.put(id, Site::Kerb, x, w.ground(x, z) + 0.020, z, full_grad, None, fit, 1.0);
     }
     // a little litter and a weed or two in the bed (INFERRED).
     for q in 0..3 {
@@ -386,7 +532,7 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
         if unit(r) > 0.45 {
             continue;
         }
-        let s = s0 + (s1 - s0) * unit(r.rotate_left(3)) as f64;
+        let s = va + (vb - va) * unit(r.rotate_left(3)) as f64;
         let u = u0 + (u1 - u0) * unit(r.rotate_left(7)) as f64;
         let (x, z, _) = at(e, s, side * u);
         if !same_level(w, e, s, lat, x, z) {
@@ -394,7 +540,7 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
         }
         let id = if q == 0 { index("litter") } else { index(if unit(r.rotate_left(9)) < 0.5 { "poa" } else { "dandelion" }) };
         if let Some(id) = id {
-            o.put(id, Site::Kerb, x, w.ground(x, z) + 0.012, z, grad_at(w, x, z), None, 1.0, 1.0);
+            o.put(id, Site::Kerb, x, w.ground(x, z) + 0.020, z, full_grad, None, 1.0, 1.0);
         }
     }
 }

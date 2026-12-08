@@ -768,7 +768,7 @@ fn mat(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let spread = r.range(sp.spread_m);
     let h = r.range(sp.height_m);
     let base = leaf_colour(sp, r);
-    let stem = lin3(sp.stem_srgb);
+    let stem = mul(lin3(sp.stem_srgb), 0.72);
     let col = if bloom { flower_colour(sp, r) } else { base };
     let grow = g.grow_k();
     let from = g.m.v.len();
@@ -797,7 +797,7 @@ fn mat(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
             let w = r.range(sp.leaf_wid_m);
             leaf_k += 1;
             if g.kept(leaf_k) {
-                g.diamond(p, d, face_up(d), l * grow.min(1.3), w * grow * 1.2, c, Part::Leaf);
+                g.diamond(p, d, face_up(d), l * 1.25 * grow.min(1.3), w * 1.9 * grow.min(1.4), c, Part::Leaf);
             }
         }
         if bloom && g.kept(1000 + k) {
@@ -810,7 +810,7 @@ fn mat(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
                 let rr = (1.0 - z * z).max(0.0).sqrt();
                 let d = [rr * a.cos(), z.abs() * 0.8 + 0.2, rr * a.sin()];
                 let p = madd(end, norm(d), rad * (0.7 + 0.3 * r.f()));
-                let s = r.range(f.size_m) * grow.min(1.6);
+                let s = r.range(f.size_m) * 1.25 * grow.min(1.6);
                 g.diamond(p, ortho(norm(d)), norm(d), s, s, vary(c, r, 0.04, 0.0), Part::Flower);
             }
         }
@@ -824,10 +824,12 @@ fn mat(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
 fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let sow = sp.leaf_shape == "runcinate";
     let n = r.int(sp.stems);
+    let n = if sow { n } else { ((n as f32 * 1.25).round() as u32).min(20) };
     let h = r.range(sp.height_m);
     let spread = r.range(sp.spread_m);
-    let base = leaf_colour(sp, r);
-    let stem = lin3(sp.stem_srgb);
+    let base0 = leaf_colour(sp, r);
+    let base = if sow { base0 } else { [base0[0] * 0.78, base0[1] * 0.90, base0[2] * 0.78] };
+    let stem = if sow { lin3(sp.stem_srgb) } else { mul(lin3(sp.stem_srgb), 0.62) };
     let grow = g.grow_k();
     let from = g.m.v.len();
     let col = sp.flower.as_ref().map(|_| flower_colour(sp, r)).unwrap_or(base);
@@ -861,7 +863,7 @@ fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
         let pairs = r.int(sp.leaves);
         let mut a0 = r.f() * std::f32::consts::TAU;
         for j in 0..pairs {
-            let t = 0.12 + 0.6 * j as f32 / pairs.max(1) as f32;
+            let t = if sow { 0.12 + 0.6 * j as f32 / pairs.max(1) as f32 } else { 0.06 + 0.74 * j as f32 / pairs.max(1) as f32 };
             let i = ((t * 5.0) as usize).min(4);
             let p = lerp(pts[i], pts[i + 1], t * 5.0 - i as f32);
             let along = norm(sub(pts[i + 1], pts[i]));
@@ -872,12 +874,12 @@ fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
                 let side = rot(ortho(along), along, a);
                 let d = norm(add(mul(along, 0.55), side));
                 let c = leaf_c(sp, r, base, 0.08, 0.03);
-                let l = r.range(sp.leaf_len_m) * size;
-                let w = r.range(sp.leaf_wid_m) * size;
+                let l = r.range(sp.leaf_len_m) * size * if sow { 1.0 } else { 1.25 };
+                let w = r.range(sp.leaf_wid_m) * size * if sow { 1.0 } else { 1.55 };
                 leaf_k += 1;
                 if g.kept(leaf_k) {
                     let shape = if sow { Shape::Runcinate } else { Shape::Lanceolate };
-                    g.blade(&Blade { base: p, dir: d, up: face_up(d), len: l * grow.min(1.4), wid: w * grow.min(1.4), segs: if sow { g.segs(8) } else { g.segs(3) }, shape, fold: 0.18, curl: -0.35, twist: r.sym(0.3), notch: 0.0, c0: mul(c, 0.85), c1: c, part: Part::Leaf });
+                    g.blade(&Blade { base: p, dir: d, up: face_up(d), len: l * grow.min(1.4), wid: w * grow.min(1.4), segs: if sow { g.segs(8) } else { g.segs(2) }, shape, fold: 0.18, curl: -0.35, twist: r.sym(0.3), notch: 0.0, c0: mul(c, 0.85), c1: c, part: Part::Leaf });
                 }
             }
             // opposite pairs turn a quarter at each node (decussate), alternate leaves by the golden angle.
@@ -927,7 +929,7 @@ fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
 /// in flower, tall scapes with round umbels of trumpet florets; out of it, now
 /// and then last year's dry scape with its seed capsules.
 fn strap(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
-    let fans = r.int(sp.stems);
+    let fans = ((r.int(sp.stems) as f32 * 1.65).round() as u32).clamp(4, 7);
     let base = leaf_colour(sp, r);
     let stem = lin3(sp.stem_srgb);
     let grow = g.grow_k();
@@ -935,24 +937,24 @@ fn strap(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let mut leaf_k = 0;
     for f in 0..fans {
         let faz = f as f32 / fans as f32 * std::f32::consts::TAU + r.sym(0.6);
-        let foot = [faz.cos() * spread * 0.12, 0.0, faz.sin() * spread * 0.12];
+        let foot = [faz.cos() * spread * 0.16, 0.0, faz.sin() * spread * 0.16];
         let plane = faz + std::f32::consts::FRAC_PI_2 + r.sym(0.4);
-        let n = r.int(sp.leaves);
+        let n = ((r.int(sp.leaves) as f32 * 1.35).round() as u32).min(16);
         for k in 0..n {
             let side = if k % 2 == 0 { 1.0 } else { -1.0 };
             let outer = (k as f32 / n.max(1) as f32).sqrt();
             let az = plane + if side > 0.0 { 0.0 } else { std::f32::consts::PI } + r.sym(0.35);
-            let el = 1.45 - outer * (0.45 + 0.3 * r.f());
+            let el = 1.38 - outer * (0.62 + 0.28 * r.f());
             let d = dir_ae(az, el);
-            let len = r.range(sp.leaf_len_m) * (0.6 + 0.4 * outer);
-            let wid = r.range(sp.leaf_wid_m);
+            let len = r.range(sp.leaf_len_m) * (0.62 + 0.38 * outer);
+            let wid = r.range(sp.leaf_wid_m) * 1.25;
             let c = leaf_c(sp, r, base, 0.1, 0.04);
             let curl = -(0.35 + 0.55 * r.f()) * (0.3 + outer);
             leaf_k += 1;
             if !g.kept(leaf_k) {
                 continue;
             }
-            g.blade(&Blade { base: foot, dir: d, up: face_up(d), len, wid: wid * grow.min(1.5), segs: g.segs(7), shape: Shape::Strap, fold: 0.35, curl, twist: r.sym(0.5), notch: 0.0, c0: [c[0] * 1.25, c[1] * 1.15, c[2] * 0.8], c1: c, part: Part::Leaf });
+            g.blade(&Blade { base: foot, dir: d, up: face_up(d), len, wid: wid * grow.min(1.5), segs: g.segs(5), shape: Shape::Strap, fold: 0.35, curl, twist: r.sym(0.5), notch: 0.0, c0: [c[0] * 1.20, c[1] * 1.12, c[2] * 0.80], c1: c, part: Part::Leaf });
         }
     }
     let f = sp.flower.as_ref().unwrap();
@@ -999,11 +1001,19 @@ fn strap(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
 /// spikes, the stoechas' bracts on even variants).
 fn spikes(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
     let lavender = sp.id == "lavender";
-    let n = r.int(sp.stems);
+    let n0 = r.int(sp.stems);
+    let n = if lavender { ((n0 as f32 * 1.15).round() as u32).min(48) } else { ((n0 as f32 * 1.35).round() as u32).min(24) };
     let h = r.range(sp.height_m);
     let spread = r.range(sp.spread_m);
-    let base = leaf_colour(sp, r);
-    let stem = lin3(sp.stem_srgb);
+    let base0 = leaf_colour(sp, r);
+    // Deepen glaucous grey-green slightly so Mediterranean sage & lavender read as lush
+    // green foliage cushions rather than pale washed-out grey sticks against dark mulch.
+    let base = if lavender {
+        [base0[0] * 0.72, base0[1] * 0.86, base0[2] * 0.70]
+    } else {
+        [base0[0] * 0.70, base0[1] * 0.88, base0[2] * 0.66]
+    };
+    let stem = mul(lin3(sp.stem_srgb), if lavender { 0.52 } else { 0.45 });
     let grow = g.grow_k();
     let from = g.m.v.len();
     let f = sp.flower.as_ref().unwrap();
@@ -1026,13 +1036,13 @@ fn spikes(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
             pts.push(p);
             d = norm(rot(d, side, arch / segs as f32));
         }
-        g.tube(&pts, if lavender { 0.0018 } else { 0.0035 }, 0.0015, 3, stem, stem, Part::Stem);
+        g.tube(&pts, if lavender { 0.0018 } else { 0.0032 }, 0.0014, 3, stem, stem, Part::Stem);
         // leaves: opposite pairs over the lower stem (lavender's crowd along all of it).
         let pairs = r.int(sp.leaves);
         let mut a0 = r.f() * std::f32::consts::TAU;
-        let reach = if lavender { 0.95 } else if k < spikes { 0.65 } else { 0.9 };
+        let reach = if lavender { 0.96 } else if k < spikes { 0.82 } else { 0.96 };
         for j in 0..pairs {
-            let t = 0.08 + reach * j as f32 / pairs.max(1) as f32;
+            let t = 0.04 + reach * j as f32 / pairs.max(1) as f32;
             let i = ((t * segs as f32) as usize).min(segs - 1);
             let q = lerp(pts[i], pts[i + 1], t * segs as f32 - i as f32);
             let along = norm(sub(pts[i + 1], pts[i]));
@@ -1041,16 +1051,16 @@ fn spikes(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
                 let sd = rot(ortho(along), along, a);
                 let ld = norm(add(mul(along, if lavender { 0.9 } else { 0.35 }), sd));
                 let c = leaf_c(sp, r, base, 0.08, 0.03);
-                let l = r.range(sp.leaf_len_m) * (1.0 - 0.4 * t);
+                let l = r.range(sp.leaf_len_m) * (1.0 - 0.35 * t);
                 let w = r.range(sp.leaf_wid_m);
                 leaf_k += 1;
                 if !g.kept(leaf_k) {
                     continue;
                 }
                 if lavender {
-                    g.diamond(q, ld, face_up(ld), l * 1.2 * grow.min(1.4), w * grow * 2.4, c, Part::Leaf);
+                    g.diamond(q, ld, face_up(ld), l * 1.50 * grow.min(1.4), w * 4.2 * grow.min(1.8), c, Part::Leaf);
                 } else {
-                    g.blade(&Blade { base: q, dir: ld, up: face_up(ld), len: l * grow.min(1.4), wid: w * 1.3 * grow.min(1.4), segs: g.segs(3), shape: Shape::Lanceolate, fold: 0.2, curl: -0.5, twist: r.sym(0.3), notch: 0.0, c0: mul(c, 0.85), c1: c, part: Part::Leaf });
+                    g.blade(&Blade { base: q, dir: ld, up: face_up(ld), len: l * 1.28 * grow.min(1.4), wid: w * 1.95 * grow.min(1.5), segs: g.segs(2), shape: Shape::Lanceolate, fold: 0.2, curl: -0.5, twist: r.sym(0.3), notch: 0.0, c0: mul(c, 0.85), c1: c, part: Part::Leaf });
                 }
             }
             a0 += std::f32::consts::FRAC_PI_2;
@@ -1070,7 +1080,7 @@ fn spikes(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
             for s in 0..2 {
                 let a = j as f32 * std::f32::consts::FRAC_PI_2 + s as f32 * std::f32::consts::PI;
                 let fd = norm(add(mul(sd, 0.5), rot(ortho(sd), sd, a)));
-                g.diamond(q, fd, ortho(fd), 0.012 * grow.min(1.5), 0.005 * grow.min(1.5), vary(c, r, 0.05, 0.0), Part::Flower);
+                g.diamond(q, fd, ortho(fd), 0.015 * grow.min(1.5), 0.007 * grow.min(1.5), vary(c, r, 0.05, 0.0), Part::Flower);
             }
         }
     }
@@ -1095,7 +1105,7 @@ fn spikes(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
                 let p = madd(top, axis, slen * t);
                 let sd = rot(ortho(axis), axis, j as f32 * GOLDEN);
                 let fd = norm(add(mul(axis, 0.6), sd));
-                g.diamond(madd(p, sd, 0.003), fd, ortho(fd), 0.006 * grow.min(1.6), 0.005 * grow.min(1.6), mul(c, 0.8 + 0.3 * t), Part::Flower);
+                g.diamond(madd(p, sd, 0.003), fd, ortho(fd), 0.008 * grow.min(1.6), 0.0065 * grow.min(1.6), mul(c, 0.8 + 0.3 * t), Part::Flower);
             }
             if ears {
                 let tip = madd(top, axis, slen);
@@ -1120,7 +1130,7 @@ fn mound(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let h = r.range(sp.height_m);
     let spread = r.range(sp.spread_m);
     let base = leaf_colour(sp, r);
-    let stem = lin3(sp.stem_srgb);
+    let stem = mul(lin3(sp.stem_srgb), 0.58);
     let grow = g.grow_k();
     let from = g.m.v.len();
     let col = sp.flower.as_ref().map(|_| flower_colour(sp, r)).unwrap_or(base);
@@ -1137,8 +1147,8 @@ fn mound(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     }
     let twig_count = twigs.iter().filter(|t| t.1 > 0).count().max(1);
     // the drawn leaves per twig: the table's count, held to the mesh's budget.
-    let budget = if rosemary { 1500.0 } else { 1300.0 };
-    let per_twig = (r.range(sp.leaves)).min(budget / twig_count as f32).max(4.0) as u32;
+    let budget = if rosemary { 1800.0 } else { 1750.0 };
+    let per_twig = (r.range(sp.leaves)).min(budget / twig_count as f32).max(5.0) as u32;
     let mut leaf_k = 0;
     let mut flower_k = 0;
     let f = sp.flower.as_ref();
@@ -1151,10 +1161,7 @@ fn mound(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
         if *depth < 2 {
             g.tube(&wood, rad, rad * 0.6, 3, mul(c, 0.8), c, Part::Stem);
         }
-        if *depth == 0 && twigs.len() > n as usize {
-            // (the basal stems' lower parts are bare wood inside the shrub.)
-        }
-        let start = if *depth == 0 { 0.3 } else { 0.05 };
+        let start = if *depth == 0 { 0.10 } else { 0.04 };
         let mut a0 = r.f() * std::f32::consts::TAU;
         let m = pts.len() - 1;
         for j in 0..per_twig {
@@ -1167,15 +1174,15 @@ fn mound(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
             let ang = if rosemary { 0.7 + 0.5 * r.f() } else { 0.9 + 0.5 * r.f() };
             let ld = norm(add(mul(along, ang.cos()), mul(sd, ang.sin())));
             let c = leaf_c(sp, r, base, 0.1, 0.03);
-            let l = r.range(sp.leaf_len_m) * (1.0 - 0.3 * t);
+            let l = r.range(sp.leaf_len_m) * (1.0 - 0.25 * t);
             let w = r.range(sp.leaf_wid_m);
             leaf_k += 1;
             if !g.kept(leaf_k) {
                 continue;
             }
-            // (each drawn leaf a little larger than one leaf: it stands for the crowd
-            // round it, so the mesh's budget still reads as a full shrub.)
-            let (lk, wk) = if rosemary { (1.35, 2.6) } else { (1.25, 1.5) };
+            // Each drawn leaf stands for a full sprig cluster so woody shrubs read as
+            // cohesive dense evergreen mounds rather than sparse bare twigs.
+            let (lk, wk) = if rosemary { (1.68, 4.3) } else { (1.50, 2.05) };
             g.diamond(p, ld, face_up(ld), l * lk * grow.min(1.3), w * wk * grow.min(1.8), c, Part::Leaf);
         }
         if !bloom || *depth == 0 {
@@ -1286,7 +1293,7 @@ fn succulent(g: &mut Gen, sp: &Species, r: &mut Rng, variant: u32) {
             let el = -0.15 + (1.0 - age) * 1.3;
             let d = dir_ae(az, el);
             let len = lmax * (0.35 + 0.65 * age);
-            let wid = r.range(sp.leaf_wid_m) * (0.5 + 0.5 * age) * if small { 0.8 } else { 1.0 };
+            let wid = r.range(sp.leaf_wid_m) * 1.22 * (0.5 + 0.5 * age) * if small { 0.8 } else { 1.0 };
             leaf_k += 1;
             if !g.kept(leaf_k) {
                 continue;
@@ -1426,68 +1433,79 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
 }
 
 /// A planting bed: a unit square of coarse redwood bark mulch and organic soil,
-/// evenly mounded with symmetric corner triangulation so it seats cleanly inside
-/// concrete curb-strip cutouts without jagged clipped corner triangles.
+/// scaled to span one continuous curbside strip (`[width, 1.0, len]`).
+/// Its top rim sits at `RIM_Y` (+12 mm above the bed plane so it cleanly covers
+/// `TreeBasin` panels without Z-fighting), its tucked perimeter skirt drops below
+/// the sidewalk plane (`SKIRT_Y = -20 mm`) to seal sloped/crowned concrete with
+/// zero floating gaps, and stray fallen leaves rest flush on the adjacent concrete.
 fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
-    let n: usize = 16;
-    let h = r.range(sp.height_m).max(0.030);
+    const NX: usize = 12;
+    const NZ: usize = 28;
+    const RIM_Y: f32 = 0.012;
+    const SKIRT_Y: f32 = -0.020;
+    const SKIRT_EDGE: f32 = 0.4999;
+    // Aspect compensation for stray perimeter leaves (continuous beds scale ~3.5x along Z).
+    const Z_COMP: f32 = 0.28;
+
+    let h = r.range(sp.height_m).max(0.028);
     let base = lin3(BED_MULCH_SRGB[(r.next_u64() % BED_MULCH_SRGB.len() as u64) as usize]);
     let p0 = r.f() * std::f32::consts::TAU;
     let p1 = r.f() * std::f32::consts::TAU;
     let p2 = r.f() * std::f32::consts::TAU;
-    let mut ys = vec![0.0f32; (n + 1) * (n + 1)];
-    for j in 0..=n {
-        for i in 0..=n {
-            let (x, z) = (i as f32 / n as f32 - 0.5, j as f32 / n as f32 - 0.5);
-            let edge = (0.5 - x.abs()).min(0.5 - z.abs());
-            // `placement.rs` already places the bed at `ground - 0.004`, so a flush
-            // rim (`y = 0.0`) tucks 4 mm beneath the concrete cutout without
-            // clipping deep diagonal notches out of the corners or separating tiles.
-            let y = if edge <= 1e-4 {
-                0.0
+    let stride = NX + 1;
+    let mut ys = vec![RIM_Y; stride * (NZ + 1)];
+    for j in 0..=NZ {
+        for i in 0..=NX {
+            let (x, z) = (i as f32 / NX as f32 - 0.5, j as f32 / NZ as f32 - 0.5);
+            let y = if i == 0 || i == NX || j == 0 || j == NZ {
+                RIM_Y
             } else {
-                let mound = (edge / 0.075).min(1.0).sqrt();
-                let undul = 0.85
-                    + 0.15 * (x * 7.2 + z * 5.1 + p0).sin() * (z * 6.4 - x * 4.3 + p1).cos()
-                    + 0.10 * (x * 14.5 - z * 12.5 + p2).sin();
-                let clod = (r.f() - 0.45) * 0.011 * mound;
-                0.002 + (h * mound * undul + clod).max(0.0)
+                let ex = ((0.5 - x.abs()) / 0.085).min(1.0);
+                let ez = ((0.5 - z.abs()) / 0.026).min(1.0);
+                let mound = ex.min(ez).sqrt();
+                let undul = 0.84
+                    + 0.16 * (x * 7.2 + z * 11.5 + p0).sin() * (z * 14.4 - x * 4.3 + p1).cos()
+                    + 0.10 * (x * 14.5 - z * 22.5 + p2).sin();
+                let clod = (r.f() - 0.45) * 0.010 * mound;
+                RIM_Y + 0.002 + (h * mound * undul + clod).max(0.0)
             };
-            ys[j * (n + 1) + i] = y;
+            ys[j * stride + i] = y;
         }
     }
-    let step = 1.0 / n as f32;
-    let mut idx = vec![0u32; (n + 1) * (n + 1)];
-    for j in 0..=n {
-        for i in 0..=n {
-            let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
+    let step_x = 1.0 / NX as f32;
+    let step_z = 1.0 / NZ as f32;
+    let mut idx = vec![0u32; stride * (NZ + 1)];
+    for j in 0..=NZ {
+        for i in 0..=NX {
+            let (u, v) = (i as f32 / NX as f32, j as f32 / NZ as f32);
             let (x, z) = (u - 0.5, v - 0.5);
-            let edge = (0.5 - x.abs()).min(0.5 - z.abs());
-            let y = ys[j * (n + 1) + i];
-            let yl = ys[j * (n + 1) + i.saturating_sub(1)];
-            let yr = ys[j * (n + 1) + (i + 1).min(n)];
-            let yd = ys[j.saturating_sub(1) * (n + 1) + i];
-            let yu = ys[(j + 1).min(n) * (n + 1) + i];
-            let dx = (yr - yl) / (step * if i == 0 || i == n { 1.0 } else { 2.0 });
-            let dz = (yu - yd) / (step * if j == 0 || j == n { 1.0 } else { 2.0 });
-            let nrm = [-dx * 1.05 + r.sym(0.16), 1.0, -dz * 1.05 + r.sym(0.16)];
-            let pick = if r.f() < 0.40 { lin3(*r.pick(&BED_MULCH_SRGB)) } else { base };
-            let edge_ao = 0.72 + 0.28 * (edge / 0.09).min(1.0);
-            let mound_var = 0.90 + 0.20 * (y / h.max(0.01)).clamp(0.0, 1.2);
+            let ex = ((0.5 - x.abs()) / 0.09).min(1.0);
+            let ez = ((0.5 - z.abs()) / 0.028).min(1.0);
+            let edge_k = ex.min(ez);
+            let y = ys[j * stride + i];
+            let yl = ys[j * stride + i.saturating_sub(1)];
+            let yr = ys[j * stride + (i + 1).min(NX)];
+            let yd = ys[j.saturating_sub(1) * stride + i];
+            let yu = ys[(j + 1).min(NZ) * stride + i];
+            let dx = (yr - yl) / (step_x * if i == 0 || i == NX { 1.0 } else { 2.0 });
+            let dz = (yu - yd) / (step_z * if j == 0 || j == NZ { 1.0 } else { 2.0 });
+            let nrm = norm([-dx * 0.90 + r.sym(0.14), 1.0, -dz * 0.90 + r.sym(0.14)]);
+            let pick = if r.f() < 0.42 { lin3(*r.pick(&BED_MULCH_SRGB)) } else { base };
+            let edge_ao = 0.72 + 0.28 * edge_k;
+            let mound_var = 0.90 + 0.20 * ((y - RIM_Y) / h.max(0.01)).clamp(0.0, 1.2);
             let c = mul(vary(pick, r, 0.22, 0.06), edge_ao * mound_var);
-            idx[j * (n + 1) + i] = g.vert([x, y, z], nrm, [u, v], c, Part::Dry);
+            idx[j * stride + i] = g.vert([x, y, z], nrm, [u, v], c, Part::Dry);
         }
     }
-    let half = n / 2;
-    for j in 0..n {
-        for i in 0..n {
-            let a = idx[j * (n + 1) + i];
-            let b = idx[j * (n + 1) + i + 1];
-            let c = idx[(j + 1) * (n + 1) + i];
-            let d = idx[(j + 1) * (n + 1) + i + 1];
-            // Symmetric radial corner diagonals so all 4 corners intersect the
-            // sidewalk plane identically without asymmetric chamfer notches.
-            if (i < half) == (j < half) {
+    let half_x = NX / 2;
+    let half_z = NZ / 2;
+    for j in 0..NZ {
+        for i in 0..NX {
+            let a = idx[j * stride + i];
+            let b = idx[j * stride + i + 1];
+            let c = idx[(j + 1) * stride + i];
+            let d = idx[(j + 1) * stride + i + 1];
+            if (i < half_x) == (j < half_z) {
                 g.tri(a, c, d);
                 g.tri(a, d, b);
             } else {
@@ -1496,10 +1514,34 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
             }
         }
     }
-    // Stray fallen dry leaves & small redwood bark crumbs scattered 2.5-9.5 cm
-    // outside the concrete cutout rim (sits 2.5-5 mm above the sidewalk plane
-    // since `placement.rs` offsets the bed at `ground - 0.004`, and stays well
-    // inside the 15 cm curb top width).
+    // Tucked outer mulch skirt sealing all 4 sides down into the sidewalk plane
+    // (`|x|, |z| <= 0.4999` keeps `a.ed >= 0.0` so `pr_bed_mulch` shades it as dark rim mulch).
+    let skirt_col = mul(base, 0.58);
+    let mut emit_skirt = |pts: &[(f32, f32, f32, f32)], out_n: [f32; 3]| {
+        let mut prev: Option<(u32, u32)> = None;
+        for &(x, z, u, v) in pts {
+            let t = g.vert([x, RIM_Y, z], out_n, [u, v], mul(skirt_col, 1.08), Part::Dry);
+            let b = g.vert([x, SKIRT_Y, z], out_n, [u, v], mul(skirt_col, 0.72), Part::Dry);
+            if let Some((pt, pb)) = prev {
+                g.tri(pt, t, pb);
+                g.tri(t, b, pb);
+            }
+            prev = Some((t, b));
+        }
+    };
+    let east: Vec<_> = (0..=NZ).map(|j| { let v = j as f32 / NZ as f32; (SKIRT_EDGE, (v - 0.5) * (2.0 * SKIRT_EDGE), 1.0, v) }).collect();
+    emit_skirt(&east, norm([0.75, 0.66, 0.0]));
+    let west: Vec<_> = (0..=NZ).rev().map(|j| { let v = j as f32 / NZ as f32; (-SKIRT_EDGE, (v - 0.5) * (2.0 * SKIRT_EDGE), 0.0, v) }).collect();
+    emit_skirt(&west, norm([-0.75, 0.66, 0.0]));
+    let north: Vec<_> = (0..=NX).rev().map(|i| { let u = i as f32 / NX as f32; ((u - 0.5) * (2.0 * SKIRT_EDGE), SKIRT_EDGE, u, 1.0) }).collect();
+    emit_skirt(&north, norm([0.0, 0.66, 0.75]));
+    let south: Vec<_> = (0..=NX).map(|i| { let u = i as f32 / NX as f32; ((u - 0.5) * (2.0 * SKIRT_EDGE), -SKIRT_EDGE, u, 0.0) }).collect();
+    emit_skirt(&south, norm([0.0, 0.66, -0.75]));
+
+    // Stray fallen dry leaves & small redwood bark crumbs scattered 1.8-6.8 cm
+    // outside the concrete cutout rim, compressed in local Z (`Z_COMP`) so they
+    // remain unstretched physical 2-4 cm leaves along 2.4-5.5 m continuous beds
+    // while staying well clear of the 15 cm curb top face.
     const STRAY_LEAF_SRGB: [[u8; 3]; 5] = [
         [152, 118, 78],
         [136, 98, 62],
@@ -1507,44 +1549,44 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
         [164, 132, 88],
         [102, 70, 44],
     ];
-    let n_stray = 28 + (r.next_u64() % 7) as usize;
+    let n_stray = 56 + (r.next_u64() % 11) as usize;
     for k in 0..n_stray {
-        let side = k % 4;
-        let along = (r.f() - 0.5) * 0.94;
-        // Concentrate near the cutout lip (2.5-7 cm) with a few strays out to 9.5 cm.
-        let out = 0.028 + r.f() * r.f() * 0.068;
-        let (cx, cz) = match side {
-            0 => (0.5 + out, along),
-            1 => (-0.5 - out, along),
-            2 => (along, 0.5 + out),
-            _ => (along, -0.5 - out),
+        // 78% along the two long ±X edges, 22% along the two short ±Z ends.
+        let side = match k % 9 {
+            0 | 2 | 4 | 6 => 0,
+            1 | 3 | 5 => 1,
+            7 => 2,
+            _ => 3,
         };
-        let is_leaf = r.f() < 0.65;
-        let len = if is_leaf { 0.015 + r.f() * 0.018 } else { 0.008 + r.f() * 0.012 };
+        let along = (r.f() - 0.5) * 0.95;
+        let out_m = 0.018 + r.f() * r.f() * 0.050;
+        let is_leaf = r.f() < 0.64;
+        let len = if is_leaf { 0.015 + r.f() * 0.016 } else { 0.008 + r.f() * 0.011 };
         let wid = len * if is_leaf { 0.45 + r.f() * 0.25 } else { 0.55 + r.f() * 0.35 };
-        // Ensure the entire stray quad stays strictly outside `[-0.5, +0.5]`.
-        let min_out = len.max(wid) + 0.005;
+        let rad = len.max(wid);
         let (cx, cz) = match side {
-            0 => (cx.max(0.5 + min_out), cz),
-            1 => (cx.min(-0.5 - min_out), cz),
-            2 => (cx, cz.max(0.5 + min_out)),
-            _ => (cx, cz.min(-0.5 - min_out)),
+            0 => ((0.5 + out_m).max(0.5 + rad + 0.004), along),
+            1 => ((-0.5 - out_m).min(-0.5 - rad - 0.004), along),
+            2 => (along, (0.5 + out_m * Z_COMP).max(0.5 + rad * Z_COMP + 0.002)),
+            _ => (along, (-0.5 - out_m * Z_COMP).min(-0.5 - rad * Z_COMP - 0.002)),
         };
         let ang = r.f() * std::f32::consts::TAU;
         let (ca, sa) = (ang.cos(), ang.sin());
         let ux = ca * len;
-        let uz = sa * len;
+        let uz = sa * len * Z_COMP;
         let vx = -sa * wid;
-        let vz = ca * wid;
-        let y0 = 0.0064 + r.f() * 0.0012;
-        let arch = if is_leaf { 0.0024 + r.f() * 0.0018 } else { 0.0014 + r.f() * 0.0012 };
+        let vz = ca * wid * Z_COMP;
+        // Sits flush at +1.2..2.6 mm above the bed reference plane (`y_base + 3 mm`),
+        // i.e. 4.2..5.6 mm above sloped concrete so strays never sink or float.
+        let y0 = 0.0012 + r.f() * 0.0014;
+        let arch = if is_leaf { 0.0020 + r.f() * 0.0016 } else { 0.0012 + r.f() * 0.0010 };
         let col = if is_leaf {
             lin3(*r.pick(&STRAY_LEAF_SRGB))
         } else {
             lin3(*r.pick(&BED_MULCH_SRGB))
         };
         let col = vary(col, r, 0.16, 0.05);
-        let tilt = [r.sym(0.28), 1.0, r.sym(0.28)];
+        let tilt = norm([r.sym(0.28), 1.0, r.sym(0.28)]);
         let v0 = g.vert([cx - ux, y0 + arch * 0.45, cz - uz], tilt, [0.0, 0.5], col, Part::Dry);
         let v1 = g.vert([cx + vx, y0, cz + vz], tilt, [0.5, 0.0], mul(col, 0.88), Part::Dry);
         let v2 = g.vert([cx + ux, y0 + arch, cz + uz], tilt, [1.0, 0.5], mul(col, 1.06), Part::Dry);
