@@ -133,6 +133,11 @@
       "bytes": 541788
     },
     {
+      "path": "artifacts/tripo/crow-v1/american_crow_rigged.blend",
+      "sha256": "ed1ba1b46d5dfa1207ad2f7a2fe290301c36b4886008ef73bd598d481620d03d",
+      "bytes": 485020729
+    },
+    {
       "path": "artifacts/tripo/street-furniture-v1/bench-lo1k/tripo-out/decimate-14-da649a62/model.glb",
       "sha256": "629889474ddd9de233fab29dc5e6865ce8c73c357a10632d6d33b14dd1d10a80",
       "bytes": 8286092
