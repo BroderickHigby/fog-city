@@ -767,8 +767,9 @@ fn mat(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let n = r.int(sp.stems);
     let spread = r.range(sp.spread_m);
     let h = r.range(sp.height_m);
-    let base = leaf_colour(sp, r);
-    let stem = mul(lin3(sp.stem_srgb), 0.72);
+    let base0 = leaf_colour(sp, r);
+    let base = [base0[0] * 1.12, base0[1] * 1.12, base0[2] * 0.95];
+    let stem = mul(lin3(sp.stem_srgb), 0.80);
     let col = if bloom { flower_colour(sp, r) } else { base };
     let grow = g.grow_k();
     let from = g.m.v.len();
@@ -828,8 +829,8 @@ fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let h = r.range(sp.height_m);
     let spread = r.range(sp.spread_m);
     let base0 = leaf_colour(sp, r);
-    let base = if sow { base0 } else { [base0[0] * 0.78, base0[1] * 0.90, base0[2] * 0.78] };
-    let stem = if sow { lin3(sp.stem_srgb) } else { mul(lin3(sp.stem_srgb), 0.62) };
+    let base = if sow { base0 } else { [base0[0] * 1.10, base0[1] * 1.12, base0[2] * 0.90] };
+    let stem = if sow { lin3(sp.stem_srgb) } else { mul(lin3(sp.stem_srgb), 0.76) };
     let grow = g.grow_k();
     let from = g.m.v.len();
     let col = sp.flower.as_ref().map(|_| flower_colour(sp, r)).unwrap_or(base);
@@ -930,7 +931,8 @@ fn upright(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
 /// and then last year's dry scape with its seed capsules.
 fn strap(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let fans = ((r.int(sp.stems) as f32 * 1.65).round() as u32).clamp(4, 7);
-    let base = leaf_colour(sp, r);
+    let base0 = leaf_colour(sp, r);
+    let base = [base0[0] * 1.48, base0[1] * 1.32, base0[2] * 1.12];
     let stem = lin3(sp.stem_srgb);
     let grow = g.grow_k();
     let spread = r.range(sp.spread_m);
@@ -1006,14 +1008,14 @@ fn spikes(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
     let h = r.range(sp.height_m);
     let spread = r.range(sp.spread_m);
     let base0 = leaf_colour(sp, r);
-    // Deepen glaucous grey-green slightly so Mediterranean sage & lavender read as lush
-    // green foliage cushions rather than pale washed-out grey sticks against dark mulch.
+    // Warm dusty olive-sage tones so Mediterranean sage & lavender read brightly and
+    // naturally under overcast skies without crushing into a dark pit or pale sticks.
     let base = if lavender {
-        [base0[0] * 0.72, base0[1] * 0.86, base0[2] * 0.70]
+        [base0[0] * 1.02, base0[1] * 1.08, base0[2] * 0.86]
     } else {
-        [base0[0] * 0.70, base0[1] * 0.88, base0[2] * 0.66]
+        [base0[0] * 1.08, base0[1] * 1.14, base0[2] * 0.88]
     };
-    let stem = mul(lin3(sp.stem_srgb), if lavender { 0.52 } else { 0.45 });
+    let stem = mul(lin3(sp.stem_srgb), if lavender { 0.74 } else { 0.72 });
     let grow = g.grow_k();
     let from = g.m.v.len();
     let f = sp.flower.as_ref().unwrap();
@@ -1129,8 +1131,14 @@ fn mound(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let n = r.int(sp.stems);
     let h = r.range(sp.height_m);
     let spread = r.range(sp.spread_m);
-    let base = leaf_colour(sp, r);
-    let stem = mul(lin3(sp.stem_srgb), 0.58);
+    let base0 = leaf_colour(sp, r);
+    // Lift & warm dark evergreen table tones toward sunlit/overcast dusty olive-sage.
+    let base = if rosemary {
+        [base0[0] * 1.55, base0[1] * 1.42, base0[2] * 1.10]
+    } else {
+        [base0[0] * 1.72, base0[1] * 1.52, base0[2] * 1.15]
+    };
+    let stem = mul(lin3(sp.stem_srgb), 0.74);
     let grow = g.grow_k();
     let from = g.m.v.len();
     let col = sp.flower.as_ref().map(|_| flower_colour(sp, r)).unwrap_or(base);
@@ -1538,37 +1546,48 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
     let south: Vec<_> = (0..=NX).map(|i| { let u = i as f32 / NX as f32; ((u - 0.5) * (2.0 * SKIRT_EDGE), -SKIRT_EDGE, u, 0.0) }).collect();
     emit_skirt(&south, norm([0.0, 0.66, -0.75]));
 
-    // Stray fallen dry leaves & small redwood bark crumbs scattered 1.8-6.8 cm
-    // outside the concrete cutout rim, compressed in local Z (`Z_COMP`) so they
-    // remain unstretched physical 2-4 cm leaves along 2.4-5.5 m continuous beds
-    // while staying well clear of the 15 cm curb top face.
+    // Stray fallen dry leaves & small redwood bark crumbs scattered 2.2-11.7 cm
+    // along the long concrete/curb rims (and up to ~17 cm past the short ends beside
+    // lamp & sign poles), compressed in local Z (`Z_COMP`) so they remain unstretched
+    // physical 2-4 cm leaves along 2.4-5.5 m continuous beds while clearing the 15 cm curb face.
     const STRAY_LEAF_SRGB: [[u8; 3]; 5] = [
-        [152, 118, 78],
-        [136, 98, 62],
-        [118, 82, 50],
-        [164, 132, 88],
-        [102, 70, 44],
+        [174, 136, 90],
+        [156, 114, 72],
+        [136, 94, 58],
+        [188, 152, 102],
+        [118, 82, 52],
     ];
-    let n_stray = 56 + (r.next_u64() % 11) as usize;
+    let n_stray = 96 + (r.next_u64() % 15) as usize;
     for k in 0..n_stray {
-        // 78% along the two long ±X edges, 22% along the two short ±Z ends.
-        let side = match k % 9 {
+        // ~64% along the two long ±X rims, ~36% around the two short ±Z ends (pole bases).
+        let side = match k % 11 {
             0 | 2 | 4 | 6 => 0,
             1 | 3 | 5 => 1,
-            7 => 2,
+            7 | 9 => 2,
             _ => 3,
         };
-        let along = (r.f() - 0.5) * 0.95;
-        let out_m = 0.018 + r.f() * r.f() * 0.050;
-        let is_leaf = r.f() < 0.64;
-        let len = if is_leaf { 0.015 + r.f() * 0.016 } else { 0.008 + r.f() * 0.011 };
+        let along = (r.f() - 0.5) * 0.96;
+        let is_leaf = r.f() < 0.62;
+        let len = if is_leaf { 0.020 + r.f() * 0.018 } else { 0.010 + r.f() * 0.011 };
         let wid = len * if is_leaf { 0.45 + r.f() * 0.25 } else { 0.55 + r.f() * 0.35 };
         let rad = len.max(wid);
         let (cx, cz) = match side {
-            0 => ((0.5 + out_m).max(0.5 + rad + 0.004), along),
-            1 => ((-0.5 - out_m).min(-0.5 - rad - 0.004), along),
-            2 => (along, (0.5 + out_m * Z_COMP).max(0.5 + rad * Z_COMP + 0.002)),
-            _ => (along, (-0.5 - out_m * Z_COMP).min(-0.5 - rad * Z_COMP - 0.002)),
+            0 => {
+                let out_m = 0.022 + r.f() * r.f() * 0.095;
+                ((0.5 + out_m).max(0.5 + rad + 0.004), along)
+            }
+            1 => {
+                let out_m = 0.022 + r.f() * r.f() * 0.095;
+                ((-0.5 - out_m).min(-0.5 - rad - 0.004), along)
+            }
+            2 => {
+                let out_m = 0.025 + r.f() * r.f() * 0.145;
+                (along, (0.5 + out_m * Z_COMP).max(0.5 + rad * Z_COMP + 0.002))
+            }
+            _ => {
+                let out_m = 0.025 + r.f() * r.f() * 0.145;
+                (along, (-0.5 - out_m * Z_COMP).min(-0.5 - rad * Z_COMP - 0.002))
+            }
         };
         let ang = r.f() * std::f32::consts::TAU;
         let (ca, sa) = (ang.cos(), ang.sin());
@@ -1576,10 +1595,10 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
         let uz = sa * len * Z_COMP;
         let vx = -sa * wid;
         let vz = ca * wid * Z_COMP;
-        // Sits flush at +1.2..2.6 mm above the bed reference plane (`y_base + 3 mm`),
-        // i.e. 4.2..5.6 mm above sloped concrete so strays never sink or float.
-        let y0 = 0.0012 + r.f() * 0.0014;
-        let arch = if is_leaf { 0.0020 + r.f() * 0.0016 } else { 0.0012 + r.f() * 0.0010 };
+        // Sits cleanly at +2.0..3.8 mm above the bed reference plane (`y_base + 3 mm`)
+        // so dry leaves & crumbs read crisply on adjacent sidewalk concrete.
+        let y0 = 0.0020 + r.f() * 0.0018;
+        let arch = if is_leaf { 0.0024 + r.f() * 0.0018 } else { 0.0014 + r.f() * 0.0012 };
         let col = if is_leaf {
             lin3(*r.pick(&STRAY_LEAF_SRGB))
         } else {

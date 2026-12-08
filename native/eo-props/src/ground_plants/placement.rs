@@ -109,6 +109,11 @@ impl Out<'_> {
     /// Plant `id` at (x, y, z) unless its lattice cell already holds one of its kind.
     #[allow(clippy::too_many_arguments)]
     fn put(&mut self, id: usize, site: Site, x: f64, y: f64, z: f64, grad: [f32; 2], yaw: Option<f32>, scale: f32, stretch: f32) {
+        self.put_hv(id, site, x, y, z, grad, yaw, scale, scale, stretch);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn put_hv(&mut self, id: usize, site: Site, x: f64, y: f64, z: f64, grad: [f32; 2], yaw: Option<f32>, scale_xz: f32, scale_y: f32, stretch: f32) {
         let sp = &table()[id];
         let c = cell_of(sp, x, z);
         if !self.taken.insert((id as u16, c.0, c.1)) {
@@ -120,7 +125,7 @@ impl Out<'_> {
             site,
             pos: [x, y, z],
             yaw: yaw.unwrap_or(jyaw),
-            scale: [s[0] * scale, s[1] * scale, s[2] * scale * stretch],
+            scale: [s[0] * scale_xz, s[1] * scale_y, s[2] * scale_xz * stretch],
             lean,
             tint,
             grad,
@@ -468,11 +473,12 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
         }
         None
     };
-    // Dense staggered curbside planting grid: interlocking shrubs & perennials brimming
-    // across the unbroken mulch bed with zero bare separated gaps.
+    // Lush staggered curbside planting grid: continuous overlapping shrub & perennial pile
+    // with ~15% organic breathing room along the front curb rim and strip ends so warm
+    // redwood bark mulch and fallen leaves peek naturally around the foliage mass.
     let mean_spread = scheme.iter().map(|s| 0.5 * (table()[s.0].spread_m[0] + table()[s.0].spread_m[1]) as f64).sum::<f64>() / scheme.len() as f64;
-    let pitch = (mean_spread * 0.36).clamp(0.20, 0.36);
-    let nu = ((u1 - u0) / pitch).round().max(if u1 - u0 >= 0.70 { 2.0 } else { 1.0 }) as i32;
+    let pitch = (mean_spread * 0.43).clamp(0.24, 0.44);
+    let nu = ((u1 - u0) / pitch).round().max(if u1 - u0 >= 0.74 { 2.0 } else { 1.0 }) as i32;
     let nv = ((vb - va) / pitch).round().max(3.0) as i32;
     let u_step = (u1 - u0) / nu as f64;
     let s_step = (vb - va) / nv as f64;
@@ -482,12 +488,19 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
             let stagger = if i % 2 == 1 { 0.35 * s_step } else { 0.0 };
             let s = va + (j as f64 + 0.5) * s_step + stagger;
             let r = hash_pos(s, u + e.half * 13.0 + tree.pos[0], 0x91a7);
-            let du = (unit(r) as f64 - 0.5) * 0.45 * u_step;
-            let ds = (unit(r.rotate_left(11)) as f64 - 0.5) * 0.55 * s_step;
-            let u_clamped = (u + du).clamp(u0 + 0.08, u1 - 0.08);
-            let s_clamped = (s + ds).clamp(va + 0.09, vb - 0.09);
+            // Leave organic breathing pockets along the front curb rim & ends so warm mulch peeks through.
+            let is_outer_rim = (kind == Strip::Curb && i == 0) || j == 0 || j + 1 == nv;
+            if is_outer_rim && unit(r.rotate_left(29)) < 0.22 {
+                continue;
+            }
+            let du = (unit(r) as f64 - 0.5) * 0.42 * u_step;
+            let ds = (unit(r.rotate_left(11)) as f64 - 0.5) * 0.52 * s_step;
+            let u_lo = if kind == Strip::Curb { u0 + 0.15 } else { u0 + 0.10 };
+            let u_hi = if kind == Strip::Curb { u1 - 0.10 } else { u1 - 0.15 };
+            let u_clamped = (u + du).clamp(u_lo.min(ulat), u_hi.max(ulat));
+            let s_clamped = (s + ds).clamp(va + 0.16, vb - 0.16);
             let (x, z, _) = at(e, s_clamped, side * u_clamped);
-            if (x - tree.pos[0]).hypot(z - tree.pos[2]) < 0.20 || w.street.buildings.contains(x, z) || !same_level(w, e, s_clamped, lat, x, z) {
+            if (x - tree.pos[0]).hypot(z - tree.pos[2]) < 0.21 || w.street.buildings.contains(x, z) || !same_level(w, e, s_clamped, lat, x, z) {
                 continue;
             }
             // drifts: the species follows a slow field along the strip, mixed at its edges.
@@ -497,24 +510,26 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
             let Some(id) = pick_free(o, pref, x, z, (i as usize + j as usize) + (r as usize & 7)) else { continue };
             let y = w.ground(x, z) + 0.020;
             let sp = &table()[id];
-            // Allow shrubs & perennials to interlock smoothly across the bed width.
-            let fit = ((u1 - u0) / sp.spread_m[1] as f64 * 1.15).clamp(0.72, 1.22) as f32;
-            o.put(id, Site::Kerb, x, y, z, full_grad, None, fit, 1.0);
+            // Keep broad horizontal overlap while holding curbside shrub heights to a natural
+            // knee-high California garden profile (~0.35-0.65 m) rather than a tall hedge wall.
+            let fit_xz = ((u1 - u0) / sp.spread_m[1] as f64 * 1.04).clamp(0.68, 1.08) as f32;
+            let fit_y = fit_xz * if is_outer_rim { 0.68 } else { 0.78 };
+            o.put_hv(id, Site::Kerb, x, y, z, full_grad, None, fit_xz, fit_y, 1.0);
         }
     }
-    // Lush trunk-hugging understory ring (0.23..0.44 m around the trunk) so the trunk
-    // rises seamlessly out of dense overlapping foliage instead of a bare mulch ring.
+    // Lush low trunk-hugging understory cluster (0.25..0.42 m around the trunk) so the trunk
+    // emerges from overlapping foliage while letting warm bark mulch peek naturally at its foot.
     let collar_ring = ids(&[("agapanthus", 0.34), ("rosemary", 0.22), ("salvia", 0.16), ("lavender", 0.14), ("valerian", 0.14)]);
-    let n_collar = 6;
+    let n_collar = 4;
     let a0 = unit(h.rotate_left(13)) as f64 * std::f64::consts::TAU;
     for q in 0..n_collar {
         let rq = hash_pos(tree.pos[0] + q as f64 * 0.37, tree.pos[2] - q as f64 * 0.29, 0x7a0c);
         let ang = a0 + q as f64 * std::f64::consts::TAU / n_collar as f64 + (unit(rq) as f64 - 0.5) * 0.35;
-        let rad = 0.24 + 0.18 * unit(rq.rotate_left(7)) as f64;
+        let rad = 0.25 + 0.17 * unit(rq.rotate_left(7)) as f64;
         let (x, z) = (tree.pos[0] + ang.cos() * rad, tree.pos[2] + ang.sin() * rad);
         let Some((sc, _, lat_c)) = project(e, x, z) else { continue };
         let u_abs = lat_c.abs();
-        if sc < va + 0.08 || sc > vb - 0.08 || u_abs < u0 + 0.06 || u_abs > u1 - 0.06 {
+        if sc < va + 0.12 || sc > vb - 0.12 || u_abs < u0 + 0.10 || u_abs > u1 - 0.08 {
             continue;
         }
         if w.street.buildings.contains(x, z) || !same_level(w, e, sc, lat, x, z) {
@@ -523,8 +538,8 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
         let pref = pick(&collar_ring, unit(rq.rotate_left(15)) as f64);
         let Some(id) = pick_free(o, pref, x, z, q + (rq as usize & 7)) else { continue };
         let sp = &table()[id];
-        let fit = ((u1 - u0) / sp.spread_m[1] as f64 * 0.95).clamp(0.65, 1.08) as f32;
-        o.put(id, Site::Kerb, x, w.ground(x, z) + 0.020, z, full_grad, None, fit, 1.0);
+        let fit_xz = ((u1 - u0) / sp.spread_m[1] as f64 * 0.90).clamp(0.62, 0.96) as f32;
+        o.put_hv(id, Site::Kerb, x, w.ground(x, z) + 0.020, z, full_grad, None, fit_xz, fit_xz * 0.68, 1.0);
     }
     // a little litter and a weed or two in the bed (INFERRED).
     for q in 0..3 {
