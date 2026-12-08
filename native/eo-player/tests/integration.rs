@@ -19,6 +19,7 @@ mod stacked_floors;
 mod step_blend;
 mod structures;
 mod swim_physics;
+mod switchback_drive;
 mod toll_plaza;
 mod tunnel_ground;
 mod tunnels;
