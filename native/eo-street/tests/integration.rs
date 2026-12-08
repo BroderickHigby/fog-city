@@ -6,6 +6,7 @@ mod ground_openings;
 mod kerb_stalls;
 mod lots;
 mod market_brick;
+mod sidewalk_ground_blend;
 mod street_survey;
 mod street_tapers;
 mod structure_joins;
