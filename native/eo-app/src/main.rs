@@ -1379,6 +1379,10 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --interior-volumes   Multi-volume interior lighting, sealing, depth haze & local cubemap probes (auto with --subway/--supermarket/--interior-pbr; --no-interior-volumes: legacy)\n\
     --station-patina     Lived-in station human wear, worn multi-walk stairs, damp reflective recesses & directional lighting (auto with --subway; --no-station-patina: clean/flat)\n\
     --station-gi         Recursive temporal visibility-bitmask multi-bounce SSGI inside underground stations (auto with --station-patina; --no-station-gi: off)\n\
+    --global-gi          Unified engine-wide multi-bounce SSGI across streets and interiors (opt-in; off in all presets; --no-global-gi: off)\n\
+    --hybrid-reflect     Unified hybrid reflections: textured Hi-Z SSR first with hardware RT fallback (opt-in; off in all presets; --no-hybrid-reflect: off)\n\
+    --radiance-cache     Real-time world-space cascaded DDGI multi-bounce radiance cache (opt-in; requires ray queries; off in all presets; --no-radiance-cache: off)\n\
+    --global-patina      Global material-class surface patina, stair wear & grounding citywide (opt-in; off in all presets; --no-global-patina: off)\n\
     --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
     --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
@@ -1478,8 +1482,8 @@ Display, world, capture, streaming & hardware:\n\
         play::play_look_defaults(raw, &mut a, &mut g);
         a.play_globals = Some(g);
     }
-    // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
-    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows);
+    // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`, `--radiance-cache`) the device asks for ray queries.
+    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows || a.look.radiance_cache);
     // (`--shade-fix`, off by default) before any pipeline or the traced prop library is made.
     eo_render::shade_fix::set_from_args(raw);
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.

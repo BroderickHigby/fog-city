@@ -566,6 +566,25 @@ pub struct LookOptions {
     /// volumes (`--station-gi` / `--no-station-gi`; auto-enabled with `--station-patina`; off
     /// outdoors so default city frames stay bit-identical and 0.0 ms delta).
     pub station_gi: bool,
+    /// Unified engine-wide multi-bounce SSGI (`--global-gi` / `--no-global-gi`; `SF_GLOBAL_GI`,
+    /// `// sf:GLOBAL_GI+`): continuous exposure-normalized soft-shoulder radiance, global
+    /// decorrelated IGN/Weyl sampling, and enclosure-scaled back-hemisphere bounce across both
+    /// outdoor streets and interiors. Opt-in only (off in all default tiers and `--play-look`).
+    pub global_gi: bool,
+    /// Unified hybrid reflections (`--hybrid-reflect` / `--no-hybrid-reflect`; `SF_HYBRID_REFLECT`,
+    /// `// sf:HYBRID_REFLECT+`): textured Hi-Z SSR first on glossy/satin surfaces with seamless
+    /// hardware RT fallback on off-screen/occluded rays. Opt-in only (off in all default tiers).
+    pub hybrid_reflect: bool,
+    /// Real-time world-space cascaded DDGI multi-bounce radiance cache (`--radiance-cache` /
+    /// `--no-radiance-cache`; `SF_RADIANCE_CACHE`, `// sf:RADIANCE_CACHE+`): camera-centered
+    /// 3-cascade toroidal probe volume feeding `rt_gi`, `rt_reflect`, and `rt_composite`. Requires
+    /// hardware ray queries (falls back gracefully when unavailable). Opt-in only.
+    pub radiance_cache: bool,
+    /// Global material-class surface patina (`--global-patina` / `--no-global-patina`;
+    /// `SF_GLOBAL_PATINA`, `// sf:GLOBAL_PATINA+`): honed stone micro-scratches and wear, worn
+    /// stair treads/nosings/risers, brushed metal grain, and baseboard grounding driven by shared
+    /// CC0 material classes citywide. Opt-in only (off in all default tiers).
+    pub global_patina: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -865,6 +884,10 @@ impl Default for LookOptions {
             interior_volumes: false,
             station_patina: false,
             station_gi: false,
+            global_gi: false,
+            hybrid_reflect: false,
+            radiance_cache: false,
+            global_patina: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -2024,6 +2047,18 @@ pub struct ShaderFeatures {
     /// and directional real-world lighting without flat room-filling ambient wash (`--station-patina`;
     /// `SF_STATION_PATINA`, `// sf:STATION_PATINA+`). Opt-in (`ALL` and `NONE` leave it false).
     pub station_patina: bool,
+    /// Unified engine-wide multi-bounce SSGI (`--global-gi`; `SF_GLOBAL_GI`, `// sf:GLOBAL_GI+`).
+    /// Opt-in (`ALL` and `NONE` leave it false).
+    pub global_gi: bool,
+    /// Unified hybrid reflections: textured SSR-first + hardware RT fallback (`--hybrid-reflect`;
+    /// `SF_HYBRID_REFLECT`, `// sf:HYBRID_REFLECT+`). Opt-in (`ALL` and `NONE` leave it false).
+    pub hybrid_reflect: bool,
+    /// Real-time world-space cascaded DDGI multi-bounce radiance cache (`--radiance-cache`;
+    /// `SF_RADIANCE_CACHE`, `// sf:RADIANCE_CACHE+`). Opt-in (`ALL` and `NONE` leave it false).
+    pub radiance_cache: bool,
+    /// Global material-class surface patina & stair wear (`--global-patina`; `SF_GLOBAL_PATINA`,
+    /// `// sf:GLOBAL_PATINA+`, `// sf:GLOBAL_PATINA_ALL+`). Opt-in (`ALL` and `NONE` leave it false).
+    pub global_patina: bool,
 }
 
 impl ShaderFeatures {
@@ -2083,6 +2118,10 @@ impl ShaderFeatures {
         rt_contact: false,
         interior_volumes: false,
         station_patina: false,
+        global_gi: false,
+        hybrid_reflect: false,
+        radiance_cache: false,
+        global_patina: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2138,6 +2177,10 @@ impl ShaderFeatures {
         rt_contact: false,
         interior_volumes: false,
         station_patina: false,
+        global_gi: false,
+        hybrid_reflect: false,
+        radiance_cache: false,
+        global_patina: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2248,6 +2291,10 @@ impl ShaderFeatures {
             rt_contact: o.rt_contact,
             interior_volumes: o.interior_volumes,
             station_patina: o.station_patina,
+            global_gi: o.global_gi,
+            hybrid_reflect: o.hybrid_reflect,
+            radiance_cache: o.radiance_cache,
+            global_patina: o.global_patina,
         }
     }
 
@@ -2386,6 +2433,10 @@ impl ShaderFeatures {
         l.rt_contact &= self.rt_contact;
         l.interior_volumes &= self.interior_volumes_active();
         l.station_patina &= self.station_patina;
+        l.global_gi &= self.global_gi;
+        l.hybrid_reflect &= self.hybrid_reflect;
+        l.radiance_cache &= self.radiance_cache;
+        l.global_patina &= self.global_patina;
         l
     }
 
@@ -2506,6 +2557,10 @@ impl ShaderFeatures {
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_STATION_PATINA", self.station_patina),
+                ("SF_GLOBAL_GI", self.global_gi),
+                ("SF_HYBRID_REFLECT", self.hybrid_reflect),
+                ("SF_RADIANCE_CACHE", self.radiance_cache),
+                ("SF_GLOBAL_PATINA", self.global_patina),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2710,6 +2765,14 @@ fn sf_select_full(
         "INTERIOR_VOLUMES_ALL" => f.interior_volumes_active(),
         "STATION_PATINA" => f.station_patina && weather_fx_floor,
         "STATION_PATINA_ALL" => f.station_patina,
+        // (`--global-gi`, `--hybrid-reflect`, `--radiance-cache`, `--global-patina`)
+        // Unified engine-wide global lighting & patina directives. `GLOBAL_PATINA` strips from
+        // props/agents/far (`weather_fx_floor == false`) like `STATION_PATINA` to protect Metal IR headroom.
+        "GLOBAL_GI" => f.global_gi,
+        "HYBRID_REFLECT" => f.hybrid_reflect,
+        "RADIANCE_CACHE" => f.radiance_cache,
+        "GLOBAL_PATINA" => f.global_patina && weather_fx_floor,
+        "GLOBAL_PATINA_ALL" => f.global_patina,
         // (`--world-decals`, `--no-world-decals`) Class-specialized Y-banded world PBR weathering decals:
         // 100% stripped when `--no-world-decals` is active and out of `CITY_STREET`,
         // `draw-blend`, `draw-probe`, `draw-wire`, `hlod-draw`, `props`, and `agents`.
@@ -3513,6 +3576,7 @@ pub fn props_city_source(src: String) -> String {
             "LK_STREAKS",
             "SF_PARK_MATERIALS",
             "SF_PARK_MARGINS",
+            "SF_GLOBAL_PATINA",
             "SF_PARK_AERIAL_GROUND",
             "SF_PARK_UPPER_TRACK",
             "SF_PARK_UPPER_WEAR",
@@ -3841,6 +3905,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
                 "SF_DOF",
                 "SF_MOTION_BLUR",
                 "SF_BLOOM_KARIS",
+                "SF_GLOBAL_PATINA",
                 "CC0_WORLD_DECALS",
             ],
         );
@@ -3899,6 +3964,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_MOTION_BLUR",
             "SF_BLOOM_KARIS",
             "SF_INTERIOR_VOLUMES",
+            "SF_GLOBAL_PATINA",
             "GL_ENCLOSURE",
             "GL_DECK_ON",
             "CC0_WORLD_DECALS",
@@ -3988,7 +4054,7 @@ pub fn ao_shader_source() -> String {
         s.push_str(&sf_select(&crate::interior_volumes::wgsl_all()));
     }
     s.push_str(&crate::props::signal_light_ao_wgsl()); // (`--signal-light`) the marked pixels' bound
-    let ao_gi_compiled = shader_features().screen_gi || shader_features().station_patina;
+    let ao_gi_compiled = ao_gi_compiled(shader_features());
     if shader_features().sun_bounce {
         use eo_look::sun_bounce as sb;
         let f = |v: f64| format!("{v:.8}");
@@ -4012,6 +4078,12 @@ pub fn ao_shader_source() -> String {
         s.push_str(&sf_select(include_str!("surfaces_ao_gi.wgsl")));
     }
     s
+}
+
+/// (`--screen-gi` / `--station-gi` / `--global-gi`) whether the occlusion module compiles the
+/// visibility-bitmask SSGI gather (`ao_gi_main`) and `LookGpu` builds its gather/filter pipelines.
+fn ao_gi_compiled(f: ShaderFeatures) -> bool {
+    f.screen_gi || f.station_patina || f.global_gi
 }
 
 /// (`--screen-gi`) eo-look `screen_gi`'s constants for the gather and the filter.
@@ -4388,8 +4460,8 @@ impl LookGpu {
             compilation_options: Default::default(),
             cache: None,
         });
-        // (`--screen-gi` / `--station-gi`) the gather (the same module, its history bound at 6-8) and the filter.
-        let ao_gi = (shader_features().screen_gi || shader_features().station_patina).then(|| {
+        // (`--screen-gi` / `--station-gi` / `--global-gi`) the gather (the same module, its history bound at 6-8) and the filter.
+        let ao_gi = ao_gi_compiled(shader_features()).then(|| {
             let mut entries = ao_entries.clone();
             entries.push(entry(6, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }));
             entries.push(entry(7, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }));
@@ -4944,14 +5016,15 @@ impl LookGpu {
             created = true;
         }
         let t = ao.as_mut().unwrap();
-        // (`--screen-gi` / `--station-gi`) the gather, its filter and the history's copies, in place of the 4 m search.
-        // Underground inside a station volume with `--station-patina`, honor `--station-gi` / `--no-station-gi`
-        // directly even when `--play-look` enables outdoor `--screen-gi`, so `--no-station-gi` is a clean A/B toggle.
+        // (`--screen-gi` / `--station-gi` / `--global-gi`) the gather, its filter and the history's copies, in place of the 4 m search.
+        // Underground inside a station volume with `--station-patina` (and without `--global-gi`), honor
+        // `--station-gi` / `--no-station-gi` directly even when `--play-look` enables outdoor `--screen-gi`,
+        // so `--no-station-gi` stays a clean A/B toggle; when `--global-gi` is on, unified SSGI runs globally.
         let ug_station = self.options.interior_volumes && self.sky.underground_frame().below_street;
-        let run_gi = if ug_station && self.options.station_patina {
+        let run_gi = if ug_station && self.options.station_patina && !self.options.global_gi {
             self.options.station_gi
         } else {
-            self.options.screen_gi
+            self.options.screen_gi || self.options.global_gi
         };
         if let (Some(p), Some(g), true) = (self.ao_gi.as_ref(), t.gi.as_mut(), run_gi) {
             let ht = hdr.texture();
@@ -7990,6 +8063,113 @@ mod agent_interior_volume_tests {
             if let Some(e) = pollster::block_on(scope.pop()) {
                 panic!("{label}: GPU validation error: {e}");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod global_lighting_switch_tests {
+    //! Opt-in foundation contract for `--global-gi`, `--hybrid-reflect`, `--radiance-cache`,
+    //! and `--global-patina`: strictly false in defaults/`NONE`/`ALL`, clean `of`/`limit`/`wgsl`/
+    //! `sf_select` wiring, `ao_shader_source()` compiling `ao_gi_main` under `global_gi`, and
+    //! Naga shader validation with all 4 off and with each/all on.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    #[test]
+    fn global_lighting_features_default_off_and_map_cleanly() {
+        let o = LookOptions::default();
+        assert!(!o.global_gi && !o.hybrid_reflect && !o.radiance_cache && !o.global_patina);
+        for (name, f) in [("NONE", ShaderFeatures::NONE), ("ALL", ShaderFeatures::ALL)] {
+            assert!(!f.global_gi && !f.hybrid_reflect && !f.radiance_cache && !f.global_patina, "{name} must keep all 4 opt-in flags false");
+            let w = f.wgsl();
+            assert!(w.contains("const SF_GLOBAL_GI: bool = false;"), "{name}");
+            assert!(w.contains("const SF_HYBRID_REFLECT: bool = false;"), "{name}");
+            assert!(w.contains("const SF_RADIANCE_CACHE: bool = false;"), "{name}");
+            assert!(w.contains("const SF_GLOBAL_PATINA: bool = false;"), "{name}");
+        }
+
+        let on_o = LookOptions {
+            global_gi: true,
+            hybrid_reflect: true,
+            radiance_cache: true,
+            global_patina: true,
+            ..o
+        };
+        let f_on = ShaderFeatures::of(&on_o, false, false, false);
+        assert!(f_on.global_gi && f_on.hybrid_reflect && f_on.radiance_cache && f_on.global_patina);
+        assert!(!f_on.rt_gi && !f_on.rt_reflect && !f_on.glass_rt && !f_on.rt_shadows);
+
+        let limited_none = ShaderFeatures::NONE.limit(&on_o);
+        assert!(!limited_none.global_gi && !limited_none.hybrid_reflect && !limited_none.radiance_cache && !limited_none.global_patina);
+        let limited_on = f_on.limit(&on_o);
+        assert!(limited_on.global_gi && limited_on.hybrid_reflect && limited_on.radiance_cache && limited_on.global_patina);
+
+        let w_on = f_on.wgsl();
+        assert!(w_on.contains("const SF_GLOBAL_GI: bool = true;"));
+        assert!(w_on.contains("const SF_HYBRID_REFLECT: bool = true;"));
+        assert!(w_on.contains("const SF_RADIANCE_CACHE: bool = true;"));
+        assert!(w_on.contains("const SF_GLOBAL_PATINA: bool = true;"));
+
+        let sample = "// sf:GLOBAL_GI+\nG\n// sf:end\n// sf:HYBRID_REFLECT+\nH\n// sf:end\n// sf:RADIANCE_CACHE+\nR\n// sf:end\n// sf:GLOBAL_PATINA+\nP\n// sf:end\n// sf:GLOBAL_PATINA_ALL+\nPA\n// sf:end\n";
+        with_shader_features(ShaderFeatures::NONE, || {
+            assert_eq!(sf_select(sample), "");
+            assert!(!ao_gi_compiled(shader_features()));
+            assert!(!ao_shader_source().contains("fn ao_gi_main"));
+        });
+        with_shader_features(f_on, || {
+            assert_eq!(sf_select(sample), "G\nH\nR\nP\nPA\n");
+            // With weather_fx_floor = false (props/agents/far), GLOBAL_PATINA strips while GLOBAL_PATINA_ALL stays.
+            assert_eq!(sf_select_with(sample, false, false), "G\nH\nR\nPA\n");
+        });
+    }
+
+    #[test]
+    fn global_lighting_shader_variants_validate_on_and_off() {
+        let combos = [
+            ("none", ShaderFeatures::NONE),
+            ("global-gi", ShaderFeatures { global_gi: true, ..ShaderFeatures::NONE }),
+            ("hybrid-reflect", ShaderFeatures { hybrid_reflect: true, ..ShaderFeatures::NONE }),
+            ("radiance-cache", ShaderFeatures { radiance_cache: true, ..ShaderFeatures::NONE }),
+            ("global-patina", ShaderFeatures { global_patina: true, ..ShaderFeatures::NONE }),
+            (
+                "all-four-on",
+                ShaderFeatures {
+                    global_gi: true,
+                    hybrid_reflect: true,
+                    radiance_cache: true,
+                    global_patina: true,
+                    ..ShaderFeatures::ALL
+                },
+            ),
+        ];
+        for (name, f) in combos {
+            with_shader_features(f, || {
+                let ao = ao_shader_source();
+                validate(&format!("{name}: ao"), &ao);
+                assert_eq!(ao.contains("fn ao_gi_main"), ao_gi_compiled(f), "{name}: ao_gi_main presence");
+                if ao_gi_compiled(f) {
+                    validate(&format!("{name}: ao_gi_filter"), &ao_gi_filter_source());
+                }
+                for (label, src) in [
+                    ("city", city_shader_source()),
+                    ("far", city_shader_source_far()),
+                    ("props base", props_city_base_source()),
+                    ("agents", city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false)),
+                ] {
+                    validate(&format!("{name}: {label}"), &src);
+                    if matches!(label, "far" | "props base" | "agents") {
+                        assert!(src.contains("const SF_GLOBAL_PATINA: bool = false;"), "{name}/{label} must fold SF_GLOBAL_PATINA = false");
+                    }
+                }
+            });
         }
     }
 }
