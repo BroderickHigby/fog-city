@@ -530,3 +530,15 @@ references are listed in the provenance record. The shipped model includes
 [Upstream source at the pinned revision](https://github.com/Noniv/abyssal-garden/tree/a596354eff400d458bc2aeb9bdf5e0a9734b2bcf).
 
 The Bay Bridge Skyway light-standard measurements come from the USGS 3D Elevation Program, CA_SanFrancisco_1_B23, a United States Government work in the public domain. The register and generating inputs are identified in [the measurement notice](native/eo-data/data/skyway-lamps.NOTICE.txt).
+
+## Coastal liquid phase memory and shallow-water optics concepts
+
+The 4-channel coastal liquid phase memory architecture (`wet`, `film`, `foam`, `strand`),
+sand-ripple trough pooling (`troughBias`), short-crested crossing oblique wave-packet forcing,
+shallow-water normal calm damping, and 1-tap directional foam pillow self-shadowing in
+`native/eo-render/src/liquid_sim.wgsl`, `native/eo-render/src/shore_surface.wgsl`, and
+`native/eo-render/src/water.wgsl` adapt concepts from NeuralSpecOcean, licensed under MIT
+([upstream repository](https://github.com/bgbg108555/NeuralSpecOcean)). The 2D finite-volume
+hydrostatic shallow-water solver follows Audusse et al. (2004), *A Fast and Stable Well-Balanced
+Scheme with Hydrostatic Reconstruction for Shallow Water Flows*, SIAM J. Sci. Comput. 25(6),
+2050–2065.

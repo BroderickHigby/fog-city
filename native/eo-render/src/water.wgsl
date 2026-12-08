@@ -51,6 +51,53 @@
 // (`--unified-reflect`) citywide 2.5D skyline heightfield (look-bgl binding 24) for off-screen Bay skyline reflections
 @group(1) @binding(24) var w_skyline_field: texture_2d<f32>;
 // sf:end
+
+// sf:LIQUID_PHYSICS_ALL+
+// (`--liquid-physics`) Unified camera-local 2D SWE liquid state & 4-channel phase memory
+// (group 1 bindings 25-26, Sigg & Hadwiger 2005 4-tap C^2 bicubic B-spline filter using `w_clamp`).
+fn w_lq_active() -> bool {
+    return SF_LIQUID_PHYSICS && look.lx[25].w > 0.5 && look.lx[25].z > 0.5;
+}
+
+fn w_lq_uv(xz: vec2<f32>) -> vec2<f32> {
+    return (xz - look.lx[24].xy) * look.lx[24].z;
+}
+
+fn w_lq_window_w(xz: vec2<f32>) -> f32 {
+    let uv = w_lq_uv(xz);
+    let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    return wg_smooth(0.02, 0.20, edge);
+}
+
+fn w_lq_state(xz: vec2<f32>) -> vec4<f32> {
+    let uv = clamp(w_lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    return textureSampleLevel(lx_liquid_state, w_clamp, uv, 0.0);
+}
+
+fn w_lq_phase(xz: vec2<f32>) -> vec4<f32> {
+    let uv = clamp(w_lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    return textureSampleLevel(lx_liquid_phase, w_clamp, uv, 0.0);
+}
+
+fn w_lq_grad_eta(xz: vec2<f32>) -> vec2<f32> {
+    let cell = max(look.lx[25].y, 0.25);
+    let inv_s = look.lx[24].z;
+    let uv = clamp(w_lq_uv(xz), vec2<f32>(0.01), vec2<f32>(0.99));
+    let du = cell * inv_s;
+    let el = textureSampleLevel(lx_liquid_state, w_clamp, uv - vec2<f32>(du, 0.0), 0.0).r;
+    let er = textureSampleLevel(lx_liquid_state, w_clamp, uv + vec2<f32>(du, 0.0), 0.0).r;
+    let ed = textureSampleLevel(lx_liquid_state, w_clamp, uv - vec2<f32>(0.0, du), 0.0).r;
+    let eu = textureSampleLevel(lx_liquid_state, w_clamp, uv + vec2<f32>(0.0, du), 0.0).r;
+    return clamp(vec2<f32>(er - el, eu - ed) / (2.0 * cell), vec2<f32>(-0.45), vec2<f32>(0.45));
+}
+// sf:end
+// sf:LIQUID_PHYSICS_ALL-
+fn w_lq_active() -> bool { return false; }
+fn w_lq_window_w(xz: vec2<f32>) -> f32 { return 0.0; }
+fn w_lq_state(xz: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn w_lq_phase(xz: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn w_lq_grad_eta(xz: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.0); }
+// sf:end
 // (dry hulls, `--no-dry-hulls`: water.rs FEAT_HULLS, `GpuHull`) the floating hulls near the
 // camera: the waterline's middle (world) and the deck line over it, the body's turn (body to
 // world), the waterline's ends and draft and a reach, its half-beam at 9 stations
@@ -1119,21 +1166,43 @@ fn w_displacement(base: vec2<f32>, spacing: f32, f: vec2<f32>) -> vec3<f32> {
     // vertex spacing the face drew as a row of sawtooth triangles (the JS's
     // grid shows the same), so there the surf is shading and foam only.
     let surf_vw = 1.0 - wg_smooth(1.0, 2.5, spacing);
+    var lq_disp_w = 0.0;
+    var lq_eta_rel = 0.0;
+// sf:LIQUID_PHYSICS_ALL+
+    if (w_lq_active() && f.x > -46.0 && f.x < 46.0) {
+        let lw = w_lq_window_w(base);
+        if (lw > 0.005) {
+            let st_v = w_lq_state(base);
+            lq_eta_rel = st_v.r;
+            // Strongest over beach swash/nearshore (`signed < 28 m`), smoothly handing off to open-ocean FFT offshore
+            lq_disp_w = lw * wg_smooth(38.0, 14.0, f.x) * mix(0.45, 1.0, wg_smooth(0.05, 0.45, f.y));
+        }
+    }
+// sf:end
     if (f.y > 0.01 && f.x > w_surf_inland() && f.x < 420.0 && surf_vw > 0.0) {
         let fr = w_shore_frame(base);
         let s = w_surf(wu.cam.w, f.x, fr.z, f.y, sf_amp_scale(base.x));
         // (sea r4: half the shoreward throw: on the 0.8 m grid the full curl folded the face over itself, and the folded triangles read as dark boxes on the breaker line)
-        disp = disp + vec3<f32>(fr.x * s.shoreward * 0.5, s.height, fr.y * s.shoreward * 0.5) * surf_vw;
+        disp = disp + vec3<f32>(fr.x * s.shoreward * 0.5, s.height, fr.y * s.shoreward * 0.5) * surf_vw * (1.0 - lq_disp_w);
     }
     // the swash. Near a beach's waterline the water stands at the level
     // the last bore ran up to (`w_swash`): a level, so it meets the sand where
     // the drawn ground lies under it, whatever that ground's height.
     // (no sine swell: the waves simulation carries the swell)
-    if (f.y > 0.01 && f.x < 40.0 && f.x > -120.0) {
+    if (f.y > 0.01 && f.x < 40.0 && f.x > -120.0 && lq_disp_w < 0.99) {
         let frs = w_shore_frame(base);
         let sw = w_swash(frs.z, wu.cam.w, sf_amp_scale(base.x)).x * f.y;
-        disp.y = mix(disp.y, max(disp.y, sw), wg_smooth(40.0, 6.0, f.x));
+        let sw_w = wg_smooth(40.0, 6.0, f.x) * (1.0 - lq_disp_w);
+        disp.y = mix(disp.y, max(disp.y, sw), sw_w);
     }
+// sf:LIQUID_PHYSICS_ALL+
+    if (lq_disp_w > 0.005) {
+        // Real 2D SWE surface height `eta - sea_level_y` (automatically tucked 3 cm under dry sand where h = 0)
+        disp.y = mix(disp.y, lq_eta_rel, lq_disp_w);
+        disp.x = disp.x * (1.0 - 0.85 * lq_disp_w);
+        disp.z = disp.z * (1.0 - 0.85 * lq_disp_w);
+    }
+// sf:end
     return disp;
 }
 
@@ -1770,7 +1839,7 @@ fn w_ppr_src(q: vec2<i32>) -> vec2<i32> {
     return vec2<i32>(q.x + i32(v & 1023u) - 512, q.y - i32((v >> 10u) & 2047u));
 }
 
-// the same with the one-pixel holes of a one-to-one projection filled from below or above
+// the same with the one-pixel holes of a one-to-one projection filled from neighbours
 fn w_ppr_src3(q: vec2<i32>) -> vec2<i32> {
     var s = w_ppr_src(q);
     if (s.x < 0) {
@@ -1779,6 +1848,14 @@ fn w_ppr_src3(q: vec2<i32>) -> vec2<i32> {
     if (s.x < 0) {
         s = w_ppr_src(q - vec2<i32>(0, 1));
     }
+// sf:LIQUID_PHYSICS_ALL+
+    if (s.x < 0) {
+        s = w_ppr_src(q + vec2<i32>(1, 0));
+    }
+    if (s.x < 0) {
+        s = w_ppr_src(q - vec2<i32>(1, 0));
+    }
+// sf:end
     return s;
 }
 
@@ -1838,6 +1915,9 @@ fn w_ppr_reflect(world: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, smear: f32) ->
             }
             col = col + tap * wts[k];
             hits = hits + wts[k];
+        } else if (SF_LIQUID_PHYSICS && k == 0 && s0.x < 0) {
+            // Early-out on open-sky pixels when both flat PPR and primary reflected ray miss.
+            return vec4<f32>(0.0);
         }
     }
     if (hits <= 0.0) {
@@ -1878,7 +1958,12 @@ fn w_ppr_tap(world: vec3<f32>, r: vec3<f32>, t0: f32) -> vec4<f32> {
     }
     let qd = w_view_depth(q);
     let sd = w_scene_depth(uvq);
+// sf:LIQUID_PHYSICS_ALL-
     let near = 1.0 - wg_smooth(0.15, 0.3, abs(sd - qd) / max(qd, 1e-3));
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+    let near = 1.0 - wg_smooth(0.22, 0.45, abs(sd - qd) / max(qd, 1e-3));
+// sf:end
     if (near <= 0.0) {
         return vec4<f32>(0.0);
     }
@@ -2271,10 +2356,28 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     var lace = 0.0;
     var swash_foam = 0.0;
     var film = 0.0;
+    var lq_w_fs = 0.0;
+    var lq_st = vec4<f32>(0.0);
+    var lq_ph = vec4<f32>(0.0);
+    var lq_near_w = 0.0;
+// sf:LIQUID_PHYSICS_ALL+
+    if (w_lq_active() && signed > -48.0 && signed < 48.0) {
+        lq_w_fs = w_lq_window_w(p);
+        if (lq_w_fs > 0.005) {
+            lq_st = w_lq_state(p);
+            lq_near_w = lq_w_fs * wg_smooth(42.0, 14.0, signed);
+            if (beach > 0.01 && lq_near_w > 0.02) {
+                lq_ph = w_lq_phase(p);
+            }
+        }
+    }
+// sf:end
     if (beach > 0.01) {
         fr = w_shore_frame(base);
         if (signed < 420.0 && signed > -120.0) {
-            lace = w_lace(p, fr.xy, t, footprint);
+            // Advect foam texture slightly along live 2D SWE fluid velocity so bubbles stretch & flow
+            let adv_p = p - lq_st.yz * (0.28 * lq_near_w);
+            lace = w_lace(adv_p, fr.xy, t, footprint);
         }
         if (signed < 40.0 && signed > -120.0) {
             let sw = w_swash(fr.z, t, sf_amp_scale(base.x));
@@ -2288,6 +2391,30 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             let carried = (1.0 - wg_smooth(0.04, 0.45, sw.y)) * 0.5;
             let cover = clamp(front * 0.7 + carried, 0.0, 1.0);
             let near_shore = wg_smooth(30.0, 4.0, signed) * beach;
+// sf:LIQUID_PHYSICS_ALL+
+            if (lq_near_w > 0.05) {
+                // Physically advected SWE foam & receding strandline, eroded through lacy percolation
+                // (eliminates detached floating round foam blobs on calm swash).
+                let lq_f_raw = clamp(lq_ph.b * 1.15 + lq_ph.a * 0.75 + lq_st.w * 0.65, 0.0, 1.0);
+                // Upwelling boil clearings: brief dark-water windows opening inside turbulent surf foam
+                let boil_n = mx_noise(vec3<f32>(p * 0.52 - lq_st.yz * 0.35, t * 0.45));
+                let boil_cut = wg_smooth(0.45, 0.85, boil_n) * 0.32 * lq_st.w;
+                let lq_cov = clamp((lq_f_raw - boil_cut) * wg_smooth(0.002, 0.022, column), 0.0, 1.0);
+                let near_sw = 1.0 - wg_smooth(0.22, 1.4, w_fp_lat);
+                if (wv_feat(8192u)) {
+                    let sw_du = w_foam_dual(lace, w_lace_fm.w, lq_cov, near_sw, 0.075);
+                    swash_foam = sw_du.x * lq_cov * beach * lq_near_w;
+                    if (swash_foam > 0.004) {
+                        let sw_th = sw_du.y * wg_smooth(1.0 - lq_cov + 0.02, 1.0 - lq_cov + 0.35, lace) * (0.42 + 0.58 * w_lace_fm.y) * beach * lq_near_w;
+                        w_fm = vec4<f32>(max(w_fm.x, sw_th), w_lace_fm.y, max(w_fm.z, pow(w_lace_fm.z, 1.35) * lq_cov * 0.52 * beach * lq_near_w), w_lace_fm.w);
+                        w_fm_frame = vec4<f32>(W_FOAM_SURF_AX.x, W_FOAM_SURF_AX.y, 1.12, 16.5);
+                        w_fm_speed = 0.68;
+                    }
+                } else {
+                    swash_foam = wg_smooth(1.0 - lq_cov, 1.14 - lq_cov, lace) * lq_cov * beach * lq_near_w;
+                }
+            } else
+// sf:end
             if (wv_feat(8192u)) {
                 let near_sw = 1.0 - wg_smooth(0.22, 1.4, w_fp_lat);
                 // Taper swash foam cleanly as column -> 0 and landward of the active swash.
@@ -2587,7 +2714,12 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         let s0 = w_surf(t, signed, fr.z, beach, sa);
         w_dbg_surf = vec3<f32>(s0.whitewater, s0.bored, sa);
         let s1 = w_surf(t, signed - 0.6, fr.z, beach, sa);
-        let dhds = (s1.height - s0.height) / 0.6;
+        var dhds = (s1.height - s0.height) / 0.6;
+// sf:LIQUID_PHYSICS_ALL+
+        // Prevent steep 1D corduroy troughs from turning dark olive-black; inside the 128 m
+        // SWE window hand slope ownership over to the real 2D SWE surface gradient.
+        dhds = clamp(dhds, -0.38, 0.38) * (1.0 - lq_near_w * 0.92);
+// sf:end
         sx = sx + fr.x * dhds;
         sz = sz + fr.y * dhds;
         // fresh whitewater nearly solid; the foam a bore leaves behind
@@ -2696,13 +2828,38 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     // Foam: the collar under the spray and the whitecaps (`foamCoverage`).
     let spray = clamp(drift + whitecap, 0.0, 1.0);
     // + the swash's foam (opaque, as the surf's).
-    let foam = max(clamp(collar + spray * (1.0 - collar), 0.0, 1.0), swash_foam);
+    var foam = max(clamp(collar + spray * (1.0 - collar), 0.0, 1.0), swash_foam);
     surf_cov = max(surf_cov, swash_foam);
     // a thin sheet over sand is nearly flat (its ripples are millimetres).
+// sf:LIQUID_PHYSICS_ALL-
     // (0.35, not 0.75: the glassy sheet mirrored the bright sky as a column the eye read as a phantom glint)
     let calm = 1.0 - 0.35 * film;
     sx = sx * calm;
     sz = sz * calm;
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+    // Shallow-water normal calm damping (meniscusCalm * shallowCalm * Marangoni surfactantCalm)
+    // removes noisy olive chop/capillary static in thin beach swash, then adds the real 2D SWE
+    // free-surface gradient & interactive shoe/boat/rock wake slopes.
+    let shallow_calm = mix(1.0, wg_smooth(0.03, 0.58, column), beach);
+    let foam_calm = 1.0 - 0.62 * clamp(foam, 0.0, 1.0);
+    let calm = (1.0 - 0.45 * film) * mix(0.22, 1.0, shallow_calm) * foam_calm;
+    sx = sx * calm;
+    sz = sz * calm;
+    if (lq_w_fs > 0.005) {
+        let g_eta = w_lq_grad_eta(p);
+        let grad_w = lq_w_fs * mix(0.55, 1.0, wg_smooth(42.0, 12.0, signed));
+        sx = sx + g_eta.x * grad_w;
+        sz = sz + g_eta.y * grad_w;
+        // Interactive splash/wake foam injection anywhere inside the 128 m coastal window
+        if (lq_st.w > 0.08 && beach < 0.25) {
+            let wk_cov = clamp(lq_st.w * 0.75 * lq_w_fs, 0.0, 0.85) * wg_smooth(0.25, 0.78, lace + 0.35);
+            swash_foam = max(swash_foam, wk_cov);
+            foam = max(foam, wk_cov);
+            surf_cov = max(surf_cov, wk_cov);
+        }
+    }
+// sf:end
     var n_foam = vec3<f32>(0.0, 1.0, 0.0);
     if (wv_feat(8192u)) {
         if (foam > 0.005) {
@@ -2898,12 +3055,15 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         // to frame for the temporal resolve to average)
         let ppr_blur = with_copy && wv_feat(256u) && wg_gg2(8u) && sf_inj.rough < 0.5;
         var t0 = -1.0;
+        var acc_ppr_w = 0.0;
         if (ppr_blur) {
             let s0 = w_ppr_src3(vec2<i32>(frag.xy));
             if (s0.x >= 0) {
                 t0 = length(w_px_world(s0) - world);
             }
+// sf:LIQUID_PHYSICS_ALL-
             ppr_in = 1.0;
+// sf:end
         }
         let crs = vec2<f32>(-vh.y, vh.x);
         // the unresolved spread across the view: half the isotropic part (under the spectrum's cut, foam, rain) and the cascades' own
@@ -2920,13 +3080,15 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             let rk = reflect(-v, nk);
             let dk = normalize(vec3<f32>(rk.x, max(rk.y, 0.004), rk.z));
             var lk = w_atmo_dome(dk) * carry * mix(0.35, 1.0, wg_smooth(-0.12, 0.08, rk.y));
-            if (ppr_blur && rk.y > -0.02) {
+            let ppr_rk_min = select(-0.02, -0.06, SF_LIQUID_PHYSICS);
+            if (ppr_blur && t0 > 0.0 && rk.y > ppr_rk_min) {
                 // (ppr blur) the sideways turn: + and - the spread across the view on alternate tilts
                 let jl = select(-sig_l, sig_l, (k & 1) == 0);
                 let nj = normalize(vec3<f32>(nk.x + crs.x * jl * nk.y, nk.y, nk.z + crs.y * jl * nk.y));
                 let tap = w_ppr_tap(world, reflect(-v, nj), t0);
                 if (tap.w > 0.0) {
                     lk = mix(lk, min(tap.rgb, max(lk * WS_SCENE_CEIL, vec3<f32>(WS_SCENE_CEIL_FLOOR))), tap.w);
+                    acc_ppr_w = acc_ppr_w + tap.w * wk * fk;
                 }
                 w_dbg_ppr = w_dbg_ppr + vec2<f32>(tap.w * wk * fk, select(0.0, 1.0, t0 > 0.0));
             }
@@ -2938,6 +3100,11 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             sky0 = acc / acc_f;
             fres = acc_f / acc_w;
             w_dbg_ppr.x = w_dbg_ppr.x / acc_f;
+// sf:LIQUID_PHYSICS_ALL+
+            if (ppr_blur && ((t0 > 0.0 && acc_ppr_w > 0.04 * acc_f) || (t0 <= 0.0 && r.y > 0.36))) {
+                ppr_in = 1.0;
+            }
+// sf:end
         }
     }
     // a wind-roughened surface mixes each pixel's mirror with the paler
@@ -3308,7 +3475,15 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             // about a metre (`WB_NEAR_KD`)
             let bk = wg_smooth(0.35, 0.6, beach);
             deep = mix(deep, column, bk);
+// sf:LIQUID_PHYSICS_ALL-
             fill_k = fill_k + vec3<f32>(WB_NEAR_KD * bk);
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+            // Crystal-clear Beer-Lambert thin swash: keep < 40 cm water translucent over warm wet sand
+            // so shoreline sheets read as clean sea water rather than muddy olive silt.
+            let clear_shallow = wg_smooth(0.08, 0.55, column);
+            fill_k = fill_k * mix(0.38, 1.0, clear_shallow) + vec3<f32>(WB_NEAR_KD * bk * clear_shallow * 0.65);
+// sf:end
         }
         let fill = vec3<f32>(1.0) - exp(-2.0 * fill_k * deep);
         vol.inscatter = rrs * e_d * fill / (1.0 - WO_F0);
@@ -3377,6 +3552,20 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                 vec3<f32>(lk_luma(look.horizon.xyz) * 0.9)
             );
             let e_sun = sun_col * sun_fac * shadow * (1.0 - 0.85 * clamp(look.wx.x, 0.0, 1.0));
+// sf:LIQUID_PHYSICS_ALL+
+            // 1-tap directional sun foam pillow self-shadowing (gives thick swash & surf foam 3D relief)
+            var pillow_sh = 1.0;
+            if (lq_near_w > 0.05 && w_fm.x > 0.08) {
+                let l_horiz = normalize(l.xz + vec2<f32>(1e-4, 0.0));
+                let f_sun = w_lq_phase(p + l_horiz * 0.45).b;
+                let slope_sh = clamp((f_sun - lq_ph.b) * 1.65, -0.18, 0.42);
+                pillow_sh = clamp(1.0 - slope_sh * lq_near_w, 0.62, 1.12);
+            }
+            let e_sun_lit = e_sun * pillow_sh;
+// sf:end
+// sf:LIQUID_PHYSICS_ALL-
+            let e_sun_lit = e_sun;
+// sf:end
             let sky_fill = look.hemi_sky.xyz * (0.60 + 0.40 * clamp(nf.y, 0.0, 1.0)) + look.ambient.xyz * 0.82 + w_sh(nf) * look.ambient.w * look.env_class.x * 0.75;
             var sky_cool = mix(vec3<f32>(lk_luma(sky_fill)) * vec3<f32>(0.82, 0.94, 1.10), sky_fill, 0.48);
             sky_cool = mix(sky_cool, vec3<f32>(lk_luma(sky_cool)) * vec3<f32>(0.95, 0.99, 1.04), 0.72 * deck);
@@ -3386,7 +3575,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                 e_amb = e_amb * mix(vec3<f32>(1.0), vec3<f32>(0.68, 0.75, 0.86), vc_sh);
             }
             let ovc_lift = mix(1.0, 1.38 * (1.0 - 0.16 * storm), deck);
-            var flit = alb_rgb * (e_sun + e_amb * ovc_lift) / WG_PI + fwd_glow;
+            var flit = alb_rgb * (e_sun_lit + e_amb * ovc_lift) / WG_PI + fwd_glow;
             let fl_luma = lk_luma(flit);
             flit = mix(flit, vec3<f32>(fl_luma) * vec3<f32>(1.03, 1.00, 0.94), 0.28 * low_sun * (1.0 - deck));
             foam_rad = flit;
@@ -3618,6 +3807,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         s.refl_k = s.refl_k * (1.0 - hz);
     }
     if (shore_feat && beach > 0.01) {
+// sf:LIQUID_PHYSICS_ALL-
         // (shore) the waterline on a beach: over the last 25 cm of column the
         // water's own light, its mirror and its veil fade into the sand under
         // it (a soft wet edge, no ink line where the thin sheet's ragged edge is
@@ -3627,6 +3817,18 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         s.own = s.own * e + foam_rad * sw_k;
         s.refl_k = s.refl_k * e;
         s.through = mix(vec3<f32>(1.0), s.through, e) * (1.0 - sw_k);
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+        // (`--liquid-physics`) Thin beach swash stays optically translucent over wet sand
+        // while retaining physical dielectric Fresnel reflections all the way down to a
+        // 2-25 mm meniscus so the water mirror hands off seamlessly into glossy wet sand.
+        let e_body = mix(1.0, wg_smooth(0.002, 0.085, column), beach);
+        let e_refl = mix(1.0, wg_smooth(0.002, 0.022, column), beach);
+        let sw_k = swash_foam * (1.0 - e_body) * (1.0 - fog);
+        s.own = s.own * e_body + foam_rad * sw_k;
+        s.refl_k = s.refl_k * e_refl;
+        s.through = mix(vec3<f32>(1.0), s.through, e_body) * (1.0 - sw_k);
+// sf:end
     }
     s.sky = sky;
     s.ppr_in = ppr_in;
@@ -3686,7 +3888,7 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
     let s = w_shade(i.world, i.base, i.clip, true);
     let bottom = textureSampleLevel(w_scene, w_clamp, s.uv, 0.0).rgb;
     var refl = s.sky;
-    if (wv_feat(256u) && s.refl_k > 0.002 && sf_inj.rough < 0.5 && s.ppr_in < 0.5) {
+    if (wv_feat(256u) && s.refl_k > 0.002 && sf_inj.rough < 0.5 && s.ppr_in < 0.5 && (!SF_LIQUID_PHYSICS || s.r.y < 0.38)) {
         // (ppr) the frame's own geometry in the mirror
         let pr = w_ppr_reflect(i.world, s.r, i.clip.xy, s.smear);
         if (W_DEBUG > 10.5) {
@@ -3697,6 +3899,18 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
             let scene = min(max(pr.rgb, vec3<f32>(0.0)), max(s.sky * WS_SCENE_CEIL, vec3<f32>(WS_SCENE_CEIL_FLOOR)));
             refl = mix(s.sky, scene, pr.w);
         }
+// sf:LIQUID_PHYSICS_ALL+
+        // Fallback when PPR misses a slanted distant headland, cliff, or wide-angle horizon:
+        // one lean depth-tested vanishing-point tap against current-frame HDR (`w_scene`).
+        if (pr.w < 0.2 && s.r.y < 0.35 && s.r.y > -0.05) {
+            let far = w_far_tap(i.world, vec3<f32>(s.r.x, max(s.r.y, 0.003), s.r.z));
+            if (far.z > 0.01) {
+                let ftap = textureSampleLevel(w_scene, w_clamp, far.xy, 0.0).rgb;
+                let fscene = min(max(ftap, vec3<f32>(0.0)), max(s.sky * WS_SCENE_CEIL, vec3<f32>(WS_SCENE_CEIL_FLOOR)));
+                refl = mix(refl, fscene, far.z * (1.0 - pr.w));
+            }
+        }
+// sf:end
     }
     if (s.mirror_w > 0.0) {
         // A short vertical smear up the frame (the chop the eye cannot resolve).

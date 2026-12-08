@@ -627,6 +627,11 @@ pub struct LookOptions {
     /// comes back as the glass's roughness, so a far tower face reflects as its many panes do,
     /// not as one mirror. Off: its code compiled out, the frame as before.
     pub far_filter: bool,
+    /// (`--liquid-physics` / `--no-liquid-physics`; default on) Unified camera-local 2D GPU
+    /// shallow-water fluid solver, 4-channel liquid phase memory (wet/film/foam/strand),
+    /// interactive impulses (player feet/shoes, boats, vehicles, rain), and continuous PPR
+    /// reflections across ocean/beaches, wet sand, park lakes, and rain puddles.
+    pub liquid_physics: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -931,6 +936,7 @@ impl Default for LookOptions {
             interior_volumes: false,
             far_haze: false,
             far_filter: false,
+            liquid_physics: true,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -999,7 +1005,12 @@ pub const LX_BIT_SMOOTH_TIME: u32 = 1 << 7;
 /// Rows of `Look.lx` (see `LookUniform::lx` for who owns which).
 /// Rows 16..24 carry frame-constant ambient occluder/soffit/lobe terms precomputed
 /// once per frame on CPU in `LookGpu::update` so `ambient.wgsl` avoids per-pixel SH loads.
-pub const LX_LEN: usize = 24;
+/// Rows 24..26 carry the unified camera-local liquid simulation window and parameters.
+pub const LX_LEN: usize = 26;
+/// row 24: unified liquid simulation window `(origin_x, origin_z, inv_size_m, sea_level_y)`.
+pub const LX_LIQUID_0: usize = 24;
+/// row 25: unified liquid simulation params `(grid_cells, cell_m, coastal_mode, active)`.
+pub const LX_LIQUID_1: usize = 25;
 /// row 0: x the feature bits; y z w the ground bounce's sun exitance
 /// (`ambient::AmbientGpu::update`, eo-look `bounce::sun_exitance`; zero
 /// while the bounce is off or the sun is down).
@@ -1302,6 +1313,12 @@ pub const B_SKYLINE_FIELD: u32 = 24;
 /// Group 1 binding of the multi-volume interior descriptors (`interior_volumes.rs`,
 /// `interior_volumes.wgsl`, `look_ext.wgsl`: `lx_interiors`, up to 32 x 128-byte volumes).
 pub const B_INTERIOR_VOLUMES: u32 = 25;
+/// Group 1 binding of the unified camera-local 2D liquid shallow-water state texture
+/// (256^2 RGBA16F: R=eta_rel/dh, GB=u_x/u_z, A=turb; liquid.rs `lx_liquid_state`).
+pub const B_LIQUID_STATE: u32 = 26;
+/// Group 1 binding of the unified camera-local 4-channel liquid phase memory texture
+/// (256^2 RGBA16F: R=wet, G=film, B=foam, A=strand; liquid.rs `lx_liquid_phase`).
+pub const B_LIQUID_PHASE: u32 = 27;
 
 /// What group 1 bindings 12-19 hold: a feature's real resources, or the
 /// 1 x 1 stand-ins made once with the look (`LookGpu::lighting_stand_ins`).
@@ -1320,6 +1337,8 @@ pub struct LightingBindings {
     pub light_shadow_table: wgpu::Buffer,
     pub shop_fronts: wgpu::Buffer,
     pub skyline_field: wgpu::TextureView,
+    pub liquid_state: wgpu::TextureView,
+    pub liquid_phase: wgpu::TextureView,
 }
 
 impl LightingBindings {
@@ -1354,8 +1373,10 @@ impl LightingBindings {
             light_shadow_atlas: tex("light-shadow-stand-in", d2, 1, SHADOW_FORMAT, wgpu::TextureViewDimension::D2Array),
             light_shadow_table: table("light-shadow-table-stand-in"),
             skyline_field: tex("skyline-field-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
+            liquid_state: tex("liquid-state-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
+            liquid_phase: tex("liquid-phase-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
         };
-        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64)
+        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64 + 16)
     }
 
     fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
@@ -2109,6 +2130,8 @@ pub struct ShaderFeatures {
     pub far_filter: bool,
     /// Multi-bounce path tracer (`--path-trace`, rt_path_trace.rs, `// sf:PATH_TRACE`). Opt-in (`ALL` and `NONE` leave it false).
     pub path_trace: bool,
+    /// Unified GPU liquid physics & phase memory (`--liquid-physics` / `--no-liquid-physics`, default on).
+    pub liquid_physics: bool,
 }
 
 impl ShaderFeatures {
@@ -2172,6 +2195,7 @@ impl ShaderFeatures {
         far_haze: false,
         far_filter: false,
         path_trace: false,
+        liquid_physics: true,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2231,6 +2255,7 @@ impl ShaderFeatures {
         far_haze: false,
         far_filter: false,
         path_trace: false,
+        liquid_physics: true,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2345,6 +2370,7 @@ impl ShaderFeatures {
             far_haze: o.far_haze,
             far_filter: o.far_filter,
             path_trace: o.lighting.path_trace,
+            liquid_physics: o.liquid_physics,
         }
     }
 
@@ -2486,6 +2512,7 @@ impl ShaderFeatures {
         l.interior_volumes &= self.interior_volumes_active();
         l.far_haze &= self.far_haze;
         l.far_filter &= self.far_filter;
+        l.liquid_physics &= self.liquid_physics;
         l
     }
 
@@ -2605,6 +2632,7 @@ impl ShaderFeatures {
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
+                ("SF_LIQUID_PHYSICS", self.liquid_physics),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2816,6 +2844,11 @@ fn sf_select_full(
         "INTERIOR_VOLUMES_ALL" => f.interior_volumes_active(),
         // (`--path-trace`) multi-bounce path tracer composite path (rt_composite.wgsl)
         "PATH_TRACE" => f.path_trace,
+        // (`--liquid-physics` / `--no-liquid-physics`) unified 2D liquid SWE physics + phase memory.
+        // `LIQUID_PHYSICS` stays out of `agent-opaque`, `prop-opaque`, `prop-cutout`, and `hlod-draw`
+        // (`weather_fx_floor == false`), keeping them well below Apple AGX IR limits.
+        "LIQUID_PHYSICS" => f.liquid_physics && weather_fx_floor,
+        "LIQUID_PHYSICS_ALL" => f.liquid_physics,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -4454,6 +4487,10 @@ impl LookGpu {
                 entry(B_SKYLINE_FIELD, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 // multi-volume interior descriptors (interior_volumes.rs, `lx_interiors`)
                 entry(B_INTERIOR_VOLUMES, fs, sbuf(true)),
+                // unified camera-local 2D liquid SWE state (vertex + fragment for water displacement & shading)
+                entry(B_LIQUID_STATE, vf, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // unified camera-local 4-channel liquid phase memory (wet, film, foam, strand)
+                entry(B_LIQUID_PHASE, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
         let (lighting_stand_ins, stand_in_bytes) = LightingBindings::stand_ins(device);
@@ -4859,6 +4896,8 @@ impl LookGpu {
                 wgpu::BindGroupEntry { binding: B_CLOUD_REFL, resource: wgpu::BindingResource::TextureView(sky.cloud_refl_view()) },
                 wgpu::BindGroupEntry { binding: B_SKYLINE_FIELD, resource: wgpu::BindingResource::TextureView(&lighting.skyline_field) },
                 wgpu::BindGroupEntry { binding: B_INTERIOR_VOLUMES, resource: interior_volumes.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: B_LIQUID_STATE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_state) },
+                wgpu::BindGroupEntry { binding: B_LIQUID_PHASE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_phase) },
             ],
         })
     }
@@ -5003,6 +5042,18 @@ impl LookGpu {
         self.set_lighting_params(LX_SPARE, &[if view.is_some() { params } else { [0.0; 4] }]);
     }
 
+    /// (`--liquid-physics`) Bindings 25 and 26: unified camera-local 2D liquid SWE state and
+    /// 4-channel phase memory textures. Passing `None` restores the 1x1 zero stand-ins.
+    pub fn set_liquid_textures(&self, state: Option<&wgpu::TextureView>, phase: Option<&wgpu::TextureView>) {
+        self.edit_lighting(|b, s| {
+            b.liquid_state = state.unwrap_or(&s.liquid_state).clone();
+            b.liquid_phase = phase.unwrap_or(&s.liquid_phase).clone();
+        });
+        if state.is_none() || phase.is_none() {
+            self.set_lighting_params(LX_LIQUID_0, &[[0.0; 4], [0.0; 4]]);
+        }
+    }
+
     /// Set rows of `Look.lx` from `first` on (rows 1-15, and row 0's y z w,
     /// see `LX_*`); the next `update` writes them. Row 0 x is always the feature mask.
     pub fn set_lighting_params(&self, first: usize, rows: &[[f32; 4]]) {
@@ -5019,6 +5070,10 @@ impl LookGpu {
         lx[LX_FLAGS][0] = self.options.lighting.flags_word();
         if (self.options.aaa_buildings & AAA_SKYLINE_FIELD) == 0 && !self.options.unified_reflect && !self.options.glass_rt {
             lx[LX_SPARE] = [0.0; 4];
+        }
+        if !self.options.liquid_physics {
+            lx[LX_LIQUID_0] = [0.0; 4];
+            lx[LX_LIQUID_1] = [0.0; 4];
         }
         lx
     }

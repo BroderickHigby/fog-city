@@ -56,7 +56,8 @@ fn ppr_project(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = pw.xyz;
     let sea = wu.grid.z;
     let h = p.y - sea;
-    if (h < 0.05) {
+    let lq_ppr = W_LIQUID_PHYSICS;
+    if (h < select(0.05, 0.01, lq_ppr)) {
         return;
     }
     // the surface's normal from its neighbours (the nearer of each pair, so an edge takes its own side)
@@ -82,7 +83,15 @@ fn ppr_project(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         // the mirrored eye under the sea must see the face too
         let cm = vec3<f32>(wu.cam.x, 2.0 * sea - wu.cam.y, wu.cam.z);
-        if (dot(n, normalize(cm - p)) < 0.02) {
+        let cm_dot = dot(n, normalize(cm - p));
+        if (lq_ppr) {
+            // Keep sloped headlands, coastal bluffs, beach rocks, and angled facades in the mirror
+            // while still rejecting flat horizontal tops (roofs, road decks) seen strictly from underneath.
+            let flat_top_hidden = n.y > 0.90 && cm_dot < -0.05;
+            if (flat_top_hidden || cm_dot < -0.38) {
+                return;
+            }
+        } else if (cm_dot < 0.02) {
             return;
         }
     }

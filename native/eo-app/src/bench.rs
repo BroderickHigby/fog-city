@@ -2117,6 +2117,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadows": renderer.look.options.shadows,
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "stable_car_shadows": renderer.look.options.stable_car_shadows,
+            "liquid_physics": renderer.look.options.liquid_physics,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
             "render_scale": renderer.look.effective_render_scale(),

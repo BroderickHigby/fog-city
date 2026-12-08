@@ -120,6 +120,7 @@ pub mod seabed;
 pub mod ocean_life;
 pub mod draw_ranges; // the fixed-slot lists drawn in conservative ranges
 pub mod water; // water
+pub mod liquid; // unified camera-local 2D liquid shallow-water solver & phase memory
 pub mod surf; // the surf strip along the beaches
 pub mod farshore; // the far terrain
 pub mod perf_log; // structured, tagged performance debugging logs (`--perf-log` / `EO_PERF_LOG`)
@@ -861,6 +862,8 @@ pub struct Renderer {
     pub ambient: ambient::AmbientGpu,
     /// citywide 2.5D skyline heightfield + horizon sky-vis / bent normal (group 1 binding 24).
     pub skyline_field: std::sync::OnceLock<skyline_field::SkylineFieldGpu>,
+    /// unified camera-local 2D liquid shallow-water solver & 4-channel phase memory (group 1 bindings 25-26).
+    pub liquid: liquid::LiquidGpu,
     /// the probe grid (`--probe-grid`), attached once (`attach_probe_grid`).
     pub probe_grid: probe_grid::ProbeGridGpu,
     pub light_shadow: light_shadow::LightShadowGpu,
@@ -1796,7 +1799,7 @@ impl Renderer {
         };
         let hero_probe_bytes = hero_probe.as_ref().map_or(0, |p| p.bytes);
 
-        let bytes = GpuBytes {
+        let mut bytes = GpuBytes {
             vertex: vb_bytes,
             index: ib_bytes,
             objects: ob_bytes,
@@ -1959,6 +1962,11 @@ impl Renderer {
                 ),
             );
         }
+        let liquid_gpu = liquid::LiquidGpu::new(d);
+        if look::shader_features().liquid_physics {
+            look_gpu.set_liquid_textures(Some(&liquid_gpu.state_view), Some(&liquid_gpu.phase_view));
+            bytes.textures += liquid_gpu.bytes;
+        }
         Ok(Self {
             object_count,
             base_object_count: init.objects.len() as u32,
@@ -2067,6 +2075,7 @@ impl Renderer {
             far_shadow: far_shadow::FarShadowGpu::new(d, far_shadow::scene_heights(&objects)), // lighting
             ambient: ambient::AmbientGpu::new(d),
             skyline_field: std::sync::OnceLock::new(),
+            liquid: liquid_gpu,
             probe_grid: probe_grid::ProbeGridGpu::new(d), // lighting
             light_shadow: light_shadow::LightShadowGpu::new(d),
             lit_fog: lit_fog::LitFogGpu::new(d),
@@ -2454,6 +2463,18 @@ impl Renderer {
             }
         }
         bytes
+    }
+
+    /// Install the terrain/bathymetry/shoreline provider for the unified camera-local
+    /// 2D liquid shallow-water solver (`--liquid-physics` / `--no-liquid-physics`).
+    pub fn attach_liquid_bed(&self, src: liquid::LiquidBedSource) {
+        self.liquid.set_bed_source(src);
+    }
+
+    /// Provide per-frame dynamic fluid impulses (wading player feet/shoes, floating boat hulls,
+    /// moving vehicle tires) to the unified liquid solver.
+    pub fn set_liquid_impulses(&self, impulses: &[liquid::LiquidImpulse]) {
+        self.liquid.set_impulses(impulses);
     }
 
     /// each LOD group's far cell (`hlod_bake::NO_CELL`: none), written once.
@@ -3288,6 +3309,29 @@ impl Renderer {
         if look::shader_features().portrait_dof {
             self.look.set_portrait_dof_auto(self.agents.get().and_then(|a| a.nearest_hero_eye_dist(cam.eye)).map(people_hero::portrait_dof_params));
         }
+        // Unified camera-local 2D liquid SWE solver & phase memory: update before `look.update`
+        // so `Look.lx[24..26]` carries this frame's window origin and active flags.
+        {
+            let wx = self.look.sky.weather();
+            let storm = ((wx.severity - 2.0) / 2.0).clamp(0.0, 1.0) as f32;
+            let rain = (wx.rain_mm_h / 8.0).clamp(0.0, 1.0) as f32;
+            let wind_xz = [wx.wind[0] as f32, wx.wind[1] as f32];
+            let swell_hs = self.water.get().and_then(|w| w.plan()).map(|p| p.state.swell.hs as f32).unwrap_or(1.8);
+            let clock = self.water_clock().max(self.look.sky.world_time());
+            let boat_impulses = self.water.get().map(|w| w.hull_impulses()).unwrap_or_default();
+            let lq_rows = self.liquid.update(
+                queue,
+                cam,
+                self.look.options.liquid_physics && look::shader_features().liquid_physics,
+                clock,
+                storm,
+                rain,
+                wind_xz,
+                swell_hs,
+                &boat_impulses,
+            );
+            self.look.set_lighting_params(look::LX_LIQUID_0, &lq_rows);
+        }
         self.look.update(queue, cam, frame.copy_step[0]); // look
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
         let out_size = self.look.out_size();
@@ -3713,6 +3757,8 @@ impl Renderer {
         self.look.encode_sky_lights(enc, self.agents.get(), self.props.get(), ts);
         // lamp and headlight shadow maps from this frame's lights, before the city samples them (lighting).
         self.light_shadow.encode(enc, self, lts);
+        // unified 2D liquid SWE physics + phase memory compute substeps, before the city & water read them.
+        self.liquid.encode_compute(enc);
         self.cut_frame(enc); // (split finish) the culls, shadows, probes and lights finish on a worker
         let output = resolve.unwrap_or(color);
         let out_size = (output.texture().width(), output.texture().height());
