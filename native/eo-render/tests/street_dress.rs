@@ -1,10 +1,12 @@
 //! (`--street-dress`) The garage kerb cuts on the two blocks of `front_yards.rs`
 //! (37th Avenue, Noriega to Ortega; Shotwell Street at 22nd): at least 95 % of
-//! their garage doors get a cut, each lowered span holding its door's own
-//! projection (an unmerged cut centred on it within 0.15 m), the station frame
-//! the same in eo-street and eo-props, no parked car across a cut (flares
-//! included), and the kit floors where they were with the switch off (within
-//! 0.01 m). No GPU. One test in its own binary: the switch is process-wide.
+//! their garage doors get a cut, leaving out doors whose cut would overlap a
+//! pedestrian kerb ramp (the planner skips those), each lowered span holding
+//! its door's own projection (an unmerged cut centred on it within 0.15 m),
+//! the station frame the same in eo-street and eo-props, no parked car across
+//! a cut (flares included), and the kit floors where they were with the switch
+//! off (within 0.01 m). No GPU. The switch is process-wide: the test turns it
+//! off again at the end.
 
 use eo_kit::city::KitCity;
 use eo_street::street_dress::{self, DoorUse, Outcome};
@@ -56,7 +58,7 @@ fn the_two_blocks_garages_get_standard_cuts_and_no_car_parks_across_one() {
     let report = street_dress::last_report().expect("planned with the table");
     let sizes = street_dress::CutSizes::get().unwrap();
 
-    let (mut garages, mut cut, mut centred, mut merged) = (0, 0, 0, 0);
+    let (mut garages, mut cut, mut centred, mut merged, mut ramp) = (0, 0, 0, 0, 0);
     let mut touched: BTreeSet<(usize, usize)> = BTreeSet::new();
     for (d, oc) in doors.iter().zip(&report.outcomes) {
         if !picked.contains(&d.building) || d.use_ != DoorUse::Garage {
@@ -88,12 +90,19 @@ fn the_two_blocks_garages_get_standard_cuts_and_no_car_parks_across_one() {
                 let (s, _, lat) = eo_props::project(e, p[0], p[1]).unwrap();
                 assert!((s - mid).abs() < 1e-6 && (lat > 0.0) == (side == 0), "station {s} vs {mid}, lateral {lat} on side {side}");
             }
-            Outcome::Miss(r) => eprintln!("garage door of {} missed: {r}", kc.records[d.building as usize].id),
+            Outcome::Miss(r) => {
+                // a kerb ramp takes the kerb there; the planner leaves the door uncut
+                if r == "kerb-ramp" {
+                    ramp += 1;
+                }
+                eprintln!("garage door of {} missed: {r}", kc.records[d.building as usize].id)
+            }
         }
     }
-    eprintln!("garage doors {garages}, cut {cut} ({centred} alone, {merged} merged); misses {:?}", report.misses());
+    eprintln!("garage doors {garages}, cut {cut} ({centred} alone, {merged} merged), {ramp} at a kerb ramp; misses {:?}", report.misses());
     assert!(garages >= 76, "{garages} garage doors on the two blocks");
-    assert!(cut * 100 >= garages * 95, "{cut} of {garages} garage doors cut");
+    let open = garages - ramp;
+    assert!(cut * 100 >= open * 95, "{cut} of {open} garage doors not at a kerb ramp cut");
 
     // No parked car across a cut, flares included.
     let std = eo_props::Standards::load(&eo_data::CaStandards::load(&paths).unwrap()).unwrap();
