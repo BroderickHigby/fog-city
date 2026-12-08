@@ -57,18 +57,20 @@ pub const CAFE_BAY_U_SURVEYED: [f64; 10] = [
 ];
 
 /// Curb-side London plane street tree stations (`u` along Ferry Building NW -> SW axis, surveyed m):
-/// regular 13.0 m pitch along south wing (`136..201`) and north wing (`10..62`), aligned with the
-/// surveyed DataSF `Platanus` corridor while leaving the central entrance plaza crosswalk (`70..128`)
-/// completely unobstructed.
-pub const PROMENADE_TREE_U_SURVEYED: [f64; 11] = [
-    201.0, 188.0, 175.0, 162.0, 149.0, 136.0, 62.0, 49.0, 36.0, 23.0, 10.0,
+/// regular 13–13.5 m pitch along south wing (`135.5..189.0`, aligning cleanly with the south-arcade
+/// café row `151.4..189.2` and clearing the south slip-merge at `u = 203.1`) and north wing
+/// (`10.0..62.0`), leaving the central entrance plaza crosswalk (`70..128`) unobstructed and letting
+/// the foreground hero teal double-globe lamp (`194.5`) and Ferry Building clock tower read cleanly.
+pub const PROMENADE_TREE_U_SURVEYED: [f64; 10] = [
+    189.0, 175.5, 162.0, 148.5, 135.5, 62.0, 49.0, 36.0, 23.0, 10.0,
 ];
 
 /// Historic SF teal double-globe Embarcadero streetlamp stations (`u`, surveyed m), staggered
-/// cleanly mid-way between London plane trees (`>= 6.5 m` trunk separation) and flanking the
-/// central entrance pavilion plaza cleanly.
+/// cleanly mid-way between London plane trees (`>= 5.0 m` trunk separation) and flanking the
+/// central entrance pavilion plaza cleanly (`110.2` gives full sky headroom for both globes and
+/// finial from the Embarcadero wet-drizzle framing south of the pavilion).
 pub const PROMENADE_LAMP_U_SURVEYED: [f64; 8] = [
-    194.5, 168.5, 142.5, 115.0, 89.0, 55.5, 29.5, 15.2,
+    194.5, 168.5, 142.5, 110.2, 89.0, 55.5, 29.5, 15.2,
 ];
 
 /// Outer radius of `embarcaderoTreeGrate-v1.glb` (1.80 m diameter -> 0.90 m radius).
@@ -228,9 +230,10 @@ fn bayside_sign(e: &Entry) -> f64 {
     if v_pos < v_neg { 1.0 } else { -1.0 }
 }
 
-/// London plane (`Platanus`) street-tree variant and realistic Embarcadero street-tree scale
-/// (`~8.4 m` tall, `~4.4 m` spreading crown), tagged with Arbor `Taxon::LondonPlane` when `--arbor`
-/// is enabled so every neighboring promenade tree draws a unique branch silhouette.
+/// London plane (`Platanus`) street-tree variant and realistic pollarded Embarcadero street-tree
+/// scale (`~7.65 m` tall, `~3.70 m` airy crown), tagged with Arbor `Taxon::LondonPlane` when
+/// `--arbor` is enabled so every neighboring promenade tree draws a unique branch silhouette
+/// without overwhelming the 5.45 m teal double-globe lamps or the Ferry Building clock tower.
 fn london_plane_variant_and_scale(arbor_on: bool, idx: usize) -> (u16, [f32; 3]) {
     let species_list = crate::eztree::street_tree_species().ok();
     let base_idx = species_list
@@ -238,16 +241,16 @@ fn london_plane_variant_and_scale(arbor_on: bool, idx: usize) -> (u16, [f32; 3])
         .unwrap_or(0);
     let (h_scale, c_scale) = match crate::eztree::ez_species("street-canopy") {
         Ok(sp) => {
-            // Subtle natural per-tree height/crown variation matching DataSF Platanus (8.1..8.9 m).
-            let jitter = ((idx as f64 * 0.618_033_988_7).fract() - 0.5) * 0.10;
-            let target_h = 8.45 * (1.0 + jitter);
-            let target_crown = 4.40 * (1.0 - jitter * 0.6);
-            let hs = if sp.height_m > 0.1 { (target_h / sp.height_m).clamp(0.70, 1.25) } else { 0.90 };
+            // Subtle natural per-tree height/crown variation matching pollarded Embarcadero Platanus.
+            let jitter = ((idx as f64 * 0.618_033_988_7).fract() - 0.5) * 0.08;
+            let target_h = 7.65 * (1.0 + jitter);
+            let target_crown = 3.70 * (1.0 - jitter * 0.5);
+            let hs = if sp.height_m > 0.1 { (target_h / sp.height_m).clamp(0.65, 1.20) } else { 0.80 };
             let cw = 2.0 * sp.max_half_crown_m;
-            let cs = if cw > 0.5 { (target_crown / cw).clamp(0.70, 1.25) } else { 0.85 };
+            let cs = if cw > 0.5 { (target_crown / cw).clamp(0.60, 1.15) } else { 0.72 };
             (hs as f32, cs as f32)
         }
-        Err(_) => (0.88, 0.85),
+        Err(_) => (0.80, 0.72),
     };
     let variant = if arbor_on {
         let arbor_var = (idx * 3 + 1) % crate::arbor::VARIANTS;
@@ -282,7 +285,7 @@ pub(crate) fn apply_entry_promenade(
     }
     let s = eo_data::groundscale::scale();
     let (_, _, _, len) = ferry_frame();
-    let (core_u0, core_u1) = (-8.0 * s, len + 4.0 * s);
+    let (core_u0, core_u1) = (-8.0 * s, len + 8.0 * s);
     let is_bayside_pos = |x: f64, z: f64| -> bool {
         let (_, v) = ferry_uv(x, z);
         v < 25.5 * s
@@ -340,16 +343,19 @@ pub(crate) fn apply_entry_promenade(
     };
 
     // California / SF standards-based curb offsets:
-    // - Teal streetlamp base (r=0.24 m) clears `curb_top_width + kerb_vertical_offset` (18 in).
-    // - Circular tree grate (r=0.90 m) sits cleanly 0.12 m inside `curb_top_width` (leaving >= 2.8 m
-    //   of unobstructed Embarcadero concrete walk plus the Ribbon of Light and Ferry apron).
-    let inner = e.half + w.street.o.curb_top_width;
-    let lamp_lat = (inner + w.std.kerb_vertical_offset + LAMP_BASE_RADIUS_M)
+    // - Circular tree grate (r=0.90 m) hugs the curb stone closely (outer rim clear of curb face
+    //   & >= 0.25 m clear of the green bike lane, trunk center well past `kerb_vertical_offset`).
+    // - Teal streetlamp base (r=0.24 m) clears `curb_top_width + kerb_vertical_offset` (18 in) and
+    //   sits slightly east (inward) of the curb-side tree line so twin globes & shafts stand clear
+    //   of foreground tree trunks along the promenade furnishing line.
+    let curb = w.street.o.curb_top_width;
+    let inner = e.half + curb;
+    let lamp_lat = (inner + w.std.kerb_vertical_offset + LAMP_BASE_RADIUS_M + 0.40)
         .min(e.half + walk - LAMP_BASE_RADIUS_M - 0.15)
-        .max(inner + LAMP_BASE_RADIUS_M + 0.05);
-    let tree_lat = (inner + TREE_GRATE_RADIUS_M + 0.12)
+        .max(inner + w.std.kerb_vertical_offset + LAMP_BASE_RADIUS_M);
+    let tree_lat = (e.half + TREE_GRATE_RADIUS_M + 0.35 * curb)
         .min(e.half + walk - TREE_GRATE_RADIUS_M - 0.10)
-        .max(inner + TREE_GRATE_RADIUS_M + 0.04);
+        .max(e.half + TREE_GRATE_RADIUS_M + 0.02);
 
     // Helper: project a surveyed `u` coordinate onto entry `e`, returning `(station, frame)`
     // only when `e` is the interior owner of that `u` (deduplicates across adjacent segments).
