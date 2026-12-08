@@ -135,6 +135,30 @@ fn sp_wheel_polish() -> f32 {
     return select(SP_ASPHALT_ROUGH_POLISHED, SP_ASPHALT_ROUGH_POLISHED_MATTE, SF_MATTE_WHEEL_PATHS);
 }
 
+// (`--photo-tonemap`) Authentic dusty, sun-bleached dry daytime SF asphalt (`Y ~ 140-172`):
+// gently lifts dry daytime diffuse albedo (~16.5%) with subtle worn tyre-track contrast and
+// neutral-cool limestone dust variation. Strictly 0 when wet, raining, or at night/blue hour,
+// and masked cleanly off lids, grates, and street-life debris (`lid`).
+fn sp_photo_dry_day_asphalt(a: ptr<function, vec3<f32>>, rough: ptr<function, f32>, q: vec2<f32>, wp: f32, lid: f32, fw: f32) {
+    if (!SF_PHOTO_TONEMAP) {
+        return;
+    }
+    let day_w = smoothstep(-0.02, 0.14, look.sun.y);
+    let wet_now = select(0.0, clamp(skyu.wet.x, 0.0, 1.0), sky_on(skyu.flags.x, SKY_WET));
+    let dry_day = day_w * (1.0 - smoothstep(0.01, 0.12, wet_now)) * (1.0 - clamp(lid, 0.0, 1.0));
+    if (dry_day <= 0.001) {
+        return;
+    }
+    let dust_m = st_noise(q / 5.4 + vec2<f32>(4.1, 8.7)) * 0.60 + st_noise(q / 1.45 + vec2<f32>(9.3, 2.5)) * 0.40;
+    let fine_d = mix(0.5, st_noise(q / 0.28 + vec2<f32>(2.3, 7.9)), wx_keep(0.28, fw));
+    let track_lift = 0.085 * clamp(wp, 0.0, 1.0);
+    let lift = 1.165 + (dust_m - 0.5) * 0.07 + (fine_d - 0.5) * 0.04 + track_lift;
+    let ov_a = smoothstep(0.30, 0.85, clamp(look.wx.x, 0.0, 1.0));
+    let tint = mix(vec3<f32>(0.985, 0.998, 1.018), vec3<f32>(1.012, 1.004, 0.988), ov_a);
+    *a = *a * mix(vec3<f32>(1.0), tint * lift, dry_day);
+    *rough = clamp(*rough + (0.032 - 0.024 * clamp(wp, 0.0, 1.0)) * dry_day, 0.12, 1.0);
+}
+
 fn sp_asphalt(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geom: vec3<f32>, fw: f32, fwp: vec2<f32>) {
     let q = world.xz;
     // The earlier composition's tone round the CC0 base (cc0.rs ASPHALT_ALBEDO,
@@ -289,6 +313,7 @@ fn sp_asphalt(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_
         rough = mix(rough, max(rough, 0.9), sw_patch);
         wpath = wpath * (1.0 - sw_patch);
     }
+    sp_photo_dry_day_asphalt(&a, &rough, q, wpath, lid, fw);
     sp_wet_relief(&a, &rough, q, dip * (1.0 - lid), fw, SP_WET_DARKEN);
     (*s).albedo = a;
     (*s).rough = rough;
@@ -496,7 +521,8 @@ fn sp_gutter(s: ptr<function, Surface>, world: vec3<f32>, kd: f32, tint: vec3<f3
     let rel = clamp(t.albedo / ST_CONCRETE_MEAN, vec3<f32>(0.55), vec3<f32>(1.7));
     let old_base = max(dot(tint, CC0_LUMA) * (1.0 - ST_GUTTER_POUR_SILT) * CC0_ASPHALT_ALBEDO / max(CC0_ASPHALT_REF_LUMA, 1e-3), 1e-3);
     let dirt = clamp(dot((*s).albedo, CC0_LUMA) / old_base, 0.2, 1.5);
-    var a = vec3<f32>(SP_GUTTER_ALBEDO) * vec3<f32>(1.02, 1.0, 0.95) * mix(vec3<f32>(1.0), rel, 0.75) * pow(dirt, 0.6);
+    let gut_tint = select(vec3<f32>(1.02, 1.0, 0.95), vec3<f32>(0.985, 0.996, 1.015), SF_PHOTO_TONEMAP);
+    var a = vec3<f32>(SP_GUTTER_ALBEDO) * gut_tint * mix(vec3<f32>(1.0), rel, 0.75) * pow(dirt, 0.6);
     // the silt of the flow line, streaked along the kerb by the run-off
     let g = wx_kerb_grad();
     var along = world.x;
@@ -756,15 +782,15 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
     var pour = 1.0 + (h6 - 0.5) * SP_SLAB_TONE * select(2.0, 1.85, SF_PHOTO_TONEMAP);
     var hue = select(
         mix(vec3<f32>(0.985, 0.995, 1.02), vec3<f32>(1.025, 1.0, 0.97), h7),
-        mix(vec3<f32>(0.986, 0.994, 1.008), vec3<f32>(1.036, 1.008, 0.962), h7),
+        mix(vec3<f32>(0.976, 0.992, 1.022), vec3<f32>(1.018, 1.002, 0.978), h7),
         SF_PHOTO_TONEMAP
     );
     if (h6 > 1.0 - SP_SLAB_NEW_SHARE) {
         pour = select(SP_SLAB_NEW_TONE, 1.14, SF_PHOTO_TONEMAP) * (0.96 + 0.08 * h7);
-        hue = select(vec3<f32>(0.98, 0.995, 1.025), vec3<f32>(1.00, 1.00, 0.985), SF_PHOTO_TONEMAP);
+        hue = select(vec3<f32>(0.98, 0.995, 1.025), vec3<f32>(0.985, 0.996, 1.020), SF_PHOTO_TONEMAP);
     } else if (h7 > 1.0 - SP_SLAB_STAINED_SHARE) {
         pour = pour * select(0.78 + 0.1 * h6, 0.86 + 0.08 * h6, SF_PHOTO_TONEMAP);
-        hue = vec3<f32>(1.01, 1.0, 0.97);
+        hue = select(vec3<f32>(1.01, 1.0, 0.97), vec3<f32>(0.992, 0.996, 0.986), SF_PHOTO_TONEMAP);
     }
     let pk = (1.0 - smoothstep(pitch * 0.3, pitch * 0.9, fw)) * seam;
     (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), hue * pour, pk);
@@ -1265,7 +1291,12 @@ fn sp_paint_wear(s: ptr<function, Surface>, world: vec3<f32>, an: f32, dpx: vec3
     let k = 1.0 / ST_ASPHALT_TILE;
     let t = st_tap(q * k, dpx.xz * k, dpy.xz * k, 0);
     let rel = clamp(t.albedo / ST_ASPHALT_MEAN, vec3<f32>(0.6), vec3<f32>(1.6));
-    let road = CC0_ASPHALT_TINT * SP_ASPHALT_ALBEDO * rel;
+    var road = CC0_ASPHALT_TINT * SP_ASPHALT_ALBEDO * rel;
+    if (SF_PHOTO_TONEMAP) {
+        let wet_p = select(0.0, clamp(skyu.wet.x, 0.0, 1.0), sky_on(skyu.flags.x, SKY_WET));
+        let dry_p = smoothstep(-0.02, 0.14, look.sun.y) * (1.0 - smoothstep(0.01, 0.12, wet_p));
+        road = road * mix(1.0, 1.165, dry_p);
+    }
     // which of it reaches through: the aggregate's tops first (the scan's least
     // occluded texels), decorrelated by the stones' own scatter
     let top = clamp(0.5 + (t.ao - ST_ASPHALT_MEAN_AO) * 1.5, 0.0, 1.0) * 0.6 + st_noise(q / 0.014 + 5.5) * 0.4;
@@ -2950,6 +2981,10 @@ fn ssl_road(
     ssl_patches_and_cracks(s, &a, &rough, &lean, q, along, across, tan, nrm, fw, dist, vseed, wet, is_junction);
 
     // 6. True low-spot puddle pooling & physically legible wet-roughness shifts.
+    if (SF_PHOTO_TONEMAP && !SF_STREET_PBR) {
+        let lid = clamp(cc0_p_alb.w, 0.0, 1.0);
+        sp_photo_dry_day_asphalt(&a, &rough, q, wp, lid, fw);
+    }
     let wet_darken = select(SP_WET_DARKEN, 1.0, SF_STREET_PBR);
     sp_wet_relief(&a, &rough, q, dip, fw, wet_darken);
     if (wet > 0.01) {
@@ -2999,7 +3034,8 @@ fn ssl_gutter(
         let kc = 1.0 / ST_CONCRETE_TILE;
         let t = st_tap(world.xz * kc, dpx.xz * kc, dpy.xz * kc, 1);
         let rel = clamp(t.albedo / ST_CONCRETE_MEAN, vec3<f32>(0.6), vec3<f32>(1.5));
-        a = vec3<f32>(SP_GUTTER_ALBEDO) * vec3<f32>(1.02, 1.0, 0.95) * mix(vec3<f32>(1.0), rel, 0.72);
+        let gut_tint = select(vec3<f32>(1.02, 1.0, 0.95), vec3<f32>(0.985, 0.996, 1.015), SF_PHOTO_TONEMAP);
+        a = vec3<f32>(SP_GUTTER_ALBEDO) * gut_tint * mix(vec3<f32>(1.0), rel, 0.72);
         rough = clamp(0.88 * mix(1.0, t.rough / ST_CONCRETE_MEAN_ROUGH, 0.5), 0.48, 1.0);
     }
 
@@ -3019,7 +3055,8 @@ fn ssl_gutter(
     let streak = mix(0.55, st_noise(vec2<f32>(along / 2.1, kd_pos / 0.055) + 4.4) * 0.65 + st_noise(vec2<f32>(along / 0.55, kd_pos / 0.025) + 8.3) * 0.35, wx_keep(0.055, fw));
     let grime = flow * (0.55 + 0.45 * streak);
     let g_scale = select(1.0, 0.55, SF_STREET_PBR);
-    a = a * mix(vec3<f32>(1.0), vec3<f32>(0.56, 0.54, 0.49), grime * 0.72 * g_scale);
+    let silt_col = select(vec3<f32>(0.56, 0.54, 0.49), vec3<f32>(0.56, 0.56, 0.54), SF_PHOTO_TONEMAP);
+    a = a * mix(vec3<f32>(1.0), silt_col, grime * 0.72 * g_scale);
     rough = clamp(rough + 0.06 * grime - 0.14 * flow * ssl_wet_factor(), 0.24, 1.0);
 
     // Standing runoff puddle in flow line and low spots.
@@ -3347,7 +3384,12 @@ fn ssl_paint(s: ptr<function, Surface>, in: VOut, an: f32, dpx: vec3<f32>, dpy: 
     let k = 1.0 / ST_ASPHALT_TILE;
     let t = st_tap(q * k, dpx.xz * k, dpy.xz * k, 0);
     let rel = clamp(t.albedo / ST_ASPHALT_MEAN, vec3<f32>(0.6), vec3<f32>(1.6));
-    let road = CC0_ASPHALT_TINT * SP_ASPHALT_ALBEDO * rel;
+    var road = CC0_ASPHALT_TINT * SP_ASPHALT_ALBEDO * rel;
+    if (SF_PHOTO_TONEMAP) {
+        let wet_p = select(0.0, clamp(skyu.wet.x, 0.0, 1.0), sky_on(skyu.flags.x, SKY_WET));
+        let dry_p = smoothstep(-0.02, 0.14, look.sun.y) * (1.0 - smoothstep(0.01, 0.12, wet_p));
+        road = road * mix(1.0, 1.165, dry_p);
+    }
     let top = clamp(0.5 + (t.ao - ST_ASPHALT_MEAN_AO) * 1.5, 0.0, 1.0) * 0.6 + st_noise(q / 0.015 + 5.5) * 0.4;
     let worn = mix(wear, smoothstep(1.0 - wear - 0.07, 1.0 - wear + 0.07, top), wx_keep(0.03, fw));
 

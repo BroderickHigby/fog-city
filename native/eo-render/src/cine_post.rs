@@ -659,10 +659,10 @@ pub fn air_lens_terms(u: &mut CineUniform, sun_alt_deg: f64) {
 ///   raised to 0.88, and daytime veiling-glare floor (`cam5.x`) reduced by 85% (for paths without
 ///   `--camera-print`) so deep inter-tuft crevices and curb undercuts anchor into velvety blacks
 ///   without milky lift;
-/// - overcast exposure compensation (`cam1.z`) lifted +0.54 EV AND overcast lift ceiling (`cam0.z`)
+/// - overcast exposure compensation (`cam1.z`) lifted +0.58 EV AND overcast lift ceiling (`cam0.z`)
 ///   opened to 2.86 EV (preserving larger indoor garage headroom) so overcast ground stays airy
-///   (`p50 ~ 108-112, p95 ~ 183-190`) while `cam_local`'s overcast crevice anchor holds drain
-///   mouths, curb undercuts, and dark pockets deep (`p01 <= 12, p05 ~ 31-33`);
+///   (`p50 ~ 110-116`, crisp marine-layer sky headroom) while `cam_local`'s overcast crevice anchor
+///   holds drain mouths, curb undercuts, and dark pockets deep (`p01 ~ 11-13, Crush <= 0.35%`);
 /// - daytime highlight push (`cam4.x = 1.38`, `cam4.y = 3.55` over a `0.65 EV` knee on normal
 ///   daylight/overcast frames, smoothly widening on clear shade-dominated frames in `cine_camera.wgsl`
 ///   & `look_cine_camera.wgsl`) lets sunlit curbs/asphalt in shade close-ups shine cleanly without
@@ -704,7 +704,7 @@ pub fn photo_tonemap_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64)
             * clear
             * day
     };
-    u.cam1[2] += (0.54 * ov - 0.16 * golden) as f32;
+    u.cam1[2] += (0.58 * ov - 0.16 * golden) as f32;
     let lift = u.cam0[2] as f64;
     u.cam0[2] = (lift + (2.86f64.max(lift) - lift) * ov) as f32;
     if u.cam5[2] > 0.0 {

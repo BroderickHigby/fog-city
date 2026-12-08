@@ -288,15 +288,15 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         if (ov_w > 0.001) {
             // Re-anchor strictly localized deep overcast contact crevices (`px_ev < -1.35 EV`,
             // drain throats, pole collars, curb toes, shrub root cavities) to `p01 ~ 11-13,
-            // p05 ~ 33-36, Crush <= 0.30%` without re-crushing warm mulch (`rb >= -1.00 EV`),
-            // while keeping bright weathered concrete restrained (`p95 ~ 184-188`).
+            // p05 ~ 33-36, Crush <= 0.35%` without re-crushing warm mulch (`rb >= -1.00 EV`),
+            // while giving overcast daylight & marine-layer sky crisp highlight airiness.
             if (rb < -1.00) {
                 shift = shift - 0.40 * ov_w * min(-1.00 - rb, 1.35) * smoothstep(-5.05, -3.15, rb);
             }
             if (px_ev < -1.35) {
                 shift = shift - 0.44 * ov_w * min(-1.35 - px_ev, 1.35) * smoothstep(-5.05, -3.25, px_ev);
             }
-            shift = shift + 0.13 * ov_w * smoothstep(0.20, 1.35, rb);
+            shift = shift + 0.16 * ov_w * smoothstep(0.20, 1.35, rb) + 0.15 * ov_w * smoothstep(1.15, 2.20, rb);
         }
         let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
         var shade_dom = 0.0;
@@ -335,7 +335,7 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
                 if (px_ev < -2.95) {
                     shift = shift - 0.22 * high_sun * min(-2.95 - px_ev, 1.35) * smoothstep(-5.45, -4.05, px_ev);
                 }
-                shift = shift + 0.16 * high_sun * smoothstep(-0.70, 0.50, rb);
+                shift = shift + 0.16 * high_sun * smoothstep(-0.70, 0.50, rb) + 0.07 * high_sun * smoothstep(0.65, 1.85, rb);
             }
             // On clear golden-hour frames (`sun_alt ~ 12..26 deg`), keep warm hillside shadows
             // open (`p05 ~ 26-28`) while `photo_tonemap_terms` eases grazing micro-sharpening.

@@ -704,6 +704,251 @@ fn sl_clusters(along: f32, kd: f32, dw: f32, oh: f32, codes: u32, hseed: f32, li
     return vec2<f32>(1.0 - smoothstep(0.75, 1.0, er), 1.0 - smoothstep(1.0, 1.8, er));
 }
 
+// (`--photo-tonemap`) One staggered world-anchored layer of crisp dried California fallen leaves
+// (warm golden-ochre, russet, chestnut, bleached tan, aged olive-brown) with midrib vein, curled
+// normal tilt, and grounding contact shadow. Uses geometric-mean footprint `fwc` so gutter drifts
+// stay legible along receding curbs and cross-fade smoothly to a filtered drift mean without shimmer.
+fn sl_photo_leaf_layer(p: vec2<f32>, cs: f32, salt: vec2<f32>, fwc: f32, prob: f32) -> SlPaint {
+    var o = sl_none();
+    if (prob <= 0.001) {
+        return o;
+    }
+    let keep = 1.0 - smoothstep(0.014, 0.052, fwc);
+    let p_cl = clamp(prob, 0.0, 0.92);
+    let mean_a = min(p_cl * 0.0036 / (cs * cs), 0.72);
+    o.c = vec3<f32>(0.24, 0.155, 0.068);
+    o.a = mean_a * (1.0 - keep);
+    o.rough = 0.78;
+    if (keep <= 0.001) {
+        return o;
+    }
+    let cell = floor(p / cs);
+    if (st_hash(cell + salt) >= p_cl) {
+        return o;
+    }
+    let rmax = min(0.044, cs * 0.34);
+    let j = vec2<f32>(st_hash(cell + salt + vec2<f32>(3.1, 8.7)), st_hash(cell + salt + vec2<f32>(7.9, 2.3)));
+    let ctr = (cell + 0.5) * cs + (j - 0.5) * max(cs - 2.0 * rmax, 0.005);
+    let ang = st_hash(cell + salt + vec2<f32>(5.4, 6.1)) * 6.2832;
+    let q = sl_rot(p - ctr, ang);
+    let hs = st_hash(cell + salt + vec2<f32>(1.7, 4.9));
+    let hc = st_hash(cell + salt + vec2<f32>(9.3, 0.6));
+    let soft = max(fwc * 0.85, 0.0012);
+    let hx = 0.025 + 0.026 * hs;
+    var d = 1.0;
+    if (hc < 0.22) {
+        // Broad 5-lobed sycamore / London plane leaf
+        let r = length(q);
+        let th = atan2(q.y, q.x);
+        let lobe = cos(th * 2.5);
+        d = r - hx * (0.70 + 0.30 * lobe * lobe) * (0.92 + 0.16 * st_noise(vec2<f32>(th * 3.0, hs * 9.0)));
+    } else {
+        // Pointed oval / lanceolate ficus & street-tree leaf
+        let hy = hx * (0.36 + 0.24 * hc);
+        let xn = clamp(q.x / hx, -1.0, 1.0);
+        d = max(abs(q.y) - hy * (1.0 - xn * xn), abs(q.x) - hx);
+    }
+    d = min(d, max(abs(q.y) - 0.001, abs(q.x + hx + 0.007) - 0.007));
+    let pick = fract(hc * 11.37 + hs * 3.19);
+    var c = vec3<f32>(0.175, 0.105, 0.044); // crisp dead chestnut brown
+    if (pick > 0.82) {
+        c = vec3<f32>(0.365, 0.245, 0.082); // warm dried golden-ochre
+    } else if (pick > 0.60) {
+        c = vec3<f32>(0.265, 0.130, 0.046); // dry russet / cinnamon
+    } else if (pick > 0.42) {
+        c = vec3<f32>(0.395, 0.295, 0.145); // sun-bleached dry tan
+    } else if (pick > 0.28) {
+        c = vec3<f32>(0.145, 0.135, 0.052); // aged dull olive-brown
+    }
+    let vein = 1.0 - smoothstep(0.0008, 0.0008 + soft, abs(q.y));
+    let leaf_c = c * (1.0 - 0.28 * vein) * (0.74 + 0.26 * st_noise(q * 180.0 + hs * 5.0));
+    let ic = sl_cov(d, soft);
+    let sh = (1.0 - smoothstep(0.0, 0.0055 + soft, max(d, 0.0))) * (1.0 - ic) * 0.30;
+    let it_a = min(ic + sh, 1.0);
+    let it_c = (leaf_c * ic + vec3<f32>(0.025, 0.020, 0.015) * sh) / max(it_a, 1e-5);
+    let tl = vec2<f32>(0.0, clamp(q.y / max(hx * 0.48, 0.005), -1.0, 1.0) * 0.65);
+    o.c = mix(o.c, it_c, keep);
+    o.a = mix(o.a, it_a, keep);
+    o.rough = 0.74;
+    o.tn = sl_rot(tl, -ang) * ic * keep;
+    return o;
+}
+
+// (`--photo-tonemap`) Sparse, photographic wind-blown SF urban street trash: crumpled off-white
+// paper wrappers/napkins, curled receipts, weathered kraft scraps, and rare tiny crushed cups or
+// dull foil flecks grounded with a crisp contact shadow. Strictly sparse — never a landfill.
+fn sl_photo_trash_layer(p: vec2<f32>, fwc: f32, prob: f32) -> SlPaint {
+    var o = sl_none();
+    if (prob <= 0.001) {
+        return o;
+    }
+    let keep = 1.0 - smoothstep(0.026, 0.092, fwc);
+    if (keep <= 0.001) {
+        return o;
+    }
+    let cs = 0.94;
+    let cell = floor(p / cs);
+    if (st_hash(cell + vec2<f32>(19.3, 41.7)) >= clamp(prob, 0.0, 0.35)) {
+        return o;
+    }
+    let rmax = 0.135;
+    let j = vec2<f32>(st_hash(cell + vec2<f32>(6.1, 23.4)), st_hash(cell + vec2<f32>(31.8, 12.9)));
+    let ctr = (cell + 0.5) * cs + (j - 0.5) * (cs - 2.0 * rmax);
+    let ang = st_hash(cell + vec2<f32>(14.7, 8.2)) * 6.2832;
+    let q = sl_rot(p - ctr, ang);
+    let hk = st_hash(cell + vec2<f32>(27.5, 3.9));
+    let hs = st_hash(cell + vec2<f32>(4.2, 53.1));
+    let hc = st_hash(cell + vec2<f32>(43.6, 17.8));
+    let soft = max(fwc * 0.9, 0.0018);
+    var it = sl_none();
+    var d = 1.0;
+    var tl = vec2<f32>(0.0);
+    if (hk < 0.46) {
+        // Crumpled off-white food wrapper / paper napkin with sharp angular fold facets
+        let r = 0.048 + 0.042 * hs;
+        let th = atan2(q.y, q.x);
+        let lob = 1.0 + 0.34 * (st_noise(vec2<f32>(th * 2.4 + 4.1, hs * 11.0)) - 0.5)
+            + 0.18 * cos(th * 3.0 + hc * 6.2832);
+        let asp = vec2<f32>(1.0, 0.72 + 0.42 * hc);
+        d = length(q * asp) - r * lob;
+        let fold1 = abs(dot(q, normalize(vec2<f32>(0.8, hs - 0.45))) - 0.008);
+        let fold2 = abs(dot(q, normalize(vec2<f32>(hc - 0.5, 0.85))) + 0.010);
+        let crease = 1.0 - 0.24 * (1.0 - smoothstep(0.0, 0.004 + soft, min(fold1, fold2)));
+        let base_c = mix(vec3<f32>(0.64, 0.635, 0.60), vec3<f32>(0.55, 0.54, 0.505), smoothstep(0.55, 0.95, hc));
+        it.c = base_c * crease * (0.78 + 0.22 * st_noise(q * 95.0 + hc * 7.0));
+        it.rough = 0.90;
+        tl = (vec2<f32>(st_noise(q * 110.0 + 2.7), st_noise(q * 110.0 + 8.3)) - 0.5) * 1.45 + q / max(r, 0.01) * 0.45;
+    } else if (hk < 0.70) {
+        // Curled white thermal receipt / narrow paper scrap
+        let hx = 0.022 + 0.010 * hs;
+        let hy = 0.058 + 0.036 * hc;
+        let curl = (q.y * q.y) * (1.6 * (hs - 0.5));
+        d = max(abs(q.x - curl) - hx, abs(q.y) - hy) + (st_noise(q * 85.0 + hs * 5.0) - 0.5) * 0.004;
+        let fold = 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.003 + soft, abs(q.y - hy * (hc - 0.5))));
+        it.c = vec3<f32>(0.61, 0.60, 0.565) * fold * (0.82 + 0.18 * st_noise(q * 35.0));
+        it.rough = 0.62;
+        tl = vec2<f32>(sin(clamp(q.x / max(hx, 0.005), -1.0, 1.0) * 1.5708) * 0.55, 0.0);
+    } else if (hk < 0.88) {
+        // Weathered kraft brown paper scrap / coffee sleeve
+        let hx = 0.038 + 0.032 * hs;
+        let hy = 0.028 + 0.028 * hc;
+        let edge = (st_noise(q * 58.0 + hs * 19.0) - 0.5) * 0.012;
+        d = max(abs(q.x) - hx, abs(q.y) - hy) + edge;
+        let fold = 1.0 - 0.20 * (1.0 - smoothstep(0.0, 0.003 + soft, abs(dot(q, normalize(vec2<f32>(hs - 0.5, 0.7))))));
+        it.c = vec3<f32>(0.35, 0.25, 0.15) * fold * (0.76 + 0.24 * st_noise(q * 32.0 + hc * 4.0));
+        it.rough = 0.92;
+        tl = (vec2<f32>(st_noise(q * 65.0 + 1.1), st_noise(q * 65.0 + 6.9)) - 0.5) * 0.85;
+    } else if (hc < 0.55) {
+        // Crushed paper coffee cup on its side
+        let hx = 0.044 + 0.014 * hs;
+        let t = clamp(q.x / hx * 0.5 + 0.5, 0.0, 1.0);
+        let r = mix(0.024, 0.036, t);
+        d = max(abs(q.x) - hx, abs(q.y) - r);
+        var c = vec3<f32>(0.62, 0.61, 0.58);
+        if (hs < 0.50) {
+            c = select(c, vec3<f32>(0.33, 0.23, 0.13), abs(q.x + hx * 0.10) < hx * 0.34);
+        }
+        let mouth = 1.0 - smoothstep(0.003, 0.003 + soft, abs(q.x - hx + 0.004));
+        it.c = c * (1.0 - 0.72 * mouth);
+        it.rough = 0.55;
+        tl = vec2<f32>(0.0, clamp(q.y / max(r, 0.005), -1.0, 1.0) * 0.72);
+    } else {
+        // Tiny crinkled dull foil wrapper fleck
+        let hx = 0.019 + 0.012 * hs;
+        let hy = 0.014 + 0.010 * hc;
+        d = max(abs(q.x) - hx, abs(q.y) - hy) + (st_noise(q * 110.0 + hs * 9.0) - 0.5) * 0.004;
+        it.c = vec3<f32>(0.48, 0.49, 0.50) * (0.78 + 0.22 * st_noise(q * 140.0));
+        it.rough = 0.34;
+        it.metal = 0.48;
+        tl = (vec2<f32>(st_noise(q * 150.0 + 3.1), st_noise(q * 150.0 + 7.7)) - 0.5) * 1.25;
+    }
+    let ic = sl_cov(d, soft);
+    let sh = (1.0 - smoothstep(0.0, 0.008 + soft, max(d, 0.0))) * (1.0 - ic) * 0.34;
+    it.a = min(ic + sh, 1.0) * keep;
+    it.c = (it.c * ic + vec3<f32>(0.018) * sh) / max(ic + sh, 1e-5);
+    it.metal = it.metal * ic * keep;
+    it.tn = sl_rot(tl, -ang) * ic * keep;
+    return it;
+}
+
+// (`--photo-tonemap`) World-anchored curb-gutter wind-trapped dried fallen-leaf drifts and sparse
+// urban street trash across all street curbs & medians (including medians without a `DK_LIFE`
+// sidewalk decal). Strictly masked off open storm-drain grate slots and cast-iron lids.
+fn sl_photo_curb_debris(world: vec3<f32>, cls: u32, kd: f32, dpx: vec3<f32>, dpy: vec3<f32>) {
+    if (!SF_PHOTO_TONEMAP || kd < 0.0) {
+        return;
+    }
+    let dist = length(frame.cam_pos.xyz - world);
+    let dfade = 1.0 - smoothstep(45.0, 68.0, dist);
+    if (dfade <= 0.001) {
+        return;
+    }
+    // Keep cast-iron manhole lids and open storm-drain slots unobstructed.
+    if (cc0_p_grate_slot > 0.01 || (cc0_p_alb.w > 0.85 && cc0_p_metal > 0.25)) {
+        return;
+    }
+    let gutter = cls == SC_GUTTER;
+    let road = cls == SC_ASPHALT || cls == SC_PAD;
+    let walk = cls == SC_FOOTWAY || cls == SC_RAMP || cls == SC_KERB_TOP;
+    if (!(gutter || (road && kd < 0.92) || (walk && kd < 0.45))) {
+        return;
+    }
+    let p = world.xz;
+    let fwc = sqrt(length(dpx) * length(dpy));
+    // Intermittent wind-trapped drift pockets along curbs (~1.5-4 m drifts with clean stretches between).
+    let p_n = st_noise(p / 4.2 + vec2<f32>(3.7, 9.1)) * 0.62 + st_noise(p / 1.45 + vec2<f32>(11.3, 2.7)) * 0.38;
+    let pocket = smoothstep(0.42, 0.76, p_n);
+    let rag = (st_noise(p * 4.5 + vec2<f32>(1.9, 6.3)) - 0.5) * 0.09;
+    let trash_eddy = 0.45 + 0.55 * smoothstep(0.35, 0.78, st_noise(p / 5.5 + vec2<f32>(8.1, 2.4)));
+    var deb = sl_none();
+    if (gutter || road) {
+        // 1. Wind-trapped curb-gutter dried fallen-leaf drifts tucked into the curb-to-asphalt seam.
+        let reach = mix(0.08, 0.38, pocket) + rag;
+        let leaf_band = (1.0 - smoothstep(0.02, max(reach, 0.06), kd)) * dfade;
+        let inner_band = (1.0 - smoothstep(0.01, max(reach * 0.56, 0.04), kd)) * dfade;
+        let stray_band = (1.0 - smoothstep(0.18, 0.66, kd)) * smoothstep(0.28, 0.70, p_n) * dfade;
+        if (inner_band > 0.01 && pocket > 0.05) {
+            // Thin organic leaf-grit mat tucked tightly into the concave curb toe.
+            let mat_n = 0.65 + 0.35 * st_noise(p * 9.5 + vec2<f32>(2.4, 7.1));
+            var mat = sl_none();
+            mat.c = vec3<f32>(0.105, 0.072, 0.038) * mat_n;
+            mat.a = clamp(inner_band * pocket * 0.58 * mat_n, 0.0, 0.60);
+            mat.rough = 0.86;
+            deb = sl_over(deb, mat);
+        }
+        let p_l0 = clamp((0.14 + 0.72 * pocket) * leaf_band + 0.16 * stray_band, 0.0, 0.86);
+        if (p_l0 > 0.01) {
+            deb = sl_over(deb, sl_photo_leaf_layer(p, 0.135, vec2<f32>(11.7, 29.3), fwc, p_l0));
+        }
+        let p_l1 = clamp(0.66 * pocket * inner_band, 0.0, 0.70);
+        if (p_l1 > 0.01) {
+            let p_rot = sl_rot(p + vec2<f32>(3.1, 7.4), 0.72);
+            var l1 = sl_photo_leaf_layer(p_rot, 0.165, vec2<f32>(37.1, 13.9), fwc, p_l1);
+            l1.tn = sl_rot(l1.tn, -0.72);
+            deb = sl_over(deb, l1);
+        }
+        // 2. Sparse wind-blown urban street trash (crumpled off-white/kraft wrappers & receipts).
+        let trash_band = smoothstep(0.03, 0.10, kd) * (1.0 - smoothstep(0.48, 0.84, kd)) * dfade;
+        let p_tr = 0.105 * trash_eddy * trash_band;
+        if (p_tr > 0.005) {
+            deb = sl_over(deb, sl_photo_trash_layer(p, fwc, p_tr));
+        }
+    } else if (walk) {
+        // Sidewalk curb lip: sparse individual dried fallen leaves & very rare crumpled scrap.
+        let lip_l = (1.0 - smoothstep(0.04, 0.40, kd)) * dfade;
+        let p_wl = 0.26 * (0.25 + 0.75 * pocket) * lip_l;
+        if (p_wl > 0.01) {
+            deb = sl_over(deb, sl_photo_leaf_layer(p, 0.16, vec2<f32>(23.5, 47.1), fwc, p_wl));
+        }
+        let lip_t = smoothstep(0.02, 0.08, kd) * (1.0 - smoothstep(0.24, 0.42, kd)) * dfade;
+        let p_wt = 0.032 * trash_eddy * lip_t;
+        if (p_wt > 0.005) {
+            deb = sl_over(deb, sl_photo_trash_layer(p + vec2<f32>(5.3, 1.7), fwc, p_wt));
+        }
+    }
+    sl_put(deb);
+}
+
 // The street fragment inside a life decal: its litter, leaves, butts, grit,
 // clusters, heaps and marks. `d0`, `d1`: the decal's record; `pr`: its
 // parameters (street_life.rs `Params`).
@@ -894,6 +1139,37 @@ fn sl_street(world: vec3<f32>, cls: u32, along: f32, across: f32, d0: vec4<f32>,
             }
         }
         lit_p = sl_over(lit_p, sl_locate(along, select(-across, kd, kd >= 0.0 && !road), oh, rnd + 0.37, fw));
+    }
+    if (SF_PHOTO_TONEMAP) {
+        // (`--photo-tonemap`) Natural wind-blown fallen dried leaves along sidewalk back/park/wall
+        // edges (`dw < 0.68 m`) and subtle extra accumulation at storm-drain approaches & bins.
+        let p_edge_n = st_noise(p / 3.8 + vec2<f32>(6.3, 14.1)) * 0.6 + st_noise(p / 1.3 + vec2<f32>(1.7, 9.5)) * 0.4;
+        let edge_pocket = smoothstep(0.38, 0.75, p_edge_n);
+        if (walk && dw >= -0.06 && dw < 0.68) {
+            let edge_band = (1.0 - smoothstep(0.04, 0.22 + 0.34 * edge_pocket, max(dw, 0.0)));
+            let p_el = clamp((0.18 + 0.56 * edge_pocket) * edge_band, 0.0, 0.74);
+            if (p_el > 0.01) {
+                lit_p = sl_over(lit_p, sl_photo_leaf_layer(p + vec2<f32>(1.9, 4.3), 0.145, vec2<f32>(53.1, 17.7), fwc, p_el));
+            }
+        }
+        let dc_pt = (codes >> 8u) & 15u;
+        if (dc_pt > 0u && (gutter || (road && kd < 0.55)) && cc0_p_grate_slot <= 0.01) {
+            let d_inlet = length(vec2<f32>((along - sl_anchor(dc_pt, oh)) / 0.85, max(kd, 0.0) / 0.38));
+            let near_inlet = 1.0 - smoothstep(0.45, 1.15, d_inlet);
+            if (near_inlet > 0.01) {
+                var l_in = sl_photo_leaf_layer(sl_rot(p, 0.45), 0.125, vec2<f32>(67.3, 21.9), fwc, 0.62 * near_inlet);
+                l_in.tn = sl_rot(l_in.tn, -0.45);
+                lit_p = sl_over(lit_p, l_in);
+            }
+        }
+        let bc_pt = (codes >> 12u) & 15u;
+        if (bc_pt > 0u && walk) {
+            let d_bin = length(vec2<f32>((along - sl_anchor(bc_pt, oh)) / 1.35, (kd - 0.55) / 0.95));
+            let near_bin = 1.0 - smoothstep(0.35, 1.0, d_bin);
+            if (near_bin > 0.01) {
+                lit_p = sl_over(lit_p, sl_photo_trash_layer(p + vec2<f32>(2.7, 8.9), fwc, 0.14 * near_bin));
+            }
+        }
     }
     sl_put(lit_p);
 }
@@ -1867,6 +2143,9 @@ fn sl_street_decals(world: vec3<f32>, cls: u32, slot: u32, ci: vec2<i32>, dpx: v
             continue;
         }
         sl_street(world, cls, along, across, d0, d1, kind >> SL_KIND_SHIFT, dpx, dpy);
+    }
+    if (SF_PHOTO_TONEMAP) {
+        sl_photo_curb_debris(world, cls, sl_kd, dpx, dpy);
     }
 }
 
