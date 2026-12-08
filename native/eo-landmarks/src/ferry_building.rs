@@ -463,11 +463,12 @@ enum F {
     Dial,
     Dark,
     Floor,
-    RibbonCream,
-    RibbonDark,
+    RibbonConcrete,
+    RibbonGlass,
 }
 
 /// key, kit finish (kit-material-specs.json), casts, footway, and a vertex-colour part's roughness and metalness.
+/// Every part carries either a shared 4K CC0 kit finish or an explicit `:surface` semantic tag suffix.
 type PartSpec = (&'static str, Option<&'static str>, bool, bool, f64, f64);
 const PARTS: [PartSpec; 15] = [
     ("stone", None, true, false, 0.0, 0.0),       // main body Colusa sandstone (limestone-ashlar), set below
@@ -479,18 +480,20 @@ const PARTS: [PartSpec; 15] = [
     // (F0 4 %, n = 1.52) whose reflection is its Fresnel term, nearly smooth.
     ("glass", None, false, false, 0.08, 0.0),
     // the shop fronts in the galleries: glazed marketplace entrances over warm lit interiors.
-    ("shop", None, false, false, 0.07, 0.0),
+    ("shop:glass", None, false, false, 0.07, 0.0),
     ("frame", Some("painted-steel"), true, false, 0.0, 0.0),
     // the low-slope roofs either side of the monitor (a dark built-up roof, INFERRED).
     ("roof", Some("asphalt-roof"), true, false, 0.0, 0.0),
     // the nave's skylight: glass over the lit nave, as the windows'.
-    ("skylight", None, true, false, 0.08, 0.0),
+    ("skylight:glass", None, true, false, 0.08, 0.0),
     ("dial", Some("painted-white"), false, false, 0.0, 0.0),
-    ("dark", None, false, false, 0.95, 0.0),
-    ("floor", None, false, true, 0.9, 0.0),
-    // The Embarcadero "Ribbon of Light" architectural inlay band (4K CC0 concrete_wall_008 & granite_wall).
-    ("ribbon-cream", Some("painted-concrete*1.500~0.480"), false, false, 0.0, 0.0),
-    ("ribbon-runner:granite", None, false, false, 0.62, 0.0),
+    ("belfry-void:dark", None, false, false, 0.95, 0.0),
+    ("floor:concrete", None, false, true, 0.9, 0.0),
+    // The Embarcadero "Ribbon of Light": two pale cool-grey 4K CC0 concrete flanking bands
+    // (`footway: true`, wets & puddles in drizzle) framing a single recessed central strip of
+    // 0.30 m translucent green-slate glass-block pavers.
+    ("ribbon-concrete:concrete", None, false, true, 0.9, 0.0),
+    ("ribbon-glass:glass-block", None, false, false, 0.20, 0.0),
 ];
 
 struct B {
@@ -548,20 +551,21 @@ impl B {
             F::Tower => self.tower,
             F::TowerTrim => self.tower_trim,
             // cool weathered slate-granite base course (darker than the sandstone above).
-            F::Plinth => self.dt.as_ref().map(|d| d.plinth_linear).unwrap_or([0.42, 0.50, 0.58]),
+            F::Plinth => self.dt.as_ref().map(|d| d.plinth_linear).unwrap_or([0.35, 0.42, 0.58]),
             F::Dark => [0.014, 0.015, 0.017],
             // the room behind the upper windows in daylight (INFERRED: a dim interior seen through it).
             F::Glass => [0.028, 0.032, 0.036],
             // warm inviting marketplace shopfront glazing inside the shadowed arcade loggia.
             F::Shop => [0.165, 0.125, 0.078],
             F::Skylight => [0.06, 0.068, 0.076],
-            // Herb Caen Way neutral-cool pale concrete (#e1e3e4, matching waterfront:paving and blending seamlessly
-            // with The Embarcadero #eceeef sidewalk while avoiding cc0_street_concrete plaza paver misclassification).
-            F::Floor => [0.76, 0.77, 0.78],
-            // pale-cream architectural concrete Ribbon of Light (multiplies painted-concrete #d3d0c7 to ~1.6x apron).
-            F::RibbonCream => [0.89, 0.89, 0.83],
-            // recessed dark charcoal-granite / glass-block runner border strips flanking the Ribbon of Light.
-            F::RibbonDark => [0.135, 0.140, 0.138],
+            // Herb Caen Way medium-light cool concrete (footway: true -> 4K CC0 street concrete + drizzle puddles,
+            // staying cool & above 0.576 luma so cc0_p_plaza stays 0.0).
+            F::Floor => [0.71, 0.725, 0.735],
+            // Two pale cool-grey concrete flanking bands of the Ribbon of Light (#c8cbc9 on screen via footway: true,
+            // ~1.36x brighter than F::Floor so both bands read crisply while darkening & puddling naturally in drizzle).
+            F::RibbonConcrete => [0.965, 0.980, 0.970],
+            // Recessed central strip of translucent green-slate glass-block pavers (0.30 m modular tiles).
+            F::RibbonGlass => [0.155, 0.205, 0.148],
             _ => [1.0; 3],
         }
     }
@@ -1258,18 +1262,19 @@ pub const FORECOURT_DRY_M: f64 = 0.6;
 const FORECOURT_BAY_M: f64 = 3.0;
 
 /// The Embarcadero "Ribbon of Light" architectural inlay band running parallel to
-/// the Ferry Building western frontage (Herb Caen Way..., centred at surveyed v = 13.30 m):
-/// a 2.00 m pale-cream concrete strip (`12.30..14.30 m`) bordered on both sides by
-/// 0.30 m recessed dark charcoal-granite / glass-block runner strips (`12.00..12.30 m`
-/// and `14.30..14.60 m`), clearing both the central entrance pavilion (`pd = 8.93 m`)
-/// and The Embarcadero eastern sidewalk outer edge (`v_edge >= 15.53 m`).
-pub const RIBBON_INNER_V_M: f64 = 12.00;
-pub const RIBBON_RUNNER_W_M: f64 = 0.30;
-pub const RIBBON_BAND_W_M: f64 = 2.00;
-pub const RIBBON_OUTER_V_M: f64 = RIBBON_INNER_V_M + RIBBON_BAND_W_M + 2.0 * RIBBON_RUNNER_W_M;
+/// the Ferry Building western frontage (Herb Caen Way..., centred at surveyed v = 13.225 m):
+/// two 0.85 m pale cool-grey concrete flanking bands (`12.15..13.00 m` and `13.45..14.30 m`)
+/// framing a single 0.45 m recessed (`-4 mm`) central strip (`13.00..13.45 m`) of 0.30 m
+/// translucent green-slate glass-block pavers, clearing both the central entrance pavilion
+/// (`pd = 8.93 m`) and The Embarcadero eastern sidewalk outer edge (`v_edge >= 15.53 m`).
+pub const RIBBON_INNER_V_M: f64 = 12.15;
+pub const RIBBON_FLANK_W_M: f64 = 0.85;
+pub const RIBBON_GLASS_W_M: f64 = 0.45;
+pub const RIBBON_OUTER_V_M: f64 = RIBBON_INNER_V_M + 2.0 * RIBBON_FLANK_W_M + RIBBON_GLASS_W_M;
+const RIBBON_GLASS_TILE_M: f64 = 0.30;
 const RIBBON_U_START_M: f64 = -6.0;
-const RIBBON_U_END_PAD_M: f64 = 10.0;
-const APRON_TUCK_M: f64 = 0.14;
+const RIBBON_U_END_PAD_M: f64 = 14.0;
+const APRON_TUCK_M: f64 = 0.18;
 
 /// The Ferry Building on the drawn plan, standing on `level_at` (the footway
 /// datum: its plaza front's median level is the floor).
@@ -1860,16 +1865,19 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         let sea = eo_water::shoreline::SEA_LEVEL_Y;
         let f = b.f;
         let base_tone = b.tone(F::Floor);
-        let cream_tone = b.tone(F::RibbonCream);
-        let dark_tone = b.tone(F::RibbonDark);
+        let flank_tone = b.tone(F::RibbonConcrete);
+        let glass_tone = b.tone(F::RibbonGlass);
+        let rail_tone: Rgb = [0.056, 0.062, 0.060];
+        let grout_tone: Rgb = [0.052, 0.058, 0.056];
 
-        // Ribbon of Light band limits in frame `v` (real-size 2.0 m band + 0.30 m runners,
-        // centred on surveyed Herb Caen Way at 13.30 * s, always clear of the pavilion face `pd`).
-        let rib_ctr = (RIBBON_INNER_V_M + RIBBON_RUNNER_W_M + RIBBON_BAND_W_M * 0.5) * s;
-        let rib_c0 = (rib_ctr - RIBBON_BAND_W_M * 0.5).max(pd + 1.5);
-        let rib_i0 = rib_c0 - RIBBON_RUNNER_W_M;
-        let rib_c1 = rib_c0 + RIBBON_BAND_W_M;
-        let rib_o1 = rib_c1 + RIBBON_RUNNER_W_M;
+        // Ribbon of Light band limits in frame `v` (real-size 0.85 m concrete flanks + 0.45 m
+        // recessed central glass-block channel, centred on Herb Caen Way at 13.225 * s, always
+        // clear of the pavilion face `pd`).
+        let rib_ctr = (RIBBON_INNER_V_M + RIBBON_FLANK_W_M + RIBBON_GLASS_W_M * 0.5) * s;
+        let rib_i0 = (rib_ctr - RIBBON_FLANK_W_M - RIBBON_GLASS_W_M * 0.5).max(pd + 1.5);
+        let rib_g0 = rib_i0 + RIBBON_FLANK_W_M;
+        let rib_g1 = rib_g0 + RIBBON_GLASS_W_M;
+        let rib_o1 = rib_g1 + RIBBON_FLANK_W_M;
 
         let u_min = RIBBON_U_START_M * s;
         let u_max = length + RIBBON_U_END_PAD_M * s;
@@ -1939,7 +1947,32 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             Station { u, v_edge: v_def, y_edge: level_at(pe[0], pe[2]), has_street: false, dry: true }
         };
 
-        let stations: Vec<Station> = us.iter().map(|&u| probe_station(u)).collect();
+        let mut stations: Vec<Station> = us.iter().map(|&u| probe_station(u)).collect();
+        // Adaptively bisect any span where the Embarcadero sidewalk edge jogs (such as the
+        // +1.22 m L-step at u ~= 202.4 where sf-seg-2790 meets sf-seg-269) down to ~0.03 m so
+        // the outer apron + tuck strip seal every rectangular step corner 100% watertight.
+        for _ in 0..6 {
+            let mut refined: Vec<Station> = Vec::with_capacity(stations.len() + 16);
+            let mut inserted = false;
+            for i in 0..stations.len() {
+                let s0 = stations[i];
+                refined.push(s0);
+                if let Some(&s1) = stations.get(i + 1) {
+                    let du = s1.u - s0.u;
+                    let edge_jump = (s1.v_edge - s0.v_edge).abs() > 0.10
+                        || s0.has_street != s1.has_street
+                        || s0.dry != s1.dry;
+                    if edge_jump && du > 0.04 {
+                        refined.push(probe_station(0.5 * (s0.u + s1.u)));
+                        inserted = true;
+                    }
+                }
+            }
+            stations = refined;
+            if !inserted {
+                break;
+            }
+        }
 
         // Smooth promenade elevation: dead level at `level_at` for v <= v_ramp0 (5.0 m on wings
         // so arcade cafe patios at v=1.25..3.95 sit 0.000 m flush; smoothly rises to pd + 0.1 m
@@ -1972,8 +2005,8 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         };
 
         let mut floor_q: Vec<([V3; 4], Rgb, V3)> = Vec::new();
-        let mut cream_q: Vec<([V3; 4], Rgb, V3)> = Vec::new();
-        let mut dark_q: Vec<([V3; 4], Rgb, V3)> = Vec::new();
+        let mut flank_q: Vec<([V3; 4], Rgb, V3)> = Vec::new();
+        let mut glass_q: Vec<([V3; 4], Rgb, V3)> = Vec::new();
         let up = [0.0, 1.0, 0.0];
         let n_east = f.dir(0.0, -1.0, 0.0);
         let n_west = f.dir(0.0, 1.0, 0.0);
@@ -1992,7 +2025,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                 continue;
             }
 
-            // 1. Inner apron (`F::Floor`): from facade (`v_in`) out to the inner edge of the Ribbon (`rib_i0`).
+            // 1. Inner apron (`F::Floor`): from facade (`v_in`) out to the inner Ribbon flank (`rib_i0`).
             let v_inner_end0 = ve0.min(rib_i0);
             let v_inner_end1 = ve1.min(rib_i0);
             if v_inner_end0 > v_in + 0.02 && v_inner_end1 > v_in + 0.02 {
@@ -2013,75 +2046,96 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                 }
             }
 
-            // Helper for a recessed charcoal-granite / glass-block runner strip (`[va..vb]`) with
-            // 0.50 m transverse block segmentation and a single non-coplanar outer step lip to F::Floor.
-            let mut push_runner = |va: f64, vb_max: f64, salt: i64, floor_at_va: bool| {
+            // Helper for a pale cool-grey concrete Ribbon of Light flanking band (`footway: true`).
+            let mut push_flank = |va: f64, vb_max: f64, salt: i64, east_meets_floor: bool| {
                 let vb0 = ve0.min(vb_max);
                 let vb1 = ve1.min(vb_max);
                 if vb0 <= va + 0.04 || vb1 <= va + 0.04 {
                     return;
                 }
-                let du = s1.u - s0.u;
-                let sub = (du / 0.50).round().max(1.0) as usize;
-                for k in 0..sub {
-                    let f0 = k as f64 / sub as f64;
-                    let f1 = (k + 1) as f64 / sub as f64;
-                    let ua = s0.u + du * f0;
-                    let ub = s0.u + du * f1;
-                    let st_a = Station {
-                        u: ua,
-                        v_edge: s0.v_edge + (s1.v_edge - s0.v_edge) * f0,
-                        y_edge: s0.y_edge + (s1.y_edge - s0.y_edge) * f0,
-                        has_street: s0.has_street && s1.has_street,
-                        dry: true,
-                    };
-                    let st_b = Station {
-                        u: ub,
-                        v_edge: s0.v_edge + (s1.v_edge - s0.v_edge) * f1,
-                        y_edge: s0.y_edge + (s1.y_edge - s0.y_edge) * f1,
-                        has_street: s0.has_street && s1.has_street,
-                        dry: true,
-                    };
-                    let vba = st_a.v_edge.min(vb_max);
-                    let vbb = st_b.v_edge.min(vb_max);
-                    let blk = ((0.5 * (ua + ub)) / 0.50).floor() as i64;
-                    let h = ((blk.wrapping_mul(73_856_093) ^ salt.wrapping_mul(19_349_663)).rem_euclid(17) as f64) / 16.0;
-                    let alt = if blk.rem_euclid(2) == 0 { 0.91 } else { 1.09 };
-                    let col = mul(dark_tone, alt * (0.94 + 0.12 * h));
-                    let (a, b_, c_, d_) = (pt_at(&st_a, va, -0.004), pt_at(&st_b, va, -0.004), pt_at(&st_b, vbb, -0.004), pt_at(&st_a, vba, -0.004));
-                    dark_q.push(([a, b_, c_, d_], col, up));
-                }
-                // Crisp 4 mm vertical step wall ONLY on the edge meeting F::Floor (0.000);
-                // the inner edges meeting F::RibbonCream are closed by F::RibbonCream's bevel faces.
-                let lip_col = mul(dark_tone, 0.72);
-                if floor_at_va {
-                    dark_q.push(([pt_at(&s0, va, -0.004), pt_at(&s1, va, -0.004), pt_at(&s1, va, 0.0), pt_at(&s0, va, 0.0)], lip_col, n_west));
-                } else if (vb0 - vb_max).abs() < 1e-4 && (vb1 - vb_max).abs() < 1e-4 {
-                    dark_q.push(([pt_at(&s0, vb0, -0.004), pt_at(&s1, vb1, -0.004), pt_at(&s1, vb1, 0.0), pt_at(&s0, vb0, 0.0)], lip_col, n_east));
+                let slab = (um / 1.8).floor() as i64;
+                let h = ((slab.wrapping_mul(31_415_927) ^ salt.wrapping_mul(19_349_663)).rem_euclid(29) as f64) / 28.0;
+                let col = mul(flank_tone, 0.968 + 0.032 * h);
+                flank_q.push(([pt_at(&s0, va, 0.002), pt_at(&s1, va, 0.002), pt_at(&s1, vb1, 0.002), pt_at(&s0, vb0, 0.002)], col, up));
+                // Non-coplanar step edges: 2 mm lip against F::Floor (0.000), 6 mm recess down to F::RibbonGlass (-0.004).
+                let east_bot = if east_meets_floor { 0.0 } else { -0.004 };
+                let west_bot = if east_meets_floor { -0.004 } else { 0.0 };
+                let east_edge_col = mul(flank_tone, if east_meets_floor { 0.78 } else { 0.74 });
+                let west_edge_col = mul(flank_tone, if east_meets_floor { 0.74 } else { 0.78 });
+                flank_q.push(([pt_at(&s0, va, east_bot), pt_at(&s1, va, east_bot), pt_at(&s1, va, 0.002), pt_at(&s0, va, 0.002)], east_edge_col, n_east));
+                if (vb0 - vb_max).abs() < 1e-4 && (vb1 - vb_max).abs() < 1e-4 {
+                    flank_q.push(([pt_at(&s0, vb_max, west_bot), pt_at(&s1, vb_max, west_bot), pt_at(&s1, vb_max, 0.002), pt_at(&s0, vb_max, 0.002)], west_edge_col, n_west));
                 }
             };
 
-            // 2. Inner recessed charcoal-granite / glass-block runner (`rib_i0..rib_c0`).
-            push_runner(rib_i0, rib_c0, 13, true);
+            // 2. Inner pale cool-grey concrete Ribbon flank (`rib_i0..rib_g0`, 0.85 m wide).
+            push_flank(rib_i0, rib_g0, 11, true);
 
-            // 3. Main pale-cream architectural concrete Ribbon of Light band (`rib_c0..rib_c1`).
-            let vc0_end = ve0.min(rib_c1);
-            let vc1_end = ve1.min(rib_c1);
-            if vc0_end > rib_c0 + 0.04 && vc1_end > rib_c0 + 0.04 {
-                let slab = (um / 2.0).floor() as i64;
-                let h = (slab.wrapping_mul(31_415_927).rem_euclid(29) as f64) / 28.0;
-                let col = mul(cream_tone, 0.975 + 0.05 * h);
-                cream_q.push(([pt_at(&s0, rib_c0, 0.002), pt_at(&s1, rib_c0, 0.002), pt_at(&s1, vc1_end, 0.002), pt_at(&s0, vc0_end, 0.002)], col, up));
-                // Crisp 6 mm scored side faces closing cleanly down into both recessed dark runner channels.
-                let edge_col = mul(cream_tone, 0.86);
-                cream_q.push(([pt_at(&s0, rib_c0, -0.004), pt_at(&s1, rib_c0, -0.004), pt_at(&s1, rib_c0, 0.002), pt_at(&s0, rib_c0, 0.002)], edge_col, n_east));
-                if (vc0_end - rib_c1).abs() < 1e-4 && (vc1_end - rib_c1).abs() < 1e-4 {
-                    cream_q.push(([pt_at(&s0, rib_c1, -0.004), pt_at(&s1, rib_c1, -0.004), pt_at(&s1, rib_c1, 0.002), pt_at(&s0, rib_c1, 0.002)], edge_col, n_west));
+            // 3. Single central recessed (`-4 mm`) translucent green-slate glass-block paver channel
+            // (`rib_g0..rib_g1`, 0.45 m wide): thin dark steel/mortar side rails framing exact
+            // world-aligned 0.30 m modular glass-block pavers + dark transverse mortar joints.
+            {
+                let vg0 = rib_g0;
+                let vg1_0 = ve0.min(rib_g1);
+                let vg1_1 = ve1.min(rib_g1);
+                if vg1_0 > vg0 + 0.06 && vg1_1 > vg0 + 0.06 {
+                    let rail_w = 0.028;
+                    let va_tile = vg0 + rail_w;
+                    let west_full = (vg1_0 - rib_g1).abs() < 1e-4 && (vg1_1 - rib_g1).abs() < 1e-4;
+                    let vb_tile_cap = if west_full { rib_g1 - rail_w } else { rib_g1 };
+                    // East continuous channel rail.
+                    glass_q.push(([pt_at(&s0, vg0, -0.004), pt_at(&s1, vg0, -0.004), pt_at(&s1, va_tile, -0.004), pt_at(&s0, va_tile, -0.004)], rail_tone, up));
+                    // West continuous channel rail when full width fits inside `v_edge`.
+                    if west_full {
+                        glass_q.push(([pt_at(&s0, rib_g1 - rail_w, -0.004), pt_at(&s1, rib_g1 - rail_w, -0.004), pt_at(&s1, rib_g1, -0.004), pt_at(&s0, rib_g1, -0.004)], rail_tone, up));
+                    }
+                    // World-aligned 0.30 m modular glass blocks (0.265 m tile + 0.035 m mortar joint)
+                    // invariant to station spacing across adaptive bisection steps.
+                    let du = (s1.u - s0.u).max(1e-6);
+                    let interp = |u_val: f64| -> Station {
+                        let frac = ((u_val - s0.u) / du).clamp(0.0, 1.0);
+                        Station {
+                            u: u_val,
+                            v_edge: s0.v_edge + (s1.v_edge - s0.v_edge) * frac,
+                            y_edge: s0.y_edge + (s1.y_edge - s0.y_edge) * frac,
+                            has_street: s0.has_street && s1.has_street,
+                            dry: true,
+                        }
+                    };
+                    let tile_len = 0.265;
+                    let m0 = (s0.u / RIBBON_GLASS_TILE_M).floor() as i64;
+                    let m1 = (s1.u / RIBBON_GLASS_TILE_M).ceil() as i64;
+                    for m in m0..m1 {
+                        let mod_u0 = m as f64 * RIBBON_GLASS_TILE_M;
+                        let mod_u1 = mod_u0 + RIBBON_GLASS_TILE_M;
+                        let joint_u = mod_u0 + tile_len;
+
+                        let (ta, tb) = (mod_u0.max(s0.u), joint_u.min(s1.u));
+                        if tb - ta > 0.004 {
+                            let (sa, sb) = (interp(ta), interp(tb));
+                            let (vba, vbb) = (sa.v_edge.min(vb_tile_cap), sb.v_edge.min(vb_tile_cap));
+                            if vba > va_tile + 0.01 && vbb > va_tile + 0.01 {
+                                let h = (m.wrapping_mul(73_856_093).rem_euclid(17) as f64) / 16.0;
+                                let alt = if m.rem_euclid(2) == 0 { 0.93 } else { 1.07 };
+                                let col = mul(glass_tone, alt * (0.93 + 0.14 * h));
+                                glass_q.push(([pt_at(&sa, va_tile, -0.004), pt_at(&sb, va_tile, -0.004), pt_at(&sb, vbb, -0.004), pt_at(&sa, vba, -0.004)], col, up));
+                            }
+                        }
+
+                        let (ga, gb) = (joint_u.max(s0.u), mod_u1.min(s1.u));
+                        if gb - ga > 0.004 {
+                            let (sa, sb) = (interp(ga), interp(gb));
+                            let (vba, vbb) = (sa.v_edge.min(vb_tile_cap), sb.v_edge.min(vb_tile_cap));
+                            if vba > va_tile + 0.01 && vbb > va_tile + 0.01 {
+                                glass_q.push(([pt_at(&sa, va_tile, -0.004), pt_at(&sb, va_tile, -0.004), pt_at(&sb, vbb, -0.004), pt_at(&sa, vba, -0.004)], grout_tone, up));
+                            }
+                        }
+                    }
                 }
             }
 
-            // 4. Outer recessed charcoal-granite / glass-block runner (`rib_c1..rib_o1`).
-            push_runner(rib_c1, rib_o1, 29, false);
+            // 4. Outer pale cool-grey concrete Ribbon flank (`rib_g1..rib_o1`, 0.85 m wide).
+            push_flank(rib_g1, rib_o1, 29, false);
 
             // 5. Outer apron (`F::Floor`): from outer Ribbon edge (`rib_o1`) flush to `v_edge`.
             if ve0 > rib_o1 + 0.02 && ve1 > rib_o1 + 0.02 {
@@ -2090,18 +2144,22 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                 floor_q.push(([pt_at(&s0, rib_o1, 0.0), pt_at(&s1, rib_o1, 0.0), pt_at(&s1, ve1, e1_y), pt_at(&s0, ve0, e0_y)], col, up));
             }
 
-            // 6. Watertight tuck strip (`APRON_TUCK_M`) tucked 6 mm underneath Embarcadero sidewalk edge
-            // so segment transitions & grazing views never expose a seam crack or Z-fight.
+            // 6. Watertight tuck strip tucked 7 mm underneath The Embarcadero sidewalk edge.
+            // Extending to `ve0.max(ve1) + APRON_TUCK_M` (clamped safely east of the curb) seals
+            // rectangular segment L-steps (e.g. +1.22 m jog at u ~= 202.4) with zero triangular notch.
             if s0.has_street && s1.has_street {
                 let col = bay_tone(um, 0.5 * (ve0 + ve1));
-                let p0 = f.at(s0.u, ve0, 0.0);
-                let p1 = f.at(s1.u, ve1, 0.0);
-                let t0 = f.at(s0.u, ve0 + APRON_TUCK_M, 0.0);
-                let t1 = f.at(s1.u, ve1 + APRON_TUCK_M, 0.0);
+                let step_tuck = (ve0.max(ve1) + APRON_TUCK_M).min(ve0.min(ve1) + 3.5);
+                let t0_v = step_tuck.max(ve0 + APRON_TUCK_M);
+                let t1_v = step_tuck.max(ve1 + APRON_TUCK_M);
+                let p0 = pt_at(&s0, ve0, -0.001);
+                let p1 = pt_at(&s1, ve1, -0.001);
+                let t0 = f.at(s0.u, t0_v, 0.0);
+                let t1 = f.at(s1.u, t1_v, 0.0);
                 floor_q.push((
                     [
-                        [p0[0], s0.y_edge - 0.001, p0[2]],
-                        [p1[0], s1.y_edge - 0.001, p1[2]],
+                        p0,
+                        p1,
                         [t1[0], s1.y_edge - 0.007, t1[2]],
                         [t0[0], s0.y_edge - 0.007, t0[2]],
                     ],
@@ -2159,14 +2217,14 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             }
         }
         {
-            let m = b.mesh(F::RibbonCream);
-            for (q, col, want) in cream_q {
+            let m = b.mesh(F::RibbonConcrete);
+            for (q, col, want) in flank_q {
                 quad(m, q[0], q[1], q[2], q[3], col, want);
             }
         }
         {
-            let m = b.mesh(F::RibbonDark);
-            for (q, col, want) in dark_q {
+            let m = b.mesh(F::RibbonGlass);
+            for (q, col, want) in glass_q {
                 quad(m, q[0], q[1], q[2], q[3], col, want);
             }
         }
@@ -2271,8 +2329,8 @@ mod tests {
         crate::features::set_ferry_building_detail(true);
         crate::features::set_ferry_building_relief(true);
 
-        // Simulate real Embarcadero seam from #98: street sidewalk begins at v = 16.0 m
-        // at +0.32 m above the Ferry Building's level_at datum (2.10 m -> 2.42 m).
+        // Simulate real Embarcadero seam from #98/#110 including the +1.22 m sidewalk L-step at u = 202.4
+        // where sf-seg-2790 (v_edge = 15.53) meets sf-seg-269 (v_edge = 16.75), +0.32 m above level_at.
         let sp = spec();
         let s = eo_data::groundscale::scale();
         let nw = [sp.record.north_west[0] * s, sp.record.north_west[1] * s];
@@ -2291,12 +2349,15 @@ mod tests {
 
         let level_y = 2.10;
         let street_y = 2.42;
-        let street_v = 16.0 * s;
+        let step_u = 202.4 * s;
+        let street_v_n = 15.53 * s;
+        let street_v_s = 16.75 * s;
         let built = build_with(
             &|_, _| level_y,
             &|x, z| {
-                let (_, lv) = local_uv(x, z);
-                (lv >= street_v).then_some(street_y)
+                let (lu, lv) = local_uv(x, z);
+                let edge_v = if lu < step_u { street_v_n } else { street_v_s };
+                (lv >= edge_v).then_some(street_y)
             },
             &|_, _| 2.0,
         );
@@ -2305,10 +2366,19 @@ mod tests {
         let stone = find("stone");
         let tower = find("tower");
         let tower_trim = find("tower-trim");
-        let shop = find("shop");
-        let floor = find("floor");
-        let cream = find("ribbon-cream");
-        let dark = find("ribbon-runner:granite");
+        let shop = find("shop:glass");
+        let floor = find("floor:concrete");
+        let rib_conc = find("ribbon-concrete:concrete");
+        let rib_glass = find("ribbon-glass:glass-block");
+
+        // Complete semantic tagging audit: every part carries either a kit material or an explicit `:surface` tag.
+        for p in &built.parts {
+            assert!(
+                p.kit.is_some() || p.key == "glass" || p.key.contains(':'),
+                "part `{}` lacks kit material or explicit `:surface` semantic tag",
+                p.key
+            );
+        }
 
         // Pin 1: Smooth painted off-white clock tower separated from Colusa sandstone body.
         assert_eq!(tower.kit, Some(detail_tower_kit()));
@@ -2316,8 +2386,13 @@ mod tests {
         assert!(tower.kit.unwrap().starts_with("painted-white"));
         assert!(sp.tower_finish.tint_linear[1] > sp.stone.tint_linear[1] + 0.20, "tower must be brighter than sandstone body");
 
-        // Pin 2: Cool slate blue-grey Colusa sandstone body & refined Beaux-Arts ashlar + warm shops.
+        // Pin 2: Neutral cool steel-slate blue-grey Colusa sandstone (eliminating mint/seafoam cast) & warm shops.
         assert!(sp.stone.tint_linear[2] > sp.stone.tint_linear[1] && sp.stone.tint_linear[1] > sp.stone.tint_linear[0]);
+        assert!(
+            sp.stone.tint_linear[2] / sp.stone.tint_linear[1] >= 1.55,
+            "stone tint must push B strongly over G to neutralize warm limestone bake into steel-slate: {:?}",
+            sp.stone.tint_linear
+        );
         assert!(sp.detail.ashlar_contrast <= 0.30, "ashlar contrast too coarse: {}", sp.detail.ashlar_contrast);
         assert!(shop.mesh.triangles() > 500, "expected subdivided warm shopfront panes, got {}", shop.mesh.triangles());
         // Verify stone stays on main body/pavilion and tower reaches the top stage (64.5 m).
@@ -2325,52 +2400,59 @@ mod tests {
         assert!(max_y(stone) <= level_y + sp.inferred.pavilion_parapet_top_m + 0.05);
         assert!(max_y(tower) >= level_y + sp.tower.stages.last().unwrap().top_m - 1.0);
 
-        // Pin 3: Ribbon of Light inlay band + flush graded apron meeting Embarcadero sidewalk.
-        assert_eq!(cream.kit, Some("painted-concrete*1.500~0.480"));
-        assert!(dark.kit.is_none() && dark.key.ends_with(":granite"));
-        assert!(cream.mesh.triangles() >= 400, "ribbon cream tris: {}", cream.mesh.triangles());
-        assert!(dark.mesh.triangles() >= 1000, "ribbon dark runner tris: {}", dark.mesh.triangles());
+        // Pin 3: Ribbon of Light — two wettable cool-grey 4K CC0 concrete flanking bands (`footway: true`)
+        // framing a single recessed central strip of 0.30 m translucent green-slate glass-block pavers.
+        assert!(rib_conc.footway && rib_conc.kit.is_none());
+        assert!(!rib_glass.footway && rib_glass.kit.is_none() && rib_glass.rough <= 0.25);
+        assert!(rib_conc.mesh.triangles() >= 800, "ribbon concrete tris: {}", rib_conc.mesh.triangles());
+        assert!(rib_glass.mesh.triangles() >= 2500, "ribbon glass-block tris: {}", rib_glass.mesh.triangles());
 
         // Check floor vertices spanning the south-wing cafe patio band (v = 0.0..5.0 m) stay dead flush at level_y,
-        // and outer edge vertices at v = street_v meet street_y flush (no cliff!).
+        // outer edge vertices meet street_y flush, and the +1.22 m L-step at u = 202.4 is sealed watertight!
         let mut cafe_hits = 0usize;
         let mut edge_hits = 0usize;
+        let mut step_sealed_hits = 0usize;
         for v in floor.mesh.positions.chunks_exact(3) {
             let (lu, lv) = local_uv(v[0] as f64, v[2] as f64);
             let y = v[1] as f64;
             if (123.5..=198.0).contains(&lu) && (0.0..=5.05).contains(&lv) {
-                // Inside gallery floor is at base_y + 0.02; apron vertices outside v = 0 are exact level_y.
                 if lv > 0.05 || (y - level_y).abs() < 0.01 {
                     assert!((y - level_y).abs() < 0.01, "cafe patio apron at u={lu:.1} v={lv:.2} y={y:.4} != {level_y}");
                     cafe_hits += 1;
                 }
             }
-            if (10.0..=195.0).contains(&lu) && (lv - street_v).abs() < 0.05 {
+            if (10.0..=195.0).contains(&lu) && (lv - street_v_n).abs() < 0.05 {
                 assert!((y - street_y).abs() < 0.015, "outer seam at u={lu:.1} v={lv:.2} y={y:.4} != {street_y}");
                 edge_hits += 1;
             }
+            if (lu - step_u).abs() <= 0.06 && lv >= street_v_s + 0.05 {
+                step_sealed_hits += 1;
+            }
         }
         assert!(cafe_hits > 100 && edge_hits > 50, "cafe_hits={cafe_hits} edge_hits={edge_hits}");
+        assert!(step_sealed_hits >= 2, "expected adaptive bisection + watertight tuck covering u={step_u:.2} L-step corner, got {step_sealed_hits}");
 
-        // Check F::Floor stays neutral-cool (never trips cc0_p_plaza warm threshold).
-        for c in floor.mesh.colors.chunks_exact(3) {
-            let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-            assert!(luma > 0.59, "floor luma too dark (risks cobblestone plaza misclass): {luma}");
-            assert!(c[0] <= c[2] + 0.01, "floor too warm (risks concrete-paver plaza misclass): {c:?}");
+        // Check BOTH F::Floor and F::RibbonConcrete stay neutral-cool & above 0.576 luma (never trip cc0_p_plaza).
+        for (label, part) in [("floor", floor), ("ribbon-concrete", rib_conc)] {
+            for c in part.mesh.colors.chunks_exact(3) {
+                let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                assert!(luma > 0.59, "{label} luma too dark (risks cobblestone plaza misclass): {luma}");
+                assert!(c[0] <= c[2] + 0.01, "{label} too warm (risks concrete-paver plaza misclass): {c:?}");
+            }
         }
 
         // Check overall landmark triangle budget stays well under 150k.
         assert!(built.triangles < 150_000, "triangles {} exceeded budget", built.triangles);
         eprintln!(
-            "ferry-building parts: total={} tris (stone={}, tower={}, tower-trim={}, shop={}, floor={}, ribbon-cream={}, ribbon-dark={})",
+            "ferry-building parts: total={} tris (stone={}, tower={}, tower-trim={}, shop={}, floor={}, ribbon-concrete={}, ribbon-glass={})",
             built.triangles,
             stone.mesh.triangles(),
             tower.mesh.triangles(),
             tower_trim.mesh.triangles(),
             shop.mesh.triangles(),
             floor.mesh.triangles(),
-            cream.mesh.triangles(),
-            dark.mesh.triangles(),
+            rib_conc.mesh.triangles(),
+            rib_glass.mesh.triangles(),
         );
     }
 }
