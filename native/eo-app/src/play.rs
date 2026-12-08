@@ -851,6 +851,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--air-lens" | "--no-air-lens" => a.look.air_lens = s == "--air-lens",
             // Phase 5/6 cinematic photoreal shaders: opt-in, not a play-look default until it passes its gate
             "--cinematic-shaders" | "--no-cinematic-shaders" => a.look.cinematic_shaders = s == "--cinematic-shaders",
+            // Physically based game cinematography lookdev: opt-in, not a play-look default until it passes its gate
+            "--game-cinematic" | "--no-game-cinematic" => a.look.game_cinematic = s == "--game-cinematic",
             "--injury-fx" => {
                 a.look.injury_fx = true;
                 g.injury_fx = Some(true);

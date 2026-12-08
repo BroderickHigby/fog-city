@@ -992,6 +992,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--air-lens" | "--no-air-lens" => a.look.air_lens = s == "--air-lens",
             // Phase 5/6 cinematic photoreal shaders (opt-in, under `--look cinematic`; eo-render `LookOptions::cinematic_shaders`)
             "--cinematic-shaders" | "--no-cinematic-shaders" => a.look.cinematic_shaders = s == "--cinematic-shaders",
+            // Physically based game cinematography lookdev (opt-in; eo-render `LookOptions::game_cinematic`)
+            "--game-cinematic" | "--no-game-cinematic" => a.look.game_cinematic = s == "--game-cinematic",
             "--injury-fx" | "--no-injury-fx" => {
                 let on = s == "--injury-fx";
                 a.look.injury_fx = on;
