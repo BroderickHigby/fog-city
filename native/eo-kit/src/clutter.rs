@@ -2283,10 +2283,20 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
             }
         }
         if !shaded && r_sh < p_shutter {
-            if let Some(sh) = fit_shutter(&faces[fi], fi, s0, s1, fy, head, down, colour) {
-                out.put(&mut faces[fi], "shutter", &shutter_boxes(&sh));
-                out.census.shutters += 1;
-                out.shutters.push(sh);
+            // Never bolt a projecting roll-down shutter coil box over a fascia sign face.
+            let blocks_fascia = out.faces_signs.iter().any(|sf| {
+                sf.face == fi
+                    && sf.s1 > s0 - 0.07
+                    && sf.s0 < s1 + 0.07
+                    && sf.y0 < head + 0.38
+                    && sf.y1 > head - 0.04
+            });
+            if !blocks_fascia {
+                if let Some(sh) = fit_shutter(&faces[fi], fi, s0, s1, fy, head, down, colour) {
+                    out.put(&mut faces[fi], "shutter", &shutter_boxes(&sh));
+                    out.census.shutters += 1;
+                    out.shutters.push(sh);
+                }
             }
         }
     }
@@ -2810,7 +2820,7 @@ fn sign_design(r: &mut Rng, w: f64, h: f64, field: [u8; 3]) -> Vec<Shape2> {
 
 fn fit_sign_face(f: &Face, fi: usize, band: &Part, r: &mut Rng, key: u32) -> Option<SignFace> {
     let w = band.w1 + 0.001;
-    let (y0, y1) = (band.y0 + 0.05, band.y1 - 0.05);
+    let (mut y0, mut y1) = (band.y0 + 0.05, band.y1 - 0.05);
     let inset = r.next() * 0.25;
     let field = pick(&SIGN_FIELDS, r.next());
     let lit_share = if crate::typology::detail_enabled() { 0.86 } else { 0.72 };
@@ -2822,6 +2832,25 @@ fn fit_sign_face(f: &Face, fi: usize, band: &Part, r: &mut Rng, key: u32) -> Opt
     let mid = (band.s0 + band.s1) / 2.0;
     let mut s0 = band.s0 + 0.06;
     let mut s1 = band.s1 - 0.06;
+    // Also keep crisp vertical clearance from overhanging cornices / string-courses / hoods
+    // that project proud of the fascia across a significant span of the board.
+    let band_mid_y = (band.y0 + band.y1) * 0.5;
+    let band_w = (band.s1 - band.s0).max(0.01);
+    for o in f.obstacles.iter().chain(&f.placed) {
+        if o.w1 > w + 0.02 && o.y1 > y0 && o.y0 < y1 {
+            let overlap = o.s1.min(s1) - o.s0.max(s0);
+            if overlap > 0.35 * band_w {
+                if (o.y0 + o.y1) * 0.5 >= band_mid_y {
+                    y1 = y1.min(o.y0 - 0.02);
+                } else {
+                    y0 = y0.max(o.y1 + 0.02);
+                }
+            }
+        }
+    }
+    if y1 - y0 < 0.22 {
+        return None;
+    }
     for o in f.obstacles.iter().chain(&f.placed) {
         if o.w1 > w && o.w0 < w + FACE_PANEL_M + 0.004 && o.y1 > y0 && o.y0 < y1 && o.s1 > s0 && o.s0 < s1 {
             if (o.s0 + o.s1) / 2.0 < mid {
