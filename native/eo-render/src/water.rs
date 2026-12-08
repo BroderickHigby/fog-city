@@ -104,6 +104,12 @@ pub const GATE_NEAR_M: f32 = 1500.0;
 ///   atlas), two-layer optical depth (subsurface cyan/turquoise aerated bubble
 ///   plumes under bright 3D micro-relief surface foam), and clean separation of
 ///   open-ocean whitecaps from beach surf bores.
+/// - `FEAT_AERIAL_OCEAN` (`--no-aerial-ocean`): multi-weather aerial & coastal
+///   ocean look-dev (de-tiled whitecap cascades + macro squall modulation +
+///   Langmuir wind rows, non-sawtooth long-crested surf, smooth foreshore wet
+///   sand contours, natural coastal surf-zone silt plumes, projected-space NDF
+///   specular AA & confetti-free aerial sun glints, aerial Pacific swell / rain
+///   wind-gust readability, and altitude-aware night bridge/skyline reflections).
 pub const FEAT_BRDF: u32 = 1;
 pub const FEAT_BODY: u32 = 2;
 pub const FEAT_FOAM: u32 = 4;
@@ -126,7 +132,12 @@ pub const FEAT_HULLS: u32 = 4096;
 /// reticulated foam atlas, 2-layer subsurface turquoise aeration, 3D foam
 /// micro-relief lighting, and open-ocean whitecap separation from beach surf.
 pub const FEAT_FOAM_LACE: u32 = 8192;
-pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE | FEAT_BASIN | FEAT_HULLS | FEAT_FOAM_LACE;
+/// (aerial & multi-weather ocean cinematography, `--no-aerial-ocean`) de-tiled
+/// FFT whitecap cascades + Langmuir wind streaks, non-sawtooth surf crests,
+/// smooth foreshore wet sand contours, organic coastal silt plumes, NDF
+/// specular AA, aerial swell & rain contrast, and altitude-aware night columns.
+pub const FEAT_AERIAL_OCEAN: u32 = 16384;
+pub const FEAT_ALL: u32 = FEAT_BRDF | FEAT_BODY | FEAT_FOAM | FEAT_INSTANCED | FEAT_GLINT | FEAT_TURBID | FEAT_SHORE | FEAT_FOAM_LIT | FEAT_PPR | FEAT_WIND | FEAT_GRAZE | FEAT_BASIN | FEAT_HULLS | FEAT_FOAM_LACE | FEAT_AERIAL_OCEAN;
 
 /// (dry hulls) The most floating hulls the sea knows each frame (the nearest the camera).
 pub const HULLS: usize = 16;
@@ -2586,8 +2597,12 @@ mod tests {
     #[test]
     fn foam_lace_shaders_and_atlas_validate_on_and_off() {
         use wgpu::naga;
-        // Validate both water.wgsl and surf.wgsl with FEAT_FOAM_LACE on and off.
-        for (label, features) in [("foam_lace_on", FEAT_ALL), ("foam_lace_off", FEAT_ALL & !FEAT_FOAM_LACE)] {
+        // Validate both water.wgsl and surf.wgsl with FEAT_FOAM_LACE and FEAT_AERIAL_OCEAN on and off.
+        for (label, features) in [
+            ("foam_lace_on", FEAT_ALL),
+            ("foam_lace_off", FEAT_ALL & !FEAT_FOAM_LACE),
+            ("aerial_ocean_off", FEAT_ALL & !FEAT_AERIAL_OCEAN),
+        ] {
             let bits = ShaderBits { features, parts: eo_water::switches::ALL, debug: 0.0, optics: false };
             let common = common_source(false, bits);
             let water_src = draw_source(&common, &look::LookOptions::default());
