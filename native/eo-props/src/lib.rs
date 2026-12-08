@@ -664,6 +664,29 @@ impl PropsWorld {
             }
             None => out.props.extend(signs::plan_tile(self, key)),
         }
+        if self.street.o.switchback_streets && self.street.has_switchback_candidate_tile(key) {
+            out.props.retain(|p| {
+                let clear_r = match p.model {
+                    Model::Tree | Model::Palm | Model::TreeBasin => 0.45,
+                    _ => 0.20,
+                };
+                !self.street.streetscape_in_switchback_roadway_at(p.pos[0], p.pos[2], clear_r)
+                    && !self.street.streetscape_in_stairway_at(p.pos[0], p.pos[2], 0.12)
+            });
+            out.parked.retain(|c| {
+                !self.street.streetscape_in_switchback_roadway_at(c.pos[0], c.pos[2], 0.85)
+            });
+            out.lights.retain(|l| {
+                !self.street.streetscape_in_switchback_roadway_at(l.base[0], l.base[2], 0.25)
+            });
+            for (_, at) in &mut out.trees {
+                if let Some(p) = *at {
+                    if self.street.streetscape_in_switchback_roadway_at(p[0], p[1], 0.45) {
+                        *at = None;
+                    }
+                }
+            }
+        }
         (out, stats)
     }
 

@@ -44,6 +44,11 @@ fn build_sf_worlds(switchback_on: bool) -> (Arc<StreetWorld>, PropsWorld) {
     let ca = CaStandards::load(&paths).expect("ca standards");
     let std = Standards::load(&ca).expect("props standards");
     let props = PropsWorld::new(street.clone(), js, std);
+    if switchback_on {
+        props.install_furniture(&city.buildings).expect("install furniture");
+        eo_props::overhead::install(&props, eo_props::overhead::DropBuilding::from_city(&city.buildings))
+            .expect("install overhead");
+    }
     (street, props)
 }
 
@@ -280,6 +285,44 @@ fn live_sf_lombard_and_vermont_switchback_hedges_bushes_invariants_and_kill_swit
         0,
         "Open-hillside concrete Vermont St must use natural hillside border shrubs, not formal clipped boxwood walls"
     );
+
+    // 2b. Drivable carriageway clearance: 0 trees, hydrants, poles, signs, or parked cars
+    // may stand inside the smoothed, widened Lombard or Vermont switchback roadways!
+    for key in [(-1, -21), (0, -21), (10, 16), (10, 17)] {
+        let sw = street_on.streetscape_tile(key).unwrap();
+        let sb = &sw.switchbacks.corridors[0];
+        let tile = props_on.plan_tile(key);
+        let ov = eo_props::overhead::plan_tile(&props_on, key);
+        let props_in_road: Vec<_> = tile
+            .props
+            .iter()
+            .filter(|p| point_in_polygon([p.pos[0], p.pos[2]], &sb.outer_rim_polygon))
+            .map(|p| (p.model, [p.pos[0], p.pos[2]]))
+            .collect();
+        let parked_in_road: usize = tile
+            .parked
+            .iter()
+            .filter(|c| point_in_polygon([c.pos[0], c.pos[2]], &sb.outer_rim_polygon))
+            .count();
+        let poles_in_road: Vec<_> = ov
+            .poles
+            .iter()
+            .filter(|p| point_in_polygon([p.pos[0], p.pos[2]], &sb.outer_rim_polygon))
+            .map(|p| [p.pos[0], p.pos[2]])
+            .collect();
+        assert!(
+            props_in_road.is_empty(),
+            "tile {key:?} must have 0 props obstructing drivable switchback roadway, found {props_in_road:?}"
+        );
+        assert_eq!(
+            parked_in_road, 0,
+            "tile {key:?} must have 0 parked cars obstructing single-lane switchback roadway"
+        );
+        assert!(
+            poles_in_road.is_empty(),
+            "tile {key:?} must have 0 overhead utility poles obstructing drivable switchback roadway, found {poles_in_road:?}"
+        );
+    }
 
     // 3. Non-switchback 8 dense SF tiles: 0 instances & near-0 ms O(1) early-out!
     let normal_tiles = [

@@ -2067,7 +2067,11 @@ impl<'a> Walk<'a> {
         let half = (kind.radius - kind.depth).max(0.0);
         let (ax, az) = (-oz, ox);
         let ts: &[f64] = if half > 0.05 { &[-half, 0.0, half] } else { &[0.0] };
-        ts.iter().any(|&t| self.f.roadway.hit(x + ax * t, z + az * t, depth))
+        ts.iter().any(|&t| {
+            let (qx, qz) = (x + ax * t, z + az * t);
+            self.f.roadway.hit(qx, qz, depth)
+                || self.w.street.streetscape_in_switchback_roadway_at(qx, qz, depth)
+        })
     }
 
     /// `placeItem(state, spec)`.

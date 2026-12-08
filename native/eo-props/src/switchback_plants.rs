@@ -437,6 +437,8 @@ pub fn plan_street_tile(street: &StreetWorld, key: (i32, i32)) -> Vec<Switchback
             let gx1 = (bb_max[0] / dx).ceil() as i64 + 1;
             let y_span = (ter.max_y - ter.min_y).max(0.5);
 
+            let mut placed_in_terrace = out.iter().any(|p| p.terrace_id == ter.id);
+
             for gz in gz0..=gz1 {
                 let row_shift = if gz & 1 != 0 { 0.5 * dx } else { 0.0 };
                 for gx in gx0..=gx1 {
@@ -544,6 +546,60 @@ pub fn plan_street_tile(street: &StreetWorld, key: (i32, i32)) -> Vec<Switchback
                         crown_radius_m: base_r * sx.max(sz) as f64,
                         is_hedge: false,
                     });
+                    placed_in_terrace = true;
+                }
+            }
+
+            // Compact-terrace fallback: if a genuine small pocket missed the coarse hex lattice,
+            // locate its deepest interior clear point and root one compact shrub strictly inside.
+            if !placed_in_terrace {
+                let mut best: Option<(f64, P2)> = None;
+                let step = 0.40;
+                let nx = (((bb_max[0] - bb_min[0]) / step).ceil() as usize).clamp(2, 40);
+                let nz = (((bb_max[1] - bb_min[1]) / step).ceil() as usize).clamp(2, 40);
+                for iz in 0..=nz {
+                    let pz = bb_min[1] + (bb_max[1] - bb_min[1]) * (iz as f64 / nz as f64);
+                    for ix in 0..=nx {
+                        let px = bb_min[0] + (bb_max[0] - bb_min[0]) * (ix as f64 / nx as f64);
+                        let p = [px, pz];
+                        if let Some((d_rim, d_other)) =
+                            clearance_to_obstacles(p, ter, sb, &stair_fps, &local_bldgs)
+                        {
+                            let d_edge = d_rim.min(d_other);
+                            if best.is_none_or(|(bd, _)| d_edge > bd) {
+                                best = Some((d_edge, p));
+                            }
+                        }
+                    }
+                }
+                if let Some((d_edge, p)) = best {
+                    if eo_street::tile_key(p[0], p[1]) == key {
+                        let kind = if formal {
+                            SwitchbackPlantKind::HydrangeaRose
+                        } else {
+                            SwitchbackPlantKind::HillsideEvergreenShrub
+                        };
+                        let base_r = kind.base_radius_m();
+                        let max_r = (d_edge - 0.08).max(0.0);
+                        let sc = 0.72f32.min((max_r / base_r) as f32);
+                        if sc >= 0.35 {
+                            let h = hash_pos(p[0], p[1], ter.id ^ 0x504F_434B);
+                            let (y_surf, grad) =
+                                street.streetscape_terrace_surface(key, ter, p[0], p[1]);
+                            out.push(SwitchbackPlant {
+                                kind,
+                                pos: [p[0], y_surf - ROOT_BURIAL_M, p[1]],
+                                yaw: unit_f32(h, 16) * std::f32::consts::TAU,
+                                scale: [sc, sc * 0.92, sc],
+                                tint: foliage_tint(h, 0.0),
+                                grad,
+                                seed: ((h >> 8) & 0xff) as u32,
+                                terrace_id: ter.id,
+                                crown_radius_m: base_r * sc as f64,
+                                is_hedge: false,
+                            });
+                        }
+                    }
                 }
             }
         }
