@@ -461,14 +461,16 @@ pub struct Registry {
     pub egress_lux: f64,
 }
 
-fn load() -> Result<Registry, String> {
+/// A file of `public/data/sf/`, as JSON.
+fn read_sf(name: &str) -> Result<serde_json::Value, String> {
     let paths = eo_data::DataPaths::discover().map_err(|e| format!("{e:#}"))?;
-    let read = |name: &str| -> Result<serde_json::Value, String> {
-        let bytes = eo_data::read_maybe_gzip(&paths.sf(name)).map_err(|e| format!("{name}: {e:#}"))?;
-        serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))
-    };
-    let reg = read("sf-garages.json.gz")?;
-    let survey = read("sf-lot-survey.json.gz")?;
+    let bytes = eo_data::read_maybe_gzip(&paths.sf(name)).map_err(|e| format!("{name}: {e:#}"))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))
+}
+
+fn load() -> Result<Registry, String> {
+    let reg = read_sf("sf-garages.json.gz")?;
+    let survey = read_sf("sf-lot-survey.json.gz")?;
     let s = eo_data::groundscale::scale();
     let mut garages = HashMap::new();
     for g in reg["garages"].as_array().ok_or("sf-garages: no garages")? {
@@ -557,6 +559,66 @@ pub fn garage(key: &str) -> Option<&'static Garage> {
         return None;
     }
     registry()?.garages.get(key)
+}
+
+/// One garage of the registry as the map marks it: every kind the registry
+/// lists, not only the multi-storey structures the planner draws.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    /// The game's building id (the kit record's source key).
+    pub key: String,
+    /// `multi-storey`, `underground`, `rooftop` or `unknown`.
+    pub kind: String,
+    /// The SFMTA facility's name, where the registry matched one.
+    pub name: Option<String>,
+    /// That facility's spaces, where the registry has them.
+    pub capacity: Option<u32>,
+    /// The footprint's mean vertex, in the city file's metres (unscaled): where
+    /// the garage is, even where the game's merged building set no longer
+    /// carries its record (one the footprint pack supersedes).
+    pub centroid: [f64; 2],
+    /// Its mapped entrances, in the city file's metres (unscaled).
+    pub entrances: Vec<[f64; 2]>,
+}
+
+fn load_records() -> Result<Vec<Record>, String> {
+    let reg = read_sf("sf-garages.json.gz")?;
+    let mut out = Vec::new();
+    for g in reg["garages"].as_array().ok_or("sf-garages: no garages")? {
+        let Some(key) = g["building"].as_str() else { continue };
+        let (Some(cx), Some(cz)) = (g["centroid"][0].as_f64(), g["centroid"][1].as_f64()) else {
+            return Err(format!("sf-garages: garage {key} has no centroid"));
+        };
+        let entrances = g["entrances"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|e| Some([e["at"][0].as_f64()?, e["at"][1].as_f64()?])).collect())
+            .unwrap_or_default();
+        out.push(Record {
+            key: key.to_string(),
+            kind: g["kind"].as_str().unwrap_or("unknown").to_string(),
+            name: g["city_facility"]["name"].as_str().map(str::to_string),
+            capacity: g["city_facility"]["capacity"].as_u64().map(|c| c as u32),
+            centroid: [cx, cz],
+            entrances,
+        });
+    }
+    Ok(out)
+}
+
+/// Every garage of `public/data/sf/sf-garages.json.gz`, in the registry's order
+/// (loaded once; None when the file is missing or unreadable). Unlike
+/// [`registry`], which keeps the multi-storey structures the planner draws, this
+/// lists the underground, rooftop and unknown kinds too.
+pub fn records() -> Option<&'static [Record]> {
+    static R: OnceLock<Option<Vec<Record>>> = OnceLock::new();
+    R.get_or_init(|| match load_records() {
+        Ok(r) => Some(r),
+        Err(e) => {
+            eprintln!("garage registry: {e}; no garages marked on the map");
+            None
+        }
+    })
+    .as_deref()
 }
 
 /// Make a classified record a parking structure when it is a registry garage:
