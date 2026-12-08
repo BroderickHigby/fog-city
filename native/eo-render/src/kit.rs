@@ -1884,6 +1884,18 @@ impl PackArrival {
     }
 }
 
+/// A kit building's opaque glass, split from its walls (`CITY_GLASS`,
+/// `PackArrival::into_upload_for_glass`), is an object of its own marked by this in
+/// `far_index_count`, which the kit roles' LOD never reads (`cull.wgsl::city_class`
+/// routes it to `CITY_GLASS`).
+pub const GLASS_PART_MARK: u32 = 1;
+
+/// Whether `o` is a kit building's opaque-glass part (`GLASS_PART_MARK`): its walls
+/// are another object of the same group and rung.
+pub fn is_glass_part(o: &GpuObject) -> bool {
+    o.object_kind() == ObjectKind::Kit as u32 && o.far_index_count == GLASS_PART_MARK
+}
+
 /// Load a pack from the cache, or cook its tile (both rungs) and cache both.
 pub fn load_pack(ctx: &CookContext, tile: u32, rung: u8) -> PackArrival {
     let t0 = Instant::now();
@@ -2573,7 +2585,7 @@ impl KitRuntime {
                 }
                 if glass {
                     // Routed to `CITY_GLASS` by `cull.wgsl::city_class` when `params.occ.w & 4 != 0`.
-                    ob.far_index_count = 1;
+                    ob.far_index_count = GLASS_PART_MARK;
                 }
                 ob.material = self.set.palette_base;
                 ob.lod_group = group;
