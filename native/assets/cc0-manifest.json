@@ -4,7 +4,7 @@
  "licence": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
  "rootEnv": "EO_CC0_ROOT",
  "note": "Downloads stay outside the repository; paths are relative to the root. The renderer verifies every file it reads against sha256 here.",
- "downloadedBytes": 2436072548,
+ "downloadedBytes": 2543758119,
  "assets": [
   {
    "source": "polyhaven",
@@ -3718,6 +3718,60 @@
      "bytes": 13070066,
      "sha256": "f012a2d141a65ba16de8c603a03719364923d991a01d34fb5071ee11553e8b14",
      "archive": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Granite001B",
+   "page": "https://ambientcg.com/a/Granite001B",
+   "name": "Granite 001 B",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "the stations' honed speckled crystalline granite for Embarcadero Carnelian granite floors, walls, piers and fascia beams (--subway-art)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Granite001B/Granite001B_4K-JPG.zip",
+     "bytes": 107685571,
+     "sha256": "68a5f3a5617446d474fd46eae843ce8b501d5847730c3a3183a2a7e80b3cadbb",
+     "url": "https://ambientcg.com/get?file=Granite001B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Granite001B/x/Granite001B_4K-JPG_Color.jpg",
+     "bytes": 26629938,
+     "sha256": "a482f85a21dbf0111f38637e724f71154a4802b1276d4d12da5bfa1fc92ddef2",
+     "archive": "ambientcg/Granite001B/Granite001B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Granite001B/x/Granite001B_4K-JPG_Displacement.jpg",
+     "bytes": 10070695,
+     "sha256": "1a18eaaf01c3d9320c4eff0db4259219b1b10ccb49c3393b34285e44866bc2a0",
+     "archive": "ambientcg/Granite001B/Granite001B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Granite001B/x/Granite001B_4K-JPG_NormalGL.jpg",
+     "bytes": 30846406,
+     "sha256": "48e70ca22cc7ae65c982f8bb4ef4e710c9e81d7a46c849cdbdc65c519a640655",
+     "archive": "ambientcg/Granite001B/Granite001B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Granite001B/x/Granite001B_4K-JPG_Roughness.jpg",
+     "bytes": 7677080,
+     "sha256": "88c4daa761b41345b32df62227eff55734f0ca0732e873e773dd6190a3a9b170",
+     "archive": "ambientcg/Granite001B/Granite001B_4K-JPG.zip",
      "resolution": "4K-JPG"
     }
    ]

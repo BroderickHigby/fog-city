@@ -448,10 +448,18 @@ pub fn structure_class_for(key: &str, flags: u32) -> Option<ClassUse> {
     }
     if key.starts_with("structure:access:") {
         if key.contains(":well-floor") {
+            if crate::look::shader_features().station_patina {
+                // Seamless 4K rough architectural concrete (`Concrete042A`: zero baked slab-grid seams
+                // that would cut diagonally across Market St's 45-degree stairwells) for worn stairs & landings.
+                return Some(cu("Concrete042A", None, MODE_DETAIL, DRIVE_NONE, 1.05, 0.0, 0.38, 0.85));
+            }
             // Fine mineral concrete grain for street-well landings & stair treads (rectilinear joints drawn in draw.wgsl tag -11).
             return Some(cu("white_stucco", None, MODE_DETAIL, DRIVE_NONE, 0.78, 0.0, 0.22, 0.52));
         }
         if key.contains(":well-wall") {
+            if crate::look::shader_features().station_patina {
+                return Some(cu("wood_textured_concrete", None, MODE_DETAIL, DRIVE_NONE, 1.25, 0.0, 0.52, 0.96));
+            }
             // Board-formed architectural concrete texture for street-well walls & curved underground portal throats.
             return Some(cu("wood_textured_concrete", None, MODE_DETAIL, DRIVE_NONE, 1.15, 0.0, 0.40, 0.85));
         }
@@ -579,6 +587,9 @@ pub fn structure_optic_tag(name: &str) -> f32 {
         }
         if name.contains(":well-floor") {
             return -11.0;
+        }
+        if name.contains(":well-wall") && crate::look::shader_features().station_patina {
+            return -12.0;
         }
     }
     if !crate::look::dolores_optics_enabled() {

@@ -3013,7 +3013,7 @@ pub fn person_held_phone_instance(
 
     let s = person.scale;
     let (wrist, fingers, palm_normal, lateral) = match clip_family {
-        Family::PhoneBrowse | Family::SitBenchPhone => crate::rig::right_hand(lib, person)?,
+        Family::PhoneBrowse | Family::SitBenchPhone | Family::FaregateTap => crate::rig::right_hand(lib, person)?,
         _ => match (crate::rig::left_hand(lib, person), crate::rig::right_hand(lib, person)) {
             (Some(l), Some(r)) if l.0.y > r.0.y + 0.10 * s => l,
             (_, Some(r)) => r,

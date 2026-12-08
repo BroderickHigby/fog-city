@@ -769,3 +769,321 @@ fn pillar_5_camera_post_taau_dof_motion_blur_compile_and_render_on_gpu() {
         assert!(rgba_ntp.chunks(4).any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0), "high --no-taa-polish frame must be non-black");
     }
 }
+
+/// Real Metal GPU compile regression test for Phase 3 (`uv0_maps` + `station` +
+/// `interior_volumes` + realistic 30-material `st_tex` + multi-kind `st_sign` + 12-belt
+/// `escalators` + `lift_car` + `landmark_access` + class-specialized `world_decals` ON
+/// and OFF): builds every split city class pipeline (`draw-opaque-general`,
+/// `draw-opaque-street`, `draw-opaque-landmark`, and `draw-opaque-special`) on the live
+/// GPU adapter so Apple AGX Metal compiler IR bloat (`XPC_ERROR_CONNECTION_INTERRUPTED`)
+/// can never recur.
+#[test]
+fn phase3_station_uv0_maps_and_world_decals_compile_cleanly_on_gpu() {
+    let ctx = ctx();
+    let prev_wd = eo_render::cc0_decals::world_decals_enabled();
+
+    struct Cleanup(bool);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            eo_render::cc0_decals::set_world_decals_enabled(self.0);
+            eo_render::station::clear_textures();
+            eo_render::station::clear_signs();
+            eo_render::escalators::set_belts(vec![]);
+        }
+    }
+    let _cleanup = Cleanup(prev_wd);
+
+    // Populate a realistic 30-material Embarcadero Station texture table, 4 sign kinds
+    // (portrait + landscape), and 12 escalator belts matching real `--subway --subway-art`.
+    let textures: Vec<eo_render::station::StationTexture> = (0u32..30)
+        .map(|i| eo_render::station::StationTexture {
+            material: 10 + i,
+            layer: i % 8,
+            repeat_m: 0.8 + (i % 5) as f32 * 0.25,
+            albedo: [0.35 + (i % 4) as f32 * 0.08, 0.36, 0.38],
+            flatten: 0.35,
+            saturation: 1.0,
+            tile_tone: if i % 2 == 0 { [0.6, 0.6, 0.92] } else { [0.0, 0.0, 1.0] },
+            tile_shift: if i % 3 == 0 { [0.6, 0.6] } else { [0.0, 0.0] },
+            joints: if i % 2 == 0 { [0.6, 0.6, 0.008] } else { [0.0, 0.0, 0.0] },
+            joint_colour: [0.28, 0.28, 0.27],
+            rough_base: 0.14 + (i % 5) as f32 * 0.1,
+            rough_gain: 1.2,
+            normal: 0.9,
+        })
+        .collect();
+    eo_render::station::set_textures([0.7071, -0.7071], textures);
+    let signs = [
+        (40u32, eo_render::station::SignKind::Poster, 2u32, 4u32),
+        (41u32, eo_render::station::SignKind::Wayfinding, 4u32, 2u32),
+        (42u32, eo_render::station::SignKind::Led, 4u32, 2u32),
+        (43u32, eo_render::station::SignKind::Plaque, 2u32, 4u32),
+    ]
+    .into_iter()
+    .map(|(material, kind, width, height)| eo_render::station::StationSignSlice {
+        material,
+        kind,
+        emissive: kind.default_emissive(),
+        width,
+        height,
+        rgba: vec![200u8; (width * height * 4) as usize],
+    })
+    .collect();
+    eo_render::station::set_signs(signs);
+    let belts: Vec<eo_landmarks::access::Conveyor> = (0..12)
+        .map(|i| eo_landmarks::access::Conveyor {
+            p: [1950.0 + i as f64 * 3.0, -1620.0],
+            u: [0.7071, -0.7071],
+            x: 0.0,
+            half: 0.6,
+            s0: 1.6,
+            s1: 12.0,
+            s_top: 2.8,
+            s_foot: 10.8,
+            top_y: -3.96,
+            floor_y: -9.24,
+            tan: 0.57735,
+            pitch: 0.4,
+            speed: if i % 2 == 0 { -0.5 } else { 0.5 },
+        })
+        .collect();
+    eo_render::escalators::set_belts(belts);
+
+    for world_decals in [true, false] {
+        eo_render::cc0_decals::set_world_decals_enabled(world_decals);
+        // 1. Full `--subway --subway-art --no-structures --no-tunnels` stack: `station: true`
+        //    activates `CITY_SPECIAL` (`draw-opaque-special`) so Embarcadero Station stays out
+        //    of `CITY_GENERAL` (`draw-opaque-general`, which runs `uv0_maps` + `cc0_plaza_decals`).
+        let subway_f = ShaderFeatures {
+            station: true,
+            uv0_maps: true,
+            interior_volumes: true,
+            escalators: true,
+            lift_car: true,
+            landmark_access: true,
+            house: false,
+            structures: false,
+            tunnels: false,
+            seabed: false,
+            ..ShaderFeatures::ALL
+        };
+        // Verify strict compile-time stripping across every city class before GPU compile.
+        look::with_shader_features(subway_f, || {
+            let general = look::city_shader_source_class(look::CITY_GENERAL);
+            let street = look::city_shader_source_class(look::CITY_STREET);
+            let landmark = look::city_shader_source_class(look::CITY_LANDMARK);
+            let special = look::city_shader_source_class(look::CITY_SPECIAL);
+            assert_eq!(general.contains("fn cc0_plaza_decals("), world_decals, "CITY_GENERAL plaza decals toggle (wd={world_decals})");
+            assert!(!general.contains("fn cc0_station_decals(") && !general.contains("fn cc0_landmark_decals("), "CITY_GENERAL must never compile station or bridge landmark decals");
+            assert!(!street.contains("cc0_station_decals") && !street.contains("cc0_landmark_decals") && !street.contains("cc0_plaza_decals"), "CITY_STREET must strip all world decals");
+            assert_eq!(special.contains("fn cc0_station_decals("), world_decals, "CITY_SPECIAL station decals toggle (wd={world_decals})");
+            assert!(!special.contains("fn cc0_landmark_decals(") && !special.contains("fn cc0_plaza_decals("), "CITY_SPECIAL must only compile station decals");
+            assert_eq!(landmark.contains("fn cc0_landmark_decals("), world_decals, "CITY_LANDMARK landmark decals toggle (wd={world_decals})");
+            assert!(!landmark.contains("fn cc0_station_decals(") && !landmark.contains("fn cc0_plaza_decals("), "CITY_LANDMARK must only compile landmark decals");
+        });
+
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let r_sub = scene(&ctx, subway_f, LightingOptions::default());
+        let hdr_sub = render(&ctx, &r_sub, subway_f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("GPU validation error (subway + 30 station mats + uv0_maps, world_decals={world_decals}): {e}");
+        }
+        assert!(!hdr_sub.is_empty());
+
+        // 2. Full 4-class stack with `house + structures + tunnels + seabed + station + uv0_maps`.
+        let four_class_f = ShaderFeatures {
+            station: true,
+            uv0_maps: true,
+            interior_volumes: true,
+            escalators: true,
+            lift_car: true,
+            landmark_access: true,
+            house: true,
+            structures: true,
+            tunnels: true,
+            seabed: true,
+            ..ShaderFeatures::ALL
+        };
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let r_4 = scene(&ctx, four_class_f, LightingOptions::default());
+        let hdr_4 = render(&ctx, &r_4, four_class_f);
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            panic!("GPU validation error (full 4-class + station + uv0_maps, world_decals={world_decals}): {e}");
+        }
+        assert!(!hdr_4.is_empty());
+    }
+}
+
+/// Phase 3 underground glass & brushed stainless reflection boundary verification:
+/// 1. Naga validation + contract assertions across outdoor-default, station+interior_volumes,
+///    supermarket+interior_pbr, and `--no-glass-rt` kill-switch permutations.
+/// 2. Live Metal GPU pipeline compile & 2-frame render with `station + interior_volumes +
+///    glass_rt + rt_reflect + rt_refine + uv0_maps + supermarket + interior_pbr` active
+///    (verifying Metal's 29-buffer fragment limit on `draw-blend-rt` and zero validation errors).
+#[test]
+fn underground_glass_and_brushed_metal_rt_gates_validate_and_render_on_gpu() {
+    use eo_render::interior_volumes::{IV_DEPTH_HAZE, IV_MICRO_AO, IV_PARALLAX_PROBE, IV_SEAL_SKY, IV_SEAL_SUN, IV_TUBE_SPEC, InteriorVolume};
+    use wgpu::naga;
+
+    fn validate_wgsl(label: &str, src: &str) {
+        let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    let outdoor_rt = ShaderFeatures {
+        glass_rt: true,
+        rt_reflect: true,
+        rt_refine: true,
+        unified_reflect: true,
+        aaa_buildings: look::AAA_ALL,
+        ..ShaderFeatures::ALL
+    };
+    let station_iv_rt = ShaderFeatures {
+        station: true,
+        interior_volumes: true,
+        uv0_maps: true,
+        glass_rt: true,
+        rt_reflect: true,
+        rt_refine: true,
+        unified_reflect: true,
+        light_balance: true,
+        aaa_buildings: look::AAA_ALL,
+        ..ShaderFeatures::ALL
+    };
+    let market_iv_rt = ShaderFeatures {
+        supermarket: true,
+        interior_pbr: true,
+        interior_volumes: true,
+        uv0_maps: true,
+        glass_rt: true,
+        rt_reflect: true,
+        rt_refine: true,
+        unified_reflect: true,
+        ..ShaderFeatures::ALL
+    };
+    let station_no_glass_rt = ShaderFeatures {
+        station: true,
+        interior_volumes: true,
+        uv0_maps: true,
+        glass_rt: false,
+        rt_reflect: false,
+        ..ShaderFeatures::ALL
+    };
+
+    // 1. Outdoor default (`interior_volumes == false, station == false, supermarket == false`):
+    //    zero interior-volume code compiled into city/blend-rt/rt_reflect/rt_composite.
+    look::with_shader_features(outdoor_rt, || {
+        let blend_rt = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        let refl = eo_render::rt_reflect::shader_source();
+        let comp = eo_render::rt_composite::shader_source();
+        validate_wgsl("outdoor blend-rt", &blend_rt);
+        validate_wgsl("outdoor rt-reflect", &refl);
+        validate_wgsl("outdoor rt-composite", &comp);
+        assert!(!blend_rt.contains("if (iv.seal_sky"), "outdoor blend-rt must compile out iv.seal_sky branches");
+        assert!(!blend_rt.contains("fn iv_eval("), "outdoor blend-rt must compile out iv_eval");
+        assert!(!refl.contains("iv_tr"), "outdoor rt-reflect must compile out iv_tr");
+        assert!(!comp.contains("in_box > 0.5 && n_up.y < 0.70"), "outdoor rt-composite must compile out interior vertical skip");
+    });
+
+    // 2. Station + InteriorVolumes + glass_rt + rt_reflect + light_balance:
+    //    verify single-rule boundary across look_light.wgsl, BLEND_GLASS_RT_HOOK, rt_reflect.wgsl, and rt_composite.wgsl.
+    look::with_shader_features(station_iv_rt, || {
+        let blend_rt = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        let general = look::city_shader_source_class(look::CITY_GENERAL);
+        let special = look::city_shader_source_class(look::CITY_SPECIAL);
+        let props = look::props_city_source(look::city_shader_source_variant_probes(
+            eo_render::ambient::ShaderLevels::Plane,
+            look::ShadowLevels::Near,
+            false,
+        ));
+        let refl = eo_render::rt_reflect::shader_source();
+        let comp = eo_render::rt_composite::shader_source();
+        for (label, src) in [
+            ("station blend-rt", &blend_rt),
+            ("station general", &general),
+            ("station special", &special),
+            ("station props", &props),
+            ("station rt-reflect", &refl),
+            ("station rt-composite", &comp),
+        ] {
+            validate_wgsl(label, src);
+            assert!(!src.contains("// sf:"), "{label}: leftover sf directive");
+        }
+        assert!(blend_rt.contains("if (iv.seal_sky > 0.05) {\n        lk_blend_rt_skip = true;"), "blend-rt must gate sealed interiors into lk_blend_rt_skip");
+        assert_eq!(blend_rt.matches("&& !lk_blend_rt_skip &&").count(), 2, "both lk_rt_blend_cov and BLEND_GLASS_RT_HOOK must share !lk_blend_rt_skip");
+        assert!(blend_rt.contains("if (iv_clear_glass) {"), "blend-rt must unify station F_THIN_GLASS and hero GLB clear/smoked glass");
+        assert!(blend_rt.contains("let loc_iv_cap = 0.65"), "blend-rt must soft-shoulder nearby tube specular glints on stacked glass");
+        assert!(general.contains("if (lk_iv_skip_rt && !lk_rt_is_glass) {"), "CITY_GENERAL must gate vertical brushed indoor metals past max_rough");
+        assert!(special.contains("if (lk_iv_skip_rt && !lk_rt_is_glass) {"), "CITY_SPECIAL must gate vertical brushed indoor metals past max_rough");
+        assert!(refl.contains("if (iv_tr.seal_sky > 0.5 && n.y < 0.70 && rough >= 0.10) {"), "rt_reflect must skip vertical rough/brushed indoor surfaces");
+        assert!(refl.contains("in_int_floor = in_int_floor || (iv_tr.seal_sky > 0.5 && n.y > 0.85);"), "rt_reflect must keep honed interior marble floors");
+        assert!(comp.contains("if (!is_glass && in_box > 0.5 && n_up.y < 0.70) {"), "rt_composite must prevent floor-to-door seam bleed on vertical indoor surfaces");
+        assert!(!props.contains("if (iv.seal_sky") && !props.contains("fn iv_eval("), "props must strip all InteriorVolume code");
+    });
+
+    // 3. Supermarket + interior_pbr + interior_volumes + glass_rt:
+    //    preserve supermarket bottle Beer-Lambert shading (`iv_in_sm`) while skipping interior bottle BVH traces (`sm_enc > 0.5`).
+    look::with_shader_features(market_iv_rt, || {
+        let blend_rt = look::city_shader_source_blend_rt(&eo_render::rt_scene::city_blend_trace_wgsl(2));
+        let refl = eo_render::rt_reflect::shader_source();
+        let comp = eo_render::rt_composite::shader_source();
+        validate_wgsl("market blend-rt", &blend_rt);
+        validate_wgsl("market rt-reflect", &refl);
+        validate_wgsl("market rt-composite", &comp);
+        assert!(blend_rt.contains("iv_in_sm = LK_INTERIOR_PBR && sm_enc > 0.05;"), "supermarket bottles must stay on INTERIOR_PBR optics");
+        assert!(blend_rt.contains("if (LK_INTERIOR_PBR && sm_enc > 0.5) {\n        lk_blend_rt_skip = true;"), "supermarket interior glass must skip outdoor BVH traces while outer storefront stays traced");
+    });
+
+    // 4. `--no-glass-rt` kill-switch with station + interior_volumes: validates cleanly without RT.
+    look::with_shader_features(station_no_glass_rt, || {
+        let blend = look::city_shader_source_blend();
+        let special = look::city_shader_source_class(look::CITY_SPECIAL);
+        validate_wgsl("station no-glass-rt blend", &blend);
+        validate_wgsl("station no-glass-rt special", &special);
+        assert!(blend.contains("const SF_GLASS_RT: bool = false;"));
+    });
+
+    // 5. Real Metal GPU compile & 2-frame render with station + supermarket + interior_volumes + glass_rt + rt_reflect + uv0_maps.
+    eo_render::rt_scene::set_wanted(true);
+    let ctx = ctx();
+    let gpu_opts = LookOptions {
+        ao: false,
+        interior_pbr: true,
+        interior_volumes: true,
+        glass_rt: true,
+        unified_reflect: true,
+        window_sunlight: true,
+        rt_refine: true,
+        aaa_buildings: look::AAA_ALL,
+        lighting: LightingOptions { rt_reflect: true, ..LightingOptions::OFF },
+        ..LookOptions::default()
+    };
+    let mut gpu_f = ShaderFeatures::of(&gpu_opts, false, false, false);
+    gpu_f.station = true;
+    gpu_f.supermarket = true;
+    gpu_f.uv0_maps = true;
+    gpu_f.interior_volumes = true;
+    let iv = InteriorVolume::from_basis(
+        [-20.0, -20.0],
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [40.0, 40.0],
+        -5.0,
+        12.0,
+        IV_SEAL_SUN | IV_SEAL_SKY | IV_DEPTH_HAZE | IV_MICRO_AO | IV_PARALLAX_PROBE | IV_TUBE_SPEC,
+    )
+    .unwrap()
+    .with_ambient_floor([0.65, 0.68, 0.72], 0.06);
+
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut r = scene(&ctx, gpu_f, gpu_opts.lighting);
+    r.look.set_options(&ctx.device, gpu_opts);
+    r.look.set_interior_volumes(&ctx.queue, &[iv]);
+    let raw = render(&ctx, &r, gpu_f);
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("Metal GPU validation error (station+supermarket+iv+glass_rt+rt_reflect): {e}");
+    }
+    assert!(raw.chunks(8).any(|p| p.iter().any(|&x| x != 0)), "underground glass-rt frame must draw cleanly on GPU");
+}

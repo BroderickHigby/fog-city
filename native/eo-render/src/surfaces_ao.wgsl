@@ -148,9 +148,11 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     interior_macro = interior_macro || (vd < 10.0 && ao_sm_inside(P + look.cam_pos.xyz));
 // sf:end
 // sf:INTERIOR_VOLUMES_ALL+
-    let iv_here = iv_eval(P + look.cam_pos.xyz);
+    let iv_world_p = P + look.cam_pos.xyz;
+    let iv_here = iv_eval(iv_world_p);
     let iv_in = iv_here.weight > 0.05;
-    interior_macro = interior_macro || (vd < 10.0 && iv_in && (iv_here.flags & IV_MICRO_AO) != 0u);
+    let iv_micro_reach_m = select(10.0, 14.0, SF_STATION_PATINA && iv_world_p.y < 1.8);
+    interior_macro = interior_macro || (vd < iv_micro_reach_m && iv_in && (iv_here.flags & IV_MICRO_AO) != 0u);
     if (iv_here.seal_sun > 0.0) {
         sun_b = sun_b * (1.0 - iv_here.seal_sun);
     }
@@ -310,8 +312,14 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         vis = clamp(vis / norm, 0.0, 1.0);
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
         if (interior_macro && macro_reach >= 2.0) {
-            let mv = clamp(macro_vis / norm, 0.0, 1.0);
-            let mw = 1.0 - smoothstep(4.0, 10.0, vd);
+            var mv = clamp(macro_vis / norm, 0.0, 1.0);
+            var mw = 1.0 - smoothstep(4.0, 10.0, vd);
+            if (SF_STATION_PATINA && (P.y + look.cam_pos.y) < 1.8) {
+                // Darken close-range crevices in damp ground depressions, stair riser-tread corners,
+                // wall-floor coves, and under-escalator pockets out to 14 m.
+                mv = pow(mv, 1.38);
+                mw = 1.0 - smoothstep(5.5, 14.0, vd);
+            }
             vis = min(vis, mix(1.0, mv, mw));
         }
 // sf:end

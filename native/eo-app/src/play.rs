@@ -1408,6 +1408,9 @@ fn play_look_defaults_with(
     } else {
         a.look.sky.cam_bits = 0;
     }
+    // 10a. Authentic 35mm film shadow tone, optical halation, subtle vignetting & film grain
+    // (`--cinematic-shaders` / `--no-cinematic-shaders`; on in `--play` / `--play-look`, off on default `medium`).
+    a.look.cinematic_shaders = a.look.look.is_cinematic() && query("--cinematic-shaders", "--no-cinematic-shaders", None);
     // 10b. Pillar 5 camera & post-processing polish (on in --play / --play-look; every switch individually toggleable)
     a.look.sky.taa_polish = query("--taa-polish", "--no-taa-polish", None);
     a.look.sky.rcas = query("--rcas", "--no-rcas", None);
@@ -1586,9 +1589,54 @@ pub(crate) fn embarcadero_spawn(elevation: &eo_data::ElevationGrid) -> Result<(D
     Ok((DVec3::new(x, well.top_y, z), yaw))
 }
 
+/// Friendly concise floor label for station elevator HUD prompts.
+fn elevator_floor_label(name: &str) -> String {
+    match name {
+        "concourse" => "Concourse".into(),
+        "light rail platform" => "Muni".into(),
+        "regional rail platform" => "BART".into(),
+        "Market Street" => "Market Street".into(),
+        other => {
+            let mut chars = other.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        }
+    }
+}
+
+/// Format an interactive station elevator HUD state (`eo_player::lift::LiftHud`) into `(key_badge, label)`.
+pub(crate) fn format_lift_hud_prompt(hud: &eo_player::lift::LiftHud) -> (String, String) {
+    use eo_player::lift::LiftHud;
+    match hud {
+        LiftHud::Call { .. } => ("E".into(), "Call Elevator".into()),
+        LiftHud::Arriving { .. } => ("...".into(), "Elevator Arriving".into()),
+        LiftHud::Board { .. } => ("WASD".into(), "Walk In to Board".into()),
+        LiftHud::SelectFloor { current_stop, stops, .. } => {
+            if stops.len() == 2 {
+                let other = 1 - (*current_stop).min(1);
+                ("E".into(), format!("Ride to {}", elevator_floor_label(&stops[other])))
+            } else {
+                let list = stops
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| format!("{} {}", i + 1, elevator_floor_label(s)))
+                    .collect::<Vec<_>>()
+                    .join("  ");
+                let key = if stops.len() <= 1 { "E".into() } else { format!("1-{}", stops.len()) };
+                (key, format!("{list}  (E: ride)"))
+            }
+        }
+        LiftHud::DoorsClosing { target_name, .. } => ("...".into(), format!("Doors Closing — {}", elevator_floor_label(target_name))),
+        LiftHud::Riding { target_name, .. } => ("...".into(), format!("Riding to {}", elevator_floor_label(target_name))),
+    }
+}
+
 /// Contextual on-screen HUD prompt priority during on-foot `--play`:
-/// 1. Active elevator prompt (`E: Take Elevator — ...`) or in-car floor choice.
-/// 2. Active Embarcadero SubwayLife prompt (Faregate tap / Ticket Required / TVM / Agent Booth / OK toast).
+/// 1. Interactive station elevator prompt (call / walk in / floor select / riding).
+/// 2. Legacy tower elevator prompt (`E: Take Elevator — ...`) or in-car floor choice.
+/// 3. Active Embarcadero SubwayLife prompt (Faregate tap / Ticket Required / TVM / Agent Booth / OK toast).
 pub(crate) fn compute_hud_prompt(
     player: &Player,
     cw: &CollisionWorld,
@@ -1598,6 +1646,9 @@ pub(crate) fn compute_hud_prompt(
 ) -> Option<(String, String)> {
     if photo_on || fly_on || player.mode != Mode::OnFoot {
         return None;
+    }
+    if let Some(hud) = player.lift_hud(cw) {
+        return Some(format_lift_hud_prompt(&hud));
     }
     if let Some(p) = player.lift_prompt(cw) {
         return Some(("E".into(), format!("Take Elevator — {}", crate::fade::prompt_text(&p))));
@@ -2671,6 +2722,7 @@ mod window {
         map: ActionMap,
         raw: RawInput,
         interact_requested: bool,
+        lift_floor_requested: u8,
         vehicle_toggle_requested: bool,
         looking: bool,
         last: Instant,
@@ -2815,6 +2867,7 @@ mod window {
             map: ActionMap::default(),
             raw: RawInput::default(),
             interact_requested: false,
+            lift_floor_requested: 0,
             vehicle_toggle_requested: false,
             looking: false,
             last: Instant::now(),
@@ -2944,6 +2997,7 @@ mod window {
             self.raw.direction_pressed = false;
             self.raw.held.clear();
             self.interact_requested = false;
+            self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
             self.player.clear_vehicle_toggle();
             self.ui_input = eo_ui::Input::default();
@@ -2962,6 +3016,7 @@ mod window {
             self.raw.direction_pressed = false;
             self.raw.held.clear();
             self.interact_requested = false;
+            self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
             self.player.clear_vehicle_toggle();
             self.ui_input = eo_ui::Input::default();
@@ -3013,6 +3068,7 @@ mod window {
                 && !photo_on
                 && !fly_on
                 && (self.subway_life.is_some()
+                    || self.player.lift_hud(&self.cw).is_some()
                     || self.player.lift_prompt(&self.cw).is_some()
                     || self.player.lift_choice(&self.cw).is_some());
             if (eo_render::devlog::enabled() || want_hud) && self.gfx.as_ref().is_some_and(|g| g.ui.is_none()) {
@@ -3039,6 +3095,12 @@ mod window {
                 } else {
                     std::mem::take(&mut self.interact_requested)
                         || frame.tapped(eo_player::input::Action::Interact)
+                };
+                let lift_floor = if self.clipper_kiosk_open || fly_on {
+                    self.lift_floor_requested = 0;
+                    0
+                } else {
+                    std::mem::take(&mut self.lift_floor_requested)
                 };
                 if let Some(door) = &mut self.door {
                     let feet = self.player.position(&self.cw);
@@ -3081,7 +3143,9 @@ mod window {
                 }
                 if let Some(subway) = &mut self.subway_life {
                     let feet = self.player.position(&self.cw);
-                    let lift_active = self.player.lift_prompt(&self.cw).is_some() || self.player.lift_choice(&self.cw).is_some();
+                    let lift_active = self.player.lift_hud(&self.cw).is_some()
+                        || self.player.lift_prompt(&self.cw).is_some()
+                        || self.player.lift_choice(&self.cw).is_some();
                     let can_interact = self.player.mode == Mode::OnFoot
                         && !self.car_access.is_active()
                         && !fly_on
@@ -3111,6 +3175,7 @@ mod window {
                         && self.player.mode == Mode::OnFoot
                         && !self.car_access.is_active()
                         && self.player.lift.is_none()
+                        && !self.player.in_lift_cab(&self.cw)
                         && !self.player.is_swimming(&self.cw);
                     bench_step = subway.step_bench_sit(
                         dt,
@@ -3146,7 +3211,7 @@ mod window {
                 }
                 // the interact tap (a quick one between redraws too) also rides a landmark lift from its stop
                 // (photo mode takes no input: no ride starts in it, and one under way waits).
-                let mut input = StepInput { interact, ..StepInput::from_frame(&frame) };
+                let mut input = StepInput { interact, lift_floor, ..StepInput::from_frame(&frame) };
                 // (`--enterable-houses`) the player stands while a front door swings in (the door clip plays)
                 if self.kit_doors.as_ref().is_some_and(|d| d.swinging()) {
                     (input.move_x, input.move_y, input.sprint, input.jump) = (0.0, 0.0, false, false);
@@ -3293,7 +3358,7 @@ mod window {
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
             let mut fg = g.perf.frame_begin(&g.ctx.device);
-            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot && self.player.lift.is_none() {
+            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot && self.player.lift.is_none() && !self.player.in_lift_cab(&self.cw) {
                 if bench_step.camera_drop_m > 1e-4 {
                     // Smooth 3rd-person seated framing (subtle torso-level drop) and 1st-person eye-level drop.
                     if view.body_visible {
@@ -3314,6 +3379,7 @@ mod window {
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
             if self.player.aboard_boat(&self.cw).is_some()
                 || self.player.lift.is_some()
+                || self.player.in_lift_cab(&self.cw)
                 || self.cw.is_underground(pos.x, pos.z, pos.y)
                 || self.world.supermarket.as_ref().is_some_and(|sm| sm.contains_feet(pos))
             {
@@ -3461,11 +3527,13 @@ mod window {
                 }
                 g.renderer.set_liquid_impulses(&imps);
             }
-            // a lift's car on a ride, or closing after it (lifts.rs)
+            // a lift's car on a ride, or live interactive station shafts (lifts.rs)
             if let Some(cars) = &self.world.lift_cars
                 && let Ok(mut cars) = cars.lock()
             {
-                for (at, v) in cars.update(self.player.lift_car(&self.cw), dt) {
+                let ride = self.player.lift_ride_car(&self.cw);
+                let shafts = self.player.lift_shaft_cars(&self.cw);
+                for (at, v) in cars.update_all(ride, &shafts, dt) {
                     g.renderer.write_vertices(&g.ctx.queue, at, &v);
                 }
             }
@@ -3844,6 +3912,7 @@ mod window {
                 self.raw.direction_pressed = false;
                 self.raw.held.clear();
                 self.interact_requested = false;
+                self.lift_floor_requested = 0;
                 self.vehicle_toggle_requested = false;
             }
         }
@@ -3867,6 +3936,7 @@ mod window {
             self.raw.mouse_dx = 0.0;
             self.raw.mouse_dy = 0.0;
             self.interact_requested = false;
+            self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
         }
 
@@ -3992,6 +4062,7 @@ mod window {
                     self.raw.direction_pressed = false;
                     self.raw.held = HashSet::new();
                     self.interact_requested = false;
+                    self.lift_floor_requested = 0;
                     self.vehicle_toggle_requested = false;
                     self.player.clear_vehicle_toggle();
                     self.set_looking(false);
@@ -4148,6 +4219,25 @@ mod window {
                                 }
                                 if code == KeyCode::KeyV && !event.repeat && !photo_on {
                                     self.spawn_car_ahead();
+                                }
+                                // Interactive elevator cab direct floor buttons (`1`, `2`, `3`) take priority
+                                // over emotes while standing inside a station elevator cab.
+                                if !photo_on
+                                    && !event.repeat
+                                    && self.player.mode == Mode::OnFoot
+                                    && !self.car_access.is_active()
+                                    && self.player.in_lift_cab(&self.cw)
+                                {
+                                    let floor = match code {
+                                        KeyCode::Digit1 | KeyCode::Numpad1 => Some(1),
+                                        KeyCode::Digit2 | KeyCode::Numpad2 => Some(2),
+                                        KeyCode::Digit3 | KeyCode::Numpad3 => Some(3),
+                                        _ => None,
+                                    };
+                                    if let Some(f) = floor {
+                                        self.lift_floor_requested = f;
+                                        return;
+                                    }
                                 }
                                 // Lounging & emotes on foot: L cycles relaxed ground lounging poses
                                 // (lie back -> side elbow -> stomach -> lean-back sit -> stand up);
@@ -6441,32 +6531,79 @@ mod play_defaults_tests {
         let y_after = rider.character.feet().y;
         assert!(y_after - y_before > 0.7, "Embarcadero escalator must carry a standing player upward (before={y_before:.2}, after={y_after:.2})");
 
-        // 4. Standing at an Embarcadero elevator stop prompts and rides the elevator cleanly in bounded 3rd-person.
+        // 4. Embarcadero station elevators (3-stop Atrium + 2-stop Street) use true interactive
+        //    free-walk controls: calling from outside brings the cab & opens doors WITHOUT pushing
+        //    the player, walking in with WASD enters the cab with bounded 3rd-person camera,
+        //    choosing a floor (`1..=3` or `E`) rides smoothly while keeping free WASD, and arrival
+        //    opens doors WITHOUT forced ejection.
         let roster = crate::subway_life::build_roster_from_station(&built, dims);
         let subway_life = crate::subway_life::SubwayLife::from_parts(roster, Vec::new(), &mut cw);
-        let lift = cw.buildings.decks.lifts.first().expect("Embarcadero lift").clone();
-        cw.load_blocking(lift.bottom, pworld::LOAD_RADIUS_M);
-        let mut lifter = Player::new(lift.bottom + DVec3::Y * 0.05, lift.bottom_yaw);
+        let shafts = cw.buildings.decks.shafts().to_vec();
+        assert!(shafts.len() >= 2, "Embarcadero must expose both Atrium (3-stop) and Street (2-stop) shafts");
+
+        // 4a. 3-stop Atrium elevator: call from Concourse (stop 0) while cab starts at Muni (stop 1),
+        //     board freely with WASD, ride to BART (floor 3), return to Concourse (floor 1), walk out.
+        let atrium = &shafts[0];
+        assert_eq!(atrium.stops.len(), 3, "Atrium shaft must serve Concourse, Muni, BART");
+        let conc_stop = &atrium.stops[0];
+        let bart_stop = &atrium.stops[2];
+        cw.load_blocking(conc_stop.feet, pworld::LOAD_RADIUS_M);
+        let inward_yaw = conc_stop.yaw + std::f64::consts::PI;
+        let mut lifter = Player::new(conc_stop.feet + DVec3::Y * 0.05, inward_yaw);
         for _ in 0..20 {
             lifter.fixed_step(&mut cw, &StepInput::default());
         }
-        assert!(lifter.lift_prompt(&cw).is_some(), "standing at Embarcadero lift stop must offer lift_prompt");
+        assert!(
+            matches!(lifter.lift_hud(&cw), Some(eo_player::lift::LiftHud::Call { shaft: 0, stop: 0 })),
+            "standing at Embarcadero Concourse lift stop must offer Call Elevator prompt, got {:?}",
+            lifter.lift_hud(&cw)
+        );
+        let before_call = lifter.character.feet();
         lifter.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
-        assert!(lifter.lift.is_some(), "pressing E at Embarcadero lift stop must start a lift ride");
-        assert!(lifter.lift_car(&cw).is_some(), "active lift ride must publish lift_car pose");
+        assert!(lifter.lift.is_none(), "Embarcadero station lift must never force legacy LiftRide");
+        // Wait for cab to travel up from Muni, settle, and open doors at Concourse with zero push-forward!
+        for _ in 0..700 {
+            lifter.fixed_step(&mut cw, &StepInput::default());
+            assert!(
+                (lifter.character.feet() - before_call).length() < 0.03,
+                "calling Embarcadero elevator must not push player forward"
+            );
+            if lifter.lift_shafts[0].stop == 0 && lifter.lift_shafts[0].phase == eo_player::lift::ShaftPhase::Open {
+                break;
+            }
+        }
+        assert_eq!(lifter.lift_shafts[0].stop, 0);
+        assert_eq!(lifter.lift_shafts[0].phase, eo_player::lift::ShaftPhase::Open);
+        assert!(!lifter.in_lift_cab(&cw));
+
+        // Walk voluntarily inside the cab with WASD!
+        lifter.yaw = inward_yaw;
+        for _ in 0..115 {
+            lifter.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(lifter.in_lift_cab(&cw), "walking through open Embarcadero doors must enter cab");
+        assert!(lifter.lift_car(&cw).is_some(), "occupied Embarcadero cab must publish lift_car pose");
+        assert!(matches!(lifter.lift_hud(&cw), Some(eo_player::lift::LiftHud::SelectFloor { current_stop: 0, .. })));
+
+        // Choose BART (floor 3) via direct digit key, pan camera 360° & walk during 10.54 m descent!
+        lifter.fixed_step(&mut cw, &StepInput { lift_floor: 3, ..Default::default() });
         let mut inside_cab_samples = 0usize;
-        let mut ride_facing: Option<f64> = None;
         let mut prev_rel_y: Option<f64> = None;
         for step_i in 0..2400 {
-            let ride_before = lifter.lift;
-            lifter.fixed_step(&mut cw, &StepInput::default());
+            let moving = lifter.lift_shafts[0].phase == eo_player::lift::ShaftPhase::Moving;
+            let step_input = if moving {
+                StepInput { move_x: if (step_i / 45) % 2 == 0 { 0.6 } else { -0.6 }, ..Default::default() }
+            } else {
+                StepInput::default()
+            };
+            lifter.fixed_step(&mut cw, &step_input);
             let feet = lifter.character.feet();
             let underground = cw.is_underground(feet.x, feet.z, feet.y);
             let ceil = subway_life.ceiling_y_at(feet);
             if let Some((_, car)) = lifter.lift_car(&cw) {
                 let enc = eo_player::camera::CameraEnclosure::lift_car(car);
                 let in_cab = enc.contains_feet(feet);
-                if in_cab {
+                if in_cab && moving {
                     lifter.yaw += 0.05;
                     lifter.pitch = 0.65 * (step_i as f64 * 0.03).sin();
                 } else {
@@ -6493,43 +6630,50 @@ mod play_defaults_tests {
                     if let Some(c) = ceil {
                         assert!(c > feet.y + 1.8, "lift core ceiling {c:.2} dipped too close to feet {:.2}", feet.y);
                     }
-                    // After boarding completes until exit starts, facing stays strictly locked even while orbiting camera yaw.
-                    if let Some(r) = ride_before {
-                        let ph = eo_player::lift::phases(&lift);
-                        if r.step >= ph.board && r.step < ph.open2 {
-                            let expected_facing = *ride_facing.get_or_insert(lifter.facing_yaw);
+                    if moving {
+                        let rel_y = view.eye.y - feet.y;
+                        if let Some(py) = prev_rel_y {
                             assert!(
-                                (lifter.facing_yaw - expected_facing).abs() < 1e-6,
-                                "Embarcadero lift travel facing drifted at step {}: got {:.4}, expected {:.4}",
-                                r.step,
-                                lifter.facing_yaw,
-                                expected_facing
+                                (rel_y - py).abs() < 0.12,
+                                "Embarcadero lift vertical eye jump at step {step_i}: rel_dy={:.4} m",
+                                rel_y - py
                             );
-                            let rel_y = view.eye.y - feet.y;
-                            if let Some(py) = prev_rel_y {
-                                assert!(
-                                    (rel_y - py).abs() < 0.12,
-                                    "Embarcadero lift vertical eye jump at step {}: rel_dy={:.4} m",
-                                    r.step,
-                                    rel_y - py
-                                );
-                            }
-                            prev_rel_y = Some(rel_y);
                         }
+                        prev_rel_y = Some(rel_y);
+                    } else {
+                        prev_rel_y = None;
                     }
                 }
-            } else {
-                prev_rel_y = None;
             }
-            if lifter.lift.is_none() {
+            if lifter.lift_shafts[0].stop == 2 && lifter.lift_shafts[0].phase == eo_player::lift::ShaftPhase::Open {
                 break;
             }
         }
         assert!(inside_cab_samples >= 60, "expected >= 60 inside-cab camera samples, got {inside_cab_samples}");
-        assert!(lifter.lift.is_none(), "Embarcadero lift ride should complete");
-        assert!((lifter.character.feet().y - lift.top.y).abs() < 0.35, "lift should deliver player to top stop y={:.2}, got {:.2}", lift.top.y, lifter.character.feet().y);
-        // After stepping out onto the upper landing, 3rd-person settles smoothly without snapping.
+        assert!(lifter.in_lift_cab(&cw), "arrival at BART must not force-eject player from cab");
+        assert!(
+            (lifter.character.feet().y - bart_stop.feet.y).abs() < 0.15,
+            "lift should deliver player to BART y={:.2}, got {:.2}",
+            bart_stop.feet.y,
+            lifter.character.feet().y
+        );
+
+        // Ride back up to Concourse (floor 1), walk freely out onto Concourse, confirm 3rd-person settles smoothly.
+        lifter.fixed_step(&mut cw, &StepInput { lift_floor: 1, ..Default::default() });
+        for _ in 0..1600 {
+            lifter.fixed_step(&mut cw, &StepInput::default());
+            if lifter.lift_shafts[0].stop == 0 && lifter.lift_shafts[0].phase == eo_player::lift::ShaftPhase::Open {
+                break;
+            }
+        }
+        assert_eq!(lifter.lift_shafts[0].stop, 0);
+        assert!(lifter.in_lift_cab(&cw), "return arrival at Concourse must not force-eject player");
+        lifter.yaw = conc_stop.yaw;
         lifter.pitch = 0.0;
+        for _ in 0..140 {
+            lifter.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(!lifter.in_lift_cab(&cw), "player should walk freely out of Embarcadero Atrium elevator");
         let mut exit_view = lifter.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, cw.is_underground(lifter.character.feet().x, lifter.character.feet().z, lifter.character.feet().y), subway_life.ceiling_y_at(lifter.character.feet()));
         for _ in 0..90 {
             let f = lifter.character.feet();
@@ -6537,14 +6681,55 @@ mod play_defaults_tests {
         }
         assert!(
             exit_view.body_visible,
-            "Embarcadero landing after lift exit should remain in third-person (feet={:?}, eye={:?}, dist={:.3}, yaw={:.2}, top_yaw={:.2}, underground={})",
+            "Embarcadero landing after lift exit should remain in third-person (feet={:?}, eye={:?}, dist={:.3}, yaw={:.2}, dest_yaw={:.2}, underground={})",
             lifter.character.feet(),
             exit_view.eye,
             (exit_view.eye - (lifter.character.feet() + DVec3::Y * eo_player::camera::on_foot::PIVOT_HEIGHT)).length(),
             lifter.yaw,
-            lift.top_yaw,
+            conc_stop.yaw,
             cw.is_underground(lifter.character.feet().x, lifter.character.feet().z, lifter.character.feet().y)
         );
+
+        // 4b. 2-stop Street<->Concourse glass elevator: open doors at Concourse, walk in, quick-ride E to Market St, walk out.
+        let street_shaft = &shafts[1];
+        assert_eq!(street_shaft.stops.len(), 2, "Street shaft must serve Market Street and Concourse");
+        let st_conc = &street_shaft.stops[1];
+        let st_mkt = &street_shaft.stops[0];
+        cw.load_blocking(st_conc.feet, pworld::LOAD_RADIUS_M);
+        let mut st_rider = Player::new(st_conc.feet + DVec3::Y * 0.05, st_conc.yaw + std::f64::consts::PI);
+        for _ in 0..20 {
+            st_rider.fixed_step(&mut cw, &StepInput::default());
+        }
+        st_rider.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        for _ in 0..140 {
+            st_rider.fixed_step(&mut cw, &StepInput::default());
+            if st_rider.lift_shafts[1].phase == eo_player::lift::ShaftPhase::Open {
+                break;
+            }
+        }
+        assert_eq!(st_rider.lift_shafts[1].phase, eo_player::lift::ShaftPhase::Open);
+        for _ in 0..115 {
+            st_rider.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(st_rider.in_lift_cab(&cw), "walking into Street elevator at Concourse must enter cab");
+        assert_eq!(
+            compute_hud_prompt(&st_rider, &cw, Some(&subway_life), false, false),
+            Some(("E".into(), "Ride to Market Street".into()))
+        );
+        st_rider.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        for _ in 0..900 {
+            st_rider.fixed_step(&mut cw, &StepInput::default());
+            if st_rider.lift_shafts[1].stop == 0 && st_rider.lift_shafts[1].phase == eo_player::lift::ShaftPhase::Open {
+                break;
+            }
+        }
+        assert!((st_rider.character.feet().y - st_mkt.feet.y).abs() < 0.15, "Street elevator should reach Market Street");
+        assert!(st_rider.in_lift_cab(&cw), "Street elevator must not force-eject on Market Street");
+        st_rider.yaw = st_mkt.yaw;
+        for _ in 0..140 {
+            st_rider.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(!st_rider.in_lift_cab(&cw), "player should walk freely out onto Market Street");
     }
 
     #[test]
@@ -6568,16 +6753,30 @@ mod play_defaults_tests {
         let y = roster.concourse.level_y;
         let mut subway_life = crate::subway_life::SubwayLife::from_parts(roster, Vec::new(), &mut cw);
 
-        // 1. Standing at an Embarcadero elevator stop populates `ui.hud.prompt` with Take Elevator.
-        let lift = cw.buildings.decks.lifts.first().expect("Embarcadero lift").clone();
-        let mut lifter = Player::new(lift.bottom + DVec3::Y * 0.05, lift.bottom_yaw);
+        // 1. Standing at an Embarcadero elevator stop populates `ui.hud.prompt` with Call Elevator.
+        let shaft = cw.buildings.decks.shafts().first().expect("Embarcadero shaft").clone();
+        let stop = &shaft.stops[shaft.initial_stop];
+        let mut lifter = Player::new(stop.feet + DVec3::Y * 0.05, stop.yaw);
         for _ in 0..10 {
             lifter.fixed_step(&mut cw, &StepInput::default());
         }
         let elev_prompt = compute_hud_prompt(&lifter, &cw, Some(&subway_life), false, false)
             .expect("elevator HUD prompt must populate at lift stop");
-        assert_eq!(elev_prompt.0, "E");
-        assert!(elev_prompt.1.starts_with("Take Elevator — "), "prompt={elev_prompt:?}");
+        assert_eq!(elev_prompt, ("E".into(), "Call Elevator".into()));
+
+        // Verify 3-stop Atrium & 2-stop Street floor-select HUD prompt formatting!
+        let three_stop_hud = format_lift_hud_prompt(&eo_player::lift::LiftHud::SelectFloor {
+            shaft: 0,
+            current_stop: 0,
+            stops: vec!["concourse".into(), "light rail platform".into(), "regional rail platform".into()],
+        });
+        assert_eq!(three_stop_hud, ("1-3".into(), "1 Concourse  2 Muni  3 BART  (E: ride)".into()));
+        let two_stop_hud = format_lift_hud_prompt(&eo_player::lift::LiftHud::SelectFloor {
+            shaft: 1,
+            current_stop: 1,
+            stops: vec!["Market Street".into(), "concourse".into()],
+        });
+        assert_eq!(two_stop_hud, ("E".into(), "Ride to Market Street".into()));
 
         // Photo and fly mode suppress HUD prompts cleanly.
         assert!(compute_hud_prompt(&lifter, &cw, Some(&subway_life), true, false).is_none());
@@ -6623,7 +6822,7 @@ mod play_defaults_tests {
             // Elevator prompt at lift stop still takes top priority over bench hint!
             let elev_over_bench = compute_hud_prompt(&lifter, &cw, Some(&subway_life), false, false)
                 .expect("elevator priority preserved");
-            assert!(elev_over_bench.1.starts_with("Take Elevator — "));
+            assert_eq!(elev_over_bench, ("E".into(), "Call Elevator".into()));
         }
     }
 }

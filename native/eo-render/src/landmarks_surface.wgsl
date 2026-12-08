@@ -312,9 +312,6 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
                 (*s).ao = (*s).ao * (1.0 - 0.16 * seam_crev);
             }
         }
-        if (bridge && CC0_WORLD_DECALS) {
-            cc0_world_decals(s, world, n, dpx, dpy);
-        }
         rm_emit = rm_emit + lm_floodlit(world, (*s).n, (*s).albedo);
         if (bridge) {
             rm_emit = rm_emit + lm_bridge_bounce(world, (*s).n, (*s).albedo, (*s).ao);
@@ -354,9 +351,6 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
             let hx = lm_concrete_height(uv + du) * fj + lm_board(world + dpx, n).y * fb;
             let hy = lm_concrete_height(uv + dv) * fj + lm_board(world + dpy, n).y * fb;
             (*s).n = lm_bump(n, dpx, dpy, h0, hx, hy);
-        }
-        if (bridge && CC0_WORLD_DECALS) {
-            cc0_world_decals(s, world, n, dpx, dpy);
         }
     }
 }

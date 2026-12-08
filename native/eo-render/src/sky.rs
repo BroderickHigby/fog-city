@@ -2080,6 +2080,11 @@ impl SkyGpu {
         self.state.lock().unwrap().station.is_some_and(|z| z.weight(eye) >= 1.0)
     }
 
+    /// Smooth `0..1` underground station adaptation weight (`StationZone::weight`, `0.0` outdoors).
+    pub fn station_weight(&self, eye: glam::Vec3) -> f64 {
+        self.state.lock().unwrap().station.map_or(0.0, |z| z.weight(eye))
+    }
+
     /// Classify this frame's camera against the registered underground station enclosure,
     /// returning `(previous, current)` so callers detect transitions out of deep enclosure.
     pub fn eval_underground(&self, eye: glam::Vec3, planes: &[[f32; 4]; 6]) -> (UndergroundFrame, UndergroundFrame) {
