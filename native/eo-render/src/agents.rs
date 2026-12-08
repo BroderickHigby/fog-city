@@ -251,7 +251,7 @@ pub fn car_rt_source(cars: &str) -> Option<String> {
     Some(format!(
         "enable wgpu_ray_query;\n{s}\nconst RT_PASS_GI: bool = false;\n{}\n{}",
         crate::rt_scene::blend_trace_wgsl(3),
-        crate::look::sf_select(include_str!("agents_rt.wgsl"))
+        crate::look::sf_select(crate::wgsl!("agents_rt.wgsl"))
     ))
 }
 
@@ -274,8 +274,8 @@ pub fn car_rt_maps_source(cars: &str) -> Option<String> {
         "enable wgpu_ray_query;\n{s}\nconst RT_PASS_GI: bool = false;\n{}\n{}\n{}\n{}",
         crate::rt_scene::blend_trace_wgsl(3),
         car_rt_maps::probe_constants_wgsl(),
-        crate::look::sf_select(include_str!("agents_rt_common.wgsl")),
-        crate::look::sf_select(include_str!("agents_rt_maps.wgsl"))
+        crate::look::sf_select(crate::wgsl!("agents_rt_common.wgsl")),
+        crate::look::sf_select(crate::wgsl!("agents_rt_maps.wgsl"))
     ))
 }
 
@@ -322,9 +322,9 @@ pub fn people_contact_wgsl() -> String {
     f.supermarket = false;
     f.interior_pbr = false;
     if people_capsules() {
-        crate::look::with_shader_features(f, || crate::look::sf_select(include_str!("people_capsules.wgsl")))
+        crate::look::with_shader_features(f, || crate::look::sf_select(crate::wgsl!("people_capsules.wgsl")))
     } else if people_contact() {
-        crate::look::with_shader_features(f, || crate::look::sf_select(include_str!("people_contact.wgsl"))).replacen(
+        crate::look::with_shader_features(f, || crate::look::sf_select(crate::wgsl!("people_contact.wgsl"))).replacen(
             "const PC_REACH_M: f32 = 45.0;",
             &format!("const PC_REACH_M: f32 = {:.1};", people_contact_reach_m()),
             1,
@@ -489,7 +489,7 @@ const LT_HEAD_LENS_SHARE: f32 = 0.06;\n{}{}",
         REAR_LAMP_FULL_DEG.to_radians().cos(),
         eo_agents::vehicles::REAR_LAMP_PACK,
         rear_lamp_shape_fn("lt"),
-        include_str!("agents_lamps.wgsl")
+        crate::wgsl!("agents_lamps.wgsl")
     )
 }
 
@@ -1661,12 +1661,12 @@ impl AgentsGpu {
 
         // Cull.
         // (`--npc-hero`) the heroes' claim on the camera view (`// sf:NPC_HERO+` blocks), compiled in only with it.
-        let cull_wgsl = crate::look::sf_select(include_str!("agents_cull.wgsl"));
-        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"), cull_wgsl);
+        let cull_wgsl = crate::look::sf_select(crate::wgsl!("agents_cull.wgsl"));
+        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", crate::wgsl!("agents_types.wgsl"), cull_wgsl);
         // the camera view after the pyramid (occlusion.wgsl's `hzb_occluded`).
         let hzb_src = format!(
             "{}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
-            include_str!("agents_types.wgsl"),
+            crate::wgsl!("agents_types.wgsl"),
             cull_wgsl,
             crate::occlusion::OCCLUSION_WGSL
         );
@@ -1790,11 +1790,11 @@ impl AgentsGpu {
             agents_city_source(),
             people_shading_wgsl(), // (`--people-shading`, `--people-bounce`) compiled out without them
             car_wgsl(), // (`--car-panels`, `--car-lamps`) the vehicles' generated constants
-            include_str!("agents_types.wgsl"),
-            include_str!("agents_common.wgsl"),
-            crate::look::sf_select(include_str!("agents_draw.wgsl")),
-            crate::look::sf_select(include_str!("sky_velocity.wgsl")), // sky
-            if contact_on { concat!("\n", include_str!("agents_contact.wgsl")) } else { "" }, // (`--car-contact`) only with it
+            crate::wgsl!("agents_types.wgsl"),
+            crate::wgsl!("agents_common.wgsl"),
+            crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+            crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")), // sky
+            if contact_on { format!("\n{}", crate::wgsl!("agents_contact.wgsl")) } else { String::new() }, // (`--car-contact`) only with it
             people_contact_wgsl() // (`--people-contact`) only with it
         );
         if npc_fade() {
@@ -1996,7 +1996,7 @@ impl AgentsGpu {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: look.shadow_view_buffer(), offset: 0, size: Some(std::num::NonZeroU64::new(80).unwrap()) }),
             }],
         });
-        let mut shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
+        let mut shadow_src = format!("{}\n{}\n{}", crate::wgsl!("agents_types.wgsl"), crate::wgsl!("agents_common.wgsl"), crate::wgsl!("agents_shadow.wgsl"));
         if npc_fade() {
             shadow_src = shadow_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
         }
@@ -2854,10 +2854,10 @@ mod tests {
     /// that misses a field reads every model past the first at the wrong stride.
     #[test]
     fn every_model_mirror_is_the_agent_model() {
-        let ag = wgsl_fields(include_str!("agents_types.wgsl"), "AgModel");
+        let ag = wgsl_fields(crate::wgsl!("agents_types.wgsl"), "AgModel");
         assert_eq!(ag.len(), 10, "AgModel fields: {ag:?}");
-        assert_eq!(wgsl_fields(include_str!("light_shadow.wgsl"), "LsAgModel"), ag, "light_shadow.wgsl LsAgModel");
-        assert_eq!(wgsl_fields(include_str!("sky_lights.wgsl"), "LtModel"), ag, "sky_lights.wgsl LtModel");
+        assert_eq!(wgsl_fields(crate::wgsl!("light_shadow.wgsl"), "LsAgModel"), ag, "light_shadow.wgsl LsAgModel");
+        assert_eq!(wgsl_fields(crate::wgsl!("sky_lights.wgsl"), "LtModel"), ag, "sky_lights.wgsl LtModel");
         assert_eq!(std::mem::size_of::<eo_agents::GpuModel>(), 144);
     }
 
@@ -2873,11 +2873,11 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {e:?}"));
         };
-        let types = include_str!("agents_types.wgsl");
+        let types = crate::wgsl!("agents_types.wgsl");
         for npc_hero in [false, true] {
             let f = crate::look::ShaderFeatures { npc_hero, ..crate::look::ShaderFeatures::NONE };
             crate::look::with_shader_features(f, || {
-                let cull = crate::look::sf_select(include_str!("agents_cull.wgsl"));
+                let cull = crate::look::sf_select(crate::wgsl!("agents_cull.wgsl"));
                 validate(&format!("cull (npc_hero={npc_hero})"), &format!("{types}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n"));
                 validate(
                     &format!("cull (hzb, npc_hero={npc_hero})"),
@@ -2888,7 +2888,7 @@ mod tests {
                 );
             });
         }
-        validate("shadow", &format!("{types}\n{}\n{}", include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl")));
+        validate("shadow", &format!("{types}\n{}\n{}", crate::wgsl!("agents_common.wgsl"), crate::wgsl!("agents_shadow.wgsl")));
         for (name, class) in [("AG_VEHICLE", eo_agents::CLASS_VEHICLE), ("AG_PERSON", eo_agents::CLASS_PERSON), ("AG_CREATURE", eo_agents::CLASS_CREATURE)] {
             assert!(types.contains(&format!("const {name}: u32 = {class}u;")), "{name}");
         }
@@ -2900,7 +2900,7 @@ mod tests {
     /// agents_draw.wgsl's bore constants are eo-agents' (`AGENT_IN_BORE`, the depth's shift and steps).
     #[test]
     fn the_shaders_bore_flags_are_the_feeds() {
-        let src = include_str!("agents_draw.wgsl");
+        let src = crate::wgsl!("agents_draw.wgsl");
         assert!(src.contains(&format!("const AG_IN_BORE: u32 = {}u;", eo_agents::AGENT_IN_BORE)), "AG_IN_BORE");
         assert!(src.contains(&format!("const AG_BORE_DEPTH_SHIFT: u32 = {}u;", eo_agents::BORE_DEPTH_SHIFT)), "AG_BORE_DEPTH_SHIFT");
         assert!(src.contains(&format!("const AG_BORE_DEPTH_QUANT: f32 = {:.1};", eo_agents::BORE_DEPTH_QUANT)), "AG_BORE_DEPTH_QUANT");
@@ -2911,7 +2911,7 @@ mod tests {
     #[test]
     fn the_shaders_car_roles_are_the_cooks() {
         use eo_agents::vehicles as v;
-        let src = include_str!("agents_draw.wgsl");
+        let src = crate::wgsl!("agents_draw.wgsl");
         assert!(src.contains(&format!("const AG_ROLE_SHIFT: u32 = {}u;", v::M_ROLE_SHIFT)), "AG_ROLE_SHIFT");
         for (name, role) in [
             ("GLASS", v::ROLE_GLASS),
@@ -2942,7 +2942,7 @@ mod tests {
     #[test]
     fn the_people_classes_read_back_from_the_cooks_roughness() {
         use eo_agents::rocketbox::{ROUGH_CLOTH, ROUGH_GEAR, ROUGH_GLASS, ROUGH_HAIR, ROUGH_HEAD, ROUGH_SKIN};
-        let src = include_str!("agents_draw.wgsl");
+        let src = crate::wgsl!("agents_draw.wgsl");
         let band = |name: &str| -> (f32, f32) {
             let line = src.lines().find(|l| l.starts_with(&format!("const {name}: vec2<f32> = vec2<f32>("))).unwrap_or_else(|| panic!("{name}"));
             let inner = &line[line.find("vec2<f32>(").unwrap() + 10..line.rfind(')').unwrap()];
@@ -2990,10 +2990,10 @@ mod tests {
                 crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false),
                 konst,
                 super::car_wgsl(),
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                include_str!("sky_velocity.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                crate::wgsl!("sky_velocity.wgsl"),
                 super::people_contact_wgsl()
             );
             let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("people {mask}: {}", e.emit_to_string(&src)));
@@ -3014,16 +3014,16 @@ mod tests {
                 crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false),
                 super::people_shading_wgsl(),
                 super::car_wgsl(),
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                include_str!("sky_velocity.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                crate::wgsl!("sky_velocity.wgsl"),
             );
             let mut shadow_src = format!(
                 "{}\n{}\n{}",
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                include_str!("agents_shadow.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::wgsl!("agents_shadow.wgsl"),
             );
             if on {
                 draw_src = draw_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
@@ -3053,10 +3053,10 @@ mod tests {
                 crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false),
                 super::people_shading_wgsl(),
                 konst,
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                include_str!("sky_velocity.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                crate::wgsl!("sky_velocity.wgsl"),
             );
             let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("panels {on}: {}", e.emit_to_string(&src)));
             wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("panels {on}: {e:?}"));
@@ -3096,10 +3096,10 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
                 )
                 .replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1);
                 assert!(!cars.contains("ag_rt_") && !cars.contains("wgpu_ray_query"), "the agents' own module carries none of it");
@@ -3189,7 +3189,7 @@ mod tests {
     /// (`--people-capsules`) the shader's joints are eo-agents' capsule joints, in order.
     #[test]
     fn the_capsule_joints_are_the_libraries() {
-        let src = include_str!("people_capsules.wgsl");
+        let src = crate::wgsl!("people_capsules.wgsl");
         let j = eo_agents::people::CAPSULE_JOINTS;
         let list = j.iter().map(|j| format!("{j}u")).collect::<Vec<_>>().join(", ");
         assert!(src.contains(&format!("const PK_JOINTS: array<u32, {}> = array<u32, {}>({list});", j.len(), j.len())), "PK_JOINTS");
@@ -3272,7 +3272,7 @@ mod tests {
     /// (`--people-contact`) the shader's joints are eo-agents' contact joints, in order.
     #[test]
     fn the_contact_joints_are_the_libraries() {
-        let src = include_str!("people_contact.wgsl");
+        let src = crate::wgsl!("people_contact.wgsl");
         let list = eo_agents::people::CONTACT_JOINTS.iter().map(|j| format!("{j}u")).collect::<Vec<_>>().join(", ");
         assert!(src.contains(&format!("const PC_JOINTS: array<u32, {}> = array<u32, {}>({list});", eo_agents::people::CONTACT_JOINTS.len(), eo_agents::people::CONTACT_JOINTS.len())), "PC_JOINTS");
         assert!(src.contains(&format!("const PC_PARTS: u32 = {}u;", eo_agents::people::CONTACT_JOINTS.len())), "PC_PARTS");
@@ -3347,10 +3347,10 @@ mod tests {
                         super::agents_city_source(),
                         super::people_shading_wgsl(),
                         super::car_wgsl(),
-                        include_str!("agents_types.wgsl"),
-                        include_str!("agents_common.wgsl"),
-                        crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                        crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                        crate::wgsl!("agents_types.wgsl"),
+                        crate::wgsl!("agents_common.wgsl"),
+                        crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                        crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
                         contact_wgsl,
                     );
                     assert_eq!(src.contains("fn iv_eval("), expect_iv, "{label}/{mode}: agents_city_source iv_eval");
@@ -3381,7 +3381,7 @@ mod tests {
         for (on, f) in [(false, none), (true, crate::look::ShaderFeatures { car_materials: true, car_lamps: true, cinematic: true, ..none }), (false, crate::look::ShaderFeatures { cinematic: true, ..none }), (true, all_rear), (false, crate::look::ShaderFeatures { car_lamps: false, ..all_rear })] {
             crate::look::with_shader_features(f, || {
                 // as sky.rs composes the gather's module (the night track's units, lenses and rear lamps with it)
-                let src = format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", include_str!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(f.cinematic) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), include_str!("sky_lights.wgsl"));
+                let src = format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", crate::wgsl!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(f.cinematic) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), crate::wgsl!("sky_lights.wgsl"));
                 assert!(src.contains(&format!("const LT_CAR_LAMPS: bool = {on};")), "the constant follows the feature");
                 use wgpu::naga;
                 let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("the gather ({on}): {}", e.emit_to_string(&src)));
@@ -3389,7 +3389,7 @@ mod tests {
             });
         }
         assert!(![0, 1, 3, crate::shop_lights::SHOP_LIGHT_KIND, crate::sky::BOUNCE_LIGHT_KIND, crate::sky::SIGNAL_LIGHT_KIND, crate::sky::REAR_LIGHT_KIND, crate::sky_reflect::LAMP_KIND].contains(&super::REAR_LAMP_KIND), "a kind of its own");
-        assert!(include_str!("sky_light.wgsl").contains("const SKY_CINE_STREAK_HEAD_LENS: f32 = 0.06;"), "LT_HEAD_LENS_SHARE");
+        assert!(crate::wgsl!("sky_light.wgsl").contains("const SKY_CINE_STREAK_HEAD_LENS: f32 = 0.06;"), "LT_HEAD_LENS_SHARE");
         assert!(super::car_lamps_wgsl().contains("const LT_HEAD_LENS_SHARE: f32 = 0.06;"));
         assert!(super::REAR_LAMP_FULL_DEG < super::REAR_LAMP_EDGE_DEG && super::TAIL_LAMP_CD < super::STOP_LAMP_CD);
         assert!(super::REAR_LAMP_SPREAD_V_DEG < super::REAR_LAMP_SPREAD_H_DEG && super::REAR_LAMP_FLOOR > 0.0 && super::REAR_LAMP_FLOOR < 0.2);
@@ -3399,7 +3399,7 @@ mod tests {
     fn car_signals_flags_and_shaders_validate() {
         use crate::look::{ShaderFeatures, with_shader_features};
         // Verify locked traffic signal & incident flag bits match WGSL declarations.
-        let types_wgsl = include_str!("agents_types.wgsl");
+        let types_wgsl = crate::wgsl!("agents_types.wgsl");
         for (name, val) in [
             ("AG_FLAG_BRAKING", super::FLAG_BRAKING),
             ("AG_FLAG_STOPPED", super::FLAG_STOPPED),
@@ -3419,8 +3419,8 @@ mod tests {
         ] {
             assert!(types_wgsl.contains(&format!("const {name}: u32 = {val}u;")), "missing {name} = {val}");
         }
-        assert!(include_str!("agents_draw.wgsl").contains("return SF_CAR_SIGNALS && (ag.misc.z & 16u) != 0u;"), "--no-injury-fx runtime bit 4 gate");
-        assert!(include_str!("agents_draw.wgsl").contains("if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars())"), "ag_sig_lamp_eval must be gated to car pipelines");
+        assert!(crate::wgsl!("agents_draw.wgsl").contains("return SF_CAR_SIGNALS && (ag.misc.z & 16u) != 0u;"), "--no-injury-fx runtime bit 4 gate");
+        assert!(crate::wgsl!("agents_draw.wgsl").contains("if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars())"), "ag_sig_lamp_eval must be gated to car pipelines");
 
         let sb = ShaderFeatures { soft_shadows: true, occluder_light: true, car_signals: true, structures: true, tunnels: true, ..ShaderFeatures::NONE };
         let sb_src = with_shader_features(sb, super::agents_city_source);
@@ -3446,24 +3446,24 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    include_str!("sky_velocity.wgsl"),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::wgsl!("sky_velocity.wgsl"),
                 );
                 assert_eq!(draw_src.contains("fn ag_sig_lamp_eval"), f.car_signals, "draw strip mismatch for {label}");
                 validate(&format!("agents-draw-{label}"), &draw_src);
 
                 let gather_src = format!(
                     "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
-                    include_str!("sky_common.wgsl"),
+                    crate::wgsl!("sky_common.wgsl"),
                     crate::sky::sea_wgsl(),
                     crate::shop_lights::wgsl()
                         + &crate::sky::cine_lamps_wgsl(f.cinematic)
                         + &crate::sky::night_photometry_wgsl()
                         + &crate::sky::lamp_bounce_wgsl()
                         + &crate::sky::lamp_units_wgsl(),
-                    include_str!("sky_lights.wgsl")
+                    crate::wgsl!("sky_lights.wgsl")
                 );
                 assert!(gather_src.contains(&format!("const LT_CAR_SIGNALS: bool = {};", f.car_signals)), "gather const for {label}");
                 validate(&format!("sky-lights-{label}"), &gather_src);
@@ -3626,10 +3626,10 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
                 )
             });
             assert_eq!(src.contains("struct AgPrevAgent"), expect_prev, "{label}");
@@ -3657,18 +3657,18 @@ mod tests {
         };
         for npc_hero in [false, true] {
             with_shader_features(ShaderFeatures { npc_hero, ..ShaderFeatures::NONE }, || {
-                let cull = crate::look::sf_select(include_str!("agents_cull.wgsl"));
-                let cull_src = format!("{}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"));
+                let cull = crate::look::sf_select(crate::wgsl!("agents_cull.wgsl"));
+                let cull_src = format!("{}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", crate::wgsl!("agents_types.wgsl"));
                 validate(&format!("agents-cull (npc_hero={npc_hero})"), &cull_src);
                 let hzb_src = format!(
                     "{}\n{cull}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
-                    include_str!("agents_types.wgsl"),
+                    crate::wgsl!("agents_types.wgsl"),
                     crate::occlusion::OCCLUSION_WGSL
                 );
                 validate(&format!("agents-cull-hzb (npc_hero={npc_hero})"), &hzb_src);
             });
         }
-        let shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
+        let shadow_src = format!("{}\n{}\n{}", crate::wgsl!("agents_types.wgsl"), crate::wgsl!("agents_common.wgsl"), crate::wgsl!("agents_shadow.wgsl"));
         validate("agents-shadow", &shadow_src);
         for soft in [false, true] {
             let f = ShaderFeatures { soft_shadows: soft, car_materials: true, car_wet: true, car_finish: true, cinematic: true, ..ShaderFeatures::NONE };
@@ -3678,11 +3678,11 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
-                    include_str!("agents_contact.wgsl"),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
+                    crate::wgsl!("agents_contact.wgsl"),
                 );
                 validate(&format!("agents-draw-contact-soft-{soft}"), &draw_contact_src);
             });

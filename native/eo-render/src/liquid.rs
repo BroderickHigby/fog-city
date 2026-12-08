@@ -222,7 +222,7 @@ impl LiquidGpu {
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("liquid_sim.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("liquid_sim.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::wgsl!("liquid_sim.wgsl").into()),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("liquid-sim-layout"),
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn liquid_sim_wgsl_validates() {
-        let src = include_str!("liquid_sim.wgsl");
+        let src = crate::wgsl!("liquid_sim.wgsl");
         let module = naga::front::wgsl::parse_str(src).expect("liquid_sim.wgsl must parse");
         let mut validator = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -568,7 +568,7 @@ mod tests {
 
                 let bits = crate::water::ShaderBits { features: crate::water::FEAT_ALL, parts: eo_water::switches::ALL, debug: 0.0, optics: false };
                 let common = crate::water::common_source(false, bits);
-                let ppr = format!("{common}\n{}", include_str!("water_ppr.wgsl"));
+                let ppr = format!("{common}\n{}", crate::wgsl!("water_ppr.wgsl"));
                 validate(&format!("water_ppr (liquid_physics={on})"), &ppr);
 
                 let o = crate::look::LookOptions { liquid_physics: on, ..Default::default() };

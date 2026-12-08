@@ -19,11 +19,11 @@ use crate::impostor_bake::{self, ImpostorInfo, ImpostorSet, Layout};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-pub const WGSL: &str = include_str!("tree_impostors.wgsl");
+pub const WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("tree_impostors.wgsl"));
 /// What the draw and the far shadow casters share.
-pub const COMMON_WGSL: &str = include_str!("tree_impostors_common.wgsl");
+pub const COMMON_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("tree_impostors_common.wgsl"));
 /// The far shadow map's casters (far_shadow.rs).
-pub const SHADOW_WGSL: &str = include_str!("tree_impostors_shadow.wgsl");
+pub const SHADOW_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("tree_impostors_shadow.wgsl"));
 /// The albedo level the shadow casters read (a far map texel is about two view texels).
 const SHADOW_LOD: f32 = 1.0;
 

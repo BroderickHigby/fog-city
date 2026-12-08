@@ -122,7 +122,7 @@ impl Materials {
             metres[0],
             metres[1],
             metres[2],
-            include_str!("materials.wgsl")
+            crate::wgsl!("materials.wgsl")
         );
         Ok(Self {
             layout,

@@ -198,7 +198,7 @@ pub fn traced_windows_in(args: &[String]) -> bool {
 }
 
 pub fn shader_source() -> String {
-    crate::rt_scene::module_source(include_str!("rt_reflect.wgsl"))
+    crate::rt_scene::module_source(crate::wgsl!("rt_reflect.wgsl"))
 }
 
 fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::TextureView {

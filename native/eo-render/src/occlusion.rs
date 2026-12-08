@@ -33,10 +33,10 @@ pub const HZB_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// The pyramid test as WGSL (needs a `texture_2d<f32>` global named `hzb`):
 /// `hzb_occluded(min, max, view_proj, screen_px) -> bool`. For other culls
 /// (moving agents) that run after `Renderer` built the pyramid.
-pub const OCCLUSION_WGSL: &str = include_str!("occlusion.wgsl");
+pub const OCCLUSION_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("occlusion.wgsl"));
 
 fn hzb_source(msaa: bool) -> String {
-    let src = include_str!("occlusion_hzb.wgsl");
+    let src = crate::wgsl!("occlusion_hzb.wgsl");
     let (keep, drop) = if msaa { ("msaa", "single") } else { ("single", "msaa") };
     let mut out = String::new();
     let mut skipping = false;

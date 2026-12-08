@@ -207,7 +207,7 @@ pub struct HybridRoomsGpu {
 // ---------------------------------------------------------------------------
 
 pub fn cull_source(hzb: bool) -> String {
-    let base = include_str!("hybrid_rooms_cull.wgsl");
+    let base = crate::wgsl!("hybrid_rooms_cull.wgsl");
     if hzb {
         format!(
             "{}\n{}\n\
@@ -229,7 +229,7 @@ fn hr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{\n\
 }
 
 pub fn draw_source() -> String {
-    format!("{}\n{}", crate::look::props_city_base_source(), include_str!("hybrid_rooms_draw.wgsl"))
+    format!("{}\n{}", crate::look::props_city_base_source(), crate::wgsl!("hybrid_rooms_draw.wgsl"))
 }
 
 // ---------------------------------------------------------------------------

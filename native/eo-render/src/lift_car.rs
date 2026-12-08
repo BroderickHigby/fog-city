@@ -201,7 +201,7 @@ pub fn wgsl() -> String {
     let floor_lux = lc::direct_lux([0.0, 0.0, 0.0], [0.0, 1.0, 0.0]) + lc::inter_reflected_lux();
     s += &format!("const LIFT_FLOOR_LUX: f32 = {};\nconst LIFT_WALL_LUX: f32 = {};\nconst LIFT_STEEL_RHO: f32 = {};\n", f(floor_lux), f(lc::wall_mean_lux()), f(lc::STEEL_REFLECTANCE));
     s += &format!("const LIFT_BOUNCE_LUX: f32 = {};\nconst LIFT_STEEL_F0: f32 = {};\nconst LIFT_RUBBER: f32 = {};\n", f(lc::inter_reflected_lux()), f(lc::STEEL_F0), f(lc::RUBBER_ALBEDO));
-    s += include_str!("lift_car.wgsl");
+    s += crate::wgsl!("lift_car.wgsl");
     s += "\n// sf:end\n";
     s
 }

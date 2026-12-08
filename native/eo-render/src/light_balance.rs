@@ -235,7 +235,7 @@ mod tests {
             }
             out
         };
-        for file in [include_str!("ambient.wgsl"), include_str!("look_light.wgsl")] {
+        for file in [crate::wgsl!("ambient.wgsl"), crate::wgsl!("look_light.wgsl")] {
             let off = look::with_shader_features(ShaderFeatures::ALL, || look::sf_select(file));
             assert_eq!(look::with_shader_features(ShaderFeatures::ALL, || look::sf_select(&strip(file))), off);
             assert!(!strip(file).contains("LIGHT_BALANCE"));

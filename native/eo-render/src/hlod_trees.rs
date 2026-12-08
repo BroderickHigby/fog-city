@@ -531,10 +531,10 @@ struct CullParams {
     guard: [f32; 4],
 }
 
-pub const WGSL: &str = include_str!("hlod_trees.wgsl");
-pub const CULL_WGSL: &str = include_str!("hlod_trees_cull.wgsl");
+pub const WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_trees.wgsl"));
+pub const CULL_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_trees_cull.wgsl"));
 /// The cull without multi-draw-indirect-count (appended to `CULL_WGSL`).
-pub const LIST_WGSL: &str = include_str!("hlod_trees_list.wgsl");
+pub const LIST_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_trees_list.wgsl"));
 
 /// The far trees' draw shader: the far layer's city shader (lighting:
 /// `look::city_shader_source_far`), the baked canopy's and `FarTree::species`'s
@@ -558,7 +558,7 @@ pub fn draw_shader_source_with(fallback: bool, late_discard: bool, impostors: bo
     } else {
         "fn ft_index(ii: u32) -> u32 { return ii; }\n"
     };
-    let wgsl = crate::props::marker_select(WGSL, "ti", impostors);
+    let wgsl = crate::props::marker_select(&WGSL, "ti", impostors);
     let size_count = eo_landmarks::vegetation::FAR_TREE_SIZE.len();
     let sizes = eo_landmarks::vegetation::FAR_TREE_SIZE.map(|(h, r)| format!("vec2<f32>({h:.3}, {r:.3})")).join(", ");
     crate::look::sf_select(&format!(
@@ -1259,7 +1259,7 @@ mod tests {
             }
             out
         };
-        assert_eq!(crate::props::marker_select(WGSL, "ti", false), strip(WGSL));
+        assert_eq!(crate::props::marker_select(&WGSL, "ti", false), strip(&WGSL));
         // (the features scoped to this thread: other tests set the process's own as they run; and
         // the far trees' own part compared, past the city shader, whose landmark constants they set too)
         let scoped = |f: &dyn Fn() -> String| crate::look::with_shader_features(crate::look::ShaderFeatures::NONE, f);

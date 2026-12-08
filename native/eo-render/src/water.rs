@@ -675,14 +675,14 @@ pub(crate) struct ShaderBits {
 /// The sea's draw shader (water.wgsl and what it composes), and with
 /// `--water-optics` the submerged camera's (underwater.wgsl) with its switches.
 pub(crate) fn draw_source(common: &str, o: &crate::look::LookOptions) -> String {
-    let draw_src = format!("{common}\n{}\n{}\n{}\n{}\n{}", crate::look::look_common_source(), include_str!("sky_light_core.wgsl"), crate::look::LOOK_EXT_WGSL, crate::look::sf_select(include_str!("water.wgsl")), include_str!("water_surf.wgsl")) + include_str!("water_spray.wgsl") + "\n" + crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true); // + the spray, the cloud shadow and the fog depth; + group 1 bindings 12-18; + the far sun shadow map's lookup and the probe grid's (lighting)
+    let draw_src = format!("{common}\n{}\n{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::wgsl!("sky_light_core.wgsl"), crate::look::LOOK_EXT_WGSL, crate::look::sf_select(crate::wgsl!("water.wgsl")), crate::wgsl!("water_surf.wgsl")) + crate::wgsl!("water_spray.wgsl") + "\n" + &crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true); // + the spray, the cloud shadow and the fog depth; + group 1 bindings 12-18; + the far sun shadow map's lookup and the probe grid's (lighting)
     if o.water_optics {
         // + the dive exposure's switch, the display transforms (look.rs `DISPLAY_SHADER`, the camera look at group 0 bindings 16, 17)
         draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", o.dive_exposure, o.dive_detail, o.coastal_habitat, o.dive_daylight)
             + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\nconst UW_DEBUG: u32 = {}u;\n", uw_fx_on(UW_FX_SHADE), uw_fx_on(UW_FX_CLOUD_SHADOW), uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS), uw_debug())
             // (water-look) the in-water light field, the dive's meter, the motes and the shafts, and the bay's water (eo-water `dive`)
             + &format!("const UW_RADIANCE: bool = {};\nconst UW_METER: bool = {};\nconst UW_MOTES: bool = {};\nconst UW_SHAFTS: bool = {};\nconst UW_KELP_FOREST: bool = {};\n", uw_fx_on(UW_FX_RADIANCE), uw_fx_on(UW_FX_METER), uw_fx_on(UW_FX_MOTES), uw_fx_on(UW_FX_SHAFTS), o.habitat_env & crate::ocean_life::ENV_KELP_FOREST != 0) + &eo_water::dive::wgsl_constants()
-            + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
+            + &crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { crate::wgsl!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + crate::wgsl!("underwater.wgsl")
     } else {
         draw_src
     }
@@ -702,8 +702,8 @@ pub(crate) fn common_source(cove_detail: bool, bits: ShaderBits) -> String {
         "{}\n{}\n{}\n{}\nconst W_COVE_DETAIL: bool = {cove_detail};\nconst W_COVE_SCALE: f32 = {:.8};\nconst W_FEAT: u32 = {}u;\nconst W_GG2: u32 = {}u;\nconst W_DEBUG: f32 = {:.3};\nconst W_OPTICS: bool = {};\nconst W_CAUSTIC_DETILE: bool = {};\nconst W_LIQUID_PHYSICS: bool = {};\n",
         eo_water::optics::wgsl_constants(),
         eo_water::surface::wgsl_constants(),
-        include_str!("water_common.wgsl"),
-        include_str!("cove_daylight.wgsl"),
+        crate::wgsl!("water_common.wgsl"),
+        crate::wgsl!("cove_daylight.wgsl"),
         eo_data::groundscale::scale(),
         bits.features,
         bits.parts,
@@ -792,7 +792,7 @@ impl WaterGpu {
         let deriv_store = mip_view(0);
 
         // FFT pipelines.
-        let fft_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_fft.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("water_fft.wgsl").into()) });
+        let fft_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_fft.wgsl"), source: wgpu::ShaderSource::Wgsl(crate::wgsl!("water_fft.wgsl").into()) });
         let cs = wgpu::ShaderStages::COMPUTE;
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
         let ubuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
@@ -826,7 +826,7 @@ impl WaterGpu {
         let fft_rows = compute(&fft_module, &fft_layout, "fft_rows");
         let fft_cols = compute(&fft_module, &fft_layout, "fft_cols");
         // the spectrum's build (when the sea's plan changes).
-        let spec_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_spectrum.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("water_spectrum.wgsl").into()) });
+        let spec_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_spectrum.wgsl"), source: wgpu::ShaderSource::Wgsl(crate::wgsl!("water_spectrum.wgsl").into()) });
         let spec_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water-spectrum-bgl"), entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, ubuf), entry(4, cs, sbuf(false))] });
         let spec_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water-spectrum-bg"),
@@ -1056,10 +1056,10 @@ impl WaterGpu {
             ],
         });
         let common = common_source(look.options.cove_detail, ShaderBits { features: look.options.water_features, parts: gg2, debug: debug_mode(), optics: look.options.water_optics });
-        let plain_src = format!("{common}\n{}\nfn patch_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("water_cull.wgsl"));
+        let plain_src = format!("{common}\n{}\nfn patch_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", crate::wgsl!("water_cull.wgsl"));
         let hzb_src = format!(
             "{common}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn patch_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, wu.view_proj, hzb_info.screen.xy); }}\n",
-            include_str!("water_cull.wgsl"),
+            crate::wgsl!("water_cull.wgsl"),
             crate::occlusion::OCCLUSION_WGSL
         );
         let plain_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_cull.wgsl (plain)"), source: wgpu::ShaderSource::Wgsl(plain_src.into()) });
@@ -1134,7 +1134,7 @@ impl WaterGpu {
                 entry(2, cs, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None }),
             ],
         });
-        let ppr_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_ppr.wgsl"), source: wgpu::ShaderSource::Wgsl(format!("{common}\n{}", include_str!("water_ppr.wgsl")).into()) });
+        let ppr_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("water_ppr.wgsl"), source: wgpu::ShaderSource::Wgsl(format!("{common}\n{}", crate::wgsl!("water_ppr.wgsl")).into()) });
         let ppr_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("water-ppr"), bind_group_layouts: &[Some(&ppr_bgl)], immediate_size: 0 });
         let ppr_pipe = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("ppr_project"), layout: Some(&ppr_layout), module: &ppr_module, entry_point: Some("ppr_project"), compilation_options: Default::default(), cache: None });
         let draw_src = draw_source(&common, &look.options);
@@ -2526,8 +2526,8 @@ mod tests {
             ("aaa_high", ShaderFeatures { aaa_buildings: u32::MAX, ..ShaderFeatures::ALL }, true),
         ] {
             let src = look::with_shader_features(features, || {
-                format!("{common}\n{}\n{}\n{}\n{}\n{}", look::look_common_source(), include_str!("sky_light_core.wgsl"), look::LOOK_EXT_WGSL, look::sf_select(include_str!("water.wgsl")), include_str!("water_surf.wgsl"))
-                    + include_str!("water_spray.wgsl") + "\n" + crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true)
+                format!("{common}\n{}\n{}\n{}\n{}\n{}", look::look_common_source(), crate::wgsl!("sky_light_core.wgsl"), look::LOOK_EXT_WGSL, look::sf_select(crate::wgsl!("water.wgsl")), crate::wgsl!("water_surf.wgsl"))
+                    + crate::wgsl!("water_spray.wgsl") + "\n" + &crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true)
             });
             assert_eq!(src.contains("fn w_rip2"), expect_aaa, "{label}: AAA water block presence mismatch");
             let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
@@ -2613,11 +2613,11 @@ mod tests {
             let surf_src = format!(
                 "{common}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 look::look_common_source(),
-                include_str!("sky_light_core.wgsl"),
+                crate::wgsl!("sky_light_core.wgsl"),
                 look::LOOK_EXT_WGSL,
-                look::sf_select(include_str!("water.wgsl")),
-                include_str!("water_surf.wgsl"),
-                include_str!("surf.wgsl"),
+                look::sf_select(crate::wgsl!("water.wgsl")),
+                crate::wgsl!("water_surf.wgsl"),
+                crate::wgsl!("surf.wgsl"),
                 crate::far_shadow::WGSL,
                 crate::probe_grid::wgsl(true),
             );

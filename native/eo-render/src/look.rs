@@ -1563,7 +1563,10 @@ pub struct LookGpu {
     pub bytes: u64,
 }
 
-pub(crate) const DISPLAY_SHADER: &str = concat!(include_str!("photo_camera_response.wgsl"), "\n", include_str!("look_finish.wgsl"));
+pub(crate) const DISPLAY_SHADER: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| {
+    static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    S.get_or_init(|| format!("{}\n{}", crate::wgsl!("photo_camera_response.wgsl"), crate::wgsl!("look_finish.wgsl"))).as_str()
+});
 
 /// WGSL of the city shader: draw.wgsl + the look's shared code and lighting.
 pub fn city_shader_source() -> String {
@@ -3117,7 +3120,7 @@ pub fn draw_wgsl_with(house: bool, streetscape: bool) -> String {
              fn vo_set_streetscape(out: ptr<function, VOut>, kind: u32, vidx: u32) {}\n",
         )
     };
-    let src = include_str!("draw.wgsl");
+    let src = crate::wgsl!("draw.wgsl");
     debug_assert_eq!(src.matches(HOUSE_VARYINGS_MARK).count(), 1);
     debug_assert_eq!(src.matches(STREETSCAPE_VARYINGS_MARK).count(), 1);
     let body = src
@@ -3915,9 +3918,9 @@ pub fn props_city_base_source() -> String {
         PROPS_CITY_HEADER_WGSL,
         street_constants_wgsl(),
         look_common_source(),
-        crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), false),
-        include_str!("surfaces_ao_use.wgsl"),
-        include_str!("sky_light_core.wgsl"),
+        crate::rt_composite::splice_look_light(crate::wgsl!("look_light.wgsl"), false),
+        crate::wgsl!("surfaces_ao_use.wgsl"),
+        crate::wgsl!("sky_light_core.wgsl"),
         crate::sky_reflect::sky_light_source(false),
         LOOK_EXT_WGSL,
         crate::far_shadow::WGSL,
@@ -4094,36 +4097,36 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         draw_wgsl_with(house_varyings, streetscape_on), // the playable house's and streetscape's varyings only when active
         street_constants_wgsl(),
         look_common_source(),
-        crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), rt_gbuf), // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the hook, with an option only
-        include_str!("surfaces_ao_use.wgsl"),
-        include_str!("facade_age.wgsl"),             // facade
+        crate::rt_composite::splice_look_light(crate::wgsl!("look_light.wgsl"), rt_gbuf), // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the hook, with an option only
+        crate::wgsl!("surfaces_ao_use.wgsl"),
+        crate::wgsl!("facade_age.wgsl"),             // facade
         crate::facade::facade_constants_wgsl()        // facade
-    ) + "\n" + &crate::rooms::wgsl_constants() + include_str!("rooms.wgsl")
-        + "\n" + include_str!("sky_light_core.wgsl") + "\n" + &crate::sky_reflect::sky_light_source(single_probe && shadow == ShadowLevels::Full) // sky (the reflect track's switches' code out of the props', agents' and far-layer variants, sky_reflect.rs: none has LK_SHADOW_FAR)
-        + "\n" + LOOK_EXT_WGSL // group 1 bindings 12-25
+    ) + "\n" + &crate::rooms::wgsl_constants() + crate::wgsl!("rooms.wgsl")
+        + "\n" + crate::wgsl!("sky_light_core.wgsl") + "\n" + &crate::sky_reflect::sky_light_source(single_probe && shadow == ShadowLevels::Full) // sky (the reflect track's switches' code out of the props', agents' and far-layer variants, sky_reflect.rs: none has LK_SHADOW_FAR)
+        + "\n" + &LOOK_EXT_WGSL // group 1 bindings 12-25
         + &crate::interior_volumes::wgsl() // (`--interior-volumes`) multi-volume descriptors & evaluation (`// sf:INTERIOR_VOLUMES+`)
-        + "\n" + crate::far_shadow::WGSL + &shadow_wgsl(shadow) // the far sun shadow map's lookup and the variant's shadow parts (lighting)
+        + "\n" + &crate::far_shadow::WGSL + &shadow_wgsl(shadow) // the far sun shadow map's lookup and the variant's shadow parts (lighting)
         + "\n" + &crate::ambient::wgsl(ambient) // the ambient volume's sampling (lighting)
         + "\n// sf:AAA_BUILDINGS|UNIFIED_REFLECT+\n" + crate::skyline_field::WGSL + "\n// sf:end\n" // citywide 2.5D skyline field (compiled out in medium / props / agents unless --unified-reflect)
         + &crate::garage_lights::draw_wgsl() // (`--garage-lights`) the lenses' constants (compiled out without them)
         + "\n" + &crate::probe_grid::wgsl(shadow != ShadowLevels::Far) // the probe grid's lookups; the far layer lies past its reach (lighting)
         + "\n" + &crate::light_shadow::use_wgsl(shadow != ShadowLevels::Far && shader_features().light_shadows()) // lamp and headlight shadows; the far layer lies past the lights' clusters, and without the option the test is compiled out (lighting, stage P1)
         + &crate::landmarks::city_wgsl() // landmarks
-        + "\n" + include_str!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
+        + "\n" + crate::wgsl!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
         + &crate::station::wgsl() // (`--subway-art`) the station's textured materials (`// sf:STATION`: out without it)
         + &crate::escalators::wgsl() // (`--subway`) the running escalators' belts (`// sf:ESCALATORS`: out without one)
         + &crate::lift_car::wgsl() // a lift car's finishes (`// sf:LIFT_CAR`: out without a finished car)
         + &crate::park_pbr4k::wgsl(park_pbr4k_on) // true-4K park PBR arrays (bindings 38-40, strictly under sf.park_aaa)
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + &if shader_features().natural_ground { crate::farshore::terrain_cover::city_wgsl() } else { String::new() } // (`--natural-ground`) the natural ground's canopy model
-        + "\n" + include_str!("far_box.wgsl") // the far box's facade
+        + "\n" + crate::wgsl!("far_box.wgsl") // the far box's facade
         + &crate::lawn_blades::sward::wgsl() // (`--turf-sward`) the lawn sward's material and presets: nothing without it
-        + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
-        + if shader_features().park_aerial_ground { include_str!("park_aerial.wgsl") } else { "\nfn park_observation(p:vec2<f32>, dx:vec2<f32>, dy:vec2<f32>) -> vec4<f32> {return vec4<f32>(0.0); }\n" }
-        + "\n" + include_str!("park_materials.wgsl") + "\n" + include_str!("fitted_finish.wgsl") + "\n" + include_str!("window_optics.wgsl") + "\n" + include_str!("porch_light.wgsl") // the playable house (`--house-*`; every term behind SF_HOUSE)
-        + "\n" + include_str!("weathering.wgsl") + &crate::weathering::wgsl() // the weathering level (`--grime`; every term behind it)
-        + "\n" + include_str!("street_life.wgsl") + &crate::street_life::wgsl() // street life (`--street-life`; every term behind it)
-        + "\n" + include_str!("street_pbr.wgsl") + &crate::street_pbr::wgsl() // the street's physically based surface (`--street-pbr`; every call behind SF_STREET_PBR)
+        + if shader_features().park_margins { crate::wgsl!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
+        + if shader_features().park_aerial_ground { crate::wgsl!("park_aerial.wgsl") } else { "\nfn park_observation(p:vec2<f32>, dx:vec2<f32>, dy:vec2<f32>) -> vec4<f32> {return vec4<f32>(0.0); }\n" }
+        + "\n" + crate::wgsl!("park_materials.wgsl") + "\n" + crate::wgsl!("fitted_finish.wgsl") + "\n" + crate::wgsl!("window_optics.wgsl") + "\n" + crate::wgsl!("porch_light.wgsl") // the playable house (`--house-*`; every term behind SF_HOUSE)
+        + "\n" + crate::wgsl!("weathering.wgsl") + &crate::weathering::wgsl() // the weathering level (`--grime`; every term behind it)
+        + "\n" + crate::wgsl!("street_life.wgsl") + &crate::street_life::wgsl() // street life (`--street-life`; every term behind it)
+        + "\n" + crate::wgsl!("street_pbr.wgsl") + &crate::street_pbr::wgsl() // the street's physically based surface (`--street-pbr`; every call behind SF_STREET_PBR)
         + &crate::yards::wgsl() // the rear yards' measured ground (`--yard-detail`; group 0 binding 30)
         + &crate::structures::wgsl() // the grade-separated roads' concrete (draw.wgsl kind 12)
         + &format!("\n// generated by look.rs city_shader_source_variant_probes\nconst FA_PROBE_SHADER: bool = {single_probe};\n") // the single probe's lookups (lighting)
@@ -4134,7 +4137,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
 /// Group 1 bindings 12-18 (the lighting additions' resources). Every shader
 /// of a pipeline on `look-bgl` composes it (the city shader above, and the
 /// far shore, water, surf and prop wire shaders, which build their own).
-pub const LOOK_EXT_WGSL: &str = include_str!("look_ext.wgsl");
+pub const LOOK_EXT_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("look_ext.wgsl"));
 
 /// look_camera.wgsl with its table's shaper constants (eo-look `tone::camera`),
 /// its table and sampler at group 0, bindings 5 and 6 (the post pass's).
@@ -4147,7 +4150,7 @@ pub fn camera_wgsl() -> String {
 /// `LookGpu::camera_lut` there and calls `finish_camera`).
 pub fn camera_wgsl_at(group: u32, lut: u32, sampler: u32) -> String {
     let [mid, lo, inv, n] = camera_look::shaper_uniform();
-    include_str!("look_camera.wgsl")
+    crate::wgsl!("look_camera.wgsl")
         .replace("CAM_GROUP", &group.to_string())
         .replace("CAM_BIND_LUT", &lut.to_string())
         .replace("CAM_BIND_SAMP", &sampler.to_string())
@@ -4160,7 +4163,7 @@ pub fn camera_wgsl_at(group: u32, lut: u32, sampler: u32) -> String {
 /// stub that gathers nothing, compiled out with `SF_SUN_BOUNCE`.
 pub fn ao_shader_source() -> String {
     // (`--interior-pbr`) the market's close contact occlusion (`// sf:INTERIOR_PBR`) with its code compiled in.
-    let mut s = format!("{}\n{}", look_common_source(), sf_select(include_str!("surfaces_ao.wgsl")));
+    let mut s = format!("{}\n{}", look_common_source(), sf_select(crate::wgsl!("surfaces_ao.wgsl")));
     if shader_features().interior_volumes_active() {
         s.push_str("\n@group(0) @binding(9) var<storage, read> lx_interiors: array<InteriorVolume>;\n");
         s.push_str(&sf_select(&crate::interior_volumes::wgsl_all()));
@@ -4176,7 +4179,7 @@ pub fn ao_shader_source() -> String {
             s.push_str(&format!("const {n}: f32 = {};\n", f(v)));
         }
         s.push_str(&format!("const SB_WALL_ALBEDO: vec3<f32> = {};\n", v3(sb::WALL_ALBEDO)));
-        s.push_str(include_str!("surfaces_ao_sun.wgsl"));
+        s.push_str(crate::wgsl!("surfaces_ao_sun.wgsl"));
     } else {
         s.push_str("\nfn ao_sun_bounce(world: vec3<f32>, n: vec3<f32>, rot: f32, jit: f32, near: bool) -> vec3<f32> {\n    return vec3<f32>(0.0);\n}\n");
         if shader_features().screen_gi {
@@ -4187,7 +4190,7 @@ pub fn ao_shader_source() -> String {
     if shader_features().screen_gi {
         // (`--screen-gi`) the gather (eo-look `screen_gi`'s constants).
         s.push_str(&gi_constants());
-        s.push_str(&sf_select(include_str!("surfaces_ao_gi.wgsl")));
+        s.push_str(&sf_select(crate::wgsl!("surfaces_ao_gi.wgsl")));
     }
     s
 }
@@ -4216,7 +4219,7 @@ fn gi_constants() -> String {
 
 /// (`--screen-gi`) the occlusion pass's spatial filter (its own module).
 pub fn ao_gi_filter_source() -> String {
-    format!("{}\n{}", gi_constants(), include_str!("surfaces_ao_gi_filter.wgsl"))
+    format!("{}\n{}", gi_constants(), crate::wgsl!("surfaces_ao_gi_filter.wgsl"))
 }
 
 /// look_common.wgsl with (surfaces) the street field's constants (GF_*), from
@@ -4243,17 +4246,17 @@ pub fn look_common_source() -> String {
         ("GF_POOL_COLOR", "vec3<f32>", v3(g.pool_color)),
         ("GF_SPILL_COLOR", "vec3<f32>", v3(g.spill_color)),
     ];
-    let mut s = String::from(include_str!("look_common.wgsl"));
+    let mut s = String::from(crate::wgsl!("look_common.wgsl"));
     s.push_str("\n// generated by look.rs look_common_source (eo-look GroundField)\n");
     for (n, t, v) in consts {
         s.push_str(&format!("const {n}: {t} = {v};\n"));
     }
-    s.push_str(include_str!("sky_common.wgsl")); // sky
+    s.push_str(crate::wgsl!("sky_common.wgsl")); // sky
     let dolores_optics = dolores_optics_enabled();
     if dolores_optics {
         // (`--dolores-optics`) luminous daytime California sky & coastal 2-4 km aerial perspective
         // haze (`AT_RAY` feeds `vol_aerial`/cloud/wire haze only; LUT passes read raw `sky_atmo.wgsl`).
-        let atmo = include_str!("sky_atmo.wgsl")
+        let atmo = crate::wgsl!("sky_atmo.wgsl")
             .replacen("const AT_DAY_OPTICS: f32 = 0.0;", "const AT_DAY_OPTICS: f32 = 1.0;", 1)
             .replacen(
                 "const AT_RAY: vec3<f32> = vec3<f32>(5.802e-3, 13.558e-3, 33.1e-3);",
@@ -4262,12 +4265,12 @@ pub fn look_common_source() -> String {
             );
         s.push_str(&atmo);
     } else {
-        s.push_str(include_str!("sky_atmo.wgsl")); // the atmosphere tables' sampling helpers
+        s.push_str(crate::wgsl!("sky_atmo.wgsl")); // the atmosphere tables' sampling helpers
     }
     s.push_str(&crate::sky::sea_wgsl()); // sky
     s.push_str(&shader_features().wgsl()); // the features compiled in (stage P1)
     s.push_str(&format!("const SF_DOLORES_OPTICS: bool = {dolores_optics};\n"));
-    s.push_str(include_str!("landmarks_deck.wgsl")); // the landmark decks' room and the player's contact occlusion (`SF_LANDMARK_ACCESS`)
+    s.push_str(crate::wgsl!("landmarks_deck.wgsl")); // the landmark decks' room and the player's contact occlusion (`SF_LANDMARK_ACCESS`)
     s
 }
 
@@ -4615,7 +4618,7 @@ impl LookGpu {
         // Shadow cull.
         let cull_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("look_shadow_cull.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("look_shadow_cull.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::wgsl!("look_shadow_cull.wgsl").into()),
         });
         let cull_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow-cull-bgl"),
@@ -4645,7 +4648,7 @@ impl LookGpu {
         // Shadow depth.
         let depth_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("look_shadow_draw.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("look_shadow_draw.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::wgsl!("look_shadow_draw.wgsl").into()),
         });
         let depth_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow-depth-bgl"),
@@ -4695,7 +4698,7 @@ impl LookGpu {
         let depth_pipeline_sloped = depth_with("shadow-depth (slope bias)", wgpu::DepthBiasState { constant: 0, slope_scale: SLOPE_BIAS_SCALE, clamp: SLOPE_BIAS_CLAMP });
 
         // Sky (inside the city pass: same targets and sample count).
-        let sky_src = format!("{}\n{}\n{}", look_common_source(), crate::sky::urban_sky_wgsl(), include_str!("look_sky.wgsl")); // (`--urban-sky`) the stars' constants
+        let sky_src = format!("{}\n{}\n{}", look_common_source(), crate::sky::urban_sky_wgsl(), crate::wgsl!("look_sky.wgsl")); // (`--urban-sky`) the stars' constants
         let sky_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("look_sky.wgsl"), source: wgpu::ShaderSource::Wgsl(sky_src.into()) });
         // + the sky uniform (moon, stars).
         let look_only_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("look-only-bgl"), entries: &[entry(0, vf, ubuf), entry(1, vf, ubuf)] });
@@ -4733,7 +4736,7 @@ impl LookGpu {
         });
 
         // Post.
-        let post_src = format!("{}\n{}\n{}\n{}", look_common_source(), DISPLAY_SHADER, camera_wgsl(), include_str!("look_post.wgsl"));
+        let post_src = format!("{}\n{}\n{}\n{}", look_common_source(), DISPLAY_SHADER, camera_wgsl(), crate::wgsl!("look_post.wgsl"));
         let post_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("look_post.wgsl"), source: wgpu::ShaderSource::Wgsl(post_src.into()) });
         let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post-bgl"),
@@ -7189,10 +7192,10 @@ mod market_shader_tests {
     fn gather() -> String {
         format!(
             "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
-            include_str!("sky_common.wgsl"),
+            crate::wgsl!("sky_common.wgsl"),
             crate::sky::sea_wgsl(),
             crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(shader_features().cinematic) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(),
-            sf_select(include_str!("sky_lights.wgsl"))
+            sf_select(crate::wgsl!("sky_lights.wgsl"))
         )
     }
 
@@ -7452,11 +7455,11 @@ mod unified_reflect_window_sunlight_tests {
             "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             crate::water::common_source(false, crate::water::ShaderBits { features: 0, parts: 0, debug: 0.0, optics: false }),
             look_common_source(),
-            include_str!("sky_light_core.wgsl"),
+            crate::wgsl!("sky_light_core.wgsl"),
             LOOK_EXT_WGSL,
-            sf_select(include_str!("water.wgsl")),
-            include_str!("water_surf.wgsl"),
-            include_str!("water_spray.wgsl"),
+            sf_select(crate::wgsl!("water.wgsl")),
+            crate::wgsl!("water_surf.wgsl"),
+            crate::wgsl!("water_spray.wgsl"),
             crate::far_shadow::WGSL,
             crate::probe_grid::wgsl(true),
         )
@@ -7655,11 +7658,11 @@ mod hybrid_rooms_tests {
             "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             crate::water::common_source(false, crate::water::ShaderBits { features: 0, parts: 0, debug: 0.0, optics: false }),
             look_common_source(),
-            include_str!("sky_light_core.wgsl"),
+            crate::wgsl!("sky_light_core.wgsl"),
             LOOK_EXT_WGSL,
-            sf_select(include_str!("water.wgsl")),
-            include_str!("water_surf.wgsl"),
-            include_str!("water_spray.wgsl"),
+            sf_select(crate::wgsl!("water.wgsl")),
+            crate::wgsl!("water_surf.wgsl"),
+            crate::wgsl!("water_spray.wgsl"),
             crate::far_shadow::WGSL,
             crate::probe_grid::wgsl(true),
         )
@@ -7909,10 +7912,10 @@ mod agent_interior_volume_tests {
             city_shader_source_variant_probes(ambient, shadows, false),
             "const SF_PEOPLE_SHADING: bool = true;\nconst SF_PEOPLE_BOUNCE: bool = true;\nconst SF_PEOPLE_LAMPS: bool = true;",
             crate::agents::car_wgsl(),
-            include_str!("agents_types.wgsl"),
-            include_str!("agents_common.wgsl"),
-            sf_select(include_str!("agents_draw.wgsl")),
-            sf_select(include_str!("sky_velocity.wgsl")),
+            crate::wgsl!("agents_types.wgsl"),
+            crate::wgsl!("agents_common.wgsl"),
+            sf_select(crate::wgsl!("agents_draw.wgsl")),
+            sf_select(crate::wgsl!("sky_velocity.wgsl")),
         )
     }
 
@@ -7972,10 +7975,10 @@ mod agent_interior_volume_tests {
                 let ag_full = format!(
                     "{ag_city}\nconst SF_PEOPLE_SHADING: bool = true;\nconst SF_PEOPLE_BOUNCE: bool = true;\nconst SF_PEOPLE_LAMPS: bool = true;\n{}\n{}\n{}\n{}\n{}",
                     crate::agents::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    sf_select(include_str!("agents_draw.wgsl")),
-                    sf_select(include_str!("sky_velocity.wgsl")),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    sf_select(crate::wgsl!("sky_velocity.wgsl")),
                 );
                 validate(&format!("{name}/agent-opaque"), &ag_full);
                 assert!(!ag_full.contains("// sf:"), "{name}/agent-opaque: leftover sf directive");

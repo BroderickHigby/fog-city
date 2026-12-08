@@ -824,7 +824,7 @@ mod tests {
     /// room is drawn.
     #[test]
     fn the_windows_run_only_behind_their_levels() {
-        let draw = include_str!("draw.wgsl");
+        let draw = crate::wgsl!("draw.wgsl");
         let before = |src: &str, call: &str, guard: &str| {
             let at = src.find(call).unwrap_or_else(|| panic!("{call} not called"));
             assert_eq!(src.matches(call).count(), 1, "{call} called once");
@@ -833,13 +833,13 @@ mod tests {
         };
         before(draw, "wx_window_life_pre(", "if (sl_level() != 0u) {");
         before(draw, "wx_window(&s, &m,", "if (wx_level() != 0u || sl_level() != 0u) {");
-        let fa = include_str!("facade_age.wgsl");
+        let fa = crate::wgsl!("facade_age.wgsl");
         let block = fa.find("if (wx_level() != 0u) {\n        // weathering (`--grime`, weathering.wgsl): streaks").expect("fa_apply's grime block");
         let call = fa.find("wx_window_trim(").expect("wx_window_trim called");
         assert!(call > block && !fa[block..call].contains("\n    }\n"), "wx_window_trim inside the grime block");
-        let rooms = include_str!("rooms.wgsl");
+        let rooms = crate::wgsl!("rooms.wgsl");
         before(rooms, "wx_room_life(", "if (rm_w5.x > 0.5) {");
-        let wx = include_str!("weathering.wgsl");
+        let wx = crate::wgsl!("weathering.wgsl");
         assert_eq!(wx.matches("rm_w5 = ").count(), 2, "rm_w5 set by wx_window_life_pre and cleared by wx_window only");
         let w = &wx[wx.find("fn wx_window(").unwrap()..];
         assert!(w[..w.find('}').unwrap()].contains("rm_w5 = vec4<f32>(0.0);"));

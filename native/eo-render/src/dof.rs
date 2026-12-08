@@ -69,7 +69,7 @@ const TILE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
 
 /// Complete WGSL source for `dof.wgsl` composed after `sky_common.wgsl`.
 pub fn shader_source() -> String {
-    format!("{}\n{}", include_str!("sky_common.wgsl"), include_str!("dof.wgsl"))
+    format!("{}\n{}", crate::wgsl!("sky_common.wgsl"), crate::wgsl!("dof.wgsl"))
 }
 
 struct CachedBinds {

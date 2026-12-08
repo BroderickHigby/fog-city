@@ -175,7 +175,7 @@ pub fn wgsl() -> String {
         l[2],
         plants_m()[0],
         plants_m()[1],
-        include_str!("yards.wgsl")
+        crate::wgsl!("yards.wgsl")
     )
 }
 
@@ -244,14 +244,14 @@ mod tests {
 
     #[test]
     fn the_shader_reads_what_words_writes() {
-        let s = include_str!("yards.wgsl");
+        let s = crate::wgsl!("yards.wgsl");
         assert!(s.contains(&format!("const YD_HEAD: u32 = {}u;", HEAD_WORDS)));
         assert!(s.contains(&format!("const YD_MAP: u32 = {}u;", MAP_WORDS)));
         assert!(s.contains("@group(0) @binding(31)"));
         if !on() {
             assert!(!wgsl().contains("@binding(31)"), "without the yards the city's source has no binding 31");
         }
-        assert!(include_str!("draw.wgsl").contains("yd_ground(&s, in.world, n, dpx, dpy)"), "draw.wgsl's terrain branch asks yd_ground first");
+        assert!(crate::wgsl!("draw.wgsl").contains("yd_ground(&s, in.world, n, dpx, dpy)"), "draw.wgsl's terrain branch asks yd_ground first");
         let lib = include_str!("lib.rs");
         assert!(lib.contains("buf_entry(31, fs, storage(true))") && lib.contains("binding: 31"), "the draw layout and group carry binding 31");
     }

@@ -166,7 +166,7 @@ pub struct RtContact {
 
 /// Full shader source (ray-query extension + look common + rt_scene + rt_contact).
 pub fn shader_source() -> String {
-    crate::rt_scene::module_source(include_str!("rt_contact.wgsl"))
+    crate::rt_scene::module_source(crate::wgsl!("rt_contact.wgsl"))
 }
 
 fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {

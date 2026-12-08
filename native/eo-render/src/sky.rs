@@ -1276,7 +1276,7 @@ pub fn cine_lamps_wgsl(on: bool) -> String {
     if on {
         // (stage L3) the streak lights' pick (sky.rs `streaks_pipe`)
         src += &format!("const LT_STREAK_CAP: u32 = {STREAK_CAP}u;\n");
-        src += include_str!("sky_streaks.wgsl");
+        src += crate::wgsl!("sky_streaks.wgsl");
         if crate::look::shader_features().lamp_streaks {
             src += &crate::sky_reflect::lamp_streaks_gather_wgsl(); // (`--lamp-streaks`, the reflect track)
         }
@@ -1437,9 +1437,9 @@ impl SkyGpu {
             label: Some("sky-lights-bgl"),
             entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, sbuf(false)), entry(4, cs, sbuf(false)), entry(5, cs, sbuf(true)), entry(6, cs, sbuf(true)), entry(7, cs, ubuf), entry(8, cs, sbuf(false)), entry(9, cs, sbuf(true)), entry(10, cs, sbuf(true)), entry(11, cs, sbuf(true)), entry(12, cs, sbuf(true)), entry(13, cs, sbuf(false))],
         });
-        let sky_only = include_str!("sky_common.wgsl");
+        let sky_only = crate::wgsl!("sky_common.wgsl");
         // (`--supermarket`) the market's practicals' blocks (`// sf:SUPERMARKET`) with its code compiled in.
-        let lm = module("sky_lights.wgsl", format!("{sky_only}\n{}\nconst LT_TILE_M: f32 = {:.1};\n{}{}{}", sea_wgsl(), eo_street::STREET_TILE_M, crate::shop_lights::wgsl(), cine_lamps_wgsl(crate::look::shader_features().cinematic) + &night_photometry_wgsl() + &lamp_bounce_wgsl() + &lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl"))));
+        let lm = module("sky_lights.wgsl", format!("{sky_only}\n{}\nconst LT_TILE_M: f32 = {:.1};\n{}{}{}", sea_wgsl(), eo_street::STREET_TILE_M, crate::shop_lights::wgsl(), cine_lamps_wgsl(crate::look::shader_features().cinematic) + &night_photometry_wgsl() + &lamp_bounce_wgsl() + &lamp_units_wgsl(), crate::look::sf_select(crate::wgsl!("sky_lights.wgsl"))));
         let ll = layout("sky-lights-layout", &lights_bgl);
         let lights_pipes = [
             compute("lights_lamps", &ll, &lm, "lights_lamps"),
@@ -1454,7 +1454,7 @@ impl SkyGpu {
         let lamp_streaks_pipe = (crate::look::shader_features().cinematic && crate::look::shader_features().lamp_streaks).then(|| compute("lights_lamp_streaks", &ll, &lm, "lights_lamp_streaks"));
 
         // Cloud noise (once).
-        let (vol_src, noise_src) = include_str!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
+        let (vol_src, noise_src) = crate::wgsl!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
         let noise_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sky-noise-bgl"),
             entries: &[entry(0, cs, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba8Unorm, view_dimension: wgpu::TextureViewDimension::D3 })],
@@ -1525,8 +1525,8 @@ impl SkyGpu {
                 entry(24, cs, t2(true)),
             ],
         });
-        let atmo_src = include_str!("sky_atmo.wgsl");
-        let vm = module("sky_volume.wgsl", format!("{common}\n{vol_src}\n{}", include_str!("sky_clouds.wgsl"))); // + the cloud density and light
+        let atmo_src = crate::wgsl!("sky_atmo.wgsl");
+        let vm = module("sky_volume.wgsl", format!("{common}\n{vol_src}\n{}", crate::wgsl!("sky_clouds.wgsl"))); // + the cloud density and light
         // the atmosphere tables (Hillaire 2020), rebuilt each frame (the sun moves, the eye climbs).
         let atmo_sizes = [(256u32, 64u32), (32, 32), (192, 108)];
         let atmo_tex: Vec<wgpu::Texture> = ["sky-atmo-transmittance", "sky-atmo-multi", "sky-atmo-view"]
@@ -1550,7 +1550,7 @@ impl SkyGpu {
             label: Some("sky-atmo-bgl"),
             entries: &[entry(0, cs, ubuf), entry(1, cs, store(wgpu::TextureFormat::Rgba16Float)), entry(2, cs, t2(true)), entry(3, cs, t2(true)), entry(4, cs, samp)],
         });
-        let am = module("sky_atmo_luts.wgsl", format!("{sky_only}\n{atmo_src}\n{}", include_str!("sky_atmo_luts.wgsl")));
+        let am = module("sky_atmo_luts.wgsl", format!("{sky_only}\n{atmo_src}\n{}", crate::wgsl!("sky_atmo_luts.wgsl")));
         let al = layout("sky-atmo-layout", &atmo_bgl);
         let atmo_pipes = [compute("sky_atmo_trans", &al, &am, "at_trans_main"), compute("sky_atmo_ms", &al, &am, "at_ms_main"), compute("sky_atmo_view", &al, &am, "at_view_main")];
         // Each pass reads the tables the others wrote, never the one it writes (a 1 x 1 placeholder there).
@@ -1634,7 +1634,7 @@ impl SkyGpu {
                 entry(9, cs, samp),
             ],
         });
-        let rcm = module("sky_recon.wgsl", format!("{common}\n{}", include_str!("sky_recon.wgsl")));
+        let rcm = module("sky_recon.wgsl", format!("{common}\n{}", crate::wgsl!("sky_recon.wgsl")));
         let recon_pipe = compute("sky_recon", &layout("sky-recon-layout", &recon_bgl), &rcm, "rc_main");
 
         // Resolve.
@@ -1657,7 +1657,7 @@ impl SkyGpu {
                 entry(11, fs, sbuf(true)),
             ],
         });
-        let rm = module("sky_resolve.wgsl", format!("{common}\n{}", crate::look::sf_select(include_str!("sky_resolve.wgsl"))));
+        let rm = module("sky_resolve.wgsl", format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"))));
         let resolve_pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sky-resolve"),
             layout: Some(&layout("sky-resolve-layout", &resolve_bgl)),
@@ -1697,7 +1697,7 @@ impl SkyGpu {
         // (`--cine-camera`) the camera model's prefilter compiled in or out (`SF_CAMERA`) and its constants.
         let bm = module(
             "sky_bloom.wgsl",
-            format!("{sky_only}\n{}\n{}", crate::cine_post::bloom_wgsl(crate::look::shader_features().camera), crate::look::sf_select(include_str!("sky_bloom.wgsl"))),
+            format!("{sky_only}\n{}\n{}", crate::cine_post::bloom_wgsl(crate::look::shader_features().camera), crate::look::sf_select(crate::wgsl!("sky_bloom.wgsl"))),
         );
         let bl = layout("sky-bloom-layout", &bloom_bgl);
         let bloom_pipes = [compute("bloom_prefilter", &bl, &bm, "bloom_prefilter"), compute("bloom_down", &bl, &bm, "bloom_down"), compute("bloom_up", &bl, &bm, "bloom_up")];
@@ -1717,7 +1717,7 @@ impl SkyGpu {
                 wgpu::BindGroupEntry { binding: 2, resource: sprites.as_entire_binding() },
             ],
         });
-        let fm = module("sky_fx.wgsl", format!("{common}\n{}", include_str!("sky_fx.wgsl")));
+        let fm = module("sky_fx.wgsl", format!("{common}\n{}", crate::wgsl!("sky_fx.wgsl")));
         let fl = layout("sky-fx-layout", &fx_bgl);
         let fx_pipe = |label: &str, vs: &str, fsn: &str, blend: wgpu::BlendState| {
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -4012,7 +4012,7 @@ mod lamp_map_tests {
 
     #[test]
     fn the_shaders_lamp_map_constants_are_the_bakes() {
-        let src = include_str!("look_light.wgsl");
+        let src = crate::wgsl!("look_light.wgsl");
         for (k, v) in [("LK_LAMP_MAP_SIZE", LAMP_MAP_SIZE as f32), ("LK_LAMP_MAP_TEXEL_M", LAMP_MAP_TEXEL_M), ("LK_LAMP_MAP_ORIGIN_M", LAMP_MAP_ORIGIN_M)] {
             assert!(src.contains(&format!("const {k}: f32 = {v:?};")), "{k} is not {v}");
         }
@@ -4042,13 +4042,13 @@ mod market_lights_tests {
     fn the_light_params_are_the_gathers() {
         let f = crate::look::ShaderFeatures { supermarket: true, ..crate::look::ShaderFeatures::ALL };
         let src = crate::look::with_shader_features(f, || {
-            format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", include_str!("sky_common.wgsl"), super::sea_wgsl(), crate::shop_lights::wgsl() + &super::cine_lamps_wgsl(true) + &super::night_photometry_wgsl() + &super::lamp_bounce_wgsl() + &super::lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl")))
+            format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", crate::wgsl!("sky_common.wgsl"), super::sea_wgsl(), crate::shop_lights::wgsl() + &super::cine_lamps_wgsl(true) + &super::night_photometry_wgsl() + &super::lamp_bounce_wgsl() + &super::lamp_units_wgsl(), crate::look::sf_select(crate::wgsl!("sky_lights.wgsl")))
         });
         let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
         let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("LtParams")).expect("LtParams");
         let naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
         assert_eq!(span as usize, std::mem::size_of::<super::LtParams>());
-        let off = crate::look::with_shader_features(crate::look::ShaderFeatures::ALL, || crate::look::sf_select(include_str!("sky_lights.wgsl")));
+        let off = crate::look::with_shader_features(crate::look::ShaderFeatures::ALL, || crate::look::sf_select(crate::wgsl!("sky_lights.wgsl")));
         assert!(!off.contains("interior: vec4<f32>"));
         assert_eq!(std::mem::offset_of!(super::LtParams, interior) + 16, std::mem::size_of::<super::LtParams>(), "the row is last");
     }
@@ -4063,14 +4063,14 @@ mod night_lights_core_tests {
         let src = crate::look::with_shader_features(f, || {
             format!(
                 "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
-                include_str!("sky_common.wgsl"),
+                crate::wgsl!("sky_common.wgsl"),
                 sea_wgsl(),
                 crate::shop_lights::wgsl()
                     + &cine_lamps_wgsl(f.cinematic)
                     + &night_photometry_wgsl()
                     + &lamp_bounce_wgsl()
                     + &lamp_units_wgsl(),
-                crate::look::sf_select(include_str!("sky_lights.wgsl"))
+                crate::look::sf_select(crate::wgsl!("sky_lights.wgsl"))
             )
         });
         let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
@@ -4173,7 +4173,7 @@ mod tests {
 
     #[test]
     fn sky_volume_clouds_and_resolve_shaders_validate_and_respect_bindings() {
-        let (vol_src, _) = include_str!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
+        let (vol_src, _) = crate::wgsl!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
         for (name, f) in [
             ("none", crate::look::ShaderFeatures::NONE),
             ("all", crate::look::ShaderFeatures::ALL),
@@ -4188,7 +4188,7 @@ mod tests {
         ] {
             crate::look::with_shader_features(f, || {
                 let common = crate::look::look_common_source();
-                let vm_src = format!("{common}\n{vol_src}\n{}", include_str!("sky_clouds.wgsl"));
+                let vm_src = format!("{common}\n{vol_src}\n{}", crate::wgsl!("sky_clouds.wgsl"));
                 let (vm, vinfo) = validate_wgsl(&format!("sky_volume+clouds ({name})"), &vm_src);
                 for ep in ["vol_main", "cl_shadow_main", "cl_shadow_full_main", "cl_refl_main", "cl_refl_full_main", "cl_refl_down_main"] {
                     assert!(vm.entry_points.iter().any(|e| e.name == ep), "missing entry point {ep}");
@@ -4217,15 +4217,15 @@ mod tests {
                         }
                     }
                 }
-                let rs_src = format!("{common}\n{}", crate::look::sf_select(include_str!("sky_resolve.wgsl")));
+                let rs_src = format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl")));
                 let (rm, _) = validate_wgsl(&format!("sky_resolve ({name})"), &rs_src);
                 assert!(rm.entry_points.iter().any(|e| e.name == "resolve_fs"));
             });
         }
         // Guard against regressions in our key Pillar 4C fixes:
-        let resolve = include_str!("sky_resolve.wgsl");
+        let resolve = crate::wgsl!("sky_resolve.wgsl");
         assert!(resolve.contains("rs_fallback_fog(dist, ray)"), "thin-geometry fallback fog must be wired in rs_volume");
-        let clouds = include_str!("sky_clouds.wgsl");
+        let clouds = crate::wgsl!("sky_clouds.wgsl");
         assert!(clouds.contains("vec3<f32>(1.16, 0.96, 0.62)"), "cl_refl altocumulus sunset tint must match sky_volume.wgsl");
     }
 
@@ -4250,7 +4250,7 @@ mod tests {
         ] {
             crate::look::with_shader_features(f, || {
                 let common = crate::look::look_common_source();
-                let selected = crate::look::sf_select(include_str!("sky_resolve.wgsl"));
+                let selected = crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"));
                 assert_eq!(selected.contains("let taa_polish_on"), expect_polish, "{label}");
                 assert_eq!(selected.contains("let jit_px ="), expect_taau, "{label}");
                 let src = format!("{common}\n{selected}");
@@ -4279,7 +4279,7 @@ mod tests {
     #[test]
     fn the_far_haze_validates_and_is_as_before_without_it() {
         let play = crate::look::ShaderFeatures { aaa_buildings: crate::look::AAA_ALL, cinematic: true, camera: true, camera_bits: crate::cine_post::CAM_BITS_ALL, taa_polish: true, ..crate::look::ShaderFeatures::ALL };
-        let resolve = |f: crate::look::ShaderFeatures| crate::look::with_shader_features(f, || format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(include_str!("sky_resolve.wgsl"))));
+        let resolve = |f: crate::look::ShaderFeatures| crate::look::with_shader_features(f, || format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"))));
         let base = resolve(play);
         assert_eq!(base, resolve(crate::look::ShaderFeatures { far_haze: false, far_filter: true, ..play }), "off: the resolve as before");
         assert!(base.contains("let w = near_skyline * day_a * clear_air;\n") && !base.contains("rs_far_pull_back"));

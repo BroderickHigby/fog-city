@@ -277,7 +277,7 @@ fn the_vegetation_seams_compose_and_validate() {
     };
     let off = leaf_pbr_source_for(0);
     assert!(!off.contains("LP_DIAG") && !off.contains("// ld:"), "off: no debug path");
-    assert_eq!(marker_select(include_str!("props_leaf_pbr.wgsl"), "ld", false).lines().filter(|l| l.contains("LP_DIAG")).count(), 0);
+    assert_eq!(marker_select(crate::wgsl!("props_leaf_pbr.wgsl"), "ld", false).lines().filter(|l| l.contains("LP_DIAG")).count(), 0);
     for nature in [0, NATURE_CROWN | NATURE_LEAF_SHADE | NATURE_FOLIAGE | NATURE_PROP_FAR] {
         for aaa_buildings in [0, AAA_DETAIL] {
             let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
@@ -299,24 +299,24 @@ fn the_vegetation_seams_compose_and_validate() {
     for f in ["fn pr_local(", "fn pr_local_dir(", "fn pr_world(", "fn pr_world_leaf(", "const PR_LEAF_CHROMA"] {
         assert_eq!(types.matches(f).count(), 1, "{f} once in the composed types");
     }
-    assert!(!include_str!("props_types.wgsl").contains("fn pr_world("), "the instance transform lives in props_instance.wgsl");
-    assert!(include_str!("props_draw.wgsl").contains("fn pr_vs_core(") && include_str!("props_draw.wgsl").contains("return pr_vs_core(pos, normal, uv, color, material, sway, ii);"));
-    assert!(include_str!("props_draw.wgsl").contains("if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {"), "the luminaire glass test leaves the leaves' card ids alone");
+    assert!(!crate::wgsl!("props_types.wgsl").contains("fn pr_world("), "the instance transform lives in props_instance.wgsl");
+    assert!(crate::wgsl!("props_draw.wgsl").contains("fn pr_vs_core(") && crate::wgsl!("props_draw.wgsl").contains("return pr_vs_core(pos, normal, uv, color, material, sway, ii);"));
+    assert!(crate::wgsl!("props_draw.wgsl").contains("if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {"), "the luminaire glass test leaves the leaves' card ids alone");
 }
 
 #[test]
 fn park_botanical_shader_flags_and_validation() {
     use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_FOLIAGE, NATURE_LEAF_SHADE, NATURE_PROP_FAR};
     let flag = crate::props_lib::P_PARK_BOTANICAL;
-    assert!(include_str!("props_draw.wgsl").contains(&format!("const PR_PARK_BOT: u32 = {flag}u;")));
-    assert!(include_str!("props_shadow.wgsl").contains(&format!("const PR_S_PARK_BOT: u32 = {flag}u;")));
+    assert!(crate::wgsl!("props_draw.wgsl").contains(&format!("const PR_PARK_BOT: u32 = {flag}u;")));
+    assert!(crate::wgsl!("props_shadow.wgsl").contains(&format!("const PR_S_PARK_BOT: u32 = {flag}u;")));
     let validate = |label: &str, source: &str| {
         let module = wgpu::naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)
             .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
     };
-    let shadow_src = format!("{}\n{}", pr_types_src(), include_str!("props_shadow.wgsl"));
+    let shadow_src = format!("{}\n{}", pr_types_src(), crate::wgsl!("props_shadow.wgsl"));
     validate("props_shadow.wgsl", &shadow_src);
     for nature in [0, NATURE_CROWN | NATURE_LEAF_SHADE | NATURE_FOLIAGE | NATURE_PROP_FAR] {
         for aaa_buildings in [0, AAA_DETAIL] {
@@ -333,7 +333,7 @@ fn park_botanical_shader_flags_and_validation() {
 fn leaf_pbr_off_leaves_the_shaders_as_they_were() {
     let off = cull_source(None, false);
     assert!(!off.contains("PR_LP") && !off.contains("lp:") && !off.contains("pr_lp_view"));
-    let file = marker_select(include_str!("props_cull.wgsl"), "ti", false);
+    let file = marker_select(crate::wgsl!("props_cull.wgsl"), "ti", false);
     let unmarked: String = file.lines().filter(|l| !l.contains("lp:")).map(|l| format!("{l}\n")).collect();
     // every line of the off text is the file's own, in order (the routed blocks only taken out)
     let mut it = unmarked.lines();
@@ -453,12 +453,12 @@ struct LeafFall {
 /// (`--leaf-fall`) The falling leaves' module: the leaf pipeline's (`leaf_pbr_source_for(0)`, its
 /// lighting) with props_leaf_fall.wgsl appended.
 pub(crate) fn leaf_fall_source() -> String {
-    format!("{}\n{}", leaf_pbr_source_for(0), include_str!("props_leaf_fall.wgsl"))
+    format!("{}\n{}", leaf_pbr_source_for(0), crate::wgsl!("props_leaf_fall.wgsl"))
 }
 
 /// props_leaf_legacy.wgsl with its `llh:` block for `--legacy-leaf-hue` (`on`).
 pub(crate) fn leaf_legacy_wgsl(on: bool) -> String {
-    marker_select(include_str!("props_leaf_legacy.wgsl"), "llh", on)
+    marker_select(crate::wgsl!("props_leaf_legacy.wgsl"), "llh", on)
 }
 
 /// (`--tree-impostors` off) the cull's text is the file's with the `ti:` blocks' on halves left
@@ -471,7 +471,7 @@ fn tree_impostors_off_leaves_the_cull_as_it_was() {
         let on = cull_source(lp, true);
         assert!(!on.contains("ti:") && on.contains("m.casts.z == 0u || dl < m.lod.y") && on.contains("let end = select(m.lod.w, min(m.lod.y, m.lod.w), m.casts.z != 0u);"));
         // the off text: the file's lines in order, each `ti:` block's off half kept
-        let file = include_str!("props_cull.wgsl");
+        let file = crate::wgsl!("props_cull.wgsl");
         let mut keep = true;
         let mut lines = vec![];
         for l in file.lines() {
@@ -522,7 +522,7 @@ pub(crate) fn pr_types_src_with(birds: bool, bank_flowers: bool, verge_life: boo
         crate::props_lib2::YARD_FENCE,
         crate::props_lib2::YARD_ITEM_BASE,
         crate::props_lib2::YARD_BACK_BASE + crate::props_lib2::yard_backs::COUNT,
-        crate::props_lib2::ground_plant_models::types_wgsl(&format!("{}\n{}", include_str!("props_types.wgsl"), include_str!("props_instance.wgsl")))
+        crate::props_lib2::ground_plant_models::types_wgsl(&format!("{}\n{}", crate::wgsl!("props_types.wgsl"), crate::wgsl!("props_instance.wgsl")))
     ) + &leaf_legacy_wgsl(veg_bits() & VEG_LEGACY_LEAF_HUE != 0)
 }
 
@@ -887,7 +887,7 @@ pub(crate) fn marker_select(src: &str, tag: &str, on: bool) -> String {
 /// (`--tree-impostors`, `ti`) a model's camera end (its `cast[2]`: at its mid level's end,
 /// props_lib2.rs `TREE_MID_END_M`) read only when on (the `ti:` blocks); off, the cull as before.
 pub(crate) fn cull_source(lp_first: Option<u32>, ti: bool) -> String {
-    let body = marker_select(&marker_select(include_str!("props_cull.wgsl"), "ti", ti), "lp", lp_first.is_some());
+    let body = marker_select(&marker_select(crate::wgsl!("props_cull.wgsl"), "ti", ti), "lp", lp_first.is_some());
     match lp_first {
         Some(first) => format!(
             "// generated by props.rs cull_source (`--leaf-pbr`): meshes from PR_LP_FIRST draw their alpha-tested part in the leaf pipeline\nconst PR_LP_FIRST: u32 = {first}u;\nfn pr_lp_view(v: u32) -> bool {{ return v == 0u || v >= 4u; }}\n{body}"
@@ -904,7 +904,7 @@ pub(crate) fn leaf_pbr_source() -> String {
 }
 
 pub(crate) fn leaf_pbr_source_for(diag: u32) -> String {
-    let leaf = marker_select(include_str!("props_leaf_pbr.wgsl"), "ld", diag != 0);
+    let leaf = marker_select(crate::wgsl!("props_leaf_pbr.wgsl"), "ld", diag != 0);
     let leaf = if diag != 0 { format!("// generated by props.rs leaf_pbr_source (`--leaf-diag {diag}`)\nconst LP_DIAG: u32 = {diag}u;\n{leaf}") } else { leaf };
     let draw = format!("{}\n{}", crate::props_yards::draw_wgsl(), leaf);
     format!("{}\n{}\n{}", crate::look::props_city_base_source(), pr_types_src(), signal_light_select(&crate::look::sf_select(&draw)))
@@ -1487,7 +1487,7 @@ impl PropsGpu {
         // Optional model combinations can exceed it. Their scan uses the per-view buffers.
         let offsets_groups = if mesh_count > PROP_MESH_MAX { 1 } else { PROP_CULL_VIEWS };
         let (offsets, large_scan) = if mesh_count > PROP_MESH_MAX {
-            ("offsets_large", marker_select(include_str!("props_offsets_large.wgsl"), "lp", lp_first.is_some()))
+            ("offsets_large", marker_select(crate::wgsl!("props_offsets_large.wgsl"), "lp", lp_first.is_some()))
         } else {
             ("offsets", String::new())
         };
@@ -1731,7 +1731,7 @@ impl PropsGpu {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &pi.shadow_views, offset: 0, size: Some(std::num::NonZeroU64::new(80).unwrap()) }),
             }],
         });
-        let shadow_src = format!("{}\n{}", prop_types, include_str!("props_shadow.wgsl"));
+        let shadow_src = format!("{}\n{}", prop_types, crate::wgsl!("props_shadow.wgsl"));
         let shadow_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_shadow.wgsl"), source: wgpu::ShaderSource::Wgsl(shadow_src.into()) });
         let shadow_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("prop-shadow-layout"), bind_group_layouts: &[Some(&view_bgl), None, Some(&data_bgl)], immediate_size: 0 });
         let shadow_attrs = [attrs[0], attrs[2], attrs[4], attrs[5]];
@@ -1763,7 +1763,7 @@ impl PropsGpu {
         let shadow_cut = shadow_pipe("prop-shadow-cut", true);
 
         // wires (cull in the props' compute passes, draw in a pass of its own).
-        let wsrc = crate::look::sf_select(include_str!("props_wires.wgsl"));
+        let wsrc = crate::look::sf_select(crate::wgsl!("props_wires.wgsl"));
         let section = |tag: &str| -> String {
             let (open, close) = (format!("#ifdef_{tag}"), format!("#endif_{tag}"));
             let a = wsrc.find(&open).map(|i| i + open.len()).unwrap_or(0);
@@ -2593,16 +2593,16 @@ mod wind_tests {
     #[test]
     fn the_cull_shader_holds_max_meshes() {
         // props_cull.wgsl's workgroup array holds one view's PROP_MESH_MAX meshes (a workgroup a view)
-        let cull = include_str!("props_cull.wgsl");
+        let cull = crate::wgsl!("props_cull.wgsl");
         assert!(cull.contains(&format!("const PR_MESH_MAX: u32 = {PROP_MESH_MAX}u;")));
-        assert!(include_str!("props_types.wgsl").contains(&format!("const PR_VIEWS: u32 = {PROP_CULL_VIEWS}u;")));
+        assert!(crate::wgsl!("props_types.wgsl").contains(&format!("const PR_VIEWS: u32 = {PROP_CULL_VIEWS}u;")));
         assert!(cull.contains(&format!("var<workgroup> pr_wg: array<u32, {PROP_MESH_MAX}>;")));
     }
 
     #[test]
     fn the_cull_workgroup_memory_stays_under_32_kb() {
         // every workgroup array of props_cull.wgsl (u32 elements), as the shader declares them
-        let cull = include_str!("props_cull.wgsl");
+        let cull = crate::wgsl!("props_cull.wgsl");
         let words: u32 = cull
             .lines()
             .filter_map(|l| l.trim().strip_prefix("var<workgroup> "))
@@ -2661,7 +2661,7 @@ mod signal_light_tests {
         set_signal_light(true);
         assert!(off.contains("const PR_SIGNAL_LIGHT: bool = false;"));
         // the draw shader holds the lenses' new code with the switch on, the old without
-        let draw = crate::look::sf_select(include_str!("props_draw.wgsl"));
+        let draw = crate::look::sf_select(crate::wgsl!("props_draw.wgsl"));
         let with = signal_light_select(&draw);
         set_signal_light(false);
         let without = signal_light_select(&draw);
@@ -2791,7 +2791,7 @@ mod signal_light_tests {
             ("taa_polish+wire_light", crate::look::ShaderFeatures { taa_polish: true, wire_light: true, ..crate::look::ShaderFeatures::ALL }, true),
         ] {
             crate::look::with_shader_features(f, || {
-                let wsrc = crate::look::sf_select(include_str!("props_wires.wgsl"));
+                let wsrc = crate::look::sf_select(crate::wgsl!("props_wires.wgsl"));
                 let head = wsrc.split("#ifdef_cull").next().unwrap_or("");
                 let a = wsrc.find("#ifdef_draw").map(|i| i + "#ifdef_draw".len()).unwrap_or(0);
                 let b = wsrc.find("#endif_draw").unwrap_or(wsrc.len());
