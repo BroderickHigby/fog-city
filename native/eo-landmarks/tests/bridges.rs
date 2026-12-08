@@ -502,7 +502,7 @@ fn every_deck_lamp_has_its_standard() {
         // The approach poles are staggered. Match each surveyed row to one
         // emitter on its own side and at its measured lens elevation.
         let survey: Vec<(f64, i8, f64, u8)> =
-            serde_json::from_str(include_str!("../data/golden-gate-lamps.json")).unwrap();
+            serde_json::from_str(eo_data::tables::text("eo-landmarks/data/golden-gate-lamps.json").unwrap()).unwrap();
         assert_eq!(survey.len(), 122);
         let half_width = num(&g.dimensions, "widthM") / 2.;
         let mut lamps: Vec<_> = lights.iter().filter(|light| {

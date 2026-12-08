@@ -32,7 +32,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
-pub const SKYLINE_JSON: &str = include_str!("../data/skyline-buildings.json");
+/// The table, read at run time (`eo_data::tables`; the binaries carry a built-in copy).
+pub fn skyline_json() -> &'static str {
+    eo_data::tables::text("eo-landmarks/data/skyline-buildings.json").expect("eo-landmarks: data/skyline-buildings.json")
+}
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -410,7 +413,7 @@ pub fn data_at(level: u8) -> &'static Skyline {
     static D: [OnceLock<Skyline>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
     let level = level.clamp(2, 4);
     D[(level - 2) as usize].get_or_init(|| {
-        let mut v: Value = serde_json::from_str(SKYLINE_JSON).expect("eo-landmarks: data/skyline-buildings.json does not parse");
+        let mut v: Value = serde_json::from_str(skyline_json()).expect("eo-landmarks: data/skyline-buildings.json does not parse");
         if level >= 3 {
             overlay(&mut v, "v3");
         }
