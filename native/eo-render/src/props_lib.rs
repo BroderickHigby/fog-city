@@ -376,14 +376,23 @@ pub fn district_light_sockets(repo: &Path, js: &JsProps) -> Vec<(eo_props::Model
 /// `district_light_sockets` with the street props read by `prop` (kind -> file).
 pub fn district_light_sockets_with(repo: &Path, prop: impl Fn(&str) -> Option<eo_props::data::StreetProp>) -> Vec<(eo_props::Model, Vec<([f32; 3], [f32; 4])>)> {
     use eo_props::Model;
-    [("lampCobra", Model::LampCobra), ("lampBanner", Model::LampBanner), ("lampHistoric", Model::LampHistoric)]
+    let mut out: Vec<(Model, Vec<([f32; 3], [f32; 4])>)> = [("lampCobra", Model::LampCobra), ("lampBanner", Model::LampBanner), ("lampHistoric", Model::LampHistoric)]
         .into_iter()
         .filter_map(|(name, model)| {
             let g = read_glb(repo, &prop(name)?).ok()?;
             let s = luminaire_sockets(&glow_parts(&g));
             (!s.is_empty()).then_some((model, s))
         })
-        .collect()
+        .collect();
+    if let Some(p) = prop("lampEmbarcadero").or_else(|| eo_props::embarcadero_props::try_load(repo).map(|a| a.lamp)) {
+        if let Ok(g) = read_glb(repo, &p) {
+            let s = luminaire_sockets(&glow_parts(&g));
+            if !s.is_empty() {
+                out.push((Model::LampEmbarcadero, s));
+            }
+        }
+    }
+    out
 }
 
 /// Read a hash-verified GLB: the default scene's meshes in world frame, and
@@ -686,6 +695,13 @@ impl PropLibrary {
             h.update(b"wall-meter-v2");
             h.update(wm.prop.sha256.as_bytes());
             h.update(wm.recessed.sha256.as_bytes());
+        }
+        // Embarcadero hero street props (`embarcadero-props-v1.provenance.json`).
+        if let Some(emb) = eo_props::embarcadero_props::cached() {
+            h.update(b"embarcadero-props-v1");
+            h.update(emb.lamp.sha256.as_bytes());
+            h.update(emb.cafe_patio.sha256.as_bytes());
+            h.update(emb.tree_grate.sha256.as_bytes());
         }
         h.update(bytemuck::cast_slice(&dome));
         if let Some(ez) = x.ez {
@@ -2034,8 +2050,8 @@ pub fn is_rt_tree_model(model: u32) -> bool {
 /// bike racks, news boxes, boats, yard fences/items/backs — skipping only flat ground pads/grass).
 pub fn is_rt_prop_model(model: u32) -> bool {
     use crate::props_lib2::{
-        BOAT_BASE, MAX_SIGN_VARIANTS, OH_BASE, OH_SIGN_BASE, SIGN_MODEL_BASE, SIGNAL_LAMP_BASE, SIGNAL_LAMP_MODELS,
-        SIGNAL_POLE_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE, yard_backs,
+        BOAT_BASE, FERRY_CAFE_PATIO, LAMP_EMBARCADERO, MAX_SIGN_VARIANTS, OH_BASE, OH_SIGN_BASE, SIGN_MODEL_BASE,
+        SIGNAL_LAMP_BASE, SIGNAL_LAMP_MODELS, SIGNAL_POLE_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE, yard_backs,
     };
     use eo_props::Model as M;
     if is_rt_tree_model(model) {
@@ -2045,6 +2061,8 @@ pub fn is_rt_prop_model(model: u32) -> bool {
         || (BOAT_BASE..SIGN_MODEL_BASE).contains(&model)
         || (SIGN_MODEL_BASE..SIGNAL_POLE_BASE).contains(&model)
         || (SIGNAL_POLE_BASE..SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS).contains(&model)
+        || model == LAMP_EMBARCADERO
+        || model == FERRY_CAFE_PATIO
         || model == YARD_FENCE
         || (YARD_ITEM_BASE..YARD_BACK_BASE + yard_backs::COUNT).contains(&model)
     {
@@ -2142,7 +2160,8 @@ mod atlas_tests {
     #[test]
     fn rt_prop_and_tree_filters_cover_street_furniture_signs_boats_and_all_coastal_trees() {
         use crate::props_lib2::{
-            BOAT_BASE, MAX_SIGN_VARIANTS, OH_SIGN_BASE, SIGN_MODEL_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE,
+            BOAT_BASE, EMBARCADERO_TREE_GRATE, FERRY_CAFE_PATIO, LAMP_EMBARCADERO, MAX_SIGN_VARIANTS, OH_SIGN_BASE,
+            SIGN_MODEL_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE,
             arbor_models::ARBOR_BASE,
             vegetation_models::{V_GARDEN, V_GARDEN_TREE, V_GARDEN_TREES, V_GRASS, V_SHRUB, V_TREE, V_TREES},
         };
@@ -2164,6 +2183,9 @@ mod atlas_tests {
         assert!(is_rt_prop_model(OH_SIGN_BASE + MAX_SIGN_VARIANTS - 1));
         assert!(is_rt_prop_model(SIGN_MODEL_BASE));
         assert!(is_rt_prop_model(BOAT_BASE));
+        assert!(is_rt_prop_model(LAMP_EMBARCADERO));
+        assert!(is_rt_prop_model(FERRY_CAFE_PATIO));
+        assert!(!is_rt_prop_model(EMBARCADERO_TREE_GRATE));
         assert!(is_rt_prop_model(YARD_FENCE));
         assert!(is_rt_prop_model(YARD_ITEM_BASE));
         assert!(is_rt_prop_model(YARD_BACK_BASE));
@@ -2181,5 +2203,24 @@ mod atlas_tests {
         }
         assert!(is_rt_tree_model(ARBOR_BASE));
         assert!(is_rt_tree_model(M::Palm as u32));
+    }
+
+    #[test]
+    fn embarcadero_lamp_extracts_twin_luminaire_sockets_from_shipped_glb() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let js = eo_props::JsProps::load().expect("js props");
+        let sockets = district_light_sockets(&repo, &js);
+        let (_, twin) = sockets
+            .iter()
+            .find(|(m, _)| *m == eo_props::Model::LampEmbarcadero)
+            .expect("LampEmbarcadero twin sockets missing");
+        assert_eq!(twin.len(), 2, "expected 2 twin globe sockets on lampEmbarcadero-v1.glb, got {}", twin.len());
+        let mut xs: Vec<f32> = twin.iter().map(|(c, _)| c[0]).collect();
+        xs.sort_by(|a, b| a.total_cmp(b));
+        assert!((xs[0] + 0.68).abs() < 0.05 && (xs[1] - 0.68).abs() < 0.05, "unexpected twin arm X centers: {xs:?}");
+        for (c, params) in twin {
+            assert!((c[1] - 4.975).abs() < 0.12, "unexpected globe height y={}", c[1]);
+            assert!((params[3] - 0.5).abs() < 1e-4, "each twin globe must carry 0.5 light share, got {}", params[3]);
+        }
     }
 }

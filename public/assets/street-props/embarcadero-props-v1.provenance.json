@@ -1,0 +1,255 @@
+{
+  "version": "embarcadero-props-v1",
+  "note": "San Francisco Embarcadero promenade and Ferry Building hero street furniture modelled from parameters by scripts/assets/build-embarcadero-props-v1.py in Blender: no imported, generated or traced geometry and no downloaded imagery. Frame: glTF Y up, origin at ground centre y = 0.0, +X along the street/promenade/arcade, -Z toward roadway/promenade front. Materials share one albedo, one tangent-space normal, and one ORM JPEG per asset; `body` is always first.",
+  "assets": {
+    "embarcaderoTreeGrate": {
+      "path": "public/assets/street-props/embarcaderoTreeGrate-v1.glb",
+      "url": "/assets/street-props/embarcaderoTreeGrate-v1.glb",
+      "sha256": "0044dddf212aa1a567dbcd234430265029763d36fc7e184635d626fa2f710dd0",
+      "bytes": 231388,
+      "triangles": 1528,
+      "triangleBudget": 1800,
+      "dimensionsM": [
+        1.8,
+        0.045,
+        1.8
+      ],
+      "boundsM": {
+        "min": [
+          -0.9,
+          -0.02,
+          -0.9
+        ],
+        "max": [
+          0.9,
+          0.025,
+          0.9
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "body"
+      ],
+      "atlasPx": 512,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 39362
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 65596
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 76035
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-embarcadero-props-v1.py",
+        "scriptSha256": "c1b401052c0249b883e73a0a545b5e32a4c829fb8069baf0c9aeb8fc0c12a15f",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "front": "-Z (promenade/roadway)",
+      "outerDiameterM": 1.8,
+      "innerOpeningDiameterM": 0.56,
+      "skirtBottomY": -0.02,
+      "rimTopY": 0.025
+    },
+    "ferryCafePatio": {
+      "path": "public/assets/street-props/ferryCafePatio-v1.glb",
+      "url": "/assets/street-props/ferryCafePatio-v1.glb",
+      "sha256": "de356d3de3a6870edb389e829d5730f7aafb7d551649b2ecf812bdcaf07123b5",
+      "bytes": 469792,
+      "triangles": 5008,
+      "triangleBudget": 5500,
+      "dimensionsM": [
+        4.2,
+        2.58,
+        2.6368
+      ],
+      "boundsM": {
+        "min": [
+          -2.1,
+          0,
+          -1.292
+        ],
+        "max": [
+          2.1,
+          2.58,
+          1.3448
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "body"
+      ],
+      "atlasPx": 512,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 5551
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 78444
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 114823
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-embarcadero-props-v1.py",
+        "scriptSha256": "c1b401052c0249b883e73a0a545b5e32a4c829fb8069baf0c9aeb8fc0c12a15f",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "front": "-Z (promenade/roadway)",
+      "bayPitchM": 4.2,
+      "railingZ": -1.18,
+      "umbrellaHeightM": 2.58,
+      "tilingNote": "Tiles seamlessly end-to-end along +X at 4.20 m pitch (right panel meets next bay left pier at x = +2.10)"
+    },
+    "lampEmbarcadero": {
+      "path": "public/assets/street-props/lampEmbarcadero-v1.glb",
+      "url": "/assets/street-props/lampEmbarcadero-v1.glb",
+      "sha256": "547a405b1b5f1fec97ea14b14989b02bc32fac656ddbb227bc0ed10ce5d5d0ab",
+      "bytes": 277728,
+      "triangles": 3420,
+      "triangleBudget": 3600,
+      "dimensionsM": [
+        1.724,
+        5.45,
+        0.4472
+      ],
+      "boundsM": {
+        "min": [
+          -0.862,
+          0,
+          -0.2236
+        ],
+        "max": [
+          0.862,
+          5.45,
+          0.2236
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "body",
+        "lamp_glass"
+      ],
+      "atlasPx": 512,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 5528
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 61165
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            512,
+            512
+          ],
+          "bytes": 59426
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-embarcadero-props-v1.py",
+        "scriptSha256": "c1b401052c0249b883e73a0a545b5e32a4c829fb8069baf0c9aeb8fc0c12a15f",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "front": "-Z (promenade/roadway)",
+      "lights": [
+        [
+          -0.68,
+          4.975,
+          0.0
+        ],
+        [
+          0.68,
+          4.975,
+          0.0
+        ]
+      ],
+      "heightM": 5.45,
+      "armReachM": 0.68,
+      "lightNote": "twin upright acorn lamp_glass centres on +/-0.68 m scroll arms along +/-X"
+    }
+  },
+  "dimensionSources": [
+    {
+      "id": "sf-embarcadero-historic-twin-lamp",
+      "value": "Historic San Francisco Embarcadero waterfront promenade fluted cast-iron twin-globe ornamental light standard (~17.5-18 ft / 5.45 m overall, twin upright frosted acorn globes on +/-0.68 m scroll arms, teal-blue coastal paint with weathered zinc/pewter dome caps)",
+      "url": "https://www.sfpuc.gov/sites/default/files/documents/20220201StreetlightCatalog.pdf",
+      "usedFor": "lampEmbarcadero-v1.glb overall height (5.45 m), octagonal bolted plinth, fluted shaft, twin scroll arms (+/-0.68 m), upright frosted acorn globes and zinc caps"
+    },
+    {
+      "id": "sf-ferry-building-arcade-cafe",
+      "value": "Ferry Building south arcade outdoor dining patio bay (~4.2 m modular arcade pitch, ~2.8 m octagonal warm buttercream/golden-yellow canvas market umbrella, dark charcoal-green square Parisian bistro tables and slatted metal chairs, dark olive-charcoal cast-iron X-brace railing with paneled corner piers and square planters)",
+      "url": "https://www.ferrybuildingmarketplace.com/",
+      "usedFor": "ferryCafePatio-v1.glb modular 4.20 m x 2.70 m bay footprint, umbrella canopy height (2.02-2.58 m), bistro table height (0.74 m), chair seat height (0.45 m), cast-iron railing height (0.95 m, piers 1.05 m)"
+    },
+    {
+      "id": "sf-better-streets-tree-grate",
+      "value": "San Francisco Embarcadero promenade circular cast-iron pedestrian tree grate (6 ft / 1.80 m outer diameter, 22 in / 0.56 m inner trunk opening, ADA flush lip <= 1/4 in bevel transition, multi-segment radial drainage slots)",
+      "url": "https://sfbetterstreets.org/find-project-types/greening-elements/street-trees/",
+      "usedFor": "embarcaderoTreeGrate-v1.glb 1.80 m outer diameter, 0.56 m inner bark-mulch bed, 4-segment bolted cast-iron web and raised beveled retaining ring"
+    }
+  ],
+  "materialNames": {
+    "body": "all opaque weathered surfaces (cast iron, zinc cap, canvas umbrella, bistro set, railing, planter/shrub, tree grate & bark mulch)",
+    "lamp_glass": "frosted milky-white acorn lantern globes on lampEmbarcadero; emissiveFactor is the 3000 K night colour scaled by lamp state"
+  }
+}
