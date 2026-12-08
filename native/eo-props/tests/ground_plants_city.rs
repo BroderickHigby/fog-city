@@ -69,6 +69,12 @@ fn market_street_verge_grows_clumped_grass_tufts_clear_of_paving_and_buildings()
     let paths = eo_data::DataPaths::discover().unwrap();
     let w = eo_props::load_world(&paths).unwrap();
     let t = gp::table();
+    // Guard against sub-pixel LOD 1 collapse on coastal grass tufts (`poa`).
+    let poa_sp = &t[gp::species::index("poa").unwrap()];
+    let poa_l1 = gp::grow(poa_sp, poa_sp.bloom_pool(), 1);
+    let (mn, mx) = poa_l1.bounds();
+    assert!(poa_l1.triangles() >= 120, "poa LOD 1 too sparse ({} tris)", poa_l1.triangles());
+    assert!((mx[0] - mn[0]).max(mx[2] - mn[2]) >= 0.26, "poa LOD 1 crown too narrow ({:?}..{:?})", mn, mx);
     // Market Street sightline ahead of (2061.8, -1710.8) looking SW away from the Ferry Building.
     let (ax, az) = (2051.9_f64, -1700.9_f64);
     let plants = w.ground_plants_in(ax - 18.0, az - 18.0, ax + 18.0, az + 18.0);
@@ -83,12 +89,14 @@ fn market_street_verge_grows_clumped_grass_tufts_clear_of_paving_and_buildings()
         })
         .collect();
     assert!(
-        verge_tufts.len() >= 15,
-        "expected >= 15 verge grass/weed tufts along Market St verge, got {}",
+        verge_tufts.len() >= 50,
+        "expected >= 50 clumped verge grass/sedge tufts along Market St verge, got {}",
         verge_tufts.len()
     );
     let poa_count = verge_tufts.iter().filter(|p| t[p.species as usize].id == "poa").count();
-    assert!(poa_count >= 8, "expected >= 8 coastal grass (poa) tufts on Market St verge, got {poa_count}");
+    let strap_count = verge_tufts.iter().filter(|p| t[p.species as usize].id == "agapanthus").count();
+    assert!(poa_count >= 35, "expected >= 35 coastal grass (poa) tufts on Market St verge, got {poa_count}");
+    assert!(strap_count >= 4, "expected >= 4 arching strap-sedge (agapanthus) anchor tussocks on Market St verge, got {strap_count}");
     for p in &verge_tufts {
         let (x, z) = (p.pos[0], p.pos[2]);
         assert!(!w.street.buildings.contains(x, z), "verge tuft at ({x:.2}, {z:.2}) inside a building");
@@ -96,5 +104,11 @@ fn market_street_verge_grows_clumped_grass_tufts_clear_of_paving_and_buildings()
         let g = w.ground(x, z);
         assert!((p.pos[1] - g).abs() < 0.05, "verge tuft at ({x:.2}, {z:.2}) y={:.3} vs ground={g:.3}", p.pos[1]);
     }
-    eprintln!("Market St verge: {} total ground plants, {} unpaved verge tufts ({} poa)", plants.len(), verge_tufts.len(), poa_count);
+    eprintln!(
+        "Market St verge: {} total ground plants, {} unpaved verge tufts ({} poa, {} agapanthus)",
+        plants.len(),
+        verge_tufts.len(),
+        poa_count,
+        strap_count,
+    );
 }
