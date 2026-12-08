@@ -578,44 +578,82 @@ fn park_trail(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx: vec3<f3
     cc0_ground_apply(s, n, tap.alb.rgb, tap.rough, tap.ao, tap.n * near, near);
 }
 
-// Slopes of three wind-driven wave bands. The footprint removes unresolved
-// waves from the normal and transfers their variance into the reflection lobe.
+// Delicate lacy wake/splash crest foam for inland lakes (`park_lake` and `park_littoral`):
+// replaces coarse milky white clouds with tight, footprint-filtered frothy filaments strictly
+// along steep turbulent wave crests, returning `vec2(lacy_foam, wake_steepness)`.
+fn park_lq_foam_lacy(
+    p: vec2<f32>,
+    along: vec2<f32>,
+    t: f32,
+    grad: vec2<f32>,
+    st: vec4<f32>,
+    ph: vec4<f32>,
+    lq_w: f32,
+    px: f32,
+) -> vec2<f32> {
+    let steep = length(grad) * lq_w;
+    let turb_src = max(st.w * 0.45, ph.b * 0.60);
+    let crest_e = clamp(
+        smoothstep(0.055, 0.34, steep) * 0.78 + smoothstep(0.22, 0.82, turb_src) * 0.62,
+        0.0,
+        1.0,
+    ) * lq_w;
+    if (crest_e <= 0.02) {
+        return vec2<f32>(0.0, steep);
+    }
+    let f_vis = 1.0 - smoothstep(0.015, 0.16, px);
+    let p_drift = p - along * (t * 0.18);
+    let n_foam = 0.56 * st_noise(p_drift * 5.8 + vec2<f32>(3.1, 8.7))
+               + 0.44 * mix(0.5, st_noise(p_drift * 16.5 + vec2<f32>(11.4, 2.9)), f_vis);
+    let lacy = smoothstep(0.46, 0.84, n_foam + 0.30 * crest_e - 0.16) * smoothstep(0.10, 0.58, crest_e);
+    return vec2<f32>(lacy, steep);
+}
+
+// Multi-directional finite-crest wind wave bands for basic inland lakes (`--no-park-lake-optics`).
+// Uses isotropic warped wavelets (`park_wave_band`) so sun glint stays smooth without parallel
+// corduroy stripes, and couples crisp `LiquidGpu` wave slopes + lacy wake crests.
 fn park_lake(s: ptr<function, Surface>, p: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>) {
     let wind = skyu.wind.xy;
     let along = select(vec2<f32>(0.8, 0.6), wind / max(length(wind), 0.001), length(wind) > 0.01);
     let side = vec2<f32>(-along.y, along.x);
-    let q = vec2<f32>(dot(p.xz, along), dot(p.xz, side));
     let t = skyu.wet.w;
     let px = max(length(dx.xz), length(dy.xz));
-    let wind_field = st_noise(p.xz * 0.12 + 4.3);
-    let k = vec3<f32>(5.6, 14.2, 38.0);
-    let visible = vec3<f32>(1.0) - smoothstep(vec3<f32>(0.8), vec3<f32>(3.14), k * px);
-    // Wind ripples break into short crests as the wind varies across the lake.
-    let phase_warp = vec2<f32>(st_noise(q * 0.57), st_noise(q.yx * 0.48 + 9.2)) - 0.5;
-    let wave = q + 0.65 * phase_warp;
-    let phase = vec3<f32>(wave.x + 0.23 * wave.y, 0.76 * wave.x - 0.65 * wave.y, 0.86 * wave.x + 0.51 * wave.y) * k;
-    let slope = cos(phase + wind_field * vec3<f32>(2.2, 4.0, 1.1) - t * vec3<f32>(3.2, 5.8, 9.1)) * visible * vec3<f32>(0.041, 0.025, 0.016);
-    let h = along * (slope.x + 0.76 * slope.y + 0.86 * slope.z) + side * (0.23 * slope.x - 0.65 * slope.y + 0.51 * slope.z);
-    var v = h * (0.45 + 0.75 * wind_field) * clamp(0.55 + length(wind) * 0.13, 0.55, 1.45);
-    var lake_albedo = vec3<f32>(0.012, 0.032, 0.025);
-    var lake_rough = 0.065 + 0.045 * (1.0 - visible.y);
+    let wind_field = 0.48 + 0.78 * st_noise(p.xz * 0.095 - along * t * 0.042 + vec2<f32>(4.3, 1.9));
+    let strength = wind_field * clamp(0.42 + 0.18 * length(wind), 0.42, 1.55);
+    // Four widely angled finite-crest wave bands prevent parallel corduroy sun-glint bars.
+    let h = 0.088 * park_wave_band(p.xz, along, 1.10, t, px, vec2<f32>(2.8, 41.4))
+          + 0.064 * park_wave_band(p.xz, 0.7547 * along + 0.6561 * side, 0.46, t, px, vec2<f32>(12.6, 3.5))
+          + 0.044 * park_wave_band(p.xz, 0.6018 * along - 0.7986 * side, 0.21, t, px, vec2<f32>(23.9, 5.6))
+          + 0.026 * park_wave_band(p.xz, -0.3256 * along + 0.9455 * side, 0.095, t, px, vec2<f32>(31.4, 17.2));
+    var v = h * strength;
+    var lake_albedo = vec3<f32>(0.011, 0.031, 0.024);
+    var lake_rough = sqrt(
+        0.010 + strength * strength * (
+            0.0022 * smoothstep(0.020, 0.060, px)
+            + 0.0045 * smoothstep(0.058, 0.175, px)
+            + 0.0085 * smoothstep(0.165, 0.480, px)
+        ),
+    );
     // (`--liquid-physics`) Couple real 2D propagating ripples, rain rings, and wading/boat wakes
-    // from the shared liquid solver into park lakes and ponds.
+    // from the shared liquid solver into park lakes and ponds without milky white cloud smears.
     if (lq_active()) {
         let lq_w = lq_window_w(p.xz);
         if (lq_w > 0.01) {
             let grad = lq_grad_h(p.xz);
             let st = lq_state(p.xz);
             let ph = lq_phase(p.xz);
-            v = v + grad * (2.6 * lq_w);
-            let splash = clamp(max(st.w * 0.55, ph.b * 0.7), 0.0, 1.0) * lq_w;
-            if (splash > 0.02) {
-                lake_albedo = mix(lake_albedo, vec3<f32>(0.62, 0.72, 0.74), splash * 0.55);
-                lake_rough = mix(lake_rough, 0.28, splash * 0.65);
+            let lq_slope = clamp(grad * (2.8 * lq_w), vec2<f32>(-0.55), vec2<f32>(0.55));
+            v = v + lq_slope;
+            let fm = park_lq_foam_lacy(p.xz, along, t, grad, st, ph, lq_w, px);
+            let lacy = fm.x;
+            let steep = fm.y;
+            if (lacy > 0.005 || steep > 0.01) {
+                let cosine = max(0.02, normalize(frame.cam_pos.xyz - p).y);
+                let fres_keep = 1.0 - 0.58 * pow(1.0 - cosine, 4.0);
+                lake_albedo = mix(lake_albedo, vec3<f32>(0.24, 0.31, 0.30), lacy * fres_keep * 0.32);
+                lake_rough = clamp(mix(lake_rough, 0.22, lacy * 0.40) + min(steep * 0.045, 0.04), 0.03, 0.42);
             }
         }
-    } else {
-        lake_rough = 0.095 + 0.035 * (1.0 - visible.y);
     }
     (*s).n = normalize(vec3<f32>(-v.x, 1.0, -v.y));
     (*s).albedo = lake_albedo;
@@ -1010,58 +1048,118 @@ fn park_littoral(s: ptr<function, Surface>, world: vec3<f32>, dx: vec3<f32>, dy:
     let shelter = mix(0.50, 1.0, smoothstep(0.0, 12.0, bank_m));
     let gust = 0.45 + 0.85 * st_noise(p * 0.085 - along * t * 0.045);
     let h = 0.094 * park_wave_band(p, along, 0.96, t, px, vec2<f32>(2.8, 41.4))
-          + 0.067 * park_wave_band(p, 0.82*along + 0.57236*side, 0.38, t, px, vec2<f32>(12.6, 3.5))
-          + 0.040 * park_wave_band(p, 0.67*along - 0.74236*side, 0.14, t, px, vec2<f32>(23.9, 5.6));
+          + 0.067 * park_wave_band(p, 0.82 * along + 0.57236 * side, 0.38, t, px, vec2<f32>(12.6, 3.5))
+          + 0.040 * park_wave_band(p, 0.67 * along - 0.74236 * side, 0.14, t, px, vec2<f32>(23.9, 5.6))
+          + 0.022 * park_wave_band(p, -0.34 * along + 0.9404 * side, 0.085, t, px, vec2<f32>(31.4, 17.2));
     let strength = shelter * gust * clamp(0.38 + 0.20 * length(wind), 0.38, 1.6);
-    (*s).n = normalize(vec3<f32>(-h.x * strength, 1.0, -h.y * strength));
-    // Natural multi-scale freshwater lakebed: domain-warped silt bars, sunken
-    // organic detritus clouds, and sparse irregular cobbles/pebbles.
+
+    // (`--liquid-physics`) Couple live 2D propagating ripples, duck/boat wakes, and rain
+    // disturbances from `LiquidGpu` directly into optical littoral lakes so `--park-lake-optics`
+    // preserves crisp wake distortion, subtle translucent crest foam, and live caustic modulation.
+    var lq_slope = vec2<f32>(0.0);
+    var lq_lacy = 0.0;
+    var lq_steep = 0.0;
+    if (lq_active()) {
+        let lq_w = lq_window_w(p);
+        if (lq_w > 0.01) {
+            let lq_g = lq_grad_h(p);
+            let lq_st = lq_state(p);
+            let lq_ph = lq_phase(p);
+            lq_slope = clamp(lq_g * (2.85 * lq_w), vec2<f32>(-0.55), vec2<f32>(0.55));
+            let fm = park_lq_foam_lacy(p, along, t, lq_g, lq_st, lq_ph, lq_w, px);
+            lq_lacy = fm.x;
+            lq_steep = fm.y;
+        }
+    }
+    let total_slope = h * strength + lq_slope;
+    (*s).n = normalize(vec3<f32>(-total_slope.x, 1.0, -total_slope.y));
+
+    let v_dir = normalize(frame.cam_pos.xyz - world);
+    let cosine = max(0.02, v_dir.y);
+    let transmitted_cosine = sqrt(1.0 - (1.0 - cosine * cosine) / (1.333 * 1.333));
+    let fres_lake = 0.0204 + 0.9796 * pow(1.0 - cosine, 5.0);
+    let trans_view = 1.0 - fres_lake;
+
+    // Resolve shore distance seamlessly for both GGP (`SF_PARK_MARGINS`) and citywide inland
+    // lakes/lagoons/reservoirs outside GGP's margin atlas (falling back cleanly to `bank_m`).
+    var bank_d = bank_m;
+    var elev_ok = 1.0;
+    if (SF_PARK_MARGINS && bank_m < 10.5) {
+        let margin = park_margin_sample(p);
+        if (margin.y < 8.8 && margin.z > -100.0) {
+            bank_d = min(bank_m, margin.y);
+            elev_ok = 1.0 - smoothstep(0.10, 0.72, abs(world.y - margin.z));
+        }
+    }
+    let depth_m = min(bank_d * 0.24, 3.8);
+    // Snell-refracted bed coordinates warped gently by live wind + `LiquidGpu` wave slopes.
+    let p_bed = p - v_dir.xz * (depth_m * 0.52 / max(transmitted_cosine, 0.35)) + total_slope * (depth_m * 0.36);
+
+    // Natural multi-scale freshwater lakebed: domain-warped silt bars, sunken organic detritus,
+    // and crisp refracted Franciscan cobbles/pebbles near shallow banks.
     let bw = vec2<f32>(
-        st_noise(p * 0.37 + vec2<f32>(2.1, 8.4)),
-        st_noise(p * 0.37 + vec2<f32>(13.5, 4.9)),
+        st_noise(p_bed * 0.37 + vec2<f32>(2.1, 8.4)),
+        st_noise(p_bed * 0.37 + vec2<f32>(13.5, 4.9)),
     ) - 0.5;
-    let bp = p + bw * 1.4;
+    let bp = p_bed + bw * 1.4;
     let silt_macro = 0.62 * st_noise(bp * 0.65 + vec2<f32>(5.2, 1.7))
                    + 0.38 * st_noise(bp * 2.4 + vec2<f32>(9.3, 6.1));
-    let silt_fine = 0.58 * st_noise(p * 7.5 + bw * 2.1)
-                  + 0.42 * st_noise(p * 21.0 + vec2<f32>(4.7, 12.8));
-    var bottom = mix(vec3<f32>(0.030, 0.032, 0.018), vec3<f32>(0.098, 0.082, 0.048), silt_macro)
-               * (0.78 + 0.42 * silt_fine);
+    let silt_fine = 0.58 * st_noise(p_bed * 7.5 + bw * 2.1)
+                  + 0.42 * st_noise(p_bed * 21.0 + vec2<f32>(4.7, 12.8));
+    var bottom = mix(vec3<f32>(0.036, 0.038, 0.022), vec3<f32>(0.132, 0.108, 0.062), silt_macro)
+               * (0.80 + 0.40 * silt_fine);
     var meniscus = 0.0;
-    if (SF_PARK_MARGINS && bank_m < 9.0) {
-        let margin = park_margin_sample(p);
-        let bank_d = margin.y;
-        let shallow = (1.0 - smoothstep(0.05, 1.6 + 2.4 * silt_macro, bank_d))
-                    * (1.0 - smoothstep(0.10, 0.65, abs(world.y - margin.z)));
-        meniscus = (1.0 - smoothstep(0.0, 0.35 + 0.45 * silt_macro, bank_d)) * shallow;
+    let shallow_zone = (1.0 - smoothstep(0.05, 2.2 + 2.6 * silt_macro, bank_d)) * elev_ok;
+    if (shallow_zone > 0.002) {
+        meniscus = (1.0 - smoothstep(0.0, 0.35 + 0.45 * silt_macro, bank_d)) * shallow_zone;
         // Submerged dark peat/silt and sunken leaf detritus gathering near shore.
         let detritus_n = 0.55 * st_noise(bp * 1.35 + vec2<f32>(17.2, 3.8))
-                       + 0.45 * st_noise(p * 5.8 + bw * 1.6);
-        let detritus_m = smoothstep(0.32, 0.74, detritus_n) * shallow;
-        let peat = mix(vec3<f32>(0.015, 0.013, 0.009), vec3<f32>(0.048, 0.036, 0.018), silt_fine);
-        bottom = mix(bottom, peat * (0.74 + 0.52 * silt_fine), detritus_m * 0.84);
-        // Sparse, organically shaped submerged cobbles and pebbles (non-periodic).
-        let cobble = park_bed_stones(p, px, 0.21, 0.26, 11.3);
-        let q_rot = vec2<f32>(p.x * 0.78 - p.y * 0.62, p.x * 0.62 + p.y * 0.78);
-        let pebble = park_bed_stones(q_rot + vec2<f32>(3.7, 9.1), px, 0.078, 0.32, 47.9);
-        let stone_vis = shallow * exp(-bank_d * 0.30);
-        bottom = mix(bottom, pebble.rgb, pebble.a * stone_vis * 0.72);
-        bottom = mix(bottom, cobble.rgb, cobble.a * stone_vis * 0.86);
+                       + 0.45 * st_noise(p_bed * 5.8 + bw * 1.6);
+        let detritus_m = smoothstep(0.36, 0.78, detritus_n) * shallow_zone;
+        let peat = mix(vec3<f32>(0.017, 0.015, 0.010), vec3<f32>(0.052, 0.039, 0.020), silt_fine);
+        bottom = mix(bottom, peat * (0.76 + 0.48 * silt_fine), detritus_m * 0.74);
+        // Organically shaped submerged river cobbles and gravel reading crisply in littoral shallows.
+        let cobble = park_bed_stones(p_bed, px, 0.22, 0.32, 11.3);
+        let q_rot = vec2<f32>(p_bed.x * 0.78 - p_bed.y * 0.62, p_bed.x * 0.62 + p_bed.y * 0.78);
+        let pebble = park_bed_stones(q_rot + vec2<f32>(3.7, 9.1), px, 0.082, 0.38, 47.9);
+        let stone_vis = shallow_zone * exp(-bank_d * 0.24);
+        bottom = mix(bottom, pebble.rgb * 1.38, pebble.a * stone_vis * 0.78);
+        bottom = mix(bottom, cobble.rgb * 1.48, cobble.a * stone_vis * 0.90);
         // Darken very shallow submerged silt right against the wet shore edge.
-        let shore_ao = 1.0 - 0.38 * (1.0 - smoothstep(0.0, 0.62, bank_d)) * shallow;
+        let shore_ao = 1.0 - 0.34 * (1.0 - smoothstep(0.0, 0.58, bank_d)) * shallow_zone;
         bottom *= shore_ao;
     }
-    let caustic = clamp(1.0 + (h.x + h.y) * 2.6 * (1.0 - smoothstep(0.4, 3.2, bank_m)), 0.80, 1.22);
+
+    // Animated dual-layer sunlit caustics modulated by both wind wavelets and live `LiquidGpu` waves.
+    let c_p = p_bed * 2.35 + total_slope * 1.65;
+    let c_n1 = abs(st_noise(c_p + vec2<f32>(t * 0.25, -t * 0.18)) - 0.5) * 2.0;
+    let c_n2 = abs(st_noise(c_p * 1.68 + vec2<f32>(-t * 0.20, t * 0.29) + vec2<f32>(5.7, 2.3)) - 0.5) * 2.0;
+    let c_web = pow(1.0 - min(c_n1, c_n2), 3.4);
+    let sun_up = smoothstep(0.05, 0.35, look.key_dir.y);
+    let shallow_c = (1.0 - smoothstep(0.35, 4.6, bank_d)) * elev_ok;
+    let wave_caustic = (h.x + h.y) * 2.4 + (lq_slope.x + lq_slope.y) * 3.2;
+    let caustic = clamp(1.0 + wave_caustic * shallow_c + (c_web * 0.64 - 0.08) * shallow_c * sun_up, 0.78, 1.58);
     bottom *= caustic;
-    let body = vec3<f32>(0.011, 0.032, 0.023);
-    let cosine = max(0.0, normalize(frame.cam_pos.xyz-world).y);
-    let transmitted_cosine = sqrt(1.0 - (1.0 - cosine*cosine)/(1.333*1.333));
-    let transmission = exp(-min(bank_m * 0.30, 4.5) * vec3<f32>(1.65, 0.97, 1.19) / transmitted_cosine);
-    (*s).albedo = mix(body, bottom, transmission);
+
+    // Beer-Lambert littoral clarity at steep-to-mid view angles weighted by Fresnel transmission
+    // `(1 - F)` so grazing mirror reflections of overhanging trees and bridges stay deeply saturated.
+    let body = vec3<f32>(0.010, 0.030, 0.021);
+    let transmission = exp(-depth_m * vec3<f32>(1.42, 0.82, 1.06) / transmitted_cosine) * trans_view;
+    var lake_alb = mix(body * (0.65 + 0.35 * trans_view), bottom, transmission);
+    if (lq_lacy > 0.005) {
+        let fres_foam = 1.0 - 0.58 * pow(1.0 - cosine, 4.0);
+        lake_alb = mix(lake_alb, vec3<f32>(0.25, 0.33, 0.31), lq_lacy * fres_foam * 0.34);
+    }
+    (*s).albedo = lake_alb;
+
     // Unresolved slope variance broadens the reflection without flicker.
-    (*s).rough = sqrt(0.008 + strength*strength*(0.002*smoothstep(0.028,0.077,px)
-                   + 0.005*smoothstep(0.076,0.209,px) + 0.009*smoothstep(0.192,0.528,px)));
-    (*s).rough = mix((*s).rough, 0.115, meniscus * 0.75);
+    var r_lake = sqrt(0.008 + strength * strength * (0.002 * smoothstep(0.028, 0.077, px)
+                   + 0.005 * smoothstep(0.076, 0.209, px) + 0.009 * smoothstep(0.192, 0.528, px)));
+    r_lake = mix(r_lake, 0.115, meniscus * 0.72);
+    if (lq_lacy > 0.005 || lq_steep > 0.01) {
+        r_lake = clamp(mix(r_lake, 0.23, lq_lacy * 0.42) + min(lq_steep * 0.045, 0.04), 0.025, 0.42);
+    }
+    (*s).rough = r_lake;
     (*s).metal = 0.0;
     (*s).env = ENV_PARK_LAKE;
 }
