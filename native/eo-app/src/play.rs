@@ -66,6 +66,10 @@ struct PlayOpts {
     vehicle: VehicleConfig,
     contact_physics: bool,
     pedestrian_physics: bool,
+    /// (`--dog-physics` / `--no-dog-physics`; on in `--play` with contact physics) realistic
+    /// dynamic Rapier rigid bodies (11.5 kg mass, quadruped balance, slope alignment, contact
+    /// impulses, taut-leash tension) for nearby `--npc-life` companion dogs.
+    dog_physics: bool,
     /// (`--npc-interact`; off by default, not in the play look) the on-foot player bumps
     /// and shoves walkers (with the pedestrian physics it turns on) and takes a stopped
     /// simulated car with F.
@@ -346,6 +350,7 @@ fn base_args() -> Args {
         play_globals: None, // set below for `--play` and `--play-look`
         npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna` (off, also in the play look)
         pigeons: false, // `--pigeons` (off, also in the play look)
+        crows: false, // `--crows` (off, also in the play look)
         animal_sounds: true, // `--no-animal-sounds`
         player_dna: None, // `--player-dna`
         supermarket: false, // `--supermarket` (off, also in the play look)
@@ -379,7 +384,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         && !raw.iter().any(|s| s == "--no-boat-interiors");
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, dog_physics: true, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -421,6 +426,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--physics-location" => o.physics_location = Some(val()?.into()),
             "--pedestrian-physics" => o.pedestrian_physics = true,
             "--no-pedestrian-physics" => o.pedestrian_physics = false,
+            "--dog-physics" => o.dog_physics = true,
+            "--no-dog-physics" => o.dog_physics = false,
             // (`--npc-interact`; off by default) bumps, shoves and car theft; with the pedestrian
             // physics (a later `--no-pedestrian-physics` still wins).
             "--npc-interact" => {
@@ -849,6 +856,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
             "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
             "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons", // (off by default, not in the play look)
+            "--crows" | "--no-crows" => a.crows = s == "--crows", // (off by default, not in the play look)
             "--animal-sounds" | "--no-animal-sounds" => a.animal_sounds = s == "--animal-sounds", // (on with the animals)
             // (`--supermarket`; off by default, not part of the play look) the walkable Bay Market.
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
@@ -1933,7 +1941,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             let previous_speed = if keyboard_drive { player.vehicles[0].forward_speed(&cw) } else { 0.0 };
             let input_yaw = player.yaw;
             if live_contacts && let Some(rt) = agents_rt.as_mut() {
-                rt.sync_local_bodies(&mut traffic, &mut people, &player, &mut cw, opts.contact_physics, opts.pedestrian_physics, props_rt.as_ref());
+                rt.sync_local_bodies(&mut traffic, &mut people, &player, &mut cw, opts.contact_physics, opts.pedestrian_physics, opts.dog_physics, props_rt.as_ref());
             }
             if (access_path || boat_access) && args.vehicle_entry {
                 let lib = agents_rt.as_ref().and_then(|rt| rt.lib.as_deref());
@@ -2330,6 +2338,7 @@ mod window {
     struct App {
         contact_physics: bool,
         pedestrian_physics: bool,
+        dog_physics: bool,
         npc_interact: bool,
         interior_eye: bool,
         car_door_animation: bool,
@@ -2448,6 +2457,7 @@ mod window {
         let mut app = App {
             contact_physics: opts.contact_physics,
             pedestrian_physics: opts.pedestrian_physics,
+            dog_physics: opts.dog_physics,
             npc_interact: opts.npc_interact,
             interior_eye: args.house_finishes && args.house_furniture && opts.interior_eye,
             car_door_animation: opts.car_door_animation,
@@ -2734,7 +2744,7 @@ mod window {
                 }
                 if let Some(g) = &mut self.gfx {
                     g.agents.fit_player_vehicles(&mut g.visual, &mut self.player, &mut self.cw);
-                    g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, Some(&g.props));
+                    g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, self.dog_physics, Some(&g.props));
                     // (`--npc-interact`) F on foot with none of the player's own cars at hand takes a stopped simulated car.
                     if self.npc_interact
                         && !self.car_access.is_active()
@@ -4907,6 +4917,15 @@ mod play_defaults_tests {
         ] {
             assert_eq!(parse(&raw(flags)).unwrap().0.boat_interiors, expected);
         }
+    }
+
+    #[test]
+    fn dog_physics_is_on_by_default_in_play_with_kill_switch() {
+        assert!(parse_full(&raw(&["--play"])).unwrap().1.dog_physics);
+        assert!(!parse_full(&raw(&["--play", "--no-dog-physics"])).unwrap().1.dog_physics);
+        assert!(parse_full(&raw(&["--play", "--no-dog-physics", "--dog-physics"])).unwrap().1.dog_physics);
+        assert!(crate::parse_args_from(&raw(&["--no-dog-physics"])).is_ok());
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--no-dog-physics"])).is_ok());
     }
 
     #[test]

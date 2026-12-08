@@ -59,6 +59,10 @@ struct Clip {
     /// (`ride`) A lift ride seen from the rider's eye: the lift's id, up from its bottom stop or down from its
     /// top, the seconds stood at the stop before interact; the keys are then the ride's (none needed).
     ride: Option<(String, bool, f64)>,
+    /// (`flush_at_s`) Optional clip time (s) at which the camera eye acts as an on-foot player to flush nearby birds.
+    flush_at_s: Option<f64>,
+    /// (`track_creature`) Optional `"crow"` or `"pigeon"`: smoothly steers `look_at` to follow nearby / taking-off birds.
+    track_creature: Option<String>,
 }
 
 fn load(path: &Path) -> Result<Vec<Clip>> {
@@ -112,7 +116,16 @@ fn parse(v: Value) -> Result<Vec<Clip>> {
             None | Some(Value::Null) => None,
             Some(t) => Some(t.as_f64().filter(|t| (0.0..=1.0e9).contains(t)).ok_or_else(|| anyhow!("clip {name}: world_time_s is not 0 to 1e9 s"))?),
         };
-        out.push(Clip { name, seconds: seconds.clamp(0.1, 600.0), fps: f("fps", 10.0).clamp(1.0, 60.0), hour: f("time_of_day", 13.0), fov: f("fov", eo_render::camera::GAME_FOV_Y_DEG as f64), day, sky, weather, world_time, keys, ride });
+        let flush_at_s = match c.get("flush_at_s") {
+            None | Some(Value::Null) => None,
+            Some(t) => Some(t.as_f64().filter(|t| t.is_finite() && *t >= 0.0).ok_or_else(|| anyhow!("clip {name}: flush_at_s must be a non-negative number"))?),
+        };
+        let track_creature = match c.get("track_creature") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if matches!(s.as_str(), "crow" | "pigeon") => Some(s.clone()),
+            Some(_) => bail!("clip {name}: track_creature must be \"crow\" or \"pigeon\""),
+        };
+        out.push(Clip { name, seconds: seconds.clamp(0.1, 600.0), fps: f("fps", 10.0).clamp(1.0, 60.0), hour: f("time_of_day", 13.0), fov: f("fov", eo_render::camera::GAME_FOV_Y_DEG as f64), day, sky, weather, world_time, keys, ride, flush_at_s, track_creature });
     }
     Ok(out)
 }
@@ -196,7 +209,17 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
     io.renderer.look.sky.set_clock(base, 0.0); // the clip's weather while it settles
     let focus = crate::agents::AgentRuntime::focus_of(cam0.eye, cam0.forward());
     let agents = io.place_agents(focus);
+    io.agents.set_fauna_player(None);
     let settle = io.settle(&cam0, timeout)?;
+    let track_models: Option<(Option<u32>, Option<u32>)> = c.track_creature.as_deref().and_then(|which| {
+        let lib = io.agents.lib.as_deref()?;
+        let (closed, open) = match which {
+            "crow" => (eo_agents::creatures::CROW_CLOSED.name, eo_agents::creatures::CROW_OPEN.name),
+            _ => (eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name),
+        };
+        Some((lib.creature(closed).map(|m| m.model), lib.creature(open).map(|m| m.model)))
+    });
+    let mut tracked_at: Option<DVec3> = None;
     for _ in 0..48 {
         super::draw(io.ctx, io.renderer, io.attach, io.resolve, &io.targets.depth, &cam0);
     }
@@ -239,7 +262,65 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
         if i >= 2 {
             io.ctx.device.poll(eo_render::wgpu::PollType::Wait { submission_index: Some(subs[i - 2].clone()), timeout: None }).map_err(|e| anyhow!("{e}"))?;
         }
-        let cam = cam_at(i);
+        let mut cam = cam_at(i);
+        let clip_t = i as f64 / 60.0;
+        if let Some(flush_t) = c.flush_at_s {
+            if clip_t >= flush_t {
+                io.agents.set_fauna_player(Some([cam.eye.x as f64, cam.eye.y as f64, cam.eye.z as f64]));
+            } else {
+                io.agents.set_fauna_player(None);
+            }
+        }
+        if let Some((closed_m, open_m)) = track_models {
+            let scripted_at = sample(&c.keys, t0k + clip_t, |k| k.at);
+            let eye_d = DVec3::new(cam.eye.x as f64, cam.eye.y as f64, cam.eye.z as f64);
+            let snap = io.agents.snapshot();
+            let allow_air = c.flush_at_s.is_none_or(|ft| clip_t >= ft);
+            // Once flush begins, track the nearest airborne (open-wing) bird cluster launching
+            // from the flock; before flush, keep framing the ground/perched birds smoothly.
+            let mut best_air: Option<(f64, DVec3)> = None;
+            let mut best_ground: Option<(f64, DVec3)> = None;
+            for a in &snap {
+                let p = DVec3::new(a.pos[0] as f64, a.pos[1] as f64 + 0.16, a.pos[2] as f64);
+                let d_eye = p.distance(eye_d);
+                if allow_air && open_m == Some(a.model) && d_eye < 38.0 {
+                    if best_air.is_none_or(|(bd, _)| d_eye < bd) {
+                        best_air = Some((d_eye, p));
+                    }
+                } else if closed_m == Some(a.model) {
+                    let d_ref = p.distance(scripted_at);
+                    if d_ref < 8.0 && best_ground.is_none_or(|(bd, _)| d_ref < bd) {
+                        best_ground = Some((d_ref, p));
+                    }
+                }
+            }
+            let desired = if let Some((_, lead)) = best_air {
+                // Average flying birds within 8 m of the nearest airborne bird so a flushing flock stays centered.
+                let (mut sum, mut n) = (DVec3::ZERO, 0usize);
+                for a in &snap {
+                    if open_m == Some(a.model) {
+                        let p = DVec3::new(a.pos[0] as f64, a.pos[1] as f64 + 0.16, a.pos[2] as f64);
+                        if p.distance(lead) < 8.0 {
+                            sum += p;
+                            n += 1;
+                        }
+                    }
+                }
+                if n > 0 { sum / n as f64 } else { lead }
+            } else if let Some((_, p)) = best_ground {
+                scripted_at.lerp(p, 0.45)
+            } else {
+                scripted_at
+            };
+            let cur = match tracked_at {
+                Some(prev) => prev.lerp(desired, if best_air.is_some() { 0.12 } else { 0.05 }),
+                None => desired,
+            };
+            tracked_at = Some(cur);
+            let dir = (cur - eye_d).normalize_or(DVec3::NEG_Z);
+            cam.yaw = dir.x.atan2(-dir.z) as f32;
+            cam.pitch = dir.y.clamp(-0.999, 0.999).asin() as f32;
+        }
         // (`ride`) the car and its doors where the ride has them (lifts.rs), the doors closing after it
         if let (Some((l, r)), Some(cars)) = (ride_at(i), world.lift_cars.as_ref()) {
             let def = &world.lift_defs[l];
@@ -280,6 +361,7 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
     for wr in writers {
         wr.join().map_err(|_| anyhow!("a PNG writer panicked"))??;
     }
+    io.agents.set_fauna_player(None);
     super::view_bench::set_clock(view_t0 + frames as f64 / 60.0);
     io.renderer.look.sky.set_clock(base, 0.0);
     if let Some(w) = water {
@@ -338,9 +420,13 @@ mod tests {
         assert!(matches!(c[0].weather, WeatherMode::Schedule) && c[0].world_time == Some(8100.0));
         assert!(matches!(c[1].weather, WeatherMode::Preset(Kind::Storm)));
         assert!(matches!(c[2].weather, WeatherMode::Preset(Kind::Marine)));
-        for bad in [r#""day_of_year": 0"#, r#""day_of_year": "may""#, r#""sky": "storm""#, r#""sky": 3"#, r#""weather": "hail""#, r#""weather": 2"#, r#""world_time_s": -1"#] {
+        for bad in [r#""day_of_year": 0"#, r#""day_of_year": "may""#, r#""sky": "storm""#, r#""sky": 3"#, r#""weather": "hail""#, r#""weather": 2"#, r#""world_time_s": -1"#, r#""flush_at_s": -1"#, r#""track_creature": "eagle""#] {
             let v: Value = serde_json::from_str(&format!(r#"{{"name": "a", {bad}, {KEYS}}}"#)).unwrap();
             assert!(parse(v).is_err(), "{bad}");
         }
+        let v: Value = serde_json::from_str(&format!(r#"{{"name": "b", "flush_at_s": 2.5, "track_creature": "crow", {KEYS}}}"#)).unwrap();
+        let c = parse(v).unwrap();
+        assert_eq!(c[0].flush_at_s, Some(2.5));
+        assert_eq!(c[0].track_creature.as_deref(), Some("crow"));
     }
 }

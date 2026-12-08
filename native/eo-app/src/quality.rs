@@ -1849,9 +1849,12 @@ mod tests {
         // (`--pigeons`) off on every tier and in the play look; the last form wins.
         for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
             assert!(!parse(line).pigeons, "{line:?}");
+            assert!(!parse(line).crows, "{line:?}");
         }
         assert!(parse(&["--pigeons", "--quality", "hyper"]).pigeons, "a tier does not undo it");
         assert!(!parse(&["--pigeons", "--no-pigeons"]).pigeons);
+        assert!(parse(&["--crows", "--quality", "hyper"]).crows, "a tier does not undo --crows");
+        assert!(!parse(&["--crows", "--no-crows"]).crows);
         // (`--no-animal-sounds`) the animals' sounds follow them (on) unless switched off; the last form wins.
         assert!(parse(&[]).animal_sounds && parse(&["--quality", "low"]).animal_sounds);
         assert!(!parse(&["--pigeons", "--no-animal-sounds"]).animal_sounds);

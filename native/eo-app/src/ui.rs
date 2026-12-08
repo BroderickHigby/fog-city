@@ -1064,6 +1064,7 @@ fn default_args() -> Args {
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF,
         pigeons: false,
+        crows: false,
         animal_sounds: true,
         player_dna: None,
         supermarket: false,
