@@ -41,7 +41,10 @@ pub mod sward; // (`--turf-sward`) the mown sward over the mapped lawns, and the
 
 use crate::camera::{Camera, frustum_planes};
 use crate::look::LookGpu;
-use crate::scene::{BLEND_BIT, GpuObject, LOD_LANDMARK_FAR, ObjectKind, Vertex};
+use crate::scene::{
+    BLEND_BIT, GpuObject, LOD_LANDMARK_FAR, LOD_STREET_COARSE, LOD_STREET_FAR, LOD_STREET_SUPER_COARSE,
+    LOD_STREET_SUPER_FAR, ObjectKind, Vertex,
+};
 use crate::{DEPTH_FORMAT, IDS_FORMAT};
 use bytemuck::{Pod, Zeroable};
 use std::collections::{HashMap, HashSet};
@@ -392,19 +395,24 @@ fn fill_missing_normals(raw: &mut [RawVert; CHUNK_VERTS], step_m: f32) {
 }
 
 #[inline]
-fn dist_point_seg_sq_2d(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+fn closest_point_on_seg_2d(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> (f32, f32) {
     let abx = bx - ax;
     let abz = bz - az;
     let len2 = abx * abx + abz * abz;
     if len2 <= 1e-10 {
         let dx = px - ax;
         let dz = pz - az;
-        return dx * dx + dz * dz;
+        return (dx * dx + dz * dz, 0.0);
     }
     let t = (((px - ax) * abx + (pz - az) * abz) / len2).clamp(0.0, 1.0);
     let dx = px - (ax + t * abx);
     let dz = pz - (az + t * abz);
-    dx * dx + dz * dz
+    (dx * dx + dz * dz, t)
+}
+
+#[inline]
+fn dist_point_seg_sq_2d(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+    closest_point_on_seg_2d(px, pz, ax, az, bx, bz).0
 }
 
 /// True when `(px, pz)` lies inside the 2D XZ triangle `(a, b, c)` OR within `sqrt(margin_sq)`
@@ -495,7 +503,11 @@ fn apply_street_pack_into(
 
     // 1. Lift chunk vertices (and under photoreal, fine 0.25 m `ground_overlay` height/grass slots)
     // from streamed `ground_overlay` terrain triangles so narrow sloped curb shoulders never bury blades.
+    // Under photoreal, split flat/sloped lawn triangles (Pass 1a) from near-vertical `Ground` curb-skirt
+    // triangles (`face_n[1] < 0.45`, Pass 1b) so curb skirts smoothly ramp grass right up to the paving
+    // lip without smearing flat-lawn height or falsely triggering `wall_mask`.
     let v_pad = 0.15f32;
+    let mut steep_skirts: Vec<([f32; 3], [f32; 3], [f32; 3], [f32; 3], f32)> = Vec::new();
     for tri in ground_indices.chunks_exact(3) {
         let (ia, ib, ic) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
         if ia >= verts.len() || ib >= verts.len() || ic >= verts.len() {
@@ -505,10 +517,6 @@ fn apply_street_pack_into(
         let vb = verts[ib];
         let vc = verts[ic];
         let (a, b, c) = (va.pos, vb.pos, vc.pos);
-        let area2 = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
-        if area2.abs() < 1e-5 {
-            continue;
-        }
         let tmin_x = a[0].min(b[0]).min(c[0]) - v_pad;
         let tmax_x = a[0].max(b[0]).max(c[0]) + v_pad;
         let tmin_z = a[2].min(b[2]).min(c[2]) - v_pad;
@@ -516,17 +524,7 @@ fn apply_street_pack_into(
         if tmax_x < origin_x || tmin_x > grid_max_x || tmax_z < origin_z || tmin_z > grid_max_z {
             continue;
         }
-
-        let tcx0 = (((tmin_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
-        let tcx1 = (((tmax_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
-        let tcz0 = (((tmin_z - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
-        let tcz1 = (((tmax_z - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
-
         let face_n = tri_face_normal_up(a, b, c);
-        let na = unpack_normal(va.normal).unwrap_or(face_n);
-        let nb = unpack_normal(vb.normal).unwrap_or(face_n);
-        let nc = unpack_normal(vc.normal).unwrap_or(face_n);
-        let inv_area2 = 1.0 / area2;
         let (la, lb_w, lc) = if photoreal {
             (
                 vertex_lawn_weight(va.color, a[1]),
@@ -537,6 +535,27 @@ fn apply_street_pack_into(
             (0.0, 0.0, 0.0)
         };
         let tri_max_lw = la.max(lb_w).max(lc);
+        if ov_enabled && face_n[1] < 0.45 {
+            let dy = a[1].max(b[1]).max(c[1]) - a[1].min(b[1]).min(c[1]);
+            if (0.05..=0.75).contains(&dy) {
+                steep_skirts.push((a, b, c, face_n, tri_max_lw));
+            }
+            continue;
+        }
+        let area2 = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+        if area2.abs() < 1e-5 {
+            continue;
+        }
+
+        let tcx0 = (((tmin_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
+        let tcx1 = (((tmax_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
+        let tcz0 = (((tmin_z - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
+        let tcz1 = (((tmax_z - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
+
+        let na = unpack_normal(va.normal).unwrap_or(face_n);
+        let nb = unpack_normal(vb.normal).unwrap_or(face_n);
+        let nc = unpack_normal(vc.normal).unwrap_or(face_n);
+        let inv_area2 = 1.0 / area2;
 
         for gz in tcz0..=tcz1 {
             let cz_world = origin_z + gz as f32 * chunk_m;
@@ -570,7 +589,7 @@ fn apply_street_pack_into(
                             let idx = v_base + lz * CHUNK_SIDE + lx;
                             let cur = chunk_verts[idx];
                             let old_lw = ((cur.packed >> 24) & 0xff) as f32 / 255.0;
-                            let target_lw = if photoreal && tri_max_lw > 0.12 {
+                            let target_lw = if photoreal && tri_max_lw > 0.04 {
                                 old_lw.max((bw0 * la + bw1 * lb_w + bw2 * lc).max(tri_max_lw * 0.85).min(0.90))
                             } else {
                                 old_lw
@@ -580,7 +599,7 @@ fn apply_street_pack_into(
                                 let ny_y = cur.y.max(tri_y);
                                 let tn = [
                                     bw0 * na[0] + bw1 * nb[0] + bw2 * nc[0],
-                                    (bw0 * na[1] + bw1 * nb[1] + bw2 * nc[1]).max(if photoreal && tri_max_lw > 0.12 { 0.45 } else { 0.05 }),
+                                    (bw0 * na[1] + bw1 * nb[1] + bw2 * nc[1]).max(if photoreal && tri_max_lw > 0.04 { 0.45 } else { 0.05 }),
                                     bw0 * na[2] + bw1 * nb[2] + bw2 * nc[2],
                                 ];
                                 chunk_verts[idx] = pack_vert(ny_y, tn, target_lw, old_moist);
@@ -635,7 +654,7 @@ fn apply_street_pack_into(
                                     let sum = (cw0 + cw1 + cw2).max(1e-5);
                                     let (bw0, bw1, bw2) = (cw0 / sum, cw1 / sum, cw2 / sum);
                                     let tri_y = bw0 * a[1] + bw1 * b[1] + bw2 * c[1];
-                                    let cell_grass = (bw0 * la + bw1 * lb_w + bw2 * lc) > 0.06 || tri_max_lw > 0.30;
+                                    let cell_grass = (bw0 * la + bw1 * lb_w + bw2 * lc) > 0.02 || tri_max_lw > 0.08;
                                     let old_raw = read_ov_u16(ov_data, slot, ox, oz);
                                     let update = match unpack_ov_cell(old_raw, base_y) {
                                         None => Some((tri_y, cell_grass)),
@@ -654,6 +673,233 @@ fn apply_street_pack_into(
                                         dirty_ov_data_slots.insert(slot);
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Pass 1b (photoreal only): steep `Ground` curb-skirt triangles (`face_n[1] < 0.45`).
+    // Record their curb-lip top height (`skirt_top`) so adjacent flush curbs/sidewalks are never
+    // falsely classified as vertical retaining walls in `wall_mask`, and smoothly ramp the outer
+    // 0.44 m earth-bank strip into `ov_data` right up to the paving lip so 3D grass carpets the
+    // full curb slope and arches cleanly over flush concrete edges without burying or floating.
+    let mut skirt_top: HashMap<(u32, usize, usize), f32> = HashMap::new();
+    if ov_enabled && !steep_skirts.is_empty() {
+        let ramp_r = 0.46f32;
+        let pave_reach = 1.05f32;
+        let query_lawn_at = |wx: f32, wz: f32, ov_slots: &[u32], ov_data: &[u32]| -> (f32, bool) {
+            let gxi = ((wx - origin_x) / chunk_m).floor() as i32;
+            let gzi = ((wz - origin_z) / chunk_m).floor() as i32;
+            if gxi < 0 || gzi < 0 || gxi as u32 >= grid_w || gzi as u32 >= grid_h {
+                return (0.0, false);
+            }
+            let ci = grid[(gzi as u32 * grid_w + gxi as u32) as usize];
+            if ci == u32::MAX {
+                return (0.0, false);
+            }
+            let lx_w = wx - (origin_x + gxi as f32 * chunk_m);
+            let lz_w = wz - (origin_z + gzi as f32 * chunk_m);
+            let gx_v = ((lx_w / step_m).floor() as usize).min(CHUNK_SIDE - 2);
+            let gz_v = ((lz_w / step_m).floor() as usize).min(CHUNK_SIDE - 2);
+            let u = (lx_w / step_m - gx_v as f32).clamp(0.0, 1.0);
+            let v = (lz_w / step_m - gz_v as f32).clamp(0.0, 1.0);
+            let vb = ci as usize * CHUNK_VERTS + gz_v * CHUNK_SIDE + gx_v;
+            let v00 = chunk_verts[vb];
+            let v10 = chunk_verts[vb + 1];
+            let v01 = chunk_verts[vb + CHUNK_SIDE];
+            let v11 = chunk_verts[vb + CHUNK_SIDE + 1];
+            let vy = cell_tri(v00.y, v10.y, v01.y, v11.y, u, v);
+            let lw = cell_tri(
+                ((v00.packed >> 24) & 0xff) as f32 / 255.0,
+                ((v10.packed >> 24) & 0xff) as f32 / 255.0,
+                ((v01.packed >> 24) & 0xff) as f32 / 255.0,
+                ((v11.packed >> 24) & 0xff) as f32 / 255.0,
+                u,
+                v,
+            );
+            let ox = ((lx_w / ov_step).floor() as i32).clamp(0, LB_OV_SIDE as i32 - 1) as usize;
+            let oz = ((lz_w / ov_step).floor() as i32).clamp(0, LB_OV_SIDE as i32 - 1) as usize;
+            let slot = ov_slots[ci as usize];
+            if slot != u32::MAX && (slot as usize + 1) * LB_OV_SLOT_WORDS <= ov_data.len() {
+                let base_y = f32::from_bits(ov_data[slot as usize * LB_OV_SLOT_WORDS]);
+                if let Some((oy, og)) = unpack_ov_cell(read_ov_u16(ov_data, slot, ox, oz), base_y) {
+                    return (vy.max(oy), og || lw > 0.14);
+                }
+            }
+            (vy, lw > 0.14)
+        };
+
+        for (a, b, c, face_n, tri_max_lw) in steep_skirts {
+            // Slope-invariant top-lip edge selection: works on steep San Francisco streets where
+            // the two high curb-lip vertices differ in elevation along the street grade.
+            let edges = [(a, b, c), (b, c, a), (c, a, b)];
+            let mut best_edge: Option<([f32; 3], [f32; 3], [f32; 3], f32)> = None;
+            for (u, v, w) in edges {
+                let edx = v[0] - u[0];
+                let edz = v[2] - u[2];
+                let elen2 = edx * edx + edz * edz;
+                if elen2 < 0.04 * 0.04 {
+                    continue;
+                }
+                let t_w = (((w[0] - u[0]) * edx + (w[2] - u[2]) * edz) / elen2).clamp(0.0, 1.0);
+                let y_line = u[1] + t_w * (v[1] - u[1]);
+                let drop = y_line - w[1];
+                if drop >= 0.04 {
+                    if best_edge.is_none_or(|b_e| drop > b_e.3) {
+                        best_edge = Some((u, v, w, drop));
+                    }
+                }
+            }
+            let (top_a, top_b, v_lo) = match best_edge {
+                Some((u, v, w, _)) => (u, v, w),
+                None => {
+                    let mut pts = [a, b, c];
+                    pts.sort_by(|u, v| v[1].total_cmp(&u[1]));
+                    (pts[0], pts[0], pts[2])
+                }
+            };
+            let top_mid = [0.5 * (top_a[0] + top_b[0]), 0.5 * (top_a[1] + top_b[1]), 0.5 * (top_a[2] + top_b[2])];
+            let to_low = [v_lo[0] - top_mid[0], v_lo[2] - top_mid[2]];
+            let to_low_len = (to_low[0] * to_low[0] + to_low[1] * to_low[1]).sqrt();
+            let h_len = (face_n[0] * face_n[0] + face_n[2] * face_n[2]).sqrt();
+            let mut lawn_dir = if h_len > 1e-4 {
+                [face_n[0] / h_len, face_n[2] / h_len]
+            } else if to_low_len > 1e-4 {
+                [to_low[0] / to_low_len, to_low[1] / to_low_len]
+            } else {
+                continue;
+            };
+            if to_low_len > 1e-4 && (to_low[0] * lawn_dir[0] + to_low[1] * lawn_dir[1]) < 0.0 {
+                lawn_dir = [-lawn_dir[0], -lawn_dir[1]];
+            }
+            let seg_dx = top_b[0] - top_a[0];
+            let seg_dz = top_b[2] - top_a[2];
+            let seg_len = (seg_dx * seg_dx + seg_dz * seg_dz).sqrt();
+            let seg_dir = if seg_len > 1e-4 { [seg_dx / seg_len, seg_dz / seg_len] } else { [-lawn_dir[1], lawn_dir[0]] };
+
+            let (_, g_near) = query_lawn_at(top_mid[0] + lawn_dir[0] * 0.38, top_mid[2] + lawn_dir[1] * 0.38, ov_slots, ov_data);
+            let (_, g_mid) = query_lawn_at(top_mid[0] + lawn_dir[0] * 0.85, top_mid[2] + lawn_dir[1] * 0.85, ov_slots, ov_data);
+            let (_, g_far) = query_lawn_at(top_mid[0] + lawn_dir[0] * 1.45, top_mid[2] + lawn_dir[1] * 1.45, ov_slots, ov_data);
+            let skirt_is_grass = tri_max_lw > 0.02 || g_near || g_mid || g_far;
+
+            let pad_w = pave_reach + 0.15;
+            let bmin_x = top_a[0].min(top_b[0]) - pad_w;
+            let bmax_x = top_a[0].max(top_b[0]) + pad_w;
+            let bmin_z = top_a[2].min(top_b[2]) - pad_w;
+            let bmax_z = top_a[2].max(top_b[2]) + pad_w;
+            if bmax_x < origin_x || bmin_x > grid_max_x || bmax_z < origin_z || bmin_z > grid_max_z {
+                continue;
+            }
+            let scx0 = (((bmin_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
+            let scx1 = (((bmax_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
+            let scz0 = (((bmin_z - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
+            let scz1 = (((bmax_z - origin_z) / chunk_m).floor() as i32).clamp(0, grid_h as i32 - 1) as u32;
+
+            for gz in scz0..=scz1 {
+                let cz_world = origin_z + gz as f32 * chunk_m;
+                for gx in scx0..=scx1 {
+                    let ci = grid[(gz * grid_w + gx) as usize];
+                    if ci == u32::MAX || (ci as usize) >= ov_slots.len() {
+                        continue;
+                    }
+                    let cx_world = origin_x + gx as f32 * chunk_m;
+                    let v_base = ci as usize * CHUNK_VERTS;
+                    let ox0 = (((bmin_x - cx_world) / ov_step).floor() as i32).clamp(0, LB_OV_SIDE as i32 - 1) as usize;
+                    let ox1 = (((bmax_x - cx_world) / ov_step).floor() as i32).clamp(0, LB_OV_SIDE as i32 - 1) as usize;
+                    let oz0 = (((bmin_z - cz_world) / ov_step).floor() as i32).clamp(0, LB_OV_SIDE as i32 - 1) as usize;
+                    let oz1 = (((bmax_z - cz_world) / ov_step).floor() as i32).clamp(0, LB_OV_SIDE as i32 - 1) as usize;
+                    if ox0 > ox1 || oz0 > oz1 {
+                        continue;
+                    }
+                    let mut slot = ov_slots[ci as usize];
+                    if skirt_is_grass && slot == u32::MAX {
+                        let used = ov_data.len() / LB_OV_SLOT_WORDS;
+                        if used < LB_OV_MAX_SLOTS {
+                            slot = used as u32;
+                            let mut sum_y = 0.0f64;
+                            for v in &chunk_verts[v_base..v_base + CHUNK_VERTS] {
+                                sum_y += v.y as f64;
+                            }
+                            let base_y = (sum_y / CHUNK_VERTS as f64) as f32;
+                            let start = ov_data.len();
+                            ov_data.resize(start + LB_OV_SLOT_WORDS, 0);
+                            ov_data[start] = base_y.to_bits();
+                            ov_slots[ci as usize] = slot;
+                            dirty_ov_slots.insert(ci);
+                            dirty_ov_data_slots.insert(slot);
+                        }
+                    }
+                    let base_y = if slot != u32::MAX {
+                        f32::from_bits(ov_data[slot as usize * LB_OV_SLOT_WORDS])
+                    } else {
+                        0.0
+                    };
+                    for oz in oz0..=oz1 {
+                        let pz = cz_world + (oz as f32 + 0.5) * ov_step;
+                        for ox in ox0..=ox1 {
+                            let px = cx_world + (ox as f32 + 0.5) * ov_step;
+                            let (d2, seg_t) = closest_point_on_seg_2d(px, pz, top_a[0], top_a[2], top_b[0], top_b[2]);
+                            let cx_seg = top_a[0] + seg_t * seg_dx;
+                            let cz_seg = top_a[2] + seg_t * seg_dz;
+                            let rx = px - cx_seg;
+                            let rz = pz - cz_seg;
+                            let signed_in = rx * lawn_dir[0] + rz * lawn_dir[1];
+                            let along_off = (rx * seg_dir[0] + rz * seg_dir[1]).abs();
+                            let y_top = top_a[1] + seg_t * (top_b[1] - top_a[1]);
+
+                            // Record `skirt_top` up to `1.05 m` into the adjacent paving (and `0.35 m` into lawn)
+                            // so flush/banked street edges bordering a `Ground` skirt never pollute `wall_mask`.
+                            if signed_in >= -pave_reach && signed_in <= 0.35 && along_off <= 0.28 {
+                                skirt_top
+                                    .entry((ci, ox, oz))
+                                    .and_modify(|v| *v = v.max(y_top))
+                                    .or_insert(y_top);
+                            }
+
+                            if !skirt_is_grass || slot == u32::MAX {
+                                continue;
+                            }
+                            let d = d2.sqrt();
+                            if d > ramp_r || signed_in < -0.14 || signed_in > ramp_r {
+                                continue;
+                            }
+                            let old_raw = read_ov_u16(ov_data, slot, ox, oz);
+                            let old_cell = unpack_ov_cell(old_raw, base_y);
+                            let y_base = match old_cell {
+                                Some((oy, _)) => oy.min(y_top),
+                                None => {
+                                    let gx_v = (((px - cx_world) / step_m).floor() as usize).min(CHUNK_SIDE - 2);
+                                    let gz_v = (((pz - cz_world) / step_m).floor() as usize).min(CHUNK_SIDE - 2);
+                                    let u = ((px - cx_world) / step_m - gx_v as f32).clamp(0.0, 1.0);
+                                    let v = ((pz - cz_world) / step_m - gz_v as f32).clamp(0.0, 1.0);
+                                    let vb = v_base + gz_v * CHUNK_SIDE + gx_v;
+                                    cell_tri(
+                                        chunk_verts[vb].y,
+                                        chunk_verts[vb + 1].y,
+                                        chunk_verts[vb + CHUNK_SIDE].y,
+                                        chunk_verts[vb + CHUNK_SIDE + 1].y,
+                                        u,
+                                        v,
+                                    )
+                                }
+                            };
+                            let target_top = y_top - 0.008;
+                            if target_top <= y_base + 0.025 || target_top - y_base > 0.72 {
+                                continue;
+                            }
+                            let ramp_k = 1.0 - smoothstep(0.14, ramp_r, d);
+                            let ramp_y = (y_base + (target_top - y_base) * ramp_k).min(target_top);
+                            let need_write = match old_cell {
+                                None => true,
+                                Some((oy, og)) => ramp_y > oy + 0.002 || !og,
+                            };
+                            if need_write {
+                                let final_y = old_cell.map_or(ramp_y, |(oy, _)| oy.max(ramp_y));
+                                write_ov_u16(ov_data, slot, ox, oz, pack_ov_cell(true, true, final_y, base_y));
+                                dirty_ov_data_slots.insert(slot);
                             }
                         }
                     }
@@ -745,7 +991,34 @@ fn apply_street_pack_into(
                         }
                         // Classify elevated vertical retaining walls using exact barycentric `tri_y`
                         // at `(px, pz)` (NOT `tmax_y`, so sloping flush sidewalks stay flush!).
-                        let is_wall = photoreal && tri_y > eff_y + 0.22;
+                        // When a steep `Ground` curb-skirt (`skirt_top`) climbs right up to this paving
+                        // lip (e.g. Dolores St median curbs or park-to-sidewalk banks), reference `skirt_top`
+                        // so flush/banked edges stay out of `wall_mask` while true retaining walls stay in it.
+                        let skirt_near = if ov_enabled && !skirt_top.is_empty() {
+                            let ox0 = ((mx * LB_OV_SIDE) / mask_side).min(LB_OV_SIDE - 1) as i32;
+                            let oz0 = ((mz * LB_OV_SIDE) / mask_side).min(LB_OV_SIDE - 1) as i32;
+                            let mut best: Option<f32> = None;
+                            for dz in -1..=1 {
+                                let oz = oz0 + dz;
+                                if oz < 0 || oz >= LB_OV_SIDE as i32 {
+                                    continue;
+                                }
+                                for dx in -1..=1 {
+                                    let ox = ox0 + dx;
+                                    if ox < 0 || ox >= LB_OV_SIDE as i32 {
+                                        continue;
+                                    }
+                                    if let Some(&sy) = skirt_top.get(&(ci, ox as usize, oz as usize)) {
+                                        best = Some(best.map_or(sy, |b| b.max(sy)));
+                                    }
+                                }
+                            }
+                            best
+                        } else {
+                            None
+                        };
+                        let wall_ref_y = skirt_near.map_or(eff_y, |sy| eff_y.max(sy));
+                        let is_wall = photoreal && tri_y > wall_ref_y + 0.22;
                         if already_masked && !is_wall {
                             continue;
                         }
@@ -908,6 +1181,7 @@ impl LawnBladesData {
         let mut terrain_min = (i32::MAX, i32::MAX);
         let mut terrain_max = (i32::MIN, i32::MIN);
 
+        let photoreal = !tended && sward::lawn_photoreal_enabled();
         let mut chunks_map: HashMap<(i32, i32), Vec<LbVert>> = HashMap::new();
 
         // Pass A: base terrain tiles -> 4 x 4 sub-chunks of `chunk_m` (exact (1,0)-(0,1) subdivision).
@@ -983,6 +1257,19 @@ impl LawnBladesData {
                     let sub_x0 = tv[gz0 * CHUNK_SIDE + gx0].pos[0];
                     let sub_z0 = tv[gz0 * CHUNK_SIDE + gx0].pos[2];
                     let table = if tended { mask_table(sub_x0, sub_z0, patch_step) } else { Vec::new() };
+                    let mapped_pr = if photoreal && park_cover.is_some() {
+                        let mut m = vec![false; CHUNK_VERTS];
+                        for lz in 0..CHUNK_SIDE {
+                            let wz = sub_z0 + lz as f32 * patch_step;
+                            for lx in 0..CHUNK_SIDE {
+                                let wx = sub_x0 + lx as f32 * patch_step;
+                                m[lz * CHUNK_SIDE + lx] = is_mapped_park_lawn(wx, wz);
+                            }
+                        }
+                        m
+                    } else {
+                        Vec::new()
+                    };
                     let mut out = Vec::with_capacity(CHUNK_VERTS);
                     for lz in 0..CHUNK_SIDE {
                         let cz = (lz / 4).min(7);
@@ -994,9 +1281,29 @@ impl LawnBladesData {
                             let wx = sub_x0 + lx as f32 * patch_step;
                             let y = cell_tri(c_y[cz][cx], c_y[cz][cx + 1], c_y[cz + 1][cx], c_y[cz + 1][cx + 1], fu, fv);
                             let mut lw = cell_tri(c_lw[cz][cx], c_lw[cz][cx + 1], c_lw[cz + 1][cx], c_lw[cz + 1][cx + 1], fu, fv);
-                            let mapped = if tended { table[lz * CHUNK_SIDE + lx] } else { is_mapped_park_lawn(wx, wz) };
+                            let mapped = if tended {
+                                table[lz * CHUNK_SIDE + lx]
+                            } else if !mapped_pr.is_empty() {
+                                mapped_pr[lz * CHUNK_SIDE + lx]
+                            } else {
+                                is_mapped_park_lawn(wx, wz)
+                            };
                             if !mapped {
-                                lw = 0.0;
+                                // Under photoreal, keep green perimeter vertices within 1 fine step (2 m)
+                                // of mapped park lawn active (e.g. narrow median curbs where the park
+                                // polygon stops ~1.3 m short of the street curb; `mask` cuts the exact curb).
+                                let keep_border = !mapped_pr.is_empty()
+                                    && lw > 0.06
+                                    && y > eo_data::SEA_LEVEL_Y as f32 + 0.5
+                                    && ((lx > 0 && mapped_pr[lz * CHUNK_SIDE + (lx - 1)])
+                                        || (lx + 1 < CHUNK_SIDE && mapped_pr[lz * CHUNK_SIDE + (lx + 1)])
+                                        || (lz > 0 && mapped_pr[(lz - 1) * CHUNK_SIDE + lx])
+                                        || (lz + 1 < CHUNK_SIDE && mapped_pr[(lz + 1) * CHUNK_SIDE + lx]));
+                                if keep_border {
+                                    lw = lw.max(0.75);
+                                } else {
+                                    lw = 0.0;
+                                }
                             } else if park_cover.is_some() && y > eo_data::SEA_LEVEL_Y as f32 + 0.5 {
                                 // Keep mapped park lawn vertices active even right beside a darkened perimeter edge.
                                 lw = lw.max(0.85);
@@ -1033,12 +1340,36 @@ impl LawnBladesData {
             if !has_lawn {
                 continue;
             }
+            let mapped_pr = if photoreal && park_cover.is_some() {
+                pv.iter().map(|v| is_mapped_park_lawn(v.pos[0], v.pos[2])).collect::<Vec<bool>>()
+            } else {
+                Vec::new()
+            };
             let mut raw = [RawVert { y: 0.0, n: [0.0, 1.0, 0.0], has_n: false, lw: 0.0 }; CHUNK_VERTS];
             for (k, v) in pv.iter().enumerate() {
                 let mut lw = vertex_lawn_weight(v.color, v.pos[1]);
-                let mapped = if tended { table[k] } else { is_mapped_park_lawn(v.pos[0], v.pos[2]) };
+                let mapped = if tended {
+                    table[k]
+                } else if !mapped_pr.is_empty() {
+                    mapped_pr[k]
+                } else {
+                    is_mapped_park_lawn(v.pos[0], v.pos[2])
+                };
                 if !mapped {
-                    lw = 0.0;
+                    let lx = k % CHUNK_SIDE;
+                    let lz = k / CHUNK_SIDE;
+                    let keep_border = !mapped_pr.is_empty()
+                        && lw > 0.06
+                        && v.pos[1] > eo_data::SEA_LEVEL_Y as f32 + 0.5
+                        && ((lx > 0 && mapped_pr[lz * CHUNK_SIDE + (lx - 1)])
+                            || (lx + 1 < CHUNK_SIDE && mapped_pr[lz * CHUNK_SIDE + (lx + 1)])
+                            || (lz > 0 && mapped_pr[(lz - 1) * CHUNK_SIDE + lx])
+                            || (lz + 1 < CHUNK_SIDE && mapped_pr[(lz + 1) * CHUNK_SIDE + lx]));
+                    if keep_border {
+                        lw = lw.max(0.75);
+                    } else {
+                        lw = 0.0;
+                    }
                 } else if park_cover.is_some() && v.pos[1] > eo_data::SEA_LEVEL_Y as f32 + 0.5 {
                     lw = lw.max(0.85);
                 }
@@ -1091,7 +1422,6 @@ impl LawnBladesData {
             verts.extend_from_slice(&v);
         }
 
-        let photoreal = !tended && sward::lawn_photoreal_enabled();
         let mask_side = if photoreal { LB_PHOTOREAL_MASK_SIDE } else { MASK_SIDE };
         let mask_words = (mask_side * mask_side) / 32;
         let m_to_v = (mask_side / 32).max(1);
@@ -1110,6 +1440,8 @@ impl LawnBladesData {
         let model_kind = ObjectKind::Model as u32;
         let kit_kind = ObjectKind::Kit as u32;
         let skirt_kind = ObjectKind::Skirt as u32;
+        let street_kind = ObjectKind::Street as u32;
+        let street_paint_kind = ObjectKind::StreetPaint as u32;
         let grid_max_x = origin_x + grid_w as f32 * chunk_m;
         let grid_max_z = origin_z + grid_h as f32 * chunk_m;
 
@@ -1119,6 +1451,18 @@ impl LawnBladesData {
                 continue;
             }
             if (o.kind & BLEND_BIT) != 0 || o.lod_role == LOD_LANDMARK_FAR || o.index_count < 3 {
+                continue;
+            }
+            // Under photoreal, skip static far/coarse street strips in Pass C so simplified far
+            // road geometry never pre-pollutes `mask` / `wall_mask` ahead of streamed near packs
+            // (`apply_street_pack`, which provides exact curbs, sidewalks, and `ground_overlay`).
+            if photoreal
+                && (k == street_kind || k == street_paint_kind)
+                && matches!(
+                    o.lod_role,
+                    LOD_STREET_FAR | LOD_STREET_COARSE | LOD_STREET_SUPER_FAR | LOD_STREET_SUPER_COARSE
+                )
+            {
                 continue;
             }
             let first = o.first_index as usize;
@@ -2435,5 +2779,121 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn photoreal_skips_far_and_coarse_street_lods_in_static_pass() {
+        let green = pack_rgba(90, 145, 58, 255);
+        let grey = pack_rgba(140, 138, 132, 255);
+        let mut verts = Vec::new();
+        for gz in 0..CHUNK_SIDE {
+            for gx in 0..CHUNK_SIDE {
+                verts.push(Vertex { pos: [gx as f32 * 8.0, 20.0, gz as f32 * 8.0], normal: 0, color: green });
+            }
+        }
+        let mut objs = vec![GpuObject::new(ObjectKind::Terrain, [0.0, 20.0, 0.0], [256.0, 20.0, 256.0], 0, 0, 0)];
+        // Add a coarse static street strip (`LOD_STREET_COARSE`) elevated +0.35 m over the lawn.
+        let bv = verts.len() as i32;
+        verts.push(Vertex { pos: [10.0, 20.35, 10.0], normal: 0, color: grey });
+        verts.push(Vertex { pos: [14.0, 20.35, 10.0], normal: 0, color: grey });
+        verts.push(Vertex { pos: [14.0, 20.35, 14.0], normal: 0, color: grey });
+        verts.push(Vertex { pos: [10.0, 20.35, 14.0], normal: 0, color: grey });
+        let indices = vec![0u32, 1, 2, 0, 2, 3];
+        let mut street_obj = GpuObject::new(ObjectKind::Street, [10.0, 20.35, 10.0], [14.0, 20.35, 14.0], 0, 6, bv);
+        street_obj.lod_role = LOD_STREET_COARSE;
+        objs.push(street_obj);
+
+        let data_pr = sward::with_lawn_photoreal(true, || {
+            LawnBladesData::build_with(&objs, &verts, &indices, false, None).expect("photoreal lawn")
+        });
+        assert!(data_pr.mask.iter().all(|&w| w == 0), "photoreal Pass C must skip LOD_STREET_COARSE");
+        assert!(data_pr.wall_mask.iter().all(|&w| w == 0), "photoreal Pass C must not pre-pollute wall_mask");
+
+        let data_def = sward::with_lawn_photoreal(false, || {
+            LawnBladesData::build_with(&objs, &verts, &indices, false, None).expect("default lawn")
+        });
+        assert!(data_def.mask.iter().any(|&w| w != 0), "default non-photoreal Pass C must remain unchanged");
+    }
+
+    #[test]
+    fn photoreal_steep_ground_skirt_ramps_curb_without_false_wall_and_preserves_retaining_wall() {
+        let green = pack_rgba(90, 145, 58, 255);
+        let grey = pack_rgba(140, 138, 132, 255);
+        let mut verts = Vec::new();
+        for gz in 0..CHUNK_SIDE {
+            for gx in 0..CHUNK_SIDE {
+                verts.push(Vertex { pos: [gx as f32 * 8.0, 20.0, gz as f32 * 8.0], normal: 0, color: green });
+            }
+        }
+        let objs = vec![GpuObject::new(ObjectKind::Terrain, [0.0, 20.0, 0.0], [256.0, 20.0, 256.0], 0, 0, 0)];
+        let mut lb = sward::with_lawn_photoreal(true, || {
+            LawnBladesData::build_with(&objs, &verts, &[], false, None).expect("photoreal lawn")
+        });
+
+        // Case 1 (x = 12..16, z = 10..14): sloping curb/sidewalk with a steep `Ground` skirt climbing
+        // +0.35 m from flat lawn (20.00 -> 20.20 along Z) up to the paving lip (20.35 -> 20.55 along Z).
+        // Case 2 (x = 24..28, z = 10..14): true elevated retaining wall (+0.52 m) with NO `Ground` skirt.
+        let pack_verts = vec![
+            // Flat ground on lawn side of Case 1 (x = 8..12)
+            Vertex { pos: [8.0, 20.00, 10.0], normal: 0, color: green },
+            Vertex { pos: [12.0, 20.00, 10.0], normal: 0, color: green },
+            Vertex { pos: [12.0, 20.20, 14.0], normal: 0, color: green },
+            Vertex { pos: [8.0, 20.20, 14.0], normal: 0, color: green },
+            // Steep `Ground` skirt climbing from (12.00, 20.00..20.20) up to (12.02, 20.35..20.55)
+            Vertex { pos: [12.02, 20.35, 10.0], normal: 0, color: grey },
+            Vertex { pos: [12.02, 20.55, 14.0], normal: 0, color: grey },
+            // Case 1 sidewalk/carriageway slab (x = 12.02..16.0, flush with skirt top 20.35..20.55)
+            Vertex { pos: [16.0, 20.35, 10.0], normal: 0, color: grey },
+            Vertex { pos: [16.0, 20.55, 14.0], normal: 0, color: grey },
+            // Case 2 flat ground (x = 20..24, y = 20.0) + elevated retaining wall sidewalk (x = 24..28, y = 20.52)
+            Vertex { pos: [20.0, 20.0, 10.0], normal: 0, color: green },
+            Vertex { pos: [24.0, 20.0, 10.0], normal: 0, color: green },
+            Vertex { pos: [24.0, 20.0, 14.0], normal: 0, color: green },
+            Vertex { pos: [20.0, 20.0, 14.0], normal: 0, color: green },
+            Vertex { pos: [24.0, 20.52, 10.0], normal: 0, color: grey },
+            Vertex { pos: [28.0, 20.52, 10.0], normal: 0, color: grey },
+            Vertex { pos: [28.0, 20.52, 14.0], normal: 0, color: grey },
+            Vertex { pos: [24.0, 20.52, 14.0], normal: 0, color: grey },
+        ];
+        let ground_indices = vec![
+            0, 1, 2, 0, 2, 3, // Case 1 flat lawn
+            1, 4, 5, 1, 5, 2, // Case 1 steep sloping `Ground` curb-skirt
+            8, 9, 10, 8, 10, 11, // Case 2 flat lawn (no steep skirt!)
+        ];
+        let street_indices = vec![
+            4, 6, 7, 4, 7, 5, // Case 1 skirted sidewalk/curb
+            12, 13, 14, 12, 14, 15, // Case 2 retaining wall sidewalk
+        ];
+        sward::with_lawn_photoreal(true, || {
+            lb.apply_street_pack_cpu([8.0, 19.5, 10.0], [28.0, 21.0, 14.0], &pack_verts, &ground_indices, &street_indices);
+        });
+
+        let ci = lb.grid[0] as usize;
+        let mask_words = (lb.mask_side * lb.mask_side) / 32;
+        let sample = |wx: f32, wz: f32| {
+            let mx = ((wx / lb.chunk_m) * lb.mask_side as f32).floor() as usize;
+            let mz = ((wz / lb.chunk_m) * lb.mask_side as f32).floor() as usize;
+            let bit = mz * lb.mask_side + mx;
+            let masked = (lb.mask[ci * mask_words + (bit >> 5)] & (1u32 << (bit & 31))) != 0;
+            let wbit = (mz / 4) * LB_WALL_SIDE + (mx / 4);
+            let wall = (lb.wall_mask[ci * LB_WALL_WORDS + (wbit >> 5)] & (1u32 << (wbit & 31))) != 0;
+            let ov = sample_ov_cell(&lb.ov_slots, &lb.ov_data, ci, mx, mz, lb.mask_side);
+            (masked, wall, ov)
+        };
+
+        // Case 1 midpoint (z = 12.0, lip y = 20.45): grass cell right beside lip ramps to ~20.44 with grass=true,
+        // unmasked, and adjacent sidewalk is masked with wall_mask = false!
+        let (m_curb_grass, w_curb_grass, ov_curb_grass) = sample(11.90, 12.0);
+        let (m_curb_pave, w_curb_pave, _) = sample(12.20, 12.0);
+        let (ov_y, ov_g) = ov_curb_grass.expect("curb ramp cell must be populated");
+        assert!(!m_curb_grass, "grass right beside skirted curb must remain unmasked");
+        assert!(ov_g, "grass right beside skirted curb must be marked grassy even if skirt top vertex is grey");
+        assert!(ov_y >= 20.42 && ov_y <= 20.45, "sloping curb ramp should meet lip height (~20.44), got {ov_y}");
+        assert!(m_curb_pave, "sidewalk slab must be masked");
+        assert!(!w_curb_grass && !w_curb_pave, "skirted curb/sidewalk must NOT trigger wall_mask");
+
+        // Case 2 (x = 24.20, z = 12.0): true retaining wall with no steep Ground skirt MUST trigger wall_mask!
+        let (m_wall, w_wall, _) = sample(24.20, 12.0);
+        assert!(m_wall && w_wall, "elevated retaining wall without Ground skirt must set mask and wall_mask");
     }
 }

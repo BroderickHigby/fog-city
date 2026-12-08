@@ -5366,10 +5366,10 @@ fn nt_palm_mulch_collar(p: vec2<f32>, dist: f32) -> vec2<f32> {
             let ang = atan2(d_xz.y, d_xz.x);
             let cn = st_noise(vec2<f32>(cos(ang), sin(ang)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53)) * 0.62
                 + st_noise(p / 0.34 + vec2<f32>(3.1, 7.7)) * 0.38;
-            let r_outer = tr.z * mix(0.84, 1.22, cn);
-            let cw = 1.0 - smoothstep(r_outer * 0.68, r_outer + 0.38, d);
-            let kw = 1.0 - smoothstep(r_outer * 0.36, r_outer * 0.80, d);
-            collar_w = clamp(collar_w + cw * (1.0 - collar_w * 0.35), 0.0, 1.0);
+            let r_outer = tr.z * 0.56 * mix(0.84, 1.18, cn);
+            let cw = (1.0 - smoothstep(r_outer * 0.40, r_outer + 0.42, d)) * 0.45;
+            let kw = (1.0 - smoothstep(r_outer * 0.18, r_outer * 0.55, d)) * 0.50;
+            collar_w = clamp(collar_w + cw * (1.0 - collar_w * 0.35), 0.0, 0.52);
             core_w = max(core_w, kw);
         }
     }
@@ -5550,6 +5550,13 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let wx_ov_t = smoothstep(0.15, 0.65, clamp(look.wx.x, 0.0, 1.0));
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len) * (1.0 - wx_ov_t);
         pr_mulch_boost = 1.0 + (1.0 - share) * sun_contrast * 0.65 * (0.55 + 0.45 * clamp(wall_lift - 1.0, 0.0, 1.0));
+        // Warm golden-olive sunlit hillside parity with sunlit 3D blades (`day_edge` Pin 5 / `golden_park` Pin 4);
+        // strictly gated by `sun_contrast` so overcast and cast shadow stay untouched.
+        if (sun_contrast > 0.01 && share > 0.005) {
+            let pr_sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.18, 1.11, 0.71), clamp(sun_glow * 0.78, 0.0, 1.0))
+                + vec3<f32>(1.08, 1.12, 0.76) * satin;
+            sun_tint = mix(sun_tint, pr_sun_tint, sun_contrast);
+        }
 
         // Completely replace planar-XZ stretched vertical ribbing from `cc0_ground` on sloped
         // median shoulders & near-vertical curb transitions (`n.y < 0.95`) with un-stretched
@@ -5560,18 +5567,20 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
             let iso_a = lm_noise(world * 2.4 + vec3<f32>(1.7, 4.3, 9.1));
             let iso_b = lm_noise(world * 7.5 + vec3<f32>(6.2, 2.1, 3.7));
             let iso_c = lm_noise(world * 19.0 + vec3<f32>(11.3, 8.7, 2.9));
-            let iso_mod = clamp(1.0 + iso_a * 0.14 + iso_b * 0.10 + iso_c * 0.06 * fine_iso, 0.78, 1.22);
+            let curb_seam = smoothstep(0.55, 0.18, n.y);
+            let iso_mod = clamp(1.0 + iso_a * 0.14 + iso_b * 0.12 + iso_c * mix(0.06, 0.14, curb_seam) * fine_iso, 0.74, 1.24);
             let iso_base = mix(vec3<f32>(0.043, 0.049, 0.010), vec3<f32>(0.046, 0.058, 0.011), sun_contrast);
             // Steep curb-skirt transitions (`n.y < 0.55`, e.g. `shadow_curb` median edges) settle
-            // into grounded dark turf/soil instead of bright neon yellow-green faces.
-            let curb_seam = smoothstep(0.55, 0.18, n.y);
-            let iso_turf = mix(iso_base, vec3<f32>(0.036, 0.040, 0.016), curb_seam * 0.85) * iso_mod;
+            // into grounded dark root-shadow soil/thatch and tilt their shading normal upward so
+            // low afternoon sun never turns a vertical curb skirt into a bright smooth yellow wedge.
+            let iso_turf = mix(iso_base, vec3<f32>(0.025, 0.031, 0.011), curb_seam * 0.92) * iso_mod;
             alb = mix(alb, iso_turf, slope_bank * 0.96);
-            let iso_ao = clamp(0.76 + iso_a * 0.14 + iso_b * 0.08, 0.58, 0.96);
+            let iso_ao = clamp((0.76 + iso_a * 0.14 + iso_b * 0.08) * mix(1.0, 0.66, curb_seam), 0.42, 0.96);
             (*s).ao = mix((*s).ao, iso_ao, slope_bank * 0.92);
-            (*s).n = normalize(mix((*s).n, n, slope_bank * 0.95));
-            canopy = mix(canopy, clamp(canopy, 0.78, 1.02), slope_bank * 0.90);
-            sun_tint = mix(sun_tint, vec3<f32>(1.04, 1.04, 0.82), slope_bank * 0.75);
+            let bank_n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), curb_seam * 0.84));
+            (*s).n = normalize(mix((*s).n, bank_n, slope_bank * 0.95));
+            canopy = mix(canopy, clamp(canopy, 0.78, 1.00), slope_bank * 0.90);
+            sun_tint = mix(sun_tint, mix(vec3<f32>(1.04, 1.04, 0.82), vec3<f32>(0.96, 0.94, 0.78), curb_seam), slope_bank * 0.80);
         }
 
         // Near-field root/soil/thatch floor right underneath 3D blades (`< 10.5 m`), extending
@@ -5587,15 +5596,15 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
             let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
             let rhm_crevice = 1.0 - smoothstep(0.46, 0.88, rhm_ao_val);
             let soil_crev = clamp(soil_share * (0.45 + 0.55 * rhm_crevice), 0.0, 1.0);
-            let soil_l_mul = mix(0.76, mix(0.42, 0.48, share), sun_contrast);
-            let thatch_l_mul = mix(0.92, mix(0.60, 0.72, share), sun_contrast);
+            let soil_l_mul = mix(0.90, mix(0.42, 0.48, share), sun_contrast);
+            let thatch_l_mul = mix(0.98, mix(0.60, 0.72, share), sun_contrast);
             let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.24, 0.94, 0.48) * soil_l_mul);
             let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.10, 0.98, 0.46) * thatch_l_mul);
             let floor_col = mix(thatch_col, soil_col, soil_crev);
             let floor_mix = soil_floor_w * mix(0.36, 0.60, soil_crev);
             alb = mix(alb, floor_col, floor_mix);
             sun_tint = mix(sun_tint, vec3<f32>(1.0), soil_floor_w * soil_crev * 0.55);
-            pr_crevice_ao = mix(1.0, mix(0.88, 0.54, sun_contrast), soil_floor_w * (0.45 + 0.55 * rhm_crevice));
+            pr_crevice_ao = mix(1.0, mix(0.95, 0.54, sun_contrast), soil_floor_w * (0.45 + 0.55 * rhm_crevice));
         }
 
         // Tight 2–5 cm dark soil/thatch trim crease + contact AO where lawn meets curbs, retaining
@@ -5629,7 +5638,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
             let cast_lift = mix(vec3<f32>(1.0), target_lift, cast_sh);
             shade_base_t = shade_base_t * cast_lift;
         }
-        ao_sh_floor = mix(0.66, mix(0.54, 0.30, sun_contrast), soil_floor_w);
+        ao_sh_floor = mix(0.66, mix(0.66, 0.30, sun_contrast), soil_floor_w);
     }
     let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - share) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);

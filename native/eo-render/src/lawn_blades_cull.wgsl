@@ -469,29 +469,53 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             let d = length(vec2<f32>(dx_t, dz_t));
             if (LB_LAWN_PHOTOREAL && tr.w >= 2.4) {
-                // Expanded organic lobed ~0.85–1.18 m palm/tree root mulch collar (merging naturally
-                // across twin Dolores St median palms) + feathered thinning out to ~1.55 m.
                 let ang_t = atan2(dz_t, dx_t);
                 let c_ang = lb_cull_noise2(vec2<f32>(cos(ang_t), sin(ang_t)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53));
                 let c_loc = lb_cull_noise2(vec2<f32>(wx, wz) / 0.34 + vec2<f32>(3.1, 7.7));
                 let collar_n = c_ang * 0.62 + c_loc * 0.38;
-                let bare_r = max(tr.z * 2.25, 0.96) * mix(0.84, 1.22, collar_n);
-                let feather_r = bare_r + mix(0.32, 0.50, collar_n);
-                if (d < bare_r) {
-                    return;
-                }
-                trunk_clear = min(trunk_clear, d - bare_r);
-                if (d < feather_r) {
-                    let cw = 1.0 - smoothstep(bare_r * 0.82, feather_r, d);
-                    mulch_sum = mulch_sum + cw;
-                    let t_ring = clamp((d - bare_r) / max(feather_r - bare_r, 0.05), 0.0, 1.0);
-                    mulch_h_mul = min(mulch_h_mul, mix(0.36, 1.0, t_ring));
-                    lush_ring = max(lush_ring, (1.0 - t_ring) * 0.44);
-                }
-                if (d < tr.w + 1.8) {
-                    let drip = 1.0 - smoothstep(feather_r, tr.w + 1.8, d);
-                    lush_ring = max(lush_ring, 0.46 * drip);
-                    h_boost = max(h_boost, 1.0 + 0.14 * drip * smoothstep(bare_r, feather_r + 0.30, d));
+                let is_median_palm = tr.x > -588.0 && tr.x < -556.0 && tr.y > 1845.0 && tr.y < 2175.0;
+                if (is_median_palm) {
+                    // Expanded organic lobed ~0.85–1.18 m palm/tree root mulch collar (merging naturally
+                    // across twin Dolores St median palms) + feathered thinning out to ~1.55 m.
+                    let bare_r = max(tr.z * 2.25, 0.96) * mix(0.84, 1.22, collar_n);
+                    let feather_r = bare_r + mix(0.32, 0.50, collar_n);
+                    if (d < bare_r) {
+                        return;
+                    }
+                    trunk_clear = min(trunk_clear, d - bare_r);
+                    if (d < feather_r) {
+                        let cw = 1.0 - smoothstep(bare_r * 0.82, feather_r, d);
+                        mulch_sum = mulch_sum + cw;
+                        let t_ring = clamp((d - bare_r) / max(feather_r - bare_r, 0.05), 0.0, 1.0);
+                        mulch_h_mul = min(mulch_h_mul, mix(0.36, 1.0, t_ring));
+                        lush_ring = max(lush_ring, (1.0 - t_ring) * 0.44);
+                    }
+                    if (d < tr.w + 1.8) {
+                        let drip = 1.0 - smoothstep(feather_r, tr.w + 1.8, d);
+                        lush_ring = max(lush_ring, 0.46 * drip);
+                        h_boost = max(h_boost, 1.0 + 0.14 * drip * smoothstep(bare_r, feather_r + 0.30, d));
+                    }
+                } else {
+                    // Open sunlit hillside palms/trees: keep bare clearance tight to the solid trunk
+                    // flare so grass blades feather organically right up to the trunk with no hard disc.
+                    let bare_r = tr.z * mix(0.92, 1.14, collar_n);
+                    let feather_r = bare_r + mix(0.26, 0.44, collar_n);
+                    if (d < bare_r) {
+                        return;
+                    }
+                    trunk_clear = min(trunk_clear, d - bare_r);
+                    if (d < feather_r) {
+                        let cw = (1.0 - smoothstep(bare_r * 0.85, feather_r, d)) * 0.46;
+                        mulch_sum = mulch_sum + cw;
+                        let t_ring = clamp((d - bare_r) / max(feather_r - bare_r, 0.05), 0.0, 1.0);
+                        mulch_h_mul = min(mulch_h_mul, mix(0.58, 1.0, t_ring));
+                        lush_ring = max(lush_ring, (1.0 - t_ring) * 0.22);
+                    }
+                    if (d < tr.w + 1.8) {
+                        let drip = 1.0 - smoothstep(feather_r, tr.w + 1.8, d);
+                        lush_ring = max(lush_ring, 0.30 * drip);
+                        h_boost = max(h_boost, 1.0 + 0.12 * drip * smoothstep(bare_r, feather_r + 0.25, d));
+                    }
                 }
             } else {
                 if (d < tr.z * 0.88) {
@@ -531,14 +555,14 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             let e_dir = e_vec / e_len;
             let wmx = imx / 4;
             let wmz = imz / 4;
-            var wall_nearby = false;
-            for (var wz_o = -1; wz_o <= 1; wz_o = wz_o + 1) {
-                for (var wx_o = -1; wx_o <= 1; wx_o = wx_o + 1) {
-                    if (lb_wall_bit(chunk, wmx + wx_o, wmz + wz_o)) {
-                        wall_nearby = true;
-                    }
-                }
-            }
+            let e_step2 = vec2<i32>(i32(round(e_dir.x * 2.0)), i32(round(e_dir.y * 2.0)));
+            let e_step4 = vec2<i32>(i32(round(e_dir.x * 4.0)), i32(round(e_dir.y * 4.0)));
+            let t_step2 = vec2<i32>(-e_step2.y, e_step2.x);
+            let wall_nearby = lb_wall_bit(chunk, wmx, wmz)
+                || lb_wall_bit(chunk, (imx + e_step2.x) / 4, (imz + e_step2.y) / 4)
+                || lb_wall_bit(chunk, (imx + e_step4.x) / 4, (imz + e_step4.y) / 4)
+                || lb_wall_bit(chunk, (imx + e_step2.x + t_step2.x) / 4, (imz + e_step2.y + t_step2.y) / 4)
+                || lb_wall_bit(chunk, (imx + e_step2.x - t_step2.x) / 4, (imz + e_step2.y - t_step2.y) / 4);
             // Low-frequency organic clump noise (0.52 m + 1.40 m) breaks straight edges into
             // irregular natural clumps covering ~45-55% of edge length (never a uniform comb line).
             let b_clump = lb_cull_noise2(vec2<f32>(wx, wz) / 0.52 + vec2<f32>(5.3, 1.9)) * 0.58
@@ -548,15 +572,15 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             if (wall_nearby) {
                 // Vertical retaining wall / building foot: stay outside wall face, boost unmowed height & depth.
                 edge_lean = vec2<f32>(0.0);
-                let wall_h = mix(1.08, 1.50, clump_k) * mix(0.92, 1.12, h3);
+                let wall_h = mix(1.18, 1.64, clump_k) * mix(0.92, 1.14, h3);
                 h_boost = max(h_boost, mix(1.0, wall_h, direct_edge));
-                lush_ring = max(lush_ring, mix(0.38, 0.80, clump_k) * direct_edge);
+                lush_ring = max(lush_ring, mix(0.42, 0.86, clump_k) * direct_edge);
             } else {
                 // Flush sidewalk / walkway / curb lip: bold organic overhanging clumps reaching across the lip.
-                edge_lean = e_dir * (direct_edge * mix(0.10, 1.0, clump_k));
-                let edge_h = mix(1.00, 1.42, clump_k) * mix(0.92, 1.12, h3);
+                edge_lean = e_dir * (direct_edge * mix(0.16, 1.0, clump_k));
+                let edge_h = mix(1.10, 1.56, clump_k) * mix(0.94, 1.16, h3);
                 h_boost = max(h_boost, mix(1.0, edge_h, direct_edge));
-                lush_ring = max(lush_ring, mix(0.14, 0.36, clump_k) * direct_edge);
+                lush_ring = max(lush_ring, mix(0.12, 0.30, clump_k) * direct_edge);
             }
         }
     } else {
@@ -596,7 +620,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         LB_LAWN_PHOTOREAL,
     );
 
-    if (LB_LAWN_PHOTOREAL && is_ring0 && dist < 11.8 && trunk_clear > 0.12) {
+    if (LB_LAWN_PHOTOREAL && is_ring0 && dist < 11.8 && trunk_clear > 0.08) {
         // Near-field lush canopy fill (0..11.8 m): up to 6 world-locked R2-stratified tufts per
         // 0.105 m cell (~2,177 blades/m^2 in lush clumps at 0..4 m), modulated by a smooth organic
         // clump field so ~15-22% natural inter-tuft soil & thatch crevices remain visible, with
@@ -620,10 +644,10 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         var extra_n = 0u;
         let inv_ny = 1.0 / max(n.y, 0.35);
         for (var k = 1u; k <= 5u; k = k + 1u) {
-            if (in_deep_gap && k >= 2u) {
+            if (!near_edge && in_deep_gap && k >= 2u) {
                 continue;
             }
-            if (in_gap && k >= 3u) {
+            if (!near_edge && in_gap && k >= 3u) {
                 continue;
             }
             var f0 = 8.0;
