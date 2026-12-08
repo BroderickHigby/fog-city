@@ -120,6 +120,23 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
             sb.carriageway_half_w * 2.0,
         );
         assert!(sb.terraces.len() >= 3, "Lombard tile {key:?} needs >= 3 teardrop terraces");
+        assert_eq!(
+            sb.garden_style,
+            eo_streetscape::switchback::SwitchbackGardenStyle::FormalOrnamental,
+            "Lombard tile {key:?} dual-flank brick switchback must select FormalOrnamental style"
+        );
+        assert!(
+            !sb.hedge_runs.is_empty(),
+            "Lombard tile {key:?} must export inset border hedge runs"
+        );
+        assert!(
+            sb.terraces.iter().any(|t| !t.planting_polygons.is_empty()),
+            "Lombard tile {key:?} must export interior shrub planting polygons"
+        );
+        assert!(
+            w_on.has_switchback_candidate_tile(key),
+            "Lombard tile {key:?} must pass fast switchback candidate pre-check"
+        );
         assert!(
             sb.retaining_walls.iter().any(|w| w.is_primary_wall),
             "Lombard tile {key:?} needs primary curved retaining walls"
@@ -433,6 +450,23 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
             sb.carriageway_half_w * 2.0,
         );
         assert!(sb.terraces.len() >= 3, "Vermont tile {key:?} needs >= 3 teardrop terraces");
+        assert_eq!(
+            sb.garden_style,
+            eo_streetscape::switchback::SwitchbackGardenStyle::HillsideNatural,
+            "Vermont tile {key:?} single-flank concrete switchback must select HillsideNatural style"
+        );
+        assert!(
+            !sb.hedge_runs.is_empty(),
+            "Vermont tile {key:?} must export inset border hedge runs"
+        );
+        assert!(
+            sb.terraces.iter().any(|t| !t.planting_polygons.is_empty()),
+            "Vermont tile {key:?} must export interior shrub planting polygons"
+        );
+        assert!(
+            w_on.has_switchback_candidate_tile(key),
+            "Vermont tile {key:?} must pass fast switchback candidate pre-check"
+        );
         let drawn = w_on.drawn_mesh(key);
         let mut concrete_tris = 0usize;
         let mut rw_tris = 0usize;

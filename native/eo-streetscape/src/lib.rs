@@ -218,7 +218,7 @@ impl StreetscapeWorld {
         let mut sections = section::build_sections(&network, rb)?;
         let junctions = junction::build_junctions_and_shed(&mut network, &mut sections, rb)?;
         let blocks = blocks::build_blocks_and_sidewalks(&network, &sections, &junctions, rb)?;
-        let access = access::build_access_and_roadside(active_src, &network, &sections, &junctions, &blocks, rb)?;
+        let mut access = access::build_access_and_roadside(active_src, &network, &sections, &junctions, &blocks, rb)?;
         let mut contract = contract::build_street_contract(active_src, &network, &sections, &junctions, &blocks, &access, rb)?;
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
@@ -226,7 +226,7 @@ impl StreetscapeWorld {
         let has_switchback_or_stairs = opts.switchback_streets
             && (!switchback_way_ids.is_empty()
                 || network.corridors.iter().any(|c| c.stairway && c.level_id == 0));
-        let switchbacks = if has_switchback_or_stairs {
+        let mut switchbacks = if has_switchback_or_stairs {
             let mut layout = if !switchback_way_ids.is_empty() {
                 switchback::build_switchback_layout(
                     &network,
@@ -262,6 +262,17 @@ impl StreetscapeWorld {
         } else {
             None
         };
+        if !switchbacks.corridors.is_empty() {
+            switchback::populate_switchback_plantings(
+                &mut switchbacks,
+                &network,
+                paving_plan.as_ref(),
+                &heights,
+                terrain,
+                rb,
+            )?;
+            access::append_switchback_roadside_zones(&mut access, &switchbacks);
+        }
         let meshes = mesh::build_meshes_lod_full(
             &network,
             &sections,

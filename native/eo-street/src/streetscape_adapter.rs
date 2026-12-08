@@ -433,12 +433,15 @@ impl StreetWorld {
 
     /// True if `(x, z)` lies on a true `eo-streetscape` sidewalk or curb ramp polygon
     /// (block perimeter sidewalk ring, exterior walk strip, or curb ramp), excluding
-    /// `Layer::Verge` slopes and private building-frontage aprons.
+    /// `Layer::Verge` slopes, private building-frontage aprons, and switchback stairways.
     pub fn streetscape_is_walk_surface_at(&self, x: f64, z: f64) -> bool {
         let Some(sw) = self.streetscape_tile(crate::tile_key(x, z)) else {
             return false;
         };
         let pt = [x, z];
+        if self.o.switchback_streets && sw.switchbacks.point_near_any_stairway(pt, 0.15) {
+            return false;
+        }
         for b in &sw.blocks.blocks {
             if b.kerb_loop.len() >= 3 && point_in_polygon(pt, &b.kerb_loop) {
                 let in_lot = b
@@ -468,6 +471,140 @@ impl StreetWorld {
             }
         }
         false
+    }
+
+    /// Ultra-fast O(1) cached pre-check returning `(has_switchback_candidate, has_steps)` for
+    /// 128 m tile `key` WITHOUT building `StreetscapeWorld`, extracting buildings, or running
+    /// S1–S9. Returns `(false, false)` in nanoseconds when `--switchback-streets` is off.
+    fn switchback_tile_flags(&self, key: (i32, i32)) -> (bool, bool) {
+        if !self.o.streetscape || !self.o.switchback_streets {
+            return (false, false);
+        }
+        if let Some(&cached) = self.switchback_tile_candidates.lock().unwrap().get(&key) {
+            return cached;
+        }
+        if let Some(Some(sw)) = self.streetscape_cache.lock().unwrap().get(&key) {
+            let flags = (!sw.switchbacks.corridors.is_empty(), !sw.switchbacks.stairways.is_empty());
+            self.switchback_tile_candidates.lock().unwrap().insert(key, flags);
+            return flags;
+        }
+        let halo = 48.0;
+        let min_x = key.0 as f64 * STREET_TILE_M - halo;
+        let max_x = (key.0 + 1) as f64 * STREET_TILE_M + halo;
+        let min_z = key.1 as f64 * STREET_TILE_M - halo;
+        let max_z = (key.1 + 1) as f64 * STREET_TILE_M + halo;
+        let scale = eo_data::groundscale::scale();
+        let mut net = SourceNetwork::empty(
+            "sb-precheck",
+            "us-ca-sf",
+            GlobalFrame::at_lat_lon(37.778, -122.4194, scale),
+        );
+        let mut seen = HashSet::<u32>::new();
+        let mut has_steps = false;
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let Some(refs) = self.tiles.get(&(key.0 + di, key.1 + dj)) else { continue };
+                for &(ei, _) in &refs.spans {
+                    if !seen.insert(ei) {
+                        continue;
+                    }
+                    let e = &self.plan.entries[ei as usize];
+                    if e.points.len() < 2 {
+                        continue;
+                    }
+                    let seg = &self.city.segments[e.road];
+                    if seg.separated {
+                        continue;
+                    }
+                    let in_box = e
+                        .points
+                        .iter()
+                        .any(|p| p[0] >= min_x && p[0] <= max_x && p[1] >= min_z && p[1] <= max_z);
+                    if !in_box {
+                        continue;
+                    }
+                    if seg.highway == "steps" {
+                        has_steps = true;
+                        continue;
+                    }
+                    if !eo_streetscape::switchback::is_switchback_eligible_highway(&seg.highway) {
+                        continue;
+                    }
+                    let pts: Vec<P2> = e.points.iter().map(|p| [p[0], p[1]]).collect();
+                    let id = format!("e{ei}");
+                    net.ways.push(SourceWay::simple(&id, &seg.street_name, &seg.highway, pts));
+                }
+            }
+        }
+        static PRECHECK_RB: std::sync::OnceLock<eo_data::standards::Rulebook> =
+            std::sync::OnceLock::new();
+        let rb = PRECHECK_RB.get_or_init(|| {
+            eo_data::standards::Rulebook::bundled("us-ca-sf")
+                .expect("bundled us-ca-sf rulebook must parse")
+        });
+        let has_sb = !net.ways.is_empty()
+            && eo_streetscape::switchback::switchback_candidate_aabb(&net, rb)
+                .ok()
+                .flatten()
+                .is_some();
+        let flags = (has_sb, has_steps || has_sb);
+        let mut cache = self.switchback_tile_candidates.lock().unwrap();
+        if cache.len() > 4096 {
+            cache.clear();
+        }
+        cache.insert(key, flags);
+        flags
+    }
+
+    /// True ONLY when `--streetscape` + `--switchback-streets` are active AND tile `key`
+    /// contains a geometric switchback candidate (O(1) cached; 0 ms on 99.9% of city tiles).
+    pub fn has_switchback_candidate_tile(&self, key: (i32, i32)) -> bool {
+        self.switchback_tile_flags(key).0
+    }
+
+    /// True if `(x, z)` lies inside (or within `margin_m` of) a solved switchback or standalone
+    /// pedestrian stairway footprint when `--switchback-streets` is active. O(1) false on all
+    /// non-switchback / non-steps tiles so sign placement pays zero overhead citywide.
+    pub fn streetscape_in_stairway_at(&self, x: f64, z: f64, margin_m: f64) -> bool {
+        if !self.o.streetscape || !self.o.switchback_streets {
+            return false;
+        }
+        let key = crate::tile_key(x, z);
+        let (has_sb, has_steps) = self.switchback_tile_flags(key);
+        if !has_sb && !has_steps {
+            return false;
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return false;
+        };
+        if margin_m <= 0.0 {
+            sw.switchbacks.point_in_any_stairway([x, z])
+        } else {
+            sw.switchbacks.point_near_any_stairway([x, z], margin_m)
+        }
+    }
+
+    /// Evaluate the exact welded 3D terrace soil elevation `y` and local surface gradient
+    /// `[dy/dx, dy/dz]` on `terrace` at `(x, z)` using the identical `StreetWorldSampler` and
+    /// `carpet_y + 0.025` floor that `eo-street` uses when meshing the terrace triangles!
+    pub fn streetscape_terrace_surface(
+        &self,
+        key: (i32, i32),
+        terrace: &eo_streetscape::switchback::SwitchbackTerrace,
+        x: f64,
+        z: f64,
+    ) -> (f64, [f32; 2]) {
+        let sampler = StreetWorldSampler::for_tile(self, key);
+        let eval_one = |qx: f64, qz: f64| -> f64 {
+            let y_ter = (terrace.eval_y([qx, qz], &sampler) * 1000.0).round() * 0.001;
+            let floor = self.carpet_y(qx, qz) + 0.025;
+            y_ter.max(floor)
+        };
+        let y0 = eval_one(x, z);
+        let eps = 0.25;
+        let gx = ((eval_one(x + eps, z) - eval_one(x - eps, z)) / (2.0 * eps)).clamp(-0.55, 0.55);
+        let gz = ((eval_one(x, z + eps) - eval_one(x, z - eps)) / (2.0 * eps)).clamp(-0.55, 0.55);
+        (y0, [gx as f32, gz as f32])
     }
 
     /// Build live `StructuresHandoff` sections and gore joins directly from S1–S2
@@ -3263,7 +3400,7 @@ impl StreetWorld {
                 .unwrap_or_else(|| format!("entry-{ei}"));
             let id = format!("{base_id}:e{ei}");
             let mut sw = SourceWay::simple(&id, &seg.street_name, &seg.highway, pts);
-            sw.stairway = seg.highway == "steps";
+            sw.stairway = self.o.switchback_streets && seg.highway == "steps";
             sw.oneway = match seg.oneway.as_str() {
                 "increasing" | "true" | "yes" | "1" => SourceOneway::Forward,
                 "decreasing" | "-1" => SourceOneway::Reverse,
@@ -4032,14 +4169,23 @@ impl StreetWorld {
         let walk_rgba = crate::mesh::rgba(mat.tint("sidewalk"));
         let ramp_rgba = crate::mesh::rgba(mat.tint("ramp"));
         let verge_rgba = crate::mesh::rgba(mat.tint("verge"));
-        // Muted hillside garden olive-green turf colour routed to 4K CC0 PBR
-        // `CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS` (`cc0.wgsl::cc0_ground_sets`:
-        // g > 1.08*r, g > 1.2*b, luma > 0.055).
+        // Muted hillside garden olive-green turf colour (`HillsideNatural`, `lane_id == 0`)
+        // routed to 4K CC0 PBR `CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS` (`cc0_ground_sets`:
+        // g > 1.08*r, g > 1.2*b, luma > 0.055), and deep shadowed mossy garden soil/forest-floor
+        // (`FormalOrnamental`, `lane_id == 1`, linear luma ~0.040 < 0.055, g > 1.08*r, g > 1.2*b)
+        // routed to 4K CC0 PBR `CC0_L_FOREST_FLOOR` / `CC0_L_FOREST_LEAVES_04` + `CC0_L_LEAFY_GRASS`
+        // so lush dark boxwood hedges and pastel hydrangea blooms pop over natural dark garden earth!
         let terrace_grass_rgb: u32 = 74u32 | (96u32 << 8) | (56u32 << 16);
+        let terrace_garden_soil_rgb: u32 = 48u32 | (60u32 << 8) | (36u32 << 16);
         let terrace_grass_rgba: u32 = if lod == StreetscapeLod::Near {
             terrace_grass_rgb | (TERRACE_GROUND_MARK << 24)
         } else {
             terrace_grass_rgb | (255u32 << 24)
+        };
+        let terrace_garden_soil_rgba: u32 = if lod == StreetscapeLod::Near {
+            terrace_garden_soil_rgb | (TERRACE_GROUND_MARK << 24)
+        } else {
+            terrace_garden_soil_rgb | (255u32 << 24)
         };
         let bike_rgba = self
             .bike_dims
@@ -4119,7 +4265,13 @@ impl StreetWorld {
                     || x == SurfaceKind::Plaza as u8
                     || x == SurfaceKind::Median as u8 => walk_rgba,
                 x if x == SurfaceKind::CurbRamp as u8 => ramp_rgba,
-                x if x == SurfaceKind::Grass as u8 && self.o.switchback_streets => terrace_grass_rgba,
+                x if x == SurfaceKind::Grass as u8 && self.o.switchback_streets => {
+                    if sem.lane_id == 1 {
+                        terrace_garden_soil_rgba
+                    } else {
+                        terrace_grass_rgba
+                    }
+                }
                 x if x == SurfaceKind::Verge as u8 || x == SurfaceKind::Grass as u8 => verge_rgba,
                 x if x == SurfaceKind::BikeLane as u8 => bike_rgba,
                 x if x == SurfaceKind::Handrail as u8 => crate::mesh::rgba([31, 35, 40]),

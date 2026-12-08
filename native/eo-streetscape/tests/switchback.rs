@@ -876,3 +876,152 @@ fn single_sided_building_context_suppresses_bare_cliff_stairs_and_gentle_grade_s
         "4% gentle switchback (< 8.33% threshold) must not convert flanks into stairs"
     );
 }
+
+#[test]
+fn terraced_hedge_runs_and_planting_zones_comply_across_all_four_worldwide_rulebooks() {
+    use eo_streetscape::access::RoadsideZoneKind;
+    use eo_streetscape::geom2d::{distance_to_ring_boundary, point_in_polygon, polygon_area};
+    use eo_streetscape::switchback::SwitchbackGardenStyle;
+
+    let hill22 = SlopedHillTerrain { base_y: 55.0, grade_x: -0.22, grade_z: 0.0 };
+
+    for rb_id in ["us-ca-sf", "jp-tokyo", "nl-amsterdam", "un-vienna-baseline"] {
+        let rb = Rulebook::bundled(rb_id).unwrap();
+
+        // 1. Dual-flank urban switchback -> `FormalOrnamental` with continuous border hedges + beds.
+        let net_formal = build_synthetic_switchback_network(
+            &format!("plant-formal-{rb_id}"),
+            rb_id,
+            6,
+            115.0,
+            8.0,
+            Some("brick"),
+        );
+        let w_formal = StreetscapeWorld::build_with_build_options(
+            &net_formal,
+            &rb,
+            &hill22,
+            StreetscapeBuildOptions {
+                paving_overlay: None,
+                real_paving: true,
+                switchback_streets: true,
+            },
+        )
+        .unwrap();
+        assert!(validate_world(&w_formal).is_zero_error());
+        assert_eq!(w_formal.switchbacks.corridors.len(), 1);
+        let sb_f = &w_formal.switchbacks.corridors[0];
+        assert_eq!(
+            sb_f.garden_style,
+            SwitchbackGardenStyle::FormalOrnamental,
+            "{rb_id}: dual-flank masonry switchback must select FormalOrnamental"
+        );
+        assert!(
+            !sb_f.hedge_runs.is_empty(),
+            "{rb_id}: formal switchback must emit inset border hedge runs"
+        );
+        let total_beds_f: usize = sb_f.terraces.iter().map(|t| t.planting_polygons.len()).sum();
+        assert!(
+            total_beds_f >= 3,
+            "{rb_id}: formal switchback must emit interior shrub planting zones, got {total_beds_f}"
+        );
+        let s6_hedges = w_formal
+            .access
+            .roadside_zones
+            .iter()
+            .filter(|z| z.kind == RoadsideZoneKind::Hedge)
+            .count();
+        let s6_beds = w_formal
+            .access
+            .roadside_zones
+            .iter()
+            .filter(|z| z.kind == RoadsideZoneKind::PlantingStrip)
+            .count();
+        assert!(s6_hedges >= 1 && s6_beds >= 3, "{rb_id}: expected S6 Hedge ({s6_hedges}) and PlantingStrip ({s6_beds}) zones");
+
+        let stair_fps = w_formal.switchbacks.all_stairway_footprints();
+        for hr in &sb_f.hedge_runs {
+            let ter = sb_f
+                .terraces
+                .iter()
+                .find(|t| t.id == hr.terrace_id)
+                .expect("hedge run terrace must exist");
+            assert!(hr.points_3d.len() >= 2, "{rb_id}: hedge run needs >= 2 pts");
+            for &p3 in &hr.points_3d {
+                let p2 = [p3[0], p3[2]];
+                assert!(
+                    point_in_polygon(p2, &ter.polygon),
+                    "{rb_id}: hedge point {p2:?} must lie strictly inside terrace"
+                );
+                assert!(
+                    !point_in_polygon(p2, &sb_f.outer_rim_polygon)
+                        && distance_to_ring_boundary(p2, &sb_f.outer_rim_polygon) >= 0.22,
+                    "{rb_id}: hedge point {p2:?} intrudes/overhangs roadway outer_rim"
+                );
+                for sf in &stair_fps {
+                    assert!(
+                        !point_in_polygon(p2, sf) && distance_to_ring_boundary(p2, sf) >= 0.22,
+                        "{rb_id}: hedge point {p2:?} intrudes/overhangs stairway footprint"
+                    );
+                }
+            }
+        }
+        for ter in &sb_f.terraces {
+            for poly in &ter.planting_polygons {
+                assert!(polygon_area(poly) >= 0.20);
+                for &v in poly {
+                    assert!(
+                        !point_in_polygon(v, &sb_f.outer_rim_polygon),
+                        "{rb_id}: planting polygon vertex {v:?} inside roadway"
+                    );
+                    for sf in &stair_fps {
+                        assert!(
+                            !point_in_polygon(v, sf),
+                            "{rb_id}: planting polygon vertex {v:?} inside stairway"
+                        );
+                    }
+                }
+            }
+        }
+
+        // 2. Single-flank open-hillside concrete switchback -> `HillsideNatural`!
+        let mut net_hill = build_synthetic_switchback_network(
+            &format!("plant-hill-{rb_id}"),
+            rb_id,
+            6,
+            115.0,
+            8.0,
+            Some("concrete"),
+        );
+        for x0 in [15.0, 35.0, 55.0, 75.0, 95.0] {
+            net_hill.buildings.push(vec![
+                [x0, -24.0],
+                [x0 + 14.0, -24.0],
+                [x0 + 14.0, -14.5],
+                [x0, -14.5],
+            ]);
+        }
+        let w_hill = StreetscapeWorld::build_with_build_options(
+            &net_hill,
+            &rb,
+            &hill22,
+            StreetscapeBuildOptions {
+                paving_overlay: None,
+                real_paving: true,
+                switchback_streets: true,
+            },
+        )
+        .unwrap();
+        assert!(validate_world(&w_hill).is_zero_error());
+        let sb_h = &w_hill.switchbacks.corridors[0];
+        assert_eq!(
+            sb_h.garden_style,
+            SwitchbackGardenStyle::HillsideNatural,
+            "{rb_id}: single-flank open-hillside concrete switchback must select HillsideNatural"
+        );
+        assert!(
+            !sb_h.hedge_runs.is_empty(),
+            "{rb_id}: hillside switchback must emit border shrub runs along curved walls"
+        );
+    }
+}

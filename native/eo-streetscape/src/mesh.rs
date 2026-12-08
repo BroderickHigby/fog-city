@@ -2183,6 +2183,12 @@ pub fn build_meshes_lod_full(
         }
 
         // Near LOD E: Watertight enclosed teardrop planter terraces (`SurfaceKind::Grass`).
+        // Tag `lane_id = 1` for `FormalOrnamental` garden beds so `eo-street` routes them
+        // to shadowed mossy garden soil/forest-floor CC0 PBR under the dense flowering bushes,
+        // while `HillsideNatural` beds keep `lane_id = 0` muted hillside olive turf.
+        let ter_lane_id = u16::from(
+            sb.garden_style == crate::switchback::SwitchbackGardenStyle::FormalOrnamental,
+        );
         for ter in &sb.terraces {
             let ter_seed = (ter.id & 0xFFFF_FFFF) as u32;
             for (tkey, po, ph) in clip_poly_per_subcell(&ter.polygon, &ter.holes, 4.0) {
@@ -2200,7 +2206,7 @@ pub fn build_meshes_lod_full(
                     let sems = tri.map(|vi| VertexSemantics {
                         surface_kind: SurfaceKind::Grass as u8,
                         material_id: material_id_for(SurfaceKind::Grass),
-                        lane_id: 0,
+                        lane_id: ter_lane_id,
                         uv: [verts[vi][0] as f32, verts[vi][1] as f32],
                         wheel_path_coord: -2.0,
                         stop_line_dist_m: -1.0,

@@ -705,6 +705,9 @@ pub struct StreetWorld {
     pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
     /// (`--streetscape` + `--real-paving`) lazily cached SF cited special-paving corridor overlay.
     pub(crate) streetscape_paving_overlay: std::sync::OnceLock<Option<Arc<eo_streetscape::paving_material::PavingOverlay>>>,
+    /// (`--switchback-streets`) ultra-fast O(1) cached per-tile pre-check `(has_switchback, has_steps)`
+    /// avoiding `StreetscapeWorld` builds on non-switchback tiles during prop/sign queries.
+    pub(crate) switchback_tile_candidates: Mutex<HashMap<(i32, i32), (bool, bool)>>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -939,6 +942,7 @@ impl StreetWorld {
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
             streetscape_paving_overlay: std::sync::OnceLock::new(),
+            switchback_tile_candidates: Mutex::new(HashMap::new()),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
@@ -1052,6 +1056,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
@@ -1474,6 +1479,7 @@ impl StreetWorld {
             self.drawn_cache.clear();
             self.overlay_cache.clear();
             self.streetscape_cache.lock().unwrap().clear();
+            self.switchback_tile_candidates.lock().unwrap().clear();
         }
     }
 
@@ -2063,6 +2069,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// Toggle opt-in `--streetscape` mode on a built `StreetWorld` and invalidate tile caches.
@@ -2077,6 +2084,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// The near (full) street surface of one tile.

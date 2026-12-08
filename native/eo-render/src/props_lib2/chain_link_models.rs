@@ -255,6 +255,6 @@ mod tests {
 
     #[test]
     fn the_ids_follow_the_library() {
-        assert_eq!(super::CHAIN_LINK_BASE as usize + super::COUNT as usize, super::RENDER_MODEL_COUNT);
+        assert_eq!(super::CHAIN_LINK_BASE + super::COUNT, super::SWITCHBACK_PLANT_BASE);
     }
 }

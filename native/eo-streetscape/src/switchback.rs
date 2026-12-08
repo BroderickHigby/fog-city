@@ -9,10 +9,10 @@
 use crate::geom2d::{
     P2, add, arc_lengths, bbox, bboxes_overlap, clean_ring, convex_hull_2d, cross,
     dedupe_polyline, dist, distance_to_ring_boundary, dot, ensure_positive_winding, fillet_arc,
-    left_normal, len, normalize, point_in_polygon, poly_difference, poly_offset, poly_offset_round,
-    poly_stroke_round, poly_union, polygon_area, polygon_centroid, polyline_length,
-    project_point_to_polyline, project_point_to_segment, right_normal, sample_polyline, scale,
-    sub,
+    left_normal, len, normalize, point_in_polygon, poly_difference, poly_intersection, poly_offset,
+    poly_offset_round, poly_stroke_round, poly_union, polygon_area, polygon_centroid,
+    polyline_length, project_point_to_polyline, project_point_to_segment, right_normal,
+    sample_polyline, scale, sub,
 };
 use crate::heights::{ElevationSampler, HeightSolution};
 use crate::ingest::{SourceNetwork, SourceOneway, SourceWay};
@@ -124,6 +124,50 @@ pub struct SwitchbackRetainingWall {
     pub is_primary_wall: bool,
 }
 
+/// Universal structural/rulebook garden style derived purely from flank enclosure
+/// and corridor paving material (ZERO street-name, city, or coordinate branches):
+/// - `FormalOrnamental`: dual-flank urban residential or masonry-paved switchbacks ->
+///   continuous trimmed dark-green evergreen boxwood border hedges + dense multi-tiered
+///   flowering garden beds over shadowed mossy garden earth/mulch.
+/// - `HillsideNatural`: open-hillside single/zero-flank concrete/asphalt switchbacks ->
+///   tidy informal evergreen border shrubs along curved retaining walls + hardy hillside
+///   perennials blending naturally into the open hill.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SwitchbackGardenStyle {
+    #[default]
+    FormalOrnamental,
+    HillsideNatural,
+}
+
+/// Which terrace boundary edge a `SwitchbackHedgeRun` hugs (strictly inset inside the terrace).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SwitchbackHedgeEdge {
+    /// Flush road curb rim / crest of a retaining wall dropping down to the lower road leg.
+    RoadCurbRim,
+    /// Foot of an uphill curved retaining wall dropping down into this terrace.
+    RetainingWallFoot,
+    /// Inner concrete cheek-wall of a flanking stepped pedestrian stairway.
+    StairCheekEdge,
+}
+
+/// One contiguous inset 3D border-hedge polyline rooted strictly inside a `SwitchbackTerrace`
+/// (clear of the roadway `outer_rim_polygon` and all stairway footprints so zero foliage overhangs).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SwitchbackHedgeRun {
+    pub id: u64,
+    pub corridor_idx: usize,
+    pub terrace_id: u64,
+    pub edge_kind: SwitchbackHedgeEdge,
+    /// Ordered 3D root centerline points `[x, y_soil, z]` strictly inside the terrace.
+    pub points_3d: Vec<[f64; 3]>,
+    /// Nominal hedge crown width (m) perpendicular to the run.
+    pub width_m: f64,
+    /// Nominal trimmed hedge height (m) above terrace soil.
+    pub height_m: f64,
+    /// 2D hedge footprint polygon strictly clipped inside the terrace (exported to S6 `Hedge`).
+    pub footprint_polygon: Vec<P2>,
+}
+
 /// One watertight enclosed teardrop planter terrace between stacked switchback legs
 /// (or between the switchback curves and outer flank corridor). Exported for Step 3 bushes!
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -140,6 +184,10 @@ pub struct SwitchbackTerrace {
     pub upper_edge: Vec<[f64; 3]>,
     /// Boundary curve bordering the lower curb rim (Step 3 low trimmed border hedge).
     pub lower_edge: Vec<[f64; 3]>,
+    /// Inset interior shrub planting polygons strictly inside `polygon` and clear of
+    /// border hedges, roadway `outer_rim_polygon`, and all stairway footprints (S6 `PlantingStrip`).
+    #[serde(default)]
+    pub planting_polygons: Vec<Vec<P2>>,
     pub centroid_3d: [f64; 3],
     pub area_m2: f64,
     pub slope_dir: P2,
@@ -235,6 +283,12 @@ pub struct SwitchbackCorridor {
     pub terraces: Vec<SwitchbackTerrace>,
     pub flanks: Vec<SwitchbackFlankCorridor>,
     pub hairpins: Vec<SwitchbackHairpin>,
+    /// Structural/rulebook garden style derived purely from flank enclosure & paving material.
+    #[serde(default)]
+    pub garden_style: SwitchbackGardenStyle,
+    /// Strictly inset 3D border-hedge runs along terrace road-curb, retaining-wall, and stair edges.
+    #[serde(default)]
+    pub hedge_runs: Vec<SwitchbackHedgeRun>,
 }
 
 impl SwitchbackCorridor {
@@ -1804,6 +1858,7 @@ pub fn build_switchback_layout(
                 boundary_3d,
                 upper_edge,
                 lower_edge,
+                planting_polygons: Vec::new(),
                 centroid_3d: [cen2[0], 0.5 * (min_y + max_y), cen2[1]],
                 area_m2: area,
                 slope_dir: hill_downhill,
@@ -1956,6 +2011,8 @@ pub fn build_switchback_layout(
             terraces,
             flanks,
             hairpins,
+            garden_style: SwitchbackGardenStyle::default(),
+            hedge_runs: Vec::new(),
         });
     }
 
@@ -2402,4 +2459,395 @@ fn build_outer_flank_corridors(
         }
     }
     out
+}
+
+// ---------------------------------------------------------------------------
+// 5. Universal Step 3 Terraced Border Hedges & Interior Shrub Planting Zones
+// ---------------------------------------------------------------------------
+
+fn is_masonry_surface_tag(surface: Option<&str>) -> bool {
+    surface.is_some_and(|s| {
+        matches!(
+            s.trim().to_ascii_lowercase().as_str(),
+            "brick"
+                | "bricks"
+                | "paving_stones"
+                | "cobblestone"
+                | "sett"
+                | "unhewn_cobblestone"
+                | "pavers"
+                | "stone"
+        )
+    })
+}
+
+/// Densify a 2D polyline so no segment exceeds `max_step_m` while keeping all original vertices.
+fn densify_open_polyline(pts: &[P2], max_step_m: f64) -> Vec<P2> {
+    if pts.len() < 2 || max_step_m <= 0.05 {
+        return pts.to_vec();
+    }
+    let mut out = Vec::with_capacity(pts.len() * 2);
+    out.push(pts[0]);
+    for w in pts.windows(2) {
+        let d = dist(w[0], w[1]);
+        if d < 1e-4 {
+            continue;
+        }
+        let steps = (d / max_step_m).ceil().max(1.0) as usize;
+        for k in 1..=steps {
+            let t = k as f64 / steps as f64;
+            out.push([
+                w[0][0] + (w[1][0] - w[0][0]) * t,
+                w[0][1] + (w[1][1] - w[0][1]) * t,
+            ]);
+        }
+    }
+    out
+}
+
+/// Populate universal Step 3 terraced planting metadata (`garden_style`, inset 3D `hedge_runs`,
+/// and strictly clipped `planting_polygons`) on every solved `SwitchbackCorridor` worldwide.
+///
+/// Zero street names, zero city/coordinate branches:
+/// - Garden style is driven strictly by flank enclosure + corridor paving material.
+/// - Every hedge polyline and interior planting polygon is strictly inset inside its
+///   `SwitchbackTerrace` and clipped clear of `outer_rim_polygon` and all stairway footprints.
+pub fn populate_switchback_plantings(
+    layout: &mut SwitchbackLayout,
+    net: &CleanedNetwork,
+    paving_plan: Option<&crate::paving_material::ResolvedPavingPlan>,
+    heights: &HeightSolution,
+    terrain: &dyn ElevationSampler,
+    rb: &Rulebook,
+) -> Result<()> {
+    if layout.corridors.is_empty() {
+        return Ok(());
+    }
+    let curb_h = rb.curb_height()?;
+    let stair_footprints: Vec<Vec<P2>> = layout
+        .stairways
+        .iter()
+        .filter(|s| s.footprint_polygon.len() >= 3)
+        .map(|s| s.footprint_polygon.clone())
+        .collect();
+    let stair_bboxes: Vec<(P2, P2)> = stair_footprints.iter().map(|p| bbox(p)).collect();
+
+    for sb in &mut layout.corridors {
+        let has_left_flank = sb.flanks.iter().any(|f| f.side < 0);
+        let has_right_flank = sb.flanks.iter().any(|f| f.side > 0);
+        let is_masonry = paving_plan
+            .and_then(|p| p.corridors.get(sb.corridor_idx))
+            .is_some_and(|rp| {
+                matches!(
+                    rp.carriageway,
+                    crate::paving_material::PavingMaterial::BrickHerringbone
+                        | crate::paving_material::PavingMaterial::BrickRunningBond
+                        | crate::paving_material::PavingMaterial::GraniteSett
+                        | crate::paving_material::PavingMaterial::Cobblestone
+                        | crate::paving_material::PavingMaterial::ConcretePavers
+                )
+            })
+            || net
+                .corridors
+                .get(sb.corridor_idx)
+                .is_some_and(|c| is_masonry_surface_tag(c.surface.as_deref()));
+
+        let style = if (has_left_flank && has_right_flank) || is_masonry {
+            SwitchbackGardenStyle::FormalOrnamental
+        } else {
+            SwitchbackGardenStyle::HillsideNatural
+        };
+        sb.garden_style = style;
+        sb.hedge_runs.clear();
+
+        let (inset_m, width_m, min_clear_m, h_curb, h_wall, h_stair, shrub_inset_m) = match style {
+            SwitchbackGardenStyle::FormalOrnamental => (0.29, 0.44, 0.24, 0.52, 0.56, 0.50, 0.40),
+            SwitchbackGardenStyle::HillsideNatural => (0.34, 0.52, 0.27, 0.54, 0.58, 0.52, 0.32),
+        };
+
+        let rim_bb = bbox(&sb.outer_rim_polygon);
+        let rn = sb.outer_rim_polygon.len();
+        let outer_rim_curb_y: Vec<f64> = sb
+            .outer_rim_polygon
+            .iter()
+            .zip(sb.outer_rim_s.iter())
+            .map(|(&p, &s)| heights.curb_top_y(sb.datum_at(p, s, terrain, heights.road_lift_m)))
+            .collect();
+
+        let closest_rim_curb_y = |p: P2| -> Option<f64> {
+            if rn < 2 || outer_rim_curb_y.len() != rn {
+                return None;
+            }
+            let mut best: Option<(f64, f64)> = None;
+            for i in 0..rn {
+                let a = sb.outer_rim_polygon[i];
+                let b = sb.outer_rim_polygon[(i + 1) % rn];
+                let (_, t, d) = project_point_to_segment(p, a, b);
+                if d <= 0.18 && best.is_none_or(|cur| d < cur.0) {
+                    let y = outer_rim_curb_y[i]
+                        + (outer_rim_curb_y[(i + 1) % rn] - outer_rim_curb_y[i]) * t;
+                    best = Some((d, y));
+                }
+            }
+            best.map(|(_, y)| y)
+        };
+
+        // Collect only nearby stairway footprints for this switchback corridor.
+        let local_stairs: Vec<&Vec<P2>> = stair_footprints
+            .iter()
+            .zip(stair_bboxes.iter())
+            .filter(|&(_, sbb)| bboxes_overlap(rim_bb, *sbb, 16.0))
+            .map(|(sf, _)| sf)
+            .collect();
+
+        let point_clear_for_hedge = |q: P2, ter: &SwitchbackTerrace| -> bool {
+            if !point_in_polygon(q, &ter.polygon) {
+                return false;
+            }
+            if ter
+                .holes
+                .iter()
+                .any(|h| h.len() >= 3 && (point_in_polygon(q, h) || distance_to_ring_boundary(q, h) < min_clear_m))
+            {
+                return false;
+            }
+            if point_in_polygon(q, &sb.outer_rim_polygon)
+                || distance_to_ring_boundary(q, &sb.outer_rim_polygon) < min_clear_m
+            {
+                return false;
+            }
+            for sf in &local_stairs {
+                if point_in_polygon(q, sf) || distance_to_ring_boundary(q, sf) < min_clear_m {
+                    return false;
+                }
+            }
+            distance_to_ring_boundary(q, &ter.polygon) >= min_clear_m * 0.85
+        };
+
+        let mut run_counter = 0usize;
+        for ter in &mut sb.terraces {
+            let m = ter.polygon.len();
+            if m < 3 || ter.area_m2 < 0.75 {
+                ter.planting_polygons.clear();
+                continue;
+            }
+
+            // 1. Classify every boundary vertex and compute strictly inset hedge candidates.
+            let mut vert_hedge: Vec<Option<(SwitchbackHedgeEdge, P2)>> = vec![None; m];
+            for i in 0..m {
+                let p = ter.polygon[i];
+                let y_soil = ter
+                    .boundary_3d
+                    .get(i)
+                    .map(|v| v[1])
+                    .unwrap_or_else(|| ter.eval_y(p, terrain));
+
+                let edge_kind = if let Some(y_curb) = closest_rim_curb_y(p) {
+                    if y_curb > y_soil + curb_h * 0.95 {
+                        Some(SwitchbackHedgeEdge::RetainingWallFoot)
+                    } else {
+                        Some(SwitchbackHedgeEdge::RoadCurbRim)
+                    }
+                } else if local_stairs
+                    .iter()
+                    .any(|sf| distance_to_ring_boundary(p, sf) <= 0.24)
+                {
+                    Some(SwitchbackHedgeEdge::StairCheekEdge)
+                } else {
+                    None
+                };
+
+                let Some(kind) = edge_kind else { continue };
+
+                let prev = ter.polygon[(i + m - 1) % m];
+                let next = ter.polygon[(i + 1) % m];
+                let e0 = normalize(sub(p, prev));
+                let e1 = normalize(sub(next, p));
+                let mut in_n = add(left_normal(e0), left_normal(e1));
+                if len(in_n) < 1e-4 {
+                    in_n = left_normal(e0);
+                } else {
+                    in_n = normalize(in_n);
+                }
+                if !point_in_polygon(add(p, scale(in_n, 0.12)), &ter.polygon) {
+                    in_n = [-in_n[0], -in_n[1]];
+                }
+
+                // Try nominal inset first, then gently increase along bisector for acute corners
+                // so tight teardrop bends stay strictly clear of BOTH adjacent road/stair rims.
+                let mut chosen = None;
+                for mult in [1.0f64, 1.25, 1.55] {
+                    let q = add(p, scale(in_n, (inset_m * mult).min(0.55)));
+                    if point_clear_for_hedge(q, ter) {
+                        chosen = Some(q);
+                        break;
+                    }
+                }
+                if let Some(q) = chosen {
+                    vert_hedge[i] = Some((kind, q));
+                }
+            }
+
+            // 2. Extract contiguous cyclic hedge runs (handling ring wraparound seamlessly).
+            let mut chains: Vec<(SwitchbackHedgeEdge, Vec<P2>)> = Vec::new();
+            let first_none = vert_hedge.iter().position(|v| v.is_none());
+            let start_idx = match first_none {
+                Some(idx) => (idx + 1) % m,
+                None => 0,
+            };
+            let is_full_ring = first_none.is_none();
+
+            let mut cur_kind: Option<SwitchbackHedgeEdge> = None;
+            let mut cur_pts: Vec<P2> = Vec::new();
+            let total_steps = if is_full_ring { m + 1 } else { m };
+            for step in 0..total_steps {
+                let i = (start_idx + step) % m;
+                match vert_hedge[i] {
+                    Some((k, q)) => {
+                        let jump = cur_pts.last().is_some_and(|&prev_q| dist(prev_q, q) > 2.2);
+                        if let Some(ck) = cur_kind {
+                            if jump {
+                                if cur_pts.len() >= 2 {
+                                    chains.push((ck, std::mem::take(&mut cur_pts)));
+                                } else {
+                                    cur_pts.clear();
+                                }
+                                cur_kind = Some(k);
+                                cur_pts.push(q);
+                            } else if ck != k {
+                                // Share corner point so adjacent curb/wall/stair hedges meet seamlessly.
+                                cur_pts.push(q);
+                                if cur_pts.len() >= 2 {
+                                    chains.push((ck, std::mem::take(&mut cur_pts)));
+                                } else {
+                                    cur_pts.clear();
+                                }
+                                cur_kind = Some(k);
+                                cur_pts.push(q);
+                            } else {
+                                cur_pts.push(q);
+                            }
+                        } else {
+                            cur_kind = Some(k);
+                            cur_pts.push(q);
+                        }
+                    }
+                    None => {
+                        if let Some(ck) = cur_kind.take() {
+                            if cur_pts.len() >= 2 {
+                                chains.push((ck, std::mem::take(&mut cur_pts)));
+                            } else {
+                                cur_pts.clear();
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(ck) = cur_kind.take() {
+                if cur_pts.len() >= 2 {
+                    chains.push((ck, cur_pts));
+                }
+            }
+
+            // 3. Densify runs, verify segment midpoints stay inside terrace, and emit 3D `SwitchbackHedgeRun`s.
+            for (edge_kind, raw_pts) in chains {
+                let dense = densify_open_polyline(&raw_pts, 0.85);
+                // Split if any interpolated chord midpoint grazes outside terrace / too close to rim.
+                let mut sub_run: Vec<P2> = Vec::new();
+                let mut flush_sub = |pts: &mut Vec<P2>| {
+                    let clean = dedupe_polyline(pts, 0.04);
+                    pts.clear();
+                    if clean.len() < 2 || polyline_length(&clean) < 0.40 {
+                        return;
+                    }
+                    let points_3d: Vec<[f64; 3]> = clean
+                        .iter()
+                        .map(|&p| [p[0], ter.eval_y(p, terrain), p[1]])
+                        .collect();
+                    let height_m = match edge_kind {
+                        SwitchbackHedgeEdge::RoadCurbRim => h_curb,
+                        SwitchbackHedgeEdge::RetainingWallFoot => h_wall,
+                        SwitchbackHedgeEdge::StairCheekEdge => h_stair,
+                    };
+                    let mut footprint_polygon = Vec::new();
+                    for sh in poly_stroke_round(&clean, width_m, 0.20) {
+                        for clipped in poly_intersection(&sh.outer, &ter.polygon) {
+                            let mut ring = clean_ring(&clipped.outer, 1e-3);
+                            ensure_positive_winding(&mut ring);
+                            if ring.len() >= 3
+                                && polygon_area(&ring) > polygon_area(&footprint_polygon)
+                            {
+                                footprint_polygon = ring;
+                            }
+                        }
+                    }
+                    sb.hedge_runs.push(SwitchbackHedgeRun {
+                        id: stable_id(
+                            "sb-hedge",
+                            &format!("{}:{}:{run_counter}", sb.corridor_id, ter.id),
+                        ),
+                        corridor_idx: sb.corridor_idx,
+                        terrace_id: ter.id,
+                        edge_kind,
+                        points_3d,
+                        width_m,
+                        height_m,
+                        footprint_polygon,
+                    });
+                    run_counter += 1;
+                };
+
+                for &pt in &dense {
+                    if let Some(&prev) = sub_run.last() {
+                        let mid = [0.5 * (prev[0] + pt[0]), 0.5 * (prev[1] + pt[1])];
+                        if !point_clear_for_hedge(pt, ter) || !point_clear_for_hedge(mid, ter) {
+                            flush_sub(&mut sub_run);
+                            if point_clear_for_hedge(pt, ter) {
+                                sub_run.push(pt);
+                            }
+                            continue;
+                        }
+                    } else if !point_clear_for_hedge(pt, ter) {
+                        continue;
+                    }
+                    sub_run.push(pt);
+                }
+                flush_sub(&mut sub_run);
+            }
+
+            // 4. Build strictly inset interior shrub planting polygons (`RoadsideZoneKind::PlantingStrip`)
+            //    clipped clear of `outer_rim_polygon`, `ter.holes`, and all stairway footprints.
+            let mut clip_obs: Vec<Vec<P2>> = Vec::with_capacity(1 + ter.holes.len() + local_stairs.len());
+            clip_obs.push(sb.outer_rim_polygon.clone());
+            for h in &ter.holes {
+                if h.len() >= 3 {
+                    clip_obs.push(h.clone());
+                }
+            }
+            for sf in &local_stairs {
+                clip_obs.push((*sf).clone());
+            }
+
+            let mut planting_polys: Vec<Vec<P2>> = Vec::new();
+            for try_inset in [shrub_inset_m, 0.22] {
+                for sh in poly_offset(&ter.polygon, -try_inset) {
+                    if sh.outer.len() < 3 || polygon_area(&sh.outer) < 0.20 {
+                        continue;
+                    }
+                    for diff in poly_difference(&sh.outer, &clip_obs) {
+                        let mut ring = clean_ring(&diff.outer, 1e-3);
+                        ensure_positive_winding(&mut ring);
+                        if ring.len() >= 3 && polygon_area(&ring) >= 0.20 {
+                            planting_polys.push(ring);
+                        }
+                    }
+                }
+                if !planting_polys.is_empty() {
+                    break;
+                }
+            }
+            ter.planting_polygons = planting_polys;
+        }
+    }
+    Ok(())
 }
