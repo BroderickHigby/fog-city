@@ -1174,6 +1174,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--no-landmarks2" => a.landmarks2 = false,
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
+            s if s == eo_landmarks::features::PLAZA_SURVEYS_SWITCH => eo_landmarks::features::set_plaza_surveys(false), // surveyed plazas paved by tag or hash, as before
             // Underground stations (opt-in; initialized once at startup by `subway_flags()` and read by
             // `station::textures_on()` for `--no-station-textures`).
             s if SUBWAY_SWITCHES.contains(&s) => {}
@@ -3639,6 +3640,15 @@ mod tests {
     fn the_city_classes_switch_parses() {
         assert_eq!(eo_render::CityClasses::SWITCH, "--no-city-classes");
         assert!(super::parse_args_from(&[eo_render::CityClasses::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-plaza-surveys` (eo-landmarks `features::plaza_surveys`) parses and turns the records off.
+    #[test]
+    fn the_plaza_surveys_switch_parses() {
+        assert_eq!(eo_landmarks::features::PLAZA_SURVEYS_SWITCH, "--no-plaza-surveys");
+        assert!(super::parse_args_from(&[eo_landmarks::features::PLAZA_SURVEYS_SWITCH.to_string()]).is_ok());
+        assert!(!eo_landmarks::features::plaza_surveys());
+        eo_landmarks::features::set_plaza_surveys(true);
     }
 
     /// `--no-motion-bounds` (eo-render `counted::MotionBounds`, read by that crate) parses.
