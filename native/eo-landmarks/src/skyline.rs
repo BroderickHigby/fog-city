@@ -2277,57 +2277,148 @@ fn emit_ground_arcade(ms: &mut TowerMeshes, near_ring: &[[f64; 2]], y0: f64, bas
         });
     let lobby_ring = if valid_inset { inset_cand } else { scale_about(&pts, ring_centroid(&pts), 0.86) };
 
-    // 1. Overhanging transfer lintel band + deeply shadowed arcade ceiling soffit.
+    // 1. Overhanging transfer lintel band with beveled lower drip arris + deeply shadowed arcade soffit.
     let lintel_c = stone.map(|v| (v * 0.96).clamp(0.06, 0.86));
     let soffit_c = stone.map(|v| (v * 0.30).clamp(0.02, 0.28));
     let lip = offset_ring_out(&pts, 0.16);
-    walls(&mut ms.roof_near, &lip, y_lobby - 0.58, y_lobby + 0.24, lintel_c);
-    soffit_cap(&mut ms.roof_near, &lip, y_lobby - 0.58, soffit_c);
+    if n <= 8 {
+        let lip_drip = offset_ring_out(&pts, 0.115);
+        ms.roof_near.loft(&lip_drip, y_lobby - 0.58, &lip, y_lobby - 0.535, stone.map(|v| (v * 0.82).clamp(0.05, 0.78)), false);
+        walls(&mut ms.roof_near, &lip, y_lobby - 0.535, y_lobby + 0.24, lintel_c);
+        soffit_cap(&mut ms.roof_near, &lip_drip, y_lobby - 0.58, soffit_c);
+    } else {
+        walls(&mut ms.roof_near, &lip, y_lobby - 0.58, y_lobby + 0.24, lintel_c);
+        soffit_cap(&mut ms.roof_near, &lip, y_lobby - 0.58, soffit_c);
+    }
 
-    // 2. Deeply recessed dark architectural lobby storefront glazing + anodized transom, mullions & kickplate.
+    // 2. Deeply recessed architectural lobby storefront glazing + grounded granite threshold sill
+    //    + real 3D beveled warm-bronze mullions & horizontal transom rails.
+    //    Sidewalk decks on flat downtown corridors sit ~0.2-0.65 m above raw DEM `base`, so the
+    //    granite threshold sill rises to `base + 0.84` to stand cleanly proud of street paving.
     let glass_c: Rgb = [0.052, 0.060, 0.068];
-    let mull_c: Rgb = [0.11, 0.112, 0.116];
-    let kick_y = (base + 0.46).min(y_lobby - 2.2);
-    let trans_y = (y_lobby - 1.65).max(kick_y + 1.4);
-    let mid_y = (kick_y + trans_y) * 0.5;
-    walls(&mut ms.roof_near, &lobby_ring, y0, kick_y, stone.map(|v| v * 0.62));
-    walls(&mut ms.glass_near, &lobby_ring, kick_y, y_lobby - 0.48, glass_c);
-    let trans_ring = offset_ring_out(&lobby_ring, 0.07);
-    walls(&mut ms.metal_near, &trans_ring, trans_y - 0.11, trans_y + 0.11, mull_c);
-    walls(&mut ms.metal_near, &trans_ring, mid_y - 0.045, mid_y + 0.045, mull_c);
-    // Vertical anodized storefront mullions along the recessed lobby glazing (lean budget: capped per edge).
+    // Architectural dark anodized bronze (r > b*1.32 && g > b*1.12 activates `warm_metal` brushed
+    // bronze highlights in `landmarks_surface.wgsl::lm_forged_iron` instead of flat charcoal black).
+    let bronze_side: Rgb = [0.145, 0.114, 0.080];
+    let bronze_face: Rgb = [0.185, 0.146, 0.100];
+    let bronze_bevel: Rgb = [0.215, 0.170, 0.116];
+
+    let sill_y = (base + 0.84).min(y_lobby - 2.4);
+    let trans_y = (y_lobby - 1.65).max(sill_y + 1.4);
+    let mid_y = (sill_y + trans_y) * 0.5;
     let ln = lobby_ring.len();
+
+    // Stepped honed-granite threshold curb + projecting beveled stone sill nose (drip under + wash top).
+    let curb_ring = offset_ring_out(&lobby_ring, 0.055);
+    let curb_c = stone.map(|v| (v * 0.64).clamp(0.05, 0.65));
+    let sill_wash_c = stone.map(|v| (v * 0.94).clamp(0.09, 0.86));
+    if ln <= 8 {
+        let sill_out = offset_ring_out(&lobby_ring, 0.108);
+        let sill_under_c = stone.map(|v| (v * 0.42).clamp(0.03, 0.45));
+        walls(&mut ms.roof_near, &curb_ring, y0, sill_y - 0.048, curb_c);
+        ms.roof_near.loft(&curb_ring, sill_y - 0.048, &sill_out, sill_y - 0.022, sill_under_c, false);
+        ms.roof_near.loft(&sill_out, sill_y - 0.022, &lobby_ring, sill_y + 0.008, sill_wash_c, false);
+    } else {
+        walls(&mut ms.roof_near, &curb_ring, y0, sill_y - 0.018, curb_c);
+        ms.roof_near.loft(&curb_ring, sill_y - 0.018, &lobby_ring, sill_y + 0.008, sill_wash_c, false);
+    }
+
+    walls(&mut ms.glass_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
+
+    // 3D beveled horizontal bronze glazing rails (3-strip closed extrusion on hero plans, 2-strip on complex plans).
+    let emit_horiz_rail = |metal: &mut MeshArrays, y_bot: f64, y_top: f64, proj: f64, has_bottom: bool| {
+        let bev = ((y_top - y_bot) * 0.24).clamp(0.014, 0.024);
+        let r_nose = offset_ring_out(&lobby_ring, proj);
+        if has_bottom && ln <= 8 {
+            metal.loft(&lobby_ring, y_bot, &r_nose, y_bot + bev, bronze_side.map(|v| v * 0.68), false);
+            walls(metal, &r_nose, y_bot + bev, y_top - bev, bronze_face);
+        } else {
+            walls(metal, &r_nose, y_bot, y_top - bev, bronze_face);
+        }
+        metal.loft(&r_nose, y_top - bev, &lobby_ring, y_top, bronze_bevel, false);
+    };
+    emit_horiz_rail(&mut ms.metal_near, sill_y, sill_y + 0.092, 0.088, false);
+    if ln <= 8 {
+        emit_horiz_rail(&mut ms.metal_near, mid_y - 0.055, mid_y + 0.055, 0.096, true);
+    }
+    emit_horiz_rail(&mut ms.metal_near, trans_y - 0.115, trans_y + 0.115, 0.115, true);
+
+    // 3D beveled bronze vertical storefront mullions (3 quads = 6 tris/mullion: bold 11.2 cm projection
+    // with angled side cheeks that catch warm grazing highlights and clean shadow relief against glass).
+    let mull_y0 = sill_y + 0.004;
+    let mull_y1 = y_lobby - 0.48;
+    let mull_prof: [([f64; 2], [f64; 2], Rgb); 3] = [
+        ([-0.054, 0.002], [-0.030, 0.112], bronze_bevel),
+        ([-0.030, 0.112], [0.030, 0.112], bronze_face),
+        ([0.030, 0.112], [0.054, 0.002], bronze_bevel),
+    ];
+    let bay_pitch = if ln <= 8 { 3.0 } else { 3.6 };
+    let max_bays = if ln <= 8 { 10 } else { 8 };
     for i in 0..ln {
         let (p, q) = (lobby_ring[i], lobby_ring[(i + 1) % ln]);
         let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
         let len = dx.hypot(dz);
+        if len < 0.5 {
+            continue;
+        }
+        let (tx, tz) = (dx / len, dz / len);
+        let (nx, nz) = (-tz, tx);
+        let yaw = dz.atan2(dx);
+        // Clean bronze corner post on rectilinear/chamfered plans so glass corners read cleanly.
+        if ln <= 8 {
+            ms.metal_near.box_(p[0], p[1], mull_y0, mull_y1, 0.065, 0.065, yaw + std::f64::consts::FRAC_PI_4, bronze_face, crate::geometry::Faces { top: false, bottom: false });
+        }
         if len < 3.0 {
             continue;
         }
-        let (nx, nz) = (-dz / len, dx / len);
-        let yaw = dz.atan2(dx);
-        let bays = ((len / 2.8).round() as usize).clamp(2, 12);
+        let bays = ((len / bay_pitch).round() as usize).clamp(2, max_bays);
         for k in 1..bays {
             let frac = k as f64 / bays as f64;
-            let mx = p[0] + dx * frac + nx * 0.05;
-            let mz = p[1] + dz * frac + nz * 0.05;
-            ms.metal_near.box_(mx, mz, kick_y, y_lobby - 0.48, 0.06, 0.09, yaw, mull_c, crate::geometry::Faces { top: false, bottom: false });
+            let cx = p[0] + dx * frac;
+            let cz = p[1] + dz * frac;
+            for &(a, b, col) in &mull_prof {
+                let ax = cx + tx * a[0] + nx * a[1];
+                let az = cz + tz * a[0] + nz * a[1];
+                let bx = cx + tx * b[0] + nx * b[1];
+                let bz = cz + tz * b[0] + nz * b[1];
+                ms.metal_near.quad([ax, mull_y0, az], [bx, mull_y0, bz], [bx, mull_y1, bz], [ax, mull_y1, az], col);
+            }
         }
     }
 
-    // 3. Sturdy 3D perimeter granite colonnade piers (spaced cleanly around the arcade perimeter,
-    //    skipping tight consecutive polygon vertices on circular/chamfered plans).
+    // 3. Sturdy 3D perimeter granite colonnade piers with 3.2 cm 45 deg chamfered vertical arrises
+    //    and grounded honed-granite plinths with 45 deg beveled water-table shoulders.
     let pier_c = stone.map(|v| (v * 0.92).clamp(0.06, 0.84));
+    let pier_plinth_c = stone.map(|v| (v * 0.68).clamp(0.05, 0.66));
+    let pier_bevel_c = stone.map(|v| (v * 1.04).clamp(0.09, 0.90));
+    let plinth_top = (base + 1.12).min(y_lobby - 2.6);
+    let stepped_plinth = n <= 8;
+    let chamfered_pier = n <= 12;
+    let min_pier_sep = if n <= 8 { 3.1 } else { 3.4 };
     let mut last_pier: Option<[f64; 2]> = None;
     let mut place_pier = |px: f64, pz: f64, yaw: f64, w: f64, d: f64| {
         if let Some(prev) = last_pier {
-            if (px - prev[0]).hypot(pz - prev[1]) < 2.6 {
+            if (px - prev[0]).hypot(pz - prev[1]) < min_pier_sep {
                 return;
             }
         }
         last_pier = Some([px, pz]);
-        ms.roof_near.box_(px, pz, y0, y_lobby - 0.50, w * 0.5, d * 0.5, yaw, pier_c, crate::geometry::Faces { top: false, bottom: false });
+        let (hx, hz) = (w * 0.5, d * 0.5);
+        if stepped_plinth {
+            let r_shaft = crate::geometry::chamfered_rect_ring(px, pz, hx, hz, 0.032, yaw);
+            let r_plinth = crate::geometry::chamfered_rect_ring(px, pz, hx + 0.036, hz + 0.036, 0.042, yaw);
+            // Grounded vertical honed-granite plinth + crisp 45 deg beveled water-table shoulder + chamfered shaft.
+            ms.roof_near.prism(&r_plinth, y0, plinth_top - 0.045, pier_plinth_c, false, false);
+            ms.roof_near.loft(&r_plinth, plinth_top - 0.045, &r_shaft, plinth_top, pier_bevel_c, false);
+            ms.roof_near.prism(&r_shaft, plinth_top, y_lobby - 0.50, pier_c, false, false);
+        } else if chamfered_pier {
+            let r_shaft = crate::geometry::chamfered_rect_ring(px, pz, hx, hz, 0.032, yaw);
+            ms.roof_near.prism(&r_shaft, y0, y_lobby - 0.50, pier_c, false, false);
+        } else {
+            ms.roof_near.box_(px, pz, y0, y_lobby - 0.50, hx, hz, yaw, pier_c, crate::geometry::Faces { top: false, bottom: false });
+        }
     };
+    let span_pitch = if n <= 8 { 6.5 } else { 7.4 };
+    let max_spans = if n <= 8 { 7 } else { 6 };
     for i in 0..n {
         let (p, q) = (pts[i], pts[(i + 1) % n]);
         let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
@@ -2340,7 +2431,7 @@ fn emit_ground_arcade(ms: &mut TowerMeshes, near_ring: &[[f64; 2]], y0: f64, bas
         // Corner pier pulled slightly inward so its outer face aligns flush with the shaft above.
         place_pier(p[0] - nx * 0.45, p[1] - nz * 0.45, yaw, 1.08, 0.96);
         if len > 7.2 {
-            let spans = ((len / 6.2).round() as usize).clamp(2, 7);
+            let spans = ((len / span_pitch).round() as usize).clamp(2, max_spans);
             for k in 1..spans {
                 let frac = k as f64 / spans as f64;
                 let px = p[0] + dx * frac - nx * 0.42;
@@ -3387,4 +3478,103 @@ pub fn build_moored_bay_vessels(sea_y: f64) -> Vec<Landmark> {
     out.push(build_ferry("waterfront-vessel-ferry-north", "SF Bay Commuter Ferry (Ferry Plaza North)", [2326.0, -2062.0], -36.4, 31.0, 9.6, "#365c6b"));
     out.push(build_tug("waterfront-vessel-tug-pier14", "SF Bay Harbour Tug (Pier 14 Slip)", [2476.0, -1808.0], -34.0));
     out
+}
+
+#[cfg(test)]
+mod arcade_tests {
+    use super::*;
+
+    #[test]
+    fn card3_150_california_arcade_bevels_bronze_and_sill() {
+        eo_data::groundscale::pin(1.0);
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let g = eo_data::ElevationGrid::load(&paths).unwrap();
+        let d = data();
+        let recs = load_records(&paths.repo_root).unwrap();
+        let ground = |x: f64, z: f64| g.sample(x, z).unwrap_or(0.0);
+
+        let entry = d.buildings.iter().find(|b| b.id == "skyline-255-california").expect("skyline-255-california entry");
+        let pts = recs.get(&entry.record).expect("1279447597 record");
+        let built = build_tower(entry, pts, &ground).expect("built tower");
+        let ring = ring_of(pts);
+        let base = ring.iter().map(|p| ground(p[0], p[1])).fold(f64::INFINITY, f64::min);
+
+        let roof = built.landmark.draws.iter().find(|dr| dr.role == Role::Near && dr.key == "roof").expect("near roof draw");
+        let metal = built.landmark.draws.iter().find(|dr| dr.role == Role::Near && dr.key == "metal").expect("near metal draw");
+
+        // 1. Finite positions and unit-length normals across near arcade draws.
+        for dr in [&roof, &metal] {
+            assert!(dr.mesh.positions.iter().all(|v| v.is_finite()), "{}: non-finite pos", dr.key);
+            for n in dr.mesh.normals.chunks_exact(3) {
+                let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                assert!((len - 1.0).abs() < 1e-3, "{}: non-unit normal {n:?}", dr.key);
+            }
+        }
+
+        // 2. Granite threshold sill stands proud of the ~2.60 m California St sidewalk (`base + 0.84 ~ 2.87 m`)
+        //    with an upward-facing beveled wash (`ny > 0.25`).
+        let sill_wash_verts = (0..roof.mesh.vertices())
+            .filter(|&i| {
+                let y = roof.mesh.positions[i * 3 + 1] as f64;
+                let ny = roof.mesh.normals[i * 3 + 1] as f64;
+                y >= base + 0.80 && y <= base + 0.90 && ny > 0.25
+            })
+            .count();
+        assert!(sill_wash_verts >= 16, "expected beveled granite threshold sill wash above base+0.80, got {sill_wash_verts}");
+
+        // 3. Pier plinths have a 45 deg beveled water-table shoulder around `base + 1.12` (`ny > 0.45`),
+        //    and pier shafts have 8-sided chamfered vertical arrises (distinct outward directions including 45 deg pairs).
+        let plinth_bevel_verts = (0..roof.mesh.vertices())
+            .filter(|&i| {
+                let y = roof.mesh.positions[i * 3 + 1] as f64;
+                let ny = roof.mesh.normals[i * 3 + 1] as f64;
+                y >= base + 1.05 && y <= base + 1.18 && ny > 0.45 && ny < 0.90
+            })
+            .count();
+        assert!(plinth_bevel_verts >= 32, "expected beveled pier plinth shoulders around base+1.12, got {plinth_bevel_verts}");
+
+        let mut shaft_dirs: Vec<[f64; 2]> = Vec::new();
+        for i in 0..roof.mesh.vertices() {
+            let y = roof.mesh.positions[i * 3 + 1] as f64;
+            let nx = roof.mesh.normals[i * 3] as f64;
+            let ny = roof.mesh.normals[i * 3 + 1] as f64;
+            let nz = roof.mesh.normals[i * 3 + 2] as f64;
+            if y >= base + 1.08 && y <= base + 5.80 && ny.abs() < 0.05 {
+                if !shaft_dirs.iter().any(|d| d[0] * nx + d[1] * nz > 0.995) {
+                    shaft_dirs.push([nx, nz]);
+                }
+            }
+        }
+        let has_45deg_chamfer = shaft_dirs.iter().enumerate().any(|(i, a)| {
+            shaft_dirs[i + 1..].iter().any(|b| {
+                let dot = (a[0] * b[0] + a[1] * b[1]).abs();
+                (dot - std::f64::consts::FRAC_1_SQRT_2).abs() < 0.06
+            })
+        });
+        assert!(has_45deg_chamfer, "expected 45 deg chamfered vertical pier arris normals, got {} unique dirs", shaft_dirs.len());
+
+        // 4. Lobby mullions & horizontal rails use warm anodized bronze (`r > b*1.32 && g > b*1.12`
+        //    so `landmarks_surface.wgsl::lm_forged_iron` activates brushed bronze highlights) and
+        //    carry both vertical beveled cheeks (`|ny| < 0.05`) and horizontal top wash (`ny > 0.3`).
+        let (mut warm_mull_verts, mut rail_wash_verts) = (0usize, 0usize);
+        for i in 0..metal.mesh.vertices() {
+            let y = metal.mesh.positions[i * 3 + 1] as f64;
+            if y < base + 0.75 || y > base + 6.0 {
+                continue;
+            }
+            let r = metal.mesh.colors[i * 3] as f64;
+            let gc = metal.mesh.colors[i * 3 + 1] as f64;
+            let b = metal.mesh.colors[i * 3 + 2] as f64;
+            let ny = metal.mesh.normals[i * 3 + 1] as f64;
+            let is_warm_bronze = r > b * 1.32 && gc > b * 1.12;
+            assert!(is_warm_bronze, "lobby metal vertex at y={y:.2} must be warm bronze, got [{r:.3},{gc:.3},{b:.3}]");
+            if ny.abs() < 0.05 {
+                warm_mull_verts += 1;
+            } else if ny > 0.30 {
+                rail_wash_verts += 1;
+            }
+        }
+        assert!(warm_mull_verts >= 120, "expected 3D warm-bronze vertical mullions, got {warm_mull_verts} verts");
+        assert!(rail_wash_verts >= 48, "expected 3D beveled warm-bronze horizontal rails, got {rail_wash_verts} verts");
+    }
 }

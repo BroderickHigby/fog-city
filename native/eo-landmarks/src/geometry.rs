@@ -554,3 +554,21 @@ pub fn ring_centroid(ring: &[[f64; 2]]) -> [f64; 2] {
     }
     [x / ring.len() as f64, z / ring.len() as f64]
 }
+
+/// 8-corner chamfered rectangle plan ring centred at `(cx, cz)`, yawed by `yaw`,
+/// oriented with negative XZ signed area (outward normals in `MeshArrays::prism` / `loft`).
+pub fn chamfered_rect_ring(cx: f64, cz: f64, half_x: f64, half_z: f64, chamfer: f64, yaw: f64) -> [[f64; 2]; 8] {
+    let ch = chamfer.clamp(0.0, half_x.min(half_z) * 0.45);
+    let (c, s) = (yaw.cos(), yaw.sin());
+    let local = [
+        [-half_x, -half_z + ch],
+        [-half_x, half_z - ch],
+        [-half_x + ch, half_z],
+        [half_x - ch, half_z],
+        [half_x, half_z - ch],
+        [half_x, -half_z + ch],
+        [half_x - ch, -half_z],
+        [-half_x + ch, -half_z],
+    ];
+    local.map(|[x, z]| [cx + x * c - z * s, cz + x * s + z * c])
+}
