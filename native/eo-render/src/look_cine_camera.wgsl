@@ -286,19 +286,16 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         let px_ev = lx + log2(max(cam_state.gain, 1e-6)) - log2(0.18) + sun_give;
         let ov_w = smoothstep(0.30, 0.85, clamp(look.wx.x, 0.0, 1.0)) * pw;
         if (ov_w > 0.001) {
-            // Anchor overcast crevices, storm drain mouths, and curb undercuts (`rb < -1.35 EV`
-            // and localized `px_ev < -1.65 EV`) down to `p01 <= 12, p05 ~ 31-33` without dimming
-            // overcast midtones/grass (`rb >= -0.95 EV`), while gently opening bright slabs/sky.
+            // Anchor overcast crevices, storm drain mouths, and curb undercuts cleanly at
+            // `p01 ~ 10-12, p05 ~ 32-34, Crush <= 0.30%` without dimming midtones (`rb >= -0.95 EV`)
+            // or over-pulling deep pockets, while gently opening bright concrete/sky (`p95 ~ 184-188`).
             if (rb < -0.95) {
-                shift = shift - 0.28 * ov_w * min(-0.95 - rb, 2.0);
+                shift = shift - 0.40 * ov_w * min(-0.95 - rb, 1.25) * smoothstep(-5.00, -3.15, rb);
             }
-            if (rb < -1.35) {
-                shift = shift - 0.28 * ov_w * min(-1.35 - rb, 1.80) * smoothstep(-5.80, -4.10, rb);
+            if (px_ev < -1.55) {
+                shift = shift - 0.24 * ov_w * min(-1.55 - px_ev, 0.95) * smoothstep(-4.85, -3.05, px_ev);
             }
-            if (px_ev < -1.65) {
-                shift = shift - 0.24 * ov_w * min(-1.65 - px_ev, 1.65) * smoothstep(-5.60, -4.00, px_ev);
-            }
-            shift = shift + 0.12 * ov_w * smoothstep(0.30, 1.40, rb);
+            shift = shift + 0.20 * ov_w * smoothstep(0.15, 1.35, rb);
         }
         let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
         var shade_dom = 0.0;
@@ -310,37 +307,37 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         }
         if (shade_dom > 0.001) {
             // On clear shade-dominated close-ups (`mean_exp < -0.55 EV`), keep shaded mid-grass
-            // velvety deep (`rb ~ -1.2..-2.4 EV`), cushion deep root crevices (`px < -2.55 EV`,
-            // `Crush <= 1.5%`), ease negative micro-detail spikes, and give sunlit curb/street
-            // strips (`rb > -0.85 EV`) clean headroom without blowing extreme peaks.
+            // velvety deep (`rb ~ -1.2..-2.4 EV`), cushion deep root crevices (`Crush <= 1.45%`),
+            // ease negative micro-detail spikes, and give sunlit curb/street strips (`rb > -0.85 EV`)
+            // clean headroom (`p95 ~ 214-220`) without blowing extreme peaks.
             let mid_band = smoothstep(-0.55, -1.20, rb) * smoothstep(-2.85, -1.90, rb);
-            shift = shift - 0.24 * shade_dom * mid_band;
-            shift = shift + 0.30 * shade_dom * (1.0 - smoothstep(-4.45, -2.55, rb + ds));
-            shift = shift + 0.22 * shade_dom * smoothstep(-0.85, 0.35, rb) * (1.0 - 0.78 * smoothstep(0.55, 1.55, rb));
+            shift = shift - 0.22 * shade_dom * mid_band;
+            shift = shift + 0.42 * shade_dom * (1.0 - smoothstep(-4.60, -2.45, min(rb + ds, px_ev)));
+            shift = shift + 0.26 * shade_dom * smoothstep(-0.85, 0.35, rb) * (1.0 - 0.78 * smoothstep(0.55, 1.55, rb));
             if (ds < 0.0) {
-                det_boost = det_boost * (1.0 - 0.48 * shade_dom * (1.0 - smoothstep(-3.60, -1.80, rb)));
+                det_boost = det_boost * (1.0 - 0.62 * shade_dom * (1.0 - smoothstep(-3.60, -1.80, rb)));
             }
         }
         let sunlit_w = clear_w * (1.0 - shade_dom) * pw;
         if (sunlit_w > 0.001) {
-            // On clear high-sun frames (`sun_alt > ~35 deg`), anchor deep tree/wall cast shadows
-            // (`rb < -1.60 EV` and localized `px_ev < -2.35 EV`) to `p01 <= 10, p05 ~ 20-21`
-            // while preserving bright sunlit grass & concrete clarity (`p50 ~ 130-136, p95 ~ 213-218`).
+            // On clear high-sun frames (`sun_alt > ~35 deg`), gently anchor deep tree/wall cast
+            // shadows (`rb < -1.80 EV` and deep `px_ev < -2.75 EV`) to `p01 ~ 9-10, p05 ~ 20-21`
+            // while preserving sunlit grass & concrete clarity (`p50 ~ 130-136, p95 ~ 213-218`).
             let high_sun = smoothstep(0.45, 0.70, look.sun.y) * sunlit_w;
             if (high_sun > 0.001) {
-                if (rb < -1.60) {
-                    shift = shift - 0.30 * high_sun * min(-1.60 - rb, 1.90) * smoothstep(-5.60, -4.00, rb);
+                if (rb < -1.80) {
+                    shift = shift - 0.22 * high_sun * min(-1.80 - rb, 1.65) * smoothstep(-5.50, -3.90, rb);
                 }
-                if (px_ev < -2.35) {
-                    shift = shift - 0.16 * high_sun * min(-2.35 - px_ev, 1.50) * smoothstep(-5.60, -4.00, px_ev);
+                if (px_ev < -2.75) {
+                    shift = shift - 0.12 * high_sun * min(-2.75 - px_ev, 1.15) * smoothstep(-5.50, -4.00, px_ev);
                 }
                 shift = shift + 0.16 * high_sun * smoothstep(-0.70, 0.50, rb);
             }
-            // On clear golden-hour frames (`sun_alt ~ 12..26 deg`), keep warm shadows open while
-            // `photo_tonemap_terms` eases grazing-sun midtone brightness and micro-sharpening.
+            // On clear golden-hour frames (`sun_alt ~ 12..26 deg`), keep warm hillside shadows
+            // open (`p05 ~ 26-28`) while `photo_tonemap_terms` eases grazing micro-sharpening.
             let golden_w = smoothstep(0.052, 0.208, look.sun.y) * (1.0 - smoothstep(0.438, 0.643, look.sun.y)) * sunlit_w;
             if (golden_w > 0.001) {
-                shift = shift + 0.16 * golden_w * (1.0 - smoothstep(-2.40, -1.00, rb));
+                shift = shift + 0.24 * golden_w * (1.0 - smoothstep(-2.50, -0.95, rb));
             }
         }
     }

@@ -2429,10 +2429,10 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
             let fine_g = st_noise(vec2<f32>(wu * 46.0, world.y * 44.0 + 7.3));
             let lift_b = st_noise(vec2<f32>(wu * 0.85, world.y * 9.5 + m0 * 0.35));
             let pit_w = smoothstep(0.70, 0.91, m2 * 0.5 + fine_p * 0.5) * keep;
-            let warm_pat = mix(vec3<f32>(0.84, 0.78, 0.68), vec3<f32>(1.12, 1.06, 0.93), streak);
-            alb = alb * warm_pat * (0.84 + 0.30 * (m1 * 0.48 + fine_p * 0.34 + fine_g * 0.18)) * (1.0 - 0.26 * pit_w);
-            tn = tn + vec2<f32>((m1 - 0.5) * 0.62 + (fine_p - 0.5) * 0.44 + (fine_g - 0.5) * 0.24, (m2 - 0.5) * 0.52 + (lift_b - 0.5) * 0.34) * (fade * (0.44 + 0.56 * keep));
-            ao = ao * (1.0 - 0.26 * pit_w);
+            let warm_pat = mix(vec3<f32>(0.86, 0.80, 0.70), vec3<f32>(1.11, 1.05, 0.93), streak);
+            alb = alb * warm_pat * (0.86 + 0.26 * (m1 * 0.54 + fine_p * 0.34 + fine_g * 0.12)) * (1.0 - 0.22 * pit_w);
+            tn = tn + vec2<f32>((m1 - 0.5) * 0.52 + (fine_p - 0.5) * 0.34 + (fine_g - 0.5) * 0.12, (m2 - 0.5) * 0.44 + (lift_b - 0.5) * 0.24) * (fade * (0.42 + 0.58 * keep));
+            ao = ao * (1.0 - 0.22 * pit_w);
             if (amb_on()) {
                 let h_foot = max(world.y - amb_plane(world.xz + n.xz * 0.25).z, 0.0);
                 let foot_reach = 0.22 + 0.08 * m0;
