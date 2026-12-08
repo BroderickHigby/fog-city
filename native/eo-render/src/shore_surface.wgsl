@@ -143,7 +143,8 @@ fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
     // (`--liquid-physics`) Live SWE 4-channel liquid phase memory (`wet, film, foam, strand`)
     // replaces the static height-keyed grey slab with wave-driven porous darkening,
     // sand-ripple trough pooling, glossy receding mirror film, and bubble-lace strandlines.
-    if (lq_coastal_active()) {
+    // Early-out outside the active swash band (`shore in -25..38 m`) to skip SWE reads on dry dunes.
+    if (lq_coastal_active() && shore > -25.0 && shore < 38.0) {
         let lq_w = lq_window_w(wp.xz);
         if (lq_w > 0.01) {
             let ph = lq_phase(wp.xz);
