@@ -170,7 +170,7 @@ fn finish_color(radiance: vec3<f32>, pos: vec4<f32>, dims: vec2<f32>) -> vec4<f3
         if (day_w > 0.001 && ye > 1e-10) {
             let ev = log2(ye / 0.18);
             let ov_lift = 0.38 * smoothstep(0.35, 0.90, clamp(look.wx.x, 0.0, 1.0));
-            let toe_anchor = -0.12 * (1.0 - smoothstep(-4.2, -1.6, ev)) * smoothstep(-6.5, -4.4, ev);
+            let toe_anchor = -0.18 * (1.0 - smoothstep(-4.2, -1.6, ev)) * smoothstep(-6.5, -4.4, ev);
             let hi_ease = -0.18 * smoothstep(1.2, 4.0, ev);
             let scale = exp2((0.05 + ov_lift + toe_anchor + hi_ease) * day_w);
             c = c * scale;

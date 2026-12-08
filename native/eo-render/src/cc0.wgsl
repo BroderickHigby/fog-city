@@ -2380,10 +2380,14 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
     let clear_day_v = 1.0 - smoothstep(0.15, 0.70, look.wx.x);
     let target_l = select(
         select(min(luma * 0.42, 0.21), min(luma * 0.35, 0.16), slope > 0.16),
-        select(min(max(luma * 0.64, 0.33), 0.38), min(max(luma * 0.65, 0.34 + 0.03 * clear_day_v), 0.42), slope > 0.16),
+        select(
+            min(max(luma * 0.65, 0.33 + 0.03 * clear_day_v), 0.40),
+            min(max(luma * 0.66, 0.34 + 0.05 * clear_day_v), 0.44),
+            slope > 0.16
+        ),
         SF_PHOTO_TONEMAP
     );
-    let pt_verge_tint = mix(vec3<f32>(1.10, 1.01, 0.84), vec3<f32>(1.18, 1.03, 0.74), clear_day_v);
+    let pt_verge_tint = mix(vec3<f32>(1.10, 1.01, 0.84), vec3<f32>(1.21, 1.04, 0.71), clear_day_v);
     let neutral_grey = select(vec3<f32>(1.01, 0.99, 0.94), pt_verge_tint, SF_PHOTO_TONEMAP) * max(target_l, 0.08);
     var alb = mix((*s).albedo, neutral_grey, 0.88 * fade);
     var tn = vec2<f32>(0.0);
@@ -2418,14 +2422,16 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
     alb = alb * mix(1.0, bank_var, fade);
     if (slope > 0.10) {
         if (SF_PHOTO_TONEMAP) {
-            // Weathered California poured-concrete retaining wall: vertical rainwater runoff
-            // patina, aggregate pitting, horizontal formwork lift grain, and damp soil foot.
+            // Weathered California poured-concrete retaining wall: warm sandstone-buff micro-contrast,
+            // vertical rainwater runoff patina, sandy aggregate pitting, formwork lift grain, and damp foot.
             let streak = st_noise(vec2<f32>(wu * 2.4, world.y * 0.55 + m0 * 0.4));
             let fine_p = st_noise(vec2<f32>(wu * 24.0, world.y * 22.0 + 3.7));
+            let fine_g = st_noise(vec2<f32>(wu * 46.0, world.y * 44.0 + 7.3));
+            let lift_b = st_noise(vec2<f32>(wu * 0.85, world.y * 9.5 + m0 * 0.35));
             let pit_w = smoothstep(0.70, 0.91, m2 * 0.5 + fine_p * 0.5) * keep;
-            let warm_pat = mix(vec3<f32>(0.86, 0.81, 0.72), vec3<f32>(1.09, 1.04, 0.94), streak);
-            alb = alb * warm_pat * (0.85 + 0.28 * (m1 * 0.55 + fine_p * 0.45)) * (1.0 - 0.26 * pit_w);
-            tn = tn + vec2<f32>((m1 - 0.5) * 0.54 + (fine_p - 0.5) * 0.36, (m2 - 0.5) * 0.46) * (fade * (0.42 + 0.58 * keep));
+            let warm_pat = mix(vec3<f32>(0.84, 0.78, 0.68), vec3<f32>(1.12, 1.06, 0.93), streak);
+            alb = alb * warm_pat * (0.84 + 0.30 * (m1 * 0.48 + fine_p * 0.34 + fine_g * 0.18)) * (1.0 - 0.26 * pit_w);
+            tn = tn + vec2<f32>((m1 - 0.5) * 0.62 + (fine_p - 0.5) * 0.44 + (fine_g - 0.5) * 0.24, (m2 - 0.5) * 0.52 + (lift_b - 0.5) * 0.34) * (fade * (0.44 + 0.56 * keep));
             ao = ao * (1.0 - 0.26 * pit_w);
             if (amb_on()) {
                 let h_foot = max(world.y - amb_plane(world.xz + n.xz * 0.25).z, 0.0);
@@ -2445,6 +2451,14 @@ fn cc0_verge_bank(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx
             tn = tn + vec2<f32>((m1 - 0.5) * 0.55 + (m2 - 0.5) * 0.35, (strata - 0.5) * 0.55) * (fade * (0.35 + 0.65 * keep));
             ao = ao * (1.0 - 0.30 * (1.0 - strata) * fade);
         }
+    } else if (SF_PHOTO_TONEMAP) {
+        // Sunlit retaining-wall top coping/chamfer: warm sandstone-buff aggregate tooth & raking relief.
+        let fine_t = st_noise(world.xz * 34.0 + vec2<f32>(4.1, 8.3));
+        let pit_t = smoothstep(0.72, 0.92, m2 * 0.55 + fine_t * 0.45) * keep;
+        let buff_top = mix(vec3<f32>(0.93, 0.89, 0.81), vec3<f32>(1.08, 1.03, 0.92), m1 * 0.6 + fine_t * 0.4);
+        alb = alb * mix(vec3<f32>(1.0), buff_top, 0.65 + 0.35 * clear_day_v) * (1.0 - 0.18 * pit_t);
+        tn = tn + vec2<f32>((m1 - 0.5) * 0.34 + (fine_t - 0.5) * 0.26, (m2 - 0.5) * 0.34) * (fade * (0.35 + 0.65 * keep));
+        ao = ao * (1.0 - 0.16 * pit_t);
     }
     let keep_j = select(keep, 1.0 - smoothstep(0.05, 0.40, fw), SF_PHOTO_TONEMAP);
     if (keep_j > 0.01) {

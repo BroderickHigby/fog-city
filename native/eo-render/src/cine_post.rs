@@ -661,8 +661,8 @@ pub fn air_lens_terms(u: &mut CineUniform, sun_alt_deg: f64) {
 ///   without milky lift;
 /// - overcast exposure compensation (`cam1.z`) lifted +0.54 EV AND overcast lift ceiling (`cam0.z`)
 ///   opened to 2.86 EV (preserving larger indoor garage headroom) so overcast ground stays airy
-///   (`p50 ~ 108-112, p95 ~ 185-192`) while `cam_local`'s overcast shadow anchor holds dark crevices
-///   deep (`p01 <= 12, p05 ~ 32-36`);
+///   (`p50 ~ 108-112, p95 ~ 183-190`) while `cam_local`'s overcast crevice anchor holds drain
+///   mouths, curb undercuts, and dark pockets deep (`p01 <= 12, p05 ~ 31-33`);
 /// - daytime highlight push (`cam4.x = 1.38`, `cam4.y = 3.55` over a `0.65 EV` knee on normal
 ///   daylight/overcast frames, smoothly widening on clear shade-dominated frames in `cine_camera.wgsl`
 ///   & `look_cine_camera.wgsl`) lets sunlit curbs/asphalt in shade close-ups shine cleanly without
@@ -3501,6 +3501,8 @@ mod tests {
                 .validate(&m)
                 .unwrap_or_else(|e| panic!("{label} validate: {e:?}"));
         };
+        assert!(include_str!("look_cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
+        assert!(include_str!("cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
         for photo_tonemap in [false, true] {
             for hue in [false, true] {
                 let mut f = crate::look::ShaderFeatures::NONE;

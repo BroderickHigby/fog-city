@@ -608,9 +608,9 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                     let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
                     shade_dom = (1.0 - smoothstep(-1.15, -0.55, mean_exp)) * clear_w * pw;
                 }
-                let kp = mix(knee, mix(0.65, -0.88, shade_dom), pw);
-                let top_t = mix(cine.cam4.y, 5.75, shade_dom);
-                let max_e = mix(max(cine.cam4.x, 1.0), 2.50, shade_dom);
+                let kp = mix(knee, mix(0.65, -0.94, shade_dom), pw);
+                let top_t = mix(cine.cam4.y, 5.90, shade_dom);
+                let max_e = mix(max(cine.cam4.x, 1.0), 2.54, shade_dom);
                 kh = 1.0;
                 if (top > kp + 0.5 && top < top_t) {
                     kh = clamp((top_t - kp) / (top - kp), 1.0, max_e);

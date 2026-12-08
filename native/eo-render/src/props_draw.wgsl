@@ -500,25 +500,32 @@ fn pr_basin_cut(inst: PrInstance, local: vec3<f32>, dlx: vec3<f32>, dly: vec3<f3
     return a.ed >= 0.0 || pr_basin_spill(a.q, a.off, a.half, a.ed, a.fw).cover >= 0.5;
 }
 
-fn pr_basin(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>) {
+fn pr_basin(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, world: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let a = pr_basin_at(inst, local, dlx, dly);
+    let tc = vec2<f32>(pr_basin_trunk(inst), 0.0);
+    let dt = a.q - tc;
+    let rr = length(dt);
+    if (SF_PHOTO_TONEMAP && a.ed >= 0.0) {
+        pr_mulch_unified(s, world, dpx, dpy, a.ed, rr);
+        return;
+    }
     let qs = a.q + a.off;
     var g = vec2<f32>(0.0);
     var tn = vec2<f32>(0.0);
     var albedo = PR_BASIN_DRY;
     var rough = 0.95;
     var ao = 1.0;
-    let tc = vec2<f32>(pr_basin_trunk(inst), 0.0);
-    let dt = a.q - tc;
-    let rr = length(dt);
     // the scanned soil (CC0 `park_dirt`) where the sets are on, else the drawn one.
     let scan = cc0_on(CC0_RUN_GROUND);
     if (a.ed < 0.0) {
         let o = pr_basin_spill(a.q, a.off, a.half, a.ed, a.fw);
-        let spill_boost = select(vec3<f32>(1.0), vec3<f32>(1.88, 1.68, 1.32), SF_PHOTO_TONEMAP);
+        let spill_boost = select(vec3<f32>(1.0), vec3<f32>(1.78, 1.58, 1.24), SF_PHOTO_TONEMAP);
         albedo = o.tone * spill_boost * (1.0 - 0.3 * o.curl) * (1.0 - 0.25 * o.rib);
         g = o.tilt;
-        rough = select(0.8, 0.82, SF_PHOTO_TONEMAP);
+        rough = select(0.8, 0.84, SF_PHOTO_TONEMAP);
+        if (SF_PHOTO_TONEMAP) {
+            ao = mix(0.68, 0.88, smoothstep(0.0, 0.08, -a.ed));
+        }
     } else {
         // damp patches, the watered ground round the trunk, the edge.
         let m = st_noise(qs * 2.3) * 0.6 + st_noise(qs * 6.1 + vec2<f32>(3.1)) * 0.4;
@@ -605,25 +612,21 @@ fn pr_basin(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, dlx: 
             tn = tn * (1.0 - butt);
             g = g + vec2<f32>(-sin(ang), cos(ang)) * clamp(v / 0.0038, -1.0, 1.0) * 0.8 * butt;
         }
-        if (SF_PHOTO_TONEMAP) {
-            pr_mulch_layer(&albedo, &rough, &ao, &g, &tn, a, false);
-        } else {
-            // leaf litter, piled against the cut edge (the scan has its own fine litter: fewer).
-            let lk = 1.0 - smoothstep(0.02, 0.06, a.fw);
-            let l1 = pr_leaves(a.q, a.off, a.half, 0.1, 1.0, select(0.07, 0.015, scan), select(0.6, 0.35, scan), 0.15, a.fw);
-            let l2 = pr_leaves(a.q, a.off * 1.3, a.half, 0.075, 2.0, select(0.05, 0.0, scan), select(0.6, 0.25, scan), 0.0, a.fw);
-            var lf = l1;
-            if (l2.cover > 0.0) {
-                lf = l2;
-            }
-            let lc = lf.cover * lk;
-            if (lc > 0.0) {
-                albedo = mix(albedo, lf.tone * (1.0 - 0.35 * lf.curl) * (1.0 - 0.3 * lf.rib), lc);
-                g = mix(g, lf.tilt, lc);
-                tn = tn * (1.0 - lc);
-                rough = mix(rough, 0.78, lc);
-                ao = mix(ao, 1.0 - 0.3 * lf.curl, lc);
-            }
+        // leaf litter, piled against the cut edge (the scan has its own fine litter: fewer).
+        let lk = 1.0 - smoothstep(0.02, 0.06, a.fw);
+        let l1 = pr_leaves(a.q, a.off, a.half, 0.1, 1.0, select(0.07, 0.015, scan), select(0.6, 0.35, scan), 0.15, a.fw);
+        let l2 = pr_leaves(a.q, a.off * 1.3, a.half, 0.075, 2.0, select(0.05, 0.0, scan), select(0.6, 0.25, scan), 0.0, a.fw);
+        var lf = l1;
+        if (l2.cover > 0.0) {
+            lf = l2;
+        }
+        let lc = lf.cover * lk;
+        if (lc > 0.0) {
+            albedo = mix(albedo, lf.tone * (1.0 - 0.35 * lf.curl) * (1.0 - 0.3 * lf.rib), lc);
+            g = mix(g, lf.tilt, lc);
+            tn = tn * (1.0 - lc);
+            rough = mix(rough, 0.78, lc);
+            ao = mix(ao, 1.0 - 0.3 * lf.curl, lc);
         }
         // the soil meets the walk's cut face a little low: its shade, and the trunk's foot.
         let edge = smoothstep(0.0, 0.035, a.ed);
@@ -676,7 +679,7 @@ fn pr_bark_chips(p: vec2<f32>, cell_m: f32, salt: f32, fw: f32) -> vec4<f32> {
             let v = -d.x * sa + d.y * ca;
             let hl = mix(0.28, 0.54, h0 / 0.88);
             let hw = hl * mix(0.28, 0.50, fract(h1 * 7.3));
-            let rag = (st_noise(vec2<f32>(u * 5.5, v * 12.0) + id * 2.3) - 0.5) * 0.16 * hw;
+            let rag = (st_noise(vec2<f32>(u * 5.5, v * 12.0) + vec2<f32>(h1, h2) * 19.0) - 0.5) * 0.16 * hw;
             let du = abs(u) - hl;
             let dv = abs(v) - (hw + rag);
             let sd = max(du, dv);
@@ -692,7 +695,7 @@ fn pr_bark_chips(p: vec2<f32>, cell_m: f32, salt: f32, fw: f32) -> vec4<f32> {
             let tilt = (vec2<f32>(fract(h2 * 13.7), fract(h3 * 9.1)) - 0.5) * 0.78;
             let g_loc = bevel * 0.96 + tilt;
             let grad = vec2<f32>(g_loc.x * ca - g_loc.y * sa, g_loc.x * sa + g_loc.y * ca);
-            let fibre = 0.75 + 0.50 * st_noise(vec2<f32>(u * 3.5, v * 26.0) + id * 4.1);
+            let fibre = 0.75 + 0.50 * st_noise(vec2<f32>(u * 3.5, v * 26.0) + vec2<f32>(h2, h3) * 23.0);
             let tone_key = clamp(fract(h1 * 11.3) * 0.74 + (fibre - 0.75) * 0.60, 0.0, 1.0);
             out = vec4<f32>(grad * cov * k, tone_key, cov * k);
         }
@@ -700,118 +703,164 @@ fn pr_bark_chips(p: vec2<f32>, cell_m: f32, salt: f32, fw: f32) -> vec4<f32> {
     return out;
 }
 
-// Shared coarse redwood bark mulch, dark humus crevices, and curled dry fallen leaves
-// (`--photo-tonemap`, used by both `pr_basin` and sidewalk planting beds `Form::Bed`).
-fn pr_mulch_layer(
-    albedo: ptr<function, vec3<f32>>,
-    rough: ptr<function, f32>,
-    ao: ptr<function, f32>,
-    g: ptr<function, vec2<f32>>,
-    tn: ptr<function, vec2<f32>>,
-    a: PrBasinAt,
-    is_bed: bool,
-) {
-    let qs = a.q + a.off;
-    // Rich dark humus floor (0.018..0.048 linear) providing crisp shadow crevices between bark chunks.
-    let clod_n = st_noise(qs * 11.0 + vec2<f32>(2.3, 7.1)) * 0.56 + st_noise(qs * 30.0 + vec2<f32>(9.1, 4.7)) * 0.44;
-    let damp_p = smoothstep(0.32, 0.78, st_noise(qs * 2.5 + vec2<f32>(4.2, 1.9)));
-    let humus = mix(vec3<f32>(0.042, 0.030, 0.021), vec3<f32>(0.020, 0.015, 0.011), damp_p);
-    *albedo = mix(*albedo * vec3<f32>(0.82, 0.76, 0.70), humus * (0.68 + 0.64 * clod_n), select(0.40, 0.56, is_bed));
-    *ao = *ao * mix(0.66, 1.04, clod_n);
-    // Clod micro-relief on top of scanned dirt so overcast/sun light catches uneven soil grit.
-    let cl1 = pr_lumps(qs * 16.0 + vec2<f32>(1.7, 3.3), 5.0, 16.0, 0.009, 0.50, 1.0 - smoothstep(0.25, 0.85, a.fw * 16.0));
-    *g = *g + cl1.xy * 1.05;
-    *ao = *ao * (1.0 - 0.26 * cl1.z);
-    // Two bold overlapping layers of coarse shredded redwood/cedar bark chunks (~5-10 cm & ~3-6 cm)
-    // sized so individual russet-redwood chips read unmistakably from 1 m to 14 m.
-    let ch1 = pr_bark_chips(qs, 0.115, 11.0, a.fw);
-    let ch2 = pr_bark_chips(qs + vec2<f32>(0.37, 0.71), 0.064, 23.0, a.fw);
-    let chip_c = max(ch1.w, ch2.w);
-    let use2 = ch2.w > ch1.w * 0.82;
-    let tk = select(ch1.z, ch2.z, use2);
-    let cg = select(ch1.xy, ch2.xy, use2);
-    // High-contrast redwood bark mulch palette (deep mahogany crevices -> russet redwood -> warm tan cedar).
-    let bark_dark = vec3<f32>(0.052, 0.033, 0.022);
-    let bark_red = vec3<f32>(0.138, 0.084, 0.052);
-    let bark_tan = vec3<f32>(0.220, 0.154, 0.098);
-    let bark_pale = vec3<f32>(0.285, 0.222, 0.158);
-    let bark_mid = mix(mix(bark_dark, bark_red, smoothstep(0.10, 0.48, tk)), bark_tan, smoothstep(0.46, 0.82, tk));
-    let bark_col = mix(bark_mid, bark_pale, smoothstep(0.82, 0.99, tk));
-    // Keep mean warm redwood bark tone at distance where individual chips filter down.
-    let chip_mean = mix(vec3<f32>(0.085, 0.055, 0.036), vec3<f32>(0.136, 0.092, 0.058), clod_n);
-    let far_k = smoothstep(0.045, 0.13, a.fw);
-    let chip_w = chip_c * select(0.84, 0.94, is_bed);
-    *albedo = mix(*albedo, chip_mean, far_k * 0.65);
-    *albedo = mix(*albedo, bark_col, chip_w);
-    *g = mix(*g, cg * 1.28, chip_w * 0.88);
-    *tn = *tn * (1.0 - chip_w * 0.55);
-    *ao = *ao * mix(0.56, 1.06, smoothstep(0.10, 0.82, chip_c));
-    *rough = clamp(mix(*rough, mix(0.95, 0.86, tk), chip_w), 0.84, 0.97);
-    // Prominent scattered curled dry tan/ochre fallen leaves (4-7 cm) readable from 5-12 m.
-    let lk = 1.0 - smoothstep(0.038, 0.145, a.fw);
-    if (lk > 0.01) {
-        let lf = pr_leaves(a.q, a.off * 1.17 + vec2<f32>(4.3, 9.1), a.half, 0.125, 3.7, select(0.32, 0.44, is_bed), select(0.68, 0.78, is_bed), 0.0, a.fw);
-        let lc = lf.cover * lk;
-        if (lc > 0.01) {
-            // Crisp curled dry golden-tan / ochre / russet leaves contrasting against dark bark crevices.
-            let lf_luma = dot(lf.tone, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let bright_leaf = mix(vec3<f32>(0.172, 0.112, 0.064), vec3<f32>(0.365, 0.268, 0.158), clamp((lf_luma - 0.04) / 0.085, 0.0, 1.0));
-            let dry_leaf = bright_leaf * (1.0 - 0.28 * lf.curl) * (1.0 - 0.24 * lf.rib);
-            *albedo = mix(*albedo, dry_leaf, lc);
-            *g = mix(*g, lf.tilt * 1.35, lc);
-            *tn = *tn * (1.0 - lc);
-            *rough = mix(*rough, 0.82, lc);
-            *ao = mix(*ao, 0.76 + 0.26 * (1.0 - lf.curl), lc);
+// World-space dry curled fallen leaves over unified mulch beds & tree basins (`--photo-tonemap`):
+// evaluated in physical world metres (`wp = world.xz`) so long continuous beds and overlapping
+// tree basins share pixel-identical leaf scatter with zero boundary seams or UV stretching.
+fn pr_mulch_leaves(wp: vec2<f32>, cell_m: f32, salt: f32, fw: f32) -> PrLeaf {
+    var o: PrLeaf;
+    o.cover = 0.0;
+    o.tone = vec3<f32>(0.0);
+    o.tilt = vec2<f32>(0.0);
+    o.curl = 0.0;
+    o.rib = 0.0;
+    let p = wp / cell_m;
+    let i = floor(p);
+    let fwc = max(fw / cell_m, 1e-4);
+    var best = 2.0;
+    for (var y = -1; y <= 1; y = y + 1) {
+        for (var x = -1; x <= 1; x = x + 1) {
+            let id = i + vec2<f32>(f32(x), f32(y));
+            let h = vec4<f32>(
+                st_hash(id + vec2<f32>(salt, 3.3)),
+                st_hash(id + vec2<f32>(7.7, salt)),
+                st_hash(id + vec2<f32>(salt, 5.1)),
+                st_hash(id + vec2<f32>(2.9, salt)),
+            );
+            let centre = id + vec2<f32>(0.2) + 0.6 * vec2<f32>(st_hash(id + vec2<f32>(salt, 11.0)), st_hash(id + vec2<f32>(13.0, salt)));
+            let cwp = centre * cell_m;
+            let dens = 0.42 + 0.20 * st_noise(cwp * 1.35 + vec2<f32>(5.1, 2.3));
+            if (h.x >= dens) {
+                continue;
+            }
+            let a = h.y * 6.2832;
+            let ca = cos(a);
+            let sa = sin(a);
+            let r = p - centre;
+            let u = r.x * ca + r.y * sa;
+            let v = -r.x * sa + r.y * ca;
+            let len = mix(0.30, 0.50, h.z);
+            let t = u / len;
+            if (abs(t) >= 1.0) {
+                continue;
+            }
+            let blunt = st_hash(id + vec2<f32>(salt, 37.0));
+            let half_w = len * mix(0.22, 0.58, h.w) * pow(max(1.0 - t * t, 0.0), mix(1.0, 0.55, blunt)) * (1.0 + 0.3 * t);
+            var cover = clamp((half_w - abs(v)) / fwc + 0.5, 0.0, 1.0);
+            if (st_hash(id + vec2<f32>(41.0, salt)) < 0.45) {
+                cover = cover * smoothstep(0.38, 0.46, st_noise(r * 9.0 + vec2<f32>(h.z, h.w) * 19.0));
+            }
+            if (cover <= 0.0 || h.x >= best) {
+                continue;
+            }
+            best = h.x;
+            o.cover = cover;
+            let k = st_hash(id + vec2<f32>(salt, 17.0));
+            var tone = vec3<f32>(0.042, 0.037, 0.032);
+            if (k > 0.40) {
+                tone = vec3<f32>(0.080, 0.064, 0.050);
+            }
+            if (k > 0.76) {
+                tone = vec3<f32>(0.125, 0.105, 0.082);
+            }
+            if (k > 0.95) {
+                tone = vec3<f32>(0.140, 0.122, 0.070);
+            }
+            o.tone = mix(tone * mix(0.80, 1.15, st_hash(id + vec2<f32>(23.0, salt))), PR_BASIN_DRY, mix(0.15, 0.50, st_hash(id + vec2<f32>(salt, 19.0))));
+            o.tilt = (vec2<f32>(st_hash(id + vec2<f32>(salt, 29.0)), st_hash(id + vec2<f32>(31.0, salt))) - 0.5) * 0.7;
+            o.curl = smoothstep(0.55, 1.0, abs(v) / max(half_w, 1e-4));
+            o.rib = (1.0 - smoothstep(0.0, max(0.035 * len, fwc), abs(v))) * (1.0 - smoothstep(0.7, 1.0, abs(t)));
         }
     }
-    if (is_bed) {
-        // Tight concrete-cutout rim contact AO without crushing the whole perimeter to black.
-        let rim_ao = smoothstep(0.0, 0.048, a.ed);
-        let rim_dk = smoothstep(0.0, 0.030, a.ed);
-        *ao = *ao * mix(0.50, 1.0, rim_ao);
-        *albedo = *albedo * mix(0.76, 1.0, rim_dk);
-    }
+    return o;
 }
 
-// Sidewalk planting beds (`Form::Bed`, species 16): 4K CC0 `park_dirt` soil scan +
-// coarse redwood bark mulch, clod micro-normals, bright dry fallen leaves, and concrete-lip AO.
-fn pr_bed_mulch(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>) {
-    let a = pr_basin_at(inst, local, dlx, dly);
-    let qs = a.q + a.off;
-    if (a.ed < 0.0) {
-        // Stray 3D curled fallen leaves & bark crumbs resting on the concrete rim
-        // (`generator.rs` `fn bed` perimeter scatter): crisp dry leaf/bark tone + contact AO.
-        let grain = st_noise(qs * 48.0 + vec2<f32>(3.1, 7.7));
-        let luma = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let t_col = clamp((luma - 0.04) / 0.26, 0.0, 1.0);
-        let leaf_c = mix(vec3<f32>(0.095, 0.060, 0.036), vec3<f32>(0.30, 0.215, 0.125), t_col);
-        (*s).albedo = leaf_c * (0.82 + 0.36 * grain);
-        (*s).rough = 0.84;
-        (*s).ao = clamp((*s).ao * 0.80, 0.45, 1.0);
-        return;
-    }
+// Unified world-space redwood bark mulch, 4K CC0 `park_dirt` grit, clod micro-normals,
+// curled dry fallen leaves, and outer 3.5 cm concrete-rim contact AO (`--photo-tonemap`).
+// Shared identically by continuous `Form::Bed` planting strips and `PR_TREE_BASIN` so
+// overlapping beds and basins merge with zero seams, box edges, or UV stretching.
+fn pr_mulch_unified(s: ptr<function, Surface>, world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, ed: f32, trunk_rr: f32) {
+    let wp = world.xz;
+    let dwx = dpx.xz;
+    let dwy = dpy.xz;
+    let wfw = max(length(abs(dwx) + abs(dwy)), 1e-5);
     var g = vec2<f32>(0.0);
     var tn = vec2<f32>(0.0);
-    let m = st_noise(qs * 2.5) * 0.6 + st_noise(qs * 6.8 + vec2<f32>(3.1)) * 0.4;
-    let damp = clamp(smoothstep(0.42, 0.76, m) * 0.52 + (1.0 - smoothstep(0.0, 0.07, a.ed)) * 0.30, 0.0, 1.0);
-    let v_lum = clamp(dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722)) / 0.085, 0.72, 1.28);
-    var albedo = mix(vec3<f32>(0.076, 0.054, 0.038), vec3<f32>(0.032, 0.023, 0.017), damp) * mix(1.0, v_lum, 0.32);
+    let m = st_noise(wp * 2.5 + vec2<f32>(4.2, 1.9)) * 0.6 + st_noise(wp * 6.8 + vec2<f32>(3.1, 7.3)) * 0.4;
+    let damp = clamp(smoothstep(0.40, 0.76, m) * 0.52 + (1.0 - smoothstep(0.0, 0.035, ed)) * 0.28 + (1.0 - smoothstep(0.12, 0.45, trunk_rr)) * 0.24, 0.0, 1.0);
+    var albedo = mix(vec3<f32>(0.076, 0.054, 0.038), vec3<f32>(0.032, 0.023, 0.017), damp);
     var rough = mix(0.95, 0.87, damp);
     var ao = 1.0;
     if (cc0_on(CC0_RUN_GROUND)) {
         let l = CC0_L_PARK_DIRT;
         let inv = cc0_linv(l);
-        let tap = cc0_tap((a.q + a.off * 1.7) * inv, a.dqx * inv, a.dqy * inv, l);
+        let tap = cc0_tap(wp * inv, dwx * inv, dwy * inv, l);
         let rel = tap.alb.rgb / max(cc0_lmean(l).rgb, vec3<f32>(1e-3));
         albedo = albedo * max(mix(vec3<f32>(dot(rel, CC0_LUMA)), rel, 0.50), vec3<f32>(0.0));
         rough = clamp(tap.rough / max(cc0_lmisc(l).x, 0.05) * mix(0.95, 0.86, damp), 0.84, 0.97);
         ao = clamp(tap.ao / max(cc0_lmisc(l).y, 0.05), 0.40, 1.0);
         tn = tap.n;
     }
-    pr_mulch_layer(&albedo, &rough, &ao, &g, &tn, a, true);
-    let t = pr_rot(inst.yaw, vec3<f32>(1.0, 0.0, 0.0));
-    let b = pr_rot(inst.yaw, vec3<f32>(0.0, 0.0, 1.0));
+    // Rich dark humus floor providing crisp shadow crevices between redwood bark chunks.
+    let clod_n = st_noise(wp * 11.0 + vec2<f32>(2.3, 7.1)) * 0.56 + st_noise(wp * 30.0 + vec2<f32>(9.1, 4.7)) * 0.44;
+    let humus = mix(vec3<f32>(0.042, 0.030, 0.021), vec3<f32>(0.020, 0.015, 0.011), damp);
+    albedo = mix(albedo * vec3<f32>(0.84, 0.78, 0.72), humus * (0.68 + 0.64 * clod_n), 0.54);
+    ao = ao * mix(0.68, 1.04, clod_n);
+    // Clod micro-relief on top of scanned dirt so overcast/sun light catches uneven soil grit.
+    let cl1 = pr_lumps(wp * 16.0 + vec2<f32>(1.7, 3.3), 5.0, 16.0, 0.009, 0.50, 1.0 - smoothstep(0.25, 0.85, wfw * 16.0));
+    g = g + cl1.xy * 1.05;
+    ao = ao * (1.0 - 0.24 * cl1.z);
+    // Two overlapping layers of coarse shredded redwood/cedar bark chunks (~5-10 cm & ~3-6 cm)
+    // in world metres so even 5.5 m continuous beds render crisp, non-stretched bark mulch.
+    let ch1 = pr_bark_chips(wp, 0.115, 11.0, wfw);
+    let ch2 = pr_bark_chips(wp + vec2<f32>(0.37, 0.71), 0.064, 23.0, wfw);
+    let chip_c = max(ch1.w, ch2.w);
+    let use2 = ch2.w > ch1.w * 0.82;
+    let tk = select(ch1.z, ch2.z, use2);
+    let cg = select(ch1.xy, ch2.xy, use2);
+    // Cohesive redwood bark mulch palette (deep mahogany crevices -> russet redwood -> warm tan cedar).
+    let bark_dark = vec3<f32>(0.048, 0.031, 0.021);
+    let bark_red = vec3<f32>(0.128, 0.079, 0.049);
+    let bark_tan = vec3<f32>(0.198, 0.138, 0.088);
+    let bark_pale = vec3<f32>(0.248, 0.190, 0.134);
+    let bark_mid = mix(mix(bark_dark, bark_red, smoothstep(0.10, 0.48, tk)), bark_tan, smoothstep(0.46, 0.82, tk));
+    let bark_col = mix(bark_mid, bark_pale, smoothstep(0.82, 0.99, tk));
+    let chip_mean = mix(vec3<f32>(0.082, 0.053, 0.035), vec3<f32>(0.130, 0.088, 0.055), clod_n);
+    let far_k = smoothstep(0.045, 0.13, wfw);
+    let chip_w = chip_c * 0.92;
+    albedo = mix(albedo, chip_mean, far_k * 0.65);
+    albedo = mix(albedo, bark_col, chip_w);
+    g = mix(g, cg * 1.24, chip_w * 0.88);
+    tn = tn * (1.0 - chip_w * 0.55);
+    ao = ao * mix(0.60, 1.05, smoothstep(0.10, 0.82, chip_c));
+    rough = clamp(mix(rough, mix(0.95, 0.86, tk), chip_w), 0.84, 0.97);
+    // World-space dry curled fallen leaves (4-7 cm) readable cleanly from 1 m to 12 m.
+    let lk = 1.0 - smoothstep(0.038, 0.145, wfw);
+    if (lk > 0.01) {
+        let lf = pr_mulch_leaves(wp + vec2<f32>(4.3, 9.1), 0.125, 3.7, wfw);
+        let lc = lf.cover * lk;
+        if (lc > 0.01) {
+            let lf_luma = dot(lf.tone, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let bright_leaf = mix(vec3<f32>(0.155, 0.102, 0.058), vec3<f32>(0.305, 0.224, 0.132), clamp((lf_luma - 0.04) / 0.085, 0.0, 1.0));
+            let dry_leaf = bright_leaf * (1.0 - 0.28 * lf.curl) * (1.0 - 0.24 * lf.rib);
+            albedo = mix(albedo, dry_leaf, lc);
+            g = mix(g, lf.tilt * 1.28, lc);
+            tn = tn * (1.0 - lc);
+            rough = mix(rough, 0.82, lc);
+            ao = mix(ao, 0.78 + 0.24 * (1.0 - lf.curl), lc);
+        }
+    }
+    // Outer concrete-perimeter contact AO strictly within 3.5 cm of the outer bed/basin lip
+    // (zero artificial interior seams), plus gentle contact shading at a tree trunk's collar.
+    let rim_ao = smoothstep(0.0, 0.035, ed);
+    let rim_dk = smoothstep(0.0, 0.024, ed);
+    let trunk_ao = mix(0.66, 1.0, smoothstep(0.0, 0.14, trunk_rr - 0.08));
+    ao = ao * mix(0.52, 1.0, rim_ao) * trunk_ao;
+    albedo = albedo * mix(0.78, 1.0, rim_dk);
+    // Apply world-space tangent normal relief orthonormal to the surface normal.
     let n0 = (*s).n;
+    let t_raw = vec3<f32>(1.0, 0.0, 0.0) - n0 * n0.x;
+    let t = select(vec3<f32>(1.0, 0.0, 0.0), normalize(t_raw), dot(t_raw, t_raw) > 1e-6);
+    let b = cross(t, n0);
     let ns = normalize(t * tn.x - b * tn.y + n0 * sqrt(max(0.0, 1.0 - dot(tn, tn))));
     let n = normalize(ns - t * g.x - b * g.y);
     if (all(n == n)) {
@@ -820,6 +869,27 @@ fn pr_bed_mulch(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, d
     (*s).albedo = albedo;
     (*s).rough = clamp(rough, 0.80, 0.97);
     (*s).ao = clamp(ao, 0.30, 1.0);
+}
+
+// Sidewalk planting beds (`Form::Bed`, species 16): unified world-space redwood bark mulch
+// (`pr_mulch_unified`) matching `pr_basin` pixel-for-pixel, plus stray rim leaves/crumbs (`a.ed < 0.0`).
+fn pr_bed_mulch(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, world: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+    let a = pr_basin_at(inst, local, dlx, dly);
+    if (a.ed < 0.0) {
+        // Stray 3D curled fallen leaves & bark crumbs resting on the warm sidewalk concrete
+        // (`generator.rs` `fn bed` perimeter scatter): crisp world-scale dry leaf/bark tone
+        // and soft contact AO grounding each piece against the concrete slab.
+        let grain = st_noise(world.xz * 48.0 + vec2<f32>(3.1, 7.7));
+        let luma = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let t_col = clamp((luma - 0.04) / 0.26, 0.0, 1.0);
+        let leaf_c = mix(vec3<f32>(0.088, 0.054, 0.032), vec3<f32>(0.285, 0.205, 0.120), t_col);
+        let contact_ao = mix(0.62, 0.84, smoothstep(0.0, 0.075, -a.ed));
+        (*s).albedo = leaf_c * (0.84 + 0.32 * grain);
+        (*s).rough = 0.84;
+        (*s).ao = clamp((*s).ao * contact_ao, 0.42, 1.0);
+        return;
+    }
+    pr_mulch_unified(s, world, dpx, dpy, a.ed, 10.0);
 }
 
 // sf:FOLIAGE+
@@ -1770,7 +1840,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         }
     }
     if (inst.model == PR_TREE_BASIN) {
-        pr_basin(&s, inst, in.local, dlx, dly);
+        pr_basin(&s, inst, in.local, in.world, dlx, dly, dpx, dpy);
     }
 // yd:on+
     if (inst.model == PR_YARD_FENCE) {
@@ -2096,7 +2166,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 s.albedo = in.color * (0.9 + 0.2 * f32(inst.variant & 255u) / 255.0);
                 // Sidewalk planting beds (`Form::Bed`, species 16: `GROUND_PLANT_BASE + 16 * 12..17 * 12`).
                 if (SF_PHOTO_TONEMAP && inst.model >= PR_YARD_ITEM_END + 192u && inst.model < PR_YARD_ITEM_END + 204u) {
-                    pr_bed_mulch(&s, inst, in.local, dlx, dly);
+                    pr_bed_mulch(&s, inst, in.local, in.world, dlx, dly, dpx, dpy);
                 }
             }
             if ((m.flags & PR_BLADE_PBR) != 0u) {
