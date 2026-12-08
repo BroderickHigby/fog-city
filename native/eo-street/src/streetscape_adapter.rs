@@ -488,7 +488,7 @@ impl StreetWorld {
             self.switchback_tile_candidates.lock().unwrap().insert(key, flags);
             return flags;
         }
-        let halo = 48.0;
+        let halo = STREET_TILE_M;
         let min_x = key.0 as f64 * STREET_TILE_M - halo;
         let max_x = (key.0 + 1) as f64 * STREET_TILE_M + halo;
         let min_z = key.1 as f64 * STREET_TILE_M - halo;
@@ -562,6 +562,32 @@ impl StreetWorld {
         self.switchback_tile_flags(key).0
     }
 
+    /// True if `(x, z)` lies inside (or within `margin_m` of) a solved switchback carriageway
+    /// or concentric outer curb rim (`outer_rim_polygon`) when `--streetscape` + `--switchback-streets`
+    /// are active. O(1) cached `false` on all non-switchback tiles.
+    pub fn streetscape_in_switchback_roadway_at(&self, x: f64, z: f64, margin_m: f64) -> bool {
+        if !self.o.streetscape || !self.o.switchback_streets {
+            return false;
+        }
+        let key = crate::tile_key(x, z);
+        if !self.has_switchback_candidate_tile(key) {
+            return false;
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return false;
+        };
+        let pt = [x, z];
+        sw.switchbacks.corridors.iter().any(|sb| {
+            sb.outer_rim_polygon.len() >= 3
+                && (point_in_polygon(pt, &sb.outer_rim_polygon)
+                    || (margin_m > 0.0
+                        && eo_streetscape::geom2d::distance_to_ring_boundary(
+                            pt,
+                            &sb.outer_rim_polygon,
+                        ) < margin_m))
+        })
+    }
+
     /// True if `(x, z)` lies inside (or within `margin_m` of) a solved switchback or standalone
     /// pedestrian stairway footprint when `--switchback-streets` is active. O(1) false on all
     /// non-switchback / non-steps tiles so sign placement pays zero overhead citywide.
@@ -582,6 +608,31 @@ impl StreetWorld {
         } else {
             sw.switchbacks.point_near_any_stairway([x, z], margin_m)
         }
+    }
+
+    /// Solved 3D switchback carriageway centerlines `(points_3d, carriageway_half_w)` on tile `key`
+    /// when `--streetscape` + `--switchback-streets` are active (empty on non-switchback tiles).
+    pub fn streetscape_switchback_paths(&self, key: (i32, i32)) -> Vec<(Vec<[f64; 3]>, f64)> {
+        if !self.o.streetscape || !self.o.switchback_streets || !self.has_switchback_candidate_tile(key) {
+            return Vec::new();
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return Vec::new();
+        };
+        sw.switchbacks
+            .corridors
+            .iter()
+            .filter(|sb| sb.smoothed_centerline.len() >= 2 && sb.profile_y.len() == sb.smoothed_centerline.len())
+            .map(|sb| {
+                let pts: Vec<[f64; 3]> = sb
+                    .smoothed_centerline
+                    .iter()
+                    .zip(sb.profile_y.iter())
+                    .map(|(p, &y)| [p[0], y, p[1]])
+                    .collect();
+                (pts, sb.carriageway_half_w)
+            })
+            .collect()
     }
 
     /// Evaluate the exact welded 3D terrace soil elevation `y` and local surface gradient

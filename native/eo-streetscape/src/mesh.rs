@@ -4707,9 +4707,9 @@ fn subdivide_ring_with_pins(ring: &[P2], max_step_m: f64, pins: &[P2]) -> Vec<P2
         }
         let mut on_edge: Vec<(f64, P2)> = Vec::new();
         for &p in pins {
-            let (_, t, d) = crate::geom2d::project_point_to_segment(p, a, b);
-            if d <= 0.015 && t > 1e-4 && t < 1.0 - 1e-4 {
-                on_edge.push((t, p));
+            let (q, t, d) = crate::geom2d::project_point_to_segment(p, a, b);
+            if d <= 0.003 && t > 1e-4 && t < 1.0 - 1e-4 {
+                on_edge.push((t, q));
             }
         }
         on_edge.sort_by(|x, y| x.0.total_cmp(&y.0));

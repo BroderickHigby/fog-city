@@ -801,6 +801,13 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
     if !tris.is_empty() && verts.len() >= 4 {
         const TJ_TOL: f64 = 2.5e-3;
         for _pass in 0..3 {
+            let mut directed_edges: std::collections::HashSet<(usize, usize)> =
+                std::collections::HashSet::with_capacity(tris.len() * 3);
+            for &[a, b, c] in &tris {
+                directed_edges.insert((a, b));
+                directed_edges.insert((b, c));
+                directed_edges.insert((c, a));
+            }
             let mut next_tris = Vec::with_capacity(tris.len());
             let mut any_split = false;
             for tri in tris {
@@ -809,6 +816,12 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
                     let va = tri[e];
                     let vb = tri[(e + 1) % 3];
                     let vc = tri[(e + 2) % 3];
+                    // T-junctions only exist on unshared boundary edges; splitting an interior
+                    // shared diagonal `(va, vb)` against a curved arc vertex within `TJ_TOL`
+                    // folds triangles directly over the adjacent chord triangle.
+                    if directed_edges.contains(&(vb, va)) {
+                        continue;
+                    }
                     let pa = verts[va];
                     let pb = verts[vb];
                     // Never pull an exact 8 m sub-cell / 128 m tile-border clip edge off its grid

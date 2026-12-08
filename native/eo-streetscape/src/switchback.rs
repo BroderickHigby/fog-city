@@ -45,14 +45,23 @@ pub struct SwitchbackDetectConfig {
 
 impl SwitchbackDetectConfig {
     /// Build detection and sizing configuration strictly from `Rulebook` (zero street literals).
+    ///
+    /// Carriageway width and hairpin fillet radius are sized from cited rulebook lane, gutter,
+    /// and minor-street corner radii so passenger sedans and delivery vans negotiate every
+    /// hairpin turn in a single forward pass without curb clipping or three-point turns.
     pub fn from_rulebook(rb: &Rulebook) -> Result<Self> {
         let lane_width_m = rb.lane_width_urban()?;
         let arterial_lane_m = rb.lane_width_arterial()?;
+        let highway_lane_m = rb.lane_width_highway()?;
+        let gutter_width_m = rb.gutter_width()?;
         let curb_rim_width_m = rb.curb_height()?;
-        let carriageway_width_m = arterial_lane_m.max(lane_width_m + curb_rim_width_m * 2.0);
+        let corner_r_min = rb.corner_radius_min()?;
+        let corner_r_max = rb.corner_radius_max()?;
+        let carriageway_width_m = (highway_lane_m + gutter_width_m)
+            .max(arterial_lane_m + gutter_width_m + curb_rim_width_m * 2.0);
         let flank_width_m = rb.sidewalk_throughway_default()?;
         let ramp_max_slope = rb.ramp_running_slope_max()?;
-        let target_fillet_radius_m = (carriageway_width_m * 1.40).max(lane_width_m * 1.45);
+        let target_fillet_radius_m = corner_r_max.max(corner_r_min + 0.5 * carriageway_width_m);
         Ok(Self {
             lane_width_m,
             carriageway_width_m,
@@ -65,7 +74,7 @@ impl SwitchbackDetectConfig {
             min_reversals: 3,
             min_turn_density_deg_per_m: 2.0,
             min_bend_deg: 40.0,
-            max_inner_bend_radius_m: (carriageway_width_m * 2.4).max(lane_width_m * 2.6),
+            max_inner_bend_radius_m: (highway_lane_m * 2.4).max(lane_width_m * 2.6),
             target_fillet_radius_m,
         })
     }
@@ -543,7 +552,7 @@ fn extract_bends(pts: &[P2], min_bend_deg: f64) -> (Vec<BendRecord>, f64, f64) {
         let cr = cross(d0, d1);
         let ang_deg = dp.acos().to_degrees();
         total_abs_turn_deg += ang_deg;
-        if ang_deg > 6.0 {
+        if ang_deg > 1.5 {
             let s: i8 = if cr >= 0.0 { 1 } else { -1 };
             let v_idx = idx0 + 1;
             if cur_sign == 0 {
@@ -691,12 +700,17 @@ pub fn smooth_switchback_centerline(
         return ctrl;
     }
 
-    // Compute per-corner local tangent trim `d[i]` capped so adjacent fillets never overlap
-    // and lead-in/lead-out legs keep >= 55% straight approach into top/bottom junctions.
+    // Compute per-corner tangent trim `d[i]` using demand-proportional leg sharing:
+    // adjacent corners share each interior leg `l[i]` in proportion to `tan(theta / 2)`
+    // (`d[i] + d[i+1] <= 0.96 * l[i]`), maximizing `min(R_i, R_{i+1})` so sharp >100 deg
+    // hairpins borrow slack from gentler neighbors instead of getting pinched to unturnable
+    // radii by an artificial symmetric half-leg cap, while preserving >= 35% straight approach
+    // into top and bottom junctions.
+    let seg_lens: Vec<f64> = (0..n - 1).map(|i| dist(ctrl[i], ctrl[i + 1])).collect();
     let mut trim_d = vec![0.0f64; n];
     for i in 1..n - 1 {
-        let l_in = dist(ctrl[i - 1], ctrl[i]);
-        let l_out = dist(ctrl[i], ctrl[i + 1]);
+        let l_in = seg_lens[i - 1];
+        let l_out = seg_lens[i];
         if l_in < 0.5 || l_out < 0.5 {
             continue;
         }
@@ -707,13 +721,28 @@ pub fn smooth_switchback_centerline(
             continue;
         }
         let tan_h = (theta * 0.5).tan().max(1e-4);
-        let ideal_d = cfg.target_fillet_radius_m * tan_h;
-        let cap_in = if i == 1 { l_in * 0.40 } else { l_in * 0.44 };
-        let cap_out = if i + 2 == n { l_out * 0.40 } else { l_out * 0.44 };
-        trim_d[i] = ideal_d.min(cap_in).min(cap_out);
+        let mut d = cfg.target_fillet_radius_m * tan_h;
+        if i == 1 {
+            d = d.min(l_in * 0.65);
+        }
+        if i + 2 == n {
+            d = d.min(l_out * 0.65);
+        }
+        trim_d[i] = d.min(l_in * 0.94).min(l_out * 0.94);
+    }
+    for _ in 0..4 {
+        for i in 1..n - 2 {
+            let avail = seg_lens[i] * 0.96;
+            let sum = trim_d[i] + trim_d[i + 1];
+            if sum > avail && sum > 1e-6 {
+                let s = avail / sum;
+                trim_d[i] *= s;
+                trim_d[i + 1] *= s;
+            }
+        }
     }
 
-    let mut dense: Vec<P2> = Vec::with_capacity(n * 10);
+    let mut dense: Vec<P2> = Vec::with_capacity(n * 14);
     dense.push(ctrl[0]);
     for i in 1..n - 1 {
         let d_i = trim_d[i];
@@ -734,7 +763,7 @@ pub fn smooth_switchback_centerline(
             left_normal(u_in)
         };
         let center = add(t_in, scale(in_n, r));
-        let segs = ((r * theta) / 0.75).ceil().clamp(4.0, 18.0) as usize;
+        let segs = ((r * theta) / 0.55).ceil().clamp(6.0, 28.0) as usize;
         let arc = fillet_arc(center, t_in, t_out, segs);
         for p in arc {
             if dense.last().is_none_or(|&prev| dist(prev, p) > 0.05) {
@@ -1760,7 +1789,7 @@ pub fn build_switchback_layout(
             let mut poly = clean_ring(&shape.outer, 1e-3);
             ensure_positive_winding(&mut poly);
             let area = polygon_area(&poly);
-            if poly.len() < 3 || area < 0.75 {
+            if poly.len() < 3 || area < 0.75 || poly_offset(&poly, -0.22).is_empty() {
                 continue;
             }
             let poly_sub = subdivide_ring(&poly, 1.0);
