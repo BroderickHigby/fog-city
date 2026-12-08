@@ -2307,11 +2307,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let rings: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
         landmark_claims.extend(w.buildings_over_cuts(&rings).into_iter().map(|i| city.buildings[i].id.trim_start_matches("sf-building-").to_string()));
     }
-    if args.golden_gate_park && args.landmarks {
+    if (args.golden_gate_park || args.park_conservatory) && args.landmarks {
         if args.park_conservatory {
             landmark_claims.extend(eo_landmarks::conservatory::KIOSKS.into_iter().map(str::to_owned));
+            landmark_claims.insert(eo_landmarks::conservatory::RECORD_ID.to_owned());
         }
-        landmark_claims.extend(eo_landmarks::park_buildings::RECORDS.into_iter().map(str::to_owned));
+        if args.golden_gate_park {
+            landmark_claims.extend(eo_landmarks::park_buildings::RECORDS.into_iter().map(str::to_owned));
+        }
     }
     let finishes = (args.beaver_house && args.house_finishes)
         .then(|| house::Finishes::load(&paths.repo_root, args))
@@ -2339,7 +2342,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // (`--park-aaa-assets`) Golden Gate Park Cycles-baked hero & CC0 scanned GLBs (strictly opt-in;
     // suppresses only procedural stand-ins whose GLBs actually loaded from disk).
     eo_landmarks::park_aaa::clear_anchors();
-    let mut park_aaa_loaded = if args.golden_gate_park && args.park_aaa_assets && kit_lib.is_some() {
+    let mut park_aaa_loaded = if (args.golden_gate_park || args.park_conservatory) && args.park_aaa_assets && kit_lib.is_some() {
         let loaded = park_aaa_assets::ParkAaaAssets::load(
             &paths.repo_root,
             args.park_conservatory,
@@ -2657,6 +2660,32 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             lake_optics: args.park_lake_optics && args.park_materials,
         })?;
         (Some(Arc::new(site)), structures)
+    } else if args.park_conservatory && landmark_set.is_some() {
+        // Standalone `--park-conservatory` without `--golden-gate-park`: build the Conservatory of Flowers
+        // glasshouse, its lily pools & projection kiosks, and its entrance garden beds directly.
+        let mut structures = Vec::new();
+        if let Some(rec) = city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == eo_landmarks::conservatory::RECORD_ID) {
+            let ring: Vec<[f64; 2]> = rec.ring.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+            let ground = |x: f64, z: f64| match &street_world {
+                Some(sw) => sw.surface_at(x, z, None).max(sw.carpet_y(x, z)),
+                None => elevation.ground(x, z),
+            };
+            structures.extend(eo_landmarks::conservatory::build(&ring, &ground));
+            for id in eo_landmarks::conservatory::KIOSKS {
+                if let Some(k) = city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == id) {
+                    let kring: Vec<[f64; 2]> = k.ring.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+                    structures.push(eo_landmarks::conservatory::kiosk(&format!("conservatory:projection-kiosk-{id}"), &kring, &ground));
+                }
+            }
+            if let Ok(garden) = eo_landmarks::conservatory_garden::build(
+                &paths.repo_root,
+                &ground,
+                eo_landmarks::conservatory_garden::Bedding { detail: args.park_flower_detail, birds: false, turf_ground: None },
+            ) {
+                structures.extend(garden.surfaces);
+            }
+        }
+        (None, structures)
     } else { (None, Vec::new()) };
     let inland_water = landmark_set.as_ref().and_then(|s| s.inland_water.clone());
     // The street ground (eo-street `ground_overlay`) must stand down wherever coastal
@@ -2916,6 +2945,28 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         _ => None,
     };
+    // Refine 2 m terrain patches around all mapped citywide inland lakes (and merge with GGP
+    // `park.terrain_patches` when present) so coarse 8 m or pre-existing uncarved DEM triangles
+    // never poke through lake surfaces in any quality tier.
+    let lake_patches = {
+        let mut p = park.as_ref().map(|s| s.terrain_patches.clone());
+        if let Some(iw) = &inland_water {
+            match p.as_mut() {
+                Some(existing) => existing.extend_banks(iw.lake_bounds()),
+                None => {
+                    let grid = eo_render::scene::terrain_detail::Lattice {
+                        ox: elevation.meta.origin_x,
+                        oz: elevation.meta.origin_z,
+                        cell: elevation.meta.cell_size,
+                        width: elevation.meta.width as i64,
+                        height: elevation.meta.height as i64,
+                    };
+                    p = Some(eo_render::scene::terrain_detail::ParkPatches::new(grid, [0.0, 0.0, -1.0, -1.0], iw.lake_bounds()));
+                }
+            }
+        }
+        p
+    };
     let mut scene = build_scene_with_park_patches(&SceneInputs { // mut (the landmarks are appended)
         city: &city,
         elevation: &elevation,
@@ -2931,7 +2982,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         skip_building: if landmark_claims.is_empty() { None } else { Some(&skip_claimed) },
         ground_tone: if cover.is_some() { Some(&ground_tone_fn) } else { None },
         smooth_terrain: args.landmarks && args.landmarks2,
-    }, CutSources { structures: terrain_cuts, extra: garage_cuts.as_deref() }, park.as_ref().map(|p| &p.terrain_patches))?;
+    }, CutSources { structures: terrain_cuts, extra: garage_cuts.as_deref() }, lake_patches.as_ref())?;
     if args.park_materials && let (Some(site), Some(cover)) = (&park, &cover) {
         site.tag_terrain(&mut scene, cover, land.as_deref());
     }
@@ -3076,7 +3127,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 .unwrap_or_else(|| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |sw| sw.carpet_y(x, z)))
         };
         let ferry_base_y = args.landmarks2.then(|| city_heroes::ferry_building_base_y(&ferry_level));
-        let conservatory_ring: Option<Vec<[f64; 2]>> = (args.golden_gate_park && args.park_conservatory)
+        let conservatory_ring: Option<Vec<[f64; 2]>> = args.park_conservatory
             .then(|| {
                 city.buildings
                     .iter()
