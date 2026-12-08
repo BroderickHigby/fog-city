@@ -1690,7 +1690,176 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         };
         parts.push(Part { key, kit, cast: *cast, footway: *footway, rough, metal: *metal, mesh });
     }
+    crate::lights::record_ferry_lighting(
+        interior_volumes(f.base),
+        interior_probes(f.base),
+        arcade_lights(f.base),
+    );
     Built { parts, base_y: f.base, length_m: length, depth_m: depth, bays: counts, triangles }
+}
+
+/// Top of the Ferry Building clock shaft in world Y (`base_y + shaft_top`),
+/// separating the four backlit 22-ft clock dials from the unlit white flagstaff
+/// high above the dome.
+pub fn dial_emissive_ceiling_y(base_y: f64) -> f64 {
+    base_y + spec().tower.stages[0].top_m
+}
+
+struct ArcadePlan {
+    frame: Frame,
+    length: f64,
+    depth: f64,
+    pu0: f64,
+    pu1: f64,
+    pitch: f64,
+}
+
+fn arcade_plan(base_y: f64) -> ArcadePlan {
+    let sp = spec();
+    let s = eo_data::groundscale::scale();
+    let sc = |p: [f64; 2]| [p[0] * s, p[1] * s];
+    let r = &sp.record;
+    let (nw, nb, sb, sw) = (sc(r.north_west), sc(r.north_bay), sc(r.south_bay), sc(r.south_west));
+    let len = (sw[0] - nw[0]).hypot(sw[1] - nw[1]);
+    let u = [(sw[0] - nw[0]) / len, (sw[1] - nw[1]) / len];
+    let mut n = [-u[1], u[0]];
+    if (nw[0] - nb[0]) * n[0] + (nw[1] - nb[1]) * n[1] < 0.0 {
+        n = [-n[0], -n[1]];
+    }
+    let frame = Frame { o: nw, u, n, base: base_y };
+    let depth = -frame.local(nb)[1].min(frame.local(sb)[1]);
+    let length = frame.local(sw)[0].max(frame.local(sb)[0]);
+    let pav: Vec<[f64; 2]> = r.pavilion.iter().map(|p| frame.local(sc(*p))).collect();
+    let (pu0, pu1) = (pav[0][0].min(pav[1][0]), pav[2][0].max(pav[3][0]));
+    let raw_l = (r.south_west[0] - r.north_west[0]).hypot(r.south_west[1] - r.north_west[1]);
+    let pitch = raw_l / sp.body.arches_per_frontage;
+    ArcadePlan { frame, length, depth, pu0, pu1, pitch }
+}
+
+/// Pure-data `InteriorVolumeSpec` descriptors for the Ferry Building's three
+/// ground-floor open sandstone arcade galleries (Plaza north wing, Plaza south
+/// wing, and Bay-side gallery).
+pub fn interior_volumes(base_y: f64) -> Vec<crate::lights::InteriorVolumeSpec> {
+    let sp = spec();
+    let inf = &sp.inferred;
+    let ap = arcade_plan(base_y);
+    let wall_t = inf.wall_m;
+    let gallery = inf.gallery_depth_m;
+    let ceil = inf.gallery_ceiling_m;
+    let total_d = wall_t + gallery;
+    let corner_pier = 2.2;
+    let wings: [(&str, f64, f64, f64, [f32; 3]); 3] = [
+        ("ferry_building_arcade_west_north", 0.0, ap.pu0, -total_d, [0.38, 0.34, 0.28]),
+        ("ferry_building_arcade_west_south", ap.pu1, ap.length, -total_d, [0.38, 0.34, 0.28]),
+        ("ferry_building_arcade_bay", 0.0, ap.length, -ap.depth, [0.32, 0.35, 0.38]),
+    ];
+    let mut out = Vec::with_capacity(3);
+    for (id, u0, u1, v_start, bounce_rgb) in wings {
+        let span = u1 - u0;
+        let centres = bays(0.0, span, ap.pitch, corner_pier);
+        if centres.is_empty() {
+            continue;
+        }
+        let g0 = u0 + (centres[0] - inf.arcade_arch_width_m * 0.5 - 0.8).max(0.0);
+        let g1 = u0 + (centres[centres.len() - 1] + inf.arcade_arch_width_m * 0.5 + 0.8).min(span);
+        let width = g1 - g0;
+        let depth = total_d;
+        let origin_3 = ap.frame.at(g0, v_start, 0.0);
+        let origin = [origin_3[0], origin_3[2]];
+        let floor_y = base_y - 0.05;
+        let ceil_y = base_y + ceil + 0.05;
+        let (probe_box_min, probe_box_max) = crate::lights::oriented_aabb(
+            origin,
+            ap.frame.u,
+            ap.frame.n,
+            width,
+            depth,
+            floor_y,
+            ceil_y,
+        );
+        let mid_3 = ap.frame.at(0.5 * (g0 + g1), v_start + depth * 0.5, 2.35);
+        out.push(crate::lights::InteriorVolumeSpec {
+            id: id.into(),
+            origin,
+            axis_u: ap.frame.u,
+            axis_v: ap.frame.n,
+            width,
+            depth,
+            floor_y,
+            ceil_y,
+            portal_fade_m: 1.4,
+            seal_sun: 0.88,
+            seal_sky: 0.72,
+            ambient_bounce_rgb: bounce_rgb,
+            ambient_irrad: 0.16,
+            depth_haze_rgb: [0.55, 0.50, 0.44],
+            depth_haze_density: 0.0025,
+            micro_ao: true,
+            probe_box_min,
+            probe_box_max,
+            probe_pos: mid_3,
+            exposure_target: 0.0,
+        });
+    }
+    out
+}
+
+/// Static local reflection cubemap probe anchors centered inside the Ferry
+/// Building ground-floor open arcade galleries.
+pub fn interior_probes(base_y: f64) -> Vec<crate::lights::InteriorProbeSpec> {
+    interior_volumes(base_y)
+        .into_iter()
+        .map(|v| crate::lights::InteriorProbeSpec {
+            id: v.id.clone(),
+            pos: v.probe_pos,
+            box_min: v.probe_box_min,
+            box_max: v.probe_box_max,
+            radius_m: 48.0,
+            volume_id: Some(v.id),
+        })
+        .collect()
+}
+
+/// Recessed warm lantern downlights centered in the ceiling of every ground-floor
+/// open arcade bay along the Ferry Building's plaza and bay fronts.
+pub fn arcade_lights(base_y: f64) -> Vec<crate::LandmarkLight> {
+    let sp = spec();
+    let inf = &sp.inferred;
+    let ap = arcade_plan(base_y);
+    let wall_t = inf.wall_m;
+    let gallery = inf.gallery_depth_m;
+    let ceil = inf.gallery_ceiling_m;
+    let corner_pier: f64 = 2.2;
+    let colour = crate::lights::unit_luminance(0xffcf8c);
+    let angle = 68.0_f64.to_radians();
+    let candela = 420.0;
+    let range = 11.5;
+
+    let west_n = Wall::new([0.0, 0.0], [ap.pu0, 0.0], [0.0, 1.0]);
+    let west_s = Wall::new([ap.pu1, 0.0], [ap.length, 0.0], [0.0, 1.0]);
+    let bay = Wall::new([ap.length, -ap.depth], [0.0, -ap.depth], [0.0, -1.0]);
+
+    let mut out = Vec::new();
+    for (w, ends) in [(west_n, [true, false]), (west_s, [false, true]), (bay, [true, true])] {
+        let pier0 = if ends[0] { corner_pier } else { 1.6 };
+        let pier1 = if ends[1] { corner_pier } else { 1.6 };
+        let centres = bays(0.0, w.len, ap.pitch, pier0.max(pier1));
+        let d_mid = -(wall_t + gallery * 0.5);
+        for s in centres {
+            let u = w.a[0] + w.t[0] * s + w.n[0] * d_mid;
+            let v = w.a[1] + w.t[1] * s + w.n[1] * d_mid;
+            out.push(crate::lights::light(
+                ap.frame.at(u, v, ceil - 0.18),
+                ap.frame.at(u, v, 0.02),
+                colour,
+                candela,
+                range,
+                angle,
+                0.40,
+            ));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1761,5 +1930,28 @@ mod tests {
         assert_eq!(c.len(), 11);
         assert!((c[0] - (2.0 + 96.0 / 22.0)).abs() < 1e-9);
         assert!(bays(0.0, 3.0, 9.0, 2.0).is_empty());
+    }
+
+    #[test]
+    fn arcade_volumes_probes_and_recessed_lights_align_with_the_galleries() {
+        let base_y = 3.0;
+        let vols = interior_volumes(base_y);
+        let probes = interior_probes(base_y);
+        let lights = arcade_lights(base_y);
+        assert_eq!(vols.len(), 3);
+        assert_eq!(probes.len(), 3);
+        assert!(lights.len() >= 20, "expected recessed arcade lanterns across all bays, got {}", lights.len());
+        for v in &vols {
+            assert!(v.is_valid(), "invalid ferry volume: {v:?}");
+            assert!(v.contains_world(v.probe_pos));
+        }
+        for p in &probes {
+            assert!(p.is_valid(), "invalid ferry probe: {p:?}");
+        }
+        for l in &lights {
+            assert!(vols.iter().any(|v| v.contains_world(l.pos)), "arcade lantern outside gallery volumes: {:?}", l.pos);
+            assert!(l.intensity > 0.0 && l.pos[1] > l.base[1]);
+        }
+        assert!(dial_emissive_ceiling_y(base_y) > base_y + 35.0);
     }
 }

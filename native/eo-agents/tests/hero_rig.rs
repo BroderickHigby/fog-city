@@ -44,7 +44,7 @@ fn rocketbox_hd_head_morphs_tangents_thickness_roles() {
 
     // 2. Hero cook (`hd_head` 1K + native 1K body maps + 1-level Loop head subdivision + 67 sparse morphs).
     let opts = HeroCookOpts { hd_head: true, hd_head_2k: false, morphs: true };
-    let av = rocketbox::cook_avatar_opts(&root, &manifest, female, opts).unwrap();
+    let av = rocketbox::cook_avatar_opts(&root, &manifest, female, opts, false).unwrap();
     assert!(!av.is_male, "female-adult-01 should set is_male = false");
     assert!(av.cloth_kind <= 3, "valid cloth_kind: {}", av.cloth_kind);
     let hd = av.hd_head.as_ref().expect("1K hd_head cooked");
@@ -399,7 +399,7 @@ fn rocketbox_hd_head_morphs_tangents_thickness_roles() {
     // has_stubble=true, silver-grey hair_rgb, wool tweed cloth_kind, 3D micro-groom, and `b"HER2"`
     // Library cache round-trip!
     let male = manifest.avatars.iter().find(|a| a.id == "male-adult-03").unwrap();
-    let av_m = rocketbox::cook_avatar_opts(&root, &manifest, male, HeroCookOpts { hd_head: true, hd_head_2k: false, morphs: true }).unwrap();
+    let av_m = rocketbox::cook_avatar_opts(&root, &manifest, male, HeroCookOpts { hd_head: true, hd_head_2k: false, morphs: true }, false).unwrap();
     assert!(av_m.is_male, "male-adult-03 should set is_male = true");
     let mut m_groom = [0usize; 7];
     let mut m_stubble_morphed = 0usize;
@@ -493,7 +493,7 @@ fn rocketbox_hd_head_morphs_tangents_thickness_roles() {
     //    `business-female-01`, `male-adult-04`, `male-adult-05`).
     for id in ["male-adult-01", "business-female-01", "male-adult-04", "male-adult-05"] {
         if let Some(entry) = manifest.avatars.iter().find(|a| a.id == id) {
-            let av_d = rocketbox::cook_avatar_opts(&root, &manifest, entry, HeroCookOpts { hd_head: true, hd_head_2k: false, morphs: true }).unwrap();
+            let av_d = rocketbox::cook_avatar_opts(&root, &manifest, entry, HeroCookOpts { hd_head: true, hd_head_2k: false, morphs: true }, false).unwrap();
             let mut dg = [0usize; 7];
             let mut d_bad_face = 0usize;
             let mut d_brow_ymin = f32::MAX;
@@ -690,6 +690,7 @@ fn hero_cast_heads_load_and_fuse_onto_rocketbox_bodies() {
         &manifest,
         manifest.avatars.iter().find(|a| a.id == "female-adult-01").unwrap(),
         HeroCookOpts { hd_head: true, hd_head_2k: false, morphs: false },
+        false,
     )
     .unwrap();
     let mut loaded = 0usize;

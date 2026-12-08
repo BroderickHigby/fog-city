@@ -1123,6 +1123,9 @@ pub struct PropsGpu {
     cull_bg_c: wgpu::BindGroup,
     cull_s: [wgpu::ComputePipeline; 3],
     cull_c: [wgpu::ComputePipeline; 3],
+    /// Workgroups of the cull's `offsets` step: one per view (props_cull.wgsl), or one for
+    /// `offsets_large` (a library past `PROP_MESH_MAX`).
+    offsets_groups: u32,
     draw_bg: wgpu::BindGroup,
     /// group 0 again with the CC0 scanned sets in bindings 17-20 and 22 (once they are on the
     /// GPU, `bind_cc0`): the tree basins' soil (props_draw.wgsl `pr_basin`).
@@ -1281,16 +1284,18 @@ impl DrawParts {
     }
 }
 
-/// The most meshes a props library may hold: props_cull.wgsl `PR_MESH_MAX` (the offsets
-/// pass keeps each view's per-mesh counts in one workgroup array of PR_VIEWS x this:
-/// `PROP_CULL_WG_BYTES`, 30,792 bytes, over WebGPU's 16 KB floor but under the 32 KB Apple's
-/// GPUs give; checked at build). The play look's library holds 1173 (eo-render
-/// tests/props_mesh_budget.rs); past 1362 the offsets pass must be split per view.
+/// The most meshes a props library may hold on the fast offsets pass: props_cull.wgsl
+/// `PR_MESH_MAX` (each view's workgroup keeps its per-mesh offsets in one workgroup array
+/// of this many: `PROP_CULL_WG_BYTES`; checked at build). The play look's library holds
+/// 1173 (eo-render tests/props_mesh_budget.rs); past this, `offsets_large`.
 pub const PROP_MESH_MAX: u32 = 1280;
-/// The offsets pass's workgroup memory (bytes): props_cull.wgsl `pr_wg` (PR_VIEWS x
-/// `PROP_MESH_MAX`), `pr_wg_total` (PR_VIEWS), `pr_wg_tail` (PR_VIEWS x 2), and
-/// `pr_wg_blk` (256-thread scan scratch), u32 each (31,816 bytes <= 32 KB).
-pub const PROP_CULL_WG_BYTES: u32 = (6 * PROP_MESH_MAX + 6 + 12 + 256) * 4;
+/// The views the cull writes (props_types.wgsl `PR_VIEWS`: the camera, three cascades and
+/// the camera's cross-fade pair): the offsets pass's workgroups, one a view.
+pub const PROP_CULL_VIEWS: u32 = 6;
+/// The offsets pass's workgroup memory (bytes, each view's workgroup): props_cull.wgsl
+/// `pr_wg` (`PROP_MESH_MAX`), `pr_wg_total` (1) and `pr_wg_blk` (256-thread scan scratch),
+/// u32 each (6,148 bytes, under WebGPU's 16 KB floor).
+pub const PROP_CULL_WG_BYTES: u32 = (PROP_MESH_MAX + 1 + 256) * 4;
 /// The workgroup memory Apple's GPUs give a compute pass (bytes): the cull's ceiling.
 pub const PROP_CULL_WG_CEILING: u32 = 32 * 1024;
 
@@ -1457,6 +1462,7 @@ impl PropsGpu {
         let ti = lib.models.iter().any(|m| m.cast[2] != 0);
         // Libraries that fit in the workgroup's scratch arrays keep the original fast path.
         // Optional model combinations can exceed it. Their scan uses the per-view buffers.
+        let offsets_groups = if mesh_count > PROP_MESH_MAX { 1 } else { PROP_CULL_VIEWS };
         let (offsets, large_scan) = if mesh_count > PROP_MESH_MAX {
             ("offsets_large", marker_select(include_str!("props_offsets_large.wgsl"), "lp", lp_first.is_some()))
         } else {
@@ -1901,6 +1907,7 @@ impl PropsGpu {
             cull_bg_c,
             cull_s,
             cull_c,
+            offsets_groups,
             draw_bg,
             draw_bg_cc0: std::sync::OnceLock::new(),
             draw_parts,
@@ -1975,7 +1982,7 @@ impl PropsGpu {
                 });
             }
         }
-        let opts = crate::counted::EntryOptions { margin: 32, zero_cmds: false, recover_sync: false };
+        let opts = crate::counted::EntryOptions { margin: 32, zero_cmds: false, recover_sync: false, ..Default::default() };
         let _ = self.counted.set(counts.register_with("props", &self.list_counts, lists, opts));
     }
 
@@ -2089,6 +2096,20 @@ impl PropsGpu {
     /// The camera's uniforms (after the look's update). `occlusion`: whether
     /// this frame's camera view is culled in the occlusion pass (Hi-Z).
     pub fn update(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, occlusion: bool) {
+        self.update_with_suppress(queue, cam, look, occlusion, false);
+    }
+
+    /// As [`Self::update`], optionally suppressing all exterior props/wires/shadow casters
+    /// when the camera is deep inside an enclosed underground station (`--no-underground-cull`).
+    pub fn update_with_suppress(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, occlusion: bool, suppress: bool) {
+        if suppress {
+            self.cam_in_range.store(false, Ordering::Relaxed);
+            self.close_boats_in_range.store(false, Ordering::Relaxed);
+            self.shadow_in_range.store(false, Ordering::Relaxed);
+            self.wires_in_range.store(false, Ordering::Relaxed);
+            self.camera_late.store(occlusion, Ordering::Relaxed);
+            return;
+        }
         let vp = cam.view_proj();
         let planes = frustum_planes(vp).map(|p| p.to_array());
         // Conservative CPU AABB reject for props camera cull, shadow cascades and overhead wires:
@@ -2246,7 +2267,7 @@ impl PropsGpu {
             let groups = n.div_ceil(64);
             for (k, p) in self.cull_s.iter().enumerate() {
                 pass.set_pipeline(p);
-                pass.dispatch_workgroups(if k == 1 { 1 } else { groups }, 1, 1);
+                pass.dispatch_workgroups(if k == 1 { self.offsets_groups } else { groups }, 1, 1);
             }
             // the wires, when the camera is culled here (occlusion off).
             if wires_on && !cam_late {
@@ -2355,7 +2376,7 @@ impl PropsGpu {
             pass.set_bind_group(1, hzb_bg, &[]);
             for (k, p) in self.cull_c.iter().enumerate() {
                 pass.set_pipeline(p);
-                pass.dispatch_workgroups(if k == 1 { 1 } else { groups }, 1, 1);
+                pass.dispatch_workgroups(if k == 1 { self.offsets_groups } else { groups }, 1, 1);
             }
         }
         // the wire segments against the same pyramid.
@@ -2548,11 +2569,11 @@ mod wind_tests {
 
     #[test]
     fn the_cull_shader_holds_max_meshes() {
-        // props_cull.wgsl's workgroup array is sized for PROP_MESH_MAX meshes in each of PR_VIEWS views
+        // props_cull.wgsl's workgroup array holds one view's PROP_MESH_MAX meshes (a workgroup a view)
         let cull = include_str!("props_cull.wgsl");
         assert!(cull.contains(&format!("const PR_MESH_MAX: u32 = {PROP_MESH_MAX}u;")));
-        assert!(include_str!("props_types.wgsl").contains("const PR_VIEWS: u32 = 6u;"));
-        assert!(cull.contains(&format!("var<workgroup> pr_wg: array<u32, {}>;", 6 * PROP_MESH_MAX)));
+        assert!(include_str!("props_types.wgsl").contains(&format!("const PR_VIEWS: u32 = {PROP_CULL_VIEWS}u;")));
+        assert!(cull.contains(&format!("var<workgroup> pr_wg: array<u32, {PROP_MESH_MAX}>;")));
     }
 
     #[test]

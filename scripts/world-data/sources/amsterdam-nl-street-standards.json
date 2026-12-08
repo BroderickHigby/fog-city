@@ -1169,6 +1169,50 @@
       "quote": "Maximaal 8%",
       "applicability": "national guideline",
       "confidence": "primary-source-checked"
+    },
+    {
+      "id": "paving-palette-default",
+      "topic": "street and sidewalk paving",
+      "value": {
+        "carriagewayHighway": "asphalt_fresh",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "brick_running_bond",
+        "carriagewayAlley": "brick_herringbone",
+        "carriagewayShared": "brick_herringbone",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_pavers",
+        "sidewalkAlley": "brick_running_bond",
+        "sidewalkPark": "gravel",
+        "plaza": "granite_sett",
+        "curbStandard": "granite",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "unit": null,
+      "metricValue": {
+        "carriagewayHighway": "asphalt_fresh",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "brick_running_bond",
+        "carriagewayAlley": "brick_herringbone",
+        "carriagewayShared": "brick_herringbone",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_pavers",
+        "sidewalkAlley": "brick_running_bond",
+        "sidewalkPark": "gravel",
+        "plaza": "granite_sett",
+        "curbStandard": "granite",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "condition": "Amsterdam Puccinimethode / Handboek Rood standard public-space material palette: baked clay clinker bricks (gebakken klinkers) on 30 km/h residential access streets and historic alleys, 30x30 cm concrete tiles (betontegels) on standard sidewalks, asphalt on 50 km/h distributor arterials and motorways, natural-stone/washed Amsterdam curbs (trottoirbanden), and flush curbs on shared streets (woonerf / erf).",
+      "source": "Gemeente Amsterdam Puccinimethode / Handboek Rood (Public Space Quality Standard) & CROW ASVV 2021",
+      "section": "Verhardingen: gebakken klinkers (ETW30), betontegels 30x30 (trottoirs), trottoirbanden",
+      "url": "https://openresearch.amsterdam/nl/page/57161/puccinimethode",
+      "quote": "In 30 km/uur-straten wordt in de rijbaan standaard gekozen voor gebakken klinkers; voor trottoirs 30x30 betontegels.",
+      "applicability": "local agency standard",
+      "confidence": "primary-source-checked"
     }
   ]
 }

@@ -1,0 +1,3028 @@
+#!/usr/bin/env python3
+"""Deterministic generator for 1:1 San Francisco Embarcadero Station signs, LED arrival
+displays, Clipper TVM / Station Agent Booth UI art, and photorealistic backlit transit
+ad / civic poster lightboxes.
+
+Writes all 18 hash-verified RGBA8 sRGB PNGs plus `signs.provenance.json` into:
+  public/assets/stations/embarcadero/signs/
+
+Format contract (station-signs-v1):
+  - 2:3 portrait (1024x1536): poster0..poster7 (kind="poster"), sign_emergency (kind="plaque")
+  - 4:1 landscape (2048x512): sign_embarcadero_bart, sign_embarcadero_muni, sign_dir_ew,
+                              sign_exit_market, sign_agent_booth (kind="wayfinding"),
+                              sign_led_bart, sign_led_muni (kind="led")
+  - 1:2 portrait (1024x2048): sign_tvm_ui (kind="wayfinding")
+  - 1:1 square   (1024x1024): sign_booth_monitor (kind="wayfinding")
+
+All artwork is original (Apache-2.0); zero third-party copyrighted logos, brands, or imagery.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import random
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+OUT_DIR = REPO_ROOT / "public" / "assets" / "stations" / "embarcadero" / "signs"
+PLATES_DIR = OUT_DIR / "plates"
+
+PORTRAIT_SIZE = (1024, 1536)
+LANDSCAPE_SIZE = (2048, 512)
+TVM_SIZE = (1024, 2048)
+SQUARE_SIZE = (1024, 1024)
+
+# --------------------------------------------------------------------------- fonts
+
+_FONT_CACHE: Dict[Tuple[str, int], ImageFont.FreeTypeFont] = {}
+
+FONT_CANDIDATES: Dict[str, List[Tuple[str, int]]] = {
+    "sans_reg": [
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
+        (str(REPO_ROOT / "external/sign-art/overpass/x/Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf"), 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+    ],
+    "sans_med": [
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 10),
+        (str(REPO_ROOT / "external/sign-art/overpass/x/Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf"), 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
+    ],
+    "sans_bold": [
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+        (str(REPO_ROOT / "external/sign-art/overpass/x/Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf"), 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
+    ],
+    "sans_light": [
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 7),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+    ],
+    "sans_cond": [
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 4),
+        ("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+    ],
+    "editorial_heavy": [
+        ("/System/Library/Fonts/Avenir Next.ttc", 8),
+        ("/System/Library/Fonts/Avenir Next.ttc", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+    ],
+    "editorial_bold": [
+        ("/System/Library/Fonts/Avenir Next.ttc", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+    ],
+    "editorial_demi": [
+        ("/System/Library/Fonts/Avenir Next.ttc", 2),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 10),
+    ],
+    "editorial_med": [
+        ("/System/Library/Fonts/Avenir Next.ttc", 5),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
+    ],
+    "editorial_reg": [
+        ("/System/Library/Fonts/Avenir Next.ttc", 7),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
+    ],
+    "serif_bold": [
+        ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 1),
+        ("/System/Library/Fonts/Optima.ttc", 1),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+    ],
+    "serif_semi": [
+        ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 4),
+        ("/System/Library/Fonts/Optima.ttc", 1),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 10),
+    ],
+    "serif_reg": [
+        ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 0),
+        ("/System/Library/Fonts/Optima.ttc", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 0),
+    ],
+    "serif_italic": [
+        ("/System/Library/Fonts/Supplemental/Baskerville.ttc", 2),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 2),
+    ],
+    "humanist_bold": [
+        ("/System/Library/Fonts/Optima.ttc", 1),
+        ("/System/Library/Fonts/Avenir Next.ttc", 2),
+    ],
+    "humanist_reg": [
+        ("/System/Library/Fonts/Optima.ttc", 0),
+        ("/System/Library/Fonts/Avenir Next.ttc", 5),
+    ],
+    "din_bold": [
+        ("/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+    ],
+    "din_cond": [
+        ("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 4),
+    ],
+    "futura_bold": [
+        ("/System/Library/Fonts/Supplemental/Futura.ttc", 2),
+        ("/System/Library/Fonts/Avenir Next.ttc", 0),
+    ],
+    "mono_reg": [
+        ("/System/Library/Fonts/Menlo.ttc", 0),
+        ("/System/Library/Fonts/SFNSMono.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+    ],
+    "mono_bold": [
+        ("/System/Library/Fonts/Menlo.ttc", 1),
+        ("/System/Library/Fonts/SFNSMono.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 0),
+    ],
+    "cjk_bold": [
+        ("/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
+        ("/System/Library/Fonts/STHeiti Medium.ttc", 1),
+        ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+    ],
+}
+
+
+def get_font(style: str, size: int) -> ImageFont.FreeTypeFont:
+    key = (style, size)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    for path, idx in FONT_CANDIDATES.get(style, FONT_CANDIDATES["sans_bold"]):
+        if os.path.exists(path):
+            try:
+                f = ImageFont.truetype(path, size, index=idx)
+                _FONT_CACHE[key] = f
+                return f
+            except Exception:
+                continue
+    f = ImageFont.load_default()
+    _FONT_CACHE[key] = f
+    return f
+
+
+# --------------------------------------------------------------------------- typography helpers
+
+def measure_tracked(font: ImageFont.FreeTypeFont, text: str, tracking: float = 0.0) -> Tuple[float, float, float, float]:
+    """Return (width, height, top_offset, bottom_offset) for tracked single-line text."""
+    if not text:
+        return (0.0, 0.0, 0.0, 0.0)
+    total_w = 0.0
+    min_top = 1e9
+    max_bot = -1e9
+    for i, ch in enumerate(text):
+        adv = font.getlength(ch)
+        bb = font.getbbox(ch)
+        if bb:
+            min_top = min(min_top, bb[1])
+            max_bot = max(max_bot, bb[3])
+        total_w += adv
+        if i + 1 < len(text):
+            total_w += tracking
+    if min_top > max_bot:
+        min_top, max_bot = 0.0, float(font.size)
+    return (total_w, max_bot - min_top, min_top, max_bot)
+
+
+def draw_tracked_text(
+    draw: ImageDraw.ImageDraw,
+    xy: Tuple[float, float],
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    fill: Tuple[int, ...],
+    tracking: float = 0.0,
+    align: str = "left",  # left | center | right
+    valign: str = "top",  # top | middle | bottom | baseline
+) -> Tuple[float, float, float, float]:
+    """Render single-line text with precise letter tracking and optical alignment."""
+    w, h, top_off, bot_off = measure_tracked(font, text, tracking)
+    x, y = xy
+    if align == "center":
+        x -= w * 0.5
+    elif align == "right":
+        x -= w
+    if valign == "top":
+        y_draw = y - top_off
+    elif valign == "middle":
+        y_draw = y - (top_off + bot_off) * 0.5
+    elif valign == "bottom":
+        y_draw = y - bot_off
+    else:
+        y_draw = y
+    cur_x = x
+    for i, ch in enumerate(text):
+        draw.text((cur_x, y_draw), ch, font=font, fill=fill)
+        cur_x += font.getlength(ch) + (tracking if i + 1 < len(text) else 0.0)
+    return (x, y_draw + top_off, x + w, y_draw + bot_off)
+
+
+def draw_text_with_soft_shadow(
+    base: Image.Image,
+    xy: Tuple[float, float],
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    fill: Tuple[int, int, int, int],
+    tracking: float = 0.0,
+    align: str = "left",
+    valign: str = "top",
+    shadow_color: Tuple[int, int, int, int] = (0, 0, 0, 120),
+    shadow_offset: Tuple[float, float] = (0.0, 4.0),
+    shadow_blur: float = 10.0,
+) -> Tuple[float, float, float, float]:
+    """Composite crisp tracked text with a gentle realistic optical drop shadow."""
+    sh = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    draw_tracked_text(
+        sd,
+        (xy[0] + shadow_offset[0], xy[1] + shadow_offset[1]),
+        text,
+        font,
+        shadow_color,
+        tracking=tracking,
+        align=align,
+        valign=valign,
+    )
+    if shadow_blur > 0.0:
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=shadow_blur))
+    base.alpha_composite(sh)
+    td = ImageDraw.Draw(base)
+    return draw_tracked_text(td, xy, text, font, fill, tracking=tracking, align=align, valign=valign)
+
+
+# --------------------------------------------------------------------------- lighting, grain & scrims
+
+def deterministic_grain(size: Tuple[int, int], seed: int, amplitude: int = 3) -> Image.Image:
+    """Create a deterministic fine monochrome photographic / acrylic micro-grain tile."""
+    tw, th = 256, 256
+    rng = random.Random(seed)
+    buf = bytes(max(0, min(255, 128 + rng.randint(-amplitude, amplitude))) for _ in range(tw * th))
+    tile = Image.frombytes("L", (tw, th), buf)
+    out = Image.new("L", size)
+    for y in range(0, size[1], th):
+        for x in range(0, size[0], tw):
+            out.paste(tile, (x, y))
+    return out
+
+
+def make_vertical_scrim(
+    size: Tuple[int, int],
+    y0_frac: float,
+    y1_frac: float,
+    color: Tuple[int, int, int],
+    alpha_start: int,
+    alpha_end: int,
+    power: float = 1.4,
+) -> Image.Image:
+    """Fast smooth vertical alpha scrim band for effortless photographic text contrast."""
+    w, h = size
+    strip = Image.new("RGBA", (1, h), (color[0], color[1], color[2], 0))
+    px = strip.load()
+    y0 = int(round(y0_frac * h))
+    y1 = int(round(y1_frac * h))
+    span = max(1, y1 - y0)
+    for y in range(max(0, y0), min(h, y1)):
+        t = (y - y0) / span
+        # Smooth ease curve
+        u = t ** power if alpha_end >= alpha_start else 1.0 - ((1.0 - t) ** power)
+        a = int(round(alpha_start + (alpha_end - alpha_start) * u))
+        px[0, y] = (color[0], color[1], color[2], max(0, min(255, a)))
+    return strip.resize((w, h), Image.Resampling.NEAREST)
+
+
+def apply_backlit_finish(
+    img: Image.Image,
+    seed: int,
+    edge_falloff: float = 0.16,
+    tube_bands: int = 2,
+    tube_contrast: float = 0.035,
+    grain_amp: int = 3,
+    gasket_px: int = 12,
+    gasket_alpha: int = 155,
+    warm_tint: Tuple[float, float, float] = (1.0, 1.0, 0.99),
+) -> Image.Image:
+    """Apply authentic backlit subway lightbox / polycarbonate sign physical finish:
+    - Subtle internal T8 fluorescent diffuser luminance falloff toward frame edges
+    - Recessed rubber gasket / stainless bezel perimeter contact shadow
+    - Ultra-fine deterministic duratrans / opal polycarbonate micro-grain
+    """
+    w, h = img.size
+    rgb = img.convert("RGB")
+
+    # 1. Build low-res smooth illumination map (fast bilinear upsample)
+    mw, mh = 128, 128
+    illum_r = bytearray(mw * mh)
+    illum_g = bytearray(mw * mh)
+    illum_b = bytearray(mw * mh)
+    idx = 0
+    for iy in range(mh):
+        ny = (iy + 0.5) / mh
+        dy = (ny - 0.5) * 2.0  # -1..1
+        # Subtle internal horizontal fluorescent tube diffuser modulation
+        tube = 1.0 + tube_contrast * math.cos(2.0 * math.pi * tube_bands * ny - math.pi) if tube_bands > 0 else 1.0
+        for ix in range(mw):
+            nx = (ix + 0.5) / mw
+            dx = (nx - 0.5) * 2.0
+            # Soft rectangular super-ellipse edge falloff (frame shadows diffuser perimeter)
+            r_box = (abs(dx) ** 3.2 + abs(dy) ** 3.2) ** (1.0 / 3.2)
+            fall = 1.0 - edge_falloff * min(1.35, r_box * r_box)
+            # Subtle slight central brightness lift from internal diffuser reflector
+            gain = max(0.65, min(1.06, fall * tube))
+            illum_r[idx] = max(0, min(255, int(round(255.0 * gain * warm_tint[0]))))
+            illum_g[idx] = max(0, min(255, int(round(255.0 * gain * warm_tint[1]))))
+            illum_b[idx] = max(0, min(255, int(round(255.0 * gain * warm_tint[2]))))
+            idx += 1
+    lm = Image.merge(
+        "RGB",
+        (
+            Image.frombytes("L", (mw, mh), bytes(illum_r)),
+            Image.frombytes("L", (mw, mh), bytes(illum_g)),
+            Image.frombytes("L", (mw, mh), bytes(illum_b)),
+        ),
+    ).resize((w, h), Image.Resampling.BILINEAR)
+    rgb = ImageChops.multiply(rgb, lm)
+
+    # 2. Fine deterministic film / acrylic micro-grain (soft-light style via centered add/sub)
+    if grain_amp > 0:
+        g = deterministic_grain((w, h), seed, amplitude=grain_amp)
+        g_rgb = Image.merge("RGB", (g, g, g))
+        # Apply subtle signed grain: rgb + (g - 128)
+        pos = ImageChops.subtract(g_rgb, Image.new("RGB", (w, h), (128, 128, 128)))
+        neg = ImageChops.subtract(Image.new("RGB", (w, h), (128, 128, 128)), g_rgb)
+        rgb = ImageChops.subtract(ImageChops.add(rgb, pos), neg)
+
+    out = rgb.convert("RGBA")
+
+    # 3. Inner rubber gasket / frame recess contact shadow around the 4 outer edges
+    if gasket_px > 0 and gasket_alpha > 0:
+        frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(frame)
+        # Outer dark contact rim
+        for i in range(gasket_px):
+            t = 1.0 - (i / gasket_px)
+            a = int(round(gasket_alpha * (t ** 2.1)))
+            if a <= 0:
+                continue
+            fd.rectangle((i, i, w - 1 - i, h - 1 - i), outline=(5, 7, 11, a))
+        # Crisp thin dark hairline seal right at edge
+        fd.rectangle((0, 0, w - 1, h - 1), outline=(4, 6, 9, 235), width=2)
+        out.alpha_composite(frame)
+
+    return out
+
+
+def make_brushed_metal(
+    size: Tuple[int, int],
+    seed: int,
+    base_rgb: Tuple[int, int, int] = (108, 114, 123),
+    streak_amp: int = 8,
+    vertical_shade: float = 0.08,
+) -> Image.Image:
+    """Create a realistic horizontal brushed stainless steel / anodized aluminum base layer."""
+    w, h = size
+    rng = random.Random(seed)
+    # Build 1xH vertical profile + subtle horizontal streak variation at 256xH tile for speed
+    tw = 256
+    r_buf = bytearray(tw * h)
+    g_buf = bytearray(tw * h)
+    b_buf = bytearray(tw * h)
+    br, bg, bb = base_rgb
+    idx = 0
+    for y in range(h):
+        ny = y / max(1, h - 1)
+        # Subtle overhead-to-floor architectural shading gradient
+        shade = 1.0 + vertical_shade * (0.45 - ny)
+        row_delta = rng.randint(-streak_amp, streak_amp)
+        # Occasional crisp machined hairline streak
+        if rng.random() < 0.08:
+            row_delta += rng.choice((-streak_amp // 2, streak_amp // 2))
+        rr = br * shade + row_delta
+        gg = bg * shade + row_delta
+        bbv = bb * shade + row_delta
+        for _ in range(tw):
+            micro = rng.randint(-2, 2)
+            r_buf[idx] = max(0, min(255, int(round(rr + micro))))
+            g_buf[idx] = max(0, min(255, int(round(gg + micro))))
+            b_buf[idx] = max(0, min(255, int(round(bbv + micro))))
+            idx += 1
+    tile = Image.merge(
+        "RGB",
+        (
+            Image.frombytes("L", (tw, h), bytes(r_buf)),
+            Image.frombytes("L", (tw, h), bytes(g_buf)),
+            Image.frombytes("L", (tw, h), bytes(b_buf)),
+        ),
+    )
+    out = Image.new("RGB", (w, h))
+    for x in range(0, w, tw):
+        out.paste(tile, (x, 0))
+    return out.convert("RGBA")
+
+
+def apply_poster_print_finish(
+    img: Image.Image,
+    seed: int,
+    sat_scale: float = 0.87,
+    black_lift: int = 12,
+    white_ceil: int = 224,
+    gamma: float = 1.03,
+    cool_tint: Tuple[float, float, float] = (0.975, 0.996, 1.012),
+    edge_falloff: float = 0.17,
+    tube_bands: int = 3,
+    tube_contrast: float = 0.028,
+    grain_amp: int = 3,
+    shadow_top_px: int = 26,
+    shadow_side_px: int = 21,
+    shadow_bot_px: int = 20,
+) -> Image.Image:
+    """Integrate backlit transit posters naturally into subterranean station lighting:
+    1. Moderate outdoor photo saturation (~10-14%) so print ink sits naturally on concrete/brick.
+    2. Print-ink gamut compression: lift dead blacks (~10-14), compress peak whites (~224).
+    3. Subtle cool-neutral fluorescent white-balance tint (~3%) matching subterranean station lamps.
+    4. Smooth internal diffuser luminance falloff + duratrans acrylic micro-grain.
+    5. Crisp recessed lightbox frame shadow vignette (18-26 px, stronger at top overhang lip)
+       computed with separable corner-accurate ambient occlusion so the poster sits *inside*
+       its glass frame instead of floating on top of the wall.
+    """
+    w, h = img.size
+    rgb = img.convert("RGB")
+
+    # 1. Gentle print-ink saturation moderation
+    if sat_scale != 1.0:
+        rgb = ImageEnhance.Color(rgb).enhance(sat_scale)
+
+    # 2 & 3. Combined per-channel print gamut compression + subtle cool-neutral fluorescent cast
+    span = float(white_ceil - black_lift)
+    luts: List[int] = []
+    for ch_tint in cool_tint:
+        for v in range(256):
+            t = v / 255.0
+            # Soft print-ink gamma + black lift + white compression + fluorescent balance
+            mapped = (black_lift + span * (t ** gamma)) * ch_tint
+            # Respect lifted black floor and compressed print white ceiling
+            mapped = max(float(black_lift - 1), min(float(white_ceil + 2), mapped))
+            luts.append(max(0, min(255, int(round(mapped)))))
+    rgb = rgb.point(luts)
+
+    # 4. Internal backlit fluorescent diffuser uniformity + subtle vertical acrylic gradient + micro-grain
+    base_lit = apply_backlit_finish(
+        rgb,
+        seed=seed,
+        edge_falloff=edge_falloff,
+        tube_bands=tube_bands,
+        tube_contrast=tube_contrast,
+        grain_amp=grain_amp,
+        gasket_px=0,
+        gasket_alpha=0,
+        warm_tint=(1.0, 1.0, 1.0),
+    )
+
+    # 5. Separable corner-accurate recessed lightbox frame shadow vignette
+    #    Vertical profile (1 x h): stronger overhang shadow along top lip, softer at bottom
+    v_strip = Image.new("L", (1, h), 255)
+    vpx = v_strip.load()
+    for y in range(h):
+        k = 1.0
+        if y < shadow_top_px:
+            t = 1.0 - (y / float(shadow_top_px))
+            # Stronger top aluminum frame overhang shadow
+            k = min(k, 1.0 - 0.88 * (t ** 1.65))
+        if (h - 1 - y) < shadow_bot_px:
+            t = 1.0 - ((h - 1 - y) / float(shadow_bot_px))
+            k = min(k, 1.0 - 0.72 * (t ** 1.85))
+        # Ultra-subtle vertical diffuser uniformity bias (top 8% slightly dimmer behind recess)
+        ny = y / max(1, h - 1)
+        if ny < 0.08:
+            k *= 0.965 + 0.035 * (ny / 0.08)
+        vpx[0, y] = max(0, min(255, int(round(255.0 * k))))
+
+    h_strip = Image.new("L", (w, 1), 255)
+    hpx = h_strip.load()
+    for x in range(w):
+        k = 1.0
+        d_edge = min(x, w - 1 - x)
+        if d_edge < shadow_side_px:
+            t = 1.0 - (d_edge / float(shadow_side_px))
+            k = 1.0 - 0.76 * (t ** 1.80)
+        hpx[x, 0] = max(0, min(255, int(round(255.0 * k))))
+
+    vis_mask = ImageChops.multiply(
+        v_strip.resize((w, h), Image.Resampling.NEAREST),
+        h_strip.resize((w, h), Image.Resampling.NEAREST),
+    )
+    shadow_alpha = ImageOps.invert(vis_mask)
+    shadow_layer = Image.new("RGBA", (w, h), (5, 7, 11, 255))
+    shadow_layer.putalpha(shadow_alpha)
+    base_lit.alpha_composite(shadow_layer)
+
+    # Crisp thin dark rubber gasket perimeter seal right at UV border
+    gd = ImageDraw.Draw(base_lit)
+    gd.rectangle((0, 0, w - 1, h - 1), outline=(4, 6, 9, 240), width=3)
+    return base_lit
+
+
+# --------------------------------------------------------------------------- vector transit icons
+
+def draw_transit_arrow(
+    draw: ImageDraw.ImageDraw,
+    cx: float,
+    cy: float,
+    size: float,
+    direction: str,
+    color: Tuple[int, ...],
+) -> None:
+    """Draw a crisp Frutiger/Helvetica Swiss architectural transit arrow."""
+    s = size * 0.5
+    shaft = s * 0.25
+    head_len = s * 0.82
+    pts = [
+        (-s, -shaft),
+        (s - head_len * 0.62, -shaft),
+        (s - head_len * 1.12, -s * 0.88),
+        (s - head_len * 0.56, -s * 0.88),
+        (s, 0.0),
+        (s - head_len * 0.56, s * 0.88),
+        (s - head_len * 1.12, s * 0.88),
+        (s - head_len * 0.62, shaft),
+        (-s, shaft),
+    ]
+    ang_map = {
+        "right": 0.0,
+        "left": math.pi,
+        "up": -math.pi * 0.5,
+        "down": math.pi * 0.5,
+        "up_right": -math.pi * 0.25,
+        "up_left": -math.pi * 0.75,
+    }
+    ang = ang_map[direction]
+    ca, sa = math.cos(ang), math.sin(ang)
+    rot = [(cx + px * ca - py * sa, cy + px * sa + py * ca) for px, py in pts]
+    draw.polygon(rot, fill=color)
+
+
+def draw_muni_bullet(
+    draw: ImageDraw.ImageDraw,
+    cx: float,
+    cy: float,
+    r: float,
+    letter: str,
+    bg: Tuple[int, int, int],
+    ring_w: int = 6,
+) -> None:
+    """Draw an authentic SFMTA Muni Metro colored circular route bullet."""
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(242, 245, 248, 255))
+    ri = r - ring_w
+    draw.ellipse((cx - ri, cy - ri, cx + ri, cy + ri), fill=(bg[0], bg[1], bg[2], 255))
+    font = get_font("sans_bold", int(round(r * 1.24)))
+    draw_tracked_text(draw, (cx, cy + r * 0.02), letter, font, (246, 248, 250, 255), align="center", valign="middle")
+
+
+def draw_elevator_icon(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float, color: Tuple[int, ...]) -> None:
+    """Crisp ISO transit elevator pictogram."""
+    r = s * 0.44
+    bw = max(2, int(round(s * 0.075)))
+    draw.rounded_rectangle((cx - r, cy - r * 0.78, cx + r, cy + r * 0.92), radius=int(s * 0.08), outline=color, width=bw)
+    # Up/down tiny chevrons above box
+    ay = cy - r * 1.05
+    d = s * 0.12
+    draw.polygon([(cx - d * 1.4, ay + d * 0.6), (cx - d * 0.7, ay - d * 0.4), (cx, ay + d * 0.6)], fill=color)
+    draw.polygon([(cx + d * 0.1, ay - d * 0.3), (cx + d * 0.8, ay + d * 0.7), (cx + d * 1.5, ay - d * 0.3)], fill=color)
+    # Two clean minimalist passenger silhouettes inside cab
+    for dx in (-r * 0.34, r * 0.34):
+        hr = s * 0.085
+        hy = cy - r * 0.28
+        draw.ellipse((cx + dx - hr, hy - hr, cx + dx + hr, hy + hr), fill=color)
+        draw.rounded_rectangle(
+            (cx + dx - hr * 1.2, hy + hr * 1.25, cx + dx + hr * 1.2, cy + r * 0.68),
+            radius=int(hr * 0.6),
+            fill=color,
+        )
+
+
+def draw_stairs_icon(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float, color: Tuple[int, ...]) -> None:
+    """Crisp ISO stairs transit pictogram."""
+    r = s * 0.45
+    bw = max(2, int(round(s * 0.075)))
+    draw.rounded_rectangle((cx - r, cy - r, cx + r, cy + r), radius=int(s * 0.08), outline=color, width=bw)
+    # Stepped staircase silhouette
+    x0, y0 = cx - r * 0.68, cy + r * 0.62
+    step_w = (r * 1.36) / 4.0
+    step_h = (r * 1.15) / 4.0
+    poly = [(x0, y0)]
+    for i in range(4):
+        poly.append((x0 + i * step_w, y0 - (i + 1) * step_h))
+        poly.append((x0 + (i + 1) * step_w, y0 - (i + 1) * step_h))
+    poly.append((x0 + 4 * step_w, y0))
+    draw.polygon(poly, fill=color)
+
+
+def draw_exit_door_icon(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float, color: Tuple[int, ...]) -> None:
+    """Crisp transit street-exit doorway + arrow pictogram."""
+    r = s * 0.45
+    bw = max(2, int(round(s * 0.075)))
+    # Open doorway frame on left/top/bottom
+    draw.rounded_rectangle((cx - r, cy - r, cx + r, cy + r), radius=int(s * 0.08), outline=color, width=bw)
+    draw_transit_arrow(draw, cx + r * 0.02, cy, s * 0.58, "up_right", color)
+
+
+def draw_handset_icon(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float, color: Tuple[int, ...]) -> None:
+    """Crisp emergency telephone / intercom handset + acoustic waves icon."""
+    # Curved handset receiver drawn cleanly with thick arc + receiver ear/mouth capsules
+    w = max(4, int(round(r * 0.24)))
+    box = (cx - r * 0.62, cy - r * 0.62, cx + r * 0.62, cy + r * 0.62)
+    draw.arc(box, start=125, end=235, fill=color, width=w)
+    # Upper & lower handset capsules
+    for ang_deg in (132, 228):
+        ang = math.radians(ang_deg)
+        px = cx + math.cos(ang) * r * 0.50
+        py = cy + math.sin(ang) * r * 0.50
+        cr = r * 0.21
+        draw.ellipse((px - cr, py - cr, px + cr, py + cr), fill=color)
+    # Concentric sound / signal waves to the right
+    sw = max(3, int(round(r * 0.11)))
+    for scale in (0.38, 0.66):
+        wb = (cx - r * scale * 0.4 + r * 0.16, cy - r * scale, cx + r * scale * 1.1 + r * 0.16, cy + r * scale)
+        draw.arc(wb, start=-42, end=42, fill=color, width=sw)
+
+
+def draw_contactless_icon(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float, color: Tuple[int, ...]) -> None:
+    """Standard EMV/transit contactless tap wave icon (4 nested arcs)."""
+    w = max(3, int(round(r * 0.11)))
+    for k, frac in enumerate((0.28, 0.52, 0.76, 1.00)):
+        rr = r * frac
+        draw.arc((cx - rr, cy - rr, cx + rr, cy + rr), start=-38, end=38, fill=color, width=w)
+
+
+# --------------------------------------------------------------------------- 5x7 physical LED dot-matrix font
+
+LED_FONT_5X7: Dict[str, List[str]] = {
+    "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    "C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    "G": ["01110", "10001", "10000", "10111", "10001", "10001", "01111"],
+    "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "I": ["111", "010", "010", "010", "010", "010", "111"],
+    "J": ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
+    "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+    "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "Q": ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    "W": ["10001", "10001", "10001", "10101", "10101", "11011", "10001"],
+    "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    "Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+    "0": ["01110", "10011", "10101", "10101", "11001", "10001", "01110"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
+    "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+    "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["01110", "10000", "11110", "10001", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+    "m": ["00000", "00000", "11010", "10101", "10101", "10101", "10001"],
+    "i": ["0", "1", "0", "1", "1", "1", "1"],
+    "n": ["0000", "0000", "1011", "1101", "1001", "1001", "1001"],
+    "c": ["0000", "0000", "0111", "1000", "1000", "1000", "0111"],
+    "a": ["0000", "0000", "0110", "0001", "0111", "1001", "0111"],
+    "r": ["0000", "0000", "1011", "1100", "1000", "1000", "1000"],
+    "•": ["00", "00", "11", "11", "00", "00", "00"],
+    "-": ["000", "000", "000", "111", "000", "000", "000"],
+    ":": ["0", "1", "1", "0", "1", "1", "0"],
+    " ": ["00", "00", "00", "00", "00", "00", "00"],
+}
+
+
+def led_text_cols(text: str) -> int:
+    total = 0
+    for i, ch in enumerate(text):
+        glyph = LED_FONT_5X7.get(ch, LED_FONT_5X7[" "])
+        total += len(glyph[0])
+        if i + 1 < len(text):
+            total += 1
+    return total
+
+
+def blit_led_text(grid: Dict[Tuple[int, int], int], col0: int, row0: int, text: str, palette_idx: int) -> None:
+    c = col0
+    for i, ch in enumerate(text):
+        glyph = LED_FONT_5X7.get(ch, LED_FONT_5X7[" "])
+        gw = len(glyph[0])
+        for r, line in enumerate(glyph):
+            for x, bit in enumerate(line):
+                if bit == "1":
+                    grid[(c + x, row0 + r)] = palette_idx
+        c += gw + (1 if i + 1 < len(text) else 0)
+
+
+def render_led_board(
+    bezel_label: str,
+    rows_spec: Sequence[Tuple[str, str, str, int, int, int]],
+    palettes: Sequence[Tuple[Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int]]],
+    seed: int,
+    cols: int = 122,
+    size: Tuple[int, int] = LANDSCAPE_SIZE,
+) -> Image.Image:
+    """Render an authentic dark smoked-acrylic overhead transit LED dot-matrix arrival sign.
+
+    Each entry in `rows_spec` is (left_text, mid_text, right_text, pal_left, pal_mid, pal_right).
+    Each palette entry is (bloom_rgb, body_rgb, core_rgb).
+    """
+    w, h = size
+    img = Image.new("RGBA", (w, h), (11, 13, 17, 255))
+    d = ImageDraw.Draw(img)
+
+    # Outer matte dark-anodized housing bezel with subtle machined bevel
+    d.rectangle((0, 0, w - 1, h - 1), fill=(15, 17, 21, 255))
+    # Subtle horizontal brushed bezel texture
+    grain = deterministic_grain((w, h), seed + 91, amplitude=4)
+    g_rgb = Image.merge("RGB", (grain, grain, grain))
+    pos = ImageChops.subtract(g_rgb, Image.new("RGB", (w, h), (128, 128, 128)))
+    neg = ImageChops.subtract(Image.new("RGB", (w, h), (128, 128, 128)), g_rgb)
+    bezel_rgb = ImageChops.subtract(ImageChops.add(img.convert("RGB"), pos), neg)
+    img = bezel_rgb.convert("RGBA")
+    d = ImageDraw.Draw(img)
+
+    # Top anodized label bar & recessed smoked window geometry
+    pad_x = int(round(w * 0.024))
+    win_y0 = int(round(h * 0.145))
+    win_y1 = int(round(h * 0.905))
+    win_x0 = pad_x
+    win_x1 = w - pad_x
+
+    # Top silk-screened transit label on anodized frame
+    lbl_font = get_font("sans_med", int(round(h * 0.056)))
+    draw_tracked_text(
+        d,
+        (win_x0 + 8, win_y0 * 0.50),
+        bezel_label,
+        lbl_font,
+        (132, 142, 156, 255),
+        tracking=4.0,
+        align="left",
+        valign="middle",
+    )
+    # Right bezel tiny status indicator & station ID
+    draw_tracked_text(
+        d,
+        (win_x1 - 8, win_y0 * 0.50),
+        "EMBARCADERO",
+        lbl_font,
+        (108, 118, 132, 255),
+        tracking=3.5,
+        align="right",
+        valign="middle",
+    )
+    # Subtle recessed corner mounting fasteners on outer bezel
+    for sx in (pad_x * 0.45, w - pad_x * 0.45):
+        for sy in (win_y0 * 0.50, (win_y1 + h) * 0.50):
+            sr = max(4, int(round(h * 0.015)))
+            d.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(26, 30, 36, 255), outline=(7, 9, 12, 255), width=2)
+            d.line((sx - sr * 0.6, sy, sx + sr * 0.6, sy), fill=(10, 12, 15, 255), width=2)
+
+    # Recessed dark aluminum chamfer around smoked polycarbonate lens
+    d.rounded_rectangle((win_x0 - 8, win_y0 - 8, win_x1 + 8, win_y1 + 8), radius=10, fill=(5, 6, 8, 255), outline=(34, 38, 46, 255), width=2)
+    d.rounded_rectangle((win_x0, win_y0, win_x1, win_y1), radius=6, fill=(7, 8, 11, 255))
+
+    # Physical LED matrix grid inside the smoked display window
+    rows = 23
+    inner_x0 = win_x0 + 20
+    inner_x1 = win_x1 - 20
+    inner_y0 = win_y0 + 16
+    inner_y1 = win_y1 - 16
+    pitch_x = (inner_x1 - inner_x0) / cols
+    pitch_y = (inner_y1 - inner_y0) / rows
+    pitch = min(pitch_x, pitch_y)
+    grid_w = pitch * cols
+    grid_h = pitch * rows
+    gx0 = (win_x0 + win_x1 - grid_w) * 0.5
+    gy0 = (win_y0 + win_y1 - grid_h) * 0.5
+
+    # Populate lit diodes on the exact physical matrix
+    lit: Dict[Tuple[int, int], int] = {}
+    row_starts = [3, 13]
+    for r_idx, (left_t, mid_t, right_t, pl, pm, pr) in enumerate(rows_spec[:2]):
+        r0 = row_starts[r_idx]
+        left_w = led_text_cols(left_t)
+        mid_w = led_text_cols(mid_t)
+        right_w = led_text_cols(right_t)
+        blit_led_text(lit, 2, r0, left_t, pl)
+        if right_t:
+            r_col = cols - 2 - right_w
+            m_col = 86 - mid_w
+            if m_col <= 2 + left_w + 3:
+                raise RuntimeError(f"LED row '{left_t}' collides with '{mid_t}' (cols={cols})")
+            blit_led_text(lit, r_col, r0, right_t, pr)
+            blit_led_text(lit, m_col, r0, mid_t, pm)
+        else:
+            m_col = cols - 3 - mid_w
+            if m_col <= 2 + left_w + 4:
+                raise RuntimeError(f"LED row '{left_t}' collides with '{mid_t}' (cols={cols})")
+            blit_led_text(lit, m_col, r0, mid_t, pm)
+
+    # 1. Draw subtle physical unlit LED diode sockets across the ENTIRE smoked lens matrix
+    dot_r = pitch * 0.345
+    unlit_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ud = ImageDraw.Draw(unlit_layer)
+    for r in range(rows):
+        cy = gy0 + (r + 0.5) * pitch
+        for c in range(cols):
+            cx = gx0 + (c + 0.5) * pitch
+            ud.ellipse((cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r), fill=(15, 17, 22, 255), outline=(22, 25, 31, 255), width=1)
+    img.alpha_composite(unlit_layer)
+
+    # 2. Multi-scale optical halation / bloom + crisp physical LED diodes + hot cores
+    bloom_wide = Image.new("RGB", (w, h), (0, 0, 0))
+    bloom_tight = Image.new("RGB", (w, h), (0, 0, 0))
+    diode_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bw_d = ImageDraw.Draw(bloom_wide)
+    bt_d = ImageDraw.Draw(bloom_tight)
+    dd = ImageDraw.Draw(diode_layer)
+
+    rng = random.Random(seed + 777)
+    for (c, r), pal_i in sorted(lit.items()):
+        cx = gx0 + (c + 0.5) * pitch
+        cy = gy0 + (r + 0.5) * pitch
+        b_col, body_col, core_col = palettes[pal_i]
+        # Subtle real-world LED binning luminance micro-variance (+-5%)
+        jitter = 0.95 + 0.10 * rng.random()
+        bc = tuple(min(255, int(v * jitter)) for v in b_col)
+        mc = tuple(min(255, int(v * jitter)) for v in body_col)
+        cc = tuple(min(255, int(v * (0.97 + 0.03 * rng.random()))) for v in core_col)
+
+        # Wide & tight bloom sources
+        br_w = dot_r * 1.45
+        bw_d.ellipse((cx - br_w, cy - br_w, cx + br_w, cy + br_w), fill=bc)
+        br_t = dot_r * 1.15
+        bt_d.ellipse((cx - br_t, cy - br_t, cx + br_t, cy + br_t), fill=mc)
+
+        # Crisp physical diode lens + glowing core
+        dd.ellipse((cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r), fill=(mc[0], mc[1], mc[2], 255))
+        cr = dot_r * 0.54
+        dd.ellipse((cx - cr, cy - cr, cx + cr, cy + cr), fill=(cc[0], cc[1], cc[2], 255))
+
+    bloom_wide = bloom_wide.filter(ImageFilter.GaussianBlur(radius=pitch * 1.35))
+    bloom_tight = bloom_tight.filter(ImageFilter.GaussianBlur(radius=pitch * 0.42))
+
+    # Scale bloom intensities so glow is lush & realistic without washing out adjacent dark gaps
+    bloom_wide = ImageEnhance.Brightness(bloom_wide).enhance(0.58)
+    bloom_tight = ImageEnhance.Brightness(bloom_tight).enhance(0.52)
+
+    # Mask bloom inside the smoked lens window
+    win_mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(win_mask).rounded_rectangle((win_x0, win_y0, win_x1, win_y1), radius=6, fill=255)
+    base_rgb = img.convert("RGB")
+    glow_sum = ImageChops.add(bloom_wide, bloom_tight)
+    glow_clipped = Image.composite(glow_sum, Image.new("RGB", (w, h), (0, 0, 0)), win_mask)
+    base_rgb = ImageChops.add(base_rgb, glow_clipped)
+    out = base_rgb.convert("RGBA")
+    out.alpha_composite(diode_layer)
+
+    # 3. Subtle diagonal reflection across smoked protective acrylic lens (very gentle!)
+    sheen = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sheen)
+    sd.polygon(
+        [
+            (win_x0 + w * 0.08, win_y0),
+            (win_x0 + w * 0.24, win_y0),
+            (win_x0 + w * 0.12, win_y1),
+            (win_x0 - w * 0.02, win_y1),
+        ],
+        fill=(185, 205, 230, 12),
+    )
+    sd.polygon(
+        [
+            (win_x0 + w * 0.58, win_y0),
+            (win_x0 + w * 0.67, win_y0),
+            (win_x0 + w * 0.55, win_y1),
+            (win_x0 + w * 0.46, win_y1),
+        ],
+        fill=(185, 205, 230, 8),
+    )
+    sheen = sheen.filter(ImageFilter.GaussianBlur(radius=22))
+    sheen_masked = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sheen_masked.paste(sheen, (0, 0), win_mask)
+    out.alpha_composite(sheen_masked)
+
+    # Subtle outer frame edge contact shadow
+    fd = ImageDraw.Draw(out)
+    fd.rectangle((0, 0, w - 1, h - 1), outline=(4, 5, 8, 240), width=3)
+    return out
+
+
+# --------------------------------------------------------------------------- wayfinding signs (4:1, 2048x512)
+
+def build_sign_embarcadero_bart() -> Image.Image:
+    """Authentic San Francisco BART hanging station name sign (dark charcoal-navy backlit
+    polycarbonate face, iconic cyan-blue bottom accent bar, crisp Helvetica Neue Bold 'Embarcadero')."""
+    sw, sh = LANDSCAPE_SIZE[0] * 2, LANDSCAPE_SIZE[1] * 2
+    img = Image.new("RGBA", (sw, sh), (15, 20, 28, 255))
+    d = ImageDraw.Draw(img)
+
+    # Subtle internal top-to-bottom polycarbonate lighting tone
+    top_band = make_vertical_scrim((sw, sh), 0.0, 0.85, (28, 36, 49), 18, 42, power=1.0)
+    img.alpha_composite(top_band)
+    d = ImageDraw.Draw(img)
+
+    # Iconic BART architectural cyan-blue bottom backlit bar (~14% of height)
+    bar_y0 = int(round(sh * 0.855))
+    d.rectangle((0, bar_y0 - 8, sw, bar_y0), fill=(7, 10, 15, 255))
+    d.rectangle((0, bar_y0, sw, sh), fill=(0, 152, 218, 255))
+    # Gentle luminous cyan highlight along top half of the cyan bar
+    cyan_grad = make_vertical_scrim((sw, sh), 0.855, 1.0, (48, 198, 245), 90, 0, power=1.2)
+    img.alpha_composite(cyan_grad)
+    d = ImageDraw.Draw(img)
+
+    # Left original architectural twin-rail civic transit emblem (brand-free!)
+    em_x = int(round(sw * 0.056))
+    em_y = int(round(sh * 0.43))
+    d.rounded_rectangle((em_x, em_y - 62, em_x + 114, em_y - 20), radius=12, fill=(0, 162, 228, 255))
+    d.rounded_rectangle((em_x + 28, em_y + 20, em_x + 142, em_y + 62), radius=12, fill=(238, 243, 248, 255))
+    # Subtle vertical architectural separator rule
+    div_x = int(round(sw * 0.114))
+    d.rectangle((div_x, int(sh * 0.18), div_x + 5, int(sh * 0.70)), fill=(62, 78, 100, 255))
+
+    # Dominant razor-sharp backlit white Helvetica Neue Bold station name: "Embarcadero"
+    title_font = get_font("sans_bold", int(round(sh * 0.315)))
+    title_layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    td = ImageDraw.Draw(title_layer)
+    draw_tracked_text(
+        td,
+        (int(round(sw * 0.145)), int(round(sh * 0.425))),
+        "Embarcadero",
+        title_font,
+        (244, 247, 251, 255),
+        tracking=3.0,
+        align="left",
+        valign="middle",
+    )
+    # Subtle backlit opal acrylic diffusion halo behind white letters
+    halo = title_layer.filter(ImageFilter.GaussianBlur(radius=7.0))
+    halo_a = halo.split()[3].point(lambda v: int(v * 0.28))
+    halo.putalpha(halo_a)
+    img.alpha_composite(halo)
+    img.alpha_composite(title_layer)
+
+    # Right-aligned crisp transit sub-designation with generous architectural separation
+    d = ImageDraw.Draw(img)
+    sub_font = get_font("sans_med", int(round(sh * 0.080)))
+    sub2_font = get_font("sans_reg", int(round(sh * 0.062)))
+    draw_tracked_text(
+        d,
+        (int(round(sw * 0.952)), int(round(sh * 0.355))),
+        "BAY AREA RAIL",
+        sub_font,
+        (178, 212, 236, 255),
+        tracking=5.5,
+        align="right",
+        valign="middle",
+    )
+    draw_tracked_text(
+        d,
+        (int(round(sw * 0.952)), int(round(sh * 0.535))),
+        "PLATFORM LEVEL",
+        sub2_font,
+        (132, 152, 174, 255),
+        tracking=5.0,
+        align="right",
+        valign="middle",
+    )
+
+    out = img.resize(LANDSCAPE_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(out, seed=101, edge_falloff=0.17, tube_bands=1, tube_contrast=0.04, grain_amp=3, gasket_px=12, gasket_alpha=175)
+
+
+def build_sign_embarcadero_muni() -> Image.Image:
+    """Authentic SFMTA Muni Metro hanging platform sign ('Embarcadero', Inbound/Outbound,
+    authentic color line bullets J K L M N T)."""
+    sw, sh = LANDSCAPE_SIZE[0] * 2, LANDSCAPE_SIZE[1] * 2
+    img = Image.new("RGBA", (sw, sh), (17, 20, 27, 255))
+    d = ImageDraw.Draw(img)
+
+    # Thin architectural SF transit crimson top accent strip (brand-free)
+    d.rectangle((0, 0, sw, int(round(sh * 0.085))), fill=(194, 30, 44, 255))
+    d.rectangle((0, int(round(sh * 0.085)), sw, int(round(sh * 0.095))), fill=(8, 10, 14, 255))
+
+    # Left station name + subtitle
+    title_font = get_font("sans_bold", int(round(sh * 0.268)))
+    sub_font = get_font("sans_med", int(round(sh * 0.096)))
+
+    t_layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    td = ImageDraw.Draw(t_layer)
+    draw_tracked_text(
+        td,
+        (int(round(sw * 0.045)), int(round(sh * 0.405))),
+        "Embarcadero",
+        title_font,
+        (244, 247, 250, 255),
+        tracking=2.0,
+        align="left",
+        valign="middle",
+    )
+    draw_tracked_text(
+        td,
+        (int(round(sw * 0.048)), int(round(sh * 0.725))),
+        "Muni Metro   •   Inbound / Outbound",
+        sub_font,
+        (194, 205, 218, 255),
+        tracking=1.5,
+        align="left",
+        valign="middle",
+    )
+    halo = t_layer.filter(ImageFilter.GaussianBlur(radius=6.0))
+    halo.putalpha(halo.split()[3].point(lambda v: int(v * 0.24)))
+    img.alpha_composite(halo)
+    img.alpha_composite(t_layer)
+
+    d = ImageDraw.Draw(img)
+    # Clean vertical divider before line bullets with generous spacing
+    div_x = int(round(sw * 0.512))
+    d.rectangle((div_x, int(sh * 0.20), div_x + 4, int(sh * 0.84)), fill=(62, 70, 84, 255))
+
+    # Authentic SFMTA Muni Metro line bullets: J K L M N T (well-spaced circles!)
+    lines = [
+        ("J", (232, 138, 0)),    # Church Orange
+        ("K", (82, 158, 198)),   # Ingleside Sky Blue
+        ("L", (146, 62, 142)),   # Taraval Purple
+        ("M", (0, 136, 82)),     # Ocean View Green
+        ("N", (0, 84, 158)),     # Judah Ocean Blue
+        ("T", (206, 30, 40)),    # Third St Crimson
+    ]
+    r = int(round(sh * 0.118))
+    x_start = int(round(sw * 0.568))
+    x_end = int(round(sw * 0.942))
+    step = (x_end - x_start) / (len(lines) - 1)
+    cy = int(round(sh * 0.455))
+    for i, (code, col) in enumerate(lines):
+        draw_muni_bullet(d, x_start + i * step, cy, r, code, col, ring_w=8)
+
+    # Small clean caption under the bullets
+    cap_font = get_font("sans_med", int(round(sh * 0.075)))
+    draw_tracked_text(
+        d,
+        ((x_start + x_end) * 0.5, int(round(sh * 0.77))),
+        "SUBWAY LIGHT RAIL LINES",
+        cap_font,
+        (146, 158, 174, 255),
+        tracking=6.0,
+        align="center",
+        valign="middle",
+    )
+
+    out = img.resize(LANDSCAPE_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(out, seed=102, edge_falloff=0.17, tube_bands=1, tube_contrast=0.04, grain_amp=3, gasket_px=12, gasket_alpha=175)
+
+
+def build_sign_dir_ew() -> Image.Image:
+    """Authentic overhead directional wayfinding sign (Eastbound / Westbound +
+    Platform 1 / Platform 2 + Elevators / Stairs / Market St Exit)."""
+    sw, sh = LANDSCAPE_SIZE[0] * 2, LANDSCAPE_SIZE[1] * 2
+    img = Image.new("RGBA", (sw, sh), (15, 20, 29, 255))
+    d = ImageDraw.Draw(img)
+
+    # Bottom architectural utility strip
+    foot_y0 = int(round(sh * 0.72))
+    d.rectangle((0, foot_y0, sw, sh), fill=(11, 34, 56, 255))
+    d.rectangle((0, foot_y0, sw, foot_y0 + 10), fill=(0, 156, 222, 255))
+
+    # Central vertical divider on top zone
+    cx = sw // 2
+    d.rectangle((cx - 3, int(sh * 0.12), cx + 3, int(sh * 0.62)), fill=(58, 74, 96, 255))
+
+    # Left: <- Eastbound  (Platform 1 • East Bay / Oakland)
+    arr_sz = int(round(sh * 0.27))
+    draw_transit_arrow(d, int(round(sw * 0.068)), int(round(sh * 0.36)), arr_sz, "left", (244, 247, 250, 255))
+
+    main_font = get_font("sans_bold", int(round(sh * 0.215)))
+    sub_font = get_font("sans_med", int(round(sh * 0.078)))
+
+    draw_tracked_text(
+        d,
+        (int(round(sw * 0.122)), int(round(sh * 0.285))),
+        "Eastbound",
+        main_font,
+        (244, 247, 251, 255),
+        tracking=2.0,
+        align="left",
+        valign="middle",
+    )
+    bb_l = draw_tracked_text(
+        d,
+        (int(round(sw * 0.124)), int(round(sh * 0.525))),
+        "Platform 1   •   Oakland / East Bay",
+        sub_font,
+        (164, 200, 226, 255),
+        tracking=1.2,
+        align="left",
+        valign="middle",
+    )
+
+    # Right: Westbound ->  (SFO / Millbrae • Platform 2)
+    draw_transit_arrow(d, int(round(sw * 0.932)), int(round(sh * 0.36)), arr_sz, "right", (244, 247, 250, 255))
+    draw_tracked_text(
+        d,
+        (int(round(sw * 0.878)), int(round(sh * 0.285))),
+        "Westbound",
+        main_font,
+        (244, 247, 251, 255),
+        tracking=2.0,
+        align="right",
+        valign="middle",
+    )
+    bb_r = draw_tracked_text(
+        d,
+        (int(round(sw * 0.876)), int(round(sh * 0.525))),
+        "SFO / Millbrae   •   Platform 2",
+        sub_font,
+        (164, 200, 226, 255),
+        tracking=1.2,
+        align="right",
+        valign="middle",
+    )
+    if bb_l[2] >= cx - 50 or bb_r[0] <= cx + 50:
+        raise RuntimeError(f"sign_dir_ew sublines crowd center divider: {bb_l} vs {bb_r} (cx={cx})")
+
+    # Bottom strip: crisp ISO pictograms + Elevators / Stairs / Market St Exit
+    fy = int(round((foot_y0 + 10 + sh) * 0.50))
+    ico_s = int(round(sh * 0.155))
+    foot_font = get_font("sans_med", int(round(sh * 0.105)))
+
+    items = [
+        ("elevator", "Elevators", 0.22),
+        ("stairs", "Stairs & Escalators", 0.50),
+        ("exit", "Market St Exit", 0.79),
+    ]
+    for kind, label, fx_frac in items:
+        tw, _, _, _ = measure_tracked(foot_font, label, tracking=2.0)
+        total_w = ico_s + 26 + tw
+        x0 = sw * fx_frac - total_w * 0.5
+        icx = x0 + ico_s * 0.5
+        if kind == "elevator":
+            draw_elevator_icon(d, icx, fy, ico_s, (236, 244, 250, 255))
+        elif kind == "stairs":
+            draw_stairs_icon(d, icx, fy, ico_s, (236, 244, 250, 255))
+        else:
+            draw_exit_door_icon(d, icx, fy, ico_s, (124, 232, 186, 255))
+        draw_tracked_text(
+            d,
+            (x0 + ico_s + 26, fy),
+            label,
+            foot_font,
+            (236, 244, 250, 255),
+            tracking=2.0,
+            align="left",
+            valign="middle",
+        )
+
+    out = img.resize(LANDSCAPE_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(out, seed=103, edge_falloff=0.16, tube_bands=1, tube_contrast=0.038, grain_amp=3, gasket_px=12, gasket_alpha=175)
+
+
+def build_sign_exit_market() -> Image.Image:
+    """Authentic concourse street-exit wayfinding sign ('EXIT -> Market St & Drumm St /
+    Ferry Building • California St Cable Car')."""
+    sw, sh = LANDSCAPE_SIZE[0] * 2, LANDSCAPE_SIZE[1] * 2
+    img = Image.new("RGBA", (sw, sh), (14, 21, 26, 255))
+    d = ImageDraw.Draw(img)
+
+    # Left bold emerald-green backlit EXIT architectural zone
+    exit_w = int(round(sw * 0.245))
+    d.rectangle((0, 0, exit_w, sh), fill=(0, 122, 82, 255))
+    d.rectangle((exit_w, 0, exit_w + 10, sh), fill=(8, 12, 15, 255))
+    # Matching thin emerald accent bar along bottom right
+    d.rectangle((exit_w + 10, int(round(sh * 0.885)), sw, sh), fill=(0, 122, 82, 255))
+
+    # Crisp geometric up-right exit arrow + bold EXIT inside green zone
+    draw_transit_arrow(d, int(round(exit_w * 0.27)), int(round(sh * 0.50)), int(round(sh * 0.34)), "up", (245, 250, 247, 255))
+    exit_font = get_font("sans_bold", int(round(sh * 0.255)))
+    draw_tracked_text(
+        d,
+        (int(round(exit_w * 0.44)), int(round(sh * 0.50))),
+        "Exit",
+        exit_font,
+        (246, 250, 248, 255),
+        tracking=3.0,
+        align="left",
+        valign="middle",
+    )
+
+    # Primary street intersection & landmark wayfinding (clean margins, single left exit arrow)
+    t_layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    td = ImageDraw.Draw(t_layer)
+    main_font = get_font("sans_bold", int(round(sh * 0.232)))
+    sub_font = get_font("sans_med", int(round(sh * 0.098)))
+    tx = exit_w + int(round(sw * 0.044))
+
+    bb_m = draw_tracked_text(
+        td,
+        (tx, int(round(sh * 0.345))),
+        "Market St & Drumm St",
+        main_font,
+        (244, 248, 250, 255),
+        tracking=1.8,
+        align="left",
+        valign="middle",
+    )
+    bb_s = draw_tracked_text(
+        td,
+        (tx + 4, int(round(sh * 0.655))),
+        "Ferry Building   •   Embarcadero Plaza   •   Cable Car",
+        sub_font,
+        (178, 214, 198, 255),
+        tracking=1.2,
+        align="left",
+        valign="middle",
+    )
+    if bb_m[2] > sw - 120 or bb_s[2] > sw - 120:
+        raise RuntimeError(f"sign_exit_market text clips right edge: {bb_m}, {bb_s} (sw={sw})")
+    halo = t_layer.filter(ImageFilter.GaussianBlur(radius=6.0))
+    halo.putalpha(halo.split()[3].point(lambda v: int(v * 0.22)))
+    img.alpha_composite(halo)
+    img.alpha_composite(t_layer)
+
+    out = img.resize(LANDSCAPE_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(out, seed=104, edge_falloff=0.16, tube_bands=1, tube_contrast=0.038, grain_amp=3, gasket_px=12, gasket_alpha=175)
+
+
+def build_sign_led_bart() -> Image.Image:
+    """Photorealistic smoked-acrylic BART overhead LED train arrival sign."""
+    palettes = [
+        # 0: Signature BART ruby-red/orange LED diodes (destination + ETA)
+        ((220, 26, 10), (255, 56, 22), (255, 206, 150)),
+        # 1: Crisp warm amber-orange LED diodes (train length & secondary row contrast)
+        ((230, 82, 12), (255, 134, 28), (255, 226, 165)),
+    ]
+    rows_spec = [
+        ("MILLBRAE", "3 min", "6 CAR", 0, 0, 1),
+        ("ANTIOCH", "7 min", "8 CAR", 0, 0, 1),
+    ]
+    return render_led_board("NEXT TRAINS   •   REGIONAL RAIL", rows_spec, palettes, seed=201)
+
+
+def build_sign_led_muni() -> Image.Image:
+    """Photorealistic smoked-acrylic SFMTA Muni Metro overhead LED arrival board."""
+    palettes = [
+        # 0: Signature Muni amber-gold LED diodes
+        ((232, 112, 8), (255, 172, 22), (255, 242, 186)),
+        # 1: Bright warm orange-amber accent for ETA contrast
+        ((235, 86, 10), (255, 140, 26), (255, 232, 172)),
+    ]
+    rows_spec = [
+        ("N JUDAH", "2 min", "", 0, 1, 1),
+        ("M OCEAN VIEW", "5 min", "", 0, 1, 1),
+    ]
+    return render_led_board("MUNI METRO   •   NEXT TRAINS", rows_spec, palettes, seed=202, cols=114)
+
+
+# --------------------------------------------------------------------------- emergency call box plaque (2:3, 1024x1536)
+
+def build_sign_emergency() -> Image.Image:
+    """Authentic brushed-metal & polycarbonate SF transit Emergency Call Box faceplate."""
+    sw, sh = PORTRAIT_SIZE[0] * 2, PORTRAIT_SIZE[1] * 2
+    img = Image.new("RGBA", (sw, sh), (44, 49, 57, 255))
+    d = ImageDraw.Draw(img)
+
+    # Subtle brushed anodized stainless steel horizontal streaks
+    rng = random.Random(301)
+    for y in range(0, sh, 3):
+        v = 45 + rng.randint(-6, 7)
+        d.line((0, y, sw, y), fill=(v, v + 3, v + 7, 255), width=3)
+
+    # Outer industrial bevel perimeter border
+    pad = 48
+    d.rounded_rectangle((pad, pad, sw - pad, sh - pad), radius=34, fill=(32, 36, 43, 255), outline=(142, 150, 162, 255), width=10)
+    d.rounded_rectangle((pad + 16, pad + 16, sw - pad - 16, sh - pad - 16), radius=24, outline=(18, 21, 26, 255), width=6)
+
+    # 4 corner brushed-steel tamper-resistant security screws
+    for sx in (pad + 72, sw - pad - 72):
+        for sy in (pad + 72, sh - pad - 72):
+            sr = 28
+            d.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(116, 124, 134, 255), outline=(22, 25, 30, 255), width=5)
+            d.ellipse((sx - sr + 8, sy - sr + 8, sx + sr - 8, sy + sr - 8), outline=(168, 174, 184, 255), width=3)
+            d.line((sx - 14, sy - 6, sx + 14, sy + 6), fill=(36, 40, 46, 255), width=6)
+
+    # Top high-visibility safety-yellow & signal-red EMERGENCY banner
+    bx0, bx1 = pad + 64, sw - pad - 64
+    by0, by1 = pad + 136, pad + 472
+    d.rounded_rectangle((bx0, by0, bx1, by1), radius=22, fill=(232, 182, 24, 255), outline=(20, 22, 26, 255), width=8)
+    # Crisp crimson inner header strip
+    d.rounded_rectangle((bx0 + 22, by0 + 22, bx1 - 22, by1 - 22), radius=14, fill=(192, 26, 32, 255))
+    em_font = get_font("din_cond", 256)
+    draw_tracked_text(
+        d,
+        (sw * 0.5, (by0 + by1) * 0.505),
+        "EMERGENCY",
+        em_font,
+        (246, 248, 250, 255),
+        tracking=14.0,
+        align="center",
+        valign="middle",
+    )
+
+    # Central circular crimson emergency intercom medallion
+    mcx, mcy, mr = sw * 0.5, sh * 0.378, 290
+    d.ellipse((mcx - mr - 16, mcy - mr - 16, mcx + mr + 16, mcy + mr + 16), fill=(22, 25, 31, 255))
+    d.ellipse((mcx - mr, mcy - mr, mcx + mr, mcy + mr), fill=(194, 28, 34, 255), outline=(238, 242, 246, 255), width=16)
+    draw_handset_icon(d, mcx - 22, mcy, mr * 0.70, (246, 248, 250, 255))
+
+    # Bold high-contrast instructional copy
+    h1_font = get_font("sans_bold", 142)
+    h2_font = get_font("sans_bold", 94)
+    sub_font = get_font("sans_med", 64)
+    draw_tracked_text(d, (sw * 0.5, sh * 0.558), "PUSH FOR HELP", h1_font, (244, 247, 250, 255), tracking=6.0, align="center", valign="middle")
+    # Safety yellow horizontal rule
+    d.rectangle((bx0 + 40, int(sh * 0.618), bx1 - 40, int(sh * 0.626)), fill=(232, 182, 24, 255))
+    draw_tracked_text(d, (sw * 0.5, sh * 0.672), "STATION AGENT INTERCOM", h2_font, (238, 200, 72, 255), tracking=4.0, align="center", valign="middle")
+    draw_tracked_text(d, (sw * 0.5, sh * 0.722), "24-HOUR DIRECT ASSISTANCE", sub_font, (200, 208, 218, 255), tracking=5.0, align="center", valign="middle")
+
+    # Recessed industrial acoustic speaker louver grille
+    gx0, gx1 = bx0 + 110, bx1 - 110
+    gy0, gy1 = int(sh * 0.770), int(sh * 0.875)
+    d.rounded_rectangle((gx0, gy0, gx1, gy1), radius=18, fill=(20, 23, 28, 255), outline=(92, 98, 108, 255), width=6)
+    for sy in range(gy0 + 36, gy1 - 24, 34):
+        d.rounded_rectangle((gx0 + 52, sy, gx1 - 52, sy + 14), radius=7, fill=(7, 9, 12, 255))
+        d.line((gx0 + 58, sy + 16, gx1 - 58, sy + 16), fill=(62, 68, 76, 255), width=2)
+
+    # Bottom footer plate ID & subtle raised Braille dots
+    braille_y = int(sh * 0.905)
+    for bi in range(14):
+        bx = sw * 0.5 - 390 + bi * 60
+        for dr_y in (-10, 10):
+            if (bi + (1 if dr_y > 0 else 0)) % 3 != 0:
+                d.ellipse((bx - 6, braille_y + dr_y - 6, bx + 6, braille_y + dr_y + 6), fill=(176, 184, 194, 255))
+    foot_font = get_font("din_bold", 48)
+    draw_tracked_text(d, (sw * 0.5, sh * 0.946), "EMBARCADERO STATION  •  UNIT E-04", foot_font, (148, 156, 168, 255), tracking=6.0, align="center", valign="middle")
+
+    out = img.resize(PORTRAIT_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(out, seed=302, edge_falloff=0.07, tube_bands=0, tube_contrast=0.0, grain_amp=4, gasket_px=10, gasket_alpha=120)
+
+
+# --------------------------------------------------------------------------- photographic backlit ad posters (poster0..poster5)
+
+def load_photo_plate(idx: int, target_size: Tuple[int, int] = PORTRAIT_SIZE) -> Image.Image:
+    """Load a generated photographic plate and crop/scale cleanly to exact 2:3 target_size."""
+    p_jpg = PLATES_DIR / f"plate{idx}.jpg"
+    p_png = PLATES_DIR / f"plate{idx}.png"
+    src_path = p_jpg if p_jpg.exists() else p_png
+    if not src_path.exists():
+        raise FileNotFoundError(f"Missing photographic plate for poster{idx}: {p_jpg}")
+    im = Image.open(src_path).convert("RGB")
+    fitted = ImageOps.fit(im, target_size, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+    # Subtle photographic print clarity sharpen after clean 1.2x upscale
+    fitted = fitted.filter(ImageFilter.UnsharpMask(radius=1.1, percent=62, threshold=2))
+    return fitted.convert("RGBA")
+
+
+def build_poster0() -> Image.Image:
+    """poster0: Golden Gate Bridge & Marin Headlands Coastal Trails (plate0)."""
+    base = load_photo_plate(0)
+    w, h = base.size
+
+    # Gentle warm ivory sky lift at top & rich dark-slate footer scrim below the wildflowers
+    base.alpha_composite(make_vertical_scrim((w, h), 0.0, 0.24, (242, 238, 228), 75, 0, power=1.5))
+    base.alpha_composite(make_vertical_scrim((w, h), 0.77, 1.0, (9, 16, 26), 0, 244, power=1.22))
+
+    # Crisp 2x typography overlay
+    ov = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    sw, sh = ov.size
+
+    # Top centered National-Park / SF Conservancy editorial headline in deep rich coastal navy
+    kicker_f = get_font("editorial_demi", 44)
+    title_f = get_font("humanist_bold", 136)
+    sub_f = get_font("editorial_med", 46)
+
+    draw_tracked_text(d, (sw * 0.5, sh * 0.048), "SAN FRANCISCO  •  MARIN HEADLANDS", kicker_f, (42, 62, 84, 245), tracking=12.0, align="center", valign="middle")
+    draw_tracked_text(d, (sw * 0.5, sh * 0.112), "COASTAL HEADLANDS", title_f, (16, 28, 44, 255), tracking=10.0, align="center", valign="middle")
+    # Crisp thin bridge-vermilion accent rule
+    d.rectangle((int(sw * 0.36), int(sh * 0.156), int(sw * 0.64), int(sh * 0.160)), fill=(196, 62, 34, 245))
+    draw_tracked_text(d, (sw * 0.5, sh * 0.184), "GOLDEN GATE TRAILS & OVERLOOKS", sub_f, (28, 46, 66, 248), tracking=9.0, align="center", valign="middle")
+
+    # Bottom clean translucent transit-poster editorial footer
+    d.rectangle((int(sw * 0.065), int(sh * 0.872), int(sw * 0.935), int(sh * 0.876)), fill=(236, 162, 46, 230))
+    foot1 = get_font("editorial_bold", 54)
+    foot2 = get_font("editorial_reg", 40)
+    draw_tracked_text(d, (sw * 0.065, sh * 0.910), "EXPLORE 80 MILES OF BAY & OCEAN TRAILS", foot1, (246, 244, 238, 255), tracking=3.5, align="left", valign="middle")
+    draw_tracked_text(d, (sw * 0.065, sh * 0.948), "Weekend Coastal Shuttle from Embarcadero Plaza   •   Open Sunrise to Sunset", foot2, (206, 216, 228, 245), tracking=1.2, align="left", valign="middle")
+
+    base.alpha_composite(ov.resize((w, h), Image.Resampling.LANCZOS))
+    return apply_poster_print_finish(base, seed=400, sat_scale=0.87, edge_falloff=0.17, tube_bands=3, tube_contrast=0.028)
+
+
+def build_poster1() -> Image.Image:
+    """poster1: San Francisco Victorian Conservatory of Flowers (plate1)."""
+    base = load_photo_plate(1)
+    w, h = base.size
+
+    # Gentle deep cobalt vignette at top sky + lush dark botanical-green scrim at bottom
+    base.alpha_composite(make_vertical_scrim((w, h), 0.0, 0.25, (8, 36, 82), 145, 0, power=1.45))
+    base.alpha_composite(make_vertical_scrim((w, h), 0.77, 1.0, (8, 24, 15), 0, 244, power=1.22))
+
+    ov = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+    sw, sh = ov.size
+    d = ImageDraw.Draw(ov)
+
+    kicker_f = get_font("editorial_demi", 40)
+    title1_f = get_font("serif_bold", 148)
+    title2_f = get_font("serif_italic", 96)
+
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.044), "GOLDEN GATE PARK  •  SAN FRANCISCO",
+        kicker_f, (238, 212, 140, 255), tracking=11.0, align="center", valign="middle",
+        shadow_color=(4, 16, 40, 120), shadow_offset=(0, 4), shadow_blur=10,
+    )
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.112), "CONSERVATORY",
+        title1_f, (250, 248, 242, 255), tracking=12.0, align="center", valign="middle",
+        shadow_color=(4, 18, 46, 150), shadow_offset=(0, 6), shadow_blur=14,
+    )
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.175), "of  Flowers",
+        title2_f, (246, 236, 206, 255), tracking=6.0, align="center", valign="middle",
+        shadow_color=(4, 18, 46, 145), shadow_offset=(0, 5), shadow_blur=12,
+    )
+
+    # Bottom crisp botanical exhibition footer
+    d = ImageDraw.Draw(ov)
+    d.rectangle((int(sw * 0.065), int(sh * 0.870), int(sw * 0.935), int(sh * 0.874)), fill=(238, 198, 92, 230))
+    f1 = get_font("editorial_bold", 54)
+    f2 = get_font("editorial_reg", 42)
+    draw_tracked_text(d, (sw * 0.5, sh * 0.908), "SPRING BLOOMS & TROPICAL PAVILION", f1, (248, 246, 238, 255), tracking=5.0, align="center", valign="middle")
+    draw_tracked_text(d, (sw * 0.5, sh * 0.948), "Open Tue–Sun 10 AM – 4:30 PM   •   Direct via Muni N Judah", f2, (206, 224, 210, 245), tracking=1.5, align="center", valign="middle")
+
+    base.alpha_composite(ov.resize((w, h), Image.Resampling.LANCZOS))
+    return apply_poster_print_finish(base, seed=401, sat_scale=0.86, edge_falloff=0.17, tube_bands=3, tube_contrast=0.028)
+
+
+def build_poster2() -> Image.Image:
+    """poster2: San Francisco Bay Waterfront & Commuter Ferry (plate2)."""
+    base = load_photo_plate(2)
+    w, h = base.size
+
+    # Top-left clean sky remains airy (Ferry Building spire rises at x=66%); deep maritime teal scrim at bottom water
+    base.alpha_composite(make_vertical_scrim((w, h), 0.74, 1.0, (7, 24, 38), 0, 236, power=1.3))
+
+    ov = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+    sw, sh = ov.size
+    d = ImageDraw.Draw(ov)
+
+    # Left-aligned bold modern maritime typography cleanly in the open sky left of the clock tower!
+    kicker_f = get_font("sans_bold", 42)
+    h1_f = get_font("editorial_heavy", 156)
+    h2_f = get_font("editorial_demi", 112)
+    sub_f = get_font("editorial_med", 42)
+
+    lx = int(round(sw * 0.062))
+    d.rectangle((lx, int(sh * 0.044), lx + 124, int(sh * 0.052)), fill=(224, 114, 42, 255))
+    draw_tracked_text(d, (lx, sh * 0.072), "EMBARCADERO WATERFRONT", kicker_f, (24, 54, 82, 245), tracking=7.5, align="left", valign="middle")
+    draw_tracked_text(d, (lx - 4, sh * 0.132), "BAY FERRY", h1_f, (12, 32, 54, 255), tracking=4.0, align="left", valign="middle")
+    draw_tracked_text(d, (lx, sh * 0.198), "CROSSINGS", h2_f, (28, 72, 104, 245), tracking=9.0, align="left", valign="middle")
+
+    # Bottom crisp route pills & terminal info over deep teal bay water
+    pill_y = int(round(sh * 0.858))
+    routes = ["OAKLAND", "ALAMEDA", "SAUSALITO", "VALLEJO"]
+    pf = get_font("sans_bold", 38)
+    px = lx
+    for rname in routes:
+        tw, _, _, _ = measure_tracked(pf, rname, tracking=4.0)
+        pw = int(tw + 52)
+        d.rounded_rectangle((px, pill_y - 34, px + pw, pill_y + 34), radius=34, fill=(14, 128, 158, 230), outline=(146, 222, 240, 210), width=3)
+        draw_tracked_text(d, (px + pw * 0.5, pill_y), rname, pf, (246, 250, 252, 255), tracking=4.0, align="center", valign="middle")
+        px += pw + 24
+
+    f1 = get_font("editorial_bold", 54)
+    f2 = get_font("editorial_reg", 42)
+    draw_tracked_text(d, (lx, sh * 0.916), "SCENIC COMMUTER & WEEKEND SERVICE", f1, (246, 248, 250, 255), tracking=3.5, align="left", valign="middle")
+    draw_tracked_text(d, (lx, sh * 0.954), "Walk 2 Minutes East from Embarcadero Station  •  Ferry Terminal Gate B", f2, (186, 218, 232, 245), tracking=1.0, align="left", valign="middle")
+
+    base.alpha_composite(ov.resize((w, h), Image.Resampling.LANCZOS))
+    return apply_poster_print_finish(base, seed=402, sat_scale=0.87, edge_falloff=0.17, tube_bands=3, tube_contrast=0.028)
+
+
+def build_poster3() -> Image.Image:
+    """poster3: San Francisco Civic Symphony Concert Series (plate3)."""
+    base = load_photo_plate(3)
+    w, h = base.size
+
+    # Moody espresso-gold luxury top & bottom scrims preserving gleaming cello & French horns
+    base.alpha_composite(make_vertical_scrim((w, h), 0.0, 0.30, (12, 8, 5), 185, 0, power=1.55))
+    base.alpha_composite(make_vertical_scrim((w, h), 0.80, 1.0, (10, 7, 4), 0, 232, power=1.4))
+
+    ov = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+    sw, sh = ov.size
+    d = ImageDraw.Draw(ov)
+
+    kicker_f = get_font("editorial_med", 42)
+    title_f = get_font("serif_semi", 156)
+    sub_f = get_font("serif_italic", 66)
+
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.056), "SAN FRANCISCO",
+        kicker_f, (226, 188, 114, 255), tracking=18.0, align="center", valign="middle",
+        shadow_color=(0, 0, 0, 160), shadow_offset=(0, 4), shadow_blur=10,
+    )
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.128), "CIVIC SYMPHONY",
+        title_f, (248, 243, 232, 255), tracking=10.0, align="center", valign="middle",
+        shadow_color=(0, 0, 0, 180), shadow_offset=(0, 6), shadow_blur=14,
+    )
+    d = ImageDraw.Draw(ov)
+    d.rectangle((int(sw * 0.30), int(sh * 0.172), int(sw * 0.70), int(sh * 0.176)), fill=(214, 172, 92, 235))
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.210), "Autumn — Winter Concert Season",
+        sub_f, (234, 214, 172, 255), tracking=3.5, align="center", valign="middle",
+        shadow_color=(0, 0, 0, 150), shadow_offset=(0, 4), shadow_blur=10,
+    )
+
+    # Bottom crisp concert-hall footer
+    d = ImageDraw.Draw(ov)
+    d.rectangle((int(sw * 0.08), int(sh * 0.878), int(sw * 0.92), int(sh * 0.881)), fill=(198, 158, 86, 200))
+    f1 = get_font("editorial_demi", 50)
+    f2 = get_font("editorial_reg", 40)
+    draw_tracked_text(d, (sw * 0.5, sh * 0.916), "DAVIES CONCERT HALL   •   CIVIC CENTER", f1, (246, 240, 228, 255), tracking=6.5, align="center", valign="middle")
+    draw_tracked_text(d, (sw * 0.5, sh * 0.952), "Three Stops West on Market St Subway   •   Evening & Matinee Performances", f2, (206, 192, 168, 240), tracking=1.5, align="center", valign="middle")
+
+    base.alpha_composite(ov.resize((w, h), Image.Resampling.LANCZOS))
+    return apply_poster_print_finish(base, seed=403, sat_scale=0.88, black_lift=11, white_ceil=224, edge_falloff=0.16, tube_bands=3, tube_contrast=0.024)
+
+
+def build_poster4() -> Image.Image:
+    """poster4: Historic Wooden Tall Ships & Maritime Harbor (plate4).
+    Museum exhibition gallery-band layout leaving 80% unobstructed tall-ship photography!"""
+    base = load_photo_plate(4)
+    w, h = base.size
+
+    # Classic crisp museum poster: full unobstructed sky/masts/ship, rich navy exhibition footer band at bottom 20%
+    base.alpha_composite(make_vertical_scrim((w, h), 0.72, 0.84, (11, 22, 36), 0, 235, power=1.3))
+    d0 = ImageDraw.Draw(base)
+    d0.rectangle((0, int(round(h * 0.825)), w, h), fill=(11, 22, 36, 246))
+
+    ov = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+    sw, sh = ov.size
+    d = ImageDraw.Draw(ov)
+
+    # Top-left restrained museum tag in open clear sky (dynamically measured width!)
+    tag_f = get_font("editorial_bold", 34)
+    tag_txt = "OPEN DAILY  •  10 AM – 5 PM"
+    tw_tag, _, _, _ = measure_tracked(tag_f, tag_txt, tracking=3.2)
+    tx0 = 112
+    tx1 = int(round(tx0 + tw_tag + 76))
+    d.rounded_rectangle((tx0, 108, tx1, 184), radius=12, fill=(14, 30, 48, 212), outline=(222, 184, 112, 230), width=3)
+    draw_tracked_text(d, ((tx0 + tx1) * 0.5, 146), tag_txt, tag_f, (246, 244, 236, 255), tracking=3.2, align="center", valign="middle")
+
+    # Clean museum typography inside lower navy exhibition band
+    band_y = int(round(sh * 0.825))
+    d.rectangle((0, band_y, sw, band_y + 10), fill=(214, 168, 84, 255))
+
+    title_f = get_font("humanist_bold", 132)
+    sub_f = get_font("editorial_med", 48)
+    info_f = get_font("editorial_reg", 40)
+
+    lx = int(round(sw * 0.065))
+    draw_tracked_text(d, (lx, sh * 0.875), "MARITIME HARBOR", title_f, (248, 246, 240, 255), tracking=9.0, align="left", valign="middle")
+    draw_tracked_text(d, (lx + 4, sh * 0.922), "HISTORIC TALL SHIPS & BAY HERITAGE COLLECTION", sub_f, (226, 188, 114, 255), tracking=5.0, align="left", valign="middle")
+    draw_tracked_text(d, (lx + 4, sh * 0.958), "Aquatic Cove & Hyde Street Pier   •   Direct via Historic F Market Streetcar", info_f, (192, 208, 224, 242), tracking=1.2, align="left", valign="middle")
+
+    base.alpha_composite(ov.resize((w, h), Image.Resampling.LANCZOS))
+    return apply_poster_print_finish(base, seed=404, sat_scale=0.87, edge_falloff=0.17, tube_bands=3, tube_contrast=0.028)
+
+
+def build_poster5() -> Image.Image:
+    """poster5: California Coastal Redwoods & Botanical Sanctuary (plate5)."""
+    base = load_photo_plate(5)
+    w, h = base.size
+
+    # Smooth deep cedar-forest top & bottom scrims letting golden sunbeams pierce the center
+    base.alpha_composite(make_vertical_scrim((w, h), 0.0, 0.32, (8, 20, 12), 205, 0, power=1.38))
+    base.alpha_composite(make_vertical_scrim((w, h), 0.77, 1.0, (8, 18, 11), 0, 242, power=1.25))
+
+    ov = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
+    sw, sh = ov.size
+
+    kicker_f = get_font("editorial_med", 40)
+    title1_f = get_font("humanist_bold", 156)
+    title2_f = get_font("editorial_demi", 74)
+
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.052), "BAY AREA BOTANICAL & COASTAL WOODLANDS",
+        kicker_f, (214, 228, 198, 255), tracking=10.0, align="center", valign="middle",
+        shadow_color=(4, 14, 8, 160), shadow_offset=(0, 4), shadow_blur=10,
+    )
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.122), "REDWOOD",
+        title1_f, (248, 246, 238, 255), tracking=16.0, align="center", valign="middle",
+        shadow_color=(4, 14, 8, 175), shadow_offset=(0, 6), shadow_blur=14,
+    )
+    draw_text_with_soft_shadow(
+        ov, (sw * 0.5, sh * 0.184), "SANCTUARY",
+        title2_f, (244, 224, 158, 255), tracking=22.0, align="center", valign="middle",
+        shadow_color=(3, 12, 6, 215), shadow_offset=(0, 6), shadow_blur=16,
+    )
+
+    d = ImageDraw.Draw(ov)
+    d.rectangle((int(sw * 0.07), int(sh * 0.874), int(sw * 0.93), int(sh * 0.878)), fill=(166, 206, 134, 225))
+    f1 = get_font("editorial_bold", 54)
+    f2 = get_font("editorial_reg", 41)
+    draw_tracked_text(d, (sw * 0.5, sh * 0.912), "ANCIENT GROVES & NATIVE FERN TRAILS", f1, (246, 246, 238, 255), tracking=5.0, align="center", valign="middle")
+    draw_tracked_text(d, (sw * 0.5, sh * 0.950), "Guided Naturalist Walks Every Saturday   •   Transit Accessible", f2, (198, 218, 196, 245), tracking=1.2, align="center", valign="middle")
+
+    base.alpha_composite(ov.resize((w, h), Image.Resampling.LANCZOS))
+    return apply_poster_print_finish(base, seed=405, sat_scale=0.87, black_lift=11, white_ceil=224, edge_falloff=0.17, tube_bands=3, tube_contrast=0.026)
+
+
+# --------------------------------------------------------------------------- poster6: 1:1 SF Bay Area Rail & Muni Metro System Map
+
+def draw_smooth_route(
+    draw: ImageDraw.ImageDraw,
+    pts: Sequence[Tuple[float, float]],
+    color: Tuple[int, int, int],
+    width: int,
+) -> None:
+    """Draw a crisp rounded transit trunk line with clean circular corner joins."""
+    if len(pts) < 2:
+        return
+    r = width * 0.5
+    for i in range(len(pts) - 1):
+        draw.line((pts[i], pts[i + 1]), fill=color + (255,), width=width)
+    for px, py in pts:
+        draw.ellipse((px - r, py - r, px + r, py + r), fill=color + (255,))
+
+
+def build_poster6_system_map() -> Image.Image:
+    """poster6: Ultra-crisp 1:1 San Francisco Bay Area Regional Rail & Muni Metro
+    System Map poster with Embarcadero 'YOU ARE HERE' callout and authentic transit legend."""
+    sw, sh = PORTRAIT_SIZE[0] * 2, PORTRAIT_SIZE[1] * 2  # 2048 x 3072
+    img = Image.new("RGBA", (sw, sh), (242, 240, 234, 255))
+    d = ImageDraw.Draw(img)
+
+    # 1. Top sleek transit header banner
+    hdr_h = 260
+    d.rectangle((0, 0, sw, hdr_h), fill=(16, 28, 46, 255))
+    d.rectangle((0, hdr_h, sw, hdr_h + 14), fill=(0, 152, 218, 255))
+    hf1 = get_font("sans_bold", 84)
+    hf2 = get_font("sans_med", 42)
+    draw_tracked_text(d, (88, 96), "BAY AREA RAIL & SF METRO", hf1, (246, 248, 250, 255), tracking=3.5, align="left", valign="middle")
+    draw_tracked_text(d, (92, 184), "REGIONAL TRANSIT NETWORK   •   EMBARCADERO CORRIDOR", hf2, (158, 206, 234, 255), tracking=5.0, align="left", valign="middle")
+    # Right header pill badge
+    d.rounded_rectangle((sw - 410, 74, sw - 80, 186), radius=18, fill=(0, 152, 218, 255))
+    draw_tracked_text(d, (sw - 245, 130), "SYSTEM MAP", get_font("sans_bold", 42), (248, 250, 252, 255), tracking=4.0, align="center", valign="middle")
+
+    # 2. Stylized geographic Bay Area map canvas (y = 274 .. 2410)
+    map_y0, map_y1 = hdr_h + 14, 2415
+    # Water background (Pacific Ocean & San Francisco Bay)
+    d.rectangle((0, map_y0, sw, map_y1), fill=(202, 222, 236, 255))
+
+    # Subtle cartographic water gridlines
+    for gx in range(160, sw, 220):
+        d.line((gx, map_y0, gx, map_y1), fill=(190, 212, 228, 255), width=2)
+    for gy in range(map_y0 + 160, map_y1, 220):
+        d.line((0, gy, sw, gy), fill=(190, 212, 228, 255), width=2)
+
+    land = (242, 239, 231, 255)
+    shore = (168, 192, 208, 255)
+
+    # Marin Headlands (top-left)
+    marin = [(0, map_y0), (960, map_y0), (960, 560), (770, 760), (540, 815), (320, 790), (0, 680)]
+    d.polygon(marin, fill=land, outline=shore)
+
+    # San Francisco Peninsula & South Bay west shore (left / lower-left)
+    sf_pen = [
+        (0, 1020), (340, 960), (620, 915), (860, 965), (965, 1110),
+        (985, 1340), (955, 1620), (995, 1840), (1140, 2060),
+        (1240, map_y1), (0, map_y1),
+    ]
+    d.polygon(sf_pen, fill=land, outline=shore)
+
+    # East Bay landmass (right side: Richmond, Berkeley, Oakland, Alameda, Fremont/Berryessa, Contra Costa)
+    east_bay = [
+        (1240, map_y0), (sw, map_y0), (sw, map_y1), (1540, map_y1),
+        (1490, 2120), (1415, 1820), (1325, 1520), (1295, 1280),
+        (1250, 1060), (1215, 840), (1180, 620), (1215, 420),
+    ]
+    d.polygon(east_bay, fill=land, outline=shore)
+
+    # Treasure Island / Yerba Buena Island in center of SF Bay
+    ti = [(1065, 1030), (1135, 1030), (1145, 1125), (1080, 1140), (1055, 1085)]
+    d.polygon(ti, fill=land, outline=shore)
+
+    # Golden Gate Park green belt in west SF
+    d.rounded_rectangle((175, 1220, 545, 1272), radius=14, fill=(208, 228, 198, 255))
+
+    # Subtle italic cartographic water labels (clear of all route lines)
+    wf = get_font("serif_italic", 40)
+    draw_tracked_text(d, (1240, 1495), "SAN FRANCISCO", wf, (116, 152, 178, 255), tracking=5.5, align="center", valign="middle")
+    draw_tracked_text(d, (1240, 1544), "BAY", wf, (116, 152, 178, 255), tracking=12.0, align="center", valign="middle")
+    draw_tracked_text(d, (150, 880), "PACIFIC", get_font("serif_italic", 36), (116, 152, 178, 255), tracking=8.0, align="center", valign="middle")
+    draw_tracked_text(d, (150, 922), "OCEAN", get_font("serif_italic", 36), (116, 152, 178, 255), tracking=8.0, align="center", valign="middle")
+
+    # 3. Muni Metro Light Rail lines (SF west & south branches converging into Market St Subway)
+    # Colors match official SFMTA palette
+    c_j = (232, 138, 0)
+    c_k = (82, 158, 198)
+    c_l = (146, 62, 142)
+    c_m = (0, 136, 82)
+    c_n = (0, 84, 158)
+    c_t = (206, 30, 40)
+
+    # N Judah (Ocean Beach along GG Park into Market St -> Embarcadero -> Caltrain)
+    draw_smooth_route(d, [(175, 1295), (560, 1295), (675, 1295), (852, 1118), (940, 1118), (940, 1310)], c_n, 16)
+    # L Taraval (SF Zoo -> West Portal -> Market St -> Embarcadero)
+    draw_smooth_route(d, [(175, 1545), (495, 1545), (575, 1465), (710, 1330), (866, 1134), (924, 1134)], c_l, 16)
+    # M Ocean View (San Jose & Geneva -> Balboa Park -> West Portal -> Market St)
+    draw_smooth_route(d, [(355, 1795), (495, 1655), (510, 1545), (590, 1465), (726, 1330), (880, 1148)], c_m, 16)
+    # K Ingleside (Balboa Park -> West Portal -> Market St)
+    draw_smooth_route(d, [(678, 1855), (550, 1725), (550, 1595), (605, 1480), (740, 1345), (894, 1162)], c_k, 16)
+    # J Church (Balboa Park -> Church St -> Market St)
+    draw_smooth_route(d, [(690, 1855), (640, 1740), (640, 1410), (755, 1345)], c_j, 16)
+    # T Third St (Chinatown -> Union Sq -> Caltrain -> Sunnydale along eastern bayshore)
+    draw_smooth_route(d, [(810, 1045), (810, 1235), (1034, 1375), (1034, 1765)], c_t, 16)
+
+    # 4. Regional Rail (BART) 5 parallel trunk color ribbons!
+    c_yel = (242, 194, 24)   # Antioch - SFO / Millbrae
+    c_red = (218, 42, 46)    # Richmond - Millbrae
+    c_blu = (0, 142, 206)    # Dublin/Pleasanton - Daly City
+    c_grn = (48, 164, 72)    # Berryessa - Daly City
+    c_org = (234, 122, 24)   # Richmond - Berryessa (East Bay)
+
+    # Transbay Tube visual casing across SF Bay
+    d.line(((922, 1165), (1345, 1165)), fill=(166, 194, 214, 255), width=92)
+    draw_tracked_text(d, (1134, 1235), "TRANSBAY TUBE", get_font("sans_bold", 28), (74, 104, 128, 255), tracking=5.0, align="center", valign="middle")
+
+    # Yellow Line: Antioch -> Concord -> MacArthur -> 12th St -> West Oakland -> Embarcadero -> Market St -> Mission -> Daly City -> SFO -> Millbrae
+    draw_smooth_route(
+        d,
+        [
+            (1910, 480), (1650, 480), (1560, 620), (1560, 880), (1440, 1000), (1440, 1138),
+            (922, 1138), (720, 1340), (720, 1780), (620, 1880), (620, 2030), (880, 2240), (1055, 2325),
+        ],
+        c_yel,
+        20,
+    )
+    # Red Line: Richmond -> Berkeley -> MacArthur -> 12th St -> West Oakland -> Embarcadero -> Market St -> Daly City -> Millbrae
+    draw_smooth_route(
+        d,
+        [
+            (1345, 420), (1345, 760), (1418, 860), (1418, 1160),
+            (932, 1160), (742, 1350), (742, 1790), (642, 1890), (642, 2018), (900, 2225), (1065, 2305),
+        ],
+        c_red,
+        20,
+    )
+    # Blue Line: Dublin/Pleasanton -> Castro Valley -> Bay Fair -> Lake Merritt -> West Oakland -> Embarcadero -> Daly City
+    draw_smooth_route(
+        d,
+        [
+            (1910, 1690), (1650, 1690), (1540, 1580), (1440, 1360), (1440, 1182),
+            (942, 1182), (764, 1360), (764, 1800), (664, 1900), (664, 2005),
+        ],
+        c_blu,
+        20,
+    )
+    # Green Line: Berryessa -> Fremont -> Bay Fair -> Lake Merritt -> West Oakland -> Embarcadero -> Daly City
+    draw_smooth_route(
+        d,
+        [
+            (1775, 2310), (1675, 2050), (1518, 1600), (1418, 1370), (1418, 1204),
+            (952, 1204), (786, 1370), (786, 1810), (686, 1910), (686, 1995),
+        ],
+        c_grn,
+        20,
+    )
+    # Orange Line: Richmond -> Berkeley -> MacArthur -> Lake Merritt -> Fremont -> Berryessa
+    draw_smooth_route(
+        d,
+        [
+            (1367, 420), (1367, 750), (1462, 855), (1462, 1355), (1562, 1575), (1700, 2040), (1798, 2300),
+        ],
+        c_org,
+        20,
+    )
+
+    # 5. Crisp station dots & non-overlapping labels
+    st_font = get_font("sans_bold", 30)
+    st_small = get_font("sans_med", 27)
+
+    def station_dot(x: float, y: float, label: str, dx: float, dy: float, align: str = "left", major: bool = False, bold_bg: bool = False):
+        r = 16 if major else 11
+        d.ellipse((x - r - 4, y - r - 4, x + r + 4, y + r + 4), fill=(18, 24, 34, 255))
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(250, 250, 248, 255))
+        f = st_font if major else st_small
+        tx, ty = x + dx, y + dy
+        if bold_bg:
+            tw, th, _, _ = measure_tracked(f, label, tracking=1.0)
+            bx0 = tx - (tw if align == "right" else tw * 0.5 if align == "center" else 0) - 10
+            d.rounded_rectangle((bx0, ty - th * 0.65, bx0 + tw + 20, ty + th * 0.65), radius=8, fill=(246, 244, 238, 230))
+        draw_tracked_text(d, (tx, ty), label, f, (18, 26, 38, 255), tracking=0.8, align=align, valign="middle")
+
+    # Market Street & SF Peninsula Stations
+    station_dot(878, 1215, "Montgomery St", -30, -24, align="right", bold_bg=True)
+    station_dot(826, 1268, "Powell St", -28, -22, align="right", bold_bg=True)
+    station_dot(768, 1330, "Civic Center", -32, -24, align="right", major=True, bold_bg=True)
+    station_dot(753, 1485, "16th St Mission", 48, 0, align="left")
+    station_dot(753, 1590, "24th St Mission", 48, 0, align="left")
+    station_dot(753, 1705, "Glen Park", 48, 0, align="left")
+    station_dot(690, 1855, "Balboa Park", 52, 12, align="left", major=True)
+    station_dot(654, 2005, "Daly City", -34, 0, align="right", major=True)
+    station_dot(888, 2232, "SFO Airport", -32, 18, align="right", major=True)
+    station_dot(1060, 2315, "Millbrae", 30, 0, align="left", major=True)
+
+    # Muni West / South Terminals
+    station_dot(175, 1295, "Ocean Beach (N)", 0, -34, align="left")
+    station_dot(175, 1545, "SF Zoo (L)", 0, -34, align="left")
+    station_dot(355, 1795, "Ocean View (M)", -10, 34, align="center")
+    station_dot(1034, 1765, "Sunnydale (T)", 24, 0, align="left")
+
+    # East Bay Stations
+    station_dot(1355, 420, "Richmond", 32, 0, align="left", major=True)
+    station_dot(1355, 650, "Downtown Berkeley", 34, 0, align="left")
+    station_dot(1440, 865, "MacArthur", -32, 0, align="right", major=True)
+    station_dot(1440, 1020, "12th St Oakland", 42, 0, align="left", major=True)
+    station_dot(1335, 1171, "West Oakland", -16, -68, align="center", major=True, bold_bg=True)
+    station_dot(1440, 1360, "Lake Merritt", -38, 8, align="right")
+    station_dot(1540, 1580, "Bay Fair", -36, 12, align="right", major=True)
+    station_dot(1910, 480, "Antioch", -12, -38, align="right", major=True)
+    station_dot(1650, 480, "Concord", 0, -38, align="center")
+    station_dot(1910, 1690, "Dublin / Pleasanton", -10, -40, align="right", major=True)
+    station_dot(1685, 2045, "Fremont", 42, 0, align="left")
+    station_dot(1786, 2305, "Berryessa / N. San Jose", -36, 0, align="right", major=True)
+
+    # 6. Highlighted EMBARCADERO "YOU ARE HERE" hero marker + callout pill!
+    ex, ey = 936, 1168
+    d.ellipse((ex - 36, ey - 36, ex + 36, ey + 36), fill=(214, 34, 38, 255), outline=(255, 255, 255, 255), width=8)
+    d.ellipse((ex - 14, ey - 14, ex + 14, ey + 14), fill=(255, 255, 255, 255))
+    # Callout banner above Embarcadero pointing straight to the station pin
+    cbx0, cby0, cbx1, cby1 = 625, 895, 1055, 1042
+    d.polygon([(925, 1042), (962, 1042), (ex, ey - 40)], fill=(208, 32, 36, 255))
+    d.rounded_rectangle((cbx0, cby0, cbx1, cby1), radius=18, fill=(208, 32, 36, 255), outline=(255, 255, 255, 255), width=6)
+    draw_tracked_text(d, ((cbx0 + cbx1) * 0.5, cby0 + 44), "YOU ARE HERE", get_font("sans_bold", 34), (255, 236, 182, 255), tracking=6.0, align="center", valign="middle")
+    draw_tracked_text(d, ((cbx0 + cbx1) * 0.5, cby0 + 102), "EMBARCADERO", get_font("sans_bold", 46), (255, 255, 255, 255), tracking=3.5, align="center", valign="middle")
+
+    # 7. Crisp Swiss bottom Legend & Service Key panel (y = 2415 .. 3072)
+    d.rectangle((0, map_y1, sw, sh), fill=(246, 245, 240, 255))
+    d.rectangle((0, map_y1, sw, map_y1 + 8), fill=(16, 28, 46, 255))
+
+    leg_hdr = get_font("sans_bold", 38)
+    leg_txt = get_font("sans_med", 31)
+    # Left column: Regional Rail (BART) lines
+    lx = 86
+    draw_tracked_text(d, (lx, map_y1 + 66), "REGIONAL RAIL LINES (LEVEL -3)", leg_hdr, (16, 28, 46, 255), tracking=3.0, align="left", valign="middle")
+    rail_items = [
+        (c_yel, "Antioch  —  SF / SFO Airport / Millbrae"),
+        (c_red, "Richmond  —  SF / Millbrae"),
+        (c_blu, "Dublin / Pleasanton  —  SF / Daly City"),
+        (c_grn, "Berryessa / N. San Jose  —  SF / Daly City"),
+        (c_org, "Richmond  —  Oakland / Berryessa (East Bay)"),
+    ]
+    for i, (col, desc) in enumerate(rail_items):
+        ry = map_y1 + 138 + i * 74
+        d.rounded_rectangle((lx, ry - 15, lx + 78, ry + 15), radius=15, fill=col + (255,))
+        draw_tracked_text(d, (lx + 102, ry), desc, leg_txt, (32, 42, 56, 255), tracking=0.5, align="left", valign="middle")
+
+    # Vertical separator
+    d.rectangle((1085, map_y1 + 42, 1089, sh - 96), fill=(208, 212, 218, 255))
+
+    # Right column: SF Muni Metro Light Rail lines
+    rx = 1140
+    draw_tracked_text(d, (rx, map_y1 + 66), "SF MUNI METRO (LEVEL -2)", leg_hdr, (16, 28, 46, 255), tracking=3.0, align="left", valign="middle")
+    muni_items = [
+        ("J", c_j, "Church  —  Balboa Park"),
+        ("K", c_k, "Ingleside  —  Balboa Park"),
+        ("L", c_l, "Taraval  —  SF Zoo"),
+        ("M", c_m, "Ocean View  —  San Jose / Geneva"),
+        ("N", c_n, "Judah  —  Ocean Beach"),
+        ("T", c_t, "Third St  —  Sunnydale / Chinatown"),
+    ]
+    for i, (code, col, desc) in enumerate(muni_items):
+        ry = map_y1 + 136 + i * 62
+        draw_muni_bullet(d, rx + 24, ry, 24, code, col, ring_w=3)
+        draw_tracked_text(d, (rx + 68, ry), desc, leg_txt, (32, 42, 56, 255), tracking=0.5, align="left", valign="middle")
+
+    # Bottom footer strip
+    d.rectangle((0, sh - 78, sw, sh), fill=(16, 28, 46, 255))
+    draw_tracked_text(
+        d,
+        (sw * 0.5, sh - 39),
+        "FREE TRANSFER ACCESSIBLE ELEVATORS AT ALL STATIONS   •   BAY AREA TRANSIT INFORMATION",
+        get_font("sans_med", 30),
+        (196, 216, 234, 255),
+        tracking=4.0,
+        align="center",
+        valign="middle",
+    )
+
+    out = img.resize(PORTRAIT_SIZE, Image.Resampling.LANCZOS)
+    return apply_poster_print_finish(out, seed=406, sat_scale=0.90, black_lift=13, white_ceil=222, edge_falloff=0.16, tube_bands=3, tube_contrast=0.026)
+
+
+# --------------------------------------------------------------------------- poster7: Embarcadero Station Directory & Tap-to-Ride Guide
+
+def build_poster7_rider_guide() -> Image.Image:
+    """poster7: Authentic SF Transit Station Directory & Contactless Tap-to-Ride Fare Guide."""
+    sw, sh = PORTRAIT_SIZE[0] * 2, PORTRAIT_SIZE[1] * 2  # 2048 x 3072
+    img = Image.new("RGBA", (sw, sh), (244, 245, 242, 255))
+    d = ImageDraw.Draw(img)
+
+    # 1. Top deep-navy & cyan transit header
+    hdr_h = 350
+    d.rectangle((0, 0, sw, hdr_h), fill=(14, 28, 48, 255))
+    d.rectangle((0, hdr_h, sw, hdr_h + 18), fill=(0, 154, 218, 255))
+    draw_tracked_text(d, (92, 92), "SAN FRANCISCO TRANSIT  •  RIDER GUIDE", get_font("sans_bold", 40), (120, 206, 244, 255), tracking=7.5, align="left", valign="middle")
+    draw_tracked_text(d, (88, 198), "EMBARCADERO STATION", get_font("sans_bold", 104), (248, 250, 252, 255), tracking=3.0, align="left", valign="middle")
+    draw_tracked_text(d, (92, 288), "LEVEL DIRECTORY   •   TAP TO RIDE   •   FARES & TRANSFERS", get_font("sans_med", 40), (194, 214, 232, 255), tracking=4.5, align="left", valign="middle")
+
+    # 2. Section 1 — 3-Level Station Architectural Cutaway Directory
+    sec1_y = 430
+    draw_tracked_text(d, (92, sec1_y), "STATION LEVEL DIRECTORY", get_font("sans_bold", 50), (14, 28, 48, 255), tracking=4.5, align="left", valign="middle")
+    d.rectangle((92, sec1_y + 42, sw - 92, sec1_y + 48), fill=(0, 154, 218, 255))
+
+    levels_info = [
+        ("LEVEL -1", "CONCOURSE", (28, 54, 86), "Faregates, Ticket Machines, Station Agent Booth", "Street Exits: Market St, Drumm St, Ferry Building & Cable Car", None),
+        ("LEVEL -2", "MUNI METRO", (190, 32, 46), "SF Light Rail Subway — Inbound & Outbound Platforms", "Frequent City Metro Service Every 3–6 Minutes", "muni"),
+        ("LEVEL -3", "REGIONAL RAIL", (0, 134, 196), "East Bay, SFO Airport, Millbrae & Daly City Platforms", "Direct Transbay Tube & Peninsula Express Service", "rail"),
+    ]
+    cy = sec1_y + 84
+    for badge, title, col, desc1, desc2, icons in levels_info:
+        card_h = 285
+        d.rounded_rectangle((92, cy, sw - 92, cy + card_h), radius=24, fill=(255, 255, 255, 255), outline=(212, 218, 226, 255), width=4)
+        # Left colored level slab
+        d.rounded_rectangle((92, cy, 430, cy + card_h), radius=24, fill=col + (255,))
+        d.rectangle((390, cy, 430, cy + card_h), fill=col + (255,))
+        draw_tracked_text(d, (261, cy + 102), badge, get_font("din_bold", 64), (248, 250, 252, 255), tracking=3.0, align="center", valign="middle")
+        draw_tracked_text(d, (261, cy + 188), title, get_font("sans_bold", 34), (222, 238, 250, 255), tracking=3.5, align="center", valign="middle")
+
+        draw_tracked_text(d, (478, cy + 72), desc1, get_font("sans_bold", 44), (18, 28, 42, 255), tracking=0.5, align="left", valign="middle")
+        draw_tracked_text(d, (478, cy + 136), desc2, get_font("sans_reg", 36), (72, 86, 104, 255), tracking=0.5, align="left", valign="middle")
+
+        if icons == "muni":
+            bullets = [("J", (232, 138, 0)), ("K", (82, 158, 198)), ("L", (146, 62, 142)), ("M", (0, 136, 82)), ("N", (0, 84, 158)), ("T", (206, 30, 40))]
+            for bi, (code, bc) in enumerate(bullets):
+                draw_muni_bullet(d, 512 + bi * 86, cy + 220, 30, code, bc, ring_w=4)
+        elif icons == "rail":
+            bars = [("YELLOW", (242, 194, 24), (24, 28, 34)), ("BLUE", (0, 142, 206), (250, 250, 250)), ("GREEN", (48, 164, 72), (250, 250, 250)), ("RED", (218, 42, 46), (250, 250, 250))]
+            bx = 478
+            for lbl, bc, tc in bars:
+                d.rounded_rectangle((bx, cy + 190, bx + 188, cy + 248), radius=14, fill=bc + (255,))
+                draw_tracked_text(d, (bx + 94, cy + 219), lbl, get_font("sans_bold", 30), tc + (255,), tracking=3.0, align="center", valign="middle")
+                bx += 208
+        else:
+            # Concourse service tags
+            tags = ["TICKETS", "FAREGATES", "ELEVATORS", "MARKET ST"]
+            bx = 478
+            for tag in tags:
+                d.rounded_rectangle((bx, cy + 190, bx + 225, cy + 246), radius=14, fill=(232, 238, 244, 255), outline=(182, 194, 208, 255), width=3)
+                draw_tracked_text(d, (bx + 112.5, cy + 218), tag, get_font("sans_bold", 28), (32, 48, 70, 255), tracking=3.0, align="center", valign="middle")
+                bx += 245
+        cy += card_h + 36
+
+    # 3. Section 2 — TAP TO RIDE Contactless Fare Card Panel (y = 1495 .. 2265)
+    sec2_y = 1510
+    d.rounded_rectangle((92, sec2_y, sw - 92, sec2_y + 730), radius=30, fill=(16, 36, 62, 255))
+    draw_tracked_text(d, (156, sec2_y + 82), "TAP TO RIDE   •   ONE PASS FOR BAY TRANSIT", get_font("sans_bold", 50), (248, 250, 252, 255), tracking=3.5, align="left", valign="middle")
+    d.rectangle((156, sec2_y + 126, sw - 156, sec2_y + 132), fill=(0, 174, 232, 255))
+
+    # Left: Realistic original sleek Bay Transit contactless smart card graphic
+    cx0, cy0, cx1, cy1 = 160, sec2_y + 196, 865, sec2_y + 628
+    # Soft card shadow
+    d.rounded_rectangle((cx0 + 16, cy0 + 20, cx1 + 16, cy1 + 20), radius=34, fill=(6, 14, 26, 170))
+    # Card base (deep teal-cyan gradient)
+    card_bg = Image.new("RGBA", (cx1 - cx0, cy1 - cy0), (0, 114, 168, 255))
+    cd = ImageDraw.Draw(card_bg)
+    # Stylized wave ribbons across card
+    cd.polygon([(0, 240), (705, 110), (705, 432), (0, 432)], fill=(0, 86, 138, 255))
+    cd.polygon([(0, 325), (705, 225), (705, 432), (0, 432)], fill=(12, 58, 98, 255))
+    cd.polygon([(0, 228), (705, 98), (705, 118), (0, 248)], fill=(48, 206, 236, 255))
+    # Mask to rounded card
+    cmask = Image.new("L", card_bg.size, 0)
+    ImageDraw.Draw(cmask).rounded_rectangle((0, 0, card_bg.size[0] - 1, card_bg.size[1] - 1), radius=34, fill=255)
+    img.paste(card_bg, (cx0, cy0), cmask)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((cx0, cy0, cx1, cy1), radius=34, outline=(120, 218, 246, 180), width=4)
+    # Card typography & contactless waves
+    draw_tracked_text(d, (cx0 + 48, cy0 + 66), "BAY AREA", get_font("sans_med", 34), (176, 232, 248, 255), tracking=8.0, align="left", valign="middle")
+    draw_tracked_text(d, (cx0 + 48, cy0 + 122), "TRANSIT PASS", get_font("sans_bold", 54), (250, 252, 255, 255), tracking=4.0, align="left", valign="middle")
+    draw_contactless_icon(d, cx1 - 110, cy0 + 106, 62, (242, 250, 255, 255))
+    draw_tracked_text(d, (cx0 + 48, cy1 - 56), "RAIL   •   METRO   •   BUS   •   FERRY", get_font("sans_bold", 25), (206, 236, 248, 255), tracking=2.6, align="left", valign="middle")
+
+    # Right: 3 crisp numbered tap-to-ride steps
+    steps = [
+        ("1", "LOAD VALUE OR DAY PASS", "Add fare at Concourse ticket machines or mobile wallet."),
+        ("2", "TAP CARD AT FAREGATE", "Hold card flat against the glowing blue reader until chime."),
+        ("3", "TAP AGAIN ON EXIT", "Regional Rail calculates distance fare automatically on exit."),
+    ]
+    sx = 945
+    for si, (num, stitle, sdesc) in enumerate(steps):
+        sy = sec2_y + 225 + si * 165
+        d.ellipse((sx, sy - 38, sx + 76, sy + 38), fill=(0, 168, 230, 255))
+        draw_tracked_text(d, (sx + 38, sy), num, get_font("din_bold", 46), (250, 252, 255, 255), align="center", valign="middle")
+        draw_tracked_text(d, (sx + 104, sy - 18), stitle, get_font("sans_bold", 40), (246, 250, 252, 255), tracking=2.0, align="left", valign="middle")
+        draw_tracked_text(d, (sx + 104, sy + 32), sdesc, get_font("sans_reg", 32), (186, 212, 232, 255), tracking=0.3, align="left", valign="middle")
+
+    # 4. Section 3 — Service Hours & Quick Reference Grid (y = 2300 .. 2940)
+    sec3_y = 2300
+    cards = [
+        ("SERVICE HOURS", [
+            ("Mon – Fri", "5:00 AM – 12:00 AM"),
+            ("Saturday", "6:00 AM – 12:00 AM"),
+            ("Sunday", "8:00 AM – 12:00 AM"),
+            ("Peak Headways", "Every 4 – 8 min"),
+        ]),
+        ("RIDERS & ACCESSIBILITY", [
+            ("Elevators", "Concourse to all levels"),
+            ("Muni Transfers", "Free for 120 minutes"),
+            ("Bicycles", "Allowed on all rail cars"),
+            ("Emergency", "Yellow Call Boxes on wall"),
+        ]),
+    ]
+    cw = (sw - 92 * 2 - 48) // 2
+    for ci, (ctitle, rows_kv) in enumerate(cards):
+        bx0 = 92 + ci * (cw + 48)
+        d.rounded_rectangle((bx0, sec3_y, bx0 + cw, sec3_y + 575), radius=24, fill=(255, 255, 255, 255), outline=(210, 216, 224, 255), width=4)
+        d.rounded_rectangle((bx0, sec3_y, bx0 + cw, sec3_y + 92), radius=24, fill=(26, 46, 72, 255))
+        d.rectangle((bx0, sec3_y + 62, bx0 + cw, sec3_y + 92), fill=(26, 46, 72, 255))
+        draw_tracked_text(d, (bx0 + 44, sec3_y + 46), ctitle, get_font("sans_bold", 38), (246, 248, 250, 255), tracking=4.0, align="left", valign="middle")
+        for ri, (k, v) in enumerate(rows_kv):
+            ry = sec3_y + 158 + ri * 106
+            if ri > 0:
+                d.line((bx0 + 40, ry - 52, bx0 + cw - 40, ry - 52), fill=(226, 230, 236, 255), width=3)
+            draw_tracked_text(d, (bx0 + 44, ry), k, get_font("sans_bold", 34), (24, 38, 56, 255), tracking=0.5, align="left", valign="middle")
+            draw_tracked_text(d, (bx0 + cw - 44, ry), v, get_font("sans_med", 34), (0, 108, 162, 255), tracking=0.5, align="right", valign="middle")
+
+    # Bottom footer strip
+    d.rectangle((0, sh - 110, sw, sh), fill=(14, 28, 48, 255))
+    draw_tracked_text(
+        d,
+        (sw * 0.5, sh - 55),
+        "STATION AGENT ON DUTY CONCOURSE LEVEL   •   DIAL 511 FOR REGIONAL TRANSIT",
+        get_font("sans_med", 34),
+        (194, 218, 236, 255),
+        tracking=4.0,
+        align="center",
+        valign="middle",
+    )
+
+    out = img.resize(PORTRAIT_SIZE, Image.Resampling.LANCZOS)
+    return apply_poster_print_finish(out, seed=407, sat_scale=0.90, black_lift=13, white_ceil=222, edge_falloff=0.16, tube_bands=3, tube_contrast=0.026)
+
+
+# --------------------------------------------------------------------------- transit infrastructure UI & booth textures
+
+def _draw_flush_screw(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float) -> None:
+    """Draw a tiny recessed stainless steel tamper-resistant fastener."""
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(86, 92, 102, 255), outline=(22, 26, 32, 255), width=max(2, int(r * 0.18)))
+    ri = r * 0.62
+    draw.ellipse((cx - ri, cy - ri, cx + ri, cy + ri), outline=(138, 144, 154, 220), width=max(1, int(r * 0.12)))
+    draw.line((cx - r * 0.45, cy - r * 0.22, cx + r * 0.45, cy + r * 0.22), fill=(28, 32, 38, 255), width=max(2, int(r * 0.22)))
+
+
+def _draw_recessed_panel_shadow(
+    img: Image.Image,
+    box: Tuple[int, int, int, int],
+    top_px: int = 24,
+    side_px: int = 16,
+    bot_px: int = 12,
+    max_alpha: int = 195,
+) -> None:
+    """Composite a smooth physically recessed inner shadow inside `box` (stronger at top)."""
+    x0, y0, x1, y1 = box
+    rw, rh = x1 - x0, y1 - y0
+    if rw <= 2 or rh <= 2:
+        return
+    v_strip = Image.new("L", (1, rh), 255)
+    vpx = v_strip.load()
+    for y in range(rh):
+        k = 1.0
+        if y < top_px:
+            t = 1.0 - (y / float(top_px))
+            k = min(k, 1.0 - (max_alpha / 255.0) * (t ** 1.6))
+        if (rh - 1 - y) < bot_px:
+            t = 1.0 - ((rh - 1 - y) / float(bot_px))
+            k = min(k, 1.0 - (max_alpha * 0.55 / 255.0) * (t ** 1.8))
+        vpx[0, y] = max(0, min(255, int(round(255.0 * k))))
+
+    h_strip = Image.new("L", (rw, 1), 255)
+    hpx = h_strip.load()
+    for x in range(rw):
+        d_edge = min(x, rw - 1 - x)
+        k = 1.0
+        if d_edge < side_px:
+            t = 1.0 - (d_edge / float(side_px))
+            k = 1.0 - (max_alpha * 0.72 / 255.0) * (t ** 1.75)
+        hpx[x, 0] = max(0, min(255, int(round(255.0 * k))))
+
+    vis = ImageChops.multiply(
+        v_strip.resize((rw, rh), Image.Resampling.NEAREST),
+        h_strip.resize((rw, rh), Image.Resampling.NEAREST),
+    )
+    sh = Image.new("RGBA", (rw, rh), (4, 6, 10, 255))
+    sh.putalpha(ImageOps.invert(vis))
+    img.alpha_composite(sh, (x0, y0))
+
+
+def build_sign_tvm_ui() -> Image.Image:
+    """Authentic 1:1 San Francisco BART / Clipper Ticket Vending Machine front panel
+    (1024x2048 portrait, rendered 2x at 2048x4096):
+    - Deep BART/Clipper navy backlit header fascia with cyan + orange/white accent band
+    - Recessed dark-bezel interactive touchscreen UI (~42% of height): Add Value, Buy New
+      Clipper Card, $5/$10/$20/$40 quick-load buttons, Bay Area Rail fare table,
+      ENGLISH / ESPANOL / 中文 selector, and subtle screen glass sheen
+    - Brushed stainless steel hardware control deck: prominent circular blue contactless
+      TAP CLIPPER CARD NFC target disc, recessed bill acceptor ($1 $5 $10 $20), coin slot,
+      chip card & flush stainless ADA keypad, hooded card/receipt & coin return dispensers
+    - Dark anodized base kick panel with subtle floor-level scuff gradient
+    """
+    sw, sh = TVM_SIZE[0] * 2, TVM_SIZE[1] * 2  # 2048 x 4096
+    # Satin medium-dark brushed stainless steel chassis (calibrated so emissive=0.55 reads as metal, not glowing white!)
+    img = make_brushed_metal((sw, sh), seed=510, base_rgb=(106, 113, 122), streak_amp=7, vertical_shade=0.07)
+    d = ImageDraw.Draw(img)
+
+    # Outer folded sheet-metal cabinet side chamfers & subtle machined highlights
+    d.rectangle((0, 0, 24, sh), fill=(68, 74, 82, 255))
+    d.rectangle((24, 0, 32, sh), fill=(138, 145, 154, 255))
+    d.rectangle((sw - 24, 0, sw, sh), fill=(62, 68, 76, 255))
+    d.rectangle((sw - 32, 0, sw - 24, sh), fill=(134, 141, 150, 255))
+    d.rectangle((0, 0, sw, 22), fill=(52, 58, 66, 255))
+
+    # ------------------------------------------------------------------ Zone 1: Backlit Navy Header Fascia
+    hx0, hy0, hx1, hy1 = 56, 48, sw - 56, 594
+    # Recessed dark anodized fascia frame
+    d.rounded_rectangle((hx0 - 12, hy0 - 12, hx1 + 12, hy1 + 12), radius=24, fill=(14, 18, 25, 255), outline=(146, 154, 164, 255), width=4)
+
+    # Deep BART/Clipper navy backlit polycarbonate panel with internal fluorescent glow gradient
+    hdr_panel = Image.new("RGBA", (hx1 - hx0, hy1 - hy0), (14, 32, 62, 255))
+    hdr_panel.alpha_composite(make_vertical_scrim(hdr_panel.size, 0.0, 0.55, (28, 64, 114), 24, 110, power=1.1))
+    hdr_panel.alpha_composite(make_vertical_scrim(hdr_panel.size, 0.55, 0.90, (10, 22, 44), 0, 95, power=1.2))
+    hd = ImageDraw.Draw(hdr_panel)
+    hw, hh = hdr_panel.size
+
+    # Signature BART cyan + crisp white hairline + Clipper warm transit orange accent band along fascia base
+    hd.rectangle((0, hh - 60, hw, hh - 26), fill=(0, 158, 224, 255))
+    hd.rectangle((0, hh - 60, hw, hh - 46), fill=(44, 192, 244, 255))
+    hd.rectangle((0, hh - 26, hw, hh - 20), fill=(230, 238, 246, 255))
+    hd.rectangle((0, hh - 20, hw, hh), fill=(228, 114, 30, 255))
+
+    # Left original civic twin-rail transit emblem (consistent with sign_embarcadero_bart.png)
+    em_x, em_y = 66, 232
+    hd.rounded_rectangle((em_x, em_y - 54, em_x + 114, em_y - 14), radius=11, fill=(0, 168, 234, 255))
+    hd.rounded_rectangle((em_x + 28, em_y + 14, em_x + 142, em_y + 54), radius=11, fill=(236, 242, 248, 255))
+    # Thin vertical architectural divider
+    hd.rectangle((248, 86, 253, hh - 96), fill=(68, 102, 144, 255))
+
+    # Crisp backlit header typography with subtle opal acrylic halo
+    ht_layer = Image.new("RGBA", (hw, hh), (0, 0, 0, 0))
+    htd = ImageDraw.Draw(ht_layer)
+    draw_tracked_text(htd, (292, 118), "BAY AREA RAIL   •   CLIPPER", get_font("sans_bold", 48), (110, 208, 248, 255), tracking=7.5, align="left", valign="middle")
+    bb_h = draw_tracked_text(htd, (288, 254), "TICKETS & CLIPPER", get_font("sans_bold", 118), (242, 246, 252, 255), tracking=3.5, align="left", valign="middle")
+    draw_tracked_text(htd, (292, 388), "ADD VALUE   •   BUY NEW CARD   •   CHECK BALANCE", get_font("sans_med", 40), (178, 208, 234, 255), tracking=4.0, align="left", valign="middle")
+    if bb_h[2] > hw - 260:
+        raise RuntimeError(f"sign_tvm_ui header text too wide: {bb_h} vs hw={hw}")
+
+    halo = ht_layer.filter(ImageFilter.GaussianBlur(radius=6.0))
+    halo.putalpha(halo.split()[3].point(lambda v: int(v * 0.24)))
+    hdr_panel.alpha_composite(halo)
+    hdr_panel.alpha_composite(ht_layer)
+    hd = ImageDraw.Draw(hdr_panel)
+
+    # Right header circular contactless symbol badge
+    rcx, rcy, rr = hw - 134, 242, 82
+    hd.ellipse((rcx - rr, rcy - rr, rcx + rr, rcy + rr), fill=(10, 48, 92, 255), outline=(42, 184, 240, 255), width=6)
+    draw_contactless_icon(hd, rcx - 26, rcy, 52, (238, 246, 252, 255))
+
+    # Mask header to crisp rounded rectangle and paste onto stainless face
+    hmask = Image.new("L", (hw, hh), 0)
+    ImageDraw.Draw(hmask).rounded_rectangle((0, 0, hw - 1, hh - 1), radius=16, fill=255)
+    img.paste(hdr_panel, (hx0, hy0), hmask)
+    _draw_recessed_panel_shadow(img, (hx0, hy0, hx1, hy1), top_px=16, side_px=10, bot_px=8, max_alpha=120)
+    d = ImageDraw.Draw(img)
+
+    # ------------------------------------------------------------------ Zone 2: Recessed Interactive Touchscreen UI (~42% height)
+    bz_x0, bz_y0, bz_x1, bz_y1 = 72, 646, sw - 72, 2368  # 1722 px = 42.0% of 4096
+    # Outer metallic bevel & deep recessed charcoal bezel
+    d.rounded_rectangle((bz_x0 - 6, bz_y0 - 6, bz_x1 + 6, bz_y1 + 6), radius=34, fill=(58, 64, 72, 255), outline=(148, 156, 166, 255), width=4)
+    d.rounded_rectangle((bz_x0, bz_y0, bz_x1, bz_y1), radius=28, fill=(20, 24, 30, 255), outline=(42, 48, 58, 255), width=4)
+    # 4 recessed corner bezel fasteners
+    for sx in (bz_x0 + 26, bz_x1 - 26):
+        for sy in (bz_y0 + 26, bz_y1 - 26):
+            _draw_flush_screw(d, sx, sy, 12)
+
+    sx0, sy0, sx1, sy1 = bz_x0 + 52, bz_y0 + 52, bz_x1 - 52, bz_y1 - 52  # 1800 x 1618 LCD viewport
+    sc_w, sc_h = sx1 - sx0, sy1 - sy0
+    screen = Image.new("RGBA", (sc_w, sc_h), (13, 24, 41, 255))
+    screen.alpha_composite(make_vertical_scrim((sc_w, sc_h), 0.0, 1.0, (22, 40, 68), 65, 10, power=1.2))
+    sd = ImageDraw.Draw(screen)
+
+    # 2a. Top Touchscreen Status Bar
+    bar_h = 104
+    sd.rectangle((0, 0, sc_w, bar_h), fill=(9, 18, 32, 255))
+    sd.rectangle((0, bar_h - 5, sc_w, bar_h), fill=(0, 158, 224, 255))
+    sd.ellipse((46, 38, 74, 66), fill=(42, 218, 118, 255))
+    draw_tracked_text(sd, (94, 52), "EMBARCADERO STATION", get_font("sans_bold", 38), (232, 240, 248, 255), tracking=3.0, align="left", valign="middle")
+    draw_tracked_text(sd, (sc_w - 46, 52), "BART / CLIPPER KIOSK   •   10:42 AM", get_font("mono_bold", 32), (144, 194, 228, 255), tracking=1.0, align="right", valign="middle")
+
+    # 2b. Kiosk Welcome Prompt
+    draw_tracked_text(sd, (sc_w * 0.5, 162), "Tap Your Clipper Card or Choose an Option", get_font("sans_bold", 54), (242, 246, 252, 255), tracking=1.2, align="center", valign="middle")
+    draw_tracked_text(sd, (sc_w * 0.5, 222), "Cash, Credit / Debit & Mobile Wallet Accepted   •   No Convenience Fee", get_font("sans_reg", 33), (156, 188, 216, 255), tracking=0.8, align="center", valign="middle")
+
+    # 2c. Two Primary Hero Action Buttons (Add Value / Buy New Clipper Card)
+    pad_s = 50
+    btn_gap = 38
+    btn_w = (sc_w - pad_s * 2 - btn_gap) // 2
+    btn_y0, btn_y1 = 274, 562
+    # Left Hero Button: ADD VALUE TO CLIPPER
+    lx0, lx1 = pad_s, pad_s + btn_w
+    sd.rounded_rectangle((lx0, btn_y0, lx1, btn_y1), radius=24, fill=(0, 96, 156, 255), outline=(66, 194, 244, 255), width=5)
+    sd.rounded_rectangle((lx0 + 6, btn_y0 + 6, lx1 - 6, btn_y0 + 58), radius=18, fill=(14, 122, 188, 120))
+    # Mini Clipper contactless smartcard graphic inside left button
+    cx0, cy0, cx1, cy1 = lx0 + 38, btn_y0 + 78, lx0 + 206, btn_y0 + 190
+    sd.rounded_rectangle((cx0, cy0, cx1, cy1), radius=14, fill=(10, 56, 102, 255), outline=(146, 222, 248, 255), width=4)
+    sd.polygon([(cx0 + 4, cy0 + 64), (cx1 - 4, cy0 + 28), (cx1 - 4, cy0 + 44), (cx0 + 4, cy0 + 80)], fill=(232, 122, 34, 255))
+    sd.polygon([(cx0 + 4, cy0 + 82), (cx1 - 4, cy0 + 46), (cx1 - 4, cy1 - 4), (cx0 + 4, cy1 - 4)], fill=(0, 146, 208, 255))
+    draw_contactless_icon(sd, cx1 - 42, cy0 + 36, 24, (242, 250, 255, 255))
+    draw_tracked_text(sd, (lx0 + 236, btn_y0 + 84), "ADD VALUE TO", get_font("sans_bold", 44), (218, 240, 252, 255), tracking=2.5, align="left", valign="middle")
+    draw_tracked_text(sd, (lx0 + 236, btn_y0 + 154), "CLIPPER CARD", get_font("sans_bold", 62), (248, 251, 255, 255), tracking=2.0, align="left", valign="middle")
+    draw_tracked_text(sd, (lx0 + 236, btn_y0 + 226), "Load fare or pass onto existing card", get_font("sans_reg", 30), (186, 226, 246, 255), tracking=0.4, align="left", valign="middle")
+
+    # Right Hero Button: BUY NEW CLIPPER CARD
+    rx0, rx1 = lx1 + btn_gap, lx1 + btn_gap + btn_w
+    sd.rounded_rectangle((rx0, btn_y0, rx1, btn_y1), radius=24, fill=(14, 108, 106, 255), outline=(88, 214, 204, 255), width=5)
+    sd.rounded_rectangle((rx0 + 6, btn_y0 + 6, rx1 - 6, btn_y0 + 58), radius=18, fill=(24, 136, 132, 120))
+    # Crisp circular '+' new card badge
+    pcx, pcy, pr = rx0 + 114, btn_y0 + 134, 60
+    sd.ellipse((pcx - pr, pcy - pr, pcx + pr, pcy + pr), fill=(8, 72, 74, 255), outline=(142, 236, 226, 255), width=5)
+    sd.rectangle((pcx - 28, pcy - 7, pcx + 28, pcy + 7), fill=(246, 252, 250, 255))
+    sd.rectangle((pcx - 7, pcy - 28, pcx + 7, pcy + 28), fill=(246, 252, 250, 255))
+    draw_tracked_text(sd, (rx0 + 210, btn_y0 + 84), "BUY NEW", get_font("sans_bold", 44), (214, 244, 240, 255), tracking=2.5, align="left", valign="middle")
+    draw_tracked_text(sd, (rx0 + 210, btn_y0 + 154), "CLIPPER CARD", get_font("sans_bold", 62), (248, 252, 252, 255), tracking=2.0, align="left", valign="middle")
+    draw_tracked_text(sd, (rx0 + 210, btn_y0 + 226), "$3.00 card fee + initial transit value", get_font("sans_reg", 30), (186, 236, 230, 255), tracking=0.4, align="left", valign="middle")
+
+    # 2d. Quick-Add Dollar Preset Buttons ($5, $10, $20, $40)
+    draw_tracked_text(sd, (pad_s, 612), "QUICK ADD VALUE", get_font("sans_bold", 33), (124, 194, 232, 255), tracking=5.5, align="left", valign="middle")
+    q_gap = 28
+    q_w = (sc_w - pad_s * 2 - q_gap * 3) // 4
+    qy0, qy1 = 648, 822
+    presets = [
+        ("$5", "SINGLE TRIP", False),
+        ("$10", "ROUND TRIP", False),
+        ("$20", "POPULAR", True),
+        ("$40", "COMMUTER", False),
+    ]
+    for qi, (amt, tag, active) in enumerate(presets):
+        qx0 = pad_s + qi * (q_w + q_gap)
+        qx1 = qx0 + q_w
+        fill_c = (18, 72, 118, 255) if active else (20, 38, 62, 255)
+        out_c = (62, 194, 246, 255) if active else (72, 108, 146, 255)
+        sd.rounded_rectangle((qx0, qy0, qx1, qy1), radius=20, fill=fill_c, outline=out_c, width=5 if active else 4)
+        if active:
+            sd.rounded_rectangle((qx0 + 6, qy0 + 6, qx1 - 6, qy0 + 36), radius=14, fill=(38, 120, 178, 110))
+        draw_tracked_text(sd, ((qx0 + qx1) * 0.5, qy0 + 70), amt, get_font("din_bold", 84), (246, 250, 254, 255), tracking=2.0, align="center", valign="middle")
+        tag_col = (128, 218, 248, 255) if active else (150, 178, 206, 255)
+        draw_tracked_text(sd, ((qx0 + qx1) * 0.5, qy0 + 138), tag, get_font("sans_bold", 26), tag_col, tracking=4.0, align="center", valign="middle")
+
+    # 2e. Bay Area Rail Fare Reference Table Readout
+    tx0, ty0, tx1, ty1 = pad_s, 864, sc_w - pad_s, 1344
+    sd.rounded_rectangle((tx0, ty0, tx1, ty1), radius=20, fill=(9, 17, 30, 255), outline=(52, 82, 116, 255), width=4)
+    # Table header
+    sd.rounded_rectangle((tx0, ty0, tx1, ty0 + 72), radius=20, fill=(18, 38, 66, 255))
+    sd.rectangle((tx0, ty0 + 44, tx1, ty0 + 72), fill=(18, 38, 66, 255))
+    draw_tracked_text(sd, (tx0 + 34, ty0 + 36), "BAY AREA RAIL FARES FROM EMBARCADERO", get_font("sans_bold", 32), (132, 206, 244, 255), tracking=3.5, align="left", valign="middle")
+    draw_tracked_text(sd, (tx1 - 270, ty0 + 36), "ONE-WAY", get_font("sans_bold", 28), (168, 202, 228, 255), tracking=2.5, align="right", valign="middle")
+    draw_tracked_text(sd, (tx1 - 38, ty0 + 36), "ROUND TRIP", get_font("sans_bold", 28), (168, 202, 228, 255), tracking=2.5, align="right", valign="middle")
+
+    fare_rows = [
+        ((0, 152, 218), "SF Local  (Montgomery • Powell • Civic Ctr)", "$2.40", "$4.80"),
+        ((242, 194, 24), "Oakland / Downtown Berkeley (Transbay)", "$4.25", "$8.50"),
+        ((48, 164, 72), "Daly City / Balboa Park / Colma", "$3.85", "$7.70"),
+        ((218, 42, 46), "SFO International Airport (Direct)", "$10.55", "$21.10"),
+        ((232, 138, 0), "Muni Metro Single Ride (Level -2)", "$2.50", "2-HR XFER"),
+    ]
+    row_h = 80
+    for ri, (dot_c, dest, ow, rt) in enumerate(fare_rows):
+        ry0 = ty0 + 76 + ri * row_h
+        if ri % 2 == 1:
+            sd.rectangle((tx0 + 4, ry0, tx1 - 4, ry0 + row_h), fill=(14, 25, 42, 255))
+        if ri > 0:
+            sd.line((tx0 + 26, ry0, tx1 - 26, ry0), fill=(30, 48, 72, 255), width=2)
+        rmid = ry0 + row_h * 0.5
+        sd.ellipse((tx0 + 34, rmid - 11, tx0 + 56, rmid + 11), fill=dot_c + (255,))
+        draw_tracked_text(sd, (tx0 + 76, rmid), dest, get_font("sans_med", 34), (222, 232, 242, 255), tracking=0.4, align="left", valign="middle")
+        draw_tracked_text(sd, (tx1 - 270, rmid), ow, get_font("mono_bold", 34), (242, 248, 252, 255), tracking=0.5, align="right", valign="middle")
+        draw_tracked_text(sd, (tx1 - 38, rmid), rt, get_font("mono_reg", 32), (146, 198, 228, 255), tracking=0.5, align="right", valign="middle")
+
+    # 2f. Bottom Language Selector (ENGLISH / ESPANOL / 中文) + Utility Buttons
+    ly0, ly1 = 1404, 1528
+    # Language pills on left
+    lang_specs = [
+        (pad_s, pad_s + 278, "ENGLISH", "sans_bold", 38, True),
+        (pad_s + 300, pad_s + 578, "ESPAÑOL", "sans_bold", 38, False),
+        (pad_s + 600, pad_s + 812, "中文", "cjk_bold", 44, False),
+    ]
+    for lx_a, lx_b, lbl, fstyle, fsz, is_active in lang_specs:
+        fc = (0, 134, 198, 255) if is_active else (20, 38, 62, 255)
+        oc = (96, 212, 250, 255) if is_active else (76, 110, 148, 255)
+        sd.rounded_rectangle((lx_a, ly0, lx_b, ly1), radius=18, fill=fc, outline=oc, width=4)
+        draw_tracked_text(sd, ((lx_a + lx_b) * 0.5, (ly0 + ly1) * 0.5), lbl, get_font(fstyle, fsz), (244, 248, 252, 255), tracking=2.0, align="center", valign="middle")
+
+    # Right secondary utility buttons
+    cb_x0, cb_x1 = sc_w - pad_s - 660, sc_w - pad_s - 290
+    sd.rounded_rectangle((cb_x0, ly0, cb_x1, ly1), radius=18, fill=(18, 34, 56, 255), outline=(80, 124, 166, 255), width=4)
+    draw_tracked_text(sd, ((cb_x0 + cb_x1) * 0.5, (ly0 + ly1) * 0.5), "CHECK BALANCE", get_font("sans_bold", 32), (218, 236, 248, 255), tracking=2.0, align="center", valign="middle")
+
+    ada_x0, ada_x1 = sc_w - pad_s - 266, sc_w - pad_s
+    sd.rounded_rectangle((ada_x0, ly0, ada_x1, ly1), radius=18, fill=(16, 46, 78, 255), outline=(66, 174, 228, 255), width=4)
+    draw_tracked_text(sd, ((ada_x0 + ada_x1) * 0.5, (ly0 + ly1) * 0.5), "ADA AUDIO", get_font("sans_bold", 32), (144, 220, 250, 255), tracking=2.0, align="center", valign="middle")
+
+    # Subtle protective laminated glass diagonal reflection sheen across touchscreen
+    sheen = Image.new("RGBA", (sc_w, sc_h), (0, 0, 0, 0))
+    shd = ImageDraw.Draw(sheen)
+    shd.polygon([(sc_w * 0.14, 0), (sc_w * 0.34, 0), (sc_w * 0.08, sc_h), (-sc_w * 0.10, sc_h)], fill=(195, 222, 246, 16))
+    shd.polygon([(sc_w * 0.62, 0), (sc_w * 0.72, 0), (sc_w * 0.46, sc_h), (sc_w * 0.36, sc_h)], fill=(195, 222, 246, 10))
+    sheen = sheen.filter(ImageFilter.GaussianBlur(radius=28))
+    screen.alpha_composite(sheen)
+
+    # Paste LCD cleanly into recessed bezel + cast inner bezel overhang shadow
+    smask = Image.new("L", (sc_w, sc_h), 0)
+    ImageDraw.Draw(smask).rounded_rectangle((0, 0, sc_w - 1, sc_h - 1), radius=12, fill=255)
+    img.paste(screen, (sx0, sy0), smask)
+    _draw_recessed_panel_shadow(img, (sx0, sy0, sx1, sy1), top_px=26, side_px=16, bot_px=14, max_alpha=185)
+    d = ImageDraw.Draw(img)
+
+    # ------------------------------------------------------------------ Zone 3: Brushed Stainless Hardware Control Deck
+    # Horizontal stainless sheet-metal seam separating screen housing from payment hardware deck
+    d.rectangle((34, 2410, sw - 34, 2417), fill=(42, 47, 54, 255))
+    d.rectangle((34, 2417, sw - 34, 2423), fill=(138, 146, 156, 255))
+
+    # 3a. LEFT MODULE: Prominent Circular Blue Contactless TAP CLIPPER CARD NFC Reader Pad
+    nx0, ny0, nx1, ny1 = 88, 2462, 996, 3092
+    d.rounded_rectangle((nx0 - 5, ny0 - 5, nx1 + 5, ny1 + 5), radius=30, fill=(46, 52, 60, 255), outline=(142, 150, 160, 255), width=3)
+    d.rounded_rectangle((nx0, ny0, nx1, ny1), radius=26, fill=(20, 24, 31, 255), outline=(54, 62, 74, 255), width=4)
+    for sx in (nx0 + 30, nx1 - 30):
+        for sy in (ny0 + 30, ny1 - 30):
+            _draw_flush_screw(d, sx, sy, 11)
+
+    draw_tracked_text(d, ((nx0 + nx1) * 0.5, ny0 + 62), "TAP CLIPPER CARD", get_font("sans_bold", 48), (236, 242, 248, 255), tracking=3.5, align="center", valign="middle")
+    draw_tracked_text(d, ((nx0 + nx1) * 0.5, ny0 + 114), "HOLD FLAT ON BLUE TARGET", get_font("sans_med", 28), (132, 194, 234, 255), tracking=3.5, align="center", valign="middle")
+
+    # Prominent circular deep-blue contactless Clipper target disc with glowing cyan LED ring
+    tcx, tcy, tr = (nx0 + nx1) * 0.5, ny0 + 350, 192
+    # Soft cyan halo around target ring
+    ring_glow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    rgd = ImageDraw.Draw(ring_glow)
+    rgd.ellipse((tcx - tr - 10, tcy - tr - 10, tcx + tr + 10, tcy + tr + 10), outline=(0, 184, 242, 140), width=18)
+    ring_glow = ring_glow.filter(ImageFilter.GaussianBlur(radius=14))
+    img.alpha_composite(ring_glow)
+    d = ImageDraw.Draw(img)
+
+    d.ellipse((tcx - tr, tcy - tr, tcx + tr, tcy + tr), fill=(0, 166, 230, 255))
+    d.ellipse((tcx - (tr - 12), tcy - (tr - 12), tcx + (tr - 12), tcy + (tr - 12)), fill=(8, 36, 72, 255))
+    d.ellipse((tcx - (tr - 22), tcy - (tr - 22), tcx + (tr - 22), tcy + (tr - 22)), fill=(0, 90, 156, 255))
+    d.ellipse((tcx - (tr - 48), tcy - (tr - 48), tcx + (tr - 48), tcy + (tr - 48)), fill=(10, 114, 182, 255), outline=(112, 212, 248, 220), width=4)
+    # Concentric contactless waves optically centered inside target disc
+    draw_contactless_icon(d, tcx - 40, tcy - 14, 86, (242, 248, 252, 255))
+    draw_tracked_text(d, (tcx, tcy + 98), "TAP HERE", get_font("sans_bold", 28), (222, 242, 252, 255), tracking=5.0, align="center", valign="middle")
+
+    # Bottom 4 contactless reader status LEDs (1 lit emerald green ready + 3 unlit)
+    led_y = ny1 - 42
+    for li in range(4):
+        lx = tcx - 90 + li * 60
+        if li == 0:
+            d.ellipse((lx - 13, led_y - 13, lx + 13, led_y + 13), fill=(36, 218, 114, 255), outline=(142, 248, 186, 255), width=3)
+        else:
+            d.ellipse((lx - 11, led_y - 11, lx + 11, led_y + 11), fill=(32, 38, 46, 255), outline=(66, 74, 86, 255), width=2)
+
+    # 3b. RIGHT UPPER MODULE: Recessed Banknote / Bill Acceptor ($1  $5  $10  $20)
+    bx0, by0, bx1, by1 = 1044, 2462, sw - 88, 2758
+    d.rounded_rectangle((bx0 - 5, by0 - 5, bx1 + 5, by1 + 5), radius=26, fill=(46, 52, 60, 255), outline=(142, 150, 160, 255), width=3)
+    d.rounded_rectangle((bx0, by0, bx1, by1), radius=22, fill=(22, 26, 33, 255), outline=(56, 64, 76, 255), width=4)
+    draw_tracked_text(d, (bx0 + 44, by0 + 54), "INSERT BILLS", get_font("sans_bold", 42), (232, 238, 244, 255), tracking=3.5, align="left", valign="middle")
+    # Crisp banknote denomination pills ($1  $5  $10  $20)
+    dx_cur = bx1 - 40
+    for denom in reversed(("$1", "$5", "$10", "$20")):
+        pw = 96 if len(denom) == 3 else 78
+        d.rounded_rectangle((dx_cur - pw, by0 + 30, dx_cur, by0 + 78), radius=10, fill=(22, 74, 52, 255), outline=(72, 164, 118, 230), width=3)
+        draw_tracked_text(d, (dx_cur - pw * 0.5, by0 + 54), denom, get_font("din_bold", 34), (226, 244, 234, 255), tracking=1.0, align="center", valign="middle")
+        dx_cur -= pw + 14
+
+    # Recessed metallic bill-entry throat bezel & pitch-black horizontal slot + emerald entry chevrons
+    fx0, fy0, fx1, fy1 = bx0 + 76, by0 + 116, bx1 - 76, by1 - 36
+    d.rounded_rectangle((fx0, fy0, fx1, fy1), radius=18, fill=(38, 43, 52, 255), outline=(92, 100, 112, 255), width=4)
+    d.polygon([(fx0 + 18, fy0 + 18), (fx1 - 18, fy0 + 18), (fx1 - 44, fy0 + 52), (fx0 + 44, fy0 + 52)], fill=(18, 21, 26, 255))
+    d.polygon([(fx0 + 44, fy1 - 52), (fx1 - 44, fy1 - 52), (fx1 - 18, fy1 - 18), (fx0 + 18, fy1 - 18)], fill=(54, 60, 70, 255))
+    # Deep pitch-black bill insertion mouth
+    d.rounded_rectangle((fx0 + 48, (fy0 + fy1) * 0.5 - 16, fx1 - 48, (fy0 + fy1) * 0.5 + 16), radius=6, fill=(4, 5, 8, 255), outline=(74, 82, 94, 255), width=2)
+    # Glowing emerald directional entry chevrons on bezel
+    for cx_arr in (fx0 + 130, (fx0 + fx1) * 0.5, fx1 - 130):
+        ay = fy1 - 24
+        d.polygon([(cx_arr - 16, ay + 8), (cx_arr, ay - 10), (cx_arr + 16, ay + 8)], fill=(48, 216, 126, 255))
+
+    # 3c. RIGHT MIDDLE MODULE: Coin Slot & Return (Left) + EMV Card & Flush ADA Steel Keypad (Right)
+    # Left sub-module: Coin entry + return button
+    cx0, cy0, cx1, cy1 = 1044, 2790, 1456, 3092
+    d.rounded_rectangle((cx0 - 4, cy0 - 4, cx1 + 4, cy1 + 4), radius=24, fill=(46, 52, 60, 255), outline=(142, 150, 160, 255), width=3)
+    d.rounded_rectangle((cx0, cy0, cx1, cy1), radius=20, fill=(22, 26, 33, 255), outline=(56, 64, 76, 255), width=4)
+    draw_tracked_text(d, ((cx0 + cx1) * 0.5, cy0 + 44), "COINS", get_font("sans_bold", 36), (232, 238, 244, 255), tracking=3.5, align="center", valign="middle")
+    draw_tracked_text(d, ((cx0 + cx1) * 0.5, cy0 + 84), "5¢  10¢  25¢  $1", get_font("sans_med", 26), (156, 174, 194, 255), tracking=1.5, align="center", valign="middle")
+    # Machined stainless coin entry bezel + vertical slot
+    cs_cx, cs_cy = cx0 + 118, cy0 + 196
+    d.rounded_rectangle((cs_cx - 48, cs_cy - 76, cs_cx + 48, cs_cy + 76), radius=18, fill=(116, 124, 134, 255), outline=(168, 176, 186, 255), width=4)
+    d.rounded_rectangle((cs_cx - 26, cs_cy - 54, cs_cx + 26, cs_cy + 54), radius=10, fill=(38, 43, 50, 255))
+    d.rounded_rectangle((cs_cx - 9, cs_cy - 44, cs_cx + 9, cs_cy + 44), radius=4, fill=(4, 5, 7, 255))
+    # Stainless coin-return push lever button beside coin slot
+    rb_x0, rb_y0, rb_x1, rb_y1 = cx0 + 210, cy0 + 132, cx1 - 34, cy0 + 260
+    d.rounded_rectangle((rb_x0, rb_y0, rb_x1, rb_y1), radius=14, fill=(84, 92, 102, 255), outline=(148, 156, 166, 255), width=4)
+    d.rounded_rectangle((rb_x0 + 10, rb_y0 + 10, rb_x1 - 10, rb_y1 - 10), radius=9, fill=(58, 64, 74, 255))
+    draw_tracked_text(d, ((rb_x0 + rb_x1) * 0.5, (rb_y0 + rb_y1) * 0.5 - 14), "COIN", get_font("sans_bold", 26), (222, 228, 236, 255), tracking=2.0, align="center", valign="middle")
+    draw_tracked_text(d, ((rb_x0 + rb_x1) * 0.5, (rb_y0 + rb_y1) * 0.5 + 18), "RETURN", get_font("sans_bold", 24), (194, 202, 212, 255), tracking=1.5, align="center", valign="middle")
+
+    # Right sub-module: EMV Chip Card Slot + Recessed Flush Brushed-Steel ADA Keypad
+    kx0, ky0, kx1, ky1 = 1484, 2790, sw - 88, 3092
+    d.rounded_rectangle((kx0 - 4, ky0 - 4, kx1 + 4, ky1 + 4), radius=24, fill=(46, 52, 60, 255), outline=(142, 150, 160, 255), width=3)
+    d.rounded_rectangle((kx0, ky0, kx1, ky1), radius=20, fill=(22, 26, 33, 255), outline=(56, 64, 76, 255), width=4)
+    draw_tracked_text(d, ((kx0 + kx1) * 0.5, ky0 + 40), "CREDIT / DEBIT", get_font("sans_bold", 32), (232, 238, 244, 255), tracking=3.0, align="center", valign="middle")
+    # Recessed EMV chip-card insertion slot with subtle blue illuminated lip
+    d.rounded_rectangle((kx0 + 34, ky0 + 68, kx1 - 34, ky0 + 108), radius=10, fill=(38, 46, 58, 255), outline=(58, 164, 220, 220), width=3)
+    d.rounded_rectangle((kx0 + 52, ky0 + 80, kx1 - 52, ky0 + 96), radius=4, fill=(4, 5, 8, 255))
+
+    # Recessed flush brushed-steel 4x3 ADA keypad (clean laser-etched stainless membrane keys)
+    kp_x0, kp_y0, kp_x1, kp_y1 = kx0 + 36, ky0 + 122, kx1 - 36, ky1 - 22
+    d.rounded_rectangle((kp_x0, kp_y0, kp_x1, kp_y1), radius=10, fill=(32, 36, 44, 255), outline=(74, 82, 94, 255), width=2)
+    keys = [
+        ("1", None), ("2", None), ("3", None), ("X", (196, 52, 48)),
+        ("4", None), ("5", None), ("6", None), ("<", (218, 164, 34)),
+        ("7", None), ("8", None), ("9", None), ("OK", (34, 154, 86)),
+    ]
+    kw = (kp_x1 - kp_x0 - 26) / 4.0
+    kh = (kp_y1 - kp_y0 - 20) / 3.0
+    kf = get_font("din_bold", 25)
+    for idx_k, (klbl, kcol) in enumerate(keys):
+        kr, kc = divmod(idx_k, 4)
+        rx_a = kp_x0 + 8 + kc * (kw + 3.2)
+        ry_a = kp_y0 + 6 + kr * (kh + 3.2)
+        rx_b = rx_a + kw - 3
+        ry_b = ry_a + kh - 3
+        d.rounded_rectangle((rx_a, ry_a, rx_b, ry_b), radius=6, fill=(72, 78, 88, 255), outline=(112, 118, 128, 255), width=2)
+        if kcol is not None:
+            d.rectangle((rx_a + 10, ry_b - 9, rx_b - 10, ry_b - 4), fill=kcol + (255,))
+        draw_tracked_text(d, ((rx_a + rx_b) * 0.5, (ry_a + ry_b) * 0.5 - (2 if kcol else 0)), klbl, kf, (232, 238, 244, 255), align="center", valign="middle")
+
+    # 3d. LOWER FULL-WIDTH DISPENSER DECK: Card/Receipt Hopper + Coin Change Cup
+    dy0, dy1 = 3132, 3466
+    # Left: Card & Receipt Dispenser Hopper
+    dx0_l, dx1_l = 88, 1172
+    draw_tracked_text(d, (dx0_l + 6, dy0 + 18), "TAKE CLIPPER CARD & RECEIPT", get_font("sans_bold", 34), (24, 30, 38, 255), tracking=3.5, align="left", valign="middle")
+    hx_a, hy_a, hx_b, hy_b = dx0_l, dy0 + 48, dx1_l, dy1
+    d.rounded_rectangle((hx_a - 4, hy_a - 4, hx_b + 4, hy_b + 4), radius=24, fill=(42, 48, 56, 255), outline=(146, 154, 164, 255), width=3)
+    d.rounded_rectangle((hx_a, hy_a, hx_b, hy_b), radius=20, fill=(14, 17, 22, 255), outline=(58, 64, 74, 255), width=4)
+    # Inner angled brushed stainless retrieval basin floor
+    d.polygon([(hx_a + 24, hy_b - 16), (hx_b - 24, hy_b - 16), (hx_b - 58, hy_a + 112), (hx_a + 58, hy_a + 112)], fill=(54, 60, 68, 255))
+    d.line((hx_a + 58, hy_a + 112, hx_b - 58, hy_a + 112), fill=(88, 96, 108, 255), width=4)
+    # Recessed horizontal card/receipt ejection slot with gentle emerald status bar
+    d.rounded_rectangle((hx_a + 140, hy_a + 54, hx_b - 140, hy_a + 78), radius=6, fill=(4, 5, 7, 255))
+    d.rectangle((hx_a + 180, hy_a + 44, hx_b - 180, hy_a + 50), fill=(36, 188, 112, 210))
+    _draw_recessed_panel_shadow(img, (hx_a + 8, hy_a + 8, hx_b - 8, hy_b - 8), top_px=64, side_px=26, bot_px=14, max_alpha=215)
+    d = ImageDraw.Draw(img)
+
+    # Right: Stainless Coin Return Hopper
+    dx0_r, dx1_r = 1228, sw - 88
+    draw_tracked_text(d, (dx0_r + 6, dy0 + 18), "CHANGE & COIN RETURN", get_font("sans_bold", 34), (24, 30, 38, 255), tracking=3.5, align="left", valign="middle")
+    cx_a, cy_a, cx_b, cy_b = dx0_r, dy0 + 48, dx1_r, dy1
+    d.rounded_rectangle((cx_a - 4, cy_a - 4, cx_b + 4, cy_b + 4), radius=24, fill=(42, 48, 56, 255), outline=(146, 154, 164, 255), width=3)
+    d.rounded_rectangle((cx_a, cy_a, cx_b, cy_b), radius=20, fill=(14, 17, 22, 255), outline=(58, 64, 74, 255), width=4)
+    # Hinged stainless flap & angled change bowl inside
+    d.rounded_rectangle((cx_a + 32, cy_a + 24, cx_b - 32, cy_a + 126), radius=12, fill=(46, 52, 60, 255), outline=(74, 82, 92, 255), width=3)
+    d.polygon([(cx_a + 26, cy_b - 16), (cx_b - 26, cy_b - 16), (cx_b - 58, cy_a + 148), (cx_a + 58, cy_a + 148)], fill=(60, 66, 76, 255))
+    _draw_recessed_panel_shadow(img, (cx_a + 8, cy_a + 8, cx_b - 8, cy_b - 8), top_px=58, side_px=24, bot_px=16, max_alpha=210)
+    d = ImageDraw.Draw(img)
+
+    # ------------------------------------------------------------------ Zone 4: Dark Anodized Base Kick Panel
+    kick_y0 = 3524
+    # Raised horizontal brushed stainless bumper rail
+    d.rectangle((24, kick_y0 - 16, sw - 24, kick_y0 + 14), fill=(128, 136, 146, 255))
+    d.rectangle((24, kick_y0 - 16, sw - 24, kick_y0 - 10), fill=(158, 166, 176, 255))
+    d.rectangle((24, kick_y0 + 10, sw - 24, kick_y0 + 18), fill=(36, 40, 48, 255))
+
+    kick = make_brushed_metal((sw - 48, sh - (kick_y0 + 18)), seed=511, base_rgb=(26, 30, 37), streak_amp=4, vertical_shade=0.14)
+    kick.alpha_composite(make_vertical_scrim(kick.size, 0.50, 1.0, (8, 10, 14), 0, 125, power=1.4))
+    img.paste(kick, (24, kick_y0 + 18))
+    d = ImageDraw.Draw(img)
+
+    # Clean civic transit service stencil & ADA notice on kick panel
+    draw_tracked_text(
+        d,
+        (sw * 0.5, kick_y0 + 110),
+        "BAY AREA RAIL   •   TVM UNIT E-02   •   ADA ACCESSIBLE   •   DIAL 511 FOR ASSISTANCE",
+        get_font("sans_med", 29),
+        (114, 128, 144, 255),
+        tracking=3.2,
+        align="center",
+        valign="middle",
+    )
+    # Recessed lower maintenance door seam + 2 flush security latches
+    d.rounded_rectangle((88, kick_y0 + 168, sw - 88, sh - 68), radius=14, outline=(14, 17, 22, 255), width=5)
+    for sx in (148, sw - 148):
+        _draw_flush_screw(d, sx, kick_y0 + 224, 14)
+        _draw_flush_screw(d, sx, sh - 122, 14)
+
+    out = img.resize(TVM_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(
+        out,
+        seed=512,
+        edge_falloff=0.08,
+        tube_bands=0,
+        tube_contrast=0.0,
+        grain_amp=2,
+        gasket_px=12,
+        gasket_alpha=175,
+        warm_tint=(0.985, 0.996, 1.008),
+    )
+
+
+def build_sign_agent_booth() -> Image.Image:
+    """Authentic backlit Station Agent Booth overhead header fascia (2048x512 4:1 landscape):
+    - Subtle brushed-aluminum outer bezel border with machined inner recess
+    - Deep BART transit navy/charcoal backlit polycarbonate bar + iconic cyan bottom stripe
+    - Left cyan transit emblem & architectural divider + crisp white Helvetica Neue Bold
+      'STATION AGENT   •   INFORMATION & ASSISTANCE' + right minimalist information badge
+    """
+    sw, sh = LANDSCAPE_SIZE[0] * 2, LANDSCAPE_SIZE[1] * 2  # 4096 x 1024
+    # Brushed-aluminum outer housing bezel
+    img = make_brushed_metal((sw, sh), seed=520, base_rgb=(124, 132, 142), streak_amp=7, vertical_shade=0.08)
+    d = ImageDraw.Draw(img)
+
+    # Crisp machined outer aluminum bevel highlights & inner recessed dark gasket
+    d.rectangle((0, 0, sw - 1, sh - 1), outline=(46, 52, 60, 255), width=8)
+    d.rectangle((8, 8, sw - 9, sh - 9), outline=(168, 176, 186, 255), width=4)
+
+    pad_x, pad_y = 48, 36
+    ix0, iy0, ix1, iy1 = pad_x, pad_y, sw - pad_x, sh - pad_y
+    d.rounded_rectangle((ix0 - 10, iy0 - 10, ix1 + 10, iy1 + 10), radius=18, fill=(10, 14, 20, 255), outline=(66, 74, 86, 255), width=4)
+
+    # Backlit deep BART navy/charcoal fascia interior
+    iw, ih = ix1 - ix0, iy1 - iy0
+    fascia = Image.new("RGBA", (iw, ih), (14, 22, 34, 255))
+    fascia.alpha_composite(make_vertical_scrim((iw, ih), 0.0, 0.85, (28, 44, 66), 24, 62, power=1.0))
+    fd = ImageDraw.Draw(fascia)
+
+    # Left vertical BART cyan architectural stripe + iconic bottom cyan bar
+    fd.rectangle((0, 0, 28, ih), fill=(0, 154, 220, 255))
+    bar_y0 = int(round(ih * 0.855))
+    fd.rectangle((0, bar_y0 - 8, iw, bar_y0), fill=(7, 11, 17, 255))
+    fd.rectangle((0, bar_y0, iw, ih), fill=(0, 154, 220, 255))
+    fascia.alpha_composite(make_vertical_scrim((iw, ih), 0.855, 1.0, (56, 204, 248), 85, 0, power=1.2))
+    fd = ImageDraw.Draw(fascia)
+
+    # Left civic twin-rail transit emblem + vertical rule
+    em_x = 128
+    em_y = int(round(ih * 0.435))
+    fd.rounded_rectangle((em_x, em_y - 56, em_x + 112, em_y - 16), radius=12, fill=(0, 166, 232, 255))
+    fd.rounded_rectangle((em_x + 28, em_y + 16, em_x + 140, em_y + 56), radius=12, fill=(238, 244, 250, 255))
+    fd.rectangle((328, int(ih * 0.17), 334, int(ih * 0.70)), fill=(62, 84, 112, 255))
+
+    # Right minimalist circular Information ('i') architectural medallion
+    icx = iw - 178
+    icy = int(round(ih * 0.435))
+    ir = 92
+    fd.ellipse((icx - ir, icy - ir, icx + ir, icy + ir), fill=(10, 44, 78, 255), outline=(0, 166, 232, 255), width=8)
+    fd.ellipse((icx - 16, icy - 54, icx + 16, icy - 22), fill=(242, 247, 252, 255))
+    fd.rounded_rectangle((icx - 15, icy - 8, icx + 15, icy + 56), radius=6, fill=(242, 247, 252, 255))
+
+    # Crisp backlit white typography: "STATION AGENT   •   INFORMATION & ASSISTANCE"
+    t_layer = Image.new("RGBA", (iw, ih), (0, 0, 0, 0))
+    td = ImageDraw.Draw(t_layer)
+    f_main = get_font("sans_bold", 150)
+    f_dot = get_font("sans_bold", 110)
+    f_sub = get_font("sans_med", 108)
+
+    p1 = "STATION AGENT"
+    p2 = "•"
+    p3 = "INFORMATION & ASSISTANCE"
+    w1, _, _, _ = measure_tracked(f_main, p1, tracking=4.5)
+    w2, _, _, _ = measure_tracked(f_dot, p2, tracking=0.0)
+    w3, _, _, _ = measure_tracked(f_sub, p3, tracking=3.0)
+    gap = 58.0
+    total_w = w1 + gap + w2 + gap + w3
+    avail_x0 = 396.0
+    avail_x1 = iw - 332.0
+    if total_w > (avail_x1 - avail_x0):
+        raise RuntimeError(f"sign_agent_booth text too wide: {total_w:.1f} > {avail_x1 - avail_x0:.1f}")
+    tx = (avail_x0 + avail_x1 - total_w) * 0.5
+    ty = ih * 0.435
+    draw_tracked_text(td, (tx, ty), p1, f_main, (244, 248, 252, 255), tracking=4.5, align="left", valign="middle")
+    draw_tracked_text(td, (tx + w1 + gap, ty), p2, f_dot, (42, 192, 244, 255), tracking=0.0, align="left", valign="middle")
+    draw_tracked_text(td, (tx + w1 + gap + w2 + gap, ty + 4), p3, f_sub, (214, 228, 242, 255), tracking=3.0, align="left", valign="middle")
+
+    # Gentle backlit opal polycarbonate diffusion halo
+    halo = t_layer.filter(ImageFilter.GaussianBlur(radius=6.0))
+    halo.putalpha(halo.split()[3].point(lambda v: int(v * 0.24)))
+    fascia.alpha_composite(halo)
+    fascia.alpha_composite(t_layer)
+
+    fmask = Image.new("L", (iw, ih), 0)
+    ImageDraw.Draw(fmask).rounded_rectangle((0, 0, iw - 1, ih - 1), radius=12, fill=255)
+    img.paste(fascia, (ix0, iy0), fmask)
+    _draw_recessed_panel_shadow(img, (ix0, iy0, ix1, iy1), top_px=18, side_px=12, bot_px=10, max_alpha=155)
+
+    out = img.resize(LANDSCAPE_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(
+        out,
+        seed=521,
+        edge_falloff=0.14,
+        tube_bands=1,
+        tube_contrast=0.036,
+        grain_amp=3,
+        gasket_px=10,
+        gasket_alpha=155,
+        warm_tint=(0.985, 0.996, 1.008),
+    )
+
+
+def build_sign_booth_monitor() -> Image.Image:
+    """Dark-mode transit operations telemetry screen for the dual monitors inside the
+    Station Agent Booth (1024x1024 square, rendered 2x at 2048x2048):
+    - Schematic Embarcadero concourse faregate arrays (East/West) + Muni & BART track/platform status
+    - Live BART & Muni Metro train ETA & headway telemetry table
+    - 2x2 low-light monochrome station CCTV camera monitor grid + escalator/elevator/call-box status
+    """
+    sw, sh = SQUARE_SIZE[0] * 2, SQUARE_SIZE[1] * 2  # 2048 x 2048
+    img = Image.new("RGBA", (sw, sh), (18, 21, 27, 255))
+    d = ImageDraw.Draw(img)
+
+    # Outer matte charcoal monitor bezel + power indicator LED
+    d.rectangle((0, 0, sw - 1, sh - 1), fill=(20, 23, 29, 255), outline=(46, 52, 62, 255), width=6)
+    d.ellipse((sw - 58, sh - 22, sw - 42, sh - 6), fill=(40, 224, 120, 255))
+
+    pad = 30
+    vx0, vy0, vx1, vy1 = pad, pad, sw - pad, sh - pad  # 1988 x 1988 display viewport
+    vw, vh = vx1 - vx0, vy1 - vy0
+    ui = Image.new("RGBA", (vw, vh), (9, 14, 22, 255))
+    ud = ImageDraw.Draw(ui)
+
+    # Subtle dark ops background gridlines
+    for gx in range(64, vw, 64):
+        ud.line((gx, 0, gx, vh), fill=(14, 21, 33, 255), width=1)
+    for gy in range(64, vh, 64):
+        ud.line((0, gy, vw, gy), fill=(14, 21, 33, 255), width=1)
+
+    # ------------------------------------------------------------------ Top Telemetry Bar
+    ud.rectangle((0, 0, vw, 108), fill=(14, 23, 37, 255))
+    ud.rectangle((0, 0, vw, 6), fill=(0, 174, 238, 255))
+    ud.rectangle((0, 105, vw, 108), fill=(36, 62, 92, 255))
+
+    # Left OPS badge & console ID
+    ud.rounded_rectangle((28, 24, 198, 84), radius=10, fill=(0, 138, 198, 255))
+    draw_tracked_text(ud, (113, 54), "OPS-CTRL", get_font("mono_bold", 28), (246, 250, 254, 255), tracking=1.0, align="center", valign="middle")
+    draw_tracked_text(ud, (224, 54), "EMBARCADERO STATION   •   AGENT CONSOLE 01", get_font("sans_bold", 34), (226, 236, 246, 255), tracking=2.5, align="left", valign="middle")
+
+    # Right nominal status pill + live clock
+    ud.rounded_rectangle((vw - 610, 26, vw - 294, 82), radius=10, fill=(14, 58, 42, 255), outline=(44, 206, 126, 255), width=3)
+    ud.ellipse((vw - 588, 44, vw - 568, 64), fill=(52, 236, 138, 255))
+    draw_tracked_text(ud, (vw - 554, 54), "ALL NOMINAL", get_font("mono_bold", 28), (156, 244, 194, 255), tracking=1.0, align="left", valign="middle")
+    draw_tracked_text(ud, (vw - 32, 54), "10:42:18 PST", get_font("mono_bold", 34), (118, 208, 246, 255), tracking=1.0, align="right", valign="middle")
+
+    # ------------------------------------------------------------------ Panel 1 (Top): Schematic Faregates & Platform Array
+    p1x0, p1y0, p1x1, p1y1 = 26, 130, vw - 26, 864
+    ud.rounded_rectangle((p1x0, p1y0, p1x1, p1y1), radius=16, fill=(12, 19, 30, 255), outline=(38, 60, 88, 255), width=3)
+    ud.rounded_rectangle((p1x0, p1y0, p1x1, p1y0 + 58), radius=16, fill=(18, 30, 48, 255))
+    ud.rectangle((p1x0, p1y0 + 36, p1x1, p1y0 + 58), fill=(18, 30, 48, 255))
+    draw_tracked_text(ud, (p1x0 + 26, p1y0 + 29), "CONCOURSE FAREGATES & PLATFORM TRACK SCHEMATIC", get_font("sans_bold", 29), (124, 204, 242, 255), tracking=3.0, align="left", valign="middle")
+    draw_tracked_text(ud, (p1x1 - 26, p1y0 + 29), "GATES: 16/16 ARMED   |   PAID ZONE: 42 PAX   |   LIFT: L-1", get_font("mono_bold", 24), (156, 214, 190, 255), tracking=0.5, align="right", valign="middle")
+
+    # 1a. East & West Faregate Bank Status Array
+    for bank_idx, (bank_lbl, prefix, bx_start) in enumerate((("EAST FARE ARRAY (DRUMM ST)", "E", p1x0 + 30), ("WEST FARE ARRAY (MAIN ST)", "W", p1x0 + 986))):
+        draw_tracked_text(ud, (bx_start, p1y0 + 94), bank_lbl, get_font("mono_bold", 25), (176, 198, 220, 255), tracking=1.0, align="left", valign="middle")
+        # 8 schematic faregate lanes per bank (lane 8 = ADA wide)
+        for gi in range(8):
+            gx = bx_start + gi * 114
+            gy = p1y0 + 124
+            gw = 104
+            gh = 104
+            is_ada = gi == 7
+            fc = (12, 46, 72, 255) if is_ada else (16, 30, 46, 255)
+            oc = (44, 186, 240, 255) if is_ada else (46, 118, 92, 255)
+            ud.rounded_rectangle((gx, gy, gx + gw, gy + gh), radius=10, fill=fc, outline=oc, width=3)
+            # Active green status pip (one lane pulsing amber/open for commuter throughput!)
+            pip_c = (242, 186, 42, 255) if (bank_idx == 0 and gi == 2) else (48, 226, 126, 255)
+            ud.ellipse((gx + gw - 24, gy + 12, gx + gw - 10, gy + 26), fill=pip_c)
+            draw_tracked_text(ud, (gx + 14, gy + 24), f"{prefix}{gi + 1}", get_font("mono_bold", 26), (232, 242, 250, 255), align="left", valign="middle")
+            mode_txt = "ADA" if is_ada else ("OPEN" if (bank_idx == 0 and gi == 2) else "ARM")
+            mode_col = (104, 214, 248, 255) if is_ada else ((246, 206, 86, 255) if mode_txt == "OPEN" else (112, 224, 156, 255))
+            draw_tracked_text(ud, (gx + gw * 0.5, gy + 74), mode_txt, get_font("mono_bold", 23), mode_col, align="center", valign="middle")
+        # Inline TVM & Booth status micro-strip underneath each bank
+        sy = p1y0 + 248
+        ud.rounded_rectangle((bx_start, sy, bx_start + 902, sy + 44), radius=8, fill=(14, 24, 38, 255), outline=(36, 54, 78, 255), width=2)
+        draw_tracked_text(ud, (bx_start + 18, sy + 22), f"BOOTH-{prefix}: STAFFED  •  TVM 1–4: ONLINE  •  PERIMETER GLASS: LOCKED", get_font("mono_reg", 20), (146, 198, 212, 255), align="left", valign="middle")
+
+    # 1b. Dual-Level Track & Platform Occupancy Schematic (Muni L-2 & BART L-3)
+    ud.line((p1x0 + 24, p1y0 + 318, p1x1 - 24, p1y0 + 318), fill=(32, 50, 74, 255), width=2)
+    levels_sch = [
+        ("LEVEL -2  •  MUNI METRO", p1y0 + 350, (206, 44, 58), [
+            ("INBOUND (L2-A)", 0.24, 0.20, (0, 122, 204), "N JUDAH  [BOARDING]"),
+            ("OUTBOUND (L2-B)", 0.66, 0.18, (0, 158, 96), "M OCEAN VIEW  [APP]"),
+        ]),
+        ("LEVEL -3  •  REGIONAL RAIL (BART)", p1y0 + 544, (0, 156, 224), [
+            ("PLATFORM 1  •  EASTBOUND", 0.62, 0.24, (238, 174, 24), "ANTIOCH 8-CAR  [TUBE CLR]"),
+            ("PLATFORM 2  •  WESTBOUND", 0.18, 0.26, (226, 62, 48), "MILLBRAE 6-CAR  [3 MIN]"),
+        ]),
+    ]
+    for lvl_title, ly, acc_c, tracks in levels_sch:
+        ud.rectangle((p1x0 + 30, ly - 14, p1x0 + 40, ly + 14), fill=acc_c + (255,))
+        draw_tracked_text(ud, (p1x0 + 56, ly), lvl_title, get_font("sans_bold", 26), (222, 234, 246, 255), tracking=2.5, align="left", valign="middle")
+        # Track 1 (upper rail), Center Island Platform, Track 2 (lower rail)
+        tx_l, tx_r = p1x0 + 360, p1x1 - 40
+        tw_span = tx_r - tx_l
+        # Upper track line
+        y_t1, y_pl, y_t2 = ly + 46, ly + 92, ly + 138
+        ud.line((tx_l, y_t1, tx_r, y_t1), fill=(58, 82, 110, 255), width=8)
+        ud.line((tx_l, y_t2, tx_r, y_t2), fill=(58, 82, 110, 255), width=8)
+        # Central island platform schematic rectangle
+        ud.rounded_rectangle((tx_l + 110, y_pl - 22, tx_r - 110, y_pl + 22), radius=8, fill=(24, 38, 56, 255), outline=(88, 118, 150, 255), width=2)
+        draw_tracked_text(ud, ((tx_l + tx_r) * 0.5, y_pl), "EMBARCADERO ISLAND PLATFORM   •   CROWD: NORMAL", get_font("mono_bold", 21), (176, 206, 230, 255), tracking=1.0, align="center", valign="middle")
+        # Signal aspect dots at tunnel portals
+        for sx_sig in (tx_l + 18, tx_r - 18):
+            ud.ellipse((sx_sig - 9, y_t1 - 9, sx_sig + 9, y_t1 + 9), fill=(48, 224, 126, 255))
+            ud.ellipse((sx_sig - 9, y_t2 - 9, sx_sig + 9, y_t2 + 9), fill=(48, 224, 126, 255))
+        # Left track labels + glowing occupied train blocks
+        for ti, (t_lbl, frac0, frac_w, tr_col, tr_txt) in enumerate(tracks):
+            yt = y_t1 if ti == 0 else y_t2
+            draw_tracked_text(ud, (p1x0 + 34, yt), t_lbl, get_font("mono_reg", 22), (144, 174, 202, 255), align="left", valign="middle")
+            bx_a = tx_l + tw_span * frac0
+            bx_b = bx_a + tw_span * frac_w
+            ud.rounded_rectangle((bx_a, yt - 16, bx_b, yt + 16), radius=7, fill=tr_col + (255,), outline=(242, 248, 252, 220), width=2)
+            draw_tracked_text(ud, ((bx_a + bx_b) * 0.5, yt), tr_txt, get_font("mono_bold", 20), (10, 14, 20, 255) if sum(tr_col) > 420 else (246, 250, 254, 255), align="center", valign="middle")
+
+    # ------------------------------------------------------------------ Panel 2 (Lower Left): Live Train ETA Table
+    p2x0, p2y0, p2x1, p2y1 = 26, 892, 980, vh - 26
+    ud.rounded_rectangle((p2x0, p2y0, p2x1, p2y1), radius=16, fill=(12, 19, 30, 255), outline=(38, 60, 88, 255), width=3)
+    ud.rounded_rectangle((p2x0, p2y0, p2x1, p2y0 + 58), radius=16, fill=(18, 30, 48, 255))
+    ud.rectangle((p2x0, p2y0 + 36, p2x1, p2y0 + 58), fill=(18, 30, 48, 255))
+    draw_tracked_text(ud, (p2x0 + 26, p2y0 + 29), "LIVE TRAIN ARRIVALS  •  HEADWAYS", get_font("sans_bold", 29), (124, 204, 242, 255), tracking=2.8, align="left", valign="middle")
+
+    # Table column header
+    ud.rectangle((p2x0 + 4, p2y0 + 60, p2x1 - 4, p2y0 + 106), fill=(15, 25, 40, 255))
+    col_plt = p2x1 - 375
+    col_car = p2x1 - 240
+    col_eta = p2x1 - 28
+    draw_tracked_text(ud, (p2x0 + 26, p2y0 + 83), "LINE", get_font("mono_bold", 22), (132, 166, 196, 255), align="left", valign="middle")
+    draw_tracked_text(ud, (p2x0 + 132, p2y0 + 83), "DESTINATION", get_font("mono_bold", 22), (132, 166, 196, 255), align="left", valign="middle")
+    draw_tracked_text(ud, (col_plt, p2y0 + 83), "PLT", get_font("mono_bold", 22), (132, 166, 196, 255), align="center", valign="middle")
+    draw_tracked_text(ud, (col_car, p2y0 + 83), "CONSIST", get_font("mono_bold", 22), (132, 166, 196, 255), align="center", valign="middle")
+    draw_tracked_text(ud, (col_eta, p2y0 + 83), "ETA", get_font("mono_bold", 22), (132, 166, 196, 255), align="right", valign="middle")
+
+    eta_rows = [
+        ("YEL", (242, 194, 24), (18, 22, 28), "MILLBRAE / SFO", "P2", "6 CAR", "3 MIN", (255, 196, 72)),
+        ("YEL", (242, 194, 24), (18, 22, 28), "ANTIOCH", "P1", "8 CAR", "7 MIN", (236, 242, 248)),
+        ("BLU", (0, 142, 206), (248, 250, 252), "DALY CITY", "P2", "8 CAR", "9 MIN", (236, 242, 248)),
+        ("GRN", (48, 164, 72), (248, 250, 252), "BERRYESSA / SJ", "P1", "6 CAR", "12 MIN", (236, 242, 248)),
+        ("N", (0, 84, 158), (248, 250, 252), "JUDAH / OCEAN BCH", "M2", "2 CAR", "2 MIN", (72, 234, 152)),
+        ("M", (0, 136, 82), (248, 250, 252), "OCEAN VIEW", "M2", "2 CAR", "5 MIN", (236, 242, 248)),
+        ("J", (232, 138, 0), (248, 250, 252), "CHURCH / BALBOA", "M1", "1 CAR", "6 MIN", (236, 242, 248)),
+        ("T", (206, 30, 40), (248, 250, 252), "THIRD ST / SUNNYD", "M1", "2 CAR", "8 MIN", (236, 242, 248)),
+    ]
+    er_h = 104
+    for ei, (code, bgc, fgc, dest, plt, cars, eta, eta_c) in enumerate(eta_rows):
+        ey0 = p2y0 + 110 + ei * er_h
+        if ei % 2 == 1:
+            ud.rectangle((p2x0 + 4, ey0, p2x1 - 4, ey0 + er_h), fill=(15, 24, 38, 255))
+        if ei > 0:
+            ud.line((p2x0 + 18, ey0, p2x1 - 18, ey0), fill=(26, 42, 62, 255), width=2)
+        emid = ey0 + er_h * 0.5
+        ud.rounded_rectangle((p2x0 + 24, emid - 22, p2x0 + 108, emid + 22), radius=10, fill=bgc + (255,))
+        draw_tracked_text(ud, (p2x0 + 66, emid), code, get_font("sans_bold", 26), fgc + (255,), align="center", valign="middle")
+        bb_d = draw_tracked_text(ud, (p2x0 + 132, emid), dest, get_font("mono_bold", 25), (224, 234, 244, 255), align="left", valign="middle")
+        bb_p = draw_tracked_text(ud, (col_plt, emid), plt, get_font("mono_bold", 25), (138, 198, 232, 255), align="center", valign="middle")
+        bb_c = draw_tracked_text(ud, (col_car, emid), cars, get_font("mono_reg", 24), (170, 192, 214, 255), align="center", valign="middle")
+        bb_e = draw_tracked_text(ud, (col_eta, emid), eta, get_font("mono_bold", 28), eta_c + (255,), align="right", valign="middle")
+        if bb_d[2] >= bb_p[0] - 18 or bb_p[2] >= bb_c[0] - 18 or bb_c[2] >= bb_e[0] - 18:
+            raise RuntimeError(f"sign_booth_monitor ETA row '{dest}' overlaps: {bb_d}, {bb_p}, {bb_c}, {bb_e}")
+
+    # Lower power & tube status strip inside Panel 2
+    ud.rectangle((p2x0 + 4, p2y1 - 68, p2x1 - 4, p2y1 - 4), fill=(16, 28, 44, 255))
+    draw_tracked_text(ud, ((p2x0 + p2x1) * 0.5, p2y1 - 36), "TRANSBAY TUBE: NORMAL  •  TRACTION 1000V DC: OK  •  VENT: AUTO", get_font("mono_reg", 21), (136, 192, 214, 255), align="center", valign="middle")
+
+    # ------------------------------------------------------------------ Panel 3 (Lower Right): 2x2 CCTV Grid + Systems
+    p3x0, p3y0, p3x1, p3y1 = 1006, 892, vw - 26, vh - 26
+    ud.rounded_rectangle((p3x0, p3y0, p3x1, p3y1), radius=16, fill=(12, 19, 30, 255), outline=(38, 60, 88, 255), width=3)
+    ud.rounded_rectangle((p3x0, p3y0, p3x1, p3y0 + 58), radius=16, fill=(18, 30, 48, 255))
+    ud.rectangle((p3x0, p3y0 + 36, p3x1, p3y0 + 58), fill=(18, 30, 48, 255))
+    draw_tracked_text(ud, (p3x0 + 26, p3y0 + 29), "STATION CCTV MONITOR  •  EQUIPMENT", get_font("sans_bold", 29), (124, 204, 242, 255), tracking=2.8, align="left", valign="middle")
+
+    # 2x2 Low-light architectural monochrome CCTV feeds
+    cams = [
+        ("CAM-01  CONCOURSE E", 0, 0, "concourse"),
+        ("CAM-02  FARE ARRAY", 1, 0, "faregates"),
+        ("CAM-03  MUNI PLAT", 0, 1, "platform"),
+        ("CAM-04  BART PLAT", 1, 1, "platform"),
+    ]
+    c_gap = 20
+    c_w = (p3x1 - p3x0 - 44 - c_gap) // 2
+    c_h = 286
+    for cam_lbl, cc, cr, scene_kind in cams:
+        cx0 = p3x0 + 22 + cc * (c_w + c_gap)
+        cy0 = p3y0 + 78 + cr * (c_h + c_gap)
+        cx1, cy1 = cx0 + c_w, cy0 + c_h
+        # Dark phosphor monochrome CCTV feed background
+        ud.rectangle((cx0, cy0, cx1, cy1), fill=(16, 22, 26, 255), outline=(60, 82, 98, 255), width=2)
+        # Subtle perspective architectural lines representing real subway camera angles
+        vp_x = (cx0 + cx1) * 0.5 + (18 if cc == 0 else -18)
+        vp_y = cy0 + c_h * 0.44
+        # Ceiling / floor perspective rays
+        for px_e in (cx0, cx1):
+            ud.line((vp_x, vp_y, px_e, cy0 + 28), fill=(46, 62, 72, 255), width=2)
+            ud.line((vp_x, vp_y, px_e, cy1 - 20), fill=(52, 68, 78, 255), width=2)
+        # Glowing overhead linear light troughs receding to vanishing point
+        for t in (0.18, 0.36, 0.58, 0.82):
+            ly_c = vp_y - (vp_y - (cy0 + 26)) * t
+            lx_span = (c_w * 0.34) * t
+            ud.line((vp_x - lx_span, ly_c, vp_x + lx_span, ly_c), fill=(144, 178, 192, 210), width=max(2, int(6 * t)))
+        if scene_kind == "faregates":
+            # Row of schematic faregate pedestals across foreground
+            for fg in range(6):
+                fx = cx0 + 42 + fg * 66
+                ud.rectangle((fx, cy1 - 118, fx + 22, cy1 - 24), fill=(72, 94, 106, 255), outline=(112, 138, 152, 255), width=1)
+                ud.rectangle((fx + 22, cy1 - 140, fx + 62, cy1 - 36), outline=(78, 112, 128, 180), width=2)
+        elif scene_kind == "platform":
+            # Island platform edge + subtle commuter silhouettes
+            ud.polygon([(vp_x - 42, vp_y + 18), (vp_x + 42, vp_y + 18), (cx1 - 44, cy1), (cx0 + 44, cy1)], fill=(36, 48, 56, 255))
+            ud.line((vp_x - 42, vp_y + 18, cx0 + 44, cy1), fill=(168, 158, 78, 210), width=3)
+            ud.line((vp_x + 42, vp_y + 18, cx1 - 44, cy1), fill=(168, 158, 78, 210), width=3)
+            for px_c, py_c, sc in ((vp_x - 36, cy1 - 68, 1.0), (vp_x + 54, cy1 - 84, 0.85)):
+                ud.ellipse((px_c - 6 * sc, py_c - 34 * sc, px_c + 6 * sc, py_c - 22 * sc), fill=(116, 142, 154, 255))
+                ud.rectangle((px_c - 8 * sc, py_c - 20 * sc, px_c + 8 * sc, py_c + 16 * sc), fill=(96, 120, 134, 255))
+        else:
+            # Concourse floor grid + TVM bank silhouette on right
+            ud.rectangle((cx1 - 134, cy1 - 148, cx1 - 32, cy1 - 26), fill=(52, 70, 84, 255), outline=(92, 118, 136, 255), width=2)
+            ud.rectangle((cx1 - 122, cy1 - 122, cx1 - 44, cy1 - 78), fill=(86, 132, 158, 220))
+        # Subtle horizontal CCTV scanlines
+        for sy_s in range(cy0 + 4, cy1, 6):
+            ud.line((cx0 + 2, sy_s, cx1 - 2, sy_s), fill=(6, 10, 14, 72), width=1)
+        # Camera HUD overlay bar + REC indicator
+        ud.rectangle((cx0 + 2, cy0 + 2, cx1 - 2, cy0 + 36), fill=(8, 12, 18, 195))
+        draw_tracked_text(ud, (cx0 + 12, cy0 + 19), cam_lbl, get_font("mono_bold", 20), (206, 228, 238, 255), align="left", valign="middle")
+        ud.ellipse((cx1 - 76, cy0 + 12, cx1 - 62, cy0 + 26), fill=(224, 52, 52, 255))
+        draw_tracked_text(ud, (cx1 - 12, cy0 + 19), "REC", get_font("mono_bold", 19), (234, 122, 122, 255), align="right", valign="middle")
+
+    # Compact Escalator / Elevator / Intercom Equipment Telemetry Grid below CCTV
+    eq_y0 = p3y0 + 78 + 2 * (c_h + c_gap) + 8
+    draw_tracked_text(ud, (p3x0 + 24, eq_y0 + 16), "VERTICAL CIRCULATION & SAFETY", get_font("mono_bold", 24), (144, 194, 226, 255), tracking=1.5, align="left", valign="middle")
+    eq_items = [
+        ("ESC-ST1  UP", "RUN", (48, 224, 126)),
+        ("ESC-ST2  DN", "RUN", (48, 224, 126)),
+        ("ESC-M1   UP", "RUN", (48, 224, 126)),
+        ("ESC-B1   DN", "RUN", (48, 224, 126)),
+        ("ELEV-01  L-1", "AUTO", (72, 198, 246)),
+        ("CALLBOX 8/8", "RDY", (48, 224, 126)),
+    ]
+    ew = (p3x1 - p3x0 - 44 - 20) // 2
+    eh = 78
+    for qi, (ename, estat, ecol) in enumerate(eq_items):
+        er, ec = divmod(qi, 2)
+        ex0 = p3x0 + 22 + ec * (ew + 20)
+        ey0 = eq_y0 + 44 + er * (eh + 16)
+        ud.rounded_rectangle((ex0, ey0, ex0 + ew, ey0 + eh), radius=10, fill=(16, 26, 40, 255), outline=(40, 62, 88, 255), width=2)
+        draw_tracked_text(ud, (ex0 + 18, ey0 + eh * 0.5), ename, get_font("mono_bold", 24), (214, 228, 240, 255), align="left", valign="middle")
+        ud.rounded_rectangle((ex0 + ew - 108, ey0 + 18, ex0 + ew - 14, ey0 + eh - 18), radius=8, fill=(12, 42, 36, 255), outline=ecol + (255,), width=2)
+        draw_tracked_text(ud, (ex0 + ew - 61, ey0 + eh * 0.5), estat, get_font("mono_bold", 22), ecol + (255,), align="center", valign="middle")
+
+    # Subtle anti-glare diagonal reflection + recessed LCD edge shadow
+    sheen = Image.new("RGBA", (vw, vh), (0, 0, 0, 0))
+    shd = ImageDraw.Draw(sheen)
+    shd.polygon([(vw * 0.08, 0), (vw * 0.24, 0), (vw * 0.02, vh), (-vw * 0.14, vh)], fill=(180, 214, 242, 12))
+    sheen = sheen.filter(ImageFilter.GaussianBlur(radius=24))
+    ui.alpha_composite(sheen)
+
+    img.paste(ui, (vx0, vy0))
+    _draw_recessed_panel_shadow(img, (vx0, vy0, vx1, vy1), top_px=16, side_px=12, bot_px=10, max_alpha=155)
+
+    out = img.resize(SQUARE_SIZE, Image.Resampling.LANCZOS)
+    return apply_backlit_finish(
+        out,
+        seed=530,
+        edge_falloff=0.06,
+        tube_bands=0,
+        tube_contrast=0.0,
+        grain_amp=2,
+        gasket_px=8,
+        gasket_alpha=150,
+        warm_tint=(0.985, 0.996, 1.010),
+    )
+
+
+# --------------------------------------------------------------------------- build & manifest
+
+SIGN_SPECS = [
+    # 8 backlit ad / civic posters (2:3 portrait, 1024x1536) — calibrated emissive 0.44-0.50
+    ("poster0", "poster", PORTRAIT_SIZE, 0.44, build_poster0, "Golden Gate Bridge & Marin Headlands Coastal Trails backlit photo poster"),
+    ("poster1", "poster", PORTRAIT_SIZE, 0.44, build_poster1, "San Francisco Conservatory of Flowers backlit photo poster"),
+    ("poster2", "poster", PORTRAIT_SIZE, 0.44, build_poster2, "San Francisco Bay Waterfront & Commuter Ferry backlit photo poster"),
+    ("poster3", "poster", PORTRAIT_SIZE, 0.50, build_poster3, "San Francisco Civic Symphony concert season backlit photo poster"),
+    ("poster4", "poster", PORTRAIT_SIZE, 0.46, build_poster4, "Maritime Harbor & Historic Tall Ships backlit photo poster"),
+    ("poster5", "poster", PORTRAIT_SIZE, 0.50, build_poster5, "California Coastal Redwoods & Botanical Sanctuary backlit photo poster"),
+    ("poster6", "poster", PORTRAIT_SIZE, 0.44, build_poster6_system_map, "Bay Area Regional Rail & SF Muni Metro 1:1 network system map"),
+    ("poster7", "poster", PORTRAIT_SIZE, 0.44, build_poster7_rider_guide, "Embarcadero Station 3-level directory & contactless tap-to-ride fare guide"),
+    # 4 hanging polycarbonate wayfinding signs (4:1 landscape, 2048x512) — calibrated emissive 0.60-0.62
+    ("sign_embarcadero_bart", "wayfinding", LANDSCAPE_SIZE, 0.62, build_sign_embarcadero_bart, "BART Embarcadero backlit hanging station name sign"),
+    ("sign_embarcadero_muni", "wayfinding", LANDSCAPE_SIZE, 0.62, build_sign_embarcadero_muni, "SFMTA Muni Metro Embarcadero hanging platform sign with J K L M N T bullets"),
+    ("sign_dir_ew", "wayfinding", LANDSCAPE_SIZE, 0.62, build_sign_dir_ew, "Overhead Eastbound / Westbound & Elevators / Stairs / Market St Exit wayfinding sign"),
+    ("sign_exit_market", "wayfinding", LANDSCAPE_SIZE, 0.60, build_sign_exit_market, "Concourse street exit sign for Market St & Drumm St / Ferry Building"),
+    # 2 smoked-acrylic overhead dot-matrix LED train arrival boards (4:1 landscape, 2048x512) — calibrated emissive 1.95
+    ("sign_led_bart", "led", LANDSCAPE_SIZE, 1.95, build_sign_led_bart, "BART overhead red/amber dot-matrix LED train arrival board"),
+    ("sign_led_muni", "led", LANDSCAPE_SIZE, 1.95, build_sign_led_muni, "Muni Metro overhead amber dot-matrix LED train arrival board"),
+    # 1 emergency call box industrial plaque (2:3 portrait, 1024x1536)
+    ("sign_emergency", "plaque", PORTRAIT_SIZE, 0.0, build_sign_emergency, "Emergency Call Box brushed-metal & polycarbonate safety faceplate"),
+    # 3 concourse transit infrastructure UI & Station Agent Booth textures
+    ("sign_tvm_ui", "wayfinding", TVM_SIZE, 0.55, build_sign_tvm_ui, "BART / Clipper Ticket Vending Machine 1:1 front panel UI & stainless hardware deck"),
+    ("sign_agent_booth", "wayfinding", LANDSCAPE_SIZE, 0.50, build_sign_agent_booth, "Station Agent Booth backlit navy/cyan overhead header fascia"),
+    ("sign_booth_monitor", "wayfinding", SQUARE_SIZE, 0.65, build_sign_booth_monitor, "Station Agent Booth dark-mode transit operations telemetry monitor screen"),
+]
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out-dir", type=Path, default=OUT_DIR, help="Output directory for sign PNGs and signs.provenance.json")
+    ap.add_argument("--only", nargs="*", help="Optional subset of material names to build (still writes full manifest when omitted)")
+    args = ap.parse_args()
+
+    out_dir: Path = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    selected = set(args.only) if args.only else None
+
+    entries = []
+    for material, kind, expected_size, emissive, builder_fn, desc in SIGN_SPECS:
+        fname = f"{material}.png"
+        out_path = out_dir / fname
+        if selected is None or material in selected:
+            im = builder_fn().convert("RGBA")
+            if im.size != expected_size:
+                raise RuntimeError(f"{material}: generated size {im.size} != expected {expected_size}")
+            # Deterministic PNG export (no timestamp/tEXt chunks)
+            im.save(out_path, format="PNG", optimize=True, compress_level=9)
+            print(f"built {fname:28s} {im.size[0]:4d}x{im.size[1]:4d}  {out_path.stat().st_size // 1024:4d} KB")
+
+        if out_path.exists():
+            with Image.open(out_path) as check:
+                w, h = check.size
+            entries.append(
+                {
+                    "material": material,
+                    "file": fname,
+                    "kind": kind,
+                    "width": w,
+                    "height": h,
+                    "bytes": out_path.stat().st_size,
+                    "sha256": sha256_file(out_path),
+                    "emissive": emissive,
+                    "description": desc,
+                }
+            )
+
+    plates = []
+    if PLATES_DIR.exists():
+        for p in sorted(PLATES_DIR.glob("plate*.jpg")):
+            with Image.open(p) as pim:
+                pw, ph = pim.size
+            plates.append(
+                {
+                    "file": f"plates/{p.name}",
+                    "width": pw,
+                    "height": ph,
+                    "bytes": p.stat().st_size,
+                    "sha256": sha256_file(p),
+                    "source": "Original AI-generated San Francisco photographic plate (zero third-party logos or copyrighted imagery)",
+                }
+            )
+
+    manifest = {
+        "version": "station-signs-v1",
+        "builder": "scripts/blender-subway/build_station_signs.py",
+        "license": "Original project artwork (Apache-2.0); zero third-party copyrighted logos, brands, or imagery",
+        "plates": plates,
+        "signs": entries,
+    }
+    prov_path = out_dir / "signs.provenance.json"
+    prov_path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {prov_path.relative_to(REPO_ROOT)} ({len(entries)} signs, {len(plates)} plates)")
+
+
+if __name__ == "__main__":
+    main()

@@ -373,7 +373,7 @@ fn ng_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
         }
         var src = vcol;
         if (HM_ON) {
-            let hm = hm_ground(world, dpx, dpy);
+            let hm = hm_ground(world, n, dpx, dpy);
             src = mix(vcol, hm.rgb, hm.a);
         }
         sh = ng_decode(src);

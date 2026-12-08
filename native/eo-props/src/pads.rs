@@ -31,28 +31,60 @@ fn pad(w: &PropsWorld, kerb_a: [f64; 2], kerb_b: [f64; 2], out: [f64; 2], out_pr
     if !(ol > 1e-9) {
         return;
     }
-    let out = [out[0] / ol, out[1] / ol];
+    let mut out = [out[0] / ol, out[1] / ol];
     let mid = [(kerb_a[0] + kerb_b[0]) / 2.0, (kerb_a[1] + kerb_b[1]) / 2.0];
-    let c = [mid[0] + out[0] * depth / 2.0, mid[1] + out[1] * depth / 2.0];
+    let mut c = [mid[0] + out[0] * depth / 2.0, mid[1] + out[1] * depth / 2.0];
+    let mut mid_use = mid;
     // A divided road can cut an obsolete return out of the planned footway.
     // Its panel cannot stand in the travel lane. Keep a panel spanning the
     // edge of a surviving ramp, including a footway below an upper road.
     if w.street.o.pavement_repairs && w.street.only_carriageway_at(c[0], c[1]) {
         let across = [out[1] * width / 2.0, -out[0] * width / 2.0];
         let along = [out[0] * depth / 2.0, out[1] * depth / 2.0];
-        let corner_on_road = |side: f64, end: f64| {
+        let corner_on_road = |pt: [f64; 2], side: f64, end: f64| {
             w.street.only_carriageway_at(
-                c[0] + side * across[0] + end * along[0],
-                c[1] + side * across[1] + end * along[1],
+                pt[0] + side * across[0] + end * along[0],
+                pt[1] + side * across[1] + end * along[1],
             )
         };
-        if [-1.0, 1.0].into_iter().all(|side| [-1.0, 1.0].into_iter().all(|end| corner_on_road(side, end))) {
-            return;
+        let all_on_road = |pt: [f64; 2]| {
+            [-1.0, 1.0].into_iter().all(|side| [-1.0, 1.0].into_iter().all(|end| corner_on_road(pt, side, end)))
+        };
+        if all_on_road(c) {
+            // Under `--streetscape`, multi-node junction merging can absorb legacy splinter
+            // islands and place the actual solved curb ramps along the merged junction perimeter.
+            // Re-seat the detectable-warning pad onto the nearest solved `eo-streetscape` curb
+            // ramp (never in a travel lane), still dropping obsolete midblock returns with no
+            // nearby curb ramp.
+            let mut reseated = false;
+            if w.street.o.streetscape {
+                if let Some((kpt, rn, _rw)) = w.street.streetscape_nearest_curb_ramp(c[0], c[1], 24.0) {
+                    let rl = rn[0].hypot(rn[1]);
+                    if rl > 1e-6 {
+                        let rn = [rn[0] / rl, rn[1] / rl];
+                        let try_c = [kpt[0] + rn[0] * depth / 2.0, kpt[1] + rn[1] * depth / 2.0];
+                        if !w.street.only_carriageway_at(try_c[0], try_c[1]) {
+                            out = rn;
+                            mid_use = kpt;
+                            c = try_c;
+                            reseated = true;
+                        }
+                    }
+                }
+            }
+            if !reseated {
+                return;
+            }
+            // One panel per solved ramp: two displaced panels can reseat onto the same nearest
+            // ramp, where the second would lie exactly on the first.
+            if out_props.iter().any(|p| p.model == Model::TactilePad && (p.pos[0] - c[0]).hypot(p.pos[2] - c[1]) < 0.01) {
+                return;
+            }
         }
     }
     // Running slope of the drawn ramp across the panel's depth.
-    let near = w.ground(mid[0] + out[0] * 0.05, mid[1] + out[1] * 0.05);
-    let far = w.ground(mid[0] + out[0] * (depth - 0.05), mid[1] + out[1] * (depth - 0.05));
+    let near = w.ground(mid_use[0] + out[0] * 0.05, mid_use[1] + out[1] * 0.05);
+    let far = w.ground(mid_use[0] + out[0] * (depth - 0.05), mid_use[1] + out[1] * (depth - 0.05));
     let slope = ((far - near) / (depth - 0.1)).clamp(-0.2, 0.2);
     let y = w.ground(c[0], c[1]) + lift(w);
     out_props.push(Prop {

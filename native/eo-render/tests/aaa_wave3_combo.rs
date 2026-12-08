@@ -163,12 +163,20 @@ fn quad_box(min: Vec3, max: Vec3, kind: ObjectKind, verts: &mut Vec<Vertex>, idx
 
 #[test]
 fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
+    // (`--car-rt-maps`) the cars' traced pipelines in both variants: one test, in turn, as
+    // the switches are process-wide
+    all_wave3_on_metal(false);
+    all_wave3_on_metal(true);
+}
+
+fn all_wave3_on_metal(car_rt_maps: bool) {
     const W: u32 = 160;
     const H: u32 = 90;
     eo_render::rt_scene::set_wanted(true);
     eo_render::shade_fix::set_enabled(true);
     eo_render::light_balance::set_enabled(true);
     eo_render::agents::set_car_rt(true);
+    eo_render::agents::set_car_rt_maps(car_rt_maps);
     eo_render::people_hero::set_hero_features(eo_render::people_hero::HeroPeopleFeatures::ALL);
 
     let opts = GpuOptions::default();
@@ -262,7 +270,7 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
         if let Some(lib) = &agent_lib {
             r.attach_agents(&ctx, lib).unwrap_or_else(|e| panic!("attach_agents (all-wave3): {e:#}"));
             let a = r.agents.get().unwrap();
-            assert_eq!(a.car_rt_ready(), ctx.ray_query, "car_rt pipelines must compile alongside all Wave 3 switches");
+            assert_eq!(a.car_rt_ready(), ctx.ray_query, "car_rt pipelines (maps {car_rt_maps}) must compile alongside all Wave 3 switches");
         }
         r
     });
@@ -289,11 +297,12 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
         }
     });
     if let Some(e) = pollster::block_on(scope.pop()) {
-        panic!("Metal GPU validation error with ALL Wave 3 switches ON: {e}");
+        panic!("Metal GPU validation error with ALL Wave 3 switches ON (car-rt maps {car_rt_maps}): {e}");
     }
 
     eo_render::shade_fix::set_enabled(false);
     eo_render::light_balance::set_enabled(false);
     eo_render::agents::set_car_rt(false);
+    eo_render::agents::set_car_rt_maps(false);
     eo_render::people_hero::set_hero_features(eo_render::people_hero::HeroPeopleFeatures::NONE);
 }

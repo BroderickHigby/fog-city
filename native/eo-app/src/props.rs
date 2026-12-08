@@ -18,6 +18,7 @@ mod hill_rock; // the hill rock's mid ring past the props tiles
 pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and hill rock on the props tiles
 pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
+mod canopy_feed; // (`--canopy-light`) the trees' crowns for the occlusion pass's map (eo-render canopy.rs)
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
 use eo_render::props::{EMPTY, GpuLampLight, GpuPropInstance, GpuWireSeg, INSTANCE_CAPACITY, LAMP_CAPACITY, LIGHT_CAPACITY, WIRE_CAPACITY};
@@ -52,6 +53,8 @@ struct VegRing {
 }
 /// The moored boats' one upload (with `TAG_PROPS`): never a tile's, so never cancelled with one.
 pub const TAG_BOATS: u64 = 1 << 56;
+// Both city-wide blocks survive tile eviction, but only the fleet has moving poses.
+const YARD_FENCE_UPLOAD: u64 = TAG_PROPS | TAG_BOATS | 1;
 /// Tiles load within this of the camera (3D distance to the tile's ground
 /// rectangle) and drop past the second: the street trees' far ring (the
 /// JS window ring is 260 m; past it only silhouettes) with margin.
@@ -234,14 +237,14 @@ pub struct Props2Args {
     /// genus class) draws as that species' arbor tree (eo-props `arbor`; eo-render
     /// `props_lib2::arbor_models`) at the size its street form would draw. Off: the street forms as before.
     pub arbor: bool,
-    /// `--arbor2` (off by default, also in the play look; `--no-arbor2`; with `--arbor`): the arbor trees
+    /// `--arbor2` (off by default, on in the play look since the blind review of 2026-12-05; `--no-arbor2`; with `--arbor`): the arbor trees
     /// grown (eo-props `arbor::grow2`): each pool variant a tree of a size class and a maintenance
     /// history (natural, pollarded, cut back for clearance, sheared), its branches by space
     /// colonization, its wood's girth by the pipe model to its trunk's diameter, its joins collared
     /// and its tips closed (`mesh.rs` `wood2`); a surveyed tree takes a variant of its own recorded
     /// diameter's size class (`arbor::assign_variants_sized`). Off: the arbor trees as before.
     pub arbor2: bool,
-    /// `--leaf-fall` (off by default, also in the play look; `--no-leaf-fall`): now and then a leaf
+    /// `--leaf-fall` (off by default, on in the play look since the blind review of 2026-12-05; `--no-leaf-fall`): now and then a leaf
     /// falls from a street tree near the camera, flutters, tumbles or spins down, drifts with the
     /// wind and lies a few seconds on the ground (eo-render props_leaf_fall.wgsl), its tree's
     /// species' shape, size and shed colours, at its species' rate for the season and its size
@@ -933,6 +936,7 @@ pub struct PropsRuntime {
     /// The moored boats waiting for the props renderer, then their block of the arena (at, n).
     boats_pending: Vec<GpuPropInstance>,
     boat_block: (u32, u32),
+    boat_block_ready: bool,
     boat_bounds: Option<eo_render::props::PropRegion>,
     /// The boats' poses each frame (boats.rs; None with `--no-boat-motion` or no fleet: at rest).
     boat_motion: Option<crate::boats::BoatMotion>,
@@ -1006,6 +1010,7 @@ impl PropsRuntime {
             ti_waiting: vec![],
             boats_pending: vec![],
             boat_block: (0, 0),
+            boat_block_ready: false,
             boat_bounds: None,
             boat_motion: None,
             yards: Default::default(),
@@ -1431,7 +1436,9 @@ impl PropsRuntime {
                 && self.rings.iter().all(|r| r.outbox.is_empty() && r.pending.lock().unwrap().is_empty() && r.slots.values().all(|s| matches!(s, Slot::Resident { .. })))
                 // (`--tree-impostors`) the far trees' impostors up and their estimates and patches written
                 && self.ti.as_ref().is_none_or(|t| t.supplied && t.estimated && t.drawn)
-                && self.ti_waiting.is_empty())
+                && self.ti_waiting.is_empty()
+                // (`--canopy-light`) the crowns' map rastered from the cooked tiles and written
+                && canopy_feed::settled())
     }
 
     /// Resident tiles no longer wanted are still being evicted, a few a pump
@@ -1625,7 +1632,7 @@ impl PropsRuntime {
                             color: [1.0, 1.0, 1.0],
                         })
                         .collect();
-                    let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
+                    let job = Job::new(YARD_FENCE_UPLOAD, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                     self.yards.block = (at, n);
@@ -1637,7 +1644,11 @@ impl PropsRuntime {
         }
         if self.boat_block.1 > 0 {
             if let Some(bm) = self.boat_motion.as_mut() {
-                bm.update(ctx, renderer, self.boat_block, eye);
+                // The initial staged copy must precede writes of changed poses.
+                self.boat_block_ready = self.boat_block_ready || !uploads.pending_tag(TAG_PROPS | TAG_BOATS);
+                if self.boat_block_ready {
+                    bm.update(ctx, renderer, self.boat_block, eye);
+                }
             }
         }
         eo_render::hitch::try_set(&self.camera, eye); // never wait for a worker's lock
@@ -1918,6 +1929,7 @@ impl PropsRuntime {
             renderer.look.sky.set_props_tiles(&ctx.queue, self.slots.iter().filter(|(_, s)| matches!(s, Slot::Resident { .. })).map(|(k, _)| *k));
             self.tiles_dirty = false;
         }
+        canopy_feed::pump(ctx, &renderer.look, eye); // (`--canopy-light`) the crowns' map round the eye
         if self.light_count_written != Some(lend) {
             gpu.set_light_count(&ctx.queue, lend);
             self.light_count_written = Some(lend);
@@ -2685,6 +2697,7 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     };
     // (`--tree-impostors`) the far trees this tile settles, from its tree props as they stand
     let far = if p2.eztree { far_patches(facts, &props, &settled) } else { vec![] };
+    canopy_feed::record(key, &facts.tree_dims, &props); // (`--canopy-light`) its crowns, as they stand
     let signal_hw = facts.signal_poles.as_ref().map(|d| eo_props::signal_poles::hardware(&props, &fittings, d, &hw_options));
     for (pi, p) in props.iter().enumerate() {
         // the walk's kinds (hydrants ... signal cabinets) are `--no-furniture`'s.

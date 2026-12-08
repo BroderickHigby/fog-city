@@ -213,6 +213,9 @@ const LS_PERSON: u32 = 1u;
 const LS_MODE_LAMP: u32 = 0u;
 const LS_MODE_MOVING: u32 = 1u;
 const LS_MODE_HEAD: u32 = 2u;
+/// Shadow-casting hero interior practical emitted by `sky_lights.wgsl::lt_interior_shop`
+/// (`interior_volumes.rs::INTERIOR_SHADOW_LIGHT_KIND`).
+const LS_INTERIOR_SHADOW_KIND: u32 = 11u;
 
 // ---- the frame list in a stable order ----
 
@@ -377,9 +380,9 @@ fn ls_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_i
 
 // ---- the lamps and vehicles that get a map ----
 
-/// A street lamp: the fallback's (kind 0) or a props district light's (kind 3), lit.
+/// A street lamp (fallback kind 0, props kind 3) or flagged hero interior practical (kind 11), lit.
 fn ls_is_lamp(l: LsLight) -> bool {
-    return (l.kind == 0u || l.kind == 3u) && l.intensity > 0.0;
+    return (l.kind == 0u || l.kind == 3u || l.kind == LS_INTERIOR_SHADOW_KIND) && l.intensity > 0.0;
 }
 
 /// Where a lamp's light leaves its luminaire: a props light's source stands `size` over its head.

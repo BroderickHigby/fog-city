@@ -92,7 +92,14 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
         let frozen = !creature && a.clip == AG_CABIN_CLIP;
         if (frozen) { base += (cb + u32(round(cf))) * jn; }
         let wb = select(bases.x, bases.w, transfer);
-        if (transfer) { ww = a.steer; }
+        if (transfer) {
+            ww = a.steer;
+        } else if (!creature && a.clip < 4u && a.steer >= 1.0) {
+            // Explicit [0, 1] blend weight encoded in steer = 1.0 + w
+            // (enabling Idle<->Walk, Walk<->Jog<->Run<->Sprint, and Crouch blends
+            // without corrupting ground speed used by TAA velocity).
+            ww = clamp(a.steer - 1.0, 0.0, 1.0);
+        }
         var sp = vec3<f32>(0.0);
         var sn = vec3<f32>(0.0);
         let p4 = vec4<f32>(pos, 1.0);

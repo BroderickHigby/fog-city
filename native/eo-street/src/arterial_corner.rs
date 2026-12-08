@@ -233,17 +233,9 @@ impl StreetWorld {
         first_face: usize,
         first_vertex: usize,
     ) {
-        // On these short connectors the junction builder extends a sidewalk
-        // return into a different mapped through lane. Retain the through
-        // way's surveyed cross section. Other junctions have their own
-        // pedestrian ramp surfaces, including on overlapping centre lines.
-        // The ids refer to the shipped street survey and survive plan scaling.
-        let through = node
-            .approaches
-            .iter()
-            .find_map(|a| self.through_way(a.entry));
-        if let Some(way) = through {
-            self.trim_at_through_way(mesh, way, first_face, first_vertex);
+        if self.o.pavement_repairs {
+            let node_entries: Vec<usize> = node.approaches.iter().map(|a| a.entry).collect();
+            self.trim_against_ground_carriageways(mesh, None, &node_entries, first_face, first_vertex);
         }
         if !self.divided_carriageways.is_empty() {
             self.trim_divided_road(
@@ -265,14 +257,20 @@ impl StreetWorld {
         first_face: usize,
         first_vertex: usize,
     ) {
-        if let Some(way) = self.through_way(entry) {
-            self.trim_at_through_way(mesh, way, first_face, first_vertex);
-        }
-        if self.divided_carriageways.is_empty() {
-            return;
-        }
         let e = &self.plan.entries[entry];
         if self.city.segments[e.road].separated {
+            return;
+        }
+        if self.o.pavement_repairs {
+            let mut connected = Vec::new();
+            for end in [e.approach_start, e.approach_end].into_iter().flatten() {
+                for arm in &self.plan.nodes[end.0].approaches {
+                    connected.push(arm.entry);
+                }
+            }
+            self.trim_against_ground_carriageways(mesh, Some(entry), &connected, first_face, first_vertex);
+        }
+        if self.divided_carriageways.is_empty() {
             return;
         }
         let own = self.divided_name(entry);
@@ -302,77 +300,172 @@ impl StreetWorld {
         );
     }
 
-    fn through_way(&self, entry: usize) -> Option<&'static str> {
-        match self.city.segments[self.plan.entries[entry].road].street_id.as_deref()? {
-            "sf-street-25337673" => Some("sf-street-119237657"), // Mission at the US 101 exit
-            "sf-street-204965181" => Some("sf-street-87554961"), // Market at Octavia
-            "sf-street-28596015" => Some("sf-street-28596014"), // Central Freeway at Market
-            _ => None,
-        }
-    }
-
-    fn trim_at_through_way(&self, mesh: &mut TileMesh, through: &str, first_face: usize, first_vertex: usize) {
-        let vertices = &mesh.positions[first_vertex..];
-        if vertices.is_empty() {
+    /// Clip emitted sidewalk/curb/ramp/corner faces (`first_face..`) generically against
+    /// every nearby ground-level carriageway (`!separated`, `structure_leg.is_none()`)
+    /// at matching vertical elevation (`|y_carr - tri_y| < 1.5 m`).
+    ///
+    /// - For runs not connected to this junction/entry, clips against all non-yielded
+    ///   carriageway pieces (handles through-ways, nearby ramps, and skewed crossovers
+    ///   without hardcoded street IDs).
+    /// - For runs sharing a junction (`connected_entries`), clips only against their
+    ///   drawn kept spans (`g.keep[j]`) with a slight lateral inset so valid mouth
+    ///   curbs and junction corners are preserved cleanly.
+    fn trim_against_ground_carriageways(
+        &self,
+        mesh: &mut TileMesh,
+        exclude_owner: Option<usize>,
+        connected_entries: &[usize],
+        first_face: usize,
+        first_vertex: usize,
+    ) {
+        if mesh.layers.len() <= first_face || mesh.positions.len() <= first_vertex {
             return;
         }
+        let vertices = &mesh.positions[first_vertex..];
         let mut lo = [f32::INFINITY; 2];
         let mut hi = [f32::NEG_INFINITY; 2];
+        let mut y_lo = f64::INFINITY;
+        let mut y_hi = f64::NEG_INFINITY;
         for p in vertices {
-            for (i, axis) in [0, 2].into_iter().enumerate() {
-                lo[i] = lo[i].min(p[axis]);
-                hi[i] = hi[i].max(p[axis]);
-            }
+            lo[0] = lo[0].min(p[0]);
+            hi[0] = hi[0].max(p[0]);
+            lo[1] = lo[1].min(p[2]);
+            hi[1] = hi[1].max(p[2]);
+            y_lo = y_lo.min(f64::from(p[1]));
+            y_hi = y_hi.max(f64::from(p[1]));
         }
         let cell = |x: f32| (x / 32.0).floor() as i32;
-        let mut pieces = Vec::new();
+        let mut owners: Vec<usize> = Vec::new();
         for z in cell(lo[1])..=cell(hi[1]) {
             for x in cell(lo[0])..=cell(hi[0]) {
                 if let Some(ids) = self.road_cells.get(&(x, z)) {
                     for &id in ids {
                         let owner = self.road_pieces[id as usize].0 as usize;
-                        let road = &self.city.segments[self.plan.entries[owner].road];
-                        if !road.separated && road.street_id.as_deref() == Some(through) {
-                            pieces.push(id);
+                        if Some(owner) == exclude_owner {
+                            continue;
                         }
+                        let oe = &self.plan.entries[owner];
+                        if oe.structure_leg.is_some() || self.city.segments[oe.road].separated {
+                            continue;
+                        }
+                        // Fitted service driveways already carve exact apron openings via `driveway_openings`.
+                        if let Some(me) = exclude_owner {
+                            if oe.driveway_owners[0] == Some(me) || oe.driveway_owners[1] == Some(me) {
+                                continue;
+                            }
+                        }
+                        owners.push(owner);
                     }
                 }
             }
         }
-        pieces.sort_unstable();
-        pieces.dedup();
-        let mut quads = Vec::new();
-        for id in pieces {
-            let (owner, a, _, half) = self.road_pieces[id as usize];
-            let e = &self.plan.entries[owner as usize];
-            let j = super::seg_index(e, a);
-            // A run can give up part of its carriageway to another street.
-            // Only its surviving length can displace a corner return.
-            let (mut start, end) = (e.cum[j], e.cum[j + 1]);
-            let mut add = |start: f64, end: f64| {
-                if end <= start {
-                    return;
+        if owners.is_empty() {
+            return;
+        }
+        owners.sort_unstable();
+        owners.dedup();
+
+        // Store (quad, q_lo, q_hi, y_carr) for fast per-triangle rejection and vertical level check.
+        let mut quads: Vec<(Quad, [f64; 2], [f64; 2], f64)> = Vec::new();
+        let vlo = [f64::from(lo[0]), f64::from(lo[1])];
+        let vhi = [f64::from(hi[0]), f64::from(hi[1])];
+        let mut push_quad = |q: Quad, y_carr: f64| {
+            if y_carr < y_lo - 1.5 || y_carr > y_hi + 1.5 {
+                return;
+            }
+            // Reject degenerate or inverted quads (must have positive signed area for `subtract`).
+            let area2 = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1])
+                - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0])
+                + (q[2][0] - q[0][0]) * (q[3][1] - q[0][1])
+                - (q[2][1] - q[0][1]) * (q[3][0] - q[0][0]);
+            if area2 <= 1e-4 {
+                return;
+            }
+            let qlo = [
+                q[0][0].min(q[1][0]).min(q[2][0]).min(q[3][0]),
+                q[0][1].min(q[1][1]).min(q[2][1]).min(q[3][1]),
+            ];
+            let qhi = [
+                q[0][0].max(q[1][0]).max(q[2][0]).max(q[3][0]),
+                q[0][1].max(q[1][1]).max(q[2][1]).max(q[3][1]),
+            ];
+            if qhi[0] < vlo[0] || qlo[0] > vhi[0] || qhi[1] < vlo[1] || qlo[1] > vhi[1] {
+                return;
+            }
+            quads.push((q, qlo, qhi, y_carr));
+        };
+
+        for owner in owners {
+            let oe = &self.plan.entries[owner];
+            let g = &self.geoms[owner];
+            let is_connected = connected_entries.contains(&owner);
+            // Small lateral inset keeps coincident valid curb seams intact while cutting real intrusions.
+            let inset = if is_connected { 0.05 } else { 0.03 };
+
+            // 1. All drawn kept spans of `owner` (using exact tapered & seam-clipped bounds).
+            for j in 0..g.keep.len() {
+                if !g.keep[j] {
+                    continue;
                 }
-                let from = frame_at(&e.points, &e.cum, start, true);
-                let to = frame_at(&e.points, &e.cum, end, true);
-                let q = [from.at(-half), to.at(-half), to.at(half), from.at(half)];
-                if (0..2).all(|i| {
-                    q.iter().any(|p| p[i] >= f64::from(lo[i]))
-                        && q.iter().any(|p| p[i] <= f64::from(hi[i]))
-                }) {
-                    quads.push(q);
+                let a = g.stations[j];
+                let b = g.stations[j + 1];
+                let ha = self.half_at(owner, a.s);
+                let hb = self.half_at(owner, b.s);
+                let ((cla, cha), (clb, chb)) = (g.clip(j, oe.half), g.clip(j + 1, oe.half));
+                let la = cla.clamp(-ha, ha) + inset;
+                let ua = cha.clamp(-ha, ha) - inset;
+                let lb = clb.clamp(-hb, hb) + inset;
+                let ub = chb.clamp(-hb, hb) - inset;
+                if ua - la <= 0.05 || ub - lb <= 0.05 {
+                    continue;
                 }
-            };
-            for &[a, b] in &e.yield_spans {
-                if a >= end {
-                    break;
-                }
-                if b > start {
-                    add(start, a);
-                    start = b;
+                let y_carr = 0.5 * (g.datums[j] + g.datums[j + 1]);
+                let q = [a.at(la), b.at(lb), b.at(ub), a.at(ua)];
+                push_quad(q, y_carr);
+            }
+
+            // 2. For unrelated runs (not sharing a junction with this footway/corner),
+            // also cover non-yielded approach mouth spans across nearby intersections so
+            // corner returns cannot project into an adjacent through-street's mouth.
+            if !is_connected && oe.points.len() >= 2 {
+                let half_eff = (oe.half - inset).max(0.0);
+                if half_eff > 0.05 {
+                    for seg_i in 0..oe.points.len() - 1 {
+                        let (mut start, end) = (oe.cum[seg_i], oe.cum[seg_i + 1]);
+                        let mut add_piece = |s0: f64, s1: f64| {
+                            if s1 - s0 <= 0.05 {
+                                return;
+                            }
+                            let from = frame_at(&oe.points, &oe.cum, s0, true);
+                            let to = frame_at(&oe.points, &oe.cum, s1, true);
+                            let ha = (self.half_at(owner, s0) - inset).max(0.0);
+                            let hb = (self.half_at(owner, s1) - inset).max(0.0);
+                            if ha <= 0.05 || hb <= 0.05 {
+                                return;
+                            }
+                            let smid = 0.5 * (s0 + s1);
+                            let y_carr = self.datum_at_station(g, smid).unwrap_or_else(|| {
+                                let mx = 0.5 * (from.x + to.x);
+                                let mz = 0.5 * (from.z + to.z);
+                                let terrain = self.ground(mx, mz) + self.o.road_lift;
+                                self.surveyed_datum(oe, [mx, mz], terrain).unwrap_or(terrain)
+                            });
+                            let q = [from.at(-ha), to.at(-hb), to.at(hb), from.at(ha)];
+                            push_quad(q, y_carr);
+                        };
+                        for &[ya, yb] in &oe.yield_spans {
+                            if ya >= end {
+                                break;
+                            }
+                            if yb > start {
+                                add_piece(start, ya);
+                                start = yb;
+                            }
+                        }
+                        add_piece(start, end);
+                    }
                 }
             }
-            add(start, end);
         }
         if quads.is_empty() {
             return;
@@ -387,8 +480,45 @@ impl StreetWorld {
         };
         for (idx, (tri, layer)) in faces.chunks_exact(3).zip(layers).enumerate() {
             let is_edge = old_edge.get(idx).copied().unwrap_or(false);
+            let p0 = mesh.positions[tri[0] as usize];
+            let p1 = mesh.positions[tri[1] as usize];
+            let p2 = mesh.positions[tri[2] as usize];
+            let tlo = [
+                f64::from(p0[0].min(p1[0]).min(p2[0])),
+                f64::from(p0[2].min(p1[2]).min(p2[2])),
+            ];
+            let thi = [
+                f64::from(p0[0].max(p1[0]).max(p2[0])),
+                f64::from(p0[2].max(p1[2]).max(p2[2])),
+            ];
+            let ty = (f64::from(p0[1]) + f64::from(p1[1]) + f64::from(p2[1])) / 3.0;
+            // Fast path: if no quad overlaps this triangle's bbox at matching level, emit untouched!
+            let any_hit = quads.iter().any(|&(_, qlo, qhi, y_carr)| {
+                (ty - y_carr).abs() < 1.5
+                    && qhi[0] >= tlo[0]
+                    && qlo[0] <= thi[0]
+                    && qhi[1] >= tlo[1]
+                    && qlo[1] <= thi[1]
+            });
+            if !any_hit {
+                let face_idx = mesh.layers.len();
+                mesh.indices.extend_from_slice(tri);
+                mesh.layers.push(layer);
+                if is_edge {
+                    mesh.mark_edge_paving(face_idx);
+                }
+                continue;
+            }
             let mut pieces = vec![tri.to_vec()];
-            for q in &quads {
+            for &(ref q, qlo, qhi, y_carr) in &quads {
+                if (ty - y_carr).abs() >= 1.5
+                    || qhi[0] < tlo[0]
+                    || qlo[0] > thi[0]
+                    || qhi[1] < tlo[1]
+                    || qlo[1] > thi[1]
+                {
+                    continue;
+                }
                 let mut next = Vec::new();
                 for p in pieces {
                     subtract(mesh, p, q, &mut next);

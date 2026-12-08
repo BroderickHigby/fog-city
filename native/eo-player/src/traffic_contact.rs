@@ -215,6 +215,8 @@ pub struct TrafficDriver {
     pub car: Vehicle,
     pub target: TrafficTarget,
     quiet_ticks: u32,
+    /// The body's pose before the newest physics step (`ContactTraffic::poses_at`).
+    before_step: Option<(DVec3, DQuat)>,
 }
 
 fn has_actor_contact(world: &CollisionWorld, collider: ColliderHandle) -> bool {
@@ -288,7 +290,7 @@ impl TrafficDriver {
         let car = target.spawn(world, datum);
         let forward = car.pose(world).1 * DVec3::Z;
         world.physics.bodies[car.body].set_linvel((forward * f64::from(target.speed)).as_vec3().to_array().into(), true);
-        Self { car, target, quiet_ticks: QUIET_STEPS }
+        Self { car, target, quiet_ticks: QUIET_STEPS, before_step: None }
     }
 
     pub fn drive(&mut self, world: &mut CollisionWorld, weather: &WeatherPhysics) {
@@ -412,13 +414,30 @@ impl ContactTraffic {
         &'a self,
         world: &'a CollisionWorld,
     ) -> impl Iterator<Item = PosedTraffic> + 'a {
+        self.poses_at(world, None)
+    }
+
+    /// `poses`, each driven body drawn `alpha` (0..1, `Player::step_alpha`) of the way from its
+    /// pose before the newest physics step to its pose now (None: now, as `poses`). A body that
+    /// jumped further in the step was placed and is drawn where it is.
+    pub fn poses_at<'a>(
+        &'a self,
+        world: &'a CollisionWorld,
+        alpha: Option<f64>,
+    ) -> impl Iterator<Item = PosedTraffic> + 'a {
         self.drivers
             .iter()
             .map(move |(&id, d)| {
+                let (p, r) = d.car.pose(world);
+                let (p, r) = match (alpha, d.before_step) {
+                    (Some(a), Some((bp, br))) if bp.distance(p) < 3.0 && br.angle_between(r) < 0.6 => (bp.lerp(p, a), br.slerp(r, a)),
+                    _ => (p, r),
+                };
+                let datum = p - r * DVec3::new(0.0, d.car.spec.height / 2.0, 0.0);
                 (
                     id,
-                    d.car.datum(world).as_vec3().to_array(),
-                    d.car.pose(world).1.as_quat().to_array(),
+                    datum.as_vec3().to_array(),
+                    r.as_quat().to_array(),
                     d.car.forward_speed(world) as f32,
                 )
             })
@@ -460,6 +479,7 @@ impl ContactTraffic {
 
     pub(crate) fn step(&mut self, world: &mut CollisionWorld) {
         for driver in self.drivers.values_mut() {
+            driver.before_step = Some(driver.car.pose(world));
             if has_actor_contact(world, driver.car.collider) {
                 driver.quiet_ticks = 0;
             } else {
@@ -559,7 +579,7 @@ impl ContactTraffic {
                 if let Some((state, _, _, _)) = fleet.displaced.remove(&id) {
                     car.set_state(world, &state);
                 }
-                fleet.drivers.insert(id, TrafficDriver { car, target: t, quiet_ticks: QUIET_STEPS });
+                fleet.drivers.insert(id, TrafficDriver { car, target: t, quiet_ticks: QUIET_STEPS, before_step: None });
                 seen.insert(id);
             } else {
                 if let Some((_, p, _, _)) = parked_state {

@@ -149,8 +149,8 @@ struct State {
     made: Option<Cam>,
     glass_ready: bool,
     targets: Option<Targets>,
-    /// Group 1 (the uniform, depth, G-buffer n/c/d, clouds, atmo LUT, sampler, skyline field).
-    frame_bg: Option<((wgpu::Texture, wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>,
+    /// Group 1 per sky-history parity (uniform, depth, G-buffer n/c/d, clouds, atmo LUT, sampler, skyline field, prev HDR+Hi-Z).
+    frame_bg: [Option<((wgpu::Texture, wgpu::Texture, wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>; 2],
     stats: RtReflectStats,
 }
 
@@ -176,6 +176,27 @@ pub struct RtReflect {
 }
 
 /// The pass's shader source (compiled with ray queries).
+/// `--traced-windows` (`--no-traced-windows`; off by default, in every tier and the play
+/// look): in the traced glass reflection (`rr_trace_glass`, with `--glass-rt`) a window
+/// across the street is its own reflection of the street over its room, by day and by
+/// night, not dark glass under the open sky's gradient, and a recessed shop front sees past
+/// its own building's outer plane to the street (rt_reflect.wgsl `wg_window_hit`,
+/// `WG_SHELL_M`). Compiled in only with the switch (`ShaderFeatures::traced_windows`,
+/// `// sf:TRACED_WINDOWS`): off, the pass's shader text is as before. Read once from the
+/// command line; the last of the two wins.
+pub fn traced_windows_from_args() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        traced_windows_in(&args)
+    })
+}
+
+/// Whether `--traced-windows` is the last of it and `--no-traced-windows` in `args` (neither: off).
+pub fn traced_windows_in(args: &[String]) -> bool {
+    args.iter().rev().find(|a| *a == "--traced-windows" || *a == "--no-traced-windows").is_some_and(|a| a == "--traced-windows")
+}
+
 pub fn shader_source() -> String {
     crate::rt_scene::module_source(include_str!("rt_reflect.wgsl"))
 }
@@ -226,7 +247,7 @@ impl RtReflect {
         });
         let bgl_frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt-reflect-bgl-frame"),
-            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt)],
+            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt), e(9, tex_filt)],
         });
         let bgl_trace = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-trace"), entries: &[e(4, store(RESULT_FORMAT)), e(5, store(G_FORMAT))] });
         let bgl_glass = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-glass"), entries: &[e(4, store(RESULT_FORMAT))] });
@@ -264,7 +285,7 @@ impl RtReflect {
             trace_glass,
             temporal,
             atrous,
-            state: Mutex::new(State { frame: 0, made: None, glass_ready: false, targets: None, frame_bg: None, stats: RtReflectStats::default() }),
+            state: Mutex::new(State { frame: 0, made: None, glass_ready: false, targets: None, frame_bg: [None, None], stats: RtReflectStats::default() }),
         }
     }
 
@@ -367,8 +388,10 @@ impl RtReflect {
             st.made = None;
         }
         let skyline_view = look.lighting_bindings().skyline_field;
-        let key = (dt.clone(), gb_n.texture().clone(), skyline_view.texture().clone());
-        if st.frame_bg.as_ref().is_none_or(|(k, _)| *k != key) {
+        let sky_p = look.sky.parity();
+        let prev_hdr = look.sky.reflect_view(1 - sky_p).unwrap_or_else(|| look.sky.dummy_hist.clone());
+        let key = (dt.clone(), gb_n.texture().clone(), skyline_view.texture().clone(), prev_hdr.texture().clone());
+        if st.frame_bg[sky_p].as_ref().is_none_or(|(k, _)| *k != key) {
             crate::hitch::mark(crate::hitch::Mark::BindGroupCreated, 1);
             let tv = |v| wgpu::BindingResource::TextureView(v);
             let (atmo_view, _) = look.sky.atmo_tables();
@@ -385,9 +408,10 @@ impl RtReflect {
                     wgpu::BindGroupEntry { binding: 6, resource: tv(atmo_view) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.sky_sampler) },
                     wgpu::BindGroupEntry { binding: 8, resource: tv(&skyline_view) },
+                    wgpu::BindGroupEntry { binding: 9, resource: tv(&prev_hdr) },
                 ],
             });
-            st.frame_bg = Some((key, bg));
+            st.frame_bg[sky_p] = Some((key, bg));
         }
         st.frame = st.frame.wrapping_add(1);
         let prev = st.made;
@@ -420,7 +444,7 @@ impl RtReflect {
             let groups = (size.0.div_ceil(8), size.1.div_ceil(8));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("rt-reflect"), timestamp_writes: lighting::compute_writes(ts, lighting::Q_RT_REFLECT) });
             pass.set_bind_group(0, scene.bind_group(), &[]);
-            pass.set_bind_group(1, &st.frame_bg.as_ref().unwrap().1, &[]);
+            pass.set_bind_group(1, &st.frame_bg[sky_p].as_ref().unwrap().1, &[]);
             pass.set_pipeline(&self.trace);
             pass.set_bind_group(2, &t.trace[p], &[]);
             pass.dispatch_workgroups(groups.0, groups.1, 1);
@@ -502,6 +526,7 @@ mod tests {
                 assert!(src.contains("fn rr_trace_glass("), "missing full-res glass trace entry point");
                 assert!(src.contains("fn rr_skyline_far_hit("), "missing skyline field miss handoff");
                 assert!(src.contains("rr_skyline_field"), "missing skyline field binding");
+                assert!(src.contains("rr_prev_hdr") && src.contains("fn rr_ssr_water("), "missing Hybrid Hi-Z SSR water reflection path");
                 assert!(src.contains("atmo_gain"), "missing exact physical sun_toa gain");
                 assert!(src.contains("let is_reveal =") && src.contains("let is_self ="), "missing recessed reveal & curved self-hit retry skip");
                 assert!(src.contains("smoothstep(0.0, pen, h - ray_y)"), "rr_skyline_far_hit must not falsely darken open sky above skyline");
@@ -511,6 +536,49 @@ mod tests {
                     .unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
                 let has_entry = m.entry_points.iter().any(|ep| ep.name == "rr_trace_glass");
                 assert!(has_entry, "naga module missing rr_trace_glass entry point");
+            }
+        }
+    }
+
+    /// (`--traced-windows`) off unless its switch is the last of the two; not part of `--window-glass`.
+    #[test]
+    fn traced_windows_is_off_unless_its_switch_is_last() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!traced_windows_in(&a(&[])), "off by default");
+        assert!(!traced_windows_in(&a(&["--play-look", "--glass-rt", "--window-glass"])), "not in the play look or the window glass");
+        assert!(traced_windows_in(&a(&["--shots", "v.json", "--play-look", "--traced-windows"])));
+        assert!(!traced_windows_in(&a(&["--traced-windows", "--no-traced-windows"])));
+        assert!(traced_windows_in(&a(&["--no-traced-windows", "--traced-windows", "--bench"])));
+        assert!(!traced_windows_in(&a(&["--traced-windowss"])), "exact names only");
+    }
+
+    /// (`--traced-windows`) the glass trace's window hits (`wg_window_hit`) validate with each
+    /// variant of the hit's light, and none of the switch's code is in the pass without it, the
+    /// window glass on or off.
+    #[test]
+    fn traced_windows_hits_validate_and_are_absent_when_off() {
+        for rt_refine in [false, true] {
+            for interior_pbr in [false, true] {
+                let base = crate::look::ShaderFeatures {
+                    rt_reflect: true,
+                    rt_refine,
+                    supermarket: interior_pbr,
+                    interior_pbr,
+                    unified_reflect: true,
+                    glass_rt: true,
+                    ..crate::look::ShaderFeatures::NONE
+                };
+                let on = crate::look::with_shader_features(crate::look::ShaderFeatures { traced_windows: true, ..base }, shader_source);
+                assert!(on.contains("fn wg_window_hit(") && on.contains("wg_window_hit(hit, o, l, rad, gd.a)"), "compiled in with the switch");
+                assert!(!on.contains("// sf:"), "no marker is left");
+                let m = wgpu::naga::front::wgsl::parse_str(&on).unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {}", e.emit_to_string(&on)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("window glass rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
+                let off = crate::look::with_shader_features(base, shader_source);
+                assert!(!off.contains("wg_window_hit") && !off.contains("WG_HIT_NEAR"), "off: none of the switch's code");
+                let glass = crate::look::with_shader_features(crate::look::ShaderFeatures { window_glass: true, ..base }, shader_source);
+                assert!(!glass.contains("wg_window_hit") && !glass.contains("WG_SHELL_M"), "--window-glass alone: none of the switch's code");
             }
         }
     }
