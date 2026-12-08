@@ -53,8 +53,9 @@ mod conservatory_models;
 mod monkeyflower;
 mod tea_tree;
 
-/// Render model ids past `eo_props::MODEL_COUNT` (instances carry these).
-pub const TREE_BASE: u32 = eo_props::MODEL_COUNT as u32;
+/// Render model ids past `eo_props::BASE_MODEL_COUNT` (instances carry these).
+/// `TREE_BASE` remains 36 to match `props_types.wgsl` `PR_TREE_BASE` and `PR_OH_BASE`.
+pub const TREE_BASE: u32 = eo_props::BASE_MODEL_COUNT as u32;
 pub const MAX_TREE_SPECIES: u32 = 32;
 pub const OH_BASE: u32 = TREE_BASE + MAX_TREE_SPECIES;
 pub const OH_POLE_STEEL: u32 = OH_BASE;
@@ -90,8 +91,14 @@ pub const SIGNAL_LAMP_MODELS: u32 = 2;
 /// (`--wall-meter-model`) Flush recessed PG&E stucco meter cabinet door (`wallMeterRecessed-v1.glb`)
 /// for zero-lot-line SF rowhouse fronts (`Model::WallMeter` with `variant == VARIANT_RECESSED`).
 pub const WALL_METER_RECESSED: u32 = SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS;
-/// The rear-yard fence (props_yards.rs, eo-app `--yard-detail`), after the recessed wall meter slot.
-pub const YARD_FENCE: u32 = WALL_METER_RECESSED + 1;
+/// Historic SF teal-blue double-globe Embarcadero streetlamp (`lampEmbarcadero-v1.glb`).
+pub const LAMP_EMBARCADERO: u32 = WALL_METER_RECESSED + 1;
+/// Modular Ferry Building south-arcade outdoor café patio (`ferryCafePatio-v1.glb`).
+pub const FERRY_CAFE_PATIO: u32 = LAMP_EMBARCADERO + 1;
+/// Flush circular cast-iron Embarcadero tree grate (`embarcaderoTreeGrate-v1.glb`).
+pub const EMBARCADERO_TREE_GRATE: u32 = FERRY_CAFE_PATIO + 1;
+/// The rear-yard fence (props_yards.rs, eo-app `--yard-detail`), after the Embarcadero prop slots.
+pub const YARD_FENCE: u32 = EMBARCADERO_TREE_GRATE + 1;
 /// The rear yards' objects (`yard_items.rs`; `--yard-detail` with the canopy map, off with `--no-yard-objects`).
 pub const YARD_ITEM_BASE: u32 = YARD_FENCE + 1;
 /// The backs of the yards' houses (`yard_backs.rs`; with the objects' switch's plants, off with `--no-yard-stairs`).
@@ -957,6 +964,69 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         cyl(b, m_metal, 0.03, 0.03, 0.42, 4, tone(pal("meterPole"), 1.0), [0.0, 0.9, 0.0], None);
         let c = out.finish();
         out.set(Model::WallMeter as u32, [n, c, c], [20.0, near, 0.0, near], 2, 0.0);
+    }
+    // Embarcadero & Ferry Building hero street props (`embarcadero-props-v1.provenance.json`):
+    // teal double-globe streetlamp (+2 meshes), south-arcade café patio (+3 meshes), and circular
+    // cast-iron tree grate (+1 mesh) — +6 meshes total, staying well under PROP_MESH_MAX (1280).
+    if let Some(emb) = eo_props::embarcadero_props::try_load(repo) {
+        let flat_n = flat_layer([128, 128, 255, 255], AUX_RES);
+        let flat_orm = flat_layer([255, 255, 0, 255], AUX_RES);
+        let white = flat_layer([255; 4], ALBEDO_RES);
+        let mut load_emb = |label: &str, prop: &eo_props::data::StreetProp, slot: u32, lod: [f32; 4], cast: u32, glow: bool, cluster_l1: Option<f32>, cluster_l2: Option<f32>| {
+            let Ok(g) = read_glb(repo, prop) else {
+                out.missing.push(format!("{label}: {} (unreadable)", prop.path));
+                return;
+            };
+            let map = |k: usize, res: u32, d: &Vec<u8>| match &g.maps[k] {
+                Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
+                None => d.clone(),
+            };
+            out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
+            out.sources.push(format!("{label}: {} (sha256 {})", prop.path, &prop.sha256[..12]));
+            let layer = out.layers.len() as i32 - 1;
+            let m = glb_mat(out.materials, layer);
+            let sockets = if glow { crate::props_lib::luminaire_sockets(&crate::props_lib::glow_parts(&g)) } else { vec![] };
+            let m_glow = sockets.first().map(|(_, params)| {
+                let k = glb_mat(out.materials, layer);
+                let mat = &mut out.materials[k as usize];
+                mat.flags |= crate::props_lib::P_LAMP_GLOW;
+                mat.emissive = *params;
+                k
+            });
+            let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for p in &g.positions {
+                for a in 0..3 {
+                    mn[a] = mn[a].min(p[a]);
+                    mx[a] = mx[a].max(p[a]);
+                }
+            }
+            let diag = ((mx[0] - mn[0]).powi(2) + (mx[1] - mn[1]).powi(2) + (mx[2] - mn[2]).powi(2)).sqrt();
+            match m_glow {
+                Some(mg) => add_mesh_glow(&mut out.b, m, mg, &g, sockets[0].1),
+                None => add_mesh(&mut out.b, m, &g.positions, &g.normals, &g.uvs, &g.indices),
+            }
+            let m0 = out.finish();
+            let m1 = match cluster_l1 {
+                Some(div) => {
+                    let (p1, n1, u1, i1) = cluster(&g, diag / div);
+                    add_mesh(&mut out.b, m, &p1, &n1, &u1, &i1);
+                    out.finish()
+                }
+                None => m0,
+            };
+            let m2 = match cluster_l2 {
+                Some(div) => {
+                    let (p2, n2, u2, i2) = cluster(&g, diag / div);
+                    add_mesh(&mut out.b, m, &p2, &n2, &u2, &i2);
+                    out.finish()
+                }
+                None => m1,
+            };
+            out.set(slot, [m0, m1, m2], lod, cast, 0.0);
+        };
+        load_emb("lampEmbarcadero", &emb.lamp, LAMP_EMBARCADERO, [40.0, 90.0, 0.0, near], cascades_for(5.45), x.luminaires, None, Some(14.0));
+        load_emb("ferryCafePatio", &emb.cafe_patio, FERRY_CAFE_PATIO, [28.0, 70.0, 0.0, near], cascades_for(2.58), false, Some(26.0), Some(11.0));
+        load_emb("embarcaderoTreeGrate", &emb.tree_grate, EMBARCADERO_TREE_GRATE, [24.0, 55.0, 0.0, 80.0], 0, false, None, None);
     }
     // pedestrian signal post
     {

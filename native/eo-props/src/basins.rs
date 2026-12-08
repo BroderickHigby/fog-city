@@ -72,7 +72,15 @@ pub fn basin_size(w: &PropsWorld, walk: f64) -> [f64; 2] {
 pub fn entry_basins(w: &PropsWorld, e: &Entry, props: &[Prop], out: &mut Vec<Prop>) {
     let o = &w.street.o;
     let scale = eo_data::groundscale::scale();
+    let grates: Vec<[f64; 2]> = props
+        .iter()
+        .filter(|p| p.model == Model::EmbarcaderoTreeGrate)
+        .map(|p| [p.pos[0], p.pos[2]])
+        .collect();
     for t in props.iter().filter(|p| matches!(p.model, Model::Tree | Model::Palm)) {
+        if grates.iter().any(|g| (g[0] - t.pos[0]).hypot(g[1] - t.pos[2]) < 0.75) {
+            continue;
+        }
         let Some((s, _, lat)) = project(e, t.pos[0], t.pos[2]) else { continue };
         let k = if lat >= 0.0 { 0 } else { 1 };
         let walk = e.walks[k];

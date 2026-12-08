@@ -165,7 +165,11 @@ impl Dims {
 
     /// A lamp's head: (height over the foot, reach toward the street), at its scale.
     pub fn lamp_head(&self, p: &Prop) -> (f64, f64) {
-        let (h, r) = if p.model == Model::LampHistoric { (self.column.0, 0.0) } else { self.district };
+        let (h, r) = match p.model {
+            Model::LampHistoric => (self.column.0, 0.0),
+            Model::LampEmbarcadero => (crate::embarcadero_props::LAMP_LIGHT_HEIGHT_M, 0.0),
+            _ => self.district,
+        };
         (h * p.scale[1] as f64, r * p.scale[0] as f64)
     }
 
@@ -200,10 +204,12 @@ pub fn extents(d: &Dims, p: &Prop, out: &mut Vec<Extent>) {
             out.push(Extent::new(x, z, TRUNK_R_M, y, y + h));
             out.push(Extent::new(x, z, PALM_CROWN * h, y + 0.8 * h, y + h));
         }
-        Model::TactilePad | Model::TreeBasin => out.push(Extent::new(x, z, sc(0).max(sc(2)) / 2.0, y, y + 0.05)),
-        Model::LampHistoric | Model::LampBanner | Model::LampCobra => {
+        Model::TactilePad | Model::TreeBasin | Model::EmbarcaderoTreeGrate => out.push(Extent::new(x, z, sc(0).max(sc(2)) / 2.0, y, y + 0.05)),
+        Model::FerryCafePatio => out.push(Extent::new(x, z, 2.1 * sc(0), y, y + 2.6 * sc(1))),
+        Model::LampHistoric | Model::LampBanner | Model::LampCobra | Model::LampEmbarcadero => {
             let (head, reach) = d.lamp_head(p);
-            let kind_h = d.kinds[p.model as usize].map(|k| k.1).unwrap_or(7.62) * sc(1);
+            let default_h = if p.model == Model::LampEmbarcadero { 5.45 } else { 7.62 };
+            let kind_h = d.kinds[p.model as usize].map(|k| k.1).unwrap_or(default_h) * sc(1);
             out.push(Extent::new(x, z, 0.25, y, y + kind_h.max(head + 0.4)));
             if reach > 0.0 {
                 // the arm and head toward the street: -(sin yaw, cos yaw), as the luminaire's.
@@ -325,7 +331,7 @@ pub fn clear_tile(w: &PropsWorld, s: &StructureWorld, key: (i32, i32), t: &mut T
         }
         match clear_prop(s, d, p, stats) {
             Some(q) => kept.push(q),
-            None if matches!(p.model, Model::LampHistoric | Model::LampBanner | Model::LampCobra) => dropped_lamps.push(p.pos.map(f64::to_bits)),
+            None if matches!(p.model, Model::LampHistoric | Model::LampBanner | Model::LampCobra | Model::LampEmbarcadero) => dropped_lamps.push(p.pos.map(f64::to_bits)),
             None => {}
         }
     }

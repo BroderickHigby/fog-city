@@ -28,6 +28,7 @@ pub mod basins; // street tree basins (`--tree-basins`)
 pub mod boats; // moored boats at the floating docks' berths (eo-app `--no-boats`)
 pub mod clearance;
 pub mod data;
+pub mod embarcadero_props; // Embarcadero teal double-globe lamps, Ferry café patios, circular grates & plaza exclusion
 pub mod eztree;
 pub mod furniture;
 pub mod ground_plants; // the street's ground plants: basins, kerb strips, joints, ivy (eo-app `--basin-plants` .. `--wall-ivy`)
@@ -130,9 +131,21 @@ pub enum Model {
     /// the walk, 1, along the kerb), local +Z along the kerb; `variant` = the grade along
     /// the kerb as mm per m + 1000 (props_types.wgsl `PR_TREE_BASIN` tilts it, as the pad).
     TreeBasin = 35,
+    /// Historic San Francisco teal-blue double-globe Embarcadero streetlamp (`lampEmbarcadero-v1.glb`).
+    /// Dispatched to `eo_render::props_lib2::LAMP_EMBARCADERO` so `TREE_BASE` remains 36.
+    LampEmbarcadero = 36,
+    /// Modular Ferry Building south-arcade outdoor café patio (`ferryCafePatio-v1.glb`).
+    /// Dispatched to `eo_render::props_lib2::FERRY_CAFE_PATIO`.
+    FerryCafePatio = 37,
+    /// Circular cast-iron Embarcadero tree grate (`embarcaderoTreeGrate-v1.glb`).
+    /// Dispatched to `eo_render::props_lib2::EMBARCADERO_TREE_GRATE`.
+    EmbarcaderoTreeGrate = 38,
 }
 
-pub const MODEL_COUNT: usize = 36;
+/// Number of base `Model` variants mapped 1:1 into render indices `0..BASE_MODEL_COUNT`
+/// (before `eo_render::props_lib2::TREE_BASE = 36`, matching `props_types.wgsl` `PR_TREE_BASE`).
+pub const BASE_MODEL_COUNT: usize = 36;
+pub const MODEL_COUNT: usize = 39;
 
 impl Model {
     /// The model a street-furniture kind (`STREET_FURNITURE_KINDS` id) draws as; None for the
@@ -624,6 +637,8 @@ impl PropsWorld {
         out.trees.sort_unstable_by_key(|t| t.0);
         // (`--lot-cars`) the cars in the car parks' stalls whose middle is in the tile
         out.parked.extend(lots::plan_tile(self, key));
+        // Embarcadero Ferry Building south-arcade outdoor café patios (`ferryCafePatio-v1.glb`).
+        embarcadero_props::plan_tile_cafes(self, key, &mut out);
         // Junction props: corner pads and signals owned by the node's tile.
         if let Some(t) = self.street.tiles.get(&key) {
             for &ni in &t.nodes {
@@ -1164,7 +1179,7 @@ mod streetscape_hook_tests {
                         Model::ParkingMeter | Model::PayStation => c.meters += 1,
                         Model::WasteBin => c.bins += 1,
                         Model::SignPole | Model::BusStopFlag | Model::SignPost => c.signs += 1,
-                        Model::LampHistoric | Model::LampBanner | Model::LampCobra => c.lamps += 1,
+                        Model::LampHistoric | Model::LampBanner | Model::LampCobra | Model::LampEmbarcadero => c.lamps += 1,
                         _ => {}
                     }
                 }

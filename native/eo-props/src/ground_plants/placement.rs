@@ -322,7 +322,10 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
         if basin.is_some_and(|bs| in_basin(bs, x, z, -0.05)) && kind == Strip::Curb {
             continue;
         }
-        if w.street.buildings.contains(x, z) || !same_level(w, e, sm, lat, x, z) {
+        if w.street.buildings.contains(x, z)
+            || crate::embarcadero_props::in_ferry_plaza_exclusion(x, z)
+            || !same_level(w, e, sm, lat, x, z)
+        {
             continue;
         }
         if let Some(bed) = bed {
@@ -359,7 +362,11 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
             let du = (unit(r) as f64 - 0.5) * 0.5 * (u1 - u0) / nu as f64;
             let ds = (unit(r.rotate_left(11)) as f64 - 0.5) * 0.6 * pitch;
             let (x, z, _) = at(e, s + ds, side * (u + du));
-            if (x - tree.pos[0]).hypot(z - tree.pos[2]) < TRUNK_CLEAR_M + 0.1 || w.street.buildings.contains(x, z) || !same_level(w, e, s + ds, lat, x, z) {
+            if (x - tree.pos[0]).hypot(z - tree.pos[2]) < TRUNK_CLEAR_M + 0.1
+                || w.street.buildings.contains(x, z)
+                || crate::embarcadero_props::in_ferry_plaza_exclusion(x, z)
+                || !same_level(w, e, s + ds, lat, x, z)
+            {
                 continue;
             }
             // drifts: the species follows a slow field along the strip, mixed at its edges.
@@ -390,7 +397,7 @@ fn kerb_strip(w: &PropsWorld, e: &Entry, tree: &Prop, kind: Strip, basins: &[&Pr
         let s = s0 + (s1 - s0) * unit(r.rotate_left(3)) as f64;
         let u = u0 + (u1 - u0) * unit(r.rotate_left(7)) as f64;
         let (x, z, _) = at(e, s, side * u);
-        if !same_level(w, e, s, lat, x, z) {
+        if crate::embarcadero_props::in_ferry_plaza_exclusion(x, z) || !same_level(w, e, s, lat, x, z) {
             continue;
         }
         let id = if q == 0 { index("litter") } else { index(if unit(r.rotate_left(9)) < 0.5 { "poa" } else { "dandelion" }) };
@@ -472,6 +479,9 @@ fn cracks(w: &PropsWorld, e: &Entry, basins: &[&Prop], o: &mut Out) {
                         _ => lat - off,
                     };
                     let (x, z, f) = at(e, ss, side * u);
+                    if crate::embarcadero_props::in_ferry_plaza_exclusion(x, z) {
+                        continue;
+                    }
                     if basins.iter().any(|bs| in_basin(bs, x, z, 0.05)) || (line != 2 && w.street.buildings.contains(x, z)) {
                         continue;
                     }
@@ -508,9 +518,10 @@ fn verge_clump(x: f64, z: f64, period: f64) -> f64 {
     a + (b - a) * uz
 }
 
-/// Whether `(x, z)` lies on unpaved verge soil (never hardscape paving or inside a building).
+/// Whether `(x, z)` lies on unpaved verge soil (never hardscape paving, inside a building,
+/// or on the paved Ferry Building plaza / Embarcadero promenade apron).
 fn is_verge_soil(w: &PropsWorld, x: f64, z: f64) -> bool {
-    if w.street.buildings.contains(x, z) {
+    if w.street.buildings.contains(x, z) || crate::embarcadero_props::in_ferry_plaza_exclusion(x, z) {
         return false;
     }
     matches!(w.street.paved_layer_at(x, z), None | Some(eo_street::Layer::Verge) | Some(eo_street::Layer::Ground))
@@ -808,6 +819,10 @@ fn ivy(w: &PropsWorld, e: &Entry, o: &mut Out) {
                 let sc = s + 0.5 * wid;
                 let Some(u) = facade(w, e, k, sc.min(r1)) else { break };
                 let (x, z, f) = at(e, sc.min(r1), side * (u - 0.02));
+                if crate::embarcadero_props::in_ferry_plaza_exclusion(x, z) {
+                    s += wid;
+                    continue;
+                }
                 // the patch faces the street: its local +Z from the wall toward the kerb.
                 let (vx, vz) = (-side * f.nx, -side * f.nz);
                 let yaw = vx.atan2(vz) as f32;
