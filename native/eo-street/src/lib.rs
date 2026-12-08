@@ -604,6 +604,10 @@ pub struct StreetWorld {
     /// Centreline pieces of every carriageway: (entry, a, b, half), gridded.
     road_cells: HashMap<(i32, i32), Vec<u32>>,
     road_pieces: Vec<(u32, [f64; 2], [f64; 2], f64)>,
+    /// Mapped waterfront promenade footways (`Herb Caen Way...`) excluded from
+    /// carriageway generation: (a, b, half_width), gridded for verge/frontage seams.
+    promenade_cells: HashMap<(i32, i32), Vec<u32>>,
+    promenade_pieces: Vec<([f64; 2], [f64; 2], f64)>,
     node_cells: HashMap<(i32, i32), Vec<u32>>,
     corner_bounds: Vec<[[f64; 2]; 2]>,
     /// `ramp-running-slope-max` (drawnSurfaceAt's walking slope).
@@ -848,6 +852,25 @@ impl StreetWorld {
                 }
             }
         }
+        let mut promenade_cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        let mut promenade_pieces = vec![];
+        for seg in &city.segments {
+            if !o.exclude_highways.contains(&seg.highway) || !seg.street_name.starts_with("Herb Caen Way") {
+                continue;
+            }
+            let half_w = if seg.width.is_finite() && seg.width > 0.0 { seg.width * 0.5 } else { o.min_sidewalk_width };
+            for w in seg.points.windows(2) {
+                let id = promenade_pieces.len() as u32;
+                promenade_pieces.push((w[0], w[1], half_w));
+                let (x0, x1) = (w[0][0].min(w[1][0]) - half_w, w[0][0].max(w[1][0]) + half_w);
+                let (z0, z1) = (w[0][1].min(w[1][1]) - half_w, w[0][1].max(w[1][1]) + half_w);
+                for gz in (z0 / 32.0).floor() as i32..=(z1 / 32.0).floor() as i32 {
+                    for gx in (x0 / 32.0).floor() as i32..=(x1 / 32.0).floor() as i32 {
+                        promenade_cells.entry((gx, gz)).or_default().push(id);
+                    }
+                }
+            }
+        }
         let mut node_cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
         for (ni, n) in plan.nodes.iter().enumerate() {
             let r = n.approaches.iter().map(|a| a.trim + a.half).fold(0.0, f64::max);
@@ -880,6 +903,8 @@ impl StreetWorld {
             buildings,
             road_cells,
             road_pieces,
+            promenade_cells,
+            promenade_pieces,
             node_cells,
             corner_bounds,
             ramp_running_slope_max,
@@ -1500,6 +1525,43 @@ impl StreetWorld {
             if d < half {
                 return true;
             }
+        }
+        false
+    }
+
+    /// Whether (x, z) lies inside a mapped bayside waterfront promenade footway
+    /// (`Herb Caen Way...`) from the city data.
+    pub(crate) fn on_promenade(&self, x: f64, z: f64) -> bool {
+        let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
+        let Some(list) = self.promenade_cells.get(&k) else { return false };
+        for &id in list {
+            let (a, b, half_w) = self.promenade_pieces[id as usize];
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = dx * dx + dz * dz;
+            let t = if len2 > 1e-12 { (((x - a[0]) * dx + (z - a[1]) * dz) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            let d = ((x - a[0] - dx * t).powi(2) + (z - a[1] - dz * t).powi(2)).sqrt();
+            if d <= half_w {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether marching outward along `out` from a sidewalk edge meets a mapped
+    /// bayside waterfront promenade within `frontage_reach` (so the walk joins the
+    /// promenade/plaza apron flush instead of dropping into a sloped dirt verge).
+    pub(crate) fn promenade_ahead(&self, p: [f64; 2], out: [f64; 2]) -> bool {
+        if self.promenade_pieces.is_empty() {
+            return false;
+        }
+        let step = self.o.frontage_step.max(0.05);
+        let reach = self.o.frontage_reach * eo_data::groundscale::scale();
+        let mut s = step;
+        while s <= reach + 1e-6 {
+            if self.on_promenade(p[0] + out[0] * s, p[1] + out[1] * s) {
+                return true;
+            }
+            s += step;
         }
         false
     }
