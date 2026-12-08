@@ -1126,6 +1126,13 @@ impl InlandWater {
         self.inland_bank_sdf_at(x, z, margin_m).is_some()
     }
 
+    /// Bounding rectangles `[min_x, min_z, max_x, max_z]` of every mapped inland water body,
+    /// used to refine 2 m terrain bank patches (`ParkPatches`) so coarse 8 m DEM triangles
+    /// never poke through citywide lakes when `--golden-gate-park` is off.
+    pub fn lake_bounds(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
+        self.bodies.iter().map(|b| [b.bounds.min_x, b.bounds.min_z, b.bounds.max_x, b.bounds.max_z])
+    }
+
     /// Build littoral water surface structures for every water body in this set,
     /// routed through `eo-render`'s shared `"lake-littoral"` optical lake shader.
     pub fn structures(&self) -> Vec<Structure> {
