@@ -268,6 +268,7 @@ fn base_args() -> Args {
         structures: None, // `--structures` (quality::Switches)
         facade_clutter: 0, // `--facade-clutter` (quality::Switches)
         kit_detail: false, // `--kit-detail` (quality::Switches)
+        urban_curb_edges: false, // `--urban-curb-edges` (quality::Switches)
         player_contact: false, // below, from `Presence`
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
@@ -372,6 +373,18 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-haze-medium" => a.look.sky.haze_medium = false,
             "--far-haze" | "--no-far-haze" => a.look.far_haze = s == "--far-haze",
             "--far-filter" | "--no-far-filter" => a.look.far_filter = s == "--far-filter",
+            "--deck-sun" => a.look.sky.deck_sun = true,
+            "--no-deck-sun" => a.look.sky.deck_sun = false,
+            "--ground-light" => a.look.sky.ground_light = true,
+            "--no-ground-light" => a.look.sky.ground_light = false,
+            "--cloud-fringe" => a.look.sky.cloud_fringe = true,
+            "--no-cloud-fringe" => a.look.sky.cloud_fringe = false,
+            "--photo-tonemap" => a.look.photo_tonemap = true,
+            "--no-photo-tonemap" => a.look.photo_tonemap = false,
+            "--lawn-mix" | "--no-lawn-mix" => {}
+            "--lawn-kinds" | "--no-lawn-kinds" => {}
+            "--lawn-photoreal" | "--no-lawn-photoreal" => {}
+            "--foliage-photoreal" | "--no-foliage-photoreal" => {}
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
@@ -2019,6 +2032,7 @@ mod window {
         _local: Option<LocalServer>,
         map: ActionMap,
         raw: RawInput,
+        lift_floor_requested: u8,
         looking: bool,
         last: Instant,
         fps_frames: u32,
@@ -2054,6 +2068,7 @@ mod window {
             _local: local,
             map: ActionMap::default(),
             raw: RawInput::default(),
+            lift_floor_requested: 0,
             looking: false,
             last: Instant::now(),
             fps_frames: 0,
@@ -2125,13 +2140,15 @@ mod window {
             let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
             if photo_on {
                 // photo mode freezes the local player's input only: empty inputs go on to the server.
+                self.lift_floor_requested = 0;
                 s.step(&StepInput::default(), dt);
             } else {
                 let frame = self.map.resolve(&mut self.raw, dt, false);
                 if let Some(p) = s.pred.as_mut() {
                     p.player.look(frame.look_yaw, frame.look_pitch);
                 }
-                s.step(&StepInput::from_frame(&frame), dt);
+                let lift_floor = std::mem::take(&mut self.lift_floor_requested);
+                s.step(&StepInput { lift_floor, ..StepInput::from_frame(&frame) }, dt);
             }
             let driving = s.pred.as_ref().is_some_and(|p| matches!(p.player.mode, Mode::Driving(_)));
             if let Some(radio) = &mut g.radio {
@@ -2185,12 +2202,13 @@ mod window {
                 g.agents.parked = g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec();
             }
             g.agents.pump(&g.ctx, &g.renderer, [cam.eye.x as f64, cam.eye.z as f64, 0.0], dt);
-            // a lift's car on a ride, or closing after it (lifts.rs)
+            // a lift's car on a ride, or live interactive station shafts (lifts.rs)
             if let Some(cars) = &self.world.lift_cars
                 && let Ok(mut cars) = cars.lock()
             {
-                let ride = s.pred.as_ref().and_then(|p| p.player.lift_car(&p.cw));
-                for (at, v) in cars.update(ride, dt) {
+                let ride = s.pred.as_ref().and_then(|p| p.player.lift_ride_car(&p.cw));
+                let shafts = s.pred.as_ref().map(|p| p.player.lift_shaft_cars(&p.cw)).unwrap_or_default();
+                for (at, v) in cars.update_all(ride, &shafts, dt) {
                     g.renderer.write_vertices(&g.ctx.queue, at, &v);
                 }
             }
@@ -2205,14 +2223,21 @@ mod window {
             g.ui.hud.prompt = if photo_on {
                 None
             } else {
-                s.pred.as_ref()
-                    .and_then(|p| {
-                        p.player
-                            .lift_prompt(&p.cw)
-                            .map(|pr| crate::fade::prompt_text(&pr))
-                            .or_else(|| p.player.lift_choice(&p.cw).map(|(o, n)| crate::fade::choice_text(&o, &n)))
-                    })
-                    .map(|t| ("E".to_string(), t))
+                s.pred.as_ref().and_then(|p| {
+                    p.player
+                        .lift_hud(&p.cw)
+                        .map(|h| crate::play::format_lift_hud_prompt(&h))
+                        .or_else(|| {
+                            p.player
+                                .lift_prompt(&p.cw)
+                                .map(|pr| ("E".to_string(), crate::fade::prompt_text(&pr)))
+                        })
+                        .or_else(|| {
+                            p.player
+                                .lift_choice(&p.cw)
+                                .map(|(o, n)| ("E".to_string(), crate::fade::choice_text(&o, &n)))
+                        })
+                })
             };
             // HUD: the connection state and ping in the objective chip.
             let (title, sub) = s.hud();
@@ -2368,6 +2393,22 @@ mod window {
                                         el.exit();
                                     }
                                     return;
+                                }
+                                // Direct floor selection (`1..=3`) inside an interactive station elevator cab.
+                                if !event.repeat
+                                    && !photo_on
+                                    && self.session.pred.as_ref().is_some_and(|p| p.player.in_lift_cab(&p.cw))
+                                {
+                                    let floor = match code {
+                                        KeyCode::Digit1 | KeyCode::Numpad1 => Some(1),
+                                        KeyCode::Digit2 | KeyCode::Numpad2 => Some(2),
+                                        KeyCode::Digit3 | KeyCode::Numpad3 => Some(3),
+                                        _ => None,
+                                    };
+                                    if let Some(f) = floor {
+                                        self.lift_floor_requested = f;
+                                        return;
+                                    }
                                 }
                                 // Presence: emotes, lounging and fast travel (sent once per press).
                                 if !event.repeat && !photo_on {

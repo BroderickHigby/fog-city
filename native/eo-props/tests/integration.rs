@@ -1,5 +1,6 @@
 mod boats;
 mod ground_plants_city;
+mod hydrant_seating;
 mod kerb_stalls;
 mod lot_cars;
 mod off_fingerprint;

@@ -243,3 +243,92 @@ fn street_wells_seal_entry_threshold_and_perimeter_below_sidewalk_grade() {
         assert!(min_y <= w.top_y - 0.85, "well {idx} granite foundation skirt only dropped to {min_y:.3} vs top_y {:.3}", w.top_y);
     }
 }
+
+#[test]
+fn street_well_bottom_landing_seals_under_newel_and_sits_flush_with_concourse() {
+    let (_, b) = build();
+    let d = subway::dimensions().unwrap();
+    let esc_w = d.get("escalatorWidth").unwrap();
+    let floor_y = b.level_y[&-1];
+
+    // Collect every horizontal-ish bottom-landing triangle (`well-floor` and `stainless`) in the street wells
+    let mut landing_tris: Vec<(&str, [[f64; 3]; 3], [f32; 3])> = vec![];
+    for st in b.deck.structures.iter().filter(|s| s.name.contains(":well-floor:") || s.name.contains(":stainless:")) {
+        let pos = &st.mesh.positions;
+        let col = &st.mesh.colors;
+        for tri in st.mesh.indices.chunks_exact(3) {
+            let p = |k: u32| {
+                let i = k as usize * 3;
+                [pos[i] as f64, pos[i + 1] as f64, pos[i + 2] as f64]
+            };
+            let (a, b0, c) = (p(tri[0]), p(tri[1]), p(tri[2]));
+            let (y_min, y_max) = (a[1].min(b0[1]).min(c[1]), a[1].max(b0[1]).max(c[1]));
+            if y_min >= floor_y - 0.01 && y_max <= floor_y + 0.02 && (y_max - y_min) < 0.002 {
+                let i0 = tri[0] as usize * 3;
+                let rgb = [col[i0], col[i0 + 1], col[i0 + 2]];
+                landing_tris.push((st.name.as_str(), [a, b0, c], rgb));
+            }
+        }
+    }
+
+    let sample_at = |q: [f64; 2]| -> Option<(&str, f64, [f32; 3])> {
+        let mut best: Option<(&str, f64, [f32; 3])> = None;
+        for &(name, tri, rgb) in &landing_tris {
+            let (a, b0, c) = (tri[0], tri[1], tri[2]);
+            let det = (b0[2] - c[2]) * (a[0] - c[0]) + (c[0] - b0[0]) * (a[2] - c[2]);
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            let l1 = ((b0[2] - c[2]) * (q[0] - c[0]) + (c[0] - b0[0]) * (q[1] - c[2])) / det;
+            let l2 = ((c[2] - a[2]) * (q[0] - c[0]) + (a[0] - c[0]) * (q[1] - c[2])) / det;
+            let l3 = 1.0 - l1 - l2;
+            if l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 {
+                let y = l1 * a[1] + l2 * b0[1] + l3 * c[1];
+                if best.is_none_or(|cur| y > cur.1) {
+                    best = Some((name, y, rgb));
+                }
+            }
+        }
+        best
+    };
+
+    assert_eq!(b.wells.len(), 6);
+    for (idx, w) in b.wells.iter().enumerate() {
+        let xl = -w.half;
+        let xs0 = xl + 0.2;
+        let xs1 = xs0 + esc_w;
+        let xr = xs1 + 0.2;
+        // 1. ZERO black void hole under left/right escalator newels (`xl..xs0` and `xs1..xr`) or across
+        //    the entire bottom access plate (`s_end - 0.90 .. s_end - 0.05`) and stair landing (`xr..+half`)!
+        for &s_off in &[0.85, 0.50, 0.15] {
+            let s = w.s_end - s_off;
+            for xi in 0..=30 {
+                let x = -w.half + 0.04 + (2.0 * w.half - 0.08) * (xi as f64 / 30.0);
+                let hit = sample_at(w.xz(s, x));
+                assert!(
+                    hit.is_some(),
+                    "well {idx}: black void hole in bottom landing at s=s_end-{s_off:.2}, x={x:.3} (under-newel zone xs1={xs1:.2}..xr={xr:.2})"
+                );
+            }
+        }
+        // Specifically verify the old 0.20 m hole under the right escalator newel (`xs1 + 0.10`) is sealed with stainless
+        let newel_hit = sample_at(w.xz(w.s_end - 0.40, xs1 + 0.10)).expect("under-newel bottom stainless deck");
+        assert!(newel_hit.0.contains(":stainless:"), "well {idx}: under-newel deck is {}, want stainless", newel_hit.0);
+        assert!((newel_hit.1 - floor_y).abs() <= 0.005, "well {idx}: under-newel deck y={:.4} vs floor_y={floor_y:.4}", newel_hit.1);
+
+        // 2. Stair bottom landing sits flush (`<= 2.5 mm`, not `+6 mm`) with matching light concourse tone,
+        //    and meets a brushed-stainless expansion strip along `s_end`.
+        let stair_x = 0.5 * (xr + w.half);
+        let stair_hit = sample_at(w.xz(w.s_end - 0.40, stair_x)).expect("stair bottom landing");
+        assert!(stair_hit.0.contains(":well-floor:"), "well {idx}: stair landing mesh {}", stair_hit.0);
+        assert!(
+            (stair_hit.1 - floor_y).abs() <= 0.0025,
+            "well {idx}: stair landing raised by {:.4} m above floor_y (> 2.5 mm)",
+            stair_hit.1 - floor_y
+        );
+        let luma = 0.2126 * stair_hit.2[0] + 0.7152 * stair_hit.2[1] + 0.0722 * stair_hit.2[2];
+        assert!(luma >= 0.60, "well {idx}: stair landing too dark (luma={luma:.3} < 0.60)");
+        let exp_hit = sample_at(w.xz(w.s_end + 0.015, stair_x)).expect("stair stainless expansion strip");
+        assert!(exp_hit.0.contains(":stainless:"), "well {idx}: missing stainless expansion strip at s_end");
+    }
+}

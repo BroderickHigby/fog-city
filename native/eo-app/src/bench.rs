@@ -2283,6 +2283,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["injury_fx"] = serde_json::json!(args.look.injury_fx); // optional incident smoke/debris (`--no-injury-fx`)
     out["street_tapers"] = serde_json::json!(crate::street_tapers()); // the kerbs tapered at plain joints (`--street-tapers`)
     out["market_brick"] = serde_json::json!(eo_street::options::market_brick()); // Market Street's surveyed brick footways (`--market-brick`)
+    out["urban_curb_edges"] = serde_json::json!(eo_street::options::urban_curb_edges()); // vertical concrete curb edges on paved sidewalks (`--urban-curb-edges`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["bike_lane_green"] = serde_json::json!(eo_street::options::bike_lane_green()); // their green at the standards' colour (`--bike-lane-green`)
     out["white_posts"] = serde_json::json!(eo_render::weathering::white_posts()); // their tubular markers white (`--white-posts`)

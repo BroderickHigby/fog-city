@@ -788,6 +788,18 @@ impl Flags {
                 "--no-haze-medium" => args.look.sky.haze_medium = false,
                 "--far-haze" | "--no-far-haze" => args.look.far_haze = s == "--far-haze",
                 "--far-filter" | "--no-far-filter" => args.look.far_filter = s == "--far-filter",
+                "--deck-sun" => args.look.sky.deck_sun = true,
+                "--no-deck-sun" => args.look.sky.deck_sun = false,
+                "--ground-light" => args.look.sky.ground_light = true,
+                "--no-ground-light" => args.look.sky.ground_light = false,
+                "--cloud-fringe" => args.look.sky.cloud_fringe = true,
+                "--no-cloud-fringe" => args.look.sky.cloud_fringe = false,
+                "--photo-tonemap" => args.look.photo_tonemap = true,
+                "--no-photo-tonemap" => args.look.photo_tonemap = false,
+                "--lawn-mix" | "--no-lawn-mix" => {}
+                "--lawn-kinds" | "--no-lawn-kinds" => {}
+                "--lawn-photoreal" | "--no-lawn-photoreal" => {}
+                "--foliage-photoreal" | "--no-foliage-photoreal" => {}
                 "--volumetric-clouds" => args.look.sky.volumetric_clouds = true,
                 "--no-volumetric-clouds" => args.look.sky.volumetric_clouds = false,
                 "--weather-fx" => args.look.sky.weather_fx = true,
@@ -920,6 +932,7 @@ pub(crate) fn live_look(start: &eo_render::look::LookOptions, wanted: &eo_render
     let dof = start.sky.dof && wanted.sky.dof;
     let motion_blur = start.sky.motion_blur && wanted.sky.motion_blur;
     let bloom_karis = start.sky.bloom_karis && wanted.sky.bloom_karis;
+    let photo_tonemap = start.photo_tonemap && wanted.photo_tonemap;
     let render_scale = if start.sky.render_scale < 0.999 || start.sky.taa_polish {
         wanted.sky.render_scale.clamp(0.5, 1.0)
     } else {
@@ -940,6 +953,7 @@ pub(crate) fn live_look(start: &eo_render::look::LookOptions, wanted: &eo_render
     out.sky.dof = dof;
     out.sky.motion_blur = motion_blur;
     out.sky.bloom_karis = bloom_karis;
+    out.photo_tonemap = photo_tonemap;
     out.sky.render_scale = render_scale;
     out
 }
@@ -1073,6 +1087,7 @@ fn default_args() -> Args {
         structures: None, // `--structures` (quality::Switches)
         facade_clutter: 0, // `--facade-clutter` (quality::Switches)
         kit_detail: false, // `--kit-detail` (quality::Switches)
+        urban_curb_edges: false, // `--urban-curb-edges` (quality::Switches)
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
@@ -2018,6 +2033,7 @@ mod window {
             eprintln!("settings: quality {}, sun shadows {}, grade-separated roads {s} (the settings file under the line's switches; --no-settings-apply ignores it)", args.quality.name(), if args.look.shadows { "on" } else { "off" });
         }
         eo_kit::typology::set_detail(args.kit_detail);
+        eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
         let world = load_world(args)?;
         let spawn = crate::bench::spawn();
         let ground = world.elevation.ground(spawn[0] as f64, spawn[1] as f64) as f32;
@@ -2654,14 +2670,17 @@ mod tests {
 
     /// All subway switches parse in `--ui`, `--ui-bench`, and `--capture-ui` without
     /// changing default args or enabling `--subway` / `--subway-art` by default. The one
-    /// arg `--subway` does change is its interior lighting (quality.rs: `--interior-volumes`
-    /// follows `--subway` unless given), so that field is compared apart.
+    /// arg `--subway` does change is its interior lighting (quality.rs: `--interior-volumes`,
+    /// `--station-patina` and `--station-gi` follow `--subway` unless given), so those fields
+    /// are compared apart.
     #[test]
     fn the_ui_line_takes_the_subway_switches() {
         let base = args(&["--ui"], None);
         let d = Settings::default();
         let but_volumes = |mut a: Args| {
             a.look.interior_volumes = base.look.interior_volumes;
+            a.look.station_patina = base.look.station_patina;
+            a.look.station_gi = base.look.station_gi;
             a
         };
         for &flag in crate::SUBWAY_SWITCHES {
@@ -2673,6 +2692,10 @@ mod tests {
         assert!(same(&but_volumes(args(&["--ui", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"], None)), &base));
         assert!(args(&["--ui", "--subway"], None).look.interior_volumes, "--subway brings its interior lighting");
         assert!(!args(&["--ui", "--subway", "--no-interior-volumes"], None).look.interior_volumes);
+        assert!(!base.look.station_patina && !base.look.station_gi, "the station's patina and GI are off without --subway");
+        let sub = args(&["--ui", "--subway"], None);
+        assert!(sub.look.station_patina && sub.look.station_gi, "--subway brings the station's patina and GI");
+        assert!(!args(&["--ui", "--subway", "--no-station-patina", "--no-station-gi"], None).look.station_patina);
         assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
     }
 }

@@ -795,7 +795,13 @@ impl Station {
         let resolved: Vec<u32> = model
             .materials
             .iter()
-            .map(|m| materials.named(&format!("subway-station/{}", m.name), station_material(m, tr.get(&m.name).copied().unwrap_or(0.0))))
+            .map(|m| {
+                let mut mat = station_material(m, tr.get(&m.name).copied().unwrap_or(0.0));
+                if !mat.is_blend() {
+                    mat.flags |= eo_render::authored::F_STATION_SPECIAL;
+                }
+                materials.named(&format!("subway-station/{}", m.name), mat)
+            })
             .collect();
         let tex_path = root.join(DIR).join(TEXTURES_FILE);
         let textures = if textures_on() && tex_path.exists() {

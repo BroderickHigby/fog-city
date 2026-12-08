@@ -303,6 +303,20 @@ struct BakeCtx {
     map: PlaneMap,
 }
 
+/// Convert a baked/cached Rgba16Float volume tile payload into Rgba8Snorm
+/// (4 B/texel instead of 8 B/texel). Every ambient-volume channel `(a0, ax, ay, az)`
+/// and `(g0, gx, gy, gz)` is mathematically bounded in `[-1, 1]` (ambient_bake.rs
+/// `coefficients` / `ground_coefficients`), so `Rgba8Snorm` halves 3D texture
+/// footprint and trilinear bandwidth with zero WGSL unpack cost and <0.004 max error.
+fn f16_rgba_to_snorm8(src: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(src.len() / 2);
+    for ch in src.chunks_exact(2) {
+        let v = bake::f16_value(u16::from_le_bytes([ch[0], ch[1]]));
+        out.push((v.clamp(-1.0, 1.0) * 127.0).round() as i8 as u8);
+    }
+    out
+}
+
 impl BakeCtx {
     fn rank(&self, r: &Req, cam: [f64; 2]) -> f64 {
         let (c, extra) = match r {
@@ -329,19 +343,19 @@ impl BakeCtx {
                 let z0 = at.1 as f64 * bake::TILE_M;
                 if self.map.misses([x0, z0, x0 + bake::TILE_M, z0 + bake::TILE_M]) {
                     // off the city's plane: open sky (and ground), nothing to bake or keep.
-                    return Done { req: r, payload: bake::volume_payload(&Block::open(c as usize, bake::LAYERS, spec.ground)), plane_box: (0, 0, 0, 0), cached: true, ms: 0.0 };
+                    return Done { req: r, payload: f16_rgba_to_snorm8(&bake::volume_payload(&Block::open(c as usize, bake::LAYERS, spec.ground))), plane_box: (0, 0, 0, 0), cached: true, ms: 0.0 };
                 }
                 let path = self.cache_dir.as_ref().map(|d| bake::cache_path(d, key, at));
                 if let Some(p) = &path {
                     if let Some(payload) = std::fs::read(p).ok().and_then(|b| bake::decode_cache(&b, at, c, l)).filter(|v| v.len() == (c * c * l * 8) as usize) {
-                        return Done { req: r, payload, plane_box: (0, 0, 0, 0), cached: true, ms: t.elapsed().as_secs_f64() * 1e3 };
+                        return Done { req: r, payload: f16_rgba_to_snorm8(&payload), plane_box: (0, 0, 0, 0), cached: true, ms: t.elapsed().as_secs_f64() * 1e3 };
                     }
                 }
                 let payload = bake::volume_payload(&bake::bake(&self.scene, spec, x0, z0));
                 if let Some(p) = &path {
                     bake::write_atomic(p, &bake::encode_cache(at, c, l, &payload));
                 }
-                Done { req: r, payload, plane_box: (0, 0, 0, 0), cached: false, ms: t.elapsed().as_secs_f64() * 1e3 }
+                Done { req: r, payload: f16_rgba_to_snorm8(&payload), plane_box: (0, 0, 0, 0), cached: false, ms: t.elapsed().as_secs_f64() * 1e3 }
             }
             Req::Plane { at } => {
                 let m = self.map;
@@ -551,22 +565,22 @@ impl AmbientGpu {
         let d = &ctx.device;
         let n = levels[0].texels() as u32;
         let depth = (levels.len() * bake::LAYERS * parts) as u32;
-        let tex = |label: &str, size: wgpu::Extent3d, dimension: wgpu::TextureDimension| {
+        let tex = |label: &str, size: wgpu::Extent3d, dimension: wgpu::TextureDimension, format: wgpu::TextureFormat| {
             d.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension,
-                format: wgpu::TextureFormat::Rgba16Float,
+                format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             })
         };
-        let volume = tex("ambient-volume", wgpu::Extent3d { width: n, height: n, depth_or_array_layers: depth }, wgpu::TextureDimension::D3);
-        let plane = tex("ambient-plane", wgpu::Extent3d { width: map.w as u32, height: map.h as u32, depth_or_array_layers: 1 }, wgpu::TextureDimension::D2);
+        let volume = tex("ambient-volume", wgpu::Extent3d { width: n, height: n, depth_or_array_layers: depth }, wgpu::TextureDimension::D3, wgpu::TextureFormat::Rgba8Snorm);
+        let plane = tex("ambient-plane", wgpu::Extent3d { width: map.w as u32, height: map.h as u32, depth_or_array_layers: 1 }, wgpu::TextureDimension::D2, wgpu::TextureFormat::Rgba16Float);
         let staging = d.create_buffer(&wgpu::BufferDescriptor { label: Some("ambient-staging"), size: STAGING_BYTES, usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let volume_bytes = n as u64 * n as u64 * depth as u64 * 8;
+        let volume_bytes = n as u64 * n as u64 * depth as u64 * 4;
         let plane_bytes = (map.w * map.h * 8) as u64;
         look.set_ambient_volume(Some(&volume.create_view(&Default::default())), Some(&plane.create_view(&Default::default())));
         let shared = Arc::new(Shared { ctx: Mutex::new(None), pending: Mutex::new(vec![]), cam: Mutex::new(camera), stop: AtomicBool::new(false), in_flight: AtomicUsize::new(0) });
@@ -903,7 +917,7 @@ impl AmbientGpu {
 
     fn record(r: &Res, enc: &mut wgpu::CommandEncoder, list: &[Copy]) {
         for c in list {
-            let (tex, row) = if c.volume { (&r.volume, c.size[0] * 8) } else { (&r.plane, c.size[0] * 8) };
+            let (tex, row) = if c.volume { (&r.volume, c.size[0] * 4) } else { (&r.plane, c.size[0] * 8) };
             enc.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo { buffer: &r.staging, layout: wgpu::TexelCopyBufferLayout { offset: c.offset, bytes_per_row: Some(row), rows_per_image: Some(c.size[1]) } },
                 wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: c.origin[0], y: c.origin[1], z: c.origin[2] }, aspect: wgpu::TextureAspect::All },
@@ -929,7 +943,7 @@ impl AmbientGpu {
                 let ring = lv.ring as i32;
                 let (sx, sz) = ((x as i32).rem_euclid(ring) as u32 * c, (z as i32).rem_euclid(ring) as u32 * c);
                 // the sky's part at offset 0, the ground's (the tile's second half) in the volume's second half.
-                let part_bytes = c as u64 * c as u64 * bake::LAYERS as u64 * 8;
+                let part_bytes = c as u64 * c as u64 * bake::LAYERS as u64 * 4;
                 let slab = match _offset {
                     0 => lv.slab,
                     o if r.ground && o == part_bytes => r.levels.len() + lv.slab,
@@ -940,11 +954,12 @@ impl AmbientGpu {
             Target::AmbientPlane { x, z, w, h } => (false, [x as u32, z as u32, 0], [w as u32, h as u32, 1]),
             _ => return,
         };
+        let bpp: u64 = if volume { 4 } else { 8 };
         let len = data.len() as u64;
-        if len != size[0] as u64 * size[1] as u64 * size[2] as u64 * 8 {
+        if len != size[0] as u64 * size[1] as u64 * size[2] as u64 * bpp {
             return; // not the box's bytes: never write a wrong shape
         }
-        let row = size[0] as u64 * 8;
+        let row = size[0] as u64 * bpp;
         let mut c = r.copies.lock().unwrap();
         let at = c.cursor.next_multiple_of(256);
         if row % 256 == 0 && at + len <= STAGING_BYTES {

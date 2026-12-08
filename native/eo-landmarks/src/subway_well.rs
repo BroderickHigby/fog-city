@@ -109,6 +109,8 @@ const CUT_SECTIONS: usize = 6;
 const WALL: Rgb = [0.60, 0.55, 0.46];
 const WALL_DIRT: Rgb = [0.36, 0.33, 0.29];
 const FLOOR: Rgb = [0.46, 0.45, 0.43];
+/// Warm-ivory honed stone tone matching Embarcadero's concourse marble for the flush bottom stair landing.
+const FLOOR_LANDING: Rgb = [0.68, 0.67, 0.64];
 const FLOOR_OUTER: Rgb = [0.56, 0.55, 0.52];
 const TACTILE: Rgb = [0.74, 0.67, 0.48];
 const GRANITE: Rgb = [0.62, 0.61, 0.58];
@@ -578,30 +580,40 @@ impl Well {
 
     fn draw_escalator(&self, b: &mut B) {
         let (xl, xs0, xs1, xr) = self.esc_x();
-        // Solid recessed dark escalator step trough beneath the top and bottom flat step runs so neither
-        // concourse tiles nor void cracks can ever show between or under the moving steps.
+        // Solid recessed dark escalator step trough beneath the top and bottom flat step runs, plus a
+        // full-width structural sub-deck across `xl..xr` at the bottom landing so zero void crack can ever
+        // open beneath either curved escalator newel or between the escalator and adjacent stair landing.
         {
             let m = b.mi("stainless");
             self.floor_quad(m, MOUTH_M, self.s_top + 0.25, xs0 - 0.01, xs1 + 0.01, self.top_y - 0.30, ALU_DARK);
-            self.floor_quad(m, self.s_foot - 0.25, self.s_end + 0.02, xs0 - 0.01, xs1 + 0.01, self.floor_y - 0.30, ALU_DARK);
+            self.floor_quad(m, self.s_foot - 0.25, self.s_end + 0.04, xl, xr + 0.01, self.floor_y - 0.30, ALU_DARK);
+            // Continuous flush stainless side cheek aprons under left & right balustrades along the bottom
+            // flat-step run (`s_foot..frame_s0`, stopping cleanly at the access plate frame so zero quads
+            // stack) sealing the `xl..xs0` and `xs1..xr` truss cheeks solidly up to `x = xr`.
+            let bot_frame_s0 = self.s_end - PLATE_M - 0.025;
+            self.floor_quad(m, self.s_foot - 0.04, bot_frame_s0, xl, xs0, self.floor_y + 0.0022, STEEL_DARK);
+            self.floor_quad(m, self.s_foot - 0.04, bot_frame_s0, xs1, xr + 0.004, self.floor_y + 0.0022, STEEL_DARK);
         }
         // Flush-inset machined brushed stainless access deck plates & grooved comb housings at top and bottom
-        // landings (`y0 + 0.0038`), with dark mitered perimeter bezels, brushed deck ribs, and solid comb lips
-        // overhanging 25 mm above the recessed step trough so moving steps tuck cleanly underneath with zero gap.
+        // landings (`y0 + 0.0038`), spanning full escalator truss width `xl..xr` at the bottom landing (zero
+        // under-newel black void hole!), with dark mitered perimeter bezels, brushed deck ribs, and solid comb
+        // lips overhanging 25 mm above the recessed step trough so moving steps tuck cleanly underneath.
         {
             let m = b.mi("stainless");
-            for (s0, s1, y0, comb_s, comb_dir) in [
-                (MOUTH_M, MOUTH_M + PLATE_M, self.top_y, MOUTH_M + PLATE_M, 1.0),
-                (self.s_end - PLATE_M, self.s_end, self.floor_y, self.s_end - PLATE_M, -1.0),
+            for (s0, s1, y0, comb_s, comb_dir, full_truss) in [
+                (MOUTH_M, MOUTH_M + PLATE_M, self.top_y, MOUTH_M + PLATE_M, 1.0, false),
+                (self.s_end - PLATE_M, self.s_end, self.floor_y, self.s_end - PLATE_M, -1.0, true),
             ] {
                 let smid = (s0 + s1) * 0.5;
                 let (frame_s0, frame_s1) = if comb_dir > 0.0 { (s0 - 0.032, s1 + 0.025) } else { (s0 - 0.025, s1 + 0.032) };
                 let comb_edge = comb_s + comb_dir * 0.025;
+                let (fx0, fx1) = if full_truss { (xl, xr + 0.004) } else { (xs0 - 0.020, xs1 + 0.020) };
+                let (px0, px1) = if full_truss { (xl + 0.014, xr - 0.010) } else { (xs0 + 0.012, xs1 - 0.012) };
                 // Crisp dark mitered perimeter frame & brushed stainless access cover plate flush with landing
-                self.floor_quad(m, frame_s0, frame_s1, xs0 - 0.020, xs1 + 0.020, y0 + 0.0022, STEEL_DARK);
-                self.floor_quad(m, s0 + 0.008, s1 - 0.006, xs0 + 0.012, xs1 - 0.012, y0 + 0.0038, STEEL);
-                // Crisp center hatch split seam & subtle machined anti-slip stainless deck ribs
-                self.floor_quad(m, smid - 0.005, smid + 0.005, xs0 + 0.012, xs1 - 0.012, y0 + 0.0044, STEEL_DARK);
+                self.floor_quad(m, frame_s0, frame_s1, fx0, fx1, y0 + 0.0022, STEEL_DARK);
+                self.floor_quad(m, s0 + 0.008, s1 - 0.006, px0, px1, y0 + 0.0038, STEEL);
+                // Crisp center hatch split seam & subtle machined anti-slip stainless deck ribs across walk band
+                self.floor_quad(m, smid - 0.005, smid + 0.005, px0, px1, y0 + 0.0044, STEEL_DARK);
                 for rib in 1..6 {
                     let rx = xs0 + 0.06 + (xs1 - xs0 - 0.12) * rib as f64 / 6.0;
                     self.floor_quad(m, s0 + 0.025, s1 - 0.085, rx - 0.004, rx + 0.004, y0 + 0.0043, STEEL_DARK);
@@ -609,7 +621,7 @@ impl Well {
                 // Solid vertical comb-plate front lip & outer threshold bevel closing the 3.8 mm transition cleanly
                 Self::face(m, self.at(comb_edge, xs0 - 0.020, y0 - STEP_RECESS_M + 0.003), self.at(comb_edge, xs1 + 0.020, y0 - STEP_RECESS_M + 0.003), self.at(comb_edge, xs1 + 0.020, y0 + 0.0055), self.at(comb_edge, xs0 - 0.020, y0 + 0.0055), STEEL_DARK, self.dir(comb_dir, 0.0, 0.0));
                 let outer_s = if comb_dir > 0.0 { frame_s0 } else { frame_s1 };
-                Self::face(m, self.at(outer_s, xs0 - 0.020, y0 - 0.004), self.at(outer_s, xs1 + 0.020, y0 - 0.004), self.at(outer_s, xs1 + 0.020, y0 + 0.0022), self.at(outer_s, xs0 - 0.020, y0 + 0.0022), STEEL_DARK, self.dir(-comb_dir, 0.0, 0.0));
+                Self::face(m, self.at(outer_s, fx0, y0 - 0.004), self.at(outer_s, fx1, y0 - 0.004), self.at(outer_s, fx1, y0 + 0.0022), self.at(outer_s, fx0, y0 + 0.0022), STEEL_DARK, self.dir(-comb_dir, 0.0, 0.0));
             }
         }
         {
@@ -751,9 +763,15 @@ impl Well {
         self.floor_quad(b.mi("paint"), self.s_top - 0.05, self.s_top, xa, xb, self.top_y + 0.003, YELLOW);
         // Subtle ADA detectable-warning tactile concrete band on the stair top landing before the yellow nosing
         self.floor_quad(b.mi("well-floor"), self.s_top - 0.66, self.s_top - 0.06, xa + 0.04, xb - 0.04, self.top_y + 0.0022, TACTILE);
+        // Flush warm-ivory stone bottom landing (`floor_y + 0.0018`, clear of coplanar Z-fighting with
+        // concourse marble under `s_end - 0.30..s_end` without a chunky `+6 mm` step) plus a crisp brushed-
+        // stainless architectural expansion joint strip along `s_end` tying into the escalator access deck.
         let fl = b.mi("well-floor");
-        self.floor_quad(fl, self.s_foot, self.s_end + 0.02, xa, xb, self.floor_y + 0.006, FLOOR);
-        Self::face(fl, self.at(self.s_end + 0.02, xa, self.floor_y - 0.004), self.at(self.s_end + 0.02, xb, self.floor_y - 0.004), self.at(self.s_end + 0.02, xb, self.floor_y + 0.006), self.at(self.s_end + 0.02, xa, self.floor_y + 0.006), FLOOR, self.dir(1.0, 0.0, 0.0));
+        self.floor_quad(fl, self.s_foot, self.s_end + 0.004, xa, xb, self.floor_y + 0.0018, FLOOR_LANDING);
+        let sm_exp = b.mi("stainless");
+        self.floor_quad(sm_exp, self.s_end - 0.004, self.s_end + 0.032, xa, xb, self.floor_y + 0.0028, STEEL);
+        self.floor_quad(sm_exp, self.s_end + 0.011, self.s_end + 0.017, xa, xb, self.floor_y + 0.0033, STEEL_DARK);
+        Self::face(sm_exp, self.at(self.s_end + 0.032, xa, self.floor_y - 0.002), self.at(self.s_end + 0.032, xb, self.floor_y - 0.002), self.at(self.s_end + 0.032, xb, self.floor_y + 0.0028), self.at(self.s_end + 0.032, xa, self.floor_y + 0.0028), STEEL_DARK, self.dir(1.0, 0.0, 0.0));
         // handrails: grounded on stainless stanchions where above the retaining wall (including top landing) and
         // wall-bracketed once down inside the concrete retaining wall, eliminating any floating return hooks
         let nose = |s: f64| self.flight_y(s) + rise * 0.5 + self.handrail;

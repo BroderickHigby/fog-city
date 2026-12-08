@@ -224,6 +224,54 @@ pub fn mean_beam(w: &WeatherState) -> f64 {
     open + (cont - open) * p.continuous
 }
 
+/// (`--deck-sun` / `--no-deck-sun`) Minimum vertical cloud optical depth of a
+/// continuous stratus/altostratus overcast deck (dimensionless).
+///
+/// Cited: Stephens (1978), "Radiation Profiles in Extended Water Clouds. II:
+/// Parameterization Schemes", J. Atmos. Sci. 35(11), 2123-2132, Table 1
+/// (thin altostratus / stratus I lower bound tau = 5; thicker marine stratus II
+/// and nimbostratus reach tau = 15-30). Consistent with Kasten & Czeplak (1980),
+/// "Solar and terrestrial radiation dependent on the amount and type of cloud",
+/// Solar Energy 24(2), 177-189 (at complete overcast N = 8/8 oktas, diffuse
+/// fraction D/G = 0.3 + 0.7 N^2 = 1.0 and global transmittance G/G_0 = 0.25 is
+/// carried by the diffuse sky dome), and CIE S 011/E:2003 / ISO 15469:2004
+/// Standard Overcast Sky (Sky Type 1: no direct shadow-casting solar disc).
+pub const OVERCAST_MIN_OPTICAL_DEPTH: f64 = 5.0;
+
+/// WMO No. 306 (Manual on Codes) cloud-amount boundary between broken sky
+/// (BKN: 5-7/8, upper open-gap threshold 6/8 = 0.75) and overcast (OVC: >= 7/8 = 0.875).
+pub const OVERCAST_DECK_BKN: f64 = 0.75;
+pub const OVERCAST_DECK_OVC: f64 = 0.875;
+
+/// (`--deck-sun`) Physical direct-beam solar transmittance under a continuous
+/// overcast deck via Beer-Lambert attenuation `exp(-tau / sin(alpha))`.
+///
+/// - For fair, clear, marine, and sun-rain skies (`overcast <= 0.75`, i.e. <= 6/8
+///   oktas BKN), returns `mean_beam(w)` unchanged so broken clouds keep sunlit gaps.
+/// - Across `0.75..0.875` (6/8 BKN to 7/8 OVC; or `0.75..0.80` when `continuous`
+///   precipitation deck is active), smoothly attenuates the direct solar beam to
+///   `exp(-tau / max(sin(alpha), sin(2 deg)))`, where `tau >= OVERCAST_MIN_OPTICAL_DEPTH`
+///   scales monotonically with the profile's nominal deck optical thickness
+///   `ln(1 / beam) / ln(1 / OVERCAST.beam)`.
+/// - Leaves diffuse sky light (`hemi_sky`, `env_sh`, `ambient`) untouched so soft
+///   directional CIE overcast sky illumination is preserved without hard sun shadows.
+pub fn deck_mean_beam(w: &WeatherState, sun_alt_deg: f64) -> f64 {
+    let base = mean_beam(w);
+    let p = &w.profile;
+    let ovc_w = smoothstep(OVERCAST_DECK_BKN, OVERCAST_DECK_OVC, p.overcast);
+    let cont_w = p.continuous * smoothstep(OVERCAST_DECK_BKN, 0.80, p.overcast);
+    let deck_w = ovc_w.max(cont_w).clamp(0.0, 1.0);
+    if deck_w <= 0.0 {
+        return base;
+    }
+    let ref_ln = -crate::weather::OVERCAST.beam.ln();
+    let prof_ln = -p.beam.clamp(1e-3, 0.99).ln();
+    let tau = OVERCAST_MIN_OPTICAL_DEPTH * (prof_ln / ref_ln).max(1.0);
+    let sin_alt = sun_alt_deg.to_radians().sin().max(2.0_f64.to_radians().sin());
+    let t_bl = (-tau / sin_alt).exp().min(base);
+    base + (t_bl - base) * deck_w
+}
+
 /// How much of a weather's darkening the exposure makes up: the JS curve
 /// makes up 0.2 of the time of day's (EXPOSURE_ADAPTATION, an evening stays
 /// darker); a light meter makes up all of it (ISO 2720). 0.6: an overcast
@@ -1167,5 +1215,39 @@ mod night_light_tests {
         assert_eq!(g.hemi_sky, night.hemi_sky);
         apply_night_light_fill(&mut g, 1.0, true);
         assert!(luminance(g.hemi_sky) < luminance(night.hemi_sky) && g.key == night.key);
+    }
+
+    #[test]
+    fn deck_mean_beam_attenuates_overcast_and_preserves_broken_skies() {
+        use crate::weather::{Kind, preset};
+        // Fair / clear / marine / sun-rain skies (overcast <= 0.75) are bit-identical to mean_beam.
+        for kind in [Kind::Clear, Kind::Marine, Kind::SunRain] {
+            let w = preset(kind);
+            for alt in [10.0, 30.0, 65.0] {
+                assert_eq!(
+                    deck_mean_beam(&w, alt),
+                    mean_beam(&w),
+                    "{kind:?} at {alt} deg must be unchanged"
+                );
+            }
+        }
+        // Overcast follows Beer-Lambert exp(-5.0 / sin(alt)): < 1% direct beam at noon,
+        // monotonically decreasing at lower solar elevations.
+        let ovc = preset(Kind::Overcast);
+        let ovc_65 = deck_mean_beam(&ovc, 65.0);
+        let ovc_45 = deck_mean_beam(&ovc, 45.0);
+        let ovc_30 = deck_mean_beam(&ovc, 30.0);
+        assert!(ovc_65 < 0.006 && ovc_65 > 0.002, "overcast noon Beer-Lambert beam: {ovc_65}");
+        assert!(ovc_45 < ovc_65 && ovc_30 < ovc_45, "longer slant path attenuates more");
+        assert!(ovc_65 < mean_beam(&ovc) * 0.05, "eliminates hard overcast direct sun");
+
+        // All continuous overcast / precipitation decks attenuate below 1% and monotonically with thickness.
+        let mut prev = 1.0;
+        for kind in [Kind::Overcast, Kind::LightRain, Kind::Drizzle, Kind::Rain, Kind::HeavyRain, Kind::Storm] {
+            let b = deck_mean_beam(&preset(kind), 65.0);
+            assert!(b < 0.01 && b <= prev + 1e-12, "{kind:?} beam {b} vs prev {prev}");
+            prev = b;
+        }
+        assert!(deck_mean_beam(&preset(Kind::Fog), 65.0) < 0.01);
     }
 }

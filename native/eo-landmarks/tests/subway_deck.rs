@@ -241,31 +241,129 @@ fn the_lift_core_is_a_shaft_from_the_lowest_platform_with_a_car_to_every_level()
     for l in [-1, -2, -3] {
         assert!(b.component(l, c[0], c[1]).is_none(), "a floor in the shaft on level {l}");
     }
-    // walking into it from the platforms round it is blocked, on each side and level (the car carries a body in)
-    for l in [-2, -3] {
+    // Non-doorway sides are solid across all 3 levels; `door_face` has clean `CAR_DOOR_M x CAR_DOOR_H_M`
+    // (`1.10 x 2.13 m`) openings at every landing (-1, -2, -3) with solid piers and solid spandrels.
+    let (door_face, _) = &b.lift_doors[0];
+    let dw = eo_landmarks::access::CAR_DOOR_M;
+    let dh = eo_landmarks::access::CAR_DOOR_H_M;
+    for l in [-1, -2, -3] {
+        let fy = b.level_y[&l];
         for k in 0..4 {
             let (a, d) = (ring[k], ring[(k + 1) % 4]);
+            let elen = (d[0] - a[0]).hypot(d[1] - a[1]);
+            let tang = [(d[0] - a[0]) / elen, (d[1] - a[1]) / elen];
             let m = [(a[0] + d[0]) / 2.0, (a[1] + d[1]) / 2.0];
             let (dx, dz) = (m[0] - c[0], m[1] - c[1]);
             let len = dx.hypot(dz);
-            let out = [m[0] + dx / len * 0.8, b.level_y[&l] + 1.0, m[1] + dz / len * 0.8];
-            let inn = [m[0] - dx / len * 0.8, b.level_y[&l] + 1.0, m[1] - dz / len * 0.8];
-            assert!(blocked(&b, out, inn), "side {k} of the core is open on level {l}");
+            let n = [dx / len, dz / len];
+            let ray = |t_off: f64, y_r: f64| {
+                let p = [m[0] + tang[0] * t_off, m[1] + tang[1] * t_off];
+                ([p[0] + n[0] * 0.8, y_r, p[1] + n[1] * 0.8], [p[0] - n[0] * 0.8, y_r, p[1] - n[1] * 0.8])
+            };
+            if k != *door_face {
+                let (out, inn) = ray(0.0, fy + 1.0);
+                assert!(blocked(&b, out, inn), "non-doorway side {k} of the core is open on level {l}");
+            } else {
+                // Open doorway across center and ±0.38 m shoulders, heights 0.50 m and 1.70 m
+                for t_off in [-0.38, 0.0, 0.38] {
+                    for y_off in [0.50, 1.70] {
+                        let (out, inn) = ray(t_off, fy + y_off);
+                        assert!(!blocked(&b, out, inn), "lift core doorway blocked on level {l} at t={t_off:+.2}, y+{y_off:.2}");
+                    }
+                }
+                // Solid piers left & right of doorway (`|t| > CAR_DOOR_M * 0.5`)
+                for t_off in [-(dw * 0.5 + 0.25), dw * 0.5 + 0.25] {
+                    let (out, inn) = ray(t_off, fy + 1.0);
+                    assert!(blocked(&b, out, inn), "lift core pier missing collision on level {l} at t={t_off:+.2}");
+                }
+                // Solid head spandrel directly above doorway (`fy + CAR_DOOR_H_M + 0.40`)
+                let (out, inn) = ray(0.0, fy + dh + 0.40);
+                assert!(blocked(&b, out, inn), "lift core head spandrel open on level {l}");
+                // Flush walkable threshold apron right across doorway sill
+                let sill_y = walk_height(&b.deck.walk, m[0] + n[0] * 0.05, m[1] + n[1] * 0.05, fy + 0.05).expect("lift core sill walk");
+                assert!((sill_y - fy).abs() < 1e-4, "lift core sill height {sill_y:.4} != {fy:.4} on level {l}");
+            }
         }
     }
-    // one car to every level: three lifts sharing its stops, each stop on its level's floor in front of the doors
-    let lifts = &b.deck.lifts;
-    assert_eq!(lifts.len(), 3, "{:?}", lifts.iter().map(|l| &l.id).collect::<Vec<_>>());
-    for l in lifts {
+    // Solid shaft pit floor at lowest landing (`-3`)
+    let pit_y = walk_height(&b.deck.walk, c[0], c[1], b.level_y[&-3] + 0.05).expect("lift core pit floor");
+    assert!((pit_y - b.level_y[&-3]).abs() < 1e-4, "lift core pit floor {pit_y:.4} != {:.4}", b.level_y[&-3]);
+    // one car to every underground level: three atrium lifts sharing its stops, each stop on its level's floor in front of the doors
+    let atrium_lifts: Vec<_> = b.deck.lifts.iter().filter(|l| l.id != "subway-embarcadero-street-lift").collect();
+    assert_eq!(atrium_lifts.len(), 3, "{:?}", atrium_lifts.iter().map(|l| &l.id).collect::<Vec<_>>());
+    for l in &atrium_lifts {
         assert!(l.landing_doors && l.speed > 0.0 && l.accel > 0.0);
         for s in [&l.bottom, &l.top] {
             let lv = *b.level_y.iter().find(|(_, y)| (**y - s.feet[1]).abs() < 1e-9).expect("a stop off every level").0;
             assert!(b.component(lv, s.feet[0], s.feet[2]).is_some(), "{}: its stop on level {lv} stands on no floor", l.id);
         }
     }
-    let stops: Vec<[f64; 3]> = lifts.iter().flat_map(|l| [l.bottom.feet, l.top.feet]).collect();
+    let stops: Vec<[f64; 3]> = atrium_lifts.iter().flat_map(|l| [l.bottom.feet, l.top.feet]).collect();
     let distinct = stops.iter().filter(|p| stops.iter().filter(|q| (p[0] - q[0]).hypot(p[2] - q[2]) < 1e-6 && (p[1] - q[1]).abs() < 1e-6).count() == 2).count();
     assert_eq!(distinct, 6, "the three lifts share three stops, two each");
+}
+
+#[test]
+fn the_street_elevator_connects_market_street_to_the_unpaid_concourse() {
+    let (_, b) = build();
+    assert_eq!(b.street_lifts.len(), 1, "Embarcadero must expose its Market Street <-> Concourse elevator shaft");
+    assert_eq!(b.deck.lifts.len(), 4, "3 atrium pairs + 1 street-to-concourse lift");
+    assert_eq!(b.deck.openings.len(), b.openings.len() + 1, "street elevator must cut a GroundOpening in the sidewalk");
+
+    let shaft = &b.street_lifts[0];
+    let lift = b.deck.lifts.iter().find(|l| l.id == "subway-embarcadero-street-lift").expect("street lift");
+    assert!(lift.landing_doors && lift.speed > 0.0 && lift.accel > 0.0);
+    assert_eq!(lift.name, "Market Street");
+    assert_eq!(lift.bottom_name, "concourse");
+    assert!((lift.bottom.feet[1] - b.level_y[&-1]).abs() < 1e-9);
+    assert!((lift.top.feet[1] - STREET_Y).abs() < 1e-9);
+
+    // Shaft center has no concourse floor; concourse stop sits solidly on walkable concourse floor!
+    let c = shaft.ring.iter().fold([0.0, 0.0], |acc, q| [acc[0] + q[0] * 0.25, acc[1] + q[1] * 0.25]);
+    assert!(b.component(-1, c[0], c[1]).is_none(), "no concourse floor inside street elevator shaft");
+    assert!(
+        b.component(-1, lift.bottom.feet[0], lift.bottom.feet[2]).is_some(),
+        "street elevator concourse stop must sit on walkable concourse floor"
+    );
+
+    // Non-doorway sides are solid on both Concourse (-1) and Market St (0); `door_face` has clean
+    // `CAR_DOOR_M x CAR_DOOR_H_M` openings with solid piers, solid inter-floor & head spandrels, and pit floor.
+    let dw = eo_landmarks::access::CAR_DOOR_M;
+    let dh = eo_landmarks::access::CAR_DOOR_H_M;
+    for &fy in &[b.level_y[&-1], STREET_Y] {
+        for k in 0..4 {
+            let (a, d) = (shaft.ring[k], shaft.ring[(k + 1) % 4]);
+            let elen = (d[0] - a[0]).hypot(d[1] - a[1]);
+            let tang = [(d[0] - a[0]) / elen, (d[1] - a[1]) / elen];
+            let m = [(a[0] + d[0]) * 0.5, (a[1] + d[1]) * 0.5];
+            let (dx, dz) = (m[0] - c[0], m[1] - c[1]);
+            let len = dx.hypot(dz);
+            let n = [dx / len, dz / len];
+            let ray = |t_off: f64, y_r: f64| {
+                let p = [m[0] + tang[0] * t_off, m[1] + tang[1] * t_off];
+                ([p[0] + n[0] * 0.7, y_r, p[1] + n[1] * 0.7], [p[0] - n[0] * 0.7, y_r, p[1] - n[1] * 0.7])
+            };
+            if k != shaft.door_face {
+                let (out, inn) = ray(0.0, fy + 1.0);
+                assert!(blocked(&b, out, inn), "street lift non-doorway side {k} open at y={:.2}", fy + 1.0);
+            } else {
+                for t_off in [-0.38, 0.0, 0.38] {
+                    for y_off in [0.50, 1.70] {
+                        let (out, inn) = ray(t_off, fy + y_off);
+                        assert!(!blocked(&b, out, inn), "street lift doorway blocked at y={fy:.2}, t={t_off:+.2}, y+{y_off:.2}");
+                    }
+                }
+                for t_off in [-(dw * 0.5 + 0.30), dw * 0.5 + 0.30] {
+                    let (out, inn) = ray(t_off, fy + 1.0);
+                    assert!(blocked(&b, out, inn), "street lift pier open at y={fy:.2}, t={t_off:+.2}");
+                }
+                let (out, inn) = ray(0.0, fy + dh + 0.35);
+                assert!(blocked(&b, out, inn), "street lift head spandrel open above y={fy:.2}");
+            }
+        }
+    }
+    let pit_y = walk_height(&b.deck.walk, c[0], c[1], b.level_y[&-1] + 0.05).expect("street lift pit floor");
+    assert!((pit_y - b.level_y[&-1]).abs() < 1e-4, "street lift pit floor {pit_y:.4} != {:.4}", b.level_y[&-1]);
 }
 
 #[test]
@@ -449,17 +547,24 @@ fn street_stairwells_seal_side_voids_and_clear_bottom_escalator_pits() {
                 "well {idx}: missing concourse floor at bottom landing lip x={x:.2}"
             );
         }
-        // 3. Continuous concourse floor right outside the concourse-facing thickened side wall (zero side void)
+        // 3. Zero open floor void beside the concourse-facing thickened side wall: every point outside
+        //    the retaining wall is either solid walkable concourse floor (where facing the open lobby)
+        //    or solidly walled off inside a back-of-house room (never an open unguarded floor void!).
         let end_v = frame_v(w.xz(w.s_end, 0.0));
         let plus_v = frame_v(w.xz(w.s_end, 1.0));
         let concourse_side = if plus_v.abs() < end_v.abs() { 1.0 } else { -1.0 };
         let wall_outer = w.half + subway_well::WALL_M + 0.08;
+        let y_conc = b.level_y[&-1];
+        let landing = w.xz(w.s_end + 0.6, concourse_side * wall_outer);
         for si in 2..(w.s_end as usize) {
             let q = w.xz(si as f64, concourse_side * wall_outer);
-            assert!(
-                b.component(-1, q[0], q[1]).is_some(),
-                "well {idx}: open floor void beside stairwell wall at s={si}"
-            );
+            if b.component(-1, q[0], q[1]).is_none() {
+                // Must be solidly enclosed behind a full-height room wall (not reachable from the concourse landing)
+                assert!(
+                    blocked(&b, [landing[0], y_conc + 1.0, landing[1]], [q[0], y_conc + 1.0, q[1]]),
+                    "well {idx}: open floor void (not walled room) beside stairwell wall at s={si}"
+                );
+            }
         }
     }
 }
@@ -899,6 +1004,225 @@ fn platform_benches_stand_clear_and_block_walkthrough_with_open_aisles() {
         for other in benches.iter().skip(idx + 1).filter(|o| o.level == bn.level) {
             let d_cc = (bn.center[0] - other.center[0]).hypot(bn.center[1] - other.center[1]);
             assert!(d_cc >= bn.len_u + 2.0, "{} and {} too close ({d_cc:.2} m center-to-center)", bn.id, other.id);
+        }
+    }
+}
+
+#[test]
+fn lift_core_is_compact_centered_with_zero_trackbed_or_warning_strips() {
+    let (_, b) = build();
+    let d = subway::dimensions().unwrap();
+    let warn_w = d.get("platformEdgeWarningWidth").unwrap();
+    let layout = b.layout();
+    let fr = &layout["frame"];
+    let o = [fr["origin"][0].as_f64().unwrap(), fr["origin"][1].as_f64().unwrap()];
+    let u = [fr["u"][0].as_f64().unwrap(), fr["u"][1].as_f64().unwrap()];
+    let v = [fr["v"][0].as_f64().unwrap(), fr["v"][1].as_f64().unwrap()];
+    let to_uv = |p: [f64; 2]| [(p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1]];
+
+    assert_eq!(b.lift_cores.len(), 1);
+    let (ring, _, _) = &b.lift_cores[0];
+    let (door_face, _) = &b.lift_doors[0];
+    let door_len = (ring[(*door_face + 1) % 4][0] - ring[*door_face][0]).hypot(ring[(*door_face + 1) % 4][1] - ring[*door_face][1]);
+    let side_len = (ring[(*door_face + 2) % 4][0] - ring[(*door_face + 1) % 4][0]).hypot(ring[(*door_face + 2) % 4][1] - ring[(*door_face + 1) % 4][1]);
+    assert!((door_len - 2.50).abs() < 1e-6, "lift_core doorway face width {door_len:.3} m != 2.50 m");
+    assert!((side_len - 2.00).abs() < 1e-6, "lift_core shaft depth {side_len:.3} m != 2.00 m");
+
+    let uvs: Vec<[f64; 2]> = ring.iter().map(|&p| to_uv(p)).collect();
+    let (cu0, cu1) = (uvs.iter().map(|q| q[0]).fold(f64::MAX, f64::min), uvs.iter().map(|q| q[0]).fold(f64::MIN, f64::max));
+    let (cv0, cv1) = (uvs.iter().map(|q| q[1]).fold(f64::MAX, f64::min), uvs.iter().map(|q| q[1]).fold(f64::MIN, f64::max));
+    let (ccu, ccv) = (0.5 * (cu0 + cu1), 0.5 * (cv0 + cv1));
+
+    let levels = layout["levels"].as_array().unwrap();
+    for lv in levels {
+        let lvl = lv["level"].as_i64().unwrap() as i32;
+        if lvl < -1 {
+            // 1. >= 2.8 m clear walkway past the 0.61 m yellow tactile strip on BOTH sides (+v and -v)
+            let fl_vs: Vec<f64> = lv["floor"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|q| [0, 2, 4, 6].map(|k| to_uv([q[k].as_f64().unwrap(), q[k + 1].as_f64().unwrap()])[1]))
+                .collect();
+            let pv0 = fl_vs.iter().copied().fold(f64::MAX, f64::min);
+            let pv1 = fl_vs.iter().copied().fold(f64::MIN, f64::max);
+            let clear_south = (cv0 - pv0) - warn_w;
+            let clear_north = (pv1 - cv1) - warn_w;
+            assert!(clear_south >= 2.8, "level {lvl}: south walkway past tactile is only {clear_south:.2} m (< 2.8 m)");
+            assert!(clear_north >= 2.8, "level {lvl}: north walkway past tactile is only {clear_north:.2} m (< 2.8 m)");
+
+            // 2. ZERO trackbed quads overlapping the lift core interior
+            for q in lv["trackbed"].as_array().unwrap() {
+                let q_uv: Vec<[f64; 2]> = [0, 2, 4, 6].map(|k| to_uv([q[k].as_f64().unwrap(), q[k + 1].as_f64().unwrap()])).into();
+                let (qu0, qu1) = (q_uv.iter().map(|p| p[0]).fold(f64::MAX, f64::min), q_uv.iter().map(|p| p[0]).fold(f64::MIN, f64::max));
+                let (qv0, qv1) = (q_uv.iter().map(|p| p[1]).fold(f64::MAX, f64::min), q_uv.iter().map(|p| p[1]).fold(f64::MIN, f64::max));
+                let overlaps = qu1 > cu0 + 1e-4 && qu0 < cu1 - 1e-4 && qv1 > cv0 + 1e-4 && qv0 < cv1 - 1e-4;
+                assert!(!overlaps, "level {lvl}: trackbed quad [{qu0:.2}..{qu1:.2}, {qv0:.2}..{qv1:.2}] overlaps lift_core!");
+            }
+
+            // 3. ZERO track_edges (yellow warning strips / platform-end railings) adjacent to lift_core
+            for e in lv["track_edges"].as_array().unwrap() {
+                let a = to_uv([e[0].as_f64().unwrap(), e[1].as_f64().unwrap()]);
+                let c = to_uv([e[2].as_f64().unwrap(), e[3].as_f64().unwrap()]);
+                let (mu, mv) = (0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1]));
+                let near_core = mu >= cu0 - 1.5 && mu <= cu1 + 1.5 && mv >= cv0 - 1.5 && mv <= cv1 + 1.5;
+                assert!(!near_core, "level {lvl}: stray track_edge at uv=({mu:.2}, {mv:.2}) beside lift_core!");
+            }
+        }
+        // 4. ZERO well_edges (unintended glass guardrails) across lift_core doorway face on any level
+        let (da, dc) = (ring[*door_face], ring[(*door_face + 1) % 4]);
+        let d_mid = to_uv([(da[0] + dc[0]) * 0.5, (da[1] + dc[1]) * 0.5]);
+        for e in lv["well_edges"].as_array().unwrap() {
+            let a = to_uv([e[0].as_f64().unwrap(), e[1].as_f64().unwrap()]);
+            let c = to_uv([e[2].as_f64().unwrap(), e[3].as_f64().unwrap()]);
+            let (mu, mv) = (0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1]));
+            let blocks_door = (mu - d_mid[0]).abs() < 1.20 && (mv - d_mid[1]).abs() < 0.25;
+            assert!(!blocks_door, "level {lvl}: stray well_edge at uv=({mu:.2}, {mv:.2}) across lift doorway!");
+        }
+        let _ = (ccu, ccv);
+    }
+}
+
+#[test]
+fn opposing_series_escalators_keep_spacious_transfer_landing_and_clean_lower_step_troughs() {
+    let (_, b) = build();
+    let layout = b.layout();
+    let levels = layout["levels"].as_array().unwrap();
+    let fr = &layout["frame"];
+    let o = [fr["origin"][0].as_f64().unwrap(), fr["origin"][1].as_f64().unwrap()];
+    let u = [fr["u"][0].as_f64().unwrap(), fr["u"][1].as_f64().unwrap()];
+    let v = [fr["v"][0].as_f64().unwrap(), fr["v"][1].as_f64().unwrap()];
+    let to_uv = |p: [f64; 2]| [(p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1]];
+
+    // 1. All 8 series (-1->-2 followed by -2->-3) escalator pairs have >= 4.15 m comb-to-comb
+    //    spacing (>= 2.2 m clear walkway between opposing heavy-duty bullnose newels) and solid floor!
+    let escs: Vec<&Ramp> = b.ramps.iter().filter(|r| r.upper < 0 && r.kind == "escalator").collect();
+    let mut series_pairs = 0usize;
+    for r1 in escs.iter().filter(|r| r.upper == -1 && r.lower == -2) {
+        let p1 = to_uv([r1.line[r1.line.len() - 1][0], r1.line[r1.line.len() - 1][2]]);
+        let r2 = escs
+            .iter()
+            .filter(|r| r.upper == -2 && r.lower == -3)
+            .min_by(|a, c| {
+                let qa = to_uv([a.line[0][0], a.line[0][2]]);
+                let qc = to_uv([c.line[0][0], c.line[0][2]]);
+                (qa[0] - p1[0]).hypot(qa[1] - p1[1]).total_cmp(&(qc[0] - p1[0]).hypot(qc[1] - p1[1]))
+            })
+            .expect("matching -2->-3 series escalator");
+        let p2 = to_uv([r2.line[0][0], r2.line[0][2]]);
+        let comb_dist = (p2[0] - p1[0]).hypot(p2[1] - p1[1]);
+        assert!(comb_dist >= 4.15, "series {} -> {} comb-to-comb is only {comb_dist:.2} m (< 4.15 m)", r1.osm, r2.osm);
+        let clear_between_newels = comb_dist - 2.0 * 0.90;
+        assert!(clear_between_newels >= 2.20, "series {} -> {} newel clearance {clear_between_newels:.2} m < 2.20 m", r1.osm, r2.osm);
+        // Walkable Muni (-2) floor halfway between the opposing combs
+        let mid_xz = [0.5 * (r1.line[r1.line.len() - 1][0] + r2.line[0][0]), 0.5 * (r1.line[r1.line.len() - 1][2] + r2.line[0][2])];
+        assert!(b.component(-2, mid_xz[0], mid_xz[1]).is_some(), "series {} -> {} missing Muni transfer landing floor", r1.osm, r2.osm);
+        series_pairs += 1;
+    }
+    assert_eq!(series_pairs, 8, "expected 8 series escalator pairs");
+
+    // 2. Every interior escalator's bottom 3 flat steps (s_foot..s1) are cleanly carved out of
+    //    floors[&r.lower], with ZERO stray track_edges / well_edges / trackbeds around the pit,
+    //    and continuous walkable collision across the flat steps & bottom comb apron!
+    let level_json = |lvl: i32| levels.iter().find(|lv| lv["level"].as_i64().unwrap() == lvl as i64).unwrap();
+    for ic in &b.interior_conveyors {
+        let r_dir = [-ic.u[1], ic.u[0]];
+        let pt = |s: f64, x: f64| [ic.p[0] + ic.u[0] * s + r_dir[0] * x, ic.p[1] + ic.u[1] * s + r_dir[1] * x];
+        for si in 0..=6 {
+            let s = ic.s_foot + (ic.s1 - ic.s_foot) * (si as f64 / 6.0);
+            for xi in -3..=3 {
+                let x = (xi as f64 / 3.0) * (ic.half - 0.04);
+                let q = pt(s, x);
+                assert!(
+                    b.component(ic.lower, q[0], q[1]).is_none(),
+                    "escalator {} lower floor slab pokes through bottom flat steps at s={s:.2}, x={x:.2}",
+                    ic.osm
+                );
+                let wh = walk_height(&b.deck.walk, q[0], q[1], ic.floor_y + 0.05)
+                    .unwrap_or_else(|| panic!("escalator {} missing walkable floor on bottom flat step s={s:.2}", ic.osm));
+                assert!((wh - ic.floor_y).abs() < 0.02, "escalator {} walk height {wh:.3} != {:.3}", ic.osm, ic.floor_y);
+            }
+        }
+        // Bottom comb apron (`s1 + 0.60`) sits cleanly on walkable lower-level floor
+        let off = pt(ic.s1 + 0.60, 0.0);
+        assert!(b.component(ic.lower, off[0], off[1]).is_some(), "escalator {} missing lower floor past bottom comb", ic.osm);
+        // Zero track_edges or well_edges around the lower flat-step pit
+        let lv_lo = level_json(ic.lower);
+        let pit_mid = pt(0.5 * (ic.s_foot + ic.s1), 0.0);
+        for key in ["track_edges", "well_edges"] {
+            for e in lv_lo[key].as_array().unwrap() {
+                let mx = 0.5 * (e[0].as_f64().unwrap() + e[2].as_f64().unwrap());
+                let mz = 0.5 * (e[1].as_f64().unwrap() + e[3].as_f64().unwrap());
+                let ds = (mx - pit_mid[0]) * ic.u[0] + (mz - pit_mid[1]) * ic.u[1];
+                let dt = ((mx - pit_mid[0]) * r_dir[0] + (mz - pit_mid[1]) * r_dir[1]).abs();
+                assert!(
+                    !(ds.abs() < 0.55 && dt < ic.half + 0.40),
+                    "escalator {} spawned stray {key} inside lower flat-step pit (ds={ds:.2}, dt={dt:.2})",
+                    ic.osm
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn behind_stairs_concourse_alleys_are_solidly_enclosed_with_full_entrance_connectivity() {
+    let (_, b) = build();
+    let layout = b.layout();
+    let fr = &layout["frame"];
+    let o = [fr["origin"][0].as_f64().unwrap(), fr["origin"][1].as_f64().unwrap()];
+    let u = [fr["u"][0].as_f64().unwrap(), fr["u"][1].as_f64().unwrap()];
+    let v = [fr["v"][0].as_f64().unwrap(), fr["v"][1].as_f64().unwrap()];
+    let to_xz = |qu: f64, qv: f64| [o[0] + qu * u[0] + qv * v[0], o[1] + qu * u[1] + qv * v[1]];
+    let y = b.level_y[&-1];
+
+    // Previously hollow dead-end alleys & behind-stairs pockets beside/behind all 6 street stairwells
+    // MUST now be non-walkable enclosed rooms separated from the concourse by solid full-height `b.wall`.
+    let enclosed_spots = [
+        ("A1 south alley behind West TVM wall", (-104.0, 8.0), (-97.0, 6.0)),
+        ("A1 north outer sliver", (-98.0, 12.8), (-93.5, 11.5)),
+        ("B1 north alley behind West TVM wall", (-104.0, -9.2), (-97.0, -6.0)),
+        ("B1 west behind-stairs pocket", (-109.2, -12.0), (-92.0, -12.0)),
+        ("A3 south alley behind East TVM wall", (118.0, 8.0), (110.0, 6.0)),
+        ("A3 east behind-stairs pocket", (123.0, 11.0), (103.5, 10.5)),
+        ("B3 north alley behind East TVM wall", (118.0, -9.2), (110.0, -6.0)),
+        ("B3 east behind-stairs pocket", (123.0, -12.0), (103.5, -12.0)),
+        ("A2 south dead-end alley", (23.0, 8.2), (33.0, 10.5)),
+        ("B2 north dead-end alley", (-4.0, -9.2), (-14.0, -11.5)),
+    ];
+    for (name, alley_uv, conc_uv) in enclosed_spots {
+        let alley_xz = to_xz(alley_uv.0, alley_uv.1);
+        let conc_xz = to_xz(conc_uv.0, conc_uv.1);
+        assert!(b.component(-1, alley_xz[0], alley_xz[1]).is_none(), "{name} at uv={alley_uv:?} is still walkable floor!");
+        assert!(b.component(-1, conc_xz[0], conc_xz[1]).is_some(), "concourse probe for {name} off floor");
+        assert!(
+            blocked(&b, [conc_xz[0], y + 1.0, conc_xz[1]], [alley_xz[0], y + 1.0, alley_xz[1]]),
+            "{name} at uv={alley_uv:?} lacks a solid collision wall from concourse uv={conc_uv:?}"
+        );
+    }
+
+    // All 6 street entrances remain 100% connected to the concourse floor, open at both street & concourse mouths,
+    // AND their exposed concrete retaining walls are solid floor-to-ceiling at concourse walking height!
+    assert_eq!(b.wells.len(), 6);
+    for (idx, w) in b.wells.iter().enumerate() {
+        let land = w.xz(w.s_end + 0.6, 0.0);
+        assert!(b.component(-1, land[0], land[1]).is_some(), "street entrance {idx} landing disconnected from concourse");
+        // Street entry mouth (`s = -0.5 .. +1.0` at `STREET_Y + 0.8`) & concourse exit mouth open on stair side
+        let sx = 0.5 * (w.half + 0.2);
+        let st_out = w.xz(-0.5, sx);
+        let st_in = w.xz(1.0, sx);
+        assert!(!blocked(&b, [st_out[0], STREET_Y + 0.8, st_out[1]], [st_in[0], STREET_Y + 0.8, st_in[1]]), "well {idx} street mouth blocked");
+        let co_in = w.xz(w.s_end - 1.0, sx);
+        let co_out = w.xz(w.s_end + 1.0, sx);
+        assert!(!blocked(&b, [co_in[0], y + 0.8, co_in[1]], [co_out[0], y + 0.8, co_out[1]]), "well {idx} concourse mouth blocked");
+        // Exposed concrete side walls block walking through into the hollow space under the upper stairs
+        for side in [-1.0, 1.0] {
+            let p_out = w.xz(w.s_top + 2.0, side * (w.half + subway_well::WALL_M + 0.6));
+            let p_in = w.xz(w.s_top + 2.0, 0.0);
+            assert!(
+                blocked(&b, [p_out[0], y + 1.0, p_out[1]], [p_in[0], y + 1.0, p_in[1]]),
+                "well {idx} concrete retaining wall (side {side:+.0}) non-solid at concourse height under stairs!"
+            );
         }
     }
 }

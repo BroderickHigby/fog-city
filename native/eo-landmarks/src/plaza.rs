@@ -410,10 +410,186 @@ pub fn cut_convex(cell: Vec<[f64; 2]>, segments: &[[f64; 4]]) -> Vec<Vec<[f64; 2
     pieces
 }
 
+/// Distance inward from a sidewalk boundary over which a plaza vertex's
+/// elevation blends smoothly from the adjacent sidewalk height back to `level_at`.
+pub const WELD_REACH_M: f64 = 1.5;
+
+/// Maximum vertical difference `|plaza_y - walk_y|` welded flush at a
+/// plaza-to-sidewalk seam; larger steps remain at `level_at` and receive a
+/// vertical curb/skirt face.
+pub const WELD_MAX_DELTA_M: f64 = 0.25;
+
+/// Vertical skirt depth dropped below an exposed plaza perimeter edge so it
+/// tucks cleanly into lower open ground (`footway_lift - open_ground_lift` is
+/// ~0.49 m on flat terrain).
+pub const SKIRT_DROP_M: f64 = 0.65;
+
+/// Smooth Hermite falloff: `1.0` at `d <= 0`, `0.0` at `d >= reach`.
+fn weld_weight(d: f64, reach: f64) -> f64 {
+    if d <= 0.0 {
+        1.0
+    } else if d >= reach {
+        0.0
+    } else {
+        let t = d / reach;
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+}
+
+/// Closest point on segment `[ax, az]..[bx, bz]` to `[px, pz]`, returning
+/// `(dist, closest_x, closest_z, unit_nx, unit_nz)` where `(unit_nx, unit_nz)`
+/// is a unit normal to the segment.
+fn nearest_on_segment(px: f64, pz: f64, seg: [f64; 4]) -> (f64, f64, f64, f64, f64) {
+    let (ax, az, bx, bz) = (seg[0], seg[1], seg[2], seg[3]);
+    let (dx, dz) = (bx - ax, bz - az);
+    let len2 = dx * dx + dz * dz;
+    let len = len2.sqrt();
+    if !(len > 1e-9) {
+        return ((px - ax).hypot(pz - az), ax, az, 1.0, 0.0);
+    }
+    let t = (((px - ax) * dx + (pz - az) * dz) / len2).clamp(0.0, 1.0);
+    let qx = ax + dx * t;
+    let qz = az + dz * t;
+    let d = (px - qx).hypot(pz - qz);
+    (d, qx, qz, -dz / len, dx / len)
+}
+
+/// Weld a plaza vertex's elevation flush to an adjacent hard-paved sidewalk
+/// when it lies within [`WELD_REACH_M`] of a sidewalk boundary and
+/// `|base_y - walk_y| <= WELD_MAX_DELTA_M`.
+///
+/// When `clip_segs` are supplied (the sidewalk outer-edge segments near this
+/// plaza), distance `d` is measured directly to the nearest segment and
+/// `paved_hard_at` is probed just across that edge. Otherwise (e.g. when no
+/// clip segments are available), concentric 8-direction rings out to
+/// [`WELD_REACH_M`] are probed.
+pub fn weld_vertex_y(
+    x: f64,
+    z: f64,
+    base_y: f64,
+    clip_segs: &[[f64; 4]],
+    paved_hard_at: &dyn Fn(f64, f64) -> Option<f64>,
+) -> f64 {
+    let valid = |h: f64| (h - base_y).abs() <= WELD_MAX_DELTA_M;
+    if !clip_segs.is_empty() {
+        let mut best: Option<(f64, f64)> = None;
+        for &seg in clip_segs {
+            let min_x = seg[0].min(seg[2]) - WELD_REACH_M;
+            let max_x = seg[0].max(seg[2]) + WELD_REACH_M;
+            let min_z = seg[1].min(seg[3]) - WELD_REACH_M;
+            let max_z = seg[1].max(seg[3]) + WELD_REACH_M;
+            if x < min_x || x > max_x || z < min_z || z > max_z {
+                continue;
+            }
+            let (d, qx, qz, nx, nz) = nearest_on_segment(x, z, seg);
+            if d > WELD_REACH_M || best.is_some_and(|(bd, _)| d >= bd) {
+                continue;
+            }
+            let mut found = paved_hard_at(qx, qz).filter(|&h| valid(h));
+            if found.is_none() && d > 1e-4 {
+                let (ux, uz) = ((qx - x) / d, (qz - z) / d);
+                for eps in [0.04, 0.12, 0.28] {
+                    if let Some(h) = paved_hard_at(qx + ux * eps, qz + uz * eps).filter(|&h| valid(h)) {
+                        found = Some(h);
+                        break;
+                    }
+                }
+            }
+            if found.is_none() {
+                'probe: for eps in [0.04, 0.12, 0.28] {
+                    for s in [1.0, -1.0] {
+                        if let Some(h) = paved_hard_at(qx + s * nx * eps, qz + s * nz * eps).filter(|&h| valid(h)) {
+                            found = Some(h);
+                            break 'probe;
+                        }
+                    }
+                }
+            }
+            if let Some(walk_y) = found {
+                best = Some((d, walk_y));
+            }
+        }
+        if let Some((d, walk_y)) = best {
+            let w = weld_weight(d, WELD_REACH_M);
+            return base_y + (walk_y - base_y) * w;
+        }
+        if let Some(walk_y) = paved_hard_at(x, z).filter(|&h| valid(h)) {
+            return walk_y;
+        }
+        return base_y;
+    }
+
+    if let Some(walk_y) = paved_hard_at(x, z).filter(|&h| valid(h)) {
+        return walk_y;
+    }
+    const DIRS: [[f64; 2]; 8] = [
+        [1.0, 0.0],
+        [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2],
+        [0.0, 1.0],
+        [-std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2],
+        [-1.0, 0.0],
+        [-std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2],
+        [0.0, -1.0],
+        [std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2],
+    ];
+    for r in [0.08, 0.35, 0.75, 1.15, WELD_REACH_M] {
+        let (mut sum, mut count) = (0.0, 0usize);
+        for d in DIRS {
+            if let Some(h) = paved_hard_at(x + d[0] * r, z + d[1] * r).filter(|&h| valid(h)) {
+                sum += h;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            let walk_y = sum / count as f64;
+            let eff_d = if r <= 0.10 { 0.0 } else { r };
+            return base_y + (walk_y - base_y) * weld_weight(eff_d, WELD_REACH_M);
+        }
+    }
+    base_y
+}
+
 /// The pieces of every plaza: its bays (`bay` metres in its frame) cut on the
 /// region's mapped edges and on footprints, kept where the region holds the
 /// piece's centroid and no footprint does. Returns (plaza index, piece).
 pub fn pieces(plan: &Plan, bay: f64, footprints: &[(Vec<[f64; 2]>, Bounds)]) -> Vec<(usize, Vec<[f64; 2]>)> {
+    pieces_with_segments(plan, bay, footprints, &[])
+}
+
+/// Like [`pieces`], additionally splitting each plaza's bays along any
+/// external clip segments (such as street/sidewalk outer-edge segments)
+/// returned by `clip_segments_for(min_x, min_z, max_x, max_z)`.
+pub fn pieces_with_clips(
+    plan: &Plan,
+    bay: f64,
+    footprints: &[(Vec<[f64; 2]>, Bounds)],
+    clip_segments_for: Option<&dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>>,
+) -> Vec<(usize, Vec<[f64; 2]>)> {
+    let extra: Vec<Vec<[f64; 4]>> = match clip_segments_for {
+        Some(f) => plan
+            .plazas
+            .iter()
+            .map(|p| {
+                f(p.bounds.min_x, p.bounds.min_z, p.bounds.max_x, p.bounds.max_z)
+                    .into_iter()
+                    .filter(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]) > 1e-6)
+                    .map(|(a, b)| [a[0], a[1], b[0], b[1]])
+                    .collect()
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    pieces_with_segments(plan, bay, footprints, &extra)
+}
+
+/// Like [`pieces`], with pre-collected per-plaza external clip segments
+/// (`extra_segments[pi]`).
+pub fn pieces_with_segments(
+    plan: &Plan,
+    bay: f64,
+    footprints: &[(Vec<[f64; 2]>, Bounds)],
+    extra_segments: &[Vec<[f64; 4]>],
+) -> Vec<(usize, Vec<[f64; 2]>)> {
     let mut out = Vec::new();
     for (pi, p) in plan.plazas.iter().enumerate() {
         let near_fp: Vec<&(Vec<[f64; 2]>, Bounds)> = footprints.iter().filter(|(_, b)| b.overlaps(&p.bounds)).collect();
@@ -438,6 +614,9 @@ pub fn pieces(plan: &Plan, bay: f64, footprints: &[(Vec<[f64; 2]>, Bounds)]) -> 
         }
         for (r, _) in &near_fp {
             add(r);
+        }
+        if let Some(clips) = extra_segments.get(pi) {
+            segs.extend_from_slice(clips);
         }
         let (u, v) = (p.frame, [-p.frame[1], p.frame[0]]);
         let (mut a0, mut a1, mut c0, mut c1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
@@ -497,4 +676,104 @@ pub fn load_areas(repo_root: &std::path::Path) -> anyhow::Result<(Vec<Area>, Vec
 
 pub fn footprint_bounds(ring: &[[f64; 2]]) -> Bounds {
     Bounds::of(&[ring.to_vec()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_consts() -> PlazaConsts {
+        PlazaConsts {
+            plaza_kinds: vec!["common".into()],
+            elevated_share: 0.5,
+            elevated_sample_count: 16.0,
+            styles: vec!["concrete".into()],
+            surface_style: std::collections::BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn plaza_bay_straddling_sidewalk_edge_is_clipped_cleanly() {
+        // 10 m x 10 m square plaza covering x in [0, 10], z in [0, 10].
+        // A diagonal sidewalk covers the half-plane x + z < 7.0, with its outer
+        // edge running along x + z = 7.0 (from (0, 7) to (7, 0)).
+        let area = Area {
+            id: "test-plaza".into(),
+            kind: "common".into(),
+            ground: "paved".into(),
+            surface: "concrete".into(),
+            polygon: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+            holes: vec![],
+        };
+        let p = plan(&test_consts(), &[area], &[], None);
+        assert_eq!(p.plazas.len(), 1);
+
+        let edge_a = [-2.0, 9.0];
+        let edge_b = [9.0, -2.0];
+        let paved_hard_at = |x: f64, z: f64| -> Option<f64> {
+            if x + z < 7.0 { Some(3.08) } else { None }
+        };
+
+        let all_pieces = pieces_with_clips(&p, 4.8, &[], Some(&|_, _, _, _| vec![(edge_a, edge_b)]));
+        let kept: Vec<Vec<[f64; 2]>> = all_pieces
+            .into_iter()
+            .filter_map(|(_, piece)| {
+                let m = convex_centroid(&piece);
+                if paved_hard_at(m[0], m[1]).is_some() {
+                    None
+                } else {
+                    Some(piece)
+                }
+            })
+            .collect();
+
+        assert!(!kept.is_empty(), "expected kept plaza pieces outside the sidewalk");
+        let mut touched_edge = false;
+        for piece in &kept {
+            for v in piece {
+                let s = v[0] + v[1];
+                assert!(
+                    s >= 7.0 - 1e-6,
+                    "clipped plaza vertex {:?} extended past sidewalk edge x+z=7.0 (x+z={s})",
+                    v
+                );
+                if (s - 7.0).abs() < 1e-5 {
+                    touched_edge = true;
+                }
+            }
+        }
+        assert!(touched_edge, "expected clipped plaza vertices lying directly on the sidewalk edge");
+    }
+
+    #[test]
+    fn clipped_boundary_vertices_weld_flush_to_adjacent_sidewalk() {
+        // Sidewalk covers x < 0.0 at elevation 3.12 m; plaza base datum is 3.00 m (Δ = +0.12 m <= 0.25 m).
+        let clip_segs = [[0.0, -10.0, 0.0, 10.0]];
+        let paved_hard_at = |x: f64, _z: f64| -> Option<f64> {
+            if x < 0.0 { Some(3.12) } else { None }
+        };
+
+        // At the clipped edge (d = 0): 100% flush with sidewalk (3.12 m).
+        let y_edge = weld_vertex_y(0.0, 0.0, 3.00, &clip_segs, &paved_hard_at);
+        assert!((y_edge - 3.12).abs() < 1e-9, "expected 3.12 at seam, got {y_edge}");
+
+        // Halfway through the 1.5 m blend zone (d = 0.75 m): Hermite weight is 0.5 -> 3.06 m.
+        let y_mid = weld_vertex_y(0.75, 0.0, 3.00, &clip_segs, &paved_hard_at);
+        assert!((y_mid - 3.06).abs() < 1e-9, "expected 3.06 at 0.75 m, got {y_mid}");
+
+        // Beyond WELD_REACH_M (d = 2.0 m): untouched at base_y (3.00 m).
+        let y_far = weld_vertex_y(2.0, 0.0, 3.00, &clip_segs, &paved_hard_at);
+        assert!((y_far - 3.00).abs() < 1e-9, "expected 3.00 at 2.0 m, got {y_far}");
+
+        // Large step (|Δy| = 0.40 m > WELD_MAX_DELTA_M = 0.25 m): do not weld.
+        let high_walk = |x: f64, _z: f64| -> Option<f64> {
+            if x < 0.0 { Some(3.40) } else { None }
+        };
+        let y_step = weld_vertex_y(0.0, 0.0, 3.00, &clip_segs, &high_walk);
+        assert!((y_step - 3.00).abs() < 1e-9, "expected no weld for 0.40 m step, got {y_step}");
+
+        // Fallback without clip segments still welds at the boundary.
+        let y_fallback = weld_vertex_y(0.02, 0.0, 3.00, &[], &paved_hard_at);
+        assert!((y_fallback - 3.12).abs() < 1e-9, "expected radial fallback to weld to 3.12, got {y_fallback}");
+    }
 }
