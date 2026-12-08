@@ -63,6 +63,61 @@ struct Clip {
     flush_at_s: Option<f64>,
     /// (`track_creature`) Optional `"crow"` or `"pigeon"`: smoothly steers `look_at` to follow nearby / taking-off birds.
     track_creature: Option<String>,
+    /// (`liquid_impulses`) Optional scripted moving fluid impulses (footsteps, tires, hulls) fed to `LiquidGpu` each 60 Hz frame.
+    liquid_impulses: Vec<ScriptedImpulse>,
+    /// (`anchor`) Optional named camera preset (`conservatory_wing`, `conservatory_dome`, `rustic_bridge`, `north_bank`).
+    /// When set, key `eye`/`look_at` and impulse `from`/`to` act as world-metre offsets from that camera's `(eye, eye + fwd * 12)`.
+    anchor: Option<String>,
+}
+
+struct ScriptedImpulse {
+    from: DVec3,
+    to: DVec3,
+    t0: f64,
+    t1: f64,
+    radius: f32,
+    strength: f32,
+    stomp_mps: f32,
+    stride_hz: f64,
+}
+
+impl ScriptedImpulse {
+    fn emit_at(&self, t: f64, out: &mut Vec<eo_render::liquid::LiquidImpulse>) {
+        if t < self.t0 || t > self.t1 {
+            return;
+        }
+        let span = (self.t1 - self.t0).max(1e-6);
+        let u = ((t - self.t0) / span).clamp(0.0, 1.0);
+        let pos = self.from.lerp(self.to, u);
+        let vel = (self.to - self.from) / span;
+        let v3 = [vel.x as f32, -self.stomp_mps, vel.z as f32];
+        if self.stride_hz > 0.0 {
+            let phase = (t - self.t0) * self.stride_hz * std::f64::consts::TAU;
+            let spd = vel.x.hypot(vel.z);
+            let fwd = if spd > 1e-4 { [vel.x / spd, vel.z / spd] } else { [0.0, 1.0] };
+            let right = [-fwd[1], fwd[0]];
+            let step_l = (0.55 + 0.45 * phase.sin().max(0.0)) as f32;
+            let step_r = (0.55 + 0.45 * (-phase.sin()).max(0.0)) as f32;
+            let stride = 0.22 * (spd / 2.5).min(1.0) * phase.sin();
+            for (side, pulse) in [(-1.0_f64, step_l), (1.0_f64, step_r)] {
+                let ox = right[0] * (0.16 * side) + fwd[0] * (stride * side);
+                let oz = right[1] * (0.16 * side) + fwd[1] * (stride * side);
+                out.push(eo_render::liquid::LiquidImpulse::new(
+                    [(pos.x + ox) as f32, pos.y as f32, (pos.z + oz) as f32],
+                    self.radius,
+                    v3,
+                    self.strength * pulse,
+                ));
+            }
+        } else {
+            out.push(eo_render::liquid::LiquidImpulse::new(
+                [pos.x as f32, pos.y as f32, pos.z as f32],
+                self.radius,
+                v3,
+                self.strength,
+            ));
+        }
+    }
 }
 
 fn load(path: &Path) -> Result<Vec<Clip>> {
@@ -125,7 +180,33 @@ fn parse(v: Value) -> Result<Vec<Clip>> {
             Some(Value::String(s)) if matches!(s.as_str(), "crow" | "pigeon") => Some(s.clone()),
             Some(_) => bail!("clip {name}: track_creature must be \"crow\" or \"pigeon\""),
         };
-        out.push(Clip { name, seconds: seconds.clamp(0.1, 600.0), fps: f("fps", 10.0).clamp(1.0, 60.0), hour: f("time_of_day", 13.0), fov: f("fov", eo_render::camera::GAME_FOV_Y_DEG as f64), day, sky, weather, world_time, keys, ride, flush_at_s, track_creature });
+        let mut liquid_impulses = vec![];
+        if let Some(arr) = c.get("liquid_impulses") {
+            let items = arr.as_array().ok_or_else(|| anyhow!("clip {name}: liquid_impulses must be an array"))?;
+            for item in items {
+                let from = v3(item, "from")?;
+                let to = item.get("to").map(|_| v3(item, "to")).transpose()?.unwrap_or(from);
+                let t0 = item.get("t0").and_then(Value::as_f64).unwrap_or(0.0);
+                let t1 = item.get("t1").and_then(Value::as_f64).unwrap_or(seconds);
+                if !(t0.is_finite() && t1.is_finite() && t1 >= t0) {
+                    bail!("clip {name}: liquid_impulse t0..t1 invalid");
+                }
+                let radius = item.get("radius").and_then(Value::as_f64).unwrap_or(0.45) as f32;
+                let strength = item.get("strength").and_then(Value::as_f64).unwrap_or(1.0) as f32;
+                let stomp_mps = item.get("stomp_mps").and_then(Value::as_f64).unwrap_or(0.35) as f32;
+                let stride_hz = item.get("stride_hz").and_then(Value::as_f64).unwrap_or(0.0);
+                if !(radius > 0.0 && strength >= 0.0 && stomp_mps >= 0.0 && stride_hz >= 0.0) {
+                    bail!("clip {name}: liquid_impulse parameters must be non-negative (radius > 0)");
+                }
+                liquid_impulses.push(ScriptedImpulse { from, to, t0, t1, radius, strength, stomp_mps, stride_hz });
+            }
+        }
+        let anchor = match c.get("anchor") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if matches!(s.as_str(), "conservatory_wing" | "conservatory_dome" | "rustic_bridge" | "north_bank") => Some(s.clone()),
+            Some(_) => bail!("clip {name}: anchor must be conservatory_wing, conservatory_dome, rustic_bridge, or north_bank"),
+        };
+        out.push(Clip { name, seconds: seconds.clamp(0.1, 600.0), fps: f("fps", 10.0).clamp(1.0, 60.0), hour: f("time_of_day", 13.0), fov: f("fov", eo_render::camera::GAME_FOV_Y_DEG as f64), day, sky, weather, world_time, keys, ride, flush_at_s, track_creature, liquid_impulses, anchor });
     }
     Ok(out)
 }
@@ -180,6 +261,17 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
         None => None,
     };
     let ride_at = |i: usize| ride.map(|(l, up, lead)| (l, eo_player::lift::LiftRide { lift: l as u32, up, step: i.saturating_sub(lead) as u32 }));
+    let anchor_base: Option<(DVec3, DVec3)> = c.anchor.as_deref().map(|kind| {
+        let base_cam = match kind {
+            "conservatory_wing" => crate::park::conservatory_wing_camera(world, aspect, far),
+            "conservatory_dome" => crate::park::conservatory_interior_camera(world, aspect, far),
+            "rustic_bridge" => crate::park::rustic_bridge_camera(world, aspect, far),
+            _ => crate::park::north_bank_camera(world, aspect, far),
+        };
+        let eye = base_cam.eye.as_dvec3();
+        let at = eye + base_cam.forward().as_dvec3() * 12.0;
+        (eye, at)
+    });
     let cam_at = |i: usize| {
         let mut cam = match ride_at(i) {
             Some((l, r)) => {
@@ -190,7 +282,17 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
                 let d = DVec3::new(yaw.sin(), 0.0, yaw.cos());
                 shots::camera(eye, d.x.atan2(-d.z), -0.06, c.fov, far, aspect)
             }
-            None => camera_at(c, t0k + i as f64 / 60.0, far, aspect),
+            None => match anchor_base {
+                Some((base_eye, base_at)) => {
+                    let t = t0k + i as f64 / 60.0;
+                    let eye = base_eye + sample(&c.keys, t, |k| k.eye);
+                    let at = base_at + sample(&c.keys, t, |k| k.at);
+                    let d = (at - eye).normalize_or(DVec3::NEG_Z);
+                    let (yaw, pitch) = (d.x.atan2(-d.z), d.y.clamp(-0.999, 0.999).asin());
+                    shots::camera(eye, yaw, pitch, c.fov, far, aspect)
+                }
+                None => camera_at(c, t0k + i as f64 / 60.0, far, aspect),
+            },
         };
         crate::ocean_habitat::dive_lens(world, &mut cam);
         cam
@@ -341,6 +443,15 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
         if let Some(wt) = io.renderer.water.get() {
             wt.set_time(WATER_CLOCK_S + i as f64 / 60.0);
         }
+        if !c.liquid_impulses.is_empty() {
+            let mut imps = Vec::with_capacity(c.liquid_impulses.len() * 2);
+            let off = anchor_base.map_or(DVec3::ZERO, |(e, _)| e);
+            for imp in &c.liquid_impulses {
+                let shifted = ScriptedImpulse { from: imp.from + off, to: imp.to + off, ..*imp };
+                shifted.emit_at(clip_t, &mut imps);
+            }
+            io.renderer.set_liquid_impulses(&imps);
+        }
         io.renderer.update(&io.ctx.queue, &cam);
         let mut enc = io.ctx.device.create_command_encoder(&Default::default());
         io.renderer.encode(&mut enc, io.attach, io.resolve, &io.targets.depth, None);
@@ -362,6 +473,9 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
         wr.join().map_err(|_| anyhow!("a PNG writer panicked"))??;
     }
     io.agents.set_fauna_player(None);
+    if !c.liquid_impulses.is_empty() {
+        io.renderer.set_liquid_impulses(&[]);
+    }
     super::view_bench::set_clock(view_t0 + frames as f64 / 60.0);
     io.renderer.look.sky.set_clock(base, 0.0);
     if let Some(w) = water {
@@ -428,5 +542,14 @@ mod tests {
         let c = parse(v).unwrap();
         assert_eq!(c[0].flush_at_s, Some(2.5));
         assert_eq!(c[0].track_creature.as_deref(), Some("crow"));
+        let v: Value = serde_json::from_str(&format!(
+            r#"{{"name": "lq", "liquid_impulses": [{{"from": [1, 0, 2], "to": [5, 0, 2], "t0": 0.5, "t1": 2.5, "radius": 0.4, "strength": 1.0, "stride_hz": 2.0}}], {KEYS}}}"#
+        )).unwrap();
+        let c = parse(v).unwrap();
+        assert_eq!(c[0].liquid_impulses.len(), 1);
+        let mut out = vec![];
+        c[0].liquid_impulses[0].emit_at(1.5, &mut out);
+        assert_eq!(out.len(), 2, "stride_hz > 0 emits alternating left/right foot impulses");
+        assert!((out[0].pos_r[0] - 3.0).abs() < 0.3 && (out[0].vel_s[0] - 2.0).abs() < 1e-4);
     }
 }
