@@ -1360,6 +1360,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // the round-3 tracks' switches: one list per track, each in a file the track owns (read by its crate)
             s if eo_render::pace::GG3_SWITCHES.contains(&s) => {} // read by its crate (the frame budget; --no-gg3 every track's roll-up)
             s if s == eo_render::CityClasses::SWITCH => {} // read by its crate (the city pass's classes, one pipeline each)
+            s if s == eo_render::CityGlass::SWITCH => {} // read by its crate (opaque glass stays in the general class)
             s if s == eo_render::counted::MotionBounds::SWITCH => {} // read by its crate (the count emulation's motion-aware bounds)
             s if s == eo_render::probe::ProbeFaceCounts::SWITCH => {} // read by its crate (the count emulation's probe faces drawn to their count pass)
             s if s == eo_render::counted::CutWindow::SWITCH => {} // read by its crate (the count emulation's fresh read-back window on a cut)
@@ -3788,11 +3789,14 @@ mod tests {
         assert!(eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--traced-windows"])));
     }
 
-    /// `--no-city-classes` (eo-render `CityClasses`, read by that crate) parses.
+    /// `--no-city-classes` and `--no-city-glass` (eo-render `CityClasses`, `CityGlass`,
+    /// read by that crate) parse.
     #[test]
     fn the_city_classes_switch_parses() {
         assert_eq!(eo_render::CityClasses::SWITCH, "--no-city-classes");
         assert!(super::parse_args_from(&[eo_render::CityClasses::SWITCH.to_string()]).is_ok());
+        assert_eq!(eo_render::CityGlass::SWITCH, "--no-city-glass");
+        assert!(super::parse_args_from(&[eo_render::CityGlass::SWITCH.to_string()]).is_ok());
     }
 
     /// `--no-ferry-photo-frontage` (eo-landmarks `features::ferry_photo_frontage`) parses and

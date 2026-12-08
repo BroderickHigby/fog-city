@@ -183,14 +183,31 @@ pub const CLASS_WORD: u32 = 20;
 
 /// Whether opaque glass splits into its own `CITY_GLASS` pipeline so `CITY_GENERAL`
 /// walls, roofs and terrain compile out 5,000+ lines of interior room raymarching and
-/// glass optics. Active only when `CityClasses` is on, `--facade-test` is off, and at
-/// least one glass/room shading feature is compiled in (false on default `--quality medium`).
+/// glass optics. Active only when `CityClasses` is on, `CityGlass` is not switched off,
+/// `--facade-test` is off, and at least one glass/room shading feature is compiled in
+/// (false on default `--quality medium`).
 pub fn city_glass_active() -> bool {
-    if !CityClasses::wanted() || kit::FACADE_TEST.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+    if !CityClasses::wanted() || !CityGlass::wanted() || kit::FACADE_TEST.load(std::sync::atomic::Ordering::Relaxed) != 0 {
         return false;
     }
     let f = look::shader_features();
     f.room_depth || f.office_floors || f.lit_rooms || f.shop_light || f.window_sunlight || f.facade_glass
+}
+
+/// (`--no-city-glass`) The opaque glass class (`CITY_GLASS`): off, opaque glass
+/// draws in `CITY_GENERAL` as before the class, and every kit building is one
+/// object per rung again (no `kit::GLASS_PART_MARK` parts).
+pub struct CityGlass;
+
+impl CityGlass {
+    /// The switch that keeps opaque glass in the general class (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-city-glass";
+
+    /// Whether opaque glass may take its own class (unless `--no-city-glass`).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH))
+    }
 }
 
 /// The city's opaque pass split by class. One fragment shader for every
