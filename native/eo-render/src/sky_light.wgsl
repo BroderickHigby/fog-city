@@ -1993,7 +1993,7 @@ fn sky_w2_generic(s: ptr<function, Surface>, ng: vec3<f32>, world: vec3<f32>, al
             let target_r = mix(mix(damp_r, 0.30, halo_g * 0.42), pud_r, pud_g);
             let dk_g = mix(0.52, 0.38, pud_g) * (0.90 + 0.18 * stain_g);
             (*s).albedo = (*s).albedo * mix(1.0, mix(1.0, dk_g, porosity), wet_g);
-            (*s).rough = max(mix((*s).rough, target_r, wet_g * 0.88), 0.12);
+            (*s).rough = max(mix((*s).rough, min((*s).rough, target_r), wet_g * 0.88), 0.12);
             let keep_g = 1.0 - smoothstep(0.02, 0.14, fp);
             if (keep_g > 0.01 && pud_g < 0.88) {
                 let gx_g = st_noise(world.xz * 22.0 + vec2<f32>(0.22, 0.0)) - st_noise(world.xz * 22.0);

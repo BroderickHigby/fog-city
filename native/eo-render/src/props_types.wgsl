@@ -87,6 +87,24 @@ const PR_F_RETRO_VIEWER: u32 = 128u;
 // (eo-app `--no-sign-back-aged`) an arm name sign's back is dull weathered aluminium
 const PR_F_SIGN_BACK_AGED: u32 = 256u;
 const PR_AFLOAT_BIT: u32 = 0x80000000u;
+// Semantic material surface tag packed in `Material.flags` bits 28..31 (props_lib.rs `P_SURFACE_TAG_*`).
+const PR_SURFACE_TAG_SHIFT: u32 = 28u;
+const PR_SURFACE_TAG_MASK: u32 = 0xf0000000u;
+const PR_TAG_GENERIC: u32 = 0u;
+const PR_TAG_PAINTED_METAL: u32 = 1u;
+const PR_TAG_BARE_METAL: u32 = 2u;
+const PR_TAG_CAST_IRON: u32 = 3u;
+const PR_TAG_EMISSIVE_GLASS: u32 = 4u;
+const PR_TAG_FABRIC: u32 = 5u;
+const PR_TAG_WOOD: u32 = 6u;
+const PR_TAG_FOLIAGE: u32 = 7u;
+const PR_TAG_SOIL_MULCH: u32 = 8u;
+const PR_TAG_STONE_CONCRETE: u32 = 9u;
+const PR_TAG_GLASS_BLOCK: u32 = 10u;
+
+fn pr_surface_tag(flags: u32) -> u32 {
+    return (flags >> PR_SURFACE_TAG_SHIFT) & 0xfu;
+}
 // a visible word: instance index (17 bits) | fade (8 bits) << 17.
 const PR_INDEX_MASK: u32 = 0x1ffffu;
 
