@@ -1546,47 +1546,69 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
     let south: Vec<_> = (0..=NX).map(|i| { let u = i as f32 / NX as f32; ((u - 0.5) * (2.0 * SKIRT_EDGE), -SKIRT_EDGE, u, 0.0) }).collect();
     emit_skirt(&south, norm([0.0, 0.66, -0.75]));
 
-    // Stray fallen dry leaves & small redwood bark crumbs scattered 2.2-11.7 cm
-    // along the long concrete/curb rims (and up to ~17 cm past the short ends beside
-    // lamp & sign poles), compressed in local Z (`Z_COMP`) so they remain unstretched
-    // physical 2-4 cm leaves along 2.4-5.5 m continuous beds while clearing the 15 cm curb face.
-    const STRAY_LEAF_SRGB: [[u8; 3]; 5] = [
-        [174, 136, 90],
-        [156, 114, 72],
+    // Stray fallen dry leaves & shredded redwood bark chips scattered 2.0-12.5 cm
+    // along the long concrete/curb rims (clearing the 15 cm curb face) and spilling
+    // naturally up to ~34 cm past the short ±Z ends around adjacent lamp & sign pole
+    // collars, compressed in local Z (`Z_COMP`) so pieces stay unstretched physical
+    // 1.2-4.0 cm leaves & bark chips along continuous 2.4-5.5 m beds and tree cutouts.
+    const STRAY_LEAF_SRGB: [[u8; 3]; 6] = [
+        [176, 138, 92],
+        [158, 116, 74],
         [136, 94, 58],
-        [188, 152, 102],
-        [118, 82, 52],
+        [192, 156, 106],
+        [120, 84, 54],
+        [164, 126, 82],
     ];
-    let n_stray = 96 + (r.next_u64() % 15) as usize;
+    let n_stray = 156 + (r.next_u64() % 17) as usize;
     for k in 0..n_stray {
-        // ~64% along the two long ±X rims, ~36% around the two short ±Z ends (pole bases).
-        let side = match k % 11 {
+        // ~58% along the two long ±X curb/sidewalk rims, ~42% spilling around the two short ±Z pole-collar ends.
+        let side = match k % 12 {
             0 | 2 | 4 | 6 => 0,
             1 | 3 | 5 => 1,
-            7 | 9 => 2,
+            7 | 9 | 11 => 2,
             _ => 3,
         };
-        let along = (r.f() - 0.5) * 0.96;
-        let is_leaf = r.f() < 0.62;
-        let len = if is_leaf { 0.020 + r.f() * 0.018 } else { 0.010 + r.f() * 0.011 };
-        let wid = len * if is_leaf { 0.45 + r.f() * 0.25 } else { 0.55 + r.f() * 0.35 };
+        let along = (r.f() - 0.5) * 0.98;
+        let kind_u = r.f();
+        let is_leaf = kind_u < 0.55;
+        let is_twig = !is_leaf && kind_u > 0.88;
+        let len = if is_leaf {
+            0.020 + r.f() * 0.020
+        } else if is_twig {
+            0.022 + r.f() * 0.018
+        } else {
+            0.011 + r.f() * 0.014
+        };
+        let wid = len * if is_leaf {
+            0.44 + r.f() * 0.26
+        } else if is_twig {
+            0.16 + r.f() * 0.12
+        } else {
+            0.50 + r.f() * 0.36
+        };
         let rad = len.max(wid);
         let (cx, cz) = match side {
             0 => {
-                let out_m = 0.022 + r.f() * r.f() * 0.095;
+                // Keep ±X within ~11.8% so street-side spill rests safely on top of the 15 cm concrete curb.
+                let out_m = 0.020 + r.f() * r.f() * 0.098;
                 ((0.5 + out_m).max(0.5 + rad + 0.004), along)
             }
             1 => {
-                let out_m = 0.022 + r.f() * r.f() * 0.095;
+                let out_m = 0.020 + r.f() * r.f() * 0.098;
                 ((-0.5 - out_m).min(-0.5 - rad - 0.004), along)
             }
             2 => {
-                let out_m = 0.025 + r.f() * r.f() * 0.145;
-                (along, (0.5 + out_m * Z_COMP).max(0.5 + rad * Z_COMP + 0.002))
+                // Concentrate densely within 2.5-15 cm of bed end, tapering organically out to ~34 cm around pole bases.
+                let u = r.f();
+                let out_m = 0.024 + u * u * 0.315;
+                let spread_x = (r.f() - 0.5) * (0.98 + 0.16 * u);
+                (spread_x.clamp(-0.57, 0.57), (0.5 + out_m * Z_COMP).max(0.5 + rad * Z_COMP + 0.002))
             }
             _ => {
-                let out_m = 0.025 + r.f() * r.f() * 0.145;
-                (along, (-0.5 - out_m * Z_COMP).min(-0.5 - rad * Z_COMP - 0.002))
+                let u = r.f();
+                let out_m = 0.024 + u * u * 0.315;
+                let spread_x = (r.f() - 0.5) * (0.98 + 0.16 * u);
+                (spread_x.clamp(-0.57, 0.57), (-0.5 - out_m * Z_COMP).min(-0.5 - rad * Z_COMP - 0.002))
             }
         };
         let ang = r.f() * std::f32::consts::TAU;
@@ -1595,21 +1617,27 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
         let uz = sa * len * Z_COMP;
         let vx = -sa * wid;
         let vz = ca * wid * Z_COMP;
-        // Sits cleanly at +2.0..3.8 mm above the bed reference plane (`y_base + 3 mm`)
-        // so dry leaves & crumbs read crisply on adjacent sidewalk concrete.
-        let y0 = 0.0020 + r.f() * 0.0018;
-        let arch = if is_leaf { 0.0024 + r.f() * 0.0018 } else { 0.0014 + r.f() * 0.0012 };
+        // Sits cleanly at +2.0..4.0 mm above the bed reference plane so dry leaves & bark chips
+        // read crisply on adjacent sidewalk concrete without Z-fighting.
+        let y0 = 0.0020 + r.f() * 0.0020;
+        let arch = if is_leaf {
+            0.0026 + r.f() * 0.0020
+        } else if is_twig {
+            0.0018 + r.f() * 0.0014
+        } else {
+            0.0016 + r.f() * 0.0014
+        };
         let col = if is_leaf {
             lin3(*r.pick(&STRAY_LEAF_SRGB))
         } else {
             lin3(*r.pick(&BED_MULCH_SRGB))
         };
-        let col = vary(col, r, 0.16, 0.05);
-        let tilt = norm([r.sym(0.28), 1.0, r.sym(0.28)]);
+        let col = vary(col, r, 0.18, 0.06);
+        let tilt = norm([r.sym(0.32), 1.0, r.sym(0.32)]);
         let v0 = g.vert([cx - ux, y0 + arch * 0.45, cz - uz], tilt, [0.0, 0.5], col, Part::Dry);
-        let v1 = g.vert([cx + vx, y0, cz + vz], tilt, [0.5, 0.0], mul(col, 0.88), Part::Dry);
-        let v2 = g.vert([cx + ux, y0 + arch, cz + uz], tilt, [1.0, 0.5], mul(col, 1.06), Part::Dry);
-        let v3 = g.vert([cx - vx, y0, cz - vz], tilt, [0.5, 1.0], mul(col, 0.88), Part::Dry);
+        let v1 = g.vert([cx + vx, y0, cz + vz], tilt, [0.5, 0.0], mul(col, 0.86), Part::Dry);
+        let v2 = g.vert([cx + ux, y0 + arch, cz + uz], tilt, [1.0, 0.5], mul(col, 1.08), Part::Dry);
+        let v3 = g.vert([cx - vx, y0, cz - vz], tilt, [0.5, 1.0], mul(col, 0.86), Part::Dry);
         // Upward (+Y) front-face winding: (v1 - v0) x (v3 - v0) = +Y.
         g.tri(v0, v1, v3);
         g.tri(v1, v2, v3);

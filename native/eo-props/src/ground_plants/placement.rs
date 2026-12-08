@@ -138,7 +138,7 @@ impl Out<'_> {
 pub fn species_used(bits: u32) -> Vec<usize> {
     let mut names: Vec<&str> = vec![];
     if bits & BASIN != 0 {
-        names.extend(["oxalis", "poa", "litter", "dandelion", "plantain"]);
+        names.extend(["oxalis", "poa", "litter", "dandelion", "plantain", "bed", "agapanthus", "rosemary"]);
     }
     if bits & KERB != 0 {
         names.extend(["agapanthus", "lavender", "rosemary", "ceanothus", "salvia", "valerian", "aeonium", "alyssum", "bed", "litter", "poa", "dandelion"]);
@@ -224,18 +224,40 @@ fn in_basin(b: &Prop, x: f64, z: f64, pad: f64) -> bool {
     u.abs() <= 0.5 * b.scale[0] as f64 + pad && v.abs() <= 0.5 * b.scale[2] as f64 + pad
 }
 
-/// One basin's plants: a mix chosen by the basin's place (INFERRED shares from
-/// the veg-kerb-weeds photographs): a sixth bare mulch with a few fallen leaves,
-/// half an Oxalis carpet, a fifth weedy grass with rosettes, the rest a sparse
-/// mix; on a jittered grid over the basin, clear of the trunk.
+/// One basin's plants: a 3D textured redwood bark-mulch collar (`Form::Bed`)
+/// matching the cutout footprint (plus stray rim leaves & bark crumbs) topped
+/// with a place-hashed mix (mulch/litter/grass wisps, Oxalis carpet, or weedy
+/// rosettes) and 2-3 subtle low coastal edge-tuft accents tucked cleanly inside
+/// the cutout corners, clear of the trunk and sidewalk throughway.
 fn basin(b: &Prop, o: &mut Out) {
     let (c, ax, az) = basin_frame(b);
     let slope = basins::slope_of(b.variant);
     let trunk = basins::trunk_of(b.variant);
     let (across, along) = (b.scale[0] as f64, b.scale[2] as f64);
+    let grad = [(slope * az[0]) as f32, (slope * az[1]) as f32];
+    // Textured 3D redwood bark-mulch collar seated cleanly over the flat `Model::TreeBasin`
+    // panel (`+8.4 mm` rim clearance, `-16.6 mm` tucked skirt, stray edge leaves on concrete).
+    if let Some(bed) = index("bed") {
+        let sp = &table()[bed];
+        let cell = cell_of(sp, c[0], c[1]);
+        if o.taken.insert((bed as u16, cell.0, cell.1)) {
+            let (seed, _, _, _, tint) = jitter(sp, c[0], c[1]);
+            o.plants.push(GroundPlant {
+                species: bed as u16,
+                site: Site::Basin,
+                pos: [c[0], b.pos[1] - 0.001, c[1]],
+                yaw: b.yaw as f32,
+                scale: [across as f32, 0.78, along as f32],
+                lean: 0.0,
+                tint,
+                grad,
+                seed,
+            });
+        }
+    }
     let h = unit(hash_pos(c[0], c[1], 0xba51));
     let mix: Vec<(usize, f64)> = if h < 0.16 {
-        ids(&[("litter", 1.0)])
+        ids(&[("litter", 0.55), ("poa", 0.30), ("oxalis", 0.15)])
     } else if h < 0.66 {
         ids(&[("oxalis", 0.8), ("poa", 0.1), ("litter", 0.05), ("dandelion", 0.05)])
     } else if h < 0.88 {
@@ -243,8 +265,7 @@ fn basin(b: &Prop, o: &mut Out) {
     } else {
         ids(&[("poa", 0.3), ("dandelion", 0.2), ("plantain", 0.2), ("litter", 0.3)])
     };
-    let (pitch, keep) = if h < 0.16 { (0.45, 0.35) } else if h < 0.66 { (0.24, 0.92) } else if h < 0.88 { (0.19, 0.9) } else { (0.26, 0.6) };
-    let grad = [(slope * az[0]) as f32, (slope * az[1]) as f32];
+    let (pitch, keep) = if h < 0.16 { (0.28, 0.72) } else if h < 0.66 { (0.24, 0.92) } else if h < 0.88 { (0.19, 0.9) } else { (0.26, 0.6) };
     let (nu, nv) = ((across / pitch).ceil() as i32, (along / pitch).ceil() as i32);
     for i in 0..nu {
         for j in 0..nv {
@@ -261,7 +282,35 @@ fn basin(b: &Prop, o: &mut Out) {
             }
             let id = pick(&mix, unit(r.rotate_left(19)) as f64);
             let (x, z) = (c[0] + ax[0] * u + az[0] * v, c[1] + ax[1] * u + az[1] * v);
-            o.put(id, Site::Basin, x, b.pos[1] + v * slope + 0.002, z, grad, None, 1.0, 1.0);
+            o.put(id, Site::Basin, x, b.pos[1] + v * slope + 0.014, z, grad, None, 1.0, 1.0);
+        }
+    }
+    // Subtle low coastal tuft accents tucked strictly inside the cutout corners/edges
+    // (staying clear of the trunk and sidewalk throughway while remaining legible to 55 m).
+    let accents = ids(&[("agapanthus", 0.62), ("rosemary", 0.38)]);
+    if !accents.is_empty() {
+        let n_accents = 2 + usize::from(unit(hash_pos(c[0], c[1], 0xacc1)) < 0.55);
+        let a0 = unit(hash_pos(c[0], c[1], 0xacc2)) as f64 * std::f64::consts::TAU;
+        let hu = (0.5 * across - 0.15).max(0.08);
+        let hv = (0.5 * along - 0.16).max(0.10);
+        for q in 0..n_accents {
+            let rq = hash_pos(c[0] + q as f64 * 0.41, c[1] - q as f64 * 0.33, 0xacc3);
+            let ang = a0 + q as f64 * std::f64::consts::TAU / n_accents as f64 + (unit(rq) as f64 - 0.5) * 0.45;
+            let u = (ang.cos() * hu * (0.68 + 0.28 * unit(rq.rotate_left(5)) as f64)).clamp(-hu, hu);
+            let v = (ang.sin() * hv * (0.68 + 0.28 * unit(rq.rotate_left(9)) as f64)).clamp(-hv, hv);
+            if (u - trunk).hypot(v) < TRUNK_CLEAR_M + 0.04 {
+                continue;
+            }
+            let id = pick(&accents, unit(rq.rotate_left(13)) as f64);
+            let is_rosemary = table()[id].id == "rosemary";
+            let (x, z) = (c[0] + ax[0] * u + az[0] * v, c[1] + ax[1] * u + az[1] * v);
+            let sc_xz = if is_rosemary {
+                0.36 + 0.10 * unit(rq.rotate_left(17))
+            } else {
+                0.42 + 0.12 * unit(rq.rotate_left(17))
+            };
+            let sc_y = sc_xz * if is_rosemary { 0.72 } else { 0.78 };
+            o.put_hv(id, Site::Basin, x, b.pos[1] + v * slope + 0.014, z, grad, None, sc_xz, sc_y, 1.0);
         }
     }
 }
