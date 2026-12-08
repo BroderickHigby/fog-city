@@ -104,6 +104,9 @@ pub struct Stone {
     pub kit: String,
     pub tint_linear: [f64; 3],
     pub trim_tint_linear: [f64; 3],
+    /// The tints before the photo fit (`--no-ferry-photo-frontage` restores them).
+    pub prior_tint_linear: [f64; 3],
+    pub prior_trim_tint_linear: [f64; 3],
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -114,6 +117,25 @@ pub struct TowerFinish {
     pub trim_kit: String,
     pub tint_linear: [f64; 3],
     pub trim_tint_linear: [f64; 3],
+    /// The tints before the photo fit (`--no-ferry-photo-frontage` restores them).
+    pub prior_tint_linear: [f64; 3],
+    pub prior_trim_tint_linear: [f64; 3],
+}
+
+impl Stone {
+    /// The sandstone's body and trim tints: fitted to the photos, or the prior ones while
+    /// `features::ferry_photo_frontage` is off.
+    pub fn tints(&self) -> ([f64; 3], [f64; 3]) {
+        if crate::features::ferry_photo_frontage() { (self.tint_linear, self.trim_tint_linear) } else { (self.prior_tint_linear, self.prior_trim_tint_linear) }
+    }
+}
+
+impl TowerFinish {
+    /// The tower's finish and trim tints: fitted to the photos, or the prior ones while
+    /// `features::ferry_photo_frontage` is off.
+    pub fn tints(&self) -> ([f64; 3], [f64; 3]) {
+        if crate::features::ferry_photo_frontage() { (self.tint_linear, self.trim_tint_linear) } else { (self.prior_tint_linear, self.prior_trim_tint_linear) }
+    }
 }
 
 /// The INFERRED proportions (no published elevation drawing).
@@ -1275,6 +1297,15 @@ const RIBBON_GLASS_TILE_M: f64 = 0.30;
 const RIBBON_U_START_M: f64 = -6.0;
 const RIBBON_U_END_PAD_M: f64 = 14.0;
 const APRON_TUCK_M: f64 = 0.18;
+/// How far the forecourt apron's edge sits under The Embarcadero sidewalk where it meets it:
+/// a flush joint (1 mm keeps the two surfaces from fighting for depth), inside CBC 11B-303.2's
+/// 1/4 in (`level-change-vertical-max` in california-street-standards.json, checked by
+/// `forecourt_clips_against_sidewalk_and_welds_boundary_elevation`).
+const APRON_SEAM_DROP_M: f64 = 0.001;
+/// The clipped (`build_stitched`) forecourt's drop under the walk before the photo pass,
+/// `--no-ferry-photo-frontage` restores it; the cell-grid forecourt keeps it away from the
+/// walk's edge (under the structured apron it overlaps).
+const APRON_SEAM_DROP_PRIOR_CLIPPED_M: f64 = 0.01;
 
 /// The Ferry Building on the drawn plan, standing on `level_at` (the footway
 /// datum: its plaza front's median level is the floor).
@@ -1342,13 +1373,15 @@ pub fn build_stitched(
     };
     let dt = crate::features::ferry_building_detail().then(|| sp.detail.clone());
     let rl = (dt.is_some() && crate::features::ferry_building_relief()).then(|| sp.relief.clone());
+    let (stone, trim) = sp.stone.tints();
+    let (tower, tower_trim) = sp.tower_finish.tints();
     let mut b = B {
         f,
         m: PARTS.iter().map(|(k, ..)| MeshArrays::new(&format!("ferry-building:{k}"))).collect(),
-        stone: sp.stone.tint_linear,
-        trim: sp.stone.trim_tint_linear,
-        tower: sp.tower_finish.tint_linear,
-        tower_trim: sp.tower_finish.trim_tint_linear,
+        stone,
+        trim,
+        tower,
+        tower_trim,
         dt: dt.clone(),
         rl: rl.clone(),
     };
@@ -2211,7 +2244,10 @@ pub fn build_stitched(
             // 5. Outer apron (`F::Floor`): from outer Ribbon edge (`rib_o1`) flush to `v_edge`.
             if ve0 > rib_o1 + 0.02 && ve1 > rib_o1 + 0.02 {
                 let col = bay_tone(um, 0.5 * (rib_o1 + 0.5 * (ve0 + ve1)));
-                let seam_y = |st: &Station| if st.clipped { -0.01 } else if st.has_street { -0.001 } else { 0.0 };
+                // A flush joint with the sidewalk (CBC 11B-303.2), on both build paths; the clipped
+                // path's 10 mm drop only while `features::ferry_photo_frontage` is off.
+                let clipped_drop = if crate::features::ferry_photo_frontage() { APRON_SEAM_DROP_M } else { APRON_SEAM_DROP_PRIOR_CLIPPED_M };
+                let seam_y = |st: &Station| if st.clipped { -clipped_drop } else if st.has_street { -APRON_SEAM_DROP_M } else { 0.0 };
                 let (e0_y, e1_y) = (seam_y(&s0), seam_y(&s1));
                 floor_q.push(([pt_at(&s0, rib_o1, 0.0), pt_at(&s1, rib_o1, 0.0), pt_at(&s1, ve1, e1_y), pt_at(&s0, ve0, e0_y)], col, up));
             }
@@ -2225,8 +2261,8 @@ pub fn build_stitched(
                 let step_tuck = (ve0.max(ve1) + APRON_TUCK_M).min(ve0.min(ve1) + 3.5);
                 let t0_v = step_tuck.max(ve0 + APRON_TUCK_M);
                 let t1_v = step_tuck.max(ve1 + APRON_TUCK_M);
-                let p0 = pt_at(&s0, ve0, -0.001);
-                let p1 = pt_at(&s1, ve1, -0.001);
+                let p0 = pt_at(&s0, ve0, -APRON_SEAM_DROP_M);
+                let p1 = pt_at(&s1, ve1, -APRON_SEAM_DROP_M);
                 let t0 = f.at(s0.u, t0_v, 0.0);
                 let t1 = f.at(s1.u, t1_v, 0.0);
                 floor_q.push((
@@ -2301,7 +2337,10 @@ pub fn build_stitched(
                             .iter()
                             .map(|p| {
                                 let base_y = level_at(p[0], p[1]);
-                                let y = crate::plaza::weld_vertex_y(p[0], p[1], base_y, &clip_segs, paved_at) - 0.01;
+                                // 10 mm under the apron inside; on the walk's edge, the apron's flush joint.
+                                let on_seam = local.iter().any(|&sg| crate::plaza::nearest_on_segment(p[0], p[1], sg).0 < 1e-3);
+                                let drop = if on_seam && crate::features::ferry_photo_frontage() { APRON_SEAM_DROP_M } else { APRON_SEAM_DROP_PRIOR_CLIPPED_M };
+                                let y = crate::plaza::weld_vertex_y(p[0], p[1], base_y, &clip_segs, paved_at) - drop;
                                 [p[0], y, p[1]]
                             })
                             .collect();
@@ -2655,7 +2694,7 @@ mod tests {
     }
 
     #[test]
-    fn white_tower_slate_body_and_ribbon_of_light_apron_meet_spec() {
+    fn tower_sandstone_body_and_ribbon_of_light_apron_meet_spec() {
         let _g = PASSES.lock().unwrap_or_else(|e| e.into_inner());
         crate::features::set_ferry_building_detail(true);
         crate::features::set_ferry_building_relief(true);
@@ -2711,19 +2750,42 @@ mod tests {
             );
         }
 
-        // Pin 1: Smooth painted off-white clock tower separated from Colusa sandstone body.
+        // Pin 1: the painted clock tower's kit, apart from the Colusa sandstone body.
         assert_eq!(tower.kit, Some(detail_tower_kit()));
         assert_eq!(tower_trim.kit, Some(tower_trim_kit()));
         assert!(tower.kit.unwrap().starts_with("painted-white"));
-        assert!(sp.tower_finish.tint_linear[1] > sp.stone.tint_linear[1] + 0.20, "tower must be brighter than sandstone body");
-
-        // Pin 2: Neutral cool steel-slate blue-grey Colusa sandstone (eliminating mint/seafoam cast) & warm shops.
-        assert!(sp.stone.tint_linear[2] > sp.stone.tint_linear[1] && sp.stone.tint_linear[1] > sp.stone.tint_linear[0]);
-        assert!(
-            sp.stone.tint_linear[2] / sp.stone.tint_linear[1] >= 1.55,
-            "stone tint must push B strongly over G to neutralize warm limestone bake into steel-slate: {:?}",
-            sp.stone.tint_linear
-        );
+        // `--no-ferry-photo-frontage`: #94's slate-blue sandstone under an off-white tower.
+        let (pst, ptw) = (sp.stone.prior_tint_linear, sp.tower_finish.prior_tint_linear);
+        assert!(ptw[1] > pst[1] + 0.20, "prior: tower must be brighter than sandstone body");
+        assert!(pst[2] > pst[1] && pst[1] > pst[0] && pst[2] / pst[1] >= 1.55, "prior: slate-blue sandstone {pst:?}");
+        crate::features::set_ferry_photo_frontage(false);
+        assert_eq!((sp.stone.tints().0, sp.tower_finish.tints().0), (pst, ptw));
+        crate::features::set_ferry_photo_frontage(true);
+        // Pin 2: the photo pass (commons-ferry-2024: sandstone and tower one warm beige). Both tints
+        // lose blue against the prior, the sandstone the most (it was the bluest).
+        let (st, tw) = (sp.stone.tints().0, sp.tower_finish.tints().0);
+        assert_eq!((st, tw), (sp.stone.tint_linear, sp.tower_finish.tint_linear));
+        let rg = |c: [f64; 3]| c[0] / c[1];
+        let bg = |c: [f64; 3]| c[2] / c[1];
+        assert!(rg(st) > rg(pst) && bg(st) < bg(pst) && bg(tw) < bg(ptw), "photo tints must be less blue than the prior: {st:?} {tw:?}");
+        assert!(bg(pst) - bg(st) > bg(ptw) - bg(tw), "the sandstone moves the furthest from blue");
+        // ... and the albedo they make with their kit's bake (eo-render scales a natural scan to the
+        // bake's mean, a painted one to its luminance) is a stone's: red over green over blue, never
+        // the olive a greener fit to the play look's warm sun gives in shade.
+        let kits: serde_json::Value = serde_json::from_str(include_str!("../../eo-assets/data/kit-material-specs.json")).unwrap();
+        let bake = |kit: &str| -> [f64; 3] {
+            let hex = kits["specs"][kit]["p"]["color"].as_str().unwrap_or_else(|| panic!("kit `{kit}` has no bake colour"));
+            let lin = |i: usize| {
+                let c = u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap() as f64 / 255.0;
+                if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            };
+            [lin(0), lin(1), lin(2)]
+        };
+        for (what, kit, tint) in [("sandstone", sp.stone.kit.as_str(), st), ("tower", sp.tower_finish.kit.as_str(), tw)] {
+            let b = bake(kit);
+            let a = [tint[0] * b[0], tint[1] * b[1], tint[2] * b[2]];
+            assert!(a[0] >= a[1] - 1e-3 && a[1] > a[2], "{what} albedo {a:?} is not a stone's (r >= g > b)");
+        }
         assert!(sp.detail.ashlar_contrast <= 0.30, "ashlar contrast too coarse: {}", sp.detail.ashlar_contrast);
         assert!(shop.mesh.triangles() > 500, "expected subdivided warm shopfront panes, got {}", shop.mesh.triangles());
         // Verify stone stays on main body/pavilion and tower reaches the top stage (64.5 m).
@@ -2813,37 +2875,59 @@ mod tests {
         let p_a = [nw[0] - u[0] * 100.0 + n[0] * edge_v, nw[1] - u[1] * 100.0 + n[1] * edge_v];
         let p_b = [sw[0] + u[0] * 100.0 + n[0] * edge_v, sw[1] + u[1] * 100.0 + n[1] * edge_v];
 
-        let stitched = build_stitched(
-            &|_, _| base_y,
-            &paved_hard_at,
-            Some(&|_, _, _, _| vec![(p_a, p_b)]),
-            &|_, _| 2.0,
-        );
-        let floor = stitched.parts.iter().find(|p| p.key == "floor:concrete").expect("floor part (`floor:concrete` since #94)");
-        let mut found_seam_vertex = false;
-        for v in floor.mesh.positions.chunks_exact(3) {
-            let (vx, vy, vz) = (v[0] as f64, v[1] as f64, v[2] as f64);
-            let dist_v = v_of(vx, vz);
-            // Frozen mesh stores f32 positions (~0.24 mm ULP at x ~ 2300 m).
-            assert!(dist_v <= edge_v + 5e-4, "forecourt vertex extended past sidewalk edge: v={dist_v} > {edge_v}");
-            if (dist_v - edge_v).abs() < 1e-3 {
-                found_seam_vertex = true;
-                assert!(
-                    (vy - (walk_y - 0.01)).abs() < 1e-3,
-                    "expected forecourt seam vertex welded to {:.3}, got {:.3}",
-                    walk_y - 0.01,
-                    vy
-                );
+        // The real-world joint: CBC 11B-303.2 lets a walking surface change level by up to 1/4 in
+        // with no bevel; the apron may tuck under the walk but never stand above it.
+        let lip_max = eo_data::CaStandards::bundled().unwrap().metric("level-change-vertical-max").unwrap();
+        // The apron's binary search finds the walk's edge to 0.25 m / 2^5.
+        let search_m = 0.25 / 32.0;
+        let stitched_floor = || {
+            let b = build_stitched(&|_, _| base_y, &paved_hard_at, Some(&|_, _, _, _| vec![(p_a, p_b)]), &|_, _| 2.0);
+            b.parts.into_iter().find(|p| p.key == "floor:concrete").expect("floor part (`floor:concrete` since #94)")
+        };
+        let seam_ys = |floor: &Part| -> Vec<f64> {
+            let mut ys = vec![];
+            for v in floor.mesh.positions.chunks_exact(3) {
+                let (vx, vy, vz) = (v[0] as f64, v[1] as f64, v[2] as f64);
+                let dist_v = v_of(vx, vz);
+                // Frozen mesh stores f32 positions (~0.24 mm ULP at x ~ 2300 m).
+                assert!(dist_v <= edge_v + 5e-4, "clipped forecourt vertex extended past sidewalk edge: v={dist_v} > {edge_v}");
+                if (dist_v - edge_v).abs() < 1e-3 {
+                    ys.push(vy);
+                }
             }
+            assert!(!ys.is_empty(), "expected clipped forecourt vertices on the sidewalk edge");
+            ys
+        };
+        // the photo pass (default): the clipped apron meets the walk flush.
+        for vy in seam_ys(&stitched_floor()) {
+            assert!(vy <= walk_y + 1e-4, "forecourt seam stands above the walk: {vy:.4} > {walk_y}");
+            assert!(walk_y - vy <= lip_max, "forecourt seam {:.4} m under the walk, past CBC 11B-303.2's {lip_max} m", walk_y - vy);
         }
-        assert!(found_seam_vertex, "expected clipped forecourt vertices on the sidewalk edge");
+        // `--no-ferry-photo-frontage`: the 10 mm drop, as before.
+        crate::features::set_ferry_photo_frontage(false);
+        let prior = seam_ys(&stitched_floor());
+        crate::features::set_ferry_photo_frontage(true);
+        for vy in prior {
+            assert!((vy - (walk_y - APRON_SEAM_DROP_PRIOR_CLIPPED_M)).abs() < 1e-3, "prior seam welded at {:.3}, got {vy:.3}", walk_y - APRON_SEAM_DROP_PRIOR_CLIPPED_M);
+        }
 
-        // Without clip segments (`build_with`), no forecourt vertex may extend past the sidewalk edge.
+        // Without clip segments (`build_with`) the apron runs to the edge its search found and its
+        // tuck strip runs on under the walk (#94): past the edge, every vertex is under the walk
+        // surface and within the tuck's reach; at the edge, the joint is flush.
         let unclipped = build_with(&|_, _| base_y, &paved_hard_at, &|_, _| 2.0);
         let floor2 = unclipped.parts.iter().find(|p| p.key == "floor:concrete").expect("floor part (`floor:concrete` since #94)");
+        let mut tucked = 0;
         for v in floor2.mesh.positions.chunks_exact(3) {
-            let dist_v = v_of(v[0] as f64, v[2] as f64);
-            assert!(dist_v <= edge_v + 5e-4, "unclipped forecourt vertex extended past sidewalk edge: v={dist_v} > {edge_v}");
+            let (vy, dist_v) = (v[1] as f64, v_of(v[0] as f64, v[2] as f64));
+            if dist_v > edge_v + 5e-4 {
+                tucked += 1;
+                assert!(dist_v <= edge_v + search_m + APRON_TUCK_M + 5e-4, "unclipped forecourt vertex past the tuck: v={dist_v} > {edge_v} + {APRON_TUCK_M}");
+                assert!(vy < walk_y, "unclipped forecourt vertex past the edge stands at or above the walk: {vy:.4} >= {walk_y}");
+                if dist_v <= edge_v + search_m + 5e-4 {
+                    assert!(walk_y - vy <= lip_max, "unclipped seam {:.4} m under the walk, past CBC 11B-303.2's {lip_max} m", walk_y - vy);
+                }
+            }
         }
+        assert!(tucked > 0, "expected the tuck strip under the walk");
     }
 }

@@ -439,7 +439,7 @@ fn weld_weight(d: f64, reach: f64) -> f64 {
 /// Closest point on segment `[ax, az]..[bx, bz]` to `[px, pz]`, returning
 /// `(dist, closest_x, closest_z, unit_nx, unit_nz)` where `(unit_nx, unit_nz)`
 /// is a unit normal to the segment.
-fn nearest_on_segment(px: f64, pz: f64, seg: [f64; 4]) -> (f64, f64, f64, f64, f64) {
+pub(crate) fn nearest_on_segment(px: f64, pz: f64, seg: [f64; 4]) -> (f64, f64, f64, f64, f64) {
     let (ax, az, bx, bz) = (seg[0], seg[1], seg[2], seg[3]);
     let (dx, dz) = (bx - ax, bz - az);
     let len2 = dx * dx + dz * dz;

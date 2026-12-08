@@ -16,6 +16,24 @@ pub fn set_ferry_building(on: bool) {
     FERRY_BUILDING.store(on, Ordering::Relaxed);
 }
 
+static FERRY_PHOTO_FRONTAGE: AtomicBool = AtomicBool::new(true);
+
+/// The switch that restores the frontage as it was before it was matched to photos.
+pub const FERRY_PHOTO_FRONTAGE_SWITCH: &str = "--no-ferry-photo-frontage";
+
+/// The Ferry Building frontage matched to open-licence photographs
+/// (ferry-building.json sources `commons-ferry-2024`, `commons-ferry-2022`): the
+/// sandstone and the tower in the tints fitted to them (`stone`, `towerFinish`), and the forecourt apron welded flush to the walk it
+/// meets, its lip within California Building Code 11B-303.2
+/// (`--no-ferry-photo-frontage`: the slate-blue tints and the 10 mm weld, as before).
+pub fn ferry_photo_frontage() -> bool {
+    FERRY_PHOTO_FRONTAGE.load(Ordering::Relaxed)
+}
+
+pub fn set_ferry_photo_frontage(on: bool) {
+    FERRY_PHOTO_FRONTAGE.store(on, Ordering::Relaxed);
+}
+
 static TRAM_TRACKS: AtomicBool = AtomicBool::new(true);
 static QUAY_RAILING: AtomicBool = AtomicBool::new(true);
 
