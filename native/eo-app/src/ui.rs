@@ -870,6 +870,8 @@ impl Flags {
                 "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // main's `roofs_flags`
                 "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {} // main: the car parks and garages
                 s if crate::SUBWAY_SWITCHES.contains(&s) => {} // main: underground stations (opt-in, `subway_flags`)
+                // the map's marks over its cartography (map_pois.rs)
+                "--map-pois" | "--no-map-pois" => {}
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
@@ -1346,9 +1348,10 @@ fn gpu() -> Result<GpuContext> {
     GpuContext::new(GpuContext::create_instance(&opts), None, opts)
 }
 
-fn make_ui(ctx: &GpuContext, city: &eo_data::City, land: Option<&eo_data::LandCover>, repo_root: &std::path::Path, settings: Option<PathBuf>, tunnels: bool) -> Ui {
+fn make_ui(ctx: &GpuContext, city: &eo_data::City, land: Option<&eo_data::LandCover>, paths: &eo_data::DataPaths, settings: Option<PathBuf>, tunnels: bool) -> Ui {
     let t = Instant::now();
-    let ui = Ui::new(&ctx.device, &ctx.queue, Some(repo_root), settings, Some(eo_ui::MapInputs { city, land, tunnels, backdrop_centre: crate::bench::spawn() }));
+    let pois = crate::map_pois::build(paths, city);
+    let ui = Ui::new(&ctx.device, &ctx.queue, Some(&paths.repo_root), settings, Some(eo_ui::MapInputs { city, land, tunnels, pois: Some(&pois), backdrop_centre: crate::bench::spawn() }));
     eprintln!("ui: ready in {:.0} ms (map mesh {:.0} ms)", t.elapsed().as_secs_f64() * 1e3, ui.map_mesh_ms().unwrap_or(0.0));
     ui
 }
@@ -1395,7 +1398,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     let city_meta = city.meta.clone();
     let land = eo_data::LandCover::load(&paths).ok();
     // Captures never touch the player's settings file.
-    let mut ui = make_ui(&ctx, city, land.as_ref(), &paths.repo_root, None, args.structures.is_some_and(|o| o.tunnels));
+    let mut ui = make_ui(&ctx, city, land.as_ref(), &paths, None, args.structures.is_some_and(|o| o.tunnels));
     let gf = eo_data::geo::GeoFrame::of_city(&city_meta);
     let heading = street.as_ref().map(|s| yaw_of(s.heading)).unwrap_or(1.2);
     let format = wgpu::TextureFormat::Rgba8Unorm;
@@ -1848,7 +1851,7 @@ fn bench(args: &Args, process_start: Instant) -> Result<()> {
     let mut street = Street::new(&ctx, args, W, H, process_start)?;
     let paths = eo_data::DataPaths::discover()?;
     let land = eo_data::LandCover::load(&paths).ok();
-    let mut ui = make_ui(&ctx, &street.world.city, land.as_ref(), &paths.repo_root, None, args.structures.is_some_and(|o| o.tunnels));
+    let mut ui = make_ui(&ctx, &street.world.city, land.as_ref(), &paths, None, args.structures.is_some_and(|o| o.tunnels));
     let heading = yaw_of(street.heading);
     ui.hud = demo_hud(crate::bench::spawn(), heading);
     ui.warm(&ctx.device, wgpu::TextureFormat::Rgba8Unorm);
@@ -2107,12 +2110,13 @@ mod window {
             let targets = Targets::new(&ctx.device, config.width, config.height, format, 1);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, self.cam.eye, self.process_start);
             let land = eo_data::LandCover::load(&self.world.paths).ok();
+            let pois = crate::map_pois::build(&self.world.paths, &self.world.city);
             let mut ui = Ui::new(
                 &ctx.device,
                 &ctx.queue,
                 Some(&self.world.paths.repo_root),
                 eo_ui::settings::default_path(),
-                Some(eo_ui::MapInputs { city: &self.world.city, tunnels: self.args.structures.is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: crate::bench::spawn() }),
+                Some(eo_ui::MapInputs { city: &self.world.city, tunnels: self.args.structures.is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: crate::bench::spawn() }),
             );
             ui.capture_startup();
             crate::devlog::apply_stored_setting(&mut ui);

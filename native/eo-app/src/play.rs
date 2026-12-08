@@ -1055,6 +1055,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" | "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls"
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
+            // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before
+            "--map-pois" | "--no-map-pois" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
@@ -2997,6 +2999,7 @@ mod window {
             }
             let land = eo_data::LandCover::load(&self.world.paths).ok();
             let path = self.settings_apply.then(eo_ui::settings::default_path).flatten();
+            let pois = crate::map_pois::build(&self.world.paths, &self.world.city);
             let mut u = eo_ui::Ui::new(
                 &g.ctx.device,
                 &g.ctx.queue,
@@ -3006,6 +3009,7 @@ mod window {
                     city: &self.world.city,
                     land: land.as_ref(),
                     tunnels: self.args.structures.is_some_and(|o| o.tunnels),
+                    pois: Some(&pois),
                     backdrop_centre: crate::bench::spawn(),
                 }),
             );
