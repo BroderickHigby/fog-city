@@ -247,7 +247,7 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
     let nl = dot(ng, look.key_dir.xyz);
     // On extreme grazing faces where direct sun is nearly parallel to the surface,
     // fall back to the grazing-protected hardware tent.
-    if (nl <= 0.10) {
+    if (nl <= select(0.10, 0.04, SF_PHOTOREAL)) {
         return -1.0;
     }
     let g_fade = smoothstep(0.10, 0.42, nl);
@@ -971,7 +971,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let cine_low_sun = smoothstep(0.46, 0.07, look.sun.y);
     let lk_sun_tint = select(
         mix(vec3<f32>(1.105, 1.065, 0.980), vec3<f32>(1.260, 1.100, 0.865), cine_low_sun),
-        mix(vec3<f32>(1.105, 1.032, 0.962), vec3<f32>(1.260, 1.035, 0.760), cine_low_sun),
+        mix(vec3<f32>(1.105, 1.014, 0.972), vec3<f32>(1.275, 1.032, 0.745), cine_low_sun),
         SF_PHOTOREAL,
     );
     let lk_sun_col = look.key.xyz * mix(vec3<f32>(1.0), lk_sun_tint, select(cine_day, ph_day, SF_PHOTOREAL));
@@ -999,7 +999,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // and near-parallel grazing faces from flashing stretched shadow texels.
         var g_term = 1.0;
         if (lk_vis_wrap <= 0.0) {
-            g_term = lk_smooth(0.0, 0.10, ngl);
+            g_term = lk_smooth(0.0, select(0.10, 0.042, SF_PHOTOREAL), ngl);
         }
         key = lk_sun_col * max(nl, 0.0) * g_term * kv.x * kv.y * kv.z * lm_key_vis * (1.0 - lm_unlit); // cloud and contact shadows (and a bridge deck's, a landmark's relief: landmarks_surface.wgsl)
 // sf:RT_SHADOWS+
@@ -1268,9 +1268,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             lk_micro_occ = smoothstep(0.02, mix(0.42, 0.60, ph_ov), ao4.a * s.ao);
             indirect_d = indirect_d * mix(mix(0.62, 0.16, ph_ov), 1.0, lk_micro_occ);
             if (amb && ph_ov > 0.10) {
-                // Deepen recessed architectural arches & covered porches under diffuse overcast light.
-                let av_cav = smoothstep(0.06, 0.64, amb_vis(av, n));
-                indirect_d = indirect_d * mix(1.0, mix(0.24, 1.0, av_cav), ph_ov);
+                // Deepen recessed architectural arches & covered porches under diffuse overcast light (card5 Pin 8).
+                let av_cav = smoothstep(0.10, 0.74, amb_vis(av, n));
+                let arch_d = select(mix(0.24, 1.0, av_cav), mix(0.14, 0.92, av_cav), abs(ng.y) < 0.72);
+                indirect_d = indirect_d * mix(1.0, arch_d, ph_ov);
             }
             if (ph_day > 0.001) {
                 let sun_hit_c = smoothstep(0.0, 0.28, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));

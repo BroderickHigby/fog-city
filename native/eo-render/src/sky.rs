@@ -2992,12 +2992,26 @@ impl SkyGpu {
             day_k.powf(1.0 - night_t) * lamp_k.powf(night_t)
         };
         let props_flags = (tiles_any as u32) | ((o.neon_lights as u32) << 1) | (((o.shop_light >= 2) as u32) << 2) | ((o.vehicle_signal_lights as u32) << 3);
+        let tail_streak_k = if o.lamp_streaks {
+            let night_tail = lamp_k * veh * lamps_on;
+            // (`--photoreal`) In daytime overcast/drizzle/rain (`u.wet[0] > 0.12`, `veh > 0`),
+            // modern LED taillights and brake lamps cast vivid crimson streaks on wet asphalt
+            // even while streetlamps remain off (`lamps_on == 0`).
+            let day_tail = if crate::look::shader_features().photoreal && u.wet[0] > 0.12 && veh > 0.0 {
+                day_k * 13.0 * (u.wet[0] as f64).clamp(0.0, 1.0) * veh
+            } else {
+                0.0
+            };
+            night_tail.max(day_tail) as f32
+        } else {
+            0.0
+        };
         let p = LtParams {
             counts: [self.lamp_count.load(Ordering::Relaxed) + self.signal_count.load(Ordering::Relaxed), agents, FRAME_LIGHT_CAP, (s.agents_bg.is_some()) as u32],
-            // (z: `--lamp-streaks`, the cars' rear lamps' units per candela, with the street
-            // lamps' clock: by day a rear lamp's few hundred cd/m2 are lost in the daylit
-            // film, which the lamps' constant night scale would not show; 0 off)
-            scale: [(lamp_k * lamps_on) as f32, (veh_k * eo_sky::photometry::LOW_BEAM_PEAK_CD * veh) as f32, if o.lamp_streaks { (lamp_k * veh * lamps_on) as f32 } else { 0.0 }, 45.0],
+            // (z: `--lamp-streaks`, the cars' rear lamps' units per candela; under `--photoreal`
+            // also active in daytime rain/drizzle via calibrated `day_k` so wet asphalt reflects
+            // moving traffic's crimson brake/tail lamps)
+            scale: [(lamp_k * lamps_on) as f32, (veh_k * eo_sky::photometry::LOW_BEAM_PEAK_CD * veh) as f32, tail_streak_k, 45.0],
             props: [(props_k * lamps_on) as f32, props_flags as f32, (eo_sky::photometry::LAMP_POOL_PEAK_LUX * lamp_k * lamps_on) as f32, tunnel_pool as f32],
             // (`--look cinematic`, stage L2) w the lamp palette's cell (0: none or the look off),
             // the waterside's z, w its columns and rows (both unread by the gather without the look).

@@ -689,18 +689,22 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     }
 // sf:PHOTOREAL_CITY+
     // Wide Embarcadero & plaza concrete promenades (where `kd < 0` or `length(g) < 0.3` skips
-    // `sp_slabs`): deepen water-soaked expansion joints and mark `sp_pond_water` active below
-    // cutoff (-0.05) so `sky_wet_street` never stamps binary chrome-sticker islands; the
-    // continuous coastal-rain slab glaze runs right after `sky_wet_street`.
+    // `sp_slabs`): organic, weathered slab-to-slab tonal variation & softly ragged damp expansion
+    // joints (NEVER razor-straight uniform black CAD grid lines), plus natural patchy depressions.
     if (SF_STREET_PBR && (cls == SC_FOOTWAY || cls == SC_RAMP) && cc0_p_plaza.w < 0.05 && sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && sp_pond_water <= -0.9) {
         let fw_p = wx_fw(dpx, dpy);
         let pitch_p = 1.60;
-        let fuv_p = fract(in.world.xz / pitch_p);
+        // Subtle organic jitter so joints feel hand-tooled and weathered, never laser-ruled.
+        let j_warp = (st_noise(in.world.xz * 2.4 + vec2<f32>(5.1, 1.9)) - 0.5) * 0.014;
+        let fuv_p = fract((in.world.xz + vec2<f32>(j_warp, -j_warp)) / pitch_p);
         let dj_p = min(min(fuv_p.x, 1.0 - fuv_p.x), min(fuv_p.y, 1.0 - fuv_p.y)) * pitch_p;
         let ww_p = smoothstep(0.08, 0.45, skyu.wet.x);
-        let j_soak = (1.0 - smoothstep(0.006, 0.032 + fw_p * 0.75, dj_p)) * (1.0 - smoothstep(0.08, 0.36, fw_p));
-        s.albedo = s.albedo * (1.0 - 0.42 * j_soak * ww_p);
-        s.ao = s.ao * (1.0 - 0.40 * j_soak * ww_p);
+        let j_var = 0.45 + 0.55 * st_noise(in.world.xz * 1.15 + vec2<f32>(9.3, 4.7));
+        let j_soak = (1.0 - smoothstep(0.004, 0.020 + fw_p * 0.65, dj_p)) * (1.0 - smoothstep(0.05, 0.24, fw_p)) * j_var;
+        let slab_cell = floor(in.world.xz / pitch_p);
+        let slab_tone = (st_hash(slab_cell + vec2<f32>(7.3, 19.1)) - 0.5) * 0.14;
+        s.albedo = s.albedo * (1.0 + slab_tone * (1.0 - smoothstep(0.08, 0.45, fw_p))) * (1.0 - 0.24 * j_soak * ww_p);
+        s.ao = s.ao * (1.0 - 0.26 * j_soak * ww_p);
         sp_pond_water = max(sp_pond_water, -0.05);
     }
 // sf:end
@@ -716,62 +720,100 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
 // sf:end
     sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
 // sf:PHOTOREAL_CITY+
-    // Continuous, softly feathered coastal-drizzle wet reflection glaze across concrete promenade
-    // slabs and asphalt carriageways (card5): eliminates sharp chrome-sticker puddle cutouts while
-    // giving wet concrete and wet tarmac dark porous soaking and broad low-roughness reflection sheets
-    // that carry Ferry Building arches, pedestrians, cars, and red taillight reflections seamlessly.
+    // Anti-Over-Smoothing coastal-rain surface calibration (card5):
+    // * Concrete promenades stay rough, gritty broom-finished wet stone (`0.40..0.62`) across
+    //   65-75% of slabs with 85%+ micro-grain normals alive, broken by irregular patchy shallow
+    //   puddles (`0.095..0.18`) in organic depressions — NEVER uniform black-marble lacquer.
+    // * Wet asphalt preserves coarse pebbled stone aggregate micro-normals & rough micro-facets
+    //   (`0.24..0.42`) outside worn wheel-rut drainage basins (`0.11..0.20`), shattering sky and
+    //   daytime crimson taillight reflections across real stone grain — NEVER smooth melted wax.
     if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && n_geom.y > 0.85) {
         let wet_ramp = smoothstep(0.08, 0.45, skyu.wet.x);
         let fw_w = max(length(dpx), length(dpy));
+        let keep_grain = 1.0 - smoothstep(0.015, 0.14, fw_w);
         if (concrete && cc0_p_plaza.w < 0.05) {
             let slab_id = floor(in.world.xz / 1.60);
             let slab_h = st_hash(slab_id + vec2<f32>(11.7, 3.1));
-            let broad_w = st_noise(in.world.xz / 7.2 + vec2<f32>(2.7, 5.1)) * 0.55
-                + st_noise(in.world.xz / 2.6 + vec2<f32>(8.3, 1.9)) * 0.30
-                + (1.0 - slab_h) * 0.15;
-            let sheet_w = smoothstep(0.18, 0.86, broad_w);
-            let target_r = mix(0.24, 0.095, sheet_w);
-            // Subtle slab-sheet wet variation only (`sky_light.wgsl` owns porous Lekner darkening)
-            s.albedo = s.albedo * mix(1.0, mix(1.00, 0.90, sheet_w), wet_ramp);
-            // Use `target_r` directly (not `min(s.rough, target_r)`) and clamp strictly >= 0.085
-            // so NO promenade pixel ever crosses `rt_reflect.wgsl`'s `RR_MIRROR = 0.06` 3x cliff
-            // (eliminates the hard horizontal white-to-grey cutoff seam and `taa_rms` flicker).
-            let glz_r = max(mix(s.rough, target_r, wet_ramp * 0.94), mix(0.03, 0.085, wet_ramp));
-            let aa_w = min(0.055, 0.045 * smoothstep(0.04, 0.28, fw_w));
-            s.rough = max(sqrt(clamp(glz_r * glz_r + aa_w, 0.004, 1.0)), mix(0.03, 0.085, wet_ramp));
-            s.n = normalize(mix(s.n, n_geom, clamp((0.38 + 0.42 * sheet_w) * wet_ramp, 0.0, 0.82)));
+            let micro_c = st_noise(in.world.xz * 14.5 + vec2<f32>(3.7, 9.1));
+            let fine_c = st_noise(in.world.xz * 34.0 + vec2<f32>(11.3, 2.9));
+            let stain_c = st_noise(in.world.xz / 3.4 + vec2<f32>(6.1, 2.3));
+            // Softly feathered organic patchy puddle mask (~25-32% depressed patches with smooth capillary halo)
+            let basin_c = st_noise(in.world.xz / 6.8 + vec2<f32>(2.7, 5.1)) * 0.52
+                + st_noise(in.world.xz / 2.2 + vec2<f32>(8.3, 1.9)) * 0.30
+                + (1.0 - slab_h) * 0.14
+                + (micro_c - 0.5) * 0.08;
+            let pud_c = smoothstep(0.42, 0.85, basin_c);
+            let halo_c = smoothstep(0.32, 0.66, basin_c) * (1.0 - pud_c * 0.65);
+            // Rough damp broom-finished concrete outside puddles (`0.42..0.60`), softly feathered puddles (`0.14..0.24`)
+            let dry_damp_r = mix(0.42, 0.60, 0.55 * micro_c + 0.45 * stain_c);
+            let pud_r = mix(0.24, 0.135, smoothstep(0.56, 0.90, basin_c));
+            let target_r = mix(mix(dry_damp_r, 0.30, halo_c * 0.45), pud_r, pud_c);
+            // Rich weathered concrete stain & subtle pebble speckle; darker wet puddle pockets
+            let grit_alb = 1.0 + ((micro_c - 0.5) * 0.14 + (fine_c - 0.5) * 0.10) * keep_grain;
+            s.albedo = s.albedo * grit_alb * mix(1.0, mix(0.94, 0.78, pud_c) * (0.90 + 0.20 * stain_c), wet_ramp);
+            let glz_r = max(mix(s.rough, target_r, wet_ramp * 0.88), mix(0.04, 0.095, wet_ramp));
+            let aa_w = min(0.055, 0.045 * smoothstep(0.03, 0.24, fw_w));
+            s.rough = max(sqrt(clamp(glz_r * glz_r + aa_w, 0.005, 1.0)), mix(0.04, 0.095, wet_ramp));
+            // Keep broom-finish micro-grain normal crisp outside puddles; flatten gently inside water sheets
+            if (keep_grain > 0.01 && pud_c < 0.88) {
+                let gx_c = (st_noise(in.world.xz * 22.0 + vec2<f32>(0.22, 0.0)) - st_noise(in.world.xz * 22.0)) * 0.65
+                    + (st_noise(in.world.xz * 48.0 + vec2<f32>(0.25, 0.0)) - fine_c) * 0.35;
+                let gz_c = (st_noise(in.world.xz * 22.0 + vec2<f32>(0.0, 0.22)) - st_noise(in.world.xz * 22.0)) * 0.65
+                    + (st_noise(in.world.xz * 48.0 + vec2<f32>(0.0, 0.25)) - fine_c) * 0.35;
+                s.n = normalize(s.n + vec3<f32>(gx_c, 0.0, gz_c) * (0.24 * keep_grain * (1.0 - pud_c * 0.85)));
+            }
+            s.n = normalize(mix(s.n, n_geom, clamp(0.60 * pud_c * wet_ramp, 0.0, 0.66)));
             if (sky_w2_on()) {
-                sky_w2_water = max(sky_w2_water, mix(0.68, 0.96, sheet_w) * wet_ramp);
+                sky_w2_water = max(sky_w2_water, mix(0.24, 0.90, pud_c) * wet_ramp);
             }
             if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
-                sky_streak_w = max(sky_streak_w, mix(0.62, 0.94, sheet_w) * wet_ramp);
-                sky_streak_pud = max(sky_streak_pud, smoothstep(0.55, 0.95, sheet_w) * 0.42 * wet_ramp);
+                sky_streak_w = max(sky_streak_w, mix(0.20, 0.82, pud_c) * wet_ramp);
+                sky_streak_pud = max(sky_streak_pud, pud_c * 0.55 * wet_ramp);
             }
             if (SKY_WR_FULL) {
                 let ak_c = s.rough / 0.22;
-                sky_wr_alpha_k = clamp(ak_c * ak_c, 0.20, 1.8);
+                sky_wr_alpha_k = clamp(ak_c * ak_c, 0.28, 2.4);
             }
         } else if (!concrete) {
-            let road_sheet = smoothstep(0.20, 0.85, st_noise(in.world.xz / 7.8 + 5.3) * 0.62 + st_noise(in.world.xz / 2.6 + 1.9) * 0.38);
-            let target_ar = mix(0.22, 0.085, road_sheet);
-            // Subtle drainage-sheet tonal variation only (`sky_light.wgsl` owns porous wet asphalt darkening)
-            s.albedo = s.albedo * mix(1.0, mix(1.00, 0.90, road_sheet), wet_ramp);
-            // Clamp strictly >= 0.080 so wet asphalt never crosses `RR_MIRROR = 0.06` (`rt_reflect.wgsl`)
-            // while remaining well inside crisp RT car & red taillight reflection range (`0.080..0.22`).
-            let glz_ar = max(mix(s.rough, target_ar, wet_ramp * 0.92), mix(0.03, 0.080, wet_ramp));
-            let aa_a = min(0.055, 0.045 * smoothstep(0.04, 0.28, fw_w));
-            s.rough = max(sqrt(clamp(glz_ar * glz_ar + aa_a, 0.004, 1.0)), mix(0.03, 0.080, wet_ramp));
-            s.n = normalize(mix(s.n, n_geom, clamp((0.42 + 0.36 * road_sheet) * wet_ramp, 0.0, 0.80)));
+            // Coarse wet stone aggregate tarmac: high-frequency mineral pebbles shatter sky & taillight
+            // reflections organically; drainage pools stay confined to deep ruts/depressions (NO smooth mid-lane wax).
+            let agg_m = st_noise(in.world.xz * 19.0 + vec2<f32>(4.3, 11.7));
+            let agg_f = st_noise(in.world.xz * 44.0 + vec2<f32>(13.1, 6.2));
+            let agg_h = 0.58 * agg_m + 0.42 * agg_f;
+            let basin_a = st_noise(in.world.xz / 7.2 + vec2<f32>(5.3, 2.1)) * 0.56
+                + st_noise(in.world.xz / 2.3 + vec2<f32>(1.9, 8.4)) * 0.34
+                + (1.0 - agg_m) * 0.10;
+            let road_pud = smoothstep(0.56, 0.86, basin_a);
+            // Deep porous pebbled wet aggregate (`0.28..0.46`) vs wheel-rut pools (`0.135..0.22`)
+            let agg_r = mix(0.28, 0.46, smoothstep(0.22, 0.82, agg_h));
+            let pool_r = mix(0.22, 0.135, smoothstep(0.62, 0.94, basin_a));
+            let target_ar = mix(agg_r, pool_r, road_pud);
+            // Deep wet charcoal aggregate contrast (matches Target's dark soaked tarmac)
+            let stone_alb = 1.0 + ((agg_m - 0.5) * 0.24 + (agg_f - 0.5) * 0.18) * keep_grain;
+            s.albedo = s.albedo * stone_alb * mix(1.0, mix(0.84, 0.72, road_pud), wet_ramp);
+            let glz_ar = max(mix(s.rough, target_ar, wet_ramp * 0.90), mix(0.04, 0.095, wet_ramp));
+            let aa_a = min(0.055, 0.045 * smoothstep(0.03, 0.24, fw_w));
+            s.rough = max(sqrt(clamp(glz_ar * glz_ar + aa_a, 0.005, 1.0)), mix(0.04, 0.095, wet_ramp));
+            // Inject crisp pebbled stone-aggregate micro-normals so reflections & red taillight streaks shatter!
+            if (keep_grain > 0.01) {
+                let gx_a = (st_noise(in.world.xz * 19.0 + vec2<f32>(4.55, 11.7)) - agg_m) * 0.58
+                    + (st_noise(in.world.xz * 44.0 + vec2<f32>(13.38, 6.2)) - agg_f) * 0.42;
+                let gz_a = (st_noise(in.world.xz * 19.0 + vec2<f32>(4.3, 11.95)) - agg_m) * 0.58
+                    + (st_noise(in.world.xz * 44.0 + vec2<f32>(13.1, 6.48)) - agg_f) * 0.42;
+                s.n = normalize(s.n + vec3<f32>(gx_a, 0.0, gz_a) * (0.54 * keep_grain * (1.0 - 0.62 * road_pud)));
+            }
+            // Flatten normal gently ONLY inside deeper water pools, never on exposed damp aggregate.
+            s.n = normalize(mix(s.n, n_geom, clamp(0.48 * road_pud * wet_ramp, 0.0, 0.52)));
             if (sky_w2_on()) {
-                sky_w2_water = max(sky_w2_water, mix(0.75, 0.98, road_sheet) * wet_ramp);
+                sky_w2_water = max(sky_w2_water, mix(0.50, 0.92, road_pud) * wet_ramp);
             }
             if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
-                sky_streak_w = max(sky_streak_w, mix(0.70, 0.96, road_sheet) * wet_ramp);
-                sky_streak_pud = max(sky_streak_pud, smoothstep(0.55, 0.95, road_sheet) * 0.40 * wet_ramp);
+                sky_streak_w = max(sky_streak_w, mix(0.62, 0.92, road_pud) * wet_ramp);
+                sky_streak_pud = max(sky_streak_pud, road_pud * 0.48 * wet_ramp);
             }
             if (SKY_WR_FULL) {
                 let ak_a = s.rough / 0.17;
-                sky_wr_alpha_k = clamp(ak_a * ak_a, 0.18, 1.8);
+                sky_wr_alpha_k = clamp(ak_a * ak_a, 0.24, 2.2);
             }
         }
     }
@@ -3746,13 +3788,34 @@ fn shade(in: VOut) -> vec4<f32> {
         if (lm_kind == 9u || lm_kind == 10u) {
             let lm_fw = max(length(dpx), length(dpy));
             // 1. Burnished steel streetcar & cable-car rail running heads (`tram:heads` / `tram:polish`):
-            // crisp bare-steel metallic glint in midday sun (card1), golden hour (card3), and night headlights (card6).
+            // crisp bare-steel metallic glint in midday sun (card1), golden hour (card3), and night streetlamps (card6).
             if (s.metal >= 0.60 && n.y > 0.85) {
-                let rail_r = clamp(s.rough * 0.66, 0.13, 0.30);
-                s.metal = mix(s.metal, 1.0, 0.55);
-                s.albedo = max(s.albedo, vec3<f32>(0.58, 0.59, 0.60));
-                s.rough = sqrt(clamp(rail_r * rail_r + min(0.16, 0.14 * smoothstep(0.008, 0.075, lm_fw)), 0.0009, 1.0));
+                let rail_r = clamp(s.rough * 0.56, 0.11, 0.24);
+                s.metal = mix(s.metal, 1.0, 0.72);
+                s.albedo = max(s.albedo, vec3<f32>(0.72, 0.74, 0.76));
+                s.rough = sqrt(clamp(rail_r * rail_r + min(0.11, 0.09 * smoothstep(0.012, 0.095, lm_fw)), 0.0009, 1.0));
                 s.env = ENV_PAINTED_METAL;
+                // Grazing night city-light rail glint so F-Market rails read cleanly into the foreground (card6 Pin 5)
+                let night_r = smoothstep(0.35, 0.75, skyu.night.z);
+                if (night_r > 0.01) {
+                    let gr_r = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.2);
+                    let r_var = 0.72 + 0.28 * st_noise(in.world.xz * 2.4 + vec2<f32>(3.1, 7.7));
+                    rm_emit += vec3<f32>(0.96, 0.78, 0.54) * (0.068 * gr_r * r_var * night_r / max(look.key.w, 0.22));
+                }
+            }
+            // 1b. Wet coastal masonry plinth & arcade stone rain-splash darkening (card5 Pins 7 & 8):
+            // breaks up smooth dry-brown plinth blocks into damp charcoal-weathered coastal stone grounded into slabs.
+            if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && (m.flags & F_GLASS) == 0u && s.metal < 0.25 && abs(n.y) < 0.65) {
+                let w_lm = smoothstep(0.08, 0.45, skyu.wet.x);
+                let h_lm = max(in.world.y - objects[in.object].min.y, 0.0);
+                let pl_splash = 1.0 - smoothstep(0.0, 1.55, h_lm);
+                let pl_seam = 1.0 - smoothstep(0.0, 0.28, h_lm);
+                let m_grit = 0.78 + 0.42 * st_noise(in.world.xz * 4.5 + vec2<f32>(in.world.y * 5.2, 3.1));
+                let m_drip = st_noise(vec2<f32>((in.world.x + in.world.z) * 1.4, in.world.y * 0.45 + 7.3));
+                let stone_dk = mix(0.76, 0.46, pl_splash) * (1.0 - 0.28 * pl_seam) * mix(0.86, 1.04, m_drip);
+                s.albedo = s.albedo * mix(vec3<f32>(1.0), vec3<f32>(0.94, 0.96, 0.98) * stone_dk * m_grit, w_lm);
+                s.ao = s.ao * (1.0 - 0.36 * pl_seam * w_lm);
+                s.rough = mix(s.rough, clamp(s.rough * mix(0.88, 0.64, pl_splash), 0.44, 0.92), w_lm);
             }
             // 2. Embarcadero corridor Canary Island date palms (`palms:leaves` & `palms:trunks`):
             // warm sunlit golden-olive chlorophyll in sun, deep dark coastal wet olive in drizzle (card5),
@@ -3765,8 +3828,8 @@ fn shade(in: VOut) -> vec4<f32> {
                     let tip_var = st_noise(in.world.xz * 9.5 + vec2<f32>(in.world.y * 6.5, 8.1));
                     let wet_p = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
                     let wet_pr = smoothstep(0.08, 0.45, wet_p);
-                    // Sunlit golden-olive in dry daylight; deep dark coastal olive when rain-soaked (card5)
-                    let palm_tint = mix(vec3<f32>(1.48, 1.44, 0.94), vec3<f32>(0.88, 0.94, 0.72), wet_pr);
+                    // Sunlit golden-olive in dry daylight; deep dark rain-soaked coastal olive in drizzle (card5 Pin 9)
+                    let palm_tint = mix(vec3<f32>(1.48, 1.44, 0.94), vec3<f32>(0.56, 0.65, 0.44), wet_pr);
                     s.albedo = s.albedo * palm_tint * (0.84 + 0.32 * f_var) * (0.92 + 0.16 * tip_var);
                     if (wet_p > 0.02) {
                         let wr_p = mix(0.51, 0.26, wet_pr);

@@ -347,10 +347,30 @@ fn rt_albedo(g: RtGeo, colour: u32, hit_p: vec3<f32>, n: vec3<f32>, dist: f32) -
         a = rt_srgb(c.rgb);
         if (cls >= RT_SC_KERB_FACE) {
             a = a * ST_CONCRETE_BASE;
+// sf:PHOTOREAL+
+            // (`--photoreal`, card3 Pin 4) Real procedural sidewalk concrete slab grid, per-slab
+            // tonal variation, and pebble grain inside RT glass reflections (NO flat charcoal triangle).
+            let sp_uv = hit_p.xz / 1.55;
+            let sp_cell = floor(sp_uv);
+            let sp_f = fract(sp_uv);
+            let sp_dj = min(min(sp_f.x, 1.0 - sp_f.x), min(sp_f.y, 1.0 - sp_f.y)) * 1.55;
+            let sp_j = (1.0 - smoothstep(0.008, 0.036, sp_dj)) * (1.0 - smoothstep(26.0, 75.0, dist));
+            let sp_h = rt_hash31(vec3<i32>(i32(sp_cell.x), 0, i32(sp_cell.y)));
+            let sp_gr = rt_vnoise3(vec3<f32>(hit_p.x * 2.2, 0.5, hit_p.z * 2.2)) * 0.65
+                + rt_vnoise3(vec3<f32>(hit_p.x * 7.5, 1.3, hit_p.z * 7.5)) * 0.35;
+            let sp_slab = (0.86 + 0.28 * sp_h) * (0.84 + 0.32 * sp_gr);
+            a = a * (1.28 * sp_slab) * (1.0 - 0.38 * sp_j);
+// sf:end
         } else if (cls == RT_SC_GUTTER) {
             a = a * (1.0 - ST_GUTTER_POUR_SILT);
         } else {
             a = a * ST_ASPHALT_BASE;
+// sf:PHOTOREAL+
+            // (`--photoreal`, card3 Pin 4) Coarse asphalt aggregate grain & subtle lane wear in RT glass.
+            let ar_m = rt_vnoise3(vec3<f32>(hit_p.x * 0.65, 0.2, hit_p.z * 0.65));
+            let ar_f = rt_vnoise3(vec3<f32>(hit_p.x * 4.2, 0.7, hit_p.z * 4.2));
+            a = a * (0.86 + 0.22 * ar_m + 0.16 * ar_f);
+// sf:end
         }
     } else if (kind == 7u || kind == 9u || kind == 10u || kind == 11u) {
         a = rt_srgb(c.rgb); // paint, landmarks, a structure's deck: exact sRGB vertex colour
@@ -724,9 +744,47 @@ fn rt_sgn_neon_col(ink: u32, cell: u32, field: u32) -> vec3<f32> {
 // The nearest hit along d from o within [tmin, tmax].
 fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
     var rq: ray_query;
+// sf:PHOTOREAL-
     rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, tmin, tmax, o, d));
     while (rayQueryProceed(&rq)) {}
     let h = rayQueryGetCommittedIntersection(&rq);
+// sf:PHOTOREAL+
+    // (`--photoreal`, card3 Pin 3) Step past outer canopy gaps on closed RT street-tree proxy
+    // hulls (`RT_DYN_PART_FOLIAGE`) so glass reflections show ragged leafy bough silhouettes
+    // with buildings and sky peeking through instead of a solid smooth olive potato blob.
+    var h_t_cur = tmin;
+    var h = rayQueryGetCommittedIntersection(&rq);
+    for (var step_f = 0u; step_f < 5u; step_f = step_f + 1u) {
+        rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, h_t_cur, tmax, o, d));
+        while (rayQueryProceed(&rq)) {}
+        h = rayQueryGetCommittedIntersection(&rq);
+        if (h.kind != RAY_QUERY_INTERSECTION_TRIANGLE || (h.instance_custom_data & RT_DYN_BIT) == 0u) {
+            break;
+        }
+        let s_slot = h.instance_custom_data & 0x7fffffu;
+        let s_gb = RT_DYN_GEO_BASE_W + (rt_dyn[s_slot * RT_DYN_INST_WORDS + 4u] + h.geometry_index) * RT_DYN_GEO_WORDS;
+        if (rt_dyn[s_gb + 2u] != RT_DYN_PART_FOLIAGE) {
+            break;
+        }
+        let s_p = o + d * h.t;
+        let s_ia = RT_DYN_IDX_BASE_W + rt_dyn[s_gb + 1u] + 3u * h.primitive_index;
+        let s_v = rt_dyn[s_gb];
+        let s_i0 = s_v + rt_dyn[s_ia];
+        let s_p0 = rt_dyn_vpos(s_i0);
+        let s_p1 = rt_dyn_vpos(s_v + rt_dyn[s_ia + 1u]);
+        let s_p2 = rt_dyn_vpos(s_v + rt_dyn[s_ia + 2u]);
+        let s_ng = normalize((h.object_to_world * vec4<f32>(cross(s_p1 - s_p0, s_p2 - s_p0), 0.0)).xyz + vec3<f32>(1e-6, 0.0, 0.0));
+        let edge_f = pow(1.0 - abs(dot(s_ng, d)), 1.15);
+        let c_m = rt_vnoise3(s_p * 1.85 + vec3<f32>(3.7, 1.3, 8.9));
+        let c_l = rt_vnoise3(s_p * 5.8 + vec3<f32>(11.2, 5.1, 2.7));
+        let c_f = rt_vnoise3(s_p * 15.5 + vec3<f32>(2.9, 17.4, 9.3));
+        let leaf_den = 0.44 * c_m + 0.36 * c_l + 0.20 * c_f;
+        if (leaf_den >= 0.44 + 0.34 * edge_f || h.t + 0.48 >= tmax) {
+            break;
+        }
+        h_t_cur = h.t + 0.48;
+    }
+// sf:end
     var r = RtHit(false, tmax, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0u);
     let bvh_hit = h.kind == RAY_QUERY_INTERSECTION_TRIANGLE;
     let bvh_t = select(tmax, h.t, bvh_hit);
@@ -825,17 +883,17 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
             r.n = select(leaf_n, -leaf_n, dot(leaf_n, d) > 0.0);
             r.albedo = clamp(grad_rgb * inst_col * dapple_mul, vec3<f32>(0.015), vec3<f32>(0.76));
 // sf:PHOTOREAL+
-            // (`--photoreal`) Sharp multi-scale leaf-cluster & dark interior cavity breakup so
-            // reflected street trees read as deep California forest-olive canopies, not smooth blobs.
-            let n_cluster = rt_vnoise3(hit_p * 5.5);
+            // (`--photoreal`, card3 Pin 3) High-contrast multi-scale leaf-cluster & deep dark
+            // inner-branch cavities so reflected street trees read as rich California leafy crowns.
+            let n_cluster = rt_vnoise3(hit_p * 5.2);
             let n_leaf = rt_vnoise3(hit_p * 14.5 + vec3<f32>(5.1, 23.4, 37.9));
             let n_gap = rt_vnoise3(hit_p * 28.0 + vec3<f32>(19.7, 3.3, 41.2));
-            let canopy_m = 0.34 * n_cluster + 0.40 * n_leaf + 0.26 * n_gap;
-            let leaf_cov = smoothstep(0.30, 0.64, canopy_m);
-            let dapple_mul = mix(vec3<f32>(0.035, 0.045, 0.024), vec3<f32>(0.32, 0.36, 0.20), leaf_cov);
-            let leaf_n = normalize(n + vec3<f32>((n_leaf - 0.5) * 0.55 + (n_gap - 0.5) * 0.32, (n_cluster - 0.5) * 0.36, (n_j - 0.5) * 0.55 + (n_gap - 0.5) * 0.32));
+            let canopy_m = 0.32 * n_cluster + 0.42 * n_leaf + 0.26 * n_gap;
+            let leaf_cov = smoothstep(0.28, 0.66, canopy_m);
+            let dapple_mul = mix(vec3<f32>(0.020, 0.030, 0.015), vec3<f32>(0.36, 0.42, 0.22), leaf_cov);
+            let leaf_n = normalize(n + vec3<f32>((n_leaf - 0.5) * 0.68 + (n_gap - 0.5) * 0.36, (n_cluster - 0.5) * 0.44, (n_j - 0.5) * 0.68 + (n_gap - 0.5) * 0.36));
             r.n = select(leaf_n, -leaf_n, dot(leaf_n, d) > 0.0);
-            r.albedo = clamp(grad_rgb * inst_col * dapple_mul, vec3<f32>(0.008), vec3<f32>(0.18));
+            r.albedo = clamp(grad_rgb * inst_col * dapple_mul, vec3<f32>(0.008), vec3<f32>(0.22));
 // sf:end
             r.flags = RT_HF_FOLIAGE;
         } else if (vtag == RT_DYN_VTAG_VEHICLE_PAINT) {

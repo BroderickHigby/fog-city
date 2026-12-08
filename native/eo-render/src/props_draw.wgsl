@@ -1578,7 +1578,14 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let g = lm / pr.dome.z;
         let sc = vec2<f32>(inst.scale.x, inst.scale.z) / pr.dome.z;
         let fw = max(length(abs(dlx.xz * sc) + abs(dly.xz * sc)), 1e-4);
-        let detail = 1.0 - smoothstep(0.25, 0.6, fw);
+        let detail = 1.0 - smoothstep(select(0.25, 0.45, SF_PHOTOREAL), select(0.6, 1.38, SF_PHOTOREAL), fw);
+        if (SF_PHOTOREAL) {
+            // Subtle beveled polymer border frame + weathered tactile grit (card5 Pin 4)
+            let edge_d = max(abs(in.local.x), abs(in.local.z));
+            let rim = smoothstep(0.455, 0.495, edge_d);
+            s.albedo = s.albedo * (1.0 - 0.24 * rim);
+            s.ao = s.ao * (1.0 - 0.34 * rim);
+        }
         if (detail > 0.0) {
             let off = (fract(g) - vec2<f32>(0.5)) * pr.dome.z;
             let r = length(off);
@@ -1588,11 +1595,14 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 let radial = off / max(r, 1e-5);
                 let side = pr_rot(inst.yaw, vec3<f32>(radial.x, 0.0, radial.y));
                 let k = smoothstep(base * 0.25, base * 0.45, r) * detail;
-                s.n = normalize(s.n + side * slope * k * 2.0);
-                // `domeCap` (#dcb44a) over `domePadYellow` (#cda336).
+                s.n = normalize(s.n + side * slope * k * select(2.0, 2.8, SF_PHOTOREAL));
+                // `domeCap` (#dcb44a) over `domePadYellow` (#cda336), worn slightly glossier on caps.
                 s.albedo = mix(s.albedo, s.albedo * vec3<f32>(1.12, 1.1, 1.08), detail);
+                if (SF_PHOTOREAL) {
+                    s.rough = mix(s.rough, 0.42, detail * 0.65);
+                }
             } else {
-                s.ao = mix(1.0, 0.8, detail * (1.0 - smoothstep(base, base * 1.35, r)));
+                s.ao = mix(1.0, select(0.8, 0.52, SF_PHOTOREAL), detail * (1.0 - smoothstep(base, base * 1.35, r)));
             }
         }
     }
@@ -2311,10 +2321,12 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let tilt = (0.02 + 0.06 * ws) * sin(lt + lp);
         s.n = normalize(s.n + vec3<f32>(pr.wind.x * tilt, tilt * 0.35, pr.wind.y * tilt));
         if (skyu.wet.x > 0.05) {
-            // Rain-wetted foliage darkens slightly with a soft waxy cuticle sheen
-            // (kept well above the 0.36 SSR cutoff so leaf cards never mirror the sky).
+            // Rain-wetted foliage darkens into deep rain-soaked coastal olive-green with soft
+            // waxy cuticle sheen (kept well above the 0.36 SSR cutoff; card5 Pin 9).
             let lw = skyu.wet.x;
-            s.albedo = s.albedo * mix(1.0, 0.86, lw);
+            let lw_dk = select(0.86, 0.56, SF_PHOTOREAL);
+            let lw_t = select(lw, smoothstep(0.08, 0.45, lw), SF_PHOTOREAL);
+            s.albedo = s.albedo * mix(1.0, lw_dk, lw_t);
             s.rough = mix(s.rough, min(s.rough, 0.54), lw * 0.5);
         }
     }
@@ -2609,14 +2621,14 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 let is_pr_palm = SF_PHOTOREAL && inst.model == PR_PALM;
                 let lf_r_min = select(mix(mix(0.51, 0.68, tok_lf), 0.94, back_glare), mix(0.42, 0.56, tok_lf), is_pr_palm);
                 s.rough = max(s.rough, lf_r_min * dry_w * leaf);
-                let lf_ao_pow = select(select(1.16, 1.32, SF_PHOTOREAL), 0.88, is_pr_palm);
+                let lf_ao_pow = select(select(1.16, 1.56, SF_PHOTOREAL), 0.88, is_pr_palm);
                 s.ao = pow(clamp(s.ao, 0.05, 1.0), lf_ao_pow) * select(mix(0.64, 1.0, root_bushes), 1.0, is_pr_palm);
                 if (SF_PHOTOREAL) {
-                    // Ground overly bright lime-green non-arbor street canopies (card3) into
-                    // natural California forest-olive while preserving sunlit palm chlorophyll.
+                    // Ground overly bright lime-green non-arbor street canopies (card1 Pin 5, card3)
+                    // into deep natural California forest-olive with rich dark inner-crown depth.
                     let lf_luma = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
-                    let lime_k = smoothstep(0.10, 0.22, lf_luma) * select(1.0, 0.0, inst.model == PR_PALM);
-                    s.albedo = s.albedo * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.78, 0.68), lime_k);
+                    let lime_k = smoothstep(0.08, 0.20, lf_luma) * select(1.0, 0.0, inst.model == PR_PALM);
+                    s.albedo = s.albedo * mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.70, 0.56), lime_k);
                 }
             }
         } else {
