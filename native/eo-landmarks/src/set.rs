@@ -1340,8 +1340,8 @@ impl LandmarkSet {
         for p in b.parts {
             // a part without a kit finish draws its vertex colour at its own roughness and metalness.
             let material = plain_material(p.rough, p.metal, match p.key {
-                "floor" => "sidewalk",
-                "glass" | "shop" | "skylight" => "facade-glass",
+                "floor:concrete" | "ribbon-concrete:concrete" | "ribbon-glass:glass-block" => "sidewalk",
+                "glass" | "shop:glass" | "skylight:glass" => "facade-glass",
                 _ => "facade-masonry",
             });
             self.structures.push(Structure { cast: p.cast, footway: p.footway, kit: p.kit.map(str::to_string), name: format!("ferry-building:{}", p.key), material, mesh: p.mesh });

@@ -1,4 +1,5 @@
 mod boats;
+mod embarcadero_props;
 mod ground_plants_city;
 mod kerb_stalls;
 mod lot_cars;

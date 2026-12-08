@@ -1235,5 +1235,15 @@ fn fw_apply(s: ptr<function, Surface>, m: Material, world: vec3<f32>, ng: vec3<f
         (*s).albedo = deep * mix(1.0, dark, ww);
         // the run-off's film: a sheet of water down the streaks' paths
         (*s).rough = mix(mix((*s).rough, wet_rough, ww), FW_FILM_ROUGH, clamp(run * 1.6, 0.0, 1.0) * w);
+// sf:PHOTOREAL_CITY+
+        // Drizzle-responsive porous splash-zone darkening & vertical rain-streak contrast on plinths/stone
+        let w_ramp_fa = smoothstep(0.08, 0.45, w);
+        let base_wet = (1.0 - smoothstep(0.0, 2.0, max(ly, 0.0))) * w_ramp_fa;
+        let streak_wet = clamp(run * 1.4, 0.0, 1.0) * w_ramp_fa;
+        if (porous && (base_wet > 0.01 || streak_wet > 0.01)) {
+            (*s).albedo = (*s).albedo * (1.0 - 0.24 * base_wet - 0.14 * streak_wet);
+            (*s).rough = mix((*s).rough, min((*s).rough, 0.46), max(base_wet * 0.55, streak_wet * 0.65));
+        }
+// sf:end
     }
 }

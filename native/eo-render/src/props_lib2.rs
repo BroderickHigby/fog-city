@@ -55,8 +55,9 @@ mod conservatory_models;
 mod monkeyflower;
 mod tea_tree;
 
-/// Render model ids past `eo_props::MODEL_COUNT` (instances carry these).
-pub const TREE_BASE: u32 = eo_props::MODEL_COUNT as u32;
+/// Render model ids past `eo_props::BASE_MODEL_COUNT` (instances carry these).
+/// `TREE_BASE` remains 36 to match `props_types.wgsl` `PR_TREE_BASE` and `PR_OH_BASE`.
+pub const TREE_BASE: u32 = eo_props::BASE_MODEL_COUNT as u32;
 pub const MAX_TREE_SPECIES: u32 = 32;
 pub const OH_BASE: u32 = TREE_BASE + MAX_TREE_SPECIES;
 pub const OH_POLE_STEEL: u32 = OH_BASE;
@@ -92,8 +93,14 @@ pub const SIGNAL_LAMP_MODELS: u32 = 2;
 /// (`--wall-meter-model`) Flush recessed PG&E stucco meter cabinet door (`wallMeterRecessed-v1.glb`)
 /// for zero-lot-line SF rowhouse fronts (`Model::WallMeter` with `variant == VARIANT_RECESSED`).
 pub const WALL_METER_RECESSED: u32 = SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS;
-/// The rear-yard fence (props_yards.rs, eo-app `--yard-detail`), after the recessed wall meter slot.
-pub const YARD_FENCE: u32 = WALL_METER_RECESSED + 1;
+/// Historic SF teal-blue double-globe Embarcadero streetlamp (`lampEmbarcadero-v1.glb`).
+pub const LAMP_EMBARCADERO: u32 = WALL_METER_RECESSED + 1;
+/// Modular Ferry Building south-arcade outdoor café patio (`ferryCafePatio-v1.glb`).
+pub const FERRY_CAFE_PATIO: u32 = LAMP_EMBARCADERO + 1;
+/// Flush circular cast-iron Embarcadero tree grate (`embarcaderoTreeGrate-v1.glb`).
+pub const EMBARCADERO_TREE_GRATE: u32 = FERRY_CAFE_PATIO + 1;
+/// The rear-yard fence (props_yards.rs, eo-app `--yard-detail`), after the Embarcadero prop slots.
+pub const YARD_FENCE: u32 = EMBARCADERO_TREE_GRATE + 1;
 /// The rear yards' objects (`yard_items.rs`; `--yard-detail` with the canopy map, off with `--no-yard-objects`).
 pub const YARD_ITEM_BASE: u32 = YARD_FENCE + 1;
 /// The backs of the yards' houses (`yard_backs.rs`; with the objects' switch's plants, off with `--no-yard-stairs`).
@@ -249,6 +256,8 @@ pub struct ExtraInfo {
     pub tree_species: Vec<String>,
     /// Per species: (height m, max half crown m) for the card-tree fallback.
     pub tree_dims: Vec<[f32; 2]>,
+    /// Hero prop GLBs whose native 4K PBR maps are cooked to cached BC7 arrays under `SF_PHOTOREAL`.
+    pub hero_pbr: Vec<HeroPbrAsset>,
 }
 
 pub(crate) struct Out<'a> {
@@ -602,6 +611,83 @@ fn add_mesh_glow(b: &mut Builder, m: u32, mg: u32, g: &crate::props_lib::Glb, pa
     }
 }
 
+/// Vertex clustering preserving per-vertex material IDs (`vmat`) so semantic surface tags
+/// survive LOD1/LOD2 reduction without merging distinct surface classes (e.g. fabric vs wood).
+fn cluster_with_mats(g: &Glb, cell: f32, vmat: &[u32]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<u32>, Vec<u32>) {
+    use std::collections::HashMap;
+    let mut key_of: HashMap<(i32, i32, i32, i16, i16, u32), u32> = HashMap::new();
+    let mut acc: Vec<([f32; 3], [f32; 3], [f32; 2], f32, u32)> = vec![];
+    let mut remap = vec![0u32; g.positions.len()];
+    for (k, p) in g.positions.iter().enumerate() {
+        let uv = g.uvs[k];
+        let mat = vmat[k];
+        let key = ((p[0] / cell).floor() as i32, (p[1] / cell).floor() as i32, (p[2] / cell).floor() as i32, (uv[0] * 4.0).floor() as i16, (uv[1] * 4.0).floor() as i16, mat);
+        let id = *key_of.entry(key).or_insert_with(|| {
+            acc.push(([0.0; 3], [0.0; 3], [0.0; 2], 0.0, mat));
+            acc.len() as u32 - 1
+        });
+        let a = &mut acc[id as usize];
+        for c in 0..3 {
+            a.0[c] += p[c];
+            a.1[c] += g.normals[k][c];
+        }
+        a.2[0] += uv[0];
+        a.2[1] += uv[1];
+        a.3 += 1.0;
+        remap[k] = id;
+    }
+    let pos: Vec<[f32; 3]> = acc.iter().map(|a| [a.0[0] / a.3, a.0[1] / a.3, a.0[2] / a.3]).collect();
+    let nrm: Vec<[f32; 3]> = acc.iter().map(|a| a.1).collect();
+    let uvs: Vec<[f32; 2]> = acc.iter().map(|a| [a.2[0] / a.3, a.2[1] / a.3]).collect();
+    let mats: Vec<u32> = acc.iter().map(|a| a.4).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut idx = vec![];
+    for t in g.indices.chunks_exact(3) {
+        let (a, b, c) = (remap[t[0] as usize], remap[t[1] as usize], remap[t[2] as usize]);
+        if a == b || b == c || a == c {
+            continue;
+        }
+        let mut s = [a, b, c];
+        s.sort_unstable();
+        if seen.insert(s) {
+            idx.extend_from_slice(&[a, b, c]);
+        }
+    }
+    (pos, nrm, uvs, mats, idx)
+}
+
+fn add_mesh_multi(b: &mut Builder, pos: &[[f32; 3]], nrm: &[[f32; 3]], uvs: &[[f32; 2]], mats: &[u32], idx: &[u32]) {
+    let base = b.v.len() as u32;
+    for k in 0..pos.len() {
+        b.vert(pos[k], nrm[k], uvs[k], [255, 255, 255], mats[k]);
+    }
+    for t in idx.chunks_exact(3) {
+        b.tri(false, base + t[0], base + t[1], base + t[2]);
+    }
+}
+
+/// Multi-material GLB mesh builder (0 extra mesh slots, 0 extra vertex bytes): assigns each
+/// vertex its per-primitive semantic material ID while preserving `--luminaires` glow encoding
+/// on `g.glow` vertices when `glow_params` is `Some`.
+fn add_mesh_glow_multi(b: &mut Builder, g: &crate::props_lib::Glb, vmat: &[u32], glow_params: Option<[f32; 4]>) {
+    let base = b.v.len() as u32;
+    let glow_col = glow_params.map(|params| {
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        [q(params[1] / 0.5), q(params[2] / 10.0), q(params[3]), if params[0] > 1.5 { 128 } else { 64 }]
+    });
+    for k in 0..g.positions.len() {
+        let i = b.vert(g.positions[k], g.normals[k], g.uvs[k], [255, 255, 255], vmat[k]);
+        if let Some(colour) = glow_col {
+            if g.glow.iter().any(|&(f, n)| (k as u32) >= f && (k as u32) < f + n) {
+                b.v[i as usize].color = colour;
+            }
+        }
+    }
+    for t in g.indices.chunks_exact(3) {
+        b.tri(false, base + t[0], base + t[1], base + t[2]);
+    }
+}
+
 fn add_mesh(b: &mut Builder, m: u32, pos: &[[f32; 3]], nrm: &[[f32; 3]], uvs: &[[f32; 2]], idx: &[u32]) {
     let base = b.v.len() as u32;
     for k in 0..pos.len() {
@@ -691,8 +777,32 @@ fn load_glb(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str) -> 
     }
 }
 
+/// Grounded cast-iron bolted anchor-base flange collar + 4 hex anchor bolts added at cook
+/// time to district streetlamp poles (`lampCobra-v2`, `lampBanner-v2`) around their `r = 0.185 m`
+/// base cover so poles visibly fasten onto concrete sidewalk slabs (`y <= 0.05 m`, wholly below
+/// `SIGNAL_LAMP_CUT_M = 0.385 m` so mast-mounted signal pole lamps exclude it cleanly).
+fn add_lamp_base_flange(b: &mut Builder, m_iron: u32) {
+    let flange_col = tone("#4d5256", 1.0);
+    let bolt_col = tone("#676d71", 1.0);
+    // 12-sided beveled cast-iron flange collar (`72` triangles), seated 8 mm into the concrete slab.
+    let profile: [[f32; 2]; 4] = [
+        [0.224, -0.008],
+        [0.224, 0.022],
+        [0.214, 0.030],
+        [0.182, 0.038],
+    ];
+    lathe(b, m_iron, &profile, 12, flange_col, [0.0, 0.0, 0.0]);
+    // 4 subtle hex anchor bolts/nuts around the flange bolt circle (`r = 0.203 m`, `64` triangles total).
+    let bolt_r = 0.203f32;
+    for k in 0..4 {
+        let a = std::f32::consts::FRAC_PI_4 + k as f32 * std::f32::consts::FRAC_PI_2;
+        let (bx, bz) = (a.cos() * bolt_r, a.sin() * bolt_r);
+        b.cylinder([bx, 0.0, bz], 0.026, 0.048, 0.013, 0.012, 6, bolt_col, m_iron, true);
+    }
+}
+
 /// A GLB kind: level 0 the GLB, levels 1 and 2 clustered at 1/24 and 1/9 of its diagonal.
-fn glb_model(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str, id: u32, lod: [f32; 4], cast: u32, glow: bool) -> bool {
+fn glb_model(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str, id: u32, lod: [f32; 4], cast: u32, glow: bool, m_flange: Option<u32>) -> bool {
     let Some((g, layer)) = load_glb(out, repo, js, name) else { return false };
     let m = glb_mat(out.materials, layer);
     // (`--luminaires`) a district light's lit glass on a material of its own: the GLB's
@@ -717,6 +827,9 @@ fn glb_model(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str, id
     match m_glow {
         Some(mg) => add_mesh_glow(&mut out.b, m, mg, &g, sockets[0].1),
         None => add_mesh(&mut out.b, m, &g.positions, &g.normals, &g.uvs, &g.indices),
+    }
+    if let Some(mf) = m_flange {
+        add_lamp_base_flange(&mut out.b, mf);
     }
     let m0 = out.finish();
     // A v2 file (eo_props::props_v2) is built to the v1 slot's budget and keeps its thin
@@ -815,7 +928,8 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
     };
     for (name, model, lod, h) in glbs {
         let glow = x.luminaires && matches!(model, Model::LampCobra | Model::LampBanner | Model::LampHistoric);
-        if !glb_model(out, repo, js, name, model as u32, lod, cascades_for(h), glow) {
+        let flange = matches!(model, Model::LampCobra | Model::LampBanner).then_some(m_metal);
+        if !glb_model(out, repo, js, name, model as u32, lod, cascades_for(h), glow, flange) {
             let drawn = x.stand_ins && {
                 let (pm, cx) = stand_kit(&mut stand, out, js, x, [m_paint, m_metal, m_matte]);
                 stand_in(out, &pm, &cx, name, model as u32, lod, cascades_for(h))
@@ -937,6 +1051,96 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         cyl(b, m_metal, 0.03, 0.03, 0.42, 4, tone(pal("meterPole"), 1.0), [0.0, 0.9, 0.0], None);
         let c = out.finish();
         out.set(Model::WallMeter as u32, [n, c, c], [20.0, near, 0.0, near], 2, 0.0);
+    }
+    // Embarcadero & Ferry Building hero street props (`embarcadero-props-v1.provenance.json`):
+    // teal double-globe streetlamp (+2 meshes), south-arcade café patio (+3 meshes), and circular
+    // cast-iron tree grate (+1 mesh) — +6 meshes total, staying well under PROP_MESH_MAX (1280).
+    if let Some(emb) = eo_props::embarcadero_props::try_load(repo) {
+        let flat_n = flat_layer([128, 128, 255, 255], AUX_RES);
+        let flat_orm = flat_layer([255, 255, 0, 255], AUX_RES);
+        let white = flat_layer([255; 4], ALBEDO_RES);
+        let mut load_emb = |label: &str, prop: &eo_props::data::StreetProp, slot: u32, lod: [f32; 4], cast: u32, glow: bool, cluster_l1: Option<f32>, cluster_l2: Option<f32>| {
+            let Ok(g) = read_glb(repo, prop) else {
+                out.missing.push(format!("{label}: {} (unreadable)", prop.path));
+                return;
+            };
+            let map = |k: usize, res: u32, d: &Vec<u8>| match &g.maps[k] {
+                Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
+                None => d.clone(),
+            };
+            out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
+            out.sources.push(format!("{label}: {} (sha256 {})", prop.path, &prop.sha256[..12]));
+            let layer = out.layers.len() as i32 - 1;
+            // Register this GLB in the cached 4K BC7 hero-prop PBR array (1-based index stored in
+            // `PropMaterial.params[3]` so `m.layer` stays valid for `--no-photoreal` 512/256 fallback).
+            info.hero_pbr.push(HeroPbrAsset {
+                label: label.to_string(),
+                path: prop.path.clone(),
+                sha256: prop.sha256.clone(),
+                bytes: prop.bytes,
+            });
+            let hero_param = info.hero_pbr.len() as f32;
+            let sockets = if glow { crate::props_lib::luminaire_sockets(&crate::props_lib::glow_parts(&g)) } else { vec![] };
+            let glow_params = sockets.first().map(|(_, params)| *params);
+            // Deduplicate `PropMaterial` entries by `(semantic_surface_tag, is_glow)` inside the
+            // SAME `PropMesh` -> 0 extra mesh slots, 0 extra vertex bytes!
+            let mut mat_cache: std::collections::HashMap<(u32, bool), u32> = std::collections::HashMap::new();
+            let mut mat_for = |tag: u32, is_glow: bool| -> u32 {
+                *mat_cache.entry((tag, is_glow)).or_insert_with(|| {
+                    let k = glb_mat(out.materials, layer);
+                    let mat = &mut out.materials[k as usize];
+                    mat.params[3] = hero_param;
+                    mat.flags |= surface_tag_flags(tag);
+                    if is_glow {
+                        if let Some(params) = glow_params {
+                            mat.flags |= crate::props_lib::P_LAMP_GLOW;
+                            mat.emissive = params;
+                        }
+                    }
+                    k
+                })
+            };
+            let fallback_mat = mat_for(SURFACE_TAG_GENERIC, false);
+            let mut vmat = vec![fallback_mat; g.positions.len()];
+            for (name, first, count) in &g.parts {
+                let tag = surface_tag_for_material(name);
+                let end = (*first + *count).min(g.positions.len() as u32);
+                for k in *first..end {
+                    let is_glow = glow_params.is_some() && g.glow.iter().any(|&(gf, gn)| k >= gf && k < gf + gn);
+                    vmat[k as usize] = mat_for(tag, is_glow);
+                }
+            }
+            let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for p in &g.positions {
+                for a in 0..3 {
+                    mn[a] = mn[a].min(p[a]);
+                    mx[a] = mx[a].max(p[a]);
+                }
+            }
+            let diag = ((mx[0] - mn[0]).powi(2) + (mx[1] - mn[1]).powi(2) + (mx[2] - mn[2]).powi(2)).sqrt();
+            add_mesh_glow_multi(&mut out.b, &g, &vmat, glow_params);
+            let m0 = out.finish();
+            let m1 = match cluster_l1 {
+                Some(div) => {
+                    let (p1, n1, u1, vm1, i1) = cluster_with_mats(&g, diag / div, &vmat);
+                    add_mesh_multi(&mut out.b, &p1, &n1, &u1, &vm1, &i1);
+                    out.finish()
+                }
+                None => m0,
+            };
+            let m2 = match cluster_l2 {
+                Some(div) => {
+                    let (p2, n2, u2, vm2, i2) = cluster_with_mats(&g, diag / div, &vmat);
+                    add_mesh_multi(&mut out.b, &p2, &n2, &u2, &vm2, &i2);
+                    out.finish()
+                }
+                None => m1,
+            };
+            out.set(slot, [m0, m1, m2], lod, cast, 0.0);
+        };
+        load_emb("lampEmbarcadero", &emb.lamp, LAMP_EMBARCADERO, [40.0, 90.0, 0.0, near], cascades_for(5.45), x.luminaires, None, Some(14.0));
+        load_emb("ferryCafePatio", &emb.cafe_patio, FERRY_CAFE_PATIO, [28.0, 70.0, 0.0, near], cascades_for(2.58), false, Some(26.0), Some(11.0));
+        load_emb("embarcaderoTreeGrate", &emb.tree_grate, EMBARCADERO_TREE_GRATE, [24.0, 55.0, 0.0, 80.0], 0, false, None, None);
     }
     // pedestrian signal post
     {
@@ -1182,19 +1386,19 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         // (`x.stand_ins`); without that, the plain pole as before and no arm or lantern.
         if x.stand_ins {
             for (name, id, lod, cast) in [("utilityPole", OH_DIST_POLE, [40.0, 120.0, 0.0, 360.0], 3), ("cobraArm", OH_COBRA_ARM, [30.0, 90.0, 0.0, 200.0], 2), ("lantern", OH_LANTERN, [20.0, 50.0, 0.0, 120.0], 1)] {
-                if !glb_model(out, repo, js, name, id, lod, cast, false) {
+                if !glb_model(out, repo, js, name, id, lod, cast, false, None) {
                     let (pm, cx) = stand_kit(&mut stand, out, js, x, [m_paint, m_metal, m_matte]);
                     stand_in(out, &pm, &cx, name, id, lod, cast);
                 }
             }
         } else {
-            if !glb_model(out, repo, js, "utilityPole", OH_DIST_POLE, [40.0, 120.0, 0.0, 360.0], 3, false) {
+            if !glb_model(out, repo, js, "utilityPole", OH_DIST_POLE, [40.0, 120.0, 0.0, 360.0], 3, false, None) {
                 out.b.cylinder([0.0; 3], 0.0, 11.7, 0.2, 0.14, 6, srgb_hex("#5a4a3a"), m_matte, true);
                 let n = out.finish();
                 out.set(OH_DIST_POLE, [n, n, n], [360.0, 360.0, 0.0, 360.0], 3, 0.0);
             }
-            glb_model(out, repo, js, "cobraArm", OH_COBRA_ARM, [30.0, 90.0, 0.0, 200.0], 2, false);
-            glb_model(out, repo, js, "lantern", OH_LANTERN, [20.0, 50.0, 0.0, 120.0], 1, false);
+            glb_model(out, repo, js, "cobraArm", OH_COBRA_ARM, [30.0, 90.0, 0.0, 200.0], 2, false, None);
+            glb_model(out, repo, js, "lantern", OH_LANTERN, [20.0, 50.0, 0.0, 120.0], 1, false, None);
         }
         // The overhead's controller cabinet: the furniture's cabinet mesh, scaled by its size.
         out.models[OH_CABINET as usize] = out.models[Model::SignalCabinet as usize];

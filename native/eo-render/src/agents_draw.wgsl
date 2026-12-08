@@ -1851,6 +1851,19 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         if (ag_car_finish_on()) {
             ag_cf_paint(g, &k, local, nb, h, age, rain, drop, select(flake, 0.0, role == AG_ROLE_LIVERY), d, role == AG_ROLE_LIVERY);
         }
+// sf:PHOTOREAL+
+        // Applied AFTER `ag_cf_paint` so orange-peel/bead roughening never dulls wet car clearcoat,
+        // driven off global `skyu.wet.x` even when `--car-wet` is off (card5 drizzle: `wet=0.47`).
+        let wet_car = smoothstep(0.08, 0.45, wet);
+        let dry_coat = clamp(sky_coat + 0.14 * (1.0 - grime), 0.0, 1.0);
+        sky_coat = mix(dry_coat, 0.96, wet_car * 0.86);
+        let target_cr = mix(min(sky_coat_rough * 0.80, 0.055), 0.024, wet_car);
+        sky_coat_rough = ag_car_aa(target_cr, d.dn);
+        k.far_rough = ag_car_aa(sky_coat_rough, AG_CAR_FAR_AA * d.dn);
+        if (wet_car > 0.01) {
+            (*g).s.albedo = (*g).s.albedo * mix(1.0, 0.78, wet_car);
+        }
+// sf:end
         return k;
     }
     switch role {
@@ -1906,6 +1919,14 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
             if (ag_car_finish_on() && role != AG_ROLE_LENS) {
                 ag_cf_glass(g, &k, local, nb, md, age, dirt, rain, drop, d);
             }
+// sf:PHOTOREAL+
+            // Deep automotive glass tint & rain-washed glossy rear windscreen clarity in drizzle (card5)
+            let wet_g = smoothstep(0.08, 0.45, wet);
+            (*g).m.thin_absorption = clamp(absorb * mix(1.18, 1.24, wet_g), absorb, 0.94);
+            sky_coat_rough = ag_car_aa(mix(AG_CAR_GLASS_COAT_ROUGH + 0.02 * dirt * age, 0.020, wet_g), d.dn);
+            k.far_rough = mix(k.far_rough, sky_coat_rough, 0.65 + 0.35 * wet_g);
+            k.fx.z = k.fx.z * mix(1.0, 0.25, wet_g);
+// sf:end
         }
         case 3u: {
             // Rubber: the sidewall's raised lettering on the outer face, road
@@ -1957,6 +1978,13 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
                 (*g).s.rough = mix((*g).s.rough, AG_CF_WET_RUBBER_ROUGH, wet);
             }
             (*g).s.ao = (*g).s.ao * mix(0.55, 1.0, smoothstep(0.55, 0.95, rr));
+// sf:PHOTOREAL+
+            // Deep carbon-black tire rubber & wheel-arch grounding (kills chalky grey tires in card3/card5)
+            let wet_t = smoothstep(0.08, 0.45, wet);
+            (*g).s.albedo = (*g).s.albedo * mix(0.72, 0.44, wet_t);
+            (*g).s.rough = mix((*g).s.rough, min((*g).s.rough, 0.24), wet_t * 0.82);
+            (*g).s.ao = (*g).s.ao * mix(0.60, 1.0, smoothstep(0.45, 0.92, rr));
+// sf:end
         }
         case 4u: {
             let rear = local.z < md.center.z;

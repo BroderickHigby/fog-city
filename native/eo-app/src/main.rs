@@ -1477,6 +1477,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --car-rt             Ray-traced reflections on near cars' paint lacquer, glass & chrome (with an RT switch and --car-finish; off in all presets)\n\
     --car-rt-maps        With --car-rt: the near cars' paint reflects each car's own traced environment map (off in all presets and the play look)\n\
     --rt-contact         With a traced scene (--rt-shadows): traced near-field occlusion + contact-true RT sun shadows (off in all presets)\n\
+    --photoreal          Unified photorealism lookdev pass (opt-in; bundles --light-balance, --air-lens, --camera-chroma, --cinematic-shaders, --grade-retune, --shade-fix; --no-photoreal restores baseline)\n\
     --rt-local-lights    Evaluate real per-frame lt_frame local lights inside RtScene at night (on when RT is active; --no-rt-local-lights restores legacy grid)\n\
     --hybrid-rooms       Hybrid 3D interiors: Tier A instanced 3D rooms (<56 m) + Tier B dual-BC7 parallax interiors (off in all presets)\n\
     --window-glass       Windows: coherent pane reflections, aged glass, tenant-run office floors, varied night window light (off in all presets)\n\
@@ -1540,14 +1541,15 @@ Display, world, capture, streaming & hardware:\n\
         play::play_look_defaults(raw, &mut a, &mut g);
         a.play_globals = Some(g);
     }
+    quality::apply_photoreal_bundle(raw, &mut a);
     // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
     eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.lighting.path_trace || a.look.glass_rt || a.look.rt_shadows);
-    // (`--shade-fix`, off by default) before any pipeline or the traced prop library is made.
-    eo_render::shade_fix::set_from_args(raw);
+    // (`--shade-fix`, off by default; bundled with `--photoreal` unless `--no-shade-fix`) before any pipeline or the traced prop library is made.
+    eo_render::shade_fix::set_enabled(quality::photoreal_shade_fix(raw, a.look.photoreal));
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
     eo_render::hybrid_rooms::set_enabled(a.look.hybrid_rooms);
-    // (`--light-balance`) indirect light of the right amount and kind; off by default
-    eo_render::light_balance::set_enabled(eo_render::light_balance::in_args(raw));
+    // (`--light-balance`, off by default; bundled with `--photoreal` unless `--no-light-balance`) indirect light of the right amount and kind.
+    eo_render::light_balance::set_enabled(quality::photoreal_light_balance(raw, a.look.photoreal));
     if scene_cards && !sized {
         (a.width, a.height) = (2560, 1440);
     }

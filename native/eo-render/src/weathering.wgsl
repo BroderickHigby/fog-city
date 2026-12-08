@@ -155,17 +155,20 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         (*s).albedo = (*s).albedo * (1.0 - WX_KERB_BAND_DARK * kb);
     }
     if (cls == SC_FOOTWAY || cls == SC_RAMP) {
+// sf:PHOTOREAL_CITY-
         // Blotchy stains: under `--streetscape-look`, replace hard-thresholded camouflage spots
         // with soft, subtle broom-finish concrete weathering; keep legacy threshold when off.
+        // (`--photoreal`: the multi-scale foot-traffic wear below instead; sf blocks do not nest,
+        // so the streetscape look's pieces carry `!PHOTOREAL_CITY`.)
         let q = world.xz;
         let warp = vec2<f32>(st_noise(q / 2.3 + 1.3), st_noise(q / 2.3 + 8.7)) - 0.5;
         let b = st_noise(q / WX_STAIN_M + warp * 1.7);
         var blot = smoothstep(0.56, 0.72, b);
-// sf:STREETSCAPE_LOOK+
+// sf:!PHOTOREAL_CITY&STREETSCAPE_LOOK+
         if (SF_STREETSCAPE_LOOK) {
             blot = smoothstep(0.22, 0.92, b) * 0.24;
         }
-// sf:end
+// sf:PHOTOREAL_CITY-
         let busy = 0.25 + 0.75 * act;
         let st = mix(0.1, blot, wx_keep(WX_STAIN_M, fw)) * busy * (1.0 - 0.7 * clean);
         (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), WX_STAIN_TINT, st);
@@ -173,12 +176,30 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         // A broad mottle of soiling that reads past the stains' reach (worn, dirtier patches).
         let mot = st_noise(q / 4.7 + 2.9) * 0.6 + st_noise(q / 1.9 + 6.1) * 0.4;
         var mot_w = 0.20;
-// sf:STREETSCAPE_LOOK+
+// sf:!PHOTOREAL_CITY&STREETSCAPE_LOOK+
         if (SF_STREETSCAPE_LOOK) {
             mot_w = 0.08;
         }
-// sf:end
+// sf:PHOTOREAL_CITY-
         (*s).albedo = (*s).albedo * (1.0 - mot_w * smoothstep(0.35, 0.8, mot) * busy);
+// sf:end
+// sf:PHOTOREAL_CITY+
+        // Organic multi-scale urban foot-traffic wear & mineral dust without hard-edged
+        // single-octave cow-spot blotches across herringbone brick and scored concrete walks.
+        let q = world.xz;
+        let busy = 0.25 + 0.75 * act;
+        let mot0 = st_noise(q / 6.1 + 2.9);
+        let mot1 = st_noise(q / 1.85 + 6.1);
+        let mot2 = st_noise(q / 0.48 + 11.3);
+        let fine_k = wx_keep(0.48, fw);
+        let grit = mot0 * 0.45 + mot1 * 0.35 + mix(0.5, mot2, fine_k) * 0.20;
+        let wear_k = smoothstep(0.28, 0.86, grit) * busy * (1.0 - 0.65 * clean);
+        let wet_w = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+        let dry_walk = (1.0 - smoothstep(0.02, 0.25, wet_w)) * (1.0 - smoothstep(0.25, 0.60, skyu.night.z)) * select(0.0, 1.0, cls == SC_FOOTWAY && kd >= 0.0);
+        let wear_str = mix(0.42, 0.16, dry_walk);
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), mix(vec3<f32>(0.84, 0.83, 0.80), WX_STAIN_TINT, 0.35), wear_k * wear_str);
+        (*s).rough = clamp((*s).rough + (0.5 - grit) * 0.08 * busy, 0.25, 1.0);
+// sf:end
         // Trodden gum.
         // gum lies in clusters (where people stood), thin between them.
         let clus = 0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3));

@@ -1,0 +1,359 @@
+{
+  "version": "embarcadero-props-v1",
+  "note": "San Francisco Embarcadero promenade and Ferry Building hero street furniture modelled from parameters by scripts/assets/build-embarcadero-props-v1.py in Blender: no imported, generated or traced geometry and no downloaded imagery. Frame: glTF Y up, origin at ground centre y = 0.0, +X along the street/promenade/arcade, -Z toward roadway/promenade front. Every GLB embeds ONE shared 4K (4096x4096) baseline JPEG PBR triple (sRGB albedo, OpenGL +Y tangent-space normal, linear ORM R=AO G=rough B=metal) reused across explicit semantic material slots carrying extras.shaderTag / extras.surfaceClass / extras.surfaceTagId.",
+  "assets": {
+    "embarcaderoTreeGrate": {
+      "path": "public/assets/street-props/embarcaderoTreeGrate-v1.glb",
+      "url": "/assets/street-props/embarcaderoTreeGrate-v1.glb",
+      "sha256": "6dd1b060ff47ea55f4916d4b992d2d310c1124d478d9d4181b38cd108b0c01bf",
+      "bytes": 3259800,
+      "triangles": 1528,
+      "triangleBudget": 1800,
+      "dimensionsM": [
+        1.8,
+        0.045,
+        1.8
+      ],
+      "boundsM": {
+        "min": [
+          -0.9,
+          -0.02,
+          -0.9
+        ],
+        "max": [
+          0.9,
+          0.025,
+          0.9
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "grate_cast_iron:cast-iron",
+        "grate_steel_rim:steel",
+        "grate_bark_mulch:organic-mulch"
+      ],
+      "materialTags": {
+        "grate_cast_iron:cast-iron": {
+          "shaderTag": "cast-iron",
+          "surfaceClass": "cast-iron",
+          "surfaceTagId": 3
+        },
+        "grate_steel_rim:steel": {
+          "shaderTag": "steel",
+          "surfaceClass": "steel",
+          "surfaceTagId": 3
+        },
+        "grate_bark_mulch:organic-mulch": {
+          "shaderTag": "organic-mulch",
+          "surfaceClass": "soil-mulch",
+          "surfaceTagId": 8
+        }
+      },
+      "atlasPx": 4096,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 786675
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 1166806
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 1253659
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and 4K Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-embarcadero-props-v1.py",
+        "scriptSha256": "7f9c72ba94bf54e50bcefc9cc1c991f957f8ed3c0b964006bac2be19dee50ef2",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "front": "-Z (promenade/roadway)",
+      "outerDiameterM": 1.8,
+      "innerOpeningDiameterM": 0.56,
+      "skirtBottomY": -0.02,
+      "rimTopY": 0.025
+    },
+    "ferryCafePatio": {
+      "path": "public/assets/street-props/ferryCafePatio-v1.glb",
+      "url": "/assets/street-props/ferryCafePatio-v1.glb",
+      "sha256": "4f5c493cea49211332d5e6ab409cabb82f4d11eb1d3d230217ab637695dc4440",
+      "bytes": 4373040,
+      "triangles": 5008,
+      "triangleBudget": 5500,
+      "dimensionsM": [
+        4.2,
+        2.58,
+        2.6368
+      ],
+      "boundsM": {
+        "min": [
+          -2.1,
+          0,
+          -1.292
+        ],
+        "max": [
+          2.1,
+          2.58,
+          1.3448
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "patio_umbrella_canvas:fabric",
+        "patio_umbrella_wood:wood",
+        "patio_railing_iron:painted-metal",
+        "patio_bistro_metal:painted-metal",
+        "patio_planter_soil:soil",
+        "patio_planter_foliage:foliage"
+      ],
+      "materialTags": {
+        "patio_umbrella_canvas:fabric": {
+          "shaderTag": "fabric",
+          "surfaceClass": "fabric",
+          "surfaceTagId": 5
+        },
+        "patio_umbrella_wood:wood": {
+          "shaderTag": "wood",
+          "surfaceClass": "wood",
+          "surfaceTagId": 6
+        },
+        "patio_railing_iron:painted-metal": {
+          "shaderTag": "painted-metal",
+          "surfaceClass": "painted-metal",
+          "surfaceTagId": 1
+        },
+        "patio_bistro_metal:painted-metal": {
+          "shaderTag": "painted-metal",
+          "surfaceClass": "painted-metal",
+          "surfaceTagId": 1
+        },
+        "patio_planter_soil:soil": {
+          "shaderTag": "soil",
+          "surfaceClass": "soil-mulch",
+          "surfaceTagId": 8
+        },
+        "patio_planter_foliage:foliage": {
+          "shaderTag": "foliage",
+          "surfaceClass": "foliage",
+          "surfaceTagId": 7
+        }
+      },
+      "atlasPx": 4096,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 479558
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 1531425
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 2085584
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and 4K Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-embarcadero-props-v1.py",
+        "scriptSha256": "7f9c72ba94bf54e50bcefc9cc1c991f957f8ed3c0b964006bac2be19dee50ef2",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "front": "-Z (promenade/roadway)",
+      "bayPitchM": 4.2,
+      "railingZ": -1.18,
+      "umbrellaHeightM": 2.58,
+      "tilingNote": "Tiles seamlessly end-to-end along +X at 4.20 m pitch (right panel meets next bay left pier at x = +2.10)"
+    },
+    "lampEmbarcadero": {
+      "path": "public/assets/street-props/lampEmbarcadero-v1.glb",
+      "url": "/assets/street-props/lampEmbarcadero-v1.glb",
+      "sha256": "2e183fd867251a11ef84ee9a35306dcc950a0ad69eb2b75d48231f6cf99d40f3",
+      "bytes": 2835504,
+      "triangles": 3420,
+      "triangleBudget": 3600,
+      "dimensionsM": [
+        1.724,
+        5.45,
+        0.4472
+      ],
+      "boundsM": {
+        "min": [
+          -0.862,
+          0,
+          -0.2236
+        ],
+        "max": [
+          0.862,
+          5.45,
+          0.2236
+        ]
+      },
+      "scale": 1.0,
+      "materials": [
+        "lamp_painted_metal:painted-metal",
+        "lamp_zinc_cap:metal",
+        "lamp_fasteners:iron",
+        "lamp_glass:emissive-glass"
+      ],
+      "materialTags": {
+        "lamp_painted_metal:painted-metal": {
+          "shaderTag": "painted-metal",
+          "surfaceClass": "painted-metal",
+          "surfaceTagId": 1
+        },
+        "lamp_zinc_cap:metal": {
+          "shaderTag": "metal",
+          "surfaceClass": "bare-metal",
+          "surfaceTagId": 2
+        },
+        "lamp_fasteners:iron": {
+          "shaderTag": "iron",
+          "surfaceClass": "cast-iron",
+          "surfaceTagId": 3
+        },
+        "lamp_glass:emissive-glass": {
+          "shaderTag": "emissive-glass",
+          "surfaceClass": "emissive-glass",
+          "surfaceTagId": 4
+        }
+      },
+      "atlasPx": 4096,
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 373583
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 1106519
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            4096,
+            4096
+          ],
+          "bytes": 1201427
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender model and 4K Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry",
+        "script": "scripts/assets/build-embarcadero-props-v1.py",
+        "scriptSha256": "7f9c72ba94bf54e50bcefc9cc1c991f957f8ed3c0b964006bac2be19dee50ef2",
+        "blender": "5.3.0",
+        "license": "authored for this repository"
+      },
+      "front": "-Z (promenade/roadway)",
+      "lights": [
+        [
+          -0.68,
+          4.975,
+          0.0
+        ],
+        [
+          0.68,
+          4.975,
+          0.0
+        ]
+      ],
+      "heightM": 5.45,
+      "armReachM": 0.68,
+      "lightNote": "twin upright acorn lamp_glass centres on +/-0.68 m scroll arms along +/-X"
+    }
+  },
+  "dimensionSources": [
+    {
+      "id": "sf-embarcadero-historic-twin-lamp",
+      "value": "Historic San Francisco Embarcadero waterfront promenade fluted cast-iron twin-globe ornamental light standard (~17.5-18 ft / 5.45 m overall, twin upright frosted acorn globes on +/-0.68 m scroll arms, teal-blue coastal paint with weathered zinc/pewter dome caps)",
+      "url": "https://www.sfpuc.gov/sites/default/files/documents/20220201StreetlightCatalog.pdf",
+      "usedFor": "lampEmbarcadero-v1.glb overall height (5.45 m), octagonal bolted plinth, fluted shaft, twin scroll arms (+/-0.68 m), upright frosted acorn globes and zinc caps"
+    },
+    {
+      "id": "sf-ferry-building-arcade-cafe",
+      "value": "Ferry Building south arcade outdoor dining patio bay (~4.2 m modular arcade pitch, ~2.8 m octagonal warm buttercream/golden-yellow canvas market umbrella, dark charcoal-green square Parisian bistro tables and slatted metal chairs, dark olive-charcoal cast-iron X-brace railing with paneled corner piers and square planters)",
+      "url": "https://www.ferrybuildingmarketplace.com/",
+      "usedFor": "ferryCafePatio-v1.glb modular 4.20 m x 2.70 m bay footprint, umbrella canopy height (2.02-2.58 m), bistro table height (0.74 m), chair seat height (0.45 m), cast-iron railing height (0.95 m, piers 1.05 m)"
+    },
+    {
+      "id": "sf-better-streets-tree-grate",
+      "value": "San Francisco Embarcadero promenade circular cast-iron pedestrian tree grate (6 ft / 1.80 m outer diameter, 22 in / 0.56 m inner trunk opening, ADA flush lip <= 1/4 in bevel transition, multi-segment radial drainage slots)",
+      "url": "https://sfbetterstreets.org/find-project-types/greening-elements/street-trees/",
+      "usedFor": "embarcaderoTreeGrate-v1.glb 1.80 m outer diameter, 0.56 m inner bark-mulch bed, 4-segment bolted cast-iron web and raised beveled retaining ring"
+    }
+  ],
+  "surfaceTagRegistry": {
+    "0": "generic",
+    "1": "painted-metal",
+    "2": "bare-metal",
+    "3": "cast-iron/steel",
+    "4": "emissive-glass",
+    "5": "fabric",
+    "6": "wood",
+    "7": "foliage",
+    "8": "soil-mulch",
+    "9": "stone-concrete",
+    "10": "glass-block"
+  },
+  "materialNames": {
+    "lamp_painted_metal:painted-metal": "weathered SF marine teal painted cast-iron lamp shaft, plinth, scroll arms & lantern cups",
+    "lamp_zinc_cap:metal": "weathered spun zinc/pewter ogee lantern dome caps & finials",
+    "lamp_fasteners:iron": "rusted hex anchor bolts & washers on octagonal base flange",
+    "lamp_glass:emissive-glass": "frosted milky-white acorn lantern globes; emissiveFactor is 3000 K night colour scaled by lamp state",
+    "patio_umbrella_canvas:fabric": "warm muted golden-buttercream woven canvas octagonal market umbrella & wind cap",
+    "patio_umbrella_wood:wood": "oiled teak/walnut central umbrella pole, radial ribs, struts & finial",
+    "patio_railing_iron:painted-metal": "dark olive-charcoal cast-iron X-brace railing panels, paneled piers, planter box & umbrella base",
+    "patio_bistro_metal:painted-metal": "dark olive-charcoal satin powder-coated square bistro tables & slatted bent-metal chairs",
+    "patio_planter_soil:soil": "dark organic potting soil bed inside chamfered planter box",
+    "patio_planter_foliage:foliage": "layered coastal boxwood/rosemary ornamental planter shrub",
+    "grate_cast_iron:cast-iron": "multi-segment weathered bronze-iron circular pedestrian tree grate with radial slots & bolts",
+    "grate_steel_rim:steel": "beveled dark gunmetal-steel outer retaining ring & watertight seating skirt",
+    "grate_bark_mulch:organic-mulch": "shredded cedar wood-chip bark mulch bed inside 0.56 m central trunk opening"
+  }
+}
