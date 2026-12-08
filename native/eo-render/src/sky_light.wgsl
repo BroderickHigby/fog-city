@@ -1255,6 +1255,13 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
         let sl = sky_ripple(world.xz) * pud;
         n = normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
     }
+    if (pud > 0.03 && lq_active()) {
+        let lq_w = lq_window_w(world.xz);
+        if (lq_w > 0.01) {
+            let g = lq_grad_h(world.xz) * (3.0 * pud * lq_w);
+            n = normalize(n + vec3<f32>(-g.x, 0.0, -g.y));
+        }
+    }
     (*s).n = n;
 // sf:end
 // sf:WEATHER_FX_FLOOR-
@@ -1282,6 +1289,13 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
     if (pud > 0.01) {
         let sl = sky_ripple(world.xz) * pud;
         n = normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
+        if (pud > 0.03 && lq_active()) {
+            let lq_w = lq_window_w(world.xz);
+            if (lq_w > 0.01) {
+                let g = lq_grad_h(world.xz) * (3.0 * pud * lq_w);
+                n = normalize(n + vec3<f32>(-g.x, 0.0, -g.y));
+            }
+        }
     }
     (*s).n = n;
 // sf:end
@@ -1787,7 +1801,15 @@ fn sky_w2_water_normal(p: vec2<f32>, n_geom: vec3<f32>, fp: f32) -> vec3<f32> {
         n = normalize(n + vec3<f32>(hx - h0, 0.0, hz - h0) * amp);
     }
     let sl = sky_w2_rings(p, fp);
-    return normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
+    var out_n = normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
+    if (lq_active()) {
+        let lq_w = lq_window_w(p);
+        if (lq_w > 0.01) {
+            let g = lq_grad_h(p) * (3.0 * lq_w);
+            out_n = normalize(out_n + vec3<f32>(-g.x, 0.0, -g.y));
+        }
+    }
+    return out_n;
 }
 
 /// The street surface wet (`sky_wet_street` with the switch on).

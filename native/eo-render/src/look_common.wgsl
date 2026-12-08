@@ -124,7 +124,9 @@ struct Look {
     //   14     smooth time params
     //   15     skyline field params (`LX_SPARE`)
     //   16-23  precomputed per-frame ambient occluder/soffit/lobe constants (look.rs `populate_occluder_lx`)
-    lx: array<vec4<f32>, 24>,
+    //   24     liquid simulation window: origin_x, origin_z, inv_size_m, sea_level_y (`LX_LIQUID_0`)
+    //   25     liquid simulation params: grid_cells, cell_m, coastal_mode, active (`LX_LIQUID_1`)
+    lx: array<vec4<f32>, 26>,
 };
 
 // The feature bits of `look.lx[0].x` (look.rs `LX_BIT_*`).

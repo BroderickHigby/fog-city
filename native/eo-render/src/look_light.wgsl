@@ -45,6 +45,59 @@ const GLAZING_ROUGHNESS_FLOOR: f32 = 0.152;
 @group(1) @binding(23) var lk_cloud_refl: texture_2d<f32>;
 // (`--skyline-field`) citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal (2048^2 RGBA16F, 5 mips).
 @group(1) @binding(24) var lx_skyline_field: texture_2d<f32>;
+
+// sf:LIQUID_PHYSICS+
+// (`--liquid-physics`) Unified camera-local 2D liquid SWE state & 4-channel phase memory
+// helpers (group 1 bindings 25-26). Uses lean 1-tap hardware bilinear filtering inside the
+// shared city uber-shader to keep Apple AGX VGPR pressure minimal across all opaque city passes.
+fn lq_active() -> bool {
+    return SF_LIQUID_PHYSICS && look.lx[25].w > 0.5;
+}
+
+fn lq_coastal_active() -> bool {
+    return SF_LIQUID_PHYSICS && look.lx[25].w > 0.5 && look.lx[25].z > 0.5;
+}
+
+fn lq_uv(xz: vec2<f32>) -> vec2<f32> {
+    return (xz - look.lx[24].xy) * look.lx[24].z;
+}
+
+fn lq_window_w(xz: vec2<f32>) -> f32 {
+    let uv = lq_uv(xz);
+    let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    return lk_smooth(0.02, 0.20, edge);
+}
+
+fn lq_state(xz: vec2<f32>) -> vec4<f32> {
+    let uv = clamp(lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    return textureSampleLevel(lx_liquid_state, lk_ao_samp, uv, 0.0);
+}
+
+fn lq_phase(xz: vec2<f32>) -> vec4<f32> {
+    let uv = clamp(lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    return textureSampleLevel(lx_liquid_phase, lk_ao_samp, uv, 0.0);
+}
+
+fn lq_grad_h(xz: vec2<f32>) -> vec2<f32> {
+    let cell = max(look.lx[25].y, 0.25);
+    let inv_s = look.lx[24].z;
+    let uv = clamp(lq_uv(xz), vec2<f32>(0.01), vec2<f32>(0.99));
+    let du = cell * inv_s;
+    let hl = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv - vec2<f32>(du, 0.0), 0.0).r;
+    let hr = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv + vec2<f32>(du, 0.0), 0.0).r;
+    let hd = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv - vec2<f32>(0.0, du), 0.0).r;
+    let hu = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv + vec2<f32>(0.0, du), 0.0).r;
+    return vec2<f32>(hr - hl, hu - hd) / (2.0 * cell);
+}
+// sf:end
+// sf:LIQUID_PHYSICS-
+fn lq_active() -> bool { return false; }
+fn lq_coastal_active() -> bool { return false; }
+fn lq_window_w(xz: vec2<f32>) -> f32 { return 0.0; }
+fn lq_state(xz: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn lq_phase(xz: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn lq_grad_h(xz: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.0); }
+// sf:end
 const LK_LAMP_MAP_SIZE: f32 = 3072.0;
 const LK_LAMP_MAP_TEXEL_M: f32 = 8.0;
 const LK_LAMP_MAP_ORIGIN_M: f32 = -12288.0;
@@ -720,7 +773,7 @@ const REFL_MIRROR: u32 = 2u;
 /// Universal reflector classification derived from continuous physical surface properties
 /// (windows, clearcoat, wet surfaces, bare metals, glossy stone) without consuming occupied flag bits.
 fn lk_refl_class(rough: f32, metal: f32, glass: bool, coat_on: bool, wet_w: f32, env: i32) -> u32 {
-    if (glass || coat_on || env == ENV_WET_FILM || wet_w > 0.35 || (rough <= 0.14 && (metal >= 0.45 || rough <= 0.09))) {
+    if (glass || coat_on || env == ENV_WET_FILM || (SF_LIQUID_PHYSICS && env == ENV_PARK_LAKE) || wet_w > 0.35 || (rough <= 0.14 && (metal >= 0.45 || rough <= 0.09))) {
         return REFL_MIRROR;
     }
     if (rough <= 0.34 || metal >= 0.35 || wet_w > 0.08) {
@@ -896,6 +949,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     let lake = SF_PARK_MATERIALS && s.env == ENV_PARK_LAKE;
     if (lake) { f0 = vec3<f32>(0.0204); } // air / freshwater at normal incidence
+// sf:LIQUID_PHYSICS+
+    if (s.env == ENV_WET_FILM) { f0 = vec3<f32>(0.0204); } // match ocean/freshwater air-water Fresnel on receding beach film
+// sf:end
     let glass = LK_GLASS_COAT && LK_GLASS && (m.flags & F_GLASS) != 0u;
 // sf:WINDOW_SUNLIGHT+
     if ((SF_WINDOW_SUNLIGHT || SF_GLASS_RT) && glass && lk_win_f0 > 0.0) {
@@ -927,7 +983,12 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     } else if (s.env == ENV_SUBMERGED) {
         cls = 0.0;
     } else if (s.env == ENV_WET_FILM) {
+// sf:LIQUID_PHYSICS-
         cls = 0.65 / max(look.ambient.w, 1e-3); // env_i 0.65 (at 1 the film reads as standing water)
+// sf:end
+// sf:LIQUID_PHYSICS+
+        cls = 0.96 / max(look.ambient.w, 1e-3); // coordinated dielectric water mirror for receding beach film
+// sf:end
     } else if (kind == 2u || kind == 6u || kind == 7u) {
         cls = look.env_class.z;
     } else if (kind == 1u) {
