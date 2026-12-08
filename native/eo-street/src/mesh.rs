@@ -1417,7 +1417,7 @@ impl StreetWorld {
                     let a_has = fa > step;
                     let (mut lo_s, mut hi_s) = (pa_fr.s, pb_fr.s);
                     let (mut lo_f, mut hi_f) = (fa, fb);
-                    for _ in 0..6 {
+                    for _ in 0..8 {
                         let mid = 0.5 * (lo_s + hi_s);
                         let mf = pa_fr.split(pb_fr, mid);
                         let fd = self.frontage_depth(ei, &mf, side, walk);
@@ -1430,34 +1430,36 @@ impl StreetWorld {
                         }
                     }
                     let span_s = (pb_fr.s - pa_fr.s).max(1e-9);
-                    let u_lo = ((lo_s - pa_fr.s) / span_s).clamp(0.0, 1.0);
-                    let u_hi = ((hi_s - pa_fr.s) / span_s).clamp(0.0, 1.0);
-                    let fr_lo = if u_lo <= 1e-6 { pa_fr } else { pa_fr.split(pb_fr, lo_s) };
-                    let fr_hi = if u_hi >= 1.0 - 1e-6 { pb_fr } else { pa_fr.split(pb_fr, hi_s) };
-                    let (ey_lo, ey_hi) = (lerp(ey0, ey1, u_lo), lerp(ey0, ey1, u_hi));
-                    let (ox_lo, ox_hi) = (lerp(ox0, ox1, u_lo), lerp(ox0, ox1, u_hi));
-                    if lo_s - pa_fr.s > 1e-4 {
-                        emit_frontage_piece(m, pa_fr, fr_lo, ey0, ey_lo, ox0, ox_lo, fa, lo_f);
+                    let mid_s = 0.5 * (lo_s + hi_s);
+                    let u_mid = ((mid_s - pa_fr.s) / span_s).clamp(0.0, 1.0);
+                    let fr_mid = if u_mid <= 1e-6 {
+                        pa_fr
+                    } else if u_mid >= 1.0 - 1e-6 {
+                        pb_fr
+                    } else {
+                        pa_fr.split(pb_fr, mid_s)
+                    };
+                    let ey_mid = lerp(ey0, ey1, u_mid);
+                    let ox_mid = lerp(ox0, ox1, u_mid);
+                    if mid_s - pa_fr.s > 1e-4 {
+                        emit_frontage_piece(m, pa_fr, fr_mid, ey0, ey_mid, ox0, ox_mid, fa, lo_f);
                     }
                     if with_edges {
-                        let u_mid = 0.5 * (u_lo + u_hi);
-                        let fr_mid = pa_fr.split(pb_fr, 0.5 * (lo_s + hi_s));
-                        let ey_mid = lerp(ey0, ey1, u_mid) + o.frontage_lift;
-                        let ox_mid = lerp(ox0, ox1, u_mid);
+                        let ey_top = ey_mid + o.frontage_lift;
                         let f_deep = lo_f.max(hi_f);
                         let p_in = fr_mid.at(side * ox_mid);
                         let p_out = fr_mid.at(side * (ox_mid + f_deep));
-                        let foot = |p: [f64; 2]| (self.edge_ground(p[0], p[1]) - o.verge_undercut).min(ey_mid) - RETAINING_TUCK_M;
+                        let foot = |p: [f64; 2]| (self.edge_ground(p[0], p[1]) - o.verge_undercut).min(ey_top) - RETAINING_TUCK_M;
                         let cheek_n = if a_has { [fr_mid.tx, fr_mid.tz] } else { [-fr_mid.tx, -fr_mid.tz] };
                         m.quad(
                             Layer::CurbFace,
-                            [p3(p_in, ey_mid), p3(p_out, ey_mid), p3(p_out, foot(p_out)), p3(p_in, foot(p_in))],
+                            [p3(p_in, ey_top), p3(p_out, ey_top), p3(p_out, foot(p_out)), p3(p_in, foot(p_in))],
                             [CURB_FACE(); 4],
                             Some(cheek_n),
                         );
                     }
-                    if pb_fr.s - hi_s > 1e-4 {
-                        emit_frontage_piece(m, fr_hi, pb_fr, ey_hi, ey1, ox_hi, ox1, hi_f, fb);
+                    if pb_fr.s - mid_s > 1e-4 {
+                        emit_frontage_piece(m, fr_mid, pb_fr, ey_mid, ey1, ox_mid, ox1, hi_f, fb);
                     }
                 } else {
                     emit_frontage_piece(m, pa_fr, pb_fr, ey0, ey1, ox0, ox1, fa, fb);
@@ -3269,8 +3271,10 @@ mod tests {
             .count();
         assert!(flare_tris >= 16, "Embarcadero curb-ramp flares must be subdivided, got {flare_tris} tris");
 
-        // 4. California St (150 California St corner): no steep sideways-tilted diagonal Verge pit.
-        let m14 = w.cached_mesh(crate::tile_key(1861.5, -1718.5));
+        // 4. California St (150 California St corner): no steep sideways-tilted diagonal Verge pit
+        //    and no elevated Layer::Ground flap shooting out of the building pier in `drawn_mesh`.
+        let tk14 = crate::tile_key(1861.5, -1718.5);
+        let m14 = w.drawn_mesh(tk14);
         let twisted_verge = m14
             .indices
             .chunks_exact(3)
@@ -3287,5 +3291,19 @@ mod tests {
             })
             .count();
         assert_eq!(twisted_verge, 0, "California St building corner must not produce a sideways-tilted diagonal Verge pit");
+        let floating_ground_flap = m14
+            .indices
+            .chunks_exact(3)
+            .zip(&m14.layers)
+            .filter(|(idx, layer)| {
+                if **layer != Layer::Ground {
+                    return false;
+                }
+                let p = [0, 1, 2].map(|q| m14.positions[idx[q] as usize]);
+                let near_pier = p.iter().any(|v| (1860.0..=1863.5).contains(&(v[0] as f64)) && (-1722.5..=-1718.0).contains(&(v[2] as f64)));
+                near_pier && p.iter().any(|v| (v[1] as f64) > w.carpet_y(v[0] as f64, v[2] as f64) + 0.10)
+            })
+            .count();
+        assert_eq!(floating_ground_flap, 0, "California St building pier must not sprout a floating Layer::Ground flap");
     }
 }
