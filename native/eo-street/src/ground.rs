@@ -73,9 +73,24 @@ const HOLD_STEPS: i64 = 3;
 /// Paving standing this far over the street ground is a raised stub or
 /// ramp, with the ground drawn under it (`overlay_grid`), game metres.
 pub const CLEAR_M: f64 = 2.5;
+/// Minimum vertical clearance separating grade-separated levels (e.g. elevated
+/// freeway/bridge deck or tunnel bore under `--structures`), read from the active
+/// standards Rulebook (`parking-vertical-clearance-accessible`, CBC 11B-502.5,
+/// ~2.49 m — never hardcoded).
+pub fn level_gap_m() -> f64 {
+    static GAP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *GAP.get_or_init(|| {
+        eo_data::standards::Rulebook::bundled("us-ca-sf")
+            .and_then(|rb| rb.parking_vertical_clearance_accessible())
+            .expect("rulebook parking-vertical-clearance-accessible")
+    })
+}
 /// Halvings that find where the paving's edge crosses a lattice edge (6: to
 /// 3 cm on a 2 m edge).
 const SNAP_ITERATIONS: usize = 6;
+/// Finer halvings when `--sidewalk-blend` snaps boundary vertices directly onto
+/// a graded apron's outer foot (10: to < 2 mm on a 2 m edge).
+const BLEND_SNAP_ITERATIONS: usize = 10;
 /// A vertex snapped onto the paving's edge stands at the ground this far
 /// past it: where the street's retaining wall reads its top (`mesh`'s rise).
 const SNAP_PROBE_M: f64 = 0.3;
@@ -243,6 +258,12 @@ fn inside_convex(hull: &[[f64; 2]], x: f64, z: f64, margin: f64) -> bool {
 /// The lattice neighbours a vertex shares a triangle with (the cells' diagonal runs (0,0)-(1,1)).
 const STAR: [(i64, i64); 6] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)];
 
+/// Alpha sentinel tag placed on `ground_overlay` vertices raised flush across
+/// sidewalk-flanked urban plazas (`--sidewalk-blend`) so `eo-render` shades built-up
+/// urban plazas with 4K CC0 concrete plaza paving while leaving parks/hillsides/yards
+/// as natural terrain ground.
+pub const PLAZA_GROUND_MARK: u32 = 0xa8;
+
 /// One street tile's street ground on its lattice (`StreetWorld::overlay_grid`).
 pub struct OverlayGrid {
     /// The lattice index of the tile's first vertex.
@@ -260,6 +281,10 @@ pub struct OverlayGrid {
     /// Per vertex: an island's edge vertex, the paving's level at it (its kerb
     /// face's foot); NaN elsewhere (`street_islands`).
     pub kerb: Vec<f32>,
+    /// (`--sidewalk-blend`) Per vertex: true when raised flush as part of a sidewalk-flanked
+    /// inter-sidewalk / transit / urban plaza stitch (`w_plaza >= 0.35`, plus its snapped walk
+    /// border and one-ring facade support). False everywhere when `--sidewalk-blend` is off.
+    pub plaza_stitch: Vec<bool>,
     /// The islands traced from the paving's edge (`StreetWorld::island_outline`)
     /// this tile draws: their tops' triangles and their kerb faces (each with
     /// its outward direction).
@@ -270,7 +295,7 @@ pub struct OverlayGrid {
 impl crate::tile_cache::HeapBytes for OverlayGrid {
     fn heap_bytes(&self) -> usize {
         use crate::tile_cache::vec_bytes;
-        std::mem::size_of::<Self>() + vec_bytes(&self.pos) + vec_bytes(&self.nrm) + vec_bytes(&self.drawn) + vec_bytes(&self.kerb) + vec_bytes(&self.island_tris) + vec_bytes(&self.island_faces)
+        std::mem::size_of::<Self>() + vec_bytes(&self.pos) + vec_bytes(&self.nrm) + vec_bytes(&self.drawn) + vec_bytes(&self.kerb) + vec_bytes(&self.plaza_stitch) + vec_bytes(&self.island_tris) + vec_bytes(&self.island_faces)
     }
 }
 
@@ -384,6 +409,10 @@ impl StreetWorld {
         if self.ground_cut.set(cut).is_ok() {
             self.drawn_cache.clear();
             self.overlay_cache.clear();
+            self.paving_cache.clear();
+            self.surface_cache.clear();
+            self.mesh_cache.clear();
+            self.streetscape_cache.lock().unwrap().clear();
         }
     }
 
@@ -396,6 +425,84 @@ impl StreetWorld {
     /// `street_ground` with the street ground on, else the 8 m carpet.
     pub fn edge_ground(&self, x: f64, z: f64) -> f64 {
         if self.o.pavement_repairs && street_ground_on() { self.street_ground(x, z) } else { self.carpet_y(x, z) }
+    }
+
+    /// The open-ground surface actually drawn outside paving at `(x, z)`:
+    /// the higher of `edge_ground` (`street_ground` when `--street-ground` is on)
+    /// and the 8 m terrain `carpet_y`.
+    pub fn drawn_open_ground(&self, x: f64, z: f64) -> f64 {
+        self.edge_ground(x, z).max(self.carpet_y(x, z))
+    }
+
+    /// (`--sidewalk-blend`) Whether open ground outside a sidewalk edge at `p` (elevation `y`,
+    /// outward unit normal `out`) spans an urban plaza, inter-sidewalk gap, or building setback
+    /// flanked on the far side by another grade-level sidewalk or building within the standards-
+    /// derived plaza span (without a steep drop `> verge_max_drop`, uphill cut `> curb_face_height`,
+    /// terrain cut, or shoreline).
+    /// When true, `mesh.rs` and `streetscape_adapter.rs` omit downward-sinking verge ditches and
+    /// vertical `CurbFace` slab cliffs so `ground_overlay` stitches the entire plaza flush to the
+    /// surrounding sidewalks.
+    pub(crate) fn flanked_plaza_side(&self, p: [f64; 2], y: f64, out: [f64; 2], own: Option<usize>) -> bool {
+        if !self.o.sidewalk_blend || !street_ground_on() {
+            return false;
+        }
+        let probe = self.o.walk_probe_m.max(self.o.frontage_step).max(0.05);
+        let q0 = [p[0] + out[0] * probe, p[1] + out[1] * probe];
+        if self.cut_floor(q0[0], q0[1]).is_some() || self.shore_pressed(q0[0], q0[1]) {
+            return false;
+        }
+        let eg0 = self.edge_ground(q0[0], q0[1]);
+        if eg0 - y > self.o.curb_face_height || y - eg0 > self.o.verge_max_drop {
+            return false;
+        }
+        let max_span = (ISLAND_WINDOW as f64 - 1.0) * FINE_STEP_M;
+        let step = (FINE_STEP_M * 0.5).max(self.o.frontage_step);
+        // Straight outward plus ±20° diagonals so angled intersections and triangular plazas
+        // detect opposing sidewalks and building setbacks reliably without hitting acute own corners.
+        let cos20 = 0.9396926207859084_f64;
+        let sin20 = 0.3420201433256687_f64;
+        let dirs = [
+            (out, probe + step),
+            ([out[0] * cos20 - out[1] * sin20, out[0] * sin20 + out[1] * cos20], self.o.verge_reach.max(probe + step)),
+            ([out[0] * cos20 + out[1] * sin20, -out[0] * sin20 + out[1] * cos20], self.o.verge_reach.max(probe + step)),
+        ];
+        for (dir, start_d) in dirs {
+            let mut d = start_d;
+            let mut seen_open = own.is_some();
+            while d <= max_span {
+                let q = [p[0] + dir[0] * d, p[1] + dir[1] * d];
+                if self.cut_floor(q[0], q[1]).is_some() || self.shore_pressed(q[0], q[1]) {
+                    break;
+                }
+                let eg = self.edge_ground(q[0], q[1]);
+                if y - eg > self.o.verge_max_drop || eg - y > self.o.verge_max_drop {
+                    break;
+                }
+                if self.buildings.contains(q[0], q[1]) {
+                    return true;
+                }
+                let hit_walk = self.walk_level_beside(q[0], q[1], own);
+                let hit_pave = self.paving_level_beside(q[0], q[1], own);
+                if hit_walk.is_none() && hit_pave.is_none() {
+                    seen_open = true;
+                } else if seen_open {
+                    if let Some(other_walk) = hit_walk {
+                        if (other_walk - y).abs() <= self.o.verge_max_drop {
+                            return true;
+                        }
+                        break;
+                    }
+                    if let Some(other_pave) = hit_pave {
+                        if (other_pave - y).abs() <= self.o.curb_face_height * 1.5 {
+                            return true;
+                        }
+                        break;
+                    }
+                }
+                d += step;
+            }
+        }
+        false
     }
 
     /// The highest the ground may stand at (x, z) under a paved corridor or a
@@ -594,14 +701,45 @@ impl StreetWorld {
     /// stands on the ground (less than `CLEAR_M` over the street ground; the
     /// ground is drawn under a raised stub or ramp), if any.
     fn low_paving(&self, x: f64, z: f64) -> Option<f64> {
-        let p = self.paved_heights(x, z).into_iter().reduce(f64::min)?;
-        (p - self.street_ground(x, z) < CLEAR_M).then_some(p)
+        self.low_paving_layer(x, z).map(|(p, _)| p)
     }
 
-    /// `low_paving` with its layer.
+    /// `low_paving` with its layer. Under `--streetscape`, ignore buried `Layer::Verge`
+    /// skirts so they never punch trenches or trace bogus `island_faces` lips in plazas.
+    /// Under `--sidewalk-blend`, respect standards-backed `level_gap_m()` for grade-separated
+    /// decks/tunnels and include live walkable `Layer::Verge` graded aprons so the 2 m
+    /// ground-overlay lattice snaps flush to the apron's outer foot with zero overlap.
     fn low_paving_layer(&self, x: f64, z: f64) -> Option<(f64, Layer)> {
-        let (p, l) = self.paved_layers(x, z).into_iter().reduce(|a, b| if b.0 < a.0 { b } else { a })?;
-        (p - self.street_ground(x, z) < CLEAR_M).then_some((p, l))
+        if !self.o.sidewalk_blend && !self.o.switchback_streets {
+            let (p, l) = self
+                .paved_layers(x, z)
+                .into_iter()
+                .filter(|&(_, l)| !self.o.streetscape || l != Layer::Verge)
+                .reduce(|a, b| if b.0 < a.0 { b } else { a })?;
+            return (p - self.street_ground(x, z) < CLEAR_M).then_some((p, l));
+        }
+        let sg = self.street_ground(x, z);
+        let gap = if self.o.sidewalk_blend { level_gap_m() } else { CLEAR_M };
+        let mut paved: Option<(f64, Layer)> = None;
+        let mut verge: Option<f64> = None;
+        for (p, l) in self.paved_layers(x, z) {
+            if l == Layer::Ground || (p - sg).abs() >= gap {
+                continue;
+            }
+            if l == Layer::Verge {
+                // Keep live walkable graded aprons and elevated switchback teardrop terraces;
+                // ignore deeply tucked verge skirts.
+                if p >= sg - self.o.curb_face_height {
+                    verge = Some(verge.map_or(p, |cur| cur.max(p)));
+                }
+            } else {
+                paved = Some(match paved {
+                    Some(cur) if cur.0 <= p => cur,
+                    _ => (p, l),
+                });
+            }
+        }
+        paved.or_else(|| verge.map(|v| (v, Layer::Verge)))
     }
 
     /// The street ground of one street tile on its 2 m lattice (cached; the
@@ -651,16 +789,25 @@ impl StreetWorld {
         let at = |i: i64, j: i64| (i as f64 * FINE_STEP_M, j as f64 * FINE_STEP_M);
         // the paving under the lattice, out to the islands' window
         let islands_on = street_islands();
-        let wr = if islands_on { R + ISLAND_WINDOW } else { pe_r };
+        let blend = self.o.sidewalk_blend;
+        let wr = if islands_on || blend { R + ISLAND_WINDOW } else { pe_r };
         let we = side + 2 * wr as usize;
         let mut wmin = vec![f64::INFINITY; we * we];
         let mut wroad = vec![false; we * we];
+        let mut wlayer: Vec<Option<Layer>> = if blend { vec![None; we * we] } else { vec![] };
+        let mut wbld: Vec<bool> = if blend { vec![false; we * we] } else { vec![] };
         for j in 0..we {
             for i in 0..we {
                 let (x, z) = at(i0 + i as i64 - wr, j0 + j as i64 - wr);
                 if let Some((p, l)) = self.low_paving_layer(x, z) {
                     wmin[j * we + i] = p;
                     wroad[j * we + i] = l == Layer::Carriageway;
+                    if blend {
+                        wlayer[j * we + i] = Some(l);
+                    }
+                }
+                if blend {
+                    wbld[j * we + i] = self.buildings.contains(x, z);
                 }
             }
         }
@@ -685,6 +832,9 @@ impl StreetWorld {
             if covered < 2 {
                 wmin[k] = f64::INFINITY;
                 wroad[k] = false;
+                if blend {
+                    wlayer[k] = None;
+                }
             }
         }
         let mut pmin = vec![f64::INFINITY; pe * pe];
@@ -699,6 +849,7 @@ impl StreetWorld {
         let mut island: Vec<Option<usize>> = vec![None; we * we];
         // (centre x, z, y, gradient x, z, the lift over that plane)
         let mut planes: Vec<[f64; 6]> = vec![];
+        let mut island_kerbed: Vec<bool> = vec![];
         if islands_on {
             let mut seen = vec![false; we * we];
             for start in 0..we * we {
@@ -740,6 +891,19 @@ impl StreetWorld {
                     j_hi = j_hi.max(kj);
                 }
                 if i_hi - i_lo > ISLAND_MAX_STEPS || j_hi - j_lo > ISLAND_MAX_STEPS {
+                    continue;
+                }
+                // Never turn a viaduct/tunnel-portal slot bordering a terrain cut into a
+                // raised grassy `street_islands` mound sloping up into bridge parapets!
+                let touches_cut = members.iter().any(|&k| {
+                    let (ki, kj) = ((k % we) as i64, (k / we) as i64);
+                    let (x, z) = at(i0 + ki - wr, j0 + kj - wr);
+                    self.cut_floor(x, z).is_some()
+                        || [(-4.0, 0.0), (4.0, 0.0), (0.0, -4.0), (0.0, 4.0)]
+                            .iter()
+                            .any(|&(dx, dz)| self.cut_floor(x + dx, z + dz).is_some())
+                });
+                if touches_cut {
                     continue;
                 }
                 // the paving round it: the road's at least ISLAND_ROAD_SHARE; its plane
@@ -786,7 +950,15 @@ impl StreetWorld {
                 let det = sxx * szz - sxz * sxz;
                 let (gx, gz) = if det.abs() > 1e-6 { ((sxy * szz - szy * sxz) / det, (szy * sxx - sxy * sxz) / det) } else { (0.0, 0.0) };
                 let id = planes.len();
-                planes.push([mx, mz, my, gx, gz, if kerbed { self.o.curb_face_height } else { -EDGE_TUCK_M }]);
+                let lift = if kerbed {
+                    self.o.curb_face_height
+                } else if blend {
+                    0.0
+                } else {
+                    -EDGE_TUCK_M
+                };
+                planes.push([mx, mz, my, gx, gz, lift]);
+                island_kerbed.push(kerbed);
                 for &k in &members {
                     island[k] = Some(id);
                 }
@@ -826,17 +998,21 @@ impl StreetWorld {
                 island_tris.push(t.map(|p| [p[0], y(p), p[1]]));
             }
             let n = outline.len();
-            for a in 0..n {
-                let (p, q) = (outline[a], outline[(a + 1) % n]);
-                // (counter-clockwise in x, z: outward is the edge turned clockwise)
-                let (ex, ez) = (q[0] - p[0], q[1] - p[1]);
-                let l = (ex * ex + ez * ez).sqrt().max(1e-9);
-                let out = [ez / l, -ex / l];
-                let foot = |r: [f64; 2]| {
-                    let o = [r[0] + out[0] * 0.15, r[1] + out[1] * 0.15];
-                    self.low_paving(o[0], o[1]).unwrap_or(y(r) - self.o.curb_face_height).min(y(r)) - UNDER_PAVING_M
-                };
-                island_faces.push(([[p[0], y(p), p[1]], [q[0], y(q), q[1]], [q[0], foot(q), q[1]], [p[0], foot(p), p[1]]], out));
+            // Under `--sidewalk-blend`, only genuinely kerbed road islands emit vertical
+            // `Layer::CurbFace` walls; flush open-ground patches bordered by sidewalks/aprons stay flush.
+            if !blend || island_kerbed[id] {
+                for a in 0..n {
+                    let (p, q) = (outline[a], outline[(a + 1) % n]);
+                    // (counter-clockwise in x, z: outward is the edge turned clockwise)
+                    let (ex, ez) = (q[0] - p[0], q[1] - p[1]);
+                    let l = (ex * ex + ez * ez).sqrt().max(1e-9);
+                    let out = [ez / l, -ex / l];
+                    let foot = |r: [f64; 2]| {
+                        let o = [r[0] + out[0] * 0.15, r[1] + out[1] * 0.15];
+                        self.low_paving(o[0], o[1]).unwrap_or(y(r) - self.o.curb_face_height).min(y(r)) - UNDER_PAVING_M
+                    };
+                    island_faces.push(([[p[0], y(p), p[1]], [q[0], y(q), q[1]], [q[0], foot(q), q[1]], [p[0], foot(p), p[1]]], out));
+                }
             }
         }
         let mut bld = vec![false; be * be];
@@ -847,6 +1023,226 @@ impl StreetWorld {
             }
         }
         let rise = self.o.curb_face_height;
+        // (`--sidewalk-blend`) Raise and stitch open ground in inter-sidewalk plazas, transit
+        // plazas, building setbacks, and un-verged sidewalk margins flush to the surrounding
+        // grade-level sidewalks (eliminating the ~0.49 m sunken bare-ground pit while preserving
+        // wide open parks, hillside retaining walls > verge_max_drop, cuts, and shorelines).
+        // Computed purely from the symmetric `we x we` halo (`plaza_span < ISLAND_WINDOW * 2 m`),
+        // so neighboring tiles produce bit-identical elevations along shared tile borders.
+        let mut stitch_y: Vec<f64> = if blend { vec![f64::NAN; ge * ge] } else { vec![] };
+        let mut plaza_stitch_g: Vec<bool> = if blend { vec![false; ge * ge] } else { vec![] };
+        if blend {
+            #[derive(Clone, Copy)]
+            enum RayHit {
+                Open,
+                Walk { dist: f64, y: f64 },
+                Building { dist: f64 },
+                Road { dist: f64, y: f64 },
+                Blocked,
+            }
+            const DIRS8: [(i64, i64); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+            let lift_gap = (self.o.footway_lift - self.o.open_ground_lift).max(rise);
+            let fade_tan = self.o.ramp_running_slope_max.max(1e-3);
+            let park_fade = (lift_gap / fade_tan).max(self.o.verge_reach);
+            let plaza_span = (ISLAND_WINDOW as f64 - 1.0) * FINE_STEP_M;
+            let smoothstep = |t: f64| {
+                let u = t.clamp(0.0, 1.0);
+                u * u * (3.0 - 2.0 * u)
+            };
+            let w_off = (wr - R) as i64;
+            for j in 0..ge {
+                for i in 0..ge {
+                    let k = j * ge + i;
+                    let (wx, wz) = (i as i64 + w_off, j as i64 + w_off);
+                    let wk = wz as usize * we + wx as usize;
+                    if wmin[wk].is_finite() || wbld[wk] || island[wk].is_some() {
+                        continue;
+                    }
+                    let (x, z) = at(i0 + i as i64 - R, j0 + j as i64 - R);
+                    if self.cut_floor(x, z).is_some() || self.shore_pressed(x, z) {
+                        continue;
+                    }
+                    let y_raw = self.street_ground(x, z);
+                    let mut hits = [RayHit::Open; 8];
+                    let mut walk_wsum = 0.0_f64;
+                    let mut walk_ysum = 0.0_f64;
+                    let mut min_walk_d = f64::INFINITY;
+                    let mut road_cap = f64::INFINITY;
+                    for (di_idx, &(dx, dz)) in DIRS8.iter().enumerate() {
+                        let step_m = FINE_STEP_M * ((dx * dx + dz * dz) as f64).sqrt();
+                        let max_s = (plaza_span / step_m).floor() as i64;
+                        let mut hit = RayHit::Open;
+                        for s in 1..=max_s {
+                            let (cx, cz) = (wx + dx * s, wz + dz * s);
+                            if cx < 0 || cz < 0 || cx >= wi || cz >= wi {
+                                break;
+                            }
+                            let ck = cz as usize * we + cx as usize;
+                            let dist = s as f64 * step_m;
+                            if wbld[ck] {
+                                hit = RayHit::Building { dist };
+                                break;
+                            }
+                            if wmin[ck].is_finite() {
+                                let (px, pz) = at(i0 + cx - wr, j0 + cz - wr);
+                                match wlayer[ck] {
+                                    Some(Layer::Sidewalk | Layer::Ramp | Layer::CurbTop) => {
+                                        let sg_c = self.street_ground(px, pz);
+                                        let drop_c = wmin[ck] - sg_c;
+                                        if drop_c > 0.0
+                                            && drop_c <= self.o.verge_max_drop
+                                            && self.cut_floor(px, pz).is_none()
+                                            && !self.shore_pressed(px, pz)
+                                        {
+                                            hit = RayHit::Walk { dist, y: wmin[ck] };
+                                        } else {
+                                            hit = RayHit::Blocked;
+                                        }
+                                    }
+                                    Some(Layer::Carriageway) => {
+                                        hit = RayHit::Road { dist, y: wmin[ck] };
+                                    }
+                                    Some(Layer::Verge) => {
+                                        hit = RayHit::Blocked;
+                                    }
+                                    _ => {
+                                        hit = RayHit::Blocked;
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                        hits[di_idx] = hit;
+                        match hit {
+                            RayHit::Walk { dist, y } => {
+                                let w = 1.0 / (dist + 0.5);
+                                walk_wsum += w;
+                                walk_ysum += w * y;
+                                min_walk_d = min_walk_d.min(dist);
+                            }
+                            RayHit::Road { dist, y } => {
+                                road_cap = road_cap.min(y + dist * self.o.verge_grade_tan);
+                            }
+                            _ => {}
+                        }
+                    }
+                    if walk_wsum <= 0.0 {
+                        continue;
+                    }
+                    let y_walk = walk_ysum / walk_wsum;
+                    let delta = y_walk - y_raw;
+                    if delta < -self.o.curb_face_height || delta > self.o.verge_max_drop {
+                        continue;
+                    }
+                    // Opposing-ray plaza/setback weight: full stitch where flanked by sidewalks
+                    // or sidewalk+building within 75% of `plaza_span`, fading smoothly to 0 at
+                    // `plaza_span` so plaza mouths transition seamlessly into wide parks.
+                    // Also handle tight L-corner plazas (90° apart) where both sidewalk/building
+                    // legs lie within `1.5 * park_fade`.
+                    let mut w_plaza = 0.0_f64;
+                    let fade_lo = plaza_span * 0.75;
+                    let corner_lim = park_fade * 1.5;
+                    for a_idx in 0..8 {
+                        let RayHit::Walk { dist: da, .. } = hits[a_idx] else { continue };
+                        for off_d in [3usize, 4, 5] {
+                            let b_idx = (a_idx + off_d) % 8;
+                            let db = match hits[b_idx] {
+                                RayHit::Walk { dist, .. } | RayHit::Building { dist } => dist,
+                                _ => continue,
+                            };
+                            let span = da + db;
+                            if span <= plaza_span {
+                                let pair_w = if span <= fade_lo {
+                                    1.0
+                                } else {
+                                    smoothstep(1.0 - (span - fade_lo) / (plaza_span - fade_lo).max(1e-3))
+                                };
+                                w_plaza = w_plaza.max(pair_w);
+                            }
+                        }
+                        if da <= corner_lim {
+                            for off_d in [2usize, 6] {
+                                let b_idx = (a_idx + off_d) % 8;
+                                let db = match hits[b_idx] {
+                                    RayHit::Walk { dist, .. } | RayHit::Building { dist } => dist,
+                                    _ => continue,
+                                };
+                                if db <= corner_lim {
+                                    let dmax = da.max(db);
+                                    let cw = if dmax <= corner_lim * 0.65 {
+                                        1.0
+                                    } else {
+                                        smoothstep(1.0 - (dmax - corner_lim * 0.65) / (corner_lim * 0.35).max(1e-3))
+                                    };
+                                    w_plaza = w_plaza.max(cw);
+                                }
+                            }
+                        }
+                    }
+                    // Smooth edge fade outside any un-verged grade-level sidewalk so no 0.49 m
+                    // cliff can ever appear at a sidewalk outer edge.
+                    let w_edge = if min_walk_d < park_fade {
+                        smoothstep(1.0 - min_walk_d / park_fade)
+                    } else {
+                        0.0
+                    };
+                    let w = w_plaza.max(w_edge);
+                    if w > 1e-4 {
+                        if delta > 0.0 {
+                            let y_s = (y_raw + w * delta).min(y_walk).min(road_cap);
+                            if y_s > y_raw + 1e-4 {
+                                stitch_y[k] = y_s;
+                                if w_plaza >= 0.35 {
+                                    plaza_stitch_g[k] = true;
+                                }
+                            }
+                        } else if w_plaza >= 0.35 && y_raw <= road_cap + 1e-4 {
+                            // Already flush with the surrounding sidewalk/building plaza (e.g. a
+                            // corner doorway alcove on a hillside where terrain meets the walk
+                            // without needing lift): keep raw elevation and shade as urban plaza.
+                            plaza_stitch_g[k] = true;
+                        }
+                    }
+                }
+            }
+            // One-ring interior facade support: for building-interior vertices directly adjacent
+            // to a stitched exterior plaza vertex, hold them just under the plaza level instead of
+            // digging down 0.49 m to `carpet_y` right across the exterior facade wall (still 5 cm
+            // below the building's floor slab so ground never pokes inside doorways).
+            let ext_stitch = stitch_y.clone();
+            let ext_plaza = plaza_stitch_g.clone();
+            for j in 0..ge {
+                for i in 0..ge {
+                    let k = j * ge + i;
+                    let (wx, wz) = (i as i64 + w_off, j as i64 + w_off);
+                    let wk = wz as usize * we + wx as usize;
+                    if !wbld[wk] || wmin[wk].is_finite() {
+                        continue;
+                    }
+                    let mut sum = 0.0_f64;
+                    let mut cnt = 0usize;
+                    let mut adj_plaza = false;
+                    for (di, dj) in STAR {
+                        let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                        if ni >= 0 && nj >= 0 && ni < ge as i64 && nj < ge as i64 {
+                            let nk = nj as usize * ge + ni as usize;
+                            let sy = ext_stitch[nk];
+                            if sy.is_finite() {
+                                sum += sy;
+                                cnt += 1;
+                            }
+                            adj_plaza |= ext_plaza[nk];
+                        }
+                    }
+                    if cnt > 0 {
+                        stitch_y[k] = sum / cnt as f64 - UNDER_PAVING_M;
+                    }
+                    if adj_plaza {
+                        plaza_stitch_g[k] = true;
+                    }
+                }
+            }
+        }
         // each vertex: under the paving, snapped to its edge, or free
         let mut pos = vec![[0.0f64; 3]; ge * ge];
         let mut under = vec![false; ge * ge];
@@ -856,6 +1252,8 @@ impl StreetWorld {
         let mut natural = vec![false; ge * ge];
         // a free vertex snapped onto a paving's edge: that paving's height there (NaN elsewhere)
         let mut edge_ph = vec![f64::NAN; ge * ge];
+        // (`--sidewalk-blend`) layer of the paving edge this vertex snapped onto
+        let mut edge_layer: Vec<Option<Layer>> = vec![None; ge * ge];
         // an island's edge vertex: the paving's level at it
         let mut kerb_at = vec![f64::NAN; ge * ge];
         // a traced island's lattice vertex (its triangles are not drawn)
@@ -911,60 +1309,110 @@ impl StreetWorld {
                     pos[k] = [x, here - UNDER_PAVING_M, z];
                     continue;
                 }
+                let sy_k = if blend { stitch_y[k] } else { f64::NAN };
                 let (bi, bj) = (i as i64 + HOLD_STEPS, j as i64 + HOLD_STEPS);
                 let d = building_distance(|dx, dz| bld[((bj + dz) as usize) * be + (bi + dx) as usize]);
                 let held = |px: f64, pz: f64, y: f64| -> f64 {
                     if d.is_finite() {
                         let c = self.carpet_y(px, pz);
-                        if y > c {
-                            return c + hold_weight(d) * (y - c);
+                        let floor_cap = if sy_k.is_finite() { c.max(sy_k) } else { c };
+                        if y > floor_cap {
+                            return floor_cap + hold_weight(d) * (y - floor_cap);
                         }
                     }
                     y
                 };
                 // the nearest crossing of the paving's edge along the vertex's star:
-                // (share of the edge, the paving's height just past it, the edge's direction)
-                let mut best: Option<(f64, f64, [f64; 2])> = None;
+                // (sort metric, lo share, hi share, paving height, paving layer, edge direction)
+                let snap_iters = if blend { BLEND_SNAP_ITERATIONS } else { SNAP_ITERATIONS };
+                let mut best: Option<(f64, f64, f64, f64, Layer, [f64; 2])> = None;
                 for (di, dj) in STAR {
                     let q = pmin[pk(di, dj)];
                     if !q.is_finite() {
                         continue;
                     }
                     let (nx, nz) = at(li + di, lj + dj);
-                    let (mut lo, mut hi, mut ph) = (0.0f64, 1.0f64, q);
-                    for _ in 0..SNAP_ITERATIONS {
-                        let t = 0.5 * (lo + hi);
-                        match self.low_paving(x + (nx - x) * t, z + (nz - z) * t) {
-                            Some(p) => {
-                                hi = t;
-                                ph = p;
-                            }
-                            None => lo = t,
+                    let (mut lo, mut hi, mut ph, mut pl) = (0.0f64, 1.0f64, q, Layer::Carriageway);
+                    if blend {
+                        if let Some((p_end, l_end)) = self.low_paving_layer(nx, nz) {
+                            ph = p_end;
+                            pl = l_end;
                         }
                     }
-                    if best.is_none_or(|b| lo < b.0) {
-                        best = Some((lo, ph, [nx - x, nz - z]));
+                    for _ in 0..snap_iters {
+                        let t = 0.5 * (lo + hi);
+                        if blend {
+                            match self.low_paving_layer(x + (nx - x) * t, z + (nz - z) * t) {
+                                Some((p, l)) => {
+                                    hi = t;
+                                    ph = p;
+                                    pl = l;
+                                }
+                                None => lo = t,
+                            }
+                        } else {
+                            match self.low_paving(x + (nx - x) * t, z + (nz - z) * t) {
+                                Some(p) => {
+                                    hi = t;
+                                    ph = p;
+                                }
+                                None => lo = t,
+                            }
+                        }
+                    }
+                    let dir = [nx - x, nz - z];
+                    let metric = if blend { lo * dir[0].hypot(dir[1]) } else { lo };
+                    if best.is_none_or(|b| metric < b.0) {
+                        best = Some((metric, lo, hi, ph, pl, dir));
                     }
                 }
                 pos[k] = match best {
                     None => {
-                        let y = self.street_ground(x, z);
+                        let y_raw = self.street_ground(x, z);
+                        let y = if sy_k.is_finite() { y_raw.max(sy_k) } else { y_raw };
                         let real = self.terrain.grid.ground(x, z) + self.terrain.carpet_lift;
-                        natural[k] = !d.is_finite() && (y - real).abs() < 0.01;
+                        natural[k] = !d.is_finite() && !sy_k.is_finite() && (y - real).abs() < 0.01;
                         [x, held(x, z, y), z]
                     }
-                    Some((t, ph, dir)) => {
+                    Some((_, t, t_hi, ph, pl, dir)) => {
                         edge_ph[k] = ph;
-                        let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
-                        let (px, pz) = (x + dir[0] * t, z + dir[1] * t);
-                        if isl.is_some_and(|id| !traced[id]) {
+                        edge_layer[k] = Some(pl);
+                        if isl.is_some_and(|id| !traced[id] && (!blend || island_kerbed[id])) {
                             kerb_at[k] = ph;
                         }
-                        let back = SNAP_PROBE_M.min(t * len) / len;
-                        let (qx, qz) = (px - dir[0] * back, pz - dir[1] * back);
-                        let g = held(qx, qz, self.street_ground(qx, qz));
-                        let y = if g - ph > rise { g - UNDER_PAVING_M } else { g.min(ph) - EDGE_TUCK_M };
-                        [px, y, pz]
+                        if blend && pl == Layer::Verge {
+                            // Snap directly onto the graded apron's outer foot (0 mm crack,
+                            // 0 mm vertical lip, 0 overlap with the apron!).
+                            let (px, pz) = (x + dir[0] * t_hi, z + dir[1] * t_hi);
+                            [px, ph, pz]
+                        } else {
+                            let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+                            let (px, pz) = (x + dir[0] * t, z + dir[1] * t);
+                            let back = SNAP_PROBE_M.min(t * len) / len;
+                            let (qx, qz) = (px - dir[0] * back, pz - dir[1] * back);
+                            let g_raw = held(qx, qz, self.street_ground(qx, qz));
+                            let g = if sy_k.is_finite() { g_raw.max(sy_k) } else { g_raw };
+                            if blend
+                                && sy_k.is_finite()
+                                && matches!(pl, Layer::Sidewalk | Layer::Ramp | Layer::CurbTop)
+                                && g_raw - ph <= rise
+                                && ph - g_raw <= self.o.verge_max_drop
+                            {
+                                // Plaza / setback / un-verged grade-level sidewalk: attach flush
+                                // directly onto the sidewalk's outer edge (0 mm gap, 3 mm tuck).
+                                let (sx, sz) = (x + dir[0] * t_hi, z + dir[1] * t_hi);
+                                [sx, ph - 0.003, sz]
+                            } else {
+                                let y = if g - ph > rise {
+                                    g - UNDER_PAVING_M
+                                } else if blend && ph - g > rise {
+                                    g
+                                } else {
+                                    g.min(ph) - EDGE_TUCK_M
+                                };
+                                [px, y, pz]
+                            }
+                        }
                     }
                 };
                 if let Some(id) = isl {
@@ -1116,13 +1564,25 @@ impl StreetWorld {
                         continue;
                     }
                     // a snapped sliver triangle spanning across a narrow carriageway or
-                    // driveway must never poke up through the paving it crosses
-                    if !gap[j * gcell + i][t] && tri.iter().any(|&(a, b)| was_under[b * ge + a]) {
+                    // driveway must never poke up through the paving it crosses; under
+                    // `--sidewalk-blend`, guard every boundary/snapped ground triangle against
+                    // poking above same-level road, sidewalk, or graded apron paving.
+                    let check_pokes = if blend {
+                        tri.iter().any(|&(a, b)| was_under[b * ge + a] || edge_ph[b * ge + a].is_finite())
+                            || self.low_paving_layer(
+                                (p0[0] + p1[0] + p2[0]) / 3.0,
+                                (p0[2] + p1[2] + p2[2]) / 3.0,
+                            ).is_some()
+                    } else {
+                        !gap[j * gcell + i][t] && tri.iter().any(|&(a, b)| was_under[b * ge + a])
+                    };
+                    if check_pokes {
+                        let tol = if blend { 0.005 } else { 0.01 };
                         let pokes = GAP_SAMPLES.iter().any(|bc| {
                             let px = bc[0] * p0[0] + bc[1] * p1[0] + bc[2] * p2[0];
                             let py = bc[0] * p0[1] + bc[1] * p1[1] + bc[2] * p2[1];
                             let pz = bc[0] * p0[2] + bc[1] * p1[2] + bc[2] * p2[2];
-                            self.low_paving(px, pz).is_some_and(|p| py > p + 0.01)
+                            self.low_paving(px, pz).is_some_and(|p| py > p + tol)
                         });
                         if pokes {
                             continue;
@@ -1141,10 +1601,45 @@ impl StreetWorld {
                 }
             }
         }
+        if blend {
+            for _pass in 0..2 {
+                let pre_plaza = plaza_stitch_g.clone();
+                for j in 0..ge {
+                    for i in 0..ge {
+                        let k = j * ge + i;
+                        let walk_snapped = matches!(
+                            edge_layer[k],
+                            Some(Layer::Sidewalk | Layer::Ramp | Layer::CurbTop | Layer::Verge)
+                        );
+                        // Also allow sidewalk-tucked (`under[k]` / `was_under[k]`) and verge-snapped
+                        // boundary vertices directly adjacent to an exterior or walk-snapped plaza
+                        // vertex to inherit `plaza_stitch` so chamfered corner doorway alcoves
+                        // (e.g. Portola x Woodside) render as flush concrete instead of dark-grey
+                        // bare dirt triangles!
+                        let eligible = walk_snapped || under[k] || was_under[k];
+                        if pre_plaza[k] || !eligible {
+                            continue;
+                        }
+                        let adj_plaza = STAR.iter().any(|&(di, dj)| {
+                            let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                            ni >= 0
+                                && nj >= 0
+                                && ni < ge as i64
+                                && nj < ge as i64
+                                && pre_plaza[nj as usize * ge + ni as usize]
+                        });
+                        if adj_plaza {
+                            plaza_stitch_g[k] = true;
+                        }
+                    }
+                }
+            }
+        }
         // the tile's vertices: positions, normals, what is shown
         let off = R as usize;
         let mut out_pos = vec![[0.0f64; 3]; side * side];
         let mut nrm = vec![[0.0f32; 3]; side * side];
+        let mut out_plaza = vec![false; side * side];
         let mut show = vec![false; side * side];
         let mut cut = vec![false; side * side];
         let mut any = false;
@@ -1154,6 +1649,9 @@ impl StreetWorld {
                 let p = pos[g];
                 let k = j * side + i;
                 out_pos[k] = p;
+                if blend {
+                    out_plaza[k] = plaza_stitch_g[g];
+                }
                 let a = nacc[g];
                 let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
                 let mut n = if l > 1e-12 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 1.0, 0.0] };
@@ -1175,7 +1673,12 @@ impl StreetWorld {
                 }
                 nrm[k] = n.map(|v| v as f32);
                 // (not on the shore's or the water's ground: the carpet and the water draw them)
-                show[k] = p[1] - self.carpet_y(p[0], p[2]) > SHOW_M && !self.shore_pressed(p[0], p[2]);
+                let show_thresh = if blend && matches!(edge_layer[g], Some(Layer::Verge | Layer::Sidewalk | Layer::Ramp | Layer::CurbTop)) {
+                    0.002
+                } else {
+                    SHOW_M
+                };
+                show[k] = p[1] - self.carpet_y(p[0], p[2]) > show_thresh && !self.shore_pressed(p[0], p[2]);
                 any |= show[k];
                 cut[k] = self.cut_floor(p[0], p[2]).is_some();
             }
@@ -1200,7 +1703,18 @@ impl StreetWorld {
             }
         }
         let kerb: Vec<f32> = (0..side * side).map(|k| kerb_at[(k / side + off) * ge + k % side + off] as f32).collect();
-        Some(OverlayGrid { i0, j0, side, pos: out_pos, nrm, drawn, kerb, island_tris, island_faces })
+        Some(OverlayGrid {
+            i0,
+            j0,
+            side,
+            pos: out_pos,
+            nrm,
+            drawn,
+            kerb,
+            plaza_stitch: out_plaza,
+            island_tris,
+            island_faces,
+        })
     }
 
     /// An island's outline traced from the paving's edge round its lattice
@@ -1390,19 +1904,28 @@ impl StreetWorld {
         let Some(g) = self.overlay_grid(key) else { return m };
         let side = g.side;
         let ncell = side - 1;
+        let plaza_rgba = (crate::mesh::rgba(crate::material::StreetMaterial::get().tint("sidewalk"))
+            & 0x00ff_ffff)
+            | (PLAZA_GROUND_MARK << 24);
         let mut index = vec![u32::MAX; side * side];
-        let mut vert = |m: &mut TileMesh, i: usize, j: usize| -> u32 {
+        let mut index_plaza = vec![u32::MAX; if self.o.sidewalk_blend { side * side } else { 0 }];
+        let mut vert = |m: &mut TileMesh, i: usize, j: usize, plaza: bool| -> u32 {
             let k = j * side + i;
-            if index[k] == u32::MAX {
+            let slot = if plaza { &mut index_plaza[k] } else { &mut index[k] };
+            if *slot == u32::MAX {
                 let p = g.pos[k];
                 m.positions.push([p[0] as f32, p[1] as f32, p[2] as f32]);
                 m.normals.push(g.nrm[k]);
-                m.colors.push(0);
+                m.colors.push(if plaza { plaza_rgba } else { 0 });
                 m.kerb.push(-1.0);
-                index[k] = (m.positions.len() - 1) as u32;
+                *slot = (m.positions.len() - 1) as u32;
             }
-            index[k]
+            *slot
         };
+        let sb_sw = (self.o.sidewalk_blend && self.o.switchback_streets)
+            .then(|| self.streetscape_tile(key))
+            .flatten()
+            .filter(|sw| !sw.switchbacks.is_empty());
         for j in 0..ncell {
             for i in 0..ncell {
                 let c = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
@@ -1410,7 +1933,20 @@ impl StreetWorld {
                     if !g.drawn[j * ncell + i][t] {
                         continue;
                     }
-                    let v: Vec<u32> = tri.iter().map(|&(a, b)| vert(&mut m, a, b)).collect();
+                    let mut is_plaza = self.o.sidewalk_blend
+                        && tri.iter().all(|&(a, b)| g.plaza_stitch[b * side + a]);
+                    if is_plaza {
+                        if let Some(ref sw) = sb_sw {
+                            let p0 = g.pos[tri[0].1 * side + tri[0].0];
+                            let p1 = g.pos[tri[1].1 * side + tri[1].0];
+                            let p2 = g.pos[tri[2].1 * side + tri[2].0];
+                            let mid = [(p0[0] + p1[0] + p2[0]) / 3.0, (p0[2] + p1[2] + p2[2]) / 3.0];
+                            if sw.switchbacks.point_near_any_envelope_or_stairway(mid, 1.0) {
+                                is_plaza = false;
+                            }
+                        }
+                    }
+                    let v: Vec<u32> = tri.iter().map(|&(a, b)| vert(&mut m, a, b, is_plaza)).collect();
                     m.indices.extend_from_slice(&v);
                     m.layers.push(Layer::Ground);
                 }
@@ -1503,11 +2039,67 @@ impl StreetWorld {
             m.normals.extend_from_slice(&over.normals);
             m.colors.extend_from_slice(&over.colors);
             m.kerb.extend_from_slice(&over.kerb);
-            if !m.semantics.is_empty() {
-                m.semantics.resize(m.positions.len(), Default::default());
-            }
             m.indices.extend(over.indices.iter().map(|i| i + base));
             m.layers.extend_from_slice(&over.layers);
+            if !m.semantics.is_empty() {
+                let tile_seed =
+                    (eo_streetscape::stable_id("ground-tile", &format!("{}:{}", key.0, key.1))
+                        & 0xFFFF_FFFF) as u32;
+                let block_var = eo_streetscape::paving_material::BlockSlabVariation::for_block(
+                    eo_streetscape::stable_id("plaza-block", &format!("{}:{}", key.0, key.1)),
+                );
+                let plaza_seed = (tile_seed & 0xFFFF_0000) | (block_var.seed & 0x0000_FFFF);
+                let plaza_mat = if self.o.real_paving {
+                    eo_streetscape::paving_material::pack_material_id(
+                        eo_streetscape::paving_material::PavingMaterial::ConcreteCommercial,
+                        eo_streetscape::paving_material::CurbMaterial::ConcreteCurb,
+                    )
+                } else {
+                    eo_streetscape::SurfaceKind::Sidewalk as u8
+                };
+                m.semantics.reserve(over.positions.len());
+                for (vi, &p) in over.positions.iter().enumerate() {
+                    let alpha = over.colors[vi] >> 24;
+                    let sem = if alpha == PLAZA_GROUND_MARK {
+                        eo_streetscape::VertexSemantics {
+                            surface_kind: eo_streetscape::SurfaceKind::Sidewalk as u8,
+                            material_id: plaza_mat,
+                            lane_id: 0,
+                            uv: [p[0], p[2]],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: -1.0,
+                            wear_seed: plaza_seed,
+                            flags: eo_streetscape::sem_flags::NO_PARK_ZONE,
+                        }
+                    } else if alpha == 0xff {
+                        eo_streetscape::VertexSemantics {
+                            surface_kind: eo_streetscape::SurfaceKind::CurbFace as u8,
+                            material_id: eo_streetscape::SurfaceKind::CurbFace as u8,
+                            lane_id: 0,
+                            uv: [p[0], p[2]],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: tile_seed,
+                            flags: 0,
+                        }
+                    } else {
+                        eo_streetscape::VertexSemantics {
+                            surface_kind: eo_streetscape::SurfaceKind::Grass as u8,
+                            material_id: eo_streetscape::SurfaceKind::Grass as u8,
+                            lane_id: 0,
+                            uv: [p[0], p[2]],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: -1.0,
+                            wear_seed: tile_seed,
+                            flags: 0,
+                        }
+                    };
+                    m.semantics.push(sem);
+                }
+            }
             std::sync::Arc::new(m)
         };
         self.drawn_cache.insert(key, out)

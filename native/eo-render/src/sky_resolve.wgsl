@@ -362,6 +362,28 @@ fn rs_soft_twi_cloud(
     return vec4<f32>(soft_rgb, soft_t);
 }
 
+// sf:FAR_HAZE+
+/// (`--far-haze`) the skyline aerial's day pull-back (`rs_aaa_vol`) at weight `w`, which the
+/// caller gives toward the sun only. Away from the sun the pull-back left the city the haze of
+/// about 100 km visibility (in-scatter over the horizon sky 0.079 at 2.25 km and 0.22 at
+/// 4.37 km: in-scatter probe, look-base cbcf78c9, 12:30), against the 39 km of the medium's own
+/// measured column (eo-sky frame.rs `CLEAR_DAY_AOD_550`, AERONET; Koschmieder
+/// 1 - exp(-3.912 d / V)): there the medium is drawn as it is, its in-scatter, extinction and
+/// colour. Toward the sun the pulled-back haze already sat at 17-34 km (the Salesforce tower
+/// 0.84 km off at 17:00: 0.09-0.18 of the sky either side of it), so there it is as before.
+fn rs_far_pull_back(vol_in: vec4<f32>, w: f32, sunward: f32) -> vec4<f32> {
+    if (w <= 0.0) {
+        return vol_in;
+    }
+    let low_sun = smoothstep(0.45, 0.05, skyu.atmo.y);
+    let spec_tint = mix(vec3<f32>(0.78, 0.96, 1.22), mix(vec3<f32>(1.06, 0.98, 0.88), vec3<f32>(1.20, 0.96, 0.72), low_sun), sunward);
+    let lift_scale = mix(1.0, mix(0.44, 0.52, sunward), w);
+    let trans = mix(vol_in.a, pow(clamp(vol_in.a, 0.0, 1.0), 0.54), w);
+    let ins = vol_in.rgb * mix(vec3<f32>(1.0), spec_tint, w * 0.72) * lift_scale;
+    return vec4<f32>(ins, trans);
+}
+// sf:end
+
 fn rs_aaa_vol(vol_in: vec4<f32>, uv: vec2<f32>, dist: f32, ray: vec3<f32>, d: f32, sea_t: f32) -> vec4<f32> {
     if (!SF_AAA_AERIAL) {
         return vol_in;
@@ -480,6 +502,10 @@ fn rs_aaa_vol(vol_in: vec4<f32>, uv: vec2<f32>, dist: f32, ray: vec3<f32>, d: f3
     let w = near_skyline * day_a * clear_air;
     let cs = clamp(dot(ray, skyu.atmo.xyz), -1.0, 1.0);
     let sunward = smoothstep(0.25, 0.92, cs);
+// sf:FAR_HAZE+
+    // (`--far-haze`) the pull-back toward the sun only (`rs_far_pull_back`).
+    return rs_far_pull_back(vol_in, w * sunward, sunward);
+// sf:end
     let low_sun = smoothstep(0.45, 0.05, skyu.atmo.y);
     let spec_tint = mix(vec3<f32>(0.78, 0.96, 1.22), mix(vec3<f32>(1.06, 0.98, 0.88), vec3<f32>(1.20, 0.96, 0.72), low_sun), sunward);
     let lift_scale = mix(1.0, mix(0.44, 0.52, sunward), w);

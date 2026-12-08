@@ -109,8 +109,8 @@
     },
     {
       "path": "artifacts/tripo/animals-v1/bulldog/dog_rigged.blend",
-      "sha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
-      "bytes": 48111640
+      "sha256": "05035e89a9d1d8c0dd1cd26571c7097d87716c44eb9e46f4c33b46f750893726",
+      "bytes": 49209874
     },
     {
       "path": "artifacts/tripo/animals-v1/bulldog/french-bulldog-tripo.glb",
@@ -131,6 +131,11 @@
       "path": "artifacts/tripo/animals-v1/pigeon/universal_bird_skeleton.glb",
       "sha256": "297ea930ba01084be649625ea0253d0d6b90460f36e30593e41ecefab1dd905a",
       "bytes": 541788
+    },
+    {
+      "path": "artifacts/tripo/crow-v1/american_crow_rigged.blend",
+      "sha256": "ed1ba1b46d5dfa1207ad2f7a2fe290301c36b4886008ef73bd598d481620d03d",
+      "bytes": 485020729
     },
     {
       "path": "artifacts/tripo/street-furniture-v1/bench-lo1k/tripo-out/decimate-14-da649a62/model.glb",

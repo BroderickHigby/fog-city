@@ -51,6 +51,53 @@
 // (`--unified-reflect`) citywide 2.5D skyline heightfield (look-bgl binding 24) for off-screen Bay skyline reflections
 @group(1) @binding(24) var w_skyline_field: texture_2d<f32>;
 // sf:end
+
+// sf:LIQUID_PHYSICS_ALL+
+// (`--liquid-physics`) Unified camera-local 2D SWE liquid state & 4-channel phase memory
+// (group 1 bindings 25-26, Sigg & Hadwiger 2005 4-tap C^2 bicubic B-spline filter using `w_clamp`).
+fn w_lq_active() -> bool {
+    return SF_LIQUID_PHYSICS && look.lx[25].w > 0.5 && look.lx[25].z > 0.5;
+}
+
+fn w_lq_uv(xz: vec2<f32>) -> vec2<f32> {
+    return (xz - look.lx[24].xy) * look.lx[24].z;
+}
+
+fn w_lq_window_w(xz: vec2<f32>) -> f32 {
+    let uv = w_lq_uv(xz);
+    let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    return wg_smooth(0.02, 0.20, edge);
+}
+
+fn w_lq_state(xz: vec2<f32>) -> vec4<f32> {
+    let uv = clamp(w_lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    return textureSampleLevel(lx_liquid_state, w_clamp, uv, 0.0);
+}
+
+fn w_lq_phase(xz: vec2<f32>) -> vec4<f32> {
+    let uv = clamp(w_lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    return textureSampleLevel(lx_liquid_phase, w_clamp, uv, 0.0);
+}
+
+fn w_lq_grad_eta(xz: vec2<f32>) -> vec2<f32> {
+    let cell = max(look.lx[25].y, 0.25);
+    let inv_s = look.lx[24].z;
+    let uv = clamp(w_lq_uv(xz), vec2<f32>(0.01), vec2<f32>(0.99));
+    let du = cell * inv_s;
+    let el = textureSampleLevel(lx_liquid_state, w_clamp, uv - vec2<f32>(du, 0.0), 0.0).r;
+    let er = textureSampleLevel(lx_liquid_state, w_clamp, uv + vec2<f32>(du, 0.0), 0.0).r;
+    let ed = textureSampleLevel(lx_liquid_state, w_clamp, uv - vec2<f32>(0.0, du), 0.0).r;
+    let eu = textureSampleLevel(lx_liquid_state, w_clamp, uv + vec2<f32>(0.0, du), 0.0).r;
+    return clamp(vec2<f32>(er - el, eu - ed) / (2.0 * cell), vec2<f32>(-0.45), vec2<f32>(0.45));
+}
+// sf:end
+// sf:LIQUID_PHYSICS_ALL-
+fn w_lq_active() -> bool { return false; }
+fn w_lq_window_w(xz: vec2<f32>) -> f32 { return 0.0; }
+fn w_lq_state(xz: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn w_lq_phase(xz: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.0); }
+fn w_lq_grad_eta(xz: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.0); }
+// sf:end
 // (dry hulls, `--no-dry-hulls`: water.rs FEAT_HULLS, `GpuHull`) the floating hulls near the
 // camera: the waterline's middle (world) and the deck line over it, the body's turn (body to
 // world), the waterline's ends and draft and a reach, its half-beam at 9 stations
@@ -685,11 +732,20 @@ fn w_whitecap(raw: f32, fine: f32, p: vec2<f32>, t: f32, gust: f32, far: f32) ->
         let ew_n = mix(0.115, 0.075, wg_smooth(0.08, 0.45, c_surf));
         let du = w_foam_dual(fm.x, fm.w, c_surf, near, ew_n);
         let far_k = max(far * wg_smooth(0.30, 1.6, w_fp_lat), 1.0 - near);
-        let cov = mix(du.x, c_surf, far_k);
+        var cov = mix(du.x, c_surf, far_k);
         let thr = 1.0 - c_surf;
-        let thick = mix(du.y * wg_smooth(thr + 0.02, thr + 0.36, fm.x) * (0.42 + 0.58 * fm.y), c_surf * 0.70, far_k);
+        var thick = mix(du.y * wg_smooth(thr + 0.02, thr + 0.36, fm.x) * (0.42 + 0.58 * fm.y), c_surf * 0.70, far_k);
         // Turbulent submerged Stage-A bubble cloud trailing/haloing real breaking whitecaps (zero detached mint pills!).
-        let plume = wg_smooth(0.14, 0.62, c) * pow(fm.z, 1.25) * 0.68 * mix(0.65, 1.0, near);
+        var plume = wg_smooth(0.14, 0.62, c) * pow(fm.z, 1.25) * 0.68 * mix(0.65, 1.0, near);
+        if (wv_feat(16384u)) {
+            // (`FEAT_AERIAL_OCEAN`) At aerial pixel footprints (> 0.3 m), average sub-pixel crest foam
+            // softly into frothy aqua-rimmed foam wakes instead of stark chalk-white rice grains.
+            let ae_fp = wg_smooth(0.28, 1.35, w_fp_lat);
+            let ae_cov = c_surf * mix(0.72, 0.40, ae_fp) * (0.55 + 0.45 * fm.x);
+            cov = mix(du.x, ae_cov, far_k);
+            thick = mix(du.y * wg_smooth(thr + 0.02, thr + 0.36, fm.x) * (0.42 + 0.58 * fm.y), ae_cov * 0.58, far_k);
+            plume = wg_smooth(0.10, 0.56, c) * pow(fm.z, 1.15) * mix(0.68, 0.88, ae_fp);
+        }
         w_fm = vec4<f32>(max(w_fm.x, thick), fm.y, max(w_fm.z, plume), fm.w);
         w_fm_frame = vec4<f32>(W_FOAM_WIND_AX.x, W_FOAM_WIND_AX.y, 2.25, 15.5);
         w_fm_speed = 0.32;
@@ -1119,21 +1175,51 @@ fn w_displacement(base: vec2<f32>, spacing: f32, f: vec2<f32>) -> vec3<f32> {
     // vertex spacing the face drew as a row of sawtooth triangles (the JS's
     // grid shows the same), so there the surf is shading and foam only.
     let surf_vw = 1.0 - wg_smooth(1.0, 2.5, spacing);
+    var lq_disp_w = 0.0;
+    var lq_eta_rel = 0.0;
+// sf:LIQUID_PHYSICS_ALL+
+    if (w_lq_active() && f.x > -46.0 && f.x < 46.0) {
+        let lw = w_lq_window_w(base);
+        if (lw > 0.005) {
+            let st_v = w_lq_state(base);
+            lq_eta_rel = st_v.r;
+            // Strongest over beach swash/nearshore (`signed < 28 m`), smoothly handing off to open-ocean FFT offshore
+            lq_disp_w = lw * wg_smooth(38.0, 14.0, f.x) * mix(0.45, 1.0, wg_smooth(0.05, 0.45, f.y));
+        }
+    }
+// sf:end
     if (f.y > 0.01 && f.x > w_surf_inland() && f.x < 420.0 && surf_vw > 0.0) {
         let fr = w_shore_frame(base);
         let s = w_surf(wu.cam.w, f.x, fr.z, f.y, sf_amp_scale(base.x));
         // (sea r4: half the shoreward throw: on the 0.8 m grid the full curl folded the face over itself, and the folded triangles read as dark boxes on the breaker line)
-        disp = disp + vec3<f32>(fr.x * s.shoreward * 0.5, s.height, fr.y * s.shoreward * 0.5) * surf_vw;
+        disp = disp + vec3<f32>(fr.x * s.shoreward * 0.5, s.height, fr.y * s.shoreward * 0.5) * surf_vw * (1.0 - lq_disp_w);
     }
     // the swash. Near a beach's waterline the water stands at the level
     // the last bore ran up to (`w_swash`): a level, so it meets the sand where
     // the drawn ground lies under it, whatever that ground's height.
     // (no sine swell: the waves simulation carries the swell)
-    if (f.y > 0.01 && f.x < 40.0 && f.x > -120.0) {
+    if (f.y > 0.01 && f.x < 40.0 && f.x > -120.0 && lq_disp_w < 0.99) {
         let frs = w_shore_frame(base);
-        let sw = w_swash(frs.z, wu.cam.w, sf_amp_scale(base.x)).x * f.y;
-        disp.y = mix(disp.y, max(disp.y, sw), wg_smooth(40.0, 6.0, f.x));
+        var sw = w_swash(frs.z, wu.cam.w, sf_amp_scale(base.x)).x * f.y;
+        if (wv_feat(16384u)) {
+            // (`FEAT_AERIAL_OCEAN`) Coarse aerial water-grid vertices (spacing > 2 m) cannot resolve
+            // 30-60 m swash cusps without poking dark right-angled water triangles up through the sloping
+            // beach sand DEM; taper inland swash lift smoothly down onto the waterline as spacing grows.
+            let coarse_k = wg_smooth(1.8, 9.0, spacing);
+            let sw_smooth = 0.05 * f.y * wg_smooth(-2.0, 14.0, f.x);
+            sw = mix(sw, sw_smooth, coarse_k);
+        }
+        let sw_w = wg_smooth(40.0, 6.0, f.x) * (1.0 - lq_disp_w);
+        disp.y = mix(disp.y, max(disp.y, sw), sw_w);
     }
+// sf:LIQUID_PHYSICS_ALL+
+    if (lq_disp_w > 0.005) {
+        // Real 2D SWE surface height `eta - sea_level_y` (automatically tucked 3 cm under dry sand where h = 0)
+        disp.y = mix(disp.y, lq_eta_rel, lq_disp_w);
+        disp.x = disp.x * (1.0 - 0.85 * lq_disp_w);
+        disp.z = disp.z * (1.0 - 0.85 * lq_disp_w);
+    }
+// sf:end
     return disp;
 }
 
@@ -1770,7 +1856,7 @@ fn w_ppr_src(q: vec2<i32>) -> vec2<i32> {
     return vec2<i32>(q.x + i32(v & 1023u) - 512, q.y - i32((v >> 10u) & 2047u));
 }
 
-// the same with the one-pixel holes of a one-to-one projection filled from below or above
+// the same with the one-pixel holes of a one-to-one projection filled from neighbours
 fn w_ppr_src3(q: vec2<i32>) -> vec2<i32> {
     var s = w_ppr_src(q);
     if (s.x < 0) {
@@ -1779,6 +1865,14 @@ fn w_ppr_src3(q: vec2<i32>) -> vec2<i32> {
     if (s.x < 0) {
         s = w_ppr_src(q - vec2<i32>(0, 1));
     }
+// sf:LIQUID_PHYSICS_ALL+
+    if (s.x < 0) {
+        s = w_ppr_src(q + vec2<i32>(1, 0));
+    }
+    if (s.x < 0) {
+        s = w_ppr_src(q - vec2<i32>(1, 0));
+    }
+// sf:end
     return s;
 }
 
@@ -1838,6 +1932,9 @@ fn w_ppr_reflect(world: vec3<f32>, r: vec3<f32>, frag: vec2<f32>, smear: f32) ->
             }
             col = col + tap * wts[k];
             hits = hits + wts[k];
+        } else if (SF_LIQUID_PHYSICS && k == 0 && s0.x < 0) {
+            // Early-out on open-sky pixels when both flat PPR and primary reflected ray miss.
+            return vec4<f32>(0.0);
         }
     }
     if (hits <= 0.0) {
@@ -1878,7 +1975,12 @@ fn w_ppr_tap(world: vec3<f32>, r: vec3<f32>, t0: f32) -> vec4<f32> {
     }
     let qd = w_view_depth(q);
     let sd = w_scene_depth(uvq);
+// sf:LIQUID_PHYSICS_ALL-
     let near = 1.0 - wg_smooth(0.15, 0.3, abs(sd - qd) / max(qd, 1e-3));
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+    let near = 1.0 - wg_smooth(0.22, 0.45, abs(sd - qd) / max(qd, 1e-3));
+// sf:end
     if (near <= 0.0) {
         return vec4<f32>(0.0);
     }
@@ -2102,9 +2204,18 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         // Golden Gate's tidal axis (heading 255 degrees through the bridge's
         // mid-span, as `w_tidal`), a few tens of metres across and kilometres long,
         // where the wind leaves them
-        let far_k = wg_smooth(250.0, 2500.0, view_dist);
-        det.y = mix(det.y, 0.5, 0.75 * far_k);
-        det.x = mix(det.x, 1.0, 0.6 * far_k);
+        if (wv_feat(16384u)) {
+            // (`FEAT_AERIAL_OCEAN`) Preserve macro 300-1000 m wind-gust & slick contrast across
+            // 200-2200 m aerial altitudes so open ocean and bay straits never flatten into uniform matte.
+            let far_k = wg_smooth(900.0, 5500.0, view_dist);
+            det.y = mix(det.y, 0.5, 0.42 * far_k);
+            det.x = mix(det.x, 1.0, 0.35 * far_k);
+        } else {
+            let far_k = wg_smooth(250.0, 2500.0, view_dist);
+            det.y = mix(det.y, 0.5, 0.75 * far_k);
+            det.x = mix(det.x, 1.0, 0.6 * far_k);
+        }
+        let far_sl = wg_smooth(250.0, 2500.0, view_dist);
         let ax = vec2<f32>(-0.966, 0.259);
         let d0 = p - vec2<f32>(-6478.0, -5791.0);
         let al = dot(d0, ax);
@@ -2112,7 +2223,31 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         let ac = dot(d0, vec2<f32>(-ax.y, ax.x)) + wob;
         let ln = textureSampleLevel(w_detail, w_repeat, vec2<f32>(al / 2600.0, ac / 28.0) + vec2<f32>(0.37, 0.11), 0.0).z;
         let lines = wg_smooth(0.66, 0.78, ln) * (1.0 - det.y * 0.7) * wg_smooth(9.0, 3.0, wv_u10(p.x));
-        det.z = max(det.z * (1.0 - far_k), lines);
+        det.z = max(det.z * (1.0 - far_sl), lines);
+    }
+    // (`FEAT_AERIAL_OCEAN`) Non-periodic macro wind-squall envelope & octave cross-fade weight
+    // at incommensurate scales (~830 m and rotated 31 deg ~370 m) to shatter FFT tile repetition
+    // and modulate rain/storm roughness contrast across aerial views.
+    var ae_blend = 0.5;
+    var ae_sq = det.y;
+    var ae_cluster = 1.0;
+    let ae_alt = select(0.0, wg_smooth(50.0, 240.0, wu.cam.y - wu.grid.z), wv_feat(16384u));
+    if (wv_feat(16384u)) {
+        let wd_ae = w_sea_wind_dir(p.x);
+        let pae = p - wd_ae * (t * wv_u10(p.x) * 0.55);
+        let rp_ae = vec2<f32>(pae.x * 0.8572 - pae.y * 0.5150, pae.x * 0.5150 + pae.y * 0.8572);
+        let sq_a = textureSampleLevel(w_detail, w_repeat, pae / 830.0 + vec2<f32>(0.19, 0.73), 0.0).x;
+        let sq_b = textureSampleLevel(w_detail, w_repeat, rp_ae / 370.0 + vec2<f32>(0.61, 0.27), 0.0).y;
+        ae_blend = wg_smooth(0.22, 0.78, sq_a);
+        ae_sq = clamp(det.y * 0.58 + (sq_a * 0.45 + sq_b * 0.55) * 0.62 - 0.11, 0.0, 1.0);
+        det.y = mix(det.y, ae_sq, 0.48);
+        // Wind-elongated non-periodic cluster envelope (~240 m x 90 m) so aerial breaking crests
+        // form organic patchy wind squalls rather than isolated repeating lattice ticks.
+        let wa_al = dot(pae, wd_ae);
+        let wa_ac = dot(pae, vec2<f32>(-wd_ae.y, wd_ae.x));
+        let cl_a = textureSampleLevel(w_detail, w_repeat, vec2<f32>(wa_al / 290.0, wa_ac / 105.0) + vec2<f32>(0.33, 0.81), 0.0).z;
+        let cl_b = textureSampleLevel(w_detail, w_repeat, rp_ae / 175.0 + vec2<f32>(0.47, 0.13), 0.0).w;
+        ae_cluster = wg_smooth(0.28, 0.78, cl_a * 0.58 + cl_b * 0.42) * wg_smooth(0.18, 0.76, ae_sq);
     }
     // the sun-keyed westerly, the swell banding and the storm's noise caps are
     // retired: the waves simulation carries the wind, the swell and the whitecaps
@@ -2271,10 +2406,28 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     var lace = 0.0;
     var swash_foam = 0.0;
     var film = 0.0;
+    var lq_w_fs = 0.0;
+    var lq_st = vec4<f32>(0.0);
+    var lq_ph = vec4<f32>(0.0);
+    var lq_near_w = 0.0;
+// sf:LIQUID_PHYSICS_ALL+
+    if (w_lq_active() && signed > -48.0 && signed < 48.0) {
+        lq_w_fs = w_lq_window_w(p);
+        if (lq_w_fs > 0.005) {
+            lq_st = w_lq_state(p);
+            lq_near_w = lq_w_fs * wg_smooth(42.0, 14.0, signed);
+            if (beach > 0.01 && lq_near_w > 0.02) {
+                lq_ph = w_lq_phase(p);
+            }
+        }
+    }
+// sf:end
     if (beach > 0.01) {
         fr = w_shore_frame(base);
         if (signed < 420.0 && signed > -120.0) {
-            lace = w_lace(p, fr.xy, t, footprint);
+            // Advect foam texture slightly along live 2D SWE fluid velocity so bubbles stretch & flow
+            let adv_p = p - lq_st.yz * (0.28 * lq_near_w);
+            lace = w_lace(adv_p, fr.xy, t, footprint);
         }
         if (signed < 40.0 && signed > -120.0) {
             let sw = w_swash(fr.z, t, sf_amp_scale(base.x));
@@ -2288,6 +2441,30 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             let carried = (1.0 - wg_smooth(0.04, 0.45, sw.y)) * 0.5;
             let cover = clamp(front * 0.7 + carried, 0.0, 1.0);
             let near_shore = wg_smooth(30.0, 4.0, signed) * beach;
+// sf:LIQUID_PHYSICS_ALL+
+            if (lq_near_w > 0.05) {
+                // Physically advected SWE foam & receding strandline, eroded through lacy percolation
+                // (eliminates detached floating round foam blobs on calm swash).
+                let lq_f_raw = clamp(lq_ph.b * 1.15 + lq_ph.a * 0.75 + lq_st.w * 0.65, 0.0, 1.0);
+                // Upwelling boil clearings: brief dark-water windows opening inside turbulent surf foam
+                let boil_n = mx_noise(vec3<f32>(p * 0.52 - lq_st.yz * 0.35, t * 0.45));
+                let boil_cut = wg_smooth(0.45, 0.85, boil_n) * 0.32 * lq_st.w;
+                let lq_cov = clamp((lq_f_raw - boil_cut) * wg_smooth(0.002, 0.022, column), 0.0, 1.0);
+                let near_sw = 1.0 - wg_smooth(0.22, 1.4, w_fp_lat);
+                if (wv_feat(8192u)) {
+                    let sw_du = w_foam_dual(lace, w_lace_fm.w, lq_cov, near_sw, 0.075);
+                    swash_foam = sw_du.x * lq_cov * beach * lq_near_w;
+                    if (swash_foam > 0.004) {
+                        let sw_th = sw_du.y * wg_smooth(1.0 - lq_cov + 0.02, 1.0 - lq_cov + 0.35, lace) * (0.42 + 0.58 * w_lace_fm.y) * beach * lq_near_w;
+                        w_fm = vec4<f32>(max(w_fm.x, sw_th), w_lace_fm.y, max(w_fm.z, pow(w_lace_fm.z, 1.35) * lq_cov * 0.52 * beach * lq_near_w), w_lace_fm.w);
+                        w_fm_frame = vec4<f32>(W_FOAM_SURF_AX.x, W_FOAM_SURF_AX.y, 1.12, 16.5);
+                        w_fm_speed = 0.68;
+                    }
+                } else {
+                    swash_foam = wg_smooth(1.0 - lq_cov, 1.14 - lq_cov, lace) * lq_cov * beach * lq_near_w;
+                }
+            } else
+// sf:end
             if (wv_feat(8192u)) {
                 let near_sw = 1.0 - wg_smooth(0.22, 1.4, w_fp_lat);
                 // Taper swash foam cleanly as column -> 0 and landward of the active swash.
@@ -2418,6 +2595,11 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                 let d = textureSampleGrad(w_deriv, w_repeat, uv, c, wdx / wu.sizes[c], wdy / wu.sizes[c]);
 // sf:end
                 var dsl = d.xy;
+                var d2_full = d;
+                var has_d2 = false;
+                var d2_rp = p;
+                var d2_rot = vec2<f32>(1.0, 0.0);
+                var d2_inv_s = 1.0;
                 if (wind_tex && c == 1u) {
                     // (wind texture) a share of the wind sea's cascade re-read turned 24 degrees
                     // off the wind at 0.37 of its scale (a 147 m tile, prime to the 397 m one):
@@ -2429,15 +2611,33 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                     let fr = wg_band(footprint / 0.37).y;
                     if (fr > 0.0) {
 // sf:AAA_BUILDINGS-
-                        let d2 = textureSampleLevel(w_deriv, w_repeat, w_casc_uv(rp, 1u), 1u, 0.0).xy;
+                        let d2v = textureSampleLevel(w_deriv, w_repeat, w_casc_uv(rp, 1u), 1u, 0.0);
 // sf:end
 // sf:AAA_BUILDINGS+
                         let r_dx = vec2<f32>(wdx.x * ca - wdx.y * sa, wdx.x * sa + wdx.y * ca) / (0.37 * wu.sizes.y);
                         let r_dy = vec2<f32>(wdy.x * ca - wdy.y * sa, wdy.x * sa + wdy.y * ca) / (0.37 * wu.sizes.y);
-                        let d2 = textureSampleGrad(w_deriv, w_repeat, w_casc_uv(rp, 1u), 1u, r_dx, r_dy).xy;
+                        let d2v = textureSampleGrad(w_deriv, w_repeat, w_casc_uv(rp, 1u), 1u, r_dx, r_dy);
 // sf:end
+                        let d2 = d2v.xy;
+                        d2_full = d2v;
+                        has_d2 = true;
+                        d2_rp = rp;
+                        d2_rot = vec2<f32>(ca, sa);
+                        d2_inv_s = 1.0 / 0.37;
                         let d2r = vec2<f32>(d2.x * ca + d2.y * sa, -d2.x * sa + d2.y * ca);
                         dsl = d.xy * mix(1.0, 0.75, fr) + d2r * (0.66 * fr);
+                    }
+                    if (wv_feat(16384u) && !has_d2) {
+                        // At high aerial altitudes where 0.37x faded out, take a 0.61x / 37 deg
+                        // incommensurate tap (242 m) so cascade 1 (397 m) never stamps a periodic grid.
+                        let ca_h = 0.7986;
+                        let sa_h = 0.6018;
+                        let rp_h = vec2<f32>(p.x * ca_h - p.y * sa_h, p.x * sa_h + p.y * ca_h) / 0.61 + vec2<f32>(13.7, -23.1);
+                        d2_full = textureSampleLevel(w_deriv, w_repeat, w_casc_uv(rp_h, 1u), 1u, 0.0);
+                        has_d2 = true;
+                        d2_rp = rp_h;
+                        d2_rot = vec2<f32>(ca_h, sa_h);
+                        d2_inv_s = 1.0 / 0.61;
                     }
 // sf:AAA_BUILDINGS+
                 } else if (c == 2u) {
@@ -2451,11 +2651,27 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                     if (fr2 > 0.0) {
                         let r_dx2 = vec2<f32>(wdx.x * ca2 - wdx.y * sa2, wdx.x * sa2 + wdx.y * ca2) / (0.63 * wu.sizes.z);
                         let r_dy2 = vec2<f32>(wdy.x * ca2 - wdy.y * sa2, wdy.x * sa2 + wdy.y * ca2) / (0.63 * wu.sizes.z);
-                        let d2 = textureSampleGrad(w_deriv, w_repeat, w_casc_uv(rp2, 2u), 2u, r_dx2, r_dy2).xy;
+                        let d2v = textureSampleGrad(w_deriv, w_repeat, w_casc_uv(rp2, 2u), 2u, r_dx2, r_dy2);
+                        let d2 = d2v.xy;
+                        d2_full = d2v;
+                        has_d2 = true;
+                        d2_rp = rp2;
+                        d2_rot = vec2<f32>(ca2, sa2);
+                        d2_inv_s = 1.0 / 0.63;
                         let d2r = vec2<f32>(d2.x * ca2 + d2.y * sa2, -d2.x * sa2 + d2.y * ca2);
                         dsl = d.xy * mix(1.0, 0.76, fr2) + d2r * (0.65 * fr2);
                     }
 // sf:end
+                }
+                if (wv_feat(16384u) && c == 2u && !has_d2 && fb[c] * kc > 0.02) {
+                    let ca2 = 0.7986;
+                    let sa2 = 0.6018;
+                    let rp2 = vec2<f32>(p.x * ca2 - p.y * sa2, p.x * sa2 + p.y * ca2) / 0.63 + vec2<f32>(17.3, -29.1);
+                    d2_full = textureSampleLevel(w_deriv, w_repeat, w_casc_uv(rp2, 2u), 2u, 0.0);
+                    has_d2 = true;
+                    d2_rp = rp2;
+                    d2_rot = vec2<f32>(ca2, sa2);
+                    d2_inv_s = 1.0 / 0.63;
                 }
                 if (lean) {
                     // (lean) the slope along the view on that footprint, across it on the narrow one
@@ -2472,7 +2688,22 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                     // (current) crests steepened against the ebb break more (the coverage as the slope variance)
                     dop_foam = mix(1.0, wu.wv_dop.y * wu.wv_dop.y, tide.x);
                 }
-                wv_raw = max(wv_raw, wv_foam(d, p.x, det.y) * fb[c] * kc * dop_foam); // the place's whitecap foam of this cascade
+                if (wv_feat(16384u)) {
+                    // (`FEAT_AERIAL_OCEAN`) Require incommensurate-octave consensus + wind-squall
+                    // cluster gating at aerial altitudes so isolated single-tile 397 m / 61 m FFT
+                    // peaks never stamp diagonal lattices across the Bay or Pacific.
+                    let bay_calm = mix(0.28 + 0.72 * clamp(tide.x * 1.4 + storm * 1.2, 0.0, 1.0), 1.0, wg_ocean(p.x));
+                    let ae_gate = mix(1.0, ae_cluster * bay_calm, ae_alt * 0.92);
+                    let f1 = wv_foam(d, p.x, ae_sq);
+                    var f_comb = f1;
+                    if (has_d2) {
+                        let f2 = wv_foam(d2_full, p.x, ae_sq);
+                        f_comb = mix(f1, f2, ae_blend) * mix(0.68, 0.22, ae_alt) + sqrt(max(f1 * f2, 0.0)) * mix(0.72, 1.22, ae_alt);
+                    }
+                    wv_raw = max(wv_raw, f_comb * ae_gate * fb[c] * kc * dop_foam);
+                } else {
+                    wv_raw = max(wv_raw, wv_foam(d, p.x, det.y) * fb[c] * kc * dop_foam); // the place's whitecap foam of this cascade
+                }
                 if (wg_gg2(32u) && (c == 1u || c == 2u) && fb[c] * kc > 0.02) {
                     // (iteration 2, streak caps: water-10) a whitecap's foam is combed
                     // downwind into a streak four to eight times as long as it is wide
@@ -2480,7 +2711,31 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                     // crest foam read upwind of here over 2 of the cascade's middle
                     // wavelengths in six steps, fading along the trail
                     let wdc = w_sea_wind_dir(p.x);
-                    if (wv_feat(8192u)) {
+                    if (wv_feat(16384u) && wv_feat(8192u)) {
+                        // (`FEAT_AERIAL_OCEAN`) Gate downwind whitecap wakes by the non-periodic
+                        // squall cluster & octave consensus so periodic 397 m dashes vanish on the Bay,
+                        // while genuine ocean wind-squall wakes stretch smoothly downwind.
+                        let bay_calm_s = mix(0.22 + 0.78 * clamp(tide.x * 1.4 + storm * 1.2, 0.0, 1.0), 1.0, wg_ocean(p.x));
+                        let st_gate = mix(1.0, ae_cluster * bay_calm_s, ae_alt * 0.94);
+                        if (st_gate > 0.04) {
+                            let st_step = clamp(max(wu.sizes[c] * 0.0028, w_fp_lat * 1.8), wu.sizes[c] * 0.0028, wu.sizes[c] * 0.026);
+                            let pri_w = mix(1.0, 1.0 - 0.65 * ae_blend, select(0.0, 1.0, has_d2)) * st_gate * mix(1.0, 0.62, ae_alt);
+                            for (var k = 1; k <= 5; k = k + 1) {
+                                let fk = f32(k);
+                                let dk = textureSampleLevel(w_deriv, w_repeat, w_casc_uv(p - wdc * (fk * st_step), c), c, 0.0);
+                                wv_raw = max(wv_raw, wv_foam(dk, p.x, ae_sq) * pri_w * fb[c] * kc * dop_foam * (1.0 - fk * 0.16));
+                            }
+                            if (has_d2 && ae_blend > 0.12) {
+                                let wdc_r = vec2<f32>(wdc.x * d2_rot.x - wdc.y * d2_rot.y, wdc.x * d2_rot.y + wdc.y * d2_rot.x) * d2_inv_s;
+                                let rot_w = 0.85 * ae_blend * st_gate * mix(1.0, 0.62, ae_alt);
+                                for (var k = 1; k <= 3; k = k + 1) {
+                                    let fk = f32(k);
+                                    let dkr = textureSampleLevel(w_deriv, w_repeat, w_casc_uv(d2_rp - wdc_r * (fk * st_step * 1.2), c), c, 0.0);
+                                    wv_raw = max(wv_raw, wv_foam(dkr, p.x, ae_sq) * rot_w * fb[c] * kc * dop_foam * (1.0 - fk * 0.24));
+                                }
+                            }
+                        }
+                    } else if (wv_feat(8192u)) {
                         // (`FEAT_FOAM_LACE`) step at 0.72 texels of the 256^2 cascade (sizes[1]=397 m,
                         // sizes[2]=61 m) so adjacent bilinear taps overlap continuously into an unbroken
                         // wind-combed wake envelope (zero polka-dot / caterpillar ribs); the fluid-advected
@@ -2529,6 +2784,26 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         // the far slope from the vertex where the pixel's own cascades 0-1 have faded
         sx = sx + wv_far_slope.x * (1.0 - fb.x) + wv_far_slope.z * (1.0 - fb.y);
         sz = sz + wv_far_slope.y * (1.0 - fb.x) + wv_far_slope.w * (1.0 - fb.y);
+        if (wv_feat(16384u)) {
+            // (`FEAT_AERIAL_OCEAN`) Band-limited macro WNW Pacific groundswell ridges at aerial
+            // altitudes (200-2200 m; zero at eye level, cleanly faded inside the beach surf zone).
+            let ae_sw_w = wg_ocean(p.x) * (1.0 - beach * (1.0 - wg_smooth(160.0, 420.0, signed))) * ae_alt * (1.0 - wg_smooth(12.0, 45.0, footprint));
+            if (ae_sw_w > 0.005) {
+                let d_sw1 = vec2<f32>(0.961, 0.276);
+                let d_sw2 = vec2<f32>(0.914, 0.407);
+                let p_sw1 = dot(p, d_sw1);
+                let c_sw1 = dot(p, vec2<f32>(-d_sw1.y, d_sw1.x));
+                let p_sw2 = dot(p, d_sw2);
+                let c_sw2 = dot(p, vec2<f32>(-d_sw2.y, d_sw2.x));
+                let ph1 = p_sw1 * (6.2832 / 185.0) - t * 0.58 + 0.75 * sin(c_sw1 * 0.0045 + 0.8);
+                let ph2 = p_sw2 * (6.2832 / 128.0) - t * 0.70 + 0.65 * sin(c_sw2 * 0.0062 + 2.3);
+                let sl1 = cos(ph1) * 0.068;
+                let sl2 = cos(ph2) * 0.044;
+                let sw_env = 0.68 + 0.55 * ae_sq;
+                sx = sx + (d_sw1.x * sl1 + d_sw2.x * sl2) * ae_sw_w * sw_env;
+                sz = sz + (d_sw1.y * sl1 + d_sw2.y * sl2) * ae_sw_w * sw_env;
+            }
+        }
         // the whitecap: a fresh core, lace as it ages, the mean cover far off
         var wv_farness = wg_smooth(2.0, 3.5, wv_lod(footprint, 1u)); // (r2b: as cascade 1 fades with the footprint)
         if (foam_mean) {
@@ -2571,6 +2846,27 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             }
         }
     }
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Langmuir wind-circulation convergence foam rows (`det.w`) +
+        // Golden Gate tidal-shear lines, giving open water and rainy/storm bays organic wind scale.
+        let u_loc = wv_u10(p.x) * (1.0 + 0.45 * storm + 0.45 * rain);
+        let lang_wind = wg_smooth(4.8, 10.5, u_loc) * (1.0 - wo_cove(p)) * wg_smooth(15.0, 95.0, signed);
+        let tide_rip = tide.y * wg_smooth(0.15, 0.65, ae_sq) * 0.55;
+        let lang_raw = ((det.w / 0.3) * (0.45 + 0.75 * ae_sq) + tide_rip) * lang_wind * (0.55 + 0.65 * wg_ocean(p.x) + 0.70 * tide.x + 0.45 * rain);
+        if (lang_raw > 0.03) {
+            let fm_lg = w_foam_atlas_eval(p, W_FOAM_WIND_AX, 3.4, 0.24, t, 28.0);
+            let lg_cov = clamp(lang_raw * (0.14 + 0.22 * storm + 0.16 * rain) * wg_smooth(0.26, 0.80, fm_lg.x), 0.0, 0.40);
+            whitecap = max(whitecap, lg_cov);
+            if (wv_feat(8192u)) {
+                w_fm.x = max(w_fm.x, lg_cov * 0.50);
+                w_fm.z = max(w_fm.z, clamp(lang_raw * 0.32 * fm_lg.z, 0.0, 0.38));
+                if (w_fm_frame.w <= 0.0) {
+                    w_fm_frame = vec4<f32>(W_FOAM_WIND_AX.x, W_FOAM_WIND_AX.y, 3.4, 28.0);
+                    w_fm_speed = 0.24;
+                }
+            }
+        }
+    }
     let chop = w_chop(p, t, footprint, fine_fade, rough);
     sx += chop.x;
     sz += chop.y;
@@ -2587,7 +2883,13 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         let s0 = w_surf(t, signed, fr.z, beach, sa);
         w_dbg_surf = vec3<f32>(s0.whitewater, s0.bored, sa);
         let s1 = w_surf(t, signed - 0.6, fr.z, beach, sa);
-        let dhds = (s1.height - s0.height) / 0.6;
+        var dhds = (s1.height - s0.height) / 0.6;
+// sf:LIQUID_PHYSICS_ALL+
+        // Prevent steep 1D corduroy troughs from turning dark olive-black; inside the 128 m
+        // SWE window hand slope ownership over to the real 2D SWE surface gradient.
+        let dhds_lim = select(0.38, mix(0.38, 0.16, ae_alt), wv_feat(16384u));
+        dhds = clamp(dhds, -dhds_lim, dhds_lim) * (1.0 - lq_near_w * 0.92);
+// sf:end
         sx = sx + fr.x * dhds;
         sz = sz + fr.y * dhds;
         // fresh whitewater nearly solid; the foam a bore leaves behind
@@ -2696,13 +2998,38 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     // Foam: the collar under the spray and the whitecaps (`foamCoverage`).
     let spray = clamp(drift + whitecap, 0.0, 1.0);
     // + the swash's foam (opaque, as the surf's).
-    let foam = max(clamp(collar + spray * (1.0 - collar), 0.0, 1.0), swash_foam);
+    var foam = max(clamp(collar + spray * (1.0 - collar), 0.0, 1.0), swash_foam);
     surf_cov = max(surf_cov, swash_foam);
     // a thin sheet over sand is nearly flat (its ripples are millimetres).
+// sf:LIQUID_PHYSICS_ALL-
     // (0.35, not 0.75: the glassy sheet mirrored the bright sky as a column the eye read as a phantom glint)
     let calm = 1.0 - 0.35 * film;
     sx = sx * calm;
     sz = sz * calm;
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+    // Shallow-water normal calm damping (meniscusCalm * shallowCalm * Marangoni surfactantCalm)
+    // removes noisy olive chop/capillary static in thin beach swash, then adds the real 2D SWE
+    // free-surface gradient & interactive shoe/boat/rock wake slopes.
+    let shallow_calm = mix(1.0, wg_smooth(0.03, 0.58, column), beach);
+    let foam_calm = 1.0 - 0.62 * clamp(foam, 0.0, 1.0);
+    let calm = (1.0 - 0.45 * film) * mix(0.22, 1.0, shallow_calm) * foam_calm;
+    sx = sx * calm;
+    sz = sz * calm;
+    if (lq_w_fs > 0.005) {
+        let g_eta = w_lq_grad_eta(p);
+        let grad_w = lq_w_fs * mix(0.55, 1.0, wg_smooth(42.0, 12.0, signed));
+        sx = sx + g_eta.x * grad_w;
+        sz = sz + g_eta.y * grad_w;
+        // Interactive splash/wake foam injection anywhere inside the 128 m coastal window
+        if (lq_st.w > 0.08 && beach < 0.25) {
+            let wk_cov = clamp(lq_st.w * 0.75 * lq_w_fs, 0.0, 0.85) * wg_smooth(0.25, 0.78, lace + 0.35);
+            swash_foam = max(swash_foam, wk_cov);
+            foam = max(foam, wk_cov);
+            surf_cov = max(surf_cov, wk_cov);
+        }
+    }
+// sf:end
     var n_foam = vec3<f32>(0.0, 1.0, 0.0);
     if (wv_feat(8192u)) {
         if (foam > 0.005) {
@@ -2765,12 +3092,21 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     }
     // the groundswell's slope (it tilts whole patches of the wind sea)
     let n = normalize(vec3<f32>(-sx, 1.0, -sz));
+    var ndf_aa = 0.0;
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Projected-space Tokuyoshi-Kaplanyan NDF specular anti-aliasing
+        // folds sub-pixel wave normal curvature variance directly into m2/alpha2.
+        let dndx = dpdx(n);
+        let dndy = dpdy(n);
+        ndf_aa = min(0.5 * (dot(dndx, dndx) + dot(dndy, dndy)), 0.14);
+    }
 
     // --- the sun lobe's roughness (Cox-Munk unresolved slope variance).
     let kpx = WG_PI / max(footprint, 1e-4);
     let unresolved = clamp(log2(110.0 / kpx) / 9.0, 0.0, 1.0);
     // (+ rain's splashes freckle the surface matte)
-    var alpha2 = WO_ROUGHNESS * WO_ROUGHNESS + unresolved * rough * rough * WS_MSS * 2.0 + foam * 0.2 + rain * 0.08 + storm * 0.03; // (rain and storm matte) // (rain's splashes make the far water matte)
+    let rain_m2 = select(rain * 0.08, rain * mix(0.028, 0.082, ae_sq) * (1.0 - 0.38 * det.z), wv_feat(16384u));
+    var alpha2 = WO_ROUGHNESS * WO_ROUGHNESS + unresolved * rough * rough * WS_MSS * 2.0 + foam * 0.2 + rain_m2 + storm * 0.03 + ndf_aa; // (rain and storm matte) // (rain's splashes make the far water matte)
     var sigma_unres = sqrt(unresolved * rough * rough * WS_MSS);
     // (brdf) the slope variance the pixel does not resolve, from the sea
     // itself (Bruneton et al. 2010's split of one slope distribution between
@@ -2794,7 +3130,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         let near_taps = wg_smooth(0.04, 0.01, footprint) * rough; // (the capillary taps resolve a share of it near the eye)
         let sub = max(cm - wv_var_all, 0.25 * cm) * (1.0 - 0.5 * near_taps);
         let unres = sub + max(wv_var_all - wv_var_res, 0.0);
-        m2 = max(unres + foam * 0.2 + rain * 0.08 + storm * 0.03, 4e-4);
+        m2 = max(unres + foam * 0.2 + rain_m2 + storm * 0.03 + ndf_aa, 4e-4);
         sigma_unres = sqrt(unres);
         alpha2 = m2; // (the probe's blur follows it too)
     }
@@ -2898,12 +3234,15 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         // to frame for the temporal resolve to average)
         let ppr_blur = with_copy && wv_feat(256u) && wg_gg2(8u) && sf_inj.rough < 0.5;
         var t0 = -1.0;
+        var acc_ppr_w = 0.0;
         if (ppr_blur) {
             let s0 = w_ppr_src3(vec2<i32>(frag.xy));
             if (s0.x >= 0) {
                 t0 = length(w_px_world(s0) - world);
             }
+// sf:LIQUID_PHYSICS_ALL-
             ppr_in = 1.0;
+// sf:end
         }
         let crs = vec2<f32>(-vh.y, vh.x);
         // the unresolved spread across the view: half the isotropic part (under the spectrum's cut, foam, rain) and the cascades' own
@@ -2920,13 +3259,15 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             let rk = reflect(-v, nk);
             let dk = normalize(vec3<f32>(rk.x, max(rk.y, 0.004), rk.z));
             var lk = w_atmo_dome(dk) * carry * mix(0.35, 1.0, wg_smooth(-0.12, 0.08, rk.y));
-            if (ppr_blur && rk.y > -0.02) {
+            let ppr_rk_min = select(-0.02, -0.06, SF_LIQUID_PHYSICS);
+            if (ppr_blur && t0 > 0.0 && rk.y > ppr_rk_min) {
                 // (ppr blur) the sideways turn: + and - the spread across the view on alternate tilts
                 let jl = select(-sig_l, sig_l, (k & 1) == 0);
                 let nj = normalize(vec3<f32>(nk.x + crs.x * jl * nk.y, nk.y, nk.z + crs.y * jl * nk.y));
                 let tap = w_ppr_tap(world, reflect(-v, nj), t0);
                 if (tap.w > 0.0) {
                     lk = mix(lk, min(tap.rgb, max(lk * WS_SCENE_CEIL, vec3<f32>(WS_SCENE_CEIL_FLOOR))), tap.w);
+                    acc_ppr_w = acc_ppr_w + tap.w * wk * fk;
                 }
                 w_dbg_ppr = w_dbg_ppr + vec2<f32>(tap.w * wk * fk, select(0.0, 1.0, t0 > 0.0));
             }
@@ -2938,6 +3279,11 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             sky0 = acc / acc_f;
             fres = acc_f / acc_w;
             w_dbg_ppr.x = w_dbg_ppr.x / acc_f;
+// sf:LIQUID_PHYSICS_ALL+
+            if (ppr_blur && ((t0 > 0.0 && acc_ppr_w > 0.04 * acc_f) || (t0 <= 0.0 && r.y > 0.36))) {
+                ppr_in = 1.0;
+            }
+// sf:end
         }
     }
     // a wind-roughened surface mixes each pixel's mirror with the paler
@@ -3086,7 +3432,16 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             let ch2 = ch * ch;
             let d_b = exp(-(1.0 - ch2) / (ch2 * mg)) / (WG_PI * mg * ch2 * ch2);
             let dens = WS_GLINT_FACETS * d_b * ch * WO_SUN_SR / (4.0 * max(vdh, 0.05));
-            spec = min(spec, WO_SPEC_CEILING) * w_glints(world.xz, w_fp_lat, w_fp_along, dens, t);
+            var g_mul = w_glints(world.xz, w_fp_lat, w_fp_along, dens, t);
+            if (wv_feat(16384u)) {
+                // (`FEAT_AERIAL_OCEAN`) Converge stochastic Poisson draws smoothly to their
+                // analytical Cox-Munk mean (1.0) at aerial pixel footprints and steep downward
+                // angles so high-altitude water never speckles with isolated white confetti dots.
+                let ae_glint_s = wg_smooth(0.10, 0.45, w_fp_lat) * (0.68 + 0.32 * wg_smooth(0.22, 0.62, v.y));
+                let g_cap = mix(14.0, 2.2, ae_glint_s);
+                g_mul = mix(min(g_mul, g_cap), 1.0, ae_glint_s);
+            }
+            spec = min(spec, WO_SPEC_CEILING) * g_mul;
         } else if (W_OPTICS) {
             // (water optics) resolved crests move the highlight. The GGX lobe already
             // integrates unresolved facets over the pixel footprint.
@@ -3169,7 +3524,14 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     }
 
     // --- the water column: refracted view ray, path to the bottom in the frame.
-    let ocean = wg_ocean(world.x);
+    var ocean = wg_ocean(world.x);
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Organic Golden Gate tidal-exchange plume: warp the Pacific-blue vs.
+        // turbid-Bay-jade mixing front with large-scale ebb eddies along the strait axis (~360 m).
+        let gg_eddy = (textureSampleLevel(w_detail, w_repeat, world.xz / 920.0 + vec2<f32>(0.41, 0.17), 0.0).x - 0.5) * 720.0
+            + (textureSampleLevel(w_detail, w_repeat, world.xz / 340.0 + vec2<f32>(0.13, 0.67), 0.0).y - 0.5) * 280.0;
+        ocean = wg_ocean(world.x + gg_eddy * (0.45 + 0.55 * tide.x));
+    }
     let cove = wo_cove(world.xz);
     var sig_a = mix(mix(WO_BAY_A, WO_COAST_A, ocean), WO_COVE_A, cove);
     var sig_s = mix(mix(WO_BAY_S, WO_COAST_S, ocean), WO_COVE_S, cove);
@@ -3181,7 +3543,18 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     // a beach's surf zone carries churned sand: opaque grey-green to
     // tan, never clear blue (strongest inside the break, gone past 450 m).
     // (sea r3: not in a wave's rising face, which is clearer green-grey water drawn up from outside the break)
-    let silt = beach * wg_smooth(450.0, 120.0, signed) * (1.0 - 0.75 * surf_face) * surf_silt(base.x, column); // x surf_silt (water_surf.wgsl)
+    var silt = beach * wg_smooth(450.0, 120.0, signed) * (1.0 - 0.75 * surf_face) * surf_silt(base.x, column); // x surf_silt (water_surf.wgsl)
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Confine surf-zone sediment to the active breaking zone (~0..260 m)
+        // with organic rip-current plume fingers rather than a broad 450 m uniform olive smear,
+        // and soften outer-face silt cutout so shoaling shoulders blend smoothly.
+        let sp1 = textureSampleLevel(w_detail, w_repeat, p / 210.0 + vec2<f32>(0.23, 0.61), 0.0).x;
+        let sp2 = textureSampleLevel(w_detail, w_repeat, p / 82.0 + vec2<f32>(0.71, 0.19), 0.0).y;
+        let plume_edge = mix(175.0, 310.0, clamp(sp1 * 0.65 + sp2 * 0.35, 0.0, 1.0));
+        let active_silt = 0.48 + 0.52 * clamp(surf_bored + surf_cov * 1.15, 0.0, 1.0);
+        let face_cut = 1.0 - mix(0.75, 0.32, ae_alt) * surf_face;
+        silt = beach * wg_smooth(plume_edge, 48.0, signed) * face_cut * surf_silt(base.x, column) * active_silt;
+    }
     sig_a = mix(sig_a, vec3<f32>(0.42, 0.34, 0.55), silt);
     sig_s = mix(sig_s, vec3<f32>(1.5, 1.5, 1.5), silt);
     bb = mix(bb, 0.03, silt);
@@ -3237,7 +3610,14 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     // under an overcast the light the body sends up is a dull grey
     // (the weather's overcast weight desaturates it and takes a third off).
     let ovc = clamp(look.wx.x, 0.0, 1.0);
-    vol.inscatter = mix(vol.inscatter, vec3<f32>(lk_luma(vol.inscatter)), 0.6 * ovc) * (1.0 - 0.35 * ovc);
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Preserve cold slate-teal stormy depth and wind-squall value separation
+        // under rain/overcast instead of flattening the Bay to uniform grey.
+        vol.inscatter = mix(vol.inscatter, vec3<f32>(lk_luma(vol.inscatter)) * vec3<f32>(0.88, 0.98, 1.06), 0.46 * ovc)
+            * (1.0 - 0.30 * ovc) * (1.0 - 0.22 * rain * ae_sq);
+    } else {
+        vol.inscatter = mix(vol.inscatter, vec3<f32>(lk_luma(vol.inscatter)), 0.6 * ovc) * (1.0 - 0.35 * ovc);
+    }
     // a low sun puts little light into the water (it glances off and
     // crosses the turbid bay on a long slant): the body dims toward a third by
     // 3 degrees (the aerial bay read as bronze mud at golden hour)
@@ -3262,7 +3642,8 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             // (turbid) the bay with its sediment and the coast, over the whole
             // spectrum; the fill rate the diffuse attenuation (eo-water optics.rs
             // `deep_rrs_spectral`, `fill_rate_spectral`)
-            rrs = mix(mix(WO_BAY2_RRS, WO_COAST2_RRS, ocean), WO_SILT2_RRS, silt);
+            let silt_rrs = select(WO_SILT2_RRS, WO_SILT2_RRS * vec3<f32>(0.76, 1.04, 1.18), wv_feat(16384u));
+            rrs = mix(mix(WO_BAY2_RRS, WO_COAST2_RRS, ocean), silt_rrs, silt);
             fill_k = mix(mix(WO_BAY2_FILL, WO_COAST2_FILL, ocean), WO_SILT2_FILL, silt);
         }
         let t_in = (1.0 - wo_fresnel(max(l.y, 0.0), WO_IOR)) / (1.0 - WO_F0);
@@ -3308,7 +3689,15 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             // about a metre (`WB_NEAR_KD`)
             let bk = wg_smooth(0.35, 0.6, beach);
             deep = mix(deep, column, bk);
+// sf:LIQUID_PHYSICS_ALL-
             fill_k = fill_k + vec3<f32>(WB_NEAR_KD * bk);
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+            // Crystal-clear Beer-Lambert thin swash: keep < 40 cm water translucent over warm wet sand
+            // so shoreline sheets read as clean sea water rather than muddy olive silt.
+            let clear_shallow = wg_smooth(0.08, 0.55, column);
+            fill_k = fill_k * mix(0.38, 1.0, clear_shallow) + vec3<f32>(WB_NEAR_KD * bk * clear_shallow * 0.65);
+// sf:end
         }
         let fill = vec3<f32>(1.0) - exp(-2.0 * fill_k * deep);
         vol.inscatter = rrs * e_d * fill / (1.0 - WO_F0);
@@ -3377,6 +3766,20 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                 vec3<f32>(lk_luma(look.horizon.xyz) * 0.9)
             );
             let e_sun = sun_col * sun_fac * shadow * (1.0 - 0.85 * clamp(look.wx.x, 0.0, 1.0));
+// sf:LIQUID_PHYSICS_ALL+
+            // 1-tap directional sun foam pillow self-shadowing (gives thick swash & surf foam 3D relief)
+            var pillow_sh = 1.0;
+            if (lq_near_w > 0.05 && w_fm.x > 0.08) {
+                let l_horiz = normalize(l.xz + vec2<f32>(1e-4, 0.0));
+                let f_sun = w_lq_phase(p + l_horiz * 0.45).b;
+                let slope_sh = clamp((f_sun - lq_ph.b) * 1.65, -0.18, 0.42);
+                pillow_sh = clamp(1.0 - slope_sh * lq_near_w, 0.62, 1.12);
+            }
+            let e_sun_lit = e_sun * pillow_sh;
+// sf:end
+// sf:LIQUID_PHYSICS_ALL-
+            let e_sun_lit = e_sun;
+// sf:end
             let sky_fill = look.hemi_sky.xyz * (0.60 + 0.40 * clamp(nf.y, 0.0, 1.0)) + look.ambient.xyz * 0.82 + w_sh(nf) * look.ambient.w * look.env_class.x * 0.75;
             var sky_cool = mix(vec3<f32>(lk_luma(sky_fill)) * vec3<f32>(0.82, 0.94, 1.10), sky_fill, 0.48);
             sky_cool = mix(sky_cool, vec3<f32>(lk_luma(sky_cool)) * vec3<f32>(0.95, 0.99, 1.04), 0.72 * deck);
@@ -3386,7 +3789,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
                 e_amb = e_amb * mix(vec3<f32>(1.0), vec3<f32>(0.68, 0.75, 0.86), vc_sh);
             }
             let ovc_lift = mix(1.0, 1.38 * (1.0 - 0.16 * storm), deck);
-            var flit = alb_rgb * (e_sun + e_amb * ovc_lift) / WG_PI + fwd_glow;
+            var flit = alb_rgb * (e_sun_lit + e_amb * ovc_lift) / WG_PI + fwd_glow;
             let fl_luma = lk_luma(flit);
             flit = mix(flit, vec3<f32>(fl_luma) * vec3<f32>(1.03, 1.00, 0.94), 0.28 * low_sun * (1.0 - deck));
             foam_rad = flit;
@@ -3577,7 +3980,16 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     }
     // rain-pocked water scatters the grey sky back from every angle: about
     // twice the mirror's share near the eye (the near water read twice too dark in rain)
-    s.refl_k = min(s.refl_k * (1.0 + 0.9 * rain), 0.85);
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) In rainy/stormy aerial views, calm slicks mirror bright silver-grey
+        // overcast sky while wind-whipped squalls drop reflectance to expose dark stormy pewter-teal
+        // troughs, creating natural stormy wave-field contrast instead of uniform flat grey mist.
+        let rain_gust_k = mix(1.42, 0.52, wg_smooth(0.16, 0.84, ae_sq)) * (1.0 + 0.32 * det.z);
+        let rain_boost = mix(1.0 + 0.9 * rain, mix(1.0, rain_gust_k, rain), ae_alt);
+        s.refl_k = min(s.refl_k * rain_boost, 0.85);
+    } else {
+        s.refl_k = min(s.refl_k * (1.0 + 0.9 * rain), 0.85);
+    }
     // the salt haze over the distant sea: the water fades toward the
     // sky at its own horizon over the kilometres (no hard cut at the sea's
     // edge); kept out where the look's own fog already lies.
@@ -3618,6 +4030,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         s.refl_k = s.refl_k * (1.0 - hz);
     }
     if (shore_feat && beach > 0.01) {
+// sf:LIQUID_PHYSICS_ALL-
         // (shore) the waterline on a beach: over the last 25 cm of column the
         // water's own light, its mirror and its veil fade into the sand under
         // it (a soft wet edge, no ink line where the thin sheet's ragged edge is
@@ -3627,6 +4040,22 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         s.own = s.own * e + foam_rad * sw_k;
         s.refl_k = s.refl_k * e;
         s.through = mix(vec3<f32>(1.0), s.through, e) * (1.0 - sw_k);
+// sf:end
+// sf:LIQUID_PHYSICS_ALL+
+        // (`--liquid-physics`) Thin beach swash stays optically translucent over wet sand
+        // while retaining physical dielectric Fresnel reflections all the way down to a
+        // 2-25 mm meniscus so the water mirror hands off seamlessly into glossy wet sand.
+        // Outside the camera-local SWE window (`--aerial-ocean`), feather coarse-grid water edges
+        // gently into the beach DEM over 26 cm so aerial coastlines never show polygonal water rims.
+        let body_span = select(0.085, mix(0.28, 0.085, lq_near_w), wv_feat(16384u));
+        let refl_span = select(0.022, mix(0.14, 0.022, lq_near_w), wv_feat(16384u));
+        let e_body = mix(1.0, wg_smooth(0.002, body_span, column), beach);
+        let e_refl = mix(1.0, wg_smooth(0.002, refl_span, column), beach);
+        let sw_k = swash_foam * (1.0 - e_body) * (1.0 - fog);
+        s.own = s.own * e_body + foam_rad * sw_k;
+        s.refl_k = s.refl_k * e_refl;
+        s.through = mix(vec3<f32>(1.0), s.through, e_body) * (1.0 - sw_k);
+// sf:end
     }
     s.sky = sky;
     s.ppr_in = ppr_in;
@@ -3686,7 +4115,7 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
     let s = w_shade(i.world, i.base, i.clip, true);
     let bottom = textureSampleLevel(w_scene, w_clamp, s.uv, 0.0).rgb;
     var refl = s.sky;
-    if (wv_feat(256u) && s.refl_k > 0.002 && sf_inj.rough < 0.5 && s.ppr_in < 0.5) {
+    if (wv_feat(256u) && s.refl_k > 0.002 && sf_inj.rough < 0.5 && s.ppr_in < 0.5 && (!SF_LIQUID_PHYSICS || s.r.y < 0.38)) {
         // (ppr) the frame's own geometry in the mirror
         let pr = w_ppr_reflect(i.world, s.r, i.clip.xy, s.smear);
         if (W_DEBUG > 10.5) {
@@ -3697,6 +4126,18 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
             let scene = min(max(pr.rgb, vec3<f32>(0.0)), max(s.sky * WS_SCENE_CEIL, vec3<f32>(WS_SCENE_CEIL_FLOOR)));
             refl = mix(s.sky, scene, pr.w);
         }
+// sf:LIQUID_PHYSICS_ALL+
+        // Fallback when PPR misses a slanted distant headland, cliff, or wide-angle horizon:
+        // one lean depth-tested vanishing-point tap against current-frame HDR (`w_scene`).
+        if (pr.w < 0.2 && s.r.y < 0.35 && s.r.y > -0.05) {
+            let far = w_far_tap(i.world, vec3<f32>(s.r.x, max(s.r.y, 0.003), s.r.z));
+            if (far.z > 0.01) {
+                let ftap = textureSampleLevel(w_scene, w_clamp, far.xy, 0.0).rgb;
+                let fscene = min(max(ftap, vec3<f32>(0.0)), max(s.sky * WS_SCENE_CEIL, vec3<f32>(WS_SCENE_CEIL_FLOOR)));
+                refl = mix(refl, fscene, far.z * (1.0 - pr.w));
+            }
+        }
+// sf:end
     }
     if (s.mirror_w > 0.0) {
         // A short vertical smear up the frame (the chop the eye cannot resolve).
@@ -3749,10 +4190,16 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
     // the exposure, weighted by how likely the chop tilts a facet that far
     // (Gaussian, 0.13 rad), on the facets that face the eye.
     if (skyu.night.z > 0.05 && s.dash > 0.0 && skyu.taa.y > 0.5) {
-        let px = i.clip.xy / vec2<f32>(textureDimensions(w_depth));
+        let dims_f = vec2<f32>(textureDimensions(w_depth));
+        let px = i.clip.xy / dims_f;
         let hc = wu.view_proj * vec4<f32>(normalize(vec3<f32>(wu.fwd.x, 0.0, wu.fwd.z) + vec3<f32>(1e-5, 0.0, 0.0)), 0.0);
         let yh = 0.5 - hc.y / max(hc.w, 1e-4) * 0.5;
         let ym = max(2.0 * yh - px.y, 0.0);
+        let v_fs = normalize(wu.cam.xyz - i.world);
+        let ae_night_w = select(0.0, wg_smooth(12.0, 55.0, wu.cam.y - wu.grid.z) * wg_smooth(0.01, 0.04, px.y - yh), wv_feat(16384u));
+        let y_top = select(ym, max(min(ym, yh), px.y - 0.46), ae_night_w > 0.005);
+        let y_bot = mix(yh, max(yh, px.y - 0.010), ae_night_w);
+        let alpha_v = atan2(max(v_fs.y, 0.01), max(length(v_fs.xz), 0.05));
         var col = vec3<f32>(0.0);
         var twr = vec3<f32>(0.0);
         let ex = look.key.w;
@@ -3761,15 +4208,16 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
         let thr = max(0.8, 3.0 * lk_luma(look.horizon.xyz) * ex);
         // (each facet tilted sideways shifts the column across: wavy, not a ruled bar)
 // sf:AAA_BUILDINGS-
-        let xw = px.x + s.side * 0.05;
+        let xw_base = px.x + s.side * 0.05;
 // sf:end
 // sf:AAA_BUILDINGS+
         let side_k = mix(0.042, 0.016, wg_smooth(1.0, 6.0, w_fp_along));
-        let xw = px.x + s.side * side_k;
+        let xw_base = px.x + s.side * mix(side_k, 0.014, ae_night_w);
         // Stratified IGN+frame jitter eliminates 16 discrete vertical dot-comb images of
         // point tower beacons while TAA integrates them into smooth shimmering columns.
         let col_jit = sky_ign(i.clip.xy + vec2<f32>(f32(skyu.flags.y & 63u) * 5.588238, f32(skyu.flags.y & 63u) * 3.171573));
 // sf:end
+        let twr_thr = mix(1.1, 2.35, ae_night_w) * lk_luma(look.horizon.xyz) * ex;
         for (var k = 0; k < 16; k = k + 1) {
 // sf:AAA_BUILDINGS-
             let fk = (f32(k) + 0.5) / 16.0;
@@ -3777,25 +4225,72 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
 // sf:AAA_BUILDINGS+
             let fk = (f32(k) + col_jit) / 16.0;
 // sf:end
-            let yy = mix(ym, yh, fk);
-            let tilt = (yy - ym) * 0.45;
-            let wk = exp(-tilt * tilt / (2.0 * 0.0169));
-            if (wk < 0.02) {
-                continue;
+            // Quadratic spacing when aerial packs dense taps right above the water pixel (capturing
+            // thin Bay Bridge decks & LED light strands cleanly) while tapering upward to tall towers.
+            let fk_u = mix(fk, 1.0 - (1.0 - fk) * (1.0 - fk), ae_night_w);
+            let yy = mix(y_top, y_bot, fk_u);
+            let dy_s = max(px.y - yy, 0.0);
+            let xw = xw_base + select(0.0, s.side * dy_s * 0.075, ae_night_w > 0.005);
+            var wk = 0.0;
+            let uv_tap = clamp(vec2<f32>(xw, yy), vec2<f32>(0.001), vec2<f32>(0.999));
+            var c = vec3<f32>(0.0);
+            var lum = 0.0;
+            if (ae_night_w > 0.005 && yy > yh) {
+                // (`FEAT_AERIAL_OCEAN`) At aerial altitudes bridges, lamps and downtown skylines
+                // project below the geometric horizon `yh`. Sample solid above-water emitters and
+                // blazing cable/deck lights while rejecting water-surface pixels to avoid self-feedback,
+                // weighted by physical 3D facet-tilt Gaussian, smooth distance taper, and tilted Fresnel.
+                let tap_px = vec2<i32>(clamp(uv_tap * dims_f, vec2<f32>(0.0), dims_f - vec2<f32>(1.0)));
+                let d_tap = textureLoad(w_depth, tap_px, 0);
+                let p_tap = w_px_world(tap_px);
+                c = textureSampleLevel(sky_prev, sky_rep, clamp(w_prev_uv(uv_tap), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+                lum = lk_luma(c) * ex;
+                let above_sea = d_tap <= 1e-7 || p_tap.y > wu.grid.z + 0.65;
+                if (!above_sea && lum < thr * 1.15) {
+                    continue;
+                }
+                // Jacobian for quadratic sampling + smooth exponential distance decay (zero hard box cutoff)
+                let jac = 2.0 * max(1.0 - fk, 0.14);
+                let dist_decay = exp(-dy_s * 3.8) * wg_smooth(0.46, 0.24, dy_s);
+                if (d_tap > 1e-7 && p_tap.y > wu.grid.z + 0.65) {
+                    let rel_tap = p_tap - i.world;
+                    if (dot(rel_tap.xz, -v_fs.xz) < -25.0) {
+                        continue;
+                    }
+                    let dh_tap = max(length(rel_tap.xz), 5.0);
+                    let beta_t = atan2(max(rel_tap.y, 0.0), dh_tap);
+                    let half_tilt = 0.5 * (alpha_v - beta_t);
+                    let f_tilt = wo_fresnel(max(sin(0.5 * (alpha_v + beta_t)), 0.06), WO_IOR);
+                    let f_boost = clamp(f_tilt / max(s.refl_k, 0.04), 1.0, 6.2);
+                    wk = exp(-half_tilt * half_tilt / (2.0 * 0.036)) * mix(1.0, f_boost, ae_night_w) * jac * dist_decay * 2.25;
+                } else {
+                    // Blazing post-water point lamps / Bay Lights LED strands standing above dark water
+                    let tilt_s = abs(dy_s - 0.12) * 0.65;
+                    wk = exp(-tilt_s * tilt_s / (2.0 * 0.042)) * mix(1.0, 5.8, ae_night_w) * jac * exp(-dy_s * 3.2) * 2.6;
+                }
+                if (wk < 0.015) {
+                    continue;
+                }
+            } else {
+                let tilt = (yy - ym) * 0.45;
+                wk = exp(-tilt * tilt / (2.0 * 0.0169));
+                if (wk < 0.02) {
+                    continue;
+                }
+                c = textureSampleLevel(sky_prev, sky_rep, clamp(w_prev_uv(uv_tap), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+                lum = lk_luma(c) * ex;
             }
-            let c = textureSampleLevel(sky_prev, sky_rep, clamp(w_prev_uv(vec2<f32>(xw, yy)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
-            let lum = lk_luma(c) * ex;
 // sf:AAA_BUILDINGS-
             col = col + c * (max(lum - thr, 0.0) / max(lum, 1e-4)) * wk;
 // sf:end
 // sf:AAA_BUILDINGS+
             var c_col = c * (max(lum - thr, 0.0) / max(lum, 1e-4));
-            let tap_cap = 2.2 / max(ex, 0.15);
+            let tap_cap = mix(2.2, 4.2, ae_night_w) / max(ex, 0.15);
             c_col = c_col * min(1.0, tap_cap / max(lk_luma(c_col), 1e-5));
             col = col + c_col * wk;
 // sf:end
             // (lit windows too, dimmer: towers stand in the bay as faint broken columns)
-            twr = twr + c * (max(lum - 1.1 * lk_luma(look.horizon.xyz) * ex, 0.0) / max(lum, 1e-4)) * wk;
+            twr = twr + c * (max(lum - twr_thr, 0.0) / max(lum, 1e-4)) * wk;
         }
 // sf:AAA_BUILDINGS-
         // (broken across the column by the chop: a slow along-view wobble)
@@ -3823,9 +4318,26 @@ fn fs_copy(i: VsOut) -> @location(0) vec4<f32> {
         let n1 = w_rip2(vec2<f32>(dot(pw, e1) * 0.22 + wu.cam.w * 0.32, dot(pw, vec2<f32>(-e1.y, e1.x)) * 0.072));
         let n2 = w_rip2(vec2<f32>(dot(pw, e2) * 0.64 - wu.cam.w * 0.52, dot(pw, vec2<f32>(-e2.y, e2.x)) * 0.20 + 7.3));
         let n4 = w_rip2(vec2<f32>(dot(pw, e3) * 0.37 + wu.cam.w * 0.39, dot(pw, vec2<f32>(-e3.y, e3.x)) * 0.115 + 13.7));
-        let brk = clamp(0.76 + 0.11 * (n3 + 0.7 * n3b) * k3 + 0.14 * n1 * k1 + 0.13 * n2 * k2 + 0.12 * n4 * k3m, 0.32, 1.15);
+        var brk = clamp(0.76 + 0.11 * (n3 + 0.7 * n3b) * k3 + 0.14 * n1 * k1 + 0.13 * n2 * k2 + 0.12 * n4 * k3m, 0.32, 1.15);
+        if (ae_night_w > 0.005) {
+            // (`FEAT_AERIAL_OCEAN`) Break aerial night reflection columns into high-contrast
+            // horizontally striated bay-chop glints (bright eye-facing crests separated by dark
+            // troughs, never solid vertical curtain stripes).
+            let vf_al = normalize(v_fs.xz + vec2<f32>(1e-5, 0.0));
+            let vf_ac = vec2<f32>(-vf_al.y, vf_al.x);
+            let pal = dot(pw, vf_al);
+            let pac = dot(pw, vf_ac);
+            let c_a = w_rip2(vec2<f32>(pal * 0.16 + wu.cam.w * 0.28, pac * 0.032 + 1.9));
+            let c_b = w_rip2(vec2<f32>(pal * 0.34 - wu.cam.w * 0.36, pac * 0.068 + 9.4));
+            let c_c = w_rip2(vec2<f32>(pal * 0.075 + wu.cam.w * 0.14, pac * 0.018 + 5.2));
+            let rib = clamp(0.52 + 0.38 * c_a + 0.26 * c_b * (1.0 - wg_smooth(2.5, 9.0, w_fp_along)) + 0.22 * c_c, 0.0, 1.0);
+            let brk_ae = mix(0.08, 1.85, pow(rib, 1.42)) * mix(0.60, 1.30, wg_smooth(0.18, 0.78, s.dash));
+            brk = mix(brk, brk_ae, ae_night_w);
+        }
 // sf:end
-        refl = refl + (col * 0.4 + twr * 0.6) * (s.dash * skyu.night.z * brk);
+        let col_w = mix(0.4, 0.75, ae_night_w);
+        let twr_w = mix(0.6, 0.30, ae_night_w);
+        refl = refl + (col * col_w + twr * twr_w) * (s.dash * skyu.night.z * brk);
     }
     // EO_WATER_DEBUG=3: the water's own light only; 4: the reflection only; 5: the bottom only; 6 the body's light; 7 the glint;
     // 8 (Fresnel, the reflection's weight before haze, the fog) as colour; 9 the reflected radiance unweighted.

@@ -89,6 +89,7 @@ impl Posture {
                 + progress.clamp(0.0, 1.0) * crate::bicycle_pedaling::MOUNT_STEPS as f32,
         };
         person.speed = 0.0;
+        person.steer = 0.0;
         person.clip = 3;
         person.clip_phase = ((count - FRAMES) as f32 + frame) / count as f32;
         true

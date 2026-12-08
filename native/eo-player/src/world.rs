@@ -211,6 +211,10 @@ pub struct BuildingSet {
     pub ground_lift_m: f64,
     /// landmark access: the walkable decks, their lifts and the prisms they open.
     pub decks: Arc<InstalledDecks>,
+    /// (`--enterable-houses`) each building's prism is its own collider, so one
+    /// can be set aside while it stands open (`CollisionWorld::open_building`).
+    /// Off: a tile's prisms are one collider, as before.
+    pub separate: bool,
 }
 
 /// One landmark deck's collision: walkable floors (STREET layer) and its
@@ -379,7 +383,14 @@ impl BuildingSet {
             let cz = b.ring.iter().map(|p| p[1]).sum::<f64>() / n;
             by_tile.entry(TileKey::of(cx, cz)).or_default().push(i as u32);
         }
-        Self { buildings, by_tile, ground_lift_m, decks: Arc::default() }
+        Self { buildings, by_tile, ground_lift_m, decks: Arc::default(), separate: false }
+    }
+
+    /// (`--enterable-houses`) each building's prism its own collider, so one can be
+    /// set aside while it stands open (off: a tile's prisms are one collider, as before).
+    pub fn with_separate_prisms(mut self, on: bool) -> Self {
+        self.separate = on;
+        self
     }
 
     /// The same buildings with landmark decks (their lifts, the prisms they open).
@@ -419,6 +430,8 @@ impl BuildingSet {
 /// guard reads these, not the collider).
 #[derive(Clone, Debug)]
 pub struct Prism {
+    /// The building's index in the set.
+    pub building: u32,
     pub ring: Vec<[f64; 2]>,
     pub base_y: f64,
     pub top_y: f64,
@@ -478,6 +491,8 @@ impl TileHeights {
 pub struct BuiltTile {
     pub key: TileKey,
     pub colliders: Vec<Collider>,
+    /// (`BuildingSet::separate`) each building's own prism collider: (building, index in `colliders`).
+    pub building_colliders: Vec<(u32, usize)>,
     pub heights: Arc<TileHeights>,
     pub prisms: Arc<Vec<Prism>>,
     pub cook_ms: f64,
@@ -728,6 +743,7 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
 
     // Building prisms.
     let mut prisms = vec![];
+    let mut building_colliders = vec![];
     let mut verts: Vec<Vector> = vec![];
     let mut tris: Vec<[u32; 3]> = vec![];
     let (cx, cz) = (tx0 + TILE_SIZE_M / 2.0, tz0 + TILE_SIZE_M / 2.0); // the tile, not the lattice
@@ -767,6 +783,8 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
             }
             // landmark access: a deck inside the footprint opens the prism there.
             let spans = if buildings.decks.cuts.is_empty() { vec![(base_y, top_y)] } else { buildings.decks.spans(ax, az, base_y, top_y) };
+            // (`separate`) this building's triangles start here
+            let (v_from, t_from) = (verts.len(), tris.len());
             for (base_y, top_y) in spans {
                 let base = verts.len() as u32;
                 for y in [base_y, top_y] {
@@ -786,7 +804,21 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
                     tris.push([base + a, base + b2, base + nn + b2]);
                     tris.push([base + a, base + nn + b2, base + nn + a]);
                 }
-                prisms.push(Prism { ring: ring.clone(), base_y, top_y, min, max });
+                prisms.push(Prism { building: id, ring: ring.clone(), base_y, top_y, min, max });
+            }
+            if buildings.separate && tris.len() > t_from {
+                let vs: Vec<Vector> = verts.drain(v_from..).collect();
+                let ts: Vec<[u32; 3]> = tris.drain(t_from..).map(|t| t.map(|i| i - v_from as u32)).collect();
+                triangles += ts.len();
+                if let Ok(b) = ColliderBuilder::trimesh(vs, ts) {
+                    building_colliders.push((id, colliders.len()));
+                    colliders.push(
+                        b.translation(Vector::new(cx as f32, 0.0, cz as f32))
+                            .friction(tuning::world::BUILDING_FRICTION)
+                            .collision_groups(InteractionGroups::new(layer::WORLD, Group::ALL, InteractionTestMode::And))
+                            .build(),
+                    );
+                }
             }
         }
     }
@@ -816,7 +848,7 @@ pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &Building
             add_surface_colliders(&mut colliders, list, [cx, cz], group);
         }
     }
-    BuiltTile { key, colliders, heights, prisms: Arc::new(prisms), cook_ms: t.elapsed().as_secs_f64() * 1e3, triangles }
+    BuiltTile { key, colliders, building_colliders, heights, prisms: Arc::new(prisms), cook_ms: t.elapsed().as_secs_f64() * 1e3, triangles }
 }
 
 struct Queue {
@@ -912,6 +944,8 @@ impl Drop for TileCooker {
 
 struct Resident {
     colliders: Vec<ColliderHandle>,
+    /// (`BuildingSet::separate`) each building's prism collider.
+    buildings: Vec<(u32, ColliderHandle)>,
     heights: Arc<TileHeights>,
     prisms: Arc<Vec<Prism>>,
 }
@@ -952,6 +986,7 @@ pub trait TileFeed: Send + Sync {
 /// The Rapier world plus the tile stream.
 pub struct CollisionWorld {
     pub walking_bodies: crate::people_contact::WalkingBodies,
+    pub dog_bodies: crate::dog_contact::DogBodies,
     pub contact_traffic: crate::traffic_contact::ContactTraffic,
     pub physics: PhysicsWorld,
     pub ground: Arc<dyn GroundProvider>,
@@ -984,6 +1019,11 @@ pub struct CollisionWorld {
     multi_level: bool,
     /// The moored boats this world floats (harbour.rs; None: no boats).
     pub harbour: Option<crate::harbour::Harbour>,
+    /// (`--enterable-houses`) the buildings standing open: their shells' colliders.
+    open: HashMap<u32, Vec<ColliderHandle>>,
+    /// The open buildings' outlines and lowest floors: inside one the building owns the
+    /// ground (its storey below the terrain on a sloping lot; `open_ground_at`).
+    open_ground: Vec<(u32, Vec<[f64; 2]>, f64)>,
 }
 
 /// A freestanding box whose pose can change without recooking its city tile.
@@ -1012,6 +1052,11 @@ impl MovableBox {
 
     pub fn move_to(&self, world: &mut CollisionWorld, center: DVec3, yaw: f64) {
         world.physics.colliders[self.0].set_position(Self::pose(center, yaw));
+    }
+
+    /// Take the box out of the world.
+    pub fn remove(self, world: &mut CollisionWorld) {
+        world.physics.remove_collider(self.0);
     }
 }
 
@@ -1117,13 +1162,13 @@ impl CollisionWorld {
             })
             .expect("spawn tile graveyard");
         let multi_level = ground.multi_level();
-        Self { walking_bodies: Default::default(), contact_traffic: Default::default(), physics, ground, buildings, cooker: Some(cooker), feed: None, resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: Some(graveyard), multi_level, harbour: None }
+        Self { walking_bodies: Default::default(), dog_bodies: Default::default(), contact_traffic: Default::default(), physics, ground, buildings, cooker: Some(cooker), feed: None, resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: Some(graveyard), multi_level, harbour: None, open: HashMap::new(), open_ground: Vec::new() }
     }
 
     /// a world whose tiles come from a shared feed (no threads of its own).
     pub fn fed(ground: Arc<dyn GroundProvider>, buildings: Arc<BuildingSet>, feed: Arc<dyn TileFeed>) -> Self {
         let multi_level = ground.multi_level();
-        Self { walking_bodies: Default::default(), contact_traffic: Default::default(), physics: new_physics(&buildings.decks), ground, buildings, cooker: None, feed: Some(feed), resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: None, multi_level, harbour: None }
+        Self { walking_bodies: Default::default(), dog_bodies: Default::default(), contact_traffic: Default::default(), physics: new_physics(&buildings.decks), ground, buildings, cooker: None, feed: Some(feed), resident: HashMap::new(), requested: HashSet::new(), pending: vec![], stats: StreamStats::default(), insert_per_pump: 1, lockstep: false, step_wait_ms_max: 0.0, step_waits: 0, graveyard: None, multi_level, harbour: None, open: HashMap::new(), open_ground: Vec::new() }
     }
 
     /// (x, z, y) is where a deck runs under the ground (a subway station: `Decks::underground`).
@@ -1145,6 +1190,11 @@ impl CollisionWorld {
             let mut walkers = std::mem::take(&mut self.walking_bodies);
             walkers.step(self);
             self.walking_bodies = walkers;
+        }
+        if !self.dog_bodies.is_empty() {
+            let mut dogs = std::mem::take(&mut self.dog_bodies);
+            dogs.step(self);
+            self.dog_bodies = dogs;
         }
         if !self.contact_traffic.is_empty() {
             let mut traffic = std::mem::take(&mut self.contact_traffic);
@@ -1482,11 +1532,18 @@ impl CollisionWorld {
         for c in b.colliders {
             handles.push(self.physics.insert_collider(c, None));
         }
+        // (`--enterable-houses`) a building standing open keeps its prism set aside
+        let buildings: Vec<(u32, ColliderHandle)> = b.building_colliders.iter().map(|&(id, k)| (id, handles[k])).collect();
+        for (id, h) in &buildings {
+            if self.open.contains_key(id) {
+                self.physics.colliders[*h].set_enabled(false);
+            }
+        }
         self.stats.tiles_inserted += 1;
         self.stats.triangles_resident += b.triangles;
         self.stats.cook_ms_total += b.cook_ms;
         self.stats.cook_ms_max = self.stats.cook_ms_max.max(b.cook_ms);
-        self.resident.insert(b.key, Resident { colliders: handles, heights: b.heights, prisms: b.prisms });
+        self.resident.insert(b.key, Resident { colliders: handles, buildings, heights: b.heights, prisms: b.prisms });
         self.stats.insert_ms_max = self.stats.insert_ms_max.max(t.elapsed().as_secs_f64() * 1e3);
     }
 
@@ -1642,12 +1699,18 @@ impl CollisionWorld {
     /// The floor under (x, z): the resident heightfield's own triangle, or the
     /// provider's ground where the tile is not resident yet.
     pub fn floor_y(&self, x: f64, z: f64) -> f64 {
-        if let Some(r) = self.resident.get(&TileKey::of(x, z)) {
-            if let Some(y) = r.heights.height_at(x, z) {
-                return y;
+        let terrain = 'terrain: {
+            if let Some(r) = self.resident.get(&TileKey::of(x, z)) {
+                if let Some(y) = r.heights.height_at(x, z) {
+                    break 'terrain y;
+                }
             }
+            self.ground.ground_y(x, z)
+        };
+        match self.open_ground_at(x, z) {
+            Some(floor) => terrain.min(floor),
+            None => terrain,
         }
-        self.ground.ground_y(x, z)
     }
 
     /// The top walkable surface at (x, z) within 3 m over the floor: a street
@@ -1808,12 +1871,92 @@ impl CollisionWorld {
         out
     }
 
+    /// (`--enterable-houses`) Building `b` stands open: its prism is set aside
+    /// (now and whenever its tile is inserted again) and the shell stands for it
+    /// (`ring` its outline, inside which it owns the ground: `open_ground_at`):
+    /// `walk` its floors and step tops (WORLD and STREET, as a building's floor
+    /// deck), `barrier` its walls, doorway jambs and step faces (WORLD). The
+    /// analytic building guard passes it by (`is_open`). Opening it again
+    /// replaces the shell. Needs `BuildingSet::separate`.
+    pub fn open_building(&mut self, b: u32, ring: &[[f64; 2]], walk: &[[[f64; 3]; 3]], barrier: &[[[f64; 3]; 3]]) {
+        self.close_building(b);
+        let mut colliders = vec![];
+        for (list, group) in [(walk, layer::WORLD | layer::STREET), (barrier, layer::WORLD)] {
+            if list.is_empty() {
+                continue;
+            }
+            let n = (list.len() * 3) as f64;
+            let cx = list.iter().flatten().map(|p| p[0]).sum::<f64>() / n;
+            let cz = list.iter().flatten().map(|p| p[2]).sum::<f64>() / n;
+            add_surface_colliders(&mut colliders, list, [cx, cz], group);
+        }
+        let handles: Vec<ColliderHandle> = colliders.into_iter().map(|c| self.physics.insert_collider(c, None)).collect();
+        self.set_prism_enabled(b, false);
+        self.open.insert(b, handles);
+        let lowest = walk.iter().flatten().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        if ring.len() >= 3 && lowest.is_finite() {
+            self.open_ground.push((b, ring.to_vec(), lowest));
+        }
+    }
+
+    /// (`--enterable-houses`) Inside an open building's outline: its lowest floor. There the
+    /// building owns the ground: the floor query goes no higher than it, and the body passes
+    /// the terrain's heightfield by (a sloping lot's terrain stands over the back of a storey
+    /// dug into it; the building's own floors carry the body).
+    pub fn open_ground_at(&self, x: f64, z: f64) -> Option<f64> {
+        self.open_at(x, z).map(|e| e.1)
+    }
+
+    /// The open building whose outline holds (x, z), and its lowest floor.
+    pub fn open_at(&self, x: f64, z: f64) -> Option<(u32, f64)> {
+        self.open_ground.iter().find(|(_, ring, _)| point_in_ring(x, z, ring)).map(|e| (e.0, e.2))
+    }
+
+    /// Whether a body inside open building `b` meets collider `h`: its shell, or anything that
+    /// moves (its door leaf, people, cars); not the fixed world under and round it (the terrain,
+    /// a yard's paving and its edge faces run on into the outline): the house owns its inside.
+    pub fn meets_inside(&self, b: u32, h: ColliderHandle, c: &Collider) -> bool {
+        c.parent().is_some() || self.open.get(&b).is_some_and(|shell| shell.contains(&h))
+    }
+
+    /// Building `b` closed again: its shell removed and its prism back.
+    pub fn close_building(&mut self, b: u32) {
+        if let Some(handles) = self.open.remove(&b) {
+            for h in handles {
+                self.physics.remove_collider(h);
+            }
+            self.set_prism_enabled(b, true);
+        }
+        self.open_ground.retain(|e| e.0 != b);
+    }
+
+    /// Whether building `b` stands open (`open_building`).
+    pub fn is_open(&self, b: u32) -> bool {
+        self.open.contains_key(&b)
+    }
+
+    fn set_prism_enabled(&mut self, b: u32, on: bool) {
+        for r in self.resident.values() {
+            for (id, h) in &r.buildings {
+                if *id == b {
+                    self.physics.colliders[*h].set_enabled(on);
+                }
+            }
+        }
+    }
+
     /// A ray against the given layers. `exclude` skips a body (the driven car).
     pub fn raycast(&self, origin: DVec3, dir: DVec3, max: f64, filter: Group, exclude: Option<RigidBodyHandle>) -> Option<RayHit> {
         let ray = Ray::new(Vector::new(origin.x as f32, origin.y as f32, origin.z as f32), Vector::new(dir.x as f32, dir.y as f32, dir.z as f32));
         let mut f = QueryFilter::default().groups(InteractionGroups::new(Group::ALL, filter, InteractionTestMode::And));
         if let Some(b) = exclude {
             f = f.exclude_rigid_body(b);
+        }
+        // in an open building its own shell is all the fixed world there is (`meets_inside`)
+        let inside = self.open_at(origin.x, origin.z).map(|e| e.0);
+        let own = |h: ColliderHandle, c: &Collider| inside.is_none_or(|b| self.meets_inside(b, h, c));
+        if inside.is_some() {
+            f = f.predicate(&own);
         }
         let (h, hit) = if dir == DVec3::NEG_Y && filter.intersects(layer::WORLD | layer::STREET) {
             // Rounding a city coordinate to f32 before subtracting the tile

@@ -1768,7 +1768,11 @@ fn cc0_beach(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
         damp_band = gg2_damp(gg2_damp_h(world, shore)) / 0.8; // keyed to the foreshore's height over the sea (shore_surface.wgsl)
         steep = 2.0;
     }
-    let damp = max(damp_band, smoothstep(LM_SEA_LEVEL_Y + 0.35, LM_SEA_LEVEL_Y + 0.02, world.y));
+    var damp_y = world.y;
+    if (SF_AERIAL_OCEAN) {
+        damp_y = LM_SEA_LEVEL_Y + max(gg2_foreshore_h(world, shore), max(world.y - LM_SEA_LEVEL_Y - 0.65, 0.0));
+    }
+    let damp = max(damp_band, smoothstep(LM_SEA_LEVEL_Y + 0.35, LM_SEA_LEVEL_Y + 0.02, damp_y));
     // Dry sand (two phases) above the swash, damp sand (one) in it; each read
     // only where the height blend can reach it.
     let wd = (damp - 0.5) * steep + 0.5;
@@ -1788,7 +1792,7 @@ fn cc0_beach(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
     }
     let w = clamp(wd + (td.h - tw.h) * 1.0, 0.0, 1.0);
     cc0_ground_apply(s, n, mix(td.alb.rgb, tw.alb.rgb, w), mix(td.rough, tw.rough, w), mix(td.ao, tw.ao, w), mix(td.n, tw.n, w) * near, 0.85 * near);
-    lm_beach_swash_wet(s, world); // the swash's wet band over the scans
+    lm_beach_swash_wet(s, world, shore); // the swash's wet band over the scans
 }
 
 // ---- the street -----------------------------------------------------------------
@@ -1817,7 +1821,7 @@ fn cc0_street_concrete(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy:
         if (warm > 0.5 * (pb.r - pb.b) / max(dot(pb, CC0_LUMA), 1e-3)) {
             la = CC0_L_HERRINGBONE_PAVEMENT;
             plaza = true;
-        } else if (l < 1.25 * dot(ps, CC0_LUMA) && abs(warm) < 0.06) {
+        } else if (l < 1.25 * dot(ps, CC0_LUMA) && warm > -0.08 && warm < 0.05) {
             la = CC0_L_COBBLESTONE_FLOOR_08;
             plaza = true;
         } else if (warm > 0.5 * (pc.r - pc.b) / max(dot(pc, CC0_LUMA), 1e-3)) {

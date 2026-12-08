@@ -38,6 +38,7 @@ pub mod pads;
 pub mod props_v2; // street props v2 (eo-app `--no-street-props-v2`)
 pub mod parking;
 pub mod parking_rules;
+pub mod street_dress; // (`--street-dress`) what keeps off the garage kerb cuts
 pub mod roadway;
 pub mod sign_atlas;
 pub mod shop_lettering; // the shop signs' words from the system's fonts (eo-kit `--facade-clutter`, stage S1)
@@ -48,6 +49,7 @@ pub mod signals;
 pub mod sign_models; // the SFMTA sign plates as Blender models (eo-app `--no-sign-models`)
 pub mod signs;
 pub mod stencil; // (`--garage-bays`) floor words cut as a stencil from the sign art's face
+pub mod switchback_plants; // (`--switchback-streets`) universal trimmed border hedges & flowering terrace bushes
 pub mod tree_survey; // the list trees joined to the current DataSF records (`--tree-sizes`, `--tree-species`)
 pub mod trees;
 pub mod veg_instance; // the vegetation programme's instance words and region-grid record (layouts only)
@@ -662,6 +664,29 @@ impl PropsWorld {
             }
             None => out.props.extend(signs::plan_tile(self, key)),
         }
+        if self.street.o.switchback_streets && self.street.has_switchback_candidate_tile(key) {
+            out.props.retain(|p| {
+                let clear_r = match p.model {
+                    Model::Tree | Model::Palm | Model::TreeBasin => 0.45,
+                    _ => 0.20,
+                };
+                !self.street.streetscape_in_switchback_roadway_at(p.pos[0], p.pos[2], clear_r)
+                    && !self.street.streetscape_in_stairway_at(p.pos[0], p.pos[2], 0.12)
+            });
+            out.parked.retain(|c| {
+                !self.street.streetscape_in_switchback_roadway_at(c.pos[0], c.pos[2], 0.85)
+            });
+            out.lights.retain(|l| {
+                !self.street.streetscape_in_switchback_roadway_at(l.base[0], l.base[2], 0.25)
+            });
+            for (_, at) in &mut out.trees {
+                if let Some(p) = *at {
+                    if self.street.streetscape_in_switchback_roadway_at(p[0], p[1], 0.45) {
+                        *at = None;
+                    }
+                }
+            }
+        }
         (out, stats)
     }
 
@@ -844,48 +869,48 @@ impl PropsWorld {
         // Align `Entry` tangent polarity with the matching `eo-streetscape` corridor:
         // both `eo-street::frame_at` and `eo-streetscape::right_normal` map `+1` to
         // `(-dz, dx)`, so side polarity flips iff corridor direction opposes `e.points`.
-        let b = sw.access.bands.iter().find(|b| {
-            let matches_way = b.source_way_ids.iter().any(|id| {
-                id == way_id
-                    || id == norm
-                    || id.strip_prefix("sf-street-") == Some(norm)
-                    || id.split('#').any(|part| {
-                        part == way_id
-                            || part == norm
-                            || part.strip_prefix("sf-street-") == Some(norm)
+        let b = sw
+            .access
+            .bands
+            .iter()
+            .filter_map(|b| {
+                let matches_way = b.source_way_ids.iter().any(|id| {
+                    let base = id.split(":e").next().unwrap_or(id);
+                    base == way_id || base == norm || base.strip_prefix("sf-street-") == Some(norm)
+                });
+                if !matches_way {
+                    return None;
+                }
+                let (aligned_side, best_d2) = sw
+                    .network
+                    .corridors
+                    .iter()
+                    .find(|c| c.id == b.corridor_id && c.points.len() >= 2)
+                    .map(|c| {
+                        let mut best_d2 = f64::INFINITY;
+                        let mut c_dir = [0.0, 0.0];
+                        for w in c.points.windows(2) {
+                            let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                            let l2 = dx * dx + dz * dz;
+                            if l2 < 1e-12 {
+                                continue;
+                            }
+                            let t = (((mid[0] - w[0][0]) * dx + (mid[1] - w[0][1]) * dz) / l2).clamp(0.0, 1.0);
+                            let (qx, qz) = (w[0][0] + dx * t, w[0][1] + dz * t);
+                            let d2 = (mid[0] - qx).powi(2) + (mid[1] - qz).powi(2);
+                            if d2 < best_d2 {
+                                best_d2 = d2;
+                                c_dir = [dx, dz];
+                            }
+                        }
+                        let dot = st.tx * c_dir[0] + st.tz * c_dir[1];
+                        (if dot < 0.0 { -b.side } else { b.side }, best_d2)
                     })
-            });
-            if !matches_way {
-                return false;
-            }
-            let aligned_side = sw
-                .network
-                .corridors
-                .iter()
-                .find(|c| c.id == b.corridor_id && c.points.len() >= 2)
-                .map(|c| {
-                    let mut best_d2 = f64::INFINITY;
-                    let mut c_dir = [0.0, 0.0];
-                    for w in c.points.windows(2) {
-                        let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-                        let l2 = dx * dx + dz * dz;
-                        if l2 < 1e-12 {
-                            continue;
-                        }
-                        let t = (((mid[0] - w[0][0]) * dx + (mid[1] - w[0][1]) * dz) / l2).clamp(0.0, 1.0);
-                        let (qx, qz) = (w[0][0] + dx * t, w[0][1] + dz * t);
-                        let d2 = (mid[0] - qx).powi(2) + (mid[1] - qz).powi(2);
-                        if d2 < best_d2 {
-                            best_d2 = d2;
-                            c_dir = [dx, dz];
-                        }
-                    }
-                    let dot = st.tx * c_dir[0] + st.tz * c_dir[1];
-                    if dot < 0.0 { -b.side } else { b.side }
-                })
-                .unwrap_or(b.side);
-            aligned_side == want_side
-        })?;
+                    .unwrap_or((b.side, f64::INFINITY));
+                (aligned_side == want_side).then_some((best_d2, b))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, b)| b)?;
 
         let band_walk = (b.frontage_outer_m - b.kerb_offset_m).max(0.0);
         if !(band_walk >= o.min_sidewalk_width) {

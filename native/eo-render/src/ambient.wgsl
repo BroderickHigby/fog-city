@@ -105,6 +105,9 @@ fn amb_sample_at(xz: vec2<f32>, h: f32, pl: vec4<f32>, wf: f32, wn: f32) -> vec4
 // along it): the plane's street level eased to the open sky by its reach,
 // then the far level and the near level inside their rectangles.
 fn amb_sample(world: vec3<f32>, ng: vec3<f32>) -> vec4<f32> {
+// sf:LIGHT_BALANCE+
+    amb_lb_up = ng.y;
+// sf:end
     let p = world + ng * AMB_NORMAL_OFFSET_M;
     let pl = amb_plane(p.xz);
     let h = p.y - pl.z;
@@ -246,15 +249,21 @@ fn amb_bounce(a: AmbGround, n: vec3<f32>, cloud: f32) -> vec3<f32> {
     // sun part (lx[16..18].w) leaves the known lower hemisphere as far as `amb_irradiance` kept
     // the SH there (`amb_lb_keep`) and comes back over the open share; the rig's lobe (1 - w)
     // as before with its own exitance at its share. Counted once, at the SH's own albedo.
+    // Only as far as the geometry itself faces the lower hemisphere (`lb_t`): on up-facing
+    // ground a shading normal's tilt (asphalt's relief) keeps today's light (building shade
+    // on the road is another change's).
     let lb_w = look.lx[19].w;
     if ((LB_PARTS & LB_PART_GROUND) != 0u && lb_w > 0.0) {
         let lb_sh = vec3<f32>(look.lx[16].w, look.lx[17].w, look.lx[18].w) * cloud;
         let lb_back = (1.0 - lb_w) * sun + lb_sh;
         let lb_out = (a.w * lower) * amb_lb_keep * lb_sh;
+        let lb_t = clamp((0.5 - 0.5 * amb_lb_up) / max(lower, 1e-4), 0.0, 1.0);
         if (amb_ol_on()) {
-            return share * (lb_back + amb_lobe_sky() * (1.0 - amb_vg)) - (a.w * lower) * lobe_sun - lb_out;
+            let lb_today = share * (sun + amb_lobe_sky() * (1.0 - amb_vg)) - (a.w * lower) * lobe_sun;
+            return mix(lb_today, share * (lb_back + amb_lobe_sky() * (1.0 - amb_vg)) - (a.w * lower) * lobe_sun - lb_out, lb_t);
         }
-        return share * lb_back - (a.w * lower) * min(lobe_sun, (1.0 - lb_w) * sun) - lb_out;
+        let lb_today = share * sun - (a.w * lower) * min(lobe_sun, sun);
+        return mix(lb_today, share * lb_back - (a.w * lower) * min(lobe_sun, (1.0 - lb_w) * sun) - lb_out, lb_t);
     }
 // sf:end
     if (amb_ol_on()) {
@@ -278,8 +287,10 @@ var<private> amb_cached_wf: f32 = 0.0;
 var<private> amb_cached_valid: bool = false;
 // sf:LIGHT_BALANCE+
 // (`--light-balance`) the share of the environment SH `amb_irradiance` kept on the surface
-// (1: whole, as without the volume), for `amb_bounce` to take the SH's ground out of.
+// (1: whole, as without the volume), for `amb_bounce` to take the SH's ground out of; and
+// the geometric normal's height (`amb_sample`, `amb_sample_ground`; 0, a wall, unread).
 var<private> amb_lb_keep: f32 = 1.0;
+var<private> amb_lb_up: f32 = 0.0;
 // sf:end
 
 // Every pipeline that reads the volume's levels (the city, the structures, the
@@ -304,6 +315,9 @@ fn amb_ol_on() -> bool {
 // past OL_SKIP_SHARE (an open roof or square seen from above) the street's
 // sky is not read and counts as open.
 fn amb_sample_ground(world: vec3<f32>, ng: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+// sf:LIGHT_BALANCE+
+    amb_lb_up = ng.y;
+// sf:end
     let p = world + ng * AMB_NORMAL_OFFSET_M;
     let pl = amb_plane(p.xz);
     let h = p.y - pl.z;

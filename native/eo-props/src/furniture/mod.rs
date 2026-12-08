@@ -2067,7 +2067,11 @@ impl<'a> Walk<'a> {
         let half = (kind.radius - kind.depth).max(0.0);
         let (ax, az) = (-oz, ox);
         let ts: &[f64] = if half > 0.05 { &[-half, 0.0, half] } else { &[0.0] };
-        ts.iter().any(|&t| self.f.roadway.hit(x + ax * t, z + az * t, depth))
+        ts.iter().any(|&t| {
+            let (qx, qz) = (x + ax * t, z + az * t);
+            self.f.roadway.hit(qx, qz, depth)
+                || self.w.street.streetscape_in_switchback_roadway_at(qx, qz, depth)
+        })
     }
 
     /// `placeItem(state, spec)`.
@@ -2102,6 +2106,10 @@ impl<'a> Walk<'a> {
         // (`--tree-keep`) a trunk off driveways and alley mouths.
         if f.tree_keep && matches!(kind_id, "tree" | "palm") && f.in_driveway(w, sc.ei, side, station, kind.radius) {
             return Err("in-driveway");
+        }
+        // (`--street-dress`) nothing on the walk stands in a garage's kerb cut (off: as before).
+        if kind.zone != Zone::Building && crate::street_dress::in_garage_cut(w, sc.ei, side, station, kind.radius) {
+            return Err("in-garage-cut");
         }
         let wall_reach = f.js.options.wall_reach;
         let reach_kind = KindSpec { reach: Some(wall_reach), ..kind.clone() };

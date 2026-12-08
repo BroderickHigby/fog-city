@@ -798,6 +798,14 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let cam = crate::park::windmill_interior_camera(&world, aspect, args.far);
             segs.push(Segment { name: "park_windmill_interior", description: "Eye-level inside the Dutch Windmill octagonal timber ground chamber".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
         }
+        if only.iter().any(|s| s == "park_rustic_bridge") {
+            let cam = crate::park::rustic_bridge_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_rustic_bridge", description: "Close-up oblique view of the Rustic Stone Bridge across Blue Heron Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_roman_bridge") {
+            let cam = crate::park::roman_bridge_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_roman_bridge", description: "Close-up oblique view of the Roman Bridge across Blue Heron Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
         segs.retain(|s| only.iter().any(|o| o == s.name));
     }
     anyhow::ensure!(!segs.is_empty() || args.capture_park, "no matching benchmark path");
@@ -1191,6 +1199,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if !lighting_qsets.is_empty() {
                 renderer.set_lighting_timestamps(slot.map(|k| (lighting_qsets[k].clone(), lq * (i % TS_FRAMES) as u32)));
             }
+            renderer.arm_split_finish(); // (`--split-finish`; off: nothing) its parts finish on workers
             renderer.encode(&mut enc, attach, resolve, &targets.depth, ts);
             enc.copy_buffer_to_buffer(renderer.counter_buffer(), 0, &stats_buf, i as u64 * cw, cw);
             enc.copy_buffer_to_buffer(renderer.look.shadow_counter_buffer(), 0, &shadow_stats_buf, i as u64 * scw, scw);
@@ -1210,9 +1219,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if let Some((issued, slots)) = renderer.draw_range_stats() {
                 range_slots.push((issued as f64, slots as f64));
             }
-            let cmd = hitch::timed(hitch::Phase::Finish, || enc.finish());
+            let cmds = hitch::timed(hitch::Phase::Finish, || renderer.finish_frame(enc)); // (and the parts' workers)
             let t1 = Instant::now();
-            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, [cmd]))); // counted
+            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, cmds))); // counted
             let t2 = Instant::now();
             let c1 = hitch::thread_cycles();
             traces.push(FrameRecord { trace: hitch::take(), on_cpu_ms: hitch::on_cpu_ms(c0, c1), wait_ms, alloc, prepay: (prepay, prepay_ms, charged_ms) }); // + prepay
@@ -1339,6 +1348,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut probe_pass = vec![]; // facade
         let mut sky_passes: [Vec<f64>; 6] = Default::default(); // the sky passes, then the cloud-shadow map
         let (mut water_fft, mut water_copy, mut water_pass) = (vec![], vec![], vec![]); // water
+        let mut measured_water_gaps = Vec::new();
         let (mut water_ppr, mut scene_meter, mut wire_overlay) = (vec![], vec![], vec![]); // the gap's projected-reflection pass, the scene meter, the bridges' wire overlay
         // each pass's serial share: its end minus the previous pass's end in the frame's
         // order (Apple GPUs start a pass's clock while earlier passes still run, so
@@ -1379,7 +1389,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 // FFT (+ plain cull), the copy (the gap before the water pass), the water pass (+ the glass after the water).
                 let (qf, qw) = (eo_render::Q_WATER_FFT as usize, eo_render::Q_WATER as usize);
                 water_fft.push(ms(ts[b + qf], ts[b + qf + 1]));
-                water_copy.push(ms(ts[b + qf + 1], ts[b + qw]));
+                // Optional passes can have an unwritten (zero) timestamp, or
+                // overlap on tile GPUs. Neither gives a measured serial gap.
+                let gap_start = ts[b + qf + 1];
+                let gap_end = ts[b + qw];
+                water_copy.push((ts[b] != 0 && ts[b] <= gap_start && gap_start <= gap_end && gap_end <= ts[b + 9]).then(|| ms(gap_start, gap_end)));
                 let (qr, qm) = (eo_render::Q_WATER_PPR as usize, eo_render::Q_SCENE_METER as usize);
                 water_ppr.push(ms(ts[b + qr], ts[b + qr + 1]));
                 scene_meter.push(ms(ts[b + qm], ts[b + qm + 1]));
@@ -1399,6 +1413,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                     prev = prev.max(end);
                 }
             }
+            measured_water_gaps.extend(water_copy.iter().flatten().copied());
             let probe_json = {
                 let p = renderer.probe.stats(); // facade
                 json!({ "captures": p.captures, "faces": p.faces, "transfer": p.transfer, "frames_per_capture": p.last_capture_frames, "look_transfer_in_use": renderer.look.transfer(), "face_count_passes": p.count_passes, "face_count_waits": p.count_waits, "faces_without_count": p.uncounted_faces })
@@ -1430,7 +1445,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 "sky": sky_shots::describe(&renderer),
                 // water
                 "water_fft_pass_ms (FFT when water was seen lately, + the patch cull without occlusion)": summary(&water_fft),
-                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&water_copy),
+                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&measured_water_gaps),
+                "water_copy_frames_unmeasured": water_copy.iter().filter(|v| v.is_none()).count(),
                 "water_ppr_pass_ms (the projected reflection, inside that gap)": summary(&water_ppr),
                 "scene_meter_pass_ms (the reflected-light meter's histogram, before post)": summary(&scene_meter),
                 "wire_overlay_pass_ms (the bridges' wires over the resolved frame, before the scene meter)": summary(&wire_overlay),
@@ -1559,8 +1575,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             percentile(&water_occluded, 50.0),
             percentile(&water_fft, 50.0),
             percentile(&water_fft, 95.0),
-            percentile(&water_copy, 50.0),
-            percentile(&water_copy, 95.0),
+            percentile(&measured_water_gaps, 50.0),
+            percentile(&measured_water_gaps, 95.0),
             percentile(&water_pass, 50.0),
             percentile(&water_pass, 95.0),
             water_frames.map(|f| f.1).unwrap_or(0),
@@ -1614,7 +1630,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_ao", ao_pass[k]),
                 ("gpu_post", post[k]),
                 ("gpu_water_fft", water_fft[k]), // water
-                ("gpu_water_copy", water_copy[k]),
                 ("gpu_water_ppr", water_ppr[k]),
                 ("gpu_scene_meter", scene_meter[k]),
                 ("gpu_wire_overlay", wire_overlay[k]),
@@ -1631,7 +1646,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_props_casters", pr_casters.get(k).copied().unwrap_or(0.0)),
                 ("gpu_props_wires", pr_wires.get(k).copied().unwrap_or(0.0)),
             ];
-            let timed: f64 = v.iter().map(|p| p.1).sum::<f64>() - water_ppr[k]; // (the PPR pass lies inside the water gap)
+            let mut timed: f64 = v.iter().map(|p| p.1).sum();
+            if let Some(gap) = water_copy[k] {
+                v.push(("gpu_water_copy", gap));
+                timed += gap - water_ppr[k]; // The PPR pass lies inside a measured water gap.
+            }
             v.push(("gpu_untimed (agents compute/casters, gaps, other processes)", (gpu_total_ms[k] - timed).max(0.0)));
             v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
             v
@@ -1659,7 +1678,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 over += 1;
                 // + the frame's marks and bytes by target
                 println!(
-                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      marks {:?}; bytes by target {:?}",
+                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      gpu serial {:?}\n      marks {:?}; bytes by target {:?}",
                     k + args.warmup,
                     frame_total[k],
                     cpu,
@@ -1682,6 +1701,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                             format!("; allocator blocks {b}, reserved {:.1} MB{}", res as f64 / 1e6, next.map(|(nb, nr)| format!(" (this frame: {:+} blocks, {:+.1} MB)", nb as i64 - b as i64, (nr as f64 - res as f64) / 1e6)).unwrap_or_default())
                         })
                         .unwrap_or_default(),
+                    // each pass's own share (its end minus the previous pass's end): Apple GPUs start a pass's
+                    // clock while earlier passes run, so the windows above overlap and the longest misleads.
+                    SERIAL.iter().zip(&serial).filter_map(|((n, _), v)| v.get(k).filter(|d| **d >= 0.05).map(|d| format!("{n} {d:.2}"))).collect::<Vec<_>>(),
                     r.trace.marks(),
                     r.trace.target_bytes(),
                 );
@@ -1857,6 +1879,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         }
         if let Some(r) = renderer.rt_shadow() {
             report["rt_shadow"] = r.stats().json();
+        }
+        if let Some(r) = renderer.rt_path_trace() {
+            report["rt_path_trace"] = r.stats().json();
         }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
@@ -2072,6 +2097,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "texture_arrays_used": true,
             "timestamp_query": ctx.timestamps,
             "wgpu_indirect_call_validation": args.indirect_validation,
+            "split_finish": args.split_finish,
             "timestamp_period_ns": period_ns,
         },
         "settings": {
@@ -2091,6 +2117,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadows": renderer.look.options.shadows,
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "stable_car_shadows": renderer.look.options.stable_car_shadows,
+            "liquid_physics": renderer.look.options.liquid_physics,
+            "aerial_ocean": (renderer.look.options.water_features & eo_render::water::FEAT_AERIAL_OCEAN) != 0,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
             "render_scale": renderer.look.effective_render_scale(),
@@ -2185,8 +2213,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the count emulation (no MULTI_DRAW_INDIRECT_COUNT): what every list drew against its count.
         for s in c.stats() {
             println!(
-                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound), {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
-                s.label, s.readbacks, s.overflows, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
+                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound; {} recovered from the window), {} recovery culls waited for, {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
+                s.label, s.readbacks, s.overflows, s.window_recoveries, s.recovery_syncs, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
             );
         }
     }
@@ -2212,6 +2240,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["lighting"] = crate::quality::lighting_json(args);
     out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
     out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
+    out["traced_windows"] = serde_json::json!(eo_render::rt_reflect::traced_windows_from_args()); // the windows the traced glass meets (`--traced-windows`)
+    out["car_rt"] = serde_json::json!(eo_render::agents::car_rt()); // the near cars' traced reflections (`--car-rt`)
+    out["car_rt_maps"] = serde_json::json!(eo_render::agents::car_rt_maps()); // their paint from per-car traced maps (`--car-rt-maps`)
     out["rt_shadows"] = serde_json::json!(args.look.rt_shadows); // primary hardware RT sun shadows (`--rt-shadows`)
     out["rt_local_lights"] = serde_json::json!(args.look.rt_local_lights); // real `lt_frame` local lights inside `RtScene` (`--rt-local-lights`)
     out["neon_lights"] = serde_json::json!(args.look.sky.neon_lights); // analytical neon sign local lights & wet streaks (`--neon-lights`)
@@ -2243,6 +2274,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
+    out["smooth_curb_step"] = serde_json::json!(crate::smooth_curb_step()); // smooth angled pedestrian curb traversal (`--smooth-curb-step`)
+    out["sidewalk_blend"] = serde_json::json!(eo_street::options::sidewalk_blend()); // walkable sidewalk-to-ground blending (`--sidewalk-blend`)
+    out["driveway_cuts"] = serde_json::json!(eo_street::options::driveway_cuts()); // 3D depressed driveway & lot curb cuts (`--driveway-cuts`)
+    out["real_paving"] = serde_json::json!(eo_street::options::real_paving() || eo_render::street_pbr::real_paving()); // 3-tier 4K CC0 paving materials (`--real-paving`)
     out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
     out["car_signals"] = serde_json::json!(args.look.car_signals); // live vehicle signals & emergency strobes (`--car-signals`)
     out["injury_fx"] = serde_json::json!(args.look.injury_fx); // optional incident smoke/debris (`--no-injury-fx`)
@@ -2250,6 +2285,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["market_brick"] = serde_json::json!(eo_street::options::market_brick()); // Market Street's surveyed brick footways (`--market-brick`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["bike_lane_green"] = serde_json::json!(eo_street::options::bike_lane_green()); // their green at the standards' colour (`--bike-lane-green`)
+    out["white_posts"] = serde_json::json!(eo_render::weathering::white_posts()); // their tubular markers white (`--white-posts`)
+    out["matte_lane_paint"] = serde_json::json!(eo_render::weathering::matte_lane_paint()); // a wide coloured surfacing matte (`--matte-lane-paint`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
     out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
@@ -2377,6 +2414,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                         | "park_conservatory_wing"
                         | "park_conservatory_east"
                         | "park_windmill_interior"
+                        | "park_rustic_bridge"
+                        | "park_roman_bridge"
                 );
                 let (i, moved) = if is_interior { (i, None) } else { clear_path_frame(seg, i, total) };
                 if let Some(m) = moved {
@@ -2673,8 +2712,9 @@ pub(crate) fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std:
 fn draw(ctx: &GpuContext, renderer: &Renderer, attach: &wgpu::TextureView, resolve: Option<&wgpu::TextureView>, depth: &wgpu::TextureView, cam: &Camera) {
     renderer.update(&ctx.queue, cam);
     let mut enc = ctx.device.create_command_encoder(&Default::default());
+    renderer.arm_split_finish(); // (`--split-finish`; off: nothing) the captures take the frame loops' path
     renderer.encode(&mut enc, attach, resolve, depth, None);
-    eo_render::pace::submit(&ctx.queue, [enc.finish()]); // counted
+    eo_render::pace::submit(&ctx.queue, renderer.finish_frame(enc)); // counted
 }
 
 /// The offscreen colour target read back, tightly packed RGBA8 rows.

@@ -217,31 +217,54 @@ impl StreetWorld {
                 }
             }
         };
+        let clip_depth = |f: &crate::plan::Frame, raw_d: f64, y_ref: f64| -> f64 {
+            if !self.o.sidewalk_blend || raw_d <= 0.0 {
+                return raw_d;
+            }
+            let gap = crate::ground::level_gap_m();
+            let mut d = step;
+            while d <= raw_d + 1e-6 {
+                let probe = d.min(raw_d);
+                let [x, z] = f.at(side * (base + probe));
+                if let Some(other_y) = self.paving_level_beside(x, z, Some(ei)) {
+                    if (other_y - y_ref).abs() < gap {
+                        return (probe - step).max(0.0);
+                    }
+                }
+                d += step;
+            }
+            raw_d
+        };
         for w in ts.windows(2) {
             let (t0, t1) = (w[0], w[1]);
             let (f0, f1) = (frame(t0), frame(t1));
-            let (d0, d1) = (lerp(fa, fb, t0), lerp(fa, fb, t1));
             let (y0, y1) = (lerp(ya, yb, t0), lerp(ya, yb, t1));
+            let (d0, d1) = (clip_depth(&f0, lerp(fa, fb, t0), y0), clip_depth(&f1, lerp(fa, fb, t1), y1));
+            if d0.max(d1) < 1e-3 {
+                continue;
+            }
+            let line0 = line.min(d0);
+            let line1 = line.min(d1);
             let tm = (t0 + t1) * 0.5;
             let s = {
                 let p = [pa[0] + ab[0] * tm, pa[1] + ab[1] * tm];
                 (p[0] - front.start[0]) * front.u[0] + (p[1] - front.start[1]) * front.u[1]
             };
-            let yard = d0.min(d1) - line;
+            let yard = d0.min(d1) - line0.min(line1);
             let soft = s > 0.0 && s < front.length && !front.hard.iter().any(|h| s > h[0] && s < h[1]) && yard >= YARD_MIN_M;
             if !soft {
                 paved(m, &f0, &f1, [0.0, 0.0, d0, d1], y0, y1, crate::Layer::Sidewalk, tint);
                 continue;
             }
             // the public walk to the property line, then the house's own planted ground
-            paved(m, &f0, &f1, [0.0, 0.0, line, line], y0, y1, crate::Layer::Sidewalk, tint);
+            paved(m, &f0, &f1, [0.0, 0.0, line0, line1], y0, y1, crate::Layer::Sidewalk, tint);
             match front.lawn.filter(|_| yard >= YARD_LAWN_MIN_M) {
                 Some(lawn) => {
                     let bed = front.bed_depth.min(yard * 0.4);
-                    paved(m, &f0, &f1, [line, line, d0 - bed, d1 - bed], y0, y1, crate::Layer::Ground, lawn);
-                    paved(m, &f0, &f1, [d0 - bed, d1 - bed, d0, d1], y0, y1, crate::Layer::Ground, front.bed);
+                    paved(m, &f0, &f1, [line0, line1, (d0 - bed).max(line0), (d1 - bed).max(line1)], y0, y1, crate::Layer::Ground, lawn);
+                    paved(m, &f0, &f1, [(d0 - bed).max(line0), (d1 - bed).max(line1), d0, d1], y0, y1, crate::Layer::Ground, front.bed);
                 }
-                None => paved(m, &f0, &f1, [line, line, d0, d1], y0, y1, crate::Layer::Ground, front.bed),
+                None => paved(m, &f0, &f1, [line0, line1, d0, d1], y0, y1, crate::Layer::Ground, front.bed),
             }
         }
         true

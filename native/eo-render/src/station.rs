@@ -322,7 +322,7 @@ fn build_sign_mips(slice: &StationSignSlice, dst_w: u32, dst_h: u32, s2l: &[f32;
 }
 
 /// Upload the registered station sign/poster slices into a dedicated `Rgba8UnormSrgb` 2D texture array
-/// (`@group(0) @binding(38)` `st_signs`). When no slices are registered (e.g. `--no-station-textures`
+/// (`@group(0) @binding(41)` `st_signs`). When no slices are registered (e.g. `--no-station-textures`
 /// or before sign PNGs exist), returns a 1x1x1 stand-in `D2Array` texture (0 counted bytes).
 pub fn upload_signs(ctx: &crate::GpuContext) -> (wgpu::Texture, wgpu::TextureView, u64) {
     let slices = STATE.lock().unwrap().signs.clone();

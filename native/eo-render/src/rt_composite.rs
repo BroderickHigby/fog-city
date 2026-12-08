@@ -79,7 +79,10 @@ pub fn gbuffer_layout_for(gi: bool, refl: bool, shadows: bool, rc_only_compact: 
     }
     if refl {
         v.push((GSlot::C, f16));
-        v.push((GSlot::D, f16));
+        // `D` carries Fresnel weight `[0..1]` in RGB and `env_i * 0.25` `[0..1]` in A;
+        // `Rgba8Unorm` (4 B/px) keeps `--play-look` (`color + N + C + D + K`) at 32 B/px,
+        // fitting inside Apple Silicon TBDR's 32 B/px fast tile color cache without spilling.
+        v.push((GSlot::D, wgpu::TextureFormat::Rgba8Unorm));
     }
     if shadows {
         v.push((GSlot::K, f16));
@@ -124,7 +127,7 @@ const HOOK: &str = r#"    // (`--rt-gi`, `--rt-reflect`, `--rt-shadows`; rt_comp
         rtg_b = vec4<f32>(diffuse / LK_PI * (vec3<f32>(1.0) - fss) * s.ao * rg_keep, ao4.a);
         rtg_n = vec4<f32>(normalize(lk_rt_n) * 0.5 + 0.5, select(0.67, 1.0, lk_rt_is_glass));
         rtg_c = vec4<f32>(indirect_s * rg_keep_s + rg_cc_ind, rg_rough);
-        rtg_d = vec4<f32>(lk_rt_fss * rg_keep_s + rg_cc_w, env_i);
+        rtg_d = vec4<f32>(lk_rt_fss * rg_keep_s + rg_cc_w, clamp(env_i * 0.25, 0.0, 1.0));
 // sf:GARAGE_LIGHTS+
         // (`--garage-enclosure`) covered garage interiors are not sealed in the simplified far RT
         // BVH (`kit_near: false`): skip RT reflection/GI replacement inside covered decks (`gl_e < 0.99`)
@@ -134,7 +137,7 @@ const HOOK: &str = r#"    // (`--rt-gi`, `--rt-reflect`, `--rt-shadows`; rt_comp
         rtg_b = vec4<f32>(select(diffuse / LK_PI * (vec3<f32>(1.0) - fss) * s.ao * rg_keep, vec3<f32>(0.0), rg_gl_skip), ao4.a);
         rtg_n = vec4<f32>(normalize(lk_rt_n) * 0.5 + 0.5, select(0.67, 1.0, lk_rt_is_glass));
         rtg_c = vec4<f32>(select(indirect_s * rg_keep_s + rg_cc_ind, vec3<f32>(0.0), rg_gl_skip), select(rg_rough, 1.0, rg_gl_skip));
-        rtg_d = vec4<f32>(select(lk_rt_fss * rg_keep_s + rg_cc_w, vec3<f32>(0.0), rg_gl_skip), env_i);
+        rtg_d = vec4<f32>(select(lk_rt_fss * rg_keep_s + rg_cc_w, vec3<f32>(0.0), rg_gl_skip), clamp(env_i * 0.25, 0.0, 1.0));
 // sf:end
 // sf:RT_SHADOWS+
         rtg_k = lk_rt_k;
@@ -595,7 +598,7 @@ impl RtComposite {
         interior: Option<[[f32; 4]; 3]>,
         ts: lighting::Ts<'_>,
     ) {
-        self.encode_all(enc, depth, hdr, gi, refl, glass_refl, None, interior, ts);
+        self.encode_all_inner(enc, depth, hdr, gi, refl, glass_refl, None, false, None, 0, interior, ts);
     }
 
     /// The composite into `hdr` of all active traced passes: diffuse GI (`--rt-gi`),
@@ -614,7 +617,45 @@ impl RtComposite {
         interior: Option<[[f32; 4]; 3]>,
         ts: lighting::Ts<'_>,
     ) {
-        self.encode_all_with_rc(enc, depth, hdr, gi, refl, glass_refl, shadow, None, 0, interior, ts);
+        self.encode_all_inner(enc, depth, hdr, gi, refl, glass_refl, shadow, false, None, 0, interior, ts);
+    }
+
+    /// The composite into `hdr` with `--path-trace` (optionally alongside `--rt-reflect`,
+    /// `--glass-rt`, and `--rt-shadows`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_path_trace(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        hdr: &wgpu::TextureView,
+        pt: Option<RtResult>,
+        refl: Option<RtResult>,
+        glass_refl: Option<&wgpu::TextureView>,
+        shadow: Option<RtResult>,
+        interior: Option<[[f32; 4]; 3]>,
+        ts: lighting::Ts<'_>,
+    ) {
+        self.encode_all_inner(enc, depth, hdr, pt, refl, glass_refl, shadow, true, None, 0, interior, ts);
+    }
+
+    /// Same as [`Self::encode_path_trace`], additionally binding the 3-cascade DDGI radiance
+    /// cache sample bind group at `@group(3)` when `--radiance-cache` is active.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_path_trace_with_rc(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        hdr: &wgpu::TextureView,
+        pt: Option<RtResult>,
+        refl: Option<RtResult>,
+        glass_refl: Option<&wgpu::TextureView>,
+        shadow: Option<RtResult>,
+        rc_bg: Option<&wgpu::BindGroup>,
+        rc_debug: u32,
+        interior: Option<[[f32; 4]; 3]>,
+        ts: lighting::Ts<'_>,
+    ) {
+        self.encode_all_inner(enc, depth, hdr, pt, refl, glass_refl, shadow, true, rc_bg, rc_debug, interior, ts);
     }
 
     /// Same as [`Self::encode_all`], additionally binding the 3-cascade DDGI radiance cache
@@ -629,6 +670,25 @@ impl RtComposite {
         refl: Option<RtResult>,
         glass_refl: Option<&wgpu::TextureView>,
         shadow: Option<RtResult>,
+        rc_bg: Option<&wgpu::BindGroup>,
+        rc_debug: u32,
+        interior: Option<[[f32; 4]; 3]>,
+        ts: lighting::Ts<'_>,
+    ) {
+        self.encode_all_inner(enc, depth, hdr, gi, refl, glass_refl, shadow, false, rc_bg, rc_debug, interior, ts);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encode_all_inner(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        hdr: &wgpu::TextureView,
+        gi: Option<RtResult>,
+        refl: Option<RtResult>,
+        glass_refl: Option<&wgpu::TextureView>,
+        shadow: Option<RtResult>,
+        path_trace: bool,
         rc_bg: Option<&wgpu::BindGroup>,
         rc_debug: u32,
         interior: Option<[[f32; 4]; 3]>,
@@ -768,11 +828,12 @@ impl RtComposite {
             shadow_bound.as_ref().map(|r| r.debug).unwrap_or(0),
         );
         let glass_on = if glass_bound.is_some() { 1.0 } else { 0.0 };
+        let gi_mode = if gi.is_some() { if path_trace { 2.0 } else { 1.0 } } else { 0.0 };
         let v = RtCompositeView {
             gi: gi.as_ref().map(|r| [r.keep, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             refl: refl.as_ref().map(|r| [glass_on, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             size: [half.0, half.1, size.0 as f32, size.1 as f32],
-            misc: [gi.is_some() as u32 as f32, refl.is_some() as u32 as f32, debug.0 as f32, debug.1 as f32],
+            misc: [gi_mode, refl.is_some() as u32 as f32, debug.0 as f32, debug.1 as f32],
             shadow: shadow_bound.as_ref().map(|r| [1.0, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             shadow_dbg: [
                 debug.2 as f32,
@@ -837,14 +898,17 @@ mod tests {
         assert_eq!(slots(true, false, true), [GSlot::A, GSlot::B, GSlot::N, GSlot::K]);
         assert_eq!(slots(false, true, true), [GSlot::N, GSlot::C, GSlot::D, GSlot::K]);
         assert_eq!(slots(true, true, true), [GSlot::A, GSlot::B, GSlot::N, GSlot::C, GSlot::D, GSlot::K]);
-        // colour (8B) + six targets = 52 B/px physical storage (56 B/px under wgpu's conservative
-        // `target_pixel_byte_cost`, which counts Rgb10a2Unorm as 8B) across 7 attachments:
-        // safely within Apple TBDR's 8 attachments and 64 B/px tile memory budget.
+        // colour (8B) + six targets = 48 B/px physical storage (`GSlot::D` is Rgba8Unorm 4B)
+        // across 7 attachments: safely within Apple TBDR's 8 attachments and 64 B/px budget,
+        // and `--play-look` (`gi=false, refl=true, shadows=true`) fits strictly inside 32 B/px!
         let all = gbuffer_layout(true, true, true);
         assert!(1 + all.len() <= 8, "attachments: {}", 1 + all.len());
         let storage_bytes: u32 = 8 + all.iter().map(|(_, f)| if *f == wgpu::TextureFormat::Rgba16Float { 8 } else { 4 }).sum::<u32>();
-        assert_eq!(storage_bytes, 52, "expected 52 B/px physical MRT storage with gi + refl + shadows");
+        assert_eq!(storage_bytes, 48, "expected 48 B/px physical MRT storage with gi + refl + shadows");
         assert!(storage_bytes <= 64, "{storage_bytes}");
+        let play_look = gbuffer_layout(false, true, true);
+        let play_look_bytes: u32 = 8 + play_look.iter().map(|(_, f)| if *f == wgpu::TextureFormat::Rgba16Float { 8 } else { 4 }).sum::<u32>();
+        assert_eq!(play_look_bytes, 32, "expected --play-look MRT storage to fit Apple TBDR 32 B/px tile wall");
         let wgpu_cost: u32 = 8 + all.iter().map(|(_, f)| f.target_pixel_byte_cost().unwrap()).sum::<u32>();
         assert!(wgpu_cost <= 64, "wgpu target_pixel_byte_cost {wgpu_cost} exceeds 64 B/px");
         // Non-rt_shadows layouts must omit GSlot::K completely.
@@ -865,6 +929,35 @@ mod tests {
         let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
         // (without `--interior-pbr` compiled in: the view up to the enclosure's rows, the bytes written)
         assert_eq!(span as usize, std::mem::offset_of!(RtCompositeView, int_origin_extent));
+    }
+
+    /// (`--path-trace`) The path tracer's composite (`// sf:PATH_TRACE`) is compiled in only with
+    /// its switch: without it the composite is the one-bounce GI's; with it (alone or beside
+    /// `--rt-gi`) the composite and the city's G-buffer validate.
+    #[test]
+    fn path_trace_composite_only_with_its_switch() {
+        let validate = |label: &str, src: &str| {
+            let m = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        };
+        for f in [crate::look::ShaderFeatures::NONE, crate::look::ShaderFeatures::ALL] {
+            assert!(!f.path_trace, "no preset compiles the path tracer in");
+            let off = crate::look::with_shader_features(crate::look::ShaderFeatures { rt_gi: true, ..f }, shader_source);
+            assert!(!off.contains("rc_upsample_pt") && !off.contains("misc.x > 1.5"), "off: no trace of the path tracer");
+            validate("composite (off)", &off);
+            for rt_gi in [false, true] {
+                crate::look::with_shader_features(crate::look::ShaderFeatures { path_trace: true, rt_gi, ..f }, || {
+                    let on = shader_source();
+                    assert!(on.contains("fn rc_upsample_pt") && on.contains("misc.x > 1.5"), "on: the path tracer's composite");
+                    validate("composite (on)", &on);
+                    let city = crate::look::city_shader_source();
+                    assert!(city.contains("fn fs_rtg") && city.contains("rtg_a = vec4"), "on: the city writes the G-buffer the path tracer reads");
+                    validate("city (on)", &city);
+                });
+            }
+        }
     }
 
     /// Every lit pipeline's shader as composed with the options off is, after

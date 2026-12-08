@@ -1447,7 +1447,7 @@ fn pr_sl_glass(s: ptr<function, Surface>, glass: vec4<f32>, sun_vis: f32) -> vec
 }
 // sl:end
 
-fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
+fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
 // sf:PROP_FAR+
     lk_far_vertex = in.far_sun; // (`--prop-far-shadow`)
 // sf:end
@@ -1464,6 +1464,9 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
     let pr_dny = dpdy(in.normal);
     let pr_dn = dot(pr_dnx, pr_dnx) + dot(pr_dny, pr_dny);
 // sf:end
+    let gc_pnx = dpdx(in.normal);
+    let gc_pny = dpdy(in.normal);
+    let gc_prop_s2 = select(0.0, min(0.5 * (dot(gc_pnx, gc_pnx) + dot(gc_pny, gc_pny)), 0.18), SF_GAME_CINEMATIC);
     let is_park_bot = (m.flags & PR_PARK_BOT) != 0u;
     let is_park_leaf = is_park_bot && (m.flags & PR_CUT) != 0u;
     let is_park_bark = is_park_bot && !is_park_leaf;
@@ -1798,11 +1801,10 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
             live = live * srgb_decode(unpack4x8unorm(inst.lamp).rgb) * 4.0;
         }
         if ((m.flags & PR_MEADOW_MAT) != 0u) {
-            if (PR_MEADOW_BREAKUP) {
-                // a lobed rim (`--no-meadow-breakup`): a world-space field cuts the mats
-                // back from their discs, the same on every mat overlapping a point, so
-                // the cover opens in irregular gaps where the terrain's tone shows
-                // instead of meeting its neighbours along disc edges.
+            if (allow_cut && PR_MEADOW_BREAKUP) {
+                // a lobed rim (`--no-meadow-breakup`): runs only in `prop_fs_cut` (`allow_cut == true`,
+                // with `P_CUT` set on `P_MEADOW_MAT`), keeping `prop_fs` (`prop-opaque`) 100% discard-free
+                // for Apple Silicon TBDR hardware HSR.
                 let rl = length(in.local.xz) / 0.95;
                 let lobe = pr_noise3(vec3<f32>(in.world.xz * 1.6, 2.0)) * 0.65 + pr_noise3(vec3<f32>(in.world.xz * 5.0, 4.0)) * 0.35;
                 if (rl > 0.4 + 0.8 * lobe) {
@@ -1989,6 +1991,55 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 } else {
                     blade_t = s.albedo * vec3<f32>(0.75, 0.6, 0.35) * 0.6;
                     s.rough = 0.72;
+                }
+            }
+            if (SF_GAME_CINEMATIC && inst.model >= PR_SB_PLANT_BASE && inst.model < PR_SB_PLANT_END) {
+                // (`--game-cinematic`) Terraced switchback botanicals (evaluated AFTER `PR_BLADE_PBR`
+                // so switchback leaves keep calibrated translucency & cavity AO): 3D micro-floret
+                // petal breakup, soft organic normal perturbation, inner-bush AO, golden backlit &
+                // oblique petal translucency, and rain-wetted cuticle sheen.
+                let sb_live = (m.flags & PR_MEADOW_LIVE) != 0u;
+                let sb_flower = !sb_live && m.params.x < 0.75;
+                let sb_leaf = sb_live && m.params.x < 0.75;
+                let sb_core = sb_live && m.params.x >= 0.75;
+                let fw_sb = length(dpx) + length(dpy);
+                let sb_near = 1.0 - smoothstep(0.004, 0.045, fw_sb);
+                let sb_wet = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+                let r_bush = clamp(length(in.local.xz) / 0.52, 0.0, 1.0);
+                if (sb_flower) {
+                    let h_open = clamp(0.65 * smoothstep(0.05, 0.76, in.local.y) + 0.35 * r_bush, 0.0, 1.0);
+                    let f1 = pr_noise3(in.world * 34.0 + vec3<f32>(2.3, 5.1, 7.9));
+                    let f2 = pr_noise3(in.world * 86.0 + vec3<f32>(8.7, 1.9, 4.3));
+                    let petal_var = mix(1.0, 0.78 + 0.44 * (0.62 * f1 + 0.38 * f2), sb_near);
+                    s.albedo = s.albedo * petal_var * mix(vec3<f32>(0.76, 0.72, 0.80), vec3<f32>(1.08, 1.04, 0.98), h_open);
+                    s.ao = s.ao * mix(0.42, 1.04, h_open) * mix(1.0, 0.78 + 0.30 * f1, sb_near);
+                    s.rough = clamp(mix(0.64, 0.36, sb_wet) + (f2 - 0.5) * 0.14 * sb_near, 0.30, 0.82);
+                    if (sb_near > 0.01) {
+                        let e_p = 0.009;
+                        let px_p = pr_noise3((in.world + vec3<f32>(e_p, 0.0, 0.0)) * 42.0) - f1;
+                        let py_p = pr_noise3((in.world + vec3<f32>(0.0, e_p, 0.0)) * 42.0) - f1;
+                        let pz_p = pr_noise3((in.world + vec3<f32>(0.0, 0.0, e_p)) * 42.0) - f1;
+                        let p_nb = normalize(s.n + vec3<f32>(px_p, py_p, pz_p) * (0.65 * sb_near));
+                        if (all(p_nb == p_nb)) {
+                            s.n = p_nb;
+                        }
+                    }
+                    blade_t = s.albedo * vec3<f32>(1.22, 1.06, 0.92) * 0.95;
+                    blade_velvet = vec3<f32>(0.34, 0.30, 0.28) * (0.35 + 0.65 * h_open);
+                } else if (sb_leaf) {
+                    let h_open = clamp(0.65 * smoothstep(-0.04, 0.48, in.local.y) + 0.35 * r_bush, 0.0, 1.0);
+                    let lm = pr_noise3(in.world * 26.0 + vec3<f32>(4.1, 2.7, 6.3));
+                    s.albedo = s.albedo * mix(1.0, 0.84 + 0.32 * lm, sb_near);
+                    s.ao = s.ao * mix(0.36, 1.02, h_open);
+                    s.rough = clamp(mix(0.56, 0.30, sb_wet) + (lm - 0.5) * 0.10 * sb_near, 0.26, 0.78);
+                    blade_t = s.albedo * vec3<f32>(1.04, 1.06, 0.28) * 1.05;
+                    blade_velvet = vec3<f32>(0.24, 0.30, 0.12) * (0.25 + 0.75 * h_open);
+                } else if (sb_core) {
+                    s.ao = s.ao * mix(0.24, 0.68, smoothstep(-0.05, 0.42, in.local.y));
+                    s.rough = mix(0.92, 0.58, sb_wet);
+                }
+                if (sb_wet > 0.03) {
+                    s.albedo = s.albedo * mix(1.0, 0.78, sb_wet);
                 }
             }
         }
@@ -2306,13 +2357,9 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 // sf:end
 // sf:AAA_DETAIL+
     if (SF_AAA_DETAIL) {
-        // Keep wild coastal scrub mounds/shrubs off the Embarcadero Plaza cobblestone pavers.
         let is_wild_shrub = (inst.model >= PR_VEG_BASE + 3u && inst.model < PR_VEG_BASE + PR_VEG_GRASS)
             || (inst.model >= PR_VEG_BASE + PR_VEG_MOUND && inst.model < PR_VEG_BASE + PR_VEG_MOUND_END)
             || (inst.model >= PR_VEG_BASE + PR_VEG_SPECIES && inst.model < PR_VEG_BASE + PR_VEG_SPECIES_END);
-        if (is_wild_shrub && inst.pos.x > 2692.0 && inst.pos.x < 2878.0 && inst.pos.z > -2486.0 && inst.pos.z < -2238.0) {
-            discard;
-        }
         if (inst.model == PR_TACTILE_PAD) {
             // Tone down overly loud canary-yellow ADA tactile curb pads with realistic SF
             // street dust, subtle tire/foot wear, and matte polymer roughness (`05b`).
@@ -2612,6 +2659,9 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         }
     }
 // sf:end
+    if (SF_GAME_CINEMATIC && gc_prop_s2 > 0.0) {
+        s.rough = sqrt(clamp(s.rough * s.rough + gc_prop_s2, 0.0009, 1.0));
+    }
     var c = look_light(s, m, v, in.world, n_light, 0u);
 // sf:FOLIAGE-
     if (((m.flags & PR_LEAF) != 0u || is_park_leaf) && (pr.mode.z & PR_F_LEAF) != 0u) {
@@ -2654,13 +2704,15 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let through = max((dot(-sh_n, l) + 0.30) / 1.30, 0.0);
         let wrap_front = max((dot(sh_n, l) + 0.20) / 1.20, 0.0);
         let fres = pow(1.0 - clamp(dot(sh_n, v), 0.0, 1.0), 3.2);
-        let sh = lk_shadow(in.world, n) * sky_cloud_transmittance(in.world);
+        let sh_bias_n = select(n, select(sh_n, -sh_n, dot(sh_n, l) < 0.0), SF_GAME_CINEMATIC);
+        let sh = lk_shadow(in.world, sh_bias_n) * sky_cloud_transmittance(in.world);
         let vd = dot(in.world - look.cam_pos.xyz, look.cam_fwd.xyz);
         let fog = lk_smooth(look.fog.x, look.fog.y, vd);
         let blade_day = select(1.0, smoothstep(-0.04, 0.08, look.sun.y), SF_AAA_DETAIL);
-        let sss_term = through * 0.82 + back_sss * 1.15 + wrap_front * 0.14;
+        let sss_term = through * 0.82 + back_sss * 1.15 + wrap_front * select(0.14, 0.34, SF_GAME_CINEMATIC);
         let velvet_rim = blade_velvet * fres * (0.26 + 0.74 * clamp(dot(v, -l) * 0.5 + 0.5, 0.0, 1.0)) * (0.30 + 0.70 * wrap_front);
-        let trans = look.key.xyz * (blade_t * sss_term + s.albedo * velvet_rim) * sh * blade_day / LK_PI;
+        let sky_trans = select(vec3<f32>(0.0), blade_t * look.hemi_sky.xyz * (0.20 * s.ao * blade_day / LK_PI), SF_GAME_CINEMATIC);
+        let trans = look.key.xyz * (blade_t * sss_term + s.albedo * velvet_rim) * sh * blade_day / LK_PI + sky_trans;
         c = vec4<f32>(c.rgb + trans * (1.0 - fog), c.a);
     }
 // sl:on+
@@ -2676,7 +2728,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 
 @fragment
 fn prop_fs(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return pr_shade(in, front);
+    return pr_shade(in, front, false);
 }
 
 // Alpha-tested parts: the JS foliage material's alpha test (leaf cards), and
@@ -2703,6 +2755,9 @@ fn pr_cut(in: PrOut) {
         if (!pr_basin_cut(inst, in.local, dlx, dly)) {
             discard;
         }
+        return;
+    }
+    if ((m.flags & PR_MEADOW) != 0u) {
         return;
     }
     if ((m.flags & PR_PLATE) != 0u) {
@@ -2743,20 +2798,20 @@ fn pr_cut(in: PrOut) {
 @fragment
 fn prop_fs_cut(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_cut(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, true);
 }
 
 @fragment
 fn prop_fs_fade(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_fade_test(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, false);
 }
 
 @fragment
 fn prop_fs_cut_fade(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_fade_test(in);
     pr_cut(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, true);
 }
 
 struct PrIdsOut {
@@ -2790,7 +2845,7 @@ fn prop_fs_marine_glass_ids(in: PrOut) -> PrIdsOut {
 fn prop_fs_cut_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     pr_cut(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, true);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2798,7 +2853,7 @@ fn prop_fs_cut_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
 @fragment
 fn prop_fs_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, false);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2807,7 +2862,7 @@ fn prop_fs_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
 fn prop_fs_fade_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     pr_fade_test(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, false);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2817,7 +2872,7 @@ fn prop_fs_cut_fade_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsO
     pr_fade_test(in);
     pr_cut(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, true);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }

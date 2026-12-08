@@ -109,6 +109,12 @@ pub fn lift_finish(kind: Option<&str>) -> Option<u32> {
     [lc::STEEL, lc::FLOOR, lc::LAMP, lc::PLAIN].iter().position(|f| kind == Some(*f)).map(|i| i as u32)
 }
 
+/// The `detail_surface_tag` code of the Ferry Building's clock dials
+/// (`landmarks_surface.wgsl` `LM_FERRY_CLOCK_DIAL`), past the park bridges' -19 to -22.
+const FERRY_CLOCK_DIAL_TAG: f32 = -23.0;
+/// The code of its nave clerestory and skylight (`LM_FERRY_CLERESTORY`).
+const FERRY_CLERESTORY_TAG: f32 = -24.0;
+
 /// Map named high-detail landmark PBR surface tags (`"lm-*"`) to their negative
 /// `SURFACE_PRECAST` (`kind == 4u`) sentinel IDs in `landmarks_surface.wgsl`.
 /// Non-negative `bayM` stays reserved for tower precast & skyline masonry trim;
@@ -132,8 +138,12 @@ pub fn detail_surface_tag(kind: Option<&str>, options: Option<&serde_json::Value
         "lm-park-concrete" => Some(-16.0),
         "lm-aged-brick" => Some(-17.0),
         "lm-sail-canvas" => Some(-18.0),
-        "lm-ferry-clock-dial" => Some(-19.0),
-        "lm-ferry-clerestory" => Some(-20.0),
+        "park-bridge-rustic" => Some(-19.0),
+        "park-bridge-roman" => Some(-20.0),
+        "park-bridge-cobble" => Some(-21.0),
+        "park-bridge-brick" => Some(-22.0),
+        "lm-ferry-clock-dial" => Some(FERRY_CLOCK_DIAL_TAG),
+        "lm-ferry-clerestory" => Some(FERRY_CLERESTORY_TAG),
         _ => None,
     }
 }
@@ -234,7 +244,7 @@ pub fn material(m: &eo_landmarks::data::Material, anchor: [f64; 2], landmark: bo
         // `surfaceOptions`, else the JS defaults) ride in two words a
         // vertex-colour material does not read (they are the kit's roughness
         // flattening and the thin glazing's absorption). Named `"lm-*"` PBR
-        // tags share the negative sentinel range (`-2.0..-18.0`) and carry an
+        // tags share the negative sentinel range (`-2.0..-24.0`) and carry an
         // optional `floorY` (falling back to `storeyM`, else `0.0`).
         let o = m.surface_options.as_ref();
         if let Some(tag) = detail_surface_tag(m.surface.as_deref(), o) {
@@ -530,7 +540,7 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             gm.flags = F_VERTEX_COLOUR | surface_flags(SURFACE_PRECAST);
             gm.params[0] = 0.68;
             gm.params[1] = 0.0;
-            gm.rough_flatten = -19.0;
+            gm.rough_flatten = FERRY_CLOCK_DIAL_TAG;
             gm.thin_absorption = dial_ceil_y as f32;
             materials.named("structure:ferry-building:dial", gm)
         } else if s.name == "ferry-building:skylight" {
@@ -538,7 +548,7 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             // subtle warm dusk/night interior lantern HDR glow).
             let mut gm = material(&s.material, [0.0, 0.0], false);
             gm.flags = F_VERTEX_COLOUR | surface_flags(SURFACE_PRECAST);
-            gm.rough_flatten = -20.0;
+            gm.rough_flatten = FERRY_CLERESTORY_TAG;
             materials.named("structure:ferry-building:skylight", gm)
         } else {
             let kit = s.kit.as_deref().and_then(|k| materials.kit_finish(k));
@@ -791,6 +801,12 @@ pub fn landmarks_constants_wgsl() -> String {
         ("LM_LITTORAL", format!("{}u", SURFACE_LITTORAL)),
         ("LM_PARK_TRAIL", format!("{}u", SURFACE_PARK_TRAIL)),
         ("LM_PARK_STONE", format!("{}u", SURFACE_PARK_STONE)),
+        ("LM_PARK_BRIDGE_RUSTIC", f(-19.0)),
+        ("LM_PARK_BRIDGE_ROMAN", f(-20.0)),
+        ("LM_PARK_BRIDGE_COBBLE", f(-21.0)),
+        ("LM_PARK_BRIDGE_BRICK", f(-22.0)),
+        ("LM_FERRY_CLOCK_DIAL", f(FERRY_CLOCK_DIAL_TAG as f64)),
+        ("LM_FERRY_CLERESTORY", f(FERRY_CLERESTORY_TAG as f64)),
         ("LM_SURFACE_SHIFT", format!("{}u", SURFACE_SHIFT)),
         ("LM_SURFACE_HIGH_SHIFT", format!("{}u", SURFACE_HIGH_SHIFT)),
         ("LM_SEA_LEVEL_Y", f(js.sea_level_y)),
@@ -1556,7 +1572,19 @@ mod bridge_pavement_tests {
             ("lm-park-concrete", Some(serde_json::json!({ "floorY": 69.0 })), -16.0, 69.0),
             ("lm-aged-brick", Some(serde_json::json!({ "floorY": 18.5 })), -17.0, 18.5),
             ("lm-sail-canvas", None, -18.0, 0.0),
+            ("park-bridge-rustic", Some(serde_json::json!({ "floorY": 81.2 })), -19.0, 81.2),
+            ("park-bridge-roman", Some(serde_json::json!({ "floorY": 81.2 })), -20.0, 81.2),
+            ("park-bridge-cobble", Some(serde_json::json!({ "floorY": 81.2 })), -21.0, 81.2),
+            ("park-bridge-brick", Some(serde_json::json!({ "floorY": 81.2 })), -22.0, 81.2),
+            ("lm-ferry-clock-dial", None, -23.0, 0.0),
+            ("lm-ferry-clerestory", None, -24.0, 0.0),
         ];
+        // no two tags share a code (`lm_conservatory_surface` dispatches on its whole number)
+        for (i, a) in cases.iter().enumerate() {
+            for b in &cases[i + 1..] {
+                assert!(a.0 == b.0 || a.2.round() != b.2.round(), "{} and {} share the code {}", a.0, b.0, a.2);
+            }
+        }
         for (tag, opts, expected_id, expected_floor) in cases {
             assert_eq!(surface_code(Some(tag)), SURFACE_PRECAST, "{tag}");
             let m = eo_landmarks::data::Material {
@@ -1598,11 +1626,13 @@ mod bridge_pavement_tests {
             "const LM_GG_LENS_CD: vec2<f32>",
             "const LM_BAY_LOWER_LENS_RGB: vec3<f32>",
             "const LM_BAY_LOWER_LENS_CD: f32",
+            "const LM_FERRY_CLOCK_DIAL: f32",
+            "const LM_FERRY_CLERESTORY: f32",
         ] {
             assert!(wgsl.contains(sym), "missing generated WGSL symbol {sym}");
         }
-        assert_eq!(detail_surface_tag(Some("lm-ferry-clock-dial"), None), Some(-19.0));
-        assert_eq!(detail_surface_tag(Some("lm-ferry-clerestory"), None), Some(-20.0));
+        assert_eq!(detail_surface_tag(Some("lm-ferry-clock-dial"), None), Some(-23.0));
+        assert_eq!(detail_surface_tag(Some("lm-ferry-clerestory"), None), Some(-24.0));
         let glass = eo_landmarks::golden_gate::toll_plaza::booth_glass_structure();
         let gm = material(&glass.material, [0.0, 0.0], false);
         assert_ne!(gm.flags & F_GLASS, 0, "toll booth glazing must set F_GLASS");

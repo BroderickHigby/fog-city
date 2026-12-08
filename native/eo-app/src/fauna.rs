@@ -55,7 +55,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use eo_data::{City, DataPaths, ElevationGrid};
-use eo_sim::fauna::{GroundSpot, Habitat, KIND_DECK, KIND_FOOD, KIND_LAWN, KIND_PIER, KIND_PLAZA, KIND_TRANSIT, KIND_WOOD, PERCH_DECK, PERCH_EAVE, Perch};
+use eo_sim::fauna::{GroundSpot, Habitat, KIND_DECK, KIND_FOOD, KIND_LAWN, KIND_PIER, KIND_PLAZA, KIND_TRANSIT, KIND_WOOD, PERCH_DECK, PERCH_EAVE, PERCH_TREE, Perch};
 use eo_street::{BuildingIndex, StreetWorld};
 use eo_structures::StructureWorld;
 
@@ -132,6 +132,26 @@ const FOOD_AMENITIES: &[&str] = &["restaurant", "cafe", "fast_food", "bakery", "
 /// forest, scrub, heath) still veto.
 const LAWN_KINDS: &[&str] = &["grass", "garden", "park", "common"];
 const WOOD_KINDS: &[&str] = &["wood", "forest", "scrub", "heath"];
+/// American crow (`--crows`) open foraging turf in `sf-lots-parks.json.gz`:
+/// parks, meadows, athletic fields, golf courses, cemeteries and gardens —
+/// never piers, paved plazas, transit hubs or treeless concrete streets.
+const CROW_OPEN_KINDS: &[&str] = &[
+    "grass", "park", "garden", "common", "pitch", "golf_course",
+    "recreation_ground", "meadow", "grassland", "dog_park",
+    "cemetery", "village_green", "allotments", "nature_reserve",
+];
+const CROW_FOREST_KINDS: &[&str] = &["wood", "forest"];
+/// American crow tall-tree home parameters: mature crowns >= 8 m high within
+/// ~96 m (3 cells) of open turf; perches searched within 48 m of each cell.
+const CROW_TREE_MIN_H_M: f64 = 8.0;
+const CROW_TREE_RADIUS_CELLS: i64 = 3;
+const CROW_PERCH_REACH_M: f64 = 48.0;
+const CROW_PERCH_SPACING_M: f64 = 8.0;
+const CROW_DISC_R: [f64; 3] = [7.0, 5.0, 3.0];
+/// Minimum contiguous vegetated park/lawn/field area (surveyed m²) to count as
+/// American crow foraging territory (~0.5 acre), excluding tiny median planters
+/// and pier landscaping strips.
+const CROW_MIN_AREA_M2: f64 = 2000.0;
 /// Street classes counted as street length (the offline check's coverage).
 pub const STREET_CLASSES: &[&str] = &["trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "trunk_link", "primary_link", "secondary_link", "tertiary_link"];
 
@@ -154,6 +174,8 @@ pub struct HabitatSources {
     pub structures: Option<Arc<StructureWorld>>,
     /// Ground heights when there is no street world.
     pub elevation: Option<Arc<ElevationGrid>>,
+    /// Whether Golden Gate Park's measured LiDAR canopy (`--park-canopy`) is drawn.
+    pub park_canopy: bool,
 }
 
 impl HabitatSources {
@@ -165,6 +187,7 @@ impl HabitatSources {
             elevation: street.is_none().then(|| Arc::new(world.elevation.clone())),
             street,
             structures: world.structures.clone(),
+            park_canopy: world.park.as_ref().is_some_and(|p| p.has_survey()),
         }
     }
 }
@@ -189,6 +212,7 @@ pub struct HabitatCounts {
     pub spots: usize,
     pub perches: usize,
     pub deck_perches: usize,
+    pub tree_perches: usize,
     /// Building edges near scored ground the build held (its largest temporary).
     pub edges: usize,
 }
@@ -223,6 +247,15 @@ impl HabitatGrid {
             "fauna: pigeon habitat {} x {} cells of {} m in {:.0} ms, {:.1} MB: {} scored ({} at 0.5+, {} woodland, {} under decks), {} ground spots, {} perches ({} under decks); from {} piers, {} stations and {} ferry points, {} bus stops, {} plazas, {} pedestrian ways, {} food places, {} lawns, {} woods",
             self.habitat.w, self.habitat.h, HABITAT_CELL_M, self.build_ms, self.habitat.heap_bytes() as f64 / 1e6, c.cells_scored, c.cells_half, c.cells_wood, c.cells_deck, c.spots, c.perches, c.deck_perches,
             c.pier_rings, c.transit_points, c.ferry_points, c.bus_stops, c.plazas, c.pedestrian_ways, c.food_places, c.lawns, c.woods
+        )
+    }
+
+    pub fn crow_line(&self) -> String {
+        let c = &self.counts;
+        format!(
+            "fauna: American crow habitat {} x {} cells of {} m in {:.0} ms, {:.1} MB: {} scored ({} at 0.5+, {} interior woodland excluded), {} open-turf spots, {} perches ({} tree crowns); from {} open-green areas, {} woods, {} nearby food places",
+            self.habitat.w, self.habitat.h, HABITAT_CELL_M, self.build_ms, self.habitat.heap_bytes() as f64 / 1e6, c.cells_scored, c.cells_half, c.cells_wood, c.spots, c.perches, c.tree_perches,
+            c.lawns, c.woods, c.food_places
         )
     }
 }
@@ -426,6 +459,15 @@ fn ring_sign(ring: &[[f64; 2]]) -> f64 {
         a += p[0] * q[1] - q[0] * p[1];
     }
     if a >= 0.0 { 1.0 } else { -1.0 }
+}
+
+fn ring_area(ring: &[[f64; 2]]) -> f64 {
+    let mut a = 0.0;
+    for i in 0..ring.len() {
+        let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+        a += p[0] * q[1] - q[0] * p[1];
+    }
+    0.5 * a.abs()
 }
 
 /// A building edge near scored ground (f32: the build holds ~0.7 M of them).
@@ -911,6 +953,507 @@ pub fn build_with(src: &HabitatSources, keep_raw: bool) -> HabitatGrid {
     HabitatGrid { habitat: Arc::new(habitat), counts, build_ms: t0.elapsed().as_secs_f64() * 1e3, raw }
 }
 
+/// (`--crows`) Dedicated American crow (*Corvus brachyrhynchos*) habitat for
+/// San Francisco: ONLY open unpaved foraging turf (parks, meadows, athletic
+/// fields, golf courses, cemeteries, gardens — Golden Gate Park, the Presidio,
+/// Lake Merced, Dolores Park, the Panhandle, Alamo Square, McLaren Park, etc.)
+/// within ~96 m of tall trees or woodland-edge canopy, with their homes/roosts
+/// placed high in tall tree crowns (`PERCH_TREE`) from Golden Gate Park's LiDAR
+/// canopy (`golden-gate-park-canopy.bin.gz`), DataSF mature street/park trees
+/// (`sf-tree-sizes.json.gz`), and OSM/WorldCover forest-edge canopy. Excludes
+/// piers, paved downtown plazas, treeless streets, and unbroken forest interiors.
+pub fn build_crow(src: &HabitatSources) -> HabitatGrid {
+    let t0 = Instant::now();
+    let gs = eo_data::groundscale::scale();
+    let city = &src.city;
+    let mut counts = HabitatCounts::default();
+
+    let (mut x0, mut z0, mut x1, mut z1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for b in &city.buildings {
+        for p in &b.ring {
+            x0 = x0.min(p[0] as f64);
+            z0 = z0.min(p[1] as f64);
+            x1 = x1.max(p[0] as f64);
+            z1 = z1.max(p[1] as f64);
+        }
+    }
+    if x0 > x1 {
+        (x0, z0, x1, z1) = (0.0, 0.0, 0.0, 0.0);
+    }
+    let pad = 200.0;
+    let cell = HABITAT_CELL_M;
+    let g = Grid { x0: (x0 - pad).floor(), z0: (z0 - pad).floor(), w: ((x1 - x0 + 2.0 * pad) / cell).ceil() as usize + 1, h: ((z1 - z0 + 2.0 * pad) / cell).ceil() as usize + 1, cell };
+    let n = g.w * g.h;
+    counts.cells = n;
+
+    let own_index;
+    let bidx: &BuildingIndex = match &src.street {
+        Some(sw) => &sw.buildings,
+        None => {
+            own_index = BuildingIndex::new(city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect());
+            &own_index
+        }
+    };
+
+    let mut open_mask = vec![0u16; n];
+    let mut wood_mask = vec![0u16; n];
+    let mut forest_mask = vec![0u16; n];
+    let mut plaza_mask = vec![0u16; n];
+    match eo_landmarks::plaza::load_areas(&src.paths.repo_root) {
+        Ok((greens, water)) => {
+            let k = &eo_landmarks::LandmarksJs::get().open_space.plaza;
+            let plan = eo_landmarks::plaza::plan(k, &greens, &water, Some(&|x: f64, z: f64| bidx.contains(x, z)));
+            for p in &plan.plazas {
+                let rings: Vec<&[[f64; 2]]> = p.rings.iter().map(|r| r.as_slice()).collect();
+                fill(&g, &rings, |c, b| plaza_mask[c] |= 1 << b);
+            }
+            let min_area = CROW_MIN_AREA_M2 * gs * gs;
+            for a in &greens {
+                let open = CROW_OPEN_KINDS.contains(&a.kind.as_str()) && a.ground == "vegetated" && ring_area(&a.polygon) >= min_area;
+                let wood = WOOD_KINDS.contains(&a.kind.as_str());
+                if !(open || wood) {
+                    continue;
+                }
+                let mut rings: Vec<&[[f64; 2]]> = vec![&a.polygon];
+                rings.extend(a.holes.iter().map(|h| h.as_slice()));
+                if open {
+                    counts.lawns += 1;
+                    fill(&g, &rings, |c, b| open_mask[c] |= 1 << b);
+                } else {
+                    counts.woods += 1;
+                    fill(&g, &rings, |c, b| wood_mask[c] |= 1 << b);
+                    if CROW_FOREST_KINDS.contains(&a.kind.as_str()) {
+                        fill(&g, &rings, |c, b| forest_mask[c] |= 1 << b);
+                    }
+                }
+            }
+        }
+        Err(e) => eprintln!("fauna (crow): no greens ({e:#})"),
+    }
+    // Paved plazas carved out of open parks (e.g. Union Square, Civic Center Plaza) are not crow turf.
+    for c in 0..n {
+        open_mask[c] &= !plaza_mask[c];
+    }
+
+    let mut tree_mask = vec![0u16; n];
+    match eo_data::LandCover::load(&src.paths) {
+        Ok(land) => {
+            for c in 0..n {
+                for b in 0..SUB * SUB {
+                    let p = g.sample(c, b);
+                    if land.class_at(p[0], p[1]) == 10 {
+                        tree_mask[c] |= 1 << b;
+                    }
+                }
+            }
+        }
+        Err(e) => eprintln!("fauna (crow): no land cover ({e:#})"),
+    }
+
+    let ground = |x: f64, z: f64| -> f64 {
+        match (&src.street, &src.elevation) {
+            (Some(sw), _) => sw.ground(x, z),
+            (None, Some(e)) => e.ground(x, z),
+            _ => 0.0,
+        }
+    };
+    // O(1) elevation lookup for park/tree canopy queries without triggering
+    // lazy street-tile surface or paving cache builds across the whole city.
+    let fast_ground = |x: f64, z: f64| -> f64 {
+        match (&src.street, &src.elevation) {
+            (Some(sw), _) => sw.terrain.grid.ground(x, z),
+            (None, Some(e)) => e.ground(x, z),
+            _ => 0.0,
+        }
+    };
+
+    // Collect ONLY actually drawn tall trees (homes/roosts) so no crow ever
+    // perches in empty sky: Golden Gate Park survey crowns (only when
+    // `--park-canopy` is drawn), hill-park LiDAR trees, drawn park lattice
+    // trees (`ground_cover::installed()`), and DataSF mature street/park trees.
+    // OSM forest/wood & WorldCover class 10 only set `has_tall_tree` for
+    // habitat scoring — never synthetic mid-air perches.
+    #[derive(Clone, Copy)]
+    struct TreePt {
+        cell: u32,
+        pos: [f64; 2],
+        y: f32,
+        half_len: f32,
+        yaw: f32,
+    }
+    let mut tree_pts: Vec<TreePt> = vec![];
+    let mut measured_in_cell = vec![0u8; n];
+    let mut has_tall_tree = vec![false; n];
+    let sea = eo_water::SEA_LEVEL_Y;
+    let tree_blocked = |x: f64, z: f64| bidx.contains(x, z) || fast_ground(x, z) < sea + 0.3;
+
+    // 1. Measured Golden Gate Park LiDAR canopy crowns (ONLY when drawn with `--park-canopy`).
+    if src.park_canopy {
+        if let Ok(crowns) = eo_landmarks::park_canopy::Crown::load(&src.paths.repo_root) {
+            for cr in crowns {
+                if (cr.height as f64) < CROW_TREE_MIN_H_M {
+                    continue;
+                }
+                let Some(c) = g.cell_of(cr.x, cr.z) else { continue };
+                has_tall_tree[c] = true;
+                if measured_in_cell[c] < 6 {
+                    measured_in_cell[c] += 1;
+                    let y = fast_ground(cr.x, cr.z) + (cr.height as f64 * 0.80).clamp(6.0, 28.0);
+                    let yaw = (TAU * eo_sim::rng::Key::new().str("crow-crown").int(c as u64).sep().int(measured_in_cell[c] as u64).draw()) as f32;
+                    tree_pts.push(TreePt { cell: c as u32, pos: [cr.x, cr.z], y: y as f32, half_len: (cr.minor * 0.12).clamp(0.15, 0.5), yaw });
+                }
+            }
+        }
+    }
+
+    // 2 & 3. Drawn hill-park LiDAR trees and park lattice trees, queried ONLY
+    // in cells that contain or border vegetated parks/woods (never the whole city).
+    let mut park_band = vec![false; n];
+    for c in 0..n {
+        if open_mask[c] == 0 && wood_mask[c] == 0 {
+            continue;
+        }
+        let (i, j) = ((c % g.w) as i64, (c / g.w) as i64);
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let (ii, jj) = (i + di, j + dj);
+                if ii >= 0 && jj >= 0 && (ii as usize) < g.w && (jj as usize) < g.h {
+                    park_band[jj as usize * g.w + ii as usize] = true;
+                }
+            }
+        }
+    }
+    let cover_opt = eo_landmarks::ground_cover::installed();
+    for c in 0..n {
+        if !park_band[c] {
+            continue;
+        }
+        let (i, j) = (c % g.w, c / g.w);
+        let (cx0, cz0) = (g.x0 + i as f64 * g.cell, g.z0 + j as f64 * g.cell);
+        let (cx1, cz1) = (cx0 + g.cell, cz0 + g.cell);
+        for lt in crate::props::lidar_trees::placed_in(cx0, cz0, cx1, cz1, &fast_ground, &tree_blocked, false) {
+            if lt.height_m < 6.5 {
+                continue;
+            }
+            has_tall_tree[c] = true;
+            if measured_in_cell[c] < 6 {
+                measured_in_cell[c] += 1;
+                let y = lt.y + (lt.height_m * 0.84).clamp(5.2, 26.0);
+                tree_pts.push(TreePt { cell: c as u32, pos: [lt.x, lt.z], y: y as f32, half_len: (lt.crown_r_m * 0.14).clamp(0.15, 0.5) as f32, yaw: lt.yaw as f32 });
+            }
+        }
+        if let Some(cover) = cover_opt {
+            let sp_h = |name: &str| {
+                eo_props::eztree::ez_species(name)
+                    .map(|s| s.height_m)
+                    .unwrap_or(9.8)
+            };
+            let (oak_h, ash_h, high_h) = (sp_h("street-oak"), sp_h("street-ash"), sp_h("street-high"));
+            for tr in cover.park_trees(cx0, cz0, cx1, cz1, &fast_ground, &tree_blocked) {
+                if !crate::props::vegetation::park_tree_canopy_ok(tr.x, tr.z) || crate::props::lidar_trees::covers(tr.x, tr.z) {
+                    continue;
+                }
+                has_tall_tree[c] = true;
+                if measured_in_cell[c] < 6 {
+                    measured_in_cell[c] += 1;
+                    let (base_h, frac_h) = match tr.species {
+                        "park-oak" => (oak_h, 0.88),
+                        "park-ash" => (ash_h, 0.88),
+                        _ => (high_h, 0.85),
+                    };
+                    // Sentinel perches sit squarely on the upper crown apex (centered over the
+                    // trunk/crown top, never overhanging sideways past a tapered crown tip).
+                    let h = (tr.scale * base_h * frac_h).clamp(5.0, 26.0);
+                    let r_off = (tr.scale * 0.15).clamp(0.05, 0.22);
+                    let px = tr.x + tr.yaw.cos() * r_off;
+                    let pz = tr.z + tr.yaw.sin() * r_off;
+                    tree_pts.push(TreePt { cell: c as u32, pos: [px, pz], y: (tr.y + h) as f32, half_len: (tr.scale * 0.18).clamp(0.10, 0.25) as f32, yaw: tr.yaw as f32 });
+                }
+            }
+        }
+    }
+
+    // 4. DataSF mature street & park-edge trees (always drawn in SF; >= 6.5 m tall).
+    if let Ok(ts) = eo_data::tree_sizes::TreeSizes::load(&src.paths) {
+        for (i, t) in ts.trees.iter().enumerate() {
+            let Some((crown_d, h)) = ts.size(i) else { continue };
+            if h < 6.5 {
+                continue;
+            }
+            let p = eo_data::groundscale::plan([t.x, t.z]);
+            if bidx.contains(p[0], p[1]) {
+                continue;
+            }
+            let Some(c) = g.cell_of(p[0], p[1]) else { continue };
+            if h >= CROW_TREE_MIN_H_M {
+                has_tall_tree[c] = true;
+            }
+            if park_band[c] && measured_in_cell[c] < 6 {
+                measured_in_cell[c] += 1;
+                let y = fast_ground(p[0], p[1]) + (h * 0.80).clamp(5.0, 24.0);
+                let yaw = (TAU * eo_sim::rng::Key::new().str("crow-tree").int(t.treeid as u64).draw()) as f32;
+                tree_pts.push(TreePt { cell: c as u32, pos: p, y: y as f32, half_len: (crown_d * 0.08).clamp(0.15, 0.5) as f32, yaw });
+            }
+        }
+    }
+
+    // 5. Mark OSM forest/wood & ESA WorldCover tree cover for `near_trees` scoring ONLY
+    //    (never synthesising unrendered mid-air perches).
+    for c in 0..n {
+        let canopy = forest_mask[c] | tree_mask[c];
+        if canopy.count_ones() >= 2 || forest_mask[c] != 0 {
+            has_tall_tree[c] = true;
+        }
+    }
+    tree_pts.sort_by_key(|t| t.cell);
+    let trees_of = |c: usize| -> &[TreePt] {
+        let lo = tree_pts.partition_point(|t| (t.cell as usize) < c);
+        let hi = tree_pts.partition_point(|t| (t.cell as usize) <= c);
+        &tree_pts[lo..hi]
+    };
+
+    // Dilate tall-tree presence by 3 cells (~96 m): crows require tall trees nearby.
+    let mut near_trees = vec![false; n];
+    for c in 0..n {
+        if !has_tall_tree[c] {
+            continue;
+        }
+        let (i, j) = ((c % g.w) as i64, (c / g.w) as i64);
+        for dj in -CROW_TREE_RADIUS_CELLS..=CROW_TREE_RADIUS_CELLS {
+            for di in -CROW_TREE_RADIUS_CELLS..=CROW_TREE_RADIUS_CELLS {
+                let (ii, jj) = (i + di, j + dj);
+                if ii >= 0 && jj >= 0 && (ii as usize) < g.w && (jj as usize) < g.h {
+                    near_trees[jj as usize * g.w + ii as usize] = true;
+                }
+            }
+        }
+    }
+
+    // Nearby food density only adjusts flush wariness (busy neighborhood parks vs quiet preserves);
+    // it NEVER lifts a non-park cell into crow habitat.
+    let mut food_n = vec![0u16; n];
+    let food_reach = FOOD_REACH_M * gs;
+    for b in city.buildings.iter().filter(|b| FOOD_AMENITIES.contains(&b.tags.amenity.as_str())) {
+        counts.food_places += 1;
+        let m = b.ring.len().max(1) as f64;
+        let p = [b.ring.iter().map(|q| q[0] as f64).sum::<f64>() / m, b.ring.iter().map(|q| q[1] as f64).sum::<f64>() / m];
+        if let Some((i0, i1, j0, j1)) = g.cells_in(p[0] - food_reach, p[1] - food_reach, p[0] + food_reach, p[1] + food_reach) {
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    let c = j * g.w + i;
+                    let q = g.centre(c);
+                    if (q[0] - p[0]).hypot(q[1] - p[1]) <= food_reach {
+                        food_n[c] = food_n[c].saturating_add(1);
+                    }
+                }
+            }
+        }
+    }
+
+    // Score each cell: ONLY unpaved open park/lawn/field/golf/cemetery turf near tall trees,
+    // excluding deep unbroken closed forest interior.
+    let mut score = vec![0u8; n];
+    let mut kinds = vec![0u8; n];
+    for c in 0..n {
+        let share = |m: u16| m.count_ones() as f64 / (SUB * SUB) as f64;
+        let open = share(open_mask[c] & !wood_mask[c]);
+        let wood = share(wood_mask[c]);
+        let interior_veto = smooth(0.75, 0.95, wood) * (1.0 - smooth(0.05, 0.25, open));
+        let s = if near_trees[c] { smooth(0.15, 0.55, open) * (1.0 - interior_veto) } else { 0.0 };
+        score[c] = (s * 255.0).round().clamp(0.0, 255.0) as u8;
+        let mut k = 0u8;
+        if score[c] > 0 {
+            k |= KIND_LAWN;
+            if food_n[c] >= 3 {
+                k |= KIND_FOOD;
+            }
+        }
+        if interior_veto >= 0.5 {
+            k |= KIND_WOOD;
+            counts.cells_wood += 1;
+        }
+        kinds[c] = k;
+        counts.cells_scored += (score[c] > 0) as usize;
+        counts.cells_half += (score[c] >= 128) as usize;
+    }
+
+    let spot_min = (SPOT_MIN * 255.0).round() as u8;
+    let scored = |c: usize| score[c] >= spot_min && kinds[c] & KIND_WOOD == 0;
+    let on_road = |x: f64, z: f64| src.street.as_ref().is_some_and(|sw| sw.on_other_carriageway(x, z, usize::MAX));
+    let standable = |p: [f64; 2], slack: f64| -> bool {
+        let in_scored = |x: f64, z: f64| g.cell_of(x, z).is_some_and(scored);
+        in_scored(p[0], p[1])
+            && (slack <= 0.0 || (0..4).all(|k| {
+                let a = k as f64 * TAU / 4.0 + 0.4;
+                in_scored(p[0] + slack * a.cos(), p[1] + slack * a.sin())
+            }))
+            && !bidx.contains(p[0], p[1])
+            && !on_road(p[0], p[1])
+    };
+    let disc_ok = |c: [f64; 2], r: f64| -> bool {
+        standable(c, 0.0) && (0..8).all(|k| {
+            let a = k as f64 * TAU / 8.0;
+            standable([c[0] + r * a.cos(), c[1] + r * a.sin()], SPOT_SLACK_M) && standable([c[0] + 0.5 * r * a.cos(), c[1] + 0.5 * r * a.sin()], 0.0)
+        })
+    };
+
+    // Fallback high roof eaves only for scored crow cells that have < 2 tree perches within reach.
+    let perch_reach = CROW_PERCH_REACH_M * gs;
+    let reach_cells = (perch_reach / cell).ceil() as i64 + 1;
+    let mut need_eave_dilated = vec![false; n];
+    let mut cell_tree_perches: Vec<(u32, Perch)> = vec![];
+    let mut tree_count_per_cell = vec![0u8; n];
+
+    let mut spots: Vec<(u32, GroundSpot)> = vec![];
+    for c in 0..n {
+        if !scored(c) {
+            continue;
+        }
+        let turf_mask = open_mask[c] & !wood_mask[c];
+        let mut kept: Vec<[f64; 2]> = vec![];
+        for b in bits_hashed(c, turf_mask) {
+            if kept.len() >= MAX_SPOTS {
+                break;
+            }
+            let p = g.sample(c, b);
+            if kept.iter().any(|k| (k[0] - p[0]).hypot(k[1] - p[1]) < SPOT_SPACING_M) {
+                continue;
+            }
+            if let Some(&r) = CROW_DISC_R.iter().find(|&&r| disc_ok(p, r)) {
+                kept.push(p);
+                spots.push((c as u32, GroundSpot::disc(p, r, ground(p[0], p[1]), KIND_LAWN)));
+            }
+        }
+        if kept.is_empty() {
+            continue;
+        }
+        // Gather tall tree perches (`PERCH_TREE`) within 48 m of this foraging cell.
+        let centre = g.centre(c);
+        let (i, j) = ((c % g.w) as i64, (c / g.w) as i64);
+        let mut near_trees_pts: Vec<(f64, TreePt)> = vec![];
+        for dj in -reach_cells..=reach_cells {
+            for di in -reach_cells..=reach_cells {
+                let (ii, jj) = (i + di, j + dj);
+                if ii < 0 || jj < 0 || ii as usize >= g.w || jj as usize >= g.h {
+                    continue;
+                }
+                for &tp in trees_of(jj as usize * g.w + ii as usize) {
+                    let d = (tp.pos[0] - centre[0]).hypot(tp.pos[1] - centre[1]);
+                    if d <= perch_reach {
+                        near_trees_pts.push((d, tp));
+                    }
+                }
+            }
+        }
+        near_trees_pts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.pos[0].total_cmp(&b.1.pos[0])).then(a.1.pos[1].total_cmp(&b.1.pos[1])));
+        let mut kept_p: Vec<[f64; 2]> = vec![];
+        for (_, tp) in near_trees_pts {
+            if kept_p.len() >= MAX_PERCHES {
+                break;
+            }
+            if kept_p.iter().any(|k| (k[0] - tp.pos[0]).hypot(k[1] - tp.pos[1]) < CROW_PERCH_SPACING_M) {
+                continue;
+            }
+            kept_p.push(tp.pos);
+            cell_tree_perches.push((c as u32, Perch { pos: [tp.pos[0] as f32, tp.y, tp.pos[1] as f32], yaw: tp.yaw, half_len: tp.half_len, kind: PERCH_TREE }));
+        }
+        tree_count_per_cell[c] = kept_p.len() as u8;
+        if kept_p.len() < 2 {
+            for dj in -reach_cells..=reach_cells {
+                for di in -reach_cells..=reach_cells {
+                    let (ii, jj) = (i + di, j + dj);
+                    if ii >= 0 && jj >= 0 && (ii as usize) < g.w && (jj as usize) < g.h {
+                        need_eave_dilated[jj as usize * g.w + ii as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    counts.tree_perches = cell_tree_perches.len();
+    let mut perches = cell_tree_perches;
+
+    // Secondary high park-edge eaves ONLY where a scored cell found < 2 tall trees.
+    if need_eave_dilated.iter().any(|&v| v) {
+        let lift = eo_assets::placement::PlacementConstants::load().map(|c| c.construction_lift_m).unwrap_or(0.0);
+        let mut edges: Vec<Edge> = vec![];
+        for b in &city.buildings {
+            let r: Vec<[f64; 2]> = b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
+            if r.len() < 3 || !(8.0..=28.0).contains(&(b.height as f64)) {
+                continue;
+            }
+            if !r.iter().any(|p| g.cell_of(p[0], p[1]).is_some_and(|c| need_eave_dilated[c])) {
+                continue;
+            }
+            let sign = ring_sign(&r);
+            let roof = r.iter().map(|p| ground(p[0], p[1])).fold(f64::MIN, f64::max) + lift + b.height as f64;
+            for k in 0..r.len() {
+                let (p, q) = (r[k], r[(k + 1) % r.len()]);
+                let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+                if len < EAVE_MIN_LEN_M {
+                    continue;
+                }
+                let dir = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+                let mid = [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
+                let Some(c) = g.cell_of(mid[0], mid[1]) else { continue };
+                if !need_eave_dilated[c] {
+                    continue;
+                }
+                let f = |v: [f64; 2]| [v[0] as f32, v[1] as f32];
+                edges.push(Edge { cell: c as u32, mid: f(mid), dir: f(dir), n: f([sign * dir[1], -sign * dir[0]]), len: len as f32, roof: roof as f32, food: false, eave: true });
+            }
+        }
+        edges.sort_by_key(|e| e.cell);
+        let edges_of = |c: usize| -> &[Edge] {
+            let lo = edges.partition_point(|e| (e.cell as usize) < c);
+            let hi = edges.partition_point(|e| (e.cell as usize) <= c);
+            &edges[lo..hi]
+        };
+        for c in 0..n {
+            if !scored(c) || tree_count_per_cell[c] >= 2 {
+                continue;
+            }
+            let centre = g.centre(c);
+            let (i, j) = ((c % g.w) as i64, (c / g.w) as i64);
+            let mut near_eaves: Vec<(f64, &Edge)> = vec![];
+            for dj in -reach_cells..=reach_cells {
+                for di in -reach_cells..=reach_cells {
+                    let (ii, jj) = (i + di, j + dj);
+                    if ii < 0 || jj < 0 || ii as usize >= g.w || jj as usize >= g.h {
+                        continue;
+                    }
+                    for e in edges_of(jj as usize * g.w + ii as usize) {
+                        let d = (e.mid[0] as f64 - centre[0]).hypot(e.mid[1] as f64 - centre[1]);
+                        if d <= perch_reach {
+                            near_eaves.push((d, e));
+                        }
+                    }
+                }
+            }
+            near_eaves.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut kept_e: Vec<[f64; 2]> = vec![];
+            let need = (MAX_PERCHES - tree_count_per_cell[c] as usize).min(2);
+            for (_, e) in near_eaves {
+                if kept_e.len() >= need {
+                    break;
+                }
+                let (mid, en) = (e.mid(), e.n());
+                if kept_e.iter().any(|k| (k[0] - mid[0]).hypot(k[1] - mid[1]) < PERCH_SPACING_M) {
+                    continue;
+                }
+                kept_e.push(mid);
+                let p = [mid[0] - en[0] * 0.25, mid[1] - en[1] * 0.25];
+                perches.push((c as u32, Perch { pos: [p[0] as f32, e.roof, p[1] as f32], yaw: en[0].atan2(en[1]) as f32, half_len: (0.5 * e.len as f64 - 0.5).clamp(0.3, 4.0) as f32, kind: PERCH_EAVE }));
+            }
+        }
+    }
+
+    counts.spots = spots.len();
+    counts.perches = perches.len();
+    let habitat = Habitat::pack([g.x0, g.z0], cell, g.w, g.h, score, kinds, spots, perches);
+    HabitatGrid { habitat: Arc::new(habitat), counts, build_ms: t0.elapsed().as_secs_f64() * 1e3, raw: None }
+}
+
 /// Street length per cell (world m): the city's at-grade streets of `STREET_CLASSES`.
 pub fn street_length(city: &City, hab: &Habitat) -> Vec<f32> {
     let mut len = vec![0f32; hab.w * hab.h];
@@ -997,7 +1540,7 @@ mod tests {
         G.get_or_init(|| {
             let city = city();
             let sw = street_world(&city);
-            let g = build(&HabitatSources { paths: DataPaths::discover().unwrap(), city: city.clone(), street: Some(sw), structures: None, elevation: None });
+            let g = build(&HabitatSources { paths: DataPaths::discover().unwrap(), city: city.clone(), street: Some(sw), structures: None, elevation: None, park_canopy: false });
             eprintln!("{}", g.line());
             (g, city)
         })
@@ -1093,6 +1636,80 @@ mod tests {
         assert!(quiet <= 12, "a quiet street holds {quiet} birds");
     }
 
+    /// (`--crows`) American crow habitat scores ONLY real SF crow locations
+    /// (parks, meadows, golf courses and woodland edges with tall tree homes)
+    /// and excludes piers, paved downtown plazas, and treeless residential streets.
+    #[test]
+    fn the_crow_habitat_scores_parks_with_trees_and_excludes_piers_and_concrete() {
+        let city = city();
+        let sw = street_world(&city);
+        let g = build_crow(&HabitatSources { paths: DataPaths::discover().unwrap(), city: city.clone(), street: Some(sw), structures: None, elevation: None, park_canopy: true });
+        eprintln!("{}", g.crow_line());
+        let h = &g.habitat;
+        assert!(h.heap_bytes() < 16_000_000, "the crow grid holds {} MB", h.heap_bytes() / 1_000_000);
+        // Real SF American crow strongholds (parks, meadows, Presidio, golf/lake margins with tall trees).
+        for (name, lat, lon) in [
+            ("Golden Gate Park (Lindley Meadow)", 37.7688, -122.4820),
+            ("Golden Gate Park (Conservatory Valley)", 37.7715, -122.4600),
+            ("The Presidio (Main Post)", 37.7995, -122.4575),
+            ("Dolores Park", 37.7596, -122.4269),
+            ("The Panhandle", 37.7724, -122.4445),
+            ("Alamo Square", 37.7762, -122.4346),
+            ("Lake Merced / Harding Park", 37.7250, -122.4930),
+        ] {
+            let s = best_near(h, at(&city, lat, lon));
+            eprintln!("crow habitat {name}: {s:.2}");
+            assert!(s >= 0.5, "{name} should be strong American crow habitat (got {s:.2})");
+        }
+        // Non-crow places: piers, paved downtown plazas, concrete FiDi/SOMA streets, treeless residential blocks.
+        for (name, lat, lon) in [
+            ("Pier 39", 37.8087, -122.4098),
+            ("Union Square (paved plaza)", 37.7880, -122.4075),
+            ("Financial District (Montgomery & California)", 37.7931, -122.4027),
+            ("SOMA (7th & Harrison)", 37.7755, -122.4066),
+            ("Outer Sunset (40th & Kirkham)", 37.7600, -122.4990),
+            ("Excelsior residential", 37.7240, -122.4320),
+        ] {
+            let s = best_near(h, at(&city, lat, lon));
+            eprintln!("non-crow location {name}: {s:.2}");
+            assert!(s < 0.25, "{name} should NOT spawn American crows (got {s:.2})");
+        }
+        assert!(g.counts.tree_perches > 1000, "crow homes should be tall tree perches ({})", g.counts.tree_perches);
+        assert!(g.counts.tree_perches * 100 / g.counts.perches.max(1) >= 80, "most crow perches must be trees ({} of {})", g.counts.tree_perches, g.counts.perches);
+        // Run the live crow layer: spawns in Golden Gate Park & Dolores Park, ZERO on Pier 39,
+        // Union Square, Financial District, SOMA (7th & Harrison) or Outer Sunset.
+        let run_crows = |lat: f64, lon: f64, hour: f64, radius: f64| {
+            let c = at(&city, lat, lon);
+            let mut p = eo_sim::fauna::Pigeons::new_with_species(None, Some(h.clone()), 1);
+            let hd = p.handle();
+            hd.set_hour(hour);
+            hd.set_player(Some([c[0], 0.0, c[1] + 150.0]));
+            for _ in 0..300 {
+                p.begin(None, std::iter::empty());
+                p.step(1.0 / 60.0);
+            }
+            p.write_output();
+            let near: Vec<_> = p.out.iter().filter(|b| (b.pos[0] as f64 - c[0]).hypot(b.pos[2] as f64 - c[1]) < radius).copied().collect();
+            for b in near.iter().filter(|b| b.on_ground()) {
+                let k = h.cell_at(b.pos[0] as f64, b.pos[2] as f64).unwrap();
+                assert!(h.score[k] > 0 && h.kinds[k] & KIND_WOOD == 0, "a crow on unscored or woodland ground");
+            }
+            (near.len(), near.iter().filter(|b| b.on_ground()).count(), near.iter().filter(|b| b.state == eo_sim::fauna::BirdState::Perched as u8).count())
+        };
+        let (ggp_n, ggp_g, ggp_p) = run_crows(37.7688, -122.4820, 12.0, 150.0);
+        eprintln!("Golden Gate Park at noon: {ggp_n} crows ({ggp_g} foraging, {ggp_p} in trees)");
+        assert!(ggp_n >= 4 && ggp_g > 0, "crows active in Golden Gate Park");
+        let (ggp_night_n, ggp_night_g, ggp_night_p) = run_crows(37.7688, -122.4820, 23.0, 150.0);
+        eprintln!("Golden Gate Park at 23:00: {ggp_night_n} crows ({ggp_night_g} ground, {ggp_night_p} roosting in trees)");
+        assert_eq!(ggp_night_g, 0, "no crows on the ground at night");
+        assert!(ggp_night_p > 0, "crows roost in trees at night");
+        // Pier 39 boardwalk itself (within 90 m; Waterfront Park lawn starts ~102 m across Embarcadero).
+        assert_eq!(run_crows(37.8087, -122.4098, 12.0, 90.0).0, 0, "no crows on Pier 39");
+        assert_eq!(run_crows(37.7880, -122.4075, 12.0, 150.0).0, 0, "no crows at Union Square paved plaza");
+        assert_eq!(run_crows(37.7931, -122.4027, 12.0, 150.0).0, 0, "no crows in Financial District concrete");
+        assert_eq!(run_crows(37.7600, -122.4990, 12.0, 150.0).0, 0, "no crows in Outer Sunset residential");
+    }
+
     /// `EO_PIGEON_HABITAT_JSON=<file>`: write the grid for the offline check
     /// (`scripts/fauna/check-pigeon-habitat.py`); skipped without it.
     #[test]
@@ -1104,7 +1721,7 @@ mod tests {
         let (_, city) = grid();
         let paths = DataPaths::discover().unwrap();
         let sw = street_world(city);
-        let g = build_with(&HabitatSources { paths, city: city.clone(), street: Some(sw), structures: None, elevation: None }, true);
+        let g = build_with(&HabitatSources { paths, city: city.clone(), street: Some(sw), structures: None, elevation: None, park_canopy: false }, true);
         let v = dump_json(&g, city);
         std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
         eprintln!("fauna: habitat dump at {path}");

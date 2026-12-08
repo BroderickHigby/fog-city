@@ -55,6 +55,41 @@
 //! lists overflowed (counted as such) or an object changed class (no
 //! streamed write in those frames).
 //!
+//! Turn memory (`TurnMemory`, on unless `--no-turn-memory`). A view the
+//! camera turned away from leaves the window after `WINDOW` read-backs (about
+//! a second); turning back to it within `MEMORY` read-backs (about 8 s) is no
+//! cut (under 90 degrees a frame), so its newly visible objects outran the
+//! window's bounds (the bench's turn-arounds: a 180-degree turn in 0.25 s,
+//! held 2 s, turned back, overflowed the landmarks' and the late lists at
+//! 1:1). In a fast turn (over `FAST_TURN` a frame) and the `FULL_FRAMES`
+//! frames after it, each list is drawn to at least the reserve of the largest
+//! count it read back over the memory, at most `MEMORY_CAP` commands over its
+//! window bound (a stale spike cannot bloat a turn's lists).
+//!
+//! Overflow window (`OverflowWindow`, on unless `--no-overflow-window`). An
+//! overflow in a frame of the window's view (no cut since) recovers from the
+//! window: the overflowing read-back's counts are the frame's true counts, they
+//! join the window, and the coming frames are drawn to their reserve (a late
+//! list floored by its early list's, which covers the frame's early and late
+//! counts together). No conservative cull is waited for: that wait held the
+//! render thread for the GPU's whole frame in flight, 4-5 ms, once for each
+//! frame encoded before the read-back (two at 1:1 on the park walk and the
+//! turn-arounds, each pushing its frame past the 10 ms budget). A list still
+//! drawn to a recovery's bounds (a cut's cull, a raise below, its seed) has them
+//! raised to the same reserve until the recovery ends. A cold list and a cut
+//! still recover with the waited-for cull where the list has one, and an
+//! overflow outside the window's view as below (`--no-overflow-window`: every
+//! overflow does, as before).
+//!
+//! Raised bounds (`smooth_overflow_bounds`). An overflow the window does not
+//! take recovers for `FULL_FRAMES` frames. A list with the waited-for cull
+//! (`EntryOptions::recover_sync`) waits for it when it is cold, when its window
+//! still holds the view before a cut, or when it is already recovering.
+//! Otherwise, and always for a list without that cull, the list is raised on
+//! the CPU at once, nothing waited for: to twice the reserve of its window's
+//! peak and the overflowing count (at least twice the bound it was drawn
+//! with), a late list floored by its early list's.
+//!
 //! Off (`--no-count-emulation`) the renderer keeps its uncompacted fallback,
 //! as before the emulation. With `--bounded-draws` (bounds.rs) the lists that
 //! count guards are not registered here; the rest still are.
@@ -92,6 +127,13 @@ pub const TURN_SLACK: f32 = 1e-4;
 pub const STALE_FRAMES: u64 = 2 * RING as u64 + 2;
 /// Encoded frames remembered for the early lists' exact bound.
 const LOG_FRAMES: usize = 2 * RING + 8;
+/// (turn memory) Read-backs a list's memory holds (8 s at 60 Hz).
+pub const MEMORY: usize = 480;
+/// (turn memory) A frame turning more than this (radians, 4 degrees) is a fast
+/// turn: the objects it brings into view can outrun the window's bounds.
+pub const FAST_TURN: f32 = 0.07;
+/// (turn memory) The most commands the memory adds over a list's window bound.
+pub const MEMORY_CAP: u32 = 1024;
 
 /// The motion-aware bounds' switch: `--no-motion-bounds` floors every late
 /// list by its early one and draws every early list to its reserve, as before.
@@ -155,6 +197,74 @@ impl CutWindow {
         impl Drop for Restore {
             fn drop(&mut self) {
                 CUT_WINDOW_SCOPE.with(|s| s.set(self.0));
+            }
+        }
+        let _restore = Restore(old);
+        body()
+    }
+}
+
+/// The turn memory's switch: `--no-turn-memory` draws a fast turn's lists to
+/// the window's bounds alone, as before.
+pub struct TurnMemory;
+
+thread_local! {
+    static TURN_MEMORY_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+impl TurnMemory {
+    /// The switch (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-turn-memory";
+
+    /// Whether a registry made now remembers (unless `--no-turn-memory`, or a
+    /// `with` scope on this thread says otherwise).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        TURN_MEMORY_SCOPE.with(|s| s.get()).unwrap_or_else(|| *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH)))
+    }
+
+    /// Runs `body` with registries made meanwhile on this thread remembering
+    /// or not (tests: the two side by side in one process).
+    pub fn with<R>(on: bool, body: impl FnOnce() -> R) -> R {
+        let old = TURN_MEMORY_SCOPE.with(|s| s.replace(Some(on)));
+        struct Restore(Option<bool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                TURN_MEMORY_SCOPE.with(|s| s.set(self.0));
+            }
+        }
+        let _restore = Restore(old);
+        body()
+    }
+}
+
+/// An overflow outside a cut recovers from the read-back window it joins,
+/// without a waited-for recovery cull (module docs).
+pub struct OverflowWindow;
+
+thread_local! {
+    static OVERFLOW_WINDOW_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+impl OverflowWindow {
+    /// The switch (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-overflow-window";
+
+    /// Whether a registry made now recovers an overflow from its window
+    /// (unless `--no-overflow-window`, or a `with` scope on this thread says otherwise).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        OVERFLOW_WINDOW_SCOPE.with(|s| s.get()).unwrap_or_else(|| *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH)))
+    }
+
+    /// Runs `body` with registries made meanwhile on this thread recovering an
+    /// overflow from the window or not (tests: the two side by side in one process).
+    pub fn with<R>(on: bool, body: impl FnOnce() -> R) -> R {
+        let old = OVERFLOW_WINDOW_SCOPE.with(|s| s.replace(Some(on)));
+        struct Restore(Option<bool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                OVERFLOW_WINDOW_SCOPE.with(|s| s.set(self.0));
             }
         }
         let _restore = Restore(old);
@@ -253,6 +363,8 @@ pub struct Stats {
     pub chained_frames: u64,
     /// Synchronous recovery culls executed for this entry (`prepare_recovery`).
     pub recovery_syncs: u64,
+    /// (`OverflowWindow`) Overflows recovered from the window, no cull waited for.
+    pub window_recoveries: u64,
     /// Whether this entry was active on the most recent frame.
     pub active: bool,
 }
@@ -303,6 +415,9 @@ struct Entry {
     /// Per frame read back, its eye step (negative: none known, the
     /// recovery's counts).
     steps: VecDeque<f32>,
+    /// (`TurnMemory`) The counts of the last `MEMORY` frames read back since
+    /// the last cut (newest last).
+    memory: VecDeque<Vec<u32>>,
     /// The newest frame read back: its number and counts.
     newest: Option<(u64, Vec<u32>)>,
     /// The last encoded frames (oldest first).
@@ -345,6 +460,12 @@ struct State {
     motion: bool,
     /// A cut starts a fresh window (`CutWindow`).
     cut_window: bool,
+    /// A fast turn draws to the memory's counts (`TurnMemory`).
+    turn_memory: bool,
+    /// (`TurnMemory`) Frames still drawn to the memory: `FULL_FRAMES` from a fast turn's.
+    turn_left: u64,
+    /// An overflow outside a cut recovers from the window (`OverflowWindow`).
+    overflow_window: bool,
     /// (`CutWindow`) The last frame's `ViewStep::occlusion`: a change is a cut.
     last_occlusion: Option<bool>,
     /// Frames encoded so far (`encode_copies`): the next one's number.
@@ -473,7 +594,7 @@ fn early_reserve(early: u32, late: u32, capacity: u32) -> u32 {
 
 impl Counts {
     pub fn new(device: &wgpu::Device) -> Arc<Self> {
-        Arc::new(Self { device: device.clone(), state: Mutex::new(State { entries: vec![], motion: MotionBounds::wanted(), cut_window: CutWindow::wanted(), last_occlusion: None, seq: 0, step: None, encodes: 0 }) })
+        Arc::new(Self { device: device.clone(), state: Mutex::new(State { entries: vec![], motion: MotionBounds::wanted(), cut_window: CutWindow::wanted(), turn_memory: TurnMemory::wanted(), turn_left: 0, overflow_window: OverflowWindow::wanted(), last_occlusion: None, seq: 0, step: None, encodes: 0 }) })
     }
 
     /// Register a count buffer (it needs `COPY_SRC`) and the lists it counts.
@@ -515,6 +636,7 @@ impl Counts {
             history: VecDeque::new(),
             turns: VecDeque::new(),
             steps: VecDeque::new(),
+            memory: VecDeque::new(),
             newest: None,
             log: VecDeque::new(),
             fallback: full.clone(),
@@ -542,13 +664,16 @@ impl Counts {
         let st = &mut *guard;
         st.step = step;
         st.encodes = 0;
+        if st.turn_memory {
+            st.turn_left = if step.is_some_and(|s| s.turn > FAST_TURN) { FULL_FRAMES } else { st.turn_left.saturating_sub(1) };
+        }
         if let Some(occlusion) = step.map(|s| s.occlusion) {
             if st.cut_window && st.last_occlusion.is_some_and(|o| o != occlusion) {
                 Self::cut(st); // the occlusion turned on or off: another view's counts
             }
             st.last_occlusion = Some(occlusion);
         }
-        let (seq, motion) = (st.seq, st.motion);
+        let (seq, motion, turning, overflow_window) = (st.seq, st.motion, st.turn_left > 0, st.overflow_window);
         for e in st.entries.iter_mut() {
             e.raised.fill(0);
             for k in 0..e.readbacks.len() {
@@ -571,18 +696,40 @@ impl Counts {
                         if counts.iter().zip(drawn).any(|(c, b)| c > b) {
                             e.stats.overflows += 1;
                             e.overflow_pending = true;
-                            let already_recovering = e.full_left > 0;
-                            e.full_left = e.full_left.max(FULL_FRAMES);
-                            if e.recover_sync && (already_recovering || e.history.is_empty() || e.stale) {
-                                // Already in recovery or no valid history: run a synchronous GPU recovery cull.
-                                e.recovered_bounds = None;
-                                e.recovered_added = 0;
+                            // (`OverflowWindow`) a frame of the window's view: its true counts join
+                            // the window below and bound the coming frames, nothing waited for.
+                            let in_view = !e.history.is_empty() && !e.stale && e.readbacks[k].seq >= e.view_from;
+                            if overflow_window && in_view {
+                                e.stats.window_recoveries += 1;
+                                // A list still recovering draws to the recovery's bounds (a cut's cull, the
+                                // raise below, a staggered list's hold, or its seed) until the recovery ends,
+                                // not to the window's: they take these counts' reserve as well. A list whose
+                                // cull is still to come (`recover_sync`, no bounds cached) waits for it.
+                                if e.recovered_bounds.is_some() || (!e.recover_sync && e.full_left > 0) {
+                                    let (seed, margin) = (e.recover_seed, e.margin);
+                                    if e.recovered_bounds.is_none() {
+                                        e.recovered_bounds = Some(e.lists.iter().map(|l| seed.map_or(l.max, |s| s.min(l.max))).collect());
+                                    }
+                                    if let Some(rb) = &mut e.recovered_bounds {
+                                        for ((b, l), &c) in rb.iter_mut().zip(&e.lists).zip(&counts) {
+                                            *b = (*b).max(draw_reserve_with(c, l.max, margin));
+                                        }
+                                    }
+                                }
                             } else {
-                                // Smooth-walk overflow (or non-blocking `recover_sync: false` entry such as
-                                // `probe`): raise bounds immediately on CPU with 2x headroom + early floors
-                                // instead of stalling the render thread in `device.poll(Wait)`.
-                                let specs: Vec<(Option<usize>, u32)> = e.lists.iter().map(|l| (l.floor, l.max)).collect();
-                                e.recovered_bounds = Some(smooth_overflow_bounds(&specs, &e.history, &counts, drawn, e.margin));
+                                let already_recovering = e.full_left > 0;
+                                e.full_left = e.full_left.max(FULL_FRAMES);
+                                if e.recover_sync && (already_recovering || e.history.is_empty() || e.stale) {
+                                    // Already in recovery or no valid history: run a synchronous GPU recovery cull.
+                                    e.recovered_bounds = None;
+                                } else {
+                                    // An overflow the window did not take (`--no-overflow-window`, or a read-back
+                                    // of a frame before the window's view), or a non-blocking `recover_sync: false`
+                                    // entry such as `probe`: raise bounds immediately on CPU with 2x headroom +
+                                    // early floors instead of stalling the render thread in `device.poll(Wait)`.
+                                    let specs: Vec<(Option<usize>, u32)> = e.lists.iter().map(|l| (l.floor, l.max)).collect();
+                                    e.recovered_bounds = Some(smooth_overflow_bounds(&specs, &e.history, &counts, drawn, e.margin));
+                                }
                                 e.recovered_added = 0;
                             }
                             if crate::devlog::channel_on(crate::devlog::Channel::Gpu) {
@@ -611,6 +758,11 @@ impl Counts {
                             e.history.clear();
                             e.turns.clear();
                             e.steps.clear();
+                            e.memory.clear();
+                        }
+                        e.memory.push_back(counts.clone());
+                        if e.memory.len() > MEMORY {
+                            e.memory.pop_front();
                         }
                         e.history.push_back(counts);
                         e.turns.push_back(turn);
@@ -675,7 +827,14 @@ impl Counts {
                             .map_or_else(|| e.recover_seed.map_or(l.max, |seed| seed.min(l.max)), |rb| rb[i])
                     } else {
                         let peak = e.history.iter().map(|h| h[i]).max().unwrap_or(0);
-                        draw_reserve_with(peak, l.max, margin)
+                        let bound = draw_reserve_with(peak, l.max, margin);
+                        if turning {
+                            // (`TurnMemory`) a fast turn: the views seen over the memory, capped
+                            let seen = e.memory.iter().map(|h| h[i]).max().unwrap_or(0);
+                            bound.max(draw_reserve_with(seen, l.max, margin).min(bound.saturating_add(MEMORY_CAP)))
+                        } else {
+                            bound
+                        }
                     }
                 })
                 .collect();

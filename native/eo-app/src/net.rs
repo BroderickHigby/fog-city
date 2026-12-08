@@ -99,6 +99,7 @@ struct NetOpts {
     weather_start_tick: u32,
     weather_physics: bool,
     day_rate: f64,
+    people_gait: Option<bool>,
 }
 
 /// What the client draws of the other players (each a kill switch).
@@ -126,6 +127,9 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         return None;
     }
     Some(parse(&raw).and_then(|(args, o)| {
+        if let Some(v) = o.people_gait {
+            eo_agents::motion::set_realistic_gait(v);
+        }
         crate::props::ground_plants::apply(&args);
         Ok((args, o))
     }).and_then(|(args, o)| match o.mode {
@@ -214,6 +218,7 @@ fn base_args() -> Args {
         height: 1080,
         msaa: 1,
         indirect_validation: true,
+        split_finish: false,
         no_indirect_count: false,
         no_count_emulation: false,
         bounded_draws: false,
@@ -269,6 +274,7 @@ fn base_args() -> Args {
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
         pigeons: false,
+        crows: false,
         animal_sounds: true,
         player_dna: None, // `--player-dna`: not online
         supermarket: false, // `--supermarket` (accepted, no effect online)
@@ -284,7 +290,7 @@ pub(crate) fn parse_connect_for_test(raw: &[String]) -> Result<()> {
 
 fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
     let mut a = base_args();
-    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, subway_spawn: false, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0 };
+    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, subway_spawn: false, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0, people_gait: None };
     let mut tier = crate::quality::Switches::default(); // `--quality` and the lighting switches
     let mut it = raw.iter();
     while let Some(s) = it.next() {
@@ -318,9 +324,9 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-player-contact" => o.presence.contact = false,
             "--traffic-contact" | "--no-traffic-contact" => {} // read when starting the embedded server
             // (`--npc-life`) accepted, no effect: the server runs the simulation, and it has no residents yet.
-            "--npc-life" | "--no-npc-life" | "--npc-dogs" | "--no-npc-dogs" => {}
-            // (`--pigeons`) accepted, no effect online: the server runs the simulation, and it has no flocks yet.
-            "--pigeons" | "--no-pigeons" | "--animal-sounds" | "--no-animal-sounds" => {}
+            "--npc-life" | "--no-npc-life" | "--npc-dogs" | "--no-npc-dogs" | "--dog-physics" | "--no-dog-physics" => {}
+            // (`--pigeons`, `--crows`) accepted, no effect online: the server runs the simulation, and it has no flocks yet.
+            "--pigeons" | "--no-pigeons" | "--crows" | "--no-crows" | "--animal-sounds" | "--no-animal-sounds" => {}
             // (`--npc-interact`) accepted, no effect online: the server's cars and walkers are not the player's to take.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
@@ -364,6 +370,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
             "--haze-medium" => a.look.sky.haze_medium = true,
             "--no-haze-medium" => a.look.sky.haze_medium = false,
+            "--far-haze" | "--no-far-haze" => a.look.far_haze = s == "--far-haze",
+            "--far-filter" | "--no-far-filter" => a.look.far_filter = s == "--far-filter",
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,
@@ -374,8 +382,16 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned day and golden hours (render-only, opt-in)
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            // the trees' crowns over the ground (render-only, opt-in; eo-render canopy.rs)
+            "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
+            "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
+            "--aerial-ocean" => a.look.water_features |= eo_render::water::FEAT_AERIAL_OCEAN,
+            "--no-aerial-ocean" => a.look.water_features &= !eo_render::water::FEAT_AERIAL_OCEAN,
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
+            "--traced-windows" | "--no-traced-windows" => {} // read by eo-render `rt_reflect::traced_windows_from_args`
+            // (`--car-rt-maps`, render-only) the near cars' traced maps (eo-render `agents::set_car_rt_maps`)
+            "--car-rt-maps" | "--no-car-rt-maps" => eo_render::agents::set_car_rt_maps(s == "--car-rt-maps"),
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
             "--cache" => a.cache_dir = Some(val()?.into()),
@@ -403,6 +419,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks and lifts (a local server follows)
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
+            "--people-gait" | "--no-people-gait" => o.people_gait = Some(s == "--people-gait"),
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
             "--lounge" | "--no-lounge" => a.lounge_motions = s == "--lounge", // ground-lounging loops & controls (on by default)
             "--no-thread-priority" => a.perf.thread_priority = false,
@@ -431,9 +448,14 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--street-survey" | "--no-street-survey"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
+            | "--white-posts" | "--no-white-posts" | "--matte-lane-paint" | "--no-matte-lane-paint"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             // (render-only: colour and footway shading, no vertex moves; set at startup by main)
-            | "--market-brick" | "--no-market-brick" => {}
+            | "--market-brick" | "--no-market-brick"
+            | "--smooth-curb-step" | "--no-smooth-curb-step"
+            | "--sidewalk-blend" | "--no-sidewalk-blend"
+            | "--driveway-cuts" | "--no-driveway-cuts"
+            | "--real-paving" | "--no-real-paving" => {}
             // the CC0 set A uses (render-only: the server needs none; models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // the kit look switches (main.rs `kit_look_switch`): the client plans the buildings it draws
@@ -2944,5 +2966,18 @@ mod tests {
         assert!(on(&[]));
         assert!(!on(&["--no-stable-car-shadows"]));
         assert!(on(&["--no-stable-car-shadows", "--stable-car-shadows"]));
+    }
+
+    /// Online launches take the path tracer's switch (quality::Switches): off by default,
+    /// `--path-trace` asks for it, a later `--no-path-trace` turns it off again.
+    #[test]
+    fn path_trace_switch_online() {
+        let on = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.look.lighting.path_trace
+        };
+        assert!(!on(&[]));
+        assert!(on(&["--path-trace"]));
+        assert!(!on(&["--path-trace", "--no-path-trace"]));
     }
 }

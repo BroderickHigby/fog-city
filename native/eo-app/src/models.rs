@@ -421,6 +421,9 @@ fn collect_interior_shop_lights(world: &World, interior_volumes: bool) -> Vec<eo
 pub fn make_renderer(ctx: &GpuContext, world: &mut World, args: &Args, format: wgpu::TextureFormat, debug_ids: bool) -> Result<(Renderer, Bases)> {
     anyhow::ensure!(!world.scene_released, "the static scene's vertices were freed after this world's first renderer");
     let made = build_renderer(ctx, world, args, format, debug_ids)?;
+    if args.split_finish {
+        made.0.attach_split_finish(&ctx.device); // the frame loops that arm it finish their parts on workers
+    }
     world.release_scene_geometry();
     Ok(made)
 }
@@ -537,18 +540,22 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     };
     // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
     // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
-    // (`--park-aaa-assets`) Golden Gate Park UV0-mapped textured hero/CC0 GLB assets + alpha-cutout foliage.
+    // (`--park-aaa-assets`) Golden Gate Park UV0-mapped textured hero/CC0 GLB assets + alpha-cutout
+    // foliage + true-4K photogrammetry park PBR arrays (`@binding(38..40)`).
     // (`--uv0-maps` / `--no-uv0-maps`) Path B runtime auto-enable: whenever any `F_UV0_MAPS` material is
     // registered in `MaterialTable` (Embarcadero modular props, GGB & city heroes, Bay Market, park heroes),
-    // enable `ShaderFeatures::uv0_maps = true` unless `--no-uv0-maps` is passed.
+    // enable `ShaderFeatures::uv0_maps = true` unless `--no-uv0-maps` is passed. An `F_ALPHA_MASK` material
+    // turns on the alpha cutout (`park_aaa`) too; the park's 4K arrays load only with the park's own assets.
     // (`--subway-art`) the station's baked light, with the station's art in the scene.
     let allow_uv0 = crate::uv0_maps_enabled();
     let auto_uv0_maps = allow_uv0 && set.materials.has_uv0_maps();
     let auto_alpha_mask = allow_uv0 && set.materials.has_alpha_mask();
+    // (`--park-aaa-assets`) the park's own AAA assets: their UV0 layers loaded, or the switch with the park.
+    let park_aaa_assets = world.park_aaa_layer_count > 0 || (world.park.is_some() && args.park_aaa_assets);
     let features = eo_render::look::ShaderFeatures {
         supermarket: world.supermarket.is_some(),
         station: world.station_objects.is_some(),
-        park_aaa: world.park_aaa_layer_count > 0 || auto_alpha_mask,
+        park_aaa: park_aaa_assets || auto_alpha_mask,
         uv0_maps: auto_uv0_maps,
         interior_pbr: world.supermarket.is_some() && args.look.interior_pbr,
         interior_volumes: args.look.interior_volumes,
@@ -573,11 +580,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     features.facade_patina |= eo_render::facade::patina_from_args(); // (`--facade-patina`: no runtime gate, so only with its switch)
     features.window_depth |= eo_render::facade::window_depth_from_args(); // (`--window-depth`: no runtime gate, so only with its switch)
     features.far_city |= eo_render::facade::far_city_from_args(); // (`--far-city`: no runtime gate, so only with its switch)
-    // (`--rt-gi`) only on a device with ray queries; otherwise off, the frame as before, and one line saying so.
+    // (`--rt-gi`, `--rt-reflect`, `--path-trace`) only on a device with ray queries; otherwise off, the frame as before, and one line saying so.
     features.rt_gi = args.look.lighting.rt_gi && ctx.ray_query;
     features.rt_reflect = args.look.lighting.rt_reflect && ctx.ray_query;
-    if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect) && !ctx.ray_query {
-        eprintln!("rt-gi, rt-reflect: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
+    features.path_trace = args.look.lighting.path_trace && ctx.ray_query;
+    if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.lighting.path_trace) && !ctx.ray_query {
+        eprintln!("rt-gi, rt-reflect, path-trace: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
     }
     // (`--radiance-cache`) 3-cascade toroidal world-space DDGI cache requires hardware ray queries;
     // gracefully falls back to screen-space GI + ambient volume / probe grid when unavailable.
@@ -609,7 +617,18 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if pavement_age {
         features.street |= eo_render::look::PAVEMENT_AGE;
     }
-    let streetscape_look = opt_street_switch("streetscape-look", crate::streetscape_look());
+    let real_paving = opt_street_switch(
+        "real-paving",
+        crate::real_paving() || eo_street::options::real_paving(),
+    );
+    eo_render::street_pbr::set_real_paving(real_paving);
+    if real_paving {
+        features.street |= eo_render::look::REAL_PAVING;
+    }
+    let streetscape_look = opt_street_switch(
+        "streetscape-look",
+        crate::streetscape_look() || (real_paving && eo_street::options::streetscape()),
+    );
     eo_render::street::set_streetscape_look(streetscape_look);
     if streetscape_look {
         features.street |= eo_render::look::STREETSCAPE_LOOK;
@@ -836,6 +855,51 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             Err(e) => crate::cc0_runtime::say_unavailable(&e),
         }
     }
+    // (`--park-aaa-assets`) True-4K CC0 photogrammetry PBR arrays for Golden Gate Park bridges,
+    // rockery, stone walls, timber, concrete, paving, and woodland ground (`@binding(38..40)`).
+    // Only with the park's own assets: a hero's alpha-cut material (`--uv0-maps`) turns on
+    // `park_aaa` without them, and its bindings then keep their 1x1 placeholders.
+    if park_aaa_assets && ctx.bc {
+        let t = std::time::Instant::now();
+        match eo_assets::park_textures_4k::root() {
+            Some(root) => {
+                // `load_all_cached` calls `park_textures_4k::cache_root` internally, so pass
+                // the top-level native cache dir directly (never pre-append `park-textures-4k/`).
+                let cache = cache_dir(args);
+                match eo_assets::park_textures_4k::load_all_cached(&root, cache.as_deref()) {
+                    Ok(sets) => {
+                        let cached = sets.iter().filter(|s| s.from_cache).count();
+                        let layers: Vec<eo_render::park_pbr4k::ParkPbr4kLayer> =
+                            sets.into_iter().map(Into::into).collect();
+                        match r.attach_park_pbr4k(ctx, &layers) {
+                            Ok(bytes) if bytes > 0 => {
+                                eprintln!(
+                                    "park-4k: uploaded {} layers ({cached} cached, {:.1} MB BC7/BC5) in {:.0} ms",
+                                    layers.len(),
+                                    bytes as f64 / 1e6,
+                                    t.elapsed().as_secs_f64() * 1e3
+                                );
+                            }
+                            Ok(_) => {}
+                            Err(e) => eprintln!("park-4k: GPU upload failed ({e:#}); falling back to Phase 6 shaders"),
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "park-4k: 4K textures unavailable at {} ({e:#}); falling back to Phase 6 shaders",
+                            root.display()
+                        );
+                    }
+                }
+            }
+            None => {
+                eprintln!(
+                    "park-4k: 4K textures unavailable ({}); falling back to Phase 6 shaders",
+                    eo_assets::park_textures_4k::EXTERNAL_SET.looked_in()
+                );
+            }
+        }
+    }
     if let Some(l) = &world.landmarks {
         // the wire members round and depth-true with the landmark decks (`--no-landmark-access`: as before).
         eo_render::landmarks::ROUND_WIRES.store(args.landmark_access, std::sync::atomic::Ordering::Relaxed);
@@ -863,6 +927,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             let strips = eo_water::surf_strip::build_strips(&data.field, &beaches);
             r.bytes.vertex += r.attach_surf(ctx, &strips);
         }
+    }
+    // Unified camera-local 2D liquid solver bed source (works for ocean/beaches, wet sand,
+    // inland park lakes/ponds, and street/sidewalk puddles even when `--no-water` is set).
+    if args.look.liquid_physics {
+        r.attach_liquid_bed(eo_render::liquid::LiquidBedSource {
+            elevation: std::sync::Arc::new(world.elevation.clone()),
+            shore: world.water.as_deref().map(|w| std::sync::Arc::new(w.field.clone())),
+            sea_level_y: eo_water::shoreline::SEA_LEVEL_Y as f32,
+        });
     }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain
     r.bytes.vertex += crate::structures::attach(ctx, &r, world, structures_placement, structures); // the grade-separated roads' static levels (built during the load; nothing without them)
@@ -1199,7 +1272,11 @@ pub struct ModelRuntime {
     world_decal_slots: [Option<(i32, i32)>; eo_render::cc0::SLOTS as usize],
 }
 
-const TAG_WORLD_DECALS: u64 = 1 << 56;
+/// (`--world-decals`) a world-decal-only tile's upload, on bit 63. The structures' near packs
+/// (`--structures`) own bit 56 alone (eo-render structures.rs `is_structures_tag`): a world-decal
+/// tag there was read as one of their tiles when it finished or was cancelled. The other
+/// streams use bits 57-62.
+const TAG_WORLD_DECALS: u64 = 1 << 63;
 const TAG_TEXTURES: u64 = 1 << 60;
 const TAG_MODEL: u64 = 1 << 61;
 /// (`--shop-light`) The shop windows' lights are placed on this many worker

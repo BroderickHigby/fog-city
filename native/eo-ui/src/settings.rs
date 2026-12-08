@@ -781,7 +781,7 @@ pub const FEATURE_SPECS: &[FeatureSpec] = &[
         category: SettingsCategory::Experimental,
         apply: ApplyMode::Experimental,
         flag: "--tree-crowns",
-        note: "Known visual issue: 70-200 m crown hulls can appear blobbed on street trees.",
+        note: "On in play since the blind review of 2026-12-05; 70-200 m crown hulls once read as blobs.",
     },
     FeatureSpec {
         key: "carWetLamps",
@@ -1049,8 +1049,12 @@ impl FeatureSettings {
     /// What a boolean feature defaults to when `None`, given the quality tier
     /// and whether interactive `--play` AAA defaults are active.
     pub fn default_bool(key: &str, tier: &str, play_defaults: bool) -> bool {
-        if matches!(key, "rtGi" | "rtReflect" | "farFacades" | "treeCrowns" | "carWetLamps") {
+        if matches!(key, "rtGi" | "rtReflect" | "farFacades" | "carWetLamps") {
             return false;
+        }
+        // (`--tree-crowns`: on in the play look since the blind review of 2026-12-05, off elsewhere)
+        if key == "treeCrowns" {
+            return play_defaults;
         }
         if play_defaults {
             return true;

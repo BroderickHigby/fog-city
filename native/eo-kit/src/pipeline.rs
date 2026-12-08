@@ -832,6 +832,14 @@ pub fn build_rung(planned: &Planned, rung: u32) -> RungMesh {
 /// `build_rung` with the facade clutter at `clutter_level` (0: none, the
 /// rung as before; it is added on the near and mid rungs, 0 and 2).
 pub fn build_rung_with(planned: &Planned, rung: u32, clutter_level: u8) -> RungMesh {
+    build_rung_split(planned, rung, clutter_level, &|_| false).0
+}
+
+/// `build_rung_with`, with the parts `apart` picks drawn into a second mesh
+/// of their own (`--enterable-houses`: the front door's leaf, which the game
+/// swings, needs its own vertex range). With none picked the first mesh is
+/// `build_rung_with`'s exactly and the second empty.
+pub fn build_rung_split(planned: &Planned, rung: u32, clutter_level: u8, apart: &dyn Fn(&crate::elevation::Part) -> bool) -> (RungMesh, RungMesh) {
     let drawn = drawn_materials(planned, rung);
     let mut parts = rung_parts(planned, rung);
     let clutter = (clutter_level > 0 && (rung == 0 || rung == 2)).then(|| crate::clutter::plan(planned, clutter_level));
@@ -843,24 +851,26 @@ pub fn build_rung_with(planned: &Planned, rung: u32, clutter_level: u8) -> RungM
     }
     let mut clamp = Clamp::new(&planned.plan, &planned.frame);
     let mut out = RungMesh::default();
+    let mut aside = RungMesh::default();
     let wall = drawn.materials.get("wall").cloned().unwrap_or_else(|| "brick-running-bond".into());
     for part in &parts {
         let name = drawn.materials.get(&part.slot).cloned().filter(|s| !s.is_empty()).unwrap_or_else(|| wall.clone());
-        let k = match out.groups.iter().position(|g| g.0 == name) {
+        let mesh = if apart(part) { &mut aside } else { &mut out };
+        let k = match mesh.groups.iter().position(|g| g.0 == name) {
             Some(k) => k,
             None => {
                 let tint = drawn.tints.get(&name).copied();
-                out.groups.push((name.clone(), tint, Sink::default()));
-                out.groups.len() - 1
+                mesh.groups.push((name.clone(), tint, Sink::default()));
+                mesh.groups.len() - 1
             }
         };
-        emit_part(&mut out.groups[k].2, part, &mut clamp);
+        emit_part(&mut mesh.groups[k].2, part, &mut clamp);
     }
     out.clamped_vertices = clamp.clamped;
     if let Some(cp) = &clutter {
         crate::clutter::emit(cp, rung, &drawn, &mut out);
     }
-    out
+    (out, aside)
 }
 
 /// Resolve the street-return elevation helper for tests.

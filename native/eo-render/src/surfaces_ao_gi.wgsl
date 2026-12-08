@@ -240,6 +240,11 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fade_base = select(fract(noise_out * 3.61 + 0.73), fract(gi_ign(vec2<f32>(hp_f.x + hp_f.y, hp_f.x - hp_f.y) + vec2<f32>(29.0, 11.0)) + fi * 0.56984029), gi_decorr);
     let gi_slices = select(i32(GI_SLICES), 2, gi_hi_budget);
     let gi_steps = select(i32(GI_STEPS), 14, gi_hi_budget);
+    // (`--game-cinematic`) Scale near-field horizon tangent bias smoothly down to 5 mm up close
+    // so stair tread-riser coves, curb toes, and cheek-wall joints resolve crisp contact AO.
+    if (SF_GAME_CINEMATIC) {
+        gi_tan_bias = min(gi_tan_bias, mix(0.005, 0.03, smoothstep(1.5, 22.0, vd)));
+    }
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
@@ -388,6 +393,12 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         vis = 1.0;
     }
     vis = 1.0 - AO_INTENSITY * (1.0 - vis);
+// sf:CANOPY_LIGHT+
+    // (`--canopy-light`, canopy.rs) the crowns over the point, as in `ao_main`.
+    let cn_over = ao_canopy(world, N);
+    vis = min(vis, 1.0 - cn_over.w);
+    sun_b = sun_b + cn_over.rgb;
+// sf:end
     gi_store(hp, vec4<f32>(bounce + sun_b, vis), world);
 }
 

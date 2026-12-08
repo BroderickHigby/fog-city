@@ -168,7 +168,8 @@ struct FrameBgKey {
     depth: wgpu::Texture,
     gb_n: wgpu::Texture,
     skyline: wgpu::Texture,
-    hybrid: Option<(wgpu::Texture, wgpu::Texture, wgpu::Sampler)>,
+    prev_hdr: wgpu::Texture,
+    hybrid: Option<(wgpu::Texture, wgpu::Sampler)>,
 }
 
 struct State {
@@ -176,7 +177,9 @@ struct State {
     made: Option<Cam>,
     glass_ready: bool,
     targets: Option<Targets>,
-    /// Group 1 cache (up to 2 slots so ping-ponging `prev_hdr` histories never churn bind groups).
+    /// Group 1 cache: up to 2 slots, one per sky-history parity, so the ping-ponging previous
+    /// HDR+Hi-Z pyramid (binding 9) never churns bind groups (uniform, depth, G-buffer n/c/d,
+    /// clouds, atmo LUT, sampler, skyline field, prev HDR+Hi-Z; `--hybrid-reflect`: ao_z, sampler).
     frame_bgs: Vec<(FrameBgKey, wgpu::BindGroup)>,
     /// Optional explicit hybrid SSR inputs supplied via [`RtReflect::set_hybrid_ssr_inputs`].
     hybrid_ssr: Option<HybridSsrBound>,
@@ -193,8 +196,8 @@ pub struct RtReflect {
     uni_buf: wgpu::Buffer,
     step_bufs: Vec<wgpu::Buffer>,
     sky_sampler: wgpu::Sampler,
-    /// 1x1 zeroed `(prev_hdr, ao_z)` stand-ins allocated only when `hybrid_reflect` is compiled in.
-    hybrid_dummies: Option<(wgpu::TextureView, wgpu::TextureView)>,
+    /// 1x1 zeroed `ao_z` stand-in allocated only when `hybrid_reflect` is compiled in.
+    hybrid_dummies: Option<wgpu::TextureView>,
     bgl_frame: wgpu::BindGroupLayout,
     bgl_trace: wgpu::BindGroupLayout,
     bgl_glass: wgpu::BindGroupLayout,
@@ -208,6 +211,27 @@ pub struct RtReflect {
 }
 
 /// The pass's shader source (compiled with ray queries).
+/// `--traced-windows` (`--no-traced-windows`; off by default, in every tier and the play
+/// look): in the traced glass reflection (`rr_trace_glass`, with `--glass-rt`) a window
+/// across the street is its own reflection of the street over its room, by day and by
+/// night, not dark glass under the open sky's gradient, and a recessed shop front sees past
+/// its own building's outer plane to the street (rt_reflect.wgsl `wg_window_hit`,
+/// `WG_SHELL_M`). Compiled in only with the switch (`ShaderFeatures::traced_windows`,
+/// `// sf:TRACED_WINDOWS`): off, the pass's shader text is as before. Read once from the
+/// command line; the last of the two wins.
+pub fn traced_windows_from_args() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        traced_windows_in(&args)
+    })
+}
+
+/// Whether `--traced-windows` is the last of it and `--no-traced-windows` in `args` (neither: off).
+pub fn traced_windows_in(args: &[String]) -> bool {
+    args.iter().rev().find(|a| *a == "--traced-windows" || *a == "--no-traced-windows").is_some_and(|a| a == "--traced-windows")
+}
+
 pub fn shader_source() -> String {
     crate::rt_scene::module_source(include_str!("rt_reflect.wgsl"))
 }
@@ -272,12 +296,11 @@ impl RtReflect {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let mut frame_entries = vec![e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt)];
+        let mut frame_entries = vec![e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt), e(9, tex_filt)];
         let hybrid_dummies = if hybrid_reflect {
-            frame_entries.push(e(9, tex_filt));
             frame_entries.push(e(10, tex));
             frame_entries.push(e(11, samp_filt));
-            Some((dummy_tex(device, "rt-reflect-prev-hdr-dummy", RESULT_FORMAT), dummy_tex(device, "rt-reflect-ao-z-dummy", Z_FORMAT)))
+            Some(dummy_tex(device, "rt-reflect-ao-z-dummy", Z_FORMAT))
         } else {
             None
         };
@@ -459,19 +482,29 @@ impl RtReflect {
             st.made = None;
         }
         let skyline_view = look.lighting_bindings().skyline_field;
+        let sky_p = look.sky.parity();
+        let ssr_on = look.sky.options().ssr;
+        // (`--hybrid-reflect`) an explicit override of the SSR pre-pass's inputs (`set_hybrid_ssr_inputs`)
+        let hyb_ov = st.hybrid_ssr.as_ref().filter(|_| self.hybrid_reflect && ssr_on).cloned();
+        // binding 9: the previous resolved HDR scene pyramid (the water's Hi-Z SSR; with
+        // `--hybrid-reflect` also the colour its SSR-first pre-pass samples)
+        let prev_hdr = match &hyb_ov {
+            Some(ov) => ov.prev_hdr.clone(),
+            None => look.sky.reflect_view(1 - sky_p).unwrap_or_else(|| look.sky.dummy_hist.clone()),
+        };
+        // (`--hybrid-reflect`) bindings 10-11: the half-resolution view depth and its sampler
+        // (a 1x1 stand-in makes the pre-pass miss everywhere when the inputs are not there)
         let hybrid_views = if self.hybrid_reflect {
-            let dummies = self.hybrid_dummies.as_ref().expect("hybrid SSR dummy views");
-            let ssr_on = look.sky.options().ssr;
-            if let Some(ov) = st.hybrid_ssr.as_ref().filter(|_| ssr_on) {
-                Some((ov.prev_hdr.clone(), ov.ao_z.clone(), ov.sampler.clone()))
+            let dummy_z = self.hybrid_dummies.as_ref().expect("hybrid SSR dummy views");
+            if let Some(ov) = &hyb_ov {
+                Some((ov.ao_z.clone(), ov.sampler.clone()))
             } else if look.options.hybrid_reflect && ssr_on {
-                let prev_p = 1 - look.sky.parity();
-                match (look.sky.reflect_view(prev_p), look.ao_z_view()) {
-                    (Some(prev_hdr), Some(ao_z)) => Some((prev_hdr, ao_z, look.sky.linear_sampler().clone())),
-                    _ => Some((dummies.0.clone(), dummies.1.clone(), self.sky_sampler.clone())),
+                match (look.sky.reflect_view(1 - sky_p), look.ao_z_view()) {
+                    (Some(_), Some(ao_z)) => Some((ao_z, look.sky.linear_sampler().clone())),
+                    _ => Some((dummy_z.clone(), self.sky_sampler.clone())),
                 }
             } else {
-                Some((dummies.0.clone(), dummies.1.clone(), self.sky_sampler.clone()))
+                Some((dummy_z.clone(), self.sky_sampler.clone()))
             }
         } else {
             None
@@ -480,7 +513,8 @@ impl RtReflect {
             depth: dt.clone(),
             gb_n: gb_n.texture().clone(),
             skyline: skyline_view.texture().clone(),
-            hybrid: hybrid_views.as_ref().map(|(h, z, s)| (h.texture().clone(), z.texture().clone(), s.clone())),
+            prev_hdr: prev_hdr.texture().clone(),
+            hybrid: hybrid_views.as_ref().map(|(z, s)| (z.texture().clone(), s.clone())),
         };
         let frame_bg_idx = if let Some(pos) = st.frame_bgs.iter().position(|(k, _)| *k == key) {
             pos
@@ -498,9 +532,9 @@ impl RtReflect {
                 wgpu::BindGroupEntry { binding: 6, resource: tv(atmo_view) },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.sky_sampler) },
                 wgpu::BindGroupEntry { binding: 8, resource: tv(&skyline_view) },
+                wgpu::BindGroupEntry { binding: 9, resource: tv(&prev_hdr) },
             ];
-            if let Some((prev_hdr, ao_z, ssr_samp)) = &hybrid_views {
-                entries.push(wgpu::BindGroupEntry { binding: 9, resource: tv(prev_hdr) });
+            if let Some((ao_z, ssr_samp)) = &hybrid_views {
                 entries.push(wgpu::BindGroupEntry { binding: 10, resource: tv(ao_z) });
                 entries.push(wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(ssr_samp) });
             }
@@ -628,6 +662,7 @@ mod tests {
                 assert!(src.contains("fn rr_trace_glass("), "missing full-res glass trace entry point");
                 assert!(src.contains("fn rr_skyline_far_hit("), "missing skyline field miss handoff");
                 assert!(src.contains("rr_skyline_field"), "missing skyline field binding");
+                assert!(src.contains("rr_prev_hdr") && src.contains("fn rr_ssr_water("), "missing Hybrid Hi-Z SSR water reflection path");
                 assert!(src.contains("atmo_gain"), "missing exact physical sun_toa gain");
                 assert!(src.contains("let is_reveal =") && src.contains("let is_self ="), "missing recessed reveal & curved self-hit retry skip");
                 assert!(src.contains("smoothstep(0.0, pen, h - ray_y)"), "rr_skyline_far_hit must not falsely darken open sky above skyline");
@@ -637,6 +672,49 @@ mod tests {
                     .unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
                 let has_entry = m.entry_points.iter().any(|ep| ep.name == "rr_trace_glass");
                 assert!(has_entry, "naga module missing rr_trace_glass entry point");
+            }
+        }
+    }
+
+    /// (`--traced-windows`) off unless its switch is the last of the two; not part of `--window-glass`.
+    #[test]
+    fn traced_windows_is_off_unless_its_switch_is_last() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!traced_windows_in(&a(&[])), "off by default");
+        assert!(!traced_windows_in(&a(&["--play-look", "--glass-rt", "--window-glass"])), "not in the play look or the window glass");
+        assert!(traced_windows_in(&a(&["--shots", "v.json", "--play-look", "--traced-windows"])));
+        assert!(!traced_windows_in(&a(&["--traced-windows", "--no-traced-windows"])));
+        assert!(traced_windows_in(&a(&["--no-traced-windows", "--traced-windows", "--bench"])));
+        assert!(!traced_windows_in(&a(&["--traced-windowss"])), "exact names only");
+    }
+
+    /// (`--traced-windows`) the glass trace's window hits (`wg_window_hit`) validate with each
+    /// variant of the hit's light, and none of the switch's code is in the pass without it, the
+    /// window glass on or off.
+    #[test]
+    fn traced_windows_hits_validate_and_are_absent_when_off() {
+        for rt_refine in [false, true] {
+            for interior_pbr in [false, true] {
+                let base = crate::look::ShaderFeatures {
+                    rt_reflect: true,
+                    rt_refine,
+                    supermarket: interior_pbr,
+                    interior_pbr,
+                    unified_reflect: true,
+                    glass_rt: true,
+                    ..crate::look::ShaderFeatures::NONE
+                };
+                let on = crate::look::with_shader_features(crate::look::ShaderFeatures { traced_windows: true, ..base }, shader_source);
+                assert!(on.contains("fn wg_window_hit(") && on.contains("wg_window_hit(hit, o, l, rad, gd.a)"), "compiled in with the switch");
+                assert!(!on.contains("// sf:"), "no marker is left");
+                let m = wgpu::naga::front::wgsl::parse_str(&on).unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {}", e.emit_to_string(&on)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("window glass rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
+                let off = crate::look::with_shader_features(base, shader_source);
+                assert!(!off.contains("wg_window_hit") && !off.contains("WG_HIT_NEAR"), "off: none of the switch's code");
+                let glass = crate::look::with_shader_features(crate::look::ShaderFeatures { window_glass: true, ..base }, shader_source);
+                assert!(!glass.contains("wg_window_hit") && !glass.contains("WG_SHELL_M"), "--window-glass alone: none of the switch's code");
             }
         }
     }
@@ -654,7 +732,8 @@ mod tests {
             ..crate::look::ShaderFeatures::NONE
         };
         let off_src = crate::look::with_shader_features(base_f, shader_source);
-        assert!(!off_src.contains("rr_prev_hdr"), "hybrid SSR binding must compile out when hybrid_reflect=false");
+        // (`rr_prev_hdr`, binding 9, is the water's Hi-Z SSR pyramid and stays; the pre-pass shares it)
+        assert!(!off_src.contains("rr_ssr_samp"), "hybrid SSR sampler binding must compile out when hybrid_reflect=false");
         assert!(!off_src.contains("rr_ao_z"), "hybrid ao_z binding must compile out when hybrid_reflect=false");
         assert!(!off_src.contains("fn rr_hybrid_ssr("), "hybrid SSR function must compile out when hybrid_reflect=false");
         assert!(off_src.contains("(c.y + rr.cam.y) < 0.0"), "legacy station bypass must stay intact when hybrid_reflect=false");

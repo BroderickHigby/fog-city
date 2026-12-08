@@ -522,6 +522,37 @@ fn cam_grain_4k(pos: vec2<f32>, dims: vec2<f32>, seed: u32) -> f32 {
     return (g0 + g1) * inverseSqrt(max((s0 + s1) * (1.0 / 3.0), 1e-4));
 }
 
+/// (`--game-cinematic`) Resolution-independent 2-octave smooth photochemical emulsion grain
+/// at ALL display resolutions (including 1080p, ~1.3 px cluster size @ 1080p equivalent) with
+/// subtle C/M/Y dye-cloud RGB correlation (86% luma + 14% subtle chroma, zero digital static).
+fn cam_grain_octave(p: vec2<f32>, seed: u32, salt: u32) -> f32 {
+    let i0 = vec2<i32>(floor(p));
+    let f0 = fract(p);
+    let w0 = f0 * f0 * (3.0 - 2.0 * f0);
+    let a0 = mix(ph_rand(i0, seed, salt), ph_rand(i0 + vec2<i32>(1, 0), seed, salt), w0.x);
+    let b0 = mix(ph_rand(i0 + vec2<i32>(0, 1), seed, salt), ph_rand(i0 + vec2<i32>(1, 1), seed, salt), w0.x);
+    let g0 = mix(a0, b0, w0.y);
+    let s0 = ((1.0 - w0.x) * (1.0 - w0.x) + w0.x * w0.x) * ((1.0 - w0.y) * (1.0 - w0.y) + w0.y * w0.y);
+    let p1 = p + vec2<f32>(0.5);
+    let i1 = vec2<i32>(floor(p1));
+    let f1 = fract(p1);
+    let w1 = f1 * f1 * (3.0 - 2.0 * f1);
+    let a1 = mix(ph_rand(i1, seed, salt + 1u), ph_rand(i1 + vec2<i32>(1, 0), seed, salt + 1u), w1.x);
+    let b1 = mix(ph_rand(i1 + vec2<i32>(0, 1), seed, salt + 1u), ph_rand(i1 + vec2<i32>(1, 1), seed, salt + 1u), w1.x);
+    let g1 = mix(a1, b1, w1.y);
+    let s1 = ((1.0 - w1.x) * (1.0 - w1.x) + w1.x * w1.x) * ((1.0 - w1.y) * (1.0 - w1.y) + w1.y * w1.y);
+    return (g0 + g1) * inverseSqrt(max((s0 + s1) * (1.0 / 3.0), 1e-4));
+}
+
+fn cam_grain_filmic(pos: vec2<f32>, dims: vec2<f32>, seed: u32) -> vec3<f32> {
+    let p = pos * (1080.0 / max(dims.y, 1.0)) * 0.78;
+    let gl = cam_grain_octave(p, seed, 5u);
+    let gr = cam_grain_octave(p + vec2<f32>(17.3, 9.1), seed, 7u);
+    let gg = cam_grain_octave(p + vec2<f32>(31.7, 23.4), seed, 9u);
+    let gb = cam_grain_octave(p + vec2<f32>(47.1, 13.9), seed, 11u);
+    return vec3<f32>(gl) * 0.86 + vec3<f32>(gr, gg, gb) * 0.14;
+}
+
 /// Authentic 35mm photographic film tone mapping & print-stock finish in exposed linear space
 /// (`SF_CINEMATIC_SHADERS`, anchored at 0.18 middle grey):
 /// - Film S-curve toe density (-5.5..-0.35 EV) with warm-preserving shadow tone (keeps warm
@@ -530,6 +561,7 @@ fn cam_grain_4k(pos: vec2<f32>, dims: vec2<f32>, seed: u32) -> f32 {
 /// - Silky AgX-inspired highlight shoulder compression above +1.65 EV (stronger inside artificially
 ///   lit transit stations via `cine.cam9.w`) so bright fluorescent ceiling louvers, backlit signs,
 ///   and floor specular glints roll off smoothly to creamy white instead of harsh digital clipping.
+/// (`--game-cinematic`) keeps its own print-stock finish (the lookdev pass's tuning).
 fn cam_filmic_finish(x0: vec3<f32>) -> vec3<f32> {
     let x = max(x0, vec3<f32>(0.0));
     let y = dot(x, CAM_LW);
@@ -537,6 +569,17 @@ fn cam_filmic_finish(x0: vec3<f32>) -> vec3<f32> {
         return x;
     }
     let ev = log2(y / 0.18);
+    if (SF_GAME_CINEMATIC) {
+        // (`--game-cinematic`) mid-to-deep shadow sculpting and a warm golden highlight shoulder
+        // kept strictly off cobalt blue skies, as the lookdev pass was tuned.
+        let shadow_band_gc = smoothstep(-4.8, -2.6, ev) * (1.0 - smoothstep(-1.4, -0.2, ev));
+        let y_sculpt = 1.0 - 0.115 * shadow_band_gc;
+        let blue_excess_gc = (x.b - 0.5 * (x.r + x.g)) / max(y, 1e-4);
+        let not_sky_gc = 1.0 - smoothstep(0.02, 0.16, blue_excess_gc);
+        let hi_w_gc = smoothstep(1.1, 3.2, ev) * not_sky_gc;
+        let warm_tint_gc = mix(vec3<f32>(1.0), vec3<f32>(1.045, 1.008, 0.935), hi_w_gc);
+        return x * (warm_tint_gc * y_sculpt);
+    }
     let st_w = clamp(cine.cam9.w, 0.0, 1.0);
     // 1) Photographic film S-curve luminance shaping (exact identity at middle grey `ev = 0`):
     //    - Deep shadow toe density (-5.5 .. -0.35 EV) without crushing black texture
@@ -663,14 +706,17 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         let ks = mix(cine.cam5.z, 1.0, smoothstep(CAM_TONE_SHADE_EV.x, CAM_TONE_SHADE_EV.y, log2(max(yx, 1e-12) / 0.18)));
         x = max(vec3<f32>(yx) + (x - vec3<f32>(yx)) * ks, vec3<f32>(0.0));
         // the lens's veiling glare as a floor: `cam5.x` of the metered mean (exposed).
-        x = x + vec3<f32>(cine.cam5.x * exp2(clamp(cam_state.mean, -20.0, 8.0)) * cam_state.gain);
+        // (`--game-cinematic`) Keep black floor strictly at 0.0 before the H&D shadow toe.
+        if (!SF_GAME_CINEMATIC) {
+            x = x + vec3<f32>(cine.cam5.x * exp2(clamp(cam_state.mean, -20.0, 8.0)) * cam_state.gain);
+        }
     }
     x = x + cam_flare(pos, dims) * wbg;
     // (`--lens-flare`) the point sources' diffraction spikes (look_cine_flare.wgsl).
     if (SF_CAM_FLARE) {
         x = x + cam_spikes(pos, dims) * wbg;
     }
-    if (SF_CINEMATIC_SHADERS) {
+    if (SF_CINEMATIC_SHADERS || SF_GAME_CINEMATIC) {
         x = cam_filmic_finish(x);
     }
     // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
@@ -693,35 +739,42 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     // adds tactile organic 35mm emulsion texture with whisper-subtle silver-halide dye variation.
     let y = clamp(dot(d, CAM_LW), 0.0, 1.0);
     let seed = u32(max(look.post2.w, 0.0)) % 4096u;
-    let gw = select(
-        smoothstep(0.02, 0.12, y) * (1.0 - smoothstep(0.35, 0.65, y)),
-        smoothstep(0.015, 0.10, y) * (1.0 - smoothstep(0.38, 0.74, y)),
-        SF_CINEMATIC_SHADERS
-    );
-    let g_gain = select(1.0, 2.35, SF_CINEMATIC_SHADERS);
-    if (SF_CAM_TONE) {
-        // (`--camera-tone`) the sensor's noise follows its gain (the meter's lift over the
-        // hour's exposure, whose own grain is the night's or the day's: `cam2.x`).
-        let amp = cine.cam2.x * g_gain * sqrt(clamp(cam_state.gain, 0.5, 3.0)) * gw;
-        if (SF_CINEMATIC_SHADERS) {
-            let g_luma = cam_grain_4k(pos, dims, seed);
-            let g_rb = cam_grain_4k(pos + vec2<f32>(17.3, 9.1), dims, seed ^ 137u);
-            let grain_rgb = vec3<f32>(g_luma + 0.18 * g_rb, g_luma - 0.06 * g_rb, g_luma - 0.18 * g_rb);
-            d = clamp(d + grain_rgb * amp, vec3<f32>(0.0), vec3<f32>(1.0));
-        } else {
-            let gval = ph_grain(vec2<i32>(pos), seed, 5u);
-            d = clamp(d + vec3<f32>(gval * amp), vec3<f32>(0.0), vec3<f32>(1.0));
-        }
+    if (SF_GAME_CINEMATIC) {
+        let gw_gc = smoothstep(0.02, 0.14, y) * (1.0 - smoothstep(0.38, 0.72, y));
+        let gain_k = select(1.0, sqrt(clamp(cam_state.gain, 0.5, 3.0)), SF_CAM_TONE);
+        let amp_gc = cine.cam2.x * gain_k * gw_gc * 1.25;
+        d = clamp(d + cam_grain_filmic(pos, dims, seed) * amp_gc, vec3<f32>(0.0), vec3<f32>(1.0));
     } else {
-        let amp = cine.cam2.x * g_gain * gw;
-        if (SF_CINEMATIC_SHADERS) {
-            let g_luma = cam_grain_4k(pos, dims, seed);
-            let g_rb = cam_grain_4k(pos + vec2<f32>(17.3, 9.1), dims, seed ^ 137u);
-            let grain_rgb = vec3<f32>(g_luma + 0.18 * g_rb, g_luma - 0.06 * g_rb, g_luma - 0.18 * g_rb);
-            d = clamp(d + grain_rgb * amp, vec3<f32>(0.0), vec3<f32>(1.0));
+        let gw = select(
+            smoothstep(0.02, 0.12, y) * (1.0 - smoothstep(0.35, 0.65, y)),
+            smoothstep(0.015, 0.10, y) * (1.0 - smoothstep(0.38, 0.74, y)),
+            SF_CINEMATIC_SHADERS
+        );
+        let g_gain = select(1.0, 2.35, SF_CINEMATIC_SHADERS);
+        if (SF_CAM_TONE) {
+            // (`--camera-tone`) the sensor's noise follows its gain (the meter's lift over the
+            // hour's exposure, whose own grain is the night's or the day's: `cam2.x`).
+            let amp = cine.cam2.x * g_gain * sqrt(clamp(cam_state.gain, 0.5, 3.0)) * gw;
+            if (SF_CINEMATIC_SHADERS) {
+                let g_luma = cam_grain_4k(pos, dims, seed);
+                let g_rb = cam_grain_4k(pos + vec2<f32>(17.3, 9.1), dims, seed ^ 137u);
+                let grain_rgb = vec3<f32>(g_luma + 0.18 * g_rb, g_luma - 0.06 * g_rb, g_luma - 0.18 * g_rb);
+                d = clamp(d + grain_rgb * amp, vec3<f32>(0.0), vec3<f32>(1.0));
+            } else {
+                let gval = ph_grain(vec2<i32>(pos), seed, 5u);
+                d = clamp(d + vec3<f32>(gval * amp), vec3<f32>(0.0), vec3<f32>(1.0));
+            }
         } else {
-            let gval = ph_grain(vec2<i32>(pos), seed, 5u);
-            d = clamp(d + vec3<f32>(gval * amp), vec3<f32>(0.0), vec3<f32>(1.0));
+            let amp = cine.cam2.x * g_gain * gw;
+            if (SF_CINEMATIC_SHADERS) {
+                let g_luma = cam_grain_4k(pos, dims, seed);
+                let g_rb = cam_grain_4k(pos + vec2<f32>(17.3, 9.1), dims, seed ^ 137u);
+                let grain_rgb = vec3<f32>(g_luma + 0.18 * g_rb, g_luma - 0.06 * g_rb, g_luma - 0.18 * g_rb);
+                d = clamp(d + grain_rgb * amp, vec3<f32>(0.0), vec3<f32>(1.0));
+            } else {
+                let gval = ph_grain(vec2<i32>(pos), seed, 5u);
+                d = clamp(d + vec3<f32>(gval * amp), vec3<f32>(0.0), vec3<f32>(1.0));
+            }
         }
     }
     // Display dither: triangular, +-1 step of 8-bit (as `finish_color`).

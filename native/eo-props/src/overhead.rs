@@ -1866,7 +1866,10 @@ impl Overhead {
         }
         let f = e.frame(s, true);
         let (x, z) = (f.x + f.nx * side * lateral * f.miter, f.z + f.nz * side * lateral * f.miter);
-        if w.roadway.hit(x, z, h.pole_r_base).is_some() || w.roadway.ramp_hit(x, z, h.pole_r_base) {
+        if w.roadway.hit(x, z, h.pole_r_base).is_some()
+            || w.roadway.ramp_hit(x, z, h.pole_r_base)
+            || w.street.streetscape_in_switchback_roadway_at(x, z, h.pole_r_base + 0.20)
+        {
             return None;
         }
         let mut blocked = false;
@@ -2054,6 +2057,7 @@ impl Overhead {
         w.roadway.hit(x, z, self.h.sign_post_section).is_some()
             || w.roadway.hit(x + ax * plate_half + fx, z + az * plate_half + fz, 0.02).is_some()
             || w.roadway.hit(x - ax * plate_half + fx, z - az * plate_half + fz, 0.02).is_some()
+            || w.street.streetscape_in_switchback_roadway_at(x, z, self.h.sign_post_section + 0.15)
     }
 
     fn assembly(&self, pos: [f64; 3], yaw: f64, scale: f64, variant: u16, on_pole: bool) -> SignAssembly {
@@ -2258,7 +2262,10 @@ impl Overhead {
             if poles.iter().any(|p| (p[0] - x).hypot(p[1] - z) < 1.2) {
                 continue;
             }
-            if w.roadway.hit(x, z, h.pole_r_base).is_some() || w.roadway.ramp_hit(x, z, h.pole_r_base) {
+            if w.roadway.hit(x, z, h.pole_r_base).is_some()
+            || w.roadway.ramp_hit(x, z, h.pole_r_base)
+            || w.street.streetscape_in_switchback_roadway_at(x, z, h.pole_r_base + 0.20)
+        {
                 continue;
             }
             let base_y = self.footway(w, x, z);
@@ -2295,7 +2302,10 @@ impl Overhead {
                 if poles.iter().any(|p| (p[0] - x).hypot(p[1] - z) < 1.2) {
                     continue;
                 }
-                if w.roadway.hit(x, z, h.pole_r_base).is_some() || w.roadway.ramp_hit(x, z, h.pole_r_base) {
+                if w.roadway.hit(x, z, h.pole_r_base).is_some()
+            || w.roadway.ramp_hit(x, z, h.pole_r_base)
+            || w.street.streetscape_in_switchback_roadway_at(x, z, h.pole_r_base + 0.20)
+        {
                     continue;
                 }
                 let base_y = self.footway(w, x, z);
@@ -2675,7 +2685,9 @@ impl Overhead {
                             continue;
                         }
                         let Some(g) = self.support_pole_at(w, e, sf, s, &band, windows, &inputs, &supports) else { continue };
-                        if w.roadway.hit(g[0], g[2], comm_offset).is_some() {
+                        if w.roadway.hit(g[0], g[2], comm_offset).is_some()
+                            || w.street.streetscape_in_switchback_roadway_at(g[0], g[2], comm_offset + 0.25)
+                        {
                             continue;
                         }
                         if mine.iter().chain(gap_against.iter()).any(|p| (p[0] - g[0]).hypot(p[1] - g[2]) < min_gap) {

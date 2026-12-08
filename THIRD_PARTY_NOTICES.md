@@ -228,21 +228,24 @@ source, licence and SHA-256; the program refuses a file that does not match.
   bodies detailed in Blender by `scripts/assets/enhance-vehicles/`; no
   third-party geometry or pixels. Per-body provenance:
   `public/assets/vehicles/fleet-v4/fleet-v4.provenance.json`.
-- **Animals** (`public/assets/animals/`): a French bulldog and a rock
-  pigeon. Each began as a scan generated with Tripo on the owner's paid plan
-  (rights held by the owner; the generation task IDs were not recorded), was
-  rigged and animated for the owner, and is retopologised, baked and exported
-  in four LODs by `scripts/assets/animals/build-animals-v1.py`. The dog's
-  puddle and poop props come from the same rigged scene. Sources
-  (off-repository store, `artifacts/tripo/animals-v1/`), digests and the
-  build recipe are in `public/assets/animals/animals-v1.provenance.json` and
-  the provenance beside each file. Tripo's terms
-  (https://www.tripo3d.ai/terms, updated 2026-11-13) let a paid user
-  publish, distribute and license these models (section 5.2.2), on two
-  conditions (section 3.2) that go with them: each bulldog and pigeon file
-  says in its own metadata that it was AI-generated with Tripo
-  (`asset.generator`, `asset.extras.aiGenerated`), and that label may not be
-  removed, altered or obscured; and the models may not be used, nor may
+- **Animals** (`public/assets/animals/`): a French bulldog, a rock pigeon,
+  and an American crow (*Corvus brachyrhynchos*). Each began as a scan
+  generated with Tripo on the owner's paid plan (rights held by the owner;
+  the generation task IDs were not recorded), was rigged and animated for the
+  owner, and is retopologised, baked and exported in four LODs by
+  `scripts/assets/animals/build-animals-v1.py` (bulldog and rock pigeon) or
+  `scripts/assets/animals/build-crow-v1.py` (American crow). The dog's puddle
+  and poop props come from the same rigged scene. Sources (off-repository
+  store, `artifacts/tripo/animals-v1/` and `artifacts/tripo/crow-v1/`),
+  digests and the build recipes are in
+  `public/assets/animals/animals-v1.provenance.json`,
+  `public/assets/animals/crow-v1.provenance.json`, and the provenance beside
+  each file. Tripo's terms (https://www.tripo3d.ai/terms, updated 2026-11-13)
+  let a paid user publish, distribute and license these models (section
+  5.2.2), on two conditions (section 3.2) that go with them: each bulldog,
+  pigeon and crow file says in its own metadata that it was AI-generated with
+  Tripo (`asset.generator`, `asset.extras.aiGenerated`), and that label may
+  not be removed, altered or obscured; and the models may not be used, nor may
   anyone be permitted to use them, to develop, train or improve AI or
   machine-learning models that compete with Tripo (Holymolly). The puddle and
   poop props are not Tripo output.
@@ -364,8 +367,9 @@ read from the folder `EO_SURVEY_ROOT` names.
     licence notice is kept beside the scan as `Infinite-Scan_License.txt`.
   Manifest: `native/assets/human-dna-manifest.json`.
 - **100STYLE dataset**, Ian Mason: Creative Commons Attribution 4.0
-  International (CC BY 4.0). Walking styles for the street people, read
-  from a GLB repackaging. Manifest: `native/assets/100style-manifest.json`.
+  International (CC BY 4.0). Walking and running styles for the street people
+  and player, read from a GLB repackaging. Manifest:
+  `native/assets/100style-manifest.json`.
 - **Sounds**: clips from Freesound through the FSD50K dataset (Fonseca et
   al., 2020, https://zenodo.org/records/4060432; the dataset is CC BY 4.0,
   each clip keeps its own licence, and only CC0 1.0 and CC BY 3.0 clips are
@@ -529,3 +533,15 @@ references are listed in the provenance record. The shipped model includes
 [Upstream source at the pinned revision](https://github.com/Noniv/abyssal-garden/tree/a596354eff400d458bc2aeb9bdf5e0a9734b2bcf).
 
 The Bay Bridge Skyway light-standard measurements come from the USGS 3D Elevation Program, CA_SanFrancisco_1_B23, a United States Government work in the public domain. The register and generating inputs are identified in [the measurement notice](native/eo-data/data/skyway-lamps.NOTICE.txt).
+
+## Coastal liquid phase memory and shallow-water optics concepts
+
+The 4-channel coastal liquid phase memory architecture (`wet`, `film`, `foam`, `strand`),
+sand-ripple trough pooling (`troughBias`), short-crested crossing oblique wave-packet forcing,
+shallow-water normal calm damping, and 1-tap directional foam pillow self-shadowing in
+`native/eo-render/src/liquid_sim.wgsl`, `native/eo-render/src/shore_surface.wgsl`, and
+`native/eo-render/src/water.wgsl` adapt concepts from NeuralSpecOcean, licensed under MIT
+([upstream repository](https://github.com/bgbg108555/NeuralSpecOcean)). The 2D finite-volume
+hydrostatic shallow-water solver follows Audusse et al. (2004), *A Fast and Stable Well-Balanced
+Scheme with Hydrostatic Reconstruction for Shallow Water Flows*, SIAM J. Sci. Comput. 25(6),
+2050–2065.

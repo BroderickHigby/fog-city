@@ -10,6 +10,7 @@
 pub mod bicycle;
 pub mod camera;
 pub mod character;
+pub mod dog_contact;
 pub mod harbour; // moored boats floating on the drawn sea
 pub mod input;
 pub mod lift;

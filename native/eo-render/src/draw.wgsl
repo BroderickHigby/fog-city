@@ -127,14 +127,32 @@ const CITY_GLASS: u32 = 5u;
 @group(0) @binding(29) var hm_tex: texture_2d<f32>;
 
 // The aerial survey's ground colour (linear) and its open-ground weight at a
-// world point, with the fragment's world-space derivatives (no implicit ones:
-// the terrain branch is not uniform). Zero off the map.
-fn hm_ground(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
+// world point. Project a screen pixel onto the terrain tangent plane so a
+// neighbouring primitive hidden by the early depth pass cannot change the mip.
+fn hm_ground(world: vec3<f32>, normal: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
     let uv = (world.xz - HM_ORIGIN) / HM_SIZE;
     if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
         return vec4<f32>(0.0);
     }
-    return textureSampleGrad(hm_tex, cc0_samp, uv, dpx.xz / HM_SIZE, dpy.xz / HM_SIZE);
+    var gx = dpx.xz;
+    var gy = dpy.xz;
+    // Probe faces have their own projection. Legacy flat vertices supply no
+    // terrain normal. Both use the gradients of the triangle being drawn.
+    if (frame.copy_step.z < 0.5 && dot(normal, normal) > 0.25) {
+        let ray = world - frame.cam_pos.xyz;
+        let projection = dot(normal, ray);
+        let grazing = max(0.0001 * length(ray), 0.0001);
+        let denominator = select(-1.0, 1.0, projection >= 0.0) * max(abs(projection), grazing);
+        let slope = normal / denominator;
+        // The look camera also exists with the sky passes off. Its pixel angle
+        // follows the internal render size and the inverse projection carries roll.
+        let pixel_m = dot(ray, look.cam_fwd.xyz) * look.ao_params.y;
+        let right = normalize(look.inv_view_proj[0].xyz);
+        let up = normalize(look.inv_view_proj[1].xyz);
+        gx = (right.xz - ray.xz * dot(slope, right)) * pixel_m;
+        gy = (ray.xz * dot(slope, up) - up.xz) * pixel_m;
+    }
+    return textureSampleGrad(hm_tex, cc0_samp, uv, gx / HM_SIZE, gy / HM_SIZE);
 }
 
 /// Offset of stress copy k: a 4-wide grid of small shifts (see scene::copy_offset).
@@ -666,6 +684,19 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     s.env = select(ENV_ASPHALT, ENV_SIDEWALK, concrete);
     // the decal effects past the composition; the SF scoring joints on the footway.
     cc0_street_post(&s, n_geom);
+    var ssl_no_slabs = false;
+// sf:STREETSCAPE_LOOK+
+    if (SF_STREETSCAPE_LOOK && cls == SC_FOOTWAY) {
+        let sm_pre = vo_ss_meta(in);
+        let gw_pre = vo_ss_gut_w(in);
+        if (sm_pre.w != 0u && gw_pre.w > 0.5) {
+            let sk_pre = sm_pre.x & 255u;
+            let mid_pre = (sm_pre.x >> 8u) & 255u;
+            let rp_laid_pre = SF_REAL_PAVING && (mid_pre & RP_PACKED_BIT) != 0u && !rp_is_scored_concrete(mid_pre & 15u);
+            ssl_no_slabs = sk_pre == SSL_KIND_DRIVEWAY || rp_laid_pre;
+        }
+    }
+// sf:end
     if (in.aux.y >= 0.0 && near_scan && cc0_street) {
         // The kerb-line coordinate's world-xz gradient (the walk's or the gutter's across direction), from its screen derivatives.
         let rx = cc0_drx;
@@ -675,7 +706,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         if (abs(det) > 1e-14) {
             g = vec2<f32>(cc0_daux.x * ry.z - cc0_daux.y * rx.z, cc0_daux.y * rx.x - cc0_daux.x * ry.x) / det * 6.35;
         }
-        if (cls == SC_FOOTWAY) {
+        if (cls == SC_FOOTWAY && !ssl_no_slabs) {
             if (SF_AAA_DETAIL && length(g) < 0.3 && cc0_p_plaza.w < 0.05) {
                 cc0_promenade_scoring(&s, in.world, n_geom, dpx, dpy);
             } else {
@@ -686,7 +717,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         } else if (cls == SC_KERB_FACE) {
             cc0_kerb_grime(&s, p, gx, gy, in.aux.y * 6.35);
         }
-    } else if (SF_AAA_DETAIL && (cls == SC_FOOTWAY || cls == SC_RAMP) && in.aux.y < 0.0 && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
+    } else if (SF_AAA_DETAIL && (cls == SC_FOOTWAY || cls == SC_RAMP) && !ssl_no_slabs && in.aux.y < 0.0 && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
         cc0_promenade_scoring(&s, in.world, n_geom, dpx, dpy);
     }
     if (SF_AAA_DETAIL && cls == SC_PAD && near_scan && cc0_street) {
@@ -695,12 +726,13 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     if (SF_AAA_DETAIL && cls == SC_RAMP && in.aux.y >= 0.0 && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
         cc0_promenade_scoring(&s, in.world, n_geom, dpx, dpy);
     }
+    let kd_slab = select(in.aux.y * 6.35, -1.0, ssl_no_slabs);
     if (wx_level() != 0u && (objects[in.object].kind & 255u) != 11u) {
         // weathering (`--grime`, weathering.wgsl): aged walks, chipped kerbs, a patched and sealed carriageway.
-        wx_street(&s, in.world, in.rel, cls, in.aux.y * 6.35, dpx, dpy);
+        wx_street(&s, in.world, in.rel, cls, kd_slab, dpx, dpy);
     }
     if (SF_STREET_PBR) {
-        sp_street(&s, in.world, in.rel, cls, in.aux.y * 6.35, n_geom, dpx, dpy, in.color); // the physically based street (`--street-pbr`, street_pbr.wgsl)
+        sp_street(&s, in.world, in.rel, cls, kd_slab, n_geom, dpx, dpy, in.color); // the physically based street (`--street-pbr`, street_pbr.wgsl)
     }
 // sf:STREETSCAPE_LOOK+
     if (SF_STREETSCAPE_LOOK && (objects[in.object].kind & 255u) != 11u) {
@@ -717,14 +749,43 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         cc0_global_footway_patina(&s, in.world, n_geom, dpx, dpy, cc0_p_plaza.w > 0.5);
     }
 // sf:end
+// sf:STREETSCAPE_LOOK+
+    var ssl_skip_street_wet = false;
+    var ssl_retaining_wet = false;
+    if (SF_GAME_CINEMATIC && SF_STREETSCAPE_LOOK && (objects[in.object].kind & 255u) != 11u) {
+        let sm_w = vo_ss_meta(in);
+        let gw_w = vo_ss_gut_w(in);
+        if (sm_w.w != 0u && gw_w.w > 0.5) {
+            let sk_w = sm_w.x & 255u;
+            if (sk_w == SSL_KIND_RETAINING_WALL) {
+                ssl_skip_street_wet = true;
+                ssl_retaining_wet = true;
+            } else if (sk_w == SSL_KIND_HANDRAIL) {
+                ssl_skip_street_wet = true;
+            }
+        }
+    }
+    if (ssl_retaining_wet) {
+        if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.0) {
+            sky_w2_generic(&s, n_geom, in.world, true);
+        }
+    } else if (!ssl_skip_street_wet) {
+        sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
+    }
+// sf:end
+// sf:STREETSCAPE_LOOK-
     sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
+// sf:end
 // sf:TAA_POLISH+
+    let gc_snx = dpdx(s.n);
+    let gc_sny = dpdy(s.n);
     if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
-        // Sub-pixel normal-deviation specular AA on kerbs & wet/textured pavement in motion.
+        // Sub-pixel normal-deviation specular AA on kerbs, beveled stair nosings, rails & wet pavement.
         let fw_st = max(length(dpx), length(dpy));
         let dn_dev = 1.0 - clamp(dot(s.n, n_geom), 0.0, 1.0);
         let st_s2 = min(0.18, dn_dev * smoothstep(0.02, 0.18, fw_st) * 1.4);
-        s.rough = lk_spec_aa_rough(s.rough, st_s2);
+        let ndf_s2 = select(0.0, min(0.18, 0.5 * (dot(gc_snx, gc_snx) + dot(gc_sny, gc_sny))), SF_GAME_CINEMATIC);
+        s.rough = lk_spec_aa_rough(s.rough, max(st_s2, ndf_s2));
     }
 // sf:end
     return s;
@@ -751,22 +812,33 @@ fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy
             let gp = wx_kerb_grad();
             let gg = dot(gp, gp);
             let area = WX_AREA_PAINT && paint_kind == 7u && gg > 0.0 && gg < 1.0 / (WX_AREA_MIN_W * WX_AREA_MIN_W);
-            if (!area) {
+            // (`--white-posts`, weathering.rs `white_posts`) paint on an upright face is a
+            // tubular marker's side: a white post, none of the road paint's wear
+            let post = WX_WHITE_POSTS && abs(in.normal.y) < 0.5;
+            if (!area && !post) {
                 cc0_paint_wear(&s, in.world, in.rel, in.aux.y * 6.35, cc0_drx, cc0_dry, scan_bare);
             }
-            if (wx_level() != 0u && paint_kind == 7u) {
+            if (wx_level() != 0u && paint_kind == 7u && !post) {
                 if (area) {
                     wx_area_paint(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
                 } else {
                     wx_paint(&s, in.world, dpx, dpy);
                 }
             }
-            if (SF_STREET_PBR && paint_kind == 7u) {
+            if (SF_STREET_PBR && paint_kind == 7u && !post) {
                 sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy);
+            }
+            // (`--matte-lane-paint`, weathering.rs `matte_lane_paint`) a wide coloured
+            // surfacing is an anti-skid resin with its aggregate: the road's roughness and reflection
+            if (WX_MATTE_LANE_PAINT && area) {
+                s.rough = max(s.rough, ST_ASPHALT_ROUGHNESS);
+                s.env = ENV_ASPHALT;
+            }
+            if (SF_STREET_PBR && paint_kind == 7u) {
                 sp_paint_wet(&s);
             }
 // sf:STREETSCAPE_LOOK+
-            if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
+            if (SF_STREETSCAPE_LOOK && paint_kind == 7u && !post) {
                 ssl_paint(&s, in, in.aux.y * 6.35, dpx, dpy);
             }
 // sf:end
@@ -1841,7 +1913,7 @@ fn measured_wall_light(chart: vec3<f32>) -> vec3<f32> {
 // sf:STATION+
 // (`--subway-art`, eo-app station.rs) High-resolution UV0 station signs, LED train arrival displays,
 // and backlit transit ad lightboxes (1024x2048 power-of-2 sRGB array; bound only when SF_STATION is on).
-@group(0) @binding(38) var st_signs: texture_2d_array<f32>;
+@group(0) @binding(41) var st_signs: texture_2d_array<f32>;
 // The station model's baked light: a model vertex whose normal w byte is `ST_BAKED_W` (24) or
 // `ST_ESC_W` (26, moving interior escalator step) carries the Cycles diffuse light pass in its colour;
 // `ST_SIGN_W` (25) carries packed 12-bit UV0 + 8-bit baked luma.
@@ -2557,6 +2629,9 @@ fn shade(in: VOut) -> vec4<f32> {
     var park_aaa_discard = false;
 // sf:end
     if (street_class) {
+        if (SF_NIGHT_PHOTOMETRY && look.fog.z > 0.0 && n.y > 0.7) {
+            sky_headlamp_pavement_n = n;
+        }
         let sk = objects[in.object].kind & 255u;
         if (CITY_CLASS == CITY_STREET && (m.flags & F_STREET) == 0u) {
             s = street_paint_surface(in, m, n, dpx, dpy, sk);
@@ -2686,7 +2761,7 @@ fn shade(in: VOut) -> vec4<f32> {
     // sand, the surveyed materials or the bare-ground marks, which carry their own).
     var hm_w = 0.0;
     if (HM_ON && cc0_plain && in.aux.x > 254.5 && in.world.y > LM_SEA_LEVEL_Y + 0.5) {
-        let hm = hm_ground(in.world, dpx, dpy);
+        let hm = hm_ground(in.world, in.normal, dpx, dpy);
         hm_w = hm.a;
 // sf:TURF&LAWN_KEEP+
         hm_w = hm_w * nt_lawn_keep(s.albedo, hm.rgb); // (`--lawn-keep`) a mapped lawn keeps its tone where the image is not green turf

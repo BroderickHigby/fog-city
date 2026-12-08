@@ -14,7 +14,9 @@
 //!
 //! `EO_SCAN_ROW_FRONT`, `EO_SCAN_WALK_FLOOR`, `EO_SCAN_YARDS` = 0 or 1 set
 //! `--row-front-floor`, `--front-walk-floor` and `--front-yards` (unset: their
-//! defaults). No GPU.
+//! defaults); `EO_SCAN_GROUND_LEVEL=1` sets `--ground-level` (its planned
+//! fronts from this scan's own planner city; the yard's planted ground, a
+//! street `Layer::Ground` in the street tiles, counts as covered). No GPU.
 //!   cargo run --release -p eo-render --example front_yard_scan -- [step=11]
 
 use eo_kit::city::KitCity;
@@ -66,11 +68,15 @@ fn main() {
     if let Some(on) = env_switch("EO_SCAN_YARDS") {
         eo_street::grounding::set_front_yards(on);
     }
+    if let Some(on) = env_switch("EO_SCAN_GROUND_LEVEL") {
+        eo_render::ground_level::set(on);
+    }
     println!(
-        "row-front-floor {}  front-walk-floor {}  front-yards {}  ground plan x{}",
+        "row-front-floor {}  front-walk-floor {}  front-yards {}  ground-level {}  ground plan x{}",
         eo_kit::pipeline::row_front_floor(),
         eo_street::grounding::front_walk_floor(),
         eo_street::grounding::front_yards(),
+        eo_street::grounding::ground_level(),
         eo_data::groundscale::scale()
     );
     let paths = eo_data::DataPaths::discover().unwrap();
@@ -82,6 +88,11 @@ fn main() {
     let sw = Arc::new(StreetWorld::build(o, StreetCity::load().unwrap(), Terrain { grid: Arc::new(elev.clone()), carpet_lift: lift }, BuildingIndex::new(rings)));
     let tenancy = eo_kit::tenancy::Tenancy::load(&paths.repo_root).unwrap();
     let kc = KitCity::build(&city, &tenancy, &eo_kit::city::load_exclusions());
+    // (`--ground-level`) the planned fronts from this city (outside eo-app no kit city is spawned)
+    let kc = Arc::new(kc);
+    eo_render::ground_level::set_city(kc.clone());
+    // (only the street tiles' own surfaces are read here: their `Layer::Ground` is a yard's planting)
+    let planted = eo_street::grounding::ground_level();
     let mut by: BTreeMap<&'static str, Tally> = BTreeMap::new();
     let mut worst: Vec<(f64, String, [f64; 2])> = vec![];
     // garages, driveways, entrances, paths, bed m, lawn m, yard m, houses dressed, quads
@@ -90,7 +101,8 @@ fn main() {
     let mut causes = [0usize; 3];
     // bare: no hard street surface drawn (a bank or the street ground's lattice is bare ground)
     let bare_at = |x: f64, z: f64| {
-        !matches!(sw.paved_layer_at(x, z), Some(Layer::Sidewalk | Layer::Carriageway | Layer::CurbTop | Layer::Ramp)) && !sw.buildings.contains(x, z)
+        let layer = sw.paved_layer_at(x, z);
+        !(matches!(layer, Some(Layer::Sidewalk | Layer::Carriageway | Layer::CurbTop | Layer::Ramp)) || (planted && layer == Some(Layer::Ground))) && !sw.buildings.contains(x, z)
     };
     for b in (0..kc.records.len()).step_by(step) {
         if kc.excluded.contains(&b) {

@@ -1,0 +1,97 @@
+{
+ "schemaVersion": 1,
+ "asset": "crow-v1",
+ "file": "public/assets/animals/crow-open-lod1.glb",
+ "bytes": 166240,
+ "sha256": "2a3fb9a1adb64ea2b9bdba3114dff0a06ebf7a3ec9a4abf53749f56ee5e8b68f",
+ "animal": "American crow (Corvus brachyrhynchos)",
+ "variant": "wings spread: taking off, flying and landing",
+ "lod": 1,
+ "triangles": 1993,
+ "targetTriangles": 2000,
+ "vertices": 2626,
+ "boundsM": {
+  "min": [
+   -0.5091,
+   0.0018,
+   -0.2698
+  ],
+  "max": [
+   0.5038,
+   0.5511,
+   0.2677
+  ]
+ },
+ "units": "metres, +Y up",
+ "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
+ "gameScale": 0.5272,
+ "gameScaleBasis": {
+  "fieldGuideLengthM": [
+   0.4,
+   0.53
+  ],
+  "modelLengthM": 0.7966,
+  "note": "the wings-folded American crow scan at rest (standing), bill tip to tail tip, matched to a 0.42 m standing American crow (Cornell Lab All About Birds: 0.40-0.53 m total length); the same value applies to both crow-closed and crow-open meshes",
+  "standingLengthM": 0.42,
+  "value": 0.5272
+ },
+ "joints": 52,
+ "jointsSha256": "4ebce852c12c78e76fe74c55ee7b0a7920d98dacf0f9a7576bc839b67292be7c",
+ "parts": {
+  "body": "the retopologised skin",
+  "eyelids": "Bird_Eyelid_Upper.L_Fly, Bird_Eyelid_Lower.L_Fly, Bird_Eyelid_Upper.R_Fly, Bird_Eyelid_Lower.R_Fly (LODs [0])"
+ },
+ "clips": "none; the clips are in crow-open-lod0.glb (the same joints)",
+ "atlas": "none embedded: drawn with the atlas of crow-open-lod0.glb, on the same UVs (the material here has no textures)",
+ "retopology": {
+  "method": "voxel remesh of the rigged scan at rest, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-2 decimated from LOD0, LOD3 from a coarse 4 mm voxel copy of LOD0",
+  "voxel": {
+   "islands": 30,
+   "islandsKept": 1,
+   "sizeM": 0.0014,
+   "triangles": 1184220
+  },
+  "remeshPose": "rest",
+  "sourceTriangles": 4926888
+ },
+ "source": {
+  "file": "artifacts/tripo/crow-v1/american_crow_rigged.blend",
+  "sha256": "ed1ba1b46d5dfa1207ad2f7a2fe290301c36b4886008ef73bd598d481620d03d",
+  "bytes": 485020729,
+  "role": "the American crow: Bird_Mesh_Idle (wings folded, Tripo scan) and Bird_Mesh_Fly (wings spread, Tripo scan) on Bird_Rig (52 bones), eyelid and beak-interior meshes, actions Bird_Walk, Bird_Idle, Bird_Eat, Bird_Fly, Bird_Land, Bird_Walk_And_Fly at 24 fps; rigged and animated for the owner",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "sourceSha256": "ed1ba1b46d5dfa1207ad2f7a2fe290301c36b4886008ef73bd598d481620d03d",
+ "generator": "Tripo (paid plan, owner-held; material IDs tripo_material_8f8406e3 and tripo_material_f8b18dd8)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "useConditions": {
+  "aiGenerated": true,
+  "aiGenerator": "Tripo",
+  "statement": "AI-generated: made from 3D scans generated with Tripo, an AI 3D generator, on the owner's paid plan, then retopologised, rigged and animated. Under Tripo's terms (section 3.2) these models may not be used, and no third party may be permitted to use them, to develop, train or improve AI or machine-learning models that compete with Tripo (Holymolly); and the AI label they carry may not be removed, altered or obscured.",
+  "label": "each GLB's asset block: generator starts with \"Tripo (AI-generated scan); retopologised, rigged and exported with \", extras = {\"aiGenerated\": true, \"aiGenerator\": \"Tripo\"}; keep both in any re-export",
+  "terms": {
+   "url": "https://www.tripo3d.ai/terms",
+   "updated": "2026-11-13",
+   "sections": {
+    "3.2": "no removing, altering or obscuring a label, watermark or metadata that shows an output was generated or manipulated by AI; no using outputs, or permitting a third party to use them, to develop, train or improve AI that competes with Tripo (Holymolly)",
+    "5.2.2": "a paid user may publish and license the outputs"
+   }
+  }
+ },
+ "aiLabel": {
+  "asset.generator": "Tripo (AI-generated scan); retopologised, rigged and exported with Khronos glTF Blender I/O v5.3.43",
+  "asset.extras": {
+   "aiGenerated": true,
+   "aiGenerator": "Tripo"
+  }
+ },
+ "buildScript": "scripts/assets/animals/build-crow-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-crow-v1.py": "551833d78db7820045ae2199f10cd93f8bf78709d68dd11c86952ae0025317cb",
+  "scripts/assets/animals/run-crow-v1.py": "813b131c6a23cbc01bb0704d66ecb7c40cdb4da77288a0f38e4e224f78ce1f3b"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "status": "candidate; in-game and blind visual review required"
+}

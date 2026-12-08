@@ -438,6 +438,9 @@ pub(crate) fn apply_feature_overrides(
             eo_render::agents::set_people_lamps(v);
             eo_agents::motion::set_steady_heads(v);
             eo_agents::motion::set_more_idles(v);
+            if !cli_has_any(raw, &["--people-gait", "--no-people-gait"]) {
+                eo_agents::motion::set_realistic_gait(v);
+            }
         }
     }
     if let Some(v) = f.car_finish {
@@ -741,6 +744,9 @@ impl Flags {
                 "--no-kit" => args.kit = false,
                 "--no-shadows" => args.look.shadows = false,
                 "--stable-car-shadows" | "--no-stable-car-shadows" => args.look.stable_car_shadows = s == "--stable-car-shadows",
+                "--liquid-physics" | "--no-liquid-physics" => args.look.liquid_physics = s == "--liquid-physics",
+                "--aerial-ocean" => args.look.water_features |= eo_render::water::FEAT_AERIAL_OCEAN,
+                "--no-aerial-ocean" => args.look.water_features &= !eo_render::water::FEAT_AERIAL_OCEAN,
                 "--no-settings-apply" => {} // read by `settings_apply`
                 "--time-of-day" | "--time" => args.time_of_day = val()?.parse()?,
                 "--weather" => args.look.sky.weather = parse_weather_mode(&val()?)?,
@@ -780,6 +786,8 @@ impl Flags {
                 "--no-sky-ground-light" => args.look.sky.sky_ground_light = false,
                 "--haze-medium" => args.look.sky.haze_medium = true,
                 "--no-haze-medium" => args.look.sky.haze_medium = false,
+                "--far-haze" | "--no-far-haze" => args.look.far_haze = s == "--far-haze",
+                "--far-filter" | "--no-far-filter" => args.look.far_filter = s == "--far-filter",
                 "--volumetric-clouds" => args.look.sky.volumetric_clouds = true,
                 "--no-volumetric-clouds" => args.look.sky.volumetric_clouds = false,
                 "--weather-fx" => args.look.sky.weather_fx = true,
@@ -825,9 +833,14 @@ impl Flags {
                 | "--street-survey" | "--no-street-survey"
                 | "--streetscape" | "--no-streetscape"
                 | "--streetscape-look" | "--no-streetscape-look"
+                | "--smooth-curb-step" | "--no-smooth-curb-step"
+                | "--sidewalk-blend" | "--no-sidewalk-blend"
+                | "--driveway-cuts" | "--no-driveway-cuts"
+                | "--real-paving" | "--no-real-paving"
                 | "--signals" | "--no-signals"
                 | "--street-trees" | "--no-street-trees"
                 | "--crowd" | "--no-crowd"
+                | "--people-gait" | "--no-people-gait"
                 | "--far-facades" | "--no-far-facades" => {}
                 "--no-vsync" => args.vsync = false,
                 "--no-props" => args.props = false, // props in the UI's street
@@ -1009,6 +1022,7 @@ fn default_args() -> Args {
         height: H,
         msaa: 1,
         indirect_validation: true,
+        split_finish: false,
         no_indirect_count: false,
         no_count_emulation: false,
         bounded_draws: false,
@@ -1065,6 +1079,7 @@ fn default_args() -> Args {
         play_globals: None,
         npc: crate::quality::NpcLifeOptions::OFF,
         pigeons: false,
+        crows: false,
         animal_sounds: true,
         player_dna: None,
         supermarket: false,
@@ -2638,18 +2653,33 @@ mod tests {
     }
 
     /// All subway switches parse in `--ui`, `--ui-bench`, and `--capture-ui` without
-    /// changing default args or enabling `--subway` / `--subway-art` by default.
+    /// changing default args or enabling `--subway` / `--subway-art` by default. The one
+    /// arg `--subway` does change is its interior lighting (quality.rs: `--interior-volumes`,
+    /// `--station-patina` and `--station-gi` follow `--subway` unless given), so those fields
+    /// are compared apart.
     #[test]
     fn the_ui_line_takes_the_subway_switches() {
         let base = args(&["--ui"], None);
         let d = Settings::default();
+        let but_volumes = |mut a: Args| {
+            a.look.interior_volumes = base.look.interior_volumes;
+            a.look.station_patina = base.look.station_patina;
+            a.look.station_gi = base.look.station_gi;
+            a
+        };
         for &flag in crate::SUBWAY_SWITCHES {
-            assert!(same(&args(&["--ui", flag], None), &base), "--ui {flag}");
-            assert!(same(&args(&["--ui", flag], Some(&d)), &base), "--ui {flag} with defaults");
+            assert!(same(&but_volumes(args(&["--ui", flag], None)), &base), "--ui {flag}");
+            assert!(same(&but_volumes(args(&["--ui", flag], Some(&d))), &base), "--ui {flag} with defaults");
             assert!(Flags::parse_with(&line(&["--ui-bench", flag]), None).is_ok(), "--ui-bench {flag}");
             assert!(Flags::parse_with(&line(&["--capture-ui", "hud", flag]), None).is_ok(), "--capture-ui hud {flag}");
         }
-        assert!(same(&args(&["--ui", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"], None), &base));
+        assert!(same(&but_volumes(args(&["--ui", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"], None)), &base));
+        assert!(args(&["--ui", "--subway"], None).look.interior_volumes, "--subway brings its interior lighting");
+        assert!(!args(&["--ui", "--subway", "--no-interior-volumes"], None).look.interior_volumes);
+        assert!(!base.look.station_patina && !base.look.station_gi, "the station's patina and GI are off without --subway");
+        let sub = args(&["--ui", "--subway"], None);
+        assert!(sub.look.station_patina && sub.look.station_gi, "--subway brings the station's patina and GI");
+        assert!(!args(&["--ui", "--subway", "--no-station-patina", "--no-station-gi"], None).look.station_patina);
         assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
     }
 }

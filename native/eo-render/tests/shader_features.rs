@@ -312,6 +312,7 @@ fn pillar_4b_high_hyper_night_wet_tunnels_and_glass_rt_compile_and_render_on_gpu
         ground_bounce: true,
         rt_gi: false,
         rt_reflect: false,
+        path_trace: false,
     };
     let hyper_lit = LightingOptions {
         far_shadows: 2,
@@ -413,6 +414,7 @@ fn pillar_4c_high_hyper_god_rays_marine_fog_and_weather_marine_on_gpu() {
         ground_bounce: true,
         rt_gi: false,
         rt_reflect: false,
+        path_trace: false,
     };
     let hyper_lit = LightingOptions {
         far_shadows: 2,

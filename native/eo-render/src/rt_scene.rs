@@ -415,7 +415,7 @@ struct DynPlaced {
 struct DynModelEntry {
     /// Byte/element ranges already uploaded into `dyn_buf`.
     geo_base: u32,
-    parts: Vec<(u32, u32, u32, u32)>, // (first_vertex_abs, vertex_count, first_index_abs, index_count)
+    parts: Vec<(u32, u32, u32, u32, u32)>, // (first_vertex_abs, vertex_count, first_index_abs, index_count, part_flags)
     triangles: u64,
     radius: f32,
     blas: Option<wgpu::Blas>,
@@ -1640,7 +1640,7 @@ impl RtScene {
                 let i_abs = DYN_IDX_BASE_W as u32 + i_cursor;
                 let i_byte = i_abs as u64 * 4;
                 self.queue.write_buffer(&self.dyn_buf, i_byte, bytemuck::cast_slice(&ix[..count as usize]));
-                parts_meta.push((v_abs, nv, i_abs, count));
+                parts_meta.push((v_abs, nv, i_abs, count, *part_flags));
                 geo_words.push([v_rel, i_cursor, *part_flags, 0]);
                 i_cursor += count;
                 tris += (count / 3) as u64;
@@ -1973,12 +1973,19 @@ impl RtScene {
             let sizes: Vec<wgpu::BlasTriangleGeometrySizeDescriptor> = m
                 .parts
                 .iter()
-                .map(|&(_, vc, _, ic)| wgpu::BlasTriangleGeometrySizeDescriptor {
+                .map(|&(_, vc, _, ic, part_flags)| wgpu::BlasTriangleGeometrySizeDescriptor {
                     vertex_format: wgpu::VertexFormat::Float32x3,
                     vertex_count: vc,
                     index_format: Some(wgpu::IndexFormat::Uint32),
                     index_count: Some(ic),
-                    flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+                    // Foliage parts are non-opaque so `rt_hit` evaluates lacy twig-gap cutout in
+                    // reflections without waking the shader on any opaque geometry; shadow rays pass
+                    // `RAY_FLAG_FORCE_OPAQUE` for peak hardware speed.
+                    flags: if part_flags == RT_DYN_PART_FOLIAGE {
+                        wgpu::AccelerationStructureGeometryFlags::empty()
+                    } else {
+                        wgpu::AccelerationStructureGeometryFlags::OPAQUE
+                    },
                 })
                 .collect();
             let blas = self.device.create_blas(
@@ -2075,7 +2082,7 @@ impl RtScene {
                     m.parts
                         .iter()
                         .zip(sizes)
-                        .map(|(&(v_abs, _, i_abs, _), s)| wgpu::BlasTriangleGeometry {
+                        .map(|(&(v_abs, _, i_abs, _, _), s)| wgpu::BlasTriangleGeometry {
                             size: s,
                             vertex_buffer: &self.dyn_buf,
                             first_vertex: v_abs,
@@ -2458,6 +2465,23 @@ mod tests {
         assert!(SCENE_WGSL.contains(&format!("const RT_DYN_VTAG_PERSON: u32 = {RT_DYN_VTAG_PERSON}u;")));
         assert!(SCENE_WGSL.contains(&format!("const RT_VEH_PARKED: u32 = {RT_VEH_PARKED}u;")));
         assert!(SCENE_WGSL.contains(&format!("const RT_VEH_HEADLAMPS: u32 = {RT_VEH_HEADLAMPS}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_SURFACE_SHIFT: u32 = {}u;", crate::landmarks::SURFACE_SHIFT)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_SURFACE_HIGH_SHIFT: u32 = {}u;", crate::landmarks::SURFACE_HIGH_SHIFT)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PRECAST: u32 = {}u;", crate::landmarks::SURFACE_PRECAST)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_FIN_CURTAIN: u32 = {}u;", crate::landmarks::SURFACE_FIN_CURTAIN)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_GILDED: u32 = {}u;", crate::landmarks::SURFACE_GILDED_CLADDING)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_AUTHORED: u32 = {}u;", crate::landmarks::SURFACE_AUTHORED)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_LAKE: u32 = {}u;", crate::landmarks::SURFACE_LAKE)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PARK_PATH: u32 = {}u;", crate::landmarks::SURFACE_PARK_PATH)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PARK_TRAIL: u32 = {}u;", crate::landmarks::SURFACE_PARK_TRAIL)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_LITTORAL: u32 = {}u;", crate::landmarks::SURFACE_LITTORAL)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_GARDEN_SOIL: u32 = {}u;", crate::landmarks::SURFACE_GARDEN_SOIL)));
+        assert!(SCENE_WGSL.contains("if (lmk == RT_LM_PARK_TRAIL)"), "park trails pack edge/canopy in vertex RGB and must decode via finish/base.rgb");
+        assert!(SCENE_WGSL.contains("lmk == RT_LM_LITTORAL"), "littoral lake surface packs bank distance in vertex R and must decode to freshwater albedo");
+        assert!(SCENE_WGSL.contains("lmk == RT_LM_GARDEN_SOIL"), "garden soil packs rim/mottle in vertex RG and must decode to loam albedo");
+        assert!(SCENE_WGSL.contains("let is_tower_lm ="), "rt_tower_facade must stay restricted to skyline towers, not park landmarks");
+        assert!(SCENE_WGSL.contains("rayQueryConfirmIntersection(&rq);"), "rt_hit must evaluate non-opaque lacy foliage cutout");
+        assert!(SCENE_WGSL.contains("RAY_FLAG_FORCE_OPAQUE"), "shadow & local-light queries must stay hardware-opaque");
         assert!(SCENE_WGSL.contains("fn rt_sun_visibility("));
         assert!(SCENE_WGSL.contains("fn rt_sun_visibility_primary("));
         assert!(SCENE_WGSL.contains("fn rt_headlight_shape("));

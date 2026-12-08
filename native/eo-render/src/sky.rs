@@ -4278,6 +4278,29 @@ mod tests {
         }
     }
 
+    /// (`--far-haze`) the skyline aerial's day pull-back toward the sun only: the resolve
+    /// validates with the switch's code in (and with the air and the lens beside it); off, the
+    /// resolve's text is that of a feature set that never heard of the switch.
+    #[test]
+    fn the_far_haze_validates_and_is_as_before_without_it() {
+        let play = crate::look::ShaderFeatures { aaa_buildings: crate::look::AAA_ALL, cinematic: true, camera: true, camera_bits: crate::cine_post::CAM_BITS_ALL, taa_polish: true, ..crate::look::ShaderFeatures::ALL };
+        let resolve = |f: crate::look::ShaderFeatures| crate::look::with_shader_features(f, || format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(include_str!("sky_resolve.wgsl"))));
+        let base = resolve(play);
+        assert_eq!(base, resolve(crate::look::ShaderFeatures { far_haze: false, far_filter: true, ..play }), "off: the resolve as before");
+        assert!(base.contains("let w = near_skyline * day_a * clear_air;\n") && !base.contains("rs_far_pull_back"));
+        for (label, f) in [("far haze", crate::look::ShaderFeatures { far_haze: true, ..play }), ("far haze + air lens", crate::look::ShaderFeatures { far_haze: true, air_lens: true, ..play })] {
+            let on = resolve(f);
+            assert!(on.contains("fn rs_far_pull_back(") && on.contains("return rs_far_pull_back(vol_in, w * sunward, sunward);"), "{label}");
+            let (m, _) = validate_wgsl(&format!("sky_resolve ({label})"), &on);
+            assert!(m.entry_points.iter().any(|e| e.name == "resolve_fs"), "{label}");
+        }
+        // the play look's medium: the measured clear day's column over its scale height is the
+        // visibility the far haze draws away from the sun (Koschmieder, 2 % contrast), about 39 km
+        let ext_km = eo_sky::frame::CLEAR_DAY_AOD_550 + 0.0137; // + Rayleigh at 550 nm (/km, sea level)
+        let v_km = 3.912 / ext_km;
+        assert!((36.0..42.0).contains(&v_km), "{v_km}");
+    }
+
     #[test]
     fn auto_exposure_v2_tunnel_bore_uses_scene_meter_and_keeps_legacy_fallback() {
         let mut f = eo_look::LookFrame::new(14.0);

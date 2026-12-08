@@ -224,6 +224,39 @@ pub const AREA_SOIL: [f64; 2] = [0.06, 0.14];
 pub const AREA_EDGE_DIRT: f64 = 0.2;
 pub const AREA_TYRE: f64 = 0.25;
 
+/// `--white-posts` (set by eo-app, opt-in, not in the play look; read when the shaders
+/// are built): paint on an upright face is a tubular marker's side (eo-street
+/// `tubular_marker`, the only upright street paint), a white post standing
+/// above the road, so it keeps its paint: none of the road paint's wear (the
+/// scanned bare mask, soil, tyre streaks, aggregate specks and chips to the
+/// asphalt, drawn by the road's plan coordinates and so smeared up the whole
+/// post). Off: as before, the post took the road's wear and drew at about half
+/// the marking white's albedo.
+static WHITE_POSTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_white_posts(on: bool) {
+    WHITE_POSTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn white_posts() -> bool {
+    WHITE_POSTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--matte-lane-paint` (set by eo-app, opt-in, not in the play look; read when the
+/// shaders are built): a wide coloured surfacing (`--area-paint`'s areas, a
+/// green bike lane or a red transit lane) is an anti-skid resin carrying its
+/// aggregate, as rough as the road it is laid on, so it takes the
+/// carriageway's roughness and reflection class (eo-street
+/// street-material.json `roughness.carriageway`, `envClasses.carriageway`), not
+/// a line's (`markings`, painted metal at 0.58), whose sheen toward a low or
+/// facing sun whitened the lane's green. INFERRED from the surfacing's build
+/// (the `--street-glare` film already treats it as matte). Off: as before.
+static MATTE_LANE_PAINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_matte_lane_paint(on: bool) {
+    MATTE_LANE_PAINT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn matte_lane_paint() -> bool {
+    MATTE_LANE_PAINT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Facades: per building, the share left fresh (repainted lately) and the
 /// share filthy, and their weathering gains. INFERRED ("no two neighbours
 /// weather alike").
@@ -486,6 +519,9 @@ pub fn wgsl() -> String {
     s.push_str(&format!("const WX_STREET_V1: bool = {};\n", street_v1()));
     // (`--area-paint`) a wide marking's own wear.
     s.push_str(&format!("const WX_AREA_PAINT: bool = {};\n", area_paint()));
+    // (`--white-posts`) a tubular marker's side keeps its paint; (`--matte-lane-paint`) a wide coloured surfacing is matte.
+    s.push_str(&format!("const WX_WHITE_POSTS: bool = {};\n", white_posts()));
+    s.push_str(&format!("const WX_MATTE_LANE_PAINT: bool = {};\n", matte_lane_paint()));
     let a = sun_axis();
     for (k, v) in [
         ("WX_WALK_FOLD", walk_fold()),

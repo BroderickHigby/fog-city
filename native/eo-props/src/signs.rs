@@ -108,8 +108,22 @@ pub fn snap_with(w: &PropsWorld, x: f64, z: f64, edge_m: f64, post_r: f64, paved
     let step = w.js.num("streetSigns", "snapStepM");
     let r = post_r.max(0.0);
     let edge = r.max(edge_m);
+    let on_planned_sidewalk = |x: f64, z: f64| -> bool {
+        if !w.street.o.streetscape {
+            return w.street.paved_at(x, z).is_some();
+        }
+        // Under `--streetscape`, require actual `eo-streetscape` sidewalk or curb-ramp
+        // paving (never `Layer::Verge` slopes or deep building-frontage aprons) so traffic
+        // signs kerb-snap cleanly onto the sidewalk instead of drifting against building walls.
+        w.street.streetscape_is_walk_surface_at(x, z)
+    };
     let clear = |x: f64, z: f64, clear_m: f64| {
-        w.roadway.hit(x, z, clear_m).is_none() && !w.roadway.ramp_hit(x, z, r) && (!paved || w.street.paved_at(x, z).is_some()) && free(x, z)
+        w.roadway.hit(x, z, clear_m).is_none()
+            && !w.roadway.ramp_hit(x, z, r)
+            && (!paved || on_planned_sidewalk(x, z))
+            && !w.street.streetscape_in_stairway_at(x, z, r.max(0.15))
+            && !w.street.streetscape_in_switchback_roadway_at(x, z, clear_m)
+            && free(x, z)
     };
     let clear_m = edge + limited;
     if clear(x, z, clear_m) {

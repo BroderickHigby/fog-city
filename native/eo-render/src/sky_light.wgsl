@@ -560,6 +560,10 @@ fn sky_leaf_t(p: vec3<f32>, lp: vec3<f32>) -> f32 {
 /// (or -1: no map), and each light is then multiplied by `ao` and its shadow
 /// (light_shadow_use.wgsl `ls_light_visibility`). Off, every record's word
 /// is 0 and nothing here changes.
+// Geometric pavement normal, set by the street shader for the photometric beam.
+// The normal map can redistribute reflections, but cannot increase projected area.
+var<private> sky_headlamp_pavement_n: vec3<f32>;
+
 fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>, rough: f32, ao: f32) -> vec3<f32> {
     if (!sky_on(skyu.flags.x, SKY_LIGHTS) || skyu.lights.x == 0u || frame.copy_step.z > 0.5) {
         return vec3<f32>(0.0);
@@ -722,6 +726,9 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         let is_shop = li.kind == 4u && li.cos_outer >= 0.0;
         let nl_raw = dot(n, l);
         var nl = max(nl_raw, 0.0);
+        if (SF_NIGHT_PHOTOMETRY && li.kind == 1u && sky_headlamp_pavement_n.y > 0.0) {
+            nl = min(nl, max(dot(sky_headlamp_pavement_n, l), 0.0));
+        }
         var d2_eff = d2;
         if (is_neon) {
             // Extended rect/line neon emitter: soft horizon wrap around adjacent masonry
@@ -1371,6 +1378,13 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
         let sl = sky_ripple(world.xz) * pud;
         n = normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
     }
+    if (pud > 0.03 && lq_active()) {
+        let lq_w = lq_window_w(world.xz);
+        if (lq_w > 0.01) {
+            let g = lq_grad_h(world.xz) * (3.0 * pud * lq_w);
+            n = normalize(n + vec3<f32>(-g.x, 0.0, -g.y));
+        }
+    }
     (*s).n = n;
 // sf:end
 // sf:WEATHER_FX_FLOOR-
@@ -1398,6 +1412,13 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
     if (pud > 0.01) {
         let sl = sky_ripple(world.xz) * pud;
         n = normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
+        if (pud > 0.03 && lq_active()) {
+            let lq_w = lq_window_w(world.xz);
+            if (lq_w > 0.01) {
+                let g = lq_grad_h(world.xz) * (3.0 * pud * lq_w);
+                n = normalize(n + vec3<f32>(-g.x, 0.0, -g.y));
+            }
+        }
     }
     (*s).n = n;
 // sf:end
@@ -2031,7 +2052,15 @@ fn sky_w2_water_normal(p: vec2<f32>, n_geom: vec3<f32>, fp: f32) -> vec3<f32> {
         n = normalize(n + vec3<f32>(hx - h0, 0.0, hz - h0) * amp);
     }
     let sl = sky_w2_rings(p, fp);
-    return normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
+    var out_n = normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
+    if (lq_active()) {
+        let lq_w = lq_window_w(p);
+        if (lq_w > 0.01) {
+            let g = lq_grad_h(p) * (3.0 * lq_w);
+            out_n = normalize(out_n + vec3<f32>(-g.x, 0.0, -g.y));
+        }
+    }
+    return out_n;
 }
 
 /// The street surface wet (`sky_wet_street` with the switch on).
@@ -2058,6 +2087,13 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
             ph = sky_wr_pond(world.xz, fp);
         } else {
             ph = sky_w2_puddle(world.xz, k, skyu.wet.y * select(SKY_W2_WALK_FILL, 1.0, asphalt), fp);
+        }
+        if (SF_GAME_CINEMATIC) {
+            // Steep hills (> ~5-10% grade) drain rather than pooling flat mirror lakes;
+            // keep standing puddles strictly on flat/gently crowned streets while hills
+            // form darkened, glistening downhill runoff films.
+            let slope_flat = smoothstep(0.985, 0.9965, n_geom.y);
+            ph = ph * slope_flat;
         }
     }
     let pud = ph.x;
@@ -2086,6 +2122,17 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
         // coarse damp unworn aggregate/shoulders (0.30-0.44), and damp sidewalks (0.38-0.55),
         // keeping mirror puddles (0.02-0.04) visually distinct from wet film.
         film = wet_rough * sky_wr_film_k((*s).rough, asphalt);
+    }
+    if (SF_GAME_CINEMATIC && n_geom.y > 0.7 && n_geom.y < 0.9965) {
+        // Sloped hillside wet concrete/asphalt runoff: glistening porous sheen with natural
+        // downhill rivulet roughness breakup instead of uniform white mirror wash.
+        let hill_k = 1.0 - smoothstep(0.985, 0.9965, n_geom.y);
+        let slope_xz = normalize(vec2<f32>(n_geom.x, n_geom.z) + vec2<f32>(1e-5, 0.0));
+        let perp_xz = vec2<f32>(-slope_xz.y, slope_xz.x);
+        let riv = st_noise(vec2<f32>(dot(world.xz, perp_xz) * 3.2, dot(world.xz, slope_xz) * 0.55 + 4.1));
+        let riv_k = smoothstep(0.32, 0.78, riv);
+        film = mix(film, mix(0.32, 0.16, riv_k), hill_k * 0.85);
+        (*s).albedo = (*s).albedo * mix(1.0, mix(0.82, 0.68, riv_k), hill_k * soak);
     }
     let soak_r = pow(clamp(soak, 0.0, 1.0), 0.78);
     (*s).rough = mix(mix((*s).rough, film, soak_r), min(film, max(SKY_W2_WATER_ROUGH * 4.5, 0.095)), ph.y * 0.65);

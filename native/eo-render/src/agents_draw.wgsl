@@ -1048,6 +1048,9 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     var sum = vec3<f32>(0.0);
     var found = 0.0;
+    var brightest = vec3<f32>(0.0);
+    var peak = 0.0;
+    var runner_up = 0.0;
     for (var k = 0u; k < PB_SAMPLES; k = k + 1u) {
         let a = (f32(k) + 0.5) * (2.0 * LK_PI / f32(PB_SAMPLES));
         let p = foot + vec3<f32>(cos(a) * PB_RING_M, 0.02, sin(a) * PB_RING_M);
@@ -1064,17 +1067,23 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
         if (z <= 0.0 || abs(zr - z) > PB_DEPTH_TOL.x + PB_DEPTH_TOL.y * zr) {
             continue;
         }
-        // Soft-compress specular HDR spikes from wet-pavement reflections relative to
-        // camera exposure so only diffuse ground bounce lights a pedestrian's undersides.
         let tap = max(textureSampleLevel(sky_prev, lk_ao_samp, uv, 0.0).rgb, vec3<f32>(0.0));
-        let tl = dot(tap, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let cap = min(1.4, 0.65 / max(look.key.w, 0.25)) * mix(1.0, 0.72, clamp(skyu.wet.x, 0.0, 1.0));
-        let soft = tl / (1.0 + tl / max(cap, 0.05));
-        sum = sum + tap * (soft / max(tl, 1e-4));
+        let luminance = dot(tap, vec3<f32>(0.2126, 0.7152, 0.0722));
+        runner_up = max(runner_up, min(peak, luminance));
+        if (luminance > peak) {
+            peak = luminance;
+            brightest = tap;
+        }
+        sum += tap;
         found = found + 1.0;
     }
     if (found < 1.0) {
         return vec4<f32>(0.0);
+    }
+    // A single reflected lamp is a poor estimate of diffuse irradiance. Limit
+    // that tap to its brightest neighbour, preserving uniform light at any exposure.
+    if (found >= 3.0 && peak > 0.0) {
+        sum -= brightest * (1.0 - runner_up / peak);
     }
     return vec4<f32>(sum / found, found / f32(PB_SAMPLES));
 }
