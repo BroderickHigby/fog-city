@@ -146,23 +146,22 @@ fn cam_hue_tone(x0: vec3<f32>) -> vec3<f32> {
 
 /// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Strictly monotonic photographic filmic log-EV
 /// response pivoted about middle grey (0 EV) in the AgX inset space:
-/// - balanced sunlit key presence (`+0.18 EV`, removing prior `-0.25 EV` underexposure) puts
-///   daylight midtones cleanly around photographic daylight while keeping clouds off harsh clipping;
+/// - balanced sunlit key (`+0.08 EV`) keeps midday & golden-hour midtones cleanly placed without
+///   golden-hour overshoot or cloud clipping;
 /// - rich shadow-to-mid slope (`1.62`) down to `-3.05 EV` eases smoothly into a velvety
-///   non-crushing toe (`0.54`), anchoring inter-tuft crevices and dark foliage (`p01 ~ 6-10`)
-///   without milky lift or black crush;
-/// - clean airy mid-to-highlight shoulder (`1.08` easing above `+0.05 EV`) lets bright sunlit
-///   concrete/curbs reach `215-245` while keeping puffy clouds silky and unclipped.
+///   non-crushing toe (`0.48`), anchoring crevices (`p01 ~ 5-10`) without crushing close-up shadows;
+/// - clean airy mid-to-highlight shoulder (`1.03` easing above `0.0 EV`) lets bright sunlit
+///   concrete/curbs shine up to `215-246` while keeping puffy clouds silky and unclipped.
 fn cam_photo_tone_log(u: vec3<f32>) -> vec3<f32> {
-    let ue = u + vec3<f32>(0.18);
-    let xt = (ue - vec3<f32>(-3.05)) / 0.48;
+    let ue = u + vec3<f32>(0.08);
+    let xt = (ue - vec3<f32>(-3.05)) / 0.46;
     let sp_t = max(xt, vec3<f32>(0.0)) + log(vec3<f32>(1.0) + exp(-abs(xt)));
-    // (1.62 - 0.54) * 0.48 * softplus(3.05 / 0.48) = 3.294900965
-    var z = 0.54 * ue + (1.62 - 0.54) * 0.48 * sp_t - vec3<f32>(3.294900965);
-    let xh = (ue - vec3<f32>(0.05)) / 0.90;
+    // (1.62 - 0.48) * 0.46 * softplus(3.05 / 0.46) = 3.477691536
+    var z = 0.48 * ue + (1.62 - 0.48) * 0.46 * sp_t - vec3<f32>(3.477691536);
+    let xh = ue / 0.85;
     let sp_h = max(xh, vec3<f32>(0.0)) + log(vec3<f32>(1.0) + exp(-abs(xh)));
-    // (1.62 - 1.08) * 0.90 * softplus(-0.05 / 0.90) = 0.323557006
-    z = z - (1.62 - 1.08) * 0.90 * sp_h + vec3<f32>(0.323557006);
+    // (1.62 - 1.03) * 0.85 * softplus(0.0) = 0.347613311
+    z = z - (1.62 - 1.03) * 0.85 * sp_h + vec3<f32>(0.347613311);
     return z;
 }
 
@@ -210,10 +209,10 @@ fn cam_photo_agx(x0: vec3<f32>) -> vec3<f32> {
         let uab = lab.yz / chroma;
         let d_sky = acos(clamp(dot(uab, vec2<f32>(-0.20791169, -0.97814760)), -1.0, 1.0));
         let w_sky = (1.0 - smoothstep(0.0, 0.76794487, d_sky)) * smoothstep(0.35, 0.62, lab.x);
-        let d_grn = acos(clamp(dot(uab, vec2<f32>(-0.69465837, 0.71933980)), -1.0, 1.0));
-        let w_grn = (1.0 - smoothstep(0.0, 0.78539816, d_grn)) * smoothstep(0.06, 0.20, lab.x) * (1.0 - smoothstep(0.68, 0.86, lab.x));
+        let d_grn = acos(clamp(dot(uab, vec2<f32>(-0.71933980, 0.69465837)), -1.0, 1.0));
+        let w_grn = (1.0 - smoothstep(0.0, 0.73303829, d_grn)) * smoothstep(0.06, 0.20, lab.x) * (1.0 - smoothstep(0.68, 0.86, lab.x));
         let dtheta = -0.10471976 * w_sky;
-        let grn_c = mix(0.67, 0.87, smoothstep(0.32, 0.56, lab.x));
+        let grn_c = mix(0.65, 0.87, smoothstep(0.32, 0.56, lab.x));
         let shd_c = mix(0.90, 1.0, smoothstep(0.16, 0.40, lab.x));
         let c_scale = (1.0 + 0.18 * w_sky * smoothstep(0.48, 0.76, lab.x)) * (1.0 + (grn_c - 1.0) * w_grn) * shd_c;
         let cs = cos(dtheta);
@@ -265,9 +264,9 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         var give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb));
         if (SF_PHOTO_TONEMAP) {
             // Preserve velvety deep-shadow crevices under sunlit-meter hold (avoid lifting
-            // deep darks into a milky black floor while keeping mid-shadows naturally legible).
+            // tree shadows and crevices into a milky black floor while keeping mid-shadows legible).
             let pw = clamp(cine.cam9.w, 0.0, 1.0);
-            give = give * mix(1.0, 0.65 * smoothstep(-5.2, -3.0, rb), pw);
+            give = give * mix(1.0, 0.45 * smoothstep(-4.4, -2.0, rb), pw);
         }
         rb = rb + give;
         shift = give;
@@ -277,6 +276,25 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
     } else if (rb > knee) {
         // (an expansion, over 1, is the pixel's own: `cam_push`)
         shift = shift + (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
+    }
+    if (SF_PHOTO_TONEMAP && cine.cam9.w > 0.001) {
+        let pw = clamp(cine.cam9.w, 0.0, 1.0);
+        let ov_w = smoothstep(0.30, 0.85, clamp(look.wx.x, 0.0, 1.0)) * pw;
+        if (ov_w > 0.001 && rb < -0.95) {
+            // Anchor flat overcast crevices/curb undercuts (`rb < -0.95 EV`) without altering
+            // overcast midtones/sidewalks (`rb >= -0.95 EV`) or crushing blacks.
+            shift = shift - 0.30 * ov_w * min(-0.95 - rb, 2.0);
+        }
+        if (cam_state.init > 0.5 && ov_w < 0.999) {
+            let mean_exp = cam_state.mean + log2(max(cam_state.gain, 1e-6)) - log2(0.18);
+            if (mean_exp == mean_exp) {
+                // On clear shade-dominated close-ups (`mean_exp < -0.70 EV`), keep shaded foreground
+                // mid-shadow grass rich and deep while sparing extreme toe crevices (`rb < -4.1 EV`).
+                let shade_dom = (1.0 - smoothstep(-1.35, -0.70, mean_exp)) * (1.0 - ov_w) * pw;
+                let mid_band = smoothstep(-0.60, -1.40, rb) * smoothstep(-4.10, -2.40, rb);
+                shift = shift - 0.22 * shade_dom * mid_band;
+            }
+        }
     }
     let d = (gz - bil) * span * support;
     let ds = d / sqrt(1.0 + (d / CAM_DETAIL_SPAN) * (d / CAM_DETAIL_SPAN));
@@ -290,12 +308,24 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
 /// white while everything under the knee keeps its level. On the pixel, not the
 /// local base: a lamp a few pixels across is detail to the bilateral grid.
 fn cam_push(x: vec3<f32>) -> vec3<f32> {
-    let k = clamp(cam_state.k_high, 1.0, 2.0);
+    let k = clamp(cam_state.k_high, 1.0, select(2.0, 2.6, SF_PHOTO_TONEMAP));
     // (`--air-lens`) over the push's own knee (`cam9.z`: by day under the local exposure's);
-    // (`--photo-tonemap`) over a photographic highlight push knee (`0.45 EV`) by day.
+    // (`--photo-tonemap`) over a photographic highlight push knee (`0.65 EV` on sunlit/overcast
+    // frames, sliding to `-0.45 EV` on clear shade-dominated close-ups so sunlit curbs/streets
+    // shine cleanly while shaded foreground grass stays untouched).
     var kp = select(cine.cam3.w, cine.cam9.z, SF_AIR_LENS);
     if (SF_PHOTO_TONEMAP && !SF_AIR_LENS && cine.cam9.w > 0.001) {
-        kp = mix(kp, 0.45, clamp(cine.cam9.w, 0.0, 1.0));
+        let pw = clamp(cine.cam9.w, 0.0, 1.0);
+        var shade_dom = 0.0;
+        if (cam_state.init > 0.5) {
+            let mean_exp = cam_state.mean + log2(max(cam_state.gain, 1e-6)) - log2(0.18);
+            if (mean_exp == mean_exp) {
+                let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
+                shade_dom = (1.0 - smoothstep(-1.35, -0.70, mean_exp)) * clear_w * pw;
+            }
+        }
+        let photo_kp = mix(0.65, -0.45, shade_dom);
+        kp = mix(kp, photo_kp, pw);
     }
     let u = log2(max(dot(x, CAM_LW), 1e-12) / 0.18) - kp;
     if (k <= 1.0 || u <= 0.0) {
@@ -379,11 +409,11 @@ fn cam_sharpen(p: vec2<i32>, c: vec3<f32>, e: f32, strength: f32) -> vec3<f32> {
             ov = 0.0;
         }
         if (SF_PHOTO_TONEMAP && cine.cam9.w > 0.001) {
-            // (`--photo-tonemap`) eliminate overshoot halos while keeping crisp photographic
-            // blade and architectural definition with gentle damping on extreme micro-edges.
+            // (`--photo-tonemap`) eliminate overshoot halos while keeping natural photographic
+            // blade and architectural definition without digital sharpening crunch.
             let pw = clamp(cine.cam9.w, 0.0, 1.0);
-            let edge_c = smoothstep(0.16, 0.44, (mx9 - mn9) / max(mx9, 1e-5));
-            amt = amt * (1.0 - 0.28 * pw * edge_c);
+            let edge_c = smoothstep(0.14, 0.42, (mx9 - mn9) / max(mx9, 1e-5));
+            amt = amt * (1.0 - 0.36 * pw * edge_c);
             ov = ov * (1.0 - pw);
         }
         ls = clamp(ls + amt * (ec - blur), max(mn9 - ov, 0.0), min(mx9 + ov, 0.999));
