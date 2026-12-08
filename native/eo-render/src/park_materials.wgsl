@@ -596,10 +596,30 @@ fn park_lake(s: ptr<function, Surface>, p: vec3<f32>, dx: vec3<f32>, dy: vec3<f3
     let phase = vec3<f32>(wave.x + 0.23 * wave.y, 0.76 * wave.x - 0.65 * wave.y, 0.86 * wave.x + 0.51 * wave.y) * k;
     let slope = cos(phase + wind_field * vec3<f32>(2.2, 4.0, 1.1) - t * vec3<f32>(3.2, 5.8, 9.1)) * visible * vec3<f32>(0.041, 0.025, 0.016);
     let h = along * (slope.x + 0.76 * slope.y + 0.86 * slope.z) + side * (0.23 * slope.x - 0.65 * slope.y + 0.51 * slope.z);
-    let v = h * (0.45 + 0.75 * wind_field) * clamp(0.55 + length(wind) * 0.13, 0.55, 1.45);
+    var v = h * (0.45 + 0.75 * wind_field) * clamp(0.55 + length(wind) * 0.13, 0.55, 1.45);
+    var lake_albedo = vec3<f32>(0.012, 0.032, 0.025);
+    var lake_rough = 0.065 + 0.045 * (1.0 - visible.y);
+    // (`--liquid-physics`) Couple real 2D propagating ripples, rain rings, and wading/boat wakes
+    // from the shared liquid solver into park lakes and ponds.
+    if (lq_active()) {
+        let lq_w = lq_window_w(p.xz);
+        if (lq_w > 0.01) {
+            let grad = lq_grad_h(p.xz);
+            let st = lq_state(p.xz);
+            let ph = lq_phase(p.xz);
+            v = v + grad * (2.6 * lq_w);
+            let splash = clamp(max(st.w * 0.55, ph.b * 0.7), 0.0, 1.0) * lq_w;
+            if (splash > 0.02) {
+                lake_albedo = mix(lake_albedo, vec3<f32>(0.62, 0.72, 0.74), splash * 0.55);
+                lake_rough = mix(lake_rough, 0.28, splash * 0.65);
+            }
+        }
+    } else {
+        lake_rough = 0.095 + 0.035 * (1.0 - visible.y);
+    }
     (*s).n = normalize(vec3<f32>(-v.x, 1.0, -v.y));
-    (*s).albedo = vec3<f32>(0.012, 0.032, 0.025);
-    (*s).rough = 0.095 + 0.035 * (1.0 - visible.y);
+    (*s).albedo = lake_albedo;
+    (*s).rough = lake_rough;
     (*s).metal = 0.0;
     (*s).env = ENV_PARK_LAKE;
 }

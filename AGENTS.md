@@ -64,6 +64,11 @@ cargo test --release --workspace         # everything (several tests need a GPU)
 ./target/release/eo-app --bench --check-max
 ```
 
+Most crates set `autotests = false` and build one test binary from
+`tests/integration.rs`: a new file in `tests/` runs only once it is listed
+there as `mod <name>;`. `python3 scripts/test-changed.py --check-listed`
+names any file that is not (every `test-changed.py` run checks this first).
+
 At the repository root (Node.js):
 
 ```sh

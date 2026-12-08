@@ -3,7 +3,9 @@
 //! device with ray queries, in the set the play look compiles (the cinematic look, the cars'
 //! finish, the bores, the traced glass and sun shadows), and a frame draws with no
 //! validation error; without it none is made and nothing of it is compiled. Needs a GPU
-//! (and the agent library for the pipelines; without it only the frame is checked).
+//! (and the agent library for the pipelines; without it only the frame is checked). With
+//! `--car-rt-maps` the cars' pipelines are the maps' variant (agents_rt_maps.wgsl) with the
+//! maps' compute pass (agents_rt_probe.wgsl), made, dispatched and drawn the same way.
 
 use eo_render::camera::Camera;
 use eo_render::look::{self, LightingOptions, LookOptions, ShaderFeatures};
@@ -52,8 +54,10 @@ fn the_cars_traced_pipelines_are_made_only_with_the_switch_and_draw_cleanly() {
         sky: eo_render::sky::SkyOptions { cinematic: true, wet_surfaces: true, screen_reflect: true, ..Default::default() },
         ..LookOptions::default()
     };
-    for on in [false, true] {
+    // (`--car-rt-maps`) the maps' variant too, and the maps' switch alone makes nothing
+    for (on, maps) in [(false, false), (true, false), (true, true), (false, true)] {
         eo_render::agents::set_car_rt(on);
+        eo_render::agents::set_car_rt_maps(maps);
         let f = ShaderFeatures::of(&look_opts, true, true, false);
         assert_eq!(f.car_rt, on);
         assert!(f.car_finish && f.tunnels && f.glass_rt);
@@ -66,7 +70,7 @@ fn the_cars_traced_pipelines_are_made_only_with_the_switch_and_draw_cleanly() {
             r.look.set_options(&ctx.device, look_opts);
             r.look.set_time_of_day(15.0);
             if let Some(lib) = &agent_lib {
-                r.attach_agents(&ctx, lib).unwrap_or_else(|e| panic!("attach_agents (car-rt {on}): {e:#}"));
+                r.attach_agents(&ctx, lib).unwrap_or_else(|e| panic!("attach_agents (car-rt {on}, maps {maps}): {e:#}"));
                 let a = r.agents.get().unwrap();
                 assert_eq!(a.car_rt_ready(), on && ctx.ray_query, "the cars' traced pipelines with the switch (and ray queries) alone");
             }
@@ -95,8 +99,9 @@ fn the_cars_traced_pipelines_are_made_only_with_the_switch_and_draw_cleanly() {
             }
         });
         if let Some(e) = pollster::block_on(scope.pop()) {
-            panic!("validation error (car-rt {on}): {e}");
+            panic!("validation error (car-rt {on}, maps {maps}): {e}");
         }
     }
     eo_render::agents::set_car_rt(false);
+    eo_render::agents::set_car_rt_maps(false);
 }

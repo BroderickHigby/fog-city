@@ -578,11 +578,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     features.facade_patina |= eo_render::facade::patina_from_args(); // (`--facade-patina`: no runtime gate, so only with its switch)
     features.window_depth |= eo_render::facade::window_depth_from_args(); // (`--window-depth`: no runtime gate, so only with its switch)
     features.far_city |= eo_render::facade::far_city_from_args(); // (`--far-city`: no runtime gate, so only with its switch)
-    // (`--rt-gi`) only on a device with ray queries; otherwise off, the frame as before, and one line saying so.
+    // (`--rt-gi`, `--rt-reflect`, `--path-trace`) only on a device with ray queries; otherwise off, the frame as before, and one line saying so.
     features.rt_gi = args.look.lighting.rt_gi && ctx.ray_query;
     features.rt_reflect = args.look.lighting.rt_reflect && ctx.ray_query;
-    if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect) && !ctx.ray_query {
-        eprintln!("rt-gi, rt-reflect: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
+    features.path_trace = args.look.lighting.path_trace && ctx.ray_query;
+    if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.lighting.path_trace) && !ctx.ray_query {
+        eprintln!("rt-gi, rt-reflect, path-trace: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
     }
     // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
     let street_pbr_on = opt_street_switch("street-pbr", args.look.street_pbr || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
@@ -915,6 +916,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             let strips = eo_water::surf_strip::build_strips(&data.field, &beaches);
             r.bytes.vertex += r.attach_surf(ctx, &strips);
         }
+    }
+    // Unified camera-local 2D liquid solver bed source (works for ocean/beaches, wet sand,
+    // inland park lakes/ponds, and street/sidewalk puddles even when `--no-water` is set).
+    if args.look.liquid_physics {
+        r.attach_liquid_bed(eo_render::liquid::LiquidBedSource {
+            elevation: std::sync::Arc::new(world.elevation.clone()),
+            shore: world.water.as_deref().map(|w| std::sync::Arc::new(w.field.clone())),
+            sea_level_y: eo_water::shoreline::SEA_LEVEL_Y as f32,
+        });
     }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain
     r.bytes.vertex += crate::structures::attach(ctx, &r, world, structures_placement, structures); // the grade-separated roads' static levels (built during the load; nothing without them)

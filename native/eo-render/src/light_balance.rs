@@ -14,6 +14,9 @@
 //!   `amb_irradiance` kept there) and comes back over the open ground's share:
 //!   one albedo, the SH's, for both. An open field's wall then takes exactly the
 //!   daylight's `face_split` ground; a covered one keeps only the ground's sky part.
+//!   Only as far as the geometry itself faces down (`amb_lb_up`, the geometric
+//!   normal's height): up-facing ground whose shading normal tilts (asphalt's
+//!   relief) keeps the light it had.
 //! - **Wet** (`PART_WET`, look_light.wgsl): the ray-traced reflection kept off
 //!   the wet film on the ground (its single lobe ~0.45-0.5 is mostly sky misses
 //!   at half resolution, a light grey wash); the film keeps the screen-space

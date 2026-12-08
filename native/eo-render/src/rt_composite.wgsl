@@ -168,6 +168,73 @@ fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, n
     }
     return RcSample(s / wsum, 1.0);
 }
+// sf:PATH_TRACE+
+
+// Joint-bilateral (exact plane-distance + normal) upsample for half-res
+// demodulated path-traced irradiance. Using plane distance `abs(dot(pq - p0, n_full))`
+// prevents distant buildings from merging at grazing angles while keeping corners crisp.
+fn rc_ray_rel_pt(hp: vec2<i32>, vd: f32) -> vec3<f32> {
+    let dims = rc_view.size.zw;
+    let uv = (vec2<f32>(hp * 2) + 0.5) / dims;
+    let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    let w = look.inv_view_proj * ndc;
+    let dir = w.xyz / w.w;
+    return dir * (vd / max(dot(dir, look.cam_fwd.xyz), 1e-6));
+}
+
+fn rc_upsample_pt(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, p0: vec3<f32>, n_full: vec3<f32>) -> RcSample {
+    let fd = vec2<i32>(rc_view.size.zw);
+    let hd = vec2<i32>(rc_view.size.xy);
+    let plane_tol = 0.12 + 0.012 * vd;
+    // Matches `pt_pos(hp * 2)` exact sample center (`hp + 0.25` in half-res coords).
+    let f = (vec2<f32>(p) + 0.5) * 0.5 - 0.25;
+    let base = vec2<i32>(floor(f));
+    let fr = f - floor(f);
+    var s = vec4<f32>(0.0);
+    var wsum = 0.0;
+    var best_q = clamp(base, vec2<i32>(0), hd - 1);
+    var best_dist = 1e30;
+    var any_valid = false;
+    for (var k = 0; k < 4; k++) {
+        let o = vec2<i32>(k & 1, k >> 1);
+        let q = clamp(base + o, vec2<i32>(0), hd - 1);
+        let z = textureLoad(tz, q, 0).r;
+        if (z < 0.0) {
+            continue;
+        }
+        let gnq = textureLoad(rc_gb_n, min(q * 2, fd - 1), 0);
+        if (gnq.a < 0.5) {
+            continue;
+        }
+        let nq = normalize(gnq.xyz * 2.0 - 1.0);
+        let nd = dot(n_full, nq);
+        if (nd < 0.6) {
+            continue;
+        }
+        let pq = rc_ray_rel_pt(q, z);
+        let dist = abs(dot(pq - p0, n_full));
+        if (dist < best_dist && dist <= plane_tol * 2.0) {
+            best_dist = dist;
+            best_q = q;
+            any_valid = true;
+        }
+        if (dist > plane_tol) {
+            continue;
+        }
+        let nw = pow(nd, 8.0);
+        let bw = (select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1) + 1e-4) * nw;
+        s = s + textureLoad(t, q, 0) * bw;
+        wsum = wsum + bw;
+    }
+    if (wsum <= 1e-6) {
+        if (any_valid) {
+            return RcSample(textureLoad(t, best_q, 0), 0.5);
+        }
+        return RcSample(vec4<f32>(0.0), 0.0);
+    }
+    return RcSample(s / wsum, smoothstep(0.0, 0.15, wsum));
+}
+// sf:end
 
 // Joint-bilateral depth + normal upsample for half-resolution RT sun shadows:
 // always normal-aware (even without `--rt-refine`) so crisp contact shadows under
@@ -231,6 +298,28 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     var add = vec3<f32>(0.0);
     var dbg = vec3<f32>(0.0);
     var any_term = false;
+// sf:PATH_TRACE+
+    if (rc_view.misc.x > 1.5) {
+        let fade = (1.0 - lk_smooth(rc_view.gi.z, rc_view.gi.w, vd)) * rc_view.gi.y;
+        let n_pt = normalize(gn.xyz * 2.0 - 1.0);
+        let p0_pt = w4.xyz / w4.w;
+        let s = rc_upsample_pt(rc_gi, rc_gi_z, p, vd, p0_pt, n_pt);
+        if (fade > 0.0 && s.w > 0.0) {
+            // Drive indirect diffuse from traced multi-bounce irradiance `s.v.rgb` plus
+            // sky-occluded SH fill (no unoccluded `look.ambient` floor washing out deep
+            // recesses), and preserve full-res 1080p contact AO for photorealistic grounding.
+            let ga = textureLoad(rc_gb_a, p, 0);
+            let gb = textureLoad(rc_gb_b, p, 0);
+            let sky_vis = clamp(s.v.a, 0.0, 1.0);
+            let e = s.v.rgb + rc_sh(n_pt) * ga.a * (sky_vis * 0.65);
+            let ao = rc_multi_bounce(mix(gb.a, 1.0, 0.15));
+            let traced = gb.rgb * e * ao;
+            add = fade * s.w * (traced - ga.rgb);
+            dbg = traced;
+            any_term = true;
+        }
+    } else
+// sf:end
     if (rc_view.misc.x > 0.5) {
         // At night (`look.sun.y < 0`) the static RT BVH carries no streetlamps/shop lights,
         // so ease RTGI blend down toward the rig's night ambient fill while keeping full daytime bounce.

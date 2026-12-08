@@ -1880,6 +1880,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         if let Some(r) = renderer.rt_shadow() {
             report["rt_shadow"] = r.stats().json();
         }
+        if let Some(r) = renderer.rt_path_trace() {
+            report["rt_path_trace"] = r.stats().json();
+        }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
         }
@@ -2114,6 +2117,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadows": renderer.look.options.shadows,
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "stable_car_shadows": renderer.look.options.stable_car_shadows,
+            "liquid_physics": renderer.look.options.liquid_physics,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
             "render_scale": renderer.look.effective_render_scale(),
@@ -2235,6 +2239,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["lighting"] = crate::quality::lighting_json(args);
     out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
     out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
+    out["traced_windows"] = serde_json::json!(eo_render::rt_reflect::traced_windows_from_args()); // the windows the traced glass meets (`--traced-windows`)
+    out["car_rt"] = serde_json::json!(eo_render::agents::car_rt()); // the near cars' traced reflections (`--car-rt`)
+    out["car_rt_maps"] = serde_json::json!(eo_render::agents::car_rt_maps()); // their paint from per-car traced maps (`--car-rt-maps`)
     out["rt_shadows"] = serde_json::json!(args.look.rt_shadows); // primary hardware RT sun shadows (`--rt-shadows`)
     out["rt_local_lights"] = serde_json::json!(args.look.rt_local_lights); // real `lt_frame` local lights inside `RtScene` (`--rt-local-lights`)
     out["neon_lights"] = serde_json::json!(args.look.sky.neon_lights); // analytical neon sign local lights & wet streaks (`--neon-lights`)
@@ -2277,6 +2284,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["market_brick"] = serde_json::json!(eo_street::options::market_brick()); // Market Street's surveyed brick footways (`--market-brick`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["bike_lane_green"] = serde_json::json!(eo_street::options::bike_lane_green()); // their green at the standards' colour (`--bike-lane-green`)
+    out["white_posts"] = serde_json::json!(eo_render::weathering::white_posts()); // their tubular markers white (`--white-posts`)
+    out["matte_lane_paint"] = serde_json::json!(eo_render::weathering::matte_lane_paint()); // a wide coloured surfacing matte (`--matte-lane-paint`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
     out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)

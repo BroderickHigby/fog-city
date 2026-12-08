@@ -51,6 +51,8 @@ pub mod park_pbr4k;
 pub mod park_tree_mesh;
 pub mod hlod_trees; // hlod
 pub mod kit;
+pub mod enterable; // (`--enterable-houses`) a kit house's door and walk-in shell
+pub mod enterable_plans; // (`--house-plans`) a walk-in house's rooms from a floor-plan template
 pub mod landmarks; // landmarks
 pub mod deck_rooms; // the landmark decks' rooms: the camera meter's room and the player on a deck (look uniform)
 pub mod light_shadow; // the lamp and headlight shadow hook (lighting)
@@ -82,8 +84,10 @@ pub mod window_optics; // the playable house's traced window optics (`--house-wi
 pub mod rooms;
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
+pub mod canopy; // (`--light-balance`) the trees' crowns over the ground, for the occlusion pass
 pub mod rt_composite; // the ray-traced passes' G-buffer and deferred composite (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_gi; // ray-traced one-bounce diffuse light (`--rt-gi`)
+pub mod rt_path_trace; // opt-in multi-bounce path tracer (`--path-trace`)
 pub mod rt_reflect; // ray-traced reflections (`--rt-reflect`)
 pub mod rt_scene; // the traced scene every ray-traced pass shares (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_shadow; // primary hardware ray-traced sun shadows (`--rt-shadows`)
@@ -116,6 +120,7 @@ pub mod seabed;
 pub mod ocean_life;
 pub mod draw_ranges; // the fixed-slot lists drawn in conservative ranges
 pub mod water; // water
+pub mod liquid; // unified camera-local 2D liquid shallow-water solver & phase memory
 pub mod surf; // the surf strip along the beaches
 pub mod farshore; // the far terrain
 pub mod perf_log; // structured, tagged performance debugging logs (`--perf-log` / `EO_PERF_LOG`)
@@ -857,6 +862,8 @@ pub struct Renderer {
     pub ambient: ambient::AmbientGpu,
     /// citywide 2.5D skyline heightfield + horizon sky-vis / bent normal (group 1 binding 24).
     pub skyline_field: std::sync::OnceLock<skyline_field::SkylineFieldGpu>,
+    /// unified camera-local 2D liquid shallow-water solver & 4-channel phase memory (group 1 bindings 25-26).
+    pub liquid: liquid::LiquidGpu,
     /// the probe grid (`--probe-grid`), attached once (`attach_probe_grid`).
     pub probe_grid: probe_grid::ProbeGridGpu,
     pub light_shadow: light_shadow::LightShadowGpu,
@@ -876,6 +883,8 @@ pub struct Renderer {
     rt_shadow: Option<rt_shadow::RtShadow>,
     /// (`--rt-contact`) the traced near-field occlusion folded into the occlusion target.
     rt_contact: Option<rt_contact::RtContact>,
+    /// (`--path-trace`) the multi-bounce path tracer, in `rt_gi`'s place when on.
+    rt_path_trace: Option<rt_path_trace::RtPathTrace>,
     /// grade-separated roads, attached once built (`attach_structures`).
     pub structures: std::sync::OnceLock<structures::StructuresGpu>,
     /// (no multi-draw-indirect-count) the CPU copy of the object table and the
@@ -1269,7 +1278,7 @@ impl Renderer {
         // single-sample target without the debug ids (the city's opaque pass writes their G-buffer).
         let rt_refl_on = rt_features.rt_reflect || rt_features.glass_rt;
         let rt_shad_on = rt_features.rt_shadows;
-        let rt_live = (rt_features.rt_gi || rt_refl_on || rt_shad_on) && ctx.ray_query && n == 1 && !init.debug_ids;
+        let rt_live = (rt_features.rt_gi || rt_refl_on || rt_shad_on || rt_features.path_trace) && ctx.ray_query && n == 1 && !init.debug_ids;
         let blas_input = if rt_live { wgpu::BufferUsages::BLAS_INPUT } else { wgpu::BufferUsages::empty() };
         let vertex_buf = buffer("vertices", vb_bytes, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE | blas_input);
         ctx.queue.write_buffer(&vertex_buf, 0, bytemuck::cast_slice(init.vertices));
@@ -1615,9 +1624,9 @@ impl Renderer {
                 write_mask: if blend { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL },
             };
             let targets_ids = [Some(color.clone()), Some(ids)];
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
+            // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
             let targets_rt: Vec<_> = std::iter::once(Some(color.clone()))
-                .chain(rt_composite::gbuffer_layout(rt_features.rt_gi, rt_refl_on, rt_shad_on).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
+                .chain(rt_composite::gbuffer_layout(rt_features.rt_gi || rt_features.path_trace, rt_refl_on || rt_features.path_trace, rt_shad_on).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
                 .collect();
             let targets = [Some(color)];
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1790,7 +1799,7 @@ impl Renderer {
         };
         let hero_probe_bytes = hero_probe.as_ref().map_or(0, |p| p.bytes);
 
-        let bytes = GpuBytes {
+        let mut bytes = GpuBytes {
             vertex: vb_bytes,
             index: ib_bytes,
             objects: ob_bytes,
@@ -1904,8 +1913,8 @@ impl Renderer {
             perf_log::log_shader("draw-blend-rt", &blend_rt_src, rt_t0.elapsed().as_secs_f64() * 1e3);
             pipe
         });
-        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new_with_interiors(d, &ctx.queue, look_gpu.look_buffer(), Some(look_gpu.interior_volumes_buffer()), rt_features.rt_gi, rt_refl_on, rt_shad_on));
-        let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi).map(|s| {
+        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new_with_interiors(d, &ctx.queue, look_gpu.look_buffer(), Some(look_gpu.interior_volumes_buffer()), rt_features.rt_gi || rt_features.path_trace, rt_refl_on || rt_features.path_trace, rt_shad_on));
+        let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi && !rt_features.path_trace).map(|s| {
             let r = rt_gi::RtGi::new(d, &ctx.queue, s);
             eprintln!("rt-gi: on ({:?})", r.config);
             r
@@ -1921,6 +1930,11 @@ impl Renderer {
         let rt_shadow = rt_scene.as_ref().filter(|_| rt_shad_on).map(|s| {
             let r = rt_shadow::RtShadow::new(d, &ctx.queue, s);
             eprintln!("rt-shadow: on ({:?})", r.config);
+            r
+        });
+        let rt_path_trace = rt_scene.as_ref().filter(|_| rt_features.path_trace).map(|s| {
+            let r = rt_path_trace::RtPathTrace::new(d, &ctx.queue, s);
+            eprintln!("path-trace: on ({:?})", r.config);
             r
         });
         let rt_contact = rt_scene.as_ref().filter(|_| rt_features.rt_contact).map(|s| {
@@ -1947,6 +1961,11 @@ impl Renderer {
                     rt_reflect.is_some(),
                 ),
             );
+        }
+        let liquid_gpu = liquid::LiquidGpu::new(d);
+        if look::shader_features().liquid_physics {
+            look_gpu.set_liquid_textures(Some(&liquid_gpu.state_view), Some(&liquid_gpu.phase_view));
+            bytes.textures += liquid_gpu.bytes;
         }
         Ok(Self {
             object_count,
@@ -2056,6 +2075,7 @@ impl Renderer {
             far_shadow: far_shadow::FarShadowGpu::new(d, far_shadow::scene_heights(&objects)), // lighting
             ambient: ambient::AmbientGpu::new(d),
             skyline_field: std::sync::OnceLock::new(),
+            liquid: liquid_gpu,
             probe_grid: probe_grid::ProbeGridGpu::new(d), // lighting
             light_shadow: light_shadow::LightShadowGpu::new(d),
             lit_fog: lit_fog::LitFogGpu::new(d),
@@ -2068,6 +2088,7 @@ impl Renderer {
             rt_reflect,
             rt_shadow,
             rt_contact,
+            rt_path_trace,
             ranges: (!ctx.compaction() && n == 1 && pace::draw_ranges_on()).then(|| std::sync::Mutex::new(draw_ranges::DrawRanges::new(&objects, hlod::HlodOptions::from_env().on))),
             frame_ranges: std::sync::Mutex::new(None),
             last_frustum: std::sync::Mutex::new(None),
@@ -2163,6 +2184,11 @@ impl Renderer {
     /// (`--rt-shadows`) The primary hardware RT sun shadows pass, when it runs.
     pub fn rt_shadow(&self) -> Option<&rt_shadow::RtShadow> {
         self.rt_shadow.as_ref()
+    }
+
+    /// (`--path-trace`) The opt-in multi-bounce path tracer, if active.
+    pub fn rt_path_trace(&self) -> Option<&rt_path_trace::RtPathTrace> {
+        self.rt_path_trace.as_ref()
     }
 
     /// (`--rt-contact`) The traced near-field occlusion pass, when it runs.
@@ -2437,6 +2463,18 @@ impl Renderer {
             }
         }
         bytes
+    }
+
+    /// Install the terrain/bathymetry/shoreline provider for the unified camera-local
+    /// 2D liquid shallow-water solver (`--liquid-physics` / `--no-liquid-physics`).
+    pub fn attach_liquid_bed(&self, src: liquid::LiquidBedSource) {
+        self.liquid.set_bed_source(src);
+    }
+
+    /// Provide per-frame dynamic fluid impulses (wading player feet/shoes, floating boat hulls,
+    /// moving vehicle tires) to the unified liquid solver.
+    pub fn set_liquid_impulses(&self, impulses: &[liquid::LiquidImpulse]) {
+        self.liquid.set_impulses(impulses);
     }
 
     /// each LOD group's far cell (`hlod_bake::NO_CELL`: none), written once.
@@ -3271,6 +3309,29 @@ impl Renderer {
         if look::shader_features().portrait_dof {
             self.look.set_portrait_dof_auto(self.agents.get().and_then(|a| a.nearest_hero_eye_dist(cam.eye)).map(people_hero::portrait_dof_params));
         }
+        // Unified camera-local 2D liquid SWE solver & phase memory: update before `look.update`
+        // so `Look.lx[24..26]` carries this frame's window origin and active flags.
+        {
+            let wx = self.look.sky.weather();
+            let storm = ((wx.severity - 2.0) / 2.0).clamp(0.0, 1.0) as f32;
+            let rain = (wx.rain_mm_h / 8.0).clamp(0.0, 1.0) as f32;
+            let wind_xz = [wx.wind[0] as f32, wx.wind[1] as f32];
+            let swell_hs = self.water.get().and_then(|w| w.plan()).map(|p| p.state.swell.hs as f32).unwrap_or(1.8);
+            let clock = self.water_clock().max(self.look.sky.world_time());
+            let boat_impulses = self.water.get().map(|w| w.hull_impulses()).unwrap_or_default();
+            let lq_rows = self.liquid.update(
+                queue,
+                cam,
+                self.look.options.liquid_physics && look::shader_features().liquid_physics,
+                clock,
+                storm,
+                rain,
+                wind_xz,
+                swell_hs,
+                &boat_impulses,
+            );
+            self.look.set_lighting_params(look::LX_LIQUID_0, &lq_rows);
+        }
         self.look.update(queue, cam, frame.copy_step[0]); // look
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
         let out_size = self.look.out_size();
@@ -3696,6 +3757,8 @@ impl Renderer {
         self.look.encode_sky_lights(enc, self.agents.get(), self.props.get(), ts);
         // lamp and headlight shadow maps from this frame's lights, before the city samples them (lighting).
         self.light_shadow.encode(enc, self, lts);
+        // unified 2D liquid SWE physics + phase memory compute substeps, before the city & water read them.
+        self.liquid.encode_compute(enc);
         self.cut_frame(enc); // (split finish) the culls, shadows, probes and lights finish on a worker
         let output = resolve.unwrap_or(color);
         let out_size = (output.texture().width(), output.texture().height());
@@ -3760,6 +3823,9 @@ impl Renderer {
         let use_blend_rt = rt.is_some() && self.blend_rt_pipeline.is_some();
         // (`--car-rt`) the traced scene's group for the cars' traced pipelines, when it was built for this view.
         let car_rt_bg = rt.as_ref().map(|(s, _, _)| s.bind_group());
+        if let (Some(a), Some(bg)) = (self.agents.get(), car_rt_bg) {
+            a.encode_car_rt_maps(enc, bg); // (`--car-rt-maps`) the near cars' traced maps; nothing without it
+        }
         let active_blend = if use_blend_rt { self.blend_rt_pipeline.as_ref().unwrap() } else { &self.blend_pipeline };
         // the bridges' wire members over the resolved frame (single-sample depth only), not in the glass pass.
         let wire_overlay = !ug.no_sky_portal && !self.debug_ids && depth.texture().sample_count() == 1 && self.landmarks.get().is_some_and(|l| l.overlay());
@@ -4074,10 +4140,20 @@ impl Renderer {
             }
         }
         if let Some((scene, comp, _)) = &rt {
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`) trace against the scene updated before the
+            // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`) trace against the scene updated before the
             // opaque city pass, composite onto the opaque city, then draw the rest over it.
             let gb = |slot| comp.view(slot);
+            // (`--path-trace`) the multi-bounce path tracer takes the one-bounce GI's place, its timer slot
+            // and its composite term (`rt_gi` is not made with it); without it, the frame as before.
+            let pt = self.rt_path_trace.as_ref().map(|p| match (gb(rt_composite::GSlot::N), gb(rt_composite::GSlot::B), gb(rt_composite::GSlot::C), gb(rt_composite::GSlot::D)) {
+                (Some(n), Some(b), Some(c), Some(d)) => p.encode(enc, scene, &self.look, active_depth, &n, &b, &c, &d, lts),
+                _ => {
+                    lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-pt (no gbuf)");
+                    None
+                }
+            });
             let gi = match (&self.rt_gi, gb(rt_composite::GSlot::N)) {
+                _ if pt.is_some() => None,
                 (Some(g), Some(n)) => g.encode(enc, scene, &self.look, active_depth, &n, lts),
                 _ => {
                     lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");
@@ -4102,7 +4178,13 @@ impl Renderer {
             let refl_in = self.rt_reflect.as_ref().zip(refl.as_ref()).map(|(p, (r, z))| p.composite_input(r, z));
             let shad_in = self.rt_shadow.as_ref().zip(shad.as_ref()).map(|(sh, (r, z))| sh.composite_input(r, z));
             let glass_view = self.rt_reflect.as_ref().and_then(|r| r.glass_view());
-            comp.encode_all(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts);
+            match (&self.rt_path_trace, pt) {
+                (Some(p), Some(pt)) => {
+                    let pt_in = pt.as_ref().map(|(r, z)| p.composite_input(r, z));
+                    comp.encode_path_trace(enc, active_depth, &hdr, pt_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts);
+                }
+                _ => comp.encode_all(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts),
+            }
             city_pass(enc, true, true, CityPart::Rest, lts.map(|(q, b)| (q, b + lighting::Q_CITY_REST)));
         } else {
             lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");

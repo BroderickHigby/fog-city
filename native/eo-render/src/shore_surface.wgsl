@@ -126,6 +126,67 @@ fn lm_beach(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
 // few centimetres of the sea, drying over the 0.35 m above. Keyed to the sea
 // level, not to the ground's height scale, as the swash itself is.
 fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>) {
+    // (`--liquid-physics`) Live SWE 4-channel liquid phase memory (`wet, film, foam, strand`)
+    // replaces the static height-keyed grey slab with wave-driven porous darkening,
+    // sand-ripple trough pooling, glossy receding mirror film, and bubble-lace strandlines.
+    if (lq_coastal_active()) {
+        let lq_w = lq_window_w(wp.xz);
+        if (lq_w > 0.01) {
+            let ph = lq_phase(wp.xz);
+            let st = lq_state(wp.xz);
+            let sea_y = look.lx[24].w;
+            let col = (sea_y + st.r) - wp.y;
+            let sub = lm_ss(0.005, 0.045, col);
+
+            // Static fallback blended cleanly outside the 128 m sliding window
+            let wet_static = lm_ss(LM_SEA_LEVEL_Y + 0.65, LM_SEA_LEVEL_Y + 0.28, wp.y);
+            let patchy = lm_mx_noise(vec3<f32>(wp.x * 0.06, wp.z * 0.06, 5.1));
+            let film_static = lm_ss(LM_SEA_LEVEL_Y + 0.36, LM_SEA_LEVEL_Y + 0.08, wp.y + 0.10 * patchy) * lm_ss(0.0, 0.35, patchy + 0.15);
+
+            // Micro beach-sand ripple trough pooling: receding water clings in ripple troughs
+            // and drains off crests first (adapted from NeuralSpecOcean ShoreVisual troughBias).
+            let rip_warp = lm_mx_noise(vec3<f32>(wp.x * 0.45, wp.z * 0.45, 1.7)) * 2.4;
+            let rip_m = sin(wp.x * 3.6 + wp.z * 2.2 + rip_warp) * 0.5 + 0.5;
+            let rip_f = lm_mx_noise(vec3<f32>(wp.x * 2.4, wp.z * 2.4, 4.3));
+            let trough_bias = clamp(1.22 - 0.36 * rip_m - 0.14 * rip_f, 0.55, 1.25);
+
+            let wet = mix(wet_static, clamp(ph.r, 0.0, 1.0), lq_w);
+            let film_raw = clamp(ph.g * trough_bias, 0.0, 1.0);
+            let film = mix(film_static, film_raw, lq_w);
+
+            if (wet > 0.004 || film > 0.004 || ph.a > 0.01) {
+                // Warm-neutral porous wet sand darkening (rich wet tone, not flat grey-blue)
+                let wet_alb = (*s).albedo * vec3<f32>(0.47, 0.48, 0.50);
+                let luma_w = dot(wet_alb, vec3<f32>(0.2126, 0.7152, 0.0722));
+                let wet_rich = mix(vec3<f32>(luma_w), wet_alb, 1.18);
+                (*s).albedo = mix((*s).albedo, wet_rich, wet * 0.90);
+                (*s).rough = mix((*s).rough, mix(0.46, 0.24, wet), wet);
+
+                // Glossy receding mirror water film: fills sand grain micro-relief and
+                // matches ocean dielectric Fresnel (`F0 = 0.0204`) seamlessly at the meniscus.
+                if (film > 0.01) {
+                    let mirror_n = normalize(mix((*s).n, vec3<f32>(0.0, 1.0, 0.0), film * 0.86));
+                    (*s).n = mirror_n;
+                    (*s).rough = mix((*s).rough, mix(0.11, 0.032, film), film);
+                    (*s).albedo = (*s).albedo * (1.0 - 0.12 * film);
+                    if (film > 0.06) {
+                        (*s).env = ENV_WET_FILM;
+                    }
+                }
+
+                // Delicate receding bubble-lace strandline deposited ONLY along freshly gleaming receding film
+                let lace_n = lm_mx_noise(vec3<f32>(wp.x * 2.8, wp.z * 2.8, 3.7)) * 0.55
+                    + lm_mx_noise(vec3<f32>(wp.x * 9.2, wp.z * 9.2, 9.1)) * 0.45;
+                let fresh_edge = lm_ss(0.24, 0.62, ph.g) * lm_ss(0.16, 0.48, ph.a);
+                let strand_k = clamp((ph.a * 0.75 + ph.b * 0.28) * fresh_edge * lm_ss(0.38, 0.78, lace_n) * (1.0 - sub) * lq_w, 0.0, 0.58);
+                if (strand_k > 0.01) {
+                    (*s).albedo = mix((*s).albedo, vec3<f32>(0.85, 0.89, 0.92), strand_k);
+                    (*s).rough = mix((*s).rough, 0.36, strand_k);
+                }
+            }
+            return;
+        }
+    }
     let wet = lm_ss(LM_SEA_LEVEL_Y + 0.65, LM_SEA_LEVEL_Y + 0.3, wp.y);
     if (wet <= 0.0) {
         return;

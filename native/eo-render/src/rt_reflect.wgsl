@@ -305,6 +305,148 @@ fn rr_eval_miss(world: vec3<f32>, n: vec3<f32>, o: vec3<f32>, l: vec3<f32>, roug
     return vec4<f32>(rad, t);
 }
 
+// sf:TRACED_WINDOWS+
+// (`--traced-windows`) A window the glass's mirror ray meets on another facade (`RT_F_GLASS` on a
+// `RT_HF_FACADE` hit), in place of rt_scene.wgsl's secondary glass (dark glass under the open
+// sky's gradient, which made a shop front across the street a flat sunset band, and by night a
+// 3 m hash of flat lit tiles): what a pane is, its own reflection of the street it faces over
+// the room behind it (a sealed unit's two faces, F0 0.04 each, Schlick; the room takes what the
+// faces do not reflect). By day the reflection is traced once more near (WG_HIT_NEAR; past it,
+// the sky it would mostly reach), by night it is the sky's. The room, by the room (a 3.1 m bay
+// of a 3.4 m storey on its wall plane), not by the pane:
+//  * by day a daylight factor of 3-11 % on 0.30 albedo (INFERRED from daylight-factor practice
+//    for side-lit rooms), a third with a blind or curtain drawn to its own height (a light
+//    fabric at the glass, lit by the window's own light), some ceiling lights on, shops at the
+//    street lit;
+//  * by night (the rooms' own dusk, `look.rooms_env.x`) floors lit in runs of rooms (a tenant,
+//    a household's rooms), not a hash of panes, by the rooms' occupancy (`rooms_env.y`, the
+//    offices' share `rooms_work.x`); each lit room over ~2.3 stops and 2700-4000 K by roll,
+//    brighter toward its ceiling, a drawn curtain a warm glow; shops at the street mostly lit.
+const WG_HIT_NEAR: f32 = 110.0;
+const WG_HIT_FAR: f32 = 150.0;
+const WG_STOREY_M: f32 = 3.4;
+const WG_ROOM_M: f32 = 3.1;
+// a lit room's radiance at the screen's white (x 1 / exposure), its spread in stops round it
+const WG_NIGHT_ROOM: f32 = 0.34;
+const WG_NIGHT_SHOP: f32 = 0.55;
+// (`rr_trace_glass`) how far in front of a pane its own building's outer plane may stand and be
+// passed (an arcade's depth, a set-back shop front's: 1-3.5 m, INFERRED), and the hits never passed
+// (people, trees, cars, lamps, signs, water: what stands in front of a shop front is seen)
+const WG_SHELL_M: f32 = 3.5;
+const WG_KEEP_HITS: u32 = RT_HF_PERSON | RT_HF_FOLIAGE | RT_HF_CAR_PAINT | RT_HF_HEADLIGHT | RT_HF_TAILLIGHT | RT_HF_LAMP_GLOW | RT_HF_WATER | RT_HF_NEON_SIGN;
+
+fn wg_hash3(c: vec3<f32>) -> f32 {
+    return fract(sin(dot(c, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+
+// a lamp's colour as the street sees it (3000 K white): 2700 K, 3000 K, 3500 K, 4000 K fluorescent
+fn wg_lamp(roll: f32) -> vec3<f32> {
+    if (roll < 0.36) {
+        return vec3<f32>(1.08, 0.84, 0.60);
+    } else if (roll < 0.66) {
+        return vec3<f32>(1.04, 0.90, 0.72);
+    } else if (roll < 0.86) {
+        return vec3<f32>(1.0, 0.95, 0.84);
+    }
+    return vec3<f32>(0.93, 0.99, 0.96);
+}
+
+fn wg_window_hit(h: RtHit, o: vec3<f32>, d: vec3<f32>, rad_rig: vec3<f32>, env_i: f32) -> vec3<f32> {
+    if ((h.flags & RT_F_GLASS) == 0u || (h.flags & RT_HF_FACADE) == 0u) {
+        return rad_rig;
+    }
+    let day = smoothstep(-0.02, 0.10, look.sun.y);
+    let n = h.n;
+    let p = o + d * h.t;
+    let nv = clamp(dot(n, -d), 0.0, 1.0);
+    let ground = look.cam_pos.y - 1.7;
+    let y_g = p.y - ground;
+    // a shop's or a home's clear glass low down (F0 0.04 a face), an office tower's coated glass high
+    // up (F0 ~0.14, as look_light.wgsl weighs the tower's own panes: reflective low-E, INFERRED)
+    let f0 = mix(0.04, 0.14, smoothstep(9.0, 24.0, y_g));
+    let r1 = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
+    let fr = (2.0 * r1) / (1.0 + r1);
+    // the pane's reflection: the street it faces, traced once more near by day, its sky (partly
+    // hidden by the street's far side) past the reach and by night
+    let gr = reflect(d, n);
+    let far_w = max(smoothstep(WG_HIT_NEAR, WG_HIT_FAR, h.t), 1.0 - day);
+    var refl = rr_miss_sky(gr, 0.06, env_i) * mix(0.55, 1.0, smoothstep(0.0, 0.35, gr.y));
+    if (far_w < 1.0) {
+        let o2 = p + n * 0.06;
+        let h2 = rt_hit(o2, gr, 0.04, WG_HIT_FAR);
+        var near_r: vec3<f32>;
+        if (h2.hit) {
+// sf:TRACED_WINDOWS&!RT_REFINE+
+            near_r = rt_hit_light_ex(h2, o2, gr, rr.params.z, 2.0 * rr.fwd.w, false);
+// sf:TRACED_WINDOWS&RT_REFINE+
+            near_r = rt_hit_light_ex(h2, o2, gr, rr.params.z, 2.0 * rr.fwd.w, 1.0, false);
+// sf:TRACED_WINDOWS+
+        } else {
+            near_r = rr_miss_sky(gr, 0.06, env_i);
+            // the sun in the pane, where the street lets the pane see it: a glint
+            let cs = max(dot(gr, look.key_dir.xyz), 0.0);
+            near_r = near_r + look.key.xyz * (pow(cs, 320.0) * 2.5 * day);
+        }
+        refl = mix(near_r, refl, far_w);
+    }
+    // the room behind, by the room
+    let t_h = normalize(vec3<f32>(-n.z, 0.0, n.x) + vec3<f32>(1e-5, 0.0, 0.0));
+    let plane = floor(dot(p.xz, n.xz) * 0.25);
+    let bay = floor(dot(p, t_h) / WG_ROOM_M);
+    let storey = floor(y_g / WG_STOREY_M);
+    let rh = wg_hash3(vec3<f32>(bay, storey, plane));
+    let fy = fract(y_g / WG_STOREY_M);
+    let street = abs(y_g) < 4.6;
+    let inv_ex = 1.0 / max(look.key.w, 0.15);
+    let drawn = fract(rh * 7.13) < 0.33;
+    let drop = mix(0.20, 0.95, fract(rh * 53.1));
+    let covered = !street && drawn && fy > 1.0 - drop;
+    var room = vec3<f32>(0.0);
+    if (day > 0.0) {
+        let e_face = rt_rig_irradiance(n) * rr.params.z + look.key.xyz * (max(dot(n, look.key_dir.xyz), 0.0) * 0.5);
+        let df = mix(0.03, 0.11, fract(rh * 13.7));
+        var r_day = e_face * (0.30 / LK_PI) * df * mix(0.70, 1.15, fy);
+        if (street) {
+            // a shop or lobby at the street: lit, warm, its displays and counters
+            let lit = select(0.25, 1.0, fract(rh * 7.13) < 0.85);
+            r_day = r_day + vec3<f32>(1.0, 0.86, 0.68) * ((0.06 + 0.10 * fract(rh * 29.3)) * lit * inv_ex);
+        } else if (covered) {
+            // a blind or curtain down from the head, a light fabric at the glass
+            let fabric = mix(vec3<f32>(0.62, 0.60, 0.56), vec3<f32>(0.55, 0.48, 0.40), step(0.6, fract(rh * 61.7)));
+            r_day = e_face * fabric * (0.42 / LK_PI);
+        } else if (fract(rh * 29.3) < 0.38) {
+            // a room's ceiling lights on: a little brighter and cooler toward the ceiling
+            r_day = r_day + vec3<f32>(0.96, 0.98, 1.0) * ((0.025 + 0.035 * fract(rh * 41.9)) * inv_ex * mix(0.6, 1.0, fy));
+        }
+        room = r_day * day;
+    }
+    let dusk = clamp(look.rooms_env.x, 0.0, 1.0) * (1.0 - day * 0.85);
+    if (dusk > 0.0) {
+        // lit in runs: a run of 2-5 rooms along the storey is a tenant or a household, on or off together
+        let run_m = WG_ROOM_M * mix(2.0, 5.0, wg_hash3(vec3<f32>(storey, plane, 3.7)));
+        let run = floor((dot(p, t_h) + 17.0 * wg_hash3(vec3<f32>(plane, storey, 9.1))) / run_m);
+        let run_h = wg_hash3(vec3<f32>(run, storey, plane + 0.5));
+        let share = mix(0.28, 0.62, max(clamp(look.rooms_env.y, 0.0, 1.0) * 0.6, clamp(look.rooms_work.x, 0.0, 1.0)));
+        let run_on = run_h < share;
+        let lit = select(select(fract(rh * 17.9) < 0.07, fract(rh * 17.9) < 0.88, run_on), fract(rh * 17.9) < max(clamp(look.rooms_env.z, 0.0, 1.0), 0.70), street);
+        if (lit) {
+            let ev = mix(-1.4, 0.9, fract(rh * 23.3)) + mix(-0.3, 0.3, fract(run_h * 11.1));
+            var lum = select(WG_NIGHT_ROOM, WG_NIGHT_SHOP, street) * exp2(ev) * mix(0.65, 1.25, fy * fy);
+            var col = wg_lamp(select(fract(run_h * 5.3), fract(rh * 5.3), street));
+            if (covered) {
+                // a drawn curtain or blind glows warm and even
+                lum = select(WG_NIGHT_ROOM, WG_NIGHT_SHOP, street) * exp2(ev) * 0.55;
+                col = col * vec3<f32>(1.04, 0.92, 0.78);
+            }
+            room = room + col * (lum * inv_ex * dusk);
+        } else {
+            room = room + vec3<f32>(0.006, 0.007, 0.009) * (inv_ex * dusk);
+        }
+    }
+    return refl * fr + room * (1.0 - fr);
+}
+// sf:end
+
 // Hybrid Hi-Z screen-space reflection for calm water & wet puddles (`n.y > 0.55 && rough <= 0.22`):
 // marches the previous resolved frame's Hi-Z depth pyramid (`rr_prev_hdr` levels 1..7 `.a`) so
 // on-screen branching trees, lacy leaves, shoreline bushes, ducks, bridges, Conservatory palms, and
@@ -650,9 +792,19 @@ fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
         let is_self = nd >= 0.48 && hit.t < self_lim;
         let rev_lim = select(side_lim, head_lim, abs(hit.n.y) >= 0.55);
         let is_reveal = nd < 0.48 && hit.t < rev_lim;
+// sf:TRACED_WINDOWS-
         if (!is_self && !is_reveal) {
             break;
         }
+// sf:TRACED_WINDOWS+
+        // (`--traced-windows`) the building's own outer plane a little in front of a recessed pane (the
+        // traced scene's shell across an arcade or a set-back shop front, `WG_SHELL_M`): not what the
+        // glass sees, so the street beyond it is (a facade across the street lies far further out)
+        let is_shell = nd >= 0.9 && dot(o + l * hit.t - world, n) < WG_SHELL_M && (hit.flags & WG_KEEP_HITS) == 0u;
+        if (!is_self && !is_reveal && !is_shell) {
+            break;
+        }
+// sf:end
         t_start = hit.t + 0.06;
         if (t_start >= rr.fwd.w) {
             hit.hit = false;
@@ -669,6 +821,9 @@ fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
         rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
 // sf:end
         t = hit.t;
+// sf:TRACED_WINDOWS+
+        rad = wg_window_hit(hit, o, l, rad, gd.a); // (`--traced-windows`) a window across the street: its reflection over its room
+// sf:end
     } else {
         let miss = rr_eval_miss(world, n, o, l, min(gc.a, 0.06), gd.a * 4.0);
         rad = miss.rgb;
