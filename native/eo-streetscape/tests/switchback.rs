@@ -574,3 +574,305 @@ fn real_sf_lombard_and_vermont_switchbacks_and_segmented_chains_pass_zero_error(
     );
     assert_switchback_invariants(&w_seg, &w_seg.switchbacks.corridors[0], &hill18);
 }
+
+fn assert_stairway_rulebook_invariants(
+    world: &StreetscapeWorld,
+    rb: &Rulebook,
+    label: &str,
+) {
+    let st = rb.stair_standards().unwrap();
+    assert!(
+        !world.switchbacks.stairways.is_empty(),
+        "{label}: expected at least 1 emitted StairwayRun"
+    );
+    let mut handrail_tris = 0usize;
+    for tile in world.meshes.tiles.values() {
+        handrail_tris += tile
+            .surface_kinds
+            .iter()
+            .filter(|&&sk| sk == SurfaceKind::Handrail)
+            .count();
+    }
+    assert!(
+        handrail_tris >= 48,
+        "{label}: expected >= 48 tubular SurfaceKind::Handrail triangles, got {handrail_tris}"
+    );
+
+    for run in &world.switchbacks.stairways {
+        assert!(!run.flights.is_empty(), "{label}: stairway {} has 0 flights", run.id);
+        assert_eq!(
+            run.landings.len(),
+            run.flights.len() + 1,
+            "{label}: stairway {} must have flights + 1 landings",
+            run.id
+        );
+        assert!(run.step_count >= 3, "{label}: stairway {} step_count={}", run.id, run.step_count);
+        assert!(run.footprint_polygon.len() >= 4 && signed_area(&run.footprint_polygon) > 0.0);
+        assert!(run.clear_polygon.len() >= 4 && signed_area(&run.clear_polygon) > 0.0);
+
+        for (fi, f) in run.flights.iter().enumerate() {
+            let rise = f.y_end - f.y_start;
+            assert!(
+                rise <= st.flight_rise_max_m + 1e-3,
+                "{label}: flight {fi} rise {rise:.3}m exceeds Rulebook max {:.3}m",
+                st.flight_rise_max_m
+            );
+            assert!(
+                f.riser_h >= st.riser_min_m - 1e-3 && f.riser_h <= st.riser_max_m + 1e-3,
+                "{label}: flight {fi} riser {:.4}m outside Rulebook [{:.4}, {:.4}]",
+                f.riser_h,
+                st.riser_min_m,
+                st.riser_max_m
+            );
+            if f.steps.len() > 1 {
+                assert!(
+                    f.tread_d >= st.tread_min_m - 2e-3,
+                    "{label}: flight {fi} tread {:.4}m < Rulebook min {:.4}m",
+                    f.tread_d,
+                    st.tread_min_m
+                );
+            }
+            for step in &f.steps {
+                if step.tread_d > 1e-3 {
+                    let s_mid = 0.5 * (step.s_riser + step.s_tread_end);
+                    let (p_mid, _, _, _) = run.sample_frame(s_mid);
+                    let ys = sample_surface_ys(world, SurfaceKind::Sidewalk, p_mid);
+                    assert!(
+                        !ys.is_empty(),
+                        "{label}: missing walkable tread triangle at s={s_mid:.2}"
+                    );
+                    for y in ys {
+                        assert!(
+                            (y - step.y_top).abs() <= 0.015,
+                            "{label}: overlapping/misaligned Sidewalk surface y={y:.3} vs step tread {:.3} at s={s_mid:.2}",
+                            step.y_top
+                        );
+                    }
+                }
+            }
+        }
+        for l in &run.landings {
+            if l.role == 1 {
+                let depth = l.s_end - l.s_start;
+                assert!(
+                    depth >= st.landing_depth_m - 2e-3,
+                    "{label}: intermediate landing depth {depth:.3}m < Rulebook min {:.3}m",
+                    st.landing_depth_m
+                );
+            }
+        }
+
+        // Continuous tubular steel handrails on both cheek-walls with zero floating posts!
+        assert_eq!(run.handrails.len(), 2, "{label}: expected left & right handrails");
+        for hr in &run.handrails {
+            assert!(hr.top_rail_pts.len() >= 2 && hr.mid_rail_pts.len() == hr.top_rail_pts.len());
+            assert!(hr.posts.len() >= 2, "{label}: handrail needs >= 2 stanchion posts");
+            assert!(
+                hr.height_above_nosing_m >= st.handrail_height_min_m - 1e-4
+                    && hr.height_above_nosing_m <= st.handrail_height_max_m + 1e-4,
+                "{label}: handrail height {:.3}m outside Rulebook [{:.3}, {:.3}]",
+                hr.height_above_nosing_m,
+                st.handrail_height_min_m,
+                st.handrail_height_max_m
+            );
+            let diam = hr.top_radius_m * 2.0;
+            assert!(
+                diam >= st.handrail_diameter_min_m - 1e-4
+                    && diam <= st.handrail_diameter_max_m + 1e-4,
+                "{label}: handrail diameter {:.4}m outside Rulebook [{:.4}, {:.4}]",
+                diam,
+                st.handrail_diameter_min_m,
+                st.handrail_diameter_max_m
+            );
+            assert!(
+                hr.bottom_extension_m >= st.handrail_extension_min_m - 0.02,
+                "{label}: handrail bottom ext {:.3}m < Rulebook min {:.3}m",
+                hr.bottom_extension_m,
+                st.handrail_extension_min_m
+            );
+            assert!(
+                hr.top_extension_m >= st.handrail_extension_min_m - 0.02,
+                "{label}: handrail top ext {:.3}m < Rulebook min {:.3}m",
+                hr.top_extension_m,
+                st.handrail_extension_min_m
+            );
+            for &(base, coping_y, top) in &hr.posts {
+                assert!(
+                    base[1] <= coping_y - 0.02,
+                    "{label}: floating stanchion post base {:.3} above coping {:.3}",
+                    base[1],
+                    coping_y
+                );
+                assert!(
+                    top[1] > coping_y + 0.45,
+                    "{label}: stanchion post top {:.3} too short above coping {:.3}",
+                    top[1],
+                    coping_y
+                );
+            }
+        }
+
+        // Smooth monotonic walkable centerline profile (zero > 0.22 m jumps, zero NaNs).
+        assert!(run.centerline_3d.len() >= 4);
+        for w in run.centerline_3d.windows(2) {
+            assert!(w[0][1].is_finite() && w[1][1].is_finite());
+            let dy = w[1][1] - w[0][1];
+            assert!(
+                dy >= -0.005 && dy <= 0.25,
+                "{label}: non-monotonic or cliff centerline step dy={dy:.3}m"
+            );
+        }
+    }
+}
+
+#[test]
+fn stepped_stairways_flights_landings_and_handrails_comply_across_all_four_worldwide_rulebooks() {
+    let hill22 = SlopedHillTerrain { base_y: 55.0, grade_x: -0.22, grade_z: 0.0 };
+    let hill30 = SlopedHillTerrain { base_y: 35.0, grade_x: -0.30, grade_z: 0.0 };
+
+    for rb_id in ["us-ca-sf", "jp-tokyo", "nl-amsterdam", "un-vienna-baseline"] {
+        let rb = Rulebook::bundled(rb_id).unwrap();
+
+        // 1. Steep Z-style switchback outer flank stairways across all 4 worldwide rulebooks.
+        let sb_net = build_synthetic_switchback_network(
+            &format!("stairs-sb-{rb_id}"),
+            rb_id,
+            6,
+            115.0,
+            8.0,
+            None,
+        );
+        let w_sb = StreetscapeWorld::build_with_build_options(
+            &sb_net,
+            &rb,
+            &hill22,
+            StreetscapeBuildOptions {
+                paving_overlay: None,
+                real_paving: true,
+                switchback_streets: true,
+            },
+        )
+        .unwrap();
+        let rep_sb = validate_world(&w_sb);
+        assert!(
+            rep_sb.is_zero_error(),
+            "switchback stairs {rb_id} failed validation: {:?}",
+            rep_sb.defects
+        );
+        assert_eq!(
+            w_sb.switchbacks.stairways.len(),
+            2,
+            "{rb_id}: open synthetic switchback should emit both left & right flank stairways"
+        );
+        assert_stairway_rulebook_invariants(&w_sb, &rb, &format!("switchback-{rb_id}"));
+
+        // 2. Standalone `highway=steps` corridor across all 4 worldwide rulebooks.
+        let mut st_net = make_network(&format!("standalone-steps-{rb_id}"), rb_id);
+        let steps_way = SourceWay::simple(
+            "steps-1",
+            "Hillside Steps",
+            "steps",
+            vec![[0.0, 0.0], [32.0, 0.0]],
+        );
+        assert!(steps_way.stairway, "SourceWay::simple must flag highway=steps");
+        let top_rd = SourceWay::simple("top-rd", "Upper St", "residential", vec![[0.0, -30.0], [0.0, 30.0]]);
+        let bot_rd = SourceWay::simple("bot-rd", "Lower St", "residential", vec![[32.0, -30.0], [32.0, 30.0]]);
+        st_net.ways.extend([steps_way, top_rd, bot_rd]);
+
+        // Kill switch OFF: 0 stepped stairways emitted.
+        let w_off = StreetscapeWorld::build_with_build_options(
+            &st_net,
+            &rb,
+            &hill30,
+            StreetscapeBuildOptions {
+                paving_overlay: None,
+                real_paving: true,
+                switchback_streets: false,
+            },
+        )
+        .unwrap();
+        assert!(w_off.switchbacks.stairways.is_empty());
+
+        // Kill switch ON: full 3D stepped stairway + handrails emitted cleanly!
+        let w_steps = StreetscapeWorld::build_with_build_options(
+            &st_net,
+            &rb,
+            &hill30,
+            StreetscapeBuildOptions {
+                paving_overlay: None,
+                real_paving: true,
+                switchback_streets: true,
+            },
+        )
+        .unwrap();
+        let rep_st = validate_world(&w_steps);
+        assert!(
+            rep_st.is_zero_error(),
+            "standalone steps {rb_id} failed validation: {:?}",
+            rep_st.defects
+        );
+        assert_eq!(
+            w_steps.switchbacks.stairways.len(),
+            1,
+            "{rb_id}: expected 1 standalone highway=steps stairway"
+        );
+        assert_stairway_rulebook_invariants(&w_steps, &rb, &format!("steps-{rb_id}"));
+    }
+}
+
+#[test]
+fn single_sided_building_context_suppresses_bare_cliff_stairs_and_gentle_grade_skips_stairs() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let hill22 = SlopedHillTerrain { base_y: 55.0, grade_x: -0.22, grade_z: 0.0 };
+    let mut net = build_synthetic_switchback_network("one-sided-bldg", "us-ca-sf", 6, 115.0, 8.0, None);
+    // Place residential buildings ONLY along `side = -1` (z < 0); leave `side = +1` (z > 0) as bare park cliff.
+    for x0 in [15.0, 35.0, 55.0, 75.0, 95.0] {
+        net.buildings.push(vec![
+            [x0, -24.0],
+            [x0 + 14.0, -24.0],
+            [x0 + 14.0, -14.5],
+            [x0, -14.5],
+        ]);
+    }
+    let w = StreetscapeWorld::build_with_build_options(
+        &net,
+        &rb,
+        &hill22,
+        StreetscapeBuildOptions {
+            paving_overlay: None,
+            real_paving: true,
+            switchback_streets: true,
+        },
+    )
+    .unwrap();
+    let rep = validate_world(&w);
+    assert!(rep.is_zero_error(), "one-sided building switchback failed: {:?}", rep.defects);
+    assert_eq!(
+        w.switchbacks.stairways.len(),
+        1,
+        "only the built flank side must emit a stairway, not the bare cliff side"
+    );
+    assert_eq!(
+        w.switchbacks.stairways[0].flank_side,
+        -1,
+        "stairway must sit on the built side (-1)"
+    );
+
+    // Gentle 4% grade (< 8.33% ramp-to-stair threshold) must emit 0 stairways!
+    let flat_hill = SlopedHillTerrain { base_y: 20.0, grade_x: -0.04, grade_z: 0.0 };
+    let w_gentle = StreetscapeWorld::build_with_build_options(
+        &net,
+        &rb,
+        &flat_hill,
+        StreetscapeBuildOptions {
+            paving_overlay: None,
+            real_paving: true,
+            switchback_streets: true,
+        },
+    )
+    .unwrap();
+    assert!(
+        w_gentle.switchbacks.stairways.is_empty(),
+        "4% gentle switchback (< 8.33% threshold) must not convert flanks into stairs"
+    );
+}

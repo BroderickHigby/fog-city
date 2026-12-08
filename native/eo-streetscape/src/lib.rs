@@ -26,6 +26,7 @@ pub mod network;
 pub mod paving_material;
 pub mod report;
 pub mod section;
+pub mod stairway;
 pub mod structures_handoff;
 pub mod switchback;
 pub mod validate;
@@ -71,6 +72,7 @@ pub enum SurfaceKind {
     Plaza = 13,
     BikeLane = 14,
     Median = 15,
+    Handrail = 16,
 }
 
 /// Semantic vertex flag bits (coordinated with `eo-render` #15).
@@ -221,16 +223,33 @@ impl StreetscapeWorld {
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
         heights::apply_heights_to_contract(&network, &sections, &junctions, &heights, &mut contract, &mut handoff);
-        let switchbacks = if opts.switchback_streets && !switchback_way_ids.is_empty() {
-            switchback::build_switchback_layout(
+        let has_switchback_or_stairs = opts.switchback_streets
+            && (!switchback_way_ids.is_empty()
+                || network.corridors.iter().any(|c| c.stairway && c.level_id == 0));
+        let switchbacks = if has_switchback_or_stairs {
+            let mut layout = if !switchback_way_ids.is_empty() {
+                switchback::build_switchback_layout(
+                    &network,
+                    &sections,
+                    &junctions,
+                    &heights,
+                    active_src,
+                    terrain,
+                    rb,
+                )?
+            } else {
+                switchback::SwitchbackLayout::default()
+            };
+            layout.stairways = stairway::build_stairways(
+                &layout,
                 &network,
                 &sections,
                 &junctions,
                 &heights,
-                active_src,
                 terrain,
                 rb,
-            )?
+            )?;
+            layout
         } else {
             switchback::SwitchbackLayout::default()
         };

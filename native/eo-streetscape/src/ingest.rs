@@ -170,7 +170,7 @@ impl SourceWay {
             over_cut: false,
             layer: 0,
             roundabout: false,
-            stairway: false,
+            stairway: highway.eq_ignore_ascii_case("steps"),
             shared_plaza: false,
             cul_de_sac: false,
             taper_hint: TaperHintKind::None,

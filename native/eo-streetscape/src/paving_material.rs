@@ -498,7 +498,9 @@ pub fn apply_to_semantics(sem: &mut VertexSemantics, kind: SurfaceKind, resolved
         | SurfaceKind::CurbFace
         | SurfaceKind::CurbTop => resolved.sidewalk,
         SurfaceKind::Verge | SurfaceKind::Grass => PavingMaterial::Compacted,
-        SurfaceKind::Marking | SurfaceKind::RetainingWall | SurfaceKind::BikeLane => resolved.carriageway,
+        SurfaceKind::Marking | SurfaceKind::RetainingWall | SurfaceKind::BikeLane | SurfaceKind::Handrail => {
+            resolved.carriageway
+        }
     };
     sem.material_id = pack_material_id(paving, resolved.curb);
     // Preserve high 16 bits of caller wear_seed while encoding block variation seed in low 16 bits

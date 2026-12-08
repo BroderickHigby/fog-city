@@ -1941,7 +1941,7 @@ impl StreetWorld {
                             let p1 = g.pos[tri[1].1 * side + tri[1].0];
                             let p2 = g.pos[tri[2].1 * side + tri[2].0];
                             let mid = [(p0[0] + p1[0] + p2[0]) / 3.0, (p0[2] + p1[2] + p2[2]) / 3.0];
-                            if sw.switchbacks.point_near_any_envelope(mid, 1.0) {
+                            if sw.switchbacks.point_near_any_envelope_or_stairway(mid, 1.0) {
                                 is_plaza = false;
                             }
                         }

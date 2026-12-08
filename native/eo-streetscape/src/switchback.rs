@@ -199,11 +199,18 @@ pub struct SwitchbackFlankCorridor {
     pub corridor_idx: usize,
     /// `-1` left outer flank, `+1` right outer flank relative to chord `(start -> end)`.
     pub side: i8,
+    /// Zero-based span index on this side (multiple spans when a side street splits the flank).
+    pub span_index: usize,
     pub inner_edge_3d: Vec<[f64; 3]>,
     pub outer_edge_3d: Vec<[f64; 3]>,
     pub centerline_3d: Vec<[f64; 3]>,
     pub width_m: f64,
+    /// Per-station total stairway width (treads + both cheek-walls) matching `centerline_3d`.
+    pub widths_m: Vec<f64>,
     pub polygon: Vec<P2>,
+    /// Steep parallel hillside sidewalk-clipping polygon (trimmed clear of cross-street sidewalks)
+    /// removing wide flat flanking `CityBlock`/`ExteriorWalkStrip` slabs behind the stairway.
+    pub flank_clip_polygon: Vec<P2>,
 }
 
 /// Full solved Step 1 geometry + exported Step 2/3 metadata for one switchback corridor.
@@ -311,19 +318,27 @@ impl SwitchbackCorridor {
     }
 }
 
-/// Collection of all detected Z-style serpentine switchbacks in a `StreetscapeWorld`.
+/// Collection of all detected Z-style serpentine switchbacks and stepped pedestrian
+/// stairways (switchback outer flanks + standalone `highway=steps`) in a `StreetscapeWorld`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SwitchbackLayout {
     pub corridors: Vec<SwitchbackCorridor>,
+    pub stairways: Vec<crate::stairway::StairwayRun>,
 }
 
 impl SwitchbackLayout {
     pub fn is_empty(&self) -> bool {
-        self.corridors.is_empty()
+        self.corridors.is_empty() && self.stairways.is_empty()
     }
 
     pub fn is_switchback_corridor(&self, corridor_idx: usize) -> bool {
         self.corridors.iter().any(|c| c.corridor_idx == corridor_idx)
+    }
+
+    pub fn is_stairway_corridor(&self, corridor_idx: usize) -> bool {
+        self.stairways
+            .iter()
+            .any(|s| s.standalone_corridor_idx == Some(corridor_idx))
     }
 
     pub fn for_corridor(&self, corridor_idx: usize) -> Option<&SwitchbackCorridor> {
@@ -342,6 +357,56 @@ impl SwitchbackLayout {
                 && (point_in_polygon(p, &c.envelope_polygon)
                     || distance_to_ring_boundary(p, &c.envelope_polygon) <= margin_m)
         })
+    }
+
+    pub fn point_in_any_stairway(&self, p: P2) -> bool {
+        self.stairways
+            .iter()
+            .any(|s| s.footprint_polygon.len() >= 3 && point_in_polygon(p, &s.footprint_polygon))
+    }
+
+    pub fn point_near_any_stairway(&self, p: P2, margin_m: f64) -> bool {
+        self.stairways.iter().any(|s| {
+            s.footprint_polygon.len() >= 3
+                && (point_in_polygon(p, &s.footprint_polygon)
+                    || distance_to_ring_boundary(p, &s.footprint_polygon) <= margin_m)
+        })
+    }
+
+    pub fn point_in_any_flank_clip(&self, p: P2) -> bool {
+        self.stairways
+            .iter()
+            .any(|s| s.flank_clip_polygon.len() >= 3 && point_in_polygon(p, &s.flank_clip_polygon))
+    }
+
+    pub fn point_near_any_flank_clip(&self, p: P2, margin_m: f64) -> bool {
+        self.stairways.iter().any(|s| {
+            s.flank_clip_polygon.len() >= 3
+                && (point_in_polygon(p, &s.flank_clip_polygon)
+                    || distance_to_ring_boundary(p, &s.flank_clip_polygon) <= margin_m)
+        })
+    }
+
+    pub fn point_in_any_envelope_or_stairway(&self, p: P2) -> bool {
+        self.point_in_any_envelope(p)
+            || self.point_in_any_stairway(p)
+            || self.point_in_any_flank_clip(p)
+    }
+
+    pub fn point_near_any_envelope_or_stairway(&self, p: P2, margin_m: f64) -> bool {
+        self.point_near_any_envelope(p, margin_m)
+            || self.point_near_any_stairway(p, margin_m)
+            || self.point_near_any_flank_clip(p, margin_m)
+    }
+
+    /// All emitted stairway 2D footprint polygons (including cheek-walls), exported for
+    /// Step 3 border-hedge alignment so greenery hugs stair cheek-walls with zero intrusion.
+    pub fn all_stairway_footprints(&self) -> Vec<&[P2]> {
+        self.stairways
+            .iter()
+            .filter(|s| s.footprint_polygon.len() >= 3)
+            .map(|s| s.footprint_polygon.as_slice())
+            .collect()
     }
 }
 
@@ -1296,6 +1361,7 @@ pub fn build_switchback_layout(
         return Ok(SwitchbackLayout::default());
     }
     let cfg = SwitchbackDetectConfig::from_rulebook(rb)?;
+    let min_clear_w = rb.sidewalk_throughway_min()?;
     let curb_h = heights.curb_height_m;
     let curb_rim_w = cfg.curb_rim_width_m;
 
@@ -1333,7 +1399,7 @@ pub fn build_switchback_layout(
             .unwrap_or_else(|| carriageway_polygon.clone());
 
         let obb = bbox(&raw_outer);
-        let search_pad = cfg.flank_width_m + 4.0;
+        let search_pad = cfg.flank_width_m + 14.0;
         // Collect ONLY other ground roads & junctions overlapping this switchback's tight bbox!
         let mut other_road_polys: Vec<(P2, P2, &[P2])> = Vec::new();
         for (oci, otc) in jlayout.trimmed_corridors.iter().enumerate() {
@@ -1511,10 +1577,128 @@ pub fn build_switchback_layout(
             [-axis_u[0], -axis_u[1]]
         };
 
+        // Export left & right outer flank corridors BEFORE building terraces so planter terraces
+        // extend watertightly right up to each stairway's inner concrete cheek-wall (zero sliver!).
+        let flank_other_roads: Vec<Vec<P2>> = other_road_polys
+            .iter()
+            .map(|&(_, _, rp)| rp.to_vec())
+            .collect();
+        let flank_buildings: Vec<Vec<P2>> = source
+            .buildings
+            .iter()
+            .filter(|b| b.len() >= 3 && bboxes_overlap(ebb, bbox(b), 24.0))
+            .cloned()
+            .collect();
+        let flanks = build_outer_flank_corridors(
+            c.id,
+            ci,
+            &outer_rim_polygon,
+            &flank_other_roads,
+            &flank_buildings,
+            p_start,
+            axis_u,
+            axis_v,
+            cfg.flank_width_m,
+            min_clear_w,
+            curb_rim_w,
+            terrain,
+            heights,
+        );
+
+        // Extend `envelope_polygon` cleanly out to each flank's inner cheek-wall edge ONLY across
+        // recessed pockets (> 0.18 m outside `outer_rim_polygon`), NEVER wrapping thin bridges around
+        // hairpin apexes so every stacked teardrop garden bed stays a distinct enclosed terrace!
+        let mut terrace_domain = envelope_polygon.clone();
+        if !flanks.is_empty() {
+            let mut ext_polys = vec![envelope_polygon.clone()];
+            for fl in &flanks {
+                let m_in = fl.inner_edge_3d.len();
+                let mut i = 0usize;
+                while i < m_in {
+                    let p2 = [fl.inner_edge_3d[i][0], fl.inner_edge_3d[i][2]];
+                    if distance_to_ring_boundary(p2, &outer_rim_polygon) <= 0.18 {
+                        i += 1;
+                        continue;
+                    }
+                    let j0 = i;
+                    while i + 1 < m_in {
+                        let pn = [fl.inner_edge_3d[i + 1][0], fl.inner_edge_3d[i + 1][2]];
+                        if distance_to_ring_boundary(pn, &outer_rim_polygon) <= 0.18 {
+                            break;
+                        }
+                        i += 1;
+                    }
+                    let j1 = i;
+                    if j1 > j0 {
+                        let mut ribbon: Vec<P2> = Vec::with_capacity((j1 - j0 + 1) * 2);
+                        for k in j0..=j1 {
+                            ribbon.push([fl.inner_edge_3d[k][0], fl.inner_edge_3d[k][2]]);
+                        }
+                        for k in (j0..=j1).rev() {
+                            let pk = [fl.inner_edge_3d[k][0], fl.inner_edge_3d[k][2]];
+                            let t_u = dot(sub(pk, p_start), axis_u);
+                            ribbon.push(add(p_start, scale(axis_u, t_u)));
+                        }
+                        let mut r_clean = clean_ring(&ribbon, 1e-3);
+                        ensure_positive_winding(&mut r_clean);
+                        if r_clean.len() >= 3 && polygon_area(&r_clean) > 0.25 {
+                            ext_polys.push(r_clean);
+                        }
+                    }
+                    i += 1;
+                }
+            }
+            if ext_polys.len() > 1 {
+                if let Some(merged) = poly_union(&ext_polys)
+                    .into_iter()
+                    .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+                    .map(|s| s.outer)
+                {
+                    let mut dom_clips = env_clips.clone();
+                    for fl in &flanks {
+                        if fl.polygon.len() >= 3 {
+                            dom_clips.push(fl.polygon.clone());
+                        }
+                    }
+                    if let Some(clipped) = poly_difference(&merged, &dom_clips)
+                        .into_iter()
+                        .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+                        .map(|s| s.outer)
+                    {
+                        if clipped.len() >= 3 && polygon_area(&clipped) >= polygon_area(&envelope_polygon) * 0.90 {
+                            terrace_domain = clipped;
+                        }
+                    }
+                }
+            }
+        }
+        let envelope_polygon = terrace_domain;
+
+        let closest_flank_inner_y = |p: P2| -> Option<f64> {
+            let mut best: Option<(f64, f64)> = None;
+            for fl in &flanks {
+                for seg in fl.inner_edge_3d.windows(2) {
+                    let a2 = [seg[0][0], seg[0][2]];
+                    let b2 = [seg[1][0], seg[1][2]];
+                    let (_, t, d) = project_point_to_segment(p, a2, b2);
+                    if d <= 0.18 && best.is_none_or(|cur| d < cur.0) {
+                        let y = seg[0][1] + (seg[1][1] - seg[0][1]) * t;
+                        best = Some((d, y));
+                    }
+                }
+            }
+            best.map(|(_, y)| y)
+        };
+
         // Extract watertight enclosed teardrop planter terraces:
-        // `envelope \ (outer_rim ∪ other_roads ∪ buildings)`.
+        // `envelope \ (outer_rim ∪ other_roads ∪ buildings ∪ flank_stairways)`.
         let mut terrace_clips = vec![outer_rim_polygon.clone()];
         terrace_clips.extend(env_clips.iter().cloned());
+        for fl in &flanks {
+            if fl.polygon.len() >= 3 {
+                terrace_clips.push(fl.polygon.clone());
+            }
+        }
         let raw_terraces = poly_difference(&envelope_polygon, &terrace_clips);
 
         let mut terraces: Vec<SwitchbackTerrace> = Vec::new();
@@ -1568,6 +1752,11 @@ pub fn build_switchback_layout(
                         lower_edge.push([p[0], y_s, p[1]]);
                         y_s
                     }
+                } else if let Some(y_flank) = closest_flank_inner_y(p) {
+                    // Terrace meeting the stairway inner concrete cheek-wall: seat garden soil
+                    // cleanly against the cheek-wall below its coping (zero floating edge!).
+                    on_rim[i] = true;
+                    (y_flank - 0.04).max(g_p + 0.06)
                 } else {
                     // Non-rim outer hillside boundary: pin flush to bare terrain (`g_p + 0.025`)
                     // matching `convert_streetscape_tile_mesh` so zero vertical step appears!
@@ -1747,20 +1936,6 @@ pub fn build_switchback_layout(
             wall_idx += 1;
         }
 
-        // Export left & right outer flank corridors for Step 2 (stepped outer stairs + handrails)!
-        let flanks = build_outer_flank_corridors(
-            c.id,
-            ci,
-            &envelope_polygon,
-            &env_clips,
-            p_start,
-            axis_u,
-            axis_v,
-            cfg.flank_width_m,
-            terrain,
-            heights.road_lift_m,
-        );
-
         corridors_out.push(SwitchbackCorridor {
             id: stable_id("switchback", &c.id.to_string()),
             corridor_idx: ci,
@@ -1784,114 +1959,447 @@ pub fn build_switchback_layout(
         });
     }
 
-    Ok(SwitchbackLayout { corridors: corridors_out })
+    Ok(SwitchbackLayout {
+        corridors: corridors_out,
+        stairways: Vec::new(),
+    })
+}
+
+/// Scan the maximum/minimum lateral coordinate `d = side * dot(p - p_start, axis_v)` of a
+/// closed polygon ring intersecting the longitudinal strip `t in [t_val - half_win, t_val + half_win]`.
+fn ring_lateral_extents_at_t(
+    ring: &[P2],
+    p_start: P2,
+    axis_u: P2,
+    axis_v: P2,
+    side_sign: f64,
+    t_val: f64,
+    half_win: f64,
+    min_d_filter: f64,
+) -> Option<(f64, f64)> {
+    let n = ring.len();
+    if n < 3 {
+        return None;
+    }
+    let t_lo = t_val - half_win;
+    let t_hi = t_val + half_win;
+    let mut d_min = f64::INFINITY;
+    let mut d_max = f64::NEG_INFINITY;
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        let da = sub(a, p_start);
+        let db = sub(b, p_start);
+        let ta = dot(da, axis_u);
+        let tb = dot(db, axis_u);
+        let va = dot(da, axis_v) * side_sign;
+        let vb = dot(db, axis_v) * side_sign;
+        if ta.max(tb) < t_lo || ta.min(tb) > t_hi {
+            continue;
+        }
+        // Check endpoints inside strip and exact intersections at `t_lo`, `t_val`, `t_hi`.
+        for &(ts, vs) in &[(ta, va), (tb, vb)] {
+            if ts >= t_lo && ts <= t_hi && vs >= min_d_filter {
+                d_min = d_min.min(vs);
+                d_max = d_max.max(vs);
+            }
+        }
+        let dt = tb - ta;
+        if dt.abs() > 1e-6 {
+            for t_probe in [t_lo, t_val, t_hi] {
+                let u = (t_probe - ta) / dt;
+                if (0.0..=1.0).contains(&u) {
+                    let vp = va + (vb - va) * u;
+                    if vp >= min_d_filter {
+                        d_min = d_min.min(vp);
+                        d_max = d_max.max(vp);
+                    }
+                }
+            }
+        }
+    }
+    (d_min <= d_max).then_some((d_min, d_max))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn build_outer_flank_corridors(
     corridor_id: u64,
     corridor_idx: usize,
-    envelope_polygon: &[P2],
-    obstacles: &[Vec<P2>],
+    outer_rim_polygon: &[P2],
+    other_roads: &[Vec<P2>],
+    buildings: &[Vec<P2>],
     p_start: P2,
     axis_u: P2,
     axis_v: P2,
     flank_width_m: f64,
+    min_clear_w: f64,
+    cheek_w: f64,
     terrain: &dyn ElevationSampler,
-    road_lift_m: f64,
+    heights: &HeightSolution,
 ) -> Vec<SwitchbackFlankCorridor> {
-    if envelope_polygon.len() < 3 || flank_width_m <= 0.1 {
+    if outer_rim_polygon.len() < 3 || flank_width_m <= 0.1 {
         return Vec::new();
     }
-    let expanded = poly_offset_round(envelope_polygon, flank_width_m, 0.22);
-    let Some(exp_outer) = expanded
-        .into_iter()
-        .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
-        .map(|s| s.outer)
-    else {
-        return Vec::new();
-    };
-    let mut clips = vec![envelope_polygon.to_vec()];
-    clips.extend(obstacles.iter().cloned());
-    let ring_pieces = poly_difference(&exp_outer, &clips);
 
-    // Build half-plane clip polygons for left (`side = -1`, v <= 0) and right (`side = +1`, v >= 0)
-    // along the switchback chord so left and right staircases are cleanly separated for Step 2!
-    let mut t_min = f64::INFINITY;
-    let mut t_max = f64::NEG_INFINITY;
-    let mut v_abs_max = 10.0f64;
-    for &p in &exp_outer {
-        let d = sub(p, p_start);
-        t_min = t_min.min(dot(d, axis_u));
-        t_max = t_max.max(dot(d, axis_u));
-        v_abs_max = v_abs_max.max(dot(d, axis_v).abs());
+    let mut t_rim_lo = f64::INFINITY;
+    let mut t_rim_hi = f64::NEG_INFINITY;
+    for &p in outer_rim_polygon {
+        let t = dot(sub(p, p_start), axis_u);
+        t_rim_lo = t_rim_lo.min(t);
+        t_rim_hi = t_rim_hi.max(t);
     }
-    let pad_t = 2.0;
-    let pad_v = v_abs_max + 5.0;
+    let chord_span = t_rim_hi - t_rim_lo;
+    if chord_span < 6.0 {
+        return Vec::new();
+    }
 
-    let mut out = Vec::new();
-    for side in [-1i8, 1i8] {
-        let v0 = if side < 0 { -pad_v } else { 0.0 };
-        let v1 = if side < 0 { 0.0 } else { pad_v };
-        let mut half_box = vec![
-            add(add(p_start, scale(axis_u, t_min - pad_t)), scale(axis_v, v0)),
-            add(add(p_start, scale(axis_u, t_max + pad_t)), scale(axis_v, v0)),
-            add(add(p_start, scale(axis_u, t_max + pad_t)), scale(axis_v, v1)),
-            add(add(p_start, scale(axis_u, t_min - pad_t)), scale(axis_v, v1)),
-        ];
-        ensure_positive_winding(&mut half_box);
+    let nom_total_w = flank_width_m + 2.0 * cheek_w;
+    let min_total_w = (min_clear_w * 0.78).max(0.95) + 2.0 * cheek_w;
+    let cross_walk_clear = flank_width_m.clamp(1.20, 2.05);
+    let walk_slope_cap_m = heights.curb_height_m * 10.0;
 
-        let mut side_polys: Vec<Vec<P2>> = Vec::new();
-        for piece in &ring_pieces {
-            for inter in crate::geom2d::poly_intersection(&piece.outer, &half_box) {
-                if inter.outer.len() >= 3 && polygon_area(&inter.outer) >= 2.0 {
-                    side_polys.push(inter.outer);
+    // Expand cross-street carriageways by `cross_walk_clear` so `flank_clip_polygon` never
+    // removes cross-street sidewalks at Hyde/Leavenworth/Montclair or any side street worldwide.
+    let mut other_road_walk_zones: Vec<Vec<P2>> = Vec::with_capacity(other_roads.len());
+    for rp in other_roads {
+        if rp.len() < 3 {
+            continue;
+        }
+        let off = poly_offset_round(rp, cross_walk_clear + 0.15, 0.25);
+        if off.is_empty() {
+            other_road_walk_zones.push(rp.clone());
+        } else {
+            for sh in off {
+                if sh.outer.len() >= 3 {
+                    other_road_walk_zones.push(sh.outer);
                 }
             }
         }
-        let Some(best_poly) = side_polys
-            .into_iter()
-            .max_by(|a, b| polygon_area(a).total_cmp(&polygon_area(b)))
-        else {
-            continue;
-        };
+    }
 
-        // Extract ordered longitudinal inner edge (touching envelope), outer edge, and centerline.
-        let mut inner_2d: Vec<(f64, P2)> = Vec::new();
-        let mut outer_2d: Vec<(f64, P2)> = Vec::new();
-        for &p in &best_poly {
-            let t = dot(sub(p, p_start), axis_u);
-            if distance_to_ring_boundary(p, envelope_polygon) <= 0.15 {
-                inner_2d.push((t, p));
-            } else {
-                outer_2d.push((t, p));
+    let ext_t = 10.0;
+    let t_scan_lo = t_rim_lo - ext_t;
+    let t_scan_hi = t_rim_hi + ext_t;
+    let dt = 0.5;
+    let n_st = (((t_scan_hi - t_scan_lo) / dt).ceil() as usize).max(2) + 1;
+    let ts: Vec<f64> = (0..n_st)
+        .map(|k| t_scan_lo + (t_scan_hi - t_scan_lo) * (k as f64 / (n_st - 1) as f64))
+        .collect();
+
+    let pt_hits_roads = |p: P2, pad: f64| -> bool {
+        other_roads.iter().any(|rp| {
+            rp.len() >= 3
+                && (point_in_polygon(p, rp)
+                    || (pad > 0.0 && distance_to_ring_boundary(p, rp) <= pad))
+        })
+    };
+
+    let mut out = Vec::new();
+    for side in [-1i8, 1i8] {
+        let s_sign = side as f64;
+
+        // 1. Scan exact outer-rim lateral reach `d_rim[k]` and nearest building `d_bldg[k]`.
+        let mut d_rim = vec![0.0f64; n_st];
+        let mut rim_valid = vec![false; n_st];
+        let mut d_bldg = vec![f64::INFINITY; n_st];
+
+        for (k, &t_k) in ts.iter().enumerate() {
+            if let Some((_, dmax)) =
+                ring_lateral_extents_at_t(outer_rim_polygon, p_start, axis_u, axis_v, s_sign, t_k, 0.45, 0.0)
+            {
+                d_rim[k] = dmax;
+                rim_valid[k] = true;
             }
         }
-        inner_2d.sort_by(|a, b| a.0.total_cmp(&b.0));
-        outer_2d.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let lift_3d = |p: P2| -> [f64; 3] {
-            [p[0], terrain.sample_ground(p[0], p[1]) + road_lift_m, p[1]]
-        };
-        let inner_edge_3d: Vec<[f64; 3]> = inner_2d.iter().map(|&(_, p)| lift_3d(p)).collect();
-        let outer_edge_3d: Vec<[f64; 3]> = outer_2d.iter().map(|&(_, p)| lift_3d(p)).collect();
-        let centerline_3d: Vec<[f64; 3]> = inner_2d
-            .iter()
-            .map(|&(_, p)| {
-                let c2 = add(p, scale(axis_v, (side as f64) * 0.5 * flank_width_m));
-                lift_3d(c2)
-            })
-            .collect();
+        // Fill end extensions (outside `[t_rim_lo, t_rim_hi]`) with nearest interior rim value.
+        let first_rv = rim_valid.iter().position(|&v| v);
+        let last_rv = rim_valid.iter().rposition(|&v| v);
+        let (Some(fv), Some(lv)) = (first_rv, last_rv) else { continue };
+        for k in 0..fv {
+            d_rim[k] = d_rim[fv];
+        }
+        for k in (lv + 1)..n_st {
+            d_rim[k] = d_rim[lv];
+        }
+        for k in fv..=lv {
+            if !rim_valid[k] {
+                d_rim[k] = d_rim[k.saturating_sub(1)];
+            }
+        }
 
-        out.push(SwitchbackFlankCorridor {
-            id: stable_id("sb-flank", &format!("{corridor_id}:{side}")),
-            corridor_idx,
-            side,
-            inner_edge_3d,
-            outer_edge_3d,
-            centerline_3d,
-            width_m: flank_width_m,
-            polygon: best_poly,
-        });
+        // Building lateral clearance scan (`±1.0 m` longitudinal window prevents corner graze).
+        let mut built_interior = 0usize;
+        let mut total_interior = 0usize;
+        for (k, &t_k) in ts.iter().enumerate() {
+            let min_filter = (d_rim[k] - 0.8).max(0.5);
+            let mut nearest = f64::INFINITY;
+            for b in buildings {
+                if let Some((bmin, _)) =
+                    ring_lateral_extents_at_t(b, p_start, axis_u, axis_v, s_sign, t_k, 1.0, min_filter)
+                {
+                    nearest = nearest.min(bmin);
+                }
+            }
+            d_bldg[k] = nearest;
+            if t_k >= t_rim_lo && t_k <= t_rim_hi {
+                total_interior += 1;
+                if nearest <= d_rim[k] + 20.0 {
+                    built_interior += 1;
+                }
+            }
+        }
+
+        // Universal urban context filter: when building footprints exist in the scene, require
+        // actual urban frontage along this flank side so bare park cliffs (e.g. McKinley Square
+        // west of Vermont St) stay open green hillside instead of generating stairs into empty cliffs.
+        if !buildings.is_empty()
+            && (built_interior < 3
+                || (built_interior as f64) / (total_interior.max(1) as f64) < 0.15)
+        {
+            continue;
+        }
+
+        // 2. Smooth straight/gently-curved outer hull hugging the hairpin envelope without
+        //    zigzagging into pockets, strictly clamped clear of BOTH `outer_rim` and `buildings`.
+        let half_win_k = (22.0 / dt).round() as usize;
+        let mut d_hull = vec![0.0f64; n_st];
+        for k in 0..n_st {
+            let lo = k.saturating_sub(half_win_k).max(fv);
+            let hi = (k + half_win_k).min(lv);
+            let mut m_val = d_rim[k];
+            for j in lo..=hi {
+                m_val = m_val.max(d_rim[j]);
+            }
+            d_hull[k] = m_val;
+        }
+        for _ in 0..10 {
+            let prev = d_hull.clone();
+            for k in 1..n_st - 1 {
+                d_hull[k] = (0.5 * prev[k] + 0.25 * (prev[k - 1] + prev[k + 1])).max(d_rim[k] + 0.03);
+            }
+        }
+
+        let mut d_in = vec![0.0f64; n_st];
+        let mut d_out = vec![0.0f64; n_st];
+        let mut width_ok = vec![true; n_st];
+        for k in 0..n_st {
+            let rim_floor = d_rim[k] + 0.03;
+            let ideal_in = (d_hull[k] + 0.04).max(rim_floor);
+            let ideal_out = ideal_in + nom_total_w;
+            let bldg_cap = d_bldg[k] - 0.12;
+            if ideal_out <= bldg_cap {
+                d_in[k] = ideal_in;
+                d_out[k] = ideal_out;
+            } else {
+                let out_c = bldg_cap;
+                let in_nom = (out_c - nom_total_w).max(d_rim[k] + 0.04);
+                let w_avail = out_c - in_nom;
+                if w_avail >= min_total_w {
+                    d_in[k] = in_nom;
+                    d_out[k] = out_c;
+                } else {
+                    let in_tight = (out_c - min_total_w).max(d_rim[k] + 0.02);
+                    let w_tight = out_c - in_tight;
+                    if w_tight >= 0.85 {
+                        d_in[k] = in_tight;
+                        d_out[k] = out_c;
+                    } else {
+                        d_in[k] = d_rim[k] + 0.02;
+                        d_out[k] = d_in[k] + min_total_w;
+                        width_ok[k] = false;
+                    }
+                }
+            }
+        }
+        // Smooth lateral alignment (6 passes) while strictly respecting rim & building bounds.
+        for _ in 0..6 {
+            let prev_in = d_in.clone();
+            let prev_out = d_out.clone();
+            for k in 1..n_st - 1 {
+                if !width_ok[k] {
+                    continue;
+                }
+                let mut ni = 0.5 * prev_in[k] + 0.25 * (prev_in[k - 1] + prev_in[k + 1]);
+                let mut no = 0.5 * prev_out[k] + 0.25 * (prev_out[k - 1] + prev_out[k + 1]);
+                let rim_fl = d_rim[k] + 0.04;
+                let bldg_c = d_bldg[k] - 0.10;
+                if ni < rim_fl {
+                    let shift = rim_fl - ni;
+                    ni = rim_fl;
+                    no = (no + shift).min(bldg_c);
+                }
+                if no > bldg_c {
+                    let shift = no - bldg_c;
+                    no = bldg_c;
+                    ni = (ni - shift).max(rim_fl);
+                }
+                if no - ni >= 0.85 {
+                    d_in[k] = ni;
+                    d_out[k] = no;
+                }
+            }
+        }
+
+        // 3. Find exact cross-street kerb boundaries at both ends of the switchback so the flank
+        //    reaches right to the cross-street sidewalks without ever crossing into cross-streets.
+        let station_hits_road = |k: usize, pad: f64| -> bool {
+            let t_k = ts[k];
+            let p_in = add(add(p_start, scale(axis_u, t_k)), scale(axis_v, s_sign * d_in[k]));
+            let p_out = add(add(p_start, scale(axis_u, t_k)), scale(axis_v, s_sign * d_out[k]));
+            let p_mid = [0.5 * (p_in[0] + p_out[0]), 0.5 * (p_in[1] + p_out[1])];
+            pt_hits_roads(p_in, pad) || pt_hits_roads(p_mid, pad) || pt_hits_roads(p_out, pad)
+        };
+
+        let k_mid = n_st / 2;
+        let k_probe_lo = ts
+            .partition_point(|&v| v < t_rim_lo + 4.0)
+            .min(k_mid);
+        let mut t_lo_bound = t_rim_lo;
+        let mut found_lo_cross = false;
+        for k in (0..=k_probe_lo).rev() {
+            if station_hits_road(k, 0.15) {
+                t_lo_bound = ts[k] + cross_walk_clear;
+                found_lo_cross = true;
+                break;
+            }
+        }
+        if !found_lo_cross {
+            t_lo_bound = t_rim_lo;
+        }
+
+        let k_probe_hi = ts
+            .partition_point(|&v| v < t_rim_hi - 4.0)
+            .max(k_mid)
+            .min(n_st - 1);
+        let mut t_hi_bound = t_rim_hi;
+        let mut found_hi_cross = false;
+        for k in k_probe_hi..n_st {
+            if station_hits_road(k, 0.15) {
+                t_hi_bound = ts[k] - cross_walk_clear;
+                found_hi_cross = true;
+                break;
+            }
+        }
+        if !found_hi_cross {
+            t_hi_bound = t_rim_hi;
+        }
+        if t_hi_bound - t_lo_bound < 4.0 {
+            continue;
+        }
+
+        // 4. Extract ALL contiguous road-free spans `>= 4.0 m` inside `[t_lo_bound, t_hi_bound]`
+        //    (preserving BOTH upper & lower spans when an intersecting side street like Montclair
+        //    Terrace splits one flank!).
+        let mut valid_st = vec![false; n_st];
+        for k in 0..n_st {
+            if ts[k] < t_lo_bound - 1e-4 || ts[k] > t_hi_bound + 1e-4 {
+                continue;
+            }
+            if !width_ok[k] || station_hits_road(k, 0.45) {
+                continue;
+            }
+            valid_st[k] = true;
+        }
+
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let mut k = 0usize;
+        while k < n_st {
+            if !valid_st[k] {
+                k += 1;
+                continue;
+            }
+            let start_k = k;
+            while k + 1 < n_st && valid_st[k + 1] {
+                k += 1;
+            }
+            let end_k = k;
+            if ts[end_k] - ts[start_k] >= 4.0 {
+                spans.push((start_k, end_k));
+            }
+            k += 1;
+        }
+
+        let lift_walk = |p: P2| -> [f64; 3] {
+            let y = heights.sidewalk_y(
+                terrain.sample_ground(p[0], p[1]) + heights.road_lift_m,
+                walk_slope_cap_m,
+            );
+            [p[0], y, p[1]]
+        };
+
+        for (span_index, (k0, k1)) in spans.into_iter().enumerate() {
+            let count = k1 - k0 + 1;
+            let mut inner_edge_3d = Vec::with_capacity(count);
+            let mut outer_edge_3d = Vec::with_capacity(count);
+            let mut centerline_3d = Vec::with_capacity(count);
+            let mut widths_m = Vec::with_capacity(count);
+            let mut inner_2d = Vec::with_capacity(count);
+            let mut outer_2d = Vec::with_capacity(count);
+            let mut clip_in_2d = Vec::with_capacity(count);
+            let mut clip_out_2d = Vec::with_capacity(count);
+
+            for idx in k0..=k1 {
+                let t_k = ts[idx];
+                let p_in = add(add(p_start, scale(axis_u, t_k)), scale(axis_v, s_sign * d_in[idx]));
+                let p_out = add(add(p_start, scale(axis_u, t_k)), scale(axis_v, s_sign * d_out[idx]));
+                let p_cen = [0.5 * (p_in[0] + p_out[0]), 0.5 * (p_in[1] + p_out[1])];
+                inner_2d.push(p_in);
+                outer_2d.push(p_out);
+                inner_edge_3d.push(lift_walk(p_in));
+                outer_edge_3d.push(lift_walk(p_out));
+                centerline_3d.push(lift_walk(p_cen));
+                widths_m.push((d_out[idx] - d_in[idx]).max(0.85));
+
+                // Steep hillside flank-clip strip extending from the inner edge across the stairway
+                // out to the building frontage (capped at +7.5 m behind the outer cheek-wall).
+                let d_clip_in = (d_in[idx] - 0.15).max(d_rim[idx]);
+                let d_clip_out = if d_bldg[idx].is_finite() {
+                    (d_bldg[idx] + 0.40).min(d_out[idx] + 7.5).max(d_out[idx] + 0.35)
+                } else {
+                    d_out[idx] + 7.5
+                };
+                clip_in_2d.push(add(add(p_start, scale(axis_u, t_k)), scale(axis_v, s_sign * d_clip_in)));
+                clip_out_2d.push(add(add(p_start, scale(axis_u, t_k)), scale(axis_v, s_sign * d_clip_out)));
+            }
+
+            let mut poly = inner_2d;
+            poly.extend(outer_2d.into_iter().rev());
+            poly = clean_ring(&poly, 1e-3);
+            ensure_positive_winding(&mut poly);
+            if poly.len() < 3 || polygon_area(&poly) < 2.0 {
+                continue;
+            }
+
+            // Build `flank_clip_polygon` trimmed strictly clear of all cross-street sidewalk zones!
+            let mut raw_clip = clip_in_2d;
+            raw_clip.extend(clip_out_2d.into_iter().rev());
+            raw_clip = clean_ring(&raw_clip, 1e-3);
+            ensure_positive_winding(&mut raw_clip);
+            let flank_clip_polygon = if raw_clip.len() >= 3 && !other_road_walk_zones.is_empty() {
+                poly_difference(&raw_clip, &other_road_walk_zones)
+                    .into_iter()
+                    .max_by(|a, b| polygon_area(&a.outer).total_cmp(&polygon_area(&b.outer)))
+                    .map(|s| s.outer)
+                    .unwrap_or_default()
+            } else {
+                raw_clip
+            };
+
+            let avg_w = widths_m.iter().sum::<f64>() / widths_m.len().max(1) as f64;
+            out.push(SwitchbackFlankCorridor {
+                id: stable_id("sb-flank", &format!("{corridor_id}:{side}:{span_index}")),
+                corridor_idx,
+                side,
+                span_index,
+                inner_edge_3d,
+                outer_edge_3d,
+                centerline_3d,
+                width_m: avg_w,
+                widths_m,
+                polygon: poly,
+                flank_clip_polygon,
+            });
+        }
     }
     out
 }

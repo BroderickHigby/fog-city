@@ -2422,6 +2422,7 @@ const SSL_KIND_RETAINING_WALL: u32 = 12u;
 const SSL_KIND_PLAZA: u32 = 13u;
 const SSL_KIND_BIKE_LANE: u32 = 14u;
 const SSL_KIND_MEDIAN: u32 = 15u;
+const SSL_KIND_HANDRAIL: u32 = 16u;
 
 const SSL_FLAG_RED_CURB: u32 = 1u;
 const SSL_FLAG_CROSSWALK: u32 = 2u;
@@ -3051,13 +3052,20 @@ fn ssl_retaining_wall(
         (*s).ao = (*s).ao * mix(1.0, mix(ao_a, ao_b, wm * 0.55), 0.72 * near_k);
         (*s).rough = clamp((*s).rough * mix(1.0, mix(rough_a, rough_b, wm * 0.55), 0.70 * near_k), 0.58, 0.96);
 
-        // Perturb shading normal along exact curved wall tangent + vertical up axis.
-        let horiz_n = vec3<f32>(n_geom.x, 0.0, n_geom.z);
-        let hn_len = length(horiz_n);
-        let wn = select(vec3<f32>(1.0, 0.0, 0.0), horiz_n / hn_len, hn_len > 1e-4);
-        let wt = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), wn));
+        // Perturb shading normal along exact curved wall tangent + vertical up axis (or horizontal
+        // coping tangent frame when `abs(n_geom.y) > 0.5` on stair cheek-wall top caps).
         let tn = mix(ta.n, tb.n, wm * 0.55) * (0.45 * near_k);
-        (*s).n = normalize((*s).n + wt * tn.x + vec3<f32>(0.0, 1.0, 0.0) * tn.y);
+        if (abs(n_geom.y) > 0.5) {
+            let wt = normalize(vec3<f32>(1.0, 0.0, 0.0) - n_geom * n_geom.x);
+            let wb = normalize(cross(n_geom, wt));
+            (*s).n = normalize((*s).n + wt * tn.x + wb * tn.y);
+        } else {
+            let horiz_n = vec3<f32>(n_geom.x, 0.0, n_geom.z);
+            let hn_len = length(horiz_n);
+            let wn = select(vec3<f32>(1.0, 0.0, 0.0), horiz_n / hn_len, hn_len > 1e-4);
+            let wt = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), wn));
+            (*s).n = normalize((*s).n + wt * tn.x + vec3<f32>(0.0, 1.0, 0.0) * tn.y);
+        }
     }
 
     // Subtle 3.0 m vertical expansion joints, bay-to-bay pour tone variation,
@@ -3067,14 +3075,36 @@ fn ssl_retaining_wall(
     let bay_tone = mix(0.94, 1.05, bay_h);
     let jx = abs(wall_uv.x - round(wall_uv.x / 3.0) * 3.0);
     let v_joint = wx_band(jx, 0.012, fw) * wx_keep(0.03, fw);
+    let is_top_cap = abs(n_geom.y) > 0.5;
     let jy = abs(wall_uv.y - round(wall_uv.y / 0.60) * 0.60);
-    let h_seam = wx_band(jy, 0.008, fw) * wx_keep(0.04, fw) * 0.45;
-    let coping_lip = (1.0 - smoothstep(0.0, 0.09, max(depth_below_coping, 0.0))) * 0.16;
-    let weather_streak = (st_noise(vec2<f32>(wall_uv.x / 0.45, wall_uv.y / 2.2 + vseed * 5.0)) - 0.5) * 0.12;
+    let h_seam = select(wx_band(jy, 0.008, fw) * wx_keep(0.04, fw) * 0.45, 0.0, is_top_cap);
+    let coping_lip = select((1.0 - smoothstep(0.0, 0.09, max(depth_below_coping, 0.0))) * 0.16, 0.0, is_top_cap);
+    let weather_streak = (st_noise(vec2<f32>(wall_uv.x / 0.45, wall_uv.y / 2.2 + vseed * 5.0)) - 0.5) * select(0.12, 0.06, is_top_cap);
     let darken = (1.0 - 0.28 * v_joint) * (1.0 - 0.16 * h_seam) * (1.0 - coping_lip) * (1.0 + weather_streak);
     (*s).albedo = (*s).albedo * bay_tone * darken;
     (*s).ao = (*s).ao * (1.0 - 0.35 * v_joint) * (1.0 - 0.22 * coping_lip);
     (*s).rough = clamp((*s).rough + 0.08 * v_joint, 0.58, 0.98);
+}
+
+// Dark-painted satin tubular steel stair handrails & vertical stanchions (`SurfaceKind::Handrail = 16`):
+// batched directly inside the tile street mesh (0 extra draw calls) with realistic dark charcoal/black
+// powder-coated steel albedo, subtle metallic sheen, and smooth cylindrical shading normal.
+fn ssl_handrail(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n_geom: vec3<f32>,
+    uv_wp: vec4<f32>,
+    vseed: f32,
+) {
+    let wet = ssl_wet_factor();
+    let patina = (st_noise(vec2<f32>(uv_wp.x * 1.4, world.y * 2.2) + vseed * 7.0) - 0.5) * 0.16;
+    let base_steel = vec3<f32>(0.022, 0.025, 0.029) * (1.0 + patina);
+    (*s).albedo = base_steel;
+    (*s).rough = clamp(0.34 - 0.14 * wet + 0.04 * patina, 0.16, 0.52);
+    (*s).metal = 0.85;
+    (*s).ao = 1.0;
+    (*s).n = n_geom;
+    (*s).env = ENV_PAINTED_METAL;
 }
 
 // Block-perimeter aligned concrete sidewalk slabs, varied pour tones, and curb-ramp tactile domes.
@@ -3312,15 +3342,25 @@ fn ssl_street(
     let is_kerb = (has_sem && (sk == SSL_KIND_KERB_FACE || sk == SSL_KIND_KERB_TOP))
         || (!has_sem && (cls == SC_KERB_FACE || cls == SC_KERB_TOP));
     let is_retaining = has_sem && sk == SSL_KIND_RETAINING_WALL;
+    let is_handrail = has_sem && sk == SSL_KIND_HANDRAIL;
     let is_walk = (has_sem && (sk == SSL_KIND_SIDEWALK || sk == SSL_KIND_CURB_RAMP || sk == SSL_KIND_MEDIAN || sk == SSL_KIND_DRIVEWAY || (SF_REAL_PAVING && sk == SSL_KIND_PLAZA)))
         || (!has_sem && (cls == SC_FOOTWAY || cls == SC_RAMP));
 
-    // Compute curved retaining-wall UV derivatives in uniform control flow (WGSL uniformity).
-    let wall_uv = vec2<f32>(uv_wp.x, in.world.y);
-    let wall_gx = dpdx(wall_uv);
-    let wall_gy = dpdy(wall_uv);
+    // Compute curved retaining-wall & cheek-wall coping UV derivatives in uniform control flow (WGSL uniformity).
+    let wall_uv_v = vec2<f32>(uv_wp.x, in.world.y);
+    let wall_gx_v = dpdx(wall_uv_v);
+    let wall_gy_v = dpdy(wall_uv_v);
+    let wall_uv_h = uv_wp.xy;
+    let wall_gx_h = dpdx(wall_uv_h);
+    let wall_gy_h = dpdy(wall_uv_h);
+    let wall_top = abs(n_geom.y) > 0.5;
+    let wall_uv = select(wall_uv_v, wall_uv_h, wall_top);
+    let wall_gx = select(wall_gx_v, wall_gx_h, wall_top);
+    let wall_gy = select(wall_gy_v, wall_gy_h, wall_top);
 
-    if (is_road) {
+    if (is_handrail) {
+        ssl_handrail(s, in.world, n_geom, uv_wp, vseed);
+    } else if (is_road) {
         let is_junc = (has_sem && (sk == SSL_KIND_JUNCTION || (flags & SSL_FLAG_JUNCTION) != 0u)) || (!has_sem && cls == SC_PAD);
         let is_bike = has_sem && sk == SSL_KIND_BIKE_LANE;
         let is_non_asphalt_road = SF_REAL_PAVING && rp_packed && !is_bike

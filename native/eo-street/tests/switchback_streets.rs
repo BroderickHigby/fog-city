@@ -224,6 +224,176 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
         assert_eq!(sidewalk_in_env, 0, "Lombard tile {key:?} must have 0 flanking Sidewalk triangles inside switchback envelope");
         assert_eq!(ct_overlaps, 0, "Lombard tile {key:?} must have 0 coplanar overlapping CurbTop triangles inside switchback envelope");
         assert_eq!(red_curbs_in_env, 0, "Lombard tile {key:?} switchback curbs must have 0 RED_CURB/NO_PARK_ZONE paint flags");
+
+        // Step 2: Verify universal stepped outer pedestrian stairways, landings, cheek-walls,
+        // continuous steel handrails, strict boolean clipping, and smooth walkable collision!
+        let north_runs: Vec<_> = sw
+            .switchbacks
+            .stairways
+            .iter()
+            .filter(|s| s.flank_side == -1)
+            .collect();
+        let south_runs: Vec<_> = sw
+            .switchbacks
+            .stairways
+            .iter()
+            .filter(|s| s.flank_side == 1)
+            .collect();
+        let total_steps: usize = sw.switchbacks.stairways.iter().map(|s| s.step_count).sum();
+        println!(
+            "Lombard tile {:?} stairways: total={} (north={}, south={}), total_steps={}",
+            key,
+            sw.switchbacks.stairways.len(),
+            north_runs.len(),
+            south_runs.len(),
+            total_steps
+        );
+        for s in &sw.switchbacks.stairways {
+            println!(
+                "  Lombard stair side={}: len={:.1}m rise={:.1}m flights={} steps={} handrails={} posts={}",
+                s.flank_side,
+                s.total_length_m,
+                s.total_rise_m,
+                s.flights.len(),
+                s.step_count,
+                s.handrails.len(),
+                s.handrails.iter().map(|h| h.posts.len()).sum::<usize>(),
+            );
+        }
+        assert!(
+            !north_runs.is_empty() && !south_runs.is_empty(),
+            "Lombard tile {key:?} must emit stepped stairways on BOTH north and south flanks (north={}, south={})",
+            north_runs.len(),
+            south_runs.len()
+        );
+        assert!(
+            total_steps > 100,
+            "Lombard tile {key:?} must emit > 100 stepped risers across the block, got {total_steps}"
+        );
+
+        let mut handrail_tris = 0usize;
+        let mut ramp_in_stair = 0usize;
+        let mut brick_stair_treads = 0usize;
+        for t in 0..drawn.triangles() {
+            let i0 = drawn.indices[3 * t] as usize;
+            let p0 = drawn.positions[i0];
+            let p1 = drawn.positions[drawn.indices[3 * t + 1] as usize];
+            let p2 = drawn.positions[drawn.indices[3 * t + 2] as usize];
+            let mid = [
+                (p0[0] + p1[0] + p2[0]) as f64 / 3.0,
+                (p0[2] + p1[2] + p2[2]) as f64 / 3.0,
+            ];
+            if i0 < drawn.semantics.len()
+                && drawn.semantics[i0].surface_kind == SurfaceKind::Handrail as u8
+            {
+                assert_eq!(
+                    drawn.layers[t],
+                    Layer::CurbFace,
+                    "Handrail triangle must map to non-walkable Layer::CurbFace"
+                );
+                handrail_tris += 1;
+            }
+            if drawn.layers[t] == Layer::Ramp
+                && sw.switchbacks.point_near_any_stairway(mid, 1.5)
+            {
+                ramp_in_stair += 1;
+            }
+            if i0 < drawn.semantics.len()
+                && drawn.semantics[i0].surface_kind == SurfaceKind::Sidewalk as u8
+                && sw.switchbacks.point_in_any_stairway(mid)
+            {
+                if let Some((
+                    PavingMaterial::BrickHerringbone | PavingMaterial::BrickRunningBond,
+                    _,
+                )) = unpack_material_id(drawn.semantics[i0].material_id)
+                {
+                    brick_stair_treads += 1;
+                }
+            }
+        }
+        assert!(
+            handrail_tris >= 200,
+            "Lombard tile {key:?} must emit continuous tubular steel handrails (>= 200 tris), got {handrail_tris}"
+        );
+        assert_eq!(
+            ramp_in_stair, 0,
+            "Lombard tile {key:?} must have 0 CurbRamps inside or bordering stairway footprints"
+        );
+        assert!(
+            brick_stair_treads >= 40,
+            "Lombard tile {key:?} stair treads must use Lombard brick paving, got {brick_stair_treads}"
+        );
+
+        // Verify zero floating handrail posts and smooth monotonic walkable collision profile!
+        for run in &sw.switchbacks.stairways {
+            assert_eq!(run.handrails.len(), 2);
+            for hr in &run.handrails {
+                assert!(hr.posts.len() >= 2);
+                for &(base, coping_y, top) in &hr.posts {
+                    assert!(
+                        base[1] <= coping_y - 0.02,
+                        "Lombard tile {key:?}: floating handrail post base {:.3} > coping {:.3}",
+                        base[1],
+                        coping_y
+                    );
+                    assert!(
+                        top[1] > coping_y + 0.50,
+                        "Lombard tile {key:?}: handrail post top {:.3} too low over coping {:.3}",
+                        top[1],
+                        coping_y
+                    );
+                }
+            }
+            let x0_t = key.0 as f64 * eo_street::STREET_TILE_M;
+            let x1_t = x0_t + eo_street::STREET_TILE_M;
+            let z0_t = key.1 as f64 * eo_street::STREET_TILE_M;
+            let z1_t = z0_t + eo_street::STREET_TILE_M;
+            let mut prev_y: Option<f64> = None;
+            let mut prev_s: Option<f64> = None;
+            let samples = (run.total_length_m / 0.20).ceil().max(4.0) as usize;
+            for k in 1..samples {
+                let s = run.total_length_m * (k as f64 / samples as f64);
+                let (c, _, _, _) = run.sample_frame(s);
+                if c[0] <= x0_t + 0.2 || c[0] >= x1_t - 0.2 || c[1] <= z0_t + 0.2 || c[1] >= z1_t - 0.2 {
+                    prev_y = None;
+                    prev_s = None;
+                    continue;
+                }
+                let expected_y = run.walk_y_at(s);
+                let paved = w_on
+                    .paved_at(c[0], c[1])
+                    .unwrap_or_else(|| panic!("Lombard tile {key:?}: walkable hole on stair centerline at {c:?} (s={s:.2})"));
+                assert!(paved.is_finite(), "Lombard stair paved_at NaN at {c:?}");
+                assert!(
+                    (paved - expected_y).abs() <= 0.12,
+                    "Lombard tile {key:?}: paved_at={paved:.3} diverges from tread y={expected_y:.3} at s={s:.2} (handrail/cheek-wall or overlapping sidewalk intrusion!)"
+                );
+                // Confirm no duplicate overlapping flat sidewalk slab exists inside the stairway clear zone!
+                let all_sw_ys: Vec<f64> = w_on
+                    .paved_layers(c[0], c[1])
+                    .into_iter()
+                    .filter(|&(_, l)| l == Layer::Sidewalk)
+                    .map(|(h, _)| h)
+                    .collect();
+                for h in all_sw_ys {
+                    assert!(
+                        (h - expected_y).abs() <= 0.20,
+                        "Lombard tile {key:?}: overlapping flat Sidewalk slab y={h:.3} vs stair tread {expected_y:.3} at {c:?}"
+                    );
+                }
+                if let (Some(py), Some(ps)) = (prev_y, prev_s) {
+                    if (s - ps) <= 0.35 {
+                        let dy = paved - py;
+                        assert!(
+                            dy >= -0.04 && dy <= 0.25,
+                            "Lombard tile {key:?}: cliff or dip dy={dy:.3}m along stair centerline s={ps:.2}->{s:.2}"
+                        );
+                    }
+                }
+                prev_y = Some(paved);
+                prev_s = Some(s);
+            }
+        }
     }
 
     // 2. Vermont St: tiles (10, 16) and (10, 17) straddling z = 2176.0!
@@ -328,6 +498,65 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
         assert_eq!(sidewalk_in_env, 0, "Vermont tile {key:?} must have 0 flanking Sidewalk triangles inside switchback envelope");
         assert_eq!(ct_overlaps, 0, "Vermont tile {key:?} must have 0 coplanar overlapping CurbTop triangles inside switchback envelope");
         assert_eq!(red_curbs_in_env, 0, "Vermont tile {key:?} switchback curbs must have 0 RED_CURB/NO_PARK_ZONE paint flags");
+
+        // Step 2: Vermont St East residential flank (`side = -1`) emits concrete stairs + handrails;
+        // West McKinley Square park cliff (`side = +1`) emits 0 stairs!
+        let v_east: Vec<_> = sw.switchbacks.stairways.iter().filter(|s| s.flank_side == -1).collect();
+        let v_west: Vec<_> = sw.switchbacks.stairways.iter().filter(|s| s.flank_side == 1).collect();
+        let v_steps: usize = v_east.iter().map(|s| s.step_count).sum();
+        println!(
+            "Vermont tile {:?} stairways: east={} (steps={}), west={}",
+            key,
+            v_east.len(),
+            v_steps,
+            v_west.len()
+        );
+        assert!(!v_east.is_empty(), "Vermont tile {key:?} east residential flank must emit concrete stairs");
+        assert!(v_west.is_empty(), "Vermont tile {key:?} west bare park cliff must NOT emit stairs into open hillside");
+        assert!(v_steps >= 50, "Vermont tile {key:?} east stairway must emit >= 50 steps, got {v_steps}");
+        let v_handrail_tris = (0..drawn.triangles())
+            .filter(|&t| {
+                let i0 = drawn.indices[3 * t] as usize;
+                i0 < drawn.semantics.len()
+                    && drawn.semantics[i0].surface_kind == SurfaceKind::Handrail as u8
+            })
+            .count();
+        assert!(
+            v_handrail_tris >= 100,
+            "Vermont tile {key:?} must emit tubular steel handrails (>= 100 tris), got {v_handrail_tris}"
+        );
+        for run in &v_east {
+            let x0_t = key.0 as f64 * eo_street::STREET_TILE_M;
+            let x1_t = x0_t + eo_street::STREET_TILE_M;
+            let z0_t = key.1 as f64 * eo_street::STREET_TILE_M;
+            let z1_t = z0_t + eo_street::STREET_TILE_M;
+            let mut prev_y: Option<f64> = None;
+            let samples = (run.total_length_m / 0.20).ceil().max(4.0) as usize;
+            for k in 1..samples {
+                let s = run.total_length_m * (k as f64 / samples as f64);
+                let (c, _, _, _) = run.sample_frame(s);
+                if c[0] <= x0_t + 0.2 || c[0] >= x1_t - 0.2 || c[1] <= z0_t + 0.2 || c[1] >= z1_t - 0.2 {
+                    prev_y = None;
+                    continue;
+                }
+                let expected_y = run.walk_y_at(s);
+                let paved = w_on
+                    .paved_at(c[0], c[1])
+                    .unwrap_or_else(|| panic!("Vermont tile {key:?}: walkable hole on stair centerline at {c:?}"));
+                assert!(
+                    (paved - expected_y).abs() <= 0.12,
+                    "Vermont tile {key:?}: paved_at={paved:.3} vs tread y={expected_y:.3} at s={s:.2}"
+                );
+                if let Some(py) = prev_y {
+                    let dy = paved - py;
+                    assert!(
+                        dy >= -0.04 && dy <= 0.25,
+                        "Vermont tile {key:?}: cliff/dip dy={dy:.3}m along stair centerline at s={s:.2}"
+                    );
+                }
+                prev_y = Some(paved);
+            }
+        }
     }
 
     // 3. Cross-tile seam weld on Lombard St across x = 0.0 (`(-1, -21)` vs `(0, -21)`):
@@ -363,9 +592,85 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
     }
     println!("Lombard x=0.0 cross-tile roadway max_seam_dy = {:.4} m ({} left / {} right seam verts)", max_seam_dy, lp.len(), rp.len());
     assert!(
-        max_seam_dy <= 0.015,
-        "Lombard St x=0.0 tile seam step {max_seam_dy:.4} m exceeds 1.5 cm"
+        max_seam_dy <= 0.005,
+        "Lombard St x=0.0 tile seam step {max_seam_dy:.4} m exceeds 5 mm"
     );
+
+    // Also verify cross-tile seam continuity < 5 mm on Lombard stair treads (`Sidewalk`) across x = 0.0!
+    let stair_seam_pts = |m: &eo_street::TileMesh| -> Vec<[f32; 3]> {
+        m.positions
+            .iter()
+            .enumerate()
+            .filter(|&(vi, p)| {
+                p[0].abs() < 0.02
+                    && p[2] > -2685.0
+                    && p[2] < -2635.0
+                    && vi < m.semantics.len()
+                    && m.semantics[vi].surface_kind == SurfaceKind::Sidewalk as u8
+            })
+            .map(|(_, &p)| p)
+            .collect()
+    };
+    let slp = stair_seam_pts(&lm);
+    let srp = stair_seam_pts(&rm);
+    assert!(!slp.is_empty() && !srp.is_empty(), "expected Lombard stair/sidewalk vertices on x=0 tile seam");
+    let mut max_stair_seam_dy = 0.0f32;
+    for a in &slp {
+        let best_dy = srp
+            .iter()
+            .filter(|b| (a[2] - b[2]).abs() < 0.08)
+            .map(|b| (a[1] - b[1]).abs())
+            .fold(f32::INFINITY, f32::min);
+        if best_dy.is_finite() {
+            max_stair_seam_dy = max_stair_seam_dy.max(best_dy);
+        }
+    }
+    println!(
+        "Lombard x=0.0 cross-tile stair/walk max_seam_dy = {:.4} m ({} left / {} right)",
+        max_stair_seam_dy,
+        slp.len(),
+        srp.len()
+    );
+    assert!(
+        max_stair_seam_dy <= 0.005,
+        "Lombard St x=0.0 stair/walk seam step {max_stair_seam_dy:.4} m exceeds 5 mm"
+    );
+
+    // And verify Vermont St z = 2176.0 cross-tile continuity < 5 mm!
+    let v_top = w_on.drawn_mesh((10, 16));
+    let v_bot = w_on.drawn_mesh((10, 17));
+    let v_seam_pts = |m: &eo_street::TileMesh, sk: SurfaceKind| -> Vec<[f32; 3]> {
+        m.positions
+            .iter()
+            .enumerate()
+            .filter(|&(vi, p)| {
+                (p[2] - 2176.0).abs() < 0.02
+                    && p[0] > 1345.0
+                    && p[0] < 1390.0
+                    && vi < m.semantics.len()
+                    && m.semantics[vi].surface_kind == sk as u8
+            })
+            .map(|(_, &p)| p)
+            .collect()
+    };
+    for (label, sk) in [("roadway", SurfaceKind::Asphalt), ("stair/walk", SurfaceKind::Sidewalk)] {
+        let a_pts = v_seam_pts(&v_top, sk);
+        let b_pts = v_seam_pts(&v_bot, sk);
+        assert!(!a_pts.is_empty() && !b_pts.is_empty(), "expected Vermont {label} verts on z=2176 seam");
+        let mut max_dy = 0.0f32;
+        for a in &a_pts {
+            let best_dy = b_pts
+                .iter()
+                .filter(|b| (a[0] - b[0]).abs() < 0.08)
+                .map(|b| (a[1] - b[1]).abs())
+                .fold(f32::INFINITY, f32::min);
+            if best_dy.is_finite() {
+                max_dy = max_dy.max(best_dy);
+            }
+        }
+        println!("Vermont z=2176.0 cross-tile {label} max_seam_dy = {max_dy:.4} m");
+        assert!(max_dy <= 0.005, "Vermont z=2176.0 {label} seam step {max_dy:.4} m > 5 mm");
+    }
 
     // 4. Negative control: Twin Peaks / Corbett Ave winding hillside tile must detect 0 switchbacks.
     let tp_key = eo_street::tile_key(-2350.0, 2250.0);
@@ -390,6 +695,13 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
     assert!(
         drawn_off.colors.iter().all(|&c| (c >> 24) != TERRACE_GROUND_MARK),
         "switchback_streets=false must emit 0 TERRACE_GROUND_MARK vertices"
+    );
+    assert!(
+        drawn_off
+            .semantics
+            .iter()
+            .all(|s| s.surface_kind != SurfaceKind::Handrail as u8),
+        "switchback_streets=false must emit 0 SurfaceKind::Handrail vertices"
     );
 
     // Measure 8 diverse dense non-switchback SF tiles (Financial District, SoMa, Mission,

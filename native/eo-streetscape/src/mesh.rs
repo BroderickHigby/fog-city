@@ -115,7 +115,10 @@ impl TileBuilder {
             return;
         }
         n /= len;
-        let is_vertical = matches!(kind, SurfaceKind::CurbFace | SurfaceKind::RetainingWall);
+        let is_vertical = matches!(
+            kind,
+            SurfaceKind::CurbFace | SurfaceKind::RetainingWall | SurfaceKind::Handrail
+        );
         let flip = if is_vertical { false } else { n.y < 0.0 };
         let (ord, n_final) = if flip { ([0, 2, 1], -n) } else { ([0, 1, 2], n) };
         let i0 = self.push_vert(pts[ord[0]], n_final, rgba, sems[ord[0]]);
@@ -142,26 +145,40 @@ impl TileBuilder {
 
     fn finish(mut self) -> StreetscapeTileMesh {
         // Smooth area-weighted vertex normals across welded `Sidewalk`, `Grass` (sloped
-        // switchback teardrop terraces), and horizontal normals across curved `RetainingWall`
-        // runs so curved surfaces never show flat-shaded facet creases.
+        // switchback teardrop terraces), vertical `RetainingWall` faces (`lane_id == 0`, keeping
+        // cheek-wall coping caps `lane_id == 1` and end-caps `lane_id == 2` razor-sharp!), and
+        // cylindrical `Handrail` barrels (`lane_id == 1 | 2`) so tubular rails shade smoothly.
         let mut accum: Vec<Vec3> = vec![Vec3::ZERO; self.positions.len()];
         let mut is_smooth = vec![false; self.positions.len()];
         for (ti, &sk) in self.surface_kinds.iter().enumerate() {
             if !matches!(
                 sk,
-                SurfaceKind::Sidewalk | SurfaceKind::Grass | SurfaceKind::RetainingWall
+                SurfaceKind::Sidewalk
+                    | SurfaceKind::Grass
+                    | SurfaceKind::RetainingWall
+                    | SurfaceKind::Handrail
             ) {
                 continue;
             }
             let i0 = self.indices[ti * 3] as usize;
             let i1 = self.indices[ti * 3 + 1] as usize;
             let i2 = self.indices[ti * 3 + 2] as usize;
+            if sk == SurfaceKind::RetainingWall && self.semantics[i0].lane_id != 0 {
+                continue;
+            }
+            if sk == SurfaceKind::Handrail
+                && !matches!(self.semantics[i0].lane_id, 1 | 2)
+            {
+                continue;
+            }
             let p0 = Vec3::from_array(self.positions[i0]);
             let p1 = Vec3::from_array(self.positions[i1]);
             let p2 = Vec3::from_array(self.positions[i2]);
             let mut fnrm = (p1 - p0).cross(p2 - p0);
             if sk == SurfaceKind::RetainingWall {
                 fnrm.y = 0.0;
+            } else if sk == SurfaceKind::Handrail {
+                // Keep exact outward 3D tube normal without flipping `fnrm.y < 0`.
             } else if fnrm.y < 0.0 {
                 fnrm = -fnrm;
             }
@@ -213,6 +230,7 @@ fn color_for_surface(kind: SurfaceKind) -> u32 {
         SurfaceKind::Plaza => [204, 194, 176],
         SurfaceKind::BikeLane => [62, 148, 98],
         SurfaceKind::Median => [124, 138, 114],
+        SurfaceKind::Handrail => [31, 35, 40],
     };
     pack_rgba(rgb)
 }
@@ -1081,8 +1099,11 @@ pub fn build_meshes_lod_full(
         }
 
         // Universal Z-style switchback corridors are emitted in Step 1b below from exact
-        // concentric `i_overlay` rounded shells, curved retaining walls & teardrop terraces.
-        if switchbacks.for_corridor(tc.corridor_idx).is_some() {
+        // concentric `i_overlay` rounded shells, curved retaining walls & teardrop terraces;
+        // standalone `highway=steps` corridors are emitted as 3D stepped stairways in Step 1c.
+        if switchbacks.for_corridor(tc.corridor_idx).is_some()
+            || switchbacks.is_stairway_corridor(tc.corridor_idx)
+        {
             continue;
         }
 
@@ -2193,25 +2214,628 @@ pub fn build_meshes_lod_full(
         }
     }
 
-    // Precompute padded switchback envelope clip polygons ONCE (empty = zero cost on 99.9% of
-    // city tiles) so flanking `CityBlock` sidewalks/curbs, `ExteriorWalkStrip`s, `CurbRamp`s,
-    // and legacy retaining walls stay 100% strictly outside every switchback garden envelope!
-    let sb_envelopes: Vec<((P2, P2), Vec<P2>)> = switchbacks
+    // 1c. Universal 3D Stepped Pedestrian Stairways, Landings, Concrete Cheek-Walls, and
+    //     Continuous Dark-Painted Tubular Steel Handrails (switchback flanks + `highway=steps`).
+    if !switchbacks.stairways.is_empty() && lod != StreetscapeLod::Coarse {
+        let round_mm = |v: f64| (v * 1000.0).round() * 0.001;
+        let emit_oriented_tri = |builders: &mut BTreeMap<(i32, i32), TileBuilder>,
+                                 mut pts: [[f64; 3]; 3],
+                                 want_n: [f64; 3],
+                                 rgba: u32,
+                                 kind: SurfaceKind,
+                                 mut sems: [VertexSemantics; 3]| {
+            let ab = [
+                pts[1][0] - pts[0][0],
+                pts[1][1] - pts[0][1],
+                pts[1][2] - pts[0][2],
+            ];
+            let ac = [
+                pts[2][0] - pts[0][0],
+                pts[2][1] - pts[0][1],
+                pts[2][2] - pts[0][2],
+            ];
+            let cx = ab[1] * ac[2] - ab[2] * ac[1];
+            let cy = ab[2] * ac[0] - ab[0] * ac[2];
+            let cz = ab[0] * ac[1] - ab[1] * ac[0];
+            if cx * want_n[0] + cy * want_n[1] + cz * want_n[2] < 0.0 {
+                pts.swap(1, 2);
+                sems.swap(1, 2);
+            }
+            emit_clipped_tri_to_tiles(builders, pts, rgba, kind, sems);
+        };
+        let emit_oriented_quad = |builders: &mut BTreeMap<(i32, i32), TileBuilder>,
+                                  q: [[f64; 3]; 4],
+                                  want_n: [f64; 3],
+                                  rgba: u32,
+                                  kind: SurfaceKind,
+                                  sems: [VertexSemantics; 4]| {
+            emit_oriented_tri(builders, [q[0], q[1], q[2]], want_n, rgba, kind, [sems[0], sems[1], sems[2]]);
+            emit_oriented_tri(builders, [q[0], q[2], q[3]], want_n, rgba, kind, [sems[0], sems[2], sems[3]]);
+        };
+
+        let walk_rgba_st = color_for_surface(SurfaceKind::Sidewalk);
+        let riser_rgba_st = color_for_surface(SurfaceKind::CurbFace);
+        let cheek_rgba_st = color_for_surface(SurfaceKind::RetainingWall);
+        let rail_rgba_st = color_for_surface(SurfaceKind::Handrail);
+
+        for st_run in &switchbacks.stairways {
+            let st_seed = (st_run.id & 0xFFFF_FFFF) as u32;
+            let st_paving = corridor_paving(st_run.paving_corridor_idx);
+
+            let make_tread_sem = |s_val: f64, u_val: f64| -> VertexSemantics {
+                let mut sem = VertexSemantics {
+                    surface_kind: SurfaceKind::Sidewalk as u8,
+                    material_id: material_id_for(SurfaceKind::Sidewalk),
+                    lane_id: 0,
+                    uv: [s_val as f32, u_val as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: -1.0,
+                    wear_seed: st_seed,
+                    flags: sem_flags::NO_PARK_ZONE,
+                };
+                stamp_paving(&mut sem, SurfaceKind::Sidewalk, st_paving);
+                sem
+            };
+
+            if lod == StreetscapeLod::Far {
+                // Far LOD: smooth stepped ribbon covering the stairway clear corridor.
+                let n_seg = (st_run.total_length_m / 2.5).ceil().max(2.0) as usize;
+                for k in 0..n_seg {
+                    let s0 = st_run.total_length_m * (k as f64 / n_seg as f64);
+                    let s1 = st_run.total_length_m * ((k + 1) as f64 / n_seg as f64);
+                    let (c0, _, rn0, tw0) = st_run.sample_frame(s0);
+                    let (c1, _, rn1, tw1) = st_run.sample_frame(s1);
+                    let (_, hw0) = st_run.half_widths_at(tw0);
+                    let (_, hw1) = st_run.half_widths_at(tw1);
+                    let y0 = round_mm(st_run.walk_y_at(s0));
+                    let y1 = round_mm(st_run.walk_y_at(s1));
+                    let pl0 = add(c0, scale(rn0, -hw0));
+                    let pr0 = add(c0, scale(rn0, hw0));
+                    let pl1 = add(c1, scale(rn1, -hw1));
+                    let pr1 = add(c1, scale(rn1, hw1));
+                    let q = [
+                        [pl0[0], y0, pl0[1]],
+                        [pr0[0], y0, pr0[1]],
+                        [pr1[0], y1, pr1[1]],
+                        [pl1[0], y1, pl1[1]],
+                    ];
+                    let sems = [
+                        make_tread_sem(s0, -hw0),
+                        make_tread_sem(s0, hw0),
+                        make_tread_sem(s1, hw1),
+                        make_tread_sem(s1, -hw1),
+                    ];
+                    emit_oriented_quad(&mut builders, q, [0.0, 1.0, 0.0], walk_rgba_st, SurfaceKind::Sidewalk, sems);
+                }
+                continue;
+            }
+
+            let make_riser_sem = |u_val: f64, h_val: f64| -> VertexSemantics {
+                let mut sem = VertexSemantics {
+                    surface_kind: SurfaceKind::CurbFace as u8,
+                    material_id: material_id_for(SurfaceKind::CurbFace),
+                    lane_id: 0,
+                    uv: [u_val as f32, h_val as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: 0.0,
+                    wear_seed: st_seed,
+                    flags: 0,
+                };
+                stamp_paving(&mut sem, SurfaceKind::CurbFace, st_paving);
+                sem
+            };
+            let make_cheek_sem = |lane_id: u16, u: f64, v: f64| -> VertexSemantics {
+                VertexSemantics {
+                    surface_kind: SurfaceKind::RetainingWall as u8,
+                    material_id: material_id_for(SurfaceKind::RetainingWall),
+                    lane_id,
+                    uv: [u as f32, v as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: -1.0,
+                    wear_seed: st_seed,
+                    flags: 0,
+                }
+            };
+            let make_rail_sem = |lane_id: u16, u: f64, v: f64| -> VertexSemantics {
+                VertexSemantics {
+                    surface_kind: SurfaceKind::Handrail as u8,
+                    material_id: material_id_for(SurfaceKind::Handrail),
+                    lane_id,
+                    uv: [u as f32, v as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: -1.0,
+                    wear_seed: st_seed,
+                    flags: 0,
+                }
+            };
+
+            // A. Level landings (bottom, intermediate, and top transitions).
+            for l in &st_run.landings {
+                let span = l.s_end - l.s_start;
+                if span < 1e-3 {
+                    continue;
+                }
+                let y_l = round_mm(l.elevation_y);
+                let segs = (span / 0.90).ceil().max(1.0) as usize;
+                for k in 0..segs {
+                    let s0 = l.s_start + span * (k as f64 / segs as f64);
+                    let s1 = l.s_start + span * ((k + 1) as f64 / segs as f64);
+                    let (c0, _, rn0, tw0) = st_run.sample_frame(s0);
+                    let (c1, _, rn1, tw1) = st_run.sample_frame(s1);
+                    let (hw0, _) = st_run.half_widths_at(tw0);
+                    let (hw1, _) = st_run.half_widths_at(tw1);
+                    let pl0 = add(c0, scale(rn0, -hw0));
+                    let pr0 = add(c0, scale(rn0, hw0));
+                    let pl1 = add(c1, scale(rn1, -hw1));
+                    let pr1 = add(c1, scale(rn1, hw1));
+                    let q = [
+                        [pl0[0], y_l, pl0[1]],
+                        [pr0[0], y_l, pr0[1]],
+                        [pr1[0], y_l, pr1[1]],
+                        [pl1[0], y_l, pl1[1]],
+                    ];
+                    let sems = [
+                        make_tread_sem(s0, -hw0),
+                        make_tread_sem(s0, hw0),
+                        make_tread_sem(s1, hw1),
+                        make_tread_sem(s1, -hw1),
+                    ];
+                    emit_oriented_quad(&mut builders, q, [0.0, 1.0, 0.0], walk_rgba_st, SurfaceKind::Sidewalk, sems);
+                }
+            }
+            // Buried transition closure skirts at bottom (s = 0) & top (s = L) landing ends so
+            // cross-sloped cross-street sidewalks never expose a sliver gap beneath a landing edge.
+            for &(s_end_edge, n_sign) in &[(0.0, -1.0), (st_run.total_length_m, 1.0)] {
+                let (c, tan, rn, tw) = st_run.sample_frame(s_end_edge);
+                let (hw_clr, _) = st_run.half_widths_at(tw);
+                let pl = add(c, scale(rn, -hw_clr));
+                let pr = add(c, scale(rn, hw_clr));
+                let y_top = round_mm(st_run.walk_y_at(s_end_edge));
+                let y_bot = round_mm(y_top - 0.35);
+                let want_n = [tan[0] * n_sign, 0.0, tan[1] * n_sign];
+                let q = [
+                    [pl[0], y_bot, pl[1]],
+                    [pr[0], y_bot, pr[1]],
+                    [pr[0], y_top, pr[1]],
+                    [pl[0], y_top, pl[1]],
+                ];
+                let sems = [
+                    make_riser_sem(-hw_clr, 0.0),
+                    make_riser_sem(hw_clr, 0.0),
+                    make_riser_sem(hw_clr, 0.35),
+                    make_riser_sem(-hw_clr, 0.35),
+                ];
+                emit_oriented_quad(&mut builders, q, want_n, riser_rgba_st, SurfaceKind::CurbFace, sems);
+            }
+
+            // B. Crisp 3D flights: vertical risers + horizontal treads.
+            for f in &st_run.flights {
+                for st in &f.steps {
+                    let y_bot = round_mm(st.y_bottom);
+                    let y_top = round_mm(st.y_top);
+                    let (c0, tan0, rn0, tw0) = st_run.sample_frame(st.s_riser);
+                    let (hw0, _) = st_run.half_widths_at(tw0);
+                    let pl0 = add(c0, scale(rn0, -hw0));
+                    let pr0 = add(c0, scale(rn0, hw0));
+
+                    // Vertical riser face (facing downhill `-tan0`).
+                    if y_top > y_bot + 1e-4 {
+                        let q_riser = [
+                            [pl0[0], y_bot, pl0[1]],
+                            [pr0[0], y_bot, pr0[1]],
+                            [pr0[0], y_top, pr0[1]],
+                            [pl0[0], y_top, pl0[1]],
+                        ];
+                        let sems_r = [
+                            make_riser_sem(-hw0, 0.0),
+                            make_riser_sem(hw0, 0.0),
+                            make_riser_sem(hw0, y_top - y_bot),
+                            make_riser_sem(-hw0, y_top - y_bot),
+                        ];
+                        emit_oriented_quad(
+                            &mut builders,
+                            q_riser,
+                            [-tan0[0], 0.0, -tan0[1]],
+                            riser_rgba_st,
+                            SurfaceKind::CurbFace,
+                            sems_r,
+                        );
+                    }
+
+                    // Horizontal tread surface over `[s_riser, s_tread_end]`.
+                    if st.s_tread_end > st.s_riser + 1e-4 {
+                        let (c1, _, rn1, tw1) = st_run.sample_frame(st.s_tread_end);
+                        let (hw1, _) = st_run.half_widths_at(tw1);
+                        let pl1 = add(c1, scale(rn1, -hw1));
+                        let pr1 = add(c1, scale(rn1, hw1));
+                        let q_tread = [
+                            [pl0[0], y_top, pl0[1]],
+                            [pr0[0], y_top, pr0[1]],
+                            [pr1[0], y_top, pr1[1]],
+                            [pl1[0], y_top, pl1[1]],
+                        ];
+                        let sems_t = [
+                            make_tread_sem(st.s_riser, -hw0),
+                            make_tread_sem(st.s_riser, hw0),
+                            make_tread_sem(st.s_tread_end, hw1),
+                            make_tread_sem(st.s_tread_end, -hw1),
+                        ];
+                        emit_oriented_quad(
+                            &mut builders,
+                            q_tread,
+                            [0.0, 1.0, 0.0],
+                            walk_rgba_st,
+                            SurfaceKind::Sidewalk,
+                            sems_t,
+                        );
+                    }
+                }
+            }
+
+            // C. Continuous solid concrete cheek-walls / stair stringers along BOTH sides,
+            //    coping proud above step nosings & footings buried -0.45 m into ground/terrace.
+            let mut cheek_s: Vec<f64> = st_run.spine_s.clone();
+            for (fi, f) in st_run.flights.iter().enumerate() {
+                let prev_end = if fi == 0 { 0.0 } else { st_run.flights[fi - 1].s_end };
+                let s_ramp_start = (f.s_start - f.tread_d).max(prev_end);
+                cheek_s.push(s_ramp_start);
+                cheek_s.push(f.s_end);
+            }
+            cheek_s.sort_by(|a, b| a.total_cmp(b));
+            cheek_s.dedup_by(|a, b| (*a - *b).abs() < 0.02);
+            let mut dense_cheek_s: Vec<f64> = Vec::with_capacity(cheek_s.len() * 2);
+            dense_cheek_s.push(cheek_s[0]);
+            for w in cheek_s.windows(2) {
+                let span = w[1] - w[0];
+                let segs = (span / 0.90).ceil().max(1.0) as usize;
+                for k in 1..=segs {
+                    dense_cheek_s.push(w[0] + span * (k as f64 / segs as f64));
+                }
+            }
+
+            for side in [-1i8, 1i8] {
+                let s_sign = side as f64;
+                let cn = dense_cheek_s.len();
+                let mut in_top = Vec::with_capacity(cn);
+                let mut in_bot = Vec::with_capacity(cn);
+                let mut out_top = Vec::with_capacity(cn);
+                let mut out_bot = Vec::with_capacity(cn);
+                let mut out_n_xz = Vec::with_capacity(cn);
+                let mut tan_xz = Vec::with_capacity(cn);
+
+                for &sv in &dense_cheek_s {
+                    let (c, tan, rn, tw) = st_run.sample_frame(sv);
+                    let (hw_clr, hw_tot) = st_run.half_widths_at(tw);
+                    let pi = add(c, scale(rn, s_sign * hw_clr));
+                    let po = add(c, scale(rn, s_sign * hw_tot));
+                    let yt = round_mm(st_run.coping_y_at(sv));
+                    let g_min = terrain
+                        .sample_ground(pi[0], pi[1])
+                        .min(terrain.sample_ground(po[0], po[1]));
+                    let y_step = st_run.walk_y_at(sv);
+                    let yb = round_mm(g_min.min(y_step) - 0.45);
+                    in_top.push([pi[0], yt, pi[1]]);
+                    in_bot.push([pi[0], yb, pi[1]]);
+                    out_top.push([po[0], yt, po[1]]);
+                    out_bot.push([po[0], yb, po[1]]);
+                    out_n_xz.push([rn[0] * s_sign, rn[1] * s_sign]);
+                    tan_xz.push(tan);
+                }
+
+                for k in 0..cn.saturating_sub(1) {
+                    let s0 = dense_cheek_s[k];
+                    let s1 = dense_cheek_s[k + 1];
+                    let on = out_n_xz[k];
+                    let h0 = (out_top[k][1] - out_bot[k][1]).max(0.0);
+                    let h1 = (out_top[k + 1][1] - out_bot[k + 1][1]).max(0.0);
+
+                    // Outer cheek-wall vertical face (facing garden terraces / buildings).
+                    emit_oriented_quad(
+                        &mut builders,
+                        [out_bot[k], out_bot[k + 1], out_top[k + 1], out_top[k]],
+                        [on[0], 0.0, on[1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(0, s0, -h0),
+                            make_cheek_sem(0, s1, -h1),
+                            make_cheek_sem(0, s1, 0.0),
+                            make_cheek_sem(0, s0, 0.0),
+                        ],
+                    );
+                    // Inner cheek-wall vertical face (facing stair treads).
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_bot[k], in_bot[k + 1], in_top[k + 1], in_top[k]],
+                        [-on[0], 0.0, -on[1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(0, s0, -h0),
+                            make_cheek_sem(0, s1, -h1),
+                            make_cheek_sem(0, s1, 0.0),
+                            make_cheek_sem(0, s0, 0.0),
+                        ],
+                    );
+                    // Top concrete coping cap (`lane_id = 1`, crisp upward/sloped normal).
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_top[k], out_top[k], out_top[k + 1], in_top[k + 1]],
+                        [0.0, 1.0, 0.0],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(1, s0, 0.0),
+                            make_cheek_sem(1, s0, st_run.cheek_width_m),
+                            make_cheek_sem(1, s1, st_run.cheek_width_m),
+                            make_cheek_sem(1, s1, 0.0),
+                        ],
+                    );
+                }
+                // Closed vertical concrete end-caps at bottom (`k = 0`) and top (`k = cn - 1`).
+                if cn >= 2 {
+                    let last = cn - 1;
+                    let h_b = (out_top[0][1] - out_bot[0][1]).max(0.0);
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_bot[0], out_bot[0], out_top[0], in_top[0]],
+                        [-tan_xz[0][0], 0.0, -tan_xz[0][1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(2, 0.0, -h_b),
+                            make_cheek_sem(2, st_run.cheek_width_m, -h_b),
+                            make_cheek_sem(2, st_run.cheek_width_m, 0.0),
+                            make_cheek_sem(2, 0.0, 0.0),
+                        ],
+                    );
+                    let h_t = (out_top[last][1] - out_bot[last][1]).max(0.0);
+                    emit_oriented_quad(
+                        &mut builders,
+                        [in_bot[last], out_bot[last], out_top[last], in_top[last]],
+                        [tan_xz[last][0], 0.0, tan_xz[last][1]],
+                        cheek_rgba_st,
+                        SurfaceKind::RetainingWall,
+                        [
+                            make_cheek_sem(2, 0.0, -h_t),
+                            make_cheek_sem(2, st_run.cheek_width_m, -h_t),
+                            make_cheek_sem(2, st_run.cheek_width_m, 0.0),
+                            make_cheek_sem(2, 0.0, 0.0),
+                        ],
+                    );
+                }
+            }
+
+            // D. Continuous dark-painted tubular steel handrails + mid-rails + vertical stanchion
+            //    posts (`SurfaceKind::Handrail`, 6-sided smooth tubular geometry, 0 extra draw calls).
+            const TUBE_SIDES: usize = 6;
+            let emit_tube_polyline = |builders: &mut BTreeMap<(i32, i32), TileBuilder>,
+                                      pts: &[[f64; 3]],
+                                      side_ns: &[P2],
+                                      radius: f64,
+                                      barrel_lane: u16| {
+                let m = pts.len();
+                if m < 2 || side_ns.len() != m || radius <= 1e-4 {
+                    return;
+                }
+                let mut rings: Vec<[[f64; 3]; TUBE_SIDES]> = Vec::with_capacity(m);
+                let mut r_nrms: Vec<[[f64; 3]; TUBE_SIDES]> = Vec::with_capacity(m);
+                let mut s_acc = Vec::with_capacity(m);
+                let mut acc = 0.0f64;
+                let norm3 = |v: [f64; 3]| -> [f64; 3] {
+                    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                    if l > 1e-9 { [v[0] / l, v[1] / l, v[2] / l] } else { [0.0, 1.0, 0.0] }
+                };
+                let cross3 = |a: [f64; 3], b: [f64; 3]| -> [f64; 3] {
+                    [
+                        a[1] * b[2] - a[2] * b[1],
+                        a[2] * b[0] - a[0] * b[2],
+                        a[0] * b[1] - a[1] * b[0],
+                    ]
+                };
+                for i in 0..m {
+                    if i > 0 {
+                        let dx = pts[i][0] - pts[i - 1][0];
+                        let dy = pts[i][1] - pts[i - 1][1];
+                        let dz = pts[i][2] - pts[i - 1][2];
+                        acc += (dx * dx + dy * dy + dz * dz).sqrt();
+                    }
+                    s_acc.push(acc);
+                    let tan = if i == 0 {
+                        norm3([pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]])
+                    } else if i + 1 == m {
+                        norm3([
+                            pts[m - 1][0] - pts[m - 2][0],
+                            pts[m - 1][1] - pts[m - 2][1],
+                            pts[m - 1][2] - pts[m - 2][2],
+                        ])
+                    } else {
+                        let t0 = norm3([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]]);
+                        let t1 = norm3([pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]]);
+                        norm3([t0[0] + t1[0], t0[1] + t1[1], t0[2] + t1[2]])
+                    };
+                    // Twist-free analytical Bishop frame: `u_axis` horizontal transverse, `v_axis = u x tan`.
+                    let u_raw = [side_ns[i][0], 0.0, side_ns[i][1]];
+                    let dot_ut = u_raw[0] * tan[0] + u_raw[1] * tan[1] + u_raw[2] * tan[2];
+                    let u_axis = norm3([
+                        u_raw[0] - tan[0] * dot_ut,
+                        u_raw[1] - tan[1] * dot_ut,
+                        u_raw[2] - tan[2] * dot_ut,
+                    ]);
+                    let v_axis = norm3(cross3(u_axis, tan));
+                    let mut ring = [[0.0; 3]; TUBE_SIDES];
+                    let mut nrms = [[0.0; 3]; TUBE_SIDES];
+                    for j in 0..TUBE_SIDES {
+                        let ang = (j as f64) * std::f64::consts::TAU / (TUBE_SIDES as f64);
+                        let ca = ang.cos();
+                        let sa = ang.sin();
+                        let rn = [
+                            u_axis[0] * ca + v_axis[0] * sa,
+                            u_axis[1] * ca + v_axis[1] * sa,
+                            u_axis[2] * ca + v_axis[2] * sa,
+                        ];
+                        nrms[j] = rn;
+                        ring[j] = [
+                            pts[i][0] + rn[0] * radius,
+                            pts[i][1] + rn[1] * radius,
+                            pts[i][2] + rn[2] * radius,
+                        ];
+                    }
+                    rings.push(ring);
+                    r_nrms.push(nrms);
+                }
+                for i in 0..m - 1 {
+                    for j in 0..TUBE_SIDES {
+                        let jn = (j + 1) % TUBE_SIDES;
+                        let n0 = r_nrms[i][j];
+                        let n1 = r_nrms[i][jn];
+                        let want_n = [n0[0] + n1[0], n0[1] + n1[1], n0[2] + n1[2]];
+                        let v0 = j as f64 / TUBE_SIDES as f64;
+                        let v1 = (j + 1) as f64 / TUBE_SIDES as f64;
+                        emit_oriented_quad(
+                            builders,
+                            [rings[i][j], rings[i][jn], rings[i + 1][jn], rings[i + 1][j]],
+                            want_n,
+                            rail_rgba_st,
+                            SurfaceKind::Handrail,
+                            [
+                                make_rail_sem(barrel_lane, s_acc[i], v0),
+                                make_rail_sem(barrel_lane, s_acc[i], v1),
+                                make_rail_sem(barrel_lane, s_acc[i + 1], v1),
+                                make_rail_sem(barrel_lane, s_acc[i + 1], v0),
+                            ],
+                        );
+                    }
+                }
+                // Closed end-caps (`lane_id = 3`).
+                let t_start = norm3([pts[0][0] - pts[1][0], pts[0][1] - pts[1][1], pts[0][2] - pts[1][2]]);
+                let t_end = norm3([
+                    pts[m - 1][0] - pts[m - 2][0],
+                    pts[m - 1][1] - pts[m - 2][1],
+                    pts[m - 1][2] - pts[m - 2][2],
+                ]);
+                let c_sem = make_rail_sem(3, 0.0, 0.0);
+                for j in 0..TUBE_SIDES {
+                    let jn = (j + 1) % TUBE_SIDES;
+                    emit_oriented_tri(
+                        builders,
+                        [pts[0], rings[0][j], rings[0][jn]],
+                        t_start,
+                        rail_rgba_st,
+                        SurfaceKind::Handrail,
+                        [c_sem; 3],
+                    );
+                    emit_oriented_tri(
+                        builders,
+                        [pts[m - 1], rings[m - 1][j], rings[m - 1][jn]],
+                        t_end,
+                        rail_rgba_st,
+                        SurfaceKind::Handrail,
+                        [c_sem; 3],
+                    );
+                }
+            };
+
+            for hr in &st_run.handrails {
+                emit_tube_polyline(
+                    &mut builders,
+                    &hr.top_rail_pts,
+                    &hr.rail_normals_xz,
+                    hr.top_radius_m,
+                    1,
+                );
+                emit_tube_polyline(
+                    &mut builders,
+                    &hr.mid_rail_pts,
+                    &hr.rail_normals_xz,
+                    hr.mid_radius_m,
+                    1,
+                );
+                for &(base_p, _coping_y, top_p) in &hr.posts {
+                    let pr = hr.post_radius_m;
+                    let mut bot_r = [[0.0; 3]; TUBE_SIDES];
+                    let mut top_r = [[0.0; 3]; TUBE_SIDES];
+                    let mut rad_n = [[0.0; 3]; TUBE_SIDES];
+                    for j in 0..TUBE_SIDES {
+                        let ang = (j as f64) * std::f64::consts::TAU / (TUBE_SIDES as f64);
+                        let (ca, sa) = (ang.cos(), ang.sin());
+                        rad_n[j] = [ca, 0.0, sa];
+                        bot_r[j] = [base_p[0] + ca * pr, base_p[1], base_p[2] + sa * pr];
+                        top_r[j] = [top_p[0] + ca * pr, top_p[1], top_p[2] + sa * pr];
+                    }
+                    let h_post = (top_p[1] - base_p[1]).max(0.05);
+                    for j in 0..TUBE_SIDES {
+                        let jn = (j + 1) % TUBE_SIDES;
+                        let want_n = [rad_n[j][0] + rad_n[jn][0], 0.0, rad_n[j][2] + rad_n[jn][2]];
+                        let v0 = j as f64 / TUBE_SIDES as f64;
+                        let v1 = (j + 1) as f64 / TUBE_SIDES as f64;
+                        emit_oriented_quad(
+                            &mut builders,
+                            [bot_r[j], bot_r[jn], top_r[jn], top_r[j]],
+                            want_n,
+                            rail_rgba_st,
+                            SurfaceKind::Handrail,
+                            [
+                                make_rail_sem(2, 0.0, v0),
+                                make_rail_sem(2, 0.0, v1),
+                                make_rail_sem(2, h_post, v1),
+                                make_rail_sem(2, h_post, v0),
+                            ],
+                        );
+                        emit_oriented_tri(
+                            &mut builders,
+                            [top_p, top_r[j], top_r[jn]],
+                            [0.0, 1.0, 0.0],
+                            rail_rgba_st,
+                            SurfaceKind::Handrail,
+                            [make_rail_sem(3, h_post, 0.0); 3],
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // Precompute padded switchback envelope & stairway clip polygons ONCE (empty = zero cost
+    // on 99.9% of city tiles) so flanking `CityBlock` sidewalks/curbs, `ExteriorWalkStrip`s,
+    // `CurbRamp`s, and legacy retaining walls stay 100% strictly clear of every switchback garden
+    // envelope AND stepped stairway!
+    let pad_ring = |ring: &[P2], margin: f64| -> Vec<P2> {
+        crate::geom2d::poly_offset(ring, margin)
+            .into_iter()
+            .max_by(|a, b| {
+                crate::geom2d::polygon_area(&a.outer)
+                    .total_cmp(&crate::geom2d::polygon_area(&b.outer))
+            })
+            .map(|s| s.outer)
+            .unwrap_or_else(|| ring.to_vec())
+    };
+    let mut sb_envelopes: Vec<((P2, P2), Vec<P2>)> = switchbacks
         .corridors
         .iter()
         .filter(|sb| sb.envelope_polygon.len() >= 3)
         .map(|sb| {
-            let padded = crate::geom2d::poly_offset(&sb.envelope_polygon, 0.06)
-                .into_iter()
-                .max_by(|a, b| {
-                    crate::geom2d::polygon_area(&a.outer)
-                        .total_cmp(&crate::geom2d::polygon_area(&b.outer))
-                })
-                .map(|s| s.outer)
-                .unwrap_or_else(|| sb.envelope_polygon.clone());
+            let padded = pad_ring(&sb.envelope_polygon, 0.06);
             (crate::geom2d::bbox(&padded), padded)
         })
         .collect();
+    let mut stair_footprints: Vec<((P2, P2), Vec<P2>)> = Vec::new();
+    for st_run in &switchbacks.stairways {
+        if st_run.footprint_polygon.len() >= 3 {
+            let fp_pad = pad_ring(&st_run.footprint_polygon, 0.06);
+            let bb = crate::geom2d::bbox(&fp_pad);
+            stair_footprints.push((bb, fp_pad.clone()));
+            sb_envelopes.push((bb, fp_pad));
+        }
+        if st_run.flank_clip_polygon.len() >= 3 {
+            let fc_pad = pad_ring(&st_run.flank_clip_polygon, 0.04);
+            sb_envelopes.push((crate::geom2d::bbox(&fc_pad), fc_pad));
+        }
+    }
     let pt_in_sb_env = |p: P2, pad: f64| -> bool {
         if sb_envelopes.is_empty() {
             return false;
@@ -2221,6 +2845,17 @@ pub fn build_meshes_lod_full(
             crate::geom2d::bboxes_overlap(pbb, *ebb, pad + 0.05)
                 && (point_in_polygon(p, ep)
                     || (pad > 0.0 && crate::geom2d::distance_to_ring_boundary(p, ep) <= pad))
+        })
+    };
+    let pt_near_stair = |p: P2, pad: f64| -> bool {
+        if stair_footprints.is_empty() {
+            return false;
+        }
+        let pbb = (p, p);
+        stair_footprints.iter().any(|(sbb, sp)| {
+            crate::geom2d::bboxes_overlap(pbb, *sbb, pad + 0.05)
+                && (point_in_polygon(p, sp)
+                    || (pad > 0.0 && crate::geom2d::distance_to_ring_boundary(p, sp) <= pad))
         })
     };
 
@@ -2755,6 +3390,8 @@ pub fn build_meshes_lod_full(
                 if pt_in_sb_env(r_mid, 0.15)
                     || pt_in_sb_env(r.kerb_point, 0.15)
                     || r.polygon.iter().any(|&p| pt_in_sb_env(p, 0.05))
+                    || pt_near_stair(r_mid, 2.2)
+                    || pt_near_stair(r.kerb_point, 2.2)
                 {
                     continue;
                 }
@@ -3366,7 +4003,7 @@ pub fn build_meshes_lod_full(
                             (tq[0][0] + tq[1][0] + tq[2][0] + tq[3][0]) * 0.25,
                             (tq[0][1] + tq[1][1] + tq[2][1] + tq[3][1]) * 0.25,
                         ];
-                        if !point_in_polygon(mid, &ext.polygon) {
+                        if !point_in_polygon(mid, &ext.polygon) || pt_in_sb_env(mid, 0.10) {
                             continue;
                         }
                         let q3 = tq.map(|p| [p[0], eval_walk_y(p), p[1]]);
@@ -3564,6 +4201,9 @@ pub fn build_meshes_lod_full(
     for cg in &carved_geoms {
         let d = &access.driveways[cg.d_idx];
         carved_done[cg.d_idx] = true;
+        if pt_in_sb_env(d.curb_point, 0.15) || pt_in_sb_env(d.inner_point, 0.15) {
+            continue;
+        }
         let seed = (d.id & 0xFFFF_FFFF) as u32;
         let d_paving = d.corridor_idx.and_then(&corridor_paving);
         let local_roads: Vec<((P2, P2), &[P2])> = ground_road_refs
@@ -3706,7 +4346,7 @@ pub fn build_meshes_lod_full(
         }
     }
     for (di, d) in access.driveways.iter().enumerate() {
-        if carved_done[di] {
+        if carved_done[di] || pt_in_sb_env(d.curb_point, 0.15) || pt_in_sb_env(d.inner_point, 0.15) {
             continue;
         }
         let seed = (d.id & 0xFFFF_FFFF) as u32;
@@ -3984,6 +4624,11 @@ pub fn build_meshes_lod_full(
                         && quad_may_touch(&sb.envelope_polygon)
                     {
                         blockers.push(sb.envelope_polygon.clone());
+                    }
+                }
+                for (sbb, sp) in &stair_footprints {
+                    if crate::geom2d::bboxes_overlap(qbb, *sbb, 0.02) && quad_may_touch(sp) {
+                        blockers.push(sp.clone());
                     }
                 }
             }

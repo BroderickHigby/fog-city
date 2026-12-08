@@ -122,6 +122,7 @@ pub mod sem_kind {
     pub const PLAZA: u8 = 13;
     pub const BIKE_LANE: u8 = 14;
     pub const MEDIAN: u8 = 15;
+    pub const HANDRAIL: u8 = 16;
 }
 
 /// `StreetVertexSemantics::flags` bits (coordinated with `eo-streetscape`).
@@ -1423,6 +1424,7 @@ mod tests {
             ("SSL_KIND_PLAZA", sem_kind::PLAZA),
             ("SSL_KIND_BIKE_LANE", sem_kind::BIKE_LANE),
             ("SSL_KIND_MEDIAN", sem_kind::MEDIAN),
+            ("SSL_KIND_HANDRAIL", sem_kind::HANDRAIL),
         ] {
             assert!(wgsl.contains(&format!("const {name}: u32 = {val}u;")), "missing {name} = {val}");
         }
