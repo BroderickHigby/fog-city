@@ -2,23 +2,23 @@
  "schemaVersion": 1,
  "asset": "animals-v1",
  "file": "public/assets/animals/bulldog-lod2.glb",
- "bytes": 161292,
- "sha256": "9bd9dec32be7871a0d4277372c1543acf2261c92a81f74979bcc1d585173fcbc",
+ "bytes": 159624,
+ "sha256": "a185218c7d41d566f8e515528c09374b984f199a0b7d647074f1b40202d78695",
  "animal": "French bulldog (Canis familiaris)",
  "lod": 2,
  "triangles": 1996,
  "targetTriangles": 2000,
- "vertices": 2265,
+ "vertices": 2233,
  "boundsM": {
   "min": [
-   -0.0919,
-   0.0003,
-   -0.2501
+   -0.0917,
+   0.0004,
+   -0.25
   ],
   "max": [
-   0.0921,
+   0.0913,
    0.4288,
-   0.2504
+   0.2503
   ]
  },
  "units": "metres, +Y up",
@@ -39,7 +39,7 @@
    "islands": 7,
    "islandsKept": 1,
    "sizeM": 0.0018,
-   "triangles": 334788
+   "triangles": 334740
   },
   "remeshPose": {
    "action": "Bark",
@@ -53,12 +53,12 @@
  },
  "source": {
   "file": "artifacts/tripo/animals-v1/bulldog/dog_rigged.blend",
-  "sha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
-  "bytes": 48111640,
+  "sha256": "05035e89a9d1d8c0dd1cd26571c7097d87716c44eb9e46f4c33b46f750893726",
+  "bytes": 49209874,
   "role": "the bulldog: mesh Dog_Body with eyes, mouth, teeth and tongue on the rig DogRig (95 deform bones of 116), nine actions at 30 fps, the Pee and Poop props (bio_props); rigged, faced and animated with the owner's dog-rig Blender scripts from the Tripo scan below",
   "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
  },
- "sourceSha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
+ "sourceSha256": "05035e89a9d1d8c0dd1cd26571c7097d87716c44eb9e46f4c33b46f750893726",
  "originalScan": {
   "file": "artifacts/tripo/animals-v1/bulldog/french-bulldog-tripo.glb",
   "sha256": "71cba0a9ae072bde8ab87412ff3886b06c3c3990fb56da9feec4a6fe553f7e92",
