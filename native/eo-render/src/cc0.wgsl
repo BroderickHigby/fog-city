@@ -611,6 +611,12 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
                     let bev = max(bu, bv);
                     micro_tn = micro_tn + vec2<f32>(select(1.0, -1.0, fuv.x < 0.5) * bu, select(1.0, -1.0, fuv.y < 0.5) * bv) * 0.28;
                     micro_rough = micro_rough * (1.0 - 0.14 * bev);
+// sf:PHOTOREAL_CITY+
+                    // Crisp precast groove cavity depth + subtle chamfer specular highlight (with footprint AA)
+                    micro_ao = micro_ao * (1.0 - 0.20 * groove);
+                    let pr_br = clamp(micro_rough * (1.0 - 0.08 * bev), 0.38, 1.15);
+                    micro_rough = sqrt(clamp(pr_br * pr_br + min(0.14, 0.12 * smoothstep(0.01, 0.09, fw)), 0.0009, 1.32));
+// sf:end
                 }
             }
 // sf:STUCCO_WEAR-
@@ -671,6 +677,38 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
                 let fleck = st_noise(vec2<f32>(wall_u, wall_v) * 18.0);
                 micro_rough = micro_rough * (0.86 + 0.26 * fleck);
             }
+// sf:PHOTOREAL_CITY+
+            // Crisp granite & sandstone ashlar micro-grain, deeper mortar-joint cavity AO,
+            // crystalline honed-stone specular contrast (card3 columns), and coastal rain-streak &
+            // damp ashlar mortar contrast on Ferry Building Colusa sandstone (card5).
+            let stone_fine_k = 1.0 - smoothstep(0.006, 0.055, fw);
+            let stone_j_k = joint * keep_j;
+            micro_ao = micro_ao * (1.0 - 0.32 * stone_j_k);
+            alb = alb * (1.0 - 0.16 * stone_j_k);
+            if (stone_fine_k > 0.01) {
+                let crystal = st_noise(vec2<f32>(wall_u, wall_v) * 34.0 + seed * 3.1);
+                let block_var = st_noise(vec2<f32>(floor(wall_u / 0.85), floor(wall_v / 0.42)) + seed * 7.3);
+                let grain_amp = select(0.085, 0.11, granite);
+                alb = alb * (1.0 + ((crystal - 0.5) * grain_amp + (block_var - 0.5) * 0.095) * stone_fine_k);
+                micro_rough = mix(micro_rough * (0.90 + 0.20 * crystal), 1.24, stone_j_k);
+                // Specular AA on mineral micro-relief & mortar edges
+                let pr_sr = clamp(micro_rough, 0.32, 1.24);
+                micro_rough = sqrt(clamp(pr_sr * pr_sr + min(0.14, 0.10 * smoothstep(0.008, 0.07, fw)), 0.0009, 1.54));
+            }
+            if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
+                let ww_r = smoothstep(0.08, 0.45, skyu.wet.x);
+                let ledge_damp = 1.0 - smoothstep(0.0, 2.8, max(world.y - bldg_base_y, 0.0));
+                let r_streak = smoothstep(0.38, 0.82, st_noise(vec2<f32>(wall_u / 0.34, wall_v * 0.16) + seed * 2.3));
+                let damp_stone = clamp(0.28 + 0.52 * joint + 0.32 * ledge_damp + 0.24 * r_streak, 0.0, 1.0) * ww_r;
+                alb = alb * (1.0 - 0.30 * damp_stone);
+                micro_ao = micro_ao * (1.0 - 0.24 * stone_j_k * ww_r);
+                if (!granite) {
+                    // Weathered coastal Colusa sandstone cools slightly & deepens in joints when wet (card5)
+                    alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.94, 0.96, 1.00), ww_r * (0.45 + 0.35 * r_streak));
+                }
+                micro_rough = mix(micro_rough, min(micro_rough, select(0.54, 0.38, granite)), ww_r * (1.0 - joint) * 0.65);
+            }
+// sf:end
             // Low garden retaining walls (`ob.max.y - ob.min.y < 2.6 m`): weathered damp base & mortar moss patina
             if (blender_ext && (ob.max.y - ob.min.y) < 2.6) {
                 let h_ret = max(world.y - ob.min.y, 0.0);
@@ -1445,8 +1483,22 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
                 lawn_mod = lawn_mod * (1.0 + fiber);
                 (*s).ao = (*s).ao * clamp(0.84 + 0.26 * ridge_m, 0.70, 1.0);
             }
+// sf:PHOTOREAL_CITY+
+            // Richer grounded grass-tuft clumps vs deep dark California loam crevices on Market St
+            // & park verges (card1/card6 Pin 1) so flat verge polygons read with organic soil/tussock relief.
+            let cl_m = st_noise(world.xz * 4.8 + vec2<f32>(7.3, 13.1));
+            let cl_f = st_noise(world.xz * 15.5 + vec2<f32>(2.1, 19.7));
+            let tuft_k = smoothstep(0.32, 0.76, cl_m * 0.62 + cl_f * 0.38);
+            lawn_mod = lawn_mod * mix(vec3<f32>(0.50, 0.44, 0.34), vec3<f32>(0.88, 0.96, 0.66), tuft_k);
+            (*s).ao = (*s).ao * mix(0.54, 1.0, tuft_k);
+            if (micro_fade > 0.01) {
+                let gx_t = st_noise(world.xz * 15.5 + vec2<f32>(2.35, 19.7)) - cl_f;
+                let gz_t = st_noise(world.xz * 15.5 + vec2<f32>(2.1, 19.95)) - cl_f;
+                aaa_tn = aaa_tn + vec2<f32>(gx_t, -gz_t) * (0.36 * micro_fade);
+            }
+// sf:end
             (*s).albedo = (*s).albedo * lawn_mod;
-            (*s).rough = max((*s).rough, 0.62);
+            (*s).rough = max((*s).rough, select(0.62, 0.96, SF_PHOTOREAL));
         } else if (mid_fade > 0.01) {
             // Unmown hills, wild grass, earth & scrub: smooth continuous organic breakup
             // (no discontinuous 9.5 m lot_cell grid boundaries).
@@ -1459,8 +1511,21 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             );
             let micro = 1.0 + ((n_s - 0.5) * 0.18 + (n_f - 0.5) * 0.16 * fine_fade + ((n_hi - 0.5) * 0.16 + (n_grit - 0.5) * 0.12) * micro_fade);
             (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), yard_tint * micro, 0.70 * mid_fade);
+// sf:PHOTOREAL_CITY+
+            // Ground pale bare verge dirt/earth into deep textured California loam with clods & pebbles (card1/card6 Pin 1)
+            let clod_d = st_noise(world.xz * 8.5 + vec2<f32>(4.9, 11.3));
+            let grit_d = st_noise(world.xz * 24.0 + vec2<f32>(17.1, 3.7));
+            let loam_m = 0.76 + 0.48 * (0.60 * clod_d + 0.40 * grit_d);
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(0.58, 0.52, 0.44) * loam_m, mid_fade);
+            (*s).ao = (*s).ao * mix(1.0, 0.66 + 0.34 * clod_d, micro_fade * mid_fade);
+            if (micro_fade > 0.01) {
+                let gx_d = st_noise(world.xz * 24.0 + vec2<f32>(17.35, 3.7)) - grit_d;
+                let gz_d = st_noise(world.xz * 24.0 + vec2<f32>(17.1, 3.95)) - grit_d;
+                aaa_tn = aaa_tn + vec2<f32>(gx_d, -gz_d) * (0.44 * micro_fade);
+            }
+// sf:end
             (*s).ao = (*s).ao * (1.0 - 0.12 * shrub * (1.0 - n_f) * mid_fade);
-            (*s).rough = max((*s).rough, 0.92);
+            (*s).rough = max((*s).rough, select(0.92, 0.96, SF_PHOTOREAL));
             if (fine_fade > 0.01 && !cc0_is_grass(sets.x)) {
                 let gx_n = st_noise((p_org + vec2<f32>(0.25, 0.0)) / 1.45 + vec2<f32>(3.3, 19.1)) - n_f;
                 let gz_n = st_noise((p_org + vec2<f32>(0.0, 0.25)) / 1.45 + vec2<f32>(3.3, 19.1)) - n_f;
@@ -1651,7 +1716,15 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     if (cc0_on(CC0_RUN_TILING)) {
         rel = rel * select(0.9 + 0.2 * st_noise(world.xz / 17.0 + 1.9), 0.94 + 0.12 * st_noise(world.xz / 21.0 + 1.9), is_lawn);
     }
+// sf:PHOTOREAL_CITY-
     let out_tn = clamp(mix(ta.n, tb.n, w) * near + aaa_tn, vec2<f32>(-0.78), vec2<f32>(0.78));
+// sf:PHOTOREAL_CITY+
+    // At night (`skyu.night.z`), damp steep grass-blade/loam normal spikes so grazing streetlamp
+    // and shop spill reads as velvety matte turf rather than bright gold glitter (card6 Pin 1).
+    let ph_gnight = smoothstep(0.25, 0.70, skyu.night.z);
+    let ph_tn_damp = mix(1.0, select(0.45, 0.22, is_lawn), ph_gnight);
+    let out_tn = clamp((mix(ta.n, tb.n, w) * near + aaa_tn) * ph_tn_damp, vec2<f32>(-0.78), vec2<f32>(0.78));
+// sf:end
     let contrast = select(f32(sets.z) / 100.0, 1.0, is_lawn) * near;
 // sf:LAWN_PHOTOREAL-
     cc0_ground_apply(s, n, rel, mix(ta.rough, tb.rough, w), mix(ta.ao, tb.ao, w), out_tn, contrast);
@@ -1662,6 +1735,12 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     cc0_ground_apply(s, n, rel, select(out_rough, mix(1.0, out_rough, near), is_lawn), select(out_ao, mix(1.0, out_ao, near), is_lawn), out_tn, contrast);
     if (is_lawn) {
         nt_lawn_floor = vec4<f32>(lawn_near_w * near, lawn_soil_share, out_ao, (*s).rough);
+    }
+// sf:end
+// sf:PHOTOREAL_CITY+
+    if (!aaa_paved) {
+        // Keep grass & loam verges strictly matte after `cc0_ground_apply`'s roughness blend.
+        (*s).rough = max((*s).rough, 0.96);
     }
 // sf:end
 // sf:COVER+

@@ -652,35 +652,55 @@ fn rosette(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool, variant: u32) {
     }
 }
 
-/// A grass tuft: blades from a small base, leaning out and drooping; in flower,
-/// culms over the leaves with small open panicles of spikelets.
+/// A grass tuft: blades from a small crown, inner shoots upright and outer blades
+/// arching outward; in flower, culms over the leaves with small open panicles of spikelets.
 fn tuft(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
     let n = r.int(sp.leaves);
-    let h = r.range(sp.height_m);
-    let spread = r.range(sp.spread_m);
+    // Bias toward full mature clump stature within the species' cited height/spread range
+    // so tufts hold a readable 3D coastal grass silhouette rather than sub-pixel stubble.
+    let h = sp.height_m[0] + (sp.height_m[1] - sp.height_m[0]) * (0.45 + 0.55 * r.f());
+    let spread = sp.spread_m[0] + (sp.spread_m[1] - sp.spread_m[0]) * (0.45 + 0.55 * r.f());
     let base = leaf_colour(sp, r);
-    let grow = g.grow_k();
+    // Subtle per-variant wind-lean and lobe asymmetry so every variant carries a distinct outline.
+    let wind_az = r.f() * std::f32::consts::TAU;
+    let wind_bias = 0.12 + 0.20 * r.f();
+    let lobe_az = r.f() * std::f32::consts::TAU;
+    let lobe_amp = 0.15 + 0.25 * r.f();
     for k in 0..n {
         let a = r.f() * std::f32::consts::TAU;
-        let rr = 0.18 * spread * r.f().sqrt();
+        let u = r.f().sqrt();
+        let rr = 0.36 * spread * u * (1.0 + lobe_amp * (a - lobe_az).cos());
         let p = [a.cos() * rr, 0.0, a.sin() * rr];
-        let el = 0.9 + r.sym(0.45);
-        let d = dir_ae(a + r.sym(0.6), el);
-        let len = h * (0.45 + 0.55 * r.f()) * r.range(sp.leaf_len_m) / sp.leaf_len_m[1];
-        let len = len.max(0.03);
-        let c = leaf_c(sp, r, base, 0.16, 0.06);
-        let dead = r.f() < 0.07;
-        let c = if dead { [0.16, 0.14, 0.08] } else { c };
-        let droop = 0.3 + 0.9 * r.f();
-        let w = r.range(sp.leaf_wid_m);
-        if !g.kept(k) {
+        // Inner shoots rise steeply; outer blades fountain gracefully outward.
+        let el = (1.28 - 0.68 * u + r.sym(0.24)).clamp(0.32, 1.46);
+        let az = a + r.sym(0.45) + wind_bias * (wind_az - a).sin();
+        let d = dir_ae(az, el);
+        let len_k = 0.70 + 0.48 * r.f();
+        let len = (h * len_k * (1.04 - 0.16 * u)).max(0.045);
+        let c = leaf_c(sp, r, base, 0.18, 0.07);
+        let dead = r.f() < 0.12;
+        let c = if dead { [0.22, 0.18, 0.10] } else { c };
+        let droop = (0.35 + 0.65 * u + 0.45 * r.f()).min(1.55);
+        // Scale physical blade width up into camera-readable ribbon grass blades (~7-10 mm near,
+        // ~13-18 mm at LOD 1) so 1080p MSAA=1 rasterizes arching tufts cleanly from 5-24 m.
+        let w_near = (r.range(sp.leaf_wid_m) * 2.5).max(0.007);
+        let keep_blade = if g.level == 0 {
+            true
+        } else {
+            (k % 2 == 0) || g.kept(k)
+        };
+        if !keep_blade {
             continue;
         }
-        g.blade(&Blade { base: p, dir: d, up: face_up(d), len, wid: w * grow.min(1.6), segs: g.segs(3), shape: Shape::Linear, fold: 0.35, curl: -droop, twist: r.sym(0.5), notch: 0.0, c0: mul(c, 0.75), c1: c, part: if dead { Part::Dry } else { Part::Leaf } });
+        let (wid, segs) = if g.level == 0 { (w_near, 3) } else { (w_near * 1.85, 2) };
+        let c0 = mul(c, 0.56);
+        let c1 = if dead { mul(c, 1.08) } else { mul(c, 1.22) };
+        g.blade(&Blade { base: p, dir: d, up: face_up(d), len, wid, segs, shape: Shape::Linear, fold: 0.34, curl: -droop, twist: r.sym(0.55), notch: 0.0, c0, c1, part: if dead { Part::Dry } else { Part::Leaf } });
     }
     if !bloom {
         return;
     }
+    let grow = g.grow_k();
     let f = sp.flower.as_ref().unwrap();
     let col = flower_colour(sp, r);
     let stem = lin3(sp.stem_srgb);
@@ -692,14 +712,14 @@ fn tuft(g: &mut Gen, sp: &Species, r: &mut Rng, bloom: bool) {
         if !g.kept(100 + k) {
             continue;
         }
-        g.tube(&[[0.0, 0.0, 0.0], [top[0] * 0.4, ch * 0.6, top[2] * 0.4], top], 0.0008, 0.0006, 3, stem, stem, Part::Stem);
+        g.tube(&[[0.0, 0.0, 0.0], [top[0] * 0.4, ch * 0.6, top[2] * 0.4], top], 0.0012, 0.0008, 3, stem, stem, Part::Stem);
         let axis = norm(top);
         for j in 0..r.int(f.florets) {
             let t = j as f32 / f.florets[1];
             let p = madd(top, axis, -size * t);
             let side = rot(ortho(axis), axis, j as f32 * GOLDEN);
             let d = norm(add(mul(axis, 0.4), side));
-            g.diamond(madd(p, d, size * 0.25 * (1.0 - t)), axis, side, 0.006 * grow, 0.0025 * grow, vary(col, r, 0.08, 0.02), Part::Flower);
+            g.diamond(madd(p, d, size * 0.25 * (1.0 - t)), axis, side, 0.007 * grow, 0.003 * grow, vary(col, r, 0.08, 0.02), Part::Flower);
         }
     }
 }

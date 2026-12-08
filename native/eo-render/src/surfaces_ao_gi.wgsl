@@ -242,7 +242,12 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let gi_steps = select(i32(GI_STEPS), 14, gi_hi_budget);
     // (`--game-cinematic`) Scale near-field horizon tangent bias smoothly down to 5 mm up close
     // so stair tread-riser coves, curb toes, and cheek-wall joints resolve crisp contact AO.
-    if (SF_GAME_CINEMATIC) {
+    // (`--photoreal`) 4 mm..30 mm over 1.5..16 m instead: tyre, shoe, kerb and arch-base contact crevices.
+    // It takes precedence over the game-cinematic term; an interior micro-AO bias (`gi_micro`) that is
+    // finer still is kept.
+    if (SF_PHOTOREAL) {
+        gi_tan_bias = min(gi_tan_bias, mix(0.004, 0.03, smoothstep(1.5, 16.0, vd)));
+    } else if (SF_GAME_CINEMATIC) {
         gi_tan_bias = min(gi_tan_bias, mix(0.005, 0.03, smoothstep(1.5, 22.0, vd)));
     }
     var vis = 0.0;
@@ -392,7 +397,14 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         vis = 1.0;
     }
-    vis = 1.0 - AO_INTENSITY * (1.0 - vis);
+    if (SF_PHOTOREAL) {
+        // (`--photoreal`) a stronger contact occlusion, deeper under overcast
+        let ph_ov = clamp(look.wx.x, 0.0, 1.0);
+        let ao_int = min(AO_INTENSITY * mix(1.18, 1.36, ph_ov), 1.55);
+        vis = pow(clamp(1.0 - ao_int * (1.0 - vis), 0.0, 1.0), mix(1.12, 1.55, ph_ov));
+    } else {
+        vis = 1.0 - AO_INTENSITY * (1.0 - vis);
+    }
 // sf:CANOPY_LIGHT+
     // (`--canopy-light`, canopy.rs) the crowns over the point, as in `ao_main`.
     let cn_over = ao_canopy(world, N);

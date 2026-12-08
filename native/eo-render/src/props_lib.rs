@@ -126,6 +126,73 @@ pub const P_LENS_SHIFT: u32 = 24;
 /// foliage cards with `P_TEX | P_CUT | P_GLB_MAPS | P_PARK_BOTANICAL`, or seamless PBR bark
 /// with `P_TEX | P_GLB_MAPS | P_PARK_BOTANICAL`; omits `P_LEAF` to keep arbor counts intact).
 pub const P_PARK_BOTANICAL: u32 = 1 << 27;
+/// 4-bit semantic material surface-tag packed in `PropMaterial.flags` bits `28..31`
+/// (mirrored in `props_types.wgsl` `PR_SURFACE_TAG_SHIFT`, `PR_TAG_*`, `pr_surface_tag`).
+/// Bits `28..31` are completely clear of all existing prop material flags (`<= 1 << 27`).
+pub const P_SURFACE_TAG_SHIFT: u32 = 28;
+pub const P_SURFACE_TAG_MASK: u32 = 0xf << P_SURFACE_TAG_SHIFT;
+
+pub const SURFACE_TAG_GENERIC: u32 = 0;
+pub const SURFACE_TAG_PAINTED_METAL: u32 = 1;
+pub const SURFACE_TAG_BARE_METAL: u32 = 2;
+pub const SURFACE_TAG_CAST_IRON: u32 = 3;
+pub const SURFACE_TAG_EMISSIVE_GLASS: u32 = 4;
+pub const SURFACE_TAG_FABRIC: u32 = 5;
+pub const SURFACE_TAG_WOOD: u32 = 6;
+pub const SURFACE_TAG_FOLIAGE: u32 = 7;
+pub const SURFACE_TAG_SOIL_MULCH: u32 = 8;
+pub const SURFACE_TAG_STONE_CONCRETE: u32 = 9;
+pub const SURFACE_TAG_GLASS_BLOCK: u32 = 10;
+
+/// Parse a glTF material's semantic `:tag` suffix (e.g. `lamp_painted_metal:painted-metal`,
+/// `patio_umbrella_canvas:fabric`, `grate_bark_mulch:organic-mulch`) into its 4-bit tag ID.
+pub fn surface_tag_for_material(name: &str) -> u32 {
+    if !name.contains(':') {
+        return SURFACE_TAG_GENERIC;
+    }
+    match name.rsplit(':').next().unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "painted-metal" | "enamel" | "powder-coat" => SURFACE_TAG_PAINTED_METAL,
+        "metal" | "bare-metal" | "zinc" | "brass" | "aluminum" | "aluminium" => SURFACE_TAG_BARE_METAL,
+        "cast-iron" | "iron" | "steel" => SURFACE_TAG_CAST_IRON,
+        "emissive-glass" | "lamp-glass" | "glass" => SURFACE_TAG_EMISSIVE_GLASS,
+        "fabric" | "canvas" | "awning" | "cloth" => SURFACE_TAG_FABRIC,
+        "wood" | "timber" => SURFACE_TAG_WOOD,
+        "foliage" | "leaf" | "leaves" | "plant" => SURFACE_TAG_FOLIAGE,
+        "soil" | "organic-mulch" | "mulch" | "dirt" | "bark-mulch" => SURFACE_TAG_SOIL_MULCH,
+        "concrete" | "stone" | "granite" | "masonry" | "sandstone" => SURFACE_TAG_STONE_CONCRETE,
+        "glass-block" | "glassblock" => SURFACE_TAG_GLASS_BLOCK,
+        _ => SURFACE_TAG_GENERIC,
+    }
+}
+
+/// Encode a 4-bit semantic surface tag ID into `PropMaterial.flags` bits `28..31`.
+pub const fn surface_tag_flags(tag: u32) -> u32 {
+    (tag & 0xf) << P_SURFACE_TAG_SHIFT
+}
+
+/// Decode the 4-bit semantic surface tag ID from `PropMaterial.flags`.
+pub const fn surface_tag_of(flags: u32) -> u32 {
+    (flags >> P_SURFACE_TAG_SHIFT) & 0xf
+}
+
+/// Descriptor of a hero prop GLB whose native 4K PBR textures (albedo, normal, ORM) are
+/// cooked to BC7 mip chains on demand under `SF_PHOTOREAL` and cached in `<cache>/props/`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeroPbrAsset {
+    pub label: String,
+    pub path: String,
+    pub sha256: String,
+    pub bytes: u64,
+}
+
+/// Full BC7 mip chains (`res` down to 4x4) for one hero prop's `[albedo, normal, orm]`.
+pub struct CookedHeroPbr {
+    pub res: u32,
+    pub mips: u32,
+    /// `[0]=albedo (Bc7RgbaUnormSrgb)`, `[1]=normal (Bc7RgbaUnorm)`, `[2]=orm (Bc7RgbaUnorm)`.
+    /// Each entry holds concatenated BC7 mip bytes from mip 0 (`res`) down to mip `mips - 1` (`4x4`).
+    pub channels: [Vec<u8>; 3],
+}
 
 pub struct PropLibrary {
     pub vertices: Vec<PropVertex>,
@@ -159,6 +226,13 @@ pub struct PropLibrary {
     /// (`--leaf-pbr`, with `arbor`) the alpha-tested parts of the meshes from `arbor.first_mesh`
     /// draw in the leaf pipeline (props.rs `leaf_pbr_from`).
     pub leaf_pbr: bool,
+    /// Hero prop GLBs whose native 4K PBR maps are cooked to cached BC7 texture arrays on demand
+    /// when `SF_PHOTOREAL` is active (`PropMaterial.params[3]` carries `(index + 1) as f32`).
+    pub hero_pbr: Vec<HeroPbrAsset>,
+    /// Runtime repo root (populated by `load_full`/`cook_full`, not serialized in `.eopl`).
+    pub hero_repo: Option<std::path::PathBuf>,
+    /// Runtime cache root (populated by `load_full`, not serialized in `.eopl`).
+    pub hero_cache: Option<std::path::PathBuf>,
 }
 
 #[derive(Default)]
@@ -376,14 +450,23 @@ pub fn district_light_sockets(repo: &Path, js: &JsProps) -> Vec<(eo_props::Model
 /// `district_light_sockets` with the street props read by `prop` (kind -> file).
 pub fn district_light_sockets_with(repo: &Path, prop: impl Fn(&str) -> Option<eo_props::data::StreetProp>) -> Vec<(eo_props::Model, Vec<([f32; 3], [f32; 4])>)> {
     use eo_props::Model;
-    [("lampCobra", Model::LampCobra), ("lampBanner", Model::LampBanner), ("lampHistoric", Model::LampHistoric)]
+    let mut out: Vec<(Model, Vec<([f32; 3], [f32; 4])>)> = [("lampCobra", Model::LampCobra), ("lampBanner", Model::LampBanner), ("lampHistoric", Model::LampHistoric)]
         .into_iter()
         .filter_map(|(name, model)| {
             let g = read_glb(repo, &prop(name)?).ok()?;
             let s = luminaire_sockets(&glow_parts(&g));
             (!s.is_empty()).then_some((model, s))
         })
-        .collect()
+        .collect();
+    if let Some(p) = prop("lampEmbarcadero").or_else(|| eo_props::embarcadero_props::try_load(repo).map(|a| a.lamp)) {
+        if let Ok(g) = read_glb(repo, &p) {
+            let s = luminaire_sockets(&glow_parts(&g));
+            if !s.is_empty() {
+                out.push((Model::LampEmbarcadero, s));
+            }
+        }
+    }
+    out
 }
 
 /// Read a hash-verified GLB: the default scene's meshes in world frame, and
@@ -446,7 +529,11 @@ pub(crate) fn read_glb(repo: &Path, prop: &eo_props::data::StreetProp) -> Result
     }
     let atlas = if g.glazing.is_some() {
         gltf.materials().find(|mat| mat.name() == Some("BoatAtlas"))
-    } else { gltf.materials().next() };
+    } else {
+        gltf.materials()
+            .find(|mat| mat.pbr_metallic_roughness().base_color_texture().is_some())
+            .or_else(|| gltf.materials().next())
+    };
     if let Some(mat) = atlas {
         let pbr = mat.pbr_metallic_roughness();
         let tex = [pbr.base_color_texture().map(|t| t.texture()), mat.normal_texture().map(|t| t.texture()), pbr.metallic_roughness_texture().map(|t| t.texture())];
@@ -691,6 +778,13 @@ impl PropLibrary {
             h.update(wm.prop.sha256.as_bytes());
             h.update(wm.recessed.sha256.as_bytes());
         }
+        // Embarcadero hero street props (`embarcadero-props-v1.provenance.json`).
+        if let Some(emb) = eo_props::embarcadero_props::cached() {
+            h.update(b"embarcadero-props-v2-4k-tags");
+            h.update(emb.lamp.sha256.as_bytes());
+            h.update(emb.cafe_patio.sha256.as_bytes());
+            h.update(emb.tree_grate.sha256.as_bytes());
+        }
         h.update(bytemuck::cast_slice(&dome));
         if let Some(ez) = x.ez {
             for ((sp, form), m) in &ez.street {
@@ -846,11 +940,14 @@ impl PropLibrary {
         let tag = if absent.contains('0') { format!("-{absent}") } else { String::new() };
         let path = cache_dir.map(|d| d.join("props").join(format!("{}{tag}.eopl", Self::key_with(js, x, dome))));
         if let Some(p) = &path {
-            if let Ok(l) = Self::read_cache(p) {
+            if let Ok(mut l) = Self::read_cache(p) {
+                l.hero_repo = Some(repo.to_path_buf());
+                l.hero_cache = cache_dir.map(Path::to_path_buf);
                 return Ok(l);
             }
         }
-        let lib = Self::cook_full(repo, js, lens_dia_m, x, dome)?;
+        let mut lib = Self::cook_full(repo, js, lens_dia_m, x, dome)?;
+        lib.hero_cache = cache_dir.map(Path::to_path_buf);
         if let Some(p) = &path {
             if let Err(e) = lib.write_cache(p) {
                 eprintln!("props: library cache not written ({e:#})");
@@ -1289,15 +1386,53 @@ impl PropLibrary {
                 }
             }
         }
-        // Tactile pad: unit quad (x -0.5..0.5, z -0.5..0.5) facing up, Federal Yellow (`domePadYellow`).
+        // Tactile pad: ADA/Caltrans unit detectable-warning tile (x -0.5..0.5, z -0.5..0.5),
+        // Federal Yellow (`domePadYellow`): raised dome field (`y = +0.006 m`) surrounded by
+        // a grounded beveled polymer perimeter lip dropping flush to the ramp (`y = 0`) and a
+        // thin bottom tuck skirt (`y = -0.012 m`) so sloped curb ramps never show a floating gap.
         {
             let yellow = srgb_hex(js.consts["domePadYellow"].as_str().unwrap_or("#cda336"));
+            let scale_col = |c: [u8; 3], k: f32| [(c[0] as f32 * k).clamp(0.0, 255.0) as u8, (c[1] as f32 * k).clamp(0.0, 255.0) as u8, (c[2] as f32 * k).clamp(0.0, 255.0) as u8];
+            let bevel_col = scale_col(yellow, 0.86);
+            let skirt_col = scale_col(yellow, 0.54);
+            let inner = 0.468f32;
+            let outer = 0.5f32;
+            let top_y = 0.006f32;
+            let foot_y = -0.012f32;
+            let ic = [(-inner, -inner), (inner, -inner), (inner, inner), (-inner, inner)];
+            let oc = [(-outer, -outer), (outer, -outer), (outer, outer), (-outer, outer)];
+            // Top dome field (2 triangles, UV & local coordinates preserved for procedural domes).
             let base = b.v.len() as u32;
-            for (x, z) in [(-0.5f32, -0.5f32), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
-                b.vert([x, 0.0, z], [0.0, 1.0, 0.0], [x + 0.5, z + 0.5], yellow, m_pad);
+            for (x, z) in ic {
+                b.vert([x, top_y, z], [0.0, 1.0, 0.0], [x + 0.5, z + 0.5], yellow, m_pad);
             }
             b.tri(false, base, base + 2, base + 1);
             b.tri(false, base, base + 3, base + 2);
+            // 4 beveled polymer perimeter lip faces + 4 grounded vertical tuck skirt faces.
+            let edge_norms = [[0.0f32, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]];
+            for e in 0..4 {
+                let next = (e + 1) % 4;
+                let (ix0, iz0) = ic[e];
+                let (ix1, iz1) = ic[next];
+                let (ox0, oz0) = oc[e];
+                let (ox1, oz1) = oc[next];
+                let en = edge_norms[e];
+                let bn = [en[0] * 0.44, 0.898, en[2] * 0.44];
+                let b0 = b.v.len() as u32;
+                b.vert([ix0, top_y, iz0], bn, [ix0 + 0.5, iz0 + 0.5], yellow, m_pad);
+                b.vert([ix1, top_y, iz1], bn, [ix1 + 0.5, iz1 + 0.5], yellow, m_pad);
+                b.vert([ox1, 0.0, oz1], bn, [ox1 + 0.5, oz1 + 0.5], bevel_col, m_pad);
+                b.vert([ox0, 0.0, oz0], bn, [ox0 + 0.5, oz0 + 0.5], bevel_col, m_pad);
+                b.tri(false, b0, b0 + 1, b0 + 2);
+                b.tri(false, b0, b0 + 2, b0 + 3);
+                let s0 = b.v.len() as u32;
+                b.vert([ox0, 0.0, oz0], en, [ox0 + 0.5, oz0 + 0.5], bevel_col, m_pad);
+                b.vert([ox1, 0.0, oz1], en, [ox1 + 0.5, oz1 + 0.5], bevel_col, m_pad);
+                b.vert([ox1, foot_y, oz1], en, [ox1 + 0.5, oz1 + 0.5], skirt_col, m_pad);
+                b.vert([ox0, foot_y, oz0], en, [ox0 + 0.5, oz0 + 0.5], skirt_col, m_pad);
+                b.tri(false, s0, s0 + 1, s0 + 2);
+                b.tri(false, s0, s0 + 2, s0 + 3);
+            }
             finish(&mut b, &mut meshes, &mut all_v, &mut all_i);
         }
         let n = meshes.len() as u32;
@@ -1418,6 +1553,9 @@ impl PropLibrary {
             dome,
             leaf_pbr: extras.leaf_pbr && arbor.is_some(),
             arbor,
+            hero_pbr: info.hero_pbr,
+            hero_repo: Some(repo.to_path_buf()),
+            hero_cache: None,
         })
     }
 
@@ -1460,6 +1598,13 @@ impl PropLibrary {
         // (`--arbor`) the arbor trees' first mesh, the leaf pipeline's switch, their kit layers (empty: none)
         let arbor: Vec<u32> = self.arbor.as_ref().map(|a| [vec![a.first_mesh, self.leaf_pbr as u32], a.layers.clone()].concat()).unwrap_or_default();
         put(&mut out, bytemuck::cast_slice(&arbor));
+        put(&mut out, &(self.hero_pbr.len() as u64).to_le_bytes());
+        for a in &self.hero_pbr {
+            put(&mut out, a.label.as_bytes());
+            put(&mut out, a.path.as_bytes());
+            put(&mut out, a.sha256.as_bytes());
+            put(&mut out, &a.bytes.to_le_bytes());
+        }
         let digest = sha2::Sha256::digest(&out);
         out.extend_from_slice(&digest);
         if let Some(d) = path.parent() {
@@ -1522,6 +1667,17 @@ impl PropLibrary {
             [first, pbr, layers @ ..] => (Some(crate::props_lib2::arbor_models::ArborCooked { first_mesh: *first, layers: layers.to_vec() }), *pbr != 0),
             _ => (None, false),
         };
+        let mut hero_pbr = vec![];
+        if let Ok(nh_bytes) = take() {
+            let nh = u64::from_le_bytes(nh_bytes.try_into()?) as usize;
+            for _ in 0..nh {
+                let label = String::from_utf8(take()?.to_vec())?;
+                let path = String::from_utf8(take()?.to_vec())?;
+                let sha256 = String::from_utf8(take()?.to_vec())?;
+                let bytes = u64::from_le_bytes(take()?.try_into()?);
+                hero_pbr.push(HeroPbrAsset { label, path, sha256, bytes });
+            }
+        }
         Ok(Self {
             vertices,
             indices,
@@ -1541,6 +1697,9 @@ impl PropLibrary {
             dome,
             arbor,
             leaf_pbr,
+            hero_pbr,
+            hero_repo: None,
+            hero_cache: None,
         })
     }
 
@@ -2118,8 +2277,8 @@ pub fn is_rt_tree_model(model: u32) -> bool {
 /// bike racks, news boxes, boats, yard fences/items/backs — skipping only flat ground pads/grass).
 pub fn is_rt_prop_model(model: u32) -> bool {
     use crate::props_lib2::{
-        BOAT_BASE, MAX_SIGN_VARIANTS, OH_BASE, OH_SIGN_BASE, SIGN_MODEL_BASE, SIGNAL_LAMP_BASE, SIGNAL_LAMP_MODELS,
-        SIGNAL_POLE_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE, yard_backs,
+        BOAT_BASE, FERRY_CAFE_PATIO, LAMP_EMBARCADERO, MAX_SIGN_VARIANTS, OH_BASE, OH_SIGN_BASE, SIGN_MODEL_BASE,
+        SIGNAL_LAMP_BASE, SIGNAL_LAMP_MODELS, SIGNAL_POLE_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE, yard_backs,
     };
     use eo_props::Model as M;
     if is_rt_tree_model(model) {
@@ -2129,6 +2288,8 @@ pub fn is_rt_prop_model(model: u32) -> bool {
         || (BOAT_BASE..SIGN_MODEL_BASE).contains(&model)
         || (SIGN_MODEL_BASE..SIGNAL_POLE_BASE).contains(&model)
         || (SIGNAL_POLE_BASE..SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS).contains(&model)
+        || model == LAMP_EMBARCADERO
+        || model == FERRY_CAFE_PATIO
         || model == YARD_FENCE
         || (YARD_ITEM_BASE..YARD_BACK_BASE + yard_backs::COUNT).contains(&model)
     {
@@ -2169,6 +2330,230 @@ pub fn is_rt_prop_model(model: u32) -> bool {
             || m == M::PedSignalPost as u32
             || m == M::SignalCabinet as u32
     )
+}
+
+const HERO_PBR_MAGIC: &[u8; 8] = b"EOHP0001";
+
+/// Number of BC7 mip levels from `res` down to `4x4` (inclusive; e.g. 11 for 4096, 10 for 2048).
+pub fn hero_mip_count(res: u32) -> u32 {
+    assert!(res >= 4 && res.is_power_of_two(), "hero BC7 resolution must be a power of 2 >= 4, got {res}");
+    res.ilog2() - 1
+}
+
+/// Total byte length of one channel's BC7 mip chain from `res` down to `4x4`.
+pub fn hero_bc7_chain_bytes(res: u32) -> usize {
+    (0..hero_mip_count(res)).map(|m| eo_assets::bc::bc7_bytes(res >> m, res >> m)).sum()
+}
+
+fn linear_to_srgb_u8_hero(v: f32) -> u8 {
+    let c = v.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (s.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// 2x2 box downsample for one hero-prop RGBA8 channel (`0` sRGB albedo, `1` tangent normal, `2` linear ORM).
+fn downsample_hero_rgba(src: &[u8], w: usize, channel: usize) -> Vec<u8> {
+    let nw = w / 2;
+    let mut out = vec![0u8; nw * nw * 4];
+    let srgb_lut: [f32; 256] = std::array::from_fn(|i| srgb_to_linear(i as f32 / 255.0));
+    for y in 0..nw {
+        let y0 = y * 2;
+        let y1 = y0 + 1;
+        for x in 0..nw {
+            let x0 = x * 2;
+            let x1 = x0 + 1;
+            let idx = [
+                (y0 * w + x0) * 4,
+                (y0 * w + x1) * 4,
+                (y1 * w + x0) * 4,
+                (y1 * w + x1) * 4,
+            ];
+            let o = (y * nw + x) * 4;
+            match channel {
+                0 => {
+                    for c in 0..3 {
+                        let avg = 0.25 * (srgb_lut[src[idx[0] + c] as usize]
+                            + srgb_lut[src[idx[1] + c] as usize]
+                            + srgb_lut[src[idx[2] + c] as usize]
+                            + srgb_lut[src[idx[3] + c] as usize]);
+                        out[o + c] = linear_to_srgb_u8_hero(avg);
+                    }
+                    out[o + 3] = 255;
+                }
+                1 => {
+                    let mut n = [0.0f32; 3];
+                    for &k in &idx {
+                        n[0] += src[k] as f32 * (2.0 / 255.0) - 1.0;
+                        n[1] += src[k + 1] as f32 * (2.0 / 255.0) - 1.0;
+                        n[2] += src[k + 2] as f32 * (2.0 / 255.0) - 1.0;
+                    }
+                    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    let [nx, ny, nz] = if len > 1e-6 { [n[0] / len, n[1] / len, n[2] / len] } else { [0.0, 0.0, 1.0] };
+                    out[o] = ((nx * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+                    out[o + 1] = ((ny * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+                    out[o + 2] = ((nz * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+                    out[o + 3] = 255;
+                }
+                _ => {
+                    for c in 0..3 {
+                        let sum = src[idx[0] + c] as u32
+                            + src[idx[1] + c] as u32
+                            + src[idx[2] + c] as u32
+                            + src[idx[3] + c] as u32;
+                        out[o + c] = ((sum + 2) >> 2) as u8;
+                    }
+                    out[o + 3] = 255;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn prepare_hero_mip0(map: Option<&(usize, usize, Vec<u8>)>, res: u32, channel: usize) -> Vec<u8> {
+    let default_px = match channel {
+        0 => [255u8, 255, 255, 255],
+        1 => [128u8, 128, 255, 255],
+        _ => [255u8, 255, 0, 255],
+    };
+    let Some((w, h, rgb)) = map else {
+        return flat_layer(default_px, res);
+    };
+    let r = res as usize;
+    if *w == r && *h == r {
+        let mut out = Vec::with_capacity(r * r * 4);
+        for px in rgb.chunks_exact(3) {
+            out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
+        return out;
+    }
+    if *w == *h && *w > r && w.is_power_of_two() {
+        let mut cur = Vec::with_capacity((*w) * (*h) * 4);
+        for px in rgb.chunks_exact(3) {
+            cur.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
+        let mut side = *w;
+        while side > r {
+            cur = downsample_hero_rgba(&cur, side, channel);
+            side /= 2;
+        }
+        return cur;
+    }
+    resample(*w, *h, rgb, 3, res)
+}
+
+fn encode_hero_channel_bc7(mip0: Vec<u8>, res: u32, channel: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(hero_bc7_chain_bytes(res));
+    let mut rgba = mip0;
+    let mut r = res;
+    loop {
+        out.extend_from_slice(&eo_assets::bc::bc7_rgba(&rgba, r, r));
+        if r <= 4 {
+            break;
+        }
+        rgba = downsample_hero_rgba(&rgba, r as usize, channel);
+        r >>= 1;
+    }
+    out
+}
+
+fn hero_pbr_cache_path(cache_dir: &Path, asset: &HeroPbrAsset, res: u32) -> std::path::PathBuf {
+    let short = &asset.sha256[..16.min(asset.sha256.len())];
+    cache_dir.join("props").join(format!("hero-bc7-v1-{short}-{res}.eohp"))
+}
+
+fn read_hero_pbr_cache(path: &Path, want_res: u32) -> Result<CookedHeroPbr> {
+    use sha2::Digest;
+    let bytes = std::fs::read(path)?;
+    if bytes.len() < 8 + 8 + 32 {
+        bail!("short hero PBR cache");
+    }
+    let (body, digest) = bytes.split_at(bytes.len() - 32);
+    if sha2::Sha256::digest(body).as_slice() != digest {
+        bail!("hero PBR cache digest mismatch");
+    }
+    if &body[..8] != HERO_PBR_MAGIC {
+        bail!("hero PBR cache magic mismatch");
+    }
+    let res = u32::from_le_bytes(body[8..12].try_into()?);
+    let mips = u32::from_le_bytes(body[12..16].try_into()?);
+    if res != want_res || mips != hero_mip_count(want_res) {
+        bail!("hero PBR cache resolution mismatch ({res} != {want_res})");
+    }
+    let want_len = hero_bc7_chain_bytes(want_res);
+    let mut at = 16usize;
+    let mut ch = [Vec::new(), Vec::new(), Vec::new()];
+    for slot in &mut ch {
+        let len = u64::from_le_bytes(body.get(at..at + 8).ok_or_else(|| anyhow!("truncated"))?.try_into()?) as usize;
+        at += 8;
+        if len != want_len {
+            bail!("hero PBR cache channel size mismatch ({len} != {want_len})");
+        }
+        let slice = body.get(at..at + len).ok_or_else(|| anyhow!("truncated"))?;
+        at += len;
+        *slot = slice.to_vec();
+    }
+    Ok(CookedHeroPbr { res, mips, channels: ch })
+}
+
+fn write_hero_pbr_cache(path: &Path, cooked: &CookedHeroPbr) -> Result<()> {
+    use sha2::Digest;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let mut out = Vec::with_capacity(16 + 3 * (8 + cooked.channels[0].len()) + 32);
+    out.extend_from_slice(HERO_PBR_MAGIC);
+    out.extend_from_slice(&cooked.res.to_le_bytes());
+    out.extend_from_slice(&cooked.mips.to_le_bytes());
+    for c in &cooked.channels {
+        out.extend_from_slice(&(c.len() as u64).to_le_bytes());
+        out.extend_from_slice(c);
+    }
+    let digest = sha2::Sha256::digest(&out);
+    out.extend_from_slice(&digest);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("tmp.{}.{seq}", std::process::id()));
+    std::fs::write(&tmp, &out)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Load a hero prop GLB's native PBR textures (SHA-256 verified) as BC7 mip chains (`res` down to 4x4),
+/// reading or populating `<cache_dir>/props/hero-bc7-v1-<sha16>-<res>.eohp`.
+pub fn cook_or_load_hero_pbr(repo: &Path, cache_dir: Option<&Path>, asset: &HeroPbrAsset, res: u32) -> Result<CookedHeroPbr> {
+    anyhow::ensure!(res >= 4 && res.is_power_of_two(), "hero BC7 resolution must be power-of-2 >= 4, got {res}");
+    let cache_path = cache_dir.map(|d| hero_pbr_cache_path(d, asset, res));
+    if let Some(p) = &cache_path {
+        if let Ok(cached) = read_hero_pbr_cache(p, res) {
+            return Ok(cached);
+        }
+    }
+    let prop = eo_props::data::StreetProp {
+        path: asset.path.clone(),
+        sha256: asset.sha256.clone(),
+        bytes: asset.bytes,
+        triangles: None,
+        dimensions_m: None,
+    };
+    let g = read_glb(repo, &prop)?;
+    let (c0, c1, c2) = std::thread::scope(|s| {
+        let m0 = prepare_hero_mip0(g.maps[0].as_ref(), res, 0);
+        let m1 = prepare_hero_mip0(g.maps[1].as_ref(), res, 1);
+        let m2 = prepare_hero_mip0(g.maps[2].as_ref(), res, 2);
+        let h0 = s.spawn(move || encode_hero_channel_bc7(m0, res, 0));
+        let h1 = s.spawn(move || encode_hero_channel_bc7(m1, res, 1));
+        let c2 = encode_hero_channel_bc7(m2, res, 2);
+        (h0.join().expect("hero albedo bc7"), h1.join().expect("hero normal bc7"), c2)
+    });
+    let cooked = CookedHeroPbr { res, mips: hero_mip_count(res), channels: [c0, c1, c2] };
+    if let Some(p) = &cache_path {
+        if let Err(e) = write_hero_pbr_cache(p, &cooked) {
+            eprintln!("props: hero BC7 cache {} not written ({e:#})", p.display());
+        }
+    }
+    Ok(cooked)
 }
 
 #[cfg(test)]
@@ -2227,7 +2612,8 @@ mod atlas_tests {
     #[test]
     fn rt_prop_and_tree_filters_cover_street_furniture_signs_boats_and_all_coastal_trees() {
         use crate::props_lib2::{
-            BOAT_BASE, MAX_SIGN_VARIANTS, OH_SIGN_BASE, SIGN_MODEL_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE,
+            BOAT_BASE, EMBARCADERO_TREE_GRATE, FERRY_CAFE_PATIO, LAMP_EMBARCADERO, MAX_SIGN_VARIANTS, OH_SIGN_BASE,
+            SIGN_MODEL_BASE, YARD_BACK_BASE, YARD_FENCE, YARD_ITEM_BASE,
             arbor_models::ARBOR_BASE,
             vegetation_models::{V_GARDEN, V_GARDEN_TREE, V_GARDEN_TREES, V_GRASS, V_SHRUB, V_TREE, V_TREES},
         };
@@ -2249,6 +2635,9 @@ mod atlas_tests {
         assert!(is_rt_prop_model(OH_SIGN_BASE + MAX_SIGN_VARIANTS - 1));
         assert!(is_rt_prop_model(SIGN_MODEL_BASE));
         assert!(is_rt_prop_model(BOAT_BASE));
+        assert!(is_rt_prop_model(LAMP_EMBARCADERO));
+        assert!(is_rt_prop_model(FERRY_CAFE_PATIO));
+        assert!(!is_rt_prop_model(EMBARCADERO_TREE_GRATE));
         assert!(is_rt_prop_model(YARD_FENCE));
         assert!(is_rt_prop_model(YARD_ITEM_BASE));
         assert!(is_rt_prop_model(YARD_BACK_BASE));
@@ -2266,5 +2655,145 @@ mod atlas_tests {
         }
         assert!(is_rt_tree_model(ARBOR_BASE));
         assert!(is_rt_tree_model(M::Palm as u32));
+    }
+
+    #[test]
+    fn embarcadero_lamp_extracts_twin_luminaire_sockets_from_shipped_glb() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let js = eo_props::JsProps::load().expect("js props");
+        let sockets = district_light_sockets(&repo, &js);
+        let (_, twin) = sockets
+            .iter()
+            .find(|(m, _)| *m == eo_props::Model::LampEmbarcadero)
+            .expect("LampEmbarcadero twin sockets missing");
+        assert_eq!(twin.len(), 2, "expected 2 twin globe sockets on lampEmbarcadero-v1.glb, got {}", twin.len());
+        let mut xs: Vec<f32> = twin.iter().map(|(c, _)| c[0]).collect();
+        xs.sort_by(|a, b| a.total_cmp(b));
+        assert!((xs[0] + 0.68).abs() < 0.05 && (xs[1] - 0.68).abs() < 0.05, "unexpected twin arm X centers: {xs:?}");
+        for (c, params) in twin {
+            assert!((c[1] - 4.975).abs() < 0.12, "unexpected globe height y={}", c[1]);
+            assert!((params[3] - 0.5).abs() < 1e-4, "each twin globe must carry 0.5 light share, got {}", params[3]);
+        }
+    }
+
+    #[test]
+    fn semantic_surface_tag_parser_maps_all_round2_material_names() {
+        let cases = [
+            ("lamp_painted_metal:painted-metal", SURFACE_TAG_PAINTED_METAL),
+            ("lamp_zinc_cap:metal", SURFACE_TAG_BARE_METAL),
+            ("lamp_fasteners:iron", SURFACE_TAG_CAST_IRON),
+            ("lamp_glass:emissive-glass", SURFACE_TAG_EMISSIVE_GLASS),
+            ("patio_umbrella_canvas:fabric", SURFACE_TAG_FABRIC),
+            ("patio_umbrella_wood:wood", SURFACE_TAG_WOOD),
+            ("patio_railing_iron:painted-metal", SURFACE_TAG_PAINTED_METAL),
+            ("patio_bistro_metal:painted-metal", SURFACE_TAG_PAINTED_METAL),
+            ("patio_planter_soil:soil", SURFACE_TAG_SOIL_MULCH),
+            ("patio_planter_foliage:foliage", SURFACE_TAG_FOLIAGE),
+            ("grate_cast_iron:cast-iron", SURFACE_TAG_CAST_IRON),
+            ("grate_steel_rim:steel", SURFACE_TAG_CAST_IRON),
+            ("grate_bark_mulch:organic-mulch", SURFACE_TAG_SOIL_MULCH),
+            ("ferry-building:ribbon-concrete:concrete", SURFACE_TAG_STONE_CONCRETE),
+            ("ferry-building:ribbon-glass:glass-block", SURFACE_TAG_GLASS_BLOCK),
+            ("untagged_material", SURFACE_TAG_GENERIC),
+        ];
+        for (name, want) in cases {
+            let got = surface_tag_for_material(name);
+            assert_eq!(got, want, "material `{name}` mapped to tag {got}, expected {want}");
+            let flags = P_TEX | P_GLB_MAPS | P_PARK_BOTANICAL | P_LAMP_GLOW | surface_tag_flags(got);
+            assert_eq!(surface_tag_of(flags), want, "flag roundtrip failed for `{name}`");
+            assert_eq!(flags & P_PARK_BOTANICAL, P_PARK_BOTANICAL, "surface tag must not clobber bit 27");
+        }
+    }
+
+    #[test]
+    fn embarcadero_hero_glbs_carry_native_4k_maps_and_semantic_tags() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let emb = eo_props::embarcadero_props::load(&repo).expect("embarcadero provenance");
+        let check = |label: &str, prop: &eo_props::data::StreetProp, want_tags: &[u32]| {
+            let g = read_glb(&repo, prop).unwrap_or_else(|e| panic!("{label}: read_glb failed: {e:#}"));
+            for (k, ch_name) in [(0, "albedo"), (1, "normal"), (2, "orm")] {
+                let (w, h, _) = g.maps[k].as_ref().unwrap_or_else(|| panic!("{label}: missing {ch_name} map"));
+                assert_eq!((*w, *h), (4096, 4096), "{label}: {ch_name} must be native 4096x4096, got {w}x{h}");
+            }
+            let got_tags: std::collections::BTreeSet<u32> = g.parts.iter().map(|(n, _, _)| surface_tag_for_material(n)).collect();
+            for &t in want_tags {
+                assert!(got_tags.contains(&t), "{label}: missing expected semantic surface tag {t} (got {got_tags:?} from parts {:?})", g.parts.iter().map(|p| &p.0).collect::<Vec<_>>());
+            }
+        };
+        check("lampEmbarcadero", &emb.lamp, &[SURFACE_TAG_PAINTED_METAL, SURFACE_TAG_BARE_METAL, SURFACE_TAG_CAST_IRON, SURFACE_TAG_EMISSIVE_GLASS]);
+        check("ferryCafePatio", &emb.cafe_patio, &[SURFACE_TAG_FABRIC, SURFACE_TAG_WOOD, SURFACE_TAG_PAINTED_METAL, SURFACE_TAG_SOIL_MULCH, SURFACE_TAG_FOLIAGE]);
+        check("embarcaderoTreeGrate", &emb.tree_grate, &[SURFACE_TAG_CAST_IRON, SURFACE_TAG_SOIL_MULCH]);
+    }
+
+    #[test]
+    fn hero_pbr_bc7_cook_and_disk_cache_roundtrip() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let emb = eo_props::embarcadero_props::load(&repo).expect("embarcadero provenance");
+        let asset = HeroPbrAsset {
+            label: "embarcaderoTreeGrate".into(),
+            path: emb.tree_grate.path.clone(),
+            sha256: emb.tree_grate.sha256.clone(),
+            bytes: emb.tree_grate.bytes,
+        };
+        let tmp_dir = std::env::temp_dir().join(format!("eo-hero-bc7-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        // Cook at 64x64 for fast unit-test BC7 roundtrip while validating full mip chain + cache integrity.
+        let cooked = cook_or_load_hero_pbr(&repo, Some(&tmp_dir), &asset, 64).expect("cook bc7");
+        assert_eq!(cooked.res, 64);
+        assert_eq!(cooked.mips, hero_mip_count(64));
+        let want_bytes = hero_bc7_chain_bytes(64);
+        for c in &cooked.channels {
+            assert_eq!(c.len(), want_bytes);
+        }
+        let cache_file = hero_pbr_cache_path(&tmp_dir, &asset, 64);
+        assert!(cache_file.is_file(), "expected cache file at {}", cache_file.display());
+        let warm = cook_or_load_hero_pbr(&repo, Some(&tmp_dir), &asset, 64).expect("warm cache read");
+        assert_eq!(warm.channels, cooked.channels);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn embarcadero_cooked_library_assigns_semantic_tags_and_hero_layers_with_zero_extra_meshes() {
+        use crate::props_lib2::{EMBARCADERO_TREE_GRATE, FERRY_CAFE_PATIO, LAMP_EMBARCADERO, LibExtras};
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let js = eo_props::JsProps::load().expect("js props");
+        let extras = LibExtras { luminaires: true, ..Default::default() };
+        let lib = PropLibrary::cook_full(&repo, &js, 0.30, &extras, [0.0; 4]).expect("cook library");
+        assert_eq!(lib.hero_pbr.len(), 3, "expected 3 Embarcadero hero PBR assets, got {}", lib.hero_pbr.len());
+        let check_model = |model_id: u32, want_hero_param: f32, want_tags: &[u32], require_glow: bool| {
+            let model = lib.models[model_id as usize];
+            assert_ne!(model.meshes[0], NONE, "model {model_id} missing LOD0 mesh");
+            let gm = lib.meshes[model.meshes[0] as usize];
+            let mut got_tags = std::collections::BTreeSet::new();
+            let mut saw_glow = false;
+            for &idx in &lib.indices[gm.first as usize..(gm.first + gm.count) as usize] {
+                let v = lib.vertices[(gm.base_vertex + idx as i32) as usize];
+                let mat = lib.materials[v.material as usize];
+                assert_eq!(mat.params[3], want_hero_param, "model {model_id} vertex missing hero layer param {want_hero_param}");
+                assert!(mat.layer > 0, "model {model_id} must keep valid fallback kit layer for --no-photoreal");
+                let tag = surface_tag_of(mat.flags);
+                got_tags.insert(tag);
+                if (mat.flags & P_LAMP_GLOW) != 0 {
+                    saw_glow = true;
+                    assert_eq!(tag, SURFACE_TAG_EMISSIVE_GLASS);
+                }
+            }
+            for &t in want_tags {
+                assert!(got_tags.contains(&t), "model {model_id} LOD0 missing semantic tag {t}; got {got_tags:?}");
+            }
+            if require_glow {
+                assert!(saw_glow, "model {model_id} missing P_LAMP_GLOW on emissive glass vertices");
+            }
+        };
+        check_model(LAMP_EMBARCADERO, 1.0, &[SURFACE_TAG_PAINTED_METAL, SURFACE_TAG_BARE_METAL, SURFACE_TAG_CAST_IRON, SURFACE_TAG_EMISSIVE_GLASS], true);
+        check_model(FERRY_CAFE_PATIO, 2.0, &[SURFACE_TAG_FABRIC, SURFACE_TAG_WOOD, SURFACE_TAG_PAINTED_METAL, SURFACE_TAG_SOIL_MULCH, SURFACE_TAG_FOLIAGE], false);
+        check_model(EMBARCADERO_TREE_GRATE, 3.0, &[SURFACE_TAG_CAST_IRON, SURFACE_TAG_SOIL_MULCH], false);
+        // Verify `.eopl` cache serialization roundtrips `hero_pbr` intact.
+        let tmp = std::env::temp_dir().join(format!("eo-props-lib-roundtrip-{}.eopl", std::process::id()));
+        lib.write_cache(&tmp).expect("write eopl");
+        let reloaded = PropLibrary::read_cache(&tmp).expect("read eopl");
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(reloaded.hero_pbr, lib.hero_pbr);
+        assert_eq!(reloaded.materials.len(), lib.materials.len());
     }
 }

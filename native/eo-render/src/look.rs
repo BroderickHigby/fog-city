@@ -640,6 +640,12 @@ pub struct LookOptions {
     /// interactive impulses (player feet/shoes, boats, vehicles, rain), and continuous PPR
     /// reflections across ocean/beaches, wet sand, park lakes, and rain puddles.
     pub liquid_physics: bool,
+    /// (`--photoreal` / `--no-photoreal`; off by default in every tier and the play look)
+    /// Unified photorealism lookdev pass (`ShaderFeatures::photoreal`, `SF_PHOTOREAL`,
+    /// `// sf:PHOTOREAL+`, `// sf:PHOTOREAL_CITY+`) bundling calibrated lighting/GI, surface
+    /// PBR/roughness/glass/foliage/wetness, and photographic tone-mapping/optics. Off: compiles
+    /// out completely, restoring exact baseline output and 0.0 ms cost.
+    pub photoreal: bool,
     /// (`--photo-tonemap` / `--no-photo-tonemap`; off by default on `medium`, enabled in
     /// `--play-look` / `--play`) Photographic filmic AgX S-curve, crisp non-crushing shadow toe,
     /// hue-preserving highlight roll-off, and sky-suppressed ground-weighted overcast exposure
@@ -978,6 +984,7 @@ impl Default for LookOptions {
             far_haze: false,
             far_filter: false,
             liquid_physics: true,
+            photoreal: false,
             photo_tonemap: false,
             station_patina: false,
             station_gi: false,
@@ -2196,6 +2203,9 @@ pub struct ShaderFeatures {
     pub liquid_physics: bool,
     /// Multi-weather aerial & coastal ocean cinematography (`--aerial-ocean` / `--no-aerial-ocean`, default on).
     pub aerial_ocean: bool,
+    /// Unified photorealism lookdev pass (`--photoreal`; `SF_PHOTOREAL`, `// sf:PHOTOREAL+`,
+    /// `// sf:PHOTOREAL_CITY+`). Opt-in (`ALL` and `NONE` leave it false; inert when off).
+    pub photoreal: bool,
     /// Photographic filmic tone mapping and ground-weighted exposure metering (`--photo-tonemap`;
     /// `SF_PHOTO_TONEMAP`). Opt-in (`ALL` and `NONE` leave it false; inert on `medium`).
     pub photo_tonemap: bool,
@@ -2281,6 +2291,7 @@ impl ShaderFeatures {
         path_trace: false,
         liquid_physics: true,
         aerial_ocean: true,
+        photoreal: false,
         photo_tonemap: false,
         station_patina: false,
         global_gi: false,
@@ -2349,6 +2360,7 @@ impl ShaderFeatures {
         path_trace: false,
         liquid_physics: true,
         aerial_ocean: true,
+        photoreal: false,
         photo_tonemap: false,
         station_patina: false,
         global_gi: false,
@@ -2472,6 +2484,7 @@ impl ShaderFeatures {
             path_trace: o.lighting.path_trace,
             liquid_physics: o.liquid_physics,
             aerial_ocean: (o.water_features & crate::water::FEAT_AERIAL_OCEAN) != 0,
+            photoreal: o.photoreal,
             photo_tonemap: o.photo_tonemap,
             station_patina: o.station_patina,
             global_gi: o.global_gi,
@@ -2624,6 +2637,7 @@ impl ShaderFeatures {
         if !self.aerial_ocean {
             l.water_features &= !crate::water::FEAT_AERIAL_OCEAN;
         }
+        l.photoreal &= self.photoreal;
         l.photo_tonemap &= self.photo_tonemap;
         l.station_patina &= self.station_patina;
         l.global_gi &= self.global_gi;
@@ -2752,6 +2766,7 @@ impl ShaderFeatures {
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_LIQUID_PHYSICS", self.liquid_physics),
                 ("SF_AERIAL_OCEAN", self.aerial_ocean),
+                ("SF_PHOTOREAL", self.photoreal),
                 ("SF_PHOTO_TONEMAP", self.photo_tonemap),
                 ("SF_STATION_PATINA", self.station_patina),
                 ("SF_GLOBAL_GI", self.global_gi),
@@ -2985,6 +3000,10 @@ fn sf_select_full(
         // (`--aerial-ocean` / `--no-aerial-ocean`) multi-weather aerial & coastal ocean cinematography.
         "AERIAL_OCEAN" => f.aerial_ocean && weather_fx_floor,
         "AERIAL_OCEAN_ALL" => f.aerial_ocean,
+        // (`--photoreal`) unified photorealism lookdev pass (`PHOTOREAL`: all `sf_select` shaders;
+        // `PHOTOREAL_CITY`: city near/blend/post/AO only, stripped from props/agents base/far hlod for Metal IR headroom)
+        "PHOTOREAL" => f.photoreal,
+        "PHOTOREAL_CITY" => f.photoreal && weather_fx_floor,
         "PHOTO_TONEMAP" => f.photo_tonemap,
         "STATION_PATINA" => f.station_patina && weather_fx_floor,
         "STATION_PATINA_ALL" => f.station_patina,
@@ -6273,7 +6292,8 @@ impl LookGpu {
                     let need = self.sky.meter_reading_frame();
                     self.meter.poll(&self.device, need);
                     *self.meter_prior.lock().unwrap() = t.exposure_target;
-                    let photo_overcast = if self.options.photo_tonemap { t.weather.profile.overcast.clamp(0.0, 1.0) as f32 } else { 0.0 };
+                    // (`--photo-tonemap`'s sky-suppressed overcast metering; not under `--photoreal`, which takes precedence)
+                    let photo_overcast = if self.options.photo_tonemap && !self.options.photoreal { t.weather.profile.overcast.clamp(0.0, 1.0) as f32 } else { 0.0 };
                     self.meter.set_prior_photo(queue, t.exposure_target, self.sky.options().auto_exposure_v2, photo_overcast);
                     Some((self.meter.reading(need), self.display_shoulder()))
                 } else {
@@ -8212,6 +8232,48 @@ mod rt_shadows_tests {
         }
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b010 != 0).count(), 1, "cascade 1 refreshes once per 4 frames");
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b100 != 0).count(), 1, "cascade 2 refreshes once per 4 frames");
+    }
+
+    #[test]
+    fn photoreal_guard_contract_and_shader_validation() {
+        assert!(!LookOptions::default().photoreal, "photoreal must default off");
+        assert!(!ShaderFeatures::NONE.photoreal && !ShaderFeatures::ALL.photoreal, "photoreal opt-in in NONE and ALL");
+        assert!(!ShaderFeatures::of(&LookOptions::default(), false, false, false).photoreal);
+        let on_o = LookOptions { photoreal: true, ..LookOptions::default() };
+        let f_on = ShaderFeatures::of(&on_o, false, false, false);
+        assert!(f_on.photoreal && f_on.limit(&on_o).photoreal);
+        assert!(!ShaderFeatures::NONE.limit(&on_o).photoreal);
+
+        let sample = "// sf:PHOTOREAL+\nA\n// sf:end\n// sf:PHOTOREAL-\nB\n// sf:end\n// sf:PHOTOREAL_CITY+\nC\n// sf:end\n";
+        with_shader_features(ShaderFeatures::NONE, || {
+            let s = sf_select(sample);
+            assert!(!s.contains('A') && s.contains('B') && !s.contains('C'), "off: {s}");
+        });
+        let f_pr = ShaderFeatures { photoreal: true, ..ShaderFeatures::NONE };
+        with_shader_features(f_pr, || {
+            let full = sf_select_full(sample, true, true, true, true, false, WD_ALL);
+            assert!(full.contains('A') && !full.contains('B') && full.contains('C'), "city on: {full}");
+            let lean = sf_select_full(sample, false, false, true, false, false, 0);
+            assert!(lean.contains('A') && !lean.contains('B') && !lean.contains('C'), "props/agents/far strip PHOTOREAL_CITY: {lean}");
+        });
+
+        for photoreal in [false, true] {
+            let f = ShaderFeatures { photoreal, cinematic: true, camera: true, camera_bits: crate::cine_post::CAM_BITS_ALL, ..ShaderFeatures::NONE };
+            with_shader_features(f, || {
+                let want = format!("const SF_PHOTOREAL: bool = {photoreal};");
+                for (label, src) in [
+                    ("city", city_shader_source()),
+                    ("far", city_shader_source_far()),
+                    ("props base", props_city_base_source()),
+                    ("ao", ao_shader_source()),
+                    ("cine post", crate::cine_post::shader_source()),
+                    ("cine camera", crate::cine_post::camera_compute_source()),
+                ] {
+                    assert!(src.contains(&want), "{label} missing `{want}`");
+                    validate(label, &src);
+                }
+            });
+        }
     }
 }
 

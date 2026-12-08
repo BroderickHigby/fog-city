@@ -1520,9 +1520,9 @@ fn enrich_palm_layer(layer: &mut [Vec<u8>; 3]) {
                     layer[0][idx + 1] = ((u16::from(layer[0][idx + 1]) + u16::from(g) * 3) / 4) as u8;
                     layer[0][idx + 2] = ((u16::from(layer[0][idx + 2]) + u16::from(b) * 3) / 4) as u8;
                 } else if u >= 0.5 && v >= 0.5 {
-                    // Gently lift leaflet atlas luminance so `pr_palm` has full headroom
-                    // for warm sunlit translucent frond tips (`clamp(lum/band_lum, 0.5, 1.6)`).
-                    for (ch, gain) in [1.24f32, 1.30, 1.12].into_iter().enumerate() {
+                    // Gently lift leaflet atlas luminance so `pr_palm` keeps crisp sunlit
+                    // translucency without blowing out overcast/wet canopies.
+                    for (ch, gain) in [1.06f32, 1.08, 1.02].into_iter().enumerate() {
                         let lin = crate::props_lib::srgb_to_linear(layer[0][idx + ch] as f32 / 255.0);
                         layer[0][idx + ch] = to_srgb8((lin * gain).min(1.0));
                     }
@@ -1575,8 +1575,10 @@ fn push_palm_trunk_and_crownshaft(b: &mut Builder, mat: u32, high_detail: bool) 
 
     // 1. Sculpted organic ringed trunk (`uv.x < 0.5`, shaded by `pr_palm`'s diamond lattice)
     //    with an organic flared fibrous aerial root-buttress base (`y = -0.18..0.48 m`).
-    let radial = if high_detail { 24u32 } else { 14u32 };
-    let rings = if high_detail { 42u32 } else { 16u32 };
+    //    (merge) #94's lighter trunk (16/12 sides, 14/10 rings) plus the 4 high-detail rings
+    //    #67 added for the root collar.
+    let radial = if high_detail { 16u32 } else { 12u32 };
+    let rings = if high_detail { 18u32 } else { 10u32 };
     let y_min = -0.18f32;
     let y_max = 6.45f32;
     let t_base = b.v.len() as u32;
@@ -1641,8 +1643,8 @@ fn push_palm_trunk_and_crownshaft(b: &mut Builder, mat: u32, high_detail: bool) 
     }
 
     // 2. Sculpted golden-brown fibrous "pineapple" crownshaft (`0.5 <= uv.x < 0.75 && uv.y < 0.5`).
-    let c_rad = if high_detail { 24u32 } else { 14u32 };
-    let c_rings = if high_detail { 12u32 } else { 7u32 };
+    let c_rad = if high_detail { 18u32 } else { 12u32 };
+    let c_rings = if high_detail { 8u32 } else { 6u32 };
     let cy0 = 5.78f32;
     let cy1 = 7.64f32;
     let c_base = b.v.len() as u32;
@@ -1719,7 +1721,7 @@ fn push_palm_trunk_and_crownshaft(b: &mut Builder, mat: u32, high_detail: bool) 
             }
         }
         // Soft drooping golden-brown fibrous petticoat skirt bridging crownshaft to lower fronds.
-        let skirt_n = 22u32;
+        let skirt_n = 18u32;
         for k in 0..skirt_n {
             let h0 = hash3(k as i32, 7, 19, 431);
             let h1 = hash3(k as i32, 13, 29, 431);
@@ -1775,12 +1777,11 @@ fn push_curved_pinna(
     // Sweep leaflets gently forward along the frond's outward direction so
     // they feather naturally toward the frond tip instead of jutting like comb teeth.
     let rad_out = Vec3::new(base_mid.x, 0.0, base_mid.z).normalize_or(Vec3::X);
-    let swept_axis = axis + rad_out * (0.14 * len);
+    let swept_axis = axis + rad_out * (0.16 * len);
     // Arch gently upward at mid-blade and nod delicately downward at the tip.
-    let mid = base_mid + swept_axis * 0.46 + Vec3::Y * (0.058 * len);
-    let tip = base_mid + swept_axis * 1.00 - Vec3::Y * (0.085 * len);
-    let hb0 = half_base * 0.62;
-    let hb1 = half_base * 0.68;
+    let mid = base_mid + swept_axis * 0.44 + Vec3::Y * (0.062 * len);
+    let tip = base_mid + swept_axis * 1.02 - Vec3::Y * (0.095 * len);
+    let hb1 = half_base * 0.64;
 
     // Smooth normal blending geometric pinna face with upward-biased crown dome
     // so leaflets never snap harsh black and transmit warm sunlit translucency.
@@ -1788,10 +1789,10 @@ fn push_curved_pinna(
     if face_n.y < 0.0 {
         face_n = -face_n;
     }
-    let n_base = (face_n * 0.42 + palm_crown_dome_normal(base_mid) * 0.58)
+    let n_base = (face_n * 0.44 + palm_crown_dome_normal(base_mid) * 0.56)
         .normalize_or(Vec3::Y)
         .to_array();
-    let n_mid = (face_n * 0.45 + palm_crown_dome_normal(mid) * 0.55)
+    let n_mid = (face_n * 0.46 + palm_crown_dome_normal(mid) * 0.54)
         .normalize_or(Vec3::Y)
         .to_array();
     let n_tip = (face_n * 0.36 + palm_crown_dome_normal(tip) * 0.64)
@@ -1802,19 +1803,19 @@ fn push_curved_pinna(
     let outer = ((mid.x.hypot(mid.z) / 4.2) * 0.65 + ((mid.y - 5.5) / 4.5).clamp(0.0, 1.0) * 0.35)
         .clamp(0.0, 1.0);
     let c_base = [
-        (202.0 + 18.0 * outer) as u8,
-        (212.0 + 16.0 * outer) as u8,
-        (192.0 + 12.0 * outer) as u8,
+        (194.0 + 20.0 * outer) as u8,
+        (204.0 + 18.0 * outer) as u8,
+        (184.0 + 14.0 * outer) as u8,
     ];
     let c_mid = [
-        (236.0 + 18.0 * outer) as u8,
-        (244.0 + 11.0 * outer) as u8,
-        (214.0 + 10.0 * outer) as u8,
+        (232.0 + 18.0 * outer) as u8,
+        (240.0 + 13.0 * outer) as u8,
+        (210.0 + 12.0 * outer) as u8,
     ];
     let c_tip = [
         255u8,
         255u8,
-        (224.0 + 18.0 * seed_h).clamp(212.0, 245.0) as u8,
+        (222.0 + 18.0 * seed_h).clamp(210.0, 244.0) as u8,
     ];
 
     // Gently route a small organic fraction of lowest outer fronds to warm
@@ -1836,19 +1837,18 @@ fn push_curved_pinna(
     let sw_m = (0.24 + 0.52 * r_frac).to_bits();
     let sw_t = (0.30 + 0.62 * r_frac).to_bits();
 
-    let v0 = b.vert((base_mid - hb0).to_array(), n_base, [uv_base[0], v_b], c_base, mat);
-    let v1 = b.vert((base_mid + hb0).to_array(), n_base, [uv_base[0], v_b], c_base, mat);
-    let v2 = b.vert((mid + hb1).to_array(), n_mid, uv_m, c_mid, mat);
-    let v3 = b.vert((mid - hb1).to_array(), n_mid, uv_m, c_mid, mat);
-    let v4 = b.vert(tip.to_array(), n_tip, [uv_tip[0], v_t], c_tip, mat);
+    // Lean 4-vertex / 2-triangle arched diamond spear: slender petiole attachment
+    // at rachis, gently arched mid-blade, finely tapered nodding tip.
+    let v0 = b.vert(base_mid.to_array(), n_base, [uv_base[0], v_b], c_base, mat);
+    let v1 = b.vert((mid + hb1).to_array(), n_mid, uv_m, c_mid, mat);
+    let v2 = b.vert((mid - hb1).to_array(), n_mid, uv_m, c_mid, mat);
+    let v3 = b.vert(tip.to_array(), n_tip, [uv_tip[0], v_t], c_tip, mat);
     b.v[v0 as usize].pad = sw_b;
-    b.v[v1 as usize].pad = sw_b;
+    b.v[v1 as usize].pad = sw_m;
     b.v[v2 as usize].pad = sw_m;
-    b.v[v3 as usize].pad = sw_m;
-    b.v[v4 as usize].pad = sw_t;
+    b.v[v3 as usize].pad = sw_t;
     b.tri(false, v0, v1, v2);
-    b.tri(false, v0, v2, v3);
-    b.tri(false, v3, v2, v4);
+    b.tri(false, v2, v1, v3);
 }
 
 fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
@@ -1889,6 +1889,18 @@ fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
         let is_leaflet = uvs[0][0] >= 0.5 && uvs[0][1] >= 0.5
             && uvs[1][0] >= 0.5 && uvs[1][1] >= 0.5
             && uvs[2][0] >= 0.5 && uvs[2][1] >= 0.5;
+        // Trim steeply hanging raw dead-frond clubs below the crownshaft (replaced cleanly
+        // by the natural fibrous petticoat collar in `push_palm_trunk_and_crownshaft`).
+        let avg_y = (vs[0].pos[1] + vs[1].pos[1] + vs[2].pos[1]) / 3.0;
+        let avg_r = ((vs[0].pos[0] + vs[1].pos[0] + vs[2].pos[0]) / 3.0)
+            .hypot((vs[0].pos[2] + vs[1].pos[2] + vs[2].pos[2]) / 3.0);
+        let avg_v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3.0;
+        let is_hanging_dead = ((is_leaflet && avg_v < 0.625) || (!is_leaflet && avg_v < 0.125))
+            && avg_y < 6.85
+            && avg_r < 1.55;
+        if is_hanging_dead {
+            continue;
+        }
         if !is_leaflet {
             // Rachis triangle: lift smoothly with crown and give warm olive-gold shading.
             let mut ids = [0u32; 3];
@@ -1936,23 +1948,18 @@ fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
         push_curved_pinna(&mut b, mat, base_mid, half_base, axis, uv_b, uv_t, h0);
 
         if high_detail {
-            // Two interleaved sister pinnae bridging each coarse sawtooth notch,
-            // gently splayed in 3D multi-plane V-clusters like real Canary palm plumes.
+            // One interleaved 3D-splayed sister pinna bridging each sawtooth notch
+            // (doubling leaflet density to ~120 curved pinnae/frond while keeping
+            // total palm triangles lean for the 10 ms frame budget).
             let mut up_splay = axis.cross(along).normalize_or(Vec3::Y);
             if up_splay.y < 0.0 {
                 up_splay = -up_splay;
             }
             let splay_dir = if ti % 2 == 0 { 1.0f32 } else { -1.0 };
             let axis2 = axis * (0.90 + 0.14 * h1)
-                + up_splay * (splay_dir * 0.11 * axis.length())
-                + along * (0.10 * (h0 - 0.5));
-            push_curved_pinna(&mut b, mat, base_mid + along * 0.34, half_base * 0.92, axis2, uv_b, uv_t, h1);
-
-            let h2 = hash3(ti as i32, 31, 43, 709);
-            let axis3 = axis * (0.84 + 0.16 * h2)
-                - up_splay * (splay_dir * 0.09 * axis.length())
-                + along * (0.12 * (h2 - 0.5));
-            push_curved_pinna(&mut b, mat, base_mid + along * 0.68, half_base * 0.88, axis3, uv_b, uv_t, h2);
+                + up_splay * (splay_dir * 0.12 * axis.length())
+                + along * (0.12 * (h0 - 0.5));
+            push_curved_pinna(&mut b, mat, base_mid + along * 0.48, half_base * 0.90, axis2, uv_b, uv_t, h1);
         }
     }
 
@@ -1975,14 +1982,12 @@ fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
     };
 }
 
-/// Upgrade `Model::Palm` for Golden Gate Park (`wind_forms()`): replaces coarse
-/// single-triangle sawtooth leaflets with gracefully arching overlapping curved
-/// feather pinnae, adds a sculpted golden-brown fibrous pineapple crownshaft
-/// and petticoat transition, and enriches fibrous bark/frond textures in place.
+/// Upgrade `Model::Palm` (`palm-v2.glb`) for street and park Canary Island date palms:
+/// replaces coarse single-triangle sawtooth leaflets with gracefully arching overlapping
+/// curved feather pinnae, trims awkward vertical hanging dead clubs, adds a sculpted
+/// fibrous pineapple crownshaft + petticoat collar, and enriches bark/crownshaft texture
+/// detail in place (keeping `m1` far LOD lean for distant palms and RT BLAS).
 fn upgrade_park_palm(out: &mut Out) {
-    if !crate::park_tree_mesh::wind_forms() {
-        return;
-    }
     let palm_idx = eo_props::Model::Palm as usize;
     if palm_idx >= out.models.len() {
         return;
@@ -2013,9 +2018,6 @@ fn upgrade_park_palm(out: &mut Out) {
         }
     }
     rebuild_palm_mesh(out, m0, true);
-    if m1 != NONE && m1 != m0 && (m1 as usize) < out.meshes.len() {
-        rebuild_palm_mesh(out, m1, false);
-    }
 }
 
 // ------------------------------------------------------------------ scrub mounds (the third grass pass)

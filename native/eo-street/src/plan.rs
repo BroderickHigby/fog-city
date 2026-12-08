@@ -1721,6 +1721,9 @@ pub(crate) struct PadIndex {
 /// A walk point this far inside a pad's hull edge is on the pad (the mouths'
 /// own walks meet the hull's edge there).
 const PAD_SHRINK_M: f64 = 0.5;
+/// A walk or corner return this far inside its own junction's pad lies across
+/// the cross street's roadway (its approach was trimmed short) and gives way.
+pub(crate) const CORNER_IN_PAD_M: f64 = 1.5;
 const PAD_CELL_M: f64 = 24.0;
 
 fn pad_point_in_ring(x: f64, z: f64, ring: &[P2]) -> bool {
@@ -2154,12 +2157,19 @@ fn plan_carriageway_yield(entries: &mut [Entry], nodes: &[Node], o: &StreetOptio
                 continue;
             }
             let laterals: Vec<f64> = [0.15, 0.5, 0.85].iter().map(|f| side * (e.half + walk * f)).collect();
+            let own_pad = |px: f64, pz: f64| {
+                strict
+                    && [e.approach_start, e.approach_end]
+                        .into_iter()
+                        .flatten()
+                        .any(|(ni, _)| pads.deep_in_own_pad(px, pz, ni, CORNER_IN_PAD_M))
+            };
             let probe = |sv: f64| -> bool {
                 let f = e.frame(sv, false);
                 let mut hits = 0;
                 for (q, &lat) in laterals.iter().enumerate() {
                     let (px, pz) = (f.x + f.nx * lat * f.miter, f.z + f.nz * lat * f.miter);
-                    if on_roadway(px, pz, ei, f.nz, -f.nx) || pads.on_pad(px, pz, ei) {
+                    if on_roadway(px, pz, ei, f.nz, -f.nx) || pads.on_pad(px, pz, ei) || own_pad(px, pz) {
                         hits += 1;
                         // (`walk_yield_strict`) a walk whose outer edge lies on
                         // another road (a divided street's median-side walk,
@@ -2341,7 +2351,7 @@ fn chord_ray_enters_road(position: P2, app: &Approach, st: &CurbStation) -> f64 
     if lo < hi { lo } else { f64::INFINITY }
 }
 
-fn chord_path(position: P2, a: &Approach, b: &Approach, o: &StreetOptions, start: &CurbStation, end: &CurbStation) -> Vec<CurbStation> {
+fn chord_path(position: P2, a: &Approach, b: &Approach, o: &StreetOptions, start: &mut CurbStation, end: &mut CurbStation) -> Vec<CurbStation> {
     let max_walk = start.walk.max(end.walk) + CORNER_CLOSE_MARGIN;
     if !(max_walk > 0.0) {
         return vec![];
@@ -2369,29 +2379,49 @@ fn chord_path(position: P2, a: &Approach, b: &Approach, o: &StreetOptions, start
     }
     knots.push(*end);
     let mut stations = vec![];
+    let last_seg = knots.len() - 2;
     for i in 0..knots.len() - 1 {
         let (ka, kb) = (knots[i], knots[i + 1]);
         let (mut ka_out, mut kb_out) = (ka.out, kb.out);
+        let (mut flipped_a, mut flipped_b) = (false, false);
         if o.pavement_repairs {
             // Where one end of an acute junction chord faces back across the chord into
-            // the roadway (e.g. a walkless alley meeting a through street), blending to it
-            // swings the outward normal into the pad; hold that end on the chord's outward normal.
+            // the roadway (e.g. a walkless alley or a short-trimmed acute approach meeting
+            // a through street), blending to it swings the outward normal into the pad and
+            // flips the curb face mid-chord; hold that end on the chord's outward normal
+            // and cap its walk width before entering that flipped approach's roadway.
             let (dx, dz) = (kb.x - ka.x, kb.z - ka.z);
             let len = hypot(dx, dz);
             if len > 1e-6 {
                 let chord_out = [dz / len, -dx / len];
                 let da = ka_out[0] * chord_out[0] + ka_out[1] * chord_out[1];
                 let db = kb_out[0] * chord_out[0] + kb_out[1] * chord_out[1];
-                if da > 0.0 && db < 0.0 && kb.walk < o.min_sidewalk_width {
+                if da > 0.0 && db < 0.0 {
                     kb_out = chord_out;
-                } else if db > 0.0 && da < 0.0 && ka.walk < o.min_sidewalk_width {
+                    flipped_b = true;
+                    if i == last_seg {
+                        end.out = chord_out;
+                        let blocked = chord_ray_enters_road(position, b, end);
+                        if blocked < end.walk {
+                            end.walk = (blocked - CORNER_CLOSE_MARGIN).max(0.0);
+                        }
+                    }
+                } else if db > 0.0 && da < 0.0 {
                     ka_out = chord_out;
+                    flipped_a = true;
+                    if i == 0 {
+                        start.out = chord_out;
+                        let blocked = chord_ray_enters_road(position, a, start);
+                        if blocked < start.walk {
+                            start.walk = (blocked - CORNER_CLOSE_MARGIN).max(0.0);
+                        }
+                    }
                 }
             }
         }
         let steps = clamp((hypot(kb.x - ka.x, kb.z - ka.z) / 2.0).ceil(), 1.0, 16.0) as usize;
         for k in 1..=steps {
-            if i == knots.len() - 2 && k == steps {
+            if i == last_seg && k == steps {
                 break;
             }
             let t = k as f64 / steps as f64;
@@ -2404,9 +2434,17 @@ fn chord_path(position: P2, a: &Approach, b: &Approach, o: &StreetOptions, start
             oz /= ol;
             let mut st = CurbStation { x: ka.x + (kb.x - ka.x) * t, z: ka.z + (kb.z - ka.z) * t, out: [ox, oz], scale: 1.0, walk: max_walk, ang: None, mouth: None };
             st.walk = cap.min(max_walk.max(corner_reach(position, a, true, &st, cap)).max(corner_reach(position, b, false, &st, cap)));
-            let blocked = chord_ray_enters_road(position, a, &st).min(chord_ray_enters_road(position, b, &st));
+            let blocked_a = chord_ray_enters_road(position, a, &st);
+            let blocked_b = chord_ray_enters_road(position, b, &st);
+            let blocked = blocked_a.min(blocked_b);
             if st.walk > max_walk && blocked < st.walk {
                 st.walk = max_walk.max(blocked - CORNER_CLOSE_MARGIN);
+            }
+            if flipped_a && blocked_a < st.walk {
+                st.walk = (blocked_a - CORNER_CLOSE_MARGIN).max(0.0);
+            }
+            if flipped_b && blocked_b < st.walk {
+                st.walk = (blocked_b - CORNER_CLOSE_MARGIN).max(0.0);
             }
             stations.push(st);
         }
@@ -2533,12 +2571,13 @@ fn finalise_junction(ni: usize, node: &mut Node, entries: &[Entry], drawn: &[[Ve
         let (a, b) = (&node.approaches[i], &node.approaches[j]);
         let corner = if i == j { None } else { solve_corner_arc(node.position, a, b, o) };
         node.corners.push(corner);
-        let start = approach_curb_station(entries, a, true, o);
-        let end = approach_curb_station(entries, b, false, o);
-        let mut stations = vec![start];
+        let mut start = approach_curb_station(entries, a, true, o);
+        let mut end = approach_curb_station(entries, b, false, o);
+        let mut stations = vec![];
         let mut ramps: Vec<RampWin> = vec![];
         let (mut ang_a, mut ang_b) = (None, None);
         if let Some(c) = corner {
+            stations.push(start);
             let (arc, wins) = arc_stations(&c, o);
             let arc_walk = start.walk.max(end.walk) + CORNER_CLOSE_MARGIN;
             let reach_cap = arc_walk.max(c.radius);
@@ -2565,7 +2604,9 @@ fn finalise_junction(ni: usize, node: &mut Node, entries: &[Entry], drawn: &[[Ve
             ang_a = arc.first().and_then(|s| s.ang);
             ang_b = arc.last().and_then(|s| s.ang);
         } else {
-            stations.extend(chord_path(node.position, a, b, o, &start, &end));
+            let mid = chord_path(node.position, a, b, o, &mut start, &mut end);
+            stations.push(start);
+            stations.extend(mid);
         }
         stations.push(end);
         let served_a = leg_carries_crossing_ramp(entries, drawn, ni, a, true);

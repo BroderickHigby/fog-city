@@ -43,12 +43,15 @@ fn it_stands_on_its_floor_to_the_cited_heights() {
     let pitch = 200.7 / sp.body.arches_per_frontage;
     let bay_side = b.bays[2] as f64;
     assert!((bay_side - (b.length_m - 4.4) / pitch).abs() <= 1.0, "{bay_side} bays on the bay front");
-    let (mut top, mut stone_top) = (f64::MIN, f64::MIN);
+    let (mut top, mut stone_top, mut tower_top) = (f64::MIN, f64::MIN, f64::MIN);
     for p in &b.parts {
         for v in p.mesh.positions.chunks_exact(3) {
             top = top.max(v[1] as f64);
             if p.key == "stone" {
                 stone_top = stone_top.max(v[1] as f64);
+            }
+            if p.key == "tower" {
+                tower_top = tower_top.max(v[1] as f64);
             }
         }
         for n in p.mesh.normals.chunks_exact(3) {
@@ -56,11 +59,13 @@ fn it_stands_on_its_floor_to_the_cited_heights() {
             assert!((l - 1.0).abs() < 1e-3, "{}: a normal of length {l}", p.key);
         }
     }
-    // the flagstaff (OSM part 406710839), and the stone up to the last stage under the drum.
+    // the flagstaff (OSM part 406710839), the slate-blue Colusa sandstone up to the pavilion parapet,
+    // and the smooth painted off-white clock tower up to the last stage under the drum.
     assert!((top - (3.0 + sp.tower.flagstaff_top_m)).abs() < 0.05, "top {top}");
+    assert!((stone_top - (3.0 + sp.inferred.pavilion_parapet_top_m)).abs() < 0.1, "stone to {stone_top}");
     let last = sp.tower.stages.last().unwrap();
-    assert!(stone_top > 3.0 + last.top_m - 1.0 && stone_top <= 3.0 + last.top_m, "stone to {stone_top}");
-    assert!(b.parts.iter().any(|p| p.key == "glass") && b.parts.iter().any(|p| p.key == "dial"));
+    assert!(tower_top > 3.0 + last.top_m - 1.0 && tower_top <= 3.0 + last.top_m, "tower to {tower_top}");
+    assert!(b.parts.iter().any(|p| p.key == "glass") && b.parts.iter().any(|p| p.key == "dial") && b.parts.iter().any(|p| p.key == "tower-trim"));
     // within a modest budget (one landmark building).
     assert!(b.triangles < 150_000, "{} triangles", b.triangles);
 }

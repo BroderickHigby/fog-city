@@ -1193,8 +1193,99 @@ pub struct PropsGpu {
     dome: [f32; 4],
     /// (`--rt-reflect`, `--glass-rt`) cooked prop models for `RtScene::set_prop_library` (None when RT off).
     rt_lib: Option<crate::rt_scene::RtDynLibrary>,
+    /// Number of bound 4K/2K BC7 hero-prop PBR layers (`pr.extra.w`; `0` when `--no-photoreal` or stand-in).
+    hero_layers: u32,
     /// GPU bytes allocated here.
     pub bytes: u64,
+}
+
+/// Upload cached 4K (or 2K with `--no-cc0-4k`) BC7 hero-prop PBR texture arrays (`pr_hero_albedo`,
+/// `pr_hero_normal`, `pr_hero_orm`) when `SF_PHOTOREAL` is active and BC compression is supported.
+/// Returns `(views[3], hero_layer_count, vram_bytes)`.
+fn hero_bc7_arrays(d: &wgpu::Device, q: &wgpu::Queue, lib: &PropLibrary) -> ([wgpu::TextureView; 3], u32, u64) {
+    let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+    let stand_in = || {
+        let t = d.create_texture(&wgpu::TextureDescriptor {
+            label: Some("prop-hero-stand-in"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let v = view(&t);
+        ([v.clone(), v.clone(), v], 0u32, 0u64)
+    };
+    if !crate::look::shader_features().photoreal || !d.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC) || lib.hero_pbr.is_empty() {
+        return stand_in();
+    }
+    let Some(repo) = lib.hero_repo.clone().or_else(|| eo_data::DataPaths::discover().ok().map(|p| p.repo_root)) else {
+        return stand_in();
+    };
+    let cache_dir = lib.hero_cache.clone().unwrap_or_else(eo_assets::default_cache_dir);
+    let res = eo_assets::cc0::material_res();
+    let cooked: Vec<Result<crate::props_lib::CookedHeroPbr>> = std::thread::scope(|s| {
+        let handles: Vec<_> = lib
+            .hero_pbr
+            .iter()
+            .map(|asset| {
+                let repo = &repo;
+                let cache_dir = &cache_dir;
+                s.spawn(move || crate::props_lib::cook_or_load_hero_pbr(repo, Some(cache_dir), asset, res))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(anyhow!("hero BC7 worker panicked")))).collect()
+    });
+    let mut ready = Vec::with_capacity(cooked.len());
+    for (idx, item) in cooked.into_iter().enumerate() {
+        match item {
+            Ok(c) => ready.push(c),
+            Err(e) => {
+                eprintln!("props: hero BC7 {} unavailable ({e:#}); falling back to 512/256 arrays", lib.hero_pbr[idx].label);
+                return stand_in();
+            }
+        }
+    }
+    let layers = ready.len() as u32;
+    let mips = crate::props_lib::hero_mip_count(res);
+    let formats = [
+        ("prop-hero-albedo", wgpu::TextureFormat::Bc7RgbaUnormSrgb),
+        ("prop-hero-normal", wgpu::TextureFormat::Bc7RgbaUnorm),
+        ("prop-hero-orm", wgpu::TextureFormat::Bc7RgbaUnorm),
+    ];
+    let textures = std::array::from_fn::<_, 3, _>(|ch| {
+        let (label, format) = formats[ch];
+        let t = d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: res, height: res, depth_or_array_layers: layers },
+            mip_level_count: mips,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (layer, item) in ready.iter().enumerate() {
+            let mut offset = 0usize;
+            for mip in 0..mips {
+                let r = res >> mip;
+                let len = eo_assets::bc::bc7_bytes(r, r);
+                let blocks = r / 4;
+                q.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &t, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: wgpu::TextureAspect::All },
+                    &item.channels[ch][offset..offset + len],
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(blocks * 16), rows_per_image: Some(blocks) },
+                    wgpu::Extent3d { width: r, height: r, depth_or_array_layers: 1 },
+                );
+                offset += len;
+            }
+        }
+        t
+    });
+    let bytes = 3 * crate::props_lib::hero_bc7_chain_bytes(res) as u64 * layers as u64;
+    ([view(&textures[0]), view(&textures[1]), view(&textures[2])], layers, bytes)
 }
 
 fn texture_array(d: &wgpu::Device, q: &wgpu::Queue, label: &str, format: wgpu::TextureFormat, res: u32, layers: &[&[u8]], keep_alpha_coverage: Option<(&[usize], f32)>) -> (wgpu::Texture, u64) {
@@ -1511,6 +1602,7 @@ impl PropsGpu {
         let cull_s = [compute(&plain_mod, &lay_s, "classify"), compute(&plain_mod, &lay_s, offsets), compute(&plain_mod, &lay_s, "scatter")];
         let cull_c = [compute(&hzb_mod, &lay_c, "classify"), compute(&hzb_mod, &lay_c, offsets), compute(&hzb_mod, &lay_c, "scatter")];
 
+        let (hero_views, hero_layers, b_hero) = hero_bc7_arrays(d, q, lib);
         // Props data (group 2 of the colour and shadow pipelines).
         let data_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("prop-data-bgl"),
@@ -1525,6 +1617,9 @@ impl PropsGpu {
                 entry(7, vf, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 entry(8, vf, sbuf(true)),
                 tex(9, vf), // the big array
+                tex(10, fs), // (`SF_PHOTOREAL`) 4K/2K BC7 hero-prop albedo array
+                tex(11, fs), // (`SF_PHOTOREAL`) 4K/2K BC7 hero-prop normal array
+                tex(12, fs), // (`SF_PHOTOREAL`) 4K/2K BC7 hero-prop ORM array
             ],
         });
         let (av, nv, ov, bv) = (view(&t_alb), view(&t_nor), view(&t_orm), view(&t_big));
@@ -1542,6 +1637,9 @@ impl PropsGpu {
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&sampler) },
                 bge(8, &materials),
                 wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&bv) },
+                wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&hero_views[0]) },
+                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&hero_views[1]) },
+                wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&hero_views[2]) },
             ],
         });
         let draw_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1851,7 +1949,8 @@ impl PropsGpu {
             + b0
             + b1
             + b2
-            + b3;
+            + b3
+            + b_hero;
         // (lighting) what the lamp and headlight shadow maps draw the props with.
         let casters = crate::light_shadow::Casters { vertices: vbuf.clone(), indices: ibuf.clone(), instances: instances.clone(), models: models.clone(), meshes: meshes.clone(), data_bgl: data_bgl.clone(), data_bg: data_bg.clone() };
         let mut max_street_reach_m = 0.0f32;
@@ -1965,6 +2064,7 @@ impl PropsGpu {
             face_count: lib.face_count,
             dome: lib.dome,
             rt_lib,
+            hero_layers,
             bytes,
         })
     }
@@ -2214,7 +2314,7 @@ impl PropsGpu {
             dome: self.dome,
             wind: [wind_dir[0], wind_dir[1], wind_amp, w.pixel_half_width_rad],
             wire: [w.fade_near_m, w.fade_far_m, w.min_coverage, wind_speed_norm],
-            extra: [self.wire_high_water(), rain_milli, self.grade_model.load(Ordering::Relaxed), 0],
+            extra: [self.wire_high_water(), rain_milli, self.grade_model.load(Ordering::Relaxed), self.hero_layers],
         };
         // Run S: only the cascades refreshed this frame (+ the camera when there is no occlusion pass).
         let cascade_bits = if shadow_in { (look.encoded_shadow_mask() & 0b111) << 1 } else { 0 };

@@ -491,6 +491,10 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 let sw = f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 1u]));
                 if (tot > 32.0 * CAM_SUNLIT_W && sw > 0.5) {
                     let mean_sun = log2(0.18) + CAM_SUNLIT_EV.x + f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 2u])) / (sw * CAM_SUNLIT_EV_SCALE);
+// sf:PHOTOREAL+
+                    // (`--photoreal`) its 0.78 hold takes precedence over `--photo-tonemap`'s shade/wet terms.
+                    let hold = smoothstep(CAM_SUNLIT_SHARE.x, CAM_SUNLIT_SHARE.y, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0) * 0.78;
+// sf:PHOTOREAL-
                     var share_lo = CAM_SUNLIT_SHARE.x;
                     var share_hi = CAM_SUNLIT_SHARE.y;
                     if (SF_PHOTO_TONEMAP) {
@@ -505,6 +509,7 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                     if (SF_PHOTO_TONEMAP) {
                         hold = hold * (1.0 - smoothstep(0.25, 0.85, clamp(look.wx.x, 0.0, 1.0)));
                     }
+// sf:end
                     raw = mix(raw, min(raw, log2(0.18) + cine.cam1.z - mean_sun), hold);
                 }
             }
@@ -575,7 +580,11 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
         let mid = log2(0.18);
         // (`--sunlit-meter`: the dark end already given back what the hold took, as `cam_local` gives it)
         let lo0 = wa_range[0] + rel - mid;
+// sf:PHOTOREAL+
+        let lo = lo0 + st.held * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, lo0)) * (0.25 * smoothstep(-4.0, -1.6, lo0));
+// sf:PHOTOREAL-
         let lo = lo0 + st.held * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, lo0));
+// sf:end
         let hi = wa_range[1] + rel - mid;
         let top = wa_range[2] + rel - mid;
         let knee = cine.cam3.w;
