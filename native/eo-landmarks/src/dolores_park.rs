@@ -941,7 +941,7 @@ fn build_walkways(
             // Emit crisp subtle transverse expansion-joint band onto `curb_mesh` every ~2.6 m
             // so dark control joints never trigger footway cobblestone.
             if emit_joint {
-                let jf = (0.045 / seg_len).clamp(0.02, 0.08);
+                let jf = (0.018 / seg_len).clamp(0.005, 0.035);
                 let m_l = lerp3(a_l, b_l, 1.0 - jf);
                 let m_r = lerp3(a_r, b_r, 1.0 - jf);
                 up_quad(walk_mesh, a_l, a_r, m_r, m_l, c);

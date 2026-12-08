@@ -5311,64 +5311,65 @@ fn nt_palm_mulch_collar(p: vec2<f32>, dist: f32) -> vec2<f32> {
     var core_w = 0.0;
     if (p.x > -588.0 && p.x < -556.0) {
         // Dolores St median & east-perimeter palms (matching `DOLORES_PARK_PLANTS`, 1:1 m): (wx, wz, base_r)
+        // Expanded lobed radii (~0.95-1.18 m) so paired median palms merge into a shared root/mulch apron.
         var med_palms = array<vec3<f32>, 34>(
-            vec3<f32>(-585.60, 1850.60, 0.72), vec3<f32>(-583.30, 1866.00, 0.62),
-            vec3<f32>(-583.40, 1879.80, 0.70), vec3<f32>(-583.50, 1891.90, 0.58),
-            vec3<f32>(-583.54, 1910.14, 0.60), vec3<f32>(-581.60, 1910.20, 0.62),
-            vec3<f32>(-581.94, 1929.42, 0.58), vec3<f32>(-580.00, 1931.60, 0.70),
-            vec3<f32>(-582.89, 1945.48, 0.64), vec3<f32>(-580.40, 1947.20, 0.74),
-            vec3<f32>(-578.10, 1959.96, 0.62), vec3<f32>(-576.20, 1961.80, 0.72),
-            vec3<f32>(-580.58, 1975.03, 0.56), vec3<f32>(-577.80, 1976.30, 0.72),
-            vec3<f32>(-577.40, 1991.50, 0.70), vec3<f32>(-575.30, 1992.20, 0.70),
-            vec3<f32>(-574.92, 2027.20, 0.72), vec3<f32>(-572.60, 2029.10, 0.62),
-            vec3<f32>(-574.86, 2039.39, 0.68), vec3<f32>(-572.00, 2040.90, 0.64),
-            vec3<f32>(-572.56, 2050.88, 0.72), vec3<f32>(-570.70, 2052.00, 0.66),
-            vec3<f32>(-571.74, 2063.42, 0.70), vec3<f32>(-569.60, 2064.90, 0.68),
-            vec3<f32>(-570.62, 2077.32, 0.64), vec3<f32>(-568.30, 2078.90, 0.68),
-            vec3<f32>(-573.50, 2090.50, 0.64), vec3<f32>(-570.50, 2098.00, 0.64),
-            vec3<f32>(-567.50, 2105.50, 0.62), vec3<f32>(-565.50, 2116.30, 0.68),
-            vec3<f32>(-565.70, 2129.20, 0.72), vec3<f32>(-563.10, 2142.20, 0.74),
-            vec3<f32>(-562.80, 2155.10, 0.72), vec3<f32>(-561.00, 2166.70, 0.74),
+            vec3<f32>(-585.60, 1850.60, 1.08), vec3<f32>(-583.30, 1866.00, 0.96),
+            vec3<f32>(-583.40, 1879.80, 1.06), vec3<f32>(-583.50, 1891.90, 0.94),
+            vec3<f32>(-583.54, 1910.14, 0.98), vec3<f32>(-581.60, 1910.20, 1.00),
+            vec3<f32>(-581.94, 1929.42, 0.96), vec3<f32>(-580.00, 1931.60, 1.08),
+            vec3<f32>(-582.89, 1945.48, 1.02), vec3<f32>(-580.40, 1947.20, 1.12),
+            vec3<f32>(-578.10, 1959.96, 1.00), vec3<f32>(-576.20, 1961.80, 1.10),
+            vec3<f32>(-580.58, 1975.03, 0.94), vec3<f32>(-577.80, 1976.30, 1.10),
+            vec3<f32>(-577.40, 1991.50, 1.08), vec3<f32>(-575.30, 1992.20, 1.08),
+            vec3<f32>(-574.92, 2027.20, 1.10), vec3<f32>(-572.60, 2029.10, 1.02),
+            vec3<f32>(-574.86, 2039.39, 1.08), vec3<f32>(-572.00, 2040.90, 1.04),
+            vec3<f32>(-572.56, 2050.88, 1.18), vec3<f32>(-570.70, 2052.00, 1.12),
+            vec3<f32>(-571.74, 2063.42, 1.10), vec3<f32>(-569.60, 2064.90, 1.08),
+            vec3<f32>(-570.62, 2077.32, 1.02), vec3<f32>(-568.30, 2078.90, 1.06),
+            vec3<f32>(-573.50, 2090.50, 1.02), vec3<f32>(-570.50, 2098.00, 1.02),
+            vec3<f32>(-567.50, 2105.50, 0.98), vec3<f32>(-565.50, 2116.30, 1.06),
+            vec3<f32>(-565.70, 2129.20, 1.10), vec3<f32>(-563.10, 2142.20, 1.12),
+            vec3<f32>(-562.80, 2155.10, 1.10), vec3<f32>(-561.00, 2166.70, 1.12),
         );
         for (var i = 0u; i < 34u; i = i + 1u) {
             let tr = med_palms[i];
             let d_xz = p - tr.xy;
-            if (abs(d_xz.x) > 1.85 || abs(d_xz.y) > 1.85) {
+            if (abs(d_xz.x) > 2.35 || abs(d_xz.y) > 2.35) {
                 continue;
             }
             let d = length(d_xz);
             let ang = atan2(d_xz.y, d_xz.x);
             let cn = st_noise(vec2<f32>(cos(ang), sin(ang)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53)) * 0.62
                 + st_noise(p / 0.34 + vec2<f32>(3.1, 7.7)) * 0.38;
-            let r_outer = tr.z * mix(0.88, 1.38, cn);
-            let cw = 1.0 - smoothstep(r_outer * 0.62, r_outer + 0.32, d);
-            let kw = 1.0 - smoothstep(r_outer * 0.35, r_outer * 0.82, d);
-            collar_w = clamp(collar_w + cw * (1.0 - collar_w * 0.5), 0.0, 1.0);
+            let r_outer = tr.z * mix(0.84, 1.24, cn);
+            let cw = 1.0 - smoothstep(r_outer * 0.72, r_outer + 0.45, d);
+            let kw = 1.0 - smoothstep(r_outer * 0.38, r_outer * 0.85, d);
+            collar_w = clamp(collar_w + cw * (1.0 - collar_w * 0.32), 0.0, 1.0);
             core_w = max(core_w, kw);
         }
     } else if (p.x > -712.0 && p.x < -682.0 && p.y > 2088.0 && p.y < 2146.0) {
         // Foreground Dolores Park SW rim palms (`golden_park`)
         var rim_palms = array<vec3<f32>, 10>(
-            vec3<f32>(-695.75, 2090.57, 0.58), vec3<f32>(-696.94, 2096.90, 0.58),
-            vec3<f32>(-700.38, 2102.83, 0.62), vec3<f32>(-696.20, 2104.18, 0.62),
-            vec3<f32>(-695.74, 2109.58, 0.58), vec3<f32>(-701.39, 2111.92, 0.58),
-            vec3<f32>(-708.26, 2112.38, 0.56), vec3<f32>(-704.46, 2114.50, 0.56),
-            vec3<f32>(-692.69, 2126.44, 0.58), vec3<f32>(-691.86, 2131.18, 0.60),
+            vec3<f32>(-695.75, 2090.57, 0.86), vec3<f32>(-696.94, 2096.90, 0.86),
+            vec3<f32>(-700.38, 2102.83, 0.92), vec3<f32>(-696.20, 2104.18, 0.92),
+            vec3<f32>(-695.74, 2109.58, 0.86), vec3<f32>(-701.39, 2111.92, 0.86),
+            vec3<f32>(-708.26, 2112.38, 0.84), vec3<f32>(-704.46, 2114.50, 0.84),
+            vec3<f32>(-692.69, 2126.44, 0.86), vec3<f32>(-691.86, 2131.18, 0.88),
         );
         for (var i = 0u; i < 10u; i = i + 1u) {
             let tr = rim_palms[i];
             let d_xz = p - tr.xy;
-            if (abs(d_xz.x) > 1.6 || abs(d_xz.y) > 1.6) {
+            if (abs(d_xz.x) > 2.0 || abs(d_xz.y) > 2.0) {
                 continue;
             }
             let d = length(d_xz);
             let ang = atan2(d_xz.y, d_xz.x);
             let cn = st_noise(vec2<f32>(cos(ang), sin(ang)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53)) * 0.62
                 + st_noise(p / 0.34 + vec2<f32>(3.1, 7.7)) * 0.38;
-            let r_outer = tr.z * mix(0.86, 1.32, cn);
-            let cw = 1.0 - smoothstep(r_outer * 0.60, r_outer + 0.28, d);
-            let kw = 1.0 - smoothstep(r_outer * 0.35, r_outer * 0.78, d);
-            collar_w = max(collar_w, cw);
+            let r_outer = tr.z * mix(0.84, 1.22, cn);
+            let cw = 1.0 - smoothstep(r_outer * 0.68, r_outer + 0.38, d);
+            let kw = 1.0 - smoothstep(r_outer * 0.36, r_outer * 0.80, d);
+            collar_w = clamp(collar_w + cw * (1.0 - collar_w * 0.35), 0.0, 1.0);
             core_w = max(core_w, kw);
         }
     }
@@ -5391,31 +5392,37 @@ fn nt_apply_palm_mulch(
     let kw = collar.y;
     let p = world.xz;
     let fw = max(length(dpx), length(dpy));
-    let keep_chip = 1.0 - smoothstep(0.012, 0.085, fw);
-    let n_broad = st_noise(p / 0.52 + vec2<f32>(2.4, 8.1));
-    let n_chip = st_noise(p * 14.5 + vec2<f32>(7.3, 1.9));
-    let n_fine = mix(0.5, st_noise(p * 42.0 + vec2<f32>(11.2, 5.7)), keep_chip);
-    let n_fiber = mix(0.5, st_noise(p * 86.0 + vec2<f32>(3.7, 13.4)), keep_chip);
-    // Rich dark California redwood bark mulch & humic soil with dry fibrous palm-bark flecks.
-    let dark_soil = vec3<f32>(0.024, 0.017, 0.010);
-    let bark_mid = vec3<f32>(0.052, 0.036, 0.021);
-    let bark_dry = vec3<f32>(0.098, 0.072, 0.042);
-    var mulch = mix(dark_soil, bark_mid, smoothstep(0.24, 0.76, n_broad * 0.45 + n_chip * 0.55));
-    mulch = mix(mulch, bark_dry, smoothstep(0.68, 0.90, n_fine * 0.60 + n_fiber * 0.40) * (0.55 + 0.45 * keep_chip));
+    let keep_chip = 1.0 - smoothstep(0.015, 0.11, fw);
+    let n_broad = st_noise(p / 0.55 + vec2<f32>(2.4, 8.1));
+    let n_chunk = st_noise(p * 11.5 + vec2<f32>(4.9, 6.2));
+    let n_chip = st_noise(p * 21.0 + vec2<f32>(7.3, 1.9));
+    let n_fine = mix(0.5, st_noise(p * 44.0 + vec2<f32>(11.2, 5.7)), keep_chip);
+    let n_fiber = mix(0.5, st_noise(p * 78.0 + vec2<f32>(3.7, 13.4)), keep_chip);
+    // Warm multi-value California redwood bark mulch, root-flare soil & pale dry palm-fiber debris
+    // with high chip-to-crevice contrast so the shared apron reads clearly from 8-12 m in shade.
+    let dark_humus = vec3<f32>(0.032, 0.024, 0.015);
+    let root_earth = vec3<f32>(0.088, 0.066, 0.044);
+    let bark_russet = vec3<f32>(0.148, 0.098, 0.056);
+    let dry_fiber = vec3<f32>(0.215, 0.178, 0.128);
+    var mulch = mix(dark_humus, root_earth, smoothstep(0.20, 0.74, n_broad * 0.52 + n_chunk * 0.48));
+    let chip_mask = smoothstep(0.46, 0.80, n_chunk * 0.45 + n_chip * 0.55);
+    mulch = mix(mulch, bark_russet, chip_mask * 0.72);
+    let fiber_mask = smoothstep(0.62, 0.88, n_chip * 0.35 + n_fine * 0.40 + n_fiber * 0.25);
+    mulch = mix(mulch, dry_fiber, fiber_mask * (0.48 + 0.42 * keep_chip));
     if (cc0_on(CC0_RUN_GROUND)) {
         let fr = fa_frame(n);
         let uv = vec2<f32>(dot(world, fr.t), dot(world, fr.b));
         let du = vec2<f32>(dot(dpx, fr.t), dot(dpx, fr.b));
         let dv = vec2<f32>(dot(dpy, fr.t), dot(dpy, fr.b));
         let tap = lm_cc0_tap(uv, du, dv, CC0_L_PARK_DIRT, vec2<f32>(1.45, 1.45), false);
-        mulch = mulch * mix(vec3<f32>(1.0), tap.alb.rgb, 0.55);
-        (*s).n = normalize(mix((*s).n, lm_blend_cc0_normal(n, fr.t, fr.b, tap.n, 0.48), cw));
+        mulch = mulch * mix(vec3<f32>(1.0), tap.alb.rgb, 0.52);
+        (*s).n = normalize(mix((*s).n, lm_blend_cc0_normal(n, fr.t, fr.b, tap.n, 0.56), cw));
     }
-    // Root-flare crevices right around trunk base darken further into deep damp organic mulch.
-    mulch = mulch * mix(1.0, 0.62, kw);
+    // Gentle root-flare depth around trunk bases (never crushed to pure black in cast shadow).
+    mulch = mulch * mix(1.0, 0.82, kw);
     (*s).albedo = mix((*s).albedo, mulch, cw);
-    (*s).rough = mix((*s).rough, 0.94, cw);
-    (*s).ao = clamp((*s).ao * mix(1.0, mix(0.76, 0.34, kw), cw), 0.16, 1.0);
+    (*s).rough = mix((*s).rough, 0.92, cw);
+    (*s).ao = clamp((*s).ao * mix(1.0, mix(0.90, 0.68, kw), cw), 0.24, 1.0);
 }
 
 fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
@@ -5536,28 +5543,32 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let env_i_pr = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
         let sky_irr_pr = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(n) * env_i_pr;
         let amb_len = max(length(sky_irr_pr), 0.05);
-        let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+        let wx_ov_t = smoothstep(0.15, 0.65, clamp(look.wx.x, 0.0, 1.0));
+        let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len) * (1.0 - wx_ov_t);
 
-        // Eliminate stretched planar-XZ ribbed yellow-green texture on sloped median shoulders:
-        // relax stretched planar normals toward geometric `n`, inject isotropic 3D micro-turf grain,
-        // and tame grazing RPV/sun blowup on steep banks.
-        let slope_bank = smoothstep(0.93, 0.60, n.y) * w.x;
+        // Completely replace planar-XZ stretched vertical ribbing from `cc0_ground` on sloped
+        // median shoulders (`n.y < 0.95`) with un-stretched isotropic 3D turf albedo, AO & normal
+        // BEFORE any downstream mixing (never inheriting striped `dot(alb, luma)`!).
+        let slope_bank = smoothstep(0.95, 0.72, n.y) * w.x;
         if (slope_bank > 0.005) {
-            (*s).n = normalize(mix((*s).n, n, slope_bank * 0.76));
-            let iso_a = lm_noise(world * 3.8 + vec3<f32>(1.7, 4.3, 9.1));
-            let iso_b = lm_noise(world * 12.5 + vec3<f32>(6.2, 2.1, 3.7));
-            let iso_mod = clamp(1.0 + (iso_a * 0.14 + iso_b * 0.09) * (1.0 - smoothstep(0.04, 0.25, fw)), 0.80, 1.20);
-            let bank_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let calm_turf = mix(vec3<f32>(bank_l) * vec3<f32>(0.76, 1.08, 0.22), alb, 0.55) * iso_mod;
-            alb = mix(alb, calm_turf, slope_bank * 0.62);
-            canopy = mix(canopy, clamp(canopy, 0.76, 1.06), slope_bank * 0.82);
-            sun_tint = mix(sun_tint, vec3<f32>(1.03, 1.05, 0.84), slope_bank * 0.65);
+            let fine_iso = 1.0 - smoothstep(0.03, 0.22, fw);
+            let iso_a = lm_noise(world * 2.4 + vec3<f32>(1.7, 4.3, 9.1));
+            let iso_b = lm_noise(world * 7.5 + vec3<f32>(6.2, 2.1, 3.7));
+            let iso_c = lm_noise(world * 19.0 + vec3<f32>(11.3, 8.7, 2.9));
+            let iso_mod = clamp(1.0 + iso_a * 0.14 + iso_b * 0.10 + iso_c * 0.06 * fine_iso, 0.78, 1.22);
+            let iso_base = mix(vec3<f32>(0.043, 0.049, 0.010), vec3<f32>(0.046, 0.058, 0.011), sun_contrast);
+            let iso_turf = iso_base * iso_mod;
+            alb = mix(alb, iso_turf, slope_bank * 0.94);
+            let iso_ao = clamp(0.76 + iso_a * 0.14 + iso_b * 0.08, 0.58, 0.96);
+            (*s).ao = mix((*s).ao, iso_ao, slope_bank * 0.92);
+            (*s).n = normalize(mix((*s).n, n, slope_bank * 0.95));
+            canopy = mix(canopy, clamp(canopy, 0.78, 1.02), slope_bank * 0.90);
+            sun_tint = mix(sun_tint, vec3<f32>(1.04, 1.04, 0.82), slope_bank * 0.75);
         }
 
         // Near-field root/soil/thatch floor right underneath 3D blades (`< 10.5 m`), extending
-        // smoothly onto sloped median shoulders (`n.y >= 0.58`) so both flat lawns and sloped curb
-        // shoulders sit over rich grounded dark soil & olive-umber thatch crevices (`p01 ~ 4–8`).
-        let flat_k = smoothstep(0.58, 0.84, n.y);
+        // smoothly onto sloped median shoulders (`n.y >= 0.42`) with velvety dark crevices (`Crush < 1.5%`).
+        let flat_k = smoothstep(0.42, 0.76, n.y);
         let synth_near = (1.0 - smoothstep(3.5, 10.5, dist_t)) * flat_k;
         let near_floor_w = max(nt_lawn_floor.x, synth_near * slope_bank);
         let soil_share = select(nt_lawn_floor.y, clamp(0.32 + 0.35 * st_noise(p / 0.55 + vec2<f32>(4.2, 8.7)), 0.0, 1.0), nt_lawn_floor.x < 0.05);
@@ -5568,15 +5579,15 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
             let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
             let rhm_crevice = 1.0 - smoothstep(0.46, 0.88, rhm_ao_val);
             let soil_crev = clamp(soil_share * (0.45 + 0.55 * rhm_crevice), 0.0, 1.0);
-            let soil_l_mul = mix(0.74, mix(0.34, 0.46, share), sun_contrast);
-            let thatch_l_mul = mix(0.92, mix(0.54, 0.70, share), sun_contrast);
+            let soil_l_mul = mix(0.76, mix(0.42, 0.48, share), sun_contrast);
+            let thatch_l_mul = mix(0.92, mix(0.60, 0.72, share), sun_contrast);
             let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.24, 0.94, 0.48) * soil_l_mul);
             let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.10, 0.98, 0.46) * thatch_l_mul);
             let floor_col = mix(thatch_col, soil_col, soil_crev);
-            let floor_mix = soil_floor_w * mix(0.36, 0.62, soil_crev);
+            let floor_mix = soil_floor_w * mix(0.36, 0.60, soil_crev);
             alb = mix(alb, floor_col, floor_mix);
             sun_tint = mix(sun_tint, vec3<f32>(1.0), soil_floor_w * soil_crev * 0.55);
-            pr_crevice_ao = mix(1.0, mix(0.88, 0.44, sun_contrast), soil_floor_w * (0.45 + 0.55 * rhm_crevice));
+            pr_crevice_ao = mix(1.0, mix(0.88, 0.54, sun_contrast), soil_floor_w * (0.45 + 0.55 * rhm_crevice));
         }
 
         // Tight 2–5 cm dark soil/thatch trim crease + contact AO where lawn meets curbs, retaining
@@ -5610,14 +5621,14 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
             let cast_lift = mix(vec3<f32>(1.0), target_lift, cast_sh);
             shade_base_t = shade_base_t * cast_lift;
         }
-        ao_sh_floor = mix(0.66, mix(0.54, 0.24, sun_contrast), soil_floor_w);
+        ao_sh_floor = mix(0.66, mix(0.54, 0.30, sun_contrast), soil_floor_w);
     }
     let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - share) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
     (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - share) * w.x);
     if (LB_LAWN_PHOTOREAL) {
-        (*s).ao = clamp((*s).ao * pr_crevice_ao * (1.0 - 0.36 * pr_trim_crease), 0.16, 1.0);
+        (*s).ao = clamp((*s).ao * pr_crevice_ao * (1.0 - 0.34 * pr_trim_crease), 0.22, 1.0);
         nt_apply_palm_mulch(s, world, n, dpx, dpy, pr_collar);
     }
 // sf:end

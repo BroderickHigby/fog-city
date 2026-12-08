@@ -58,6 +58,14 @@ const LB_MASK_SIDE: u32 = select(256u, 512u, LB_LAWN_PHOTOREAL);
 const LB_MASK_SIDE_I: i32 = i32(LB_MASK_SIDE);
 const LB_MASK_SIDE_F: f32 = f32(LB_MASK_SIDE);
 const LB_MASK_WORDS: u32 = (LB_MASK_SIDE * LB_MASK_SIDE) / 32u;
+const LB_OV_SIDE: u32 = 256u;
+const LB_OV_SIDE_I: i32 = 256;
+const LB_OV_SIDE_F: f32 = 256.0;
+const LB_OV_HEADER_WORDS: u32 = 4u;
+const LB_OV_SLOT_WORDS: u32 = 32772u;
+const LB_WALL_SIDE: u32 = 128u;
+const LB_WALL_SIDE_I: i32 = 128;
+const LB_WALL_WORDS: u32 = 512u;
 
 @group(0) @binding(0) var<uniform> lb: LbParams;
 @group(0) @binding(1) var<storage, read> lb_grid: array<u32>;
@@ -68,6 +76,10 @@ const LB_MASK_WORDS: u32 = (LB_MASK_SIDE * LB_MASK_SIDE) / 32u;
 @group(0) @binding(5) var<storage, read_write> lb_tufts: array<LbTuft>;
 // Park tree/palm positions: (wx, wz, trunk_r, canopy_r)
 @group(0) @binding(6) var<storage, read> lb_trees: array<vec4<f32>>;
+// Photoreal fine 0.25 m ground_overlay height/grass slots & coarse 0.50 m vertical-wall bitmask
+@group(0) @binding(7) var<storage, read> lb_ov_slot: array<u32>;
+@group(0) @binding(8) var<storage, read> lb_ov_data: array<u32>;
+@group(0) @binding(9) var<storage, read> lb_wall_mask: array<u32>;
 
 fn lb_pcg(v: u32) -> u32 {
     let state = v * 747796405u + 2891336453u;
@@ -118,6 +130,32 @@ fn lb_mask_bit(chunk: u32, ix: i32, iz: i32) -> bool {
     }
     let bit = u32(iz) * LB_MASK_SIDE + u32(ix);
     return (lb_mask[chunk * LB_MASK_WORDS + (bit >> 5u)] & (1u << (bit & 31u))) != 0u;
+}
+
+fn lb_wall_bit(chunk: u32, ix: i32, iz: i32) -> bool {
+    if (ix < 0 || iz < 0 || ix >= LB_WALL_SIDE_I || iz >= LB_WALL_SIDE_I) {
+        return false;
+    }
+    let bit = u32(iz) * LB_WALL_SIDE + u32(ix);
+    return (lb_wall_mask[chunk * LB_WALL_WORDS + (bit >> 5u)] & (1u << (bit & 31u))) != 0u;
+}
+
+// Sample packed 256x256 `ground_overlay` slot cell: returns vec3(valid, is_grass, world_y).
+fn lb_ov_sample(slot: u32, ox: i32, oz: i32) -> vec3<f32> {
+    if (ox < 0 || oz < 0 || ox >= LB_OV_SIDE_I || oz >= LB_OV_SIDE_I) {
+        return vec3<f32>(0.0);
+    }
+    let base_idx = slot * LB_OV_SLOT_WORDS;
+    let base_y = bitcast<f32>(lb_ov_data[base_idx]);
+    let cell = u32(oz) * LB_OV_SIDE + u32(ox);
+    let word = lb_ov_data[base_idx + LB_OV_HEADER_WORDS + (cell >> 1u)];
+    let raw = select((word >> 16u) & 0xffffu, word & 0xffffu, (cell & 1u) == 0u);
+    if ((raw & 1u) == 0u) {
+        return vec3<f32>(0.0);
+    }
+    let q = bitcast<i32>(raw << 16u) >> 18;
+    let grass = select(0.0, 1.0, (raw & 2u) != 0u);
+    return vec3<f32>(1.0, grass, base_y + f32(q) * 0.004);
 }
 
 fn lb_in_frustum(c: vec3<f32>, r: f32) -> bool {
@@ -241,15 +279,111 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         nv = d11 * w11 + d10 * w10 + d01 * w01;
     }
 
-    let lawn_w = nv.w;
+    var lawn_w = nv.w;
+    var ov_grass = 0.0;
+    let imx = i32(mx);
+    let imz = i32(mz);
+    var e_vec = vec2<f32>(0.0);
+    var e_hits = 0.0;
+    var hits_r1 = 0.0;
+    if (LB_LAWN_PHOTOREAL) {
+        // Exact sub-2 m `ground_overlay` height & slope reconstruction (0.25 m cell) so narrow
+        // sloped median shoulders (`shadow_curb`) & curb aprons never bury blades beneath a 2 m chord.
+        let ov_slot = lb_ov_slot[chunk];
+        if (ov_slot != 0xffffffffu) {
+            let ov_step = chunk_m / LB_OV_SIDE_F;
+            let oc = local * (LB_OV_SIDE_F / chunk_m) - vec2<f32>(0.5);
+            let ox0 = i32(floor(oc.x));
+            let oz0 = i32(floor(oc.y));
+            let fu = clamp(oc.x - f32(ox0), 0.0, 1.0);
+            let fv = clamp(oc.y - f32(oz0), 0.0, 1.0);
+            let s00 = lb_ov_sample(ov_slot, ox0, oz0);
+            let s10 = lb_ov_sample(ov_slot, ox0 + 1, oz0);
+            let s01 = lb_ov_sample(ov_slot, ox0, oz0 + 1);
+            let s11 = lb_ov_sample(ov_slot, ox0 + 1, oz0 + 1);
+            let w00 = (1.0 - fu) * (1.0 - fv) * s00.x;
+            let w10 = fu * (1.0 - fv) * s10.x;
+            let w01 = (1.0 - fu) * fv * s01.x;
+            let w11 = fu * fv * s11.x;
+            let w_sum = w00 + w10 + w01 + w11;
+            if (w_sum > 1e-4) {
+                let ov_y = (s00.z * w00 + s10.z * w10 + s01.z * w01 + s11.z * w11) / w_sum;
+                ov_grass = max(max(s00.y, s10.y), max(s01.y, s11.y));
+                if (ov_y > y + 0.002) {
+                    let y_base = y;
+                    y = ov_y;
+                    // Recompute local slope normal from valid fine overlay cells when raised onto a sloped bank.
+                    if (ov_y > y_base + 0.015) {
+                        let cx_ov = i32(floor(local.x * (LB_OV_SIDE_F / chunk_m)));
+                        let cz_ov = i32(floor(local.y * (LB_OV_SIDE_F / chunk_m)));
+                        let sc = lb_ov_sample(ov_slot, cx_ov, cz_ov);
+                        let sxm = lb_ov_sample(ov_slot, cx_ov - 1, cz_ov);
+                        let sxp = lb_ov_sample(ov_slot, cx_ov + 1, cz_ov);
+                        let szm = lb_ov_sample(ov_slot, cx_ov, cz_ov - 1);
+                        let szp = lb_ov_sample(ov_slot, cx_ov, cz_ov + 1);
+                        var dxy = 0.0;
+                        var dzy = 0.0;
+                        var has_grad = false;
+                        if (sxm.x > 0.5 && sxp.x > 0.5) {
+                            dxy = (sxp.z - sxm.z) / (2.0 * ov_step);
+                            has_grad = true;
+                        } else if (sc.x > 0.5 && sxp.x > 0.5) {
+                            dxy = (sxp.z - sc.z) / ov_step;
+                            has_grad = true;
+                        } else if (sc.x > 0.5 && sxm.x > 0.5) {
+                            dxy = (sc.z - sxm.z) / ov_step;
+                            has_grad = true;
+                        }
+                        if (szm.x > 0.5 && szp.x > 0.5) {
+                            dzy = (szp.z - szm.z) / (2.0 * ov_step);
+                            has_grad = true;
+                        } else if (sc.x > 0.5 && szp.x > 0.5) {
+                            dzy = (szp.z - sc.z) / ov_step;
+                            has_grad = true;
+                        } else if (sc.x > 0.5 && szm.x > 0.5) {
+                            dzy = (sc.z - szm.z) / ov_step;
+                            has_grad = true;
+                        }
+                        if (has_grad) {
+                            let gn = normalize(vec3<f32>(-clamp(dxy, -1.5, 1.5), 1.0, -clamp(dzy, -1.5, 1.5)));
+                            nv.x = gn.x;
+                            nv.z = gn.z;
+                        }
+                    }
+                }
+                if (ov_grass > 0.5) {
+                    lawn_w = max(lawn_w, 0.86);
+                }
+            }
+        }
+        // Compute 8-neighbor + 4-neighbor blocked-hardscape direction vector early so mapped park
+        // lawn borders meeting sidewalks, curbs & retaining walls never lose `lawn_w` across a 2 m cell.
+        if (lb_mask_bit(chunk, imx - 1, imz))     { e_vec = e_vec + vec2<f32>(-1.0, 0.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx + 1, imz))     { e_vec = e_vec + vec2<f32>( 1.0, 0.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx, imz - 1))     { e_vec = e_vec + vec2<f32>(0.0, -1.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx, imz + 1))     { e_vec = e_vec + vec2<f32>(0.0,  1.0); hits_r1 = hits_r1 + 1.0; }
+        if (lb_mask_bit(chunk, imx - 1, imz - 1)) { e_vec = e_vec + vec2<f32>(-0.5, -0.5); hits_r1 = hits_r1 + 0.7071; }
+        if (lb_mask_bit(chunk, imx + 1, imz - 1)) { e_vec = e_vec + vec2<f32>( 0.5, -0.5); hits_r1 = hits_r1 + 0.7071; }
+        if (lb_mask_bit(chunk, imx - 1, imz + 1)) { e_vec = e_vec + vec2<f32>(-0.5,  0.5); hits_r1 = hits_r1 + 0.7071; }
+        if (lb_mask_bit(chunk, imx + 1, imz + 1)) { e_vec = e_vec + vec2<f32>( 0.5,  0.5); hits_r1 = hits_r1 + 0.7071; }
+        e_hits = hits_r1;
+        if (lb_mask_bit(chunk, imx - 2, imz)) { e_vec = e_vec + vec2<f32>(-0.38, 0.0); e_hits = e_hits + 0.38; }
+        if (lb_mask_bit(chunk, imx + 2, imz)) { e_vec = e_vec + vec2<f32>( 0.38, 0.0); e_hits = e_hits + 0.38; }
+        if (lb_mask_bit(chunk, imx, imz - 2)) { e_vec = e_vec + vec2<f32>(0.0, -0.38); e_hits = e_hits + 0.38; }
+        if (lb_mask_bit(chunk, imx, imz + 2)) { e_vec = e_vec + vec2<f32>(0.0,  0.38); e_hits = e_hits + 0.38; }
+        let max_cell_lw = max(max(d00.w, d10.w), max(d01.w, d11.w));
+        if (e_hits > 0.0 && max_cell_lw >= 0.45 && (lawn_w >= 0.03 || ov_grass > 0.5)) {
+            lawn_w = max(lawn_w, max_cell_lw * 0.92);
+        }
+    }
     let min_lawn_w = select(0.36, 0.18, LB_LAWN_PHOTOREAL);
     if (lawn_w < min_lawn_w) {
         return;
     }
     let ny2 = 1.0 - nv.x * nv.x - nv.z * nv.z;
-    // Relax sloped-shoulder culling under LB_LAWN_PHOTOREAL (ny >= 0.58) so sunlit blades cover
-    // sloped median shoulders right up to the curb top.
-    let min_ny2 = select(0.4624, 0.3364, LB_LAWN_PHOTOREAL);
+    // Relax sloped-shoulder culling under LB_LAWN_PHOTOREAL (ny >= 0.42) so sunlit blades cover
+    // steep sloped median shoulders right up to the curb top.
+    let min_ny2 = select(0.4624, 0.1764, LB_LAWN_PHOTOREAL);
     if (ny2 < min_ny2) {
         return;
     }
@@ -313,6 +447,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     var lush_ring = canopy_moist * 0.46;
     var h_boost = 1.0 + canopy_moist * 0.14;
     var mulch_h_mul = 1.0;
+    var mulch_sum = 0.0;
     var trunk_clear = 10.0;
     let tree_count = u32(max(lb.cam.w, 0.0));
     let check_trees = tree_count > 0u && (canopy_moist > 0.01 || (LB_LAWN_PHOTOREAL && (canopy_moist > 0.003 || dist < 18.0)));
@@ -328,26 +463,24 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             let d = length(vec2<f32>(dx_t, dz_t));
             if (LB_LAWN_PHOTOREAL && tr.w >= 2.4) {
-                // Organic noise-perturbed 0.48–0.80 m palm/tree root mulch collar where 3D blades
-                // clear cleanly around the root flare and feather naturally out of the soil ring.
+                // Expanded organic lobed ~0.85–1.18 m palm/tree root mulch collar (merging naturally
+                // across twin Dolores St median palms) + feathered thinning out to ~1.55 m.
                 let ang_t = atan2(dz_t, dx_t);
                 let c_ang = lb_cull_noise2(vec2<f32>(cos(ang_t), sin(ang_t)) * 1.9 + vec2<f32>(tr.x * 0.37, tr.y * 0.53));
                 let c_loc = lb_cull_noise2(vec2<f32>(wx, wz) / 0.34 + vec2<f32>(3.1, 7.7));
                 let collar_n = c_ang * 0.62 + c_loc * 0.38;
-                let bare_r = max(tr.z * 1.48, 0.50) * mix(0.84, 1.24, collar_n);
-                let feather_r = bare_r + mix(0.24, 0.44, collar_n);
+                let bare_r = max(tr.z * 2.25, 0.96) * mix(0.84, 1.22, collar_n);
+                let feather_r = bare_r + mix(0.32, 0.50, collar_n);
                 if (d < bare_r) {
                     return;
                 }
                 trunk_clear = min(trunk_clear, d - bare_r);
                 if (d < feather_r) {
+                    let cw = 1.0 - smoothstep(bare_r * 0.82, feather_r, d);
+                    mulch_sum = mulch_sum + cw;
                     let t_ring = clamp((d - bare_r) / max(feather_r - bare_r, 0.05), 0.0, 1.0);
-                    let keep_ring = smoothstep(0.0, 0.88, t_ring);
-                    if (h2 > keep_ring) {
-                        return;
-                    }
-                    mulch_h_mul = min(mulch_h_mul, mix(0.42, 1.0, t_ring));
-                    lush_ring = max(lush_ring, (1.0 - t_ring) * 0.48);
+                    mulch_h_mul = min(mulch_h_mul, mix(0.36, 1.0, t_ring));
+                    lush_ring = max(lush_ring, (1.0 - t_ring) * 0.44);
                 }
                 if (d < tr.w + 1.8) {
                     let drip = 1.0 - smoothstep(feather_r, tr.w + 1.8, d);
@@ -367,47 +500,58 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
         }
+        if (LB_LAWN_PHOTOREAL && mulch_sum > 0.04) {
+            if (mulch_sum >= 0.85) {
+                return;
+            }
+            let keep_ring = smoothstep(0.0, 0.88, clamp(1.0 - mulch_sum, 0.0, 1.0));
+            if (h2 > keep_ring) {
+                return;
+            }
+            mulch_h_mul = min(mulch_h_mul, mix(0.34, 1.0, clamp(1.0 - mulch_sum, 0.0, 1.0)));
+        }
     }
 
-    // Organic feathered border grass & 8-neighbor blocked-hardscape direction vector for
-    // photographic irregular grass-over-concrete overhang clumps under LB_LAWN_PHOTOREAL.
-    let imx = i32(mx);
-    let imz = i32(mz);
+    // Organic feathered border grass: flush concrete edges (`!wall_nearby`) get irregular bold
+    // overhanging clumps (45-55% of edge length, never a uniform comb) reaching 12-20 cm over
+    // sidewalks/walkways/curbs; vertical retaining walls (`wall_nearby`) get lush darker unmowed
+    // edge clumps hugging right up against the wall foot without poking through concrete.
     var near_edge = false;
     var edge_lean = vec2<f32>(0.0);
     if (LB_LAWN_PHOTOREAL) {
-        var e_vec = vec2<f32>(0.0);
-        var e_hits = 0.0;
-        var hits_r1 = 0.0;
-        // 8-neighbor ring at 1 cell (~12.5 cm)
-        if (lb_mask_bit(chunk, imx - 1, imz))     { e_vec = e_vec + vec2<f32>(-1.0, 0.0); hits_r1 = hits_r1 + 1.0; }
-        if (lb_mask_bit(chunk, imx + 1, imz))     { e_vec = e_vec + vec2<f32>( 1.0, 0.0); hits_r1 = hits_r1 + 1.0; }
-        if (lb_mask_bit(chunk, imx, imz - 1))     { e_vec = e_vec + vec2<f32>(0.0, -1.0); hits_r1 = hits_r1 + 1.0; }
-        if (lb_mask_bit(chunk, imx, imz + 1))     { e_vec = e_vec + vec2<f32>(0.0,  1.0); hits_r1 = hits_r1 + 1.0; }
-        if (lb_mask_bit(chunk, imx - 1, imz - 1)) { e_vec = e_vec + vec2<f32>(-0.5, -0.5); hits_r1 = hits_r1 + 0.7071; }
-        if (lb_mask_bit(chunk, imx + 1, imz - 1)) { e_vec = e_vec + vec2<f32>( 0.5, -0.5); hits_r1 = hits_r1 + 0.7071; }
-        if (lb_mask_bit(chunk, imx - 1, imz + 1)) { e_vec = e_vec + vec2<f32>(-0.5,  0.5); hits_r1 = hits_r1 + 0.7071; }
-        if (lb_mask_bit(chunk, imx + 1, imz + 1)) { e_vec = e_vec + vec2<f32>( 0.5,  0.5); hits_r1 = hits_r1 + 0.7071; }
-        e_hits = hits_r1;
-        // 4-neighbor ring at 2 cells (~25 cm) for soft organic depth behind the concrete lip
-        if (lb_mask_bit(chunk, imx - 2, imz)) { e_vec = e_vec + vec2<f32>(-0.38, 0.0); e_hits = e_hits + 0.38; }
-        if (lb_mask_bit(chunk, imx + 2, imz)) { e_vec = e_vec + vec2<f32>( 0.38, 0.0); e_hits = e_hits + 0.38; }
-        if (lb_mask_bit(chunk, imx, imz - 2)) { e_vec = e_vec + vec2<f32>(0.0, -0.38); e_hits = e_hits + 0.38; }
-        if (lb_mask_bit(chunk, imx, imz + 2)) { e_vec = e_vec + vec2<f32>(0.0,  0.38); e_hits = e_hits + 0.38; }
         near_edge = hits_r1 > 0.0;
         let e_len = length(e_vec);
         if (e_hits > 0.1 && e_len > 0.05) {
             let e_dir = e_vec / e_len;
-            // Low-frequency organic clump noise (0.55 m + 1.45 m) breaks the straight edge into
-            // irregular natural clumps (never a uniform comb line!).
-            let b_clump = lb_cull_noise2(vec2<f32>(wx, wz) / 0.55 + vec2<f32>(5.3, 1.9)) * 0.60
-                + lb_cull_noise2(vec2<f32>(wx, wz) / 1.45 + vec2<f32>(11.2, 7.4)) * 0.40;
-            let clump_k = smoothstep(0.24, 0.78, b_clump);
+            let wmx = imx / 4;
+            let wmz = imz / 4;
+            var wall_nearby = false;
+            for (var wz_o = -1; wz_o <= 1; wz_o = wz_o + 1) {
+                for (var wx_o = -1; wx_o <= 1; wx_o = wx_o + 1) {
+                    if (lb_wall_bit(chunk, wmx + wx_o, wmz + wz_o)) {
+                        wall_nearby = true;
+                    }
+                }
+            }
+            // Low-frequency organic clump noise (0.52 m + 1.40 m) breaks straight edges into
+            // irregular natural clumps covering ~45-55% of edge length (never a uniform comb line).
+            let b_clump = lb_cull_noise2(vec2<f32>(wx, wz) / 0.52 + vec2<f32>(5.3, 1.9)) * 0.58
+                + lb_cull_noise2(vec2<f32>(wx, wz) / 1.40 + vec2<f32>(11.2, 7.4)) * 0.42;
+            let clump_k = smoothstep(0.30, 0.72, b_clump);
             let direct_edge = smoothstep(0.22, 1.05, e_hits);
-            edge_lean = e_dir * (direct_edge * mix(0.26, 1.0, clump_k));
-            let edge_h = mix(1.02, 1.38, clump_k) * mix(0.94, 1.10, h3);
-            h_boost = max(h_boost, mix(1.0, edge_h, direct_edge));
-            lush_ring = max(lush_ring, 0.24 * direct_edge);
+            if (wall_nearby) {
+                // Vertical retaining wall / building foot: stay outside wall face, boost unmowed height & depth.
+                edge_lean = vec2<f32>(0.0);
+                let wall_h = mix(1.08, 1.50, clump_k) * mix(0.92, 1.12, h3);
+                h_boost = max(h_boost, mix(1.0, wall_h, direct_edge));
+                lush_ring = max(lush_ring, mix(0.38, 0.80, clump_k) * direct_edge);
+            } else {
+                // Flush sidewalk / walkway / curb lip: bold organic overhanging clumps reaching across the lip.
+                edge_lean = e_dir * (direct_edge * mix(0.10, 1.0, clump_k));
+                let edge_h = mix(1.00, 1.42, clump_k) * mix(0.92, 1.12, h3);
+                h_boost = max(h_boost, mix(1.0, edge_h, direct_edge));
+                lush_ring = max(lush_ring, mix(0.14, 0.36, clump_k) * direct_edge);
+            }
         }
     } else {
         near_edge = lb_mask_bit(chunk, imx - 1, imz)
