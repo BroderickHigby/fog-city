@@ -1376,11 +1376,11 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             if (micro_fade > 0.01) {
                 let gx_t = st_noise(world.xz * 15.5 + vec2<f32>(2.35, 19.7)) - cl_f;
                 let gz_t = st_noise(world.xz * 15.5 + vec2<f32>(2.1, 19.95)) - cl_f;
-                aaa_tn = aaa_tn + vec2<f32>(gx_t, -gz_t) * (1.15 * micro_fade);
+                aaa_tn = aaa_tn + vec2<f32>(gx_t, -gz_t) * (0.36 * micro_fade);
             }
 // sf:end
             (*s).albedo = (*s).albedo * lawn_mod;
-            (*s).rough = max((*s).rough, select(0.62, 0.94, SF_PHOTOREAL));
+            (*s).rough = max((*s).rough, select(0.62, 0.96, SF_PHOTOREAL));
         } else if (mid_fade > 0.01) {
             // Unmown hills, wild grass, earth & scrub: smooth continuous organic breakup
             // (no discontinuous 9.5 m lot_cell grid boundaries).
@@ -1403,11 +1403,11 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             if (micro_fade > 0.01) {
                 let gx_d = st_noise(world.xz * 24.0 + vec2<f32>(17.35, 3.7)) - grit_d;
                 let gz_d = st_noise(world.xz * 24.0 + vec2<f32>(17.1, 3.95)) - grit_d;
-                aaa_tn = aaa_tn + vec2<f32>(gx_d, -gz_d) * (1.25 * micro_fade);
+                aaa_tn = aaa_tn + vec2<f32>(gx_d, -gz_d) * (0.44 * micro_fade);
             }
 // sf:end
             (*s).ao = (*s).ao * (1.0 - 0.12 * shrub * (1.0 - n_f) * mid_fade);
-            (*s).rough = max((*s).rough, 0.92);
+            (*s).rough = max((*s).rough, select(0.92, 0.96, SF_PHOTOREAL));
             if (fine_fade > 0.01 && !cc0_is_grass(sets.x)) {
                 let gx_n = st_noise((p_org + vec2<f32>(0.25, 0.0)) / 1.45 + vec2<f32>(3.3, 19.1)) - n_f;
                 let gz_n = st_noise((p_org + vec2<f32>(0.0, 0.25)) / 1.45 + vec2<f32>(3.3, 19.1)) - n_f;

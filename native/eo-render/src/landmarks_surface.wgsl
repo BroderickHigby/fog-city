@@ -3664,9 +3664,21 @@ fn lm_authored(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3
         let lit = step(st_hash(cell * vec2<f32>(1.37, 2.11) + seed), floor_share) * (0.6 + 0.8 * st_hash(cell + 5.1 + seed));
         let cool = step(1.0 - look.rooms_env.w, st_hash(cell + 17.3 + seed));
         let col = select(vec3<f32>(1.0, 0.62, 0.34), vec3<f32>(0.86, 0.93, 1.0), cool > 0.5);
-        let k = mix(lit, occ, lm_ss(0.25, 0.6, max(fu / zone, fv)));
+        let a_lm0 = lm_ss(0.25, 0.6, max(fu / zone, fv));
+        let k = mix(lit, occ, a_lm0);
+        var pane_mod0 = 1.0;
+        if (SF_PHOTOREAL) {
+            let u_p0 = clamp((fract(u) - 0.5 * (1.0 - gx)) / max(gx, 0.15), 0.0, 1.0);
+            let v_p0 = clamp((fract(v) - 0.5 * (1.0 - gy)) / max(gy, 0.15), 0.0, 1.0);
+            let cg0 = (0.50 + 0.64 * lm_ss(0.08, 0.88, v_p0)) * (1.0 - 0.18 * lm_ss(0.88, 1.0, v_p0));
+            let bd0 = select(0.0, mix(0.24, 0.72, st_hash(cell + 31.3 + seed)), st_hash(cell + 37.7 + seed) < 0.48);
+            let ib0 = lm_ss(1.0 - bd0 - 0.04, 1.0 - bd0 + 0.04, v_p0) * step(0.05, bd0);
+            let vb0 = mix(0.74, 1.0, lm_ss(0.0, 0.16, min(u_p0, 1.0 - u_p0)));
+            let vs0 = 0.85 + 0.15 * sin((u_p0 * 7.0 + st_hash(cell + 43.1 + seed) * 3.14) * 6.2831853);
+            pane_mod0 = mix(1.0, clamp(mix(cg0 * vb0, cg0 * 0.46 * vs0, ib0), 0.24, 1.24), 1.0 - a_lm0);
+        }
         // The far boxes' window luminance: 25 lux on a diffuser (sky_far_windows).
-        rm_emit = rm_emit + col * k * glass * level * 25.0 / LK_PI;
+        rm_emit = rm_emit + col * (k * pane_mod0) * glass * level * 25.0 / LK_PI;
     }
 }
 
@@ -4350,7 +4362,23 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                 let suite_h = mix(st_hash(vec2<f32>(run, bc.y) + 17.3 + face_s), st_hash(vec2<f32>(wing, bc.y) + 21.7 + face_s), a_run);
                 let cw_n = lm_ss(0.35, 0.68, r0.z * r0.w);
                 let col_a = lm_aaa_night_col(bld_h, suite_h, cw_n, r5.z);
-                rm_emit = rm_emit + col_a * ka * glass * level * max(r3.w, 0.1) * 0.92;
+                var pane_mod4 = 1.0;
+                if (SF_PHOTOREAL) {
+                    // Subtle ceiling-to-sill interior luminance gradient + partial horizontal/vertical
+                    // blinds & desk-zone falloff on distant night tower office panes (card6 Pin 6).
+                    let u_p4 = clamp((fract(u) - 0.5 * (1.0 - r0.z)) / max(r0.z, 0.15), 0.0, 1.0);
+                    let v_p4 = clamp((fract(v) - 0.5 * (1.0 - r0.w)) / max(r0.w, 0.15), 0.0, 1.0);
+                    let cg4 = (0.50 + 0.64 * lm_ss(0.08, 0.88, v_p4)) * (1.0 - 0.18 * lm_ss(0.88, 1.0, v_p4));
+                    let run_s4 = vec2<f32>(run * 2.13, bc.y * 3.41) + face_s;
+                    let bd4 = select(0.0, mix(0.24, 0.72, st_hash(run_s4 + 19.7)), st_hash(run_s4 + 27.3) < 0.48);
+                    let ib4 = lm_ss(1.0 - bd4 - 0.04, 1.0 - bd4 + 0.04, v_p4) * step(0.05, bd4);
+                    let vb4 = mix(0.74, 1.0, lm_ss(0.0, 0.16, min(u_p4, 1.0 - u_p4)));
+                    let vs4 = 0.85 + 0.15 * sin((u_p4 * 7.0 + st_hash(bc + 41.9 + face_s) * 3.14) * 6.2831853);
+                    let desk4 = mix(0.70 + 0.30 * st_hash(bc + 53.1 + face_s), 1.0, lm_ss(0.18, 0.42, v_p4));
+                    let a_p4 = max(a_bay, a_fl);
+                    pane_mod4 = mix(1.0, clamp(mix(cg4 * vb4, cg4 * 0.46 * vs4, ib4) * desk4, 0.24, 1.24), 1.0 - a_p4);
+                }
+                rm_emit = rm_emit + col_a * (ka * pane_mod4) * glass * level * max(r3.w, 0.1) * 0.92;
             }
         } else {
             let k = mix(lit * dim, occ * 0.78, lm_ss(0.25, 0.6, max(fu / bay, fv)));

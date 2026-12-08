@@ -1480,7 +1480,15 @@ fn sr_room(o: vec3<f32>, d_in: vec3<f32>, r: SrRoom, pix: f32, dist: f32) -> SrO
     // far off: the fittings' and walls' mean
     let mean_alb = select(vec3<f32>(0.24, 0.22, 0.2), vec3<f32>(0.4, 0.39, 0.37), r.vacant);
     let alb = mix(mean_alb, sc.rgb, mix(0.55, 1.0, detail));
+// sf:PHOTOREAL_CITY-
     out.night = alb * e * SR_GAIN * sr_surface + vec3<f32>(sc.a + sheen);
+// sf:PHOTOREAL_CITY+
+    // Enrich shelf, counter & merchandise parallax depth while gently taming flat pure-white
+    // fixture/backwall glare so storefront interiors read richly stocked at night (card6 Pin 2).
+    let fit_lift = select(1.06, 1.28, mat != 0u);
+    let shelf_depth = mix(0.76, 1.18, smoothstep(0.0, 2.2, p.y)) * mix(1.16, 0.72, clamp(p.z / max(D, 1.0), 0.0, 1.0));
+    out.night = alb * (e * SR_GAIN * sr_surface * fit_lift * shelf_depth) * vec3<f32>(1.04, 0.98, 0.89) + vec3<f32>(min(sc.a * 0.82, 1.35) + sheen);
+// sf:end
     // by day: the same room by its own light and the daylight near the window, its fixtures a little
     let near_win = 1.0 - smoothstep(0.0, 3.0, p.z);
     let lit_day = select(1.0, 0.25, r.vacant);

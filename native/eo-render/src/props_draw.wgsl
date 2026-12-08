@@ -2482,16 +2482,33 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                     var rr = r_base + r_var + base_grime * 0.72;
                     var mm = m_base * (1.0 - base_grime);
                     if (SF_PHOTOREAL) {
-                        // Galvanized banner streetlamp poles (mid==19, card3), cast-iron Embarcadero
-                        // historic lamps (mid==18, card5), and cast-metal parking meters (mid==10/11).
+                        // Brushed weathered painted/galvanized streetlamp poles (`mid==18,19,20` & `is_pole`,
+                        // card3 Pin 6 / card5) + cast-metal hardware: vertical brushed metal streaks,
+                        // roughness variation, and gritty near-base road-splash grime (eliminating smooth PVC look).
                         let c_hi = max(s.albedo.r, max(s.albedo.g, s.albedo.b));
                         let c_lo = min(s.albedo.r, min(s.albedo.g, s.albedo.b));
                         let neutral_metal = (c_hi - c_lo) < 0.10 * max(c_hi, 1e-4);
-                        if (mid == 19u && neutral_metal) {
-                            mm = 0.85 * (1.0 - base_grime);
-                            rr = 0.26 + 0.09 * grain + base_grime * 0.65;
-                            s.albedo = max(s.albedo, vec3<f32>(0.42, 0.43, 0.45));
-                        } else if (mid == 18u || (steel_hw && neutral_metal)) {
+                        let is_lamp_pole = mid == 18u || mid == 19u || mid == 20u || is_pole;
+                        if (is_lamp_pole && neutral_metal) {
+                            let h_p = max(in.local.y * inst.scale.y, 0.0);
+                            let ang_p = atan2(in.local.z, select(in.local.x, 1e-5, abs(in.local.x) + abs(in.local.z) < 1e-5));
+                            let brush_p = st_noise(vec2<f32>(ang_p * 14.0, h_p * 2.4) + in.world.xz * 0.35);
+                            let pit_p = st_noise(vec2<f32>(ang_p * 26.0, h_p * 18.0 + 3.7));
+                            let bg_p = 1.0 - smoothstep(0.0, 0.68, h_p);
+                            let seam_p = 1.0 - smoothstep(0.0, 0.18, h_p);
+                            if (mid == 18u) {
+                                mm = mix(0.56 + 0.16 * brush_p, 0.24, bg_p);
+                                rr = clamp(0.30 + 0.16 * (1.0 - brush_p) + 0.08 * pit_p + 0.26 * bg_p, 0.24, 0.84);
+                            } else {
+                                mm = mix(0.54 + 0.22 * brush_p, 0.22, bg_p);
+                                rr = clamp(0.32 + 0.18 * (1.0 - brush_p) + 0.09 * pit_p + 0.28 * bg_p, 0.24, 0.86);
+                                if (mid == 19u || mid == 20u) {
+                                    s.albedo = max(s.albedo, vec3<f32>(0.36, 0.37, 0.39));
+                                }
+                            }
+                            s.albedo = s.albedo * (0.86 + 0.24 * brush_p) * (0.93 + 0.14 * pit_p) * (1.0 - 0.24 * bg_p) * (1.0 - 0.18 * seam_p);
+                            s.ao = s.ao * (1.0 - 0.34 * seam_p - 0.14 * bg_p);
+                        } else if (steel_hw && neutral_metal) {
                             mm = max(mm, 0.68 * (1.0 - base_grime));
                             rr = min(rr, 0.29 + 0.09 * grain + base_grime * 0.60);
                         }

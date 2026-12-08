@@ -3804,18 +3804,37 @@ fn shade(in: VOut) -> vec4<f32> {
                 }
             }
             // 1b. Wet coastal masonry plinth & arcade stone rain-splash darkening (card5 Pins 7 & 8):
-            // breaks up smooth dry-brown plinth blocks into damp charcoal-weathered coastal stone grounded into slabs.
+            // Ferry Building buries a 1.2 m foundation skirt below grade (`ferry_building.rs`), so measure
+            // height above true street-level ground (`amb_plane`) to ground the damp weathered charcoal
+            // plinth (`0..0.98 m`), drip-cap shadow, base seam, and rain-soaked Colusa sandstone arches.
             if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && (m.flags & F_GLASS) == 0u && s.metal < 0.25 && abs(n.y) < 0.65) {
                 let w_lm = smoothstep(0.08, 0.45, skyu.wet.x);
-                let h_lm = max(in.world.y - objects[in.object].min.y, 0.0);
-                let pl_splash = 1.0 - smoothstep(0.0, 1.55, h_lm);
-                let pl_seam = 1.0 - smoothstep(0.0, 0.28, h_lm);
-                let m_grit = 0.78 + 0.42 * st_noise(in.world.xz * 4.5 + vec2<f32>(in.world.y * 5.2, 3.1));
-                let m_drip = st_noise(vec2<f32>((in.world.x + in.world.z) * 1.4, in.world.y * 0.45 + 7.3));
-                let stone_dk = mix(0.76, 0.46, pl_splash) * (1.0 - 0.28 * pl_seam) * mix(0.86, 1.04, m_drip);
-                s.albedo = s.albedo * mix(vec3<f32>(1.0), vec3<f32>(0.94, 0.96, 0.98) * stone_dk * m_grit, w_lm);
-                s.ao = s.ao * (1.0 - 0.36 * pl_seam * w_lm);
-                s.rough = mix(s.rough, clamp(s.rough * mix(0.88, 0.64, pl_splash), 0.44, 0.92), w_lm);
+                let gnd_lm = select(objects[in.object].min.y + 1.2, amb_plane(in.world.xz).z, amb_on());
+                let h_lm = max(in.world.y - gnd_lm, 0.0);
+                let pl_band = 1.0 - smoothstep(0.86, 1.04, h_lm);
+                let pl_splash = 1.0 - smoothstep(0.0, 2.20, h_lm);
+                let pl_seam = 1.0 - smoothstep(0.0, 0.30, h_lm);
+                let pl_cap = smoothstep(0.76, 0.87, h_lm) * (1.0 - smoothstep(0.92, 1.00, h_lm));
+                let m_fine = 1.0 - smoothstep(0.01, 0.08, lm_fw);
+                let m_grit = 0.78 + 0.40 * st_noise(in.world.xz * 7.5 + vec2<f32>(in.world.y * 8.2, 3.1));
+                let m_pore = 0.88 + 0.24 * st_noise(in.world.xz * 22.0 + vec2<f32>(in.world.y * 19.0, 9.4));
+                let m_drip = st_noise(vec2<f32>((in.world.x + in.world.z) * 1.65, in.world.y * 0.42 + 7.3));
+                let upper_dk = mix(0.62, 0.48, pl_splash) * mix(0.84, 1.03, m_drip);
+                let plinth_dk = 0.42 * (1.0 - 0.30 * pl_seam) * (1.0 - 0.22 * pl_cap) * mix(0.84, 1.04, m_drip);
+                let stone_dk = mix(upper_dk, plinth_dk, pl_band);
+                let stone_tint = mix(vec3<f32>(0.92, 0.95, 0.98), vec3<f32>(0.88, 0.90, 0.94), pl_band);
+                let grain_k = mix(1.0, m_grit * m_pore, 0.55 + 0.45 * m_fine);
+                s.albedo = s.albedo * mix(vec3<f32>(1.0), stone_tint * stone_dk * grain_k, w_lm);
+                s.ao = s.ao * (1.0 - (0.42 * pl_seam + 0.20 * pl_cap) * w_lm);
+                let wet_sr = clamp(s.rough * mix(0.86, 0.68, max(pl_band, pl_splash * 0.7)), 0.46, 0.92);
+                s.rough = mix(s.rough, wet_sr, w_lm);
+                if (pl_band > 0.05 && m_fine > 0.02) {
+                    let g_u = st_noise((in.world.xz + vec2<f32>(0.025, 0.0)) * 22.0 + vec2<f32>(in.world.y * 19.0, 9.4)) - (m_pore - 0.88) / 0.24;
+                    let g_y = st_noise(in.world.xz * 22.0 + vec2<f32>((in.world.y + 0.025) * 19.0, 9.4)) - (m_pore - 0.88) / 0.24;
+                    let pl_t = normalize(vec3<f32>(-s.n.z, 0.0, s.n.x) + vec3<f32>(1e-5, 0.0, 0.0));
+                    let pl_n = normalize(s.n + (pl_t * g_u + vec3<f32>(0.0, g_y, 0.0)) * (0.28 * pl_band * m_fine * w_lm));
+                    s.n = select(s.n, pl_n, all(pl_n == pl_n));
+                }
             }
             // 2. Embarcadero corridor Canary Island date palms (`palms:leaves` & `palms:trunks`):
             // warm sunlit golden-olive chlorophyll in sun, deep dark coastal wet olive in drizzle (card5),
