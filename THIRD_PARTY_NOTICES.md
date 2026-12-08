@@ -228,21 +228,24 @@ source, licence and SHA-256; the program refuses a file that does not match.
   bodies detailed in Blender by `scripts/assets/enhance-vehicles/`; no
   third-party geometry or pixels. Per-body provenance:
   `public/assets/vehicles/fleet-v4/fleet-v4.provenance.json`.
-- **Animals** (`public/assets/animals/`): a French bulldog and a rock
-  pigeon. Each began as a scan generated with Tripo on the owner's paid plan
-  (rights held by the owner; the generation task IDs were not recorded), was
-  rigged and animated for the owner, and is retopologised, baked and exported
-  in four LODs by `scripts/assets/animals/build-animals-v1.py`. The dog's
-  puddle and poop props come from the same rigged scene. Sources
-  (off-repository store, `artifacts/tripo/animals-v1/`), digests and the
-  build recipe are in `public/assets/animals/animals-v1.provenance.json` and
-  the provenance beside each file. Tripo's terms
-  (https://www.tripo3d.ai/terms, updated 2026-11-13) let a paid user
-  publish, distribute and license these models (section 5.2.2), on two
-  conditions (section 3.2) that go with them: each bulldog and pigeon file
-  says in its own metadata that it was AI-generated with Tripo
-  (`asset.generator`, `asset.extras.aiGenerated`), and that label may not be
-  removed, altered or obscured; and the models may not be used, nor may
+- **Animals** (`public/assets/animals/`): a French bulldog, a rock pigeon,
+  and an American crow (*Corvus brachyrhynchos*). Each began as a scan
+  generated with Tripo on the owner's paid plan (rights held by the owner;
+  the generation task IDs were not recorded), was rigged and animated for the
+  owner, and is retopologised, baked and exported in four LODs by
+  `scripts/assets/animals/build-animals-v1.py` (bulldog and rock pigeon) or
+  `scripts/assets/animals/build-crow-v1.py` (American crow). The dog's puddle
+  and poop props come from the same rigged scene. Sources (off-repository
+  store, `artifacts/tripo/animals-v1/` and `artifacts/tripo/crow-v1/`),
+  digests and the build recipes are in
+  `public/assets/animals/animals-v1.provenance.json`,
+  `public/assets/animals/crow-v1.provenance.json`, and the provenance beside
+  each file. Tripo's terms (https://www.tripo3d.ai/terms, updated 2026-11-13)
+  let a paid user publish, distribute and license these models (section
+  5.2.2), on two conditions (section 3.2) that go with them: each bulldog,
+  pigeon and crow file says in its own metadata that it was AI-generated with
+  Tripo (`asset.generator`, `asset.extras.aiGenerated`), and that label may
+  not be removed, altered or obscured; and the models may not be used, nor may
   anyone be permitted to use them, to develop, train or improve AI or
   machine-learning models that compete with Tripo (Holymolly). The puddle and
   poop props are not Tripo output.

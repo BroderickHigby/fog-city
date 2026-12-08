@@ -278,6 +278,11 @@ pub struct Args {
     /// flocks where rock pigeons live (eo-sim `fauna`, eo-app `fauna.rs`): they walk and peck,
     /// flush from the player on foot, perch and come back.
     pub pigeons: bool,
+    /// (`--crows`; off by default: no tier, `--play` or `--play-look` turns it on) American crow
+    /// family groups strictly in SF park, meadow, golf and woodland-edge turf near tall trees
+    /// (eo-sim `fauna`, eo-app `fauna.rs::build_crow`): they forage on open grass, perch and roost
+    /// high in tall tree crowns (`PERCH_TREE`), and fly patrols between trees and lawns.
+    pub crows: bool,
     /// (on; `--no-animal-sounds` off) the dogs' and pigeons' sounds, played from
     /// their clips (eo-audio `animals`): paws, barks, breath, the Pee and Poop
     /// sounds; wings, coos. Only with the animals drawn (`--npc-life` dogs,
@@ -633,6 +638,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         play_globals: None, // `--play-look`, below
         npc: quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna`
         pigeons: false, // `--pigeons`
+        crows: false, // `--crows`
         animal_sounds: true, // `--no-animal-sounds`
         player_dna: None, // `--player-dna`
         supermarket: false, // `--supermarket`
@@ -1200,8 +1206,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
             // (`--npc-life`; on with it) the residents' dogs as the skinned bulldog on a leash; off: the box dog as before.
             "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
+            // (`--play` only) accepted here so scripts can pass the switch across modes.
+            "--dog-physics" | "--no-dog-physics" => {}
             // (`--pigeons`; off by default) rock-pigeon flocks where rock pigeons live.
             "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons",
+            // (`--crows`; off by default) American crow family groups in SF parks & woodland edges with tall tree homes.
+            "--crows" | "--no-crows" => a.crows = s == "--crows",
             // (on with the animals) their sounds; off: silent animals, the bank as before.
             "--animal-sounds" | "--no-animal-sounds" => a.animal_sounds = s == "--animal-sounds",
             // (`--npc-fade` / `--no-npc-fade`; on automatically with `--npc-life`, off otherwise)
@@ -1441,8 +1451,10 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --people-capsules    Full 13-capsule + local-lamp NPC ground shadows (on in high/hyper/--crowd; --no-people-capsules: soft contact)\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props, leashed dogs (off in all presets)\n\
     --no-npc-dogs        With --npc-life: the residents' dogs as the old box dog, no leash (the skinned bulldog by default)\n\
+    --no-dog-physics     In --play with --npc-life: disable dynamic dog rigid-body physics (mass, collisions, taut-leash tension)\n\
     --pigeons            Rock-pigeon flocks at piers, stations, plazas, food streets and park lawns; they flush when you walk up (off in all presets)\n\
-    --no-animal-sounds   Silent dogs and pigeons: no paws, barks, breath, wings or coos (on whenever they are drawn)\n\
+    --crows              American crow families in SF parks, meadows, golf courses and woodland edges with tall tree homes & patrol flights (off in all presets)\n\
+    --no-animal-sounds   Silent dogs, pigeons and crows: no paws, barks, breath, wings, coos or caws (on whenever they are drawn)\n\
     --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
     --npc-hero           Near-field hero people: live poses (IK, car entry and exit, seated drivers with --npc-life), HD heads, facial morphs, subsurface skin, eyes, hair (off in all presets)\n\
     --portrait-dof       With --npc-hero or --player-dna, under the camera model: depth of field focused on the nearest hero's eyes (off in all presets)\n\

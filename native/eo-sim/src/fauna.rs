@@ -70,6 +70,8 @@ pub const KIND_DECK: u8 = 1 << 6;
 /// What a perch stands on.
 pub const PERCH_EAVE: u8 = 0;
 pub const PERCH_DECK: u8 = 1;
+/// Upper canopy of a tall park, street, or woodland-edge tree (American crow homes/roosts).
+pub const PERCH_TREE: u8 = 2;
 
 /// Ground a flock forages on: a capsule (the segment `a`-`b` grown by
 /// `half`), world metres, with the ground's height at its middle (`y`, the
@@ -364,6 +366,44 @@ pub const EVENT_KEEP_S: f64 = 5.0;
 /// Bird ids: `BIRD_ID_BASE + (site cell << 5) + k` (the residents' ids end below it).
 pub const BIRD_ID_BASE: u32 = 0x7000_0000;
 
+/// American crow (`--crows`) behaviour constants. Research (Cornell Lab All
+/// About Birds, NPS Presidio, Golden Gate Bird Alliance): crows forage in small
+/// family groups on open park lawns, fields, golf courses and woodland edges
+/// beside tall trees; nest and roost high in tree crowns (`PERCH_TREE`); patrol
+/// between canopy perches and foraging turf by day; flush earlier and fly
+/// higher/faster with deeper wingbeats (~3.8 Hz) than rock pigeons.
+pub const CROW_FLOCK_MIN: usize = 2;
+pub const CROW_FLOCK_MAX: usize = 7;
+pub const CROW_SITE_MIN_SCORE: f64 = 0.25;
+pub const CROW_SITE_SHARE: f64 = 0.55;
+pub const CROW_WARY_M: f64 = 8.5;
+pub const CROW_FLUSH_M: f64 = 6.5;
+pub const CROW_FLUSH_BUSY_M: f64 = 4.2;
+pub const CROW_FLUSH_SPREAD_M: f64 = 16.0;
+pub const CROW_WALK_MIN: f64 = 0.45;
+pub const CROW_WALK_MAX: f64 = 0.80;
+pub const CROW_WARY_WALK: f64 = 1.15;
+pub const CROW_REACH_MIN: f64 = 5.0;
+pub const CROW_REACH_MAX: f64 = 10.0;
+pub const CROW_CRUISE_MIN: f64 = 10.0;
+pub const CROW_CRUISE_MAX: f64 = 12.8;
+pub const CROW_PERCH_MIN_S: f64 = 18.0;
+pub const CROW_PERCH_MAX_S: f64 = 55.0;
+pub const CROW_RETURN_CLEAR_M: f64 = 14.0;
+pub const CROW_WALK_CYCLE_M: f64 = 0.22;
+pub const CROW_FLAP_HZ: f64 = 3.8;
+const CROW_SPACING_M: f64 = 0.50;
+/// Daytime ground foraging duration before a crow naturally lifts to a home tree perch, s.
+const CROW_PATROL_MIN_S: f64 = 25.0;
+const CROW_PATROL_MAX_S: f64 = 75.0;
+/// Crow bird ids (`CROW_ID_BASE + (site cell << 5) + k`) and flock id namespace
+/// (`CROW_FLOCK_OFFSET | cell`) so they never collide with pigeons.
+pub const CROW_ID_BASE: u32 = 0x7400_0000;
+pub const CROW_FLOCK_OFFSET: u32 = 0x4000_0000;
+/// Cap on simultaneous crows when both `--pigeons` and `--crows` are enabled,
+/// leaving room for pigeons within `MAX_BIRDS`.
+const CROW_SHARED_CAP: usize = 64;
+
 fn smooth(a: f64, b: f64, x: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -380,14 +420,35 @@ pub fn dry_factor(rain_mm_h: f64) -> f64 {
     1.0 - smooth(0.3, 3.0, rain_mm_h.max(0.0))
 }
 
-/// The share of a flock on the ground at `hour` in `rain_mm_h`.
+/// The share of a pigeon flock on the ground at `hour` in `rain_mm_h`.
 pub fn ground_share(hour: f64, rain_mm_h: f64) -> f64 {
     day_factor(hour) * (RAIN_FLOOR + (1.0 - RAIN_FLOOR) * dry_factor(rain_mm_h))
+}
+
+/// The share of an American crow family foraging on the ground at `hour` in
+/// `rain_mm_h` (the rest stay as canopy sentinels in their home trees by day,
+/// and all roost in their home trees at night).
+pub fn crow_ground_share(hour: f64, rain_mm_h: f64) -> f64 {
+    day_factor(hour) * (0.20 + 0.45 * dry_factor(rain_mm_h))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Species {
+    Pigeon,
+    Crow,
 }
 
 #[inline]
 fn draw(seed: u32, id: u32, salt: &str, n: u32) -> f64 {
     Key::new().str("pigeon").int(seed as u64).str(":").int(id as u64).sep().str(salt).int(n as u64).draw()
+}
+
+#[inline]
+fn draw_sp(sp: Species, seed: u32, id: u32, salt: &str, n: u32) -> f64 {
+    match sp {
+        Species::Pigeon => draw(seed, id, salt, n),
+        Species::Crow => Key::new().str("crow").int(seed as u64).str(":").int(id as u64).sep().str(salt).int(n as u64).draw(),
+    }
 }
 
 fn wrap(a: f64) -> f64 {
@@ -467,6 +528,8 @@ pub const FLAG_WINGS_OPEN: u16 = 1;
 pub const FLAG_ROOSTING: u16 = 2;
 /// On its way back from a perch.
 pub const FLAG_RETURNING: u16 = 4;
+/// American crow (`--crows`); unset for rock pigeon (`--pigeons`).
+pub const FLAG_CROW: u16 = 8;
 
 /// One drawn bird, 52 bytes, `Pod`. Absolute world metres (x east, y up,
 /// z south). `pos[1]` is NaN on the ground (Ground, Wary, Flushed): the feed
@@ -511,6 +574,10 @@ impl BirdInstance {
 
     pub fn wings_open(&self) -> bool {
         self.flags & FLAG_WINGS_OPEN != 0
+    }
+
+    pub fn is_crow(&self) -> bool {
+        self.flags & FLAG_CROW != 0
     }
 
     pub fn clip(&self) -> Option<BirdClip> {
@@ -637,6 +704,8 @@ struct Bird {
     perch: Option<(usize, f64)>,
     returning: bool,
     ground_y: f64,
+    /// Seconds of daytime ground foraging before a crow spontaneously flies to a home tree perch.
+    patrol_timer: f64,
 }
 
 impl Bird {
@@ -664,6 +733,7 @@ impl Bird {
 #[derive(Clone, Debug)]
 struct Flock {
     id: u32,
+    species: Species,
     site: [f64; 2],
     /// How used to people the birds are (0 quiet .. 1 busy), from the kinds.
     kind_busy: f64,
@@ -685,17 +755,22 @@ struct Flock {
 /// What every bird of a step reads.
 struct Ctx<'a> {
     hab: &'a Habitat,
+    species: Species,
     seed: u32,
     dt: f64,
     player: Option<[f64; 2]>,
     /// Activity thresholds: a bird becomes active below `lo`, stays below `hi`.
     lo: f64,
     hi: f64,
+    /// Daytime factor (0 night .. 1 day), for crow sentinel tree-to-tree flights.
+    day: f64,
 }
 
-/// The pigeon layer.
+/// The urban bird layer (rock pigeons `--pigeons`, American crows `--crows`).
 pub struct Pigeons {
     habitat: Arc<Habitat>,
+    pigeons_on: bool,
+    crow_habitat: Option<Arc<Habitat>>,
     seed: u32,
     handle: FaunaHandle,
     input: FaunaInput,
@@ -714,8 +789,17 @@ pub struct Pigeons {
 
 impl Pigeons {
     pub fn new(habitat: Arc<Habitat>, seed: u32) -> Self {
+        Self::new_with_species(Some(habitat), None, seed)
+    }
+
+    /// Create the fauna layer with independent pigeon and/or American crow habitats.
+    /// When `crow_habitat` is `None` and `pigeon_habitat` is `Some`, output is
+    /// bit-identical to [`Pigeons::new`].
+    pub fn new_with_species(pigeon_habitat: Option<Arc<Habitat>>, crow_habitat: Option<Arc<Habitat>>, seed: u32) -> Self {
         let handle = FaunaHandle::default();
-        Pigeons { habitat, seed, input: handle.get(), handle, centre: None, flocks: vec![], steps: 0, time: 0.0, region_walkers: vec![], out: vec![], events: vec![], last_ns: 0 }
+        let pigeons_on = pigeon_habitat.is_some();
+        let habitat = pigeon_habitat.unwrap_or_else(|| Arc::new(Habitat::default()));
+        Pigeons { habitat, pigeons_on, crow_habitat, seed, input: handle.get(), handle, centre: None, flocks: vec![], steps: 0, time: 0.0, region_walkers: vec![], out: vec![], events: vec![], last_ns: 0 }
     }
 
     /// The handle the caller writes the hour, rain, player and walkers through.
@@ -725,6 +809,10 @@ impl Pigeons {
 
     pub fn habitat(&self) -> &Arc<Habitat> {
         &self.habitat
+    }
+
+    pub fn crow_habitat(&self) -> Option<&Arc<Habitat>> {
+        self.crow_habitat.as_ref()
     }
 
     pub fn flocks(&self) -> usize {
@@ -759,9 +847,14 @@ impl Pigeons {
             let r = DEMATERIALIZE_RADIUS_M + 20.0;
             self.region_walkers.extend(walkers.filter(|w| dist2(*w, c) <= r));
         }
-        let reach = REACH_MAX + WARY_SLACK_M + STEP_ASIDE_M + 6.0;
-        let hab = &self.habitat;
+        let hab_pigeon = &self.habitat;
+        let hab_crow = self.crow_habitat.as_deref();
         for f in &mut self.flocks {
+            let (hab, reach_max) = match f.species {
+                Species::Pigeon => (hab_pigeon.as_ref(), REACH_MAX),
+                Species::Crow => (hab_crow.unwrap_or(hab_pigeon.as_ref()), CROW_REACH_MAX),
+            };
+            let reach = reach_max + WARY_SLACK_M + STEP_ASIDE_M + 6.0;
             let spot = hab.spots[f.spot];
             f.walkers.clear();
             for w in self.region_walkers.iter().chain(&self.input.walkers) {
@@ -777,18 +870,20 @@ impl Pigeons {
         if self.steps % MANAGE_EVERY == 0 {
             self.manage();
         }
-        let share = ground_share(self.input.hour, self.input.rain_mm_h);
-        let lo = share * 1.06 - 0.04;
-        let cx = Ctx {
-            hab: &self.habitat,
-            seed: self.seed,
-            dt,
-            player: self.input.player.map(|p| [p[0], p[2]]),
-            lo,
-            hi: lo + 0.03,
-        };
+        let day = day_factor(self.input.hour);
+        let share_p = ground_share(self.input.hour, self.input.rain_mm_h);
+        let lo_p = share_p * 1.06 - 0.04;
+        let share_c = crow_ground_share(self.input.hour, self.input.rain_mm_h);
+        let lo_c = share_c * 1.06 - 0.04;
+        let player = self.input.player.map(|p| [p[0], p[2]]);
+        let cx_p = Ctx { hab: &self.habitat, species: Species::Pigeon, seed: self.seed, dt, player, lo: lo_p, hi: lo_p + 0.03, day };
+        let cx_c = self.crow_habitat.as_deref().map(|hab| Ctx { hab, species: Species::Crow, seed: self.seed, dt, player, lo: lo_c, hi: lo_c + 0.03, day });
         for f in &mut self.flocks {
-            step_flock(f, &cx, &mut self.events, self.steps);
+            let cx = match f.species {
+                Species::Pigeon => &cx_p,
+                Species::Crow => cx_c.as_ref().unwrap_or(&cx_p),
+            };
+            step_flock(f, cx, &mut self.events, self.steps);
         }
         self.steps += 1;
         self.time += dt;
@@ -802,16 +897,19 @@ impl Pigeons {
         self.out.clear();
         let roost = day_factor(self.input.hour) < 0.5;
         for f in &self.flocks {
+            let crow = f.species == Species::Crow;
+            let walk_cycle = if crow { CROW_WALK_CYCLE_M } else { WALK_CYCLE_M };
+            let flap_hz = if crow { CROW_FLAP_HZ } else { FLAP_HZ };
             for b in &f.birds {
                 if b.state == BirdState::Away {
                     continue;
                 }
-                let mut flags = 0;
+                let mut flags = if crow { FLAG_CROW } else { 0 };
                 let phase = match b.clip {
-                    BirdClip::Walk => (b.walked / WALK_CYCLE_M).fract(),
+                    BirdClip::Walk => (b.walked / walk_cycle).fract(),
                     BirdClip::Eat => (b.clip_t / EAT_CYCLE_S).fract(),
                     BirdClip::Idle => (b.clip_t / IDLE_CYCLE_S).fract(),
-                    BirdClip::Fly => (b.clip_t * FLAP_HZ).fract(),
+                    BirdClip::Fly => (b.clip_t * flap_hz).fract(),
                     BirdClip::TakeOff => b.flight.map_or(1.0, |fl| (fl.time / TAKEOFF_S).min(1.0)),
                     BirdClip::Land => b.flight.map_or(1.0, |fl| {
                         let rem = dist3(bez(&fl.p, fl.t), fl.p[3]);
@@ -866,16 +964,35 @@ impl Pigeons {
     fn manage(&mut self) {
         let Some(c) = self.centre else { return };
         self.flocks.retain(|f| dist2(f.site, c) <= DEMATERIALIZE_RADIUS_M);
-        let hab = self.habitat.clone();
+        let mut total: usize = self.flocks.iter().map(|f| f.birds.len()).sum();
+        // When both species are active, run crows first up to `CROW_SHARED_CAP`
+        // so dense pigeon plazas never starve bordering parks of crows; when
+        // only pigeons are active, this block is skipped completely.
+        if let Some(hab) = self.crow_habitat.clone() {
+            let cap = if self.pigeons_on { CROW_SHARED_CAP } else { MAX_BIRDS };
+            let mut crow_total: usize = self.flocks.iter().filter(|f| f.species == Species::Crow).map(|f| f.birds.len()).sum();
+            self.manage_species(c, &hab, Species::Crow, &mut total, &mut crow_total, cap);
+        }
+        if self.pigeons_on {
+            let hab = self.habitat.clone();
+            let mut pigeon_total: usize = self.flocks.iter().filter(|f| f.species == Species::Pigeon).map(|f| f.birds.len()).sum();
+            self.manage_species(c, &hab, Species::Pigeon, &mut total, &mut pigeon_total, MAX_BIRDS);
+        }
+    }
+
+    fn manage_species(&mut self, c: [f64; 2], hab: &Habitat, species: Species, total: &mut usize, sp_total: &mut usize, sp_cap: usize) {
         if hab.w == 0 || hab.h == 0 {
             return;
         }
-        let mut total: usize = self.flocks.iter().map(|f| f.birds.len()).sum();
         let r = MATERIALIZE_RADIUS_M;
         let to_cell = |v: f64, o: f64, n: usize| (((v - o) / hab.cell).floor().max(0.0) as usize).min(n - 1);
         let (i0, i1) = (to_cell(c[0] - r, hab.origin[0], hab.w), to_cell(c[0] + r, hab.origin[0], hab.w));
         let (j0, j1) = (to_cell(c[1] - r, hab.origin[1], hab.h), to_cell(c[1] + r, hab.origin[1], hab.h));
         let bw = hab.w.div_ceil(SITE_BLOCK);
+        let (min_score, site_share, id_offset) = match species {
+            Species::Pigeon => (SITE_MIN_SCORE, SITE_SHARE, 0u32),
+            Species::Crow => (CROW_SITE_MIN_SCORE, CROW_SITE_SHARE, CROW_FLOCK_OFFSET),
+        };
         let mut cands: Vec<(f64, usize)> = vec![];
         for bj in j0 / SITE_BLOCK..=j1 / SITE_BLOCK {
             for bi in i0 / SITE_BLOCK..=i1 / SITE_BLOCK {
@@ -897,31 +1014,36 @@ impl Pigeons {
                 }
                 let Some((_, cell)) = best else { continue };
                 let score = hab.score(cell);
-                if score < SITE_MIN_SCORE {
+                if score < min_score {
                     continue;
                 }
                 let site = hab.cell_centre(cell);
                 let d = dist2(site, c);
-                if d > r || self.flocks.iter().any(|f| f.id == cell as u32) {
+                let fid = id_offset | cell as u32;
+                if d > r || self.flocks.iter().any(|f| f.id == fid) {
                     continue;
                 }
                 let block = (bj * bw + bi) as u32;
-                if draw(self.seed, block, "site", 0) >= SITE_SHARE * smooth(SITE_MIN_SCORE, 1.0, score) {
+                if draw_sp(species, self.seed, block, "site", 0) >= site_share * smooth(min_score, 1.0, score) {
                     continue;
                 }
                 cands.push((d, cell));
             }
         }
         cands.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let share = ground_share(self.input.hour, self.input.rain_mm_h);
+        let share = match species {
+            Species::Pigeon => ground_share(self.input.hour, self.input.rain_mm_h),
+            Species::Crow => crow_ground_share(self.input.hour, self.input.rain_mm_h),
+        };
         let lo = share * 1.06 - 0.04;
         for (_, cell) in cands {
-            let n = flock_size(self.seed, &hab, cell);
-            if total + n > MAX_BIRDS {
+            let n = flock_size(species, self.seed, hab, cell);
+            if *total + n > MAX_BIRDS || *sp_total + n > sp_cap {
                 continue;
             }
-            total += n;
-            self.flocks.push(materialise(self.seed, &hab, cell, n, lo));
+            *total += n;
+            *sp_total += n;
+            self.flocks.push(materialise(species, self.seed, hab, cell, n, lo));
         }
     }
 }
@@ -930,11 +1052,15 @@ fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-/// 4-30 birds, more where the score is higher.
-fn flock_size(seed: u32, hab: &Habitat, cell: usize) -> usize {
+/// 4-30 birds for rock pigeons, 2-7 birds for American crow family groups.
+fn flock_size(species: Species, seed: u32, hab: &Habitat, cell: usize) -> usize {
     let s = hab.score(cell);
-    let n = FLOCK_MIN as f64 + (FLOCK_MAX - FLOCK_MIN) as f64 * s.powf(1.5) * (0.55 + 0.45 * draw(seed, cell as u32, "size", 0));
-    (n.round() as usize).clamp(FLOCK_MIN, FLOCK_MAX)
+    let (fmin, fmax) = match species {
+        Species::Pigeon => (FLOCK_MIN, FLOCK_MAX),
+        Species::Crow => (CROW_FLOCK_MIN, CROW_FLOCK_MAX),
+    };
+    let n = fmin as f64 + (fmax - fmin) as f64 * s.powf(1.5) * (0.55 + 0.45 * draw_sp(species, seed, cell as u32, "size", 0));
+    (n.round() as usize).clamp(fmin, fmax)
 }
 
 /// How used to people a flock is, from its cell's kinds (INFERRED: transit
@@ -949,10 +1075,27 @@ fn kind_busy(kinds: u8) -> f64 {
     b
 }
 
-fn materialise(seed: u32, hab: &Habitat, cell: usize, n: usize, lo: f64) -> Flock {
-    let id = cell as u32;
+/// Perch indices preferred by `species`: crows strongly favour their tall tree
+/// homes (`PERCH_TREE`), falling back to any available perch only when no tree
+/// crown exists in the neighbourhood.
+fn preferred_perches<'a>(species: Species, hab: &Habitat, perches: &'a [usize]) -> Vec<usize> {
+    if species == Species::Crow {
+        let trees: Vec<usize> = perches.iter().copied().filter(|&pi| hab.perches[pi].kind == PERCH_TREE).collect();
+        if !trees.is_empty() {
+            return trees;
+        }
+    }
+    perches.to_vec()
+}
+
+fn materialise(species: Species, seed: u32, hab: &Habitat, cell: usize, n: usize, lo: f64) -> Flock {
+    let cell_u32 = cell as u32;
+    let id = match species {
+        Species::Pigeon => cell_u32,
+        Species::Crow => CROW_FLOCK_OFFSET | cell_u32,
+    };
     let own = hab.spot_range(cell);
-    let spot = own.start + ((draw(seed, id, "spot", 0) * own.len() as f64) as usize).min(own.len() - 1);
+    let spot = own.start + ((draw_sp(species, seed, id, "spot", 0) * own.len() as f64) as usize).min(own.len() - 1);
     let mut spots = vec![];
     let mut perches = vec![];
     for c in hab.neighbourhood(cell) {
@@ -963,10 +1106,11 @@ fn materialise(seed: u32, hab: &Habitat, cell: usize, n: usize, lo: f64) -> Floc
     }
     let mut f = Flock {
         id,
+        species,
         site: hab.cell_centre(cell),
         kind_busy: kind_busy(hab.kinds[cell]),
         spot,
-        anchor_t: draw(seed, id, "anchor", 0),
+        anchor_t: draw_sp(species, seed, id, "anchor", 0),
         drift_v: 0.0,
         drift_timer: 0.0,
         drift_n: 0,
@@ -978,16 +1122,26 @@ fn materialise(seed: u32, hab: &Habitat, cell: usize, n: usize, lo: f64) -> Floc
     };
     let sp = hab.spots[f.spot];
     let anchor = sp.at(f.anchor_t);
+    let roost_pool = preferred_perches(species, hab, &f.perches);
+    let (id_base, wmin, wmax, rmin, rmax, pmin, pmax) = match species {
+        Species::Pigeon => (BIRD_ID_BASE, WALK_MIN, WALK_MAX, REACH_MIN, REACH_MAX, PERCH_MIN_S, PERCH_MAX_S),
+        Species::Crow => (CROW_ID_BASE, CROW_WALK_MIN, CROW_WALK_MAX, CROW_REACH_MIN, CROW_REACH_MAX, CROW_PERCH_MIN_S, CROW_PERCH_MAX_S),
+    };
     for k in 0..n {
-        let bid = BIRD_ID_BASE + (id << 5) + k as u32;
-        let u_active = draw(seed, bid, "active", 0);
+        let bid = id_base + (cell_u32 << 5) + k as u32;
+        let u_active = draw_sp(species, seed, bid, "active", 0);
+        let patrol_timer = if species == Species::Crow {
+            CROW_PATROL_MIN_S + (CROW_PATROL_MAX_S - CROW_PATROL_MIN_S) * draw_sp(species, seed, bid, "patrol", 0)
+        } else {
+            0.0
+        };
         let mut b = Bird {
             id: bid,
             state: BirdState::Ground,
             x: anchor[0],
             z: anchor[1],
             y: sp.y as f64,
-            heading: TAU * draw(seed, bid, "heading", 0) - PI,
+            heading: TAU * draw_sp(species, seed, bid, "heading", 0) - PI,
             pitch: 0.0,
             bank: 0.0,
             speed: 0.0,
@@ -997,32 +1151,33 @@ fn materialise(seed: u32, hab: &Habitat, cell: usize, n: usize, lo: f64) -> Floc
             target: anchor,
             timer: 0.0,
             n: 0,
-            walk_v: WALK_MIN + (WALK_MAX - WALK_MIN) * draw(seed, bid, "walk", 0),
-            reach: REACH_MIN + (REACH_MAX - REACH_MIN) * draw(seed, bid, "reach", 0),
+            walk_v: wmin + (wmax - wmin) * draw_sp(species, seed, bid, "walk", 0),
+            reach: rmin + (rmax - rmin) * draw_sp(species, seed, bid, "reach", 0),
             u_active,
             active: u_active < lo,
             flight: None,
             perch: None,
             returning: false,
             ground_y: sp.y as f64,
+            patrol_timer,
         };
         if b.active {
-            let t = forage_target(seed, &mut b, &sp, anchor);
+            let t = forage_target(species, seed, &mut b, &sp, anchor);
             (b.x, b.z) = (t[0], t[1]);
             b.target = t;
-            b.clip = if draw(seed, bid, "start", 0) < 0.65 { BirdClip::Eat } else { BirdClip::Idle };
-            b.timer = 3.0 * draw(seed, bid, "start-t", 0);
+            b.clip = if draw_sp(species, seed, bid, "start", 0) < 0.65 { BirdClip::Eat } else { BirdClip::Idle };
+            b.timer = 3.0 * draw_sp(species, seed, bid, "start-t", 0);
             b.clip_t = (b.timer * 0.37).fract();
-        } else if !f.perches.is_empty() {
-            let pi = f.perches[((draw(seed, bid, "roost", 0) * f.perches.len() as f64) as usize).min(f.perches.len() - 1)];
+        } else if !roost_pool.is_empty() {
+            let pi = roost_pool[((draw_sp(species, seed, bid, "roost", 0) * roost_pool.len() as f64) as usize).min(roost_pool.len() - 1)];
             let p = hab.perches[pi];
-            let off = (draw(seed, bid, "slot", 0) - 0.5) * 2.0 * p.half_len as f64;
+            let off = (draw_sp(species, seed, bid, "slot", 0) - 0.5) * 2.0 * p.half_len as f64;
             let at = p.slot(off);
             (b.x, b.y, b.z) = (at[0], at[1], at[2]);
             b.state = BirdState::Perched;
             b.perch = Some((pi, off));
             b.heading = p.yaw as f64;
-            b.timer = PERCH_MIN_S + (PERCH_MAX_S - PERCH_MIN_S) * draw(seed, bid, "perch", 0);
+            b.timer = pmin + (pmax - pmin) * draw_sp(species, seed, bid, "perch", 0);
         } else {
             b.state = BirdState::Away;
         }
@@ -1032,37 +1187,40 @@ fn materialise(seed: u32, hab: &Habitat, cell: usize, n: usize, lo: f64) -> Floc
 }
 
 /// A new foraging point within the bird's reach of the anchor, inside the spot.
-fn forage_target(seed: u32, b: &mut Bird, spot: &GroundSpot, anchor: [f64; 2]) -> [f64; 2] {
+fn forage_target(species: Species, seed: u32, b: &mut Bird, spot: &GroundSpot, anchor: [f64; 2]) -> [f64; 2] {
     let n = b.next();
-    let r = b.reach * draw(seed, b.id, "r", n).sqrt();
-    let a = TAU * draw(seed, b.id, "a", n);
+    let r = b.reach * draw_sp(species, seed, b.id, "r", n).sqrt();
+    let a = TAU * draw_sp(species, seed, b.id, "a", n);
     spot.clamp([anchor[0] + r * a.cos(), anchor[1] + r * a.sin()], -0.15)
 }
 
 /// The flight from `from` to `to`, leaving along `leave` (horizontal unit) and
 /// arriving along `arrive` (the horizontal direction it is heading at the end).
-fn plan_flight(seed: u32, b: &mut Bird, from: [f64; 3], to: [f64; 3], leave: Option<[f64; 2]>, arrive: Option<[f64; 2]>, climb: f64, dest: Dest) -> Flight {
+fn plan_flight(species: Species, seed: u32, b: &mut Bird, from: [f64; 3], to: [f64; 3], leave: Option<[f64; 2]>, arrive: Option<[f64; 2]>, climb: f64, dest: Dest) -> Flight {
     let h = [to[0] - from[0], to[2] - from[2]];
     let l = h[0].hypot(h[1]);
     let hd = unit(h).or(leave).unwrap_or([b.heading.sin(), b.heading.cos()]);
     let d0 = leave.map_or(hd, |a| unit([a[0] * 0.7 + hd[0] * 0.3, a[1] * 0.7 + hd[1] * 0.3]).unwrap_or(hd));
     let d3 = arrive.unwrap_or(hd);
-    let reach0 = (0.25 * l).clamp(1.5, 8.0);
-    let reach3 = (0.25 * l).clamp(1.5, 6.0);
-    let lift = (1.2 + 0.2 * l).min(5.0);
+    let (reach0, reach3, lift, cmin, cmax) = match species {
+        Species::Pigeon => ((0.25 * l).clamp(1.5, 8.0), (0.25 * l).clamp(1.5, 6.0), (1.2 + 0.2 * l).min(5.0), CRUISE_MIN, CRUISE_MAX),
+        Species::Crow => ((0.28 * l).clamp(2.5, 11.0), (0.28 * l).clamp(2.0, 8.0), (2.2 + 0.25 * l).min(10.0), CROW_CRUISE_MIN, CROW_CRUISE_MAX),
+    };
     let p1 = [from[0] + d0[0] * reach0, from[1] + climb * lift, from[2] + d0[1] * reach0];
     let top = to[1] + (0.4 * lift).max(0.6);
     let p2 = [to[0] - d3[0] * reach3, top, to[2] - d3[1] * reach3];
     let n = b.next();
-    Flight { p: [from, p1, p2, to], t: 0.0, time: 0.0, cruise: CRUISE_MIN + (CRUISE_MAX - CRUISE_MIN) * draw(seed, b.id, "cruise", n), dest, land_rem: LAND_M }
+    Flight { p: [from, p1, p2, to], t: 0.0, time: 0.0, cruise: cmin + (cmax - cmin) * draw_sp(species, seed, b.id, "cruise", n), dest, land_rem: LAND_M }
 }
 
-/// Where a bird leaving the ground goes: a perch away from the player, or new
-/// ground (`ground`: the flock's re-anchored spot and anchor), or away.
+/// Where a bird leaving the ground goes: a perch away from the player (crows
+/// prefer their home trees `PERCH_TREE`), or new ground (`ground`: the flock's
+/// re-anchored spot and anchor), or away.
 fn depart(cx: &Ctx, b: &mut Bird, perches: &[usize], ground: Option<(&GroundSpot, [f64; 2])>) {
     let from = [b.x, b.ground_y, b.z];
     let away = cx.player.and_then(|p| unit([b.x - p[0], b.z - p[1]]));
-    if !perches.is_empty() {
+    let pool = preferred_perches(cx.species, cx.hab, perches);
+    if !pool.is_empty() {
         // a perch whose bearing is not toward the player, else any
         let toward = |pi: usize| {
             let p = cx.hab.perches[pi];
@@ -1071,32 +1229,32 @@ fn depart(cx: &Ctx, b: &mut Bird, perches: &[usize], ground: Option<(&GroundSpot
                 _ => false,
             }
         };
-        let ok: Vec<usize> = perches.iter().copied().filter(|&pi| !toward(pi)).collect();
-        let list = if ok.is_empty() { perches.to_vec() } else { ok };
+        let ok: Vec<usize> = pool.iter().copied().filter(|&pi| !toward(pi)).collect();
+        let list = if ok.is_empty() { pool } else { ok };
         let n = b.next();
-        let pi = list[((draw(cx.seed, b.id, "perch-pick", n) * list.len() as f64) as usize).min(list.len() - 1)];
+        let pi = list[((draw_sp(cx.species, cx.seed, b.id, "perch-pick", n) * list.len() as f64) as usize).min(list.len() - 1)];
         let p = cx.hab.perches[pi];
-        let off = (draw(cx.seed, b.id, "slot", n) - 0.5) * 2.0 * p.half_len as f64;
+        let off = (draw_sp(cx.species, cx.seed, b.id, "slot", n) - 0.5) * 2.0 * p.half_len as f64;
         let to = p.slot(off);
         let out = p.out();
-        // come in from outside the wall: heading in, against its outward normal
-        let fl = plan_flight(cx.seed, b, from, to, away, Some([-out[0], -out[1]]), 1.0, Dest::Perch);
+        let arrive = if p.kind == PERCH_TREE { None } else { Some([-out[0], -out[1]]) };
+        let fl = plan_flight(cx.species, cx.seed, b, from, to, away, arrive, 1.0, Dest::Perch);
         b.perch = Some((pi, off));
         b.flight = Some(fl);
     } else if let (Some((spot, anchor)), true) = (ground, b.active) {
-        let t = forage_target(cx.seed, b, spot, anchor);
+        let t = forage_target(cx.species, cx.seed, b, spot, anchor);
         b.ground_y = spot.y as f64;
         let to = [t[0], spot.y as f64, t[1]];
         b.target = t;
-        b.flight = Some(plan_flight(cx.seed, b, from, to, away, None, 1.0, Dest::Ground));
+        b.flight = Some(plan_flight(cx.species, cx.seed, b, from, to, away, None, 1.0, Dest::Ground));
     } else {
         let n = b.next();
         let dir = away.unwrap_or_else(|| {
-            let a = TAU * draw(cx.seed, b.id, "away", n);
+            let a = TAU * draw_sp(cx.species, cx.seed, b.id, "away", n);
             [a.sin(), a.cos()]
         });
         let to = [b.x + dir[0] * AWAY_M, b.ground_y + AWAY_UP_M, b.z + dir[1] * AWAY_M];
-        b.flight = Some(plan_flight(cx.seed, b, from, to, Some(dir), Some(dir), 1.0, Dest::Away));
+        b.flight = Some(plan_flight(cx.species, cx.seed, b, from, to, Some(dir), Some(dir), 1.0, Dest::Away));
     }
     b.state = BirdState::TakeOff;
     b.returning = false;
@@ -1111,8 +1269,8 @@ fn step_flock(f: &mut Flock, cx: &Ctx, events: &mut Vec<FaunaEvent>, step: u64) 
         f.drift_timer -= cx.dt;
         if f.drift_timer <= 0.0 {
             f.drift_n += 1;
-            f.drift_v = (2.0 * draw(cx.seed, f.id, "drift", f.drift_n) - 1.0) * DRIFT_MAX;
-            f.drift_timer = 20.0 + 40.0 * draw(cx.seed, f.id, "drift-t", f.drift_n);
+            f.drift_v = (2.0 * draw_sp(cx.species, cx.seed, f.id, "drift", f.drift_n) - 1.0) * DRIFT_MAX;
+            f.drift_timer = 20.0 + 40.0 * draw_sp(cx.species, cx.seed, f.id, "drift-t", f.drift_n);
         }
         f.anchor_t += f.drift_v * cx.dt / len;
         if !(0.0..=1.0).contains(&f.anchor_t) {
@@ -1121,7 +1279,11 @@ fn step_flock(f: &mut Flock, cx: &Ctx, events: &mut Vec<FaunaEvent>, step: u64) 
         }
     }
     let busy = f.kind_busy.max((f.walkers.len() as f64 / 8.0).min(1.0));
-    let flush_m = FLUSH_M - (FLUSH_M - FLUSH_BUSY_M) * busy;
+    let (flush_quiet, flush_busy, spacing) = match cx.species {
+        Species::Pigeon => (FLUSH_M, FLUSH_BUSY_M, SPACING_M),
+        Species::Crow => (CROW_FLUSH_M, CROW_FLUSH_BUSY_M, CROW_SPACING_M),
+    };
+    let flush_m = flush_quiet - (flush_quiet - flush_busy) * busy;
     // the nearest bird on the ground within the flush distance sets the flock off
     if let Some(p) = cx.player {
         let mut trigger: Option<(f64, usize)> = None;
@@ -1156,9 +1318,9 @@ fn step_flock(f: &mut Flock, cx: &Ctx, events: &mut Vec<FaunaEvent>, step: u64) 
             }
             let (dx, dz) = (b.x - o.x, b.z - o.z);
             let d = dx.hypot(dz);
-            if d < SPACING_M {
+            if d < spacing {
                 let u = if d > 1e-6 { [dx / d, dz / d] } else { [b.heading.sin(), b.heading.cos()] };
-                let push = SPACING_M - d;
+                let push = spacing - d;
                 let p = spot.clamp([b.x + u[0] * push, b.z + u[1] * push], 0.0);
                 (b.x, b.z) = (p[0], p[1]);
             }
@@ -1167,23 +1329,27 @@ fn step_flock(f: &mut Flock, cx: &Ctx, events: &mut Vec<FaunaEvent>, step: u64) 
 }
 
 /// The flock goes up from bird `i`: every bird on the ground within
-/// `FLUSH_SPREAD_M` of it, each after a short delay; with no perch near, the
-/// flock takes new ground away from the player.
+/// `FLUSH_SPREAD_M` (or `CROW_FLUSH_SPREAD_M`) of it, each after a short delay;
+/// with no perch near, the flock takes new ground away from the player.
 fn flush(f: &mut Flock, i: usize, cx: &Ctx, events: &mut Vec<FaunaEvent>, step: u64) {
     f.flushes += 1;
     let p0 = f.birds[i].xz();
     let gy = f.birds[i].ground_y;
+    let spread = match cx.species {
+        Species::Pigeon => FLUSH_SPREAD_M,
+        Species::Crow => CROW_FLUSH_SPREAD_M,
+    };
     let mut n = 0u32;
     for (j, b) in f.birds.iter_mut().enumerate() {
         if !matches!(b.state, BirdState::Ground | BirdState::Wary) {
             continue;
         }
         let d = dist2(b.xz(), p0);
-        if d > FLUSH_SPREAD_M {
+        if d > spread {
             continue;
         }
         b.state = BirdState::Flushed;
-        b.timer = if j == i { 0.0 } else { 0.03 + 0.012 * d + 0.25 * draw(cx.seed, b.id, "flush-delay", f.flushes) };
+        b.timer = if j == i { 0.0 } else { 0.03 + 0.012 * d + 0.25 * draw_sp(cx.species, cx.seed, b.id, "flush-delay", f.flushes) };
         b.set_clip(BirdClip::Idle);
         b.speed = 0.0;
         n += 1;
@@ -1222,17 +1388,30 @@ fn step_bird(b: &mut Bird, cx: &Ctx, spot: &GroundSpot, anchor: [f64; 2], perche
             let p = b.xz();
             if let Some(pl) = cx.player {
                 let d = dist2(p, pl);
-                let wary_r = if b.state == BirdState::Wary { WARY_M + 0.5 } else { WARY_M };
+                let (wary_m, wary_v) = match cx.species {
+                    Species::Pigeon => (WARY_M, WARY_WALK),
+                    Species::Crow => (CROW_WARY_M, CROW_WARY_WALK),
+                };
+                let wary_r = if b.state == BirdState::Wary { wary_m + 0.5 } else { wary_m };
                 if d < wary_r {
                     b.state = BirdState::Wary;
                     let away = unit([p[0] - pl[0], p[1] - pl[1]]).unwrap_or([b.heading.sin(), b.heading.cos()]);
-                    walk_dir(b, away, WARY_WALK, spot, WARY_SLACK_M, dt);
+                    walk_dir(b, away, wary_v, spot, WARY_SLACK_M, dt);
                     b.timer = 0.0;
                     b.target = b.xz();
                     return;
                 }
             }
             b.state = BirdState::Ground;
+            // American crows periodically lift off from lawns back to their home trees by day.
+            if cx.species == Species::Crow && !perches.is_empty() {
+                b.patrol_timer -= dt;
+                if b.patrol_timer <= 0.0 {
+                    b.ground_y = spot.y as f64;
+                    depart(cx, b, perches, None);
+                    return;
+                }
+            }
             // step aside from a walker
             let mut near: Option<(f64, [f64; 2])> = None;
             for w in walkers {
@@ -1267,18 +1446,51 @@ fn step_bird(b: &mut Bird, cx: &Ctx, spot: &GroundSpot, anchor: [f64; 2], perche
                 b.heading = turn_toward(b.heading, cx.hab.perches[pi].yaw as f64, 3.0 * dt);
             }
             b.timer -= dt;
-            if b.active && b.timer <= 0.0 {
-                if cx.player.is_some_and(|p| dist2(p, anchor) < RETURN_CLEAR_M) {
+            let clear_m = if cx.species == Species::Crow { CROW_RETURN_CLEAR_M } else { RETURN_CLEAR_M };
+            if b.timer <= 0.0 && (b.active || (cx.species == Species::Crow && cx.day >= 0.5)) {
+                // Crows in daytime either patrol tree-to-tree between home perches
+                // (always for canopy sentinels, or 35% of the time for foraging crows)
+                // or swoop down onto the foraging lawn when clear of the player.
+                if cx.species == Species::Crow {
+                    let tree_hop = !b.active || draw_sp(cx.species, cx.seed, b.id, "tree-hop", b.next()) < 0.35;
+                    if tree_hop {
+                        let pool = preferred_perches(cx.species, cx.hab, perches);
+                        let cur = b.perch.map(|(pi, _)| pi);
+                        let others: Vec<usize> = pool.into_iter().filter(|&pi| Some(pi) != cur).collect();
+                        if !others.is_empty() {
+                            let n = b.next();
+                            let pi = others[((draw_sp(cx.species, cx.seed, b.id, "patrol-perch", n) * others.len() as f64) as usize).min(others.len() - 1)];
+                            let p = cx.hab.perches[pi];
+                            let off = (draw_sp(cx.species, cx.seed, b.id, "slot", n) - 0.5) * 2.0 * p.half_len as f64;
+                            let to = p.slot(off);
+                            let from = [b.x, b.y, b.z];
+                            let out = b.perch.map(|(old, _)| cx.hab.perches[old].out());
+                            let arrive = if p.kind == PERCH_TREE { None } else { Some([-p.out()[0], -p.out()[1]]) };
+                            b.flight = Some(plan_flight(cx.species, cx.seed, b, from, to, out, arrive, 0.85, Dest::Perch));
+                            b.perch = Some((pi, off));
+                            b.state = BirdState::TakeOff;
+                            b.returning = false;
+                            b.set_clip(BirdClip::TakeOff);
+                            return;
+                        }
+                        if !b.active {
+                            let n = b.next();
+                            b.timer = CROW_PERCH_MIN_S + (CROW_PERCH_MAX_S - CROW_PERCH_MIN_S) * draw_sp(cx.species, cx.seed, b.id, "perch", n);
+                            return;
+                        }
+                    }
+                }
+                if cx.player.is_some_and(|p| dist2(p, anchor) < clear_m) {
                     let n = b.next();
-                    b.timer = 4.0 + 4.0 * draw(cx.seed, b.id, "wait", n);
+                    b.timer = 4.0 + 4.0 * draw_sp(cx.species, cx.seed, b.id, "wait", n);
                     return;
                 }
-                let t = forage_target(cx.seed, b, spot, anchor);
+                let t = forage_target(cx.species, cx.seed, b, spot, anchor);
                 let from = [b.x, b.y, b.z];
                 let out = b.perch.map(|(pi, _)| cx.hab.perches[pi].out());
                 b.ground_y = spot.y as f64;
                 b.target = t;
-                b.flight = Some(plan_flight(cx.seed, b, from, [t[0], spot.y as f64, t[1]], out, None, -0.2, Dest::Ground));
+                b.flight = Some(plan_flight(cx.species, cx.seed, b, from, [t[0], spot.y as f64, t[1]], out, None, -0.2, Dest::Ground));
                 b.perch = None;
                 b.state = BirdState::TakeOff;
                 b.returning = true;
@@ -1289,14 +1501,14 @@ fn step_bird(b: &mut Bird, cx: &Ctx, spot: &GroundSpot, anchor: [f64; 2], perche
             if b.active {
                 // arrive from out of sight
                 let n = b.next();
-                let a = TAU * draw(cx.seed, b.id, "arrive", n);
+                let a = TAU * draw_sp(cx.species, cx.seed, b.id, "arrive", n);
                 let dir = [a.sin(), a.cos()];
                 let from = [anchor[0] - dir[0] * AWAY_M, spot.y as f64 + AWAY_UP_M, anchor[1] - dir[1] * AWAY_M];
-                let t = forage_target(cx.seed, b, spot, anchor);
+                let t = forage_target(cx.species, cx.seed, b, spot, anchor);
                 (b.x, b.y, b.z) = (from[0], from[1], from[2]);
                 b.ground_y = spot.y as f64;
                 b.target = t;
-                b.flight = Some(plan_flight(cx.seed, b, from, [t[0], spot.y as f64, t[1]], Some(dir), None, 0.0, Dest::Ground));
+                b.flight = Some(plan_flight(cx.species, cx.seed, b, from, [t[0], spot.y as f64, t[1]], Some(dir), None, 0.0, Dest::Ground));
                 b.state = BirdState::Flying;
                 b.returning = true;
                 b.set_clip(BirdClip::Fly);
@@ -1326,19 +1538,19 @@ fn forage(b: &mut Bird, cx: &Ctx, spot: &GroundSpot, anchor: [f64; 2], dt: f64) 
         if b.timer > 0.0 {
             return;
         }
-        b.target = forage_target(cx.seed, b, spot, anchor);
+        b.target = forage_target(cx.species, cx.seed, b, spot, anchor);
         b.set_clip(BirdClip::Walk);
     }
     let to = [b.target[0] - b.x, b.target[1] - b.z];
     let d = to[0].hypot(to[1]);
     if d < 0.05 {
         let n = b.next();
-        if draw(cx.seed, b.id, "act", n) < 0.65 {
+        if draw_sp(cx.species, cx.seed, b.id, "act", n) < 0.65 {
             b.set_clip(BirdClip::Eat);
-            b.timer = 1.5 + 3.5 * draw(cx.seed, b.id, "act-t", n);
+            b.timer = 1.5 + 3.5 * draw_sp(cx.species, cx.seed, b.id, "act-t", n);
         } else {
             b.set_clip(BirdClip::Idle);
-            b.timer = 1.0 + 2.0 * draw(cx.seed, b.id, "act-t", n);
+            b.timer = 1.0 + 2.0 * draw_sp(cx.species, cx.seed, b.id, "act-t", n);
         }
         b.speed = 0.0;
         return;
@@ -1395,7 +1607,11 @@ fn fly(b: &mut Bird, cx: &Ctx, spot: &GroundSpot, dt: f64) {
             Dest::Perch => {
                 b.state = BirdState::Perched;
                 let n = b.next();
-                b.timer = PERCH_MIN_S + (PERCH_MAX_S - PERCH_MIN_S) * draw(cx.seed, b.id, "perch", n);
+                let (pmin, pmax) = match cx.species {
+                    Species::Pigeon => (PERCH_MIN_S, PERCH_MAX_S),
+                    Species::Crow => (CROW_PERCH_MIN_S, CROW_PERCH_MAX_S),
+                };
+                b.timer = pmin + (pmax - pmin) * draw_sp(cx.species, cx.seed, b.id, "perch", n);
                 b.set_clip(BirdClip::Idle);
             }
             Dest::Ground => {
@@ -1404,7 +1620,10 @@ fn fly(b: &mut Bird, cx: &Ctx, spot: &GroundSpot, dt: f64) {
                 b.ground_y = spot.y as f64;
                 let n = b.next();
                 b.set_clip(BirdClip::Idle);
-                b.timer = 0.5 + draw(cx.seed, b.id, "landed", n);
+                b.timer = 0.5 + draw_sp(cx.species, cx.seed, b.id, "landed", n);
+                if cx.species == Species::Crow {
+                    b.patrol_timer = CROW_PATROL_MIN_S + (CROW_PATROL_MAX_S - CROW_PATROL_MIN_S) * draw_sp(cx.species, cx.seed, b.id, "patrol", n);
+                }
             }
             Dest::Away => {
                 b.state = BirdState::Away;

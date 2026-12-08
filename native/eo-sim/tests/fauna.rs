@@ -449,3 +449,84 @@ fn two_hundred_birds_step_in_well_under_a_tenth_of_a_millisecond() {
     assert!(flown > 20, "the walk flushed flocks");
     assert!(mean < 100.0, "step mean {mean:.1} us");
 }
+
+#[test]
+fn crows_spawn_only_in_crow_habitat_roost_in_trees_and_fly_patrols() {
+    // Crow habitat: a park lawn with tall tree homes (`PERCH_TREE`) at (10, 10).
+    let mut score = vec![0u8; W * W];
+    let mut kinds = vec![0u8; W * W];
+    let (mut spots, mut perches) = (vec![], vec![]);
+    for j in 10..14 {
+        for i in 10..14 {
+            let c = j * W + i;
+            score[c] = 255;
+            kinds[c] = KIND_LAWN;
+            let ctr = [(i as f64 + 0.5) * CELL, (j as f64 + 0.5) * CELL];
+            spots.push((c as u32, GroundSpot::disc(ctr, 8.0, GROUND_Y, KIND_LAWN)));
+            perches.push((c as u32, Perch { pos: [(ctr[0] + 12.0) as f32, (GROUND_Y + 14.0) as f32, ctr[1] as f32], yaw: 0.0, half_len: 2.0, kind: PERCH_TREE }));
+            perches.push((c as u32, Perch { pos: [(ctr[0] - 12.0) as f32, (GROUND_Y + 18.0) as f32, ctr[1] as f32], yaw: 1.5, half_len: 2.0, kind: PERCH_TREE }));
+        }
+    }
+    let crow_hab = Arc::new(Habitat::pack([0.0, 0.0], CELL, W, W, score, kinds, spots, perches));
+    // Pigeon-only plaza far away at (28, 28): crows must NOT spawn there.
+    let pigeon_hab = habitat(&[Area { i0: 28, j0: 28, n: 4, score: 255, kind: KIND_PLAZA, spot_r: 8.0, perch: Some(12.0) }]);
+
+    // 1. Crows-only at the pigeon plaza: zero crows spawn outside crow habitat.
+    let mut at_plaza = Pigeons::new_with_species(None, Some(crow_hab.clone()), 7);
+    let plaza_c = centre_of(30.0, 30.0);
+    at_plaza.handle().set_player(Some([plaza_c[0], GROUND_Y, plaza_c[1]]));
+    run(&mut at_plaza, 1.0, |_| {});
+    assert_eq!(at_plaza.birds(), 0, "crows must not spawn outside crow habitat");
+
+    // 2. Crows-only at the park lawn: family groups, canopy sentinels, and natural daytime patrol flights.
+    let mut p = Pigeons::new_with_species(None, Some(crow_hab.clone()), 7);
+    let h = p.handle();
+    let park_c = centre_of(12.0, 12.0);
+    // Keep player 160 m away so no flush is triggered, watching natural daytime flights.
+    h.set_player(Some([park_c[0] + 160.0, GROUND_Y, park_c[1]]));
+    h.set_hour(12.0);
+    let mut saw_ground = false;
+    let mut saw_tree_sentinel = false;
+    let mut saw_patrol_flight = false;
+    run(&mut p, 90.0, |p| {
+        assert!(p.out.iter().all(|b| b.is_crow()), "all birds must carry FLAG_CROW");
+        assert!(p.out.iter().all(|b| b.id >= CROW_ID_BASE && b.flock >= CROW_FLOCK_OFFSET));
+        assert!(flushes(p).is_empty(), "no flushes while player is 160 m away");
+        saw_ground |= p.out.iter().any(|b| b.on_ground());
+        saw_tree_sentinel |= p.out.iter().any(|b| b.state == BirdState::Perched as u8 && b.pos[1] as f64 > GROUND_Y + 10.0);
+        saw_patrol_flight |= p.out.iter().any(|b| b.wings_open());
+    });
+    assert!(p.birds() > 0);
+    for (_, _, count) in p.flock_sites() {
+        assert!((CROW_FLOCK_MIN..=CROW_FLOCK_MAX).contains(&count), "crow family size {count}");
+    }
+    assert!(saw_ground, "crows forage on open park turf by day");
+    assert!(saw_tree_sentinel, "crows perch as sentinels high in their home trees by day");
+    assert!(saw_patrol_flight, "crows naturally fly between lawns and home trees during the day");
+
+    // 3. Nighttime: zero crows on the ground; all roost high in their home trees.
+    let mut night = Pigeons::new_with_species(None, Some(crow_hab.clone()), 7);
+    let hn = night.handle();
+    hn.set_hour(23.0);
+    hn.set_player(Some([park_c[0] + 160.0, GROUND_Y, park_c[1]]));
+    run(&mut night, 10.0, |p| {
+        assert!(on_ground(p).is_empty(), "no crows on the ground at night");
+    });
+    assert!(night.out.iter().all(|b| b.state == BirdState::Perched as u8 && b.flags & FLAG_ROOSTING != 0 && b.pos[1] as f64 > GROUND_Y + 10.0), "all crows roost high in trees at night");
+
+    // 4. Separate pigeon and crow habitats: each species spawns ONLY in its own habitat.
+    let mut split = Pigeons::new_with_species(Some(pigeon_hab.clone()), Some(crow_hab.clone()), 7);
+    split.handle().set_player(Some([plaza_c[0], GROUND_Y, plaza_c[1]]));
+    run(&mut split, 2.0, |_| {});
+    assert!(split.out.iter().any(|b| !b.is_crow()), "pigeons spawn in pigeon plaza");
+    assert!(split.out.iter().all(|b| !b.is_crow()), "no crows spawn in pigeon-only plaza");
+
+    // 5. Overlapping habitats: both species coexist with disjoint ids & flock ids, within MAX_BIRDS.
+    let mut both = Pigeons::new_with_species(Some(crow_hab.clone()), Some(crow_hab.clone()), 7);
+    both.handle().set_player(Some([park_c[0] + 160.0, GROUND_Y, park_c[1]]));
+    run(&mut both, 2.0, |_| {});
+    let n_crows = both.out.iter().filter(|b| b.is_crow()).count();
+    let n_pigeons = both.out.iter().filter(|b| !b.is_crow()).count();
+    assert!(n_crows > 0 && n_pigeons > 0, "both species active ({n_crows} crows, {n_pigeons} pigeons)");
+    assert!(both.birds() <= MAX_BIRDS);
+}

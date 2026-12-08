@@ -279,7 +279,7 @@ impl WalkingBody {
     }
 }
 
-fn around_vehicle(
+pub(crate) fn around_vehicle(
     physics: &PhysicsWorld,
     centre: Vector,
     goal: Vector,
@@ -347,6 +347,9 @@ impl WalkingBodies {
     }
     pub fn contains(&self, id: u64) -> bool {
         self.bodies.contains_key(&id)
+    }
+    pub(crate) fn body_handle(&self, id: u64) -> Option<RigidBodyHandle> {
+        self.bodies.get(&id).map(|b| b.handle)
     }
 
     /// (`--npc-interact`) The walkers the on-foot player bumped since the last call: (id, speed).
