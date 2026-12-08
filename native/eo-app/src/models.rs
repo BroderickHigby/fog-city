@@ -586,6 +586,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             r.bytes.vertex += r.attach_surf(ctx, &strips);
         }
     }
+    // Unified camera-local 2D liquid solver bed source (works for ocean/beaches, wet sand,
+    // inland park lakes/ponds, and street/sidewalk puddles even when `--no-water` is set).
+    if args.look.liquid_physics {
+        r.attach_liquid_bed(eo_render::liquid::LiquidBedSource {
+            elevation: std::sync::Arc::new(world.elevation.clone()),
+            shore: world.water.as_deref().map(|w| std::sync::Arc::new(w.field.clone())),
+            sea_level_y: eo_water::shoreline::SEA_LEVEL_Y as f32,
+        });
+    }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain
     r.bytes.vertex += crate::structures::attach(ctx, &r, world, structures_placement, structures); // the grade-separated roads' static levels (built during the load; nothing without them)
     // the ambient volume (`--ambient-volume`): the sky's visibility baked round the camera and over the city (lighting).

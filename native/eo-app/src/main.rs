@@ -899,6 +899,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-blender-camera" => a.look.blender_camera = false,
             "--no-shadows" => a.look.shadows = false,
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
+            "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
             "--no-ao" => a.look.ao = false, // no occlusion + bounce pass
             "--no-atlas2" => a.look.facade &= !eo_render::facade::RUN_ATLAS2, // facade
             "--no-probe" => a.look.facade &= !eo_render::facade::RUN_PROBE, // facade
@@ -3136,6 +3137,15 @@ mod tests {
         assert!(!args(&["--no-stable-car-shadows"]).look.stable_car_shadows);
         assert!(args(&["--no-stable-car-shadows", "--stable-car-shadows"]).look.stable_car_shadows);
         assert!(!args(&["--stable-car-shadows", "--no-stable-car-shadows"]).look.stable_car_shadows);
+    }
+
+    #[test]
+    fn liquid_physics_defaults_on_and_kill_switch_restores_off() {
+        let args = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        assert!(args(&[]).look.liquid_physics);
+        assert!(!args(&["--no-liquid-physics"]).look.liquid_physics);
+        assert!(args(&["--no-liquid-physics", "--liquid-physics"]).look.liquid_physics);
+        assert!(!args(&["--liquid-physics", "--no-liquid-physics"]).look.liquid_physics);
     }
 
     /// All 26 canonical feature groups parse in both `--<group>` and `--no-<group>` forms and expand cleanly.
