@@ -133,15 +133,18 @@ fn vol_atmo_sky(d: vec3<f32>) -> vec3<f32> {
     let gex = clamp((c.g - max(c.r, c.b)) / max(c.g, 1e-6) * 12.0, 0.0, 0.9);
     c = mix(c, lc * vec3<f32>(1.08, 0.99, 0.86), gex);
     if (SF_PHOTOREAL) {
-        // (`--photoreal`) Deepen clear California midday Rayleigh cobalt-azure sky down into AgX's
-        // rich chroma band (avoiding pale cyan-white washout above the horizon).
+        // (`--photoreal`) Natural California coastal Rayleigh sky: keep clear midday sky crisp
+        // without pale cyan washout (card1), while moderating zenith saturation into coastal
+        // blue-slate under partly-cloudy coastal cumulus (`skyu.cloud0.z` / `skyu.prev_eye.w`).
         let clear_day = smoothstep(0.35, 0.65, skyu.atmo.y) * (1.0 - clamp(skyu.atmo3.x * 4.0, 0.0, 1.0)) * smoothstep(0.03, 0.26, d.y);
         if (clear_day > 0.001) {
+            let cu_cov = clamp(max(skyu.cloud0.z, skyu.prev_eye.w), 0.0, 1.0);
+            let cu_k = smoothstep(0.15, 0.65, cu_cov);
             let l_sky = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let c_cob = c * vec3<f32>(0.52, 0.94, 1.38);
+            let c_cob = c * mix(vec3<f32>(0.68, 0.95, 1.26), vec3<f32>(0.84, 0.96, 1.12), cu_k);
             let l_cob = max(dot(c_cob, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-6);
-            let c_deep = c_cob * ((l_sky * 0.64) / l_cob);
-            c = mix(c, c_deep, clear_day * 0.92);
+            let c_deep = c_cob * ((l_sky * mix(0.73, 0.86, cu_k)) / l_cob);
+            c = mix(c, c_deep, clear_day * mix(0.78, 0.56, cu_k));
         }
     }
     // no shift of green's excess into red and blue (it drew a magenta stripe over a

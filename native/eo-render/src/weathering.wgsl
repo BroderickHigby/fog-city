@@ -180,7 +180,10 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         let fine_k = wx_keep(0.48, fw);
         let grit = mot0 * 0.45 + mot1 * 0.35 + mix(0.5, mot2, fine_k) * 0.20;
         let wear_k = smoothstep(0.28, 0.86, grit) * busy * (1.0 - 0.65 * clean);
-        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), mix(vec3<f32>(0.84, 0.83, 0.80), WX_STAIN_TINT, 0.35), wear_k * 0.42);
+        let wet_w = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+        let dry_walk = (1.0 - smoothstep(0.02, 0.25, wet_w)) * (1.0 - smoothstep(0.25, 0.60, skyu.night.z)) * select(0.0, 1.0, cls == SC_FOOTWAY && kd >= 0.0);
+        let wear_str = mix(0.42, 0.16, dry_walk);
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), mix(vec3<f32>(0.84, 0.83, 0.80), WX_STAIN_TINT, 0.35), wear_k * wear_str);
         (*s).rough = clamp((*s).rough + (0.5 - grit) * 0.08 * busy, 0.25, 1.0);
 // sf:end
         // Trodden gum.

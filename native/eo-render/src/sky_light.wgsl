@@ -1976,6 +1976,39 @@ fn sky_w2_generic(s: ptr<function, Surface>, ng: vec3<f32>, world: vec3<f32>, al
             w = w * sky_damp_left(world.xz, -1.0);
         }
         let fp = sky_w2_footprint(world, ng);
+// sf:PHOTOREAL_CITY+
+        if (ng.y > 0.85 && (*s).metal < 0.25) {
+            // Keep wet horizontal landmark plazas, aprons, and terraces as broom/stone micro-grain
+            // (`0.40..0.58`) with softly feathered patchy puddles (`0.14..0.24`) — NEVER flat mirror sheets.
+            let wet_g = smoothstep(0.08, 0.45, w) * up;
+            let micro_g = st_noise(world.xz * 14.5 + vec2<f32>(3.7, 9.1));
+            let stain_g = st_noise(world.xz / 3.4 + vec2<f32>(6.1, 2.3));
+            let basin_g = st_noise(world.xz / 6.8 + vec2<f32>(2.7, 5.1)) * 0.54
+                + st_noise(world.xz / 2.2 + vec2<f32>(8.3, 1.9)) * 0.34
+                + (micro_g - 0.5) * 0.12;
+            let pud_g = smoothstep(0.45, 0.86, basin_g);
+            let halo_g = smoothstep(0.34, 0.68, basin_g) * (1.0 - pud_g * 0.65);
+            let damp_r = mix(0.40, 0.58, 0.55 * micro_g + 0.45 * stain_g);
+            let pud_r = mix(0.24, 0.14, smoothstep(0.58, 0.90, basin_g));
+            let target_r = mix(mix(damp_r, 0.30, halo_g * 0.42), pud_r, pud_g);
+            let dk_g = mix(0.52, 0.38, pud_g) * (0.90 + 0.18 * stain_g);
+            (*s).albedo = (*s).albedo * mix(1.0, mix(1.0, dk_g, porosity), wet_g);
+            (*s).rough = max(mix((*s).rough, target_r, wet_g * 0.88), 0.12);
+            let keep_g = 1.0 - smoothstep(0.02, 0.14, fp);
+            if (keep_g > 0.01 && pud_g < 0.88) {
+                let gx_g = st_noise(world.xz * 22.0 + vec2<f32>(0.22, 0.0)) - st_noise(world.xz * 22.0);
+                let gz_g = st_noise(world.xz * 22.0 + vec2<f32>(0.0, 0.22)) - st_noise(world.xz * 22.0);
+                (*s).n = normalize((*s).n + vec3<f32>(gx_g, 0.0, gz_g) * (0.20 * keep_g * (1.0 - pud_g * 0.82)));
+            }
+            (*s).n = normalize(mix((*s).n, ng, clamp(0.56 * pud_g * wet_g + 0.16 * wet_g, 0.0, 0.66)));
+            sky_w2_water = mix(0.22, 0.86, pud_g) * wet_g;
+            if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+                sky_streak_w = mix(0.18, 0.78, pud_g) * wet_g;
+                sky_streak_pud = pud_g * 0.52 * wet_g;
+            }
+            return;
+        }
+// sf:end
         var ph = vec2<f32>(0.0);
         if (ng.y > 0.95) {
             ph = sky_w2_puddle(world.xz, -1.0, skyu.wet.y * SKY_W2_WALK_FILL, fp);

@@ -774,6 +774,46 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
                 let ak_c = s.rough / 0.22;
                 sky_wr_alpha_k = clamp(ak_c * ak_c, 0.28, 2.4);
             }
+        } else if (concrete) {
+            // Wet concrete/stone plazas & architectural promenade bands (`cc0_p_plaza.w >= 0.05`,
+            // e.g. Ferry Building apron inlays / Ribbon of Light in drizzle): retain broom/stone
+            // micro-grain roughness (`0.40..0.58`) and softly feathered patchy puddles (`0.14..0.24`),
+            // preserving the plaza's paver pattern without turning into a flat mirror sheet.
+            let micro_p = st_noise(in.world.xz * 14.5 + vec2<f32>(3.7, 9.1));
+            let fine_p = st_noise(in.world.xz * 34.0 + vec2<f32>(11.3, 2.9));
+            let stain_p = st_noise(in.world.xz / 3.4 + vec2<f32>(6.1, 2.3));
+            let basin_p = st_noise(in.world.xz / 6.8 + vec2<f32>(2.7, 5.1)) * 0.54
+                + st_noise(in.world.xz / 2.2 + vec2<f32>(8.3, 1.9)) * 0.34
+                + (micro_p - 0.5) * 0.12;
+            let pud_p = smoothstep(0.44, 0.85, basin_p);
+            let halo_p = smoothstep(0.34, 0.66, basin_p) * (1.0 - pud_p * 0.65);
+            let damp_r = mix(0.40, 0.58, 0.55 * micro_p + 0.45 * stain_p);
+            let pud_r = mix(0.24, 0.14, smoothstep(0.56, 0.90, basin_p));
+            let target_r = mix(mix(damp_r, 0.30, halo_p * 0.42), pud_r, pud_p);
+            let grit_alb = 1.0 + ((micro_p - 0.5) * 0.10 + (fine_p - 0.5) * 0.07) * keep_grain;
+            s.albedo = s.albedo * grit_alb * mix(1.0, mix(0.95, 0.80, pud_p) * (0.92 + 0.16 * stain_p), wet_ramp);
+            let glz_r = max(mix(s.rough, target_r, wet_ramp * 0.88), mix(0.04, 0.10, wet_ramp));
+            let aa_w = min(0.055, 0.045 * smoothstep(0.03, 0.24, fw_w));
+            s.rough = max(sqrt(clamp(glz_r * glz_r + aa_w, 0.005, 1.0)), mix(0.04, 0.10, wet_ramp));
+            if (keep_grain > 0.01 && pud_p < 0.88) {
+                let gx_p = (st_noise(in.world.xz * 22.0 + vec2<f32>(0.22, 0.0)) - st_noise(in.world.xz * 22.0)) * 0.65
+                    + (st_noise(in.world.xz * 48.0 + vec2<f32>(0.25, 0.0)) - fine_p) * 0.35;
+                let gz_p = (st_noise(in.world.xz * 22.0 + vec2<f32>(0.0, 0.22)) - st_noise(in.world.xz * 22.0)) * 0.65
+                    + (st_noise(in.world.xz * 48.0 + vec2<f32>(0.0, 0.25)) - fine_p) * 0.35;
+                s.n = normalize(s.n + vec3<f32>(gx_p, 0.0, gz_p) * (0.22 * keep_grain * (1.0 - pud_p * 0.85)));
+            }
+            s.n = normalize(mix(s.n, n_geom, clamp(0.58 * pud_p * wet_ramp, 0.0, 0.64)));
+            if (sky_w2_on()) {
+                sky_w2_water = max(sky_w2_water, mix(0.24, 0.88, pud_p) * wet_ramp);
+            }
+            if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+                sky_streak_w = max(sky_streak_w, mix(0.20, 0.80, pud_p) * wet_ramp);
+                sky_streak_pud = max(sky_streak_pud, pud_p * 0.52 * wet_ramp);
+            }
+            if (SKY_WR_FULL) {
+                let ak_p = s.rough / 0.22;
+                sky_wr_alpha_k = clamp(ak_p * ak_p, 0.28, 2.4);
+            }
         } else if (!concrete) {
             // Coarse wet stone aggregate tarmac: high-frequency mineral pebbles shatter sky & taillight
             // reflections organically; drainage pools stay confined to deep ruts/depressions (NO smooth mid-lane wax).
@@ -3839,35 +3879,37 @@ fn shade(in: VOut) -> vec4<f32> {
                 }
             }
             // 2. Embarcadero corridor Canary Island date palms (`palms:leaves` & `palms:trunks`):
-            // warm sunlit golden-olive chlorophyll in dry sun, deep desaturated rain-soaked coastal
-            // olive with dark inner-crown depth & waxy satin cuticle in drizzle (card5 Pin 9).
+            // deep rich warm-olive coastal green in dry sun (emb_2761 Pin 8 & card1), deep dark
+            // rain-soaked coastal olive with dark inner-crown depth & waxy satin cuticle in drizzle (card5 Pin 9).
             if (is_corridor_palm_leaf) {
                 let f_var = st_noise(in.world.xz * 2.8 + vec2<f32>(in.world.y * 1.9, 3.7));
                 let tip_var = st_noise(in.world.xz * 9.5 + vec2<f32>(in.world.y * 6.5, 8.1));
                 let wet_p = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
                 let wet_pr = smoothstep(0.08, 0.45, wet_p);
-                let palm_tint = mix(vec3<f32>(1.48, 1.44, 0.94), vec3<f32>(0.34, 0.31, 0.28), wet_pr);
-                s.albedo = s.albedo * palm_tint * (0.84 + 0.32 * f_var) * (0.92 + 0.16 * tip_var);
-                s.ao = s.ao * mix(1.0, mix(0.36, 0.90, smoothstep(-0.35, 0.72, n.y)) * (0.64 + 0.36 * f_var), wet_pr);
+                let palm_tint = mix(vec3<f32>(0.88, 1.06, 0.68), vec3<f32>(0.34, 0.31, 0.28), wet_pr);
+                s.albedo = s.albedo * palm_tint * (0.84 + 0.30 * f_var) * (0.93 + 0.14 * tip_var);
+                let dry_crown_ao = mix(0.68, 1.00, smoothstep(-0.35, 0.65, n.y)) * (0.86 + 0.14 * f_var);
+                let wet_crown_ao = mix(0.36, 0.90, smoothstep(-0.35, 0.72, n.y)) * (0.64 + 0.36 * f_var);
+                s.ao = s.ao * mix(dry_crown_ao, wet_crown_ao, wet_pr);
                 if (wet_p > 0.02) {
                     let wr_p = mix(0.54, 0.52, wet_pr);
                     s.rough = sqrt(clamp(wr_p * wr_p + min(0.14, 0.12 * smoothstep(0.01, 0.10, lm_fw)), 0.0009, 1.0));
                 } else {
-                    let dr_p = mix(0.51, 0.58, 1.0 - tip_var);
+                    let dr_p = mix(0.54, 0.62, 1.0 - tip_var);
                     s.rough = sqrt(clamp(dr_p * dr_p + min(0.14, 0.10 * smoothstep(0.012, 0.11, lm_fw)), 0.0009, 1.0));
                 }
-                // Backlit & wrap chlorophyll subsurface translucency in clear sun (suppressed in wet overcast drizzle)
+                // Restrained backlit chlorophyll translucency in clear sun (rich olive-green, never neon yellow)
                 let sss_dry = 1.0 - wet_pr;
                 let l_sun = look.key_dir.xyz;
                 if (sss_dry > 0.01 && look.sun.y > -0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
                     let sh_n_p = select(-s.n, s.n, s.n.y > 0.0);
                     let sh_back = lk_shadow(in.world, sh_n_p) * sky_cloud_transmittance(in.world);
                     let back_h = normalize(-l_sun + s.n * 0.42);
-                    let sss_lobe = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.2);
-                    let sss_diff = max((dot(-s.n, l_sun) + 0.28) / 1.28, 0.0);
-                    let sss_wrap = max((dot(s.n, l_sun) + 0.22) / 1.22, 0.0) * 0.24;
-                    let palm_t = s.albedo * vec3<f32>(1.32, 1.30, 0.32);
-                    rm_emit += look.key.xyz * palm_t * ((sss_diff * 0.52 + sss_lobe * 0.90 + sss_wrap) * sh_back * sss_dry / LK_PI);
+                    let sss_lobe = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.4);
+                    let sss_diff = max((dot(-s.n, l_sun) + 0.25) / 1.25, 0.0);
+                    let sss_wrap = max((dot(s.n, l_sun) + 0.20) / 1.20, 0.0) * 0.14;
+                    let palm_t = s.albedo * vec3<f32>(0.86, 1.12, 0.36);
+                    rm_emit += look.key.xyz * palm_t * ((sss_diff * 0.28 + sss_lobe * 0.42 + sss_wrap) * sh_back * sss_dry / LK_PI);
                 }
             } else if (is_corridor_palm_trunk) {
                 let b_keep = 1.0 - smoothstep(0.015, 0.14, lm_fw);

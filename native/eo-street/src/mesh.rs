@@ -773,7 +773,8 @@ impl StreetWorld {
             false
         };
         let (mut la, mut lb) = (lower(a, ay, a_out), lower(b, by, b_out));
-        if into_building(a, ay, a_out) || into_building(b, by, b_out) {
+        let into_promenade = self.o.pavement_repairs && (self.promenade_ahead(a, a_out) || self.promenade_ahead(b, b_out));
+        if into_building(a, ay, a_out) || into_building(b, by, b_out) || into_promenade {
             la = Some(la.unwrap_or_else(|| self.edge_ground(a[0], a[1]) - self.o.verge_undercut));
             lb = Some(lb.unwrap_or_else(|| self.edge_ground(b[0], b[1]) - self.o.verge_undercut));
         }
@@ -842,7 +843,7 @@ impl StreetWorld {
         };
         let clear = |p: [f64; 2], out: [f64; 2]| {
             let q = [p[0] + out[0] * probe, p[1] + out[1] * probe];
-            !self.buildings.contains(q[0], q[1]) && !on_other_corridor(q[0], q[1])
+            !self.buildings.contains(q[0], q[1]) && !on_other_corridor(q[0], q[1]) && !self.promenade_ahead(p, out)
         };
         clear(pa, out_a) && clear(pb, out_b)
     }
@@ -910,7 +911,7 @@ impl StreetWorld {
                 }
                 return d;
             }
-            if self.on_other_carriageway(x, z, ei) {
+            if self.on_other_carriageway(x, z, ei) || (o.pavement_repairs && self.on_promenade(x, z)) {
                 return if t <= limit { 0.0 } else { to_line.unwrap_or(0.0) };
             }
             t += step;
@@ -3305,5 +3306,40 @@ mod tests {
             })
             .count();
         assert_eq!(floating_ground_flap, 0, "California St building pier must not sprout a floating Layer::Ground flap");
+
+        // 5. Embarcadero bayside promenade facing Ferry Building (`nw [2206.4,-2006.2]` to
+        //    `sw [2325.5,-1844.6]`): zero sunken `Layer::Verge` dirt bank and zero frontage
+        //    overrun across Herb Caen Way (`v <= 14.8 m`), leaving a crisp flush sidewalk edge
+        //    for the Ferry Building forecourt & Ribbon of Light.
+        let s = eo_data::groundscale::scale();
+        let nw = [2206.4 * s, -2006.2 * s];
+        let sw = [2325.5 * s, -1844.6 * s];
+        let flen = (sw[0] - nw[0]).hypot(sw[1] - nw[1]);
+        let fu = [(sw[0] - nw[0]) / flen, (sw[1] - nw[1]) / flen];
+        let fnrm = [-fu[1], fu[0]];
+        let fnb = [2244.6 * s, -2033.9 * s];
+        let fnrm = if (nw[0] - fnb[0]) * fnrm[0] + (nw[1] - fnb[1]) * fnrm[1] < 0.0 { [-fnrm[0], -fnrm[1]] } else { fnrm };
+        let fxy = |u: f64, v: f64| [nw[0] + fu[0] * u + fnrm[0] * v, nw[1] + fu[1] * u + fnrm[1] * v];
+        for ui in (0..=208).step_by(4) {
+            let u = ui as f64 * s;
+            for vi in 18..=40 {
+                let v = vi as f64 * 0.5 * s;
+                let p = fxy(u, v);
+                assert_ne!(
+                    w.paved_layer_at(p[0], p[1]),
+                    Some(Layer::Verge),
+                    "Embarcadero promenade facing Ferry Building must have zero Layer::Verge trench at u={u:.1} v={v:.1}"
+                );
+            }
+            for vi in 20..=29 {
+                let v = vi as f64 * 0.5 * s; // 10.0..14.5 m (Ribbon of Light & forecourt band)
+                let p = fxy(u, v);
+                assert!(
+                    w.paved_at(p[0], p[1]).is_none(),
+                    "Embarcadero frontage/verge must stay clear of Ferry apron/Ribbon band at u={u:.1} v={v:.1}: {:?}",
+                    w.paved_layer_at(p[0], p[1])
+                );
+            }
+        }
     }
 }

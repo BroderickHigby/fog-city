@@ -764,6 +764,15 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
     let pl = vec2<f32>(la, lc) * pitch;
     let dj = min(min(pl.x, pitch - pl.x), min(pl.y, pitch - pl.y));
 // sf:PHOTOREAL_CITY+
+    // Clean pale architectural SF promenade concrete in dry daylight (emb_2761 Pin 7):
+    // lift dry scored concrete walks cleanly toward pale cool-neutral cement and soften heavy
+    // stained-slab drops, fading smoothly out in rain/drizzle (card5) and night (card6).
+    let wet_sp = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+    let dry_day_sp = (1.0 - smoothstep(0.02, 0.25, wet_sp)) * (1.0 - smoothstep(0.25, 0.60, skyu.night.z));
+    if (dry_day_sp > 0.001) {
+        let stain_rescue = select(1.0, 1.15, h7 > 1.0 - SP_SLAB_STAINED_SHARE);
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(1.26, 1.28, 1.30) * mix(1.0, stain_rescue, pk), dry_day_sp);
+    }
     // Per-slab foot-traffic roughness contrast (worn walk center catches golden-hour grazing light;
     // joints & rough edges stay matte) + deeply water-soaked expansion joints in rain/drizzle.
     // Mark `sp_pond_water` active below threshold (-0.05) so `sky_wet_street` does NOT stamp sharp
@@ -2337,6 +2346,16 @@ fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al:
             lean = lean * (0.50 / ll);
         }
     }
+// sf:PHOTOREAL_CITY+
+    let wet_wj = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+    let dry_day_wj = (1.0 - smoothstep(0.02, 0.25, wet_wj)) * (1.0 - smoothstep(0.25, 0.60, skyu.night.z));
+    if (dry_day_wj > 0.001) {
+        // Crisp, subtle dry architectural saw-cut joints (emb_2761 Pin 7), keeping dark water-soaked
+        // joints in wet drizzle (card5) and night (card6).
+        alb = mix(alb, mix(1.0, alb, 0.52), dry_day_wj);
+        occ = mix(occ, mix(1.0, occ, 0.55), dry_day_wj);
+    }
+// sf:end
     (*s).albedo = (*s).albedo * alb;
     (*s).ao = (*s).ao * occ;
     (*s).rough = min(1.0, (*s).rough + 0.12 * (1.0 - occ));
