@@ -102,6 +102,9 @@ const AG_FLAG_INCIDENT_DEBRIS: u32 = 4096u;
 const AG_FLAG_EMERGENCY_STROBE: u32 = 8192u;
 const AG_FLAG_PARKED: u32 = 16384u;
 const AG_FLAG_HORN: u32 = 32768u;
+const AG_CABIN_CLIP: u32 = 259u;
+const AG_RIDING_CLIP: u32 = 515u;
+const AG_MOUNTING_BICYCLE_CLIP: u32 = 771u;
 const AG_PLAYER: u32 = 65536u;
 const AG_BLINK_ON: u32 = 131072u;
 // eo-agents AGENT_CORRIDOR: a corridor vehicle, drawn as its box rung past

@@ -362,11 +362,52 @@ fn parse_subject(name: &str, v: &Value) -> Result<SubjectSpec> {
     })
 }
 
+/// Drawn surface height at game `(x, z)` for `geo_eye` cameras and `"subject"`
+/// feet: prefers scanned CC0 rock outcrops and live 2 m detail relief
+/// (`eo_data::detail_ground`) on open hills, then the solved street/carpet
+/// surface inside SF, falling back seamlessly to farshore mountain terrain
+/// outside the SF elevation grid.
+fn shot_ground_y(world: &World, x: f64, z: f64) -> f64 {
+    let paved = world.street.as_ref().is_some_and(|st| st.world.paved_at(x, z).is_some());
+    let base = world
+        .street
+        .as_ref()
+        .map(|st| st.world.surface_at(x, z, None))
+        .unwrap_or_else(|| world.elevation.ground(x, z));
+    if !eo_player::world_ground::mountain_collision_enabled() {
+        return base;
+    }
+    if world.elevation.has_data(x, z) {
+        let mut y = if !paved {
+            eo_data::detail_ground::height(x, z).unwrap_or(base)
+        } else {
+            base
+        };
+        if !paved
+            && let Some(rock_y) = eo_player::world_ground::outcrop_top_y(x, z)
+            && rock_y > y
+            && rock_y - y < 8.0
+        {
+            y = rock_y;
+        }
+        return y;
+    }
+    if base <= eo_data::SEA_FLOOR_Y + 0.5
+        && let Some(fs) = &world.farshore
+    {
+        let y = fs.sample_game(x, z, eo_data::groundscale::scale(), eo_data::groundscale::height_scale());
+        if y.is_finite() {
+            return y;
+        }
+    }
+    base
+}
+
 /// The subject's feet on the drawn street (or the ground) and its body yaw
 /// (eo-agents: facing (sin yaw, cos yaw) in x, z).
 fn subject_place(world: &World, s: &SubjectSpec, eye: DVec3) -> ([f64; 3], f64) {
     let [x, z] = s.at;
-    let y = world.street.as_ref().map(|st| st.world.surface_at(x, z, None)).unwrap_or_else(|| world.elevation.ground(x, z));
+    let y = shot_ground_y(world, x, z);
     let face = match s.facing_deg {
         Some(c) => {
             let r = c.to_radians();
@@ -681,7 +722,7 @@ pub fn resolve(spec: &Spec, world: &World, gf: &GeoFrame, args: &Args, aspect: f
         Pose::GeoEye { lat, lon, height_m, heading, pitch } => {
             let g = gf.to_game(lat, lon, 0.0, grid);
             let (x, z) = (g.p[0], g.p[2]);
-            let surface = world.street.as_ref().map(|st| st.world.surface_at(x, z, None)).unwrap_or_else(|| world.elevation.ground(x, z));
+            let surface = shot_ground_y(world, x, z);
             let eye = DVec3::new(x, surface + height_m * eo_data::groundscale::people(), z);
             let lim = MAX_PITCH_DEG;
             info.insert(
@@ -895,7 +936,7 @@ impl Io<'_> {
     }
 
     /// Pump with dt 0 until the instance list stops changing (the feed caught up).
-    fn hold_agents(&mut self, focus: [f64; 3]) {
+    pub(crate) fn hold_agents(&mut self, focus: [f64; 3]) {
         let mut last: Vec<GpuAgent> = vec![];
         let mut same = 0;
         for _ in 0..400 {
@@ -1105,6 +1146,7 @@ pub fn look_digest(args: &Args) -> String {
     a.segments = None;
     a.stream_threads = 0;
     a.kit_threads = 0;
+    a.split_finish = false; // (`--split-finish`) the frame's CPU finish, not its look
     eo_assets::glb::sha256_hex(format!("{a:?}").as_bytes())
 }
 
@@ -1400,6 +1442,12 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     m.insert("taa".into(), taa);
     m.insert("blocked_view".into(), json!(blocked));
     m.insert("eye_inside_building".into(), json!(inside));
+    if let Some(c) = io.renderer.ocean_life.get().and_then(|o| o.fish_census()) {
+        // (`--fish-life`) the fish window and the fish drawn for this shot, by species, and the nearest.
+        let total: usize = c.drawn.iter().map(|(_, n)| n).sum();
+        let nearest: Vec<Value> = c.nearest.iter().map(|(s, p)| json!({ "species": s, "at": p })).collect();
+        m.insert("fish".into(), json!({ "window": c.window, "drawn": total, "species": c.drawn.into_iter().collect::<std::collections::BTreeMap<_, _>>(), "nearest": nearest }));
+    }
     m.insert("notes".into(), json!(notes));
     m.insert("shot_s".into(), json!(t0.elapsed().as_secs_f64()));
     // the process's memory as this shot is written (bench `process_memory`: zeros where unread).

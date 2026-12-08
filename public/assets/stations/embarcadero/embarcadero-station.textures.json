@@ -1,0 +1,693 @@
+{
+ "builder": "scripts/blender-subway/build_embarcadero.py --texture-spec",
+ "frame": "a material's textures run in the station's frame: along the box, across it and up (the game's)",
+ "materials": {
+  "beam": {
+   "set": "wood_textured_concrete",
+   "repeat_m": 2.0,
+   "albedo": [
+    0.42,
+    0.41,
+    0.39
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.76
+   },
+   "normal": 1.0,
+   "ao": 0.7
+  },
+  "bin": {
+   "set": "Metal009",
+   "repeat_m": 0.75,
+   "albedo": [
+    0.14,
+    0.15,
+    0.16
+   ],
+   "flatten": 0.3,
+   "saturation": 0.1,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.14,
+    "gain": 0.68
+   },
+   "normal": 0.6,
+   "metalness": 0.65,
+   "ao": 0.65
+  },
+  "bin_flute": {
+   "set": "Metal009",
+   "repeat_m": 0.6,
+   "albedo": [
+    0.38,
+    0.4,
+    0.43
+   ],
+   "flatten": 0.42,
+   "saturation": 0.08,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.08,
+    "gain": 0.48
+   },
+   "normal": 0.5,
+   "metalness": 0.9,
+   "ao": 0.55
+  },
+  "booth_floor": {
+   "set": "concrete_floor_worn_001",
+   "repeat_m": 0.9,
+   "albedo": [
+    0.14,
+    0.145,
+    0.155
+   ],
+   "flatten": 0.0,
+   "saturation": 0.2,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": {
+    "tile_m": [
+     0.45,
+     0.45
+    ],
+    "width_m": 0.0036,
+    "colour": [
+     0.07,
+     0.07,
+     0.075
+    ]
+   },
+   "roughness": {
+    "base": 0.28,
+    "gain": 0.46
+   },
+   "normal": 0.55,
+   "grout_depth": 0.65,
+   "grout_rough": 0.9,
+   "ao": 0.72
+  },
+  "brake_dust": {
+   "set": "dirty_concrete",
+   "repeat_m": 1.5,
+   "albedo": [
+    0.14,
+    0.13,
+    0.12
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.85,
+    "gain": 0.0
+   },
+   "normal": 0.0
+  },
+  "brake_dust_light": {
+   "set": "dirty_concrete",
+   "repeat_m": 1.5,
+   "albedo": [
+    0.3,
+    0.28,
+    0.26
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.85,
+    "gain": 0.0
+   },
+   "normal": 0.0
+  },
+  "bronze_tile": {
+   "set": "rectangular_facade_tiles",
+   "repeat_m": 1.5,
+   "albedo": [
+    0.34,
+    0.24,
+    0.16
+   ],
+   "flatten": 0.0,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 0.84
+   },
+   "normal": 1.0,
+   "ao": 0.7
+  },
+  "ceiling": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.15,
+    0.15,
+    0.14
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.76
+   },
+   "normal": 1.0,
+   "ao": 0.75
+  },
+  "concourse_ceiling": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.48,
+    0.44,
+    0.37
+   ],
+   "flatten": 0.0,
+   "saturation": 0.55,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.68
+   },
+   "normal": 1.0,
+   "ao": 0.7
+  },
+  "concrete": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.36,
+    0.35,
+    0.33
+   ],
+   "flatten": 0.0,
+   "saturation": 0.35,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.68
+   },
+   "normal": 1.0,
+   "ao": 0.7
+  },
+  "dark_panel": {
+   "set": "Metal009",
+   "repeat_m": 0.85,
+   "albedo": [
+    0.052,
+    0.056,
+    0.064
+   ],
+   "flatten": 0.35,
+   "saturation": 0.15,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.08,
+    "gain": 0.56
+   },
+   "normal": 0.4,
+   "metalness": 0.45,
+   "ao": 0.65
+  },
+  "esc_step_moving": {
+   "set": "Metal009",
+   "repeat_m": 0.55,
+   "albedo": [
+    0.24,
+    0.25,
+    0.27
+   ],
+   "flatten": 0.3,
+   "saturation": 0.1,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.14,
+    "gain": 0.56
+   },
+   "normal": 0.65,
+   "metalness": 0.78,
+   "ao": 0.72
+  },
+  "floor_plate": {
+   "set": "Metal009",
+   "repeat_m": 0.55,
+   "albedo": [
+    0.46,
+    0.48,
+    0.51
+   ],
+   "flatten": 0.32,
+   "saturation": 0.08,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.16,
+    "gain": 0.52
+   },
+   "normal": 0.65,
+   "metalness": 0.88,
+   "ao": 0.68
+  },
+  "grate": {
+   "set": "painted_metal_shutter",
+   "repeat_m": 0.4,
+   "albedo": [
+    0.28,
+    0.29,
+    0.31
+   ],
+   "flatten": 0.2,
+   "saturation": 0.15,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.04,
+    "gain": 0.58
+   },
+   "normal": 1.0,
+   "metalness": 0.82,
+   "ao": 0.75
+  },
+  "housing": {
+   "set": "Metal009",
+   "repeat_m": 0.9,
+   "albedo": [
+    0.56,
+    0.56,
+    0.55
+   ],
+   "flatten": 0.4,
+   "saturation": 0.08,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.14,
+    "gain": 0.58
+   },
+   "normal": 0.45,
+   "metalness": 0.35,
+   "ao": 0.65
+  },
+  "marble": {
+   "set": "Marble012",
+   "repeat_m": 0.72,
+   "albedo": [
+    0.41657,
+    0.42171,
+    0.46579
+   ],
+   "flatten": 0.12,
+   "saturation": 1.0,
+   "tile_tone": [
+    0.6,
+    0.6,
+    0.93
+   ],
+   "tile_shift": [
+    0.6,
+    0.6
+   ],
+   "joints": {
+    "tile_m": [
+     0.6,
+     0.6
+    ],
+    "width_m": 0.0072,
+    "colour": [
+     0.2,
+     0.2,
+     0.19
+    ]
+   },
+   "roughness": {
+    "base": 0.14,
+    "gain": 1.05
+   },
+   "normal": 0.35,
+   "grout_depth": 1.0,
+   "grout_rough": 0.92,
+   "ao": 0.65
+  },
+  "marble_wall": {
+   "set": "Marble012",
+   "repeat_m": 1.2,
+   "albedo": [
+    0.39991,
+    0.40484,
+    0.44697
+   ],
+   "flatten": 0.15,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": [
+    1.2,
+    0.6
+   ],
+   "joints": null,
+   "roughness": {
+    "base": 0.19,
+    "gain": 1.15
+   },
+   "normal": 0.45,
+   "ao": 0.65
+  },
+  "nosing": {
+   "set": "Concrete042A",
+   "repeat_m": 1.2,
+   "albedo": [
+    0.29,
+    0.285,
+    0.27
+   ],
+   "flatten": 0.0,
+   "saturation": 0.45,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": {
+    "tile_m": [
+     1.2,
+     1.2
+    ],
+    "width_m": 0.0096,
+    "colour": [
+     0.13,
+     0.128,
+     0.122
+    ]
+   },
+   "roughness": {
+    "base": 0.34,
+    "gain": 0.68
+   },
+   "normal": 1.2,
+   "grout_depth": 1.0,
+   "grout_rough": 0.94,
+   "ao": 0.82
+  },
+  "panel_wall": {
+   "set": "plastered_wall_02",
+   "repeat_m": 4.0,
+   "albedo": [
+    0.20748,
+    0.29075,
+    0.22878
+   ],
+   "flatten": 0.0,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": {
+    "tile_m": [
+     1.5,
+     1.1
+    ],
+    "width_m": 0.018,
+    "colour": [
+     0.06,
+     0.07,
+     0.07
+    ]
+   },
+   "roughness": {
+    "base": 0.2,
+    "gain": 0.0
+   },
+   "normal": 0.0,
+   "grout_depth": 0.8,
+   "grout_rough": 0.85
+  },
+  "rail": {
+   "set": "Metal009",
+   "repeat_m": 0.8,
+   "albedo": [
+    0.18,
+    0.14,
+    0.11
+   ],
+   "flatten": 0.2,
+   "saturation": 0.45,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.24,
+    "gain": 0.85
+   },
+   "normal": 0.75,
+   "metalness": 0.72,
+   "ao": 0.75
+  },
+  "railhead": {
+   "set": "Metal009",
+   "repeat_m": 0.55,
+   "albedo": [
+    0.82,
+    0.82,
+    0.84
+   ],
+   "flatten": 0.4,
+   "saturation": 0.05,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 0.42
+   },
+   "normal": 0.3,
+   "metalness": 1.0,
+   "ao": 0.55
+  },
+  "relief": {
+   "set": "Concrete042A",
+   "repeat_m": 2.2,
+   "albedo": [
+    0.37,
+    0.36,
+    0.34
+   ],
+   "flatten": 0.0,
+   "saturation": 0.45,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.36,
+    "gain": 0.66
+   },
+   "normal": 1.35,
+   "ao": 0.85
+  },
+  "relief_recess": {
+   "set": "Concrete042A",
+   "repeat_m": 2.0,
+   "albedo": [
+    0.2,
+    0.195,
+    0.185
+   ],
+   "flatten": 0.0,
+   "saturation": 0.35,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.44,
+    "gain": 0.6
+   },
+   "normal": 1.35,
+   "ao": 0.9
+  },
+  "sprinkler_pipe": {
+   "set": "Metal009",
+   "repeat_m": 0.7,
+   "albedo": [
+    0.38,
+    0.07,
+    0.06
+   ],
+   "flatten": 0.35,
+   "saturation": 0.8,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.1,
+    "gain": 0.6
+   },
+   "normal": 0.4,
+   "metalness": 0.55,
+   "ao": 0.65
+  },
+  "steel": {
+   "set": "Metal009",
+   "repeat_m": 0.65,
+   "albedo": [
+    0.82,
+    0.83,
+    0.84
+   ],
+   "flatten": 0.52,
+   "saturation": 0.06,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.04,
+    "gain": 0.44
+   },
+   "normal": 0.45,
+   "metalness": 0.94,
+   "ao": 0.48
+  },
+  "trackbed": {
+   "set": "dirty_concrete",
+   "repeat_m": 2.0,
+   "albedo": [
+    0.11,
+    0.11,
+    0.105
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.0,
+    "gain": 1.84
+   },
+   "normal": 1.0,
+   "ao": 0.75
+  },
+  "trackwall": {
+   "set": "Concrete042A",
+   "repeat_m": 2.4,
+   "albedo": [
+    0.35,
+    0.34,
+    0.32
+   ],
+   "flatten": 0.0,
+   "saturation": 0.45,
+   "tile_tone": [
+    1.2,
+    5.0,
+    0.9
+   ],
+   "tile_shift": null,
+   "joints": {
+    "tile_m": [
+     1.2,
+     5.0
+    ],
+    "width_m": 0.0096,
+    "colour": [
+     0.15,
+     0.145,
+     0.138
+    ]
+   },
+   "roughness": {
+    "base": 0.34,
+    "gain": 0.68
+   },
+   "normal": 1.2,
+   "grout_depth": 1.2,
+   "grout_rough": 0.95,
+   "ao": 0.82
+  },
+  "tunnel": {
+   "set": "concrete_wall_008",
+   "repeat_m": 2.5,
+   "albedo": [
+    0.06,
+    0.06,
+    0.06
+   ],
+   "flatten": 0.0,
+   "saturation": 0.3,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.9,
+    "gain": 0.0
+   },
+   "normal": 1.0
+  },
+  "tvm_navy": {
+   "set": "Metal009",
+   "repeat_m": 0.8,
+   "albedo": [
+    0.045,
+    0.095,
+    0.195
+   ],
+   "flatten": 0.35,
+   "saturation": 0.75,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.14,
+    "gain": 0.5
+   },
+   "normal": 0.35,
+   "metalness": 0.42,
+   "ao": 0.65
+  },
+  "warning": {
+   "set": "TactilePaving003",
+   "repeat_m": 1.8,
+   "albedo": [
+    0.68,
+    0.39,
+    0.004
+   ],
+   "flatten": 0.0,
+   "saturation": 1.0,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.18,
+    "gain": 0.88
+   },
+   "normal": 1.35,
+   "ao": 0.82
+  }
+ }
+}

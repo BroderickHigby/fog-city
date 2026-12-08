@@ -1,0 +1,585 @@
+{
+  "version": "ggb-heroes-v1",
+  "note": "Golden Gate Bridge authored F_UV0_MAPS hero GLBs built deterministically by scripts/blender-landmarks/build_ggb_heroes.py, sampling >= 4K CC0-1.0 scanned PBR maps (Poly Haven blue_metal_plate & painted_metal_shutter; ambientCG Metal009 & Planks010) combined with Cycles float32 AO/Bevel bakes. Frame: glTF Y-up, single `body` material carrying 1024x1024 baseline-JPEG albedo, tangent-space normal, and ORM (R=AO, G=roughness, B=metalness) maps.",
+  "assets": {
+    "ggb_art_deco_lamp": {
+      "path": "public/assets/landmarks/golden-gate/ggb_art_deco_lamp.glb",
+      "url": "/assets/landmarks/golden-gate/ggb_art_deco_lamp.glb",
+      "slot": "golden_gate_art_deco_lamp_standards",
+      "pivotAnchor": "curb-top center (0, 0, 0); cantilevered luminaire arm reaches +Z over roadway; head=10.0m",
+      "sha256": "7fd63b91c3eb62573c4554f3b12a14a4ffa5794ea02669910447e4fb01125cfd",
+      "bytes": 129356,
+      "triangles": 202,
+      "dimensionsM": [
+        0.73,
+        10.62,
+        1.645
+      ],
+      "boundsM": {
+        "min": [
+          -0.365,
+          0,
+          -0.365
+        ],
+        "max": [
+          0.365,
+          10.62,
+          1.28
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 31929
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 39251
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 46312
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "polyhaven/blue_metal_plate",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "297bf7902e3b808bfa75629066cd7010a54e0c5c8f8389e1c2cf3b61444d8e76"
+            },
+            "normal": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "8fc214ed6506e46ed797bd1bd9ec4a3640697a0f0aa91de25185085f2b899777"
+            },
+            "arm": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "558570872361d2ac1605e46a4c1e604153a25fbb11d4b72d8a0ddce27f0b8502"
+            }
+          }
+        },
+        {
+          "id": "ambientcg/Metal009",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "3f6c8c6ca8289db1f14d0cb35c7c98e303b614328e56d7cb1fceb02c81e2a743"
+            },
+            "normal": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "61bfbe2ee019745ffb2117d64a2c864398505b3d66ec188e7a2564c64f9695f9"
+            },
+            "roughness": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Roughness.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "2abdd853150082b153fddca838cc91b0460ebe02f2abbcca744d15e1f748f389"
+            }
+          }
+        }
+      ],
+      "source": {
+        "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
+        "script": "scripts/blender-landmarks/build_ggb_heroes.py",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
+        "blender": "5.3.0",
+        "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
+      }
+    },
+    "ggb_cable_collar_band": {
+      "path": "public/assets/landmarks/golden-gate/ggb_cable_collar_band.glb",
+      "url": "/assets/landmarks/golden-gate/ggb_cable_collar_band.glb",
+      "slot": "golden_gate_main_cable_suspender_bands",
+      "pivotAnchor": "main cable centerline center (0, 0, 0); cable tangent along +X, vertical up +Y, across +Z",
+      "sha256": "491c7d6628fa67da98fe41ea03cf4a6885c0df61ba2a42a3a0d60550d6239ea0",
+      "bytes": 162688,
+      "triangles": 236,
+      "dimensionsM": [
+        1.32,
+        1.362,
+        1.2212
+      ],
+      "boundsM": {
+        "min": [
+          -0.66,
+          -0.72,
+          -0.6106
+        ],
+        "max": [
+          0.66,
+          0.642,
+          0.6106
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 29434
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 52779
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 65748
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "polyhaven/blue_metal_plate",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "297bf7902e3b808bfa75629066cd7010a54e0c5c8f8389e1c2cf3b61444d8e76"
+            },
+            "normal": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "8fc214ed6506e46ed797bd1bd9ec4a3640697a0f0aa91de25185085f2b899777"
+            },
+            "arm": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "558570872361d2ac1605e46a4c1e604153a25fbb11d4b72d8a0ddce27f0b8502"
+            }
+          }
+        },
+        {
+          "id": "ambientcg/Metal009",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "3f6c8c6ca8289db1f14d0cb35c7c98e303b614328e56d7cb1fceb02c81e2a743"
+            },
+            "normal": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "61bfbe2ee019745ffb2117d64a2c864398505b3d66ec188e7a2564c64f9695f9"
+            },
+            "roughness": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Roughness.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "2abdd853150082b153fddca838cc91b0460ebe02f2abbcca744d15e1f748f389"
+            }
+          }
+        }
+      ],
+      "source": {
+        "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
+        "script": "scripts/blender-landmarks/build_ggb_heroes.py",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
+        "blender": "5.3.0",
+        "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
+      }
+    },
+    "ggb_emergency_callbox": {
+      "path": "public/assets/landmarks/golden-gate/ggb_emergency_callbox.glb",
+      "url": "/assets/landmarks/golden-gate/ggb_emergency_callbox.glb",
+      "slot": "golden_gate_walkway_emergency_callboxes",
+      "pivotAnchor": "walkway base flange center (0, 0, 0); handset door & stainless nameplate face +Z",
+      "sha256": "62048422e28dbd7ade11b1b6439b2dd542266532c4aaffd65afd35791c4c0b79",
+      "bytes": 187640,
+      "triangles": 204,
+      "dimensionsM": [
+        0.31,
+        1.89,
+        0.288
+      ],
+      "boundsM": {
+        "min": [
+          -0.155,
+          0,
+          -0.13
+        ],
+        "max": [
+          0.155,
+          1.89,
+          0.158
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 33313
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 65962
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 72913
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "polyhaven/blue_metal_plate",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "297bf7902e3b808bfa75629066cd7010a54e0c5c8f8389e1c2cf3b61444d8e76"
+            },
+            "normal": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "8fc214ed6506e46ed797bd1bd9ec4a3640697a0f0aa91de25185085f2b899777"
+            },
+            "arm": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "558570872361d2ac1605e46a4c1e604153a25fbb11d4b72d8a0ddce27f0b8502"
+            }
+          }
+        },
+        {
+          "id": "ambientcg/Metal009",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "3f6c8c6ca8289db1f14d0cb35c7c98e303b614328e56d7cb1fceb02c81e2a743"
+            },
+            "normal": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "61bfbe2ee019745ffb2117d64a2c864398505b3d66ec188e7a2564c64f9695f9"
+            },
+            "roughness": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Roughness.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "2abdd853150082b153fddca838cc91b0460ebe02f2abbcca744d15e1f748f389"
+            }
+          }
+        }
+      ],
+      "source": {
+        "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
+        "script": "scripts/blender-landmarks/build_ggb_heroes.py",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
+        "blender": "5.3.0",
+        "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
+      }
+    },
+    "ggb_walkway_plaque_bench": {
+      "path": "public/assets/landmarks/golden-gate/ggb_walkway_plaque_bench.glb",
+      "url": "/assets/landmarks/golden-gate/ggb_walkway_plaque_bench.glb",
+      "slot": "golden_gate_tower_bay_plaque_and_bench",
+      "pivotAnchor": "walkway bay floor center (0, 0, 0); bench on -X, bronze plaque on +X, both face +Z",
+      "sha256": "a43c0e4dce33ab85749d2a3b46a5cb691cdbfd202600a3317e98b988620f156b",
+      "bytes": 282640,
+      "triangles": 416,
+      "dimensionsM": [
+        2.45,
+        1.3307,
+        0.61
+      ],
+      "boundsM": {
+        "min": [
+          -1.18,
+          0,
+          -0.34
+        ],
+        "max": [
+          1.27,
+          1.3307,
+          0.27
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 65549
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 77535
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 108642
+        }
+      ],
+      "cc0Sources": [
+        {
+          "id": "polyhaven/blue_metal_plate",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "297bf7902e3b808bfa75629066cd7010a54e0c5c8f8389e1c2cf3b61444d8e76"
+            },
+            "normal": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "8fc214ed6506e46ed797bd1bd9ec4a3640697a0f0aa91de25185085f2b899777"
+            },
+            "arm": {
+              "relPath": "polyhaven/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "558570872361d2ac1605e46a4c1e604153a25fbb11d4b72d8a0ddce27f0b8502"
+            }
+          }
+        },
+        {
+          "id": "ambientcg/Metal009",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "3f6c8c6ca8289db1f14d0cb35c7c98e303b614328e56d7cb1fceb02c81e2a743"
+            },
+            "normal": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "61bfbe2ee019745ffb2117d64a2c864398505b3d66ec188e7a2564c64f9695f9"
+            },
+            "roughness": {
+              "relPath": "ambientcg/Metal009/x/Metal009_4K-JPG_Roughness.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "2abdd853150082b153fddca838cc91b0460ebe02f2abbcca744d15e1f748f389"
+            }
+          }
+        },
+        {
+          "id": "ambientcg/Planks010",
+          "license": "CC0-1.0",
+          "resolution": "4K",
+          "files": {
+            "albedo": {
+              "relPath": "ambientcg/Planks010/x/Planks010_4K-JPG_Color.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "449388ebce242a9a963e0a2f4c6bf52eefa356e1ca55378839379b9365e99afb"
+            },
+            "normal": {
+              "relPath": "ambientcg/Planks010/x/Planks010_4K-JPG_NormalGL.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "2a62e08b5f797f36e9c1fde66b207c3177f87c7330cfd4574514d3f96bfe8285"
+            },
+            "roughness": {
+              "relPath": "ambientcg/Planks010/x/Planks010_4K-JPG_Roughness.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "a6c79c919ebf8953b928732730db8c9ff57b13c8e0459c0f56efbe71537fda44"
+            },
+            "ao": {
+              "relPath": "ambientcg/Planks010/x/Planks010_4K-JPG_AmbientOcclusion.jpg",
+              "size": [
+                4096,
+                4096
+              ],
+              "sha256": "7b29b4f6cb6ee056d1649c29607b970f4e83d9c110728d78924b930deeb6df9c"
+            }
+          }
+        }
+      ],
+      "source": {
+        "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
+        "script": "scripts/blender-landmarks/build_ggb_heroes.py",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
+        "blender": "5.3.0",
+        "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
+      }
+    }
+  }
+}

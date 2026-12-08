@@ -134,8 +134,26 @@ pub fn storey_heights() -> bool {
 
 /// A tag for the kit tile cache key (empty with both switches off).
 pub fn cache_tag() -> String {
-    let tags: Vec<&str> = [(variety(), "stucco-variety-v1"), (storey_heights(), "stucco-storeys-v1")].into_iter().filter(|t| t.0).map(|t| t.1).collect();
+    let tags: Vec<&str> = [(variety(), "stucco-variety-v1"), (storey_heights(), "stucco-storeys-v1"), (ground_level_storeys(), "ground-level-storeys-v1")].into_iter().filter(|t| t.0).map(|t| t.1).collect();
     tags.join("+")
+}
+
+static GROUND_LEVEL_STOREYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// (`--ground-level`, off by default) with `--stucco-storey-heights`: a stucco row's
+/// height is laid out as rows are built (`storey_stack_banded`): the garage storey in its
+/// measured range, as many upper storeys as keep each in a real band (`UPPER_BAND_M`),
+/// what is left into the parapet and roof zone and a raised entry floor up to their caps,
+/// and the rest left off (the record's height is a roof median, not a measured front);
+/// an upper window's head under its storey's top by a header (`HEADER_M`), so a taller
+/// storey has taller windows, not a blank band. Off: the storeys as before.
+pub fn set_ground_level_storeys(on: bool) {
+    GROUND_LEVEL_STOREYS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the `--ground-level` storeys are on (with `--stucco-storey-heights`).
+pub fn ground_level_storeys() -> bool {
+    storey_heights() && GROUND_LEVEL_STOREYS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The measured section of an Outer Sunset tract house (`--stucco-storey-heights`), from
@@ -150,6 +168,19 @@ const MEASURED_UPPER_STOREY_M: f64 = 2.67;
 const MEASURED_ROOF_ZONE_M: (f64, f64) = (1.07, 1.17);
 /// The roof deck under a flat roof's parapet (the planner's own `reserve` rule).
 const ROOF_DECK_M: f64 = 0.06;
+/// (`--ground-level`) An upper storey floor to floor (m): 8'0" to 10'0", INFERRED round
+/// the measured 2.67 m (two storeys over the garage on taller fronts, as both houses in
+/// the Sunset reference photo R2, not one tall one).
+const UPPER_BAND_M: (f64, f64) = (2.44, 3.05);
+/// (`--ground-level`) The parapet and roof zone at most (m; INFERRED about 1.6 m over the
+/// measured 1.07-1.17 m), and the garage storey at most when its entry floor is raised a
+/// few more stoop risers (m; INFERRED: two 0.18 m risers over the measured 2.74 m).
+const ROOF_ZONE_CAP_M: f64 = 1.6;
+const RAISED_GARAGE_CAP_M: f64 = 3.1;
+/// (`--ground-level`) An upper window's head under its storey's top (m; INFERRED: a
+/// header of 0.3-0.45 m under the next floor; at the measured 2.67 m storey the head
+/// stays where the old 2.3 m cap put it).
+const HEADER_M: f64 = 0.37;
 
 /// The style's own features a house may have or not, with each one's share of houses
 /// (`--stucco-variety`). INFERRED shares from the city's tract fronts (reference
@@ -497,6 +528,33 @@ fn storey_stack(height: f64, reserve: f64, garage: f64) -> Vec<f64> {
     out
 }
 
+/// (`--ground-level`) The storeys (garage first), the reserve over them and the drawn
+/// height for a record `height` over `reserve`, the garage storey `garage`: as many
+/// upper storeys as keep each one within `UPPER_BAND_M`; a remainder too small for
+/// another storey into the parapet and roof zone (a flat roof) up to `ROOF_ZONE_CAP_M`,
+/// then into a raised entry floor up to `RAISED_GARAGE_CAP_M`; the rest left off, so the
+/// drawn front misses the record by less than half a storey instead of stretching one.
+fn storey_stack_banded(height: f64, reserve: f64, garage: f64, flat: bool) -> (Vec<f64>, f64, f64) {
+    let rest = height - reserve - garage;
+    if rest < UPPER_BAND_M.0 {
+        return (storey_stack(height, reserve, garage), reserve, height);
+    }
+    let n = (rest / UPPER_BAND_M.0).floor().max(1.0);
+    let upper = (rest / n).min(UPPER_BAND_M.1);
+    let mut left = rest - upper * n;
+    let (mut reserve, mut garage) = (reserve, garage);
+    if flat {
+        let add = (ROOF_ZONE_CAP_M - reserve).max(0.0).min(left);
+        reserve += add;
+        left -= add;
+    }
+    let add = (RAISED_GARAGE_CAP_M - garage).max(0.0).min(left);
+    garage += add;
+    let mut out = vec![garage];
+    out.extend(std::iter::repeat_n(upper, n as usize));
+    (out, reserve, garage + upper * n + reserve)
+}
+
 fn front_bays(available: f64, garage: bool, centre_entry: bool, no_entry: bool) -> (Vec<&'static str>, Vec<f64>) {
     let mut kinds: Vec<&'static str> = vec![];
     let mut widths: Vec<f64> = vec![];
@@ -673,8 +731,15 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
         }
         height = height.max(garage_storey + MEASURED_UPPER_STOREY_M + reserve);
     }
+    // (`--ground-level`) the height laid out in storeys of a real band
+    let banded = ground_level_storeys() && !retail;
+    let (storeys, reserve, parapet_h, height) = if banded {
+        let (s, r, h) = storey_stack_banded(height, reserve, garage_storey, !pitched);
+        (s, r, if pitched { parapet_h } else { r - ROOF_DECK_M }, h)
+    } else {
+        (storey_stack(height, reserve, garage_storey), reserve, parapet_h, height)
+    };
     let excess = evidence.peak.map(|p| p - height);
-    let storeys = storey_stack(height, reserve, garage_storey);
     let living = storeys.len() as i64 - 1;
 
     let wall = if style == "tract-storybook" && r_wall_alt < 0.3 { "painted-stucco".to_string() } else { st.s("wall").unwrap_or("").to_string() };
@@ -760,7 +825,8 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
         };
         per.insert("0".into(), g);
         for s in 1..storeys.len() {
-            let head = (storeys[s] - 0.32).min(2.3);
+            // (`--ground-level`) the head under the storey's top by a header, uncapped
+            let head = if banded { storeys[s] - HEADER_M } else { (storeys[s] - 0.32).min(2.3) };
             let ornate = s <= ORNAMENT_STOREYS;
             let v = if covered {
                 json!("blind")

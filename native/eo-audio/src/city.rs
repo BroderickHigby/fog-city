@@ -131,7 +131,7 @@ pub struct CityInput<'a> {
     pub place: Place,
     pub ui: u32,
     pub menu: Menu,
-    /// Master volume x the sound-effects mix (settings).
+    /// Global mixer master volume.
     pub volume: f32,
 }
 
@@ -432,6 +432,10 @@ pub struct DirectorStats {
     pub cable_s: f32,
 }
 
+const CITY_BUSES: [Bus; Bus::Radio as usize] = [
+    Bus::Ambience, Bus::Traffic, Bus::Footsteps, Bus::Effects, Bus::Ui,
+];
+
 pub struct Director {
     rng: Rng,
     time: f64,
@@ -459,8 +463,10 @@ pub struct Director {
     ui_t: f64,
     last_pos: Option<[f32; 3]>,
     vel: [f32; 3],
-    /// The world buses and master last sent.
-    sent: (f32, f32),
+    sfx_gain: f32,
+    /// Last gain queued for each city bus and the master.
+    bus_sent: [f32; CITY_BUSES.len()],
+    master_sent: f32,
     pub stats: DirectorStats,
     /// (`--audio-cues`) the world's cues (cues.rs); None without it.
     pub cues: Option<Box<crate::cues::WorldCues>>,
@@ -498,7 +504,9 @@ impl Director {
             ui_t: -1.0,
             last_pos: None,
             vel: [0.0; 3],
-            sent: (-1.0, -1.0),
+            sfx_gain: 1.0,
+            bus_sent: [-1.0; CITY_BUSES.len()],
+            master_sent: -1.0,
             stats: DirectorStats::default(),
             cues: None,
             pigeon_calls: 1.0,
@@ -514,6 +522,11 @@ impl Director {
     /// (`--audio-cues`) Play the world's cues (cues.rs) from now on.
     pub fn enable_cues(&mut self) {
         self.cues.get_or_insert_with(Default::default);
+    }
+
+    /// Set the city and interface sound-effects gain, independent of the radio.
+    pub fn set_sfx_gain(&mut self, gain: f32) {
+        self.sfx_gain = gain.clamp(0.0, 1.0).max(0.0);
     }
 
     fn pick(&mut self, bank: &Bank, role: &str) -> Option<ClipId> {
@@ -562,18 +575,22 @@ impl Director {
         self.last_pos = Some(l.pos);
         l.vel = self.vel;
         e.send(crate::Cmd::Listener(l));
-        // Buses: the world ducks under the pause menu, goes under the title.
-        let world = match inp.menu {
+        // The pause menu ducks world sounds and the title silences them.
+        let world = self.sfx_gain * match inp.menu {
             Menu::None => 1.0,
             Menu::Paused => 0.2,
             Menu::Title => 0.0,
         };
-        if self.sent != (world, inp.volume) {
-            self.sent = (world, inp.volume);
-            for b in [Bus::Ambience, Bus::Traffic, Bus::Footsteps, Bus::Effects] {
-                e.send(crate::Cmd::Bus { bus: b, gain: world });
+        for bus in CITY_BUSES {
+            let gain = if bus == Bus::Ui { self.sfx_gain } else { world };
+            let sent = &mut self.bus_sent[bus as usize];
+            if *sent != gain && e.send(crate::Cmd::Bus { bus, gain }) {
+                *sent = gain;
             }
-            e.send(crate::Cmd::Master(inp.volume.clamp(0.0, 1.0)));
+        }
+        let master = inp.volume.clamp(0.0, 1.0).max(0.0);
+        if self.master_sent != master && e.send(crate::Cmd::Master(master)) {
+            self.master_sent = master;
         }
         self.ui(e, &bank, inp.ui);
         if inp.menu != Menu::Title {
@@ -1152,7 +1169,7 @@ impl Director {
 
     /// Stop everything this director started.
     pub fn stop_all(&mut self, e: &mut Engine) {
-        e.send(crate::Cmd::StopAll { fade_s: 0.3 });
+        e.send(crate::Cmd::StopAllExcept { bus: Bus::Radio, fade_s: 0.3 });
         self.cars.clear();
         for b in &mut self.beds {
             b.voices.clear();
@@ -1171,6 +1188,93 @@ impl Director {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn city_sfx_gain_and_stop_leave_radio_under_the_master_gain() {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let rate = crate::NULL_RATE;
+        let bank = std::sync::Arc::new(Bank::from_clips(vec![crate::bank::Clip {
+            id: "test-tone".into(),
+            role: "test".into(),
+            rate,
+            frames: rate * 2,
+            gain: 1.0,
+            data: Some(vec![10_000i16; rate as usize * 2].into()),
+            path: Default::default(),
+            channels: 1,
+            slices: vec![],
+            loop_region: None,
+            lufs: -20.0,
+        }]));
+        let (mut engine, mut offline) = Engine::offline(bank, rate);
+        let mut director = Director::new(1);
+        let mut input = CityInput {
+            dt: 1.0 / 60.0,
+            listener: Listener::default(),
+            player: PlayerAudio::None,
+            cars: &[],
+            walkers_near: 0.0,
+            weather: Weather::default(),
+            hour: 12.0,
+            place: Place::default(),
+            ui: 0,
+            menu: Menu::None,
+            volume: 1.0,
+        };
+        engine.play(Play { pan: -1.0, ..Play::clip(0, Bus::Effects) });
+        let radio = engine.play(Play { pan: 1.0, ..Play::clip(0, Bus::Radio) });
+        let level = |offline: &mut crate::Offline| {
+            let mut stereo = Vec::new();
+            offline.render(&mut stereo, rate as usize * 2 / 5);
+            [stereo[stereo.len() - 2].abs(), stereo[stereo.len() - 1].abs()]
+        };
+
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects > 0.1 && music > 0.1);
+
+        director.set_sfx_gain(0.0);
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects < 1e-4 && music > 0.1);
+
+        director.set_sfx_gain(1.0);
+        director.stop_all(&mut engine);
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects < 1e-4 && music > 0.1);
+
+        input.volume = 0.0;
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects < 1e-4 && music < 1e-4);
+        let position = engine.stats.radio_transport.load(Relaxed);
+        assert_eq!((position >> 32) as u32, radio.0);
+        assert!(position as u32 > rate);
+
+        engine.stop(radio, 0.001);
+        let next = engine.play(Play {
+            source: Source::Clip { clip: 0, start: 1_000, len: 512, looping: false },
+            ..Play::clip(0, Bus::Radio)
+        });
+        offline.render(&mut Vec::new(), 256);
+        let position = engine.stats.radio_transport.load(Relaxed);
+        assert_eq!((position >> 32) as u32, next.0);
+        assert_eq!(position as u32, 1_256);
+        offline.render(&mut Vec::new(), 256);
+        assert_eq!(
+            engine.stats.radio_transport.load(Relaxed),
+            (u64::from(next.0) << 32) | u64::from(u32::MAX)
+        );
+
+        let refused = engine.play(Play::clip(1, Bus::Radio));
+        offline.render(&mut Vec::new(), 1);
+        assert_eq!(
+            engine.stats.radio_transport.load(Relaxed),
+            (u64::from(refused.0) << 32) | u64::from(u32::MAX)
+        );
+    }
 
     #[test]
     fn traffic_mixer_plays_one_horn_per_warning_pulse() {

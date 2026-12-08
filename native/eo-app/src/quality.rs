@@ -116,8 +116,38 @@ pub const NPC_PROPS: u32 = 1 << 5;
 /// social encounters, handheld props.
 pub const NPC_LIFE_SIM_MASK: u32 = NPC_ROUTINES | NPC_VEHICLES | NPC_SOCIAL | NPC_PROPS;
 
-/// (`--npc-life` / `--no-npc-life`) The resident NPC life switches, resolved.
-/// All off by default (`OFF`), on every tier.
+/// (`--npc-hero`) The near-field hero's parts (bit 3 stays the supermarket's).
+/// No tier, `--play` or `--play-look` sets them.
+pub const NPC_LIVE_POSE: u32 = 1 << 4;
+pub const NPC_HD_HEAD: u32 = 1 << 6;
+pub const NPC_MORPHS: u32 = 1 << 7;
+pub const NPC_SSS: u32 = 1 << 8;
+pub const NPC_EYES: u32 = 1 << 9;
+pub const NPC_HAIR_HQ: u32 = 1 << 10;
+pub const NPC_HERO_CAST: u32 = 1 << 11;
+pub const NPC_WRINKLES: u32 = 1 << 12;
+pub const NPC_FUR: u32 = 1 << 13;
+/// (`--player-dna`) The unified digital-human pack and its strand hair.
+pub const NPC_HUMAN_DNA: u32 = 1 << 14;
+pub const NPC_STRAND_HAIR: u32 = 1 << 15;
+pub const NPC_HERO_PROBE: u32 = 1 << 16;
+/// (`--portrait-dof`, with `--npc-hero` or `--player-dna`, under the camera model) the depth
+/// of field focused on the nearest hero's eyes. A camera choice that blurs the whole frame
+/// behind the hero, so a switch of its own: `--npc-hero` alone leaves the frame's focus as it was.
+pub const NPC_PORTRAIT_DOF: u32 = 1 << 17;
+/// What `--npc-hero` turns on: live poses (IK, car entry and exit, seated drivers with
+/// `--npc-life`'s cars), HD heads and morphs, subsurface skin, eyes, hair, the close-up
+/// cast, wrinkles, fuzz and stubble, and the hero probe.
+pub const NPC_HERO_MASK: u32 = NPC_LIVE_POSE | NPC_HD_HEAD | NPC_MORPHS | NPC_SSS | NPC_EYES | NPC_HAIR_HQ | NPC_HERO_CAST | NPC_WRINKLES | NPC_FUR | NPC_HERO_PROBE;
+/// What `--player-dna` turns on: the people (the player among them) from the unified
+/// digital-human pack, with their strand hair.
+pub const NPC_PLAYER_DNA_MASK: u32 = NPC_HUMAN_DNA | NPC_STRAND_HAIR;
+/// The hero renderer's parts, any switch's.
+pub const NPC_HERO_ALL: u32 = NPC_HERO_MASK | NPC_PLAYER_DNA_MASK | NPC_PORTRAIT_DOF;
+const _: () = assert!(NPC_HERO_ALL & NPC_LIFE_SIM_MASK == 0 && NPC_HERO_ALL & (1 << 3) == 0);
+
+/// (`--npc-life` / `--no-npc-life`, `--npc-hero`, `--player-dna`) The resident NPC
+/// life and near-field hero switches, resolved. All off by default (`OFF`), on every tier.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NpcLifeOptions {
     /// Persistent residents with daily schedules and A* trips (eo-sim `life`).
@@ -132,10 +162,37 @@ pub struct NpcLifeOptions {
     /// leash) instead of the skinned bulldog on its leash. Kept whatever the
     /// order of `--npc-life` and `--no-npc-dogs` on the line; not a part bit.
     pub no_dogs: bool,
+    /// (`--npc-hero`) the near-field live poses (eo-agents `pose_pool`).
+    pub live_pose: bool,
+    /// (`--npc-hero`) the HD head, hair and body maps, tangents, thickness and roles.
+    pub hd_head: bool,
+    /// (`--npc-hero`) the 67 facial blendshapes.
+    pub morphs: bool,
+    /// (`--npc-hero`) the separable subsurface blur on the heroes' skin.
+    pub sss: bool,
+    /// (`--npc-hero`) the eyes' wet cornea, iris and caustics.
+    pub eyes: bool,
+    /// (`--npc-hero`) the Marschner hair shading (R, TT, TRT).
+    pub hair_hq: bool,
+    /// (`--npc-hero`) the close-up cast for the residents' hero candidates.
+    pub hero_cast: bool,
+    /// (`--npc-hero`) the expression wrinkles.
+    pub wrinkles: bool,
+    /// (`--npc-hero`) the cloth fuzz and the stubble shells.
+    pub fur: bool,
+    /// (`--player-dna`) the unified digital-human pack.
+    pub human_dna: bool,
+    /// (`--player-dna`) the digital humans' strand hair.
+    pub strand_hair: bool,
+    /// (`--npc-hero`) the hero's street reflection and bounce probe.
+    pub hero_probe: bool,
+    /// (`--portrait-dof`, with a hero switch, under the camera model) the portrait focus on
+    /// the nearest hero's eyes.
+    pub portrait_dof: bool,
 }
 
 impl NpcLifeOptions {
-    pub const OFF: Self = Self { routines: false, vehicles: false, social: false, props: false, no_dogs: false };
+    pub const OFF: Self = Self::from_mask(0);
 
     pub const fn from_mask(mask: u32) -> Self {
         Self {
@@ -144,11 +201,64 @@ impl NpcLifeOptions {
             social: mask & NPC_SOCIAL != 0,
             props: mask & NPC_PROPS != 0,
             no_dogs: false,
+            live_pose: mask & NPC_LIVE_POSE != 0,
+            hd_head: mask & NPC_HD_HEAD != 0,
+            morphs: mask & NPC_MORPHS != 0,
+            sss: mask & NPC_SSS != 0,
+            eyes: mask & NPC_EYES != 0,
+            hair_hq: mask & NPC_HAIR_HQ != 0,
+            hero_cast: mask & NPC_HERO_CAST != 0,
+            wrinkles: mask & NPC_WRINKLES != 0,
+            fur: mask & NPC_FUR != 0,
+            human_dna: mask & NPC_HUMAN_DNA != 0,
+            strand_hair: mask & NPC_STRAND_HAIR != 0,
+            hero_probe: mask & NPC_HERO_PROBE != 0,
+            portrait_dof: mask & NPC_PORTRAIT_DOF != 0,
         }
     }
 
     pub const fn mask(self) -> u32 {
-        (self.routines as u32 * NPC_ROUTINES) | (self.vehicles as u32 * NPC_VEHICLES) | (self.social as u32 * NPC_SOCIAL) | (self.props as u32 * NPC_PROPS)
+        (self.routines as u32 * NPC_ROUTINES)
+            | (self.vehicles as u32 * NPC_VEHICLES)
+            | (self.social as u32 * NPC_SOCIAL)
+            | (self.props as u32 * NPC_PROPS)
+            | (self.live_pose as u32 * NPC_LIVE_POSE)
+            | (self.hd_head as u32 * NPC_HD_HEAD)
+            | (self.morphs as u32 * NPC_MORPHS)
+            | (self.sss as u32 * NPC_SSS)
+            | (self.eyes as u32 * NPC_EYES)
+            | (self.hair_hq as u32 * NPC_HAIR_HQ)
+            | (self.hero_cast as u32 * NPC_HERO_CAST)
+            | (self.wrinkles as u32 * NPC_WRINKLES)
+            | (self.fur as u32 * NPC_FUR)
+            | (self.human_dna as u32 * NPC_HUMAN_DNA)
+            | (self.strand_hair as u32 * NPC_STRAND_HAIR)
+            | (self.hero_probe as u32 * NPC_HERO_PROBE)
+            | (self.portrait_dof as u32 * NPC_PORTRAIT_DOF)
+    }
+
+    /// (`--npc-hero`, `--player-dna`) Whether any part of the hero renderer is on.
+    pub const fn any_hero(self) -> bool {
+        self.mask() & NPC_HERO_ALL != 0
+    }
+
+    /// (`--npc-hero`, `--player-dna`) The hero renderer's switches (eo-render `people_hero`).
+    pub fn hero_features(self) -> eo_render::people_hero::HeroPeopleFeatures {
+        eo_render::people_hero::HeroPeopleFeatures {
+            hd_head: self.hd_head,
+            morphs: self.morphs,
+            sss: self.sss,
+            eyes: self.eyes,
+            hair_hq: self.hair_hq,
+            live_pose: self.live_pose,
+            hero_cast: self.hero_cast,
+            wrinkles: self.wrinkles,
+            fur: self.fur,
+            human_dna: self.human_dna,
+            strand_hair: self.strand_hair,
+            hero_probe: self.hero_probe,
+            portrait_dof: self.portrait_dof,
+        }
     }
 
     /// `--npc-life` (true) or `--no-npc-life` (false).
@@ -321,7 +431,7 @@ impl Quality {
             taa_polish: None, rcas: None, auto_exposure_v2: None, dof: None, motion_blur: None, bloom_karis: None,
             lighting: LightingOptions::OFF,
         };
-        let high = LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false };
+        let high = LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false };
         match self {
             Quality::Low => Tier { shadow_map: Some(2048), ssr: Some(false), contact_shadows: Some(false), sky_quality: Some(0), ao: Some(false), shafts: Some(false), bloom: Some(false), surveyed_furniture: Some(true), tree_basins: Some(true), ..none },
             // the street look, the default since the owner's approval of 2026-11-20 (citywide street audit).
@@ -410,6 +520,8 @@ pub struct Switches {
     rt_gi: Option<bool>,
     // the ray-traced reflections (`--rt-reflect`, `--no-rt-reflect`; no tier sets it).
     rt_reflect: Option<bool>,
+    // the multi-bounce path tracer (`--path-trace`, `--no-path-trace`; no tier sets it).
+    path_trace: Option<bool>,
     // the ray-traced light's refinements (`--rt-refine`, `--no-rt-refine`; no tier sets it).
     rt_refine: Option<bool>,
     // true 3D hardware ray-traced glass reflections (`--glass-rt`, `--no-glass-rt`; no tier sets it).
@@ -422,6 +534,10 @@ pub struct Switches {
     hybrid_rooms: Option<bool>,
     // the walkable market's interior shading (`--interior-pbr`, `--no-interior-pbr`; no tier sets it).
     interior_pbr: Option<bool>,
+    // multi-volume interior lighting, sealing, depth haze & local cubemap probes
+    // (`--interior-volumes` / `--no-interior-volumes`; auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`).
+    interior_volumes: Option<bool>,
+    subway_seen: bool,
     // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
     neon_lights: Option<bool>,
     // explicit coastal/damp wetness override 0..=1 (`--wet [0..1]`, `--no-wet`; no tier sets it).
@@ -499,6 +615,11 @@ pub struct Switches {
     // the world switches (no tier sets them).
     structures: Option<bool>,
     tunnels: Option<bool>,
+    // (`--npc-hero`, `--player-dna [preset|seed]`, `--portrait-dof`; no tier sets them) the
+    // near-field hero, the playable character's digital-human identity, the portrait focus.
+    npc_hero: Option<bool>,
+    portrait_dof: Option<bool>,
+    player_dna: Option<(bool, Option<String>)>,
     // existing switches a tier also sets, seen on the line (the tier then leaves them).
     shadow_map_given: bool,
     ssr_given: bool,
@@ -622,6 +743,10 @@ impl Switches {
             }
             "--rt-reflect" | "--no-rt-reflect" => {
                 self.rt_reflect = Some(flag == "--rt-reflect");
+                0
+            }
+            "--path-trace" | "--no-path-trace" => {
+                self.path_trace = Some(flag == "--path-trace");
                 0
             }
             // (`--rt-refine`; off by default, in no tier) with `--rt-gi` or `--rt-reflect`.
@@ -771,6 +896,17 @@ impl Switches {
             "--interior-pbr" | "--no-interior-pbr" => {
                 self.interior_pbr = Some(flag == "--interior-pbr");
                 0
+            }
+            // (`--interior-volumes` / `--no-interior-volumes`): multi-volume interior lighting, sealing,
+            // depth haze & parallax local cubemap probes (auto-enabled with `--subway`, `--supermarket`,
+            // or `--interior-pbr`; off by default on outdoor `medium`).
+            "--interior-volumes" | "--no-interior-volumes" => {
+                self.interior_volumes = Some(flag == "--interior-volumes");
+                0
+            }
+            "--subway" | "--no-subway" => {
+                self.subway_seen = flag == "--subway";
+                return Ok(None); // caller still handles SUBWAY_SWITCHES
             }
             "--shadow-slope-bias" | "--no-shadow-slope-bias" => {
                 self.shadow_slope_bias = Some(flag == "--shadow-slope-bias");
@@ -1045,6 +1181,29 @@ impl Switches {
                 self.tunnels = Some(flag == "--tunnels");
                 0
             }
+            "--npc-hero" | "--no-npc-hero" => {
+                self.npc_hero = Some(flag == "--npc-hero");
+                0
+            }
+            "--portrait-dof" | "--no-portrait-dof" => {
+                self.portrait_dof = Some(flag == "--portrait-dof");
+                0
+            }
+            // an optional identity: a preset's name or index, or a seed (decimal or 0x hex).
+            "--player-dna" => match next.filter(|v| !v.is_empty() && !v.starts_with("--")) {
+                Some(v) => {
+                    self.player_dna = Some((true, Some(v.to_string())));
+                    1
+                }
+                None => {
+                    self.player_dna = Some((true, None));
+                    0
+                }
+            },
+            "--no-player-dna" => {
+                self.player_dna = Some((false, None));
+                0
+            }
             // what a tier also sets: noted, parsed by the caller.
             "--shadow-map" => {
                 self.shadow_map_given = true;
@@ -1163,6 +1322,7 @@ impl Switches {
         given_b(&mut l.smooth_time, self.smooth_time);
         given_b(&mut l.rt_gi, self.rt_gi);
         given_b(&mut l.rt_reflect, self.rt_reflect);
+        given_b(&mut l.path_trace, self.path_trace);
         // the ground bounce lives in the ambient volume: on with it unless `--no-ground-bounce`, never without it.
         l.ground_bounce = l.ambient_volume > 0 && self.ground_bounce.unwrap_or(true);
         a.look.lighting = l;
@@ -1294,7 +1454,20 @@ impl Switches {
         if let Some(v) = self.interior_pbr {
             a.look.interior_pbr = v;
         }
+        // (`--interior-volumes` / `--no-interior-volumes`): auto-enabled when `--subway`, `--supermarket`,
+        // or `--interior-pbr` is active unless explicitly overridden; default outdoor `medium` stays untouched.
+        a.look.interior_volumes = self.interior_volumes.unwrap_or(self.subway_seen || a.supermarket || a.look.interior_pbr);
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
+        // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
+        // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
+        let dna = self.player_dna.as_ref().is_some_and(|(on, _)| *on);
+        let hero = if self.npc_hero.unwrap_or(false) { NPC_HERO_MASK } else { 0 } | if dna { NPC_PLAYER_DNA_MASK } else { 0 };
+        let hero = hero | if hero != 0 && self.portrait_dof.unwrap_or(false) { NPC_PORTRAIT_DOF } else { 0 };
+        // (`--no-npc-dogs` is no bit of the mask: kept as it was given, or the residents' dogs come back)
+        let no_dogs = a.npc.no_dogs;
+        a.npc = NpcLifeOptions::from_mask((a.npc.mask() & !NPC_HERO_ALL) | hero);
+        a.npc.no_dogs = no_dogs;
+        a.player_dna = self.player_dna.as_ref().filter(|(on, _)| *on).and_then(|(_, spec)| spec.clone());
     }
 }
 
@@ -1345,6 +1518,8 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "audio_cues": args.audio_cues,
     });
     if let Some(m) = v.as_object_mut() {
+        m.insert("path_trace".into(), l.path_trace.into());
+        m.insert("interior_volumes".into(), args.look.interior_volumes.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
         m.insert("render_scale".into(), args.look.sky.render_scale.into());
@@ -1384,6 +1559,13 @@ pub fn rt_json(args: &Args, renderer: &eo_render::Renderer) -> serde_json::Value
             "config": renderer.rt_shadow().map(|r| r.config.json()),
             "stats": renderer.rt_shadow().map(|r| r.stats().json()),
             "target_bytes": renderer.rt_shadow().map(|r| r.target_bytes()),
+        },
+        "path_trace": {
+            "asked": args.look.lighting.path_trace,
+            "live": renderer.rt_path_trace().is_some(),
+            "config": renderer.rt_path_trace().map(|r| r.config.json()),
+            "stats": renderer.rt_path_trace().map(|r| r.stats().json()),
+            "target_bytes": renderer.rt_path_trace().map(|r| r.target_bytes()),
         },
         "gbuffer_bytes": renderer.rt_composite().map(|c| c.bytes()),
         "scene_config": renderer.rt_scene().map(|s| s.config.json()),
@@ -1508,10 +1690,13 @@ mod tests {
     }
 
     #[test]
-    fn rt_refine_is_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--rt-gi"]] {
+    fn rt_refine_is_off_on_every_tier_and_on_in_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--rt-gi"]] {
             assert!(!parse(line).look.rt_refine, "{line:?}");
         }
+        // (the blind review of 2026-12-05) on in the play look, `--no-rt-refine` turns it off
+        assert!(parse(&["--play-look"]).look.rt_refine);
+        assert!(!parse(&["--play-look", "--no-rt-refine"]).look.rt_refine);
         assert!(parse(&["--rt-gi", "--rt-refine", "--quality", "hyper"]).look.rt_refine, "a tier does not undo it");
         assert!(!parse(&["--rt-refine", "--no-rt-refine"]).look.rt_refine);
         assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--rt-refine"].map(String::from)).is_ok());
@@ -1526,7 +1711,7 @@ mod tests {
         for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
             let a = parse(line);
             assert!(a.look.glass_rt && a.look.lighting.rt_reflect && a.look.unified_reflect && a.look.window_sunlight, "{line:?}");
-            assert!(!a.look.rt_refine && !a.look.lighting.rt_gi, "{line:?}: play-look keeps --rt-refine and --rt-gi opt-in");
+            assert!(a.look.rt_refine && !a.look.lighting.rt_gi, "{line:?}: the play look turns --rt-refine on and keeps --rt-gi opt-in");
         }
         assert!(!parse(&["--play-look", "--no-glass-rt"]).look.glass_rt);
         let on = parse(&["--glass-rt", "--quality", "hyper"]);
@@ -1665,15 +1850,46 @@ mod tests {
     }
 
     #[test]
-    fn the_market_and_its_shading_are_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
+    fn the_market_and_rt_refine_are_off_on_every_tier_and_on_in_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
             let a = parse(line);
             assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "{line:?}");
+        }
+        // (the blind review of 2026-12-05) the market and `--rt-refine` in the play look; the
+        // market's interior shading stays opt-in
+        for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(a.supermarket && !a.look.interior_pbr && a.look.rt_refine, "{line:?}");
         }
         let a = parse(&["--supermarket", "--interior-pbr", "--rt-refine", "--quality", "hyper"]);
         assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine, "a tier does not undo them");
         let a = parse(&["--interior-pbr", "--no-interior-pbr", "--rt-refine", "--no-rt-refine", "--supermarket", "--no-supermarket"]);
         assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine);
+    }
+
+    #[test]
+    fn interior_volumes_auto_enables_for_interiors_and_keeps_outdoor_medium_clean() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(!a.look.interior_volumes, "default outdoor tier must keep interior_volumes off: {line:?}");
+        }
+        // Auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`
+        assert!(parse(&["--subway"]).look.interior_volumes);
+        assert!(parse(&["--subway", "--subway-art"]).look.interior_volumes);
+        assert!(parse(&["--supermarket"]).look.interior_volumes);
+        assert!(parse(&["--interior-pbr"]).look.interior_volumes);
+        // Kill-switch `--no-interior-volumes` overrides auto-enable cleanly (either order)
+        assert!(!parse(&["--subway", "--subway-art", "--no-interior-volumes"]).look.interior_volumes);
+        assert!(!parse(&["--no-interior-volumes", "--subway"]).look.interior_volumes);
+        assert!(!parse(&["--supermarket", "--interior-pbr", "--no-interior-volumes"]).look.interior_volumes);
+        // Explicit opt-in `--interior-volumes` works standalone (for GGB/Bay Bridge/Ferry/Conservatory/Dolores)
+        let on = parse(&["--interior-volumes"]);
+        assert!(on.look.interior_volumes);
+        assert_eq!(lighting_json(&on)["interior_volumes"], true);
+        let off = parse(&["--interior-volumes", "--no-interior-volumes"]);
+        assert!(!off.look.interior_volumes);
+        assert_eq!(lighting_json(&off)["interior_volumes"], false);
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--interior-volumes"].map(String::from)).is_ok());
     }
 
     #[test]
@@ -1687,10 +1903,17 @@ mod tests {
     }
 
     #[test]
-    fn npc_life_is_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
+    fn npc_life_is_off_on_every_tier_and_the_play_look_until_round3() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"], &["--play-look", "--play-round3", "--no-npc-life"]] {
             assert_eq!(parse(line).npc, NpcLifeOptions::OFF, "{line:?}");
         }
+        // (the blind review's round 3) the residents come with `--play-round3`
+        for line in [&["--play-look", "--play-round3"][..], &["--play-look", "--quality", "hyper", "--play-round3"]] {
+            assert_eq!(parse(line).npc, NpcLifeOptions::life(true), "{line:?}");
+        }
+        let a = parse(&["--play-look", "--play-round3", "--npc-hero", "--no-npc-dogs"]);
+        assert_eq!(a.npc.mask(), NPC_HERO_MASK | NPC_LIFE_SIM_MASK, "the play look keeps the hero renderer");
+        assert!(!a.npc.dogs(), "and --no-npc-dogs");
         assert_eq!(parse(&["--quality", "hyper", "--npc-life"]).npc, NpcLifeOptions::life(true));
         assert_eq!(parse(&["--npc-life", "--quality", "high"]).npc.mask(), NPC_LIFE_SIM_MASK, "a tier does not undo it");
         assert_eq!(parse(&["--npc-life", "--no-npc-life"]).npc, NpcLifeOptions::OFF);
@@ -1701,16 +1924,50 @@ mod tests {
         assert!(!parse(&["--no-npc-dogs", "--npc-life"]).npc.dogs());
         assert!(parse(&["--no-npc-dogs", "--npc-life", "--npc-dogs"]).npc.dogs());
         assert!(!parse(&["--npc-dogs"]).npc.dogs(), "no dogs without the residents");
-        // (`--pigeons`) off on every tier and in the play look; the last form wins.
-        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+        // (`--pigeons`) off on every tier and in the play look unless `--play-round3`; the last form wins.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--play-round3", "--no-pigeons"]] {
             assert!(!parse(line).pigeons, "{line:?}");
         }
+        assert!(parse(&["--play-look", "--play-round3"]).pigeons);
         assert!(parse(&["--pigeons", "--quality", "hyper"]).pigeons, "a tier does not undo it");
         assert!(!parse(&["--pigeons", "--no-pigeons"]).pigeons);
         // (`--no-animal-sounds`) the animals' sounds follow them (on) unless switched off; the last form wins.
         assert!(parse(&[]).animal_sounds && parse(&["--quality", "low"]).animal_sounds);
         assert!(!parse(&["--pigeons", "--no-animal-sounds"]).animal_sounds);
         assert!(parse(&["--no-animal-sounds", "--animal-sounds"]).animal_sounds);
+    }
+
+    #[test]
+    fn npc_hero_and_player_dna_are_off_on_every_tier_and_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"], &["--npc-life"]] {
+            let a = parse(line);
+            assert!(!a.npc.any_hero(), "{line:?}");
+            assert_eq!(a.player_dna, None, "{line:?}");
+        }
+        let a = parse(&["--quality", "hyper", "--npc-hero"]);
+        assert_eq!(a.npc.mask(), NPC_HERO_MASK);
+        assert!(a.npc.live_pose && a.npc.sss && a.npc.eyes && !a.npc.portrait_dof && !a.npc.human_dna && !a.npc.any_sim());
+        // the portrait focus: its own switch, and only with a hero to focus on.
+        assert_eq!(parse(&["--npc-hero", "--portrait-dof"]).npc.mask(), NPC_HERO_MASK | NPC_PORTRAIT_DOF);
+        assert_eq!(parse(&["--portrait-dof", "--player-dna"]).npc.mask(), NPC_PLAYER_DNA_MASK | NPC_PORTRAIT_DOF);
+        assert_eq!(parse(&["--portrait-dof"]).npc, NpcLifeOptions::OFF);
+        assert_eq!(parse(&["--npc-hero", "--portrait-dof", "--no-portrait-dof"]).npc.mask(), NPC_HERO_MASK);
+        assert_eq!(parse(&["--npc-hero", "--no-npc-hero"]).npc, NpcLifeOptions::OFF);
+        // `--npc-life` and the hero combine in either order.
+        assert_eq!(parse(&["--npc-hero", "--npc-life"]).npc.mask(), NPC_HERO_MASK | NPC_LIFE_SIM_MASK);
+        assert_eq!(parse(&["--npc-life", "--npc-hero", "--no-npc-life"]).npc.mask(), NPC_HERO_MASK);
+        // `--player-dna` with or without an identity.
+        let a = parse(&["--player-dna"]);
+        assert_eq!((a.npc.mask(), a.player_dna.clone()), (NPC_PLAYER_DNA_MASK, None));
+        let a = parse(&["--player-dna", "42", "--npc-hero"]);
+        assert_eq!((a.npc.mask(), a.player_dna.as_deref()), (NPC_PLAYER_DNA_MASK | NPC_HERO_MASK, Some("42")));
+        let a = parse(&["--player-dna", "--npc-hero"]);
+        assert_eq!((a.npc.mask(), a.player_dna.clone()), (NPC_PLAYER_DNA_MASK | NPC_HERO_MASK, None), "a switch after it is not its value");
+        let a = parse(&["--player-dna", "7", "--no-player-dna"]);
+        assert_eq!((a.npc, a.player_dna), (NpcLifeOptions::OFF, None));
+        for m in [NPC_LIFE_SIM_MASK, NPC_HERO_MASK, NPC_PLAYER_DNA_MASK, NPC_PORTRAIT_DOF, NPC_HERO_ALL | NPC_LIFE_SIM_MASK] {
+            assert_eq!(NpcLifeOptions::from_mask(m).mask(), m);
+        }
     }
 
     #[test]
@@ -1752,13 +2009,13 @@ mod tests {
         assert_eq!((high.look.shadow_map, high.look.sky.ssr, high.look.sky.contact, high.look.sky.quality), (d.look.shadow_map, d.look.sky.ssr, d.look.sky.contact, d.look.sky.quality));
         assert_eq!(
             high.look.lighting,
-            LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false }
+            LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false }
         );
         let hyper = parse(&["--quality", "hyper"]);
         assert_eq!((hyper.look.shadow_map, hyper.look.sky.quality), (4096, 2));
         assert_eq!(
             hyper.look.lighting,
-            LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false }
+            LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false }
         );
         assert_eq!(hyper.quality, Quality::Hyper);
         // no tier entry equals a default (it would be a no-op that hides a mistake); the street look's

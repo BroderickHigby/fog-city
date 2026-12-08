@@ -33,3 +33,11 @@
 // `fronts_table`; the rooms read it, shop_rooms.wgsl `sr_front`); its stand-in
 // is 16's (zeros: no fronts).
 @group(1) @binding(19) var<storage, read> lx_shop_fronts: array<vec4<u32>>;
+// 25 (`--interior-volumes`): active 128-byte InteriorVolume records (interior_volumes.rs, up to 32).
+@group(1) @binding(25) var<storage, read> lx_interiors: array<InteriorVolume>;
+// 26 (`--liquid-physics` / `--no-liquid-physics`): unified camera-local 2D liquid
+// shallow-water state (R: eta_rel or inland dh, GB: velocity u_x/u_z, A: turbulence).
+@group(1) @binding(26) var lx_liquid_state: texture_2d<f32>;
+// 27 (`--liquid-physics` / `--no-liquid-physics`): unified 4-channel liquid phase
+// memory (R: porous wet, G: glossy receding film, B: advected foam, A: strandline lace).
+@group(1) @binding(27) var lx_liquid_phase: texture_2d<f32>;
