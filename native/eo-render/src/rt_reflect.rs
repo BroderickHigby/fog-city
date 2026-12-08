@@ -144,13 +144,42 @@ struct Targets {
     bytes: u64,
 }
 
+/// Optional previous-frame HDR radiance + half-resolution view-depth inputs for
+/// unified hybrid SSR-first reflections (`--hybrid-reflect`).
+#[derive(Clone, Copy)]
+pub struct HybridSsrInputs<'a> {
+    /// Previous frame's resolved HDR color (`Rgba16Float`, filterable; optionally mip-mapped).
+    pub prev_hdr: &'a wgpu::TextureView,
+    /// Previous frame's half-resolution linear view depth (`R32Float`, matching `look.ao_vp`).
+    pub ao_z: &'a wgpu::TextureView,
+    /// Clamped linear filtering sampler for `prev_hdr`.
+    pub sampler: &'a wgpu::Sampler,
+}
+
+#[derive(Clone)]
+struct HybridSsrBound {
+    prev_hdr: wgpu::TextureView,
+    ao_z: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct FrameBgKey {
+    depth: wgpu::Texture,
+    gb_n: wgpu::Texture,
+    skyline: wgpu::Texture,
+    hybrid: Option<(wgpu::Texture, wgpu::Texture, wgpu::Sampler)>,
+}
+
 struct State {
     frame: u32,
     made: Option<Cam>,
     glass_ready: bool,
     targets: Option<Targets>,
-    /// Group 1 (the uniform, depth, G-buffer n/c/d, clouds, atmo LUT, sampler, skyline field).
-    frame_bg: Option<((wgpu::Texture, wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>,
+    /// Group 1 cache (up to 2 slots so ping-ponging `prev_hdr` histories never churn bind groups).
+    frame_bgs: Vec<(FrameBgKey, wgpu::BindGroup)>,
+    /// Optional explicit hybrid SSR inputs supplied via [`RtReflect::set_hybrid_ssr_inputs`].
+    hybrid_ssr: Option<HybridSsrBound>,
     stats: RtReflectStats,
 }
 
@@ -158,11 +187,14 @@ struct State {
 pub struct RtReflect {
     pub config: RtReflectConfig,
     glass_rt: AtomicBool,
+    hybrid_reflect: bool,
     device: wgpu::Device,
     queue: wgpu::Queue,
     uni_buf: wgpu::Buffer,
     step_bufs: Vec<wgpu::Buffer>,
     sky_sampler: wgpu::Sampler,
+    /// 1x1 zeroed `(prev_hdr, ao_z)` stand-ins allocated only when `hybrid_reflect` is compiled in.
+    hybrid_dummies: Option<(wgpu::TextureView, wgpu::TextureView)>,
     bgl_frame: wgpu::BindGroupLayout,
     bgl_trace: wgpu::BindGroupLayout,
     bgl_glass: wgpu::BindGroupLayout,
@@ -195,9 +227,25 @@ fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::Te
         .create_view(&Default::default())
 }
 
+fn dummy_tex(device: &wgpu::Device, label: &str, format: wgpu::TextureFormat) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
+}
+
 impl RtReflect {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &RtScene) -> Self {
         let config = RtReflectConfig::from_env();
+        let hybrid_reflect = crate::look::shader_features().hybrid_reflect;
         let uni_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rt-reflect"), size: std::mem::size_of::<RtRefl>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let passes = config.atrous.max(1);
         let step_bufs = (0..passes)
@@ -224,9 +272,18 @@ impl RtReflect {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let mut frame_entries = vec![e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt)];
+        let hybrid_dummies = if hybrid_reflect {
+            frame_entries.push(e(9, tex_filt));
+            frame_entries.push(e(10, tex));
+            frame_entries.push(e(11, samp_filt));
+            Some((dummy_tex(device, "rt-reflect-prev-hdr-dummy", RESULT_FORMAT), dummy_tex(device, "rt-reflect-ao-z-dummy", Z_FORMAT)))
+        } else {
+            None
+        };
         let bgl_frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt-reflect-bgl-frame"),
-            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt)],
+            entries: &frame_entries,
         });
         let bgl_trace = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-trace"), entries: &[e(4, store(RESULT_FORMAT)), e(5, store(G_FORMAT))] });
         let bgl_glass = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-glass"), entries: &[e(4, store(RESULT_FORMAT))] });
@@ -250,11 +307,13 @@ impl RtReflect {
         Self {
             config,
             glass_rt: AtomicBool::new(false),
+            hybrid_reflect,
             device: device.clone(),
             queue: queue.clone(),
             uni_buf,
             step_bufs,
             sky_sampler,
+            hybrid_dummies,
             bgl_frame,
             bgl_trace,
             bgl_glass,
@@ -264,8 +323,41 @@ impl RtReflect {
             trace_glass,
             temporal,
             atrous,
-            state: Mutex::new(State { frame: 0, made: None, glass_ready: false, targets: None, frame_bg: None, stats: RtReflectStats::default() }),
+            state: Mutex::new(State { frame: 0, made: None, glass_ready: false, targets: None, frame_bgs: Vec::new(), hybrid_ssr: None, stats: RtReflectStats::default() }),
         }
+    }
+
+    /// Whether the hybrid SSR-first + hardware RT fallback path (`--hybrid-reflect`) was compiled in.
+    pub fn hybrid_reflect(&self) -> bool {
+        self.hybrid_reflect
+    }
+
+    /// (`--hybrid-reflect`) Supply explicit previous-frame HDR radiance (`prev_hdr`), half-resolution
+    /// view depth (`ao_z`, matching `look.ao_vp`), and linear sampler for the SSR-first pre-pass.
+    /// When unset, [`Self::encode`] resolves `look.sky.reflect_view(1 - look.sky.parity())` and
+    /// `look.ao_z_view()` automatically (falling back to 1x1 dummy stand-ins when unavailable).
+    pub fn set_hybrid_ssr_inputs(&self, prev_hdr: &wgpu::TextureView, ao_z: &wgpu::TextureView, sampler: &wgpu::Sampler) {
+        let mut st = self.state.lock().unwrap();
+        st.hybrid_ssr = Some(HybridSsrBound {
+            prev_hdr: prev_hdr.clone(),
+            ao_z: ao_z.clone(),
+            sampler: sampler.clone(),
+        });
+    }
+
+    /// (`--hybrid-reflect`) Set or clear hybrid SSR inputs via [`HybridSsrInputs`].
+    pub fn set_hybrid_ssr(&self, inputs: Option<HybridSsrInputs<'_>>) {
+        let mut st = self.state.lock().unwrap();
+        st.hybrid_ssr = inputs.map(|i| HybridSsrBound {
+            prev_hdr: i.prev_hdr.clone(),
+            ao_z: i.ao_z.clone(),
+            sampler: i.sampler.clone(),
+        });
+    }
+
+    /// (`--hybrid-reflect`) Clear any explicit override set via [`Self::set_hybrid_ssr_inputs`].
+    pub fn clear_hybrid_ssr_inputs(&self) {
+        self.state.lock().unwrap().hybrid_ssr = None;
     }
 
     /// (`--glass-rt`) Enable or disable the dedicated full-resolution glass mirror trace pass.
@@ -367,28 +459,62 @@ impl RtReflect {
             st.made = None;
         }
         let skyline_view = look.lighting_bindings().skyline_field;
-        let key = (dt.clone(), gb_n.texture().clone(), skyline_view.texture().clone());
-        if st.frame_bg.as_ref().is_none_or(|(k, _)| *k != key) {
+        let hybrid_views = if self.hybrid_reflect {
+            let dummies = self.hybrid_dummies.as_ref().expect("hybrid SSR dummy views");
+            let ssr_on = look.sky.options().ssr;
+            if let Some(ov) = st.hybrid_ssr.as_ref().filter(|_| ssr_on) {
+                Some((ov.prev_hdr.clone(), ov.ao_z.clone(), ov.sampler.clone()))
+            } else if look.options.hybrid_reflect && ssr_on {
+                let prev_p = 1 - look.sky.parity();
+                match (look.sky.reflect_view(prev_p), look.ao_z_view()) {
+                    (Some(prev_hdr), Some(ao_z)) => Some((prev_hdr, ao_z, look.sky.linear_sampler().clone())),
+                    _ => Some((dummies.0.clone(), dummies.1.clone(), self.sky_sampler.clone())),
+                }
+            } else {
+                Some((dummies.0.clone(), dummies.1.clone(), self.sky_sampler.clone()))
+            }
+        } else {
+            None
+        };
+        let key = FrameBgKey {
+            depth: dt.clone(),
+            gb_n: gb_n.texture().clone(),
+            skyline: skyline_view.texture().clone(),
+            hybrid: hybrid_views.as_ref().map(|(h, z, s)| (h.texture().clone(), z.texture().clone(), s.clone())),
+        };
+        let frame_bg_idx = if let Some(pos) = st.frame_bgs.iter().position(|(k, _)| *k == key) {
+            pos
+        } else {
             crate::hitch::mark(crate::hitch::Mark::BindGroupCreated, 1);
             let tv = |v| wgpu::BindingResource::TextureView(v);
             let (atmo_view, _) = look.sky.atmo_tables();
+            let mut entries = vec![
+                wgpu::BindGroupEntry { binding: 0, resource: self.uni_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: tv(depth) },
+                wgpu::BindGroupEntry { binding: 2, resource: tv(gb_n) },
+                wgpu::BindGroupEntry { binding: 3, resource: tv(gb_c) },
+                wgpu::BindGroupEntry { binding: 4, resource: tv(gb_d) },
+                wgpu::BindGroupEntry { binding: 5, resource: tv(look.sky.cloud_refl_view()) },
+                wgpu::BindGroupEntry { binding: 6, resource: tv(atmo_view) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.sky_sampler) },
+                wgpu::BindGroupEntry { binding: 8, resource: tv(&skyline_view) },
+            ];
+            if let Some((prev_hdr, ao_z, ssr_samp)) = &hybrid_views {
+                entries.push(wgpu::BindGroupEntry { binding: 9, resource: tv(prev_hdr) });
+                entries.push(wgpu::BindGroupEntry { binding: 10, resource: tv(ao_z) });
+                entries.push(wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(ssr_samp) });
+            }
             let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("rt-reflect-bg-frame"),
                 layout: &self.bgl_frame,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.uni_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: tv(depth) },
-                    wgpu::BindGroupEntry { binding: 2, resource: tv(gb_n) },
-                    wgpu::BindGroupEntry { binding: 3, resource: tv(gb_c) },
-                    wgpu::BindGroupEntry { binding: 4, resource: tv(gb_d) },
-                    wgpu::BindGroupEntry { binding: 5, resource: tv(look.sky.cloud_refl_view()) },
-                    wgpu::BindGroupEntry { binding: 6, resource: tv(atmo_view) },
-                    wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.sky_sampler) },
-                    wgpu::BindGroupEntry { binding: 8, resource: tv(&skyline_view) },
-                ],
+                entries: &entries,
             });
-            st.frame_bg = Some((key, bg));
-        }
+            if st.frame_bgs.len() >= 2 {
+                st.frame_bgs.remove(0);
+            }
+            st.frame_bgs.push((key, bg));
+            st.frame_bgs.len() - 1
+        };
         st.frame = st.frame.wrapping_add(1);
         let prev = st.made;
         let sky_o = look.sky.options();
@@ -420,7 +546,7 @@ impl RtReflect {
             let groups = (size.0.div_ceil(8), size.1.div_ceil(8));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("rt-reflect"), timestamp_writes: lighting::compute_writes(ts, lighting::Q_RT_REFLECT) });
             pass.set_bind_group(0, scene.bind_group(), &[]);
-            pass.set_bind_group(1, &st.frame_bg.as_ref().unwrap().1, &[]);
+            pass.set_bind_group(1, &st.frame_bgs[frame_bg_idx].1, &[]);
             pass.set_pipeline(&self.trace);
             pass.set_bind_group(2, &t.trace[p], &[]);
             pass.dispatch_workgroups(groups.0, groups.1, 1);
@@ -513,5 +639,166 @@ mod tests {
                 assert!(has_entry, "naga module missing rr_trace_glass entry point");
             }
         }
+    }
+
+    #[test]
+    fn hybrid_reflect_validates_and_strips_cleanly_when_off() {
+        let base_f = crate::look::ShaderFeatures {
+            rt_reflect: true,
+            rt_refine: true,
+            unified_reflect: true,
+            interior_volumes: true,
+            station: true,
+            station_patina: true,
+            hybrid_reflect: false,
+            ..crate::look::ShaderFeatures::NONE
+        };
+        let off_src = crate::look::with_shader_features(base_f, shader_source);
+        assert!(!off_src.contains("rr_prev_hdr"), "hybrid SSR binding must compile out when hybrid_reflect=false");
+        assert!(!off_src.contains("rr_ao_z"), "hybrid ao_z binding must compile out when hybrid_reflect=false");
+        assert!(!off_src.contains("fn rr_hybrid_ssr("), "hybrid SSR function must compile out when hybrid_reflect=false");
+        assert!(off_src.contains("(c.y + rr.cam.y) < 0.0"), "legacy station bypass must stay intact when hybrid_reflect=false");
+
+        for rt_refine in [false, true] {
+            for interior_pbr in [false, true] {
+                for interior_volumes in [false, true] {
+                    let f = crate::look::ShaderFeatures {
+                        rt_reflect: true,
+                        rt_refine,
+                        supermarket: interior_pbr,
+                        interior_pbr,
+                        interior_volumes,
+                        station: interior_volumes,
+                        station_patina: interior_volumes,
+                        unified_reflect: true,
+                        hybrid_reflect: true,
+                        ..crate::look::ShaderFeatures::NONE
+                    };
+                    let src = crate::look::with_shader_features(f, shader_source);
+                    assert!(src.contains("rr_prev_hdr") && src.contains("rr_ao_z") && src.contains("rr_ssr_samp"), "missing hybrid SSR bindings");
+                    assert!(src.contains("fn rr_hybrid_ssr("), "missing hybrid SSR pre-pass");
+                    assert!(!src.contains("(c.y + rr.cam.y) < 0.0"), "station-only y < 0.0 bypass must be removed when hybrid_reflect=true");
+                    assert!(!src.contains("// sf:"), "leftover sf directive in hybrid rt_reflect.wgsl");
+                    if interior_volumes {
+                        assert!(src.contains("if (iv_tr.seal_sky > 0.5 && n.y < 0.70 && rough >= 0.10) {"));
+                        assert!(src.contains("in_int_floor = in_int_floor || (iv_tr.seal_sky > 0.5 && n.y > 0.85);"));
+                    }
+                    let m = wgpu::naga::front::wgsl::parse_str(&src)
+                        .unwrap_or_else(|e| panic!("hybrid rt_refine={rt_refine} pbr={interior_pbr} iv={interior_volumes}: {}", e.emit_to_string(&src)));
+                    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                        .validate(&m)
+                        .unwrap_or_else(|e| panic!("hybrid rt_refine={rt_refine} pbr={interior_pbr} iv={interior_volumes}: {e:?}"));
+                    for ep in ["rr_trace", "rr_trace_glass", "rr_temporal", "rr_atrous"] {
+                        assert!(m.entry_points.iter().any(|e| e.name == ep), "missing entry point {ep}");
+                    }
+                    let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("RtRefl")).expect("RtRefl");
+                    let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
+                    assert_eq!(span as usize, std::mem::size_of::<RtRefl>());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sky_light_hybrid_ssr_validates_and_strips_cleanly_when_off() {
+        let validate = |label: &str, src: &str| {
+            assert!(!src.contains("// sf:"), "{label}: leftover sf directive");
+            let m = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+        let off = crate::look::ShaderFeatures {
+            cinematic: true,
+            screen_reflect: true,
+            unified_reflect: true,
+            interior_volumes: true,
+            station: true,
+            station_patina: true,
+            hybrid_reflect: false,
+            ..crate::look::ShaderFeatures::NONE
+        };
+        crate::look::with_shader_features(off, || {
+            let general = crate::look::city_shader_source_class(crate::look::CITY_GENERAL);
+            assert!(!general.contains("hyb_fl_hi"), "hybrid SSR must strip cleanly from sky_light.wgsl when off");
+            assert!(!general.contains("sr_bias"), "HiZ IGN jitter must strip cleanly when off");
+            assert!(!general.contains("fx_j"), "HiZ sub-texel phase jitter must strip cleanly when off");
+            validate("city general hybrid off", &general);
+        });
+        for (unified_reflect, interior_volumes) in [(false, false), (true, false), (false, true), (true, true)] {
+            let on = crate::look::ShaderFeatures {
+                cinematic: true,
+                screen_reflect: true,
+                unified_reflect,
+                interior_volumes,
+                station: interior_volumes,
+                station_patina: interior_volumes,
+                hybrid_reflect: true,
+                ..crate::look::ShaderFeatures::NONE
+            };
+            crate::look::with_shader_features(on, || {
+                let general = crate::look::city_shader_source_class(crate::look::CITY_GENERAL);
+                let props = crate::look::props_city_source(crate::look::city_shader_source_variant_probes(
+                    crate::ambient::ShaderLevels::Plane,
+                    crate::look::ShadowLevels::Near,
+                    false,
+                ));
+                assert!(general.contains("hyb_fl_hi"), "missing global satin floor SSR in sky_light.wgsl");
+                assert!(general.contains("mix(0.24, 0.04, clamp(sky_streak_w, 0.0, 1.0))"), "missing close-contact wet-mirror clamp");
+                assert!(general.contains("sr_bias") && general.contains("fx_j"), "missing HiZ IGN phase jitter");
+                validate(&format!("city general ur={unified_reflect} iv={interior_volumes}"), &general);
+                validate(&format!("props ur={unified_reflect} iv={interior_volumes}"), &props);
+            });
+        }
+    }
+
+    #[test]
+    fn hybrid_reflect_gpu_compute_pipelines_compile_and_accept_ssr_inputs() {
+        struct ResetRtWanted(bool);
+        impl Drop for ResetRtWanted {
+            fn drop(&mut self) {
+                crate::rt_scene::set_wanted(self.0);
+            }
+        }
+        let _guard = ResetRtWanted(crate::rt_scene::wanted());
+        crate::rt_scene::set_wanted(true);
+        let Ok(ctx) = crate::GpuContext::new(wgpu::Instance::default(), None, crate::GpuOptions::default()) else {
+            return;
+        };
+        if !ctx.ray_query {
+            return;
+        }
+        let f = crate::look::ShaderFeatures {
+            rt_reflect: true,
+            rt_refine: true,
+            unified_reflect: true,
+            interior_volumes: true,
+            station: true,
+            station_patina: true,
+            hybrid_reflect: true,
+            ..crate::look::ShaderFeatures::NONE
+        };
+        crate::look::with_shader_features(f, || {
+            let d = &ctx.device;
+            let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
+            let verts = [crate::scene::Vertex { pos: [0.0; 3], normal: 0x0000_7f00, color: 0xffff_ffff }];
+            let idx = [0u32, 0, 0];
+            let vbuf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::BLAS_INPUT });
+            let ibuf = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::BLAS_INPUT });
+            let mbuf = d.create_buffer(&wgpu::BufferDescriptor { label: None, size: 256, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+            let lbuf = d.create_buffer(&wgpu::BufferDescriptor { label: None, size: 4096, usage: wgpu::BufferUsages::UNIFORM, mapped_at_creation: false });
+            let scene = crate::rt_scene::RtScene::new(d, &ctx.queue, crate::rt_scene::RtSceneInit { vertex_buf: &vbuf, index_buf: &ibuf, material_buf: &mbuf, look_buf: &lbuf, kit_albedo_view: None, kit_layers: 1 });
+            let rr = RtReflect::new(d, &ctx.queue, &scene);
+            assert!(rr.hybrid_reflect());
+            let prev_hdr = dummy_tex(d, "test-prev-hdr", RESULT_FORMAT);
+            let ao_z = dummy_tex(d, "test-ao-z", Z_FORMAT);
+            let samp = d.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+            rr.set_hybrid_ssr_inputs(&prev_hdr, &ao_z, &samp);
+            rr.set_hybrid_ssr(Some(HybridSsrInputs { prev_hdr: &prev_hdr, ao_z: &ao_z, sampler: &samp }));
+            rr.clear_hybrid_ssr_inputs();
+            if let Some(e) = pollster::block_on(scope.pop()) {
+                panic!("Metal/wgpu validation error compiling hybrid RtReflect pipelines: {e}");
+            }
+        });
     }
 }

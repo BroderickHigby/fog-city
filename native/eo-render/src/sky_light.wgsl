@@ -1653,20 +1653,33 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
     let iv_fl_hi = false;
     let cine_r_max = SKY_CINE_SSR_ROUGH.y;
 // sf:end
+// sf:HYBRID_REFLECT+
+    let hyb_fl_hi = SF_HYBRID_REFLECT && n.y > 0.70;
+    let hyb_dry_satin = select(0.0, (1.0 - clamp(sky_streak_w, 0.0, 1.0)) * smoothstep(0.12, 0.16, rough), hyb_fl_hi);
+// sf:end
     if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > cine_r_max || frame.copy_step.z > 0.5) {
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);
     // (a car's clearcoat: its flanks too, the street and the fronts across it)
-// sf:UNIFIED_REFLECT-
+// sf:!UNIFIED_REFLECT&!HYBRID_REFLECT+
     if (r.y > select(0.6, 0.78, iv_fl_hi) || (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0))) {
         return vec4<f32>(0.0);
     }
-// sf:end
-// sf:UNIFIED_REFLECT+
+// sf:!UNIFIED_REFLECT&HYBRID_REFLECT+
+    if (r.y > select(0.6, 0.78, iv_fl_hi || hyb_fl_hi) || (n.y < 0.6 && !(LK_GLASS_COAT && LK_COAT && sky_coat > 0.0))) {
+        return vec4<f32>(0.0);
+    }
+// sf:UNIFIED_REFLECT&!HYBRID_REFLECT+
     let has_coat = LK_GLASS_COAT && LK_COAT && sky_coat > 0.0;
     let ur_vert = SF_UNIFIED_REFLECT && n.y < 0.6 && !has_coat;
     if (r.y > select(select(0.6, 0.78, iv_fl_hi), 0.72, ur_vert) || (n.y < 0.6 && !has_coat && (!SF_UNIFIED_REFLECT || (!sky_sr_glass && rough > 0.30)))) {
+        return vec4<f32>(0.0);
+    }
+// sf:UNIFIED_REFLECT&HYBRID_REFLECT+
+    let has_coat = LK_GLASS_COAT && LK_COAT && sky_coat > 0.0;
+    let ur_vert = SF_UNIFIED_REFLECT && n.y < 0.6 && !has_coat;
+    if (r.y > select(select(0.6, 0.78, iv_fl_hi || hyb_fl_hi), 0.72, ur_vert) || (n.y < 0.6 && !has_coat && (!SF_UNIFIED_REFLECT || (!sky_sr_glass && rough > 0.30)))) {
         return vec4<f32>(0.0);
     }
 // sf:end
@@ -1678,7 +1691,13 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
     }
 // sf:end
     var step = SKY_CINE_SSR_STEP.x * max(range / 30.0, 1.0);
+// sf:HYBRID_REFLECT-
     var t = 0.1;
+// sf:HYBRID_REFLECT+
+    let q_ign = sky_ssr_cine_uv(world);
+    let jit_c = fract(sky_ign(q_ign.xy * skyu.res.xy) + f32(skyu.flags.y % 64u) * 0.618034);
+    var t = 0.1 + step * 0.5 * jit_c;
+// sf:end
     var t_prev = 0.0;
     var hit = -1.0;
     for (var i = 0; i < SKY_CINE_SSR_STEPS; i = i + 1) {
@@ -1731,6 +1750,12 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
         // overhead ceiling louvers into a smooth sheen while keeping vivid poster slides distinct.
         along = max(rough * rough * 1.55, 0.052);
     }
+// sf:HYBRID_REFLECT+
+    else if (hyb_dry_satin > 0.001) {
+        // Global dry satin-stone/terrazzo/marble vertical anisotropic glossy lobe.
+        along = mix(along, max(rough * rough * 1.55, 0.052), hyb_dry_satin);
+    }
+// sf:end
     let spread = along / max(skyu.cluster.z, 0.1);
     var c = vec3<f32>(0.0);
 // sf:UNIFIED_REFLECT+
@@ -1752,7 +1777,11 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
 // sf:end
     let cap = SKY_CINE_SSR_CAP / max(look.key.w, 0.1);
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
+// sf:HYBRID_REFLECT-
     if (iv_fl_hi) {
+// sf:HYBRID_REFLECT+
+    if (iv_fl_hi || (hyb_fl_hi && sky_streak_w < 0.5)) {
+// sf:end
         // Keep vivid posters & marble reflections 1:1 linear while softly rolling off >1.85x
         // overhead louver glare so bright ceiling sheen reads satin without overpowering slides.
         let knee = 1.85 / max(look.key.w, 0.1);
@@ -1762,12 +1791,21 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
         }
     }
     let edge = smoothstep(0.0, 0.05, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
+// sf:HYBRID_REFLECT-
     let r_fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, iv_fl_hi), cine_r_max, rough);
-// sf:UNIFIED_REFLECT-
-    let w = edge * solid * r_fade * (1.0 - smoothstep(select(0.4, 0.58, iv_fl_hi), select(0.6, 0.78, iv_fl_hi), r.y));
+// sf:HYBRID_REFLECT+
+    let r_fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, iv_fl_hi || hyb_fl_hi), cine_r_max, rough);
 // sf:end
-// sf:UNIFIED_REFLECT+
+// sf:!UNIFIED_REFLECT&!HYBRID_REFLECT+
+    let w = edge * solid * r_fade * (1.0 - smoothstep(select(0.4, 0.58, iv_fl_hi), select(0.6, 0.78, iv_fl_hi), r.y));
+// sf:!UNIFIED_REFLECT&HYBRID_REFLECT+
+    let w = edge * solid * r_fade * (1.0 - smoothstep(select(0.4, 0.58, iv_fl_hi || hyb_fl_hi), select(0.6, 0.78, iv_fl_hi || hyb_fl_hi), r.y));
+// sf:UNIFIED_REFLECT&!HYBRID_REFLECT+
     let ry_fade = 1.0 - smoothstep(select(select(0.4, 0.58, iv_fl_hi), 0.52, ur_vert), select(select(0.6, 0.78, iv_fl_hi), 0.72, ur_vert), r.y);
+    let dist_fade = select(1.0, 1.0 - smoothstep(55.0, 110.0, range), ur_vert);
+    let w = edge * solid * r_fade * ry_fade * dist_fade;
+// sf:UNIFIED_REFLECT&HYBRID_REFLECT+
+    let ry_fade = 1.0 - smoothstep(select(select(0.4, 0.58, iv_fl_hi || hyb_fl_hi), 0.52, ur_vert), select(select(0.6, 0.78, iv_fl_hi || hyb_fl_hi), 0.72, ur_vert), r.y);
     let dist_fade = select(1.0, 1.0 - smoothstep(55.0, 110.0, range), ur_vert);
     let w = edge * solid * r_fade * ry_fade * dist_fade;
 // sf:end
@@ -2567,7 +2605,12 @@ fn sky_sr_trace(p0: vec3<f32>, r: vec3<f32>, j: f32) -> vec4<f32> {
     let inv = vec2<f32>(select(1e30, 1.0 / ds.x, abs(ds.x) > 1e-6), select(1e30, 1.0 / ds.y, abs(ds.y) > 1e-6));
     let toward = select(vec2<f32>(0.0), vec2<f32>(1.0), ds > vec2<f32>(0.0));
     let nudge = 1e-3 / len;
+// sf:HYBRID_REFLECT-
     var f = (1.5 + j) / len;
+// sf:HYBRID_REFLECT+
+    // (`--hybrid-reflect`) Subtle IGN phase jitter breaks up row-locked horizontal louver stepping.
+    var f = (1.25 + 1.5 * j) / len;
+// sf:end
     var lvl = 0;
     var f_prev = 0.0;
     var f_hit = -1.0;
@@ -2587,7 +2630,12 @@ fn sky_sr_trace(p0: vec3<f32>, r: vec3<f32>, j: f32) -> vec4<f32> {
         let za = mix(q0, q1, f) / mix(k0, k1, f);
         let zb = mix(q0, q1, f_out) / mix(k0, k1, f_out);
         let z = sky_sr_hiz(vec2<i32>(cell), lvl, top);
+// sf:HYBRID_REFLECT-
         if (max(za, zb) <= z + SKY_SR_BIAS.x + SKY_SR_BIAS.y * z) {
+// sf:HYBRID_REFLECT+
+        let sr_bias = (SKY_SR_BIAS.x + SKY_SR_BIAS.y * z) * select(1.0, 0.75 + 0.50 * j, lvl == 0);
+        if (max(za, zb) <= z + sr_bias) {
+// sf:end
             // wholly in front of the cell's nearest: past it, a level up
             f = f_out + nudge;
             lvl = min(lvl + 1, l_top);
@@ -2671,7 +2719,12 @@ fn sky_sr_trace(p0: vec3<f32>, r: vec3<f32>, j: f32) -> vec4<f32> {
         return vec4<f32>(0.0, 0.0, escaped, 0.0);
     }
     // the distance along the ray, perspective-correct
+// sf:HYBRID_REFLECT-
     return vec4<f32>((s0 + ds * fx) / dims, reach * k1 * fx / k, solid);
+// sf:HYBRID_REFLECT+
+    let fx_j = clamp(fx + (j - 0.5) * 0.45 / len, 0.0, f_end);
+    return vec4<f32>((s0 + ds * fx_j) / dims, reach * k1 * fx / k, solid);
+// sf:end
 }
 
 /// The view direction through the frame's `q` (uv).
@@ -2691,6 +2744,10 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
     let iv_int_ssr = false;
     let iv_fl_hi = false;
     let sr_rough_max = SKY_CINE_SSR_ROUGH.y;
+// sf:end
+// sf:HYBRID_REFLECT+
+    let hyb_fl_hi = SF_HYBRID_REFLECT && n.y > 0.70;
+    let hyb_dry_satin = select(0.0, (1.0 - clamp(sky_streak_w, 0.0, 1.0)) * smoothstep(0.12, 0.16, rough), hyb_fl_hi);
 // sf:end
     if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > sr_rough_max || frame.copy_step.z > 0.5) {
         return vec4<f32>(0.0);
@@ -2736,13 +2793,24 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
         a_along = max(rough * rough * 1.55, 0.052);
         a_across = clamp(rough * rough * 0.95, 0.026, 0.115);
     }
+// sf:HYBRID_REFLECT+
+    else if (hyb_dry_satin > 0.001) {
+        // Global satin-stone/terrazzo/marble vertical anisotropic glossy lobe across plazas & interiors.
+        a_along = mix(a_along, max(rough * rough * 1.55, 0.052), hyb_dry_satin);
+        a_across = mix(a_across, clamp(rough * rough * 0.95, 0.026, 0.115), hyb_dry_satin);
+    }
+// sf:end
     let cw = select(1.0, max(dot(n, v), 0.02), ground);
     // pixels a radian at the frame's centre
     let ppr = skyu.res.y / (2.0 * max(skyu.cluster.z, 0.1));
     let ang = SKY_SR_CONE.x * vec2<f32>(a_across * cw, a_along) * ppr;
     let ang_r = SKY_SR_CONE.x * SKY_W2_RING_LOBE.y * vec2<f32>(cw, 1.0) * ppr;
     let ring = sky_w2_ring * sky_streak_pud;
+// sf:HYBRID_REFLECT-
     let fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, iv_fl_hi), sr_rough_max, rough);
+// sf:HYBRID_REFLECT+
+    let fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, iv_fl_hi || hyb_fl_hi), sr_rough_max, rough);
+// sf:end
     let range = length(world - skyu.eye.xyz);
     let h = sky_sr_trace(world, r, j);
     var hit_w = 0.0;
@@ -2750,6 +2818,13 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
     if (h.w > 0.0) {
         // the lobe at the hit seen through the mirror: sigma L / (D + L) each way
         contact = h.z / (range + h.z);
+// sf:HYBRID_REFLECT+
+        if (SF_HYBRID_REFLECT && rough >= 0.16 && n.y > 0.70) {
+            // Keep dry satin stone/marble/plazas satin at close contact (baseboards, glass
+            // balustrades, escalators) while wet rainwater puddles (`sky_streak_w > 0.5`) stay crisp.
+            contact = max(contact, mix(0.24, 0.04, clamp(sky_streak_w, 0.0, 1.0)));
+        }
+// sf:end
         hit_w = sky_sr_edge(h.xy, 0.05) * h.w;
     }
     // the open sky along the ray's own direction (the point at infinity); skipped inside
@@ -2851,7 +2926,11 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
         }
     }
     var c = (hit_c * hit_w + sky_c * sky_w * (1.0 - hit_w)) / w;
+// sf:HYBRID_REFLECT-
     if (iv_fl_hi) {
+// sf:HYBRID_REFLECT+
+    if (iv_fl_hi || (hyb_fl_hi && sky_streak_w < 0.5)) {
+// sf:end
         // Keep vivid posters & marble reflections 1:1 linear while softly rolling off >1.85x
         // overhead louver glare so bright ceiling sheen reads satin without overpowering slides.
         let knee = 1.85 / max(look.key.w, 0.1);
