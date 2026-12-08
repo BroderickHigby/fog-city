@@ -1258,6 +1258,18 @@ impl StreetWorld {
         let mut kerb_at = vec![f64::NAN; ge * ge];
         // a traced island's lattice vertex (its triangles are not drawn)
         let mut in_traced = vec![false; ge * ge];
+        let hold_at = |i: usize, j: usize, px: f64, pz: f64, y: f64| -> f64 {
+            let (bi, bj) = (i as i64 + HOLD_STEPS, j as i64 + HOLD_STEPS);
+            let d = building_distance(|dx, dz| bld[((bj + dz) as usize) * be + (bi + dx) as usize]);
+            if d.is_finite() || self.buildings.contains(px, pz) {
+                let c = self.carpet_y(px, pz);
+                if y > c {
+                    let w = if self.buildings.contains(px, pz) { 0.0 } else { hold_weight(d) };
+                    return c + w * (y - c);
+                }
+            }
+            y
+        };
         for j in 0..ge {
             for i in 0..ge {
                 let k = j * ge + i;
@@ -1297,7 +1309,9 @@ impl StreetWorld {
                             }
                         }
                         if best.is_none_or(|(bt, _)| lo < bt) {
-                            best = Some((lo, [x + (nx - x) * lo, ph - EDGE_TUCK_M, z + (nz - z) * lo]));
+                            let (px, pz) = (x + (nx - x) * lo, z + (nz - z) * lo);
+                            let y = hold_at(i, j, px, pz, ph - EDGE_TUCK_M);
+                            best = Some((lo, [px, y, pz]));
                         }
                     }
                     if let Some((_, p)) = best {
@@ -1459,7 +1473,14 @@ impl StreetWorld {
                         }
                     }
                     if best.is_none_or(|(bt, _)| lo < bt) {
-                        best = Some((lo, [x + (nx - x) * lo, ph - EDGE_TUCK_M, z + (nz - z) * lo]));
+                        let (px, pz) = (x + (nx - x) * lo, z + (nz - z) * lo);
+                        // Respect building ground hold: an elevated frontage
+                        // slab inside a building is already closed by a vertical
+                        // CurbFace retaining wall, so the ground outside it must
+                        // stay down at the carpet instead of draping a floating
+                        // sloped flap out of the building wall/pier.
+                        let y = hold_at(i as usize, j as usize, px, pz, ph - EDGE_TUCK_M);
+                        best = Some((lo, [px, y, pz]));
                     }
                 }
                 best.map(|(_, p)| (k, p))
@@ -1488,6 +1509,14 @@ impl StreetWorld {
                     let tri = tri_of(i, j, t);
                     let und = tri.map(|(a, b)| under[b * ge + a]);
                     if !und.iter().any(|&u| u) {
+                        continue;
+                    }
+                    // Never sprout a gap-fill ground ramp from an elevated
+                    // paving vertex standing inside a building footprint.
+                    if tri.iter().any(|&(a, b)| {
+                        under[b * ge + a]
+                            && bld[(b as i64 + HOLD_STEPS) as usize * be + (a as i64 + HOLD_STEPS) as usize]
+                    }) {
                         continue;
                     }
                     let ps = tri.map(|(a, b)| pos[b * ge + a]);

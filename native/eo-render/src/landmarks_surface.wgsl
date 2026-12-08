@@ -4904,9 +4904,21 @@ fn lm_authored(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3
         let lit = step(st_hash(cell * vec2<f32>(1.37, 2.11) + seed), floor_share) * (0.6 + 0.8 * st_hash(cell + 5.1 + seed));
         let cool = step(1.0 - look.rooms_env.w, st_hash(cell + 17.3 + seed));
         let col = select(vec3<f32>(1.0, 0.62, 0.34), vec3<f32>(0.86, 0.93, 1.0), cool > 0.5);
-        let k = mix(lit, occ, lm_ss(0.25, 0.6, max(fu / zone, fv)));
+        let a_lm0 = lm_ss(0.25, 0.6, max(fu / zone, fv));
+        let k = mix(lit, occ, a_lm0);
+        var pane_mod0 = 1.0;
+        if (SF_PHOTOREAL) {
+            let u_p0 = clamp((fract(u) - 0.5 * (1.0 - gx)) / max(gx, 0.15), 0.0, 1.0);
+            let v_p0 = clamp((fract(v) - 0.5 * (1.0 - gy)) / max(gy, 0.15), 0.0, 1.0);
+            let cg0 = (0.50 + 0.64 * lm_ss(0.08, 0.88, v_p0)) * (1.0 - 0.18 * lm_ss(0.88, 1.0, v_p0));
+            let bd0 = select(0.0, mix(0.24, 0.72, st_hash(cell + 31.3 + seed)), st_hash(cell + 37.7 + seed) < 0.48);
+            let ib0 = lm_ss(1.0 - bd0 - 0.04, 1.0 - bd0 + 0.04, v_p0) * step(0.05, bd0);
+            let vb0 = mix(0.74, 1.0, lm_ss(0.0, 0.16, min(u_p0, 1.0 - u_p0)));
+            let vs0 = 0.85 + 0.15 * sin((u_p0 * 7.0 + st_hash(cell + 43.1 + seed) * 3.14) * 6.2831853);
+            pane_mod0 = mix(1.0, clamp(mix(cg0 * vb0, cg0 * 0.46 * vs0, ib0), 0.24, 1.24), 1.0 - a_lm0);
+        }
         // The far boxes' window luminance: 25 lux on a diffuser (sky_far_windows).
-        rm_emit = rm_emit + col * k * glass * level * 25.0 / LK_PI;
+        rm_emit = rm_emit + col * (k * pane_mod0) * glass * level * 25.0 / LK_PI;
     }
 }
 
@@ -5611,7 +5623,23 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                     let aperture = select(glass, aaa_glass_cov, SF_AAA_BRDF);
                     lit_glazing = aperture * through * mix(room, 0.72, max(a_bay, a_fl));
                 }
-                rm_emit = rm_emit + col_a * ka * lit_glazing * level * max(r3.w, 0.1) * 0.92;
+                var pane_mod4 = 1.0;
+                if (SF_PHOTOREAL) {
+                    // Subtle ceiling-to-sill interior luminance gradient + partial horizontal/vertical
+                    // blinds & desk-zone falloff on distant night tower office panes (card6 Pin 6).
+                    let u_p4 = clamp((fract(u) - 0.5 * (1.0 - r0.z)) / max(r0.z, 0.15), 0.0, 1.0);
+                    let v_p4 = clamp((fract(v) - 0.5 * (1.0 - r0.w)) / max(r0.w, 0.15), 0.0, 1.0);
+                    let cg4 = (0.50 + 0.64 * lm_ss(0.08, 0.88, v_p4)) * (1.0 - 0.18 * lm_ss(0.88, 1.0, v_p4));
+                    let run_s4 = vec2<f32>(run * 2.13, bc.y * 3.41) + face_s;
+                    let bd4 = select(0.0, mix(0.24, 0.72, st_hash(run_s4 + 19.7)), st_hash(run_s4 + 27.3) < 0.48);
+                    let ib4 = lm_ss(1.0 - bd4 - 0.04, 1.0 - bd4 + 0.04, v_p4) * step(0.05, bd4);
+                    let vb4 = mix(0.74, 1.0, lm_ss(0.0, 0.16, min(u_p4, 1.0 - u_p4)));
+                    let vs4 = 0.85 + 0.15 * sin((u_p4 * 7.0 + st_hash(bc + 41.9 + face_s) * 3.14) * 6.2831853);
+                    let desk4 = mix(0.70 + 0.30 * st_hash(bc + 53.1 + face_s), 1.0, lm_ss(0.18, 0.42, v_p4));
+                    let a_p4 = max(a_bay, a_fl);
+                    pane_mod4 = mix(1.0, clamp(mix(cg4 * vb4, cg4 * 0.46 * vs4, ib4) * desk4, 0.24, 1.24), 1.0 - a_p4);
+                }
+                rm_emit = rm_emit + col_a * (ka * pane_mod4) * lit_glazing * level * max(r3.w, 0.1) * 0.92;
             }
         } else {
             let k = mix(lit * dim, occ * 0.78, lm_ss(0.25, 0.6, max(fu / bay, fv)));
@@ -7077,6 +7105,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
     let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
     var sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    let day_turf = select(1.0, smoothstep(-0.02, 0.12, look.sun.y), SF_PHOTOREAL);
     var moist_k = 0.0;
     var wall_lift = 1.0;
     var sky_v_t = 1.0;
@@ -7084,10 +7113,11 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let sky_v = amb_vis(amb_sample(world, n), n);
         sky_v_t = sky_v;
         // Only apply canopy moisture darkening on sunlit/dappled ground; in deep wall shadow,
-        // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce.
+        // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce
+        // (strictly gated to daylight under `SF_PHOTOREAL` so night grass verges stay grounded).
         moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
         let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
-        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x;
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x * day_turf;
     }
     let canopy_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.76, 0.90, 0.80), vec3<f32>(0.88, 0.92, 0.76), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), moist_k * 0.55);
     var shade_base_t = select(vec3<f32>(0.84, 1.05, 1.14), vec3<f32>(1.06, 1.01, 0.82), LB_LAWN_MIX);
@@ -7266,8 +7296,10 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     }
     let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - pr_sh_use) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
-    (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
-    (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - pr_sh_use) * w.x);
+    // (`--photoreal`) the night turf (`day_turf`) over `--lawn-photoreal`'s terms.
+    let canopy_eff = select(canopy, mix(0.62, canopy, day_turf), SF_PHOTOREAL);
+    (*s).albedo = mix((*s).albedo, alb * canopy_eff * spectral, w.y);
+    (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - pr_sh_use) * w.x * day_turf);
     if (LB_LAWN_PHOTOREAL) {
         (*s).ao = clamp((*s).ao * pr_crevice_ao * (1.0 - 0.44 * pr_trim_crease), 0.22, 1.0);
         nt_apply_lawn_wear(s, world, n, dpx, dpy, pr_wear, fw, pr_earth_scale);
@@ -7277,7 +7309,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         // (matching `lawn_blades_draw.wgsl` `gold_bounce` 1:1; strictly 0 outside low-sun golden hour).
         if (pr_gold_cast > 0.001) {
             let gold_graz_t = 0.80 + 0.42 * graz;
-            let gold_base = mix(alb * canopy, (*s).albedo, clamp(pr_wear.y * 0.75, 0.0, 0.75));
+            let gold_base = mix(alb * canopy_eff, (*s).albedo, clamp(pr_wear.y * 0.75, 0.0, 0.75));
             let gold_emit = gold_base * look.key.xyz * vec3<f32>(0.132, 0.128, 0.056) * (pr_gold_cast * gold_graz_t * (1.0 - pr_collar.x) / 3.14159265);
             rm_emit = rm_emit + gold_emit;
         }
@@ -7295,13 +7327,14 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
     let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
     var sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    let day_turf = select(1.0, smoothstep(-0.02, 0.12, look.sun.y), SF_PHOTOREAL);
     var moist_k = 0.0;
     var wall_lift = 1.0;
     if (amb_on()) {
         let sky_v = amb_vis(amb_sample(world, n), n);
         moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
         let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
-        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x * mix(1.0, 0.55, ts_w);
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x * mix(1.0, 0.55, ts_w) * day_turf;
     }
     let canopy_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.76, 0.90, 0.80), vec3<f32>(0.88, 0.92, 0.76), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), moist_k * 0.55);
     let shade_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.84, 1.05, 1.14), vec3<f32>(1.06, 1.01, 0.82), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), (1.0 - share) * w.x);
@@ -7345,9 +7378,10 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let ts_tint_eff = mix(ts_tint, vec3<f32>(1.0), ts_soil_w * 0.55);
     let ts_shade = mix(vec3<f32>(1.0), ts_shade_col, (1.0 - share) * ts_w);
     let spectral = mix(spectral_old, ts_tint_eff * ts_shade * canopy_tint * wall_lift, ts_w);
-    let canopy_ts = mix(canopy, min(canopy, mix(1.46, 1.24, fwd)), ts_w);
+    let canopy_eff = select(canopy, mix(0.62, canopy, day_turf), SF_PHOTOREAL);
+    let canopy_ts = mix(canopy_eff, min(canopy_eff, mix(1.46, 1.24, fwd)), ts_w);
     (*s).albedo = mix((*s).albedo, alb * canopy_ts * spectral, w.y);
-    (*s).ao = mix((*s).ao, max((*s).ao, ts_ao_sh_floor), (1.0 - share) * w.x);
+    (*s).ao = mix((*s).ao, max((*s).ao, ts_ao_sh_floor), (1.0 - share) * w.x * day_turf);
     if (LB_LAWN_PHOTOREAL) {
         (*s).ao = clamp((*s).ao * ts_ao_mod, mix(0.45, 0.34, ts_soil_w), 1.10);
         let ts_dist = length(frame.cam_pos.xyz - world);

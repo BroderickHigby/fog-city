@@ -300,12 +300,13 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
         };
         let (widths, kinds, special_bay) = ground_bays(available, kind, ground_type, prewar);
         ground_plan.insert(edge.index.to_string(), json!({ "specialBay": special_bay, "kind": kind, "endPier": end_pier }));
+        let detail_on = crate::typology::detail_enabled();
         let storefront_spec = if prewar {
-            json!({ "stallRiser": 0.7, "mullionSpacing": 2.0, "transom": 1.0, "pier": 0.5, "headClear": 0.9, "frameWidth": 0.1, "frameDepth": 0.14, "setback": 0.2 })
+            json!({ "stallRiser": 0.7, "mullionSpacing": 2.0, "transom": 1.0, "pier": 0.5, "headClear": 0.9, "frameWidth": 0.1, "frameDepth": 0.14, "setback": 0.2, "mullionCap": detail_on, "capProjection": if detail_on { 0.08 } else { 0.04 } })
         } else if retail {
-            json!({ "stallRiser": 0.52, "mullionSpacing": 3.0, "transom": 0.7, "pier": 0.22, "headClear": 1.0, "frameWidth": 0.1, "frameDepth": 0.14, "setback": 0.16 })
+            json!({ "stallRiser": 0.52, "mullionSpacing": 3.0, "transom": 0.7, "pier": 0.22, "headClear": 1.0, "frameWidth": 0.1, "frameDepth": 0.14, "setback": 0.16, "mullionCap": detail_on, "capProjection": if detail_on { 0.08 } else { 0.04 } })
         } else {
-            json!({ "stallRiser": 0.62, "mullionSpacing": 4.2, "transom": 0, "pier": 0.3, "headClear": 1.1, "frameWidth": 0.11, "frameDepth": 0.16, "setback": 0.2 })
+            json!({ "stallRiser": 0.62, "mullionSpacing": 4.2, "transom": 0, "pier": 0.3, "headClear": 1.1, "frameWidth": 0.11, "frameDepth": 0.16, "setback": 0.2, "mullionCap": detail_on, "capProjection": if detail_on { 0.08 } else { 0.04 } })
         };
         let mut entrance_spec = json!({
             "width": 3.6, "height": 3.0, "recess": 1.0, "transom": 1.2, "leaf": "double-glass", "frameWidth": 0.09,
@@ -644,6 +645,26 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
                                     .receive(true)
                                     .meta(json!({ "archetype": kind, "part": "lobby-portal-column" })),
                             );
+                            // Grounded granite plinth base + stepped chamfer reveal on lobby portal columns
+                            let plinth_p = (col_p + 0.04).min(allow);
+                            plan.add_box(
+                                &edge.basis,
+                                PartArgs::new("plinth", "base", (c0 - 0.035).max(0.0), (c1 + 0.035).min(edge.length), ly0 - 0.08, (ly0 + 0.52).min(ly1 - 0.8), -0.03, plinth_p)
+                                    .edge(ei)
+                                    .shadow(true)
+                                    .receive(true)
+                                    .meta(json!({ "archetype": kind, "part": "lobby-portal-plinth" })),
+                            );
+                            if col_p >= 0.12 {
+                                plan.add_box(
+                                    &edge.basis,
+                                    PartArgs::new("pier-bevel", "base", (c0 - 0.045).max(0.0), (c1 + 0.045).min(edge.length), ly0 + 0.52, ly1 - 0.28, -0.03, (col_p * 0.55).max(0.06))
+                                        .edge(ei)
+                                        .shadow(false)
+                                        .receive(true)
+                                        .meta(json!({ "archetype": kind, "part": "lobby-portal-chamfer" })),
+                                );
+                            }
                         }
                         plan.add_box(
                             &edge.basis,

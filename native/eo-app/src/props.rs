@@ -563,6 +563,8 @@ struct LibFacts {
     supermarket: Option<crate::supermarket::VenueLayout>,
     /// (`--wall-meter-model`) whether the flush recessed stucco meter door cooked (`WALL_METER_RECESSED`).
     wall_meter_recessed: bool,
+    /// Whether the 3 Embarcadero hero GLBs cooked: `[LAMP_EMBARCADERO, FERRY_CAFE_PATIO, EMBARCADERO_TREE_GRATE]`.
+    embarcadero_models: [bool; 3],
 }
 
 /// (`--tree-impostors`) what the tile workers make a far tree's impostor record from.
@@ -1270,7 +1272,9 @@ impl PropsRuntime {
                         .and_then(|r| r.map_err(|e| eprintln!("tree impostors: forms not read ({e:#}); the far trees stay cards")).ok())
                         .map(|(layout, dims)| TiFacts { layout, dims });
                     let wall_meter_recessed = lib.models.get(lib2::WALL_METER_RECESSED as usize).is_some_and(|m| m.meshes[0] != eo_render::props_lib::NONE);
-                    let facts = LibFacts { park_trees, park, species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts, supermarket, wall_meter_recessed };
+                    let embarcadero_models = [lib2::LAMP_EMBARCADERO, lib2::FERRY_CAFE_PATIO, lib2::EMBARCADERO_TREE_GRATE]
+                        .map(|slot| lib.models.get(slot as usize).is_some_and(|m| m.meshes[0] != eo_render::props_lib::NONE));
+                    let facts = LibFacts { park_trees, park, species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts, supermarket, wall_meter_recessed, embarcadero_models };
                     // (`--tree-impostors`) the set baked (or read from the cache) and every list tree's far
                     // record estimated, each on a thread of its own
                     let ti = match (&facts.ti, &ez) {
@@ -2760,6 +2764,22 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
             Model::WallMeter if p.variant == eo_props::wall_meter::VARIANT_RECESSED && facts.wall_meter_recessed => {
                 (lib2::WALL_METER_RECESSED, p.scale)
             }
+            Model::LampEmbarcadero => (
+                if facts.embarcadero_models[0] { lib2::LAMP_EMBARCADERO } else { Model::LampHistoric as u32 },
+                p.scale,
+            ),
+            Model::FerryCafePatio => {
+                if !facts.embarcadero_models[1] {
+                    continue;
+                }
+                (lib2::FERRY_CAFE_PATIO, p.scale)
+            }
+            Model::EmbarcaderoTreeGrate => {
+                if !facts.embarcadero_models[2] {
+                    continue;
+                }
+                (lib2::EMBARCADERO_TREE_GRATE, p.scale)
+            }
             _ => (p.model as u32, p.scale),
         };
         // a signal pole or mast arm drawn as its part (its own yaw: the pole turned to its arm)
@@ -2771,7 +2791,7 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         let i = instances.len() as u32;
         // (`--lamp-units`, `--luminaires`) a district light's unit seed (its lights carry the same):
         // its glass is lit as its lamp is (props_draw.wgsl `pr_lamp_glass`); 0 for every other kind.
-        let district = matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric);
+        let district = matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric | Model::LampEmbarcadero);
         instances.push(GpuPropInstance {
             pos: [p.pos[0] as f32, p.pos[1] as f32, p.pos[2] as f32],
             yaw: yaw as f32,
@@ -2851,7 +2871,7 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     // (eo-render structures.rs `TUNNEL_LAMP_FLAG`), kept with `--no-furniture` too.
     let bore = world.clear_structures().map(|s| s.tunnel_lights(key)).unwrap_or_default();
     // (`--luminaires`) a district light's post (its yaw and scale) by its foot, for its sockets.
-    let posts: Vec<&eo_props::Prop> = if facts.sockets.is_empty() { vec![] } else { props.iter().filter(|p| matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric)).collect() };
+    let posts: Vec<&eo_props::Prop> = if facts.sockets.is_empty() { vec![] } else { props.iter().filter(|p| matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric | Model::LampEmbarcadero)).collect() };
     let gpu = |l: &eo_props::furniture::LampLight, in_bore: bool, share: f32| GpuLampLight {
         pos: [l.pos[0] as f32, l.pos[1] as f32, l.pos[2] as f32],
         range: l.range_m,
@@ -3639,7 +3659,7 @@ mod tests {
         let block = &src[at..at + 400];
         assert!(block.contains("lamp: 0,"), "a street tree's lamp word is 0");
         assert!(block.contains("pad: if district { lamp_seed(p.pos) } else { 0 },"), "only a district light's pad word is set");
-        assert!(src.contains("let district = matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric);"));
+        assert!(src.contains("let district = matches!(p.model, Model::LampCobra | Model::LampBanner | Model::LampHistoric | Model::LampEmbarcadero);"));
         for (file, text) in [("props/ground_plants.rs", include_str!("props/ground_plants.rs")), ("props/vegetation.rs", include_str!("props/vegetation.rs"))] {
             assert!(!text.contains("Model::Tree as u32") && !text.contains("ARBOR_BASE"), "{file} writes no street tree's instance");
         }

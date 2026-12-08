@@ -293,4 +293,54 @@ mod tests {
         fill_lx(&mut lx, &sh, key, kd, [0.0; 4], 1.0);
         assert!(lx.iter().all(|r| r[3] == 0.0), "off: the lanes stay zero");
     }
+
+    #[test]
+    fn photoreal_light_shaders_validate_wgsl_and_msl() {
+        let play_full = ShaderFeatures {
+            photoreal: true,
+            glass_rt: true,
+            rt_reflect: true,
+            unified_reflect: true,
+            rt_shadows: true,
+            screen_gi: true,
+            air_lens: true,
+            cinematic_shaders: true,
+            light_balance: true,
+            rt_refine: true,
+            ..ShaderFeatures::ALL
+        };
+        let configs = [
+            ("none-off", ShaderFeatures::NONE),
+            ("none-on", ShaderFeatures { photoreal: true, ..ShaderFeatures::NONE }),
+            ("all-off", ShaderFeatures::ALL),
+            ("all-on", ShaderFeatures { photoreal: true, ..ShaderFeatures::ALL }),
+            ("play-photoreal", play_full),
+            ("play-photoreal-ao", ShaderFeatures { screen_gi: false, ..play_full }),
+        ];
+        for (name, f) in configs {
+            look::with_shader_features(f, || {
+                let vol = format!("{}\n{}\n{}", look::look_common_source(), crate::wgsl!("sky_volume.wgsl"), crate::wgsl!("sky_clouds.wgsl"));
+                for (label, src) in [
+                    ("city", look::city_shader_source()),
+                    ("far", look::city_shader_source_far()),
+                    ("props_base", look::props_city_base_source()),
+                    ("props_draw", crate::props::prop_draw_source()),
+                    ("ao", look::ao_shader_source()),
+                    ("rt_composite", crate::rt_composite::shader_source()),
+                    ("lit_fog", crate::lit_fog::shader_source()),
+                    ("sky_volume", vol),
+                    ("probe_sky", crate::probe_grid::sky_source()),
+                ] {
+                    let tag = format!("{name} {label}");
+                    validate(&tag, &src);
+                    msl(&tag, &src);
+                }
+                for (label, pass) in [("rt_reflect", crate::wgsl!("rt_reflect.wgsl")), ("rt_shadow", crate::wgsl!("rt_shadow.wgsl"))] {
+                    let src = crate::rt_scene::module_source(pass);
+                    let tag = format!("{name} {label}");
+                    validate(&tag, &src);
+                }
+            });
+        }
+    }
 }

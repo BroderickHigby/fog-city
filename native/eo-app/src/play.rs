@@ -264,9 +264,9 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         eo_kit::typology::set_detail(args.kit_detail);
         eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
         eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.lighting.path_trace || args.look.glass_rt || args.look.rt_shadows);
-        eo_render::shade_fix::set_from_args(&raw); // (`--shade-fix`) before any pipeline or the traced library
+        eo_render::shade_fix::set_enabled(crate::quality::photoreal_shade_fix(&raw, args.look.photoreal)); // (`--shade-fix` / `--photoreal`) before any pipeline or the traced library
         eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
-        eo_render::light_balance::set_enabled(eo_render::light_balance::in_args(&raw)); // (`--light-balance`)
+        eo_render::light_balance::set_enabled(crate::quality::photoreal_light_balance(&raw, args.look.photoreal)); // (`--light-balance` / `--photoreal`)
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, &raw, settings_apply, process_start) }
     }))
 }
@@ -1108,6 +1108,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         play_look_defaults(raw, &mut a, &mut g);
         a.play_globals = Some(g.clone());
     }
+    crate::quality::apply_photoreal_bundle(raw, &mut a);
     if let Some(name) = &o.dive {
         anyhow::ensure!(crate::ocean_habitat::STARTS.iter().any(|s| s.0 == name), "unknown swim site {name}; choose bay, black-point, pacific, channel, east-bay, south-bay, shelf, reef or kelp");
         anyhow::ensure!(a.look.ocean_life && a.look.water, "playable dive sites require --underwater-habitats and water");

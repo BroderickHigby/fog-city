@@ -1308,6 +1308,7 @@ impl Furniture {
             self.alley_wall_meters(w, ei, ids, &items, &mut props);
             self.residential_wall_meters(w, ei, ids, &items, &mut props);
         }
+        crate::embarcadero_props::apply_entry_promenade(self, w, ei, &mut props, &mut lights);
         EntryFurniture { items, props, lights, tree_fates: vec![] }
     }
 

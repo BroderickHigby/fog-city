@@ -176,6 +176,32 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         // (`--photo-tonemap`) an open plaza (`kd < 0.0`) weathers lighter and its gum is much sparser.
         let plaza = SF_PHOTO_TONEMAP && cls == SC_FOOTWAY && kd < 0.0;
         var dens = 0.0;
+// sf:PHOTOREAL_CITY+
+        // (`--photoreal`) its foot-traffic wear takes precedence over `--photo-tonemap`'s porous
+        // stains and main's blotchy stains; the gum stays `--photo-tonemap`'s (main's when off).
+        // Organic multi-scale urban foot-traffic wear & mineral dust without hard-edged
+        // single-octave cow-spot blotches across herringbone brick and scored concrete walks.
+        let mot0 = st_noise(q / 6.1 + 2.9);
+        let mot1 = st_noise(q / 1.85 + 6.1);
+        let mot2 = st_noise(q / 0.48 + 11.3);
+        let fine_k = wx_keep(0.48, fw);
+        let grit = mot0 * 0.45 + mot1 * 0.35 + mix(0.5, mot2, fine_k) * 0.20;
+        let wear_k = smoothstep(0.28, 0.86, grit) * busy * (1.0 - 0.65 * clean);
+        let wet_w = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+        let dry_walk = (1.0 - smoothstep(0.02, 0.25, wet_w)) * (1.0 - smoothstep(0.25, 0.60, skyu.night.z)) * select(0.0, 1.0, cls == SC_FOOTWAY && kd >= 0.0);
+        let wear_str = mix(0.42, 0.16, dry_walk);
+        // (the tint it was tuned with: main's stain tint, `WX_STAIN_TINT_LEGACY` since `--photo-tonemap`)
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), mix(vec3<f32>(0.84, 0.83, 0.80), WX_STAIN_TINT_LEGACY, 0.35), wear_k * wear_str);
+        (*s).rough = clamp((*s).rough + (0.5 - grit) * 0.08 * busy, 0.25, 1.0);
+        let clus = select(
+            0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3)),
+            smoothstep(0.55, 0.88, st_noise(q / 2.6 + 3.3)),
+            plaza
+        );
+        dens = clamp(WX_GUM_BASE + WX_GUM_GAIN * act, 0.0, 1.0) * clus * (1.0 - 0.75 * clean) * select(1.0, WX_PLAZA_GUM_SCALE, plaza);
+// sf:PHOTOREAL_CITY-
+        // Main's blotchy stains and `--photo-tonemap`'s porous ones (sf blocks do not nest,
+        // so the streetscape look's pieces carry `!PHOTOREAL_CITY`).
         if (SF_PHOTO_TONEMAP) {
             // Soft, multi-octave porous stains: feathery breakup across three scales,
             // each filtered to its mean once under a pixel; dry grime stays matte.
@@ -207,28 +233,29 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
             let warp = vec2<f32>(st_noise(q / 2.3 + 1.3), st_noise(q / 2.3 + 8.7)) - 0.5;
             let b = st_noise(q / WX_STAIN_M_LEGACY + warp * 1.7);
             var blot = smoothstep(0.56, 0.72, b);
-// sf:STREETSCAPE_LOOK+
+// sf:!PHOTOREAL_CITY&STREETSCAPE_LOOK+
             if (SF_STREETSCAPE_LOOK) {
                 blot = smoothstep(0.22, 0.92, b) * 0.24;
             }
-// sf:end
+// sf:PHOTOREAL_CITY-
             let st = mix(0.1, blot, wx_keep(WX_STAIN_M_LEGACY, fw)) * busy * (1.0 - 0.7 * clean);
             (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), WX_STAIN_TINT_LEGACY, st);
             (*s).rough = (*s).rough * (1.0 - 0.18 * st);
             // A broad mottle of soiling that reads past the stains' reach (worn, dirtier patches).
             let mot = st_noise(q / 4.7 + 2.9) * 0.6 + st_noise(q / 1.9 + 6.1) * 0.4;
             var mot_w = 0.20;
-// sf:STREETSCAPE_LOOK+
+// sf:!PHOTOREAL_CITY&STREETSCAPE_LOOK+
             if (SF_STREETSCAPE_LOOK) {
                 mot_w = 0.08;
             }
-// sf:end
+// sf:PHOTOREAL_CITY-
             (*s).albedo = (*s).albedo * (1.0 - mot_w * smoothstep(0.35, 0.8, mot) * busy);
             // Trodden gum.
             // gum lies in clusters (where people stood), thin between them.
             let clus = 0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3));
             dens = clamp(WX_GUM_BASE + WX_GUM_GAIN * act, 0.0, 1.0) * clus * (1.0 - 0.75 * clean);
         }
+// sf:end
         var gum = wx_gum(q, fw, dens);
         if (SF_STREET_WEAR) {
             gum = sw_gum(q, fw, kd, select(act, act * 0.35, plaza), select(clean, 1.0, plaza)); // (`--street-wear`, street_pbr.wgsl) where people stand, flattened discs of every size
