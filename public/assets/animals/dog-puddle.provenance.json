@@ -2,32 +2,32 @@
  "schemaVersion": 1,
  "asset": "animals-v1",
  "file": "public/assets/animals/dog-puddle.glb",
- "bytes": 19204,
- "sha256": "d7395def7f497ca882112474213588582bc59a9731514b5a63b55bc3e385342e",
+ "bytes": 19512,
+ "sha256": "bbebfbc370486d6337934e42eb5b9a198306552978d0746f54a6184dd39e760e",
  "what": "the bulldog's Pee puddle (static)",
  "triangles": 64,
  "vertices": 65,
  "boundsM": {
   "min": [
-   -0.0692,
+   -0.0673,
    0,
-   -0.0727
+   -0.0715
   ],
   "max": [
-   0.0692,
+   0.0673,
    0.0009,
-   0.0727
+   0.0715
   ]
  },
  "units": "metres, +Y up",
  "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
  "placement": {
   "clip": "Pee",
-  "frame": 210,
+  "frame": 270,
   "originInDogFrameM": [
-   0.1574,
+   -0.056,
    0.0002,
-   -0.1277
+   0.2371
   ]
  },
  "images": [
@@ -37,8 +37,8 @@
     256,
     256
    ],
-   "bytes": 4198,
-   "sha256": "0cb7ec6b1e91025311e2edb82b34b18082c9de1879695ebee0c0866d39ab5ed0"
+   "bytes": 4099,
+   "sha256": "1728cad491535c8b4aebe514efe640902215276338dba2c22ed2acf9761888b5"
   },
   {
    "mimeType": "image/jpeg",
@@ -46,8 +46,8 @@
     256,
     256
    ],
-   "bytes": 4690,
-   "sha256": "cb59a7b0c612b9ac4cdc1b52543ec58ed7ebb4f394c9c37ec900c8059fe67c18"
+   "bytes": 4689,
+   "sha256": "3b9166cb54e1eb3a5247abb5a61c95e1590fd95c72bb8b5cf40177106c2b4c13"
   },
   {
    "mimeType": "image/jpeg",
@@ -55,20 +55,20 @@
     256,
     256
    ],
-   "bytes": 6106,
-   "sha256": "4941eec8e5177302523727225c91884bc86c98251fb5f7a14528c3e783c0cb8a"
+   "bytes": 6516,
+   "sha256": "56f739844a632fa6e62cb2b6539b26a670540428c4f219dffda7001c0bc46849"
   }
  ],
  "gameScale": 1.0,
  "source": {
   "file": "artifacts/tripo/animals-v1/bulldog/dog_rigged.blend",
-  "sha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
-  "bytes": 48111640,
+  "sha256": "05035e89a9d1d8c0dd1cd26571c7097d87716c44eb9e46f4c33b46f750893726",
+  "bytes": 49209874,
   "role": "the bulldog: mesh Dog_Body with eyes, mouth, teeth and tongue on the rig DogRig (95 deform bones of 116), nine actions at 30 fps, the Pee and Poop props (bio_props); rigged, faced and animated with the owner's dog-rig Blender scripts from the Tripo scan below",
   "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)",
-  "method": "dog_rigged.blend objects ['Pee_Puddle'] at the last frame (210) of action Pee (scripts/bio_props.py of the dog rig)"
+  "method": "dog_rigged.blend objects ['Pee_Puddle'] at the last frame (270) of action Pee (scripts/bio_props.py of the dog rig)"
  },
- "sourceSha256": "c50092e3443286ed9257f357bd5c72d7c09fe8404ba3ff36d0903920ff154922",
+ "sourceSha256": "05035e89a9d1d8c0dd1cd26571c7097d87716c44eb9e46f4c33b46f750893726",
  "generator": "the owner's dog-rig scripts (bio_props, Blender), with the bulldog made with Tripo (paid plan, owner-held; task IDs not recorded)",
  "copyrightOwner": "Duola (the Earth Online owner)",
  "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
