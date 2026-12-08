@@ -1,14 +1,41 @@
 //! The marks the map draws over its cartography (`eo-ui` `MapPois`): the city's
-//! parking garages and the underground railway.
+//! parking garages, the underground railway, and the places the city builds by
+//! hand.
 //!
 //! What is marked follows what the world draws: the garages only with
 //! `--garage-structures` (the registry's every kind, at each building's
 //! footprint), the stations and the tunnel ways only with `--subway`.
 //! `--no-map-pois` leaves the map as before.
+//!
+//! The places (`MapPois::places`, eo-ui `pins::PlaceMark`, pinned on the pause
+//! map) are each where the data that places it says, never a position typed in
+//! here, and only when its switches build it; `--no-map-places` leaves them
+//! out and the other marks as they are. The stations are not among them: the
+//! plan's every station is already marked, with its name, by [`build`].
+//!
+//! * Landmarks: the registry's records (`landmarks-js.json`: the bridges, the
+//!   towers, City Hall) this run built (`World::landmarks`), at each one's
+//!   anchor on the drawn plan; the Ferry Building (with the second landmark
+//!   pass) at its clock tower's surveyed centre; Mission Dolores Park
+//!   (`--no-dolores-park` leaves it out) at its boundary's centre; the
+//!   Conservatory of Flowers (`--park-conservatory`) on its building record.
+//! * A fuel station: [`site`] of the building records its model stands on.
+//!   (The hand-built station, `--gas-station`, passes its canopy and shop
+//!   records once it is on this branch.)
+//!
+//! A place's teleport (`PlaceMark::go`) aims at its viewpoint where
+//! `native/assets/landmark-viewpoints.json` names one for that place, else at
+//! the walkable street or path at grade nearest it (fly.rs `walkable_road`,
+//! the map landing's own rule, and not on a bridge), outside the box the
+//! landmark is drawn in: the drop from over that spot meets the street beside
+//! the place, not its roof, a tower's deck or a bridge's cables, nor a mapped
+//! bridge path the collision world has no deck under.
 
 use eo_data::{City, DataPaths};
 use eo_ui::map::{GarageMark, MapPois, RailWay, StationMark};
+use eo_ui::pins::{PlaceKind, PlaceMark};
 use std::collections::HashMap;
+use std::path::Path;
 
 /// `--no-map-pois`: the pause map and the HUD radar without the garages, the
 /// stations and the underground railway's ways. On by default; the last of it
@@ -104,6 +131,207 @@ fn rails(paths: &DataPaths, k: f64) -> Vec<RailWay> {
     }
 }
 
+// ---- The places built by hand (`MapPois::places`, `--no-map-places`) ----
+
+/// The landmark viewpoints' file (eo-data places.rs reads it for the residents' routines).
+const VIEWPOINTS: &str = "native/assets/landmark-viewpoints.json";
+
+/// A landmark pin's street clears the landmark's drawn box by this, metres:
+/// the map landing's drop from over it meets the street, not the landmark's edge.
+const CLEAR_M: f64 = 2.0;
+
+/// `--no-map-places`: the map's marks without the places built by hand (the
+/// landmarks, a fuel station); the garages, the stations and the rail ways as
+/// they are. On by default; the last of it and `--map-places` wins.
+pub fn places_enabled() -> bool {
+    places_enabled_in(&std::env::args().collect::<Vec<_>>())
+}
+
+fn places_enabled_in(args: &[String]) -> bool {
+    crate::last_switch_in(args, "map-places").unwrap_or(true)
+}
+
+/// The places for this run: none with `--no-map-pois` or `--no-map-places`, else [`places`].
+pub fn places_for_run(world: &crate::World, args: &crate::Args) -> Vec<PlaceMark> {
+    if !enabled() || !places_enabled() {
+        return Vec::new();
+    }
+    let places = places(world, args);
+    eprintln!("map: {} places ({})", places.len(), places.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+    places
+}
+
+/// The places `world` built.
+pub fn places(world: &crate::World, args: &crate::Args) -> Vec<PlaceMark> {
+    let city = &world.city;
+    let mut places: Vec<(String, PlaceMark)> = Vec::new();
+    if let Some(lm) = &world.landmarks {
+        let built: Vec<&str> = lm.boxes.iter().map(|(id, ..)| id.as_str()).collect();
+        places.extend(registry_landmarks(&built));
+        // the second landmark pass (main.rs: `--no-landmarks2` leaves both out).
+        if args.landmarks2 {
+            places.push(ferry_building());
+            if eo_landmarks::dolores_park::enabled() {
+                let [x, z] = eo_landmarks::dolores_park::centre();
+                places.push(("dolores-park".into(), PlaceMark::new(PlaceKind::Landmark, "Mission Dolores Park", [x as f32, z as f32])));
+            }
+        }
+    }
+    if world.park.as_ref().is_some_and(|p| p.has_conservatory())
+        && let Some(at) = site(city, &[eo_landmarks::conservatory::RECORD_ID])
+    {
+        places.push(("conservatory".into(), PlaceMark::new(PlaceKind::Landmark, "Conservatory of Flowers", at)));
+    }
+    let views = viewpoints(&world.paths.repo_root, city);
+    let boxes: HashMap<&str, Plan> = world.landmarks.iter().flat_map(|lm| lm.boxes.iter()).map(|(id, lo, hi)| (id.as_str(), grown([lo[0], lo[2]], [hi[0], hi[2]]))).collect();
+    places.into_iter().map(|(id, pin)| aim(pin, views.get(id.as_str()).copied(), boxes.get(id.as_str()).copied(), city)).collect()
+}
+
+/// A box on the plan, (least x, z), (most x, z), metres.
+type Plan = ([f64; 2], [f64; 2]);
+
+/// A landmark's drawn box (x, z) grown by `CLEAR_M`.
+fn grown(lo: [f32; 2], hi: [f32; 2]) -> Plan {
+    ([f64::from(lo[0]) - CLEAR_M, f64::from(lo[1]) - CLEAR_M], [f64::from(hi[0]) + CLEAR_M, f64::from(hi[1]) + CLEAR_M])
+}
+
+/// Aim `pin`'s teleport: at its viewpoint, else the walkable street or path at
+/// grade nearest it outside `keep_out`, the landmark's grown box. (A station
+/// already stands at its entrance.)
+fn aim(pin: PlaceMark, view: Option<[f32; 2]>, keep_out: Option<Plan>, city: &City) -> PlaceMark {
+    if pin.kind == PlaceKind::Station {
+        return pin;
+    }
+    let go = view.or_else(|| street_by(city, [f64::from(pin.at[0]), f64::from(pin.at[1])], keep_out).map(|[x, z]| [x as f32, z as f32]));
+    match go {
+        Some(go) => pin.going_to(go),
+        None => pin,
+    }
+}
+
+/// The point nearest `here` of a walkable street or path (fly.rs
+/// `walkable_road`) at grade (not on a bridge), outside `keep_out`.
+fn street_by(city: &City, here: [f64; 2], keep_out: Option<Plan>) -> Option<[f64; 2]> {
+    let mut best: Option<([f64; 2], f64)> = None;
+    for road in city.roads.iter().filter(|r| crate::fly::walkable_road(r) && !r.bridge) {
+        for seg in road.points64.windows(2) {
+            for (a, b) in outside(seg[0], seg[1], keep_out) {
+                let p = nearest_on(a, b, here);
+                let d = (p[0] - here[0]).hypot(p[1] - here[1]);
+                if best.is_none_or(|(_, bd)| d < bd) {
+                    best = Some((p, d));
+                }
+            }
+        }
+    }
+    best.map(|(p, _)| p)
+}
+
+/// The point of segment a-b nearest `here`.
+fn nearest_on(a: [f64; 2], b: [f64; 2], here: [f64; 2]) -> [f64; 2] {
+    let ab = [b[0] - a[0], b[1] - a[1]];
+    let len2 = ab[0] * ab[0] + ab[1] * ab[1];
+    let t = if len2 > 0.0 { (((here[0] - a[0]) * ab[0] + (here[1] - a[1]) * ab[1]) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    [a[0] + t * ab[0], a[1] + t * ab[1]]
+}
+
+/// The parts of segment a-b outside the box `keep_out` (all of it with none):
+/// the slab method finds the span [t0, t1] of a + t (b - a) inside the box.
+fn outside(a: [f64; 2], b: [f64; 2], keep_out: Option<Plan>) -> Vec<([f64; 2], [f64; 2])> {
+    let Some((lo, hi)) = keep_out else { return vec![(a, b)] };
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for i in 0..2 {
+        let d = b[i] - a[i];
+        if d == 0.0 {
+            if a[i] < lo[i] || a[i] > hi[i] {
+                return vec![(a, b)];
+            }
+            continue;
+        }
+        let (u, v) = ((lo[i] - a[i]) / d, (hi[i] - a[i]) / d);
+        t0 = t0.max(u.min(v));
+        t1 = t1.min(u.max(v));
+        if t0 > t1 {
+            return vec![(a, b)];
+        }
+    }
+    let at = |t: f64| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    let mut parts = Vec::new();
+    if t0 > 0.0 {
+        parts.push((a, at(t0)));
+    }
+    if t1 < 1.0 {
+        parts.push((at(t1), b));
+    }
+    parts
+}
+
+/// The registry's landmarks among `built`, at their anchors on the drawn plan
+/// (the registry's anchor moved as eo-landmarks set.rs moves the landmark).
+fn registry_landmarks(built: &[&str]) -> Vec<(String, PlaceMark)> {
+    let js = eo_landmarks::LandmarksJs::get();
+    js.registry
+        .values()
+        .filter(|r| built.contains(&r.id.as_str()))
+        .filter_map(|r| {
+            let (x, z) = (r.anchor["x"].as_f64()?, r.anchor["z"].as_f64()?);
+            let d = eo_landmarks::set::ground_scale_shift(js, &r.id);
+            Some((r.id.clone(), PlaceMark::new(PlaceKind::Landmark, r.name.clone(), [(x + d[0]) as f32, (z + d[1]) as f32])))
+        })
+        .collect()
+}
+
+/// The Ferry Building at its clock tower's surveyed centre, on the drawn plan.
+fn ferry_building() -> (String, PlaceMark) {
+    let [x, z] = eo_data::groundscale::plan(eo_landmarks::ferry_building::spec().tower.centre_surveyed);
+    ("ferry-building".into(), PlaceMark::new(PlaceKind::Landmark, "Ferry Building", [x as f32, z as f32]))
+}
+
+/// The middle of the building records `ids` (their footprints' area centroid),
+/// where a place built on them stands; None when the city has none of them.
+pub fn site(city: &City, ids: &[&str]) -> Option<[f32; 2]> {
+    let (mut a, mut cx, mut cz) = (0.0f64, 0.0f64, 0.0f64);
+    for b in city.buildings.iter().filter(|b| ids.contains(&b.id.trim_start_matches("sf-building-"))) {
+        for (i, p) in b.ring.iter().enumerate() {
+            let q = b.ring[(i + 1) % b.ring.len()];
+            let cross = f64::from(p[0]) * f64::from(q[1]) - f64::from(q[0]) * f64::from(p[1]);
+            a += cross;
+            cx += (f64::from(p[0]) + f64::from(q[0])) * cross;
+            cz += (f64::from(p[1]) + f64::from(q[1])) * cross;
+        }
+    }
+    (a.abs() > 1e-6).then(|| [(cx / (3.0 * a)) as f32, (cz / (3.0 * a)) as f32])
+}
+
+#[derive(serde::Deserialize)]
+struct Viewpoints {
+    viewpoints: Vec<Viewpoint>,
+}
+
+#[derive(serde::Deserialize)]
+struct Viewpoint {
+    id: String,
+    lat: f64,
+    lon: f64,
+}
+
+/// The landmark viewpoints by id, on the drawn plan (empty when the file is missing).
+fn viewpoints(repo_root: &Path, city: &City) -> HashMap<String, [f32; 2]> {
+    let geo = eo_data::geo::GeoFrame::of_city(&city.meta);
+    let parsed = std::fs::read(repo_root.join(VIEWPOINTS)).ok().and_then(|b| serde_json::from_slice::<Viewpoints>(&b).ok());
+    parsed
+        .map(|v| {
+            v.viewpoints
+                .into_iter()
+                .map(|p| {
+                    let [x, z] = geo.plan_xz(p.lat, p.lon);
+                    (p.id, [x as f32, z as f32])
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +402,90 @@ mod tests {
         assert_eq!(kinds.get("subway"), Some(&23), "BART's ways");
         assert_eq!(kinds.get("light_rail"), Some(&67), "Muni's");
         assert_eq!(kinds.get("rail"), Some(&8));
+    }
+
+    fn line(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn the_places_switch_is_on_by_default_and_the_last_word_wins() {
+        assert!(places_enabled_in(&line(&["eo-app", "--play"])));
+        assert!(!places_enabled_in(&line(&["eo-app", "--play", "--no-map-places"])));
+        assert!(places_enabled_in(&line(&["eo-app", "--no-map-places", "--map-places"])));
+        assert!(!places_enabled_in(&line(&["eo-app", "--map-places", "--no-map-places"])));
+        // `--no-map-pois` (every mark) is read on its own, by `enabled`.
+        assert!(places_enabled_in(&line(&["eo-app", "--no-map-pois"])));
+    }
+
+    #[test]
+    fn a_landmark_pin_is_at_its_registry_anchor_only_when_built() {
+        let js = eo_landmarks::LandmarksJs::get();
+        let none = registry_landmarks(&[]);
+        assert!(none.is_empty(), "nothing built, nothing pinned");
+        let pins = registry_landmarks(&["golden-gate-bridge", "coit-tower", "not-a-landmark"]);
+        assert_eq!(pins.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["coit-tower", "golden-gate-bridge"]);
+        for (id, p) in &pins {
+            let r = &js.registry[id];
+            assert_eq!(p.name, r.name);
+            let d = eo_landmarks::set::ground_scale_shift(js, id);
+            let a = [(r.anchor["x"].as_f64().unwrap() + d[0]) as f32, (r.anchor["z"].as_f64().unwrap() + d[1]) as f32];
+            assert_eq!(p.at, a, "{id}: the registry's anchor");
+        }
+        // Every registry landmark the set can build has a name and an anchor.
+        let all: Vec<&str> = js.registry.keys().map(String::as_str).collect();
+        assert_eq!(registry_landmarks(&all).len(), js.registry.len());
+    }
+
+    #[test]
+    fn the_ferry_building_pin_is_at_its_clock_tower() {
+        let (_, p) = ferry_building();
+        let [x, z] = eo_data::groundscale::plan(eo_landmarks::ferry_building::spec().tower.centre_surveyed);
+        assert_eq!(p.at, [x as f32, z as f32]);
+        assert_eq!(p.name, "Ferry Building");
+    }
+
+    #[test]
+    fn a_site_is_the_middle_of_its_records() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = City::load(&paths).unwrap();
+        assert_eq!(site(&city, &["no-such-record"]), None);
+        let at = site(&city, &[eo_landmarks::conservatory::RECORD_ID]).expect("the Conservatory's record");
+        let b = city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == eo_landmarks::conservatory::RECORD_ID).unwrap();
+        let (lo, hi) = b.ring.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+        assert!((lo[0]..=hi[0]).contains(&at[0]) && (lo[1]..=hi[1]).contains(&at[1]), "{at:?} inside {lo:?}..{hi:?}");
+        // The viewpoints file names the Ferry Building's and Coit Tower's spots, on the drawn plan.
+        let views = viewpoints(&paths.repo_root, &city);
+        let (_, ferry) = ferry_building();
+        let v = views["ferry-building"];
+        assert!((v[0] - ferry.at[0]).hypot(v[1] - ferry.at[1]) < 60.0, "the promenade in front of the tower: {v:?} vs {:?}", ferry.at);
+        assert!(views.contains_key("coit-tower"));
+        let aimed = aim(ferry.clone(), Some(v), None, &city);
+        assert_eq!((aimed.at, aimed.go), (ferry.at, v));
+        // Without a viewpoint, the walkable road at grade nearest the place.
+        let free = aim(ferry.clone(), None, None, &city);
+        let (road, p, _) = crate::fly::nearest_road(&city, f64::from(free.go[0]), f64::from(free.go[1]), |r| crate::fly::walkable_road(r) && !r.bridge).unwrap();
+        assert!(!road.bridge && (p.x as f32 - free.go[0]).hypot(p.y as f32 - free.go[1]) < 0.01, "on a street at grade");
+        // ... and outside the place's box, on its edge here (a street crosses it).
+        let at = [f64::from(ferry.at[0]), f64::from(ferry.at[1])];
+        let keep_out = ([at[0] - 80.0, at[1] - 80.0], [at[0] + 80.0, at[1] + 80.0]);
+        let kept = aim(ferry.clone(), None, Some(keep_out), &city);
+        let g = [f64::from(kept.go[0]), f64::from(kept.go[1])];
+        let inside = |p: [f64; 2]| (keep_out.0[0] + 0.01..keep_out.1[0] - 0.01).contains(&p[0]) && (keep_out.0[1] + 0.01..keep_out.1[1] - 0.01).contains(&p[1]);
+        assert!(!inside(g), "{g:?} outside {keep_out:?}");
+        assert!((g[0] - at[0]).hypot(g[1] - at[1]) < 200.0, "a street by the box: {g:?}");
+    }
+
+    #[test]
+    fn the_part_of_a_street_outside_a_box_is_cut_at_its_edges() {
+        let b = ([0.0, 0.0], [10.0, 10.0]);
+        assert_eq!(outside([-5.0, 5.0], [15.0, 5.0], Some(b)), [([-5.0, 5.0], [0.0, 5.0]), ([10.0, 5.0], [15.0, 5.0])], "through");
+        assert_eq!(outside([-5.0, 5.0], [5.0, 5.0], Some(b)), [([-5.0, 5.0], [0.0, 5.0])], "into");
+        assert!(outside([2.0, 2.0], [8.0, 8.0], Some(b)).is_empty(), "inside");
+        assert_eq!(outside([-5.0, 20.0], [15.0, 20.0], Some(b)), [([-5.0, 20.0], [15.0, 20.0])], "past");
+        assert_eq!(outside([-5.0, 5.0], [-5.0, 9.0], Some(b)), [([-5.0, 5.0], [-5.0, 9.0])], "beside, along an axis");
+        assert_eq!(outside([1.0, 2.0], [3.0, 4.0], None), [([1.0, 2.0], [3.0, 4.0])], "no box");
+        assert_eq!(nearest_on([0.0, 0.0], [10.0, 0.0], [4.0, 3.0]), [4.0, 0.0]);
+        assert_eq!(nearest_on([0.0, 0.0], [10.0, 0.0], [-4.0, 3.0]), [0.0, 0.0]);
     }
 }
