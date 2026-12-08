@@ -3194,16 +3194,25 @@ fn cc0_global_footway_patina(s: ptr<function, Surface>, world: vec3<f32>, n: vec
     if (!SF_GLOBAL_PATINA || n.y <= 0.78 || (*s).metal >= 0.15) {
         return;
     }
-    let dist = length(frame.cam_pos.xyz - world);
-    let dist_fade = 1.0 - smoothstep(40.0, 75.0, dist);
+    let dv = frame.cam_pos.xyz - world;
+    let dist2 = dot(dv, dv);
+    if (dist2 > 1444.0) {
+        return;
+    }
+    let dist = sqrt(dist2);
+    let dist_fade = 1.0 - smoothstep(22.0, 38.0, dist);
     if (dist_fade <= 0.001) {
         return;
     }
     let fw = max(length(dpx), length(dpy));
     let keep_fine = (1.0 - smoothstep(0.0025, 0.018, fw)) * dist_fade;
-    let scr_1 = (st_noise(vec2<f32>(world.x * 13.5 + world.z * 3.1, world.z * 2.5 - world.x * 0.85)) - 0.5) * keep_fine;
-    let scr_2 = (st_noise(vec2<f32>(world.x * 4.3 - world.z * 15.5, world.z * 11.2 + world.x * 2.0)) - 0.5) * keep_fine;
-    let scr_m = abs(scr_1) * 0.60 + abs(scr_2) * 0.40;
+    var scr_1 = 0.0;
+    var scr_m = 0.0;
+    if (keep_fine > 0.002) {
+        scr_1 = (st_noise(vec2<f32>(world.x * 13.5 + world.z * 3.1, world.z * 2.5 - world.x * 0.85)) - 0.5) * keep_fine;
+        let scr_2 = (st_noise(vec2<f32>(world.x * 4.3 - world.z * 15.5, world.z * 11.2 + world.x * 2.0)) - 0.5) * keep_fine;
+        scr_m = abs(scr_1) * 0.60 + abs(scr_2) * 0.40;
+    }
     let tr_lo = st_noise(world.xz * 0.34 + vec2<f32>(1.7, 4.9));
     let tr_hi = st_noise(world.xz * 1.55 + vec2<f32>(7.3, 2.6));
     let tr_c = (0.65 * tr_lo + 0.35 * tr_hi) - 0.5;
@@ -3242,8 +3251,13 @@ fn cc0_global_patina(
     if (max(m.emissive.r, max(m.emissive.g, m.emissive.b)) > 1.5) {
         return;
     }
-    let dist = length(frame.cam_pos.xyz - world);
-    let dist_fade = 1.0 - smoothstep(45.0, 82.0, dist);
+    let dv = frame.cam_pos.xyz - world;
+    let dist2 = dot(dv, dv);
+    if (dist2 > 1444.0) {
+        return;
+    }
+    let dist = sqrt(dist2);
+    let dist_fade = 1.0 - smoothstep(24.0, 38.0, dist);
     if (dist_fade <= 0.001) {
         return;
     }
@@ -3293,9 +3307,18 @@ fn cc0_global_patina(
         let v_m = dot(world, fr_m.b);
         let keep_micro = (1.0 - smoothstep(0.0012, 0.0065, fw)) * dist_fade;
         let keep_mid = (1.0 - smoothstep(0.006, 0.032, fw)) * dist_fade;
-        let fine_g = (st_noise(vec2<f32>(u_m / 0.0032, v_m / 0.16)) - 0.5) * keep_micro;
-        let mid_g = (st_noise(vec2<f32>(u_m / 0.018, v_m / 0.45)) - 0.5) * keep_mid;
-        let scr_m = (st_noise(vec2<f32>(u_m * 16.0 + v_m * 5.5, v_m * 3.2)) - 0.5) * keep_fine;
+        var fine_g = 0.0;
+        if (keep_micro > 0.002) {
+            fine_g = (st_noise(vec2<f32>(u_m / 0.0032, v_m / 0.16)) - 0.5) * keep_micro;
+        }
+        var mid_g = 0.0;
+        if (keep_mid > 0.002) {
+            mid_g = (st_noise(vec2<f32>(u_m / 0.018, v_m / 0.45)) - 0.5) * keep_mid;
+        }
+        var scr_m = 0.0;
+        if (keep_fine > 0.002) {
+            scr_m = (st_noise(vec2<f32>(u_m * 16.0 + v_m * 5.5, v_m * 3.2)) - 0.5) * keep_fine;
+        }
         let smudge = (st_noise(vec2<f32>(u_m * 1.6 + 3.7, v_m * 2.1 + 8.1)) - 0.5) * dist_fade;
         let gs = 0.42 * fine_g + 0.30 * mid_g + 0.24 * scr_m + 0.28 * smudge;
         let r0_m = (*s).rough;
@@ -3373,7 +3396,10 @@ fn cc0_global_patina(
             walk_c = clamp(ctr * (0.65 + 0.35 * walk_c), 0.0, 1.0);
         }
         let grit_n = st_noise(vec2<f32>(u_run * 3.6 + s_id * 2.3, v_lat * 4.1 + 1.7));
-        let scr = (st_noise(vec2<f32>(u_run * 22.0 + v_lat * 3.5, v_lat * 4.5)) - 0.5) * keep_fine;
+        var scr = 0.0;
+        if (keep_fine > 0.002) {
+            scr = (st_noise(vec2<f32>(u_run * 22.0 + v_lat * 3.5, v_lat * 4.5)) - 0.5) * keep_fine;
+        }
         var crev = 0.0;
         var nose = 0.0;
         if (is_explicit_stair || is_compact_stair) {
@@ -3405,9 +3431,13 @@ fn cc0_global_patina(
     if (n.y > 0.78 && (*s).metal < 0.15 && ((*s).rough < 0.65 || is_paver_tile)) {
         let r0 = (*s).rough;
         let is_honed = r0 < 0.65;
-        let scr_1 = (st_noise(vec2<f32>(world.x * 13.5 + world.z * 3.1, world.z * 2.5 - world.x * 0.85)) - 0.5) * keep_fine;
-        let scr_2 = (st_noise(vec2<f32>(world.x * 4.3 - world.z * 15.5, world.z * 11.2 + world.x * 2.0)) - 0.5) * keep_fine;
-        let scr_m = abs(scr_1) * 0.60 + abs(scr_2) * 0.40;
+        var scr_1 = 0.0;
+        var scr_m = 0.0;
+        if (keep_fine > 0.002) {
+            scr_1 = (st_noise(vec2<f32>(world.x * 13.5 + world.z * 3.1, world.z * 2.5 - world.x * 0.85)) - 0.5) * keep_fine;
+            let scr_2 = (st_noise(vec2<f32>(world.x * 4.3 - world.z * 15.5, world.z * 11.2 + world.x * 2.0)) - 0.5) * keep_fine;
+            scr_m = abs(scr_1) * 0.60 + abs(scr_2) * 0.40;
+        }
         let tr_lo = st_noise(world.xz * 0.34 + vec2<f32>(1.7, 4.9));
         let tr_hi = st_noise(world.xz * 1.55 + vec2<f32>(7.3, 2.6));
         let tr_c = (0.65 * tr_lo + 0.35 * tr_hi) - 0.5;
@@ -3456,7 +3486,10 @@ fn cc0_global_patina(
         let w_lo = st_noise(vec2<f32>(u_w * 0.65 + 2.3, world.y * 0.55 + 6.1));
         let w_hi = st_noise(vec2<f32>(u_w * 3.4 + 9.1, world.y * 2.8 + 1.7));
         let w_c = (0.62 * w_lo + 0.38 * w_hi) - 0.5;
-        let fine_w = (st_noise(vec2<f32>(u_w * 15.0 + 4.7, world.y * 11.0)) - 0.5) * keep_fine;
+        var fine_w = 0.0;
+        if (keep_fine > 0.002) {
+            fine_w = (st_noise(vec2<f32>(u_w * 15.0 + 4.7, world.y * 11.0)) - 0.5) * keep_fine;
+        }
         var alb_k = 1.0 + 0.025 * w_c * dist_fade + 0.030 * fine_w;
         var rough_d = 0.085 * w_c * dist_fade + 0.040 * fine_w;
         var ao_k = 1.0;

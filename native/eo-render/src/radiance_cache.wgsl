@@ -113,77 +113,6 @@ fn rc_gutter_src(l: vec2<u32>, oct_res: u32) -> vec2<u32> {
     return vec2<u32>((oct_res - 1u) - (l.x - 1u), select(oct_res - 1u, 0u, y_lo));
 }
 
-// Test whether the nearest BVH triangle along `(o, d)` is a solid backface (probe inside a wall,
-// building box, or below terrain). Returns `vec2(hit_t, is_backface_flag)`:
-//  * `hit_t < 0.0`: ray missed the BVH within `max_reach`
-//  * `is_backface_flag > 0.5`: solid backface hit at `hit_t`
-//  * `is_backface_flag < 0.5`: frontface (or double-sided foliage) hit at `hit_t`
-fn rc_bvh_probe_hit(o: vec3<f32>, d: vec3<f32>, max_reach: f32) -> vec2<f32> {
-    var rq: ray_query;
-    rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, 0.0, max_reach, o, d));
-    while (rayQueryProceed(&rq)) {}
-    let qh = rayQueryGetCommittedIntersection(&rq);
-    if (qh.kind != RAY_QUERY_INTERSECTION_TRIANGLE) {
-        return vec2<f32>(-1.0, 0.0);
-    }
-    if ((qh.instance_custom_data & RT_DYN_BIT) != 0u) {
-        let slot = qh.instance_custom_data & 0x7fffffu;
-        let ib = slot * RT_DYN_INST_WORDS;
-        let geo_base = rt_dyn[ib + 4u];
-        let gb = RT_DYN_GEO_BASE_W + (geo_base + qh.geometry_index) * RT_DYN_GEO_WORDS;
-        let v_rel = rt_dyn[gb];
-        let i_rel = rt_dyn[gb + 1u];
-        let part_flags = rt_dyn[gb + 2u];
-        let ia = RT_DYN_IDX_BASE_W + i_rel + 3u * qh.primitive_index;
-        let i0 = v_rel + rt_dyn[ia];
-        let vtag = u32(round(unpack4x8unorm(rt_dyn[RT_DYN_VERT_BASE_W + i0 * 5u + 4u]).a * 255.0));
-        // Tree/palm foliage crowns are thin double-sided canopies, never solid wall interiors.
-        if (part_flags == RT_DYN_PART_FOLIAGE || vtag == RT_DYN_VTAG_FOLIAGE) {
-            return vec2<f32>(qh.t, 0.0);
-        }
-        let i1 = v_rel + rt_dyn[ia + 1u];
-        let i2 = v_rel + rt_dyn[ia + 2u];
-        let p0 = rt_dyn_vpos(i0);
-        let p1 = rt_dyn_vpos(i1);
-        let p2 = rt_dyn_vpos(i2);
-        let bw0 = 1.0 - qh.barycentrics.x - qh.barycentrics.y;
-        let vn0 = unpack4x8snorm(rt_dyn[RT_DYN_VERT_BASE_W + i0 * 5u + 3u]).xyz;
-        let vn1 = unpack4x8snorm(rt_dyn[RT_DYN_VERT_BASE_W + i1 * 5u + 3u]).xyz;
-        let vn2 = unpack4x8snorm(rt_dyn[RT_DYN_VERT_BASE_W + i2 * 5u + 3u]).xyz;
-        var n_obj = vn0 * bw0 + vn1 * qh.barycentrics.x + vn2 * qh.barycentrics.y;
-        if (dot(n_obj, n_obj) <= 1e-4) {
-            n_obj = cross(p1 - p0, p2 - p0);
-        }
-        let n_w = (qh.object_to_world * vec4<f32>(n_obj, 0.0)).xyz;
-        let n_len2 = dot(n_w, n_w);
-        if (n_len2 > 1e-12 && dot(n_w * inverseSqrt(n_len2), d) > 0.05) {
-            return vec2<f32>(qh.t, 1.0);
-        }
-        return vec2<f32>(qh.t, 0.0);
-    }
-
-    // Static / streamed city geometry: prefer outward vertex normal (robust across footprint
-    // extrusions with either winding), falling back to geometric cross product on encoded signs.
-    let g = rt_geos[qh.instance_custom_data + qh.geometry_index];
-    let at = g.first_index + 3u * qh.primitive_index;
-    let i0 = g.base_vertex + rt_idx[at];
-    let kind = g.kind & 255u;
-    let vn0 = unpack4x8snorm(rt_verts[i0 * 5u + 3u]);
-    let is_lettered_sign = kind == 5u && vn0.w < -0.003;
-    var n_out = vn0.xyz;
-    if (is_lettered_sign || dot(n_out, n_out) < 0.25) {
-        let p0 = rt_vpos(i0);
-        let p1 = rt_vpos(g.base_vertex + rt_idx[at + 1u]);
-        let p2 = rt_vpos(g.base_vertex + rt_idx[at + 2u]);
-        n_out = cross(p1 - p0, p2 - p0);
-    }
-    let n_len2 = dot(n_out, n_out);
-    if (n_len2 > 1e-12 && dot(n_out * inverseSqrt(n_len2), d) > 0.05) {
-        return vec2<f32>(qh.t, 1.0);
-    }
-    return vec2<f32>(qh.t, 0.0);
-}
-
 // ---------------------------------------------------------------------------
 // Stage 0: Reset freshly scrolled probe states (offset = 0, age = 0).
 // ---------------------------------------------------------------------------
@@ -227,22 +156,12 @@ fn rc_trace(
     let max_reach = clamp(spacing * 24.0, 60.0, 360.0);
     let out_idx = slot * rays_per_probe + ray_idx;
 
-    let bvh = rc_bvh_probe_hit(o, d, max_reach);
-    if (bvh.x >= 0.0 && bvh.y > 0.5) {
+    // Single BVH traversal with early backface exit for zero-leak probe relocation.
+    let h = rt_hit_ex(o, d, 0.0, max_reach, true);
+    if (h.hit && (h.flags & RT_HF_BACKFACE) != 0u) {
         // Backface hit: write zero radiance and negative distance for probe relocation.
-        rc_ray_scratch[out_idx] = vec4<f32>(0.0, 0.0, 0.0, -max(bvh.x, 1e-4));
+        rc_ray_scratch[out_idx] = vec4<f32>(0.0, 0.0, 0.0, -max(h.t, 1e-4));
         return;
-    }
-
-    var h = RtHit(false, max_reach, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0u);
-    let check_water = rt_water.sea.y > 0.5 && o.y > rt_water.sea.x + 0.01 && d.y < -1e-4;
-    if (bvh.x >= 0.0) {
-        // Narrow ray window around the confirmed frontface hit (or from 0 when analytic water
-        // could sit above submerged seabed terrain).
-        let tmin = select(max(bvh.x - 0.02, 0.0), 0.0, check_water);
-        h = rt_hit(o, d, tmin, min(bvh.x + 0.02, max_reach));
-    } else if (check_water) {
-        h = rt_hit(o, d, 0.0, max_reach);
     }
 
     if (!h.hit) {

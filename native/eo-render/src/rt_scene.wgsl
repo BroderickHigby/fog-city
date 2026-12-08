@@ -244,6 +244,7 @@ const RT_VEH_BRAKING: u32 = 8u;
 // Hit-local shading hints packed into unused high bits of `RtHit.flags`.
 const RT_HF_NEON_SIGN: u32 = 2097152u;     // 1 << 21: glowing kit neon or backlit sign face
 const RT_HF_PERSON: u32 = 4194304u;        // 1 << 22: pedestrian cloth/skin
+const RT_HF_BACKFACE: u32 = 8388608u;      // 1 << 23: solid backface hit (used by DDGI probe trace)
 const RT_HF_FOLIAGE: u32 = 16777216u;      // 1 << 24: tree/palm crown leaves
 const RT_HF_CAR_PAINT: u32 = 33554432u;    // 1 << 25: glossy automotive paint clearcoat
 const RT_HF_STREET: u32 = 67108864u;       // 1 << 26: street/sidewalk surface (night lamp pools)
@@ -808,7 +809,9 @@ fn rt_sgn_neon_col(ink: u32, cell: u32, field: u32) -> vec3<f32> {
 }
 
 // The nearest hit along d from o within [tmin, tmax].
-fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
+// When `stop_on_bf` is true (used by DDGI `radiance_cache.wgsl`), solid backface hits
+// return early with `RT_HF_BACKFACE` in a single BVH traversal without shading albedo.
+fn rt_hit_ex(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, stop_on_bf: bool) -> RtHit {
     var rq: ray_query;
     rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, tmin, tmax, o, d));
     while (rayQueryProceed(&rq)) {}
@@ -876,12 +879,19 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
                 n = ns * inverseSqrt(ns_l2);
             }
         }
-        if (dot(n, d) > 0.0) {
-            n = -n;
-        }
         let colour = rt_dyn[RT_DYN_VERT_BASE_W + i0 * 5u + 4u];
         let vc = unpack4x8unorm(colour);
         let vtag = u32(round(vc.a * 255.0));
+        if (stop_on_bf && part_flags != RT_DYN_PART_FOLIAGE && vtag != RT_DYN_VTAG_FOLIAGE && dot(n, d) > 0.05) {
+            r.hit = true;
+            r.t = h.t;
+            r.n = n;
+            r.flags = RT_HF_BACKFACE;
+            return r;
+        }
+        if (dot(n, d) > 0.0) {
+            n = -n;
+        }
         let base_rgb = rt_srgb(vc.rgb);
         r.hit = true;
         r.t = h.t;
@@ -940,6 +950,26 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
     let g = rt_geos[h.instance_custom_data + h.geometry_index];
     let at = g.first_index + 3u * h.primitive_index;
     let i0 = g.base_vertex + rt_idx[at];
+    let kind = g.kind & 255u;
+    if (stop_on_bf) {
+        let vn0_bf = unpack4x8snorm(rt_verts[i0 * 5u + 3u]);
+        let is_lettered_bf = kind == 5u && vn0_bf.w < -0.003;
+        var n_out = vn0_bf.xyz;
+        if (is_lettered_bf || dot(n_out, n_out) < 0.25) {
+            let bp0 = rt_vpos(i0);
+            let bp1 = rt_vpos(g.base_vertex + rt_idx[at + 1u]);
+            let bp2 = rt_vpos(g.base_vertex + rt_idx[at + 2u]);
+            n_out = cross(bp1 - bp0, bp2 - bp0);
+        }
+        let n_l2 = dot(n_out, n_out);
+        if (n_l2 > 1e-12 && dot(n_out * inverseSqrt(n_l2), d) > 0.05) {
+            r.hit = true;
+            r.t = h.t;
+            r.n = n_out * inverseSqrt(n_l2);
+            r.flags = RT_HF_BACKFACE;
+            return r;
+        }
+    }
     let p0 = rt_vpos(i0);
     let p1 = rt_vpos(g.base_vertex + rt_idx[at + 1u]);
     let p2 = rt_vpos(g.base_vertex + rt_idx[at + 2u]);
@@ -949,7 +979,6 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
         n = -n;
     }
     let colour = rt_verts[i0 * 5u + 4u];
-    let kind = g.kind & 255u;
     r.hit = true;
     r.t = h.t;
     r.n = n;
@@ -959,10 +988,11 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
         mi = mi + u32(round(unpack4x8unorm(colour).a * 255.0));
     }
     // Mask off bits 24..31 (e.g. landmarks.rs F_WET_GROUND / F_LANDMARK / F_LM_FLOOD in bits 28..30)
-    // and bits 21..22 (`RT_HF_NEON_SIGN` / `RT_HF_PERSON`) so static material flags never collide with `RT_HF_*`.
+    // and bits 21..23 (`RT_HF_NEON_SIGN` / `RT_HF_PERSON` / `RT_HF_BACKFACE`) so static material
+    // flags (including `BEDROOM_LIGHT_BIT = 1 << 23`) never collide with `RT_HF_*`.
     let m_hit = rt_fetch_mat(mi);
     r.flags = m_hit.flags & 0x00ffffffu;
-    r.flags = r.flags & (~(RT_HF_PERSON | RT_HF_NEON_SIGN));
+    r.flags = r.flags & (~(RT_HF_PERSON | RT_HF_NEON_SIGN | RT_HF_BACKFACE));
 // sf:RT_REFINE+
     r.emissive = max(m_hit.emissive.rgb, vec3<f32>(0.0));
 // sf:end
@@ -1030,6 +1060,11 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
         r.flags = r.flags | RT_HF_FACADE;
     }
     return r;
+}
+
+// Standard nearest-hit trace (constant-folds `stop_on_bf = false` out cleanly).
+fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
+    return rt_hit_ex(o, d, tmin, tmax, false);
 }
 
 // Fast early-exit hardware shadow ray for local lights on night RT hits (blocks light

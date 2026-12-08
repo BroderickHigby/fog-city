@@ -103,6 +103,7 @@ const CITY_GENERAL: u32 = 1u;
 const CITY_STREET: u32 = 2u;
 const CITY_LANDMARK: u32 = 3u;
 const CITY_SPECIAL: u32 = 4u;
+const CITY_GLASS: u32 = 5u;
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> objects: array<Object>;
@@ -2596,7 +2597,7 @@ fn shade(in: VOut) -> vec4<f32> {
     s.alpha = m.base.a;
     s.env = -1;
     // a kit vertex carries raw bytes (see vs): the paint decodes here.
-    let kit_object = (CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_GENERAL) && (objects[in.object].kind & 255u) == 5u;
+    let kit_object = (CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_GENERAL || CITY_CLASS == CITY_GLASS) && (objects[in.object].kind & 255u) == 5u;
     // (the house builder's finishes: a model vertex's normal w over 0.49 comes from it alone, SF_HOUSE)
     let house_finish = SF_HOUSE && (objects[in.object].kind & 255u) == 4u && in.aux.y > 0.49;
     let interior_transfer = house_finish && in.aux.y > 64.5 / 127.0;
@@ -2661,7 +2662,7 @@ fn shade(in: VOut) -> vec4<f32> {
         }
     }
     // the terrain's ground scans around its tone (not the beach sand: below), before the wet margin.
-    let cc0_terrain = CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && (m.flags & F_VERTEX_COLOUR) != 0u && (objects[in.object].kind & 255u) == 1u;
+    let cc0_terrain = CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && CITY_CLASS != CITY_GLASS && (m.flags & F_VERTEX_COLOUR) != 0u && (objects[in.object].kind & 255u) == 1u;
     let cc0_sand = cc0_terrain && (m.flags & LM_F_WET_GROUND) != 0u && in.aux.x < 253.5;
     // the terrain surface pass's ground (its vertices' alpha GG3_MATERIAL_ALPHA): cc0.wgsl gg3_terrain
     let gg3_ground = GG3_MATERIALS && cc0_terrain && abs(in.aux.x - GG3_MATERIAL_ALPHA) < 0.5;
@@ -2908,7 +2909,7 @@ fn shade(in: VOut) -> vec4<f32> {
     // directional face frame (kit/materials.js build(), the atlas branch).
     let atlas = (m.flags & FA_ATLAS) != 0u && (m.flags & F_TEXTURED) != 0u && (fa_run() & FA_RUN_ATLAS2) != 0u;
     // a kit finish with a CC0 set draws the scan in place of its bake (the per-building paint, tint and ageing as before).
-    let cc0_done = (m.flags & F_TEXTURED) != 0u && (m.flags & F_GLASS) == 0u && cc0_surface(&s, m, in.material, in.world, n, dpx, dpy, vcol, in.object, false);
+    let cc0_done = CITY_CLASS != CITY_GLASS && (m.flags & F_TEXTURED) != 0u && (m.flags & F_GLASS) == 0u && cc0_surface(&s, m, in.material, in.world, n, dpx, dpy, vcol, in.object, false);
     if (cc0_done) {
     } else if (atlas) {
         let fr = fa_frame(n);
@@ -3061,7 +3062,7 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:end
     s.rough = clamp(s.rough, 0.03, 1.0);
 // sf:LIFT_CAR+
-    if (CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && (m.flags & F_BLEND) == 0u && lift_finish(m) < 0
+    if (CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && CITY_CLASS != CITY_GLASS && (m.flags & F_BLEND) == 0u && lift_finish(m) < 0
         && ((m.flags & 524288u) != 0u || ((m.flags & (F_TEXTURED | F_VERTEX_COLOUR)) == 0u && m.layer < 0))) {
         lift_uv0_interior(&s, m, in.world, n);
     }
@@ -3086,6 +3087,7 @@ fn shade(in: VOut) -> vec4<f32> {
     // the normal the light takes as the surface's own (a `--facade-glass` pane's: its bow and tilt).
     var glass_canyon = false;
     var glass_ng = n;
+    if (LK_GLASS) {
     if ((m.flags & F_GLASS) != 0u && room != 0u && kit_object && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
         let ng_out = select(face, normalize(n_in), dot(n_in, n_in) > 0.25);
         if (SF_AAA_DETAIL && abs(ng_out.y) >= 0.55) {
@@ -3482,7 +3484,8 @@ fn shade(in: VOut) -> vec4<f32> {
             }
         }
     }
-    if (glass_canyon && SF_CANYON_GLASS && !SF_GLASS_RT && cg_on()) {
+    }
+    if (LK_GLASS && glass_canyon && SF_CANYON_GLASS && !SF_GLASS_RT && cg_on()) {
         // (`--canyon-glass`) the street canyon the pane reflects (rooms.wgsl `cg_canyon`; look_light.wgsl reads it)
         cg_canyon(in.world, glass_ng, reflect(-v, n_light), distance(frame.cam_pos.xyz, in.world));
     }
@@ -3881,7 +3884,7 @@ fn shade(in: VOut) -> vec4<f32> {
         room_radiance = mix(wall,incident,opening);
     }
     // the shader-only facade on a near envelope wall.
-    if ((fa_run() & 256u) != 0u && kit_object && objects[in.object].lod_role == 4u && dot(in.normal, in.normal) > 0.25 && abs(in.normal.y) < 0.3 && frame.copy_step.z < 0.5) {
+    if (LK_GLASS && (fa_run() & 256u) != 0u && kit_object && objects[in.object].lod_role == 4u && dot(in.normal, in.normal) > 0.25 && abs(in.normal.y) < 0.3 && frame.copy_step.z < 0.5) {
         ft_facade(&s, &m, in.world, normalize(in.normal), in.ft, ft_du, in.object, cc0_drx, cc0_dry);
     }
     if ((objects[in.object].kind & 255u) == 0u) {

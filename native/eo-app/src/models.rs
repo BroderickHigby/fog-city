@@ -438,10 +438,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let model_arena = (sized && !set.buildings.is_empty()).then(|| model_arena_bound(set));
     let (model_v, model_i) = model_arena.unwrap_or((set.vertex_capacity, set.index_capacity));
     let kit_default = (args.kit_vertices, args.kit_indices, args.kit_objects) == KIT_ARENA_DEFAULT;
-    let kit_near = (sized && kit_default).then_some(VD_KIT_NEAR);
+    let glass_mul: u32 = if eo_render::city_glass_active() { 2 } else { 1 };
+    let near_mul: u32 = if eo_render::city_glass_active() && eo_render::hybrid_rooms::enabled() { 3 } else { glass_mul };
+    let kit_near = (sized && kit_default).then_some((VD_KIT_NEAR.0, VD_KIT_NEAR.1, VD_KIT_NEAR.2 * near_mul));
     let (kit_v, kit_i, kit_o) = match kit_near {
-        Some(n) => (VD_KIT_MID.0 + n.0, VD_KIT_MID.1 + n.1, VD_KIT_MID.2 + n.2),
-        None => (args.kit_vertices, args.kit_indices, args.kit_objects),
+        Some(n) => (VD_KIT_MID.0 + n.0, VD_KIT_MID.1 + n.1, VD_KIT_MID.2 * glass_mul + n.2),
+        None => (args.kit_vertices, args.kit_indices, args.kit_objects * glass_mul),
     };
     let street_arena = if sized { VD_STREET_ARENA } else { STREET_ARENA };
     if sized {

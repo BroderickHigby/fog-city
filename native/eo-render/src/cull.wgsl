@@ -441,30 +441,41 @@ fn count_drawn(o: Object, count: u32) {
     }
 }
 
-// The city's opaque class of an object with the classes split (params.occ.w;
-// lib.rs `CityClasses`, draw.wgsl `CITY_CLASS`), from its material as draw.wgsl
+// The city's opaque class of an object with the classes split (params.occ.w
+// bitmask: bit 0 classes on, bit 1 CITY_SPECIAL, bit 2 CITY_GLASS; lib.rs
+// `CityClasses`, draw.wgsl `CITY_CLASS`), from its material as draw.wgsl
 // `shade` reads it: 1 the street surface (F_STREET), 2 a landmark's surface
 // kinds (`lm_kind`), 3 special surfaces (grade-separated structures, tunnel
-// bores, underwater seabed, playable Beaver House, when params.occ.w == 2u),
-// 0 the rest (and every kit rung, whose vertices pick their own materials from
-// the kit palette, none of these). Not split: 0.
+// bores, underwater seabed, playable Beaver House, Embarcadero Station),
+// 4 opaque glass (kit opaque-glass splits + non-landmark/special `F_GLASS`
+// models), 0 the rest (`CITY_GENERAL`). Not split: 0.
 fn city_class(o: Object) -> u32 {
-    if (params.occ.w == 0u || (o.kind & 255u) == KIND_KIT) {
+    let mode = params.occ.w;
+    if (mode == 0u) {
         return 0u;
     }
     let base_kind = o.kind & 255u;
+    if (base_kind == KIND_KIT) {
+        if ((mode & 4u) != 0u && o.far_index_count == 1u) {
+            return 4u;
+        }
+        return 0u;
+    }
     let f = materials[o.material].flags;
     let lm_s = ((f >> CC_LM_SURFACE_SHIFT) & 7u) | ((f >> CC_LM_SURFACE_HIGH_SHIFT) & 8u);
     if ((f & CC_F_STREET) != 0u || base_kind == KIND_STREET_PAINT || (base_kind == KIND_STRUCTURE_DECK && lm_s == 0u)) {
         return 1u;
     }
-    if (lm_s != 0u && (params.occ.w < 2u || (o.kind & 0xfffffe00u) == 0u)) {
+    if (lm_s != 0u && ((mode & 2u) == 0u || (o.kind & 0xfffffe00u) == 0u)) {
         return 2u;
     }
-    if (params.occ.w >= 2u) {
+    if ((mode & 2u) != 0u) {
         if (base_kind == KIND_STRUCTURE || base_kind == 13u || (o.kind & 0xfffffe00u) != 0u || (f & CC_F_HOUSE_MASK) != 0u) {
             return 3u;
         }
+    }
+    if ((mode & 4u) != 0u && (f & CC_F_GLASS) != 0u) {
+        return 4u;
     }
     return 0u;
 }

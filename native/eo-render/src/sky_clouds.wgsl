@@ -1322,24 +1322,30 @@ fn cl_shadow_texel(ij: vec2<i32>, res: i32, k0: vec2<i32>, l: vec3<f32>, vc_on: 
 /// world), the transmittance of the low deck along the key, through the same shape the
 /// march draws. The city, the water and the volume read it (`sky_cloud_transmittance`,
 /// `vol_cloud_t`) at the point their own key ray reaches sea level.
-/// Dispatched at half-res (`SHADOW_RES / 2`, 2x2 blocks): fills all 4 texels on cuts, wrap-seam
-/// bands, the `ClSky` row `(0..4, 0)`, and non-marching regimes; on steady frames refines 1/4
-/// texels per frame (full 32 km world-anchored refresh every 4 frames, ~0.004 texel cloud drift).
+/// Dispatched at quarter-res (`SHADOW_RES / 4`, 4x4 blocks): fills all 16 texels on cuts, wrap-seam
+/// bands, the `ClSky` row `(0..4, 0)`, and non-marching regimes; on steady frames refines 1/16
+/// texels per frame in 4x4 Bayer order (full 32 km world-anchored refresh every 16 frames,
+/// ~0.01 texel cloud drift at 100 FPS).
 fn cl_shadow_run(gid: vec3<u32>, force_all: bool) {
     let res = i32(SKY_CSHADOW_RES);
-    let base_ij = vec2<i32>(gid.xy) * 2;
+    let base_ij = vec2<i32>(gid.xy) * 4;
     if (base_ij.x >= res || base_ij.y >= res) {
         return;
     }
     let l = look.key_dir.xyz;
     let vc_on = sky_vol_clouds_on(skyu.cirrus);
-    let is_sky_row = base_ij.y == 0 && base_ij.x < 6;
+    let is_sky_row = base_ij.y == 0 && base_ij.x < 8;
     let marching = select(
         cl_low_deck_on() && l.y > 0.02 && cl_stratus() < 0.999,
         skyu.cloud0.z > 0.0 && l.y > 0.02 && vc_stratus() < 0.85,
         vc_on,
     );
-    var offs = array<vec2<i32>, 4>(vec2<i32>(0, 0), vec2<i32>(1, 1), vec2<i32>(1, 0), vec2<i32>(0, 1));
+    var offs = array<vec2<i32>, 16>(
+        vec2<i32>(0, 0), vec2<i32>(2, 2), vec2<i32>(2, 0), vec2<i32>(0, 2),
+        vec2<i32>(1, 1), vec2<i32>(3, 3), vec2<i32>(3, 1), vec2<i32>(1, 3),
+        vec2<i32>(1, 0), vec2<i32>(3, 2), vec2<i32>(3, 0), vec2<i32>(1, 2),
+        vec2<i32>(0, 1), vec2<i32>(2, 3), vec2<i32>(2, 1), vec2<i32>(0, 3),
+    );
     if (!marching) {
         let tr = select(1.0, skyu.cloud1.w, vc_on && skyu.cloud0.z > 0.0 && l.y > 0.02);
         var parts = array<vec3<f32>, 5>(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
@@ -1347,7 +1353,7 @@ fn cl_shadow_run(gid: vec3<u32>, force_all: bool) {
             let sk = cl_sky_light();
             parts = array<vec3<f32>, 5>(sk.amb, sk.zen, sk.top, sk.sun, sk.anti);
         }
-        for (var k = 0; k < 4; k = k + 1) {
+        for (var k = 0; k < 16; k = k + 1) {
             let ij = base_ij + offs[k];
             let gba = select(vec3<f32>(0.0), parts[min(ij.x, 4)], is_sky_row && ij.y == 0 && ij.x < 5);
             textureStore(cl_shadow_out, ij, vec4<f32>(tr, gba));
@@ -1356,7 +1362,7 @@ fn cl_shadow_run(gid: vec3<u32>, force_all: bool) {
     }
     let k0 = vec2<i32>(floor((look.cam_pos.xz - 0.5 * SKY_CSHADOW_RES * SKY_CSHADOW_TEXEL) / SKY_CSHADOW_TEXEL));
     let d0 = (((base_ij - k0) % res) + res) % res;
-    let on_seam = d0.x < 2 || d0.x >= res - 2 || d0.y < 2 || d0.y >= res - 2;
+    let on_seam = d0.x < 4 || d0.x >= res - 4 || d0.y < 4 || d0.y >= res - 4;
     let fill_all = force_all || skyu.taa.y < 0.5 || on_seam || is_sky_row;
     var parts = array<vec3<f32>, 5>(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
     if (is_sky_row) {
@@ -1366,8 +1372,8 @@ fn cl_shadow_run(gid: vec3<u32>, force_all: bool) {
         let sk = cl_sky_light();
         parts = array<vec3<f32>, 5>(sk.amb, sk.zen, sk.top, sk.sun, sk.anti);
     }
-    let slot = i32(skyu.flags.y % 4u);
-    let n_iter = select(1, 4, fill_all);
+    let slot = i32(skyu.flags.y % 16u);
+    let n_iter = select(1, 16, fill_all);
     for (var k = 0; k < n_iter; k = k + 1) {
         let ij = base_ij + offs[select(slot, k, fill_all)];
         var v = cl_shadow_texel(ij, res, k0, l, vc_on);

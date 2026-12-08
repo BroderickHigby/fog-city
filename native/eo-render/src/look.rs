@@ -1364,6 +1364,9 @@ pub struct LookGpu {
     interior_volumes_buf: wgpu::Buffer,
     /// Last explicit interior volumes uploaded via `set_interior_volumes`.
     interior_volumes: Mutex<Vec<crate::interior_volumes::InteriorVolume>>,
+    /// Bitmask of explicit `interior_volumes` currently compacted in `interior_volumes_buf`
+    /// (`None` until first update or after `set_interior_volumes`).
+    interior_volumes_active_mask: Mutex<Option<u64>>,
     /// Tracks whether `interior_enclosure` was auto-mirrored into `interior_volumes_buf[0]`.
     interior_enclosure_synced: Mutex<Option<InteriorEnclosure>>,
     /// World position and emitting radius of the furnished house pendant.
@@ -3032,6 +3035,7 @@ pub const CITY_GENERAL: u32 = 1;
 pub const CITY_STREET: u32 = 2;
 pub const CITY_LANDMARK: u32 = 3;
 pub const CITY_SPECIAL: u32 = 4;
+pub const CITY_GLASS: u32 = 5;
 
 /// The city shader's class line (draw.wgsl `CITY_CLASS`): every class's surface.
 const CITY_CLASS_ALL_WGSL: &str = "const CITY_CLASS: u32 = 0u; // (look.rs city_shader_source_class)\n";
@@ -3047,18 +3051,26 @@ fn fold_const_false(mut s: String, flags: &[&str]) -> String {
 
 /// The city shader for one opaque class of the split city pass (lib.rs
 /// `CityClasses`; draw.wgsl `CITY_GENERAL` 1, `CITY_STREET` 2,
-/// `CITY_LANDMARK` 3, `CITY_SPECIAL` 4): the other classes' surfaces compiled out
-/// (and `HOUSE_VARYINGS` / `STREETSCAPE_VARYINGS` omitted from classes that never read them).
+/// `CITY_LANDMARK` 3, `CITY_SPECIAL` 4, `CITY_GLASS` 5): the other classes'
+/// surfaces compiled out (and `HOUSE_VARYINGS` / `STREETSCAPE_VARYINGS` omitted
+/// from classes that never read them).
 /// Each class's objects take the code they took in the one shader, so they draw the same.
 pub fn city_shader_source_class(class: u32) -> String {
+    city_shader_source_class_split(class, false)
+}
+
+/// Like `city_shader_source_class`, additionally folding `LK_GLASS` and interior room
+/// raymarching out of `CITY_GENERAL` when `glass_split` routes all opaque glass
+/// (`F_GLASS` + kit glass splits) to `CITY_GLASS`.
+pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
     let f = shader_features();
     let house_v = match class {
-        CITY_STREET | CITY_LANDMARK | CITY_GENERAL => false,
+        CITY_STREET | CITY_LANDMARK | CITY_GENERAL | CITY_GLASS => false,
         CITY_SPECIAL => f.house,
         _ => f.house,
     };
     let streetscape_v = match class {
-        CITY_GENERAL | CITY_LANDMARK | CITY_SPECIAL => false,
+        CITY_GENERAL | CITY_LANDMARK | CITY_SPECIAL | CITY_GLASS => false,
         _ => f.street & STREETSCAPE_LOOK != 0,
     };
     let park_aaa_mask = class == CITY_GENERAL || class == 0;
@@ -3066,7 +3078,7 @@ pub fn city_shader_source_class(class: u32) -> String {
         CITY_GENERAL => WD_PLAZA,
         CITY_LANDMARK => WD_LANDMARK,
         CITY_SPECIAL => WD_STATION,
-        CITY_STREET => 0,
+        CITY_STREET | CITY_GLASS => 0,
         _ => WD_ALL,
     };
     let src = city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, house_v, streetscape_v, park_aaa_mask, wd_mask);
@@ -3179,9 +3191,8 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "LK_COAT",
             ],
         ),
-        CITY_GENERAL => fold_const_false(
-            s,
-            &[
+        CITY_GENERAL => {
+            let mut flags = vec![
                 // `CITY_GENERAL` draws buildings, kit, terrain and yards; `street_surface`,
                 // street paint, structure decks, playable house, structures, tunnels, seabed,
                 // clearcoat (`sky_coat`) and wet-street light streaks (`sky_streak_w`) never run.
@@ -3215,6 +3226,75 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_SEABED",
                 "SF_WET_RELIEF",
                 "SF_LAMP_STREAKS",
+                "LK_COAT",
+                "LK_STREAKS",
+            ];
+            if glass_split {
+                // Opaque glass (`F_GLASS` + kit glass splits) runs in `CITY_GLASS`, so
+                // `CITY_GENERAL` walls/roofs/terrain compile out 5,000+ lines of interior
+                // room raymarching (`rooms.wgsl`, `shop_rooms.wgsl`) and glass optics.
+                // `SF_SHOP_LIGHT` stays on for storefront signs (`fc_lit` -> `rm_shop_light`).
+                flags.extend([
+                    "LK_GLASS",
+                    "SF_FACADE_GLASS",
+                    "SF_CANYON_GLASS",
+                    "SF_WINDOW_DEPTH",
+                    "SF_WINDOW_SUNLIGHT",
+                    "SF_HYBRID_ROOMS",
+                    "SF_ROOM_DEPTH",
+                    "SF_OFFICE_FLOORS",
+                    "SF_LIT_ROOMS",
+                ]);
+            }
+            fold_const_false(s, &flags)
+        }
+        CITY_GLASS => fold_const_false(
+            s,
+            &[
+                // `CITY_GLASS` draws opaque kit glass splits and non-landmark/special `F_GLASS`
+                // models: keeps room raymarching, shop interiors, window optics, and RT glass
+                // reflections while compiling out streets, CC0 wall PBR, patina, far boxes,
+                // structures, tunnels, seabed, house, foliage, vehicles, and clearcoat.
+                "SF_STREET_PBR",
+                "SF_STREET_WEAR",
+                "SF_STREET_GLARE",
+                "SF_STREET_AGGREGATE",
+                "SF_PLAZA_SETTS",
+                "SF_WALK_RELIEF",
+                "SF_MATTE_WHEEL_PATHS",
+                "SF_AGED_AGGREGATE",
+                "SF_ROAD_WEAR",
+                "SF_PAVEMENT_AGE",
+                "SF_STREETSCAPE_LOOK",
+                "SF_FACADE_WEATHER",
+                "SF_FACADE_CLUTTER",
+                "SF_FACADE_PATINA",
+                "SF_GLOBAL_PATINA",
+                "SF_FAR_FACADE",
+                "SF_FAR_FACADES",
+                "SF_FAR_RELIEF",
+                "SF_HOUSE",
+                "SF_STRUCTURES",
+                "SF_TUNNELS",
+                "SF_STRUCTURE_WEATHER",
+                "SF_SEABED",
+                "SF_COVE_SEDIMENT",
+                "SF_LANDMARK_ACCESS",
+                "SF_PALM",
+                "SF_AAA_LEAF_TINT",
+                "SF_AAA_LEAF_SKY_WRAP",
+                "SF_AAA_LEAF_PALETTE",
+                "SF_CAR_MATERIALS",
+                "SF_CAR_REFLECTIONS",
+                "SF_CAR_LAMPS",
+                "SF_CAR_WET",
+                "SF_CAR_FINISH",
+                "SF_CAR_SIGNALS",
+                "SF_REAR_LAMPS",
+                "SF_WIRE_LIGHT",
+                "SF_WET_RELIEF",
+                "SF_LAMP_STREAKS",
+                "LK_INTERIOR_PBR",
                 "LK_COAT",
                 "LK_STREAKS",
             ],
@@ -3444,8 +3524,9 @@ const BLEND_GLASS_RT_HOOK: &str = r#"    // (`--glass-rt`) inline 3D hardware ra
 /// `rt_scene` bound at `@group(2)` so transparent (`F_BLEND`) building glass traces crisp
 /// full-resolution 3D reflections inline over transmitted interiors.
 pub fn city_shader_source_blend_rt(rt_scene_group2_wgsl: &str) -> String {
+    let f = shader_features();
     let base = fold_const_false(
-        city_shader_source(),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, f.house, false, false, 0),
         &[
             "SF_STREET_PBR",
             "SF_STREET_WEAR",
@@ -3453,14 +3534,35 @@ pub fn city_shader_source_blend_rt(rt_scene_group2_wgsl: &str) -> String {
             "SF_STREET_AGGREGATE",
             "SF_PLAZA_SETTS",
             "SF_WALK_RELIEF",
+            "SF_MATTE_WHEEL_PATHS",
+            "SF_AGED_AGGREGATE",
+            "SF_ROAD_WEAR",
+            "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
             "SF_STRUCTURE_WEATHER",
+            "SF_PALM",
+            "SF_CAR_MATERIALS",
+            "SF_CAR_REFLECTIONS",
+            "SF_CAR_LAMPS",
+            "SF_CAR_WET",
+            "SF_CAR_FINISH",
             "SF_CAR_SIGNALS",
+            "SF_REAR_LAMPS",
+            "SF_WIRE_LIGHT",
             "SF_FAR_FACADE",
+            "SF_FAR_FACADES",
+            "SF_FAR_RELIEF",
             "SF_STRUCTURES",
+            "SF_TUNNELS",
+            "SF_SEABED",
+            "SF_COVE_SEDIMENT",
             "SF_AAA_BOUNCE",
             "SF_AAA_DETAIL",
+            "SF_WET_RELIEF",
+            "SF_LAMP_STREAKS",
             "SF_RT_SHADOWS",
+            "LK_COAT",
+            "LK_STREAKS",
         ],
     );
     assert!(base.contains(BLEND_GLASS_RT_MARKER), "look_light.wgsl lost its BLEND_GLASS_RT_HOOK marker");
@@ -4674,6 +4776,7 @@ impl LookGpu {
             interior_enclosure: None,
             interior_volumes_buf,
             interior_volumes: Mutex::new(Vec::new()),
+            interior_volumes_active_mask: Mutex::new(None),
             interior_enclosure_synced: Mutex::new(None),
             dining_lamp: [0.;4],
             table_light: [[0.;4];3],
@@ -4824,6 +4927,7 @@ impl LookGpu {
             queue.write_buffer(&self.interior_volumes_buf, 0, bytemuck::cast_slice(clamped));
         }
         *self.interior_volumes.lock().unwrap() = clamped.to_vec();
+        *self.interior_volumes_active_mask.lock().unwrap() = None;
         *self.interior_enclosure_synced.lock().unwrap() = None;
     }
 
@@ -6118,10 +6222,66 @@ impl LookGpu {
         u.lx[17][3] = garage_indoor;
         // (`--interior-volumes`) active volume count in `lx[20].w` and runtime enable in `lx[21].w`
         // (0.0 when disabled or compiled out so outdoor `medium` stays bit-identical).
+        // Explicit volumes are culled on CPU to those within 450 m of the camera (covering all
+        // 420 m RT/DDGI/probe rays in every direction) or intersecting the view frustum, avoiding
+        // 16-entry SSBO scans on every pixel when outdoors far from interior boxes.
         if self.options.interior_volumes && self.compiled.interior_volumes_active() {
-            let explicit_len = self.interior_volumes.lock().unwrap().len();
-            let count = if explicit_len > 0 {
-                explicit_len.min(crate::interior_volumes::MAX_INTERIOR_VOLUMES)
+            let explicit = self.interior_volumes.lock().unwrap();
+            let count = if !explicit.is_empty() {
+                let planes = crate::frustum_planes(cam.view_proj());
+                let eye = cam.eye;
+                let mut mask: u64 = 0;
+                let mut active: Vec<crate::interior_volumes::InteriorVolume> = Vec::with_capacity(explicit.len());
+                for (i, v) in explicit.iter().enumerate() {
+                    let [ox, oz, w, d] = v.origin_extent;
+                    let [ax, az, bx, bz] = v.inv_basis;
+                    let det = ax * bz - az * bx;
+                    let pad = v.y_bounds_flags[3].max(0.05) + 0.5;
+                    let (mn, mx) = if det.abs() < 1e-8 || w <= 0.0 || d <= 0.0 {
+                        ([ox - 1e6, v.y_bounds_flags[0] - pad, oz - 1e6], [ox + 1e6, v.y_bounds_flags[1] + pad, oz + 1e6])
+                    } else {
+                        let inv_det = 1.0 / det;
+                        let across = [bz * inv_det, -bx * inv_det];
+                        let back = [-az * inv_det, ax * inv_det];
+                        let mut mn = [f32::INFINITY, v.y_bounds_flags[0] - pad, f32::INFINITY];
+                        let mut mx = [f32::NEG_INFINITY, v.y_bounds_flags[1] + pad, f32::NEG_INFINITY];
+                        for (cu, ct) in [(0.0, 0.0), (w, 0.0), (0.0, d), (w, d)] {
+                            let x = ox + across[0] * cu + back[0] * ct;
+                            let z = oz + across[1] * cu + back[1] * ct;
+                            mn[0] = mn[0].min(x);
+                            mx[0] = mx[0].max(x);
+                            mn[2] = mn[2].min(z);
+                            mx[2] = mx[2].max(z);
+                        }
+                        mn[0] -= pad;
+                        mn[2] -= pad;
+                        mx[0] += pad;
+                        mx[2] += pad;
+                        (mn, mx)
+                    };
+                    let dx = (mn[0] - eye.x).max(0.0).max(eye.x - mx[0]);
+                    let dy = (mn[1] - eye.y).max(0.0).max(eye.y - mx[1]);
+                    let dz = (mn[2] - eye.z).max(0.0).max(eye.z - mx[2]);
+                    let near_rt = dx * dx + dy * dy + dz * dz <= 450.0 * 450.0;
+                    let in_frustum = near_rt || planes.iter().all(|pl| {
+                        let vx = if pl.x >= 0.0 { mx[0] + 10.0 } else { mn[0] - 10.0 };
+                        let vy = if pl.y >= 0.0 { mx[1] + 10.0 } else { mn[1] - 10.0 };
+                        let vz = if pl.z >= 0.0 { mx[2] + 10.0 } else { mn[2] - 10.0 };
+                        pl.x * vx + pl.y * vy + pl.z * vz + pl.w >= 0.0
+                    });
+                    if in_frustum {
+                        mask |= 1u64 << i;
+                        active.push(*v);
+                    }
+                }
+                let mut prev = self.interior_volumes_active_mask.lock().unwrap();
+                if *prev != Some(mask) {
+                    if !active.is_empty() {
+                        queue.write_buffer(&self.interior_volumes_buf, 0, bytemuck::cast_slice(&active));
+                    }
+                    *prev = Some(mask);
+                }
+                active.len().min(crate::interior_volumes::MAX_INTERIOR_VOLUMES)
             } else if let Some(enc) = self.interior_enclosure {
                 let mut synced = self.interior_enclosure_synced.lock().unwrap();
                 if *synced != Some(enc) {

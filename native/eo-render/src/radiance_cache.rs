@@ -510,6 +510,20 @@ impl ProbeScheduler {
         self.dirty_queues.iter().map(VecDeque::len).sum()
     }
 
+    /// True if any cascade origin will scroll at `camera_pos` (used to burst back to full
+    /// probe budget on camera scroll/teleport while keeping fully converged steady-state lean).
+    pub fn will_scroll(&self, camera_pos: Vec3) -> bool {
+        for c in 0..CASCADES {
+            let Some(prev) = self.origins[c] else {
+                return true;
+            };
+            if cascade_scroll_origin(Some(prev), camera_pos, CASCADE_DIMS[c], CASCADE_SPACING[c]) != prev {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Advance the 3 toroidal cascades for `camera_pos`, appending any invalidated probe flat
     /// indices to `out_resets` and populating up to `budget` entries `[cascade, tx, ty, tz]`
     /// into `out_updates`. Returns `(scrolled_count, active_count)`.
@@ -717,6 +731,9 @@ struct RcRuntimeState {
     scratch_resets: Vec<u32>,
     scratch_updates: Vec<[u32; 4]>,
     stats: RadianceCacheStats,
+    /// Full-budget convergence countdown (96 frames on cold start / teleport = 6 full passes over
+    /// all 16,128 probes; 8 frames on small walking slice scrolls) before cruising at 512 probes/frame.
+    converge_frames: u32,
 }
 
 /// GPU 3-cascade toroidal world-space multi-bounce DDGI radiance cache.
@@ -1033,6 +1050,7 @@ impl RadianceCache {
                 scratch_resets: Vec::with_capacity(TOTAL_PROBES),
                 scratch_updates: Vec::with_capacity(MAX_ACTIVE_PROBES),
                 stats: RadianceCacheStats::default(),
+                converge_frames: 96,
             }),
             target_bytes: compute_target_bytes(),
         }
@@ -1105,15 +1123,34 @@ impl RadianceCache {
             return;
         }
 
-        let budget = (self.config.active_probes_per_frame as usize).clamp(1, MAX_ACTIVE_PROBES);
         let rays_per_probe = self.config.rays_per_probe.clamp(8, MAX_RAYS_PER_PROBE);
-        let RcRuntimeState { scheduler, scratch_resets, scratch_updates, stats } = &mut *st;
+        let RcRuntimeState { scheduler, scratch_resets, scratch_updates, stats, converge_frames } = &mut *st;
+        // Once all 16,128 probes have finished >= 6 full convergence passes (`converge_frames == 0`),
+        // no dirty probes remain, and the camera is not scrolling a cascade slice, cruise at 512 probes
+        // x full 32 rays/probe (zero angular variance loss), bursting back to 1,024 immediately on scroll/warp.
+        let steady_state = *converge_frames == 0
+            && scheduler.dirty_backlog() == 0
+            && !scheduler.will_scroll(camera_pos)
+            && self.config.active_probes_per_frame == MAX_ACTIVE_PROBES as u32
+            && self.config.rays_per_probe == DEFAULT_RAYS_PER_PROBE;
+        let budget = if steady_state {
+            512
+        } else {
+            (self.config.active_probes_per_frame as usize).clamp(1, MAX_ACTIVE_PROBES)
+        };
         let (scrolled, active) = scheduler.step(
             camera_pos,
             budget,
             scratch_resets,
             scratch_updates,
         );
+        if scrolled > MAX_ACTIVE_PROBES {
+            *converge_frames = 96;
+        } else if scrolled > 0 {
+            *converge_frames = (*converge_frames).max(8);
+        } else if scheduler.dirty_backlog() == 0 && *converge_frames > 0 {
+            *converge_frames -= 1;
+        }
 
         let origins = scheduler.origins();
         let mut origin_spacing = [[0.0f32; 4]; CASCADES];
@@ -1223,7 +1260,9 @@ impl RadianceCache {
 
     /// Force full cascade invalidation on the next update (e.g. TOD jump or instant warp).
     pub fn reset(&self) {
-        self.state.lock().unwrap().scheduler.reset();
+        let mut st = self.state.lock().unwrap();
+        st.scheduler.reset();
+        st.converge_frames = 96;
     }
 
     pub fn irr_view(&self) -> &wgpu::TextureView {

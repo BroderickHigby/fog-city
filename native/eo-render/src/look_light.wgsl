@@ -243,7 +243,21 @@ fn lk_cascade(c: i32, world: vec3<f32>, ng: vec3<f32>, bounded: bool) -> f32 {
 // narrow a penumbra, the cascade's 3 x 3 tent stands. Both discs are
 // constant Vogel tables (PS_SEARCH_DISC, PS_FILTER_DISC) turned by `rot`
 // (cos, sin): one rotation a pixel, not a sine and a cosine a tap.
-fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, rot: vec2<f32>) -> f32 {
+// 8-tap true Vogel disc (r = sqrt((i + 0.5) / 8), theta = i * golden angle) for narrow
+// penumbrae (rf <= 2.3 texels): 8 overlapping 2x2 bilinear hardware PCF taps cover 32
+// texels across an area of <= 16.6 texels^2 (2x oversampled, continuous soft edge).
+const PS_FILTER_DISC_8: array<vec2<f32>, 8> = array<vec2<f32>, 8>(
+    vec2<f32>(0.250000, 0.000000),
+    vec2<f32>(-0.319290, 0.292329),
+    vec2<f32>(0.048850, -0.556878),
+    vec2<f32>(0.402402, 0.524950),
+    vec2<f32>(-0.738515, -0.130762),
+    vec2<f32>(0.700039, -0.444329),
+    vec2<f32>(-0.236190, 0.869893),
+    vec2<f32>(-0.448009, -0.858364),
+);
+
+fn lk_cascade_soft(c: i32, world: vec3<f32>, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>) -> f32 {
     let nl = dot(ng, look.key_dir.xyz);
     // On extreme grazing faces where direct sun is nearly parallel to the surface,
     // fall back to the grazing-protected hardware tent.
@@ -254,6 +268,14 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
     let grazing_pad = (1.0 - clamp(nl, 0.0, 1.0)) * 0.75 * b.y;
     let dims = vec2<f32>(textureDimensions(lk_shadow_map).xy);
     let texel = 1.0 / dims.x;
+    // Match search radius cap to the filter cap (6 texels) so the 12 Vogel search taps
+    // cover the actual filter footprint densely, and keep a grazing floor so grazing faces
+    // stay smoothly filtered instead of collapsing back to the narrow tent.
+    let rs_base = clamp(PS_MAX_SPREAD_M / b.z, 1.0, min(PS_MAX_RADIUS_TEXELS, 6.0));
+    let rs = min(rs_base, max(rs_base * g_fade, 3.0));
+    if (rs <= PS_TENT_TEXELS) {
+        return -1.0;
+    }
     // the receiver's plane: dz per uv (rows r0, r1 and the normal solved for the tangent offset).
     let m = look.cascade_vp[c];
     let r0 = vec3<f32>(m[0].x, m[1].x, m[2].x);
@@ -268,26 +290,54 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
     }
     let gmax = PS_MAX_PLANE_SLOPE * b.z / (b.w * texel);
     g = clamp(g, vec2<f32>(-gmax), vec2<f32>(gmax));
-    // Match search radius cap to the filter cap (6 texels) so the 12 Vogel search taps
-    // cover the actual filter footprint densely, and keep a grazing floor so grazing faces
-    // stay smoothly filtered instead of collapsing back to the narrow tent.
-    let base = uv * dims;
-    let rs_base = clamp(PS_MAX_SPREAD_M / b.z, 1.0, min(PS_MAX_RADIUS_TEXELS, 6.0));
-    let rs = min(rs_base, max(rs_base * g_fade, 3.0));
-    if (rs <= PS_TENT_TEXELS) {
-        return -1.0;
+    let zb = z + grazing_pad;
+    // Fast rotation-free 2-stage hardware 2x2 bilinear PCF early-out BEFORE view_proj/IGN/trig:
+    // Stage 1 probes 4 inner axis points (16 texels); if mixed, jump straight to blocker search.
+    // Stage 2 probes 4 outer 45-deg diagonal points (32 texels total); if all agree, return
+    // 1.0 or 0.0 immediately, skipping mat4*vec4 + IGN + cos/sin + 12-tap search + 16-tap filter.
+    let r_in = (0.36 * rs) * texel;
+    let gx_in = g.x * r_in;
+    let gy_in = g.y * r_in;
+    let s4 = textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + vec2<f32>(r_in, 0.0), c, zb + gx_in)
+           + textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv - vec2<f32>(r_in, 0.0), c, zb - gx_in)
+           + textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + vec2<f32>(0.0, r_in), c, zb + gy_in)
+           + textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv - vec2<f32>(0.0, r_in), c, zb - gy_in);
+    if (s4 <= 0.004 || s4 >= 3.996) {
+        let r_out = (0.76 * rs) * texel * 0.70710678;
+        let o_d0 = vec2<f32>(r_out, r_out);
+        let o_d1 = vec2<f32>(-r_out, r_out);
+        let gd0 = dot(g, o_d0);
+        let gd1 = dot(g, o_d1);
+        let s4_out = textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + o_d0, c, zb + gd0)
+                   + textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv - o_d0, c, zb - gd0)
+                   + textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + o_d1, c, zb + gd1)
+                   + textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv - o_d1, c, zb - gd1);
+        if (s4 >= 3.996 && s4_out >= 3.996) {
+            return 1.0;
+        }
+        if (s4 <= 0.004 && s4_out <= 0.004) {
+            return 0.0;
+        }
     }
+    // Penumbra pixel: compute static IGN phase rotation lazily only when filtering.
+    let cp = frame.view_proj * vec4<f32>(world, 1.0);
+    let sp = floor((cp.xy / max(cp.w, 1e-6) * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(textureDimensions(lk_ao)) * 2.0);
+    let ign = fract(52.9829189 * fract(dot(sp, vec2<f32>(0.06711056, 0.00583715))));
+    let a = ign * 6.2831853;
+    let rot = vec2<f32>(cos(a), sin(a));
+    let base = uv * dims;
+    let graz = 1.0 - lk_smooth(0.10, 0.45, nl);
+    let rf_max = min(rs, 6.0);
+    let rf_floor = min(mix(1.75, 2.35, graz), rf_max);
     let ms = mat2x2<f32>(rot.x, rot.y, -rot.y, rot.x) * rs;
-    var nb = 0.0;
     var dz_min = 1e9;
     var dz_sum = 0.0;
     var dz_cnt = 0.0;
     for (var i = 0u; i < PS_SEARCH_TAPS; i = i + 1u) {
         let t = clamp(floor(base + ms * PS_SEARCH_DISC[i]), vec2<f32>(0.0), dims - 1.0);
         let d = textureLoad(lk_shadow_map, vec2<i32>(t), c, 0);
-        let zp = z + grazing_pad + dot(g, (t + 0.5 - base) * texel);
+        let zp = zb + dot(g, (t + 0.5 - base) * texel);
         if (d < zp) {
-            nb = nb + 1.0;
             let h = (zp - d) * b.w;
             if (h > PS_MIN_CASTER_M) {
                 dz_min = min(dz_min, h);
@@ -296,32 +346,8 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
             }
         }
     }
-    let graz = 1.0 - lk_smooth(0.10, 0.45, nl);
-    let rf_max = min(rs, 6.0);
-    let rf_floor = min(mix(1.75, 2.35, graz), rf_max);
-    // Verify sparse-disc early-outs against a gapless 4-tap bilinear box covering
-    // [-1.95, +1.95]^2 texels around uv (with receiver-plane slope) so thin 1-texel
-    // shadow edges or sunlit slits never snap along texel-grid boundaries.
-    if (nb < 0.5 || nb > f32(PS_SEARCH_TAPS) - 0.5) {
-        let hc = min(0.5 * rf_floor, 0.95) * texel;
-        let zb = z + grazing_pad;
-        var chk = 0.0;
-        for (var j = 0u; j < 4u; j = j + 1u) {
-            let ox = select(-hc, hc, (j & 1u) != 0u);
-            let oy = select(-hc, hc, (j & 2u) != 0u);
-            let o = vec2<f32>(ox, oy);
-            chk = chk + textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + o, c, zb + dot(g, o));
-        }
-        if (nb < 0.5 && chk > 3.996) {
-            return 1.0;
-        }
-        if (nb > f32(PS_SEARCH_TAPS) - 0.5 && chk < 0.004) {
-            return 0.0;
-        }
-    }
     // Blend nearest caster with mean caster distance for spatial stability, and keep the
-    // filter radius within the dense coverage of 16 overlapping 2x2 bilinear hardware PCF taps
-    // so the penumbra reads as a continuous soft shadow rather than discrete texel blocks.
+    // filter radius within dense overlapping 2x2 bilinear hardware PCF coverage.
     var rf = rf_floor;
     if (dz_cnt >= 0.5) {
         let dz = mix(dz_min, dz_sum / dz_cnt, 0.35);
@@ -330,12 +356,22 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
     let mf = mat2x2<f32>(rot.x, rot.y, -rot.y, rot.x) * (rf * texel);
     var s = 0.0;
     var wsum = 0.0;
-    for (var i = 0u; i < PS_FILTER_TAPS; i = i + 1u) {
-        let tap = PS_FILTER_DISC[i];
-        let o = mf * tap;
-        let w = exp(-1.25 * dot(tap, tap));
-        s = s + w * textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + o, c, z + grazing_pad + dot(g, o));
-        wsum = wsum + w;
+    if (rf <= 2.35) {
+        for (var i = 0u; i < 8u; i = i + 1u) {
+            let tap = PS_FILTER_DISC_8[i];
+            let o = mf * tap;
+            let w = exp(-1.25 * dot(tap, tap));
+            s = s + w * textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + o, c, zb + dot(g, o));
+            wsum = wsum + w;
+        }
+    } else {
+        for (var i = 0u; i < PS_FILTER_TAPS; i = i + 1u) {
+            let tap = PS_FILTER_DISC[i];
+            let o = mf * tap;
+            let w = exp(-1.25 * dot(tap, tap));
+            s = s + w * textureSampleCompareLevel(lk_shadow_map, lk_shadow_cmp, uv + o, c, zb + dot(g, o));
+            wsum = wsum + w;
+        }
     }
     return s / max(wsum, 1e-6);
 }
@@ -346,17 +382,13 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
 // spatially-ordered phase turn (no temporal crawl, no horizontal Bayer bands)
 // and blends cascade splits smoothly.
 fn lk_cascades_soft(c0: i32, world: vec3<f32>, ng: vec3<f32>, vd: f32) -> f32 {
-    let cp = frame.view_proj * vec4<f32>(world, 1.0);
-    let sp = floor((cp.xy / max(cp.w, 1e-6) * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(textureDimensions(lk_ao)) * 2.0);
-    let ign = fract(52.9829189 * fract(dot(sp, vec2<f32>(0.06711056, 0.00583715))));
-    let a = ign * 6.2831853;
     let b = look.cascade_bias[c0];
     let graz = 1.0 - lk_smooth(0.02, 0.42, dot(ng, look.key_dir.xyz));
     let nb = b.x + b.z * (1.65 * graz);
     let clip = look.cascade_vp[c0] * vec4<f32>(world + ng * nb, 1.0);
     let uv = vec2<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
     let z = clip.z + b.y;
-    var vis = lk_cascade_soft(c0, uv, z, b, ng, vec2<f32>(cos(a), sin(a)));
+    var vis = lk_cascade_soft(c0, world, uv, z, b, ng);
     if (vis < 0.0) {
         vis = lk_cascade(c0, world, ng, false);
     }
@@ -759,6 +791,13 @@ const LK_GLASS_COAT: bool = true;
 const LK_GLASS: bool = true;
 const LK_COAT: bool = true;
 const LK_STREAKS: bool = true;
+// Folded per specialized opaque G-buffer pipeline in `lib.rs` when hardware compute `rt_reflect`
+// already replaces opaque reflections: eliminates ~650 lines of dead Hi-Z fragment SSR from AGX
+// register allocation while preserving park-lake SSR (`LK_FRAG_SSR_ANY = true` on `CITY_GENERAL`),
+// non-RT fallbacks, transparent glass, and cars untouched.
+const LK_FRAG_SSR_COMPLEX: bool = true;
+const LK_FRAG_SSR_ANY: bool = true;
+const LK_RT_OPAQUE_REFL: bool = false;
 // sf:INTERIOR_PBR+
 
 /// (`--interior-pbr`) The walkable market's enclosure weight (look.rs `InteriorEnclosure`, its
@@ -1041,7 +1080,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
         cloud_t = sky_cloud_transmittance(world);
         var contact_vis = 1.0;
-        if (!lk_no_contact_shadow) {
+        if (!lk_no_contact_shadow && sun_vis > 0.0) {
             contact_vis = sky_contact_shadow(world, ng);
         }
         let kv = vec3<f32>(sun_vis, cloud_t, contact_vis);
@@ -1233,8 +1272,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         irr = amb_irradiance(av, n, env_e * env_i);
         // the ground bounce (`--ground-bounce`, ambient.wgsl): light from the
         // sunlit open ground below (look.lx[0].yzw, zero while off or at night).
+        // Upward-facing surfaces (`n.y >= 0.985`, e.g. streets, sidewalks, flat roofs)
+        // have lower-hemisphere share <= 0.0075 (< 0.25/255 sRGB); skip the 3D ground lookup.
         if (AMB_SHADER_LEVELS > 0u) {
-            if (n.y < 0.9999 && any(look.lx[0].yzw > vec3<f32>(0.0))) {
+            if (n.y < 0.985 && any(look.lx[0].yzw > vec3<f32>(0.0))) {
                 let ag = amb_ground(world, ng);
                 if (ag.w > 0.0) { irr += amb_bounce(ag, n, lk_cloud_t(world, &cloud_t)); }
             }
@@ -1570,14 +1611,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
 // sf:LIGHT_BALANCE&GLASS_RT-
-    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lk_iv_skip_rt;
+    let lk_rt_opaque_cov = (SF_GLASS_RT || LK_RT_OPAQUE_REFL) && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lk_iv_skip_rt;
 // sf:LIGHT_BALANCE&GLASS_RT+
     // (`--light-balance`, light_balance.rs) the wet film on the ground is not traced: its one
     // ~0.45-0.5 lobe at half resolution is mostly sky misses, a light grey wash over the wet
     // road. It keeps the screen-space reflection, the unified environment and its streaks;
     // near-mirror water (puddles, ponds: LB_MIRROR_ROUGH) stays traced.
     let lb_wet_film = (LB_PARTS & LB_PART_WET) != 0u && !glass && !kitchen && ng.y > 0.6 && sky_w2_water > 0.0 && rough > LB_MIRROR_ROUGH;
-    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film && !lk_iv_skip_rt;
+    let lk_rt_opaque_cov = (SF_GLASS_RT || LK_RT_OPAQUE_REFL) && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film && !lk_iv_skip_rt;
 // sf:end
     let lk_rt_blend_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && !lk_blend_rt_skip && rough <= 0.20 && lk_vd > 0.0 && lk_vd < 180.0;
 // sf:UNIFIED_REFLECT+
@@ -1799,7 +1840,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_rt_fss = fss * spec_occ;
     var lk_rt_n = ng;
     var lk_rt_is_glass = false;
-    if (SF_GLASS_RT && !glass && !kitchen && ng.y > 0.7 && sky_streak_w > 0.05 && rough <= 0.45) {
+    if ((SF_GLASS_RT || LK_RT_OPAQUE_REFL) && !glass && !kitchen && ng.y > 0.7 && sky_streak_w > 0.05 && rough <= 0.45) {
         // Hardware RT traces real curb/car/building occlusion; keep wet puddle/rut reflections crisp near curbs.
         lk_rt_fss = fss * mix(spec_occ, 1.0, 0.55 * clamp(sky_streak_w, 0.0, 1.0));
     }

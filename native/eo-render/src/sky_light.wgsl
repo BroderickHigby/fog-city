@@ -40,21 +40,27 @@ fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
         jit = fract(52.9829189 * fract(dot(sp0, vec2<f32>(0.06711056, 0.00583715))));
     }
     let max_dz = select(0.5, 0.54, cine);
+    let c0 = look.ao_vp * vec4<f32>(start, 1.0);
+    let dc = look.ao_vp * vec4<f32>(l, 0.0);
+    let z0 = dot(start - look.ao_cam.xyz, look.ao_fwd.xyz);
+    let dz_dir = dot(l, look.ao_fwd.xyz);
+    let dims_f = vec2<f32>(dims);
+    let dims_max = dims - 1;
     var hits = 0.0;
     for (var i = 0; i < 8; i = i + 1) {
         let u = select(f32(i + 1) / 8.0, (f32(i) + 0.25 + 0.70 * jit) / 8.0, cine);
         let step_m = select(0.85 * u, 0.90 * (0.30 * u + 0.70 * u * u), cine);
-        let p = start + l * step_m;
-        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        let clip = c0 + dc * step_m;
         if (clip.w <= 1e-3) {
             break;
         }
-        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        let inv_w = 1.0 / clip.w;
+        let uv = vec2<f32>(clip.x * inv_w * 0.5 + 0.5, 0.5 - clip.y * inv_w * 0.5);
         if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
             break;
         }
-        let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
-        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * dims_f), vec2<i32>(0), dims_max), 0).r;
+        let zr = z0 + dz_dir * step_m;
         let dz = zr - z;
         if (z > 0.0 && dz > bias && dz < max_dz) {
             let w = select(1.0, smoothstep(bias, bias * 2.15, dz) * (1.0 - smoothstep(0.24, 0.54, dz)) * mix(1.40, 0.62, u), cine);
@@ -572,6 +578,9 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
     let tz = u32(clamp(log(vz / skyu.cluster.x) / log(skyu.cluster.y / skyu.cluster.x) * f32(g.z), 0.0, f32(g.z) - 1.0));
     let c = (tz * g.y + ty) * g.x + tx;
     let count = min(sky_clusters[c], SKY_CLUSTER_CAP);
+    if (count == 0u && !(LK_STREAKS && SKY_CINE_FULL && sky_streak_w > 0.0)) {
+        return vec3<f32>(0.0);
+    }
     let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
     var out = vec3<f32>(0.0);
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
@@ -1032,6 +1041,9 @@ fn gl_enclosure(world: vec3<f32>) -> f32 {
     let tz = u32(clamp(log(vz / skyu.cluster.x) / log(skyu.cluster.y / skyu.cluster.x) * f32(g.z), 0.0, f32(g.z) - 1.0));
     let c = (tz * g.y + ty) * g.x + tx;
     let count = min(sky_clusters[c], SKY_CLUSTER_CAP);
+    if (count == 0u) {
+        return 1.0;
+    }
     let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
     var share = 1.0;
     for (var k = 0u; k < count; k = k + 1u) {
@@ -1452,11 +1464,14 @@ fn sky_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32
 }
 
 fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, lake_in: bool) -> vec4<f32> {
+    if (!LK_FRAG_SSR_ANY) {
+        return vec4<f32>(0.0);
+    }
     let lake = SF_PARK_MATERIALS && lake_in;
-    if (!lake && sky_sr_on()) {
+    if (LK_FRAG_SSR_COMPLEX && !lake && sky_sr_on()) {
         return sky_sr_ssr(world, n, v, rough); // (`--screen-reflect`)
     }
-    if (!lake && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+    if (LK_FRAG_SSR_COMPLEX && !lake && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
         return sky_ssr_cine(world, n, v, rough); // (`--look cinematic`, stage L3)
     }
 // sf:INTERIOR_VOLUMES+

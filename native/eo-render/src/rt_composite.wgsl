@@ -248,12 +248,13 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
         }
 // sf:end
         let fade = (1.0 - lk_smooth(rc_view.gi.z, rc_view.gi.w, vd)) * rc_view.gi.y * day_gi;
+        if (fade > 0.0) {
 // sf:RT_REFINE-
         let s = rc_upsample(rc_gi, rc_gi_z, p, vd);
 // sf:RT_REFINE+
         let s = rc_upsample(rc_gi, rc_gi_z, p, vd, n_up);
 // sf:end
-        if (fade > 0.0 && s.w > 0.0) {
+        if (s.w > 0.0) {
             let ga = textureLoad(rc_gb_a, p, 0);
             let gb = textureLoad(rc_gb_b, p, 0);
             let n = normalize(gn.xyz * 2.0 - 1.0);
@@ -289,14 +290,15 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             dbg = select(select(s.v.rgb, vec3<f32>(s.v.a), rc_view.misc.z < 2.5), traced, rc_view.misc.z < 1.5);
             any_term = true;
         }
+        }
     }
 // sf:RADIANCE_CACHE+
     if (rc_view.shadow_dbg.z > 0.5 && (rc_view.misc.x <= 0.5 || rc_view.shadow_dbg.w > 0.5)) {
-        let world_rc = rel + look.cam_pos.xyz;
-        let v_rc = normalize(-rel + vec3<f32>(1e-6, 0.0, 0.0));
-        let ddgi = rc_sample_irradiance(world_rc, n_up, v_rc);
         let rc_dbg = rc_view.shadow_dbg.w;
         if (rc_dbg > 0.5) {
+            let world_rc = rel + look.cam_pos.xyz;
+            let v_rc = normalize(-rel + vec3<f32>(1e-6, 0.0, 0.0));
+            let ddgi = rc_sample_irradiance(world_rc, n_up, v_rc);
             if (rc_dbg > 2.5) {
                 dbg = vec3<f32>(ddgi.a);
             } else if (rc_dbg > 1.5) {
@@ -310,18 +312,40 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             any_term = true;
         } else {
             let dist_fade = 1.0 - lk_smooth(220.0, 320.0, vd);
-            if (ddgi.a > 0.001 && dist_fade > 0.001) {
-                let ga = textureLoad(rc_gb_a, p, 0);
+            if (dist_fade > 0.001) {
                 let gb = textureLoad(rc_gb_b, p, 0);
-                if (max(gb.r, max(gb.g, gb.b)) > 1e-4) {
-                    let inside_rc = smoothstep(0.05, 0.35, in_box);
-                    let amb_scale = mix(1.0, 0.22, inside_rc);
-                    let ao_rc = rc_multi_bounce(mix(gb.a, 1.0, 0.35));
-                    let ddgi_e = ddgi.rgb + look.ambient.xyz * amb_scale;
-                    let traced_rc = gb.rgb * ddgi_e * ao_rc;
-                    let blend_w = mix(0.65, 0.45, inside_rc) * ddgi.a * dist_fade;
-                    add = add + blend_w * (traced_rc - ga.rgb);
-                    any_term = true;
+                let gb_rgb = gb.rgb * select(1.0, 1.0 / 3.0, rc_view.shadow_dbg.z > 1.5);
+                if (max(gb_rgb.r, max(gb_rgb.g, gb_rgb.b)) > 1e-4) {
+                    var ddgi: vec4<f32>;
+                    if (rc_dbg < -0.5) {
+                        // Half-resolution pre-evaluated DDGI irradiance (`rc_eval_half` bound in
+                        // `rc_gi`/`rc_gi_z`) with normal+depth joint-bilateral upsample and exact
+                        // full-res fallback on rejected 1-px silhouette edges.
+                        let hs = rc_upsample_shadow(rc_gi, rc_gi_z, p, vd, n_up);
+                        if (hs.w > 0.0) {
+                            ddgi = hs.v;
+                        } else {
+                            ddgi = rc_sample_irradiance(rel + look.cam_pos.xyz, n_up, normalize(-rel + vec3<f32>(1e-6, 0.0, 0.0)));
+                        }
+                    } else {
+                        ddgi = rc_sample_irradiance(rel + look.cam_pos.xyz, n_up, normalize(-rel + vec3<f32>(1e-6, 0.0, 0.0)));
+                    }
+                    if (ddgi.a > 0.001) {
+                        let ga = textureLoad(rc_gb_a, p, 0);
+                        var ga_rgb = ga.rgb;
+                        if (rc_view.shadow_dbg.z > 1.5) {
+                            let ga_p = clamp(ga.rgb, vec3<f32>(0.0), vec3<f32>(0.999));
+                            ga_rgb = (ga_p / (vec3<f32>(1.0) - ga_p)) / max(look.key.w, 1e-3);
+                        }
+                        let inside_rc = smoothstep(0.05, 0.35, in_box);
+                        let amb_scale = mix(1.0, 0.22, inside_rc);
+                        let ao_rc = rc_multi_bounce(mix(gb.a, 1.0, 0.35));
+                        let ddgi_e = ddgi.rgb + look.ambient.xyz * amb_scale;
+                        let traced_rc = gb_rgb * ddgi_e * ao_rc;
+                        let blend_w = mix(0.65, 0.45, inside_rc) * ddgi.a * dist_fade;
+                        add = add + blend_w * (traced_rc - ga_rgb);
+                        any_term = true;
+                    }
                 }
             }
         }
@@ -345,7 +369,7 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
         }
 // sf:end
         var s = RcSample(vec4<f32>(0.0), 0.0);
-        if (!rc_skip_refl) {
+        if (fade > 0.0 && !rc_skip_refl) {
             if (is_glass) {
                 let gv = textureLoad(rc_glass_refl, p, 0);
                 s = RcSample(gv, select(0.0, 1.0, gv.a >= 0.0));
@@ -394,8 +418,9 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     }
     if (rc_view.shadow.x > 0.5) {
         let fade = (1.0 - lk_smooth(rc_view.shadow.z, rc_view.shadow.w, vd)) * rc_view.shadow.y;
+        if (fade > 0.0) {
         let s = rc_upsample_shadow(rc_shadow, rc_shadow_z, p, vd, n_up);
-        if (fade > 0.0 && s.w > 0.0) {
+        if (s.w > 0.0) {
             let gk = textureLoad(rc_gb_k, p, 0);
             let vis_raw = clamp(s.v.r, 0.0, 1.0);
             let vis_rt_opaque = mix(1.0, vis_raw, clamp(look.key_dir.w, 0.0, 1.0));
@@ -434,6 +459,7 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
                 }
             }
             any_term = true;
+        }
         }
     }
     if (!any_term) {
