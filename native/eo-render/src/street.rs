@@ -135,6 +135,9 @@ pub mod sem_flags {
     pub const TAPER: u32 = 1 << 5;
     pub const BUS_STOP: u32 = 1 << 6;
     pub const NO_PARK_ZONE: u32 = 1 << 7;
+    pub const STAIR_TREAD: u32 = 1 << 10;
+    pub const STAIR_RISER: u32 = 1 << 11;
+    pub const STAIR_LANDING: u32 = 1 << 12;
     /// Internal validity bit set automatically by `to_gpu_with_semantics` so
     /// zero-initialized GPU arena slots unambiguously fall back to legacy `eo-street`.
     pub const VALID: u32 = 1 << 31;

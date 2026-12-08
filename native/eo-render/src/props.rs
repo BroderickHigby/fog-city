@@ -189,6 +189,26 @@ fn prop_shader_validates_each_combination_using_tree_wind_weight() {
             assert!(source.contains(&format!("const SF_AAA_LEAF_PALETTE: bool = {};", aaa_buildings & crate::look::AAA_LEAF_PALETTE != 0)), "the palette follows its bit");
         }
     }
+    // Validate full `--play-look --game-cinematic` permutation on real `prop_draw_source` & `leaf_pbr_source`.
+    let gc_features = ShaderFeatures {
+        cinematic: true,
+        cinematic_shaders: true,
+        game_cinematic: true,
+        taa_polish: true,
+        aaa_buildings: crate::look::AAA_ALL,
+        nature: crate::look::NATURE_ALL,
+        ..ShaderFeatures::ALL
+    };
+    for (label, src) in [
+        ("prop_draw_source (game_cinematic)", crate::look::with_shader_features(gc_features, prop_draw_source)),
+        ("leaf_pbr_source (game_cinematic)", crate::look::with_shader_features(gc_features, leaf_pbr_source)),
+    ] {
+        let module = wgpu::naga::front::wgsl::parse_str(&src)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+    }
 }
 
 /// (`--leaf-pbr`) the leaf pipeline's module parses and validates with each nature and detail

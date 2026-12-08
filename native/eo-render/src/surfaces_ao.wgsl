@@ -156,9 +156,13 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
-    let tan_bias = select(0.03, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
+    let gc_outdoor_bias = select(0.03, mix(0.005, 0.03, smoothstep(1.5, 22.0, vd)), SF_GAME_CINEMATIC);
+    let tan_bias = select(gc_outdoor_bias, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
     let macro_reach = select(0.0, min(0.45 * focal / max(vd, 0.1), 42.0), interior_macro);
     var macro_vis = 0.0;
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL-
+    let gc_tan_bias = select(0.03, mix(0.005, 0.03, smoothstep(1.5, 22.0, vd)), SF_GAME_CINEMATIC);
 // sf:end
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
@@ -202,9 +206,9 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // Coplanar detail (paint lifted 12 mm, a kerb lip seen edge-on)
                 // is not an occluder: under 3 cm above the tangent plane is open.
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL-
-                if (dot(delta, N) < 0.03) {
+                if (dot(delta, N) < gc_tan_bias) {
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
-                if (dot(delta, N) < tan_bias) { // (`--interior-pbr` / `--interior-volumes`: 4 mm up close indoors)
+                if (dot(delta, N) < tan_bias) { // (`--interior-pbr` / `--interior-volumes` / `--game-cinematic`: 4-5 mm up close)
 // sf:end
                     continue;
                 }

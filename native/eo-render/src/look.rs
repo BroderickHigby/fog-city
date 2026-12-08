@@ -595,6 +595,14 @@ pub struct LookOptions {
     /// cinema-lens bloom weighting (`ShaderFeatures::cinematic_shaders`, `SF_CINEMATIC_SHADERS`).
     /// Off: restores the prior output and zero extra shader work on `medium`.
     pub cinematic_shaders: bool,
+    /// (`--game-cinematic` / `--no-game-cinematic`; opt-in, off in every tier and `--play-look`)
+    /// Physically based game cinematography lookdev (`ShaderFeatures::game_cinematic`,
+    /// `SF_GAME_CINEMATIC`): removes unmotivated world rim/indigo/veiling-glare lifts, tightens
+    /// near-field outdoor GTAO/SSGI tangent bias & wet specular occlusion, adds anthropogenic
+    /// stair/wall/handrail wear & micro-beveling, fixes vertical wall & handrail wetness routing,
+    /// adds backlit botanical petal translucency on terraced switchback flowers, and upgrades
+    /// post-TAA film grain to 2-octave dye-cloud grain at all resolutions. Off: compiled out, 0 ms.
+    pub game_cinematic: bool,
     /// (`--rt-contact` / `--no-rt-contact`; off by default in every tier and the play look)
     /// Ray-traced contact grounding (rt_contact.rs): near-field traced occlusion folded into the
     /// occlusion target, and contact-true primary RT sun shadows (`ShaderFeatures::rt_contact`).
@@ -919,6 +927,7 @@ impl Default for LookOptions {
             street_pbr: false,
             air_lens: false,
             cinematic_shaders: false,
+            game_cinematic: false,
             rt_contact: false,
             interior_volumes: false,
             far_haze: false,
@@ -2058,6 +2067,9 @@ pub struct ShaderFeatures {
     /// forward-scattered crepuscular shafts, filmic halation/finish, 4K clarity/grain, and
     /// cinema-lens bloom weights. Opt-in (`ALL` and `NONE` leave it false; inert on `medium`).
     pub cinematic_shaders: bool,
+    /// Physically based game cinematography lookdev (`--game-cinematic`; `SF_GAME_CINEMATIC`,
+    /// `// sf:GAME_CINEMATIC+`). Opt-in (`ALL` and `NONE` leave it false; zero cost when off).
+    pub game_cinematic: bool,
     /// Night practicals: the lamps' pools, glare and low beams (`--night-light`; `SF_NIGHT_LIGHT`,
     /// `// sf:NIGHT_LIGHT+`; eo-sky `night::night_light`). Opt-in (`ALL` and `NONE` leave it false).
     pub night_light: bool,
@@ -2137,6 +2149,7 @@ impl ShaderFeatures {
         light_balance: false,
         air_lens: false,
         cinematic_shaders: false,
+        game_cinematic: false,
         night_light: false,
         window_glass: false,
         car_rt: false,
@@ -2193,6 +2206,7 @@ impl ShaderFeatures {
         light_balance: false,
         air_lens: false,
         cinematic_shaders: false,
+        game_cinematic: false,
         night_light: false,
         window_glass: false,
         car_rt: false,
@@ -2304,6 +2318,7 @@ impl ShaderFeatures {
             light_balance: crate::light_balance::enabled(),
             air_lens: o.look.is_cinematic() && o.air_lens,
             cinematic_shaders: o.look.is_cinematic() && o.cinematic_shaders,
+            game_cinematic: o.game_cinematic,
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
@@ -2446,6 +2461,7 @@ impl ShaderFeatures {
         l.sky.bloom_karis &= self.bloom_karis;
         l.air_lens &= self.air_lens;
         l.cinematic_shaders &= self.cinematic_shaders;
+        l.game_cinematic &= self.game_cinematic;
         l.rt_contact &= self.rt_contact;
         l.interior_volumes &= self.interior_volumes_active();
         l.far_haze &= self.far_haze;
@@ -2567,6 +2583,7 @@ impl ShaderFeatures {
                 ("SF_FAR_CITY", self.far_city),
                 ("SF_AIR_LENS", self.air_lens),
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
+                ("SF_GAME_CINEMATIC", self.game_cinematic),
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
             ]
@@ -2754,6 +2771,7 @@ fn sf_select_full(
         // (`--far-city`) the far layer's canyons and lit storeys (hlod_draw.wgsl; the one key-light hook in look_light.wgsl)
         "FAR_CITY" => f.far_city,
         "LIGHT_BALANCE" => f.light_balance,
+        "GAME_CINEMATIC" => f.game_cinematic,
         "AIR_LENS" => f.air_lens,
         // (`--far-haze`) the skyline aerial's day pull-back toward the sun only (sky_resolve.wgsl)
         "FAR_HAZE" => f.far_haze,
