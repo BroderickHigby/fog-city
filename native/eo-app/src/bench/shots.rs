@@ -1083,7 +1083,10 @@ pub fn inside_building(world: &World, eye: Vec3) -> Option<Value> {
     None
 }
 
-/// The build, read once: the commit it was built from and the checkout's state now.
+/// The build, read once: the commit it was built from, the checkout's state now, and every
+/// data table read at run time with its digest and the copy it came from (eo-data `tables`:
+/// "checkout", or "built-in" with `--no-live-data` or outside the build folder;
+/// `builtin_sha256` only where the checkout's file differs from the binary's copy).
 pub fn build_json(repo: &Path) -> Value {
     let git = |a: &[&str]| -> Option<String> {
         let o = std::process::Command::new("git").arg("-C").arg(repo).args(a).output().ok()?;
@@ -1094,6 +1097,7 @@ pub fn build_json(repo: &Path) -> Value {
         "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
         "checkout_commit": git(&["rev-parse", "HEAD"]),
         "checkout_changed_tracked_files": git(&["status", "--porcelain", "--untracked-files=no"]).map(|s| s.lines().filter(|l| !l.trim().is_empty()).count()),
+        "tables": eo_data::tables::report().iter().map(|r| json!({ "path": r.path, "copy": r.origin.name(), "sha256": r.sha256, "builtin_sha256": r.builtin_sha256 })).collect::<Vec<_>>(),
     })
 }
 

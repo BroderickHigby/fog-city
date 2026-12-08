@@ -478,6 +478,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             // the underwater light and effects (render-only, eo-render `water::UNDERWATER_FX_*` reads them)
             s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
             "--no-real-stature" => {} // read by eo-data (stature.rs): drawn people only
+            s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {} // read by eo-data (tables.rs): every data table from the binary's built-in copy
             // Underground stations (opt-in; world switch initialized at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),

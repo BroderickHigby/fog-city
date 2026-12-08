@@ -1328,6 +1328,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_landmarks::features::GG3_SWITCHES.contains(&s) => {} // read by its crate (the terrain surface)
             s if eo_landmarks::hill_rock::SWITCHES.contains(&s) => {} // read by its crate (the scanned rock; --no-hill-rock)
             s if s == eo_structures::NO_JOIN_WARM_SWITCH => {} // read by its crate (stage A6's probe streets build each solve's tiles as they are read)
+            s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {} // read by its crate (every data table from the binary's built-in copy)
             s if eo_water::switches::GG3_SWITCHES.contains(&s) => {} // read by its crate (the surf and bathymetry)
             s if s == eo_render::water::SEA_EASE_SWITCH => {} // read by its crate (a new sea plan eased in)
             s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {} // read by its crate (the underwater light and effects)
@@ -3455,6 +3456,8 @@ fn cc0_res_flags() -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // the data tables' built-in copies, before anything reads a table (eo_data::tables; `--no-live-data`)
+    eo_builtin::install();
     // SAFETY: the environment file is applied before startup reads settings or starts workers.
     unsafe { environment::load()? };
     perf_log::init_from_cli_and_env();
@@ -3617,6 +3620,17 @@ mod tests {
         let a = super::parse_args_from(&raw(&["--play-look", "--pier-piles", "--fish-flight", "--kelp-variety", "--no-fish-flight"])).unwrap();
         assert_eq!(a.look.habitat_env, ENV_PIER_PILES | ENV_KELP_VARIETY);
         let _ = ENV_FISH_FLIGHT;
+    }
+
+    /// `--no-live-data` (eo-data `tables`, read by that crate: every data table from the
+    /// binary's built-in copy) parses in every mode this parser and `--connect` take.
+    #[test]
+    fn the_live_data_kill_switch_parses_in_every_mode() {
+        let form = eo_data::tables::NO_LIVE_DATA_SWITCH.to_string();
+        assert!(super::parse_args_from(&[form.clone()]).is_ok());
+        assert!(super::parse_args_from(&[form.clone(), "--play-look".into()]).is_ok(), "with --play-look");
+        assert!(super::parse_args_from(&["--quality".into(), "hyper".into(), form.clone()]).is_ok(), "with --quality");
+        assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form]).is_ok(), "with --connect");
     }
 
     /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`, read by that crate)

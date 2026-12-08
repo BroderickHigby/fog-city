@@ -51,6 +51,7 @@ new blind review can change it.
 | `eo-net` | Online foundation: UDP transport, handshake, snapshots, client prediction and interpolation. No GPU. |
 | `eo-server` | The headless authoritative server binary, scripted bots and network benches. No GPU. |
 | `eo-app` | The game binary: window, fly-through, `--play`, `--ui`, `--connect`, and the offscreen bench. |
+| `eo-builtin` | The copies of the crates' data tables built into eo-app and eo-server (`eo_data::tables`): the tables the crates read at run time, kept here so a table edit rebuilds this crate and the binaries, not every crate that reads it. No GPU. |
 
 Other folders:
 
@@ -121,6 +122,16 @@ cargo run --release -p eo-app -- --ui          # title screen, HUD and pause men
 
 The first start is slow: the city is read, models and building tiles are
 cooked and cached, and shaders are built. Later starts read the cache.
+
+The landmark tables (`eo-landmarks/data/*.json`) are read at run time
+(`eo_data::tables`), not compiled into the crates that use them. A binary
+run from the folder it was built in reads them from there, so an edit shows
+on the next run with no build, and its log names each table that differs
+from the binary's own copy (`eo-builtin`) with both SHA-256 digests. A copy
+run from elsewhere (an evidence `bin/` folder, a packaged build) and
+`--no-live-data` use the binary's own copies. Shot manifests list every
+table read, its digest and the copy used (`build.tables`). A `cargo build`
+after an edit rebuilds `eo-builtin`, `eo-server` and `eo-app` only.
 
 The release profile keeps line-level debug information (`debug = 1`), and
 dependencies are optimised in the dev profile too, so a debug build is
@@ -1020,6 +1031,7 @@ online, and crate-level kill switches.
 | Area | Switches |
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--cc0-4k` / `--no-cc0-4k`, `--cc0-res 2048\|4096` (selects 4K 4096 px CC0 PBR material arrays by default; `--no-cc0-4k` / `--cc0-res 2048` restores 2048 px), `--no-floating-docks` |
+| Data tables | `--no-live-data` (every table read through eo-data `tables`, the landmark tables in `eo-landmarks/data/`, from the copy built into the binary, `eo-builtin`, as before they were read at run time; also `EO_LIVE_DATA=0`) |
 | People's height | `--no-real-stature` (the Rocketbox adults at their authored 1.72-1.87 m instead of the mean US adult height of their sex) |
 | Doors and storeys (the 1:1 world) | `--no-real-doors` (door leaves as drawn before, down to 1.52 m, and base plinths across ground doors, garages and shop fronts), `--no-stucco-storey-heights` (the stucco rows' previous storey stack) |
 | Houses on their walks (on by default) | `--no-row-front-floor` (a stucco row's front looked up by the chooser's outline index, as before), `--no-front-walk-floor` (kit floors as before PR #54), `--no-front-yards` (the frontage stops at the property line again; no driveways, paths, beds or lawns) |
@@ -1294,6 +1306,7 @@ take effect on the next launch. An absent file uses normal defaults.
 | --- | --- |
 | `EO_BUILD_COMMIT` | Compile-time commit hash (`eo-app/build.rs`), recorded in shot/photo manifests |
 | `EO_REPO_ROOT` | The repository root, if it cannot be found from the working directory |
+| `EO_LIVE_DATA` | `0`: every data table from the binary's built-in copy, as `--no-live-data` (eo-data `tables.rs`) |
 | `EO_NATIVE_CACHE` | The cache folder (default `native/cache/`, inside the game's folder in a packaged build) |
 | `EO_CC0_CACHE` | Optional separate cache directory for cooked CC0 texture sets |
 | `EO_PHOTOS_DIR` | Where photo mode saves its pictures (default: `photos` in the application-data folder) |
@@ -2245,7 +2258,8 @@ What the tests cover, in short:
 - **Data and assets** (`eo-data`, `eo-assets`): the real files load with the
   expected counts; every GLB matches its manifest digest, and a corrupted or
   truncated file is refused and never cached; cooked models and caches round
-  trip exactly.
+  trip exactly. `eo-builtin`: every table read at run time has a built-in
+  copy, each copy is the checkout's file and parses.
 - **Planners and ports** (`eo-kit`, `eo-street`, `eo-look`, `eo-water`,
   `eo-sim`, `eo-player`): answers compared with the reference fixtures in
   each crate's `data/` folder; byte-identical output when planned again in

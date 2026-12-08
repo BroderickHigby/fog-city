@@ -1059,6 +1059,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
             s if s == eo_render::water::SEA_EASE_SWITCH => {}
+            // eo-data tables.rs reads `--no-live-data` (every data table from the binary's built-in copy)
+            s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {}
             // the underwater environment's opt-in parts (read by apply_cove_look)
             s if eo_render::ocean_life::is_env_switch(s) => {}
             // the underwater light and effects (eo-render water.rs reads them)

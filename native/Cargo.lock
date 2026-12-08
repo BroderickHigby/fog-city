@@ -625,6 +625,7 @@ dependencies = [
  "eo-agents",
  "eo-assets",
  "eo-audio",
+ "eo-builtin",
  "eo-data",
  "eo-farshore",
  "eo-hills",
@@ -680,6 +681,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "eo-builtin"
+version = "0.1.0"
+dependencies = [
+ "eo-data",
+ "serde_json",
 ]
 
 [[package]]
@@ -860,6 +869,7 @@ name = "eo-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "eo-builtin",
  "eo-data",
  "eo-net",
  "eo-player",
