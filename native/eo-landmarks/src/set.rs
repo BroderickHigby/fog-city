@@ -1291,7 +1291,7 @@ impl LandmarkSet {
         for p in b.parts {
             // a part without a kit finish draws its vertex colour at its own roughness and metalness.
             let material = plain_material(p.rough, p.metal, match p.key {
-                "floor" => "sidewalk",
+                "floor" | "ribbon-cream" | "ribbon-runner:granite" => "sidewalk",
                 "glass" | "shop" | "skylight" => "facade-glass",
                 _ => "facade-masonry",
             });
