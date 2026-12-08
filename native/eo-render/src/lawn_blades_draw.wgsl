@@ -258,7 +258,7 @@ fn lawn_vs(
         if (edge_w > 0.04) {
             let e_dir2 = edge_lean / edge_w;
             let spill_k = smoothstep(0.18, 0.85, edge_w) * smoothstep(0.10, 0.62, s1) * (1.0 - fade_far * 0.65);
-            let fwd_xz = e_dir2 * (0.032 * spill_k);
+            let fwd_xz = e_dir2 * (0.036 * spill_k);
             let fwd_y = -(n_terr.x * fwd_xz.x + n_terr.z * fwd_xz.y) / max(n_terr.y, 0.35);
             root_blade = root_blade + vec3<f32>(fwd_xz.x, fwd_y, fwd_xz.y) + up * (0.012 * spill_k);
             let jit_ang = (s0 - 0.5) * 1.04;
@@ -314,7 +314,7 @@ fn lawn_vs(
             // Irregular flush border clumps arch 12-20 cm horizontally low right over the flush
             // sidewalk/curb/walkway lip, breaking the razor-straight polygon seam organically.
             edge_spill = smoothstep(0.18, 0.85, edge_w) * smoothstep(0.10, 0.62, s1) * (1.0 - fade_far * 0.65);
-            bend = bend + edge_spill * mix(0.105, 0.205, s2);
+            bend = bend + edge_spill * mix(0.120, 0.220, s2);
             arch_drop = mix(arch_drop, min(arch_drop + 0.14, 0.50), edge_spill);
         }
     }
@@ -459,11 +459,11 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
     var ggp_base = select(vec3<f32>(0.078, 0.116, 0.028), vec3<f32>(0.092, 0.112, 0.024), LB_LAWN_MIX);
     if (LB_LAWN_PHOTOREAL) {
         // Under overcast (`sun_contrast_pr == 0`), match `landmarks_surface.wgsl` muted olive-khaki
-        // hillside terrain 1:1 (eliminating the 0-12 m emerald foreground band); under clear sun /
-        // cast shadow, retain warm golden-olive sunlit chlorophyll depth across SF lawns.
-        let dol_ov = vec3<f32>(0.0420, 0.0470, 0.0094);
+        // hillside terrain 1:1 in both hue AND luminance; under clear sun / cast shadow, retain
+        // warm golden-olive sunlit chlorophyll depth across SF lawns.
+        let dol_ov = vec3<f32>(0.0445, 0.0495, 0.0098);
         let dol_su = vec3<f32>(0.0485, 0.0665, 0.0114);
-        let ggp_ov = vec3<f32>(0.0445, 0.0505, 0.0102);
+        let ggp_ov = vec3<f32>(0.0470, 0.0530, 0.0106);
         let ggp_su = vec3<f32>(0.0525, 0.0740, 0.0132);
         dol_base = mix(dol_ov, dol_su, sun_contrast_pr);
         ggp_base = mix(ggp_ov, ggp_su, sun_contrast_pr);
@@ -579,8 +579,8 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
         var root_tint = select(vec3<f32>(0.90, 0.94, 0.80), vec3<f32>(0.94, 0.88, 0.66), LB_LAWN_MIX);
         var tip_tint = select(vec3<f32>(1.28, 1.32, 0.66), vec3<f32>(1.26, 1.20, 0.62), LB_LAWN_MIX);
         if (LB_LAWN_PHOTOREAL) {
-            let rt_ov = vec3<f32>(0.84, 0.80, 0.62);
-            let tt_ov = vec3<f32>(1.00, 0.98, 0.78);
+            let rt_ov = vec3<f32>(0.94, 0.90, 0.70);
+            let tt_ov = vec3<f32>(1.18, 1.14, 0.84);
             let rt_sh = vec3<f32>(0.84, 0.88, 0.68);
             let tt_sh = vec3<f32>(0.86, 1.18, 0.86);
             let rt_su = vec3<f32>(0.92, 0.92, 0.66);
@@ -682,15 +682,15 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
         shade_n = normalize(mix(n_terr, n_rib, 0.28));
         if (LB_LAWN_PHOTOREAL) {
             // Velvety inter-tuft root cavity occlusion in close-up cast shadow (`Crush < 1.5%`)
-            // and 1:1 terrain-matched overcast AO so 0-12 m foreground blades blend seamlessly
-            // into muted olive hillsides with zero bright stripe or black rings.
-            let root_floor = mix(0.44, mix(0.30, 0.32, s_vis), sun_contrast_pr);
-            let ao_top = mix(0.82, mix(1.06, 1.14, s_vis), sun_contrast_pr);
+            // and 1:1 luminance-matched overcast AO so 0-12 m foreground blades blend invisibly
+            // into muted olive hillsides with zero bright or dark foreground band.
+            let root_floor = mix(0.72, mix(0.30, 0.32, s_vis), sun_contrast_pr);
+            let ao_top = mix(1.04, mix(1.06, 1.14, s_vis), sun_contrast_pr);
             let ao_vert = mix(root_floor, ao_top, smoothstep(0.0, 0.30, t_v));
-            let tuft_occ = mix(mix(0.86, mix(0.74, 0.78, s_vis), sun_contrast_pr), 1.03, smoothstep(0.0, 0.50, crown_r * 0.48 + t_v * 0.82));
+            let tuft_occ = mix(mix(0.96, mix(0.74, 0.78, s_vis), sun_contrast_pr), 1.03, smoothstep(0.0, 0.50, crown_r * 0.48 + t_v * 0.82));
             let midrib_ao = 1.0 - mix(0.03, 0.12, sun_contrast_pr) * (1.0 - smoothstep(0.0, 0.28, abs(side_u)));
             let ao_near = clamp(ao_vert * tuft_occ * midrib_ao * trunk_ao, 0.24, 1.16);
-            let ao_far = mix(mix(0.72, 0.92, sun_contrast_pr), mix(0.80, 1.08, sun_contrast_pr), smoothstep(0.0, 0.45, t_v));
+            let ao_far = mix(mix(0.92, 0.92, sun_contrast_pr), mix(1.00, 1.08, sun_contrast_pr), smoothstep(0.0, 0.45, t_v));
             ao = mix(ao_near, ao_far, fade_far);
             // Subtle sunlit tip radiance lift (zero overcast yellowing).
             let tip_lift = mix(1.0, mix(1.00, 1.11, smoothstep(0.18, 0.78, t_v)), sun_contrast_pr * s_vis);

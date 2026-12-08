@@ -345,14 +345,14 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                             has_grad = true;
                         }
                         if (has_grad) {
-                            let gn = normalize(vec3<f32>(-clamp(dxy, -1.5, 1.5), 1.0, -clamp(dzy, -1.5, 1.5)));
+                            let gn = normalize(vec3<f32>(-clamp(dxy, -1.2, 1.2), 1.0, -clamp(dzy, -1.2, 1.2)));
                             nv.x = gn.x;
                             nv.z = gn.z;
                         }
                     }
                 }
                 if (ov_grass > 0.5) {
-                    lawn_w = max(lawn_w, 0.86);
+                    lawn_w = max(lawn_w, 0.88);
                 }
             }
         }
@@ -380,10 +380,16 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     if (lawn_w < min_lawn_w) {
         return;
     }
-    let ny2 = 1.0 - nv.x * nv.x - nv.z * nv.z;
-    // Relax sloped-shoulder culling under LB_LAWN_PHOTOREAL (ny >= 0.42) so sunlit blades cover
-    // steep sloped median shoulders right up to the curb top.
+    var ny2 = 1.0 - nv.x * nv.x - nv.z * nv.z;
+    // Relax sloped-shoulder culling under LB_LAWN_PHOTOREAL (ny >= 0.42), and keep steep grassy
+    // `ground_overlay` curb-transition lips (`ov_grass > 0.5`) populated right up to the curb top.
     let min_ny2 = select(0.4624, 0.1764, LB_LAWN_PHOTOREAL);
+    if (LB_LAWN_PHOTOREAL && ov_grass > 0.5 && ny2 < min_ny2) {
+        let h_len = max(length(vec2<f32>(nv.x, nv.z)), 1e-4);
+        nv.x = nv.x * (0.85 / h_len);
+        nv.z = nv.z * (0.85 / h_len);
+        ny2 = 1.0 - nv.x * nv.x - nv.z * nv.z;
+    }
     if (ny2 < min_ny2) {
         return;
     }

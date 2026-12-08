@@ -5384,6 +5384,7 @@ fn nt_apply_palm_mulch(
     dpx: vec3<f32>,
     dpy: vec3<f32>,
     collar: vec2<f32>,
+    shade_boost: f32,
 ) {
     let cw = collar.x;
     if (cw <= 0.005) {
@@ -5392,41 +5393,43 @@ fn nt_apply_palm_mulch(
     let kw = collar.y;
     let p = world.xz;
     let fw = max(length(dpx), length(dpy));
-    let keep_chip = 1.0 - smoothstep(0.015, 0.11, fw);
+    let keep_chip = 1.0 - smoothstep(0.015, 0.12, fw);
     let n_broad = st_noise(p / 0.55 + vec2<f32>(2.4, 8.1));
     let n_chunk = st_noise(p * 11.5 + vec2<f32>(4.9, 6.2));
     let n_chip = st_noise(p * 21.0 + vec2<f32>(7.3, 1.9));
     let n_fine = mix(0.5, st_noise(p * 44.0 + vec2<f32>(11.2, 5.7)), keep_chip);
     let n_fiber = mix(0.5, st_noise(p * 78.0 + vec2<f32>(3.7, 13.4)), keep_chip);
     // Warm multi-value California redwood bark mulch, root-flare soil & pale dry palm-fiber debris
-    // with high chip-to-crevice contrast so the shared apron reads clearly from 8-12 m in shade.
-    let dark_humus = vec3<f32>(0.032, 0.024, 0.015);
-    let root_earth = vec3<f32>(0.088, 0.066, 0.044);
-    let bark_russet = vec3<f32>(0.148, 0.098, 0.056);
-    let dry_fiber = vec3<f32>(0.215, 0.178, 0.128);
-    var mulch = mix(dark_humus, root_earth, smoothstep(0.20, 0.74, n_broad * 0.52 + n_chunk * 0.48));
-    let chip_mask = smoothstep(0.46, 0.80, n_chunk * 0.45 + n_chip * 0.55);
-    mulch = mix(mulch, bark_russet, chip_mask * 0.72);
-    let fiber_mask = smoothstep(0.62, 0.88, n_chip * 0.35 + n_fine * 0.40 + n_fiber * 0.25);
-    mulch = mix(mulch, dry_fiber, fiber_mask * (0.48 + 0.42 * keep_chip));
+    // calibrated to read clearly (sRGB ~45-95) even under heavy cast palm-canopy shade (`shadow_curb`).
+    let dark_humus = vec3<f32>(0.048, 0.035, 0.022);
+    let root_earth = vec3<f32>(0.145, 0.108, 0.072);
+    let bark_russet = vec3<f32>(0.245, 0.162, 0.092);
+    let dry_fiber = vec3<f32>(0.365, 0.300, 0.215);
+    var mulch = mix(dark_humus, root_earth, smoothstep(0.18, 0.72, n_broad * 0.52 + n_chunk * 0.48));
+    let chip_mask = smoothstep(0.44, 0.78, n_chunk * 0.45 + n_chip * 0.55);
+    mulch = mix(mulch, bark_russet, chip_mask * 0.74);
+    let fiber_mask = smoothstep(0.60, 0.86, n_chip * 0.35 + n_fine * 0.40 + n_fiber * 0.25);
+    mulch = mix(mulch, dry_fiber, fiber_mask * (0.50 + 0.42 * keep_chip));
     if (cc0_on(CC0_RUN_GROUND)) {
         let fr = fa_frame(n);
         let uv = vec2<f32>(dot(world, fr.t), dot(world, fr.b));
         let du = vec2<f32>(dot(dpx, fr.t), dot(dpx, fr.b));
         let dv = vec2<f32>(dot(dpy, fr.t), dot(dpy, fr.b));
+        // `lm_cc0_tap` already returns mean-normalized albedo in [0.48, 1.58]; keep dark floor >= 0.68
+        // so 4K dirt grain enhances chip relief without crushing cast-shadow mulch to black.
         let tap = lm_cc0_tap(uv, du, dv, CC0_L_PARK_DIRT, vec2<f32>(1.45, 1.45), false);
-        mulch = mulch * mix(vec3<f32>(1.0), tap.alb.rgb, 0.52);
+        mulch = mulch * mix(vec3<f32>(1.0), max(tap.alb.rgb, vec3<f32>(0.68)), 0.45);
         (*s).n = normalize(mix((*s).n, lm_blend_cc0_normal(n, fr.t, fr.b, tap.n, 0.56), cw));
     }
-    // Gentle root-flare depth around trunk bases (never crushed to pure black in cast shadow).
-    mulch = mulch * mix(1.0, 0.82, kw);
+    // Preserve warm cast-shadow indirect bounce and clean collar AO (do not inherit crushed turf AO!).
+    mulch = mulch * mix(1.0, 0.88, kw) * shade_boost;
     (*s).albedo = mix((*s).albedo, mulch, cw);
     (*s).rough = mix((*s).rough, 0.92, cw);
-    (*s).ao = clamp((*s).ao * mix(1.0, mix(0.90, 0.68, kw), cw), 0.24, 1.0);
+    (*s).ao = mix((*s).ao, mix(0.94, 0.84, kw), cw);
 }
 
 fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
-    if (w.y <= 0.0 || n.y < 0.5) {
+    if (w.y <= 0.0 || (n.y < 0.5 && !(LB_LAWN_PHOTOREAL && w.x > 0.05 && n.y >= 0.02))) {
         return;
     }
     let v = normalize(frame.cam_pos.xyz - world);
@@ -5538,6 +5541,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     var pr_crevice_ao = 1.0;
     var pr_trim_crease = 0.0;
     var pr_collar = vec2<f32>(0.0);
+    var pr_mulch_boost = 1.0;
     if (LB_LAWN_PHOTOREAL) {
         let dist_t = length(frame.cam_pos.xyz - world);
         let env_i_pr = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
@@ -5545,10 +5549,11 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let amb_len = max(length(sky_irr_pr), 0.05);
         let wx_ov_t = smoothstep(0.15, 0.65, clamp(look.wx.x, 0.0, 1.0));
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len) * (1.0 - wx_ov_t);
+        pr_mulch_boost = 1.0 + (1.0 - share) * sun_contrast * 0.65 * (0.55 + 0.45 * clamp(wall_lift - 1.0, 0.0, 1.0));
 
         // Completely replace planar-XZ stretched vertical ribbing from `cc0_ground` on sloped
-        // median shoulders (`n.y < 0.95`) with un-stretched isotropic 3D turf albedo, AO & normal
-        // BEFORE any downstream mixing (never inheriting striped `dot(alb, luma)`!).
+        // median shoulders & near-vertical curb transitions (`n.y < 0.95`) with un-stretched
+        // isotropic 3D turf/soil grain BEFORE any downstream mixing.
         let slope_bank = smoothstep(0.95, 0.72, n.y) * w.x;
         if (slope_bank > 0.005) {
             let fine_iso = 1.0 - smoothstep(0.03, 0.22, fw);
@@ -5557,8 +5562,11 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
             let iso_c = lm_noise(world * 19.0 + vec3<f32>(11.3, 8.7, 2.9));
             let iso_mod = clamp(1.0 + iso_a * 0.14 + iso_b * 0.10 + iso_c * 0.06 * fine_iso, 0.78, 1.22);
             let iso_base = mix(vec3<f32>(0.043, 0.049, 0.010), vec3<f32>(0.046, 0.058, 0.011), sun_contrast);
-            let iso_turf = iso_base * iso_mod;
-            alb = mix(alb, iso_turf, slope_bank * 0.94);
+            // Steep curb-skirt transitions (`n.y < 0.55`, e.g. `shadow_curb` median edges) settle
+            // into grounded dark turf/soil instead of bright neon yellow-green faces.
+            let curb_seam = smoothstep(0.55, 0.18, n.y);
+            let iso_turf = mix(iso_base, vec3<f32>(0.036, 0.040, 0.016), curb_seam * 0.85) * iso_mod;
+            alb = mix(alb, iso_turf, slope_bank * 0.96);
             let iso_ao = clamp(0.76 + iso_a * 0.14 + iso_b * 0.08, 0.58, 0.96);
             (*s).ao = mix((*s).ao, iso_ao, slope_bank * 0.92);
             (*s).n = normalize(mix((*s).n, n, slope_bank * 0.95));
@@ -5629,7 +5637,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     (*s).ao = mix((*s).ao, max((*s).ao, ao_sh_floor), (1.0 - share) * w.x);
     if (LB_LAWN_PHOTOREAL) {
         (*s).ao = clamp((*s).ao * pr_crevice_ao * (1.0 - 0.34 * pr_trim_crease), 0.22, 1.0);
-        nt_apply_palm_mulch(s, world, n, dpx, dpy, pr_collar);
+        nt_apply_palm_mulch(s, world, n, dpx, dpy, pr_collar, pr_mulch_boost);
     }
 // sf:end
 // sf:TURF&TURF_SWARD+
@@ -5700,7 +5708,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     if (LB_LAWN_PHOTOREAL) {
         (*s).ao = clamp((*s).ao * ts_ao_mod, mix(0.45, 0.34, ts_soil_w), 1.10);
         let ts_dist = length(frame.cam_pos.xyz - world);
-        nt_apply_palm_mulch(s, world, n, dpx, dpy, nt_palm_mulch_collar(p, ts_dist));
+        nt_apply_palm_mulch(s, world, n, dpx, dpy, nt_palm_mulch_collar(p, ts_dist), 1.0);
     }
 // sf:end
 // sf:TURF+

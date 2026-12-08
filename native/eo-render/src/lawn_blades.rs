@@ -63,7 +63,7 @@ const LB_OV_SIDE: usize = 256;
 const LB_OV_CELLS: usize = LB_OV_SIDE * LB_OV_SIDE;
 const LB_OV_HEADER_WORDS: usize = 4; // word 0 = base_y.to_bits(), words 1..3 reserved
 const LB_OV_SLOT_WORDS: usize = LB_OV_HEADER_WORDS + LB_OV_CELLS / 2; // 32,772 u32 (16-byte aligned)
-const LB_OV_MAX_SLOTS: usize = 160;
+const LB_OV_MAX_SLOTS: usize = 512;
 /// Coarse vertical-wall / elevated-concrete bitmask per chunk under `--lawn-photoreal` (0.50 m cell)
 /// so flush sidewalks/walkways/curbs get overhanging grass clumps while tall retaining walls keep
 /// blades tucked cleanly outside the concrete face.
@@ -231,6 +231,46 @@ fn set_wall_bit(wall_mask: &mut [u32], ci: usize, wx: usize, wz: usize) -> bool 
     }
     wall_mask[word_idx] |= bit_mask;
     true
+}
+
+/// Sample the exact `ground_overlay` cell `(ov_y, is_grass)` at mask cell `(mx, mz)`.
+#[inline]
+fn sample_ov_cell(
+    ov_slots: &[u32],
+    ov_data: &[u32],
+    ci: usize,
+    mx: usize,
+    mz: usize,
+    mask_side: usize,
+) -> Option<(f32, bool)> {
+    if ov_slots.is_empty() || ci >= ov_slots.len() {
+        return None;
+    }
+    let slot = ov_slots[ci];
+    if slot == u32::MAX || (slot as usize + 1) * LB_OV_SLOT_WORDS > ov_data.len() {
+        return None;
+    }
+    let base_y = f32::from_bits(ov_data[slot as usize * LB_OV_SLOT_WORDS]);
+    let ox = ((mx * LB_OV_SIDE) / mask_side).min(LB_OV_SIDE - 1);
+    let oz = ((mz * LB_OV_SIDE) / mask_side).min(LB_OV_SIDE - 1);
+    unpack_ov_cell(read_ov_u16(ov_data, slot, ox, oz), base_y)
+}
+
+/// Barycentric height of triangle `(a, b, c)` at 2D plan point `(px, pz)`.
+/// For near-vertical wall/curb-face quads (`area2 ~ 0`), returns the top edge `max(a.y, b.y, c.y)`.
+#[inline]
+fn tri_y_at_2d(px: f32, pz: f32, a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f32 {
+    let area2 = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+    if area2.abs() < 1e-5 {
+        return a[1].max(b[1]).max(c[1]);
+    }
+    let inv = 1.0 / area2;
+    let w0 = ((b[0] - px) * (c[2] - pz) - (b[2] - pz) * (c[0] - px)) * inv;
+    let w1 = ((c[0] - px) * (a[2] - pz) - (c[2] - pz) * (a[0] - px)) * inv;
+    let w2 = 1.0 - w0 - w1;
+    let (cw0, cw1, cw2) = (w0.max(0.0), w1.max(0.0), w2.max(0.0));
+    let sum = (cw0 + cw1 + cw2).max(1e-5);
+    (cw0 * a[1] + cw1 * b[1] + cw2 * c[1]) / sum
 }
 
 /// Sample max valid `ground_overlay` height in a 3x3 fine-cell neighborhood (`±0.25 m`) around `(mx, mz)`.
@@ -450,7 +490,7 @@ fn apply_street_pack_into(
 
     let ov_enabled = photoreal && !ov_slots.is_empty();
     let ov_step = chunk_m / LB_OV_SIDE as f32;
-    let ov_pad = 0.04f32;
+    let ov_pad = 0.08f32;
     let ov_pad_sq = ov_pad * ov_pad;
 
     // 1. Lift chunk vertices (and under photoreal, fine 0.25 m `ground_overlay` height/grass slots)
@@ -529,20 +569,21 @@ fn apply_street_pack_into(
 
                             let idx = v_base + lz * CHUNK_SIDE + lx;
                             let cur = chunk_verts[idx];
-                            if tri_y > cur.y + 0.002 {
-                                let old_lw = ((cur.packed >> 24) & 0xff) as f32 / 255.0;
-                                let new_lw = if photoreal && tri_max_lw > 0.12 {
-                                    old_lw.max((bw0 * la + bw1 * lb_w + bw2 * lc).max(tri_max_lw * 0.85).min(0.90))
-                                } else {
-                                    old_lw
-                                };
+                            let old_lw = ((cur.packed >> 24) & 0xff) as f32 / 255.0;
+                            let target_lw = if photoreal && tri_max_lw > 0.12 {
+                                old_lw.max((bw0 * la + bw1 * lb_w + bw2 * lc).max(tri_max_lw * 0.85).min(0.90))
+                            } else {
+                                old_lw
+                            };
+                            if tri_y > cur.y + 0.002 || (photoreal && tri_y >= cur.y - 0.06 && target_lw > old_lw + 0.05) {
                                 let old_moist = ((cur.packed >> 8) & 0xff) as f32 / 255.0;
+                                let ny_y = cur.y.max(tri_y);
                                 let tn = [
                                     bw0 * na[0] + bw1 * nb[0] + bw2 * nc[0],
-                                    (bw0 * na[1] + bw1 * nb[1] + bw2 * nc[1]).max(0.05),
+                                    (bw0 * na[1] + bw1 * nb[1] + bw2 * nc[1]).max(if photoreal && tri_max_lw > 0.12 { 0.45 } else { 0.05 }),
                                     bw0 * na[2] + bw1 * nb[2] + bw2 * nc[2],
                                 ];
-                                chunk_verts[idx] = pack_vert(tri_y, tn, new_lw, old_moist);
+                                chunk_verts[idx] = pack_vert(ny_y, tn, target_lw, old_moist);
                                 dirty_verts.insert(ci);
                             }
                         }
@@ -691,7 +732,20 @@ fn apply_street_pack_into(
                         if tmin_y > eff_y + 1.8 || tmax_y < eff_y - 1.2 {
                             continue;
                         }
-                        let is_wall = photoreal && tmax_y > eff_y + 0.24;
+                        let px = cx_world + (mx as f32 + 0.5) * mask_step;
+                        let tri_y = if photoreal { tri_y_at_2d(px, pz, a, b, c) } else { tmax_y };
+                        // Never let buried paving/curb skirts sitting below a raised grassy
+                        // `ground_overlay` bank mask out 3D grass standing on top of the bank.
+                        if ov_enabled {
+                            if let Some((ov_y, true)) = sample_ov_cell(ov_slots, ov_data, ci as usize, mx, mz, mask_side) {
+                                if tri_y < ov_y - 0.025 {
+                                    continue;
+                                }
+                            }
+                        }
+                        // Classify elevated vertical retaining walls using exact barycentric `tri_y`
+                        // at `(px, pz)` (NOT `tmax_y`, so sloping flush sidewalks stay flush!).
+                        let is_wall = photoreal && tri_y > eff_y + 0.22;
                         if already_masked && !is_wall {
                             continue;
                         }
@@ -702,7 +756,6 @@ fn apply_street_pack_into(
                         } else {
                             flush_margin_sq
                         };
-                        let px = cx_world + (mx as f32 + 0.5) * mask_step;
                         if point_in_or_near_tri_2d(px, pz, a, b, c, cell_margin_sq) {
                             if !already_masked {
                                 chunk_mask[word_idx] |= bit_mask;
@@ -1186,7 +1239,9 @@ impl LawnBladesData {
                                 } else if tmin_y > ty + 1.8 || tmax_y < ty - 1.2 {
                                     continue;
                                 }
-                                let is_wall = photoreal && (is_building || tmax_y > ty + 0.24);
+                                let px = cx_world + (mx as f32 + 0.5) * mask_step;
+                                let tri_y = if photoreal && !is_building { tri_y_at_2d(px, pz, a, b, c) } else { tmax_y };
+                                let is_wall = photoreal && (is_building || tri_y > ty + 0.22);
                                 if already_masked && !is_wall {
                                     continue;
                                 }
@@ -1197,7 +1252,6 @@ impl LawnBladesData {
                                 } else {
                                     flush_margin_sq
                                 };
-                                let px = cx_world + (mx as f32 + 0.5) * mask_step;
                                 if point_in_or_near_tri_2d(px, pz, a, b, c, cell_margin_sq) {
                                     mask[word_idx] |= bit_mask;
                                     if is_wall {
@@ -2294,6 +2348,62 @@ mod tests {
             };
             assert!(!is_wall_at(11.1, 15.0), "flush curb meeting raised sloped bank must NOT be classified as a vertical wall");
             assert!(is_wall_at(20.25, 15.0), "0.90 m tall retaining wall MUST be classified in wall_mask");
+        });
+    }
+
+    #[test]
+    fn photoreal_sloping_flush_sidewalk_not_wall_and_buried_paving_unmasked() {
+        let grass_col = pack_rgba(84, 120, 62, 255);
+        sward::with_lawn_photoreal(true, || {
+            // Sloping hillside rising 0.08 m/m along Z (e.g. Dolores St 8% grade!)
+            let verts = make_grid(0.0, 0.0, 8.0, |_, z| 20.0 + z * 0.08, grass_col);
+            let tile = GpuObject::new(ObjectKind::Terrain, [0.0, 20.0, 0.0], [256.0, 45.0, 256.0], 0, 0, 0);
+            let mut data = LawnBladesData::from_scene(&[tile], &verts, &[]).expect("photoreal lawn data");
+            let c0 = data.grid[0] as usize;
+            let n_up = eo_assets::glb::pack_normal(glam::Vec3::Y);
+            // 10 m long flush sidewalk strip along z=[10, 20] rising 0.80 m from 20.82 to 21.62
+            // (its uphill tmax_y is +0.82 m above its downhill end, yet it is flush everywhere!)
+            // plus a raised grassy ground_overlay at x=[30, 32], z=[10, 20] sitting +0.25 m above a buried paving skirt.
+            let pverts = vec![
+                // Sloping flush sidewalk (0..4): x=[10, 13], z=[10, 20], flush +0.02 m above terrain
+                Vertex { pos: [10.0, 20.82, 10.0], normal: n_up, color: pack_rgba(180, 180, 175, 255) },
+                Vertex { pos: [13.0, 20.82, 10.0], normal: n_up, color: pack_rgba(180, 180, 175, 255) },
+                Vertex { pos: [13.0, 21.62, 20.0], normal: n_up, color: pack_rgba(180, 180, 175, 255) },
+                Vertex { pos: [10.0, 21.62, 20.0], normal: n_up, color: pack_rgba(180, 180, 175, 255) },
+                // Raised grassy ground_overlay (4..8): x=[30, 32], z=[10, 20], +0.25 m above terrain
+                Vertex { pos: [30.0, 21.05, 10.0], normal: n_up, color: grass_col },
+                Vertex { pos: [32.0, 21.05, 10.0], normal: n_up, color: grass_col },
+                Vertex { pos: [32.0, 21.85, 20.0], normal: n_up, color: grass_col },
+                Vertex { pos: [30.0, 21.85, 20.0], normal: n_up, color: grass_col },
+                // Buried street skirt under the raised grass bank (8..12): -0.20 m below the grass bank!
+                Vertex { pos: [30.0, 20.85, 10.0], normal: n_up, color: pack_rgba(160, 160, 160, 255) },
+                Vertex { pos: [32.0, 20.85, 10.0], normal: n_up, color: pack_rgba(160, 160, 160, 255) },
+                Vertex { pos: [32.0, 21.65, 20.0], normal: n_up, color: pack_rgba(160, 160, 160, 255) },
+                Vertex { pos: [30.0, 21.65, 20.0], normal: n_up, color: pack_rgba(160, 160, 160, 255) },
+            ];
+            let g_idx = [4u32, 5, 6, 4, 6, 7];
+            let s_idx = [0u32, 1, 2, 0, 2, 3, 8, 9, 10, 8, 10, 11];
+            data.apply_street_pack_cpu([10.0, 20.0, 10.0], [32.0, 22.0, 20.0], &pverts, &g_idx, &s_idx);
+
+            let is_wall_at = |wx: f32, wz: f32| -> bool {
+                let ix = ((wx / data.chunk_m) * LB_WALL_SIDE as f32).floor() as usize;
+                let iz = ((wz / data.chunk_m) * LB_WALL_SIDE as f32).floor() as usize;
+                let bit = iz * LB_WALL_SIDE + ix;
+                (data.wall_mask[c0 * LB_WALL_WORDS + (bit >> 5)] & (1u32 << (bit & 31))) != 0
+            };
+            let mask_words = (data.mask_side * data.mask_side) / 32;
+            let mask_scale = data.mask_side as f32 / data.chunk_m;
+            let is_masked = |wx: f32, wz: f32| -> bool {
+                let mx = (wx * mask_scale).floor() as usize;
+                let mz = (wz * mask_scale).floor() as usize;
+                let bit = mz * data.mask_side + mx;
+                (data.mask[c0 * mask_words + (bit >> 5)] & (1u32 << (bit & 31))) != 0
+            };
+            // Downhill end of 8%-grade flush sidewalk must be masked, yet NOT flagged in wall_mask!
+            assert!(is_masked(11.5, 11.0), "sloping flush sidewalk must still be masked");
+            assert!(!is_wall_at(11.5, 11.0), "sloping flush sidewalk must NOT set wall_mask via uphill tmax_y");
+            // Buried paving sitting below raised grassy ground_overlay must NOT mask out grass on top!
+            assert!(!is_masked(31.0, 15.0), "buried street skirt below raised grassy ground_overlay must not mask grass");
         });
     }
 
