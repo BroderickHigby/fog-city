@@ -153,6 +153,11 @@ fn sp_table_n(k: u32, s: f32, n: f32) -> f32 {
 fn sp_delta(k: u32, s: f32) -> f32 {
     let info = s_info[k];
     var d = (0.09 * sin(s * 0.0273 + 1.1) + 0.05 * sin(s * 0.0698 + 2.3) + 0.03 * sin(s * 0.17 + 0.4)) * (1.0 + 1.5 * sp_storm());
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Long-wavelength bathymetric refraction along Ocean Beach
+        // (eliminates lockstep 37 m / 90 m accordion sawtooth across parallel surf ribbons).
+        d = (0.065 * sin(s * 0.0085 + 1.1) + 0.028 * sin(s * 0.021 + 2.3) + 0.010 * sin(s * 0.049 + 0.4)) * (1.0 + 0.75 * sp_storm());
+    }
     if (info.d.y > 0.5) {
         let fr = sp_frame(k, s);
         let pb = fr.xy + fr.zw * info.d.x;
@@ -420,7 +425,12 @@ fn sp_point(k: u32, s: f32, phi: f32, u: f32, cr: Crest, sw: vec4<f32>, wet_on: 
     if (thick <= 0.0005) {
         // past the sheet's edge: the wet glaze, or under the sand where it is dry
         let wet = select(0.0, sp_wet(k, s, x, t, dl), wet_on > 0.5);
-        sheet = select(sand - 0.05, sand + 0.004, wet > 0.03);
+        if (wv_feat(16384u)) {
+            // (`FEAT_AERIAL_OCEAN`) Smooth height transition (no 5.4 cm step creating triangular Z-buffer fins on coarse sand vertices).
+            sheet = sand + mix(-0.04, 0.004, wg_smooth(0.03, 0.28, wet));
+        } else {
+            sheet = select(sand - 0.05, sand + 0.004, wet > 0.03);
+        }
         o.film = 0.0;
     }
     let shore = wg_smooth(14.0, 3.0, x);
@@ -479,10 +489,13 @@ fn vs_surf(@builtin(vertex_index) vi: u32, @builtin(instance_index) k: u32) -> S
     let dn = (nb - prb.x) - (na - pra.x);
     // (+ the roller's own slope, so its front faces the shore and shades)
     let dy = (prb.y - pra.y + rl.y * 2.0 * e) * wg_smooth(-2.0, 10.0, p.f.x);
-    let slope_n = clamp(dy / select(max(dn, 1e-3), min(dn, -1e-3), dn < 0.0), -4.0, 4.0);
+    let ae_surf_alt = select(0.0, wg_smooth(40.0, 180.0, wu.cam.y - wu.grid.z), wv_feat(16384u));
+    let slope_cap = mix(4.0, 0.65, ae_surf_alt);
+    let slope_n = clamp(dy / select(max(dn, 1e-3), min(dn, -1e-3), dn < 0.0), -slope_cap, slope_cap);
     let cov = surf_cover(p.base, p.f);
     let sea = sp_sea_disp(p.base, p.f, cov);
-    let horiz = p.base + sea.xz - p.nrm * (p.dx * cov);
+    let dx_scale = mix(1.0, 0.20, ae_surf_alt);
+    let horiz = p.base + sea.xz - p.nrm * (p.dx * dx_scale * cov);
     let world = vec3<f32>(horiz.x, wu.grid.z + sea.y + p.y * cov, horiz.y);
     var o: SurfOut;
     o.clip = wu.view_proj * vec4<f32>(world, 1.0);
@@ -792,7 +805,16 @@ fn sp_glaze(world: vec3<f32>, wet: f32) -> vec4<f32> {
     let glossy = pow(wet, 6.0) * (0.35 + 0.65 * wg_smooth(-0.25, 0.35, sp_tex(vec2<f32>(world.x * 0.006, world.z * 0.02), 3u)));
     let col = (sky * f + look.key.xyz * spec * vis) * glossy;
     let fog = lk_smooth(look.fog.x, look.fog.y, sky_fog_depth(max(dot(world - wu.cam.xyz, wu.fwd.xyz), 1e-3), world.y - look.cam_pos.y));
-    let a = clamp(0.3 * wet + 0.7 * f * glossy, 0.0, 0.9) * (1.0 - fog);
+    var a = clamp(0.3 * wet + 0.7 * f * glossy, 0.0, 0.9) * (1.0 - fog);
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) At aerial altitudes shore_surface.wgsl already renders smooth notch-free
+        // foreshore wetting; fade sp_glaze's dark 0.3*wet alpha out smoothly so coarse surf-strip triangles
+        // never stamp dark triangular shark-fins onto dry beach sand.
+        let ae_glaze = 1.0 - wg_smooth(30.0, 120.0, wu.cam.y - wu.grid.z);
+        let wf = wg_smooth(0.03, 0.28, wet);
+        a = clamp(0.24 * wf * ae_glaze + 0.75 * f * glossy * wf, 0.0, 0.9) * (1.0 - fog) * mix(0.25, 1.0, ae_glaze);
+        return vec4<f32>(col * wf * (1.0 - fog) * mix(0.25, 1.0, ae_glaze), a);
+    }
     return vec4<f32>(col * (1.0 - fog), a);
 }
 

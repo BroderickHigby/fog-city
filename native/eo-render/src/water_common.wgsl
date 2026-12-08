@@ -300,7 +300,13 @@ fn wg_band(footprint: f32) -> vec4<f32> {
 // the sea detail's: whitecaps cluster where the wind is strongest, and the
 // cascades' tiles stop repeating).
 fn wv_foam(d: vec4<f32>, x: f32, gust: f32) -> f32 {
-    return mix(d.w * wg_foam_k(), d.z, wg_ocean(x)) * mix(0.45, 1.3, smoothstep(0.2, 0.75, gust));
+    let raw = mix(d.w * wg_foam_k(), d.z, wg_ocean(x));
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Lower calm-trough floor (0.08 vs 0.45) so whitecaps cluster
+        // organically in wind squalls instead of stamping a uniform periodic grid across calm troughs.
+        return raw * mix(0.08, 1.48, smoothstep(0.18, 0.78, gust));
+    }
+    return raw * mix(0.45, 1.3, smoothstep(0.2, 0.75, gust));
 }
 
 // How many of cascade c's texels a footprint (m) spans, as a log2 (0 at one).

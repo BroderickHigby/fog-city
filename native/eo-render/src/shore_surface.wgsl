@@ -103,7 +103,11 @@ fn lm_beach(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
         damp = gg2_damp(gg2_damp_h(wp, shore));
         wet_ratio = GG2_WET_SAND_RATIO;
     }
-    let margin = lm_ss(LM_SEA_LEVEL_Y + 0.35, LM_SEA_LEVEL_Y + 0.02, wp.y) * 0.6;
+    var margin_y = wp.y;
+    if (SF_AERIAL_OCEAN) {
+        margin_y = LM_SEA_LEVEL_Y + max(gg2_foreshore_h(wp, shore), max(wp.y - LM_SEA_LEVEL_Y - 0.65, 0.0));
+    }
+    let margin = lm_ss(LM_SEA_LEVEL_Y + 0.35, LM_SEA_LEVEL_Y + 0.02, margin_y) * 0.6;
     let wet = clamp(max(damp, margin), 0.0, 1.0);
     let wet_base = dry * wet_ratio;
     let luma = dot(wet_base, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -117,7 +121,7 @@ fn lm_beach(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
     colour = mix(colour, under, submerged);
     (*s).albedo = colour;
     (*s).rough = clamp(mix(0.94, mix(0.45, 0.28, wet), wet), 0.06, 1.0);
-    lm_beach_swash_wet(s, wp);
+    lm_beach_swash_wet(s, wp, shore);
 }
 
 // the sand the swash wets (the water pass runs each bore up the beach
@@ -125,7 +129,17 @@ fn lm_beach(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
 // (water in its pores, about half the dry albedo), nearly a mirror within a
 // few centimetres of the sea, drying over the 0.35 m above. Keyed to the sea
 // level, not to the ground's height scale, as the swash itself is.
-fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>) {
+fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
+    var swash_y = wp.y;
+    if (SF_AERIAL_OCEAN) {
+        // (`--aerial-ocean`) Key outside-SWE swash wetting to smooth foreshore height
+        // + organic multi-scale swash cusp wander rather than triangulated 8 m terrain `wp.y`,
+        // eliminating sawtooth wet-sand notches along aerial beaches while keeping berms dry.
+        let fh = gg2_foreshore_h(wp, shore);
+        let cusp = lm_mx_noise(vec3<f32>(wp.x * 0.038, wp.z * 0.038, 3.1)) * 0.085
+            + lm_mx_noise(vec3<f32>(wp.x * 0.125, wp.z * 0.125, 7.4)) * 0.042;
+        swash_y = LM_SEA_LEVEL_Y + max(fh + cusp, max(wp.y - LM_SEA_LEVEL_Y - 0.65, 0.0));
+    }
     // (`--liquid-physics`) Live SWE 4-channel liquid phase memory (`wet, film, foam, strand`)
     // replaces the static height-keyed grey slab with wave-driven porous darkening,
     // sand-ripple trough pooling, glossy receding mirror film, and bubble-lace strandlines.
@@ -139,9 +153,9 @@ fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>) {
             let sub = lm_ss(0.005, 0.045, col);
 
             // Static fallback blended cleanly outside the 128 m sliding window
-            let wet_static = lm_ss(LM_SEA_LEVEL_Y + 0.65, LM_SEA_LEVEL_Y + 0.28, wp.y);
+            let wet_static = lm_ss(LM_SEA_LEVEL_Y + 0.65, LM_SEA_LEVEL_Y + 0.28, swash_y);
             let patchy = lm_mx_noise(vec3<f32>(wp.x * 0.06, wp.z * 0.06, 5.1));
-            let film_static = lm_ss(LM_SEA_LEVEL_Y + 0.36, LM_SEA_LEVEL_Y + 0.08, wp.y + 0.10 * patchy) * lm_ss(0.0, 0.35, patchy + 0.15);
+            let film_static = lm_ss(LM_SEA_LEVEL_Y + 0.36, LM_SEA_LEVEL_Y + 0.08, swash_y + 0.10 * patchy) * lm_ss(0.0, 0.35, patchy + 0.15);
 
             // Micro beach-sand ripple trough pooling: receding water clings in ripple troughs
             // and drains off crests first (adapted from NeuralSpecOcean ShoreVisual troughBias).
@@ -187,19 +201,29 @@ fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>) {
             return;
         }
     }
-    let wet = lm_ss(LM_SEA_LEVEL_Y + 0.65, LM_SEA_LEVEL_Y + 0.3, wp.y);
+    let wet = lm_ss(LM_SEA_LEVEL_Y + 0.65, LM_SEA_LEVEL_Y + 0.3, swash_y);
     if (wet <= 0.0) {
         return;
     }
-    let soak = lm_ss(LM_SEA_LEVEL_Y + 0.3, LM_SEA_LEVEL_Y + 0.03, wp.y);
-    (*s).albedo = mix((*s).albedo, (*s).albedo * vec3<f32>(0.5, 0.52, 0.56), wet * 0.9);
-    (*s).rough = mix((*s).rough, mix(0.3, 0.08, soak), wet);
+    let soak = lm_ss(LM_SEA_LEVEL_Y + 0.3, LM_SEA_LEVEL_Y + 0.03, swash_y);
+    if (SF_AERIAL_OCEAN) {
+        // Match the warm-neutral porous darkening of the live SWE window so there is no
+        // color or sheen seam at the 192 m sliding window edge when viewed from above.
+        let wet_alb = (*s).albedo * vec3<f32>(0.47, 0.48, 0.50);
+        let luma_w = dot(wet_alb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let wet_rich = mix(vec3<f32>(luma_w), wet_alb, 1.18);
+        (*s).albedo = mix((*s).albedo, wet_rich, wet * 0.90);
+        (*s).rough = mix((*s).rough, mix(0.46, 0.22, soak), wet);
+    } else {
+        (*s).albedo = mix((*s).albedo, (*s).albedo * vec3<f32>(0.5, 0.52, 0.56), wet * 0.9);
+        (*s).rough = mix((*s).rough, mix(0.3, 0.08, soak), wet);
+    }
     // The band the swash keeps running over lies under a film of water a few millimetres thick,
     // in patches (drier between): the film half fills the sand's relief (the normal halfway to flat),
     // is nearly smooth (0.07), reflects the environment at 0.65 of its radiance (ENV_WET_FILM,
     // look_light.wgsl), and the sand under it is a tenth darker.
     let patchy = lm_mx_noise(vec3<f32>(wp.x * 0.06, wp.z * 0.06, 5.1));
-    let film = lm_ss(LM_SEA_LEVEL_Y + 0.42, LM_SEA_LEVEL_Y + 0.12, wp.y + 0.12 * patchy) * lm_ss(0.0, 0.35, patchy + 0.1 * soak) * (0.55 + 0.45 * lm_ss(-0.3, 0.3, lm_mx_noise(vec3<f32>(wp.x * 0.7, wp.z * 0.7, 2.6))));
+    let film = lm_ss(LM_SEA_LEVEL_Y + 0.42, LM_SEA_LEVEL_Y + 0.12, swash_y + 0.12 * patchy) * lm_ss(0.0, 0.35, patchy + 0.1 * soak) * (0.55 + 0.45 * lm_ss(-0.3, 0.3, lm_mx_noise(vec3<f32>(wp.x * 0.7, wp.z * 0.7, 2.6))));
     (*s).n = normalize(mix((*s).n, vec3<f32>(0.0, 1.0, 0.0), film * 0.5));
     (*s).rough = mix((*s).rough, 0.07, film);
     (*s).albedo = (*s).albedo * (1.0 - 0.1 * film);
