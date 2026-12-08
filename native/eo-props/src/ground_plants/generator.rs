@@ -1425,12 +1425,12 @@ fn vine(g: &mut Gen, sp: &Species, r: &mut Rng) {
     }
 }
 
-/// A planting bed: a unit square of dark coarse redwood bark mulch and damp
-/// organic soil, unevenly mounded to its middle and tucked beneath the concrete
-/// cutout lip at its rim (an instance scales it to the strip).
+/// A planting bed: a unit square of coarse redwood bark mulch and organic soil,
+/// evenly mounded with symmetric corner triangulation so it seats cleanly inside
+/// concrete curb-strip cutouts without jagged clipped corner triangles.
 fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
     let n: usize = 16;
-    let h = r.range(sp.height_m).max(0.032);
+    let h = r.range(sp.height_m).max(0.030);
     let base = lin3(BED_MULCH_SRGB[(r.next_u64() % BED_MULCH_SRGB.len() as u64) as usize]);
     let p0 = r.f() * std::f32::consts::TAU;
     let p1 = r.f() * std::f32::consts::TAU;
@@ -1440,16 +1440,18 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
         for i in 0..=n {
             let (x, z) = (i as f32 / n as f32 - 0.5, j as f32 / n as f32 - 0.5);
             let edge = (0.5 - x.abs()).min(0.5 - z.abs());
+            // `placement.rs` already places the bed at `ground - 0.004`, so a flush
+            // rim (`y = 0.0`) tucks 4 mm beneath the concrete cutout without
+            // clipping deep diagonal notches out of the corners or separating tiles.
             let y = if edge <= 1e-4 {
-                -0.014
+                0.0
             } else {
-                let rim = (edge / 0.13).min(1.0);
-                let mound = rim * rim * (3.0 - 2.0 * rim);
-                let undul = 0.78
-                    + 0.20 * (x * 7.5 + z * 5.2 + p0).sin() * (z * 6.8 - x * 4.1 + p1).cos()
-                    + 0.14 * (x * 15.0 - z * 13.0 + p2).sin();
-                let clod = (r.f() - 0.45) * 0.016 * mound;
-                -0.004 + (h * mound * undul + clod).max(0.0)
+                let mound = (edge / 0.075).min(1.0).sqrt();
+                let undul = 0.85
+                    + 0.15 * (x * 7.2 + z * 5.1 + p0).sin() * (z * 6.4 - x * 4.3 + p1).cos()
+                    + 0.10 * (x * 14.5 - z * 12.5 + p2).sin();
+                let clod = (r.f() - 0.45) * 0.011 * mound;
+                0.002 + (h * mound * undul + clod).max(0.0)
             };
             ys[j * (n + 1) + i] = y;
         }
@@ -1468,22 +1470,30 @@ fn bed(g: &mut Gen, sp: &Species, r: &mut Rng) {
             let yu = ys[(j + 1).min(n) * (n + 1) + i];
             let dx = (yr - yl) / (step * if i == 0 || i == n { 1.0 } else { 2.0 });
             let dz = (yu - yd) / (step * if j == 0 || j == n { 1.0 } else { 2.0 });
-            let nrm = [-dx * 1.15 + r.sym(0.18), 1.0, -dz * 1.15 + r.sym(0.18)];
-            let pick = if r.f() < 0.35 { lin3(*r.pick(&BED_MULCH_SRGB)) } else { base };
-            let edge_ao = 0.56 + 0.44 * (edge / 0.12).min(1.0);
-            let mound_var = 0.86 + 0.26 * (y / h.max(0.01)).clamp(0.0, 1.2);
-            let c = mul(vary(pick, r, 0.24, 0.07), edge_ao * mound_var);
+            let nrm = [-dx * 1.05 + r.sym(0.16), 1.0, -dz * 1.05 + r.sym(0.16)];
+            let pick = if r.f() < 0.40 { lin3(*r.pick(&BED_MULCH_SRGB)) } else { base };
+            let edge_ao = 0.72 + 0.28 * (edge / 0.09).min(1.0);
+            let mound_var = 0.90 + 0.20 * (y / h.max(0.01)).clamp(0.0, 1.2);
+            let c = mul(vary(pick, r, 0.22, 0.06), edge_ao * mound_var);
             idx[j * (n + 1) + i] = g.vert([x, y, z], nrm, [u, v], c, Part::Dry);
         }
     }
+    let half = n / 2;
     for j in 0..n {
         for i in 0..n {
             let a = idx[j * (n + 1) + i];
             let b = idx[j * (n + 1) + i + 1];
             let c = idx[(j + 1) * (n + 1) + i];
             let d = idx[(j + 1) * (n + 1) + i + 1];
-            g.tri(a, c, b);
-            g.tri(b, c, d);
+            // Symmetric radial corner diagonals so all 4 corners intersect the
+            // sidewalk plane identically without asymmetric chamfer notches.
+            if (i < half) == (j < half) {
+                g.tri(a, c, d);
+                g.tri(a, d, b);
+            } else {
+                g.tri(a, c, b);
+                g.tri(b, c, d);
+            }
         }
     }
 }

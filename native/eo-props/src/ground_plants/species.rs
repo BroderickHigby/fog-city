@@ -114,14 +114,15 @@ pub fn lin3(c: [u8; 3]) -> [f32; 3] {
     c.map(lin)
 }
 
-/// Dark coarse redwood bark mulch and damp organic humus tones (sRGB) for
-/// sidewalk planting beds (`Form::Bed`), replacing overly light smooth tan.
+/// Coarse redwood bark mulch and organic humus tones (sRGB) for sidewalk
+/// planting beds (`Form::Bed`), spanning dark humus crevices to weathered
+/// russet redwood bark chips without flat tan or near-black crushing.
 pub const BED_MULCH_SRGB: [[u8; 3]; 5] = [
-    [52, 39, 30], // deep damp humus / aged redwood mulch
-    [64, 46, 34], // coarse weathered redwood bark mulch
-    [45, 35, 28], // dark organic peat / moist bark crevice
-    [76, 54, 39], // dry fibrous redwood-cedar bark chip
-    [58, 43, 33], // rich dark loamy mulch earth
+    [74, 52, 38],  // damp humus / dark aged redwood bark
+    [94, 65, 45],  // coarse weathered russet redwood bark
+    [62, 46, 34],  // deep organic mulch crevice
+    [118, 82, 56], // sun-warmed fibrous cedar-redwood chip
+    [84, 59, 42],  // rich loamy bark mulch earth
 ];
 
 impl Species {
