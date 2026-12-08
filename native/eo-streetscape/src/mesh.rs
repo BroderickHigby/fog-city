@@ -2268,17 +2268,23 @@ pub fn build_meshes_lod_full(
             let st_seed = (st_run.id & 0xFFFF_FFFF) as u32;
             let st_paving = corridor_paving(st_run.paving_corridor_idx);
 
-            let make_tread_sem = |s_val: f64, u_val: f64| -> VertexSemantics {
+            let make_tread_sem = |s_val: f64,
+                                  u_val: f64,
+                                  u_norm: f32,
+                                  d_nosing: f32,
+                                  step_meta: u16,
+                                  extra_flags: u32|
+             -> VertexSemantics {
                 let mut sem = VertexSemantics {
                     surface_kind: SurfaceKind::Sidewalk as u8,
                     material_id: material_id_for(SurfaceKind::Sidewalk),
-                    lane_id: 0,
+                    lane_id: step_meta,
                     uv: [s_val as f32, u_val as f32],
-                    wheel_path_coord: -2.0,
-                    stop_line_dist_m: -1.0,
+                    wheel_path_coord: u_norm,
+                    stop_line_dist_m: d_nosing,
                     gutter_dist_m: -1.0,
                     wear_seed: st_seed,
-                    flags: sem_flags::NO_PARK_ZONE,
+                    flags: sem_flags::NO_PARK_ZONE | extra_flags,
                 };
                 stamp_paving(&mut sem, SurfaceKind::Sidewalk, st_paving);
                 sem
@@ -2307,31 +2313,32 @@ pub fn build_meshes_lod_full(
                         [pl1[0], y1, pl1[1]],
                     ];
                     let sems = [
-                        make_tread_sem(s0, -hw0),
-                        make_tread_sem(s0, hw0),
-                        make_tread_sem(s1, hw1),
-                        make_tread_sem(s1, -hw1),
+                        make_tread_sem(s0, -hw0, 0.0, -1.0, 0, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s0, hw0, 1.0, -1.0, 0, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, hw1, 1.0, -1.0, 0, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, -hw1, 0.0, -1.0, 0, sem_flags::STAIR_LANDING),
                     ];
                     emit_oriented_quad(&mut builders, q, [0.0, 1.0, 0.0], walk_rgba_st, SurfaceKind::Sidewalk, sems);
                 }
                 continue;
             }
 
-            let make_riser_sem = |u_val: f64, h_val: f64| -> VertexSemantics {
-                let mut sem = VertexSemantics {
-                    surface_kind: SurfaceKind::CurbFace as u8,
-                    material_id: material_id_for(SurfaceKind::CurbFace),
-                    lane_id: 0,
-                    uv: [u_val as f32, h_val as f32],
-                    wheel_path_coord: -2.0,
-                    stop_line_dist_m: -1.0,
-                    gutter_dist_m: 0.0,
-                    wear_seed: st_seed,
-                    flags: 0,
+            let make_riser_sem =
+                |u_val: f64, h_val: f64, u_norm: f32, step_meta: u16, extra_flags: u32| -> VertexSemantics {
+                    let mut sem = VertexSemantics {
+                        surface_kind: SurfaceKind::CurbFace as u8,
+                        material_id: material_id_for(SurfaceKind::CurbFace),
+                        lane_id: step_meta,
+                        uv: [u_val as f32, h_val as f32],
+                        wheel_path_coord: u_norm,
+                        stop_line_dist_m: h_val as f32,
+                        gutter_dist_m: 0.0,
+                        wear_seed: st_seed,
+                        flags: extra_flags,
+                    };
+                    stamp_paving(&mut sem, SurfaceKind::CurbFace, st_paving);
+                    sem
                 };
-                stamp_paving(&mut sem, SurfaceKind::CurbFace, st_paving);
-                sem
-            };
             let make_cheek_sem = |lane_id: u16, u: f64, v: f64| -> VertexSemantics {
                 VertexSemantics {
                     surface_kind: SurfaceKind::RetainingWall as u8,
@@ -2384,11 +2391,13 @@ pub fn build_meshes_lod_full(
                         [pr1[0], y_l, pr1[1]],
                         [pl1[0], y_l, pl1[1]],
                     ];
+                    let d_edge0 = (s0 - l.s_start).min(l.s_end - s0).max(0.0) as f32;
+                    let d_edge1 = (s1 - l.s_start).min(l.s_end - s1).max(0.0) as f32;
                     let sems = [
-                        make_tread_sem(s0, -hw0),
-                        make_tread_sem(s0, hw0),
-                        make_tread_sem(s1, hw1),
-                        make_tread_sem(s1, -hw1),
+                        make_tread_sem(s0, -hw0, 0.0, d_edge0, k as u16, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s0, hw0, 1.0, d_edge0, k as u16, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, hw1, 1.0, d_edge1, k as u16, sem_flags::STAIR_LANDING),
+                        make_tread_sem(s1, -hw1, 0.0, d_edge1, k as u16, sem_flags::STAIR_LANDING),
                     ];
                     emit_oriented_quad(&mut builders, q, [0.0, 1.0, 0.0], walk_rgba_st, SurfaceKind::Sidewalk, sems);
                 }
@@ -2410,17 +2419,20 @@ pub fn build_meshes_lod_full(
                     [pl[0], y_top, pl[1]],
                 ];
                 let sems = [
-                    make_riser_sem(-hw_clr, 0.0),
-                    make_riser_sem(hw_clr, 0.0),
-                    make_riser_sem(hw_clr, 0.35),
-                    make_riser_sem(-hw_clr, 0.35),
+                    make_riser_sem(-hw_clr, 0.0, 0.0, 0, 0),
+                    make_riser_sem(hw_clr, 0.0, 1.0, 0, 0),
+                    make_riser_sem(hw_clr, 0.35, 1.0, 0, 0),
+                    make_riser_sem(-hw_clr, 0.35, 0.0, 0, 0),
                 ];
                 emit_oriented_quad(&mut builders, q, want_n, riser_rgba_st, SurfaceKind::CurbFace, sems);
             }
 
             // B. Crisp 3D flights: vertical risers + horizontal treads.
+            let mut global_step_idx: u16 = 0;
             for f in &st_run.flights {
                 for st in &f.steps {
+                    let step_id = global_step_idx & 0x3FF;
+                    global_step_idx = global_step_idx.wrapping_add(1);
                     let y_bot = round_mm(st.y_bottom);
                     let y_top = round_mm(st.y_top);
                     let (c0, tan0, rn0, tw0) = st_run.sample_frame(st.s_riser);
@@ -2430,6 +2442,9 @@ pub fn build_meshes_lod_full(
 
                     // Vertical riser face (facing downhill `-tan0`).
                     if y_top > y_bot + 1e-4 {
+                        let rise_h = y_top - y_bot;
+                        let rise_cm = ((rise_h * 100.0).round() as u16).min(63);
+                        let riser_meta = step_id | (rise_cm << 10);
                         let q_riser = [
                             [pl0[0], y_bot, pl0[1]],
                             [pr0[0], y_bot, pr0[1]],
@@ -2437,10 +2452,10 @@ pub fn build_meshes_lod_full(
                             [pl0[0], y_top, pl0[1]],
                         ];
                         let sems_r = [
-                            make_riser_sem(-hw0, 0.0),
-                            make_riser_sem(hw0, 0.0),
-                            make_riser_sem(hw0, y_top - y_bot),
-                            make_riser_sem(-hw0, y_top - y_bot),
+                            make_riser_sem(-hw0, 0.0, 0.0, riser_meta, sem_flags::STAIR_RISER),
+                            make_riser_sem(hw0, 0.0, 1.0, riser_meta, sem_flags::STAIR_RISER),
+                            make_riser_sem(hw0, rise_h, 1.0, riser_meta, sem_flags::STAIR_RISER),
+                            make_riser_sem(-hw0, rise_h, 0.0, riser_meta, sem_flags::STAIR_RISER),
                         ];
                         emit_oriented_quad(
                             &mut builders,
@@ -2454,6 +2469,9 @@ pub fn build_meshes_lod_full(
 
                     // Horizontal tread surface over `[s_riser, s_tread_end]`.
                     if st.s_tread_end > st.s_riser + 1e-4 {
+                        let tread_d = (st.s_tread_end - st.s_riser) as f32;
+                        let tread_cm = ((tread_d * 100.0).round() as u16).min(63);
+                        let tread_meta = step_id | (tread_cm << 10);
                         let (c1, _, rn1, tw1) = st_run.sample_frame(st.s_tread_end);
                         let (hw1, _) = st_run.half_widths_at(tw1);
                         let pl1 = add(c1, scale(rn1, -hw1));
@@ -2465,10 +2483,10 @@ pub fn build_meshes_lod_full(
                             [pl1[0], y_top, pl1[1]],
                         ];
                         let sems_t = [
-                            make_tread_sem(st.s_riser, -hw0),
-                            make_tread_sem(st.s_riser, hw0),
-                            make_tread_sem(st.s_tread_end, hw1),
-                            make_tread_sem(st.s_tread_end, -hw1),
+                            make_tread_sem(st.s_riser, -hw0, 0.0, 0.0, tread_meta, sem_flags::STAIR_TREAD),
+                            make_tread_sem(st.s_riser, hw0, 1.0, 0.0, tread_meta, sem_flags::STAIR_TREAD),
+                            make_tread_sem(st.s_tread_end, hw1, 1.0, tread_d, tread_meta, sem_flags::STAIR_TREAD),
+                            make_tread_sem(st.s_tread_end, -hw1, 0.0, tread_d, tread_meta, sem_flags::STAIR_TREAD),
                         ];
                         emit_oriented_quad(
                             &mut builders,

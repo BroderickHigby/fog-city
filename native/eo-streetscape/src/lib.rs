@@ -87,6 +87,12 @@ pub mod sem_flags {
     pub const NO_PARK_ZONE: u32 = 1 << 7;
     pub const ELEVATED: u32 = 1 << 8;
     pub const UNDERGROUND: u32 = 1 << 9;
+    /// Horizontal stair tread step (step-local `u_across` in `wheel_path_coord`, `d_nosing` in `stop_line_dist_m`).
+    pub const STAIR_TREAD: u32 = 1 << 10;
+    /// Vertical stair riser face (step-local `u_across` in `wheel_path_coord`, `h_riser` in `stop_line_dist_m`).
+    pub const STAIR_RISER: u32 = 1 << 11;
+    /// Level pedestrian stairway landing (`u_across` in `wheel_path_coord`).
+    pub const STAIR_LANDING: u32 = 1 << 12;
 }
 
 /// Exact 32-byte GPU-ready per-vertex layout semantics (zero padding, `std430`-aligned,
