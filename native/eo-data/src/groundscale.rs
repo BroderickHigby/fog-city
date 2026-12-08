@@ -376,8 +376,6 @@ pub enum Anchor {
     Point([f64; 2]),
 }
 
-/// The landmark registry (eo-landmarks' export, read here for the claimed records and anchors).
-const LANDMARKS_JS: &str = include_str!("../../eo-landmarks/data/landmarks-js.json");
 /// The Blender building modules (`eo_assets::manifest::GENERATED_DIR`).
 const BLENDER_GENERATED_DIR: &str = "native/assets/blender-buildings";
 
@@ -403,7 +401,8 @@ pub fn hand_built_records(repo_root: &Path) -> Result<HashMap<String, Anchor>> {
     if m.is_empty() {
         bail!("{} lists no Blender buildings", dir.join("index.js").display());
     }
-    let js: serde_json::Value = serde_json::from_str(LANDMARKS_JS).context("eo-landmarks/data/landmarks-js.json")?;
+    // the landmark registry (eo-landmarks' export) for the claimed records and anchors, read at run time
+    let js: serde_json::Value = serde_json::from_str(crate::tables::text("eo-landmarks/data/landmarks-js.json")?).context("eo-landmarks/data/landmarks-js.json")?;
     if let Some(reg) = js["registry"].as_object() {
         for r in reg.values() {
             let a = [r["anchor"]["x"].as_f64().unwrap_or(0.0), r["anchor"]["z"].as_f64().unwrap_or(0.0)];
