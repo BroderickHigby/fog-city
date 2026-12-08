@@ -548,6 +548,22 @@ fn fb_apply(s: ptr<function, Surface>, in: VOut, n: vec3<f32>, v: vec3<f32>, dpx
     // The street's canyon: the lowest storeys see less sky.
     (*s).ao = (*s).ao * mix(0.78, 1.0, smoothstep(0.0, 12.0, y));
     var emit = fb_night(in.object, cell, cov, office && cls != FB_ROW_BAYS, a);
+    if (SF_PHOTOREAL && cov > 0.01 && look.rooms_env.x > 0.0 && sky_on(skyu.flags.x, SKY_LIGHTS)) {
+        // Subtle ceiling-to-sill interior luminance gradient + partial horizontal/vertical blinds
+        // on distant night tower panes (card6 Pin 6) so lit windows read as occupied office floors
+        // instead of flat uniform rectangles; fades smoothly to 1.0 below a pixel (`1.0 - a`).
+        let u_in = clamp((fract(bay_x) - 0.5 * (1.0 - ww)) / max(ww, 0.15), 0.0, 1.0);
+        let vs_p = select(y / max(ground, 1.0), fract((y - ground) / storey), y >= ground);
+        let v_in = clamp((vs_p - sill) / max(wh, 0.15), 0.0, 1.0);
+        let ceil_grad = (0.50 + 0.64 * smoothstep(0.08, 0.88, v_in)) * (1.0 - 0.18 * smoothstep(0.88, 1.0, v_in));
+        let b_drop = select(0.0, mix(0.24, 0.72, fb_h(in.object, bcell, 44u)), fb_h(in.object, bcell, 45u) < 0.48);
+        let in_blind = smoothstep(1.0 - b_drop - 0.04, 1.0 - b_drop + 0.04, v_in) * step(0.05, b_drop);
+        let v_slat = 0.85 + 0.15 * sin((u_in * 7.0 + fb_h(in.object, cell, 46u) * 3.14) * 6.2831853);
+        let v_bay = mix(0.74, 1.0, smoothstep(0.0, 0.16, min(u_in, 1.0 - u_in)));
+        let prof = mix(ceil_grad * v_bay, ceil_grad * 0.46 * v_slat, in_blind);
+        let desk_occ = mix(0.70 + 0.30 * fb_h(in.object, cell, 47u), 1.0, smoothstep(0.18, 0.42, v_in));
+        emit = emit * mix(1.0, clamp(prof * desk_occ, 0.24, 1.24), (1.0 - a) * select(0.65, 1.0, office));
+    }
 // sf:AAA_BUILDINGS-
     emit = emit + fb_glass_sky(glass_n, v, f0, cov);
 // sf:end

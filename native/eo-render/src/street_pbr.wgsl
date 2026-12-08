@@ -1177,16 +1177,29 @@ fn sp_pave(la: i32, p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, world: vec3<f32>
     o.tn = vec2<f32>(t.nrm.x, -t.nrm.y);
 // sf:PHOTOREAL_CITY+
     if (la == CC0_L_HERRINGBONE_PAVEMENT) {
-        // Crisp Market St clay herringbone brick: deep sandy mortar-joint cavity AO, warm clay
-        // crown richness, and foot-polished worn brick crowns (0.22-0.38 with tight Tokuyoshi-Kaplanyan
-        // specular AA) so card6 catches long warm storefront & Path-of-Gold grazing reflections cleanly.
+        // Crisp Market St clay herringbone brick: deep sandy mortar-joint cavity AO, rich sunlit
+        // terracotta warmth & per-brick kiln variance in midday sun (card1 Pin 3), and foot-polished
+        // worn brick crowns (0.18-0.34 at night with Tokuyoshi-Kaplanyan AA) so card6 Pin 3 catches
+        // warm storefront & Path-of-Gold grazing reflections cleanly.
         let fw_p = max(length(gx), length(gy));
         let joint_k = low * (1.0 - smoothstep(0.015, 0.14, fw_p));
-        o.ao = clamp(o.ao * (1.0 - 0.48 * joint_k), 0.14, 1.35);
-        // Subtle per-paver warm/terracotta tone variance + worn brick-crown grazing satin sheen (card1/card6 Pin 3)
-        let paver_v = 0.92 + 0.16 * st_noise(p * 4.2 + vec2<f32>(3.1, 8.7));
-        o.alb = o.alb * paver_v * mix(vec3<f32>(1.0), vec3<f32>(1.08, 0.99, 0.92), crown * 0.72) * (1.0 - 0.20 * joint_k);
-        let brick_r = mix(mix(0.34, 0.18, traffic), 0.92, low);
+        let day_b = smoothstep(0.10, 0.36, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75);
+        o.ao = clamp(o.ao * (1.0 - mix(0.48, 0.56, day_b) * joint_k), 0.12, 1.35);
+        // Per-brick warm terracotta / kiln-fired russet variation + sunlit clay crown lift (card1 Pin 3)
+        let brick_h = st_noise(p * 6.8 + vec2<f32>(3.1, 8.7));
+        let patch_h = st_noise(p * 2.1 + vec2<f32>(9.4, 2.3));
+        let paver_v = mix(0.88, 1.14, 0.62 * brick_h + 0.38 * patch_h);
+        let kiln_tint = mix(vec3<f32>(1.24, 1.02, 0.85), vec3<f32>(1.52, 1.24, 0.96), brick_h);
+        let crown_tint = mix(vec3<f32>(1.08, 0.99, 0.92), kiln_tint, day_b);
+        var b_alb = o.alb * paver_v * mix(vec3<f32>(1.0), crown_tint, mix(crown * 0.72, 0.52 + 0.48 * crown, day_b)) * (1.0 - mix(0.20, 0.26, day_b) * joint_k);
+        if (day_b > 0.01 && joint_k > 0.01) {
+            let jl = dot(b_alb, CC0_LUMA);
+            b_alb = mix(b_alb, vec3<f32>(jl) * vec3<f32>(1.06, 0.99, 0.86), joint_k * 0.32 * day_b);
+        }
+        o.alb = b_alb;
+        let tilt_k = (1.0 - smoothstep(0.012, 0.09, fw_p)) * (1.0 - joint_k) * 0.12;
+        o.tn = o.tn + vec2<f32>(brick_h - 0.5, patch_h - 0.5) * tilt_k;
+        let brick_r = mix(mix(mix(0.34, 0.50, day_b), mix(0.18, 0.36, day_b), traffic), 0.92, low);
         let aa_s2 = min(0.055, 0.045 * smoothstep(0.025, 0.16, fw_p));
         let aa_r = sqrt(clamp(brick_r * brick_r + aa_s2, 0.0009, 1.0));
         o.rough = clamp(aa_r / max(lx.x, 0.05), 0.18, 1.6);
@@ -1369,17 +1382,19 @@ fn sp_paint_wet_at(s: ptr<function, Surface>, p: vec2<f32>, has_pos: bool, worn:
         (*s).albedo = (*s).albedo * mix(1.0, dk, w);
 // sf:end
 // sf:PHOTOREAL_CITY+
-        // Drizzle-responsive porous darkening on worn-through asphalt + richer SF wet Kelly/emerald
-        // green bike-lane chroma (removes chalky pale mint-cyan cast in card5) and damp paint depth.
+        // Drizzle-responsive porous darkening on worn-through asphalt + clean legible wet SF
+        // emerald-jade bike-lane paint (card5 Pin 3: lifted luma & cool sky-reflecting jade tint
+        // instead of dark oversaturated grass green, while preserving coarse pebbled stone grit).
         let w_ramp_a = smoothstep(0.08, 0.45, w);
-        let dk = mix(0.82, 0.40, wn);
-        var wet_a = (*s).albedo * mix(1.0, dk, w_ramp_a);
         let is_green_lane = (*s).albedo.g > (*s).albedo.r * 1.25 && (*s).albedo.g > (*s).albedo.b * 1.05;
+        let dk = mix(select(0.82, 1.06, is_green_lane), select(0.40, 0.44, is_green_lane), wn);
+        var wet_a = (*s).albedo * mix(1.0, dk, w_ramp_a);
         if (is_green_lane) {
-            wet_a = wet_a * mix(vec3<f32>(1.0), vec3<f32>(0.94, 1.06, 0.80), w_ramp_a * (1.0 - wn));
+            wet_a = wet_a * mix(vec3<f32>(1.0), vec3<f32>(1.08, 1.18, 1.16), w_ramp_a * (1.0 - wn));
         }
         let al = dot(wet_a, CC0_LUMA);
-        wet_a = max(mix(vec3<f32>(al), wet_a, 1.0 + 0.24 * w_ramp_a * (1.0 - wn)), vec3<f32>(0.0));
+        let sat_k = select(0.22, 0.04, is_green_lane);
+        wet_a = max(mix(vec3<f32>(al), wet_a, 1.0 + sat_k * w_ramp_a * (1.0 - wn)), vec3<f32>(0.0));
         (*s).albedo = wet_a;
 // sf:end
     }
