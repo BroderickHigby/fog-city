@@ -863,7 +863,7 @@ fn apply_street_pack_into(
                                 continue;
                             }
                             let d = d2.sqrt();
-                            if d > ramp_r || signed_in < -0.14 || signed_in > ramp_r {
+                            if d > ramp_r || signed_in < -0.18 || signed_in > ramp_r {
                                 continue;
                             }
                             let old_raw = read_ov_u16(ov_data, slot, ox, oz);
@@ -886,11 +886,11 @@ fn apply_street_pack_into(
                                     )
                                 }
                             };
-                            let target_top = y_top - 0.008;
-                            if target_top <= y_base + 0.025 || target_top - y_base > 0.72 {
+                            let target_top = y_top + 0.008;
+                            if target_top <= y_base + 0.025 || target_top - y_base > 0.74 {
                                 continue;
                             }
-                            let ramp_k = 1.0 - smoothstep(0.14, ramp_r, d);
+                            let ramp_k = 1.0 - smoothstep(0.16, ramp_r, d);
                             let ramp_y = (y_base + (target_top - y_base) * ramp_k).min(target_top);
                             let need_write = match old_cell {
                                 None => true,
@@ -2888,7 +2888,7 @@ mod tests {
         let (ov_y, ov_g) = ov_curb_grass.expect("curb ramp cell must be populated");
         assert!(!m_curb_grass, "grass right beside skirted curb must remain unmasked");
         assert!(ov_g, "grass right beside skirted curb must be marked grassy even if skirt top vertex is grey");
-        assert!(ov_y >= 20.42 && ov_y <= 20.45, "sloping curb ramp should meet lip height (~20.44), got {ov_y}");
+        assert!(ov_y >= 20.43 && ov_y <= 20.47, "sloping curb ramp should meet lip height (~20.458), got {ov_y}");
         assert!(m_curb_pave, "sidewalk slab must be masked");
         assert!(!w_curb_grass && !w_curb_pave, "skirted curb/sidewalk must NOT trigger wall_mask");
 

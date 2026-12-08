@@ -5550,12 +5550,13 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let wx_ov_t = smoothstep(0.15, 0.65, clamp(look.wx.x, 0.0, 1.0));
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len) * (1.0 - wx_ov_t);
         pr_mulch_boost = 1.0 + (1.0 - share) * sun_contrast * 0.65 * (0.55 + 0.45 * clamp(wall_lift - 1.0, 0.0, 1.0));
-        // Warm golden-olive sunlit hillside parity with sunlit 3D blades (`day_edge` Pin 5 / `golden_park` Pin 4);
-        // strictly gated by `sun_contrast` so overcast and cast shadow stay untouched.
-        if (sun_contrast > 0.01 && share > 0.005) {
-            let pr_sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.18, 1.11, 0.71), clamp(sun_glow * 0.78, 0.0, 1.0))
+        let high_sun_t = smoothstep(0.45, 0.72, l.y);
+        // Warm golden-olive sunlit hillside parity with sunlit 3D blades on high-sun midday lawns
+        // (`day_edge` Pin 5); gated by `high_sun_t` so golden-hour meadows (`golden_park`) stay balanced.
+        if (sun_contrast > 0.01 && high_sun_t > 0.01 && share > 0.005) {
+            let pr_sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.18, 1.12, 0.72), clamp(sun_glow * 0.78, 0.0, 1.0))
                 + vec3<f32>(1.08, 1.12, 0.76) * satin;
-            sun_tint = mix(sun_tint, pr_sun_tint, sun_contrast);
+            sun_tint = mix(sun_tint, pr_sun_tint, sun_contrast * high_sun_t);
         }
 
         // Completely replace planar-XZ stretched vertical ribbing from `cc0_ground` on sloped
@@ -5626,19 +5627,24 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
 
         pr_collar = nt_palm_mulch_collar(p, dist_t);
 
-        // Warm-bottom (overhead view into roots/thatch) vs cool-top (grazing waxy cuticle sky sheen) in shadow & overcast,
-        // with extreme-crest rolloff and cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast).
-        // Under the near 3D blade canopy, keep the earthy soil/thatch floor darker and grounded than upper blades.
+        // Warm-bottom (overhead view into roots/thatch) vs cool-top (grazing waxy cuticle sky sheen) in clear cast shadow,
+        // and cohesive warm olive-khaki overcast hillside calibration (`ov_hill_t`, strictly gated on `1 - sun_contrast`)
+        // matching foreground 3D blades 1:1 in both hue (`R/G ~ 0.98`) and luminance (`Y ~ 98-100`) with zero seam.
         let crest_tame = smoothstep(0.04, 0.28, mv);
         let canopy_shade_t = mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame);
-        shade_base_t = mix(canopy_shade_t, vec3<f32>(1.04, 0.94, 0.80), soil_floor_w);
+        let ov_hill_t = vec3<f32>(2.65, 2.02, 1.88);
+        let shade_base_raw = mix(ov_hill_t, canopy_shade_t, sun_contrast);
+        let floor_shade_t = mix(ov_hill_t * vec3<f32>(0.95, 0.94, 0.90), vec3<f32>(1.04, 0.94, 0.80), sun_contrast);
+        shade_base_t = mix(shade_base_raw, floor_shade_t, soil_floor_w);
         let cast_sh = (1.0 - share) * sun_contrast * smoothstep(0.05, 0.25, l.y) * w.x;
         if (cast_sh > 0.001) {
-            let target_lift = mix(vec3<f32>(1.38, 1.56, 1.68), vec3<f32>(0.62, 0.56, 0.48), soil_floor_w);
+            let low_sun_hill = (1.0 - high_sun_t) * (1.0 - soil_floor_w);
+            let mid_sh_lift = mix(vec3<f32>(1.38, 1.56, 1.68), vec3<f32>(1.62, 1.54, 1.32), low_sun_hill);
+            let target_lift = mix(mid_sh_lift, vec3<f32>(0.62, 0.56, 0.48), soil_floor_w);
             let cast_lift = mix(vec3<f32>(1.0), target_lift, cast_sh);
             shade_base_t = shade_base_t * cast_lift;
         }
-        ao_sh_floor = mix(0.66, mix(0.66, 0.30, sun_contrast), soil_floor_w);
+        ao_sh_floor = mix(mix(0.86, 0.66, sun_contrast), mix(0.84, 0.30, sun_contrast), soil_floor_w);
     }
     let shade_tint = mix(vec3<f32>(1.0), shade_base_t, (1.0 - share) * w.x);
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);

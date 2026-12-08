@@ -547,6 +547,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     // sidewalks/walkways/curbs; vertical retaining walls (`wall_nearby`) get lush darker unmowed
     // edge clumps hugging right up against the wall foot without poking through concrete.
     var near_edge = false;
+    var flush_edge = false;
     var edge_lean = vec2<f32>(0.0);
     if (LB_LAWN_PHOTOREAL) {
         near_edge = hits_r1 > 0.0;
@@ -576,9 +577,11 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 h_boost = max(h_boost, mix(1.0, wall_h, direct_edge));
                 lush_ring = max(lush_ring, mix(0.42, 0.86, clump_k) * direct_edge);
             } else {
-                // Flush sidewalk / walkway / curb lip: bold organic overhanging clumps reaching across the lip.
-                edge_lean = e_dir * (direct_edge * mix(0.16, 1.0, clump_k));
-                let edge_h = mix(1.10, 1.56, clump_k) * mix(0.94, 1.16, h3);
+                // Flush sidewalk / walkway / curb lip: bold organic overhanging clumps reaching across the lip
+                // with full curb-kissing coverage along the outer edge so zero bare curb strip peeks through.
+                flush_edge = true;
+                edge_lean = e_dir * (direct_edge * mix(0.32, 1.0, clump_k));
+                let edge_h = mix(1.16, 1.68, clump_k) * mix(0.94, 1.18, h3);
                 h_boost = max(h_boost, mix(1.0, edge_h, direct_edge));
                 lush_ring = max(lush_ring, mix(0.12, 0.30, clump_k) * direct_edge);
             }
@@ -620,7 +623,8 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         LB_LAWN_PHOTOREAL,
     );
 
-    if (LB_LAWN_PHOTOREAL && is_ring0 && dist < 11.8 && trunk_clear > 0.08) {
+    let sub_max_d = select(11.8, 14.5, flush_edge);
+    if (LB_LAWN_PHOTOREAL && is_ring0 && dist < sub_max_d && trunk_clear > 0.08) {
         // Near-field lush canopy fill (0..11.8 m): up to 6 world-locked R2-stratified tufts per
         // 0.105 m cell (~2,177 blades/m^2 in lush clumps at 0..4 m), modulated by a smooth organic
         // clump field so ~15-22% natural inter-tuft soil & thatch crevices remain visible, with
@@ -658,6 +662,10 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
                 case 3u: { f0 = 4.6; f1 = 7.2; }
                 case 4u: { f0 = 3.2; f1 = 5.4; }
                 default: { f0 = 2.0; f1 = 4.2; }
+            }
+            if (flush_edge && k <= 3u) {
+                f0 = f0 + 3.4;
+                f1 = f1 + 3.6;
             }
             let sub_fade = 1.0 - smoothstep(f0 + j_dist, f1 + j_dist, dist);
             if (sub_fade < 0.08) {
