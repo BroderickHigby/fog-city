@@ -3032,7 +3032,7 @@ impl Renderer {
     /// quad draws as before.
     pub fn water_active(&self) -> bool {
         self.sample_count == 1 && !self.debug_ids && self.water.get().is_some_and(|w| {
-            w.on() && (self.compact || w.instanced() || (self.look.options.water_optics && w.fallback_dive()))
+            w.on() && (self.compact || w.instanced() || w.fallback_dive())
         })
     }
 
@@ -3206,7 +3206,7 @@ impl Renderer {
         let (prev_ug, ug) = self.look.sky.eval_underground(cam.eye, &frustum_planes(cam.view_proj()).map(|p| p.to_array()));
         let eff_water_active = self.water_active() && !ug.below_street;
         self.look.set_shadows_suppressed(ug.deep_enclosed);
-        if !self.compact && self.look.options.water_optics && let Some(w) = self.water.get() {
+        if !self.compact && let Some(w) = self.water.get() {
             w.locate_fallback_dive(cam);
         }
         if let Some(c) = &self.counts {
@@ -4513,7 +4513,7 @@ impl Renderer {
             enc,
             output,
             ts,
-            water.filter(|_| self.look.options.water_optics).map(|w| (w, self.probe.front().0)),
+            water.map(|w| (w, self.probe.front().0)),
             photo_mode.as_ref(),
             cur_hdr.as_ref(),
             true,

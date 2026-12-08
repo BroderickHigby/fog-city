@@ -1720,7 +1720,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     if (!LK_FRAG_SSR_ANY) {
         return vec4<f32>(0.0);
     }
-    let lake = SF_PARK_MATERIALS && lake_in;
+    let lake = lake_in;
     if (LK_FRAG_SSR_COMPLEX && !lake && sky_sr_on()) {
         return sky_sr_ssr(world, n, v, rough); // (`--screen-reflect`)
     }

@@ -154,9 +154,9 @@ pub const DYN_GEO_CAP: usize = 4096;
 pub const DYN_GEO_WORDS: usize = 4;
 pub const DYN_VERT_BASE_W: usize = DYN_GEO_BASE_W + DYN_GEO_CAP * DYN_GEO_WORDS; // 40_960 (= 163_840 B = 8192 * 20 B)
 pub const DYN_VERT_FIRST: u32 = (DYN_VERT_BASE_W / 5) as u32; // 8192
-pub const DYN_VERT_CAP: usize = 786_432;
-pub const DYN_IDX_BASE_W: usize = DYN_VERT_BASE_W + DYN_VERT_CAP * 5; // 3_973_120
-pub const DYN_IDX_CAP: usize = 3_145_728;
+pub const DYN_VERT_CAP: usize = 1_310_720;
+pub const DYN_IDX_BASE_W: usize = DYN_VERT_BASE_W + DYN_VERT_CAP * 5; // 6_594_560
+pub const DYN_IDX_CAP: usize = 4_194_304;
 pub const DYN_TOTAL_WORDS: usize = DYN_IDX_BASE_W + DYN_IDX_CAP;
 const _: () = assert!(DYN_VERT_BASE_W % 5 == 0);
 

@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-use crate::{Q_LATE_DRAW, Q_OCCLUSION, Q_PROBE, Q_SCENE_METER, Q_WATER, Q_WATER_FFT, Q_WATER_PPR, Q_WIRE_OVERLAY, QUERIES_PER_FRAME, Renderer, lighting, look, sky};
+use crate::{Q_LATE_DRAW, Q_LIQUID_SIM, Q_OCCLUSION, Q_PROBE, Q_SCENE_METER, Q_WATER, Q_WATER_FFT, Q_WATER_PPR, Q_WIRE_OVERLAY, QUERIES_PER_FRAME, Renderer, lighting, look, sky};
 
 /// Log category tags (`[PERF:<TAG>]`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,13 +317,14 @@ const STATE_READY: u8 = 3;
 const STATE_FAILED: u8 = 4;
 
 /// Core passes in frame execution order for Apple-GPU overlap-free serial attribution.
-pub const SERIAL_PASSES: [(&str, u32); 20] = [
+pub const SERIAL_PASSES: [(&str, u32); 21] = [
     ("cull", 0),
     ("shadow_cull", look::Q_SHADOW_CULL),
     ("shadow_depth", look::Q_SHADOW_DRAW),
     ("probe", Q_PROBE),
     ("cloud_shadow", sky::Q_CLOUD_SHADOW),
     ("sky_lights", sky::Q_SKY_LIGHTS),
+    ("liquid_sim", Q_LIQUID_SIM),
     ("city", 2),
     ("pyramid_late_cull", Q_OCCLUSION),
     ("late_city", Q_LATE_DRAW),
@@ -346,36 +347,36 @@ pub struct GpuFrameSample {
     pub frame_id: u64,
     /// Full span from cull begin to post end (includes gaps / external GPU preemption).
     pub total_ms: f64,
-    /// Sum of serial shares across the 20 core passes.
+    /// Sum of serial shares across the 21 core passes.
     pub serial_sum_ms: f64,
     /// `total_ms - serial_sum_ms` clamped at 0 (preemption / untimed gap indicator).
     pub gap_ms: f64,
     /// Serial shares per `SERIAL_PASSES` entry.
-    pub serial_ms: [f64; 20],
+    pub serial_ms: [f64; 21],
     /// Direct begin→end pass durations for key passes (`SERIAL_PASSES` order).
-    pub direct_ms: [f64; 20],
-    /// Direct begin→end durations for `lighting::PASSES` (far_shadow, probe_grid, light_shadows, etc.).
+    pub direct_ms: [f64; 21],
+    /// Direct begin→end pass durations for `lighting::PASSES` (far_shadow, probe_grid, light_shadows, etc.).
     pub lighting_ms: [f64; 10],
 }
 
 impl GpuFrameSample {
     pub fn early_draw_ms(&self) -> f64 {
-        self.direct_ms[6] // "city"
+        self.direct_ms[7] // "city"
     }
     pub fn late_draw_ms(&self) -> f64 {
-        self.direct_ms[8] // "late_city"
+        self.direct_ms[9] // "late_city"
     }
     pub fn pyr_cull_ms(&self) -> f64 {
-        self.direct_ms[7] // "pyramid_late_cull"
+        self.direct_ms[8] // "pyramid_late_cull"
     }
     pub fn water_ms(&self) -> f64 {
-        self.direct_ms[11] // "water_and_glass"
+        self.direct_ms[12] // "water_and_glass"
     }
     pub fn ao_ms(&self) -> f64 {
-        self.direct_ms[12] // "ao"
+        self.direct_ms[13] // "ao"
     }
     pub fn post_ms(&self) -> f64 {
-        self.direct_ms[19] // "post"
+        self.direct_ms[20] // "post"
     }
 
     /// Format top serial GPU passes + active lighting passes as a compact key=val string.
@@ -556,8 +557,8 @@ impl LiveGpuTimer {
         if !total_ms.is_finite() || total_ms > 10_000.0 {
             return None;
         }
-        let mut serial_ms = [0.0f64; 20];
-        let mut direct_ms = [0.0f64; 20];
+        let mut serial_ms = [0.0f64; 21];
+        let mut direct_ms = [0.0f64; 21];
         let mut prev = start;
         let mut serial_sum = 0.0;
         for (k, &(_, q)) in SERIAL_PASSES.iter().enumerate() {

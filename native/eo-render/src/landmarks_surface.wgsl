@@ -126,9 +126,9 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
         return;
     }
     if (kind >= LM_LAKE && kind <= LM_LITTORAL) {
+        if (kind == LM_LITTORAL) { park_littoral(s, world, dpx, dpy, bank_distance); return; }
+        if (kind == LM_LAKE) { park_lake(s, world, dpx, dpy); return; }
         if (SF_PARK_MATERIALS) {
-            if (kind == LM_LITTORAL) { park_littoral(s, world, dpx, dpy, bank_distance); }
-            if (kind == LM_LAKE) { park_lake(s, world, dpx, dpy); }
             if (kind == LM_PARK_TRAIL) {
                 let canopy = (*s).albedo.b;
                 let edge = min(bank_distance, (*s).albedo.g) * (16.0/0.48);

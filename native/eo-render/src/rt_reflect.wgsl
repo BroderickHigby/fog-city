@@ -538,12 +538,16 @@ fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
         let ray_t = reach * k1 * f_mid / max(k_mid, 1e-6);
         let ray_z = mix(q0, q1, f_mid) / max(k_mid, 1e-6);
         let p_ray = world + r * ray_t;
-        // Reject self-reflection of the water plane itself while preserving floating lily pads & ducks,
-        // and reject foreground cattails closer to the camera than the water pixel.
+        // Reject self-reflection of the water plane itself while preserving floating lily pads & ducks.
+        // Reject low foreground cattails/reeds closer to the camera than the water pixel, while
+        // permitting elevated overhanging structures (bridge arches, piers, canopy) directly above
+        // water pixels beneath the span so no ruler-straight SSR drop-out strip appears under arches.
         let surf_y = rr.prev_cam.y + (p_ray.y - rr.prev_cam.y) * (z / max(ray_z, 1e-3));
         let above = surf_y > world.y + 0.035;
-        let not_fg = z > d0 - 0.15 || dr < 0.0;
-        let thick = 0.85 + 0.095 * z + abs(zb - za);
+        let elev_w = smoothstep(0.45, 1.05, surf_y - world.y);
+        let fg_margin = 0.15 + 3.2 * elev_w;
+        let not_fg = z > d0 - fg_margin || dr < 0.0;
+        let thick = 0.85 + 0.095 * z + abs(zb - za) + max(d0 - z, 0.0) * 0.85 * elev_w;
         let gap = min(za, zb) - z;
         if (solid && above && not_fg && gap < thick) {
             f_prev = f;
@@ -597,7 +601,9 @@ fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
     let ex = smoothstep(0.0, 0.035, min(uv.x, 1.0 - uv.x));
     let ey = smoothstep(0.0, 0.065, uv.y) * smoothstep(0.0, 0.035, 1.0 - uv.y);
     let tw = 1.0 - smoothstep(hit_thick * 0.68, hit_thick, hit_gap);
-    let w = ex * ey * tw;
+    let fg_margin_best = 0.15 + 3.2 * smoothstep(0.45, 1.05, surf_y_best - world.y);
+    let fg_w = select(1.0, 1.0 - smoothstep(fg_margin_best * 0.55, fg_margin_best, max(d0 - z_best, 0.0)), dr >= 0.0 && z_best < d0);
+    let w = ex * ey * tw * fg_w;
     return RrSsrHit(col, w, clamp(t_best, 0.1, rr.fwd.w));
 }
 

@@ -1079,7 +1079,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_HOUSE && dielectric_scale > 0.0) {
         f0 = mix(vec3<f32>(0.04 * dielectric_scale), s.albedo, s.metal); // (the house's fitted cloth and oiled boards)
     }
-    let lake = SF_PARK_MATERIALS && s.env == ENV_PARK_LAKE;
+    let lake = s.env == ENV_PARK_LAKE;
     let indoor_water = s.env == ENV_INDOOR_WATER;
     let is_water = lake || indoor_water;
     if (is_water) { f0 = vec3<f32>(select(0.0204, 0.048, indoor_water)); } // air / freshwater Fresnel (mirrored calm indoor pools)
@@ -2075,6 +2075,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_rt_fss = fss * spec_occ;
     var lk_rt_n = ng;
     var lk_rt_is_glass = false;
+    if (is_water || s.env == ENV_WET_FILM || (ng.y > 0.7 && sky_w2_water > 0.5)) {
+        // Route live ripple, raindrop-ring, and wake normals into hardware RT reflections
+        // for inland lakes, Conservatory pools, receding beach film, and standing puddles.
+        lk_rt_n = n;
+    }
     if ((SF_GLASS_RT || LK_RT_OPAQUE_REFL) && !SF_GAME_CINEMATIC && !glass && !kitchen && ng.y > 0.7 && sky_streak_w > 0.05 && rough <= 0.45) {
         // Hardware RT traces real curb/car/building occlusion; keep wet puddle/rut reflections crisp near curbs.
         lk_rt_fss = fss * mix(spec_occ, 1.0, select(0.55, 0.14, SF_PHOTOREAL) * clamp(sky_streak_w, 0.0, 1.0));

@@ -79,18 +79,41 @@ const _: () = assert!(std::mem::size_of::<LiquidStepU>() <= STEP_STRIDE as usize
 const _: () = assert!(STEP_STRIDE % 256 == 0);
 const _: () = assert!(GRID == 256 && MICRO_GRID == 256);
 
+/// Optional secondary inland bank SDF sampler (e.g. Golden Gate Park's 29 lakes when
+/// `InlandWater` excludes GGP to avoid double-meshing). Returns `Some((water_y, signed_bank_m))`
+/// where `>= 0` is inside water and `< 0` is on a dry bank/island within `max_dist_m`.
+pub type InlandBankSdfFn = Arc<dyn Fn(f64, f64, f64) -> Option<(f32, f32)> + Send + Sync>;
+
 /// CPU-side terrain/bathymetry/shoreline provider for the toroidal 256×256 bed map.
 #[derive(Clone)]
 pub struct LiquidBedSource {
     pub elevation: Arc<eo_data::ElevationGrid>,
     pub shore: Option<Arc<eo_water::field::ShoreField>>,
     pub sea_level_y: f32,
+    /// Optional citywide inland water index (43 non-GGP or all 72 SF lakes/lagoons/reservoirs)
+    /// supplying bank/island obstacle SDFs (`obs_sdf <= 0` on banks, `> 0` inside water) and
+    /// near-lake keepalive so ripples & wakes simulate and reflect cleanly even in dry weather.
+    pub inland_water: Option<Arc<eo_landmarks::InlandWater>>,
+    /// Optional secondary inland bank SDF sampler (e.g. GGP's 29 lakes when `--golden-gate-park`
+    /// owns GGP lake geometry) so all 72 SF lakes receive bank reflections & near-lake keepalive.
+    pub extra_bank_sdf: Option<InlandBankSdfFn>,
 }
 
 impl LiquidBedSource {
+    fn inland_bank_at(&self, wx: f64, wz: f64, max_dist_m: f64) -> Option<(f32, f32)> {
+        let a = self.inland_water.as_ref().and_then(|iw| iw.inland_bank_sdf_at(wx, wz, max_dist_m));
+        let b = self.extra_bank_sdf.as_ref().and_then(|f| f(wx, wz, max_dist_m));
+        match (a, b) {
+            (Some(x), Some(y)) => Some(if x.1 >= y.1 { x } else { y }),
+            (Some(x), None) => Some(x),
+            (None, Some(y)) => Some(y),
+            (None, None) => None,
+        }
+    }
+
     fn sample_cell(&self, wx: f64, wz: f64, local_obs: &[eo_water::obstacles::Obstacle], inland_fast: bool) -> ([u16; 4], f32) {
         let raw_y = self.elevation.sample(wx, wz).unwrap_or(eo_water::shoreline::SEABED_Y);
-        let (bed_y, shore_s, beach, obs_sdf) = if inland_fast {
+        let (mut bed_y, shore_s, beach, mut obs_sdf) = if inland_fast {
             (raw_y, -400.0, 0.0, 20.0)
         } else if let Some(sf) = &self.shore {
             let s = sf.signed_exact(wx, wz);
@@ -109,6 +132,20 @@ impl LiquidBedSource {
         } else {
             (raw_y, -400.0, 0.0, 20.0)
         };
+        // Inland lakes/ponds/lagoons: supply exact bank/island wall SDF (6 m band around
+        // shoreline so dry banks & islands reflect waves while distant rainy streets stay open
+        // at `obs_sdf = 20.0`) and use water surface level as `bed_y` inside lakes so impulse
+        // height gating (`|imp.y - gnd_y| <= 2.2 m`) matches surface swimmers/ducks/boats.
+        if shore_s <= -48.0
+            && let Some((water_y, bank_sdf)) = self.inland_bank_at(wx, wz, 6.0)
+        {
+            if bank_sdf >= 0.0 {
+                bed_y = f64::from(water_y);
+                obs_sdf = f64::from(bank_sdf).clamp(0.05, 20.0);
+            } else {
+                obs_sdf = f64::from(bank_sdf).clamp(-6.0, -0.01);
+            }
+        }
         let depth = if shore_s > -48.0 && obs_sdf > 0.0 {
             (self.sea_level_y - bed_y as f32).max(0.0)
         } else {
@@ -163,6 +200,21 @@ impl BedProvider {
         }
     }
 
+    /// True when any mapped inland lake/pond/lagoon overlaps or borders the Cascade 0 window,
+    /// keeping inland wave & ripple simulation active near lakes even when dry & `rain == 0`.
+    fn near_inland_water(&self, origin_x: f32, origin_z: f32) -> bool {
+        match self {
+            Self::Source(src) => {
+                let cx = origin_x as f64 + SPAN_M as f64 * 0.5;
+                let cz = origin_z as f64 + SPAN_M as f64 * 0.5;
+                let r = SPAN_M as f64 * 0.5 + 12.0;
+                src.inland_water.as_ref().is_some_and(|iw| iw.near_water(cx, cz, r))
+                    || src.extra_bank_sdf.as_ref().is_some_and(|f| f(cx, cz, r).is_some())
+            }
+            Self::Custom { .. } => false,
+        }
+    }
+
     fn sample_cell(&self, wx: f64, wz: f64, local_obs: &[eo_water::obstacles::Obstacle], inland_fast: bool) -> ([u16; 4], f32) {
         match self {
             Self::Source(src) => src.sample_cell(wx, wz, local_obs, inland_fast),
@@ -211,6 +263,8 @@ struct State {
     active: bool,
     /// Whether Cascade 1 micro-ripple solver is enabled (`LookOptions::liquid_micro`).
     micro_enabled: bool,
+    /// Ring-down cooldown frames after inland impulses/rain stop so wakes dissipate smoothly.
+    cooldown_frames: u32,
     /// Bytes uploaded to `bed_tex` on the most recent `update()` call (diagnostics & tests).
     last_bed_upload_bytes: usize,
 }
@@ -427,6 +481,7 @@ impl LiquidGpu {
                 has_coastal: false,
                 active: false,
                 micro_enabled: true,
+                cooldown_frames: 0,
                 last_bed_upload_bytes: 0,
             }),
             bytes,
@@ -503,6 +558,7 @@ impl LiquidGpu {
             st.pending_substeps = 0;
             st.pending_micro_substeps = 0;
             st.active = false;
+            st.cooldown_frames = 0;
             return [[0.0; 4]; 2];
         }
         let Some(provider) = st.bed_provider.clone() else {
@@ -532,13 +588,21 @@ impl LiquidGpu {
         }
 
         let inland_fast = provider.is_inland_fast(origin_x, origin_z);
-        // Zero-cost fast-skip on dry inland city streets when no rain and no dynamic impulses are active.
-        if inland_fast && rain < 0.01 && count == 0 {
-            st.pending_substeps = 0;
-            st.pending_micro_substeps = 0;
-            st.has_coastal = false;
-            st.active = false;
-            return [[0.0; 4]; 2];
+        let near_lake = inland_fast && provider.near_inland_water(origin_x, origin_z);
+        if !inland_fast || rain >= 0.01 || count > 0 || near_lake {
+            st.cooldown_frames = 240;
+        }
+        // Zero-cost fast-skip on dry inland city streets when no rain, no lakes in window,
+        // no active dynamic impulses, and any prior ripple ring-down has settled.
+        if inland_fast && rain < 0.01 && count == 0 && !near_lake {
+            if st.cooldown_frames == 0 {
+                st.pending_substeps = 0;
+                st.pending_micro_substeps = 0;
+                st.has_coastal = false;
+                st.active = false;
+                return [[0.0; 4]; 2];
+            }
+            st.cooldown_frames -= 1;
         }
 
         let obs_rev = eo_water::obstacles::revision();
