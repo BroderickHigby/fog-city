@@ -2180,7 +2180,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     let uv_here = frag.xy / vec2<f32>(textureDimensions(w_depth));
     let ray_scale = dist / view_dist;
     let straight = max(w_scene_depth(uv_here) - view_dist, 0.0) * ray_scale;
-    let column = min(straight, 400.0) * max(abs(v.y), 0.02);
+    var column = min(straight, 400.0) * max(abs(v.y), 0.02);
     // (shore) past the earlier 4 m cut into a wall's land the sea draws only
     // over a sunken pier footprint (eo-water field.rs `PIERS_OVER_WATER`, the
     // ground pressed to the seabed under it), never over the land the press
@@ -2295,8 +2295,21 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     // (and round whatever stands out of open water: a tower's footing, a pile, a pier's head)
     let emergent = wg_smooth(15.0, 30.0, signed);
     // Suppress foam & depth-collar triggers across submerged pier footprints (`PIERS_OVER_WATER`,
-    // `signed <= 1.5 m` on non-beach) unless an actual visible above-water wall stands right there.
+    // `signed <= 1.5 m` on non-beach) AND submerged open-bay pier-apron DEM shelves lacking any
+    // above-water wall/fender (`open_bay_no_wall`), eliminating phantom 90-deg L-lines & tint splits.
     let in_land = wg_smooth(1.5, -2.5, signed) * (1.0 - beach);
+    let exposed_coast_pre = wg_smooth(0.18, 0.42, max(wg_ocean(p.x), clamp(wb.kr, 0.0, 1.0)));
+    let ob_pre = wb_obstacle(p);
+    let open_bay_no_wall = (1.0 - exposed_coast_pre)
+        * (1.0 - beach)
+        * (1.0 - wg_smooth(0.05, 0.25, wall_near))
+        * wg_smooth(12.0, 22.0, ob_pre.x)
+        * wg_smooth(1.5, 4.0, signed);
+    if (open_bay_no_wall > 0.005 && column < 4.2) {
+        // Prevent submerged Ferry Plaza apron DEM shelves in open sheltered Bay water from
+        // triggering shallow Beer-Lambert lightening or white contact collars.
+        column = mix(column, max(column, 4.2), open_bay_no_wall);
+    }
 
     // --- the shore collar (water-surface.js): a wandering break line, grain
     // scrolling shoreward on the shore distance, dissolve, spindrift.
@@ -2308,7 +2321,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     var relief = 0.0;
     var collar = 0.0;
     var drift = 0.0;
-    let collar_land_ok = (1.0 - in_land) * select(1.0, mix(wg_smooth(0.55, 0.12, column), 1.0, max(beach, wg_smooth(0.05, 0.25, wall_near))), shore_feat);
+    let collar_land_ok = (1.0 - in_land) * (1.0 - open_bay_no_wall) * select(1.0, mix(wg_smooth(0.55, 0.12, column), 1.0, max(beach, wg_smooth(0.05, 0.25, wall_near))), shore_feat);
     if (shore < break_line + 8.0 * WS_DRIFT_CARRY && collar_land_ok > 0.002) {
         relief = mx_noise(vec3<f32>(p.x * WS_GRAIN_FREQ, p.y * WS_GRAIN_FREQ, shore * 0.9 - t * 1.2));
         let grain = (mx_noise(vec3<f32>(p.x * 0.115, p.y * 0.115, shore * 0.42 - t * 1.05)) * 0.5 + 0.5) * 0.62 + (relief * 0.5 + 0.5) * 0.38;
@@ -2322,17 +2335,19 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         drift = torn * shore_foam * exp(-max(shore - break_line, 0.0) / WS_DRIFT_CARRY) * WS_DRIFT_TAKE * collar_land_ok;
     }
 
-    if (shore_feat && ((max(1.0 - beach, emergent) * (1.0 - in_land) > 0.01 && column < 1.2) || wall_near > 0.0)) {
-        let wall = max(1.0 - beach, emergent) * (1.0 - in_land);
+    if (shore_feat && ((max(1.0 - beach, emergent) * (1.0 - in_land) * (1.0 - open_bay_no_wall) > 0.01 && column < 1.2) || wall_near > 0.0)) {
+        let wall = max(1.0 - beach, emergent) * (1.0 - in_land) * (1.0 - open_bay_no_wall);
         let reach = 0.28 + 0.24 * surge;
         let cov = max(wg_smooth(reach, 0.0, column) * wall * select(1.0, 0.0, column >= 1.2), wall_near * mix(0.35, 0.72, surge));
         if (cov > 0.002) {
             let near_c = 1.0 - wg_smooth(0.08, 0.5, w_fp_lat);
             let tex = clamp((w_foam_tex(p * 1.7 + vec2<f32>(t * 0.21, -t * 0.13), t * 1.3, near_c) - 0.18) / 0.62, 0.0, 1.0);
-            // (where the texture is not resolved its mean, a third of the band, in patches along the face: no ruled outline)
+            // Multi-frequency organic patch breakup along pier/fender faces so no uniform pale waterline ribbon forms.
             let patches = wg_smooth(-0.25, 0.45, mx_noise(vec3<f32>(p * 0.12, t * 0.15)));
-            let cf = mix(wg_smooth(1.0 - cov - 0.12, 1.0 - cov + 0.12, tex), cov * 0.35 * patches, 1.0 - near_c);
-            collar = max(collar, cf * 0.85);
+            let patches_hi = wg_smooth(-0.22, 0.52, mx_noise(vec3<f32>(p * 0.36 + vec2<f32>(t * 0.14, -t * 0.11), t * 0.24)));
+            let face_break = mix(0.28, 1.0, patches * (0.45 + 0.55 * patches_hi));
+            let cf = mix(wg_smooth(1.0 - cov - 0.12, 1.0 - cov + 0.12, tex) * face_break, cov * 0.32 * patches * face_break, 1.0 - near_c);
+            collar = max(collar, cf * 0.82);
         }
         contact_occ = max(wg_smooth(1.1, 0.0, column) * wall * select(1.0, 0.0, column >= 1.2), wall_near);
     }
@@ -2354,8 +2369,8 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         // In sheltered Bay harbors (no Pacific swell), suppress CUDEM phantom pier-footprint
         // outlines unless a registered obstacle (e.g. Golden Gate South Pier fender) or actual
         // visible above-water structure (`wall_near` / shallow contact) stands at the waterline.
-        let exposed_coast = wg_smooth(0.18, 0.42, max(wg_ocean(p.x), clamp(wb.kr, 0.0, 1.0)));
-        let real_obs = max(exposed_coast, max(wg_smooth(18.0, 6.0, ob.x), max(wg_smooth(0.05, 0.25, wall_near), wg_smooth(0.75, 0.25, column))));
+        let exposed_coast = exposed_coast_pre;
+        let real_obs = max(exposed_coast, max(wg_smooth(18.0, 6.0, ob.x), max(wg_smooth(0.05, 0.25, wall_near), wg_smooth(0.75, 0.25, column) * (1.0 - open_bay_no_wall))));
         if ((wb.land < 60.0 && real_obs > 0.005) || wake > 0.002) {
             let h_sw = WB_HS_CLEAR * clamp(wb.kr, 0.0, 1.5) * (1.0 + 0.67 * storm);
             let u10 = wv_u10(p.x);
@@ -2454,20 +2469,22 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
 // sf:LIQUID_PHYSICS_ALL+
             if (sw_blend > 0.005) {
                 // Lacy turbulence & advected phase memory: shallow wading produces delicate
-                // bubble rings rather than 0.98-opaque solid white paint ovals on wet sand.
-                let lq_turb_lace = lq_st.w * (0.28 * wg_smooth(0.22, 0.75, lace) + 0.14 * w_lace_fm.w);
-                let lq_f_raw = clamp(lq_ph.b * 0.92 + lq_ph.a * 0.58 + lq_turb_lace, 0.0, 0.92);
+                // translucent bubble rings rather than opaque solid white paint eggs on wet sand.
+                let lace_break = mix(0.24, 1.0, wg_smooth(0.24, 0.72, lace));
+                let lq_turb_lace = lq_st.w * (0.24 * wg_smooth(0.25, 0.76, lace) + 0.12 * w_lace_fm.w);
+                let lq_f_raw = clamp((lq_ph.b * 0.84 + lq_ph.a * 0.55) * lace_break + lq_turb_lace, 0.0, 0.88);
                 let boil_n = mx_noise(vec3<f32>(p * 0.52 - lq_st.yz * 0.35, t * 0.45));
-                let boil_cut = wg_smooth(0.45, 0.85, boil_n) * 0.32 * lq_st.w;
-                let depth_foam = wg_smooth(0.008, 0.14, column);
-                let lq_cov = clamp((lq_f_raw - boil_cut) * wg_smooth(0.004, 0.045, column), 0.0, 0.90);
+                let boil_cut = wg_smooth(0.42, 0.84, boil_n) * 0.34 * lq_st.w;
+                let depth_foam = wg_smooth(0.012, 0.16, column);
+                let film_cap = mix(0.46 * lace_break, 0.88, wg_smooth(0.015, 0.085, column));
+                let lq_cov = clamp((lq_f_raw - boil_cut) * wg_smooth(0.008, 0.075, column), 0.0, film_cap);
                 let near_sw = 1.0 - wg_smooth(0.22, 1.4, w_fp_lat);
                 if (wv_feat(8192u)) {
                     let sw_du = w_foam_dual(lace, w_lace_fm.w, lq_cov, near_sw, 0.082);
                     sw_lq = sw_du.x * lq_cov * beach;
                     if (sw_lq > 0.004) {
-                        sw_lq_th = sw_du.y * wg_smooth(1.0 - lq_cov + 0.02, 1.0 - lq_cov + 0.35, lace) * (0.42 + 0.58 * w_lace_fm.y) * beach * mix(0.22, 1.0, depth_foam);
-                        sw_lq_pl = pow(w_lace_fm.z, 1.35) * lq_cov * 0.48 * beach * mix(0.35, 1.0, depth_foam);
+                        sw_lq_th = sw_du.y * wg_smooth(1.0 - lq_cov + 0.02, 1.0 - lq_cov + 0.35, lace) * (0.42 + 0.58 * w_lace_fm.y) * beach * mix(0.18, 1.0, depth_foam);
+                        sw_lq_pl = pow(w_lace_fm.z, 1.35) * lq_cov * 0.44 * beach * mix(0.28, 1.0, depth_foam);
                     }
                 } else {
                     sw_lq = wg_smooth(1.0 - lq_cov, 1.14 - lq_cov, lace) * lq_cov * beach;
@@ -3123,7 +3140,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         // normal variance into m2/alpha2, eliminating shadow-zone & aerial capillary glitter static.
         let dndx = dpdx(n);
         let dndy = dpdy(n);
-        ndf_aa = min(0.62 * (dot(dndx, dndx) + dot(dndy, dndy)), 0.16);
+        ndf_aa = min(1.05 * (dot(dndx, dndx) + dot(dndy, dndy)), 0.28);
     }
 
     // --- the sun lobe's roughness (Cox-Munk unresolved slope variance).
@@ -3413,8 +3430,9 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
     let geo_shadow = w_shadow(world, vec3<f32>(0.0, 1.0, 0.0));
     let shadow = geo_shadow * cloud_t;
     // Overhead structures (bridge decks, piers) partially occlude the bright sky dome too,
-    // calming high-contrast capillary specular glitter static inside bridge shadows.
-    sky = sky * mix(0.86, 1.0, geo_shadow);
+    // calming high-contrast grazing capillary specular sparkle static inside bridge shadows.
+    let shadow_grazing = (1.0 - geo_shadow) * wg_smooth(0.36, 0.06, dot_nv);
+    sky = mix(sky, dome * 0.74, shadow_grazing * 0.42) * mix(0.84, 1.0, geo_shadow);
     var glint_shadow = shadow;
     if (vc_on) {
         // Forward-scattered cloud light spreads over a broad cone and extinguishes coherent

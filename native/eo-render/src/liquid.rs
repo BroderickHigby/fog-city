@@ -840,8 +840,9 @@ impl LiquidGpu {
         }
 
         // CFL-safe even substep count for true `sqrt(g * h)` wave speed up to 16 m depth.
+        // Cap `reset_init` at 4 substeps (down from 6) to trim initial-frame spikes cleanly.
         let substeps = if reset_init {
-            6
+            4
         } else if st.has_coastal {
             let c_max = (9.81_f32 * st.max_depth_m.clamp(2.0, 16.0)).sqrt() + 4.5;
             let dt_cfl = 0.42 * CELL_M / (2.0 * c_max);

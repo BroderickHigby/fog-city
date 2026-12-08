@@ -642,7 +642,7 @@ fn park_lake(s: ptr<function, Surface>, p: vec3<f32>, dx: vec3<f32>, dy: vec3<f3
             let grad = lq_grad_h(p.xz);
             let st = lq_state(p.xz);
             let ph = lq_phase(p.xz);
-            let lq_slope = clamp(grad * (2.8 * lq_w), vec2<f32>(-0.55), vec2<f32>(0.55));
+            let lq_slope = clamp(grad * (1.40 * lq_w), vec2<f32>(-0.26), vec2<f32>(0.26));
             v = v + lq_slope;
             let fm = park_lq_foam_lacy(p.xz, along, t, grad, st, ph, lq_w, px);
             let lacy = fm.x;
@@ -1065,7 +1065,7 @@ fn park_littoral(s: ptr<function, Surface>, world: vec3<f32>, dx: vec3<f32>, dy:
             let lq_g = lq_grad_h(p);
             let lq_st = lq_state(p);
             let lq_ph = lq_phase(p);
-            lq_slope = clamp(lq_g * (2.85 * lq_w), vec2<f32>(-0.55), vec2<f32>(0.55));
+            lq_slope = clamp(lq_g * (1.40 * lq_w), vec2<f32>(-0.26), vec2<f32>(0.26));
             let fm = park_lq_foam_lacy(p, along, t, lq_g, lq_st, lq_ph, lq_w, px);
             lq_lacy = fm.x;
             lq_steep = fm.y;

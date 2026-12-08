@@ -545,9 +545,10 @@ fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
         let surf_y = rr.prev_cam.y + (p_ray.y - rr.prev_cam.y) * (z / max(ray_z, 1e-3));
         let above = surf_y > world.y + 0.035;
         let elev_w = smoothstep(0.45, 1.05, surf_y - world.y);
-        let fg_margin = 0.15 + 3.2 * elev_w;
+        let high_arch = smoothstep(1.15, 2.20, surf_y - world.y);
+        let fg_margin = 0.15 + 3.2 * elev_w + 10.5 * high_arch;
         let not_fg = z > d0 - fg_margin || dr < 0.0;
-        let thick = 0.85 + 0.095 * z + abs(zb - za) + max(d0 - z, 0.0) * 0.85 * elev_w;
+        let thick = 0.85 + 0.095 * z + abs(zb - za) + max(d0 - z, 0.0) * (0.85 * elev_w + 0.35 * high_arch);
         let gap = min(za, zb) - z;
         if (solid && above && not_fg && gap < thick) {
             f_prev = f;
@@ -601,8 +602,10 @@ fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
     let ex = smoothstep(0.0, 0.035, min(uv.x, 1.0 - uv.x));
     let ey = smoothstep(0.0, 0.065, uv.y) * smoothstep(0.0, 0.035, 1.0 - uv.y);
     let tw = 1.0 - smoothstep(hit_thick * 0.68, hit_thick, hit_gap);
-    let fg_margin_best = 0.15 + 3.2 * smoothstep(0.45, 1.05, surf_y_best - world.y);
-    let fg_w = select(1.0, 1.0 - smoothstep(fg_margin_best * 0.55, fg_margin_best, max(d0 - z_best, 0.0)), dr >= 0.0 && z_best < d0);
+    let elev_best = smoothstep(0.45, 1.05, surf_y_best - world.y);
+    let high_best = smoothstep(1.15, 2.20, surf_y_best - world.y);
+    let fg_margin_best = 0.15 + 3.2 * elev_best + 10.5 * high_best;
+    let fg_w = select(1.0, 1.0 - smoothstep(fg_margin_best * 0.58, fg_margin_best, max(d0 - z_best, 0.0)), dr >= 0.0 && z_best < d0);
     let w = ex * ey * tw * fg_w;
     return RrSsrHit(col, w, clamp(t_best, 0.1, rr.fwd.w));
 }
@@ -916,6 +919,21 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
             let miss = rr_eval_miss(world, n, o, l, rough, gd.a * 4.0);
             rad = miss.rgb;
             t = miss.a;
+            // Water pixels directly beneath a solid overhead bridge span must not blaze with
+            // unoccluded open-sky blue if grazing SSR/RT rays shoot through the arch opening.
+            if (n.y > 0.65 && rough <= 0.22 && l.y > -0.02) {
+                let up_hit = rt_hit(o, vec3<f32>(0.0, 1.0, 0.0), 0.20, 14.0);
+                if (up_hit.hit) {
+// sf:RT_REFINE-
+                    let arch_rad = rt_hit_light(up_hit, o, vec3<f32>(0.0, 1.0, 0.0), rr.params.z, 2.0 * rr.fwd.w);
+// sf:RT_REFINE+
+                    let arch_rad = rt_hit_light(up_hit, o, vec3<f32>(0.0, 1.0, 0.0), rr.params.z, 2.0 * rr.fwd.w, 1.0);
+// sf:end
+                    let arch_w = 1.0 - smoothstep(2.5, 13.5, up_hit.t);
+                    rad = mix(rad, arch_rad * 0.62 + rad * 0.22, arch_w * 0.82);
+                    t = min(t, up_hit.t);
+                }
+            }
         }
         if (ssr.w > 0.001) {
             rad = mix(rad, ssr.col, ssr.w);

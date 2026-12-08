@@ -66,7 +66,7 @@ fn lq_micro_grad_h(xz: vec2<f32>) -> vec2<f32> {
         return vec2<f32>(0.0);
     }
     let mw = lk_smooth(0.01, 0.16, m_edge);
-    return textureSampleLevel(lx_liquid_micro, lk_ao_samp, m_uv, 0.0).gb * mw;
+    return textureSampleLevel(lx_liquid_micro, lk_ao_samp, m_uv, 0.0).gb * (0.30 * mw);
 }
 // sf:end
 // sf:LIQUID_MICRO-
@@ -1878,7 +1878,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
     if (is_water) {
-        spec_occ = 1.0;
+        spec_occ = mix(0.58, 1.0, smoothstep(0.14, 0.68, ao4.a));
     }
     var ssr = vec4<f32>(0.0);
 // sf:INTERIOR_VOLUMES+

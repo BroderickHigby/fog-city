@@ -1239,7 +1239,7 @@ fn sky_puddle(p: vec2<f32>, kerb: f32) -> f32 {
     let h = 0.52 * st_noise(q / 3.8 + 31.7) + 0.33 * st_noise(q / 1.45 + 7.9) + 0.15 * st_noise(q / 0.55 + 2.3);
     let field = h + 0.28 * sky_drain(kerb);
     let thr = mix(0.84, 0.54, pow(fill, 0.65));
-    return smoothstep(thr - 0.045, thr + 0.045, field);
+    return smoothstep(thr - 0.095, thr + 0.095, field);
 }
 
 /// Multi-scale, directionally anti-aliased expanding concentric raindrop ring & splash-crown
@@ -1285,7 +1285,7 @@ fn sky_rain_rings_multi(world: vec3<f32>, n_geom: vec3<f32>, fp_g: f32) -> vec3<
         }
         let speed = select(select(select(0.25, 0.27, k == 1u), 0.31, k == 2u), 0.36, k == 3u);
         let life = select(select(select(0.44, 0.48, k == 1u), 0.62, k == 2u), 0.76, k == 3u);
-        let amp0 = select(select(select(0.185, 0.165, k == 1u), 0.165, k == 2u), 0.145, k == 3u);
+        let amp0 = select(select(select(0.215, 0.190, k == 1u), 0.178, k == 2u), 0.155, k == 3u);
         let band_w = select(select(select(1.0, 0.85, k == 1u), 0.62 + 0.38 * rain_lo, k == 2u), 0.38 + 0.62 * rain_hi, k == 3u);
         let off = select(
             select(select(vec2<f32>(0.0, 0.0), vec2<f32>(0.47, 0.71), k == 1u), vec2<f32>(0.29, 0.53), k == 2u),
@@ -1336,11 +1336,11 @@ fn sky_rain_rings_multi(world: vec3<f32>, n_geom: vec3<f32>, fp_g: f32) -> vec3<
             let c2 = dir.x * dir.x - dir.y * dir.y;
             let s2 = 2.0 * dir.x * dir.y;
             let asym = 0.68 + 0.32 * (c2 * (h1 - 0.5) * 2.0 + s2 * (h2 - 0.5) * 2.0);
-            var sp = exp(-dr * dr) * sin(ct * 3.14159) * asym * 0.24;
+            var sp = exp(-dr * dr) * sin(ct * 3.14159) * asym * 0.29;
             if (age > 0.02 && age < 0.15) {
                 let jt = (age - 0.02) / 0.13;
                 let bw = max(px_m * 0.90, 0.0042);
-                sp = sp + exp(-(r * r) / (bw * bw)) * sin(jt * 3.14159) * 0.32;
+                sp = sp + exp(-(r * r) / (bw * bw)) * sin(jt * 3.14159) * 0.38;
             }
             let sub_att = clamp(0.0085 / max(px_m, 0.0085), 0.25, 1.0);
             spark = spark + sp * drop_vis * sub_att * band_w;
@@ -1572,8 +1572,8 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
     // Gravity-level puddle normals and smooth flat-road quad facet jumps so triangle diagonals
     // never slice nighttime headlight streaks or daytime puddle reflections in half.
     let detail_n = (*s).n - n_geom;
-    let flat_film = smoothstep(0.984, 0.998, n_geom.y);
-    let film_base = normalize(mix(n_geom, vec3<f32>(0.0, 1.0, 0.0), flat_film * w * select(0.45, 0.90, asphalt)));
+    let flat_film = smoothstep(0.955, 0.992, n_geom.y);
+    let film_base = normalize(mix(n_geom, vec3<f32>(0.0, 1.0, 0.0), flat_film * w * select(0.45, 0.92, asphalt)));
     var n = normalize(film_base + detail_n * (1.0 - clamp(w * select(0.70, 0.75, asphalt), 0.0, 1.0)));
     if (pud > 0.01) {
         let n_pud_base = sky_level_puddle_normal(n_geom);
@@ -1601,7 +1601,7 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
     if (pud > 0.03 && lq_active()) {
         let lq_w = lq_window_w(world.xz);
         if (lq_w > 0.01) {
-            let g = clamp(lq_grad_h(world.xz) * (3.0 * pud * lq_w), vec2<f32>(-0.48), vec2<f32>(0.48));
+            let g = clamp(lq_grad_h(world.xz) * (0.65 * pud * lq_w), vec2<f32>(-0.12), vec2<f32>(0.12));
             n = normalize(n + vec3<f32>(-g.x, 0.0, -g.y));
         }
     }
@@ -1626,8 +1626,8 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
     let film = mix(wet_rough, select(0.16, 0.06, asphalt), graze * select(0.68, 0.92, asphalt));
     (*s).rough = mix(mix((*s).rough, film, w), 0.04, pud);
     let detail_n = (*s).n - n_geom;
-    let flat_film = smoothstep(0.984, 0.998, n_geom.y);
-    let film_base = normalize(mix(n_geom, vec3<f32>(0.0, 1.0, 0.0), flat_film * w * select(0.45, 0.90, asphalt)));
+    let flat_film = smoothstep(0.955, 0.992, n_geom.y);
+    let film_base = normalize(mix(n_geom, vec3<f32>(0.0, 1.0, 0.0), flat_film * w * select(0.45, 0.92, asphalt)));
     var n = normalize(film_base + detail_n * (1.0 - clamp(w * select(0.70, 0.75, asphalt), 0.0, 1.0)));
     if (pud > 0.01) {
         let n_pud_base = sky_level_puddle_normal(n_geom);
@@ -1637,7 +1637,7 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
         if (pud > 0.03 && lq_active()) {
             let lq_w = lq_window_w(world.xz);
             if (lq_w > 0.01) {
-                let g = clamp(lq_grad_h(world.xz) * (3.0 * pud * lq_w), vec2<f32>(-0.48), vec2<f32>(0.48));
+                let g = clamp(lq_grad_h(world.xz) * (0.65 * pud * lq_w), vec2<f32>(-0.12), vec2<f32>(0.12));
                 n = normalize(n + vec3<f32>(-g.x, 0.0, -g.y));
             }
         }
@@ -2260,7 +2260,7 @@ fn sky_w2_water_normal_fx(world: vec3<f32>, n_geom: vec3<f32>, fp: f32) -> vec4<
     if (lq_active()) {
         let lq_w = lq_window_w(p);
         if (lq_w > 0.01) {
-            let g = clamp(lq_grad_h(p) * (3.0 * lq_w), vec2<f32>(-0.48), vec2<f32>(0.48));
+            let g = clamp(lq_grad_h(p) * (0.65 * lq_w), vec2<f32>(-0.12), vec2<f32>(0.12));
             out_n = normalize(out_n + vec3<f32>(-g.x, 0.0, -g.y));
         }
     }
@@ -2369,8 +2369,8 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
     // crowned wet streets & gravity-leveled puddles toward `(0, 1, 0)` so street quad diagonals
     // never slice nighttime headlights or daytime puddle reflections cleanly in half.
     let detail_n = (*s).n - n_geom;
-    let flat_film = smoothstep(0.984, 0.998, n_geom.y);
-    let film_up = select(0.45, 0.92, asphalt) * flat_film * soak;
+    let flat_film = smoothstep(0.955, 0.992, n_geom.y);
+    let film_up = select(0.45, 0.95, asphalt) * flat_film * soak;
     let film_base = normalize(mix(n_geom, vec3<f32>(0.0, 1.0, 0.0), film_up));
     let flat_k = select(select(0.70, 0.75, asphalt), select(0.18, 0.22, asphalt), SF_PHOTOREAL);
     var n = normalize(film_base + detail_n * (1.0 - clamp(soak * flat_k, 0.0, 1.0)));

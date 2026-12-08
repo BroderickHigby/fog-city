@@ -576,10 +576,10 @@ fn liquid_step(@builtin(global_invocation_id) id: vec3<u32>) {
 
                 // Localized thin splash-rim aeration only (zero solid Gaussian blob; gated by water depth & energy)
                 let rim_w = exp(-pow(r_n - 0.88, 2.0) / 0.15) * v_fade;
-                let depth_gate = lq_smooth(0.025, 0.14, h_new);
-                let energy = clamp(0.18 * spd + 0.36 * stomp, 0.0, 0.65);
-                let turb_add = rim_w * depth_gate * energy * str * dt * 3.4;
-                turb_new = min(0.85, turb_new + min(turb_add, max(0.0, 0.48 - turb_new)));
+                let depth_gate = lq_smooth(0.06, 0.20, h_new);
+                let energy = clamp(0.18 * spd + 0.34 * stomp, 0.0, 0.55);
+                let turb_add = rim_w * depth_gate * energy * str * dt * 2.8;
+                turb_new = min(0.85, turb_new + min(turb_add, max(0.0, 0.32 - turb_new)));
             }
         }
 
@@ -603,8 +603,8 @@ fn liquid_step(@builtin(global_invocation_id) id: vec3<u32>) {
         let div_u = ((s_r.y - s_l.y) + (s_u.z - s_d.z)) / (2.0 * dx);
         let conv = max(0.0, -div_u);
         let slope_eta = length(vec2<f32>(cx_r.eta - cx_l.eta, cz_u.eta - cz_d.eta)) / (2.0 * dx);
-        let bore_break = lq_smooth(0.45, 2.2, conv) * lq_smooth(0.015, 0.18, h_new) * lq_smooth(1.4, 0.25, h_new);
-        let steep_break = lq_smooth(0.14, 0.42, slope_eta) * lq_smooth(0.04, 0.30, h_new);
+        let bore_break = lq_smooth(0.55, 2.4, conv) * lq_smooth(0.08, 0.24, h_new) * lq_smooth(1.4, 0.25, h_new);
+        let steep_break = lq_smooth(0.20, 0.48, slope_eta) * lq_smooth(0.08, 0.30, h_new);
         let obs_splash = lq_smooth(1.4, 0.05, bed_c.w) * lq_smooth(0.25, 1.5, length(u_new)) * lq_smooth(0.01, 0.12, h_new);
         let turb_inj = clamp(bore_break * 1.15 + steep_break * 0.85 + obs_splash * 1.3, 0.0, 1.0);
         turb_new = clamp(turb_new * exp(-dt * 1.45) + turb_inj * dt * 2.6, 0.0, 1.0);
@@ -630,8 +630,9 @@ fn liquid_step(@builtin(global_invocation_id) id: vec3<u32>) {
         let adv_pos = vec2<f32>(c) - foam_vel * (dt / dx);
         let p_adv = lq_sample_phase_bilerp(adv_pos, c, bed_c);
         let foam_tau = mix(2.8, 6.2, now_sub);
-        let bore_lip = lq_smooth(0.012, 0.09, h_new) * lq_smooth(0.32, 0.08, h_new) * lq_smooth(0.45, 1.85, length(u_new));
-        let foam_spawn = (turb_new * 0.78 + bore_lip * 0.62) * now_sub;
+        let bore_lip = lq_smooth(0.06, 0.18, h_new) * lq_smooth(0.34, 0.10, h_new) * lq_smooth(0.55, 1.95, length(u_new));
+        let thin_film_damp = mix(0.20, 1.0, lq_smooth(0.02, 0.10, h_new));
+        let foam_spawn = (turb_new * 0.78 * thin_film_damp + bore_lip * 0.62) * now_sub;
         let foam_new = clamp(p_adv.b * exp(-dt / foam_tau) + foam_spawn * dt * 2.1, 0.0, 1.0);
 
         // A: Retreat-only strandline meniscus bubble lace (timestep-independent; deposited strictly on retreat, washed by uprush)

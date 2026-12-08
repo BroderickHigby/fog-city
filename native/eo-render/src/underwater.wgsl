@@ -628,14 +628,17 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     var uw_grad = 1.0;
     if UW_MENISCUS {
         uw_grad = length(vec2<f32>(dpdx(d_near), dpdy(d_near)));
-        let s = d_near / max(uw_grad, 1e-9);
         let along = i.clip.x / dims.y;
+        // Organic wave displacement along the near-plane waterline breaks any ruler-straight CAD tube.
+        let wave_slosh = 0.014 * sin(along * 6.4 + 1.15 * wu.cam.w) + 0.007 * sin(along * 15.7 - 1.9 * wu.cam.w);
+        let d_wave = d_near + wave_slosh * max(uw_grad * dims.y, 0.04);
+        let s = d_wave / max(uw_grad, 1e-9);
         let wobble = 0.5 + 0.3 * sin(along * 7.3 + 0.9 * wu.cam.w) + 0.2 * sin(along * 17.9 - 1.7 * wu.cam.w);
-        let w = 0.009 * dims.y * (0.65 + 0.7 * wobble);
+        let w = 0.0045 * dims.y * (0.65 + 0.7 * wobble);
         uw_mx = s / w;
-        film = 0.55 * exp(-uw_mx * uw_mx / select(0.2025, 0.49, s < 0.0));
-        foot = 0.6 * exp(-(uw_mx - 0.85) * (uw_mx - 0.85) / 0.0484);
-        film_pixel = dry && s > -2.5 * w;
+        film = 0.28 * exp(-uw_mx * uw_mx / select(0.22, 0.36, s < 0.0));
+        foot = 0.42 * exp(-(uw_mx - 0.85) * (uw_mx - 0.85) / 0.055);
+        film_pixel = dry && s > -1.4 * w;
     }
     if !UW_DIVE_DAYLIGHT && dry && !film_pixel { discard; }
     let start = select(0.0, max(d0 / min(rise, -1e-5), 0.0), d0 < 0.0);
@@ -704,8 +707,13 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
                 let swell = textureSampleLevel(w_disp,w_repeat,w_casc_uv(projected,0u),0u,0.).y*amp.x
                           + textureSampleLevel(w_disp,w_repeat,w_casc_uv(projected,1u),1u,0.).y*amp.y;
                 let height = wu.grid.z + swell * w_wave_ramp(w_field_at(projected)) * wu.flags.w;
-                t = max(0.,mix(height-origin.y,d0,near_surface))/projected_rise;
-                if t < path { path = t; surface = true; }
+                // Require the wave surface to stand above eye depth on grazing rays so deep Pacific
+                // swell troughs never collapse `path -> 0` into pitch-black horizon slivers.
+                let dh = mix(height - origin.y, d0, near_surface);
+                if dh > 0.02 || projected_rise >= 0.08 {
+                    t = max(0.02 / max(projected_rise, 0.02), max(0.0, dh) / projected_rise);
+                    if t < path { path = t; surface = true; }
+                }
             }
         }
     }
@@ -860,18 +868,19 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         var sun_lit = direct * beam_focus * volume_light.x;
         var shaft_gain = 1.0;
         if UW_SHAFTS {
-            let shaft_dir = smoothstep(-0.45, -0.05, dot(ray, sun_up)) * smoothstep(-0.36, 0.08, ray.y);
+            let shaft_dir = smoothstep(-0.65, -0.10, dot(ray, sun_up)) * smoothstep(-0.42, 0.04, ray.y);
             let shaft_span = min(path, min(14.0, 2.6 / max(lk_luma(kd), 0.05)));
             let shaft_min_d = max(down0 - max(ray.y, 0.0) * shaft_span, 0.0);
-            let shaft_vis = smoothstep(0.008, 0.045, exp(-lk_luma(mix(kd, ext, 0.22)) * shaft_min_d / max(sun_up.y, 0.1)));
-            sun_lit = mix(sun_lit, direct_shaft * mix(0.38, 2.15, ocean), shaft_dir * shaft_vis);
-            shaft_gain = mix(1.0, mix(1.15, 2.65, ocean), shaft_dir * shaft_vis);
+            let shaft_vis = smoothstep(0.006, 0.040, exp(-lk_luma(mix(kd, ext, 0.22)) * shaft_min_d / max(sun_up.y, 0.1)));
+            sun_lit = mix(sun_lit, direct_shaft * mix(0.55, 2.45, ocean), shaft_dir * shaft_vis);
+            shaft_gain = mix(1.0, mix(1.25, 2.90, ocean), shaft_dir * shaft_vis);
         }
-        let sun_glare = mix(0.28, 1.0, ocean) * smoothstep(-0.38, 0.14, ray.y);
-        // Ensure clear coastal water has enough Tyndall scattering for visible sunbeams even when b is small.
-        let shaft_scatter = max(scatter, vec3<f32>(0.08, 0.16, 0.19) * ocean);
+        let sun_glare = mix(0.36, 1.0, ocean) * smoothstep(-0.42, 0.10, ray.y);
+        // Ensure clear coastal water has enough Tyndall scattering for visible sunbeams even ~90 deg off sun.
+        let shaft_scatter = max(scatter, vec3<f32>(0.08, 0.17, 0.21) * mix(0.45, 1.0, ocean));
+        let phase_shaft = mix(uw_phase_forward(dot(ray, sun_up)), 0.18 + 0.26 * max(dot(ray, sun_up), 0.0), 0.38);
         vol = ed0 * source * uw_skylight_path(path_ext, kd, path, down0, down1)
-            + sun_lit * sun_glare * shaft_gain * shaft_scatter * uw_phase_forward(dot(ray, sun_up)) * sun_path;
+            + sun_lit * sun_glare * shaft_gain * shaft_scatter * phase_shaft * sun_path;
     }
     var boundary = vec3<f32>(0.0);
     var boundary_ext = path_ext;
@@ -915,11 +924,12 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         let cos_s = max(dot(ray, n), 0.0);
         let cos_c = sqrt(1.0 - 1.0 / (WO_IOR * WO_IOR));
         if UW_RADIANCE {
-            // (`--dive-radiance`) past the critical angle the underside mirrors the water below it,
-            // with silvery-turquoise critical-angle internal sheen near Snell's rim so wave undersides shimmer.
-            let rim_glow = smoothstep(cos_c - 0.30, cos_c, cos_s);
-            let tir_mu = mix(mirror.y, max(mirror.y, mix(0.22, 0.45, ocean)), rim_glow * 0.72);
-            boundary = (ambient + direct * max(sun.y, 0.0)) * uw_field(water, tir_mu);
+            // (`--dive-radiance`) past the critical angle the underside mirrors luminous mid-water
+            // & silvery-turquoise critical-angle internal sheen rather than dark charcoal nadir.
+            let rim_glow = smoothstep(cos_c - 0.38, cos_c, cos_s);
+            let tir_mu = mix(max(mirror.y, 0.05), mix(0.32, 0.58, ocean), 0.52 + 0.48 * rim_glow);
+            let wave_shimmer = 1.0 + 0.22 * smoothstep(0.04, 0.24, length(slope)) * (0.4 + 0.6 * rim_glow);
+            boundary = (ambient + direct * max(sun.y, 0.0)) * uw_field(water, tir_mu) * wave_shimmer;
         }
         // A grazing facet can mirror a nearby submerged piling or seabed.
         // Use the opaque depth to reject samples in air and in front of the facet.
@@ -948,9 +958,9 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         if UW_RADIANCE {
             // Overhead wave underside & Snell's window carry diffuse downwelling light (`kd`),
             // keeping both Pacific Snell's cone and SF Bay overhead surface light clearly legible.
-            let win = smoothstep(cos_c - 0.06, cos_c + 0.16, cos_s);
-            let up_glow = smoothstep(0.08, 0.55, ray.y);
-            boundary_ext = mix(path_ext, kd * mix(0.58, 0.66, ocean), max(win, up_glow * 0.78));
+            let win = smoothstep(cos_c - 0.08, cos_c + 0.16, cos_s);
+            let up_glow = smoothstep(0.05, 0.50, ray.y);
+            boundary_ext = mix(path_ext, kd * mix(0.42, 0.60, ocean), max(win, up_glow * 0.85));
         }
         if (f < 1.0) {
             w_atmo_g = i.atmo_gain;

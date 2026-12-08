@@ -1957,7 +1957,7 @@ fn lm_conservatory_water(
     if (lq_active()) {
         let lq_w = lq_window_w(world.xz);
         if (lq_w > 0.01) {
-            let lg = clamp(lq_grad_h(world.xz) * (2.4 * lq_w), vec2<f32>(-0.32), vec2<f32>(0.32));
+            let lg = clamp(lq_grad_h(world.xz) * (1.15 * lq_w), vec2<f32>(-0.18), vec2<f32>(0.18));
             sx = sx + lg.x;
             sz = sz + lg.y;
             lq_energy = length(lg);
