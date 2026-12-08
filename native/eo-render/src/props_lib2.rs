@@ -683,8 +683,32 @@ fn load_glb(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str) -> 
     }
 }
 
+/// Grounded cast-iron bolted anchor-base flange collar + 4 hex anchor bolts added at cook
+/// time to district streetlamp poles (`lampCobra-v2`, `lampBanner-v2`) around their `r = 0.185 m`
+/// base cover so poles visibly fasten onto concrete sidewalk slabs (`y <= 0.05 m`, wholly below
+/// `SIGNAL_LAMP_CUT_M = 0.385 m` so mast-mounted signal pole lamps exclude it cleanly).
+fn add_lamp_base_flange(b: &mut Builder, m_iron: u32) {
+    let flange_col = tone("#4d5256", 1.0);
+    let bolt_col = tone("#676d71", 1.0);
+    // 12-sided beveled cast-iron flange collar (`72` triangles), seated 8 mm into the concrete slab.
+    let profile: [[f32; 2]; 4] = [
+        [0.224, -0.008],
+        [0.224, 0.022],
+        [0.214, 0.030],
+        [0.182, 0.038],
+    ];
+    lathe(b, m_iron, &profile, 12, flange_col, [0.0, 0.0, 0.0]);
+    // 4 subtle hex anchor bolts/nuts around the flange bolt circle (`r = 0.203 m`, `64` triangles total).
+    let bolt_r = 0.203f32;
+    for k in 0..4 {
+        let a = std::f32::consts::FRAC_PI_4 + k as f32 * std::f32::consts::FRAC_PI_2;
+        let (bx, bz) = (a.cos() * bolt_r, a.sin() * bolt_r);
+        b.cylinder([bx, 0.0, bz], 0.026, 0.048, 0.013, 0.012, 6, bolt_col, m_iron, true);
+    }
+}
+
 /// A GLB kind: level 0 the GLB, levels 1 and 2 clustered at 1/24 and 1/9 of its diagonal.
-fn glb_model(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str, id: u32, lod: [f32; 4], cast: u32, glow: bool) -> bool {
+fn glb_model(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str, id: u32, lod: [f32; 4], cast: u32, glow: bool, m_flange: Option<u32>) -> bool {
     let Some((g, layer)) = load_glb(out, repo, js, name) else { return false };
     let m = glb_mat(out.materials, layer);
     // (`--luminaires`) a district light's lit glass on a material of its own: the GLB's
@@ -709,6 +733,9 @@ fn glb_model(out: &mut Out, repo: &std::path::Path, js: &JsProps, name: &str, id
     match m_glow {
         Some(mg) => add_mesh_glow(&mut out.b, m, mg, &g, sockets[0].1),
         None => add_mesh(&mut out.b, m, &g.positions, &g.normals, &g.uvs, &g.indices),
+    }
+    if let Some(mf) = m_flange {
+        add_lamp_base_flange(&mut out.b, mf);
     }
     let m0 = out.finish();
     // A v2 file (eo_props::props_v2) is built to the v1 slot's budget and keeps its thin
@@ -807,7 +834,8 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
     };
     for (name, model, lod, h) in glbs {
         let glow = x.luminaires && matches!(model, Model::LampCobra | Model::LampBanner | Model::LampHistoric);
-        if !glb_model(out, repo, js, name, model as u32, lod, cascades_for(h), glow) {
+        let flange = matches!(model, Model::LampCobra | Model::LampBanner).then_some(m_metal);
+        if !glb_model(out, repo, js, name, model as u32, lod, cascades_for(h), glow, flange) {
             let drawn = x.stand_ins && {
                 let (pm, cx) = stand_kit(&mut stand, out, js, x, [m_paint, m_metal, m_matte]);
                 stand_in(out, &pm, &cx, name, model as u32, lod, cascades_for(h))
@@ -1174,19 +1202,19 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         // (`x.stand_ins`); without that, the plain pole as before and no arm or lantern.
         if x.stand_ins {
             for (name, id, lod, cast) in [("utilityPole", OH_DIST_POLE, [40.0, 120.0, 0.0, 360.0], 3), ("cobraArm", OH_COBRA_ARM, [30.0, 90.0, 0.0, 200.0], 2), ("lantern", OH_LANTERN, [20.0, 50.0, 0.0, 120.0], 1)] {
-                if !glb_model(out, repo, js, name, id, lod, cast, false) {
+                if !glb_model(out, repo, js, name, id, lod, cast, false, None) {
                     let (pm, cx) = stand_kit(&mut stand, out, js, x, [m_paint, m_metal, m_matte]);
                     stand_in(out, &pm, &cx, name, id, lod, cast);
                 }
             }
         } else {
-            if !glb_model(out, repo, js, "utilityPole", OH_DIST_POLE, [40.0, 120.0, 0.0, 360.0], 3, false) {
+            if !glb_model(out, repo, js, "utilityPole", OH_DIST_POLE, [40.0, 120.0, 0.0, 360.0], 3, false, None) {
                 out.b.cylinder([0.0; 3], 0.0, 11.7, 0.2, 0.14, 6, srgb_hex("#5a4a3a"), m_matte, true);
                 let n = out.finish();
                 out.set(OH_DIST_POLE, [n, n, n], [360.0, 360.0, 0.0, 360.0], 3, 0.0);
             }
-            glb_model(out, repo, js, "cobraArm", OH_COBRA_ARM, [30.0, 90.0, 0.0, 200.0], 2, false);
-            glb_model(out, repo, js, "lantern", OH_LANTERN, [20.0, 50.0, 0.0, 120.0], 1, false);
+            glb_model(out, repo, js, "cobraArm", OH_COBRA_ARM, [30.0, 90.0, 0.0, 200.0], 2, false, None);
+            glb_model(out, repo, js, "lantern", OH_LANTERN, [20.0, 50.0, 0.0, 120.0], 1, false, None);
         }
         // The overhead's controller cabinet: the furniture's cabinet mesh, scaled by its size.
         out.models[OH_CABINET as usize] = out.models[Model::SignalCabinet as usize];

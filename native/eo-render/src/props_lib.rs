@@ -1285,15 +1285,53 @@ impl PropLibrary {
                 }
             }
         }
-        // Tactile pad: unit quad (x -0.5..0.5, z -0.5..0.5) facing up, Federal Yellow (`domePadYellow`).
+        // Tactile pad: ADA/Caltrans unit detectable-warning tile (x -0.5..0.5, z -0.5..0.5),
+        // Federal Yellow (`domePadYellow`): raised dome field (`y = +0.006 m`) surrounded by
+        // a grounded beveled polymer perimeter lip dropping flush to the ramp (`y = 0`) and a
+        // thin bottom tuck skirt (`y = -0.012 m`) so sloped curb ramps never show a floating gap.
         {
             let yellow = srgb_hex(js.consts["domePadYellow"].as_str().unwrap_or("#cda336"));
+            let scale_col = |c: [u8; 3], k: f32| [(c[0] as f32 * k).clamp(0.0, 255.0) as u8, (c[1] as f32 * k).clamp(0.0, 255.0) as u8, (c[2] as f32 * k).clamp(0.0, 255.0) as u8];
+            let bevel_col = scale_col(yellow, 0.86);
+            let skirt_col = scale_col(yellow, 0.54);
+            let inner = 0.468f32;
+            let outer = 0.5f32;
+            let top_y = 0.006f32;
+            let foot_y = -0.012f32;
+            let ic = [(-inner, -inner), (inner, -inner), (inner, inner), (-inner, inner)];
+            let oc = [(-outer, -outer), (outer, -outer), (outer, outer), (-outer, outer)];
+            // Top dome field (2 triangles, UV & local coordinates preserved for procedural domes).
             let base = b.v.len() as u32;
-            for (x, z) in [(-0.5f32, -0.5f32), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
-                b.vert([x, 0.0, z], [0.0, 1.0, 0.0], [x + 0.5, z + 0.5], yellow, m_pad);
+            for (x, z) in ic {
+                b.vert([x, top_y, z], [0.0, 1.0, 0.0], [x + 0.5, z + 0.5], yellow, m_pad);
             }
             b.tri(false, base, base + 2, base + 1);
             b.tri(false, base, base + 3, base + 2);
+            // 4 beveled polymer perimeter lip faces + 4 grounded vertical tuck skirt faces.
+            let edge_norms = [[0.0f32, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]];
+            for e in 0..4 {
+                let next = (e + 1) % 4;
+                let (ix0, iz0) = ic[e];
+                let (ix1, iz1) = ic[next];
+                let (ox0, oz0) = oc[e];
+                let (ox1, oz1) = oc[next];
+                let en = edge_norms[e];
+                let bn = [en[0] * 0.44, 0.898, en[2] * 0.44];
+                let b0 = b.v.len() as u32;
+                b.vert([ix0, top_y, iz0], bn, [ix0 + 0.5, iz0 + 0.5], yellow, m_pad);
+                b.vert([ix1, top_y, iz1], bn, [ix1 + 0.5, iz1 + 0.5], yellow, m_pad);
+                b.vert([ox1, 0.0, oz1], bn, [ox1 + 0.5, oz1 + 0.5], bevel_col, m_pad);
+                b.vert([ox0, 0.0, oz0], bn, [ox0 + 0.5, oz0 + 0.5], bevel_col, m_pad);
+                b.tri(false, b0, b0 + 1, b0 + 2);
+                b.tri(false, b0, b0 + 2, b0 + 3);
+                let s0 = b.v.len() as u32;
+                b.vert([ox0, 0.0, oz0], en, [ox0 + 0.5, oz0 + 0.5], bevel_col, m_pad);
+                b.vert([ox1, 0.0, oz1], en, [ox1 + 0.5, oz1 + 0.5], bevel_col, m_pad);
+                b.vert([ox1, foot_y, oz1], en, [ox1 + 0.5, oz1 + 0.5], skirt_col, m_pad);
+                b.vert([ox0, foot_y, oz0], en, [ox0 + 0.5, oz0 + 0.5], skirt_col, m_pad);
+                b.tri(false, s0, s0 + 1, s0 + 2);
+                b.tri(false, s0, s0 + 2, s0 + 3);
+            }
             finish(&mut b, &mut meshes, &mut all_v, &mut all_i);
         }
         let n = meshes.len() as u32;

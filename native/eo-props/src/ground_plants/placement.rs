@@ -215,6 +215,7 @@ pub fn plan_entry(w: &PropsWorld, e: &Entry, props: &[Prop], out: &mut Vec<Groun
     }
     if on(CRACK) {
         cracks(w, e, &basins, o);
+        verge_tufts(w, e, props, &basins, o);
     }
     if on(IVY) {
         ivy(w, e, o);
@@ -493,6 +494,202 @@ fn cracks(w: &PropsWorld, e: &Entry, basins: &[&Prop], o: &mut Out) {
 /// The curb's back joint (unsigned lateral): where the walk's slab meets the curb's top.
 fn inner_joint(e: &Entry, curb_top: f64) -> f64 {
     e.half + curb_top
+}
+
+/// Smooth 2D clumping field in [0, 1] (`period` m wavelength) for organic coastal grass
+/// tussock patches across unpaved street verges (bare soil between natural clumps).
+fn verge_clump(x: f64, z: f64, period: f64) -> f64 {
+    let (fx, fz) = ((x / period).floor(), (z / period).floor());
+    let (tx, tz) = (x / period - fx, z / period - fz);
+    let (ux, uz) = (tx * tx * (3.0 - 2.0 * tx), tz * tz * (3.0 - 2.0 * tz));
+    let c = |ix: f64, iz: f64| unit(hash_pos(ix, iz, 0x7e49)) as f64;
+    let a = c(fx, fz) + (c(fx + 1.0, fz) - c(fx, fz)) * ux;
+    let b = c(fx, fz + 1.0) + (c(fx + 1.0, fz + 1.0) - c(fx, fz + 1.0)) * ux;
+    a + (b - a) * uz
+}
+
+/// Whether `(x, z)` lies on unpaved verge soil (never hardscape paving or inside a building).
+fn is_verge_soil(w: &PropsWorld, x: f64, z: f64) -> bool {
+    if w.street.buildings.contains(x, z) {
+        return false;
+    }
+    matches!(w.street.paved_layer_at(x, z), None | Some(eo_street::Layer::Verge) | Some(eo_street::Layer::Ground))
+}
+
+/// Whether `(x, z)` is clear of every surveyed street/corridor tree or palm trunk (`r_clear` m).
+fn clear_of_surveyed_trunks(w: &PropsWorld, x: f64, z: f64, r_clear: f64) -> bool {
+    let cell = crate::SURVEYED_CELL_M;
+    let (cx, cz) = ((x / cell).floor() as i32, (z / cell).floor() as i32);
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let Some(list) = w.tree_cells.get(&(cx + dx, cz + dz)) else { continue };
+            for &id in list {
+                let t = crate::trees::record(w, id);
+                if (t.x - x).hypot(t.z - z) < r_clear {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Organic low 3D coastal grass tufts, sedge tussocks, and edge weeds across unpaved street
+/// verges beside sidewalks (e.g. Market Street brick-to-verge borders): clumped naturally so
+/// bare loam shows between tussocks, keeping clean clearance from paving edges, curb edging,
+/// buildings, roadways, tree basins, and palm/tree trunks.
+fn verge_tufts(w: &PropsWorld, e: &Entry, props: &[Prop], basins: &[&Prop], o: &mut Out) {
+    let grass_mix = ids(&[("poa", 0.56), ("plantain", 0.16), ("moss", 0.14), ("dandelion", 0.08), ("sowthistle", 0.06)]);
+    let edge_mix = ids(&[("poa", 0.52), ("moss", 0.24), ("plantain", 0.14), ("alyssum", 0.10)]);
+    if grass_mix.is_empty() {
+        return;
+    }
+    let trunks: Vec<[f64; 2]> = props
+        .iter()
+        .filter(|p| matches!(p.model, Model::Tree | Model::Palm))
+        .map(|p| [p.pos[0], p.pos[2]])
+        .collect();
+    // Walk the full ribbon length (including trimmed junction approaches where wide corner
+    // sidewalks border unpaved street verges, e.g. Market St), relying on strict surface,
+    // roadway, level, slope, basin, and trunk clearance checks at every point.
+    let (s0, s1) = (0.5_f64, e.length - 0.5);
+    if s1 <= s0 {
+        return;
+    }
+    let clear_point = |walk_y: f64, x: f64, z: f64, f: &eo_street::plan::Frame| -> bool {
+        if !is_verge_soil(w, x, z) {
+            return false;
+        }
+        // Keep clean 16 cm margin from brick/concrete paving edges, edging curbs, and walls.
+        for (dx, dz) in [(f.nx * 0.16, f.nz * 0.16), (-f.nx * 0.16, -f.nz * 0.16), (f.tx * 0.16, f.tz * 0.16), (-f.tx * 0.16, -f.tz * 0.16)] {
+            if !is_verge_soil(w, x + dx, z + dz) {
+                return false;
+            }
+        }
+        if w.roadway.hit(x, z, 0.35).is_some() {
+            return false;
+        }
+        // Stay on a real graded street verge (within `verge_max_drop` of the adjacent walk,
+        // and off steep retaining-wall slopes).
+        let gy = w.ground(x, z);
+        if (gy - walk_y).abs() > w.street.o.verge_max_drop {
+            return false;
+        }
+        let d = 0.35;
+        let gx = (w.ground(x + d, z) - w.ground(x - d, z)) / (2.0 * d);
+        let gz = (w.ground(x, z + d) - w.ground(x, z - d)) / (2.0 * d);
+        if gx.hypot(gz) > 0.65 {
+            return false;
+        }
+        if basins.iter().any(|bs| in_basin(bs, x, z, 0.08)) {
+            return false;
+        }
+        if trunks.iter().any(|t| (t[0] - x).hypot(t[1] - z) < 0.72) {
+            return false;
+        }
+        clear_of_surveyed_trunks(w, x, z, 0.72)
+    };
+
+    // Find the sidewalk-to-verge soil boundary `(u_edge, walk_y)` outside the kerb on `side`
+    // at station `s`: requires real sidewalk/ramp paving immediately inward of unpaved soil.
+    let verge_edge = |s: f64, side: f64, walk: f64| -> Option<(f64, f64)> {
+        let nominal = e.half + walk;
+        let f = station_at(e, s, false);
+        let check = |u_in: f64, u_out: f64| -> Option<(f64, f64)> {
+            let (ix, iz) = (f.x + f.nx * side * u_in, f.z + f.nz * side * u_in);
+            let (ox, oz) = (f.x + f.nx * side * u_out, f.z + f.nz * side * u_out);
+            let in_walk = matches!(
+                w.street.paved_layer_at(ix, iz),
+                Some(eo_street::Layer::Sidewalk | eo_street::Layer::Ramp | eo_street::Layer::CurbTop)
+            );
+            if in_walk && is_verge_soil(w, ox, oz) {
+                Some((u_out, w.ground(ix, iz)))
+            } else {
+                None
+            }
+        };
+        // Fast path: nominal footway outer line.
+        if let Some(hit) = check(nominal - 0.35, nominal + 0.25) {
+            return Some(hit);
+        }
+        // Trimmed corner returns or widened sidewalks: scan outward from mid-walk.
+        let mut u = (e.half + 0.8).max(nominal - 3.0);
+        let u_max = nominal + 3.0;
+        while u <= u_max {
+            if let Some(hit) = check(u - 0.45, u + 0.15) {
+                return Some(hit);
+            }
+            u += 0.5;
+        }
+        None
+    };
+
+    const FIELD_STEP_S: f64 = 0.65;
+    const FIELD_STEP_U: f64 = 0.62;
+    const VERGE_REACH_M: f64 = 5.4;
+
+    for k in 0..2 {
+        let walk = e.walks[k];
+        if !(walk > 0.0) {
+            continue;
+        }
+        let side = if k == 0 { 1.0 } else { -1.0 };
+        let outer = e.half + walk;
+
+        let mut s = s0;
+        while s < s1 {
+            let Some((u_edge, walk_y)) = verge_edge(s, side, walk) else {
+                s += FIELD_STEP_S * 1.5;
+                continue;
+            };
+
+            // 1. Verge-edge seam tufts tucked cleanly just past the sidewalk/curb border (0.20..0.46 m).
+            let re = hash_pos(s + 31.0, outer + k as f64 * 19.0 + e.points[0][0], 0x7e01);
+            if unit(re) < 0.58 {
+                let du = 0.20 + 0.26 * unit(re.rotate_left(5)) as f64;
+                let ss = (s + (unit(re.rotate_left(11)) as f64 - 0.5) * 0.45).clamp(0.2, e.length - 0.2);
+                let (x, z, f) = at(e, ss, side * (u_edge + du));
+                if clear_point(walk_y, x, z, &f) {
+                    let id = pick(&edge_mix, unit(re.rotate_left(17)) as f64);
+                    let sp = &table()[id];
+                    let scale = if sp.id == "poa" { 1.05 + 0.55 * unit(re.rotate_left(23)) } else { 0.85 + 0.35 * unit(re.rotate_left(23)) };
+                    let moss = sp.id == "moss";
+                    let yaw = moss.then(|| f.tx.atan2(f.tz) as f32);
+                    let stretch = if moss { 1.4 + 0.9 * unit(re.rotate_left(27)) } else { 1.0 };
+                    o.put(id, Site::Crack, x, w.ground(x, z), z, grad_at(w, x, z), yaw, scale, stretch);
+                }
+            }
+
+            // 2. Clumped coastal grass & weed tussocks across the unpaved verge plane (0.55..5.4 m).
+            let mut du = 0.56;
+            while du <= VERGE_REACH_M {
+                let r = hash_pos(s * 1.3 + du * 7.1, outer + k as f64 * 53.0 + e.points[0][1], 0x7e02);
+                let ss = (s + (unit(r.rotate_left(3)) as f64 - 0.5) * 0.48).clamp(0.2, e.length - 0.2);
+                let uu = u_edge + du + (unit(r.rotate_left(9)) as f64 - 0.5) * 0.42;
+                let (x, z, f) = at(e, ss, side * uu);
+                // Natural patch clumping: bare loam shows between organic tussock clusters.
+                let patch = 0.65 * verge_clump(x, z, 2.2) + 0.35 * verge_clump(x + 11.3, z - 7.7, 0.95);
+                let keep_p = if patch > 0.45 { ((patch - 0.45) / 0.55 * 0.80).min(0.76) } else { 0.06 };
+                if (unit(r) as f64) < keep_p && clear_point(walk_y, x, z, &f) {
+                    let id = pick(&grass_mix, unit(r.rotate_left(15)) as f64);
+                    let sp = &table()[id];
+                    let scale = if sp.id == "poa" {
+                        // Varied low coastal grass tufts (~10-22 cm tall) breaking up the flat verge.
+                        1.15 + 0.85 * unit(r.rotate_left(21))
+                    } else if sp.id == "moss" {
+                        0.95 + 0.55 * unit(r.rotate_left(21))
+                    } else {
+                        0.85 + 0.45 * unit(r.rotate_left(21))
+                    };
+                    let moss = sp.id == "moss";
+                    let stretch = if moss { 1.3 + 0.7 * unit(r.rotate_left(25)) } else { 1.0 };
+                    o.put(id, Site::Crack, x, w.ground(x, z), z, grad_at(w, x, z), None, scale, stretch);
+                }
+                du += FIELD_STEP_U;
+            }
+            s += FIELD_STEP_S;
+        }
+    }
 }
 
 /// Ivy patches on a share of the facade runs along both footways: the run's

@@ -61,3 +61,40 @@ fn ground_plants_on_the_city_are_neighbour_distinct_and_grounded() {
         assert!((p.pos[1] - g).abs() < tol, "{} at ({x:.1}, {z:.1}): {:.2} against the ground's {g:.2}", t[p.species as usize].id, p.pos[1]);
     }
 }
+
+#[test]
+fn market_street_verge_grows_clumped_grass_tufts_clear_of_paving_and_buildings() {
+    eo_props::basins::set_tree_basins(true);
+    gp::set_switches(gp::ALL);
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let w = eo_props::load_world(&paths).unwrap();
+    let t = gp::table();
+    // Market Street sightline ahead of (2061.8, -1710.8) looking SW away from the Ferry Building.
+    let (ax, az) = (2051.9_f64, -1700.9_f64);
+    let plants = w.ground_plants_in(ax - 18.0, az - 18.0, ax + 18.0, az + 18.0);
+    let verge_tufts: Vec<&gp::GroundPlant> = plants
+        .iter()
+        .filter(|p| {
+            p.site == gp::Site::Crack
+                && matches!(
+                    w.street.paved_layer_at(p.pos[0], p.pos[2]),
+                    None | Some(eo_street::Layer::Verge) | Some(eo_street::Layer::Ground)
+                )
+        })
+        .collect();
+    assert!(
+        verge_tufts.len() >= 15,
+        "expected >= 15 verge grass/weed tufts along Market St verge, got {}",
+        verge_tufts.len()
+    );
+    let poa_count = verge_tufts.iter().filter(|p| t[p.species as usize].id == "poa").count();
+    assert!(poa_count >= 8, "expected >= 8 coastal grass (poa) tufts on Market St verge, got {poa_count}");
+    for p in &verge_tufts {
+        let (x, z) = (p.pos[0], p.pos[2]);
+        assert!(!w.street.buildings.contains(x, z), "verge tuft at ({x:.2}, {z:.2}) inside a building");
+        assert!(w.roadway.hit(x, z, 0.25).is_none(), "verge tuft at ({x:.2}, {z:.2}) encroaches on roadway");
+        let g = w.ground(x, z);
+        assert!((p.pos[1] - g).abs() < 0.05, "verge tuft at ({x:.2}, {z:.2}) y={:.3} vs ground={g:.3}", p.pos[1]);
+    }
+    eprintln!("Market St verge: {} total ground plants, {} unpaved verge tufts ({} poa)", plants.len(), verge_tufts.len(), poa_count);
+}
