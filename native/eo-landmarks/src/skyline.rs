@@ -2918,7 +2918,7 @@ pub fn build_ferry_night_illumination(height_at: &(dyn Fn(f64, f64) -> Option<f6
     let dial_col = hex_linear("#ebe6da");
     let belfry_col = hex_linear("#26221d");
     let arcade_col = hex_linear("#26221d");
-    let uplight_col = hex_linear("#c4b698");
+    let uplight_col = hex_linear("#dce0e4");
     let post_col = hex_linear("#2a2f34");
     let red_col = hex_linear("#6e1f1c");
     let green_col = hex_linear("#1c5840");
@@ -2990,13 +2990,16 @@ pub fn build_ferry_night_illumination(height_at: &(dyn Fn(f64, f64) -> Option<f6
     let bay_n = [n[0] * -1.0, 0.0, n[1] * -1.0];
     let plaza_n = [n[0], 0.0, n[1]];
     let (u0, u1) = (4.5, length - 4.5);
-    // Near: deeply recessed inside 4.0 m open colonnade (`d = -4.0 m`, untouched daytime look in `08`).
-    push_q(&mut arcade_near, at_frame(u0, -depth + 4.0, base + 0.6), at_frame(u1, -depth + 4.0, base + 0.6), at_frame(u1, -depth + 4.0, base + 6.5), at_frame(u0, -depth + 4.0, base + 6.5), bay_n, arcade_col);
+    // Near: deeply recessed behind the 4.0 m open colonnade & shopfront mullions (`v = -5.12 m`,
+    // upper arched transom band `3.2..6.1 m`) so daytime ground-floor glazed marketplace shopfronts
+    // (`0..3.2 m`) and the full colonnade gallery depth remain unobstructed, while glowing warm at night.
+    let back_glaze = inf.wall_m + inf.gallery_depth_m + 0.22;
+    push_q(&mut arcade_near, at_frame(u0, -depth + back_glaze, base + 3.2), at_frame(u1, -depth + back_glaze, base + 3.2), at_frame(u1, -depth + back_glaze, base + 6.1), at_frame(u0, -depth + back_glaze, base + 6.1), bay_n, arcade_col);
     if pu0 > 8.0 {
-        push_q(&mut arcade_near, at_frame(4.5, -4.0, base + 0.6), at_frame(pu0 - 2.0, -4.0, base + 0.6), at_frame(pu0 - 2.0, -4.0, base + 6.5), at_frame(4.5, -4.0, base + 6.5), plaza_n, arcade_col);
+        push_q(&mut arcade_near, at_frame(4.5, -back_glaze, base + 3.2), at_frame(pu0 - 2.0, -back_glaze, base + 3.2), at_frame(pu0 - 2.0, -back_glaze, base + 6.1), at_frame(4.5, -back_glaze, base + 6.1), plaza_n, arcade_col);
     }
     if length - pu1 > 8.0 {
-        push_q(&mut arcade_near, at_frame(pu1 + 2.0, -4.0, base + 0.6), at_frame(length - 4.5, -4.0, base + 0.6), at_frame(length - 4.5, -4.0, base + 6.5), at_frame(pu1 + 2.0, -4.0, base + 6.5), plaza_n, arcade_col);
+        push_q(&mut arcade_near, at_frame(pu1 + 2.0, -back_glaze, base + 3.2), at_frame(length - 4.5, -back_glaze, base + 3.2), at_frame(length - 4.5, -back_glaze, base + 6.1), at_frame(pu1 + 2.0, -back_glaze, base + 6.1), plaza_n, arcade_col);
     }
     // Far (`06a_night_skyline` at 1.15 km, 0% drawn in `08` Near!): unoccluded warm marketplace arches & upper nave arches
     // cleanly set 22 cm inside the bay-side wall (`-depth + 0.22`) so stone arcade piers frame the warm golden light across all 22 bays!
