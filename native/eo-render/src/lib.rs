@@ -145,7 +145,7 @@ pub const DRAW_ARGS_BYTES: u64 = 20;
 /// shadow depth begin/end, post begin/end, (surfaces) AO begin/end, then
 /// (occlusion) pyramid + late cull begin/end and late city pass begin/end.
 /// Post is the last pass executed whatever its slot.
-pub const QUERIES_PER_FRAME: u32 = 40; // +2 (Q_WIRE_OVERLAY, slots 38-39) // +4 (Q_WATER_PPR, Q_SCENE_METER, slots 34-37) // +2 (sky::Q_CLOUD_SHADOW, slots 32-33) // +10 (sky::Q_SKY_*, slots 22-31) // water: +4 (Q_WATER_FFT, Q_WATER) // facade: +2 for the scene probe (Q_PROBE) // surfaces: +2 for the AO pass (look::Q_AO); +4
+pub const QUERIES_PER_FRAME: u32 = 42; // +2 (Q_LIQUID_SIM, slots 40-41) // +2 (Q_WIRE_OVERLAY, slots 38-39) // +4 (Q_WATER_PPR, Q_SCENE_METER, slots 34-37) // +2 (sky::Q_CLOUD_SHADOW, slots 32-33) // +10 (sky::Q_SKY_*, slots 22-31) // water: +4 (Q_WATER_FFT, Q_WATER) // facade: +2 for the scene probe (Q_PROBE) // surfaces: +2 for the AO pass (look::Q_AO); +4
 /// timestamp slots of the pyramid + late cull pass and the late city pass.
 pub const Q_OCCLUSION: u32 = 12;
 pub const Q_LATE_DRAW: u32 = 14;
@@ -163,6 +163,8 @@ pub const Q_SCENE_METER: u32 = 36;
 /// before the scene meter and post). Untimed, its GPU time landed in the
 /// serial share of the next timed pass, the scene meter's (post's without it).
 pub const Q_WIRE_OVERLAY: u32 = 38;
+/// the unified dual-cascade 2D liquid SWE + micro-ripple compute pass (before the city pass).
+pub const Q_LIQUID_SIM: u32 = 40;
 /// Counter words (see cull.wgsl): opaque draws, blend draws, triangles, model
 /// parts drawn, model triangles, footprint stand-ins drawn, kit objects, kit
 /// triangles, street objects, street triangles, (occlusion) late opaque draws,
@@ -2064,6 +2066,9 @@ impl Renderer {
         let liquid_gpu = liquid::LiquidGpu::new(d);
         if look::shader_features().liquid_physics {
             look_gpu.set_liquid_textures(Some(&liquid_gpu.state_view), Some(&liquid_gpu.phase_view));
+            if look::shader_features().liquid_micro {
+                look_gpu.set_liquid_micro(Some(&liquid_gpu.micro_view));
+            }
             bytes.textures += liquid_gpu.bytes;
         }
         Ok(Self {
@@ -3425,6 +3430,7 @@ impl Renderer {
             let swell_hs = self.water.get().and_then(|w| w.plan()).map(|p| p.state.swell.hs as f32).unwrap_or(1.8);
             let clock = self.water_clock().max(self.look.sky.world_time());
             let boat_impulses = self.water.get().map(|w| w.hull_impulses()).unwrap_or_default();
+            self.liquid.set_micro_enabled(self.look.options.liquid_micro && look::shader_features().liquid_micro);
             let lq_rows = self.liquid.update(
                 queue,
                 cam,
@@ -3863,8 +3869,8 @@ impl Renderer {
         self.look.encode_sky_lights(enc, self.agents.get(), self.props.get(), ts);
         // lamp and headlight shadow maps from this frame's lights, before the city samples them (lighting).
         self.light_shadow.encode(enc, self, lts);
-        // unified 2D liquid SWE physics + phase memory compute substeps, before the city & water read them.
-        self.liquid.encode_compute(enc);
+        // unified 2D liquid SWE physics + phase memory + micro-ripple compute substeps, before the city & water read them.
+        self.liquid.encode_compute(enc, ts.map(|(q, b)| (q, b + Q_LIQUID_SIM)));
         self.cut_frame(enc); // (split finish) the culls, shadows, probes and lights finish on a worker
         let output = resolve.unwrap_or(color);
         let out_size = (output.texture().width(), output.texture().height());

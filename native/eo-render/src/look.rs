@@ -640,6 +640,11 @@ pub struct LookOptions {
     /// interactive impulses (player feet/shoes, boats, vehicles, rain), and continuous PPR
     /// reflections across ocean/beaches, wet sand, park lakes, and rain puddles.
     pub liquid_physics: bool,
+    /// (`--liquid-micro` / `--no-liquid-micro`; default on when `liquid_physics` is on)
+    /// Nested Cascade 1 micro-ripple solver (256^2 @ 0.125 m = 32 m camera-centered window)
+    /// for cm-scale raindrop rings, shoe/duck/tire wakes, and curb/bank reflections.
+    /// Off restores Cascade 0 alone.
+    pub liquid_micro: bool,
     /// (`--photoreal` / `--no-photoreal`; off by default in every tier and the play look)
     /// Unified photorealism lookdev pass (`ShaderFeatures::photoreal`, `SF_PHOTOREAL`,
     /// `// sf:PHOTOREAL+`, `// sf:PHOTOREAL_CITY+`) bundling calibrated lighting/GI, surface
@@ -984,6 +989,7 @@ impl Default for LookOptions {
             far_haze: false,
             far_filter: false,
             liquid_physics: true,
+            liquid_micro: true,
             photoreal: false,
             photo_tonemap: false,
             station_patina: false,
@@ -1377,6 +1383,9 @@ pub const B_LIQUID_PHASE: u32 = 27;
 /// Group 1 binding of the near-cascade ground-light map (256^2 RGBA16F, 3.2 km window;
 /// clouds.rs `ground_light_view`, sky_light_core.wgsl `sky_ground_light`).
 pub const B_GROUND_LIGHT: u32 = 28;
+/// Group 1 binding of the nested Cascade 1 micro-ripple texture
+/// (256^2 RGBA16F: R=h_micro, GB=precomputed (dh/dx, dh/dz), A=v_micro; liquid.rs `lx_liquid_micro`).
+pub const B_LIQUID_MICRO: u32 = 29;
 
 /// What group 1 bindings 12-19 hold: a feature's real resources, or the
 /// 1 x 1 stand-ins made once with the look (`LookGpu::lighting_stand_ins`).
@@ -1397,6 +1406,7 @@ pub struct LightingBindings {
     pub skyline_field: wgpu::TextureView,
     pub liquid_state: wgpu::TextureView,
     pub liquid_phase: wgpu::TextureView,
+    pub liquid_micro: wgpu::TextureView,
 }
 
 impl LightingBindings {
@@ -1433,8 +1443,9 @@ impl LightingBindings {
             skyline_field: tex("skyline-field-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
             liquid_state: tex("liquid-state-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
             liquid_phase: tex("liquid-phase-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
+            liquid_micro: tex("liquid-micro-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
         };
-        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64 + 16)
+        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64 + 24)
     }
 
     fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
@@ -2204,6 +2215,8 @@ pub struct ShaderFeatures {
     pub path_trace: bool,
     /// Unified GPU liquid physics & phase memory (`--liquid-physics` / `--no-liquid-physics`, default on).
     pub liquid_physics: bool,
+    /// Nested Cascade 1 micro-ripple solver (`--liquid-micro` / `--no-liquid-micro`, default on).
+    pub liquid_micro: bool,
     /// Multi-weather aerial & coastal ocean cinematography (`--aerial-ocean` / `--no-aerial-ocean`, default on).
     pub aerial_ocean: bool,
     /// Unified photorealism lookdev pass (`--photoreal`; `SF_PHOTOREAL`, `// sf:PHOTOREAL+`,
@@ -2293,6 +2306,7 @@ impl ShaderFeatures {
         far_filter: false,
         path_trace: false,
         liquid_physics: true,
+        liquid_micro: true,
         aerial_ocean: true,
         photoreal: false,
         photo_tonemap: false,
@@ -2362,6 +2376,7 @@ impl ShaderFeatures {
         far_filter: false,
         path_trace: false,
         liquid_physics: true,
+        liquid_micro: true,
         aerial_ocean: true,
         photoreal: false,
         photo_tonemap: false,
@@ -2486,6 +2501,7 @@ impl ShaderFeatures {
             far_filter: o.far_filter,
             path_trace: o.lighting.path_trace,
             liquid_physics: o.liquid_physics,
+            liquid_micro: o.liquid_physics && o.liquid_micro,
             aerial_ocean: (o.water_features & crate::water::FEAT_AERIAL_OCEAN) != 0,
             photoreal: o.photoreal,
             photo_tonemap: o.photo_tonemap,
@@ -2637,6 +2653,7 @@ impl ShaderFeatures {
         l.far_haze &= self.far_haze;
         l.far_filter &= self.far_filter;
         l.liquid_physics &= self.liquid_physics;
+        l.liquid_micro &= self.liquid_physics && self.liquid_micro;
         if !self.aerial_ocean {
             l.water_features &= !crate::water::FEAT_AERIAL_OCEAN;
         }
@@ -2768,6 +2785,7 @@ impl ShaderFeatures {
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_LIQUID_PHYSICS", self.liquid_physics),
+                ("SF_LIQUID_MICRO", self.liquid_physics && self.liquid_micro),
                 ("SF_AERIAL_OCEAN", self.aerial_ocean),
                 ("SF_PHOTOREAL", self.photoreal),
                 ("SF_PHOTO_TONEMAP", self.photo_tonemap),
@@ -3000,6 +3018,7 @@ fn sf_select_full(
         // (`weather_fx_floor == false`), keeping them well below Apple AGX IR limits.
         "LIQUID_PHYSICS" => f.liquid_physics && weather_fx_floor,
         "LIQUID_PHYSICS_ALL" => f.liquid_physics,
+        "LIQUID_MICRO" => f.liquid_physics && f.liquid_micro && weather_fx_floor,
         // (`--aerial-ocean` / `--no-aerial-ocean`) multi-weather aerial & coastal ocean cinematography.
         "AERIAL_OCEAN" => f.aerial_ocean && weather_fx_floor,
         "AERIAL_OCEAN_ALL" => f.aerial_ocean,
@@ -4793,6 +4812,8 @@ impl LookGpu {
                 entry(B_LIQUID_PHASE, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 // the near-cascade ground-light map (sky_light_core.wgsl `sky_ground_light`)
                 entry(B_GROUND_LIGHT, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // nested Cascade 1 micro-ripple state & precomputed gradient (look_light.wgsl `lx_liquid_micro`)
+                entry(B_LIQUID_MICRO, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
         let (lighting_stand_ins, stand_in_bytes) = LightingBindings::stand_ins(device);
@@ -5202,6 +5223,7 @@ impl LookGpu {
                 wgpu::BindGroupEntry { binding: B_LIQUID_STATE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_state) },
                 wgpu::BindGroupEntry { binding: B_LIQUID_PHASE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_phase) },
                 wgpu::BindGroupEntry { binding: B_GROUND_LIGHT, resource: wgpu::BindingResource::TextureView(sky.cloud_ground_light_view()) },
+                wgpu::BindGroupEntry { binding: B_LIQUID_MICRO, resource: wgpu::BindingResource::TextureView(&lighting.liquid_micro) },
             ],
         })
     }
@@ -5347,7 +5369,7 @@ impl LookGpu {
         self.set_lighting_params(LX_SPARE, &[if view.is_some() { params } else { [0.0; 4] }]);
     }
 
-    /// (`--liquid-physics`) Bindings 25 and 26: unified camera-local 2D liquid SWE state and
+    /// (`--liquid-physics`) Bindings 26 and 27: unified camera-local 2D liquid SWE state and
     /// 4-channel phase memory textures. Passing `None` restores the 1x1 zero stand-ins.
     pub fn set_liquid_textures(&self, state: Option<&wgpu::TextureView>, phase: Option<&wgpu::TextureView>) {
         self.edit_lighting(|b, s| {
@@ -5357,6 +5379,14 @@ impl LookGpu {
         if state.is_none() || phase.is_none() {
             self.set_lighting_params(LX_LIQUID_0, &[[0.0; 4], [0.0; 4]]);
         }
+    }
+
+    /// (`--liquid-micro`) Binding 29: nested Cascade 1 micro-ripple height & precomputed
+    /// gradient texture (`lx_liquid_micro`). Passing `None` restores the 1x1 zero stand-in.
+    pub fn set_liquid_micro(&self, micro: Option<&wgpu::TextureView>) {
+        self.edit_lighting(|b, s| {
+            b.liquid_micro = micro.unwrap_or(&s.liquid_micro).clone();
+        });
     }
 
     /// Set rows of `Look.lx` from `first` on (rows 1-15, and row 0's y z w,
@@ -5379,6 +5409,8 @@ impl LookGpu {
         if !self.options.liquid_physics {
             lx[LX_LIQUID_0] = [0.0; 4];
             lx[LX_LIQUID_1] = [0.0; 4];
+        } else if !self.options.liquid_micro && lx[LX_LIQUID_1][3] > 1.5 {
+            lx[LX_LIQUID_1][3] = 1.0;
         }
         lx
     }

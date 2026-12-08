@@ -48,10 +48,36 @@ const GLAZING_ROUGHNESS_FLOOR: f32 = 0.152;
 // (`--skyline-field`) citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal (2048^2 RGBA16F, 5 mips).
 @group(1) @binding(24) var lx_skyline_field: texture_2d<f32>;
 
+// sf:LIQUID_MICRO+
+// (`--liquid-micro`) Nested Cascade 1 micro-ripple state (R: h, GB: precomputed dh/dx & dh/dz, A: v_y).
+@group(1) @binding(29) var lx_liquid_micro: texture_2d<f32>;
+
+fn lq_micro_grad_h(xz: vec2<f32>) -> vec2<f32> {
+    if (!SF_LIQUID_MICRO || look.lx[25].w <= 1.5) {
+        return vec2<f32>(0.0);
+    }
+    let p = i32(look.lx[25].x + 0.5);
+    let rx = f32(p & 7);
+    let rz = f32((p >> 3) & 7);
+    let m_orig = look.lx[24].xy + vec2<f32>(80.0 + rx * 0.125, 80.0 + rz * 0.125);
+    let m_uv = (xz - m_orig) * (1.0 / 32.0);
+    let m_edge = min(min(m_uv.x, 1.0 - m_uv.x), min(m_uv.y, 1.0 - m_uv.y));
+    if (m_edge <= 0.01) {
+        return vec2<f32>(0.0);
+    }
+    let mw = lk_smooth(0.01, 0.16, m_edge);
+    return textureSampleLevel(lx_liquid_micro, lk_ao_samp, m_uv, 0.0).gb * mw;
+}
+// sf:end
+// sf:LIQUID_MICRO-
+fn lq_micro_grad_h(xz: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.0); }
+// sf:end
+
 // sf:LIQUID_PHYSICS+
 // (`--liquid-physics`) Unified camera-local 2D liquid SWE state & 4-channel phase memory
-// helpers (group 1 bindings 25-26). Uses lean 1-tap hardware bilinear filtering inside the
-// shared city uber-shader to keep Apple AGX VGPR pressure minimal across all opaque city passes.
+// helpers (group 1 bindings 26-27, plus optional Cascade 1 micro-ripple binding 29).
+// Fast uniform & window-bounds early-out before every texture tap keeps Apple AGX VGPR
+// pressure and texture bandwidth minimal across dry city passes.
 fn lq_active() -> bool {
     return SF_LIQUID_PHYSICS && look.lx[25].w > 0.5;
 }
@@ -65,31 +91,53 @@ fn lq_uv(xz: vec2<f32>) -> vec2<f32> {
 }
 
 fn lq_window_w(xz: vec2<f32>) -> f32 {
+    if (!lq_active()) {
+        return 0.0;
+    }
     let uv = lq_uv(xz);
     let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
     return lk_smooth(0.02, 0.20, edge);
 }
 
 fn lq_state(xz: vec2<f32>) -> vec4<f32> {
-    let uv = clamp(lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    if (!lq_active()) {
+        return vec4<f32>(0.0);
+    }
+    let uv = lq_uv(xz);
+    if (uv.x <= 0.002 || uv.x >= 0.998 || uv.y <= 0.002 || uv.y >= 0.998) {
+        return vec4<f32>(0.0);
+    }
     return textureSampleLevel(lx_liquid_state, lk_ao_samp, uv, 0.0);
 }
 
 fn lq_phase(xz: vec2<f32>) -> vec4<f32> {
-    let uv = clamp(lq_uv(xz), vec2<f32>(0.002), vec2<f32>(0.998));
+    if (!lq_active()) {
+        return vec4<f32>(0.0);
+    }
+    let uv = lq_uv(xz);
+    if (uv.x <= 0.002 || uv.x >= 0.998 || uv.y <= 0.002 || uv.y >= 0.998) {
+        return vec4<f32>(0.0);
+    }
     return textureSampleLevel(lx_liquid_phase, lk_ao_samp, uv, 0.0);
 }
 
 fn lq_grad_h(xz: vec2<f32>) -> vec2<f32> {
+    if (!lq_active()) {
+        return vec2<f32>(0.0);
+    }
+    let uv = lq_uv(xz);
+    if (uv.x <= 0.01 || uv.x >= 0.99 || uv.y <= 0.01 || uv.y >= 0.99) {
+        return vec2<f32>(0.0);
+    }
+    // Lean 3-tap centered L-stencil on Cascade 0 (cuts texture taps by 25% vs 4-tap)
+    // plus 1-tap precomputed Cascade 1 micro-ripple gradient when active.
     let cell = max(look.lx[25].y, 0.25);
-    let inv_s = look.lx[24].z;
-    let uv = clamp(lq_uv(xz), vec2<f32>(0.01), vec2<f32>(0.99));
-    let du = cell * inv_s;
-    let hl = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv - vec2<f32>(du, 0.0), 0.0).r;
-    let hr = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv + vec2<f32>(du, 0.0), 0.0).r;
-    let hd = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv - vec2<f32>(0.0, du), 0.0).r;
-    let hu = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv + vec2<f32>(0.0, du), 0.0).r;
-    return vec2<f32>(hr - hl, hu - hd) / (2.0 * cell);
+    let du = cell * look.lx[24].z;
+    let uv0 = uv - vec2<f32>(0.5 * du);
+    let hc = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv0, 0.0).r;
+    let hr = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv0 + vec2<f32>(du, 0.0), 0.0).r;
+    let hu = textureSampleLevel(lx_liquid_state, lk_ao_samp, uv0 + vec2<f32>(0.0, du), 0.0).r;
+    return vec2<f32>(hr - hc, hu - hc) / cell + lq_micro_grad_h(xz);
 }
 // sf:end
 // sf:LIQUID_PHYSICS-
