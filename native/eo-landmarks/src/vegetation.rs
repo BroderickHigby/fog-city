@@ -663,6 +663,20 @@ pub const TREE_PITCH_M: f64 = 14.0;
 /// The shrub lattice (m): a coyote brush mound is 2.6 m across at scale 1 (coastal.rs), so a
 /// 3.4 m pitch at the scrub's full chance gives a closed canopy with gaps (INFERRED).
 pub const SHRUB_PITCH_M: f64 = 3.4;
+/// Minimum clearance from non-plantable hardscape (`site` returning `None`) for shrub centers
+/// so bush canopies do not sprawl over concrete sidewalks or cobblestone plazas (m).
+pub const SHRUB_CLEARANCE_M: f64 = 0.5;
+
+/// True when `(x, z)` and the four cardinal points at [`SHRUB_CLEARANCE_M`] around it are
+/// all valid ground sites (not hardscape, water, or building footprints).
+fn shrub_clearance_ok(site: &dyn Fn(f64, f64) -> Option<Site>, x: f64, z: f64) -> bool {
+    let r = SHRUB_CLEARANCE_M;
+    site(x, z).is_some()
+        && site(x + r, z).is_some()
+        && site(x - r, z).is_some()
+        && site(x, z + r).is_some()
+        && site(x, z - r).is_some()
+}
 /// How far a grass bunch, tuft or flower clump stands into the ground (m).
 pub const GRASS_SINK_M: f64 = 0.07;
 /// The fine layer's lattice (m): one grass patch (1.1 m across) a cell, so the
@@ -985,6 +999,9 @@ pub fn plant_coarse_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, 
                 }
             } * (1.0 - smoothstep(38.0, 55.0, slope) * if cover == Cover::Cliff { 0.6 } else { 1.0 });
             if hash(ix, iz, 3) >= chance {
+                return;
+            }
+            if !shrub_clearance_ok(site, x, z) {
                 return;
             }
             // closed scrub: the mounds in a dense patch a third wider (not taller), so neighbours touch.
@@ -1522,14 +1539,22 @@ pub fn plant_fine_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f6
                 // not on its flatter top or on a steep face.
                 let flank = smoothstep(16.0, 26.0, slope) * (1.0 - smoothstep(36.0, 44.0, slope));
                 if ex.g3x.scrub && hash(ix, iz, 113) < scrub_share(x, z, &s, cover, naip, ex.g3x) * scrub_terrain(&s, ex.fl) * MOUNDS_PER_CELL * flank {
+                    let n0 = out.len();
                     plant_mound(x, z, ix, iz, &s, bloom, ex.g3x, ex.fl, day_of_year, out);
+                    if out.get(n0).is_some_and(|p| !shrub_clearance_ok(site, p.pos[0], p.pos[2])) {
+                        out.truncate(n0);
+                    }
                 }
                 if ex.fl.flowers && slope < 50.0 {
                     // the flora pass: the cut face's sparse mustard in its stands (in bloom).
                     let (a, b) = crate::flora::MUSTARD_BLOOM;
                     let on = smoothstep(a - 10.0, a + 5.0, day_of_year) * (1.0 - smoothstep(b - 5.0, b + 10.0, day_of_year));
                     if on > 0.5 && warped(x, z, 7.0, 161) > crate::flora::MUSTARD_STAND && hash(ix, iz, 170) < crate::flora::MUSTARD_FACE_SHARE {
+                        let n0 = out.len();
                         push_mustard(x, z, ix, iz, &s, out);
+                        if out.get(n0).is_some_and(|p| site(p.pos[0], p.pos[2]).is_none()) {
+                            out.truncate(n0);
+                        }
                     }
                 }
                 {
@@ -1548,7 +1573,11 @@ pub fn plant_fine_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f6
                 let (a, b) = crate::flora::MUSTARD_BLOOM;
                 let on = smoothstep(a - 10.0, a + 5.0, day_of_year) * (1.0 - smoothstep(b - 5.0, b + 10.0, day_of_year));
                 if on > 0.5 && warped(x, z, 7.0, 161) > crate::flora::MUSTARD_STAND && hash(ix, iz, 162) < crate::flora::MUSTARD_SHARE {
+                    let n0 = out.len();
                     push_mustard(x, z, ix, iz, &s, out);
+                    if out.get(n0).is_some_and(|p| site(p.pos[0], p.pos[2]).is_none()) {
+                        out.truncate(n0);
+                    }
                     return;
                 }
             }
@@ -1556,13 +1585,21 @@ pub fn plant_fine_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f6
                 // wind-pruned low on the exposed shoulder (prostrate coyote brush 0.3-0.6 m, REF).
                 let n0 = out.len();
                 plant_mound(x, z, ix, iz, &s, bloom, ex.g3x, ex.fl, day_of_year, out);
-                for p in &mut out[n0..] {
-                    p.scale = [p.scale[0] * 0.8, p.scale[1] * crate::flora::SHOULDER_LOW, p.scale[2] * 0.8];
+                if out.get(n0).is_some_and(|p| !shrub_clearance_ok(site, p.pos[0], p.pos[2])) {
+                    out.truncate(n0);
+                } else {
+                    for p in &mut out[n0..] {
+                        p.scale = [p.scale[0] * 0.8, p.scale[1] * crate::flora::SHOULDER_LOW, p.scale[2] * 0.8];
+                    }
                 }
                 return;
             }
             if ex.g3x.scrub && hash(ix, iz, 113) < scrub_share(x, z, &s, cover, naip, ex.g3x) * scrub_terrain(&s, ex.fl) * MOUNDS_PER_CELL {
+                let n0 = out.len();
                 plant_mound(x, z, ix, iz, &s, bloom, ex.g3x, ex.fl, day_of_year, out);
+                if out.get(n0).is_some_and(|p| !shrub_clearance_ok(site, p.pos[0], p.pos[2])) {
+                    out.truncate(n0);
+                }
                 return;
             }
             // the second pass: a continuous meadow (a patch in every cell), the
@@ -1586,6 +1623,13 @@ pub fn plant_fine_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f6
             }
             let n0 = out.len();
             plant_meadow(x, z, ix, iz, &s, cover, naip, season, ex.g2, ex.g3x.breakup, out);
+            // Keep any companion scrub shrub pushed by `plant_meadow` clear of hardscape edges.
+            if out.len() > n0 + 1 && matches!(out.last().map(|p| p.kind), Some(Kind::Shrub(_))) {
+                let p = out[out.len() - 1];
+                if !shrub_clearance_ok(site, p.pos[0], p.pos[2]) {
+                    out.pop();
+                }
+            }
             // (`--no-city-grass`) the city's open grassland: its grass patches stand as the
             // annual grassland's canopy while the grasses stand (before the ramp's bleach).
             let mut annual = false;
@@ -1611,8 +1655,11 @@ pub fn plant_fine_with(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f6
                     let k = crate::flora::MEADOW_SEED_STALKS;
                     let sc = 0.8 + 0.45 * hash(ix, iz, 146) as f32;
                     let (jx, jz) = (hash(ix, iz, 147) - 0.5, hash(ix, iz, 148) - 0.5);
-                    let tint = crate::flora::bleached_tint(meadow_patch_tint(k, cured + 0.1, 1.0), MEADOW_LIVE[k as usize], crate::flora::grass_bleach(day_of_year));
-                    out.push(Plant { kind: Kind::Meadow(k), pos: [x + jx * 0.6, s.y - GRASS_SINK_M, z + jz * 0.6], yaw: hash(ix, iz, 149) * std::f64::consts::TAU, scale: [sc; 3], rank: hash(ix, iz, 150) as f32, tint, grad: s.grad(), tip: TIP_NONE });
+                    let (px, pz) = (x + jx * 0.6, z + jz * 0.6);
+                    if site(px, pz).is_some() {
+                        let tint = crate::flora::bleached_tint(meadow_patch_tint(k, cured + 0.1, 1.0), MEADOW_LIVE[k as usize], crate::flora::grass_bleach(day_of_year));
+                        out.push(Plant { kind: Kind::Meadow(k), pos: [px, s.y - GRASS_SINK_M, pz], yaw: hash(ix, iz, 149) * std::f64::consts::TAU, scale: [sc; 3], rank: hash(ix, iz, 150) as f32, tint, grad: s.grad(), tip: TIP_NONE });
+                    }
                 }
             }
             return;
@@ -2703,6 +2750,48 @@ mod tests {
         let mut far = Vec::new();
         plant_dolores_park(0.0, 0.0, 128.0 * scale, 128.0 * scale, &flat_lawn, &mut far);
         assert!(far.is_empty());
+    }
+
+    #[test]
+    fn shrubs_and_grass_keep_clear_of_hardscape_boundary() {
+        // Hardscape for x < 0, open scrub/grassland for x >= 0.
+        let boundary = |x: f64, _z: f64| {
+            (x >= 0.0).then_some(Site {
+                y: 20.0,
+                normal: [0.0, 1.0, 0.0],
+                ground: [0.15, 0.14, 0.08],
+                cover: Some(Cover::Scrub),
+                lithology: Lithology::Sandstone,
+                shore_m: 800.0,
+                hollow_m: 0.0,
+            })
+        };
+        let n = Naip { canopy: 0.45, low: 0.55, bare: 0.0, ..Default::default() };
+        let ex = Extra {
+            g3: Gg3::ALL,
+            g2: Grass2::ALL,
+            g3x: Grass3::ALL,
+            fl: crate::flora::Flora::ALL,
+            naip: Box::new(move |_, _, _| Some(n)),
+            annual: Box::new(|_, _| false),
+        };
+        let mut coarse = Vec::new();
+        plant_coarse_with(-32.0, 0.0, 32.0, 64.0, &boundary, Switches::ALL, &ex, &mut coarse);
+        assert!(!coarse.is_empty());
+        for p in &coarse {
+            assert!(p.pos[0] >= SHRUB_CLEARANCE_M - 1e-9, "coarse shrub too close to hardscape: x={}", p.pos[0]);
+        }
+        let mut fine = Vec::new();
+        plant_fine_with(-8.0, 0.0, 16.0, 32.0, &boundary, 150.0, Switches::ALL, &ex, &mut fine);
+        assert!(!fine.is_empty());
+        for p in &fine {
+            assert!(p.pos[0] >= 0.0, "fine plant crossed onto hardscape: kind={:?} x={}", p.kind, p.pos[0]);
+            let is_shrub = matches!(p.kind, Kind::Shrub(_))
+                || matches!(p.kind, Kind::Meadow(k) if crate::flora::is_shrub(k));
+            if is_shrub {
+                assert!(p.pos[0] >= SHRUB_CLEARANCE_M - 1e-9, "fine shrub too close to hardscape: kind={:?} x={}", p.kind, p.pos[0]);
+            }
+        }
     }
 
 }

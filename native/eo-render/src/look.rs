@@ -640,6 +640,11 @@ pub struct LookOptions {
     /// interactive impulses (player feet/shoes, boats, vehicles, rain), and continuous PPR
     /// reflections across ocean/beaches, wet sand, park lakes, and rain puddles.
     pub liquid_physics: bool,
+    /// (`--photo-tonemap` / `--no-photo-tonemap`; off by default on `medium`, enabled in
+    /// `--play-look` / `--play`) Photographic filmic AgX S-curve, crisp non-crushing shadow toe,
+    /// hue-preserving highlight roll-off, and sky-suppressed ground-weighted overcast exposure
+    /// metering (`ShaderFeatures::photo_tonemap`, `SF_PHOTO_TONEMAP`). Off: previous output bit for bit.
+    pub photo_tonemap: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -946,6 +951,7 @@ impl Default for LookOptions {
             far_haze: false,
             far_filter: false,
             liquid_physics: true,
+            photo_tonemap: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1328,6 +1334,9 @@ pub const B_LIQUID_STATE: u32 = 26;
 /// Group 1 binding of the unified camera-local 4-channel liquid phase memory texture
 /// (256^2 RGBA16F: R=wet, G=film, B=foam, A=strand; liquid.rs `lx_liquid_phase`).
 pub const B_LIQUID_PHASE: u32 = 27;
+/// Group 1 binding of the near-cascade ground-light map (256^2 RGBA16F, 3.2 km window;
+/// clouds.rs `ground_light_view`, sky_light_core.wgsl `sky_ground_light`).
+pub const B_GROUND_LIGHT: u32 = 28;
 
 /// What group 1 bindings 12-19 hold: a feature's real resources, or the
 /// 1 x 1 stand-ins made once with the look (`LookGpu::lighting_stand_ins`).
@@ -2146,6 +2155,9 @@ pub struct ShaderFeatures {
     pub liquid_physics: bool,
     /// Multi-weather aerial & coastal ocean cinematography (`--aerial-ocean` / `--no-aerial-ocean`, default on).
     pub aerial_ocean: bool,
+    /// Photographic filmic tone mapping and ground-weighted exposure metering (`--photo-tonemap`;
+    /// `SF_PHOTO_TONEMAP`). Opt-in (`ALL` and `NONE` leave it false; inert on `medium`).
+    pub photo_tonemap: bool,
 }
 
 impl ShaderFeatures {
@@ -2212,6 +2224,7 @@ impl ShaderFeatures {
         path_trace: false,
         liquid_physics: true,
         aerial_ocean: true,
+        photo_tonemap: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2274,6 +2287,7 @@ impl ShaderFeatures {
         path_trace: false,
         liquid_physics: true,
         aerial_ocean: true,
+        photo_tonemap: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2391,6 +2405,7 @@ impl ShaderFeatures {
             path_trace: o.lighting.path_trace,
             liquid_physics: o.liquid_physics,
             aerial_ocean: (o.water_features & crate::water::FEAT_AERIAL_OCEAN) != 0,
+            photo_tonemap: o.photo_tonemap,
         }
     }
 
@@ -2537,6 +2552,7 @@ impl ShaderFeatures {
         if !self.aerial_ocean {
             l.water_features &= !crate::water::FEAT_AERIAL_OCEAN;
         }
+        l.photo_tonemap &= self.photo_tonemap;
         l
     }
 
@@ -2659,6 +2675,7 @@ impl ShaderFeatures {
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_LIQUID_PHYSICS", self.liquid_physics),
                 ("SF_AERIAL_OCEAN", self.aerial_ocean),
+                ("SF_PHOTO_TONEMAP", self.photo_tonemap),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2819,6 +2836,12 @@ fn sf_select_full(
         "SHADE_FIX" => crate::shade_fix::enabled(),
         // (`--turf-sward`) the lawn sward's material, with the turf (`--no-turf` drops it as it drops the blades)
         "TURF_SWARD" => f.turf_sward && f.nature & NATURE_TURF != 0,
+        // (`--lawn-mix`, `--lawn-kinds`, `--lawn-photoreal`) warm SF lawn palette/mix, blade botanical kinds, and photoreal turf
+        "LAWN_MIX" => crate::lawn_blades::sward::lawn_mix_enabled() && f.nature & NATURE_TURF != 0,
+        "LAWN_KINDS" => crate::lawn_blades::sward::lawn_kinds_enabled() && f.nature & NATURE_TURF != 0,
+        "LAWN_PHOTOREAL" => crate::lawn_blades::sward::lawn_photoreal_enabled() && f.nature & NATURE_TURF != 0,
+        // (`--foliage-photoreal`) multi-bounce foliage translucency and cuticle sheen
+        "FOLIAGE_PHOTOREAL" => crate::props_lib2::foliage_photoreal_enabled(),
         // (`--natural-ground`) the terrain's hook: the city's pipelines and the far layer only (the
         // props', agents' and hlod pipelines never draw the terrain: their shaders as before)
         "NATURAL_GROUND" => f.natural_ground && weather_fx_floor,
@@ -2879,6 +2902,7 @@ fn sf_select_full(
         // (`--aerial-ocean` / `--no-aerial-ocean`) multi-weather aerial & coastal ocean cinematography.
         "AERIAL_OCEAN" => f.aerial_ocean && weather_fx_floor,
         "AERIAL_OCEAN_ALL" => f.aerial_ocean,
+        "PHOTO_TONEMAP" => f.photo_tonemap,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -4521,6 +4545,8 @@ impl LookGpu {
                 entry(B_LIQUID_STATE, vf, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 // unified camera-local 4-channel liquid phase memory (wet, film, foam, strand)
                 entry(B_LIQUID_PHASE, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // the near-cascade ground-light map (sky_light_core.wgsl `sky_ground_light`)
+                entry(B_GROUND_LIGHT, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
         let (lighting_stand_ins, stand_in_bytes) = LightingBindings::stand_ins(device);
@@ -4928,6 +4954,7 @@ impl LookGpu {
                 wgpu::BindGroupEntry { binding: B_INTERIOR_VOLUMES, resource: interior_volumes.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: B_LIQUID_STATE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_state) },
                 wgpu::BindGroupEntry { binding: B_LIQUID_PHASE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_phase) },
+                wgpu::BindGroupEntry { binding: B_GROUND_LIGHT, resource: wgpu::BindingResource::TextureView(sky.cloud_ground_light_view()) },
             ],
         })
     }
@@ -5323,6 +5350,14 @@ impl LookGpu {
             self.state.lock().unwrap().frame = None; // the look's night exposure and fill (`cinematic_night`)
         }
         self.options = options;
+    }
+
+    /// (`--photo-tonemap` / `--no-photo-tonemap`) Toggle photographic filmic tone mapping and
+    /// ground-weighted exposure metering (takes effect when `ShaderFeatures::photo_tonemap` is compiled in).
+    pub fn set_photo_tonemap(&mut self, device: &wgpu::Device, on: bool) {
+        let mut opts = self.options;
+        opts.photo_tonemap = on;
+        self.set_options(device, opts);
     }
 
     /// the output size the post targets were made for (1920 x 1080 before the first frame).
@@ -6003,7 +6038,8 @@ impl LookGpu {
                     let need = self.sky.meter_reading_frame();
                     self.meter.poll(&self.device, need);
                     *self.meter_prior.lock().unwrap() = t.exposure_target;
-                    self.meter.set_prior_v2(queue, t.exposure_target, self.sky.options().auto_exposure_v2);
+                    let photo_overcast = if self.options.photo_tonemap { t.weather.profile.overcast.clamp(0.0, 1.0) as f32 } else { 0.0 };
+                    self.meter.set_prior_photo(queue, t.exposure_target, self.sky.options().auto_exposure_v2, photo_overcast);
                     Some((self.meter.reading(need), self.display_shoulder()))
                 } else {
                     if self.scene_meter_active() {

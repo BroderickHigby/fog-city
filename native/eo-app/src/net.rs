@@ -268,6 +268,7 @@ fn base_args() -> Args {
         structures: None, // `--structures` (quality::Switches)
         facade_clutter: 0, // `--facade-clutter` (quality::Switches)
         kit_detail: false, // `--kit-detail` (quality::Switches)
+        urban_curb_edges: false, // `--urban-curb-edges` (quality::Switches)
         player_contact: false, // below, from `Presence`
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
@@ -372,6 +373,18 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-haze-medium" => a.look.sky.haze_medium = false,
             "--far-haze" | "--no-far-haze" => a.look.far_haze = s == "--far-haze",
             "--far-filter" | "--no-far-filter" => a.look.far_filter = s == "--far-filter",
+            "--deck-sun" => a.look.sky.deck_sun = true,
+            "--no-deck-sun" => a.look.sky.deck_sun = false,
+            "--ground-light" => a.look.sky.ground_light = true,
+            "--no-ground-light" => a.look.sky.ground_light = false,
+            "--cloud-fringe" => a.look.sky.cloud_fringe = true,
+            "--no-cloud-fringe" => a.look.sky.cloud_fringe = false,
+            "--photo-tonemap" => a.look.photo_tonemap = true,
+            "--no-photo-tonemap" => a.look.photo_tonemap = false,
+            "--lawn-mix" | "--no-lawn-mix" => {}
+            "--lawn-kinds" | "--no-lawn-kinds" => {}
+            "--lawn-photoreal" | "--no-lawn-photoreal" => {}
+            "--foliage-photoreal" | "--no-foliage-photoreal" => {}
             "--volumetric-clouds" => a.look.sky.volumetric_clouds = true,
             "--no-volumetric-clouds" => a.look.sky.volumetric_clouds = false,
             "--weather-fx" => a.look.sky.weather_fx = true,

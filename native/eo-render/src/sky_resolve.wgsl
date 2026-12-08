@@ -514,6 +514,79 @@ fn rs_aaa_vol(vol_in: vec4<f32>, uv: vec2<f32>, dist: f32, ray: vec3<f32>, d: f3
     return vec4<f32>(ins, trans);
 }
 
+// (`--photo-tonemap`) Clear late-afternoon low-sun envelope (`sun_alt ~ 12..26 deg`, clear sky):
+// strictly 0 at blue hour, night, overcast, midday, and whenever `SF_PHOTO_TONEMAP` is off.
+fn rs_photo_golden_w() -> f32 {
+    if (!SF_PHOTO_TONEMAP) {
+        return 0.0;
+    }
+    return smoothstep(0.052, 0.208, look.sun.y)
+        * (1.0 - smoothstep(0.438, 0.643, look.sun.y))
+        * (1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0)));
+}
+
+// (`--photo-tonemap`) Dry daytime SF marine-layer overcast sky envelope:
+// strictly 0 on clear day, golden hour, blue hour, night, rain/fog veils, and when `SF_PHOTO_TONEMAP` is off.
+fn rs_photo_overcast_sky_w() -> f32 {
+    if (!SF_PHOTO_TONEMAP) {
+        return 0.0;
+    }
+    let day_w = smoothstep(0.035, 0.22, look.sun.y);
+    let ov_w = smoothstep(0.55, 0.90, clamp(look.wx.x, 0.0, 1.0));
+    let low_beam = 1.0 - smoothstep(0.25, 0.55, skyu.cloud1.w);
+    let dry_w = 1.0 - smoothstep(0.05, 0.35, skyu.wet.x);
+    return day_w * ov_w * low_beam * dry_w;
+}
+
+// (`--photo-tonemap`) Clean pale-blue far skyline horizon aerial scatter with a subtle warm
+// sunward horizon touch (`dist > 320 m`), leaving foreground park turf, trees, and non-golden
+// scenes 100% untouched.
+fn rs_photo_golden_vol(vol_in: vec4<f32>, dist: f32, ray: vec3<f32>, d: f32, sea_t: f32) -> vec4<f32> {
+    if (!SF_PHOTO_TONEMAP || d <= 0.0 || dist <= 320.0 || sea_t <= dist || skyu.atmo3.x > 0.5 || skyu.atmo2.x < 0.5) {
+        return vol_in;
+    }
+    let gw = rs_photo_golden_w();
+    if (gw <= 0.001) {
+        return vol_in;
+    }
+    let far_skyline = smoothstep(320.0, 2200.0, dist);
+    let hz = exp(-clamp(ray.y, 0.0, 1.0) / 0.14);
+    let warm = mix(vec3<f32>(1.0), vec3<f32>(1.015, 1.000, 0.972), gw * far_skyline * hz * 0.65);
+    return vec4<f32>(vol_in.rgb * warm, vol_in.a);
+}
+
+// (`--photo-tonemap`) Photographic daytime sky dome polish (sky pixels only):
+// - Dry daytime SF marine-layer overcast: lifts dim flat grey overcast sky toward luminous
+//   white-grey (`Y ~ 228-244`, unclipped `p99 <= 246`) so overhanging tree canopies pop cleanly;
+// - Clear late-afternoon / golden hour: preserves crisp natural pale-blue upper sky and clean
+//   neutral white clouds (no sepia/yellow cloud cast) with only a delicate low sunward horizon glow.
+fn rs_photo_sky(rgb: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
+    if (!SF_PHOTO_TONEMAP || skyu.atmo3.x > 0.5 || skyu.atmo2.x < 0.5) {
+        return rgb;
+    }
+    var c = rgb;
+    let ov_sky = rs_photo_overcast_sky_w();
+    if (ov_sky > 0.001) {
+        let cl = lk_luma(c);
+        let elev = smoothstep(0.02, 0.45, clamp(ray.y, 0.0, 1.0));
+        let crisp_wg = mix(c, vec3<f32>(cl) * vec3<f32>(0.996, 1.000, 1.010), 0.36 * ov_sky);
+        let lum_lift = mix(1.0, mix(1.38, 1.58, elev), ov_sky);
+        c = crisp_wg * lum_lift;
+    }
+    let gw = rs_photo_golden_w();
+    if (gw > 0.001) {
+        let cl = max(lk_luma(c), 1e-4);
+        let blue_ex = (c.b - 0.5 * (c.r + c.g)) / cl;
+        let sky_b = smoothstep(0.02, 0.14, blue_ex);
+        let hz = exp(-clamp(ray.y, 0.0, 1.0) / 0.14);
+        let sunward = smoothstep(0.10, 0.90, clamp(dot(ray, look.sun.xyz), -1.0, 1.0));
+        let crisp_blue = mix(vec3<f32>(1.0), vec3<f32>(0.958, 0.996, 1.052), sky_b * (1.0 - 0.65 * hz));
+        let hz_warm = mix(vec3<f32>(1.0), vec3<f32>(1.020, 1.002, 0.972), hz * (0.25 + 0.75 * sunward));
+        c = c * mix(vec3<f32>(1.0), crisp_blue * hz_warm, gw);
+    }
+    return c;
+}
+
 fn rs_scene(p: vec2<i32>, dims: vec2<i32>, vol: vec4<f32>) -> vec3<f32> {
     let c = textureLoad(rs_hdr, clamp(p, vec2<i32>(0), dims - 1), 0).rgb;
     return max(c, vec3<f32>(0.0)) * vol.a + vol.rgb;
@@ -636,6 +709,7 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var vol = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     if (skyu.flags.w == 1u) {
         vol = rs_aaa_vol(rs_volume(uv, dist, ray), uv, dist, ray, d, sea_t);
+        vol = rs_photo_golden_vol(vol, dist, ray, d, sea_t);
         if (d > 0.0 && gl_in > 0.0) {
             // (`--garage-enclosure`) outdoor atmospheric aerial/marine haze does not fill a covered
             // parking deck (0..180 m); restore smoothly past the garage footprint (180..420 m) so
@@ -645,6 +719,9 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
     var c = rs_scene(p, dims, vol);
+    if (SF_PHOTO_TONEMAP && d <= 0.0 && sea_t >= 1e8) {
+        c = rs_photo_sky(c, ray);
+    }
 // sf:AIR_LENS+
     // (`--air-lens`) the transmittance's colour (`rs_air_chroma`) on what the air lets through
     if (skyu.flags.w == 1u && dist > 0.0 && SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC) && skyu.atmo2.x > 0.5) {
@@ -679,12 +756,16 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 let d_n = select(-1.0, dist, dn > 0.0);
                 let uv_n = (vec2<f32>(q) + 0.5) / vec2<f32>(dims);
                 vn = rs_aaa_vol(rs_volume(uv_n, d_n, ray), uv_n, d_n, ray, dn, sea_t);
+                vn = rs_photo_golden_vol(vn, d_n, ray, dn, sea_t);
                 if (dn > 0.0 && gl_in > 0.0) {
                     let gl_keep_n = mix(1.0, smoothstep(180.0, 420.0, d_n), gl_in);
                     vn = vec4<f32>(vn.rgb * gl_keep_n, mix(1.0, vn.a, gl_keep_n));
                 }
             }
-            let sc = rs_scene(q, dims, vn);
+            var sc = rs_scene(q, dims, vn);
+            if (SF_PHOTO_TONEMAP && dn <= 0.0 && sea_t >= 1e8) {
+                sc = rs_photo_sky(sc, ray);
+            }
             let w = kw * dw;
             u_acc = u_acc + rs_tm(sc) * w;
             u_w = u_w + w;
@@ -857,8 +938,13 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 let d_n = select(-1.0, dist, dn > 0.0);
                 let uv_n = (vec2<f32>(q) + 0.5) / vec2<f32>(dims);
                 vn = rs_aaa_vol(rs_volume(uv_n, d_n, ray), uv_n, d_n, ray, dn, sea_t);
+                vn = rs_photo_golden_vol(vn, d_n, ray, dn, sea_t);
             }
-            let s = rs_ycocg(rs_tm(rs_scene(q, dims, vn) + lit));
+            var sn_rgb = rs_scene(q, dims, vn);
+            if (SF_PHOTO_TONEMAP && dn <= 0.0 && sea_t >= 1e8) {
+                sn_rgb = rs_photo_sky(sn_rgb, ray);
+            }
+            let s = rs_ycocg(rs_tm(sn_rgb + lit));
             m1 = m1 + s;
             m2 = m2 + s * s;
             if (abs(ox) + abs(oy) <= 1) {
@@ -991,15 +1077,22 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // volume's, not the scene's dome): the clipping box made with the centre's
         // volume let the old dome's blue into the history round every tree and roof.
         var vn = vol;
+        var dn_sky = d <= 0.0;
         if (skyu.flags.w == 1u) {
             let dn = textureLoad(rs_depth, clamp(p + o, vec2<i32>(0), dims - 1), 0);
+            dn_sky = dn <= 0.0;
             if ((dn > 0.0) != (d > 0.0)) {
                 let d_n = select(-1.0, dist, dn > 0.0);
                 let uv_n = (vec2<f32>(p + o) + 0.5) / vec2<f32>(dims);
                 vn = rs_aaa_vol(rs_volume(uv_n, d_n, ray), uv_n, d_n, ray, dn, sea_t);
+                vn = rs_photo_golden_vol(vn, d_n, ray, dn, sea_t);
             }
         }
-        let s = rs_ycocg(rs_tm(rs_scene(p + o, dims, vn) + lit));
+        var sn_rgb = rs_scene(p + o, dims, vn);
+        if (SF_PHOTO_TONEMAP && dn_sky && sea_t >= 1e8) {
+            sn_rgb = rs_photo_sky(sn_rgb, ray);
+        }
+        let s = rs_ycocg(rs_tm(sn_rgb + lit));
         m1 = m1 + s;
         m2 = m2 + s * s;
     }

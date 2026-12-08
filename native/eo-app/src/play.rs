@@ -128,6 +128,10 @@ pub struct PlayGlobals {
     rocketbox_motions: Option<bool>,
     palm_detail: Option<bool>,
     mown_grass: Option<bool>,
+    lawn_mix: Option<bool>,
+    lawn_kinds: Option<bool>,
+    lawn_photoreal: Option<bool>,
+    foliage_photoreal: Option<bool>,
     car_density: Option<bool>,
     car_panels: Option<bool>,
     traffic_street_plan: Option<bool>,
@@ -196,6 +200,10 @@ impl PlayGlobals {
         if let Some(v) = self.rocketbox_motions { eo_agents::motion::set_enabled(v); }
         if let Some(v) = self.palm_detail { eo_landmarks::features::set_palm_detail(v); }
         if let Some(v) = self.mown_grass { eo_landmarks::ground_cover::set_mown_grass(v); }
+        if let Some(v) = self.lawn_mix { eo_render::lawn_blades::sward::set_lawn_mix(v); }
+        if let Some(v) = self.lawn_kinds { eo_render::lawn_blades::sward::set_lawn_kinds(v); }
+        if let Some(v) = self.lawn_photoreal { eo_render::lawn_blades::sward::set_lawn_photoreal(v); }
+        if let Some(v) = self.foliage_photoreal { eo_render::props_lib2::set_foliage_photoreal(v); }
         if let Some(v) = self.car_density { crate::agents::set_car_density(v); }
         if let Some(v) = self.car_panels { eo_render::agents::set_car_panels(v); }
         if let Some(v) = self.traffic_street_plan { crate::agents::set_traffic_street_plan(v); }
@@ -241,6 +249,10 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
     }
     Some(parse_full(&raw).and_then(|(mut args, opts, globals)| {
         let settings_apply = !opts.bench && !raw.iter().any(|a| a == "--no-settings-apply");
+        eo_render::lawn_blades::sward::set_lawn_mix_from_args(&raw);
+        eo_render::lawn_blades::sward::set_lawn_kinds_from_args(&raw);
+        eo_render::lawn_blades::sward::set_lawn_photoreal_from_args(&raw);
+        eo_render::props_lib2::set_foliage_photoreal(eo_render::props_lib2::foliage_photoreal_in_args(&raw));
         globals.apply();
         if settings_apply {
             if let Some(p) = eo_ui::settings::default_path() {
@@ -250,6 +262,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         }
         crate::props::ground_plants::apply(&args);
         eo_kit::typology::set_detail(args.kit_detail);
+        eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
         eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.lighting.path_trace || args.look.glass_rt || args.look.rt_shadows);
         eo_render::shade_fix::set_from_args(&raw); // (`--shade-fix`) before any pipeline or the traced library
         eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
@@ -387,6 +400,7 @@ fn base_args() -> Args {
         structures: None, // `--structures` (quality::Switches)
         facade_clutter: 0, // `--facade-clutter` (quality::Switches)
         kit_detail: false, // `--kit-detail` (quality::Switches)
+        urban_curb_edges: false, // `--urban-curb-edges` (quality::Switches)
         player_contact: false, // set by net.rs (`--connect`)
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
@@ -708,6 +722,14 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-haze-medium" => a.look.sky.haze_medium = false,
             "--far-haze" | "--no-far-haze" => a.look.far_haze = s == "--far-haze",
             "--far-filter" | "--no-far-filter" => a.look.far_filter = s == "--far-filter",
+            "--deck-sun" => a.look.sky.deck_sun = true,
+            "--no-deck-sun" => a.look.sky.deck_sun = false,
+            "--ground-light" => a.look.sky.ground_light = true,
+            "--no-ground-light" => a.look.sky.ground_light = false,
+            "--cloud-fringe" => a.look.sky.cloud_fringe = true,
+            "--no-cloud-fringe" => a.look.sky.cloud_fringe = false,
+            "--photo-tonemap" => a.look.photo_tonemap = true,
+            "--no-photo-tonemap" => a.look.photo_tonemap = false,
             "--weather" => {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
@@ -910,6 +932,14 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             }
             "--mown-grass" => g.mown_grass = Some(true),
             "--no-mown-grass" => g.mown_grass = Some(false),
+            "--lawn-mix" => g.lawn_mix = Some(true),
+            "--no-lawn-mix" => g.lawn_mix = Some(false),
+            "--lawn-kinds" => g.lawn_kinds = Some(true),
+            "--no-lawn-kinds" => g.lawn_kinds = Some(false),
+            "--lawn-photoreal" => g.lawn_photoreal = Some(true),
+            "--no-lawn-photoreal" => g.lawn_photoreal = Some(false),
+            "--foliage-photoreal" => g.foliage_photoreal = Some(true),
+            "--no-foliage-photoreal" => g.foliage_photoreal = Some(false),
             "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
             "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
             "--lawn-tone" => a.look.nature |= eo_render::look::NATURE_LAWN_TONE,
@@ -1269,6 +1299,10 @@ fn play_look_defaults_with(
     a.look.far_haze = query("--far-haze", "--no-far-haze", None);
     a.look.far_filter = query("--far-filter", "--no-far-filter", None);
     a.look.sky.sky_ground_light = query("--sky-ground-light", "--no-sky-ground-light", None);
+    a.look.sky.deck_sun = query("--deck-sun", "--no-deck-sun", None);
+    a.look.sky.ground_light = query("--ground-light", "--no-ground-light", None);
+    a.look.sky.cloud_fringe = query("--cloud-fringe", "--no-cloud-fringe", None);
+    a.look.photo_tonemap = query("--photo-tonemap", "--no-photo-tonemap", None);
     a.look.sky.god_rays = query("--god-rays", "--no-god-rays", None);
     a.look.sky.marine_fog = query("--marine-fog", "--no-marine-fog", None);
     // 4. Light track (`--soft-shadows`, `--screen-gi`)
@@ -1364,6 +1398,11 @@ fn play_look_defaults_with(
     g.palm_detail = Some(nat & eo_render::look::NATURE_PALM != 0);
     // (`--mown-grass`) OSM's mown grass planted and toned as lawn, not as wild grassland
     g.mown_grass = Some(query("--mown-grass", "--no-mown-grass", None));
+    // (`--lawn-mix`, `--lawn-kinds`, `--lawn-photoreal`, `--foliage-photoreal`) warm SF lawn palette/mix, blade kinds, photoreal turf and foliage
+    g.lawn_mix = Some(query("--lawn-mix", "--no-lawn-mix", None));
+    g.lawn_kinds = Some(query("--lawn-kinds", "--no-lawn-kinds", None));
+    g.lawn_photoreal = Some(query("--lawn-photoreal", "--no-lawn-photoreal", None));
+    g.foliage_photoreal = Some(query("--foliage-photoreal", "--no-foliage-photoreal", None));
     // V8. The street's ground plants (eo-props `ground_plants`; the owner's word of 2026-11-29:
     // default in the game): every part on, each `--no-<part>` turning its part off and
     // `--no-ground-plants` all of them.

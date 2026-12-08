@@ -113,7 +113,14 @@ fn nz_detail_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let p = (vec3<f32>(gid) + 0.5) / vec3<f32>(n);
-    textureStore(nz_out3, vec3<i32>(gid), vec4<f32>(nz_worley_fbm(p, 2, 401u), nz_worley_fbm(p, 4, 503u), nz_worley_fbm(p, 8, 601u), 1.0));
+    // (`--cloud-fringe`) Pack a seamless curl-sheared ridged wisp field into the unused .a channel
+    // so legacy `cl_density` gets torn feathery cloud fringes with zero extra texture binds/fetches.
+    let wc = nz_curl3(p, 2, 709u);
+    let pw = fract(p + wc * 0.085);
+    let r1 = pow(clamp(1.0 - abs(nz_perlin_fbm(pw, 3, 3, 733u)), 0.0, 1.0), 1.35);
+    let r2 = nz_worley_fbm(pw, 3, 761u);
+    let wisp = clamp((0.58 * r1 + 0.42 * r2 - 0.28) / 0.56, 0.0, 1.0);
+    textureStore(nz_out3, vec3<i32>(gid), vec4<f32>(nz_worley_fbm(p, 2, 401u), nz_worley_fbm(p, 4, 503u), nz_worley_fbm(p, 8, 601u), wisp));
 }
 
 /// One mip of a 3D noise: the mean of the 2 x 2 x 2 texels above it.

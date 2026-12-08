@@ -162,6 +162,20 @@ fn finish_photo_weight() -> f32 {
 fn finish_color(radiance: vec3<f32>, pos: vec4<f32>, dims: vec2<f32>) -> vec4<f32> {
     var c = finish_mesopic(radiance);
     let exposure = look.key.w;
+    if (SF_PHOTO_TONEMAP && !finish_blender_camera()) {
+        // Non-camera fallback photographic response (daytime only; night and blue hour stay untouched):
+        // balanced daylight key + overcast airiness, anchored deep shadow crevices, and soft cloud roll-off.
+        let day_w = smoothstep(-0.02, 0.09, look.sun.y);
+        let ye = lk_luma(max(c, vec3<f32>(0.0))) * exposure;
+        if (day_w > 0.001 && ye > 1e-10) {
+            let ev = log2(ye / 0.18);
+            let ov_lift = 0.38 * smoothstep(0.35, 0.90, clamp(look.wx.x, 0.0, 1.0));
+            let toe_anchor = -0.14 * (1.0 - smoothstep(-4.2, -1.6, ev)) * smoothstep(-6.5, -4.4, ev);
+            let hi_ease = -0.18 * smoothstep(1.2, 4.0, ev);
+            let scale = exp2((0.05 + ov_lift + toe_anchor + hi_ease) * day_w);
+            c = c * scale;
+        }
+    }
     if (finish_blender_camera()) {
         return finish_dither(photo_display(c, exposure), pos);
     }
