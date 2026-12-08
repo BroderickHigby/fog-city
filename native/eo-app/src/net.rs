@@ -385,6 +385,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
+            "--aerial-ocean" => a.look.water_features |= eo_render::water::FEAT_AERIAL_OCEAN,
+            "--no-aerial-ocean" => a.look.water_features &= !eo_render::water::FEAT_AERIAL_OCEAN,
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--traced-windows" | "--no-traced-windows" => {} // read by eo-render `rt_reflect::traced_windows_from_args`
             // (`--car-rt-maps`, render-only) the near cars' traced maps (eo-render `agents::set_car_rt_maps`)

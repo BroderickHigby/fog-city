@@ -1125,6 +1125,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-dry-hulls" => a.look.water_features &= !eo_render::water::FEAT_HULLS,
             // previous procedural foam & surf lace (eo-render FEAT_FOAM_LACE)
             "--no-water-foam-lace" => a.look.water_features &= !eo_render::water::FEAT_FOAM_LACE,
+            // aerial & multi-weather ocean cinematography (eo-render FEAT_AERIAL_OCEAN)
+            "--aerial-ocean" => a.look.water_features |= eo_render::water::FEAT_AERIAL_OCEAN,
+            "--no-aerial-ocean" => a.look.water_features &= !eo_render::water::FEAT_AERIAL_OCEAN,
             // the physics' first-order height over a point (read by eo-water `sea::inverse`)
             s if s == eo_water::sea::EXACT_HEIGHT_SWITCH => {}
             // agents
@@ -3597,6 +3600,16 @@ mod tests {
         assert!(!args(&["--no-liquid-physics"]).look.liquid_physics);
         assert!(args(&["--no-liquid-physics", "--liquid-physics"]).look.liquid_physics);
         assert!(!args(&["--liquid-physics", "--no-liquid-physics"]).look.liquid_physics);
+    }
+
+    #[test]
+    fn aerial_ocean_defaults_on_and_kill_switch_restores_off() {
+        let args = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        let bit = eo_render::water::FEAT_AERIAL_OCEAN;
+        assert_ne!(args(&[]).look.water_features & bit, 0);
+        assert_eq!(args(&["--no-aerial-ocean"]).look.water_features & bit, 0);
+        assert_ne!(args(&["--no-aerial-ocean", "--aerial-ocean"]).look.water_features & bit, 0);
+        assert_eq!(args(&["--aerial-ocean", "--no-aerial-ocean"]).look.water_features & bit, 0);
     }
 
     /// All 26 canonical feature groups parse in both `--<group>` and `--no-<group>` forms and expand cleanly.

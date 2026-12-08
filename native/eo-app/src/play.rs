@@ -663,6 +663,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-blender-camera" => a.look.blender_camera = false,
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
+            "--aerial-ocean" => a.look.water_features |= eo_render::water::FEAT_AERIAL_OCEAN,
+            "--no-aerial-ocean" => a.look.water_features &= !eo_render::water::FEAT_AERIAL_OCEAN,
             "--dive-site" => o.dive = Some(val()?.to_string()),
             // the swimmer (eo-player swim.rs): each off by default, its `--no-` form wins when last
             "--swim-waves" | "--no-swim-waves" => o.swim.waves = s == "--swim-waves",

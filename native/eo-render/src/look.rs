@@ -2132,6 +2132,8 @@ pub struct ShaderFeatures {
     pub path_trace: bool,
     /// Unified GPU liquid physics & phase memory (`--liquid-physics` / `--no-liquid-physics`, default on).
     pub liquid_physics: bool,
+    /// Multi-weather aerial & coastal ocean cinematography (`--aerial-ocean` / `--no-aerial-ocean`, default on).
+    pub aerial_ocean: bool,
 }
 
 impl ShaderFeatures {
@@ -2196,6 +2198,7 @@ impl ShaderFeatures {
         far_filter: false,
         path_trace: false,
         liquid_physics: true,
+        aerial_ocean: true,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2256,6 +2259,7 @@ impl ShaderFeatures {
         far_filter: false,
         path_trace: false,
         liquid_physics: true,
+        aerial_ocean: true,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2371,6 +2375,7 @@ impl ShaderFeatures {
             far_filter: o.far_filter,
             path_trace: o.lighting.path_trace,
             liquid_physics: o.liquid_physics,
+            aerial_ocean: (o.water_features & crate::water::FEAT_AERIAL_OCEAN) != 0,
         }
     }
 
@@ -2513,6 +2518,9 @@ impl ShaderFeatures {
         l.far_haze &= self.far_haze;
         l.far_filter &= self.far_filter;
         l.liquid_physics &= self.liquid_physics;
+        if !self.aerial_ocean {
+            l.water_features &= !crate::water::FEAT_AERIAL_OCEAN;
+        }
         l
     }
 
@@ -2633,6 +2641,7 @@ impl ShaderFeatures {
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_LIQUID_PHYSICS", self.liquid_physics),
+                ("SF_AERIAL_OCEAN", self.aerial_ocean),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2849,6 +2858,9 @@ fn sf_select_full(
         // (`weather_fx_floor == false`), keeping them well below Apple AGX IR limits.
         "LIQUID_PHYSICS" => f.liquid_physics && weather_fx_floor,
         "LIQUID_PHYSICS_ALL" => f.liquid_physics,
+        // (`--aerial-ocean` / `--no-aerial-ocean`) multi-weather aerial & coastal ocean cinematography.
+        "AERIAL_OCEAN" => f.aerial_ocean && weather_fx_floor,
+        "AERIAL_OCEAN_ALL" => f.aerial_ocean,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
