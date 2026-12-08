@@ -173,7 +173,7 @@ pub struct RtPathTrace {
 
 /// The pass's WGSL shader source (compiled with ray queries).
 pub fn shader_source() -> String {
-    crate::rt_scene::module_source(include_str!("rt_path_trace.wgsl"))
+    crate::rt_scene::module_source(crate::wgsl!("rt_path_trace.wgsl"))
 }
 
 fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::TextureView {

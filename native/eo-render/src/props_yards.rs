@@ -62,11 +62,11 @@ pub fn draw_wgsl() -> String {
 /// `chain`: the chain-link fabric's shading (`--underpass-dressing`, props_lib2
 /// `chain_link_models`) with its sizes; None strips its `cl:` call out.
 pub(crate) fn draw_wgsl_for(yd: bool, plants: bool, wood: bool, cr: bool, chain: Option<&eo_props::underpass::ChainLink>) -> String {
-    let base = select_tag(&select_tag(&select_tag(include_str!("props_draw.wgsl"), "yd", yd), "cr", cr), "cl", chain.is_some());
+    let base = select_tag(&select_tag(&select_tag(crate::wgsl!("props_draw.wgsl"), "yd", yd), "cr", cr), "cl", chain.is_some());
     let chain = chain.map(crate::props_lib2::chain_link_models::wgsl).unwrap_or_default();
     // (the weathering and the framing's timber come with the yards' plants, `--no-yard-plants` off.)
     let fence = if yd {
-        format!("const PR_FENCE_AGED: bool = {plants};\nconst PR_YARD_WOOD: bool = {wood};\n{}", include_str!("props_yards.wgsl"))
+        format!("const PR_FENCE_AGED: bool = {plants};\nconst PR_YARD_WOOD: bool = {wood};\n{}", crate::wgsl!("props_yards.wgsl"))
     } else {
         String::new()
     };
@@ -200,7 +200,7 @@ mod tests {
         let types = crate::props::pr_types_src();
         assert!(types.contains(&format!("const PR_YARD_FENCE: u32 = {}u;", crate::props_lib2::YARD_FENCE)), "pr_types_src's PR_YARD_FENCE is not props_lib2::YARD_FENCE");
         assert!(types.contains("i.model == PR_YARD_FENCE"), "pr_local shears the fence by its grade");
-        assert!(include_str!("props_draw.wgsl").contains("pr_fence(&s"), "props_draw.wgsl draws the boards");
+        assert!(crate::wgsl!("props_draw.wgsl").contains("pr_fence(&s"), "props_draw.wgsl draws the boards");
     }
 
     #[test]
@@ -212,9 +212,9 @@ mod tests {
         let end = crate::props_lib2::YARD_BACK_BASE + crate::props_lib2::yard_backs::COUNT;
         assert_eq!(end, crate::props_lib2::ground_plant_models::GROUND_PLANT_BASE, "the yard models are the library's last before the ground plants' slots");
         assert!(types.contains(&format!("const PR_YARD_ITEM_END: u32 = {end}u;")));
-        assert!(include_str!("props_draw.wgsl").contains("pr_yard_item(&s, inst, m.params.w, in.local, in.uv, dlx, dly)"));
+        assert!(crate::wgsl!("props_draw.wgsl").contains("pr_yard_item(&s, inst, m.params.w, in.local, in.uv, dlx, dly)"));
         assert!(super::FENCE_STUB_WGSL.contains("fn pr_yard_item(s: ptr<function, Surface>, inst: PrInstance, kind: f32, local: vec3<f32>, uv: vec2<f32>, dlx: vec3<f32>, dly: vec3<f32>) {}"));
-        assert!(include_str!("props_yards.wgsl").contains("fn pr_yard_item(s: ptr<function, Surface>, inst: PrInstance, kind: f32, local: vec3<f32>, uv: vec2<f32>, dlx: vec3<f32>, dly: vec3<f32>) {"));
+        assert!(crate::wgsl!("props_yards.wgsl").contains("fn pr_yard_item(s: ptr<function, Surface>, inst: PrInstance, kind: f32, local: vec3<f32>, uv: vec2<f32>, dlx: vec3<f32>, dly: vec3<f32>) {"));
     }
 
     #[test]

@@ -235,7 +235,7 @@ mod tests {
             }
             out
         };
-        for file in [include_str!("ambient.wgsl"), include_str!("look_light.wgsl")] {
+        for file in [crate::wgsl!("ambient.wgsl"), crate::wgsl!("look_light.wgsl")] {
             let off = look::with_shader_features(ShaderFeatures::ALL, || look::sf_select(file));
             assert_eq!(look::with_shader_features(ShaderFeatures::ALL, || look::sf_select(&strip(file))), off);
             assert!(!strip(file).contains("LIGHT_BALANCE"));
@@ -319,7 +319,7 @@ mod tests {
         ];
         for (name, f) in configs {
             look::with_shader_features(f, || {
-                let vol = format!("{}\n{}\n{}", look::look_common_source(), include_str!("sky_volume.wgsl"), include_str!("sky_clouds.wgsl"));
+                let vol = format!("{}\n{}\n{}", look::look_common_source(), crate::wgsl!("sky_volume.wgsl"), crate::wgsl!("sky_clouds.wgsl"));
                 for (label, src) in [
                     ("city", look::city_shader_source()),
                     ("far", look::city_shader_source_far()),
@@ -335,7 +335,7 @@ mod tests {
                     validate(&tag, &src);
                     msl(&tag, &src);
                 }
-                for (label, pass) in [("rt_reflect", include_str!("rt_reflect.wgsl")), ("rt_shadow", include_str!("rt_shadow.wgsl"))] {
+                for (label, pass) in [("rt_reflect", crate::wgsl!("rt_reflect.wgsl")), ("rt_shadow", crate::wgsl!("rt_shadow.wgsl"))] {
                     let src = crate::rt_scene::module_source(pass);
                     let tag = format!("{name} {label}");
                     validate(&tag, &src);

@@ -1234,7 +1234,7 @@ pub(super) fn shader_source(canopy_light: bool) -> String {
         "const CANOPY_LIGHT: bool = {canopy_light};\nconst SWELL_DIR: f32 = {:.7};\nconst SWELL_OMEGA: f32 = {:.7};\nconst SURGE_M: f32 = {SURGE_M:.4};\nconst SEA_Y: f32 = {SEA:.4};\n{}",
         eo_water::waves::SWELL_DIR,
         std::f64::consts::TAU / eo_water::waves::SWELL_TP[0],
-        include_str!("fish.wgsl"),
+        crate::wgsl!("fish.wgsl"),
     )
 }
 

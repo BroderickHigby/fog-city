@@ -32,7 +32,7 @@ struct Params {
     px: [f32; 4],
 }
 
-pub const WGSL: &str = include_str!("hlod_lights.wgsl");
+pub const WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_lights.wgsl"));
 
 pub struct FarLights {
     pipeline: wgpu::RenderPipeline,

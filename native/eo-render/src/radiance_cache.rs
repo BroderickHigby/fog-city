@@ -1381,7 +1381,7 @@ fn test_sample() {
                 "{}\n{}\n{}",
                 look::look_common_source(),
                 sample_wgsl_at(1),
-                look::sf_select(include_str!("rt_composite.wgsl")),
+                look::sf_select(crate::wgsl!("rt_composite.wgsl")),
             );
             validate_wgsl("rt_composite+sample_g1", &comp_src);
         });

@@ -2167,12 +2167,12 @@ pub fn shader_source() -> String {
             bloom_part_wgsl(true),
             // (`--lens-flare`) the meter's point sources and their spikes; a stub without it.
             if crate::look::shader_features().camera_bits & CAM_BIT_FLARE != 0 {
-                format!("@group(0) @binding(11) var<storage, read> cam_stars: CamStarsR;\n{}", include_str!("look_cine_flare.wgsl"))
+                format!("@group(0) @binding(11) var<storage, read> cam_stars: CamStarsR;\n{}", crate::wgsl!("look_cine_flare.wgsl"))
             } else {
                 "\nfn cam_spikes(pos: vec2<f32>, dims: vec2<f32>) -> vec3<f32> {\n    return vec3<f32>(0.0);\n}\n".to_string()
             },
             // (`--npc-hero`) the portrait focus (`// sf:PORTRAIT_DOF+`), compiled in only with it.
-            crate::look::sf_select(include_str!("look_cine_camera.wgsl"))
+            crate::look::sf_select(crate::wgsl!("look_cine_camera.wgsl"))
         )
     } else {
         "\nfn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(0.0);\n}\n".to_string()
@@ -2182,7 +2182,7 @@ pub fn shader_source() -> String {
         crate::photo::shader_source(),
         wgsl(),
         CINE_STRUCT_WGSL,
-        crate::look::sf_select(include_str!("look_cine.wgsl")),
+        crate::look::sf_select(crate::wgsl!("look_cine.wgsl")),
         cam
     )
 }
@@ -2196,7 +2196,7 @@ pub fn camera_compute_source() -> String {
         CINE_STRUCT_WGSL,
         camera_wgsl(),
         stars,
-        crate::look::sf_select(include_str!("cine_camera.wgsl"))
+        crate::look::sf_select(crate::wgsl!("cine_camera.wgsl"))
     )
 }
 
@@ -2948,8 +2948,8 @@ mod tests {
             let open = at + src[at..].find('{').unwrap();
             src[open..open + src[open..].find('}').unwrap()].to_string()
         };
-        let cine = include_str!("look_cine.wgsl");
-        assert_eq!(body(cine, "cn_probe_encode"), body(include_str!("look_camera.wgsl"), "cam_probe_encode"), "one encoding");
+        let cine = crate::wgsl!("look_cine.wgsl");
+        assert_eq!(body(cine, "cn_probe_encode"), body(crate::wgsl!("look_camera.wgsl"), "cam_probe_encode"), "one encoding");
         let expr = format!("+ {:.1}) / {:.1}", -eo_look::probe::LOG2_MIN, eo_look::probe::LOG2_SPAN);
         assert!(body(cine, "cn_probe_encode").contains(&expr), "eo-look's span: {expr}");
         let fs = &cine[cine.find("fn cine_fs(").unwrap()..];
@@ -3107,7 +3107,7 @@ mod tests {
         for cinematic in [false, true] {
             let f = crate::look::ShaderFeatures { cinematic, ..crate::look::ShaderFeatures::NONE };
             crate::look::with_shader_features(f, || {
-                let src = format!("{}\n{}", crate::look::look_common_source(), include_str!("sky_fx.wgsl"));
+                let src = format!("{}\n{}", crate::look::look_common_source(), crate::wgsl!("sky_fx.wgsl"));
                 let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("sky_fx.wgsl: {}", e.emit_to_string(&src)));
                 naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&module).expect("sky_fx.wgsl validates");
                 assert!(module.entry_points.iter().any(|e| e.name == "glare_vs") && module.entry_points.iter().any(|e| e.name == "glare_fs"));
@@ -3144,7 +3144,7 @@ mod tests {
                 assert!(c.entry_points.iter().any(|e| e.name == entry), "{entry}");
             }
             // the resolve leaves the distances in its alpha for the depth of field.
-            let r = format!("{}\n{}", crate::look::look_common_source(), include_str!("sky_resolve.wgsl"));
+            let r = format!("{}\n{}", crate::look::look_common_source(), crate::wgsl!("sky_resolve.wgsl"));
             assert!(r.contains("const SF_CAMERA: bool = true;"));
             // (`--camera-resolve`) its resolve follows its bit.
             assert!(r.contains(&format!("const SF_CAM_RESOLVE: bool = {};", bits & CAM_BIT_RESOLVE != 0)));
@@ -3163,13 +3163,13 @@ mod tests {
             let flare = bits & CAM_BIT_FLARE != 0;
             assert_eq!(post.contains("var<storage, read> cam_stars"), flare);
             assert_eq!(camera_compute_source().contains("var<storage, read_write> cam_stars"), flare);
-            let src = format!("{}\n{}\n{}", include_str!("sky_common.wgsl"), bloom_wgsl(true), include_str!("sky_bloom.wgsl"));
+            let src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), bloom_wgsl(true), crate::wgsl!("sky_bloom.wgsl"));
             assert!(src.contains(&format!("const SF_CAM_HALATION: bool = {};", bits & CAM_BIT_HALATION != 0)));
             validate("sky_bloom.wgsl + camera", &src);
         });
         }
         for camera in [false, true] {
-            let src = format!("{}\n{}\n{}", include_str!("sky_common.wgsl"), bloom_wgsl(camera), include_str!("sky_bloom.wgsl"));
+            let src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), bloom_wgsl(camera), crate::wgsl!("sky_bloom.wgsl"));
             validate("sky_bloom.wgsl", &src);
         }
         // compiled out: the stub, and none of the model's bindings.
@@ -3571,7 +3571,7 @@ mod tests {
                     ..crate::look::ShaderFeatures::NONE
                 };
                 crate::look::with_shader_features(f, || {
-                    let bloom_src = format!("{}\n{}\n{}", include_str!("sky_common.wgsl"), bloom_wgsl(camera), include_str!("sky_bloom.wgsl"));
+                    let bloom_src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), bloom_wgsl(camera), crate::wgsl!("sky_bloom.wgsl"));
                     assert!(bloom_src.contains(&format!("const SF_BLOOM_KARIS: bool = {bloom_karis};")));
                     assert!(bloom_src.contains("var<storage, read> bl_cam_state: array<f32>;"));
                     validate("sky_bloom.wgsl (pillar5)", &bloom_src);
@@ -3584,7 +3584,7 @@ mod tests {
                         crate::look::look_common_source(),
                         crate::look::DISPLAY_SHADER,
                         crate::look::camera_wgsl(),
-                        include_str!("look_post.wgsl"),
+                        crate::wgsl!("look_post.wgsl"),
                     );
                     validate("look_post.wgsl (pillar5)", &post_src);
                 });
@@ -3592,13 +3592,13 @@ mod tests {
         }
         // Photo Mode shader validates and carries `bloom_cam_part` matching `cine_post.rs` constants,
         // while `look_cine_camera.wgsl` skips duplicate bloom when Photo Mode composited it upstream.
-        let pm_src = include_str!("photo_mode.wgsl");
+        let pm_src = crate::wgsl!("photo_mode.wgsl");
         validate("photo_mode.wgsl", pm_src);
         assert!(pm_src.contains("fn bloom_cam_part("));
         assert!(pm_src.contains("else if (P.bloom.y < 0.0)"));
         assert!(pm_src.contains(&format!("{}", CAM_BLOOM_VEIL)));
         assert!(pm_src.contains(&format!("{}", CAM_BLOOM_MIST)));
-        let cam_src = include_str!("look_cine_camera.wgsl");
+        let cam_src = crate::wgsl!("look_cine_camera.wgsl");
         assert!(cam_src.contains("!(SF_PHOTO_MODE && cine.bloom.y > 0.5)"), "Photo Mode bloom conservation guard");
         assert!(cam_src.contains("SF_DOF"), "legacy cam_dof bypass hook");
 
@@ -3654,14 +3654,14 @@ mod tests {
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
             module
         };
-        let (vol_src, _) = include_str!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
+        let (vol_src, _) = crate::wgsl!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
         for air_lens in [false, true] {
             let f = crate::look::ShaderFeatures { cinematic: true, camera: true, camera_bits: CAM_BITS_ALL, air_lens, ..crate::look::ShaderFeatures::ALL };
             crate::look::with_shader_features(f, || {
                 let common = crate::look::look_common_source();
                 assert!(common.contains(&format!("const SF_AIR_LENS: bool = {air_lens};")));
-                validate("sky_volume (air-lens)", &format!("{common}\n{vol_src}\n{}", include_str!("sky_clouds.wgsl")));
-                let rs = format!("{common}\n{}", crate::look::sf_select(include_str!("sky_resolve.wgsl")));
+                validate("sky_volume (air-lens)", &format!("{common}\n{vol_src}\n{}", crate::wgsl!("sky_clouds.wgsl")));
+                let rs = format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl")));
                 assert_eq!(rs.contains("fn rs_air_chroma"), air_lens, "the resolve's colour of the air only with the switch");
                 validate("sky_resolve (air-lens)", &rs);
                 let post = shader_source();
@@ -3699,7 +3699,7 @@ mod tests {
             let rest = &src[at + name.len() + 14..];
             rest[..rest.find(';').expect("a ;")].parse().expect("a number")
         };
-        let (vol, rs) = (include_str!("sky_volume.wgsl"), include_str!("sky_resolve.wgsl"));
+        let (vol, rs) = (crate::wgsl!("sky_volume.wgsl"), crate::wgsl!("sky_resolve.wgsl"));
         assert_eq!(konst(vol, "VOL_AIR_URBAN_EXT_KM"), konst(rs, "RS_AIR_URBAN_EXT_KM"));
         assert_eq!(konst(vol, "VOL_AIR_URBAN_H_KM"), konst(rs, "RS_AIR_URBAN_H_KM"));
         let mut noon = CineUniform::with_camera_bits(60.0, CAM_BITS_ALL);
@@ -3716,8 +3716,8 @@ mod tests {
         let wsum: f64 = CAM_BLOOM_WEIGHTS.iter().sum();
         assert!((wsum - 1.0).abs() < 1e-9, "CAM_BLOOM_WEIGHTS must sum to 1.0: {wsum}");
         assert!(CAM_BLOOM_WEIGHTS.windows(2).all(|w| w[0] >= w[1]), "CAM_BLOOM_WEIGHTS must be non-increasing");
-        let cam_src = include_str!("look_cine_camera.wgsl");
-        let cine_src = include_str!("look_cine.wgsl");
+        let cam_src = crate::wgsl!("look_cine_camera.wgsl");
+        let cine_src = crate::wgsl!("look_cine.wgsl");
         assert!(cam_src.contains("fn cam_filmic_halation("));
         assert!(cam_src.contains("fn cam_filmic_finish("));
         assert!(cam_src.contains("fn cam_grain_4k("));
@@ -3988,8 +3988,8 @@ mod tests {
                 .validate(&m)
                 .unwrap_or_else(|e| panic!("{label} validate: {e:?}"));
         };
-        assert!(include_str!("look_cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
-        assert!(include_str!("cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
+        assert!(crate::wgsl!("look_cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
+        assert!(crate::wgsl!("cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
         for photo_tonemap in [false, true] {
             for hue in [false, true] {
                 let mut f = crate::look::ShaderFeatures::NONE;
@@ -4006,13 +4006,13 @@ mod tests {
                         crate::look::look_common_source(),
                         crate::look::DISPLAY_SHADER,
                         crate::look::camera_wgsl(),
-                        include_str!("look_post.wgsl")
+                        crate::wgsl!("look_post.wgsl")
                     );
                     validate("look_post.wgsl (photo_tonemap)", &post_src);
                     let rs_src = format!(
                         "{}\n{}",
                         crate::look::look_common_source(),
-                        crate::look::sf_select(include_str!("sky_resolve.wgsl"))
+                        crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"))
                     );
                     validate("sky_resolve.wgsl (photo_tonemap)", &rs_src);
                 });

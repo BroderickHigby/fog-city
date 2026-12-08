@@ -37,7 +37,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// The lookups (look_light.wgsl and water.wgsl call them).
-pub const WGSL: &str = include_str!("probe_grid.wgsl");
+pub const WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("probe_grid.wgsl"));
 
 /// The cross-fade of a recaptured probe and the fade of a probe entering or
 /// leaving the set, seconds (frame time from the sky's clock).
@@ -905,7 +905,8 @@ struct SkyFill {
 /// `vol_atmo_gain`, `vol_atmo_sky` and what they read: `VOL_CINE_AUREOLE_KEEP`,
 /// `vol_cine_on`), cut out of that file so the probes' sky is the frame's.
 pub(crate) fn atmo_source() -> String {
-    const V: &str = include_str!("sky_volume.wgsl");
+    #[allow(non_snake_case)]
+    let V: &str = crate::wgsl!("sky_volume.wgsl");
     let a = V.find("/// the atmosphere's sky radiance along a direction").expect("sky_volume.wgsl: vol_atmo_gain");
     let b = a + V[a..].find("// (`--look cinematic`, the cinematic look plan's stage L4").expect("sky_volume.wgsl: the end of vol_atmo_sky");
     let k = V.find("const VOL_CINE_AUREOLE_KEEP").expect("sky_volume.wgsl: VOL_CINE_AUREOLE_KEEP");
@@ -919,7 +920,7 @@ pub(crate) fn atmo_source() -> String {
 /// common code, probe_fill.wgsl (its bindings and the faces' basis), the
 /// volume's sky (`atmo_source`), probe_sky.wgsl.
 pub(crate) fn sky_source() -> String {
-    format!("{}\n{}\n{}\n{}", crate::look::look_common_source(), include_str!("probe_fill.wgsl"), atmo_source(), include_str!("probe_sky.wgsl"))
+    format!("{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::wgsl!("probe_fill.wgsl"), atmo_source(), crate::wgsl!("probe_sky.wgsl"))
 }
 
 impl SkyFill {

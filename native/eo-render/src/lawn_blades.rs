@@ -1788,7 +1788,7 @@ pub fn cull_plain_wgsl() -> String {
     format!(
         "{}{}\nfn lb_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{ return false; }}\n",
         cull_feature_consts(),
-        include_str!("lawn_blades_cull.wgsl")
+        crate::wgsl!("lawn_blades_cull.wgsl")
     )
 }
 
@@ -1814,7 +1814,7 @@ fn lb_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{\n\
     return ndc.z < hzb_z * (1.0 - 2e-4);\n\
 }}\n",
         cull_feature_consts(),
-        include_str!("lawn_blades_cull.wgsl")
+        crate::wgsl!("lawn_blades_cull.wgsl")
     )
 }
 
@@ -1824,7 +1824,7 @@ pub fn draw_wgsl() -> String {
         crate::look::ShadowLevels::Near,
         false,
     );
-    format!("{lighting}\n{}", include_str!("lawn_blades_draw.wgsl"))
+    format!("{lighting}\n{}", crate::wgsl!("lawn_blades_draw.wgsl"))
 }
 
 struct LawnMutableState {

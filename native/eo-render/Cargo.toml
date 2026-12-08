@@ -7,6 +7,11 @@ license.workspace = true
 description = "GPU-driven wgpu renderer for the Earth Online native slice"
 publish = false
 
+[features]
+# Load `.wgsl` files from disk at runtime instead of embedding via `include_str!`.
+# Keeps Cargo from recompiling `eo-render` (~1m40s in release) on every shader edit.
+disk-shaders = []
+
 [dependencies]
 anyhow = "1.0.104"
 bytemuck = { version = "1.25.2", features = ["derive"] }

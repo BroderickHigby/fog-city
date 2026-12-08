@@ -461,10 +461,10 @@ impl RockGpu {
             let s = src.replace("const GC_KINDS: u32 = 7u;", &format!("const GC_KINDS: u32 = {KINDS}u;"));
             if slots > BASE_SLOTS { s.replace("array<GcKind, 8>", &format!("array<GcKind, {slots}>")).replace("lod: array<vec4<f32>, 8>", &format!("lod: array<vec4<f32>, {slots}>")) } else { s }
         };
-        let types = widen(include_str!("rock_types.wgsl"));
-        let rock_cull = widen(include_str!("rock_cull.wgsl"));
-        let rock_draw = widen(include_str!("rock_draw.wgsl"));
-        let rock_shadow = widen(include_str!("rock_shadow.wgsl"));
+        let types = widen(crate::wgsl!("rock_types.wgsl"));
+        let rock_cull = widen(crate::wgsl!("rock_cull.wgsl"));
+        let rock_draw = widen(crate::wgsl!("rock_draw.wgsl"));
+        let rock_shadow = widen(crate::wgsl!("rock_shadow.wgsl"));
         let plain_src = format!("{types}\n{}\nfn gc_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", rock_cull);
         let hzb_src = format!(
             "{types}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn gc_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, gc.view_proj, hzb_info.screen.xy); }}\n",

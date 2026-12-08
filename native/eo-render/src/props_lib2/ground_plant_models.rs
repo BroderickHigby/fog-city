@@ -157,7 +157,7 @@ pub(crate) fn types_wgsl_for(src: &str, on: bool) -> String {
 mod tests {
     #[test]
     fn off_the_shader_text_is_untouched_and_on_it_parses() {
-        let src = include_str!("../props_types.wgsl");
+        let src = crate::wgsl!("../props_types.wgsl");
         assert_eq!(types_wgsl_for(src, false), src, "with every ground-plant switch off, props_types.wgsl is byte for byte as before");
         let on = types_wgsl_for(src, true);
         assert!(on.contains("PR_GP_BASE") && on.contains("model < PR_GP_END") && on.contains("PR_GP_LEAN"));

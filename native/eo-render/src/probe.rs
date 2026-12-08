@@ -310,7 +310,7 @@ impl ProbeGpu {
             label: Some("probe-cull-bgl"),
             entries: &[be(0, wgpu::BufferBindingType::Uniform), be(1, st(true)), be(2, st(true)), be(3, st(false)), be(4, st(false)), be(5, wgpu::BufferBindingType::Uniform)],
         });
-        let cull_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("probe-cull"), source: wgpu::ShaderSource::Wgsl(include_str!("probe_cull.wgsl").into()) });
+        let cull_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("probe-cull"), source: wgpu::ShaderSource::Wgsl(crate::wgsl!("probe_cull.wgsl").into()) });
         let cull_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("probe-cull-layout"), bind_group_layouts: &[Some(&cull_bgl)], immediate_size: 0 });
         let cull_pipeline = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("probe_cull"),
@@ -361,7 +361,7 @@ impl ProbeGpu {
                 be(3, st(false)),
             ],
         });
-        let fill_src = format!("{}\n{}", crate::look::look_common_source(), include_str!("probe_fill.wgsl"));
+        let fill_src = format!("{}\n{}", crate::look::look_common_source(), crate::wgsl!("probe_fill.wgsl"));
         let fill_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("probe-fill"), source: wgpu::ShaderSource::Wgsl(fill_src.into()) });
         let fill_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("probe-fill-layout"), bind_group_layouts: &[Some(&fill_bgl)], immediate_size: 0 });
         let compute = |entry: &str| {

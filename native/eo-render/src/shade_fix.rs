@@ -272,7 +272,7 @@ mod tests {
     /// source, and the off source is byte-for-byte the source without the block's lines.
     #[test]
     fn composite_validates_on_and_off() {
-        let raw = include_str!("rt_composite.wgsl");
+        let raw = crate::wgsl!("rt_composite.wgsl");
         assert_eq!(raw.matches("// sf:SHADE_FIX+").count(), 1, "one isolated block");
         let clamp = "vis_rt = min(vis_rt, vis_csm);";
         for rt_refine in [false, true] {

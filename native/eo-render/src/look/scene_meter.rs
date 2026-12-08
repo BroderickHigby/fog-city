@@ -49,7 +49,7 @@ pub fn wgsl() -> String {
         SCENE_METER_BINS,
         SCENE_METER_BINS_PER_EV,
         SCENE_METER_LO_EV,
-        include_str!("../look_meter.wgsl")
+        crate::wgsl!("../look_meter.wgsl")
     )
 }
 

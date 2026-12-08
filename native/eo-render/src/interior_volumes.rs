@@ -468,14 +468,14 @@ mod tests {
         let gather = || -> String {
             format!(
                 "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
-                include_str!("sky_common.wgsl"),
+                crate::wgsl!("sky_common.wgsl"),
                 crate::sky::sea_wgsl(),
                 crate::shop_lights::wgsl()
                     + &crate::sky::cine_lamps_wgsl(crate::look::shader_features().cinematic)
                     + &crate::sky::night_photometry_wgsl()
                     + &crate::sky::lamp_bounce_wgsl()
                     + &crate::sky::lamp_units_wgsl(),
-                sf_select(include_str!("sky_lights.wgsl"))
+                sf_select(crate::wgsl!("sky_lights.wgsl"))
             )
         };
 

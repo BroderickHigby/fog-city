@@ -169,7 +169,7 @@ pub struct RtGi {
 
 /// The trace's shader source (compiled with ray queries).
 pub fn shader_source() -> String {
-    let mut pass = String::from(include_str!("rt_gi.wgsl"));
+    let mut pass = String::from(crate::wgsl!("rt_gi.wgsl"));
     if crate::look::shader_features().radiance_cache {
         pass = format!("{}\n{}", crate::radiance_cache::sample_wgsl_at(3), pass);
     }

@@ -176,10 +176,10 @@ impl CarProbes {
 pub fn probe_module_source() -> String {
     crate::rt_scene::module_source(&format!(
         "{}\n{}\n{}\n{}",
-        include_str!("agents_types.wgsl"),
+        crate::wgsl!("agents_types.wgsl"),
         probe_constants_wgsl(),
-        include_str!("agents_rt_common.wgsl"),
-        include_str!("agents_rt_probe.wgsl")
+        crate::wgsl!("agents_rt_common.wgsl"),
+        crate::wgsl!("agents_rt_probe.wgsl")
     ))
 }
 

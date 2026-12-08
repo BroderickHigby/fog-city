@@ -722,7 +722,7 @@ pub struct RtSceneInit<'a> {
 }
 
 /// rt_scene.wgsl: group 0 of every tracing pipeline and the hit's shading.
-pub const SCENE_WGSL: &str = include_str!("rt_scene.wgsl");
+pub const SCENE_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("rt_scene.wgsl"));
 
 /// A tracing pass's shader source: the ray-query extension, the look's
 /// common code, the street constants, the scene (rt_scene.wgsl), then `pass`.
@@ -741,7 +741,7 @@ pub fn module_source(pass: &str) -> String {
         crate::look::look_common_source(),
         crate::look::street_constants_wgsl(),
         rt_pass_gi_fallback,
-        crate::look::sf_select(SCENE_WGSL),
+        crate::look::sf_select(&SCENE_WGSL),
         pass_sel,
     )
 }
@@ -762,7 +762,7 @@ pub fn city_blend_trace_wgsl(group: u32) -> String {
 }
 
 fn blend_trace_wgsl_ex(group: u32, share_city_materials: bool) -> String {
-    let selected = crate::look::sf_select(SCENE_WGSL);
+    let selected = crate::look::sf_select(&SCENE_WGSL);
     let mut out = String::with_capacity(selected.len());
     for line in selected.split_inclusive('\n') {
         let trimmed = line.trim_start();
