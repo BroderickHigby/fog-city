@@ -309,9 +309,9 @@ fn shader_parts() -> String {
         survey.is_some(),
         eo_farshore::DEPTH_K,
         crate::look::look_common_source(),
-        include_str!("sky_light_core.wgsl"),
+        crate::wgsl!("sky_light_core.wgsl"),
         crate::look::LOOK_EXT_WGSL, // group 1 bindings 12-18
-        include_str!("farshore.wgsl")
+        crate::wgsl!("farshore.wgsl")
     ) + &if crate::look::shader_features().natural_ground { terrain_cover::core_wgsl() } else { String::new() } // (`--natural-ground`) the canopy model's core
 }
 
@@ -961,7 +961,7 @@ mod tests {
             });
         }
         // the shader's water rule is the one `far_draws_water_at` mirrors
-        let src = include_str!("farshore.wgsl");
+        let src = crate::wgsl!("farshore.wgsl");
         assert!(src.contains("own_water = !in_sea;") && src.contains("SF_CINEMATIC && fu.ring.x > 0.5"));
     }
 
@@ -1089,7 +1089,7 @@ mod palette_tests {
     #[test]
     fn the_shared_palette_is_the_far_layers() {
         // every vec3<f32>(a, b, c) literal of the shader, parsed
-        let w = include_str!("farshore.wgsl");
+        let w = crate::wgsl!("farshore.wgsl");
         let lits: Vec<[f32; 3]> = w
             .split("vec3<f32>(")
             .skip(1)

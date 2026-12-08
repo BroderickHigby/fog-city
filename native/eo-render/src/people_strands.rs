@@ -301,11 +301,11 @@ fn preprocess_ifdef(src: &str, key: &str) -> String {
 }
 
 pub fn sim_shader_source() -> String {
-    preprocess_ifdef(include_str!("people_hero_strands.wgsl"), "sim")
+    preprocess_ifdef(crate::wgsl!("people_hero_strands.wgsl"), "sim")
 }
 
 pub fn dom_shader_source() -> String {
-    preprocess_ifdef(include_str!("people_hero_strands.wgsl"), "dom")
+    preprocess_ifdef(crate::wgsl!("people_hero_strands.wgsl"), "dom")
 }
 
 pub fn draw_shader_source(features: HeroPeopleFeatures, debug_ids: bool) -> String {
@@ -313,10 +313,10 @@ pub fn draw_shader_source(features: HeroPeopleFeatures, debug_ids: bool) -> Stri
         "{}\n{}\n{}\n{}\n",
         crate::look::look_common_source(),
         features.wgsl_consts(),
-        include_str!("people_hero_common.wgsl"),
+        crate::wgsl!("people_hero_common.wgsl"),
         crate::people_hero::hero_ambient_source(),
     );
-    let body = preprocess_ifdef(include_str!("people_hero_strands.wgsl"), "draw");
+    let body = preprocess_ifdef(crate::wgsl!("people_hero_strands.wgsl"), "draw");
     let ids = if debug_ids {
         "\nstruct HeroIdsOut { @location(0) color: vec4<f32>, @location(1) ids: vec2<u32> };\n\
          @fragment fn strand_core_fs_ids(in: StrandVertOut) -> HeroIdsOut { var o: HeroIdsOut; o.color = strand_core_eval(in); o.ids = vec2<u32>(0xffffffffu, 0xffffffffu); return o; }\n\

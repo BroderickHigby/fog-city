@@ -153,7 +153,7 @@ impl CloudNoise {
         };
 
         // The bake.
-        let nm = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sky_cloud_noise.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("sky_cloud_noise.wgsl").into()) });
+        let nm = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sky_cloud_noise.wgsl"), source: wgpu::ShaderSource::Wgsl(crate::wgsl!("sky_cloud_noise.wgsl").into()) });
         let gen_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("clouds-gen-bgl"), entries: &[entry(0, st3)] });
         let down_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("clouds-down-bgl"), entries: &[entry(0, st3), entry(1, t3(false))] });
         let curl_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("clouds-curl-bgl"), entries: &[entry(2, st2(wgpu::TextureFormat::Rgba8Unorm))] });
@@ -206,7 +206,7 @@ impl VolCloudNoise {
         let compute = |label: &str, l: &wgpu::PipelineLayout, m: &wgpu::ShaderModule, e: &str| {
             d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(label), layout: Some(l), module: m, entry_point: Some(e), compilation_options: Default::default(), cache: None })
         };
-        let nm = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sky_cloud_noise.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("sky_cloud_noise.wgsl").into()) });
+        let nm = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sky_cloud_noise.wgsl"), source: wgpu::ShaderSource::Wgsl(crate::wgsl!("sky_cloud_noise.wgsl").into()) });
         let gen3_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("vol-clouds-gen3-bgl"), entries: &[entry(0, st3)] });
         let down3_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("vol-clouds-down3-bgl"), entries: &[entry(0, st3), entry(1, t3)] });
         let gen2_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("vol-clouds-gen2-bgl"), entries: &[entry(2, st2)] });

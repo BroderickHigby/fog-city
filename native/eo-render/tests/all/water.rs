@@ -529,7 +529,7 @@ fn submerged_camera_obeys_depth_critical_angle_and_shore() {
 // height the obstacle foam reads (water_common.wgsl `WB_PERIOD_S`, `WB_HS_CLEAR`).
 #[test]
 fn the_bathymetry_constants_match_eo_water() {
-    let src = include_str!("../src/water_common.wgsl");
+    let src = include_str!("../../src/water_common.wgsl");
     let read = |name: &str| -> f64 {
         let line = src.lines().find(|l| l.starts_with(&format!("const {name}: f32 = "))).unwrap_or_else(|| panic!("{name} not in water_common.wgsl"));
         line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap()
@@ -537,7 +537,7 @@ fn the_bathymetry_constants_match_eo_water() {
     assert_eq!(read("WB_PERIOD_S"), eo_water::bathymetry::PERIOD_S);
     assert_eq!(read("WB_HS_CLEAR"), eo_water::waves::SWELL_HS[0]);
     // the switch bits the shader tests (water.wgsl, water_surf.wgsl) are eo-water's
-    let shader = [include_str!("../src/water.wgsl"), include_str!("../src/water_surf.wgsl"), include_str!("../src/water_common.wgsl")].concat();
+    let shader = [include_str!("../../src/water.wgsl"), include_str!("../../src/water_surf.wgsl"), include_str!("../../src/water_common.wgsl")].concat();
     for (bit, name) in [(eo_water::switches::BATHYMETRY, "256u"), (eo_water::switches::SURF_BREAK, "512u"), (eo_water::switches::SWASH_FOAM, "1024u"), (eo_water::switches::OBSTACLE_FOAM, "2048u"), (eo_water::switches::BODY2, "4096u")] {
         assert_eq!(format!("{bit}u"), name);
         assert!(shader.contains(&format!("wg_gg3({name})")), "{name}");
@@ -551,9 +551,9 @@ fn the_bathymetry_constants_match_eo_water() {
 #[test]
 fn the_obstacle_layer_matches_eo_water() {
     assert_eq!(eo_water::extra::LAYERS, 2);
-    let common = include_str!("../src/water_common.wgsl");
+    let common = include_str!("../../src/water_common.wgsl");
     assert!(common.contains("let v = clamp(uv.y * 0.5, hh, 0.5 - hh) + 0.5 * layer;"));
-    let water = include_str!("../src/water.wgsl");
+    let water = include_str!("../../src/water.wgsl");
     let [fx, fz] = eo_water::extra::WAKE_FLOW;
     assert!(water.contains(&format!("let flow = vec2<f32>({fx}, {fz}) * sign(cur);")), "the shader's flood heading is not ({fx}, {fz})");
 }
@@ -565,9 +565,9 @@ fn the_obstacle_layer_matches_eo_water() {
 // one of these lines changes the drawn sea under the boats: the twin follows.
 #[test]
 fn the_physics_sea_mirrors_the_drawn_place_shares() {
-    let water = include_str!("../src/water.wgsl");
-    let common = include_str!("../src/water_common.wgsl");
-    let rust = include_str!("../src/water.rs");
+    let water = include_str!("../../src/water.wgsl");
+    let common = include_str!("../../src/water_common.wgsl");
+    let rust = include_str!("../../src/water.rs");
     for line in [
         "return wg_smooth(50.0, 220.0, f.x) * (1.0 - 0.6 * f.y) + 0.25 * f.y * wg_smooth(0.0, 60.0, f.x);",
         "let w = wg_band(spacing) * wg_cascade_amp(base.x);",
@@ -603,7 +603,7 @@ fn cove_bed_daylight_keeps_the_measured_vertical_loss_across_the_waterline() {
     let d = &ctx.device;
     let code = format!(
         "{}\nconst KD: f32 = {};\n{}",
-        include_str!("../src/cove_daylight.wgsl"),
+        include_str!("../../src/cove_daylight.wgsl"),
         eo_water::optics::COVE_DAYLIGHT_KD,
         r#"
         @group(0) @binding(0) var<storage,read_write> light: array<vec4<f32>, 4>;

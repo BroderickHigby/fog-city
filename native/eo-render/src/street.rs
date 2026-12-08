@@ -1282,7 +1282,7 @@ mod tests {
         assert_eq!(words[6], 0x1234_5678);
         assert_eq!(words[7], sem_flags::BUS_STOP | sem_flags::LOW_SPOT);
 
-        let wgsl = include_str!("street_pbr.wgsl");
+        let wgsl = crate::wgsl!("street_pbr.wgsl");
         for (name, val) in [
             ("SSL_KIND_CARRIAGEWAY", sem_kind::ASPHALT),
             ("SSL_KIND_GUTTER", sem_kind::GUTTER),
@@ -1338,8 +1338,8 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {e:?}"));
         };
-        validate("probe_cull", include_str!("probe_cull.wgsl"));
-        validate("look_shadow_cull", include_str!("look_shadow_cull.wgsl"));
+        validate("probe_cull", crate::wgsl!("probe_cull.wgsl"));
+        validate("look_shadow_cull", crate::wgsl!("look_shadow_cull.wgsl"));
 
         // Verify super-tile sphere containment invariant and zero-copy index aliasing on real SF streets.
         let Ok(paths) = eo_data::DataPaths::discover() else {

@@ -173,7 +173,7 @@ pub struct RtShadow {
 
 /// Full shader source (ray-query extension + look common + rt_scene + rt_shadow).
 pub fn shader_source() -> String {
-    crate::rt_scene::module_source(include_str!("rt_shadow.wgsl"))
+    crate::rt_scene::module_source(crate::wgsl!("rt_shadow.wgsl"))
 }
 
 fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::TextureView {

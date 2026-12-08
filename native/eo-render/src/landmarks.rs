@@ -1119,7 +1119,7 @@ pub fn cull_constants_wgsl() -> String {
 /// the landmark surfaces, then the shore's ground and wall surfaces
 /// (`shore_surface.wgsl`, which uses the former's helpers).
 pub fn city_wgsl() -> String {
-    landmarks_constants_wgsl() + &authored_constants_wgsl() + include_str!("landmarks_surface.wgsl") + include_str!("shore_surface.wgsl")
+    landmarks_constants_wgsl() + &authored_constants_wgsl() + crate::wgsl!("landmarks_surface.wgsl") + crate::wgsl!("shore_surface.wgsl")
 }
 
 /// Contiguous index slice of wire members belonging to one bridge/landmark group,
@@ -1227,7 +1227,7 @@ impl LandmarksGpu {
                 _ => {}
             }
         }
-        let src = format!("{}\nconst LM_WIRE_JOINTS: bool = {joints};\nconst LM_WIRE_ROUND: bool = {round};\nconst LM_WIRE_AERIAL_VERTEX: bool = {sky_vertex};\n{}", crate::look::city_shader_source_wire(), include_str!("landmarks_wire.wgsl"));
+        let src = format!("{}\nconst LM_WIRE_JOINTS: bool = {joints};\nconst LM_WIRE_ROUND: bool = {round};\nconst LM_WIRE_AERIAL_VERTEX: bool = {sky_vertex};\n{}", crate::look::city_shader_source_wire(), crate::wgsl!("landmarks_wire.wgsl"));
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("landmarks_wire.wgsl"), source: wgpu::ShaderSource::Wgsl(src.into()) });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("landmark-wires-layout"), bind_group_layouts: &[Some(w.draw_bgl), Some(w.main_bgl), Some(&bgl)], immediate_size: 0 });
         let attrs = [

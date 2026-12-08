@@ -138,7 +138,7 @@ fn the_district_lights_find_their_street() {
 #[test]
 fn the_shaders_cinematic_lamp_constants_are_eo_skys() {
     use eo_sky::cine_lamps::*;
-    let src = include_str!("../src/sky_light.wgsl");
+    let src = include_str!("../../src/sky_light.wgsl");
     let has = |line: String| assert!(src.contains(&line), "sky_light.wgsl lacks `{line}`");
     let c = |d: f64| d.to_radians().cos();
     has(format!("const SKY_CINE_COBRA_GAIN: f32 = {COBRA_ALONG_GAIN:?};"));
@@ -164,11 +164,11 @@ fn the_shaders_cinematic_lamp_constants_are_eo_skys() {
     for flag in [true, false] {
         let src = format!(
             "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}{}",
-            include_str!("../src/sky_common.wgsl"),
+            include_str!("../../src/sky_common.wgsl"),
             eo_render::sky::sea_wgsl(),
             eo_render::shop_lights::wgsl(),
             eo_render::sky::cine_lamps_wgsl(flag) + &eo_render::sky::night_photometry_wgsl() + &eo_render::sky::lamp_bounce_wgsl() + &eo_render::sky::lamp_units_wgsl(),
-            include_str!("../src/sky_lights.wgsl")
+            include_str!("../../src/sky_lights.wgsl")
         );
         let m = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&m).unwrap();
@@ -195,7 +195,7 @@ fn the_cinematic_rooms_light_more_homes_and_only_under_the_look() {
 /// the switch's own blocks (`// sf:NIGHT_LIGHT+`), so the pipelines without it are as before.
 #[test]
 fn the_night_light_constants_are_eo_skys() {
-    let src = include_str!("../src/sky_light.wgsl");
+    let src = include_str!("../../src/sky_light.wgsl");
     for (k, v) in [
         ("SKY_NL_BEAM_EDGE", cine_lamps::NL_BEAM_EDGE_DEG),
         ("SKY_NL_BEAM_EDGE_ABOVE", cine_lamps::NL_BEAM_EDGE_ABOVE),
@@ -207,7 +207,7 @@ fn the_night_light_constants_are_eo_skys() {
         assert!(src.contains(&format!("const {k}: f32 = {v:?};")), "{k} is not {v}");
     }
     // the pool's roll-offs, in sky_light.wgsl and in the far pools' decals (sky_fx.wgsl)
-    let fx = include_str!("../src/sky_fx.wgsl");
+    let fx = include_str!("../../src/sky_fx.wgsl");
     let c = |d: f64| d.to_radians().cos();
     let along = format!("vec2<f32>({:.7}, {:.7});", c(cine_lamps::NL_COBRA_ALONG_ROLL_DEG[0]), c(cine_lamps::NL_COBRA_ALONG_ROLL_DEG[1]));
     let across = format!("vec2<f32>({:.7}, {:.7});", c(cine_lamps::NL_COBRA_ACROSS_ROLL_DEG[0]), c(cine_lamps::NL_COBRA_ACROSS_ROLL_DEG[1]));
@@ -216,7 +216,7 @@ fn the_night_light_constants_are_eo_skys() {
         assert!(file.contains(&format!("const {pre}_NL_COBRA_ACROSS_COS: vec2<f32> = {across}")), "{pre} across");
     }
     assert!(fx.contains(&format!("const FX_NL_COBRA_GAIN: f32 = {:?};", cine_lamps::NL_COBRA_ALONG_GAIN)));
-    for file in [src, include_str!("../src/look_light.wgsl")] {
+    for file in [src, include_str!("../../src/look_light.wgsl")] {
         let mut inside = false;
         for line in file.lines() {
             match line.trim() {

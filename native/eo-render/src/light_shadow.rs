@@ -242,7 +242,7 @@ pub fn use_wgsl(on: bool) -> String {
         k[1],
         k[2],
         k[3],
-        include_str!("light_shadow_use.wgsl")
+        crate::wgsl!("light_shadow_use.wgsl")
     )
 }
 
@@ -259,7 +259,7 @@ fn constants_wgsl() -> String {
 
 /// The compute passes' WGSL (sky_common.wgsl, the sea, the constants, light_shadow.wgsl).
 pub fn compute_source() -> String {
-    format!("{}\n{}\n{}\n{}\n{}", include_str!("sky_common.wgsl"), crate::sky::sea_wgsl(), constants_wgsl(), crate::shop_lights::wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::night_kinds_wgsl(), include_str!("light_shadow.wgsl"))
+    format!("{}\n{}\n{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), crate::sky::sea_wgsl(), constants_wgsl(), crate::shop_lights::wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::night_kinds_wgsl(), crate::wgsl!("light_shadow.wgsl"))
 }
 
 /// The depth passes' WGSL for one kind of caster: "clear" / "city" (the
@@ -273,10 +273,10 @@ pub fn draw_source(kind: &str, clip: bool) -> String {
         if clip { "    @builtin(clip_distances) sides: array<f32, 4>,\n" } else { "" },
         if clip { "    (*o).sides = array<f32, 4>(d.x, d.y, d.z, d.w);\n" } else { "" }
     );
-    let common = format!("{}\n{out}\n{}", constants_wgsl(), include_str!("light_shadow_draw.wgsl"));
+    let common = format!("{}\n{out}\n{}", constants_wgsl(), crate::wgsl!("light_shadow_draw.wgsl"));
     let body = match kind {
-        "props" => format!("{}\n{}\n{}", crate::props::pr_types_src(), common, include_str!("light_shadow_props.wgsl")),
-        "agents" => format!("{}\n{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), common, include_str!("light_shadow_agents.wgsl")),
+        "props" => format!("{}\n{}\n{}", crate::props::pr_types_src(), common, crate::wgsl!("light_shadow_props.wgsl")),
+        "agents" => format!("{}\n{}\n{}\n{}", crate::wgsl!("agents_types.wgsl"), crate::wgsl!("agents_common.wgsl"), common, crate::wgsl!("light_shadow_agents.wgsl")),
         _ => common,
     };
     if clip { format!("enable clip_distances;\n{body}") } else { body }
@@ -871,7 +871,7 @@ mod tests {
         assert_eq!(size("LsRec"), 32);
         // the sky's light parameters as the gather declares them (sky.rs composes it: its `// sf:` blocks
         // resolved; the market's row, `--supermarket`, after these, is not the shadows' to read)
-        let sky = naga::front::wgsl::parse_str(&format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", include_str!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(true) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl")))).unwrap();
+        let sky = naga::front::wgsl::parse_str(&format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", crate::wgsl!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(true) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), crate::look::sf_select(crate::wgsl!("sky_lights.wgsl")))).unwrap();
         let lt = sky.types.iter().find(|(_, t)| t.name.as_deref() == Some("LtParams")).map(|(_, t)| t.inner.size(sky.to_ctx())).unwrap();
         assert_eq!(size("LsLt"), lt);
     }

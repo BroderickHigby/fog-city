@@ -657,7 +657,7 @@ impl PhotoModeGpu {
                 &[entry(0, ubuf), entry(1, t2(false)), entry(2, depth2), entry(5, t2(true)), entry(9, samp), entry(12, t2(false)), entry(13, t2(false)), entry(14, t2(false)), entry(15, store(COV_FORMAT)), entry(16, store(HALF_FORMAT)), entry(17, t2(true))],
             ),
         ];
-        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("photo_mode.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("photo_mode.wgsl").into()) });
+        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("photo_mode.wgsl"), source: wgpu::ShaderSource::Wgsl(crate::wgsl!("photo_mode.wgsl").into()) });
         let names = ["prep", "tiles", "dilate", "gather", "final_pass"];
         let pipes = std::array::from_fn(|i| {
             let l = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("photo-layout"), bind_group_layouts: &[Some(&bgl[i])], immediate_size: 0 });
@@ -979,7 +979,7 @@ mod tests {
     #[test]
     fn the_shader_validates_and_its_uniform_matches() {
         use wgpu::naga;
-        let src = include_str!("photo_mode.wgsl");
+        let src = crate::wgsl!("photo_mode.wgsl");
         let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("photo_mode.wgsl: {}", e.emit_to_string(src)));
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&module).expect("photo_mode.wgsl validates");
         let (_, ty) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Photo")).expect("Photo struct");

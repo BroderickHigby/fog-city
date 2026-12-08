@@ -16,7 +16,7 @@ fn cook() -> PropLibrary {
 #[test]
 fn signal_models_cook_lenses_and_faces_through_their_images() {
     // the shader's cell inset is the provenance's
-    let src = include_str!("../src/props_draw.wgsl");
+    let src = include_str!("../../src/props_draw.wgsl");
     assert!(src.contains(&format!("const PR_SIGNAL_INSET: f32 = {};", props_lib::SIGNAL_CELL_INSET)), "PR_SIGNAL_INSET is SIGNAL_CELL_INSET");
     assert!(src.contains(&format!("const PR_SIGNAL_CELL: f32 = {};", 0.5 - 2.0 * props_lib::SIGNAL_CELL_INSET)), "PR_SIGNAL_CELL is 0.5 - 2 x the inset");
     // the pedestrian masks' gain is one over their LEDs' cover of the symbol (the provenance's)

@@ -395,7 +395,7 @@ mod tests {
         };
         let f = crate::look::ShaderFeatures { garage_lights: true, ..crate::look::ShaderFeatures::ALL };
         let gather = crate::look::with_shader_features(f, || {
-            format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", include_str!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(true) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl")))
+            format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", crate::wgsl!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(true) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), crate::look::sf_select(crate::wgsl!("sky_lights.wgsl")))
         });
         assert!(gather.contains("fn lt_garage") && gather.contains("lt_garage_meets(l, lo, hi)"), "the gather's code and the clusters' storey test");
         assert!(!gather.contains("l.kind == GL_KIND || l.kind == GL_DECK_KIND"), "the garages' entries in the first phase, not the shops' late one");
@@ -418,7 +418,7 @@ mod tests {
         set_enclosure(true);
         assert!(off_enc.contains("const GL_ENCLOSURE: bool = false;"), "the enclosure's switch");
         validate("the city shader without the enclosure", &off_enc);
-        let off = crate::look::with_shader_features(crate::look::ShaderFeatures::ALL, || crate::look::sf_select(include_str!("sky_lights.wgsl")));
+        let off = crate::look::with_shader_features(crate::look::ShaderFeatures::ALL, || crate::look::sf_select(crate::wgsl!("sky_lights.wgsl")));
         assert!(!off.contains("lt_garage"), "no gather without the feature");
     }
 }

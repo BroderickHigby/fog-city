@@ -569,14 +569,14 @@ fn ssss_kernel_conserves_energy_and_matches_shader_constants() {
     assert!(var[0] > var[1] * 2.0 && var[1] > var[2] * 2.0, "expected var R > 2*G > 4*B, got {var:?}");
 
     // Ensure shader WGSL constants mirror Rust constants verbatim
-    let wgsl = include_str!("../src/people_hero_ssss.wgsl");
+    let wgsl = include_str!("../../src/people_hero_ssss.wgsl");
     assert!(wgsl.contains("vec3<f32>(0.2200, 0.4400, 0.7500)"), "SSSS center weight mismatch");
     assert!(wgsl.contains("-3.0, -2.0, -1.2, -0.65, -0.25, 0.0, 0.25, 0.65, 1.2, 2.0, 3.0"), "SSSS offsets mismatch");
 
     // The crowd-vs-hero claim in agents_cull.wgsl is eo_agents::AGENT_HERO_CLAIMED (1 << 15),
     // in `// sf:NPC_HERO` blocks: out of the text without the hero, in with it.
     assert_eq!(eo_agents::AGENT_HERO_CLAIMED, 32_768);
-    let cull_wgsl = include_str!("../src/agents_cull.wgsl");
+    let cull_wgsl = include_str!("../../src/agents_cull.wgsl");
     assert!(
         cull_wgsl.contains("const AG_HERO_CLAIMED: u32 = 32768u;"),
         "AG_HERO_CLAIMED must match eo_agents::AGENT_HERO_CLAIMED (32768u) to prevent crowd/hero z-fighting"
@@ -586,7 +586,7 @@ fn ssss_kernel_conserves_energy_and_matches_shader_constants() {
     assert!(!off.contains("AG_HERO_CLAIMED") && !off.contains("hero_claimed") && !off.contains("// sf:"), "the claim compiled out without the hero");
     let on = with_shader_features(ShaderFeatures { npc_hero: true, ..ShaderFeatures::NONE }, || sf_select(cull_wgsl));
     assert!(on.contains("let hero_claimed = ag_hero_claimed(a, cls);") && on.contains("(hero_claimed && c == 0u)"), "the claim compiled in with it");
-    let cam = include_str!("../src/look_cine_camera.wgsl");
+    let cam = include_str!("../../src/look_cine_camera.wgsl");
     let off = with_shader_features(ShaderFeatures { camera: true, ..ShaderFeatures::NONE }, || sf_select(cam));
     assert!(!off.contains("cine.bloom.z") && !off.contains("// sf:"), "the portrait focus compiled out without the hero");
     let on = with_shader_features(ShaderFeatures { camera: true, portrait_dof: true, ..ShaderFeatures::NONE }, || sf_select(cam));

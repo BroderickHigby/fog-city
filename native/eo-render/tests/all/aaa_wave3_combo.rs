@@ -100,7 +100,7 @@ fn all_wave3_switches_validate_together_with_naga() {
                 ("lawn-sward-cull", eo_render::lawn_blades::sward::cull_plain_wgsl()),
                 ("lawn-sward-cull-hzb", eo_render::lawn_blades::sward::cull_hzb_wgsl()),
                 ("lawn-sward-draw", eo_render::lawn_blades::sward::draw_wgsl()),
-                ("sky-fx", format!("{}\n{}", look::look_common_source(), include_str!("../src/sky_fx.wgsl"))),
+                ("sky-fx", format!("{}\n{}", look::look_common_source(), include_str!("../../src/sky_fx.wgsl"))),
             ];
             for (label, src) in &cases {
                 validate(&format!("{label} (all-wave3)"), src);
@@ -127,11 +127,11 @@ fn all_wave3_switches_validate_together_with_naga() {
                 }
             }
             // Verify car-rt splice point, stable-car-shadows (bit 5), and hero claim (bit 6) stay disjoint.
-            let ad = look::sf_select(include_str!("../src/agents_draw.wgsl"));
+            let ad = look::sf_select(include_str!("../../src/agents_draw.wgsl"));
             assert!(ad.contains("// AG_CAR_RT_TRACE"));
             assert!(ad.contains("lk_no_contact_shadow = ag_is_car && stable_sh;"));
             assert!(ad.contains("let stable_sh = (ag.misc.z & 32u) != 0u;"));
-            let ac = look::sf_select(include_str!("../src/agents_cull.wgsl"));
+            let ac = look::sf_select(include_str!("../../src/agents_cull.wgsl"));
             assert!(ac.contains("(ag.misc.z & 64u) != 0u"), "hero active must use bit 6 (not collide with stable_car_shadows bit 5)");
             // Verify --cinematic-shaders selects Phase 5/6 cinema-lens bloom weights.
             let w_on = eo_render::cine_post::bloom_level_weights();

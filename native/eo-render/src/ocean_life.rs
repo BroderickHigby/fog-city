@@ -924,7 +924,7 @@ fn shader_source(materials: Option<&str>, o: &look::LookOptions, piles: bool, ke
         "const REEF_MATERIALS: bool = {};\nconst DIVE_DETAIL: bool = {};\nconst COASTAL_HABITAT: bool = {};\nconst REEF_ROCKS: bool = {};\nconst CANOPY_LIGHT: bool = {};\nconst SWELL_DIR: f32 = {:.7};\nconst SWELL_OMEGA: f32 = {:.7};\n{}{}{}{}",
         materials.is_some(), o.dive_detail, o.coastal_habitat, o.reef_rocks, o.reef_canopy_light, eo_water::waves::SWELL_DIR,
         std::f64::consts::TAU / eo_water::waves::SWELL_TP[0], env_constants(o.habitat_env, piles), kelp_forest::constants(kelp),
-        include_str!("ocean_life/habitat.wgsl"), include_str!("ocean_life/kelp_forest.wgsl"),
+        crate::wgsl!("ocean_life/habitat.wgsl"), crate::wgsl!("ocean_life/kelp_forest.wgsl"),
     ) + materials.unwrap_or(
         "fn reef_material(k:u32,p:vec3f,local:vec3f,dx:vec3f,dy:vec3f,s:ReefSurface,b:f32)->ReefSurface{return s;}")
 }
@@ -963,7 +963,7 @@ mod tests {
 
     #[test]
     fn the_habitat_shader_validates_with_every_environment_part() {
-        let scans = format!("const SCAN_METRES: vec3f=vec3f(2.,3.94,2.);\n{}", include_str!("ocean_life/materials.wgsl"));
+        let scans = format!("const SCAN_METRES: vec3f=vec3f(2.,3.94,2.);\n{}", crate::wgsl!("ocean_life/materials.wgsl"));
         let main = crate::look::LookOptions::default();
         for env in 0..ENV_KELP_FOREST * 2 {
             for full in [false, true] {

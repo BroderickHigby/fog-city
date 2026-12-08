@@ -24,7 +24,7 @@ fn sources() -> Vec<(&'static str, String)> {
         ("far", look::city_shader_source_far()),
         ("props base", look::props_city_base_source()),
         ("agents", look::city_shader_source_variant_probes(ShaderLevels::Plane, ShadowLevels::Near, false)),
-        ("sky fx", format!("{}\n{}", look::look_common_source(), include_str!("../src/sky_fx.wgsl"))),
+        ("sky fx", format!("{}\n{}", look::look_common_source(), include_str!("../../src/sky_fx.wgsl"))),
     ]
 }
 
@@ -63,10 +63,10 @@ fn the_gather_validates_with_the_switch_and_without() {
         let src = look::with_shader_features(f, || {
             format!(
                 "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
-                include_str!("../src/sky_common.wgsl"),
+                include_str!("../../src/sky_common.wgsl"),
                 eo_render::sky::sea_wgsl(),
                 eo_render::shop_lights::wgsl() + &eo_render::sky::cine_lamps_wgsl(true) + &eo_render::sky::night_photometry_wgsl() + &eo_render::sky::lamp_bounce_wgsl() + &eo_render::sky::lamp_units_wgsl(),
-                look::sf_select(include_str!("../src/sky_lights.wgsl"))
+                look::sf_select(include_str!("../../src/sky_lights.wgsl"))
             )
         });
         validate(&format!("gather (night_light {night_light})"), &src);

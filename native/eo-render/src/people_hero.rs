@@ -750,20 +750,20 @@ pub fn hero_shader_sources(features: HeroPeopleFeatures, debug_ids: bool) -> Her
         "{}\n{}\n{}\n{}\n",
         crate::look::look_common_source(),
         features.wgsl_consts(),
-        include_str!("people_hero_common.wgsl"),
+        crate::wgsl!("people_hero_common.wgsl"),
         hero_ambient_source(),
     );
-    let ssss_raw = include_str!("people_hero_ssss.wgsl");
+    let ssss_raw = crate::wgsl!("people_hero_ssss.wgsl");
     HeroShaderSources {
-        morph: include_str!("people_skin_morph.wgsl").to_string(),
-        skin: format!("{header}{}\n{}", include_str!("people_hero_skin.wgsl"), ids_wrap(&[("hero_skin_fs", "hero_skin_eval")])),
-        eye: format!("{header}{}\n{}", include_str!("people_hero_eye.wgsl"), ids_wrap(&[("hero_eye_fs", "hero_eye_eval")])),
+        morph: crate::wgsl!("people_skin_morph.wgsl").to_string(),
+        skin: format!("{header}{}\n{}", crate::wgsl!("people_hero_skin.wgsl"), ids_wrap(&[("hero_skin_fs", "hero_skin_eval")])),
+        eye: format!("{header}{}\n{}", crate::wgsl!("people_hero_eye.wgsl"), ids_wrap(&[("hero_eye_fs", "hero_eye_eval")])),
         hair: format!(
             "{header}{}\n{}",
-            include_str!("people_hero_hair.wgsl"),
+            crate::wgsl!("people_hero_hair.wgsl"),
             ids_wrap(&[("hero_hair_core_fs", "hero_hair_core_eval"), ("hero_hair_fringe_fs", "hero_hair_fringe_eval")])
         ),
-        fur: format!("{header}{}\n{fur_ids_wrap}", include_str!("people_hero_fur.wgsl")),
+        fur: format!("{header}{}\n{fur_ids_wrap}", crate::wgsl!("people_hero_fur.wgsl")),
         ssss_h: preprocess_ifdef(ssss_raw, "h"),
         ssss_v: preprocess_ifdef(ssss_raw, "v"),
     }

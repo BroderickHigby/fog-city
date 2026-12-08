@@ -224,18 +224,18 @@ pub fn constants_wgsl() -> String {
     s
 }
 
-const SRC: &str = include_str!("terrain_cover.wgsl");
+const SRC: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("terrain_cover.wgsl"));
 const CITY_MARK: &str = "\n// ng:city\n";
 
 /// The core (no bindings, no globals): the far layer's part.
 pub fn core_wgsl() -> String {
-    let core = SRC.split(CITY_MARK).next().unwrap_or(SRC);
+    let core = SRC.split(CITY_MARK).next().unwrap_or(&SRC);
     constants_wgsl() + core
 }
 
 /// The core and the city terrain's entry `ng_ground` (draw.wgsl's hook).
 pub fn city_wgsl() -> String {
-    constants_wgsl() + SRC
+    constants_wgsl() + &SRC
 }
 
 // ---- the core's maths on the CPU (terrain_cover.wgsl's twins), for the tests ----

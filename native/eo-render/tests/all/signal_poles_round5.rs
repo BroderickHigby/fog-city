@@ -43,10 +43,10 @@ fn corner_hardware_in_the_library() {
 #[test]
 fn arm_sign_feature_bits_match_the_shader() {
     use eo_render::props::{F_ALL, F_RETRO_VIEWER, F_SIGN_BACK_AGED};
-    let src = include_str!("../src/props_types.wgsl");
+    let src = include_str!("../../src/props_types.wgsl");
     assert!(src.contains(&format!("const PR_F_RETRO_VIEWER: u32 = {F_RETRO_VIEWER}u;")));
     assert!(src.contains(&format!("const PR_F_SIGN_BACK_AGED: u32 = {F_SIGN_BACK_AGED}u;")));
     assert_eq!(F_ALL & (F_RETRO_VIEWER | F_SIGN_BACK_AGED), F_RETRO_VIEWER | F_SIGN_BACK_AGED, "on by default");
-    let draw = include_str!("../src/props_draw.wgsl");
+    let draw = include_str!("../../src/props_draw.wgsl");
     assert!(draw.contains("(pr.mode.z & PR_F_RETRO_VIEWER) != 0u") && draw.contains("(pr.mode.z & PR_F_SIGN_BACK_AGED) != 0u"));
 }

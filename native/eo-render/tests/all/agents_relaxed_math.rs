@@ -2,9 +2,9 @@
 //! relaxed math mode: its label carries the mark the vendored wgpu-hal reads
 //! (native/vendor/wgpu-hal/EARTH-ONLINE.md).
 
-const HAL_METAL_MOD: &str = include_str!("../../vendor/wgpu-hal/src/metal/mod.rs");
-const HAL_METAL_DEVICE: &str = include_str!("../../vendor/wgpu-hal/src/metal/device.rs");
-const WORKSPACE: &str = include_str!("../../Cargo.toml");
+const HAL_METAL_MOD: &str = include_str!("../../../vendor/wgpu-hal/src/metal/mod.rs");
+const HAL_METAL_DEVICE: &str = include_str!("../../../vendor/wgpu-hal/src/metal/device.rs");
+const WORKSPACE: &str = include_str!("../../../Cargo.toml");
 
 fn hal_mark() -> &'static str {
     let line = HAL_METAL_MOD.lines().find(|l| l.starts_with("pub const RELAXED_MATH_LABEL_MARK: &str = ")).expect("the vendored wgpu-hal declares RELAXED_MATH_LABEL_MARK");

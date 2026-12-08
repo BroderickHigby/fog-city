@@ -70,7 +70,7 @@ impl ReflectPyramid {
                 entry(4, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
-        let src = format!("{}\n{}", include_str!("sky_common.wgsl"), include_str!("sky_reflect.wgsl"));
+        let src = format!("{}\n{}", crate::wgsl!("sky_common.wgsl"), crate::wgsl!("sky_reflect.wgsl"));
         let m = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sky_reflect.wgsl"), source: wgpu::ShaderSource::Wgsl(src.into()) });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sky-reflect-pyramid-layout"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
         let pipe = |e: &str| d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(&layout), module: &m, entry_point: Some(e), compilation_options: Default::default(), cache: None });
@@ -220,7 +220,7 @@ pub(crate) fn lamp_streaks_gather_wgsl() -> String {
         v3(lamp_red()),
         LAMP_CONE_DEG[1].to_radians().cos(),
         LAMP_CONE_DEG[0].to_radians().cos(),
-        include_str!("sky_lamp_streaks.wgsl"),
+        crate::wgsl!("sky_lamp_streaks.wgsl"),
     )
 }
 
@@ -240,12 +240,13 @@ const SECTIONS_MARK: &str = "// ---- (`--wet-surfaces`, the reflect track;";
 /// (sky_reflect_stub.wgsl): agent-opaque stands at Apple's shader compiler's
 /// limit, and every function in the module costs it compile time, called or not.
 pub(crate) fn sky_light_source(reflect: bool) -> std::borrow::Cow<'static, str> {
-    const SRC: &str = include_str!("sky_light.wgsl");
+    #[allow(non_snake_case)]
+    let SRC: &str = crate::wgsl!("sky_light.wgsl");
     let src: std::borrow::Cow<'static, str> = if reflect {
         SRC.into()
     } else {
         let at = SRC.find(SECTIONS_MARK).expect("sky_light.wgsl: the reflect track's sections");
-        format!("{}{}", &SRC[..at], include_str!("sky_reflect_stub.wgsl")).into()
+        format!("{}{}", &SRC[..at], crate::wgsl!("sky_reflect_stub.wgsl")).into()
     };
     if headlamp_stray() {
         return src;
@@ -273,14 +274,14 @@ mod tests {
     #[test]
     fn the_headlamp_stray_switch_finds_its_constant() {
         // `--no-headlamp-stray` has one line to turn: the file keeps it, once.
-        assert_eq!(include_str!("sky_light.wgsl").matches(super::HEADLAMP_STRAY_ON).count(), 1);
+        assert_eq!(crate::wgsl!("sky_light.wgsl").matches(super::HEADLAMP_STRAY_ON).count(), 1);
         assert!(super::headlamp_stray(), "on unless asked off");
     }
 
     #[test]
     fn the_agents_variant_takes_the_stand_ins_and_every_other_the_whole_file() {
         let whole = super::sky_light_source(true);
-        assert_eq!(whole, include_str!("sky_light.wgsl"));
+        assert_eq!(whole, crate::wgsl!("sky_light.wgsl"));
         let lean = super::sky_light_source(false);
         assert!(lean.len() < whole.len() && !lean.contains("fn sky_sr_trace") && !lean.contains("fn sky_w2_puddle") && !lean.contains("fn sky_wr_pond"));
         // every reflect-track name the rest of the city shader calls has a stand-in
@@ -291,7 +292,7 @@ mod tests {
 
     #[test]
     fn the_rear_lamps_follow_the_streak_list_past_the_frame_lists_cap() {
-        let city = include_str!("sky_light.wgsl");
+        let city = crate::wgsl!("sky_light.wgsl");
         // the city's reader and the gather agree on the room the list has past its cap
         assert!(city.contains(&format!("const SKY_LS_LAMPS: u32 = {}u;", 2 * super::LS_CARS)));
         assert_eq!(super::lamp_streak_lamps(), 2 * super::LS_CARS as u64);
@@ -299,11 +300,11 @@ mod tests {
         assert!(gather.contains(&format!("const LS_CARS: u32 = {}u;", super::LS_CARS)) && gather.contains("fn lights_lamp_streaks("));
         // the records past the frame list's cap, which the gather never fills (`lt_push`)
         assert!(gather.contains(&format!("const LS_FRAME_AT: u32 = {}u;", crate::sky::FRAME_LIGHT_CAP)));
-        assert!(include_str!("sky_lights.wgsl").contains("if (i < lt.counts.z) {"));
+        assert!(crate::wgsl!("sky_lights.wgsl").contains("if (i < lt.counts.z) {"));
         // a kind the streak loop draws as a cone with a lens of its size, no other light's
         assert!(super::LAMP_KIND >= 4 && super::LAMP_KIND != crate::shop_lights::SHOP_LIGHT_KIND && super::LAMP_KIND != crate::sky::BOUNCE_LIGHT_KIND);
         assert_eq!(super::FLAG_BRAKING, 1, "agents_types.wgsl AG_FLAG_BRAKING");
-        assert!(include_str!("agents_types.wgsl").contains(&format!("const AG_FLAG_BRAKING: u32 = {}u;", super::FLAG_BRAKING)));
+        assert!(crate::wgsl!("agents_types.wgsl").contains(&format!("const AG_FLAG_BRAKING: u32 = {}u;", super::FLAG_BRAKING)));
         // the red at unit luminance
         let r = super::lamp_red();
         assert!((0.2126 * r[0] + 0.7152 * r[1] + 0.0722 * r[2] - 1.0).abs() < 1e-9);

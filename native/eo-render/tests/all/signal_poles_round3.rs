@@ -11,7 +11,7 @@ use eo_render::props_lib2::{self as lib2, LibExtras};
 /// library's (the device check for its workgroup memory is in props.rs `PropsGpu::new`).
 #[test]
 fn mesh_limit_matches_the_cull_shader() {
-    let src = include_str!("../src/props_cull.wgsl");
+    let src = include_str!("../../src/props_cull.wgsl");
     let max: u32 = src.lines().find_map(|l| l.trim().strip_prefix("const PR_MESH_MAX: u32 = ")).and_then(|v| v.trim_end_matches(';').trim_end_matches('u').parse().ok()).expect("PR_MESH_MAX");
     assert_eq!(max, eo_render::props::PROP_MESH_MAX);
     let wg: u32 = src.lines().find_map(|l| l.trim().strip_prefix("var<workgroup> pr_wg: array<u32, ")).and_then(|v| v.split('>').next()?.parse().ok()).expect("pr_wg");

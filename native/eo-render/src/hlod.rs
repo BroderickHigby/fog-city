@@ -490,8 +490,8 @@ pub struct HlodGpu {
     device: wgpu::Device,
 }
 
-pub const CULL_WGSL: &str = include_str!("hlod_cull.wgsl");
-pub const DRAW_WGSL: &str = include_str!("hlod_draw.wgsl");
+pub const CULL_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_cull.wgsl"));
+pub const DRAW_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_draw.wgsl"));
 
 /// The far layer's draw as the pipelines compose it: `DRAW_WGSL`, and with
 /// the far facades compiled in (`--far-facades`, look.rs `ShaderFeatures`)

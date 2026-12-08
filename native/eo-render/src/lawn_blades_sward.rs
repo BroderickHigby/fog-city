@@ -249,12 +249,12 @@ pub fn wgsl() -> String {
     if !on() {
         return String::new();
     }
-    format!("\n{}\n{}", include_str!("turf_sward.wgsl"), presets_wgsl())
+    format!("\n{}\n{}", crate::wgsl!("turf_sward.wgsl"), presets_wgsl())
 }
 
 /// The self-contained part of turf_sward.wgsl (above `ts:surface`) and the presets (the cull's).
 pub fn field_wgsl() -> String {
-    let src = include_str!("turf_sward.wgsl");
+    let src = crate::wgsl!("turf_sward.wgsl");
     let cut = src.find(MARKER).unwrap_or(src.len());
     format!("{}\n{}", &src[..cut], presets_wgsl())
 }
@@ -263,7 +263,7 @@ pub fn cull_plain_wgsl() -> String {
     format!(
         "{}\n{}\nfn sw_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{ return false; }}\n",
         field_wgsl(),
-        include_str!("lawn_blades_sward_cull.wgsl")
+        crate::wgsl!("lawn_blades_sward_cull.wgsl")
     )
 }
 
@@ -289,14 +289,14 @@ fn sw_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{\n\
     return ndc.z < hzb_z * (1.0 - 2e-4);\n\
 }}\n",
         field_wgsl(),
-        include_str!("lawn_blades_sward_cull.wgsl")
+        crate::wgsl!("lawn_blades_sward_cull.wgsl")
     )
 }
 
 /// The blades' draw shader: the city source (with turf_sward.wgsl, the switch being on) and the pass.
 pub fn draw_wgsl() -> String {
     let lighting = crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, crate::look::ShadowLevels::Near, false);
-    format!("{lighting}\n{}", include_str!("lawn_blades_sward_draw.wgsl"))
+    format!("{lighting}\n{}", crate::wgsl!("lawn_blades_sward_draw.wgsl"))
 }
 
 // ---- lawn patches (the reuse API) -----------------------------------------------------

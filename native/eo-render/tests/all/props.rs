@@ -706,7 +706,7 @@ fn props2_sign_models_cook_only_when_given() {
 /// says. The shader's constants are the Rust ones.
 #[test]
 fn props2_boats_drawn_in_their_pose_only_with_their_switch() {
-    let src = include_str!("../src/props_types.wgsl");
+    let src = include_str!("../../src/props_types.wgsl");
     assert!(src.contains(&format!("const PR_F_AFLOAT: u32 = {}u;", eo_render::props::F_AFLOAT)), "PR_F_AFLOAT is F_AFLOAT");
     assert!(src.contains(&format!("const PR_AFLOAT_BIT: u32 = 0x{:08x}u;", eo_props::boats::AFLOAT_BIT)), "PR_AFLOAT_BIT is boats::AFLOAT_BIT");
     assert!(eo_render::props::F_ALL & eo_render::props::F_AFLOAT != 0, "on by default");

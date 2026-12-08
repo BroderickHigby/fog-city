@@ -3205,16 +3205,16 @@ mod stand_in_tests {
 
     #[test]
     fn the_shaders_model_ids_are_the_enums() {
-        let src = include_str!("props_types.wgsl");
+        let src = crate::wgsl!("props_types.wgsl");
         for (name, m) in [("PR_TREE", Model::Tree), ("PR_PALM", Model::Palm), ("PR_TACTILE_PAD", Model::TactilePad), ("PR_TREE_BASIN", Model::TreeBasin)] {
             assert!(src.contains(&format!("const {name}: u32 = {}u;", m as u32)), "{name} is not Model::{m:?}");
         }
         assert!(src.contains(&format!("const PR_TREE_BASE: u32 = {}u;", TREE_BASE)), "PR_TREE_BASE is not TREE_BASE");
         assert!(src.contains(&format!("const PR_OH_BASE: u32 = {}u;", OH_BASE)), "PR_OH_BASE is not OH_BASE");
-        assert!(include_str!("props_draw.wgsl").contains(&format!("const PR_CROWN: u32 = {}u;", P_CROWN)), "PR_CROWN is not P_CROWN");
-        assert!(include_str!("props_shadow.wgsl").contains(&format!("const PR_S_CROWN: u32 = {}u;", P_CROWN)), "PR_S_CROWN is not P_CROWN");
+        assert!(crate::wgsl!("props_draw.wgsl").contains(&format!("const PR_CROWN: u32 = {}u;", P_CROWN)), "PR_CROWN is not P_CROWN");
+        assert!(crate::wgsl!("props_shadow.wgsl").contains(&format!("const PR_S_CROWN: u32 = {}u;", P_CROWN)), "PR_S_CROWN is not P_CROWN");
         // the basin's trunk offset the shader decodes is the one eo-props encodes.
-        let draw = include_str!("props_draw.wgsl");
+        let draw = crate::wgsl!("props_draw.wgsl");
         assert!(draw.contains(&format!("const PR_BASIN_TRUNK_STEP_M: f32 = {};", eo_props::basins::TRUNK_STEP_M)), "PR_BASIN_TRUNK_STEP_M is not basins::TRUNK_STEP_M");
         for (slope, x) in [(0.0, 0.0), (-0.12, 0.35), (0.3, -0.6)] {
             let v = eo_props::basins::encode(slope, x);

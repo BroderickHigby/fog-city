@@ -17,6 +17,7 @@
 //! `GpuContext::draw_lists` for the precedence.
 
 pub mod agents; // agents
+pub mod shader_src; // WGSL shader source loader (`--features disk-shaders`)
 mod agents_contact; // (`--car-contact`) the cars' occlusion of the street round them
 pub mod alloc;
 pub mod ambient; // the ambient volume (lighting)
@@ -1026,7 +1027,7 @@ fn make_draw_bg(
 /// declarations from the `draw-blend-rt` shader source so its Group 0 layout omits those 2
 /// fragment uniform buffers and stays within Apple Metal's 29-buffer fragment stage limit.
 fn strip_park_bindings_for_blend_rt(mut src: String) -> String {
-    let margins_src = include_str!("park_margins.wgsl");
+    let margins_src = crate::wgsl!("park_margins.wgsl");
     if src.contains(margins_src) {
         src = src.replacen(
             margins_src,
@@ -1034,7 +1035,7 @@ fn strip_park_bindings_for_blend_rt(mut src: String) -> String {
             1,
         );
     }
-    let aerial_src = include_str!("park_aerial.wgsl");
+    let aerial_src = crate::wgsl!("park_aerial.wgsl");
     if src.contains(aerial_src) {
         src = src.replacen(
             aerial_src,
@@ -1166,6 +1167,12 @@ impl Renderer {
     pub fn from_init_with_park_surfaces(ctx: &GpuContext, init: &RendererInit,
         field: Option<&eo_landmarks::park_margins::Margins>,
         survey: Option<&eo_landmarks::park_surface::SurfaceMap>) -> Result<Self> {
+        // Serialize Renderer construction across threads in the same process so
+        // parallel GPU tests do not thrash Apple's MTLCompiler on identical
+        // shaders simultaneously. The first thread warms the driver shader cache
+        // and subsequent threads hit it in ~1-2s instead of stalling for minutes.
+        static RENDERER_INIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _init_guard = RENDERER_INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let d = &ctx.device;
         let limits = d.limits();
         let n = init.multiplier.max(1);
@@ -1289,7 +1296,7 @@ impl Renderer {
         let cull_module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cull.wgsl"),
             // + the pyramid test
-            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}{}{}{}", include_str!("cull.wgsl"), occlusion::OCCLUSION_WGSL, landmarks::cull_constants_wgsl(), hlod::cull_constants_wgsl(), CityClasses::cull_wgsl()).into()), // + the set's near rule // hlod: + the far layer's switch and band // + the city's classes
+            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}{}{}{}", crate::wgsl!("cull.wgsl"), occlusion::OCCLUSION_WGSL, landmarks::cull_constants_wgsl(), hlod::cull_constants_wgsl(), CityClasses::cull_wgsl()).into()), // + the set's near rule // hlod: + the far layer's switch and band // + the city's classes
         });
         let occlusion_gpu = occlusion::OcclusionGpu::new(d, object_count, init.sample_count); // occlusion
         // Only compile the monolithic `draw.wgsl` uber-module when needed (no city-class split
