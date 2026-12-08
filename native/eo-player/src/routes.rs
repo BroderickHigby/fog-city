@@ -787,7 +787,7 @@ impl DrivePilot {
         let want = (t[0] - p.x).atan2(t[1] - p.z);
         let err = (want - yaw).sin().atan2((want - yaw).cos());
         // Positive steer turns left = toward +yaw.
-        let steer = (err * 2.0).clamp(-0.98, 0.98);
+        let steer = (err / v.spec.max_steer_rad).clamp(-0.98, 0.98);
         let dv = self.speed_for_bends(&v.spec) - speed;
         StepInput { throttle: (dv * 0.4).clamp(0.0, 1.0), brake: (-dv * 0.3).clamp(0.0, 1.0), steer, analog_steer: true, ..Default::default() }
     }

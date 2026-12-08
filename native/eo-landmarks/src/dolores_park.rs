@@ -2856,19 +2856,7 @@ fn build_furniture_and_lamps(
             None,
             None,
         );
-        lights.push(LandmarkLight {
-            meshed_lens: false,
-            covered_road: false,
-            pos: [p[0], y + h + 0.05, p[1]],
-            base: [p[0], y, p[1]],
-            colour_linear: [1.0, 0.84, 0.56],
-            intensity: 1350.0,
-            range_m: 26.0,
-            decay: 2.0,
-            angle: std::f32::consts::PI,
-            penumbra: 0.4,
-            source_lift_m: 0.0,
-        });
+        lights.push(acorn_lamp_light(p, y));
     }
 
     // 5. Miguel Hidalgo Memorial Statue (OSM node/5566754390 at (-727.5, 2019.44))
@@ -2927,6 +2915,7 @@ fn build_furniture_and_lamps(
 /// Returns an empty `DoloresPark` when `--no-dolores-park` is set.
 pub fn build(ground: &dyn Fn(f64, f64) -> f64) -> DoloresPark {
     if !enabled() {
+        crate::lights::clear_dolores_lighting();
         return DoloresPark::default();
     }
 
@@ -3079,6 +3068,11 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64) -> DoloresPark {
     });
 
     let triangles = structures.iter().map(|s| s.mesh.triangles()).sum::<usize>() + wire_tris;
+    crate::lights::record_dolores_lighting(
+        pavilion_interior_volumes(ground),
+        pavilion_interior_probes(ground),
+        pavilion_eave_lights(ground),
+    );
 
     DoloresPark {
         structures,
@@ -3088,6 +3082,217 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64) -> DoloresPark {
         barrier_faces: Vec::new(),
         triangles,
     }
+}
+
+/// Warm frosted acorn globe streetlamp photometric parameters (~2,800 K,
+/// calibrated via `crate::lights::light` for crisp night clustered walkway pools).
+const ACORN_LAMP_HEIGHT_M: f64 = 4.65;
+const ACORN_LAMP_WARM_SRGB: u32 = 0xffcf86;
+const ACORN_LAMP_CD: f64 = 850.0;
+const ACORN_LAMP_RANGE_M: f64 = 24.0;
+const EAVE_LIGHT_WARM_SRGB: u32 = 0xffd18c;
+const EAVE_LIGHT_CD: f64 = 280.0;
+const EAVE_LIGHT_RANGE_M: f64 = 9.5;
+
+fn acorn_lamp_light(p: [f64; 2], ground_y: f64) -> LandmarkLight {
+    crate::lights::light(
+        [p[0], ground_y + ACORN_LAMP_HEIGHT_M + 0.05, p[1]],
+        [p[0], ground_y, p[1]],
+        crate::lights::unit_luminance(ACORN_LAMP_WARM_SRGB),
+        ACORN_LAMP_CD,
+        ACORN_LAMP_RANGE_M,
+        std::f64::consts::PI,
+        0.40,
+    )
+}
+
+/// Night clustered `LandmarkLight` pools for all 27 surveyed frosted acorn
+/// walkway streetlamps (`dp_tag == -9`) across Mission Dolores Park.
+pub fn acorn_lamp_lights(ground: &dyn Fn(f64, f64) -> f64) -> Vec<LandmarkLight> {
+    PARK_LAMPS
+        .iter()
+        .map(|&p_raw| {
+            let p = plan(p_raw);
+            acorn_lamp_light(p, ground(p[0], p[1]))
+        })
+        .collect()
+}
+
+struct PavilionBox {
+    id: &'static str,
+    origin: [f64; 2],
+    axis_u: [f64; 2],
+    axis_v: [f64; 2],
+    width: f64,
+    depth: f64,
+    floor_y: f64,
+    ceil_y: f64,
+    eave_positions: Vec<([f64; 2], f64)>,
+}
+
+fn pavilion_overhang_box(
+    id: &'static str,
+    ring_raw: &[[f64; 2]],
+    h_wall: f64,
+    floor_blend: f64,
+    ground: &dyn Fn(f64, f64) -> f64,
+) -> PavilionBox {
+    let ring: Vec<[f64; 2]> = ring_raw.iter().map(|&p| plan(p)).collect();
+    let c = crate::geometry::ring_centroid(&ring);
+    let y_min = ring.iter().map(|p| ground(p[0], p[1])).fold(f64::INFINITY, f64::min);
+    let y_max = ring.iter().map(|p| ground(p[0], p[1])).fold(f64::NEG_INFINITY, f64::max);
+    let y_floor = y_min + (y_max - y_min) * floor_blend + 0.05;
+    let y_top = y_floor + h_wall;
+    // Align local frame with the longest edge of the pavilion footprint.
+    let mut best_len = 0.0;
+    let mut axis_u = [1.0, 0.0];
+    for i in 0..ring.len() {
+        let a = ring[i];
+        let b = ring[(i + 1) % ring.len()];
+        let len = dist2(a, b);
+        if len > best_len {
+            best_len = len;
+            axis_u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        }
+    }
+    let axis_v = [-axis_u[1], axis_u[0]];
+    // Expand by roof overhang (1.07x + 0.45 m sheltered drip apron) to capture the covered eaves.
+    let roof = crate::geometry::scale_ring(&ring, c[0], c[1], 1.12);
+    let (mut u_min, mut u_max) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut v_min, mut v_max) = (f64::INFINITY, f64::NEG_INFINITY);
+    for p in &roof {
+        let lu = (p[0] - c[0]) * axis_u[0] + (p[1] - c[1]) * axis_u[1];
+        let lv = (p[0] - c[0]) * axis_v[0] + (p[1] - c[1]) * axis_v[1];
+        u_min = u_min.min(lu);
+        u_max = u_max.max(lu);
+        v_min = v_min.min(lv);
+        v_max = v_max.max(lv);
+    }
+    let origin = [
+        c[0] + axis_u[0] * u_min + axis_v[0] * v_min,
+        c[1] + axis_u[1] * u_min + axis_v[1] * v_min,
+    ];
+    let mut eave_positions = Vec::new();
+    for i in 0..ring.len() {
+        let a = ring[i];
+        let b = ring[(i + 1) % ring.len()];
+        let len = dist2(a, b);
+        if len < 4.0 {
+            continue;
+        }
+        let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        let mut out_n = [dir[1], -dir[0]];
+        let mid = lerp2(a, b, 0.5);
+        if (mid[0] - c[0]) * out_n[0] + (mid[1] - c[1]) * out_n[1] < 0.0 {
+            out_n = [-out_n[0], -out_n[1]];
+        }
+        let count = if len > 10.0 { 2usize } else { 1usize };
+        for k in 0..count {
+            let t = (k as f64 + 0.5) / count as f64;
+            let p = lerp2(a, b, t);
+            let under_eave = [p[0] + out_n[0] * 0.28, p[1] + out_n[1] * 0.28];
+            eave_positions.push((under_eave, ground(under_eave[0], under_eave[1])));
+        }
+    }
+    PavilionBox {
+        id,
+        origin,
+        axis_u,
+        axis_v,
+        width: (u_max - u_min).max(1.0),
+        depth: (v_max - v_min).max(1.0),
+        floor_y: y_min - 0.10,
+        ceil_y: y_top - 0.04,
+        eave_positions,
+    }
+}
+
+/// Pure-data `InteriorVolumeSpec` descriptors for the two SF Rec & Park
+/// earth-sheltered restroom/clubhouse pavilion overhangs in Mission Dolores Park.
+pub fn pavilion_interior_volumes(ground: &dyn Fn(f64, f64) -> f64) -> Vec<crate::lights::InteriorVolumeSpec> {
+    [
+        pavilion_overhang_box("dolores_clubhouse_overhang", CLUBHOUSE_RING, 3.25, 0.25, ground),
+        pavilion_overhang_box("dolores_se_restroom_overhang", SE_RESTROOM_RING, 2.40, 0.0, ground),
+    ]
+    .into_iter()
+    .map(|pb| {
+        let (probe_box_min, probe_box_max) = crate::lights::oriented_aabb(
+            pb.origin,
+            pb.axis_u,
+            pb.axis_v,
+            pb.width,
+            pb.depth,
+            pb.floor_y,
+            pb.ceil_y,
+        );
+        let cx = pb.origin[0] + pb.axis_u[0] * (pb.width * 0.5) + pb.axis_v[0] * (pb.depth * 0.5);
+        let cz = pb.origin[1] + pb.axis_u[1] * (pb.width * 0.5) + pb.axis_v[1] * (pb.depth * 0.5);
+        let py = (pb.floor_y + 1.8).clamp(pb.floor_y + 0.4, pb.ceil_y - 0.3);
+        crate::lights::InteriorVolumeSpec {
+            id: pb.id.into(),
+            origin: pb.origin,
+            axis_u: pb.axis_u,
+            axis_v: pb.axis_v,
+            width: pb.width,
+            depth: pb.depth,
+            floor_y: pb.floor_y,
+            ceil_y: pb.ceil_y,
+            portal_fade_m: 0.85,
+            seal_sun: 0.90,
+            seal_sky: 0.72,
+            ambient_bounce_rgb: [0.34, 0.28, 0.22],
+            ambient_irrad: 0.14,
+            depth_haze_rgb: [0.55, 0.55, 0.55],
+            depth_haze_density: 0.0,
+            micro_ao: true,
+            probe_box_min,
+            probe_box_max,
+            probe_pos: [cx, py, cz],
+            exposure_target: 0.0,
+        }
+    })
+    .collect()
+}
+
+/// Static local reflection cubemap probe anchors for the Mission Dolores Park
+/// clubhouse and SE restroom pavilion overhangs.
+pub fn pavilion_interior_probes(ground: &dyn Fn(f64, f64) -> f64) -> Vec<crate::lights::InteriorProbeSpec> {
+    pavilion_interior_volumes(ground)
+        .into_iter()
+        .map(|v| crate::lights::InteriorProbeSpec {
+            id: v.id.clone(),
+            pos: v.probe_pos,
+            box_min: v.probe_box_min,
+            box_max: v.probe_box_max,
+            radius_m: 18.0,
+            volume_id: Some(v.id),
+        })
+        .collect()
+}
+
+/// Warm under-eave soffit practical downlights mounted beneath the overhanging
+/// bronze roofs of the Dolores Park Clubhouse and SE Playground Restroom pavilions.
+pub fn pavilion_eave_lights(ground: &dyn Fn(f64, f64) -> f64) -> Vec<LandmarkLight> {
+    let colour = crate::lights::unit_luminance(EAVE_LIGHT_WARM_SRGB);
+    let angle = 65.0_f64.to_radians();
+    let mut out = Vec::new();
+    for pb in [
+        pavilion_overhang_box("dolores_clubhouse_overhang", CLUBHOUSE_RING, 3.25, 0.25, ground),
+        pavilion_overhang_box("dolores_se_restroom_overhang", SE_RESTROOM_RING, 2.40, 0.0, ground),
+    ] {
+        for (pos_xz, gy) in pb.eave_positions {
+            out.push(crate::lights::light(
+                [pos_xz[0], pb.ceil_y - 0.05, pos_xz[1]],
+                [pos_xz[0], gy, pos_xz[1]],
+                colour,
+                EAVE_LIGHT_CD,
+                EAVE_LIGHT_RANGE_M,
+                angle,
+                0.40,
+            ));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -3189,5 +3394,34 @@ mod tests {
         // Middle of open grass lawn (should NOT be hardscape)
         assert!(is_dolores_park(-685.0 * s, 1950.0 * s));
         assert!(!is_hardscape(-685.0 * s, 1950.0 * s));
+    }
+
+    #[test]
+    fn pavilion_volumes_eave_practicals_and_acorn_lamps_are_valid() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_enabled(true);
+        let _dp = build(&flat_slope_ground);
+        let vols = pavilion_interior_volumes(&flat_slope_ground);
+        assert_eq!(vols.len(), 2);
+        for v in &vols {
+            assert!(v.is_valid(), "invalid dolores pavilion volume: {v:?}");
+            assert!(v.contains_world(v.probe_pos));
+        }
+        let probes = pavilion_interior_probes(&flat_slope_ground);
+        assert_eq!(probes.len(), 2);
+        for p in &probes {
+            assert!(p.is_valid(), "invalid dolores pavilion probe: {p:?}");
+        }
+        let eave = pavilion_eave_lights(&flat_slope_ground);
+        assert!(eave.len() >= 4, "expected under-eave practicals on both pavilions, got {}", eave.len());
+        for l in &eave {
+            assert!(l.intensity > 0.0 && l.pos[1] > l.base[1]);
+        }
+        let acorns = acorn_lamp_lights(&flat_slope_ground);
+        assert_eq!(acorns.len(), PARK_LAMPS.len());
+        for l in &acorns {
+            assert!(l.intensity > 0.0 && l.range_m > 15.0 && (l.angle - std::f32::consts::PI).abs() < 1e-4);
+        }
+        clear_override();
     }
 }

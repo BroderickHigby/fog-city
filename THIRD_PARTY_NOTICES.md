@@ -111,8 +111,9 @@ carries its sources under `meta.sources`.
 
 - **OpenStreetMap**: © OpenStreetMap contributors, Open Database License
   (ODbL) 1.0, https://www.openstreetmap.org/copyright. Used in
-  `sf-city.json.gz`, `sf-lots-parks.json.gz`, `sf-map-citywide.json.gz`,
-  `building-metadata/` and the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt),
+  `sf-city.json.gz`, `sf-lots-parks.json.gz`, `sf-parking-osm.json.gz`, `sf-lot-survey.json.gz`, `sf-garages.json.gz`,
+  `sf-map-citywide.json.gz`, `building-metadata/`, the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt)
+  and the [7th & Harrison underpass site](native/eo-props/data/underpass-7th-harrison.NOTICE.txt),
   and through the street grades of `native/assets/sf-decks-v1.json`.
   These are Derivative Databases of OpenStreetMap and
   are offered under the ODbL; publishing a modified version of them obliges
@@ -128,7 +129,10 @@ carries its sources under `meta.sources`.
   PCI Scores (`78va-8dhi`) in `sf-pavement.json.gz`, and the SFMTA's MTA Bike
   Network Linear Features (`ygmz-vaxd`) in `sf-bikeways.json.gz`, and its
   Parking regulations (`hi6h-neyh`), Parking Meters (`8vzz-qzz9`) and Traffic
-  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`, and the San Francisco
+  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`, and its On-Street
+  Parking Census (`9ivs-nf5y`), SFMTA Managed Off-street Parking
+  (`vqzx-t7c4`) and Blue Curb Spaces (`g69s-9jxr`), with the same regulations
+  and meters, in `sf-parking.json.gz`, and the San Francisco
   Plant Finder (`vmnk-skih`; its sidewalk plants' type, bloom time, flower colour
   and size) in `native/eo-props/data/sf-ground-plants-v1.json`.
 - **USDA Forest Service, Urban Tree Database** (`sf-tree-allometry.json`):
@@ -345,9 +349,24 @@ read from the folder `EO_SURVEY_ROOT` names.
   and the in-place motion clips, read from CodePawl's GLB repackaging on
   Hugging Face. Manifests: `native/assets/people-manifest.json` and
   `native/assets/rocketbox-motions-manifest.json`.
+- **Unified digital-human inputs** (`--player-dna`; `external/human-dna/`,
+  downloaded by `scripts/setup-assets.py --only human-dna`, never committed;
+  `scripts/blender-humans/build_all.py` builds the pack the game reads from them):
+  - **MakeHuman Community asset packs** (`makehuman_system_assets_cc0.zip`,
+    `skins01_cc0.zip`, `skins02_cc0.zip`, `cheek01_cc0.zip`, `ears01_cc0.zip`,
+    `hands01_cc0.zip`, `nose01_cc0.zip`, `faceunits01.zip`, `visemes01.zip`),
+    https://static.makehumancommunity.org/assets/assetpacks.html: CC0 1.0
+    Universal Public Domain Dedication (each pack's own records say `CC0`).
+  - **Infinite, 3D Head Scan by Lee Perry-Smith** (`scans/lpshead/`): Creative
+    Commons Attribution 3.0 Unported (CC BY 3.0), based on a work at
+    www.triplegangers.com (Infinite-Realities, http://www.ir-ltd.net/), from
+    Morgan McGuire's Computer Graphics Archive and the three.js examples. The
+    licence notice is kept beside the scan as `Infinite-Scan_License.txt`.
+  Manifest: `native/assets/human-dna-manifest.json`.
 - **100STYLE dataset**, Ian Mason: Creative Commons Attribution 4.0
-  International (CC BY 4.0). Walking styles for the street people, read
-  from a GLB repackaging. Manifest: `native/assets/100style-manifest.json`.
+  International (CC BY 4.0). Walking and running styles for the street people
+  and player, read from a GLB repackaging. Manifest:
+  `native/assets/100style-manifest.json`.
 - **Sounds**: clips from Freesound through the FSD50K dataset (Fonseca et
   al., 2020, https://zenodo.org/records/4060432; the dataset is CC BY 4.0,
   each clip keeps its own licence, and only CC0 1.0 and CC BY 3.0 clips are
@@ -356,6 +375,13 @@ read from the folder `EO_SURVEY_ROOT` names.
   Freesound ID and title in
   [native/assets/AUDIO-CREDITS.md](native/assets/AUDIO-CREDITS.md).
   Manifest: `native/assets/audio-manifest.json`.
+- **In-car radio music**: Kainotomic released the tracks under CC0 1.0 in
+  the [Kaino Free Asset Library](https://kaino.dev/library/music). Bay Jazz
+  plays “Tidal Satellite” and “Quiet Voltage”. Sunset Circuit plays “Quiet
+  Spark” and “Drifting Anthem”. Install with
+  `python3 scripts/setup-assets.py --only radio`. The
+  [radio manifest](native/assets/radio-manifest.json) pins each original WAV
+  and records its source page.
 - **Poly Haven and ambientCG scanned surface sets**: CC0 1.0. Per-file
   source, authors, URL and digest in `native/assets/cc0-manifest.json`
   (written by `native/tools/fetch-cc0.mjs`, or `fetch_cc0.py` without Node).
@@ -504,3 +530,15 @@ references are listed in the provenance record. The shipped model includes
 [Upstream source at the pinned revision](https://github.com/Noniv/abyssal-garden/tree/a596354eff400d458bc2aeb9bdf5e0a9734b2bcf).
 
 The Bay Bridge Skyway light-standard measurements come from the USGS 3D Elevation Program, CA_SanFrancisco_1_B23, a United States Government work in the public domain. The register and generating inputs are identified in [the measurement notice](native/eo-data/data/skyway-lamps.NOTICE.txt).
+
+## Coastal liquid phase memory and shallow-water optics concepts
+
+The 4-channel coastal liquid phase memory architecture (`wet`, `film`, `foam`, `strand`),
+sand-ripple trough pooling (`troughBias`), short-crested crossing oblique wave-packet forcing,
+shallow-water normal calm damping, and 1-tap directional foam pillow self-shadowing in
+`native/eo-render/src/liquid_sim.wgsl`, `native/eo-render/src/shore_surface.wgsl`, and
+`native/eo-render/src/water.wgsl` adapt concepts from NeuralSpecOcean, licensed under MIT
+([upstream repository](https://github.com/bgbg108555/NeuralSpecOcean)). The 2D finite-volume
+hydrostatic shallow-water solver follows Audusse et al. (2004), *A Fast and Stable Well-Balanced
+Scheme with Hydrostatic Reconstruction for Shallow Water Flows*, SIAM J. Sci. Comput. 25(6),
+2050–2065.

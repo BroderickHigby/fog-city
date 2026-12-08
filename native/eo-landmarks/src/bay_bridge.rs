@@ -479,6 +479,7 @@ pub fn build_opened(js: &LandmarksJs, ground: &GroundGrid, ca: &DeckStandards, o
     let f = frame_of(b);
     let h = num(d, "halfPlaneM");
     crate::suspension::record_deck_line("bay-bridge-west", [p.c_a, p.c_b, p.y_a, p.y_b, p.crest, p.grade, p.step, h - 0.6]);
+    crate::lights::record_bay_bridge_lighting(lower_deck_volumes(js, &p), lower_deck_probes(js, &p));
     let paint = |cited: u32, key: &str| srgb_hex(if features.paint { cited } else { hex(d, key) });
     let k = Colours {
         steel: paint(STEEL_SRGB, "steelSrgb"),
@@ -637,5 +638,233 @@ pub fn build_opened(js: &LandmarksJs, ground: &GroundGrid, ca: &DeckStandards, o
             "mainSpansMeasured": [r1(p.towers[1].2 - p.towers[0].2), r1(p.towers[3].2 - p.towers[2].2)],
             "suspenderStationsPerPlane": suspenders,
         }),
+    }
+}
+
+/// Pure-data `InteriorVolumeSpec` segments enclosing the Bay Bridge West Span
+/// lower deck beneath the solid upper roadway slab, height-stepped along the
+/// W2–W6 approaches so every segment strictly stays below the upper deck while
+/// sealing outdoor sky leak inside the covered lower deck.
+pub fn lower_deck_volumes(js: &LandmarksJs, p: &Plan) -> Vec<crate::lights::InteriorVolumeSpec> {
+    let b = data(js);
+    let d = &b.dimensions;
+    let f = frame_of(&b);
+    let half_w = num(d, "halfPlaneM") - 0.55;
+    let slab_pad = DECK_SLAB_M + 0.12;
+    // Maximum elevation change across any single horizontal volume box so that
+    // `lower_top(c) + 2.2 < min_upper - slab_pad` holds everywhere along the box
+    // while `ceil_y` stays strictly below the upper deck slab.
+    let max_drop = (p.step - slab_pad - 2.2).max(1.2);
+    let w2 = p.towers[0].2;
+    let w6 = p.towers[p.towers.len() - 1].2;
+
+    // Locate the flat crest stretch (`p.crest - deck_top <= flat_tol`, covering
+    // the W2-W3 midspan, W3, Center Anchorage W4, W5, and W5-W6 midspan in 1 volume).
+    let flat_tol = (p.step * 0.18).min(max_drop * 0.65);
+    let mut crest_a = w2;
+    while crest_a < p.anchor_c && p.crest - p.deck_top(crest_a) > flat_tol {
+        crest_a += 10.0;
+    }
+    let mut crest_b = w6;
+    while crest_b > p.anchor_c && p.crest - p.deck_top(crest_b) > flat_tol {
+        crest_b -= 10.0;
+    }
+
+    let make_seg = |id: String, c0: f64, c1: f64| -> Option<crate::lights::InteriorVolumeSpec> {
+        if c1 <= c0 + 1.0 {
+            return None;
+        }
+        let samples = 12usize;
+        let mut min_upper = f64::INFINITY;
+        let mut min_lower = f64::INFINITY;
+        for k in 0..=samples {
+            let c = c0 + (c1 - c0) * (k as f64 / samples as f64);
+            min_upper = min_upper.min(p.deck_top(c));
+            min_lower = min_lower.min(p.lower_top(c));
+        }
+        let floor_y = min_lower - 0.35;
+        let ceil_y = min_upper - slab_pad;
+        if ceil_y <= floor_y + 1.0 {
+            return None;
+        }
+        let origin = f.point(c0, -half_w);
+        let width = c1 - c0;
+        let depth = half_w * 2.0;
+        let (probe_box_min, probe_box_max) =
+            crate::lights::oriented_aabb(origin, f.axis, f.across, width, depth, floor_y, ceil_y);
+        let mid_c = 0.5 * (c0 + c1);
+        let mid_xz = f.point(mid_c, 0.0);
+        let probe_y = (p.lower_top(mid_c) + 2.2).clamp(floor_y + 0.5, ceil_y - 0.5);
+        Some(crate::lights::InteriorVolumeSpec {
+            id,
+            origin,
+            axis_u: f.axis,
+            axis_v: f.across,
+            width,
+            depth,
+            floor_y,
+            ceil_y,
+            portal_fade_m: 3.0,
+            seal_sun: 0.98,
+            seal_sky: 0.90,
+            ambient_bounce_rgb: [0.22, 0.24, 0.26],
+            ambient_irrad: 0.10,
+            depth_haze_rgb: [0.46, 0.49, 0.52],
+            depth_haze_density: 0.0020,
+            micro_ao: true,
+            probe_box_min,
+            probe_box_max,
+            probe_pos: [mid_xz[0], probe_y, mid_xz[1]],
+            exposure_target: 0.0,
+        })
+    };
+
+    let mut out = Vec::with_capacity(9);
+    if let Some(v) = make_seg("bay_bridge_lower_deck_crest".into(), crest_a, crest_b) {
+        out.push(v);
+    }
+    // Step down the SF approach ramp from `crest_a` toward `w2` so each stepped
+    // box spans at most `max_drop` in elevation (capped at 4 segments to respect
+    // the global 32-volume GPU budget).
+    let sf_start = (w2 - 25.0).max(p.c_a);
+    let mut hi = crest_a;
+    for i in 0..4usize {
+        if hi <= sf_start + 1.0 {
+            break;
+        }
+        let y_hi = p.deck_top(hi);
+        let mut lo = hi;
+        while lo > sf_start && y_hi - p.deck_top((lo - 5.0).max(sf_start)) <= max_drop {
+            lo = (lo - 5.0).max(sf_start);
+        }
+        if lo >= hi - 1.0 {
+            break;
+        }
+        if let Some(v) = make_seg(format!("bay_bridge_lower_deck_sf_{i}"), lo, hi) {
+            out.push(v);
+        }
+        hi = lo;
+    }
+    // Step down the Yerba Buena Island ramp from `crest_b` toward `w6` (capped at 4).
+    let ybi_end = (w6 + 25.0).min(p.c_b);
+    let mut lo = crest_b;
+    for i in 0..4usize {
+        if lo >= ybi_end - 1.0 {
+            break;
+        }
+        let y_lo = p.deck_top(lo);
+        let mut hi = lo;
+        while hi < ybi_end && y_lo - p.deck_top((hi + 5.0).min(ybi_end)) <= max_drop {
+            hi = (hi + 5.0).min(ybi_end);
+        }
+        if hi <= lo + 1.0 {
+            break;
+        }
+        if let Some(v) = make_seg(format!("bay_bridge_lower_deck_ybi_{i}"), lo, hi) {
+            out.push(v);
+        }
+        lo = hi;
+    }
+    out
+}
+
+/// Static local reflection cubemap probe anchors for the Bay Bridge West Span
+/// covered lower deck (Center Anchorage / main crest + W2 tower entry).
+pub fn lower_deck_probes(js: &LandmarksJs, p: &Plan) -> Vec<crate::lights::InteriorProbeSpec> {
+    let b = data(js);
+    let d = &b.dimensions;
+    let f = frame_of(&b);
+    let half_w = num(d, "halfPlaneM") - 0.55;
+    let slab_pad = DECK_SLAB_M + 0.12;
+    let make_probe = |id: &str, c_center: f64, half_along: f64, radius_m: f32, volume_id: &str| {
+        let c0 = (c_center - half_along).max(p.c_a);
+        let c1 = (c_center + half_along).min(p.c_b);
+        let min_upper = p.deck_top(c0).min(p.deck_top(c1)).min(p.deck_top(c_center));
+        let min_lower = p.lower_top(c0).min(p.lower_top(c1)).min(p.lower_top(c_center));
+        let floor_y = min_lower - 0.35;
+        let ceil_y = (min_upper - slab_pad).max(floor_y + 2.0);
+        let origin = f.point(c0, -half_w);
+        let (box_min, box_max) = crate::lights::oriented_aabb(
+            origin,
+            f.axis,
+            f.across,
+            (c1 - c0).max(1.0),
+            half_w * 2.0,
+            floor_y,
+            ceil_y,
+        );
+        let xz = f.point(c_center, 0.0);
+        let py = (p.lower_top(c_center) + 2.2).clamp(floor_y + 0.4, ceil_y - 0.4);
+        crate::lights::InteriorProbeSpec {
+            id: id.into(),
+            pos: [xz[0], py, xz[1]],
+            box_min,
+            box_max,
+            radius_m,
+            volume_id: Some(volume_id.into()),
+        }
+    };
+    vec![
+        make_probe(
+            "bay_bridge_lower_deck",
+            p.anchor_c,
+            70.0,
+            140.0,
+            "bay_bridge_lower_deck_crest",
+        ),
+        make_probe(
+            "bay_bridge_lower_deck_w2",
+            p.towers[0].2 + 35.0,
+            32.0,
+            85.0,
+            "bay_bridge_lower_deck_sf_0",
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod interior_tests {
+    use super::*;
+
+    #[test]
+    fn bay_bridge_lower_deck_volumes_seal_lower_deck_and_clear_upper_deck() {
+        let js = LandmarksJs::get();
+        let p = plan(js, &|_, _| js.sea_level_y);
+        let vols = lower_deck_volumes(js, &p);
+        assert!(
+            (3..=9).contains(&vols.len()),
+            "expected 3..=9 stepped Bay Bridge volumes, got {}",
+            vols.len()
+        );
+        let f = frame_of(&data(js));
+        for v in &vols {
+            assert!(v.is_valid(), "invalid bay bridge volume: {v:?}");
+            assert!(v.contains_world(v.probe_pos));
+            // Verify upper roadway is strictly above `ceil_y` along the segment.
+            for t in [0.0, 0.5, 1.0] {
+                let wx = v.origin[0] + v.axis_u[0] * (v.width * t) + v.axis_v[0] * (v.depth * 0.5);
+                let wz = v.origin[1] + v.axis_u[1] * (v.width * t) + v.axis_v[1] * (v.depth * 0.5);
+                let c = f.chainage(wx, wz);
+                assert!(
+                    v.ceil_y < p.deck_top(c) - DECK_SLAB_M * 0.5,
+                    "volume {} ceiling {:.2} overlaps upper deck {:.2} at c={:.1}",
+                    v.id,
+                    v.ceil_y,
+                    p.deck_top(c),
+                    c
+                );
+                assert!(
+                    v.floor_y <= p.lower_top(c) && p.lower_top(c) + 1.8 < v.ceil_y,
+                    "volume {} fails to enclose lower deck eye height at c={:.1}",
+                    v.id,
+                    c
+                );
+            }
+        }
+        let probes = lower_deck_probes(js, &p);
+        assert_eq!(probes.len(), 2);
+        for pr in &probes {
+            assert!(pr.is_valid(), "invalid bay bridge probe: {pr:?}");
+        }
     }
 }

@@ -106,6 +106,11 @@ struct Look {
     deck_room_min: vec4<f32>,
     deck_room_max: vec4<f32>,
     deck_player: vec4<f32>,
+    // the lift cars this frame (lift_car.rs `uniform`; lift_car.wgsl, the LIFT_CAR feature): each shown car's floor
+    // middle and its heading (out of its doors `(sin w, cos w)`); x past 1e8: none.
+    lift_cars: array<vec4<f32>, 16>,
+    // each car's light scale, four a row (lift_car.rs `light_scales`: 1, or in a station the station's)
+    lift_light: array<vec4<f32>, 4>,
     // the lighting additions (look.rs `LightingOptions`), all zero while every one is off.
     // Rows (look.rs `LX_*`):
     //   0      flags: x the feature bits (read `bitcast<u32>(look.lx[0].x) & LX_BIT_*`,
@@ -118,8 +123,23 @@ struct Look {
     //   13     light shadow params
     //   14     smooth time params
     //   15     skyline field params (`LX_SPARE`)
-    //   16-23  precomputed per-frame ambient occluder/soffit/lobe constants (look.rs `populate_occluder_lx`)
-    lx: array<vec4<f32>, 24>,
+    //   16-23  precomputed per-frame ambient occluder/soffit/lobe constants (look.rs `populate_occluder_lx`);
+    //          lx[20].w = active InteriorVolume count (0..32), lx[21].w = interior_volumes runtime enable (1/0)
+    //   24     liquid simulation window: origin_x, origin_z, inv_size_m, sea_level_y (`LX_LIQUID_0`)
+    //   25     liquid simulation params: grid_cells, cell_m, coastal_mode, active (`LX_LIQUID_1`)
+    lx: array<vec4<f32>, 26>,
+};
+
+// Multi-volume interior lighting descriptor (interior_volumes.rs `InteriorVolume`, 128 B = 8 x vec4<f32>).
+struct InteriorVolume {
+    origin_extent: vec4<f32>,
+    inv_basis: vec4<f32>,
+    y_bounds_flags: vec4<f32>,
+    portal_rect: vec4<f32>,
+    ambient_floor: vec4<f32>,
+    haze_params: vec4<f32>,
+    probe_box_min: vec4<f32>,
+    probe_box_max: vec4<f32>,
 };
 
 // The feature bits of `look.lx[0].x` (look.rs `LX_BIT_*`).

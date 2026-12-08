@@ -203,15 +203,15 @@ fn sculpted_leaf(
             };
             let pos = spine + side_dir * (lane * w) + row_n * groove;
 
-            // Pleated cross-section normal so waxy specular catches cheek facets & vein ridges.
+            // Soft botanical cross-section normal (velvety satin rather than sharp plastic specular).
             let cross_tilt = match li {
-                0 => -0.52,
-                1 => -0.22 + 0.14 * vein_wave,
+                0 => -0.34,
+                1 => -0.14 + 0.08 * vein_wave,
                 2 => 0.0,
-                3 => 0.22 - 0.14 * vein_wave,
-                _ => 0.52,
+                3 => 0.14 - 0.08 * vein_wave,
+                _ => 0.34,
             };
-            let vn = (row_n + side_dir * cross_tilt + forward * (0.14 * vein_wave * abs_l))
+            let vn = (row_n + side_dir * cross_tilt + forward * (0.08 * vein_wave * abs_l))
                 .normalize_or_zero();
 
             // Base-to-tip + midrib-to-margin + lateral vein tonal richness.
@@ -357,24 +357,96 @@ fn distant_head(b: &mut Builder, m: u32, head: Vec3, radial: Vec3, form: u32) {
     }
 }
 
-fn annual(b: &mut Builder, m_leaf: u32, m_petal: u32, form: u32, lod: u32, leafy: bool) {
+fn annual(
+    b: &mut Builder,
+    m_leaf: u32,
+    m_petal: u32,
+    m_mulch: u32,
+    form: u32,
+    lod: u32,
+    leafy: bool,
+) {
     let seed = form as f32 * 1.43;
+    // Fibrous shredded redwood bark mulch splinters & shed petals nestled flush on bed loam (LOD0).
+    if lod == 0 {
+        let mulch_palette: [([u8; 3], [u8; 3]); 4] = [
+            ([70, 48, 34], [106, 76, 52]),  // weathered redwood bark shred
+            ([88, 64, 44], [124, 92, 64]),  // sunlit pale cedar/bark splinter
+            ([54, 40, 28], [84, 62, 44]),   // damp humus bark fibre
+            ([78, 52, 36], [116, 82, 56]),  // warm fibrous redwood strip
+        ];
+        for k in 0..26usize {
+            let a = k as f32 * 2.399963 + seed * 1.9 + 0.4;
+            let rad = 0.04 + 0.24 * ((k as f32 + 0.35) / 26.0).sqrt();
+            let dir = Vec3::new((a * 1.7 + 0.5).cos(), 0.0, (a * 1.7 + 0.5).sin());
+            let side = Vec3::new(-dir.z, 0.0, dir.x);
+            let base = Vec3::new(a.cos() * rad, 0.002 + 0.003 * (k % 3) as f32, a.sin() * rad);
+            // Elongated organic bark shreds (4.0..9.2 cm long x 0.9..2.1 cm wide, tapered ends).
+            let len = 0.040 + 0.052 * ((k as f32 * 2.13).sin().abs());
+            let hw = 0.0046 + 0.0056 * ((k as f32 * 3.17).cos().abs());
+            let tilt = 0.0025 + 0.0050 * ((k as f32 * 1.61).sin().abs());
+            let curve = side * (len * 0.16 * if k % 2 == 0 { 1.0 } else { -1.0 });
+            let (c0, c1) = mulch_palette[k % mulch_palette.len()];
+            let n = (Vec3::Y * 0.93 + side * (0.20 * if k % 2 == 0 { 1.0 } else { -1.0 })).normalize();
+            let p_mid = base + dir * (len * 0.52) + curve * 0.5 + Vec3::Y * tilt;
+            let p_end = base + dir * len + curve + Vec3::Y * 0.001;
+            let i0 = point_uv(b, m_mulch, base, n, [0.5, 0.0], c0);
+            let i1 = point_uv(b, m_mulch, p_mid - side * hw, n, [0.05, 0.52], c1);
+            let i2 = point_uv(b, m_mulch, p_mid + side * hw, n, [0.95, 0.52], c1);
+            let i3 = point_uv(b, m_mulch, p_end, n, [0.5, 1.0], c0);
+            b.tri(false, i0, i1, i2);
+            b.tri(false, i1, i3, i2);
+        }
+        // Rich fallen crimson, violet, and golden flower petals & dropped salvia florets resting
+        // naturally across the damp shredded redwood mulch.
+        let petal_tone: ([u8; 3], [u8; 3]) = match form {
+            0 => ([158, 70, 18], [228, 152, 42]),
+            1 => ([64, 34, 98], [156, 114, 194]),
+            _ => ([142, 26, 24], [218, 48, 38]),
+        };
+        let accent_tone: ([u8; 3], [u8; 3]) = match form {
+            0 => ([136, 54, 16], [202, 118, 30]),
+            1 => ([84, 48, 122], [182, 148, 212]),
+            _ => ([118, 20, 22], [188, 36, 32]),
+        };
+        for k in 0..12usize {
+            let a = k as f32 * 2.399963 + seed * 2.7 + 0.85;
+            let rad = 0.055 + 0.185 * ((k as f32 + 0.35) / 12.0).sqrt();
+            let dir = Vec3::new((a * 2.3 + k as f32 * 0.7).cos(), 0.0, (a * 2.3 + k as f32 * 0.7).sin());
+            let side = Vec3::new(-dir.z, 0.0, dir.x);
+            let base = Vec3::new(a.cos() * rad, 0.0045 + 0.0028 * (k % 3) as f32, a.sin() * rad);
+            let (fp_base, fp_tip) = if k % 3 == 0 { accent_tone } else { petal_tone };
+            let plen = 0.016 + 0.011 * ((k as f32 * 1.91).sin().abs());
+            let pwid = 0.0055 + 0.0038 * ((k as f32 * 2.53).cos().abs());
+            blade(
+                b,
+                m_petal,
+                base,
+                dir * plen + Vec3::Y * (0.0025 + 0.0025 * (k % 2) as f32),
+                side * pwid,
+                Vec3::Y * 0.0022,
+                fp_base,
+                fp_tip,
+            );
+        }
+    }
     if leafy {
-        // Basal rosette leaves shelter the bed loam and drape naturally over the cut sod.
+        // Basal rosette leaves: deeper mature shaded forest-emerald framing the bed mulch.
         let count = [20, 14, 9][lod as usize];
         for k in 0..count {
-            let angle = k as f32 * 2.39996 + seed + 0.14 * (k as f32 * 1.73).sin();
+            let angle = k as f32 * 2.39996 + seed + 0.16 * (k as f32 * 1.73).sin();
             let rad = Vec3::new(angle.cos(), 0.0, angle.sin());
             let cross = Vec3::new(-rad.z, 0.0, rad.x);
-            let extent = 0.12 + 0.095 * (angle * 2.27).cos().abs();
-            let base = rad * (0.038 + 0.058 * (angle * 1.3).sin().abs())
-                + Vec3::Y * (0.026 + 0.016 * (k % 3) as f32);
-            let half_w = 0.030 + 0.020 * (angle * 3.1).sin().abs();
-            let shade_k = 0.78 + 0.36 * (0.5 + 0.5 * (k as f32 * 2.11 + seed).sin());
-            let warm_k = 0.92 + 0.16 * (0.5 + 0.5 * (k as f32 * 3.47).cos());
+            let extent = 0.115 + 0.095 * (angle * 2.27).cos().abs();
+            let base = rad * (0.036 + 0.058 * (angle * 1.3).sin().abs())
+                + Vec3::Y * (0.022 + 0.018 * (k % 3) as f32);
+            let half_w = 0.028 + 0.021 * (angle * 3.1).sin().abs();
+            // Deeper shaded lower-canopy chlorophyll tones with organic leaf-age variety.
+            let shade_k = 0.64 + 0.34 * (0.5 + 0.5 * (k as f32 * 2.11 + seed).sin());
+            let warm_k = 0.88 + 0.20 * (0.5 + 0.5 * (k as f32 * 3.47).cos());
             if lod == 0 {
-                let lift = 0.032 + 0.044 * (0.5 + 0.5 * (angle * 1.9).cos());
-                let roll = 0.36 * (k as f32 * 2.71).sin();
+                let lift = 0.026 + 0.040 * (0.5 + 0.5 * (angle * 1.9).cos());
+                let roll = 0.42 * (k as f32 * 2.71).sin();
                 sculpted_leaf(
                     b,
                     m_leaf,
@@ -386,29 +458,57 @@ fn annual(b: &mut Builder, m_leaf: u32, m_petal: u32, form: u32, lod: u32, leafy
                     lift,
                     roll,
                     k as f32 * 1.37 + seed,
-                    [shade_k * warm_k, shade_k, shade_k * (1.06 - 0.12 * warm_k)],
+                    [shade_k * warm_k, shade_k * 0.98, shade_k * (1.08 - 0.14 * warm_k)],
                 );
             } else {
                 let axis = rad * extent + Vec3::Y * (0.018 + 0.030 * (angle * 1.8).cos());
-                let root_c = scale_rgb([24, 48, 22], [shade_k, shade_k, shade_k]);
-                let face_c = scale_rgb([56, 94, 40], [shade_k * warm_k, shade_k, shade_k]);
+                let root_c = scale_rgb([20, 42, 18], [shade_k, shade_k, shade_k]);
+                let face_c = scale_rgb([46, 80, 34], [shade_k * warm_k, shade_k, shade_k]);
                 blade(b, m_leaf, base, axis, cross * half_w, Vec3::Y * 0.009, root_c, face_c);
             }
         }
     }
     for stem in 0..8 {
-        let a = stem as f32 * 2.39996 + seed;
+        // Keep stem 0 exact for form 2 so the Anna's hummingbird hovers at the first scarlet spike.
+        let a = if stem == 0 && form == 2 {
+            seed
+        } else {
+            stem as f32 * 2.39996 + seed + 0.18 * (stem as f32 * 1.7).cos()
+        };
         let radial = Vec3::new(a.cos(), 0.0, a.sin());
         let side = Vec3::new(-a.sin(), 0.0, a.cos());
-        let reach = 0.235 * ((stem as f32 + 0.35) / 8.0).sqrt();
-        let height = 0.23 + 0.11 * (a * 2.7).sin().abs() + if form == 2 { 0.13 } else { 0.0 };
+        let reach = if stem == 0 && form == 2 {
+            0.235 * (0.35 / 8.0_f32).sqrt()
+        } else {
+            (0.22 + 0.062 * (stem as f32 * 2.3).sin()) * ((stem as f32 + 0.35) / 8.0).sqrt()
+        };
+        // Organic height & maturity staging: mix tall mature spikes, mid blooms, and shorter budding shoots.
+        let stage_dh = if form == 2 {
+            match stem {
+                0 => 0.0,
+                3 => 0.088,
+                5 => 0.048,
+                2 | 6 => -0.095,
+                _ => 0.025 * (stem as f32 * 2.1).sin(),
+            }
+        } else {
+            0.048 * (stem as f32 * 1.8).sin()
+        };
+        let height =
+            (0.22 + 0.11 * (a * 2.7).sin().abs() + if form == 2 { 0.13 } else { 0.0 } + stage_dh)
+                .max(0.15);
         let root = radial * reach * 0.34;
-        let bend = side * (0.016 * (stem as f32 * 1.9).sin());
-        let mid_stem = root.lerp(radial * reach + Vec3::Y * height, 0.52) + bend;
-        let head = radial * reach + Vec3::Y * height;
+        let lean_out = if stem == 0 && form == 2 {
+            Vec3::ZERO
+        } else {
+            radial * (0.036 * (stem as f32 * 2.5).cos())
+        };
+        let bend = side * (0.028 * (stem as f32 * 1.9).sin()) + lean_out * 0.5;
+        let head = radial * reach + lean_out + Vec3::Y * height;
+        let mid_stem = root.lerp(head, 0.52) + bend;
         if lod == 0 {
-            let lower_col = [50, 74, 34];
-            let upper_col = if form == 2 { [92, 42, 40] } else { [62, 86, 38] };
+            let lower_col = [44, 66, 30];
+            let upper_col = if form == 2 { [84, 36, 34] } else { [56, 80, 34] };
             tube(b, m_leaf, root.to_array(), mid_stem.to_array(), 0.0030, 4, lower_col);
             tube(b, m_leaf, mid_stem.to_array(), head.to_array(), 0.0024, 4, upper_col);
         }
@@ -420,7 +520,7 @@ fn annual(b: &mut Builder, m_leaf: u32, m_petal: u32, form: u32, lod: u32, leafy
             1
         };
         for j in 0..leaf_count {
-            let angle = a + j as f32 * 2.38 + 0.18 * (stem as f32).sin();
+            let angle = a + j as f32 * 2.38 + 0.22 * (stem as f32).sin();
             let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
             let width = Vec3::new(-dir.z, 0.0, dir.x);
             let frac = 0.16 + 0.088 * j as f32;
@@ -429,13 +529,14 @@ fn annual(b: &mut Builder, m_leaf: u32, m_petal: u32, form: u32, lod: u32, leafy
             } else {
                 mid_stem.lerp(head, (frac - 0.52) / 0.48)
             };
-            // Lower stem leaves are broader/darker; upper leaves near blooms are smaller/brighter.
-            let len = (0.068 + 0.048 * (angle * 1.9).sin().abs()) * (1.14 - 0.36 * frac);
-            let half_w = if form == 2 { 0.029 } else { 0.024 } * (1.12 - 0.32 * frac);
-            let young = 0.84 + 0.34 * frac + 0.12 * ((stem * 3 + j) as f32 * 1.7).sin();
+            // Lower stem leaves are broader/darker mature foliage; upper leaves are smaller tender olive shoots.
+            let len = (0.066 + 0.048 * (angle * 1.9).sin().abs()) * (1.16 - 0.40 * frac);
+            let half_w = if form == 2 { 0.028 } else { 0.024 } * (1.14 - 0.36 * frac);
+            let young = 0.74 + 0.44 * frac + 0.12 * ((stem * 3 + j) as f32 * 1.7).sin();
+            let fresh_warm = 0.90 + 0.18 * frac;
             if lod == 0 {
-                let lift = 0.022 + 0.026 * (1.0 - 0.4 * frac);
-                let roll = 0.42 * ((stem + j * 2) as f32 * 1.61).sin();
+                let lift = 0.018 + 0.026 * (1.0 - 0.38 * frac);
+                let roll = 0.48 * ((stem + j * 2) as f32 * 1.61).sin();
                 sculpted_leaf(
                     b,
                     m_leaf,
@@ -447,12 +548,12 @@ fn annual(b: &mut Builder, m_leaf: u32, m_petal: u32, form: u32, lod: u32, leafy
                     lift,
                     roll,
                     (stem * 7 + j) as f32,
-                    [young * 0.96, young * 1.03, young * 0.90],
+                    [young * fresh_warm, young * 1.02, young * (0.94 - 0.10 * frac)],
                 );
                 continue;
             }
-            let root_c = scale_rgb([25, 50, 23], [young, young, young]);
-            let face_c = scale_rgb([58, 96, 40], [young, young * 1.03, young * 0.92]);
+            let root_c = scale_rgb([22, 46, 20], [young, young, young]);
+            let face_c = scale_rgb([52, 88, 36], [young * fresh_warm, young * 1.02, young * 0.90]);
             blade(
                 b,
                 m_leaf,
@@ -469,24 +570,30 @@ fn annual(b: &mut Builder, m_leaf: u32, m_petal: u32, form: u32, lod: u32, leafy
             continue;
         }
         if form == 2 {
-            // Paired crimson-scarlet tubular flowers in dense whorls up a salvia raceme,
-            // crowned by unopened deep-crimson terminal buds.
-            let levels = if lod == 0 { 7 } else { 4 };
+            // Varied bloom stages: mature tall racemes (7-8 whorls), mid spikes (6), and young budding shoots (3-4).
+            let young_shoot = stem == 2 || stem == 6;
+            let levels = if lod == 0 {
+                if young_shoot { 4 } else if stem == 0 || stem == 3 { 8 } else { 6 }
+            } else {
+                if young_shoot { 3 } else { 4 }
+            };
+            let raceme_h = if young_shoot { 0.068 } else { 0.124 };
             for j in 0..levels {
                 let t_lvl = j as f32 / levels as f32;
                 let angle = a + 2.35 * j as f32;
                 let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
                 let cross = Vec3::new(-dir.z, 0.0, dir.x);
-                let joint = head - Vec3::Y * (0.118 * (1.0 - t_lvl));
+                let joint = head - Vec3::Y * (raceme_h * (1.0 - t_lvl));
                 for sign in [-1.0, 1.0] {
                     if lod == 0 {
+                        let bud_scale = if young_shoot { 0.78 } else { 1.12 };
                         corolla(
                             b,
                             m_petal,
                             joint,
                             dir * sign,
                             cross * sign,
-                            1.14 - 0.30 * t_lvl,
+                            (bud_scale - 0.30 * t_lvl).max(0.50),
                         );
                         continue;
                     }
@@ -514,16 +621,16 @@ fn annual(b: &mut Builder, m_leaf: u32, m_petal: u32, form: u32, lod: u32, leafy
                 }
             }
             if lod == 0 {
-                // Tight crimson terminal buds at top of salvia spike.
+                // Tight crimson terminal buds (younger shoots show deeper crimson-olive bract tips).
                 ball(
                     b,
                     m_petal,
                     head + Vec3::Y * 0.014,
-                    Vec3::new(0.0065, 0.014, 0.0065),
+                    Vec3::new(0.0065, if young_shoot { 0.018 } else { 0.014 }, 0.0065),
                     0.0,
                     3,
-                    [202, 32, 32],
-                    [116, 18, 22],
+                    if young_shoot { [156, 36, 30] } else { [196, 32, 32] },
+                    if young_shoot { [78, 56, 28] } else { [112, 18, 22] },
                 );
             }
             continue;
@@ -1274,8 +1381,9 @@ pub(super) fn cook(out: &mut Out, extras: &LibExtras, material: u32) {
     if extras.verge_life {
         verge_life::cook(out, material);
     }
-    let m_leaf_wax = push_mat(out.materials, [255; 3], 0.42, 0.0, 0, 0);
-    let m_petal = push_mat(out.materials, [255; 3], 0.52, 0.0, 0, 0);
+    let m_leaf_wax = push_mat(out.materials, [255; 3], 0.66, 0.0, 0, 0);
+    let m_petal = push_mat(out.materials, [255; 3], 0.60, 0.0, 0, 0);
+    let m_mulch = push_mat(out.materials, [255; 3], 0.90, 0.0, 0, 0);
     if extras.turf_fibres {
         for form in 0..5 {
             worn_sod(&mut out.b, m_leaf_wax, form, true);
@@ -1294,7 +1402,15 @@ pub(super) fn cook(out: &mut Out, extras: &LibExtras, material: u32) {
     if extras.bedding {
         for form in 0..3 {
             let levels = std::array::from_fn(|level| {
-                annual(&mut out.b, m_leaf_wax, m_petal, form, level as u32, extras.bed_edges);
+                annual(
+                    &mut out.b,
+                    m_leaf_wax,
+                    m_petal,
+                    m_mulch,
+                    form,
+                    level as u32,
+                    extras.bed_edges,
+                );
                 out.finish()
             });
             out.set(
@@ -1383,9 +1499,13 @@ mod tests {
         }
         for form in 0..3 {
             let mut near = Builder::default();
-            annual(&mut near, 0, 1, form, 0, false);
+            annual(&mut near, 0, 1, 2, form, 0, false);
             let mut far = Builder::default();
-            annual(&mut far, 0, 1, form, 2, false);
+            annual(&mut far, 0, 1, 2, form, 2, false);
+            assert!(
+                near.v.iter().any(|v| v.material == 2),
+                "form {form} should include ground mulch micro-detail at LOD0"
+            );
             assert!(
                 far.opaque.len() / 3 < 100 && far.opaque.len() * 8 < near.opaque.len(),
                 "form {form}: near={} far={}",

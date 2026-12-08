@@ -73,6 +73,173 @@ pub const DK_SURFACE: u32 = 16;
 /// (cc0.wgsl `rw_lane`), its parameters the pavement's age and condition, its
 /// stop ends and a transit stop beside it (`RW_*` bits).
 pub const DK_LANE: u32 = 17;
+/// (`--garage-floor-decals`) A garage drive aisle's directional tyre tracks
+/// (two-way by default; bit 8 set when one-way). Ignored by outdoor streets;
+/// sampled only on garage concrete decks (`cc0.wgsl` `cc0_garage_floor_decals`).
+pub const DK_GARAGE_AISLE: u32 = 18;
+/// Bit 8 of a `DK_GARAGE_AISLE` record's kind: one-way drive aisle (single centred lane).
+pub const GARAGE_AISLE_ONE_WAY: u32 = 1 << 8;
+/// (`--garage-floor-decals`) A contiguous row of garage stalls for centered oil drips and
+/// pull-in tyre tracks: stall pitch in 2 mm units packed in bits 8..19, bit 20 set when
+/// stalls extend toward `-px` (`GARAGE_ROW_INWARD_NEG`). Sampled only on garage decks.
+pub const DK_GARAGE_STALL_ROW: u32 = 19;
+pub const GARAGE_ROW_PITCH_SHIFT: u32 = 8;
+pub const GARAGE_ROW_INWARD_NEG: u32 = 1 << 20;
+
+/// Pack a `DK_GARAGE_AISLE` kind word (fits cleanly under 2^23 for exact f32 round-trip).
+pub fn garage_aisle_kind(one_way: bool) -> u32 {
+    DK_GARAGE_AISLE | if one_way { GARAGE_AISLE_ONE_WAY } else { 0 }
+}
+
+/// Pack a `DK_GARAGE_STALL_ROW` kind word (stall pitch in 2 mm units, fits cleanly under 2^23).
+pub fn garage_stall_row_kind(pitch_m: f64, inward_neg: bool) -> u32 {
+    let p = ((pitch_m * 500.0).round() as u32).clamp(1, 0xfff);
+    DK_GARAGE_STALL_ROW | (p << GARAGE_ROW_PITCH_SHIFT) | if inward_neg { GARAGE_ROW_INWARD_NEG } else { 0 }
+}
+
+/// (`--world-decals`, `--no-world-decals`) Generalized Y-banded world PBR weathering decals
+/// for stations, bridges, plazas, and landmarks (`cc0.wgsl` `cc0_world_decals`).
+///
+/// Bit layout of `Decal::kind` (strictly `< 2^23` for exact `f32` round-trip in the GPU buffer):
+/// * bits `0..=7`: base kind (`DK_STATION_SCUFF..=DK_PLAZA_PATINA`)
+/// * bits `8..=19`: 12-bit quantized world Y center (`-40.0 m .. +471.875 m` in `0.125 m` steps)
+/// * bits `20..=21`: 2-bit vertical half-band tolerance (`WORLD_DECAL_BAND_*`)
+/// * bit `22`: variant bit (`WORLD_DECAL_VARIANT_ALT`)
+///
+/// Station commuter lane marble scuffs & bench halos (`alt=false`), or dense faregate/escalator
+/// rubber tracking & baseboard mop grime (`alt=true`).
+pub const DK_STATION_SCUFF: u32 = 20;
+/// Station stair-nosing wear (upward) & vertical concrete vault water-seepage streaks (`alt=false`),
+/// or trackbed oil/grease (`alt=true`).
+pub const DK_STATION_VAULT_STREAK: u32 = 21;
+/// Bridge 6-lane GGB / 5-lane Bay Bridge vehicular tire polish & center oil (`alt=false`),
+/// or pedestrian walkway center foot-wear & railing-base salt grime (`alt=true`).
+pub const DK_BRIDGE_DECK_WEAR: u32 = 22;
+/// Bridge expansion-joint tar/grime bands (`alt=false`), or toll-lane braking skid & oil spots (`alt=true`).
+pub const DK_BRIDGE_JOINT_GRIME: u32 = 23;
+/// Bridge vertical salt-air rust streaks under tower rivets/ledges/drains (`alt=false`),
+/// or paint-chalk & lower-deck exhaust soot (`alt=true`).
+pub const DK_BRIDGE_RUST_STREAK: u32 = 24;
+/// Plaza & park patina: Ferry Building arcade wear / Dolores walkway & court scuffs (`alt=false`),
+/// or Conservatory damp brick moss/water rings (upward) & cornice rainwater drips (vertical) (`alt=true`).
+pub const DK_PLAZA_PATINA: u32 = 25;
+
+pub const WORLD_DECAL_Y_SHIFT: u32 = 8;
+pub const WORLD_DECAL_Y_MASK: u32 = 0xfff;
+pub const WORLD_DECAL_Y_OFFSET_M: f32 = -40.0;
+pub const WORLD_DECAL_Y_STEP_M: f32 = 0.125;
+
+pub const WORLD_DECAL_BAND_SHIFT: u32 = 20;
+/// `+-1.60 m` vertical half-band (floors, decks, walkways, plazas — isolates multi-level stations & double-deck bridges).
+pub const WORLD_DECAL_BAND_FLOOR: u32 = 0;
+/// `+-0.75 m` vertical half-band (stair nosings, curbs, tight thresholds).
+pub const WORLD_DECAL_BAND_TIGHT: u32 = 1;
+/// `+-3.50 m` vertical half-band (vertical vault seepage, baseboard grime, cornice drips).
+pub const WORLD_DECAL_BAND_WALL: u32 = 2;
+/// `+-8.00 m` vertical half-band (tall bridge tower rust/chalk streaks).
+pub const WORLD_DECAL_BAND_TALL: u32 = 3;
+
+/// Bit 22 of a world decal kind word (secondary style variant; stays `< 2^23`).
+pub const WORLD_DECAL_VARIANT_ALT: u32 = 1 << 22;
+
+/// True when `kind`'s low byte is one of `DK_STATION_SCUFF..=DK_PLAZA_PATINA`.
+pub fn is_world_decal_kind(kind: u32) -> bool {
+    let k8 = kind & 255;
+    (DK_STATION_SCUFF..=DK_PLAZA_PATINA).contains(&k8)
+}
+
+/// Vertical half-height tolerance (m) for a 2-bit `WORLD_DECAL_BAND_*` code.
+pub fn world_decal_band_half_m(band: u32) -> f32 {
+    match band & 3 {
+        WORLD_DECAL_BAND_TIGHT => 0.75,
+        WORLD_DECAL_BAND_WALL => 3.50,
+        WORLD_DECAL_BAND_TALL => 8.00,
+        _ => 1.60,
+    }
+}
+
+/// Pack a world decal kind word (base kind, quantized Y center, vertical half-band, alt variant).
+/// Guaranteed `< 2^23` so `u32(kind as f32 + 0.5)` round-trips losslessly in WGSL.
+pub fn pack_world_decal_kind(base_kind: u32, y_center_m: f32, band: u32, alt_variant: bool) -> u32 {
+    let q = ((y_center_m - WORLD_DECAL_Y_OFFSET_M) / WORLD_DECAL_Y_STEP_M)
+        .round()
+        .clamp(0.0, WORLD_DECAL_Y_MASK as f32) as u32;
+    (base_kind & 255)
+        | (q << WORLD_DECAL_Y_SHIFT)
+        | ((band & 3) << WORLD_DECAL_BAND_SHIFT)
+        | if alt_variant { WORLD_DECAL_VARIANT_ALT } else { 0 }
+}
+
+/// Unpack `(base_kind, y_center_m, y_half_band_m, alt_variant)` from a packed world decal kind.
+pub fn unpack_world_decal_kind(kind: u32) -> (u32, f32, f32, bool) {
+    let base = kind & 255;
+    let q = (kind >> WORLD_DECAL_Y_SHIFT) & WORLD_DECAL_Y_MASK;
+    let y_center = WORLD_DECAL_Y_OFFSET_M + q as f32 * WORLD_DECAL_Y_STEP_M;
+    let band = (kind >> WORLD_DECAL_BAND_SHIFT) & 3;
+    let alt = (kind & WORLD_DECAL_VARIANT_ALT) != 0;
+    (base, y_center, world_decal_band_half_m(band), alt)
+}
+
+/// Ergonomic builder for Y-banded world PBR weathering decals (`DK_STATION_SCUFF..=DK_PLAZA_PATINA`).
+#[derive(Clone, Copy, Debug)]
+pub struct WorldDecal {
+    pub center: [f32; 3],
+    pub axis_xz: [f32; 2],
+    pub half_extent: [f32; 2],
+    pub kind: u32,
+    pub band: u32,
+    pub alt_variant: bool,
+    pub seed: f32,
+    pub intensity: f32,
+}
+
+impl WorldDecal {
+    pub fn new(center: [f32; 3], axis_xz: [f32; 2], half_extent: [f32; 2], kind: u32, seed: f32) -> Self {
+        Self {
+            center,
+            axis_xz,
+            half_extent,
+            kind,
+            band: WORLD_DECAL_BAND_FLOOR,
+            alt_variant: false,
+            seed,
+            intensity: 1.0,
+        }
+    }
+
+    pub fn with_band(mut self, band: u32) -> Self {
+        self.band = band & 3;
+        self
+    }
+
+    pub fn with_alt(mut self, alt: bool) -> Self {
+        self.alt_variant = alt;
+        self
+    }
+
+    pub fn with_intensity(mut self, intensity: f32) -> Self {
+        self.intensity = intensity.clamp(0.125, 1.5);
+        self
+    }
+
+    pub fn to_decal(self) -> Decal {
+        let len = (self.axis_xz[0] * self.axis_xz[0] + self.axis_xz[1] * self.axis_xz[1]).sqrt();
+        let a = if len > 1e-6 { [self.axis_xz[0] / len, self.axis_xz[1] / len] } else { [1.0, 0.0] };
+        let h = self.seed.rem_euclid(1.0).min(0.998);
+        let seed = if (self.intensity - 1.0).abs() < 1e-4 {
+            h
+        } else {
+            (self.intensity.clamp(0.125, 1.5) * 8.0).round().clamp(1.0, 12.0) + h
+        };
+        Decal {
+            c: [self.center[0], self.center[2]],
+            a,
+            half: [self.half_extent[0].max(0.05), self.half_extent[1].max(0.05)],
+            kind: pack_world_decal_kind(self.kind, self.center[1], self.band, self.alt_variant),
+            seed,
+        }
+    }
+}
 
 /// The parameters a `DK_SURFACE` or `DK_LANE` record carries above its kind's
 /// low byte. The record's kind is a float the shader rounds back with
@@ -111,6 +278,151 @@ pub fn rw_pack(kind: u32, age_years: Option<f32>, pci: Option<u8>) -> u32 {
 static ROAD_WEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Whether street tiles place the pavement's age (`DK_SURFACE`, `--pavement-age`): off by default.
 static PAVEMENT_AGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether garage decks receive aisle tyre-track and stall oil-drip decals
+/// (`--garage-floor-decals`; on by default with `--garage-structures`, off with `--no-garage-floor-decals`).
+static GARAGE_FLOOR_DECALS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_garage_floor_decals(on: bool) {
+    GARAGE_FLOOR_DECALS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn garage_floor_decals() -> bool {
+    GARAGE_FLOOR_DECALS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static GARAGE_DECALS: OnceLock<std::sync::RwLock<std::collections::HashMap<(i32, i32), Vec<Decal>>>> = OnceLock::new();
+
+/// Register per-garage aisle and stall-row decals (`garage_stalls::floor_decals`), indexed by
+/// overlapping 128 m street tiles so `place` appends them before any tile cooks.
+pub fn set_garage_decals(decals: Vec<Decal>) {
+    let tile = eo_street::STREET_TILE_M as f32;
+    let mut map: std::collections::HashMap<(i32, i32), Vec<Decal>> = std::collections::HashMap::new();
+    for d in decals {
+        let (mn, mx) = d.bounds();
+        let tx0 = (mn[0] / tile).floor() as i32;
+        let tx1 = (mx[0] / tile).floor() as i32;
+        let tz0 = (mn[1] / tile).floor() as i32;
+        let tz1 = (mx[1] / tile).floor() as i32;
+        for tz in tz0..=tz1 {
+            for tx in tx0..=tx1 {
+                map.entry((tx, tz)).or_default().push(d);
+            }
+        }
+    }
+    let store = GARAGE_DECALS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()));
+    *store.write().unwrap_or_else(|e| e.into_inner()) = map;
+}
+
+fn extend_garage_decals(key: (i32, i32), out: &mut Vec<Decal>) {
+    if let Some(store) = GARAGE_DECALS.get() {
+        if let Some(list) = store.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            out.extend_from_slice(list);
+        }
+    }
+}
+
+/// Whether generalized world PBR weathering decals (`DK_STATION_SCUFF..=DK_PLAZA_PATINA`) are
+/// active (`--world-decals` default ON; `--no-world-decals` turns them off cleanly).
+static WORLD_DECALS_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static WORLD_DECAL_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WORLD_DECALS: OnceLock<std::sync::RwLock<std::collections::HashMap<(i32, i32), Vec<Decal>>>> = OnceLock::new();
+
+pub fn set_world_decals_enabled(on: bool) {
+    WORLD_DECALS_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn world_decals_enabled() -> bool {
+    WORLD_DECALS_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn index_decals_into(map: &mut std::collections::HashMap<(i32, i32), Vec<Decal>>, decals: Vec<Decal>) {
+    let tile = eo_street::STREET_TILE_M as f32;
+    for d in decals {
+        let (mn, mx) = d.bounds();
+        let tx0 = (mn[0] / tile).floor() as i32;
+        let tx1 = (mx[0] / tile).floor() as i32;
+        let tz0 = (mn[1] / tile).floor() as i32;
+        let tz1 = (mx[1] / tile).floor() as i32;
+        for tz in tz0..=tz1 {
+            for tx in tx0..=tx1 {
+                map.entry((tx, tz)).or_default().push(d);
+            }
+        }
+    }
+}
+
+/// Replace all registered world PBR weathering decals, indexed by overlapping 128 m street tiles.
+pub fn set_world_decals(decals: Vec<Decal>) {
+    let n = decals.len();
+    let mut map: std::collections::HashMap<(i32, i32), Vec<Decal>> = std::collections::HashMap::new();
+    index_decals_into(&mut map, decals);
+    let store = WORLD_DECALS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()));
+    *store.write().unwrap_or_else(|e| e.into_inner()) = map;
+    WORLD_DECAL_COUNT.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Append world PBR weathering decals (Embarcadero, GGB, Bay Bridge, Ferry, Conservatory, Dolores)
+/// into the shared 128 m tile index without clearing decals registered by other subsystems.
+pub fn add_world_decals(decals: Vec<Decal>) {
+    if decals.is_empty() {
+        return;
+    }
+    let n = decals.len();
+    let store = WORLD_DECALS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()));
+    let mut guard = store.write().unwrap_or_else(|e| e.into_inner());
+    index_decals_into(&mut guard, decals);
+    WORLD_DECAL_COUNT.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Total logical world decal records registered via `set_world_decals` / `add_world_decals`.
+pub fn world_decal_count() -> usize {
+    WORLD_DECAL_COUNT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// True when `world_decals_enabled()` is on and tile `key` contains at least one world decal.
+pub fn has_world_decals_in_tile(key: (i32, i32)) -> bool {
+    if !world_decals_enabled() || world_decal_count() == 0 {
+        return false;
+    }
+    let Some(store) = WORLD_DECALS.get() else { return false };
+    store.read().unwrap_or_else(|e| e.into_inner()).get(&key).is_some_and(|v| !v.is_empty())
+}
+
+/// Tile keys containing registered world decals (used to stream over-water bridge spans that lack street tiles).
+pub fn world_decal_tiles() -> Vec<(i32, i32)> {
+    if !world_decals_enabled() || world_decal_count() == 0 {
+        return Vec::new();
+    }
+    let Some(store) = WORLD_DECALS.get() else { return Vec::new() };
+    store
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter_map(|(&k, v)| (!v.is_empty()).then_some(k))
+        .collect()
+}
+
+/// Pack only the registered world decals for `key` (for tiles with no street spans, e.g. bridge main spans).
+pub fn pack_world_only(key: (i32, i32)) -> Option<TileDecals> {
+    if !world_decals_enabled() {
+        return None;
+    }
+    let store = WORLD_DECALS.get()?;
+    let list = store.read().unwrap_or_else(|e| e.into_inner()).get(&key)?.clone();
+    if list.is_empty() {
+        return None;
+    }
+    Some(pack(key, eo_street::STREET_TILE_M as f32, list))
+}
+
+fn extend_world_decals(key: (i32, i32), out: &mut Vec<Decal>) {
+    if let Some(store) = WORLD_DECALS.get() {
+        if let Some(list) = store.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            out.extend_from_slice(list);
+        }
+    }
+}
 
 /// Turn the lanes' traffic wear on or off (eo-app, with `--road-wear`, before the street streams).
 pub fn set_road_wear(on: bool) {
@@ -221,6 +533,17 @@ impl Decal {
             DK_SURFACE => return 0,
             // (`--road-wear`) the lanes' wear: as the wheel strips it replaces
             DK_LANE => return 3,
+            // (`--garage-floor-decals`) garage aisle tyre tracks and stall-row oil drips
+            DK_GARAGE_AISLE => return 3,
+            DK_GARAGE_STALL_ROW => return 4,
+            // (`--world-decals`) station, bridge & landmark weathering: high priority so street gum/oil
+            // overhead never starves subterranean station cells.
+            DK_BRIDGE_JOINT_GRIME => return 1,
+            DK_STATION_SCUFF
+            | DK_STATION_VAULT_STREAK
+            | DK_BRIDGE_DECK_WEAR
+            | DK_BRIDGE_RUST_STREAK
+            | DK_PLAZA_PATINA => return 2,
             _ => {}
         }
         match self.kind {
@@ -570,6 +893,12 @@ fn at_s(g: &eo_street::mesh::EntryGeom, s: f64, u: f64) -> Option<[f64; 2]> {
 /// life's when `street_life::set_level` did).
 pub fn place(world: &StreetWorld, key: (i32, i32)) -> Vec<Decal> {
     let mut out = place_with(world, key, weathering());
+    if garage_floor_decals() {
+        extend_garage_decals(key, &mut out);
+    }
+    if world_decals_enabled() {
+        extend_world_decals(key, &mut out);
+    }
     let level = crate::street_life::level();
     if level > 0 {
         // street life (`--street-life`): appended after every other decal (none at level 0).
@@ -1023,5 +1352,106 @@ mod life_pack_tests {
         assert_eq!(t.life_cells[c][0] & 0xffff, 1, "{:x?}", t.life_cells[c]);
         assert_eq!(t.cells[c][0], 0xffff_ffff);
         assert_eq!(t.records[3][2] as u32, col);
+    }
+
+    #[test]
+    fn garage_floor_decals_pack_roundtrip_and_respect_kill_switch() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        for one_way in [false, true] {
+            let k = garage_aisle_kind(one_way);
+            assert!(k < 1 << 23);
+            assert_eq!((k as f32 + 0.5) as u32, k);
+            assert_eq!(k & 255, DK_GARAGE_AISLE);
+            assert_eq!((k & GARAGE_AISLE_ONE_WAY) != 0, one_way);
+        }
+        for (pitch, neg) in [(2.57f64, false), (2.74, true), (3.12, false)] {
+            let k = garage_stall_row_kind(pitch, neg);
+            assert!(k < 1 << 23);
+            let back = (k as f32 + 0.5) as u32;
+            assert_eq!(back, k);
+            assert_eq!(back & 255, DK_GARAGE_STALL_ROW);
+            let got_pitch = ((back >> GARAGE_ROW_PITCH_SHIFT) & 0xfff) as f64 * 0.002;
+            assert!((got_pitch - pitch).abs() <= 0.002, "{pitch} -> {got_pitch}");
+            assert_eq!((back & GARAGE_ROW_INWARD_NEG) != 0, neg);
+        }
+        let aisle = Decal { c: [1580.0, -720.0], a: [0.707, -0.707], half: [40.0, 3.8], kind: garage_aisle_kind(false), seed: 0.3 };
+        let row = Decal { c: [1585.0, -715.0], a: [0.707, -0.707], half: [30.0, 2.55], kind: garage_stall_row_kind(2.57, false), seed: 0.7 };
+        set_garage_decals(vec![aisle, row]);
+        let key = ((1580.0f32 / eo_street::STREET_TILE_M as f32).floor() as i32, (-720.0f32 / eo_street::STREET_TILE_M as f32).floor() as i32);
+        let mut on = vec![];
+        set_garage_floor_decals(true);
+        if garage_floor_decals() {
+            extend_garage_decals(key, &mut on);
+        }
+        assert_eq!(on.len(), 2);
+        let packed = pack(key, eo_street::STREET_TILE_M as f32, on);
+        assert_eq!(packed.count, 2);
+        assert!(packed.life_cells.is_empty(), "garage floor decals live in the wear grid, not street life");
+        set_garage_floor_decals(false);
+        assert!(!garage_floor_decals());
+        set_garage_floor_decals(true);
+        set_garage_decals(vec![]);
+    }
+
+    #[test]
+    fn world_decals_pack_y_bands_losslessly_and_isolate_levels() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        for kind in [
+            DK_STATION_SCUFF,
+            DK_STATION_VAULT_STREAK,
+            DK_BRIDGE_DECK_WEAR,
+            DK_BRIDGE_JOINT_GRIME,
+            DK_BRIDGE_RUST_STREAK,
+            DK_PLAZA_PATINA,
+        ] {
+            for y in [-22.5f32, -17.8, -11.2, -4.8, 3.5, 58.0, 68.5, 84.25, 225.0, 285.5] {
+                for band in [WORLD_DECAL_BAND_FLOOR, WORLD_DECAL_BAND_TIGHT, WORLD_DECAL_BAND_WALL, WORLD_DECAL_BAND_TALL] {
+                    for alt in [false, true] {
+                        let packed = pack_world_decal_kind(kind, y, band, alt);
+                        assert!(packed < (1 << 23), "{packed:#x} exceeds 2^23 f32 exact threshold");
+                        let gpu_roundtrip = (packed as f32 + 0.5f32) as u32;
+                        assert_eq!(gpu_roundtrip, packed, "lossless f32 roundtrip failed");
+                        let (k_out, y_out, half_out, alt_out) = unpack_world_decal_kind(gpu_roundtrip);
+                        assert_eq!(k_out, kind);
+                        assert!((y_out - y).abs() <= WORLD_DECAL_Y_STEP_M * 0.5 + 1e-5, "{y} -> {y_out}");
+                        assert!((half_out - world_decal_band_half_m(band)).abs() < 1e-6);
+                        assert_eq!(alt_out, alt);
+                    }
+                }
+            }
+        }
+        // Multi-level Embarcadero (-4.8 concourse vs -11.2 muni vs -17.8 bart) & Bay Bridge (58 vs 68.5)
+        // floor bands (+-1.6 m) never overlap!
+        let (_, cy, ch, _) = unpack_world_decal_kind(pack_world_decal_kind(DK_STATION_SCUFF, -4.8, WORLD_DECAL_BAND_FLOOR, false));
+        let (_, my, mh, _) = unpack_world_decal_kind(pack_world_decal_kind(DK_STATION_SCUFF, -11.2, WORLD_DECAL_BAND_FLOOR, false));
+        let (_, by, bh, _) = unpack_world_decal_kind(pack_world_decal_kind(DK_STATION_SCUFF, -17.8, WORLD_DECAL_BAND_FLOOR, false));
+        assert!(cy - ch > my + mh, "concourse band must stay disjoint from muni");
+        assert!(my - mh > by + bh, "muni band must stay disjoint from bart");
+
+        let d1 = WorldDecal::new([1980.0, -4.8, -1640.0], [1.0, -1.0], [18.0, 2.2], DK_STATION_SCUFF, 0.37)
+            .with_band(WORLD_DECAL_BAND_FLOOR)
+            .with_intensity(0.875)
+            .to_decal();
+        let d2 = WorldDecal::new([1980.0, -17.8, -1640.0], [1.0, -1.0], [18.0, 2.2], DK_STATION_VAULT_STREAK, 0.71)
+            .with_alt(true)
+            .to_decal();
+        assert!(d1.priority() <= 2 && d2.priority() <= 2);
+
+        set_world_decals_enabled(true);
+        set_world_decals(vec![d1]);
+        add_world_decals(vec![d2]);
+        assert_eq!(world_decal_count(), 2);
+        let key = ((1980.0f32 / eo_street::STREET_TILE_M as f32).floor() as i32, (-1640.0f32 / eo_street::STREET_TILE_M as f32).floor() as i32);
+        assert!(has_world_decals_in_tile(key));
+        let packed = pack_world_only(key).expect("packed world decals");
+        assert_eq!(packed.count, 2);
+        assert!(packed.life_cells.is_empty());
+
+        set_world_decals_enabled(false);
+        assert!(!has_world_decals_in_tile(key));
+        assert!(pack_world_only(key).is_none());
+        set_world_decals_enabled(true);
+        set_world_decals(vec![]);
+        assert_eq!(world_decal_count(), 0);
     }
 }

@@ -18,6 +18,7 @@ mod hill_rock; // the hill rock's mid ring past the props tiles
 pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and hill rock on the props tiles
 pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
+mod canopy_feed; // (`--canopy-light`) the trees' crowns for the occlusion pass's map (eo-render canopy.rs)
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
 use eo_render::props::{EMPTY, GpuLampLight, GpuPropInstance, GpuWireSeg, INSTANCE_CAPACITY, LAMP_CAPACITY, LIGHT_CAPACITY, WIRE_CAPACITY};
@@ -52,6 +53,8 @@ struct VegRing {
 }
 /// The moored boats' one upload (with `TAG_PROPS`): never a tile's, so never cancelled with one.
 pub const TAG_BOATS: u64 = 1 << 56;
+// Both city-wide blocks survive tile eviction, but only the fleet has moving poses.
+const YARD_FENCE_UPLOAD: u64 = TAG_PROPS | TAG_BOATS | 1;
 /// Tiles load within this of the camera (3D distance to the tile's ground
 /// rectangle) and drop past the second: the street trees' far ring (the
 /// JS window ring is 260 m; past it only silhouettes) with margin.
@@ -234,14 +237,14 @@ pub struct Props2Args {
     /// genus class) draws as that species' arbor tree (eo-props `arbor`; eo-render
     /// `props_lib2::arbor_models`) at the size its street form would draw. Off: the street forms as before.
     pub arbor: bool,
-    /// `--arbor2` (off by default, also in the play look; `--no-arbor2`; with `--arbor`): the arbor trees
+    /// `--arbor2` (off by default, on in the play look since the blind review of 2026-12-05; `--no-arbor2`; with `--arbor`): the arbor trees
     /// grown (eo-props `arbor::grow2`): each pool variant a tree of a size class and a maintenance
     /// history (natural, pollarded, cut back for clearance, sheared), its branches by space
     /// colonization, its wood's girth by the pipe model to its trunk's diameter, its joins collared
     /// and its tips closed (`mesh.rs` `wood2`); a surveyed tree takes a variant of its own recorded
     /// diameter's size class (`arbor::assign_variants_sized`). Off: the arbor trees as before.
     pub arbor2: bool,
-    /// `--leaf-fall` (off by default, also in the play look; `--no-leaf-fall`): now and then a leaf
+    /// `--leaf-fall` (off by default, on in the play look since the blind review of 2026-12-05; `--no-leaf-fall`): now and then a leaf
     /// falls from a street tree near the camera, flutters, tumbles or spins down, drifts with the
     /// wind and lies a few seconds on the ground (eo-render props_leaf_fall.wgsl), its tree's
     /// species' shape, size and shed colours, at its species' rate for the season and its size
@@ -933,6 +936,7 @@ pub struct PropsRuntime {
     /// The moored boats waiting for the props renderer, then their block of the arena (at, n).
     boats_pending: Vec<GpuPropInstance>,
     boat_block: (u32, u32),
+    boat_block_ready: bool,
     boat_bounds: Option<eo_render::props::PropRegion>,
     /// The boats' poses each frame (boats.rs; None with `--no-boat-motion` or no fleet: at rest).
     boat_motion: Option<crate::boats::BoatMotion>,
@@ -1006,6 +1010,7 @@ impl PropsRuntime {
             ti_waiting: vec![],
             boats_pending: vec![],
             boat_block: (0, 0),
+            boat_block_ready: false,
             boat_bounds: None,
             boat_motion: None,
             yards: Default::default(),
@@ -1037,6 +1042,7 @@ impl PropsRuntime {
         // (the ground plants are planted in the vegetation's fine cells: the grid with them too.)
         let veg_grid = if veg_switches.any() || eo_props::ground_plants::any() { world.terrain_grid.clone() } else { None };
         let veg_water = world.water.clone();
+        let veg_farshore = eo_player::world_ground::mountain_collision_enabled().then(|| world.farshore.clone()).flatten();
         let city = world.city.clone(); // the furniture frontage and the service drops read the loaded buildings
         let structures = world.structures.clone(); // the grade-separated roads (`--structures`)
         let supermarket = world.supermarket.as_ref().map(|sm| sm.venue_layout()); // (`--supermarket`)
@@ -1052,6 +1058,7 @@ impl PropsRuntime {
         let turf_fibres = args.park_turf_fibres && cycle_verge;
         let polo_hedge = world.park.is_some() && args.park_polo_hedge;
         let (fleet, fleet_bodies) = (world.fleet.clone(), world.fleet_bodies.clone()); // the moored boats (main.rs)
+        let boat_interiors = world.boat_interiors.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-props-load".into())
@@ -1077,6 +1084,7 @@ impl PropsRuntime {
                     let bodies = (p2.boats && fleet.is_some())
                         .then(|| eo_props::boats::load_bodies(&paths.repo_root).map_err(|e| eprintln!("props: boats not drawn ({e:#})")).ok())
                         .flatten();
+                    let boat_models: Vec<_> = boat_interiors.iter().map(|interior| interior.model.clone()).collect();
                     // the SFMTA sign plates' Blender models (`--no-sign-models`: none, the library as before them).
                     let sign_models = p2
                         .sign_models
@@ -1143,6 +1151,7 @@ impl PropsRuntime {
                         // `--species-lod` (main's `roofs_flags`): each species' own window and far forms.
                         species_lod: eo_props::eztree::species_lod_enabled(),
                         boats: bodies.as_deref(),
+                        boat_interiors: (!boat_models.is_empty()).then_some(boat_models.as_slice()),
                         luminaires: p2.luminaires,
                         sign_models: sign_models.as_ref(),
                         signal_poles: signal_poles.as_ref(),
@@ -1251,7 +1260,7 @@ impl PropsRuntime {
                     let veg = veg_grid.map(|g| {
                         let land = eo_data::LandCover::load(&paths).map_err(|e| eprintln!("vegetation: land cover not read ({e:#}); classes from the greens only")).ok();
                         let cuts = vegetation::portal_ground(world.structures.as_ref()).cloned();
-                        Arc::new(vegetation::VegGround::new(g, world.street.clone(), cuts, land, veg_water, veg_switches, &paths.repo_root, park.clone().filter(|_| site_vegetation)))
+                        Arc::new(vegetation::VegGround::new(g, world.street.clone(), cuts, land, veg_water, veg_farshore, veg_switches, &paths.repo_root, park.clone().filter(|_| site_vegetation)))
                     });
                     // (`--tree-impostors`) the set's layout and the forms' sizes, where the library's street trees carry their camera end
                     let ti_facts = (ti_on && lib.models.iter().any(|m| m.cast[2] != 0))
@@ -1325,7 +1334,9 @@ impl PropsRuntime {
                         eprintln!("props2: {} boats moored", boats.len());
                     }
                     eprintln!("props2: library ready in {library_ms:.0} ms ({} meshes, {} tree species, {} sign variants)", lib.meshes.len(), facts.species, facts.sign_variants);
-                    let fences = crate::yards::fence_instances(&world); // `--yard-detail`
+                    let mut fences = crate::yards::fence_instances(&world); // `--yard-detail`
+                    // the 7th & Harrison underpass's chain-link fences (`--underpass-dressing`), in the same block.
+                    fences.extend(crate::underpass::instances(&world, &eo_data::geo::GeoFrame::of_city(&city.meta)));
                     Ok(Loaded { world, lib, source, facts, wire_look, boats, fences, ti })
                 })();
                 let _ = tx.send(r.map_err(|e| format!("{e:#}")));
@@ -1425,7 +1436,9 @@ impl PropsRuntime {
                 && self.rings.iter().all(|r| r.outbox.is_empty() && r.pending.lock().unwrap().is_empty() && r.slots.values().all(|s| matches!(s, Slot::Resident { .. })))
                 // (`--tree-impostors`) the far trees' impostors up and their estimates and patches written
                 && self.ti.as_ref().is_none_or(|t| t.supplied && t.estimated && t.drawn)
-                && self.ti_waiting.is_empty())
+                && self.ti_waiting.is_empty()
+                // (`--canopy-light`) the crowns' map rastered from the cooked tiles and written
+                && canopy_feed::settled())
     }
 
     /// Resident tiles no longer wanted are still being evicted, a few a pump
@@ -1580,7 +1593,7 @@ impl PropsRuntime {
                     self.boat_bounds = eo_render::props::PropRegion::from_instances(&boats);
                     let rt_boats: Vec<eo_render::rt_scene::RtPropInstance> = boats
                         .iter()
-                        .filter(|p| eo_render::props_lib::is_rt_prop_model(p.model))
+                        // Preserve the fleet index used by released boats.
                         .map(|p| eo_render::rt_scene::RtPropInstance {
                             pos: p.pos,
                             yaw: p.yaw,
@@ -1619,7 +1632,7 @@ impl PropsRuntime {
                             color: [1.0, 1.0, 1.0],
                         })
                         .collect();
-                    let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
+                    let job = Job::new(YARD_FENCE_UPLOAD, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                     self.yards.block = (at, n);
@@ -1631,7 +1644,11 @@ impl PropsRuntime {
         }
         if self.boat_block.1 > 0 {
             if let Some(bm) = self.boat_motion.as_mut() {
-                bm.update(ctx, renderer, self.boat_block, eye);
+                // The initial staged copy must precede writes of changed poses.
+                self.boat_block_ready = self.boat_block_ready || !uploads.pending_tag(TAG_PROPS | TAG_BOATS);
+                if self.boat_block_ready {
+                    bm.update(ctx, renderer, self.boat_block, eye);
+                }
             }
         }
         eo_render::hitch::try_set(&self.camera, eye); // never wait for a worker's lock
@@ -1904,7 +1921,7 @@ impl PropsRuntime {
         gpu.set_resident_bounds(eo_render::props::ResidentPropBounds {
             street: street_bounds,
             yards: self.yards_bounds,
-            boats: self.boat_bounds,
+            boats: self.boat_bounds.map(|bounds| self.boat_motion.as_ref().map_or(bounds, |boats| boats.bounds(bounds))),
             wires: wires_bounds,
         });
         // the city lights take these tiles' lamps; the fallback placement stands down in them.
@@ -1912,6 +1929,7 @@ impl PropsRuntime {
             renderer.look.sky.set_props_tiles(&ctx.queue, self.slots.iter().filter(|(_, s)| matches!(s, Slot::Resident { .. })).map(|(k, _)| *k));
             self.tiles_dirty = false;
         }
+        canopy_feed::pump(ctx, &renderer.look, eye); // (`--canopy-light`) the crowns' map round the eye
         if self.light_count_written != Some(lend) {
             gpu.set_light_count(&ctx.queue, lend);
             self.light_count_written = Some(lend);
@@ -1982,7 +2000,9 @@ impl PropsRuntime {
         }
         self.stats.lamp_channels = self.lamp_src.len();
         if let Some(scene) = renderer.rt_scene() {
-            if self.rt_props_dirty || self.rt_last_eye.is_none_or(|e| e.distance_squared(eye) > 4.0) {
+            let refresh = self.rt_props_dirty || self.rt_last_eye.is_none_or(|e| e.distance_squared(eye) > 4.0);
+            let moved = self.boat_motion.as_ref().is_some_and(|boats| boats.update_ray_poses(&mut self.rt_boats, refresh));
+            if refresh || moved {
                 self.rt_scratch.clear();
                 let r2 = eo_render::rt_scene::RT_PROP_RADIUS_M * eo_render::rt_scene::RT_PROP_RADIUS_M;
                 for s in self.slots.values().chain(self.rings.iter().flat_map(|r| r.slots.values())) {
@@ -2043,13 +2063,13 @@ impl PropsRuntime {
                 let k = (tx, tz);
                 let want = if fine {
                     let (gx, gz) = ((tx as f32 + 0.5) * c, (tz as f32 + 0.5) * c);
-                    let gy = veg.grid.height(gx as f64, gz as f64).unwrap_or(eye.y as f64) as f32;
+                    let gy = veg.fast_height(gx as f64, gz as f64).unwrap_or(eye.y as f64) as f32;
                     let d = h2.sqrt().hypot((eye.y - gy).abs());
                     if d > drop {
                         false
                     } else if d <= load || r.slots.contains_key(&k) {
                         let (x0d, z0d) = (tx as f64 * c as f64, tz as f64 * c as f64);
-                        [(0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().any(|(u, v)| veg.grid.height(x0d + u * c as f64, z0d + v * c as f64).is_some_and(|y| y > eo_water::SEA_LEVEL_Y + 0.3))
+                        [(0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().any(|(u, v)| veg.fast_height(x0d + u * c as f64, z0d + v * c as f64).is_some_and(|y| y > eo_water::SEA_LEVEL_Y + 0.3))
                     } else {
                         false
                     }
@@ -2116,9 +2136,9 @@ impl PropsRuntime {
     }
 
     /// The poses the physics' boat bodies have this frame (eo-player `Harbour::poses`).
-    pub fn set_boat_physics(&mut self, poses: Vec<(usize, glam::DVec3, glam::DQuat)>) {
+    pub fn set_boat_physics(&mut self, poses: Vec<(usize, glam::DVec3, glam::DQuat)>, is_unmoored: impl Fn(usize) -> bool) {
         if let Some(b) = self.boat_motion.as_mut() {
-            b.set_physics(poses);
+            b.set_physics(poses, is_unmoored);
         }
     }
 
@@ -2190,8 +2210,11 @@ impl PropsRuntime {
         }
         cars.sort_by(|a, b| a.0.total_cmp(&b.0));
         // Ring caps, nearest first: at most the ring's cap inside each radius (cumulative).
+        // (`--lot-cars`) the car parks' cars have a budget of their own, `LOT_RING_SHARE`
+        // times the kerbs' in each ring, so a lot full of cars does not empty the kerbs.
         let mut out = vec![];
         let mut taken = 0usize;
+        let mut lot_taken = 0usize;
         let mut cap = 0usize;
         let mut ri = 0;
         let veh_scale = eo_data::groundscale::vehicles() as f32;
@@ -2204,7 +2227,8 @@ impl PropsRuntime {
                 break;
             }
             cap = cap.max(ring[..=ri].iter().map(|r| r.1).sum());
-            if taken >= cap {
+            let in_lot = c.entry == eo_props::lots::LOT_ENTRY;
+            if in_lot && lot_taken >= cap * LOT_RING_SHARE || !in_lot && taken >= cap {
                 continue;
             }
             let Some(model) = lib.model(&c.spec).or_else(|| lib.model("sedan")) else { continue };
@@ -2221,7 +2245,11 @@ impl PropsRuntime {
                 clip_phase: 0.0,
                 clip: 0,
             });
-            taken += 1;
+            if in_lot {
+                lot_taken += 1;
+            } else {
+                taken += 1;
+            }
         }
         self.parked = out;
         self.stats.parked_submitted = self.parked.len();
@@ -2272,6 +2300,13 @@ fn parked_wheel_footprint(spec: Option<&eo_props::data::VehicleSpec>, scale: f64
 ///
 /// Only carriageway samples (`carriageway_near`) within a continuous grade bound are used
 /// so a wheel close to a curb never steps up onto the raised sidewalk and tips the car.
+/// (`--lot-cars`) The car parks' parked cars may fill this many times the kerbs'
+/// ring caps (`vehicleRings`), on a budget of their own: a perf budget, set so
+/// a large lot reads full within the near rings (its stalls hold about 280 cars
+/// within 80 m of a corner at 64 % occupancy), to be trimmed if the bench's
+/// lot path says so.
+const LOT_RING_SHARE: usize = 4;
+
 fn parked_car_pose(
     x: f64,
     ref_y: f64,
@@ -2481,7 +2516,11 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     // a tile with no street tile is the vegetation's alone (land beyond the street world),
     // unless a tunnel's bore runs under it (`--tunnels`): its lamps come through `plan_tile`.
     let planned = world.street.tiles.contains_key(&key) || !world.tunnel_lights(key).is_empty();
-    let TilePlacement { mut props, parked, lights, fittings, trees: settled } = if planned { world.plan_tile(key) } else { TilePlacement::default() }; // mut
+    let TilePlacement { mut props, mut parked, lights, fittings, trees: settled } = if planned { world.plan_tile(key) } else { TilePlacement::default() }; // mut
+    if planned {
+        // (`--garage-structures` with `--lot-cars`) the cars on the garages' decks
+        parked.extend(crate::garage_cars::cars_in_tile(&world, key));
+    }
     let veg = facts.veg.as_deref();
     let mut plants: Vec<eo_landmarks::vegetation::Plant> = vec![];
     // the park trees (tile-trees.js `plantTileTrees` over the
@@ -2658,6 +2697,7 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     };
     // (`--tree-impostors`) the far trees this tile settles, from its tree props as they stand
     let far = if p2.eztree { far_patches(facts, &props, &settled) } else { vec![] };
+    canopy_feed::record(key, &facts.tree_dims, &props); // (`--canopy-light`) its crowns, as they stand
     let signal_hw = facts.signal_poles.as_ref().map(|d| eo_props::signal_poles::hardware(&props, &fittings, d, &hw_options));
     for (pi, p) in props.iter().enumerate() {
         // the walk's kinds (hydrants ... signal cabinets) are `--no-furniture`'s.
@@ -3019,7 +3059,8 @@ pub fn sync_parked(ctx: &GpuContext, renderer: &Renderer, props: &mut PropsRunti
     let focus = crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward());
     if props.on {
         props.set_occupied_stalls(agents.occupied_stalls()); // (`--npc-life`; empty without it)
-        agents.parked = props.parked_agents(agents.lib.as_deref(), cam.eye).to_vec();
+        let hide = &agents.hide_parked; // (`--scale-card`; empty: every car)
+        agents.parked = props.parked_agents(agents.lib.as_deref(), cam.eye).iter().filter(|a| !hide.iter().any(|p| (Vec3::from(a.pos) - Vec3::from(*p)).length() < 0.05)).copied().collect();
         agents.pump(ctx, renderer, focus, 0.0);
     }
     agents.settle(ctx, renderer, focus, 120.0); // `--crowd`: a cut's street, settled (nothing without it)
@@ -3275,7 +3316,7 @@ pub fn props2_poses(world: &crate::World, aspect: f32, far: f32) -> Vec<(String,
         for h in t.props.iter().filter(|p| p.model == Model::Hydrant) {
             let d0 = (h.pos[0] - soma[0]).hypot(h.pos[2] - soma[1]);
             for (_, t2) in &near {
-                for c in &t2.parked {
+                for c in t2.parked.iter().filter(|c| c.entry != eo_props::lots::LOT_ENTRY) {
                     let d = (c.pos[0] - h.pos[0]).hypot(c.pos[2] - h.pos[2]);
                     if d > 5.0 && d < 15.0 && best.as_ref().is_none_or(|b| d0 < b.0) {
                         best = Some((d0, *h, c.clone()));

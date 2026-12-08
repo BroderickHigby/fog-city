@@ -1,0 +1,558 @@
+{
+  "version": "station-modular-v1",
+  "note": "Reusable Embarcadero & San Francisco transit station modular F_UV0_MAPS hero GLBs sculpted and Cycles-baked by scripts/blender-subway/build_station_modular.py using 4K (4096x4096) CC0-1.0 PBR texture sources (ambientCG Metal009, Poly Haven blue_metal_plate & painted_metal_shutter). Frame: glTF Y-up, material 0 `body` carrying 1024x1024 baseline-JPEG albedo, tangent-space normal, and ORM (R=AO, G=roughness, B=metalness) maps plus optional lightweight accent slots.",
+  "cc0Sources": [
+    {
+      "key": "metal_brushed",
+      "source": "ambientcg",
+      "id": "Metal009",
+      "licence": "CC0-1.0",
+      "page": "https://ambientcg.com/view?id=Metal009",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 9536319,
+          "sha256": "3f6c8c6ca8289db1f14d0cb35c7c98e303b614328e56d7cb1fceb02c81e2a743"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/ambientcg/Metal009/x/Metal009_4K-JPG_Roughness.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 7257558,
+          "sha256": "2abdd853150082b153fddca838cc91b0460ebe02f2abbcca744d15e1f748f389"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 20580492,
+          "sha256": "61bfbe2ee019745ffb2117d64a2c864398505b3d66ec188e7a2564c64f9695f9"
+        }
+      ]
+    },
+    {
+      "key": "metal_painted",
+      "source": "polyhaven",
+      "id": "blue_metal_plate",
+      "licence": "CC0-1.0",
+      "page": "https://polyhaven.com/a/blue_metal_plate",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/polyhaven/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 5753951,
+          "sha256": "297bf7902e3b808bfa75629066cd7010a54e0c5c8f8389e1c2cf3b61444d8e76"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/polyhaven/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 6396167,
+          "sha256": "558570872361d2ac1605e46a4c1e604153a25fbb11d4b72d8a0ddce27f0b8502"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/polyhaven/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 4223201,
+          "sha256": "8fc214ed6506e46ed797bd1bd9ec4a3640697a0f0aa91de25185085f2b899777"
+        }
+      ]
+    },
+    {
+      "key": "metal_shutter",
+      "source": "polyhaven",
+      "id": "painted_metal_shutter",
+      "licence": "CC0-1.0",
+      "page": "https://polyhaven.com/a/painted_metal_shutter",
+      "files": [
+        {
+          "role": "albedo",
+          "path": "external/cc0/polyhaven/painted_metal_shutter/painted_metal_shutter_diff_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 9072625,
+          "sha256": "76ef4c5dc63b0e13fd91c35601cfedbbb78af992704098559c296160f4a8a785"
+        },
+        {
+          "role": "roughness",
+          "path": "external/cc0/polyhaven/painted_metal_shutter/painted_metal_shutter_arm_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 10095668,
+          "sha256": "188022ea9ccabbac2ff47597f4546cc0bcb14969a60e7a2732c6d8cee7bec767"
+        },
+        {
+          "role": "normal",
+          "path": "external/cc0/polyhaven/painted_metal_shutter/painted_metal_shutter_nor_gl_4k.jpg",
+          "resolution": [
+            4096,
+            4096
+          ],
+          "bytes": 12037178,
+          "sha256": "9dc8aa8263fa1ee37d94459baed40cb75691b780979f2d4c251f11cd6b6bc39c"
+        }
+      ]
+    }
+  ],
+  "assets": {
+    "cctv_dome_hero": {
+      "path": "public/assets/stations/modular/cctv_dome_hero.glb",
+      "url": "/assets/stations/modular/cctv_dome_hero.glb",
+      "slot": "station_ceiling_security_cctv_dome",
+      "pivotAnchor": "ceiling mount flange top center (0, 0, 0); hangs downward Y in [-0.20, 0.0]",
+      "sha256": "64497c06280f0233a9e5e9ef03491ee36fa6d8912cfe2fe67e52adf8a2108cb8",
+      "bytes": 257040,
+      "triangles": 1468,
+      "dimensionsM": [
+        0.259,
+        0.1927,
+        0.228
+      ],
+      "boundsM": {
+        "min": [
+          -0.114,
+          -0.1927,
+          -0.114
+        ],
+        "max": [
+          0.145,
+          0,
+          0.114
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "status_led",
+        "smoked_dome"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 32874
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 71473
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 86490
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked albedo/normal/ORM atlas (scripts/blender-subway/build_station_modular.py)",
+        "script": "scripts/blender-subway/build_station_modular.py",
+        "scriptSha256": "e408c9f31ef363d37b10684d508a4213ed43c5630dfe9dde1920fa1a9dff88e4",
+        "blender": "5.3.0",
+        "license": "authored for this repository; 4K CC0-1.0 PBR texture sources (ambientCG Metal009, Poly Haven blue_metal_plate & painted_metal_shutter)"
+      }
+    },
+    "electrical_panel_hero": {
+      "path": "public/assets/stations/modular/electrical_panel_hero.glb",
+      "url": "/assets/stations/modular/electrical_panel_hero.glb",
+      "slot": "station_wall_nema_electrical_breaker_panel",
+      "pivotAnchor": "wall backplate bottom center (0, 0, 0); back flush at Z = 0, facing +Z, cabinet height 0.86 m",
+      "sha256": "4da2672f8b54461eada888b331b5dffb9e5944004bc861f563efdc5a6c52cc7f",
+      "bytes": 295068,
+      "triangles": 1488,
+      "dimensionsM": [
+        0.632,
+        1.215,
+        0.189
+      ],
+      "boundsM": {
+        "min": [
+          -0.316,
+          -0.075,
+          0
+        ],
+        "max": [
+          0.316,
+          1.14,
+          0.189
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 59839
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 65069
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 83924
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked albedo/normal/ORM atlas (scripts/blender-subway/build_station_modular.py)",
+        "script": "scripts/blender-subway/build_station_modular.py",
+        "scriptSha256": "e408c9f31ef363d37b10684d508a4213ed43c5630dfe9dde1920fa1a9dff88e4",
+        "blender": "5.3.0",
+        "license": "authored for this repository; 4K CC0-1.0 PBR texture sources (ambientCG Metal009, Poly Haven blue_metal_plate & painted_metal_shutter)"
+      }
+    },
+    "elevator_call_plate_hero": {
+      "path": "public/assets/stations/modular/elevator_call_plate_hero.glb",
+      "url": "/assets/stations/modular/elevator_call_plate_hero.glb",
+      "slot": "station_elevator_landing_hall_call_plate",
+      "pivotAnchor": "wall backplate bottom center (0, 0, 0); back flush at Z = 0, facing +Z, height 0.42 m",
+      "sha256": "2ffa4f8660d8194efd78344c3b7497732f0fd91f8d0062e0a81ad158ce896e33",
+      "bytes": 219196,
+      "triangles": 1228,
+      "dimensionsM": [
+        0.186,
+        0.426,
+        0.0295
+      ],
+      "boundsM": {
+        "min": [
+          -0.093,
+          -0.003,
+          0
+        ],
+        "max": [
+          0.093,
+          0.423,
+          0.0295
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "fire_jewel",
+        "call_up_glow",
+        "call_dn_glow"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 26002
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 60381
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 78016
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked albedo/normal/ORM atlas (scripts/blender-subway/build_station_modular.py)",
+        "script": "scripts/blender-subway/build_station_modular.py",
+        "scriptSha256": "e408c9f31ef363d37b10684d508a4213ed43c5630dfe9dde1920fa1a9dff88e4",
+        "blender": "5.3.0",
+        "license": "authored for this repository; 4K CC0-1.0 PBR texture sources (ambientCG Metal009, Poly Haven blue_metal_plate & painted_metal_shutter)"
+      }
+    },
+    "fire_alarm_sprinkler_hero": {
+      "path": "public/assets/stations/modular/fire_alarm_sprinkler_hero.glb",
+      "url": "/assets/stations/modular/fire_alarm_sprinkler_hero.glb",
+      "slot": "station_wall_fire_alarm_and_sprinkler_assembly",
+      "pivotAnchor": "wall backplate center (0, 0, 0); back flush at Z = 0, facing +Z",
+      "sha256": "18da71bb9f87b3ccd23dd8081febaa6d28f0884c6940047ee57bc676804237dd",
+      "bytes": 258196,
+      "triangles": 1200,
+      "dimensionsM": [
+        0.16,
+        0.396,
+        0.136
+      ],
+      "boundsM": {
+        "min": [
+          -0.08,
+          -0.185,
+          -0.0
+        ],
+        "max": [
+          0.08,
+          0.211,
+          0.136
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body",
+        "strobe_lens",
+        "ruby_bulb"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 24989
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 82312
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 87891
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked albedo/normal/ORM atlas (scripts/blender-subway/build_station_modular.py)",
+        "script": "scripts/blender-subway/build_station_modular.py",
+        "scriptSha256": "e408c9f31ef363d37b10684d508a4213ed43c5630dfe9dde1920fa1a9dff88e4",
+        "blender": "5.3.0",
+        "license": "authored for this repository; 4K CC0-1.0 PBR texture sources (ambientCG Metal009, Poly Haven blue_metal_plate & painted_metal_shutter)"
+      }
+    },
+    "floor_drain_grate_hero": {
+      "path": "public/assets/stations/modular/floor_drain_grate_hero.glb",
+      "url": "/assets/stations/modular/floor_drain_grate_hero.glb",
+      "slot": "station_floor_slotted_trench_drain_grate",
+      "pivotAnchor": "floor center (0, 0, 0); long axis +/-X (1.20 m), width +/-Z (0.24 m), flush Y in [0.001, 0.011]",
+      "sha256": "a15477ee7b9487a4e69575a28526b22bd420dc19bccb92a2570a49e78c6af7ab",
+      "bytes": 345976,
+      "triangles": 1580,
+      "dimensionsM": [
+        1.2,
+        0.0117,
+        0.24
+      ],
+      "boundsM": {
+        "min": [
+          -0.6,
+          0.001,
+          -0.12
+        ],
+        "max": [
+          0.6,
+          0.0127,
+          0.12
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 100098
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 67546
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 98939
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked albedo/normal/ORM atlas (scripts/blender-subway/build_station_modular.py)",
+        "script": "scripts/blender-subway/build_station_modular.py",
+        "scriptSha256": "e408c9f31ef363d37b10684d508a4213ed43c5630dfe9dde1920fa1a9dff88e4",
+        "blender": "5.3.0",
+        "license": "authored for this repository; 4K CC0-1.0 PBR texture sources (ambientCG Metal009, Poly Haven blue_metal_plate & painted_metal_shutter)"
+      }
+    },
+    "transit_bench_hero": {
+      "path": "public/assets/stations/modular/transit_bench_hero.glb",
+      "url": "/assets/stations/modular/transit_bench_hero.glb",
+      "slot": "station_platform_and_concourse_transit_bench",
+      "pivotAnchor": "floor center (0, 0, 0); long axis along +/-X (2.46 m), faces +/-Z (1.12 m), seat top exact 0.455 m",
+      "sha256": "81262c3de8fba2e06982cb837365079dd76b19921e57e65b24827eac830b47d9",
+      "bytes": 739880,
+      "triangles": 3888,
+      "dimensionsM": [
+        2.46,
+        0.912,
+        1.12
+      ],
+      "boundsM": {
+        "min": [
+          -1.23,
+          0,
+          -0.56
+        ],
+        "max": [
+          1.23,
+          0.912,
+          0.56
+        ]
+      },
+      "atlasPx": 1024,
+      "materials": [
+        "body"
+      ],
+      "maps": {
+        "baseColor": true,
+        "normal": true,
+        "metallicRoughness": true
+      },
+      "images": [
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 124061
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 180400
+        },
+        {
+          "mime": "image/jpeg",
+          "baseline": true,
+          "size": [
+            1024,
+            1024
+          ],
+          "bytes": 214216
+        }
+      ],
+      "source": {
+        "generator": "procedural Blender 5.x model + 4K CC0 PBR Cycles-baked albedo/normal/ORM atlas (scripts/blender-subway/build_station_modular.py)",
+        "script": "scripts/blender-subway/build_station_modular.py",
+        "scriptSha256": "e408c9f31ef363d37b10684d508a4213ed43c5630dfe9dde1920fa1a9dff88e4",
+        "blender": "5.3.0",
+        "license": "authored for this repository; 4K CC0-1.0 PBR texture sources (ambientCG Metal009, Poly Haven blue_metal_plate & painted_metal_shutter)"
+      }
+    }
+  }
+}

@@ -410,6 +410,31 @@ fn the_grade_retune_is_opt_in_everywhere() {
     assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--grade-retune", "--no-grade-retune"])).is_ok(), "--connect accepts both forms");
 }
 
+/// (`--people-gait`) Realistic player & NPC locomotion is on with `--play` and
+/// `--play-look` (under `--crowd`), off with `--no-people-gait` or `--no-crowd`,
+/// and off by default in plain runs and `--play --bench` without `--play-look`.
+#[test]
+fn people_gait_switch_toggles_cleanly() {
+    let (_, g_play) = play(&[]);
+    assert_eq!(g_play.people_gait, Some(true), "on in --play");
+    let m_look = main_parse(&["--play-look"]);
+    assert_eq!(m_look.play_globals.as_ref().unwrap().people_gait, Some(true), "on in --play-look");
+    let (_, g_off) = play(&["--no-people-gait"]);
+    assert_eq!(g_off.people_gait, Some(false), "--no-people-gait clears only people_gait");
+    assert_eq!(g_off.people_motion, Some(true), "other crowd switches stay on");
+    let m_off = main_parse(&["--play-look", "--no-people-gait"]);
+    assert_eq!(m_off.play_globals.as_ref().unwrap().people_gait, Some(false), "--play-look --no-people-gait");
+    let (_, g_nocrowd) = play(&["--no-crowd"]);
+    assert_eq!(g_nocrowd.people_gait, Some(false), "--no-crowd turns people_gait off");
+    let (_, g_override) = play(&["--no-crowd", "--people-gait"]);
+    assert_eq!(g_override.people_gait, Some(true), "explicit --people-gait wins after --no-crowd");
+    let plain = main_parse(&[]);
+    assert!(plain.play_globals.is_none(), "plain run keeps default medium without play globals");
+    let (_, _, bg) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+    assert_eq!(bg.people_gait, None, "--play --bench alone keeps its old defaults");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--people-gait", "--no-people-gait"])).is_ok(), "--connect accepts both forms");
+}
+
 /// The play look takes half the shade's sky-blue cast off (`--shade-balance`), with its kill
 /// switch; outside the play look it stays opt-in.
 #[test]
@@ -423,16 +448,18 @@ fn play_look_balances_the_shade() {
     assert_eq!(bits(&main_parse(&[])) & sb, 0, "opt-in outside the play look");
 }
 
-/// `--glass-rt`, `--rt-shadows`, and `--hybrid-rooms` are ON by default in `--play`
-/// and `--play-look` (with `--no-glass-rt`, `--no-rt-shadows`, `--no-hybrid-rooms`,
-/// and `--no-rt-reflect` kill switches), while plain runs and `--quality` tiers keep them OFF.
+/// `--glass-rt` and `--hybrid-rooms` are ON by default in `--play` and `--play-look`
+/// (with `--no-glass-rt`, `--no-hybrid-rooms` and `--no-rt-reflect` kill switches), while
+/// plain runs and `--quality` tiers keep them OFF. `--rt-shadows` left the play look on
+/// 2026-12-03 (PR #49's straight-edged sunlit blocks in the leaf shadows on the road): it
+/// is opt-in everywhere, and `--rt-shadows` still turns it on in the play look.
 #[test]
 fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     let (p, g) = play(&[]);
     assert!(p.look.glass_rt && p.look.lighting.rt_reflect && p.look.unified_reflect && p.look.window_sunlight, "--play enables --glass-rt");
-    assert!(p.look.rt_shadows, "--play enables --rt-shadows");
+    assert!(!p.look.rt_shadows, "--play leaves --rt-shadows off");
     assert!(p.look.hybrid_rooms, "--play enables --hybrid-rooms");
-    assert!(!p.look.rt_refine && !p.look.lighting.rt_gi, "--play does not force --rt-refine or --rt-gi");
+    assert!(p.look.rt_refine && !p.look.lighting.rt_gi, "--play turns --rt-refine on (the blind review of 2026-12-05), not --rt-gi");
 
     let m = main_parse(&["--play-look"]);
     assert_same_frame(&p, &g, &m, "--play-look RT and hybrid rooms");
@@ -446,13 +473,20 @@ fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     // Individual kill switches work cleanly without turning off the others.
     let no_glass = play(&["--no-glass-rt"]).0;
     assert!(!no_glass.look.glass_rt && !no_glass.look.lighting.rt_reflect && !no_glass.look.unified_reflect);
-    assert!(no_glass.look.rt_shadows && no_glass.look.hybrid_rooms && no_glass.look.window_sunlight);
+    assert!(!no_glass.look.rt_shadows && no_glass.look.hybrid_rooms && no_glass.look.window_sunlight);
 
-    let no_shadows = play(&["--no-rt-shadows"]).0;
-    assert!(no_shadows.look.glass_rt && !no_shadows.look.rt_shadows && no_shadows.look.hybrid_rooms);
+    // `--rt-shadows` opts in, in --play and --play-look alike, and changes nothing else.
+    let shadows = play(&["--rt-shadows"]);
+    assert!(shadows.0.look.glass_rt && shadows.0.look.rt_shadows && shadows.0.look.hybrid_rooms);
+    let shadows_m = main_parse(&["--play-look", "--rt-shadows"]);
+    assert_same_frame(&shadows.0, &shadows.1, &shadows_m, "--play-look --rt-shadows");
+    assert!(!play(&["--rt-shadows", "--no-rt-shadows"]).0.look.rt_shadows);
+    let mut back = shadows.0.clone();
+    back.look.rt_shadows = false;
+    assert_same_frame(&back, &shadows.1, &m, "--rt-shadows moves only its own switch");
 
     let no_hybrid = play(&["--no-hybrid-rooms"]).0;
-    assert!(no_hybrid.look.glass_rt && no_hybrid.look.rt_shadows && !no_hybrid.look.hybrid_rooms && no_hybrid.look.window_sunlight);
+    assert!(no_hybrid.look.glass_rt && !no_hybrid.look.rt_shadows && !no_hybrid.look.hybrid_rooms && no_hybrid.look.window_sunlight);
 
     // Plain runs and quality tiers keep all three opt-in.
     for tier in [&[][..], &["--quality", "low"][..], &["--quality", "medium"][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
@@ -461,4 +495,79 @@ fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     }
     let (b, _, _) = parse_full(&raw(&["--play", "--bench"])).unwrap();
     assert!(!b.look.glass_rt && !b.look.rt_shadows && !b.look.hybrid_rooms, "--play --bench without --play-look stays off");
+}
+
+/// (`--far-haze`, `--far-filter`) on in the play look (`--play`, and `--play-look` on any
+/// line), off in a plain run and every `--quality` tier; each `--no-` form takes its own out
+/// (compiled out: the far city as before), and the last of a switch and its `--no-` form wins.
+#[test]
+fn the_far_haze_and_filter_are_play_look_defaults_with_kill_switches() {
+    let feats = |a: &Args| {
+        let f = eo_render::look::ShaderFeatures::of(&a.look, false, false, false);
+        (f.far_haze, f.far_filter)
+    };
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert_eq!(feats(&main_parse(tier)), (false, false), "{tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look"], tier].concat())), (true, true), "--play-look {tier:?}");
+        assert_eq!(feats(&play(tier).0), (true, true), "--play {tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look", "--no-far-haze"], tier].concat())), (false, true), "{tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look", "--no-far-filter"], tier].concat())), (true, false), "{tier:?}");
+        assert_eq!(feats(&play(&[&["--no-far-haze", "--no-far-filter"], tier].concat()).0), (false, false), "--play {tier:?}");
+    }
+    for line in [&["--shots", "views.json", "--out", "caps"][..], &["--scene-cards", "--out", "caps"][..], &["--bench"][..]] {
+        assert_eq!(feats(&main_parse(&[line, &["--play-look", "--no-far-haze", "--no-far-filter"]].concat())), (false, false), "{line:?}");
+        assert_eq!(feats(&main_parse(&[line, &["--play-look", "--no-far-haze", "--far-haze"]].concat())), (true, true), "{line:?}: the last wins");
+    }
+    assert_eq!(feats(&main_parse(&["--far-haze", "--far-filter"])), (true, true), "asked for on a plain line");
+    assert_eq!(feats(&main_parse(&["--far-haze", "--no-far-haze"])), (false, false), "the last wins");
+}
+
+/// (`--air-lens`) off in every default: a plain run, `--play`, `--play-look` and every
+/// `--quality` tier; the line turns it on (compiled in only under the cinematic look) with
+/// `--shots`, `--scene-cards`, `--bench` and `--play-look`, and the last of it and its `--no-`
+/// form wins.
+#[test]
+fn the_air_lens_is_opt_in_everywhere() {
+    let compiled = |a: &Args| eo_render::look::ShaderFeatures::of(&a.look, false, false, false).air_lens;
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.air_lens, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.air_lens, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.air_lens, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.air_lens, "--play --bench --play-look {tier:?}");
+        assert!(!compiled(&main_parse(&[&["--play-look"], tier].concat())), "compiled out in the play look {tier:?}");
+    }
+    for line in [&["--shots", "views.json", "--out", "caps"][..], &["--scene-cards", "--out", "caps"][..], &["--bench"][..]] {
+        let on = main_parse(&[line, &["--play-look", "--air-lens"]].concat());
+        assert!(on.look.air_lens && on.look.look.is_cinematic() && compiled(&on), "{line:?} --play-look --air-lens: on, compiled in");
+        assert!(!main_parse(&[line, &["--play-look", "--air-lens", "--no-air-lens"]].concat()).look.air_lens, "{line:?}: the last wins");
+    }
+    assert!(!compiled(&main_parse(&["--air-lens"])), "no cinematic look: nothing compiled in");
+    assert!(compiled(&main_parse(&["--look", "cinematic", "--air-lens"])));
+    assert!(play(&["--air-lens"]).0.look.air_lens && play(&["--bench", "--play-look", "--air-lens"]).0.look.air_lens);
+    assert!(!play(&["--air-lens", "--no-air-lens"]).0.look.air_lens, "the last wins");
+}
+
+/// (`--canopy-light`, eo-render canopy.rs) The trees' crowns over the ground stay off in every
+/// default: a plain run, `--play`, `--play-look` and every `--quality` tier, compiled out there;
+/// the line turns them on (compiled in where the occlusion pass runs), the last of the switch
+/// and its `--no-` form wins, and `--connect` takes both.
+#[test]
+fn the_canopy_light_is_opt_in_everywhere() {
+    let compiled = |a: &Args| eo_render::look::ShaderFeatures::of(&a.look, false, false, false).canopy_light;
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.canopy_light, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.canopy_light, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.canopy_light, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.canopy_light, "--play --bench --play-look {tier:?}");
+        assert!(!compiled(&main_parse(&[&["--play-look"], tier].concat())), "compiled out in the play look {tier:?}");
+    }
+    let on = main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", "--canopy-light"]);
+    assert!(on.look.canopy_light && on.look.ao && compiled(&on), "--play-look --canopy-light: on, compiled in");
+    let (a, b) = (main_parse(&["--play-look"]), on);
+    assert_eq!((a.look.ao, a.look.screen_gi, a.look.sun_bounce), (b.look.ao, b.look.screen_gi, b.look.sun_bounce), "the occlusion pass's other parts as they were");
+    assert!(play(&["--canopy-light"]).0.look.canopy_light);
+    assert!(!play(&["--canopy-light", "--no-canopy-light"]).0.look.canopy_light, "the last wins");
+    assert!(main_parse(&["--no-canopy-light", "--canopy-light"]).look.canopy_light, "the last wins");
+    assert!(!main_parse(&["--canopy-light", "--no-canopy-light"]).look.canopy_light, "the last wins");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--canopy-light", "--no-canopy-light"])).is_ok(), "--connect accepts both forms");
 }

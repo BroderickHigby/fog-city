@@ -1,0 +1,255 @@
+{
+ "version": "station-signs-v1",
+ "builder": "scripts/blender-subway/build_station_signs.py",
+ "license": "Original project artwork (Apache-2.0); zero third-party copyrighted logos, brands, or imagery",
+ "plates": [
+  {
+   "file": "plates/plate0.jpg",
+   "width": 848,
+   "height": 1264,
+   "bytes": 571512,
+   "sha256": "09d998dcc3db13369e8e5c23a929a672c5b206e8f5d93f0b4bc772afb89ea29e",
+   "source": "Original AI-generated San Francisco photographic plate (zero third-party logos or copyrighted imagery)"
+  },
+  {
+   "file": "plates/plate1.jpg",
+   "width": 848,
+   "height": 1264,
+   "bytes": 639810,
+   "sha256": "066f7c6f9b48ca55318e196c299af9ee1448f83b45a0040a69acba0cef753433",
+   "source": "Original AI-generated San Francisco photographic plate (zero third-party logos or copyrighted imagery)"
+  },
+  {
+   "file": "plates/plate2.jpg",
+   "width": 848,
+   "height": 1264,
+   "bytes": 498057,
+   "sha256": "b5667dd6139c0fcbd6fc4bb89e6ff1c9f82eedfd23074af39adaaa75562df45c",
+   "source": "Original AI-generated San Francisco photographic plate (zero third-party logos or copyrighted imagery)"
+  },
+  {
+   "file": "plates/plate3.jpg",
+   "width": 848,
+   "height": 1264,
+   "bytes": 308208,
+   "sha256": "c3976086f76b187357e7bc4b8b00828f933bfb575ff7640f16739179587d2d80",
+   "source": "Original AI-generated San Francisco photographic plate (zero third-party logos or copyrighted imagery)"
+  },
+  {
+   "file": "plates/plate4.jpg",
+   "width": 848,
+   "height": 1264,
+   "bytes": 481758,
+   "sha256": "74fbff0df4f7dcfa137f3b8a0131d93c6b0a1d5f3c06ccd70abb31c7f3ecd24f",
+   "source": "Original AI-generated San Francisco photographic plate (zero third-party logos or copyrighted imagery)"
+  },
+  {
+   "file": "plates/plate5.jpg",
+   "width": 848,
+   "height": 1264,
+   "bytes": 630976,
+   "sha256": "7d785310b400e1ff296345005dde8bc686fd49002f27f359a28ed7e2d80de032",
+   "source": "Original AI-generated San Francisco photographic plate (zero third-party logos or copyrighted imagery)"
+  }
+ ],
+ "signs": [
+  {
+   "material": "poster0",
+   "file": "poster0.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 3053238,
+   "sha256": "19e7035742b3b2c0327eb719eabb14c8bfa1721b7ac106a7945ae94a6d258d47",
+   "emissive": 0.44,
+   "description": "Golden Gate Bridge & Marin Headlands Coastal Trails backlit photo poster"
+  },
+  {
+   "material": "poster1",
+   "file": "poster1.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 3269016,
+   "sha256": "b13da615c0b86f4557f11c949c2ab9c36a5db9019b1286a9cde4f7e2770277e2",
+   "emissive": 0.44,
+   "description": "San Francisco Conservatory of Flowers backlit photo poster"
+  },
+  {
+   "material": "poster2",
+   "file": "poster2.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 2902218,
+   "sha256": "2886e98af523a9e6dcd0bf65eefc1ad1eb3fbd096c456b51257179accc489ed0",
+   "emissive": 0.44,
+   "description": "San Francisco Bay Waterfront & Commuter Ferry backlit photo poster"
+  },
+  {
+   "material": "poster3",
+   "file": "poster3.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 2208516,
+   "sha256": "715686b6bd39a196eca3ae90c02593aa63a96967c3a2ab699066f67949175e98",
+   "emissive": 0.5,
+   "description": "San Francisco Civic Symphony concert season backlit photo poster"
+  },
+  {
+   "material": "poster4",
+   "file": "poster4.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 2637533,
+   "sha256": "9ea08c48796b7cb7f6ec999f874709565db70ee592b045f50e2128293065918c",
+   "emissive": 0.46,
+   "description": "Maritime Harbor & Historic Tall Ships backlit photo poster"
+  },
+  {
+   "material": "poster5",
+   "file": "poster5.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 3163642,
+   "sha256": "788d3671d288372f297f819421e1ae143c1428f654214608619b985c9e1fcfc6",
+   "emissive": 0.5,
+   "description": "California Coastal Redwoods & Botanical Sanctuary backlit photo poster"
+  },
+  {
+   "material": "poster6",
+   "file": "poster6.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 1190302,
+   "sha256": "2c429aa167b6edb1546ab53b12d4325257ffe755ad57e2ac892ce535b18d70ce",
+   "emissive": 0.44,
+   "description": "Bay Area Regional Rail & SF Muni Metro 1:1 network system map"
+  },
+  {
+   "material": "poster7",
+   "file": "poster7.png",
+   "kind": "poster",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 1198088,
+   "sha256": "44decdad2c37f82790c493e7fc508e0587e7c3d8cfac760f7b34a77aebb58a1b",
+   "emissive": 0.44,
+   "description": "Embarcadero Station 3-level directory & contactless tap-to-ride fare guide"
+  },
+  {
+   "material": "sign_embarcadero_bart",
+   "file": "sign_embarcadero_bart.png",
+   "kind": "wayfinding",
+   "width": 2048,
+   "height": 512,
+   "bytes": 363438,
+   "sha256": "012131319ed91f65ed2cf6b9cabeb27d2e8aecc7c24c5bf2e1768d263a2674c5",
+   "emissive": 0.62,
+   "description": "BART Embarcadero backlit hanging station name sign"
+  },
+  {
+   "material": "sign_embarcadero_muni",
+   "file": "sign_embarcadero_muni.png",
+   "kind": "wayfinding",
+   "width": 2048,
+   "height": 512,
+   "bytes": 454820,
+   "sha256": "923d7e02e337da9e56bf33b649580f2ae7d85a10f1768e94e25a6b0341923a1b",
+   "emissive": 0.62,
+   "description": "SFMTA Muni Metro Embarcadero hanging platform sign with J K L M N T bullets"
+  },
+  {
+   "material": "sign_dir_ew",
+   "file": "sign_dir_ew.png",
+   "kind": "wayfinding",
+   "width": 2048,
+   "height": 512,
+   "bytes": 456028,
+   "sha256": "c886f3590471e7b7e75316829a3411a3f357c1713e73a345669039a74cd9d665",
+   "emissive": 0.62,
+   "description": "Overhead Eastbound / Westbound & Elevators / Stairs / Market St Exit wayfinding sign"
+  },
+  {
+   "material": "sign_exit_market",
+   "file": "sign_exit_market.png",
+   "kind": "wayfinding",
+   "width": 2048,
+   "height": 512,
+   "bytes": 534184,
+   "sha256": "5a6746d4ab5af1b329c1c3c60276715819502f0d946fb4cfaa961dfb9c5b57b6",
+   "emissive": 0.6,
+   "description": "Concourse street exit sign for Market St & Drumm St / Ferry Building"
+  },
+  {
+   "material": "sign_led_bart",
+   "file": "sign_led_bart.png",
+   "kind": "led",
+   "width": 2048,
+   "height": 512,
+   "bytes": 455426,
+   "sha256": "feeb7fcd1937faba2dd2c6213cee75edbfdc5da48f2b1c38cb306d62965bc113",
+   "emissive": 1.95,
+   "description": "BART overhead red/amber dot-matrix LED train arrival board"
+  },
+  {
+   "material": "sign_led_muni",
+   "file": "sign_led_muni.png",
+   "kind": "led",
+   "width": 2048,
+   "height": 512,
+   "bytes": 422262,
+   "sha256": "a847ce5051d85ecd9b32ab0608b4c7b91577727f57fd05f65a5d22428ee9af59",
+   "emissive": 1.95,
+   "description": "Muni Metro overhead amber dot-matrix LED train arrival board"
+  },
+  {
+   "material": "sign_emergency",
+   "file": "sign_emergency.png",
+   "kind": "plaque",
+   "width": 1024,
+   "height": 1536,
+   "bytes": 814994,
+   "sha256": "0fbd50b20a77a312a8a517a9fc771b03f120ad73b5554887e922833ea2fef738",
+   "emissive": 0.0,
+   "description": "Emergency Call Box brushed-metal & polycarbonate safety faceplate"
+  },
+  {
+   "material": "sign_tvm_ui",
+   "file": "sign_tvm_ui.png",
+   "kind": "wayfinding",
+   "width": 1024,
+   "height": 2048,
+   "bytes": 1568107,
+   "sha256": "d49ae75f7099c3a488162e0f336ae2491227febe669c450950094d8261a4094b",
+   "emissive": 0.55,
+   "description": "BART / Clipper Ticket Vending Machine 1:1 front panel UI & stainless hardware deck"
+  },
+  {
+   "material": "sign_agent_booth",
+   "file": "sign_agent_booth.png",
+   "kind": "wayfinding",
+   "width": 2048,
+   "height": 512,
+   "bytes": 414019,
+   "sha256": "97b46aaeb13ebecd192550c062d8714118639dba7127a55d9d74baf54aec185a",
+   "emissive": 0.5,
+   "description": "Station Agent Booth backlit navy/cyan overhead header fascia"
+  },
+  {
+   "material": "sign_booth_monitor",
+   "file": "sign_booth_monitor.png",
+   "kind": "wayfinding",
+   "width": 1024,
+   "height": 1024,
+   "bytes": 861637,
+   "sha256": "0fc3a0fd7f764f9a52343f22ad3090913f4f133bda14c63d0006b1f6739ea33a",
+   "emissive": 0.65,
+   "description": "Station Agent Booth dark-mode transit operations telemetry monitor screen"
+  }
+ ]
+}
