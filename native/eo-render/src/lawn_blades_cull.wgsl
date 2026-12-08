@@ -113,7 +113,7 @@ fn lb_cull_noise2(p: vec2<f32>) -> f32 {
 
 // Shared deterministic world-space aged lawn wear & bare-earth clearing field (mirrored bit-for-bit
 // in `lawn_blades_draw.wgsl` & `landmarks_surface.wgsl` under `LB_LAWN_PHOTOREAL`).
-// Returns vec2(thin_w, bare_w) in [0, 1]: ~31% irregular thinned/patchy zones, ~11% bare-earth clearings.
+// Returns vec2(thin_w, bare_w) in [0, 1]: ~17-22% soft organic density variation, ~3-4% small soft worn pockets.
 fn lb_wear_hash2(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2<f32>(0.1031, 0.1030));
     let d = dot(q, q.yx + 33.33);
@@ -134,20 +134,40 @@ fn lb_wear_noise2(p: vec2<f32>) -> f32 {
 fn lb_lawn_wear(p: vec2<f32>) -> vec2<f32> {
     let w_rot = vec2<f32>(p.x * 0.8660254 - p.y * 0.5, p.x * 0.5 + p.y * 0.8660254);
     let warp = vec2<f32>(
-        lb_wear_noise2(w_rot / 2.6 + vec2<f32>(3.7, 11.3)),
-        lb_wear_noise2(w_rot / 2.6 + vec2<f32>(14.1, 5.9)),
+        lb_wear_noise2(w_rot / 2.1 + vec2<f32>(3.7, 11.3)),
+        lb_wear_noise2(w_rot / 2.1 + vec2<f32>(14.1, 5.9)),
     ) - 0.5;
-    let pw = p + warp * 0.95;
+    let pw = p + warp * 0.65;
     let r1 = vec2<f32>(pw.x * 0.7583619 - pw.y * 0.6518338, pw.x * 0.6518338 + pw.y * 0.7583619);
     let r2 = vec2<f32>(pw.x * -0.3516244 - pw.y * 0.9361412, pw.x * 0.9361412 + pw.y * -0.3516244);
-    let n_mac = lb_wear_noise2(r1 / 7.5 + vec2<f32>(4.2, 9.1));
-    let n_mid = lb_wear_noise2(r2 / 1.9 + vec2<f32>(12.7, 3.4));
-    let n_fin = lb_wear_noise2(pw / 0.62 + vec2<f32>(6.3, 15.8));
-    let n_isl = lb_wear_noise2(pw / 0.34 + vec2<f32>(19.4, 7.2));
-    let f = n_mac * 0.32 + n_mid * 0.40 + n_fin * 0.18 + n_isl * 0.10;
-    let thin_w = smoothstep(0.495, 0.665, f);
-    let bare_w = smoothstep(0.630, 0.735, f);
+    let n_mac = lb_wear_noise2(r1 / 4.2 + vec2<f32>(4.2, 9.1));
+    let n_mid = lb_wear_noise2(r2 / 1.55 + vec2<f32>(12.7, 3.4));
+    let n_fin = lb_wear_noise2(pw / 0.56 + vec2<f32>(6.3, 15.8));
+    let n_isl = lb_wear_noise2(pw / 0.30 + vec2<f32>(19.4, 7.2));
+    let f = n_mac * 0.22 + n_mid * 0.42 + n_fin * 0.24 + n_isl * 0.12;
+    let thin_w = smoothstep(0.568, 0.720, f);
+    let bare_w = smoothstep(0.680, 0.785, f);
     return vec2<f32>(thin_w, bare_w);
+}
+
+// Smoothly suppress open-hillside `bare_w` around Dolores Park foreground SW rim palm bases
+// (`golden_park` & `golden_park_exact`; mirrored 1:1 in `lawn_blades_draw.wgsl` & `landmarks_surface.wgsl`).
+fn lb_rim_palm_bare_guard(p: vec2<f32>) -> f32 {
+    if (p.x < -716.0 || p.x > -682.0 || p.y < 2084.0 || p.y > 2144.0) {
+        return 1.0;
+    }
+    var rim_palms = array<vec2<f32>, 10>(
+        vec2<f32>(-695.75, 2090.57), vec2<f32>(-696.94, 2096.90),
+        vec2<f32>(-700.38, 2102.83), vec2<f32>(-696.20, 2104.18),
+        vec2<f32>(-695.74, 2109.58), vec2<f32>(-701.39, 2111.92),
+        vec2<f32>(-708.26, 2112.38), vec2<f32>(-704.46, 2114.50),
+        vec2<f32>(-692.69, 2126.44), vec2<f32>(-691.86, 2131.18),
+    );
+    var d_min = 100.0;
+    for (var i = 0u; i < 10u; i = i + 1u) {
+        d_min = min(d_min, distance(p, rim_palms[i]));
+    }
+    return smoothstep(3.2, 6.2, d_min);
 }
 
 fn lb_unpack_snorm8(b: u32) -> f32 {
@@ -325,6 +345,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     var e_vec = vec2<f32>(0.0);
     var e_hits = 0.0;
     var hits_r1 = 0.0;
+    var hits_r3 = 0.0;
     if (LB_LAWN_PHOTOREAL) {
         // Exact sub-2 m `ground_overlay` height & slope reconstruction (0.25 m cell) so narrow
         // sloped median shoulders (`shadow_curb`) & curb aprons never bury blades beneath a 2 m chord.
@@ -410,6 +431,11 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         if (lb_mask_bit(chunk, imx + 2, imz)) { e_vec = e_vec + vec2<f32>( 0.38, 0.0); e_hits = e_hits + 0.38; }
         if (lb_mask_bit(chunk, imx, imz - 2)) { e_vec = e_vec + vec2<f32>(0.0, -0.38); e_hits = e_hits + 0.38; }
         if (lb_mask_bit(chunk, imx, imz + 2)) { e_vec = e_vec + vec2<f32>(0.0,  0.38); e_hits = e_hits + 0.38; }
+        // Radius-3 (~0.38-0.45 m) mask check detects the foot-trafficked sidewalk/walkway border band.
+        if (lb_mask_bit(chunk, imx - 3, imz)) { hits_r3 = hits_r3 + 1.0; }
+        if (lb_mask_bit(chunk, imx + 3, imz)) { hits_r3 = hits_r3 + 1.0; }
+        if (lb_mask_bit(chunk, imx, imz - 3)) { hits_r3 = hits_r3 + 1.0; }
+        if (lb_mask_bit(chunk, imx, imz + 3)) { hits_r3 = hits_r3 + 1.0; }
         let max_cell_lw = max(max(d00.w, d10.w), max(d01.w, d11.w));
         if (e_hits > 0.0 && max_cell_lw >= 0.45 && (lawn_w >= 0.03 || ov_grass > 0.5)) {
             lawn_w = max(lawn_w, max_cell_lw * 0.92);
@@ -589,6 +615,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     var flush_edge = false;
     var wall_foot = false;
     var wall_k = 0.0;
+    var edge_clump_k = 0.0;
     var edge_lean = vec2<f32>(0.0);
     if (LB_LAWN_PHOTOREAL) {
         near_edge = hits_r1 > 0.0;
@@ -610,6 +637,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             let b_clump = lb_cull_noise2(vec2<f32>(wx, wz) / 0.48 + vec2<f32>(5.3, 1.9)) * 0.56
                 + lb_cull_noise2(vec2<f32>(wx, wz) / 1.35 + vec2<f32>(11.2, 7.4)) * 0.44;
             let clump_k = smoothstep(0.20, 0.74, b_clump);
+            edge_clump_k = clump_k;
             let direct_edge = smoothstep(0.22, 1.05, e_hits);
             let wall_edge = smoothstep(0.16, 0.85, e_hits);
             if (wall_nearby) {
@@ -642,33 +670,58 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    // Shared world-space aged lawn wear & bare-earth clearings under `LB_LAWN_PHOTOREAL`:
-    // mid-distance worn spots clear down to ~6% sparse rim blades, while close-up (< 9 m) worn
-    // pockets keep ~28-40% irregular clumps of short stubby dry blades (`0.28-0.58x` height) over
-    // gritty California earth; strictly suppressed on steep curb skirts, Dolores St median, and walls.
+    // Shared world-space aged lawn wear & concentrated sidewalk-seam wear under `LB_LAWN_PHOTOREAL`:
+    // open hillside keeps only ~3-4% subtle soft-edged worn dirt/thatch pockets + ~17-22% organic
+    // density variation (zero muddy craters, suppressed around foreground palm bases and strictly
+    // zero across `is_median` so `shadow_curb` keeps lush velvety foreground density); foot-traffic
+    // wear concentrates along flush sidewalk/walkway seams (`0..0.45 m`) while preserving bold
+    // overhanging lip clumps.
     var wear_keep = 1.0;
     var wear_h_mul = 1.0;
     var near_stub_k = 0.0;
+    var wear_bare_cull = 0.0;
     if (LB_LAWN_PHOTOREAL) {
         let slope_guard = smoothstep(0.76, 0.93, n.y);
         let curb_guard = select(1.0, 0.0, ov_grass > 0.5 && (near_edge || n.y < 0.92));
         let wall_guard = select(1.0, 0.0, wall_foot);
-        let flush_guard = select(1.0, 0.35, flush_edge);
         let base_guard = slope_guard * curb_guard * wall_guard;
-        if (base_guard > 0.01) {
-            let raw_wear = lb_lawn_wear(vec2<f32>(wx, wz));
-            let is_median = wx > -588.0 && wx < -556.0 && wz > 1845.0 && wz < 2175.0;
-            let thin_w = raw_wear.x * base_guard * select(1.0, 0.55, is_median) * select(1.0, 0.65, flush_edge);
-            let bare_w = select(raw_wear.y * base_guard * flush_guard, 0.0, is_median);
+        let is_median = wx > -588.0 && wx < -556.0 && wz > 1845.0 && wz < 2175.0;
+        if (base_guard > 0.01 && !is_median) {
+            let p_w = vec2<f32>(wx, wz);
+            let raw_wear = lb_lawn_wear(p_w);
+            let palm_guard = lb_rim_palm_bare_guard(p_w) * smoothstep(0.5, 2.8, trunk_clear);
+            // Concentrated organic foot-traffic wear along flush sidewalk/walkway seams (`0..0.45 m`),
+            // excluding retaining-wall vicinity and protecting bold overhanging concrete-lip clumps.
+            var seam_wear_k = 0.0;
+            if (flush_edge || hits_r3 > 0.0) {
+                let wmx = imx / 4;
+                let wmz = imz / 4;
+                let seam_wall = lb_wall_bit(chunk, wmx, wmz)
+                    || lb_wall_bit(chunk, wmx - 1, wmz)
+                    || lb_wall_bit(chunk, wmx + 1, wmz)
+                    || lb_wall_bit(chunk, wmx, wmz - 1)
+                    || lb_wall_bit(chunk, wmx, wmz + 1);
+                if (!seam_wall) {
+                    let seam_prox = select(0.58, 1.0, flush_edge);
+                    let seam_n = lb_wear_noise2(p_w / 0.85 + vec2<f32>(7.3, 4.1)) * 0.60
+                        + lb_wear_noise2(p_w / 0.32 + vec2<f32>(13.5, 2.9)) * 0.40;
+                    let seam_pocket = smoothstep(0.28, 0.78, seam_n);
+                    let lip_tuft_keep = select(0.0, smoothstep(0.32, 0.70, edge_clump_k) * 0.85, hits_r1 > 0.0);
+                    seam_wear_k = seam_prox * seam_pocket * (1.0 - lip_tuft_keep);
+                }
+            }
+            let thin_w = clamp(raw_wear.x * base_guard + seam_wear_k * 0.62 * base_guard, 0.0, 1.0);
+            let bare_w = clamp(raw_wear.y * base_guard * palm_guard + seam_wear_k * 0.34 * base_guard * palm_guard, 0.0, 1.0);
+            wear_bare_cull = bare_w;
             near_stub_k = 1.0 - smoothstep(4.0, 9.5, dist);
-            let bare_floor = mix(0.06, 0.34, near_stub_k);
-            let thin_floor = mix(0.46, 0.54, near_stub_k);
+            let bare_floor = mix(0.18, 0.42, near_stub_k);
+            let thin_floor = mix(0.62, 0.68, near_stub_k);
             wear_keep = mix(mix(1.0, thin_floor, thin_w), bare_floor, bare_w);
             let h_wear = lb_hash_cell(wx_i, wz_i, ring_salt ^ 0x517cc1b7u);
             if (h_wear > wear_keep) {
                 return;
             }
-            wear_h_mul = mix(1.0, 0.70, thin_w) * mix(1.0, mix(0.56, 0.34, near_stub_k), bare_w);
+            wear_h_mul = mix(1.0, 0.76, thin_w) * mix(1.0, mix(0.60, 0.40, near_stub_k), bare_w);
         }
     }
 
@@ -755,11 +808,22 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             let sh1 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x85ebca6bu * (k + 3u)));
             let sh2 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0xc2b2ae35u * (k + 5u)));
             let sh3 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x27d4eb2fu * (k + 7u)));
-            if (wear_keep < 0.99) {
-                // Keep irregular stubby mini-clumps (k==1) inside close-up worn spots, dropping dense fill (k>=2) rapidly.
-                let sub_wear_keep = clamp(wear_keep * mix(1.02, 0.90, near_stub_k) - mix(0.12, 0.16, near_stub_k) * f32(k), 0.0, 1.0);
+            if (wear_bare_cull > 0.18) {
+                // Reserve aggressive near-field sub-tuft thinning strictly for genuine bare pockets (`bare_w > 0.18`).
+                let bare_sub_t = smoothstep(0.18, 0.65, wear_bare_cull);
+                let sub_wear_keep = mix(
+                    1.0,
+                    clamp(wear_keep * mix(1.02, 0.90, near_stub_k) - mix(0.12, 0.16, near_stub_k) * f32(k), 0.0, 1.0),
+                    bare_sub_t,
+                );
                 let sh_wear = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x517cc1b7u * (k + 1u)));
                 if (sh_wear > sub_wear_keep) {
+                    continue;
+                }
+            } else if (wear_keep < 0.98) {
+                // Gentle smooth proportional thinning in softly thinned pockets (zero abrupt cliff).
+                let sh_wear = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x517cc1b7u * (k + 1u)));
+                if (sh_wear > mix(1.0, wear_keep, 0.55)) {
                     continue;
                 }
             }
