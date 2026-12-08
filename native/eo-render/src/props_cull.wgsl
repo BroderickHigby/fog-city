@@ -198,6 +198,14 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (inst.model >= pr.counts.w) {
         return;
     }
+    // Keep wild coastal scrub mounds/shrubs off the Embarcadero Plaza cobblestone pavers
+    // at cull time (zero vertices drawn and zero `discard;` needed in `prop-opaque`).
+    let is_wild_shrub = (inst.model >= PR_VEG_BASE + 3u && inst.model < PR_VEG_BASE + PR_VEG_GRASS)
+        || (inst.model >= PR_VEG_BASE + PR_VEG_MOUND && inst.model < PR_VEG_BASE + PR_VEG_MOUND_END)
+        || (inst.model >= PR_VEG_BASE + PR_VEG_SPECIES && inst.model < PR_VEG_BASE + PR_VEG_SPECIES_END);
+    if (is_wild_shrub && inst.pos.x > 2692.0 && inst.pos.x < 2878.0 && inst.pos.z > -2486.0 && inst.pos.z < -2238.0) {
+        return;
+    }
     let m = pr_models[inst.model];
     if (pr_veg_scale(inst) <= 0.0) {
         return; // thinned out at this distance (vegetation)
@@ -237,12 +245,16 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     // role of the JS caster policy: small kit casts into the near cascade only).
     // A yard plant (pr_reach under 1) casts into the near cascade only, at its
     // coarsest level: a garden holds thousands, and a shrub's shadow is a soft mass.
+    // Small props (< 1.8 m radius in cascade 1, < 3.5 m in cascade 2) are sub-texel
+    // in outer cascades, and mid-range/outer-cascade casters use their coarsest LOD.
     let yard = pr_reach(inst) < 1.0;
     for (var c = 0u; c < 3u; c = c + 1u) {
-        if ((pr.mode.x & (2u << c)) == 0u || c >= m.casts.x || !pr_in_cascade(c, s) || (yard && c > 0u)) {
+        if ((pr.mode.x & (2u << c)) == 0u || c >= m.casts.x || (yard && c > 0u)
+            || (c == 1u && (s.r < 2.2 || d > 98.0)) || (c == 2u && (s.r < 4.0 || d > 145.0)) || !pr_in_cascade(c, s)) {
             continue;
         }
-        let ordinary = pr_mesh_at(m, select(max(lod, min(c + 1u, 2u)), 2u, yard));
+        let shadow_lod = select(max(lod, min(c + 1u, 2u)), 2u, yard || c >= 1u || d > 10.0);
+        let ordinary = pr_mesh_at(m, shadow_lod);
         let mesh = select(ordinary, m.meshes.w, c == 0u && m.meshes.w != PR_NONE && dl < m.lod.z);
         if (mesh != PR_NONE) {
             pr_records[i * PR_VIEWS + 1u + c] = pr_take(1u + c, mesh);
@@ -276,14 +288,16 @@ fn pr_glass_cmd(mesh: PrMesh, view: u32, instances: u32, first_instance: u32) {
 // workgroup storage is 31,816 bytes, under Apple's 32 KB ceiling (props.rs checks it).
 const PR_MESH_MAX: u32 = 1280u;
 const PR_CHUNK: u32 = 5u; // PR_MESH_MAX / 256
-var<workgroup> pr_wg: array<u32, 7680>; // PR_VIEWS * PR_MESH_MAX
-var<workgroup> pr_wg_total: array<u32, 6>; // PR_VIEWS
-var<workgroup> pr_wg_tail: array<u32, 12>; // PR_VIEWS * 2
+// One workgroup per view (`offsets` is dispatched PR_VIEWS wide): a view's offsets and
+// command lists read and write only that view's counts, commands and list counts, so
+// the views run side by side instead of one after another in a single workgroup.
+var<workgroup> pr_wg: array<u32, 1280>; // PR_MESH_MAX: this view's per-mesh offsets
+var<workgroup> pr_wg_total: array<u32, 1>; // this view's instance total
 var<workgroup> pr_wg_blk: array<u32, 256>; // 256-thread parallel scan / reduction scratch
 
-fn pr_wg_count(v: u32, j: u32, meshes: u32) -> u32 {
-    let next = select(pr_wg_total[v], pr_wg[v * PR_MESH_MAX + j + 1u], j + 1u < meshes);
-    return next - pr_wg[v * PR_MESH_MAX + j];
+fn pr_wg_count(j: u32, meshes: u32) -> u32 {
+    let next = select(pr_wg_total[0], pr_wg[j + 1u], j + 1u < meshes);
+    return next - pr_wg[j];
 }
 
 // Parallel 256-thread inclusive Hillis-Steele prefix sum of `pr_wg_blk` in place.
@@ -302,76 +316,70 @@ fn pr_wg_scan256(t: u32) {
 }
 
 @compute @workgroup_size(256)
-fn offsets(@builtin(local_invocation_index) t: u32) {
+fn offsets(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3<u32>) {
+    let v = wg.x;
     let meshes = pr.counts.y;
     let cap = pr.counts.z;
     let mode_y = pr.mode.y;
+    if (v >= PR_VIEWS || (mode_y & (1u << v)) == 0u) {
+        return;
+    }
     let lo = t * PR_CHUNK;
     let hi = min(lo + PR_CHUNK, meshes);
 
-    // Phase 1: parallel prefix sum of per-mesh counts and triangle stats per active view.
-    for (var v = 0u; v < PR_VIEWS; v = v + 1u) {
-        if ((mode_y & (1u << v)) == 0u) {
-            continue;
-        }
-        let base = v * PR_MESH_MAX;
-        var local_sum = 0u;
-        var local_tris = 0u;
-        for (var j = lo; j < hi; j = j + 1u) {
-            let n = atomicLoad(&pr_counts[v * meshes + j]);
-            pr_wg[base + j] = local_sum;
-            if (n > 0u) {
-                let mesh = pr_meshes[j];
-                local_tris = local_tris + n * (mesh.count + mesh.cut_count) / 3u;
+    // Phase 1: parallel prefix sum of the view's per-mesh counts, and its triangle stats.
+    var local_sum = 0u;
+    var local_tris = 0u;
+    for (var j = lo; j < hi; j = j + 1u) {
+        let n = atomicLoad(&pr_counts[v * meshes + j]);
+        pr_wg[j] = local_sum;
+        if (n > 0u) {
+            let mesh = pr_meshes[j];
+            local_tris = local_tris + n * (mesh.count + mesh.cut_count) / 3u;
 // mg:on+
-                if (v == 0u || v == 4u) { local_tris += n * mesh.glass_count / 3u; }
+            if (v == 0u || v == 4u) { local_tris += n * mesh.glass_count / 3u; }
 // mg:end
-                local_sum = local_sum + n;
-            }
+            local_sum = local_sum + n;
         }
-        pr_wg_blk[t] = local_sum;
-        pr_wg_scan256(t);
-        var blk_off = 0u;
-        if (t > 0u) {
-            blk_off = pr_wg_blk[t - 1u];
-        }
-        let total = pr_wg_blk[255u];
-        for (var j = lo; j < hi; j = j + 1u) {
-            let off = blk_off + pr_wg[base + j];
-            pr_wg[base + j] = off;
-            atomicStore(&pr_counts[(PR_VIEWS + v) * meshes + j], off);
+    }
+    pr_wg_blk[t] = local_sum;
+    pr_wg_scan256(t);
+    var blk_off = 0u;
+    if (t > 0u) {
+        blk_off = pr_wg_blk[t - 1u];
+    }
+    let total = pr_wg_blk[255u];
+    for (var j = lo; j < hi; j = j + 1u) {
+        let off = blk_off + pr_wg[j];
+        pr_wg[j] = off;
+        atomicStore(&pr_counts[(PR_VIEWS + v) * meshes + j], off);
 // mg:on+
-            pr_glass_cmd(pr_meshes[j], v, atomicLoad(&pr_counts[v * meshes + j]), v * pr.counts.z + off);
+        pr_glass_cmd(pr_meshes[j], v, atomicLoad(&pr_counts[v * meshes + j]), v * pr.counts.z + off);
 // mg:end
-        }
-        if (t == 0u) {
-            pr_wg_total[v] = total;
-            atomicStore(&pr_stats[v * 2u], total);
-        }
-        workgroupBarrier();
-        pr_wg_blk[t] = local_tris;
-        workgroupBarrier();
-        for (var stride = 128u; stride > 0u; stride = stride >> 1u) {
-            if (t < stride) {
-                pr_wg_blk[t] = pr_wg_blk[t] + pr_wg_blk[t + stride];
-            }
-            workgroupBarrier();
-        }
-        if (t == 0u) {
-            atomicStore(&pr_stats[v * 2u + 1u], pr_wg_blk[0u]);
+    }
+    if (t == 0u) {
+        pr_wg_total[0] = total;
+        atomicStore(&pr_stats[v * 2u], total);
+    }
+    workgroupBarrier();
+    pr_wg_blk[t] = local_tris;
+    workgroupBarrier();
+    for (var stride = 128u; stride > 0u; stride = stride >> 1u) {
+        if (t < stride) {
+            pr_wg_blk[t] = pr_wg_blk[t] + pr_wg_blk[t + stride];
         }
         workgroupBarrier();
     }
+    if (t == 0u) {
+        atomicStore(&pr_stats[v * 2u + 1u], pr_wg_blk[0u]);
+    }
+    workgroupBarrier();
 
-    // Phase 2: parallel command list compaction per active (view, part), preserving mesh order.
-    // Empty views (`total == 0u`) skip all global mesh reads and immediately zero their slots.
-    for (var k = 0u; k < PR_VIEWS * 2u; k = k + 1u) {
-        let v = k / 2u;
-        if ((mode_y & (1u << v)) == 0u) {
-            continue;
-        }
-        let cut = (k & 1u) == 1u;
-        let total = pr_wg_total[v];
+    // Phase 2: parallel command list compaction per part (k = 2v: the main part, 2v + 1: the cut part),
+    // preserving mesh order. An empty view (`total == 0u`) skips the mesh reads and zeroes its slots.
+    for (var part = 0u; part < 2u; part = part + 1u) {
+        let k = v * 2u + part;
+        let cut = part == 1u;
 // lp:off+
         let main_end = meshes;
 // lp:on+
@@ -383,7 +391,7 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
         var m_main = 0u;
         if (total > 0u) {
             for (var j = lo; j < main_hi; j = j + 1u) {
-                let n = pr_wg_count(v, j, meshes);
+                let n = pr_wg_count(j, meshes);
                 if (n > 0u) {
                     let mesh = pr_meshes[j];
                     let cnt = select(mesh.count, mesh.cut_count, cut);
@@ -404,17 +412,16 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
         if (m_main != 0u) {
             for (var j = lo; j < main_hi; j = j + 1u) {
                 if ((m_main & (1u << (j - lo))) != 0u) {
-                    let n = pr_wg_count(v, j, meshes);
+                    let n = pr_wg_count(j, meshes);
                     let mesh = pr_meshes[j];
                     let cnt = select(mesh.count, mesh.cut_count, cut);
                     let first = select(mesh.first, mesh.cut_first, cut);
-                    pr_write_cmd(k * meshes + slot, cnt, n, first, mesh.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
+                    pr_write_cmd(k * meshes + slot, cnt, n, first, mesh.base_vertex, v * cap + pr_wg[j]);
                     slot = slot + 1u;
                 }
             }
         }
         if (t == 0u) {
-            pr_wg_tail[k] = cursor_total;
             pr_list_counts[k] = cursor_total;
         }
         for (var j = cursor_total + t; j < main_end; j = j + 256u) {
@@ -429,7 +436,7 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
             var m_lp = 0u;
             if (total > 0u) {
                 for (var j = lp_lo; j < hi; j = j + 1u) {
-                    let n = pr_wg_count(v, j, meshes);
+                    let n = pr_wg_count(j, meshes);
                     if (n > 0u && pr_meshes[j].cut_count > 0u) {
                         m_lp = m_lp | (1u << (j - lo));
                         c_lp = c_lp + 1u;
@@ -446,9 +453,9 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
             if (m_lp != 0u) {
                 for (var j = lp_lo; j < hi; j = j + 1u) {
                     if ((m_lp & (1u << (j - lo))) != 0u) {
-                        let n = pr_wg_count(v, j, meshes);
+                        let n = pr_wg_count(j, meshes);
                         let lp = pr_meshes[j];
-                        pr_write_cmd(k * meshes + PR_LP_FIRST + lp_slot, lp.cut_count, n, lp.cut_first, lp.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
+                        pr_write_cmd(k * meshes + PR_LP_FIRST + lp_slot, lp.cut_count, n, lp.cut_first, lp.base_vertex, v * cap + pr_wg[j]);
                         lp_slot = lp_slot + 1u;
                     }
                 }

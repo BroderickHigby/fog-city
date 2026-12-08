@@ -209,3 +209,115 @@ fn pg_irradiance(s: PgSel, n: vec3<f32>) -> vec3<f32> {
     }
     return max(e, vec3<f32>(0.0));
 }
+
+// sf:INTERIOR_VOLUMES+
+// Lagarde (2012) ray-AABB parallax correction for a box-bounded interior reflection cubemap:
+// projects reflection ray `r` from fragment `world` onto `[box_min, box_max]` and returns the
+// normalized lookup direction from `probe_pos` to the box intersection.
+fn pg_box_parallax(world: vec3<f32>, r: vec3<f32>, probe_pos: vec3<f32>, box_min: vec3<f32>, box_max: vec3<f32>) -> vec3<f32> {
+    let rd = normalize(r);
+    let safe_r = select(rd, vec3<f32>(1e-5), abs(rd) < vec3<f32>(1e-5));
+    let inv_r = vec3<f32>(1.0) / safe_r;
+    let t0 = (box_min - world) * inv_r;
+    let t1 = (box_max - world) * inv_r;
+    let tmax = max(t0, t1);
+    let dist = max(min(min(tmax.x, tmax.y), tmax.z), 0.15);
+    let hit_pos = world + rd * dist;
+    return normalize(hit_pos - probe_pos);
+}
+
+// Sample a single entry of `lx_probe_table` (handling cross-fade `q.z` between `q.x` and `q.y`).
+fn pg_sample_entry(entry_idx: u32, d: vec3<f32>, lod: f32) -> vec3<f32> {
+    let q = lx_probe_table[PG_ENTRY + 2u * entry_idx + 1u];
+    var s: PgSel;
+    s.slots = vec4<f32>(q.x, q.y, 0.0, 0.0);
+    s.w = vec4<f32>(q.z, 1.0 - q.z, 0.0, 0.0);
+    s.n = select(2u, 1u, q.z >= 1.0);
+    s.cover = 1.0;
+    s.y = 0.0;
+    return pg_sample(s, d, lod);
+}
+
+// Sample up to 2 parallax-corrected interior reflection cubemaps from `lx_probe_grid` whose
+// capture origins lie inside `[box_min - 2.0, box_max + 2.0]` (or match `slot_hint >= 0.0`).
+// Returns `vec4(radiance, weight)` where `weight == 0.0` means no captured interior probe covers
+// this volume yet (callers blend seamlessly with `iv_env_fallback`).
+fn pg_sample_interior(
+    world: vec3<f32>,
+    r: vec3<f32>,
+    rough: f32,
+    box_min: vec3<f32>,
+    box_max: vec3<f32>,
+    slot_hint: f32,
+) -> vec4<f32> {
+    if (!PG_SHADER) {
+        return vec4<f32>(0.0);
+    }
+    let nu = pg_nu(world.y);
+    let n = u32(lx_probe_table[nu].x + 0.5);
+    if (n == 0u) {
+        return vec4<f32>(0.0);
+    }
+    let b_lo = box_min - vec3<f32>(2.0);
+    let b_hi = box_max + vec3<f32>(2.0);
+    let has_box = all(box_max > box_min + vec3<f32>(0.25));
+    var w1 = 0.0;
+    var w2 = 0.0;
+    var i1 = 0u;
+    var i2 = 0u;
+    var p1 = vec3<f32>(0.0);
+    var p2 = vec3<f32>(0.0);
+    var cov = 0.0;
+    for (var e = 0u; e < n; e = e + 1u) {
+        let pe = lx_probe_table[PG_ENTRY + 2u * e];
+        if (pe.w <= 0.001) {
+            continue;
+        }
+        if (has_box && (any(pe.xyz < b_lo) || any(pe.xyz > b_hi))) {
+            continue;
+        }
+        let dv = world - pe.xyz;
+        let d2 = dot(dv, dv);
+        let w = pe.w / (d2 + 9.0);
+        cov = max(cov, pe.w);
+        if (w > w1) {
+            w2 = w1;
+            i2 = i1;
+            p2 = p1;
+            w1 = w;
+            i1 = e;
+            p1 = pe.xyz;
+        } else if (w > w2) {
+            w2 = w;
+            i2 = e;
+            p2 = pe.xyz;
+        }
+    }
+    if (w1 <= 0.0 && slot_hint >= 0.0) {
+        let hi = u32(slot_hint + 0.5);
+        if (hi < n) {
+            let pe = lx_probe_table[PG_ENTRY + 2u * hi];
+            if (pe.w > 0.001) {
+                w1 = pe.w;
+                i1 = hi;
+                p1 = pe.xyz;
+                cov = pe.w;
+            }
+        }
+    }
+    if (w1 <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let lod = pg_lod(max(rough, 0.04));
+    let d1 = select(normalize(r), pg_box_parallax(world, r, p1, box_min, box_max), has_box);
+    var rad = pg_sample_entry(i1, d1, lod);
+    let single_only = slot_hint < -1.5;
+    if (!single_only && rough <= 0.48 && w2 > 0.001 * w1) {
+        let d2 = select(normalize(r), pg_box_parallax(world, r, p2, box_min, box_max), has_box);
+        let rad2 = pg_sample_entry(i2, d2, lod);
+        let share = w2 / (w1 + w2);
+        rad = mix(rad, rad2, share);
+    }
+    return vec4<f32>(max(rad, vec3<f32>(0.0)), clamp(cov, 0.0, 1.0));
+}
+// sf:end

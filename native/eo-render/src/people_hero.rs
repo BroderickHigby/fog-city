@@ -769,13 +769,18 @@ pub fn hero_shader_sources(features: HeroPeopleFeatures, debug_ids: bool) -> Her
     }
 }
 
-/// The city's ambient volume (ambient.wgsl, its plane and both levels) for the hero's fill
-/// (people_hero_common.wgsl `hero_indirect_irradiance`), with the street's own sky read at the
-/// point as the agents' module reads it (`AMB_OL_STREET` off), and the physical daylight's
-/// weight it reads (look_light.wgsl `lk_phys`).
+/// The city's ambient volume (ambient.wgsl, its plane and both levels), multi-volume interior
+/// evaluator (`interior_volumes.wgsl`), and clustered light-shadow lookup (`light_shadow_use.wgsl`)
+/// shared by all hero shaders (`people_hero_skin/eye/hair/fur` and `people_strands`), with the
+/// street's own sky read at the point as the agents' module reads it (`AMB_OL_STREET` off), and
+/// the physical daylight's weight it reads (look_light.wgsl `lk_phys`).
 pub(crate) fn hero_ambient_source() -> String {
     let amb = crate::ambient::wgsl(crate::ambient::ShaderLevels::Full).replacen("const AMB_OL_STREET: bool = true;", "const AMB_OL_STREET: bool = false;", 1);
-    format!("fn lk_phys() -> f32 {{\n    if (!SF_PHYS_SKY) {{\n        return 0.0;\n    }}\n    return clamp(look.hemi_sky.w, 0.0, 1.0);\n}}\n{amb}")
+    let ls = crate::light_shadow::use_wgsl(crate::look::shader_features().light_shadows());
+    format!(
+        "fn lk_phys() -> f32 {{\n    if (!SF_PHYS_SKY) {{\n        return 0.0;\n    }}\n    return clamp(look.hemi_sky.w, 0.0, 1.0);\n}}\n{amb}\n{}\n{ls}",
+        crate::interior_volumes::WGSL,
+    )
 }
 
 pub struct HeroShaderSources {

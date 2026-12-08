@@ -233,6 +233,56 @@ pub const REFRESH_SCHEDULE: [usize; 4] = [0, 1, 0, 2];
 /// their near shadow on alternating frames, while cascades 1 and 2 keep their
 /// 4-frame cadence. `--no-stable-car-shadows` restores `REFRESH_SCHEDULE`.
 pub const REFRESH_MASKS_STABLE: [u32; 4] = [0b001, 0b011, 0b001, 0b101];
+
+/// The count emulation's recovery cull of the shadow lists counts every
+/// cascade, each against this update's fit (`encode_shadow_recovery_cull`):
+/// for a cascade the frame does not refresh, that is nearer the box its next
+/// refresh culls with than the one its map still holds (after a fast turn the
+/// held box faces the old view).
+/// The frame's own cull counts only the cascades it refreshes, so a recovery
+/// on a frame refreshing the near cascade alone read the middle and far lists
+/// as empty and bounded them to the margin; their next refresh overflowed into
+/// another recovery, a 4-5 ms wait every fourth frame for as long as the loop
+/// held. `--no-recovery-cascades` recovers with the frame's cascades alone.
+pub struct RecoveryCascades;
+
+thread_local! {
+    static RECOVERY_CASCADES_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+impl RecoveryCascades {
+    /// The switch (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-recovery-cascades";
+
+    /// Whether the recovery counts every cascade (unless `--no-recovery-cascades`,
+    /// or a `with` scope on this thread says otherwise).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        RECOVERY_CASCADES_SCOPE.with(|s| s.get()).unwrap_or_else(|| *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH)))
+    }
+
+    /// Runs `body` with recoveries encoded meanwhile on this thread counting
+    /// every cascade or not (tests: the two side by side in one process).
+    pub fn with<R>(on: bool, body: impl FnOnce() -> R) -> R {
+        let old = RECOVERY_CASCADES_SCOPE.with(|s| s.replace(Some(on)));
+        struct Restore(Option<bool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                RECOVERY_CASCADES_SCOPE.with(|s| s.set(self.0));
+            }
+        }
+        let _restore = Restore(old);
+        body()
+    }
+}
+
+/// The cull uniform with every cascade in its mask, each against `fitted`
+/// (this update's fit, 6 planes a cascade; `RecoveryCascades`), or None when
+/// the frame's own already holds them all.
+fn every_cascade(p: &ShadowCullParams, fitted: &[[f32; 4]; 18]) -> Option<ShadowCullParams> {
+    let all = (1u32 << CASCADES) - 1;
+    (p.mask != all).then_some(ShadowCullParams { planes: *fitted, mask: all, ..*p })
+}
 /// A camera move larger than this between two updates refreshes every cascade.
 pub const CONVERGE_JUMP_M: f32 = 4.0;
 
@@ -360,6 +410,13 @@ pub struct LookOptions {
     /// On by default; `--no-sun-bounce-reach` keeps the 32 m disc (the frame
     /// as before).
     pub sun_bounce_reach: bool,
+    /// (`--canopy-light`; canopy.rs, surfaces_ao.wgsl `ao_canopy`) the trees'
+    /// crowns over the ground in a map round the eye: the occlusion pass takes
+    /// the sky they hide off a surface under them and adds the sun's beam their
+    /// leaves scatter down. Needs `ao`; eo-app writes the map (props/canopy_feed.rs).
+    /// Off by default everywhere: the frame as before (its code compiled out,
+    /// `ShaderFeatures::canopy_light`).
+    pub canopy_light: bool,
     /// The occlusion's multi-bounce at each surface's own diffuse albedo, per
     /// channel, on the indirect diffuse (`--ao-albedo`; surfaces_ao_use.wgsl
     /// `ao_multi_bounce_albedo`) instead of the JS's single albedo of 0.7.
@@ -550,6 +607,31 @@ pub struct LookOptions {
     /// occlusion target, and contact-true primary RT sun shadows (`ShaderFeatures::rt_contact`).
     /// Needs a traced scene (`--rt-shadows`, `--glass-rt`, `--rt-gi` or `--rt-reflect`).
     pub rt_contact: bool,
+    /// Multi-volume interior lighting (`--interior-volumes` / `--no-interior-volumes`;
+    /// `interior_volumes.rs`, `interior_volumes.wgsl`, `ShaderFeatures::interior_volumes`):
+    /// seals sun/sky inside registered `InteriorVolume` enclosures, restores underground GTAO,
+    /// routes Embarcadero through unified `look_light()`, activates parallax-corrected interior
+    /// probes, shadowed hero interior practicals, and subterranean vault depth haze.
+    /// Off by default (compiled out in `ShaderFeatures::ALL`/`NONE` unless enabled alongside
+    /// `station` or `supermarket + interior_pbr`).
+    pub interior_volumes: bool,
+    /// (`--far-haze` / `--no-far-haze`; on in the play look, off elsewhere) the far city in the
+    /// air's own haze away from the sun (`ShaderFeatures::far_haze`, sky_resolve.wgsl
+    /// `// sf:FAR_HAZE`): the skyline aerial's daytime pull-back (`rs_aaa_vol`) is kept only
+    /// toward the sun, so beside and away from it the city takes the medium's measured
+    /// in-scatter and extinction. Off: its code compiled out, the frame as before.
+    pub far_haze: bool,
+    /// (`--far-filter` / `--no-far-filter`; on in the play look, off elsewhere) far glass filtered
+    /// by its pixel footprint (`ShaderFeatures::far_filter`, far_box.wgsl and hlod_draw.wgsl
+    /// `// sf:FAR_FILTER`): the pane-by-pane tilt that fades out once a pane is under a pixel
+    /// comes back as the glass's roughness, so a far tower face reflects as its many panes do,
+    /// not as one mirror. Off: its code compiled out, the frame as before.
+    pub far_filter: bool,
+    /// (`--liquid-physics` / `--no-liquid-physics`; default on) Unified camera-local 2D GPU
+    /// shallow-water fluid solver, 4-channel liquid phase memory (wet/film/foam/strand),
+    /// interactive impulses (player feet/shoes, boats, vehicles, rain), and continuous PPR
+    /// reflections across ocean/beaches, wet sand, park lakes, and rain puddles.
+    pub liquid_physics: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -590,6 +672,12 @@ impl InteriorEnclosure {
         let dx = world_xz[0] - self.origin_xz[0];
         let dz = world_xz[1] - self.origin_xz[1];
         [dx * self.inv_across_xz[0] + dz * self.inv_across_xz[1], dx * self.inv_back_xz[0] + dz * self.inv_back_xz[1]]
+    }
+
+    /// Convert this ground-floor enclosure into a multi-volume `InteriorVolume` record
+    /// (`interior_volumes.rs::InteriorVolume::from_enclosure`) for `lx_interiors[0]`.
+    pub fn to_interior_volume(self) -> crate::interior_volumes::InteriorVolume {
+        crate::interior_volumes::InteriorVolume::from_enclosure(self)
     }
 }
 
@@ -766,6 +854,10 @@ pub const PAVEMENT_AGE: u32 = 256;
 /// consuming explicit per-vertex layout semantics from `eo-streetscape` with clean
 /// legacy `eo-street` fallback. Off by default (compiled out via `SF_STREETSCAPE_LOOK`).
 pub const STREETSCAPE_LOOK: u32 = 512;
+/// `--real-paving` (street_pbr.rs `SF_REAL_PAVING`, `rp_paving_apply`, `rp_curb_apply`):
+/// planet-ready 3-tier street, sidewalk, plaza, and curb 4K CC0 paving material dispatch
+/// and per-block slab variation. Off by default (compiled out via `SF_REAL_PAVING`).
+pub const REAL_PAVING: u32 = 1024;
 /// Every natural-detail bit.
 pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO | NATURE_LAWN_PATTERN | NATURE_LAWN_TONE | NATURE_LAWN_KEEP;
 
@@ -807,6 +899,7 @@ impl Default for LookOptions {
             look: eo_look::cinematic::LookProfile::Default,
             sun_bounce: false,
             sun_bounce_reach: true,
+            canopy_light: false,
             ao_albedo: false,
             soft_shadows: false,
             screen_gi: false,
@@ -840,6 +933,10 @@ impl Default for LookOptions {
             air_lens: false,
             cinematic_shaders: false,
             rt_contact: false,
+            interior_volumes: false,
+            far_haze: false,
+            far_filter: false,
+            liquid_physics: true,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -891,6 +988,9 @@ pub struct LightingOptions {
     /// Ray-traced reflections (`--rt-reflect`, rt_reflect.rs): as `rt_gi`
     /// (`ShaderFeatures::rt_reflect`); no tier turns it on.
     pub rt_reflect: bool,
+    /// Multi-bounce path tracer (`--path-trace`, rt_path_trace.rs): as `rt_gi`
+    /// (`ShaderFeatures::path_trace`); opt-in, no tier turns it on.
+    pub path_trace: bool,
 }
 
 /// Bits of `LightingOptions::mask` (`Look.lx[LX_FLAGS].x`, look_common.wgsl `LX_BIT_*`).
@@ -905,7 +1005,12 @@ pub const LX_BIT_SMOOTH_TIME: u32 = 1 << 7;
 /// Rows of `Look.lx` (see `LookUniform::lx` for who owns which).
 /// Rows 16..24 carry frame-constant ambient occluder/soffit/lobe terms precomputed
 /// once per frame on CPU in `LookGpu::update` so `ambient.wgsl` avoids per-pixel SH loads.
-pub const LX_LEN: usize = 24;
+/// Rows 24..26 carry the unified camera-local liquid simulation window and parameters.
+pub const LX_LEN: usize = 26;
+/// row 24: unified liquid simulation window `(origin_x, origin_z, inv_size_m, sea_level_y)`.
+pub const LX_LIQUID_0: usize = 24;
+/// row 25: unified liquid simulation params `(grid_cells, cell_m, coastal_mode, active)`.
+pub const LX_LIQUID_1: usize = 25;
 /// row 0: x the feature bits; y z w the ground bounce's sun exitance
 /// (`ambient::AmbientGpu::update`, eo-look `bounce::sun_exitance`; zero
 /// while the bounce is off or the sun is down).
@@ -923,7 +1028,7 @@ pub const LX_SPARE: usize = 15;
 
 impl LightingOptions {
     /// Every feature off.
-    pub const OFF: Self = Self { cascade_blend: false, far_shadows: 0, ambient_volume: 0, probe_grid: 0, light_shadows: 0, light_shadow_moving: false, headlight_shadows: 0, lit_fog: 0, smooth_time: false, ground_bounce: false, rt_gi: false, rt_reflect: false };
+    pub const OFF: Self = Self { cascade_blend: false, far_shadows: 0, ambient_volume: 0, probe_grid: 0, light_shadows: 0, light_shadow_moving: false, headlight_shadows: 0, lit_fog: 0, smooth_time: false, ground_bounce: false, rt_gi: false, rt_reflect: false, path_trace: false };
 
     /// Whether any feature is on.
     pub fn any(&self) -> bool {
@@ -1205,6 +1310,15 @@ pub const B_CLOUD_REFL: u32 = 23;
 /// Group 1 binding of the citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal
 /// map (2048^2 RGBA16F, 5 mips; skyline_field.rs, look_light.wgsl `lx_skyline_field`).
 pub const B_SKYLINE_FIELD: u32 = 24;
+/// Group 1 binding of the multi-volume interior descriptors (`interior_volumes.rs`,
+/// `interior_volumes.wgsl`, `look_ext.wgsl`: `lx_interiors`, up to 32 x 128-byte volumes).
+pub const B_INTERIOR_VOLUMES: u32 = 25;
+/// Group 1 binding of the unified camera-local 2D liquid shallow-water state texture
+/// (256^2 RGBA16F: R=eta_rel/dh, GB=u_x/u_z, A=turb; liquid.rs `lx_liquid_state`).
+pub const B_LIQUID_STATE: u32 = 26;
+/// Group 1 binding of the unified camera-local 4-channel liquid phase memory texture
+/// (256^2 RGBA16F: R=wet, G=film, B=foam, A=strand; liquid.rs `lx_liquid_phase`).
+pub const B_LIQUID_PHASE: u32 = 27;
 
 /// What group 1 bindings 12-19 hold: a feature's real resources, or the
 /// 1 x 1 stand-ins made once with the look (`LookGpu::lighting_stand_ins`).
@@ -1223,6 +1337,8 @@ pub struct LightingBindings {
     pub light_shadow_table: wgpu::Buffer,
     pub shop_fronts: wgpu::Buffer,
     pub skyline_field: wgpu::TextureView,
+    pub liquid_state: wgpu::TextureView,
+    pub liquid_phase: wgpu::TextureView,
 }
 
 impl LightingBindings {
@@ -1257,8 +1373,10 @@ impl LightingBindings {
             light_shadow_atlas: tex("light-shadow-stand-in", d2, 1, SHADOW_FORMAT, wgpu::TextureViewDimension::D2Array),
             light_shadow_table: table("light-shadow-table-stand-in"),
             skyline_field: tex("skyline-field-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
+            liquid_state: tex("liquid-state-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
+            liquid_phase: tex("liquid-phase-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
         };
-        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64)
+        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64 + 16)
     }
 
     fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
@@ -1309,6 +1427,12 @@ pub struct LookGpu {
     /// (`--interior-pbr`) the walkable market's ground floor (eo-app sets it with the market
     /// loaded); written into the uniform only with the option on.
     pub interior_enclosure: Option<InteriorEnclosure>,
+    /// (`--interior-volumes`) GPU storage buffer holding up to 32 `InteriorVolume` records (binding 25).
+    interior_volumes_buf: wgpu::Buffer,
+    /// Last explicit interior volumes uploaded via `set_interior_volumes`.
+    interior_volumes: Mutex<Vec<crate::interior_volumes::InteriorVolume>>,
+    /// Tracks whether `interior_enclosure` was auto-mirrored into `interior_volumes_buf[0]`.
+    interior_enclosure_synced: Mutex<Option<InteriorEnclosure>>,
     /// World position and emitting radius of the furnished house pendant.
     pub dining_lamp: [f32; 4],
     pub table_light: [[f32; 4]; 3],
@@ -1335,8 +1459,19 @@ pub struct LookGpu {
     shadow_counters: wgpu::Buffer,
     /// The cascades' lists in the count emulation (counter word c, list c).
     shadow_lists: Option<crate::counted::CountedLists>,
+    /// Per-frame suppression of sun shadows when completely enclosed underground (`--no-underground-cull`).
+    shadows_suppressed: std::sync::atomic::AtomicBool,
+    /// True when the camera is deep inside `StationZone` (`weight >= 1.0`) so exposure is fixed and
+    /// the GPU scene meter pass + blocking readback are unnecessary.
+    station_fixed_exposure: std::sync::atomic::AtomicBool,
     /// the cascade planes and refresh mask the last `update` wrote for the shadow cull.
     shadow_planes: Mutex<([[f32; 4]; 18], u32)>,
+    /// the shadow-cull uniform the last `update` wrote, the count recovery's
+    /// every-cascade copy of it (`every_cascade`; None when the frame's own
+    /// holds every cascade), and whether that copy stands in the buffer in the
+    /// frame's place (`encode_shadow_recovery_cull`; `restore_shadow_cull`
+    /// writes the frame's back).
+    cull_params: Mutex<(Option<ShadowCullParams>, Option<ShadowCullParams>, bool)>,
     /// (fixed-slot lists) each cascade's slot ranges for this frame (`draw_ranges`, set by
     /// the renderer after `update`; None: the whole list).
     shadow_ranges: Mutex<Option<[crate::draw_ranges::Ranges; 3]>>,
@@ -1353,6 +1488,10 @@ pub struct LookGpu {
     ao_bgl: wgpu::BindGroupLayout,
     /// (`--sun-bounce`) the occlusion pass has the sun bounce compiled in: its binding 5 is the far sun map.
     ao_sun: bool,
+    /// (`--interior-volumes`) the occlusion pass has multi-volume micro-GTAO compiled in: binding 9 is `lx_interiors`.
+    ao_iv: bool,
+    /// (`--canopy-light`, canopy.rs) the crowns' map round the eye, bound at 10 and 11 when compiled in.
+    canopy: Option<crate::canopy::CanopyGpu>,
     /// (`--screen-gi`) the gather and its filter, when compiled in.
     ao_gi: Option<AoGiPipelines>,
     ao_sampler: wgpu::Sampler,
@@ -1431,7 +1570,7 @@ pub fn city_shader_source() -> String {
 /// the far-layer threshold.
 pub fn city_shader_source_far() -> String {
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Plane, ShadowLevels::Far, true, false, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Plane, ShadowLevels::Far, true, false, false, false, false),
         &[
             "SF_HOUSE",
             "SF_STRUCTURES",
@@ -1450,6 +1589,7 @@ pub fn city_shader_source_far() -> String {
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_MATERIALS",
             "SF_CAR_REFLECTIONS",
@@ -1472,6 +1612,7 @@ pub fn city_shader_source_far() -> String {
             "SF_WET_RELIEF",
             "SF_LAMP_STREAKS",
             "SF_SCREEN_REFLECT",
+            "SF_INTERIOR_VOLUMES",
             "LK_INTERIOR_PBR",
             "LK_GLASS_COAT",
             "LK_STREAKS",
@@ -1485,7 +1626,7 @@ pub fn city_shader_source_far() -> String {
 /// house, vehicle, structure and seabed features wires never reach.
 pub fn city_shader_source_wire() -> String {
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false, false),
         &[
             "SF_HOUSE",
             "SF_STRUCTURES",
@@ -1504,6 +1645,7 @@ pub fn city_shader_source_wire() -> String {
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_MATERIALS",
             "SF_CAR_REFLECTIONS",
@@ -1537,6 +1679,7 @@ pub fn city_shader_source_wire() -> String {
             "SF_AAA_LEAF_PALETTE",
             "SF_WET_RELIEF",
             "SF_LAMP_STREAKS",
+            "SF_INTERIOR_VOLUMES",
             "LK_INTERIOR_PBR",
             "LK_GLASS_COAT",
             "LK_STREAKS",
@@ -1743,6 +1886,10 @@ pub struct ShaderFeatures {
     /// The sun bounce (`--sun-bounce`; `SF_SUN_BOUNCE`): the occlusion pass's
     /// gather (surfaces_ao_sun.wgsl, its binding 5; `ao_shader_source`).
     pub sun_bounce: bool,
+    /// The crowns over the ground (`--canopy-light`; canopy.rs, `// sf:CANOPY_LIGHT+`):
+    /// the occlusion pass's `ao_canopy` and its map's bindings (`canopy::BIND_MAP`,
+    /// `BIND_PARAMS`; `ao_shader_source`). Opt-in (`ALL` and `NONE` leave it false).
+    pub canopy_light: bool,
     /// The occlusion's multi-bounce at the surface's albedo (`--ao-albedo`; `SF_AO_ALBEDO`, look_light.wgsl).
     pub ao_albedo: bool,
     /// The sun's penumbra (`--soft-shadows`; `SF_SOFT_SHADOWS`, look_light.wgsl `lk_cascade_soft`).
@@ -1859,6 +2006,11 @@ pub struct ShaderFeatures {
     /// `// sf:UV0_MAPS`): UV0-mapped PBR maps (`authored::F_UV0_MAPS`) + `AlphaMode::Mask` cutout
     /// (`authored::F_ALPHA_MASK`) on landmark hero & CC0 GLBs. Opt-in (`ALL` and `NONE` leave it false).
     pub park_aaa: bool,
+    /// Generalized runtime `F_UV0_MAPS` shader path (`--uv0-maps` / `--no-uv0-maps`; `// sf:UV0_MAPS`):
+    /// auto-enabled by `eo-app` whenever any `F_UV0_MAPS` material is registered in `MaterialTable`
+    /// (Embarcadero modular props, Golden Gate Bridge & city landmark heroes, Bay Market, park heroes).
+    /// `ALL`, `NONE`, and `of` leave it false so existing shader-gate tests remain unchanged.
+    pub uv0_maps: bool,
     /// The market's interior shading (`--interior-pbr` with `--supermarket`;
     /// `// sf:INTERIOR_PBR`, `LK_INTERIOR_PBR`). The world's, as `supermarket`.
     pub interior_pbr: bool,
@@ -1951,6 +2103,12 @@ pub struct ShaderFeatures {
     /// `// sf:WINDOW_GLASS_ALL`: rooms.wgsl, rt_reflect.wgsl; `hybrid_rooms::window_glass_from_args`).
     /// Compiled in only with the switch (no runtime gate): `ALL` and `NONE` leave it false.
     pub window_glass: bool,
+    /// (`--traced-windows`) A window the traced glass reflection meets on another facade drawn
+    /// as its own reflection over its room, and a recessed shop front seeing past its own
+    /// building's outer plane (rt_reflect.wgsl `// sf:TRACED_WINDOWS`, `rr_trace_glass` only;
+    /// `rt_reflect::traced_windows_from_args`). Compiled in only with the switch (no runtime
+    /// gate): `ALL` and `NONE` leave it false, and no tier or look turns it on.
+    pub traced_windows: bool,
     /// (`--car-rt`) Traced reflections on the near cars' lacquer, glass and bare metal
     /// (agents_rt.wgsl; agents.rs `car_rt_source`, `AgentsGpu::enable_car_rt`): the cars' own
     /// traced pipelines are made only with it (and the traced scene), the agents' other
@@ -1959,6 +2117,21 @@ pub struct ShaderFeatures {
     /// Ray-traced contact grounding (`--rt-contact`; `// sf:RT_CONTACT+` in rt_shadow.wgsl, the
     /// near-field occlusion pass rt_contact.rs made only with it). Opt-in (`ALL` and `NONE` leave it false).
     pub rt_contact: bool,
+    /// Multi-volume interior lighting (`--interior-volumes`; `SF_INTERIOR_VOLUMES`,
+    /// `// sf:INTERIOR_VOLUMES+`, `// sf:INTERIOR_VOLUMES_ALL+`). Opt-in (`ALL` and `NONE` leave
+    /// it false so existing shader-gate and outdoor `medium` tests remain bit-identical).
+    pub interior_volumes: bool,
+    /// The far city in the air's own haze away from the sun (`--far-haze`; sky_resolve.wgsl
+    /// `// sf:FAR_HAZE+`, `// sf:FAR_HAZE-`): compiled in only with the switch (`ALL` and `NONE`
+    /// leave it false: the shaders as before).
+    pub far_haze: bool,
+    /// Far glass filtered by its pixel footprint (`--far-filter`; far_box.wgsl, hlod_draw.wgsl
+    /// `// sf:FAR_FILTER+`): compiled in only with the switch (`ALL` and `NONE` leave it false).
+    pub far_filter: bool,
+    /// Multi-bounce path tracer (`--path-trace`, rt_path_trace.rs, `// sf:PATH_TRACE`). Opt-in (`ALL` and `NONE` leave it false).
+    pub path_trace: bool,
+    /// Unified GPU liquid physics & phase memory (`--liquid-physics` / `--no-liquid-physics`, default on).
+    pub liquid_physics: bool,
 }
 
 impl ShaderFeatures {
@@ -1987,6 +2160,7 @@ impl ShaderFeatures {
         grade_retune: false,
         supermarket: false,
         park_aaa: false,
+        uv0_maps: false,
         interior_pbr: false,
         garage_lights: false,
         rt_refine: false,
@@ -2009,12 +2183,19 @@ impl ShaderFeatures {
         lift_car: false,
         far_city: false,
         light_balance: false,
+        canopy_light: false,
         air_lens: false,
         cinematic_shaders: false,
         night_light: false,
         window_glass: false,
+        traced_windows: false,
         car_rt: false,
         rt_contact: false,
+        interior_volumes: false,
+        far_haze: false,
+        far_filter: false,
+        path_trace: false,
+        liquid_physics: true,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2039,6 +2220,7 @@ impl ShaderFeatures {
         grade_retune: false,
         supermarket: false,
         park_aaa: false,
+        uv0_maps: false,
         interior_pbr: false,
         garage_lights: false,
         rt_refine: false,
@@ -2061,12 +2243,19 @@ impl ShaderFeatures {
         lift_car: false,
         far_city: false,
         light_balance: false,
+        canopy_light: false,
         air_lens: false,
         cinematic_shaders: false,
         night_light: false,
         window_glass: false,
+        traced_windows: false,
         car_rt: false,
         rt_contact: false,
+        interior_volumes: false,
+        far_haze: false,
+        far_filter: false,
+        path_trace: false,
+        liquid_physics: true,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2146,9 +2335,10 @@ impl ShaderFeatures {
             grade_retune: o.look.is_cinematic() && o.grade_retune,
             supermarket: false,
             park_aaa: false,
+            uv0_maps: false,
             interior_pbr: false,
             garage_lights: false,
-            rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect || o.glass_rt || o.rt_shadows),
+            rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect || o.lighting.path_trace || o.glass_rt || o.rt_shadows),
             unified_reflect: o.unified_reflect || o.glass_rt,
             window_sunlight: o.window_sunlight || o.glass_rt || o.hybrid_rooms,
             glass_rt: o.glass_rt,
@@ -2168,13 +2358,28 @@ impl ShaderFeatures {
             lift_car: false,
             far_city: false,
             light_balance: crate::light_balance::enabled(),
+            canopy_light: o.ao && o.canopy_light,
             air_lens: o.look.is_cinematic() && o.air_lens,
             cinematic_shaders: o.look.is_cinematic() && o.cinematic_shaders,
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
+            traced_windows: crate::rt_reflect::traced_windows_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
+            interior_volumes: o.interior_volumes,
+            far_haze: o.far_haze,
+            far_filter: o.far_filter,
+            path_trace: o.lighting.path_trace,
+            liquid_physics: o.liquid_physics,
         }
+    }
+
+    /// Whether multi-volume interior lighting (`// sf:INTERIOR_VOLUMES`,
+    /// `// sf:INTERIOR_VOLUMES_ALL`) is compiled into shaders: active when
+    /// `interior_volumes` or `station` is enabled, or when both `interior_pbr`
+    /// and `supermarket` are active.
+    pub fn interior_volumes_active(&self) -> bool {
+        self.interior_volumes || self.station || (self.interior_pbr && self.supermarket)
     }
 
     /// Whether the lamp and headlight shadow test is compiled in (light_shadow.rs `use_wgsl`).
@@ -2213,6 +2418,7 @@ impl ShaderFeatures {
         g.smooth_time &= lx(LX_BIT_SMOOTH_TIME);
         g.rt_gi &= self.rt_gi;
         g.rt_reflect &= self.rt_reflect;
+        g.path_trace &= self.path_trace;
         if !self.grime {
             l.grime = 0;
         }
@@ -2231,6 +2437,7 @@ impl ShaderFeatures {
         l.blender_camera &= self.blender_camera;
         l.cove_sediment &= self.cove_sediment;
         l.sun_bounce &= self.sun_bounce;
+        l.canopy_light &= self.canopy_light;
         l.ao_albedo &= self.ao_albedo;
         l.soft_shadows &= self.soft_shadows;
         l.screen_gi &= self.screen_gi;
@@ -2302,6 +2509,10 @@ impl ShaderFeatures {
         l.air_lens &= self.air_lens;
         l.cinematic_shaders &= self.cinematic_shaders;
         l.rt_contact &= self.rt_contact;
+        l.interior_volumes &= self.interior_volumes_active();
+        l.far_haze &= self.far_haze;
+        l.far_filter &= self.far_filter;
+        l.liquid_physics &= self.liquid_physics;
         l
     }
 
@@ -2420,6 +2631,8 @@ impl ShaderFeatures {
                 ("SF_AIR_LENS", self.air_lens),
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_NIGHT_LIGHT", self.night_light),
+                ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
+                ("SF_LIQUID_PHYSICS", self.liquid_physics),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2494,16 +2707,23 @@ fn night_gain(on: bool, f: &LookFrame) -> f32 {
 /// at the edge of what Apple's compiler takes (the props' cut-out) compiles as
 /// before, and with a bit in it holds its code alone, not the code it replaces.
 pub fn sf_select(src: &str) -> String {
-    sf_select_with_mask(src, true, true, true)
+    sf_select_full(src, true, true, true, true, false)
 }
 
 fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> String {
-    sf_select_with_mask(src, weather_fx_floor, aaa_buildings, true)
+    sf_select_full(src, weather_fx_floor, aaa_buildings, true, weather_fx_floor, false)
 }
 
-fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, park_aaa_mask: bool) -> String {
+fn sf_select_full(
+    src: &str,
+    weather_fx_floor: bool,
+    aaa_buildings: bool,
+    park_aaa_mask: bool,
+    interior_volumes: bool,
+    tag_iv_for_props: bool,
+) -> String {
     let f = shader_features();
-    let on = |name: &str| match name {
+    let on = |name: &str, iv_on: bool| match name {
         "FOLIAGE" => f.nature & NATURE_FOLIAGE != 0,
         "LOD_FADE" => f.nature & NATURE_LOD_FADE != 0,
         "TURF" => f.nature & NATURE_TURF != 0,
@@ -2549,7 +2769,7 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         // (`--supermarket`, `--interior-pbr`) the market's code in the city's pipelines only (not the
         // far layer's, the props' or the agents'), and in the traced scene's: the shaders as before without it
         "SUPERMARKET" => f.supermarket && weather_fx_floor,
-        "UV0_MAPS" => (f.supermarket || f.park_aaa) && weather_fx_floor,
+        "UV0_MAPS" => (f.supermarket || f.park_aaa || f.uv0_maps) && weather_fx_floor,
         "PARK_AAA" => f.park_aaa && weather_fx_floor && park_aaa_mask,
         "INTERIOR_PBR" => f.interior_pbr && f.supermarket && weather_fx_floor,
         "GARAGE_LIGHTS" => f.garage_lights,
@@ -2598,41 +2818,94 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         // (`--far-city`) the far layer's canyons and lit storeys (hlod_draw.wgsl; the one key-light hook in look_light.wgsl)
         "FAR_CITY" => f.far_city,
         "LIGHT_BALANCE" => f.light_balance,
+        // (`--canopy-light`) the crowns over the ground at the occlusion pass's stores (canopy.rs)
+        "CANOPY_LIGHT" => f.canopy_light,
         "AIR_LENS" => f.air_lens,
+        // (`--far-haze`) the skyline aerial's day pull-back toward the sun only (sky_resolve.wgsl)
+        "FAR_HAZE" => f.far_haze,
+        // (`--far-filter`) far glass filtered by its pixel footprint (far_box.wgsl, hlod_draw.wgsl)
+        "FAR_FILTER" => f.far_filter,
         // (`--night-light`) the lamps' pools, glare and low beams: their code out of every pipeline without it
         "NIGHT_LIGHT" => f.night_light,
         // (`--window-glass`) the windows' glass, rooms and night light: `WINDOW_GLASS` the city's
         // near pipelines (not the props', agents' or far layer's), `WINDOW_GLASS_ALL` the traced passes
         "WINDOW_GLASS" => f.window_glass && weather_fx_floor,
         "WINDOW_GLASS_ALL" => f.window_glass,
+        // (`--traced-windows`) the windows the traced glass reflection meets (rt_reflect.wgsl)
+        "TRACED_WINDOWS" => f.traced_windows,
         // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
         "RT_CONTACT" => f.rt_contact,
+        // (`--interior-volumes`) multi-volume interior lighting: `INTERIOR_VOLUMES` in city near/blend/probe
+        // and agent pipelines (excluded from props and far layer), `INTERIOR_VOLUMES_AGENTS` in `agents_draw.wgsl`
+        // (matching `agents_city_source`, which clears `station`/`supermarket`/`interior_pbr`), and
+        // `INTERIOR_VOLUMES_ALL` in compute & RT passes.
+        "INTERIOR_VOLUMES" => f.interior_volumes_active() && iv_on,
+        "INTERIOR_VOLUMES_AGENTS" => f.interior_volumes,
+        "INTERIOR_VOLUMES_ALL" => f.interior_volumes_active(),
+        // (`--path-trace`) multi-bounce path tracer composite path (rt_composite.wgsl)
+        "PATH_TRACE" => f.path_trace,
+        // (`--liquid-physics` / `--no-liquid-physics`) unified 2D liquid SWE physics + phase memory.
+        // `LIQUID_PHYSICS` stays out of `agent-opaque`, `prop-opaque`, `prop-cutout`, and `hlod-draw`
+        // (`weather_fx_floor == false`), keeping them well below Apple AGX IR limits.
+        "LIQUID_PHYSICS" => f.liquid_physics && weather_fx_floor,
+        "LIQUID_PHYSICS_ALL" => f.liquid_physics,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
     // `!A`: the bit out (`A&!B`: code of A's that B replaces).
-    let term = |t: &str| t.strip_prefix('!').map_or_else(|| on(t), |n| !on(n));
-    let any_on = |names: &str| names.split('|').any(|n| n.split('&').all(term));
+    let any_on = |names: &str, iv_on: bool| {
+        names.split('|').any(|n| {
+            n.split('&').all(|t| t.strip_prefix('!').map_or_else(|| on(t, iv_on), |u| !on(u, iv_on)))
+        })
+    };
+    let tag_iv = tag_iv_for_props && f.interior_volumes_active();
     let mut out = String::with_capacity(src.len());
     let mut keep = true;
+    let mut keep_no_iv = true;
+    let mut in_iv_drop = false;
     for line in src.split_inclusive('\n') {
         if let Some(rest) = line.trim().strip_prefix("// sf:") {
             if rest == "end" {
                 keep = true;
+                keep_no_iv = true;
                 continue;
             }
             if let Some(names) = rest.strip_suffix('+') {
-                keep = any_on(names);
+                keep = any_on(names, interior_volumes);
+                keep_no_iv = if tag_iv { any_on(names, false) } else { keep };
                 continue;
             }
             if let Some(names) = rest.strip_suffix('-') {
-                keep = !any_on(names);
+                keep = !any_on(names, interior_volumes);
+                keep_no_iv = if tag_iv { !any_on(names, false) } else { keep };
                 continue;
             }
         }
-        if keep {
+        if tag_iv {
+            if keep && !keep_no_iv {
+                if !in_iv_drop {
+                    out.push_str("// iv:drop+\n");
+                    in_iv_drop = true;
+                }
+                out.push_str(line);
+            } else {
+                if in_iv_drop {
+                    out.push_str("// iv:end\n");
+                    in_iv_drop = false;
+                }
+                if keep {
+                    out.push_str(line);
+                } else if keep_no_iv {
+                    out.push_str("// iv:alt:");
+                    out.push_str(line);
+                }
+            }
+        } else if keep {
             out.push_str(line);
         }
+    }
+    if in_iv_drop {
+        out.push_str("// iv:end\n");
     }
     out
 }
@@ -2858,8 +3131,13 @@ pub fn city_shader_source_class(class: u32) -> String {
         CITY_GENERAL | CITY_LANDMARK | CITY_SPECIAL => false,
         _ => f.street & STREETSCAPE_LOOK != 0,
     };
-    let park_aaa_mask = class == CITY_GENERAL || class == 0;
-    let src = city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, house_v, streetscape_v, park_aaa_mask);
+    // Route alpha-cutout `F_ALPHA_MASK` (`discard;`) exclusively to `CITY_SPECIAL` (plus `CITY_ALL`),
+    // keeping `CITY_GENERAL`, `CITY_LANDMARK`, and `CITY_STREET` strictly discard-free for TBDR Early-Z.
+    let park_aaa_mask = class == CITY_SPECIAL || class == 0;
+    // True-4K park PBR texture arrays (`@binding(38..40)`) are active on landmark and general shaders
+    // under `sf.park_aaa` only; compiled out of `CITY_STREET` and `CITY_SPECIAL`.
+    let park_pbr4k = class == CITY_LANDMARK || class == CITY_GENERAL || class == 0;
+    let src = city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, house_v, streetscape_v, park_aaa_mask, park_pbr4k);
     debug_assert_eq!(src.matches(CITY_CLASS_ALL_WGSL).count(), 1);
     let s = src.replacen(CITY_CLASS_ALL_WGSL, &format!("const CITY_CLASS: u32 = {class}u; // (look.rs city_shader_source_class)\n"), 1);
     match class {
@@ -2952,6 +3230,7 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_ROAD_WEAR",
                 "SF_PAVEMENT_AGE",
                 "SF_STREETSCAPE_LOOK",
+                "SF_REAL_PAVING",
                 "SF_STRUCTURE_WEATHER",
                 "SF_PALM",
                 "SF_AAA_LEAF_TINT",
@@ -2965,8 +3244,13 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_CAR_SIGNALS",
                 "SF_REAR_LAMPS",
                 "SF_WIRE_LIGHT",
+                "SF_WET_RELIEF",
+                "SF_LAMP_STREAKS",
+                "SF_AAA_DETAIL",
+                "SF_AAA_SKYLINE_FIELD",
                 "LK_INTERIOR_PBR",
                 "LK_COAT",
+                "LK_STREAKS",
             ],
         ),
         CITY_GENERAL => fold_const_false(
@@ -2986,6 +3270,7 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_ROAD_WEAR",
                 "SF_PAVEMENT_AGE",
                 "SF_STREETSCAPE_LOOK",
+                "SF_REAL_PAVING",
                 "SF_PALM",
                 "SF_AAA_LEAF_TINT",
                 "SF_AAA_LEAF_SKY_WRAP",
@@ -3025,6 +3310,7 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_ROAD_WEAR",
                 "SF_PAVEMENT_AGE",
                 "SF_STREETSCAPE_LOOK",
+                "SF_REAL_PAVING",
                 "SF_FACADE_GLASS",
                 "SF_FACADE_WEATHER",
                 "SF_CANYON_GLASS",
@@ -3074,7 +3360,7 @@ pub fn city_shader_source_class(class: u32) -> String {
 pub fn city_shader_source_blend() -> String {
     let f = shader_features();
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, f.house, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, f.house, false, false, false),
         &[
             "SF_STREET_PBR",
             "SF_STREET_WEAR",
@@ -3087,6 +3373,7 @@ pub fn city_shader_source_blend() -> String {
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_PALM",
             "SF_AAA_LEAF_TINT",
@@ -3124,10 +3411,10 @@ pub fn city_shader_source_blend() -> String {
 /// Folds out every feature that is dynamically skipped in probe faces (`!probe`, `copy_step.z < 0.5`)
 /// plus high-frequency camera-only surface detail, speeding up both pipeline compile and Ultra `probe_grid`.
 pub fn city_shader_source_probe() -> String {
-    // Omit `PARK_AAA` (`discard`) from 128 px cubemap probe faces so the combined `CITY_ALL`
-    // probe shader stays well under Apple AGX's Metal compiler IR limit while keeping `UV0_MAPS`.
+    // Omit `PARK_AAA` (`discard`) and 4K park PBR arrays from 128 px cubemap probe faces so the
+    // combined `CITY_ALL` probe shader stays well under Apple AGX's Metal compiler IR limit.
     fold_const_false(
-        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false),
+        city_shader_source_variant_ex(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, true, false, false, false, false),
         &[
             // Strictly dead when `frame.copy_step.z > 0.5` or skipped by `probe_cull.wgsl`:
             "SF_SOFT_SHADOWS",
@@ -3144,6 +3431,7 @@ pub fn city_shader_source_probe() -> String {
             "SF_COVE_SEDIMENT",
             "SF_HOUSE",
             "SF_STREETSCAPE_LOOK",
+            "SF_REAL_PAVING",
             "SF_CAR_SIGNALS",
             "SF_CAMERA",
             "SF_CAM_RESOLVE",
@@ -3207,6 +3495,11 @@ const BLEND_GLASS_RT_HOOK: &str = r#"    // (`--glass-rt`) inline 3D hardware ra
                     b_rad = rad_e;
                 }
 // sf:end
+// sf:INTERIOR_VOLUMES+
+                if (iv.seal_sky > 0.05) {
+                    b_rad = rad_e;
+                }
+// sf:end
             }
             let b_max = 32.0 / max(look.key.w, 0.15);
             b_rad = clamp(max(b_rad, vec3<f32>(0.0)), vec3<f32>(0.0), vec3<f32>(b_max));
@@ -3222,8 +3515,17 @@ const BLEND_GLASS_RT_HOOK: &str = r#"    // (`--glass-rt`) inline 3D hardware ra
 /// `rt_scene` bound at `@group(2)` so transparent (`F_BLEND`) building glass traces crisp
 /// full-resolution 3D reflections inline over transmitted interiors.
 pub fn city_shader_source_blend_rt(rt_scene_group2_wgsl: &str) -> String {
+    let f = shader_features();
     let base = fold_const_false(
-        city_shader_source(),
+        city_shader_source_variant_ex(
+            crate::ambient::ShaderLevels::Full,
+            ShadowLevels::Full,
+            true,
+            f.house,
+            false,
+            false,
+            false,
+        ),
         &[
             "SF_STREET_PBR",
             "SF_STREET_WEAR",
@@ -3232,6 +3534,7 @@ pub fn city_shader_source_blend_rt(rt_scene_group2_wgsl: &str) -> String {
             "SF_PLAZA_SETTS",
             "SF_WALK_RELIEF",
             "SF_STREETSCAPE_LOOK",
+            "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_SIGNALS",
             "SF_FAR_FACADE",
@@ -3265,6 +3568,31 @@ pub fn city_shader_source_variant(ambient: crate::ambient::ShaderLevels, shadow:
 /// the city overview's early draw took about 1 ms more by day, when no light
 /// runs; with it in the props' alone, nothing measurable).
 pub fn props_city_source(src: String) -> String {
+    let src = if src.contains("// iv:") {
+        let mut stripped = String::with_capacity(src.len());
+        let mut drop = false;
+        for line in src.split_inclusive('\n') {
+            if line == "// iv:drop+\n" {
+                drop = true;
+                continue;
+            }
+            if line == "// iv:end\n" {
+                drop = false;
+                continue;
+            }
+            if drop {
+                continue;
+            }
+            if let Some(alt) = line.strip_prefix("// iv:alt:") {
+                stripped.push_str(alt);
+            } else {
+                stripped.push_str(line);
+            }
+        }
+        stripped
+    } else {
+        src
+    };
     let s = src
         .replace("const SKY_LEAF_ON: bool = false;", "const SKY_LEAF_ON: bool = true;")
         .replace("const LK_GLASS_COAT: bool = true;", "const LK_GLASS_COAT: bool = false;");
@@ -3284,6 +3612,7 @@ pub fn props_city_source(src: String) -> String {
             "SF_PLAZA_SETTS",
             "SF_WALK_RELIEF",
             "SF_STREETSCAPE_LOOK",
+            "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_SIGNALS",
             "SF_FACADE_GLASS",
@@ -3353,6 +3682,7 @@ pub fn props_city_source(src: String) -> String {
             "SF_DOF",
             "SF_MOTION_BLUR",
             "SF_BLOOM_KARIS",
+            "SF_INTERIOR_VOLUMES",
         ],
     )
 }
@@ -3580,15 +3910,26 @@ pub fn props_city_base_source() -> String {
 pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool) -> String {
     let f = shader_features();
     let streetscape_on = single_probe && shadow != ShadowLevels::Far && (f.street & STREETSCAPE_LOOK != 0);
-    city_shader_source_variant_ex(ambient, shadow, single_probe, f.house && single_probe && shadow != ShadowLevels::Far, streetscape_on, true)
+    let park_pbr4k = single_probe && shadow != ShadowLevels::Far;
+    city_shader_source_variant_ex(ambient, shadow, single_probe, f.house && single_probe && shadow != ShadowLevels::Far, streetscape_on, single_probe, park_pbr4k)
 }
 
-fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_varyings: bool, park_aaa_mask: bool) -> String {
+fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_varyings: bool, park_aaa_mask: bool, park_pbr4k: bool) -> String {
     // The far layer (`ShadowLevels::Far`: hlod-draw, hlod-trees, hlod-lights) lies past
     // street-level puddle/rain-ring range and stands at Apple's shader compiler's limit.
     // `single_probe` is true for city & far-layer building shaders and false for props/agents,
-    // keeping `AAA_BUILDINGS` compiled out of `prop-cutout` and `agents`.
-    let mut s = sf_select_with_mask(&city_shader_parts_ex(ambient, shadow, single_probe, house_varyings, streetscape_varyings), single_probe && shadow != ShadowLevels::Far, single_probe, park_aaa_mask); // the natural-detail, weather-fx and building blocks (`// sf:`) of the features compiled in
+    // keeping `AAA_BUILDINGS` compiled out of `prop-cutout` and `agents` while keeping
+    // `INTERIOR_VOLUMES` active for agents (`props_city_source` strips the tagged IV blocks).
+    let weather_fx_floor = single_probe && shadow != ShadowLevels::Far;
+    let interior_volumes = shadow != ShadowLevels::Far;
+    let mut s = sf_select_full(
+        &city_shader_parts_ex(ambient, shadow, single_probe, house_varyings, streetscape_varyings, park_pbr4k),
+        weather_fx_floor,
+        single_probe,
+        park_aaa_mask,
+        interior_volumes,
+        !single_probe && interior_volumes,
+    ); // the natural-detail, weather-fx and building blocks (`// sf:`) of the features compiled in
     if ambient == crate::ambient::ShaderLevels::Plane {
         // (`--occluder-light`) the plane-only pipelines (the far layer, the props) keep the
         // stand-in for the blocked sky: on Apple's GPU `hlod-draw` failed to build with the
@@ -3614,6 +3955,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
                 "SF_PLAZA_SETTS",
                 "SF_WALK_RELIEF",
                 "SF_STREETSCAPE_LOOK",
+                "SF_REAL_PAVING",
                 "SF_STRUCTURE_WEATHER",
                 "SF_FACADE_GLASS",
                 "SF_FACADE_WEATHER",
@@ -3644,6 +3986,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
                 "SF_DOF",
                 "SF_MOTION_BLUR",
                 "SF_BLOOM_KARIS",
+                "CC0_WORLD_DECALS",
             ],
         );
     }
@@ -3665,6 +4008,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_SIGNALS",
             "SF_FACADE_GLASS",
@@ -3700,8 +4044,10 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_DOF",
             "SF_MOTION_BLUR",
             "SF_BLOOM_KARIS",
+            "SF_INTERIOR_VOLUMES",
             "GL_ENCLOSURE",
             "GL_DECK_ON",
+            "CC0_WORLD_DECALS",
         ] {
             s = s.replacen(&format!("const {name}: bool = true;"), &format!("const {name}: bool = false;"), 1);
         }
@@ -3709,21 +4055,23 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
     s
 }
 
-fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_on: bool) -> String {
+fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_on: bool, park_pbr4k: bool) -> String {
     let f = shader_features();
-    let rt_gbuf = f.rt_gi || f.rt_reflect || f.glass_rt || f.rt_shadows;
+    let rt_gbuf = f.rt_gi || f.rt_reflect || f.path_trace || f.glass_rt || f.rt_shadows;
+    let park_pbr4k_on = f.park_aaa && park_pbr4k && single_probe && shadow != ShadowLevels::Far;
     format!(
         "{}\n{}\n{}\n{}\n{}\n{}\n{}",
         draw_wgsl_with(house_varyings, streetscape_on), // the playable house's and streetscape's varyings only when active
         street_constants_wgsl(),
         look_common_source(),
-        crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), rt_gbuf), // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the hook, with an option only
+        crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), rt_gbuf), // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the hook, with an option only
         include_str!("surfaces_ao_use.wgsl"),
         include_str!("facade_age.wgsl"),             // facade
         crate::facade::facade_constants_wgsl()        // facade
     ) + "\n" + &crate::rooms::wgsl_constants() + include_str!("rooms.wgsl")
         + "\n" + include_str!("sky_light_core.wgsl") + "\n" + &crate::sky_reflect::sky_light_source(single_probe && shadow == ShadowLevels::Full) // sky (the reflect track's switches' code out of the props', agents' and far-layer variants, sky_reflect.rs: none has LK_SHADOW_FAR)
-        + "\n" + LOOK_EXT_WGSL // group 1 bindings 12-18
+        + "\n" + LOOK_EXT_WGSL // group 1 bindings 12-25
+        + &crate::interior_volumes::wgsl() // (`--interior-volumes`) multi-volume descriptors & evaluation (`// sf:INTERIOR_VOLUMES+`)
         + "\n" + crate::far_shadow::WGSL + &shadow_wgsl(shadow) // the far sun shadow map's lookup and the variant's shadow parts (lighting)
         + "\n" + &crate::ambient::wgsl(ambient) // the ambient volume's sampling (lighting)
         + "\n// sf:AAA_BUILDINGS|UNIFIED_REFLECT+\n" + crate::skyline_field::WGSL + "\n// sf:end\n" // citywide 2.5D skyline field (compiled out in medium / props / agents unless --unified-reflect)
@@ -3735,6 +4083,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + &crate::station::wgsl() // (`--subway-art`) the station's textured materials (`// sf:STATION`: out without it)
         + &crate::escalators::wgsl() // (`--subway`) the running escalators' belts (`// sf:ESCALATORS`: out without one)
         + &crate::lift_car::wgsl() // a lift car's finishes (`// sf:LIFT_CAR`: out without a finished car)
+        + &crate::park_pbr4k::wgsl(park_pbr4k_on) // true-4K park PBR arrays (bindings 38-40, strictly under sf.park_aaa)
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + &if shader_features().natural_ground { crate::farshore::terrain_cover::city_wgsl() } else { String::new() } // (`--natural-ground`) the natural ground's canopy model
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
@@ -3749,7 +4098,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + &crate::structures::wgsl() // the grade-separated roads' concrete (draw.wgsl kind 12)
         + &format!("\n// generated by look.rs city_shader_source_variant_probes\nconst FA_PROBE_SHADER: bool = {single_probe};\n") // the single probe's lookups (lighting)
         + CITY_CLASS_ALL_WGSL // every class's surface (draw.wgsl `CITY_CLASS`; `city_shader_source_class` picks one)
-        + &if rt_gbuf { crate::rt_composite::use_wgsl(f.rt_gi, f.rt_reflect || f.glass_rt, f.rt_shadows) } else { String::new() } // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the G-buffer's values and `fs_rtg`, with an option only
+        + &if rt_gbuf { crate::rt_composite::use_wgsl(f.rt_gi || f.path_trace, f.rt_reflect || f.path_trace || f.glass_rt, f.rt_shadows) } else { String::new() } // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the G-buffer's values and `fs_rtg`, with an option only
 }
 
 /// Group 1 bindings 12-18 (the lighting additions' resources). Every shader
@@ -3782,6 +4131,10 @@ pub fn camera_wgsl_at(group: u32, lut: u32, sampler: u32) -> String {
 pub fn ao_shader_source() -> String {
     // (`--interior-pbr`) the market's close contact occlusion (`// sf:INTERIOR_PBR`) with its code compiled in.
     let mut s = format!("{}\n{}", look_common_source(), sf_select(include_str!("surfaces_ao.wgsl")));
+    if shader_features().interior_volumes_active() {
+        s.push_str("\n@group(0) @binding(9) var<storage, read> lx_interiors: array<InteriorVolume>;\n");
+        s.push_str(&sf_select(&crate::interior_volumes::wgsl_all()));
+    }
     s.push_str(&crate::props::signal_light_ao_wgsl()); // (`--signal-light`) the marked pixels' bound
     if shader_features().sun_bounce {
         use eo_look::sun_bounce as sb;
@@ -3800,10 +4153,11 @@ pub fn ao_shader_source() -> String {
             s.push_str("var<private> sb_near_m: f32 = AO_RADIUS_M;\nvar<private> sb_samples: i32 = 0;\nconst SB_SAMPLES_WITH_HISTORY: i32 = 0;\n");
         }
     }
+    s.push_str(&crate::canopy::wgsl()); // (`--canopy-light`) the crowns over the ground (canopy.rs), with the switch only
     if shader_features().screen_gi {
         // (`--screen-gi`) the gather (eo-look `screen_gi`'s constants).
         s.push_str(&gi_constants());
-        s.push_str(include_str!("surfaces_ao_gi.wgsl"));
+        s.push_str(&sf_select(include_str!("surfaces_ao_gi.wgsl")));
     }
     s
 }
@@ -4070,7 +4424,8 @@ impl LookGpu {
             let lists = (0..CASCADES as u32)
                 .map(|k| crate::counted::List { word: k, draws: shadow_draws.clone(), offset: k as u64 * n * crate::DRAW_ARGS_BYTES, stride: crate::DRAW_ARGS_BYTES, max: n as u32, floor: None })
                 .collect();
-            c.register("shadow", &shadow_counters, lists)
+            let opts = crate::counted::EntryOptions { min_window: REFRESH_SCHEDULE.len(), ..Default::default() };
+            c.register_with("shadow", &shadow_counters, lists, opts)
         });
         let (shadow_layers, shadow_array, shadow_bytes) = shadow_texture(device, options.shadow_map);
         let cmp_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -4130,6 +4485,12 @@ impl LookGpu {
                 entry(B_CLOUD_REFL, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 // the citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal map (skyline_field.rs `lx_skyline_field`)
                 entry(B_SKYLINE_FIELD, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // multi-volume interior descriptors (interior_volumes.rs, `lx_interiors`)
+                entry(B_INTERIOR_VOLUMES, fs, sbuf(true)),
+                // unified camera-local 2D liquid SWE state (vertex + fragment for water displacement & shading)
+                entry(B_LIQUID_STATE, vf, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // unified camera-local 4-channel liquid phase memory (wet, film, foam, strand)
+                entry(B_LIQUID_PHASE, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
         let (lighting_stand_ins, stand_in_bytes) = LightingBindings::stand_ins(device);
@@ -4147,10 +4508,12 @@ impl LookGpu {
             crate::sky::SkyInit { look_buf: &look_buf, hdr_format: HDR_FORMAT, depth_format: crate::DEPTH_FORMAT, shadow_array: &shadow_array, cmp_sampler: &cmp_sampler },
         );
         let window_optics = buffer("empty-window-optics", 16, wgpu::BufferUsages::STORAGE);
-        let main_bg = [0, 1].map(|_| Self::make_main_bg(device, &main_bgl, &look_buf, &shadow_array, &cmp_sampler, &ao_dummy.0, &ao_dummy.1, &ao_sampler, &sky, &sky.dummy_hist, &lighting_stand_ins, &window_optics));
+        let interior_volumes_buf = crate::interior_volumes::create_buffer(device);
+        let main_bg = [0, 1].map(|_| Self::make_main_bg(device, &main_bgl, &look_buf, &shadow_array, &cmp_sampler, &ao_dummy.0, &ao_dummy.1, &ao_sampler, &sky, &sky.dummy_hist, &lighting_stand_ins, &window_optics, &interior_volumes_buf));
         // the occlusion + bounce compute.
         let ao_src = ao_shader_source();
         let ao_sun = shader_features().sun_bounce;
+        let ao_iv = shader_features().interior_volumes_active();
         let ao_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("surfaces_ao.wgsl"), source: wgpu::ShaderSource::Wgsl(ao_src.into()) });
         let mut ao_entries = vec![
             entry(0, cs, ubuf),
@@ -4162,6 +4525,15 @@ impl LookGpu {
         if ao_sun {
             // (`--sun-bounce`) the far sun map (ring 1's layer read with textureLoad).
             ao_entries.push(entry(5, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }));
+        }
+        if ao_iv {
+            // (`--interior-volumes`) multi-volume descriptors for underground/interior micro-GTAO.
+            ao_entries.push(entry(9, cs, sbuf(true)));
+        }
+        // (`--canopy-light`, canopy.rs) the crowns' map and its params, in the gather's layout too.
+        let canopy = crate::canopy::compiled().then(|| crate::canopy::CanopyGpu::new(device));
+        if canopy.is_some() {
+            crate::canopy::CanopyGpu::layout_entries(&mut ao_entries);
         }
         let ao_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("ao-bgl"), entries: &ao_entries });
         let ao_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ao-layout"), bind_group_layouts: &[Some(&ao_bgl)], immediate_size: 0 });
@@ -4367,7 +4739,7 @@ impl LookGpu {
         let cam_lut = camera_look::CameraLut::new(device);
         let cam_switches = CameraSwitches::from_env();
         let meter = scene_meter::SceneMeter::new(device);
-        let bytes = meter.bytes + shadow_bytes + draws_bytes + (SHADOW_COUNTER_WORDS * 4) as u64 + look_buf.size() + cull_buf.size() + view_buf.size() + sky.bytes + stand_in_bytes + cam_lut.bytes + window_optics.size(); // sky; + the lighting stand-ins; + the camera look's table
+        let bytes = meter.bytes + shadow_bytes + draws_bytes + (SHADOW_COUNTER_WORDS * 4) as u64 + look_buf.size() + cull_buf.size() + view_buf.size() + sky.bytes + stand_in_bytes + cam_lut.bytes + window_optics.size() + interior_volumes_buf.size() + canopy.as_ref().map_or(0, |_| crate::canopy::BYTES + 16); // sky; + the lighting stand-ins; + the camera look's table; + interior volumes; + (`--canopy-light`) the crowns' map
         Self {
             guard_move: std::sync::atomic::AtomicU32::new(SHADOW_GUARD_MOVE_M.to_bits()),
             sky, // sky
@@ -4385,6 +4757,9 @@ impl LookGpu {
             options,
             enclosure_frame: glam::Mat4::ZERO,
             interior_enclosure: None,
+            interior_volumes_buf,
+            interior_volumes: Mutex::new(Vec::new()),
+            interior_enclosure_synced: Mutex::new(None),
             dining_lamp: [0.;4],
             table_light: [[0.;4];3],
             oak_finish: [[0.;4];3],
@@ -4406,7 +4781,10 @@ impl LookGpu {
             shadow_draws,
             shadow_counters,
             shadow_lists,
+            shadows_suppressed: std::sync::atomic::AtomicBool::new(false),
+            station_fixed_exposure: std::sync::atomic::AtomicBool::new(false),
             shadow_planes: Mutex::new(([[0.0; 4]; 18], 0)),
+            cull_params: Mutex::new((None, None, false)),
             shadow_ranges: Mutex::new(None),
             shadow_bounds: Mutex::new(None),
             shadow_layers,
@@ -4416,6 +4794,8 @@ impl LookGpu {
             ao_pipeline,
             ao_bgl,
             ao_sun,
+            ao_iv,
+            canopy,
             ao_gi,
             ao_sampler,
             ao_dummy,
@@ -4481,6 +4861,7 @@ impl LookGpu {
         prev: &wgpu::TextureView,     // the previous resolved frame
         lighting: &LightingBindings,  // bindings 12-18
         optics: &wgpu::Buffer,       // the house's window optics (B_WINDOW_OPTICS)
+        interior_volumes: &wgpu::Buffer, // multi-volume interior descriptors (B_INTERIOR_VOLUMES)
     ) -> wgpu::BindGroup {
         let [l12, l13, l14, l15, l16, l17, l18, l19] = lighting.entries();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -4514,8 +4895,33 @@ impl LookGpu {
                 wgpu::BindGroupEntry { binding: B_LAMP_MAP, resource: wgpu::BindingResource::TextureView(&sky.lamp_map_view) },
                 wgpu::BindGroupEntry { binding: B_CLOUD_REFL, resource: wgpu::BindingResource::TextureView(sky.cloud_refl_view()) },
                 wgpu::BindGroupEntry { binding: B_SKYLINE_FIELD, resource: wgpu::BindingResource::TextureView(&lighting.skyline_field) },
+                wgpu::BindGroupEntry { binding: B_INTERIOR_VOLUMES, resource: interior_volumes.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: B_LIQUID_STATE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_state) },
+                wgpu::BindGroupEntry { binding: B_LIQUID_PHASE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_phase) },
             ],
         })
+    }
+
+    /// Upload up to `MAX_INTERIOR_VOLUMES` (32) active `InteriorVolume` descriptors into
+    /// group 1 binding 25 (`lx_interiors`). Passing an empty slice clears explicit volumes
+    /// (falling back to `interior_enclosure` if set).
+    pub fn set_interior_volumes(&self, queue: &wgpu::Queue, volumes: &[crate::interior_volumes::InteriorVolume]) {
+        let clamped = &volumes[..volumes.len().min(crate::interior_volumes::MAX_INTERIOR_VOLUMES)];
+        if !clamped.is_empty() {
+            queue.write_buffer(&self.interior_volumes_buf, 0, bytemuck::cast_slice(clamped));
+        }
+        *self.interior_volumes.lock().unwrap() = clamped.to_vec();
+        *self.interior_enclosure_synced.lock().unwrap() = None;
+    }
+
+    /// Storage buffer holding the active `InteriorVolume` table (shared with `RtScene` and `RtComposite`).
+    pub fn interior_volumes_buffer(&self) -> &wgpu::Buffer {
+        &self.interior_volumes_buf
+    }
+
+    /// Number of explicitly uploaded interior volumes (clamped to `MAX_INTERIOR_VOLUMES`).
+    pub fn interior_volume_count(&self) -> u32 {
+        self.interior_volumes.lock().unwrap().len() as u32
     }
 
     /// The optical survey measured the entry leaf at its closed position.
@@ -4549,7 +4955,7 @@ impl LookGpu {
         // main_bg[p] is bound while the resolve writes history p: it reads history 1 - p.
         let bg = |p: usize| {
             let prev = self.sky.reflect_view(1 - p).unwrap_or_else(|| self.sky.dummy_hist.clone()); // (`--screen-reflect`: with its mip chain)
-            Self::make_main_bg(&self.device, &self.main_bgl, &self.look_buf, &self.shadow_array, &self.cmp_sampler, a, z, &self.ao_sampler, &self.sky, &prev, &lighting, &self.window_optics)
+            Self::make_main_bg(&self.device, &self.main_bgl, &self.look_buf, &self.shadow_array, &self.cmp_sampler, a, z, &self.ao_sampler, &self.sky, &prev, &lighting, &self.window_optics, &self.interior_volumes_buf)
         };
         *self.main_bg.lock().unwrap() = [bg(0), bg(1)];
     }
@@ -4636,6 +5042,18 @@ impl LookGpu {
         self.set_lighting_params(LX_SPARE, &[if view.is_some() { params } else { [0.0; 4] }]);
     }
 
+    /// (`--liquid-physics`) Bindings 25 and 26: unified camera-local 2D liquid SWE state and
+    /// 4-channel phase memory textures. Passing `None` restores the 1x1 zero stand-ins.
+    pub fn set_liquid_textures(&self, state: Option<&wgpu::TextureView>, phase: Option<&wgpu::TextureView>) {
+        self.edit_lighting(|b, s| {
+            b.liquid_state = state.unwrap_or(&s.liquid_state).clone();
+            b.liquid_phase = phase.unwrap_or(&s.liquid_phase).clone();
+        });
+        if state.is_none() || phase.is_none() {
+            self.set_lighting_params(LX_LIQUID_0, &[[0.0; 4], [0.0; 4]]);
+        }
+    }
+
     /// Set rows of `Look.lx` from `first` on (rows 1-15, and row 0's y z w,
     /// see `LX_*`); the next `update` writes them. Row 0 x is always the feature mask.
     pub fn set_lighting_params(&self, first: usize, rows: &[[f32; 4]]) {
@@ -4652,6 +5070,10 @@ impl LookGpu {
         lx[LX_FLAGS][0] = self.options.lighting.flags_word();
         if (self.options.aaa_buildings & AAA_SKYLINE_FIELD) == 0 && !self.options.unified_reflect && !self.options.glass_rt {
             lx[LX_SPARE] = [0.0; 4];
+        }
+        if !self.options.liquid_physics {
+            lx[LX_LIQUID_0] = [0.0; 4];
+            lx[LX_LIQUID_1] = [0.0; 4];
         }
         lx
     }
@@ -4713,9 +5135,15 @@ impl LookGpu {
                 if let Some(f) = far.as_ref() {
                     entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(f) });
                 }
+                if let Some(c) = self.canopy.as_ref() {
+                    c.bind_entries(&mut entries); // (`--canopy-light`) the crowns' map
+                }
                 entries.push(wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&g.hist) });
                 entries.push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&g.hist_z) });
                 entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.ao_sampler) });
+                if self.ao_iv {
+                    entries.push(wgpu::BindGroupEntry { binding: 9, resource: self.interior_volumes_buf.as_entire_binding() });
+                }
                 let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ao-gi-bg"), layout: &p.gather_bgl, entries: &entries });
                 g.bind = Some((dt.clone(), ht.clone(), bg));
             }
@@ -4759,6 +5187,12 @@ impl LookGpu {
             if let Some(f) = far.as_ref() {
                 entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(f) });
             }
+            if self.ao_iv {
+                entries.push(wgpu::BindGroupEntry { binding: 9, resource: self.interior_volumes_buf.as_entire_binding() });
+            }
+            if let Some(c) = self.canopy.as_ref() {
+                c.bind_entries(&mut entries); // (`--canopy-light`) the crowns' map
+            }
             let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ao-bg"), layout: &self.ao_bgl, entries: &entries });
             t.bind = Some((dt.clone(), ht.clone(), bg));
         }
@@ -4797,6 +5231,12 @@ impl LookGpu {
     pub fn ao_bytes(&self) -> u64 {
         // (`--screen-gi`) + the scratch target and the history (8 + 8 + 4 bytes a texel).
         self.ao.lock().unwrap().as_ref().map(|t| t.size.0 as u64 * t.size.1 as u64 * (8 + 4 + if t.gi.is_some() { 20 } else { 0 })).unwrap_or(0)
+    }
+
+    /// (`--canopy-light`) the crowns' map round the eye (canopy.rs), when compiled in: eo-app
+    /// writes it (props/canopy_feed.rs) as the props' tiles and the eye move.
+    pub fn canopy(&self) -> Option<&crate::canopy::CanopyGpu> {
+        self.canopy.as_ref()
     }
 
     /// Group 1 of the city pipelines.
@@ -5475,7 +5915,10 @@ impl LookGpu {
             far: cam.far as f64,
         };
         let fitted = shadow::fit_cascades(&cc, f.key_dir, self.options.shadow_map);
-        let shadows_on = self.options.shadows && f.shadow_strength > 0.0;
+        let shadows_on = self.shadows_active();
+        if let Some(sl) = &self.shadow_lists {
+            sl.set_active(shadows_on);
+        }
         // Which cascades the coming encode refreshes; the others keep the box
         // their depth map was rendered with (committed in `encode_shadows`).
         let mut st = self.state.lock().unwrap();
@@ -5518,18 +5961,24 @@ impl LookGpu {
         drop(st);
         // the sky passes' uniform (unjittered camera) and the exposure, adapted.
         let out_size = self.post.lock().unwrap().as_ref().map(|t| t.size).unwrap_or((1920, 1080));
+        let station_fixed = self.sky.station_full_exposure(cam.eye);
+        self.station_fixed_exposure.store(station_fixed, std::sync::atomic::Ordering::Relaxed);
         let exposure = match terms {
             Some(t) => {
                 let _span = crate::hitch::span(crate::hitch::Phase::SkyUpdate);
                 // the scene meter's reading of a fixed frame back, whatever the GPU's lag
-                // (`--no-scene-meter`: the dome estimate)
-                let scene = if self.scene_meter_active() {
+                // (`--no-scene-meter`: the dome estimate). Deep inside `StationZone` (`weight >= 1.0`),
+                // exposure is fixed to the station's baked value, so never block waiting on the GPU.
+                let scene = if self.scene_meter_active() && !station_fixed {
                     let need = self.sky.meter_reading_frame();
                     self.meter.poll(&self.device, need);
                     *self.meter_prior.lock().unwrap() = t.exposure_target;
                     self.meter.set_prior_v2(queue, t.exposure_target, self.sky.options().auto_exposure_v2);
                     Some((self.meter.reading(need), self.display_shoulder()))
                 } else {
+                    if self.scene_meter_active() {
+                        self.meter.poll_nonblocking(&self.device);
+                    }
                     None
                 };
                 // the camera without this frame's temporal sample (its lens shift, the house's
@@ -5560,7 +6009,7 @@ impl LookGpu {
                     daylight.as_deref().map(std::borrow::Cow::Borrowed)
                 };
                 let e = self.sky.update(queue, &unjittered, &f, &t, out_size, self.sky_depth_ok.load(std::sync::atomic::Ordering::Relaxed), sky_daylight.as_deref(), scene, source_lens);
-                if self.scene_meter_active() {
+                if self.scene_meter_active() && !station_fixed {
                     // the first frame of a new view must be metered (a free readback slot)
                     self.meter.ensure_free(&self.device, self.sky.meter_snap_pending().is_some());
                 }
@@ -5698,12 +6147,14 @@ impl LookGpu {
                 // the occlusion's additions that run: bit 0 (`--sun-bounce`) the gather (it reads
                 // ring 1 of the far sun map, in the occlusion pass), bit 1 (`--ao-albedo`) the albedo's multi-bounce,
                 // bit 2 (`--occluder-light`) the light of what hides the sky, bit 3 (`--sky-vis`) the canyon-scale sky visibility,
-                // bit 4 (`--sun-bounce-reach`) the sun bounce's disc out to its reach.
+                // bit 4 (`--sun-bounce-reach`) the sun bounce's disc out to its reach,
+                // bit 5 (`--no-underground-cull`) z-only fast path inside enclosed baked stations (`sky_ssr` keeps exact `lk_ao_z`).
                 (if self.ao_sun && self.options.sun_bounce && self.options.ao && self.options.lighting.far_shadows > 0 { 1.0 } else { 0.0 })
                     + if self.options.ao_albedo { 2.0 } else { 0.0 }
                     + if self.options.occluder_light { 4.0 } else { 0.0 }
                     + if self.sky.options().sky_vis { 8.0 } else { 0.0 }
-                    + if self.options.sun_bounce_reach { 16.0 } else { 0.0 },
+                    + if self.options.sun_bounce_reach { 16.0 } else { 0.0 }
+                    + if self.sky.underground_frame().deep_enclosed && !self.options.interior_volumes { 32.0 } else { 0.0 },
             ],
             field: {
                 // makeGroundField's practicals ramps on the sun's altitude (dry, model exposure 1).
@@ -5771,6 +6222,29 @@ impl LookGpu {
         // (`--garage-enclosure`) covered-storey eye indoor share (`0..1`, `0` outdoors or off) for
         // `sky_resolve.wgsl` so outdoor atmospheric haze never fills an enclosed garage deck.
         u.lx[17][3] = garage_indoor;
+        // (`--interior-volumes`) active volume count in `lx[20].w` and runtime enable in `lx[21].w`
+        // (0.0 when disabled or compiled out so outdoor `medium` stays bit-identical).
+        if self.options.interior_volumes && self.compiled.interior_volumes_active() {
+            let explicit_len = self.interior_volumes.lock().unwrap().len();
+            let count = if explicit_len > 0 {
+                explicit_len.min(crate::interior_volumes::MAX_INTERIOR_VOLUMES)
+            } else if let Some(enc) = self.interior_enclosure {
+                let mut synced = self.interior_enclosure_synced.lock().unwrap();
+                if *synced != Some(enc) {
+                    let vol = enc.to_interior_volume();
+                    queue.write_buffer(&self.interior_volumes_buf, 0, bytemuck::bytes_of(&vol));
+                    *synced = Some(enc);
+                }
+                1
+            } else {
+                0
+            };
+            u.lx[20][3] = count as f32;
+            u.lx[21][3] = 1.0;
+        } else {
+            u.lx[20][3] = 0.0;
+            u.lx[21][3] = 0.0;
+        }
         queue.write_buffer(&self.look_buf, 0, bytemuck::bytes_of(&u));
         // `--photo-finish`: the photo pass's frame (the camera's ISO from the scene's light, the noise's seed, the lens).
         if let (Some(p), true) = (&self.photo, self.options.photo_finish > 0) {
@@ -5853,7 +6327,13 @@ impl LookGpu {
             wide,
             wide_z,
         };
+        // (`RecoveryCascades`) the count recovery's copy: every cascade against this update's fit.
+        let mut fitted_planes = [[0f32; 4]; 18];
+        for (c, cas) in fitted.iter().enumerate() {
+            fitted_planes[c * 6..c * 6 + 6].copy_from_slice(&cas.planes);
+        }
         queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(&p));
+        *self.cull_params.lock().unwrap() = (Some(p), every_cascade(&p, &fitted_planes), false);
         *self.shadow_planes.lock().unwrap() = (planes, mask);
         *self.shadow_ranges.lock().unwrap() = None; // the renderer sets this update's (draw_ranges)
         *self.shadow_bounds.lock().unwrap() = None; // and the bounded draws' (bounds.rs)
@@ -5867,8 +6347,17 @@ impl LookGpu {
         }
     }
 
+    /// Suppress or re-enable sun shadow cascades for the current frame (used deep underground
+    /// inside an enclosed station box; `--no-underground-cull` disables suppression).
+    pub(crate) fn set_shadows_suppressed(&self, suppressed: bool) {
+        let prev = self.shadows_suppressed.swap(suppressed, std::sync::atomic::Ordering::Relaxed);
+        if prev && !suppressed {
+            self.state.lock().unwrap().force_all = true;
+        }
+    }
+
     fn shadows_active(&self) -> bool {
-        self.options.shadows && self.frame().shadow_strength > 0.0
+        !self.shadows_suppressed.load(std::sync::atomic::Ordering::Relaxed) && self.options.shadows && self.frame().shadow_strength > 0.0
     }
 
     /// How far the eye may move before the shadow lists' ring guard is stale
@@ -5906,6 +6395,41 @@ impl LookGpu {
                 pass.set_bind_group(0, &self.cull_bg, &[]);
                 pass.dispatch_workgroups(self.object_count.div_ceil(64), 1, 1);
             }
+        }
+    }
+
+    /// The count emulation's recovery cull of the shadow lists
+    /// (`Counts::prepare_recovery`): every cascade against this update's fit
+    /// (`RecoveryCascades`), so no list the frame does not refresh is counted
+    /// empty and each list's recovered bound covers its next refresh. Its
+    /// uniform goes in for the recovery's submit alone; `restore_shadow_cull`
+    /// puts the frame's back before the frame's. True when it wrote its own
+    /// uniform (`restore_shadow_cull` does nothing otherwise, so callers may
+    /// call it either way). With shadows off or suppressed underground the
+    /// counters are cleared and nothing is culled.
+    pub(crate) fn encode_shadow_recovery_cull(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder) -> bool {
+        let active = self.encoded_shadow_mask() != 0;
+        let mut wrote = false;
+        if active && RecoveryCascades::wanted() {
+            let mut held = self.cull_params.lock().unwrap();
+            if let (_, Some(all), overridden) = &mut *held {
+                queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(all));
+                *overridden = true;
+                wrote = true;
+            }
+        }
+        self.encode_shadow_cull(enc, active, None);
+        wrote
+    }
+
+    /// After the recovery's submit: the frame's own shadow-cull uniform back
+    /// (nothing to do when the recovery wrote none).
+    pub(crate) fn restore_shadow_cull(&self, queue: &wgpu::Queue) {
+        let mut held = self.cull_params.lock().unwrap();
+        if let (Some(p), _, overridden) = &mut *held
+            && std::mem::take(overridden)
+        {
+            queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(p));
         }
     }
 
@@ -6274,7 +6798,7 @@ impl LookGpu {
     ) {
         let p = self.post.lock().unwrap();
         let t = p.as_ref().expect("hdr_target before encode_post");
-        if self.scene_meter_active() {
+        if self.scene_meter_active() && !self.station_fixed_exposure.load(std::sync::atomic::Ordering::Relaxed) {
             // the scene meter reads the frame post reads, before post
             let src = self.post_source.load(std::sync::atomic::Ordering::Relaxed) as usize;
             let prior = *self.meter_prior.lock().unwrap();
@@ -6735,15 +7259,22 @@ mod market_shader_tests {
 
     #[test]
     fn park_aaa_uv0_and_alpha_mask_validate_and_stay_opt_in() {
-        // Off by default in ALL / NONE (zero F_ALPHA_MASK or F_UV0_MAPS bleed).
+        // Off by default in ALL / NONE (zero F_ALPHA_MASK, F_UV0_MAPS, or @binding(38..40) bleed).
         with_shader_features(ShaderFeatures::ALL, || {
             for (label, src) in sources() {
                 assert!(!src.contains("F_ALPHA_MASK"), "{label}: F_ALPHA_MASK leaked when park_aaa is off");
                 assert!(!src.contains("park_aaa_discard"), "{label}: park_aaa_discard leaked when park_aaa is off");
                 assert!(!src.contains("// sf:PARK_AAA") && !src.contains("// sf:UV0_MAPS"), "{label}: unresolved marker");
+                for b in 38..=40 {
+                    assert!(!src.contains(&format!("@binding({b})")), "{label}: 4K @binding({b}) leaked when park_aaa is off");
+                }
+                assert!(!src.contains("const SF_PARK_PBR4K: bool = true;"), "{label}: SF_PARK_PBR4K leaked when park_aaa is off");
             }
         });
-        // On with park_aaa alone, with supermarket, and with TAAU: every pipeline validates under naga.
+        // On with park_aaa alone, with supermarket, and with TAAU: every pipeline validates under naga,
+        // `F_ALPHA_MASK` (`discard;`) lives ONLY in `CITY_SPECIAL` + `CITY_ALL` (preserving Early-Z on
+        // `CITY_GENERAL`, `CITY_LANDMARK`, `CITY_STREET`), and 4K bindings 38..40 live ONLY in
+        // `CITY_LANDMARK`, `CITY_GENERAL`, and `CITY_ALL`.
         for (supermarket, taau, aaa) in [
             (false, false, 0),
             (false, true, AAA_ALL),
@@ -6756,20 +7287,33 @@ mod market_shader_tests {
                 aaa_buildings: aaa,
                 rt_gi: true,
                 rt_reflect: true,
+                glass_rt: true,
                 ..ShaderFeatures::ALL
             };
             with_shader_features(f, || {
-                for (label, src) in sources() {
+                let mut all_cases = sources();
+                all_cases.push(("agents", city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false)));
+                all_cases.push(("city blend rt", city_shader_source_blend_rt(&crate::rt_scene::blend_trace_wgsl(2))));
+                for (label, src) in &all_cases {
                     let what = format!("{label} (park_aaa, market {supermarket}, taau {taau}, aaa {aaa})");
-                    validate(&what, &src);
+                    validate(&what, src);
                     let uv0_here = matches!(
-                        label,
-                        "city" | "city general" | "city street" | "city landmark" | "city special" | "city probe" | "city blend" | "rt-gi" | "rt-reflect"
+                        *label,
+                        "city" | "city general" | "city street" | "city landmark" | "city special" | "city probe" | "city blend" | "city blend rt" | "rt-gi" | "rt-reflect"
                     );
-                    let mask_here = matches!(label, "city" | "city general");
+                    let mask_here = matches!(*label, "city" | "city special");
+                    let pbr4k_here = matches!(*label, "city" | "city general" | "city landmark");
                     assert_eq!(src.contains("F_UV0_MAPS"), uv0_here, "{what}: F_UV0_MAPS");
                     assert_eq!(src.contains("F_ALPHA_MASK"), mask_here, "{what}: F_ALPHA_MASK");
-                    assert_eq!(src.contains("fn lt_interior_shop"), supermarket && label == "gather", "{what}: shop gather");
+                    assert_eq!(src.contains("park_aaa_discard"), mask_here, "{what}: park_aaa_discard");
+                    if matches!(*label, "city general" | "city landmark" | "city street" | "city blend" | "city blend rt" | "city probe") {
+                        assert!(!src.contains("discard;"), "{what}: Early-Z regression — unexpected discard;");
+                    }
+                    assert_eq!(src.contains("const SF_PARK_PBR4K: bool = true;"), pbr4k_here, "{what}: SF_PARK_PBR4K");
+                    for b in 38..=40 {
+                        assert_eq!(src.contains(&format!("@binding({b})")), pbr4k_here, "{what}: @binding({b})");
+                    }
+                    assert_eq!(src.contains("fn lt_interior_shop"), supermarket && *label == "gather", "{what}: shop gather");
                 }
             });
         }
@@ -6800,6 +7344,37 @@ mod market_shader_tests {
         assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
         assert!(!ShaderFeatures::NONE.limit(&LookOptions { interior_pbr: true, rt_refine: true, ..o }).interior_pbr);
         assert!(!ShaderFeatures::ALL.supermarket && !ShaderFeatures::ALL.interior_pbr && !ShaderFeatures::ALL.rt_refine);
+    }
+
+    #[test]
+    fn uv0_maps_validates_in_city_and_rt_and_stays_opt_in_for_all_none() {
+        let o = LookOptions::default();
+        assert!(!ShaderFeatures::ALL.uv0_maps && !ShaderFeatures::NONE.uv0_maps && !ShaderFeatures::of(&o, true, true, true).uv0_maps);
+        for (taau, aaa) in [(false, 0), (true, AAA_ALL)] {
+            let f = ShaderFeatures {
+                uv0_maps: true,
+                taau,
+                aaa_buildings: aaa,
+                rt_gi: true,
+                rt_reflect: true,
+                ..ShaderFeatures::ALL
+            };
+            with_shader_features(f, || {
+                for (label, src) in sources() {
+                    let what = format!("{label} (uv0_maps, taau {taau}, aaa {aaa})");
+                    validate(&what, &src);
+                    let uv0_here = matches!(
+                        label,
+                        "city" | "city general" | "city street" | "city landmark" | "city special" | "city probe" | "city blend" | "rt-gi" | "rt-reflect"
+                    );
+                    assert_eq!(src.contains("F_UV0_MAPS"), uv0_here, "{what}: F_UV0_MAPS");
+                    assert!(!src.contains("F_ALPHA_MASK"), "{what}: uv0_maps alone does not pull park_aaa discard");
+                }
+                assert!(city_shader_source().contains("kind == 4u || kind == 9u || kind == 10u"));
+                assert!(city_shader_source_far().contains("const CC0_WORLD_DECALS: bool = false;"));
+                assert!(props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false)).contains("const CC0_WORLD_DECALS: bool = false;"));
+            });
+        }
     }
 
     #[test]
@@ -7278,5 +7853,347 @@ mod rt_shadows_tests {
         }
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b010 != 0).count(), 1, "cascade 1 refreshes once per 4 frames");
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b100 != 0).count(), 1, "cascade 2 refreshes once per 4 frames");
+    }
+}
+
+#[cfg(test)]
+mod agent_interior_volume_tests {
+    //! (Phase 2A) Unified `InteriorVolume` + clustered local-light shading for standard agents,
+    //! remote multiplayer contact patches (`ag_contact`), and LOD0 hero characters
+    //! (`people_hero_common.wgsl` + `people_strands`): validates Naga WGSL composition across
+    //! `--interior-volumes`, `--no-interior-volumes`, station kill-switch parity, and heavy
+    //! `--play` combos while keeping `props` and `far` stripped cleanly.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    fn compose_agents(ambient: crate::ambient::ShaderLevels, shadows: ShadowLevels) -> String {
+        format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            city_shader_source_variant_probes(ambient, shadows, false),
+            "const SF_PEOPLE_SHADING: bool = true;\nconst SF_PEOPLE_BOUNCE: bool = true;\nconst SF_PEOPLE_LAMPS: bool = true;",
+            crate::agents::car_wgsl(),
+            include_str!("agents_types.wgsl"),
+            include_str!("agents_common.wgsl"),
+            sf_select(include_str!("agents_draw.wgsl")),
+            sf_select(include_str!("sky_velocity.wgsl")),
+        )
+    }
+
+    #[test]
+    fn agents_and_heroes_compose_valid_interior_volume_shaders_and_preserve_kill_switch() {
+        let cases = [
+            ("default-off", ShaderFeatures::ALL, false),
+            ("none-off", ShaderFeatures::NONE, false),
+            // Kill-switch parity: `--subway --subway-art --no-interior-volumes` (`station=true, interior_volumes=false`).
+            ("station-kill-switch", ShaderFeatures { station: true, interior_volumes: false, player_contact: true, ..ShaderFeatures::ALL }, false),
+            ("medium-iv", ShaderFeatures { interior_volumes: true, player_contact: true, ..ShaderFeatures::NONE }, true),
+            (
+                "station-iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    escalators: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    aaa_buildings: AAA_ALL,
+                    ..ShaderFeatures::ALL
+                },
+                true,
+            ),
+            (
+                "heavy-play-iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    supermarket: true,
+                    interior_pbr: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    car_materials: true,
+                    car_reflections: true,
+                    car_lamps: true,
+                    car_finish: true,
+                    car_signals: true,
+                    structures: true,
+                    tunnels: true,
+                    cinematic: true,
+                    aaa_buildings: AAA_ALL,
+                    ..ShaderFeatures::ALL
+                },
+                true,
+            ),
+        ];
+
+        for (name, f, expect_ag_iv) in cases {
+            with_shader_features(f, || {
+                // Mirror `agents_city_source`'s feature stripping (which clears `station`/`supermarket`/`interior_pbr`).
+                let mut ag_f = f;
+                ag_f.station = false;
+                ag_f.supermarket = false;
+                ag_f.interior_pbr = false;
+                let ag_city = with_shader_features(ag_f, || city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, false));
+                let ag_full = format!(
+                    "{ag_city}\nconst SF_PEOPLE_SHADING: bool = true;\nconst SF_PEOPLE_BOUNCE: bool = true;\nconst SF_PEOPLE_LAMPS: bool = true;\n{}\n{}\n{}\n{}\n{}",
+                    crate::agents::car_wgsl(),
+                    include_str!("agents_types.wgsl"),
+                    include_str!("agents_common.wgsl"),
+                    sf_select(include_str!("agents_draw.wgsl")),
+                    sf_select(include_str!("sky_velocity.wgsl")),
+                );
+                validate(&format!("{name}/agent-opaque"), &ag_full);
+                assert!(!ag_full.contains("// sf:"), "{name}/agent-opaque: leftover sf directive");
+                assert_eq!(ag_full.contains("const SF_INTERIOR_VOLUMES: bool = true;"), expect_ag_iv, "{name}: SF_INTERIOR_VOLUMES");
+                assert_eq!(ag_full.contains("fn iv_eval("), expect_ag_iv, "{name}: iv_eval");
+                assert_eq!(ag_full.contains("let iv_pl = iv_eval(world);"), expect_ag_iv, "{name}: pl_person iv_eval");
+                assert_eq!(ag_full.contains("let iv_c = iv_eval(in.world);"), expect_ag_iv, "{name}: ag_contact iv_eval");
+                assert!(ag_full.contains("if (!ag_iv_active() && SF_LANDMARK_ACCESS && is_person_model)"), "{name}: Embarcadero AABB gated on !ag_iv_active()");
+                assert!(ag_full.contains("mix(0.58, 1.0, smoothstep(0.0, 0.22, h_foot))"), "{name}: universal foot_ao");
+
+                // Also validate Plane/Near agent variant (used under heavy car_finish + car_signals + tunnels).
+                let ag_plane = compose_agents(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near);
+                validate(&format!("{name}/agent-plane-near"), &ag_plane);
+
+                // Props and far layer must remain completely free of InteriorVolume code.
+                let props = props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false));
+                validate(&format!("{name}/props"), &props);
+                assert!(!props.contains("fn iv_eval"), "{name}/props must strip iv_eval");
+                assert!(!props.contains("fn pg_box_parallax"), "{name}/props must strip pg_box_parallax");
+                assert!(!props.contains("// iv:"), "{name}/props must strip internal iv markers");
+                assert!(props.contains("const SF_INTERIOR_VOLUMES: bool = false;"), "{name}/props must fold SF_INTERIOR_VOLUMES false");
+
+                // Hero shaders (skin, eye, hair, fur, strands) validate with and without InteriorVolumes.
+                let hero_srcs = crate::people_hero::hero_shader_sources(crate::people_hero::HeroPeopleFeatures::ALL, false);
+                for (hlabel, hsrc) in [
+                    ("hero-skin", &hero_srcs.skin),
+                    ("hero-eye", &hero_srcs.eye),
+                    ("hero-hair", &hero_srcs.hair),
+                    ("hero-fur", &hero_srcs.fur),
+                ] {
+                    validate(&format!("{name}/{hlabel}"), hsrc);
+                    assert!(hsrc.contains("@group(1) @binding(25) var<storage, read> lx_interiors"), "{name}/{hlabel}: lx_interiors binding");
+                    assert!(hsrc.contains("fn iv_eval("), "{name}/{hlabel}: iv_eval");
+                    assert!(hsrc.contains("fn hero_pg_sample_interior("), "{name}/{hlabel}: hero_pg_sample_interior");
+                    assert!(hsrc.contains("IV_DEPTH_HAZE"), "{name}/{hlabel}: IV_DEPTH_HAZE");
+                    assert_eq!(hsrc.contains("const SF_INTERIOR_VOLUMES: bool = true;"), f.interior_volumes_active(), "{name}/{hlabel}: SF_INTERIOR_VOLUMES");
+                }
+                let strands = crate::people_strands::draw_shader_source(crate::people_hero::HeroPeopleFeatures::ALL, false);
+                validate(&format!("{name}/hero-strands"), &strands);
+                assert!(strands.contains("fn iv_eval("), "{name}/hero-strands: iv_eval");
+            });
+        }
+    }
+
+    #[test]
+    fn metal_compiles_agents_and_heroes_with_interior_volumes() {
+        use crate::{GpuContext, GpuOptions, Renderer, Targets};
+        use crate::camera::Camera;
+        use crate::interior_volumes::{IV_DEPTH_HAZE, IV_MICRO_AO, IV_PARALLAX_PROBE, IV_SEAL_SKY, IV_SEAL_SUN, IV_TUBE_SPEC, InteriorVolume};
+        use crate::people_hero::{HeroPeopleFeatures, with_hero_features};
+        use crate::scene::{GpuObject, ObjectKind, Vertex};
+
+        let opts = GpuOptions::default();
+        let Ok(ctx) = GpuContext::new(GpuContext::create_instance(&opts), None, opts) else {
+            return;
+        };
+
+        let mut lib = eo_agents::library::Library::default();
+        let mut atlas = eo_agents::people::Atlas { res: 4, ..Default::default() };
+        for k in 0..3 {
+            let px = match k {
+                0 => [205u8, 152, 126, 255],
+                1 => [128u8, 128, 255, 255],
+                _ => [255u8, 128, 0, 255],
+            };
+            atlas.maps[k] = px.repeat(16);
+        }
+        lib.atlases.push(atlas);
+        lib.meta.atlas_res = 4;
+        lib.meta.clip_frames = [1, 1, 1, 1];
+        lib.meta.clip_base = [0, 1, 2, 3];
+        lib.materials.push(eo_agents::AgentMaterial {
+            base: [0.2, 0.3, 0.7, 1.0],
+            params: [0.25, 0.4, 1.0, 0.0],
+            flags: eo_agents::M_PAINT,
+            ..Default::default()
+        });
+        lib.materials.push(eo_agents::AgentMaterial {
+            base: [0.78, 0.56, 0.46, 1.0],
+            params: [0.50, 0.0, 1.0, 0.0],
+            layer: 0,
+            flags: eo_agents::M_ATLAS,
+            ..Default::default()
+        });
+        for _ in 0..8 {
+            lib.bones.push([1.0, 0.0, 0.0, 0.0]);
+            lib.bones.push([0.0, 1.0, 0.0, 0.0]);
+            lib.bones.push([0.0, 0.0, 1.0, 0.0]);
+        }
+        for (model_class, mat_id) in [(eo_agents::CLASS_VEHICLE, 0u32), (eo_agents::CLASS_PERSON, 1u32)] {
+            let base = lib.vertices.len() as i32;
+            let first = lib.indices.len() as u32;
+            for p in [[-0.4, 0.0, 0.0], [0.4, 0.0, 0.0], [0.4, 1.7, 0.0], [-0.4, 1.7, 0.0]] {
+                lib.vertices.push(eo_agents::AgentVertex {
+                    pos: p,
+                    normal: [0, 0, 127, 0],
+                    uv: [0, 0],
+                    joints: [0; 4],
+                    weights: [255, 0, 0, 0],
+                    tag: mat_id | (1u32 << crate::people_hero::HERO_ROLE_SHIFT),
+                });
+            }
+            lib.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+            let mi = lib.meshes.len() as u32;
+            lib.meshes.push(eo_agents::GpuMesh {
+                first_index: first,
+                index_count: 6,
+                glass_first: lib.indices.len() as u32,
+                glass_count: 0,
+                base_vertex: base,
+                pad: [0, 0, 0],
+            });
+            lib.models.push(eo_agents::GpuModel {
+                meshes: [mi, mi, mi, mi],
+                center: [0.0, 0.85, 0.0],
+                radius: 1.2,
+                class: model_class,
+                joints: 1,
+                ..Default::default()
+            });
+        }
+
+        let floor_scene = || {
+            let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+            for k in 0..8 {
+                let p = [if k & 1 != 0 { 20.0 } else { -20.0 }, if k & 2 != 0 { 0.0 } else { -1.0 }, if k & 4 != 0 { 20.0 } else { -20.0 }];
+                v.push(Vertex { pos: p, normal: 0, color: 0xff80_8080 });
+            }
+            for f in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]] {
+                i.extend_from_slice(&[f[0], f[1], f[2], f[0], f[2], f[3]]);
+            }
+            o.push(GpuObject::new(ObjectKind::Terrain, [-20.0, -1.0, -20.0], [20.0, 0.0, 20.0], 0, 36, 0));
+            (v, i, o)
+        };
+
+        let iv = InteriorVolume::from_basis(
+            [-15.0, -15.0],
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [30.0, 30.0],
+            -1.0,
+            6.0,
+            IV_SEAL_SUN | IV_SEAL_SKY | IV_DEPTH_HAZE | IV_MICRO_AO | IV_PARALLAX_PROBE | IV_TUBE_SPEC,
+        )
+        .unwrap()
+        .with_ambient_floor([0.98, 0.96, 0.92], 0.14)
+        .with_haze([0.10, 0.11, 0.12], 0.004);
+
+        let combos = [
+            (
+                "unsplit-medium-subway-iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    ..ShaderFeatures::NONE
+                },
+                HeroPeopleFeatures::NONE,
+                LightingOptions::OFF,
+            ),
+            (
+                "heavy-play-subway-iv+heroes",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    supermarket: true,
+                    interior_pbr: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    car_materials: true,
+                    car_reflections: true,
+                    car_lamps: true,
+                    car_wet: true,
+                    car_finish: true,
+                    car_signals: true,
+                    structures: true,
+                    tunnels: true,
+                    soft_shadows: true,
+                    occluder_light: true,
+                    cinematic: true,
+                    lx_bits: LightingOptions { light_shadows: 1, ..LightingOptions::OFF }.mask(),
+                    ..ShaderFeatures::ALL
+                },
+                HeroPeopleFeatures::ALL,
+                LightingOptions { light_shadows: 1, ..LightingOptions::OFF },
+            ),
+        ];
+
+        for (label, f, hero_f, lighting) in combos {
+            let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            with_shader_features(f, || {
+                with_hero_features(hero_f, || {
+                    crate::agents::set_people_shading(true);
+                    crate::agents::set_people_bounce(true);
+                    crate::agents::set_people_lamps(true);
+
+                    let (v, i, o) = floor_scene();
+                    let mut r = Renderer::from_parts(&ctx, &v, &i, &o, wgpu::TextureFormat::Rgba8UnormSrgb, 1).unwrap();
+                    let opts = LookOptions {
+                        ao: false,
+                        interior_volumes: true,
+                        lighting,
+                        car_materials: u8::from(f.car_materials),
+                        car_finish: u8::from(f.car_finish),
+                        car_lamps: u8::from(f.car_lamps),
+                        car_signals: f.car_signals,
+                        soft_shadows: f.soft_shadows,
+                        occluder_light: f.occluder_light,
+                        ..r.look.options
+                    };
+                    r.look.set_options(&ctx.device, opts);
+                    r.look.set_interior_volumes(&ctx.queue, &[iv]);
+                    r.look.set_time_of_day(14.0);
+                    r.attach_agents(&ctx, &lib).unwrap();
+                    if let Some(ag) = r.agents.get() {
+                        let insts = [
+                            eo_agents::GpuAgent { pos: [0.0, 0.0, -3.0], model: 1, rot: [0.0, 0.0, 0.0, 1.0], color: 0xffffffff, scale: 1.0, ..Default::default() },
+                            eo_agents::GpuAgent { pos: [2.5, 0.0, -4.0], model: 0, rot: [0.0, 0.0, 0.0, 1.0], color: 0xff2244aa, scale: 1.0, ..Default::default() },
+                        ];
+                        ag.upload(&ctx.queue, &insts);
+                    }
+                    let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                        label: None,
+                        size: wgpu::Extent3d { width: 128, height: 72, depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        view_formats: &[],
+                    });
+                    let ov = out.create_view(&Default::default());
+                    let targets = Targets::new(&ctx.device, 128, 72, wgpu::TextureFormat::Rgba8UnormSrgb, 1);
+                    let cam = Camera::new(glam::Vec3::new(0.0, 1.5, 0.0), 0.0, 0.0, 128.0 / 72.0);
+                    r.update(&ctx.queue, &cam);
+                    let mut enc = ctx.device.create_command_encoder(&Default::default());
+                    r.encode(&mut enc, &ov, None, &targets.depth, None);
+                    ctx.queue.submit([enc.finish()]);
+
+                    crate::agents::set_people_shading(false);
+                    crate::agents::set_people_bounce(false);
+                    crate::agents::set_people_lamps(false);
+                });
+            });
+            if let Some(e) = pollster::block_on(scope.pop()) {
+                panic!("{label}: GPU validation error: {e}");
+            }
+        }
     }
 }

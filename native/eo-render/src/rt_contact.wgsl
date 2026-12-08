@@ -112,8 +112,24 @@ fn ct_rel(hp: vec2<i32>, vd: f32) -> vec3<f32> {
     return dir * (vd / max(dot(dir, ct.fwd.xyz), 1e-6));
 }
 
-// The nearest occluding hit along `d` within [tmin, reach] (reach: none).
-fn ct_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, reach: f32) -> f32 {
+// A traced triangle (object-space corners `a`, `b`, `c`) lying along the shaded surface
+// (`p_surf`, normal `n`) within 0.2 m of its plane at the hit: the traced LOD, street or kerb
+// mesh a few centimetres over or in front of the drawn one (a coincident layer, not a blocker).
+// Without this the drawn gutter under a traced pavement edge, or a drawn wall behind its traced
+// shell, reads as a crevice and goes black.
+fn ct_coincident(w2o: mat4x3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, hit_w: vec3<f32>, p_surf: vec3<f32>, n: vec3<f32>) -> bool {
+    // the inverse transpose of the instance's linear part: (n_obj^T W2O)^T
+    let nw = (cross(b - a, c - a) * w2o).xyz;
+    let l2 = dot(nw, nw);
+    if (!(l2 > 1e-24)) {
+        return false;
+    }
+    return abs(dot(nw, n)) * inverseSqrt(l2) > 0.9 && dot(hit_w - p_surf, n) < 0.2;
+}
+
+// The nearest occluding hit along `d` within [tmin, reach] (reach: none), from `o` off the
+// shaded surface (`p_surf`, normal `n`).
+fn ct_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, reach: f32, p_surf: vec3<f32>, n: vec3<f32>) -> f32 {
     var rq: ray_query;
     var cur_t = tmin;
     for (var step = 0u; step < 4u; step = step + 1u) {
@@ -125,6 +141,19 @@ fn ct_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, reach: f32) -> f32 {
         let h = rayQueryGetCommittedIntersection(&rq);
         if (h.kind != RAY_QUERY_INTERSECTION_TRIANGLE) {
             break;
+        }
+        let hit_w = o + d * h.t;
+        if ((h.instance_custom_data & RT_DYN_BIT) == 0u) {
+            // the city's static geometry (kit, streets, terrain, models, landmarks)
+            let g = rt_geos[h.instance_custom_data + h.geometry_index];
+            let at = g.first_index + 3u * h.primitive_index;
+            let a = rt_vpos(g.base_vertex + rt_idx[at]);
+            let b = rt_vpos(g.base_vertex + rt_idx[at + 1u]);
+            let c = rt_vpos(g.base_vertex + rt_idx[at + 2u]);
+            if (ct_coincident(h.world_to_object, a, b, c, hit_w, p_surf, n)) {
+                cur_t = h.t + 0.01;
+                continue;
+            }
         }
         if ((h.instance_custom_data & RT_DYN_BIT) != 0u) {
             let slot = h.instance_custom_data & 0x7fffffu;
@@ -159,6 +188,13 @@ fn ct_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, reach: f32) -> f32 {
             // only close by (an open car floor seen from below still shades the street).
             let leaving = back && (kind == RT_DYN_KIND_PERSON || h.t < 0.12);
             if (leaving || h.t < 0.012) {
+                cur_t = h.t + 0.01;
+                continue;
+            }
+            // A street prop's traced stand-in lying along the shaded surface (a kerb stop, a
+            // plate, a grate laid on the pavement): a coincident layer. Not a car's floor (its
+            // underbody at 0.15-0.3 m over the street is the contact this pass is for) nor a walker.
+            if (kind == RT_DYN_KIND_PROP && ct_coincident(h.world_to_object, rt_dyn_vpos(i0), rt_dyn_vpos(i1), rt_dyn_vpos(i2), hit_w, p_surf, n)) {
                 cur_t = h.t + 0.01;
                 continue;
             }
@@ -207,7 +243,7 @@ fn ct_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         let fi = f32(i);
         let u = fract(base + vec2<f32>(fi / f32(rays), fi * 0.6180339887));
         let d = rt_cosine(n, vec2<f32>(min(u.x, 0.999), u.y));
-        let t = ct_hit(o, d, tmin, reach);
+        let t = ct_hit(o, d, tmin, reach, world, n);
         let x = clamp(1.0 - t / reach, 0.0, 1.0);
         occ = occ + x * x;
         near = min(near, t);

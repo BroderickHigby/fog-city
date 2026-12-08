@@ -4,7 +4,7 @@
  "licence": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
  "rootEnv": "EO_CC0_ROOT",
  "note": "Downloads stay outside the repository; paths are relative to the root. The renderer verifies every file it reads against sha256 here.",
- "downloadedBytes": 2129033981,
+ "downloadedBytes": 2436072548,
  "assets": [
   {
    "source": "polyhaven",
@@ -3496,43 +3496,229 @@
    "files": [
     {
      "role": "archive",
-     "path": "ambientcg/Marble012/Marble012_2K-JPG.zip",
-     "bytes": 14792073,
-     "sha256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
-     "url": "https://ambientcg.com/get?file=Marble012_2K-JPG.zip",
-     "resolution": "2K-JPG"
+     "path": "ambientcg/Marble012/Marble012_4K-JPG.zip",
+     "bytes": 59380993,
+     "sha256": "3aeb5bd63a9371d5638c33c61d715683bdab30234d3d23a8029ca9fe6e35fc59",
+     "url": "https://ambientcg.com/get?file=Marble012_4K-JPG.zip",
+     "resolution": "4K-JPG"
     },
     {
      "role": "albedo",
-     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_Color.jpg",
-     "bytes": 5139092,
-     "sha256": "1e1ef2d556dcda237181590b4a7543a66ea49223ccf2d455000e05f37e8a8ec5",
-     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
-     "resolution": "2K-JPG"
+     "path": "ambientcg/Marble012/x/Marble012_4K-JPG_Color.jpg",
+     "bytes": 21486048,
+     "sha256": "c529c3d930a56961608f7d2e2470fb13f74d22a372a347bfcd14a1960adaf10b",
+     "archive": "ambientcg/Marble012/Marble012_4K-JPG.zip",
+     "resolution": "4K-JPG"
     },
     {
      "role": "height",
-     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_Displacement.jpg",
-     "bytes": 3211210,
-     "sha256": "677a47612b1d6f61fbff7951a966150b1787c963b6a7d8d6450b6e471937fad7",
-     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
-     "resolution": "2K-JPG"
+     "path": "ambientcg/Marble012/x/Marble012_4K-JPG_Displacement.jpg",
+     "bytes": 12749278,
+     "sha256": "ae4cb6f64f99baa6096bb75d3008e5118eee96c06f1a25413e92e018ad71f8dc",
+     "archive": "ambientcg/Marble012/Marble012_4K-JPG.zip",
+     "resolution": "4K-JPG"
     },
     {
      "role": "normal",
-     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_NormalGL.jpg",
-     "bytes": 1418258,
-     "sha256": "0e295859c9e55ba2dd147aed37a674aba90decaf91d3622d5aa8386441020649",
-     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
-     "resolution": "2K-JPG"
+     "path": "ambientcg/Marble012/x/Marble012_4K-JPG_NormalGL.jpg",
+     "bytes": 7528457,
+     "sha256": "21eb712cc7c40ff12cf1916d9dd151c411c7b3f2a369b860a4da3f0918785470",
+     "archive": "ambientcg/Marble012/Marble012_4K-JPG.zip",
+     "resolution": "4K-JPG"
     },
     {
      "role": "roughness",
-     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_Roughness.jpg",
-     "bytes": 2166701,
-     "sha256": "d4a906a9739f30f386914a8b8393e64100f340851dc50328e5b91e24fa95ce7a",
-     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
-     "resolution": "2K-JPG"
+     "path": "ambientcg/Marble012/x/Marble012_4K-JPG_Roughness.jpg",
+     "bytes": 8635836,
+     "sha256": "c008d5fe135920b038cdf43b02dbf02d4dedeea25fb8664beab95c739d810b84",
+     "archive": "ambientcg/Marble012/Marble012_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Metal009",
+   "page": "https://ambientcg.com/a/Metal009",
+   "name": "Metal 009",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "the stations' brushed stainless steel hardware, faregates, benches and trim (--subway-art)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Metal009/Metal009_4K-JPG.zip",
+     "bytes": 70046122,
+     "sha256": "fe6a6d1ea178a5f5987dc258af8faea71f0357397ae7a89eca6fc4e2d678b03b",
+     "url": "https://ambientcg.com/get?file=Metal009_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Metal009/x/Metal009_4K-JPG_Color.jpg",
+     "bytes": 9536319,
+     "sha256": "3f6c8c6ca8289db1f14d0cb35c7c98e303b614328e56d7cb1fceb02c81e2a743",
+     "archive": "ambientcg/Metal009/Metal009_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Metal009/x/Metal009_4K-JPG_Displacement.jpg",
+     "bytes": 10632533,
+     "sha256": "f67b4e092dd1148269586f8bfebe82dbf4edc38ae79c579a3ba6ce695867fb54",
+     "archive": "ambientcg/Metal009/Metal009_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "metalness",
+     "path": "ambientcg/Metal009/x/Metal009_4K-JPG_Metalness.jpg",
+     "bytes": 65697,
+     "sha256": "087447bd30ce1ea5b3fd455aceb2e04cabebe6369e84fb3deaa578ebe65b52a8",
+     "archive": "ambientcg/Metal009/Metal009_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Metal009/x/Metal009_4K-JPG_NormalGL.jpg",
+     "bytes": 20580492,
+     "sha256": "61bfbe2ee019745ffb2117d64a2c864398505b3d66ec188e7a2564c64f9695f9",
+     "archive": "ambientcg/Metal009/Metal009_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Metal009/x/Metal009_4K-JPG_Roughness.jpg",
+     "bytes": 7257558,
+     "sha256": "2abdd853150082b153fddca838cc91b0460ebe02f2abbcca744d15e1f748f389",
+     "archive": "ambientcg/Metal009/Metal009_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "TactilePaving003",
+   "page": "https://ambientcg.com/a/TactilePaving003",
+   "name": "Tactile Paving 003",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "the stations' yellow ADA truncated-dome platform warning tiles (--subway-art)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/TactilePaving003/TactilePaving003_4K-JPG.zip",
+     "bytes": 79499984,
+     "sha256": "8cd0f64f31c80d8137046864c310f4a0e0ced80a3d567eea14067b875461db54",
+     "url": "https://ambientcg.com/get?file=TactilePaving003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/TactilePaving003/x/TactilePaving003_4K-JPG_Color.jpg",
+     "bytes": 17863771,
+     "sha256": "95c343b7c1f6e733360f512ba03e5ac607184b865e4547d9c39ddcffde9428be",
+     "archive": "ambientcg/TactilePaving003/TactilePaving003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/TactilePaving003/x/TactilePaving003_4K-JPG_Displacement.jpg",
+     "bytes": 4391823,
+     "sha256": "0dda1a26f03a5668e105374aed83dfe42fe298482f53b7d8ad5b2d82af2e04a1",
+     "archive": "ambientcg/TactilePaving003/TactilePaving003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/TactilePaving003/x/TactilePaving003_4K-JPG_NormalGL.jpg",
+     "bytes": 22755599,
+     "sha256": "87ebbb5561ec1c14ade814c0df1ca601976c189f0a98da254482de9067dad950",
+     "archive": "ambientcg/TactilePaving003/TactilePaving003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/TactilePaving003/x/TactilePaving003_4K-JPG_Roughness.jpg",
+     "bytes": 10252567,
+     "sha256": "d8d7d75565091522a104e417ab4854b6366b4d136a5818c891774b1e8e2c3295",
+     "archive": "ambientcg/TactilePaving003/TactilePaving003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Concrete042A",
+   "page": "https://ambientcg.com/a/Concrete042A",
+   "name": "Concrete 042 A",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "the stations' raw architectural cast concrete for William Mitchell wall reliefs and platform coping edges (--subway-art)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "bytes": 112903541,
+     "sha256": "95cfbf1993e1b598ef458b7e068da483060ad4baada5bd0d734c763d358cd0cd",
+     "url": "https://ambientcg.com/get?file=Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "ao",
+     "path": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_AmbientOcclusion.jpg",
+     "bytes": 10316559,
+     "sha256": "82b32499bd5ad34744ba24253f794f137f70bc0d39036929d34c11cc34b46530",
+     "archive": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Color.jpg",
+     "bytes": 14865459,
+     "sha256": "f6354cecd59a2f23ac34257cee974550ece1dbf196c16c61b561d92d9cc4e374",
+     "archive": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Displacement.jpg",
+     "bytes": 5268392,
+     "sha256": "171c815e632c8d2729a859ecfc1b4485d92cc760cc5f83079f8c8407a79c33b7",
+     "archive": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "metalness",
+     "path": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Metalness.jpg",
+     "bytes": 66667,
+     "sha256": "2550525805020660416989e6bf367042cf7677e3ffbac999aafa13c80e9676a6",
+     "archive": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_NormalGL.jpg",
+     "bytes": 33919823,
+     "sha256": "997edc4280baeb80e3b3cd14da500a20abd021ce103fabfd6da14b5b0307058f",
+     "archive": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Concrete042A/x/Concrete042A_4K-JPG_Roughness.jpg",
+     "bytes": 13070066,
+     "sha256": "f012a2d141a65ba16de8c603a03719364923d991a01d34fb5071ee11553e8b14",
+     "archive": "ambientcg/Concrete042A/Concrete042A_4K-JPG.zip",
+     "resolution": "4K-JPG"
     }
    ]
   }

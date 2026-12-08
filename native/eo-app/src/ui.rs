@@ -438,6 +438,9 @@ pub(crate) fn apply_feature_overrides(
             eo_render::agents::set_people_lamps(v);
             eo_agents::motion::set_steady_heads(v);
             eo_agents::motion::set_more_idles(v);
+            if !cli_has_any(raw, &["--people-gait", "--no-people-gait"]) {
+                eo_agents::motion::set_realistic_gait(v);
+            }
         }
     }
     if let Some(v) = f.car_finish {
@@ -741,6 +744,7 @@ impl Flags {
                 "--no-kit" => args.kit = false,
                 "--no-shadows" => args.look.shadows = false,
                 "--stable-car-shadows" | "--no-stable-car-shadows" => args.look.stable_car_shadows = s == "--stable-car-shadows",
+                "--liquid-physics" | "--no-liquid-physics" => args.look.liquid_physics = s == "--liquid-physics",
                 "--no-settings-apply" => {} // read by `settings_apply`
                 "--time-of-day" | "--time" => args.time_of_day = val()?.parse()?,
                 "--weather" => args.look.sky.weather = parse_weather_mode(&val()?)?,
@@ -780,6 +784,8 @@ impl Flags {
                 "--no-sky-ground-light" => args.look.sky.sky_ground_light = false,
                 "--haze-medium" => args.look.sky.haze_medium = true,
                 "--no-haze-medium" => args.look.sky.haze_medium = false,
+                "--far-haze" | "--no-far-haze" => args.look.far_haze = s == "--far-haze",
+                "--far-filter" | "--no-far-filter" => args.look.far_filter = s == "--far-filter",
                 "--volumetric-clouds" => args.look.sky.volumetric_clouds = true,
                 "--no-volumetric-clouds" => args.look.sky.volumetric_clouds = false,
                 "--weather-fx" => args.look.sky.weather_fx = true,
@@ -825,9 +831,14 @@ impl Flags {
                 | "--street-survey" | "--no-street-survey"
                 | "--streetscape" | "--no-streetscape"
                 | "--streetscape-look" | "--no-streetscape-look"
+                | "--smooth-curb-step" | "--no-smooth-curb-step"
+                | "--sidewalk-blend" | "--no-sidewalk-blend"
+                | "--driveway-cuts" | "--no-driveway-cuts"
+                | "--real-paving" | "--no-real-paving"
                 | "--signals" | "--no-signals"
                 | "--street-trees" | "--no-street-trees"
                 | "--crowd" | "--no-crowd"
+                | "--people-gait" | "--no-people-gait"
                 | "--far-facades" | "--no-far-facades" => {}
                 "--no-vsync" => args.vsync = false,
                 "--no-props" => args.props = false, // props in the UI's street
@@ -844,6 +855,7 @@ impl Flags {
                 "--no-roof-colours" | "--no-roof-contrast" | "--no-roof-parapet" | "--no-roof-patches" | "--no-roof-plant" => {} // main's `roofs_flags`
                 "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // main's `roofs_flags`
                 "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {} // main: the car parks and garages
+                s if crate::SUBWAY_SWITCHES.contains(&s) => {} // main: underground stations (opt-in, `subway_flags`)
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
@@ -1008,6 +1020,7 @@ fn default_args() -> Args {
         height: H,
         msaa: 1,
         indirect_validation: true,
+        split_finish: false,
         no_indirect_count: false,
         no_count_emulation: false,
         bounded_draws: false,
@@ -1129,6 +1142,7 @@ fn demo_hud(player: [f32; 2], heading: f32) -> HudState {
         weapon: Some(Weapon { kind: WeaponKind::Pistol, magazine: 12, reserve: 48 }),
         objective: Some(("Explore freely".into(), "San Francisco".into())),
         prompt: None,
+        clipper_badge: None,
         sky: eo_ui::theme::hud::SKY,
     }
 }
@@ -1347,6 +1361,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             || s.starts_with("photo")
             || s.starts_with("pause")
             || s.starts_with("map")
+            || s.starts_with("clipper")
     });
     // The world (for real 3D golden-hour Title skyline, Settings canyon preview, HUD, Photo, and frosted Pause).
     let mut street = if want_3d { Some(Street::new(&ctx, args, cw, ch, process_start)?) } else { None };
@@ -1374,6 +1389,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
         ui.settings = eo_ui::settings::Settings::default(); // every screen at defaults
         ui.play_defaults = false;
         ui.clear_backdrop();
+        ui.close_clipper_kiosk();
         ui.set_player_settings_tab(eo_ui::PlayerSettingsTab::Graphics);
 
         // Choose which 3D camera + golden-hour lighting backs this screen capture.
@@ -1513,7 +1529,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 }
                 ui.set_screen_age(1.0);
             }
-            "hud" | "hud-drive" | "hud-prompt" | "hud-devlogs" => {
+            "hud" | "hud-drive" | "hud-prompt" | "hud-devlogs" | "hud-clipper" => {
                 ui.capture_startup();
                 ui.set_screen(Screen::Hud);
                 if name == "hud-drive" {
@@ -1529,6 +1545,11 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                     ui.hud.wanted = 2;
                     ui.hud.prompt = Some(("E".into(), "Enter vehicle".into()));
                     cam_kind = Some("street");
+                } else if name == "hud-clipper" {
+                    ui.hud.mode = HudMode::OnFoot;
+                    ui.hud.clipper_badge = Some("CLIPPER  $17.60".into());
+                    ui.hud.prompt = Some(("E".into(), "Use Clipper Ticket Machine".into()));
+                    cam_kind = Some("street");
                 } else if name == "hud-devlogs" {
                     ui.hud.mode = HudMode::OnFoot;
                     ui.settings.player.devlogs = true;
@@ -1541,6 +1562,19 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 }
                 ui.set_screen_age(0.0);
             }
+            "clipper" | "clipper-tap" | "clipper-ready" => {
+                ui.capture_startup();
+                ui.set_screen(Screen::Hud);
+                ui.hud.mode = HudMode::OnFoot;
+                if name == "clipper" {
+                    ui.open_clipper_kiosk(0, false, "Embarcadero Station");
+                } else {
+                    ui.open_clipper_kiosk(1760, true, "Embarcadero Station");
+                }
+                ui.set_screen_age(0.0);
+                cam_kind = Some("canyon");
+                cam_hour = 17.45;
+            }
             "photo" | "photo-look" => {
                 ui.capture_startup();
                 ui.set_screen(Screen::Hud);
@@ -1548,7 +1582,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen_age(0.0);
                 cam_kind = Some("street");
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-devlogs, map, map-pin, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-clipper, hud-devlogs, clipper, clipper-tap, clipper-ready, map, map-pin, photo, photo-look, all)"),
         }
         let mut capture_devlogs_seq = 0u64;
         if eo_render::devlog::enabled() {
@@ -1614,9 +1648,19 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             }
             s.renderer.photo_mode.set(None);
             ui_frames(&ctx, &mut ui, age_t0, 3, cw, ch);
+            if name == "clipper-tap" {
+                ui.clipper_kiosk_mut().set_preview_state(0.62, false);
+            } else if name == "clipper-ready" {
+                ui.clipper_kiosk_mut().set_preview_state(1.0, true);
+            }
+            let cap_input = if name == "clipper-tap" {
+                Input { keys: eo_ui::key::HOLD_CONFIRM, ..Default::default() }
+            } else {
+                Input::default()
+            };
             let t_draw = if name.starts_with("hud") || name.starts_with("photo") { age_t0 + 0.6 } else { age_t0 + 3.0 / 60.0 };
             ui.set_time(t_draw);
-            ui.prepare(&ctx.device, &ctx.queue, &mut enc, cw, ch, &Input::default());
+            ui.prepare(&ctx.device, &ctx.queue, &mut enc, cw, ch, &cap_input);
             if ui.needs_backdrop_blur() {
                 ui.update_backdrop_from_texture(&ctx.device, &ctx.queue, &mut enc, &off.color, Some(&off.unorm));
             }
@@ -1629,6 +1673,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
         ui.draw(&ctx.device, &mut enc, &off.unorm, format, None);
         ctx.queue.submit([enc.finish()]);
         ui.photo = None;
+        ui.close_clipper_kiosk();
         let path = dir.join(format!("capture-ui-{name}.png"));
         save_png(&ctx, &off.color, &path)?;
         println!("wrote {}", path.display());
@@ -1867,6 +1912,30 @@ fn bench(args: &Args, process_start: Instant) -> Result<()> {
         }
         results.push(j);
         ui.set_screen(Screen::Hud);
+    }
+
+    // 4. Interactive BART / Clipper Ticket Kiosk overlay (animated NFC waves + radial progress arc).
+    {
+        ui.set_time(clock.elapsed().as_secs_f64());
+        ui.set_screen(Screen::Hud);
+        ui.open_clipper_kiosk(1760, true, "Embarcadero Station");
+        let base = clock.elapsed().as_secs_f64();
+        let mut step = |ui: &mut Ui, i: usize, input: &mut Input| {
+            ui.set_time(base + i as f64 / 60.0);
+            if !ui.is_clipper_kiosk_open() {
+                ui.open_clipper_kiosk(1760, true, "Embarcadero Station");
+            }
+            // Oscillate holding on the blue NFC disc so progress arc & wave ripples exercise full draw path.
+            if (i / 30) % 2 == 0 {
+                input.keys |= eo_ui::key::HOLD_CONFIRM;
+            }
+        };
+        let (s, a, b) = measure(&ctx, &mut ui, &off, None, frames, warmup, args.far, &mut step)?;
+        let (l, p, j) = report("clipper_kiosk", &s, a, b, MENU_BUDGET_MS, false);
+        lines.push(l);
+        all_pass &= p;
+        results.push(j);
+        ui.close_clipper_kiosk();
     }
     for l in &lines {
         println!("{l}");
@@ -2579,5 +2648,29 @@ mod tests {
         assert!(args(&["--ui"], None).look.stable_car_shadows);
         assert!(!args(&["--ui", "--no-stable-car-shadows"], None).look.stable_car_shadows);
         assert!(args(&["--ui", "--no-stable-car-shadows", "--stable-car-shadows"], None).look.stable_car_shadows);
+    }
+
+    /// All subway switches parse in `--ui`, `--ui-bench`, and `--capture-ui` without
+    /// changing default args or enabling `--subway` / `--subway-art` by default. The one
+    /// arg `--subway` does change is its interior lighting (quality.rs: `--interior-volumes`
+    /// follows `--subway` unless given), so that field is compared apart.
+    #[test]
+    fn the_ui_line_takes_the_subway_switches() {
+        let base = args(&["--ui"], None);
+        let d = Settings::default();
+        let but_volumes = |mut a: Args| {
+            a.look.interior_volumes = base.look.interior_volumes;
+            a
+        };
+        for &flag in crate::SUBWAY_SWITCHES {
+            assert!(same(&but_volumes(args(&["--ui", flag], None)), &base), "--ui {flag}");
+            assert!(same(&but_volumes(args(&["--ui", flag], Some(&d))), &base), "--ui {flag} with defaults");
+            assert!(Flags::parse_with(&line(&["--ui-bench", flag]), None).is_ok(), "--ui-bench {flag}");
+            assert!(Flags::parse_with(&line(&["--capture-ui", "hud", flag]), None).is_ok(), "--capture-ui hud {flag}");
+        }
+        assert!(same(&but_volumes(args(&["--ui", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"], None)), &base));
+        assert!(args(&["--ui", "--subway"], None).look.interior_volumes, "--subway brings its interior lighting");
+        assert!(!args(&["--ui", "--subway", "--no-interior-volumes"], None).look.interior_volumes);
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
     }
 }

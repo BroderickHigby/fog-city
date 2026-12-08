@@ -64,6 +64,11 @@ cargo test --release --workspace         # everything (several tests need a GPU)
 ./target/release/eo-app --bench --check-max
 ```
 
+Most crates set `autotests = false` and build one test binary from
+`tests/integration.rs`: a new file in `tests/` runs only once it is listed
+there as `mod <name>;`. `python3 scripts/test-changed.py --check-listed`
+names any file that is not (every `test-changed.py` run checks this first).
+
 At the repository root (Node.js):
 
 ```sh
@@ -210,6 +215,34 @@ Standard Plans, SF local standards) or the surveyed real street.
   `deviation()`, which refuses anything not approved by the owner.
 - Changing a table entry needs a primary source (document, edition,
   section or page, URL).
+
+### Real-world open references for 1:1 streets and sidewalks
+
+Never build or edit streets, sidewalks, curbs, curb cuts/driveways, plaza
+transitions, junctions, or paving/material layouts blindly from guesswork.
+Every street and sidewalk change MUST be grounded in **real-world
+open/public references** before designing or editing geometry or materials,
+aiming for 1:1 physical accuracy:
+
+- **Approved real-world reference sources:**
+  - Municipal, state, and international engineering standards and standard
+    plans (Caltrans Highway Design Manual and Standard Plans, CA MUTCD, SF
+    Public Works Standard Plans and Better Streets Plan, HALS historic
+    surveys, and bundled international rulebooks such as Tokyo, Amsterdam,
+    and UN Vienna).
+  - Open GIS, LiDAR, and municipal survey datasets (OpenStreetMap
+    `surface`/`kerb`/`lanes`/`width` tags, DataSF PCI and street surveys,
+    USGS/Copernicus DEM).
+  - Open and public-domain photography (e.g., Wikimedia Commons and
+    municipal/archive photos) used strictly as visual reference only.
+- **Strictly prohibited sources and commits:** never use Google Maps,
+  Google Earth, Street View or their imagery as a data source, and never
+  commit third-party screenshots, video frames, or photographs.
+- **Reference-grounded verification:** every visible street or sidewalk
+  change requires matched before/after captures inspected explicitly against
+  real-world reference traits (zero floating slabs, zero geometry overlaps,
+  accurate curb-cut profiles, proportions, and materials) alongside the
+  automated verification matrix checks.
 
 Details: [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.md).
 

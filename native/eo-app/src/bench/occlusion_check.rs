@@ -73,8 +73,10 @@ fn targets(ctx: &GpuContext, w: u32, h: u32) -> Targets {
     Targets { w, h, color, ids, depth, cv, iv, dv }
 }
 
-/// Refit every shadow cascade on the next update (no change to the clock).
-fn force_shadow_refit(r: &Renderer) {
+/// The same sample of the geometry fades, grain and canopy on every compared
+/// frame. Visibility history still comes from the preceding render.
+fn match_frame(r: &Renderer) {
+    r.look.align_frame_phase(super::CAPTURE_PHASE_PERIOD);
     let h = r.look.time_of_day();
     r.look.set_time_of_day(h + 1e-3);
     r.look.set_time_of_day(h);
@@ -247,10 +249,10 @@ pub fn run(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut Mo
             // Ground truth, twice (the second measures draw-order ties alone).
             renderer.set_occlusion(false);
             render(ctx, renderer, &t, &cam);
-            force_shadow_refit(renderer);
+            match_frame(renderer);
             render(ctx, renderer, &t, &cam);
             let off = read(ctx, renderer, &t)?;
-            force_shadow_refit(renderer);
+            match_frame(renderer);
             render(ctx, renderer, &t, &cam);
             let off2 = read(ctx, renderer, &t)?;
             let visible = visible_set(&off);
@@ -260,7 +262,7 @@ pub fn run(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut Mo
             let chunk_skip = match renderer.hlod.get() {
                 Some(h) => {
                     h.set_chunk_skip(false);
-                    force_shadow_refit(renderer);
+                    match_frame(renderer);
                     render(ctx, renderer, &t, &cam);
                     let all = read(ctx, renderer, &t);
                     h.set_chunk_skip(true);
@@ -281,7 +283,7 @@ pub fn run(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut Mo
                     Some(c) => render(ctx, renderer, &t, &c),
                     None => renderer.occlusion.reset(&ctx.queue),
                 }
-                force_shadow_refit(renderer);
+                match_frame(renderer);
                 render(ctx, renderer, &t, &cam);
                 let (counters, drawn) = renderer.drawn_readback(ctx)?;
                 let on = read(ctx, renderer, &t)?;

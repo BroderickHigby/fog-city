@@ -349,6 +349,10 @@ fn lod_select(i: u32, o: Object) -> vec3<u32> {
             first = o.far_first_index;
             count = o.far_index_count;
         }
+    } else if (o.lod_role == 15u) {
+        if (o.far_first_index > 0u && distance(params.cam.xyz, clamp(params.cam.xyz, o.min, o.max)) > f32(o.far_first_index)) {
+            visible = false;
+        }
     } else if (o.lod_role == LOD_TERRAIN) {
         // Camera to the tile box.
         let c = clamp(params.cam.xyz, o.min, o.max);
@@ -366,6 +370,11 @@ fn lod_select(i: u32, o: Object) -> vec3<u32> {
     }
     // with the water pass on, the flat sea quad stands down (the probe keeps it).
     if ((o.kind & 255u) == KIND_SEA && params.occ.z == 1u) {
+        visible = false;
+    }
+    // (`--no-underground-cull`) deep underground inside an enclosed station box,
+    // reject exterior city/street/terrain objects strictly above the station roof slab.
+    if (params.guard.w != 0.0 && o.min.y > params.guard.w) {
         visible = false;
     }
     return vec3<u32>(select(0u, 1u, visible), first, count);

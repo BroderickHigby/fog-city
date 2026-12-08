@@ -924,6 +924,8 @@ struct Walker {
     /// its place in the people pool, its walk.
     pool: usize,
     motion: crate::motion::WalkerMotion,
+    /// (`--people-gait`) unified biomechanical locomotion state.
+    loco: crate::locomotion::LocomotionState,
     /// (`--crowd`) where it was last drawn and when (the no-twin rule, the cleanup).
     at: [f64; 2],
     support_y: Option<f64>,
@@ -1225,16 +1227,29 @@ pub struct Feeder {
 /// Where a walker stands at (x, z) (`Feeder::walker_y`), from the parts it reads
 /// (so the live poses can ask while the feeder is borrowed).
 fn walker_y_parts(ground: &Ground, plazas: Option<&Plazas>, decks: Option<&Decks>, bridge_walk: Option<&Decks>, x: f64, z: f64, previous: Option<([f64; 2], f64)>) -> f64 {
+    // Under `--streetscape`, tucked `Layer::Verge` skirts slope beneath plazas and
+    // waterfront quay aprons; only true street paving (carriageway, sidewalk, curb top,
+    // ramp) counts as street surface that blocks landmark footway decks from seating a
+    // walker. When `--streetscape` is off, preserve exact legacy `paved_at` semantics.
+    let has_surface_paving = |sw: &eo_street::StreetWorld| {
+        if !sw.o.streetscape {
+            return sw.paved_at(x, z).is_some();
+        }
+        matches!(
+            sw.paved_layer_at(x, z),
+            Some(eo_street::Layer::Carriageway | eo_street::Layer::Sidewalk | eo_street::Layer::CurbTop | eo_street::Layer::Ramp)
+        )
+    };
     let mut y = ground.y(x, z);
     if let (Some(p), Ground::Street(sw)) = (plazas, ground) {
-        if p.contains(x, z) && sw.paved_at(x, z).is_none() {
+        if p.contains(x, z) && !has_surface_paving(sw) {
             y = y.max(sw.ground(x, z) + sw.o.footway_lift);
         }
     }
     // (`--crowd`) on the landmarks' paving where one is laid over the ground.
     let ceiling = match previous {
         Some(([px, pz], h)) => h + WALKER_STEP_M + (x - px).hypot(z - pz),
-        None if matches!(ground, Ground::Street(sw) if sw.paved_at(x, z).is_some()) => y + WALKER_STEP_M,
+        None if matches!(ground, Ground::Street(sw) if has_surface_paving(sw)) => y + WALKER_STEP_M,
         None => f64::INFINITY,
     };
     if let Some(top) = decks.and_then(|d| d.support(x, z, ceiling)) {
@@ -1716,19 +1731,27 @@ impl Feeder {
             let f = ((eo_sim::rng::keyed_random(&k, "civilian-family") * fams.len() as f64) as usize).min(fams.len() - 1);
             // `NPC_HEIGHT_SHAPE_RANGE`: height x (1 +- 0.04 shape).
             let shape = eo_sim::rng::keyed_random(&k, "civilian-height") * 2.0 - 1.0;
-            Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * lib.meta.person_scale(f)) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [0.0; 2], support_y: None, seen: 0.0, first_seen: -10.0, vis_yaw: None, vis_speed: None, vis_bank: 0.0 } // * person_scale: the mean stature of its sex, times the trial's people scale
+            let mut loco = crate::locomotion::LocomotionState::default();
+            let offset = eo_sim::rng::keyed_random(&k, "civilian-clip") as f32;
+            loco.seed_phase(offset as f64);
+            Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * lib.meta.person_scale(f)) as f32, offset, pool: f, motion: Default::default(), loco, at: [0.0; 2], support_y: None, seen: 0.0, first_seen: -10.0, vis_yaw: None, vis_speed: None, vis_bank: 0.0 } // * person_scale: the mean stature of its sex, times the trial's people scale
         })
     }
 
-    fn remember_walker(&mut self, key: (usize, u32), id: u64, index: usize, feet: [f32; 3], speed: f32, anim: f32) {
+    fn remember_walker(&mut self, key: (usize, u32), id: u64, index: usize, feet: [f32; 3], speed: f32, anim: f32, active: Option<(usize, f32, f32)>) {
         let w = &self.walkers[&key];
         let motion = &self.lib.meta.motion;
-        let style = w.motion.style.unwrap_or(0);
-        let (phase, stride_m) = if motion.styled() {
-            (w.motion.phase as f32, motion.walk_of(w.pool, style)[0] * w.scale)
+        let (style, phase, stride_m) = if let Some((st, ph, sm)) = active {
+            (st, ph, sm)
         } else {
-            let height = f64::from(w.scale) * crate::gait::REFERENCE_HEIGHT_M;
-            (anim, crate::gait::stride(f64::from(speed.max(1.0)), height) as f32)
+            let style = w.motion.style.unwrap_or(0);
+            let (phase, stride_m) = if motion.styled() {
+                (w.motion.phase as f32, motion.walk_of(w.pool, style)[0] * w.scale)
+            } else {
+                let height = f64::from(w.scale) * crate::gait::REFERENCE_HEIGHT_M;
+                (anim, crate::gait::stride(f64::from(speed.max(1.0)), height) as f32)
+            };
+            (style, phase, stride_m)
         };
         self.walker_slots.push(WalkerSlot { id, index, feet, style, phase, stride_m });
     }
@@ -1783,33 +1806,78 @@ impl Feeder {
                     .filter(|h| (h - route_y).abs() <= WALKER_STEP_M)
                     .map_or(y, |h| h as f32);
                 let w = self.walker_entry(lib, key, a.id);
+                let prev_seen = w.seen;
+                let dt_c = if prev_seen > 0.0 { (frame.corridor_time - prev_seen).clamp(0.0, 0.25) } else { 0.0 };
                 let secs = lib.meta.clip_seconds[CLIP_IDLE as usize].max(0.1) as f64;
                 let mut anim = fract(a.anim as f64 / std::f64::consts::TAU) as f32;
                 // the corridor layer's own clock (it replays; the regions' may drop time).
-                let clip_phase = fract(frame.corridor_time / secs + w.offset as f64) as f32;
+                let mut clip_phase = fract(frame.corridor_time / secs + w.offset as f64) as f32;
+                let mut clip = CLIP_IDLE;
+                let mut steer = 0.0f32;
+                let mut rot = Quat::from_rotation_y(a.heading).to_array();
+                let mut active_slot = None;
                 let mo = &lib.meta.motion;
                 if mo.any() && mo.styled() {
                     if let Some(ws) = self.walkers.get_mut(&key) {
-                        let gait = a.anim as f64 / std::f64::consts::TAU;
-                        anim = crate::motion::walk_step(mo, &mut ws.motion, w.pool, a.id, gait, a.speed as f64, w.scale, false);
+                        ws.seen = frame.corridor_time;
+                        if mo.realistic_gait {
+                            let wk = crate::motion::walker_key(a.id);
+                            let base_style = *ws.motion.style.get_or_insert_with(|| {
+                                mo.pick_style(w.pool, (a.speed as f64).clamp(0.85, 2.0), w.scale, false, &wk)
+                            });
+                            let (stand_clip, stand_phase) = match crate::motion::standing(mo, &mut ws.motion, 0, a.flags as u32, a.id) {
+                                Some((slot, l)) => (slot as u32, mo.clip_phase(slot, l, frame.corridor_time / mo.loop_seconds(slot, l).max(0.1) + w.offset as f64)),
+                                None => (CLIP_IDLE, clip_phase),
+                            };
+                            let lout = ws.loco.step(
+                                mo,
+                                &crate::locomotion::LocomotionInput {
+                                    pos_xz: [x as f64, z as f64],
+                                    yaw: a.heading as f64,
+                                    speed: a.speed as f64,
+                                    dt: dt_c,
+                                    scale: w.scale,
+                                    pool: w.pool,
+                                    walk_style: base_style,
+                                    jog_style: Some(mo.pick_jog_style(&wk)),
+                                    stand_clip,
+                                    stand_phase,
+                                    crouch_idle: None,
+                                    crouching: false,
+                                    airborne: false,
+                                    allow_turn_step: true,
+                                    allow_lean: true,
+                                },
+                            );
+                            anim = lout.anim;
+                            steer = lout.steer;
+                            clip = lout.clip;
+                            clip_phase = lout.clip_phase;
+                            rot = lout.rot;
+                            ws.motion.phase = lout.phase;
+                            active_slot = Some((lout.active_style, lout.phase as f32, lout.stride_m));
+                        } else {
+                            let gait = a.anim as f64 / std::f64::consts::TAU;
+                            anim = crate::motion::walk_step(mo, &mut ws.motion, w.pool, a.id, gait, a.speed as f64, w.scale, false);
+                        }
                     }
                 }
                 if self.separate {
                     crowd.add_walker(lib, w, y, 0, false);
                 }
-                self.remember_walker(key, (1 << 63) | u64::from(a.id), out.len(), [x,y,z], a.speed, anim);
+                self.remember_walker(key, (1 << 63) | u64::from(a.id), out.len(), [x,y,z], a.speed, anim, active_slot);
                 out.push(GpuAgent {
                     pos: [x, y, z],
                     model: w.model,
-                    rot: Quat::from_rotation_y(a.heading).to_array(),
+                    rot,
                     color: 0xffffffff,
                     flags: a.flags as u32 | crate::AGENT_CORRIDOR,
                     anim,
-                    steer: 0.0,
+                    steer,
                     speed: a.speed,
                     scale: w.scale,
                     clip_phase,
-                    clip: CLIP_IDLE,
+                    clip,
                 });
             }
         }
@@ -2068,7 +2136,9 @@ impl Feeder {
                             }
                             (m, pool, ((1.0 + 0.04 * shape) * lib.meta.person_scale(pool)) as f32)
                         };
-                        let w = Walker { model, scale, offset, pool, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 };
+                        let mut loco = crate::locomotion::LocomotionState::default();
+                        loco.seed_phase(offset as f64);
+                        let w = Walker { model, scale, offset, pool, motion: Default::default(), loco, at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 };
                         self.walkers.insert(key, w);
                     } else if self.hero.hero_cast && nr.hero_candidate && nr.avatar_override == AVATAR_DEFAULT && nr.body_kind != NpcBodyKind::Child && lib.human_dna.is_none() {
                         // (`--npc-hero`) a resident who has become a hero candidate draws the close-up cast's model.
@@ -2100,7 +2170,10 @@ impl Feeder {
                     }
                     // `NPC_HEIGHT_SHAPE_RANGE`: height x (1 +- 0.04 shape).
                     let shape = eo_sim::rng::keyed_random(&k, "civilian-height") * 2.0 - 1.0;
-                    let w = Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * lib.meta.person_scale(f)) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 }; // * person_scale: the mean stature of its sex, times the trial's people scale
+                    let mut loco = crate::locomotion::LocomotionState::default();
+                    let offset = eo_sim::rng::keyed_random(&k, "civilian-clip") as f32;
+                    loco.seed_phase(offset as f64);
+                    let w = Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * lib.meta.person_scale(f)) as f32, offset, pool: f, motion: Default::default(), loco, at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 }; // * person_scale: the mean stature of its sex, times the trial's people scale
                     self.walkers.insert(key, w);
                 }
                 let smooth_motion = self.life.handheld_props || self.life.npc_fade;
@@ -2193,6 +2266,15 @@ impl Feeder {
                 let mut anim = fract(a.anim as f64 / std::f64::consts::TAU) as f32;
                 let mut clip_phase = fract(frame.time / secs + w.offset as f64) as f32;
                 let mut clip = clip;
+                let mut steer = 0.0f32;
+                let mut rot = if out_bank.abs() > 1e-4 {
+                    (Quat::from_rotation_y(out_yaw) * Quat::from_rotation_z(out_bank)).normalize()
+                } else {
+                    Quat::from_rotation_y(out_yaw)
+                }
+                .to_array();
+                let mut active_slot = None;
+                let dt_w = (frame.time - w.seen).clamp(0.0, 0.25);
                 let on_phone = activity == 3 || rich.is_some_and(|nr| nr.held_prop == HeldPropKind::Phone);
                 let carrying_non_phone_prop = self.life.handheld_props
                     && rich.is_some_and(|nr| !matches!(nr.held_prop, HeldPropKind::None | HeldPropKind::Phone));
@@ -2200,18 +2282,27 @@ impl Feeder {
                 let mo = &lib.meta.motion;
                 if mo.any() {
                     if let Some(ws) = self.walkers.get_mut(&key) {
+                        // (`--npc-life`) a resident's standing loop from its social state and errand.
+                        let rich_loop = rich
+                            .and_then(crate::motion::MotionMeta::rich_standing_family)
+                            .and_then(|fam| crate::motion::standing_for_family(mo, &mut ws.motion, fam, a.id));
+                        if let Some((slot, l)) = rich_loop.or_else(|| crate::motion::standing_with_props(mo, &mut ws.motion, activity, a.flags as u32, a.id, self.life.handheld_props)) {
+                            clip = slot as u32;
+                            clip_phase = mo.clip_phase(slot, l, frame.time / mo.loop_seconds(slot, l).max(0.1) + w.offset as f64);
+                        }
                         if mo.styled() {
                             // (`--npc-life`) an angry or rushed resident walks so, where the walk is cooked;
                             // residents carrying a non-phone prop avoid hands-in-pockets / arms-folded walks.
+                            let mut rich_override = None;
                             if let Some(nr) = rich {
-                                let want = if nr.social_state == SocialState::StormOff || nr.activity_hint == NpcActivityHint::WalkAngry || nr.anger > 0.65 {
+                                rich_override = if nr.social_state == SocialState::StormOff || nr.activity_hint == NpcActivityHint::WalkAngry || nr.anger > 0.65 {
                                     mo.style_index("Angry").or_else(|| mo.style_index("Rushed"))
                                 } else if nr.activity_hint == NpcActivityHint::WalkRushed {
                                     mo.style_index("Rushed")
                                 } else {
                                     None
                                 };
-                                if let Some(i) = want {
+                                if let Some(i) = rich_override {
                                     ws.motion.style = Some(i);
                                     ws.motion.phone_style = false;
                                 }
@@ -2222,22 +2313,67 @@ impl Feeder {
                                     ws.motion.phone_style = false;
                                 }
                             }
-                            let gait = a.anim as f64 / std::f64::consts::TAU;
-                            anim = crate::motion::walk_step(mo, &mut ws.motion, w.pool, a.id, gait, a.speed as f64, w.scale, on_phone);
-                        }
-                        // (`--npc-life`) a resident's standing loop from its social state and errand.
-                        let rich_loop = rich
-                            .and_then(crate::motion::MotionMeta::rich_standing_family)
-                            .and_then(|fam| crate::motion::standing_for_family(mo, &mut ws.motion, fam, a.id));
-                        if let Some((slot, l)) = rich_loop.or_else(|| crate::motion::standing_with_props(mo, &mut ws.motion, activity, a.flags as u32, a.id, self.life.handheld_props)) {
-                            clip = slot as u32;
-                            clip_phase = mo.clip_phase(slot, l, frame.time / mo.loop_seconds(slot, l).max(0.1) + w.offset as f64);
+                            if mo.realistic_gait {
+                                if a.speed > 0.05 {
+                                    ws.motion.pace = a.speed as f64;
+                                }
+                                let wk = crate::motion::walker_key(a.id);
+                                if rich_override.is_none() && (ws.motion.style.is_none() || ws.motion.phone_style != on_phone) {
+                                    // Pick a walking base style (clamped <= 2.0 m/s so joggers
+                                    // transition Jog <-> Walk <-> Idle smoothly at crossings).
+                                    let walk_pace = ws.motion.pace.clamp(0.85, 2.0);
+                                    let st = if carrying_non_phone_prop && !on_phone {
+                                        mo.pick_free_hands_style(w.pool, walk_pace, w.scale, &wk)
+                                            .unwrap_or_else(|| mo.pick_style(w.pool, walk_pace, w.scale, on_phone, &wk))
+                                    } else {
+                                        mo.pick_style(w.pool, walk_pace, w.scale, on_phone, &wk)
+                                    };
+                                    ws.motion.phone_style = on_phone;
+                                    ws.motion.style = Some(st);
+                                }
+                                let walk_style = ws.motion.style.unwrap_or(0);
+                                let jog_style = if on_phone || carrying_non_phone_prop {
+                                    Some(walk_style)
+                                } else {
+                                    Some(mo.pick_jog_style(&wk))
+                                };
+                                let lout = ws.loco.step(
+                                    mo,
+                                    &crate::locomotion::LocomotionInput {
+                                        pos_xz: [x, z],
+                                        yaw: out_yaw as f64,
+                                        speed: out_speed as f64,
+                                        dt: dt_w,
+                                        scale: w.scale,
+                                        pool: w.pool,
+                                        walk_style,
+                                        jog_style,
+                                        stand_clip: clip,
+                                        stand_phase: clip_phase,
+                                        crouch_idle: None,
+                                        crouching: false,
+                                        airborne: false,
+                                        allow_turn_step: activity != 2,
+                                        allow_lean: true,
+                                    },
+                                );
+                                anim = lout.anim;
+                                steer = lout.steer;
+                                clip = lout.clip;
+                                clip_phase = lout.clip_phase;
+                                rot = lout.rot;
+                                ws.motion.phase = lout.phase;
+                                active_slot = Some((lout.active_style, lout.phase as f32, lout.stride_m));
+                            } else {
+                                let gait = a.anim as f64 / std::f64::consts::TAU;
+                                anim = crate::motion::walk_step(mo, &mut ws.motion, w.pool, a.id, gait, a.speed as f64, w.scale, on_phone);
+                            }
                         }
                     }
                 }
                 let agent_index = out.len();
                 if !in_car_access {
-                    self.remember_walker(key, ((ri as u64) << 32) | u64::from(a.id), agent_index, [x as f32, y as f32, z as f32], a.speed, anim);
+                    self.remember_walker(key, ((ri as u64) << 32) | u64::from(a.id), agent_index, [x as f32, y as f32, z as f32], a.speed, anim, active_slot);
                 }
                 if self.life.handheld_props {
                     let prop_kind = rich
@@ -2261,11 +2397,6 @@ impl Feeder {
                 } else {
                     0xffffffff
                 };
-                let out_rot = if out_bank.abs() > 1e-4 {
-                    (Quat::from_rotation_y(out_yaw) * Quat::from_rotation_z(out_bank)).normalize()
-                } else {
-                    Quat::from_rotation_y(out_yaw)
-                };
                 if live {
                     // (`--npc-hero`) keyed on its citizen (stable across walking, driving and venues).
                     let citizen_key = rich.filter(|nr| nr.citizen_id != ID_NONE).map(|nr| u64::from(nr.citizen_id)).unwrap_or(((ri as u64) << 32) | u64::from(a.id));
@@ -2275,12 +2406,12 @@ impl Feeder {
                 out.push(GpuAgent {
                     pos: [x as f32, y as f32, z as f32],
                     model: w.model,
-                    rot: out_rot.to_array(),
+                    rot,
                     color: walker_color,
                     // (the social group's bits are the feed's, not the renderer's.)
                     flags: (a.flags & !(FLAG_PARTY | FLAG_PARTY_SLOT_MASK)) as u32,
                     anim,
-                    steer: 0.0,
+                    steer,
                     speed: out_speed,
                     scale: w.scale,
                     clip_phase,
@@ -2360,8 +2491,8 @@ impl Feeder {
         if self.cars.len() > 8 * out.len().max(64) {
             let t = frame.time;
             self.cars.retain(|_, c| t - c.time < 5.0);
-            if self.separate {
-                // (`--crowd`) keep the walkers still drawn: a model drawn again could differ (the no-twin rule).
+            if self.separate || lib.meta.motion.realistic_gait {
+                // (`--crowd`, `--people-gait`) keep active walkers so models and eased locomotion state persist.
                 self.walkers.retain(|_, w| t - w.seen < 5.0);
             } else {
                 self.walkers.clear();
@@ -2580,6 +2711,8 @@ pub struct FeedOutput {
     pub dog_sounds: Vec<DogSound>,
     /// (`--npc-hero`) The live poses, the morph weights and the hero instances (None without them).
     pub hero: Option<Arc<HeroFrameOutput>>,
+    /// The simulation time of the frame it was built from, s (eo-app draws between builds by it).
+    pub time: f64,
 }
 
 #[derive(Default)]
@@ -2629,6 +2762,7 @@ impl FeedThread {
                         dogs: feeder.dog_slots.clone(),
                         dog_sounds: feeder.dog_sounds.clone(),
                         hero,
+                        time: frame.time,
                     });
                     m.build_ms = feeder.last_ms;
                     m.moved = feeder.moved_to_footway;
@@ -2757,6 +2891,75 @@ pub fn player_body_with_dna(lib: &Library, dna: Option<&CitizenDna>, feet: [f64;
     })
 }
 
+/// (`--people-gait`) The player's body driven by the unified biomechanical
+/// locomotion controller: continuous Idle <-> Walk <-> Jog <-> Run <-> Sprint,
+/// Crouch Idle <-> Crouch Walk, airborne split hold, landing absorption,
+/// passing-point stop settle, stepping turns, and dynamic turn bank / lean.
+#[allow(clippy::too_many_arguments)]
+pub fn player_body_loco(
+    lib: &Library,
+    loco: &mut crate::locomotion::LocomotionState,
+    feet: [f64; 3],
+    yaw: f64,
+    speed: f64,
+    crouching: bool,
+    airborne: bool,
+    time: f64,
+    dt: f64,
+) -> Option<GpuAgent> {
+    let model = lib.meta.player_model;
+    if lib.meta.people_models.is_empty() {
+        return None;
+    }
+    let mo = &lib.meta.motion;
+    if !mo.realistic_gait || !mo.styled() {
+        let h = lib.meta.family_heights.first().copied().unwrap_or(crate::gait::REFERENCE_HEIGHT_M as f32) as f64;
+        loco.phase = crate::gait::advance_phase(loco.phase, speed, dt, h);
+        return player_body(lib, feet, yaw, speed, loco.phase, time);
+    }
+    let scale = eo_data::groundscale::people() as f32;
+    let secs = lib.meta.clip_seconds[CLIP_IDLE as usize].max(0.1) as f64;
+    let idle_s = if mo.looped(CLIP_IDLE as usize) { mo.player_seconds[CLIP_IDLE as usize].max(0.1) as f64 } else { secs };
+    let stand_phase = mo.clip_phase(CLIP_IDLE as usize, 0, time / idle_s);
+    let crouch_idle = mo.pick_loop(crate::motion::Family::Sit, "player-0").map(|(slot, l)| {
+        let s = mo.loop_seconds(slot, l).max(0.1);
+        (slot as u32, mo.clip_phase(slot, l, time / s))
+    });
+    let out = loco.step(
+        mo,
+        &crate::locomotion::LocomotionInput {
+            pos_xz: [feet[0], feet[2]],
+            yaw,
+            speed,
+            dt,
+            scale,
+            pool: 0,
+            walk_style: 0,
+            jog_style: mo.jog_style,
+            stand_clip: CLIP_IDLE,
+            stand_phase,
+            crouch_idle,
+            crouching,
+            airborne,
+            allow_turn_step: true,
+            allow_lean: true,
+        },
+    );
+    Some(GpuAgent {
+        pos: [feet[0] as f32, feet[1] as f32, feet[2] as f32],
+        model,
+        rot: out.rot,
+        color: 0xffffffff,
+        flags: crate::AGENT_PLAYER,
+        anim: out.anim,
+        steer: out.steer,
+        speed: speed as f32,
+        scale,
+        clip_phase: out.clip_phase,
+        clip: out.clip,
+    })
+}
+
 /// The player's car: its road datum (bottom of the wheels) and orientation.
 #[allow(clippy::too_many_arguments)]
 pub fn player_car(lib: &Library, body: &str, datum: [f64; 3], rot: [f64; 4], spin: f64, steer: f64, speed: f64, braking: bool, paint_hex: &str) -> Option<GpuAgent> {
@@ -2772,6 +2975,81 @@ pub fn player_car(lib: &Library, body: &str, datum: [f64; 3], rot: [f64; 4], spi
         steer: steer as f32,
         speed: speed as f32,
         scale: eo_data::groundscale::vehicles() as f32, // the trial's visual vehicle scale, 1.0 unless set
+        clip_phase: 0.0,
+        clip: 0,
+    })
+}
+
+/// Build a 3D smartphone `GpuAgent` socketed directly into `person`'s active hand
+/// for phone-holding poses (`Family::PhoneBrowse`, `Family::SitBenchPhone`,
+/// `Family::Call`, `Family::Text`, `Family::Photo`).
+///
+/// Uses `eo_agents::props::prop_slot(HeldPropKind::Phone)` when handheld prop models
+/// are installed (detailed Blender `smartphone.glb`), falling back seamlessly to
+/// `lib.meta.phone_model` so phones render on every quality tier (including default
+/// `medium` without `--npc-life`). Returns `None` for non-phone families or when no
+/// hand socket / phone model is available.
+pub fn person_held_phone_instance(
+    lib: &Library,
+    person: &GpuAgent,
+    clip_family: crate::motion::Family,
+) -> Option<GpuAgent> {
+    use crate::motion::Family;
+    if !clip_family.holds_phone() {
+        return None;
+    }
+    let model = lib.phone_prop_model()?;
+    let prop_color = 0x00ff_ffff | (person.color & 0xff00_0000);
+    let bore_mask = crate::AGENT_IN_BORE | (crate::BORE_DEPTH_MAX_Q << crate::BORE_DEPTH_SHIFT);
+    let flags = crate::AGENT_PLAYER | (person.flags & bore_mask);
+
+    if clip_family == Family::Photo {
+        let mut ph = crate::rig::phone(lib, person)?;
+        ph.model = model;
+        ph.color = prop_color;
+        ph.flags = flags;
+        return Some(ph);
+    }
+
+    let s = person.scale;
+    let (wrist, fingers, palm_normal, lateral) = match clip_family {
+        Family::PhoneBrowse | Family::SitBenchPhone => crate::rig::right_hand(lib, person)?,
+        _ => match (crate::rig::left_hand(lib, person), crate::rig::right_hand(lib, person)) {
+            (Some(l), Some(r)) if l.0.y > r.0.y + 0.10 * s => l,
+            (_, Some(r)) => r,
+            (Some(l), None) => l,
+            (None, None) => return None,
+        },
+    };
+
+    let z = palm_normal.normalize_or(Vec3::Z);
+    let horizontal_edge_grip =
+        z.y.abs() < 0.35 && lateral.y.abs() > 0.75 && fingers.y.abs() < 0.25;
+    let along_fingers = !horizontal_edge_grip;
+    let raw_y = if along_fingers { fingers } else { lateral };
+    let y_up = if raw_y.y < -0.35 { -raw_y } else { raw_y };
+    let y = (y_up - z * y_up.dot(z)).normalize_or(Vec3::Y);
+    let x = y.cross(z).normalize_or(Vec3::X);
+    let rot = Quat::from_mat3(&glam::Mat3::from_cols(x, y, z)).normalize();
+    let phone_pos = if along_fingers {
+        wrist + fingers * (0.076 * s) + z * (0.021 * s + crate::rig::PHONE_M[2] * 0.5)
+    } else {
+        wrist
+            + fingers * (0.060 * s)
+            + z * (0.021 * s + crate::rig::PHONE_M[2] * 0.5)
+            + y * (0.024 * s)
+    };
+
+    Some(GpuAgent {
+        pos: phone_pos.to_array(),
+        model,
+        rot: rot.to_array(),
+        color: prop_color,
+        flags,
+        anim: 0.0,
+        steer: 0.0,
+        speed: 0.0,
+        scale: 1.0,
         clip_phase: 0.0,
         clip: 0,
     })
@@ -3183,5 +3461,78 @@ mod lamp_flag_tests {
             feeder.build(&f, &mut out);
         }
         assert_eq!(out[0].speed, 0.0, "settled stopped walker must reach exact 0.0 speed");
+    }
+
+    #[test]
+    fn person_held_phone_instance_attaches_to_phone_poses_and_respects_fallbacks() {
+        use crate::motion::Family;
+        use crate::pose_edit::{Side, joint};
+        use crate::rocketbox::JOINTS;
+
+        let mut lib = Library::default();
+        let n = JOINTS.len();
+        lib.meta.clip_frames = [1, 1, 1, 1];
+        lib.meta.clip_base = [0, 1, 2, 3];
+        // Four identity frames (walk, idle, talk, phone).
+        for _ in 0..4 {
+            for _ in 0..n {
+                lib.bones.push([1.0, 0.0, 0.0, 0.0]);
+                lib.bones.push([0.0, 1.0, 0.0, 0.0]);
+                lib.bones.push([0.0, 0.0, 1.0, 0.0]);
+            }
+        }
+        lib.meshes.push(crate::GpuMesh { pad: [0, n as u32, 0], ..Default::default() });
+        lib.models.push(crate::GpuModel { class: crate::CLASS_PERSON, ..Default::default() });
+        lib.meta.people_models.push(0);
+        lib.meta.motion.person_group.push(0);
+
+        // Bind pose with right hand held palm-up in front of chest (portrait phone cradle).
+        let mut bind = vec![[0.0f32; 3]; n];
+        bind[Side::Right.j("Hand")] = [-0.05, 1.22, 0.30];
+        // Fingers point forward-up (+0.6 Y, +0.8 Z), pinky->index lateral points -X -> palm normal points (+0.8 Y, -0.6 Z) toward eyes!
+        bind[Side::Right.j("Finger2")] = [-0.05, 1.22 + 0.06, 0.30 + 0.08];
+        bind[Side::Right.j("Finger1")] = [-0.05 - 0.03, 1.22 + 0.05, 0.30 + 0.07];
+        bind[Side::Right.j("Finger4")] = [-0.05 + 0.03, 1.22 + 0.05, 0.30 + 0.07];
+        bind[joint("Bip01 Head")] = [0.0, 1.58, 0.0];
+        lib.meta.motion.group_bind.push(bind);
+        lib.meta.phone_model = Some(77);
+
+        let person = GpuAgent {
+            pos: [10.0, -5.0, 20.0],
+            model: 0,
+            rot: Quat::IDENTITY.to_array(),
+            color: 0xc0ff_ffff,
+            flags: crate::bore_flags(12.5),
+            anim: 0.0,
+            steer: 0.0,
+            speed: 0.0,
+            scale: 1.0,
+            clip_phase: 0.0,
+            clip: CLIP_PHONE,
+        };
+
+        // Non-phone families return None.
+        assert!(person_held_phone_instance(&lib, &person, Family::SitBench).is_none());
+        assert!(person_held_phone_instance(&lib, &person, Family::LeanWall).is_none());
+        assert!(person_held_phone_instance(&lib, &person, Family::SitDown).is_none());
+        assert!(person_held_phone_instance(&lib, &person, Family::StandUp).is_none());
+
+        // PhoneBrowse falls back cleanly to `meta.phone_model` (77) when handheld_prop_models is empty.
+        let ph = person_held_phone_instance(&lib, &person, Family::PhoneBrowse).expect("phone instance");
+        assert_eq!(ph.model, 77);
+        assert_eq!(ph.color >> 24, 0xc0, "inherits person alpha fade");
+        assert_ne!(ph.flags & crate::AGENT_PLAYER, 0);
+        assert_eq!(crate::bore_depth_of_flags(ph.flags), Some(12.5), "preserves bore depth flags");
+        let hand_world = glam::Vec3::new(10.0 - 0.05, -5.0 + 1.22, 20.0 + 0.30);
+        let phone_pos = glam::Vec3::from(ph.pos);
+        assert!(phone_pos.distance(hand_world) < 0.14, "phone must sit in palm (dist={:.3} m)", phone_pos.distance(hand_world));
+        let screen = Quat::from_array(ph.rot) * glam::Vec3::Z;
+        assert!(screen.y > 0.6 && screen.z < -0.4, "phone screen should tilt up-back toward eyes (screen={screen:?})");
+
+        // When handheld_prop_models installs the detailed Blender smartphone GLB (model 99), prefer it!
+        lib.meta.handheld_prop_models = vec![crate::NO_MESH; crate::props::HANDHELD_PROP_COUNT];
+        lib.meta.handheld_prop_models[crate::props::prop_slot(HeldPropKind::Phone).unwrap()] = 99;
+        let ph2 = person_held_phone_instance(&lib, &person, Family::SitBenchPhone).expect("seated phone instance");
+        assert_eq!(ph2.model, 99, "must prefer detailed Blender smartphone model when installed");
     }
 }

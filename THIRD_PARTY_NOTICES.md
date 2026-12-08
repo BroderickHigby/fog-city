@@ -367,8 +367,9 @@ read from the folder `EO_SURVEY_ROOT` names.
     licence notice is kept beside the scan as `Infinite-Scan_License.txt`.
   Manifest: `native/assets/human-dna-manifest.json`.
 - **100STYLE dataset**, Ian Mason: Creative Commons Attribution 4.0
-  International (CC BY 4.0). Walking styles for the street people, read
-  from a GLB repackaging. Manifest: `native/assets/100style-manifest.json`.
+  International (CC BY 4.0). Walking and running styles for the street people
+  and player, read from a GLB repackaging. Manifest:
+  `native/assets/100style-manifest.json`.
 - **Sounds**: clips from Freesound through the FSD50K dataset (Fonseca et
   al., 2020, https://zenodo.org/records/4060432; the dataset is CC BY 4.0,
   each clip keeps its own licence, and only CC0 1.0 and CC BY 3.0 clips are
@@ -532,3 +533,15 @@ references are listed in the provenance record. The shipped model includes
 [Upstream source at the pinned revision](https://github.com/Noniv/abyssal-garden/tree/a596354eff400d458bc2aeb9bdf5e0a9734b2bcf).
 
 The Bay Bridge Skyway light-standard measurements come from the USGS 3D Elevation Program, CA_SanFrancisco_1_B23, a United States Government work in the public domain. The register and generating inputs are identified in [the measurement notice](native/eo-data/data/skyway-lamps.NOTICE.txt).
+
+## Coastal liquid phase memory and shallow-water optics concepts
+
+The 4-channel coastal liquid phase memory architecture (`wet`, `film`, `foam`, `strand`),
+sand-ripple trough pooling (`troughBias`), short-crested crossing oblique wave-packet forcing,
+shallow-water normal calm damping, and 1-tap directional foam pillow self-shadowing in
+`native/eo-render/src/liquid_sim.wgsl`, `native/eo-render/src/shore_surface.wgsl`, and
+`native/eo-render/src/water.wgsl` adapt concepts from NeuralSpecOcean, licensed under MIT
+([upstream repository](https://github.com/bgbg108555/NeuralSpecOcean)). The 2D finite-volume
+hydrostatic shallow-water solver follows Audusse et al. (2004), *A Fast and Stable Well-Balanced
+Scheme with Hydrostatic Reconstruction for Shallow Water Flows*, SIAM J. Sci. Comput. 25(6),
+2050–2065.

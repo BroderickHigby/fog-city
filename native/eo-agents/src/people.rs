@@ -251,15 +251,24 @@ pub const CONTACT_JOINTS: [usize; 9] = [49, 49, 53, 53, 48, 52, 47, 51, 0];
 const CONTACT_CARRIERS: [&[usize]; 9] = [&[49, 50], &[49, 50], &[53, 54], &[53, 54], &[48], &[52], &[47], &[51], &[0]];
 const CONTACT_HALF: [i8; 9] = [-1, 1, -1, 1, 0, 0, 0, 0, 0];
 
+/// Pick the best mesh slot for fitting a person model's contact/capsule anchors:
+/// prefers the near tier (LOD 1, matching Rocketbox crowds), falling back to
+/// LOD 0/2/3 so single-LOD or synthetic person models still get grounded anchors.
+fn person_anchor_mesh(lib: &crate::library::Library, m: crate::GpuModel) -> Option<crate::GpuMesh> {
+    [1usize, 0, 2, 3]
+        .into_iter()
+        .find_map(|slot| lib.meshes.get(m.meshes[slot] as usize).copied())
+}
+
 /// (`--people-contact`) Each person model's contact anchors: for every
 /// `CONTACT_JOINTS` entry the centroid of the vertices of its near tier
-/// (LOD 1) that `CONTACT_CARRIERS` carry most (a shoe split at its median
-/// along z), in the bind pose and the cooked frame, and their RMS distance
-/// from it (a sphere of that radius has about their projected area),
-/// appended to the bone table after its matrices (`[x, y, z, radius]` each),
-/// its first index in `pad[0]` of the model and the count in `pad[1]`. Made
-/// at load, never cached; without it nothing is appended and the pads stay
-/// zero. An anchor nothing carries gets a zero radius: it hides nothing.
+/// (LOD 1, or LOD 0/2/3 fallback) that `CONTACT_CARRIERS` carry most (a shoe
+/// split at its median along z), in the bind pose and the cooked frame, and
+/// their RMS distance from it (a sphere of that radius has about their projected
+/// area), appended to the bone table after its matrices (`[x, y, z, radius]`
+/// each), its first index in `pad[0]` of the model and the count in `pad[1]`.
+/// Made at load, never cached; idempotent if called again on an already-anchored
+/// library. An anchor nothing carries gets a zero radius: it hides nothing.
 pub fn add_contact_anchors(lib: &mut crate::library::Library) {
     let n = CONTACT_JOINTS.len();
     for mi in 0..lib.models.len() {
@@ -267,7 +276,10 @@ pub fn add_contact_anchors(lib: &mut crate::library::Library) {
         if m.class != crate::CLASS_PERSON {
             continue;
         }
-        let Some(mesh) = lib.meshes.get(m.meshes[1] as usize).copied() else { continue };
+        if m.pad[1] as usize == n && (m.pad[0] as usize).saturating_add(n) <= lib.bones.len() {
+            continue;
+        }
+        let Some(mesh) = person_anchor_mesh(lib, m) else { continue };
         let (first, count) = (mesh.first_index as usize, mesh.index_count as usize);
         let mut seen = std::collections::HashSet::new();
         // each vertex's carrying joint, once
@@ -395,7 +407,10 @@ pub fn add_capsule_anchors(lib: &mut crate::library::Library) {
         if m.class != crate::CLASS_PERSON {
             continue;
         }
-        let Some(mesh) = lib.meshes.get(m.meshes[1] as usize).copied() else { continue };
+        if m.pad[1] as usize == n && (m.pad[0] as usize).saturating_add(2 * n) <= lib.bones.len() {
+            continue;
+        }
+        let Some(mesh) = person_anchor_mesh(lib, m) else { continue };
         let verts = carried_vertices(lib, mesh.first_index as usize, mesh.index_count as usize, mesh.base_vertex as i64);
         let at = lib.bones.len() as u32;
         for k in 0..n {
@@ -428,4 +443,102 @@ fn carried_vertices(lib: &crate::library::Library, first: usize, count: usize, b
         verts.push((best, v.pos));
     }
     verts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AgentVertex, CLASS_CREATURE, CLASS_PERSON, CLASS_VEHICLE, GpuAgent, GpuMesh, GpuModel, NO_MESH};
+
+    fn synthetic_person_mesh(lib: &mut crate::library::Library) -> u32 {
+        let base_vertex = lib.vertices.len() as i32;
+        let first_index = lib.indices.len() as u32;
+        let pts: &[(u8, [f32; 3])] = &[
+            // Left foot heel & toe (joint 49)
+            (49, [-0.11, 0.04, -0.08]), (49, [-0.09, 0.05, -0.04]),
+            (49, [-0.11, 0.03, 0.06]),  (49, [-0.09, 0.04, 0.14]),
+            // Right foot heel & toe (joint 53)
+            (53, [0.09, 0.04, -0.08]),  (53, [0.11, 0.05, -0.04]),
+            (53, [0.09, 0.03, 0.06]),   (53, [0.11, 0.04, 0.14]),
+            // Shins (48, 52), thighs (47, 51), pelvis (0), chest (2), head (5)
+            (48, [-0.10, 0.25, 0.0]),   (48, [-0.10, 0.42, 0.02]),
+            (52, [0.10, 0.25, 0.0]),    (52, [0.10, 0.42, 0.02]),
+            (47, [-0.10, 0.60, 0.0]),   (47, [-0.10, 0.82, 0.01]),
+            (51, [0.10, 0.60, 0.0]),    (51, [0.10, 0.82, 0.01]),
+            (0,  [-0.12, 0.94, -0.04]), (0,  [0.12, 0.98, 0.04]),
+            (2,  [-0.15, 1.28, -0.06]), (2,  [0.15, 1.38, 0.06]),
+            (5,  [-0.07, 1.62, -0.05]), (5,  [0.07, 1.74, 0.05]),
+        ];
+        for (i, &(j, pos)) in pts.iter().enumerate() {
+            lib.vertices.push(AgentVertex {
+                pos,
+                joints: [j, 0, 0, 0],
+                weights: [255, 0, 0, 0],
+                ..Default::default()
+            });
+            lib.indices.push(i as u32);
+        }
+        let mesh_id = lib.meshes.len() as u32;
+        lib.meshes.push(GpuMesh {
+            first_index,
+            index_count: pts.len() as u32,
+            base_vertex,
+            ..Default::default()
+        });
+        mesh_id
+    }
+
+    #[test]
+    fn contact_and_capsule_anchors_attach_to_all_person_models_and_stay_idempotent() {
+        let mut lib = crate::library::Library::default();
+        // Model 0: vehicle (must stay untouched)
+        lib.models.push(GpuModel { class: CLASS_VEHICLE, meshes: [0, NO_MESH, NO_MESH, NO_MESH], ..Default::default() });
+        // Model 1: standard multi-LOD person (LOD 1 populated)
+        let m1 = synthetic_person_mesh(&mut lib);
+        lib.models.push(GpuModel { class: CLASS_PERSON, meshes: [m1, m1, NO_MESH, NO_MESH], ..Default::default() });
+        // Model 2: LOD0-only person (LOD 1 = NO_MESH; must still get anchors via fallback)
+        let m2 = synthetic_person_mesh(&mut lib);
+        lib.models.push(GpuModel { class: CLASS_PERSON, meshes: [m2, NO_MESH, NO_MESH, NO_MESH], ..Default::default() });
+        // Model 3: creature (must stay untouched)
+        lib.models.push(GpuModel { class: CLASS_CREATURE, meshes: [m1, NO_MESH, NO_MESH, NO_MESH], ..Default::default() });
+        lib.meta.people_models = vec![1, 2];
+
+        add_contact_anchors(&mut lib);
+        let n = CONTACT_JOINTS.len();
+        assert_eq!(lib.bones.len(), 2 * n, "both person models receive 9 contact spheres");
+        assert_eq!(lib.models[0].pad, [0; 4], "vehicles untouched");
+        assert_eq!(lib.models[3].pad, [0; 4], "creatures untouched");
+        for &mi in &[1usize, 2] {
+            let pad = lib.models[mi].pad;
+            assert_eq!(pad[1] as usize, n, "model {mi} anchor count");
+            let anchors = &lib.bones[pad[0] as usize..pad[0] as usize + n];
+            assert!(anchors.iter().all(|a| a[3] > 0.0), "every part has positive radius: {anchors:?}");
+            assert!(anchors[0][1] < anchors[8][1], "shoes below pelvis");
+        }
+        // Idempotent second call appends zero duplicate rows.
+        add_contact_anchors(&mut lib);
+        assert_eq!(lib.bones.len(), 2 * n, "idempotent add_contact_anchors");
+
+        // Extra-people (e.g. station commuters/bench sitters) and corridor walkers using either model resolve valid anchors.
+        let sample_agents = [
+            GpuAgent { pos: [1986.0, -3.4, -1649.0], model: 1, scale: 1.0, ..Default::default() },
+            GpuAgent { pos: [-1400.0, 68.5, -6200.0], model: 2, scale: 1.0, ..Default::default() },
+        ];
+        for a in sample_agents {
+            let m = lib.models[a.model as usize];
+            assert_eq!(m.class, CLASS_PERSON);
+            assert!(m.pad[1] as usize >= n && (m.pad[0] as usize + n) <= lib.bones.len());
+        }
+
+        // Capsule anchors replace pads cleanly and stay idempotent too.
+        add_capsule_anchors(&mut lib);
+        let cn = CAPSULE_JOINTS.len();
+        let after_caps = lib.bones.len();
+        assert_eq!(after_caps, 2 * n + 2 * 2 * cn);
+        for &mi in &[1usize, 2] {
+            assert_eq!(lib.models[mi].pad[1] as usize, cn);
+        }
+        add_capsule_anchors(&mut lib);
+        assert_eq!(lib.bones.len(), after_caps, "idempotent add_capsule_anchors");
+    }
 }

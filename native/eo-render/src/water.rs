@@ -500,6 +500,8 @@ struct State {
     plan_job: Option<std::thread::JoinHandle<([i64; 4], eo_water::waves::Plan)>>,
     /// the visible foam over the whitecap fit the plans are made with (`FEAT_FOAM`).
     foam_over: f64,
+    /// latest floating boat hulls near the camera (for coupled liquid wake impulses).
+    hulls: Vec<GpuHull>,
 }
 
 /// a plan's GPU-side numbers.
@@ -686,7 +688,7 @@ pub(crate) fn draw_source(common: &str, o: &crate::look::LookOptions) -> String 
 /// with the features and parts as constants, the output unchanged).
 pub(crate) fn common_source(cove_detail: bool, bits: ShaderBits) -> String {
     format!(
-        "{}\n{}\n{}\n{}\nconst W_COVE_DETAIL: bool = {cove_detail};\nconst W_COVE_SCALE: f32 = {:.8};\nconst W_FEAT: u32 = {}u;\nconst W_GG2: u32 = {}u;\nconst W_DEBUG: f32 = {:.3};\nconst W_OPTICS: bool = {};\nconst W_CAUSTIC_DETILE: bool = {};\n",
+        "{}\n{}\n{}\n{}\nconst W_COVE_DETAIL: bool = {cove_detail};\nconst W_COVE_SCALE: f32 = {:.8};\nconst W_FEAT: u32 = {}u;\nconst W_GG2: u32 = {}u;\nconst W_DEBUG: f32 = {:.3};\nconst W_OPTICS: bool = {};\nconst W_CAUSTIC_DETILE: bool = {};\nconst W_LIQUID_PHYSICS: bool = {};\n",
         eo_water::optics::wgsl_constants(),
         eo_water::surface::wgsl_constants(),
         include_str!("water_common.wgsl"),
@@ -696,7 +698,8 @@ pub(crate) fn common_source(cove_detail: bool, bits: ShaderBits) -> String {
         bits.parts,
         bits.debug,
         bits.optics,
-        uw_fx_on(UW_FX_CAUSTIC_DETILE)
+        uw_fx_on(UW_FX_CAUSTIC_DETILE),
+        crate::look::shader_features().liquid_physics
     )
 }
 
@@ -1303,6 +1306,7 @@ impl WaterGpu {
                 plan_job: None,
                 spray: false,
                 foam_over: if look.options.water_features & FEAT_FOAM != 0 { eo_water::waves::FOAM_OVER_TOTAL } else { eo_water::waves::FOAM_OVER_ACTIVE },
+                hulls: Vec::new(),
             }),
             extent: init.extent,
             field_frame: [fld.origin[0] as f32, fld.origin[1] as f32, fld.size[0] as f32, fld.size[1] as f32],
@@ -1363,9 +1367,30 @@ impl WaterGpu {
     /// first `HULLS`; eo-app's moored boats nearest the camera each frame). Drawn only
     /// with `FEAT_HULLS` (`--no-dry-hulls` leaves the sea as before).
     pub fn set_hulls(&self, queue: &wgpu::Queue, hulls: &[GpuHull]) {
-        let mut u = HullsUniform { n: [hulls.len().min(HULLS) as u32, 0, 0, 0], hulls: [GpuHull::default(); HULLS] };
-        u.hulls[..u.n[0] as usize].copy_from_slice(&hulls[..u.n[0] as usize]);
+        let n = hulls.len().min(HULLS);
+        let mut u = HullsUniform { n: [n as u32, 0, 0, 0], hulls: [GpuHull::default(); HULLS] };
+        u.hulls[..n].copy_from_slice(&hulls[..n]);
         queue.write_buffer(&self.hulls_buf, 0, bytemuck::bytes_of(&u));
+        let mut st = self.state.lock().unwrap();
+        st.hulls.clear();
+        st.hulls.extend_from_slice(&hulls[..n]);
+    }
+
+    /// Generate subtle liquid displacement & wave-heave impulses for floating boat hulls
+    /// near the camera so hulls radiate ripples and deflect shallow flow.
+    pub fn hull_impulses(&self) -> Vec<crate::liquid::LiquidImpulse> {
+        let st = self.state.lock().unwrap();
+        let mut out = Vec::with_capacity(st.hulls.len());
+        for h in &st.hulls {
+            let radius = (h.ends[3] * 0.45).clamp(0.8, 3.5);
+            out.push(crate::liquid::LiquidImpulse::new(
+                [h.pos[0], h.pos[1], h.pos[2]],
+                radius,
+                [0.0, -0.15, 0.0],
+                0.45,
+            ));
+        }
+        out
     }
 
     /// Run the FFT and take the copy every frame, whatever the gate says
