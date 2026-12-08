@@ -97,6 +97,26 @@ pub const TUNNELS_VERSION: &str = "sf-rail-tunnels-v1";
 
 /// The OSM ids of the city file's rail ways that run underground (`TUNNELS_JSON`).
 pub fn tunnel_ids() -> Result<std::collections::HashSet<u64>> {
+    Ok(tunnel_ways()?.into_iter().map(|w| w.id).collect())
+}
+
+/// One way of the underground rail table (`TUNNELS_JSON`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TunnelWay {
+    /// The OSM way id (the city file's `railWays` id).
+    pub id: u64,
+    /// The city file's `railway` value: `subway`, `light_rail` or `rail`.
+    pub railway: String,
+    /// The OSM `tunnel` value.
+    pub tunnel: String,
+    /// The OSM `location` value (empty when not mapped).
+    pub location: String,
+    /// The OSM `layer` tag (0 when not mapped).
+    pub layer: i64,
+}
+
+/// The underground rail ways table, as its rows.
+pub fn tunnel_ways() -> Result<Vec<TunnelWay>> {
     use anyhow::Context;
     #[derive(serde::Deserialize)]
     struct Tunnels {
@@ -105,7 +125,70 @@ pub fn tunnel_ids() -> Result<std::collections::HashSet<u64>> {
     }
     let t: Tunnels = serde_json::from_str(TUNNELS_JSON).context("parsing data/sf-rail-tunnels.json")?;
     anyhow::ensure!(t.version == TUNNELS_VERSION, "data/sf-rail-tunnels.json: version {} is not {TUNNELS_VERSION}", t.version);
-    Ok(t.ways.into_iter().map(|w| w.0).collect())
+    Ok(t.ways.into_iter().map(|(id, railway, tunnel, location, layer)| TunnelWay { id, railway, tunnel, location, layer }).collect())
+}
+
+/// One rail way of the city file as the map draws it: an underground way
+/// (`TUNNELS_JSON`) with its points on the scaled ground plan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UndergroundWay {
+    pub id: u64,
+    /// `subway` (BART), `light_rail` (Muni Metro) or `rail`.
+    pub railway: String,
+    /// The OSM `layer` tag (0 when not mapped).
+    pub layer: i64,
+    pub points: Vec<[f64; 2]>,
+}
+
+/// A rail way of `public/data/sf/sf-city.json.gz` (`railWays`).
+#[derive(serde::Deserialize)]
+struct CityWay {
+    #[serde(default)]
+    id: u64,
+    #[serde(default)]
+    railway: String,
+    #[serde(default)]
+    points: Vec<f64>,
+}
+
+#[derive(serde::Deserialize)]
+struct CityRails {
+    #[serde(rename = "railWays", default)]
+    rail_ways: Vec<CityWay>,
+}
+
+/// The city file's rail ways, in its order.
+fn city_rail_ways(repo_root: &std::path::Path) -> Result<Vec<CityWay>> {
+    use std::io::Read;
+    let bytes = std::fs::read(repo_root.join("public/data/sf/sf-city.json.gz"))?;
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut s)?;
+    Ok(serde_json::from_str::<CityRails>(&s)?.rail_ways)
+}
+
+/// Every rail way of the city file that runs underground, on the scaled ground
+/// plan (`groundscale::scale()`): the Central Subway under Stockton Street, the
+/// Muni Metro under Market Street and The Embarcadero, and BART's own ways.
+/// These are the ways the corridor's street rails leave out
+/// (`load_corridor_runs` with `features::rail_tunnel_filter`): the whole
+/// underground railway, which nothing else in the native build draws.
+pub fn underground_ways(repo_root: &std::path::Path) -> Result<Vec<UndergroundWay>> {
+    let table: std::collections::HashMap<u64, i64> = tunnel_ways()?.into_iter().map(|w| (w.id, w.layer)).collect();
+    let k = eo_data::groundscale::scale();
+    let mut out = Vec::new();
+    for w in city_rail_ways(repo_root)? {
+        let Some(layer) = table.get(&w.id) else { continue };
+        if w.points.len() < 4 {
+            continue;
+        }
+        out.push(UndergroundWay {
+            id: w.id,
+            railway: w.railway,
+            layer: *layer,
+            points: w.points.chunks_exact(2).map(|c| [c[0] * k, c[1] * k]).collect(),
+        });
+    }
+    Ok(out)
 }
 
 /// The OSM tram and light-rail ways' runs within the corridor, on the scaled
@@ -118,29 +201,10 @@ pub fn load_corridor_ways(repo_root: &std::path::Path, centre_surveyed: [f64; 2]
 /// `load_corridor_ways` with each run's OSM way id, the underground ways left
 /// out when `skip_tunnels`.
 pub fn load_corridor_runs(repo_root: &std::path::Path, centre_surveyed: [f64; 2], skip_tunnels: bool) -> Result<Vec<(u64, Vec<[f64; 2]>)>> {
-    use std::io::Read;
-    #[derive(serde::Deserialize)]
-    struct Way {
-        #[serde(default)]
-        id: u64,
-        #[serde(default)]
-        railway: String,
-        #[serde(default)]
-        points: Vec<f64>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Rails {
-        #[serde(rename = "railWays", default)]
-        rail_ways: Vec<Way>,
-    }
-    let bytes = std::fs::read(repo_root.join("public/data/sf/sf-city.json.gz"))?;
-    let mut s = String::new();
-    flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut s)?;
-    let r: Rails = serde_json::from_str(&s)?;
     let tunnels = if skip_tunnels { tunnel_ids()? } else { Default::default() };
     let k = eo_data::groundscale::scale();
     let mut out: Vec<(u64, Vec<[f64; 2]>)> = Vec::new();
-    for w in r.rail_ways {
+    for w in city_rail_ways(repo_root)? {
         // `railway == "tram"` holds the surface F-Market & E-Embarcadero streetcar tracks; the
         // Muni Metro and Central Subway `light_rail` ways under Market Street, The Embarcadero and
         // Stockton Street carry no tunnel tag in the city file, so the OSM tunnel table

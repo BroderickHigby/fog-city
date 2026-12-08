@@ -57,6 +57,28 @@ fn every_tunnel_way_is_a_city_rail_way() {
 }
 
 #[test]
+fn the_underground_ways_are_the_whole_table_with_their_points() {
+    let ways = tram::underground_ways(&root()).unwrap();
+    let table = tram::tunnel_ways().unwrap();
+    assert_eq!(ways.len(), table.len(), "every way of the table");
+    let layers: std::collections::HashMap<u64, i64> = table.iter().map(|w| (w.id, w.layer)).collect();
+    for w in &ways {
+        assert_eq!(Some(&w.layer), layers.get(&w.id), "way {}: the table's layer", w.id);
+        assert!(w.points.len() >= 2, "way {} has its points", w.id);
+    }
+    // The Central Subway and the Muni Metro under Market Street are light rail; BART's own ways are in it too.
+    for id in CENTRAL_SUBWAY.iter().chain(&MARKET_SUBWAY) {
+        let w = ways.iter().find(|w| w.id == *id).unwrap_or_else(|| panic!("way {id} is listed"));
+        assert_eq!(w.railway, "light_rail", "way {id}");
+    }
+    assert!(ways.iter().any(|w| w.railway == "subway"), "BART's ways");
+    // No street track is in it.
+    for id in F_LINE.iter().chain(&EMBARCADERO_SURFACE) {
+        assert!(ways.iter().all(|w| w.id != *id), "way {id} runs in the street");
+    }
+}
+
+#[test]
 fn the_corridor_rails_leave_out_only_the_tunnels() {
     let c = fb::spec().tower.centre_surveyed;
     let all = tram::load_corridor_runs(&root(), c, false).unwrap();
