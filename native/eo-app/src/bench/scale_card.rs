@@ -2245,6 +2245,20 @@ fn draw_rulers(png: &Path, out: &Path, pose: &Pose, tol: f64, ts: &mut TextSyste
         .min_by_key(|r| marks.iter().filter(|m| m.x >= r[0] && m.x <= r[2] && m.y >= r[1] && m.y <= r[3]).count())
         .unwrap();
     let mut placed = vec![panel];
+    // the labels keep off the people's bodies and the rulers' ends
+    for p in &pose.people {
+        let pts: Vec<DVec2> = (0..=10).filter_map(|t| project(&pose.cam, w, h, p.feet + DVec3::Y * (t as f64 * 0.19))).collect();
+        if let (Some(lo), Some(hi)) = (pts.iter().map(|q| q.y).reduce(f64::min), pts.iter().map(|q| q.y).reduce(f64::max)) {
+            let x = pts.iter().map(|q| q.x).sum::<f64>() / pts.len() as f64;
+            let half = ((hi - lo) * 0.2).max(8.0 * k);
+            placed.push([x - half, lo - 4.0 * k, x + half, hi + 4.0 * k]);
+        }
+    }
+    for it in pose.items.iter().filter(|i| i.shows_ruler()) {
+        for e in it.ruler.iter().flatten().filter_map(|e| project(&pose.cam, w, h, *e)) {
+            placed.push([e.x - 12.0 * k, e.y - 12.0 * k, e.x + 12.0 * k, e.y + 12.0 * k]);
+        }
+    }
     // the rulers first (only over what is in view), the labels over them
     let mut labels = vec![];
     for it in pose.items.iter().filter(|i| i.shows_ruler()) {
@@ -2253,6 +2267,17 @@ fn draw_rulers(png: &Path, out: &Path, pose: &Pose, tol: f64, ts: &mut TextSyste
         let (v, _, _) = it.verdict(tol);
         let c = colour(v);
         let n = (pb - pa).perp().normalize_or_zero();
+        // a ruler lifted over what it measures (the street's kerbs and walk edges): a drop line from
+        // each end to the measured point under it, so the frame shows where the size was read
+        for (e, pe) in [(a, pa), (b, pb)] {
+            let under = it.probe.iter().find(|q| DVec2::new(q.x - e.x, q.z - e.z).length() < 0.02 && e.y - q.y > 0.05);
+            if let Some(pq) = under.and_then(|q| project(&pose.cam, w, h, *q)) {
+                cv.line(pe, pq, 3.0 * k, INK, 0.45);
+                cv.line(pe, pq, 1.5 * k, c, 0.9);
+                cv.line(pq - DVec2::X * 7.0 * k, pq + DVec2::X * 7.0 * k, 4.0 * k, INK, 0.5);
+                cv.line(pq - DVec2::X * 7.0 * k, pq + DVec2::X * 7.0 * k, 2.0 * k, c, 1.0);
+            }
+        }
         cv.line(pa, pb, 7.0 * k, INK, 0.55);
         cv.line(pa, pb, 3.0 * k, c, 1.0);
         for e in [pa, pb] {
@@ -2282,7 +2307,13 @@ fn draw_rulers(png: &Path, out: &Path, pose: &Pose, tol: f64, ts: &mut TextSyste
         let bh = lh(&small) * 2.0 + 8.0 * k;
         let top = if pb.y < pa.y { pb } else { pa };
         let mid = (pa + pb) * 0.5;
-        let spots = [top + DVec2::new(14.0, -bh * 0.5), top + DVec2::new(-bw - 14.0, -bh * 0.5), mid + DVec2::new(14.0, -bh * 0.5), mid + DVec2::new(-bw - 14.0, -bh * 0.5), top + DVec2::new(14.0, -bh - 10.0), mid + DVec2::new(14.0, 8.0), mid + DVec2::new(-bw - 14.0, 8.0)];
+        let mut spots = vec![top + DVec2::new(14.0, -bh * 0.5), top + DVec2::new(-bw - 14.0, -bh * 0.5), mid + DVec2::new(14.0, -bh * 0.5), mid + DVec2::new(-bw - 14.0, -bh * 0.5), top + DVec2::new(14.0, -bh - 10.0), mid + DVec2::new(14.0, 8.0), mid + DVec2::new(-bw - 14.0, 8.0)];
+        // then stacked over and under the ruler's middle, nearest first (a crowded street section)
+        for j in 1..=8 {
+            for dy in [-(bh + 6.0 * k) * j as f64, (bh + 6.0 * k) * j as f64] {
+                spots.extend([mid + DVec2::new(-bw * 0.5, dy - bh * 0.5), mid + DVec2::new(14.0, dy - bh * 0.5), mid + DVec2::new(-bw - 14.0, dy - bh * 0.5)]);
+            }
+        }
         let fits = |p: DVec2| [p.x, p.y, p.x + bw, p.y + bh];
         let inside = |r: [f64; 4]| r[0] >= 0.0 && r[1] >= 0.0 && r[2] <= w && r[3] <= h;
         let at = spots.iter().copied().find(|p| inside(fits(*p)) && !placed.iter().any(|q| overlaps(fits(*p), *q))).unwrap_or_else(|| {
