@@ -280,6 +280,38 @@ impl Park {
         })
     }
 
+    /// Signed bank distance query matching `InlandWater::inland_bank_sdf_at`:
+    /// `Some((water_y, +dist))` inside a park lake, `Some((water_y, -dist))` on a dry bank/island
+    /// within `max_dist_m` of a shoreline, or `None` farther away.
+    pub fn lake_bank_sdf_at(&self, x: f64, z: f64, max_dist_m: f64) -> Option<(f32, f32)> {
+        let pb = self.outline.bounds;
+        if x < pb.min_x - max_dist_m || x > pb.max_x + max_dist_m || z < pb.min_z - max_dist_m || z > pb.max_z + max_dist_m {
+            return None;
+        }
+        let mut best_in: Option<(f32, f32)> = None;
+        let mut best_out_d = max_dist_m;
+        let mut best_out_y: Option<f32> = None;
+        for lake in &self.lakes {
+            let b = lake.outline.bounds;
+            if x < b.min_x - max_dist_m || x > b.max_x + max_dist_m || z < b.min_z - max_dist_m || z > b.max_z + max_dist_m {
+                continue;
+            }
+            if lake.outline.contains(x, z) {
+                let d = lake.outline.edge_distance(x, z) as f32;
+                if best_in.is_none_or(|(_, bd)| d > bd) {
+                    best_in = Some((lake.level as f32, d));
+                }
+            } else if best_in.is_none() {
+                let d = lake.outline.edge_distance(x, z);
+                if d <= best_out_d {
+                    best_out_d = d;
+                    best_out_y = Some(lake.level as f32);
+                }
+            }
+        }
+        best_in.or_else(|| best_out_y.map(|wy| (wy, -(best_out_d as f32))))
+    }
+
     /// Whether `(x, z)` lies within `margin_m` outside any historic park footbridge footprint.
     pub fn near_bridge(&self, x: f64, z: f64, margin_m: f64) -> bool {
         self.bridges.iter().any(|bridge| {
