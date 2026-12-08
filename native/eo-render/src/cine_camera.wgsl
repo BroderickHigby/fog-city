@@ -599,18 +599,18 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
             } else if (SF_PHOTO_TONEMAP && cine.cam9.w > 0.001 && !(hi > cine.cam3.y)) {
                 // (`--photo-tonemap`) daytime photographic highlight expansion: gentle over a
                 // 0.65 EV knee on sunlit/overcast scenes (protecting clouds & golden highlights),
-                // smoothly widening on clear shade-dominated close-ups (`mean_exp < -0.70 EV`)
+                // smoothly widening on clear shade-dominated close-ups (`mean_exp < -0.55 EV`)
                 // so sunlit curbs and streets shine cleanly while shaded foreground grass stays deep.
                 let pw = clamp(cine.cam9.w, 0.0, 1.0);
                 let mean_exp = st.mean + rel - mid;
                 var shade_dom = 0.0;
                 if (mean_exp == mean_exp) {
                     let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
-                    shade_dom = (1.0 - smoothstep(-1.35, -0.70, mean_exp)) * clear_w * pw;
+                    shade_dom = (1.0 - smoothstep(-1.15, -0.55, mean_exp)) * clear_w * pw;
                 }
-                let kp = mix(knee, mix(0.65, -0.45, shade_dom), pw);
-                let top_t = mix(cine.cam4.y, 5.00, shade_dom);
-                let max_e = mix(max(cine.cam4.x, 1.0), 2.55, shade_dom);
+                let kp = mix(knee, mix(0.65, -0.88, shade_dom), pw);
+                let top_t = mix(cine.cam4.y, 5.75, shade_dom);
+                let max_e = mix(max(cine.cam4.x, 1.0), 2.50, shade_dom);
                 kh = 1.0;
                 if (top > kp + 0.5 && top < top_t) {
                     kh = clamp((top_t - kp) / (top - kp), 1.0, max_e);

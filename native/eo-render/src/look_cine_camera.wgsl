@@ -277,6 +277,9 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         // (an expansion, over 1, is the pixel's own: `cam_push`)
         shift = shift + (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
     }
+    let d = (gz - bil) * span * support;
+    let ds = d / sqrt(1.0 + (d / CAM_DETAIL_SPAN) * (d / CAM_DETAIL_SPAN));
+    var det_boost = cine.cam3.z - 1.0;
     if (SF_PHOTO_TONEMAP && cine.cam9.w > 0.001) {
         let pw = clamp(cine.cam9.w, 0.0, 1.0);
         let ov_w = smoothstep(0.30, 0.85, clamp(look.wx.x, 0.0, 1.0)) * pw;
@@ -285,20 +288,46 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
             // overcast midtones/sidewalks (`rb >= -0.95 EV`) or crushing blacks.
             shift = shift - 0.30 * ov_w * min(-0.95 - rb, 2.0);
         }
-        if (cam_state.init > 0.5 && ov_w < 0.999) {
+        let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
+        var shade_dom = 0.0;
+        if (cam_state.init > 0.5 && clear_w > 0.001) {
             let mean_exp = cam_state.mean + log2(max(cam_state.gain, 1e-6)) - log2(0.18);
             if (mean_exp == mean_exp) {
-                // On clear shade-dominated close-ups (`mean_exp < -0.70 EV`), keep shaded foreground
-                // mid-shadow grass rich and deep while sparing extreme toe crevices (`rb < -4.1 EV`).
-                let shade_dom = (1.0 - smoothstep(-1.35, -0.70, mean_exp)) * (1.0 - ov_w) * pw;
-                let mid_band = smoothstep(-0.60, -1.40, rb) * smoothstep(-4.10, -2.40, rb);
-                shift = shift - 0.22 * shade_dom * mid_band;
+                shade_dom = (1.0 - smoothstep(-1.15, -0.55, mean_exp)) * clear_w * pw;
+            }
+        }
+        if (shade_dom > 0.001) {
+            // On clear shade-dominated close-ups (`mean_exp < -0.55 EV`), keep shaded mid-grass
+            // deep (`rb ~ -1.2..-2.4 EV`) while cushioning deep root crevices (`px_ev < -2.8 EV`)
+            // and easing negative micro-detail spikes so dark tufts stay velvety without crush.
+            let mid_band = smoothstep(-0.55, -1.20, rb) * smoothstep(-2.85, -1.90, rb);
+            shift = shift - 0.20 * shade_dom * mid_band;
+            shift = shift + 0.16 * shade_dom * (1.0 - smoothstep(-4.20, -2.80, rb + ds));
+            if (ds < 0.0) {
+                det_boost = det_boost * (1.0 - 0.40 * shade_dom * (1.0 - smoothstep(-3.60, -1.80, rb)));
+            }
+        }
+        let sunlit_w = clear_w * (1.0 - shade_dom) * pw;
+        if (sunlit_w > 0.001) {
+            // On clear high-sun frames (`sun_alt > ~35 deg`), anchor deep tree/wall cast shadows
+            // below `-1.75 EV` (`p01 <= 10`, zero elevated black floor) while preserving bright
+            // sunlit grass & concrete clarity.
+            let high_sun = smoothstep(0.45, 0.70, look.sun.y) * sunlit_w;
+            if (high_sun > 0.001) {
+                if (rb < -1.75) {
+                    shift = shift - 0.25 * high_sun * min(-1.75 - rb, 1.85) * smoothstep(-5.60, -4.00, rb);
+                }
+                shift = shift + 0.06 * high_sun * smoothstep(-0.80, 0.40, rb);
+            }
+            // On clear golden-hour frames (`sun_alt ~ 12..26 deg`), keep warm shadows open while
+            // `photo_tonemap_terms` eases grazing-sun midtone brightness and micro-sharpening.
+            let golden_w = smoothstep(0.052, 0.208, look.sun.y) * (1.0 - smoothstep(0.438, 0.643, look.sun.y)) * sunlit_w;
+            if (golden_w > 0.001) {
+                shift = shift + 0.16 * golden_w * (1.0 - smoothstep(-2.40, -1.00, rb));
             }
         }
     }
-    let d = (gz - bil) * span * support;
-    let ds = d / sqrt(1.0 + (d / CAM_DETAIL_SPAN) * (d / CAM_DETAIL_SPAN));
-    return exp2(shift + (cine.cam3.z - 1.0) * ds);
+    return exp2(shift + det_boost * ds);
 }
 
 /// (night) the highlights pushed: when even the frame's brightest sources fall
@@ -311,7 +340,7 @@ fn cam_push(x: vec3<f32>) -> vec3<f32> {
     let k = clamp(cam_state.k_high, 1.0, select(2.0, 2.6, SF_PHOTO_TONEMAP));
     // (`--air-lens`) over the push's own knee (`cam9.z`: by day under the local exposure's);
     // (`--photo-tonemap`) over a photographic highlight push knee (`0.65 EV` on sunlit/overcast
-    // frames, sliding to `-0.45 EV` on clear shade-dominated close-ups so sunlit curbs/streets
+    // frames, sliding to `-0.88 EV` on clear shade-dominated close-ups so sunlit curbs/streets
     // shine cleanly while shaded foreground grass stays untouched).
     var kp = select(cine.cam3.w, cine.cam9.z, SF_AIR_LENS);
     if (SF_PHOTO_TONEMAP && !SF_AIR_LENS && cine.cam9.w > 0.001) {
@@ -321,10 +350,10 @@ fn cam_push(x: vec3<f32>) -> vec3<f32> {
             let mean_exp = cam_state.mean + log2(max(cam_state.gain, 1e-6)) - log2(0.18);
             if (mean_exp == mean_exp) {
                 let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
-                shade_dom = (1.0 - smoothstep(-1.35, -0.70, mean_exp)) * clear_w * pw;
+                shade_dom = (1.0 - smoothstep(-1.15, -0.55, mean_exp)) * clear_w * pw;
             }
         }
-        let photo_kp = mix(0.65, -0.45, shade_dom);
+        let photo_kp = mix(0.65, -0.88, shade_dom);
         kp = mix(kp, photo_kp, pw);
     }
     let u = log2(max(dot(x, CAM_LW), 1e-12) / 0.18) - kp;

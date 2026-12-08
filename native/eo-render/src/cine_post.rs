@@ -671,7 +671,9 @@ pub fn air_lens_terms(u: &mut CineUniform, sun_alt_deg: f64) {
 ///   restraint in `cam_photo_agx`) so shaded foliage retains deep natural density without vivid
 ///   emerald overshoot;
 /// - daytime local detail (`cam3.z`), 3x3 unsharp (`cam5.y`), and RCAS (`cam5.w`) balanced at
-///   1.27 / 0.36 / 0.74 for crisp photographic grass blades and architecture with zero crunch/halos.
+///   1.27 / 0.36 / 0.74 at midday & overcast (and eased to 1.14 / 0.20 / 0.56 alongside a -0.16 EV
+///   exposure ease on clear golden-hour low sun `sun_alt ~ 12..26 deg` so grazing sunlit grass
+///   stays silky without midtone overshoot or sharpening crunch).
 pub fn photo_tonemap_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64) {
     let day = if sun_alt_deg.is_nan() { 1.0 } else { eo_look::math::smoothstep(-1.0, 5.0, sun_alt_deg) };
     if day <= 0.0 {
@@ -691,25 +693,38 @@ pub fn photo_tonemap_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64)
     u.cam4[0] = (hexp + (1.38f64.max(hexp) - hexp) * day) as f32;
     let top = u.cam4[1] as f64;
     u.cam4[1] = (top + (3.55f64.min(top) - top) * day) as f32;
-    let ov = eo_look::math::smoothstep(0.35, 0.90, overcast.clamp(0.0, 1.0)) * day;
-    u.cam1[2] += (0.54 * ov) as f32;
+    let ov_raw = overcast.clamp(0.0, 1.0);
+    let ov = eo_look::math::smoothstep(0.35, 0.90, ov_raw) * day;
+    let clear = 1.0 - eo_look::math::smoothstep(0.25, 0.75, ov_raw);
+    let golden = if sun_alt_deg.is_nan() {
+        0.0
+    } else {
+        eo_look::math::smoothstep(3.0, 12.0, sun_alt_deg)
+            * (1.0 - eo_look::math::smoothstep(26.0, 40.0, sun_alt_deg))
+            * clear
+            * day
+    };
+    u.cam1[2] += (0.54 * ov - 0.16 * golden) as f32;
     let lift = u.cam0[2] as f64;
     u.cam0[2] = (lift + (2.86f64.max(lift) - lift) * ov) as f32;
     if u.cam5[2] > 0.0 {
         let sat = u.cam5[2] as f64;
         u.cam5[2] = (sat + (0.88f64.max(sat) - sat) * day) as f32;
     }
+    let detail_t = 1.27 - 0.13 * golden;
     let detail = u.cam3[2] as f64;
-    if detail > 1.27 {
-        u.cam3[2] = (detail + (1.27 - detail) * day) as f32;
+    if detail > detail_t {
+        u.cam3[2] = (detail + (detail_t - detail) * day) as f32;
     }
+    let unsharp_t = 0.36 - 0.16 * golden;
     let unsharp = u.cam5[1] as f64;
-    if unsharp > 0.36 {
-        u.cam5[1] = (unsharp + (0.36 - unsharp) * day) as f32;
+    if unsharp > unsharp_t {
+        u.cam5[1] = (unsharp + (unsharp_t - unsharp) * day) as f32;
     }
+    let rcas_t = 0.74 - 0.18 * golden;
     let rcas = u.cam5[3] as f64;
-    if rcas > 0.74 {
-        u.cam5[3] = (rcas + (0.74 - rcas) * day) as f32;
+    if rcas > rcas_t {
+        u.cam5[3] = (rcas + (rcas_t - rcas) * day) as f32;
     }
 }
 
@@ -3413,6 +3428,17 @@ mod tests {
         let indoor_lift = indoor_ov.cam0[2];
         photo_tonemap_terms(&mut indoor_ov, 52.0, 1.0);
         assert!((indoor_ov.cam0[2] - indoor_lift).abs() < 1e-5, "garage indoor lift headroom preserved: {} vs {}", indoor_ov.cam0[2], indoor_lift);
+
+        // Clear golden-hour low sun eases midtone exposure & grazing micro-sharpening without
+        // disturbing overcast lift or midday clarity.
+        let base_golden = CineUniform::with_camera_v2(21.0, bits, true, None, false);
+        let mut golden_clear = base_golden;
+        photo_tonemap_terms(&mut golden_clear, 21.0, 0.0);
+        assert!((golden_clear.cam1[2] - (base_golden.cam1[2] - 0.16)).abs() < 1e-4, "golden-hour clear exposure ease: {} vs {}", golden_clear.cam1[2], base_golden.cam1[2]);
+        assert!(golden_clear.cam3[2] <= 1.15 && golden_clear.cam5[1] <= 0.21 && golden_clear.cam5[3] <= 0.57, "golden-hour micro-sharpening eased: detail={} unsharp={} rcas={}", golden_clear.cam3[2], golden_clear.cam5[1], golden_clear.cam5[3]);
+        let mut golden_ov = base_golden;
+        photo_tonemap_terms(&mut golden_ov, 21.0, 1.0);
+        assert!(golden_ov.cam1[2] > base_golden.cam1[2] + 0.50, "overcast at low sun keeps full overcast lift: {} vs {}", golden_ov.cam1[2], base_golden.cam1[2]);
 
         for (label, alt) in [("blue-hour", -5.0), ("night", -20.0)] {
             let base = CineUniform::with_camera_v2(alt, bits, true, None, false);
