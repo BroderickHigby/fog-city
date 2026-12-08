@@ -3320,7 +3320,7 @@ mod tests {
         let fnb = [2244.6 * s, -2033.9 * s];
         let fnrm = if (nw[0] - fnb[0]) * fnrm[0] + (nw[1] - fnb[1]) * fnrm[1] < 0.0 { [-fnrm[0], -fnrm[1]] } else { fnrm };
         let fxy = |u: f64, v: f64| [nw[0] + fu[0] * u + fnrm[0] * v, nw[1] + fu[1] * u + fnrm[1] * v];
-        for ui in (0..=208).step_by(4) {
+        for ui in -6..=208 {
             let u = ui as f64 * s;
             for vi in 18..=40 {
                 let v = vi as f64 * 0.5 * s;
@@ -3331,14 +3331,16 @@ mod tests {
                     "Embarcadero promenade facing Ferry Building must have zero Layer::Verge trench at u={u:.1} v={v:.1}"
                 );
             }
-            for vi in 20..=29 {
-                let v = vi as f64 * 0.5 * s; // 10.0..14.5 m (Ribbon of Light & forecourt band)
-                let p = fxy(u, v);
-                assert!(
-                    w.paved_at(p[0], p[1]).is_none(),
-                    "Embarcadero frontage/verge must stay clear of Ferry apron/Ribbon band at u={u:.1} v={v:.1}: {:?}",
-                    w.paved_layer_at(p[0], p[1])
-                );
+            if (0..=208).contains(&ui) {
+                for vi in 20..=29 {
+                    let v = vi as f64 * 0.5 * s; // 10.0..14.5 m (Ribbon of Light & forecourt band)
+                    let p = fxy(u, v);
+                    assert!(
+                        w.paved_at(p[0], p[1]).is_none(),
+                        "Embarcadero frontage/verge must stay clear of Ferry apron/Ribbon band at u={u:.1} v={v:.1}: {:?}",
+                        w.paved_layer_at(p[0], p[1])
+                    );
+                }
             }
         }
     }
