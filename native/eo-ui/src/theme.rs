@@ -556,6 +556,24 @@ pub mod map {
     pub const ROUTE: Color = hex(0xc03cff);
     pub const OBJECTIVE: Color = ds::ACCENT_BRIGHT;
     pub const PLAYER: Color = hex(0xffffff);
+
+    /// The marks of `MapPois` (with `--garage-structures` / `--subway`): the
+    /// underground railway's ways, the stations and the parking garages.
+    pub const RAIL_SUBWAY: Color = hex(0x5bb4fa);
+    pub const RAIL_LIGHT: Color = hex(0xf06a5d);
+    pub const GARAGE: Color = hex(0xf4f2ed);
+    pub const STATION_BOX: Color = hex(0xf2b466);
+    pub const STATION: Color = hex(0xfff9ee);
+    pub const ENTRANCE: Color = hex(0xf2b466);
+    /// Their sizes in the map's pixels: the width of a line, the diameter of a dot.
+    pub const RAIL_WIDTH_PX: f32 = 2.4;
+    pub const GARAGE_DIAMETER_PX: f32 = 6.5;
+    pub const STATION_BOX_WIDTH_PX: f32 = 1.8;
+    pub const STATION_DIAMETER_PX: f32 = 11.0;
+    pub const ENTRANCE_DIAMETER_PX: f32 = 5.0;
+    /// The HUD radar shows a 2048 px map in a small plate: its marks are drawn
+    /// this many times larger in the map's pixels.
+    pub const HUD_MARK_SCALE: f32 = 2.2;
     /// Road widths in metres: path, alley, residential, collector, arterial, freeway.
     pub const ROAD_WIDTH_M: [f32; 6] = [2.5, 6.0, 11.0, 14.0, 18.0, 26.0];
     /// Pixel floor per class when zoomed out.

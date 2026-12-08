@@ -273,6 +273,8 @@ pub struct MapInputs<'a> {
     pub city: &'a eo_data::City,
     pub tunnels: bool,
     pub land: Option<&'a eo_data::LandCover>,
+    /// The marks over the cartography (the host fills them from its switches).
+    pub pois: Option<&'a map::MapPois>,
     /// The title backdrop's centre (the spawn), city metres.
     pub backdrop_centre: [f32; 2],
 }
@@ -340,6 +342,8 @@ pub(crate) struct MapState {
     title: Option<MapTarget>,
     title_image: ImageId,
     backdrop_centre: [f32; 2],
+    /// The marks drawn in the map images, and labelled on the pause map.
+    pois: Option<map::MapPois>,
     mesh_ms: f64,
 }
 
@@ -459,7 +463,7 @@ impl Ui {
         let settings = settings_path.as_deref().map(Settings::load).unwrap_or_default();
         let mut gpu = UiGpu::new(device, queue);
         let map = map.map(|m| {
-            let mesh = MapMesh::build_with_tunnels(m.city, m.tunnels);
+            let mesh = MapMesh::build_with_pois(m.city, m.tunnels, m.pois);
             let mesh_ms = mesh.build_ms;
             let mg = MapGpu::new(device, queue, &mesh, m.land);
             let hud = mg.target(device, Style::Hud, HUD_MAP_SIZE, HUD_MAP_SIZE, false);
@@ -475,6 +479,7 @@ impl Ui {
                 title: None,
                 title_image: 0,
                 backdrop_centre: m.backdrop_centre,
+                pois: m.pois.cloned(),
                 mesh_ms,
             }
         });
@@ -1070,6 +1075,7 @@ impl Ui {
                 geo: m.geo,
                 pause_view: m.pause.as_ref().and_then(|t| t.current),
                 bounds: m.gpu.bounds,
+                pois: m.pois.as_ref(),
             }),
             pause_view: self.pause_view,
             map_teleport: self.map_teleport,

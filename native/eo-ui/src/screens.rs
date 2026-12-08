@@ -19,6 +19,9 @@ pub(crate) struct MapRefs<'a> {
     pub geo: eo_data::geo::GeoFrame,
     pub pause_view: Option<MapView>,
     pub bounds: [f32; 4],
+    /// The marks drawn in the map images (the garages, the stations and the
+    /// underground railway's ways), labelled here.
+    pub pois: Option<&'a crate::map::MapPois>,
 }
 
 pub(crate) struct Ctx<'a> {
@@ -1846,9 +1849,9 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
 
     // 1. Full-bleed edge-to-edge coastal-editorial San Francisco map.
     p.rect(pane, theme::map::WATER_DEEP);
-    let Some((pause_image, pause_view_drawn, geo, bounds, street)) = c.map.as_ref().map(|m| {
+    let Some((pause_image, pause_view_drawn, geo, bounds, street, pois)) = c.map.as_ref().map(|m| {
         let st_name = m.streets.nearest(c.hud.player[0], c.hud.player[1], 160.0).map(|(n, _)| n).unwrap_or("San Francisco");
-        (m.pause_image, m.pause_view, m.geo, m.bounds, st_name)
+        (m.pause_image, m.pause_view, m.geo, m.bounds, st_name, m.pois)
     }) else {
         draw_pause_top_nav(p, c);
         return;
@@ -1886,6 +1889,43 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
             let tw = p.text_width(name, dist_st);
             let b = p.text.baseline(dist_st, py - dist_st.size * 0.5, 1.1);
             p.text_shadowed(px - tw * 0.5, b, name, dist_st, rgba(208, 220, 234, 0.58), 0.72);
+        }
+    }
+
+    // 2b. The labels of the map's marks (`MapPois`): each station with the lines
+    // it serves, and the named garages once the map is zoomed in far enough to
+    // tell them apart (the marks themselves are drawn in the map image).
+    if let Some(pois) = pois {
+        let lab_st = st(Stack::PauseCondensed, 600, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.80), theme::px(14.0)))).tracking(0.10).upper();
+        let in_view = |px: f32, py: f32| px > 90.0 && px < w - 90.0 && py > 100.0 && py < h - 100.0 && (px - pl_x).hypot(py - pl_y) > 46.0;
+        let label = |p: &mut Painter, at: [f32; 2], text: &str, color: Color| {
+            let [px, py] = to_px(at[0], at[1]);
+            if !in_view(px, py) {
+                return;
+            }
+            let b = p.text.baseline(lab_st, py + lab_st.size * 0.36, 1.1);
+            p.text_shadowed(px + 11.0, b, text, lab_st, color, 0.78);
+        };
+        for station in &pois.stations {
+            if station.outline.is_empty() {
+                continue;
+            }
+            let n = station.outline.len() as f32;
+            let centre = station.outline.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0] / n, a[1] + q[1] / n]);
+            c.fmt.clear();
+            let _ = write!(c.fmt, "{} station", station.name);
+            for line in &station.lines {
+                let _ = write!(c.fmt, " \u{b7} {line}");
+            }
+            let text = std::mem::take(c.fmt);
+            label(p, centre, &text, theme::map::STATION);
+            *c.fmt = text;
+        }
+        if s >= 0.9 {
+            for g in &pois.garages {
+                let Some(name) = g.name.as_deref() else { continue };
+                label(p, g.at, name, theme::map::GARAGE);
+            }
         }
     }
 
