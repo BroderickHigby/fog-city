@@ -91,3 +91,47 @@ fn the_motion_word_packs_roll_and_pitch() {
     let (r, p) = decode(boats::afloat_word(9.0, -9.0));
     assert!((r - 3.2767).abs() < 1e-9 && (p + 1.6384).abs() < 1e-9);
 }
+
+#[test]
+fn zero_moored_boats_spawn_inside_golden_gate_south_pier_fender() {
+    eo_data::groundscale::pin(1.0);
+    let b = bodies();
+    let fender = eo_landmarks::golden_gate::south_fender();
+
+    // Populate a dense grid of berths across the entire interior of the South Pier concrete
+    // protection fender, along its perimeter wall, and well outside in open water.
+    let mut berths = Vec::new();
+    for i in -8..=8 {
+        for j in -6..=6 {
+            let ac = i as f64 * 7.5;
+            let al = j as f64 * 6.0;
+            let x = fender.centre[0] + fender.across[0] * ac + fender.axis[0] * al;
+            let z = fender.centre[1] + fender.across[1] * ac + fender.axis[1] * al;
+            berths.push(berth(x, z, 0.0, 14.0, 4.5, false));
+        }
+    }
+    // Also place open-water control berths 120 m off the fender so we confirm mooring still works nearby.
+    for k in 0..20 {
+        let ac = fender.r_across + 120.0 + k as f64 * 15.0;
+        let x = fender.centre[0] + fender.across[0] * ac;
+        let z = fender.centre[1] + fender.across[1] * ac;
+        berths.push(berth(x, z, 0.0, 14.0, 4.5, false));
+    }
+
+    let moored = boats::moor(&berths, &b);
+    assert!(!moored.is_empty(), "open-water control berths outside the fender should still moor boats");
+    for m in &moored {
+        let body = &b[m.body];
+        let u = [m.heading.cos(), m.heading.sin()];
+        let v = [-u[1], u[0]];
+        for (a, c) in [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.5, 0.5), (0.5, -0.5), (-0.5, 0.5), (-0.5, -0.5)] {
+            let px = m.pos[0] + u[0] * body.loa * a + v[0] * body.beam * c;
+            let pz = m.pos[1] + u[1] * body.loa * a + v[1] * body.beam * c;
+            assert!(
+                !fender.contains(px, pz, 0.0),
+                "moored {} hull point ({px:.1}, {pz:.1}) intruded inside Golden Gate South Pier fender",
+                body.name
+            );
+        }
+    }
+}
