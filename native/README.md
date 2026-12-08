@@ -293,6 +293,31 @@ resumes there. When there is nowhere to land, the card says why and the map
 stays open. `--no-map-teleport` gives the map as before; `--capture-ui
 map-pin` draws a pin and its card.
 
+Among the map's marks (eo-ui `map::MapPois`: the garages, the stations and
+the tunnel ways, see the kill-switch table), the pause map pins the places the
+run builds by hand (`MapPois::places`, eo-ui `pins.rs`, eo-app `map_pois.rs`):
+each a badge by kind (landmark, fuel, station) and a name, a fixed size in
+pixels at every zoom, at the position the data that places it gives. The
+landmark registry's records this run built (the Golden Gate Bridge, the Bay
+Bridge's west span, the Transamerica Pyramid, Salesforce Tower, Coit Tower,
+Sutro Tower and City Hall) at their anchors; with the second landmark pass,
+the Ferry Building at its clock tower and Mission Dolores Park at its
+boundary's centre; with `--park-conservatory`, the Conservatory of Flowers on
+its building record. The stations are the map's own station marks (with
+`--subway`), not pins. A name goes beside its badge where it covers no other
+pin, name, mark label, card or control, else it waits for a closer zoom; a
+badge under a card or the controls is hidden (and takes no click) until the
+map moves it clear. A click on a pin marks that place (its card names it) and
+a second click or "Teleport here" goes there through the map teleport above:
+to a landmark's viewpoint where `native/assets/landmark-viewpoints.json` names
+one, else the walkable street or path at grade nearest the landmark outside
+the box it is drawn in, so the player lands beside it on the street, not on
+its roof, a tower's deck or under a bridge (the decks are reached by their
+lifts). The places are on the pause map only, not the HUD radar.
+`--no-map-places` leaves them out (the other marks as they are),
+`--no-map-pois` every mark; `--capture-ui map-places` draws the opening view
+with its pins, `map-place` a clicked pin and its card.
+
 ### Online
 
 ```sh
@@ -1030,7 +1055,7 @@ online, and crate-level kill switches.
 | Station art (opt-in, with `--subway`; `--play-round3` turns it on in `--play` / `--play-look`) | `--subway-art` / `--no-subway-art` (Embarcadero drawn as its Blender art, `public/assets/stations/embarcadero/`: hash-verified, checked against the deck's layout, lit by its Cycles-baked vertex light alone (draw.wgsl `st_baked_light`, `// sf:STATION`), the camera exposing for it below the street (sky.rs `StationZone`); the deck keeps its walk and barriers and draws only the street entrances; its marble, plaster and concrete from the CC0 sets in the station's frame (the recipes in `embarcadero-station.textures.json`, Marble012 and the track walls' plaster loaded only with it; `--no-station-textures`: flat, as before); bench path `subway_walk`; off: the blockout as before) |
 | Street wells' daylight (with `--subway`) | `--no-well-daylight` (each street entrance is built as the references show it, `eo-landmarks/src/subway_well.rs`: an escalator and a stair side by side in a stadium-shaped well, a granite coping and bronze railing at the street, a portal head over the covered run; every surface under the street takes the sky it sees through the opening, baked per vertex by the deck's sky bake (`access_sky.rs`), the sun through the shadow cascades; off: no bake, the wells lit as open ground) |
 | Running escalators (with `--subway`) | `--no-running-escalators` (each street well's escalator runs up at `escalatorSpeed`, 0.5 m/s: a body standing on its belt is carried along it in the player's step (eo-landmarks `Conveyor`, eo-player `Character::ride`), and the city's vertex shader runs its steps along the belt on the sky clock (eo-render `escalators.rs`, draw.wgsl `esc_move`, `// sf:ESCALATORS`); off: still, as before) |
-| The map's marks (the pause map and the HUD radar) | `--no-map-pois` (the map as before, without the marks of `eo-ui` `map::MapPois`, which the host fills from the switches that draw the same things in the world, eo-app `map_pois`: with `--garage-structures` a dot at every garage of `sf-garages.json.gz` (all 154, every kind) at its footprint, the named ones labelled on the pause map from 0.9 px/m; with `--subway` each station's box under the street, its mark and its street entrances, and every rail way of `sf-rail-tunnels.json` as a line, BART's in blue and Muni's in red; the title vista never draws them) |
+| The map's marks (the pause map and the HUD radar) | `--no-map-pois` (the map as before, without the marks of `eo-ui` `map::MapPois`, which the host fills from the switches that draw the same things in the world, eo-app `map_pois`: with `--garage-structures` a dot at every garage of `sf-garages.json.gz` (all 154, every kind) at its footprint, the named ones labelled on the pause map from 0.9 px/m; with `--subway` each station's box under the street, its mark and its street entrances, and every rail way of `sf-rail-tunnels.json` as a line, BART's in blue and Muni's in red; and on the pause map the places built by hand, `--no-map-places` below; the title vista never draws them) |
 | Lift car interiors | `--no-lift-interior` (every lift car, the landmark towers' and the stations', is finished inside as a transit lift's is, `eo-landmarks/src/lift_car.rs`: brushed stainless wall panels with open reveals, a kick base, round handrails on standoffs, a car operating panel with ADA reach heights, the operating permit, a powder-coated ceiling with four LED downlights, a vent and a camera dome, studded rubber floor and an aluminium sill; the city shader draws each finish in its car's own frame from the car's pose each frame and lights the inside with the downlights alone, and the camera adapts to the car's light while the eye is in it (eo-render `lift_car.rs`, `lift_car.wgsl`, `// sf:LIFT_CAR`); off: the plain car, as before) |
 | Lift rides | (always) every lift is ridden in its car (eo-player `lift.rs`): interact at a stop opens the doors, the body steps in, the doors close, the car travels on its rated speed and acceleration with the acceleration eased in and out (`Travel`), the doors open and the body steps out; interact again while the doors are open chooses another floor the car serves (a station's lift: three lifts sharing its stops). The car and its doors are deck parts moved in the scene's vertices on a ride (eo-app `lifts.rs`, `Renderer::write_vertices`); the ride is seen from the eye. With `--subway`, Embarcadero's lift core is a shaft from the lowest platform to the roof with its doors on the lobby face at each level. A clip can ride one: `"ride": {"lift": "<id>", "up": true, "after_s": 1.0}` (bench/clip.rs) |
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
@@ -1101,6 +1126,7 @@ online, and crate-level kill switches.
 | Photo mode | `--no-photo-mode`, `--no-dof` |
 | Fly mode (`--play`) | `--no-fly-mode` |
 | Map teleport (`--play`) | `--no-map-teleport` |
+| The map's places (the pause map's pins of the landmarks and a fuel station, `--play`, `--ui`, `--capture-ui`) | `--no-map-places` (the map's other marks as they are; `--no-map-pois` leaves out every mark) |
 | DevLogs drawer (opt-in) | `--no-devlogs` |
 | Camera balance and meter (play look) | `--wb-luma-weight` / `--no-wb-luma-weight`, `--sunlit-meter` / `--no-sunlit-meter`, `--shade-balance` / `--no-shade-balance` (on in `--play` and `--play-look`, opt-in elsewhere; all act only under `--cine-camera`, cine_post.rs `CAM_BIT_WB_LUMA`, `CAM_BIT_SUNLIT`, `CAM_BIT_SHADE_BAL`): the grey-world white balance weighs each surface block by the light it sends, not by its area, so a half-shaded frame's sunlit ground sets the balance; by day the meter never exposes a frame brighter than its sunlit surfaces call for (as far as its surfaces are sunlit, `CAM_SUNLIT_SHARE`), and the local exposure gives the shade back what that took (`CAM_SUNLIT_SHADE_EV`). The shade's balance takes half the shade's sky-blue cast off (its colour measured against the sunlit surfaces' in the frame, by day, `CAM_SHADE_BAL_DEGREE`), moving only the light's colour, not a shaded surface's own chroma. A half-shaded street's sunlit asphalt stays where a sunlit street's is instead of washing out; a sunlit frame, a frame under a cloud's shadow or down a shaded canyon, and the night are metered as before. Each `--no-` form restores main's frame |
 | Bike lane green (play look) | `--bike-lane-green` / `--no-bike-lane-green` (on in `--play` and `--play-look`, opt-in elsewhere; acts only with `--bikeways`, eo-street `bikeway::srgb_bytes`): the bike lane's green colored pavement is drawn at the standards' colour (inside the 23 CFR 655 green box, luminance `GREEN_LUMINANCE` 0.18). Its linear albedo is written as the sRGB bytes the street shader decodes; before, the linear values went in as they were and were decoded a second time, so the lane drew a near-black green at about a fifth of that luminance. `--no-bike-lane-green` restores main's frame |
