@@ -638,7 +638,7 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
     let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
     let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
-    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.97, 0.995, 1.03), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.92, ph_ov_d), SF_PHOTOREAL);
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.97, 0.995, 1.03), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.78, ph_ov_d), SF_PHOTOREAL);
     if (above_top > 0.0) {
         colw = mix(colw, mix(vec3<f32>(cl), vol_atmo_sky(dh_dir), skyu.atmo2.y), above_top);
     }
@@ -673,10 +673,10 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let drizzle_near = select(1.0, smoothstep(18.0, 85.0, dist), SF_PHOTOREAL && skyu.atmo3.w > 1200.0);
         wv = skyu.atmo3.x * wk * vol_veil_scale() * drizzle_near * (1.0 - exp(-3.0 * dist * inside / max(skyu.atmo3.w, 1.0)));
         if (SF_PHOTOREAL && skyu.wet.x > 0.02 && skyu.atmo.y > 0.02) {
-            // Subtle cool coastal drizzle mist veil on far Embarcadero skyline (`dist > 55 m`,
-            // zero foreground lift so Card 5 foreground black floor stays untouched; Pin 9).
-            let mist_far = smoothstep(55.0, 260.0, dist) * smoothstep(0.08, 0.45, skyu.wet.x) * inside;
-            let mist_w = 0.26 * mist_far * smoothstep(0.02, 0.14, skyu.atmo.y);
+            // Subtle cool coastal drizzle mist veil on far Embarcadero skyline (`dist > 105 m`
+            // so midground median palm trunks/crowns stay crisp dark wet olive; Card 5 Pin 9).
+            let mist_far = smoothstep(105.0, 340.0, dist) * smoothstep(0.08, 0.45, skyu.wet.x) * inside;
+            let mist_w = 0.21 * mist_far * smoothstep(0.02, 0.14, skyu.atmo.y);
             wv = clamp(wv + mist_w * (1.0 - wv), 0.0, 0.92);
         }
     }
@@ -775,7 +775,7 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     // x 0.6: at 0.7 fogged far land read ~1.4 x (linear) the fog sky drawn just above it, at 0.5
     // it stood dark against it.
     let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
-    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.97, 0.995, 1.03), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.92, ph_ov_d), SF_PHOTOREAL);
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.97, 0.995, 1.03), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.78, ph_ov_d), SF_PHOTOREAL);
     // seen from above, the fog is its sunlit top: the dome's low-sky brightness, neutral
     if (skyu.atmo2.x > 0.5) {
         // the sky's own horizon colour (its blue-white), so the fog sea meets the sky with no hue step

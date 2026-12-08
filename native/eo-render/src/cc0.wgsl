@@ -1528,9 +1528,23 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     if (cc0_on(CC0_RUN_TILING)) {
         rel = rel * select(0.9 + 0.2 * st_noise(world.xz / 17.0 + 1.9), 0.94 + 0.12 * st_noise(world.xz / 21.0 + 1.9), is_lawn);
     }
+// sf:PHOTOREAL_CITY-
     let out_tn = clamp(mix(ta.n, tb.n, w) * near + aaa_tn, vec2<f32>(-0.78), vec2<f32>(0.78));
+// sf:PHOTOREAL_CITY+
+    // At night (`skyu.night.z`), damp steep grass-blade/loam normal spikes so grazing streetlamp
+    // and shop spill reads as velvety matte turf rather than bright gold glitter (card6 Pin 1).
+    let ph_gnight = smoothstep(0.25, 0.70, skyu.night.z);
+    let ph_tn_damp = mix(1.0, select(0.45, 0.22, is_lawn), ph_gnight);
+    let out_tn = clamp((mix(ta.n, tb.n, w) * near + aaa_tn) * ph_tn_damp, vec2<f32>(-0.78), vec2<f32>(0.78));
+// sf:end
     let contrast = select(f32(sets.z) / 100.0, 1.0, is_lawn) * near;
     cc0_ground_apply(s, n, rel, mix(ta.rough, tb.rough, w), mix(ta.ao, tb.ao, w), out_tn, contrast);
+// sf:PHOTOREAL_CITY+
+    if (!aaa_paved) {
+        // Keep grass & loam verges strictly matte after `cc0_ground_apply`'s roughness blend.
+        (*s).rough = max((*s).rough, 0.96);
+    }
+// sf:end
 // sf:COVER+
     cc0_ground_relief(s, world, n, dpx, dpy, dist, base_alb, is_lawn);
 // sf:end
