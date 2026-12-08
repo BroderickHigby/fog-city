@@ -1371,6 +1371,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             }
         }
     }
+    if (sky_ground_light_on()) {
+        irr = irr * sky_ground_sky_vis(world);
+    }
 // sf:GARAGE_LIGHTS+
     // (`--garage-lights`, `--no-garage-enclosure` off) inside a covered garage storey (`gl_e < 0.99`),
     // outdoor daylight enters laterally through the open perimeter bays, mixing horizon sky

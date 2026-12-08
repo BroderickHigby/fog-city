@@ -667,8 +667,12 @@ impl StreetWorld {
     }
 
     /// One bank strip between two outer rail points, outward along `out`.
+    /// When `paved_walk` is true and `self.o.urban_curb_edges` is enabled,
+    /// closes onto lower ground with a vertical concrete `Layer::CurbFace`
+    /// retaining edge instead of projecting a sloped `Layer::Verge` wedge.
+    /// (`--sidewalk-blend` on: `bank_blended` closes the edge instead.)
     #[allow(clippy::too_many_arguments)]
-    fn bank(&self, m: &mut TileMesh, own: Option<usize>, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2]) {
+    fn bank(&self, m: &mut TileMesh, own: Option<usize>, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2], paved_walk: bool) {
         if self.o.sidewalk_blend {
             self.bank_blended(m, own, a, ay, a_out, b, by, b_out);
             return;
@@ -793,6 +797,12 @@ impl StreetWorld {
             let (ba, bb) = (tuck(la, a, ay), tuck(lb, b, by));
             let face = [a_out[0] + b_out[0], a_out[1] + b_out[1]];
             m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, bb), p3(a, ba)], [CURB_FACE(); 4], Some(face));
+            return;
+        }
+        if self.o.urban_curb_edges && paved_walk {
+            let down = |p: [f64; 2], y: f64| (self.edge_ground(p[0], p[1]) - self.o.verge_undercut).min(y) - RETAINING_TUCK_M;
+            let face = [a_out[0] + b_out[0], a_out[1] + b_out[1]];
+            m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, down(b, by)), p3(a, down(a, ay))], [CURB_FACE(); 4], Some(face));
             return;
         }
         let (fa, fay) = foot(a, ay, a_out);
@@ -1348,9 +1358,9 @@ impl StreetWorld {
                     let (left, right) = (a.at(side * ha), b.at(side * hb));
                     let (ya, yb) = (da - o.gutter_depth, db - o.gutter_depth);
                     if retained {
-                        self.ring_edge(m, left, ya, out_a, right, yb, out_b, true);
+                        self.ring_edge(m, left, ya, out_a, right, yb, out_b, true, false);
                     } else {
-                        self.bank(m, Some(ei), left, ya, out_a, right, yb, out_b);
+                        self.bank(m, Some(ei), left, ya, out_a, right, yb, out_b, false);
                     }
                 }
                 continue;
@@ -1660,9 +1670,9 @@ impl StreetWorld {
                 let out_b = [side * pb_fr.nx, side * pb_fr.nz];
                 if by_leg {
                     // (by a junction with a structure's leg: a face, as its corners.)
-                    self.ring_edge(m, pa_fr.at(side * ox0), oy0, out_a, pb_fr.at(side * ox1), oy1, out_b, true);
+                    self.ring_edge(m, pa_fr.at(side * ox0), oy0, out_a, pb_fr.at(side * ox1), oy1, out_b, true, true);
                 } else {
-                    self.bank(m, Some(ei), pa_fr.at(side * ox0), oy0, out_a, pb_fr.at(side * ox1), oy1, out_b);
+                    self.bank(m, Some(ei), pa_fr.at(side * ox0), oy0, out_a, pb_fr.at(side * ox1), oy1, out_b, true);
                 }
             };
             for j in 0..pieces {
@@ -2980,7 +2990,7 @@ impl StreetWorld {
             let face = [-(sa.out[0] + sb.out[0]), -(sa.out[1] + sb.out[1])];
             m.quad_kerb_face(Layer::CurbFace, [p3([sa.x, sa.z], ia), p3([sb.x, sb.z], ib), p3([sb.x, sb.z], kb), p3([sa.x, sa.z], ka)], [CURB_FACE(); 4], Some(face), [0.0, 0.0, (kb - ib).max(0.0) as f32, (ka - ia).max(0.0) as f32]);
             // A side with no footway: the bank starts at the kerb top.
-            if with_edges { self.ring_edge(m, [sa.x, sa.z], ka, sa.out, [sb.x, sb.z], kb, sb.out, leg); }
+            if with_edges { self.ring_edge(m, [sa.x, sa.z], ka, sa.out, [sb.x, sb.z], kb, sb.out, leg, false); }
             return;
         }
         let (ra, rb) = (self.ramp_reach(pa).min(wa.max(o.curb_top_width)), self.ramp_reach(pb).min(wb.max(o.curb_top_width)));
@@ -3117,7 +3127,7 @@ impl StreetWorld {
                 emit_ring_walk(m, &sts[q], &sts[q + 1], ds[q], ds[q + 1], rs[q], rs[q + 1], ws[q], ws[q + 1]);
                 let (w0, w1) = (ws[q].max(rs[q]), ws[q + 1].max(rs[q + 1]));
                 if with_edges {
-                    self.ring_edge(m, off(&sts[q], w0), walk_y(ds[q], w0), sts[q].out, off(&sts[q + 1], w1), walk_y(ds[q + 1], w1), sts[q + 1].out, leg);
+                    self.ring_edge(m, off(&sts[q], w0), walk_y(ds[q], w0), sts[q].out, off(&sts[q + 1], w1), walk_y(ds[q + 1], w1), sts[q + 1].out, leg, true);
                 }
             }
         } else {
@@ -3140,7 +3150,7 @@ impl StreetWorld {
             };
             if rsub <= 1 {
                 emit_ring_walk(m, sa, sb, da, db, ra, rb, wa, wb);
-                if with_edges { self.ring_edge(m, off(sa, wa2), walk_y(da, wa2), sa.out, off(sb, wb2), walk_y(db, wb2), sb.out, leg); }
+                if with_edges { self.ring_edge(m, off(sa, wa2), walk_y(da, wa2), sa.out, off(sb, wb2), walk_y(db, wb2), sb.out, leg, true); }
             } else {
                 let (ea, eb) = (wa2 - edge_w, wb2 - edge_w);
                 let (pa_in, pb_in) = (off(sa, ea), off(sb, eb));
@@ -3178,7 +3188,7 @@ impl StreetWorld {
                 for j in 0..rsub {
                     m.quad(Layer::CurbTop, [in_pts[j], in_pts[j + 1], p3(out_xz[j + 1], out_y[j + 1]), p3(out_xz[j], out_y[j])], [top_c; 4], None);
                     if with_edges {
-                        self.ring_edge(m, out_xz[j], out_y[j], out_dir[j], out_xz[j + 1], out_y[j + 1], out_dir[j + 1], leg);
+                        self.ring_edge(m, out_xz[j], out_y[j], out_dir[j], out_xz[j + 1], out_y[j + 1], out_dir[j + 1], leg, true);
                     }
                 }
             }
@@ -3190,9 +3200,9 @@ impl StreetWorld {
     /// down under the ground carpet (the structure's own walls and fill stand
     /// round it, where a sloped bank would lie over paving).
     #[allow(clippy::too_many_arguments)]
-    fn ring_edge(&self, m: &mut TileMesh, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2], leg: bool) {
+    fn ring_edge(&self, m: &mut TileMesh, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2], leg: bool, paved_walk: bool) {
         if !leg {
-            self.bank(m, None, a, ay, a_out, b, by, b_out);
+            self.bank(m, None, a, ay, a_out, b, by, b_out, paved_walk);
             return;
         }
         let foot = |p: [f64; 2], y: f64| (self.edge_ground(p[0], p[1]) - self.o.verge_undercut).min(y) - RETAINING_TUCK_M;
@@ -3493,6 +3503,149 @@ impl StreetWorld {
             m.tri(Layer::Carriageway, [apex, p3(q, qy), p3(p, py)], [PAD(); 3]);
         }
         let _ = (o, PI);
+    }
+
+    /// Outer-edge / curb-line boundary segments of street hard paving intersecting
+    /// `[min_x, max_x] x [min_z, max_z]`. Mirrors `emit_span` and `ring_span` so
+    /// adjacent plazas can clip cleanly against exact straight sidewalk edges.
+    pub(crate) fn outer_paving_segments_in_bbox(&self, min_x: f64, min_z: f64, max_x: f64, max_z: f64) -> Vec<([f64; 2], [f64; 2])> {
+        if !(min_x <= max_x && min_z <= max_z) {
+            return Vec::new();
+        }
+        let o = &self.o;
+        let margin = 24.0;
+        let (tx0, tz0) = crate::tile_key(min_x - margin, min_z - margin);
+        let (tx1, tz1) = crate::tile_key(max_x + margin, max_z + margin);
+        let mut out = Vec::new();
+        let mut push_seg = |p0: [f64; 2], p1: [f64; 2]| {
+            if (p1[0] - p0[0]).hypot(p1[1] - p0[1]) <= 1e-6 {
+                return;
+            }
+            if p0[0].max(p1[0]) < min_x || p0[0].min(p1[0]) > max_x || p0[1].max(p1[1]) < min_z || p0[1].min(p1[1]) > max_z {
+                return;
+            }
+            out.push((p0, p1));
+        };
+
+        for tz in tz0..=tz1 {
+            for tx in tx0..=tx1 {
+                let Some(refs) = self.tiles.get(&(tx, tz)) else { continue };
+                for &(ei, span_i) in &refs.spans {
+                    let (ei, i) = (ei as usize, span_i as usize);
+                    let e = &self.plan.entries[ei];
+                    let g = &self.geoms[ei];
+                    if !g.keep.get(i).copied().unwrap_or(false) || i + 1 >= g.stations.len() {
+                        continue;
+                    }
+                    let (a, b) = (g.stations[i], g.stations[i + 1]);
+                    let half = e.half;
+                    let (ha, hb) = (self.half_at(ei, a.s), self.half_at(ei, b.s));
+                    let mid_s = (a.s + b.s) / 2.0;
+                    for (k, side) in [(0usize, 1.0f64), (1, -1.0)] {
+                        if g.side_clipped(i, k, half) {
+                            continue;
+                        }
+                        let walk = e.walks[k];
+                        let has_walk = walk >= o.min_sidewalk_width
+                            && !e.walk_yield_spans[k].iter().any(|sp| mid_s >= sp[0] && mid_s <= sp[1]);
+                        if !has_walk {
+                            let (loa, hia) = g.clip(i, ha);
+                            let (lob, hib) = g.clip(i + 1, hb);
+                            let (ea, eb) = if k == 0 { (hia, hib) } else { (loa, lob) };
+                            push_seg(a.at(ea), b.at(eb));
+                            continue;
+                        }
+                        let (pa, pb) = (g.dep[k][i], g.dep[k][i + 1]);
+                        let section_reach = |s, dep| {
+                            let driveway = dep_at(&e.driveway_cuts[k], s);
+                            let apron = o.curb_top_width + driveway * (o.driveway.depth.min(walk) - o.curb_top_width);
+                            self.ramp_reach(dep).max(apron)
+                        };
+                        let (ra, rb) = (section_reach(a.s, pa), section_reach(b.s, pb));
+                        let (wwa, wwb) = (g.walk_at(k, i, walk), g.walk_at(k, i + 1, walk));
+                        let met = g.walk_met(k, i, walk) || g.walk_met(k, i + 1, walk);
+                        let level = met && [i, i + 1].iter().all(|&j| g.walk_y[k].get(j).is_some_and(|y| y.is_finite()) || !g.walk_met(k, j, walk));
+                        if level {
+                            continue;
+                        }
+                        let (wa, wb) = (half + wwa - ha, half + wwb - hb);
+                        let (out_x_a, out_x_b) = (ha + wa.max(ra), hb + wb.max(rb));
+                        let pieces = if crate::grounding::front_walk_floor() && !met {
+                            ((b.s - a.s).abs() / FRONTAGE_SAMPLE_M).ceil().clamp(1.0, FRONTAGE_SAMPLES_MAX) as usize
+                        } else {
+                            1
+                        };
+                        let lerp = |va: f64, vb: f64, t: f64| if t <= 0.0 { va } else if t >= 1.0 { vb } else { va + (vb - va) * t };
+                        let frame_at = |j: usize| if j == 0 { a } else if j == pieces { b } else { a.split(b, a.s + (b.s - a.s) * j as f64 / pieces as f64) };
+                        let step = o.frontage_step;
+                        for j in 0..pieces {
+                            let (ta, tb) = (j as f64 / pieces as f64, (j + 1) as f64 / pieces as f64);
+                            let (fa_frame, fb_frame) = (frame_at(j), frame_at(j + 1));
+                            let (fa, fb) = if met { (0.0, 0.0) } else { (self.frontage_depth(ei, &fa_frame, side, walk), self.frontage_depth(ei, &fb_frame, side, walk)) };
+                            let (mut ox_a, mut ox_b) = (lerp(out_x_a, out_x_b, ta), lerp(out_x_a, out_x_b, tb));
+                            if fa > step || fb > step {
+                                ox_a += fa;
+                                ox_b += fb;
+                            }
+                            push_seg(fa_frame.at(side * ox_a), fb_frame.at(side * ox_b));
+                        }
+                    }
+                    // Dead-end transverse caps where a run terminates with no junction and no joint.
+                    if i == 0 && e.approach_start.is_none() && self.joints.get(ei).is_none_or(|j| j[0].is_none()) {
+                        let lo = -(ha + if e.walks[1] >= o.min_sidewalk_width { e.walks[1] } else { 0.0 });
+                        let hi = ha + if e.walks[0] >= o.min_sidewalk_width { e.walks[0] } else { 0.0 };
+                        push_seg(a.at(lo), a.at(hi));
+                    }
+                    if i + 2 == g.stations.len() && e.approach_end.is_none() && self.joints.get(ei).is_none_or(|j| j[1].is_none()) {
+                        let lo = -(hb + if e.walks[1] >= o.min_sidewalk_width { e.walks[1] } else { 0.0 });
+                        let hi = hb + if e.walks[0] >= o.min_sidewalk_width { e.walks[0] } else { 0.0 };
+                        push_seg(b.at(lo), b.at(hi));
+                    }
+                }
+                for &ni_u32 in &refs.nodes {
+                    let ni = ni_u32 as usize;
+                    let node: &Node = &self.plan.nodes[ni];
+                    let merge: Vec<bool> = node.approaches.iter().map(|a| a.merge_trim.is_some() && o.pavement_repairs && crate::seams::road_seams()).collect();
+                    let merge_path = |p: &crate::plan::CornerPath| merge.get(p.a).copied().unwrap_or(false) || merge.get(p.b).copied().unwrap_or(false);
+                    let reach_full = o.curb_top_width + o.ramp_run;
+                    let off = |s: &CurbStation, d: f64| [s.x + s.out[0] * d * s.scale, s.z + s.out[1] * d * s.scale];
+                    for path in node.paths.iter().filter(|p| !merge_path(p)) {
+                        let st = &path.stations;
+                        let deps: Vec<f64> = st
+                            .iter()
+                            .map(|s| match s.ang {
+                                Some(ang) if !path.ramps.is_empty() && s.walk > reach_full + 0.05 => dep_at(&path.ramps, ang),
+                                _ => 0.0,
+                            })
+                            .collect();
+                        for k in 0..st.len().saturating_sub(1) {
+                            let (sa, sb) = (&st[k], &st[k + 1]);
+                            if (sa.x - sb.x).abs() < 1e-7 && (sa.z - sb.z).abs() < 1e-7 {
+                                continue;
+                            }
+                            let mid = [(sa.x + sb.x) / 2.0, (sa.z + sb.z) / 2.0];
+                            if self.pads.on_other_pad(mid[0], mid[1], ni) {
+                                continue;
+                            }
+                            let walk_on_pad = {
+                                let (wm, om) = ((sa.walk + sb.walk) / 2.0, [(sa.out[0] + sb.out[0]) / 2.0, (sa.out[1] + sb.out[1]) / 2.0]);
+                                let wp = [mid[0] + om[0] * wm * 0.6, mid[1] + om[1] * wm * 0.6];
+                                wm > 0.0 && (self.pads.on_other_pad(wp[0], wp[1], ni) || self.pads.deep_in_own_pad(wp[0], wp[1], ni, CORNER_IN_PAD_M))
+                            };
+                            let (wa, wb) = if walk_on_pad { (0.0, 0.0) } else { (sa.walk, sb.walk) };
+                            if !(wa > 0.0 || wb > 0.0) {
+                                push_seg([sa.x, sa.z], [sb.x, sb.z]);
+                            } else {
+                                let (ra, rb) = (self.ramp_reach(deps[k]).min(wa.max(o.curb_top_width)), self.ramp_reach(deps[k + 1]).min(wb.max(o.curb_top_width)));
+                                let (wa2, wb2) = (wa.max(ra), wb.max(rb));
+                                push_seg(off(sa, wa2), off(sb, wb2));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 }
 
@@ -3860,5 +4013,108 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn simple_cross_world(urban_curb_edges: bool) -> StreetWorld {
+        let paths = DataPaths::discover().unwrap();
+        let elev = Arc::new(ElevationGrid::load(&paths).unwrap());
+        let mut o = StreetOptions::load().unwrap();
+        o.urban_curb_edges = urban_curb_edges;
+        let lw = o.parking_moving_lane_min;
+        let lift = o.open_ground_lift;
+        let mut s1 = seg("201", "Test Ave", vec![[-50.0, 0.0], [50.0, 0.0]], lw);
+        s1.sidewalk_w = Some(3.0);
+        let city = StreetCity {
+            segments: vec![s1],
+            intersections: vec![],
+            crossings: vec![],
+            crossing_nodes: vec![],
+            continental: vec![],
+        };
+        StreetWorld::build(o, city, Terrain { grid: elev, carpet_lift: lift }, BuildingIndex::new(vec![]))
+    }
+
+    #[test]
+    fn urban_curb_edges_replaces_paved_sidewalk_verge_with_vertical_curb_face() {
+        let off = simple_cross_world(false);
+        let on = simple_cross_world(true);
+
+        let count_layers = |w: &StreetWorld| -> (usize, usize) {
+            let (mut verge, mut curb_face) = (0, 0);
+            for k in w.tile_keys() {
+                let m = w.cached_mesh(k);
+                for &l in &m.layers {
+                    if l == crate::Layer::Verge {
+                        verge += 1;
+                    } else if l == crate::Layer::CurbFace {
+                        curb_face += 1;
+                    }
+                }
+            }
+            (verge, curb_face)
+        };
+
+        let (verge_off, curb_off) = count_layers(&off);
+        let (verge_on, curb_on) = count_layers(&on);
+        assert!(verge_off > 0, "default urban_curb_edges=false should emit Layer::Verge banks");
+        assert_eq!(verge_on, 0, "urban_curb_edges=true should emit zero Layer::Verge on paved sidewalks");
+        assert!(
+            curb_on > curb_off,
+            "urban_curb_edges=true should emit vertical Layer::CurbFace retaining edges (on={curb_on}, off={curb_off})"
+        );
+    }
+
+    #[test]
+    fn paved_hard_at_excludes_verge_and_keeps_hard_paving() {
+        let w = simple_cross_world(false);
+        let e = &w.plan.entries[0];
+        let half = e.half;
+        let walk = e.walks[0];
+        assert!(walk >= w.o.min_sidewalk_width);
+
+        // Centreline carriageway: both paved_at and paved_hard_at return Some.
+        assert!(w.paved_at(0.0, 0.0).is_some());
+        assert!(w.paved_hard_at(0.0, 0.0).is_some());
+
+        // Mid-sidewalk: both paved_at and paved_hard_at return Some.
+        let walk_z = half + walk * 0.5;
+        assert!(w.paved_at(0.0, walk_z).is_some());
+        assert!(w.paved_hard_at(0.0, walk_z).is_some());
+
+        // Just outside the sidewalk outer edge, over the sloped Layer::Verge bank:
+        // paved_at sees the verge, while paved_hard_at explicitly excludes it.
+        let verge_z = half + walk + 0.4;
+        assert_eq!(w.paved_layer_at(0.0, verge_z), Some(crate::Layer::Verge));
+        assert!(w.paved_at(0.0, verge_z).is_some());
+        assert!(
+            w.paved_hard_at(0.0, verge_z).is_none(),
+            "paved_hard_at must exclude Layer::Verge"
+        );
+    }
+
+    #[test]
+    fn sidewalk_clip_segments_in_bbox_returns_valid_outer_edges() {
+        let w = simple_cross_world(true);
+        let e = &w.plan.entries[0];
+        let expected_outer = e.half + e.walks[0];
+
+        let segs = w.sidewalk_clip_segments_in_bbox(-20.0, -20.0, 20.0, 20.0);
+        assert!(!segs.is_empty(), "expected sidewalk outer-edge segments inside bbox");
+        let mut found_pos_side = false;
+        let mut found_neg_side = false;
+        for (a, b) in &segs {
+            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            assert!(len > 1e-6, "segment must be non-degenerate");
+            if (a[1] - expected_outer).abs() < 0.05 && (b[1] - expected_outer).abs() < 0.05 {
+                found_pos_side = true;
+            }
+            if (a[1] + expected_outer).abs() < 0.05 && (b[1] + expected_outer).abs() < 0.05 {
+                found_neg_side = true;
+            }
+        }
+        assert!(found_pos_side && found_neg_side, "expected both +z and -z sidewalk outer edges at +/-{expected_outer}, got {segs:?}");
+
+        // Distant bbox with no streets returns empty.
+        assert!(w.sidewalk_clip_segments_in_bbox(500.0, 500.0, 520.0, 520.0).is_empty());
     }
 }

@@ -120,6 +120,12 @@ impl Layer {
     pub fn walkable(self) -> bool {
         matches!(self, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp | Layer::Verge | Layer::Ground)
     }
+
+    /// Actual hard street paving (carriageway, kerb, sidewalk, ramp), excluding
+    /// sloped `Layer::Verge` banks, `Layer::Ground`, and `Layer::Marking`.
+    pub fn is_hard_paving(self) -> bool {
+        matches!(self, Layer::Carriageway | Layer::CurbFace | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp)
+    }
 }
 
 /// 32-bit FNV-1a (`hash32` in street-surface-v2.js).
@@ -553,6 +559,11 @@ impl SurfaceTile {
     /// The highest walkable triangle over (x, z), if any.
     pub fn height(&self, x: f64, z: f64) -> Option<f64> {
         self.hits_at(x, z).map(|(_, y)| y).reduce(f64::max)
+    }
+
+    /// The highest hard-paving triangle over (x, z), excluding `Layer::Verge` and `Layer::Ground`.
+    pub fn hard_height(&self, x: f64, z: f64) -> Option<f64> {
+        self.hits_at(x, z).filter(|(layer, _)| layer.is_hard_paving()).map(|(_, y)| y).reduce(f64::max)
     }
 
     /// Every walkable triangle's height over (x, z).
@@ -2434,6 +2445,19 @@ impl StreetWorld {
     /// The street paving drawn at (x, z): the highest walkable street triangle, or None.
     pub fn paved_at(&self, x: f64, z: f64) -> Option<f64> {
         self.surface_tile(tile_key(x, z)).height(x, z)
+    }
+
+    /// The hard street paving drawn at (x, z): the highest `Carriageway | CurbFace | CurbTop |
+    /// Sidewalk | Ramp` triangle, explicitly excluding `Layer::Verge` and `Layer::Ground`.
+    pub fn paved_hard_at(&self, x: f64, z: f64) -> Option<f64> {
+        self.surface_tile(tile_key(x, z)).hard_height(x, z)
+    }
+
+    /// Outer-edge / curb-line boundary segments of street hard paving intersecting
+    /// `[min_x, max_x] x [min_z, max_z]`, for clipping adjacent plazas cleanly along
+    /// exact sidewalk edges.
+    pub fn sidewalk_clip_segments_in_bbox(&self, min_x: f64, min_z: f64, max_x: f64, max_z: f64) -> Vec<([f64; 2], [f64; 2])> {
+        self.outer_paving_segments_in_bbox(min_x, min_z, max_x, max_z)
     }
 
     /// what the paving at (x, z) is (carriageway, kerb top, sidewalk, ramp, verge), or None off the street.

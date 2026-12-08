@@ -55,6 +55,82 @@ mod conservatory_models;
 mod monkeyflower;
 mod tea_tree;
 
+/// (`--foliage-photoreal` / `--no-foliage-photoreal`) Photorealistic multi-bounce foliage light
+/// transport, dual-sided backlit leaf translucency, waxy cuticle grazing Fresnel sheen, and
+/// organic botanical cluster variation (`props_leaf_pbr.wgsl`, `props_draw.wgsl`,
+/// `// sf:FOLIAGE_PHOTOREAL+`). Strictly off by default on `medium`; enabled by `--play`,
+/// `--play-look`, or `--foliage-photoreal`, disabled by a trailing `--no-foliage-photoreal`.
+pub const FOLIAGE_PHOTOREAL_SWITCH: &str = "--foliage-photoreal";
+pub const NO_FOLIAGE_PHOTOREAL_SWITCH: &str = "--no-foliage-photoreal";
+pub const FOLIAGE_PHOTOREAL_SWITCHES: [&str; 2] = [FOLIAGE_PHOTOREAL_SWITCH, NO_FOLIAGE_PHOTOREAL_SWITCH];
+
+static FOLIAGE_PHOTOREAL_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+
+thread_local! {
+    static FOLIAGE_PHOTOREAL_SCOPED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Evaluates `--foliage-photoreal` / `--no-foliage-photoreal` against CLI arguments:
+/// enabled automatically under `--play` / `--play-look` unless disabled afterward,
+/// and strictly off on default `medium` runs.
+pub fn foliage_photoreal_in_args<S: AsRef<str>>(args: &[S]) -> bool {
+    let mut on = false;
+    for a in args {
+        match a.as_ref() {
+            "--play" | "--play-look" | FOLIAGE_PHOTOREAL_SWITCH => on = true,
+            NO_FOLIAGE_PHOTOREAL_SWITCH => on = false,
+            _ => {}
+        }
+    }
+    on
+}
+
+/// Whether `--foliage-photoreal` is enabled for foliage shader assembly (`// sf:FOLIAGE_PHOTOREAL+`).
+pub fn foliage_photoreal_enabled() -> bool {
+    if let Some(v) = FOLIAGE_PHOTOREAL_SCOPED.with(|s| s.get()) {
+        return v;
+    }
+    match FOLIAGE_PHOTOREAL_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => {
+            static FROM_ARGS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *FROM_ARGS.get_or_init(|| {
+                let args: Vec<String> = std::env::args().collect();
+                foliage_photoreal_in_args(&args)
+            })
+        }
+    }
+}
+
+/// Process-wide setter for `foliage_photoreal_enabled()`.
+pub fn set_foliage_photoreal(on: bool) {
+    FOLIAGE_PHOTOREAL_OVERRIDE.store(i8::from(on), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Process-wide override for `foliage_photoreal_enabled()` (`None` restores CLI arg detection).
+pub fn set_foliage_photoreal_override(override_on: Option<bool>) {
+    let v = match override_on {
+        None => -1,
+        Some(false) => 0,
+        Some(true) => 1,
+    };
+    FOLIAGE_PHOTOREAL_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Runs `body` on this thread with `foliage_photoreal_enabled()` set to `on`.
+pub fn with_foliage_photoreal<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = FOLIAGE_PHOTOREAL_SCOPED.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FOLIAGE_PHOTOREAL_SCOPED.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
+
 /// Render model ids past `eo_props::BASE_MODEL_COUNT` (instances carry these).
 /// `TREE_BASE` remains 36 to match `props_types.wgsl` `PR_TREE_BASE` and `PR_OH_BASE`.
 pub const TREE_BASE: u32 = eo_props::BASE_MODEL_COUNT as u32;
@@ -3558,5 +3634,61 @@ mod stand_in_tests {
         dirt(&mut b, 0, 0.42);
         let at = |y: f32| b.v.iter().find(|v| (v.pos[1] - y).abs() < 1e-4).map(|v| v.color[0]).unwrap();
         assert!(at(0.0) < at(0.32) && at(0.32) < at(1.2) && at(1.2) == 236, "dirt {} / {} / {}", at(0.0), at(0.32), at(1.2));
+    }
+
+    #[test]
+    fn foliage_photoreal_switch_defaults_and_overrides() {
+        assert!(!foliage_photoreal_in_args(&["eo-app"]));
+        assert!(!foliage_photoreal_in_args(&["eo-app", "--quality", "medium"]));
+        assert!(foliage_photoreal_in_args(&["eo-app", "--play"]));
+        assert!(foliage_photoreal_in_args(&["eo-app", "--play-look"]));
+        assert!(foliage_photoreal_in_args(&["eo-app", "--foliage-photoreal"]));
+        assert!(!foliage_photoreal_in_args(&["eo-app", "--play-look", "--no-foliage-photoreal"]));
+        assert!(foliage_photoreal_in_args(&["eo-app", "--no-foliage-photoreal", "--foliage-photoreal"]));
+        with_foliage_photoreal(true, || assert!(foliage_photoreal_enabled()));
+        with_foliage_photoreal(false, || assert!(!foliage_photoreal_enabled()));
+        // Verify both WGSL files carry well-balanced FOLIAGE_PHOTOREAL blocks and validate with naga when enabled.
+        let draw_src = include_str!("props_draw.wgsl");
+        let leaf_src = include_str!("props_leaf_pbr.wgsl");
+        assert!(draw_src.contains("// sf:FOLIAGE&FOLIAGE_PHOTOREAL+"));
+        assert!(leaf_src.contains("// sf:FOLIAGE_PHOTOREAL+"));
+        let features = crate::look::ShaderFeatures {
+            nature: crate::look::NATURE_CROWN | crate::look::NATURE_LEAF_SHADE | crate::look::NATURE_FOLIAGE | crate::look::NATURE_PROP_FAR,
+            aaa_buildings: crate::look::AAA_DETAIL,
+            ..crate::look::ShaderFeatures::NONE
+        };
+        let enable_fp = |s: &str| {
+            s.replace("// sf:FOLIAGE&FOLIAGE_PHOTOREAL+", "// sf:FOLIAGE+")
+                .replace("// sf:FOLIAGE_PHOTOREAL+", "// sf:FOLIAGE+")
+        };
+        let (draw_on, leaf_on) = crate::look::with_shader_features(features, || {
+            let base = crate::look::props_city_base_source();
+            let sl_strip = |src: &str| {
+                let mut out = String::with_capacity(src.len());
+                let mut keep = true;
+                for l in src.split_inclusive('\n') {
+                    match l.trim() {
+                        "// sl:on+" | "// yd:on+" | "// cr:on+" | "// cl:on+" | "// ld:on+" | "// llh:on+" => keep = false,
+                        "// sl:off+" | "// yd:off+" | "// cr:off+" | "// cl:off+" | "// ld:off+" | "// llh:off+" | "// sl:end" | "// yd:end" | "// cr:end" | "// cl:end" | "// ld:end" | "// llh:end" => keep = true,
+                        _ if keep => out.push_str(l),
+                        _ => {}
+                    }
+                }
+                out
+            };
+            let types = crate::props::pr_types_src();
+            let d_body = crate::look::sf_select(&sl_strip(&enable_fp(draw_src)));
+            let l_body = crate::look::sf_select(&sl_strip(&enable_fp(leaf_src)));
+            let d = format!("{base}\n{types}\n{d_body}");
+            let l = format!("{d}\n{l_body}");
+            (d, l)
+        });
+        assert!(draw_on.contains("fp_sheen") && leaf_on.contains("fp_sheen"));
+        for (label, src) in [("props_draw+FOLIAGE_PHOTOREAL", &draw_on), ("props_leaf_pbr+FOLIAGE_PHOTOREAL", &leaf_on)] {
+            let m = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        }
     }
 }

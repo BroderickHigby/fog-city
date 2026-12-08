@@ -95,11 +95,23 @@ pub fn gum_mean_area() -> f64 {
     std::f64::consts::PI * (a * a + 2.0 * a * b / 3.0 + b * b / 5.0)
 }
 
-/// Blotchy stains (spills, grease, bin drips): the blotches' scale (m), their
-/// darkening tint (darker, faintly warm), and dirt along the kerb: its reach
-/// (m) and darkening. INFERRED from the reference's notes.
-pub const STAIN_M: f64 = 0.85;
-pub const STAIN_TINT: [f64; 3] = [0.54, 0.51, 0.48];
+/// Soft, porous stains (spills, foot-traffic smudges, organic patina): the
+/// base scale (m) of the multi-octave stain field, its subtle warm-grey
+/// darkening tint (dry grime stays matte), the broad foot-traffic mottle
+/// darkening, and the attenuation on open stone plazas (`kd < 0.0`: lighter
+/// weathering and sparse gum). Dirt along the kerb: its reach (m) and
+/// darkening. INFERRED from the reference's notes.
+pub const STAIN_M: f64 = 1.5;
+pub const STAIN_TINT: [f64; 3] = [0.87, 0.85, 0.83];
+pub const MOTTLE_DARK: f64 = 0.06;
+pub const PLAZA_STAIN_SCALE: f64 = 0.5;
+pub const PLAZA_MOTTLE_DARK: f64 = 0.035;
+pub const PLAZA_GUM_SCALE: f64 = 0.15;
+/// The walk's blotchy stains before the porous ones above (`--no-photo-tonemap`,
+/// the default: as before): their scale (m) and darkening tint. INFERRED from
+/// the reference's notes.
+pub const STAIN_M_LEGACY: f64 = 0.85;
+pub const STAIN_TINT_LEGACY: [f64; 3] = [0.54, 0.51, 0.48];
 pub const KERB_BAND_M: f64 = 0.7;
 pub const KERB_BAND_DARK: f64 = 0.16;
 
@@ -543,6 +555,11 @@ pub fn wgsl() -> String {
         ("WX_GUM_ROUGH", GUM_ROUGH),
         ("WX_GUM_MEAN_AREA", gum_mean_area()),
         ("WX_STAIN_M", STAIN_M),
+        ("WX_STAIN_M_LEGACY", STAIN_M_LEGACY),
+        ("WX_MOTTLE_DARK", MOTTLE_DARK),
+        ("WX_PLAZA_STAIN_SCALE", PLAZA_STAIN_SCALE),
+        ("WX_PLAZA_MOTTLE_DARK", PLAZA_MOTTLE_DARK),
+        ("WX_PLAZA_GUM_SCALE", PLAZA_GUM_SCALE),
         ("WX_KERB_BAND_M", KERB_BAND_M),
         ("WX_KERB_BAND_DARK", KERB_BAND_DARK),
         ("WX_KERB_GRIME", KERB_GRIME),
@@ -696,6 +713,7 @@ pub fn wgsl() -> String {
     }
     for (k, v) in [
         ("WX_STAIN_TINT", STAIN_TINT),
+        ("WX_STAIN_TINT_LEGACY", STAIN_TINT_LEGACY),
         ("WX_PAINT_RED", PAINT_RED),
         ("WX_PAINT_RED_FADED", PAINT_RED_FADED),
         ("WX_STREAK_TINT", STREAK_TINT),
@@ -843,6 +861,23 @@ mod tests {
         assert_eq!(wx.matches("rm_w5 = ").count(), 2, "rm_w5 set by wx_window_life_pre and cleared by wx_window only");
         let w = &wx[wx.find("fn wx_window(").unwrap()..];
         assert!(w[..w.find('}').unwrap()].contains("rm_w5 = vec4<f32>(0.0);"));
+    }
+
+    #[test]
+    fn the_walk_stains_are_soft_and_matte() {
+        // Subtle porous darkening on sidewalks (~10-20% max) and even lighter on open plazas (~5-12% max).
+        for c in STAIN_TINT {
+            assert!(c >= 0.80 && c <= 0.92, "STAIN_TINT channel out of subtle band: {c}");
+        }
+        assert!(STAIN_M >= 1.2);
+        assert!(MOTTLE_DARK > 0.0 && MOTTLE_DARK <= 0.10);
+        assert!(PLAZA_STAIN_SCALE > 0.0 && PLAZA_STAIN_SCALE <= 0.6);
+        assert!(PLAZA_MOTTLE_DARK > 0.0 && PLAZA_MOTTLE_DARK < MOTTLE_DARK);
+        assert!(PLAZA_GUM_SCALE > 0.0 && PLAZA_GUM_SCALE <= 0.25);
+        let src = wgsl();
+        for k in ["WX_MOTTLE_DARK", "WX_PLAZA_STAIN_SCALE", "WX_PLAZA_MOTTLE_DARK", "WX_PLAZA_GUM_SCALE"] {
+            assert!(src.contains(&format!("const {k}: f32 = ")), "{k}");
+        }
     }
 
     #[test]

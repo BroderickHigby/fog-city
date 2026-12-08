@@ -98,7 +98,9 @@ pub struct CineUniform {
     /// bloom before this pass (its bind groups, `bind_group_over`; the test is
     /// compiled out with `--no-photo-mode`: `SF_PHOTO_MODE`); zw unused.
     pub bloom: [f32; 4],
-    /// x the display vignette, y the table's coordinate scale, z its offset; w unused.
+    /// x the display vignette, y the table's coordinate scale, z its offset; w (`--photo-tonemap`)
+    /// the daytime photographic AgX blend weight (`0..1`, strictly `0` through blue hour and night;
+    /// `photo_tonemap_terms`). Zero without the feature.
     pub grade: [f32; 4],
     /// (`--cine-camera`) x the local exposure's strongest compression in the
     /// shadows, y in the highlights (1: none), z the meter's largest lift (EV),
@@ -853,6 +855,152 @@ pub fn photoreal_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64, bit
     u.cam2[0] = mix(CAM_PHOTOREAL_GRAIN[0], CAM_PHOTOREAL_GRAIN[1]) as f32;
     u.cam2[1] = CAM_PHOTOREAL_FLARE_GAIN as f32;
     u.cam4[2] = CAM_PHOTOREAL_GLARE_VEIL as f32;
+}
+
+/// (`--photo-tonemap`) Photographic daytime dynamic-range headroom, overcast ground exposure lift,
+/// velvety shadow depth, shadow chroma preservation, and crisp photographic lens micro-contrast
+/// on the camera uniform. Strictly `0` through blue hour (`sun_alt <= -1 deg`) and night so
+/// night/blue-hour renders remain byte-for-byte unchanged:
+/// - `grade.w`: daytime photographic AgX blend weight (`smoothstep(-1, 5, sun_alt_deg)`; `cam9.w`
+///   is `--station-patina`'s station weight);
+/// - daytime `highlight_room_ev` (`cam3.y`) raised to 3.85 EV and `highlight_contrast` floor
+///   (`cam0.y`) raised to 0.78 so bilateral local exposure avoids crushing sunlit rims/curbs in
+///   shade-dominated close-ups and leaves cloud/sky roll-off to the AgX shoulder;
+/// - daytime `shadow_room_ev` (`cam3.x`) raised to 4.40 EV, `shadow_contrast` floor (`cam0.x`)
+///   raised to 0.88, and daytime veiling-glare floor (`cam5.x`) reduced by 85% (for paths without
+///   `--camera-print`) so deep inter-tuft crevices and curb undercuts anchor into velvety blacks
+///   without milky lift;
+/// - overcast exposure compensation (`cam1.z`) lifted +0.58 EV AND overcast lift ceiling (`cam0.z`)
+///   opened to 2.86 EV (preserving larger indoor garage headroom) so overcast ground stays airy
+///   (`p50 ~ 110-116`, crisp marine-layer sky headroom) while `cam_local`'s overcast crevice anchor
+///   holds drain mouths, curb undercuts, and dark pockets deep (`p01 ~ 11-13, Crush <= 0.35%`);
+/// - daytime highlight push (`cam4.x = 1.38`, `cam4.y = 3.55` over a `0.65 EV` knee on normal
+///   daylight/overcast frames, smoothly widening on clear shade-dominated frames in `cine_camera.wgsl`
+///   & `look_cine_camera.wgsl`) lets sunlit curbs/asphalt in shade close-ups shine cleanly without
+///   disturbing shadows or overshooting golden-hour highlights;
+/// - daytime shadow chroma floor (`cam5.z`) preserved at 0.88 (paired with Oklab green chroma
+///   restraint in `cam_photo_agx`) so shaded foliage retains deep natural density without vivid
+///   emerald overshoot;
+/// - daytime local detail (`cam3.z`), 3x3 unsharp (`cam5.y`), and RCAS (`cam5.w`) balanced at
+///   1.27 / 0.36 / 0.74 at midday & overcast (and eased to 1.14 / 0.20 / 0.56 alongside a -0.16 EV
+///   exposure ease on clear golden-hour low sun `sun_alt ~ 12..26 deg` so grazing sunlit grass
+///   stays silky without midtone overshoot or sharpening crunch).
+pub fn photo_tonemap_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64) {
+    let day = if sun_alt_deg.is_nan() { 1.0 } else { eo_look::math::smoothstep(-1.0, 5.0, sun_alt_deg) };
+    if day <= 0.0 {
+        return;
+    }
+    u.grade[3] = day as f32;
+    let room = u.cam3[1] as f64;
+    u.cam3[1] = (room + (3.85f64.max(room) - room) * day) as f32;
+    let hc = u.cam0[1] as f64;
+    u.cam0[1] = (hc + (0.78f64.max(hc) - hc) * day) as f32;
+    let sroom = u.cam3[0] as f64;
+    u.cam3[0] = (sroom + (4.40f64.max(sroom) - sroom) * day) as f32;
+    let sc = u.cam0[0] as f64;
+    u.cam0[0] = (sc + (0.88f64.max(sc) - sc) * day) as f32;
+    u.cam5[0] *= (1.0 - 0.85 * day) as f32;
+    let hexp = u.cam4[0] as f64;
+    u.cam4[0] = (hexp + (1.38f64.max(hexp) - hexp) * day) as f32;
+    let top = u.cam4[1] as f64;
+    u.cam4[1] = (top + (3.55f64.min(top) - top) * day) as f32;
+    let ov_raw = overcast.clamp(0.0, 1.0);
+    let ov = eo_look::math::smoothstep(0.35, 0.90, ov_raw) * day;
+    let clear = 1.0 - eo_look::math::smoothstep(0.25, 0.75, ov_raw);
+    let golden = if sun_alt_deg.is_nan() {
+        0.0
+    } else {
+        eo_look::math::smoothstep(3.0, 12.0, sun_alt_deg)
+            * (1.0 - eo_look::math::smoothstep(26.0, 40.0, sun_alt_deg))
+            * clear
+            * day
+    };
+    u.cam1[2] += (0.58 * ov - 0.16 * golden) as f32;
+    let lift = u.cam0[2] as f64;
+    u.cam0[2] = (lift + (2.86f64.max(lift) - lift) * ov) as f32;
+    if u.cam5[2] > 0.0 {
+        let sat = u.cam5[2] as f64;
+        u.cam5[2] = (sat + (0.88f64.max(sat) - sat) * day) as f32;
+    }
+    let detail_t = 1.27 - 0.13 * golden;
+    let detail = u.cam3[2] as f64;
+    if detail > detail_t {
+        u.cam3[2] = (detail + (detail_t - detail) * day) as f32;
+    }
+    let unsharp_t = 0.36 - 0.16 * golden;
+    let unsharp = u.cam5[1] as f64;
+    if unsharp > unsharp_t {
+        u.cam5[1] = (unsharp + (unsharp_t - unsharp) * day) as f32;
+    }
+    let rcas_t = 0.74 - 0.18 * golden;
+    let rcas = u.cam5[3] as f64;
+    if rcas > rcas_t {
+        u.cam5[3] = (rcas + (rcas_t - rcas) * day) as f32;
+    }
+}
+
+/// (`--photo-tonemap`) CPU reference of `look_cine_camera.wgsl` `cam_photo_tone_log`:
+/// strictly monotonic C-infinity log-EV response pivoted about middle grey (0 EV) with
+/// `+0.08 EV` balanced daylight key, rich shadow-to-mid contrast (`1.62`) easing into a
+/// non-crushing velvety `0.48` toe below `-3.05 EV`, and clean `1.03` shoulder above `0.0 EV`.
+pub fn photo_agx_tone_log(u: f64) -> f64 {
+    let sp = |x: f64| x.max(0.0) + (-x.abs()).exp().ln_1p();
+    let ue = u + 0.08;
+    let k_toe = (1.62 - 0.48) * 0.46 * sp(3.05 / 0.46);
+    let k_hi0 = (1.62 - 1.03) * 0.85 * sp(0.0);
+    let z = 0.48 * ue + (1.62 - 0.48) * 0.46 * sp((ue + 3.05) / 0.46) - k_toe;
+    z - (1.62 - 1.03) * 0.85 * sp(ue / 0.85) + k_hi0
+}
+
+/// (`--photo-tonemap`) CPU reference of `look_cine_camera.wgsl` `cam_photo_agx`:
+/// Rec. 709 CIE xy chromaticity inset + primary rotation -> per-channel `photo_agx_tone_log`
+/// & 6th-order AgX log-sigmoid -> restrained outset -> neutral-preserving Oklab print-emulsion
+/// calibration (cerulean sky + earthy shadow/overcast green chroma restraint) -> soft Rec. 709
+/// gamut mapping (`gamut`). Exposed scene linear -> display linear.
+pub fn photo_agx_display(x: [f64; 3]) -> [f64; 3] {
+    // Column-major matrices matching `look_cine_camera.wgsl` `cam_photo_agx`.
+    const M_IN: [[f64; 3]; 3] = [
+        [0.891679603, 0.053841243, 0.039286645],
+        [0.058220129, 0.837361637, 0.068521677],
+        [0.050100268, 0.108797121, 0.892191678],
+    ];
+    const M_OUT: [[f64; 3]; 3] = [
+        [1.161590292, -0.043420590, -0.043420590],
+        [-0.074695395, 1.130315487, -0.074695395],
+        [-0.086894897, -0.086894897, 1.118115985],
+    ];
+    let mul = |m: &[[f64; 3]; 3], v: [f64; 3]| [0, 1, 2].map(|i| m[0][i] * v[0] + m[1][i] * v[1] + m[2][i] * v[2]);
+    let g = 0.18f64.log2();
+    let [lo_ev, hi_ev] = CAM_AGX_EV;
+    let v = mul(&M_IN, x.map(|c| c.max(0.0))).map(|c| {
+        let u = (g + photo_agx_tone_log(c.max(1e-10).log2() - g)).clamp(lo_ev, hi_ev);
+        let t = (u - lo_ev) / (hi_ev - lo_ev);
+        let (t2, t4) = (t * t, t * t * t * t);
+        (15.5 * t4 * t2 - 40.14 * t4 * t + 31.96 * t4 - 6.868 * t2 * t + 0.4298 * t2 + 0.1191 * t - 0.00232).clamp(0.0, 1.0)
+    });
+    let l = luma(v);
+    let v = v.map(|c| (l + (c - l) * 1.07).clamp(0.0, 1.0).powf(2.2));
+    let mut out = mul(&M_OUT, v).map(|c| c.clamp(0.0, 1.0));
+    let lab = oklab(out);
+    let chroma = lab[1].hypot(lab[2]);
+    if chroma > 1e-5 {
+        let (ua, ub) = (lab[1] / chroma, lab[2] / chroma);
+        let d_sky = (ua * -0.20791169 + ub * -0.97814760).clamp(-1.0, 1.0).acos();
+        let w_sky = (1.0 - eo_look::math::smoothstep(0.0, 0.76794487, d_sky)) * eo_look::math::smoothstep(0.35, 0.62, lab[0]);
+        let d_grn = (ua * -0.71933980 + ub * 0.69465837).clamp(-1.0, 1.0).acos();
+        let w_grn = (1.0 - eo_look::math::smoothstep(0.0, 0.73303829, d_grn))
+            * eo_look::math::smoothstep(0.06, 0.20, lab[0])
+            * (1.0 - eo_look::math::smoothstep(0.68, 0.86, lab[0]));
+        let dtheta = -0.10471976 * w_sky;
+        let grn_c = 0.65 + (0.87 - 0.65) * eo_look::math::smoothstep(0.32, 0.56, lab[0]);
+        let shd_c = 0.90 + (1.0 - 0.90) * eo_look::math::smoothstep(0.16, 0.40, lab[0]);
+        let c_scale = (1.0 + 0.18 * w_sky * eo_look::math::smoothstep(0.48, 0.76, lab[0])) * (1.0 + (grn_c - 1.0) * w_grn) * shd_c;
+        let (cs, sn) = (dtheta.cos(), dtheta.sin());
+        let a2 = (lab[1] * cs - lab[2] * sn) * c_scale;
+        let b2 = (lab[1] * sn + lab[2] * cs) * c_scale;
+        out = oklab_inv([lab[0], a2, b2]);
+    }
+    gamut(out)
 }
 
 /// (`--lens-flare`) the most point sources the meter keeps a frame.
@@ -1798,7 +1946,8 @@ pub const CINE_STRUCT_WGSL: &str = "
 struct Cine {
     // x the bloom's share of the bright part (eo-look `CINE_BLOOM_SHARE`); yzw unused
     bloom: vec4<f32>,
-    // x the display vignette, y the table's scale, z its offset (a texel centre); w unused
+    // x the display vignette, y the table's scale, z its offset (a texel centre); w (`--photo-tonemap`)
+    // the daytime photographic AgX blend weight (0..1; 0 at night and blue hour)
     grade: vec4<f32>,
     // (`--cine-camera`) x local contrast in the shadows, y in the highlights, z the meter's largest lift (EV), w on
     cam0: vec4<f32>,
@@ -2590,6 +2739,10 @@ impl CineGpu {
             // (merge #88) an underground station (`station_indoor`) is indoor too: its exposure is the station's.
             let indoor = lift_car_w.clamp(0.0, 1.0).max(f64::from(garage_indoor.clamp(0.0, 1.0))).max(f64::from(station_indoor.clamp(0.0, 1.0)));
             photoreal_terms(&mut u, sun_alt_deg, overcast, bits, indoor);
+        } else if camera && crate::look::shader_features().photo_tonemap {
+            // (merge #67) `--photoreal` takes precedence: both retune the same camera terms, and with
+            // it on `grade.w` (the photographic AgX weight) stays 0, so `--photo-tonemap`'s curve is off.
+            photo_tonemap_terms(&mut u, sun_alt_deg, overcast);
         }
         if camera && station_indoor > 0.0 {
             u.apply_station_indoor(station_indoor);
@@ -3716,6 +3869,152 @@ mod tests {
                         let comp = camera_compute_source();
                         validate_msl(&format!("cine_camera photoreal={photoreal}"), &comp);
                     }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn photo_tonemap_defaults_off_validates_shaders_and_lifts_overcast_day() {
+        let def = crate::look::LookOptions::default();
+        assert!(!def.photo_tonemap, "photo_tonemap must default off on medium");
+        assert!(!crate::look::ShaderFeatures::ALL.photo_tonemap, "ALL leaves photo_tonemap off");
+        assert!(!crate::look::ShaderFeatures::NONE.photo_tonemap, "NONE leaves photo_tonemap off");
+        let on_opts = crate::look::LookOptions { photo_tonemap: true, ..def };
+        assert!(crate::look::ShaderFeatures::of(&on_opts, false, false, false).photo_tonemap);
+
+        let bits = CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_METER | CAM_BIT_HUE | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL | CAM_BIT_SHARPEN;
+        let base_day = CineUniform::with_camera_v2(52.0, bits, true, None, false);
+        let mut clear = base_day;
+        photo_tonemap_terms(&mut clear, 52.0, 0.0);
+        assert!(clear.cam3[1] >= 3.84, "daytime highlight headroom lifted: {}", clear.cam3[1]);
+        assert!(clear.cam0[1] >= 0.779, "daytime highlight_contrast floor lifted: {}", clear.cam0[1]);
+        assert!(clear.cam3[0] >= 4.39, "daytime shadow room lifted: {}", clear.cam3[0]);
+        assert!((clear.cam1[2] - base_day.cam1[2]).abs() < 1e-6, "clear-sky compensation unchanged");
+        assert!((clear.cam0[2] - base_day.cam0[2]).abs() < 1e-6, "clear-sky max lift unchanged");
+        assert!(clear.cam0[0] >= 0.879, "daytime shadow_contrast floor lifted: {}", clear.cam0[0]);
+        assert!(clear.cam4[0] >= 1.37 && clear.cam4[1] <= 3.56, "daytime highlight push terms set: {:?}", clear.cam4);
+        assert!(clear.cam5[2] >= 0.879, "daytime shadow chroma preserved: {}", clear.cam5[2]);
+        assert!((clear.grade[3] - 1.0).abs() < 1e-5, "daytime AgX blend weight is 1.0: {}", clear.grade[3]);
+        assert!(clear.cam3[2] <= 1.28 && clear.cam3[2] >= 1.26 && clear.cam3[2] < base_day.cam3[2], "daytime detail balanced: {}", clear.cam3[2]);
+        assert!(clear.cam5[1] <= 0.37 && clear.cam5[1] >= 0.35 && clear.cam5[1] < base_day.cam5[1], "daytime unsharp balanced: {}", clear.cam5[1]);
+        assert!(clear.cam5[3] <= 0.75 && clear.cam5[3] >= 0.73 && clear.cam5[3] < base_day.cam5[3], "daytime RCAS balanced: {}", clear.cam5[3]);
+
+        // Without `--camera-print`, daytime veiling-glare floor is strongly attenuated to avoid black-floor lift.
+        let mut no_print = CineUniform::with_camera_v2(52.0, bits & !CAM_BIT_PRINT, true, None, false);
+        let glare_before = no_print.cam5[0];
+        photo_tonemap_terms(&mut no_print, 52.0, 0.0);
+        assert!(glare_before > 0.003 && no_print.cam5[0] < glare_before * 0.20, "daytime veiling-glare floor reduced: {} -> {}", glare_before, no_print.cam5[0]);
+
+        let mut overcast = base_day;
+        photo_tonemap_terms(&mut overcast, 52.0, 1.0);
+        assert!(overcast.cam1[2] > base_day.cam1[2] + 0.50, "overcast compensation lifted: {} vs {}", overcast.cam1[2], base_day.cam1[2]);
+        assert!(overcast.cam0[2] >= 2.85 && overcast.cam0[2] <= 2.88, "overcast lift headroom opened cleanly past 2.5 EV clamp: {}", overcast.cam0[2]);
+        let mut indoor_ov = base_day;
+        indoor_ov.apply_garage_indoor(1.0, 52.0);
+        let indoor_lift = indoor_ov.cam0[2];
+        photo_tonemap_terms(&mut indoor_ov, 52.0, 1.0);
+        assert!((indoor_ov.cam0[2] - indoor_lift).abs() < 1e-5, "garage indoor lift headroom preserved: {} vs {}", indoor_ov.cam0[2], indoor_lift);
+
+        // Clear golden-hour low sun eases midtone exposure & grazing micro-sharpening without
+        // disturbing overcast lift or midday clarity.
+        let base_golden = CineUniform::with_camera_v2(21.0, bits, true, None, false);
+        let mut golden_clear = base_golden;
+        photo_tonemap_terms(&mut golden_clear, 21.0, 0.0);
+        assert!((golden_clear.cam1[2] - (base_golden.cam1[2] - 0.16)).abs() < 1e-4, "golden-hour clear exposure ease: {} vs {}", golden_clear.cam1[2], base_golden.cam1[2]);
+        assert!(golden_clear.cam3[2] <= 1.15 && golden_clear.cam5[1] <= 0.21 && golden_clear.cam5[3] <= 0.57, "golden-hour micro-sharpening eased: detail={} unsharp={} rcas={}", golden_clear.cam3[2], golden_clear.cam5[1], golden_clear.cam5[3]);
+        let mut golden_ov = base_golden;
+        photo_tonemap_terms(&mut golden_ov, 21.0, 1.0);
+        assert!(golden_ov.cam1[2] > base_golden.cam1[2] + 0.50, "overcast at low sun keeps full overcast lift: {} vs {}", golden_ov.cam1[2], base_golden.cam1[2]);
+
+        for (label, alt) in [("blue-hour", -5.0), ("night", -20.0)] {
+            let base = CineUniform::with_camera_v2(alt, bits, true, None, false);
+            let mut after = base;
+            photo_tonemap_terms(&mut after, alt, 1.0);
+            assert_eq!(bytemuck::bytes_of(&after), bytemuck::bytes_of(&base), "{label} must remain byte-for-byte unchanged");
+        }
+
+        // Verify strict monotonicity, achromatic neutrality, velvety toe, airy cloud shoulder,
+        // cerulean sky hue, clean meadow grass hue, and faithful skin hue on `photo_agx_display`.
+        let srgb = |l: f64| 255.0 * if l <= 0.0031308 { 12.92 * l } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+        let mut prev_log = f64::NEG_INFINITY;
+        let mut prev_luma = -1.0;
+        for step in -120..=80 {
+            let ev = step as f64 * 0.1;
+            let z = photo_agx_tone_log(ev);
+            assert!(z > prev_log, "photo_agx_tone_log must be strictly monotonic at {ev} EV");
+            prev_log = z;
+            if (-60..=60).contains(&step) {
+                let y = 0.18 * 2f64.powf(ev);
+                let rgb = photo_agx_display([y; 3]);
+                let spread = rgb[0].max(rgb[1]).max(rgb[2]) - rgb[0].min(rgb[1]).min(rgb[2]);
+                assert!(spread < 1e-5, "achromatic neutrality failed at {ev} EV: {rgb:?}");
+                assert!(rgb[1] >= prev_luma - 1e-9, "display luminance must stay monotonic at {ev} EV");
+                prev_luma = rgb[1];
+            }
+        }
+        let toe_srgb = srgb(photo_agx_display([0.18 * 2f64.powf(-4.0); 3])[1]);
+        assert!((7.0..15.0).contains(&toe_srgb), "velvety deep shadow toe at -4 EV: {toe_srgb}");
+        let shd_srgb = srgb(photo_agx_display([0.18 * 2f64.powf(-3.0); 3])[1]);
+        assert!((17.0..24.0).contains(&shd_srgb), "rich photographic shadow depth at -3 EV: {shd_srgb}");
+        let mid_srgb = srgb(photo_agx_display([0.18; 3])[1]);
+        assert!((130.0..142.0).contains(&mid_srgb), "natural bright daylight middle grey at 0 EV: {mid_srgb}");
+        let cloud_srgb = srgb(photo_agx_display([0.18 * 2f64.powf(2.6); 3])[1]);
+        assert!((195.0..226.0).contains(&cloud_srgb), "airy cloud shoulder at +2.6 EV: {cloud_srgb}");
+        let hue_deg = |c: [f64; 3]| {
+            let lab = oklab(c);
+            (lab[2].atan2(lab[1]).to_degrees()).rem_euclid(360.0)
+        };
+        let sky_out = photo_agx_display([0.246, 0.400, 0.708]);
+        let sky_h = hue_deg(sky_out);
+        let sky_c = oklab(sky_out)[1].hypot(oklab(sky_out)[2]);
+        assert!((236.0..248.0).contains(&sky_h), "photographic cerulean sky hue: {sky_h}");
+        assert!(sky_c < 0.075, "attenuated photographic sky chroma: {sky_c}");
+        let grass_out = photo_agx_display([0.105, 0.148, 0.055]);
+        let grass_h = hue_deg(grass_out);
+        let grass_c = oklab(grass_out)[1].hypot(oklab(grass_out)[2]);
+        assert!((114.0..128.0).contains(&grass_h), "natural sunlit meadow grass hue: {grass_h}");
+        assert!(grass_c < 0.085, "restrained sunlit meadow grass chroma: {grass_c}");
+        let ov_grass_out = photo_agx_display([0.042, 0.076, 0.025]);
+        let ov_grass_c = oklab(ov_grass_out)[1].hypot(oklab(ov_grass_out)[2]);
+        assert!(ov_grass_c < 0.072, "earthy muted overcast turf chroma (no kelly overshoot): {ov_grass_c}");
+        let skin_in = [0.400, 0.250, 0.185];
+        let skin_dh = ((hue_deg(photo_agx_display(skin_in)) - hue_deg(skin_in) + 180.0).rem_euclid(360.0)) - 180.0;
+        assert!(skin_dh.abs() < 5.0, "skin tone hue preserved: dh={skin_dh}");
+
+        let validate = |label: &str, src: &str| {
+            let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label} validate: {e:?}"));
+        };
+        assert!(include_str!("look_cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
+        assert!(include_str!("cine_camera.wgsl").contains("mix(0.65, -0.94, shade_dom)"));
+        for photo_tonemap in [false, true] {
+            for hue in [false, true] {
+                let mut f = crate::look::ShaderFeatures::NONE;
+                f.cinematic = true;
+                f.camera = true;
+                f.camera_bits = if hue { bits } else { bits & !CAM_BIT_HUE };
+                f.auto_exposure_v2 = true;
+                f.photo_tonemap = photo_tonemap;
+                crate::look::with_shader_features(f, || {
+                    validate("cine_camera.wgsl (photo_tonemap)", &camera_compute_source());
+                    validate("look_cine.wgsl (photo_tonemap)", &shader_source());
+                    let post_src = format!(
+                        "{}\n{}\n{}\n{}",
+                        crate::look::look_common_source(),
+                        crate::look::DISPLAY_SHADER,
+                        crate::look::camera_wgsl(),
+                        include_str!("look_post.wgsl")
+                    );
+                    validate("look_post.wgsl (photo_tonemap)", &post_src);
+                    let rs_src = format!(
+                        "{}\n{}",
+                        crate::look::look_common_source(),
+                        crate::look::sf_select(include_str!("sky_resolve.wgsl"))
+                    );
+                    validate("sky_resolve.wgsl (photo_tonemap)", &rs_src);
                 });
             }
         }

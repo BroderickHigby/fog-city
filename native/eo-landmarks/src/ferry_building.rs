@@ -1285,6 +1285,19 @@ pub fn build(level_at: &dyn Fn(f64, f64) -> f64) -> Built {
 /// `build` with its forecourt (see `FORECOURT_M`); no forecourt when
 /// `carpet_at` reads everything as under the sea.
 pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64) -> Option<f64>, carpet_at: &dyn Fn(f64, f64) -> f64) -> Built {
+    build_stitched(level_at, paved_at, None, carpet_at)
+}
+
+/// Like [`build_with`], additionally clipping forecourt cells along external
+/// sidewalk outer-edge segments (`clip_segments_for`) and welding boundary
+/// vertices flush to adjacent hard paving (`paved_at`); the western promenade
+/// apron ends exactly on them, welded 1 cm under the walk, with no tuck strip.
+pub fn build_stitched(
+    level_at: &dyn Fn(f64, f64) -> f64,
+    paved_at: &dyn Fn(f64, f64) -> Option<f64>,
+    clip_segments_for: Option<&dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>>,
+    carpet_at: &dyn Fn(f64, f64) -> f64,
+) -> Built {
     let sp = spec();
     let inf = &sp.inferred;
     let s = eo_data::groundscale::scale();
@@ -1864,6 +1877,29 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
     {
         let sea = eo_water::shoreline::SEA_LEVEL_Y;
         let f = b.f;
+        // (`--urban-curb-edges`, `build_stitched`) the external sidewalk outer-edge segments round
+        // the forecourt: the apron ends on them exactly and the grid cells are cut along them.
+        let pad = crate::plaza::WELD_REACH_M + 0.5;
+        let clip_segs: Vec<[f64; 4]> = match clip_segments_for {
+            Some(fetch) => {
+                let corners = [
+                    f.at(-FORECOURT_M, FORECOURT_M, 0.0),
+                    f.at(length + FORECOURT_M, FORECOURT_M, 0.0),
+                    f.at(length + FORECOURT_M, -depth, 0.0),
+                    f.at(-FORECOURT_M, -depth, 0.0),
+                ];
+                let min_x = corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min) - pad;
+                let max_x = corners.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max) + pad;
+                let min_z = corners.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min) - pad;
+                let max_z = corners.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max) + pad;
+                fetch(min_x, min_z, max_x, max_z)
+                    .into_iter()
+                    .filter(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]) > 1e-6)
+                    .map(|(a, b)| [a[0], a[1], b[0], b[1]])
+                    .collect()
+            }
+            None => Vec::new(),
+        };
         let base_tone = b.tone(F::Floor);
         let flank_tone = b.tone(F::RibbonConcrete);
         let glass_tone = b.tone(F::RibbonGlass);
@@ -1905,24 +1941,52 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             y_edge: f64,
             has_street: bool,
             dry: bool,
+            // (`build_stitched`) `v_edge` is the exact crossing of a sidewalk outer-edge segment:
+            // the apron welds 1 cm under the walk there and needs no tuck strip.
+            clipped: bool,
         }
 
         // Probe westward from just outside the facade (`v_probe0`) to locate exact Embarcadero sidewalk edge.
+        // (`build_stitched`) along the frontage line at `u`, the clip segment crossing nearest `v_near`
+        // (within 0.6 m), as a `v`.
+        let clip_crossing = |u: f64, v_near: f64| -> Option<f64> {
+            let (v_lo, v_hi) = (v_near - 0.6, v_near + 0.6);
+            let (a, b_) = (f.at(u, v_lo, 0.0), f.at(u, v_hi, 0.0));
+            let (dx, dz) = (b_[0] - a[0], b_[2] - a[2]);
+            let mut best: Option<f64> = None;
+            for sg in &clip_segs {
+                let (ex, ez) = (sg[2] - sg[0], sg[3] - sg[1]);
+                let den = dx * ez - dz * ex;
+                if den.abs() < 1e-12 {
+                    continue;
+                }
+                let (wx, wz) = (sg[0] - a[0], sg[1] - a[2]);
+                let t = (wx * ez - wz * ex) / den;
+                let k = (wx * dz - wz * dx) / den;
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&k) {
+                    let v = v_lo + t * (v_hi - v_lo);
+                    if best.is_none_or(|bv| (v - v_near).abs() < (bv - v_near).abs()) {
+                        best = Some(v);
+                    }
+                }
+            }
+            best
+        };
         let probe_station = |u: f64| -> Station {
             let v_probe0 = if u > pu0 + 0.02 && u < pu1 - 0.02 { pd } else { 0.0 };
             let p_near = f.at(u, v_probe0 + 0.5, 0.0);
             if carpet_at(p_near[0], p_near[2]) < sea + FORECOURT_DRY_M {
-                return Station { u, v_edge: v_probe0, y_edge: level_at(p_near[0], p_near[2]), has_street: false, dry: false };
+                return Station { u, v_edge: v_probe0, y_edge: level_at(p_near[0], p_near[2]), has_street: false, dry: false, clipped: false };
             }
             let mut v = v_probe0 + 0.25;
             while v <= FORECOURT_M {
                 let p = f.at(u, v, 0.0);
                 if carpet_at(p[0], p[2]) < sea + FORECOURT_DRY_M {
-                    return Station { u, v_edge: (v - 0.25).max(v_probe0), y_edge: level_at(p[0], p[2]), has_street: false, dry: v > v_probe0 + 0.5 };
+                    return Station { u, v_edge: (v - 0.25).max(v_probe0), y_edge: level_at(p[0], p[2]), has_street: false, dry: v > v_probe0 + 0.5, clipped: false };
                 }
                 if let Some(y_hi) = paved_at(p[0], p[2]) {
                     if v <= v_probe0 + 0.26 {
-                        return Station { u, v_edge: v_probe0, y_edge: y_hi, has_street: true, dry: false };
+                        return Station { u, v_edge: v_probe0, y_edge: y_hi, has_street: true, dry: false, clipped: false };
                     }
                     // Binary search [v - 0.25, v] to ~0.008 m precision for watertight sidewalk seam.
                     let (mut lo, mut hi, mut y_edge) = (v - 0.25, v, y_hi);
@@ -1936,7 +2000,13 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                             lo = mid;
                         }
                     }
-                    return Station { u, v_edge: hi, y_edge, has_street: true, dry: true };
+                    // (`build_stitched`) the exact crossing of the sidewalk's outer edge, when one is near.
+                    if let Some(vc) = clip_crossing(u, hi) {
+                        let pc = f.at(u, vc + 0.02, 0.0);
+                        let yc = paved_at(pc[0], pc[2]).unwrap_or(y_edge);
+                        return Station { u, v_edge: vc, y_edge: yc, has_street: true, dry: true, clipped: true };
+                    }
+                    return Station { u, v_edge: hi, y_edge, has_street: true, dry: true, clipped: false };
                 }
                 v += 0.25;
             }
@@ -1944,7 +2014,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             // extend cleanly past the Ribbon of Light to 18 m at level_at.
             let v_def = (rib_o1 + 3.4).min(FORECOURT_M);
             let pe = f.at(u, v_def, 0.0);
-            Station { u, v_edge: v_def, y_edge: level_at(pe[0], pe[2]), has_street: false, dry: true }
+            Station { u, v_edge: v_def, y_edge: level_at(pe[0], pe[2]), has_street: false, dry: true, clipped: false }
         };
 
         let mut stations: Vec<Station> = us.iter().map(|&u| probe_station(u)).collect();
@@ -2100,6 +2170,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                             y_edge: s0.y_edge + (s1.y_edge - s0.y_edge) * frac,
                             has_street: s0.has_street && s1.has_street,
                             dry: true,
+                            clipped: s0.clipped && s1.clipped,
                         }
                     };
                     let tile_len = 0.265;
@@ -2140,14 +2211,16 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             // 5. Outer apron (`F::Floor`): from outer Ribbon edge (`rib_o1`) flush to `v_edge`.
             if ve0 > rib_o1 + 0.02 && ve1 > rib_o1 + 0.02 {
                 let col = bay_tone(um, 0.5 * (rib_o1 + 0.5 * (ve0 + ve1)));
-                let (e0_y, e1_y) = (if s0.has_street { -0.001 } else { 0.0 }, if s1.has_street { -0.001 } else { 0.0 });
+                let seam_y = |st: &Station| if st.clipped { -0.01 } else if st.has_street { -0.001 } else { 0.0 };
+                let (e0_y, e1_y) = (seam_y(&s0), seam_y(&s1));
                 floor_q.push(([pt_at(&s0, rib_o1, 0.0), pt_at(&s1, rib_o1, 0.0), pt_at(&s1, ve1, e1_y), pt_at(&s0, ve0, e0_y)], col, up));
             }
 
             // 6. Watertight tuck strip tucked 7 mm underneath The Embarcadero sidewalk edge.
             // Extending to `ve0.max(ve1) + APRON_TUCK_M` (clamped safely east of the curb) seals
             // rectangular segment L-steps (e.g. +1.22 m jog at u ~= 202.4) with zero triangular notch.
-            if s0.has_street && s1.has_street {
+            // (`build_stitched`: not where the apron ends on a clipped sidewalk edge.)
+            if s0.has_street && s1.has_street && !(s0.clipped && s1.clipped) {
                 let col = bay_tone(um, 0.5 * (ve0 + ve1));
                 let step_tuck = (ve0.max(ve1) + APRON_TUCK_M).min(ve0.min(ve1) + 3.5);
                 let t0_v = step_tuck.max(ve0 + APRON_TUCK_M);
@@ -2186,6 +2259,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             };
             vm <= v_lim + 0.5
         };
+        let mut tris: Vec<([V3; 3], Rgb)> = Vec::new();
         for j in 0..n_v {
             let v0 = FORECOURT_M - (j + 1) as f64 * c;
             for i in 0..n_u {
@@ -2199,14 +2273,76 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                     continue;
                 }
                 let m = f.at(um, vm, 0.0);
-                if paved_at(m[0], m[2]).is_some() || carpet_at(m[0], m[2]) < sea + FORECOURT_DRY_M {
+                if carpet_at(m[0], m[2]) < sea + FORECOURT_DRY_M {
                     continue;
                 }
-                let corner = |du: f64, dv: f64| {
-                    let p = f.at(u0 + du, v0 + dv, 0.0);
-                    [p[0], level_at(p[0], p[2]) - 0.01, p[2]]
-                };
-                floor_q.push(([corner(0.0, 0.0), corner(c, 0.0), corner(c, c), corner(0.0, c)], bay_tone(um, vm), up));
+                let col = bay_tone(um, vm);
+                if !clip_segs.is_empty() {
+                    let pt2 = |du: f64, dv: f64| {
+                        let p = f.at(u0 + du, v0 + dv, 0.0);
+                        [p[0], p[2]]
+                    };
+                    let cell = vec![pt2(0.0, 0.0), pt2(c, 0.0), pt2(c, c), pt2(0.0, c)];
+                    let min_x = cell.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+                    let max_x = cell.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+                    let min_z = cell.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+                    let max_z = cell.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+                    let local: Vec<[f64; 4]> = clip_segs
+                        .iter()
+                        .copied()
+                        .filter(|s| s[0].max(s[2]) >= min_x && s[0].min(s[2]) <= max_x && s[1].max(s[3]) >= min_z && s[1].min(s[3]) <= max_z)
+                        .collect();
+                    for piece in crate::plaza::cut_convex(cell, &local) {
+                        let cm = crate::plaza::convex_centroid(&piece);
+                        if paved_at(cm[0], cm[1]).is_some() || carpet_at(cm[0], cm[1]) < sea + FORECOURT_DRY_M {
+                            continue;
+                        }
+                        let verts: Vec<V3> = piece
+                            .iter()
+                            .map(|p| {
+                                let base_y = level_at(p[0], p[1]);
+                                let y = crate::plaza::weld_vertex_y(p[0], p[1], base_y, &clip_segs, paved_at) - 0.01;
+                                [p[0], y, p[1]]
+                            })
+                            .collect();
+                        for idx in 1..verts.len() - 1 {
+                            tris.push(([verts[0], verts[idx], verts[idx + 1]], col));
+                        }
+                    }
+                } else {
+                    // Without clip segments, check midpoint, all 4 corners, and all 4 edge midpoints
+                    // so no forecourt cell overhangs onto hard street/sidewalk paving.
+                    let mut overlaps_paved = false;
+                    for (du, dv) in [
+                        (0.5 * c, 0.5 * c),
+                        (0.0, 0.0),
+                        (c, 0.0),
+                        (c, c),
+                        (0.0, c),
+                        (0.5 * c, 0.0),
+                        (c, 0.5 * c),
+                        (0.5 * c, c),
+                        (0.0, 0.5 * c),
+                    ] {
+                        let p = f.at(u0 + du, v0 + dv, 0.0);
+                        if paved_at(p[0], p[2]).is_some() {
+                            overlaps_paved = true;
+                            break;
+                        }
+                    }
+                    if overlaps_paved {
+                        continue;
+                    }
+                    let corner = |du: f64, dv: f64| {
+                        let p = f.at(u0 + du, v0 + dv, 0.0);
+                        let base_y = level_at(p[0], p[2]);
+                        let y = crate::plaza::weld_vertex_y(p[0], p[2], base_y, &[], paved_at) - 0.01;
+                        [p[0], y, p[2]]
+                    };
+                    let (q0, q1, q2, q3) = (corner(0.0, 0.0), corner(c, 0.0), corner(c, c), corner(0.0, c));
+                    tris.push(([q0, q1, q2], col));
+                    tris.push(([q0, q2, q3], col));
+                }
             }
         }
 
@@ -2214,6 +2350,9 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             let m = b.mesh(F::Floor);
             for (q, col, want) in floor_q {
                 quad(m, q[0], q[1], q[2], q[3], col, want);
+            }
+            for (t, col) in tris {
+                tri(m, t[0], t[1], t[2], col, up);
             }
         }
         {
@@ -2646,5 +2785,65 @@ mod tests {
             rib_conc.mesh.triangles(),
             rib_glass.mesh.triangles(),
         );
+    }
+
+    #[test]
+    fn forecourt_clips_against_sidewalk_and_welds_boundary_elevation() {
+        let _g = PASSES.lock().unwrap_or_else(|e| e.into_inner());
+        let sp = spec();
+        let s = eo_data::groundscale::scale();
+        let nw = [sp.record.north_west[0] * s, sp.record.north_west[1] * s];
+        let sw = [sp.record.south_west[0] * s, sp.record.south_west[1] * s];
+        let nb = [sp.record.north_bay[0] * s, sp.record.north_bay[1] * s];
+        let len = (sw[0] - nw[0]).hypot(sw[1] - nw[1]);
+        let u = [(sw[0] - nw[0]) / len, (sw[1] - nw[1]) / len];
+        let mut n = [-u[1], u[0]];
+        if (nw[0] - nb[0]) * n[0] + (nw[1] - nb[1]) * n[1] < 0.0 {
+            n = [-n[0], -n[1]];
+        }
+        // Put a sidewalk starting 20.3 m out in front of the plaza facade (non-aligned with 1 m grid),
+        // at elevation 3.12 m vs plaza base datum 3.00 m.
+        let edge_v = 20.3;
+        let walk_y = 3.12;
+        let base_y = 3.00;
+        let v_of = |x: f64, z: f64| (x - nw[0]) * n[0] + (z - nw[1]) * n[1];
+        let paved_hard_at = |x: f64, z: f64| -> Option<f64> {
+            if v_of(x, z) > edge_v { Some(walk_y) } else { None }
+        };
+        let p_a = [nw[0] - u[0] * 100.0 + n[0] * edge_v, nw[1] - u[1] * 100.0 + n[1] * edge_v];
+        let p_b = [sw[0] + u[0] * 100.0 + n[0] * edge_v, sw[1] + u[1] * 100.0 + n[1] * edge_v];
+
+        let stitched = build_stitched(
+            &|_, _| base_y,
+            &paved_hard_at,
+            Some(&|_, _, _, _| vec![(p_a, p_b)]),
+            &|_, _| 2.0,
+        );
+        let floor = stitched.parts.iter().find(|p| p.key == "floor:concrete").expect("floor part (`floor:concrete` since #94)");
+        let mut found_seam_vertex = false;
+        for v in floor.mesh.positions.chunks_exact(3) {
+            let (vx, vy, vz) = (v[0] as f64, v[1] as f64, v[2] as f64);
+            let dist_v = v_of(vx, vz);
+            // Frozen mesh stores f32 positions (~0.24 mm ULP at x ~ 2300 m).
+            assert!(dist_v <= edge_v + 5e-4, "forecourt vertex extended past sidewalk edge: v={dist_v} > {edge_v}");
+            if (dist_v - edge_v).abs() < 1e-3 {
+                found_seam_vertex = true;
+                assert!(
+                    (vy - (walk_y - 0.01)).abs() < 1e-3,
+                    "expected forecourt seam vertex welded to {:.3}, got {:.3}",
+                    walk_y - 0.01,
+                    vy
+                );
+            }
+        }
+        assert!(found_seam_vertex, "expected clipped forecourt vertices on the sidewalk edge");
+
+        // Without clip segments (`build_with`), no forecourt vertex may extend past the sidewalk edge.
+        let unclipped = build_with(&|_, _| base_y, &paved_hard_at, &|_, _| 2.0);
+        let floor2 = unclipped.parts.iter().find(|p| p.key == "floor:concrete").expect("floor part (`floor:concrete` since #94)");
+        for v in floor2.mesh.positions.chunks_exact(3) {
+            let dist_v = v_of(v[0] as f64, v[2] as f64);
+            assert!(dist_v <= edge_v + 5e-4, "unclipped forecourt vertex extended past sidewalk edge: v={dist_v} > {edge_v}");
+        }
     }
 }

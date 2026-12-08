@@ -225,12 +225,20 @@ impl SceneMeter {
     /// (`--auto-exposure-v2`) As `set_prior`, enabling smooth lower-center Gaussian weighting
     /// (`grey.z = 1.0`) when `v2` is true, or delegating bit-identically to `set_prior` when false.
     pub fn set_prior_v2(&self, queue: &wgpu::Queue, prior: f64, v2: bool) {
+        self.set_prior_photo(queue, prior, v2, 0.0);
+    }
+
+    /// (`--photo-tonemap`) As `set_prior_v2`, passing overcast weight (`photo_overcast` in `0..=1`,
+    /// `0.0` when `--photo-tonemap` is off) in `grey.w` so bright overcast skies do not under-expose
+    /// ground luminance. Bit-identical to `set_prior_v2` when `photo_overcast <= 0.0`.
+    pub fn set_prior_photo(&self, queue: &wgpu::Queue, prior: f64, v2: bool, photo_overcast: f32) {
         if !v2 {
             self.set_prior(queue, prior);
             return;
         }
         let grey = (0.18 * 0.6 / prior.max(1e-12)) as f32;
-        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, 0.0, 1.0, 0.0]));
+        let ov = photo_overcast.clamp(0.0, 1.0);
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, 0.0, 1.0, ov]));
     }
 
     /// The reading the coming frame's exposure uses: the newest of frame `need`
