@@ -54,6 +54,7 @@ mod signal_poles_round5;
 mod sky;
 mod smooth_time;
 mod split_finish;
+mod street_dress;
 mod street_life;
 mod structures;
 mod upload;
