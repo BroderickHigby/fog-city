@@ -547,7 +547,7 @@ impl OnFootCamera {
             _ => 0.0,
         });
         let sprint = self.sprint.unwrap();
-        if !teleported && i.enclosure.is_some() {
+        if !teleported && active_enc.is_some() {
             // Track vertical elevator cab displacement in the moving cab reference frame so
             // acceleration/deceleration never lags, snaps against PIVOT_SLACK, or drifts into the roof.
             let dy = prev_feet.map_or(0.0, |f| feet.y - f.y);
@@ -559,17 +559,20 @@ impl OnFootCamera {
         let side_sign = if shoulder_side < 0.0 { -1.0 } else { 1.0 };
         let shoulder = (base_shoulder + self.aim * c::AIM_SHOULDER) * shoulder_side.abs();
         let lateral = right * side_sign;
+        let sealed_cab = active_enc.is_some_and(|enc| enc.door_open <= 0.65);
         let mut pivot = DVec3::new(self.follow.0, self.height, self.follow.1);
         let mut side_distance = shoulder;
         if shoulder > 1e-3 {
-            if let Some(h) = probe.probe(pivot, lateral, shoulder + c::RADIUS, None) {
-                if h.distance.is_finite() {
-                    side_distance = clamp(h.distance - c::RADIUS, 0.0, shoulder);
+            if !sealed_cab {
+                if let Some(h) = probe.probe(pivot, lateral, shoulder + c::RADIUS, None) {
+                    if h.distance.is_finite() {
+                        side_distance = clamp(h.distance - c::RADIUS, 0.0, shoulder);
+                    }
                 }
             }
             if let Some(enc) = active_enc {
-                if let Some(lim) = enc.ray_limit(pivot, lateral, side_distance) {
-                    side_distance = side_distance.min((lim - 0.06).max(0.0));
+                if let Some(lim) = enc.ray_limit(pivot, lateral, side_distance + c::CAB_MIN_DISTANCE) {
+                    side_distance = side_distance.min((lim - c::CAB_MIN_DISTANCE).max(0.0));
                 }
             }
         }
@@ -607,6 +610,12 @@ impl OnFootCamera {
                         r.hard_blocked = true;
                     }
                 }
+            }
+            // Inside a sealed moving elevator cab (`door_open <= 0.65`), `enc.ray_limit` already
+            // bounds the camera strictly inside all 6 padded inner cab faces; skip external world
+            // probes so intermediate landing doorway headers/spandrels outside the shaft never jolt the boom.
+            if sealed_cab {
+                return r;
             }
             let flat = arm.x.hypot(arm.z);
             let flat = if flat == 0.0 { 1.0 } else { flat };

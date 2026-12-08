@@ -56,7 +56,12 @@ struct RtRefl {
 @group(1) @binding(7) var rr_sky_samp: sampler;
 @group(1) @binding(8) var rr_skyline_field: texture_2d<f32>;
 // Previous resolved HDR scene pyramid (level 0: full-res HDR scene; levels 1..7: mip colour + Hi-Z view depth in .a).
+// Also the colour the (`--hybrid-reflect`) SSR-first pre-pass samples.
 @group(1) @binding(9) var rr_prev_hdr: texture_2d<f32>;
+// sf:HYBRID_REFLECT+
+@group(1) @binding(10) var rr_ao_z: texture_2d<f32>;
+@group(1) @binding(11) var rr_ssr_samp: sampler;
+// sf:end
 
 // The stage's own targets (group 2): trace 4 5; trace_glass 4; temporal 0 1 2 3 8, 4 5;
 // a-trous 0 1 2, 4 6 7.
@@ -596,6 +601,177 @@ fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
     return RrSsrHit(col, w, clamp(t_best, 0.1, rr.fwd.w));
 }
 
+// sf:HYBRID_REFLECT+
+struct RrHybSsrHit {
+    rad: vec3<f32>,
+    w: f32,
+    t: f32,
+};
+
+// Interleaved gradient noise (Jimenez 2014), 0..1.
+fn rr_ign(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// (`--hybrid-reflect`) Unified textured SSR-first pre-pass in compute:
+// 16 IGN-jittered stratified steps + 4 binary refinements against half-res `rr_ao_z`,
+// roughness-driven vertical anisotropic glossy lobe filter on `rr_prev_hdr`, global
+// dry-satin close-contact blur floor (`>= 0.24` on `rough >= 0.16`), and gentle glare
+// soft-knee (`1.85 / exposure`). Returns `w >= 0.99` on confident on-screen hits so
+// `rr_trace` skips BVH traversal entirely, fading smoothly into hardware RT on misses.
+fn rr_hybrid_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, vd: f32, rough: f32, hp: vec2<i32>) -> RrHybSsrHit {
+    let miss = RrHybSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (look.ao_params.x < 0.5 || rr.prev_cam.w < 0.5) {
+        return miss;
+    }
+    let z_dims = vec2<i32>(textureDimensions(rr_ao_z));
+    let h_dims = vec2<i32>(textureDimensions(rr_prev_hdr));
+    if (z_dims.x <= 1 || h_dims.x <= 1) {
+        return miss;
+    }
+    let r = reflect(-v, n);
+    // Rays pointing almost straight back behind the camera cannot be resolved from
+    // front-facing screen depth; hand them off smoothly to hardware BVH RT.
+    let back_w = 1.0 - smoothstep(0.70, 0.92, dot(r, v));
+    if (back_w <= 1e-3) {
+        return miss;
+    }
+    let fi = rr.cam.w % 64.0;
+    let p_f = vec2<f32>(hp);
+    let ign = fract(rr_ign(p_f) + fi * 0.61803399);
+    let ign2 = fract(rr_ign(p_f + vec2<f32>(19.0, 7.0)) + fi * 0.75487767);
+    let p_start = world + n * max(0.025, vd * 0.004);
+    let t_min = max(0.08, vd * 0.012);
+    let max_reach = clamp(vd * 3.5 + 18.0, 28.0, min(rr.fwd.w, 140.0));
+    let z_dim_f = vec2<f32>(z_dims);
+    var t_prev = 0.0;
+    var hit_t = -1.0;
+    for (var i = 0; i < 16; i = i + 1) {
+        let u = (f32(i) + 0.08 + 0.84 * ign) / 16.0;
+        let t = t_min + max_reach * (0.08 * u + 0.32 * u * u + 0.60 * u * u * u);
+        let p = p_start + r * t;
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            break;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            break;
+        }
+        let z = textureLoad(rr_ao_z, clamp(vec2<i32>(uv * z_dim_f), vec2<i32>(0), z_dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        let bias = 0.03 + 0.004 * z;
+        let dt_step = max(t - t_prev, 0.15);
+        let coarse_thick = max(1.2 + 0.08 * z, dt_step * 1.15);
+        if (z > 0.0 && zr > z + bias && zr - z < coarse_thick) {
+            hit_t = t;
+            break;
+        }
+        t_prev = t;
+    }
+    if (hit_t < 0.0) {
+        return miss;
+    }
+    var lo = t_prev;
+    var hi = hit_t;
+    for (var i = 0; i < 4; i = i + 1) {
+        let mid = 0.5 * (lo + hi);
+        let p = p_start + r * mid;
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            lo = mid;
+            continue;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            lo = mid;
+            continue;
+        }
+        let z = textureLoad(rr_ao_z, clamp(vec2<i32>(uv * z_dim_f), vec2<i32>(0), z_dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        if (z > 0.0 && zr > z) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let p_hit = p_start + r * hi;
+    let clip_h = look.ao_vp * vec4<f32>(p_hit, 1.0);
+    if (clip_h.w <= 1e-3) {
+        return miss;
+    }
+    let uv_h = vec2<f32>(clip_h.x / clip_h.w * 0.5 + 0.5, 0.5 - clip_h.y / clip_h.w * 0.5);
+    if (any(uv_h < vec2<f32>(0.0)) || any(uv_h > vec2<f32>(1.0))) {
+        return miss;
+    }
+    let z_hit = textureLoad(rr_ao_z, clamp(vec2<i32>(uv_h * z_dim_f), vec2<i32>(0), z_dims - 1), 0).r;
+    let zr_hit = dot(p_hit - look.ao_cam.xyz, look.ao_fwd.xyz);
+    let dz_hit = zr_hit - z_hit;
+    let thick = 0.55 + 0.05 * z_hit;
+    let solid = select(0.0, 1.0 - smoothstep(thick, 2.0 * thick, dz_hit), z_hit > 0.0 && dz_hit > -0.18);
+    if (solid <= 1e-3) {
+        return miss;
+    }
+    let edge = smoothstep(0.0, 0.06, min(min(uv_h.x, 1.0 - uv_h.x), min(uv_h.y, 1.0 - uv_h.y)));
+    let r_lo = smoothstep(0.095, 0.125, rough);
+    let r_hi = 1.0 - smoothstep(0.48, 0.52, rough);
+    let ssr_w = edge * solid * back_w * r_lo * r_hi;
+    if (ssr_w <= 1e-3) {
+        return miss;
+    }
+    // Global close-contact blur clamp: prevents dry satin stone/wood (`rough >= 0.16`) next to
+    // glass balustrades, walls, or escalators from collapsing into razor-sharp water mirrors.
+    let satin_w = smoothstep(0.12, 0.16, rough);
+    var contact = hi / max(vd + hi, 1e-3);
+    contact = max(contact, mix(0.04, 0.24, satin_w));
+    // Roughness-driven vertical anisotropic glossy lobe on horizontal floors; balanced
+    // isotropic blur on glossy vertical piers and walls.
+    let is_horiz = n.y > 0.65;
+    let nv = max(dot(n, v), 0.06);
+    let a_along = select(
+        clamp(rough * rough, 0.010, 0.14),
+        max(rough * rough * mix(1.15, 1.55, satin_w), mix(0.012, 0.052, satin_w)),
+        is_horiz,
+    );
+    let a_across = select(
+        a_along,
+        clamp(rough * rough * 0.95, 0.012, 0.115) * nv,
+        is_horiz,
+    );
+    let res_f = max(vec2<f32>(rr.size.zw), vec2<f32>(1.0));
+    let px_per_rad = select(res_f.y * 0.866, 1.0 / look.ao_params.y, look.ao_params.y > 1e-5);
+    let sig_y_px = 1.1 * a_along * contact * px_per_rad;
+    let sig_x_px = 1.1 * a_across * contact * px_per_rad;
+    let lobe_y = clamp(sig_y_px / res_f.y, 0.0025, 0.055);
+    let lobe_x = clamp(sig_x_px / res_f.x, 0.0008, 0.018);
+    let top_mip = min(f32(max(textureNumLevels(rr_prev_hdr), 1u) - 1u), 4.0);
+    let lod = select(0.0, clamp(log2(max(min(sig_x_px, 0.5 * sig_y_px), 0.5) / 0.8), 0.0, top_mip), top_mip > 0.5);
+    let pad = (0.5 * exp2(ceil(lod))) / res_f;
+    let uv_lo = min(pad, vec2<f32>(0.49));
+    let uv_hi = max(vec2<f32>(1.0) - uv_lo, uv_lo);
+    let sub_y = (ign2 - 0.5) * 0.22 * lobe_y;
+    // 5-tap vertical + 2-tap gentle horizontal anisotropic glossy lobe filter.
+    let c0 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    let cv1 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y - 0.5 * lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0))
+        + max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y + 0.5 * lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    let cv2 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y - lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0))
+        + max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y + lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    let ch1 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(-lobe_x, sub_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0))
+        + max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(lobe_x, sub_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    var ssr_c = c0 * 0.28 + cv1 * 0.16 + cv2 * 0.09 + ch1 * 0.11;
+    // Safety ceiling + gentle glare soft-knee (`1.85 / exposure`): vivid posters, neon,
+    // and storefronts stay 1:1 linear while bright overhead louvers stay silky satin.
+    let ssr_cap = 24.0 / max(look.key.w, 0.1);
+    ssr_c = ssr_c * min(1.0, ssr_cap / max(lk_luma(ssr_c), 1e-4));
+    let knee = 1.85 / max(look.key.w, 0.1);
+    let cl = lk_luma(ssr_c);
+    if (cl > knee) {
+        ssr_c = ssr_c * ((knee + 0.48 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
+    }
+    return RrHybSsrHit(ssr_c, ssr_w, hi);
+}
+// sf:end
+
 // ---------------------------------------------------------------------------
 // Stage 1: trace. Writes rr_out_a (the reflected radiance, a the hit
 // distance) and rr_out_b (normal, view depth; RR_NONE where nothing traced).
@@ -644,10 +820,47 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     in_int_floor = in_int_floor || (rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85);
 // sf:end
 // sf:INTERIOR_VOLUMES_ALL+
-    in_int_floor = in_int_floor || (rt_iv_eval(c.xyz + rr.cam.xyz).seal_sky > 0.5 && n.y > 0.85);
+    let iv_tr = rt_iv_eval(c.xyz + rr.cam.xyz);
+    // Vertical/sloped brushed or rough surfaces inside sky-sealed interiors (e.g. underground
+    // brushed stainless elevator doors, portals & walls) keep smooth interior parallax cubemap
+    // IBL instead of noisy 1-spp half-res BVH traces; horizontal honed floors (`n.y >= 0.70`)
+    // and mirror-smooth surfaces (`rough < 0.10`) remain traced.
+    if (iv_tr.seal_sky > 0.5 && n.y < 0.70 && rough >= 0.10) {
+        textureStore(rr_out_a, hp, vec4<f32>(0.0));
+        textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
+        return;
+    }
+// sf:INTERIOR_VOLUMES_ALL&!HYBRID_REFLECT+
+    // Underground honed station floors (`SF_STATION_PATINA`, `world.y < 0.0`) use full-res
+    // textured SSR + local parallax corridor cubemap probes instead of untextured half-res BVH
+    // traces so vivid UV0 gallery posters, procedural 3.55 m louvers, and bright halls reflect cleanly.
+    if (SF_STATION_PATINA && iv_tr.seal_sky > 0.5 && rough >= 0.10 && (c.y + rr.cam.y) < 0.0) {
+        textureStore(rr_out_a, hp, vec4<f32>(0.0));
+        textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
+        return;
+    }
+// sf:INTERIOR_VOLUMES_ALL+
+    in_int_floor = in_int_floor || (iv_tr.seal_sky > 0.5 && n.y > 0.85);
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let trace_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
+// sf:end
+// sf:HYBRID_REFLECT+
+    // (`--hybrid-reflect`) Textured SSR first on every glossy/satin opaque surface globally;
+    // skip hardware BVH traversal completely when SSR returns a confident on-screen hit.
+    var hyb_ssr = RrHybSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (rough >= 0.10 && rough <= 0.52) {
+        hyb_ssr = rr_hybrid_ssr(c.xyz + rr.cam.xyz, n, v, vd, rough, hp);
+    }
+    if (hyb_ssr.w >= 0.99) {
+        var ssr_out = max(hyb_ssr.rad, vec3<f32>(0.0));
+        if (any(ssr_out != ssr_out)) {
+            ssr_out = vec3<f32>(0.0);
+        }
+        textureStore(rr_out_a, hp, vec4<f32>(ssr_out, hyb_ssr.t));
+        textureStore(rr_out_b, hp, vec4<f32>(n, vd));
+        return;
+    }
 // sf:end
     var l = reflect(-v, n);
 // sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
@@ -734,6 +947,12 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (y > cap) {
         rad = rad * (cap / max(y, 1e-6));
     }
+// sf:HYBRID_REFLECT+
+    if (hyb_ssr.w > 0.0) {
+        rad = mix(rad, hyb_ssr.rad, hyb_ssr.w);
+        t = mix(t, hyb_ssr.t, hyb_ssr.w);
+    }
+// sf:end
     textureStore(rr_out_a, hp, vec4<f32>(rad, t));
     textureStore(rr_out_b, hp, vec4<f32>(n, vd));
 }

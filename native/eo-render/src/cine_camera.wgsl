@@ -137,10 +137,10 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
             let sky = am > 16000.0;
             var mw = cam_meter_weight(uv);
             if (SF_PHOTO_TONEMAP) {
-                // Ground-aware center-lower metering by day (`cine.cam9.w` == 0 at night and blue hour):
+                // Ground-aware center-lower metering by day (`cine.grade.w` == 0 at night and blue hour):
                 // suppress bright sky (especially overcast) so ground and foliage expose naturally
                 // without clipping cloud texture.
-                let pw = clamp(cine.cam9.w, 0.0, 1.0);
+                let pw = clamp(cine.grade.w, 0.0, 1.0);
                 if (pw > 0.001) {
                     let ov = clamp(look.wx.x, 0.0, 1.0);
                     let sky_w = mix(0.45, 0.12, ov);
@@ -497,7 +497,7 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                         // In shade-dominated close-ups where sunlit curbs/asphalt occupy only a
                         // small upper strip, let the camera expose naturally for the shaded subject
                         // so sunlit edges shine cleanly instead of being squashed to mid-grey.
-                        let pw = clamp(cine.cam9.w, 0.0, 1.0);
+                        let pw = clamp(cine.grade.w, 0.0, 1.0);
                         share_lo = mix(share_lo, 0.34, pw);
                         share_hi = mix(share_hi, 0.60, pw);
                     }
@@ -596,12 +596,12 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 if (top > kp + 0.5 && top < cine.cam4.y) {
                     kh = clamp((cine.cam4.y - kp) / (top - kp), 1.0, max(cine.cam4.x, 1.0));
                 }
-            } else if (SF_PHOTO_TONEMAP && cine.cam9.w > 0.001 && !(hi > cine.cam3.y)) {
+            } else if (SF_PHOTO_TONEMAP && cine.grade.w > 0.001 && !(hi > cine.cam3.y)) {
                 // (`--photo-tonemap`) daytime photographic highlight expansion: gentle over a
                 // 0.65 EV knee on sunlit/overcast scenes (protecting clouds & golden highlights),
                 // smoothly widening on clear shade-dominated close-ups (`mean_exp < -0.55 EV`)
                 // so sunlit curbs and streets shine cleanly while shaded foreground grass stays deep.
-                let pw = clamp(cine.cam9.w, 0.0, 1.0);
+                let pw = clamp(cine.grade.w, 0.0, 1.0);
                 let mean_exp = st.mean + rel - mid;
                 var shade_dom = 0.0;
                 if (mean_exp == mean_exp) {

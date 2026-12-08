@@ -155,6 +155,8 @@ pub struct KitSet {
     pub palette_base: u32,
     pub palette: Vec<String>,
     pub palette_index: HashMap<String, u8>,
+    /// Whether each palette slot carries `F_GLASS` in the GPU material table.
+    pub palette_glass: Vec<bool>,
     pub buildings: usize,
     pub excluded: usize,
     /// Slice 4: the street world every floor stands on (None: slice 3's lowest-ground base, no skirt).
@@ -178,6 +180,9 @@ impl KitSet {
     ) -> Self {
         let (palette_base, palette) = materials.register_kit_palette(kit);
         let palette_index = palette.iter().enumerate().map(|(i, n)| (n.clone(), i as u8)).collect();
+        let palette_glass: Vec<bool> = (0..palette.len())
+            .map(|i| (materials.gpu[palette_base as usize + i].flags & crate::authored::F_GLASS) != 0)
+            .collect();
         let mut base_y = vec![0f32; city.buildings.len()];
         let mut by_tile: BTreeMap<(i32, i32), Vec<u32>> = BTreeMap::new();
         let mut n_excluded = 0;
@@ -222,7 +227,7 @@ impl KitSet {
             tiles.push(KitTile { key, buildings: list, group_first, min: tmn, max: tmx });
         }
         let buildings = groups.len();
-        Self { tiles, tile_of_key, building_group, group_base, groups, base_y, palette_base, palette, palette_index, buildings, excluded: n_excluded, streets: None }
+        Self { tiles, tile_of_key, building_group, group_base, groups, base_y, palette_base, palette, palette_index, palette_glass, buildings, excluded: n_excluded, streets: None }
     }
 
     /// Camera to the tile's footprint rectangle, in the ground plane.
@@ -1807,9 +1812,65 @@ pub struct PackArrival {
     pub ibytes: Vec<u8>,
     pub nv: u32,
     pub ni: u32,
+    /// When `CITY_GLASS` splitting is active (`into_upload_for_glass`), per-building
+    /// count of opaque glass indices packed contiguously at the tail of each building's
+    /// opaque range `[index_start .. index_start + opaque_count)`. Empty when unsplit.
+    pub opaque_glass_counts: Vec<u32>,
 }
 
 impl PackArrival {
+    /// Partition each building's opaque indices into `[non-glass | glass]` on the
+    /// worker thread when `CITY_GLASS` is active (`palette_glass.is_some()`), then
+    /// move geometry into upload bytes. Disk cache `.eokt` files stay untouched and
+    /// each building's full index range keeps the exact same triangles for `rt_scene`.
+    pub fn into_upload_for_glass(mut self, palette_glass: Option<&[bool]>) -> Self {
+        if let Some(pg) = palette_glass {
+            let mut glass_counts = vec![0u32; self.pack.buildings.len()];
+            let mut non_glass = Vec::new();
+            let mut glass = Vec::new();
+            for (bi, b) in self.pack.buildings.iter().enumerate() {
+                let opaque_count = b.index_count.saturating_sub(b.tier_a_index_count);
+                if opaque_count == 0 {
+                    continue;
+                }
+                let split_sum: u32 = b.splits.iter().map(|&(_, c, _)| c).sum();
+                if split_sum != opaque_count {
+                    continue;
+                }
+                let mut g_total = 0u32;
+                for &(_, c, pal) in &b.splits {
+                    if pg.get(pal as usize).copied().unwrap_or(false) {
+                        g_total += c;
+                    }
+                }
+                if g_total == 0 {
+                    continue;
+                }
+                if g_total == opaque_count {
+                    glass_counts[bi] = opaque_count;
+                    continue;
+                }
+                non_glass.clear();
+                glass.clear();
+                for &(s, c, pal) in &b.splits {
+                    let slice = &self.pack.indices[s as usize..(s + c) as usize];
+                    if pg.get(pal as usize).copied().unwrap_or(false) {
+                        glass.extend_from_slice(slice);
+                    } else {
+                        non_glass.extend_from_slice(slice);
+                    }
+                }
+                let dst = &mut self.pack.indices[b.index_start as usize..(b.index_start + opaque_count) as usize];
+                let ng = non_glass.len();
+                dst[..ng].copy_from_slice(&non_glass);
+                dst[ng..].copy_from_slice(&glass);
+                glass_counts[bi] = glass.len() as u32;
+            }
+            self.opaque_glass_counts = glass_counts;
+        }
+        self.into_upload()
+    }
+
     /// Move the geometry into upload bytes (worker thread).
     pub fn into_upload(mut self) -> Self {
         self.nv = self.pack.vertices.len() as u32;
@@ -1830,7 +1891,7 @@ pub fn load_pack(ctx: &CookContext, tile: u32, rung: u8) -> PackArrival {
         if let Ok(bytes) = std::fs::read(cache_path(dir, &ctx.inputs_key, t, rung)) {
             if let Ok(pack) = Pack::decode(&bytes) {
                 if pack.tile == tile && pack.rung == rung {
-                    return PackArrival { pack, source: PackSource::Cache, ms: t0.elapsed().as_secs_f64() * 1e3, stats: CookStats::default(), vbytes: vec![], ibytes: vec![], nv: 0, ni: 0 };
+                    return PackArrival { pack, source: PackSource::Cache, ms: t0.elapsed().as_secs_f64() * 1e3, stats: CookStats::default(), vbytes: vec![], ibytes: vec![], nv: 0, ni: 0, opaque_glass_counts: vec![] };
                 }
             }
         }
@@ -1850,7 +1911,7 @@ pub fn load_pack(ctx: &CookContext, tile: u32, rung: u8) -> PackArrival {
     }
     let [near, mid] = packs;
     let pack = if rung == RUNG_NEAR { near } else { mid };
-    PackArrival { pack, source: PackSource::Cooked, ms: t0.elapsed().as_secs_f64() * 1e3, stats, vbytes: vec![], ibytes: vec![], nv: 0, ni: 0 }
+    PackArrival { pack, source: PackSource::Cooked, ms: t0.elapsed().as_secs_f64() * 1e3, stats, vbytes: vec![], ibytes: vec![], nv: 0, ni: 0, opaque_glass_counts: vec![] }
 }
 
 // ---------------------------------------------------------------------------
@@ -2002,6 +2063,7 @@ pub struct KitRuntime {
     pub arena: KitArena,
     pub radii: KitRadii,
     pub split_materials: bool,
+    pub split_glass: bool,
     vtx: RangeAlloc,
     idx: RangeAlloc,
     obj: RangeAlloc,
@@ -2070,9 +2132,9 @@ impl KitRuntime {
     pub fn split_near(&mut self, vertices: u32, indices: u32, objects: u32) {
         assert!(self.vtx.used == 0 && self.idx.used == 0 && self.obj.used == 0, "split_near before the first pack");
         let a = self.arena;
-        // (`--hybrid-rooms`) Buildings with >= 1 Tier A opening split into 2 GpuObjects (opaque +
-        // `tier_a_glass_obj`), so give the near pool 2x object headroom when enabled.
-        let o_req = if crate::hybrid_rooms::enabled() { objects.saturating_mul(2) } else { objects };
+        // (`--hybrid-rooms`) Buildings with >= 1 Tier A opening split into an extra `tier_a_glass_obj`,
+        // so give the near pool headroom when enabled (models.rs already scales `objects` for `CITY_GLASS`).
+        let o_req = if crate::hybrid_rooms::enabled() && !crate::city_glass_active() { objects.saturating_mul(2) } else { objects };
         let (v, i, o) = (vertices.min(a.vertex_capacity / 2), indices.min(a.index_capacity / 2), o_req.min(a.object_capacity / 2));
         self.vtx = RangeAlloc::new(a.vertex_capacity - v);
         self.idx = RangeAlloc::new(a.index_capacity - i);
@@ -2122,11 +2184,13 @@ impl KitRuntime {
                 }
             });
         }
+        let split_glass = crate::city_glass_active();
         let mut handles = vec![];
         for _ in 0..threads.max(1) {
             let (tx, pending, cam, stop, in_flight, ctx_slot, set) =
                 (tx.clone(), pending.clone(), cam.clone(), stop.clone(), in_flight.clone(), ctx_slot.clone(), set.clone());
             let (view, tile_y) = (view.clone(), tile_y.clone());
+            let worker_split_glass = split_glass && !split_materials;
             handles.push(std::thread::spawn(move || {
                 crate::hitch::worker_started(); // below the render thread
                 while !stop.load(Ordering::Relaxed) {
@@ -2157,7 +2221,8 @@ impl KitRuntime {
                         std::thread::sleep(std::time::Duration::from_millis(5));
                         continue;
                     };
-                    let arrival = load_pack(&ctx, tile, rung).into_upload();
+                    let arrival = load_pack(&ctx, tile, rung)
+                        .into_upload_for_glass(worker_split_glass.then_some(ctx.set.palette_glass.as_slice()));
                     in_flight.fetch_sub(1, Ordering::SeqCst);
                     if tx.send(arrival).is_err() {
                         break;
@@ -2198,6 +2263,7 @@ impl KitRuntime {
             arena,
             radii,
             split_materials,
+            split_glass,
             slots: HashMap::new(),
             mirror,
             pending,
@@ -2261,11 +2327,6 @@ impl KitRuntime {
         // past their load radius are not kept.
         let pool_of = |near_pool: bool, rung: u8| if near_pool && rung == RUNG_NEAR { 0 } else { 1 };
         let split = self.near_pool.is_some();
-        if self.freed.iter().any(|f| *f) {
-            let freed = self.freed;
-            self.slots.retain(|k, s| !(matches!(s, Slot::Deferred) && (freed[pool_of(split, k.1)] || !split)));
-            self.freed = [false; 2];
-        }
         let mut pressure = [false; 2];
         for (k, s) in &self.slots {
             if matches!(s, Slot::Deferred) {
@@ -2274,6 +2335,11 @@ impl KitRuntime {
                     pressure = [true; 2];
                 }
             }
+        }
+        if self.freed.iter().any(|f| *f) {
+            let freed = self.freed;
+            self.slots.retain(|k, s| !(matches!(s, Slot::Deferred) && (freed[pool_of(split, k.1)] || !split)));
+            self.freed = [false; 2];
         }
         let r = self.radii;
         let reach = (r.mid_drop as f64 / KIT_TILE_M).ceil() as i32 + 1;
@@ -2460,16 +2526,18 @@ impl KitRuntime {
     }
 
     fn make_job(&mut self, a: &mut PackArrival, rt_gi: bool) -> Option<(Job, Alloc)> {
-        let building_objs = |b: &PackBuilding| -> u32 {
+        let building_objs = |(bi, b): (usize, &PackBuilding)| -> u32 {
             let opaque_count = b.index_count.saturating_sub(b.tier_a_index_count);
             let tier_a = u32::from(b.tier_a_index_count > 0);
             if self.split_materials {
                 b.splits.len() as u32 + tier_a
+            } else if let Some(&gc) = a.opaque_glass_counts.get(bi) {
+                u32::from(opaque_count > gc) + u32::from(gc > 0) + tier_a
             } else {
                 u32::from(opaque_count > 0) + tier_a
             }
         };
-        let objects_needed: u32 = a.pack.buildings.iter().map(building_objs).sum();
+        let objects_needed: u32 = a.pack.buildings.iter().enumerate().map(building_objs).sum();
         let (v, i, o, pooled) = self.alloc_ranges(a.pack.rung == RUNG_NEAR, a.nv, a.ni, objects_needed)?;
         let pack = &a.pack;
         let alloc = Alloc { vertex: v, vertices: a.nv, index: i, indices: a.ni, object: o, objects: objects_needed, near_pool: pooled };
@@ -2494,13 +2562,17 @@ impl KitRuntime {
         let ar = self.arena;
         let role = if pack.rung == RUNG_NEAR { LOD_KIT_NEAR } else { LOD_KIT_MID };
         let mut objects = Vec::with_capacity(objects_needed as usize);
-        for b in &pack.buildings {
+        for (bi, b) in pack.buildings.iter().enumerate() {
             let group = self.set.building_group[b.building as usize];
             let base_vertex = (ar.vertex_base + v + b.vertex_start) as i32;
-            let mk = |first: u32, count: u32, mn: [f32; 3], mx: [f32; 3], blend: bool| {
+            let mk = |first: u32, count: u32, mn: [f32; 3], mx: [f32; 3], blend: bool, glass: bool| {
                 let mut ob = GpuObject::new(ObjectKind::Kit, mn, mx, ar.index_base + i + first, count, base_vertex);
                 if blend {
                     ob.kind |= crate::scene::BLEND_BIT;
+                }
+                if glass {
+                    // Routed to `CITY_GLASS` by `cull.wgsl::city_class` when `params.occ.w & 4 != 0`.
+                    ob.far_index_count = 1;
                 }
                 ob.material = self.set.palette_base;
                 ob.lod_group = group;
@@ -2509,14 +2581,23 @@ impl KitRuntime {
             };
             let opaque_count = b.index_count.saturating_sub(b.tier_a_index_count);
             if self.split_materials {
-                for (s, c, _) in &b.splits {
-                    objects.push(mk(*s, *c, b.min, b.max, false));
+                for &(s, c, pal) in &b.splits {
+                    let is_g = self.split_glass && self.set.palette_glass.get(pal as usize).copied().unwrap_or(false);
+                    objects.push(mk(s, c, b.min, b.max, false, is_g));
+                }
+            } else if let Some(&gc) = a.opaque_glass_counts.get(bi) {
+                let non_glass = opaque_count.saturating_sub(gc);
+                if non_glass > 0 {
+                    objects.push(mk(b.index_start, non_glass, b.min, b.max, false, false));
+                }
+                if gc > 0 {
+                    objects.push(mk(b.index_start + non_glass, gc, b.min, b.max, false, true));
                 }
             } else if opaque_count > 0 {
-                objects.push(mk(b.index_start, opaque_count, b.min, b.max, false));
+                objects.push(mk(b.index_start, opaque_count, b.min, b.max, false, false));
             }
             if b.tier_a_index_count > 0 {
-                objects.push(mk(b.index_start + opaque_count, b.tier_a_index_count, b.tier_a_min, b.tier_a_max, true));
+                objects.push(mk(b.index_start + opaque_count, b.tier_a_index_count, b.tier_a_min, b.tier_a_max, true, false));
             }
         }
         if rt_gi {
@@ -2724,10 +2805,16 @@ impl KitRuntime {
     /// Everything wanted around the camera is resident (nothing requested,
     /// cooking or uploading).
     pub fn settled(&self) -> bool {
+        let split = self.near_pool.is_some();
+        let deferred_waiting_on_free = self.freed.iter().any(|&f| f)
+            && self.slots.iter().any(|(k, s)| {
+                matches!(s, Slot::Deferred) && (!split || self.freed[usize::from(k.1 != RUNG_NEAR)])
+            });
         self.updates > 0
             && self.outbox.is_empty() // hitch
             && self.pending.lock().unwrap().is_empty()
             && self.in_flight.load(Ordering::SeqCst) == 0
+            && !deferred_waiting_on_free
             && self.slots.values().all(|s| matches!(s, Slot::Resident(_) | Slot::Deferred)) // + deferred (waits for space, not for work)
     }
 

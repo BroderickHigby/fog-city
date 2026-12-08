@@ -22,6 +22,7 @@ mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
 mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
 mod station_modular; // Embarcadero & reusable modular station F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
+mod station_heroes; // Hyper-realistic individual Clipper TVM & animated Elevator F_UV0_MAPS hero GLBs (`--uv0-maps`)
 mod subway_life; // Embarcadero commuters, ticketed faregate physics, TVM/booth prompts (`--subway`)
 mod park_aaa_assets;
 mod ggb_heroes; // Golden Gate Bridge F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
@@ -1452,6 +1453,12 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --subway             Underground Embarcadero Station blockout, stairwells, escalators & lift (opt-in; world switch)\n\
     --subway-art         With --subway: baked Blender station art & 4K CC0 materials (--no-station-textures: flat)\n\
     --interior-volumes   Multi-volume interior lighting, sealing, depth haze & local cubemap probes (auto with --subway/--supermarket/--interior-pbr; --no-interior-volumes: legacy)\n\
+    --station-patina     Lived-in station human wear, worn multi-walk stairs, damp reflective recesses & directional lighting (auto with --subway; --no-station-patina: clean/flat)\n\
+    --station-gi         Recursive temporal visibility-bitmask multi-bounce SSGI inside underground stations (auto with --station-patina; --no-station-gi: off)\n\
+    --global-gi          Unified engine-wide multi-bounce SSGI across streets and interiors (opt-in; off in all presets; --no-global-gi: off)\n\
+    --hybrid-reflect     Unified hybrid reflections: textured Hi-Z SSR first with hardware RT fallback (opt-in; off in all presets; --no-hybrid-reflect: off)\n\
+    --radiance-cache     Real-time world-space cascaded DDGI multi-bounce radiance cache (opt-in; requires ray queries; off in all presets; --no-radiance-cache: off)\n\
+    --global-patina      Global material-class surface patina, stair wear & grounding citywide (opt-in; off in all presets; --no-global-patina: off)\n\
     --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
     --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
@@ -1557,8 +1564,8 @@ Display, world, capture, streaming & hardware:\n\
         play::play_look_defaults(raw, &mut a, &mut g);
         a.play_globals = Some(g);
     }
-    // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
-    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.lighting.path_trace || a.look.glass_rt || a.look.rt_shadows);
+    // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`, `--radiance-cache`) the device asks for ray queries.
+    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.lighting.path_trace || a.look.glass_rt || a.look.rt_shadows || a.look.radiance_cache);
     // (`--shade-fix`, off by default) before any pipeline or the traced prop library is made.
     eo_render::shade_fix::set_from_args(raw);
     // (`--lawn-mix`, `--lawn-kinds`, `--lawn-photoreal`, `--foliage-photoreal`; off by default on medium, enabled by `--play-look` via PlayGlobals)
@@ -1917,6 +1924,10 @@ pub struct World {
     pub station_zone: Option<eo_render::sky::StationZone>,
     /// (`--subway-art`) its textured materials, resolved to the CC0 layers in models.rs.
     pub station_textures: Option<station::Textures>,
+    /// (`--uv0-maps`, `--subway`) dynamic 72-inch clear polycarbonate Next-Gen faregate door
+    /// leaves and emerald Clipper tap-confirmation beacons handed directly to `SubwayLife`.
+    pub hero_faregate_leaves: Vec<subway_life::DoorLeaf>,
+    pub hero_faregate_beacons: Vec<subway_life::GateBeacon>,
     /// The lifts in the collision world's order (eo-net `decks_of`), and their cars as drawn (lifts.rs), cut from
     /// the scene's vertices while it holds them: the clip bench's rides (`"ride"`).
     pub lift_defs: Vec<eo_player::LiftDef>,
@@ -2390,6 +2401,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // below after terrain detail relief is installed (`--no-uv0-maps` skips loading and keeps UV0_MAPS off).
     let mut hero_uv0 = models::HeroUv0Registry::new();
     let mut station_modular_idx: Option<usize> = None;
+    let mut station_heroes_idx: Option<usize> = None;
     let mut ggb_heroes_idx: Option<usize> = None;
     let mut city_heroes_idx: Option<usize> = None;
     if uv0_maps_enabled() && kit_lib.is_some() {
@@ -2397,6 +2409,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             let loaded = station_modular::StationModularAssets::load(&paths.repo_root, &mut authored.materials);
             if !loaded.is_empty() {
                 station_modular_idx = Some(hero_uv0.register(loaded.into_library()));
+            }
+        }
+        if eo_landmarks::features::subway() || args.landmarks {
+            let loaded = station_heroes::StationHeroAssets::load(&paths.repo_root, &mut authored.materials);
+            if !loaded.is_empty() {
+                station_heroes_idx = Some(hero_uv0.register(loaded.into_library()));
             }
         }
         if args.landmarks {
@@ -2957,7 +2975,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let world_decals_on = world_decals_enabled();
     eo_render::cc0_decals::set_world_decals_enabled(world_decals_on);
     eo_render::cc0_decals::set_world_decals(Vec::new());
-    if eo_landmarks::features::subway() && (station_modular_idx.is_some() || world_decals_on) {
+    let mut hero_faregate_leaves = Vec::new();
+    let mut hero_faregate_beacons = Vec::new();
+    if eo_landmarks::features::subway() && (station_modular_idx.is_some() || station_heroes_idx.is_some() || world_decals_on) {
         let station_ground = |x: f64, z: f64| elevation.sample(x, z).unwrap_or(0.0);
         match station_modular::build_embarcadero_deck(&station_ground) {
             Ok(build) => {
@@ -2967,6 +2987,22 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     eprintln!(
                         "station modular heroes: placed {} instances ({} tris, {} assets)",
                         stats.instances, stats.triangles, stats.assets_loaded
+                    );
+                }
+                if let Some(lib) = station_heroes_idx.and_then(|i| hero_uv0.get(i)) {
+                    let placements = station_heroes::plan_embarcadero_static_heroes(&build);
+                    let stats = station_modular::append_placements_with_library(lib, &mut scene, &authored.materials, &placements);
+                    let (fg_leaves, fg_beacons, fg_stats) = station_heroes::append_hero_faregate_doors_and_beacons(
+                        lib,
+                        &mut scene,
+                        &authored.materials,
+                        &build,
+                    );
+                    hero_faregate_leaves = fg_leaves;
+                    hero_faregate_beacons = fg_beacons;
+                    eprintln!(
+                        "station hyper heroes: placed {} static ({} tris) + {} faregate animated ({} tris, {} assets)",
+                        stats.instances, stats.triangles, fg_stats.instances, fg_stats.triangles, stats.assets_loaded
                     );
                 }
                 if world_decals_on {
@@ -3128,8 +3164,32 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 dock_walls = floating_dock_walls(&set.structures, sea);
             }
         }
-        let lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
+        let mut lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
         lift_defs = set.access.as_deref().map(|a| eo_net::game::decks_of(a).lifts).unwrap_or_default();
+        if eo_landmarks::features::lift_interior()
+            && !lm.lift_parts.is_empty()
+            && let Some(lib) = station_heroes_idx.and_then(|i| hero_uv0.get(i))
+            && let Some(access) = set.access.as_deref()
+        {
+            let access_lifts: Vec<eo_landmarks::access::Lift> = access
+                .decks
+                .iter()
+                .flat_map(|d| d.lifts.iter().cloned())
+                .collect();
+            let lstats = station_heroes::upgrade_lift_parts_with_heroes(
+                lib,
+                &mut scene,
+                &authored.materials,
+                &access_lifts,
+                &mut lm.lift_parts,
+            );
+            if lstats.instances > 0 {
+                eprintln!(
+                    "elevator hero rigs: upgraded {} moving lift parts ({} tris)",
+                    lstats.instances, lstats.triangles
+                );
+            }
+        }
         lift_cars = (!lm.lift_parts.is_empty()).then(|| std::sync::Mutex::new(lifts::LiftVisuals::new(&scene.vertices, &lm.lift_parts, &lift_defs)));
         // the cars as they stand between rides, in the scene before it is drawn in any mode (a tower's out of sight)
         if let Some(Ok(mut cars)) = lift_cars.as_ref().map(|c| c.lock()) {
@@ -3259,7 +3319,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
