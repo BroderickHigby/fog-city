@@ -17,18 +17,23 @@ fn gf_inv_depth(p: vec2<i32>, dims: vec2<i32>) -> f32 {
 }
 
 // The inverse view depth's step per texel along one axis: the smaller one-sided
-// step (a silhouette's far side left out). In perspective projection, `1 / z` is
-// exact-linear on any flat 3D plane (floor, wall, ceiling) even at grazing angles.
+// step (a silhouette's far side left out), rejected when even the smaller side is
+// a silhouette jump (e.g. a 1-texel pole, wire, or window mullion against sky or
+// a far facade) so foreground/background depth planes never bridge across an edge.
+// In perspective projection, `1 / z` is exact-linear on any flat 3D plane (floor,
+// wall, ceiling) even at grazing angles.
 fn gf_slope(izc: f32, a: f32, b: f32) -> f32 {
     let da = izc - a;
     let db = b - izc;
+    var s: f32;
     if (a <= 0.0) {
-        return select(0.0, db, b > 0.0);
+        s = select(0.0, db, b > 0.0);
+    } else if (b <= 0.0) {
+        s = da;
+    } else {
+        s = select(da, db, abs(db) < abs(da));
     }
-    if (b <= 0.0) {
-        return da;
-    }
-    return select(da, db, abs(db) < abs(da));
+    return select(0.0, s, abs(s) <= 0.35 * izc);
 }
 
 // The 5-tap binomial (1 4 6 4 1) for crisp crevice AO.
@@ -78,6 +83,9 @@ fn ao_gi_filter(@builtin(global_invocation_id) gid: vec3<u32>) {
                 continue;
             }
             let iz_pred = izc + igx * f32(x) + igy * f32(y);
+            if (iz_pred <= 0.0) {
+                continue;
+            }
             let off = abs(1.0 - z * iz_pred) * zc;
             let plane_w = exp(-off / tol);
             let s = textureLoad(gf_in, q, 0);

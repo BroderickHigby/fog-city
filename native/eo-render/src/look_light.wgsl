@@ -1325,7 +1325,19 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // visibility would darken that same lighting a second time.
     var ao = s.ao * ao_vis;
 // sf:INTERIOR_VOLUMES+
-    if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
+    if (SF_GLOBAL_GI) {
+        // Under `--global-gi`, generalize interior floor AO ease and recessed micro-AO grounding
+        // to any sealed interior floor (`iv.seal_sky > 0.5 && n.y > 0.72`) and micro-AO volume
+        // without location/elevation hard forks.
+        if (iv.seal_sky > 0.5 && n.y > 0.72) {
+            let fl_ease = smoothstep(0.5, 0.85, iv.seal_sky) * smoothstep(0.72, 0.85, n.y);
+            let ao_s = pow(clamp(ao_vis, 0.0, 1.0), 1.15);
+            ao = s.ao * mix(ao_vis, mix(1.0, ao_s, 0.58), fl_ease);
+        } else if (iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u) {
+            let micro_p = mix(1.0, 1.42, clamp(max(iv.seal_sky, iv.weight * 0.85), 0.0, 1.0));
+            ao = s.ao * pow(clamp(ao_vis, 0.0, 1.0), micro_p);
+        }
+    } else if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
         // Deepen ambient occlusion inside recessed stair crevices, wall-floor coves, and damp ground pockets
         // while keeping smooth specular reflections alive below (`spec_occ`). On upward-facing honed
         // station floors (`n.y > 0.72`), ease broad 9.5 m horizon occlusion so open granite/marble floors
@@ -1338,6 +1350,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:end
+// sf:INTERIOR_PBR+
+    if (SF_GLOBAL_GI && LK_INTERIOR_PBR && sm_enc > 0.5 && n.y > 0.72) {
+        let sm_fl_ease = smoothstep(0.5, 0.85, sm_enc) * smoothstep(0.72, 0.85, n.y);
+        let ao_s = pow(clamp(ao_vis, 0.0, 1.0), 1.15);
+        ao = s.ao * mix(ao_vis, mix(1.0, ao_s, 0.58), sm_fl_ease);
+    }
+// sf:end
     if (SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0)) {
         ao = mix(s.ao * select(mix(ao_vis, 1., measured_front), 1., measured_room), 1., measured_wall);
     }
@@ -1346,7 +1365,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_AO_ALBEDO && ao_run(2u) && !(SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0))) {
         ao_d = s.ao * ao_multi_bounce_albedo(ao4.a, diffuse);
 // sf:INTERIOR_VOLUMES+
-        if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
+        if (SF_GLOBAL_GI) {
+            // Preserve Jimenez chromatic multi-bounce saturation across any sealed interior floor
+            // while keeping tight wall/stair/baseboard crevice occlusion crisp.
+            if (iv.seal_sky > 0.5 && n.y > 0.72) {
+                let fl_ease = smoothstep(0.5, 0.85, iv.seal_sky) * smoothstep(0.72, 0.85, n.y);
+                let ao_mb = ao_multi_bounce_albedo(ao4.a, diffuse);
+                ao_d = s.ao * mix(ao_mb, mix(vec3<f32>(1.0), ao_mb, 0.58), fl_ease);
+            } else if (iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u) {
+                let micro_w = 0.40 * clamp(max(iv.seal_sky, iv.weight * 0.85), 0.0, 1.0);
+                ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.24)), micro_w);
+            }
+        } else if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
             // Preserve Jimenez chromatic multi-bounce saturation in warm granite, bright marble,
             // and golden tactile corners while keeping tight crevice occlusion crisp.
             if (iv.seal_sky > 0.5 && n.y > 0.72) {
@@ -1354,6 +1384,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             } else {
                 ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.24)), 0.40);
             }
+        }
+// sf:end
+// sf:INTERIOR_PBR+
+        if (SF_GLOBAL_GI && LK_INTERIOR_PBR && sm_enc > 0.5 && n.y > 0.72) {
+            let sm_fl_ease = smoothstep(0.5, 0.85, sm_enc) * smoothstep(0.72, 0.85, n.y);
+            let ao_mb = ao_multi_bounce_albedo(ao4.a, diffuse);
+            ao_d = s.ao * mix(ao_mb, mix(vec3<f32>(1.0), ao_mb, 0.58), sm_fl_ease);
         }
 // sf:end
     }
@@ -1528,7 +1565,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (iv.seal_sky > 0.05) {
         lk_blend_rt_skip = true;
     }
-    if (iv.seal_sky > 0.5 && !glass && !kitchen && rough >= 0.10 && (ng.y < 0.70 || (SF_STATION_PATINA && world.y < 0.0))) {
+    if (iv.seal_sky > 0.5 && !glass && !kitchen && rough >= 0.10 && (ng.y < 0.70 || (!SF_HYBRID_REFLECT && SF_STATION_PATINA && world.y < 0.0))) {
         lk_iv_skip_rt = true;
     }
 // sf:end
@@ -1563,7 +1600,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     var spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
 // sf:INTERIOR_VOLUMES+
-    if (SF_STATION_PATINA && iv.seal_sky > 0.05 && !glass && ng.y > 0.70 && rough <= 0.48 && world.y < 1.8) {
+    if (((SF_GLOBAL_GI || SF_HYBRID_REFLECT) || (SF_STATION_PATINA && world.y < 1.8)) && iv.seal_sky > 0.05 && !glass && ng.y > 0.70 && rough <= 0.48) {
         // Complement deeply occluded damp recessed ground & honed/burnished granite and marble with
         // crisp real-time grazing reflections (SSR + RT reflections + parallax probes) off the floor.
         let damp_refl_keep = 1.0 - smoothstep(0.18, 0.48, rough);
@@ -1708,8 +1745,21 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // The bounce is outgoing Lambert radiance (bounce x diffuse albedo), added
     // outside the occlusion multiply as the JS adds it on the emissive slot.
     var bounce = ao4.rgb * diffuse;
+    var gi_iv_seal = 0.0;
 // sf:INTERIOR_VOLUMES+
-    if (SF_STATION_PATINA && iv.seal_sky > 0.5 && world.y < 1.8) {
+    gi_iv_seal = iv.seal_sky;
+    if (SF_GLOBAL_GI) {
+        if (iv.seal_sky > 0.5) {
+            if (n.y > 0.72) {
+                // Lift upward-facing sealed interior floor multi-bounce pools & poster/sign color bleed.
+                let fl_w = smoothstep(0.5, 0.85, iv.seal_sky) * smoothstep(0.72, 0.85, n.y);
+                bounce = bounce * mix(1.0, 1.25, fl_w);
+            } else if (abs(n.y) < 0.35 && s.ao < 0.45) {
+                // Keep tight wall/fascia reveals and recessed pockets darkly sculpted.
+                bounce = bounce * mix(0.45, 1.0, smoothstep(0.18, 0.45, s.ao));
+            }
+        }
+    } else if (SF_STATION_PATINA && iv.seal_sky > 0.5 && world.y < 1.8) {
         if (n.y > 0.72) {
             // Lift upward-facing honed station floor multi-bounce pools & poster color bleed
             // so `--station-gi` ON cleanly brightens granite/marble floors (`ΔY > 0`).
@@ -1720,6 +1770,26 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:end
+// sf:INTERIOR_PBR+
+    if (SF_GLOBAL_GI && LK_INTERIOR_PBR && sm_enc > 0.5 && gi_iv_seal <= 0.5) {
+        gi_iv_seal = max(gi_iv_seal, sm_enc);
+        if (n.y > 0.72) {
+            let sm_fl_w = smoothstep(0.5, 0.85, sm_enc) * smoothstep(0.72, 0.85, n.y);
+            bounce = bounce * mix(1.0, 1.25, sm_fl_w);
+        }
+    }
+// sf:end
+    if (SF_GLOBAL_GI) {
+        // Smoothly lift outdoor & night multi-bounce consumption outside sealed interiors while
+        // preserving crisp contact crevices (`s.ao * ao_vis` near 0 keeps unboosted grounding).
+        let out_gi = 1.0 - smoothstep(0.5, 0.85, gi_iv_seal);
+        if (out_gi > 0.001) {
+            let night_gi = 1.0 - smoothstep(-0.04, 0.08, look.sun.y);
+            let crevice_keep = smoothstep(0.08, 0.42, s.ao * ao_vis);
+            let out_lift = mix(1.08, 1.16, night_gi);
+            bounce = bounce * mix(1.0, mix(0.85, out_lift, crevice_keep), out_gi);
+        }
+    }
 // sf:GARAGE_LIGHTS+
     // (`--garage-enclosure`) attenuate outdoor far-sun-map `ao_sun_bounce` and screen-space
     // exterior bleed inside covered decks so IGN bounce noise never amplifies under indoor exposure.
@@ -1764,14 +1834,29 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         night_b = night_b * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         if (night_b > 0.001) {
-            // surfaces_ao.wgsl clamps per-sample radiance at raw AO_RADIANCE_CAP=4.0 unscaled by exposure;
-            // cap by peak RGB channel (not luma, since pure-red brake/taillight bounce has luma = 0.21*R)
-            // at dusk & night so stochastic bounce rays never stamp pink/red specks onto dark walls (`10`, `06b`).
-            let b_cap = 0.032 / max(look.key.w, 0.5);
-            let b_pk = max(max(ao4.r, ao4.g), ao4.b);
-            if (b_pk > 1e-6) {
-                let b_soft = b_cap * (b_pk / (b_pk + b_cap));
-                bounce = mix(bounce, ao4.rgb * (b_soft / b_pk) * diffuse, night_b);
+            if (SF_GLOBAL_GI) {
+                // Under `--global-gi`, `surfaces_ao_gi.wgsl` already applies exposure-normalized
+                // soft-shoulder radiance, bare-lamp spike damping, and 1/z bilateral filtering;
+                // keep a generous C1 soft-shoulder above `0.45 * inv_exp` (asymptote `0.90 * inv_exp`)
+                // so neon signs, storefronts, signals, and headlights bounce vividly at night without
+                // speckling dark walls.
+                let b_knee = 0.45 / max(look.key.w, 0.25);
+                let b_pk = max(max(ao4.r, ao4.g), ao4.b);
+                if (b_pk > b_knee) {
+                    let d = b_pk - b_knee;
+                    let b_soft = b_knee + b_knee * (d / (d + b_knee));
+                    bounce = mix(bounce, bounce * (b_soft / b_pk), night_b);
+                }
+            } else {
+                // surfaces_ao.wgsl clamps per-sample radiance at raw AO_RADIANCE_CAP=4.0 unscaled by exposure;
+                // cap by peak RGB channel (not luma, since pure-red brake/taillight bounce has luma = 0.21*R)
+                // at dusk & night so stochastic bounce rays never stamp pink/red specks onto dark walls (`10`, `06b`).
+                let b_cap = 0.032 / max(look.key.w, 0.5);
+                let b_pk = max(max(ao4.r, ao4.g), ao4.b);
+                if (b_pk > 1e-6) {
+                    let b_soft = b_cap * (b_pk / (b_pk + b_cap));
+                    bounce = mix(bounce, ao4.rgb * (b_soft / b_pk) * diffuse, night_b);
+                }
             }
         }
     }

@@ -50,28 +50,29 @@ fn gi_ign(p: vec2<f32>) -> f32 {
 
 // A sample's radiance as a bounce: under the base pass's ceiling, and by day
 // at most a white diffuse surface's under the whole rig (eo-look `diffuse_cap`:
-// a glint is light sent one way, not to the point). Inside a sky-sealed
-// interior volume (`iv_in`), preserve diffuse, marble, and backlit poster
-// radiance 1:1 linearly up to `1.15 * iv_inv_exp`, then compress smoothly with
-// a C1 soft-shoulder ceiling (`2.45 * iv_inv_exp`) and gentle HDR bare-lamp
-// spike roll-off strictly above `3.5 * iv_inv_exp` so vivid color bleeding stays
-// rich without lamp fireflies.
-fn gi_radiance(sp: vec2<i32>, dims: vec2<i32>, iv_in: bool) -> vec3<f32> {
+// a glint is light sent one way, not to the point). Under `--global-gi`
+// (`SF_GLOBAL_GI`, engine-wide) or inside a sky-sealed interior volume (`iv_in`),
+// preserve diffuse, sunlit facade, marble, neon, storefront, and backlit poster
+// radiance 1:1 linearly up to an exposure-normalized `knee`, then compress
+// smoothly with a C1 soft-shoulder (`knee + headroom`) and HDR bare-lamp/glint
+// spike roll-off strictly above `3.5 * inv_exp` so vivid color bleeding stays
+// rich across day, night, and interiors without fireflies.
+fn gi_radiance(sp: vec2<i32>, dims: vec2<i32>, iv_in: bool, enclosure: f32) -> vec3<f32> {
     let raw = max(textureLoad(ao_hdr_in, clamp(sp, vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(0.0));
-    if (iv_in) {
-        let iv_inv_exp = 1.0 / max(look.key.w, 0.25);
+    if (SF_GLOBAL_GI || iv_in) {
+        let inv_exp = 1.0 / max(look.key.w, 0.25);
         let r_pk = max(raw.r, max(raw.g, raw.b));
         if (r_pk <= 1e-5) {
             return vec3<f32>(0.0);
         }
-        let knee = 1.15 * iv_inv_exp;
-        let headroom = 1.30 * iv_inv_exp; // C1 asymptote at knee + headroom = 2.45 * iv_inv_exp
+        let knee = select(1.15, mix(1.65, 1.15, enclosure), SF_GLOBAL_GI) * inv_exp;
+        let headroom = select(1.30, mix(1.65, 1.30, enclosure), SF_GLOBAL_GI) * inv_exp; // C1 asymptote at knee + headroom
         var out_pk = r_pk;
         if (r_pk > knee) {
             let d = r_pk - knee;
             out_pk = knee + headroom * (d / (d + headroom));
         }
-        let spike_damp = smoothstep(10.0 * iv_inv_exp, 3.5 * iv_inv_exp, r_pk);
+        let spike_damp = smoothstep(10.0 * inv_exp, 3.5 * inv_exp, r_pk);
         return raw * ((out_pk / r_pk) * mix(0.42, 1.0, spike_damp));
     }
     var rad = min(raw, vec3<f32>(AO_RADIANCE_CAP));
@@ -178,19 +179,41 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var gi_macro_reach = 0.0;
     var gi_macro_vis = 0.0;
     var gi_sun_seal = 0.0;
+    var gi_iv_seal_sky = 0.0;
+    var gi_iv_weight = 0.0;
 // sf:INTERIOR_VOLUMES_ALL+
     let gi_iv = iv_eval(world);
     gi_iv_in = gi_iv.weight > 0.05;
     gi_sun_seal = gi_iv.seal_sun;
-    let gi_micro_reach_m = select(10.0, 14.0, SF_STATION_PATINA && world.y < 1.8);
+    gi_iv_seal_sky = gi_iv.seal_sky;
+    gi_iv_weight = gi_iv.weight;
+    let gi_micro_reach_m = select(select(10.0, 14.0, SF_STATION_PATINA && world.y < 1.8), 14.0, SF_GLOBAL_GI);
     gi_micro = vd < gi_micro_reach_m && gi_iv_in && (gi_iv.flags & IV_MICRO_AO) != 0u;
     if (gi_micro) {
         gi_tan_bias = mix(0.004, 0.03, smoothstep(0.5, 8.0, vd));
         gi_macro_reach = min(0.45 * focal / max(vd, 0.1), 42.0);
     }
 // sf:end
-    let gi_radius_m = select(GI_RADIUS_M, 9.5, gi_iv_in);
-    let gi_thick_m = select(GI_THICKNESS_M, 0.38, gi_iv_in);
+    var gi_sm_in = false;
+// sf:INTERIOR_PBR+
+    if (SF_GLOBAL_GI) {
+        gi_sm_in = ao_sm_inside(world);
+    }
+// sf:end
+    var gi_enclosure = 0.0;
+    if (SF_GLOBAL_GI) {
+        // Continuous physical enclosure in [0..1]: sealed interiors -> 1.0,
+        // dusk/night neon streets -> ~0.65, bright sunlit outdoor canyons -> 0.0.
+        let night_f = 1.0 - smoothstep(-0.04, 0.08, look.sun.y);
+        var iv_enc = clamp(max(gi_iv_seal_sky, gi_iv_weight * 0.85), 0.0, 1.0);
+        if (gi_sm_in) {
+            iv_enc = max(iv_enc, 0.92);
+        }
+        gi_enclosure = clamp(max(iv_enc, night_f * 0.65), 0.0, 1.0);
+    }
+    let gi_hi_budget = select(gi_iv_in, gi_iv_in || gi_enclosure > 0.70, SF_GLOBAL_GI);
+    let gi_radius_m = select(select(GI_RADIUS_M, 9.5, gi_iv_in), mix(7.0, 9.5, gi_enclosure), SF_GLOBAL_GI);
+    let gi_thick_m = select(select(GI_THICKNESS_M, 0.38, gi_iv_in), mix(GI_THICKNESS_M, 0.38, gi_enclosure), SF_GLOBAL_GI);
     let reach = min(gi_radius_m * focal / max(vd, 0.1), GI_MAX_REACH_SHARE * f32(dims.y));
     var sun_b = vec3<f32>(0.0);
     if (SF_SUN_BOUNCE && gi_sun_seal < 0.999) {
@@ -206,15 +229,17 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let fi = look.post2.w;
     let noise_out = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
-    // Indoors, decorrelate slice angle (`phi`), radial step jitter, and reach fade across
-    // orthogonal IGN fields + Weyl/R2 temporal sequences so compact bright posters & Exit
-    // signs never lock radial step phase to bearing (eliminating ceiling/floor slice banding).
+    // Decorrelate slice angle (`phi`), radial step jitter, and reach fade across orthogonal IGN
+    // fields + Weyl/R2 temporal sequences globally under `--global-gi` (and indoors) so compact
+    // bright sources (neon, storefronts, sunlit edges, posters, Exit signs) never lock radial
+    // step phase to bearing.
     let hp_f = vec2<f32>(hp);
-    let noise = select(noise_out, fract(gi_ign(hp_f) + fi * 0.61803399), gi_iv_in);
-    let jitter_base = select(fract(noise_out * 7.13 + 0.37), fract(gi_ign(hp_f.yx + vec2<f32>(17.0, 31.0)) + fi * 0.75487767), gi_iv_in);
-    let fade_base = select(fract(noise_out * 3.61 + 0.73), fract(gi_ign(vec2<f32>(hp_f.x + hp_f.y, hp_f.x - hp_f.y) + vec2<f32>(29.0, 11.0)) + fi * 0.56984029), gi_iv_in);
-    let gi_slices = select(i32(GI_SLICES), 2, gi_iv_in);
-    let gi_steps = select(i32(GI_STEPS), 14, gi_iv_in);
+    let gi_decorr = SF_GLOBAL_GI || gi_iv_in;
+    let noise = select(noise_out, fract(gi_ign(hp_f) + fi * 0.61803399), gi_decorr);
+    let jitter_base = select(fract(noise_out * 7.13 + 0.37), fract(gi_ign(hp_f.yx + vec2<f32>(17.0, 31.0)) + fi * 0.75487767), gi_decorr);
+    let fade_base = select(fract(noise_out * 3.61 + 0.73), fract(gi_ign(vec2<f32>(hp_f.x + hp_f.y, hp_f.x - hp_f.y) + vec2<f32>(29.0, 11.0)) + fi * 0.56984029), gi_decorr);
+    let gi_slices = select(i32(GI_SLICES), 2, gi_hi_budget);
+    let gi_steps = select(i32(GI_STEPS), 14, gi_hi_budget);
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
@@ -243,11 +268,11 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         for (var side = 0; side < 2; side = side + 1) {
             let sg = select(-1.0, 1.0, side == 1);
             let ss_id = f32(s * 2 + side);
-            let jitter = select(jitter_base, fract(jitter_base + 0.56984029 * ss_id), gi_iv_in);
-            let fade_rnd = select(fade_base, fract(fade_base + 0.73205081 * ss_id), gi_iv_in);
+            let jitter = select(jitter_base, fract(jitter_base + 0.56984029 * ss_id), gi_decorr);
+            let fade_rnd = select(fade_base, fract(fade_base + 0.73205081 * ss_id), gi_decorr);
             for (var j = 0; j < gi_steps; j = j + 1) {
                 let t = (f32(j) + jitter) / f32(gi_steps);
-                let t_rad = select(t * t, t * (0.12 + 0.88 * t), gi_iv_in);
+                let t_rad = select(t * t, t * (0.12 + 0.88 * t), gi_decorr);
                 let off = dir * sg * (t_rad * reach + 1.0);
                 let sp = px + vec2<i32>(round(off));
                 let S = ao_pos(sp, dims);
@@ -278,7 +303,7 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let bits = gi_bits(gi_cum(clamp(hf, lim0, lim1), n, lo, inv_total), gi_cum(clamp(hb, lim0, lim1), n, lo, inv_total));
                 let fresh = bits & ~mask;
                 if (fresh != 0u) {
-                    var s_rad = gi_radiance(sp, dims, gi_iv_in);
+                    var s_rad = gi_radiance(sp, dims, gi_iv_in, gi_enclosure);
                     if (SF_LANDMARK_ACCESS && deck_in_player(S.xyz + look.cam_pos.xyz)) {
                         s_rad = vec3<f32>(0.0);
                     }
@@ -338,14 +363,23 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (gi_micro && gi_macro_reach >= 2.0) {
             var mv = clamp(gi_macro_vis / norm, 0.0, 1.0);
             var mw = 1.0 - smoothstep(4.0, 10.0, vd);
-            if (SF_STATION_PATINA && world.y < 1.8) {
+            if (SF_GLOBAL_GI) {
+                mv = pow(mv, mix(1.0, 1.38, gi_enclosure));
+                mw = 1.0 - smoothstep(mix(4.0, 5.5, gi_enclosure), mix(10.0, 14.0, gi_enclosure), vd);
+            } else if (SF_STATION_PATINA && world.y < 1.8) {
                 mv = pow(mv, 1.38);
                 mw = 1.0 - smoothstep(5.5, 14.0, vd);
             }
             vis = min(vis, mix(1.0, mv, mw));
         }
         bounce = bounce / norm;
-        if (gi_iv_in && SF_STATION_PATINA) {
+        if (SF_GLOBAL_GI) {
+            // Continuous screen-space back-hemisphere compensation across the whole city:
+            // guarantees unconditional recursive multi-bounce convergence (`1.62 * 0.5 * 0.80 = 0.648 < 0.70`)
+            // so white walls/marble never diverge while sunlit canyons, night neon streets, and
+            // enclosed interiors share one energy-conserving bounce equation.
+            bounce = bounce * mix(1.18, 1.62, gi_enclosure);
+        } else if (gi_iv_in && SF_STATION_PATINA) {
             // Compensate screen-space back-hemisphere truncation indoors while guaranteeing
             // unconditional recursive multi-bounce convergence (`1.65 * 0.5 * 0.76 = 0.627 < 0.70`).
             bounce = bounce * 1.65;
