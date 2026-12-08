@@ -130,10 +130,20 @@ fn rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     var l = rt_hemi_radiance(d);
     var open = 1.0;
     if (h.hit) {
+// sf:RADIANCE_CACHE+
+        let rc_hit_p = o + d * h.t;
+        let rc_mb = rc_sample_irradiance(rc_hit_p, h.n, -d);
+        let hit_sky_eff = rt.params.z * (1.0 - 0.85 * rc_mb.a);
+// sf:RADIANCE_CACHE-
+        let hit_sky_eff = rt.params.z;
+// sf:end
 // sf:RT_REFINE-
-        l = rt_hit_light(h, o, d, rt.params.z, 2.0 * rt.fwd.w);
+        l = rt_hit_light(h, o, d, hit_sky_eff, 2.0 * rt.fwd.w);
 // sf:RT_REFINE+
-        l = rt_hit_light(h, o, d, rt.params.z, 2.0 * rt.fwd.w, 0.55);
+        l = rt_hit_light(h, o, d, hit_sky_eff, 2.0 * rt.fwd.w, 0.55);
+// sf:end
+// sf:RADIANCE_CACHE+
+        l = l + rc_mb.rgb * (h.albedo / LK_PI) * (0.85 * rc_mb.a);
 // sf:end
         open = 0.0;
     }

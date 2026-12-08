@@ -26,8 +26,12 @@ pub mod button {
     pub const SHIFT_DIRECTION: u16 = 512;
     pub const KEYBOARD_FORWARD: u16 = 1024;
     pub const KEYBOARD_REVERSE: u16 = 2048;
+    /// Two-bit interactive elevator floor tap (`0` = none, `1..=3` = floor 1..3).
+    pub const LIFT_FLOOR_LO: u16 = 4096;
+    pub const LIFT_FLOOR_HI: u16 = 8192;
+    pub const LIFT_FLOOR_MASK: u16 = LIFT_FLOOR_LO | LIFT_FLOOR_HI;
     /// The taps (act on one step; a stood-in input drops them).
-    pub const TAPS: u16 = JUMP | VEHICLE_TOGGLE | INTERACT | SHIFT_DIRECTION;
+    pub const TAPS: u16 = JUMP | VEHICLE_TOGGLE | INTERACT | SHIFT_DIRECTION | LIFT_FLOOR_MASK;
 }
 
 /// One fixed step's input as sent (9 bytes).
@@ -81,6 +85,7 @@ impl NetInput {
                 b |= bit;
             }
         }
+        b |= u16::from(s.lift_floor.min(3)) << 12;
         NetInput { move_x: q_signed(s.move_x), move_y: q_signed(s.move_y), throttle: q_unit(s.throttle), brake: q_unit(s.brake), steer: q_signed(s.steer), buttons: b, yaw: quantize_yaw(yaw) }
     }
 
@@ -102,6 +107,7 @@ impl NetInput {
             handbrake: b(button::HANDBRAKE),
             look_behind: b(button::LOOK_BEHIND),
             interact: b(button::INTERACT),
+            lift_floor: ((self.buttons & button::LIFT_FLOOR_MASK) >> 12) as u8,
             keyboard_forward: b(button::KEYBOARD_FORWARD),
             keyboard_reverse: b(button::KEYBOARD_REVERSE),
         }
@@ -311,12 +317,25 @@ pub fn write_player_state(s: &PlayerState, out: &mut Vec<u8>) {
     let moving_support = c.support_velocity != [0.0; 3];
     let flooding = s.vehicles.iter().any(|v| v.flood_ticks != 0);
     let gearbox = s.vehicles.iter().any(|v| v.transmission.gear != 0 || v.transmission.shift_left != 0);
-    if gearbox || flooding || moving_support || s.vehicles.iter().any(|v| v.config != VehicleConfig::default()) {
-        out.put_u8(if gearbox { 4 } else if flooding { 3 } else if moving_support { 2 } else { 1 });
+    let shafts = !s.lift_shafts.is_empty() || s.active_lift_shaft.is_some();
+    if shafts || gearbox || flooding || moving_support || s.vehicles.iter().any(|v| v.config != VehicleConfig::default()) {
+        out.put_u8(if shafts { 5 } else if gearbox { 4 } else if flooding { 3 } else if moving_support { 2 } else { 1 });
         for v in &s.vehicles { put_vehicle_config(out, v.config); }
-        if moving_support || flooding || gearbox { for v in c.support_velocity { out.put_f64(v); } }
-        if flooding || gearbox { for v in &s.vehicles { out.put_u16(v.flood_ticks); } }
-        if gearbox { for v in &s.vehicles { out.put_u8(v.transmission.gear); out.put_u8(v.transmission.shift_left); } }
+        if moving_support || flooding || gearbox || shafts { for v in c.support_velocity { out.put_f64(v); } }
+        if flooding || gearbox || shafts { for v in &s.vehicles { out.put_u16(v.flood_ticks); } }
+        if gearbox || shafts { for v in &s.vehicles { out.put_u8(v.transmission.gear); out.put_u8(v.transmission.shift_left); } }
+        if shafts {
+            out.put_u8(s.active_lift_shaft.map_or(0, |i| i.saturating_add(1)));
+            let count = s.lift_shafts.len().min(u8::MAX as usize);
+            out.put_u8(count as u8);
+            for sh in &s.lift_shafts[..count] {
+                out.put_u8(sh.stop);
+                out.put_u8(sh.target);
+                out.put_u8(sh.phase as u8);
+                out.put_u8(sh.queued_call);
+                out.put_u32(sh.step);
+            }
+        }
     }
 }
 
@@ -373,13 +392,29 @@ pub fn read_player_state(data: &[u8]) -> Result<PlayerState, Truncated> {
     }
     let lf = r.u8()?;
     let lift = if lf & 1 != 0 { Some(eo_player::lift::LiftRide { up: lf & 2 != 0, lift: r.u32()?, step: r.u32()? }) } else { None };
+    let mut active_lift_shaft = None;
+    let mut lift_shafts = Vec::new();
     if r.remaining() > 0 {
         let version = r.u8()?;
-        if !matches!(version, 1..=4) { return Err(Truncated); }
+        if !matches!(version, 1..=5) { return Err(Truncated); }
         for v in &mut vehicles { v.config = get_vehicle_config(&mut r)?; }
         if version >= 2 { character.support_velocity = [r.f64()?, r.f64()?, r.f64()?]; }
         if version >= 3 { for car in &mut vehicles { car.flood_ticks = r.u16()?; } }
         if version >= 4 { for car in &mut vehicles { car.transmission.gear = r.u8()?; car.transmission.shift_left = r.u8()?; } }
+        if version >= 5 {
+            let active = r.u8()?;
+            active_lift_shaft = if active == 0 { None } else { Some(active - 1) };
+            let count = r.u8()? as usize;
+            lift_shafts.reserve(count);
+            for _ in 0..count {
+                let stop = r.u8()?;
+                let target = r.u8()?;
+                let phase = eo_player::lift::ShaftPhase::from_u8(r.u8()?).ok_or(Truncated)?;
+                let queued_call = r.u8()?;
+                let step = r.u32()?;
+                lift_shafts.push(eo_player::lift::ShaftState { stop, target, phase, step, queued_call });
+            }
+        }
         if r.remaining() != 0 { return Err(Truncated); }
     }
     Ok(PlayerState {
@@ -397,6 +432,8 @@ pub fn read_player_state(data: &[u8]) -> Result<PlayerState, Truncated> {
         ticks,
         vehicles,
         lift,
+        lift_shafts,
+        active_lift_shaft,
         // (the swimmer's state is not on the wire: network play has no water column to swim in)
         swim: Default::default(),
     })
@@ -495,5 +532,41 @@ mod tests {
             write_player_state(&st, &mut b);
             assert_eq!(read_player_state(&b).unwrap(), st, "the ride {lift:?} round trips");
         }
+    }
+
+    #[test]
+    fn interactive_lift_floor_input_and_shaft_states_round_trip_exactly() {
+        for floor in 0u8..=3 {
+            let s = StepInput { lift_floor: floor, move_y: 0.5, ..Default::default() };
+            let q = NetInput::quantize(&s, 1.25);
+            let back = q.step_input();
+            assert_eq!(back.lift_floor, floor);
+            assert_eq!(NetInput { buttons: q.buttons & !button::TAPS, ..q }.step_input().lift_floor, 0);
+        }
+        let st = PlayerState {
+            ticks: 420,
+            yaw: -0.75,
+            active_lift_shaft: Some(1),
+            lift_shafts: vec![
+                eo_player::lift::ShaftState {
+                    stop: 1,
+                    target: 0,
+                    phase: eo_player::lift::ShaftPhase::Moving,
+                    step: 137,
+                    queued_call: 2,
+                },
+                eo_player::lift::ShaftState {
+                    stop: 0,
+                    target: 0,
+                    phase: eo_player::lift::ShaftPhase::Open,
+                    step: 45,
+                    queued_call: eo_player::lift::NO_CALL,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut buf = vec![];
+        write_player_state(&st, &mut buf);
+        assert_eq!(read_player_state(&buf).unwrap(), st);
     }
 }

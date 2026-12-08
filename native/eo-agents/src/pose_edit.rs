@@ -346,6 +346,8 @@ pub fn apply(sk: &BipSkeleton, edit: &Edit, p: &mut [Vec3], q: &mut [Quat], i: u
         Edit::StandUp => apply_stand_up(sk, p, q, u),
         Edit::LeanWall => apply_lean_wall(sk, p, q, u),
         Edit::PhoneBrowse => apply_phone_browse(sk, p, q, u),
+        Edit::FaregateTap => apply_faregate_tap(sk, p, q, u),
+        Edit::TvmUse => apply_tvm_use(sk, p, q, u),
     }
 }
 
@@ -1636,6 +1638,210 @@ fn apply_phone_browse(sk: &BipSkeleton, p: &mut [Vec3], q: &mut [Quat], u: f32) 
     apply_phone_hands(sk, p, q, r_hand_target, u, br);
 }
 
+/// `Edit::FaregateTap` — Smooth one-shot (`0.85 s`, `u: 0 -> 1`) commuter Clipper card / phone tap
+/// animation at a Next-Gen BART faregate: subtle forward-right lean toward the right-hand console
+/// (`-X` in Rocketbox `+Z`-forward space), gaze pitched down toward the glowing blue NFC reader,
+/// right arm sweeping cleanly forward & down onto the angled `1.06 m` reader pad (`u ~ 0.36..0.58`),
+/// and smooth arm retraction back into walking stance.
+fn apply_faregate_tap(sk: &BipSkeleton, p: &mut [Vec3], q: &mut [Quat], u: f32) {
+    let bfwd = reset_canonical(sk, p, q);
+    let bind_pitch = canonical_spine_pitch_deg(p);
+
+    // Smooth asymmetric reach -> crisp tap dwell -> natural retract bell (`tap in [0..1]`).
+    let smooth01 = |t: f32| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let rise = smooth01(u / 0.34);
+    let fall = 1.0 - smooth01((u - 0.56) / 0.40);
+    let tap = rise * fall;
+    // Small tactile dip right during the dwell (`u in 0.36..0.56`) as the card touches the pad.
+    let press = smooth01((u - 0.30) / 0.14) * (1.0 - smooth01((u - 0.50) / 0.14));
+
+    let (pelv, s0, s1, s2, neck, head) = (
+        joint("Bip01 Pelvis"),
+        joint("Bip01 Spine"),
+        joint("Bip01 Spine1"),
+        joint("Bip01 Spine2"),
+        joint("Bip01 Neck"),
+        joint("Bip01 Head"),
+    );
+
+    let toe_lift = 0.5
+        * ((0.015 - sk.pos[Side::Left.j("Toe0")].y).clamp(0.0, 0.005)
+            + (0.015 - sk.pos[Side::Right.j("Toe0")].y).clamp(0.0, 0.005));
+    // Slight forward + right weight transfer onto the lead foot as the commuter reaches to tap.
+    let target_pelv = Vec3::new(-0.024 * tap, sk.pos[pelv].y + toe_lift - 0.012 * tap, 0.045 * tap);
+    translate_all(p, target_pelv - p[pelv]);
+    rotate_deg(sk, p, q, pelv, Vec3::Y, -4.0 * tap);
+
+    // Natural forward lean + slight right twist toward the right-hand faregate Clipper deck.
+    rotate_deg(sk, p, q, s0, Vec3::X, -bind_pitch * 0.25 + 2.2 * tap);
+    rotate_deg(sk, p, q, s1, Vec3::X, -bind_pitch * 0.20 + 3.4 * tap);
+    rotate_deg(sk, p, q, s2, Vec3::X, -bind_pitch * 0.10 + 2.8 * tap);
+    rotate_deg(sk, p, q, s1, Vec3::Y, -4.5 * tap);
+    rotate_deg(sk, p, q, s2, Vec3::Y, -4.5 * tap);
+    rotate_deg(sk, p, q, neck, Vec3::X, 9.0 * tap + 2.0 * press);
+    rotate_deg(sk, p, q, head, Vec3::X, 13.5 * tap + 2.5 * press);
+    rotate_deg(sk, p, q, neck, Vec3::Y, -5.5 * tap);
+    rotate_deg(sk, p, q, head, Vec3::Y, -7.5 * tap);
+
+    // Grounded stride-pause stance (both soles planted on `y = 0`, right foot slightly forward).
+    let l_hip_x = sk.pos[Side::Left.j("Thigh")].x - sk.pos[pelv].x;
+    let r_hip_x = sk.pos[Side::Right.j("Thigh")].x - sk.pos[pelv].x;
+    plant_grounded_foot(
+        sk,
+        p,
+        q,
+        Side::Left,
+        l_hip_x.abs() + 0.028,
+        -0.055,
+        Vec3::new(0.10, 0.0, 0.995),
+        Vec3::new(0.10, 0.0, 0.995),
+        bfwd,
+    );
+    plant_grounded_foot(
+        sk,
+        p,
+        q,
+        Side::Right,
+        -r_hip_x.abs() - 0.032,
+        0.105,
+        Vec3::new(-0.10, 0.0, 0.995),
+        Vec3::new(-0.10, 0.0, 0.995),
+        bfwd,
+    );
+
+    // Right arm: smooth arc from ready-at-hip to directly over the 1.06 m angled blue Clipper NFC pad!
+    rotate_deg(sk, p, q, Side::Right.j("Clavicle"), Vec3::Y, 10.0 * tap);
+    rotate_deg(sk, p, q, Side::Right.j("Clavicle"), Vec3::Z, -5.0 * tap);
+    let r_sh = p[Side::Right.j("UpperArm")];
+    let r_rest = Vec3::new(r_sh.x - 0.02, p[pelv].y + 0.04, r_sh.z + 0.14);
+    let r_tap_pos = Vec3::new(r_sh.x - 0.14, (p[pelv].y + 0.14).clamp(0.98, 1.14) - 0.035 * press, r_sh.z + 0.41);
+    let r_target = r_rest.lerp(r_tap_pos, tap);
+    let r_pole = Vec3::new(-0.55, -0.72, -0.42);
+    reach_arm(sk, p, q, Side::Right, r_target, r_pole);
+
+    // Rotate palm face-downward (`palm_norm ~ (0, -0.82, 0.52)`) on tap so phone/Clipper card taps flat on NFC pad.
+    let fingers_dir = Vec3::new(-0.26 * tap, -0.22 - 0.16 * press, 0.94).normalize();
+    let palm_norm = Vec3::new(0.35 * (1.0 - tap), -0.80 * tap + 0.15 * (1.0 - tap), 0.45 * tap).normalize();
+    orient_hand_smooth(sk, p, q, Side::Right, fingers_dir, palm_norm);
+    for (k, deg) in [
+        (0, [14.0, 20.0, 14.0]),
+        (1, [22.0, 34.0, 20.0]),
+        (2, [26.0, 38.0, 22.0]),
+        (3, [30.0, 40.0, 24.0]),
+        (4, [34.0, 42.0, 26.0]),
+    ] {
+        curl_finger_chain(sk, p, q, Side::Right, k, deg);
+    }
+
+    // Left arm: relaxed natural hang with subtle counterbalance swing.
+    rotate_deg(sk, p, q, Side::Left.j("Clavicle"), Vec3::Z, 2.0);
+    let l_sh = p[Side::Left.j("UpperArm")];
+    let l_target = Vec3::new(l_sh.x + 0.045, p[pelv].y - 0.06, l_sh.z + 0.04 - 0.06 * tap);
+    reach_arm(sk, p, q, Side::Left, l_target, Vec3::new(0.45, -0.78, -0.44));
+    orient_hand_smooth(sk, p, q, Side::Left, Vec3::new(-0.08, -0.94, 0.32).normalize(), Vec3::new(-0.96, -0.10, -0.24).normalize());
+    curl_relaxed_hand(sk, p, q, Side::Left, 0.65);
+}
+
+/// `Edit::TvmUse` — Looping (`4.0 s`) commuter interacting with a Clipper Ticket Vending Machine:
+/// grounded upright stance facing the machine, gaze tracking between the upper touchscreen and lower
+/// payment deck, right hand raising cleanly to poke touchscreen buttons (`u ~ 0.25`) and tap/enter PIN (`u ~ 0.70`).
+fn apply_tvm_use(sk: &BipSkeleton, p: &mut [Vec3], q: &mut [Quat], u: f32) {
+    let bfwd = reset_canonical(sk, p, q);
+    let bind_pitch = canonical_spine_pitch_deg(p);
+    let tau = std::f32::consts::TAU;
+    let br = breath_wave(u, 2.0);
+    let sway = (tau * u).sin();
+
+    // Two clean periodic touch/poke pulses (upper screen option at u=0.25, lower keypad/NFC at u=0.72)
+    // using periodic cosine bumps so loop endpoints `u = 0.0` and `u = 1.0` match identically!
+    let bump = |center: f32, width: f32| -> f32 {
+        let mut d = (u - center).abs();
+        if d > 0.5 {
+            d = 1.0 - d;
+        }
+        let t = (1.0 - d / width).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let screen_poke = bump(0.25, 0.16);
+    let lower_poke = bump(0.72, 0.16);
+    let look_low = bump(0.72, 0.24);
+
+    let (pelv, s0, s1, s2, neck, head) = (
+        joint("Bip01 Pelvis"),
+        joint("Bip01 Spine"),
+        joint("Bip01 Spine1"),
+        joint("Bip01 Spine2"),
+        joint("Bip01 Neck"),
+        joint("Bip01 Head"),
+    );
+
+    let toe_lift = 0.5
+        * ((0.015 - sk.pos[Side::Left.j("Toe0")].y).clamp(0.0, 0.005)
+            + (0.015 - sk.pos[Side::Right.j("Toe0")].y).clamp(0.0, 0.005));
+    let target_pelv = Vec3::new(0.014 * sway, sk.pos[pelv].y + toe_lift - 0.004, 0.012 * (screen_poke + lower_poke));
+    translate_all(p, target_pelv - p[pelv]);
+
+    rotate_deg(sk, p, q, s0, Vec3::X, -bind_pitch * 0.25 + 1.0);
+    rotate_deg(sk, p, q, s1, Vec3::X, -bind_pitch * 0.20 + 1.4 - 1.2 * br);
+    rotate_deg(sk, p, q, s2, Vec3::X, -bind_pitch * 0.10 + 1.4 - 1.0 * br);
+    rotate_deg(sk, p, q, neck, Vec3::X, 4.0 + 7.5 * look_low);
+    rotate_deg(sk, p, q, head, Vec3::X, 6.0 + 9.5 * look_low);
+    rotate_deg(sk, p, q, head, Vec3::Y, -4.0 * sway);
+
+    let l_hip_x = sk.pos[Side::Left.j("Thigh")].x - sk.pos[pelv].x;
+    let r_hip_x = sk.pos[Side::Right.j("Thigh")].x - sk.pos[pelv].x;
+    plant_grounded_foot(
+        sk,
+        p,
+        q,
+        Side::Left,
+        l_hip_x.abs() + 0.036,
+        0.00,
+        Vec3::new(0.12, 0.0, 0.99),
+        Vec3::new(0.12, 0.0, 0.99),
+        bfwd,
+    );
+    plant_grounded_foot(
+        sk,
+        p,
+        q,
+        Side::Right,
+        -r_hip_x.abs() - 0.036,
+        0.04,
+        Vec3::new(-0.12, 0.0, 0.99),
+        Vec3::new(-0.12, 0.0, 0.99),
+        bfwd,
+    );
+
+    // Right arm: raised ready at screen/panel height, smoothly poking upper touchscreen then lower keypad/NFC!
+    rotate_deg(sk, p, q, Side::Right.j("Clavicle"), Vec3::Y, 9.0);
+    let chest = p[s2];
+    let ready = Vec3::new(-0.11, chest.y - 0.04 + 0.006 * br, chest.z + 0.28);
+    let hi_touch = Vec3::new(-0.07, chest.y + 0.07, chest.z + 0.42);
+    let lo_touch = Vec3::new(-0.14, chest.y - 0.18, chest.z + 0.40);
+    let r_target = ready + (hi_touch - ready) * screen_poke + (lo_touch - ready) * lower_poke;
+    reach_arm(sk, p, q, Side::Right, r_target, Vec3::new(-0.42, -0.82, -0.38));
+    let fingers_dir = Vec3::new(0.05, 0.18 - 0.28 * look_low, 0.96).normalize();
+    let palm_norm = Vec3::new(0.32, -0.88, -0.34).normalize();
+    orient_hand_smooth(sk, p, q, Side::Right, fingers_dir, palm_norm);
+    // Pointing index finger (`Finger1` straight, `Finger2..4` gently curled).
+    curl_finger_chain(sk, p, q, Side::Right, 0, [18.0, 22.0, 14.0]);
+    curl_finger_chain(sk, p, q, Side::Right, 1, [4.0, 6.0, 4.0]);
+    for k in 2..=4 {
+        curl_finger_chain(sk, p, q, Side::Right, k, [44.0, 62.0, 42.0]);
+    }
+
+    // Left arm: relaxed natural hang beside hip.
+    let l_sh = p[Side::Left.j("UpperArm")];
+    let l_target = Vec3::new(l_sh.x + 0.04, p[pelv].y - 0.05, l_sh.z + 0.05);
+    reach_arm(sk, p, q, Side::Left, l_target, Vec3::new(0.45, -0.78, -0.44));
+    orient_hand_smooth(sk, p, q, Side::Left, Vec3::new(-0.08, -0.94, 0.32).normalize(), Vec3::new(-0.96, -0.10, -0.24).normalize());
+    curl_relaxed_hand(sk, p, q, Side::Left, 0.68);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1752,6 +1958,8 @@ mod tests {
             ("stand-up", Edit::StandUp, false),
             ("lean-wall", Edit::LeanWall, true),
             ("phone-browse", Edit::PhoneBrowse, true),
+            ("faregate-tap", Edit::FaregateTap, false),
+            ("tvm-use", Edit::TvmUse, true),
         ];
 
         for (name, edit, is_loop) in edits {
@@ -1813,6 +2021,18 @@ mod tests {
                     assert!((70.0..122.0).contains(&eb_r), "phone-browse right elbow={eb_r:.1} deg");
                     let r_fwd = mid.0[Side::Right.j("Hand")].z - mid.0[joint("Bip01 Spine1")].z;
                     assert!((0.24..0.40).contains(&r_fwd), "phone-browse hand forward={r_fwd:.3} m");
+                }
+                Edit::FaregateTap => {
+                    let tap_f = &frames[(n * 45) / 100];
+                    let r_fwd0 = frames[0].0[Side::Right.j("Hand")].z - frames[0].0[pelv].z;
+                    let r_fwd_tap = tap_f.0[Side::Right.j("Hand")].z - tap_f.0[pelv].z;
+                    assert!(r_fwd_tap > r_fwd0 + 0.18, "faregate-tap must reach right hand forward ({r_fwd0:.3} -> {r_fwd_tap:.3})");
+                    assert!(tap_f.0[Side::Right.j("Hand")].x < -0.20, "faregate-tap must reach toward right console (x={:.3})", tap_f.0[Side::Right.j("Hand")].x);
+                }
+                Edit::TvmUse => {
+                    let hi = &frames[n / 4];
+                    let r_fwd = hi.0[Side::Right.j("Hand")].z - hi.0[joint("Bip01 Spine2")].z;
+                    assert!(r_fwd > 0.30, "tvm-use right hand must reach forward to screen ({r_fwd:.3})");
                 }
                 Edit::SitDown => {
                     for w in frames.windows(2) {
@@ -2135,6 +2355,14 @@ mod tests {
                         }
                         assert!((t_max - t_min).length() > 0.008, "{av_id} phone-browse thumb-scroll motion too small");
                     }
+                    Family::FaregateTap => {
+                        let r0 = at(&baked.rows, sk, f0, Side::Right.j("Hand")).z - at(&baked.rows, sk, f0, joint("Bip01 Pelvis")).z;
+                        let rmid = rhand.z - pel.z;
+                        assert!(rmid > r0 + 0.16, "{av_id} faregate-tap reach too small ({r0:.3} -> {rmid:.3})");
+                    }
+                    Family::TvmUse => {
+                        assert!(seam_err < 1e-4, "{av_id} tvm-use loop seam={seam_err:.6}");
+                    }
                     _ => unreachable!(),
                 }
 
@@ -2169,7 +2397,7 @@ mod tests {
                 });
                 cursor += cnt as u32;
             }
-            for fam in [Family::SitBench, Family::SitBenchPhone, Family::SitDown, Family::StandUp, Family::LeanWall, Family::PhoneBrowse] {
+            for fam in [Family::SitBench, Family::SitBenchPhone, Family::SitDown, Family::StandUp, Family::LeanWall, Family::PhoneBrowse, Family::FaregateTap, Family::TvmUse] {
                 assert!(lib.has_motion_family(fam), "{av_id}: missing {fam:?}");
             }
             for fam in [Family::PhoneBrowse, Family::SitBenchPhone] {

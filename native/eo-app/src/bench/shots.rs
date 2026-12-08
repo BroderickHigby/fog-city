@@ -233,7 +233,7 @@ pub struct Spec {
     pub input: Value,
 }
 
-const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "frame"];
+const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "frame", "agent_sim_time_s", "lift_pose"];
 
 // ---------------------------------------------------------------------------
 // Photo mode's shots.
@@ -1395,6 +1395,38 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     // each shot meters afresh (its clock is stopped: an exposure carried from the last shot never adapts).
     io.renderer.look.sky.snap_adaptation();
     let agents = io.place_agents(shot.focus);
+    let custom_sim_time = shot.info.get("input").and_then(|i| i.get("agent_sim_time_s")).and_then(Value::as_f64);
+    if let Some(t_s) = custom_sim_time {
+        io.agents.sim_time = t_s;
+        io.agents.pump(io.ctx, io.renderer, shot.focus, 0.0);
+        crate::subway_life::sync_capture_faregates(
+            &io.ctx.queue,
+            io.renderer,
+            &io.world.hero_faregate_leaves,
+            &io.world.hero_faregate_beacons,
+            Some(t_s),
+        );
+    }
+    let custom_lift = shot.info.get("input").and_then(|i| i.get("lift_pose")).cloned();
+    if let Some(lp) = &custom_lift {
+        if let (Some(id), Some(cars_mtx)) = (lp.get("id").and_then(Value::as_str), io.world.lift_cars.as_ref()) {
+            if let Some((li, def)) = io.world.lift_defs.iter().enumerate().find(|(_, d)| d.id == id) {
+                let at_top = lp.get("at_top").and_then(Value::as_bool).unwrap_or(true);
+                let doors = lp.get("doors").and_then(Value::as_f64).unwrap_or(0.92).clamp(0.0, 1.0);
+                let car = eo_player::lift::CarState {
+                    centre: eo_player::lift::car_at(def, at_top),
+                    yaw: if at_top { def.top_yaw } else { def.bottom_yaw },
+                    doors,
+                    speed: 0.0,
+                };
+                if let Ok(mut cars) = cars_mtx.lock() {
+                    for (at, v) in cars.update(Some((li, car)), 0.0) {
+                        io.renderer.write_vertices(&io.ctx.queue, at, &v);
+                    }
+                }
+            }
+        }
+    }
     io.agents.extras = shot.extras.clone();
     // (`"frame"`) the camera turned on the nearest creature the simulation placed.
     let framed = shot.info.get("input").and_then(|i| i.get("frame")).map(|spec| frame_creature(io, spec, &mut cam));
@@ -1438,6 +1470,22 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     let taa = taa?;
     if taa["converged"] != json!(true) {
         notes.push(format!("the temporal resolve did not converge in {} frames (RMS {})", taa["frames"], taa["rms_8bit"]));
+    }
+    if custom_sim_time.is_some() {
+        crate::subway_life::sync_capture_faregates(
+            &io.ctx.queue,
+            io.renderer,
+            &io.world.hero_faregate_leaves,
+            &io.world.hero_faregate_beacons,
+            None,
+        );
+    }
+    if custom_lift.is_some() {
+        if let Some(Ok(mut cars)) = io.world.lift_cars.as_ref().map(|c| c.lock()) {
+            for (at, v) in cars.update(None, 10.0) {
+                io.renderer.write_vertices(&io.ctx.queue, at, &v);
+            }
+        }
     }
     io.agents.extras.clear();
     let mut m = common.clone();

@@ -444,9 +444,12 @@ fn dof_composite(@builtin(global_invocation_id) gid: vec3<u32>) {
         base = mix(sharp, far_s.rgb, t_fill);
     }
 
-    let nl = dof_near_up(p);
-    let na = saturate(nl.a);
-    let n_rgb = nl.rgb * select(1.0, na / nl.a, nl.a > 1.0);
-    let out_rgb = max(base * (1.0 - na) + n_rgb, vec3<f32>(0.0));
-    textureStore(dof_out, p, vec4<f32>(out_rgb, src_px.a));
+    var out_rgb = base;
+    if (tile.x >= DOF_TILE_EPS) {
+        let nl = dof_near_up(p);
+        let na = saturate(nl.a);
+        let n_rgb = nl.rgb * select(1.0, na / nl.a, nl.a > 1.0);
+        out_rgb = base * (1.0 - na) + n_rgb;
+    }
+    textureStore(dof_out, p, vec4<f32>(max(out_rgb, vec3<f32>(0.0)), src_px.a));
 }

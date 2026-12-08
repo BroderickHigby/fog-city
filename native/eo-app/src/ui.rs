@@ -2654,14 +2654,17 @@ mod tests {
 
     /// All subway switches parse in `--ui`, `--ui-bench`, and `--capture-ui` without
     /// changing default args or enabling `--subway` / `--subway-art` by default. The one
-    /// arg `--subway` does change is its interior lighting (quality.rs: `--interior-volumes`
-    /// follows `--subway` unless given), so that field is compared apart.
+    /// arg `--subway` does change is its interior lighting (quality.rs: `--interior-volumes`,
+    /// `--station-patina` and `--station-gi` follow `--subway` unless given), so those fields
+    /// are compared apart.
     #[test]
     fn the_ui_line_takes_the_subway_switches() {
         let base = args(&["--ui"], None);
         let d = Settings::default();
         let but_volumes = |mut a: Args| {
             a.look.interior_volumes = base.look.interior_volumes;
+            a.look.station_patina = base.look.station_patina;
+            a.look.station_gi = base.look.station_gi;
             a
         };
         for &flag in crate::SUBWAY_SWITCHES {
@@ -2673,6 +2676,10 @@ mod tests {
         assert!(same(&but_volumes(args(&["--ui", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"], None)), &base));
         assert!(args(&["--ui", "--subway"], None).look.interior_volumes, "--subway brings its interior lighting");
         assert!(!args(&["--ui", "--subway", "--no-interior-volumes"], None).look.interior_volumes);
+        assert!(!base.look.station_patina && !base.look.station_gi, "the station's patina and GI are off without --subway");
+        let sub = args(&["--ui", "--subway"], None);
+        assert!(sub.look.station_patina && sub.look.station_gi, "--subway brings the station's patina and GI");
+        assert!(!args(&["--ui", "--subway", "--no-station-patina", "--no-station-gi"], None).look.station_patina);
         assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
     }
 }

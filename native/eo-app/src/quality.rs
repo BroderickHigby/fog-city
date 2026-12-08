@@ -537,6 +537,19 @@ pub struct Switches {
     // multi-volume interior lighting, sealing, depth haze & local cubemap probes
     // (`--interior-volumes` / `--no-interior-volumes`; auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`).
     interior_volumes: Option<bool>,
+    // realistic station human wear, worn stairs, damp reflective recesses & directional non-flat lighting
+    // (`--station-patina` / `--no-station-patina`; auto-enabled with `--subway`).
+    station_patina: Option<bool>,
+    // (`--station-gi` / `--no-station-gi`; recursive multi-bounce SSGI inside underground stations, auto-enabled with `--station-patina`).
+    station_gi: Option<bool>,
+    // unified engine-wide multi-bounce SSGI (`--global-gi` / `--no-global-gi`; opt-in, off in all tiers).
+    global_gi: Option<bool>,
+    // unified hybrid reflections: textured SSR-first + hardware RT fallback (`--hybrid-reflect` / `--no-hybrid-reflect`; opt-in, off in all tiers).
+    hybrid_reflect: Option<bool>,
+    // real-time world-space cascaded DDGI multi-bounce radiance cache (`--radiance-cache` / `--no-radiance-cache`; opt-in, requires ray queries, off in all tiers).
+    radiance_cache: Option<bool>,
+    // global material-class surface patina & stair wear (`--global-patina` / `--no-global-patina`; opt-in, off in all tiers).
+    global_patina: Option<bool>,
     subway_seen: bool,
     // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
     neon_lights: Option<bool>,
@@ -904,6 +917,32 @@ impl Switches {
             // or `--interior-pbr`; off by default on outdoor `medium`).
             "--interior-volumes" | "--no-interior-volumes" => {
                 self.interior_volumes = Some(flag == "--interior-volumes");
+                0
+            }
+            "--station-patina" | "--no-station-patina" => {
+                self.station_patina = Some(flag == "--station-patina");
+                0
+            }
+            "--station-gi" | "--no-station-gi" => {
+                self.station_gi = Some(flag == "--station-gi");
+                0
+            }
+            // (`--global-gi`, `--hybrid-reflect`, `--radiance-cache`, `--global-patina`):
+            // opt-in unified engine-wide lighting & surface-patina switches (off in all tiers).
+            "--global-gi" | "--no-global-gi" => {
+                self.global_gi = Some(flag == "--global-gi");
+                0
+            }
+            "--hybrid-reflect" | "--no-hybrid-reflect" => {
+                self.hybrid_reflect = Some(flag == "--hybrid-reflect");
+                0
+            }
+            "--radiance-cache" | "--no-radiance-cache" => {
+                self.radiance_cache = Some(flag == "--radiance-cache");
+                0
+            }
+            "--global-patina" | "--no-global-patina" => {
+                self.global_patina = Some(flag == "--global-patina");
                 0
             }
             "--subway" | "--no-subway" => {
@@ -1466,6 +1505,18 @@ impl Switches {
         if let Some(v) = self.photoreal {
             a.look.photoreal = v;
         }
+        // (`--station-patina` / `--no-station-patina`): auto-enabled when `--subway` is active unless
+        // explicitly overridden; default outdoor `medium` stays untouched.
+        a.look.station_patina = self.station_patina.unwrap_or(self.subway_seen);
+        // (`--station-gi` / `--no-station-gi`): recursive temporal multi-bounce SSGI inside
+        // underground station interior volumes; auto-enabled with `--station-patina`, off outdoors.
+        a.look.station_gi = self.station_gi.unwrap_or(a.look.station_patina);
+        // (`--global-gi`, `--hybrid-reflect`, `--radiance-cache`, `--global-patina`): opt-in
+        // engine-wide lighting & patina switches; strictly false by default on all tiers & `--play-look`.
+        a.look.global_gi = self.global_gi.unwrap_or(false);
+        a.look.hybrid_reflect = self.hybrid_reflect.unwrap_or(false);
+        a.look.radiance_cache = self.radiance_cache.unwrap_or(false);
+        a.look.global_patina = self.global_patina.unwrap_or(false);
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
         // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
         // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
@@ -1529,6 +1580,12 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
     if let Some(m) = v.as_object_mut() {
         m.insert("path_trace".into(), l.path_trace.into());
         m.insert("interior_volumes".into(), args.look.interior_volumes.into());
+        m.insert("station_patina".into(), args.look.station_patina.into());
+        m.insert("station_gi".into(), args.look.station_gi.into());
+        m.insert("global_gi".into(), args.look.global_gi.into());
+        m.insert("hybrid_reflect".into(), args.look.hybrid_reflect.into());
+        m.insert("radiance_cache".into(), args.look.radiance_cache.into());
+        m.insert("global_patina".into(), args.look.global_patina.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
         m.insert("render_scale".into(), args.look.sky.render_scale.into());
@@ -1941,10 +1998,97 @@ mod tests {
         let on = parse(&["--interior-volumes"]);
         assert!(on.look.interior_volumes);
         assert_eq!(lighting_json(&on)["interior_volumes"], true);
+        // `--station-patina` auto-enables only with `--subway`, stays off in outdoor tiers, and obeys `--no-station-patina`.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            assert!(!parse(line).look.station_patina, "outdoor tier must keep station_patina off: {line:?}");
+        }
+        assert!(parse(&["--subway"]).look.station_patina);
+        assert!(parse(&["--subway", "--subway-art"]).look.station_patina);
+        assert!(!parse(&["--subway", "--subway-art", "--no-station-patina"]).look.station_patina);
+        assert!(parse(&["--station-patina"]).look.station_patina);
+        assert_eq!(lighting_json(&parse(&["--station-patina"]))["station_patina"], true);
+        assert!(parse(&["--subway"]).look.station_gi);
+        assert!(!parse(&["--subway", "--no-station-gi"]).look.station_gi);
+        assert!(!parse(&[]).look.station_gi);
+        assert_eq!(lighting_json(&parse(&["--subway", "--no-station-gi"]))["station_gi"], false);
         let off = parse(&["--interior-volumes", "--no-interior-volumes"]);
         assert!(!off.look.interior_volumes);
         assert_eq!(lighting_json(&off)["interior_volumes"], false);
         assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--interior-volumes"].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn global_lighting_switches_default_off_and_toggle_cleanly() {
+        for line in [
+            &[][..],
+            &["--quality", "low"],
+            &["--quality", "medium"],
+            &["--quality", "high"],
+            &["--quality", "hyper"],
+            &["--play-look"],
+            &["--play-look", "--quality", "hyper"],
+            &["--subway"],
+        ] {
+            let a = parse(line);
+            assert!(
+                !a.look.global_gi && !a.look.hybrid_reflect && !a.look.radiance_cache && !a.look.global_patina,
+                "all 4 global lighting switches must default off for {line:?}"
+            );
+            let j = lighting_json(&a);
+            assert_eq!(j["global_gi"], false, "{line:?}");
+            assert_eq!(j["hybrid_reflect"], false, "{line:?}");
+            assert_eq!(j["radiance_cache"], false, "{line:?}");
+            assert_eq!(j["global_patina"], false, "{line:?}");
+        }
+
+        // Individual opt-in, independence, tier survival, `--play-look` survival, and last-flag-wins kill switches.
+        let gi = parse(&["--global-gi", "--quality", "hyper"]);
+        assert!(gi.look.global_gi && !gi.look.hybrid_reflect && !gi.look.radiance_cache && !gi.look.global_patina);
+        assert_eq!(lighting_json(&gi)["global_gi"], true);
+        assert!(!parse(&["--global-gi", "--no-global-gi"]).look.global_gi);
+        assert!(parse(&["--no-global-gi", "--global-gi"]).look.global_gi);
+        assert!(parse(&["--play-look", "--global-gi"]).look.global_gi);
+        assert!(!parse(&["--play-look", "--global-gi", "--no-global-gi"]).look.global_gi);
+
+        let hr = parse(&["--hybrid-reflect", "--quality", "hyper"]);
+        assert!(!hr.look.global_gi && hr.look.hybrid_reflect && !hr.look.radiance_cache && !hr.look.global_patina);
+        assert_eq!(lighting_json(&hr)["hybrid_reflect"], true);
+        assert!(!parse(&["--hybrid-reflect", "--no-hybrid-reflect"]).look.hybrid_reflect);
+        assert!(parse(&["--no-hybrid-reflect", "--hybrid-reflect"]).look.hybrid_reflect);
+        assert!(parse(&["--play-look", "--hybrid-reflect"]).look.hybrid_reflect);
+        assert!(!parse(&["--play-look", "--hybrid-reflect", "--no-hybrid-reflect"]).look.hybrid_reflect);
+
+        let rc = parse(&["--radiance-cache", "--quality", "hyper"]);
+        assert!(!rc.look.global_gi && !rc.look.hybrid_reflect && rc.look.radiance_cache && !rc.look.global_patina);
+        assert!(!rc.look.lighting.rt_gi && !rc.look.lighting.rt_reflect && !rc.look.glass_rt && !rc.look.rt_shadows, "--radiance-cache must not force other RT switches");
+        assert_eq!(lighting_json(&rc)["radiance_cache"], true);
+        assert!(parse(&["--no-radiance-cache", "--radiance-cache"]).look.radiance_cache);
+        assert!(parse(&["--play-look", "--radiance-cache"]).look.radiance_cache);
+        assert!(!parse(&["--play-look", "--radiance-cache", "--no-radiance-cache"]).look.radiance_cache);
+        let rc_off = parse(&["--radiance-cache", "--no-radiance-cache"]);
+        assert!(!rc_off.look.radiance_cache);
+        assert_eq!(lighting_json(&rc_off)["radiance_cache"], false);
+
+        let gp = parse(&["--global-patina", "--quality", "hyper"]);
+        assert!(!gp.look.global_gi && !gp.look.hybrid_reflect && !gp.look.radiance_cache && gp.look.global_patina);
+        assert_eq!(lighting_json(&gp)["global_patina"], true);
+        assert!(!parse(&["--global-patina", "--no-global-patina"]).look.global_patina);
+        assert!(parse(&["--no-global-patina", "--global-patina"]).look.global_patina);
+        assert!(parse(&["--play-look", "--global-patina"]).look.global_patina);
+        assert!(!parse(&["--play-look", "--global-patina", "--no-global-patina"]).look.global_patina);
+
+        // All 4 enabled together, then turned back off cleanly, and accepted by `--connect`.
+        let all_on = parse(&["--global-gi", "--hybrid-reflect", "--radiance-cache", "--global-patina"]);
+        assert!(all_on.look.global_gi && all_on.look.hybrid_reflect && all_on.look.radiance_cache && all_on.look.global_patina);
+        let all_off = parse(&["--global-gi", "--hybrid-reflect", "--radiance-cache", "--global-patina", "--no-global-gi", "--no-hybrid-reflect", "--no-radiance-cache", "--no-global-patina"]);
+        assert!(!all_off.look.global_gi && !all_off.look.hybrid_reflect && !all_off.look.radiance_cache && !all_off.look.global_patina);
+        assert!(crate::net::parse_connect_for_test(&[
+            "--connect", "local",
+            "--global-gi", "--no-global-gi",
+            "--hybrid-reflect", "--no-hybrid-reflect",
+            "--radiance-cache", "--no-radiance-cache",
+            "--global-patina", "--no-global-patina",
+        ].map(String::from)).is_ok());
     }
 
     #[test]

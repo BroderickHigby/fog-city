@@ -441,10 +441,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let model_arena = (sized && !set.buildings.is_empty()).then(|| model_arena_bound(set));
     let (model_v, model_i) = model_arena.unwrap_or((set.vertex_capacity, set.index_capacity));
     let kit_default = (args.kit_vertices, args.kit_indices, args.kit_objects) == KIT_ARENA_DEFAULT;
-    let kit_near = (sized && kit_default).then_some(VD_KIT_NEAR);
+    let glass_mul: u32 = if eo_render::city_glass_active() { 2 } else { 1 };
+    let near_mul: u32 = if eo_render::city_glass_active() && eo_render::hybrid_rooms::enabled() { 3 } else { glass_mul };
+    let kit_near = (sized && kit_default).then_some((VD_KIT_NEAR.0, VD_KIT_NEAR.1, VD_KIT_NEAR.2 * near_mul));
     let (kit_v, kit_i, kit_o) = match kit_near {
-        Some(n) => (VD_KIT_MID.0 + n.0, VD_KIT_MID.1 + n.1, VD_KIT_MID.2 + n.2),
-        None => (args.kit_vertices, args.kit_indices, args.kit_objects),
+        Some(n) => (VD_KIT_MID.0 + n.0, VD_KIT_MID.1 + n.1, VD_KIT_MID.2 * glass_mul + n.2),
+        None => (args.kit_vertices, args.kit_indices, args.kit_objects * glass_mul),
     };
     let street_arena = if sized { VD_STREET_ARENA } else { STREET_ARENA };
     if sized {
@@ -584,6 +586,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     features.path_trace = args.look.lighting.path_trace && ctx.ray_query;
     if (args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.lighting.path_trace) && !ctx.ray_query {
         eprintln!("rt-gi, rt-reflect, path-trace: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
+    }
+    // (`--radiance-cache`) 3-cascade toroidal world-space DDGI cache requires hardware ray queries;
+    // gracefully falls back to screen-space GI + ambient volume / probe grid when unavailable.
+    features.radiance_cache = args.look.radiance_cache && ctx.ray_query;
+    if args.look.radiance_cache && !ctx.ray_query {
+        eprintln!(
+            "radiance-cache: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); falling back to screen-space GI and ambient volume",
+            ctx.info.name, ctx.info.backend
+        );
     }
     // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
     let street_pbr_on = opt_street_switch("street-pbr", args.look.street_pbr || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
