@@ -2719,6 +2719,20 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                     s.metal = max(s.metal, m_base * (1.0 - base_grime));
                     s.rough = sqrt(min(rr * rr + min(0.52 * pr_dn, 0.22), 0.94));
                     s.albedo = s.albedo * mix(0.90 + 0.16 * grain, 0.67, base_grime);
+                    if (SF_PHOTO_TONEMAP && (is_pole || mid == 18u || mid == 19u)) {
+                        // (`--photo-tonemap`) Street light-pole & signal base collar patina:
+                        // tight sidewalk-contact AO ring (0..8.5 cm) plus damp splash grime
+                        // and subtle iron-rust weathering rising ~42 cm up the base flange.
+                        let pole_h = max(in.local.y * inst.scale.y, 0.0);
+                        let collar_contact = 1.0 - smoothstep(0.0, 0.085, pole_h);
+                        let collar_band = (1.0 - smoothstep(0.02, 0.42, pole_h)) * (0.58 + 0.42 * weather);
+                        let rust_spot = smoothstep(0.42, 0.78, weather * 0.60 + grain * 0.40) * collar_band;
+                        let grime_tint = mix(vec3<f32>(0.54, 0.52, 0.48), vec3<f32>(0.42, 0.28, 0.19), rust_spot);
+                        s.albedo = mix(s.albedo, s.albedo * grime_tint, clamp(collar_band * 0.72 + collar_contact * 0.35, 0.0, 0.88));
+                        s.ao = s.ao * (1.0 - 0.56 * collar_contact) * (1.0 - 0.24 * collar_band);
+                        s.rough = clamp(s.rough + 0.18 * collar_band + 0.14 * collar_contact, 0.28, 0.96);
+                        s.metal = s.metal * (1.0 - 0.65 * clamp(collar_band * 0.8 + collar_contact * 0.5, 0.0, 1.0));
+                    }
                 }
             }
         }
@@ -2879,6 +2893,31 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let leaf_rim = look.key.xyz * (s.albedo * vec3<f32>(0.96, 1.08, 0.34)) * (0.22 * leaf_fres * leaf_rim_w / LK_PI) * leaf_g;
         let leaf_tr_col = select(leaf_tr * tr_w, leaf_tr * tr_boost * tr_w, SF_DOLORES_OPTICS) + leaf_rim;
         m.emissive = vec4<f32>(m.emissive.rgb + leaf_tr_col, m.emissive.w);
+        if (SF_PHOTO_TONEMAP && ((m.flags & PR_LEAF) != 0u || is_park_leaf)) {
+            // (`--photo-tonemap`) Warm golden-olive midday sunlit street-tree crown transmission
+            // and canopy bounce on direct-sun outer leaves (0 in cast shadows, overcast, golden
+            // hour, and low ground shrubs so shaded interiors retain crisp dark contrast).
+            let high_clear_sun = smoothstep(0.36, 0.64, look.sun.y) * (1.0 - smoothstep(0.20, 0.65, look.wx.x));
+            if (high_clear_sun > 0.001) {
+                let crown_h = smoothstep(1.4, 4.4, max(in.local.y * inst.scale.y, 0.0));
+                let crown_w = select(crown_h, 0.45 + 0.55 * crown_h, (m.flags & PR_LEAF) != 0u);
+                if (crown_w > 0.001) {
+                    let ndl_f = dot(n, look.key_dir.xyz);
+                    let sun_vis = select(leaf_sh, max(leaf_sh, lk_shadow(in.world, n)), ndl_f > -0.15)
+                        * sky_cloud_transmittance(in.world);
+                    if (sun_vis > 0.001) {
+                        let outer_c = smoothstep(0.22, 0.86, s.ao * (0.40 + 0.60 * v_exp));
+                        let wrap_sun = clamp(abs(ndl_f) * 0.58 + 0.42, 0.0, 1.0);
+                        let bounce_sun = 0.16 + 0.84 * outer_c;
+                        let crown_tint = s.albedo * vec3<f32>(1.26, 1.22, 0.54);
+                        let crown_glow = look.key.xyz * crown_tint
+                            * ((0.46 * wrap_sun * outer_c + 0.22 * bounce_sun) * sun_vis * crown_w * high_clear_sun / LK_PI)
+                            * leaf_g;
+                        m.emissive = vec4<f32>(m.emissive.rgb + crown_glow, m.emissive.w);
+                    }
+                }
+            }
+        }
 // sf:end
 // sf:FOLIAGE&FOLIAGE_PHOTOREAL+
         // (`--foliage-photoreal`) Multi-bounce canopy internal scattering, warm sunlit ground

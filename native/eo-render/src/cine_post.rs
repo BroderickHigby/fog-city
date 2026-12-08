@@ -3522,6 +3522,12 @@ mod tests {
                         include_str!("look_post.wgsl")
                     );
                     validate("look_post.wgsl (photo_tonemap)", &post_src);
+                    let rs_src = format!(
+                        "{}\n{}",
+                        crate::look::look_common_source(),
+                        crate::look::sf_select(include_str!("sky_resolve.wgsl"))
+                    );
+                    validate("sky_resolve.wgsl (photo_tonemap)", &rs_src);
                 });
             }
         }

@@ -514,9 +514,40 @@ fn sp_gutter(s: ptr<function, Surface>, world: vec3<f32>, kd: f32, tint: vec3<f3
     // longest, in reaches between the high spots of the pour
     let reach = 0.55 + 0.9 * st_noise(vec2<f32>(along / 3.7, 8.1));
     let dip = SP_GUTTER_DIP_M * (1.0 - clamp(max(kd, 0.0) / ST_GUTTER_WIDTH, 0.0, 1.0)) * reach;
-    sp_wet_relief(&a, &rough, world.xz, dip, fw, SP_CONCRETE_WET_DARKEN);
+    let lid = select(0.0, clamp(cc0_p_alb.w, 0.0, 1.0), SF_PHOTO_TONEMAP);
+    sp_wet_relief(&a, &rough, world.xz, dip * (1.0 - lid), fw, SP_CONCRETE_WET_DARKEN);
+    if (SF_PHOTO_TONEMAP && lid > 0.0) {
+        // Keep cast-iron storm-drain grates & lids laid in the gutter pan intact instead of
+        // painting pale concrete gutter wash over the back half of the drain opening.
+        a = mix(a, (*s).albedo, lid);
+        rough = mix(rough, (*s).rough, lid);
+    }
     (*s).albedo = a;
     (*s).rough = rough;
+}
+
+// (`--photo-tonemap`) Recessed SF curb-cut storm-drain inlet throat directly behind a gutter grate:
+// carves a deep dark catch-basin opening along the lower ~62% of the curb face with a shadowed
+// cast-concrete lintel overhang and vertical cheek bevels.
+fn sp_kerb_drain_throat(s: ptr<function, Surface>, kd: f32, fw: f32) {
+    if (!SF_PHOTO_TONEMAP || cc0_p_grate_throat <= 0.001 || CC0_CURB_H <= 0.0) {
+        return;
+    }
+    let open_h = CC0_CURB_H * 0.62;
+    let throat_open = cc0_p_grate_throat * (1.0 - smoothstep(open_h - 0.008 - fw * 0.5, open_h + 0.004 + fw * 0.5, kd));
+    let lintel = cc0_p_grate_throat * smoothstep(open_h - 0.004, open_h + 0.008, kd) * (1.0 - smoothstep(open_h + 0.014, open_h + 0.036, kd));
+    let cheek = 4.0 * cc0_p_grate_throat * (1.0 - cc0_p_grate_throat) * (1.0 - smoothstep(open_h, open_h + 0.018, kd));
+    if (lintel > 0.001 || cheek > 0.001) {
+        (*s).albedo = (*s).albedo * (1.0 - 0.34 * lintel - 0.18 * cheek);
+        (*s).ao = (*s).ao * (1.0 - 0.45 * lintel - 0.30 * cheek);
+        (*s).n = normalize((*s).n + vec3<f32>(0.0, -0.32 * lintel, 0.0));
+    }
+    if (throat_open > 0.001) {
+        (*s).albedo = mix((*s).albedo, vec3<f32>(0.006, 0.0065, 0.0075), throat_open);
+        (*s).ao = mix((*s).ao, 0.06, throat_open);
+        (*s).rough = mix((*s).rough, 0.96, throat_open);
+        (*s).metal = mix((*s).metal, 0.0, throat_open);
+    }
 }
 
 // ---- kerbs -------------------------------------------------------------------------
@@ -668,6 +699,9 @@ fn sp_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
     if (!SF_STREETSCAPE_LOOK) {
         let g_k = sp_kerb_granite(s, world, cls == SC_KERB_FACE, kd, fw);
         sp_kerb_wet(s, world, cls == SC_KERB_FACE, kd, g_k);
+        if (cls == SC_KERB_FACE) {
+            sp_kerb_drain_throat(s, kd, fw);
+        }
     }
 // sf:TAA_POLISH+
     if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
@@ -2097,16 +2131,16 @@ fn wr_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
         let tide = WR_TIDE_M * (0.45 + 0.9 * st_noise(vec2<f32>(along / 1.7, 5.5))) * mix(0.7, 1.3, hs2)
             + (st_noise(vec2<f32>(along / 0.045, 1.1)) - 0.5) * 0.006 * wx_keep(0.045, fw);
         let under = 1.0 - smoothstep(tide - 0.002 - 0.5 * fw, tide + 0.002 + 0.5 * fw, kd);
-        a = a * (1.0 - select(WR_TIDE_DARK, WR_TIDE_DARK * 0.45, SF_PHOTO_TONEMAP) * under);
+        a = a * (1.0 - select(WR_TIDE_DARK, WR_TIDE_DARK * 0.70, SF_PHOTO_TONEMAP) * under);
         rough = clamp(rough - 0.1 * under, 0.3, 1.0);
         let c = 1.0 - smoothstep(0.0, CC0_CURB_H * 0.35, kd);
-        ao = ao * (1.0 - select(0.5, 0.30, SF_PHOTO_TONEMAP) * c);
-        a = a * (1.0 - select(0.12, 0.07, SF_PHOTO_TONEMAP) * c);
+        ao = ao * (1.0 - select(0.5, 0.50, SF_PHOTO_TONEMAP) * c);
+        a = a * (1.0 - select(0.12, 0.14, SF_PHOTO_TONEMAP) * c);
         // tyre scuffs: rubber rubbed along the face a few centimetres up, in runs a tyre's length
         let band = smoothstep(0.01, 0.025, kd) * (1.0 - smoothstep(0.06, 0.1, kd));
         let sc = smoothstep(0.62, 0.8, st_noise(vec2<f32>(along / 0.9 + hs0 * 7.0, 1.3)) * 0.7 + st_noise(vec2<f32>(along / 0.23, 8.8)) * 0.3) * band;
         let scuff = mix(0.12 * band, sc, wx_keep(0.05, fw));
-        a = a * (1.0 - select(0.5, 0.26, SF_PHOTO_TONEMAP) * scuff);
+        a = a * (1.0 - select(0.5, 0.32, SF_PHOTO_TONEMAP) * scuff);
         rough = clamp(rough - 0.1 * scuff, 0.3, 1.0);
     }
     (*s).albedo = a;
@@ -2116,6 +2150,9 @@ fn wr_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
     if (!SF_STREETSCAPE_LOOK) {
         let g_k = sp_kerb_granite(s, world, face, kd, fw);
         sp_kerb_wet(s, world, face, kd, g_k);
+        if (face) {
+            sp_kerb_drain_throat(s, kd, fw);
+        }
     }
 // sf:TAA_POLISH+
     if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
@@ -2210,12 +2247,12 @@ fn wr_joint(x: f32, t: f32, hn: f32, hf: f32, fx: f32, dir: vec2<f32>) -> vec4<f
     // the dirt the soles grind into the tooled noses and a little past them
     let m = re + select(WR_MARGIN_M, 0.0065, SF_PHOTO_TONEMAP);
     let margin = clamp((e3 + m - lo) / f, 0.0, 1.0) - clamp((e1 - m - lo) / f, 0.0, 1.0);
-    let floor_tone = select(WR_FLOOR_TONE, 0.44, SF_PHOTO_TONEMAP);
-    let riser_tone = select(WR_RISER_TONE, 0.58, SF_PHOTO_TONEMAP);
-    let margin_tone = select(WR_MARGIN_TONE, 0.88, SF_PHOTO_TONEMAP);
-    let floor_ao = select(WR_FLOOR_AO, 0.48, SF_PHOTO_TONEMAP);
-    let riser_ao = select(WR_RISER_AO, 0.60, SF_PHOTO_TONEMAP);
-    let lip_ao = select(WR_LIP_AO, 0.88, SF_PHOTO_TONEMAP);
+    let floor_tone = select(WR_FLOOR_TONE, 0.36, SF_PHOTO_TONEMAP);
+    let riser_tone = select(WR_RISER_TONE, 0.52, SF_PHOTO_TONEMAP);
+    let margin_tone = select(WR_MARGIN_TONE, 0.86, SF_PHOTO_TONEMAP);
+    let floor_ao = select(WR_FLOOR_AO, 0.38, SF_PHOTO_TONEMAP);
+    let riser_ao = select(WR_RISER_AO, 0.52, SF_PHOTO_TONEMAP);
+    let lip_ao = select(WR_LIP_AO, 0.86, SF_PHOTO_TONEMAP);
     let alb = (1.0 - (1.0 - floor_tone) * floor_k - (1.0 - riser_tone) * riser_in) * (1.0 - (1.0 - margin_tone) * margin);
     let occ = 1.0 - (1.0 - floor_ao) * floor_k - (1.0 - riser_ao) * riser_in - (1.0 - lip_ao) * riser_lip;
     // the riser faces the eye (-dir), a nose leans ~35 degrees off the top
@@ -2279,8 +2316,8 @@ fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al:
     if (SF_PHOTO_TONEMAP) {
         // (`--photo-tonemap`) Crisp thin weathered recessed grey concrete score joints (6-8 mm
         // tooled groove with natural recessed shadow, never heavy wide comic ink lines).
-        alb = max(alb, 0.46);
-        occ = max(occ, 0.52);
+        alb = max(alb, 0.36);
+        occ = max(occ, 0.40);
         let ll = length(lean);
         if (ll > 0.40) {
             lean = lean * (0.40 / ll);
@@ -2951,6 +2988,9 @@ fn ssl_gutter(
 ) {
     var a = (*s).albedo;
     var rough = (*s).rough;
+    let orig_a = a;
+    let orig_r = rough;
+    let orig_ao = (*s).ao;
     let fr = sp_frame();
     let along = select(dot(world.xz, fr.t), uv_wp.x, has_sem);
     let kd_pos = max(eff_kd, 0.0);
@@ -2985,8 +3025,14 @@ fn ssl_gutter(
     // Standing runoff puddle in flow line and low spots.
     let reach = 0.60 + 0.85 * st_noise(vec2<f32>(along / 3.7, 8.1)) + 0.65 * low_spot_w;
     let dip = SP_GUTTER_DIP_M * (1.0 - clamp(kd_pos / gw, 0.0, 1.0)) * reach;
-    sp_wet_relief(&a, &rough, world.xz, dip, fw, select(SP_CONCRETE_WET_DARKEN, 1.0, SF_STREET_PBR));
+    let lid = select(0.0, clamp(cc0_p_alb.w, 0.0, 1.0), SF_PHOTO_TONEMAP);
+    sp_wet_relief(&a, &rough, world.xz, dip * (1.0 - lid), fw, select(SP_CONCRETE_WET_DARKEN, 1.0, SF_STREET_PBR));
 
+    if (SF_PHOTO_TONEMAP && lid > 0.0) {
+        a = mix(a, orig_a, lid);
+        rough = mix(rough, orig_r, lid);
+        (*s).ao = mix((*s).ao, orig_ao, lid);
+    }
     (*s).albedo = a;
     (*s).rough = rough;
 }
@@ -3036,6 +3082,9 @@ fn ssl_kerb(
     // Wet kerb splash darkening (`SP_KERB_WET_DARKEN = 0.72`), curb-top grazing sheen,
     // and granite/concrete damp roughness.
     sp_kerb_wet(s, world, face, kd, granite);
+    if (face) {
+        sp_kerb_drain_throat(s, kd, fw);
+    }
 // sf:STREETSCAPE_LOOK&TAA_POLISH+
     if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
         let r_aa = CC0_CURB_H * SP_ARRIS_SHARE;

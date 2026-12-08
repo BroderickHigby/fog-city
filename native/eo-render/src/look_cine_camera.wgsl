@@ -286,16 +286,17 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         let px_ev = lx + log2(max(cam_state.gain, 1e-6)) - log2(0.18) + sun_give;
         let ov_w = smoothstep(0.30, 0.85, clamp(look.wx.x, 0.0, 1.0)) * pw;
         if (ov_w > 0.001) {
-            // Anchor overcast crevices, storm drain mouths, and curb undercuts cleanly at
-            // `p01 ~ 10-12, p05 ~ 32-34, Crush <= 0.30%` without dimming midtones (`rb >= -0.95 EV`)
-            // or over-pulling deep pockets, while gently opening bright concrete/sky (`p95 ~ 184-188`).
-            if (rb < -0.95) {
-                shift = shift - 0.40 * ov_w * min(-0.95 - rb, 1.25) * smoothstep(-5.00, -3.15, rb);
+            // Re-anchor strictly localized deep overcast contact crevices (`px_ev < -1.35 EV`,
+            // drain throats, pole collars, curb toes, shrub root cavities) to `p01 ~ 11-13,
+            // p05 ~ 33-36, Crush <= 0.30%` without re-crushing warm mulch (`rb >= -1.00 EV`),
+            // while keeping bright weathered concrete restrained (`p95 ~ 184-188`).
+            if (rb < -1.00) {
+                shift = shift - 0.40 * ov_w * min(-1.00 - rb, 1.35) * smoothstep(-5.05, -3.15, rb);
             }
-            if (px_ev < -1.55) {
-                shift = shift - 0.24 * ov_w * min(-1.55 - px_ev, 0.95) * smoothstep(-4.85, -3.05, px_ev);
+            if (px_ev < -1.35) {
+                shift = shift - 0.44 * ov_w * min(-1.35 - px_ev, 1.35) * smoothstep(-5.05, -3.25, px_ev);
             }
-            shift = shift + 0.20 * ov_w * smoothstep(0.15, 1.35, rb);
+            shift = shift + 0.13 * ov_w * smoothstep(0.20, 1.35, rb);
         }
         let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
         var shade_dom = 0.0;
@@ -320,16 +321,19 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
         }
         let sunlit_w = clear_w * (1.0 - shade_dom) * pw;
         if (sunlit_w > 0.001) {
-            // On clear high-sun frames (`sun_alt > ~35 deg`), gently anchor deep tree/wall cast
-            // shadows (`rb < -1.80 EV` and deep `px_ev < -2.75 EV`) to `p01 ~ 9-10, p05 ~ 20-21`
-            // while preserving sunlit grass & concrete clarity (`p50 ~ 130-136, p95 ~ 213-218`).
+            // On clear high-sun frames (`sun_alt > ~35 deg`), gently open midday cast-shadow
+            // floors (`p05 ~ 19-21`) while keeping localized deep crevices anchored at `p01 ~ 9-10,
+            // Crush <= 0.25%` and preserving sunlit grass & concrete clarity (`p50 ~ 130-136`).
             let high_sun = smoothstep(0.45, 0.70, look.sun.y) * sunlit_w;
             if (high_sun > 0.001) {
                 if (rb < -1.80) {
-                    shift = shift - 0.22 * high_sun * min(-1.80 - rb, 1.65) * smoothstep(-5.50, -3.90, rb);
+                    shift = shift + 0.06 * high_sun * smoothstep(-4.10, -3.15, rb) * (1.0 - smoothstep(-2.45, -1.80, rb));
                 }
-                if (px_ev < -2.75) {
-                    shift = shift - 0.12 * high_sun * min(-2.75 - px_ev, 1.15) * smoothstep(-5.50, -4.00, px_ev);
+                if (rb < -2.25) {
+                    shift = shift - 0.10 * high_sun * min(-2.25 - rb, 1.50) * smoothstep(-5.45, -3.95, rb);
+                }
+                if (px_ev < -2.95) {
+                    shift = shift - 0.22 * high_sun * min(-2.95 - px_ev, 1.35) * smoothstep(-5.45, -4.05, px_ev);
                 }
                 shift = shift + 0.16 * high_sun * smoothstep(-0.70, 0.50, rb);
             }

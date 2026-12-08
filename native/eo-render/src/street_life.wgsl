@@ -112,13 +112,22 @@ fn sl_put(p: SlPaint) {
     if (p.a <= 0.0) {
         return;
     }
+    var pa = p.a;
+    if (SF_PHOTO_TONEMAP && cc0_p_grate_slot > 0.01) {
+        // Litter and fallen leaves drop through recessed storm-drain grate slots rather
+        // than floating brightly across the dark catch-basin void.
+        pa = pa * (1.0 - clamp(cc0_p_grate_slot, 0.0, 1.0));
+        if (pa <= 0.001) {
+            return;
+        }
+    }
     let w0 = cc0_p_alb.w;
-    let w = p.a + w0 * (1.0 - p.a);
-    let k = p.a / max(w, 1e-5);
+    let w = pa + w0 * (1.0 - pa);
+    let k = pa / max(w, 1e-5);
     cc0_p_alb = vec4<f32>(mix(cc0_p_alb.rgb, p.c, k), w);
-    cc0_p_rough = vec2<f32>(select(p.rough, mix(cc0_p_rough.x, p.rough, k), cc0_p_rough.y > 0.0), max(cc0_p_rough.y, p.a));
-    cc0_p_metal = max(cc0_p_metal, p.metal * p.a);
-    let nk = length(p.tn) * p.a;
+    cc0_p_rough = vec2<f32>(select(p.rough, mix(cc0_p_rough.x, p.rough, k), cc0_p_rough.y > 0.0), max(cc0_p_rough.y, pa));
+    cc0_p_metal = max(cc0_p_metal, p.metal * pa);
+    let nk = length(p.tn) * pa;
     if (nk > 0.0) {
         cc0_p_n = vec3<f32>(mix(cc0_p_n.xy, p.tn, k), max(cc0_p_n.z, min(1.0, nk * 2.0)));
     }

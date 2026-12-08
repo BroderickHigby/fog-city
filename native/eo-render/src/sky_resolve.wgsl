@@ -488,6 +488,33 @@ fn rs_aaa_vol(vol_in: vec4<f32>, uv: vec2<f32>, dist: f32, ray: vec3<f32>, d: f3
     return vec4<f32>(ins, trans);
 }
 
+// (`--photo-tonemap`) Clear late-afternoon low-sun envelope (`sun_alt ~ 12..26 deg`, clear sky):
+// strictly 0 at blue hour, night, overcast, midday, and whenever `SF_PHOTO_TONEMAP` is off.
+fn rs_photo_golden_w() -> f32 {
+    if (!SF_PHOTO_TONEMAP) {
+        return 0.0;
+    }
+    return smoothstep(0.052, 0.208, look.sun.y)
+        * (1.0 - smoothstep(0.438, 0.643, look.sun.y))
+        * (1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0)));
+}
+
+// (`--photo-tonemap`) Gentle golden-hour warmth on far skyline horizon aerial scatter (`dist > 320 m`),
+// leaving foreground park turf, trees, and non-golden scenes 100% untouched.
+fn rs_photo_golden_vol(vol_in: vec4<f32>, dist: f32, ray: vec3<f32>, d: f32, sea_t: f32) -> vec4<f32> {
+    if (!SF_PHOTO_TONEMAP || d <= 0.0 || dist <= 320.0 || sea_t <= dist || skyu.atmo3.x > 0.5 || skyu.atmo2.x < 0.5) {
+        return vol_in;
+    }
+    let gw = rs_photo_golden_w();
+    if (gw <= 0.001) {
+        return vol_in;
+    }
+    let far_skyline = smoothstep(320.0, 2200.0, dist);
+    let hz = exp(-clamp(ray.y, 0.0, 1.0) / 0.16);
+    let warm = mix(vec3<f32>(1.0), vec3<f32>(1.03, 0.96, 0.84), gw * far_skyline * (0.50 + 0.50 * hz));
+    return vec4<f32>(vol_in.rgb * warm, vol_in.a);
+}
+
 fn rs_scene(p: vec2<i32>, dims: vec2<i32>, vol: vec4<f32>) -> vec3<f32> {
     let c = textureLoad(rs_hdr, clamp(p, vec2<i32>(0), dims - 1), 0).rgb;
     return max(c, vec3<f32>(0.0)) * vol.a + vol.rgb;
@@ -610,6 +637,7 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var vol = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     if (skyu.flags.w == 1u) {
         vol = rs_aaa_vol(rs_volume(uv, dist, ray), uv, dist, ray, d, sea_t);
+        vol = rs_photo_golden_vol(vol, dist, ray, d, sea_t);
         if (d > 0.0 && gl_in > 0.0) {
             // (`--garage-enclosure`) outdoor atmospheric aerial/marine haze does not fill a covered
             // parking deck (0..180 m); restore smoothly past the garage footprint (180..420 m) so
@@ -653,6 +681,7 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 let d_n = select(-1.0, dist, dn > 0.0);
                 let uv_n = (vec2<f32>(q) + 0.5) / vec2<f32>(dims);
                 vn = rs_aaa_vol(rs_volume(uv_n, d_n, ray), uv_n, d_n, ray, dn, sea_t);
+                vn = rs_photo_golden_vol(vn, d_n, ray, dn, sea_t);
                 if (dn > 0.0 && gl_in > 0.0) {
                     let gl_keep_n = mix(1.0, smoothstep(180.0, 420.0, d_n), gl_in);
                     vn = vec4<f32>(vn.rgb * gl_keep_n, mix(1.0, vn.a, gl_keep_n));
@@ -670,6 +699,18 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         taau_conf = clamp(w_peak, 0.0, 1.0);
     }
 // sf:end
+    if (SF_PHOTO_TONEMAP && d <= 0.0 && sea_t >= 1e8 && skyu.atmo3.x <= 0.5 && skyu.atmo2.x >= 0.5) {
+        // (`--photo-tonemap`) Warm late-afternoon golden-hour sky dome & cloud harmony
+        // (`sun_alt ~ 12..26 deg`, clear sky only) so the upper sky & skyline horizon
+        // harmonize warmly with sunlit golden park turf without cloud clipping.
+        let gw = rs_photo_golden_w();
+        if (gw > 0.001) {
+            let hz = exp(-clamp(ray.y, 0.0, 1.0) / 0.16);
+            let sunward = smoothstep(-0.2, 0.85, clamp(dot(ray, look.sun.xyz), -1.0, 1.0));
+            let dome_warm = mix(vec3<f32>(0.94, 0.90, 0.845), vec3<f32>(0.985, 0.915, 0.81), hz * (0.65 + 0.35 * sunward));
+            c = c * mix(vec3<f32>(1.0), dome_warm, gw);
+        }
+    }
     // the sun's disc (0.533 deg, limb-darkened, a one-pixel edge) at full
     // resolution, behind the share of it the volume lets through (its depth texel
     // stores -1 - that share over the sky): drawn in the volume at half resolution
