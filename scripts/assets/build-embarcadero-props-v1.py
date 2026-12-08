@@ -1,4 +1,4 @@
-"""Build the Embarcadero & Ferry Building hero street-prop GLBs (v1).
+"""Build the Embarcadero & Ferry Building hero street-prop GLBs (v1, 4K PBR + semantic shader tags).
 
 Usage (headless, Blender 4.5 / 5.x):
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \\
@@ -8,18 +8,24 @@ Usage (headless, Blender 4.5 / 5.x):
 Assets built into public/assets/street-props/:
   1. lampEmbarcadero-v1.glb      - Historic SF Embarcadero teal-blue twin-globe streetlamp
                                    (5.45 m tall, +/-0.68 m scroll cross-arms along +/-X,
-                                   materials: ["body", "lamp_glass"], <= 3,600 tris).
+                                   semantic materials: lamp_painted_metal:painted-metal,
+                                   lamp_zinc_cap:metal, lamp_fasteners:iron,
+                                   lamp_glass:emissive-glass; <= 3,600 tris).
   2. ferryCafePatio-v1.glb       - Modular 1-bay Ferry Building south arcade cafe patio
-                                   (4.20 m x 2.70 m x 2.58 m; golden-yellow octagonal
-                                   canvas market umbrella, 2 charcoal-green bistro tables,
-                                   4 slatted metal chairs, cast-iron X-brace railing/posts,
-                                   and chamfered planter with dark soil & low shrub;
-                                   materials: ["body"], <= 5,500 tris).
+                                   (4.20 m x 2.70 m x 2.58 m; muted warm buttercream-gold
+                                   octagonal canvas market umbrella, 2 charcoal-green bistro
+                                   tables, 4 slatted metal chairs, cast-iron X-brace railing/
+                                   posts, and chamfered planter with dark soil & low shrub;
+                                   semantic materials: patio_umbrella_canvas:fabric,
+                                   patio_umbrella_wood:wood, patio_railing_iron:painted-metal,
+                                   patio_bistro_metal:painted-metal, patio_planter_soil:soil,
+                                   patio_planter_foliage:foliage; <= 5,500 tris).
   3. embarcaderoTreeGrate-v1.glb - Circular multi-segment weathered bronze/cast-iron
                                    Embarcadero promenade tree grate (1.80 m outer diameter,
                                    y = -0.020..+0.025 m watertight skirt & beveled rim,
-                                   0.56 m inner bark-mulch opening; materials: ["body"],
-                                   <= 1,800 tris).
+                                   0.56 m inner bark-mulch opening; semantic materials:
+                                   grate_cast_iron:cast-iron, grate_steel_rim:steel,
+                                   grate_bark_mulch:organic-mulch; <= 1,800 tris).
 
 Provenance manifest written alongside the GLBs:
   public/assets/street-props/embarcadero-props-v1.provenance.json
@@ -28,11 +34,14 @@ Frame convention (matches street-props-v2 and eo-render props_lib.rs):
   glTF Y-up, metres, scale 1.0, origin at ground center y = 0.0,
   +X along street/promenade/arcade frontage, -Z toward roadway/promenade front,
   +Z toward sidewalk/arcade back.
-  Each GLB embeds 3 baseline 512x512 JPEGs (supersampled from 1024x1024 Cycles bakes):
-  albedo (sRGB), tangent-space normal (OpenGL +Y), and ORM (R=AO, G=roughness, B=metalness).
+  Each GLB embeds ONE shared 4K (4096x4096) baseline JPEG PBR triple reused across all
+  semantic material slots: albedo (sRGB), tangent-space normal (OpenGL +Y), and ORM
+  (R=AO, G=roughness, B=metalness). Each glTF material carries `extras.shaderTag`,
+  `extras.surfaceClass`, and `extras.surfaceTagId` for downstream GPU shader branching.
 """
 
 import bpy
+import gc
 import hashlib
 import json
 import math
@@ -50,10 +59,12 @@ SCRIPT = os.path.abspath(__file__)
 OUT_DIR = os.path.join(ROOT, 'public', 'assets', 'street-props')
 OUT_PROV = os.path.join(OUT_DIR, 'embarcadero-props-v1.provenance.json')
 
-BAKE_PX = 1024
-ATLAS_PX = 512
-JPEG_QUALITY = 92
-BAKE_MARGIN = 8
+ATLAS_PX = 4096
+AO_BAKE_PX = 2048
+JPEG_QUALITY = 88
+BAKE_MARGIN_4K = 24
+BAKE_MARGIN_2K = 12
+STRIP_H = 512
 SHARP_ANGLE = math.radians(38.0)
 TAU = math.tau
 
@@ -86,64 +97,101 @@ SOURCES = [
 P = dict
 PAINTS = {
     # --- lampEmbarcadero ---
-    # Deep authentic SF Embarcadero marine teal-blue cast iron (#1b5566 - #256878)
-    'emb_teal':       P(c='#1c5768', r=0.44, m=0.26, mottle=0.14, fade=0.14, streak=0.26, grime=0.14,
-                        wear=0.40, wear_col='#50808c', wear_metal=0.52, rust=0.08, salt=0.22, bump=0.012),
-    'emb_teal_dark':  P(c='#144250', r=0.50, m=0.24, mottle=0.15, fade=0.10, streak=0.28, grime=0.22,
-                        wear=0.36, wear_col='#477380', wear_metal=0.48, rust=0.12, salt=0.26, bump=0.014),
-    'bolt_rust':      P(c='#3d4040', r=0.60, m=0.56, mottle=0.18, grime=0.35, wear=0.28, wear_col='#74787a',
-                        wear_metal=0.72, rust=0.58, bump=0.018),
-    'zinc_cap':       P(c='#6d757c', r=0.40, m=0.72, mottle=0.38, fade=0.08, streak=0.52,
-                        wear=0.38, wear_col='#adb4b9', wear_metal=0.88, rust=0.10, salt=0.36, bump=0.024),
-    'lamp_glass':     P(c='#f2f3ed', r=0.22, m=0.00, mottle=0.03, dust=0.10, bump=0.001),
+    # Lifted authentic SF Embarcadero marine blue-teal cast iron (~15% brighter than R1 so it
+    # reads unmistakably coastal teal in tree shade & wet drizzle like 2761.jpg Pin 5 & card5!)
+    'emb_teal':       P(c='#247189', r=0.42, m=0.26, mottle=0.14, fade=0.12, streak=0.24, grime=0.12,
+                        wear=0.40, wear_col='#5e97a8', wear_metal=0.52, rust=0.07, salt=0.20, cast_grain=1.0, bump=0.011),
+    'emb_teal_dark':  P(c='#1a586d', r=0.48, m=0.24, mottle=0.14, fade=0.08, streak=0.26, grime=0.18,
+                        wear=0.36, wear_col='#508798', wear_metal=0.48, rust=0.10, salt=0.24, cast_grain=1.0, bump=0.013),
+    'bolt_rust':      P(c='#474a4a', r=0.58, m=0.56, mottle=0.18, grime=0.30, wear=0.30, wear_col='#7e8284',
+                        wear_metal=0.72, rust=0.55, bump=0.016),
+    'zinc_cap':       P(c='#848d95', r=0.38, m=0.72, mottle=0.34, fade=0.06, streak=0.44,
+                        wear=0.38, wear_col='#bcc3c8', wear_metal=0.88, rust=0.08, salt=0.30, spun_metal=1.0, bump=0.020),
+    'lamp_glass':     P(c='#f5f6f1', r=0.20, m=0.00, mottle=0.02, dust=0.08, bump=0.001),
 
     # --- ferryCafePatio ---
-    # Warm sunlit golden-buttercream canvas matching 2761.jpg & Ferry Building patio ref
-    'umbrella_gold':  P(c='#edc046', r=0.84, m=0.00, mottle=0.07, fade=0.00, streak=0.06,
-                        canvas=1.0, bump=0.011),
-    'umbrella_trim':  P(c='#dca934', r=0.86, m=0.00, mottle=0.08, fade=0.00, streak=0.08,
-                        canvas=1.0, bump=0.013),
-    'wood_pole':      P(c='#654026', r=0.52, m=0.04, mottle=0.18, fade=0.10, streak=0.18,
+    # Warm sunlit muted golden-buttercream canvas matching 2761.jpg Pin 4 (less canary/saturated)
+    'umbrella_gold':  P(c='#e5cc78', r=0.86, m=0.00, mottle=0.07, fade=0.00, streak=0.06,
+                        canvas=1.0, bump=0.012),
+    'umbrella_trim':  P(c='#d4b862', r=0.88, m=0.00, mottle=0.08, fade=0.00, streak=0.08,
+                        canvas=1.0, bump=0.014),
+    'wood_pole':      P(c='#6b452a', r=0.50, m=0.04, mottle=0.18, fade=0.08, streak=0.16,
                         wood=1.0, bump=0.014),
-    'umbrella_base':  P(c='#25292a', r=0.54, m=0.44, mottle=0.14, grime=0.24,
-                        wear=0.34, wear_col='#5e6466', wear_metal=0.66, rust=0.08, bump=0.014),
-    'bistro_green':   P(c='#2f382f', r=0.54, m=0.14, mottle=0.06, fade=0.04, streak=0.08, grime=0.10,
-                        wear=0.24, wear_col='#5b645a', wear_metal=0.42, rust=0.02, bump=0.002),
-    'bistro_frame':   P(c='#242b24', r=0.48, m=0.28, mottle=0.08, fade=0.05, grime=0.16,
-                        wear=0.26, wear_col='#565e55', wear_metal=0.52, rust=0.04, bump=0.004),
-    'railing_iron':   P(c='#333a32', r=0.50, m=0.36, mottle=0.12, fade=0.10, streak=0.20, grime=0.22,
-                        wear=0.36, wear_col='#626960', wear_metal=0.58, rust=0.06, bump=0.012),
-    'railing_dark':   P(c='#252b24', r=0.56, m=0.32, mottle=0.14, fade=0.08, streak=0.22, grime=0.28,
-                        wear=0.30, wear_col='#555c53', wear_metal=0.54, rust=0.08, bump=0.014),
-    'soil_dark':      P(c='#241b13', r=0.96, m=0.00, mottle=0.32, bump=0.034),
-    'shrub_dark':     P(c='#23391d', r=0.76, m=0.00, mottle=0.26, fade=0.10, foliage=1.0, bump=0.022),
-    'shrub_mid':      P(c='#365428', r=0.72, m=0.00, mottle=0.26, fade=0.14, foliage=1.0, bump=0.020),
-    'shrub_tip':      P(c='#496b34', r=0.68, m=0.00, mottle=0.24, fade=0.16, foliage=1.0, bump=0.018),
+    'umbrella_base':  P(c='#2b3031', r=0.52, m=0.44, mottle=0.14, grime=0.22,
+                        wear=0.34, wear_col='#646a6c', wear_metal=0.66, rust=0.07, cast_grain=1.0, bump=0.013),
+    'bistro_green':   P(c='#3a453a', r=0.50, m=0.18, mottle=0.06, fade=0.04, streak=0.07, grime=0.08,
+                        wear=0.26, wear_col='#687368', wear_metal=0.46, rust=0.02, bump=0.003),
+    'bistro_frame':   P(c='#2d352d', r=0.46, m=0.30, mottle=0.08, fade=0.05, grime=0.14,
+                        wear=0.28, wear_col='#60695f', wear_metal=0.54, rust=0.04, bump=0.004),
+    'railing_iron':   P(c='#3c443b', r=0.48, m=0.36, mottle=0.12, fade=0.08, streak=0.18, grime=0.20,
+                        wear=0.38, wear_col='#6d756b', wear_metal=0.58, rust=0.05, cast_grain=1.0, bump=0.012),
+    'railing_dark':   P(c='#2c332b', r=0.54, m=0.32, mottle=0.14, fade=0.06, streak=0.20, grime=0.24,
+                        wear=0.32, wear_col='#5e655c', wear_metal=0.54, rust=0.07, cast_grain=1.0, bump=0.014),
+    'soil_dark':      P(c='#261d14', r=0.96, m=0.00, mottle=0.32, bump=0.032),
+    'shrub_dark':     P(c='#274020', r=0.76, m=0.00, mottle=0.26, fade=0.08, foliage=1.0, bump=0.022),
+    'shrub_mid':      P(c='#3b5b2c', r=0.72, m=0.00, mottle=0.26, fade=0.12, foliage=1.0, bump=0.020),
+    'shrub_tip':      P(c='#4f7338', r=0.68, m=0.00, mottle=0.24, fade=0.14, foliage=1.0, bump=0.018),
 
     # --- embarcaderoTreeGrate ---
     # Cool dark gunmetal-steel outer retaining ring vs warm weathered bronze-iron grate plate
-    'grate_rim':      P(c='#2a2a2b', r=0.44, m=0.64, mottle=0.16, grime=0.18,
-                        wear=0.50, wear_col='#6e7072', wear_metal=0.82, rust=0.12, bump=0.016),
-    'grate_plate':    P(c='#5e4939', r=0.50, m=0.54, mottle=0.20, grime=0.16,
-                        wear=0.46, wear_col='#92785e', wear_metal=0.76, rust=0.34, bump=0.018),
-    'grate_bolt':     P(c='#433a32', r=0.46, m=0.68, mottle=0.16, grime=0.22,
-                        wear=0.34, wear_col='#7e7368', wear_metal=0.80, rust=0.36, bump=0.014),
-    'bark_mulch':     P(c='#36281c', r=0.94, m=0.00, mottle=0.30, bump=0.034),
+    'grate_rim':      P(c='#2f3032', r=0.42, m=0.66, mottle=0.16, grime=0.16,
+                        wear=0.52, wear_col='#747678', wear_metal=0.84, rust=0.12, cast_grain=1.0, bump=0.015),
+    'grate_plate':    P(c='#67503e', r=0.48, m=0.56, mottle=0.20, grime=0.14,
+                        wear=0.48, wear_col='#9f8366', wear_metal=0.78, rust=0.32, cast_grain=1.0, bump=0.016),
+    'grate_bolt':     P(c='#4b4138', r=0.44, m=0.68, mottle=0.16, grime=0.20,
+                        wear=0.36, wear_col='#867a6e', wear_metal=0.82, rust=0.34, bump=0.013),
+    'bark_mulch':     P(c='#3a2c1f', r=0.94, m=0.00, mottle=0.30, bump=0.032),
 }
 
-SLOT_OF = {'lamp_glass': 'lamp_glass'}
-SLOT_ORDER = ['body', 'lamp_glass']
+# Semantic glTF material definitions & shader surface-tag metadata (#106/#107).
+# Each GLB keeps ONE shared 4K PBR texture triple across all its semantic material slots
+# (zero texture duplication), while separating primitives by semantic surface class so
+# eo-render can encode 4-bit surface tags in PropMaterial.flags bits 28..31.
+SEMANTIC_MATS = {
+    'lampEmbarcadero': [
+        dict(name='lamp_painted_metal:painted-metal', shaderTag='painted-metal', surfaceClass='painted-metal',
+             surfaceTagId=1, paints=('emb_teal', 'emb_teal_dark')),
+        dict(name='lamp_zinc_cap:metal', shaderTag='metal', surfaceClass='bare-metal',
+             surfaceTagId=2, paints=('zinc_cap',)),
+        dict(name='lamp_fasteners:iron', shaderTag='iron', surfaceClass='cast-iron',
+             surfaceTagId=3, paints=('bolt_rust',)),
+        dict(name='lamp_glass:emissive-glass', shaderTag='emissive-glass', surfaceClass='emissive-glass',
+             surfaceTagId=4, paints=('lamp_glass',), emissive=LAMP_EMISSIVE),
+    ],
+    'ferryCafePatio': [
+        dict(name='patio_umbrella_canvas:fabric', shaderTag='fabric', surfaceClass='fabric',
+             surfaceTagId=5, paints=('umbrella_gold', 'umbrella_trim')),
+        dict(name='patio_umbrella_wood:wood', shaderTag='wood', surfaceClass='wood',
+             surfaceTagId=6, paints=('wood_pole',)),
+        dict(name='patio_railing_iron:painted-metal', shaderTag='painted-metal', surfaceClass='painted-metal',
+             surfaceTagId=1, paints=('railing_iron', 'railing_dark', 'umbrella_base')),
+        dict(name='patio_bistro_metal:painted-metal', shaderTag='painted-metal', surfaceClass='painted-metal',
+             surfaceTagId=1, paints=('bistro_green', 'bistro_frame')),
+        dict(name='patio_planter_soil:soil', shaderTag='soil', surfaceClass='soil-mulch',
+             surfaceTagId=8, paints=('soil_dark',)),
+        dict(name='patio_planter_foliage:foliage', shaderTag='foliage', surfaceClass='foliage',
+             surfaceTagId=7, paints=('shrub_dark', 'shrub_mid', 'shrub_tip')),
+    ],
+    'embarcaderoTreeGrate': [
+        dict(name='grate_cast_iron:cast-iron', shaderTag='cast-iron', surfaceClass='cast-iron',
+             surfaceTagId=3, paints=('grate_plate', 'grate_bolt')),
+        dict(name='grate_steel_rim:steel', shaderTag='steel', surfaceClass='steel',
+             surfaceTagId=3, paints=('grate_rim',)),
+        dict(name='grate_bark_mulch:organic-mulch', shaderTag='organic-mulch', surfaceClass='soil-mulch',
+             surfaceTagId=8, paints=('bark_mulch',)),
+    ],
+}
 
 
 def lin_hex(hexstr):
     h = hexstr.lstrip('#')
     c = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
-    return np.array([x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c], dtype=np.float64)
+    return np.array([x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c], dtype=np.float32)
 
 
 def srgb_encode(x):
     x = np.clip(x, 0.0, 1.0)
-    return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1.0 / 2.4) - 0.055)
+    return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1.0 / 2.4) - 0.055).astype(np.float32)
 
 
 # ============================================================================ mesh kit
@@ -1065,8 +1113,21 @@ def unwrap_tree_grate(obj, paints):
             uvl.data[li].uv = (max(0.01, min(0.99, u)), max(0.01, min(0.99, vv)))
 
 
-def bake_channels(obj, res, ground_z=0.0, ao_dist=0.40, bevel_r=0.008):
-    """Cycles bake of coverage, paint id, glTF object pos, glTF normal, AO, and edge mask."""
+def upsample_2x(a):
+    """Fast deterministic bilinear 2x upsample (2048x2048 -> 4096x4096, float32)."""
+    h, w = a.shape
+    out = np.empty((h * 2, w * 2), dtype=np.float32)
+    a_r = np.pad(a, ((0, 1), (0, 1)), mode='edge')
+    out[0::2, 0::2] = a
+    out[0::2, 1::2] = 0.5 * (a_r[:-1, :-1] + a_r[:-1, 1:])
+    out[1::2, 0::2] = 0.5 * (a_r[:-1, :-1] + a_r[1:, :-1])
+    out[1::2, 1::2] = 0.25 * (a_r[:-1, :-1] + a_r[:-1, 1:] + a_r[1:, :-1] + a_r[1:, 1:])
+    return out
+
+
+def bake_channels(obj, res4k, res2k, ground_z=0.0, ao_dist=0.40, bevel_r=0.008):
+    """Cycles 4K bake of coverage, paint id, glTF object pos, and glTF normal natively at
+    res4k (4096x4096), plus smooth AO & bevel edge masks at res2k (2048x2048) upsampled to 4K."""
     sc = bpy.context.scene
     me = obj.data
     gm = bpy.data.meshes.new('_ground')
@@ -1090,9 +1151,11 @@ def bake_channels(obj, res, ground_z=0.0, ao_dist=0.40, bevel_r=0.008):
     L.new(em.outputs[0], out.inputs[0])
 
     tex = N.new('ShaderNodeTexImage')
-    img = bpy.data.images.new('_target', res, res, alpha=False, float_buffer=True)
-    img.colorspace_settings.name = 'Non-Color'
-    tex.image = img
+    img4k = bpy.data.images.new('_target4k', res4k, res4k, alpha=False, float_buffer=True)
+    img4k.colorspace_settings.name = 'Non-Color'
+    img2k = bpy.data.images.new('_target2k', res2k, res2k, alpha=False, float_buffer=True)
+    img2k.colorspace_settings.name = 'Non-Color'
+    tex.image = img4k
     N.active = tex
 
     attr = N.new('ShaderNodeAttribute')
@@ -1123,7 +1186,7 @@ def bake_channels(obj, res, ground_z=0.0, ao_dist=0.40, bevel_r=0.008):
     L.new(n_mul.outputs['Vector'], n_add.inputs[0])
 
     ao = N.new('ShaderNodeAmbientOcclusion')
-    ao.samples = 24
+    ao.samples = 16
     ao.inputs['Distance'].default_value = ao_dist
 
     bev = N.new('ShaderNodeBevel')
@@ -1144,47 +1207,69 @@ def bake_channels(obj, res, ground_z=0.0, ao_dist=0.40, bevel_r=0.008):
     me.materials.clear()
     me.materials.append(mat)
     select_only(obj)
-    sc.render.bake.margin = BAKE_MARGIN
     sc.render.bake.margin_type = 'EXTEND'
     sc.render.bake.use_clear = True
 
-    passes = {
-        'cov':  (cov.outputs[0], 1),
-        'id':   (div.outputs[0], 1),
-        'pos':  (p_div.outputs['Vector'], 1),
-        'nrm':  (n_add.outputs['Vector'], 1),
-        'ao':   (ao.outputs['AO'], 24),
-        'edge': (sub.outputs[0], 16),
-    }
-    got = {}
-    for pname, (sock, samples) in passes.items():
+    def run_pass(sock, samples, target_img, res, margin, channels=3):
+        tex.image = target_img
+        N.active = tex
         for lnk in list(em.inputs['Color'].links):
             L.remove(lnk)
         L.new(sock, em.inputs['Color'])
         sc.cycles.samples = samples
-        bpy.ops.object.bake(type='EMIT', margin=BAKE_MARGIN, margin_type='EXTEND', use_clear=True)
+        sc.render.bake.margin = margin
+        bpy.ops.object.bake(type='EMIT', margin=margin, margin_type='EXTEND', use_clear=True)
         px = np.empty(res * res * 4, dtype=np.float32)
-        img.pixels.foreach_get(px)
-        got[pname] = px.reshape(res, res, 4)[:, :, :3].astype(np.float64)
+        target_img.pixels.foreach_get(px)
+        arr = px.reshape(res, res, 4)
+        return arr[:, :, 0].copy() if channels == 1 else arr[:, :, :3].copy()
+
+    cov4 = run_pass(cov.outputs[0], 1, img4k, res4k, BAKE_MARGIN_4K, channels=1)
+    id4 = run_pass(div.outputs[0], 1, img4k, res4k, BAKE_MARGIN_4K, channels=1)
+    pos4 = run_pass(p_div.outputs['Vector'], 1, img4k, res4k, BAKE_MARGIN_4K, channels=3)
+    nrm4 = run_pass(n_add.outputs['Vector'], 1, img4k, res4k, BAKE_MARGIN_4K, channels=3)
+    ao2 = run_pass(ao.outputs['AO'], 16, img2k, res2k, BAKE_MARGIN_2K, channels=1)
+    edge2 = run_pass(sub.outputs[0], 12, img2k, res2k, BAKE_MARGIN_2K, channels=1)
 
     bpy.data.objects.remove(go, do_unlink=True)
     bpy.data.meshes.remove(gm)
     me.materials.clear()
     bpy.data.materials.remove(mat)
-    bpy.data.images.remove(img)
+    bpy.data.images.remove(img4k)
+    bpy.data.images.remove(img2k)
 
-    # Decode Blender (x, y, z) -> glTF (x, z, -y)
-    pb = np.array(mn)[None, None, :] + got['pos'] * np.array(size)[None, None, :]
-    P = np.stack([pb[:, :, 0], pb[:, :, 2], -pb[:, :, 1]], axis=-1)
-    nb = got['nrm'] * 2.0 - 1.0
-    Nn = np.stack([nb[:, :, 0], nb[:, :, 2], -nb[:, :, 1]], axis=-1)
+    # Decode Blender (x, y, z) -> glTF (x, z, -y) in float32
+    mn_a = np.array(mn, dtype=np.float32)
+    sz_a = np.array(size, dtype=np.float32)
+    pos4 *= sz_a[None, None, :]
+    pos4 += mn_a[None, None, :]
+    P = np.empty_like(pos4)
+    P[:, :, 0] = pos4[:, :, 0]
+    P[:, :, 1] = pos4[:, :, 2]
+    P[:, :, 2] = -pos4[:, :, 1]
+    del pos4
+
+    nrm4 *= 2.0
+    nrm4 -= 1.0
+    Nn = np.empty_like(nrm4)
+    Nn[:, :, 0] = nrm4[:, :, 0]
+    Nn[:, :, 1] = nrm4[:, :, 2]
+    Nn[:, :, 2] = -nrm4[:, :, 1]
+    del nrm4
     Nn /= np.maximum(np.linalg.norm(Nn, axis=-1, keepdims=True), 1e-6)
-    pid = np.rint(got['id'][:, :, 0] * 64.0).astype(np.int64)
-    cover = got['cov'][:, :, 0] > 0.5
-    return cover, pid, P, Nn, np.clip(got['ao'][:, :, 0], 0.0, 1.0), np.clip(got['edge'][:, :, 0], 0.0, 1.0)
+
+    pid = np.rint(id4 * 64.0).astype(np.int16)
+    del id4
+    cover = cov4 > 0.5
+    del cov4
+
+    ao4 = np.clip(upsample_2x(ao2) if res2k * 2 == res4k else ao2, 0.0, 1.0)
+    edge4 = np.clip(upsample_2x(edge2) if res2k * 2 == res4k else edge2, 0.0, 1.0)
+    del ao2, edge2
+    return cover, pid, P, Nn, ao4, edge4
 
 
-# ============================================================================ weathering & detail
+# ============================================================================ weathering & 4K detail
 
 def _hash(ix, iy, iz, seed):
     h = (ix.astype(np.uint64) * np.uint64(0x9E3779B1)) ^ (iy.astype(np.uint64) * np.uint64(0x85EBCA77)) \
@@ -1194,422 +1279,461 @@ def _hash(ix, iy, iz, seed):
     h ^= h >> np.uint64(12)
     h *= np.uint64(0x297A2D39)
     h ^= h >> np.uint64(15)
-    return (h & np.uint64(0xFFFFFF)).astype(np.float64) / float(0xFFFFFF)
+    return (h & np.uint64(0xFFFFFF)).astype(np.float32) * np.float32(1.0 / 0xFFFFFF)
 
 
 def vnoise(P, seed):
     Pi = np.floor(P)
-    f = P - Pi
-    f = f * f * (3.0 - 2.0 * f)
+    f = (P - Pi).astype(np.float32)
+    f = f * f * (np.float32(3.0) - np.float32(2.0) * f)
     Pi = Pi.astype(np.int64)
-    out = np.zeros(len(P), dtype=np.float64)
+    out = np.zeros(len(P), dtype=np.float32)
     for dx in (0, 1):
+        wx = f[:, 0] if dx else (np.float32(1.0) - f[:, 0])
         for dy in (0, 1):
+            wxy = wx * (f[:, 1] if dy else (np.float32(1.0) - f[:, 1]))
             for dz in (0, 1):
-                w = (f[:, 0] if dx else 1.0 - f[:, 0]) * (f[:, 1] if dy else 1.0 - f[:, 1]) * (f[:, 2] if dz else 1.0 - f[:, 2])
+                w = wxy * (f[:, 2] if dz else (np.float32(1.0) - f[:, 2]))
                 out += _hash(Pi[:, 0] + dx, Pi[:, 1] + dy, Pi[:, 2] + dz, seed) * w
     return out
 
 
 def fbm(P, seed, octaves=4):
-    tot = np.zeros(len(P), dtype=np.float64)
-    amp, norm = 1.0, 0.0
+    tot = np.zeros(len(P), dtype=np.float32)
+    amp, norm = np.float32(1.0), np.float32(0.0)
     for o in range(octaves):
-        tot += vnoise(P * (2.0 ** o), seed + o * 1013) * amp
+        tot += vnoise(P * np.float32(2.0 ** o), seed + o * 1013) * amp
         norm += amp
-        amp *= 0.5
+        amp *= np.float32(0.5)
     return tot / norm
 
 
 def ss(e0, e1, x):
-    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+    t = np.clip((x - np.float32(e0)) / np.float32(e1 - e0), np.float32(0.0), np.float32(1.0))
+    return t * t * (np.float32(3.0) - np.float32(2.0) * t)
 
 
-def apply_tree_grate_pattern(col, rough, metal, ao_out, height, P, cover, n1, n2, n4):
-    """Carve razor-sharp Embarcadero circular cast-iron radial drainage slots (3 concentric rings
+def apply_tree_grate_pattern(col, rough, metal, ao_out, height, P, cover):
+    """4K native Embarcadero circular cast-iron radial drainage slots (3 concentric rings
     matching ref 3: 17 outer / 13 middle / 10 inner per quadrant), deep recessed dark shadow voids
-    with simulated cast-iron inner-wall thickness, quarter-seam parting grooves, countersunk hex
-    bolts, burnished bronze patina, and individual scattered fibrous cedar bark chips."""
+    with crisp 4K beveled rims, quarter-seam parting grooves, countersunk hex bolts, burnished
+    bronze patina, and 1,400 individual fibrous shredded cedar bark chips with wood-grain fibers."""
     H, W = cover.shape
-    x = P[:, :, 0]
-    z = P[:, :, 2]
-    r = np.hypot(x, z)
-    ang = np.arctan2(z, x) % TAU  # [0, 2pi)
-    q_ang = ang % (math.pi * 0.5)  # angle inside quadrant [0, pi/2)
-    seam_ang = np.minimum(q_ang, math.pi * 0.5 - q_ang)
-    seam_dist = r * seam_ang
+    seed = zlib.crc32(b'embarcadero-grate-4k-detail')
 
-    # Radial slot cutout signed-distance mask (3 concentric rings matching ref 3's dense rhythm!)
+    # Process radial cast-iron slot & patina pass in memory-lean horizontal strips
     rings = [
         (0.654, 0.794, 17, 0.056, 0.44),
         (0.484, 0.610, 13, 0.082, 0.44),
         (0.316, 0.438, 10, 0.122, 0.44),
     ]
-    slot_depth = np.zeros((H, W), dtype=np.float64)
-    slot_wall = np.zeros((H, W), dtype=np.float64)
-    bevel_edge = np.zeros((H, W), dtype=np.float64)
+    bronze_hi = lin_hex('#a68866')
+    outer_hi = lin_hex('#636568')
+    dark_void = np.array([0.001, 0.0009, 0.0008], dtype=np.float32)
+    wall_tint = lin_hex('#3e3024')
 
-    for (r0, r1, n_slots, ang_pad, duty) in rings:
-        span = math.pi * 0.5 - 2.0 * ang_pad
-        u_q = (q_ang - ang_pad) / span
-        in_ang = (u_q >= 0.0) & (u_q <= 1.0)
-        cell = u_q * n_slots
-        local_u = (cell - np.floor(cell)) - 0.5  # [-0.5, 0.5]
-        pitch_m = r * (span / n_slots)
-        hw_m = 0.5 * duty * pitch_m
-        du_m = np.abs(local_u) * pitch_m
-        r_mid = 0.5 * (r0 + r1)
-        hr_m = 0.5 * (r1 - r0)
-        dr_m = np.abs(r - r_mid)
-        cap_r = np.minimum(hw_m * 0.75, 0.006)
-        qx = np.maximum(du_m - (hw_m - cap_r), 0.0)
-        qy = np.maximum(dr_m - (hr_m - cap_r), 0.0)
-        sdf = np.hypot(qx, qy) - cap_r + np.minimum(np.maximum(du_m - (hw_m - cap_r), dr_m - (hr_m - cap_r)), 0.0)
-        sdf = np.where(in_ang & (seam_dist > 0.022), sdf, 0.05)
+    for y0 in range(0, H, STRIP_H):
+        y1 = min(H, y0 + STRIP_H)
+        sh = y1 - y0
+        Ps = P[y0:y1]
+        x = Ps[:, :, 0]
+        z = Ps[:, :, 2]
+        r = np.hypot(x, z)
+        ang = np.arctan2(z, x) % np.float32(TAU)
+        q_ang = ang % np.float32(math.pi * 0.5)
+        seam_ang = np.minimum(q_ang, np.float32(math.pi * 0.5) - q_ang)
+        seam_dist = r * seam_ang
 
-        # Deep crisp cutout (sdf < 0), bright inner beveled cast-iron lip right at perimeter
-        depth = 1.0 - ss(-0.0022, 0.0018, sdf)
-        # Simulated cast-iron inner vertical wall thickness (faint warm metallic rim along outer edge of slot!)
-        wall_lit = depth * ss(r0, r1, r) * (1.0 - ss(-0.006, -0.001, sdf))
-        lip = ss(-0.0005, 0.0032, sdf) * (1.0 - ss(0.0032, 0.010, sdf))
-        slot_depth = np.maximum(slot_depth, depth)
-        slot_wall = np.maximum(slot_wall, wall_lit)
-        bevel_edge = np.maximum(bevel_edge, lip)
+        slot_depth = np.zeros((sh, W), dtype=np.float32)
+        slot_wall = np.zeros((sh, W), dtype=np.float32)
+        bevel_edge = np.zeros((sh, W), dtype=np.float32)
 
-    # Quarter-seam parting groove (crisp dark split along 0, 90, 180, 270 deg)
-    in_plate = (r >= 0.282) & (r <= 0.850)
-    seam_groove = (1.0 - ss(0.0012, 0.0042, seam_dist)) * in_plate.astype(np.float64)
-    seam_flank = ss(0.019, 0.024, seam_dist) * (1.0 - ss(0.024, 0.030, seam_dist)) * in_plate.astype(np.float64)
+        for (r0, r1, n_slots, ang_pad, duty) in rings:
+            span = math.pi * 0.5 - 2.0 * ang_pad
+            u_q = (q_ang - np.float32(ang_pad)) / np.float32(span)
+            in_ang = (u_q >= 0.0) & (u_q <= 1.0)
+            cell = u_q * np.float32(n_slots)
+            local_u = (cell - np.floor(cell)) - np.float32(0.5)
+            pitch_m = r * np.float32(span / n_slots)
+            hw_m = np.float32(0.5 * duty) * pitch_m
+            du_m = np.abs(local_u) * pitch_m
+            r_mid = np.float32(0.5 * (r0 + r1))
+            hr_m = np.float32(0.5 * (r1 - r0))
+            dr_m = np.abs(r - r_mid)
+            cap_r = np.minimum(hw_m * np.float32(0.75), np.float32(0.006))
+            qx = np.maximum(du_m - (hw_m - cap_r), np.float32(0.0))
+            qy = np.maximum(dr_m - (hr_m - cap_r), np.float32(0.0))
+            sdf = np.hypot(qx, qy) - cap_r + np.minimum(np.maximum(du_m - (hw_m - cap_r), dr_m - (hr_m - cap_r)), np.float32(0.0))
+            sdf = np.where(in_ang & (seam_dist > np.float32(0.022)), sdf, np.float32(0.05))
 
-    # Crisp recessed ring frame groove around outer perimeter & concentric bands
-    ring_groove = np.zeros((H, W), dtype=np.float64)
-    for rb in (0.310, 0.442, 0.478, 0.614, 0.650, 0.798, 0.848):
-        ring_groove = np.maximum(ring_groove, 1.0 - ss(0.0012, 0.0040, np.abs(r - rb)))
-    ring_groove *= in_plate.astype(np.float64)
+            depth = np.float32(1.0) - ss(-0.0018, 0.0014, sdf)
+            wall_lit = depth * ss(r0, r1, r) * (np.float32(1.0) - ss(-0.0055, -0.0008, sdf))
+            lip = ss(-0.0004, 0.0028, sdf) * (np.float32(1.0) - ss(0.0028, 0.0095, sdf))
+            slot_depth = np.maximum(slot_depth, depth)
+            slot_wall = np.maximum(slot_wall, wall_lit)
+            bevel_edge = np.maximum(bevel_edge, lip)
 
-    # Recessed bolt sockets & hex socket heads at r = 0.822 m on the 4 quarter-seams
-    bolt_ring = np.zeros((H, W), dtype=np.float64)
-    bolt_hole = np.zeros((H, W), dtype=np.float64)
-    for k in range(4):
-        ba = k * math.pi * 0.5
-        bd = np.hypot(x - 0.822 * math.cos(ba), z - 0.822 * math.sin(ba))
-        bolt_ring = np.maximum(bolt_ring, (1.0 - ss(0.013, 0.017, bd)) * ss(0.009, 0.012, bd))
-        bolt_hole = np.maximum(bolt_hole, 1.0 - ss(0.0032, 0.0052, bd))
+        in_plate = (r >= np.float32(0.282)) & (r <= np.float32(0.850))
+        in_plate_f = in_plate.astype(np.float32)
+        seam_groove = (np.float32(1.0) - ss(0.0010, 0.0038, seam_dist)) * in_plate_f
+        seam_flank = ss(0.019, 0.024, seam_dist) * (np.float32(1.0) - ss(0.024, 0.030, seam_dist)) * in_plate_f
 
-    # Warm burnished bronze foot-traffic sheen on top bars & crisp slot bevel edges
-    n1_2d = n1.reshape(H, W)
-    n2_2d = n2.reshape(H, W)
-    n4_2d = n4.reshape(H, W)
-    burnish = (bevel_edge * 0.72 + ss(0.32, 0.82, r) * 0.18) * (0.62 + 0.55 * n1_2d)
-    burnish *= (1.0 - slot_depth) * in_plate
-    bronze_hi = lin_hex('#9b7e5e')
-    col[:] = col + (bronze_hi[None, None, :] - col) * (burnish[:, :, None] * 0.42)
-    rough[:] = rough + (0.30 - rough) * (burnish * 0.48)
-    metal[:] = metal + (0.78 - metal) * (burnish * 0.36)
+        ring_groove = np.zeros((sh, W), dtype=np.float32)
+        for rb in (0.310, 0.442, 0.478, 0.614, 0.650, 0.798, 0.848):
+            ring_groove = np.maximum(ring_groove, np.float32(1.0) - ss(0.0010, 0.0036, np.abs(r - np.float32(rb))))
+        ring_groove *= in_plate_f
 
-    # Subtle bright machined highlight on the dark gunmetal outer retaining ring bevel!
-    outer_bevel = ss(0.854, 0.866, r) * (1.0 - ss(0.888, 0.896, r))
-    col[:] = col + (lin_hex('#5c5d5e')[None, None, :] - col) * (outer_bevel[:, :, None] * 0.30)
-    rough[:] = rough + (0.32 - rough) * (outer_bevel * 0.40)
+        bolt_ring = np.zeros((sh, W), dtype=np.float32)
+        bolt_hole = np.zeros((sh, W), dtype=np.float32)
+        for k in range(4):
+            ba = k * math.pi * 0.5
+            bd = np.hypot(x - np.float32(0.822 * math.cos(ba)), z - np.float32(0.822 * math.sin(ba)))
+            bolt_ring = np.maximum(bolt_ring, (np.float32(1.0) - ss(0.013, 0.0165, bd)) * ss(0.009, 0.012, bd))
+            bolt_hole = np.maximum(bolt_hole, np.float32(1.0) - ss(0.0030, 0.0048, bd))
 
-    # Carve PITCH-BLACK deep recessed slot voids (linear 0.001 -> stays crisp deep black under AgX!)
-    dark_void = np.array([0.001, 0.0009, 0.0008], dtype=np.float64)
-    carve = np.clip(slot_depth + seam_groove * 0.94 + bolt_hole * 0.94 + ring_groove * 0.32, 0.0, 1.0)
-    col[:] = col * (1.0 - carve[:, :, None]) + dark_void[None, None, :] * carve[:, :, None]
-    # Tiny warm metallic glint along inner top bevel edge of slot wall
-    col[:] = col + lin_hex('#382b20')[None, None, :] * (slot_wall[:, :, None] * 0.35)
-    rough[:] = rough * (1.0 - carve) + 0.98 * carve
-    metal[:] = metal * (1.0 - carve)
-    ao_out[:] = ao_out * (1.0 - slot_depth * 0.97 - seam_groove * 0.82)
+        n_var = vnoise(Ps.reshape(-1, 3) * np.float32(4.2), seed + 11).reshape(sh, W)
+        burnish = (bevel_edge * np.float32(0.75) + ss(0.32, 0.82, r) * np.float32(0.18)) * (np.float32(0.62) + np.float32(0.55) * n_var)
+        burnish *= (np.float32(1.0) - slot_depth) * in_plate_f
+        cs = col[y0:y1]
+        rs = rough[y0:y1]
+        ms = metal[y0:y1]
+        aos = ao_out[y0:y1]
+        hs = height[y0:y1]
 
-    # Strong beveled relief height for crisp tangent-space normal catches on every single slot!
-    height[:] = height - slot_depth * 0.110 - seam_groove * 0.048 - ring_groove * 0.022 - bolt_ring * 0.028 + bevel_edge * 0.015 + seam_flank * 0.009
+        cs[:] = cs + (bronze_hi[None, None, :] - cs) * (burnish[:, :, None] * np.float32(0.42))
+        rs[:] = rs + (np.float32(0.28) - rs) * (burnish * np.float32(0.50))
+        ms[:] = ms + (np.float32(0.80) - ms) * (burnish * np.float32(0.38))
 
-    # Photographic shredded cedar bark-mulch bed (r < 0.282 m): 900 deterministic fibrous wood chips!
-    in_mulch = r < 0.282
+        outer_bevel = ss(0.854, 0.866, r) * (np.float32(1.0) - ss(0.888, 0.896, r))
+        cs[:] = cs + (outer_hi[None, None, :] - cs) * (outer_bevel[:, :, None] * np.float32(0.32))
+        rs[:] = rs + (np.float32(0.30) - rs) * (outer_bevel * np.float32(0.42))
+
+        carve = np.clip(slot_depth + seam_groove * np.float32(0.95) + bolt_hole * np.float32(0.95) + ring_groove * np.float32(0.34),
+                        np.float32(0.0), np.float32(1.0))
+        cs[:] = cs * (np.float32(1.0) - carve[:, :, None]) + dark_void[None, None, :] * carve[:, :, None]
+        cs[:] = cs + wall_tint[None, None, :] * (slot_wall[:, :, None] * np.float32(0.36))
+        rs[:] = rs * (np.float32(1.0) - carve) + np.float32(0.98) * carve
+        ms[:] = ms * (np.float32(1.0) - carve)
+        aos[:] = aos * (np.float32(1.0) - slot_depth * np.float32(0.97) - seam_groove * np.float32(0.84))
+
+        hs[:] = (hs - slot_depth * np.float32(0.090) - seam_groove * np.float32(0.042)
+                 - ring_groove * np.float32(0.020) - bolt_ring * np.float32(0.025)
+                 + bevel_edge * np.float32(0.014) + seam_flank * np.float32(0.008))
+
+    # Native 4K photographic shredded cedar bark-mulch bed (r < 0.282 m): 1,400 fibrous wood chips!
+    r_all = np.hypot(P[:, :, 0], P[:, :, 2])
+    in_mulch = r_all < np.float32(0.282)
     if in_mulch.any():
-        rim_ao = ss(0.282, 0.228, r)
-        soil_base = lin_hex('#1a120c')
-        mc = soil_base[None, None, :] * (0.65 + 0.55 * n2_2d[:, :, None])
-        mh = (n4_2d - 0.5) * 0.012
-        chip_occ = np.ones((H, W), dtype=np.float64)
-
-        # Bounding pixel window covering the central mulch disc (fast vectorized chip stenciling!)
         ys_m, xs_m = np.where(in_mulch)
         y0, y1 = int(ys_m.min()), int(ys_m.max()) + 1
         x0, x1 = int(xs_m.min()), int(xs_m.max()) + 1
-        sub_x = x[y0:y1, x0:x1]
-        sub_z = z[y0:y1, x0:x1]
-        sub_mc = mc[y0:y1, x0:x1]
-        sub_mh = mh[y0:y1, x0:x1]
-        sub_occ = chip_occ[y0:y1, x0:x1]
+        sub_x = P[y0:y1, x0:x1, 0]
+        sub_z = P[y0:y1, x0:x1, 2]
+        sub_r = r_all[y0:y1, x0:x1]
+        sub_in = in_mulch[y0:y1, x0:x1]
+        sh_h, sh_w = sub_x.shape
+
+        soil_n = fbm(P[y0:y1, x0:x1].reshape(-1, 3) * np.float32(18.0), seed + 77, 3).reshape(sh_h, sh_w)
+        soil_base = lin_hex('#1a120c')
+        sub_mc = soil_base[None, None, :] * (np.float32(0.62) + np.float32(0.58) * soil_n[:, :, None])
+        sub_mh = (soil_n - np.float32(0.5)) * np.float32(0.010)
+        sub_occ = np.ones((sh_h, sh_w), dtype=np.float32)
 
         rng = np.random.default_rng(276106)
         palette = np.array([
             lin_hex('#2f2217'), lin_hex('#433121'), lin_hex('#57412d'),
-            lin_hex('#6b5139'), lin_hex('#85684b'), lin_hex('#3b2c1e'),
-        ])
-        sh_h, sh_w = sub_x.shape
-        # Estimate pixel scale in meters inside the mulch window
+            lin_hex('#6f543b'), lin_hex('#8b6d4f'), lin_hex('#3d2d1e'),
+        ], dtype=np.float32)
         m_per_px = 0.58 / max(sh_w, 1)
-        for _ in range(950):
+        x_lo, x_hi = float(sub_x[0, 0]), float(sub_x[0, -1])
+        z_lo, z_hi = float(sub_z[0, 0]), float(sub_z[-1, 0])
+        for _ in range(1400):
             rr = 0.278 * math.sqrt(rng.random())
             th = rng.random() * TAU
             cx_c, cz_c = rr * math.cos(th), rr * math.sin(th)
             rot = rng.random() * math.pi
-            clen = rng.uniform(0.008, 0.026)  # half-length (16-52 mm wood chip!)
-            cwid = rng.uniform(0.0020, 0.0055)  # half-width (4-11 mm fibrous sliver!)
-            # Bounding slice in sub-array
-            rad_px = int((clen + 0.005) / m_per_px) + 2
-            px_c = int((cx_c - sub_x[0, 0]) / (sub_x[0, -1] - sub_x[0, 0]) * (sh_w - 1))
-            py_c = int((cz_c - sub_z[0, 0]) / (sub_z[-1, 0] - sub_z[0, 0]) * (sh_h - 1))
+            clen = rng.uniform(0.007, 0.025)
+            cwid = rng.uniform(0.0018, 0.0052)
+            rad_px = int((clen + 0.004) / m_per_px) + 2
+            px_c = int((cx_c - x_lo) / (x_hi - x_lo) * (sh_w - 1))
+            py_c = int((cz_c - z_lo) / (z_hi - z_lo) * (sh_h - 1))
             ix0, ix1 = max(0, px_c - rad_px), min(sh_w, px_c + rad_px + 1)
             iy0, iy1 = max(0, py_c - rad_px), min(sh_h, py_c + rad_px + 1)
             if ix0 >= ix1 or iy0 >= iy1:
                 continue
-            dx_p = sub_x[iy0:iy1, ix0:ix1] - cx_c
-            dz_p = sub_z[iy0:iy1, ix0:ix1] - cz_c
-            ca, sa = math.cos(rot), math.sin(rot)
+            dx_p = sub_x[iy0:iy1, ix0:ix1] - np.float32(cx_c)
+            dz_p = sub_z[iy0:iy1, ix0:ix1] - np.float32(cz_c)
+            ca, sa = np.float32(math.cos(rot)), np.float32(math.sin(rot))
             lu = dx_p * ca + dz_p * sa
             lv = -dx_p * sa + dz_p * ca
-            # Tapered fibrous splinter mask + subtle cast drop-shadow underneath!
-            taper = 1.0 - 0.35 * np.clip(np.abs(lu) / clen, 0.0, 1.0)
-            inside = (np.abs(lu) <= clen) & (np.abs(lv) <= cwid * taper)
-            shadow = (np.abs(lu - 0.0025) <= clen * 1.05) & (np.abs(lv - 0.0025) <= cwid * 1.15) & ~inside
+            taper = np.float32(1.0) - np.float32(0.38) * np.clip(np.abs(lu) / np.float32(clen), 0.0, 1.0)
+            inside = (np.abs(lu) <= np.float32(clen)) & (np.abs(lv) <= np.float32(cwid) * taper)
+            shadow = (np.abs(lu - np.float32(0.0022)) <= np.float32(clen * 1.04)) & (np.abs(lv - np.float32(0.0022)) <= np.float32(cwid * 1.15)) & ~inside
             if shadow.any():
-                sub_mc[iy0:iy1, ix0:ix1][shadow] *= 0.62
-                sub_occ[iy0:iy1, ix0:ix1][shadow] *= 0.72
+                sub_mc[iy0:iy1, ix0:ix1][shadow] *= np.float32(0.60)
+                sub_occ[iy0:iy1, ix0:ix1][shadow] *= np.float32(0.70)
             if inside.any():
-                col_c = palette[rng.integers(0, len(palette))] * rng.uniform(0.82, 1.18)
-                # Subtle fibrous ridge profile along wood chip length
-                ridge = 1.0 - 0.45 * (np.abs(lv) / np.maximum(cwid * taper, 1e-5))
-                sub_mc[iy0:iy1, ix0:ix1][inside] = col_c * (0.78 + 0.34 * ridge[inside])[:, None]
-                sub_mh[iy0:iy1, ix0:ix1][inside] = 0.012 + 0.022 * ridge[inside]
-                sub_occ[iy0:iy1, ix0:ix1][inside] = 0.78 + 0.22 * ridge[inside]
+                col_c = palette[rng.integers(0, len(palette))] * np.float32(rng.uniform(0.82, 1.18))
+                # 4K longitudinal wood-grain fiber striations along each cedar bark splinter!
+                ridge = np.float32(1.0) - np.float32(0.45) * (np.abs(lv) / np.maximum(np.float32(cwid) * taper, np.float32(1e-5)))
+                fibers = np.float32(0.88) + np.float32(0.24) * (np.sin(lv * np.float32(1600.0) + lu * np.float32(140.0)) * np.float32(0.5) + np.float32(0.5))
+                sub_mc[iy0:iy1, ix0:ix1][inside] = col_c * ((np.float32(0.76) + np.float32(0.36) * ridge[inside]) * fibers[inside])[:, None]
+                sub_mh[iy0:iy1, ix0:ix1][inside] = np.float32(0.010) + np.float32(0.018) * ridge[inside] + np.float32(0.004) * (fibers[inside] - np.float32(1.0))
+                sub_occ[iy0:iy1, ix0:ix1][inside] = np.float32(0.76) + np.float32(0.24) * ridge[inside]
 
-        mc[y0:y1, x0:x1] = sub_mc
-        mh[y0:y1, x0:x1] = sub_mh
-        chip_occ[y0:y1, x0:x1] = sub_occ
-        mc *= (0.34 + 0.66 * rim_ao[:, :, None])
-        col[in_mulch] = mc[in_mulch]
-        rough[in_mulch] = 0.94
-        metal[in_mulch] = 0.0
-        ao_out[in_mulch] = np.clip(chip_occ[in_mulch] * (0.35 + 0.65 * rim_ao[in_mulch]), 0.10, 1.0)
-        height[in_mulch] = mh[in_mulch]
+        rim_ao = ss(0.282, 0.228, sub_r)
+        sub_mc *= (np.float32(0.36) + np.float32(0.64) * rim_ao[:, :, None])
+        col[y0:y1, x0:x1][sub_in] = sub_mc[sub_in]
+        rough[y0:y1, x0:x1][sub_in] = np.float32(0.94)
+        metal[y0:y1, x0:x1][sub_in] = np.float32(0.0)
+        ao_out[y0:y1, x0:x1][sub_in] = np.clip(sub_occ[sub_in] * (np.float32(0.36) + np.float32(0.64) * rim_ao[sub_in]),
+                                               np.float32(0.10), np.float32(1.0))
+        height[y0:y1, x0:x1][sub_in] = sub_mh[sub_in]
 
 
 def weather(kind, paints, cover, pid, P, N, ao, edge):
+    """Strip-processed 4K PBR weathering synthesis (albedo, roughness, metalness, height, AO)
+    plus native 4K micro-detail (duck-canvas weave, spun zinc lathe rings, sand-cast iron grain)."""
     H, W = pid.shape
-    Pf = P.reshape(-1, 3)
-    Nf = N.reshape(-1, 3)
-    aof = ao.ravel()
-    edgef = edge.ravel()
-    pidf = pid.ravel()
-
-    seed = zlib.crc32(f'embarcadero-{kind}-v1'.encode())
-    y = Pf[:, 1]
-    up = np.clip(Nf[:, 1], 0.0, 1.0)
-    n1 = fbm(Pf * 3.2, seed + 1, 4)
-    n2 = fbm(Pf * 11.0, seed + 2, 4)
-    n3 = fbm(Pf * np.array([28.0, 1.6, 28.0]), seed + 3, 3)  # rain streaks
-    n4 = fbm(Pf * 20.0, seed + 4, 3)
-    n5 = fbm(Pf * 1.4, seed + 5, 3)
-    grain_fine = fbm(Pf * 64.0, seed + 6, 2)
-
-    em = np.clip(edgef * 6.8, 0.0, 1.0)
-    convex = em * ss(0.48, 0.88, aof)
+    seed = zlib.crc32(f'embarcadero-{kind}-v1-4k'.encode())
     dust = lin_hex('#6d6559')
     rust_col = lin_hex('#6e3b1f')
     salt_col = lin_hex('#a8b8b6')
+    sun_leaf = lin_hex('#58793b')
+    luma_w = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 
-    col = np.zeros((len(pidf), 3), dtype=np.float64)
-    rough = np.full(len(pidf), 0.70, dtype=np.float64)
-    metal = np.zeros(len(pidf), dtype=np.float64)
-    height = np.zeros(len(pidf), dtype=np.float64)
-
-    for i, name in enumerate(paints):
-        s = pidf == i
-        if not s.any():
-            continue
-        p = PAINTS[name]
-        c = np.tile(lin_hex(p['c']), (s.sum(), 1))
-        r = np.full(s.sum(), p['r'], dtype=np.float64)
-        mt = np.full(s.sum(), p['m'], dtype=np.float64)
-        ht = (n2[s] - 0.5) * p.get('bump', 0.010) + (grain_fine[s] - 0.5) * p.get('bump', 0.010) * 0.5
-
-        c *= (1.0 + p.get('mottle', 0.1) * (n1[s] - 0.5) * 2.0)[:, None]
-        c *= (1.0 + p.get('mottle', 0.1) * 0.55 * (n2[s] - 0.5) * 2.0)[:, None]
-
-        # Woven canvas micro-weave + radial sunlit cloth fold shading on umbrella!
-        if p.get('canvas'):
-            # Subtle radial panel rib shading + woven warp/weft bump
-            dx = Pf[s, 0] + 0.02
-            dz = Pf[s, 2] - 0.04
-            rad = np.hypot(dx, dz)
-            ang = np.arctan2(dz, dx) - math.pi / 8.0
-            # Soft seam crease along each of the 8 octagonal ribs + gentle mid-panel sun lift
-            seam = np.abs(np.sin(4.0 * ang))  # 0 at rib seams, 1 at panel center
-            seam_sh = 0.88 + 0.16 * ss(0.0, 0.25, seam)
-            # Subtle cloth weave grid
-            wx = np.sin(Pf[s, 0] * 260.0) * 0.5 + 0.5
-            wz = np.sin(Pf[s, 2] * 260.0) * 0.5 + 0.5
-            weave = (wx + wz) * 0.5 - 0.5
-            # Warm sunlit center-panel translucency gradient (brighter warm buttercream in center)
-            sun_warm = 0.94 + 0.10 * ss(0.15, 1.25, rad) * (0.5 + 0.5 * up[s])
-            c *= (seam_sh * sun_warm)[:, None]
-            # Slight underside darkening where normal faces downward (realistic canvas shadow!)
-            under = ss(-0.15, 0.25, Nf[s, 1])
-            c *= (0.72 + 0.28 * under)[:, None]
-            ht += weave * 0.008 + (1.0 - ss(0.0, 0.18, seam)) * 0.014
-
-        # Wood grain vertical streaks on umbrella pole & ribs
-        if p.get('wood'):
-            wg = fbm(Pf[s] * np.array([45.0, 3.5, 45.0]), seed + 41, 3)
-            c *= (0.80 + 0.40 * wg)[:, None]
-            r += (0.5 - wg) * 0.12
-            ht += (wg - 0.5) * 0.016
-
-        # Multi-tone organic leaf-cluster breakup on planter shrub!
-        if p.get('foliage'):
-            lf = fbm(Pf[s] * 48.0, seed + 51, 3)
-            tip = ss(0.58, 0.82, y[s]) * (0.35 + 0.65 * up[s])
-            sun_leaf = lin_hex('#527036')
-            c = c * (0.74 + 0.52 * lf)[:, None]
-            c = c + (sun_leaf - c) * (tip * ss(0.35, 0.72, lf) * 0.55)[:, None]
-            ht += (lf - 0.5) * 0.036
-
-        # Frosted milky-white lamp glass subtle warm-cream inner depth
-        if name == 'lamp_glass':
-            # Slight soft darkening near top pewter cap & bottom teal cup
-            g_mid = 1.0 - np.abs((y[s] - 4.975) / 0.175) ** 2
-            c *= (0.88 + 0.14 * np.clip(g_mid, 0.0, 1.0))[:, None]
-
-        if p.get('fade'):
-            lum = (c * np.array([0.2126, 0.7152, 0.0722])).sum(1, keepdims=True)
-            faded = lum * 1.12 + 0.020
-            k = (p['fade'] * (0.30 + 0.70 * up[s]) * (0.55 + 0.90 * n5[s]))[:, None]
-            c = c + (faded - c) * np.clip(k, 0.0, 0.75)
-            r = r + 0.07 * k[:, 0]
-
-        if p.get('salt'):
-            # Coastal bay salt-spray bloom along lower base & exposed rims
-            sl = p['salt'] * ss(0.54, 0.82, n4[s] * 0.65 + n1[s] * 0.35) * (0.35 + 0.65 * (1.0 - ss(0.15, 1.4, y[s])))
-            c = c + (salt_col - c) * (sl * 0.28)[:, None]
-            r = r + 0.14 * sl
-
-        if p.get('streak'):
-            mk = ss(0.48, 0.74, n3[s]) * p['streak'] * (0.60 + 0.40 * (1.0 - up[s]))
-            c *= (1.0 - 0.30 * mk)[:, None]
-            r = r + 0.08 * mk
-
-        if p.get('wear'):
-            w = p['wear'] * ss(0.14, 0.58, convex[s]) * ss(0.30, 0.68, n4[s])
-            c = c + (lin_hex(p.get('wear_col', '#909496')) - c) * w[:, None]
-            r = r + (0.36 - r) * w
-            mt = mt + (p.get('wear_metal', 0.55) - mt) * w
-            ht -= w * 0.008
-
-        if p.get('rust'):
-            q = n2[s] * 0.52 + em[s] * 0.28 + (1.0 - ss(0.0, 0.45, y[s])) * 0.22 + n4[s] * 0.14
-            rr = np.clip(p['rust'] * ss(0.56, 0.78, q) * 2.1, 0.0, 0.78)
-            c = c + (rust_col * (0.75 + 0.5 * n1[s])[:, None] - c) * rr[:, None]
-            r = r + (0.86 - r) * rr
-            mt = mt * (1.0 - rr)
-            ht += rr * 0.015
-
-        if p.get('dust'):
-            d = p['dust'] * (0.45 + 0.55 * n1[s]) * (0.40 + 0.60 * up[s])
-            c = c + (dust * 1.35 - c) * (d * 0.40)[:, None]
-            r = r + (0.58 - r) * d * 0.50
-
-        if p.get('grime'):
-            g = p['grime'] * (0.80 * (1.0 - ss(0.0, 0.30, y[s])) + 0.22 * (1.0 - ss(0.0, 0.95, y[s]))) * (0.65 + 0.70 * n4[s])
-            g = g + p['grime'] * 0.34 * (1.0 - aof[s]) * (0.50 + n2[s])
-            g = np.clip(g, 0.0, 0.84)
-            c = c + (dust * (0.78 + 0.44 * n1[s])[:, None] - c) * g[:, None]
-            r = r + (0.90 - r) * g
-            mt = mt * (1.0 - g * 0.80)
-
-        col[s] = c
-        rough[s] = r
-        metal[s] = mt
-        height[s] = ht
-
-    # Crevice & contact AO baked softly into albedo (keep lamp_glass & umbrella bright!)
-    is_bright = np.zeros(len(pidf), dtype=bool)
-    for bname in ('lamp_glass', 'umbrella_gold'):
-        if bname in paints:
-            is_bright |= (pidf == paints.index(bname))
-    ao_w = np.where(is_bright, 0.26, 0.54)
-    col *= ((1.0 - ao_w) + ao_w * aof)[:, None]
-
-    col = col.reshape(H, W, 3)
-    rough = rough.reshape(H, W)
-    metal = metal.reshape(H, W)
+    col = np.zeros((H, W, 3), dtype=np.float32)
+    rough = np.full((H, W), 0.70, dtype=np.float32)
+    metal = np.zeros((H, W), dtype=np.float32)
+    height = np.zeros((H, W), dtype=np.float32)
     ao_out = ao.copy()
-    height = height.reshape(H, W)
 
-    # Dedicated supersampled radial slot & bark-mulch detail for embarcaderoTreeGrate
+    bright_ids = {paints.index(b) for b in ('lamp_glass', 'umbrella_gold', 'umbrella_trim') if b in paints}
+    paint_lin = {name: lin_hex(PAINTS[name]['c']) for name in paints}
+    wear_lin = {name: lin_hex(PAINTS[name].get('wear_col', '#909496')) for name in paints}
+
+    for y0 in range(0, H, STRIP_H):
+        y1 = min(H, y0 + STRIP_H)
+        sh = y1 - y0
+        Pf = P[y0:y1].reshape(-1, 3)
+        Nf = N[y0:y1].reshape(-1, 3)
+        aof = ao[y0:y1].ravel()
+        edgef = edge[y0:y1].ravel()
+        pidf = pid[y0:y1].ravel()
+        n_pix = len(pidf)
+
+        y = Pf[:, 1]
+        up = np.clip(Nf[:, 1], np.float32(0.0), np.float32(1.0))
+        n1 = fbm(Pf * np.float32(3.2), seed + 1, 3)
+        n2 = fbm(Pf * np.float32(11.0), seed + 2, 3)
+        n3 = fbm(Pf * np.array([28.0, 1.6, 28.0], dtype=np.float32), seed + 3, 2)
+        n4 = fbm(Pf * np.float32(22.0), seed + 4, 2)
+        n5 = vnoise(Pf * np.float32(1.5), seed + 5)
+        # True 4K fine high-frequency grain (~2-4 mm cast-iron/fabric micro-texture!)
+        grain_4k = vnoise(Pf * np.float32(145.0), seed + 6)
+
+        em = np.clip(edgef * np.float32(6.8), np.float32(0.0), np.float32(1.0))
+        convex = em * ss(0.48, 0.88, aof)
+
+        sc = np.zeros((n_pix, 3), dtype=np.float32)
+        sr = np.full(n_pix, 0.70, dtype=np.float32)
+        sm = np.zeros(n_pix, dtype=np.float32)
+        sh_arr = np.zeros(n_pix, dtype=np.float32)
+
+        for i, name in enumerate(paints):
+            s = pidf == i
+            cnt = int(s.sum())
+            if cnt == 0:
+                continue
+            p = PAINTS[name]
+            c = np.broadcast_to(paint_lin[name], (cnt, 3)).copy()
+            r = np.full(cnt, p['r'], dtype=np.float32)
+            mt = np.full(cnt, p['m'], dtype=np.float32)
+            bp = np.float32(p.get('bump', 0.010))
+            ht = (n2[s] - np.float32(0.5)) * bp + (grain_4k[s] - np.float32(0.5)) * (bp * np.float32(0.75))
+
+            mot = np.float32(p.get('mottle', 0.1))
+            c *= (np.float32(1.0) + mot * (n1[s] - np.float32(0.5)) * np.float32(2.0))[:, None]
+            c *= (np.float32(1.0) + mot * np.float32(0.55) * (n2[s] - np.float32(0.5)) * np.float32(2.0))[:, None]
+
+            # 4K cast-iron sand-casting micro-pebble grain
+            if p.get('cast_grain'):
+                cg = grain_4k[s] - np.float32(0.5)
+                c *= (np.float32(1.0) + cg * np.float32(0.09))[:, None]
+                r += cg * np.float32(0.06)
+                ht += cg * np.float32(0.008)
+
+            # 4K horizontal spun-metal lathe micro-rings on zinc dome caps
+            if p.get('spun_metal'):
+                spun = np.sin(y[s] * np.float32(1350.0)) * np.float32(0.5)
+                c *= (np.float32(1.0) + spun * np.float32(0.05))[:, None]
+                r += spun * np.float32(0.05)
+                ht += spun * np.float32(0.006)
+
+            # True 4K woven duck-canvas warp/weft threads + radial stitched rib seams!
+            if p.get('canvas'):
+                dx = Pf[s, 0] + np.float32(0.02)
+                dz = Pf[s, 2] - np.float32(0.04)
+                rad = np.hypot(dx, dz)
+                ang = np.arctan2(dz, dx) - np.float32(math.pi / 8.0)
+                seam = np.abs(np.sin(np.float32(4.0) * ang))
+                seam_sh = np.float32(0.89) + np.float32(0.14) * ss(0.0, 0.22, seam)
+                # Fine 4K over-under duck canvas weave (~5 mm thread pitch!)
+                u_w = Pf[s, 0] * np.float32(1150.0)
+                v_w = Pf[s, 2] * np.float32(1150.0)
+                warp = np.sin(u_w) * np.cos(v_w * np.float32(0.5))
+                weft = np.sin(v_w) * np.cos(u_w * np.float32(0.5))
+                weave = (warp + weft) * np.float32(0.5)
+                sun_warm = np.float32(0.95) + np.float32(0.08) * ss(0.15, 1.25, rad) * (np.float32(0.5) + np.float32(0.5) * up[s])
+                c *= (seam_sh * sun_warm * (np.float32(1.0) + weave * np.float32(0.045)))[:, None]
+                under = ss(-0.15, 0.25, Nf[s, 1])
+                c *= (np.float32(0.75) + np.float32(0.25) * under)[:, None]
+                ht += weave * np.float32(0.006) + (np.float32(1.0) - ss(0.0, 0.14, seam)) * np.float32(0.012)
+
+            # 4K vertical oiled-teak wood grain on umbrella pole & ribs
+            if p.get('wood'):
+                wg = fbm(Pf[s] * np.array([58.0, 4.0, 58.0], dtype=np.float32), seed + 41, 3)
+                c *= (np.float32(0.80) + np.float32(0.40) * wg)[:, None]
+                r += (np.float32(0.5) - wg) * np.float32(0.12)
+                ht += (wg - np.float32(0.5)) * np.float32(0.014)
+
+            # 4K multi-tone organic leaf-vein & cluster breakup on planter shrub
+            if p.get('foliage'):
+                lf = fbm(Pf[s] * np.float32(55.0), seed + 51, 3)
+                tip = ss(0.58, 0.82, y[s]) * (np.float32(0.35) + np.float32(0.65) * up[s])
+                c = c * (np.float32(0.74) + np.float32(0.52) * lf)[:, None]
+                c = c + (sun_leaf - c) * (tip * ss(0.35, 0.72, lf) * np.float32(0.55))[:, None]
+                ht += (lf - np.float32(0.5)) * np.float32(0.032)
+
+            if name == 'lamp_glass':
+                g_mid = np.float32(1.0) - ((y[s] - np.float32(4.975)) / np.float32(0.175)) ** 2
+                c *= (np.float32(0.90) + np.float32(0.12) * np.clip(g_mid, 0.0, 1.0))[:, None]
+
+            if p.get('fade'):
+                lum = (c * luma_w).sum(1, keepdims=True)
+                faded = lum * np.float32(1.12) + np.float32(0.020)
+                k = (np.float32(p['fade']) * (np.float32(0.30) + np.float32(0.70) * up[s]) * (np.float32(0.55) + np.float32(0.90) * n5[s]))[:, None]
+                c = c + (faded - c) * np.clip(k, 0.0, 0.75)
+                r = r + np.float32(0.07) * k[:, 0]
+
+            if p.get('salt'):
+                sl = np.float32(p['salt']) * ss(0.54, 0.82, n4[s] * np.float32(0.65) + n1[s] * np.float32(0.35)) * (np.float32(0.35) + np.float32(0.65) * (np.float32(1.0) - ss(0.15, 1.4, y[s])))
+                c = c + (salt_col - c) * (sl * np.float32(0.24))[:, None]
+                r = r + np.float32(0.12) * sl
+
+            if p.get('streak'):
+                mk = ss(0.48, 0.74, n3[s]) * np.float32(p['streak']) * (np.float32(0.60) + np.float32(0.40) * (np.float32(1.0) - up[s]))
+                c *= (np.float32(1.0) - np.float32(0.28) * mk)[:, None]
+                r = r + np.float32(0.07) * mk
+
+            if p.get('wear'):
+                w = np.float32(p['wear']) * ss(0.14, 0.58, convex[s]) * ss(0.30, 0.68, n4[s])
+                c = c + (wear_lin[name] - c) * w[:, None]
+                r = r + (np.float32(0.36) - r) * w
+                mt = mt + (np.float32(p.get('wear_metal', 0.55)) - mt) * w
+                ht -= w * np.float32(0.007)
+
+            if p.get('rust'):
+                q = n2[s] * np.float32(0.52) + em[s] * np.float32(0.28) + (np.float32(1.0) - ss(0.0, 0.45, y[s])) * np.float32(0.22) + n4[s] * np.float32(0.14)
+                rr = np.clip(np.float32(p['rust']) * ss(0.56, 0.78, q) * np.float32(2.1), 0.0, 0.78)
+                c = c + (rust_col * (np.float32(0.75) + np.float32(0.5) * n1[s])[:, None] - c) * rr[:, None]
+                r = r + (np.float32(0.86) - r) * rr
+                mt = mt * (np.float32(1.0) - rr)
+                ht += rr * np.float32(0.013)
+
+            if p.get('dust'):
+                d = np.float32(p['dust']) * (np.float32(0.45) + np.float32(0.55) * n1[s]) * (np.float32(0.40) + np.float32(0.60) * up[s])
+                c = c + (dust * np.float32(1.35) - c) * (d * np.float32(0.40))[:, None]
+                r = r + (np.float32(0.58) - r) * d * np.float32(0.50)
+
+            if p.get('grime'):
+                g = np.float32(p['grime']) * (np.float32(0.80) * (np.float32(1.0) - ss(0.0, 0.30, y[s])) + np.float32(0.22) * (np.float32(1.0) - ss(0.0, 0.95, y[s]))) * (np.float32(0.65) + np.float32(0.70) * n4[s])
+                g = g + np.float32(p['grime']) * np.float32(0.32) * (np.float32(1.0) - aof[s]) * (np.float32(0.50) + n2[s])
+                g = np.clip(g, 0.0, 0.80)
+                c = c + (dust * (np.float32(0.78) + np.float32(0.44) * n1[s])[:, None] - c) * g[:, None]
+                r = r + (np.float32(0.90) - r) * g
+                mt = mt * (np.float32(1.0) - g * np.float32(0.80))
+
+            ao_w = np.float32(0.24) if i in bright_ids else np.float32(0.50)
+            c *= ((np.float32(1.0) - ao_w) + ao_w * aof[s])[:, None]
+
+            sc[s] = c
+            sr[s] = r
+            sm[s] = mt
+            sh_arr[s] = ht
+
+        col[y0:y1] = sc.reshape(sh, W, 3)
+        rough[y0:y1] = sr.reshape(sh, W)
+        metal[y0:y1] = sm.reshape(sh, W)
+        height[y0:y1] = sh_arr.reshape(sh, W)
+
+    # Dedicated native 4K radial slot & cedar bark-mulch detail for embarcaderoTreeGrate
     if kind == 'embarcaderoTreeGrate':
-        apply_tree_grate_pattern(col, rough, metal, ao_out, height, P, cover, n1, n2, n4)
-        col = np.clip(col, 0.0008, 0.96)
+        apply_tree_grate_pattern(col, rough, metal, ao_out, height, P, cover)
+        np.clip(col, 0.0008, 0.96, out=col)
     else:
-        col = np.clip(col, 0.004, 0.96)
-    rough = np.clip(rough, 0.10, 0.98)
-    metal = np.clip(metal, 0.0, 0.92)
-    ao_out = np.clip(ao_out, 0.02, 1.0)
+        np.clip(col, 0.004, 0.96, out=col)
+    np.clip(rough, 0.10, 0.98, out=rough)
+    np.clip(metal, 0.0, 0.92, out=metal)
+    np.clip(ao_out, 0.02, 1.0, out=ao_out)
 
     if cover.any():
         col[~cover] = col[cover].mean(axis=0)
         rough[~cover] = rough[cover].mean()
         metal[~cover] = metal[cover].mean()
-        ao_out[~cover] = 1.0
-        height[~cover] = 0.0
+        ao_out[~cover] = np.float32(1.0)
+        height[~cover] = np.float32(0.0)
 
-    # Tangent-space normal map (OpenGL +Y up)
+    # Full-frame 4K tangent-space normal map (OpenGL +Y up; strength scaled for 4K pixel spacing!)
     dv, du = np.gradient(height)
-    strength = 4.2 if kind == 'embarcaderoTreeGrate' else 2.2
-    nrm = np.stack([-du * strength, -dv * strength, np.ones_like(height)], axis=-1)
-    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
-    nrm = nrm * 0.5 + 0.5
+    del height
+    strength = np.float32(11.0 if kind == 'embarcaderoTreeGrate' else 5.2)
+    nrm = np.empty((H, W, 3), dtype=np.float32)
+    nrm[:, :, 0] = -du * strength
+    nrm[:, :, 1] = -dv * strength
+    nrm[:, :, 2] = np.float32(1.0)
+    del du, dv
+    inv_len = np.float32(1.0) / np.sqrt(nrm[:, :, 0] ** 2 + nrm[:, :, 1] ** 2 + np.float32(1.0))
+    nrm[:, :, 0] = nrm[:, :, 0] * inv_len * np.float32(0.5) + np.float32(0.5)
+    nrm[:, :, 1] = nrm[:, :, 1] * inv_len * np.float32(0.5) + np.float32(0.5)
+    nrm[:, :, 2] = inv_len * np.float32(0.5) + np.float32(0.5)
+    del inv_len
     return col, rough, metal, nrm, ao_out
 
 
-def box_down(a, f):
-    h, w = a.shape[:2]
-    return a.reshape(h // f, f, w // f, f, *a.shape[2:]).mean(axis=(1, 3))
-
-
 def save_jpeg(rgb, path, encode, quality=JPEG_QUALITY):
-    a = srgb_encode(rgb) if encode else np.clip(rgb, 0.0, 1.0)
+    a = srgb_encode(rgb) if encode else np.clip(rgb, 0.0, 1.0).astype(np.float32, copy=False)
     h, w = a.shape[:2]
     img = bpy.data.images.new(os.path.basename(path), w, h, alpha=False)
     img.colorspace_settings.name = 'Non-Color'
-    rgba = np.concatenate([a, np.ones((h, w, 1))], axis=2).astype(np.float32)
+    rgba = np.ones((h, w, 4), dtype=np.float32)
+    rgba[:, :, :3] = a
     img.pixels.foreach_set(rgba.ravel())
+    del rgba
     img.filepath_raw = path
     img.file_format = 'JPEG'
     img.save(quality=quality)
     bpy.data.images.remove(img)
 
 
-def apply_materials(obj, paints, maps):
+def apply_materials(obj, kind, paints, maps):
+    """Assign explicit semantic glTF material slots sharing ONE 4K PBR texture triple,
+    recording `shaderTag`, `surfaceClass`, and `surfaceTagId` in Blender custom properties
+    so glTF export writes them cleanly into `materials[i].extras`."""
     me = obj.data
     vals = np.empty(len(me.polygons), dtype=np.float32)
     me.attributes['paint'].data.foreach_get('value', vals)
     face_paints = [paints[int(round(v))] for v in vals]
 
-    slots = []
-    for p in face_paints:
-        s = SLOT_OF.get(p, 'body')
-        if s not in slots:
-            slots.append(s)
-    slots.sort(key=SLOT_ORDER.index)
-    if 'body' not in slots:
-        slots.insert(0, 'body')
+    specs = SEMANTIC_MATS[kind]
+    paint_to_slot = {}
+    for idx_s, sp in enumerate(specs):
+        for pn in sp['paints']:
+            paint_to_slot[pn] = idx_s
+    for fp in set(face_paints):
+        assert fp in paint_to_slot, f'{kind}: paint {fp!r} missing from SEMANTIC_MATS'
 
-    # Load shared images once so all material slots reuse the exact 3 embedded JPEGs!
+    # Load shared 4K images once so ALL semantic material slots reuse the exact 3 embedded JPEGs!
     img_alb = bpy.data.images.load(maps['albedo'])
     img_orm = bpy.data.images.load(maps['orm'])
     img_orm.colorspace_settings.name = 'Non-Color'
@@ -1617,8 +1741,13 @@ def apply_materials(obj, paints, maps):
     img_nrm.colorspace_settings.name = 'Non-Color'
 
     me.materials.clear()
-    for s in slots:
-        mat = bpy.data.materials.new(s)
+    for sp in specs:
+        mat = bpy.data.materials.new(sp['name'])
+        # glTF material extras (exported via export_extras=True)
+        mat['shaderTag'] = sp['shaderTag']
+        mat['surfaceClass'] = sp['surfaceClass']
+        mat['surfaceTagId'] = int(sp['surfaceTagId'])
+
         nt = mat.node_tree
         bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
 
@@ -1645,17 +1774,17 @@ def apply_materials(obj, paints, maps):
         nt.links.new(tn.outputs['Color'], nm.inputs['Color'])
         nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
 
-        if s == 'lamp_glass':
-            bsdf.inputs['Emission Color'].default_value = (*LAMP_EMISSIVE, 1.0)
+        if sp.get('emissive'):
+            bsdf.inputs['Emission Color'].default_value = (*sp['emissive'], 1.0)
             bsdf.inputs['Emission Strength'].default_value = 1.0
 
         me.materials.append(mat)
 
-    idx = [slots.index(SLOT_OF.get(p, 'body')) for p in face_paints]
+    idx = [paint_to_slot[p] for p in face_paints]
     me.polygons.foreach_set('material_index', idx)
     if 'paint' in me.attributes:
         me.attributes.remove(me.attributes['paint'])
-    return slots
+    return [sp['name'] for sp in specs]
 
 
 def canonical_indices(path):
@@ -1701,7 +1830,7 @@ def export_glb(obj, path):
         export_animations=False,
         export_skins=False,
         export_morph=False,
-        export_extras=False,
+        export_extras=True,
         export_cameras=False,
         export_lights=False,
     )
@@ -1749,12 +1878,14 @@ def read_glb_info(path):
             h, w = struct.unpack_from('>HH', b, i + 5)
         images.append({'mime': img.get('mimeType'), 'baseline': baseline, 'size': [w, h], 'bytes': len(b)})
     mats = [mt.get('name') for mt in js.get('materials', [])]
+    mat_extras = {mt.get('name'): mt.get('extras', {}) for mt in js.get('materials', [])}
     return {
         'min': mn,
         'max': mx,
         'dims': [mx[i] - mn[i] for i in range(3)],
         'triangles': tris,
         'materials': mats,
+        'materialExtras': mat_extras,
         'images': images,
     }
 
@@ -1799,20 +1930,14 @@ def build_kind(kind):
         unwrap_smart(obj)
 
     cover, pid, P, Nn, ao, edge = bake_channels(
-        obj, BAKE_PX, ground_z=spec['ground_z'], ao_dist=spec['ao_dist'], bevel_r=spec['bevel_r']
+        obj, ATLAS_PX, AO_BAKE_PX, ground_z=spec['ground_z'], ao_dist=spec['ao_dist'], bevel_r=spec['bevel_r']
     )
     col, rough, metal, nrm, ao_b = weather(kind, paints, cover, pid, P, Nn, ao, edge)
+    del cover, pid, P, Nn, ao, edge
+    gc.collect()
 
-    f = BAKE_PX // ATLAS_PX
-    col5 = box_down(col, f)
-    rough5 = box_down(rough, f)
-    metal5 = box_down(metal, f)
-    ao5 = box_down(ao_b, f)
-    nrm5 = box_down(nrm, f)
-    nrm5 = nrm5 * 2.0 - 1.0
-    nrm5 /= np.maximum(np.linalg.norm(nrm5, axis=-1, keepdims=True), 1e-6)
-    nrm5 = nrm5 * 0.5 + 0.5
-    orm5 = np.stack([ao5, rough5, metal5], axis=-1)
+    orm = np.stack([ao_b, rough, metal], axis=-1)
+    del ao_b, rough, metal
 
     out_glb = os.path.join(OUT_DIR, f'{kind}-v1.glb')
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -1822,18 +1947,37 @@ def build_kind(kind):
             'orm': os.path.join(tdir, f'{kind}-orm.jpg'),
             'normal': os.path.join(tdir, f'{kind}-normal.jpg'),
         }
-        save_jpeg(col5, maps['albedo'], encode=True, quality=92)
-        save_jpeg(orm5, maps['orm'], encode=False, quality=90)
-        save_jpeg(nrm5, maps['normal'], encode=False, quality=95)
-        apply_materials(obj, paints, maps)
+        save_jpeg(col, maps['albedo'], encode=True, quality=88)
+        del col
+        save_jpeg(orm, maps['orm'], encode=False, quality=86)
+        del orm
+        save_jpeg(nrm, maps['normal'], encode=False, quality=90)
+        del nrm
+        gc.collect()
+        apply_materials(obj, kind, paints, maps)
         export_glb(obj, out_glb)
 
     info = read_glb_info(out_glb)
     data = open(out_glb, 'rb').read()
-    assert info['materials'][0] == 'body', f'{kind}: first material {info["materials"]}'
-    assert all(im['baseline'] and im['mime'] == 'image/jpeg' for im in info['images']), f'{kind}: bad images {info["images"]}'
+    expected_mats = [sp['name'] for sp in SEMANTIC_MATS[kind]]
+    assert info['materials'] == expected_mats, f'{kind}: materials {info["materials"]} != {expected_mats}'
+    for sp in SEMANTIC_MATS[kind]:
+        ex = info['materialExtras'].get(sp['name'], {})
+        assert ex.get('shaderTag') == sp['shaderTag'], f'{kind} {sp["name"]}: missing/bad shaderTag {ex}'
+        assert ex.get('surfaceClass') == sp['surfaceClass'], f'{kind} {sp["name"]}: missing/bad surfaceClass {ex}'
+    assert len(info['images']) == 3, f'{kind}: expected 3 shared 4K images, got {len(info["images"])}'
+    assert all(im['baseline'] and im['mime'] == 'image/jpeg' and im['size'] == [ATLAS_PX, ATLAS_PX]
+               for im in info['images']), f'{kind}: bad images {info["images"]}'
     assert info['triangles'] <= spec['budget'], f'{kind}: {info["triangles"]} tris exceeds budget {spec["budget"]}'
 
+    mat_tags = {
+        sp['name']: {
+            'shaderTag': sp['shaderTag'],
+            'surfaceClass': sp['surfaceClass'],
+            'surfaceTagId': sp['surfaceTagId'],
+        }
+        for sp in SEMANTIC_MATS[kind]
+    }
     row = {
         'path': f'public/assets/street-props/{kind}-v1.glb',
         'url': f'/assets/street-props/{kind}-v1.glb',
@@ -1848,10 +1992,11 @@ def build_kind(kind):
         },
         'scale': 1.0,
         'materials': info['materials'],
+        'materialTags': mat_tags,
         'atlasPx': ATLAS_PX,
         'images': info['images'],
         'source': {
-            'generator': 'procedural Blender model and Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry',
+            'generator': 'procedural Blender model and 4K Cycles-baked PBR weathering atlas (this script); no imported, generated or traced geometry',
             'script': 'scripts/assets/build-embarcadero-props-v1.py',
             'scriptSha256': hashlib.sha256(open(SCRIPT, 'rb').read()).hexdigest(),
             'blender': bpy.app.version_string,
@@ -1861,9 +2006,8 @@ def build_kind(kind):
     }
     print(
         f'[embarcadero-props-v1] {kind}: {info["triangles"]}/{spec["budget"]} tris, '
-        f'{len(data)} B, dims {[round(d, 3) for d in info["dims"]]}, '
-        f'min {[round(x, 3) for x in info["min"]]}, max {[round(x, 3) for x in info["max"]]}, '
-        f'mats {info["materials"]}, imgs {len(info["images"])}'
+        f'{len(data)} B ({len(data) / 1048576:.2f} MiB), dims {[round(d, 3) for d in info["dims"]]}, '
+        f'mats {info["materials"]}, imgs {[(im["size"], im["bytes"]) for im in info["images"]]}'
     )
     return row
 
@@ -1987,6 +2131,9 @@ def render_critique_sheets(render_dir, kinds):
         # Close-up of X-brace cast-iron barrier, pier post, planter shrub & bistro set
         shoot_cam(sc, os.path.join(render_dir, 'patio-closeup-detail.png'),
                   (-2.55, 3.35, 1.18), (-1.10, 0.55, 0.62), lens=48.0, res=(950, 800))
+        # Macro close-up of 4K woven buttercream-gold umbrella canvas & wooden rib hub
+        shoot_cam(sc, os.path.join(render_dir, 'patio-closeup-umbrella.png'),
+                  (-0.85, 1.45, 2.65), (0.0, 0.0, 2.22), lens=55.0, res=(950, 750))
 
     if 'embarcaderoTreeGrate' in kinds:
         sc = setup_studio_scene()
@@ -2000,6 +2147,9 @@ def render_critique_sheets(render_dir, kinds):
         # Low grazing pedestrian angle (like 2761.jpg foreground!)
         shoot_cam(sc, os.path.join(render_dir, 'grate-grazing.png'),
                   (-0.85, 2.45, 0.62), (0.0, 0.0, 0.01), lens=46.0, res=(1050, 720))
+        # Macro 4K close-up showing razor-sharp cast-iron slots, bevels & shredded cedar bark chips
+        shoot_cam(sc, os.path.join(render_dir, 'grate-closeup-4k.png'),
+                  (0.32, 0.58, 0.72), (0.20, 0.08, 0.01), lens=58.0, res=(950, 780))
 
     print(f'[embarcadero-props-v1] studio critique renders written to {render_dir}')
 
@@ -2032,14 +2182,39 @@ def main():
                 'from parameters by scripts/assets/build-embarcadero-props-v1.py in Blender: no imported, '
                 'generated or traced geometry and no downloaded imagery. Frame: glTF Y up, origin at '
                 'ground centre y = 0.0, +X along the street/promenade/arcade, -Z toward roadway/promenade '
-                'front. Materials share one albedo, one tangent-space normal, and one ORM JPEG per asset; '
-                '`body` is always first.'
+                'front. Every GLB embeds ONE shared 4K (4096x4096) baseline JPEG PBR triple (sRGB albedo, '
+                'OpenGL +Y tangent-space normal, linear ORM R=AO G=rough B=metal) reused across explicit '
+                'semantic material slots carrying extras.shaderTag / extras.surfaceClass / extras.surfaceTagId.'
             ),
             'assets': {k: rows[k] for k in sorted(rows)},
             'dimensionSources': SOURCES,
+            'surfaceTagRegistry': {
+                '0': 'generic',
+                '1': 'painted-metal',
+                '2': 'bare-metal',
+                '3': 'cast-iron/steel',
+                '4': 'emissive-glass',
+                '5': 'fabric',
+                '6': 'wood',
+                '7': 'foliage',
+                '8': 'soil-mulch',
+                '9': 'stone-concrete',
+                '10': 'glass-block',
+            },
             'materialNames': {
-                'body': 'all opaque weathered surfaces (cast iron, zinc cap, canvas umbrella, bistro set, railing, planter/shrub, tree grate & bark mulch)',
-                'lamp_glass': 'frosted milky-white acorn lantern globes on lampEmbarcadero; emissiveFactor is the 3000 K night colour scaled by lamp state',
+                'lamp_painted_metal:painted-metal': 'weathered SF marine teal painted cast-iron lamp shaft, plinth, scroll arms & lantern cups',
+                'lamp_zinc_cap:metal': 'weathered spun zinc/pewter ogee lantern dome caps & finials',
+                'lamp_fasteners:iron': 'rusted hex anchor bolts & washers on octagonal base flange',
+                'lamp_glass:emissive-glass': 'frosted milky-white acorn lantern globes; emissiveFactor is 3000 K night colour scaled by lamp state',
+                'patio_umbrella_canvas:fabric': 'warm muted golden-buttercream woven canvas octagonal market umbrella & wind cap',
+                'patio_umbrella_wood:wood': 'oiled teak/walnut central umbrella pole, radial ribs, struts & finial',
+                'patio_railing_iron:painted-metal': 'dark olive-charcoal cast-iron X-brace railing panels, paneled piers, planter box & umbrella base',
+                'patio_bistro_metal:painted-metal': 'dark olive-charcoal satin powder-coated square bistro tables & slatted bent-metal chairs',
+                'patio_planter_soil:soil': 'dark organic potting soil bed inside chamfered planter box',
+                'patio_planter_foliage:foliage': 'layered coastal boxwood/rosemary ornamental planter shrub',
+                'grate_cast_iron:cast-iron': 'multi-segment weathered bronze-iron circular pedestrian tree grate with radial slots & bolts',
+                'grate_steel_rim:steel': 'beveled dark gunmetal-steel outer retaining ring & watertight seating skirt',
+                'grate_bark_mulch:organic-mulch': 'shredded cedar wood-chip bark mulch bed inside 0.56 m central trunk opening',
             },
         }
         with open(OUT_PROV, 'w') as fh:
