@@ -353,6 +353,7 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
     let t0 = Instant::now();
     let mut subs: Vec<eo_render::wgpu::SubmissionIndex> = Vec::with_capacity(frames + 1);
     let (mut records, mut late_max) = (vec![], 0f64);
+    let mut liquid_imps = Vec::with_capacity(eo_render::liquid::MAX_IMPULSES);
     for i in 0..=frames {
         let due = t0 + Duration::from_secs_f64(i as f64 / 60.0);
         let now = Instant::now();
@@ -443,14 +444,35 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
         if let Some(wt) = io.renderer.water.get() {
             wt.set_time(WATER_CLOCK_S + i as f64 / 60.0);
         }
-        if !c.liquid_impulses.is_empty() {
-            let mut imps = Vec::with_capacity(c.liquid_impulses.len() * 2);
-            let off = anchor_base.map_or(DVec3::ZERO, |(e, _)| e);
-            for imp in &c.liquid_impulses {
-                let shifted = ScriptedImpulse { from: imp.from + off, to: imp.to + off, ..*imp };
-                shifted.emit_at(clip_t, &mut imps);
+        if io.renderer.look.options.liquid_physics {
+            liquid_imps.clear();
+            if !c.liquid_impulses.is_empty() {
+                let off = anchor_base.map_or(DVec3::ZERO, |(e, _)| e);
+                for imp in &c.liquid_impulses {
+                    let shifted = ScriptedImpulse { from: imp.from + off, to: imp.to + off, ..*imp };
+                    shifted.emit_at(clip_t, &mut liquid_imps);
+                }
+                liquid_imps.truncate(eo_render::liquid::MAX_IMPULSES);
             }
-            io.renderer.set_liquid_impulses(&imps);
+            if let Some(park) = &io.world.park {
+                park.append_waterfowl_impulses(
+                    cam.eye,
+                    io.agents.sim_time,
+                    &mut liquid_imps,
+                    eo_render::liquid::MAX_IMPULSES,
+                );
+            }
+            let weather = io.renderer.look.sky.weather();
+            let wetness = weather.wetness.max(weather.puddle_fill) as f32;
+            let shore = io.world.water.as_deref().map(|w| &w.field);
+            io.agents.append_liquid_impulses(
+                cam.eye,
+                wetness,
+                shore,
+                &mut liquid_imps,
+                eo_render::liquid::MAX_IMPULSES,
+            );
+            io.renderer.set_liquid_impulses(&liquid_imps);
         }
         io.renderer.update(&io.ctx.queue, &cam);
         let mut enc = io.ctx.device.create_command_encoder(&Default::default());
@@ -473,7 +495,7 @@ fn one(io: &mut Io, c: &Clip, dir: &Path, timeout: f64, far: f32) -> Result<()> 
         wr.join().map_err(|_| anyhow!("a PNG writer panicked"))??;
     }
     io.agents.set_fauna_player(None);
-    if !c.liquid_impulses.is_empty() {
+    if io.renderer.look.options.liquid_physics {
         io.renderer.set_liquid_impulses(&[]);
     }
     super::view_bench::set_clock(view_t0 + frames as f64 / 60.0);

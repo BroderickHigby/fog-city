@@ -338,6 +338,7 @@ fn base_args() -> Args {
         underwater_habitats: false,
         cove_detail: false,
         floating_docks: true,
+        citywide_lakes: true,
         black_point_intertidal: false,
         black_point_rockweed: false,
         cove_pile_contact: false,
@@ -686,6 +687,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-blender-camera" => a.look.blender_camera = false,
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
+            "--liquid-micro" | "--no-liquid-micro" => a.look.liquid_micro = s == "--liquid-micro",
             "--aerial-ocean" => a.look.water_features |= eo_render::water::FEAT_AERIAL_OCEAN,
             "--no-aerial-ocean" => a.look.water_features &= !eo_render::water::FEAT_AERIAL_OCEAN,
             "--dive-site" => o.dive = Some(val()?.to_string()),
@@ -698,6 +700,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--capture-every" => o.capture_every = Some(val()?.parse::<usize>()?.max(1)),
             "--floating-docks" => a.floating_docks = true,
             "--no-floating-docks" => a.floating_docks = false,
+            "--citywide-lakes" => a.citywide_lakes = true,
+            "--no-citywide-lakes" => a.citywide_lakes = false,
             // canonical group 20: coastal & underwater habitats (`--underwater-habitats` / `--no-underwater-habitats`)
             "--underwater-habitats" => a.underwater_habitats = true,
             "--no-underwater-habitats" => a.underwater_habitats = false,
@@ -2774,6 +2778,7 @@ mod window {
         process_start: Instant,
         last_liquid_pos: Option<glam::DVec3>,
         liquid_stride: f32,
+        liquid_impulses: Vec<eo_render::liquid::LiquidImpulse>,
         /// What the swimmer's `--swim-*` switches read from the drawn world (swim_water.rs).
         swim_feed: swim_water::SwimWaterFeed,
     }
@@ -2914,6 +2919,7 @@ mod window {
             location_notice: None,
             last_liquid_pos: None,
             liquid_stride: 0.0,
+            liquid_impulses: Vec::with_capacity(eo_render::liquid::MAX_IMPULSES),
             fps_frames: 0,
             fps_t: Instant::now(),
             player_ms_max: 0.0,
@@ -3495,77 +3501,97 @@ mod window {
                 let feet = self.player.position(&self.cw);
                 ocean.set_body(self.player.is_swimming(&self.cw).then(|| glam::Vec3::new(feet.x as f32, feet.y as f32 + 0.9, feet.z as f32)));
             }
-            // (`--liquid-physics`) Couple player shoes/feet, vehicle tires, or piloted boat hull
-            // into the unified 2D liquid solver so stepping, wading, running, or driving spreads
-            // real water waves & wakes across beach swash, park lakes, and street puddles.
-            if !fly_on && self.args.look.liquid_physics {
-                let p_now = self.player.position(&self.cw);
-                let dt_s = wdt.clamp(1.0 / 240.0, 0.1) as f64;
-                let vel = self.last_liquid_pos.map_or(glam::DVec3::ZERO, |prev| {
-                    let dp = p_now - prev;
-                    if dp.length_squared() < 2500.0 { dp / dt_s } else { glam::DVec3::ZERO }
-                });
-                self.last_liquid_pos = Some(p_now);
-                let horiz_spd = vel.x.hypot(vel.z) as f32;
-                self.liquid_stride = (self.liquid_stride + horiz_spd * wdt as f32 * 2.4) % std::f32::consts::TAU;
-                let fwd = if horiz_spd > 0.15 {
-                    glam::Vec2::new(vel.x as f32 / horiz_spd, vel.z as f32 / horiz_spd)
-                } else {
-                    glam::Vec2::new(self.player.yaw.sin() as f32, self.player.yaw.cos() as f32)
-                };
-                let right = glam::Vec2::new(-fwd.y, fwd.x);
-                let mut imps = Vec::with_capacity(4);
-                let v3 = [vel.x as f32, vel.y as f32, vel.z as f32];
-                match self.player.mode {
-                    eo_player::Mode::OnFoot => {
-                        let step_l = 0.55 + 0.45 * self.liquid_stride.sin().max(0.0);
-                        let step_r = 0.55 + 0.45 * (-self.liquid_stride.sin()).max(0.0);
-                        let stride_off = 0.22 * (horiz_spd / 2.5).min(1.0) * self.liquid_stride.sin();
-                        for (side, pulse) in [(-1.0_f32, step_l), (1.0_f32, step_r)] {
-                            let off = right * (0.16 * side) + fwd * (stride_off * side);
-                            imps.push(eo_render::liquid::LiquidImpulse::new(
-                                [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
-                                0.42,
-                                v3,
-                                0.95 * pulse,
-                            ));
+            // (`--liquid-physics`) Couple player shoes/feet, vehicle tires, or piloted boat hull,
+            // plus nearby swimming ducks, moving AI vehicles (wet streets), and moving pedestrians
+            // (wet streets / beaches) into the unified 2D liquid solver (zero per-frame heap alloc).
+            if self.args.look.liquid_physics {
+                self.liquid_impulses.clear();
+                if !fly_on {
+                    let p_now = self.player.position(&self.cw);
+                    let dt_s = wdt.clamp(1.0 / 240.0, 0.1) as f64;
+                    let vel = self.last_liquid_pos.map_or(glam::DVec3::ZERO, |prev| {
+                        let dp = p_now - prev;
+                        if dp.length_squared() < 2500.0 { dp / dt_s } else { glam::DVec3::ZERO }
+                    });
+                    self.last_liquid_pos = Some(p_now);
+                    let horiz_spd = vel.x.hypot(vel.z) as f32;
+                    self.liquid_stride = (self.liquid_stride + horiz_spd * wdt as f32 * 2.4) % std::f32::consts::TAU;
+                    let fwd = if horiz_spd > 0.15 {
+                        glam::Vec2::new(vel.x as f32 / horiz_spd, vel.z as f32 / horiz_spd)
+                    } else {
+                        glam::Vec2::new(self.player.yaw.sin() as f32, self.player.yaw.cos() as f32)
+                    };
+                    let right = glam::Vec2::new(-fwd.y, fwd.x);
+                    let v3 = [vel.x as f32, vel.y as f32, vel.z as f32];
+                    match self.player.mode {
+                        eo_player::Mode::OnFoot => {
+                            let step_l = 0.55 + 0.45 * self.liquid_stride.sin().max(0.0);
+                            let step_r = 0.55 + 0.45 * (-self.liquid_stride.sin()).max(0.0);
+                            let stride_off = 0.22 * (horiz_spd / 2.5).min(1.0) * self.liquid_stride.sin();
+                            for (side, pulse) in [(-1.0_f32, step_l), (1.0_f32, step_r)] {
+                                let off = right * (0.16 * side) + fwd * (stride_off * side);
+                                self.liquid_impulses.push(eo_render::liquid::LiquidImpulse::new(
+                                    [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
+                                    0.42,
+                                    v3,
+                                    0.95 * pulse,
+                                ));
+                            }
                         }
-                    }
-                    eo_player::Mode::Driving(_) => {
-                        for (fx, rx) in [(1.35_f32, -0.85_f32), (1.35, 0.85), (-1.35, -0.85), (-1.35, 0.85)] {
-                            let off = fwd * fx + right * rx;
-                            imps.push(eo_render::liquid::LiquidImpulse::new(
-                                [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
-                                0.55,
-                                v3,
-                                (0.65 + 0.08 * horiz_spd).min(1.4),
-                            ));
+                        eo_player::Mode::Driving(_) => {
+                            for (fx, rx) in [(1.35_f32, -0.85_f32), (1.35, 0.85), (-1.35, -0.85), (-1.35, 0.85)] {
+                                let off = fwd * fx + right * rx;
+                                self.liquid_impulses.push(eo_render::liquid::LiquidImpulse::new(
+                                    [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
+                                    0.55,
+                                    v3,
+                                    (0.65 + 0.08 * horiz_spd).min(1.4),
+                                ));
+                            }
                         }
-                    }
-                    eo_player::Mode::Cycling(_) => {
-                        for fx in [0.55_f32, -0.55] {
-                            let off = fwd * fx;
-                            imps.push(eo_render::liquid::LiquidImpulse::new(
-                                [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
-                                0.42,
-                                v3,
-                                0.90,
-                            ));
+                        eo_player::Mode::Cycling(_) => {
+                            for fx in [0.55_f32, -0.55] {
+                                let off = fwd * fx;
+                                self.liquid_impulses.push(eo_render::liquid::LiquidImpulse::new(
+                                    [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
+                                    0.42,
+                                    v3,
+                                    0.90,
+                                ));
+                            }
                         }
-                    }
-                    eo_player::Mode::Boating(_) => {
-                        for fx in [2.0_f32, -1.8] {
-                            let off = fwd * fx;
-                            imps.push(eo_render::liquid::LiquidImpulse::new(
-                                [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
-                                1.6,
-                                v3,
-                                1.25,
-                            ));
+                        eo_player::Mode::Boating(_) => {
+                            for fx in [2.0_f32, -1.8] {
+                                let off = fwd * fx;
+                                self.liquid_impulses.push(eo_render::liquid::LiquidImpulse::new(
+                                    [p_now.x as f32 + off.x, p_now.y as f32, p_now.z as f32 + off.y],
+                                    1.6,
+                                    v3,
+                                    1.25,
+                                ));
+                            }
                         }
                     }
                 }
-                g.renderer.set_liquid_impulses(&imps);
+                if let Some(park) = &self.world.park {
+                    park.append_waterfowl_impulses(
+                        cam.eye,
+                        g.agents.sim_time,
+                        &mut self.liquid_impulses,
+                        eo_render::liquid::MAX_IMPULSES,
+                    );
+                }
+                let weather = g.renderer.look.sky.weather();
+                let wetness = weather.wetness.max(weather.puddle_fill) as f32;
+                let shore = self.world.water.as_deref().map(|w| &w.field);
+                g.agents.append_liquid_impulses(
+                    cam.eye,
+                    wetness,
+                    shore,
+                    &mut self.liquid_impulses,
+                    eo_render::liquid::MAX_IMPULSES,
+                );
+                g.renderer.set_liquid_impulses(&self.liquid_impulses);
             }
             // a lift's car on a ride, or live interactive station shafts (lifts.rs)
             if let Some(cars) = &self.world.lift_cars

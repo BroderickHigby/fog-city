@@ -140,6 +140,8 @@ pub struct Args {
     pub cove_detail: bool,
     /// the harbours' floating docks (eo-landmarks floating_docks.rs); `--no-floating-docks` leaves them out.
     pub floating_docks: bool,
+    /// Citywide mapped SF lakes, lagoons, and reservoirs (`eo-landmarks::InlandWater`); `--no-citywide-lakes` turns them off.
+    pub citywide_lakes: bool,
     pub black_point_intertidal: bool,
     pub black_point_rockweed: bool,
     pub cove_pile_contact: bool,
@@ -575,6 +577,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         underwater_habitats: false,
         cove_detail: false,
         floating_docks: true,
+        citywide_lakes: true,
         black_point_intertidal: false,
         black_point_rockweed: false,
         cove_pile_contact: false,
@@ -929,6 +932,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-shadows" => a.look.shadows = false,
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
+            "--liquid-micro" | "--no-liquid-micro" => a.look.liquid_micro = s == "--liquid-micro",
             "--no-ao" => a.look.ao = false, // no occlusion + bounce pass
             "--no-atlas2" => a.look.facade &= !eo_render::facade::RUN_ATLAS2, // facade
             "--no-probe" => a.look.facade &= !eo_render::facade::RUN_PROBE, // facade
@@ -1135,6 +1139,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--swim-waves" | "--no-swim-waves" | "--swim-current" | "--no-swim-current" | "--swim-surge" | "--no-swim-surge" | "--swim-entry" | "--no-swim-entry" | "--swim-rocks" | "--no-swim-rocks" => {}
             "--floating-docks" => a.floating_docks = true,
             "--no-floating-docks" => a.floating_docks = false,
+            "--citywide-lakes" => a.citywide_lakes = true,
+            "--no-citywide-lakes" => a.citywide_lakes = false,
             // canonical group 20: coastal & underwater habitats (`--underwater-habitats` / `--no-underwater-habitats`)
             "--underwater-habitats" => a.underwater_habitats = true,
             "--no-underwater-habitats" => a.underwater_habitats = false,
@@ -1967,6 +1973,9 @@ pub struct World {
     pub pier_piles: Option<Arc<eo_landmarks::waterfront::PierPiles>>,
     /// what the scene build added (LOD groups after the street's, the wire members).
     pub landmarks: Option<Arc<eo_render::landmarks::LandmarkStatic>>,
+    /// Citywide mapped SF inland lakes/lagoons/reservoirs (`eo-landmarks::InlandWater`),
+    /// shared by terrain carving, `LiquidBedSource` bank reflections, and `eo-player` water depth.
+    pub inland_water: Option<Arc<eo_landmarks::InlandWater>>,
     /// the far layer's cells (every building drawn as a building, in one cell each).
     pub hlod: Option<Arc<eo_render::hlod_bake::HlodSet>>,
     /// the distant trees, gathered on their own thread during the load.
@@ -2148,7 +2157,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let opts = if args.landmarks2 { eo_landmarks::set::Options { access: args.landmark_access, ..Default::default() } } else { eo_landmarks::set::Options::off() };
         let opts = eo_landmarks::set::Options { bridge_detail: bridge_detail(), ..opts };
         let opts = eo_landmarks::set::Options { cove_detail: args.cove_detail, ..opts };
-        let opts = eo_landmarks::set::Options { floating_docks: opts.floating_docks && args.floating_docks, ..opts };
+        let opts = eo_landmarks::set::Options {
+            floating_docks: opts.floating_docks && args.floating_docks,
+            citywide_lakes: opts.citywide_lakes && args.citywide_lakes && args.look.water,
+            citywide_lakes_exclude_ggp: args.golden_gate_park,
+            ..opts
+        };
         std::thread::spawn(move || -> Result<eo_landmarks::LandmarkSet> {
             let ca = CaStandards::load(&p)?;
             eo_landmarks::LandmarkSet::build_with(&p.repo_root, &|x: f64, z: f64| g.sample(x, z), &ca, opts)
@@ -2644,19 +2658,27 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         })?;
         (Some(Arc::new(site)), structures)
     } else { (None, Vec::new()) };
+    let inland_water = landmark_set.as_ref().and_then(|s| s.inland_water.clone());
     // The street ground (eo-street `ground_overlay`) must stand down wherever coastal
-    // water press OR Golden Gate Park's carved lakes/shorelines/bridge banks own the terrain,
-    // otherwise uncarved raw-DEM triangles float over Blue Heron Lake and bridge abutments.
+    // water press, Golden Gate Park's carved lakes/shorelines/bridge banks, OR citywide
+    // mapped lakes own the terrain, otherwise uncarved raw-DEM triangles float over water.
     if let Some(sw) = &street_world
-        && (press.is_some() || park.is_some())
+        && (press.is_some() || park.is_some() || inland_water.is_some())
     {
         let p = press.clone();
         let g = sw.terrain.grid.clone();
         let park_water = park.clone();
+        let city_water = inland_water.clone();
         sw.set_ground_water(Arc::new(move |x, z| {
             if park_water
                 .as_ref()
                 .is_some_and(|site| site.suppresses_street_ground(x, z))
+            {
+                return true;
+            }
+            if city_water
+                .as_ref()
+                .is_some_and(|iw| iw.near_water(x, z, 2.0))
             {
                 return true;
             }
@@ -2871,6 +2893,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Box::new(move |x, z| {
             let base = carpet_fn.as_ref().map_or_else(|| elev.ground(x as f64, z as f64), |f| f(x, z) as f64);
             site.ground_y(x as f64, z as f64, base) as f32
+        }))
+    } else { carpet_fn };
+    let carpet_fn: Option<Box<dyn Fn(f32, f32) -> f32 + Sync + '_>> = if let Some(iw) = &inland_water {
+        Some(Box::new(move |x, z| {
+            let base = carpet_fn.as_ref().map_or_else(|| elev.ground(x as f64, z as f64), |f| f(x, z) as f64);
+            iw.ground_under_water(x as f64, z as f64, base) as f32
         }))
     } else { carpet_fn };
     // the tunnels' open cuts and portal canopies (`--structures --tunnels`; none otherwise) cut the terrain.
@@ -3321,7 +3349,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, inland_water, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
@@ -3737,6 +3765,17 @@ mod tests {
         assert!(!args(&["--no-liquid-physics"]).look.liquid_physics);
         assert!(args(&["--no-liquid-physics", "--liquid-physics"]).look.liquid_physics);
         assert!(!args(&["--liquid-physics", "--no-liquid-physics"]).look.liquid_physics);
+    }
+
+    #[test]
+    fn liquid_micro_and_citywide_lakes_default_on_with_kill_switches() {
+        let args = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        assert!(args(&[]).look.liquid_micro);
+        assert!(!args(&["--no-liquid-micro"]).look.liquid_micro);
+        assert!(args(&["--no-liquid-micro", "--liquid-micro"]).look.liquid_micro);
+        assert!(args(&[]).citywide_lakes);
+        assert!(!args(&["--no-citywide-lakes"]).citywide_lakes);
+        assert!(args(&["--no-citywide-lakes", "--citywide-lakes"]).citywide_lakes);
     }
 
     #[test]
