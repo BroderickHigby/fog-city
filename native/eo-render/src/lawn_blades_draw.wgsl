@@ -101,11 +101,12 @@ fn lb_lawn_wear(p: vec2<f32>) -> vec2<f32> {
     let r1 = vec2<f32>(pw.x * 0.7583619 - pw.y * 0.6518338, pw.x * 0.6518338 + pw.y * 0.7583619);
     let r2 = vec2<f32>(pw.x * -0.3516244 - pw.y * 0.9361412, pw.x * 0.9361412 + pw.y * -0.3516244);
     let n_mac = lb_wear_noise2(r1 / 7.5 + vec2<f32>(4.2, 9.1));
-    let n_mid = lb_wear_noise2(r2 / 2.1 + vec2<f32>(12.7, 3.4));
-    let n_fin = lb_wear_noise2(pw / 0.68 + vec2<f32>(6.3, 15.8));
-    let f = n_mac * 0.34 + n_mid * 0.44 + n_fin * 0.22;
-    let thin_w = smoothstep(0.485, 0.665, f);
-    let bare_w = smoothstep(0.635, 0.745, f);
+    let n_mid = lb_wear_noise2(r2 / 1.9 + vec2<f32>(12.7, 3.4));
+    let n_fin = lb_wear_noise2(pw / 0.62 + vec2<f32>(6.3, 15.8));
+    let n_isl = lb_wear_noise2(pw / 0.34 + vec2<f32>(19.4, 7.2));
+    let f = n_mac * 0.32 + n_mid * 0.40 + n_fin * 0.18 + n_isl * 0.10;
+    let thin_w = smoothstep(0.495, 0.665, f);
+    let bare_w = smoothstep(0.630, 0.735, f);
     return vec2<f32>(thin_w, bare_w);
 }
 
@@ -273,13 +274,14 @@ fn lawn_vs(
     let fade_far = smoothstep(14.0, 32.0, dist);
     var wear_thin = 0.0;
     var wear_bare = 0.0;
+    var is_med_vs = false;
     if (LB_LAWN_PHOTOREAL) {
+        is_med_vs = p.x > -588.0 && p.x < -556.0 && p.y > 1845.0 && p.y < 2175.0;
         let w_slope_g = smoothstep(0.76, 0.93, n_terr.y) * select(1.0, 0.0, is_wall_foot);
         if (w_slope_g > 0.01) {
             let rw = lb_lawn_wear(p);
-            let is_med = p.x > -588.0 && p.x < -556.0 && p.y > 1845.0 && p.y < 2175.0;
-            wear_thin = rw.x * w_slope_g * select(1.0, 0.78, is_med) * select(1.0, 0.65, flush_edge_w > 0.04);
-            wear_bare = rw.y * w_slope_g * select(1.0, 0.55, is_med) * select(1.0, 0.35, flush_edge_w > 0.04);
+            wear_thin = rw.x * w_slope_g * select(1.0, 0.55, is_med_vs) * select(1.0, 0.65, flush_edge_w > 0.04);
+            wear_bare = select(rw.y * w_slope_g * select(1.0, 0.35, flush_edge_w > 0.04), 0.0, is_med_vs);
         }
         // Terrain-tangent near root placement with shallow 8 mm sink (scaling to 22 mm at distance)
         // so the full arched blade base and low curled thatch sit cleanly above the earthy soil floor.
@@ -415,27 +417,28 @@ fn lawn_vs(
         let straw_f_v = lb_field(q, 6.5, 6.0);
         let straw_cut = select(
             clamp(0.18 + 0.34 * smoothstep(0.42, 0.80, straw_f_v), 0.16, 0.52),
-            clamp(0.085 + 0.035 * smoothstep(0.38, 0.82, straw_f_v) + wear_thin * 0.10 + wear_bare * 0.22, 0.085, 0.36),
+            clamp(0.085 + 0.035 * smoothstep(0.38, 0.82, straw_f_v) + wear_thin * 0.12 + wear_bare * 0.34, 0.085, 0.48),
             LB_LAWN_PHOTOREAL,
         );
-        let thatch_cut = select(0.15, select(clamp(0.07 + wear_thin * 0.05 + wear_bare * 0.10, 0.07, 0.20), 0.0, dist > 13.5), LB_LAWN_PHOTOREAL);
+        let thatch_cut = select(0.15, select(clamp(0.07 + wear_thin * 0.06 + wear_bare * 0.18, 0.07, 0.28), 0.0, dist > 13.5), LB_LAWN_PHOTOREAL);
 
         if (LB_LAWN_PHOTOREAL) {
-            // Organic wind-seeded wildflower colonies (~15% total area in natural groups of 2-6 stems,
-            // NEVER uniform confetti) + clustered broadleaf rosette weeds in thinned/aged pockets & borders.
-            let fl_fade_pr = (1.0 - smoothstep(16.0, 22.0, dist)) * smoothstep(0.76, 0.88, n_terr.y);
-            let dan_col = smoothstep(0.678, 0.835, lb_wear_noise2(p / 5.2 + vec2<f32>(1.9, 8.3)) * 0.52 + lb_wear_noise2(p / 1.15 + vec2<f32>(9.4, 2.7)) * 0.48);
+            // Organic wind-seeded wildflower colonies (~14-16% total area in natural groups of 2-6 stems,
+            // NEVER uniform confetti), kept cleanly away from retaining-wall bases (`wall_k < 0.15`).
+            let fl_fade_pr = (1.0 - smoothstep(16.0, 22.0, dist)) * smoothstep(0.76, 0.88, n_terr.y) * select(1.0, 0.0, wall_k >= 0.15);
+            let dan_col = smoothstep(0.688, 0.840, lb_wear_noise2(p / 5.2 + vec2<f32>(1.9, 8.3)) * 0.52 + lb_wear_noise2(p / 1.15 + vec2<f32>(9.4, 2.7)) * 0.48);
             let dai_col = smoothstep(0.670, 0.830, lb_wear_noise2(p / 5.6 + vec2<f32>(13.2, 4.1)) * 0.52 + lb_wear_noise2(p / 1.25 + vec2<f32>(5.1, 11.6)) * 0.48);
             let weed_col = smoothstep(0.60, 0.82, lb_wear_noise2(p / 3.8 + vec2<f32>(6.4, 14.2)) * 0.50 + lb_wear_noise2(p / 1.10 + vec2<f32>(2.3, 9.7)) * 0.50);
             let stalk_col = smoothstep(0.62, 0.84, lb_wear_noise2(p / 4.4 + vec2<f32>(11.8, 3.6)) * 0.54 + lb_wear_noise2(p / 1.30 + vec2<f32>(7.2, 12.1)) * 0.46);
-            let fl_dist_prob = mix(0.024, 0.115, smoothstep(3.0, 14.0, dist));
+            let dan_dist_prob = mix(0.010, 0.056, smoothstep(3.0, 14.0, dist)) * select(1.0, 0.35, is_med_vs);
+            let dai_dist_prob = mix(0.024, 0.115, smoothstep(3.0, 14.0, dist));
             let tuft_h_dan = fract(t_seed * 37.91 + 0.137);
             let tuft_h_dai = fract(t_seed * 53.47 + 0.419);
             let tuft_h_weed = fract(t_seed * 41.23 + 0.713);
             let tuft_h_stalk = fract(t_seed * 61.19 + 0.281);
 
-            let is_dan_tuft = fl_fade_pr > 0.08 && dan_col > 0.05 && tuft_h_dan < (fl_dist_prob * (0.85 + 0.55 * dan_col) * (1.0 + 0.35 * wear_thin));
-            let is_dai_tuft = !is_dan_tuft && fl_fade_pr > 0.08 && dai_col > 0.05 && tuft_h_dai < (fl_dist_prob * (0.95 + 0.55 * dai_col));
+            let is_dan_tuft = fl_fade_pr > 0.08 && dan_col > 0.05 && tuft_h_dan < (dan_dist_prob * (0.85 + 0.55 * dan_col) * (1.0 + 0.25 * wear_thin));
+            let is_dai_tuft = !is_dan_tuft && fl_fade_pr > 0.08 && dai_col > 0.05 && tuft_h_dai < (dai_dist_prob * (0.95 + 0.55 * dai_col));
             let weed_site = clamp(weed_col * 0.85 + wear_thin * 0.65 + max(flush_edge_w, wall_k) * 0.55, 0.0, 1.35);
             let is_weed_tuft = !is_dan_tuft && !is_dai_tuft && dist < 18.0 && weed_site > 0.16 && tuft_h_weed < (mix(0.045, 0.115, smoothstep(3.0, 12.0, dist)) * weed_site);
             let stalk_site = clamp(stalk_col * 0.85 + wall_k * 0.85 + flush_edge_w * 0.30, 0.0, 1.35);
@@ -521,11 +524,13 @@ fn lawn_vs(
             let fl_p1 = up * (h * 0.62) + lean_dir * (w_bend * 0.24);
             let fl_p2 = up * (h * 0.96) + lean_dir * (w_bend * 0.56);
             let is_dan_fl = blade_kind < 7.5;
+            // True SF park dandelion scale (~1.5-3.1 cm diameter, `0.0075..0.0155 m` radius) and
+            // delicate white clover/wild daisy blossoms (~1.8-3.4 cm diameter).
             let fl_r = select(
-                clamp(half_w * mix(2.5, 3.4, s2), 0.010, 0.022),
-                clamp(half_w * mix(3.2, 4.2, s2), 0.013, 0.028),
+                clamp(half_w * mix(2.2, 3.0, s2), 0.0085, 0.0185),
+                clamp(half_w * mix(1.65, 2.35, s2), 0.0075, 0.0155),
                 is_dan_fl,
-            ) * mix(1.0, 1.32, fade_far);
+            ) * mix(1.0, 1.18, fade_far);
             let fl_center = root_blade + fl_p2 + up * (fl_r * 0.14);
             if (local_vi < 6u) {
                 switch local_vi {
@@ -553,12 +558,19 @@ fn lawn_vs(
                     case 10u: { t_v = 1.00; side_u =  1.0; uv_q = vec2<f32>( 1.0,  1.0); }
                     default:  { t_v = 1.00; side_u = -1.0; uv_q = vec2<f32>(-1.0,  1.0); }
                 }
-                let fl_tilt = normalize(mix(up + lean_dir * 0.22, to_cam, 0.56));
+                // Natural 3D sky-cupped orientation with per-flower random pitch/roll & minimal
+                // camera tilt (<= 0.14 on dandelions, <= 0.24 on tiny white clover) — zero flat stickers.
+                let tilt_az = s0 * 6.2831853;
+                let tilt_amt = mix(0.20, 0.54, s1);
+                let rand_dir = t1 * cos(tilt_az) + t2 * sin(tilt_az);
+                let nat_up = normalize(up + rand_dir * tilt_amt);
+                let view_k = select(0.24, 0.14, is_dan_fl);
+                let fl_tilt = normalize(mix(nat_up, to_cam, view_k));
                 let fl_ref = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(fl_tilt.x) > 0.85);
                 let fl_right = normalize(cross(fl_ref, fl_tilt));
                 let fl_up = cross(fl_tilt, fl_right);
                 world = fl_center + (fl_right * uv_q.x + fl_up * uv_q.y) * fl_r;
-                n_face = normalize(up * 0.75 + fl_tilt * 0.25);
+                n_face = normalize(up * 0.72 + nat_up * 0.28);
             } else {
                 t_v = 0.0;
                 side_u = 0.0;
@@ -795,20 +807,24 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
         let r_fl = length(uv_fl);
         let ang_fl = atan2(uv_fl.y, uv_fl.x);
         let sun_vis_fl = s_vis * sun_contrast_pr;
+        // Properly attenuate blossom heads inside deep clear-day cast shadows (while leaving
+        // overcast wildflowers untouched when `sun_contrast_pr == 0`) so petals never glow neon.
+        let fl_cast_sh = (1.0 - s_vis) * sun_contrast_pr;
         if (is_dandelion_pr) {
             let shape_r = 0.78 + 0.17 * cos(ang_fl * 13.0 + b_seed * 6.2831853) + 0.06 * sin(ang_fl * 23.0 - b_seed * 9.0);
             if (r_fl > shape_r) {
                 fl_alpha = 0.0;
             }
-            let ray = 0.88 + 0.20 * cos(ang_fl * 13.0 + b_seed * 6.2831853);
-            let core_k = 1.0 - smoothstep(0.16, 0.42, r_fl);
-            let petal_c = mix(vec3<f32>(0.54, 0.39, 0.026), vec3<f32>(0.62, 0.46, 0.036), b_seed) * ray;
-            alb = mix(petal_c, vec3<f32>(0.32, 0.17, 0.012), core_k * 0.78);
-            alb = alb * mix(vec3<f32>(0.90, 0.92, 0.86), vec3<f32>(1.0), sun_vis_fl);
-            ao = mix(0.86, 1.00, smoothstep(0.0, 0.65, r_fl));
-            rough = 0.62;
+            let ray = 0.86 + 0.22 * cos(ang_fl * 13.0 + b_seed * 6.2831853);
+            let core_k = 1.0 - smoothstep(0.16, 0.44, r_fl);
+            // Rich warm natural golden-amber dandelion petals (not pale lemon-white):
+            let petal_c = mix(vec3<f32>(0.42, 0.25, 0.014), vec3<f32>(0.50, 0.32, 0.020), b_seed) * ray;
+            alb = mix(petal_c, vec3<f32>(0.24, 0.11, 0.008), core_k * 0.80);
+            alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.36, 0.38, 0.32), fl_cast_sh);
+            ao = mix(0.84, 0.98, smoothstep(0.0, 0.65, r_fl)) * mix(1.0, 0.68, fl_cast_sh);
+            rough = 0.66;
             shade_n = normalize(mix(n_terr, n_blade, 0.35));
-            fl_trans = look.key.xyz * (sun_vis_fl * 0.44 / LK_PI) * (alb * vec3<f32>(1.15, 1.05, 0.40));
+            fl_trans = look.key.xyz * (sun_vis_fl * 0.32 / LK_PI) * (alb * vec3<f32>(1.15, 0.96, 0.30));
         } else if (b_seed < 0.72) {
             let shape_r = 0.72 + 0.22 * abs(cos(ang_fl * 4.5 + b_seed * 6.2831853));
             if (r_fl > shape_r) {
@@ -818,11 +834,11 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
             let groove = 0.90 + 0.14 * abs(cos(ang_fl * 4.5 + b_seed * 6.2831853));
             let ivory = mix(vec3<f32>(0.50, 0.49, 0.43), vec3<f32>(0.58, 0.56, 0.49), b_seed) * groove;
             alb = mix(ivory, vec3<f32>(0.46, 0.35, 0.055), core_k * 0.88);
-            alb = alb * mix(vec3<f32>(0.90, 0.93, 0.96), vec3<f32>(1.0), sun_vis_fl);
-            ao = mix(0.86, 1.00, smoothstep(0.0, 0.60, r_fl));
+            alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.44, 0.48, 0.52), fl_cast_sh);
+            ao = mix(0.86, 1.00, smoothstep(0.0, 0.60, r_fl)) * mix(1.0, 0.74, fl_cast_sh);
             rough = 0.68;
             shade_n = normalize(mix(n_terr, n_blade, 0.35));
-            fl_trans = look.key.xyz * (sun_vis_fl * 0.32 / LK_PI) * alb;
+            fl_trans = look.key.xyz * (sun_vis_fl * 0.28 / LK_PI) * alb;
         } else {
             let shape_r = 0.78 + 0.14 * cos(ang_fl * 17.0 + b_seed * 11.0);
             if (r_fl > shape_r) {
@@ -832,14 +848,15 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
             let lacy = 0.86 + 0.20 * sin(r_fl * 22.0 + ang_fl * 9.0);
             let puff = vec3<f32>(0.46, 0.45, 0.40) * lacy;
             alb = mix(puff, vec3<f32>(0.18, 0.13, 0.06), core_k * 0.80);
-            ao = mix(0.82, 1.02, smoothstep(0.0, 0.75, r_fl));
+            alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.46, 0.48, 0.50), fl_cast_sh);
+            ao = mix(0.82, 1.02, smoothstep(0.0, 0.75, r_fl)) * mix(1.0, 0.74, fl_cast_sh);
             rough = 0.82;
             shade_n = normalize(mix(n_terr, n_blade, 0.30));
-            fl_trans = look.key.xyz * (sun_vis_fl * (0.28 + 0.52 * smoothstep(0.45, 0.88, r_fl)) / LK_PI) * vec3<f32>(0.55, 0.52, 0.42);
+            fl_trans = look.key.xyz * (sun_vis_fl * (0.24 + 0.44 * smoothstep(0.45, 0.88, r_fl)) / LK_PI) * vec3<f32>(0.55, 0.52, 0.42);
         }
-        // Gentle warm golden-hour shade fill so blossoms in palm shadow stay natural:
-        let fl_sh_w = (1.0 - s_vis) * smoothstep(0.05, 0.25, sun_l.y) * sun_contrast_pr * (1.0 - high_sun_pr);
-        fl_trans = fl_trans + look.key.xyz * vec3<f32>(0.20, 0.16, 0.08) * alb * (fl_sh_w / LK_PI);
+        // Subtle warm golden-hour bounce so shaded blossoms blend naturally without glowing:
+        let fl_sh_w = fl_cast_sh * smoothstep(0.05, 0.25, sun_l.y) * (1.0 - high_sun_pr);
+        fl_trans = fl_trans + look.key.xyz * vec3<f32>(0.12, 0.10, 0.05) * alb * (fl_sh_w / LK_PI);
     } else {
         // Velvety botanical root-to-tip gradient: warm brown-olive roots under --lawn-mix
         // transitioning into sunlit golden-olive tips (and cool-balanced lush green in overcast/shade).
@@ -996,14 +1013,14 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
             // Velvety inter-tuft root cavity occlusion in close-up cast shadow (`Crush < 1.5%`, softened HF),
             // moderated sunlit midday root-to-tip contrast (`day_edge` Pin 5), lifted golden-hour shade
             // (`golden_park` Pin 4), and 1:1 luminance-matched overcast AO (`overcast_seam` Pin 4).
-            let sh_root_fl = mix(0.68, 0.38, high_sun_pr);
+            let sh_root_fl = mix(0.56, 0.38, high_sun_pr);
             let su_root_fl = mix(0.62, 0.66, high_sun_pr);
             let root_floor = mix(0.85, mix(sh_root_fl, su_root_fl, s_vis), sun_contrast_pr);
-            let sh_ao_top = mix(1.12, 0.98, high_sun_pr);
+            let sh_ao_top = mix(1.08, 1.03, high_sun_pr);
             let su_ao_top = mix(1.08, 1.14, high_sun_pr);
             let ao_top = mix(1.06, mix(sh_ao_top, su_ao_top, s_vis), sun_contrast_pr);
             let ao_vert = mix(root_floor, ao_top, smoothstep(0.0, 0.46, t_v));
-            let sh_tuft_fl = mix(0.88, 0.80, high_sun_pr);
+            let sh_tuft_fl = mix(0.82, 0.80, high_sun_pr);
             let su_tuft_fl = mix(0.86, 0.90, high_sun_pr);
             let tuft_occ = mix(mix(0.99, mix(sh_tuft_fl, su_tuft_fl, s_vis), sun_contrast_pr), 1.02, smoothstep(0.0, 0.52, crown_r * 0.48 + t_v * 0.82));
             let midrib_ao = 1.0 - mix(0.02, 0.05, sun_contrast_pr) * (1.0 - smoothstep(0.0, 0.28, abs(side_u)));
@@ -1101,12 +1118,12 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
             let live_top_tint = mix(vec3<f32>(1.38, 1.18, 0.58), vec3<f32>(0.64, 1.14, 1.02), high_sun_pr);
             let dry_top_tint = mix(vec3<f32>(1.34, 1.14, 0.62), vec3<f32>(1.04, 0.94, 0.74), high_sun_pr);
             let top_tint = select(live_top_tint, dry_top_tint, is_dry || is_seed_stalk_pr);
-            let high_gain = select(0.54, select(0.38, 0.20, is_thatch_strand), is_dry);
-            let low_gain = select(1.06, select(0.78, 0.50, is_thatch_strand), is_dry);
+            let high_gain = select(0.62, select(0.42, 0.22, is_thatch_strand), is_dry);
+            let low_gain = select(0.84, select(0.64, 0.40, is_thatch_strand), is_dry);
             let top_gain = mix(low_gain, high_gain, high_sun_pr);
             let top_fill = sky_irr_pr * top_tint * alb * (top_gain * mix(mix(0.68, 1.0, upper_k), upper_k, high_sun_pr) / LK_PI);
             let gold_graz = 0.80 + 0.42 * (1.0 - terr_ndv);
-            let gold_bounce = look.key.xyz * vec3<f32>(0.24, 0.19, 0.08) * alb * (low_sun_pr * gold_graz * mix(0.64, 1.0, upper_k) / LK_PI);
+            let gold_bounce = look.key.xyz * vec3<f32>(0.18, 0.145, 0.062) * alb * (low_sun_pr * gold_graz * mix(0.64, 1.0, upper_k) / LK_PI);
             let far_keep = mix(1.0 - fade_far * 0.08, 1.0 - fade_far * 0.34, high_sun_pr);
             trans = trans + (warm_floor + top_fill + gold_bounce) * (shade_w * far_keep);
         }

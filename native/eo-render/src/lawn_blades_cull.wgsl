@@ -141,11 +141,12 @@ fn lb_lawn_wear(p: vec2<f32>) -> vec2<f32> {
     let r1 = vec2<f32>(pw.x * 0.7583619 - pw.y * 0.6518338, pw.x * 0.6518338 + pw.y * 0.7583619);
     let r2 = vec2<f32>(pw.x * -0.3516244 - pw.y * 0.9361412, pw.x * 0.9361412 + pw.y * -0.3516244);
     let n_mac = lb_wear_noise2(r1 / 7.5 + vec2<f32>(4.2, 9.1));
-    let n_mid = lb_wear_noise2(r2 / 2.1 + vec2<f32>(12.7, 3.4));
-    let n_fin = lb_wear_noise2(pw / 0.68 + vec2<f32>(6.3, 15.8));
-    let f = n_mac * 0.34 + n_mid * 0.44 + n_fin * 0.22;
-    let thin_w = smoothstep(0.485, 0.665, f);
-    let bare_w = smoothstep(0.635, 0.745, f);
+    let n_mid = lb_wear_noise2(r2 / 1.9 + vec2<f32>(12.7, 3.4));
+    let n_fin = lb_wear_noise2(pw / 0.62 + vec2<f32>(6.3, 15.8));
+    let n_isl = lb_wear_noise2(pw / 0.34 + vec2<f32>(19.4, 7.2));
+    let f = n_mac * 0.32 + n_mid * 0.40 + n_fin * 0.18 + n_isl * 0.10;
+    let thin_w = smoothstep(0.495, 0.665, f);
+    let bare_w = smoothstep(0.630, 0.735, f);
     return vec2<f32>(thin_w, bare_w);
 }
 
@@ -642,10 +643,12 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     // Shared world-space aged lawn wear & bare-earth clearings under `LB_LAWN_PHOTOREAL`:
-    // naturally empties ~10% irregular bare patches (0-15% survival) and thins ~31% patchy pockets
-    // (45-70% survival) while strictly guarding steep curb skirts and retaining-wall bases.
+    // mid-distance worn spots clear down to ~6% sparse rim blades, while close-up (< 9 m) worn
+    // pockets keep ~28-40% irregular clumps of short stubby dry blades (`0.28-0.58x` height) over
+    // gritty California earth; strictly suppressed on steep curb skirts, Dolores St median, and walls.
     var wear_keep = 1.0;
     var wear_h_mul = 1.0;
+    var near_stub_k = 0.0;
     if (LB_LAWN_PHOTOREAL) {
         let slope_guard = smoothstep(0.76, 0.93, n.y);
         let curb_guard = select(1.0, 0.0, ov_grass > 0.5 && (near_edge || n.y < 0.92));
@@ -655,14 +658,17 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         if (base_guard > 0.01) {
             let raw_wear = lb_lawn_wear(vec2<f32>(wx, wz));
             let is_median = wx > -588.0 && wx < -556.0 && wz > 1845.0 && wz < 2175.0;
-            let thin_w = raw_wear.x * base_guard * select(1.0, 0.78, is_median) * select(1.0, 0.65, flush_edge);
-            let bare_w = raw_wear.y * base_guard * select(1.0, 0.55, is_median) * flush_guard;
-            wear_keep = mix(mix(1.0, 0.46, thin_w), 0.05, bare_w);
+            let thin_w = raw_wear.x * base_guard * select(1.0, 0.55, is_median) * select(1.0, 0.65, flush_edge);
+            let bare_w = select(raw_wear.y * base_guard * flush_guard, 0.0, is_median);
+            near_stub_k = 1.0 - smoothstep(4.0, 9.5, dist);
+            let bare_floor = mix(0.06, 0.34, near_stub_k);
+            let thin_floor = mix(0.46, 0.54, near_stub_k);
+            wear_keep = mix(mix(1.0, thin_floor, thin_w), bare_floor, bare_w);
             let h_wear = lb_hash_cell(wx_i, wz_i, ring_salt ^ 0x517cc1b7u);
             if (h_wear > wear_keep) {
                 return;
             }
-            wear_h_mul = mix(1.0, 0.76, thin_w) * mix(1.0, 0.56, bare_w);
+            wear_h_mul = mix(1.0, 0.70, thin_w) * mix(1.0, mix(0.56, 0.34, near_stub_k), bare_w);
         }
     }
 
@@ -750,7 +756,8 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
             let sh2 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0xc2b2ae35u * (k + 5u)));
             let sh3 = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x27d4eb2fu * (k + 7u)));
             if (wear_keep < 0.99) {
-                let sub_wear_keep = clamp(wear_keep * 1.05 - 0.12 * f32(k), 0.0, 1.0);
+                // Keep irregular stubby mini-clumps (k==1) inside close-up worn spots, dropping dense fill (k>=2) rapidly.
+                let sub_wear_keep = clamp(wear_keep * mix(1.02, 0.90, near_stub_k) - mix(0.12, 0.16, near_stub_k) * f32(k), 0.0, 1.0);
                 let sh_wear = lb_hash_cell(wx_i, wz_i, ring_salt ^ (0x517cc1b7u * (k + 1u)));
                 if (sh_wear > sub_wear_keep) {
                     continue;
