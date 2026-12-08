@@ -516,6 +516,19 @@ fn east_span_course(in: VOut, n: vec3<f32>, gx: vec2<f32>, gy: vec2<f32>, concre
     return s;
 }
 
+// A surveyed slab plaza's footway paving (landmarks.rs `PLAZA_SLAB_W0`): the
+// normal's w is `PLAZA_SLAB_W0 + record` (its index in eo-landmarks
+// plaza-surveys.json), where the other paving has -127 and the street a kerb
+// distance (0..127). Its record (cc0.wgsl `cc0_plaza_slabs`), or -1.
+const PLAZA_SLAB_W0: f32 = -126.0;
+fn plaza_slab_record(aux_y: f32, cls: u32, kind: u32) -> i32 {
+    let w = round(aux_y * 127.0);
+    if (kind != 6u || cls != SC_FOOTWAY || w < PLAZA_SLAB_W0 || w >= PLAZA_SLAB_W0 + f32(PLAZA_SLAB_RECORDS)) {
+        return -1;
+    }
+    return i32(w - PLAZA_SLAB_W0);
+}
+
 fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> Surface {
     var s: Surface;
     var cls = u32(round(in.aux.x));
@@ -529,6 +542,9 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     let dist = length(frame.cam_pos.xyz - in.world);
     let concrete = cls >= SC_KERB_FACE;
     let layer = select(0, 1, concrete);
+    // A surveyed slab plaza (eo-landmarks plaza-surveys.json): its record, else -1.
+    let slab_rec = plaza_slab_record(in.aux.y, cls, objects[in.object].kind & 255u);
+    let slab_plaza = slab_rec >= 0;
     // Planar projection on the face's dominant axis (the JS uv is world metres
     // in the street frame; the scans are isotropic, so the street's bearing
     // does not matter).
@@ -584,7 +600,8 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     // scan (its every term written: the JS taps are skipped).
     let cc0_concrete = concrete && near_scan && cc0_on(CC0_RUN_STREET);
     if (cc0_concrete) {
-        cc0_street_concrete(&f, p, gx, gy, in.world, cls, mean, mean_rough, mean_ao, in.color, in.aux.y >= 0.0);
+        // (a surveyed slab plaza: the walk's concrete, not its style's pavers by its tone)
+        cc0_street_concrete(&f, p, gx, gy, in.world, cls, mean, mean_rough, mean_ao, in.color, in.aux.y >= 0.0 || slab_plaza);
     } else if (near_scan) {
         f = st_tap(p * k, gx * k, gy * k, layer);
     } else {
@@ -717,6 +734,10 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         } else if (cls == SC_KERB_FACE) {
             cc0_kerb_grime(&s, p, gx, gy, in.aux.y * 6.35);
         }
+    } else if (slab_plaza && !ssl_no_slabs && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
+        // a surveyed slab plaza, in every class (the street class compiles
+        // SF_AAA_DETAIL out): its record's slabs
+        cc0_plaza_slabs(&s, in.world, dpx, dpy, slab_rec);
     } else if (SF_AAA_DETAIL && (cls == SC_FOOTWAY || cls == SC_RAMP) && !ssl_no_slabs && in.aux.y < 0.0 && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
         cc0_promenade_scoring(&s, in.world, n_geom, dpx, dpy);
     }
