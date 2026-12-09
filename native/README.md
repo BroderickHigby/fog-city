@@ -318,25 +318,44 @@ lifts). The places are on the pause map only, not the HUD radar.
 `--no-map-pois` every mark; `--capture-ui map-places` draws the opening view
 with its pins, `map-place` a clicked pin and its card.
 
-The map draws the city's rail lines, each in its own colour: BART blue, the
-Muni Metro red, the streetcars (the E and F lines) green, the cable cars
-magenta and Caltrain violet, in the street and under it
+The map carries the city's rail lines, each in its own colour (BART, the
+Muni Metro, the streetcars of the E and F lines, the cable cars and
+Caltrain), in the street and under it
 (`native/eo-landmarks/data/sf-rail-lines.json`: each running way's line from
 the OSM route relations that hold it; no yard, siding, spur or crossover).
-On the pause map each station (with `--subway`) is a train badge, the place
-pins' size at every zoom, in its lines' colours (Embarcadero: half BART, half
-Muni Metro); the HUD radar keeps its dot. A panel under the top bar (top
-left) has a toggle for each layer of marks the run has: Transit (the stations
-and the lines), Landmarks (the landmarks' pins) and Parking (the garages, and
-a fuel station's pin), each with its swatch or icon, the lines' key under
-Transit and the freeways' amber line under them all, so the panel is the
-map's legend. A hidden layer is gone from the pause map and the radar (a
-place it holds is unmarked); the choice holds until the game quits, through
-closing and opening the map. `--no-map-rail-lines` draws only the tunnel ways
-as before, `--no-map-station-icons` the stations' dots, `--no-map-layers` no
-panel with every mark drawn; the three together give the map as before them.
-`--capture-ui map-no-transit`, `map-no-landmarks` and `map-no-parking` draw
-the opening view with one layer hidden.
+They start hidden: the player shows them with the "Transit lines" toggle
+(`--no-map-hide-lines` shows them from the start). On the pause map each
+station (with `--subway`) is a round train badge, the place pins' size at
+every zoom; zoomed in (from 0.9 px/m) each garage is a parking badge; the HUD
+radar keeps their dots. A panel under the top bar (top left) has a toggle for
+each layer of marks the run has: Landmarks, Stations (their badges, boxes and
+entrances), Transit lines (with their key while shown), Parking and Fuel,
+each with its badge and how many marks it holds, and the freeways' line under
+them all, so the panel is the map's legend. A hidden layer is gone from the
+pause map and the radar (a place it holds is unmarked); the choice holds until
+the game quits, through closing and opening the map.
+
+The marks' colours are a palette built from the design system's tokens
+(`eo-ui` `map_palette.rs`): "harbor" by default, white glyphs on mid-tone
+badges (coral landmarks, blue stations, amber fuel, green parking) and the
+freeways in a quiet slate in place of the amber; `--map-palette-signal` (dark
+glyphs on the tokens' bright colours) and `--map-palette-glass` (dark glass
+badges, coloured glyph and rim) are the other two; `--no-map-palette` the
+classic colours. Each palette's badges reach WCAG 2.2 AA non-text contrast
+(3:1) against the map's land, water, parks and buildings, and their glyphs
+against the badge (a test). The map declutters by zoom: place pins whose
+badges would overlap merge into one badge with their count, which a click
+zooms in on, and a mark's label that would cover another waits for a closer
+zoom (`--no-map-declutter`). A pin's card gives the straight-line distance
+from the player and the walking time at the California MUTCD's walking speed,
+3.5 ft/s (`ped-clearance-walking-speed` in the street standards;
+`--no-map-walk-time`). `--no-map-rail-lines` draws only the tunnel ways as
+before, `--no-map-station-icons` the stations' dots, `--no-map-layers` no
+panel with every mark drawn. `--capture-ui map-lines` draws the opening view
+with the transit lines shown, `map-no-stations`, `map-no-landmarks` and
+`map-no-parking` with one layer hidden, and `map-fuel` the fuel station's pin
+(a fuel pump badge on its canopy's record at 19th Avenue and Lincoln Way) as
+`--gas-station` will add it once that site is on the branch, marked with its card.
 
 ### Online
 
@@ -1148,8 +1167,12 @@ online, and crate-level kill switches.
 | Map teleport (`--play`) | `--no-map-teleport` |
 | The map's places (the pause map's pins of the landmarks and a fuel station, `--play`, `--ui`, `--capture-ui`) | `--no-map-places` (the map's other marks as they are; `--no-map-pois` leaves out every mark) |
 | The map's rail lines (every running way of BART, the Muni Metro, the streetcars, the cable cars and Caltrain, each line in its colour, `sf-rail-lines.json`) | `--no-map-rail-lines` (only the tunnel ways of `sf-rail-tunnels.json`, with `--subway`, BART's blue and the rest the Muni's red, as before) |
-| The pause map's station badges (a train in the station's lines' colours, a fixed size in pixels) | `--no-map-station-icons` (each station's dot, as before; the HUD radar always draws the dot) |
-| The pause map's layer toggles (Transit, Landmarks, Parking, with the lines' key: the map's legend) | `--no-map-layers` (no panel; every mark drawn) |
+| The pause map's station badges (a round train badge, a fixed size in pixels) and, zoomed in, garage badges | `--no-map-station-icons` (each station's and garage's dot, as before; the HUD radar always draws the dots) |
+| The pause map's layer toggles (Landmarks, Stations, Transit lines, Parking, Fuel, each with its count, and the lines' key: the map's legend) | `--no-map-layers` (no panel; every mark drawn) |
+| The map's transit lines hidden until the player shows them | `--no-map-hide-lines` (the lines shown from the start) |
+| The map marks' palette (`map_palette.rs`: "harbor", the freeways a quiet slate; `--map-palette-signal`, `--map-palette-glass`) | `--no-map-palette` (the classic colours: pink, blue and green badges, white garage dots, amber freeways) |
+| The map's declutter (nearby place pins cluster into a count badge, a click zooms in; labels that would overlap wait) | `--no-map-declutter` (every pin and label drawn) |
+| A map pin's card: distance and walking time (California MUTCD 3.5 ft/s) | `--no-map-walk-time` (the card without them) |
 | DevLogs drawer (opt-in) | `--no-devlogs` |
 | Camera balance and meter (play look) | `--wb-luma-weight` / `--no-wb-luma-weight`, `--sunlit-meter` / `--no-sunlit-meter`, `--shade-balance` / `--no-shade-balance` (on in `--play` and `--play-look`, opt-in elsewhere; all act only under `--cine-camera`, cine_post.rs `CAM_BIT_WB_LUMA`, `CAM_BIT_SUNLIT`, `CAM_BIT_SHADE_BAL`): the grey-world white balance weighs each surface block by the light it sends, not by its area, so a half-shaded frame's sunlit ground sets the balance; by day the meter never exposes a frame brighter than its sunlit surfaces call for (as far as its surfaces are sunlit, `CAM_SUNLIT_SHARE`), and the local exposure gives the shade back what that took (`CAM_SUNLIT_SHADE_EV`). The shade's balance takes half the shade's sky-blue cast off (its colour measured against the sunlit surfaces' in the frame, by day, `CAM_SHADE_BAL_DEGREE`), moving only the light's colour, not a shaded surface's own chroma. A half-shaded street's sunlit asphalt stays where a sunlit street's is instead of washing out; a sunlit frame, a frame under a cloud's shadow or down a shaded canyon, and the night are metered as before. Each `--no-` form restores main's frame |
 | Bike lane green (play look) | `--bike-lane-green` / `--no-bike-lane-green` (on in `--play` and `--play-look`, opt-in elsewhere; acts only with `--bikeways`, eo-street `bikeway::srgb_bytes`): the bike lane's green colored pavement is drawn at the standards' colour (inside the 23 CFR 655 green box, luminance `GREEN_LUMINANCE` 0.18). Its linear albedo is written as the sRGB bytes the street shader decodes; before, the linear values went in as they were and were decoded a second time, so the lane drew a near-black green at about a fifth of that luminance. `--no-bike-lane-green` restores main's frame |
