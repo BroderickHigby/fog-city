@@ -70,6 +70,24 @@ pub fn pin_daylight(f: DaylightFeatures) -> bool {
 /// The switches `daylight` reads (eo-app accepts them).
 pub const SWITCHES: &[&str] = &["--no-gg2-daylight", "--no-ground-albedo", "--no-photo-date", "--no-clear-sky-state", "--no-cirrus", "--no-vol-sky-state", "--no-measured-aerosol", "--no-wb-high-sun"];
 
+/// (`--sky-fit`, off by default; `--no-sky-fit` the tables before) The clear
+/// sky's luminance distribution is held inside the CIE clear skies' span
+/// (`atmosphere::cie_clear_fit_gain`), on the CPU's daylight and the GPU's sky
+/// tables alike. The last of the two on the command line wins.
+pub const SKY_FIT_SWITCHES: &[&str] = &["--sky-fit", "--no-sky-fit"];
+
+/// `--sky-fit` from a command line (off unless asked; the last of the pair wins).
+pub fn sky_fit_from_args(args: &[String]) -> bool {
+    args.iter().rev().find(|a| SKY_FIT_SWITCHES.contains(&a.as_str())).is_some_and(|a| a == "--sky-fit")
+}
+
+static SKY_FIT: OnceLock<bool> = OnceLock::new();
+
+/// The process's `--sky-fit` (from `std::env::args` on first use).
+pub fn sky_fit() -> bool {
+    *SKY_FIT.get_or_init(|| sky_fit_from_args(&std::env::args().collect::<Vec<_>>()))
+}
+
 /// The colour and camera track's switch names (the roll-up first, then the
 /// kill switches); eo-app accepts them. `--no-gg3` (every round-3 track's
 /// roll-up) turns the colour track off too.
@@ -145,5 +163,19 @@ mod tests {
         for s in GG3_SWITCHES {
             assert!(s.starts_with("--no-"), "{s}");
         }
+    }
+}
+
+#[cfg(test)]
+mod sky_fit_switch_tests {
+    use super::*;
+
+    #[test]
+    fn the_sky_fit_is_off_unless_asked_and_the_last_switch_wins() {
+        let v = |a: &[&str]| sky_fit_from_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(!v(&["eo-app", "--play-look"]));
+        assert!(v(&["eo-app", "--play-look", "--sky-fit"]));
+        assert!(!v(&["eo-app", "--sky-fit", "--no-sky-fit"]));
+        assert!(v(&["eo-app", "--no-sky-fit", "--sky-fit"]));
     }
 }
