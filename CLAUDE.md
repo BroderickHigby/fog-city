@@ -43,6 +43,15 @@ the two differ, AGENTS.md wins.
   means two matched captures; never weaken a failing gate. The visual gate's
   recorded verdict is REJECT, and only a new blind review under
   [Docs/VISUAL_QUALITY_GATE.md](Docs/VISUAL_QUALITY_GATE.md) can change it.
+- **Proof sizes.** How much of the matrix a change runs depends on its size;
+  decide it first and name it in the report. Small (a tree, a prop, a data
+  row at one site, with code and assets that already exist): build, the
+  covering tests by filter, one `--play-look` capture; no bench, no "before"
+  capture. Large (shared shaders, a pass, streaming, draw counts, a quality
+  tier, a default): the full matrix. Medium (everything else): the matrix
+  without a bench of your own; the frame cost comes from the bench bot's
+  comment on the pull request, and you do not wait for it. In doubt, go
+  larger. See [AGENTS.md](AGENTS.md#proof-sizes).
 - **Frame budget.** The whole frame stays under 10 ms. State the cost of a
   change per bench path.
 - **Start-up.** Never rebuild the whole world at launch: a derived stage
