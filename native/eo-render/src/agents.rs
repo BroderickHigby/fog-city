@@ -161,6 +161,39 @@ pub fn people_ground_pass() -> bool {
     people_capsules() || people_contact()
 }
 
+/// `--people-depth-contact` (opt-in; with `--people-capsules`): the capsules'
+/// darkening of the ground round each person reckoned on the surface the
+/// depth shows (people_contact_depth.wgsl), in the contact pass after the city
+/// pass (agents_contact.rs), in place of the city pass's ground quad, which
+/// z-fights a sloping walk and floats over a kerb's drop. Off: nothing of it
+/// is compiled, made or drawn and the frame is as before.
+static PEOPLE_DEPTH_CONTACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_people_depth_contact(on: bool) {
+    PEOPLE_DEPTH_CONTACT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the depth contact is drawn (its switch and the capsules both on).
+pub fn people_depth_contact() -> bool {
+    PEOPLE_DEPTH_CONTACT.load(std::sync::atomic::Ordering::Relaxed) && people_capsules()
+}
+
+/// (`--people-depth-contact`) frames its pass drew, and frames it skipped
+/// because the depth or the target could not be read (agents_contact.rs).
+pub fn people_depth_frames() -> (u64, u64) {
+    crate::agents_contact::people_depth_frames()
+}
+
+/// (`--people-depth-contact`) the depth contact's shader, appended after
+/// `people_contact_wgsl()` and agents_contact.wgsl; empty without it.
+pub fn people_depth_contact_wgsl() -> String {
+    if people_depth_contact() {
+        crate::wgsl!("people_contact_depth.wgsl").to_string()
+    } else {
+        String::new()
+    }
+}
+
 /// `--people-lamps`: the street lamps', headlamps' and shop windows' skin,
 /// cloth and hair terms on the people (agents_draw.wgsl `pl_person`),
 /// compiled into the agents' pipelines made after this is set; off, compiled
@@ -1831,9 +1864,12 @@ impl AgentsGpu {
             ],
         });
         // (`--car-contact`) the cars' occlusion of the street, appended only with the switch on.
-        let contact_on = look.options.car_contact > 0;
+        let cars_contact_on = look.options.car_contact > 0;
+        // (`--people-depth-contact`) the people's ground contact in the same pass, on its depth
+        let people_depth_on = people_depth_contact();
+        let contact_on = cars_contact_on || people_depth_on;
         let mut draw_src = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}{}\n{}\n{}",
             // the city's full set but the single probe's lookups (their frame never names one; lighting: room for the probe grid)
             agents_city_source(),
             people_shading_wgsl(), // (`--people-shading`, `--people-bounce`) compiled out without them
@@ -1843,7 +1879,8 @@ impl AgentsGpu {
             crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
             crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")), // sky
             if contact_on { format!("\n{}", crate::wgsl!("agents_contact.wgsl")) } else { String::new() }, // (`--car-contact`) only with it
-            people_contact_wgsl() // (`--people-contact`) only with it
+            people_contact_wgsl(), // (`--people-contact`) only with it
+            people_depth_contact_wgsl() // (`--people-depth-contact`) only with it
         );
         if npc_fade() {
             draw_src = draw_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
@@ -1855,7 +1892,7 @@ impl AgentsGpu {
             immediate_size: 0,
         });
         let pipes = AgentPipes { device: d.clone(), module: draw_module.clone(), layout: draw_layout.clone(), sample_count, debug_ids };
-        let contact = contact_on.then(|| crate::agents_contact::Contact::new(d, &draw_module, [&draw_bgl, look.main_bind_group_layout(), &data_bgl]));
+        let contact = contact_on.then(|| crate::agents_contact::Contact::new(d, &draw_module, [&draw_bgl, look.main_bind_group_layout(), &data_bgl], cars_contact_on, people_depth_on));
         let attrs = AgentPipes::ATTRS;
         let stride = std::mem::size_of::<AgentVertex>() as u64;
         // (`--car-finish`, `--car-signals`) keep cars and people in separate compile-time
@@ -2045,7 +2082,8 @@ impl AgentsGpu {
         // (`--people-contact`) the people's ground occlusion: a quad on the
         // ground round each person within reach, multiplying the lit frame
         // (dst x src), depth-tested and not written, after the opaque agents.
-        let people_contact_pipe = people_ground_pass().then(|| {
+        // (`--people-depth-contact`: drawn in the contact pass on the depth instead)
+        let people_contact_pipe = (people_ground_pass() && !people_depth_on).then(|| {
             let color = wgpu::ColorTargetState {
                 format: crate::look::HDR_FORMAT,
                 blend: Some(wgpu::BlendState {
@@ -3107,6 +3145,47 @@ mod tests {
         super::set_people_contact(prev_contact);
         super::set_people_capsules(false);
         super::set_people_lamps(false);
+    }
+
+    /// (`--people-depth-contact`) the depth contact's shader is there only with its switch and
+    /// the capsules, and the agents' module with the cars' contact (its depth) and the capsules
+    /// validates with it, at the play look's features; off, the capsules' module is as before.
+    #[test]
+    fn the_people_depth_contact_compiles_in_and_out() {
+        let _switches = PEOPLE_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        let (prev_contact, prev_capsules) = (super::people_contact(), super::people_capsules());
+        for (capsules, depth) in [(false, false), (false, true), (true, false), (true, true)] {
+            super::set_people_contact(true);
+            super::set_people_capsules(capsules);
+            super::set_people_depth_contact(depth);
+            assert_eq!(super::people_depth_contact(), capsules && depth);
+            let wgsl = super::people_depth_contact_wgsl();
+            assert_eq!(wgsl.contains("fn people_depth_contact_fs"), capsules && depth);
+            for features in [crate::look::ShaderFeatures::NONE, crate::look::ShaderFeatures::ALL] {
+                crate::look::with_shader_features(features, || {
+                    let src = format!(
+                        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                        super::agents_city_source(),
+                        super::people_shading_wgsl(),
+                        super::car_wgsl(),
+                        crate::wgsl!("agents_types.wgsl"),
+                        crate::wgsl!("agents_common.wgsl"),
+                        crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                        crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
+                        crate::wgsl!("agents_contact.wgsl"),
+                        super::people_contact_wgsl(),
+                        super::people_depth_contact_wgsl(),
+                    );
+                    let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("depth contact {capsules}/{depth}: {}", e.emit_to_string(&src)));
+                    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                        .validate(&module)
+                        .unwrap_or_else(|e| panic!("depth contact {capsules}/{depth}: {e:?}"));
+                });
+            }
+        }
+        super::set_people_depth_contact(false);
+        super::set_people_contact(prev_contact);
+        super::set_people_capsules(prev_capsules);
     }
 
     #[test]

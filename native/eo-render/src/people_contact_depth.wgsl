@@ -1,0 +1,87 @@
+// (`--people-depth-contact`; agents.rs `people_depth_contact_wgsl`) Appended to
+// the agents' draw module after people_capsules.wgsl and agents_contact.wgsl
+// (its depth, `ag_ct_depth`, and `ag_ct_pos`), only with the switch and
+// `--people-capsules` on; its pipeline is drawn in the contact pass after the
+// city pass (agents_contact.rs), and the city pass's ground quad is not drawn.
+//
+// The ground a person darkens is the surface the depth shows, not a plane at
+// the feet. The city pass's quad (people_capsules.wgsl `agent_contact_vs`)
+// stands `PK_LIFT_M` over the feet's height and is depth-tested against the
+// paving: where the walk falls away under it (a footway's 2 % cross fall is
+// 2.6 cm over the quad's 1.3 m half side) the quad and the paving meet within
+// the depth's precision and the test passes on some pixels and fails on the
+// next, a hatched band through the halo; where the ground steps down (a kerb)
+// the quad floats over it and darkens the wrong place. Here each pixel's own
+// surface point, from the depth, and its normal, from the depth's neighbours
+// (as the cars' contact finds them), is where the capsules' sky share, the
+// lamps' share and the key's visibility are reckoned (`pk_factor_at`): on the
+// kerb's top, the street under it, a stair's tread or a slope alike.
+//
+// The person's own body is not under them: a pixel whose surface faces away
+// from the sky (`PD_UP_MIN`..`PD_UP_FULL` of its normal's height; legs, a
+// coat's side, a kerb's face) is left, and so is one over the ground near a
+// capsule (a shoe's upper, `PD_BODY_GROW` times the capsule's radius plus
+// `PD_BODY_PAD_M`, more than `PD_BODY_LIFT_M` over the feet).
+
+const PD_UP_MIN: f32 = 0.55;
+const PD_UP_FULL: f32 = 0.85;
+const PD_BODY_GROW: f32 = 1.25;
+const PD_BODY_PAD_M: f32 = 0.02;
+const PD_BODY_LIFT_M: f32 = 0.025;
+
+@vertex
+fn people_depth_contact_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PkOut {
+    return pk_vs(vi, ii, true);
+}
+
+// the distance from p to the segment a..b
+fn pd_seg(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> f32 {
+    let ab = b - a;
+    let t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+    return distance(p, a + ab * t);
+}
+
+fn pd_factor(in: PkOut) -> f32 {
+    let dims = vec2<i32>(textureDimensions(ag_ct_depth));
+    let px = vec2<i32>(in.clip.xy);
+    if (textureLoad(ag_ct_depth, clamp(px, vec2<i32>(0), dims - 1), 0) <= 0.0) {
+        return 1.0; // the sky
+    }
+    let P = ag_ct_pos(px, dims);
+    // the normal from the depth's neighbours, the smaller step on each axis.
+    let pr = ag_ct_pos(px + vec2<i32>(1, 0), dims) - P;
+    let pl = P - ag_ct_pos(px - vec2<i32>(1, 0), dims);
+    let pd = ag_ct_pos(px + vec2<i32>(0, 1), dims) - P;
+    let pu = P - ag_ct_pos(px - vec2<i32>(0, 1), dims);
+    var n = normalize(cross(select(pu, pd, dot(pd, pd) < dot(pu, pu)), select(pl, pr, dot(pr, pr) < dot(pl, pl))));
+    if (dot(n, P) > 0.0) {
+        n = -n;
+    }
+    let up = smoothstep(PD_UP_MIN, PD_UP_FULL, n.y);
+    if (up <= 0.0) {
+        return 1.0;
+    }
+    let g = P + look.cam_pos.xyz;
+    let off = g.xz - in.body.xz;
+    if (max(abs(off.x), abs(off.y)) >= in.body.w) {
+        return 1.0;
+    }
+    let dy = g.y - in.world.w;
+    if (dy < -PK_DEPTH_BELOW_M || dy > PK_DEPTH_ABOVE_M) {
+        return 1.0;
+    }
+    pk_decode(in);
+    if (dy > PD_BODY_LIFT_M) {
+        for (var k = 0u; k < PK_PARTS; k = k + 1u) {
+            if (pd_seg(g, pk_a[k].xyz, pk_b[k]) < pk_a[k].w * PD_BODY_GROW + PD_BODY_PAD_M) {
+                return 1.0; // the person's own surface
+            }
+        }
+    }
+    return mix(1.0, pk_factor_at(in, g, n), up);
+}
+
+@fragment
+fn people_depth_contact_fs(in: PkOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(vec3<f32>(pd_factor(in)), 1.0);
+}
