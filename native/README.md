@@ -596,6 +596,24 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--scale-card-at LAT,LON`, `--scale-card-tolerance F` | Where the scale card looks for its buildings and cars, nearest first (37.75245, -122.4959, the Sunset's 37th Avenue), and the pass band (0.03, 3 %) |
 | `--scale-card-pin a=ID,b=ID,c=ID` | The building the scale card's garage, front-door and stoop poses try first (a record id from a card's manifest), so a run on another plan stands at the same doors |
 
+The cost of a change comes from [`tools/bench_ab.py`](tools/bench_ab.py),
+which runs the bench with and without it and compares the paths on a busy
+machine:
+
+```sh
+python3 tools/bench_ab.py run --out bench-out/ab --rounds 2 \
+  --base "./target/release/eo-app --bench --play-look --no-<feature>" \
+  --new  "./target/release/eo-app --bench --play-look"
+python3 tools/bench_ab.py compare --base A1.json A2.json --new B1.json B2.json --md
+```
+
+Per path it gives the GPU frame (the sum of `gpu_serial_ms`, each pass's
+serial share), the fastest render-thread CPU frame (encode + submit, plus the
+streaming pump), the pass that moved most, and a verdict against the spread
+between runs of one side. `EO_RUN_WRAPPER` names a command to start each run
+with, such as a local queue. Its tests:
+`python3 -I -m unittest discover -s tools/tests`.
+
 Neither needs `--bench`. Every world switch and kill switch applies, and
 `--time-of-day` and `--weather` set the hour and weather of a shot that
 does not give its own.

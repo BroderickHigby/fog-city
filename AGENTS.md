@@ -100,7 +100,7 @@ for the same code and inputs.
 | Network | `cargo test --release -p eo-net -p eo-server` |
 | Sound | `cargo test --release -p eo-audio` |
 | Renderer, materials, a pass, streaming | `cargo test --release -p eo-render -p eo-app`; `eo-app --bench --check-max`; two matched captures (below) for anything visible |
-| Anything that can cost frame time | `eo-app --bench --check-max` on an idle machine, and the cost per bench path from matched runs with and without the change |
+| Anything that can cost frame time | The cost per bench path from `python3 native/tools/bench_ab.py run` (with and without the change, two rounds; no idle machine needed), and `eo-app --bench --check-max` |
 | A quality tier, or a feature switch a tier sets | `cargo test --release -p eo-app -p eo-ui`; `eo-app --bench --check-max --quality <tier>` for each tier that changes, against that tier's budget (native/README.md, Quality tiers), and for `hyper` also with `--structures --tunnels`; the default (`medium`) must not change |
 | Menus, settings, HUD | `cargo test --release -p eo-ui -p eo-app`; `eo-app --capture-ui <screen>` before and after, looked at; `eo-app --ui-bench` (menus 1.0 ms) |
 | Anything under `artifacts/` or `public/assets/` | `npm run verify:asset-lock`; the crate tests that load the asset |
@@ -271,9 +271,21 @@ Details: [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.
 The whole frame (render-thread CPU and GPU) stays under 10 ms at 1920 x 1080;
 work on other threads must also finish inside the frame period.
 `eo-app --bench --check-max` must keep every bench path's median, p95 and
-worst frame under the budget. A change that costs frame time says how much,
-per path, from matched runs with and without it on an idle machine. The
-budget split is in [native/README.md](native/README.md#performance-target).
+worst frame under the budget. The budget split is in
+[native/README.md](native/README.md#performance-target).
+
+A change that costs frame time says how much, per path, from
+`python3 native/tools/bench_ab.py run`: runs with and without it (its
+`--no-<feature>` switch, or the base build), two rounds in A B B A order.
+Other sessions' builds, tests and captures stretch the CPU side of a frame
+by a millisecond or more, so a frame-total median or worst frame from a
+shared machine is not a cost, and waiting for an idle machine is not
+required. The tool reads what load leaves alone: the GPU frame as the sum of
+each pass's serial share (`gpu_serial_ms`, the water, glass and sky passes
+included) and the render thread's fastest CPU frame. Each path's noise is the
+spread between runs of one side, and a delta inside it is "within noise".
+Quote the tool's table. An absolute claim that a path meets the budget
+(`--check-max`) is still read on an idle machine, and says so.
 
 ## Kill switches
 

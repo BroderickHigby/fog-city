@@ -11,9 +11,9 @@ the two differ, AGENTS.md wins.
   shipped models and textures in `public/assets/`, asset provenance and the
   asset-store lock in `artifacts/`.
 - **Build and test** from `native/`: `cargo build --release`,
-  `cargo test --release -p <crate>` for every crate you touch, and
-  `./target/release/eo-app --bench --check-max` for anything that can cost
-  frame time. Run the matching rows of the verification matrix in
+  `cargo test --release -p <crate>` for every crate you touch, and the
+  per-path cost from `python3 native/tools/bench_ab.py run` (no idle machine
+  needed) for anything that can cost frame time. Run the matching rows of the verification matrix in
   [AGENTS.md](AGENTS.md#verification-matrix).
 - **Commits.** `type(scope): summary`, one subsystem per commit,
   `git diff --check` clean, only your own files staged, no local scratch or
@@ -44,7 +44,8 @@ the two differ, AGENTS.md wins.
   recorded verdict is REJECT, and only a new blind review under
   [Docs/VISUAL_QUALITY_GATE.md](Docs/VISUAL_QUALITY_GATE.md) can change it.
 - **Frame budget.** The whole frame stays under 10 ms. State the cost of a
-  change per bench path.
+  change per bench path from `native/tools/bench_ab.py` (GPU serial sum and
+  fastest CPU frame, beyond the noise the runs measure).
 - **Materials and 4K textures.** Building walls, bridges, landmarks,
   parks/open-space structures and streets use at least **4K (4096x4096)**
   scanned PBR textures through the shared CC0 pipeline (`--no-cc0-4k` /
