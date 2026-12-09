@@ -3525,6 +3525,9 @@ impl StreetWorld {
         if !(min_x <= max_x && min_z <= max_z) {
             return Vec::new();
         }
+        if self.o.streetscape {
+            return self.streetscape_outer_paving_segments_in_bbox(min_x, min_z, max_x, max_z);
+        }
         let o = &self.o;
         let margin = 24.0;
         let (tx0, tz0) = crate::tile_key(min_x - margin, min_z - margin);

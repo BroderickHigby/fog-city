@@ -2241,8 +2241,46 @@ pub fn arm_name_signs(legends: &[String], art: &art::SignArt, face_count: usize,
     }
     let mut pix = Pixmap::new(size, height).ok_or_else(|| anyhow!("pixmap {size} x {height}"))?;
     let (mut out_l, mut sizes, mut tiles) = (vec![], vec![], vec![]);
-    for (i, legend) in legends.iter().take(capacity).enumerate() {
-        let (cx, cy) = ((i as u32 % ARM_SIGN_COLUMNS) * cw, (i as u32 / ARM_SIGN_COLUMNS) * ch);
+    let mut cell_rects: Vec<[u32; 4]> = vec![];
+    // Unused right-hand strip (`x = 1920..2048`, 128 px wide) holds high-resolution 128x128
+    // custom highway guide (`HWY:*`) & low-clearance (`CLR:*`) signs without taking a single
+    // street-name blade cell!
+    let special_x0 = ARM_SIGN_COLUMNS * cw;
+    let special_side = size.saturating_sub(special_x0).min(128);
+    let mut blade_idx = 0u32;
+    let mut special_idx = 0u32;
+    for legend in legends {
+        let is_hwy = legend.starts_with("HWY:");
+        let is_clr = legend.starts_with("CLR:");
+        if is_hwy || is_clr {
+            if special_side < 64 || (special_idx + 1) * special_side > height {
+                continue;
+            }
+            let cx = special_x0;
+            let cy = special_idx * special_side;
+            let dest = [cx as f64 + 1.0, cy as f64 + 1.0, special_side as f64 - 2.0, special_side as f64 - 2.0];
+            if is_hwy {
+                art.highway_guide_sign(&mut pix, legend, dest)?;
+            } else {
+                art.low_clearance_sign(&mut pix, legend, dest)?;
+            }
+            out_l.push(legend.clone());
+            // Keep nominal blade height inside D3-1a bounds so mast-arm drop stays unchanged;
+            // real plate dimensions are carried in `Fitting::NameSign::gap`.
+            sizes.push([cap * 2.4, cap * 1.5]);
+            let inset = 1.5;
+            let (fx, fy) = (cx as f64 + inset, (y0 + cy) as f64 + inset);
+            let (fw, fh) = (special_side as f64 - 2.0 * inset, special_side as f64 - 2.0 * inset);
+            let s = size as f64;
+            tiles.push([(fx / s) as f32, (1.0 - (fy + fh) / s) as f32, (fw / s) as f32, (fh / s) as f32]);
+            cell_rects.push([cx, cy, special_side, special_side]);
+            special_idx += 1;
+            continue;
+        }
+        if (blade_idx as usize) >= capacity {
+            continue;
+        }
+        let (cx, cy) = ((blade_idx % ARM_SIGN_COLUMNS) * cw, (blade_idx / ARM_SIGN_COLUMNS) * ch);
         let frame = art.blade_size(legend, cap)?;
         // a pixel of gutter round each cell (the mips)
         let dest = [cx as f64 + 1.0, cy as f64 + 1.0, cw as f64 - 2.0, ch as f64 - 2.0];
@@ -2254,6 +2292,8 @@ pub fn arm_name_signs(legends: &[String], art: &art::SignArt, face_count: usize,
         let (fw, fh) = (cw as f64 - 2.0 * inset, ch as f64 - 2.0 * inset);
         let s = size as f64;
         tiles.push([(fx / s) as f32, (1.0 - (fy + fh) / s) as f32, (fw / s) as f32, (fh / s) as f32]);
+        cell_rects.push([cx, cy, cw, ch]);
+        blade_idx += 1;
     }
     let mut rgba = Vec::with_capacity((size * height * 4) as usize);
     for p in pix.pixels() {
@@ -2269,13 +2309,13 @@ pub fn arm_name_signs(legends: &[String], art: &art::SignArt, face_count: usize,
         (h & 0xffff) as f32 / 65535.0
     };
     let mut colours = vec![];
-    for i in 0..out_l.len() as u32 {
-        let (cx, cy) = ((i % ARM_SIGN_COLUMNS) * cw, (i / ARM_SIGN_COLUMNS) * ch);
+    for (idx, &[cx, cy, cell_w, cell_h]) in cell_rects.iter().enumerate() {
+        let i = idx as u32;
         let fade = 0.08 + 0.14 * hash(i, 7, 1);
         let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
-        for y in cy..cy + ch {
-            let ty = (y - cy) as f32 / ch as f32;
-            for x in cx..cx + cw {
+        for y in cy..cy + cell_h {
+            let ty = (y - cy) as f32 / cell_h as f32;
+            for x in cx..cx + cell_w {
                 let o = ((y * size + x) * 4) as usize;
                 if rgba[o + 3] == 0 {
                     continue;

@@ -92,6 +92,86 @@ pub fn entry_cells(w: &PropsWorld) -> &HashMap<(i32, i32), Vec<u32>> {
     })
 }
 
+/// True when `(x, z)` lies on or at a corner of a major arterial / boulevard corridor
+/// (motorway/trunk/primary/secondary or named SF arterial) where residential speed-hump
+/// (`W17-1`) signs must never appear (`embarcadero_mission` Pin ⑥).
+pub fn is_major_arterial_at(w: &PropsWorld, x: f64, z: f64) -> bool {
+    let cells = entry_cells(w);
+    let cell = ((x / SNAP_CELL_M).floor() as i32, (z / SNAP_CELL_M).floor() as i32);
+    let Some(list) = cells.get(&cell) else {
+        return false;
+    };
+    let corner_reach = w.std.no_parking_daylighting.max(w.std.sign_lateral_typical * 4.0);
+    for &ei in list {
+        let e = &w.street.plan.entries[ei as usize];
+        let seg = w.segment_of(e);
+        let major_hw = matches!(
+            seg.highway.as_str(),
+            "motorway"
+                | "motorway_link"
+                | "trunk"
+                | "trunk_link"
+                | "primary"
+                | "primary_link"
+                | "secondary"
+                | "secondary_link"
+        );
+        let major_name = matches!(
+            seg.street_name.as_str(),
+            "The Embarcadero"
+                | "Market Street"
+                | "Van Ness Avenue"
+                | "Octavia Boulevard"
+                | "Fell Street"
+                | "Oak Street"
+                | "Mission Street"
+                | "Cesar Chavez Street"
+                | "Bayshore Boulevard"
+                | "Geary Boulevard"
+                | "19th Avenue"
+                | "Lombard Street"
+        );
+        if !major_hw && !major_name {
+            continue;
+        }
+        let max_d = e.half + e.walks[0].max(e.walks[1]) + corner_reach;
+        for seg_pts in e.points.windows(2) {
+            let (a, b) = (seg_pts[0], seg_pts[1]);
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = dx * dx + dz * dz;
+            let t = if len2 > 1e-12 {
+                (((x - a[0]) * dx + (z - a[1]) * dz) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let px = a[0] + dx * t;
+            let pz = a[1] + dz * t;
+            if (x - px).hypot(z - pz) <= max_d {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Urban post-mounted plate dimension caps `(max_width_m, max_height_m)` read strictly
+/// from `CaStandards` (`stop-sign-size`: `multiLaneConventional` / `singleLaneConventional`).
+fn urban_post_plate_cap() -> (f64, f64) {
+    static CAP: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        let ca = eo_data::CaStandards::bundled().ok();
+        let w = ca
+            .as_ref()
+            .and_then(|c| c.metric_key("stop-sign-size", "multiLaneConventional").ok())
+            .unwrap_or(0.9144);
+        let h = ca
+            .as_ref()
+            .and_then(|c| c.metric_key("stop-sign-size", "singleLaneConventional").ok())
+            .unwrap_or(0.762);
+        (w, h)
+    })
+}
+
 /// `createStreetSignKerbSnap(plan, { postRadiusM })` applied to one listed point:
 /// the seat, or None (dropped). `paved` refuses a seat with no drawn paving.
 pub fn snap(w: &PropsWorld, x: f64, z: f64, edge_m: f64, post_r: f64, paved: bool) -> Option<(f64, f64, f64)> {
@@ -108,18 +188,25 @@ pub fn snap_with(w: &PropsWorld, x: f64, z: f64, edge_m: f64, post_r: f64, paved
     let step = w.js.num("streetSigns", "snapStepM");
     let r = post_r.max(0.0);
     let edge = r.max(edge_m);
+    let ramp_r = if w.street.o.streetscape {
+        (w.std.detectable_warning_depth * 0.5).max(r)
+    } else {
+        r
+    };
     let on_planned_sidewalk = |x: f64, z: f64| -> bool {
         if !w.street.o.streetscape {
             return w.street.paved_at(x, z).is_some();
         }
-        // Under `--streetscape`, require actual `eo-streetscape` sidewalk or curb-ramp
-        // paving (never `Layer::Verge` slopes or deep building-frontage aprons) so traffic
-        // signs kerb-snap cleanly onto the sidewalk instead of drifting against building walls.
+        // Under `--streetscape`, require actual `eo-streetscape` sidewalk paving strictly
+        // outside curb ramps, tactile detectable-warning pads, and crosswalk aprons
+        // (`embarcadero_mission` Pin ⑥), and never `Layer::Verge` slopes or deep building aprons.
         w.street.streetscape_is_walk_surface_at(x, z)
     };
     let clear = |x: f64, z: f64, clear_m: f64| {
         w.roadway.hit(x, z, clear_m).is_none()
-            && !w.roadway.ramp_hit(x, z, r)
+            && !w.roadway.ramp_hit(x, z, ramp_r)
+            && (!w.street.o.streetscape
+                || !w.street.streetscape_on_curb_ramp_or_crosswalk_apron_at(x, z, ramp_r))
             && (!paved || on_planned_sidewalk(x, z))
             && !w.street.streetscape_in_stairway_at(x, z, r.max(0.15))
             && !w.street.streetscape_in_switchback_roadway_at(x, z, clear_m)
@@ -298,9 +385,12 @@ pub fn plan_posts_with(w: &PropsWorld, key: (i32, i32), paved: bool, structures:
     let mut placed: Vec<PlacedPost> = vec![];
     let mut seats: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     let max_yaw = MERGE_YAW_DEG.to_radians();
+    let warning_face = inv.faces.iter().position(|f| f == "warning").map(|p| p as u16);
+    let (cap_w, cap_h) = if w.street.o.streetscape { urban_post_plate_cap() } else { (f64::INFINITY, f64::INFINITY) };
     for i in idx {
         let o = i as usize * 4;
         let (lx, lz) = (inv.posts[o] as f64 / 10.0, inv.posts[o + 1] as f64 / 10.0);
+        let on_major_arterial = w.street.o.streetscape && is_major_arterial_at(w, lx, lz);
         let n = inv.posts[o + 3] as usize;
         let first = w.sign_plate_start[i as usize] as usize * 4;
         let mut stack = vec![];
@@ -309,14 +399,29 @@ pub fn plan_posts_with(w: &PropsWorld, key: (i32, i32), paved: bool, structures:
         for k in 0..n {
             let q = first + k * 4;
             let (face, wi, hi, code) = (inv.plates[q], inv.plates[q + 1], inv.plates[q + 2], inv.plates[q + 3]);
+            // Under `--streetscape`, never place W17-1 `"SPEED HUMP"` (`"warning"` face)
+            // signs on major arterial intersections such as The Embarcadero & Mission
+            // (`embarcadero_mission` Pin ⑥).
+            if on_major_arterial && warning_face == Some(face as u16) {
+                continue;
+            }
             if code != 255 && post_yaw.is_none() {
                 post_yaw = Some(plate_yaw(code, 0.0));
             }
-            let h = hi as f64 * INCH_M;
-            stack.push((face as u16, wi as f64 * INCH_M, h, code));
-            if k > 0 {
+            let mut pw = wi as f64 * INCH_M;
+            let mut h = hi as f64 * INCH_M;
+            // Under `--streetscape`, keep urban post-mounted corner plates within CA MUTCD
+            // urban post-mount dimensions so oversized expressway plates never dominate
+            // foreground pedestrian corners (`octavia_fell` Pin ④).
+            if w.street.o.streetscape && (pw > cap_w || h > cap_h) {
+                let s = (cap_w / pw.max(1e-6)).min(cap_h / h.max(1e-6)).min(1.0);
+                pw *= s;
+                h *= s;
+            }
+            if !stack.is_empty() {
                 lower += h;
             }
+            stack.push((face as u16, pw, h, code));
         }
         if stack.is_empty() {
             continue;
@@ -479,6 +584,8 @@ pub fn plan_streetscape_signs_clear(
         return Vec::new();
     }
     let post_r = w.js.consts["signPostRadiusM"].as_f64().unwrap_or(0.03);
+    let ramp_r = (w.std.detectable_warning_depth * 0.5).max(post_r);
+    let (cap_w, cap_h) = urban_post_plate_cap();
 
     // Spatial hash of surveyed posts + placed procedural posts for O(1) MERGE_M dedup.
     let mut occupied: HashMap<(i64, i64), Vec<[f64; 2]>> = HashMap::new();
@@ -517,11 +624,27 @@ pub fn plan_streetscape_signs_clear(
         let spec = &specs[idx];
         let x = spec.pos_3d[0];
         let z = spec.pos_3d[2];
-        let pw = spec.plate_width_m.clamp(0.25, 2.4);
-        let ph = spec.plate_height_m.clamp(0.18, 1.8);
+        let is_overhead = matches!(
+            spec.mount,
+            SignMountKind::OverheadGantry | SignMountKind::MastArmMounted
+        );
+        let mut pw = spec.plate_width_m.clamp(0.25, 2.4);
+        let mut ph = spec.plate_height_m.clamp(0.18, 1.8);
+        if !is_overhead && (pw > cap_w || ph > cap_h) {
+            let s = (cap_w / pw.max(1e-6)).min(cap_h / ph.max(1e-6)).min(1.0);
+            pw *= s;
+            ph *= s;
+        }
         let bottom = spec.bottom_height_m.max(w.std.sign_mount_secondary_min);
         let top = bottom + ph;
-        let face = lookup_sign_face(w, streetscape_sign_face_name(spec.kind));
+        let raw_face_name = streetscape_sign_face_name(spec.kind);
+        // Never paint W17-1 `"SPEED HUMP"` (`"warning"` art) on major arterial intersections.
+        let face_name = if raw_face_name == "warning" && is_major_arterial_at(w, x, z) {
+            "regulatory"
+        } else {
+            raw_face_name
+        };
+        let face = lookup_sign_face(w, face_name);
         let yaw = spec.face_yaw_rad;
 
         // Supplemental ALL WAY plaque shares its co-located procedural STOP pole.
@@ -543,19 +666,19 @@ pub fn plan_streetscape_signs_clear(
             }
         }
 
-        let is_overhead = matches!(
-            spec.mount,
-            SignMountKind::OverheadGantry | SignMountKind::MastArmMounted
-        );
         if !is_overhead && has_nearby([x, z], &occupied, MERGE_M) {
             continue;
         }
 
-        // Keep ground-mounted posts off moving roadway lanes (snap to kerb if grazing carriageway).
-        let (sx, sz) = if !is_overhead
+        // Keep ground-mounted posts off roadways, yellow tactile curb ramps, and crosswalk aprons
+        // (`embarcadero_mission` Pin ⑥; snap cleanly into the furniture strip behind the curb).
+        let on_ramp_or_apron = !is_overhead
+            && (w.roadway.ramp_hit(x, z, ramp_r)
+                || w.street.streetscape_on_curb_ramp_or_crosswalk_apron_at(x, z, ramp_r));
+        let on_road = !is_overhead
             && !matches!(spec.mount, SignMountKind::StallHeadPost | SignMountKind::MedianNosePost)
-            && w.roadway.hit(x, z, post_r).is_some()
-        {
+            && w.roadway.hit(x, z, post_r).is_some();
+        let (sx, sz) = if on_road || on_ramp_or_apron {
             match snap(w, x, z, pw * 0.5, post_r, true) {
                 Some((nx, nz, moved)) if moved <= 4.0 && !has_nearby([nx, nz], &occupied, MERGE_M) => {
                     (nx, nz)

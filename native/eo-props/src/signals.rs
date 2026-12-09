@@ -62,13 +62,22 @@ fn ramp_level_approved() -> bool {
     eo_data::standards::deviation("signal-arm-ramp-junction-level").is_ok()
 }
 
+/// Sentinel atlas legend for the Caltrans US-101 green guide sign (`bayshore_hairball` Pin ⑥).
+pub const HWY_101_NORTH_LEGEND: &str = "HWY:101 NORTH RIGHT LANE";
+/// Sentinel atlas legend for the CA MUTCD W12-2 yellow low-clearance diamond (`bayshore_hairball` Pin ⑥).
+pub const CLR_15_5_LEGEND: &str = "CLR:15'-5\"";
+
 /// Whether a junction is on a State route: one of its approaches is a road the data marks as
 /// one (`eo_data::standards::is_sf_state_route`: the trunk and motorway ways, Sloat and Skyline
-/// Boulevards; the standards' `stateHighwaysInSF`).
+/// Boulevards; the standards' `stateHighwaysInSF`). Under `--streetscape`, The Embarcadero's
+/// waterfront curved verdigris mast arms (`embarcadero_mission` Pin ③) also take rising arms.
 pub fn on_state_route(street: &eo_street::StreetWorld, node: &Node) -> bool {
     node.approaches.iter().any(|a| {
         let seg = &street.city.segments[street.plan.entries[a.entry].road];
         let hw = seg.highway.trim();
+        if street.o.streetscape && seg.street_name == "The Embarcadero" {
+            return true;
+        }
         // (`--no-ramp-level` off) a freeway ramp (`*_link`) does not make its junction a State
         // route's: the junction's own streets do
         eo_data::standards::is_sf_state_route(hw, &seg.street_name) && !(ramp_level() && hw.ends_with("_link") && ramp_level_approved())
@@ -546,13 +555,28 @@ pub fn plan_streetscape_signals(w: &PropsWorld, key: (i32, i32)) -> Vec<Prop> {
 /// junction already planned by SF's surveyed `w.signal_nodes` in the 3x3 tile neighborhood
 /// so calibrated SF intersections never receive duplicate poles while uncovered junctions
 /// and worldwide cities get full regional signal hardware.
+#[allow(dead_code)]
 pub(crate) fn plan_streetscape_signals_uncovered(w: &PropsWorld, key: (i32, i32)) -> Vec<Prop> {
+    let mut props = Vec::new();
+    let mut fittings = Vec::new();
+    plan_streetscape_signals_uncovered_with(w, key, &mut props, &mut fittings);
+    props
+}
+
+/// Like [`plan_streetscape_signals_uncovered`], also emitting overhead green street-name blades
+/// (`Fitting::NameSign`) on every uncovered mast arm (`embarcadero_mission` Pin ③).
+pub(crate) fn plan_streetscape_signals_uncovered_with(
+    w: &PropsWorld,
+    key: (i32, i32),
+    out_props: &mut Vec<Prop>,
+    out_fittings: &mut Vec<Fitting>,
+) {
     if !w.street.o.streetscape {
-        return Vec::new();
+        return;
     }
     let heads = w.street.streetscape_signal_heads(key);
     if heads.is_empty() {
-        return Vec::new();
+        return;
     }
     let mut existing_nodes: Vec<P2> = Vec::new();
     for dj in -1..=1 {
@@ -567,7 +591,8 @@ pub(crate) fn plan_streetscape_signals_uncovered(w: &PropsWorld, key: (i32, i32)
         }
     }
     if existing_nodes.is_empty() {
-        return plan_streetscape_signal_specs(w, &heads);
+        plan_streetscape_signal_specs_with(w, &heads, out_props, out_fittings);
+        return;
     }
     let filtered: Vec<_> = heads
         .into_iter()
@@ -577,7 +602,46 @@ pub(crate) fn plan_streetscape_signals_uncovered(w: &PropsWorld, key: (i32, i32)
                 .any(|c| (c[0] - h.pole_pos_3d[0]).hypot(c[1] - h.pole_pos_3d[2]) <= 28.0)
         })
         .collect();
-    plan_streetscape_signal_specs(w, &filtered)
+    plan_streetscape_signal_specs_with(w, &filtered, out_props, out_fittings);
+}
+
+/// Determine the overhead green street-name blade legend for a mast arm at `pos` whose
+/// traffic faces along `facing_u` (`[sin(yaw), cos(yaw)]`): pick the named street passing
+/// within 32 m whose axis is most nearly square to `facing_u` (`|dot| < cos(30 deg)`).
+fn cross_street_legend_at(w: &PropsWorld, pos: P2, facing_u: P2) -> Option<String> {
+    let tk = eo_street::tile_key(pos[0], pos[1]);
+    let mut best: Option<(f64, String)> = None;
+    let cos30 = (30.0 * DEG).cos();
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let Some(tile) = w.street.tiles.get(&(tk.0 + dx, tk.1 + dz)) else { continue };
+            for &(ei, _) in &tile.spans {
+                let e = &w.street.plan.entries[ei as usize];
+                if e.structure_leg.is_some() || e.points.len() < 2 {
+                    continue;
+                }
+                let name = &w.street.city.segments[e.road].street_name;
+                let Some(legend) = crate::sign_atlas::normalize_street_legend(name) else {
+                    continue;
+                };
+                let Some((s, _, lat)) = crate::project(e, pos[0], pos[1]) else { continue };
+                let d = lat.abs();
+                if d > e.half + 24.0 {
+                    continue;
+                }
+                let f = crate::station_at(e, s, false);
+                let dot = (f.tx * facing_u[0] + f.tz * facing_u[1]).abs();
+                if dot >= cos30 {
+                    continue;
+                }
+                let score = dot * 10.0 + d * 0.1;
+                if best.as_ref().is_none_or(|b| score < b.0) {
+                    best = Some((score, legend));
+                }
+            }
+        }
+    }
+    best.map(|(_, l)| l)
 }
 
 /// Convert a slice of [`eo_data::street_contract::SignalHeadSpec`] into regional `Prop` hardware.
@@ -585,12 +649,24 @@ pub fn plan_streetscape_signal_specs(
     w: &PropsWorld,
     heads: &[eo_data::street_contract::SignalHeadSpec],
 ) -> Vec<Prop> {
+    let mut props = Vec::new();
+    let mut fittings = Vec::new();
+    plan_streetscape_signal_specs_with(w, heads, &mut props, &mut fittings);
+    props
+}
+
+fn plan_streetscape_signal_specs_with(
+    w: &PropsWorld,
+    heads: &[eo_data::street_contract::SignalHeadSpec],
+    out: &mut Vec<Prop>,
+    fittings: &mut Vec<Fitting>,
+) {
     use eo_data::standards::SignalPlacementStyle;
     use eo_data::street_contract::SignalHeadKind;
     use std::collections::BTreeMap;
 
     if heads.is_empty() {
-        return Vec::new();
+        return;
     }
 
     // Group signal heads sharing one physical pole (quantized to 0.25 m) so each pole emits
@@ -607,7 +683,6 @@ pub fn plan_streetscape_signal_specs(
         by_pole.entry((h.level_id, qx, qz)).or_default().push(h);
     }
 
-    let mut out = Vec::new();
     for ((_, _, _), group) in by_pole {
         let first = group[0];
         let px = first.pole_pos_3d[0];
@@ -660,14 +735,59 @@ pub fn plan_streetscape_signal_specs(
             } else {
                 first.face_yaw_rad
             };
+            let full_len = arm_len + 0.30;
+            let arm_y = base_y + arm_rel_y + 0.35;
             out.push(Prop {
                 model: Model::MastArm,
-                pos: [px, base_y + arm_rel_y + 0.35, pz],
+                pos: [px, arm_y, pz],
                 yaw: arm_yaw,
-                scale: [(arm_len + 0.30) as f32, 1.0, 1.0],
+                scale: [full_len as f32, 1.0, 1.0],
                 variant: 0,
                 live: Live::None,
             });
+            // Mount an overhead green street-name blade (`Fitting::NameSign`) on the clearest
+            // free stretch of this mast arm (`embarcadero_mission` Pin ③).
+            let facing = group
+                .iter()
+                .find(|h| !matches!(h.kind, SignalHeadKind::PedCountdown))
+                .map_or(first.face_yaw_rad, |h| h.face_yaw_rad);
+            let facing_u = [facing.sin(), facing.cos()];
+            if let Some(legend) = cross_street_legend_at(w, [px, pz], facing_u) {
+                let u = [arm_yaw.cos(), -arm_yaw.sin()];
+                let mut cuts: Vec<(f64, f64)> = vec![
+                    (f64::NEG_INFINITY, 0.45),
+                    (full_len - 0.12, f64::INFINITY),
+                ];
+                for h in &group {
+                    if matches!(h.kind, SignalHeadKind::PedCountdown) {
+                        continue;
+                    }
+                    let vx = h.head_pos_3d[0] - px;
+                    let vz = h.head_pos_3d[2] - pz;
+                    let along = vx * u[0] + vz * u[1];
+                    if (vx * u[1] - vz * u[0]).abs() < 0.8 && (-0.05..=full_len + 0.05).contains(&along) {
+                        cuts.push((along - 0.38, along + 0.38));
+                    }
+                }
+                cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut best_gap: Option<[f64; 2]> = None;
+                let mut reach = f64::NEG_INFINITY;
+                for (c0, c1) in cuts {
+                    if c0 > reach && best_gap.is_none_or(|b| c0 - reach > b[1] - b[0]) {
+                        best_gap = Some([reach, c0]);
+                    }
+                    reach = reach.max(c1);
+                }
+                if let Some(gap) = best_gap.filter(|g| g[1] - g[0] > 0.85) {
+                    fittings.push(Fitting::NameSign {
+                        arm: [px, arm_y, pz],
+                        yaw: arm_yaw,
+                        gap,
+                        facing,
+                        legend,
+                    });
+                }
+            }
         }
 
         let node_xz = [px, pz];
@@ -737,8 +857,6 @@ pub fn plan_streetscape_signal_specs(
             }
         }
     }
-
-    out
 }
 
 /// Plan one signalised junction and append its props.
@@ -1379,6 +1497,10 @@ pub fn name_sign_legends(street: &eo_street::StreetWorld) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for node in street.plan.nodes.iter().filter(|n| n.signalised()) {
         out.extend((0..node.approaches.len()).filter_map(|li| cross_street_legend(street, node, li)));
+    }
+    if street.o.streetscape {
+        out.push(HWY_101_NORTH_LEGEND.into());
+        out.push(CLR_15_5_LEGEND.into());
     }
     out.sort();
     out.dedup();

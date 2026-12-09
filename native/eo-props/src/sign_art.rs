@@ -663,6 +663,201 @@ impl SignArt {
         Ok([w.max(2.0 * h), h])
     }
 
+    /// Draw a Caltrans green highway guide sign (`"HWY:101 NORTH RIGHT LANE"`, `bayshore_hairball`
+    /// Pin ⑥) into `dest = [x, y, w, h]` (px): FHWA green field, crisp white rounded border,
+    /// US-101 shield with bold black `"101"`, `"NORTH"` beside the shield, `"RIGHT LANE"` and a
+    /// right-branch directional arrow below.
+    pub fn highway_guide_sign(&self, pix: &mut Pixmap, legend: &str, dest: [f64; 4]) -> Result<()> {
+        let [dx, dy, dw, dh] = dest;
+        let green = self.colour("green").unwrap_or([0, 107, 84, 255]);
+        let white = self.colour("white").unwrap_or([245, 246, 244, 255]);
+        let black = self.colour("black").unwrap_or([18, 20, 22, 255]);
+        let paint_of = |c: [u8; 4]| {
+            let mut p = Paint::default();
+            p.anti_alias = true;
+            p.set_color_rgba8(c[0], c[1], c[2], c[3]);
+            p
+        };
+        let outer_r = (dw.min(dh) * 0.08) as f32;
+        let border = dw.min(dh) * 0.036;
+        if let Some(p) = round_rect(dx as f32, dy as f32, (dx + dw) as f32, (dy + dh) as f32, outer_r, outer_r) {
+            pix.fill_path(&p, &paint_of(green), FillRule::Winding, Transform::identity(), None);
+        }
+        if let Some(p) = round_rect(
+            (dx + border * 0.55) as f32,
+            (dy + border * 0.55) as f32,
+            (dx + dw - border * 0.55) as f32,
+            (dy + dh - border * 0.55) as f32,
+            (outer_r * 0.85).max(1.0),
+            (outer_r * 0.85).max(1.0),
+        ) {
+            pix.fill_path(&p, &paint_of(white), FillRule::Winding, Transform::identity(), None);
+        }
+        if let Some(p) = round_rect(
+            (dx + border * 1.45) as f32,
+            (dy + border * 1.45) as f32,
+            (dx + dw - border * 1.45) as f32,
+            (dy + dh - border * 1.45) as f32,
+            (outer_r * 0.60).max(1.0),
+            (outer_r * 0.60).max(1.0),
+        ) {
+            pix.fill_path(&p, &paint_of(green), FillRule::Winding, Transform::identity(), None);
+        }
+
+        let body = legend.strip_prefix("HWY:").unwrap_or(legend).trim();
+        let parts: Vec<&str> = body.split_whitespace().collect();
+        let route_num = parts.first().copied().unwrap_or("101");
+        let dir_word = parts.get(1).copied().unwrap_or("NORTH");
+        let sub_line = if parts.len() > 2 { parts[2..].join(" ") } else { "RIGHT LANE".to_string() };
+
+        // Top-left white US Route shield (`101`) with black outline + bold black digits.
+        let sx = dx + dw * 0.11;
+        let sy = dy + dh * 0.12;
+        let sw = dw * 0.34;
+        let sh = dh * 0.34;
+        let mut pb = PathBuilder::new();
+        pb.move_to((sx + sw * 0.14) as f32, sy as f32);
+        pb.line_to((sx + sw * 0.50) as f32, (sy + sh * 0.10) as f32);
+        pb.line_to((sx + sw * 0.86) as f32, sy as f32);
+        pb.line_to((sx + sw) as f32, (sy + sh * 0.24) as f32);
+        pb.line_to((sx + sw * 0.94) as f32, (sy + sh * 0.72) as f32);
+        pb.line_to((sx + sw * 0.50) as f32, (sy + sh) as f32);
+        pb.line_to((sx + sw * 0.06) as f32, (sy + sh * 0.72) as f32);
+        pb.line_to(sx as f32, (sy + sh * 0.24) as f32);
+        pb.close();
+        if let Some(shield) = pb.finish() {
+            pix.fill_path(&shield, &paint_of(white), FillRule::Winding, Transform::identity(), None);
+        }
+        self.text(
+            pix,
+            route_num,
+            "bold",
+            sh * 0.46,
+            0.85,
+            None,
+            sx + sw * 0.50,
+            sy + sh * 0.27,
+            black,
+            Some(sw * 0.80),
+        );
+        // Cardinal direction (`NORTH`) beside the shield.
+        self.text(
+            pix,
+            dir_word,
+            "bold",
+            dh * 0.155,
+            0.90,
+            None,
+            dx + dw * 0.69,
+            dy + dh * 0.22,
+            white,
+            Some(dw * 0.42),
+        );
+        // Bottom action legend (`RIGHT LANE`).
+        self.text(
+            pix,
+            &sub_line,
+            "bold",
+            dh * 0.155,
+            0.88,
+            None,
+            dx + dw * 0.50,
+            dy + dh * 0.54,
+            white,
+            Some(dw * 0.82),
+        );
+        // Crisp white directional arrow pointing down-right along bottom panel.
+        let ax0 = dx + dw * 0.36;
+        let ax1 = dx + dw * 0.64;
+        let ay = dy + dh * 0.80;
+        let ah = dh * 0.048;
+        let mut apb = PathBuilder::new();
+        apb.move_to(ax0 as f32, (ay - ah * 0.55) as f32);
+        apb.line_to((ax1 - dw * 0.10) as f32, (ay - ah * 0.55) as f32);
+        apb.line_to((ax1 - dw * 0.10) as f32, (ay - ah * 1.45) as f32);
+        apb.line_to(ax1 as f32, ay as f32);
+        apb.line_to((ax1 - dw * 0.10) as f32, (ay + ah * 1.45) as f32);
+        apb.line_to((ax1 - dw * 0.10) as f32, (ay + ah * 0.55) as f32);
+        apb.line_to(ax0 as f32, (ay + ah * 0.55) as f32);
+        apb.close();
+        if let Some(arrow) = apb.finish() {
+            pix.fill_path(&arrow, &paint_of(white), FillRule::Winding, Transform::identity(), None);
+        }
+        Ok(())
+    }
+
+    /// Draw a CA MUTCD W12-2 yellow low-clearance diamond (`"CLR:15'-5\""`, `bayshore_hairball`
+    /// Pin ⑥) into `dest = [x, y, w, h]` (px): transparent exterior corners (alpha-tested cleanly),
+    /// highway-yellow diamond, black inset border, bold black clearance text, and top/bottom black
+    /// vertical clearance triangles.
+    pub fn low_clearance_sign(&self, pix: &mut Pixmap, legend: &str, dest: [f64; 4]) -> Result<()> {
+        let [dx, dy, dw, dh] = dest;
+        let yellow = self.colour("yellow").unwrap_or([242, 188, 12, 255]);
+        let black = self.colour("black").unwrap_or([18, 20, 22, 255]);
+        let paint_of = |c: [u8; 4]| {
+            let mut p = Paint::default();
+            p.anti_alias = true;
+            p.set_color_rgba8(c[0], c[1], c[2], c[3]);
+            p
+        };
+        let cx = dx + dw * 0.5;
+        let cy = dy + dh * 0.5;
+        let diamond = |scale: f64| {
+            let rx = dw * 0.48 * scale;
+            let ry = dh * 0.48 * scale;
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx as f32, (cy - ry) as f32);
+            pb.line_to((cx + rx) as f32, cy as f32);
+            pb.line_to(cx as f32, (cy + ry) as f32);
+            pb.line_to((cx - rx) as f32, cy as f32);
+            pb.close();
+            pb.finish()
+        };
+        if let Some(p) = diamond(1.0) {
+            pix.fill_path(&p, &paint_of(yellow), FillRule::Winding, Transform::identity(), None);
+        }
+        if let Some(p) = diamond(0.93) {
+            pix.fill_path(&p, &paint_of(black), FillRule::Winding, Transform::identity(), None);
+        }
+        if let Some(p) = diamond(0.87) {
+            pix.fill_path(&p, &paint_of(yellow), FillRule::Winding, Transform::identity(), None);
+        }
+        // Top downward-pointing black clearance triangle + bottom upward-pointing triangle.
+        let tri_w = dw * 0.11;
+        let tri_h = dh * 0.11;
+        let mut t1 = PathBuilder::new();
+        t1.move_to((cx - tri_w) as f32, (cy - dh * 0.31) as f32);
+        t1.line_to((cx + tri_w) as f32, (cy - dh * 0.31) as f32);
+        t1.line_to(cx as f32, (cy - dh * 0.31 + tri_h) as f32);
+        t1.close();
+        if let Some(p) = t1.finish() {
+            pix.fill_path(&p, &paint_of(black), FillRule::Winding, Transform::identity(), None);
+        }
+        let mut t2 = PathBuilder::new();
+        t2.move_to((cx - tri_w) as f32, (cy + dh * 0.31) as f32);
+        t2.line_to((cx + tri_w) as f32, (cy + dh * 0.31) as f32);
+        t2.line_to(cx as f32, (cy + dh * 0.31 - tri_h) as f32);
+        t2.close();
+        if let Some(p) = t2.finish() {
+            pix.fill_path(&p, &paint_of(black), FillRule::Winding, Transform::identity(), None);
+        }
+        let body = legend.strip_prefix("CLR:").unwrap_or(legend).trim();
+        let cap_px = dh * 0.21;
+        self.text(
+            pix,
+            body,
+            "bold",
+            cap_px,
+            0.86,
+            None,
+            cx,
+            cy - cap_px * 0.50,
+            black,
+            Some(dw * 0.62),
+        );
+        Ok(())
+    }
+
     fn blade_geometry(&self) -> Result<Blade> {
         let m = Manifest::get();
         let sn = &m.raw["streetName"];

@@ -462,3 +462,154 @@ fn streetscape_ground_tiles_draw_no_grade_separated_decks() {
     assert_eq!(drawn_grade, 0, "no grade-separated deck in the ground street tile mesh");
     assert!(drawn > 0);
 }
+
+/// Round-1 Lane 3 adapter invariants:
+/// 1. Deterministic global Phase I grade-separated filtering across Rincon I-80 `(22,-9)/(22,-8)`
+///    at `z = -1024.0` (0 one-sided carriageway drops and `|y_A - y_B| <= 5 mm`).
+/// 2. Semantic paving tags: Market St `BrickHerringbone` + `GraniteCurb`, Embarcadero median
+///    `GraniteSett` + `GraniteCurb`, and ZERO `BrickHerringbone` on Octavia/Fell `JunctionPad`/`Gutter`.
+/// 3. Valencia St Class IV flexible delineator posts (from `CaStandards`) + flush cast-iron
+///    manholes/catch-basin grates (`SurfaceKind::Handrail`).
+/// 4. Curb-ramp / tactile-dome exclusion (`streetscape_on_curb_ramp_or_crosswalk_apron_at` &
+///    `streetscape_is_walk_surface_at`).
+#[test]
+fn streetscape_round1_adapter_rincon_paving_and_class4_hardware() {
+    use eo_streetscape::paving_material::{CurbMaterial, PavingMaterial, unpack_material_id};
+    use eo_streetscape::SurfaceKind;
+
+    let w = build_real_sf_streetscape_world();
+
+    // 1. Deterministic RinconI80 (22, -9) / (22, -8) border symmetry at z = -1024.0.
+    let ma = w.tile_mesh((22, -9));
+    let mb = w.tile_mesh((22, -8));
+    let z_border = -8.0 * STREET_TILE_M; // -1024.0
+    let mut one_sided_carr = 0usize;
+    let mut max_step_mm = 0.0f64;
+    let mut matched_carr = 0usize;
+    let mut x = 22.0 * STREET_TILE_M + 1.0;
+    while x <= 23.0 * STREET_TILE_M - 1.0 {
+        let ha = hard_surface_at(&ma, x, z_border - 0.002);
+        let hb = hard_surface_at(&mb, x, z_border + 0.002);
+        match (ha, hb) {
+            (Some((Layer::Carriageway, ya)), Some((Layer::Carriageway, yb))) => {
+                matched_carr += 1;
+                max_step_mm = max_step_mm.max((ya - yb).abs() * 1000.0);
+            }
+            (Some((Layer::Carriageway, _)), None) | (None, Some((Layer::Carriageway, _))) => {
+                let deep_a = hard_surface_at(&ma, x, z_border - 1.0);
+                let deep_b = hard_surface_at(&mb, x, z_border + 1.0);
+                if matches!(deep_a, Some((Layer::Carriageway, _))) ^ matches!(deep_b, Some((Layer::Carriageway, _))) {
+                    one_sided_carr += 1;
+                }
+            }
+            _ => {}
+        }
+        x += 1.0;
+    }
+    assert!(
+        !ma.indices.is_empty() && !mb.indices.is_empty(),
+        "RinconI80 tiles (22,-9) and (22,-8) must both emit seam-matched surface geometry across z=-1024"
+    );
+    assert!(matched_carr > 0, "expected matched lot/carriageway surface across RinconI80 z=-1024");
+    assert_eq!(
+        one_sided_carr, 0,
+        "RinconI80 (22,-9)/(22,-8) must agree 100% across z=-1024 (matched={matched_carr})"
+    );
+    assert!(
+        max_step_mm <= 5.0,
+        "RinconI80 border carriageway step {max_step_mm:.2} mm exceeds 5.0 mm"
+    );
+
+    // 2. Semantic paving tags on Market St (-1, 2), Embarcadero (18, -14), and Octavia/Fell (-4, 1).
+    let m_mkt = w.tile_mesh((-1, 2));
+    let has_mkt_brick = m_mkt.semantics.iter().any(|s| {
+        s.surface_kind == SurfaceKind::Sidewalk as u8
+            && matches!(
+                unpack_material_id(s.material_id),
+                Some((PavingMaterial::BrickHerringbone, _))
+            )
+    });
+    let has_mkt_granite_curb = m_mkt.semantics.iter().any(|s| {
+        (s.surface_kind == SurfaceKind::CurbTop as u8 || s.surface_kind == SurfaceKind::CurbFace as u8)
+            && matches!(
+                unpack_material_id(s.material_id),
+                Some((_, CurbMaterial::GraniteCurb))
+            )
+    });
+    assert!(has_mkt_brick, "Market St (-1, 2) must tag sidewalks with BrickHerringbone");
+    assert!(has_mkt_granite_curb, "Market St (-1, 2) must tag curbs with GraniteCurb");
+
+    let m_emb = w.tile_mesh((18, -14));
+    let has_emb_granite_curb = m_emb.semantics.iter().any(|s| {
+        (s.surface_kind == SurfaceKind::CurbTop as u8 || s.surface_kind == SurfaceKind::CurbFace as u8)
+            && matches!(
+                unpack_material_id(s.material_id),
+                Some((_, CurbMaterial::GraniteCurb))
+            )
+    });
+    assert!(has_emb_granite_curb, "Embarcadero (18, -14) must tag curbs with GraniteCurb");
+    let has_emb_median = m_emb.semantics.iter().any(|s| s.surface_kind == SurfaceKind::Median as u8);
+    if has_emb_median {
+        assert!(
+            m_emb.semantics.iter().any(|s| {
+                s.surface_kind == SurfaceKind::Median as u8
+                    && matches!(
+                        unpack_material_id(s.material_id),
+                        Some((PavingMaterial::GraniteSett, CurbMaterial::GraniteCurb))
+                    )
+            }),
+            "Embarcadero (18, -14) median must tag GraniteSett + GraniteCurb"
+        );
+    }
+
+    let m_oct = w.tile_mesh((-4, 1));
+    let brick_on_junction = m_oct.semantics.iter().any(|s| {
+        (s.surface_kind == SurfaceKind::JunctionPad as u8 || s.surface_kind == SurfaceKind::Gutter as u8)
+            && matches!(
+                unpack_material_id(s.material_id),
+                Some((PavingMaterial::BrickHerringbone | PavingMaterial::BrickRunningBond, _))
+            )
+    });
+    assert!(
+        !brick_on_junction,
+        "Octavia & Fell (-4, 1) JunctionPad/Gutter must never carry plaza brick paving"
+    );
+
+    // 3. Valencia St (-2, 14) Class IV flexible delineator posts + flush manholes/grates.
+    let val_posts = w.streetscape_class4_delineator_posts((-2, 14));
+    assert!(
+        !val_posts.is_empty(),
+        "Valencia & 18th (-2, 14) must emit Class IV flexible delineator posts"
+    );
+    let m_val = w.tile_mesh((-2, 14));
+    let has_cast_iron_hw = m_val
+        .semantics
+        .iter()
+        .any(|s| s.surface_kind == SurfaceKind::Handrail as u8);
+    assert!(
+        has_cast_iron_hw,
+        "Valencia & 18th (-2, 14) must emit flush cast-iron manholes / catch-basin grates"
+    );
+
+    // 4. Tactile curb ramp exclusion on Embarcadero & Mission (18, -14).
+    let sw_emb = w.streetscape_tile((18, -14)).expect("Embarcadero tile solved");
+    let ramps: Vec<[f64; 2]> = sw_emb
+        .junctions
+        .junctions
+        .iter()
+        .filter(|j| j.level_id == 0)
+        .flat_map(|j| j.curb_ramps.iter().map(|r| r.kerb_point))
+        .filter(|kp| eo_street::tile_key(kp[0], kp[1]) == (18, -14))
+        .collect();
+    assert!(!ramps.is_empty(), "Embarcadero & Mission must have solved curb ramps");
+    for kp in ramps.iter().take(12) {
+        assert!(
+            w.streetscape_on_curb_ramp_or_crosswalk_apron_at(kp[0], kp[1], 0.30),
+            "curb ramp kerb_point {kp:?} must be flagged by streetscape_on_curb_ramp_or_crosswalk_apron_at"
+        );
+        assert!(
+            !w.streetscape_is_walk_surface_at(kp[0], kp[1]),
+            "curb ramp kerb_point {kp:?} must be excluded from streetscape_is_walk_surface_at"
+        );
+    }
+}

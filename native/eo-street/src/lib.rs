@@ -747,6 +747,9 @@ pub struct StreetWorld {
     /// all the same (`plan::prepare`), without their `sf-street-` prefix: their decks stay in
     /// the `--streetscape` ground tile mesh, as in the default one.
     pub(crate) streetscape_paved_separated: std::sync::OnceLock<HashSet<String>>,
+    /// (`--streetscape`) global Phase I corridor footprint for deterministic grade-separated
+    /// ground-tile filtering (tile-border invariant across adjacent 128 m tiles).
+    pub(crate) streetscape_grade_global: Mutex<Option<Option<Arc<streetscape_adapter::GlobalGradeFootprint>>>>,
     /// Lazy tile-bucketed signal & crossing points for `--streetscape` (empty when off).
     pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
     /// (`--streetscape` + `--real-paving`) lazily cached SF cited special-paving corridor overlay.
@@ -1010,6 +1013,7 @@ impl StreetWorld {
             streetscape_cache: tile_cache::TileCache::new(STREETSCAPE_CACHE_BYTES),
             streetscape_inflight: Mutex::new(HashMap::new()),
             streetscape_paved_separated: std::sync::OnceLock::new(),
+            streetscape_grade_global: Mutex::new(None),
             streetscape_poi: std::sync::OnceLock::new(),
             streetscape_paving_overlay: std::sync::OnceLock::new(),
             switchback_tile_candidates: Mutex::new(HashMap::new()),

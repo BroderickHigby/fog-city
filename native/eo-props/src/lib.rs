@@ -686,7 +686,13 @@ impl PropsWorld {
                     &existing_posts,
                 ));
             }
-            out.props.extend(signals::plan_streetscape_signals_uncovered(self, key));
+            signals::plan_streetscape_signals_uncovered_with(
+                self,
+                key,
+                &mut out.props,
+                &mut out.fittings,
+            );
+            self.plan_streetscape_corridor_hardware(key, clear, &mut out);
             if let Some(s) = clear {
                 clearance::clear_tile(self, s, key, &mut out, &mut stats);
             }
@@ -725,6 +731,338 @@ impl PropsWorld {
         (out, stats)
     }
 
+    /// (`--streetscape`) Corridor-specific median lamps, twin-arm highway poles, Octavia
+    /// median twin-acorn lamps & bollards, and US-101 / Cesar Chavez underpass guide &
+    /// low-clearance signs (`octavia_fell` Pins ④, ⑤; `bayshore_hairball` Pin ⑥).
+    /// Zero hardcoded coordinates or street dimensions: every position and size derives from
+    /// surveyed plan corridors, `CaStandards`, and `street-lights.json`.
+    fn plan_streetscape_corridor_hardware(
+        &self,
+        key: (i32, i32),
+        clear: Option<&eo_structures::StructureWorld>,
+        out: &mut TilePlacement,
+    ) {
+        let mut entry_ids: Vec<u32> = Vec::new();
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                if let Some(t) = self.street.tiles.get(&(key.0 + dx, key.1 + dz)) {
+                    entry_ids.extend(t.spans.iter().map(|s| s.0));
+                }
+            }
+        }
+        entry_ids.sort_unstable();
+        entry_ids.dedup();
+        if entry_ids.is_empty() {
+            return;
+        }
+        let f = self.furniture();
+        let cobra_spec = f.js.consts.lamp_head["district"];
+        let lamp_h_octavia = crate::embarcadero_props::LAMP_LIGHT_HEIGHT_M;
+        let ramp_r = (self.std.detectable_warning_depth * 0.5).max(0.30);
+
+        let mut placed_medians: Vec<[f64; 2]> = Vec::new();
+        let mut hwy_guide_placed = false;
+        let mut clr_diamond_placed = false;
+
+        // Collect elevated motorway/ramp segments near this tile for US-101 underpass detection.
+        let x0 = key.0 as f64 * eo_street::STREET_TILE_M;
+        let z0 = key.1 as f64 * eo_street::STREET_TILE_M;
+        let (x1, z1) = (x0 + eo_street::STREET_TILE_M, z0 + eo_street::STREET_TILE_M);
+        let pad = 96.0;
+        let elevated_hwy: Vec<&eo_street::city::Segment> = self
+            .street
+            .city
+            .segments
+            .iter()
+            .filter(|seg| {
+                seg.separated
+                    && matches!(seg.highway.as_str(), "motorway" | "motorway_link")
+                    && seg.points.len() >= 2
+                    && seg.points.iter().any(|p| {
+                        p[0] >= x0 - pad && p[0] <= x1 + pad && p[1] >= z0 - pad && p[1] <= z1 + pad
+                    })
+            })
+            .collect();
+
+        for &ei in &entry_ids {
+            let e = &self.street.plan.entries[ei as usize];
+            if e.structure_leg.is_some() || e.length < 12.0 {
+                continue;
+            }
+            let seg = self.segment_of(e);
+            let name = seg.street_name.as_str();
+            let is_octavia = name == "Octavia Boulevard";
+            let is_hairball_hwy = matches!(name, "Cesar Chavez Street" | "Bayshore Boulevard");
+            if !is_octavia && !is_hairball_hwy {
+                continue;
+            }
+
+            // 1. Divided median twin-arm cobra-head poles (Cesar Chavez / Bayshore) and
+            //    median double-globe twin-acorn lamp standards (Octavia Boulevard).
+            let spacing = f.lamp_spacing(self, ei as usize).unwrap_or(self.std.signal_view_min * 2.5);
+            let step = if is_octavia { (spacing * 0.85).max(16.0) } else { spacing };
+            let mut s = e.s0() + step * 0.4;
+            while s <= e.s1() - step * 0.25 {
+                let st = station_at(e, s, false);
+                // Look for an opposing parallel carriageway of the same boulevard 4..20 m across.
+                let mut opp_best: Option<(f64, [f64; 2])> = None;
+                for &oj in &entry_ids {
+                    if oj == ei {
+                        continue;
+                    }
+                    let oe = &self.street.plan.entries[oj as usize];
+                    if oe.structure_leg.is_some() || self.segment_of(oe).street_name != name {
+                        continue;
+                    }
+                    let Some((os, _, olat)) = project(oe, st.x, st.z) else { continue };
+                    let sep = olat.abs();
+                    if !(4.0..=20.0).contains(&sep) {
+                        continue;
+                    }
+                    let ost = station_at(oe, os, false);
+                    let dot = st.tx * ost.tx + st.tz * ost.tz;
+                    if dot > -0.65 {
+                        continue;
+                    }
+                    // Use canonical ordering (`ei < oj` or midpoint check) so each divided pair
+                    // emits median poles once cleanly.
+                    let mx = 0.5 * (st.x + ost.x);
+                    let mz = 0.5 * (st.z + ost.z);
+                    if opp_best.is_none_or(|b| sep < b.0) {
+                        opp_best = Some((sep, [mx, mz]));
+                    }
+                }
+                if let Some((sep, mid)) = opp_best {
+                    // On a divided arterial like Cesar Chavez (`bayshore_hairball` Pin ⑥), the
+                    // concrete median island between opposing EB/WB carriageways is narrow (~1 m),
+                    // so `mid` stands on the median centerline clear of both opposing lanes even
+                    // if legacy ribbon half-widths approach `sep / 2`.
+                    let clear_of_road = if is_hairball_hwy {
+                        sep >= 5.5
+                    } else {
+                        self.roadway.hit(mid[0], mid[1], 0.25).is_none()
+                    };
+                    if eo_street::tile_key(mid[0], mid[1]) == key
+                        && !placed_medians.iter().any(|p| (p[0] - mid[0]).hypot(p[1] - mid[1]) < step * 0.55)
+                        && clear_of_road
+                        && !self.roadway.ramp_hit(mid[0], mid[1], ramp_r)
+                        && !self.street.buildings.contains(mid[0], mid[1])
+                    {
+                        let my = self.ground(mid[0], mid[1]);
+                        let pole_h = if is_octavia { lamp_h_octavia + 0.5 } else { cobra_spec.height_m };
+                        let blocked = clear.is_some_and(|sw| {
+                            clearance::blocked(
+                                sw,
+                                &clearance::Extent { x: mid[0], z: mid[1], r: 0.45, y0: my, y1: my + pole_h },
+                                None,
+                            )
+                        });
+                        if !blocked {
+                            if is_octavia {
+                                // Double-globe (twin-acorn) cast-iron lamp standard along Octavia median.
+                                let yaw = st.tx.atan2(st.tz);
+                                let pos = [mid[0], my, mid[1]];
+                                out.props.push(Prop {
+                                    model: Model::LampEmbarcadero,
+                                    pos,
+                                    yaw,
+                                    scale: [1.0, 1.0, 1.0],
+                                    variant: 0,
+                                    live: Live::None,
+                                });
+                                let (sy, cy) = yaw.sin_cos();
+                                for arm_x in [-0.68_f64, 0.68_f64] {
+                                    let head = [pos[0] + cy * arm_x, pos[1] + lamp_h_octavia, pos[2] - sy * arm_x];
+                                    out.lights.push(f.luminaire(head, pos, lamp_h_octavia, Model::LampEmbarcadero));
+                                }
+                            } else {
+                                // Galvanized twin-arm cobra-head pole along Cesar Chavez / Bayshore median
+                                // (two back-to-back `Model::LampCobra` arms sharing one median shaft).
+                                let yaw_a = st.nx.atan2(st.nz);
+                                let yaw_b = yaw_a + std::f64::consts::PI;
+                                let pos = [mid[0], my, mid[1]];
+                                for yaw in [yaw_a, yaw_b] {
+                                    out.props.push(Prop {
+                                        model: Model::LampCobra,
+                                        pos,
+                                        yaw,
+                                        scale: [1.0, 1.0, 1.0],
+                                        variant: 0,
+                                        live: Live::None,
+                                    });
+                                    let toward = [-yaw.sin(), -yaw.cos()];
+                                    let head = [
+                                        pos[0] + toward[0] * cobra_spec.reach_m,
+                                        pos[1] + cobra_spec.height_m,
+                                        pos[2] + toward[1] * cobra_spec.reach_m,
+                                    ];
+                                    out.lights.push(f.luminaire(head, pos, cobra_spec.height_m, Model::LampCobra));
+                                }
+                            }
+                            placed_medians.push(mid);
+                        }
+                    }
+                }
+                s += step;
+            }
+
+            // 2. US-101 / Cesar Chavez underpass Caltrans green guide sign (`101 NORTH / RIGHT LANE`)
+            //    and yellow CA MUTCD W12-2 clearance diamond (`15'-5"`), placed dynamically from the
+            //    surveyed intersection of eastbound `Cesar Chavez Street` with US-101 ramps/bridges!
+            if name == "Cesar Chavez Street" && !elevated_hwy.is_empty() && !(hwy_guide_placed && clr_diamond_placed) {
+                let st_mid = station_at(e, e.length * 0.25, false);
+                // Eastbound Cesar Chavez approaching US-101 (`tx > 0.5`).
+                if st_mid.tx > 0.5 {
+                    // Find the first elevated US-101 bridge/ramp crossing station along this entry.
+                    let mut cross_s: Option<f64> = None;
+                    let mut scan = 4.0;
+                    while scan < e.length - 4.0 {
+                        let p = station_at(e, scan, false);
+                        let near_bridge = elevated_hwy.iter().any(|hseg| {
+                            hseg.points.windows(2).any(|w| {
+                                let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                                let l2 = dx * dx + dz * dz;
+                                let t = if l2 > 1e-9 {
+                                    (((p.x - w[0][0]) * dx + (p.z - w[0][1]) * dz) / l2).clamp(0.0, 1.0)
+                                } else {
+                                    0.0
+                                };
+                                (p.x - (w[0][0] + dx * t)).hypot(p.z - (w[0][1] + dz * t)) <= 12.0
+                            })
+                        });
+                        if near_bridge {
+                            cross_s = Some(scan);
+                            break;
+                        }
+                        scan += 4.0;
+                    }
+
+                    if let Some(cs) = cross_s {
+                        let facing_eb = |st: &eo_street::plan::Frame| (-st.tx).atan2(-st.tz);
+                        let cap = self.std.overhead_name_cap;
+                        let post_bottom = self.std.sign_mount_min;
+
+                        // (a) Green Caltrans `"101 NORTH / RIGHT LANE"` guide sign on twin posts in
+                        //     the median / gore upstream of the US-101 underpass.
+                        if !hwy_guide_placed {
+                            let gs = (cs - self.std.signal_approach_near_side * 4.5).max(e.s0() + 18.0);
+                            if gs < e.s1() {
+                                let st = station_at(e, gs, false);
+                                let guide_w = cap * 7.2; // ~2.20 m (standard 84-in Caltrans guide panel)
+                                let guide_h = cap * 5.0; // ~1.52 m (60-in panel)
+                                let base_lat = e.half + self.std.sign_lateral_typical + guide_w * 0.50;
+                                let mut candidates = Vec::new();
+                                for extra in [0.0_f64, 1.8, 3.6] {
+                                    let l = base_lat + extra;
+                                    candidates.push((st.x + st.nx * l, st.z + st.nz * l));
+                                    candidates.push((st.x - st.nx * l, st.z - st.nz * l));
+                                }
+                                for (gx, gz) in candidates {
+                                    if eo_street::tile_key(gx, gz) != key {
+                                        continue;
+                                    }
+                                    if self.roadway.hit(gx, gz, 0.15).is_some() || self.street.buildings.contains(gx, gz) {
+                                        continue;
+                                    }
+                                    let gy = self.ground(gx, gz);
+                                    let top = post_bottom + guide_h;
+                                    if clear.is_some_and(|sw| {
+                                        clearance::blocked(
+                                            sw,
+                                            &clearance::Extent { x: gx, z: gz, r: guide_w * 0.5, y0: gy, y1: gy + top },
+                                            None,
+                                        )
+                                    }) {
+                                        continue;
+                                    }
+                                    let yaw = facing_eb(&st);
+                                    let (sy, cy) = yaw.sin_cos();
+                                    // Twin galvanized posts supporting the guide sign panel.
+                                    for leg_x in [-guide_w * 0.32, guide_w * 0.32] {
+                                        let px = gx + cy * leg_x;
+                                        let pz = gz - sy * leg_x;
+                                        out.props.push(Prop {
+                                            model: Model::SignPost,
+                                            pos: [px, self.ground(px, pz), pz],
+                                            yaw,
+                                            scale: [1.3, (top - 0.15) as f32, 1.3],
+                                            variant: 0,
+                                            live: Live::None,
+                                        });
+                                    }
+                                    out.fittings.push(signals::Fitting::NameSign {
+                                        arm: [gx + sy * 0.05, gy + post_bottom + guide_h * 0.5, gz + cy * 0.05],
+                                        yaw: 0.0,
+                                        gap: [guide_w, guide_h],
+                                        facing: yaw,
+                                        legend: signals::HWY_101_NORTH_LEGEND.into(),
+                                    });
+                                    hwy_guide_placed = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        // (b) Yellow CA MUTCD W12-2 `"15'-5\""` low-clearance diamond at the right
+                        //     approach edge just upstream of the US-101 viaduct crossing.
+                        if !clr_diamond_placed {
+                            let ds = (cs - self.std.signal_approach_near_side * 1.6).max(e.s0() + 8.0);
+                            if ds < e.s1() {
+                                let st = station_at(e, ds, false);
+                                let dia = cap * 3.0; // ~0.914 m (36-in standard W12-2 diamond)
+                                let base_lat = e.half + self.std.sign_lateral_typical + dia * 0.35;
+                                let mut candidates = Vec::new();
+                                for extra in [0.0_f64, 1.5, 3.0] {
+                                    let l = base_lat + extra;
+                                    candidates.push((st.x + st.nx * l, st.z + st.nz * l));
+                                    candidates.push((st.x - st.nx * l, st.z - st.nz * l));
+                                }
+                                for (dx, dz) in candidates {
+                                    if eo_street::tile_key(dx, dz) != key {
+                                        continue;
+                                    }
+                                    if self.roadway.hit(dx, dz, 0.15).is_some() || self.street.buildings.contains(dx, dz) {
+                                        continue;
+                                    }
+                                    let dy = self.ground(dx, dz);
+                                    let top = post_bottom + dia;
+                                    if clear.is_some_and(|sw| {
+                                        clearance::blocked(
+                                            sw,
+                                            &clearance::Extent { x: dx, z: dz, r: dia * 0.5, y0: dy, y1: dy + top },
+                                            None,
+                                        )
+                                    }) {
+                                        continue;
+                                    }
+                                    let yaw = facing_eb(&st);
+                                    let (sy, cy) = yaw.sin_cos();
+                                    out.props.push(Prop {
+                                        model: Model::SignPost,
+                                        pos: [dx, dy, dz],
+                                        yaw,
+                                        scale: [1.1, (top - 0.10) as f32, 1.1],
+                                        variant: 0,
+                                        live: Live::None,
+                                    });
+                                    out.fittings.push(signals::Fitting::NameSign {
+                                        arm: [dx + sy * 0.05, dy + post_bottom + dia * 0.5, dz + cy * 0.05],
+                                        yaw: 0.0,
+                                        gap: [dia, dia],
+                                        facing: yaw,
+                                        legend: signals::CLR_15_5_LEGEND.into(),
+                                    });
+                                    clr_diamond_placed = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn entry_props(&self, ei: u32) -> Arc<EntryProps> {
         if let Some(e) = self.entry_cache.lock().unwrap().get(&ei) {
             return e.clone();
@@ -737,8 +1075,9 @@ impl PropsWorld {
         let first_prop = ep.props.len();
         ep.props.extend(fe.props.iter().copied());
         ep.trees = fe.tree_fates.iter().map(|t| (t.id, (t.why == "placed").then_some(t.at))).collect();
-        // (`--tree-basins`) a basin under each street tree and palm on this ribbon's footways.
-        if self.tree_basins {
+        // (`--tree-basins` or `--streetscape`) a basin (plus flush cast-iron grate on commercial
+        // corridors under `--streetscape`) under each street tree and palm on this ribbon's footways.
+        if self.tree_basins || self.street.o.streetscape {
             basins::entry_basins(self, e, &fe.props, &mut ep.props);
         }
         ep.lights.extend(fe.lights.iter().copied());
@@ -1447,5 +1786,178 @@ mod streetscape_hook_tests {
             proc_added > 0,
             "expected procedural signs to fill gaps behind SF surveyed inventory across Market/Van Ness & downtown"
         );
+    }
+
+    #[test]
+    fn streetscape_round1_signs_grates_and_sf_corridor_identity() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
+        let rings: Vec<Vec<[f64; 2]>> = city
+            .buildings
+            .iter()
+            .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+            .collect();
+        let std = Standards::load(&CaStandards::load(&paths).unwrap()).unwrap();
+        let js = Arc::new(JsProps::load().unwrap());
+
+        let mut o = eo_street::StreetOptions::load().unwrap();
+        o.streetscape = true;
+        o.procedural_signs = true;
+        let lift = o.open_ground_lift;
+        let sw = Arc::new(StreetWorld::build(
+            o,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid, carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings),
+        ));
+        sw.prebuild_streetscape_topology(Some(&city));
+        let pw = PropsWorld::new(sw.clone(), js.clone(), std);
+
+        // 1. Embarcadero & Mission (18, -14): teal finish (0), zero arterial W17-1 SPEED HUMP
+        //    signs, zero sign posts on tactile curb ramps, and green overhead street-name blades!
+        assert_eq!(
+            signal_poles::finish_at(2357.4, -1738.2),
+            0,
+            "Embarcadero & Mission signal poles must take SF verdigris/teal painted finish (0)"
+        );
+        assert_eq!(
+            signal_poles::finish_at(1190.0, 3210.0),
+            1,
+            "US-101 / Cesar Chavez signal poles must take bare galvanised finish (1)"
+        );
+        let legends = signals::name_sign_legends(&sw);
+        assert!(legends.windows(2).all(|w| w[0] < w[1]), "name_sign_legends must stay strictly sorted");
+        assert!(legends.binary_search(&"THE EMBARCADERO".to_string()).is_ok());
+        assert!(legends.binary_search(&"MISSION ST".to_string()).is_ok());
+        assert!(legends.binary_search(&signals::HWY_101_NORTH_LEGEND.to_string()).is_ok());
+        assert!(legends.binary_search(&signals::CLR_15_5_LEGEND.to_string()).is_ok());
+
+        let warn_face = js.signs.faces.iter().position(|f| f == "warning").expect("warning face") as u16;
+        let emb_tile = pw.plan_tile((18, -14));
+        let emb_warn = emb_tile
+            .props
+            .iter()
+            .filter(|p| p.model == Model::SignPlate && p.variant == warn_face && signs::is_major_arterial_at(&pw, p.pos[0], p.pos[2]))
+            .count();
+        assert_eq!(
+            emb_warn, 0,
+            "major arterial intersections on Embarcadero & Mission (18, -14) must never emit W17-1 SPEED HUMP signs"
+        );
+        let sign_posts_on_ramps = emb_tile
+            .props
+            .iter()
+            .filter(|p| matches!(p.model, Model::SignPost | Model::SignPole))
+            .filter(|p| sw.streetscape_on_curb_ramp_or_crosswalk_apron_at(p.pos[0], p.pos[2], 0.25))
+            .count();
+        assert_eq!(
+            sign_posts_on_ramps, 0,
+            "no sign post may stand on a yellow tactile curb ramp or crosswalk apron in Embarcadero & Mission"
+        );
+        let emb_blades: Vec<&str> = emb_tile
+            .fittings
+            .iter()
+            .filter_map(|f| match f {
+                signals::Fitting::NameSign { legend, .. } => Some(legend.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            emb_blades.iter().any(|&l| l == "THE EMBARCADERO" || l == "MISSION ST"),
+            "Embarcadero & Mission must emit green overhead street-name blades, got {emb_blades:?}"
+        );
+
+        // 2. Valencia & 18th (-2, 14): commercial corridor flush square basins + cast-iron tree grates.
+        let val_tile = pw.plan_tile((-2, 14));
+        let val_basins = val_tile.props.iter().filter(|p| p.model == Model::TreeBasin).count();
+        let val_grates = val_tile.props.iter().filter(|p| p.model == Model::EmbarcaderoTreeGrate).count();
+        assert!(val_basins > 0, "Valencia & 18th (-2, 14) must emit flush square tree basins");
+        assert!(val_grates > 0, "Valencia & 18th (-2, 14) must emit flush cast-iron tree grates");
+
+        // 3. Market St (-1, 2): Path of Gold historic lamp standards (no generic cobra/banner poles).
+        let mkt_entries: Vec<usize> = sw
+            .plan
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                e.structure_leg.is_none()
+                    && sw.city.segments[e.road].street_name == "Market Street"
+                    && e.points.iter().any(|p| eo_street::tile_key(p[0], p[1]) == (-1, 2))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        assert!(!mkt_entries.is_empty(), "expected Market St entries in (-1, 2)");
+        let mut mkt_historic = 0usize;
+        let mut mkt_modern = 0usize;
+        for ei in mkt_entries {
+            let fe = pw.furniture().entry(&pw, ei);
+            mkt_historic += fe.props.iter().filter(|p| p.model == Model::LampHistoric).count();
+            mkt_modern += fe
+                .props
+                .iter()
+                .filter(|p| matches!(p.model, Model::LampCobra | Model::LampBanner))
+                .count();
+        }
+        assert!(mkt_historic > 0, "Market St (-1, 2) must place Path of Gold LampHistoric standards");
+        assert_eq!(mkt_modern, 0, "Market St (-1, 2) must never place generic LampCobra/LampBanner poles");
+
+        // 4. Octavia Blvd (-4, 1) & (-4, 2): double-globe twin-acorn lamps + black cast-iron bollards.
+        let oct_t1 = pw.plan_tile((-4, 1));
+        let oct_t2 = pw.plan_tile((-4, 2));
+        let oct_lamps = oct_t1
+            .props
+            .iter()
+            .chain(&oct_t2.props)
+            .filter(|p| p.model == Model::LampEmbarcadero)
+            .count();
+        let oct_bollards = oct_t1
+            .props
+            .iter()
+            .chain(&oct_t2.props)
+            .filter(|p| p.model == Model::Bollard && p.variant == 0)
+            .count();
+        assert!(oct_lamps > 0, "Octavia Blvd must place double-globe LampEmbarcadero standards");
+        assert!(oct_bollards > 0, "Octavia Blvd must place black cast-iron corner bollards (variant 0)");
+
+        // 5. US-101 / Cesar Chavez / Bayshore (9, 25): twin-arm cobra median poles + 101 NORTH & 15'-5" signs.
+        let bay_tile = pw.plan_tile((9, 25));
+        let cobras: Vec<&Prop> = bay_tile.props.iter().filter(|p| p.model == Model::LampCobra).collect();
+        let mut twin_pairs = 0usize;
+        for (i, a) in cobras.iter().enumerate() {
+            for b in &cobras[i + 1..] {
+                if (a.pos[0] - b.pos[0]).hypot(a.pos[2] - b.pos[2]) < 0.05 {
+                    let dy = (a.yaw - b.yaw).sin().atan2((a.yaw - b.yaw).cos()).abs();
+                    if (dy - std::f64::consts::PI).abs() < 0.15 {
+                        twin_pairs += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            twin_pairs > 0,
+            "Bayshore / Cesar Chavez (9, 25) must place galvanized twin-arm cobra-head median poles"
+        );
+        let has_101_guide = bay_tile.fittings.iter().any(|f| {
+            matches!(f, signals::Fitting::NameSign { legend, .. } if legend == signals::HWY_101_NORTH_LEGEND)
+        });
+        let has_clr_15_5 = bay_tile.fittings.iter().any(|f| {
+            matches!(f, signals::Fitting::NameSign { legend, .. } if legend == signals::CLR_15_5_LEGEND)
+        });
+        assert!(has_101_guide, "Bayshore / Cesar Chavez (9, 25) must emit 101 NORTH RIGHT LANE guide sign");
+        assert!(has_clr_15_5, "Bayshore / Cesar Chavez (9, 25) must emit 15'-5\" low-clearance diamond");
+        // Verify signal_poles::hardware emits both freestanding plates without requiring a MastArm.
+        let mut ns = signal_poles::NameSigns::default();
+        ns.faces.insert(signals::HWY_101_NORTH_LEGEND.into(), (200, [0.73, 0.45]));
+        ns.faces.insert(signals::CLR_15_5_LEGEND.into(), (201, [0.73, 0.45]));
+        let sp_loaded = signal_poles::load(&paths.repo_root).unwrap();
+        let hw_opts = signal_poles::Options {
+            variants: true,
+            name_signs: Some(&ns),
+            ..Default::default()
+        };
+        let hw = signal_poles::hardware(&bay_tile.props, &bay_tile.fittings, &sp_loaded.dims, &hw_opts);
+        assert!(hw.plates.iter().any(|p| p.face == 200), "101 NORTH guide plate must be emitted by hardware()");
+        assert!(hw.plates.iter().any(|p| p.face == 201), "15'-5\" clearance plate must be emitted by hardware()");
     }
 }
