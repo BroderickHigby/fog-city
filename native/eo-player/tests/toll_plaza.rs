@@ -16,11 +16,13 @@ use std::sync::Arc;
 fn toll_islands_stop_a_vehicle_and_the_lower_road_has_inventory_clearance() {
     // The playable switches are process-wide. Launch only this test with
     // the same switches, leaving other tests and the default tier alone.
+    // The child needs the test's full name (module path included): a bare
+    // name matches nothing, and a child that runs no test passes.
     if !std::env::args().any(|a| a == "--golden-gate-toll-cushions") {
-        let status = Command::new(std::env::current_exe().unwrap())
+        let output = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "toll_islands_stop_a_vehicle_and_the_lower_road_has_inventory_clearance",
+                "toll_plaza::toll_islands_stop_a_vehicle_and_the_lower_road_has_inventory_clearance",
                 "--",
                 "--golden-gate-toll-canopy",
                 "--golden-gate-toll-lanes",
@@ -28,9 +30,14 @@ fn toll_islands_stop_a_vehicle_and_the_lower_road_has_inventory_clearance() {
                 "--joined-road-decks",
                 "--stacked-portal-cover",
             ])
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "the child run of this test: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         return;
     }
 
