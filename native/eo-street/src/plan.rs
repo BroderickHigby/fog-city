@@ -363,6 +363,12 @@ pub struct Entry {
     /// Receiving street at a terminal driveway crossing, at the start or end.
     pub(crate) driveway_owners: [Option<usize>; 2],
     pub(crate) driveway_cuts: [Vec<RampWin>; 2],
+    /// Site-frontage sidewalk extension spans `[s_lo, s_hi, site_edge_lift_m]` for
+    /// surveyed `SiteDriveway` entries, [left, right]. Empty on default runs.
+    pub(crate) site_frontage_spans: [Vec<[f64; 3]>; 2],
+    /// Adjacent bus-zone spans `[s_lo, s_hi, pad_width_m]` (red curb + concrete bus pad)
+    /// framing a surveyed commercial driveway flare, [left, right]. Empty on default runs.
+    pub(crate) bus_zone_spans: [Vec<[f64; 3]>; 2],
     /// Footway spans lying on somebody else's road, [left, right].
     pub walk_yield_spans: [Vec<[f64; 2]>; 2],
     /// Only with `StreetOptions::structures` (`crate::joins`): this run is a
@@ -516,6 +522,18 @@ impl Entry {
     }
     pub fn in_yield_span(&self, s: f64) -> bool {
         self.yield_spans.iter().any(|sp| s >= sp[0] && s <= sp[1])
+    }
+    pub(crate) fn site_frontage_lift(&self, side: usize, s: f64) -> Option<f64> {
+        self.site_frontage_spans[side]
+            .iter()
+            .find(|sp| s >= sp[0] - 1e-3 && s <= sp[1] + 1e-3)
+            .map(|sp| sp[2])
+    }
+    pub(crate) fn bus_zone_width(&self, side: usize, s: f64) -> Option<f64> {
+        self.bus_zone_spans[side]
+            .iter()
+            .find(|sp| s >= sp[0] - 1e-3 && s <= sp[1] + 1e-3)
+            .map(|sp| sp[2])
     }
 }
 
@@ -691,6 +709,8 @@ fn prepare(city: &StreetCity, o: &StreetOptions) -> Vec<Entry> {
             yield_spans: vec![],
             driveway_owners: [None; 2],
             driveway_cuts: Default::default(),
+            site_frontage_spans: Default::default(),
+            bus_zone_spans: Default::default(),
             walk_yield_spans: [vec![], vec![]],
             structure_leg: None,
             structure_ends: [None, None],
@@ -797,6 +817,8 @@ fn add_structure_legs(entries: &mut Vec<Entry>, city: &StreetCity, o: &StreetOpt
             yield_spans: vec![],
             driveway_owners: [None; 2],
             driveway_cuts: Default::default(),
+            site_frontage_spans: Default::default(),
+            bus_zone_spans: Default::default(),
             walk_yield_spans: [vec![], vec![]],
             structure_leg: Some(k),
             structure_ends: [None, None],
@@ -2667,6 +2689,7 @@ pub fn build_plan(city: &StreetCity, o: &StreetOptions) -> Plan {
     lap("paint");
     plan_carriageway_yield(&mut entries, &nodes, o, city);
     if o.pavement_repairs { crate::driveway::plan_curb_cuts(&mut entries, city, o); }
+    crate::driveway::plan_site_driveways(&mut entries, city, o);
     crate::street_dress::plan_garage_cuts(&mut entries, city, o); // (`--street-dress`; off: nothing)
     lap("yield");
     let drawn: Vec<[Vec<RampWin>; 2]> = entries.iter().map(|e| segment_kerb_ramps(e, o)).collect();

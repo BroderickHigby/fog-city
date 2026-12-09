@@ -5,7 +5,7 @@
 //! (Its own test binary: the openings are process-wide.)
 
 use eo_data::{City, DataPaths, ElevationGrid};
-use eo_street::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain, set_ground_openings, tile_key};
+use eo_street::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain, set_ground_openings, set_site_openings, tile_key};
 use std::sync::Arc;
 
 fn world() -> StreetWorld {
@@ -69,4 +69,32 @@ fn a_sidewalk_opening_leaves_out_the_faces_inside_it_only() {
     let outside = |v: &[([f64; 2], Layer)]| v.iter().filter(|(p, l)| *l == Layer::Sidewalk && !inside(*p, &ring) && (p[0] - walk[0]).hypot(p[1] - walk[1]) > 8.0).count();
     assert_eq!(outside(&now), outside(&all), "faces away from the opening changed");
     set_ground_openings(vec![]);
+}
+
+#[test]
+fn a_site_opening_clips_all_layers_including_carriageways_after_refresh() {
+    let w = world();
+    let probe = [1981.5 * eo_data::groundscale::scale(), -1643.5 * eo_data::groundscale::scale()];
+    let key = tile_key(probe[0], probe[1]);
+    // Warm the tile cache before setting the site opening (mirroring GasStation::load sampling surface_at first).
+    let before = faces(&w, key);
+    let road = before
+        .iter()
+        .filter(|(_, l)| *l == Layer::Carriageway)
+        .min_by(|a, b| (a.0[0] - probe[0]).hypot(a.0[1] - probe[1]).total_cmp(&(b.0[0] - probe[0]).hypot(b.0[1] - probe[1])))
+        .expect("carriageway face in test tile")
+        .0;
+    let ring = vec![[road[0] - 2.0, road[1] - 3.0], [road[0] - 2.0, road[1] + 3.0], [road[0] + 2.0, road[1] + 3.0], [road[0] + 2.0, road[1] - 3.0]];
+    assert!(before.iter().any(|(p, l)| *l == Layer::Carriageway && inside(*p, &ring)), "carriageway inside test ring");
+
+    set_site_openings(vec![ring.clone()]);
+    w.refresh_site_openings();
+    let after = faces(&w, key);
+    let shrunk = vec![[road[0] - 1.9, road[1] - 2.9], [road[0] - 1.9, road[1] + 2.9], [road[0] + 1.9, road[1] + 2.9], [road[0] + 1.9, road[1] - 2.9]];
+    let left = after.iter().filter(|(p, _)| inside(*p, &shrunk)).count();
+    assert_eq!(left, 0, "{left} street/ground faces left inside the site opening");
+    let outside = |v: &[([f64; 2], Layer)]| v.iter().filter(|(p, l)| *l == Layer::Carriageway && !inside(*p, &ring) && (p[0] - road[0]).hypot(p[1] - road[1]) > 10.0).count();
+    assert_eq!(outside(&after), outside(&before), "carriageway faces away from the site opening changed");
+    set_site_openings(vec![]);
+    w.refresh_site_openings();
 }

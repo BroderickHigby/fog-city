@@ -367,7 +367,7 @@ codec_struct!(crate::plan::RampWin { lo, hi, flare_lo, flare_hi, node, at_start 
 codec_struct!(crate::plan::Entry {
     id, pieces, road, points, cum, length, half, walks, trim_start, trim_end, marking_trim_start, marking_trim_end, class_rank, highway, lanes, oneway,
     approach_start, approach_end, mouth_start_m, mouth_end_m, kerb_ramps, yield_spans, driveway_owners, driveway_cuts, walk_yield_spans, structure_leg,
-    structure_ends, landings, structure_ramps,
+    structure_ends, landings, structure_ramps, site_frontage_spans, bus_zone_spans,
 });
 codec_struct!(crate::plan::Approach {
     entry, at_start, u, angle, half, run_length, mouth_length, width_ccw, width_cw, oneway, flows_toward, trim, class_rank, crossing_painted,
@@ -466,6 +466,7 @@ world_fields! {
         streetscape_poi: std::sync::OnceLock::new(),
         streetscape_paving_overlay: std::sync::OnceLock::new(),
         switchback_tile_candidates: Mutex::new(HashMap::new()),
+        site_openings: std::sync::RwLock::new(None),
     }
 }
 

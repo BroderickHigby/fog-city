@@ -85,9 +85,26 @@ pub struct Cc0Runtime {
 }
 
 impl Cc0Runtime {
-    pub fn start(cache: Option<std::path::PathBuf>, started: Instant) -> Self {
-        let sets = Arc::new(rc::all_sets()); // the shared sets, then the terrain's
-        let total = sets.len();
+    pub fn start(
+        cache: Option<std::path::PathBuf>,
+        started: Instant,
+        uv4k_specs: Vec<crate::gas_station::GasUv4kSpec>,
+    ) -> Self {
+        enum CookItem {
+            Cc0(ac::SetKind, u32, ac::SetDef),
+            Uv4k(u32, crate::gas_station::GasUv4kSpec),
+        }
+        let mut items: Vec<CookItem> = rc::all_sets()
+            .into_iter()
+            .map(|(k, l, d)| CookItem::Cc0(k, l, d))
+            .collect();
+        for spec in uv4k_specs {
+            if let Some(layer) = rc::uv4k_layer_of(&spec.material_key) {
+                items.push(CookItem::Uv4k(layer, spec));
+            }
+        }
+        let items = Arc::new(items);
+        let total = items.len();
         let (tx, rx) = std::sync::mpsc::sync_channel::<Arrival>(2);
         let next = Arc::new(AtomicUsize::new(0));
         let root = ac::root().unwrap_or_default();
@@ -97,15 +114,51 @@ impl Cc0Runtime {
         // without the cache, takes a few minutes on six.)
         let threads = (std::thread::available_parallelism().map(|p| p.get()).unwrap_or(4) / 4).clamp(2, 6);
         for _ in 0..threads {
-            let (tx, next, sets, root, cache) = (tx.clone(), next.clone(), sets.clone(), root.clone(), cache.clone());
+            let (tx, next, items, root, cache) = (tx.clone(), next.clone(), items.clone(), root.clone(), cache.clone());
             std::thread::Builder::new()
                 .name("eo-cc0-cook".into())
                 .spawn(move || {
                     eo_render::hitch::worker_started(); // below the render thread
                     loop {
                         let i = next.fetch_add(1, Ordering::SeqCst);
-                        let Some((kind, layer, def)) = sets.get(i).copied() else { break };
-                        let r = ac::load_cached(&root, &def, cache.as_deref()).map_err(|e| format!("{}: {e:#}", def.id));
+                        let Some(item) = items.get(i) else { break };
+                        let (kind, layer, r) = match item {
+                            CookItem::Cc0(kind, layer, def) => (
+                                *kind,
+                                *layer,
+                                ac::load_cached(&root, def, cache.as_deref()).map_err(|e| format!("{}: {e:#}", def.id)),
+                            ),
+                            CookItem::Uv4k(layer, spec) => {
+                                let res = ac::cook_uv4k_cached(
+                                    &spec.material_key,
+                                    &spec.digest_tag(),
+                                    spec.has_alpha,
+                                    cache.as_deref(),
+                                    || {
+                                        let (ar, alb) = crate::gas_station::decode_rgba_asset(&spec.root, &spec.albedo)?;
+                                        let nrm = match &spec.normal {
+                                            Some(a) => {
+                                                let (nr, data) = crate::gas_station::decode_rgba_asset(&spec.root, a)?;
+                                                anyhow::ensure!(nr == ar, "uv4k normal res {nr} != albedo res {ar}");
+                                                data
+                                            }
+                                            None => crate::gas_station::flat_normal_map_of(ar),
+                                        };
+                                        let orm = match &spec.orm {
+                                            Some(a) => {
+                                                let (or_, data) = crate::gas_station::decode_rgba_asset(&spec.root, a)?;
+                                                anyhow::ensure!(or_ == ar, "uv4k ORM res {or_} != albedo res {ar}");
+                                                data
+                                            }
+                                            None => crate::gas_station::scalar_orm_map_of(ar, spec.fallback_rough_u8, spec.fallback_metal_u8),
+                                        };
+                                        Ok((ar, alb, nrm, orm))
+                                    },
+                                )
+                                .map_err(|e| format!("{}: {e:#}", spec.material_key));
+                                (ac::SetKind::Material, *layer, res)
+                            }
+                        };
                         if tx.send((kind, layer, r)).is_err() {
                             break;
                         }
@@ -162,7 +215,7 @@ impl Cc0Runtime {
                     }
                     let idx = match kind {
                         ac::SetKind::Material => layer as u64,
-                        ac::SetKind::Decal => 64 + layer as u64,
+                        ac::SetKind::Decal => 512 + layer as u64,
                     };
                     let writes = rc::set_writes(kind, layer, &mut set);
                     uploads.push(Job::new(TAG_CC0 | idx, writes, vec![]));

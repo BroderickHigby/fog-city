@@ -1031,8 +1031,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:AAA_BUILDINGS&!UV0_MAPS+
     if (!gl_cov_deck && allow_dry_roof && SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u)) {
 // sf:AAA_BUILDINGS&UV0_MAPS+
-    // (`--supermarket`, `--park-aaa-assets`) not on a UV0-mapped surface: market goods and park heroes are no roof
-    if (!gl_cov_deck && allow_dry_roof && SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u) && (m.flags & F_UV0_MAPS) == 0u) {
+    // (`--supermarket`, `--gas-station`, `--park-aaa-assets`) not on UV0-mapped, wet, or machined surfaces
+    if (!gl_cov_deck && allow_dry_roof && SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u) && (m.flags & (F_UV0_MAPS | 4194304u | 8388608u)) == 0u) {
 // sf:AAA_BUILDINGS+
         let rk = objects[object].kind & 255u;
         if (rk == 0u || rk == 4u || rk == 5u || rk == 9u || rk == 10u) {
@@ -1078,6 +1078,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
     let n = s.n;
+// sf:SUPERMARKET+
+    // Anti-firefly micro-normal GGX broadening for non-glass, non-wet surfaces (protects
+    // default Medium where `SF_AAA_BRDF` is off against grazing sun/lamp bump sparkles).
+    if ((m.flags & (F_GLASS | 4194304u)) == 0u) {
+        let gs_ndev = clamp(1.0 - dot(n, ng), 0.0, 1.0);
+        s.rough = sqrt(min(s.rough * s.rough + 0.22 * gs_ndev, 1.0));
+    }
+// sf:end
     if (EO_LIGHT_ENV_ACTIVE && (m.flags & F_GLASS) == 0u) {
         let le_rscale = EO_SURFACE_ROUGH_SCALE * select(1.0, EO_FLOOR_ROUGH_SCALE, ng.y > 0.65);
         s.rough = clamp(s.rough * le_rscale, 0.04, 1.0);
@@ -1550,10 +1558,21 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
     let ao_vis = ao_multi_bounce(ao4.a);
+// sf:SUPERMARKET+
+    // (`--gas-station`, `--supermarket`) Grazing downward-facing ceilings & canopy soffits (`ng.y < -0.5`)
+    // pick up coarse 30-50 cm stochastic dark blotches from 2-slice 30 m far-reach GTAO visibility;
+    // preserve tight contact shading around columns/beams while smoothing broad ceiling mottling.
+    let gs_ceil_w = smoothstep(-0.45, -0.75, ng.y);
+    let ao_vis_eff = mix(ao_vis, mix(0.62, 1.0, ao_vis), gs_ceil_w * 0.68);
+// sf:end
     // The measured room contains the furniture and walls. Its vertex contact
     // term resolves folds below the probe spacing; the broad screen-space
     // visibility would darken that same lighting a second time.
+// sf:SUPERMARKET-
     var ao = s.ao * ao_vis;
+// sf:SUPERMARKET+
+    var ao = s.ao * ao_vis_eff;
+// sf:end
 // sf:INTERIOR_VOLUMES+
     if (SF_GLOBAL_GI) {
         // Under `--global-gi`, generalize interior floor AO ease and recessed micro-AO grounding
@@ -1701,6 +1720,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_HOUSE && (objects[object].kind & TABLE_LIGHT_BIT) != 0u) {
         indirect_d += surface_fixture * diffuse * (vec3<f32>(1.0) - fss);
     }
+// sf:SUPERMARKET+
+    // (`--gas-station`) Enclosed wet car-wash tunnel (`F_WET_SURFACE = 4194304u` on wet concrete
+    // deck & damp ceramic tiles): attenuate unshadowed outdoor sky fill so the roofed tunnel drops
+    // into moody dark wet cave contrast against the bright sunlit exit portal.
+    let gs_wet_tun = (m.flags & 4194304u) != 0u;
+    if (gs_wet_tun) {
+        let tun_day = 1.0 - smoothstep(0.15, 0.85, max(skyu.night.x, skyu.night.z));
+        indirect_d = indirect_d * mix(0.68, 0.36, tun_day);
+    }
+// sf:end
 // sf:PHOTOREAL_CITY+
     var ph_arch_occ = 1.0;
 // sf:end
@@ -1860,11 +1889,19 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // < 180 m inline F_BLEND glass), `rt_composite` / `BLEND_GLASS_RT_HOOK` replaces
     // `indirect_s` completely; skip redundant 2.5D heightfield & vertical SSR ray-marches.
     var gl_rt_skip = false;
+    // the garage's covered decks alone (`gl_rt_skip` also holds the car wash's wet tunnel, `--gas-station`)
+    var gl_garage_skip = false;
+// sf:SUPERMARKET+
+    // (`--gas-station`) Enclosed wet car-wash tunnel concrete & ceramic tile (`F_WET_SURFACE`)
+    // are not in the simplified far RT BVH: bypass far RT override so real-time screen-space
+    // reflections (`ssr`) reflect the actual 3D brushes, stainless arches, rails & exit portal.
+    gl_rt_skip = gs_wet_tun;
 // sf:GARAGE_LIGHTS+
     // (`--ref-lookdev`, `EO_*` light env) Covered garage decks skip hardware RT reflection
     // replacement in `rt_composite.rs` (`rg_gl_skip`), so exclude them from `lk_rt_opaque_cov`
     // as well to allow real-time screen-space reflections (`ssr`) on garage concrete floors.
-    gl_rt_skip = (GL_ENCLOSURE || (SF_REF_LOOKDEV && GL_ENCLOSURE_EYE)) && gl_e < 0.99 && (SF_REF_LOOKDEV || EO_LIGHT_ENV_ACTIVE);
+    gl_garage_skip = (GL_ENCLOSURE || (SF_REF_LOOKDEV && GL_ENCLOSURE_EYE)) && gl_e < 0.99 && (SF_REF_LOOKDEV || EO_LIGHT_ENV_ACTIVE);
+    gl_rt_skip = gl_rt_skip || gl_garage_skip;
 // sf:end
     // (`--game-cinematic`) Keep wet non-mirror road films on full-res SSR + unified physical
     // sky + real specular occlusion rather than half-res RT sky-miss glare wash.
@@ -1959,10 +1996,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
         sky_sr_interior = gl_rt_skip;
-        sky_sr_brushed = gl_rt_skip && gl_is_bldg && (s.metal > 0.55 || (s.metal < 0.05 && rough < 0.12 && abs(ng.y) < 0.45));
+        sky_sr_brushed = gl_garage_skip && gl_is_bldg && (s.metal > 0.55 || (s.metal < 0.05 && rough < 0.12 && abs(ng.y) < 0.45));
         var ssr_n = select(n, select(ng, n, lk_no_contact_shadow), coat_on);
-        if (gl_rt_skip && gl_is_bldg && ng.y > 0.65 && s.metal < 0.55) {
-            // Preserve crisp concrete micro-aggregate grain on dry sealed decks while allowing
+        if (((gl_rt_skip && !gl_garage_skip) || (gl_garage_skip && gl_is_bldg)) && ng.y > 0.65 && s.metal < 0.55) {
+            // Preserve crisp concrete micro-aggregate grain on damp concrete and dry sealed decks while allowing
             // near-mirror flatness (`0.12`) inside standing car-wash tunnel water puddles (`rough < 0.08`).
             let wet_flat = mix(0.12, 0.48, smoothstep(0.03, 0.22, rough));
             ssr_n = normalize(mix(ng, n, wet_flat));
@@ -1976,7 +2013,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
         sky_sr_interior = false;
         sky_sr_brushed = false;
-    } else if (!kitchen && !lk_rt_opaque_cov && SF_GLASS_RT && gl_rt_skip && !glass && n.y < 0.6) {
+    } else if (!kitchen && !lk_rt_opaque_cov && SF_GLASS_RT && gl_garage_skip && !glass && n.y < 0.6) {
         // Covered garage vertical brushed stainless, rolled domes, dark cabinet glass & parked
         // car flanks bypass outdoor Glass-RT skip so indoor reflections run under `--glass-rt`.
         sky_sr_glass = false;
@@ -2057,6 +2094,63 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
 // sf:GARAGE_LIGHTS+
         rad_e = rad_e * gl_e; // (`--garage-enclosure`) attenuate outdoor sky IBL inside covered decks
+// sf:end
+// sf:SUPERMARKET+
+        if (gs_wet_tun) {
+            // (`--gas-station`) Enclosed wet car-wash tunnel reflection cavity: suppress open-sky
+            // dome wash for true chiaroscuro AND lift roofed-tunnel `spec_occ` (preserving tight
+            // contact shadows via `ao4.a * s.ao`) so standing water puddles reflect real-time 3D
+            // SSR (cobalt brushes, arches, yellow rails), receding overhead vapor-tight LEDs, and
+            // the bright sunlit exit portal cleanly from entrance to exit.
+            let tun_day = 1.0 - smoothstep(0.15, 0.85, max(skyu.night.x, skyu.night.z));
+            let cav_env = rad_e * mix(0.24, 0.16, tun_day);
+            if (ng.y > 0.65) {
+                let wet_k = smoothstep(0.30, 0.020, rough);
+                let ao_mask = smoothstep(0.05, 0.26, ao4.a) * s.ao;
+                // Roofed-tunnel ceiling lowers sky-hemisphere `ao`, which otherwise crushes Lagarde
+                // `spec_occ` down to ~0.05 on mirror water; keep contact crevices dark via `ao_mask`.
+                spec_occ = mix(spec_occ, mix(0.68, 1.0, ao_mask), wet_k * 0.92);
+                let n_tun = normalize(mix(ng, n, mix(0.10, 0.48, smoothstep(0.025, 0.22, rough))));
+                let r_t = reflect(-v, n_tun);
+                let r_xz_l = max(length(r_t.xz), 1e-4);
+                let r_xz_n = r_t.xz / r_xz_l;
+                // Tunnel axis runs north-south along world Z (`abs(r_xz_n.y)`); narrow grazing exit portal
+                let axis_align = abs(r_xz_n.y);
+                let portal_h = exp(-pow((r_t.y - 0.042) / 0.12, 2.0)) * smoothstep(0.002, 0.016, r_t.y);
+                let led_h = smoothstep(0.010, 0.045, r_t.y) * (1.0 - smoothstep(0.32, 0.66, r_t.y));
+                let r_hit = clamp(3.35 / max(r_t.y, 0.03), 2.0, 26.0);
+                let hit_xz = world.xz + r_xz_n * r_hit;
+                // Periodic 4.5 m overhead vapor-tight LED tube reflection bands along tunnel world Z
+                let led_row = 0.22 + 0.78 * pow(max(cos(hit_xz.y * 1.40), 0.0), 2.5);
+                let arch_phase = 0.5 + 0.5 * sin(hit_xz.y * 0.56);
+                let arch_tint = mix(vec3<f32>(0.22, 0.76, 1.00), vec3<f32>(0.94, 0.28, 0.70), arch_phase);
+                let port_col = mix(
+                    vec3<f32>(0.18, 0.25, 0.36),
+                    (look.hemi_sky.xyz * 0.68 + look.key.xyz * max(look.sun.y, 0.0) * 0.14 + vec3<f32>(0.34, 0.37, 0.38)),
+                    tun_day,
+                ) / LK_PI;
+                let led_col = vec3<f32>(0.90, 0.96, 1.00) * (mix(0.62, 0.92, tun_day) / max(look.key.w, 0.22));
+                let wet_nv = max(dot(n_tun, v), 0.0);
+                let wet_fss = max(fss, vec3<f32>(0.075 + 0.52 * pow(1.0 - wet_nv, 2.8)) * wet_k);
+                let ssr_miss = 1.0 - ssr.a * 0.88;
+                // Keep missed-ray environment dark so flooded concrete reads rich dark charcoal-mirror
+                // instead of a bright milky veil, letting real-time SSR of brushes, yellow rails & exit
+                // portal dominate inside standing water sheets.
+                let narrow_portal = pow(axis_align, 26.0);
+                rad_e = cav_env * 0.55;
+                let runway_port = port_col * (0.72 * portal_h * narrow_portal * mix(0.18, 1.0, tun_day));
+                let runway_led = led_col * (mix(2.20, 0.85, tun_day) * led_h * pow(axis_align, 18.0) * led_row);
+                let runway_arch = arch_tint * (mix(0.42, 0.10, tun_day) / max(look.key.w, 0.22)) * (led_h * pow(axis_align, 14.0) * 0.75);
+                let wet_ssr_boost = ssr.rgb * (ssr.a * wet_k * ao_mask * 1.55) * wet_fss;
+                gl_runway_add = gl_runway_add + ((runway_port + runway_led + runway_arch) * (wet_k * ao_mask * ssr_miss) * wet_fss) + wet_ssr_boost;
+            } else {
+                // Glossy wet-sprayed ceramic tile walls pick up subtle cool receding LED streaks
+                let wall_led = exp(-pow((r.y - 0.14) / 0.16, 2.0)) * smoothstep(0.30, 0.05, rough);
+                let led_w = vec3<f32>(0.86, 0.94, 1.00) * (mix(0.22, 0.28, tun_day) / max(look.key.w, 0.25));
+                spec_occ = mix(spec_occ, mix(0.55, 1.0, smoothstep(0.05, 0.30, ao4.a) * s.ao), 0.65);
+                rad_e = cav_env + led_w * (0.48 * wall_led);
+            }
+        }
 // sf:end
 // sf:GARAGE_LIGHTS&REF_LOOKDEV_CITY+
         if (GL_ENCLOSURE && gl_e < 0.99) {
@@ -2230,6 +2324,23 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // The bounce is outgoing Lambert radiance (bounce x diffuse albedo), added
     // outside the occlusion multiply as the JS adds it on the emissive slot.
     var bounce = ao4.rgb * diffuse;
+// sf:SUPERMARKET+
+    // (`--gas-station`, `--supermarket`) Downward-facing canopy soffits and interior ceilings
+    // (`ng.y < -0.5`) receive almost zero direct sun/sky, so unfiltered 2-slice half-res GTAO
+    // bounce (`ao4.rgb`) dominates 70-90% of their brightness as 30-50 cm grey/tan/color blotches.
+    // Attenuate noisy stochastic bounce on ceilings (and harsh night-time wall blotches) and supply
+    // smooth analytical forecourt/floor upward bounce so white aluminum soffits, FRP wash ceilings,
+    // and acoustic shop ceilings read silky smooth day and night.
+    let gs_night_b = smoothstep(0.15, 0.85, skyu.night.x);
+    bounce = bounce * mix(1.0, 0.06, gs_ceil_w) * mix(1.0, 0.12, gs_night_b);
+    if (gs_ceil_w > 0.01 && !glass) {
+        let gs_sky_luma = max(lk_luma(look.hemi_sky.xyz + look.key.xyz * max(look.sun.y, 0.0) * 0.35), 0.04);
+        let gs_day_up = vec3<f32>(0.97, 0.975, 0.99) * (gs_sky_luma * 0.045) * (1.0 - gs_night_b);
+        let gs_night_up = vec3<f32>(0.96, 0.975, 1.00) * (0.036 / max(look.key.w, 0.25)) * gs_night_b;
+        let gs_up = (gs_day_up + gs_night_up) * (diffuse / LK_PI) * (0.45 + 0.55 * ao_vis_eff) * s.ao * gs_ceil_w;
+        indirect_d = indirect_d + gs_up;
+    }
+// sf:end
 // sf:PHOTOREAL_CITY+
     bounce = bounce * mix(0.38, 1.0, ph_arch_occ);
 // sf:end
@@ -2661,7 +2772,23 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     let rm_emit_out = select(rm_emit, rm_emit * max(vec3<f32>(1.0) - lk_rt_fss, vec3<f32>(0.0)), SF_GLASS_RT && glass && (m.flags & F_BLEND) == 0u && !kitchen && rough <= 0.20);
     let le_emit = select(1.0, EO_LIGHT_EMISSIVE_GAIN, EO_LIGHT_ENV_ACTIVE);
+// sf:SUPERMARKET-
     var lit = direct_d + direct_s + indirect_d + indirect_s + bounce + (m.emissive.rgb + rm_emit_out) * le_emit; // + the room
+// sf:SUPERMARKET+
+    // (`--gas-station`) Photocell-dim neutral/warm white exterior channel letters (`CAR WASH`,
+    // `FOGLINE MARKET`) and canopy luminaire lenses in daylight/overcast while keeping high-chroma
+    // red/green LED prices, traffic signals, and full night glow intact.
+    var gs_emit_k = 1.0;
+    if ((m.flags & 524288u) == 0u && any(m.emissive.rgb > vec3<f32>(0.05))) {
+        let em_max = max(m.emissive.r, max(m.emissive.g, m.emissive.b));
+        let em_min = min(m.emissive.r, min(m.emissive.g, m.emissive.b));
+        let em_sat = (em_max - em_min) / max(em_max, 1e-4);
+        let em_day = 1.0 - smoothstep(0.15, 0.85, max(skyu.night.x, skyu.night.z));
+        let white_ext = 1.0 - smoothstep(0.24, 0.46, em_sat);
+        gs_emit_k = mix(1.0, 0.16, em_day * white_ext);
+    }
+    var lit = direct_d + direct_s + indirect_d + indirect_s + bounce + (m.emissive.rgb * gs_emit_k + rm_emit_out) * le_emit; // + the room
+// sf:end
 // sf:PHOTOREAL_CITY+
     lit = lit + ph_lobby_emit;
 // sf:end
@@ -2709,6 +2836,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:end
+// sf:SUPERMARKET+
+    sky_loc_ng = ng;
+// sf:end
 // sf:INTERIOR_VOLUMES+
     var loc_diff = diffuse;
     if (glass && ((m.flags & F_THIN_GLASS) != 0u || iv_clear_glass)) {
@@ -2722,6 +2852,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     iv_tube_on = false;
 // sf:INTERIOR_VOLUMES-
     var local_lit = sky_local_lights_ao(world, n, v, diffuse, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
+// sf:end
+// sf:SUPERMARKET+
+    sky_loc_ng = vec3<f32>(0.0);
+    if (!SF_AAA_BRDF) {
+        let gs_loc_cap = 6.0 / max(look.key.w, 0.15);
+        let gs_loc_l = lk_luma(local_lit);
+        if (gs_loc_l > gs_loc_cap) {
+            local_lit = local_lit * (gs_loc_cap * (1.0 + 0.30 * log(gs_loc_l / gs_loc_cap)) / max(gs_loc_l, 1e-5));
+        }
+    }
 // sf:end
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR) {
@@ -3011,6 +3151,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             alpha = clamp(mix(s.alpha, 1.0, fv_g), 0.08, 1.0);
             lit = lit + (indirect_s + direct_s) * (1.0 / alpha - 1.0);
         }
+// sf:SUPERMARKET+
+        if (!SF_GLASS_RT && (m.flags & F_BLEND) != 0u && !kitchen && (m.flags & F_THIN_GLASS) == 0u && m.emissive.w > 0.5) {
+            // (`--gas-station`) Preserve crisp sky/environment Fresnel reflections on low-alpha storefront
+            // & car-wash glazing under hardware `ALPHA_BLENDING` without milky diffuse haze (gated by
+            // clearcoat `m.emissive.w > 0.5` so Bay Market untinted glass is untouched).
+            let refl_gain = clamp(1.0 / max(alpha, 0.14) - 1.0, 0.0, 4.2) * 0.68;
+            let refl_add = min((indirect_s + direct_s + lk_cc_ind) * refl_gain, vec3<f32>(3.5 / max(look.key.w, 0.15)));
+            lit = lit + refl_add;
+        }
+// sf:end
 // sf:INTERIOR_PBR+
         if (LK_INTERIOR_PBR && sm_enc > 0.05 && (m.flags & F_BLEND) != 0u) {
             // (`--interior-pbr`) a bottle's rim thickness and its highlights take opacity.

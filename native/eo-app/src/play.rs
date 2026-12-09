@@ -59,6 +59,8 @@ mod bridge_road_tests;
 mod promenade_tests;
 #[cfg(test)]
 mod interior_floor_tests;
+#[cfg(test)]
+mod gas_station_tests;
 
 use eo_player::vehicle::{VehicleConfig, VehicleModel};
 
@@ -416,6 +418,9 @@ fn base_args() -> Args {
         animal_sounds: true, // `--no-animal-sounds`
         player_dna: None, // `--player-dna`
         supermarket: false, // `--supermarket` (off; on in the play look)
+        gas_station: false, // `--gas-station` (off, also in the play look)
+        aged_signs: true, // `--aged-signs` / `--no-aged-signs` (gated on `--gas-station`)
+        site_driveways: true, // `--site-driveways` / `--no-site-driveways` (gated on `--gas-station`)
         audio_cues: false, // `--audio-cues` (off, also in the play look)
     }
 }
@@ -973,6 +978,11 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--animal-sounds" | "--no-animal-sounds" => a.animal_sounds = s == "--animal-sounds", // (on with the animals)
             // (`--supermarket`; off by default, on in the play look) the walkable Bay Market.
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
+            // (`--gas-station`; off by default, not part of the play look) the fuel station on 19th Avenue.
+            "--gas-station" | "--no-gas-station" => a.gas_station = s == "--gas-station",
+            // (`--aged-signs` / `--no-aged-signs`) coastal sign-aging shader kill switch (active only with `--gas-station`).
+            "--aged-signs" | "--no-aged-signs" => a.aged_signs = s == "--aged-signs",
+            "--site-driveways" | "--no-site-driveways" => a.site_driveways = s == "--site-driveways",
             // (`--audio-cues`; off by default, not part of the play look) the procedural sound cues.
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
             // (`--rt-contact`; off by default, not part of the play look) traced contact grounding.
@@ -1602,6 +1612,16 @@ fn collision_world(
             for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
         }
         decks.parts.push(sm.collision.clone());
+    }
+    if let Some(gs) = &world.gas_station {
+        // (`--gas-station`) the station's own slab and solids in place of its two records' boxes, and
+        // no collision where the phantom footprint stands (open ground in OpenStreetMap and the aerial)
+        for (index, b) in world.city.buildings.iter().enumerate() {
+            if crate::gas_station::owns(&b.id) || crate::gas_station::is_phantom(&b.id) {
+                for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
+            }
+        }
+        decks.parts.push(gs.collision.clone());
     }
     if let Some(park) = &world.park {
         park.exclude_walkable_buildings(&world.city, &mut buildings);

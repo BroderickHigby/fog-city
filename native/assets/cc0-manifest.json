@@ -4,7 +4,7 @@
  "licence": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
  "rootEnv": "EO_CC0_ROOT",
  "note": "Downloads stay outside the repository; paths are relative to the root. The renderer verifies every file it reads against sha256 here.",
- "downloadedBytes": 2543758119,
+ "downloadedBytes": 3403856822,
  "assets": [
   {
    "source": "polyhaven",
@@ -3772,6 +3772,664 @@
      "bytes": 7677080,
      "sha256": "88c4daa761b41345b32df62227eff55734f0ca0732e873e773dd6190a3a9b170",
      "archive": "ambientcg/Granite001B/Granite001B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "SolarPanel001",
+   "page": "https://ambientcg.com/a/SolarPanel001",
+   "name": "Solar Panel 001",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "solar panels (the fuel station's roof array, --gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/SolarPanel001/SolarPanel001_4K-JPG.zip",
+     "bytes": 46206998,
+     "sha256": "497ef6b85fbe0ed4db6d06d816858126652998fcdc8271aaff82497495b9e94a",
+     "url": "https://ambientcg.com/get?file=SolarPanel001_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/SolarPanel001/x/SolarPanel001_4K-JPG_Color.jpg",
+     "bytes": 15795888,
+     "sha256": "63e155a780a46a479dfd3a8ddf1e4cbf7aee0b991a7a691cdac3bae4209897fe",
+     "archive": "ambientcg/SolarPanel001/SolarPanel001_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/SolarPanel001/x/SolarPanel001_4K-JPG_Displacement.jpg",
+     "bytes": 3343327,
+     "sha256": "9071edf1ab9149225c54b0580ffa1b25a5b26d532533c62bf510716b6bac50df",
+     "archive": "ambientcg/SolarPanel001/SolarPanel001_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "metalness",
+     "path": "ambientcg/SolarPanel001/x/SolarPanel001_4K-JPG_Metalness.jpg",
+     "bytes": 7170687,
+     "sha256": "e7eea489e2d9f33ce11a5650726b627823c2cc532a5a329e0bba5c1a26465a9f",
+     "archive": "ambientcg/SolarPanel001/SolarPanel001_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/SolarPanel001/x/SolarPanel001_4K-JPG_NormalGL.jpg",
+     "bytes": 6563556,
+     "sha256": "a4ecee87b76fc3cb88c2823a16480627584a2db97cb8b8d3948e38b27bd35031",
+     "archive": "ambientcg/SolarPanel001/SolarPanel001_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/SolarPanel001/x/SolarPanel001_4K-JPG_Roughness.jpg",
+     "bytes": 5325121,
+     "sha256": "037ca44d1b69416483e55b538721ee5ea72e5cf43c49dcbf65d4dfc777204ed2",
+     "archive": "ambientcg/SolarPanel001/SolarPanel001_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Metal049A",
+   "page": "https://ambientcg.com/a/Metal049A",
+   "name": "Metal 049 A",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "brushed stainless steel for fuel dispensers, spray arches and dryer air knives (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Metal049A/Metal049A_4K-JPG.zip",
+     "bytes": 24659613,
+     "sha256": "bedfd478631139664c79a9ca0ae1eb489884ebc7b8e7764c80e441ec19ba716b",
+     "url": "https://ambientcg.com/get?file=Metal049A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Metal049A/x/Metal049A_4K-JPG_Color.jpg",
+     "bytes": 8208392,
+     "sha256": "6a9ba125a0971763f2f21eea5d33f46f62ae4888b89b7502907a3edb670bc5fb",
+     "archive": "ambientcg/Metal049A/Metal049A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Metal049A/x/Metal049A_4K-JPG_Displacement.jpg",
+     "bytes": 69518,
+     "sha256": "089f3af36d8ea4cf275ac5a2e74d9257813ebcbaf99055f969e99c1e131c91f5",
+     "archive": "ambientcg/Metal049A/Metal049A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "metalness",
+     "path": "ambientcg/Metal049A/x/Metal049A_4K-JPG_Metalness.jpg",
+     "bytes": 77666,
+     "sha256": "2d386ea42b3f7c1a35f65582d2880aea9cbc5d2d27e6c88829051f17424c3719",
+     "archive": "ambientcg/Metal049A/Metal049A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Metal049A/x/Metal049A_4K-JPG_NormalGL.jpg",
+     "bytes": 4978244,
+     "sha256": "669184e9d6d29b94912ff7dada3685e526b8f5dec459f7772460decae579ecfc",
+     "archive": "ambientcg/Metal049A/Metal049A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Metal049A/x/Metal049A_4K-JPG_Roughness.jpg",
+     "bytes": 5165437,
+     "sha256": "711afca91fcfbd6175fce55d7edb324289a15ec05811fc94cb9760f8075809b8",
+     "archive": "ambientcg/Metal049A/Metal049A_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "DiamondPlate008C",
+   "page": "https://ambientcg.com/a/DiamondPlate008C",
+   "name": "Diamond Plate 008 C",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "embossed steel diamond treadplate for pump plinths and car-wash conveyor curbs (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/DiamondPlate008C/DiamondPlate008C_4K-JPG.zip",
+     "bytes": 94226796,
+     "sha256": "a76f2f8914011001a7b5161fa5a324a7c14114f054a4f6bb6afc18c51df91a10",
+     "url": "https://ambientcg.com/get?file=DiamondPlate008C_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "ao",
+     "path": "ambientcg/DiamondPlate008C/x/DiamondPlate008C_4K-JPG_AmbientOcclusion.jpg",
+     "bytes": 10161662,
+     "sha256": "e9c7c9dd63541f5a37c78abd485dc0c603dd8c2247d9c240fec8c802caf7b280",
+     "archive": "ambientcg/DiamondPlate008C/DiamondPlate008C_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/DiamondPlate008C/x/DiamondPlate008C_4K-JPG_Color.jpg",
+     "bytes": 12345283,
+     "sha256": "644dd8c55236b354d12a2d9631976b997b238ef809475ca67102f288587b2755",
+     "archive": "ambientcg/DiamondPlate008C/DiamondPlate008C_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/DiamondPlate008C/x/DiamondPlate008C_4K-JPG_Displacement.jpg",
+     "bytes": 5163390,
+     "sha256": "40c18a56d35195177550707501d22ab00c0303f990bc119e490451f649486eac",
+     "archive": "ambientcg/DiamondPlate008C/DiamondPlate008C_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "metalness",
+     "path": "ambientcg/DiamondPlate008C/x/DiamondPlate008C_4K-JPG_Metalness.jpg",
+     "bytes": 8246308,
+     "sha256": "35b3548a2b00541c1d94e811eaf813c87e18cac8807e6a94c35f2b6f10210bcd",
+     "archive": "ambientcg/DiamondPlate008C/DiamondPlate008C_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/DiamondPlate008C/x/DiamondPlate008C_4K-JPG_NormalGL.jpg",
+     "bytes": 24049183,
+     "sha256": "b1a36b4618436bdad23fd565d0ffbd8f58afbb61d9c9a44ab6f1d12cd7074397",
+     "archive": "ambientcg/DiamondPlate008C/DiamondPlate008C_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/DiamondPlate008C/x/DiamondPlate008C_4K-JPG_Roughness.jpg",
+     "bytes": 8611738,
+     "sha256": "c8970f36d1542be3b27bcfbab572f019c0c18e33a508f8ea3df33b993362ca65",
+     "archive": "ambientcg/DiamondPlate008C/DiamondPlate008C_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Metal029",
+   "page": "https://ambientcg.com/a/Metal029",
+   "name": "Metal 029",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "powder-coated painted sheet metal for fuel dispenser cabinets, hoods and dryer volutes (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Metal029/Metal029_4K-JPG.zip",
+     "bytes": 93658605,
+     "sha256": "ec50cee746ab178c69c8818912d3dffcf7649ecf6b9a7171a67be81c783cd199",
+     "url": "https://ambientcg.com/get?file=Metal029_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Metal029/x/Metal029_4K-JPG_Color.jpg",
+     "bytes": 14842103,
+     "sha256": "40c7813779db3c761e418eda8a1a1a8e95e67129d3b351338500b50cc39cc0b7",
+     "archive": "ambientcg/Metal029/Metal029_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Metal029/x/Metal029_4K-JPG_Displacement.jpg",
+     "bytes": 11869232,
+     "sha256": "1d793cd036dc7af7e19dceca4cd359c1c7577bfd6e749524c55852dcd5eeea86",
+     "archive": "ambientcg/Metal029/Metal029_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "metalness",
+     "path": "ambientcg/Metal029/x/Metal029_4K-JPG_Metalness.jpg",
+     "bytes": 65697,
+     "sha256": "087447bd30ce1ea5b3fd455aceb2e04cabebe6369e84fb3deaa578ebe65b52a8",
+     "archive": "ambientcg/Metal029/Metal029_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Metal029/x/Metal029_4K-JPG_NormalGL.jpg",
+     "bytes": 26006552,
+     "sha256": "a096f394707dd6409f2b240e4bb3e8b96503505546fedf916d4c4bd4d226d72f",
+     "archive": "ambientcg/Metal029/Metal029_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Metal029/x/Metal029_4K-JPG_Roughness.jpg",
+     "bytes": 13583679,
+     "sha256": "093ddb0b1d1ab1354cc5c908c931e948d19deefd3100f3a56b0f493091788fb4",
+     "archive": "ambientcg/Metal029/Metal029_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Rubber004",
+   "page": "https://ambientcg.com/a/Rubber004",
+   "name": "Rubber 004",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "molded matte black rubber for coaxial fuel hoses, nozzle bellows and guards (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Rubber004/Rubber004_4K-JPG.zip",
+     "bytes": 113956852,
+     "sha256": "dddf272ab7f076b2c53e1e4a9f22aa0498d4a6702c0737409d01166154bcbc8a",
+     "url": "https://ambientcg.com/get?file=Rubber004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Rubber004/x/Rubber004_4K-JPG_Color.jpg",
+     "bytes": 15661835,
+     "sha256": "670796136e98f89b3d2bcbd7c326d8b10bbd8ff602fa592737b28e3cbfe36264",
+     "archive": "ambientcg/Rubber004/Rubber004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Rubber004/x/Rubber004_4K-JPG_Displacement.jpg",
+     "bytes": 10062218,
+     "sha256": "e8f33081e4e7a4b58d8f7fe6b3f22f91a9beea77233be8f3565436c2e14a4096",
+     "archive": "ambientcg/Rubber004/Rubber004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Rubber004/x/Rubber004_4K-JPG_NormalGL.jpg",
+     "bytes": 37751397,
+     "sha256": "45eb65ec02c2149ce5d1d5675d1eafd40896a8306189238731f155e1d4d12717",
+     "archive": "ambientcg/Rubber004/Rubber004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Rubber004/x/Rubber004_4K-JPG_Roughness.jpg",
+     "bytes": 11223370,
+     "sha256": "b5b89a0f882ba59bf0b479a57c29bb21fa116b764b59ed3e82b2efb6848dc917",
+     "archive": "ambientcg/Rubber004/Rubber004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Fabric030",
+   "page": "https://ambientcg.com/a/Fabric030",
+   "name": "Fabric 030",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "woven soft-cloth microfiber for car-wash wrap-around brushes and mitter curtains (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Fabric030/Fabric030_4K-JPG.zip",
+     "bytes": 130608127,
+     "sha256": "25a61abf012d46cd78ab161b9391e48949c641e609caef8a49633293cbc267bd",
+     "url": "https://ambientcg.com/get?file=Fabric030_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "ao",
+     "path": "ambientcg/Fabric030/x/Fabric030_4K-JPG_AmbientOcclusion.jpg",
+     "bytes": 8465597,
+     "sha256": "e15ba4011e8e63b6253ed67761958af4ad949e6c1346e798cb32cd91b937a2c5",
+     "archive": "ambientcg/Fabric030/Fabric030_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Fabric030/x/Fabric030_4K-JPG_Color.jpg",
+     "bytes": 27935026,
+     "sha256": "06b479f7c82767b26a1f4c03fce80b86a827d85317020e8a5c8417e1a670a878",
+     "archive": "ambientcg/Fabric030/Fabric030_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Fabric030/x/Fabric030_4K-JPG_Displacement.jpg",
+     "bytes": 7789844,
+     "sha256": "4ecb01bae73f2598f93f01d968cae96d7bbde30ef00d827c8559e69553d46375",
+     "archive": "ambientcg/Fabric030/Fabric030_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Fabric030/x/Fabric030_4K-JPG_NormalGL.jpg",
+     "bytes": 35576861,
+     "sha256": "e38365397f252accabd62488aa2a6964f948c8fcf9bc3eee6a50ad2d34ed0bfe",
+     "archive": "ambientcg/Fabric030/Fabric030_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Fabric030/x/Fabric030_4K-JPG_Roughness.jpg",
+     "bytes": 13633269,
+     "sha256": "6a44c6f2eb48afe262b1f5c1d60679c11aace9e9ef2eae7e6f74de85bf5d03eb",
+     "archive": "ambientcg/Fabric030/Fabric030_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Cardboard004",
+   "page": "https://ambientcg.com/a/Cardboard004",
+   "name": "Cardboard 004",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "corrugated kraft shipping cardboard scan for standalone 4K gas-station cartons and cup sleeves (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Cardboard004/Cardboard004_4K-JPG.zip",
+     "bytes": 94706482,
+     "sha256": "4ba45448af6e6f97d297c1366a43119b528412d44b268c5e2c14f7eb339b3b6f",
+     "url": "https://ambientcg.com/get?file=Cardboard004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Cardboard004/x/Cardboard004_4K-JPG_Color.jpg",
+     "bytes": 22605034,
+     "sha256": "49371c404d24dd1e96ed737a4b61e676093e6aa90707dbddf559567a3b3b7e84",
+     "archive": "ambientcg/Cardboard004/Cardboard004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Cardboard004/x/Cardboard004_4K-JPG_Displacement.jpg",
+     "bytes": 7762698,
+     "sha256": "f0ac951a1d5115f90e42746a4d8e8f00d8b1f87f0758d717a4b1fa8996a07ec4",
+     "archive": "ambientcg/Cardboard004/Cardboard004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Cardboard004/x/Cardboard004_4K-JPG_NormalGL.jpg",
+     "bytes": 26621530,
+     "sha256": "98ab2615b11a351444903071fc8220376c5bc7d0dd1fa003a480fd634b6e52d8",
+     "archive": "ambientcg/Cardboard004/Cardboard004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Cardboard004/x/Cardboard004_4K-JPG_Roughness.jpg",
+     "bytes": 9655947,
+     "sha256": "5d8dce8420894a3fa36ff8d6cb163856106852f51e9f8947b5df13834182a288",
+     "archive": "ambientcg/Cardboard004/Cardboard004_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Plastic006",
+   "page": "https://ambientcg.com/a/Plastic006",
+   "name": "Plastic 006",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "glossy crinkled black LDPE film scan for standalone 4K gas-station garbage bags (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Plastic006/Plastic006_4K-JPG.zip",
+     "bytes": 61207021,
+     "sha256": "bb0dd3dee6991ba9ef30a90a5aff749278c632e058c0b270cb067af03dc4c745",
+     "url": "https://ambientcg.com/get?file=Plastic006_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Plastic006/x/Plastic006_4K-JPG_Color.jpg",
+     "bytes": 7279609,
+     "sha256": "9bf756ff011cb2c842cfbf4e158bdcd31b3e482e20828944b29143b5f0ce48ff",
+     "archive": "ambientcg/Plastic006/Plastic006_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Plastic006/x/Plastic006_4K-JPG_Displacement.jpg",
+     "bytes": 9886928,
+     "sha256": "19d4930876e52b798716302d330b11640ee76f641c1433e8c27e2735338ee0fd",
+     "archive": "ambientcg/Plastic006/Plastic006_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Plastic006/x/Plastic006_4K-JPG_NormalGL.jpg",
+     "bytes": 17563932,
+     "sha256": "f2678a32cc3252d70b3aa00183a011cbbaa34bde3889db7eefbad5eebc8852ed",
+     "archive": "ambientcg/Plastic006/Plastic006_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Plastic006/x/Plastic006_4K-JPG_Roughness.jpg",
+     "bytes": 7372219,
+     "sha256": "90693034c04a626753dec478cc65ba1e88a959d3cbf32f3c20db35b22b31fce0",
+     "archive": "ambientcg/Plastic006/Plastic006_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Plastic018B",
+   "page": "https://ambientcg.com/a/Plastic018B",
+   "name": "Plastic 018 B",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "weathered scratched HDPE plastic scan for standalone 4K gas-station milk crates, cones and fluid jugs (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Plastic018B/Plastic018B_4K-JPG.zip",
+     "bytes": 102749692,
+     "sha256": "051acf660f0b240a99943bea695cd4eeaa768791f63bdfccf7ad9f58d106b8a6",
+     "url": "https://ambientcg.com/get?file=Plastic018B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Plastic018B/x/Plastic018B_4K-JPG_Color.jpg",
+     "bytes": 10054439,
+     "sha256": "eb2bd3989f110be40751c4267fe105051725ee2beaced3d3461ba8e4f161180b",
+     "archive": "ambientcg/Plastic018B/Plastic018B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Plastic018B/x/Plastic018B_4K-JPG_Displacement.jpg",
+     "bytes": 12875412,
+     "sha256": "df12b35543adae9a86849f26c027fe2f510aaf423fd28f925711ab60b6e83629",
+     "archive": "ambientcg/Plastic018B/Plastic018B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Plastic018B/x/Plastic018B_4K-JPG_NormalGL.jpg",
+     "bytes": 34064839,
+     "sha256": "cc0e5a9d8f1ae9dc87b4a60a3f7e713872fc22f00a752cb8a0058806d1030515",
+     "archive": "ambientcg/Plastic018B/Plastic018B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Plastic018B/x/Plastic018B_4K-JPG_Roughness.jpg",
+     "bytes": 10180940,
+     "sha256": "b8f00d0e53c09e2e213b135a99f10705f383ac2baa3b882a5dbeb91f4d22a649",
+     "archive": "ambientcg/Plastic018B/Plastic018B_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Paper003",
+   "page": "https://ambientcg.com/a/Paper003",
+   "name": "Paper 003",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "creased white paper fiber scan for standalone 4K gas-station cups and thermal receipts (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Paper003/Paper003_4K-JPG.zip",
+     "bytes": 42172822,
+     "sha256": "c5fd9af97ed86ccd2adf9eeefcf947c187bf425edcf74bbe4138aaf8d28c3a38",
+     "url": "https://ambientcg.com/get?file=Paper003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Paper003/x/Paper003_4K-JPG_Color.jpg",
+     "bytes": 1528149,
+     "sha256": "066df92cae749d81b09cb3ffd1d9582a4db32fa293985c972bb34a10303ccdca",
+     "archive": "ambientcg/Paper003/Paper003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Paper003/x/Paper003_4K-JPG_Displacement.jpg",
+     "bytes": 2015231,
+     "sha256": "d4d965b58e0491c6852b6251cacd357eec87bb75bd0b442685ad2af979f3570c",
+     "archive": "ambientcg/Paper003/Paper003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Paper003/x/Paper003_4K-JPG_NormalGL.jpg",
+     "bytes": 17827640,
+     "sha256": "d3b7602ac74967ec5e15f80f6a0ce7e8bacfe9780acdc8adb01eca7a5036373b",
+     "archive": "ambientcg/Paper003/Paper003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Paper003/x/Paper003_4K-JPG_Roughness.jpg",
+     "bytes": 1729569,
+     "sha256": "d7ccc4e5c9024d48c1465f05e56368cda0e3311af80c1e3623486132eee6013d",
+     "archive": "ambientcg/Paper003/Paper003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Foil003",
+   "page": "https://ambientcg.com/a/Foil003",
+   "name": "Foil 003",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "crinkled metallic aluminum foil scan for standalone 4K gas-station crushed cans and chip pouches (--gas-station)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Foil003/Foil003_4K-JPG.zip",
+     "bytes": 55945695,
+     "sha256": "eae2506694f609e6d3ab39b3074dc845e5f05cb75ced2e61f6a4e6faacf59afb",
+     "url": "https://ambientcg.com/get?file=Foil003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "ao",
+     "path": "ambientcg/Foil003/x/Foil003_4K-JPG_AmbientOcclusion.jpg",
+     "bytes": 2622319,
+     "sha256": "ea4f50140412b82df490d310c51882fddff2772d59b548025eabfa56cd9d99cb",
+     "archive": "ambientcg/Foil003/Foil003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Foil003/x/Foil003_4K-JPG_Color.jpg",
+     "bytes": 5805888,
+     "sha256": "3233aac0ebffefdb4f93c5a44e55bf4363ea342aeba0a28a8fbffdb0fcd31b1f",
+     "archive": "ambientcg/Foil003/Foil003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Foil003/x/Foil003_4K-JPG_Displacement.jpg",
+     "bytes": 2410897,
+     "sha256": "becc78e59928d9dd09c320c106da407f44de7f80c246509c35efa5cbbf4a32c8",
+     "archive": "ambientcg/Foil003/Foil003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "metalness",
+     "path": "ambientcg/Foil003/x/Foil003_4K-JPG_Metalness.jpg",
+     "bytes": 66669,
+     "sha256": "b123207a00eeb3f31dc8afc68bb31fadacb90ce42ad9a5cce310f134dd0e18b0",
+     "archive": "ambientcg/Foil003/Foil003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Foil003/x/Foil003_4K-JPG_NormalGL.jpg",
+     "bytes": 17783878,
+     "sha256": "3ffa160bd63f8bd45d871ce5d1a0bec60808c038492f80b617b0cbc23a07761d",
+     "archive": "ambientcg/Foil003/Foil003_4K-JPG.zip",
+     "resolution": "4K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Foil003/x/Foil003_4K-JPG_Roughness.jpg",
+     "bytes": 7995104,
+     "sha256": "edceede95d168381fbe4da79d1b261eace4850172c6b60a5f7c7d0b46db89c36",
+     "archive": "ambientcg/Foil003/Foil003_4K-JPG.zip",
      "resolution": "4K-JPG"
     }
    ]

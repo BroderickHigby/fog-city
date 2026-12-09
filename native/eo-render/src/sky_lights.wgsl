@@ -691,7 +691,8 @@ const INTERIOR_SHADOW_LIGHT_KIND: u32 = 11u;
 /// `p.kind`, emits `INTERIOR_SHADOW_LIGHT_KIND` (11) so `light_shadow.wgsl::ls_is_lamp` allocates
 /// a cached shadow tile in `lx_light_shadow_atlas`.
 fn lt_interior_shop(p: ShopLamp) {
-    if (lt.interior.x <= 0.0) {
+    let scale = select(lt.interior.z, lt.interior.x, p.security > 0.5);
+    if (scale <= 0.0) {
         return;
     }
     let underground = p.pos.y < 1.5;
@@ -709,7 +710,7 @@ fn lt_interior_shop(p: ShopLamp) {
     }
     var l: SkyLight;
     l.pos = p.pos;
-    l.intensity = p.candela * lt.interior.x;
+    l.intensity = p.candela * scale;
     l.color = p.colour;
     let shadowed = (p.kind & SHOP_INT_SHADOW_FLAG) != 0u;
     l.range = select(p.range, select(min(p.range, 8.2), min(p.range, 10.0), shadowed), underground);

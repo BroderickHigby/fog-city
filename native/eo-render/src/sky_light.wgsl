@@ -597,6 +597,12 @@ fn sky_leaf_t(p: vec3<f32>, lp: vec3<f32>) -> f32 {
     return exp(-tau);
 }
 // sf:end
+// sf:SUPERMARKET+
+/// Geometric surface normal passed from `look_light` so station/market practicals and street lamps
+/// respect the macro horizon (eliminating 4K bump-map light-bleed sparkles through solid walls and
+/// grazing specular fireflies when `SF_AAA_BRDF` is off).
+var<private> sky_loc_ng: vec3<f32> = vec3<f32>(0.0);
+// sf:end
 /// `sky_local_lights` with the surface's occlusion `ao` (lighting,
 /// `--light-shadows`, `--headlight-shadows`; light_shadow.rs): while they are
 /// on, a light's record carries in its spare word its shadow map's tile + 1
@@ -647,6 +653,11 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
     int_pbr = int_pbr || iv_tube_on;
 // sf:end
     let cine = SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
+// sf:SUPERMARKET+
+    let loc_has_ng = dot(sky_loc_ng, sky_loc_ng) > 0.5;
+    let loc_n_dev = select(0.0, clamp(1.0 - dot(n, sky_loc_ng), 0.0, 1.0), loc_has_ng);
+    let loc_wet_floor = loc_has_ng && sky_loc_ng.y > 0.7 && rough < 0.25;
+// sf:end
 // sf:GARAGE_LIGHTS+
     var gl_deck = 0.0; // (`--garage-lights`) the deck fill's light here (the most of its pieces')
 // sf:end
@@ -839,6 +850,23 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             d2_eff = d2 + 5.20 * area + 12.20;
 // sf:end
         }
+// sf:SUPERMARKET|INTERIOR_VOLUMES+
+        // (`--supermarket`, `--interior-volumes`, `--gas-station`) interior practical: kind 4 or 11 (shadow-casting
+        // hero) whose `cos_outer < 0` carries its tube axis
+        let interior_diffuser = (li.kind == 4u || li.kind == 11u) && li.cos_outer < 0.0;
+// sf:SUPERMARKET+
+        if (loc_has_ng) {
+            // Geometric horizon terminator: prevents 4K normal-map crests from leaking practical/street
+            // light through solid exterior walls or behind opaque baffles (matches `look_light` sun terminator).
+            nl = nl * smoothstep(0.0, 0.18, dot(sky_loc_ng, l));
+        }
+        if (interior_diffuser) {
+            // Finite luminaire diffuser size: softens extreme `1/d^2` grazing hotspots on adjacent
+            // ceiling panels/soffits (e.g. car-wash tunnel ceiling & canopy fascia) while preserving
+            // full illuminance at floor/pump distance (`d >= 2.5 m`).
+            let diff_r = clamp(li.size, 0.25, 1.2);
+            d2_eff = d2 + 0.45 * diff_r + 0.22;
+        }
 // sf:GARAGE_LIGHTS+
         if (gl_soffit_wash) {
             d2_eff = d2 + 0.38;
@@ -847,8 +875,6 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
 // sf:end
         var e = li.intensity * shape * w2 / d2_eff * nl;
 // sf:SUPERMARKET|INTERIOR_VOLUMES+
-        // (`--supermarket`, `--interior-volumes`) interior practical: kind 4 or 11 (shadow-casting hero) whose `cos_outer < 0` carries its tube axis
-        let interior_diffuser = (li.kind == 4u || li.kind == 11u) && li.cos_outer < 0.0;
         if (SF_STATION_PATINA && interior_diffuser && li.pos.y < 1.5 && li.dir.y < -0.5) {
             // Physically baffled downward recessed coves & louvered corridor bays: concourse backlit
             // egg-crate & coffer lights (`li.pos.y > -0.5`) cast natural grazing wall scallops while
@@ -895,6 +921,12 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         else if (interior_diffuser && int_pbr && e > 0.0) {
             let ao_coup = select(0.68, 0.88, SF_STATION_PATINA && li.pos.y < 1.5);
             e = e * mix(1.0, ao, ao_coup); // (`--interior-pbr`, `--interior-volumes`) cavities under shelves, benches, stairs & damp recesses
+        }
+// sf:end
+// sf:SUPERMARKET+
+        else if (interior_diffuser && e > 0.0) {
+            // Ground pumps, islands, bollards, and wash-bay arches with SSAO under canopy/tunnel LEDs.
+            e = e * mix(1.0, ao, 0.72);
         }
 // sf:end
 // sf:LEAF_SHADE+
@@ -1012,9 +1044,21 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
 // sf:end
                 re = sqrt(min(rough * rough + src / (2.0 * dist), 1.0));
             }
+// sf:SUPERMARKET+
+            if (loc_has_ng) {
+                // Anti-firefly micro-normal lobe broadening for local lights (covers default Medium
+                // where `SF_AAA_BRDF` is off, while keeping glossy wet car-wash floors sharp).
+                let dev_k = select(0.36, 0.08, loc_wet_floor);
+                re = sqrt(min(re * re + dev_k * loc_n_dev, 1.0));
+            }
 // sf:SUPERMARKET|INTERIOR_VOLUMES+
             if (!cine && !is_neon && !is_shop && interior_diffuser) {
+// sf:INTERIOR_VOLUMES&!SUPERMARKET+
                 re = sqrt(min(rough * rough + 0.35 / (2.0 * dist), 1.0)); // (`--supermarket`, `--interior-volumes`) a broad linear diffuser: no fireflies
+// sf:SUPERMARKET+
+                let src_diff = select(0.35, 0.14, loc_wet_floor);
+                re = sqrt(min(re * re + src_diff / (2.0 * dist), 1.0)); // (`--supermarket`, `--gas-station`) broad diffuser; crisp streak on wet deck
+// sf:SUPERMARKET|INTERIOR_VOLUMES+
             }
 // sf:end
             var spec = lk_ggx(n, v, l, f0, re);
@@ -1030,7 +1074,14 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
 // sf:end
 // sf:SUPERMARKET|INTERIOR_VOLUMES+
             if (!cine && interior_diffuser) {
+// sf:INTERIOR_VOLUMES&!SUPERMARKET+
                 spec = min(spec, vec3<f32>(1.6));
+// sf:SUPERMARKET+
+                spec = min(spec, vec3<f32>(select(1.6, 3.6, loc_wet_floor)));
+            } else if (!cine && loc_has_ng) {
+                // Guard normal-mapped vertical/curved station masonry & trim against street-lamp specular fireflies.
+                spec = min(spec, vec3<f32>(select(3.2, 5.5, loc_wet_floor)));
+// sf:SUPERMARKET|INTERIOR_VOLUMES+
             }
 // sf:end
             if (LK_GLASS_COAT && LK_COAT && SKY_CINE_FULL && sky_coat > 0.0) {
