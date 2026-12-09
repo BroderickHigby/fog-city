@@ -163,6 +163,256 @@ impl<'a> Default for StreetscapeBuildOptions<'a> {
     }
 }
 
+/// 128 m spatial tile index over a [`ingest::SourceNetwork`] built once during Phase I
+/// [`StreetscapeWorld::build_topology`] so Phase II per-tile clipping runs in O(tile items)
+/// instead of O(citywide items).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SourceTileIndex {
+    ways: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    lots: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    driveways: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    buildings: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    barriers: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    trees: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    hydrants: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    signals: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    crossings: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    bus_stops: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    stops: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    turn_restrictions: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    garages: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    drive_throughs: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    rail_crossings: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    curb_zones: std::collections::HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl SourceTileIndex {
+    fn build(source: &ingest::SourceNetwork) -> Self {
+        let mut idx = Self::default();
+        let t = mesh::TILE_M;
+        let ins_pt = |m: &mut std::collections::HashMap<(i32, i32), Vec<usize>>, p: geom2d::P2, i: usize| {
+            m.entry(((p[0] / t).floor() as i32, (p[1] / t).floor() as i32)).or_default().push(i);
+        };
+        let ins_poly = |m: &mut std::collections::HashMap<(i32, i32), Vec<usize>>, pts: &[geom2d::P2], i: usize| {
+            if pts.is_empty() {
+                return;
+            }
+            let (mn, mx) = geom2d::bbox(pts);
+            let tx0 = (mn[0] / t).floor() as i32;
+            let tx1 = (mx[0] / t).floor() as i32;
+            let tz0 = (mn[1] / t).floor() as i32;
+            let tz1 = (mx[1] / t).floor() as i32;
+            for tz in tz0..=tz1 {
+                for tx in tx0..=tx1 {
+                    m.entry((tx, tz)).or_default().push(i);
+                }
+            }
+        };
+        for (i, w) in source.ways.iter().enumerate() {
+            ins_poly(&mut idx.ways, &w.points, i);
+        }
+        for (i, l) in source.lots.iter().enumerate() {
+            ins_poly(&mut idx.lots, &l.polygon, i);
+            ins_pt(&mut idx.lots, l.entry_point, i);
+        }
+        for (i, d) in source.driveways.iter().enumerate() {
+            ins_pt(&mut idx.driveways, d.curb_point, i);
+            ins_pt(&mut idx.driveways, d.inner_point, i);
+        }
+        for (i, r) in source.buildings.iter().enumerate() {
+            ins_poly(&mut idx.buildings, r, i);
+        }
+        for (i, b) in source.barriers.iter().enumerate() {
+            ins_poly(&mut idx.barriers, &b.points, i);
+        }
+        for (i, tr) in source.trees.iter().enumerate() {
+            ins_pt(&mut idx.trees, tr.pos, i);
+        }
+        for (i, &p) in source.hydrants.iter().enumerate() {
+            ins_pt(&mut idx.hydrants, p, i);
+        }
+        for (i, &p) in source.signals.iter().enumerate() {
+            ins_pt(&mut idx.signals, p, i);
+        }
+        for (i, &p) in source.crossings.iter().enumerate() {
+            ins_pt(&mut idx.crossings, p, i);
+        }
+        for (i, b) in source.bus_stops.iter().enumerate() {
+            ins_pt(&mut idx.bus_stops, b.pos, i);
+        }
+        for (i, s) in source.stops.iter().enumerate() {
+            ins_pt(&mut idx.stops, s.pos, i);
+        }
+        for (i, tr) in source.turn_restrictions.iter().enumerate() {
+            ins_pt(&mut idx.turn_restrictions, tr.pos, i);
+        }
+        for (i, g) in source.garages.iter().enumerate() {
+            ins_pt(&mut idx.garages, g.pos, i);
+        }
+        for (i, dt) in source.drive_throughs.iter().enumerate() {
+            ins_pt(&mut idx.drive_throughs, dt.entry_pos, i);
+            ins_poly(&mut idx.drive_throughs, &dt.points, i);
+        }
+        for (i, r) in source.rail_crossings.iter().enumerate() {
+            ins_pt(&mut idx.rail_crossings, r.pos, i);
+        }
+        for (i, c) in source.curb_zones.iter().enumerate() {
+            ins_pt(&mut idx.curb_zones, c.pos, i);
+        }
+        idx
+    }
+
+    fn clip_aabb(
+        &self,
+        source: &ingest::SourceNetwork,
+        mn: geom2d::P2,
+        mx: geom2d::P2,
+    ) -> ingest::SourceNetwork {
+        let t = mesh::TILE_M;
+        let tx0 = (mn[0] / t).floor() as i32;
+        let tx1 = (mx[0] / t).floor() as i32;
+        let tz0 = (mn[1] / t).floor() as i32;
+        let tz1 = (mx[1] / t).floor() as i32;
+        let gather = |m: &std::collections::HashMap<(i32, i32), Vec<usize>>| -> Vec<usize> {
+            let mut out = Vec::new();
+            for tz in tz0..=tz1 {
+                for tx in tx0..=tx1 {
+                    if let Some(v) = m.get(&(tx, tz)) {
+                        out.extend_from_slice(v);
+                    }
+                }
+            }
+            out.sort_unstable();
+            out.dedup();
+            out
+        };
+        let in_box = |p: geom2d::P2| -> bool {
+            p[0] >= mn[0] && p[0] <= mx[0] && p[1] >= mn[1] && p[1] <= mx[1]
+        };
+        let poly_hits = |pts: &[geom2d::P2]| -> bool {
+            !pts.is_empty() && geom2d::bboxes_overlap(geom2d::bbox(pts), (mn, mx), 0.0)
+        };
+        ingest::SourceNetwork {
+            name: source.name.clone(),
+            rulebook_id: source.rulebook_id.clone(),
+            frame: source.frame,
+            ways: gather(&self.ways)
+                .into_iter()
+                .filter_map(|i| {
+                    let w = source.ways.get(i)?;
+                    poly_hits(&w.points).then(|| w.clone())
+                })
+                .collect(),
+            lots: gather(&self.lots)
+                .into_iter()
+                .filter_map(|i| {
+                    let l = source.lots.get(i)?;
+                    (poly_hits(&l.polygon) || in_box(l.entry_point)).then(|| l.clone())
+                })
+                .collect(),
+            driveways: gather(&self.driveways)
+                .into_iter()
+                .filter_map(|i| {
+                    let d = source.driveways.get(i)?;
+                    (in_box(d.curb_point) || in_box(d.inner_point)).then(|| d.clone())
+                })
+                .collect(),
+            buildings: gather(&self.buildings)
+                .into_iter()
+                .filter_map(|i| {
+                    let r = source.buildings.get(i)?;
+                    poly_hits(r).then(|| r.clone())
+                })
+                .collect(),
+            barriers: gather(&self.barriers)
+                .into_iter()
+                .filter_map(|i| {
+                    let b = source.barriers.get(i)?;
+                    poly_hits(&b.points).then(|| b.clone())
+                })
+                .collect(),
+            trees: gather(&self.trees)
+                .into_iter()
+                .filter_map(|i| {
+                    let tr = source.trees.get(i)?;
+                    in_box(tr.pos).then(|| tr.clone())
+                })
+                .collect(),
+            hydrants: gather(&self.hydrants)
+                .into_iter()
+                .filter_map(|i| {
+                    let &p = source.hydrants.get(i)?;
+                    in_box(p).then_some(p)
+                })
+                .collect(),
+            signals: gather(&self.signals)
+                .into_iter()
+                .filter_map(|i| {
+                    let &p = source.signals.get(i)?;
+                    in_box(p).then_some(p)
+                })
+                .collect(),
+            crossings: gather(&self.crossings)
+                .into_iter()
+                .filter_map(|i| {
+                    let &p = source.crossings.get(i)?;
+                    in_box(p).then_some(p)
+                })
+                .collect(),
+            bus_stops: gather(&self.bus_stops)
+                .into_iter()
+                .filter_map(|i| {
+                    let b = source.bus_stops.get(i)?;
+                    in_box(b.pos).then(|| b.clone())
+                })
+                .collect(),
+            overrides: source.overrides.clone(),
+            stops: gather(&self.stops)
+                .into_iter()
+                .filter_map(|i| {
+                    let s = source.stops.get(i)?;
+                    in_box(s.pos).then(|| s.clone())
+                })
+                .collect(),
+            turn_restrictions: gather(&self.turn_restrictions)
+                .into_iter()
+                .filter_map(|i| {
+                    let tr = source.turn_restrictions.get(i)?;
+                    in_box(tr.pos).then(|| tr.clone())
+                })
+                .collect(),
+            garages: gather(&self.garages)
+                .into_iter()
+                .filter_map(|i| {
+                    let g = source.garages.get(i)?;
+                    in_box(g.pos).then(|| g.clone())
+                })
+                .collect(),
+            drive_throughs: gather(&self.drive_throughs)
+                .into_iter()
+                .filter_map(|i| {
+                    let dt = source.drive_throughs.get(i)?;
+                    (in_box(dt.entry_pos) || poly_hits(&dt.points)).then(|| dt.clone())
+                })
+                .collect(),
+            rail_crossings: gather(&self.rail_crossings)
+                .into_iter()
+                .filter_map(|i| {
+                    let r = source.rail_crossings.get(i)?;
+                    in_box(r.pos).then(|| r.clone())
+                })
+                .collect(),
+            curb_zones: gather(&self.curb_zones)
+                .into_iter()
+                .filter_map(|i| {
+                    let c = source.curb_zones.get(i)?;
+                    in_box(c.pos).then(|| c.clone())
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Phase I immutable citywide/region street topology (`S0-S2`) indexed onto the 128 m tile grid.
 ///
 /// Built once off-thread via [`StreetscapeWorld::build_topology`] so every 128 m Phase II tile
@@ -179,6 +429,11 @@ pub struct CityStreetTopology {
     pub tile_clusters: std::collections::HashMap<(i32, i32), Vec<usize>>,
     /// Phase I O(V + E) citywide planar half-edge cycle face IDs per corridor `[left_face, right_face]`.
     pub corridor_enclosed_sides: Vec<[Option<u64>; 2]>,
+    /// Pre-indexed bounded city-block corridor lists per planar face ID (`<= 40` edges and
+    /// `<= 450 m` span) so Phase II tile cooks pull complete border-straddling blocks in O(1).
+    pub(crate) face_corridors: std::collections::HashMap<u64, Vec<usize>>,
+    /// Pre-indexed 128 m tile lookup over the `SourceNetwork` used to build this topology.
+    pub(crate) source_index: SourceTileIndex,
 }
 
 /// Immutable solved streetscape world produced by running stages S0–S9 end-to-end.
@@ -202,121 +457,6 @@ pub struct StreetscapeWorld {
     pub auto_merge_gaps: bool,
     /// Source building footprints retained for building-occlusion checks in `validate_world`.
     pub(crate) source_buildings: Vec<Vec<geom2d::P2>>,
-}
-
-fn clip_source_to_aabb(source: &ingest::SourceNetwork, mn: geom2d::P2, mx: geom2d::P2) -> ingest::SourceNetwork {
-    let in_box = |p: geom2d::P2| -> bool {
-        p[0] >= mn[0] && p[0] <= mx[0] && p[1] >= mn[1] && p[1] <= mx[1]
-    };
-    let poly_hits = |pts: &[geom2d::P2]| -> bool {
-        if pts.is_empty() {
-            return false;
-        }
-        let bb = geom2d::bbox(pts);
-        geom2d::bboxes_overlap(bb, (mn, mx), 0.0)
-    };
-    ingest::SourceNetwork {
-        name: source.name.clone(),
-        rulebook_id: source.rulebook_id.clone(),
-        frame: source.frame,
-        ways: source
-            .ways
-            .iter()
-            .filter(|w| poly_hits(&w.points))
-            .cloned()
-            .collect(),
-        lots: source
-            .lots
-            .iter()
-            .filter(|l| poly_hits(&l.polygon) || in_box(l.entry_point))
-            .cloned()
-            .collect(),
-        driveways: source
-            .driveways
-            .iter()
-            .filter(|d| in_box(d.curb_point) || in_box(d.inner_point))
-            .cloned()
-            .collect(),
-        buildings: source
-            .buildings
-            .iter()
-            .filter(|r| poly_hits(r))
-            .cloned()
-            .collect(),
-        barriers: source
-            .barriers
-            .iter()
-            .filter(|b| poly_hits(&b.points))
-            .cloned()
-            .collect(),
-        trees: source
-            .trees
-            .iter()
-            .filter(|t| in_box(t.pos))
-            .cloned()
-            .collect(),
-        hydrants: source
-            .hydrants
-            .iter()
-            .copied()
-            .filter(|&p| in_box(p))
-            .collect(),
-        signals: source
-            .signals
-            .iter()
-            .copied()
-            .filter(|&p| in_box(p))
-            .collect(),
-        crossings: source
-            .crossings
-            .iter()
-            .copied()
-            .filter(|&p| in_box(p))
-            .collect(),
-        bus_stops: source
-            .bus_stops
-            .iter()
-            .filter(|b| in_box(b.pos))
-            .cloned()
-            .collect(),
-        overrides: source.overrides.clone(),
-        stops: source
-            .stops
-            .iter()
-            .filter(|s| in_box(s.pos))
-            .cloned()
-            .collect(),
-        turn_restrictions: source
-            .turn_restrictions
-            .iter()
-            .filter(|t| in_box(t.pos))
-            .cloned()
-            .collect(),
-        garages: source
-            .garages
-            .iter()
-            .filter(|g| in_box(g.pos))
-            .cloned()
-            .collect(),
-        drive_throughs: source
-            .drive_throughs
-            .iter()
-            .filter(|dt| in_box(dt.entry_pos) || poly_hits(&dt.points))
-            .cloned()
-            .collect(),
-        rail_crossings: source
-            .rail_crossings
-            .iter()
-            .filter(|r| in_box(r.pos))
-            .cloned()
-            .collect(),
-        curb_zones: source
-            .curb_zones
-            .iter()
-            .filter(|c| in_box(c.pos))
-            .cloned()
-            .collect(),
-    }
 }
 
 impl StreetscapeWorld {
@@ -351,6 +491,34 @@ impl StreetscapeWorld {
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         structures_handoff::populate_handoff_seam_heights(&mut handoff, &network, terrain, rb)?;
         let corridor_enclosed_sides = network::compute_planar_enclosed_sides(&network);
+        let mut raw_face_corridors: std::collections::HashMap<u64, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (ci, sides) in corridor_enclosed_sides.iter().enumerate() {
+            for fid in sides.into_iter().flatten() {
+                raw_face_corridors.entry(*fid).or_default().push(ci);
+            }
+        }
+        let mut face_corridors: std::collections::HashMap<u64, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (fid, mut list) in raw_face_corridors {
+            list.sort_unstable();
+            list.dedup();
+            if list.len() >= 3 && list.len() <= 40 {
+                let (mut fx0, mut fx1, mut fz0, mut fz1) =
+                    (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                for &ci in &list {
+                    for &p in &network.corridors[ci].points {
+                        fx0 = fx0.min(p[0]);
+                        fx1 = fx1.max(p[0]);
+                        fz0 = fz0.min(p[1]);
+                        fz1 = fz1.max(p[1]);
+                    }
+                }
+                if (fx1 - fx0) <= 450.0 && (fz1 - fz0) <= 450.0 {
+                    face_corridors.insert(fid, list);
+                }
+            }
+        }
 
         let tile_m = mesh::TILE_M;
         let mut tile_corridors: std::collections::HashMap<(i32, i32), Vec<usize>> =
@@ -404,6 +572,8 @@ impl StreetscapeWorld {
             v.dedup();
         }
 
+        let source_index = SourceTileIndex::build(source);
+
         Ok(CityStreetTopology {
             rulebook_id: rb.id().to_string(),
             network,
@@ -412,6 +582,8 @@ impl StreetscapeWorld {
             tile_corridors,
             tile_clusters,
             corridor_enclosed_sides,
+            face_corridors,
+            source_index,
         })
     }
 
@@ -440,29 +612,35 @@ impl StreetscapeWorld {
             .copied()
             .collect();
 
-        for &ci in &core_corridors {
+        let seed_corridors: Vec<usize> = core_corridors.iter().copied().collect();
+        for &ci in &seed_corridors {
             let c = &topo.network.corridors[ci];
             core_clusters.insert(c.start_cluster);
             core_clusters.insert(c.end_cluster);
         }
 
-        // Pull both sides of any `LevelSeam` touching a core cluster so cross-level heights
-        // and turn arcs stay complete across every 128 m tile seam.
+        // Pull both sides of any `LevelSeam` touching a core cluster or seed corridor so
+        // cross-level heights and turn arcs stay complete across every 128 m tile seam.
         let mut seam_extra_clusters = Vec::new();
         for seam in &topo.network.level_seams {
             if core_clusters.contains(&seam.cluster_idx)
                 || core_clusters.contains(&seam.upper_cluster_idx)
                 || core_clusters.contains(&seam.lower_cluster_idx)
+                || core_corridors.contains(&seam.upper_corridor_idx)
+                || core_corridors.contains(&seam.lower_corridor_idx)
             {
                 seam_extra_clusters.push(seam.cluster_idx);
                 seam_extra_clusters.push(seam.upper_cluster_idx);
                 seam_extra_clusters.push(seam.lower_cluster_idx);
+                core_corridors.insert(seam.upper_corridor_idx);
+                core_corridors.insert(seam.lower_corridor_idx);
             }
         }
         core_clusters.extend(seam_extra_clusters);
 
-        // 1-hop frozen neighbor ring: include EVERY corridor incident to any core cluster so
-        // every cluster bordering or entering tile `key` sees its complete identical leg fan!
+        // 1-hop frozen neighbor ring around tile `key`'s core clusters ONLY (keeps downtown
+        // tile cooks lean ~40 corridors instead of 350+ while giving every cluster bordering
+        // or entering tile `key` its complete identical leg fan!).
         for &cl_idx in &core_clusters {
             if let Some(cl) = topo.network.clusters.get(cl_idx) {
                 for leg in &cl.legs {
@@ -470,21 +648,56 @@ impl StreetscapeWorld {
                 }
             }
         }
+
+        // Pull complete bounded city-block cycles for enclosed seed corridors touching `key`
+        // AFTER the 1-hop cluster ring so blocks straddling a 128 m tile border close
+        // identically on BOTH adjacent tiles WITHOUT pulling 2-hop outer leg fans 300 m away!
+        for ci in seed_corridors {
+            if let Some(sides) = topo.corridor_enclosed_sides.get(ci) {
+                for fid in sides.into_iter().flatten() {
+                    if let Some(face_list) = topo.face_corridors.get(fid) {
+                        core_corridors.extend(face_list.iter().copied());
+                    }
+                }
+            }
+        }
+
+        let tile_mn = [key.0 as f64 * mesh::TILE_M, key.1 as f64 * mesh::TILE_M];
+        let tile_mx = [tile_mn[0] + mesh::TILE_M, tile_mn[1] + mesh::TILE_M];
+
         let mut selected_clusters = core_clusters;
         for &ci in &core_corridors {
             let c = &topo.network.corridors[ci];
             selected_clusters.insert(c.start_cluster);
             selected_clusters.insert(c.end_cluster);
         }
-        for seam in &topo.network.level_seams {
-            if core_corridors.contains(&seam.upper_corridor_idx)
-                || core_corridors.contains(&seam.lower_corridor_idx)
-            {
-                selected_clusters.insert(seam.cluster_idx);
-                selected_clusters.insert(seam.upper_cluster_idx);
-                selected_clusters.insert(seam.lower_cluster_idx);
-                core_corridors.insert(seam.upper_corridor_idx);
-                core_corridors.insert(seam.lower_corridor_idx);
+        // Pull every `LevelSeam` touching ANY selected cluster or corridor (iterated to fixed
+        // point for multi-level L3<->L2<->L1<->L0 chains) so elevated profiles weld identically!
+        loop {
+            let prev_c = core_corridors.len();
+            let prev_cl = selected_clusters.len();
+            for seam in &topo.network.level_seams {
+                if core_corridors.contains(&seam.upper_corridor_idx)
+                    || core_corridors.contains(&seam.lower_corridor_idx)
+                    || selected_clusters.contains(&seam.cluster_idx)
+                    || selected_clusters.contains(&seam.upper_cluster_idx)
+                    || selected_clusters.contains(&seam.lower_cluster_idx)
+                {
+                    selected_clusters.insert(seam.cluster_idx);
+                    selected_clusters.insert(seam.upper_cluster_idx);
+                    selected_clusters.insert(seam.lower_cluster_idx);
+                    core_corridors.insert(seam.upper_corridor_idx);
+                    core_corridors.insert(seam.lower_corridor_idx);
+                }
+            }
+            let added_corrs: Vec<usize> = core_corridors.iter().copied().collect();
+            for ci in added_corrs {
+                let c = &topo.network.corridors[ci];
+                selected_clusters.insert(c.start_cluster);
+                selected_clusters.insert(c.end_cluster);
+            }
+            if core_corridors.len() == prev_c && selected_clusters.len() == prev_cl {
+                break;
             }
         }
 
@@ -501,20 +714,11 @@ impl StreetscapeWorld {
             .map(|(new_i, &old_i)| (old_i, new_i))
             .collect();
 
-        let mut mn = [key.0 as f64 * mesh::TILE_M, key.1 as f64 * mesh::TILE_M];
-        let mut mx = [mn[0] + mesh::TILE_M, mn[1] + mesh::TILE_M];
-
         let mut local_corridors = Vec::with_capacity(sel_corr_vec.len());
         let mut local_sections = Vec::with_capacity(sel_corr_vec.len());
         let mut local_enclosed_sides = Vec::with_capacity(sel_corr_vec.len());
         for (new_ci, &old_ci) in sel_corr_vec.iter().enumerate() {
             let mut c = topo.network.corridors[old_ci].clone();
-            for &p in &c.points {
-                mn[0] = mn[0].min(p[0]);
-                mn[1] = mn[1].min(p[1]);
-                mx[0] = mx[0].max(p[0]);
-                mx[1] = mx[1].max(p[1]);
-            }
             c.start_cluster = cl_remap[&c.start_cluster];
             c.end_cluster = cl_remap[&c.end_cluster];
             local_corridors.push(c);
@@ -575,11 +779,13 @@ impl StreetscapeWorld {
             auto_merged_gaps: topo.network.auto_merged_gaps,
         };
 
-        let pad = 36.0;
-        let local_source = clip_source_to_aabb(
+        // Clip auxiliary source records via Phase I O(1) tile index to the target tile + 64 m halo
+        // instead of scanning all 170k+ citywide buildings & ways on every tile cook!
+        let pad = 64.0;
+        let local_source = topo.source_index.clip_aabb(
             source,
-            [mn[0] - pad, mn[1] - pad],
-            [mx[0] + pad, mx[1] + pad],
+            [tile_mn[0] - pad, tile_mn[1] - pad],
+            [tile_mx[0] + pad, tile_mx[1] + pad],
         );
 
         Self::finish_from_topology_slice(

@@ -404,3 +404,211 @@ impl PropsWorld {
         self.sign_cells.get(&(cx, cz))
     }
 }
+
+/// Map a procedural [`eo_data::street_contract::SignKind`] to the best matching face
+/// name in the compiled sign atlas (`w.js.signs.faces`).
+fn streetscape_sign_face_name(kind: eo_data::street_contract::SignKind) -> &'static str {
+    use eo_data::street_contract::SignKind;
+    match kind {
+        SignKind::Stop => "stop",
+        SignKind::AllWayPlaque => "allWay",
+        SignKind::OneWay { dir } if dir >= 0 => "oneWayRight",
+        SignKind::OneWay { .. } => "oneWayLeft",
+        SignKind::DoNotEnter => "doNotEnter",
+        SignKind::NoTurnOnRed => "noRightTurn",
+        SignKind::SpeedLimit { .. } => "speedLimit",
+        SignKind::PedestrianCrossing => "pedestrian",
+        SignKind::AdaParking => "disabledParking",
+        SignKind::FreewayEntrance => "guide",
+        SignKind::Yield
+        | SignKind::KeepRight
+        | SignKind::KeepLeft
+        | SignKind::TwoWayLeftTurn
+        | SignKind::LaneUse { .. } => "regulatory",
+        SignKind::Merge { .. }
+        | SignKind::LaneEnds { .. }
+        | SignKind::NoOutlet
+        | SignKind::RailCrossbuck
+        | SignKind::RoundaboutAhead
+        | SignKind::ClearanceMaxHeight { .. }
+        | SignKind::CurveAdvisory { .. } => "warning",
+    }
+}
+
+fn lookup_sign_face(w: &PropsWorld, name: &str) -> u16 {
+    w.js
+        .signs
+        .faces
+        .iter()
+        .position(|f| f == name)
+        .or_else(|| w.js.signs.faces.iter().position(|f| f == "regulatory"))
+        .unwrap_or(0) as u16
+}
+
+/// Plan procedural `eo-streetscape` traffic signs (`SignSpec`) for 128 m tile `key`.
+///
+/// Preserves SF's surveyed inventory first (`existing_posts`), filling every missing
+/// procedural STOP/YIELD/ONE WAY/DNE/MERGE/SPEED/CLEARANCE/NO OUTLET/ADA sign deduped
+/// within [`MERGE_M`] and honoring `--no-procedural-signs` (`w.street.o.procedural_signs`).
+pub fn plan_streetscape_signs(
+    w: &PropsWorld,
+    key: (i32, i32),
+    existing_posts: &[crate::P2],
+) -> Vec<Prop> {
+    plan_streetscape_signs_clear(w, None, key, existing_posts)
+}
+
+/// Like [`plan_streetscape_signs`], also checking optional `structures` clearance (`--structures`).
+pub fn plan_streetscape_signs_clear(
+    w: &PropsWorld,
+    structures: Option<&eo_structures::StructureWorld>,
+    key: (i32, i32),
+    existing_posts: &[crate::P2],
+) -> Vec<Prop> {
+    use eo_data::street_contract::{SignKind, SignMountKind};
+
+    if !w.street.o.streetscape || !w.street.o.procedural_signs {
+        return Vec::new();
+    }
+    let specs = w.street.streetscape_signs(key);
+    if specs.is_empty() {
+        return Vec::new();
+    }
+    let post_r = w.js.consts["signPostRadiusM"].as_f64().unwrap_or(0.03);
+
+    // Spatial hash of surveyed posts + placed procedural posts for O(1) MERGE_M dedup.
+    let mut occupied: HashMap<(i64, i64), Vec<[f64; 2]>> = HashMap::new();
+    let mark_occupied = |p: [f64; 2], map: &mut HashMap<(i64, i64), Vec<[f64; 2]>>| {
+        let g = ((p[0] / MERGE_M).floor() as i64, (p[1] / MERGE_M).floor() as i64);
+        map.entry(g).or_default().push(p);
+    };
+    for &p in existing_posts {
+        mark_occupied(p, &mut occupied);
+    }
+
+    let has_nearby = |p: [f64; 2], map: &HashMap<(i64, i64), Vec<[f64; 2]>>, radius: f64| -> bool {
+        let gx = (p[0] / MERGE_M).floor() as i64;
+        let gz = (p[1] / MERGE_M).floor() as i64;
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                if let Some(list) = map.get(&(gx + di, gz + dj)) {
+                    if list.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) <= radius) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    };
+
+    // Place primary signs before supplemental `AllWayPlaque` plates so an ALL WAY plaque
+    // mounts cleanly onto its co-located procedural STOP pole instead of creating a second post.
+    let mut order: Vec<usize> = (0..specs.len()).collect();
+    order.sort_by_key(|&i| (matches!(specs[i].kind, SignKind::AllWayPlaque) as u8, specs[i].id));
+
+    let mut out = Vec::new();
+    let mut placed_stop_posts: Vec<([f64; 2], f64, f64)> = Vec::new(); // (xz, ground_y, bottom_m)
+
+    for idx in order {
+        let spec = &specs[idx];
+        let x = spec.pos_3d[0];
+        let z = spec.pos_3d[2];
+        let pw = spec.plate_width_m.clamp(0.25, 2.4);
+        let ph = spec.plate_height_m.clamp(0.18, 1.8);
+        let bottom = spec.bottom_height_m.max(w.std.sign_mount_secondary_min);
+        let top = bottom + ph;
+        let face = lookup_sign_face(w, streetscape_sign_face_name(spec.kind));
+        let yaw = spec.face_yaw_rad;
+
+        // Supplemental ALL WAY plaque shares its co-located procedural STOP pole.
+        if matches!(spec.kind, SignKind::AllWayPlaque) {
+            if let Some(&(sp_xz, sp_g, sp_bot)) = placed_stop_posts
+                .iter()
+                .find(|(p, _, _)| (p[0] - x).hypot(p[1] - z) <= 0.35)
+            {
+                let plaque_y = sp_g + (sp_bot - ph * 0.5).max(w.std.sign_mount_secondary_min);
+                out.push(Prop {
+                    model: Model::SignPlate,
+                    pos: [sp_xz[0] + yaw.sin() * post_r, plaque_y, sp_xz[1] + yaw.cos() * post_r],
+                    yaw,
+                    scale: [pw as f32, ph as f32, 1.0],
+                    variant: face,
+                    live: Live::None,
+                });
+                continue;
+            }
+        }
+
+        let is_overhead = matches!(
+            spec.mount,
+            SignMountKind::OverheadGantry | SignMountKind::MastArmMounted
+        );
+        if !is_overhead && has_nearby([x, z], &occupied, MERGE_M) {
+            continue;
+        }
+
+        // Keep ground-mounted posts off moving roadway lanes (snap to kerb if grazing carriageway).
+        let (sx, sz) = if !is_overhead
+            && spec.level_id == 0
+            && !matches!(spec.mount, SignMountKind::StallHeadPost | SignMountKind::MedianNosePost)
+            && w.roadway.hit(x, z, post_r).is_some()
+        {
+            match snap(w, x, z, pw * 0.5, post_r, true) {
+                Some((nx, nz, moved)) if moved <= 4.0 && !has_nearby([nx, nz], &occupied, MERGE_M) => {
+                    (nx, nz)
+                }
+                _ => continue,
+            }
+        } else {
+            (x, z)
+        };
+
+        let ground = if spec.level_id == 0 {
+            w.ground(sx, sz)
+        } else {
+            spec.pos_3d[1]
+        };
+
+        if let Some(s) = structures {
+            let ext = crate::clearance::Extent {
+                x: sx,
+                z: sz,
+                r: (pw * 0.5).max(post_r),
+                y0: ground,
+                y1: ground + top,
+            };
+            if crate::clearance::blocked(s, &ext, None) {
+                continue;
+            }
+        }
+
+        out.push(Prop {
+            model: Model::SignPlate,
+            pos: [
+                sx + yaw.sin() * post_r,
+                ground + bottom + ph * 0.5,
+                sz + yaw.cos() * post_r,
+            ],
+            yaw,
+            scale: [pw as f32, ph as f32, 1.0],
+            variant: face,
+            live: Live::None,
+        });
+        if !is_overhead {
+            out.push(Prop {
+                model: Model::SignPost,
+                pos: [sx, ground, sz],
+                yaw,
+                scale: [1.0, top as f32, 1.0],
+                variant: 0,
+                live: Live::None,
+            });
+            mark_occupied([sx, sz], &mut occupied);
+            if matches!(spec.kind, SignKind::Stop) {
+                placed_stop_posts.push(([sx, sz], ground, bottom));
+            }
+        }
+    }
+
+    out
+}

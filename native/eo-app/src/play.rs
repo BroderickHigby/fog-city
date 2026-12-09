@@ -120,6 +120,9 @@ pub struct PlayGlobals {
     survey_parking: Option<bool>,
     midblock_crossings: Option<bool>,
     streetscape: Option<bool>,
+    auto_merge_gaps: Option<bool>,
+    procedural_signs: Option<bool>,
+    streetscape_traffic_laws: Option<bool>,
     sidewalk_blend: Option<bool>,
     driveway_cuts: Option<bool>,
     real_paving: Option<bool>,
@@ -189,6 +192,9 @@ impl PlayGlobals {
         if let Some(v) = self.survey_parking { eo_street::options::set_survey_parking(v); }
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
+        if let Some(v) = self.auto_merge_gaps { eo_street::options::set_auto_merge_gaps(v); }
+        if let Some(v) = self.procedural_signs { eo_street::options::set_procedural_signs(v); }
+        if let Some(v) = self.streetscape_traffic_laws { eo_street::options::set_streetscape_traffic_laws(v); }
         if let Some(v) = self.sidewalk_blend { eo_street::options::set_sidewalk_blend(v); }
         if let Some(v) = self.driveway_cuts { eo_street::options::set_driveway_cuts(v); }
         if let Some(v) = self.real_paving {
@@ -872,6 +878,9 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--traffic-incidents" | "--no-traffic-incidents" => g.traffic_incidents = Some(s == "--traffic-incidents"),
             "--traffic-emergencies" | "--no-traffic-emergencies" => g.traffic_emergencies = Some(s == "--traffic-emergencies"),
             "--streetscape" | "--no-streetscape" => g.streetscape = Some(s == "--streetscape"),
+            "--auto-merge" | "--no-auto-merge" => g.auto_merge_gaps = Some(s == "--auto-merge"),
+            "--procedural-signs" | "--no-procedural-signs" => g.procedural_signs = Some(s == "--procedural-signs"),
+            "--streetscape-traffic-laws" | "--no-streetscape-traffic-laws" => g.streetscape_traffic_laws = Some(s == "--streetscape-traffic-laws"),
             "--smooth-curb-step" | "--no-smooth-curb-step" => o.smooth_curb_step = s == "--smooth-curb-step",
             "--sidewalk-blend" | "--no-sidewalk-blend" => g.sidewalk_blend = Some(s == "--sidewalk-blend"),
             "--driveway-cuts" | "--no-driveway-cuts" => g.driveway_cuts = Some(s == "--driveway-cuts"),
@@ -5976,6 +5985,9 @@ mod play_defaults_tests {
         assert_eq!((a.look.car_lamps, a.look.car_wet), (0, 0), "car-lamps/car-wet remain opt-in for Apple Metal compiler safety");
         assert!(!a.look.structure_weather && !a.look.car_signals && a.look.injury_fx, "Phase 4A switches remain opt-in with injury_fx enabled by default");
         assert_eq!(g.streetscape, None, "--streetscape remains opt-in");
+        assert_eq!(g.auto_merge_gaps, None);
+        assert_eq!(g.procedural_signs, None);
+        assert_eq!(g.streetscape_traffic_laws, None);
         assert_eq!(g.sidewalk_blend, None, "--sidewalk-blend remains opt-in");
         assert_eq!(g.driveway_cuts, None, "--driveway-cuts remains opt-in");
         assert_eq!(g.real_paving, None, "--real-paving remains opt-in");
@@ -5995,10 +6007,13 @@ mod play_defaults_tests {
         assert_eq!(g_on.traffic_incidents, Some(true));
         assert_eq!(g_on.traffic_emergencies, Some(true));
         assert_eq!(g_on.injury_fx, Some(false), "--no-injury-fx must update both Track 1 agents and Track 4 look");
-        let (a_off, o_off, g_off) = parse_full(&raw(&["--play", "--streetscape", "--no-streetscape", "--smooth-curb-step", "--no-smooth-curb-step", "--sidewalk-blend", "--no-sidewalk-blend", "--driveway-cuts", "--no-driveway-cuts", "--real-paving", "--no-real-paving", "--switchback-streets", "--no-switchback-streets", "--structure-weather", "--no-structure-weather", "--car-signals", "--no-car-signals", "--traffic-incidents", "--no-traffic-incidents", "--traffic-emergencies", "--no-traffic-emergencies", "--no-injury-fx", "--injury-fx"])).unwrap();
+        let (a_off, o_off, g_off) = parse_full(&raw(&["--play", "--streetscape", "--no-streetscape", "--no-auto-merge", "--no-procedural-signs", "--no-streetscape-traffic-laws", "--smooth-curb-step", "--no-smooth-curb-step", "--sidewalk-blend", "--no-sidewalk-blend", "--driveway-cuts", "--no-driveway-cuts", "--real-paving", "--no-real-paving", "--switchback-streets", "--no-switchback-streets", "--structure-weather", "--no-structure-weather", "--car-signals", "--no-car-signals", "--traffic-incidents", "--no-traffic-incidents", "--traffic-emergencies", "--no-traffic-emergencies", "--no-injury-fx", "--injury-fx"])).unwrap();
         assert!(!a_off.look.structure_weather && !a_off.look.car_signals && a_off.look.injury_fx);
         assert!(!o_off.smooth_curb_step);
         assert_eq!(g_off.streetscape, Some(false));
+        assert_eq!(g_off.auto_merge_gaps, Some(false));
+        assert_eq!(g_off.procedural_signs, Some(false));
+        assert_eq!(g_off.streetscape_traffic_laws, Some(false));
         assert_eq!(g_off.sidewalk_blend, Some(false));
         assert_eq!(g_off.driveway_cuts, Some(false));
         assert_eq!(g_off.real_paving, Some(false));

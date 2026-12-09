@@ -672,12 +672,32 @@ impl PropsWorld {
                 }
             }
         }
-        match clear {
-            Some(s) => {
-                out.props.extend(signs::plan_tile_clear(self, s, key));
+        if self.street.o.streetscape {
+            // Keep SF surveyed sign inventory first, then fill missing procedural signs
+            // (`--no-procedural-signs` disables) and regional uncovered signals.
+            let surveyed_posts = signs::plan_posts_with(self, key, true, clear);
+            let existing_posts: Vec<P2> = surveyed_posts.iter().map(|p| p.seat).collect();
+            out.props.extend(surveyed_posts.into_iter().flat_map(|p| p.props));
+            if self.street.o.procedural_signs {
+                out.props.extend(signs::plan_streetscape_signs_clear(
+                    self,
+                    clear,
+                    key,
+                    &existing_posts,
+                ));
+            }
+            out.props.extend(signals::plan_streetscape_signals_uncovered(self, key));
+            if let Some(s) = clear {
                 clearance::clear_tile(self, s, key, &mut out, &mut stats);
             }
-            None => out.props.extend(signs::plan_tile(self, key)),
+        } else {
+            match clear {
+                Some(s) => {
+                    out.props.extend(signs::plan_tile_clear(self, s, key));
+                    clearance::clear_tile(self, s, key, &mut out, &mut stats);
+                }
+                None => out.props.extend(signs::plan_tile(self, key)),
+            }
         }
         if self.street.o.switchback_streets && self.street.has_switchback_candidate_tile(key) {
             out.props.retain(|p| {
@@ -1223,11 +1243,193 @@ mod streetscape_hook_tests {
         assert_eq!(on.trees, off.trees, "--streetscape must not drop Hero Corridor trees");
         assert_eq!(on.meters, off.meters, "--streetscape must not drop Hero Corridor parking meters");
         assert_eq!(on.bins, off.bins, "--streetscape must not drop Hero Corridor waste bins");
-        assert_eq!(on.signs, off.signs, "--streetscape must not drop Hero Corridor sign posts");
+        assert!(
+            on.signs >= off.signs,
+            "--streetscape must preserve every Hero Corridor surveyed sign post (on={} < off={})",
+            on.signs,
+            off.signs
+        );
         assert_eq!(on.lamps, off.lamps, "--streetscape must not drop Hero Corridor street lamp poles");
         assert_eq!(on.lights, off.lights, "--streetscape must not drop or orphan Hero Corridor street lights");
         assert_eq!(on.overhead_poles, off.overhead_poles, "--streetscape must not drop Hero Corridor overhead poles");
         assert_eq!(on.overhead_signs, off.overhead_signs, "--streetscape must not drop Hero Corridor overhead signs");
-        assert_eq!(on.total_props, off.total_props, "--streetscape must maintain full Hero Corridor prop parity");
+        assert!(
+            on.total_props >= off.total_props,
+            "--streetscape must maintain full Hero Corridor prop coverage (on={} < off={})",
+            on.total_props,
+            off.total_props
+        );
+
+        // Verify `--no-procedural-signs` kill switch restores exact Hero Corridor sign & prop parity.
+        let mut o_no_proc = eo_street::StreetOptions::load().unwrap();
+        o_no_proc.streetscape = true;
+        o_no_proc.procedural_signs = false;
+        let sw_no_proc = Arc::new(StreetWorld::build(
+            o_no_proc,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid: pw_off.street.terrain.grid.clone(), carpet_lift: lift },
+            eo_street::BuildingIndex::new(pw_off.street.buildings.rings.clone()),
+        ));
+        sw_no_proc.copy_streetscape_topology_from(&pw_on.street);
+        let pw_no_proc = PropsWorld::new(sw_no_proc, pw_off.js.clone(), pw_off.std.clone());
+        pw_no_proc.install_furniture(&city.buildings).unwrap();
+        let no_proc = tally(&pw_no_proc);
+        assert_eq!(
+            no_proc.signs, off.signs,
+            "--no-procedural-signs must restore exact Hero Corridor sign post count"
+        );
+    }
+
+    #[test]
+    fn streetscape_regional_signals_support_us_eu_and_jp_styles() {
+        use eo_data::standards::SignalPlacementStyle;
+        use eo_data::street_contract::{SignalHeadKind, SignalHeadSpec};
+
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
+        let mut o = eo_street::StreetOptions::load().unwrap();
+        o.streetscape = true;
+        let lift = o.open_ground_lift;
+        let sw = Arc::new(StreetWorld::build(
+            o,
+            eo_street::StreetCity {
+                segments: vec![],
+                intersections: vec![],
+                crossings: vec![],
+                crossing_nodes: vec![],
+                continental: vec![],
+            },
+            eo_street::Terrain { grid, carpet_lift: lift },
+            eo_street::BuildingIndex::new(vec![]),
+        ));
+        let std = Standards::load(&CaStandards::load(&paths).unwrap()).unwrap();
+        let js = Arc::new(JsProps::load().unwrap());
+        let pw = PropsWorld::new(sw, js, std);
+
+        let specs = vec![
+            // US far-side mast arm
+            SignalHeadSpec {
+                id: 1,
+                junction_id: 100,
+                kind: SignalHeadKind::VehicleVertical3,
+                placement: SignalPlacementStyle::FarSideMastArm,
+                pole_pos_3d: [10.0, 0.0, 10.0],
+                head_pos_3d: [16.0, 5.8, 10.0],
+                face_yaw_rad: 0.0,
+                arm_length_m: 6.0,
+                lens_order: [0, 1, 2],
+                lane_ids: vec![1],
+                phase_ids: vec![0],
+                level_id: 0,
+            },
+            // EU near-side pole (no mast arm)
+            SignalHeadSpec {
+                id: 2,
+                junction_id: 200,
+                kind: SignalHeadKind::VehicleVertical3,
+                placement: SignalPlacementStyle::NearSidePole,
+                pole_pos_3d: [40.0, 0.0, 10.0],
+                head_pos_3d: [40.0, 2.8, 10.0],
+                face_yaw_rad: 0.0,
+                arm_length_m: 0.0,
+                lens_order: [0, 1, 2],
+                lane_ids: vec![2],
+                phase_ids: vec![0],
+                level_id: 0,
+            },
+            // JP horizontal overhead (lens_order [2, 1, 0])
+            SignalHeadSpec {
+                id: 3,
+                junction_id: 300,
+                kind: SignalHeadKind::VehicleHorizontal3,
+                placement: SignalPlacementStyle::HorizontalOverhead,
+                pole_pos_3d: [70.0, 0.0, 10.0],
+                head_pos_3d: [75.0, 5.5, 10.0],
+                face_yaw_rad: 0.0,
+                arm_length_m: 5.0,
+                lens_order: [2, 1, 0],
+                lane_ids: vec![3],
+                phase_ids: vec![0],
+                level_id: 0,
+            },
+        ];
+
+        let props = signals::plan_streetscape_signal_specs(&pw, &specs);
+        let poles: Vec<_> = props.iter().filter(|p| p.model == Model::SignalPole).collect();
+        let arms: Vec<_> = props.iter().filter(|p| p.model == Model::MastArm).collect();
+        let heads: Vec<_> = props.iter().filter(|p| p.model == Model::SignalHead).collect();
+        assert_eq!(poles.len(), 3, "US + EU + JP should emit 3 poles");
+        assert_eq!(arms.len(), 2, "US + JP emit mast arms; EU near-side pole omits mast arm");
+        assert_eq!(heads.len(), 3, "US + EU + JP should emit 3 signal heads");
+        assert!(poles.iter().any(|p| p.variant == 0), "EU near-side pole uses variant=0");
+        assert!(heads.iter().any(|h| h.variant == 2), "EU near-side head uses near-side variant=2");
+        assert!(
+            heads.iter().any(|h| h.scale[0] > h.scale[1]),
+            "JP horizontal overhead head must preserve wide horizontal aspect"
+        );
+    }
+
+    #[test]
+    fn streetscape_procedural_signs_fill_gaps_and_respect_kill_switch() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
+        let rings: Vec<Vec<[f64; 2]>> = city
+            .buildings
+            .iter()
+            .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+            .collect();
+        let std = Standards::load(&CaStandards::load(&paths).unwrap()).unwrap();
+        let js = Arc::new(JsProps::load().unwrap());
+
+        let mut o_on = eo_street::StreetOptions::load().unwrap();
+        o_on.streetscape = true;
+        o_on.procedural_signs = true;
+        let lift = o_on.open_ground_lift;
+        let sw_on = Arc::new(StreetWorld::build(
+            o_on,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid: grid.clone(), carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings.clone()),
+        ));
+        sw_on.prebuild_streetscape_topology(Some(&city));
+        let pw_on = PropsWorld::new(sw_on.clone(), js.clone(), std.clone());
+
+        let mut o_no_proc = eo_street::StreetOptions::load().unwrap();
+        o_no_proc.streetscape = true;
+        o_no_proc.procedural_signs = false;
+        let sw_no_proc = Arc::new(StreetWorld::build(
+            o_no_proc,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid, carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings),
+        ));
+        sw_no_proc.copy_streetscape_topology_from(&sw_on);
+        let pw_no_proc = PropsWorld::new(sw_no_proc, js, std);
+
+        let sample_tiles = [(-1, 2), (0, 2), (14, -13)];
+        let mut proc_added = 0usize;
+        for tk in sample_tiles {
+            let base = signs::plan_tile(&pw_on, tk);
+            let existing: Vec<[f64; 2]> = base
+                .iter()
+                .filter(|p| matches!(p.model, Model::SignPole | Model::SignPost))
+                .map(|p| [p.pos[0], p.pos[2]])
+                .collect();
+            let extra_on = signs::plan_streetscape_signs(&pw_on, tk, &existing);
+            let extra_off = signs::plan_streetscape_signs(&pw_no_proc, tk, &existing);
+            proc_added += extra_on
+                .iter()
+                .filter(|p| matches!(p.model, Model::SignPole | Model::SignPost))
+                .count();
+            assert!(
+                extra_off.is_empty(),
+                "tile {tk:?}: --no-procedural-signs must suppress all procedural sign emission"
+            );
+        }
+        assert!(
+            proc_added > 0,
+            "expected procedural signs to fill gaps behind SF surveyed inventory across Market/Van Ness & downtown"
+        );
     }
 }

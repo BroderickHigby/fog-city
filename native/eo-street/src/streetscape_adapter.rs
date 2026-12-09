@@ -26,7 +26,8 @@ use eo_streetscape::paving_material::{
 };
 use eo_streetscape::structures_handoff::StructuresHandoff;
 use eo_streetscape::{
-    StreetscapeBuildOptions, StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, stable_id,
+    CityStreetTopology, StreetscapeBuildOptions, StreetscapeWorld, SurfaceKind, VertexSemantics,
+    sem_flags, stable_id,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -366,9 +367,385 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
     }
 }
 
+/// Global terrain elevation sampler backed by `StreetWorld` for Phase I citywide
+/// `CityStreetTopology` construction (runs off-thread once per world load).
+struct StreetWorldGlobalSampler<'a>(&'a StreetWorld);
+
+impl ElevationSampler for StreetWorldGlobalSampler<'_> {
+    fn sample_ground(&self, x: f64, z: f64) -> f64 {
+        let g_raw = self.0.terrain.ground(x, z);
+        let floor = self.0.carpet_y(x, z) - 0.36;
+        g_raw.max(floor)
+    }
+}
+
+/// Bundled `us-ca-sf` rulebook cached once per process.
+fn sf_rulebook() -> &'static eo_data::standards::Rulebook {
+    static SF_RULEBOOK: std::sync::OnceLock<eo_data::standards::Rulebook> =
+        std::sync::OnceLock::new();
+    SF_RULEBOOK.get_or_init(|| {
+        eo_data::standards::Rulebook::bundled("us-ca-sf")
+            .expect("bundled us-ca-sf rulebook must parse")
+    })
+}
+
+/// Threshold distinguishing the real San Francisco `StreetCity` (~96,657 segments) from small
+/// synthetic unit-test cities constructed in-memory.
+const REAL_SF_MIN_SEGMENTS: usize = 10_000;
+
 impl StreetWorld {
+    /// Prebuild and cache Phase I citywide `CityStreetTopology` + `SourceNetwork` from
+    /// `SfSurveyBundle` off-thread (e.g. inside `eo-app/src/streets.rs::spawn`). No-op when
+    /// `--streetscape` is off or already populated.
+    pub fn prebuild_streetscape_topology(&self, city: Option<&eo_data::City>) {
+        if !self.o.streetscape {
+            return;
+        }
+        {
+            let guard = self.streetscape_topology.lock().unwrap();
+            if guard.is_some() {
+                return;
+            }
+        }
+        let built = self.build_citywide_streetscape_topology(city);
+        let mut guard = self.streetscape_topology.lock().unwrap();
+        if guard.is_none() {
+            *guard = Some(built);
+        }
+    }
+
+    /// Install a prebuilt Phase I `(CityStreetTopology, SourceNetwork)` pair explicitly
+    /// (for tests or shared builds).
+    pub fn install_streetscape_topology(
+        &self,
+        topo: Arc<CityStreetTopology>,
+        source: Arc<SourceNetwork>,
+    ) {
+        *self.streetscape_topology.lock().unwrap() = Some(Some((topo, source)));
+        self.streetscape_cache.lock().unwrap().clear();
+    }
+
+    /// Share an already-built Phase I `CityStreetTopology` + `SourceNetwork` from `other`
+    /// (e.g. during stage-A6 `eo-structures::build_joined` street rebuilds) without re-running
+    /// Phase I S0-S2.
+    pub fn copy_streetscape_topology_from(&self, other: &StreetWorld) {
+        let existing = other.streetscape_topology.lock().unwrap().clone();
+        if let Some(val) = existing {
+            *self.streetscape_topology.lock().unwrap() = Some(val);
+        }
+    }
+
+    /// Access the cached Phase I citywide `(CityStreetTopology, SourceNetwork)` when
+    /// `--streetscape` is active, lazily building it once for real SF worlds if not already
+    /// prebuilt off-thread. Returns `None` when `--streetscape` is off or on synthetic
+    /// non-SF unit-test worlds.
+    pub fn streetscape_topology(
+        &self,
+    ) -> Option<(Arc<CityStreetTopology>, Arc<SourceNetwork>)> {
+        if !self.o.streetscape {
+            return None;
+        }
+        {
+            let guard = self.streetscape_topology.lock().unwrap();
+            if let Some(cached) = guard.as_ref() {
+                return cached.clone();
+            }
+        }
+        let built = self.build_citywide_streetscape_topology(None);
+        let mut guard = self.streetscape_topology.lock().unwrap();
+        if let Some(cached) = guard.as_ref() {
+            return cached.clone();
+        }
+        *guard = Some(built.clone());
+        built
+    }
+
+    fn build_citywide_streetscape_topology(
+        &self,
+        city: Option<&eo_data::City>,
+    ) -> Option<(Arc<CityStreetTopology>, Arc<SourceNetwork>)> {
+        if self.city.segments.len() < REAL_SF_MIN_SEGMENTS {
+            return None;
+        }
+        let t0 = std::time::Instant::now();
+        let paths = eo_data::DataPaths::discover().ok()?;
+        let bundle = eo_data::sf_surveys::SfSurveyBundle::load(&paths).ok()?;
+        let mut source = SourceNetwork::from_sf_bundle("sf-citywide", &bundle, city, None);
+        if source.buildings.is_empty() && !self.buildings.rings.is_empty() {
+            source.buildings = self.buildings.rings.clone();
+        }
+        // Enrich `SourceNetwork` ways with San Francisco's surveyed `StreetCity` centerlines,
+        // per-block carriageway widths (`e.half * 2.0`), per-side sidewalk widths (`e.walks`),
+        // and median widths keyed by OSM way ID:
+        // - Ground non-motorway ways covered by `self.plan.entries` adopt `StreetCity`'s exact
+        //   building-cleared polylines and per-block widths/sidewalks while retaining ALL
+        //   `SfSurveyBundle` attributes (`sf-bikeways`, `sf-parking-osm`, `sf-street-survey`,
+        //   `sf-traffic-turns`, transit, speed limits) so `eo-props` and `City.buildings` align
+        //   to the millimetre across the entire city!
+        // - Grade-separated ways (`bridge`, `tunnel`, `layer != 0`, motorways/ramps, or any way
+        //   owning a `structure_leg`) stay intact from `SourceNetwork::from_sf_bundle` so ZERO
+        //   elevated/tunnel/ramp ways are ever dropped before Phase I `StructuresHandoff`!
+        let mut seg_by_way: HashMap<&str, &crate::city::Segment> =
+            HashMap::with_capacity(self.city.segments.len());
+        for seg in &self.city.segments {
+            if let Some(sid) = seg.street_id.as_deref() {
+                let norm = sid.strip_prefix("sf-street-").unwrap_or(sid);
+                if !norm.is_empty() {
+                    seg_by_way.entry(norm).or_insert(seg);
+                }
+            }
+        }
+        let mut entries_by_way: HashMap<&str, (bool, Vec<usize>)> = HashMap::new();
+        for (ei, e) in self.plan.entries.iter().enumerate() {
+            let seg = &self.city.segments[e.road];
+            let Some(sid) = seg.street_id.as_deref() else {
+                continue;
+            };
+            let norm = sid.strip_prefix("sf-street-").unwrap_or(sid);
+            if norm.is_empty() {
+                continue;
+            }
+            let slot = entries_by_way.entry(norm).or_insert_with(|| (false, Vec::new()));
+            if e.structure_leg.is_some() || seg.separated {
+                slot.0 = true;
+            } else if e.points.len() >= 2 {
+                slot.1.push(ei);
+            }
+        }
+        let poly_len = |pts: &[[f64; 2]]| -> f64 {
+            pts.windows(2)
+                .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+                .sum()
+        };
+        let project_s_and_dir = |pts: &[[f64; 2]], q: [f64; 2]| -> (f64, [f64; 2]) {
+            let mut best_d2 = f64::INFINITY;
+            let mut best_s = 0.0;
+            let mut best_dir = [
+                pts.last().unwrap()[0] - pts[0][0],
+                pts.last().unwrap()[1] - pts[0][1],
+            ];
+            let mut acc = 0.0;
+            for w in pts.windows(2) {
+                let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                let seg_len = dx.hypot(dz);
+                let l2 = seg_len * seg_len;
+                if l2 >= 1e-12 {
+                    let t = (((q[0] - w[0][0]) * dx + (q[1] - w[0][1]) * dz) / l2).clamp(0.0, 1.0);
+                    let px = w[0][0] + dx * t;
+                    let pz = w[0][1] + dz * t;
+                    let d2 = (q[0] - px).powi(2) + (q[1] - pz).powi(2);
+                    if d2 < best_d2 {
+                        best_d2 = d2;
+                        best_s = acc + t * seg_len;
+                        best_dir = [dx, dz];
+                    }
+                }
+                acc += seg_len;
+            }
+            (best_s, best_dir)
+        };
+        for w in &mut source.ways {
+            if w.points.len() < 2 {
+                continue;
+            }
+            let norm = w.id.strip_prefix("sf-street-").unwrap_or(&w.id);
+            let is_motorway = matches!(
+                w.highway.as_str(),
+                "motorway" | "motorway_link" | "trunk_link"
+            );
+            let mut aligned_ground = false;
+            if !is_motorway && !w.bridge && !w.tunnel && w.layer == 0 {
+                if let Some((false, eis)) = entries_by_way.get(norm) {
+                    if !eis.is_empty() {
+                        let w_len = poly_len(&w.points);
+                        let e_len: f64 = eis.iter().map(|&ei| self.plan.entries[ei].length).sum();
+                        if w_len > 0.5 && e_len >= w_len * 0.70 && e_len <= w_len * 1.35 {
+                            // Orient each `Entry` along `w`'s forward direction and chain them
+                            // back into ONE continuous polyline matching `w` (zero artificial
+                            // degree-2 splits, zero shifted carriageways vs `eo-props`).
+                            let mut pieces: Vec<(f64, Vec<[f64; 2]>, f64, f64, f64, usize)> =
+                                Vec::with_capacity(eis.len());
+                            for &ei in eis {
+                                let e = &self.plan.entries[ei];
+                                let mut pts = e.points.clone();
+                                let e_mid = e.points[e.points.len() / 2];
+                                let e_dir = [
+                                    e.points.last().unwrap()[0] - e.points[0][0],
+                                    e.points.last().unwrap()[1] - e.points[0][1],
+                                ];
+                                let (s_mid, w_dir) = project_s_and_dir(&w.points, e_mid);
+                                let same_dir = e_dir[0] * w_dir[0] + e_dir[1] * w_dir[1] >= 0.0;
+                                if !same_dir {
+                                    pts.reverse();
+                                }
+                                let (wr, wl) = if same_dir {
+                                    (e.walks[0], e.walks[1])
+                                } else {
+                                    (e.walks[1], e.walks[0])
+                                };
+                                pieces.push((s_mid, pts, e.half * 2.0, wr, wl, ei));
+                            }
+                            pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+                            let mut chained: Vec<[f64; 2]> = Vec::new();
+                            let mut contiguous = true;
+                            for (_, pts, _, _, _, _) in &pieces {
+                                if chained.is_empty() {
+                                    chained.extend_from_slice(pts);
+                                } else {
+                                    let last = *chained.last().unwrap();
+                                    let first = pts[0];
+                                    let gap = (last[0] - first[0]).hypot(last[1] - first[1]);
+                                    if gap <= 0.5 {
+                                        chained.extend_from_slice(&pts[1..]);
+                                    } else if gap <= 2.5 {
+                                        chained.extend_from_slice(pts);
+                                    } else {
+                                        contiguous = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            if contiguous && chained.len() >= 2 {
+                                let d0 = (chained[0][0] - w.points[0][0])
+                                    .hypot(chained[0][1] - w.points[0][1]);
+                                let d1 = (chained.last().unwrap()[0] - w.points.last().unwrap()[0])
+                                    .hypot(chained.last().unwrap()[1] - w.points.last().unwrap()[1]);
+                                if d0 <= 4.0 && d1 <= 4.0 {
+                                    w.points = chained;
+                                    aligned_ground = true;
+                                }
+                            }
+                            // Apply per-way surveyed width (minimum valid `e.half * 2.0` so
+                            // narrower blocks never encroach onto `eo-props` sidewalks) and
+                            // per-side sidewalk widths from `StreetCity`.
+                            let min_w = pieces
+                                .iter()
+                                .map(|p| p.2)
+                                .filter(|&v| v.is_finite() && v >= 2.05)
+                                .fold(f64::INFINITY, f64::min);
+                            if min_w.is_finite() {
+                                w.width_m = Some(min_w);
+                            }
+                            let min_wr = pieces
+                                .iter()
+                                .map(|p| p.3)
+                                .filter(|&v| v > 0.1)
+                                .fold(f64::INFINITY, f64::min);
+                            let min_wl = pieces
+                                .iter()
+                                .map(|p| p.4)
+                                .filter(|&v| v > 0.1)
+                                .fold(f64::INFINITY, f64::min);
+                            if w.sidewalk_right_m.is_none_or(|v| v <= 0.1) && min_wr.is_finite() {
+                                w.sidewalk_right_m = Some(min_wr);
+                            }
+                            if w.sidewalk_left_m.is_none_or(|v| v <= 0.1) && min_wl.is_finite() {
+                                w.sidewalk_left_m = Some(min_wl);
+                            }
+                        }
+                    }
+                }
+            }
+            if !aligned_ground {
+                let w_dir = [
+                    w.points.last().unwrap()[0] - w.points[0][0],
+                    w.points.last().unwrap()[1] - w.points[0][1],
+                ];
+                if let Some(seg) = seg_by_way.get(norm) {
+                    if w.width_m.is_none() && seg.width.is_finite() && seg.width >= 2.05 {
+                        w.width_m = Some(seg.width);
+                    }
+                    if w.median_width_m.is_none() && seg.median > 0.2 {
+                        w.median_width_m = Some(seg.median);
+                    }
+                    if !is_motorway && !w.bridge && !w.tunnel {
+                        let s_dir = if seg.points.len() >= 2 {
+                            [
+                                seg.points.last().unwrap()[0] - seg.points[0][0],
+                                seg.points.last().unwrap()[1] - seg.points[0][1],
+                            ]
+                        } else {
+                            w_dir
+                        };
+                        let same_dir = w_dir[0] * s_dir[0] + w_dir[1] * s_dir[1] >= 0.0;
+                        let (sr, sl) = if same_dir {
+                            (seg.sidewalk_left, seg.sidewalk_right)
+                        } else {
+                            (seg.sidewalk_right, seg.sidewalk_left)
+                        };
+                        if w.sidewalk_right_m.is_none_or(|v| v <= 0.1) {
+                            if let Some(v) = sr
+                                .filter(|&v| v > 0.1)
+                                .or_else(|| seg.sidewalk_w.filter(|&v| v > 0.1))
+                            {
+                                w.sidewalk_right_m = Some(v);
+                            }
+                        }
+                        if w.sidewalk_left_m.is_none_or(|v| v <= 0.1) {
+                            if let Some(v) = sl
+                                .filter(|&v| v > 0.1)
+                                .or_else(|| seg.sidewalk_w.filter(|&v| v > 0.1))
+                            {
+                                w.sidewalk_left_m = Some(v);
+                            }
+                        }
+                    }
+                }
+            } else if let Some(seg) = seg_by_way.get(norm) {
+                if w.median_width_m.is_none() && seg.median > 0.2 {
+                    w.median_width_m = Some(seg.median);
+                }
+            }
+        }
+        // Subdivide long straight ways to <= 8.0 m (matching terrain elevation grid resolution)
+        // so corridors hug steep San Francisco hill crests without chord sag. Endpoints remain
+        // untouched so tile-invariant `corridor_stable_id` is unaffected.
+        for w in &mut source.ways {
+            if w.points.len() >= 2 {
+                w.points = subdivide_polyline_max_step(&w.points, 8.0);
+            }
+        }
+        // Merge any surveyed city crossing points missing from `sf-street-survey` midblock records.
+        let mut xing_cells: HashSet<(i32, i32)> = source
+            .crossings
+            .iter()
+            .map(|p| ((p[0] / 4.0).floor() as i32, (p[1] / 4.0).floor() as i32))
+            .collect();
+        for &(p, _) in &self.city.crossing_nodes {
+            if xing_cells.insert(((p[0] / 4.0).floor() as i32, (p[1] / 4.0).floor() as i32)) {
+                source.crossings.push(p);
+            }
+        }
+        for &p in &self.city.continental {
+            if xing_cells.insert(((p[0] / 4.0).floor() as i32, (p[1] / 4.0).floor() as i32)) {
+                source.crossings.push(p);
+            }
+        }
+        let rb = sf_rulebook();
+        // When `--driveway-cuts` is active, also include installed kit/Blender garage doors.
+        if self.o.driveway_cuts {
+            if let Ok(kit_driveways) = crate::driveway_cuts::extract_kit_garage_driveways(self, rb) {
+                source.driveways.extend(kit_driveways);
+            }
+        }
+        let sampler = StreetWorldGlobalSampler(self);
+        let topo = StreetscapeWorld::build_topology(&source, rb, &sampler, self.o.auto_merge_gaps)
+            .ok()?;
+        eprintln!(
+            "startup: streetscape Phase I CityStreetTopology: {} corridors, {} clusters, {} level seams, {} auto-merged gaps, {} handoff corridors in {:.0} ms",
+            topo.network.corridors.len(),
+            topo.network.clusters.len(),
+            topo.network.level_seams.len(),
+            topo.network.auto_merged_gaps,
+            topo.handoff.corridors.len(),
+            t0.elapsed().as_secs_f64() * 1e3
+        );
+        Some((Arc::new(topo), Arc::new(source)))
+    }
+
     /// Lazily build and cache the `eo-streetscape` solved world for 128 m tile `key`
-    /// (plus a 32 m neighbor halo so tile boundaries and junctions solve seamlessly).
+    /// using Phase I `CityStreetTopology` + Phase II `build_tile_from_topology` (falling back
+    /// to tile-local build only on synthetic unit-test worlds without a prebuilt topology).
     /// Returns `None` when `--streetscape` is off.
     pub fn streetscape_tile(&self, key: (i32, i32)) -> Option<Arc<StreetscapeWorld>> {
         if !self.o.streetscape {
@@ -405,6 +782,49 @@ impl StreetWorld {
     pub fn streetscape_handoff(&self, key: (i32, i32)) -> Option<StructuresHandoff> {
         let sw = self.streetscape_tile(key)?;
         Some(sw.handoff.clone())
+    }
+
+    /// Authoritative procedural `SignSpec`s owned by 128 m tile `key` when `--streetscape`
+    /// and `procedural_signs` (`--no-procedural-signs` off) are enabled.
+    pub fn streetscape_signs(&self, key: (i32, i32)) -> Vec<eo_data::street_contract::SignSpec> {
+        if !self.o.streetscape || !self.o.procedural_signs {
+            return Vec::new();
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        sw.contract
+            .signs
+            .iter()
+            .filter(|s| {
+                crate::tile_key(s.pos_3d[0], s.pos_3d[2]) == key && seen.insert(s.id)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Authoritative regional `SignalHeadSpec`s whose pole stands in 128 m tile `key` when
+    /// `--streetscape` is enabled.
+    pub fn streetscape_signal_heads(
+        &self,
+        key: (i32, i32),
+    ) -> Vec<eo_data::street_contract::SignalHeadSpec> {
+        if !self.o.streetscape {
+            return Vec::new();
+        }
+        let Some(sw) = self.streetscape_tile(key) else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        sw.contract
+            .signal_heads
+            .iter()
+            .filter(|h| {
+                crate::tile_key(h.pole_pos_3d[0], h.pole_pos_3d[2]) == key && seen.insert(h.id)
+            })
+            .cloned()
+            .collect()
     }
 
     /// Nearest solved `eo-streetscape` ground curb ramp `(kerb_point, outward_normal, width_m)`
@@ -658,12 +1078,18 @@ impl StreetWorld {
         (y0, [gx as f32, gz as f32])
     }
 
-    /// Build live `StructuresHandoff` sections and gore joins directly from S1–S2
-    /// (`clean_network` + `build_sections` + `build_structures_handoff`) for every
-    /// grade-separated / highway / ramp corridor touching `keys` — zero S3–S9 tile
-    /// mesh generation on startup (< 25 ms citywide instead of minutes).
+    /// Return the authoritative Phase I global `StructuresHandoff` (sections, merge/diverge
+    /// gores, `LevelSeam` touchdown heights, and lower-clearance zones) when Phase I
+    /// `CityStreetTopology` is active, falling back to S1-S2 synthesis over `keys` on
+    /// synthetic non-SF worlds.
     pub fn streetscape_handoff_for_keys(&self, keys: &[(i32, i32)]) -> StructuresHandoff {
-        if !self.o.streetscape || keys.is_empty() {
+        if !self.o.streetscape {
+            return StructuresHandoff::default();
+        }
+        if let Some((topo, _)) = self.streetscape_topology() {
+            return topo.handoff.clone();
+        }
+        if keys.is_empty() {
             return StructuresHandoff::default();
         }
         let Ok(rb) = eo_data::standards::Rulebook::bundled("us-ca-sf") else {
@@ -3122,10 +3548,11 @@ impl StreetWorld {
         }
     }
 
-    /// Self-contained tile-local anti-fight and verge tuck guard on a native `eo-streetscape`
-    /// tile mesh. Because EVERY paved triangle AND EVERY verge skirt is strictly clipped to
-    /// `[x0..x1] x [z0..z1]`, no two neighboring tiles overlap in 2D, so a single local pass
-    /// guarantees `fights == 0` and `verge pokes == 0` with zero 3x3 neighbor rebuild cost!
+    /// Self-contained tile-local hillside verge tuck guard on a native `eo-streetscape`
+    /// tile mesh. Native `eo-streetscape` paved walkable triangles are already overlap-free
+    /// and cross-tile vertex-welded (`0.000 mm` seam step), so paved anti-fight triangle drops
+    /// (`run_local_paved_antifight` / `drop_tri_isolated`) MUST NOT run on them — only hillside
+    /// `Layer::Verge` skirts are tucked strictly underneath overlapping paving.
     fn run_native_streetscape_antifight_and_tuck(
         &self,
         key: (i32, i32),
@@ -3136,8 +3563,6 @@ impl StreetWorld {
             return;
         }
         let mut isolated_tri: HashSet<usize> = HashSet::new();
-        let mut cum_drop: HashMap<usize, f64> = HashMap::new();
-        run_local_paved_antifight(key, mesh, &mut isolated_tri, &mut cum_drop, None);
 
         let verge_tris: Vec<usize> = mesh
             .layers
@@ -3409,6 +3834,68 @@ impl StreetWorld {
     }
 
     fn build_streetscape_tile(&self, key: (i32, i32)) -> Option<StreetscapeWorld> {
+        let rb = sf_rulebook();
+        let overlay = if self.o.real_paving {
+            self.streetscape_paving_overlay
+                .get_or_init(|| {
+                    crate::special_paving::build_city_overlay(&self.city, rb)
+                        .ok()
+                        .map(Arc::new)
+                })
+                .as_deref()
+        } else {
+            None
+        };
+
+        // Phase II cook from authoritative Phase I `CityStreetTopology`:
+        // adjacent 128 m tiles inherit mathematically identical frozen cluster centers,
+        // tile-invariant `corridor.id`/`lane.id`, `corridor_enclosed_sides`, and `LevelSeam` welds!
+        // Switchback/stairway tiles (`--switchback-streets`, ~4 tiles citywide) fall through to
+        // `build_streetscape_tile_local` so `prepare_switchback_source` runs across the full chain.
+        let use_switchback_local = self.o.switchback_streets && {
+            let (has_sb, has_steps) = self.switchback_tile_flags(key);
+            has_sb || has_steps
+        };
+        if !use_switchback_local {
+            if let Some((topo, source)) = self.streetscape_topology() {
+                let has_corr = topo
+                    .tile_corridors
+                    .get(&key)
+                    .is_some_and(|v| !v.is_empty());
+                let has_cl = topo
+                    .tile_clusters
+                    .get(&key)
+                    .is_some_and(|v| !v.is_empty());
+                if !has_corr && !has_cl {
+                    return self.build_streetscape_tile_local(key, rb, overlay);
+                }
+                let sampler = StreetWorldSampler::for_tile(self, key);
+                let opts = StreetscapeBuildOptions {
+                    paving_overlay: overlay,
+                    real_paving: self.o.real_paving,
+                    switchback_streets: false,
+                    auto_merge_gaps: self.o.auto_merge_gaps,
+                    procedural_signs: self.o.procedural_signs,
+                };
+                return StreetscapeWorld::build_tile_from_topology(
+                    &topo, &source, key, rb, &sampler, opts,
+                )
+                .ok();
+            }
+        }
+
+        self.build_streetscape_tile_local(key, rb, overlay)
+    }
+
+    /// Fallback tile-local builder used only when a unit test constructs a synthetic `StreetWorld`
+    /// without a Phase I `CityStreetTopology`, or for `--switchback-streets` tiles requiring
+    /// chain-wide `prepare_switchback_source` geometry.
+    fn build_streetscape_tile_local(
+        &self,
+        key: (i32, i32),
+        rb: &eo_data::standards::Rulebook,
+        overlay: Option<&eo_streetscape::paving_material::PavingOverlay>,
+    ) -> Option<StreetscapeWorld> {
         let x0 = key.0 as f64 * STREET_TILE_M;
         let z0 = key.1 as f64 * STREET_TILE_M;
         // 72 m halo (within the 3x3 fetched 128 m tile neighborhood) so intersections,
@@ -3569,12 +4056,8 @@ impl StreetWorld {
             }
         }
         let sampler = StreetWorldSampler::for_tile(self, key);
-        static SF_RULEBOOK: std::sync::OnceLock<eo_data::standards::Rulebook> =
-            std::sync::OnceLock::new();
-        let rb = SF_RULEBOOK.get_or_init(|| {
-            eo_data::standards::Rulebook::bundled("us-ca-sf")
-                .expect("bundled us-ca-sf rulebook must parse")
-        });
+        // Canonical sorted way-ID order so even fallback tile-local builds never drift by scan order.
+        net.ways.sort_by(|a, b| a.id.cmp(&b.id));
         // Ultra-fast O(N) zero-copy pre-check: on 99.9% of city tiles this returns `None`
         // in ~0.02 ms with ZERO building extraction, ZERO cloning, and ZERO i_overlay work!
         let mut sb_aabb = if self.o.switchback_streets {
@@ -3620,28 +4103,14 @@ impl StreetWorld {
             }
         }
         let has_stairway = self.o.switchback_streets && net.ways.iter().any(|w| w.stairway);
-        if self.o.real_paving || sb_aabb.is_some() || has_stairway {
-            let overlay = if self.o.real_paving {
-                self.streetscape_paving_overlay
-                    .get_or_init(|| {
-                        crate::special_paving::build_city_overlay(&self.city, rb)
-                            .ok()
-                            .map(Arc::new)
-                    })
-                    .as_deref()
-            } else {
-                None
-            };
-            let opts = StreetscapeBuildOptions {
-                paving_overlay: overlay,
-                real_paving: self.o.real_paving,
-                switchback_streets: sb_aabb.is_some() || has_stairway,
-                ..Default::default()
-            };
-            StreetscapeWorld::build_with_build_options(&net, rb, &sampler, opts).ok()
-        } else {
-            StreetscapeWorld::build_with_rulebook(&net, rb, &sampler).ok()
-        }
+        let opts = StreetscapeBuildOptions {
+            paving_overlay: overlay,
+            real_paving: self.o.real_paving,
+            switchback_streets: sb_aabb.is_some() || has_stairway,
+            auto_merge_gaps: self.o.auto_merge_gaps,
+            procedural_signs: self.o.procedural_signs,
+        };
+        StreetscapeWorld::build_with_build_options(&net, rb, &sampler, opts).ok()
     }
 
     /// Apply `--streetscape` S8-S9 post-pass to `mesh` for tile `key`:

@@ -1187,6 +1187,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--street-pbr" | "--no-street-pbr"
             | "--street-survey" | "--no-street-survey"
             | "--streetscape" | "--no-streetscape"
+            | "--auto-merge" | "--no-auto-merge"
+            | "--procedural-signs" | "--no-procedural-signs"
+            | "--streetscape-traffic-laws" | "--no-streetscape-traffic-laws"
             | "--streetscape-look" | "--no-streetscape-look"
             | "--smooth-curb-step" | "--no-smooth-curb-step"
             | "--sidewalk-blend" | "--no-sidewalk-blend"
@@ -1427,6 +1430,9 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --smooth-curb-step   Smooth angled pedestrian curb traversal without jumping (opt-in; --no-smooth-curb-step)\n\
     --sidewalk-blend     Automatic walkable sidewalk-to-ground blending & urban plaza stitching (opt-in; --no-sidewalk-blend)\n\
     --driveway-cuts      3D depressed driveway, drive-through, and parking-lot curb cuts in --streetscape (opt-in; --no-driveway-cuts)\n\
+    --no-auto-merge      With --streetscape: disable Phase I safe near-miss endpoint auto-merging (--auto-merge restores)\n\
+    --no-procedural-signs With --streetscape: disable procedural S7/eo-props traffic sign fill (--procedural-signs restores)\n\
+    --no-streetscape-traffic-laws With --streetscape: disable streaming StreetContract traffic laws into eo-sim (--streetscape-traffic-laws restores)\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
     --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
@@ -1784,6 +1790,25 @@ pub fn pavement_age() -> bool {
 /// Off by default; the last of it and `--no-streetscape` wins.
 pub fn streetscape() -> bool {
     last_switch("streetscape").unwrap_or(false)
+}
+
+/// `--auto-merge` / `--no-auto-merge` (under `--streetscape`): Phase I safe near-miss
+/// endpoint snapping & auto-merge (`eo_street::options::auto_merge_gaps`). Default true.
+pub fn auto_merge_gaps() -> bool {
+    last_switch("auto-merge").unwrap_or(true)
+}
+
+/// `--procedural-signs` / `--no-procedural-signs` (under `--streetscape`): S7 + `eo-props`
+/// procedural sign fill behind SF's surveyed inventory (`eo_street::options::procedural_signs`).
+/// Default true.
+pub fn procedural_signs() -> bool {
+    last_switch("procedural-signs").unwrap_or(true)
+}
+
+/// `--streetscape-traffic-laws` / `--no-streetscape-traffic-laws` (under `--streetscape`):
+/// stream lossless merged `StreetContract` traffic laws into `eo-sim`. Default true.
+pub fn streetscape_traffic_laws() -> bool {
+    last_switch("streetscape-traffic-laws").unwrap_or(true)
 }
 
 /// `--streetscape-look`: layout-driven street & sidewalk PBR/weathering
@@ -3514,6 +3539,9 @@ fn main() -> Result<()> {
     eo_kit::garages::set_ceiling(last_switch("garage-ceiling").unwrap_or(true));
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
+    eo_street::options::set_auto_merge_gaps(auto_merge_gaps());
+    eo_street::options::set_procedural_signs(procedural_signs());
+    eo_street::options::set_streetscape_traffic_laws(streetscape_traffic_laws());
     eo_street::options::set_sidewalk_blend(sidewalk_blend());
     eo_street::options::set_driveway_cuts(driveway_cuts());
     eo_street::options::set_real_paving(real_paving());

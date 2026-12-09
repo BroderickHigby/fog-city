@@ -524,6 +524,223 @@ fn arm_prop(a: &Arm) -> Prop {
     Prop { model: Model::MastArm, pos: [a.x, a.y, a.z], yaw: a.yaw, scale: [a.length as f32, 1.0, 1.0], variant: a.class.map_or(0, |c| c as u16 + 1), live: Live::None }
 }
 
+/// Plan regional `eo-streetscape` traffic signal poles, mast arms, and heads for 128 m tile `key`
+/// directly from [`eo_data::street_contract::SignalHeadSpec`] emitted by `eo-streetscape`.
+///
+/// Supports all three regional placement styles cleanly:
+/// - [`SignalPlacementStyle::FarSideMastArm`] (US): tall mast pole (`variant = 1`) + cantilevered
+///   [`Model::MastArm`] + overhead mast-mounted [`Model::SignalHead`] (`variant = 1`).
+/// - [`SignalPlacementStyle::NearSidePole`] (EU / UN Vienna / NL / UK): near-side pole
+///   (`variant = 0`, no mast arm) + pole-mounted [`Model::SignalHead`] (`variant = 2`).
+/// - [`SignalPlacementStyle::HorizontalOverhead`] (JP MLIT): tall mast pole (`variant = 1`) +
+///   [`Model::MastArm`] + horizontal-aspect overhead [`Model::SignalHead`] (`variant = 1`).
+pub fn plan_streetscape_signals(w: &PropsWorld, key: (i32, i32)) -> Vec<Prop> {
+    if !w.street.o.streetscape {
+        return Vec::new();
+    }
+    let heads = w.street.streetscape_signal_heads(key);
+    plan_streetscape_signal_specs(w, &heads)
+}
+
+/// Like [`plan_streetscape_signals`], skipping any pole within `28.0 m` of a signalized
+/// junction already planned by SF's surveyed `w.signal_nodes` in the 3x3 tile neighborhood
+/// so calibrated SF intersections never receive duplicate poles while uncovered junctions
+/// and worldwide cities get full regional signal hardware.
+pub(crate) fn plan_streetscape_signals_uncovered(w: &PropsWorld, key: (i32, i32)) -> Vec<Prop> {
+    if !w.street.o.streetscape {
+        return Vec::new();
+    }
+    let heads = w.street.streetscape_signal_heads(key);
+    if heads.is_empty() {
+        return Vec::new();
+    }
+    let mut existing_nodes: Vec<P2> = Vec::new();
+    for dj in -1..=1 {
+        for di in -1..=1 {
+            if let Some(nodes) = w.signal_nodes.get(&(key.0 + di, key.1 + dj)) {
+                for &ni in nodes {
+                    if let Some(n) = w.street.plan.nodes.get(ni as usize) {
+                        existing_nodes.push(n.position);
+                    }
+                }
+            }
+        }
+    }
+    if existing_nodes.is_empty() {
+        return plan_streetscape_signal_specs(w, &heads);
+    }
+    let filtered: Vec<_> = heads
+        .into_iter()
+        .filter(|h| {
+            !existing_nodes
+                .iter()
+                .any(|c| (c[0] - h.pole_pos_3d[0]).hypot(c[1] - h.pole_pos_3d[2]) <= 28.0)
+        })
+        .collect();
+    plan_streetscape_signal_specs(w, &filtered)
+}
+
+/// Convert a slice of [`eo_data::street_contract::SignalHeadSpec`] into regional `Prop` hardware.
+pub fn plan_streetscape_signal_specs(
+    w: &PropsWorld,
+    heads: &[eo_data::street_contract::SignalHeadSpec],
+) -> Vec<Prop> {
+    use eo_data::standards::SignalPlacementStyle;
+    use eo_data::street_contract::SignalHeadKind;
+    use std::collections::BTreeMap;
+
+    if heads.is_empty() {
+        return Vec::new();
+    }
+
+    // Group signal heads sharing one physical pole (quantized to 0.25 m) so each pole emits
+    // one `SignalPole` (+ one `MastArm` per distinct arm direction).
+    let mut by_pole: BTreeMap<(i8, i64, i64), Vec<&eo_data::street_contract::SignalHeadSpec>> =
+        BTreeMap::new();
+    for h in heads {
+        let qx = (h.pole_pos_3d[0] * 4.0).round() as i64;
+        let qz = (h.pole_pos_3d[2] * 4.0).round() as i64;
+        by_pole.entry((h.level_id, qx, qz)).or_default().push(h);
+    }
+
+    let mut out = Vec::new();
+    for ((level_id, _, _), group) in by_pole {
+        let first = group[0];
+        let px = first.pole_pos_3d[0];
+        let pz = first.pole_pos_3d[2];
+        let base_y = if level_id == 0 {
+            w.ground(px, pz)
+        } else {
+            first.pole_pos_3d[1]
+        };
+
+        let is_mast = group.iter().any(|h| {
+            matches!(
+                h.placement,
+                SignalPlacementStyle::FarSideMastArm | SignalPlacementStyle::HorizontalOverhead
+            ) && h.arm_length_m > 0.3
+        });
+
+        let mut max_head_rel_y = if is_mast { 5.5_f64 } else { 2.8_f64 };
+        let mut arm_tip: Option<(f64, f64, f64, f64)> = None; // (dist, hx, hz, rel_y)
+
+        for h in &group {
+            let rel_y = (h.head_pos_3d[1] - h.pole_pos_3d[1]).max(if is_mast { 4.8 } else { 2.3 });
+            max_head_rel_y = max_head_rel_y.max(rel_y);
+            if h.arm_length_m > 0.3
+                && matches!(
+                    h.placement,
+                    SignalPlacementStyle::FarSideMastArm | SignalPlacementStyle::HorizontalOverhead
+                )
+            {
+                let dx = h.head_pos_3d[0] - px;
+                let dz = h.head_pos_3d[2] - pz;
+                let dist = dx.hypot(dz).max(h.arm_length_m);
+                if arm_tip.is_none_or(|a| dist > a.0) {
+                    arm_tip = Some((dist, h.head_pos_3d[0], h.head_pos_3d[2], rel_y));
+                }
+            }
+        }
+
+        let pole_height = (max_head_rel_y + if is_mast { 0.65 } else { 0.40 }).max(3.0);
+        out.push(Prop {
+            model: Model::SignalPole,
+            pos: [px, base_y, pz],
+            yaw: 0.0,
+            scale: [1.0, pole_height as f32, 1.0],
+            variant: u16::from(is_mast),
+            live: Live::None,
+        });
+
+        if let Some((arm_len, tx, tz, arm_rel_y)) = arm_tip {
+            let dx = tx - px;
+            let dz = tz - pz;
+            let arm_yaw = if dx.hypot(dz) > 1e-4 {
+                (-dz).atan2(dx)
+            } else {
+                first.face_yaw_rad
+            };
+            out.push(Prop {
+                model: Model::MastArm,
+                pos: [px, base_y + arm_rel_y + 0.35, pz],
+                yaw: arm_yaw,
+                scale: [(arm_len + 0.30) as f32, 1.0, 1.0],
+                variant: 0,
+                live: Live::None,
+            });
+        }
+
+        let node_xz = [px, pz];
+        for h in group {
+            let rel_y = (h.head_pos_3d[1] - h.pole_pos_3d[1]).max(if is_mast { 4.8 } else { 2.3 });
+            let hx = h.head_pos_3d[0];
+            let hz = h.head_pos_3d[2];
+            let bearing = (h.face_yaw_rad + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU);
+            match h.kind {
+                SignalHeadKind::PedCountdown => {
+                    out.push(Prop {
+                        model: Model::PedHead,
+                        pos: [hx, base_y + rel_y, hz],
+                        yaw: h.face_yaw_rad,
+                        scale: [1.0; 3],
+                        variant: 0,
+                        live: Live::Pedestrian {
+                            node: node_xz,
+                            bearing,
+                            length_m: 12.0,
+                        },
+                    });
+                }
+                SignalHeadKind::VehicleHorizontal3 => {
+                    // JP MLIT horizontal 3-lens overhead head (lens_order [2,1,0]: G-Y-R).
+                    out.push(Prop {
+                        model: Model::SignalHead,
+                        pos: [hx, base_y + rel_y, hz],
+                        yaw: h.face_yaw_rad,
+                        scale: [1.25, 0.72, 1.0],
+                        variant: 1,
+                        live: Live::Vehicle {
+                            node: node_xz,
+                            bearing,
+                        },
+                    });
+                }
+                SignalHeadKind::VehicleVertical3
+                | SignalHeadKind::ProtectedArrow4
+                | SignalHeadKind::BikeHead
+                | SignalHeadKind::TransitBar
+                | SignalHeadKind::RampMeter2 => {
+                    let mount_variant: u16 = match h.placement {
+                        SignalPlacementStyle::NearSidePole => 2,
+                        SignalPlacementStyle::FarSideMastArm
+                        | SignalPlacementStyle::HorizontalOverhead => {
+                            if h.arm_length_m > 0.3 { 1 } else { 0 }
+                        }
+                    };
+                    let scale = match h.kind {
+                        SignalHeadKind::BikeHead | SignalHeadKind::RampMeter2 => [0.75, 0.75, 0.75],
+                        SignalHeadKind::ProtectedArrow4 => [1.0, 1.25, 1.0],
+                        _ => [1.0; 3],
+                    };
+                    out.push(Prop {
+                        model: Model::SignalHead,
+                        pos: [hx, base_y + rel_y, hz],
+                        yaw: h.face_yaw_rad,
+                        scale,
+                        variant: mount_variant,
+                        live: Live::Vehicle {
+                            node: node_xz,
+                            bearing,
+                        },
+                    });
+                }
+            }
+        }
+    }
+
+    out
+}
+
 /// Plan one signalised junction and append its props.
 pub fn plan_node(w: &PropsWorld, ni: usize, out: &mut Vec<Prop>) {
     plan_node_with(w, ni, out, &mut vec![]);

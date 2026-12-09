@@ -713,6 +713,17 @@ pub struct StreetWorld {
     /// and the marks' sizes (empty, None without the switch).
     pub kerb_stalls: Vec<[Vec<kerb_stalls::KerbStall>; 2]>,
     pub stall_dims: Option<kerb_stalls::StallDims>,
+    /// (`--streetscape`, `StreetOptions::streetscape`) Phase I citywide immutable
+    /// `CityStreetTopology` + authoritative `SourceNetwork` built once off-thread from
+    /// `SfSurveyBundle` (or `None` for synthetic non-SF unit-test worlds).
+    pub(crate) streetscape_topology: Mutex<
+        Option<
+            Option<(
+                Arc<eo_streetscape::CityStreetTopology>,
+                Arc<eo_streetscape::ingest::SourceNetwork>,
+            )>,
+        >,
+    >,
     /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
     /// solved world cache (empty when `--streetscape` is off).
     pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
@@ -975,6 +986,7 @@ impl StreetWorld {
             lots: None,
             kerb_stalls: vec![],
             stall_dims: None,
+            streetscape_topology: Mutex::new(None),
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
             streetscape_paving_overlay: std::sync::OnceLock::new(),
@@ -2165,6 +2177,22 @@ impl StreetWorld {
         if self.o.streetscape {
             if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Near) {
                 self.apply_surface_overlays(key, &mut m);
+                // Ensure surface parking lots render cleanly under `--streetscape` (from S5
+                // `access.parking_lots` when meshed natively, falling back to `self.draw_lots`
+                // on tiles without native S5 lots so lots never disappear behind early return).
+                let has_native_lots = m
+                    .semantics
+                    .iter()
+                    .any(|s| s.surface_kind == eo_streetscape::SurfaceKind::ParkingLot as u8);
+                if !has_native_lots {
+                    let had_sem = !m.semantics.is_empty();
+                    self.draw_lots(key, &mut m);
+                    if had_sem && m.semantics.len() < m.positions.len() {
+                        let mut lot_sem = eo_streetscape::VertexSemantics::default();
+                        lot_sem.surface_kind = eo_streetscape::SurfaceKind::ParkingLot as u8;
+                        m.semantics.resize(m.positions.len(), lot_sem);
+                    }
+                }
                 return m;
             }
         }

@@ -34,6 +34,10 @@ pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan
         let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
         let lift = o.open_ground_lift;
         let w = StreetWorld::from_plan(o, sc, plan, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings));
+        if w.o.streetscape {
+            // Build Phase I `CityStreetTopology` strictly off-thread once per world load.
+            w.prebuild_streetscape_topology(Some(&city));
+        }
         eprintln!("startup: street world {:.0} ms after its plan", t.elapsed().as_secs_f64() * 1e3);
         Ok(Arc::new(w))
     })
