@@ -740,6 +740,10 @@ impl Flags {
                 "--warmup" => args.warmup = val()?.parse()?,
                 "--cache" => args.cache_dir = Some(val()?.into()),
                 "--no-cache" => args.no_cache = true,
+                "--no-street-world-cache" => args.no_street_world_cache = true,
+                "--no-shop-light-cache" => args.shop_light_cache = false,
+                "--no-structures-cache" => args.no_structures_cache = true,
+                "--no-lawn-blades-cache" => args.no_lawn_blades_cache = true,
                 "--no-models" => args.models = false,
                 "--no-kit" => args.kit = false,
                 "--no-shadows" => args.look.shadows = false,
@@ -870,9 +874,12 @@ impl Flags {
                 "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // main's `roofs_flags`
                 "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-cinematic" | "--no-garage-cinematic" | "--garage-grime" | "--no-garage-grime" | "--ref-lookdev" | "--no-ref-lookdev" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {} // main: the car parks and garages
                 s if crate::SUBWAY_SWITCHES.contains(&s) => {} // main: underground stations (opt-in, `subway_flags`)
+                // the map's marks over its cartography (map_pois.rs), and only its places built by hand
+                "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
+                s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {} // eo-data tables.rs: every data table from the binary's built-in copy
                 "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
                 flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
@@ -1052,6 +1059,10 @@ fn default_args() -> Args {
         terrain_lod: true,
         cache_dir: None,
         no_cache: false,
+        no_street_world_cache: false,
+        shop_light_cache: true,
+        no_structures_cache: false,
+        no_lawn_blades_cache: false,
         stream_threads: 6,
         stream_radius: f32::INFINITY,
         segments: None,
@@ -1346,9 +1357,10 @@ fn gpu() -> Result<GpuContext> {
     GpuContext::new(GpuContext::create_instance(&opts), None, opts)
 }
 
-fn make_ui(ctx: &GpuContext, city: &eo_data::City, land: Option<&eo_data::LandCover>, repo_root: &std::path::Path, settings: Option<PathBuf>, tunnels: bool) -> Ui {
+fn make_ui(ctx: &GpuContext, city: &eo_data::City, land: Option<&eo_data::LandCover>, paths: &eo_data::DataPaths, settings: Option<PathBuf>, tunnels: bool) -> Ui {
     let t = Instant::now();
-    let ui = Ui::new(&ctx.device, &ctx.queue, Some(repo_root), settings, Some(eo_ui::MapInputs { city, land, tunnels, backdrop_centre: crate::bench::spawn() }));
+    let pois = crate::map_pois::build(paths, city);
+    let ui = Ui::new(&ctx.device, &ctx.queue, Some(&paths.repo_root), settings, Some(eo_ui::MapInputs { city, land, tunnels, pois: Some(&pois), backdrop_centre: crate::bench::spawn() }));
     eprintln!("ui: ready in {:.0} ms (map mesh {:.0} ms)", t.elapsed().as_secs_f64() * 1e3, ui.map_mesh_ms().unwrap_or(0.0));
     ui
 }
@@ -1395,10 +1407,16 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     let city_meta = city.meta.clone();
     let land = eo_data::LandCover::load(&paths).ok();
     // Captures never touch the player's settings file.
-    let mut ui = make_ui(&ctx, city, land.as_ref(), &paths.repo_root, None, args.structures.is_some_and(|o| o.tunnels));
+    let mut ui = make_ui(&ctx, city, land.as_ref(), &paths, None, args.structures.is_some_and(|o| o.tunnels));
+    if let Some(s) = &street {
+        ui.set_map_places(crate::map_pois::places_for_run(&s.world, args)); // the places built this run (`--no-map-places`)
+    }
     let gf = eo_data::geo::GeoFrame::of_city(&city_meta);
     let heading = street.as_ref().map(|s| yaw_of(s.heading)).unwrap_or(1.2);
     let format = wgpu::TextureFormat::Rgba8Unorm;
+    // the map's layers as the run starts them: each map screen starts from these (the
+    // player's choice otherwise holds across the screens of one capture)
+    let map_layers_start = ui.map_layers();
     for name in list {
         let t0 = 100.0;
         ui.set_time(t0);
@@ -1530,8 +1548,9 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 cam_kind = Some("canyon");
                 cam_hour = 17.45;
             }
-            "map" | "map-pin" => {
+            "map" | "map-pin" | "map-places" | "map-place" | "map-lines" | "map-no-stations" | "map-no-landmarks" | "map-no-parking" | "map-fuel" => {
                 ui.capture_startup();
+                ui.set_map_layers(map_layers_start);
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Map);
                 let [px, pz] = gf.plan_xz(37.7909, -122.4014);
@@ -1543,6 +1562,48 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                     ui.map_teleport = true;
                     let [kx, kz] = gf.plan_xz(37.7898, -122.4036);
                     ui.set_map_pin(Some([kx as f32, kz as f32]));
+                } else if name == "map-places" {
+                    // `--play`'s map as the pause menu opens it: the whole city and its place pins, nothing marked.
+                    ui.map_teleport = true;
+                    ui.set_map_pin(None);
+                    ui.set_pause_map_view(None);
+                } else if let Some(layer) = name.strip_prefix("map-no-").or((name == "map-lines").then_some("lines")) {
+                    // `map-places` with one layer of marks toggled from how it starts: the transit
+                    // lines shown, or one of the others hidden (the layer toggles, `--no-map-layers`).
+                    use eo_ui::map::MapLayer;
+                    ui.map_teleport = true;
+                    ui.set_map_pin(None);
+                    ui.set_pause_map_view(None);
+                    let start = ui.map_layers();
+                    ui.set_map_layers(match layer {
+                        "lines" => start.with(MapLayer::Lines, true),
+                        "stations" => start.with(MapLayer::Stations, false),
+                        "landmarks" => start.with(MapLayer::Landmarks, false),
+                        _ => start.with(MapLayer::Parking, false),
+                    });
+                } else if name == "map-fuel" {
+                    // The fuel station's pin as `--gas-station` will add it (map_pois.rs `fuel_station`; the
+                    // site is not on this branch yet): pinned with this run's places, marked, its card.
+                    ui.map_teleport = true;
+                    if let Some(pin) = street.as_ref().and_then(|s| crate::map_pois::fuel_station_pin(&s.world.city)) {
+                        let mut pins = ui.map_places().to_vec();
+                        pins.push(pin);
+                        let i = pins.len() - 1;
+                        let at = pins[i].at;
+                        ui.set_map_places(pins);
+                        ui.set_pause_map_view(Some((at[0] + 180.0, at[1] - 120.0, eo_ui::theme::pause::LOCATE_SCALE)));
+                        ui.select_map_place(i);
+                    }
+                } else if name == "map-place" {
+                    // `--play`'s map: a place clicked (the Ferry Building, else the first place), its card.
+                    ui.map_teleport = true;
+                    let pins = ui.map_places();
+                    let pick = pins.iter().position(|p| p.name == "Ferry Building").or((!pins.is_empty()).then_some(0));
+                    if let Some(i) = pick {
+                        let at = pins[i].at;
+                        ui.set_pause_map_view(Some((at[0] + 180.0, at[1] - 120.0, eo_ui::theme::pause::LOCATE_SCALE)));
+                        ui.select_map_place(i);
+                    }
                 }
                 ui.set_screen_age(1.0);
             }
@@ -1599,7 +1660,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen_age(0.0);
                 cam_kind = Some("street");
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-clipper, hud-devlogs, clipper, clipper-tap, clipper-ready, map, map-pin, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-clipper, hud-devlogs, clipper, clipper-tap, clipper-ready, map, map-pin, map-places, map-place, map-lines, map-no-stations, map-no-landmarks, map-no-parking, map-fuel, photo, photo-look, all)"),
         }
         let mut capture_devlogs_seq = 0u64;
         if eo_render::devlog::enabled() {
@@ -1848,7 +1909,7 @@ fn bench(args: &Args, process_start: Instant) -> Result<()> {
     let mut street = Street::new(&ctx, args, W, H, process_start)?;
     let paths = eo_data::DataPaths::discover()?;
     let land = eo_data::LandCover::load(&paths).ok();
-    let mut ui = make_ui(&ctx, &street.world.city, land.as_ref(), &paths.repo_root, None, args.structures.is_some_and(|o| o.tunnels));
+    let mut ui = make_ui(&ctx, &street.world.city, land.as_ref(), &paths, None, args.structures.is_some_and(|o| o.tunnels));
     let heading = yaw_of(street.heading);
     ui.hud = demo_hud(crate::bench::spawn(), heading);
     ui.warm(&ctx.device, wgpu::TextureFormat::Rgba8Unorm);
@@ -2107,13 +2168,15 @@ mod window {
             let targets = Targets::new(&ctx.device, config.width, config.height, format, 1);
             let models = ModelRuntime::start(&mut self.world, &self.args, base, self.cam.eye, self.process_start);
             let land = eo_data::LandCover::load(&self.world.paths).ok();
+            let pois = crate::map_pois::build(&self.world.paths, &self.world.city);
             let mut ui = Ui::new(
                 &ctx.device,
                 &ctx.queue,
                 Some(&self.world.paths.repo_root),
                 eo_ui::settings::default_path(),
-                Some(eo_ui::MapInputs { city: &self.world.city, tunnels: self.args.structures.is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: crate::bench::spawn() }),
+                Some(eo_ui::MapInputs { city: &self.world.city, tunnels: self.args.structures.is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: crate::bench::spawn() }),
             );
+            ui.set_map_places(crate::map_pois::places_for_run(&self.world, &self.args)); // the places built this run (`--no-map-places`)
             ui.capture_startup();
             crate::devlog::apply_stored_setting(&mut ui);
             self.last_time_pref = (ui.settings.features.time_of_day, ui.settings.features.live_sf_time);
@@ -2416,6 +2479,12 @@ mod tests {
         Flags::parse_with(&line(v), stored).unwrap_or_else(|e| panic!("{v:?}: {e:#}")).args
     }
 
+    /// `--no-live-data` (eo-data `tables`, read by that crate) parses with `--ui`.
+    #[test]
+    fn the_live_data_kill_switch_parses() {
+        assert!(Flags::parse_with(&line(&[eo_data::tables::NO_LIVE_DATA_SWITCH]), None).is_ok());
+    }
+
     /// `Args` has no PartialEq; its Debug form names every field and value.
     fn same(a: &Args, b: &Args) -> bool {
         format!("{a:?}") == format!("{b:?}")
@@ -2666,6 +2735,18 @@ mod tests {
         assert!(args(&["--ui"], None).look.stable_car_shadows);
         assert!(!args(&["--ui", "--no-stable-car-shadows"], None).look.stable_car_shadows);
         assert!(args(&["--ui", "--no-stable-car-shadows", "--stable-car-shadows"], None).look.stable_car_shadows);
+    }
+
+    /// The map's marks' switches (map_pois.rs) parse in `--ui`, `--ui-bench` and
+    /// `--capture-ui` and change nothing of the run but the map's marks.
+    #[test]
+    fn the_ui_line_takes_the_map_marks_switches() {
+        let base = args(&["--ui"], None);
+        for flag in ["--map-pois", "--no-map-pois", "--map-places", "--no-map-places", "--map-rail-lines", "--no-map-rail-lines", "--map-station-icons", "--no-map-station-icons", "--map-layers", "--no-map-layers", "--map-hide-lines", "--no-map-hide-lines", "--map-declutter", "--no-map-declutter", "--map-walk-time", "--no-map-walk-time", "--map-palette", "--no-map-palette", "--map-palette-harbor", "--map-palette-signal", "--map-palette-glass"] {
+            assert!(same(&args(&["--ui", flag], None), &base), "--ui {flag}: the map's marks only");
+            assert!(Flags::parse_with(&line(&["--ui-bench", flag]), None).is_ok(), "--ui-bench {flag}");
+            assert!(Flags::parse_with(&line(&["--capture-ui", "map-places", flag]), None).is_ok(), "--capture-ui map-places {flag}");
+        }
     }
 
     /// All subway switches parse in `--ui`, `--ui-bench`, and `--capture-ui` without

@@ -234,6 +234,10 @@ fn base_args() -> Args {
         terrain_lod: true,
         cache_dir: None,
         no_cache: false,
+        no_street_world_cache: false,
+        shop_light_cache: true,
+        no_structures_cache: false,
+        no_lawn_blades_cache: false,
         stream_threads: 6,
         stream_radius: f32::INFINITY,
         segments: None,
@@ -409,6 +413,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--out" => a.out_dir = Some(val()?.into()),
             "--cache" => a.cache_dir = Some(val()?.into()),
             "--no-cache" => a.no_cache = true,
+            "--no-street-world-cache" => a.no_street_world_cache = true,
+            "--no-shop-light-cache" => a.shop_light_cache = false,
+            "--no-structures-cache" => a.no_structures_cache = true,
+            "--no-lawn-blades-cache" => a.no_lawn_blades_cache = true,
             "--no-kit" => a.kit = false,
             "--no-models" => a.models = false,
             "--no-props" => a.props = false,
@@ -478,8 +486,14 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             // the underwater light and effects (render-only, eo-render `water::UNDERWATER_FX_*` reads them)
             s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
             "--no-real-stature" => {} // read by eo-data (stature.rs): drawn people only
+            s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {} // read by eo-data (tables.rs): every data table from the binary's built-in copy
+            "--no-driveway-groups" | "--driveway-groups" => eo_street::set_grouped_fit(s == "--driveway-groups"), // start-up only, the same aprons
+            "--no-load-tile-hold" | "--load-tile-hold" => crate::startup::set_tile_hold(s == "--load-tile-hold"), // start-up only, the same tiles
+            "--no-lawn-mask-threads" | "--lawn-mask-threads" => eo_render::lawn_blades::set_lawn_mask_threads(s == "--lawn-mask-threads"), // start-up only, the same masks
             // Underground stations (opt-in; world switch initialized at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
+            // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
@@ -1897,7 +1911,8 @@ fn capture(args: &Args, o: &NetOpts, process_start: Instant) -> Result<()> {
     let mut props = crate::props::PropsRuntime::start(&world, args);
     settle(&mut g, &world, &mut props, &mut agents, &first, 600.0)?;
     let land = eo_data::LandCover::load(&world.paths).ok();
-    let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: [sa[0] as f32, sa[1] as f32] }));
+    let pois = crate::map_pois::build(&world.paths, &world.city);
+    let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: [sa[0] as f32, sa[1] as f32] }));
     ui.set_screen(eo_ui::Screen::Hud);
     // Both stand still, facing each other, while the street fills (10 s).
     let t0 = Instant::now();
@@ -2108,7 +2123,8 @@ mod window {
             let agents = AgentRuntime::start_remote(&self.world, &self.args);
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let land = eo_data::LandCover::load(&self.world.paths).ok();
-            let mut ui = eo_ui::Ui::new(&ctx.device, &ctx.queue, Some(&self.world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &self.world.city, tunnels: crate::structures::options(&self.world).is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: [self.spawn[0] as f32, self.spawn[1] as f32] }));
+            let pois = crate::map_pois::build(&self.world.paths, &self.world.city);
+            let mut ui = eo_ui::Ui::new(&ctx.device, &ctx.queue, Some(&self.world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &self.world.city, tunnels: crate::structures::options(&self.world).is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: [self.spawn[0] as f32, self.spawn[1] as f32] }));
             ui.set_screen(eo_ui::Screen::Hud);
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
             let probe = TagProbe::new(&ctx.device);
@@ -2713,7 +2729,8 @@ mod net_shots {
                 let agents = AgentRuntime::start_remote(&world, args);
                 let props = crate::props::PropsRuntime::start(&world, args);
                 let land = eo_data::LandCover::load(&world.paths).ok();
-                let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: [sc.frame.o[0] as f32, sc.frame.o[1] as f32] }));
+                let pois = crate::map_pois::build(&world.paths, &world.city);
+                let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: [sc.frame.o[0] as f32, sc.frame.o[1] as f32] }));
                 ui.set_screen(eo_ui::Screen::Hud);
                 ui.hud_chrome = false;
                 if let Some(w) = g.renderer.water.get() {
@@ -2968,6 +2985,25 @@ mod tests {
         assert_eq!(args(&[]), (false, false, false));
         assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
         assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
+    }
+
+    /// The start-up switches parse in both launchers (`main`'s and `--connect`'s) and set
+    /// their parts; the last one given wins. Every setting gives the same world, so the
+    /// other tests in this process may read either.
+    #[test]
+    fn the_start_up_switches_parse_in_both_launchers() {
+        let raw = |flags: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).collect() };
+        let parts = || (crate::startup::tile_hold(), eo_street::grouped_fit(), eo_render::lawn_blades::lawn_mask_threads());
+        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads"])).expect("main's arguments parse");
+        assert_eq!(parts(), (false, false, false));
+        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--load-tile-hold", "--driveway-groups", "--lawn-mask-threads"])).expect("main's arguments parse");
+        assert_eq!(parts(), (true, true, true));
+        let online = |flags: &[&str]| parse(&raw(&[&["--connect", "local"][..], flags].concat())).expect("the online arguments parse");
+        online(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads"]);
+        assert_eq!(parts(), (false, false, false));
+        online(&["--load-tile-hold", "--driveway-groups", "--lawn-mask-threads"]);
+        assert_eq!(parts(), (true, true, true));
+        crate::parse_args_from(&raw(&[eo_structures::NO_FIRST_SOLVE_WARM_SWITCH])).expect("main takes the first solve's switch (read by eo-structures)");
     }
 
     #[test]

@@ -2928,6 +2928,110 @@ fn cc0_promenade_scoring(s: ptr<function, Surface>, world: vec3<f32>, n_geom: ve
     (*s).n = normalize((*s).n + lean * (0.55 * mix(0.35, 1.0, dist_s)));
 }
 
+// Surveyed slab plazas (eo-landmarks data/plaza-surveys.json `slabs`, one set
+// of constants a record, by index; eo-render landmarks.rs `plaza_slab_tests`
+// pins them to that file). Record 0: the plaza at the foot of Market Street,
+// its courses square to the Ferry Building's west front, measured from Commons
+// 'Ferry Building 1 2024-02-29.jpeg' (Fastily, CC BY-SA 4.0).
+const PLAZA_SLAB_RECORDS: u32 = 1u;
+// The courses' direction (unit world x, z).
+const PLAZA_SLAB_ALONG_0: vec2<f32> = vec2<f32>(-0.804993, 0.593284);
+// Course width, slab length, slabs between bands, band width (m).
+const PLAZA_SLAB_SIZE_0: vec4<f32> = vec4<f32>(0.72, 1.03, 2.0, 0.31);
+// Joint width (m), slab tone spread (log sd), band pieces of light and of dark
+// stone (times the slabs beside them; all in linear light).
+const PLAZA_SLAB_TONE_0: vec4<f32> = vec4<f32>(0.008, 0.075, 1.73, 0.56);
+// A band's runs side by side (half courses), and the split of the second run.
+const PLAZA_SLAB_BAND_0: vec4<f32> = vec4<f32>(4.0, 5.0, 2.0, 3.0);
+// The share of a band's length in dark and in light pieces.
+const PLAZA_SLAB_SHARE_0: vec2<f32> = vec2<f32>(0.27, 0.27);
+// Some courses set a half slab on.
+const PLAZA_SLAB_HALF_BOND_0: bool = true;
+
+// A surveyed slab plaza's slabs (draw.wgsl `plaza_slab_record`): long courses
+// along the record's direction, each field of slabs closed by a band of light,
+// dark or field-tone pieces whose ends fall on course joints and centres (runs
+// of the record's two lengths side by side, the second whole in half the bands
+// and split in the others), each piece's stone by hash in the record's shares;
+// each slab its own tone; dark joints of the record's
+// width, gone where a pixel spans a course or a slab (the promenade scoring's
+// joint shading and fade).
+fn cc0_plaza_slabs(s: ptr<function, Surface>, world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, rec: i32) {
+    // one record so far (PLAZA_SLAB_RECORDS)
+    let along = PLAZA_SLAB_ALONG_0;
+    let size = PLAZA_SLAB_SIZE_0;
+    let tone = PLAZA_SLAB_TONE_0;
+    let runs = PLAZA_SLAB_BAND_0;
+    let share = PLAZA_SLAB_SHARE_0;
+    let across = vec2<f32>(along.y, -along.x);
+    let q = vec2<f32>(dot(world.xz, across), dot(world.xz, along));
+    let course = size.x;
+    let len = size.y;
+    let field = size.z * len;
+    let band = size.w;
+    let fa = abs(dot(dpx.xz, across)) + abs(dot(dpy.xz, across));
+    let fl = abs(dot(dpx.xz, along)) + abs(dot(dpy.xz, along));
+    let ci = floor(q.x / course);
+    let mi = floor(q.y / (band + field));
+    let my = q.y - mi * (band + field);
+    var tone_mul = 1.0;
+    var side_d = 0.0;
+    var end_d = 0.0;
+    var side_pitch = course;
+    var end_pitch = 0.5 * len;
+    if (my < band) {
+        // half-course cells: a run of runs.x, then one of runs.y split runs.z + runs.w
+        // (either way round) in half the bands
+        let hc = 0.5 * course;
+        let hi = floor(q.x / hc);
+        let per = runs.x + runs.y;
+        let g = floor(hi / per) * per;
+        var a = g;
+        var b = g + runs.x;
+        if (hi >= g + runs.x) {
+            a = g + runs.x;
+            b = g + per;
+            let hs = st_hash(vec2<f32>(g, mi) + vec2<f32>(3.7, 9.1));
+            if (hs < 0.5) {
+                let cut = a + select(runs.w, runs.z, hs < 0.25);
+                if (hi < cut) {
+                    b = cut;
+                } else {
+                    a = cut;
+                }
+            }
+        }
+        side_d = min(q.x - a * hc, b * hc - q.x);
+        side_pitch = course;
+        end_d = min(my, band - my);
+        end_pitch = band;
+        let r = st_hash(vec2<f32>(a, mi) + vec2<f32>(11.3, 2.9));
+        tone_mul = select(select(1.0, tone.w, r < share.x), tone.z, r > 1.0 - share.y);
+    } else {
+        let fx = q.x - ci * course;
+        side_d = min(fx, course - fx);
+        let fy = my - band;
+        let off = select(0.0, 0.5 * len, PLAZA_SLAB_HALF_BOND_0 && st_hash(vec2<f32>(ci, 4.3)) > 0.5);
+        let k = floor((fy - off) / len);
+        let a0 = max(off + k * len, 0.0);
+        let a1 = min(off + (k + 1.0) * len, field);
+        end_d = min(fy - a0, a1 - fy);
+        // uniform about 1 with the record's spread as its standard deviation
+        let r = st_hash(vec2<f32>(ci * 7.0 + 1.3, mi * 5.0 + k + 2.7));
+        tone_mul = 1.0 + (r - 0.5) * 3.4641 * tone.y;
+    }
+    (*s).albedo = (*s).albedo * tone_mul;
+    let hw = 0.5 * tone.x;
+    let fade_s = 1.0 - smoothstep(side_pitch * 0.22, side_pitch * 0.72, fa);
+    let fade_e = 1.0 - smoothstep(end_pitch * 0.22, end_pitch * 0.72, fl);
+    let gs = (1.0 - smoothstep(hw, hw + fa * 1.15, side_d)) * fade_s;
+    let ge = (1.0 - smoothstep(hw, hw + fl * 1.15, end_d)) * fade_e;
+    let g_vis = max(gs, ge);
+    (*s).albedo = (*s).albedo * (1.0 - 0.42 * g_vis);
+    (*s).ao = (*s).ao * (1.0 - 0.48 * g_vis);
+    (*s).rough = min(1.0, (*s).rough + 0.10 * g_vis);
+}
+
 // Urban intersection junction-pad asphalt (`SC_PAD`, e.g. Embarcadero & Market St foreground in `08`):
 // junction pads lack road-run kerb coordinates and wheel-track decals, so add footprint-filtered
 // coarse mineral aggregate, turning-traffic tyre-polish & binder patchiness, utility-cut repair

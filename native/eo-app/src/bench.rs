@@ -691,7 +691,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         bounded_draws: args.bounded_draws,
         ..Default::default()
     };
+    // EO_GPU_GATE: the renderer builds beside other benches' turns; this one takes a turn to draw.
+    eo_render::gpu_turn::defer();
+    let t_ctx = Instant::now();
     let ctx = GpuContext::new(GpuContext::create_instance(&opts), None, opts)?;
+    crate::startup::phase("gpu: device", t_ctx);
     let (w, h) = (args.width, args.height);
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let t_r = Instant::now();
@@ -699,6 +703,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
     crate::perf_log::log_config("bench", &ctx, args, &renderer);
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
+    crate::startup::phase("gpu: renderer", t_r);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -818,6 +823,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args); // the null output (a bench never sounds); `--no-audio` for A/B
 
     // First frame: the load-time end point (footprints stand in for everything streamed).
+    eo_render::gpu_turn::take()?; // EO_GPU_GATE: everything drawn from here on is drawn in a turn
     {
         renderer.update(&ctx.queue, &first_cam);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -1005,7 +1011,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let mut standard_ran: Vec<&str> = vec![];
     let cw = COUNTER_WORDS as u64 * 4;
     let mut kit_after_paths = vec![];
-    for seg in &segs {
+    for (k, seg) in segs.iter().enumerate() {
+        if k > 0 {
+            eo_render::gpu_turn::pass(&ctx.device)?; // EO_GPU_GATE: another bench's path may run between two of ours
+        }
         // camera positions along the path; with `Pace::Realtime` the
         // drive's camera follows the wall clock and frames are rendered back
         // to back, so more frames than positions are drawn (up to `total`).
@@ -2183,6 +2192,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "process_start_to_first_frame": first_frame_ms, "kit_bake_or_cache_read": ms.kit_bake_ms,
             "process_start_to_kit_maps_on_gpu": ms.kit_ready_at_ms, "process_start_to_all_models_resident": ms.all_resident_at_ms,
             "process_start_to_first_path_settled": streamed_ms,
+            // EO_GPU_GATE: time spent waiting for GPU turns (before the first frame and between paths), part of the times after the data and scene.
+            "gpu_turn_wait": eo_render::gpu_turn::wait_ms(),
+            // every start-up phase (`startup.rs`): its milliseconds and when it ended after process start
+            "phases": crate::startup::report(),
         },
         "segments": seg_reports,
         "budget_check": { "budget_ms": budget_ms, "enforced_on": STANDARD_SEGMENTS, "ran": standard_ran, "verdict": budget_verdict(&standard_ran, &budget_failures), "rule": "median frame total (CPU pump+encode+submit + GPU) under the budget", "failures": budget_failures },

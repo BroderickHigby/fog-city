@@ -8,7 +8,9 @@
     "noehill": "San Francisco Landmark No. 90, noehill.com/sf/landmarks/sf090.asp (read 2026-11-18): 659 feet long as built; eleven-foot minute hand; seven and one-half foot hour hand; tower modelled on the Giralda of Seville; a flagstaff surmounts the tower.",
     "architecture-sf": "architecturesf.blogspot.com/2009/05/ferry-building-1896-1898.html (read 2026-11-18): the western front in Colusa sandstone, arcades spanning the full width of both the lower and upper stories, paired Corinthian columns on the entrance pavilion.",
     "cdmg-191": "California Division of Mines and Geology Bulletin 191 (1966), as quoted by quarriesandbeyond.org (read 2026-11-18): Colusa sandstone is blue-gray and buff, weathering to light brown.",
-    "port-of-sf-restoration": "San Francisco Ferry Building exterior appearance (2003 restoration, Port of San Francisco / HABS CA-1792): main Beaux-Arts Colusa sandstone nave and entrance pavilion finished in painted/weathered cool slate blue-grey; 245-ft Giralda clock tower finished in smooth painted crisp off-white/pale cool-grey concrete/stucco above the pavilion parapet.",
+    "commons-ferry-2024": "Wikimedia Commons 'Ferry Building 1 2024-02-29.jpeg' (Fastily, CC BY-SA 4.0, taken 2024-02-24 15:45 PST from the plaza at the foot of Market; https://commons.wikimedia.org/wiki/File:Ferry_Building_1_2024-02-29.jpeg). Used for reference only, not shipped. Sunlit west front, median linear RGB of boxes: tower shaft (0.716, 0.651, 0.515), pavilion parapet (0.738, 0.658, 0.503), pavilion wall (0.731, 0.665, 0.515): the tower and the sandstone one warm beige (r/g 1.10-1.12, b/g 0.76-0.79, Oklab hue 86-89 deg, chroma 0.030-0.034), the parapet 1.01x the tower's luminance.",
+    "commons-ferry-2022": "Wikimedia Commons 'Ferry Building July 2022 (4).JPG' (Benoit Prieur, CC0, taken 2022-07-19 18:22 PDT from the Embarcadero median; https://commons.wikimedia.org/wiki/File:Ferry_Building_July_2022_(4).JPG). Used for reference only, not shipped. The west front in shade: grey-beige sandstone, the same tone as the tower.",
+    "port-of-sf-restoration": "Kept only for `--no-ferry-photo-frontage` (the prior tints below): an uncited summary (no URL) giving the sandstone a painted cool slate blue-grey and the tower crisp off-white; both commons photos show the sandstone and the tower one warm beige.",
     "embarcadero-ribbon-of-light": "The Embarcadero Promenade 'Ribbon of Light' (Herb Caen Way..., Port of San Francisco / ROMA Design Group, 1995-2000): two pale cool-grey architectural concrete flanking bands (~0.85 m wide each) framing a single central recessed (~0.45 m wide) strip of 0.30 m modular translucent green-slate glass-block pavers running parallel to the 200 m Ferry Building frontage.",
     "polyhaven-sandstone": "Poly Haven 'White Sandstone Blocks 02' (CC0; native/assets/cc0-manifest.json; the scan the kit's limestone-ashlar finish draws): a 2 m x 2 m tile of eleven courses (counted on its albedo), 0.18 m a course."
   },
@@ -43,20 +45,24 @@
     "archesPerFrontage": 22
   },
   "stone": {
-    "source": "cdmg-191 (Colusa sandstone), architecture-sf (western front), and port-of-sf-restoration (cool slate blue-grey painted/weathered Colusa sandstone main body and entrance pavilion)",
+    "source": "cdmg-191 (Colusa sandstone: blue-gray and buff, weathering to light brown), architecture-sf (western front); tints fitted to commons-ferry-2024 and checked against commons-ferry-2022",
     "kit": "limestone-ashlar",
-    "tintLinear": [0.405, 0.575, 0.945],
-    "trimTintLinear": [0.450, 0.630, 1.0],
-    "note": "multiplies limestone-ashlar's #d6cbb6 bake (linear 0.672, 0.597, 0.468) to San Francisco's iconic neutral cool steel-slate blue-grey Colusa sandstone (#889ba8; linear 0.272, 0.343, 0.442; ratio 0.79:1.00:1.29), and cast-stone-trim's #c9bfae bake (linear 0.584, 0.521, 0.423) to matching crisp steel-slate architectural trim (linear 0.263, 0.328, 0.423; ratio 0.80:1.00:1.29)"
+    "tintLinear": [0.996, 1.121, 1.149],
+    "trimTintLinear": [1.106, 1.229, 1.216],
+    "priorTintLinear": [0.405, 0.575, 0.945],
+    "priorTrimTintLinear": [0.450, 0.630, 1.0],
+    "note": "multiplies limestone-ashlar's #d6cbb6 bake (linear 0.672, 0.597, 0.468; eo-render scales the 4K scan to it) and cast-stone-trim's #c9bfae bake (linear 0.584, 0.521, 0.423). FITTED in the play look at commons-ferry-2024's stand and hour, the median of the parapet box against the photo's: the prior tints drew r/g 1.023 b/g 0.923 at 0.78x the tower's luminance; these draw r/g 1.129 b/g 0.778 at 0.98x, against the photo's r/g 1.121 b/g 0.764 at 1.01x. The play look draws a sunlit neutral warm (the off-white tower: albedo r/g 0.96 drew 1.11), so matching the photo's pixels exactly asks for an albedo greener than any stone (r/g 0.94), which drew the shaded jambs olive (Oklab hue 108 deg; both photos keep the stone at 80-93 deg). These hold the albedo at r/g 1.0 with that fit's luminance and blue: the shaded jambs draw hue 94 deg, the sunlit wall 83-84 deg. priorTintLinear and priorTrimTintLinear are the slate-blue tints `--no-ferry-photo-frontage` restores."
   },
   "towerFinish": {
-    "source": "port-of-sf-restoration: 245-ft Giralda clock tower finished in smooth painted crisp off-white / very pale cool-grey concrete/stucco above the slate blue-grey pavilion.",
+    "source": "tints fitted to commons-ferry-2024 (the tower one warm beige with the sandstone) and checked against commons-ferry-2022",
     "kit": "painted-white",
     "detailKit": "painted-white*1.600~0.550",
     "trimKit": "painted-white*1.350~0.450",
-    "tintLinear": [0.84, 0.90, 0.99],
-    "trimTintLinear": [0.80, 0.87, 0.97],
-    "note": "multiplies painted-white's #e6e3dc bake (linear 0.791, 0.768, 0.715; 4K CC0 white_stucco MODE_PAINTED) to smooth painted crisp off-white/pale cool-grey (linear 0.664, 0.691, 0.708; ratio 0.96:1.00:1.02) and refined pale cool-grey trim (linear 0.633, 0.668, 0.694)"
+    "tintLinear": [0.866, 0.891, 0.682],
+    "trimTintLinear": [0.824, 0.862, 0.670],
+    "priorTintLinear": [0.84, 0.90, 0.99],
+    "priorTrimTintLinear": [0.80, 0.87, 0.97],
+    "note": "multiplies painted-white's #e6e3dc bake (linear 0.791, 0.768, 0.715; 4K CC0 white_stucco MODE_PAINTED). FITTED as the sandstone's, its albedo held at r/g 1.0: the prior tints drew the tower shaft r/g 1.106 b/g 0.862, these r/g 1.117 b/g 0.763, against the photo's r/g 1.099 b/g 0.790 (Oklab hue 87 deg against 88, chroma 0.035 against 0.030). priorTintLinear and priorTrimTintLinear are the off-white tints `--no-ferry-photo-frontage` restores."
   },
   "inferred": {
     "note": "INFERRED: no published elevation drawing was available; proportions fit the 16.1 m parapet, the 245 ft tower and the 22-bay frontage.",

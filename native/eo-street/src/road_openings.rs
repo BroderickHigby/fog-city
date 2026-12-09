@@ -37,6 +37,16 @@ pub struct RoadOpenings {
     cuts: Vec<Opening>,
     grid: HashMap<(i32, i32), Vec<usize>>,
 }
+crate::world_cache::codec_struct!(Opening { road, planes, bounds, below_surface });
+crate::world_cache::codec_struct!(RoadOpenings { cuts, grid });
+
+#[cfg(test)]
+impl RoadOpenings {
+    /// The cuts as added, written out (the grid only indexes them, in hash order).
+    pub(crate) fn cuts_text(&self) -> String {
+        format!("{:?}", self.cuts)
+    }
+}
 
 /// A point of the surviving face, with barycentric weights for its vertex attributes.
 #[derive(Clone, Copy)]
