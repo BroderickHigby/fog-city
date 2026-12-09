@@ -45,6 +45,14 @@ threads    eo-render  test:integration  1
 threads    eo-street  test:integration  1
 threads    eo-water   test:integration  1
 
+# One thread for eo-server's network tests: each runs a server and two
+# clients over UDP on the wall clock and gives a message a few seconds to
+# land. Beside other network tests on the runner's four cores, the fast trip
+# in friends_share_names_emotes_the_sky_and_a_fast_trip had not landed
+# after 3 s in one pull request run (bo stood 2,404 m from the arrival
+# point); it passed in the five runs before.
+threads    eo-server  test:integration  1
+
 # Open defects: tests that fail on main on this runner today, from the full
 # run 48258476904 (2026-12-09, branch commit 7fd6f467 with main f8391f14)
 # and the pull request run after it on main e02adefe, whose 833 Mission
