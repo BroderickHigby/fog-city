@@ -39,6 +39,138 @@ use std::sync::Arc;
 /// untextured `StreetPaint` vertex colour.
 pub const TERRACE_GROUND_MARK: u32 = 0xa9;
 
+/// `VertexSemantics::flags` of the surfaces `eo-streetscape` solves on a grade-separated
+/// level (`level_id > 0`: bridges, viaducts, freeway ramps; `< 0`: tunnels).
+const GRADE_SEPARATED_FLAGS: u32 = sem_flags::ELEVATED | sem_flags::UNDERGROUND;
+
+/// How far (m) over (or under) the drawn ground carpet an unflagged triangle along a
+/// grade-separated run must sit to be that run's (its kerbs, walks, walls) rather than the
+/// ground street's. A rendering margin, not a street dimension: ground paving is held within
+/// centimetres of the carpet (`convert_streetscape_tile_mesh`), a deck over a street at
+/// least a vehicle clearance above it. INFERRED.
+const GRADE_SEPARATED_CLEAR_M: f64 = 2.0;
+
+/// The heap of a solved tile's layout besides its meshes (network slice, sections, junctions,
+/// blocks, access, `StreetContract`, heights), per corridor of its slice. Measured over 76
+/// tiles sampled across the city (2026-12-08), each kept with its own mesh only: 0.9 MB of
+/// resident memory a tile, 0.43 MB of it the mesh, 41 corridors a tile (11 KB a corridor;
+/// rounded up, the cache errs on holding fewer tiles).
+const STREETSCAPE_LAYOUT_BYTES_PER_CORRIDOR: usize = 16 << 10;
+
+impl crate::tile_cache::HeapBytes for StreetscapeWorld {
+    fn heap_bytes(&self) -> usize {
+        use crate::tile_cache::vec_bytes;
+        let meshes: usize = self
+            .meshes
+            .tiles
+            .values()
+            .map(|m| {
+                vec_bytes(&m.positions)
+                    + vec_bytes(&m.normals)
+                    + vec_bytes(&m.colors)
+                    + vec_bytes(&m.indices)
+                    + vec_bytes(&m.surface_kinds)
+                    + vec_bytes(&m.semantics)
+            })
+            .sum();
+        std::mem::size_of::<Self>() + meshes + self.network.corridors.len() * STREETSCAPE_LAYOUT_BYTES_PER_CORRIDOR
+    }
+}
+
+/// The grade-separated runs (`level_id != 0`) of one tile's `eo-streetscape` solve, for
+/// keeping their decks out of the ground street tile mesh. Their topology, `StreetContract`
+/// lanes and `eo-structures` handoff are untouched: only what `eo-street` draws changes.
+struct GradeSeparatedFootprint {
+    /// Carriageway polygons (with their bounds) of the grade-separated runs the default
+    /// builder paves too (`plan::prepare`'s measured span, `paveGradeSeparated`): drawn.
+    paved: Vec<([f64; 4], Vec<P2>)>,
+    /// The other grade-separated runs: centreline, its length, the reach (m) of its cross
+    /// section off the centreline, its bounds padded by the reach, and whether it is below
+    /// ground (a tunnel) rather than above.
+    runs: Vec<(Vec<P2>, f64, f64, [f64; 4], bool)>,
+}
+
+impl GradeSeparatedFootprint {
+    fn for_tile(world: &StreetWorld, sw: &StreetscapeWorld, key: (i32, i32)) -> Self {
+        let mut out = Self { paved: Vec::new(), runs: Vec::new() };
+        let x0 = key.0 as f64 * STREET_TILE_M;
+        let z0 = key.1 as f64 * STREET_TILE_M;
+        let (x1, z1) = (x0 + STREET_TILE_M, z0 + STREET_TILE_M);
+        let paved_ways = world.streetscape_paved_separated_ways();
+        for tc in sw.junctions.trimmed_corridors.iter().filter(|tc| tc.level_id != 0) {
+            let Some(c) = sw.network.corridors.get(tc.corridor_idx) else { continue };
+            let paved = !paved_ways.is_empty()
+                && c.source_way_ids.iter().any(|id| {
+                    let base = id.split(":e").next().unwrap_or(id);
+                    paved_ways.contains(base.strip_prefix("sf-street-").unwrap_or(base))
+                });
+            if paved {
+                for poly in tc.all_carriageway_polygons().filter(|p| p.len() >= 3) {
+                    let (mn, mx) = eo_streetscape::geom2d::bbox(poly);
+                    out.paved.push(([mn[0], mx[0], mn[1], mx[1]], poly.clone()));
+                }
+                continue;
+            }
+            let Some(sec) = sw.sections.get(tc.corridor_idx) else { continue };
+            if tc.centerline.len() < 2 {
+                continue;
+            }
+            // The run's whole cross section (carriageway, walks, verges) and a metre for the
+            // kerb returns and walls on its edges.
+            let reach = sec.max_carriage_half()
+                + sec.walk_left_m.max(sec.walk_right_m)
+                + sec.verge_left_m.max(sec.verge_right_m)
+                + 1.0;
+            let (mn, mx) = eo_streetscape::geom2d::bbox(&tc.centerline);
+            let bb = [mn[0] - reach, mx[0] + reach, mn[1] - reach, mx[1] + reach];
+            if bb[1] < x0 || bb[0] > x1 || bb[3] < z0 || bb[2] > z1 {
+                continue;
+            }
+            let len = eo_streetscape::geom2d::polyline_length(&tc.centerline);
+            out.runs.push((tc.centerline.clone(), len, reach, bb, tc.level_id < 0));
+        }
+        out
+    }
+
+    /// Whether a converted triangle `p` stays in the ground street tile mesh: a triangle
+    /// `eo-streetscape` flagged grade-separated only on a run the default builder paves; an
+    /// unflagged one unless it lies along (not past the ends of) a grade-separated run and
+    /// sits clear of the drawn ground (`carpet`) there, over it for a deck, under it for a
+    /// tunnel.
+    fn keeps(&self, p: [[f32; 3]; 3], flagged: bool, carpet: impl Fn(f64, f64) -> f64) -> bool {
+        let c = [
+            (p[0][0] as f64 + p[1][0] as f64 + p[2][0] as f64) / 3.0,
+            (p[0][2] as f64 + p[1][2] as f64 + p[2][2] as f64) / 3.0,
+        ];
+        let in_bb = |bb: &[f64; 4]| c[0] >= bb[0] && c[0] <= bb[1] && c[1] >= bb[2] && c[1] <= bb[3];
+        if flagged {
+            return self.paved.iter().any(|(bb, poly)| in_bb(bb) && point_in_polygon(c, poly));
+        }
+        if self.runs.is_empty() {
+            return true;
+        }
+        let y_min = p[0][1].min(p[1][1]).min(p[2][1]) as f64;
+        let y_max = p[0][1].max(p[1][1]).max(p[2][1]) as f64;
+        let mut ground: Option<f64> = None;
+        for (line, len, reach, bb, below) in &self.runs {
+            if !in_bb(bb) {
+                continue;
+            }
+            let Some((s, _, d, _)) = project_point_to_polyline(c, line) else { continue };
+            // Past either end the triangle belongs to whatever meets the run there (a ground
+            // approach graded up to its touchdown): kept.
+            if d > *reach || s <= 0.25 || s >= len - 0.25 {
+                continue;
+            }
+            let g = *ground.get_or_insert_with(|| carpet(c[0], c[1]));
+            if (!below && y_min > g + GRADE_SEPARATED_CLEAR_M) || (*below && y_max < g - GRADE_SEPARATED_CLEAR_M) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 /// Resolve the nearest ground corridor's `ResolvedPaving` for an urban storefront apron
 /// behind a sidewalk ring so special paving (e.g. Market St brick) flows cleanly to storefronts.
 fn resolve_urban_frontage_paving(sw: &StreetscapeWorld, pt: P2, seed: u64) -> Option<ResolvedPaving> {
@@ -422,7 +554,7 @@ impl StreetWorld {
         source: Arc<SourceNetwork>,
     ) {
         *self.streetscape_topology.lock().unwrap() = Some(Some((topo, source)));
-        self.streetscape_cache.lock().unwrap().clear();
+        self.streetscape_cache.clear();
     }
 
     /// Share an already-built Phase I `CityStreetTopology` + `SourceNetwork` from `other`
@@ -751,16 +883,49 @@ impl StreetWorld {
         if !self.o.streetscape {
             return None;
         }
-        if let Some(cached) = self.streetscape_cache.lock().unwrap().get(&key) {
-            return cached.clone();
+        if let Some(cached) = self.streetscape_cache.get(key) {
+            return cached;
         }
-        let built = self.build_streetscape_tile(key).map(Arc::new);
-        let mut cache = self.streetscape_cache.lock().unwrap();
-        if cache.len() > 2048 {
-            cache.clear();
+        // One solve a tile however many threads ask for it at once (the load's sweeps and the
+        // 3 x 3 walking surfaces ask for neighbouring tiles side by side).
+        let solve = self.streetscape_inflight.lock().unwrap().entry(key).or_default().clone();
+        let built = solve
+            .get_or_init(|| {
+                // Keep only this tile's own mesh: the solve meshes every tile its halo reaches
+                // (~18), which `streetscape_native_tile_mesh` never reads, and those were most
+                // of its bytes.
+                self.build_streetscape_tile(key).map(|mut sw| {
+                    sw.meshes.tiles.retain(|k, _| *k == key);
+                    Arc::new(sw)
+                })
+            })
+            .clone();
+        let out = self.streetscape_cache.insert(key, built);
+        let mut inflight = self.streetscape_inflight.lock().unwrap();
+        if inflight.get(&key).is_some_and(|s| Arc::ptr_eq(s, &solve)) {
+            inflight.remove(&key);
         }
-        cache.insert(key, built.clone());
-        built
+        out
+    }
+
+    /// (`--streetscape`) What the solved-tile cache holds now and how its reads went.
+    pub fn streetscape_cache_held(&self) -> crate::tile_cache::Held {
+        self.streetscape_cache.held()
+    }
+
+    /// The ways (without `sf-street-`) of the grade-separated segments this world's plan
+    /// paves all the same (`plan::prepare`: the measured span, `paveGradeSeparated`).
+    pub(crate) fn streetscape_paved_separated_ways(&self) -> &HashSet<String> {
+        self.streetscape_paved_separated.get_or_init(|| {
+            self.plan
+                .entries
+                .iter()
+                .filter(|e| self.city.segments.get(e.road).is_some_and(|s| s.separated))
+                .filter_map(|e| self.city.segments[e.road].street_id.as_deref())
+                .map(|sid| sid.strip_prefix("sf-street-").unwrap_or(sid).to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
     }
 
     /// Live per-tile `StreetContract` emitted by `eo-streetscape` for `eo-sim` consumption
@@ -903,7 +1068,7 @@ impl StreetWorld {
         if let Some(&cached) = self.switchback_tile_candidates.lock().unwrap().get(&key) {
             return cached;
         }
-        if let Some(Some(sw)) = self.streetscape_cache.lock().unwrap().get(&key) {
+        if let Some(Some(sw)) = self.streetscape_cache.get(key) {
             let flags = (!sw.switchbacks.corridors.is_empty(), !sw.switchbacks.stairways.is_empty());
             self.switchback_tile_candidates.lock().unwrap().insert(key, flags);
             return flags;
@@ -1189,7 +1354,11 @@ impl StreetWorld {
         if stm.indices.is_empty() {
             return Some(TileMesh::default());
         }
-        let mut mesh = self.convert_streetscape_tile_mesh(stm, lod);
+        let grade = GradeSeparatedFootprint::for_tile(self, &sw, key);
+        let mut mesh = self.convert_streetscape_tile_mesh(stm, lod, &grade);
+        if mesh.indices.is_empty() {
+            return Some(TileMesh::default());
+        }
         if lod == StreetscapeLod::Near {
             let verge_groups = if self.o.sidewalk_blend {
                 self.append_streetscape_verge_skirts_blended(key, &sw, &mut mesh)
@@ -4681,6 +4850,7 @@ impl StreetWorld {
         &self,
         stm: &StreetscapeTileMesh,
         lod: StreetscapeLod,
+        grade: &GradeSeparatedFootprint,
     ) -> TileMesh {
         let mat = crate::material::StreetMaterial::get();
         let asphalt_rgba = crate::mesh::rgba(mat.tint("arterial"));
@@ -4715,8 +4885,37 @@ impl StreetWorld {
             .map(|d| crate::mesh::rgba(crate::bikeway::albedo_bytes(d.green)))
             .unwrap_or_else(|| crate::mesh::rgba(mat.tint("markingBikeGreen")));
 
-        let layers: Vec<Layer> = stm
-            .surface_kinds
+        // Grade-separated decks (`level_id != 0`: bridges, viaducts, freeway ramps, tunnels)
+        // stay in the Phase I topology, the `StreetContract` and the `eo-structures` handoff,
+        // but are not ground street surface: `eo-structures` draws them (`--structures`) and
+        // the default builder never paves them (`plan::prepare` skips `separated` segments).
+        // Drawn here they hung in the air over the ground streets with no deck or pier under
+        // them (`bayshore_us101`, 2026-12-08). Keep only the ground triangles (and the
+        // grade-separated runs the default builder paves too), dropping the vertices they
+        // leave unused.
+        let n_tris = stm.indices.len() / 3;
+        let mut remap = vec![u32::MAX; stm.positions.len()];
+        let mut src_verts: Vec<usize> = Vec::with_capacity(stm.positions.len());
+        let mut src_indices: Vec<u32> = Vec::with_capacity(stm.indices.len());
+        let mut src_kinds: Vec<SurfaceKind> = Vec::with_capacity(n_tris);
+        for t in 0..n_tris {
+            let tri = [stm.indices[3 * t] as usize, stm.indices[3 * t + 1] as usize, stm.indices[3 * t + 2] as usize];
+            let p = tri.map(|vi| stm.positions[vi]);
+            let flagged = tri.iter().any(|&vi| stm.semantics[vi].flags & GRADE_SEPARATED_FLAGS != 0);
+            if !grade.keeps(p, flagged, |x, z| self.carpet_y(x, z)) {
+                continue;
+            }
+            for vi in tri {
+                if remap[vi] == u32::MAX {
+                    remap[vi] = src_verts.len() as u32;
+                    src_verts.push(vi);
+                }
+                src_indices.push(remap[vi]);
+            }
+            src_kinds.push(stm.surface_kinds[t]);
+        }
+
+        let layers: Vec<Layer> = src_kinds
             .iter()
             .map(|&sk| match sk {
                 SurfaceKind::Asphalt
@@ -4736,12 +4935,14 @@ impl StreetWorld {
             })
             .collect();
 
-        let n_verts = stm.positions.len();
-        let mut positions = stm.positions.clone();
+        let n_verts = src_verts.len();
+        let mut positions: Vec<[f32; 3]> = src_verts.iter().map(|&vi| stm.positions[vi]).collect();
+        let normals: Vec<[f32; 3]> = src_verts.iter().map(|&vi| stm.normals[vi]).collect();
+        let semantics: Vec<VertexSemantics> = src_verts.iter().map(|&vi| stm.semantics[vi]).collect();
         let mut colors = Vec::with_capacity(n_verts);
         let mut kerb = Vec::with_capacity(n_verts);
-        for vi in 0..n_verts {
-            let sem = stm.semantics[vi];
+        for (vi, &src) in src_verts.iter().enumerate() {
+            let sem = stm.semantics[src];
             let is_red = (sem.flags & sem_flags::RED_CURB) != 0;
             let is_ground_lvl = (sem.flags & (sem_flags::ELEVATED | sem_flags::UNDERGROUND)) == 0;
             let is_switchback_grass =
@@ -4775,11 +4976,11 @@ impl StreetWorld {
                     || x == SurfaceKind::ParkingLot as u8 => asphalt_rgba,
                 x if x == SurfaceKind::Gutter as u8 => gutter_rgba,
                 x if x == SurfaceKind::CurbFace as u8 => {
-                    if is_red { stm.colors[vi] } else { curb_face_rgba }
+                    if is_red { stm.colors[src] } else { curb_face_rgba }
                 }
                 x if x == SurfaceKind::RetainingWall as u8 => curb_face_rgba,
                 x if x == SurfaceKind::CurbTop as u8 => {
-                    if is_red { stm.colors[vi] } else { curb_top_rgba }
+                    if is_red { stm.colors[src] } else { curb_top_rgba }
                 }
                 x if x == SurfaceKind::Sidewalk as u8
                     || x == SurfaceKind::DrivewayApron as u8
@@ -4796,7 +4997,7 @@ impl StreetWorld {
                 x if x == SurfaceKind::Verge as u8 || x == SurfaceKind::Grass as u8 => verge_rgba,
                 x if x == SurfaceKind::BikeLane as u8 => bike_rgba,
                 x if x == SurfaceKind::Handrail as u8 => crate::mesh::rgba([31, 35, 40]),
-                _ => stm.colors[vi],
+                _ => stm.colors[src],
             };
             let c = real_paving_vertex_rgba(mat, sem, base_c);
             colors.push(c);
@@ -4814,12 +5015,12 @@ impl StreetWorld {
 
         let mut mesh = TileMesh {
             positions,
-            normals: stm.normals.clone(),
+            normals,
             colors,
-            indices: stm.indices.clone(),
+            indices: src_indices,
             layers,
             kerb,
-            semantics: stm.semantics.clone(),
+            semantics,
             edge_paving: Vec::new(),
         };
         // Conformal edge-length subdivision (<= 8.0 m, matching the 8 m elevation grid) on

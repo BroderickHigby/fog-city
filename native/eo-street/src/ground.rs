@@ -412,7 +412,7 @@ impl StreetWorld {
             self.paving_cache.clear();
             self.surface_cache.clear();
             self.mesh_cache.clear();
-            self.streetscape_cache.lock().unwrap().clear();
+            self.streetscape_cache.clear();
         }
     }
 

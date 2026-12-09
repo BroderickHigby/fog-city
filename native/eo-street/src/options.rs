@@ -266,6 +266,26 @@ pub fn streetscape() -> bool {
     STREETSCAPE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--streetscape-far-lod` / `--no-streetscape-far-lod` (under `--streetscape`, default: false).
+///
+/// Off (the default), the static far and coarse street levels (`far_tile_mesh`,
+/// `coarse_tile_mesh`, cooked for every tile of the city at startup) are drawn by the
+/// default street builder even under `--streetscape`; only the near level streamed round
+/// the camera is the `eo-streetscape` layout. On, the far and coarse levels are cooked from
+/// a full `eo-streetscape` Phase II tile solve each, as before: measured 2026-12-08, that
+/// cook took 268 s of `--bench` startup (`startup: street tiles`) against 0.25 s, and over
+/// 76 tiles sampled across the city its far and coarse levels held 11x and 9x the default
+/// builder's triangles.
+static STREETSCAPE_FAR_LOD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_streetscape_far_lod(on: bool) {
+    STREETSCAPE_FAR_LOD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn streetscape_far_lod() -> bool {
+    STREETSCAPE_FAR_LOD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `--auto-merge` / `--no-auto-merge` (under `--streetscape`, default: true).
 static AUTO_MERGE_GAPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 

@@ -412,3 +412,53 @@ fn streetscape_preserves_surface_parking_lots_and_kill_switches() {
         "--no-procedural-signs must suppress streetscape_signs"
     );
 }
+
+/// `bayshore_us101` (2026-12-08): with `--streetscape` and no `--structures`, the US-101
+/// viaducts' `level_id != 0` decks were drawn into the ground street tiles and hung in the
+/// air. They stay in the Phase I topology and the `StreetContract`, but the ground tile mesh
+/// carries none of them; the solved-tile cache keeps each tile's own mesh only; and the
+/// static far / coarse levels are the default builder's unless `--streetscape-far-lod`.
+#[test]
+fn streetscape_ground_tiles_draw_no_grade_separated_decks() {
+    let w = build_real_sf_streetscape_world();
+    let grade = eo_streetscape::sem_flags::ELEVATED | eo_streetscape::sem_flags::UNDERGROUND;
+    let (mut native_grade, mut drawn_grade, mut drawn) = (0usize, 0usize, 0usize);
+    let mut grade_lanes = 0usize;
+    for tz in 22..=26 {
+        for tx in 7..=11 {
+            let k = (tx, tz);
+            if let Some(sw) = w.streetscape_tile(k) {
+                assert!(
+                    sw.meshes.tiles.keys().all(|t| *t == k),
+                    "tile {k:?}: the cached solve keeps its own tile's mesh only"
+                );
+                if let Some(stm) = sw.meshes.tiles.get(&k) {
+                    native_grade += stm
+                        .indices
+                        .chunks_exact(3)
+                        .filter(|t| t.iter().any(|&i| stm.semantics[i as usize].flags & grade != 0))
+                        .count();
+                }
+                grade_lanes += sw.contract.traffic_graph.lanes.iter().filter(|l| l.level_id != 0).count();
+            }
+            let m = w.tile_mesh(k);
+            assert_eq!(m.semantics.len(), m.positions.len(), "tile {k:?}: semantics per vertex");
+            drawn += m.indices.len() / 3;
+            drawn_grade += m
+                .indices
+                .chunks_exact(3)
+                .filter(|t| t.iter().any(|&i| m.semantics[i as usize].flags & grade != 0))
+                .count();
+            for lod in [w.far_tile_mesh(k), w.coarse_tile_mesh(k)] {
+                assert!(lod.semantics.is_empty(), "tile {k:?}: static levels are the default builder's");
+            }
+        }
+    }
+    eprintln!(
+        "Bayshore / US-101 5x5 tiles: {native_grade} grade-separated solved triangles, {drawn_grade} of {drawn} drawn, {grade_lanes} grade-separated contract lanes"
+    );
+    assert!(native_grade > 0, "the Bayshore / US-101 tiles must solve grade-separated decks");
+    assert!(grade_lanes > 0, "grade-separated lanes stay in the StreetContract");
+    assert_eq!(drawn_grade, 0, "no grade-separated deck in the ground street tile mesh");
+    assert!(drawn > 0);
+}

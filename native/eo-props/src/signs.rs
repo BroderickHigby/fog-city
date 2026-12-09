@@ -470,7 +470,11 @@ pub fn plan_streetscape_signs_clear(
     if !w.street.o.streetscape || !w.street.o.procedural_signs {
         return Vec::new();
     }
-    let specs = w.street.streetscape_signs(key);
+    // Grade-separated (`level_id != 0`) signs stay in the `StreetContract` for `eo-sim`, but
+    // their decks are not drawn on the ground street tiles (`eo-structures` owns them, at its
+    // own deck heights): a post seated at the contract's solved deck height would hang in the
+    // air over the ground street, so only ground-level signs become props.
+    let specs: Vec<_> = w.street.streetscape_signs(key).into_iter().filter(|s| s.level_id == 0).collect();
     if specs.is_empty() {
         return Vec::new();
     }
@@ -549,7 +553,6 @@ pub fn plan_streetscape_signs_clear(
 
         // Keep ground-mounted posts off moving roadway lanes (snap to kerb if grazing carriageway).
         let (sx, sz) = if !is_overhead
-            && spec.level_id == 0
             && !matches!(spec.mount, SignMountKind::StallHeadPost | SignMountKind::MedianNosePost)
             && w.roadway.hit(x, z, post_r).is_some()
         {
@@ -563,11 +566,7 @@ pub fn plan_streetscape_signs_clear(
             (x, z)
         };
 
-        let ground = if spec.level_id == 0 {
-            w.ground(sx, sz)
-        } else {
-            spec.pos_3d[1]
-        };
+        let ground = w.ground(sx, sz);
 
         if let Some(s) = structures {
             let ext = crate::clearance::Extent {

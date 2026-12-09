@@ -595,24 +595,24 @@ pub fn plan_streetscape_signal_specs(
 
     // Group signal heads sharing one physical pole (quantized to 0.25 m) so each pole emits
     // one `SignalPole` (+ one `MastArm` per distinct arm direction).
+    // Grade-separated (`level_id != 0`) signal heads stay in the `StreetContract` for `eo-sim`,
+    // but their decks are not drawn on the ground street tiles (`eo-structures` owns them, at
+    // its own deck heights): a pole seated at the contract's solved deck height would hang in
+    // the air over the ground street, so only ground-level heads become props.
     let mut by_pole: BTreeMap<(i8, i64, i64), Vec<&eo_data::street_contract::SignalHeadSpec>> =
         BTreeMap::new();
-    for h in heads {
+    for h in heads.iter().filter(|h| h.level_id == 0) {
         let qx = (h.pole_pos_3d[0] * 4.0).round() as i64;
         let qz = (h.pole_pos_3d[2] * 4.0).round() as i64;
         by_pole.entry((h.level_id, qx, qz)).or_default().push(h);
     }
 
     let mut out = Vec::new();
-    for ((level_id, _, _), group) in by_pole {
+    for ((_, _, _), group) in by_pole {
         let first = group[0];
         let px = first.pole_pos_3d[0];
         let pz = first.pole_pos_3d[2];
-        let base_y = if level_id == 0 {
-            w.ground(px, pz)
-        } else {
-            first.pole_pos_3d[1]
-        };
+        let base_y = w.ground(px, pz);
 
         let is_mast = group.iter().any(|h| {
             matches!(

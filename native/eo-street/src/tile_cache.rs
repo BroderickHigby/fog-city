@@ -193,6 +193,11 @@ impl<V: Clone + HeapBytes> TileCache<V> {
         Some(v)
     }
 
+    /// Whether the tile at `key` is held now (not a read: its recency and counts stay).
+    pub(crate) fn contains(&self, key: Key) -> bool {
+        self.inner.lock().unwrap().map.contains_key(&key)
+    }
+
     /// Keep `value` at `key` and forget the tiles read longest ago while the
     /// cache holds more than its budget. A tile another thread cached
     /// meanwhile stays and is returned instead (both are built from the same

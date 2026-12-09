@@ -95,10 +95,22 @@ const SURFACE_CACHE_BYTES: usize = 288 << 20;
 const PAVING_CACHE_BYTES: usize = 128 << 20;
 const DRAWN_CACHE_BYTES: usize = 256 << 20;
 const OVERLAY_CACHE_BYTES: usize = 352 << 20;
+/// (`--streetscape`) The solved `eo-streetscape` tiles (`StreetWorld::streetscape_tile`),
+/// each kept with its own tile's mesh only. Measured over 76 tiles sampled across the city
+/// (2026-12-08): a solve that meshed the ~18 tiles its halo reaches held 6.1 MB of resident
+/// memory (4.0 MB of it those meshes, 0.44 MB its own); kept with its own mesh, 1.4 MB, and
+/// 0.9 MB (85 ms a solve) once the solve meshes its own tile only. The old map kept up to
+/// 2048 whole solves (about 12 GB) and dropped them all at once past that. 384 MB holds some
+/// 350 tiles: the near streaming ring, the props round the camera and collision several
+/// times over.
+const STREETSCAPE_CACHE_BYTES: usize = 384 << 20;
 
 pub fn tile_key(x: f64, z: f64) -> (i32, i32) {
     ((x / STREET_TILE_M).floor() as i32, (z / STREET_TILE_M).floor() as i32)
 }
+
+/// One `--streetscape` tile solve, shared by every reader asking for the tile while it runs.
+pub(crate) type StreetscapeSolve = Arc<std::sync::OnceLock<Option<Arc<eo_streetscape::StreetscapeWorld>>>>;
 
 /// What a triangle of the street surface is (STREET_SURFACE_V2_LAYERS).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -725,8 +737,16 @@ pub struct StreetWorld {
         >,
     >,
     /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
-    /// solved world cache (empty when `--streetscape` is off).
-    pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
+    /// solved world cache (empty when `--streetscape` is off), byte-bounded and forgetting
+    /// idle tiles (`STREETSCAPE_CACHE_BYTES`, `tile_cache`).
+    pub(crate) streetscape_cache: tile_cache::TileCache<Option<Arc<eo_streetscape::StreetscapeWorld>>>,
+    /// (`--streetscape`) the tiles being solved now: a second reader of one waits for the
+    /// first's solve instead of solving it again beside it.
+    pub(crate) streetscape_inflight: Mutex<HashMap<(i32, i32), StreetscapeSolve>>,
+    /// (`--streetscape`) the ways of the grade-separated segments this world's plan paves
+    /// all the same (`plan::prepare`), without their `sf-street-` prefix: their decks stay in
+    /// the `--streetscape` ground tile mesh, as in the default one.
+    pub(crate) streetscape_paved_separated: std::sync::OnceLock<HashSet<String>>,
     /// Lazy tile-bucketed signal & crossing points for `--streetscape` (empty when off).
     pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
     /// (`--streetscape` + `--real-paving`) lazily cached SF cited special-paving corridor overlay.
@@ -987,7 +1007,9 @@ impl StreetWorld {
             kerb_stalls: vec![],
             stall_dims: None,
             streetscape_topology: Mutex::new(None),
-            streetscape_cache: Mutex::new(HashMap::new()),
+            streetscape_cache: tile_cache::TileCache::new(STREETSCAPE_CACHE_BYTES),
+            streetscape_inflight: Mutex::new(HashMap::new()),
+            streetscape_paved_separated: std::sync::OnceLock::new(),
             streetscape_poi: std::sync::OnceLock::new(),
             streetscape_paving_overlay: std::sync::OnceLock::new(),
             switchback_tile_candidates: Mutex::new(HashMap::new()),
@@ -1103,7 +1125,7 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
-        self.streetscape_cache.lock().unwrap().clear();
+        self.streetscape_cache.clear();
         self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
@@ -1526,7 +1548,7 @@ impl StreetWorld {
             self.mesh_cache.clear();
             self.drawn_cache.clear();
             self.overlay_cache.clear();
-            self.streetscape_cache.lock().unwrap().clear();
+            self.streetscape_cache.clear();
             self.switchback_tile_candidates.lock().unwrap().clear();
         }
     }
@@ -2153,7 +2175,7 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
-        self.streetscape_cache.lock().unwrap().clear();
+        self.streetscape_cache.clear();
         self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
@@ -2168,7 +2190,7 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
-        self.streetscape_cache.lock().unwrap().clear();
+        self.streetscape_cache.clear();
         self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
@@ -2193,6 +2215,9 @@ impl StreetWorld {
                         m.semantics.resize(m.positions.len(), lot_sem);
                     }
                 }
+                // The mesh is cached (`mesh_cache`, by its buffers' capacity) and the load's
+                // city-wide sweeps read every tile's: give back what its pushes over-allocated.
+                m.shrink_to_fit();
                 return m;
             }
         }
@@ -2295,9 +2320,11 @@ impl StreetWorld {
         out
     }
 
-    /// The far level of one tile.
+    /// The far level of one tile. Under `--streetscape` it is the default builder's far level
+    /// unless `--streetscape-far-lod` (`options::streetscape_far_lod`) asks for the native
+    /// `eo-streetscape` one: every tile's far and coarse levels are cooked at startup.
     pub fn far_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
-        if self.o.streetscape {
+        if self.o.streetscape && options::streetscape_far_lod() {
             if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Far) {
                 self.apply_surface_overlays(key, &mut m);
                 return m;
@@ -2319,9 +2346,10 @@ impl StreetWorld {
         m
     }
 
-    /// The coarse level of one tile: every 4th station of each run anchored here.
+    /// The coarse level of one tile: every 4th station of each run anchored here (under
+    /// `--streetscape`, as `far_tile_mesh`).
     pub fn coarse_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
-        if self.o.streetscape {
+        if self.o.streetscape && options::streetscape_far_lod() {
             if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Coarse) {
                 self.apply_surface_overlays(key, &mut m);
                 return m;
@@ -2378,13 +2406,14 @@ impl StreetWorld {
         ]
     }
 
-    /// `tile_caches_held` as one log line.
+    /// `tile_caches_held` as one log line (with the solved `--streetscape` tiles when on).
     pub fn tile_caches_line(&self) -> String {
-        self.tile_caches_held()
-            .iter()
-            .map(|(name, h)| format!("{name} {} tiles {:.0} MB ({} read, {} built)", h.tiles, h.bytes as f64 / (1 << 20) as f64, h.hits, h.misses))
-            .collect::<Vec<_>>()
-            .join(", ")
+        let line = |name: &str, h: &tile_cache::Held| format!("{name} {} tiles {:.0} MB ({} read, {} built)", h.tiles, h.bytes as f64 / (1 << 20) as f64, h.hits, h.misses);
+        let mut parts: Vec<String> = self.tile_caches_held().iter().map(|(name, h)| line(name, h)).collect();
+        if self.o.streetscape {
+            parts.push(line("streetscape", &self.streetscape_cache.held()));
+        }
+        parts.join(", ")
     }
 
     /// (`--lot-surface`) Load and lay out the open-air car parks (`lots::LotSet`).
@@ -2465,7 +2494,25 @@ impl StreetWorld {
         if let Some(s) = self.surface_cache.get(key) {
             return s;
         }
-        let meshes: Vec<Arc<TileMesh>> = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).map(|k| self.cached_mesh(k)).collect();
+        let keys: Vec<(i32, i32)> = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (key.0 + i, key.1 + j))).collect();
+        if self.o.streetscape {
+            // (`--streetscape`) a near mesh is a tile solve (`streetscape_tile`, ~85 ms over 76
+            // sampled tiles) where the default builder's takes milliseconds, and the load's
+            // city-wide sweeps (building floors, the far bake, park trees, the props) ask for
+            // every tile's walking surface: build the missing meshes of the 3 x 3 side by side.
+            let missing: Vec<(i32, i32)> = keys.iter().copied().filter(|&k| !self.mesh_cache.contains(k)).collect();
+            if missing.len() > 1 {
+                std::thread::scope(|s| {
+                    for &k in &missing[1..] {
+                        s.spawn(move || {
+                            self.cached_mesh(k);
+                        });
+                    }
+                    self.cached_mesh(missing[0]);
+                });
+            }
+        }
+        let meshes: Vec<Arc<TileMesh>> = keys.into_iter().map(|k| self.cached_mesh(k)).collect();
         let refs: Vec<&TileMesh> = meshes.iter().map(|m| m.as_ref()).collect();
         self.surface_cache.insert(key, Arc::new(SurfaceTile::build(&refs, key)))
     }

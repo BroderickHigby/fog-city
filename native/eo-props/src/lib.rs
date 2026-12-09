@@ -1367,6 +1367,22 @@ mod streetscape_hook_tests {
             heads.iter().any(|h| h.scale[0] > h.scale[1]),
             "JP horizontal overhead head must preserve wide horizontal aspect"
         );
+
+        // `bayshore_us101` (2026-12-08): heads solved on a grade-separated deck (`level_id != 0`)
+        // were seated at the contract's deck height over the ground street, in the air (the deck
+        // is `eo-structures`', not drawn on the ground tiles): they make no props.
+        let mut deck = specs[0].clone();
+        deck.id = 4;
+        deck.level_id = 2;
+        deck.pole_pos_3d = [100.0, 14.0, 10.0];
+        deck.head_pos_3d = [106.0, 19.8, 10.0];
+        let mut tunnel = specs[1].clone();
+        tunnel.id = 5;
+        tunnel.level_id = -1;
+        assert!(signals::plan_streetscape_signal_specs(&pw, &[deck.clone(), tunnel]).is_empty());
+        let mixed = signals::plan_streetscape_signal_specs(&pw, &[specs[0].clone(), deck]);
+        assert_eq!(mixed.iter().filter(|p| p.model == Model::SignalPole).count(), 1, "only the ground pole");
+        assert!(mixed.iter().all(|p| (p.pos[0] - 100.0).abs() > 1.0), "nothing at the deck head");
     }
 
     #[test]

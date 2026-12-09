@@ -1191,6 +1191,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--procedural-signs" | "--no-procedural-signs"
             | "--streetscape-traffic-laws" | "--no-streetscape-traffic-laws"
             | "--streetscape-look" | "--no-streetscape-look"
+            | "--streetscape-far-lod" | "--no-streetscape-far-lod"
             | "--smooth-curb-step" | "--no-smooth-curb-step"
             | "--sidewalk-blend" | "--no-sidewalk-blend"
             | "--driveway-cuts" | "--no-driveway-cuts"
@@ -1433,6 +1434,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-auto-merge      With --streetscape: disable Phase I safe near-miss endpoint auto-merging (--auto-merge restores)\n\
     --no-procedural-signs With --streetscape: disable procedural S7/eo-props traffic sign fill (--procedural-signs restores)\n\
     --no-streetscape-traffic-laws With --streetscape: disable streaming StreetContract traffic laws into eo-sim (--streetscape-traffic-laws restores)\n\
+    --streetscape-far-lod With --streetscape: cook every tile's far/coarse street levels from eo-streetscape at startup (opt-in, slow; --no-streetscape-far-lod)\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
     --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
@@ -1817,6 +1819,15 @@ pub fn streetscape_traffic_laws() -> bool {
 /// Off by default; the last of it and `--no-streetscape-look` wins.
 pub fn streetscape_look() -> bool {
     last_switch("streetscape-look").unwrap_or(false)
+}
+
+/// `--streetscape-far-lod` (under `--streetscape`): cook the static far and coarse street
+/// levels of every tile from a full `eo-streetscape` solve at startup, as before
+/// (`eo_street::options::streetscape_far_lod`). Off by default: those levels are the default
+/// builder's and only the near level streamed round the camera is the `eo-streetscape`
+/// layout. The last of it and `--no-streetscape-far-lod` wins.
+pub fn streetscape_far_lod() -> bool {
+    last_switch("streetscape-far-lod").unwrap_or(false)
 }
 
 /// `--smooth-curb-step`: smooth angled pedestrian curb traversal without jumping
@@ -3539,6 +3550,7 @@ fn main() -> Result<()> {
     eo_kit::garages::set_ceiling(last_switch("garage-ceiling").unwrap_or(true));
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
+    eo_street::options::set_streetscape_far_lod(streetscape_far_lod());
     eo_street::options::set_auto_merge_gaps(auto_merge_gaps());
     eo_street::options::set_procedural_signs(procedural_signs());
     eo_street::options::set_streetscape_traffic_laws(streetscape_traffic_laws());

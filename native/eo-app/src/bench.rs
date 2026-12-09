@@ -2273,6 +2273,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["road_wear"] = serde_json::json!(street_pbr_on || crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
     out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
+    out["streetscape_far_lod"] = serde_json::json!(eo_street::options::streetscape_far_lod()); // streetscape far/coarse static levels (`--streetscape-far-lod`)
     out["auto_merge_gaps"] = serde_json::json!(eo_street::options::auto_merge_gaps()); // Phase I safe auto-merge (`--no-auto-merge`)
     out["procedural_signs"] = serde_json::json!(eo_street::options::procedural_signs()); // S7/props procedural traffic signs (`--no-procedural-signs`)
     out["streetscape_traffic_laws"] = serde_json::json!(eo_street::options::streetscape_traffic_laws()); // StreetContract traffic laws (`--no-streetscape-traffic-laws`)

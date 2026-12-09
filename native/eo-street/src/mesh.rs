@@ -242,6 +242,19 @@ impl crate::tile_cache::HeapBytes for TileMesh {
 }
 
 impl TileMesh {
+    /// Give back the capacity its buffers' pushes over-allocated (a cached tile is counted by
+    /// capacity, `HeapBytes`).
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.positions.shrink_to_fit();
+        self.normals.shrink_to_fit();
+        self.colors.shrink_to_fit();
+        self.indices.shrink_to_fit();
+        self.layers.shrink_to_fit();
+        self.kerb.shrink_to_fit();
+        self.semantics.shrink_to_fit();
+        self.edge_paving.shrink_to_fit();
+    }
+
     pub(crate) fn mark_edge_paving(&mut self, from_face: usize) {
         let len = self.layers.len();
         if from_face >= len {
