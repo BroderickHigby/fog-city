@@ -74,6 +74,9 @@ pub fn spawn(options: Option<StructureOptions>, streets: &Arc<StreetWorld>, city
             let t = Instant::now();
             // stage A6: the street built again with the structures' joins, the structures on it.
             let j = eo_structures::build_joined(&streets, &city, &standards, eo_landmarks::LandmarksJs::get(), options)?;
+            let laps: Vec<String> = j.phases.iter().map(|(name, ms, n)| if *n > 1 { format!("{name} {ms:.0} ms ({n}x)") } else { format!("{name} {ms:.0} ms") }).collect();
+            eprintln!("startup: structures' joins steps: {}", laps.join(", "));
+            crate::startup::steps("structures_joins", j.phases.iter().map(|(name, ms, _)| (*name, *ms)));
             let active_streets = j.streets.as_ref().unwrap_or(streets.as_ref());
             if active_streets.o.streetscape && !j.structures.is_empty() {
                 let keys = j.structures.tile_keys();

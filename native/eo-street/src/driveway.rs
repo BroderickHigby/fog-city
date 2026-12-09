@@ -2,6 +2,7 @@
 //! junction node. Fit the last drawn cross-section to that paving across its
 //! whole width. The two wheel tracks can be at different heights on a hill.
 use crate::{EntryGeom, StreetOptions, StreetWorld, SurfaceTile, TileMesh, tile_key};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Apron {
@@ -117,26 +118,69 @@ impl EntryGeom {
     }
 }
 
+static GROUPED_FIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// (`--no-driveway-groups` turns it off) Fit the driveway aprons a group at a
+/// time on worker threads: every driveway that meets one receiving road in one
+/// tile reads the same 3 x 3 tiles of that road's paving, so the group builds it
+/// once. The aprons are the same as one at a time: the receiver's paving reads
+/// no driveway fit (a receiver is never a service drive, and only service drives
+/// get aprons). Off, the drives are fitted one at a time, each building its
+/// receiver's paving again.
+pub fn set_grouped_fit(on: bool) {
+    GROUPED_FIT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn grouped_fit() -> bool {
+    GROUPED_FIT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The two ends of a short drive may both need a transition.
+/// Do not impose contradictory grades on the same piece of road.
+fn fitted(aprons: Vec<Apron>) -> Option<Box<Driveways>> {
+    match aprons.as_slice() {
+        [] => None,
+        [start, end] if start.approach > end.approach => None,
+        _ => Some(Box::new(Driveways::new(aprons))),
+    }
+}
+
+/// Where a drive's last kept station meets its receiving road: the drive's
+/// last kept span and the tile its mouth stands in.
+#[derive(Clone, Copy)]
+struct Mouth {
+    ei: usize,
+    end: usize,
+    owner: usize,
+    span: usize,
+    key: (i32, i32),
+}
+
 impl StreetWorld {
     pub(crate) fn fit_driveways(&mut self) {
+        self.fit_driveways_with(grouped_fit());
+    }
+
+    /// `fit_driveways`, grouped (`grouped_fit`) or one drive at a time.
+    pub(crate) fn fit_driveways_with(&mut self, grouped: bool) {
         self.driveway_openings.clear();
-        for (ei, e) in self.plan.entries.iter().enumerate() {
-            if e.driveway_owners == [None, None] {
-                continue;
+        if grouped {
+            for (ei, aprons) in self.grouped_aprons() {
+                self.geoms[ei].driveways = fitted(aprons);
             }
-            let mut aprons = Vec::new();
-            for (end, owner) in e.driveway_owners.iter().enumerate() {
-                if let Some(apron) = owner.and_then(|owner| self.driveway_apron(ei, end, owner)) {
-                    aprons.push(apron);
+        } else {
+            for (ei, e) in self.plan.entries.iter().enumerate() {
+                if e.driveway_owners == [None, None] {
+                    continue;
                 }
+                let mut aprons = Vec::new();
+                for (end, owner) in e.driveway_owners.iter().enumerate() {
+                    if let Some(apron) = owner.and_then(|owner| self.driveway_apron(ei, end, owner)) {
+                        aprons.push(apron);
+                    }
+                }
+                self.geoms[ei].driveways = fitted(aprons);
             }
-            // The two ends of a short drive may both need a transition.
-            // Do not impose contradictory grades on the same piece of road.
-            self.geoms[ei].driveways = match aprons.as_slice() {
-                [] => None,
-                [start, end] if start.approach > end.approach => None,
-                _ => Some(Box::new(Driveways::new(aprons))),
-            };
         }
         for (ei, e) in self.plan.entries.iter().enumerate() {
             let g = &self.geoms[ei];
@@ -186,7 +230,76 @@ impl StreetWorld {
         }
     }
 
+    /// Every drive's aprons, fitted a receiver group at a time (`grouped_fit`):
+    /// each entry with a receiving road at either end, in entry order, with its
+    /// aprons in end order (as `driveway_apron` one at a time gives them).
+    fn grouped_aprons(&self) -> Vec<(usize, Vec<Apron>)> {
+        let mut drives = Vec::new();
+        let mut mouths = Vec::new();
+        for (ei, e) in self.plan.entries.iter().enumerate() {
+            if e.driveway_owners == [None, None] {
+                continue;
+            }
+            drives.push(ei);
+            for (end, owner) in e.driveway_owners.iter().enumerate() {
+                if let Some(m) = owner.and_then(|owner| self.driveway_mouth(ei, end, owner)) {
+                    mouths.push(m);
+                }
+            }
+        }
+        // the mouths that read one receiver's paving round one tile, in the order first met.
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        let mut by_paving: HashMap<(usize, (i32, i32)), usize> = HashMap::new();
+        for (k, m) in mouths.iter().enumerate() {
+            let g = *by_paving.entry((m.owner, m.key)).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            groups[g].push(k);
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(groups.len()).max(1);
+        let fits: Vec<(usize, Option<Apron>)> = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut out = Vec::new();
+                        loop {
+                            let g = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(group) = groups.get(g) else { break };
+                            let first = mouths[group[0]];
+                            let (mesh, paving) = self.receiver_paving(first.owner, first.key);
+                            for &k in group {
+                                out.push((k, self.apron_on(&mouths[k], &mesh, &paving)));
+                            }
+                        }
+                        out
+                    })
+                })
+                .collect();
+            workers.into_iter().flat_map(|w| w.join().expect("a driveway fit worker panicked")).collect()
+        });
+        let mut by_mouth: Vec<Option<Apron>> = vec![None; mouths.len()];
+        for (k, apron) in fits {
+            by_mouth[k] = apron;
+        }
+        let mut aprons: HashMap<usize, Vec<Apron>> = HashMap::new();
+        for (m, apron) in mouths.iter().zip(by_mouth) {
+            if let Some(apron) = apron {
+                aprons.entry(m.ei).or_default().push(apron);
+            }
+        }
+        drives.into_iter().map(|ei| (ei, aprons.remove(&ei).unwrap_or_default())).collect()
+    }
+
     fn driveway_apron(&self, ei: usize, end: usize, owner: usize) -> Option<Apron> {
+        let m = self.driveway_mouth(ei, end, owner)?;
+        let (mesh, paving) = self.receiver_paving(owner, m.key);
+        self.apron_on(&m, &mesh, &paving)
+    }
+
+    /// Where drive `ei`'s `end` meets `owner`: None when that end is not fitted.
+    fn driveway_mouth(&self, ei: usize, end: usize, owner: usize) -> Option<Mouth> {
         let e = &self.plan.entries[ei];
         let g = &self.geoms[ei];
         let receiver = &self.plan.entries[owner];
@@ -208,10 +321,13 @@ impl StreetWorld {
         if (mouth.s - boundary).abs() > 1e-4 {
             return None;
         }
+        Some(Mouth { ei, end, owner, span, key: tile_key(mouth.x, mouth.z) })
+    }
 
+    /// The receiver's paving round tile `key` (it and its eight neighbours).
+    fn receiver_paving(&self, owner: usize, key: (i32, i32)) -> (TileMesh, SurfaceTile) {
         // Use only the receiver's hard paving. Reading the finished tile
         // here would include the driveway itself and its earth shoulders.
-        let key = tile_key(mouth.x, mouth.z);
         let mut mesh = TileMesh::default();
         for dx in -1..=1 {
             for dz in -1..=1 {
@@ -226,9 +342,19 @@ impl StreetWorld {
             }
         }
         let paving = SurfaceTile::build(&[&mesh], key);
+        (mesh, paving)
+    }
+
+    /// The apron that fits mouth `m` to its receiver's paving (`receiver_paving`).
+    fn apron_on(&self, m: &Mouth, mesh: &TileMesh, paving: &SurfaceTile) -> Option<Apron> {
+        let (ei, end, span) = (m.ei, m.end, m.span);
+        let e = &self.plan.entries[ei];
+        let g = &self.geoms[ei];
+        let i = span + end;
+        let mouth = g.stations[i];
         let mut section = Vec::new();
         let mut mismatch = 0.0_f64;
-        let mut offsets = profile_offsets(&mesh, mouth, self.o.section_offsets(e.half));
+        let mut offsets = profile_offsets(mesh, mouth, self.o.section_offsets(e.half));
         let mut shoulders = Vec::new();
         let precision = 4.0 * f64::from(f32::EPSILON) * mouth.x.abs().max(mouth.z.abs()).max(1.0);
         for pair in offsets.windows(2) {

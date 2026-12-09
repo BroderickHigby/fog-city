@@ -1496,6 +1496,10 @@ impl ModelRuntime {
     /// untextured), then write at most the budget.
     pub fn pump(&mut self, ctx: &GpuContext, renderer: &Renderer, world: &World, cam: Vec3) -> Result<PumpFrame> {
         let t = Instant::now();
+        // the load's street tiles held until streaming first settles (startup.rs `hold_street_tiles`).
+        if crate::startup::street_tiles_held() {
+            crate::startup::release_street_tiles(self.settled());
+        }
         // (`--shop-light`) the shop windows' lights, once placed: to the sky's light gather.
         let mut lights_changed = false;
         if let Some(rx) = &self.shop_rx {
