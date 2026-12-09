@@ -31,6 +31,7 @@ pub mod data;
 pub mod embarcadero_props; // Embarcadero teal double-globe lamps, Ferry café patios, circular grates & plaza exclusion
 pub mod eztree;
 pub mod furniture;
+pub mod inventory; // PR1: per model, where positions come from and what draws it; stand-ins counted
 pub mod ground_plants; // the street's ground plants: basins, kerb strips, joints, ivy (eo-app `--basin-plants` .. `--wall-ivy`)
 pub mod lots; // (`--lot-cars`) parked cars in the open-air car parks' stalls (eo-street `--lot-surface`)
 pub mod lidar_trees; // residential trees measured from the USGS lidar (eo-app `--yard-lidar-trees`)

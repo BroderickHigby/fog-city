@@ -78,6 +78,54 @@ pub struct Item {
     pub side: i8,
     pub station: f64,
     pub node: Option<u32>,
+    /// Which placement phase seated it (PR1 inventory: where the position comes from).
+    pub phase: Phase,
+}
+
+/// The furniture walk's placement phases, in the order a side runs them (`furnish_side`), and
+/// the corner kit (`corner_approach`). With `Item::surveyed` it says where a position comes
+/// from: a record (a phase that read a survey and marked the item surveyed), or a rule.
+/// Bookkeeping only: nothing reads it to place or draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Phase {
+    /// The weighted walk (`choose_kind`): the kind table's weights and gaps from the lost JS
+    /// exporter (`furniture-js.json.gz` `kinds`), no recorded source.
+    #[default]
+    Walk,
+    /// The corner kit (`corner_approach`): a sign pole, and a hashed hydrant (1 in 5) and bollard (1 in 3).
+    Corner,
+    /// `placeSurveyedTransit`: Muni stops (shelters and flags).
+    Transit,
+    /// `placeSurveyedTrees`: the DataSF street tree list.
+    Trees,
+    /// `placeSurveyedMeters`: SFMTA parking meters and pay stations.
+    Meters,
+    /// `placeSurveyedHydrants`: the hydrant points.
+    Hydrants,
+    /// `placeObservedKit`: the observed-block overlays (furniture-js `overlays`).
+    Observed,
+    /// `placeSurveyedDressing`: OSM street points and SFMTA bike racks.
+    Dressing,
+    /// `placeStreetLights`: the district lights, by the surveyed way's spacing.
+    StreetLights,
+}
+
+impl Phase {
+    pub const ALL: [Phase; 9] = [Phase::Walk, Phase::Corner, Phase::Transit, Phase::Trees, Phase::Meters, Phase::Hydrants, Phase::Observed, Phase::Dressing, Phase::StreetLights];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Walk => "walk",
+            Phase::Corner => "corner",
+            Phase::Transit => "transit",
+            Phase::Trees => "trees",
+            Phase::Meters => "meters",
+            Phase::Hydrants => "hydrants",
+            Phase::Observed => "observed",
+            Phase::Dressing => "dressing",
+            Phase::StreetLights => "street-lights",
+        }
+    }
 }
 
 /// A street light's luminaire (the JS lamp practical seated on it, at full `lampsOn`).
@@ -1963,11 +2011,13 @@ struct Walk<'a> {
     claimed: HashSet<(Layer, u32)>,
     /// The list trees this walk was offered (census).
     tree_fates: Vec<TreeFate>,
+    /// The phase placing now (`Item::phase`).
+    phase: Phase,
 }
 
 impl<'a> Walk<'a> {
     fn new(w: &'a PropsWorld, f: &'a Furniture, ids: Option<&'a SeedIds>, owner: u32) -> Self {
-        Walk { w, f, ids, owner, occ: Occupancy::default(), items: vec![], last_rejection: "", claimed: HashSet::new(), tree_fates: vec![] }
+        Walk { w, f, ids, owner, occ: Occupancy::default(), items: vec![], last_rejection: "", claimed: HashSet::new(), tree_fates: vec![], phase: Phase::Walk }
     }
 
     fn reject(&mut self, why: &'static str) {
@@ -2321,6 +2371,7 @@ impl<'a> Walk<'a> {
                 side: side as i8,
                 station,
                 node: if spec.forced { spec.node } else { None },
+                phase: if spec.forced { Phase::Corner } else { self.phase },
             },
             occ_r,
         ))
@@ -2426,19 +2477,29 @@ impl<'a> Walk<'a> {
         if sc.s1 - sc.s0 < 2.0 {
             // (`--tree-keep`) a ribbon too short for the walk still seats its list trees.
             if f.tree_keep && sc.tree_s1 > sc.tree_s0 {
+                self.phase = Phase::Trees;
                 self.trees(&sc, overlay, &mut HashSet::new());
+                self.phase = Phase::Walk;
             }
             return;
         }
         let mut rng = StreetRandom::new(&format!("{}:furnish:{}:{}", f.seed, sc.seg_id, int_str(side)));
         let mut suppress: HashSet<&'static str> = HashSet::new();
+        self.phase = Phase::Transit;
         self.transit(&sc, overlay, &mut suppress);
+        self.phase = Phase::Trees;
         self.trees(&sc, overlay, &mut suppress);
+        self.phase = Phase::Meters;
         self.meters(&sc, overlay, &mut suppress);
+        self.phase = Phase::Hydrants;
         self.hydrants(&sc, &mut suppress);
+        self.phase = Phase::Observed;
         self.observed_kit(&sc, overlay, &mut suppress);
+        self.phase = Phase::Dressing;
         self.dressing(&sc, overlay, &mut suppress);
+        self.phase = Phase::StreetLights;
         self.street_lights(&sc);
+        self.phase = Phase::Walk;
         // `state.signInventory`: San Francisco's signs are SFMTA's inventory.
         if !w.js.signs.posts.is_empty() {
             suppress.insert("signPole");
