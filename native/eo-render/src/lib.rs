@@ -1745,7 +1745,13 @@ impl Renderer {
                     // compile-time strip unreachable 650-line Hi-Z fragment SSR from `fs_rtg` to cut AGX
                     // register pressure (keeping `CITY_GENERAL` park-lake SSR and `CITY_SPECIAL` interior
                     // SSR intact, while `fs` above preserves full SSR for >420 m non-RT fallback).
-                    let can_strip = strip_frag_ssr_rt && class != look::CITY_SPECIAL;
+                    // Under `--garage-lights` with `--ref-lookdev` (or active `EO_*` light env), covered
+                    // garage decks skip RT reflection replacement (`rg_gl_skip`) and use full Hi-Z
+                    // `sky_sr_ssr` / `sky_sr_brushed` on `CITY_GENERAL`, so keep complex SSR intact.
+                    let keep_garage_ssr = class == look::CITY_GENERAL
+                        && look::shader_features().garage_lights
+                        && (crate::garage_lights::ref_lookdev() || crate::light_env::current().shader_active());
+                    let can_strip = strip_frag_ssr_rt && class != look::CITY_SPECIAL && !keep_garage_ssr;
                     if can_strip {
                         let mut rt_csrc = csrc
                             .replacen("const LK_FRAG_SSR_COMPLEX: bool = true;", "const LK_FRAG_SSR_COMPLEX: bool = false;", 1)
