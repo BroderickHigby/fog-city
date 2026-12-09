@@ -82,11 +82,41 @@ clear-sky tests and its virtual-chart hue test, eo-render's bridge
 deck-lamp count, and on Metal eo-app's occlusion check and the frame-budget
 test's worst-frame check. Do not loosen them; a fix makes them pass.
 
+### Proof sizes
+
+Proof is sized to the change. Pick the size from what the diff touches,
+before running anything, and name it in the completion report's `Assumption`
+line with the reason. In doubt, or when a change grows while it is made, take
+the larger size.
+
+| Size | The change | Proof |
+| --- | --- | --- |
+| Small | Only adds, moves or removes things the game already draws, at one site or block: a tree, a prop, a sign, a parked car, a data row. It uses code and assets that already exist: the diff has no shader (`.wgsl`), no new or changed asset, no new switch, and changes no default, no quality tier and no code that runs every frame | `cargo build --release`; the tests that cover the code or data touched, run by filter (`cargo test --release -p <crate> <filter>`); if it is visible, one capture of the place in the look the player sees (`eo-app --shots`, one pose, `--play-look`), looked at. No bench and no "before" capture |
+| Medium | Any change that is neither small nor large. A visible one sits behind its own `--no-<feature>` switch, and off restores the previous output | Every row of the matrix that applies, but the session runs no `--bench` of its own: the frame cost is read from the bench bot's comment on the pull request. A visible change shows two matched captures, its switch on and off |
+| Large | The renderer's shared shaders or a pass; streaming, culling, levels of detail, draw counts or distances; a quality tier; a default that changes; any change made for frame time | Every row of the matrix that applies, benches included |
+
+- A small change's capture shows that the thing is there, in the right place
+  and at the right size. It is not before/after evidence, and no claim that
+  the look improved rests on it ([Quality claims](#quality-claims)).
+- Size changes how much is run, never what must be true. The rules on
+  real-world reference, [street standards](#california-street-standards),
+  [provenance](#data-and-provenance) and [kill switches](#kill-switches)
+  hold at every size, and so do `git diff --check` and
+  `npm run verify:asset-lock` where they apply.
+- The bench bot benches each pushed head of a pull request from this
+  repository against main and posts the cost per bench path in one comment.
+  A session does not wait for it: the report says the cost is pending on the
+  pull request. A medium change is merged only once that comment is there.
+  Where no bot runs (a fork, the bot paused), bench the paths the change can
+  affect once (`eo-app --bench --segments ...`) before the merge.
+- If the bot's table shows a path over the budget, or a cost beyond its
+  noise, the change is large from then on, whatever it touches.
+
 ### Verification matrix
 
-Run every row that applies, plus any test for a contract the patch can
-affect, plus `git diff --check`. A command needed by several rows runs once
-for the same code and inputs.
+Run every row that applies at the change's [proof size](#proof-sizes), plus
+any test for a contract the patch can affect, plus `git diff --check`. A
+command needed by several rows runs once for the same code and inputs.
 
 | Change | Required checks |
 | --- | --- |
