@@ -496,6 +496,15 @@ With `--park-materials`, add `--park-lake-optics` for wind-driven gravity-capill
 switches are below; each mode (`--play`, `--ui`, `--connect`) rejects a
 switch it does not take.
 
+The switch registry (`native/tools/registry/switches.json`, built by
+`python3 native/tools/switch_registry.py build`) lists every switch the
+crates name, which parser takes it and whether the play look turns it on;
+`inert-census.md` beside it lists the switches every parser refuses and the
+ones nothing reads. `eo-app --switch-census IN OUT` is the registry's own
+probe of the parsers (no window). `--switch-report` (off unless given) prints
+one `switch report:` line at start: the switches given and how many the
+registry holds.
+
 ### Modes
 
 | Switch | What |
