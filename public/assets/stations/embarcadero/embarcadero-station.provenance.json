@@ -1,7 +1,7 @@
 {
  "url": "assets/stations/embarcadero/embarcadero-station.glb",
- "sha256": "ab68c81d3662e5aeb0e3d9f2b53016f72410109192acd1a69ccc3765bb0820ee",
- "bytes": 82134964,
+ "sha256": "c7128d4c8e3f0c48232885fee51c5458b48045fcc2757c61bc8d4185cd67fd87",
+ "bytes": 82133080,
  "layout_sha256": "e6b5a7369ad5f793b2b374ad626066872b1d6c668e06f6bfb9ed017f1a5801ce",
  "builder": "scripts/blender-subway/build_embarcadero.py",
  "blender": "5.3.0",

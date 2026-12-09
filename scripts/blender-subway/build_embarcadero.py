@@ -3735,7 +3735,9 @@ for r in L["ramps"]:
                         -V_b,
                     )
                     if si_s > 0:
-                        B.rounded_bar(M["dark_panel"], (*pt(ss0, -(X_OUT_TRUSS - 0.004)), ys0 - 0.003), (*pt(ss0, X_OUT_TRUSS - 0.004), ys0 - 0.003), 0.012, 0.008, chamfer=0.002)
+                        # `pt` gives a plan point (x, z); `rounded_bar` takes game points (x, y, z).
+                        ja, jb = pt(ss0, -(X_OUT_TRUSS - 0.004)), pt(ss0, X_OUT_TRUSS - 0.004)
+                        B.rounded_bar(M["dark_panel"], (ja[0], ys0 - 0.003, ja[1]), (jb[0], ys0 - 0.003, jb[1]), 0.012, 0.008, chamfer=0.002)
         continue
 
     for a, b in zip(line, line[1:]):
@@ -4914,9 +4916,40 @@ for (lv_l, is_conc_l, s_l, vf_l, uu_l, p_l, u_l, v_l, ceil_l, fy_l, e_scale_l), 
     lights.append((G(p_l[0], fy_l - 0.035, p_l[1]), u_l, v_l, tube, corr_scale * boost, lv_l))
 print(f"luminaires: emitted={len(CLEARANCE.lights)}, omitted_for_signs={omitted_light_count}", flush=True)
 
+def check_station_extent(objs, margin_xz=50.0, below=2.0, above=12.0):
+    """Hard-fail when any vertex lies outside the station's own box: the outline's plan bounds plus
+    `margin_xz` (the tunnel mouths reach about 36 m past it), from `below` under the lowest trackbed to
+    `above` over the street datum. A game point passed as (x, z, y) lands kilometres away: on
+    2026-12-09 the escalator soffit joints sat 1.7 km down and stretched the game's far shadow map."""
+    import numpy as np
+    xs = [p[0] for p in L["outline"]]
+    zs = [p[1] for p in L["outline"]]
+    floors = [lv["trackbed_y"] if lv["trackbed_y"] is not None else lv["y"] for lv in L["levels"]]
+    lo = (min(xs) - margin_xz, min(floors) - below, min(zs) - margin_xz)
+    hi = (max(xs) + margin_xz, L["datum_y"] + above, max(zs) + margin_xz)
+    errors = []
+    for o in objs:
+        n = len(o.data.vertices)
+        if n == 0:
+            continue
+        co = np.empty(n * 3, dtype=np.float64)
+        o.data.vertices.foreach_get("co", co)
+        co = co.reshape(n, 3)
+        mw = np.array(o.matrix_world, dtype=np.float64)
+        w = co @ mw[:3, :3].T + mw[:3, 3]
+        game = np.stack([w[:, 0], w[:, 2], -w[:, 1]], axis=1)  # Blender (x, y north, z up) -> game (x, y up, z south)
+        out = np.any((game < np.array(lo)) | (game > np.array(hi)), axis=1)
+        if out.any():
+            first = game[np.argmax(out)]
+            errors.append(f"{o.name}: {int(out.sum())} of {n} vertices, first at game ({first[0]:.2f}, {first[1]:.2f}, {first[2]:.2f})")
+    if errors:
+        raise SystemExit("OUT_OF_STATION_EXTENT (game box " + f"{tuple(round(v, 2) for v in lo)}..{tuple(round(v, 2) for v in hi)}" + "):\n  " + "\n  ".join(errors))
+
+
 # Hard-failing 3D clearance & asset integrity validation BEFORE emitting/exporting GLB!
 CLEARANCE.validate_clearances(B, strict_floor=not args.allow_fallback_infra)
 B.emit()
+check_station_extent([o for o in bpy.data.objects if o.type == "MESH"])
 
 if args.validate_only:
     tot_tris = 0
@@ -5468,6 +5501,7 @@ def export_station(path):
     for o in meshes:
         if not o.data.uv_layers:
             o.data.uv_layers.new(name="UVMap")
+    check_station_extent(meshes)
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_vertex_color="ACTIVE", export_materials="EXPORT", export_image_format="NONE", export_texcoords=True, export_normals=True, export_animations=False)
     data = Path(path).read_bytes()
     layout = Path(args.layout).read_bytes()
