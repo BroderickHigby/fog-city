@@ -2384,6 +2384,62 @@ Timings are only meaningful on an otherwise idle machine: no build, no other
 GPU program. A change that costs frame time should say how much, per bench
 path, from matched runs with and without it (use the kill switches).
 
+### The bench bot
+
+[`tools/bench_bot.py`](tools/bench_bot.py) benches pull requests on the
+owner's Mac so that no session waits for a bench. It is a plain script that
+launchd starts every five minutes ([`tools/bench-bot.plist.template`](tools/bench-bot.plist.template));
+no model is in the loop. Each tick it lists the open pull requests and takes
+those whose head branch is in this repository (never a fork's: the bot runs
+the branch's code), whose base is `main`, whose author is listed in its
+config (the owner by default), and whose changes reach what `eo-app` is
+built from: a file under `native/` other than Markdown, `docs/`, `tests/`,
+`benches/` and `native/tools/`. A pull request labelled `no-bench` is
+skipped. Each head SHA is benched once:
+
+1. The head is merged onto main in the bot's own worktree, so the build is
+   the one a merge would ship; a merge conflict is reported, not benched.
+2. `cargo build --release -p eo-app` there, with one shared
+   `CARGO_TARGET_DIR`, so each build is incremental.
+3. `eo-app --bench --play-look` twice through `run-eo.sh` (the perf queue:
+   one bench at a time on the Mac). Main is built and benched the same way
+   once per main SHA, bench arguments and machine, and its runs are reused
+   for every pull request for 48 hours.
+4. While each path runs the bot samples `ps` for other programs on the GPU
+   (another `eo-app`, a GPU test binary, Blender rendering). A shared path is
+   re-run alone with `--segments` once that program has gone, and its result
+   replaces the shared one; a path still shared is listed as disturbed.
+5. [`tools/bench_ab.py`](tools/bench_ab.py) compares main's runs with the
+   head's (taken from `main` once it has the tool, until then from the
+   `tools/bench-ab` branch), and the bot posts one comment on the pull
+   request with its table, the machine, both SHAs, the commands and the
+   disturbed paths. A new push edits the same comment; earlier heads keep a
+   one-line summary in it. While a head waits or runs, the comment says so.
+
+A run takes about 30-40 minutes: the incremental build and two play-look
+benches, plus main's two runs when main has moved.
+
+```sh
+python3 tools/bench_bot.py install     # copy the bot to ~/Code/earth/bench-bot and load the launchd agent
+python3 tools/bench_bot.py plan        # what the next tick would bench (fetches; builds and posts nothing)
+python3 tools/bench_bot.py status      # each head's state, main's cached runs, whether a tick is running
+python3 tools/bench_bot.py pause       # no new bench starts; the running one stops after its current run
+python3 tools/bench_bot.py resume
+python3 tools/bench_bot.py uninstall   # unload the agent (the bot folder is kept)
+```
+
+The bot folder (`~/Code/earth/bench-bot`, not `/tmp`, which a reboot wipes)
+holds `config.json` (repository, author list, bench arguments, rounds, the
+`external/` folder linked into the worktrees, time limits), `state.json`
+(each pull request's heads and their states, main's cached runs, the comment
+id), `bot.log`, the `PAUSE` file, the worktrees `main-wt` and `pr-wt`, the
+shared `target/` folder and every run's results under `results/`. A file lock
+keeps a second bot from starting; a bot stopped mid-bench leaves its head
+marked interrupted, and the next tick benches it again (three attempts at
+most). The installed copy, not the checkout, is what launchd runs: run
+`install` again after changing the script. Its tests:
+`python3 -I -m unittest discover -s tools/tests -p 'test_bench_bot.py'`.
+
 ## Licences
 
 The code is Apache-2.0 licensed (see [LICENSE](../LICENSE)). The data and assets
