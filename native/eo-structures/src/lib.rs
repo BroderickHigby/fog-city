@@ -105,6 +105,7 @@ mod census;
 pub mod cut_ground;
 mod chains;
 mod clear;
+pub mod cache; // the joined structures on disk (`--no-structures-cache`)
 pub mod codec; // the solved structures as bytes (the joins' disk cache)
 mod freeway_openings;
 mod index;
