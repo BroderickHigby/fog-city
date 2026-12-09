@@ -23,8 +23,10 @@ flaky      eo-server  test:integration  network::loss_reorder_and_duplicates_los
 # Test threads for binaries whose tests together outgrow the runner's
 # memory (16 GB, 14 GiB for the tests) at the default four threads: in the
 # first run eo-app's unit tests reached the limit after 854 s and eo-player's
-# integration tests after 168 s.
-threads    eo-app     bin:eo-app        2
+# integration tests after 168 s. eo-app's unit tests reached it on two
+# threads too, in three of the first four pull request runs (several take
+# 10-13 GiB each); a rerun of 203 of them on one thread added 20 minutes.
+threads    eo-app     bin:eo-app        1
 threads    eo-player  test:integration  2
 
 # One thread for binaries whose tests flip process-wide switches (kit relief,
