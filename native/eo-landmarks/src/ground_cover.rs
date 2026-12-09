@@ -421,6 +421,39 @@ pub fn tree_class_of(kind: &str) -> u8 {
 }
 
 impl GroundCover {
+    /// A digest of the greens, water and beaches as loaded (64 bits, every
+    /// float by its bits; the cell indexes follow from them), for the caches
+    /// of what is built from the cover (eo-render's lawn blades).
+    pub fn digest(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let pts = |h: &mut std::collections::hash_map::DefaultHasher, ps: &[[f64; 2]]| {
+            ps.len().hash(h);
+            for p in ps {
+                p.map(f64::to_bits).hash(h);
+            }
+        };
+        let Self { greens, cells: _, beaches, beach_cells: _, dolores_park } = self;
+        greens.len().hash(&mut h);
+        for g in greens {
+            let Green { ring, holes, min, max, order, tone, beds, tree_class, meadow, tended_lawn, dolores_playground, own_ground } = g;
+            pts(&mut h, ring);
+            holes.len().hash(&mut h);
+            for r in holes {
+                pts(&mut h, r);
+            }
+            pts(&mut h, &[*min, *max]);
+            (order.0, order.1.to_bits(), tone, beds, tree_class, meadow, tended_lawn, dolores_playground, own_ground).hash(&mut h);
+        }
+        beaches.len().hash(&mut h);
+        for (ring, a, b) in beaches {
+            pts(&mut h, ring);
+            pts(&mut h, &[*a, *b]);
+        }
+        dolores_park.hash(&mut h);
+        h.finish()
+    }
+
     pub fn load(repo_root: &std::path::Path) -> Result<Self> {
         let (greens, water) = crate::plaza::load_areas(repo_root)?;
         let beaches = crate::shore::load_beaches(repo_root)?;
