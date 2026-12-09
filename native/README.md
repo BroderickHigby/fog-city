@@ -294,7 +294,7 @@ stays open. `--no-map-teleport` gives the map as before; `--capture-ui
 map-pin` draws a pin and its card.
 
 Among the map's marks (eo-ui `map::MapPois`: the garages, the stations and
-the tunnel ways, see the kill-switch table), the pause map pins the places the
+the rail lines, see the kill-switch table), the pause map pins the places the
 run builds by hand (`MapPois::places`, eo-ui `pins.rs`, eo-app `map_pois.rs`):
 each a badge by kind (landmark, fuel, station) and a name, a fixed size in
 pixels at every zoom, at the position the data that places it gives. The
@@ -317,6 +317,26 @@ lifts). The places are on the pause map only, not the HUD radar.
 `--no-map-places` leaves them out (the other marks as they are),
 `--no-map-pois` every mark; `--capture-ui map-places` draws the opening view
 with its pins, `map-place` a clicked pin and its card.
+
+The map draws the city's rail lines, each in its own colour: BART blue, the
+Muni Metro red, the streetcars (the E and F lines) green, the cable cars
+magenta and Caltrain violet, in the street and under it
+(`native/eo-landmarks/data/sf-rail-lines.json`: each running way's line from
+the OSM route relations that hold it; no yard, siding, spur or crossover).
+On the pause map each station (with `--subway`) is a train badge, the place
+pins' size at every zoom, in its lines' colours (Embarcadero: half BART, half
+Muni Metro); the HUD radar keeps its dot. A panel under the top bar (top
+left) has a toggle for each layer of marks the run has: Transit (the stations
+and the lines), Landmarks (the landmarks' pins) and Parking (the garages, and
+a fuel station's pin), each with its swatch or icon, the lines' key under
+Transit and the freeways' amber line under them all, so the panel is the
+map's legend. A hidden layer is gone from the pause map and the radar (a
+place it holds is unmarked); the choice holds until the game quits, through
+closing and opening the map. `--no-map-rail-lines` draws only the tunnel ways
+as before, `--no-map-station-icons` the stations' dots, `--no-map-layers` no
+panel with every mark drawn; the three together give the map as before them.
+`--capture-ui map-no-transit`, `map-no-landmarks` and `map-no-parking` draw
+the opening view with one layer hidden.
 
 ### Online
 
@@ -1055,7 +1075,7 @@ online, and crate-level kill switches.
 | Station art (opt-in, with `--subway`; `--play-round3` turns it on in `--play` / `--play-look`) | `--subway-art` / `--no-subway-art` (Embarcadero drawn as its Blender art, `public/assets/stations/embarcadero/`: hash-verified, checked against the deck's layout, lit by its Cycles-baked vertex light alone (draw.wgsl `st_baked_light`, `// sf:STATION`), the camera exposing for it below the street (sky.rs `StationZone`); the deck keeps its walk and barriers and draws only the street entrances; its marble, plaster and concrete from the CC0 sets in the station's frame (the recipes in `embarcadero-station.textures.json`, Marble012 and the track walls' plaster loaded only with it; `--no-station-textures`: flat, as before); bench path `subway_walk`; off: the blockout as before) |
 | Street wells' daylight (with `--subway`) | `--no-well-daylight` (each street entrance is built as the references show it, `eo-landmarks/src/subway_well.rs`: an escalator and a stair side by side in a stadium-shaped well, a granite coping and bronze railing at the street, a portal head over the covered run; every surface under the street takes the sky it sees through the opening, baked per vertex by the deck's sky bake (`access_sky.rs`), the sun through the shadow cascades; off: no bake, the wells lit as open ground) |
 | Running escalators (with `--subway`) | `--no-running-escalators` (each street well's escalator runs up at `escalatorSpeed`, 0.5 m/s: a body standing on its belt is carried along it in the player's step (eo-landmarks `Conveyor`, eo-player `Character::ride`), and the city's vertex shader runs its steps along the belt on the sky clock (eo-render `escalators.rs`, draw.wgsl `esc_move`, `// sf:ESCALATORS`); off: still, as before) |
-| The map's marks (the pause map and the HUD radar) | `--no-map-pois` (the map as before, without the marks of `eo-ui` `map::MapPois`, which the host fills from the switches that draw the same things in the world, eo-app `map_pois`: with `--garage-structures` a dot at every garage of `sf-garages.json.gz` (all 154, every kind) at its footprint, the named ones labelled on the pause map from 0.9 px/m; with `--subway` each station's box under the street, its mark and its street entrances, and every rail way of `sf-rail-tunnels.json` as a line, BART's in blue and Muni's in red; and on the pause map the places built by hand, `--no-map-places` below; the title vista never draws them) |
+| The map's marks (the pause map and the HUD radar) | `--no-map-pois` (the map as before, without the marks of `eo-ui` `map::MapPois`, which the host fills from the switches that draw the same things in the world, eo-app `map_pois`: with `--garage-structures` a dot at every garage of `sf-garages.json.gz` (all 154, every kind) at its footprint, the named ones labelled on the pause map from 0.9 px/m; with `--subway` each station's box under the street, its mark and its street entrances; every running way of the city's rail lines in its line's colour, `--no-map-rail-lines` below; and on the pause map the places built by hand and the layer toggles, `--no-map-places` and `--no-map-layers` below; the title vista never draws them) |
 | Lift car interiors | `--no-lift-interior` (every lift car, the landmark towers' and the stations', is finished inside as a transit lift's is, `eo-landmarks/src/lift_car.rs`: brushed stainless wall panels with open reveals, a kick base, round handrails on standoffs, a car operating panel with ADA reach heights, the operating permit, a powder-coated ceiling with four LED downlights, a vent and a camera dome, studded rubber floor and an aluminium sill; the city shader draws each finish in its car's own frame from the car's pose each frame and lights the inside with the downlights alone, and the camera adapts to the car's light while the eye is in it (eo-render `lift_car.rs`, `lift_car.wgsl`, `// sf:LIFT_CAR`); off: the plain car, as before) |
 | Lift rides | (always) every lift is ridden in its car (eo-player `lift.rs`): interact at a stop opens the doors, the body steps in, the doors close, the car travels on its rated speed and acceleration with the acceleration eased in and out (`Travel`), the doors open and the body steps out; interact again while the doors are open chooses another floor the car serves (a station's lift: three lifts sharing its stops). The car and its doors are deck parts moved in the scene's vertices on a ride (eo-app `lifts.rs`, `Renderer::write_vertices`); the ride is seen from the eye. With `--subway`, Embarcadero's lift core is a shaft from the lowest platform to the roof with its doors on the lobby face at each level. A clip can ride one: `"ride": {"lift": "<id>", "up": true, "after_s": 1.0}` (bench/clip.rs) |
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
@@ -1127,6 +1147,9 @@ online, and crate-level kill switches.
 | Fly mode (`--play`) | `--no-fly-mode` |
 | Map teleport (`--play`) | `--no-map-teleport` |
 | The map's places (the pause map's pins of the landmarks and a fuel station, `--play`, `--ui`, `--capture-ui`) | `--no-map-places` (the map's other marks as they are; `--no-map-pois` leaves out every mark) |
+| The map's rail lines (every running way of BART, the Muni Metro, the streetcars, the cable cars and Caltrain, each line in its colour, `sf-rail-lines.json`) | `--no-map-rail-lines` (only the tunnel ways of `sf-rail-tunnels.json`, with `--subway`, BART's blue and the rest the Muni's red, as before) |
+| The pause map's station badges (a train in the station's lines' colours, a fixed size in pixels) | `--no-map-station-icons` (each station's dot, as before; the HUD radar always draws the dot) |
+| The pause map's layer toggles (Transit, Landmarks, Parking, with the lines' key: the map's legend) | `--no-map-layers` (no panel; every mark drawn) |
 | DevLogs drawer (opt-in) | `--no-devlogs` |
 | Camera balance and meter (play look) | `--wb-luma-weight` / `--no-wb-luma-weight`, `--sunlit-meter` / `--no-sunlit-meter`, `--shade-balance` / `--no-shade-balance` (on in `--play` and `--play-look`, opt-in elsewhere; all act only under `--cine-camera`, cine_post.rs `CAM_BIT_WB_LUMA`, `CAM_BIT_SUNLIT`, `CAM_BIT_SHADE_BAL`): the grey-world white balance weighs each surface block by the light it sends, not by its area, so a half-shaded frame's sunlit ground sets the balance; by day the meter never exposes a frame brighter than its sunlit surfaces call for (as far as its surfaces are sunlit, `CAM_SUNLIT_SHARE`), and the local exposure gives the shade back what that took (`CAM_SUNLIT_SHADE_EV`). The shade's balance takes half the shade's sky-blue cast off (its colour measured against the sunlit surfaces' in the frame, by day, `CAM_SHADE_BAL_DEGREE`), moving only the light's colour, not a shaded surface's own chroma. A half-shaded street's sunlit asphalt stays where a sunlit street's is instead of washing out; a sunlit frame, a frame under a cloud's shadow or down a shaded canyon, and the night are metered as before. Each `--no-` form restores main's frame |
 | Bike lane green (play look) | `--bike-lane-green` / `--no-bike-lane-green` (on in `--play` and `--play-look`, opt-in elsewhere; acts only with `--bikeways`, eo-street `bikeway::srgb_bytes`): the bike lane's green colored pavement is drawn at the standards' colour (inside the 23 CFR 655 green box, luminance `GREEN_LUMINANCE` 0.18). Its linear albedo is written as the sRGB bytes the street shader decodes; before, the linear values went in as they were and were decoded a second time, so the lane drew a near-black green at about a fifth of that luminance. `--no-bike-lane-green` restores main's frame |
@@ -1408,6 +1431,7 @@ It reads, all tracked in the repository:
 | `public/data/sf/sf-garages.json.gz` | The city's parking garages among the buildings (kind, footprint centroid, entrances, SFMTA capacity) and their surveyed floor-to-floor (`--garage-structures`; the map's garage marks, `--no-map-pois`) | OpenStreetMap (ODbL 1.0), DataSF / SFMTA (PDDL 1.0) |
 | `public/data/sf/sf-bikeways.json.gz` | Each street segment's bike facility: class, direction, buffer, barrier, green paint (`--bikeways`) | DataSF / SFMTA (PDDL 1.0) |
 | `public/data/sf/sf-pavement.json.gz` | Each street segment's pavement condition and last resurfacing (`--pavement-age`, `--road-wear`) | DataSF / SF Public Works (PDDL 1.0) |
+| `native/eo-landmarks/data/sf-rail-lines.json` | The line each running rail way of the city file carries (BART, Muni Metro, streetcar, cable car, Caltrain), from the OSM route relations that hold it or the line's ways it joins; the map's rail lines (`--no-map-rail-lines`; NOTICE beside it) | OpenStreetMap (ODbL 1.0), built by `scripts/world-data/build-sf-rail-lines.py` |
 | `native/eo-landmarks/data/sf-rail-tunnels.json` | The city file's rail ways that run underground, which the corridor's street rails leave out (`--no-rail-tunnel-filter`; the map's tunnel ways with `--subway`, `--no-map-pois`; NOTICE beside it) | OpenStreetMap (ODbL 1.0), built by `scripts/world-data/build-sf-rail-tunnels.py` |
 | `native/eo-landmarks/data/sf-subway.json`, `sf-subway-dimensions.json` | The underground stations' plan from OSM indoor mapping (Embarcadero: concourse, Muni Metro and BART platforms, stairs, escalators, fare gates, street entrances, tracks; NOTICE beside it) and the cited dimensions the station build reads (BART Facilities Standards R3.0, BART System Facts, 2010 ADA Standards, SFMTA; each value names its source or says INFERRED and why) | OpenStreetMap (ODbL 1.0), built by `scripts/world-data/build-sf-subway.py`; the cited documents |
 | `public/data/sf/building-metadata/` | Ground-floor shop categories | DataSF (PDDL 1.0), OpenStreetMap (ODbL 1.0), SF Planning (CC0 1.0); inputs in each `index.json` |
