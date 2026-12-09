@@ -1988,10 +1988,18 @@ mod tests {
 
     #[test]
     fn interior_volumes_auto_enables_for_interiors_and_keeps_outdoor_medium_clean() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+        // The play look draws the stations, and their light with them (owner, 2026-12-08: real
+        // places are part of the map; main.rs tests the play look's station light). Without the
+        // stations it keeps all three off, as the outdoor tiers do.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
             let a = parse(line);
             assert!(!a.look.interior_volumes, "default outdoor tier must keep interior_volumes off: {line:?}");
         }
+        let no_stations = parse(&["--play-look", "--no-subway"]);
+        assert!(
+            !no_stations.look.interior_volumes && !no_stations.look.station_patina && !no_stations.look.station_gi,
+            "the play look without the stations keeps their light off"
+        );
         // Auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`
         assert!(parse(&["--subway"]).look.interior_volumes);
         assert!(parse(&["--subway", "--subway-art"]).look.interior_volumes);
@@ -2006,7 +2014,7 @@ mod tests {
         assert!(on.look.interior_volumes);
         assert_eq!(lighting_json(&on)["interior_volumes"], true);
         // `--station-patina` auto-enables only with `--subway`, stays off in outdoor tiers, and obeys `--no-station-patina`.
-        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
             assert!(!parse(line).look.station_patina, "outdoor tier must keep station_patina off: {line:?}");
         }
         assert!(parse(&["--subway"]).look.station_patina);

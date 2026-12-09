@@ -15,7 +15,7 @@ fn the_metered_kerbs_are_marked_stall_by_stall() {
     if !paths.sf(eo_data::parking_census::FILE).is_file() {
         return;
     }
-    eo_street::options::set_kerb_stalls(true);
+    let _kerb_stalls = crate::Switch::on(eo_street::options::kerb_stalls, eo_street::options::set_kerb_stalls);
     let o = StreetOptions::load().unwrap();
     assert!(o.kerb_stalls && o.structures_tag().contains("kerb-stalls"), "tiles keyed on the marks: {}", o.structures_tag());
     let city = City::load(&paths).unwrap();

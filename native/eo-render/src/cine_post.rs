@@ -3893,14 +3893,19 @@ mod tests {
 
         // 4. WGSL & Apple Metal MSL validation for both photoreal=false and photoreal=true,
         // and strict bit-identical shader text when photoreal=false.
+        // (wgpu builds naga's Metal writer on Apple targets only.)
         let validate_msl = |name: &str, src: &str| {
             let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(src)));
+            #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
             let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-            let opts = naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
-            naga::back::msl::write_string(&module, &info, &opts, &naga::back::msl::PipelineOptions::default())
-                .unwrap_or_else(|e| panic!("{name} MSL: {e:?}"));
+            #[cfg(target_os = "macos")]
+            {
+                let opts = naga::back::msl::Options { lang_version: (2, 4), ..Default::default() };
+                naga::back::msl::write_string(&module, &info, &opts, &naga::back::msl::PipelineOptions::default())
+                    .unwrap_or_else(|e| panic!("{name} MSL: {e:?}"));
+            }
         };
         for photoreal in [false, true] {
             for camera in [false, true] {
