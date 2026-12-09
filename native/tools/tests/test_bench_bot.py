@@ -6,6 +6,7 @@ comment. No network, no git, no GPU; well under a second.
 
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -182,6 +183,24 @@ class Comment(unittest.TestCase):
     def test_verdict_line(self):
         self.assertEqual(bb.verdict_line("x\n\nPaths with a cost beyond noise: drive"), "Paths with a cost beyond noise: drive")
         self.assertEqual(bb.verdict_line("no table"), "")
+
+
+class RunArgs(unittest.TestCase):
+    def test_standard_paths_are_eo_apps(self):
+        src = Path(__file__).resolve().parents[2] / "eo-app" / "src" / "bench.rs"
+        line = next(l for l in src.read_text().splitlines() if l.startswith("const STANDARD_SEGMENTS"))
+        self.assertEqual(bb.STANDARD_PATHS, re.findall(r'"([^"]+)"', line))
+
+    def test_each_run_draws_the_standard_paths_unless_all(self):
+        cfg = {"bench_args": ["--bench", "--play-look"]}
+        self.assertEqual(bb.run_args(cfg), ["--bench", "--play-look", "--segments", ",".join(bb.STANDARD_PATHS)])
+        self.assertEqual(bb.run_args(dict(cfg, segments="all")), ["--bench", "--play-look"])
+        self.assertNotEqual(bb.main_key(SHA_A, bb.run_args(cfg), "m", True),
+                            bb.main_key(SHA_A, bb.run_args(dict(cfg, segments="all")), "m", True))
+
+    def test_runs_take_a_low_ticket_and_no_stray_eo_variables(self):
+        env = bb.run_env({"PATH": "/bin", "EO_GPU_LOCK": "x", "EO_RUN_PRIORITY": "high", "EO_PLAY_LOOK": "1"}, Path("wt"))
+        self.assertEqual(env, {"PATH": "/bin", "EO_GPU_LOCK": "x", "EO_RUN_PRIORITY": "low", "EO_REPO_ROOT": "wt"})
 
 
 class LockAndState(unittest.TestCase):

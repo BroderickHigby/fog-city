@@ -2402,13 +2402,18 @@ skipped. Each head SHA is benched once:
 2. `cargo build --release -p eo-app` there, with one shared
    `CARGO_TARGET_DIR`, so each build is incremental.
 3. `eo-app --bench --play-look` twice through `run-eo.sh` (the perf queue:
-   one bench at a time on the Mac). Main is built and benched the same way
-   once per main SHA, bench arguments and machine, and its runs are reused
-   for every pull request for 48 hours.
+   one bench at a time on the Mac), on the five standard paths only (eo-app's
+   `STANDARD_SEGMENTS`, the ones the frame budget is enforced on; config
+   `"segments": "all"` draws every path, which holds the GPU about twice as
+   long). Each run takes a low ticket (`EO_RUN_PRIORITY=low`): it gets the
+   GPU only when no session's bench is waiting. Main is built and benched
+   the same way once per main SHA, bench arguments and machine, and its runs
+   are reused for every pull request for 48 hours.
 4. While each path runs the bot samples `ps` for other programs on the GPU
    (another `eo-app`, a GPU test binary, Blender rendering). A shared path is
-   re-run alone with `--segments` once that program has gone, and its result
-   replaces the shared one; a path still shared is listed as disturbed.
+   re-run alone with `--segments` once that program has gone (the bot waits
+   ten minutes at most), and its result replaces the shared one; a path still
+   shared is listed as disturbed.
 5. [`tools/bench_ab.py`](tools/bench_ab.py) compares main's runs with the
    head's (taken from `main` once it has the tool, until then from the
    `tools/bench-ab` branch), and the bot posts one comment on the pull
@@ -2416,8 +2421,10 @@ skipped. Each head SHA is benched once:
    disturbed paths. A new push edits the same comment; earlier heads keep a
    one-line summary in it. While a head waits or runs, the comment says so.
 
-A run takes about 30-40 minutes: the incremental build and two play-look
-benches, plus main's two runs when main has moved.
+A head takes about 20-30 minutes when the GPU is free: the incremental
+build and two play-look benches of about seven minutes each (most of it the
+play-look startup), plus main's two runs when main has moved. Sessions'
+benches go first, so it takes longer on a busy day.
 
 ```sh
 python3 tools/bench_bot.py install     # copy the bot to ~/Code/earth/bench-bot and load the launchd agent

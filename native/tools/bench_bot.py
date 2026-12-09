@@ -7,8 +7,10 @@ built from, it
 
   1. merges the head onto main in its own worktree (the build a merge would ship),
   2. builds `eo-app` release there (one shared CARGO_TARGET_DIR, so builds are incremental),
-  3. runs the bench through run-eo.sh (the perf queue: one bench at a time on this Mac),
-     ROUNDS times, sampling `ps` for other GPU programs while each path runs,
+  3. runs the bench through run-eo.sh (the perf queue: one bench at a time on this Mac)
+     with a low ticket, so it takes the GPU only when no session's bench is waiting, on
+     the standard paths only, ROUNDS times, sampling `ps` for other GPU programs while
+     each path runs,
   4. re-runs, alone, any path another GPU program shared (once, after it has gone),
   5. compares with main's runs using native/tools/bench_ab.py (main is built and benched
      once per (main SHA, bench args, machine) and cached), and
@@ -53,6 +55,10 @@ LABEL = "local.earth-online.bench-bot"
 MARKER = "<!-- earth-online-bench-bot -->"
 SKIP_LABEL = "no-bench"
 BENCH_ARGS = ["--bench", "--play-look"]
+# The paths each run draws: eo-app's STANDARD_SEGMENTS (native/eo-app/src/bench.rs), the
+# ones its frame budget is enforced on. Every path would hold the GPU about twice as long
+# (the play-look startup is about 280 s of a run either way); config "segments": "all".
+STANDARD_PATHS = ["street_walk", "elevated_sweep", "authored_street", "kit_street", "sidewalk_walk"]
 ROUNDS = 2
 MAX_ATTEMPTS = 3
 # A head SHA in one of these states is never benched again.
@@ -69,7 +75,7 @@ BLENDER_BUSY_PCT = 50.0
 PATH_LINE = re.compile(r"^\[([A-Za-z0-9_.:-]+)\] ")
 # run-eo.sh's own settings; every other EO_ variable is dropped so a run sees only the
 # worktree and its external/ link.
-RUN_EO_VARS = {"EO_CRITIC_DIR", "EO_MIN_FREE_PCT", "EO_GPU_LOCK"}
+RUN_EO_VARS = {"EO_CRITIC_DIR", "EO_MIN_FREE_PCT", "EO_GPU_LOCK", "EO_RUN_PRIORITY"}
 
 log = logging.getLogger("bench_bot")
 
@@ -148,6 +154,24 @@ def recover(state: dict) -> list[str]:
                 entry["status"] = "interrupted"
                 fixed.append(f"#{n} {sha[:10]}")
     return fixed
+
+
+def run_args(cfg: dict) -> list[str]:
+    """The bench arguments and the paths to draw (`--segments`), unless "segments" is "all"."""
+    segs = cfg.get("segments", STANDARD_PATHS)
+    args = list(cfg["bench_args"])
+    if segs and segs != "all":
+        args += ["--segments", ",".join(segs)]
+    return args
+
+
+def run_env(environ: dict, wt: Path) -> dict:
+    """A bench's environment: no EO_ variable but run-eo.sh's own, the worktree as the
+    repository root, and a low ticket in run-eo.sh's queue (a session's bench goes first)."""
+    env = {k: v for k, v in environ.items() if not k.startswith("EO_") or k in RUN_EO_VARS}
+    env["EO_REPO_ROOT"] = str(wt)
+    env["EO_RUN_PRIORITY"] = "low"
+    return env
 
 
 def main_key(main_sha: str, bench_args: list[str], machine: str, external: bool) -> str:
@@ -544,9 +568,10 @@ class Bot:
         if dest.exists():
             shutil.rmtree(dest)
         dest.mkdir(parents=True)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("EO_") or k in RUN_EO_VARS}
-        env["EO_REPO_ROOT"] = str(wt)
-        cmd = [str(Path(self.cfg["run_eo"]).expanduser()), str(binary), *self.cfg["bench_args"], *(extra or []),
+        env = run_env(dict(os.environ), wt)
+        # A re-run names its own paths.
+        args = self.cfg["bench_args"] if extra and "--segments" in extra else run_args(self.cfg)
+        cmd = [str(Path(self.cfg["run_eo"]).expanduser()), str(binary), *args, *(extra or []),
                "--out", str(dest), "--label", label]
         log.info("bench %s: %s", label, shlex.join(cmd))
         lines: list[tuple[float, str]] = []
@@ -634,7 +659,7 @@ class Bot:
             run_dir, shared = r["dir"], r["disturbed"]
             if shared and self.cfg.get("rerun_disturbed", True):
                 names = sorted(shared)
-                if self.gpu_quiet(self.cfg.get("quiet_wait_s", 1800)):
+                if self.gpu_quiet(self.cfg.get("quiet_wait_s", 600)):
                     rr = self.bench_once(binary, wt, out, f"{label}-rerun", ["--segments", ",".join(names)])
                     clean = [n for n in names if n not in rr["disturbed"]]
                     if clean:
@@ -676,7 +701,7 @@ class Bot:
     # -- main's runs, once per key
 
     def cached_baseline(self, main_sha: str) -> tuple[str, dict | None]:
-        key = main_key(main_sha, self.cfg["bench_args"], self.machine, bool(self.cfg.get("external")))
+        key = main_key(main_sha, run_args(self.cfg), self.machine, bool(self.cfg.get("external")))
         entry = self.state["main_cache"].get(key)
         max_age = float(self.cfg.get("main_max_age_h", 48)) * 3600
         if entry and entry.get("runs") and all(Path(d).exists() for d in entry["runs"]) and now() - entry["when"] < max_age \
@@ -697,7 +722,7 @@ class Bot:
         except BuildFailed as e:
             raise BotError(f"main `{main_sha[:10]}` does not build:\n{tail(e.log, 15)}")
         dirs, disturbed, reruns = self.bench_side(binary, wt, out, "main")
-        entry = {"main": main_sha, "args": self.cfg["bench_args"], "machine": self.machine, "external": external,
+        entry = {"main": main_sha, "args": run_args(self.cfg), "machine": self.machine, "external": external,
                  "runs": dirs, "disturbed": disturbed, "reruns": reruns, "when": now(), "key": key}
         self.state["main_cache"] = {k: v for k, v in self.state["main_cache"].items() if now() - v.get("when", 0) < 7 * 86400}
         self.state["main_cache"][key] = entry
@@ -724,7 +749,7 @@ class Bot:
         out = self.home / "results" / f"pr-{n}" / f"{head[:12]}-{main_sha[:12]}"
         out.mkdir(parents=True, exist_ok=True)
         rounds = int(self.cfg.get("rounds", ROUNDS))
-        args = " ".join(self.cfg["bench_args"])
+        args = " ".join(run_args(self.cfg))
         base = {"head": head, "main": main_sha, "machine": self.machine, "started": stamp(),
                 "assets": ("`external/` linked (the live checkout's optional assets)" if self.cfg.get("external")
                            else "no `external/` (no people, CC0 scans or sign art)"),
@@ -754,11 +779,12 @@ class Bot:
             cmds = [
                 f"git merge --no-ff {head[:10]}   # onto main {main_sha[:10]} -> {merged[:10]}",
                 "CARGO_BUILD_JOBS=6 cargo build --release -p eo-app   # shared CARGO_TARGET_DIR",
-                f"{run_eo} eo-app {args} --out new-N --label new-N   # N = 1..{rounds}; main-N the same, cached",
+                f"EO_RUN_PRIORITY=low {run_eo} eo-app {args} --out new-N --label new-N   # N = 1..{rounds}; main-N the same, cached",
                 f"python3 native/tools/bench_ab.py compare --base main-1..{rounds} --new new-1..{rounds} --md",
             ]
             if all_reruns:
-                cmds.append(f"{run_eo} eo-app {args} --segments <shared paths> --label <run>-rerun   # spliced into <run>")
+                cmds.append(f"EO_RUN_PRIORITY=low {run_eo} eo-app {' '.join(self.cfg['bench_args'])} --segments <shared paths>"
+                            " --label <run>-rerun   # spliced into <run>")
             verdict = verdict_line(table)
             self.finish(pr, entry, dict(
                 base, status="done", table=table, verdict=f"**{verdict}**" if verdict else "",
@@ -881,12 +907,13 @@ def default_config(home: Path, repo_dir: Path | None) -> dict:
         "run_eo": str(Path.home() / "Code/earth/eo-critic/tools/run-eo.sh"),
         "external": str(ext) if ext and ext.is_dir() else "",
         "bench_args": BENCH_ARGS,
+        "segments": STANDARD_PATHS,
         "rounds": ROUNDS,
         "authors": [REPO.split("/")[0]],
         "jobs": 6,
         "main_max_age_h": 48,
         "rerun_disturbed": True,
-        "quiet_wait_s": 1800,
+        "quiet_wait_s": 600,
         "poll_s": 2.0,
         "build_timeout_s": 7200,
         "run_timeout_s": 3 * 3600,
