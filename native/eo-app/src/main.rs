@@ -1310,6 +1310,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // the round-3 tracks' switches: one list per track, each in a file the track owns (read by its crate)
             s if eo_render::pace::GG3_SWITCHES.contains(&s) => {} // read by its crate (the frame budget; --no-gg3 every track's roll-up)
             s if s == eo_render::CityClasses::SWITCH => {} // read by its crate (the city pass's classes, one pipeline each)
+            s if s == eo_render::VolumeClasses::SWITCH => {} // read by its crate (the general and street classes split by the interior volumes)
             s if s == eo_render::counted::MotionBounds::SWITCH => {} // read by its crate (the count emulation's motion-aware bounds)
             s if s == eo_render::probe::ProbeFaceCounts::SWITCH => {} // read by its crate (the count emulation's probe faces drawn to their count pass)
             s if s == eo_render::counted::CutWindow::SWITCH => {} // read by its crate (the count emulation's fresh read-back window on a cut)
@@ -3639,6 +3640,13 @@ mod tests {
     fn the_city_classes_switch_parses() {
         assert_eq!(eo_render::CityClasses::SWITCH, "--no-city-classes");
         assert!(super::parse_args_from(&[eo_render::CityClasses::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-volume-classes` (eo-render `VolumeClasses`, read by that crate) parses.
+    #[test]
+    fn the_volume_classes_switch_parses() {
+        assert_eq!(eo_render::VolumeClasses::SWITCH, "--no-volume-classes");
+        assert!(super::parse_args_from(&[eo_render::VolumeClasses::SWITCH.to_string()]).is_ok());
     }
 
     /// `--no-motion-bounds` (eo-render `counted::MotionBounds`, read by that crate) parses.
