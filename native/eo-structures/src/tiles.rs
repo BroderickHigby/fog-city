@@ -421,3 +421,8 @@ mod landmark_height_tests {
         assert_eq!(tiles.landmark_road_height(BayBridgeUpper, 10., 3.), None);
     }
 }
+
+// the meshes built on asking are not written: they are built again from the same sweeps.
+crate::codec::codec_struct!(Tiles {
+    sweeps, tiles, dims, openings, exposed_openings, deck_tunnel_openings, fallback_chains, landmark_decks, landmark_surfaces, landmark_pavement, walls
+} skip { render, surface });

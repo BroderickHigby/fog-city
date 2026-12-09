@@ -257,7 +257,7 @@ pub fn set_join_warm(on: bool) {
 /// The switch that turns `set_join_warm` off for the process (read here).
 pub const NO_JOIN_WARM_SWITCH: &str = "--no-join-warm";
 
-fn join_warm() -> bool {
+pub(crate) fn join_warm() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     JOIN_WARM.load(std::sync::atomic::Ordering::Relaxed) && !*OFF.get_or_init(|| std::env::args().any(|a| a == NO_JOIN_WARM_SWITCH))
 }
@@ -294,6 +294,11 @@ static HAND_OVER_LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 /// budgets when its load is done. The tiles are the same either way.
 pub fn set_hand_over_loading(on: bool) {
     HAND_OVER_LOADING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `set_hand_over_loading`'s setting (the cache hands a read street over the same way).
+pub(crate) fn hand_over_loading() -> bool {
+    HAND_OVER_LOADING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 fn first_solve_warm() -> bool {

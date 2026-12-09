@@ -194,6 +194,14 @@ pub struct Args {
     /// Read the shop lights' placement from the cache (`--no-shop-light-cache`: placed afresh, still
     /// written; eo-render shop_light_cache.rs).
     pub shop_light_cache: bool,
+    /// (`--no-structures-cache`) Solve the structures and their street joins
+    /// even when the cache holds them for these inputs, and write them again
+    /// (eo-structures `cache`).
+    pub no_structures_cache: bool,
+    /// (`--no-lawn-blades-cache`) Extract the lawn blades' chunks from the
+    /// static scene even when the cache holds them for it, and write them
+    /// again (eo-render `lawn_blades::cache`).
+    pub no_lawn_blades_cache: bool,
     pub stream_threads: usize,
     /// Models load only within this distance of the camera.
     pub stream_radius: f32,
@@ -612,6 +620,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         no_cache: false,
         no_street_world_cache: false,
         shop_light_cache: true,
+        no_structures_cache: false,
+        no_lawn_blades_cache: false,
         stream_threads: 6,
         stream_radius: f32::INFINITY,
         segments: None,
@@ -924,6 +934,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-cache" => a.no_cache = true,
             "--no-street-world-cache" => a.no_street_world_cache = true,
             "--no-shop-light-cache" => a.shop_light_cache = false,
+            "--no-structures-cache" => a.no_structures_cache = true,
+            "--no-lawn-blades-cache" => a.no_lawn_blades_cache = true,
             "--stream-threads" => a.stream_threads = val()?.parse::<usize>()?.max(1),
             "--stream-radius" => a.stream_radius = val()?.parse()?,
             "--kit-threads" => a.kit_threads = val()?.parse::<usize>()?.max(1),
@@ -1543,7 +1555,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
 Display, world, capture, streaming & hardware:\n\
   --width W --height H --msaa 1|4 --no-vsync --far M --time-of-day H --weather KIND --weather-seed N --world-time S --moon-day D\n\
   --frames N --warmup N --drive-frames N --segments LIST --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
-  --cache DIR --no-cache --no-street-world-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
+  --cache DIR --no-cache --no-street-world-cache --no-structures-cache --no-lawn-blades-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
   --cc0-4k --no-cc0-4k --cc0-res 2048|4096 --no-cc0\n\
   --ground-scale F --height-scale F --people-scale F --vehicle-scale F --low-camera|--default-camera\n\
   --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --stable-car-shadows|--no-stable-car-shadows --no-audio --audio-null\n\
@@ -2104,6 +2116,11 @@ pub fn cache_dir(args: &Args) -> Option<std::path::PathBuf> {
     Some(args.cache_dir.clone().unwrap_or_else(eo_assets::default_cache_dir))
 }
 
+/// Where the lawn blades' chunks are cached (`--no-lawn-blades-cache`, `--no-cache`).
+pub fn lawn_cache_use(args: &Args) -> eo_render::lawn_blades::cache::CacheUse {
+    eo_render::lawn_blades::cache::CacheUse { dir: cache_dir(args), read: !args.no_lawn_blades_cache }
+}
+
 pub fn load_world(args: &Args) -> Result<World> {
     load_world_with_footways(args, agents::crowd_on())
 }
@@ -2197,6 +2214,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     }
     let land_cover_ms = t.elapsed().as_secs_f64() * 1e3;
     let street_job = street_plan.map(|p| streets::spawn(p, &city, &elevation, streets::WorldCache { dir: cache_dir(args), rebuild: args.no_street_world_cache }));
+    eo_render::lawn_blades::cache::set_cache(lawn_cache_use(args));
     let standards = CaStandards::load(&paths)?;
     let mut kit_rx = None;
     let kit_lib = if args.models || args.kit || args.beaver_house || args.supermarket { Some(KitLibrary::load()?) } else { None };
@@ -2214,7 +2232,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     laps.lap("load: waiting for the street world");
     // the grade-separated roads over the street world (`--structures`), built beside the rest of the load.
     eo_structures::set_hand_over_loading(startup::tile_hold());
-    let mut structures_job = street_world.as_ref().and_then(|sw| structures::spawn(args.structures, sw, &city, &standards));
+    let mut structures_job = street_world.as_ref().and_then(|sw| structures::spawn(args.structures, sw, &city, &standards, structures::cache_use(args)));
     // with them the street is built again with their joins (stage A6:
     // junction legs, capped, raised and lowered stubs): that street world is
     // the one everything below stands on (street tiles, kit floors, terrain
@@ -3662,6 +3680,31 @@ mod tests {
         assert!(super::cache_dir(&a).is_some(), "the entry is still written");
         assert!(!super::parse_args_from(&[]).unwrap().no_street_world_cache, "read from the cache by default");
         assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), "--no-street-world-cache".into()]).is_ok());
+    }
+
+    /// `--no-structures-cache` (structures.rs `cache_use`, eo-structures `cache`) parses here, with
+    /// `--connect`, in the play launcher and the menu's, and only asks for the structures to be solved again.
+    #[test]
+    fn the_structures_cache_switch_parses() {
+        let a = super::parse_args_from(&["--no-structures-cache".to_string()]).unwrap();
+        assert!(a.no_structures_cache && !a.no_cache);
+        let (on, off) = (crate::structures::cache_use(&super::parse_args_from(&[]).unwrap()), crate::structures::cache_use(&a));
+        assert!(on.read && !off.read && off.dir.is_some() && off.dir == on.dir, "the entry is still written");
+        assert!(crate::structures::cache_use(&super::parse_args_from(&["--no-cache".to_string()]).unwrap()).dir.is_none());
+        assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), "--no-structures-cache".into()]).is_ok());
+        assert!(eo_structures::cache::NOT_IN_KEY.contains(&"--no-structures-cache"), "the switch does not move the key");
+    }
+
+    /// `--no-lawn-blades-cache` (`lawn_cache_use`, eo-render `lawn_blades::cache`) parses here,
+    /// with `--connect`, in the play launcher and the menu's, and only asks for the lawn to be built again.
+    #[test]
+    fn the_lawn_blades_cache_switch_parses() {
+        let a = super::parse_args_from(&["--no-lawn-blades-cache".to_string()]).unwrap();
+        assert!(a.no_lawn_blades_cache && !a.no_cache && !a.no_structures_cache);
+        let (on, off) = (super::lawn_cache_use(&super::parse_args_from(&[]).unwrap()), super::lawn_cache_use(&a));
+        assert!(on.read && !off.read && off.dir.is_some() && off.dir == on.dir, "the entry is still written");
+        assert!(super::lawn_cache_use(&super::parse_args_from(&["--no-cache".to_string()]).unwrap()).dir.is_none());
+        assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), "--no-lawn-blades-cache".into()]).is_ok());
     }
 
     /// `--no-plaza-surveys` (eo-landmarks `features::plaza_surveys`) parses and turns the records off.

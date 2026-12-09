@@ -322,3 +322,6 @@ pub fn draw(members: &[Member], b: &mut crate::mesh::Builder, tower_only: bool) 
     }
     b.m.indices.extend(mesh.indices.iter().map(|i| base + i));
 }
+
+crate::codec::codec_struct!(ShoulderSection { width, taper });
+crate::codec::codec_struct!(Member { a, b, width, tower });
