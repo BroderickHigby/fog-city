@@ -145,6 +145,30 @@ def row(name: str, path: Path, notice: Path | None, srcs, builders) -> dict:
     }
 
 
+def crate_tables(native: Path) -> list[tuple[str, Path, Path | None]]:
+    """(name, data path, notice path) for the data the crates hold themselves:
+    every file under native/<crate>/data/ and the top of native/assets/, less
+    notices, notes, builder scripts and the asset store's manifests (those are
+    covered by artifacts/ASSETS.lock.json and their provenance)."""
+    out = []
+    folders = sorted(d for d in native.glob("eo-*/data") if d.is_dir())
+    if (native / "assets").is_dir():
+        folders.append(native / "assets")
+    for d in folders:
+        for p in sorted(d.iterdir()):
+            n = p.name
+            if not p.is_file() or n.endswith((".NOTICE.txt", ".md", ".py", ".txt")) or n.endswith("-manifest.json"):
+                continue
+            notice = d / f"{n.split('.')[0]}.NOTICE.txt"
+            out.append((rel(p), p, notice if notice.exists() else None))
+    return out
+
+
+# The crate-held tables with no notice when the manifest first listed them
+# (2026-12-09). The count only falls: a new table lands with its notice.
+CRATE_TABLES_WITHOUT_NOTICE_CEILING = 36
+
+
 def build() -> dict:
     srcs = rust_sources()
     places = {}
@@ -152,6 +176,10 @@ def build() -> dict:
         builders = readme_builders(place_dir)
         rows = [row(n, p, nt, srcs, builders) for n, p, nt in layers(place_dir)]
         places[place_dir.name] = rows
+    crate_rows = [row(n, p, nt, srcs, {}) for n, p, nt in crate_tables(NATIVE)]
+    for r in crate_rows:
+        # a crate's own table is named by its file name in that crate's code
+        r["readers"] = sorted({c for c, src in srcs if Path(r["layer"]).name in src}) or None
     all_rows = [r for rs in places.values() for r in rs]
     gaps = {
         k: [r["layer"] for r in all_rows if r[f] in (None, [])]
@@ -160,12 +188,21 @@ def build() -> dict:
     }
     gaps["builder_missing_from_repo"] = [r["layer"] for r in all_rows if r["builder_in_repo"] is False]
     gaps["digest_differs_from_notice"] = [r["layer"] for r in all_rows if r["digest_matches_notice"] is False]
+    crate_gaps = {
+        "no_notice": [r["layer"] for r in crate_rows if r["notice"] is None],
+        "no_licence": [r["layer"] for r in crate_rows if r["notice"] and not r["licences"]],
+        "no_reader": [r["layer"] for r in crate_rows if not r["readers"]],
+        "digest_differs_from_notice": [r["layer"] for r in crate_rows if r["digest_matches_notice"] is False],
+    }
     return {
         "generated_by": "scripts/world-data/layer_manifest.py build",
-        "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet.",
+        "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet. crate_tables: the data the crates hold under native/<crate>/data and native/assets; the tables with no notice are a counted backlog that only falls.",
         "counts": {"layers": len(all_rows), **{k: len(v) for k, v in gaps.items()}},
         "gaps": gaps,
         "places": places,
+        "crate_table_counts": {"tables": len(crate_rows), **{k: len(v) for k, v in crate_gaps.items()}},
+        "crate_table_gaps": crate_gaps,
+        "crate_tables": crate_rows,
     }
 
 
@@ -181,6 +218,9 @@ def main(argv: list[str]) -> int:
         errs = []
         if man["gaps"]["no_notice"]:
             errs.append(f"layers with no notice: {man['gaps']['no_notice']}")
+        n = len(man["crate_table_gaps"]["no_notice"])
+        if n > CRATE_TABLES_WITHOUT_NOTICE_CEILING:
+            errs.append(f"{n} crate tables with no notice, over the ceiling of {CRATE_TABLES_WITHOUT_NOTICE_CEILING}: a new table lands with its notice")
         if not out.exists():
             errs.append(f"no {out.relative_to(ROOT)}")
         elif json.loads(out.read_text()) != man:

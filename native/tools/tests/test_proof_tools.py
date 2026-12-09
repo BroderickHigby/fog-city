@@ -113,6 +113,25 @@ class LayerManifest(unittest.TestCase):
             self.assertEqual(r["readers"], ["eo-x"])
             self.assertIs(r["builder_in_repo"], False)
 
+    def test_a_crate_table_without_a_notice_is_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            native = Path(d)
+            data = native / "eo-qa" / "data"
+            data.mkdir(parents=True)
+            (data / "kept.json").write_text("{}")
+            (data / "kept.NOTICE.txt").write_text("CC0\n")
+            (data / "planted.json.gz").write_bytes(b"x")
+            (data / "build-kept.py").write_text("")
+            (native / "assets").mkdir()
+            (native / "assets" / "people-manifest.json").write_text("{}")
+            got = [(Path(n).name, nt is not None) for n, _, nt in layers.crate_tables(native)]
+            self.assertEqual(got, [("kept.json", True), ("planted.json.gz", False)])
+
+    def test_the_tracked_manifest_is_fresh_and_under_its_ceiling(self):
+        man = layers.build()
+        self.assertLessEqual(len(man["crate_table_gaps"]["no_notice"]), layers.CRATE_TABLES_WITHOUT_NOTICE_CEILING)
+        self.assertEqual(man["gaps"]["no_notice"], [])
+
 
 class PassTimers(unittest.TestCase):
     def test_the_census_counts_every_site(self):

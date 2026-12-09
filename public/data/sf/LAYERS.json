@@ -1,6 +1,6 @@
 {
  "generated_by": "scripts/world-data/layer_manifest.py build",
- "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet.",
+ "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet. crate_tables: the data the crates hold under native/<crate>/data and native/assets; the tables with no notice are a counted backlog that only falls.",
  "counts": {
   "layers": 36,
   "no_notice": 0,
@@ -926,5 +926,1247 @@
     "known_errors": null
    }
   ]
- }
+ },
+ "crate_table_counts": {
+  "tables": 58,
+  "no_notice": 36,
+  "no_licence": 0,
+  "no_reader": 4,
+  "digest_differs_from_notice": 0
+ },
+ "crate_table_gaps": {
+  "no_notice": [
+   "native/eo-agents/data/agents-js.json",
+   "native/eo-agents/data/fleet-v4.json",
+   "native/eo-assets/data/authored-placement.json",
+   "native/eo-assets/data/kit-material-specs.json",
+   "native/eo-audio/data/sf-sound-places.json",
+   "native/eo-kit/data/district-era-prior.data.js",
+   "native/eo-kit/data/kit-exclusions.json",
+   "native/eo-landmarks/data/ferry-building.json",
+   "native/eo-landmarks/data/landmarks-js.json",
+   "native/eo-landmarks/data/plaza-surveys.json",
+   "native/eo-landmarks/data/sf-subway-dimensions.json",
+   "native/eo-look/data/ground-field.json",
+   "native/eo-look/data/look-oracle.json",
+   "native/eo-look/data/rig-by-transfer.json",
+   "native/eo-props/data/eztree-js.json.gz",
+   "native/eo-props/data/furniture-js.json.gz",
+   "native/eo-props/data/overhead-js.json.gz",
+   "native/eo-props/data/parking-js.json.gz",
+   "native/eo-props/data/props-js.json.gz",
+   "native/eo-props/data/sign-atlas-js.json.gz",
+   "native/eo-props/data/veg-budget.json",
+   "native/eo-render/data/facade-oracle.json",
+   "native/eo-render/data/turf-presets.json",
+   "native/eo-sim/data/sf-window-oracle.json.gz",
+   "native/eo-street/data/street-city.json.gz",
+   "native/eo-street/data/street-material.json",
+   "native/eo-street/data/street-options.json",
+   "native/assets/animal-sounds-owner.json",
+   "native/assets/animal-sounds.json",
+   "native/assets/ground-green-v1.bin.gz",
+   "native/assets/lawn-sky-poses.json",
+   "native/assets/marin-image-footprints.json",
+   "native/assets/marin-overview-source.json",
+   "native/assets/polo-perimeter-lidar.json",
+   "native/assets/roof-colours-v1.bin.gz",
+   "native/assets/sf-decks-v1.json"
+  ],
+  "no_licence": [],
+  "no_reader": [
+   "native/eo-landmarks/data/bay-center-anchorage.json",
+   "native/eo-props/data/sign-atlas-js.json.gz",
+   "native/assets/lawn-sky-poses.json",
+   "native/assets/polo-perimeter-lidar.json"
+  ],
+  "digest_differs_from_notice": []
+ },
+ "crate_tables": [
+  {
+   "layer": "native/eo-agents/data/agents-js.json",
+   "files": 1,
+   "bytes": 22557,
+   "sha256": "f62d3b925ddfab6b00ace71be24c3e86b5edb2421e78bd517ab1611715ce3335",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-agents"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-agents/data/fleet-v4.json",
+   "files": 1,
+   "bytes": 5886,
+   "sha256": "1248f0073099c2730b1c2a6e0354f790ad7a3b4a70be3daf9a7e9f212ffbd3d2",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-agents"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-assets/data/authored-placement.json",
+   "files": 1,
+   "bytes": 12905,
+   "sha256": "bb3b1eabff1f750f3c2f5822409dc51f24d150536afaaaa747e924cf4e5607a1",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-assets"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-assets/data/kit-material-specs.json",
+   "files": 1,
+   "bytes": 20946,
+   "sha256": "726d3a4f3872a32197ee146d164333d66a542cc45e77b17636b5d51fb553da96",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-assets",
+    "eo-kit",
+    "eo-landmarks",
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-audio/data/sf-sound-places.json",
+   "files": 1,
+   "bytes": 71546,
+   "sha256": "248f9510e7d4ea109cccb204d15f9a4c7e93670c255eb03b009dd27f4dfe3f79",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-audio"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-data/data/movable-road-spans.json",
+   "files": 1,
+   "bytes": 1073,
+   "sha256": "d5727160880dee5abbcf6e24475243f4d2771033a5aaec7ae72b0ae9e3277df3",
+   "notice": "native/eo-data/data/movable-road-spans.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": "d5727160880dee5abbcf6e24475243f4d2771033a5aaec7ae72b0ae9e3277df3",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-data/data/sf-traffic-stops.json",
+   "files": 1,
+   "bytes": 440302,
+   "sha256": "839baded363b234559f64d4f884203d8190dd3ed82a9833008dc1e866611c231",
+   "notice": "native/eo-data/data/sf-traffic-stops.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data",
+    "eo-sim"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-data/data/sf-traffic-turns.json",
+   "files": 1,
+   "bytes": 359,
+   "sha256": "84f0fb34af0e3eddb09d995d5be7bd267e42f5baaaa8e413f77743208c1f4179",
+   "notice": "native/eo-data/data/sf-traffic-turns.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-data/data/sf-way-traffic.json.gz",
+   "files": 1,
+   "bytes": 93980,
+   "sha256": "f981899a360ba07eef238e8f956224087fe66f5f2663a071c2d2609458bb69a5",
+   "notice": "native/eo-data/data/sf-way-traffic.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-kit/data/district-era-prior.data.js",
+   "files": 1,
+   "bytes": 192787,
+   "sha256": "733d2b3d43463ab79cf4caf3265c68d0fa18c980afa4e7c3e3905d4d09368c4c",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-kit",
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-kit/data/kit-exclusions.json",
+   "files": 1,
+   "bytes": 9658,
+   "sha256": "f745d4cf0573f9a2542658e7a292043319f5bd00eb9e98e28e1520471a9cecd7",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-kit"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/bay-center-anchorage.json",
+   "files": 1,
+   "bytes": 493,
+   "sha256": "8e0999a9bb188cf7657c570d41ca3a9d202158d2d24b62211b5255a58d60aece",
+   "notice": "native/eo-landmarks/data/bay-center-anchorage.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "8e0999a9bb188cf7657c570d41ca3a9d202158d2d24b62211b5255a58d60aece",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": null,
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/ferry-building.json",
+   "files": 1,
+   "bytes": 10704,
+   "sha256": "f87b8b0ed94d77eaf2b6562733e9e3a69d57457052b2d6333aa5c9782c77413c",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-builtin",
+    "eo-data",
+    "eo-landmarks",
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/golden-gate-lamps.json",
+   "files": 1,
+   "bytes": 3044,
+   "sha256": "0702005e228b3e8475ca05fac821a185a5d3704d0bbc7825de45a2c08d6c30d3",
+   "notice": "native/eo-landmarks/data/golden-gate-lamps.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "0702005e228b3e8475ca05fac821a185a5d3704d0bbc7825de45a2c08d6c30d3",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-builtin",
+    "eo-landmarks"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/golden-gate-pylons.json",
+   "files": 1,
+   "bytes": 3436,
+   "sha256": "8b237dd624b8a222dc9aaf7c6e986762d1b422e3fdab397189291ff25e8cb9c8",
+   "notice": "native/eo-landmarks/data/golden-gate-pylons.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "8b237dd624b8a222dc9aaf7c6e986762d1b422e3fdab397189291ff25e8cb9c8",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-builtin",
+    "eo-landmarks"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/landmarks-js.json",
+   "files": 1,
+   "bytes": 33957,
+   "sha256": "486d05124b9dd560950e26c3dbbf3ff849d7635e35765dfd304989ff86888507",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-builtin",
+    "eo-data",
+    "eo-landmarks",
+    "eo-render",
+    "eo-water"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/plaza-surveys.json",
+   "files": 1,
+   "bytes": 4228,
+   "sha256": "72cbaf34eead079346bb8db7f27baaa0d347c55653cdcb240d23257972628e1a",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-landmarks",
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/sf-rail-lines.json",
+   "files": 1,
+   "bytes": 19404,
+   "sha256": "aee1ca1b37de6542530c89802ac5b30dbce06bfc89421218dab19080bda9a8e1",
+   "notice": "native/eo-landmarks/data/sf-rail-lines.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": "aee1ca1b37de6542530c89802ac5b30dbce06bfc89421218dab19080bda9a8e1",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": "scripts/world-data/build-sf-rail-lines.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-landmarks"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/sf-rail-tunnels.json",
+   "files": 1,
+   "bytes": 3995,
+   "sha256": "5590ae1ac878b8cbda03f2dee9bb16a88080b8b930738b721bfbdd92e469b0a6",
+   "notice": "native/eo-landmarks/data/sf-rail-tunnels.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": "5590ae1ac878b8cbda03f2dee9bb16a88080b8b930738b721bfbdd92e469b0a6",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": "scripts/world-data/build-sf-rail-tunnels.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-builtin",
+    "eo-landmarks"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/sf-subway-dimensions.json",
+   "files": 1,
+   "bytes": 9047,
+   "sha256": "894726681f675948fa367a059fef4193ab367b982ec7615f93035aa767ea8244",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-builtin",
+    "eo-landmarks"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/sf-subway.json",
+   "files": 1,
+   "bytes": 21368,
+   "sha256": "f8ce3b0cd194939098a2b76bad43598bde614805514cce9b1a75b7bdb7036df2",
+   "notice": "native/eo-landmarks/data/sf-subway.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": "f8ce3b0cd194939098a2b76bad43598bde614805514cce9b1a75b7bdb7036df2",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": "scripts/world-data/build-sf-subway.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-builtin",
+    "eo-landmarks"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-landmarks/data/skyline-buildings.json",
+   "files": 1,
+   "bytes": 229540,
+   "sha256": "58ddc2eac6b2d00e27ed0baf301c78753998ca30dd419b5f3bc67f378bda78d9",
+   "notice": "native/eo-landmarks/data/skyline-buildings.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-builtin",
+    "eo-landmarks",
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-look/data/ground-field.json",
+   "files": 1,
+   "bytes": 38358,
+   "sha256": "861275d4846514e6d635abffa08750dd3559dd368d5b76085215296ed93128db",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-look",
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-look/data/ksfo-cirrus-amount.csv",
+   "files": 1,
+   "bytes": 832,
+   "sha256": "d64d054fb10455413e6d50dff8a2aaff0813b8c4bda3873476668775a110ab3e",
+   "notice": "native/eo-look/data/ksfo-cirrus-amount.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": "native/eo-look/data/ksfo-clear-day-sky.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-sky"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-look/data/ksfo-clear-day-sky.csv",
+   "files": 1,
+   "bytes": 863,
+   "sha256": "4465b74390b9c2f8839cf6bef8d92fa1a8e0df9677327e31773999e0508f6a5b",
+   "notice": "native/eo-look/data/ksfo-clear-day-sky.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": [
+    "2026-11-18"
+   ],
+   "builder": "native/eo-look/data/ksfo-clear-day-sky.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-sky"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-look/data/look-oracle.json",
+   "files": 1,
+   "bytes": 364723,
+   "sha256": "3cfadb50282391f88c5eb626d198340c7d8f3bee5ce39db7025110761e9c7452",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-look"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-look/data/rig-by-transfer.json",
+   "files": 1,
+   "bytes": 146721,
+   "sha256": "cd6909a84b55efa0a5be9e6c2e6f7c0948999174a644d6bd6226d29d2a65af1f",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-look"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/eztree-js.json.gz",
+   "files": 1,
+   "bytes": 4820,
+   "sha256": "123aabd134453c2ddec8119e275b5319a8ec7d22cced11cce0e4c1d368a41206",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/furniture-js.json.gz",
+   "files": 1,
+   "bytes": 432671,
+   "sha256": "8e66a867fe6b70aa2347ac1b9f4061d1231578264e5f32ec8f1d15cac141daaf",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/overhead-js.json.gz",
+   "files": 1,
+   "bytes": 952824,
+   "sha256": "6e4d84e4a15b9beb86870f999cf679e584f75216414d1a9fa20ba706c449167e",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/parking-js.json.gz",
+   "files": 1,
+   "bytes": 63106,
+   "sha256": "115f61deb2ab9724913514f3f0337600786452d2001ceeb71183b8316a919a33",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/props-js.json.gz",
+   "files": 1,
+   "bytes": 1432570,
+   "sha256": "af3f8639c34314b6e4d3e34f582c6c1ed3f1583a1fb00a27ac2812463643619f",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-landmarks",
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/sf-ground-plants-v1.json",
+   "files": 1,
+   "bytes": 30699,
+   "sha256": "acded2d227b1180c48091a6f437ea3f3aa73abf5806fd013d5ad27aba08e8a3f",
+   "notice": "native/eo-props/data/sf-ground-plants-v1.NOTICE.txt",
+   "licences": [
+    "PDDL-1.0",
+    "CC-BY-4.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": [
+    "2026-11-28"
+   ],
+   "builder": "scripts/world-data/build-sf-ground-plants.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/sf-tree-species-v1.json",
+   "files": 1,
+   "bytes": 617719,
+   "sha256": "373d8e3bd81decd9c4c84f60794953ba7db12a4ceb702fd78b842fc5873d6a12",
+   "notice": "native/eo-props/data/sf-tree-species-v1.NOTICE.txt",
+   "licences": [
+    "PDDL-1.0"
+   ],
+   "recorded_output_sha256": "373d8e3bd81decd9c4c84f60794953ba7db12a4ceb702fd78b842fc5873d6a12",
+   "digest_matches_notice": true,
+   "retrieved": [
+    "2026-11-28"
+   ],
+   "builder": "scripts/world-data/build-sf-tree-species.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/sign-atlas-js.json.gz",
+   "files": 1,
+   "bytes": 5787,
+   "sha256": "88f4369648b702faff6e1f0f43803692e907a2f2783da84c4aaba2db8af64454",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": null,
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/underpass-7th-harrison.json",
+   "files": 1,
+   "bytes": 5688,
+   "sha256": "f833f269008344b405c4d01c4c5c4b145d920bfa12ed937f92fe30a2505ac3bd",
+   "notice": "native/eo-props/data/underpass-7th-harrison.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": "f833f269008344b405c4d01c4c5c4b145d920bfa12ed937f92fe30a2505ac3bd",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-props/data/veg-budget.json",
+   "files": 1,
+   "bytes": 4693,
+   "sha256": "47a9975ca38548da184feb1f1a9570b22cf77dd01841540bb72b8fa18524af66",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-props"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-render/data/facade-oracle.json",
+   "files": 1,
+   "bytes": 566604,
+   "sha256": "97ace12728187e9c33ef31efa715955b4ea3b33925e3d9572d99d77ac5cbb051",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-render/data/turf-presets.json",
+   "files": 1,
+   "bytes": 9239,
+   "sha256": "0fdc97dbafa83cbb50e37bc18f8cf4edbb78d3b3baf784c947613aabfe1f20c0",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-sim/data/sf-window-oracle.json.gz",
+   "files": 1,
+   "bytes": 266687,
+   "sha256": "77ba1eb771b26a9a1c64224f5749c23033a40b151b14cf5e05cfa48eea3aa665",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-sim"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-street/data/street-city.json.gz",
+   "files": 1,
+   "bytes": 3281362,
+   "sha256": "968d5eeff9caa95be60cf9aeffdefd3132d83cb8f5bc5b80d9c5d070105ce4e0",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-data",
+    "eo-street"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-street/data/street-material.json",
+   "files": 1,
+   "bytes": 4288,
+   "sha256": "10c92881985b8c6ea9c460938ec0f6179ec3ecc96ccca3225eb523aa97e992bd",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-render",
+    "eo-street"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-street/data/street-options.json",
+   "files": 1,
+   "bytes": 21832,
+   "sha256": "936ee4bd90459e2eebfa873355ffae71cd1fc25564bab420816b5c498e8ebcdb",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-street"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/eo-water/data/golden-gate-climate.json",
+   "files": 1,
+   "bytes": 10594,
+   "sha256": "957bea58ce7b7bd0b125cf6cbcb045cd713a1121d0bddec832b21b815c7ce68f",
+   "notice": "native/eo-water/data/golden-gate-climate.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "957bea58ce7b7bd0b125cf6cbcb045cd713a1121d0bddec832b21b815c7ce68f",
+   "digest_matches_notice": true,
+   "retrieved": [
+    "2026-11-18"
+   ],
+   "builder": "native/eo-water/data/build-golden-gate-climate.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-water"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/animal-sounds-owner.json",
+   "files": 1,
+   "bytes": 7990,
+   "sha256": "4f066fcce7a3cd7a0c53ff23a75a8fd772b9b8421ee9798a969cea9d7ca83fd3",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-audio",
+    "eo-data"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/animal-sounds.json",
+   "files": 1,
+   "bytes": 12548,
+   "sha256": "34525ba97bd976011bb910ec1da6b7f84b35b406c6fb1b87367f9e92f65db7b2",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-audio"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/ground-green-v1.bin.gz",
+   "files": 1,
+   "bytes": 681654,
+   "sha256": "ca35016329cc6a0a5f04c41f361488c7739342b525f7d716192ea52f0295224c",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data",
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/landmark-viewpoints.json",
+   "files": 1,
+   "bytes": 2701,
+   "sha256": "28afee065cc7f5493a7b2b852f2af245fa3a4f5281345ab875774961799be20b",
+   "notice": "native/assets/landmark-viewpoints.NOTICE.txt",
+   "licences": [
+    "ODbL-1.0"
+   ],
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-app",
+    "eo-data",
+    "eo-net"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/lawn-sky-poses.json",
+   "files": 1,
+   "bytes": 2431,
+   "sha256": "e5adf85bcdc41a552b0d25936f4c1d77d94b8310c699611a841f080d52bbfecb",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": null,
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/marin-headlands.png",
+   "files": 1,
+   "bytes": 7219262,
+   "sha256": "f6ac384bf113e6a014a3206aae889f483cf7beec4faec90b06c6fc880b821505",
+   "notice": "native/assets/marin-headlands.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "f6ac384bf113e6a014a3206aae889f483cf7beec4faec90b06c6fc880b821505",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/marin-image-footprints.json",
+   "files": 1,
+   "bytes": 157,
+   "sha256": "11fbf6bf602fda1b59b1b9f323938ce8df04364b08b90818dbb1f977d0dbb63b",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/marin-landing.bin",
+   "files": 1,
+   "bytes": 463580,
+   "sha256": "04a56d60bb9d44bf5118b9889125a5a650685e10fb0f7389dec70face2f70270",
+   "notice": "native/assets/marin-landing.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "04a56d60bb9d44bf5118b9889125a5a650685e10fb0f7389dec70face2f70270",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/marin-overview-source.json",
+   "files": 1,
+   "bytes": 868,
+   "sha256": "f4a3088c888b0be22373de1c33ad5643dab3247668be4d3e782197d23dfed0b8",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/marin-overview.png",
+   "files": 1,
+   "bytes": 995193,
+   "sha256": "a433745fb651b15a8ca6145e96b415aada0979905f023a6f3809c2e3fde9032c",
+   "notice": "native/assets/marin-overview.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "a433745fb651b15a8ca6145e96b415aada0979905f023a6f3809c2e3fde9032c",
+   "digest_matches_notice": true,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-render"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/polo-perimeter-lidar.json",
+   "files": 1,
+   "bytes": 32056,
+   "sha256": "915740d317d320ac22cff73b915d8f176a697f6d1091eed88360d41da856715d",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": null,
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/roof-colours-v1.bin.gz",
+   "files": 1,
+   "bytes": 1399106,
+   "sha256": "181b35fa314eb754134735cc7ada1cfb0eb97516941a557a72a7cb7cb8302a71",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/sf-decks-v1.json",
+   "files": 1,
+   "bytes": 53006,
+   "sha256": "de8455530ebf586f1dcb7d83fa74cc07e51db554f9f3e74e715d47041ba86751",
+   "notice": null,
+   "licences": null,
+   "recorded_output_sha256": null,
+   "digest_matches_notice": null,
+   "retrieved": null,
+   "builder": null,
+   "builder_in_repo": null,
+   "readers": [
+    "eo-data",
+    "eo-hills"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  },
+  {
+   "layer": "native/assets/sf-lithology-v1.json.gz",
+   "files": 1,
+   "bytes": 245898,
+   "sha256": "f47dfd05d1761ec15387dd8f2fe2ce22cf677d1adf4cb986190c8a025d089276",
+   "notice": "native/assets/sf-lithology-v1.NOTICE.txt",
+   "licences": [
+    "public-domain"
+   ],
+   "recorded_output_sha256": "f47dfd05d1761ec15387dd8f2fe2ce22cf677d1adf4cb986190c8a025d089276",
+   "digest_matches_notice": true,
+   "retrieved": [
+    "2026-11-26"
+   ],
+   "builder": "scripts/world-data/build-sf-lithology.py",
+   "builder_in_repo": true,
+   "readers": [
+    "eo-app",
+    "eo-data"
+   ],
+   "tier": null,
+   "coverage": null,
+   "known_errors": null
+  }
+ ]
 }
