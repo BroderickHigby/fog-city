@@ -420,7 +420,9 @@ fn collect_interior_shop_lights(world: &World, interior_volumes: bool) -> Vec<eo
 
 pub fn make_renderer(ctx: &GpuContext, world: &mut World, args: &Args, format: wgpu::TextureFormat, debug_ids: bool) -> Result<(Renderer, Bases)> {
     anyhow::ensure!(!world.scene_released, "the static scene's vertices were freed after this world's first renderer");
-    let made = build_renderer(ctx, world, args, format, debug_ids)?;
+    // the pipelines this thread makes here built on worker threads; each first use waits
+    // for its own (`--no-pipeline-threads`: one at a time, here, as before)
+    let made = eo_render::pipeline_threads::defer(|| build_renderer(ctx, world, args, format, debug_ids))?;
     if args.split_finish {
         made.0.attach_split_finish(&ctx.device); // the frame loops that arm it finish their parts on workers
     }
