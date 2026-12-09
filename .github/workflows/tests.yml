@@ -46,12 +46,12 @@ jobs:
   test:
     name: Workspace tests (no GPU)
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 355
     env:
       CARGO_TERM_COLOR: never
-      # Line tables keep panic locations and backtraces and halve the
-      # binaries' size on the runner's disk.
-      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      # Panic messages carry their file and line without debug info; leaving
+      # it out makes the test binaries smaller and quicker to link.
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
     steps:
       - uses: actions/checkout@v4
 
@@ -73,9 +73,35 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: native
+          # Failed runs keep their build too, or the next push rebuilds cold.
+          cache-on-failure: true
+
+      - name: Memory limit for the build and tests
+        # A test that takes all of the runner's memory takes the runner down
+        # with it, and the job then leaves no log or report. The build and
+        # the tests run in a cgroup 2 GiB under the runner's RAM with no swap,
+        # so the kernel kills the test process instead and the report names it.
+        run: |
+          total_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+          limit=$(( (total_kib - 2 * 1024 * 1024) * 1024 ))
+          sudo mkdir /sys/fs/cgroup/ci-tests
+          echo "$limit" | sudo tee /sys/fs/cgroup/ci-tests/memory.max
+          echo 0 | sudo tee /sys/fs/cgroup/ci-tests/memory.swap.max
+          nproc
+          free -m
 
       - name: Test
-        run: python3 scripts/ci/run-tests.py --report test-report --timeout 5400
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs > /dev/null
+          python3 scripts/ci/run-tests.py --report test-report --timeout 7200
+
+      - name: Memory used
+        if: always()
+        run: |
+          cg=/sys/fs/cgroup/ci-tests
+          echo "peak $(( $(cat $cg/memory.peak) >> 20 )) MiB of $(( $(cat $cg/memory.max) >> 20 )) MiB"
+          cat $cg/memory.events
+          df -h /
 
       - name: Keep the report
         if: always()

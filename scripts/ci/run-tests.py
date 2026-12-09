@@ -97,6 +97,7 @@ class Run:
     tests: list[Result] = field(default_factory=list)
     suite_seen: bool = False
     note: str = ""
+    peak_mib: float | None = None
 
 
 def read_expectations(path: Path) -> list[Expect]:
@@ -155,6 +156,23 @@ def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float, boo
     return binaries, time.monotonic() - t0, built_all
 
 
+def oom_kills() -> int | None:
+    """Processes the kernel has killed for memory in this process's cgroup.
+
+    CI runs the tests in a cgroup with a memory limit below the runner's RAM,
+    so a test that takes too much is killed instead of the runner itself.
+    """
+    try:
+        rel = Path("/proc/self/cgroup").read_text().strip().split("::", 1)[1]
+        for line in (Path("/sys/fs/cgroup") / rel.lstrip("/") / "memory.events").read_text().splitlines():
+            key, value = line.split()
+            if key == "oom_kill":
+                return int(value)
+    except (OSError, IndexError, ValueError):
+        pass
+    return None
+
+
 def run_binary(b: Binary, timeout: float, threads: int | None) -> Run:
     cmd = [b.exe, "-Z", "unstable-options", "--format", "json", "--report-time"]
     if threads:
@@ -172,6 +190,7 @@ def run_binary(b: Binary, timeout: float, threads: int | None) -> Run:
     })
     print(f"\n=== {b.key} ({Path(b.exe).name})", flush=True)
     run = Run(b, 0.0, None)
+    ooms = oom_kills()
     started: dict[str, float] = {}
     t0 = time.monotonic()
     proc = subprocess.Popen(cmd, cwd=b.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -200,7 +219,10 @@ def run_binary(b: Binary, timeout: float, threads: int | None) -> Run:
     if timed_out:
         os.killpg(proc.pid, signal.SIGKILL)
         run.note = f"killed after {timeout:.0f} s"
-    run.exit_code = proc.wait()
+    # wait4 gives this binary's own peak memory (KiB on Linux, bytes on macOS).
+    _, status, usage = os.wait4(proc.pid, 0)
+    proc.returncode = run.exit_code = os.waitstatus_to_exitcode(status)
+    run.peak_mib = usage.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)
     if buf:
         handle_line(buf, run, started, t0)
     run.seconds = time.monotonic() - t0
@@ -210,6 +232,10 @@ def run_binary(b: Binary, timeout: float, threads: int | None) -> Run:
             run.tests.append(Result(b, name, "hung", time.monotonic() - at, "still running when the binary ended"))
     if run.exit_code and run.exit_code < 0 and not timed_out:
         run.note = f"ended by signal {-run.exit_code}"
+        after = oom_kills()
+        if ooms is not None and after is not None and after > ooms:
+            run.note += " (out of memory: the kernel killed it at the cgroup's limit)"
+    print(f"    {b.key}: {run.seconds:.1f} s, peak {run.peak_mib:.0f} MiB{', ' + run.note if run.note else ''}", flush=True)
     return run
 
 
@@ -306,13 +332,14 @@ def summary_md(runs, skipped, problems, counts, build_s, run_s, expects) -> str:
         out += [f"- {p}" for p in problems]
         out.append("")
     out.append("### Binaries\n")
-    out.append("| Binary | Passed | Failed | Ignored | Wall |")
-    out.append("| --- | ---: | ---: | ---: | ---: |")
+    out.append("| Binary | Passed | Failed | Ignored | Wall | Peak memory |")
+    out.append("| --- | ---: | ---: | ---: | ---: | ---: |")
     for r in sorted(runs, key=lambda r: -r.seconds):
         n = lambda s: sum(1 for t in r.tests if t.status == s)
-        out.append(f"| {r.binary.key} | {n('ok')} | {n('failed') + n('hung')} | {n('ignored')} | {r.seconds:.1f} s |")
+        peak = "-" if r.peak_mib is None else f"{r.peak_mib / 1024:.1f} GiB"
+        out.append(f"| {r.binary.key} | {n('ok')} | {n('failed') + n('hung')} | {n('ignored')} | {r.seconds:.1f} s | {peak} |")
     for b in skipped:
-        out.append(f"| {b.key} | not run (gpu-bench) | | | |")
+        out.append(f"| {b.key} | not run (gpu-bench) | | | | |")
     out.append("")
     timed = sorted((t for r in runs for t in r.tests if t.seconds is not None and t.status != "ignored"), key=lambda t: -(t.seconds or 0))
     out.append(f"### Slowest tests ({sum(1 for t in timed if (t.seconds or 0) >= SLOW_S)} over {SLOW_S:.0f} s)\n")
@@ -333,6 +360,13 @@ def summary_md(runs, skipped, problems, counts, build_s, run_s, expects) -> str:
             out.append(f"| {r.binary.key} `{t.name}` | {e.outcome if e else '**no**'} | {msg} |")
         out.append("")
     return "\n".join(out)
+
+
+def run_record(r: Run) -> dict:
+    return {"package": r.binary.package, "target": r.binary.target, "seconds": r.seconds, "exit_code": r.exit_code,
+            "peak_mib": r.peak_mib, "note": r.note,
+            "tests": [{"name": t.name, "status": t.status, "seconds": t.seconds,
+                       "message": first_panic(t.output) if t.status != "ok" else ""} for t in r.tests]}
 
 
 def main() -> int:
@@ -360,7 +394,16 @@ def main() -> int:
         expects = [e for e in expects if (e.package, e.target) in names]
         skipped = []
     t0 = time.monotonic()
-    runs = [run_binary(b, args.timeout, args.test_threads) for b in run_list]
+    runs: list[Run] = []
+    if args.report:
+        args.report.mkdir(parents=True, exist_ok=True)
+        (args.report / "progress.jsonl").write_text(f'{{"build_seconds": {build_s:.1f}}}\n')
+    for b in run_list:
+        runs.append(run_binary(b, args.timeout, args.test_threads))
+        if args.report:
+            # One line per binary as it ends, so a cancelled job still leaves its timings.
+            with (args.report / "progress.jsonl").open("a") as f:
+                f.write(json.dumps(run_record(runs[-1])) + "\n")
     run_s = time.monotonic() - t0
     problems, counts = check(runs, expects, skipped)
     if not built_all:
@@ -375,13 +418,7 @@ def main() -> int:
             "run_seconds": run_s,
             "problems": problems,
             "counts": counts,
-            "binaries": [
-                {"package": r.binary.package, "target": r.binary.target, "seconds": r.seconds, "exit_code": r.exit_code,
-                 "note": r.note,
-                 "tests": [{"name": t.name, "status": t.status, "seconds": t.seconds,
-                            "message": first_panic(t.output) if t.status != "ok" else ""} for t in r.tests]}
-                for r in runs
-            ],
+            "binaries": [run_record(r) for r in runs],
         }, indent=1) + "\n")
     step = os.environ.get("GITHUB_STEP_SUMMARY")
     if step:
