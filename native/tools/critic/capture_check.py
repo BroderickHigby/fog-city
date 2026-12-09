@@ -2,7 +2,7 @@
 """The capture log check (plan step TL7): no pair is judged from a bad capture.
 
     python3 native/tools/critic/capture_check.py CAPTURE_DIR
-    python3 native/tools/critic/capture_check.py BEFORE_DIR AFTER_DIR --feature --my-switch [--feature ...]
+    python3 native/tools/critic/capture_check.py BEFORE_DIR AFTER_DIR --feature=--my-switch [--feature=...]
 
 A capture folder holds PNGs with a JSON beside each (eo-app `--shots` or
 `--scene-cards`), their logs (`*.log`), and optionally `DONE`, `flags.txt`
@@ -177,7 +177,7 @@ def check_pair(before: Path, after: Path, features: list[str]) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dirs", nargs="+", type=Path)
-    ap.add_argument("--feature", action="append", default=[], help="a switch the pair differs by (repeatable)")
+    ap.add_argument("--feature", action="append", default=[], help="a switch the pair differs by, as --feature=--name (repeatable)")
     a = ap.parse_args(argv)
     if len(a.dirs) == 1:
         rep = check_one(a.dirs[0])
