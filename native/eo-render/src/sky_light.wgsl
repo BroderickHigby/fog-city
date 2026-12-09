@@ -3206,6 +3206,7 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
 // sf:HYBRID_REFLECT+
     let fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, iv_fl_hi || hyb_fl_hi || sky_sr_interior || SF_PHOTOREAL), select(max_r_sr, 0.58, SF_PHOTOREAL), rough);
 // sf:end
+// sf:REF_LOOKDEV_CITY+
     if (sky_sr_brushed) {
         // Satin brushed #4 stainless steel (anisotropic vertical-stretch lobe): two-scale continuous
         // pre-filtered directional gather from `sky_prev` — near-field (`0.65 m`, mip 2.4) captures
@@ -3278,6 +3279,7 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
         sky_sr_hit = 0.72; // prevent recessed door jambs/leaves from double-crushing via spec_occ
         return vec4<f32>(cb, w_tot * 0.86 * fade);
     }
+// sf:end
     // this pixel and frame's jitter (interleaved gradient noise, golden-ratio steps a frame)
     let c0 = skyu.vp * vec4<f32>(world, 1.0);
     let px = (vec2<f32>(c0.x, -c0.y) / max(c0.w, 1e-4) * 0.5 + 0.5) * skyu.res.xy;
