@@ -1,31 +1,27 @@
-# The workspace's tests that need no GPU, on every pull request into main
-# that touches the game and on every push to main.
-#
-# The runners have no GPU. In each of six jobs scripts/ci/run-tests.py
-# builds every test binary (`cargo test --release --locked --no-run
-# --workspace`), runs the job's share of the tests (shared out by the times
-# in scripts/ci/test-times.tsv), and checks every result against
-# scripts/ci/test-expectations.txt:
-# a test must pass unless that list records it as an open defect or as
-# needing a GPU, and a recorded test that starts passing fails the run
-# until its line is deleted. The GPU benches (eo-app's frame_budget and
-# occlusion_check) and the renderer's GPU tests run locally; AGENTS.md,
+# The workspace's tests that need no GPU. The runners have no GPU; AGENTS.md,
 # "Tests in CI", says what runs where.
 #
-# The run's summary page lists every binary's time and memory, the slowest
-# tests and every failure, per job; each job's report is kept as an artifact.
+# A pull request tests the crates it changes and every workspace crate that
+# depends on them (scripts/test-changed.py works out the set), without the
+# city-scale tests: those that take a minute or more each in CI. A pull
+# request that changes no crate runs no Rust tests; one that changes this
+# workflow or scripts/ci runs the full suite.
+#
+# Every push to main and a nightly run test the whole workspace, the
+# city-scale tests included (each alone in its own process), over six jobs.
+#
+# scripts/ci/run-tests.py shares the tests out between the jobs by the times
+# in scripts/ci/test-times.tsv and checks every result against
+# scripts/ci/test-expectations.txt: a test must pass unless that list records
+# it as an open defect or as needing a GPU, and a recorded test that starts
+# passing fails the run until its line is deleted. The `Tests` job gives the
+# one verdict; the run's summary page lists every job's binaries, times,
+# memory and failures, and each job's report is kept as an artifact.
 name: Tests
 
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "native/**"
-      - "public/data/**"
-      - "public/assets/**"
-      - "scripts/ci/**"
-      - "scripts/world-data/sources/**"
-      - ".github/workflows/tests.yml"
   push:
     branches: [main]
     paths:
@@ -33,9 +29,19 @@ on:
       - "public/data/**"
       - "public/assets/**"
       - "scripts/ci/**"
+      - "scripts/test-changed.py"
       - "scripts/world-data/sources/**"
       - ".github/workflows/tests.yml"
+  schedule:
+    - cron: "17 9 * * *" # nightly, 01:17 Pacific standard time
+  # The full suite on any branch: gh workflow run tests.yml --ref <branch>
+  # A pull request's run for given crates: add -f crates="eo-props eo-app".
   workflow_dispatch:
+    inputs:
+      crates:
+        description: Test only these crates (space-separated), as a pull request does; empty runs the full suite
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -45,14 +51,61 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      run: ${{ steps.plan.outputs.run }}
+      scope: ${{ steps.plan.outputs.scope }}
+      shards: ${{ steps.plan.outputs.shards }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A pull request's merge commit and its first parent, main.
+          fetch-depth: 2
+
+      - name: Every test file is in a test binary
+        # With `autotests = false` a file in a crate's tests/ runs only once
+        # its tests/integration.rs lists it; CI would never run it either.
+        run: python3 scripts/test-changed.py --check-listed
+
+      - name: What to test
+        id: plan
+        env:
+          CRATES: ${{ inputs.crates }}
+        run: |
+          if [ -n "$CRATES" ]; then
+            python3 scripts/ci/run-tests.py --plan pr -- $(printf -- '-p %s ' $CRATES) >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" != pull_request ]; then
+            python3 scripts/ci/run-tests.py --plan full -- --workspace >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -qE '^(scripts/ci/|scripts/test-changed\.py$|\.github/workflows/tests\.yml$)'; then
+            echo "This pull request changes how CI tests: the full suite runs."
+            python3 scripts/ci/run-tests.py --plan full -- --workspace >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only HEAD^1 HEAD
+            crates=$(python3 scripts/test-changed.py --base HEAD^1 --list)
+            if [ "$crates" = --workspace ]; then
+              args=--workspace
+            else
+              args=$(printf -- '-p %s ' $crates)
+            fi
+            python3 scripts/ci/run-tests.py --plan pr -- $args >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   test:
-    name: Tests ${{ matrix.shard }}/6 (no GPU)
+    name: Tests ${{ matrix.shard }}/${{ needs.plan.outputs.count }} (${{ needs.plan.outputs.mode }})
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
       CARGO_TERM_COLOR: never
       # Panic messages carry their file and line without debug info; leaving
@@ -74,11 +127,6 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustc --version
-
-      - name: Every test file is in a test binary
-        # With `autotests = false` a file in a crate's tests/ runs only once
-        # its tests/integration.rs lists it; CI would never run it either.
-        run: python3 scripts/test-changed.py --check-listed
 
       - name: Cargo cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -107,7 +155,9 @@ jobs:
           # The OOM killer leaves this shell and the runner script alone; the
           # script makes the build and the tests killable again.
           echo -1000 | sudo tee /proc/$$/oom_score_adj > /dev/null
-          python3 scripts/ci/run-tests.py --shard ${{ matrix.shard }}/6 --report test-report --timeout 7200
+          python3 scripts/ci/run-tests.py --mode ${{ needs.plan.outputs.mode }} \
+            --shard ${{ matrix.shard }}/${{ needs.plan.outputs.count }} \
+            --report test-report --timeout 7200 -- ${{ needs.plan.outputs.scope }}
 
       - name: Memory used
         if: always()
@@ -126,3 +176,33 @@ jobs:
           path: test-report
           retention-days: 30
           if-no-files-found: ignore
+
+  verdict:
+    # The one check to require: it passes when no crate is affected, and
+    # fails when any job fails or leaves no report.
+    name: Tests
+    needs: [plan, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.run == 'true'
+        with:
+          pattern: test-report-*
+          path: reports
+
+      - name: Verdict
+        run: |
+          if [ "${{ needs.plan.result }}" != success ]; then
+            echo "The plan job did not finish: ${{ needs.plan.result }}"; exit 1
+          fi
+          if [ "${{ needs.plan.outputs.run }}" != true ]; then
+            echo "No crate is affected: no Rust tests ran." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          python3 scripts/ci/run-tests.py --merge reports/* --jobs ${{ needs.plan.outputs.count }}
+          [ "${{ needs.test.result }}" = success ]

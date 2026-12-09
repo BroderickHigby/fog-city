@@ -4,14 +4,23 @@
 CI (.github/workflows/tests.yml) runs this on Linux runners with no GPU, the
 tests split over several jobs:
 
-    python3 scripts/ci/run-tests.py --shard 2/6 --report test-report
+    python3 scripts/ci/run-tests.py --plan pr -p eo-street -p eo-app   # how many jobs
+    python3 scripts/ci/run-tests.py --mode pr --shard 2/3 --report test-report -- -p eo-street -p eo-app
+    python3 scripts/ci/run-tests.py --mode full --shard 2/6 --report test-report
+    python3 scripts/ci/run-tests.py --merge reports/*                   # one verdict for all jobs
 
-It builds every test binary once (`cargo test --release --locked --no-run`),
-lists each binary's tests, takes this shard's share (by the recorded times
-in scripts/ci/test-times.tsv, so the shards end together), runs each binary
-on its share, and reads each test's result and time from the test harness's
-JSON events. A test must pass unless scripts/ci/test-expectations.txt
-records it:
+Each job builds the test binaries (`cargo test --release --locked --no-run`
+and the cargo arguments, `--workspace` by default), lists each binary's
+tests, takes its share (by the recorded times in scripts/ci/test-times.tsv,
+so the jobs end together), runs each binary on its share, and reads each
+test's result and time from the test harness's JSON events.
+
+City-scale tests are those whose recorded time is CITY_S or more. A pull
+request's run (`--mode pr`) leaves them out; the full run (`--mode full`, on
+main and nightly) runs each alone in its own process, after the rest of its
+binary, so its memory is its own.
+
+A test must pass unless scripts/ci/test-expectations.txt records it:
 
     fails       the test fails on main today, an open defect the owner
                 approved recording (adding a line is the same decision as
@@ -42,7 +51,7 @@ one thread; the run passes if they do, with a note to lower its threads.
 
 Other arguments go to cargo (for example `-p eo-look`); by default the
 whole workspace is built. `--times REPORT...` rewrites test-times.tsv from
-the reports of a CI run. Python 3 standard library only.
+the reports of a full CI run. Python 3 standard library only.
 """
 
 from __future__ import annotations
@@ -69,6 +78,14 @@ SETTINGS = ("threads",)
 # helpers say "a GPU adapter is required", wgpu says "No suitable adapter".
 ADAPTER_WORDS = ("adapter",)
 SLOW_S = 60.0
+# A test that took this long in CI is city-scale (see the docstring).
+CITY_S = 60.0
+# A pull request's run aims at about this many seconds of tests per job,
+# in at most PR_SHARDS jobs; the full run always uses FULL_SHARDS.
+PR_TARGET_S = 300.0
+PR_SHARDS = 6
+FULL_SHARDS = 6
+DEFAULT_THREADS = 4
 # A test with no recorded time counts as this many seconds when the shards
 # share out the tests.
 UNKNOWN_S = 5.0
@@ -242,19 +259,23 @@ def list_tests(b: Binary) -> list[str] | None:
     return [line[: -len(": test")] for line in res.stdout.splitlines() if line.endswith(": test")]
 
 
+def test_cost(times, threads, package: str, target: str, name: str) -> float:
+    """A test's share of a job's time: its recorded seconds over its binary's
+    threads, or all of them for a city-scale test (it runs alone)."""
+    s = times.get((package, target, name), UNKNOWN_S)
+    return s if s >= CITY_S else s / (threads.get((package, target)) or DEFAULT_THREADS)
+
+
 def share_out(lists: dict[str, list[str]], binaries: dict[str, Binary], times, threads, shards: int) -> list[dict[str, list[str]]]:
     """Split every binary's tests over the shards, longest first (LPT).
 
     Every shard computes the same split from the same build and times file.
-    A test costs its recorded time over its binary's threads.
     """
     items = []
     for key, names in lists.items():
         b = binaries[key]
-        n = threads.get((b.package, b.target)) or 4
         for name in names:
-            s = times.get((b.package, b.target, name), UNKNOWN_S)
-            items.append((s / n, key, name))
+            items.append((test_cost(times, threads, b.package, b.target, name), key, name))
     items.sort(key=lambda it: (-it[0], it[1], it[2]))
     loads = [0.0] * shards
     out: list[dict[str, list[str]]] = [{} for _ in range(shards)]
@@ -577,11 +598,97 @@ def write_times(reports: list[Path], path: Path) -> int:
     return n
 
 
+def scope_packages(cargo_args: list[str]) -> set[str] | None:
+    """The packages `-p` names, or None for the whole workspace."""
+    pkgs = {a for prev, a in zip(cargo_args, cargo_args[1:]) if prev in ("-p", "--package")}
+    pkgs |= {a.split("=", 1)[1] for a in cargo_args if a.startswith("--package=")}
+    return pkgs or None
+
+
+def plan(mode: str, cargo_args: list[str], times, threads) -> int:
+    """GitHub step outputs: whether to run, how many jobs, the cargo scope."""
+    if cargo_args[:1] == ["--"]:
+        cargo_args = cargo_args[1:]
+    pkgs = scope_packages(cargo_args)
+    if not cargo_args:
+        shards, est = 1, 0.0
+    elif mode == "full":
+        shards = FULL_SHARDS
+        est = sum(test_cost(times, threads, *k) for k in times)
+    else:
+        known = [k for k, s in times.items() if (pkgs is None or k[0] in pkgs) and s < CITY_S]
+        est = sum(test_cost(times, threads, *k) for k in known)
+        shards = max(1, min(PR_SHARDS, round(est / PR_TARGET_S + 0.5)))
+    run = bool(cargo_args)
+    scope = " ".join(cargo_args)
+    print(f"mode={mode}\nrun={'true' if run else 'false'}\nscope={scope}\nshards={json.dumps(list(range(1, shards + 1)) if run else [1])}"
+          f"\ncount={shards}\nestimate_s={est:.0f}")
+    print(f"{mode} run of {scope or 'no crates'}: about {est / 60:.0f} min of tests over {shards} jobs" if run
+          else "no crate is affected: no Rust tests run", file=sys.stderr)
+    return 0
+
+
+def merge_reports(dirs: list[Path], expected: int | None) -> int:
+    """One verdict for a run's jobs, from each job's results.json."""
+    results = []
+    missing = []
+    for d in dirs:
+        f = d / "results.json" if d.is_dir() else d
+        if f.exists():
+            results.append(json.loads(f.read_text()))
+        else:
+            missing.append(str(d))
+    problems = [f"no report from {m} (the job ended early: its log says why)" for m in missing]
+    if expected is not None and len(results) < expected:
+        problems.append(f"{expected - len(results)} of {expected} jobs left no report (the job ended early: its log says why)")
+    counts: dict[str, int] = {}
+    notes: list[str] = []
+    for r in sorted(results, key=lambda r: r["shard"]):
+        problems += [f"job {r['shard']}: {p}" for p in r["problems"]]
+        notes += [f"job {r['shard']}: {n}" for n in r["notes"]]
+        for k, v in r["counts"].items():
+            counts[k] = counts.get(k, 0) + v
+    verdict = "FAIL" if problems else "PASS"
+    out = [f"## Tests: {verdict}\n"]
+    if results:
+        mode = results[0].get("mode", "")
+        out.append(f"{mode} run, {len(results)} jobs: " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in counts.items()) + ".")
+        city = sum(r.get("city_scale_left_out", 0) for r in results)
+        if city:
+            out.append(f"{city} city-scale tests (each {CITY_S:.0f} s or more in CI) left to the full run on main.")
+        out.append("")
+        out.append("| Job | Build | Tests | Problems |")
+        out.append("| --- | ---: | ---: | ---: |")
+        for r in sorted(results, key=lambda r: r["shard"]):
+            out.append(f"| {r['shard']} | {r['build_seconds'] / 60:.1f} min | {r['run_seconds'] / 60:.1f} min | {len(r['problems'])} |")
+        out.append("")
+    if problems:
+        out.append("### Problems\n")
+        out += [f"- {p}" for p in problems]
+        out.append("")
+    if notes:
+        out.append("### Notes\n")
+        out += [f"- {n}" for n in notes]
+        out.append("")
+    md = "\n".join(out)
+    print(md)
+    step = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step:
+        with open(step, "a") as f:
+            f.write(md + "\n")
+    return 1 if problems else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--expect", type=Path, default=DEFAULT_EXPECT, help="the recorded list (default: %(default)s)")
     ap.add_argument("--times-file", type=Path, default=DEFAULT_TIMES, help="recorded test times (default: %(default)s)")
     ap.add_argument("--times", type=Path, nargs="+", metavar="REPORT", help="rewrite the times file from these reports and exit")
+    ap.add_argument("--plan", choices=("pr", "full"), help="print the run's GitHub step outputs (jobs, scope) and exit")
+    ap.add_argument("--merge", type=Path, nargs="+", metavar="REPORT", help="one verdict from the jobs' reports, then exit")
+    ap.add_argument("--jobs", type=int, help="with --merge: how many reports there should be")
+    ap.add_argument("--mode", choices=("pr", "full"), default="full",
+                    help="pr: leave city-scale tests out; full: run each alone (default: %(default)s)")
     ap.add_argument("--report", type=Path, help="folder for summary.md and results.json")
     ap.add_argument("--shard", default="1/1", help="K/N: run the K-th of N shares of the tests (default: %(default)s)")
     ap.add_argument("--timeout", type=float, default=3600, help="seconds one binary may run (default: %(default)s)")
@@ -593,15 +700,21 @@ def main() -> int:
         n = write_times(args.times, args.times_file)
         print(f"{args.times_file}: {n} times from {len(args.times)} reports")
         return 0
+    if args.merge:
+        return merge_reports(args.merge, args.jobs)
+    expects, threads, settings = read_expectations(args.expect)
+    times = read_times(args.times_file)
+    if args.plan:
+        return plan(args.plan, cargo_args, times, threads)
     if cargo_args[:1] == ["--"]:
         cargo_args = cargo_args[1:]
     if not cargo_args:
         cargo_args = ["--workspace"]
+    whole = scope_packages(cargo_args) is None and not args.only
     k, n = (int(x) for x in args.shard.split("/"))
     if not 1 <= k <= n:
         sys.exit(f"--shard {args.shard}: K must be 1 to N")
 
-    expects, threads, settings = read_expectations(args.expect)
     benches = {(e.package, e.target) for e in expects if e.outcome == "gpu-bench"}
     binaries, build_s, built_all = build(cargo_args, args.workspace_dir)
     run_list = [b for b in binaries if (b.package, b.target) not in benches]
@@ -613,14 +726,23 @@ def main() -> int:
     listed = {b.key: list_tests(b) for b in run_list}
     unlisted = [key for key, names in listed.items() if names is None]
     lists = {key: names for key, names in listed.items() if names is not None}
-    shares = share_out(lists, by_key, read_times(args.times_file), threads, n)
+    city = lambda b, name: times.get((b.package, b.target, name), 0.0) >= CITY_S
+    left_out: set[tuple[str, str, str]] = set()
+    if args.mode == "pr":
+        left_out = {(by_key[key].package, by_key[key].target, name) for key, names in lists.items()
+                    for name in names if city(by_key[key], name)}
+        lists = {key: [nm for nm in names if not city(by_key[key], nm)] for key, names in lists.items()}
+    shares = share_out(lists, by_key, times, threads, n)
     share = shares[k - 1]
     every = {(b.package, b.target, name) for b in run_list for name in lists.get(b.key, [])}
     mine = {(by_key[key].package, by_key[key].target, name) for key, names in share.items() for name in names}
     built = {(b.package, b.target) for b in binaries}
-    # Lines naming no test of a built binary are checked by the first shard.
+    built_pkgs = {b.package for b in binaries}
+    # Lines naming no test of a built binary are checked by the first shard;
+    # a line for a test this run leaves out, or a crate it did not build, is not.
     if k == 1:
-        mine |= {e.key for e in expects if e.key not in every and e.outcome != "gpu-bench"}
+        mine |= {e.key for e in expects if e.key not in every and e.outcome != "gpu-bench"
+                 and e.key not in left_out and (whole or e.package in built_pkgs)}
     if args.only:
         mine &= every
 
@@ -635,9 +757,22 @@ def main() -> int:
         if not names:
             continue
         t = args.test_threads or threads.get((b.package, b.target))
-        run = run_binary(b, args.timeout, t, names, label=f", shard {args.shard}")
-        if run.oom:
-            finish_after_kill(run, names, args.timeout)
+        group = [nm for nm in names if not city(b, nm)]
+        alone = [nm for nm in names if city(b, nm)]
+        run = Run(b, 0.0, 0, suite_seen=True, threads=t)
+        if group:
+            run = run_binary(b, args.timeout, t, group, label=f", shard {args.shard}")
+            if run.oom:
+                finish_after_kill(run, group, args.timeout)
+        for nm in alone:
+            # A city-scale test in its own process: its memory is its own.
+            one = run_binary(b, args.timeout, 1, [nm], label=" city-scale, alone")
+            run.tests += one.tests
+            run.seconds += one.seconds
+            run.peak_mib = max(run.peak_mib or 0.0, one.peak_mib or 0.0)
+            if not one.suite_seen:
+                run.tests = [x for x in run.tests if x.name != nm]
+                run.tests.append(Result(b, nm, "failed", one.seconds, f"its process ended without a result ({one.note or f'exit {one.exit_code}'})", peak_mib=one.peak_mib))
         for r in run.tests:
             if r.status in ("failed", "hung") and (b.package, b.target, r.name) in flaky:
                 again = run_binary(b, args.timeout, 1, [r.name], label=f" {r.name} alone")
@@ -649,18 +784,20 @@ def main() -> int:
                 f.write(json.dumps(run_record(run)) + "\n")
     run_s = time.monotonic() - t0
     problems, notes, counts = check(runs, expects, mine, skipped if k == 1 else [])
-    if k == 1:
+    if k == 1 and whole:
         for e in expects:
-            if e.outcome == "gpu-bench" and (e.package, e.target) not in built and not args.only:
+            if e.outcome == "gpu-bench" and (e.package, e.target) not in built:
                 problems.append(f"line {e.line}: `gpu-bench {e.package} {e.target}` names no test binary; delete or fix the line")
         for e in settings:
-            if (e.package, e.target) not in built and not args.only:
+            if (e.package, e.target) not in built:
                 problems.append(f"line {e.line}: `threads {e.package} {e.target}` names no test binary; delete or fix the line")
     if k == 1:
         problems += [f"{key}: listing its tests failed (the log has its output)" for key in unlisted]
+        if left_out:
+            notes.append(f"{len(left_out)} city-scale tests (each {CITY_S:.0f} s or more in CI) left out; the full run on main runs them")
     if not built_all:
         problems.insert(0, "`cargo test --no-run` failed: a test binary did not build (the compiler's errors are in the log)")
-    title = "Workspace tests (no GPU)" + (f", shard {args.shard}" if n > 1 else "")
+    title = f"Tests ({args.mode} run, {' '.join(cargo_args)})" + (f", job {args.shard}" if n > 1 else "")
     md = summary_md(title, runs, skipped if k == 1 else [], problems, notes, counts, build_s, run_s, expects)
     print("\n" + md)
     if args.report:
@@ -668,8 +805,11 @@ def main() -> int:
         (args.report / "summary.md").write_text(md + "\n")
         (args.report / "results.json").write_text(json.dumps({
             "shard": args.shard,
+            "mode": args.mode,
+            "scope": cargo_args,
             "build_seconds": build_s,
             "run_seconds": run_s,
+            "city_scale_left_out": len(left_out) if k == 1 else 0,
             "problems": problems,
             "notes": notes,
             "counts": counts,
