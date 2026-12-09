@@ -30,6 +30,7 @@ mod kit;
 mod landmarks;
 mod light_shadow;
 mod lighting;
+mod liquid;
 mod lit_fog;
 mod look;
 mod night_light;

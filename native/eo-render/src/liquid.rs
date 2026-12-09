@@ -1,33 +1,51 @@
-//! Unified camera-local 2D GPU Shallow-Water Equations (SWE) fluid solver and
-//! 4-channel liquid phase memory (`wet, film, foam, strand`), shared across
-//! ocean/beaches, wet sand, park lakes/ponds, and street/sidewalk rain puddles.
+//! Unified camera-local Dual-Cascade 2D GPU Shallow-Water Equations (SWE) fluid
+//! solver and 4-channel liquid phase memory (`wet, film, foam, strand`), shared
+//! across ocean/beaches, wet sand, park/citywide lakes, Conservatory pools, and
+//! street/sidewalk rain puddles.
 //!
-//! Runs 2 ping-pong compute substeps (`A -> B -> A`) per frame on a 256×256
-//! `Rgba16Float` grid (0.5 m cells, 128 m × 128 m sliding window centered on
-//! the camera), BEFORE the opaque city pass so beach sand, lakes, puddles, and
-//! ocean water all read the same current-frame simulation via `group(1)`
-//! bindings `B_LIQUID_STATE = 25` and `B_LIQUID_PHASE = 26`.
+//! - **Cascade 0** (`256×256` `Rgba16Float`, `0.75 m` cells, `192 m × 192 m`):
+//!   2nd-order MUSCL (minmod) + Audusse (2004) hydrostatic SWE in coastal zones,
+//!   2nd-order MUSCL linear-Riemann wave solver with solid-wall reflection inland,
+//!   plus 4-channel phase memory (`B_LIQUID_STATE = 26`, `B_LIQUID_PHASE = 27`).
+//!   Uses a toroidal ring-buffer `bed_tex` so camera moves upload only the newly
+//!   exposed 1–N cell strips (`~2–4 KB`) instead of the full 512 KB bed texture.
+//! - **Cascade 1** (`256×256` `Rgba16Float`, `0.125 m` cells, `32 m × 32 m`):
+//!   Symplectic 9-point isotropic micro-ripple solver (`B_LIQUID_MICRO = 29`,
+//!   gated by `LookOptions::liquid_micro` / `--no-liquid-micro`) for cm-scale
+//!   raindrop rings, shoe/duck/tire ripples, and precomputed `(dh/dx, dh/dz)`
+//!   gradients read in 1 bilinear tap by `look_light.wgsl::lq_grad_h`.
 
 use crate::camera::Camera;
 use bytemuck::{Pod, Zeroable};
 use std::sync::{Arc, Mutex};
 
-/// Grid dimension along X and Z (cells).
+/// Cascade 0 grid dimension along X and Z (cells).
 pub const GRID: u32 = 256;
-/// Cell spacing in world metres (`GRID * CELL_M = 192.0 m` sliding window).
+/// Cascade 0 cell spacing in world metres (`GRID * CELL_M = 192.0 m` sliding window).
 pub const CELL_M: f32 = 0.75;
-/// Total world span of the camera-local simulation window (metres).
+/// Total world span of the Cascade 0 sliding window (metres).
 pub const SPAN_M: f32 = GRID as f32 * CELL_M;
-/// Maximum interactive impulses per frame (player shoes/feet, boats, tires).
+/// Cascade 1 micro-ripple grid dimension along X and Z (cells).
+pub const MICRO_GRID: u32 = 256;
+/// Cascade 1 cell spacing in world metres (`0.125 m` = exact 1/6 of `CELL_M`).
+pub const MICRO_CELL_M: f32 = 0.125;
+/// Total world span of the Cascade 1 micro-ripple window (`32.0 m`).
+pub const MICRO_SPAN_M: f32 = MICRO_GRID as f32 * MICRO_CELL_M;
+/// Maximum interactive impulses per frame (player shoes/feet, boats, tires, waterfowl).
 pub const MAX_IMPULSES: usize = 32;
-/// Maximum dynamic-offset substep slots (normal frames run 2; teleport warmup runs 6).
+/// Maximum dynamic-offset substep slots (normal 60 Hz frames run 2; deep/30 Hz runs 4; warmup runs 6).
 const MAX_SUBSTEPS: usize = 8;
-/// 256-byte aligned stride for dynamic uniform offsets (`size_of::<LiquidStepU>() == 1088` -> 1280).
+/// 256-byte aligned stride for dynamic uniform offsets (`size_of::<LiquidStepU>() == 1152` -> 1280).
 const STEP_STRIDE: u64 = 1280;
-/// Maximum camera altitude (metres) where the 0.5 m local liquid window runs.
+/// Maximum camera altitude (metres) where the camera-local liquid solver runs.
 const MAX_ALT_M: f32 = 360.0;
+/// 1:1 surveyed San Francisco X coordinates separating sheltered Bay (`>= -4500 m`, east of
+/// Golden Gate / including Crissy Field at `-3924 m`) from open Pacific surf (`<= -5600 m`,
+/// Baker Beach `-5684 m` and Ocean Beach `-8059 m`). Scaled by `eo_data::groundscale::scale()`.
+const OCEAN_X_BAY_1TO1: f64 = -4500.0;
+const OCEAN_X_PACIFIC_1TO1: f64 = -5600.0;
 
-/// One dynamic fluid impulse (wading shoe/foot, boat hull, vehicle tire, splash).
+/// One dynamic fluid impulse (wading shoe/foot, boat hull, vehicle tire, duck, splash).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct LiquidImpulse {
@@ -50,24 +68,52 @@ struct LiquidStepU {
     time: [f32; 4],
     env: [f32; 4],
     shift: [i32; 4],
+    bed_mod: [i32; 4],
+    ocean: [f32; 4],
+    micro_grid: [f32; 4],
+    micro_shift: [i32; 4],
     impulses: [LiquidImpulse; MAX_IMPULSES],
 }
 
 const _: () = assert!(std::mem::size_of::<LiquidStepU>() <= STEP_STRIDE as usize);
 const _: () = assert!(STEP_STRIDE % 256 == 0);
+const _: () = assert!(GRID == 256 && MICRO_GRID == 256);
 
-/// CPU-side terrain/bathymetry/shoreline provider for the sliding 256×256 bed map.
+/// Optional secondary inland bank SDF sampler (e.g. Golden Gate Park's 29 lakes when
+/// `InlandWater` excludes GGP to avoid double-meshing). Returns `Some((water_y, signed_bank_m))`
+/// where `>= 0` is inside water and `< 0` is on a dry bank/island within `max_dist_m`.
+pub type InlandBankSdfFn = Arc<dyn Fn(f64, f64, f64) -> Option<(f32, f32)> + Send + Sync>;
+
+/// CPU-side terrain/bathymetry/shoreline provider for the toroidal 256×256 bed map.
 #[derive(Clone)]
 pub struct LiquidBedSource {
     pub elevation: Arc<eo_data::ElevationGrid>,
     pub shore: Option<Arc<eo_water::field::ShoreField>>,
     pub sea_level_y: f32,
+    /// Optional citywide inland water index (43 non-GGP or all 72 SF lakes/lagoons/reservoirs)
+    /// supplying bank/island obstacle SDFs (`obs_sdf <= 0` on banks, `> 0` inside water) and
+    /// near-lake keepalive so ripples & wakes simulate and reflect cleanly even in dry weather.
+    pub inland_water: Option<Arc<eo_landmarks::InlandWater>>,
+    /// Optional secondary inland bank SDF sampler (e.g. GGP's 29 lakes when `--golden-gate-park`
+    /// owns GGP lake geometry) so all 72 SF lakes receive bank reflections & near-lake keepalive.
+    pub extra_bank_sdf: Option<InlandBankSdfFn>,
 }
 
 impl LiquidBedSource {
-    fn sample_cell(&self, wx: f64, wz: f64, local_obs: &[eo_water::obstacles::Obstacle], inland_fast: bool) -> [u16; 4] {
+    fn inland_bank_at(&self, wx: f64, wz: f64, max_dist_m: f64) -> Option<(f32, f32)> {
+        let a = self.inland_water.as_ref().and_then(|iw| iw.inland_bank_sdf_at(wx, wz, max_dist_m));
+        let b = self.extra_bank_sdf.as_ref().and_then(|f| f(wx, wz, max_dist_m));
+        match (a, b) {
+            (Some(x), Some(y)) => Some(if x.1 >= y.1 { x } else { y }),
+            (Some(x), None) => Some(x),
+            (None, Some(y)) => Some(y),
+            (None, None) => None,
+        }
+    }
+
+    fn sample_cell(&self, wx: f64, wz: f64, local_obs: &[eo_water::obstacles::Obstacle], inland_fast: bool) -> ([u16; 4], f32) {
         let raw_y = self.elevation.sample(wx, wz).unwrap_or(eo_water::shoreline::SEABED_Y);
-        let (bed_y, shore_s, beach, obs_sdf) = if inland_fast {
+        let (mut bed_y, shore_s, beach, mut obs_sdf) = if inland_fast {
             (raw_y, -400.0, 0.0, 20.0)
         } else if let Some(sf) = &self.shore {
             let s = sf.signed_exact(wx, wz);
@@ -86,44 +132,167 @@ impl LiquidBedSource {
         } else {
             (raw_y, -400.0, 0.0, 20.0)
         };
-        [
-            eo_water::field::to_half_three(bed_y),
-            eo_water::field::to_half_three(shore_s),
-            eo_water::field::to_half_three(beach),
-            eo_water::field::to_half_three(obs_sdf),
-        ]
+        // Inland lakes/ponds/lagoons: supply exact bank/island wall SDF (6 m band around
+        // shoreline so dry banks & islands reflect waves while distant rainy streets stay open
+        // at `obs_sdf = 20.0`) and use water surface level as `bed_y` inside lakes so impulse
+        // height gating (`|imp.y - gnd_y| <= 2.2 m`) matches surface swimmers/ducks/boats.
+        if shore_s <= -48.0
+            && let Some((water_y, bank_sdf)) = self.inland_bank_at(wx, wz, 6.0)
+        {
+            if bank_sdf >= 0.0 {
+                bed_y = f64::from(water_y);
+                obs_sdf = f64::from(bank_sdf).clamp(0.05, 20.0);
+            } else {
+                obs_sdf = f64::from(bank_sdf).clamp(-6.0, -0.01);
+            }
+        }
+        let depth = if shore_s > -48.0 && obs_sdf > 0.0 {
+            (self.sea_level_y - bed_y as f32).max(0.0)
+        } else {
+            0.0
+        };
+        (
+            [
+                eo_water::field::to_half_three(bed_y),
+                eo_water::field::to_half_three(shore_s),
+                eo_water::field::to_half_three(beach),
+                eo_water::field::to_half_three(obs_sdf),
+            ],
+            depth,
+        )
+    }
+}
+
+/// Custom analytical bed sampler callback returning `[bed_y, shore_signed, beach_01, obs_sdf]`.
+pub type CustomBedFn = Arc<dyn Fn(f64, f64) -> [f32; 4] + Send + Sync>;
+
+#[derive(Clone)]
+enum BedProvider {
+    Source(LiquidBedSource),
+    Custom {
+        sea_level_y: f32,
+        has_coastal: bool,
+        sampler: CustomBedFn,
+    },
+}
+
+impl BedProvider {
+    fn sea_level_y(&self) -> f32 {
+        match self {
+            Self::Source(s) => s.sea_level_y,
+            Self::Custom { sea_level_y, .. } => *sea_level_y,
+        }
+    }
+
+    fn is_inland_fast(&self, origin_x: f32, origin_z: f32) -> bool {
+        match self {
+            Self::Source(src) => src.shore.as_ref().is_none_or(|sf| {
+                let pts = [
+                    (origin_x as f64, origin_z as f64),
+                    ((origin_x + SPAN_M) as f64, origin_z as f64),
+                    (origin_x as f64, (origin_z + SPAN_M) as f64),
+                    ((origin_x + SPAN_M) as f64, (origin_z + SPAN_M) as f64),
+                    ((origin_x + SPAN_M * 0.5) as f64, (origin_z + SPAN_M * 0.5) as f64),
+                ];
+                pts.iter().all(|&(x, z)| sf.signed_exact(x, z) < -110.0)
+            }),
+            Self::Custom { has_coastal, .. } => !*has_coastal,
+        }
+    }
+
+    /// True when any mapped inland lake/pond/lagoon overlaps or borders the Cascade 0 window,
+    /// keeping inland wave & ripple simulation active near lakes even when dry & `rain == 0`.
+    fn near_inland_water(&self, origin_x: f32, origin_z: f32) -> bool {
+        match self {
+            Self::Source(src) => {
+                let cx = origin_x as f64 + SPAN_M as f64 * 0.5;
+                let cz = origin_z as f64 + SPAN_M as f64 * 0.5;
+                let r = SPAN_M as f64 * 0.5 + 12.0;
+                src.inland_water.as_ref().is_some_and(|iw| iw.near_water(cx, cz, r))
+                    || src.extra_bank_sdf.as_ref().is_some_and(|f| f(cx, cz, r).is_some())
+            }
+            Self::Custom { .. } => false,
+        }
+    }
+
+    fn sample_cell(&self, wx: f64, wz: f64, local_obs: &[eo_water::obstacles::Obstacle], inland_fast: bool) -> ([u16; 4], f32) {
+        match self {
+            Self::Source(src) => src.sample_cell(wx, wz, local_obs, inland_fast),
+            Self::Custom { sea_level_y, sampler, .. } => {
+                let v = sampler(wx, wz);
+                let depth = if v[1] > -48.0 && v[3] > 0.0 {
+                    (*sea_level_y - v[0]).max(0.0)
+                } else {
+                    0.0
+                };
+                (
+                    [
+                        eo_water::field::to_half_three(v[0] as f64),
+                        eo_water::field::to_half_three(v[1] as f64),
+                        eo_water::field::to_half_three(v[2] as f64),
+                        eo_water::field::to_half_three(v[3] as f64),
+                    ],
+                    depth,
+                )
+            }
+        }
     }
 }
 
 struct State {
-    bed_source: Option<LiquidBedSource>,
+    bed_provider: Option<BedProvider>,
+    /// Toroidal ring-buffer CPU shadow of `bed_tex` (indexed by `(gx.rem_euclid(256), gz.rem_euclid(256))`).
     bed_cpu: Vec<[u16; 4]>,
-    bed_scratch: Vec<[u16; 4]>,
+    /// Pre-allocated scratch buffer for dirty column strip uploads (zero per-frame heap alloc).
+    strip_buf: Vec<[u16; 4]>,
     origin_cell: Option<[i32; 2]>,
+    micro_origin_cell: Option<[i32; 2]>,
     obs_rev: u64,
     last_clock: Option<f64>,
     sim_time: f64,
     impulses: Vec<LiquidImpulse>,
-    /// Number of compute substeps queued for the upcoming `encode_compute` call (even: 0, 2, or 6).
+    /// Number of Cascade 0 compute substeps queued for the upcoming `encode_compute` call (even).
     pending_substeps: usize,
+    /// Number of Cascade 1 micro-ripple compute substeps queued (0 or 2).
+    pending_micro_substeps: usize,
+    /// Maximum still water depth (m) observed in the active coastal window (for CFL-safe substeps).
+    max_depth_m: f32,
     /// Whether the current window contains any coastal cells (`shore_signed > -48 m`).
     has_coastal: bool,
-    /// Whether the simulation is active this frame (in altitude range & enabled).
+    /// Whether Cascade 0 simulation is active this frame.
     active: bool,
+    /// Whether Cascade 1 micro-ripple solver is enabled (`LookOptions::liquid_micro`).
+    micro_enabled: bool,
+    /// Ring-down cooldown frames after inland impulses/rain stop so wakes dissipate smoothly.
+    cooldown_frames: u32,
+    /// Bytes uploaded to `bed_tex` on the most recent `update()` call (diagnostics & tests).
+    last_bed_upload_bytes: usize,
 }
 
-/// Unified GPU liquid solver owned by `Renderer`.
+/// Unified GPU Dual-Cascade liquid solver owned by `Renderer`.
 pub struct LiquidGpu {
     pipeline: wgpu::ComputePipeline,
+    micro_pipeline: wgpu::ComputePipeline,
     step_buf: wgpu::Buffer,
     bed_tex: wgpu::Texture,
-    /// Final ping-pong state texture bound into `LookGpu` (`B_LIQUID_STATE = 25`).
+    /// Final ping-pong Cascade 0 state texture (`COPY_SRC` enabled for GPU readback tests).
+    state_tex: wgpu::Texture,
+    /// Final ping-pong Cascade 0 phase texture (`COPY_SRC` enabled for GPU readback tests).
+    phase_tex: wgpu::Texture,
+    /// Final ping-pong Cascade 1 micro-ripple texture (`COPY_SRC` enabled for GPU readback tests).
+    micro_tex: wgpu::Texture,
+    /// Final ping-pong state texture view bound into `LookGpu` (`B_LIQUID_STATE = 26`).
     pub state_view: wgpu::TextureView,
-    /// Final ping-pong phase texture bound into `LookGpu` (`B_LIQUID_PHASE = 26`).
+    /// Final ping-pong phase texture view bound into `LookGpu` (`B_LIQUID_PHASE = 27`).
     pub phase_view: wgpu::TextureView,
-    /// Bind group 0 for `A -> B` (`bg_ab`) and `B -> A` (`bg_ba`).
+    /// Final ping-pong Cascade 1 micro-ripple view bound into `LookGpu` (`B_LIQUID_MICRO = 29`).
+    pub micro_view: wgpu::TextureView,
+    /// Cascade 0 bind groups for `A -> B` (`bg_ab`) and `B -> A` (`bg_ba`).
     bg_ab: wgpu::BindGroup,
     bg_ba: wgpu::BindGroup,
+    /// Cascade 1 bind groups for `A -> B` (`micro_bg_ab`) and `B -> A` (`micro_bg_ba`).
+    micro_bg_ab: wgpu::BindGroup,
+    micro_bg_ba: wgpu::BindGroup,
     state: Mutex<State>,
     pub bytes: u64,
 }
@@ -133,6 +302,7 @@ impl LiquidGpu {
         let fmt = wgpu::TextureFormat::Rgba16Float;
         let size = wgpu::Extent3d { width: GRID, height: GRID, depth_or_array_layers: 1 };
         let sim_usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING;
+        let out_usage = sim_usage | wgpu::TextureUsages::COPY_SRC;
         let mk_tex = |label: &str, usage: wgpu::TextureUsages| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -146,16 +316,20 @@ impl LiquidGpu {
             })
         };
         let bed_tex = mk_tex("liquid-bed", wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
-        let state_a = mk_tex("liquid-state-a", sim_usage);
+        let state_a = mk_tex("liquid-state-a", out_usage);
         let state_b = mk_tex("liquid-state-b", sim_usage);
-        let phase_a = mk_tex("liquid-phase-a", sim_usage);
+        let phase_a = mk_tex("liquid-phase-a", out_usage);
         let phase_b = mk_tex("liquid-phase-b", sim_usage);
+        let micro_a = mk_tex("liquid-micro-a", out_usage);
+        let micro_b = mk_tex("liquid-micro-b", sim_usage);
 
         let bed_view = bed_tex.create_view(&Default::default());
         let state_a_view = state_a.create_view(&Default::default());
         let state_b_view = state_b.create_view(&Default::default());
         let phase_a_view = phase_a.create_view(&Default::default());
         let phase_b_view = phase_b.create_view(&Default::default());
+        let micro_a_view = micro_a.create_view(&Default::default());
+        let micro_b_view = micro_b.create_view(&Default::default());
 
         let step_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("liquid-step-u"),
@@ -165,6 +339,16 @@ impl LiquidGpu {
         });
 
         let cs = wgpu::ShaderStages::COMPUTE;
+        let ubuf_entry = wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: cs,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: true,
+                min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<LiquidStepU>() as u64),
+            },
+            count: None,
+        };
         let tex_ro = wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: false },
             view_dimension: wgpu::TextureViewDimension::D2,
@@ -178,16 +362,7 @@ impl LiquidGpu {
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("liquid-sim-bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: cs,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<LiquidStepU>() as u64),
-                    },
-                    count: None,
-                },
+                ubuf_entry,
                 wgpu::BindGroupLayoutEntry { binding: 1, visibility: cs, ty: tex_ro, count: None },
                 wgpu::BindGroupLayoutEntry { binding: 2, visibility: cs, ty: tex_ro, count: None },
                 wgpu::BindGroupLayoutEntry { binding: 3, visibility: cs, ty: tex_ro, count: None },
@@ -195,20 +370,27 @@ impl LiquidGpu {
                 wgpu::BindGroupLayoutEntry { binding: 5, visibility: cs, ty: tex_wo, count: None },
             ],
         });
+        let micro_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("liquid-micro-bgl"),
+            entries: &[
+                ubuf_entry,
+                wgpu::BindGroupLayoutEntry { binding: 1, visibility: cs, ty: tex_ro, count: None },
+                wgpu::BindGroupLayoutEntry { binding: 6, visibility: cs, ty: tex_ro, count: None },
+                wgpu::BindGroupLayoutEntry { binding: 7, visibility: cs, ty: tex_wo, count: None },
+            ],
+        });
 
+        let step_binding = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer: &step_buf,
+            offset: 0,
+            size: wgpu::BufferSize::new(std::mem::size_of::<LiquidStepU>() as u64),
+        });
         let mk_bg = |label: &str, sin: &wgpu::TextureView, pin: &wgpu::TextureView, sout: &wgpu::TextureView, pout: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &bgl,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &step_buf,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(std::mem::size_of::<LiquidStepU>() as u64),
-                        }),
-                    },
+                    wgpu::BindGroupEntry { binding: 0, resource: step_binding.clone() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&bed_view) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(sin) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(pin) },
@@ -219,6 +401,21 @@ impl LiquidGpu {
         };
         let bg_ab = mk_bg("liquid-bg-ab", &state_a_view, &phase_a_view, &state_b_view, &phase_b_view);
         let bg_ba = mk_bg("liquid-bg-ba", &state_b_view, &phase_b_view, &state_a_view, &phase_a_view);
+
+        let mk_micro_bg = |label: &str, min: &wgpu::TextureView, mout: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &micro_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: step_binding.clone() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&bed_view) },
+                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(min) },
+                    wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(mout) },
+                ],
+            })
+        };
+        let micro_bg_ab = mk_micro_bg("liquid-micro-bg-ab", &micro_a_view, &micro_b_view);
+        let micro_bg_ba = mk_micro_bg("liquid-micro-bg-ba", &micro_b_view, &micro_a_view);
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("liquid_sim.wgsl"),
@@ -237,42 +434,103 @@ impl LiquidGpu {
             compilation_options: Default::default(),
             cache: None,
         });
+        let micro_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("liquid-micro-layout"),
+            bind_group_layouts: &[Some(&micro_bgl)],
+            immediate_size: 0,
+        });
+        let micro_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("liquid_micro_step"),
+            layout: Some(&micro_layout),
+            module: &module,
+            entry_point: Some("liquid_micro_step"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
 
-        let tex_bytes = 5 * (GRID as u64 * GRID as u64 * 8);
+        let tex_bytes = 7 * (GRID as u64 * GRID as u64 * 8);
         let bytes = tex_bytes + STEP_STRIDE * MAX_SUBSTEPS as u64;
         Self {
             pipeline,
+            micro_pipeline,
             step_buf,
             bed_tex,
+            state_tex: state_a,
+            phase_tex: phase_a,
+            micro_tex: micro_a,
             state_view: state_a_view,
             phase_view: phase_a_view,
+            micro_view: micro_a_view,
             bg_ab,
             bg_ba,
+            micro_bg_ab,
+            micro_bg_ba,
             state: Mutex::new(State {
-                bed_source: None,
+                bed_provider: None,
                 bed_cpu: vec![[0; 4]; (GRID * GRID) as usize],
-                bed_scratch: vec![[0; 4]; (GRID * GRID) as usize],
+                strip_buf: vec![[0; 4]; (GRID * 64) as usize],
                 origin_cell: None,
+                micro_origin_cell: None,
                 obs_rev: u64::MAX,
                 last_clock: None,
                 sim_time: 0.0,
                 impulses: Vec::with_capacity(MAX_IMPULSES),
                 pending_substeps: 0,
+                pending_micro_substeps: 0,
+                max_depth_m: 2.5,
                 has_coastal: false,
                 active: false,
+                micro_enabled: true,
+                cooldown_frames: 0,
+                last_bed_upload_bytes: 0,
             }),
             bytes,
         }
     }
 
+    /// Cascade 0 final output state texture (`Rgba16Float`, `COPY_SRC` enabled).
+    pub fn state_texture(&self) -> &wgpu::Texture {
+        &self.state_tex
+    }
+
+    /// Cascade 0 final output phase-memory texture (`Rgba16Float`, `COPY_SRC` enabled).
+    pub fn phase_texture(&self) -> &wgpu::Texture {
+        &self.phase_tex
+    }
+
+    /// Cascade 1 micro-ripple final output texture (`Rgba16Float`, `COPY_SRC` enabled).
+    pub fn micro_texture(&self) -> &wgpu::Texture {
+        &self.micro_tex
+    }
+
+    /// Bytes uploaded to `bed_tex` during the most recent `update()` call.
+    pub fn last_bed_upload_bytes(&self) -> usize {
+        self.state.lock().unwrap().last_bed_upload_bytes
+    }
+
+    /// Enable or disable the Cascade 1 micro-ripple solver (`--no-liquid-micro` restores Cascade 0 alone).
+    pub fn set_micro_enabled(&self, enabled: bool) {
+        self.state.lock().unwrap().micro_enabled = enabled;
+    }
+
     /// Install the terrain/bathymetry/shoreline source (called once at world load).
     pub fn set_bed_source(&self, src: LiquidBedSource) {
         let mut st = self.state.lock().unwrap();
-        st.bed_source = Some(src);
+        st.bed_provider = Some(BedProvider::Source(src));
         st.origin_cell = None;
+        st.micro_origin_cell = None;
     }
 
-    /// Replace dynamic per-frame impulses (player shoes/feet, boats, tires).
+    /// Install a custom analytical bed sampler `(wx, wz) -> [bed_y, shore_signed, beach_01, obs_sdf]`
+    /// (for GPU verification tests and custom water bodies).
+    pub fn set_bed_sampler(&self, sea_level_y: f32, has_coastal: bool, sampler: CustomBedFn) {
+        let mut st = self.state.lock().unwrap();
+        st.bed_provider = Some(BedProvider::Custom { sea_level_y, has_coastal, sampler });
+        st.origin_cell = None;
+        st.micro_origin_cell = None;
+    }
+
+    /// Replace dynamic per-frame impulses (player shoes/feet, boats, tires, waterfowl).
     pub fn set_impulses(&self, impulses: &[LiquidImpulse]) {
         let mut st = self.state.lock().unwrap();
         st.impulses.clear();
@@ -280,7 +538,7 @@ impl LiquidGpu {
         st.impulses.extend_from_slice(&impulses[..n]);
     }
 
-    /// Update sliding window, incremental bed map, and compute uniforms for this frame.
+    /// Update sliding windows, toroidal dirty-strip bed map, and compute uniforms for this frame.
     /// Returns the two `Look.lx` rows `[LX_LIQUID_0, LX_LIQUID_1]`.
     pub fn update(
         &self,
@@ -295,25 +553,28 @@ impl LiquidGpu {
         extra_impulses: &[LiquidImpulse],
     ) -> [[f32; 4]; 2] {
         let mut st = self.state.lock().unwrap();
+        st.last_bed_upload_bytes = 0;
         if !enabled || cam.eye.y > MAX_ALT_M {
             st.pending_substeps = 0;
+            st.pending_micro_substeps = 0;
             st.active = false;
+            st.cooldown_frames = 0;
             return [[0.0; 4]; 2];
         }
-        let Some(src) = st.bed_source.clone() else {
+        let Some(provider) = st.bed_provider.clone() else {
             st.pending_substeps = 0;
+            st.pending_micro_substeps = 0;
             st.active = false;
             return [[0.0; 4]; 2];
         };
 
-        // Snap window origin to integer 0.5 m grid cells centered horizontally on the camera.
         let half_cells = (GRID / 2) as i32;
         let cx = (cam.eye.x / CELL_M).floor() as i32 - half_cells;
         let cz = (cam.eye.z / CELL_M).floor() as i32 - half_cells;
         let origin_x = cx as f32 * CELL_M;
         let origin_z = cz as f32 * CELL_M;
 
-        // Combine stored impulses (from eo-app player/boats) with caller extra impulses.
+        // Combine stored impulses (player/boats/actors) with caller extra impulses.
         let mut imp_arr = [LiquidImpulse::default(); MAX_IMPULSES];
         let mut count = 0usize;
         for &imp in st.impulses.iter().chain(extra_impulses.iter()) {
@@ -326,23 +587,22 @@ impl LiquidGpu {
             }
         }
 
-        // Quick coastal check at 5 window points to skip ShoreField/obstacles when deep inland.
-        let inland_fast = src.shore.as_ref().is_none_or(|sf| {
-            let pts = [
-                (origin_x as f64, origin_z as f64),
-                ((origin_x + SPAN_M) as f64, origin_z as f64),
-                (origin_x as f64, (origin_z + SPAN_M) as f64),
-                ((origin_x + SPAN_M) as f64, (origin_z + SPAN_M) as f64),
-                ((origin_x + SPAN_M * 0.5) as f64, (origin_z + SPAN_M * 0.5) as f64),
-            ];
-            pts.iter().all(|&(x, z)| sf.signed_exact(x, z) < -110.0)
-        });
-        // Zero-cost fast-skip on dry inland city streets when no rain and no wading/vehicle impulses are active.
-        if inland_fast && rain < 0.01 && count == 0 {
-            st.pending_substeps = 0;
-            st.has_coastal = false;
-            st.active = false;
-            return [[0.0; 4]; 2];
+        let inland_fast = provider.is_inland_fast(origin_x, origin_z);
+        let near_lake = inland_fast && provider.near_inland_water(origin_x, origin_z);
+        if !inland_fast || rain >= 0.01 || count > 0 || near_lake {
+            st.cooldown_frames = 240;
+        }
+        // Zero-cost fast-skip on dry inland city streets when no rain, no lakes in window,
+        // no active dynamic impulses, and any prior ripple ring-down has settled.
+        if inland_fast && rain < 0.01 && count == 0 && !near_lake {
+            if st.cooldown_frames == 0 {
+                st.pending_substeps = 0;
+                st.pending_micro_substeps = 0;
+                st.has_coastal = false;
+                st.active = false;
+                return [[0.0; 4]; 2];
+            }
+            st.cooldown_frames -= 1;
         }
 
         let obs_rev = eo_water::obstacles::revision();
@@ -359,14 +619,13 @@ impl LiquidGpu {
             None => (0, 0, true),
         };
 
-        // Update bed texture only when window moves or coastal obstacle list changes.
+        // Update toroidal `bed_tex` ONLY for newly exposed dirty strips (typically 2-4 KB vs 512 KB).
         let need_bed = reset_init || shift_x != 0 || shift_z != 0 || st.obs_rev != obs_rev;
         if need_bed {
             let n = GRID as usize;
             st.has_coastal = !inland_fast;
 
-            // Pre-filter coastal obstacles to those overlapping the 192 m window + margin.
-            let local_obs: Vec<eo_water::obstacles::Obstacle> = if inland_fast {
+            let local_obs: Vec<eo_water::obstacles::Obstacle> = if inland_fast || matches!(provider, BedProvider::Custom { .. }) {
                 Vec::new()
             } else {
                 let all = eo_water::obstacles::get();
@@ -380,66 +639,197 @@ impl LiquidGpu {
                     .collect()
             };
 
-            let full_rebuild = reset_init || st.obs_rev != obs_rev;
+            let full_rebuild = reset_init || st.obs_rev != obs_rev || st.origin_cell.is_none();
             if full_rebuild {
+                let mut max_d = 0.0_f32;
                 for iz in 0..n {
-                    let wz = origin_z as f64 + (iz as f64 + 0.5) * CELL_M as f64;
-                    let row = iz * n;
+                    let gz = cz + iz as i32;
+                    let tz = gz.rem_euclid(GRID as i32) as usize;
+                    let wz = (gz as f64 + 0.5) * CELL_M as f64;
+                    let row = tz * n;
                     for ix in 0..n {
-                        let wx = origin_x as f64 + (ix as f64 + 0.5) * CELL_M as f64;
-                        st.bed_cpu[row + ix] = src.sample_cell(wx, wz, &local_obs, inland_fast);
+                        let gx = cx + ix as i32;
+                        let tx = gx.rem_euclid(GRID as i32) as usize;
+                        let wx = (gx as f64 + 0.5) * CELL_M as f64;
+                        let (cell, depth) = provider.sample_cell(wx, wz, &local_obs, inland_fast);
+                        st.bed_cpu[row + tx] = cell;
+                        if depth > max_d {
+                            max_d = depth;
+                        }
                     }
                 }
+                st.max_depth_m = max_d.clamp(2.0, 16.0);
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.bed_tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytemuck::cast_slice(&st.bed_cpu),
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(GRID * 8), rows_per_image: Some(GRID) },
+                    wgpu::Extent3d { width: GRID, height: GRID, depth_or_array_layers: 1 },
+                );
+                st.last_bed_upload_bytes = n * n * 8;
             } else {
-                // Fast incremental shift into pre-allocated scratch (zero per-frame heap alloc).
-                let State { bed_cpu, bed_scratch, .. } = &mut *st;
-                for iz in 0..n {
-                    let src_z = iz as i32 + shift_z;
-                    let wz = origin_z as f64 + (iz as f64 + 0.5) * CELL_M as f64;
-                    let dst_row = iz * n;
-                    if src_z >= 0 && src_z < n as i32 {
-                        let src_row = src_z as usize * n;
-                        let x_start = (-shift_x).max(0) as usize;
-                        let x_end = (n as i32 - shift_x).min(n as i32).max(0) as usize;
-                        if x_start < x_end {
-                            let sx0 = (x_start as i32 + shift_x) as usize;
-                            let len = x_end - x_start;
-                            bed_scratch[dst_row + x_start..dst_row + x_end].copy_from_slice(&bed_cpu[src_row + sx0..src_row + sx0 + len]);
-                        }
-                        for ix in 0..x_start.min(n) {
-                            let wx = origin_x as f64 + (ix as f64 + 0.5) * CELL_M as f64;
-                            bed_scratch[dst_row + ix] = src.sample_cell(wx, wz, &local_obs, inland_fast);
-                        }
-                        for ix in x_end.min(n)..n {
-                            let wx = origin_x as f64 + (ix as f64 + 0.5) * CELL_M as f64;
-                            bed_scratch[dst_row + ix] = src.sample_cell(wx, wz, &local_obs, inland_fast);
-                        }
+                let [ox, oz] = st.origin_cell.unwrap();
+                let mut uploaded = 0usize;
+                let mut strip_max_d = st.max_depth_m;
+
+                // 1) Newly exposed Z rows (full 256-wide toroidal rows -> 1 or 2 contiguous row-strip uploads)
+                if shift_z != 0 {
+                    let (gz0, count_z) = if shift_z > 0 {
+                        (oz + GRID as i32, shift_z as usize)
                     } else {
+                        (cz, (-shift_z) as usize)
+                    };
+                    for k in 0..count_z {
+                        let gz = gz0 + k as i32;
+                        let tz = gz.rem_euclid(GRID as i32) as usize;
+                        let wz = (gz as f64 + 0.5) * CELL_M as f64;
+                        let row = tz * n;
                         for ix in 0..n {
-                            let wx = origin_x as f64 + (ix as f64 + 0.5) * CELL_M as f64;
-                            bed_scratch[dst_row + ix] = src.sample_cell(wx, wz, &local_obs, inland_fast);
+                            let gx = cx + ix as i32;
+                            let tx = gx.rem_euclid(GRID as i32) as usize;
+                            let wx = (gx as f64 + 0.5) * CELL_M as f64;
+                            let (cell, depth) = provider.sample_cell(wx, wz, &local_obs, inland_fast);
+                            st.bed_cpu[row + tx] = cell;
+                            if depth > strip_max_d {
+                                strip_max_d = depth;
+                            }
                         }
                     }
+                    let tz0 = gz0.rem_euclid(GRID as i32) as usize;
+                    let first_h = count_z.min(n - tz0);
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &self.bed_tex,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d { x: 0, y: tz0 as u32, z: 0 },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        bytemuck::cast_slice(&st.bed_cpu[tz0 * n..(tz0 + first_h) * n]),
+                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(GRID * 8), rows_per_image: Some(first_h as u32) },
+                        wgpu::Extent3d { width: GRID, height: first_h as u32, depth_or_array_layers: 1 },
+                    );
+                    uploaded += n * first_h * 8;
+                    if first_h < count_z {
+                        let rem_h = count_z - first_h;
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &self.bed_tex,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d::ZERO,
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            bytemuck::cast_slice(&st.bed_cpu[0..rem_h * n]),
+                            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(GRID * 8), rows_per_image: Some(rem_h as u32) },
+                            wgpu::Extent3d { width: GRID, height: rem_h as u32, depth_or_array_layers: 1 },
+                        );
+                        uploaded += n * rem_h * 8;
+                    }
                 }
-                std::mem::swap(bed_cpu, bed_scratch);
+
+                // 2) Newly exposed X columns (skipping Z rows already sampled above)
+                if shift_x != 0 {
+                    let (gx0, count_x) = if shift_x > 0 {
+                        (ox + GRID as i32, shift_x as usize)
+                    } else {
+                        (cx, (-shift_x) as usize)
+                    };
+                    let gz_lo = cz.max(oz);
+                    let gz_hi = (cz + GRID as i32).min(oz + GRID as i32);
+                    for gz in gz_lo..gz_hi {
+                        let tz = gz.rem_euclid(GRID as i32) as usize;
+                        let wz = (gz as f64 + 0.5) * CELL_M as f64;
+                        let row = tz * n;
+                        for k in 0..count_x {
+                            let gx = gx0 + k as i32;
+                            let tx = gx.rem_euclid(GRID as i32) as usize;
+                            let wx = (gx as f64 + 0.5) * CELL_M as f64;
+                            let (cell, depth) = provider.sample_cell(wx, wz, &local_obs, inland_fast);
+                            st.bed_cpu[row + tx] = cell;
+                            if depth > strip_max_d {
+                                strip_max_d = depth;
+                            }
+                        }
+                    }
+                    let tx0 = gx0.rem_euclid(GRID as i32) as usize;
+                    let first_w = count_x.min(n - tx0);
+                    let spans = if first_w < count_x {
+                        [(tx0, first_w), (0, count_x - first_w)]
+                    } else {
+                        [(tx0, first_w), (0, 0)]
+                    };
+                    let State { bed_cpu, strip_buf, .. } = &mut *st;
+                    for (x_start, w) in spans {
+                        if w == 0 {
+                            continue;
+                        }
+                        let need = w * n;
+                        if strip_buf.len() < need {
+                            strip_buf.resize(need, [0; 4]);
+                        }
+                        for tz in 0..n {
+                            let src_off = tz * n + x_start;
+                            let dst_off = tz * w;
+                            strip_buf[dst_off..dst_off + w].copy_from_slice(&bed_cpu[src_off..src_off + w]);
+                        }
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &self.bed_tex,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d { x: x_start as u32, y: 0, z: 0 },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            bytemuck::cast_slice(&strip_buf[..need]),
+                            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((w * 8) as u32), rows_per_image: Some(GRID) },
+                            wgpu::Extent3d { width: w as u32, height: GRID, depth_or_array_layers: 1 },
+                        );
+                        uploaded += need * 8;
+                    }
+                }
+
+                st.max_depth_m = strip_max_d.clamp(2.0, 16.0);
+                st.last_bed_upload_bytes = uploaded;
             }
 
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.bed_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytemuck::cast_slice(&st.bed_cpu),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(GRID * 8), rows_per_image: Some(GRID) },
-                wgpu::Extent3d { width: GRID, height: GRID, depth_or_array_layers: 1 },
-            );
             st.origin_cell = Some([cx, cz]);
             st.obs_rev = obs_rev;
         }
 
-        // Advance simulation clock cleanly (supports both live frames and deterministic clip clocks).
+        // Cascade 1 micro-ripple sliding window (0.125 m cells = exact 1/6 of Cascade 0)
+        let micro_half = (MICRO_GRID / 2) as i32;
+        let micro_cx = (cam.eye.x / MICRO_CELL_M).floor() as i32 - micro_half;
+        let micro_cz = (cam.eye.z / MICRO_CELL_M).floor() as i32 - micro_half;
+        let micro_origin_x = micro_cx as f32 * MICRO_CELL_M;
+        let micro_origin_z = micro_cz as f32 * MICRO_CELL_M;
+        let rx = ((micro_cx + micro_half) - 6 * (cx + half_cells)).clamp(0, 5);
+        let rz = ((micro_cz + micro_half) - 6 * (cz + half_cells)).clamp(0, 5);
+        let micro_pack = (rx + rz * 8) as f32;
+
+        let run_micro = st.micro_enabled;
+        let (micro_shift_x, micro_shift_z, micro_reset) = if !run_micro {
+            st.micro_origin_cell = None;
+            (0, 0, true)
+        } else {
+            let res = match st.micro_origin_cell {
+                Some([mox, moz]) if !reset_init => {
+                    let mdx = micro_cx - mox;
+                    let mdz = micro_cz - moz;
+                    if mdx.abs() >= 128 || mdz.abs() >= 128 {
+                        (0, 0, true)
+                    } else {
+                        (mdx, mdz, false)
+                    }
+                }
+                _ => (0, 0, true),
+            };
+            st.micro_origin_cell = Some([micro_cx, micro_cz]);
+            res
+        };
+
+        // Advance simulation clock cleanly (supports both live frames and deterministic clip/test clocks).
         let frame_dt = match st.last_clock {
             Some(prev) if world_clock > prev => ((world_clock - prev) as f32).clamp(1.0 / 240.0, 1.0 / 30.0),
             _ => 1.0 / 60.0,
@@ -449,55 +839,118 @@ impl LiquidGpu {
             st.sim_time = world_clock;
         }
 
-        // 2 substeps per normal frame (A -> B -> A); 6 substeps on first frame / teleport warmup.
-        let substeps = if reset_init { 6 } else { 2 };
-        let sub_dt = if reset_init { 0.014 } else { frame_dt * 0.5 };
+        // CFL-safe even substep count for true `sqrt(g * h)` wave speed up to 16 m depth.
+        // Cap `reset_init` at 4 substeps (down from 6) to trim initial-frame spikes cleanly.
+        let substeps = if reset_init {
+            4
+        } else if st.has_coastal {
+            let c_max = (9.81_f32 * st.max_depth_m.clamp(2.0, 16.0)).sqrt() + 4.5;
+            let dt_cfl = 0.42 * CELL_M / (2.0 * c_max);
+            let needed = (frame_dt / dt_cfl).ceil().max(2.0) as usize;
+            ((needed + 1) & !1).clamp(2, MAX_SUBSTEPS)
+        } else {
+            2
+        };
+        let sub_dt = if reset_init {
+            let c_max = (9.81_f32 * st.max_depth_m.clamp(2.0, 16.0)).sqrt() + 4.5;
+            (0.40 * CELL_M / (2.0 * c_max)).min(0.011)
+        } else {
+            frame_dt / substeps as f32
+        };
+        let micro_substeps = if run_micro { 2 } else { 0 };
+        let micro_dt = frame_dt * 0.5;
+
+        let gs = eo_data::groundscale::scale();
+        let ocean_bay = (OCEAN_X_BAY_1TO1 * gs) as f32;
+        let ocean_pac = (OCEAN_X_PACIFIC_1TO1 * gs) as f32;
+        let bed_mod = [cx.rem_euclid(GRID as i32), cz.rem_euclid(GRID as i32), i32::from(run_micro), 0];
+        let sea_y = provider.sea_level_y();
+
         for s in 0..substeps {
             let t_now = (st.sim_time + s as f64 * sub_dt as f64) as f32;
             let u = LiquidStepU {
-                grid: [origin_x, origin_z, CELL_M, src.sea_level_y],
+                grid: [origin_x, origin_z, CELL_M, sea_y],
                 time: [sub_dt, t_now, storm.clamp(0.0, 1.0), rain.clamp(0.0, 1.0)],
-                env: [wind_xz[0], wind_xz[1], swell_hs.max(0.2), count as f32],
+                env: [wind_xz[0], wind_xz[1], swell_hs.max(0.0), count as f32],
                 shift: if s == 0 { [shift_x, shift_z, i32::from(reset_init), 0] } else { [0, 0, 0, s as i32] },
+                bed_mod,
+                ocean: [ocean_bay, ocean_pac, gs as f32, 0.0],
+                micro_grid: [micro_origin_x, micro_origin_z, MICRO_CELL_M, micro_dt],
+                micro_shift: if s == 0 { [micro_shift_x, micro_shift_z, i32::from(micro_reset), 0] } else { [0, 0, 0, s as i32] },
                 impulses: imp_arr,
             };
             queue.write_buffer(&self.step_buf, s as u64 * STEP_STRIDE, bytemuck::bytes_of(&u));
         }
         st.sim_time += substeps as f64 * sub_dt as f64;
         st.pending_substeps = substeps;
+        st.pending_micro_substeps = micro_substeps;
         st.active = true;
 
         [
-            [origin_x, origin_z, 1.0 / SPAN_M, src.sea_level_y],
-            [GRID as f32, CELL_M, if st.has_coastal { 1.0 } else { 0.0 }, 1.0],
+            [origin_x, origin_z, 1.0 / SPAN_M, sea_y],
+            [micro_pack, CELL_M, if st.has_coastal { 1.0 } else { 0.0 }, if run_micro { 2.0 } else { 1.0 }],
         ]
     }
 
-    /// Encode the queued ping-pong compute substeps (`A -> B -> A`) into `enc`.
+    /// Encode the queued ping-pong compute substeps (`A -> B -> A`) for Cascade 0 and
+    /// optional Cascade 1 into `enc`, writing GPU timestamps (`Q_LIQUID_SIM`) when provided.
     /// Must be recorded BEFORE the opaque city pass so beach sand, lakes, puddles,
     /// and ocean water all sample the updated current-frame fluid state.
-    pub fn encode_compute(&self, enc: &mut wgpu::CommandEncoder) {
-        let substeps = {
+    pub fn encode_compute(&self, enc: &mut wgpu::CommandEncoder, ts: Option<(&wgpu::QuerySet, u32)>) {
+        let (substeps, micro_substeps) = {
             let mut st = self.state.lock().unwrap();
             let n = st.pending_substeps;
+            let m = st.pending_micro_substeps;
             st.pending_substeps = 0;
-            n
+            st.pending_micro_substeps = 0;
+            (n, m)
         };
-        if substeps == 0 {
+        let total = substeps + micro_substeps;
+        if total == 0 {
+            if let Some((q, b)) = ts {
+                enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("liquid-sim (idle)"),
+                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+                        query_set: q,
+                        beginning_of_pass_write_index: Some(b),
+                        end_of_pass_write_index: Some(b + 1),
+                    }),
+                });
+            }
             return;
         }
         debug_assert_eq!(substeps % 2, 0, "substeps must be even so state_a/phase_a hold final output");
+        debug_assert_eq!(micro_substeps % 2, 0, "micro_substeps must be even so micro_a holds final output");
         let wg = GRID / 8;
-        for s in 0..substeps {
-            let bg = if s % 2 == 0 { &self.bg_ab } else { &self.bg_ba };
-            let offset = (s as u64 * STEP_STRIDE) as u32;
-            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(if s % 2 == 0 { "liquid-step-ab" } else { "liquid-step-ba" }),
-                timestamp_writes: None,
-            });
+        let tw = ts.map(|(q, b)| wgpu::ComputePassTimestampWrites {
+            query_set: q,
+            beginning_of_pass_write_index: Some(b),
+            end_of_pass_write_index: Some(b + 1),
+        });
+        // Encode all Cascade 0 and Cascade 1 ping-pong dispatches in one compute pass
+        // (WebGPU tracks compute resource barriers per-dispatch; keeps Metal encoder
+        // overhead minimal and ensures begin+end GPU timestamps always resolve together).
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("liquid-sim"),
+            timestamp_writes: tw,
+        });
+        if substeps > 0 {
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, bg, &[offset]);
-            pass.dispatch_workgroups(wg, wg, 1);
+            for s in 0..substeps {
+                let bg = if s % 2 == 0 { &self.bg_ab } else { &self.bg_ba };
+                let offset = (s as u64 * STEP_STRIDE) as u32;
+                pass.set_bind_group(0, bg, &[offset]);
+                pass.dispatch_workgroups(wg, wg, 1);
+            }
+        }
+        if micro_substeps > 0 {
+            pass.set_pipeline(&self.micro_pipeline);
+            for s in 0..micro_substeps {
+                let bg = if s % 2 == 0 { &self.micro_bg_ab } else { &self.micro_bg_ba };
+                let offset = (s as u64 * STEP_STRIDE) as u32;
+                pass.set_bind_group(0, bg, &[offset]);
+                pass.dispatch_workgroups(wg, wg, 1);
+            }
         }
     }
 }
@@ -509,7 +962,7 @@ mod tests {
     #[test]
     fn liquid_sim_wgsl_validates() {
         let src = crate::wgsl!("liquid_sim.wgsl");
-        let module = naga::front::wgsl::parse_str(src).expect("liquid_sim.wgsl must parse");
+        let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("liquid_sim.wgsl: {}", e.emit_to_string(src)));
         let mut validator = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all(),
@@ -517,15 +970,19 @@ mod tests {
         validator.validate(&module).expect("liquid_sim.wgsl must validate");
     }
 
-    /// CPU mirror of the Audusse (2004) hydrostatic flux + pressure balance source
-    /// verifying exact lake-at-rest preservation on an arbitrarily sloped beach.
+    /// CPU mirror of the 2nd-order MUSCL + Audusse (2004) hydrostatic flux + centered bed source
+    /// verifying exact lake-at-rest preservation on a sloped beach & dry land transition.
     #[test]
     fn audusse_hydrostatic_preserves_lake_at_rest() {
         let g = 9.81_f32;
         let eta = -0.55_f32;
+        let b_l2 = -1.40_f32;
         let b_l = -1.10_f32;
         let b_c = -0.80_f32;
         let b_r = -0.40_f32; // dry land on right!
+        let minmod = |a: f32, b: f32| if a * b <= 0.0 { 0.0 } else if a.abs() < b.abs() { a } else { b };
+
+        // Case 1: Wet-to-dry shoreline cell (1st-order Audusse fallback)
         let h_l = (eta - b_l).max(0.0);
         let h_c = (eta - b_c).max(0.0);
         let h_r = (eta - b_r).max(0.0);
@@ -533,7 +990,7 @@ mod tests {
             let bstar = bc.max(bn);
             let hcs = (bc + hc - bstar).max(0.0);
             let hns = (bn + hn - bstar).max(0.0);
-            let smax = (g * hcs.min(2.2)).sqrt().max((g * hns.min(2.2)).sqrt());
+            let smax = (g * hcs).sqrt().max((g * hns).sqrt());
             let fh = -0.5 * smax * (hns - hcs);
             let fhu = 0.25 * g * (hcs * hcs + hns * hns);
             (fh, fhu, hcs)
@@ -545,6 +1002,20 @@ mod tests {
         assert!(fh_r.abs() < 1e-6 && fh_l.abs() < 1e-6, "mass flux must vanish at rest: {fh_r}, {fh_l}");
         let momentum_rhs = (fhu_r - fhu_l) - sx_src;
         assert!(momentum_rhs.abs() < 1e-5, "hydrostatic momentum balance must vanish at rest: {momentum_rhs}");
+
+        // Case 2: Fully wet 2nd-order MUSCL sloped interior cell (non-uniform slope)
+        let sb = minmod(b_c - b_l, b_l - b_l2);
+        let bm = b_l - 0.5 * sb;
+        let bp = b_l + 0.5 * sb;
+        let hm = eta - bm;
+        let hp = eta - bp;
+        let bstar_r = bp.max(b_c);
+        let bstar_l = bm.max(b_l2);
+        let h_r_star = (eta - bstar_r).max(0.0);
+        let h_l_star = (eta - bstar_l).max(0.0);
+        let sx2 = 0.5 * g * (h_r_star * h_r_star - hp * hp + hm * hm - h_l_star * h_l_star) - 0.5 * g * (hp + hm) * (bp - bm);
+        let f_diff = 0.5 * g * (h_r_star * h_r_star - h_l_star * h_l_star);
+        assert!((f_diff - sx2).abs() < 1e-5, "2nd-order MUSCL Audusse source must cancel flux at rest: {}", f_diff - sx2);
     }
 
     #[test]
@@ -555,23 +1026,25 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
         };
-        for on in [true, false] {
-            let f = crate::look::ShaderFeatures { liquid_physics: on, park_materials: true, ..crate::look::ShaderFeatures::NONE };
+        for (on, micro) in [(true, true), (true, false), (false, false)] {
+            let f = crate::look::ShaderFeatures { liquid_physics: on, liquid_micro: micro, park_materials: true, ..crate::look::ShaderFeatures::NONE };
             crate::look::with_shader_features(f, || {
                 let city = crate::look::city_shader_source();
                 assert_eq!(city.contains("lx_liquid_state, lk_ao_samp"), on, "city near shader liquid_physics={on}");
-                validate(&format!("city (liquid_physics={on})"), &city);
+                assert_eq!(city.contains("lx_liquid_micro, lk_ao_samp"), on && micro, "city near shader liquid_micro={micro}");
+                validate(&format!("city (liquid_physics={on}, micro={micro})"), &city);
 
                 let far = crate::look::city_shader_source_far();
                 assert!(!far.contains("lx_liquid_state, lk_ao_samp"), "far shader must never pull in liquid sampling");
-                validate(&format!("city_far (liquid_physics={on})"), &far);
+                assert!(!far.contains("lx_liquid_micro"), "far shader must never pull in liquid micro sampling");
+                validate(&format!("city_far (liquid_physics={on}, micro={micro})"), &far);
 
                 let bits = crate::water::ShaderBits { features: crate::water::FEAT_ALL, parts: eo_water::switches::ALL, debug: 0.0, optics: false };
                 let common = crate::water::common_source(false, bits);
                 let ppr = format!("{common}\n{}", crate::wgsl!("water_ppr.wgsl"));
                 validate(&format!("water_ppr (liquid_physics={on})"), &ppr);
 
-                let o = crate::look::LookOptions { liquid_physics: on, ..Default::default() };
+                let o = crate::look::LookOptions { liquid_physics: on, liquid_micro: micro, ..Default::default() };
                 let wsrc = crate::water::draw_source(&common, &o);
                 assert_eq!(wsrc.contains("lx_liquid_phase, w_clamp"), on, "water shader liquid_physics={on}");
                 validate(&format!("water (liquid_physics={on})"), &wsrc);

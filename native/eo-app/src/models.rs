@@ -940,10 +940,16 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // Unified camera-local 2D liquid solver bed source (works for ocean/beaches, wet sand,
     // inland park lakes/ponds, and street/sidewalk puddles even when `--no-water` is set).
     if args.look.liquid_physics {
+        let extra_bank_sdf = world.park.clone().map(|park| {
+            let f: eo_render::liquid::InlandBankSdfFn = std::sync::Arc::new(move |x, z, max_d| park.lake_bank_sdf_at(x, z, max_d));
+            f
+        });
         r.attach_liquid_bed(eo_render::liquid::LiquidBedSource {
             elevation: std::sync::Arc::new(world.elevation.clone()),
             shore: world.water.as_deref().map(|w| std::sync::Arc::new(w.field.clone())),
             sea_level_y: eo_water::shoreline::SEA_LEVEL_Y as f32,
+            inland_water: world.inland_water.clone(),
+            extra_bank_sdf,
         });
     }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain

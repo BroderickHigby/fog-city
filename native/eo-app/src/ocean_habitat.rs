@@ -98,23 +98,26 @@ enum SeaFloor {
 
 impl GroundProvider for SeaGround {
     fn water_column(&self, x: f64, z: f64) -> Option<(f64, f64)> {
-        let floor = match &self.sea {
-            SeaFloor::Habitat(sea) => {
-                let sample = sea(Vec2::new(x as f32, z as f32))?;
-                if sample.offshore && self.land.ground_y(x, z) >= f64::from(SEA) {
-                    return None;
+        let sea_col = (|| {
+            let floor = match &self.sea {
+                SeaFloor::Habitat(sea) => {
+                    let sample = sea(Vec2::new(x as f32, z as f32))?;
+                    if sample.offshore && self.land.ground_y(x, z) >= f64::from(SEA) {
+                        return None;
+                    }
+                    (sample.shore > 0.0).then_some(f64::from(sample.floor))?
                 }
-                (sample.shore > 0.0).then_some(f64::from(sample.floor))?
-            }
-            SeaFloor::Shore { water, terrain } => {
-                if water.field.signed_exact(x, z) <= 0.0 {
-                    return None;
+                SeaFloor::Shore { water, terrain } => {
+                    if water.field.signed_exact(x, z) <= 0.0 {
+                        return None;
+                    }
+                    terrain.as_ref().and_then(|grid| grid.height(x, z))
+                        .unwrap_or_else(|| self.land.ground_y(x, z))
                 }
-                terrain.as_ref().and_then(|grid| grid.height(x, z))
-                    .unwrap_or_else(|| self.land.ground_y(x, z))
-            }
-        };
-        (floor < f64::from(SEA)).then_some((floor, f64::from(SEA)))
+            };
+            (floor < f64::from(SEA)).then_some((floor, f64::from(SEA)))
+        })();
+        sea_col.or_else(|| self.land.water_column(x, z))
     }
     fn ground_y(&self, x: f64, z: f64) -> f64 {
         self.water_column(x, z)
@@ -148,7 +151,58 @@ impl GroundProvider for SeaGround {
         self.land.terrain_cut(x, z)
     }
 }
+struct InlandWaterGround {
+    land: Arc<dyn GroundProvider>,
+    inland: Arc<eo_landmarks::InlandWater>,
+}
+
+impl GroundProvider for InlandWaterGround {
+    fn ground_y(&self, x: f64, z: f64) -> f64 {
+        self.inland.ground_under_water(x, z, self.land.ground_y(x, z))
+    }
+    fn water_column(&self, x: f64, z: f64) -> Option<(f64, f64)> {
+        if let Some(col) = self.land.water_column(x, z) {
+            return Some(col);
+        }
+        let (water_y, _) = self.inland.inland_water_at(x, z)?;
+        let surface = f64::from(water_y);
+        let floor = self.ground_y(x, z);
+        (floor < surface).then_some((floor, surface))
+    }
+    fn traffic_plan(&self) -> eo_data::sim_source::TrafficPlan {
+        self.land.traffic_plan()
+    }
+    fn arrival_road_y(&self, x: f64, z: f64, near_y: f64) -> Option<f64> {
+        self.land.arrival_road_y(x, z, near_y)
+    }
+    fn arrival_on_ground_skirt(&self, x: f64, z: f64, y: f64) -> bool {
+        self.land.arrival_on_ground_skirt(x, z, y)
+    }
+    fn multi_level(&self) -> bool {
+        self.land.multi_level()
+    }
+    fn has_landmark_roads(&self) -> bool {
+        self.land.has_landmark_roads()
+    }
+    fn surface_tile(&self, key: TileKey) -> Option<SurfaceMesh> {
+        self.land.surface_tile(key)
+    }
+    fn tile_spacing_m(&self, key: TileKey) -> Option<f64> {
+        self.land.tile_spacing_m(key)
+    }
+    fn terrain_cuts_in(&self, min: [f64; 2], max: [f64; 2]) -> Vec<&eo_structures::TerrainCut> {
+        self.land.terrain_cuts_in(min, max)
+    }
+    fn terrain_cut(&self, x: f64, z: f64) -> Option<f64> {
+        self.land.terrain_cut(x, z)
+    }
+}
+
 pub fn swim_ground(world: &crate::World, land: Arc<dyn GroundProvider>) -> Arc<dyn GroundProvider> {
+    let land: Arc<dyn GroundProvider> = match &world.inland_water {
+        Some(inland) => Arc::new(InlandWaterGround { land, inland: inland.clone() }),
+        None => land,
+    };
     let sea = if let Some(sea) = &world.marine_floor {
         SeaFloor::Habitat(sea.clone())
     } else if !world.dock_walls.is_empty() && world.fleet.is_some() && let Some(water) = &world.water {

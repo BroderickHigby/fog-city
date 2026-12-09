@@ -67,16 +67,17 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// Bumped when the cook changes (part of the cache key).
-pub const BATHY_VERSION: &str = "water-bathy-v5";
-/// The wave model's grid (game x min, z min, x max, z max): from the open
-/// Pacific west of Point Bonita and Lands End (lon -122.561) to Aquatic Park,
-/// from the Marin shore (lat 37.845) to the Richmond district.
-pub const MODEL_DOMAIN: [f64; 4] = [-15_600.0, -9_200.0, -2_800.0, -1_000.0];
-/// The field handed to the water (a crop of the model): Lands End and Baker
-/// Beach to Crissy Field and the Marin shore of the Gate.
-pub const FIELD_DOMAIN: [f64; 4] = [-9_000.0, -8_200.0, -2_800.0, -1_400.0];
-/// The model's cell (game metres; 4.8 m on the ground at the 1.25 plan, about
-/// 1.4 of B1's 3.4 m cells).
+pub const BATHY_VERSION: &str = "water-bathy-v6";
+/// The wave model's grid (surveyed 1:1 x min, z min, x max, z max; scaled by
+/// `ground_scale()` in [`model_domain`]): from the open Pacific west of Point
+/// Bonita and Lands End (lon -122.561) to Aquatic Park, from the Marin shore
+/// (lat 37.845) to the Richmond district.
+pub const MODEL_DOMAIN: [f64; 4] = [-12_480.0, -7_360.0, -2_240.0, -800.0];
+/// The field handed to the water (surveyed 1:1 crop of the model; scaled by
+/// `ground_scale()` in [`field_domain`]): Lands End and Baker Beach to Crissy
+/// Field and the Marin shore of the Gate.
+pub const FIELD_DOMAIN: [f64; 4] = [-7_200.0, -6_560.0, -2_240.0, -1_120.0];
+/// The model's cell (game metres; 6 m at 1:1, 4.8 m on the ground at 1.25).
 pub const CELL_M: f64 = 6.0;
 /// Mean sea level over NAVD88 at NOAA 9414290 (m; `beaches.rs`).
 pub const MSL_OVER_NAVD88_M: f64 = 0.969;
@@ -92,9 +93,27 @@ pub const SHOAL_BREAK_M: f64 = 4.0;
 pub const DIFFRACT_SIGMA_M: f64 = 24.0;
 /// Water shallower than this is the shore for the swell (m).
 pub const DRY_M: f64 = 0.1;
-/// The open-sea edges seed the swell west of these game x (the north edge
-/// west of Point Bonita; the west edge everywhere it is sea).
-pub const NORTH_SEED_MAX_X: f64 = -12_500.0;
+/// The open-sea edges seed the swell west of this surveyed 1:1 x (scaled by
+/// `ground_scale()` in [`north_seed_max_x`]: the north edge west of Point
+/// Bonita; the west edge everywhere it is sea).
+pub const NORTH_SEED_MAX_X: f64 = -10_000.0;
+
+/// [`MODEL_DOMAIN`] on the current ground plan.
+pub fn model_domain() -> [f64; 4] {
+    let gs = crate::ground_scale();
+    MODEL_DOMAIN.map(|v| v * gs)
+}
+
+/// [`FIELD_DOMAIN`] on the current ground plan.
+pub fn field_domain() -> [f64; 4] {
+    let gs = crate::ground_scale();
+    FIELD_DOMAIN.map(|v| v * gs)
+}
+
+/// [`NORTH_SEED_MAX_X`] on the current ground plan.
+pub fn north_seed_max_x() -> f64 {
+    NORTH_SEED_MAX_X * crate::ground_scale()
+}
 /// The land distance's cap (m).
 pub const LAND_DIST_CAP_M: f64 = 60.0;
 /// The refraction coefficient's cap (a caustic's focus).
@@ -444,8 +463,9 @@ pub fn model(domain: [f64; 4], cell: f64, nx: usize, nz: usize, depth: Vec<f32>)
         for j in 0..nz {
             add(0, j, &mut seeds);
         }
+        let north_seed = north_seed_max_x();
         for i in 0..nx {
-            if domain[0] + (i as f64 + 0.5) * cell < NORTH_SEED_MAX_X {
+            if domain[0] + (i as f64 + 0.5) * cell < north_seed {
                 add(i, 0, &mut seeds);
             }
         }
@@ -573,7 +593,7 @@ pub fn field_of(m: &Model, domain: [f64; 4]) -> Result<ExtraField> {
 /// The cache key: this module's constants, the survey files' digests and the scales.
 pub fn cache_key() -> Result<String> {
     use sha2::{Digest, Sha256};
-    let mut k = format!("{BATHY_VERSION}|{MODEL_DOMAIN:?}|{FIELD_DOMAIN:?}|{CELL_M}|{PERIOD_S}|{HS_COOK_M}|{SHOAL_BREAK_M}|{DIFFRACT_SIGMA_M}|{RAY_BED_SIGMA_M}|{DIR_NODES:?}|{}|{}|{}", waves::SWELL_DIR, waves::SWELL_SPREAD[0], crate::ground_scale());
+    let mut k = format!("{BATHY_VERSION}|{MODEL_DOMAIN:?}|{FIELD_DOMAIN:?}|{NORTH_SEED_MAX_X}|{CELL_M}|{PERIOD_S}|{HS_COOK_M}|{SHOAL_BREAK_M}|{DIFFRACT_SIGMA_M}|{RAY_BED_SIGMA_M}|{DIR_NODES:?}|{}|{}|{}", waves::SWELL_DIR, waves::SWELL_SPREAD[0], crate::ground_scale());
     for rel in SOURCES {
         let e = eo_farshore::survey::entry(rel).ok_or_else(|| anyhow!("{rel}: not in the survey manifest"))?;
         k.push_str(&format!("|{}", e.sha256));
@@ -634,11 +654,12 @@ pub struct Cooked {
     pub ms: f64,
 }
 
-/// The model over `MODEL_DOMAIN` from the B1 tiles under `root`.
+/// The model over [`model_domain()`] from the B1 tiles under `root`.
 pub fn cook_model(root: &eo_farshore::survey::Root) -> Result<Model> {
     let bathy = eo_farshore::survey::bathy::Bathy::open(root).context("B1 CUDEM tiles")?;
-    let (nx, nz, depth) = sample_depth(MODEL_DOMAIN, CELL_M, &|lon, lat| bathy.height(lon, lat));
-    Ok(model(MODEL_DOMAIN, CELL_M, nx, nz, depth))
+    let domain = model_domain();
+    let (nx, nz, depth) = sample_depth(domain, CELL_M, &|lon, lat| bathy.height(lon, lat));
+    Ok(model(domain, CELL_M, nx, nz, depth))
 }
 
 /// Cook (or read from `cache`) the field from the survey folder `EO_SURVEY_ROOT` names.
@@ -656,7 +677,7 @@ pub fn load(cache: Option<&std::path::Path>) -> Result<Cooked> {
         }
     }
     let m = cook_model(&root)?;
-    let field = field_of(&m, FIELD_DOMAIN)?;
+    let field = field_of(&m, field_domain())?;
     if let Some(p) = &path {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -826,6 +847,12 @@ mod tests {
             println!("{name}: {:?}", at(lat, lon));
         }
         assert!(at(37.8160, -122.4780)[0] > 50.0);
+        let baker_surf = at(37.7955, -122.4842);
+        let crissy = at(37.8065, -122.4640);
+        let south_pier = at(37.81060, -122.47720);
+        assert!(baker_surf[1] > 0.3, "Baker Beach swell K_r too low: {baker_surf:?}");
+        assert!(crissy[1] < baker_surf[1] * 0.1, "Crissy Field not sheltered vs Baker: {crissy:?} vs {baker_surf:?}");
+        assert!(south_pier[0] < 0.0 && south_pier[3] == 0.0, "south pier should be land: {south_pier:?}");
         println!("total {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
     }
 }
