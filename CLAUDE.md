@@ -14,8 +14,8 @@ the two differ, AGENTS.md wins.
   per-path cost from `python3 native/tools/bench_ab.py run` (no idle machine
   needed) for anything that can cost frame time. The Tests check on each
   pull request runs the GPU-free tests of the crates it changes and their
-  dependents, against `scripts/ci/test-expectations.txt`; main and nightly
-  run all of them. Locally, run only the tests your change affects
+  dependents, against `scripts/ci/test-expectations.txt`; a nightly run on
+  main runs all of them. Locally, run only the tests your change affects
   (`cargo test --release -p <crate> <filter>`, each run under a minute) and
   the GPU tests CI cannot run. See [AGENTS.md](AGENTS.md#tests-in-ci) and
   run the matching rows of the verification matrix.

@@ -121,13 +121,16 @@ folder):
   without the city-scale tests, those that took a minute or more in CI
   (about 90 of 2,600; together nine tenths of the suite's time). A pull
   request that changes no crate runs no Rust tests; one that changes
-  `scripts/ci/`, `scripts/test-changed.py` or the workflow runs the full
-  suite.
-- **On every push to main, nightly, and by hand**
+  `scripts/ci/`, `scripts/test-changed.py` or the workflow tests every
+  crate, still without the city-scale tests.
+- **Nightly on main, and by hand**
   (`gh workflow run tests.yml --ref <branch>`): every test, each
-  city-scale test alone in its own process, over six jobs.
-  `-f crates="eo-props eo-app"` runs a pull request's check for those
-  crates instead.
+  city-scale test alone in its own process, over six jobs. It takes hours,
+  so it does not run for each merge. `-f crates="eo-props eo-app"` runs a
+  pull request's check for those crates instead.
+- **On a push to main that changes `Cargo.lock` or a `Cargo.toml`**: no
+  tests; one job builds the dependencies into the cargo cache that pull
+  requests restore (main's nightly run refreshes it too).
 
 `scripts/ci/run-tests.py` shares the tests out between the jobs by
 `scripts/ci/test-times.tsv` and checks every result against
@@ -151,14 +154,16 @@ with the run. When the jobs stop ending together, rewrite the times from a
 full run's reports (`python3 scripts/ci/run-tests.py --times <report
 folders>`).
 
-A pull request's check leaves the city-scale tests to the run on main after
-the merge: when a change reaches code they cover (streets, structures,
-collision, the city build), read that run, and fix or revert what it finds.
+A pull request's check leaves the city-scale tests to the nightly run on
+main: when a change reaches code they cover (streets, structures,
+collision, the city build), run them on the branch before merging
+(`gh workflow run tests.yml --ref <branch>`), or read the next nightly run
+after it, and fix or revert what it finds.
 
 | Where | What runs |
 | --- | --- |
 | CI, every pull request | The unit and integration tests, in release, of the crates it changes and their dependents, city-scale tests excepted; a test of an optional `external/` set skips, saying so |
-| CI, main and nightly | Every test that needs no GPU |
+| CI, nightly on main and by hand | Every test that needs no GPU |
 | Locally, on a GPU | The `needs-gpu` tests; GPU tests that return early and pass when there is no adapter (native/README.md, Tests in CI); the Metal shader translation checks, built on macOS only; eo-app's `frame_budget` and `occlusion_check`; `eo-app --bench` and captures |
 | Locally, with `external/` | Tests that skip without an optional set |
 
