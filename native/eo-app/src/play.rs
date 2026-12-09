@@ -821,6 +821,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-deck-ground" => {} // read by eo-data (decks.rs)
             "--no-real-stature" => {} // read by eo-data (stature.rs)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs)
+            "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok)
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs
