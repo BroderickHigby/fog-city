@@ -80,6 +80,9 @@ ADAPTER_WORDS = ("adapter",)
 SLOW_S = 60.0
 # A test that took this long in CI is city-scale (see the docstring).
 CITY_S = 60.0
+# A city-scale test alone may run this long before it counts as hung; the
+# longest that pass take about 15 minutes in CI.
+ALONE_TIMEOUT_S = 3600.0
 # A pull request's run aims at about this many seconds of tests per job,
 # in at most PR_SHARDS jobs; the full run always uses FULL_SHARDS.
 PR_TARGET_S = 300.0
@@ -263,7 +266,7 @@ def test_cost(times, threads, package: str, target: str, name: str) -> float:
     """A test's share of a job's time: its recorded seconds over its binary's
     threads, or all of them for a city-scale test (it runs alone)."""
     s = times.get((package, target, name), UNKNOWN_S)
-    return s if s >= CITY_S else s / (threads.get((package, target)) or DEFAULT_THREADS)
+    return min(s, ALONE_TIMEOUT_S) if s >= CITY_S else s / (threads.get((package, target)) or DEFAULT_THREADS)
 
 
 def share_out(lists: dict[str, list[str]], binaries: dict[str, Binary], times, threads, shards: int) -> list[dict[str, list[str]]]:
@@ -766,7 +769,7 @@ def main() -> int:
                 finish_after_kill(run, group, args.timeout)
         for nm in alone:
             # A city-scale test in its own process: its memory is its own.
-            one = run_binary(b, args.timeout, 1, [nm], label=" city-scale, alone")
+            one = run_binary(b, min(args.timeout, ALONE_TIMEOUT_S), 1, [nm], label=" city-scale, alone")
             run.tests += one.tests
             run.seconds += one.seconds
             run.peak_mib = max(run.peak_mib or 0.0, one.peak_mib or 0.0)
