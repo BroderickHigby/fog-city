@@ -825,6 +825,26 @@ impl CorridorSection {
             changed = true;
         }
 
+        // Stage 7b: Before dropping an entire travel lane (e.g. turning a 2+2 arterial into an
+        // asymmetric 3-lane road), narrow wide arterial/highway motor lanes down to `urban_min_lane`
+        // (`>= bus_min`) so curb-to-curb budgets preserve balanced lane counts cleanly!
+        (over_l, over_r) = exceeds(self);
+        if over_l || over_r {
+            let mut trimmed_any = false;
+            for s in &mut self.strips {
+                if s.kind.is_drivable_motor_lane() && s.width() > urban_min_lane + 0.05 {
+                    let mid = s.center_u();
+                    s.u_lo = mid - 0.5 * urban_min_lane;
+                    s.u_hi = mid + 0.5 * urban_min_lane;
+                    trimmed_any = true;
+                }
+            }
+            if trimmed_any {
+                self.repack_strips();
+                changed = true;
+            }
+        }
+
         // Stage 8: Shed excess motor lanes ONE WHOLE LANE at a time (keep at least 1!).
         loop {
             (over_l, over_r) = exceeds(self);
@@ -1076,6 +1096,363 @@ fn parking_strip_width(hint: ParkingSideHint, lane_parking_w: f64, offstreet_sta
         }
         ParkingSideHint::Perpendicular90 => sl,
         ParkingSideHint::None => 0.0,
+    }
+}
+
+/// Pre-cached `Rulebook` cross-section dimensions used by S1 (`network.rs`) to estimate
+/// exact S2 carriageway half-widths in O(1) with zero hardcoded street literals.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WayWidthParams {
+    pub driving_side: DrivingSide,
+    pub bike_order_policy: BikeStripOrderPolicy,
+    pub lane_urban: f64,
+    pub lane_arterial: f64,
+    pub lane_highway: f64,
+    pub ramp_lw: f64,
+    pub turn_w: f64,
+    pub transit_w: f64,
+    pub twltl_w: f64,
+    pub lane_parking_w: f64,
+    pub offstreet_stall: (f64, f64),
+    pub bike_w: f64,
+    pub bike_w_adj_park: f64,
+    pub bike_sep_w: f64,
+    pub bike_buf_w: f64,
+    pub gutter_w: f64,
+    pub curb_h: f64,
+    pub shoulder_r: f64,
+    pub ramp_sh_l: f64,
+    pub ramp_sh_r: f64,
+    pub refuge_min_w: f64,
+    pub walk_through_default: f64,
+}
+
+impl WayWidthParams {
+    pub(crate) fn from_rulebook(rb: &Rulebook) -> Result<Self> {
+        let (ramp_sh_l, ramp_sh_r) = rb.ramp_shoulders()?;
+        Ok(Self {
+            driving_side: rb.driving_side(),
+            bike_order_policy: rb.bike_strip_order(),
+            lane_urban: rb.lane_width_urban()?,
+            lane_arterial: rb.lane_width_arterial()?,
+            lane_highway: rb.lane_width_highway()?,
+            ramp_lw: rb.ramp_lane_width()?,
+            turn_w: rb.turn_lane_width()?,
+            transit_w: rb.lane_width_transit()?,
+            twltl_w: rb.twltl_width()?,
+            lane_parking_w: rb.parking_parallel_width()?,
+            offstreet_stall: rb.parking_offstreet_stall()?,
+            bike_w: rb.bike_lane_width_min()?,
+            bike_w_adj_park: rb.bike_lane_width_adjacent_parking()?,
+            bike_sep_w: rb.bike_lane_separated_width()?,
+            bike_buf_w: rb.bike_lane_buffer_width()?,
+            gutter_w: rb.gutter_width()?,
+            curb_h: rb.curb_height()?,
+            shoulder_r: rb.shoulder_right_width()?,
+            ramp_sh_l,
+            ramp_sh_r,
+            refuge_min_w: rb.pedestrian_refuge_min_width()?.min_width_m,
+            walk_through_default: rb.sidewalk_throughway_default()?,
+        })
+    }
+
+    #[inline]
+    fn lane_width_for_hw(&self, highway: &str) -> f64 {
+        match highway {
+            "motorway" | "trunk" => self.lane_highway,
+            "motorway_link" | "trunk_link" => self.ramp_lw,
+            "primary" | "primary_link" | "secondary" | "secondary_link" => self.lane_arterial,
+            _ => self.lane_urban,
+        }
+    }
+
+    /// Estimate exact S2 carriageway half-widths `(half_left_m, half_right_m)` for a raw
+    /// `SourceWay` plus optional merged `divided_median_m` (mirroring `build_sections`).
+    pub(crate) fn estimate_source_way_half_widths(
+        &self,
+        w: &crate::ingest::SourceWay,
+        divided_median_m: f64,
+    ) -> (f64, f64) {
+        let is_ped_only = matches!(
+            w.highway.as_str(),
+            "footway" | "path" | "pedestrian" | "steps"
+        );
+        if is_ped_only {
+            let h = self.walk_through_default * 0.5;
+            return (h, h);
+        }
+        let is_mw_or_ramp = matches!(
+            w.highway.as_str(),
+            "motorway" | "motorway_link" | "trunk" | "trunk_link"
+        );
+        let is_ramp = w.highway.ends_with("_link");
+        let is_ground = !w.bridge && !w.tunnel && !w.cut_and_cover && !is_ramp;
+        let has_surveyed_walk = w.highway == "trunk"
+            && w.layer == 0
+            && is_ground
+            && (w.sidewalk_left_m.is_some_and(|v| v > 0.1)
+                || w.sidewalk_right_m.is_some_and(|v| v > 0.1));
+        let barrier_fwy = is_mw_or_ramp && !has_surveyed_walk;
+
+        self.estimate_half_widths_inner(
+            &w.highway,
+            w.oneway,
+            w.lanes,
+            w.lanes_forward,
+            w.lanes_backward,
+            w.lanes_both_ways,
+            &w.turn_lanes_forward,
+            &w.turn_lanes_backward,
+            w.width_m,
+            divided_median_m.max(w.median_width_m.unwrap_or(0.0)),
+            w.kerb_free,
+            w.rural_verge_ditch,
+            w.shared_plaza,
+            w.roundabout,
+            w.roundabout_kind,
+            w.refuge_island,
+            w.railway,
+            w.bus_lane,
+            w.bus_bay_left,
+            w.bus_bay_right,
+            w.floating_bus_island_left,
+            w.floating_bus_island_right,
+            w.bike_left,
+            w.bike_right,
+            w.bike_separated,
+            w.bike_sep_left,
+            w.bike_sep_right,
+            w.bike_two_way_left,
+            w.bike_two_way_right,
+            w.parking_left,
+            w.parking_right,
+            is_ground,
+            is_ramp,
+            is_mw_or_ramp,
+            barrier_fwy,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn estimate_half_widths_inner(
+        &self,
+        highway: &str,
+        oneway: SourceOneway,
+        lanes: Option<u32>,
+        lanes_forward: Option<u32>,
+        lanes_backward: Option<u32>,
+        lanes_both_ways: Option<u32>,
+        turn_lanes_forward: &[LaneRoleHint],
+        turn_lanes_backward: &[LaneRoleHint],
+        width_override_m: Option<f64>,
+        divided_median_m: f64,
+        kerb_free: bool,
+        rural_verge_ditch: bool,
+        shared_plaza: bool,
+        roundabout: bool,
+        roundabout_kind: RoundaboutKind,
+        refuge_island: bool,
+        railway: Option<RailwayKind>,
+        bus_lane: bool,
+        bus_bay_left: bool,
+        bus_bay_right: bool,
+        floating_bus_island_left: bool,
+        floating_bus_island_right: bool,
+        bike_left: bool,
+        bike_right: bool,
+        bike_separated: bool,
+        bike_sep_left: BikeSeparationKind,
+        bike_sep_right: BikeSeparationKind,
+        bike_two_way_left: bool,
+        bike_two_way_right: bool,
+        parking_left: ParkingSideHint,
+        parking_right: ParkingSideHint,
+        is_ground: bool,
+        is_ramp: bool,
+        is_mw_or_ramp: bool,
+        barrier_fwy: bool,
+    ) -> (f64, f64) {
+        let lw = self.lane_width_for_hw(highway);
+        let twltl_n = if oneway == SourceOneway::Both {
+            lanes_both_ways.unwrap_or(0)
+        } else {
+            0
+        };
+        let (fwd_n, bwd_n) = match oneway {
+            SourceOneway::Forward => (lanes.or(lanes_forward).unwrap_or(1).max(1), 0),
+            SourceOneway::Reverse => (0, lanes.or(lanes_backward).unwrap_or(1).max(1)),
+            SourceOneway::Both => {
+                let raw_total = lanes.unwrap_or(2 + twltl_n);
+                let travel_total = raw_total.saturating_sub(twltl_n).max(2);
+                let f = lanes_forward.unwrap_or(travel_total / 2).max(1);
+                let b = lanes_backward.unwrap_or(travel_total.saturating_sub(f)).max(1);
+                (f, b)
+            }
+        };
+        let (right_n, right_dir, left_n, left_dir) = match self.driving_side {
+            DrivingSide::Right => (fwd_n, 1i8, bwd_n, -1i8),
+            DrivingSide::Left => (bwd_n, -1i8, fwd_n, 1i8),
+        };
+        let has_tram = matches!(railway, Some(RailwayKind::Tram | RailwayKind::LightRail));
+
+        let mut total_w = 0.0f64;
+
+        // Center reservation (mirrors `build_sections`).
+        if has_tram && oneway == SourceOneway::Both {
+            total_w += divided_median_m.max(self.refuge_min_w) + 2.0 * self.transit_w;
+        } else if twltl_n >= 1 {
+            total_w += self.twltl_w * (twltl_n.min(2) as f64);
+        } else if refuge_island && oneway == SourceOneway::Both {
+            total_w += divided_median_m.max(self.refuge_min_w);
+        } else if divided_median_m > 0.05 {
+            total_w += divided_median_m;
+        }
+
+        let is_turbo_ring = roundabout && roundabout_kind == RoundaboutKind::Turbo;
+        let spiral_div_w = self.curb_h * 2.0;
+
+        // Travel / turn / bus lanes.
+        if oneway != SourceOneway::Both {
+            let n_lanes = (fwd_n + bwd_n).max(1);
+            let dir = if oneway == SourceOneway::Forward { 1i8 } else { -1i8 };
+            let turn_hints = if dir > 0 { turn_lanes_forward } else { turn_lanes_backward };
+            if has_tram {
+                total_w += self.refuge_min_w + self.transit_w;
+            }
+            for k in 0..n_lanes {
+                if is_turbo_ring && k > 0 {
+                    total_w += spiral_div_w;
+                }
+                let is_curb_lane = match (self.driving_side, dir) {
+                    (DrivingSide::Right, 1) | (DrivingSide::Left, -1) => k + 1 == n_lanes,
+                    _ => k == 0,
+                };
+                let w = if let Some(&hint) = turn_hints.get(k as usize) {
+                    match role_from_hint(hint) {
+                        LaneRole::LeftTurnOnly | LaneRole::RightTurnOnly if n_lanes >= 2 => self.turn_w,
+                        LaneRole::BusOnly => self.transit_w,
+                        _ => lw,
+                    }
+                } else if bus_lane && is_curb_lane && n_lanes >= 2 {
+                    self.transit_w
+                } else {
+                    lw
+                };
+                total_w += w;
+            }
+        } else {
+            let right_hints = if right_dir > 0 { turn_lanes_forward } else { turn_lanes_backward };
+            let left_hints = if left_dir > 0 { turn_lanes_forward } else { turn_lanes_backward };
+            for (n, hints) in [(right_n, right_hints), (left_n, left_hints)] {
+                for k in 0..n {
+                    let is_outer = k + 1 == n;
+                    let w = if let Some(&hint) = hints.get(k as usize) {
+                        match role_from_hint(hint) {
+                            LaneRole::LeftTurnOnly | LaneRole::RightTurnOnly if n >= 2 => self.turn_w,
+                            LaneRole::BusOnly => self.transit_w,
+                            _ => lw,
+                        }
+                    } else if bus_lane && is_outer && n >= 2 {
+                        self.transit_w
+                    } else {
+                        lw
+                    };
+                    total_w += w;
+                }
+            }
+        }
+
+        // Per-side bike + buffer + parking + bus bay + floating bus island.
+        let allow_parking = is_ground && !is_mw_or_ramp && !rural_verge_ditch && !roundabout;
+        for (has_bike_flag, bike_sep_raw, bike_two_way, park_hint_raw, float_bus, bus_bay) in [
+            (
+                bike_right,
+                bike_sep_right,
+                bike_two_way_right,
+                if allow_parking { parking_right } else { ParkingSideHint::None },
+                floating_bus_island_right,
+                bus_bay_right,
+            ),
+            (
+                bike_left,
+                bike_sep_left,
+                bike_two_way_left,
+                if allow_parking { parking_left } else { ParkingSideHint::None },
+                floating_bus_island_left,
+                bus_bay_left,
+            ),
+        ] {
+            let sep = effective_bike_sep(has_bike_flag, bike_separated, bike_sep_raw);
+            let has_bike = sep != BikeSeparationKind::None;
+            let has_park = park_hint_raw != ParkingSideHint::None;
+            let pw = if has_park {
+                parking_strip_width(park_hint_raw, self.lane_parking_w, self.offstreet_stall)
+            } else {
+                0.0
+            };
+            let is_separated = matches!(
+                sep,
+                BikeSeparationKind::PaintedBuffer
+                    | BikeSeparationKind::FlexPosts
+                    | BikeSeparationKind::ConcreteCurb
+                    | BikeSeparationKind::ParkingProtected
+                    | BikeSeparationKind::SidewalkLevel
+            );
+            let bw = if bike_two_way {
+                self.bike_sep_w.max(self.bike_w * 2.0)
+            } else if is_separated && sep != BikeSeparationKind::PaintedBuffer {
+                self.bike_sep_w
+            } else if has_park && !bike_goes_curbside(sep, self.bike_order_policy) {
+                self.bike_w_adj_park
+            } else {
+                self.bike_w
+            };
+            let buf_w = if is_separated { self.bike_buf_w } else { 0.0 };
+
+            if bus_bay && !float_bus && !has_park && is_ground && !is_mw_or_ramp {
+                total_w += self.transit_w;
+            }
+            if float_bus {
+                total_w += self.refuge_min_w;
+                if has_bike {
+                    total_w += buf_w + bw;
+                }
+            } else {
+                if has_bike {
+                    total_w += buf_w + bw;
+                }
+                if has_park {
+                    total_w += pw;
+                }
+            }
+        }
+
+        // Emergency shoulders.
+        if barrier_fwy || rural_verge_ditch {
+            if is_ramp {
+                total_w += self.ramp_sh_l + self.ramp_sh_r;
+            } else {
+                total_w += 2.0 * self.shoulder_r;
+            }
+        }
+
+        // Gutters.
+        let has_kerb = !kerb_free && !rural_verge_ditch && !shared_plaza && !barrier_fwy;
+        if has_kerb {
+            total_w += 2.0 * self.gutter_w;
+        }
+
+        // Honor surveyed/explicit `width_override_m` identically to `build_sections`!
+        if let Some(w_ov) = width_override_m {
+            if w_ov.is_finite() && w_ov >= crate::validate::SEDAN_MIN_LANE_M && w_ov <= 48.0 {
+                if w_ov > total_w + 0.15 || w_ov < total_w - 0.1 {
+                    total_w = w_ov;
+                }
+            }
+        }
+
+        let half = (total_w * 0.5).max(0.25);
+        (half, half)
     }
 }
 

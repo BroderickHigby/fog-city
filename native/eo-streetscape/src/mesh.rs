@@ -654,7 +654,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
     let mut carved_geoms: Vec<CarvedDrivewayGeom> = Vec::new();
     let mut carved_by_edge: HashMap<(usize, i8), Vec<usize>> = HashMap::new();
     if lod == StreetscapeLod::Near {
-        let mut by_edge_raw: HashMap<(usize, i8), Vec<usize>> = HashMap::new();
+        let mut by_edge_raw: BTreeMap<(usize, i8), Vec<usize>> = BTreeMap::new();
         for (di, d) in access.driveways.iter().enumerate() {
             if !d.carved {
                 continue;
@@ -4156,7 +4156,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
         // carriageways of a boulevard with a special median paving rule (e.g., The Embarcadero
         // palm medians -> `PavingMaterial::GraniteSett` + `CurbMaterial::GraniteCurb`).
         let block_median_override: Option<(PavingMaterial, CurbMaterial)> =
-            if paving.is_some() && b.area_m2 < 2500.0 && block_paving_corrs.len() >= 2 {
+            if paving.is_some() && b.area_m2 < 4000.0 && block_paving_corrs.len() >= 2 {
                 let mut med_sides: Vec<(PavingMaterial, CurbMaterial, P2)> = Vec::new();
                 for &ci in &block_paving_corrs {
                     let mc = &net.corridors[ci];
@@ -4172,7 +4172,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     }
                     let touches = [&tc.left_kerb_edge, &tc.right_kerb_edge].iter().any(|edge| {
                         edge.iter().any(|&p| {
-                            crate::geom2d::distance_to_ring_boundary(p, &b.kerb_loop) <= 1.0
+                            crate::geom2d::distance_to_ring_boundary(p, &b.kerb_loop) <= 2.0
                         })
                     });
                     if !touches {
@@ -4405,14 +4405,41 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 emit_tri!([q3[0], q3[2], q3[3]], red_rgba, SurfaceKind::CurbTop, [qsem[0], qsem[2], qsem[3]]);
             }
             // Sidewalk throughway + furnishing ring (between kerb_inner_loop and sidewalk_inner_loop),
-            // carved cleanly around any driveway aprons while keeping the inner ADA clear path flat.
-            let sw_shapes = if block_sw_cutters.is_empty() {
+            // carved cleanly around any driveway aprons (and planted boulevard median beds) while
+            // keeping the inner ADA clear path flat. Enclosed granite-sett boulevard medians (e.g.
+            // The Embarcadero) fill solidly as `SurfaceKind::Median` instead of punching a building hole!
+            let planted_bed: Option<&[P2]> = if block_median_override.is_none() {
+                b.planted_median_bed.as_deref()
+            } else {
+                None
+            };
+            if let Some(bed) = planted_bed {
+                sw_pins.extend_from_slice(bed);
+            }
+            let sw_top_kind = if block_median_override.is_some() {
+                SurfaceKind::Median
+            } else {
+                SurfaceKind::Sidewalk
+            };
+            let sw_top_rgba = if block_median_override.is_some() {
+                color_for_surface(SurfaceKind::Median)
+            } else {
+                walk_rgba
+            };
+            let mut sw_holes: Vec<Vec<P2>> = if block_median_override.is_some() {
+                Vec::new()
+            } else {
+                b.sidewalk_inner_loop.iter().cloned().collect()
+            };
+            if let Some(bed) = planted_bed {
+                sw_holes.push(bed.to_vec());
+            }
+            let sw_shapes = if block_sw_cutters.is_empty() && planted_bed.is_none() {
                 vec![crate::geom2d::PolyShape {
                     outer: k_in.clone(),
-                    holes: b.sidewalk_inner_loop.iter().cloned().collect(),
+                    holes: sw_holes,
                 }]
             } else {
-                let mut sw_holes: Vec<Vec<P2>> = b.sidewalk_inner_loop.iter().cloned().collect();
                 sw_holes.extend(block_sw_cutters.iter().cloned());
                 crate::geom2d::poly_difference(k_in, &sw_holes)
             };
@@ -4454,8 +4481,8 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         let sems = [0, 1, 2].map(|k| {
                             let p = sv[tri[k]];
                             let mut sem = VertexSemantics {
-                                surface_kind: SurfaceKind::Sidewalk as u8,
-                                material_id: material_id_for(SurfaceKind::Sidewalk),
+                                surface_kind: sw_top_kind as u8,
+                                material_id: material_id_for(sw_top_kind),
                                 lane_id: 0,
                                 uv: [p[0] as f32, p[1] as f32],
                                 wheel_path_coord: -2.0,
@@ -4464,10 +4491,70 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                                 wear_seed: b_seed,
                                 flags: sem_flags::NO_PARK_ZONE,
                             };
-                            stamp_paving(&mut sem, SurfaceKind::Sidewalk, sw_paving);
+                            stamp_paving(&mut sem, sw_top_kind, sw_paving);
                             sem
                         });
-                        tb.push_tri(pts, walk_rgba, SurfaceKind::Sidewalk, sems);
+                        tb.push_tri(pts, sw_top_rgba, sw_top_kind, sems);
+                    }
+                }
+            }
+            // Emit raised planted landscape bed (`SurfaceKind::Verge`) inside elongated boulevard
+            // side medians, welded vertex-for-vertex along `bed` to the surrounding concrete apron!
+            if let Some(bed) = planted_bed {
+                let bed_shapes = if block_sw_cutters.is_empty() {
+                    vec![crate::geom2d::PolyShape {
+                        outer: bed.to_vec(),
+                        holes: Vec::new(),
+                    }]
+                } else {
+                    crate::geom2d::poly_difference(bed, &block_sw_cutters)
+                };
+                let bed_rgba = color_for_surface(SurfaceKind::Verge);
+                for bed_shape in &bed_shapes {
+                    for (tkey, po, ph) in clip_poly_per_subcell(&bed_shape.outer, &bed_shape.holes, 8.0) {
+                        let d_po = subdivide_ring_with_pins(&po, 3.0, &sw_pins);
+                        let d_ph: Vec<Vec<P2>> = ph
+                            .iter()
+                            .map(|h| subdivide_ring_with_pins(h, 3.0, &sw_pins))
+                            .collect();
+                        let (sv, mut st) = triangulate_polygon(&d_po, &d_ph);
+                        crate::geom2d::delaunay_flip_tris(&sv, &mut st);
+                        let sub_bb = crate::geom2d::bbox(&d_po);
+                        let sub_roads: Vec<((P2, P2), &[P2])> = local_roads
+                            .iter()
+                            .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 0.5))
+                            .copied()
+                            .collect();
+                        let vert_ys: Vec<f64> = sv
+                            .iter()
+                            .map(|&p| {
+                                let (d_kerb, q_kerb) = min_dist_and_pt_to_roads(p, &sub_roads);
+                                heights.eval_sidewalk_y(p, q_kerb, d_kerb, walk_slope_cap_m, terrain)
+                            })
+                            .collect();
+                        let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                        for tri in st {
+                            let pts = tri.map(|vi| [sv[vi][0], vert_ys[vi], sv[vi][1]]);
+                            let sems = [0, 1, 2].map(|k| {
+                                let p = sv[tri[k]];
+                                let mut sem = VertexSemantics {
+                                    surface_kind: SurfaceKind::Verge as u8,
+                                    material_id: material_id_for(SurfaceKind::Verge),
+                                    lane_id: 0,
+                                    uv: [p[0] as f32, p[1] as f32],
+                                    wheel_path_coord: -2.0,
+                                    stop_line_dist_m: -1.0,
+                                    gutter_dist_m: -1.0,
+                                    wear_seed: b_seed ^ 0x51A7,
+                                    flags: sem_flags::NO_PARK_ZONE,
+                                };
+                                if let Some(rp) = resolve_face_paving(p, b.id, &block_paving_corrs, None) {
+                                    stamp_paving(&mut sem, SurfaceKind::Verge, Some(rp));
+                                }
+                                sem
+                            });
+                            tb.push_tri(pts, bed_rgba, SurfaceKind::Verge, sems);
+                        }
                     }
                 }
             }

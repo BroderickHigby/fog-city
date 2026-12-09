@@ -37,6 +37,11 @@ pub struct CityBlock {
     pub sidewalk_inner_loop: Option<Vec<P2>>,
     /// True if block is small/triangular and filled entirely as a pedestrian plaza/island.
     pub solid_pedestrian_island: bool,
+    /// Optional raised interior landscaped/planted bed inside an elongated boulevard median
+    /// island (inset from the curb perimeter + paved concrete intersection noses; zero overlap
+    /// with the outer concrete apron).
+    #[serde(default)]
+    pub planted_median_bed: Option<Vec<P2>>,
     pub area_m2: f64,
 }
 
@@ -67,6 +72,91 @@ pub struct BlockLayout {
     pub plazas: Vec<PlazaArea>,
     /// Closed kerb rings (one per block + exterior contours) for kerb-continuity validation.
     pub kerb_loops: Vec<Vec<P2>>,
+}
+
+/// Clip a 2D polygon against half-plane `eval(p) >= 0` (Sutherland-Hodgman).
+fn clip_ring_halfplane_2d(poly: &[P2], eval: impl Fn(P2) -> f64) -> Vec<P2> {
+    let n = poly.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(n + 2);
+    let mut prev = poly[n - 1];
+    let mut d_prev = eval(prev);
+    for &curr in poly {
+        let d_curr = eval(curr);
+        let in_prev = d_prev >= -1e-9;
+        let in_curr = d_curr >= -1e-9;
+        if in_curr {
+            if !in_prev {
+                let denom = d_prev - d_curr;
+                let t = if denom.abs() > 1e-12 { (d_prev / denom).clamp(0.0, 1.0) } else { 0.5 };
+                out.push([prev[0] + (curr[0] - prev[0]) * t, prev[1] + (curr[1] - prev[1]) * t]);
+            }
+            out.push(curr);
+        } else if in_prev {
+            let denom = d_prev - d_curr;
+            let t = if denom.abs() > 1e-12 { (d_prev / denom).clamp(0.0, 1.0) } else { 0.5 };
+            out.push([prev[0] + (curr[0] - prev[0]) * t, prev[1] + (curr[1] - prev[1]) * t]);
+        }
+        prev = curr;
+        d_prev = d_curr;
+    }
+    out
+}
+
+/// Extract an interior planted landscape bed inside an elongated boulevard median island
+/// (leaving a continuous concrete curb apron around the perimeter and paved concrete noses at
+/// both intersection ends). Dimensions are strictly supplied from `Rulebook`.
+fn build_planted_median_bed(
+    kerb_inner: &[P2],
+    edge_apron_m: f64,
+    nose_pad_m: f64,
+) -> Option<Vec<P2>> {
+    let bed_base = inset_polygon(kerb_inner, edge_apron_m)?;
+    if bed_base.len() < 3 || polygon_area(&bed_base) < 10.0 {
+        return None;
+    }
+    // Find principal longitudinal axis from farthest vertex pair on `bed_base`.
+    let mut best_d2 = 0.0f64;
+    let mut best_pair = (bed_base[0], bed_base[1]);
+    for i in 0..bed_base.len() {
+        for j in (i + 1)..bed_base.len() {
+            let dx = bed_base[j][0] - bed_base[i][0];
+            let dz = bed_base[j][1] - bed_base[i][1];
+            let d2 = dx * dx + dz * dz;
+            if d2 > best_d2 {
+                best_d2 = d2;
+                best_pair = (bed_base[i], bed_base[j]);
+            }
+        }
+    }
+    let span = best_d2.sqrt();
+    if span <= nose_pad_m * 3.0 {
+        return None;
+    }
+    let axis = [
+        (best_pair.1[0] - best_pair.0[0]) / span,
+        (best_pair.1[1] - best_pair.0[1]) / span,
+    ];
+    let (mut p_min, mut p_max) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &p in &bed_base {
+        let s = p[0] * axis[0] + p[1] * axis[1];
+        p_min = p_min.min(s);
+        p_max = p_max.max(s);
+    }
+    let lo = p_min + nose_pad_m;
+    let hi = p_max - nose_pad_m;
+    if hi <= lo + 2.0 {
+        return None;
+    }
+    let c1 = clip_ring_halfplane_2d(&bed_base, |p| (p[0] * axis[0] + p[1] * axis[1]) - lo);
+    let mut clean = clip_ring_halfplane_2d(&c1, |p| hi - (p[0] * axis[0] + p[1] * axis[1]));
+    ensure_positive_winding(&mut clean);
+    if clean.len() < 3 || polygon_area(&clean) < 10.0 {
+        return None;
+    }
+    Some(clean)
 }
 
 /// Compute maximum non-collapsing inward inset of `ring` up to `target_m` via binary search.
@@ -685,6 +775,7 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
     corridor_enclosed_sides: Option<&[[Option<u64>; 2]]>,
 ) -> Result<BlockLayout> {
     let curb_h = rb.curb_height()?;
+    let edge_z = rb.sidewalk_edge_zone()?;
     let furn_w = rb.sidewalk_furnishing_min()?;
     let min_through = rb.sidewalk_throughway_min()?;
     let through_w = rb.sidewalk_throughway_default()?;
@@ -973,6 +1064,7 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
             None
         };
         let solid_island = sw_inner.is_none();
+        let mut planted_median_bed: Option<Vec<P2>> = None;
         // Filter tiny, narrow, or sliver residual `solid_pedestrian_island` loops trapped inside
         // intersections / between closely converging legs so stray triangular curbed concrete
         // wedges never jut out of flat intersection asphalt (thresholds strictly from Rulebook).
@@ -989,6 +1081,14 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
             {
                 continue;
             }
+            // Elongated boulevard side medians (e.g. Octavia Blvd twin planted side medians):
+            // carve a continuous interior landscape bed inside the concrete apron & paved noses!
+            if area_m2 >= 40.0 && aspect_ratio >= 5.0 {
+                if let Some(ref k_in) = kerb_inner {
+                    let nose_pad = (furn_w * 2.5).max(through_w);
+                    planted_median_bed = build_planted_median_bed(k_in, edge_z, nose_pad);
+                }
+            }
         }
 
         let id = stable_id(
@@ -1003,6 +1103,7 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
             furnishing_inner_loop: furn_inner,
             sidewalk_inner_loop: sw_inner,
             solid_pedestrian_island: solid_island,
+            planted_median_bed,
             area_m2,
         });
     }

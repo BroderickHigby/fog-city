@@ -1244,3 +1244,213 @@ fn prevents_micro_span_inverted_quad_minimum_walk_corner_gap_and_freeway_refuge_
         touch_j.corner_refuge_islands.len()
     );
 }
+
+#[test]
+fn wide_section_dead_ends_snap_cleanly_while_preserving_all_5_guards_and_tile_m5_7() {
+    use eo_streetscape::ingest::ParkingSideHint;
+    use eo_streetscape::network::JunctionKind;
+
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+
+    // 1. Wide 5-lane Angled45 + Class IV parking-protected bikeway arterial (Bay St pattern,
+    //    S2 half-width ~14.99 m): converging service approach terminating at raw_d = 16.2 m
+    //    (actual kerb gap ~1.2 m) MUST snap cleanly when auto_merge_gaps = true.
+    let mut bay_src = sf_net("wide-bay-st");
+    let mut bay = SourceWay::simple("bay-main", "Bay Street", "tertiary", vec![[-60.0, 0.0], [60.0, 0.0]]);
+    bay.lanes = Some(5);
+    bay.parking_left = ParkingSideHint::Angled45;
+    bay.parking_right = ParkingSideHint::Parallel;
+    bay.bike_left = true;
+    bay.bike_right = true;
+    bay.bike_sep_left = BikeSeparationKind::ParkingProtected;
+    bay.bike_sep_right = BikeSeparationKind::ParkingProtected;
+    bay_src.ways.push(bay);
+    bay_src.ways.push(SourceWay::simple(
+        "bay-alley-snap",
+        "Access Alley",
+        "service",
+        vec![[-20.0, -55.0], [-20.0, -16.2]],
+    ));
+    // Guard 1 (noexit) & Guard 3 (building-occluded) approaches at the same distance MUST NOT merge!
+    let mut noexit_way = SourceWay::simple(
+        "bay-noexit",
+        "Private Court",
+        "service",
+        vec![[0.0, -55.0], [0.0, -16.2]],
+    );
+    noexit_way.noexit = true;
+    bay_src.ways.push(noexit_way);
+    bay_src.ways.push(SourceWay::simple(
+        "bay-bldg-blocked",
+        "Blocked Court",
+        "service",
+        vec![[25.0, -55.0], [25.0, -16.2]],
+    ));
+    bay_src.buildings.push(vec![
+        [20.0, -15.5],
+        [30.0, -15.5],
+        [30.0, -10.0],
+        [20.0, -10.0],
+    ]);
+
+    let w_bay = StreetscapeWorld::build_with_rulebook(&bay_src, &rb, &FlatElevation(0.0)).unwrap();
+    let rep_bay = validate_world(&w_bay);
+    assert_eq!(
+        rep_bay.near_miss_dead_ends, 0,
+        "wide-section Bay St approach must snap cleanly: {:?}",
+        rep_bay.defects
+    );
+    assert!(rep_bay.is_zero_error(), "wide Bay St scene failed validation: {rep_bay:?}");
+    // Verify the unobstructed alley snapped into Bay St while both protected ways stayed DeadEnds!
+    let dead_way_ids: Vec<String> = w_bay
+        .network
+        .clusters
+        .iter()
+        .filter(|cl| cl.legs.len() == 1 && cl.kind == JunctionKind::DeadEnd)
+        .flat_map(|cl| w_bay.network.corridors[cl.legs[0].corridor_idx].source_way_ids.clone())
+        .collect();
+    assert!(
+        dead_way_ids.iter().any(|id| id == "bay-noexit"),
+        "Guard 1 violated: noexit way was falsely merged!"
+    );
+    assert!(
+        dead_way_ids.iter().any(|id| id == "bay-bldg-blocked"),
+        "Guard 3 violated: building-occluded court was falsely merged!"
+    );
+    // The snapped tip of `bay-alley-snap` must NOT remain a DeadEnd at y = -16.2.
+    let snapped_still_dead = w_bay.network.clusters.iter().any(|cl| {
+        cl.legs.len() == 1
+            && cl.kind == JunctionKind::DeadEnd
+            && (cl.center[0] + 20.0).abs() < 1.0
+            && (cl.center[1] + 16.2).abs() < 1.0
+    });
+    assert!(!snapped_still_dead, "unobstructed wide-section Bay St dead end failed to snap!");
+
+    // 2. Real SF production tiles `(-5, 7)` (corridor 14422361193137224606), `(-11, -22)` (Bay St),
+    //    `(7, 5)` (Bryant St), and `(-15, -6)` (Post St) MUST validate with 0 errors!
+    let Ok(paths) = eo_data::DataPaths::discover() else {
+        return;
+    };
+    let Ok(bundle) = eo_data::sf_surveys::SfSurveyBundle::load(&paths) else {
+        return;
+    };
+    let Ok(city) = eo_data::City::load(&paths) else {
+        return;
+    };
+    let Ok(elev) = eo_data::ElevationGrid::load(&paths) else {
+        return;
+    };
+    let sampler = eo_streetscape::heights::GridElevationSampler(&elev);
+    let full_src = SourceNetwork::from_sf_bundle("sf-wide-deadend-check", &bundle, Some(&city), None);
+    let topo = StreetscapeWorld::build_topology(&full_src, &rb, &sampler, true).unwrap();
+    for tk in [(-5, 7), (-11, -22), (7, 5), (-15, -6)] {
+        let tw = StreetscapeWorld::build_tile_from_topology(
+            &topo,
+            &full_src,
+            tk,
+            &rb,
+            &sampler,
+            StreetscapeBuildOptions {
+                real_paving: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let rep = validate_world(&tw);
+        assert!(
+            rep.is_zero_error(),
+            "real SF tile {tk:?} failed validate_world: {rep:?} ({:?})",
+            rep.defects
+        );
+    }
+}
+
+#[test]
+fn m9_cooked_tile_bundle_real_sf_determinism_budgets_and_coverage_report() {
+    use eo_streetscape::cook::{
+        CookConfig, CoverageReport, TileCookBudget, cook_tile_bundle_from_topology,
+        coverage_report, coverage_report_for_tile, decode_tile_bundle, encode_tile_bundle,
+        read_tile_bundle_header,
+    };
+
+    let Ok(paths) = eo_data::DataPaths::discover() else {
+        return;
+    };
+    let Ok(bundle) = eo_data::sf_surveys::SfSurveyBundle::load(&paths) else {
+        return;
+    };
+    let Ok(elev) = eo_data::ElevationGrid::load(&paths) else {
+        return;
+    };
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let sampler = eo_streetscape::heights::GridElevationSampler(&elev);
+
+    // Local real SF extract around Market & Van Ness / Octavia Blvd.
+    let center = [-250.0, 250.0];
+    let src = SourceNetwork::from_sf_bundle("sf-m9-test", &bundle, None, Some((center, 320.0)));
+    let topo = StreetscapeWorld::build_topology(&src, &rb, &sampler, true).unwrap();
+
+    let reg_cov = coverage_report(&topo);
+    assert_eq!(reg_cov.rulebook_id, "us-ca-sf");
+    assert_eq!(reg_cov.tile_key, None);
+    assert!(reg_cov.corridors.total > 20);
+    assert!(reg_cov.corridors.municipal_survey > 0, "real SF bundle must report MunicipalSurvey corridors");
+    assert!(reg_cov.corridors.topology_inference > 0, "real SF bundle must report TopologyInference corridors");
+    assert!(reg_cov.strips.rulebook_fallback > 0, "real SF bundle must report RulebookFallback strips");
+    let json = reg_cov.to_json_pretty().unwrap();
+    let rt_cov = CoverageReport::from_json(&json).unwrap();
+    assert_eq!(rt_cov.corridors, reg_cov.corridors);
+    assert_eq!(rt_cov.strips, reg_cov.strips);
+
+    let tk = (-2, 1);
+    let tile_cov = coverage_report_for_tile(&topo, tk);
+    assert_eq!(tile_cov.tile_key, Some(tk));
+    assert!(tile_cov.corridors.total > 0);
+
+    let cfg = CookConfig::default();
+    let b1 = cook_tile_bundle_from_topology(
+        &topo,
+        &src,
+        &rb,
+        tk,
+        &sampler,
+        &cfg,
+        StreetscapeBuildOptions {
+            real_paving: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let b2 = cook_tile_bundle_from_topology(
+        &topo,
+        &src,
+        &rb,
+        tk,
+        &sampler,
+        &cfg,
+        StreetscapeBuildOptions {
+            real_paving: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(b1.header.validation_errors, 0);
+    assert_eq!(
+        b1.header.content_sha256, b2.header.content_sha256,
+        "real SF tile cook must produce bit-exact SHA-256 content digest across repeat cooks"
+    );
+    TileCookBudget {
+        max_cook_ms: 2000.0,
+        max_encoded_bytes: 4 * 1024 * 1024,
+    }
+    .check(&b1.header)
+    .unwrap();
+
+    let encoded = encode_tile_bundle(&b1).unwrap();
+    assert_eq!(encoded.len() as u64, b1.header.encoded_bytes);
+    let hdr = read_tile_bundle_header(&encoded).unwrap();
+    assert_eq!(hdr.content_sha256, b1.header.content_sha256);
+    let decoded = decode_tile_bundle(&encoded).unwrap();
+    assert_eq!(decoded.tile.near.positions, b1.tile.near.positions);
+    assert_eq!(decoded.coverage_report.corridors, tile_cov.corridors);
+}

@@ -116,8 +116,9 @@ fn embarcadero_mission_eliminates_wedges_places_bikeway_kerbside_and_tags_granit
     assert!(emb_bike_corrs >= 3, "expected >=3 Embarcadero corridors with kerbside bikeways");
 
     // 3. Embarcadero palm median block (sandwiched between SE-bound & NW-bound Embarcadero)
-    //    tags its paving with `PavingMaterial::GraniteSett` + `CurbMaterial::GraniteCurb`!
+    //    emits solid `SurfaceKind::Median` vertices tagged `PavingMaterial::GraniteSett` + `CurbMaterial::GraniteCurb`!
     let mut granite_sett_verts = 0usize;
+    let mut granite_sett_median_verts = 0usize;
     let mut granite_curb_verts = 0usize;
     for tile in world.meshes.tiles.values() {
         for sem in &tile.semantics {
@@ -132,6 +133,9 @@ fn embarcadero_mission_eliminates_wedges_places_bikeway_kerbside_and_tags_granit
             ) {
                 if pave == PavingMaterial::GraniteSett {
                     granite_sett_verts += 1;
+                    if sem.surface_kind == SurfaceKind::Median as u8 {
+                        granite_sett_median_verts += 1;
+                    }
                 }
                 if curb == CurbMaterial::GraniteCurb {
                     granite_curb_verts += 1;
@@ -142,6 +146,10 @@ fn embarcadero_mission_eliminates_wedges_places_bikeway_kerbside_and_tags_granit
     assert!(
         granite_sett_verts > 0,
         "expected Embarcadero palm medians to be tagged PavingMaterial::GraniteSett"
+    );
+    assert!(
+        granite_sett_median_verts > 50,
+        "expected Embarcadero palm medians to emit solid SurfaceKind::Median GraniteSett vertices, got {granite_sett_median_verts}"
     );
     assert!(
         granite_curb_verts > 0,
@@ -429,7 +437,9 @@ fn octavia_boulevard_preserves_multiway_side_medians_double_yellow_dashes_and_ke
     }
 
     // 2. Flanking raised planted side medians (between central Octavia Blvd and outer frontage
-    //    lanes) survive intact with substantial area (>= 100 m² each)!
+    //    lanes) survive intact with substantial area (>= 220 m² each!), raised interior
+    //    `planted_median_bed` polygons (>= 100 m² each), meshed `SurfaceKind::Verge` beds,
+    //    `PlantingStrip` roadside zones, and median trees along BOTH Fell->Oak and Oak->Page!
     let side_medians: Vec<_> = world
         .blocks
         .blocks
@@ -437,14 +447,45 @@ fn octavia_boulevard_preserves_multiway_side_medians_double_yellow_dashes_and_ke
         .filter(|b| {
             let cen = polygon_centroid(&b.kerb_loop);
             b.solid_pedestrian_island
-                && b.area_m2 >= 100.0
-                && (cen[0] - center[0]).hypot(cen[1] - center[1]) <= 100.0
+                && b.area_m2 >= 220.0
+                && (cen[0] - center[0]).hypot(cen[1] - center[1]) <= 220.0
         })
         .collect();
     assert!(
-        side_medians.len() >= 2,
-        "expected >=2 preserved full-length Octavia flanking planted side medians (>=100 m²), got {}",
+        side_medians.len() >= 4,
+        "expected >=4 preserved full-length Octavia flanking planted side medians (>=220 m², both sides of Fell->Oak & Oak->Page), got {}",
         side_medians.len()
+    );
+    let planted_beds: Vec<_> = side_medians
+        .iter()
+        .filter_map(|b| b.planted_median_bed.as_ref())
+        .filter(|bed| polygon_area(bed) >= 100.0)
+        .collect();
+    assert!(
+        planted_beds.len() >= 4,
+        "expected >=4 raised planted median landscape beds (>=100 m²) on Octavia Blvd, got {}",
+        planted_beds.len()
+    );
+    let planting_strips = world
+        .access
+        .roadside_zones
+        .iter()
+        .filter(|z| z.kind == eo_streetscape::access::RoadsideZoneKind::PlantingStrip)
+        .count();
+    assert!(
+        planting_strips >= 4,
+        "expected >=4 PlantingStrip roadside zones on Octavia side medians, got {planting_strips}"
+    );
+    let verge_verts: usize = world
+        .meshes
+        .tiles
+        .values()
+        .flat_map(|t| t.semantics.iter())
+        .filter(|s| s.surface_kind == SurfaceKind::Verge as u8)
+        .count();
+    assert!(
+        verge_verts >= 200,
+        "expected >=200 meshed SurfaceKind::Verge planted bed vertices on Octavia side medians, got {verge_verts}"
     );
 
     // 3. Continuous double-yellow centerline, dashed white lane dividers, and KEEP CLEAR legends!

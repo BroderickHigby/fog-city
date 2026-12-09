@@ -20,9 +20,10 @@ use crate::geom2d::{
 };
 use crate::heights::ElevationSampler;
 use crate::ingest::{
-    LaneRoleHint, ParkingSideHint, PlacementHint, RailwayKind, SourceNetwork, SourceOneway,
-    SourceWay, TaperHintKind,
+    LaneRoleHint, ParkingSideHint, PlacementHint, ProvenanceKind, RailwayKind, SourceNetwork,
+    SourceOneway, SourceWay, TaperHintKind,
 };
+use crate::section::WayWidthParams;
 use crate::stable_id;
 use anyhow::Result;
 use eo_data::standards::Rulebook;
@@ -187,6 +188,19 @@ pub struct Corridor {
     pub kerb_material: Option<String>,
     #[serde(default)]
     pub smoothness: Option<String>,
+    /// Data provenance of the primary source way(s) feeding this corridor.
+    #[serde(default)]
+    pub provenance: ProvenanceKind,
+    /// True when this corridor's geometry or cross-section was inferred/modified by S1 topology
+    /// (divided-road merge, multiway boulevard inference, folded footway, or auto-merged gap).
+    #[serde(default)]
+    pub topology_inferred: bool,
+    /// True when any source way carried explicit OSM width/lane/mode/surface tags beyond highway class.
+    #[serde(default)]
+    pub has_explicit_osm_tags: bool,
+    /// True when an explicit region override entry matched this corridor's source way(s).
+    #[serde(default)]
+    pub has_override: bool,
     pub points: Vec<P2>,
     pub start_cluster: usize,
     pub end_cluster: usize,
@@ -575,9 +589,7 @@ fn snap_corridor_end_and_out_dir(pts: &mut Vec<P2>, at_start: bool, center: P2) 
     }
 }
 
-/// Estimated carriageway half-width of a raw way from rulebook (used for S1 cluster radii
-/// and short-link convergence so wide arterials absorb tight median connectors generically).
-fn est_way_half_width(w: &SourceWay, lane_w: f64, parking_w: f64, gutter_w: f64) -> f64 {
+fn legacy_est_way_half_width(w: &SourceWay, lane_w: f64, parking_w: f64, gutter_w: f64) -> f64 {
     if let Some(wm) = w.width_m {
         if wm.is_finite() && wm > 1.0 {
             return wm * 0.5;
@@ -591,10 +603,7 @@ fn est_way_half_width(w: &SourceWay, lane_w: f64, parking_w: f64, gutter_w: f64)
     } else {
         1
     };
-    let lanes = w
-        .lanes
-        .unwrap_or(min_lanes)
-        .max(min_lanes) as f64;
+    let lanes = w.lanes.unwrap_or(min_lanes).max(min_lanes) as f64;
     let park_extra = if w.parking_left != ParkingSideHint::None
         || w.parking_right != ParkingSideHint::None
     {
@@ -603,6 +612,115 @@ fn est_way_half_width(w: &SourceWay, lane_w: f64, parking_w: f64, gutter_w: f64)
         0.0
     };
     0.5 * lanes * lane_w + park_extra + gutter_w
+}
+
+/// Estimated carriageway half-widths `(half_left_m, half_right_m)` of a raw way from `Rulebook`
+/// (exact S2 parity, zero hardcoded literals — used for S1 wide-section dead-end snapping).
+fn est_way_half_widths(
+    w: &SourceWay,
+    divided_median_m: f64,
+    wp: &WayWidthParams,
+) -> (f64, f64) {
+    wp.estimate_source_way_half_widths(w, divided_median_m)
+}
+
+fn est_way_half_width(w: &SourceWay, divided_median_m: f64, wp: &WayWidthParams) -> f64 {
+    let (hl, hr) = est_way_half_widths(w, divided_median_m, wp);
+    hl.max(hr)
+}
+
+fn combine_provenance(a: ProvenanceKind, b: ProvenanceKind) -> ProvenanceKind {
+    let rank = |p: ProvenanceKind| -> u8 {
+        match p {
+            ProvenanceKind::Override => 4,
+            ProvenanceKind::Survey => 3,
+            ProvenanceKind::OsmTag => 2,
+            ProvenanceKind::Rulebook => 1,
+        }
+    };
+    if rank(a) >= rank(b) { a } else { b }
+}
+
+fn way_has_explicit_osm_tags(w: &SourceWay) -> bool {
+    w.lanes.is_some()
+        || w.lanes_forward.is_some()
+        || w.lanes_backward.is_some()
+        || w.lanes_both_ways.is_some()
+        || !w.turn_lanes_forward.is_empty()
+        || !w.turn_lanes_backward.is_empty()
+        || w.width_m.is_some()
+        || w.median_width_m.is_some()
+        || w.sidewalk_left_m.is_some()
+        || w.sidewalk_right_m.is_some()
+        || w.oneway != SourceOneway::Both
+        || w.bike_left
+        || w.bike_right
+        || w.bus_lane
+        || w.parking_left != ParkingSideHint::None
+        || w.parking_right != ParkingSideHint::None
+        || w.maxspeed_mps.is_some()
+        || w.railway.is_some()
+        || w.surface.is_some()
+        || w.sidewalk_surface.is_some()
+        || w.kerb_material.is_some()
+        || w.smoothness.is_some()
+        || w.shared_plaza
+        || w.stairway
+        || w.roundabout
+}
+
+/// Project `pt` onto non-adjacent segments of self-way `pts` (excluding segments within
+/// `min_arc_sep_m` along the polyline from the start/end tip `at_start`) so P-shaped self-looping
+/// ways whose dead-end tip terminates near their own interior snap cleanly.
+fn project_point_to_self_polyline(
+    pt: P2,
+    pts: &[P2],
+    at_start: bool,
+    min_arc_sep_m: f64,
+) -> Option<(f64, f64, f64, P2)> {
+    if pts.len() < 3 {
+        return None;
+    }
+    let cum = arc_lengths(pts);
+    let tot = *cum.last().unwrap_or(&0.0);
+    if tot <= min_arc_sep_m + 1.0 {
+        return None;
+    }
+    let mut best: Option<(f64, f64, f64, P2)> = None;
+    for i in 0..(pts.len() - 1) {
+        let s0 = cum[i];
+        let s1 = cum[i + 1];
+        if at_start && s1 <= min_arc_sep_m {
+            continue;
+        }
+        if !at_start && (tot - s0) <= min_arc_sep_m {
+            continue;
+        }
+        let a = pts[i];
+        let b = pts[i + 1];
+        let ab = sub(b, a);
+        let l2 = ab[0] * ab[0] + ab[1] * ab[1];
+        if l2 <= 1e-12 {
+            continue;
+        }
+        let t = (((pt[0] - a[0]) * ab[0] + (pt[1] - a[1]) * ab[1]) / l2).clamp(0.0, 1.0);
+        let s_here = s0 + t * (s1 - s0);
+        if at_start && s_here < min_arc_sep_m {
+            continue;
+        }
+        if !at_start && (tot - s_here) < min_arc_sep_m {
+            continue;
+        }
+        let q = [a[0] + ab[0] * t, a[1] + ab[1] * t];
+        let d = dist(pt, q);
+        let seg_len = l2.sqrt();
+        let dir = [ab[0] / seg_len, ab[1] / seg_len];
+        let signed_u = (pt[0] - q[0]) * (-dir[1]) + (pt[1] - q[1]) * dir[0];
+        if best.is_none_or(|b_hit| d < b_hit.2) {
+            best = Some((s_here, signed_u, d, q));
+        }
+    }
+    best
 }
 
 /// Classify a 3-leg acute ramp gore as `MergeGore` (ramp flows INTO cluster) vs
@@ -693,6 +811,7 @@ pub fn clean_network_full(
     let walk_w = rulebook.sidewalk_width_commercial()?;
     let curb_h = rulebook.curb_height()?;
     let corner_r = rulebook.corner_radius_min()?;
+    let width_params = WayWidthParams::from_rulebook(rulebook)?;
 
     // Thresholds derived strictly from rulebook dimensions.
     let footway_fold_max_dist = lane_w * 3.5 + walk_w * 2.5;
@@ -765,7 +884,7 @@ pub fn clean_network_full(
                 continue;
             }
             if let Some((s, signed_off, d, _)) = project_point_to_polyline(f_mid, &vw.points) {
-                if d < est_way_half_width(vw, lane_w, parking_w, gutter_w) + walk_w {
+                if d < legacy_est_way_half_width(vw, lane_w, parking_w, gutter_w) + walk_w {
                     near_any_vehicle = true;
                 }
                 if !vw.bridge && !vw.tunnel && d <= footway_fold_max_dist {
@@ -1165,6 +1284,7 @@ pub fn clean_network_full(
                 .clone()
                 .or_else(|| wj.kerb_material.clone());
             comb.smoothness = wi.smoothness.clone().or_else(|| wj.smoothness.clone());
+            comb.provenance = combine_provenance(wi.provenance, wj.provenance);
             let mut ev = sidewalk_ev[i].clone();
             ev.left_present |= sidewalk_ev[j].left_present;
             ev.right_present |= sidewalk_ev[j].right_present;
@@ -1217,14 +1337,22 @@ pub fn clean_network_full(
     // 3a. Multiway boulevard geometry preservation (universal geometric detection, zero city names):
     //     When a merged 2-way multi-lane arterial (`>= 4` lanes) is flanked closely on BOTH left
     //     and right sides by parallel 1-way frontage/access lanes (`<= 2` lanes, e.g. Octavia Blvd
-    //     center 2+2 flanked by planted side medians and outer frontage lanes), strip default
-    //     curbside parking from the central throughway and the median-facing side of 1-lane
-    //     frontage lanes so the flanking raised planted side medians stay intact and continuous!
+    //     center 2+2 flanked by raised planted side medians and outer frontage lanes), strip
+    //     curbside parking from the central throughway and the median-facing side of BOTH flanking
+    //     frontage lanes, clear phantom center-median width bloat, and budget carriageway widths
+    //     strictly from `Rulebook` so twin raised planted side medians survive continuous & wide!
+    let mut multiway_inferred = vec![false; merged_ways.len()];
     {
         let mw_search_max = divided_merge_max_dist * 1.35;
         let mw_search_min = lane_w * 2.0;
-        let mut center_clear_parking: Vec<usize> = Vec::new();
-        let mut frontage_clear_side: Vec<(usize, bool)> = Vec::new(); // (idx, clear_left)
+        let min_side_med = rulebook.pedestrian_refuge_min_width()?.min_width_m
+            + 2.0 * curb_h
+            + rulebook.sidewalk_furnishing_min()?;
+        let fw_min_half = 0.5 * (lane_w + parking_w) + gutter_w;
+        // `(ci, d_min_to_frontages)`
+        let mut center_updates: Vec<(usize, f64)> = Vec::new();
+        // `(fi, clear_left, d_to_center, ci)`
+        let mut frontage_updates: Vec<(usize, bool, f64, usize)> = Vec::new();
         for ci in 0..merged_ways.len() {
             let cw = &merged_ways[ci].0;
             if !is_merged_divided[ci]
@@ -1241,8 +1369,8 @@ pub fn clean_network_full(
                 continue;
             }
             let (c_mid, c_dir) = sample_polyline(&cw.points, &c_cum, c_len * 0.5);
-            let mut left_frontages: Vec<(usize, bool)> = Vec::new();
-            let mut right_frontages: Vec<(usize, bool)> = Vec::new();
+            let mut left_frontages: Vec<(usize, bool, f64)> = Vec::new();
+            let mut right_frontages: Vec<(usize, bool, f64)> = Vec::new();
             for fi in 0..merged_ways.len() {
                 if fi == ci || is_merged_divided[fi] {
                     continue;
@@ -1276,40 +1404,90 @@ pub fn clean_network_full(
                             .map(|(_, off, _, _)| off < 0.0)
                             .unwrap_or(false);
                         if signed_off < 0.0 {
-                            left_frontages.push((fi, c_on_fw));
+                            left_frontages.push((fi, c_on_fw, d));
                         } else {
-                            right_frontages.push((fi, c_on_fw));
+                            right_frontages.push((fi, c_on_fw, d));
                         }
                     }
                 }
             }
             if !left_frontages.is_empty() && !right_frontages.is_empty() {
-                center_clear_parking.push(ci);
-                for (fi, c_is_left_of_fw) in left_frontages.into_iter().chain(right_frontages) {
-                    frontage_clear_side.push((fi, c_is_left_of_fw));
+                let d_min = left_frontages
+                    .iter()
+                    .chain(right_frontages.iter())
+                    .map(|&(_, _, d)| d)
+                    .fold(f64::INFINITY, f64::min);
+                center_updates.push((ci, d_min));
+                for (fi, c_is_left_of_fw, d) in left_frontages.into_iter().chain(right_frontages) {
+                    frontage_updates.push((fi, c_is_left_of_fw, d, ci));
                 }
             }
         }
-        for ci in center_clear_parking {
+        let mut center_eff_half: HashMap<usize, f64> = HashMap::new();
+        for (ci, d_min) in center_updates {
+            multiway_inferred[ci] = true;
             merged_ways[ci].0.parking_left = ParkingSideHint::None;
             merged_ways[ci].0.parking_right = ParkingSideHint::None;
             // Multiway boulevard central throughways flanked on both sides by raised planted side
             // medians and frontage roads use a flush double-yellow centerline unless the merged
-            // gap exceeds 1.5× urban lane width (e.g. Octavia Blvd 2+2 central roadway).
+            // gap exceeds 1.5x urban lane width (e.g. Octavia Blvd 2+2 central roadway).
             if merged_ways[ci].2 < lane_w * 1.5 {
                 merged_ways[ci].2 = 0.0;
+                // Clear the phantom `sep_m + 0.5*(w_i+w_j)` width override from Step 3 which
+                // included the now-zeroed center median gap!
+                merged_ways[ci].0.width_m = None;
             }
+            let cw_budget_half = (d_min - fw_min_half - min_side_med).max(lane_w * 2.0 + gutter_w);
+            let cur_cw_half = est_way_half_width(&merged_ways[ci].0, merged_ways[ci].2, &width_params);
+            if cur_cw_half > cw_budget_half + 0.05 {
+                // Keep balanced 2+2 throughway lanes inside the central curb-to-curb budget so
+                // neither flanking planted side median is pinched or swallowed!
+                if merged_ways[ci].2 <= 0.05 && merged_ways[ci].0.lanes.unwrap_or(4) > 4 {
+                    merged_ways[ci].0.lanes = Some(4);
+                    merged_ways[ci].0.lanes_forward = Some(2);
+                    merged_ways[ci].0.lanes_backward = Some(2);
+                }
+                merged_ways[ci].0.width_m = Some(2.0 * cw_budget_half);
+            }
+            let eff_h = est_way_half_width(&merged_ways[ci].0, merged_ways[ci].2, &width_params);
+            center_eff_half.insert(ci, eff_h);
         }
-        for (fi, clear_left) in frontage_clear_side {
+        for (fi, clear_left, d_to_cw, ci) in frontage_updates {
+            multiway_inferred[fi] = true;
+            let cw_h = center_eff_half
+                .get(&ci)
+                .copied()
+                .unwrap_or_else(|| est_way_half_width(&merged_ways[ci].0, merged_ways[ci].2, &width_params));
+            let fw_med = merged_ways[fi].2;
             let fw = &mut merged_ways[fi].0;
-            if fw.lanes.unwrap_or(1) <= 1
-                && fw.parking_left != ParkingSideHint::None
-                && fw.parking_right != ParkingSideHint::None
-            {
-                if clear_left {
-                    fw.parking_left = ParkingSideHint::None;
-                } else {
-                    fw.parking_right = ParkingSideHint::None;
+            // Always strip parking on the median-facing side of flanking frontage lanes (`<= 2`
+            // lanes) so outer building-side parking stays intact while planted side medians remain clear!
+            if clear_left {
+                fw.parking_left = ParkingSideHint::None;
+            } else {
+                fw.parking_right = ParkingSideHint::None;
+            }
+            let fw_budget_half = (d_to_cw - cw_h - min_side_med).max(0.5 * lane_w + gutter_w);
+            let cur_fw_half = est_way_half_width(fw, fw_med, &width_params);
+            if cur_fw_half > fw_budget_half + 0.05 {
+                // When OSM tags a narrow frontage access lane as 2 lanes + parking (wider than the
+                // clearance beside the planted median), keep 1 local travel lane + outer curbside
+                // parking so S2 preserves both the frontage access lane and the full planted median!
+                if fw.lanes.unwrap_or(1) > 1 {
+                    fw.lanes = Some(1);
+                    if fw.oneway == SourceOneway::Reverse {
+                        fw.lanes_backward = Some(1);
+                        fw.lanes_forward = None;
+                    } else {
+                        fw.lanes_forward = Some(1);
+                        fw.lanes_backward = None;
+                    }
+                }
+                let after_lane_h = est_way_half_width(fw, fw_med, &width_params);
+                if fw.width_m.is_some_and(|wm| wm > 2.0 * fw_budget_half.max(fw_min_half) + 0.05) {
+                    fw.width_m = Some(2.0 * fw_budget_half.max(fw_min_half));
+                } else if after_lane_h <= fw_budget_half + 0.05 {
+                    fw.width_m = None;
                 }
             }
         }
@@ -1328,6 +1506,7 @@ pub fn clean_network_full(
             },
         ));
         is_merged_divided.push(false);
+        multiway_inferred.push(false);
     }
 
     // 3b. Reconnect ways whose endpoints originally coincided with ANY endpoint OR interior
@@ -1627,9 +1806,10 @@ pub fn clean_network_full(
             ep_groups.push((li, p0, members));
         }
 
+        let mut way_auto_snapped = vec![false; merged_ways.len()];
         let max_way_half = merged_ways
             .iter()
-            .map(|(w, _, med, _)| est_way_half_width(w, lane_w, parking_w, gutter_w) + med * 0.5)
+            .map(|(w, _, med, _)| est_way_half_width(w, *med, &width_params))
             .fold(lane_w * 2.0, f64::max);
         let search_r = max_way_half + 5.5;
 
@@ -1657,8 +1837,7 @@ pub fn clean_network_full(
                 // `(j, sj, q, d_use, kerb_gap, tot_j)`
                 let mut best: Option<(usize, f64, P2, f64, f64, f64)> = None;
                 for j in cands {
-                    if j == mi
-                        || merged_ways[j].0.layer != *li
+                    if merged_ways[j].0.layer != *li
                         || merged_ways[j].0.points.len() < 2
                         || switchback_way_ids.contains(&merged_ways[j].0.id)
                     {
@@ -1669,13 +1848,23 @@ pub fn clean_network_full(
                     if !auto_merge_modal_compatible(&wm.highway, &wj.highway) {
                         continue;
                     }
-                    let half_j =
-                        est_way_half_width(wj, lane_w, parking_w, gutter_w) + merged_ways[j].2 * 0.5;
-                    let Some((sj_perp, _, d_perp, q_perp)) =
-                        project_point_to_polyline(*p_end, &wj.points)
-                    else {
-                        continue;
+                    let (hl_j, hr_j) = est_way_half_widths(wj, merged_ways[j].2, &width_params);
+                    let max_h_j = hl_j.max(hr_j);
+                    let (sj_perp, u_perp, d_perp, q_perp) = if j == mi {
+                        let min_arc_sep = max_h_j * 2.5 + 5.0;
+                        let Some(hit) =
+                            project_point_to_self_polyline(*p_end, &wj.points, m_start, min_arc_sep)
+                        else {
+                            continue;
+                        };
+                        hit
+                    } else {
+                        let Some(hit) = project_point_to_polyline(*p_end, &wj.points) else {
+                            continue;
+                        };
+                        hit
                     };
+                    let half_j = if u_perp >= 0.0 { hr_j } else { hl_j };
                     let tot_j = polyline_length(&wj.points);
                     // Only treat `p_end` as approaching `wj`'s side kerb when its perpendicular
                     // projection falls on the INTERIOR of `wj` (not clamped past an endpoint!).
@@ -1693,52 +1882,61 @@ pub fn clean_network_full(
                     if !within_tol {
                         continue;
                     }
-                    // Prefer straight forward-ray projection onto `wj` if within reasonable reach,
-                    // otherwise use perpendicular projection `q_perp`.
-                    let max_ray_t = (d_perp * 1.85 + 1.0).min(half_j * 2.2 + 5.5);
-                    let (q_use, s_use, d_use) =
-                        if let Some((q_ray, s_ray, t_ray)) =
-                            ray_intersect_polyline(*p_end, app_dir, &wj.points, max_ray_t)
-                        {
-                            (q_ray, s_ray, t_ray)
-                        } else {
-                            (q_perp, sj_perp, d_perp)
-                        };
-
-                    // Guard 2: converging forward ray (`dot >= 0.45`) whenever crossing a gap!
-                    // Exception: an acute same-corridor/motorway taper whose endpoint already sits
-                    // strictly inside the innermost half-lane of `wj` (`d_perp <= (half_j * 0.45).min(lane_w * 0.45)`)
-                    // is NOT a kerb gap — it is a co-located lane split/merge nose (e.g. Presidio Pkwy taper).
                     let inside_inner_lane = d_perp <= (half_j * 0.45).min(lane_w * 0.45)
                         && ((is_motorway_class(&wm.highway) && is_motorway_class(&wj.highway))
                             || (!norm_way_name(&wm.name).is_empty()
                                 && norm_way_name(&wm.name) == norm_way_name(&wj.name)));
-                    if d_use > exact_node_tol && !inside_inner_lane {
-                        let to_q = normalize(sub(q_use, *p_end));
-                        if dot(app_dir, to_q) < 0.45 {
-                            continue;
+
+                    let eval_candidate = |q_c: P2, s_c: f64, d_c: f64| -> bool {
+                        if d_c > exact_node_tol && !inside_inner_lane {
+                            let to_q = normalize(sub(q_c, *p_end));
+                            if dot(app_dir, to_q) < 0.45 {
+                                return false;
+                            }
                         }
-                    }
-                    // Guard 3: zero building occlusion.
-                    if d_use > 0.25
-                        && segment_occluded_by_buildings(*p_end, q_use, &source.buildings, &bldg_index)
-                    {
+                        if d_c > 0.25
+                            && segment_occluded_by_buildings(*p_end, q_c, &source.buildings, &bldg_index)
+                        {
+                            return false;
+                        }
+                        if d_c > 0.25 && !grade_feasible(*p_end, q_c, terrain) {
+                            return false;
+                        }
+                        let near_wj_end = (s_c <= join_eps
+                            && dist(*p_end, wj.points[0]) <= exact_node_tol * 0.5)
+                            || (s_c >= tot_j - join_eps
+                                && dist(*p_end, *wj.points.last().unwrap()) <= exact_node_tol * 0.5);
+                        !near_wj_end
+                    };
+
+                    // Prefer straight forward-ray projection onto `wj` if valid under all 5 guards;
+                    // if the oblique ray grazes a corner building or misses, fall back cleanly to
+                    // perpendicular projection `q_perp` (still checked against all 5 guards!).
+                    let max_ray_t = (d_perp * 1.85 + 1.0).min(half_j * 2.2 + 5.5);
+                    let chosen = if j != mi {
+                        if let Some((q_ray, s_ray, t_ray)) =
+                            ray_intersect_polyline(*p_end, app_dir, &wj.points, max_ray_t)
+                        {
+                            if eval_candidate(q_ray, s_ray, t_ray) {
+                                Some((q_ray, s_ray, t_ray))
+                            } else if !inside_inner_lane && eval_candidate(q_perp, sj_perp, d_perp) {
+                                Some((q_perp, sj_perp, d_perp))
+                            } else {
+                                None
+                            }
+                        } else if eval_candidate(q_perp, sj_perp, d_perp) {
+                            Some((q_perp, sj_perp, d_perp))
+                        } else {
+                            None
+                        }
+                    } else if eval_candidate(q_perp, sj_perp, d_perp) {
+                        Some((q_perp, sj_perp, d_perp))
+                    } else {
+                        None
+                    };
+                    let Some((q_use, s_use, d_use)) = chosen else {
                         continue;
-                    }
-                    // Guard 4: grade feasible.
-                    if d_use > 0.25 && !grade_feasible(*p_end, q_use, terrain) {
-                        continue;
-                    }
-                    // If `p_end` already sits directly on `wj`'s endpoint (`<= exact_node_tol * 0.5`),
-                    // no split or snap needed; otherwise let Step 4b snap to `wj`'s endpoint below
-                    // so `0.34..0.49 m` near-endpoint gaps never slip through between Step 4b and 5.0!
-                    let near_wj_end = (s_use <= join_eps
-                        && dist(*p_end, wj.points[0]) <= exact_node_tol * 0.5)
-                        || (s_use >= tot_j - join_eps
-                            && dist(*p_end, *wj.points.last().unwrap()) <= exact_node_tol * 0.5);
-                    if near_wj_end {
-                        continue;
-                    }
+                    };
                     let score_gap = kerb_gap.max(0.0);
                     let better = best.is_none_or(|b| {
                         let b_gap = b.4.max(0.0);
@@ -1773,11 +1971,13 @@ pub fn clean_network_full(
                         }
                     }
                     if split_j {
-                        split_params[j].push(sj);
+                        let adj_sj = if j == mi && m_start { sj + d } else { sj };
+                        split_params[j].push(adj_sj);
                         split_crossings += 1;
                     }
                     if auto_merge_gaps && d > exact_node_tol {
                         auto_merged_gaps += 1;
+                        way_auto_snapped[mi] = true;
                     }
                 }
             } else {
@@ -1803,8 +2003,8 @@ pub fn clean_network_full(
                     {
                         continue;
                     }
-                    let half_j =
-                        est_way_half_width(wj, lane_w, parking_w, gutter_w) + merged_ways[j].2 * 0.5;
+                    let half_j = legacy_est_way_half_width(wj, lane_w, parking_w, gutter_w)
+                        + merged_ways[j].2 * 0.5;
                     let Some((sj, _, d, q)) = project_point_to_polyline(*p_end, &wj.points) else {
                         continue;
                     };
@@ -1968,6 +2168,11 @@ pub fn clean_network_full(
                 split_crossings += 1;
             }
         }
+        for (i, snapped) in way_auto_snapped.into_iter().enumerate() {
+            if snapped {
+                multiway_inferred[i] = true;
+            }
+        }
     }
 
     // Build split corridors with canonical, tile-origin-invariant stable IDs.
@@ -1975,6 +2180,16 @@ pub fn clean_network_full(
     for (idx, (w, mut src_ids, median_w, ev)) in merged_ways.into_iter().enumerate() {
         src_ids.sort();
         src_ids.dedup();
+        let topo_inferred = is_merged_divided.get(idx).copied().unwrap_or(false)
+            || multiway_inferred.get(idx).copied().unwrap_or(false)
+            || !ev.folded_footway_ids.is_empty();
+        let explicit_osm = way_has_explicit_osm_tags(&w);
+        let way_has_override = w.provenance == ProvenanceKind::Override
+            || src_ids.iter().any(|id| {
+                source.overrides.contains_key(&stable_id("way", id))
+                    || source.overrides.contains_key(&stable_id("corridor", id))
+                    || id.parse::<u64>().ok().is_some_and(|n| source.overrides.contains_key(&n))
+            });
         let tot_len = polyline_length(&w.points);
         let mut cuts = Vec::with_capacity(split_params[idx].len() + 2);
         cuts.push(0.0);
@@ -1993,6 +2208,7 @@ pub fn clean_network_full(
                 continue;
             }
             let cid = corridor_stable_id(&src_ids, w.layer, &pts);
+            let has_override = way_has_override || source.overrides.contains_key(&cid);
             corridors.push(Corridor {
                 id: cid,
                 source_way_ids: src_ids.clone(),
@@ -2060,6 +2276,14 @@ pub fn clean_network_full(
                 sidewalk_surface: w.sidewalk_surface.clone(),
                 kerb_material: w.kerb_material.clone(),
                 smoothness: w.smoothness.clone(),
+                provenance: if has_override {
+                    ProvenanceKind::Override
+                } else {
+                    w.provenance
+                },
+                topology_inferred: topo_inferred,
+                has_explicit_osm_tags: explicit_osm,
+                has_override,
                 points: pts,
                 start_cluster: 0,
                 end_cluster: 0,

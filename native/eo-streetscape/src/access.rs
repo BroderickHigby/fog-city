@@ -1957,6 +1957,99 @@ pub fn build_access_and_roadside(
         }
     }
 
+    // Planted boulevard median islands (`CityBlock::planted_median_bed`): emit explicit
+    // `RoadsideZoneKind::PlantingStrip` landscape beds + rulebook-spaced median avenue trees!
+    let med_tree_step = (tree_spacing * 0.75).max(basin_l * 3.0);
+    for b in &blocks.blocks {
+        let Some(ref bed) = b.planted_median_bed else {
+            continue;
+        };
+        if bed.len() < 3 {
+            continue;
+        }
+        out.roadside_zones.push(RoadsideZone {
+            id: stable_id("median-bed", &b.id.to_string()),
+            kind: RoadsideZoneKind::PlantingStrip,
+            corridor_idx: None,
+            level_id: 0,
+            polygon: bed.clone(),
+            height_m: 0.0,
+            provenance: ProvenanceKind::Rulebook,
+        });
+        // Find principal longitudinal axis of the planted median bed and space trees along its spine.
+        let mut best_d2 = 0.0f64;
+        let mut best_pair = (bed[0], bed[1]);
+        for i in 0..bed.len() {
+            for j in (i + 1)..bed.len() {
+                let d2 = (bed[j][0] - bed[i][0]).powi(2) + (bed[j][1] - bed[i][1]).powi(2);
+                if d2 > best_d2 {
+                    best_d2 = d2;
+                    best_pair = (bed[i], bed[j]);
+                }
+            }
+        }
+        let span = best_d2.sqrt();
+        if span < med_tree_step {
+            continue;
+        }
+        let dir = [
+            (best_pair.1[0] - best_pair.0[0]) / span,
+            (best_pair.1[1] - best_pair.0[1]) / span,
+        ];
+        let perp = right_normal(dir);
+        let mut s = med_tree_step * 0.5;
+        let mut tidx = 0usize;
+        while s < span - med_tree_step * 0.4 {
+            let base = add(best_pair.0, scale(dir, s));
+            // Find cross-section chord across `bed` at `base` perpendicular to `dir`, and center tree!
+            let mut hits: Vec<f64> = Vec::new();
+            let n = bed.len();
+            for k in 0..n {
+                let a = sub(bed[k], base);
+                let c = sub(bed[(k + 1) % n], base);
+                let sa = dot(a, dir);
+                let sc = dot(c, dir);
+                if (sa <= 0.0 && sc > 0.0) || (sc <= 0.0 && sa > 0.0) {
+                    let t = -sa / (sc - sa);
+                    let u = dot(a, perp) + t * (dot(c, perp) - dot(a, perp));
+                    hits.push(u);
+                }
+            }
+            if hits.len() >= 2 {
+                hits.sort_by(|a, b| a.total_cmp(b));
+                let u_mid = 0.5 * (hits[0] + *hits.last().unwrap());
+                let tree_pos = add(base, scale(perp, u_mid));
+                if point_in_polygon(tree_pos, bed)
+                    && is_tree_clear(tree_pos, &out.driveways)
+                    && !out
+                        .trees
+                        .iter()
+                        .any(|t| dist(t.pos, tree_pos) < med_tree_step * 0.6)
+                {
+                    let key = format!("med:{}:{tidx}", b.id);
+                    out.trees.push(TreePlacement {
+                        id: stable_id("tree", &key),
+                        pos: tree_pos,
+                        basin_width_m: basin_w,
+                        basin_length_m: basin_l,
+                        provenance: ProvenanceKind::Rulebook,
+                    });
+                    out.roadside_zones.push(RoadsideZone {
+                        id: stable_id("treewell", &key),
+                        kind: RoadsideZoneKind::TreeWell,
+                        corridor_idx: None,
+                        level_id: 0,
+                        polygon: rect_poly(tree_pos, dir, basin_l * 0.5, basin_w * 0.5),
+                        height_m: 0.0,
+                        provenance: ProvenanceKind::Rulebook,
+                    });
+                }
+            }
+            s += med_tree_step;
+            tidx += 1;
+        }
+    }
+
     Ok(out)
 }
 
