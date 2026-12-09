@@ -93,7 +93,8 @@ struct Sky {
     cirrus: vec4<f32>,
     // (`--far-street-light`) the far streets' lamp light: rgb colour x units per lux x lamps on, w on (sky.rs)
     spare: vec4<f32>,
-    // (`--sky-ground-light`) rgb the ground's albedo under the air (`at_ms_main`), w on
+    // (`--sky-ground-light`) rgb the ground's albedo under the air (`at_ms_main`), w bit 1 on;
+    // w bit 2 (`--sky-fit`) the clear sky held inside the CIE clear skies (`at_fit_on`)
     atmo_g: vec4<f32>,
 };
 

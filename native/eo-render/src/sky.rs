@@ -2902,6 +2902,19 @@ impl SkyGpu {
             Some(d) => { let g = d.ground_light(); [g[0] as f32, g[1] as f32, g[2] as f32, 1.0] }
             None => [0.0; 4],
         };
+        // (`--sky-fit`, eo-look `features::sky_fit`) w's bit 2: the clear sky's distribution held
+        // inside the CIE clear skies (sky_atmo_luts.wgsl `at_fit_on`), with the physical daylight
+        // whose own tables take the same fit (eo-look `Tables::fit`).
+        // w's fraction carries the fit's level (`Tables::fit_norm`, the dome's horizontal
+        // illuminance kept) as 0.2 x (level - 0.5), under 0.25 so `u32(w + 0.5)` still reads the bits.
+        let atmo_g = if daylight.is_some() && o.phys_sky && eo_look::features::sky_fit() {
+            let ground = if atmo_g[3] > 0.5 { [atmo_g[0] as f64, atmo_g[1] as f64, atmo_g[2] as f64] } else { [0.0; 3] };
+            let sun = [m.sun.x as f64, m.sun.y as f64, m.sun.z as f64];
+            let level = sky_fit_level(&atm, ground, sun, cam.eye.y.max(1.0) as f64);
+            [atmo_g[0], atmo_g[1], atmo_g[2], atmo_g[3] + 2.0 + sky_fit_level_code(level)]
+        } else {
+            atmo_g
+        };
         s.atmo_medium = [[atmo_m[0], atmo_m[1], atmo_m[2], 0.0], atmo_s, atmo_r, atmo_o, atmo_g];
         let atmo_r0 = 6360.0_f32 + cam.eye.y.max(1.0) * 0.001_f32;
         s.atmo_view_key = Some((s.atmo_medium, [(m.sun.x as f32).to_bits(), (m.sun.y as f32).to_bits(), (m.sun.z as f32).to_bits()], atmo_r0.to_bits()));
@@ -3761,6 +3774,10 @@ impl SkyGpu {
                 let view = base || s.atmo_view_built != s.atmo_view_key;
                 if view {
                     s.atmo_view_built = s.atmo_view_key;
+                    // (`--sky-fit`) the reach counter: what the fit moved in this table
+                    if let Some((med, sun, r0)) = s.atmo_view_key.filter(|k| (k.0[4][3] + 0.5) as u32 & 2 != 0) {
+                        sky_fit_report(&med, sun.map(f32::from_bits), f32::from_bits(r0));
+                    }
                 }
                 let ap = o.ap_lut && (base || s.ap_built != s.atmo_view_key);
                 if ap {
@@ -4762,4 +4779,95 @@ mod station_zone_tests {
             assert_eq!(enc.classify(bart_eye, &look_at(bart_eye, to_world(20.0, 0.0, -12.8))), UndergroundFrame::default());
         });
     }
+}
+
+/// (`--sky-fit`) The fit's level as the fraction of `atmo_g.w`: 0.2 x (level - 0.5), held
+/// under 0.25 (levels 0.5 to 1.75; sky_atmo_luts.wgsl `at_fit_level` reads it back).
+fn sky_fit_level_code(level: f64) -> f32 {
+    (0.2 * (level - 0.5)).clamp(0.0, 0.2499) as f32
+}
+
+/// (`--sky-fit`) The level that keeps the fitted dome's horizontal illuminance (eo-look
+/// `Tables::fit_norm`) for the medium the GPU's tables take and its ground, an eye `eye_m`
+/// up. Kept while the sun stays within 0.05 deg of the sun it was taken for, the medium and
+/// the ground the same, and the eye within 10 m (the level moves slowly with each).
+fn sky_fit_level(atm: &eo_look::atmosphere::Atmosphere, ground: [f64; 3], sun: [f64; 3], eye_m: f64) -> f64 {
+    type Key = (eo_look::atmosphere::Atmosphere, [f64; 3], [f64; 3], f64);
+    static LAST: std::sync::Mutex<Option<(Key, f64)>> = std::sync::Mutex::new(None);
+    let sl = (sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]).sqrt().max(1e-9);
+    let s = sun.map(|v| v / sl);
+    if let Some(((a, g, ls, le), v)) = *LAST.lock().unwrap() {
+        if a == *atm && g == ground && (le - eye_m).abs() < 10.0 && ls[0] * s[0] + ls[1] * s[1] + ls[2] * s[2] > (0.05f64.to_radians()).cos() {
+            return v;
+        }
+    }
+    let t0 = std::time::Instant::now();
+    let v = eo_look::atmosphere::tables_fit(atm, 1.0, ground, true).fit_norm(s, eye_m);
+    static SAID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n < 4 || n % 200 == 0 {
+        eprintln!("sky-fit: level x{v:.3} for the sun at el {:.2} deg (taken {:.2} ms, take {})", s[1].clamp(-1.0, 1.0).asin().to_degrees(), t0.elapsed().as_secs_f64() * 1e3, n + 1);
+    }
+    *LAST.lock().unwrap() = Some(((*atm, ground, s, eye_m), v));
+    v
+}
+
+/// (`--sky-fit`) The reach counter of the CIE clear-sky fit: each time the sky-view
+/// table is built with the fit for a sun more than half a degree from the last one
+/// reported, the CPU's mirror of the table (eo-look `Tables::sky_radiance_raw` and
+/// `atmosphere::cie_clear_fit_gain` over every other of the same 192 x 108 directions, sky_atmo.wgsl
+/// `at_view_dir`, for the medium the GPU tables take) logs how many directions the fit
+/// moved and by how much.
+fn sky_fit_report(medium: &[[f32; 4]; 5], sun: [f32; 3], r0_km: f32) {
+    use eo_look::atmosphere as at;
+    static LAST: std::sync::Mutex<Option<[f32; 3]>> = std::sync::Mutex::new(None);
+    static BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    {
+        let mut last = LAST.lock().unwrap();
+        if last.is_some_and(|l| l[0] * sun[0] + l[1] * sun[1] + l[2] * sun[2] > 0.999_96) {
+            return;
+        }
+        *last = Some(sun);
+    }
+    let [m, sp, r, o, g] = *medium;
+    let f = |v: [f32; 4]| [v[0] as f64, v[1] as f64, v[2] as f64];
+    let atm = at::Atmosphere { rayleigh: f(r), rayleigh_h_km: r[3] as f64, aerosol_scat: m[0] as f64, aerosol_abs: m[1] as f64, aerosol_h_km: m[2] as f64, aerosol_spectral: f(sp), ozone: f(o) };
+    let ground = if (g[3] + 0.5) as u32 & 1 != 0 { f(g) } else { [0.0; 3] };
+    let t = at::tables_fit(&atm, 1.0, ground, false);
+    let sl = ((sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]) as f64).sqrt().max(1e-9);
+    let s = [sun[0] as f64 / sl, sun[1] as f64 / sl, sun[2] as f64 / sl];
+    let eye_m = ((r0_km - 6360.0) * 1000.0) as f64;
+    let lum = eo_look::math::luminance;
+    let zen = lum(t.sky_radiance_raw([0.0, 1.0, 0.0], s, eye_m));
+    let (w, h) = (192usize, 108usize);
+    let (mut moved, mut lo, mut hi, mut sum) = (0usize, f64::MAX, 0.0f64, 0.0f64);
+    // every other texel each way (a quarter of the table: the count is of those sampled)
+    let mut total = 0usize;
+    for j in (0..h).step_by(2) {
+        for i in (0..w).step_by(2) {
+            total += 1;
+            let (u, v) = ((i as f64 + 0.5) / w as f64, (j as f64 + 0.5) / h as f64);
+            let c = v * 2.0 - 1.0;
+            let el = c.signum() * c * c * std::f64::consts::FRAC_PI_2;
+            let a = (u - 0.5) * std::f64::consts::TAU + s[2].atan2(s[0]);
+            let d = [el.cos() * a.cos(), el.sin(), el.cos() * a.sin()];
+            let dh = [a.cos(), 0.0, a.sin()];
+            let l = lum(t.sky_radiance_raw(if d[1] >= 0.0 { d } else { dh }, s, eye_m));
+            let k = at::cie_clear_fit_gain(l / zen.max(1e-30), d, s);
+            if (k - 1.0).abs() > 1e-3 {
+                moved += 1;
+                lo = lo.min(k);
+                hi = hi.max(k);
+                sum += k;
+            }
+        }
+    }
+    let mean = if moved > 0 { sum / moved as f64 } else { 1.0 };
+    eprintln!(
+        "sky-fit: sky-view table build {n} with the CIE clear fit, sun el {:.1} deg: {moved} of {total} sampled directions moved (gain {:.2}..{:.2}, mean of the moved {mean:.2})",
+        s[1].clamp(-1.0, 1.0).asin().to_degrees(),
+        if moved > 0 { lo } else { 1.0 },
+        if moved > 0 { hi } else { 1.0 }
+    );
 }
