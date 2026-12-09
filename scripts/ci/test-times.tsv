@@ -219,6 +219,14 @@ eo-app	bin:eo-app	garage_decks::tests::a_car_drives_up_the_first_ramp_of_the_fif
 eo-app	bin:eo-app	garage_decks::tests::every_garage_portal_meets_its_street	57.22
 eo-app	bin:eo-app	garage_decks::tests::every_storey_ceiling_and_upper_apron_has_soffit	15.84
 eo-app	bin:eo-app	garage_decks::tests::the_terrain_inside_a_hillside_garage_is_cut_out	157.06
+eo-app	bin:eo-app	gas_station::tests::a_box_is_twelve_outward_triangles	0.00
+eo-app	bin:eo-app	gas_station::tests::every_exterior_material_is_a_kit_finish_or_a_factor_material	18.61
+eo-app	bin:eo-app	gas_station::tests::the_car_wash_drive_thru_is_clear_from_south_to_north	0.00
+eo-app	bin:eo-app	gas_station::tests::the_collision_boxes_stand_inside_the_lot	0.00
+eo-app	bin:eo-app	gas_station::tests::the_frame_turns_the_model_toward_the_shop	0.00
+eo-app	bin:eo-app	gas_station::tests::the_lincoln_way_driveway_entry_matches_sf_two_way_standard_and_clears_pylon_and_planter	0.00
+eo-app	bin:eo-app	gas_station::tests::the_shipped_model_matches_its_manifest_digest	0.12
+eo-app	bin:eo-app	gas_station::tests::the_shop_can_be_walked_into	0.00
 eo-app	bin:eo-app	ggb_heroes::tests::placements_stay_on_walkways_and_tower_bays_with_zero_roadway_encroachment	0.00
 eo-app	bin:eo-app	ggb_heroes::tests::provenance_verifies_all_four_hero_glbs_and_stays_under_triangle_budget	0.37
 eo-app	bin:eo-app	ggb_heroes::tests::world_decals_cover_deck_walkways_joints_toll_plaza_and_tower_rust_with_valid_y_bands	0.00
@@ -236,6 +244,18 @@ eo-app	bin:eo-app	kit_doors::tests::every_room_of_the_templated_houses_on_37th_a
 eo-app	bin:eo-app	lifts::tests::the_ridden_car_moves_with_its_ride_and_its_shaft_shows_one_car	0.00
 eo-app	bin:eo-app	lifts::tests::the_right_of_a_car_is_the_right_seen_from_in_it	0.00
 eo-app	bin:eo-app	lifts::tests::update_all_syncs_outside_calls_travel_and_landing_doors_per_floor	0.00
+eo-app	bin:eo-app	map_pois::tests::a_landmark_pin_is_at_its_registry_anchor_only_when_built	0.00
+eo-app	bin:eo-app	map_pois::tests::a_site_is_the_middle_of_its_records	0.63
+eo-app	bin:eo-app	map_pois::tests::the_ferry_building_pin_is_at_its_clock_tower	0.00
+eo-app	bin:eo-app	map_pois::tests::the_fuel_station_pin_is_on_its_canopy_and_goes_to_the_street_beside_it	0.54
+eo-app	bin:eo-app	map_pois::tests::the_garage_marks_are_every_registry_garage_at_its_footprint	0.69
+eo-app	bin:eo-app	map_pois::tests::the_palette_is_harbor_unless_asked_and_the_last_word_wins	0.00
+eo-app	bin:eo-app	map_pois::tests::the_part_of_a_street_outside_a_box_is_cut_at_its_edges	0.00
+eo-app	bin:eo-app	map_pois::tests::the_places_switch_is_on_by_default_and_the_last_word_wins	0.00
+eo-app	bin:eo-app	map_pois::tests::the_rail_lines_are_every_line_and_the_old_tunnel_ways_keep_their_colours	0.33
+eo-app	bin:eo-app	map_pois::tests::the_rail_marks_are_every_underground_way_of_the_city_file	0.64
+eo-app	bin:eo-app	map_pois::tests::the_station_marks_are_the_plan_s_stations_with_their_entrances	0.00
+eo-app	bin:eo-app	map_pois::tests::the_transit_and_layer_switches_are_on_by_default_and_the_last_word_wins	0.00
 eo-app	bin:eo-app	models::supermarket_light_tests::all_interiors_and_landmarks_fit_within_32_volume_budget	0.00
 eo-app	bin:eo-app	models::supermarket_light_tests::the_practicals_encode_their_tubes	0.00
 eo-app	bin:eo-app	net::tests::path_trace_switch_online	0.00
@@ -267,6 +287,7 @@ eo-app	bin:eo-app	play::bridge_road_tests::golden_gate_approach_joints_carry_the
 eo-app	bin:eo-app	play::bridge_road_tests::island_upper_tunnel_entrance_has_an_open_driver_sightline	679.38
 eo-app	bin:eo-app	play::bridge_road_tests::playable_cars_drive_the_bridge_approaches_towers_and_both_bay_decks	92.01
 eo-app	bin:eo-app	play::bridge_road_tests::presidio_portal_is_clear_at_both_terrain_detail_levels	688.20
+eo-app	bin:eo-app	play::gas_station_tests::the_station_loads_into_the_world_and_its_shop_can_be_walked_into	111.59
 eo-app	bin:eo-app	play::house_tests::beaver_street_to_bed_and_top_floor	10.79
 eo-app	bin:eo-app	play::house_tests::blender_bedroom_reads_its_cut_pattern_and_directional_light	21.33
 eo-app	bin:eo-app	play::house_tests::connect_accepts_the_underwater_effect_switches	0.00
@@ -329,6 +350,7 @@ eo-app	bin:eo-app	play::play_defaults_tests::stable_car_shadows_switch_works_in_
 eo-app	bin:eo-app	play::play_defaults_tests::subway_switches_parse_in_every_mode_and_stay_opt_in	0.00
 eo-app	bin:eo-app	play::play_defaults_tests::the_car_rt_maps_switch_parses_in_every_mode_and_stays_opt_in	0.00
 eo-app	bin:eo-app	play::play_defaults_tests::the_kit_look_switches_parse_in_every_mode	0.00
+eo-app	bin:eo-app	play::play_defaults_tests::the_map_marks_switches_parse_in_every_mode	0.00
 eo-app	bin:eo-app	play::play_defaults_tests::the_market_and_rt_refine_are_on_in_play_and_its_shading_stays_opt_in	0.00
 eo-app	bin:eo-app	play::play_defaults_tests::the_reviewed_switches_are_on_in_the_play_look_each_with_its_kill_switch	0.00
 eo-app	bin:eo-app	play::play_defaults_tests::the_underwater_environment_parts_are_opt_in_in_play	0.00
@@ -362,6 +384,7 @@ eo-app	bin:eo-app	play::play_look_tests::the_play_look_plants_the_ground_and_kee
 eo-app	bin:eo-app	play::play_look_tests::the_shop_patrons_are_opt_in_everywhere	0.00
 eo-app	bin:eo-app	play::promenade_tests::coastal_promenades_support_walkers_stair_traversal_and_vehicle_wheels	39.19
 eo-app	bin:eo-app	play::teleport_tests::a_teleport_lands_the_player_where_the_fly_camera_looks_down	474.70
+eo-app	bin:eo-app	play::teleport_tests::every_map_place_of_the_play_world_is_built_there_and_lands	718.14
 eo-app	bin:eo-app	play::trace::tests::a_location_reopens_on_the_same_street_with_the_same_car_and_load	1.39
 eo-app	bin:eo-app	play::trace::tests::replay_checks_the_recorded_pavement_geometry	0.00
 eo-app	bin:eo-app	props::canopy_feed::tests::a_tree_prop_gives_its_species_crown_at_its_scale	0.00
@@ -474,6 +497,7 @@ eo-app	bin:eo-app	tests::bounded_draws_are_opt_in_and_the_off_switch_wins	0.00
 eo-app	bin:eo-app	tests::cc0_resolution_switches_parse_and_restore_2k	0.00
 eo-app	bin:eo-app	tests::every_listed_switch_parses	0.00
 eo-app	bin:eo-app	tests::golden_gate_park_all_expands_respects_overrides_and_keeps_defaults_unchanged	0.00
+eo-app	bin:eo-app	tests::liquid_micro_and_citywide_lakes_default_on_with_kill_switches	0.00
 eo-app	bin:eo-app	tests::liquid_physics_defaults_on_and_kill_switch_restores_off	0.00
 eo-app	bin:eo-app	tests::people_contact_defaults_on_across_tiers_with_kill_switch_and_capsules_on_high	0.00
 eo-app	bin:eo-app	tests::stable_car_shadows_defaults_on_and_kill_switch_restores_off	0.00
@@ -512,6 +536,7 @@ eo-app	bin:eo-app	ui::tests::the_roads_row_is_the_world_switches_and_nothing_els
 eo-app	bin:eo-app	ui::tests::the_stored_tier_expands_as_quality_does	0.00
 eo-app	bin:eo-app	ui::tests::the_ui_line_takes_stable_car_shadows	0.00
 eo-app	bin:eo-app	ui::tests::the_ui_line_takes_the_grade_retune	0.00
+eo-app	bin:eo-app	ui::tests::the_ui_line_takes_the_map_marks_switches	0.00
 eo-app	bin:eo-app	ui::tests::the_ui_line_takes_the_shop_patrons	0.00
 eo-app	bin:eo-app	ui::tests::the_ui_line_takes_the_subway_switches	0.00
 eo-app	bin:eo-app	yards::backs::tests::a_floor_a_metre_up_gets_a_short_flight	0.00
@@ -837,6 +862,7 @@ eo-landmarks	lib	dolores_life::tests::builds_valid_park_life_and_respects_kill_s
 eo-landmarks	lib	dolores_park::tests::builds_valid_hardscape_and_respects_kill_switch	0.10
 eo-landmarks	lib	dolores_park::tests::hardscape_classification_matches_park_features	0.00
 eo-landmarks	lib	dolores_park::tests::pavilion_volumes_eave_practicals_and_acorn_lamps_are_valid	0.08
+eo-landmarks	lib	dolores_park::tests::the_centre_is_inside_the_park_near_its_middle	0.00
 eo-landmarks	lib	dolores_park::tests::walkways_and_bridge_deck_face_upward_and_clear_ground	0.20
 eo-landmarks	lib	dolores_park::tests::walkways_clear_2m_triangulated_terrain_grid_over_bowl_rim	0.44
 eo-landmarks	lib	features::tests::the_cache_folder_follows_the_app	0.00
@@ -883,6 +909,7 @@ eo-landmarks	lib	ground_cover::sand_tests::the_sand_has_the_measured_albedo	0.00
 eo-landmarks	lib	hill_rock::tests::each_lithology_takes_its_colour_and_shapes	0.00
 eo-landmarks	lib	hill_rock::tests::the_coarse_layer_plants_these_rocks_last	0.00
 eo-landmarks	lib	hill_rock::tests::the_scans_claim_only_their_footprints	0.00
+eo-landmarks	lib	inland_water::tests::synthetic_lake_respects_island_hole_and_littoral_gradient	0.00
 eo-landmarks	lib	lift_car::tests::its_buttons_are_within_reach_and_the_emergency_row_is_high_enough	0.00
 eo-landmarks	lib	lift_car::tests::the_car_is_lit_to_the_code_and_its_lenses_carry_their_lamps_flux	0.00
 eo-landmarks	lib	lift_car::tests::the_finished_car_is_a_structure_a_finish_and_its_doors_carry_their_across_coordinate	0.00
@@ -1002,6 +1029,9 @@ eo-landmarks	test:integration	ferry_building::the_corridor_has_its_streetcar_tra
 eo-landmarks	test:integration	ferry_building::the_spec_is_the_city_record_on_the_drawn_plan	0.85
 eo-landmarks	test:integration	grove::the_fourth_pass_keeps_the_summit_and_the_houses_open	4.55
 eo-landmarks	test:integration	grove::the_groves_stand_on_the_mapped_woods	1.51
+eo-landmarks	test:integration	inland_water::all_72_sf_inland_water_bodies_build_valid_littoral_meshes_and_spatial_queries	0.84
+eo-landmarks	test:integration	inland_water::exclude_ggp_partitions_cleanly_with_zero_overlap_against_park	0.83
+eo-landmarks	test:integration	inland_water::landmark_set_wires_citywide_lakes_with_clean_opt_out_and_ggp_filter	3.35
 eo-landmarks	test:integration	landmarks2::the_beach_sand_fits_the_city_shore	0.98
 eo-landmarks	test:integration	landmarks2::the_harbour_docks_float_and_offer_berths	1.04
 eo-landmarks	test:integration	landmarks2::the_open_space_ground_is_the_js_rule	0.55
@@ -1010,7 +1040,9 @@ eo-landmarks	test:integration	landmarks2::the_registry_holds_the_bridges_and_bui
 eo-landmarks	test:integration	landmarks2::the_waterfront_is_built	0.89
 eo-landmarks	test:integration	rail_tunnels::every_tunnel_way_is_a_city_rail_way	0.24
 eo-landmarks	test:integration	rail_tunnels::the_corridor_rails_leave_out_only_the_tunnels	0.49
+eo-landmarks	test:integration	rail_tunnels::the_lines_table_names_each_line_and_every_way_is_a_city_way_with_its_points	0.18
 eo-landmarks	test:integration	rail_tunnels::the_table_lists_the_subways_and_not_the_street_tracks	0.00
+eo-landmarks	test:integration	rail_tunnels::the_underground_ways_are_the_whole_table_with_their_points	0.26
 eo-landmarks	test:integration	subway_art::the_art_leaves_the_deck_its_entrances_and_its_collision	5.33
 eo-landmarks	test:integration	subway_deck::a_walker_reaches_both_platforms_from_the_street	2.23
 eo-landmarks	test:integration	subway_deck::behind_stairs_concourse_alleys_are_solidly_enclosed_with_full_entrance_connectivity	2.22
@@ -1193,6 +1225,7 @@ eo-player	lib	dog_contact::tests::on_foot_player_collides_with_and_nudges_dog_wi
 eo-player	lib	dog_contact::tests::taut_leash_pulls_dog_back_within_lead_length_with_realistic_tension	0.00
 eo-player	lib	lift::tests::shaft_grouping_separates_station_elevators_from_tower_lifts_and_handles_light_curtain	0.00
 eo-player	lib	lift::tests::the_travel_eases_in_and_out_within_its_rated_speed_and_acceleration	0.00
+eo-player	lib	people_contact::tests::a_collider_removed_between_steps_does_not_panic_the_walker_step	0.00
 eo-player	lib	people_contact::tests::near_player_walkers_promote_to_dynamic_bodies_and_report_bumps	0.01
 eo-player	lib	player::tests::closed_landing_doors_block_sprinting_and_jumping_into_empty_shaft	0.00
 eo-player	lib	player::tests::elevator_ride_clamps_3rd_person_camera_inside_cab_and_locks_facing	0.00
@@ -1485,6 +1518,7 @@ eo-props	lib	yards::tests::the_canopy_fills_with_trees_shrubs_and_bed_plants	0.0
 eo-props	test:integration	boats::the_berths_take_boats_that_fit	0.00
 eo-props	test:integration	boats::the_bodies_match_their_provenance	0.00
 eo-props	test:integration	boats::the_motion_word_packs_roll_and_pitch	0.00
+eo-props	test:integration	boats::zero_moored_boats_spawn_inside_golden_gate_south_pier_fender	0.00
 eo-props	test:integration	embarcadero_props::embarcadero_promenade_clears_weeds_and_places_lamps_cafes_trees_and_grates	21.48
 eo-props	test:integration	embarcadero_props::embarcadero_provenance_matches_shipped_glbs	0.03
 eo-props	test:integration	ground_plants_city::ground_plants_on_the_city_are_neighbour_distinct_and_grounded	25.82
@@ -1597,11 +1631,13 @@ eo-render	lib	cc0::tests::city_shader_with_cc0_parses_and_validates	0.69
 eo-render	lib	cc0::tests::dolores_structure_classes_and_optic_tags_resolve	0.00
 eo-render	lib	cc0::tests::every_class_names_a_set	0.00
 eo-render	lib	cc0::tests::garage_floor_switch_restores_old_deck_concrete	0.56
+eo-render	lib	cc0::tests::gas_station_4k_sets_are_strictly_opt_in	0.00
 eo-render	lib	cc0::tests::scoring_pitch_reads_the_standards_table	0.00
 eo-render	lib	cc0::tests::set_a_switches_are_off_unless_asked	0.00
 eo-render	lib	cc0::tests::station_sets_are_4k_verified_and_opt_in	0.00
 eo-render	lib	cc0::tests::structure_class_routes_bridges_landmarks_parks_and_excludes_glass_and_far	0.00
 eo-render	lib	cc0::tests::the_tide_heights_are_drawn_at_the_height_scale	0.00
+eo-render	lib	cc0::tests::uv4k_materials_are_opt_in_and_map_cleanly	0.00
 eo-render	lib	cc0_decals::life_pack_tests::garage_floor_decals_pack_roundtrip_and_respect_kill_switch	0.50
 eo-render	lib	cc0_decals::life_pack_tests::life_decals_take_their_own_cells	0.00
 eo-render	lib	cc0_decals::life_pack_tests::world_decals_pack_y_bands_losslessly_and_isolate_levels	0.45
@@ -1701,6 +1737,7 @@ eo-render	lib	farshore::tests::the_sea_is_fogged_only_past_the_fog_in_use	0.00
 eo-render	lib	farshore::tests::the_shader_validates_with_and_without_the_look	0.04
 eo-render	lib	front_daylight::tests::blends_clear_hours_and_transfers_the_live_overcast_sky	0.00
 eo-render	lib	garage_ceiling::tests::the_ceiling_hangs_its_beams_and_services_over_the_clearance	3.63
+eo-render	lib	garage_clutter::tests::clutter_populates_833_mission_respects_switch_and_drops_at_lod1	1.69
 eo-render	lib	garage_lights::tests::a_deck_entry_holds_what_its_piece_holds	1.49
 eo-render	lib	garage_lights::tests::the_city_shader_takes_the_lenses_glow_only_with_the_feature	0.53
 eo-render	lib	garage_lights::tests::the_light_passes_take_the_luminaires	4.51
@@ -1821,6 +1858,10 @@ eo-render	lib	light_balance::tests::the_lanes_hold_the_lobes_sun_part_at_noon	0.
 eo-render	lib	light_balance::tests::the_off_shader_is_the_on_shader_without_its_blocks	0.00
 eo-render	lib	light_balance::tests::the_switch_parses_last_wins	0.00
 eo-render	lib	light_balance::tests::the_trace_skips_the_film	0.00
+eo-render	lib	light_env::tests::exposure_only_keeps_shader_active_false	0.00
+eo-render	lib	light_env::tests::neutral_default_compiles_out_cleanly	0.00
+eo-render	lib	light_env::tests::parses_clamps_and_rejects_non_finite_values	0.00
+eo-render	lib	light_env::tests::wgsl_validates_with_light_env_active_and_inactive	2.12
 eo-render	lib	light_shadow::tests::the_layout_follows_the_options	0.00
 eo-render	lib	light_shadow::tests::the_records_layouts_match	0.01
 eo-render	lib	light_shadow::tests::the_shaders_parse_and_validate	0.67
@@ -1855,6 +1896,7 @@ eo-render	lib	look::global_lighting_switch_tests::global_lighting_shader_variant
 eo-render	lib	look::hybrid_rooms_tests::hybrid_rooms_and_glass_rt_combos_validate_and_fold_safely	12.48
 eo-render	lib	look::hybrid_rooms_tests::off_by_default_and_compiled_out_completely	1.25
 eo-render	lib	look::lift_car_shader_tests::off_the_sources_hold_none_of_it_and_on_the_city_validates	2.88
+eo-render	lib	look::market_shader_tests::aged_signs_switch_and_shaders_validate	2.61
 eo-render	lib	look::market_shader_tests::dolores_optics_switch_and_shaders_validate	3.50
 eo-render	lib	look::market_shader_tests::interior_enclosure_maps_an_oriented_basis_and_refuses_a_degenerate_one	0.00
 eo-render	lib	look::market_shader_tests::off_the_sources_hold_none_of_it	0.94
@@ -1939,6 +1981,8 @@ eo-render	lib	photo_mode::tests::the_iris_rounds_open_and_the_cat_eye_goes_stopp
 eo-render	lib	photo_mode::tests::the_shader_validates_and_its_uniform_matches	0.00
 eo-render	lib	photo_mode::tests::the_thin_lens_blur_matches_the_depth_of_field_tables	0.00
 eo-render	lib	photo_mode::tests::warm_film_is_a_white_balance_that_keeps_the_sky_blue	0.00
+eo-render	lib	pipeline_threads::tests::pipelines_built_on_workers_draw_the_same_bytes	0.04
+eo-render	lib	pipeline_threads::tests::the_scope	0.00
 eo-render	lib	probe_grid::tests::a_camera_jump_restarts_a_capture_under_way	0.00
 eo-render	lib	probe_grid::tests::a_probe_entering_fades_the_shading_in_from_the_sky	0.00
 eo-render	lib	probe_grid::tests::a_probe_leaving_the_set_fades_out_before_its_slot_is_reused	0.00
@@ -2176,7 +2220,9 @@ eo-render	lib	view_detail::tests::a_turn_widens_the_view_toward_it_and_the_hold_
 eo-render	lib	view_detail::tests::looking_down_sees_every_yaw_and_rank_puts_the_view_first	0.00
 eo-render	lib	view_detail::tests::widened_view_sees_ahead_and_the_sides_not_behind	0.00
 eo-render	lib	water::tests::a_new_plans_numbers_ease_in	0.01
+eo-render	lib	water::tests::baseline_underwater_shader_validates_without_water_optics	0.32
 eo-render	lib	water::tests::foam_lace_shaders_and_atlas_validate_on_and_off	0.87
+eo-render	lib	water::tests::hull_impulses_track_real_velocity_and_bow_stern_wakes	0.00
 eo-render	lib	water::tests::the_submerged_shader_validates_with_each_underwater_switch	3.00
 eo-render	lib	water::tests::water_draw_shader_validates_with_and_without_aaa_buildings	0.15
 eo-render	lib	weathering::tests::the_constants_parse	0.03
@@ -2277,6 +2323,12 @@ eo-render	test:integration	light_shadow::off_the_passes_never_run_and_nothing_is
 eo-render	test:integration	light_shadow::the_selection_is_stable_and_no_frame_draws_more_than_its_budget_of_new_maps	0.00
 eo-render	test:integration	lighting::every_lighting_slot_is_written_and_the_set_resolves	0.00
 eo-render	test:integration	lighting::lighting_options_and_resources_leave_the_frame_unchanged	0.00
+eo-render	test:integration	liquid::gpu_600_substep_stress_deep_seawall_storm_and_impulses	0.00
+eo-render	test:integration	liquid::gpu_impulse_propagation_wake_reflection_and_no_solid_blob	0.00
+eo-render	test:integration	liquid::gpu_lake_at_rest_sloped_beach_seawall_and_obstacle	0.00
+eo-render	test:integration	liquid::gpu_liquid_sim_timestamps_resolve_and_stay_fast	0.00
+eo-render	test:integration	liquid::gpu_phase_memory_saturation_advection_drainage_and_retreat_strandline	0.00
+eo-render	test:integration	liquid::gpu_sliding_window_shift_continuity_and_toroidal_bandwidth	0.00
 eo-render	test:integration	lit_fog::a_lamp_in_fog_lights_the_rays_through_its_light_and_not_the_rays_that_miss_it	0.00
 eo-render	test:integration	lit_fog::a_moving_camera_keeps_the_glow_where_it_stands	0.00
 eo-render	test:integration	lit_fog::a_moving_headlamp_leaves_no_trail	0.00
@@ -2760,6 +2812,7 @@ eo-street	lib	bikeway::tests::the_green_is_inside_the_cfr_box_and_displayable	0.
 eo-street	lib	city::park_width_tests::surveyed_mlk_carriageway_scales_with_the_shared_street_plan	0.78
 eo-street	lib	driveway::tests::fitted_driveway_mouths_meet_the_receiving_pavement_across_both_wheel_tracks	23.91
 eo-street	lib	driveway::tests::grouped_driveway_fit_matches_one_at_a_time_bit_for_bit	42.43
+eo-street	lib	driveway::tests::site_driveway_cuts_standard_two_way_opening_and_yields_overlapping_service_stub	0.00
 eo-street	lib	driveway_cuts::tests::extracts_garages_sf_garages_lots_and_service_drive_throughs	0.08
 eo-street	lib	driveway_cuts::tests::loads_real_sf_garages_and_surface_lots_from_shipped_data	0.07
 eo-street	lib	kerb_stalls::tests::meters_lay_stalls_that_meet_halfway	0.00
@@ -2811,6 +2864,7 @@ eo-street	test:integration	foundation_support::a_foundations_support_is_the_lowe
 eo-street	test:integration	geometry_gate::the_street_geometry_holds_its_scorecard	3227.25
 eo-street	test:integration	geometry_gate_ground_level::the_street_geometry_holds_its_scorecard_with_ground_level	2276.97
 eo-street	test:integration	ground_openings::a_sidewalk_opening_leaves_out_the_faces_inside_it_only	28.29
+eo-street	test:integration	ground_openings::a_site_opening_clips_all_layers_including_carriageways_after_refresh	17.16
 eo-street	test:integration	kerb_stalls::the_metered_kerbs_are_marked_stall_by_stall	22.89
 eo-street	test:integration	lots::the_city_lots_lay_out_near_their_recorded_capacity	0.21
 eo-street	test:integration	market_brick::market_street_walks_are_brick_between_the_embarcadero_and_octavia	17.32
@@ -2968,9 +3022,21 @@ eo-ui	lib	clipper::tests::holding_nfc_tap_for_0_85s_emits_purchase_once_confirms
 eo-ui	lib	clipper::tests::open_defaults_and_fare_selection_via_keys_and_clicks	0.00
 eo-ui	lib	clipper::tests::renders_cleanly_into_painter_within_compact_vertex_budget	0.02
 eo-ui	lib	map::tests::a_still_click_marks_a_pan_does_not_and_a_quick_second_click_goes	0.00
+eo-ui	lib	map::tests::each_line_has_its_class_and_a_hidden_layer_draws_none_of_its_marks	0.79
+eo-ui	lib	map::tests::the_marks_are_the_ways_the_garages_and_the_stations	1.16
 eo-ui	lib	map::tests::the_underground_map_layer_contains_every_vehicle_tunnel_span	1.10
+eo-ui	lib	map_palette::tests::every_palette_reaches_aa_contrast_on_the_map	0.00
 eo-ui	lib	photo::tests::the_picture_is_the_letterbox_opening	0.00
+eo-ui	lib	pins::tests::a_click_on_a_badge_or_its_name_picks_that_place	0.00
+eo-ui	lib	pins::tests::a_pin_is_drawn_at_its_place_and_the_same_size_at_every_zoom	0.00
+eo-ui	lib	pins::tests::a_pin_off_the_map_is_not_placed	0.00
+eo-ui	lib	pins::tests::a_pin_teleports_to_its_place_unless_its_data_names_a_spot	0.00
+eo-ui	lib	pins::tests::a_pin_under_a_card_is_hidden_and_no_name_goes_under_one	0.00
+eo-ui	lib	pins::tests::nearby_pins_cluster_when_zoomed_out_and_part_when_zoomed_in	0.00
+eo-ui	lib	pins::tests::no_name_covers_another_name_a_badge_or_the_chrome	0.00
+eo-ui	lib	pins::tests::the_selected_place_and_the_stations_name_themselves_first	0.00
 eo-ui	lib	screens::tests::a_pixel_on_the_pause_map_is_the_city_point_drawn_there	0.00
+eo-ui	lib	screens::tests::the_card_gives_the_distance_and_the_walking_time	0.00
 eo-ui	lib	settings::tests::a_file_from_before_the_new_rows_stays_readable	0.00
 eo-ui	lib	settings::tests::a_fresh_install_draws_the_default_frame	0.00
 eo-ui	lib	settings::tests::devlogs_setting_defaults_off_and_roundtrips	0.00
@@ -2981,6 +3047,9 @@ eo-ui	lib	settings::tests::the_js_presets_keep_their_rows_and_take_the_tier_of_t
 eo-ui	lib	settings::tests::the_lighting_row_steps_through_the_tiers	0.00
 eo-ui	lib	settings::tests::the_stored_file_round_trips	0.00
 eo-ui	lib	settings::tests::the_world_row_is_not_graphics	0.00
+eo-ui	lib	tests::a_click_on_a_cluster_zooms_in_on_it	0.00
+eo-ui	lib	tests::a_click_on_a_place_pin_marks_the_place_and_a_second_goes_there	0.01
+eo-ui	lib	tests::a_layer_toggle_hides_its_marks_and_the_choice_is_kept	0.00
 eo-ui	lib	tests::hud_state_default_has_no_clipper_badge	0.00
 eo-ui	lib	tests::ui_clipper_kiosk_full_lifecycle_blur_purchase_and_dismiss	0.00
 eo-water	lib	bathymetry::tests::a_plane_beach_matches_snell_and_the_ray_spacing	0.34
@@ -3021,6 +3090,7 @@ eo-water	lib	optics::tests::mean_fresnel_limits	0.00
 eo-water	lib	optics::tests::spectral_integration_is_a_ratio_to_daylight	0.00
 eo-water	lib	optics::tests::the_bay_is_green_and_the_coast_blue	0.00
 eo-water	lib	optics::tests::the_turbid_bay_is_green_teal_and_hides_its_bottom	0.00
+eo-water	lib	surf_strip::tests::bay_beaches_do_not_chain_into_pacific_strips	0.00
 eo-water	lib	surf_strip::tests::cover_hands_over_inside_the_field_cap	0.00
 eo-water	lib	surf_strip::tests::travel_time_runs_shoreward_and_inverts	0.00
 eo-water	lib	surf_strip::tests::waves_break_on_the_bars_and_shore	0.00
