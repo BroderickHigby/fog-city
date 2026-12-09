@@ -610,8 +610,14 @@ python3 tools/bench_ab.py compare --base A1.json A2.json --new B1.json B2.json -
 Per path it gives the GPU frame (the sum of `gpu_serial_ms`, each pass's
 serial share), the fastest render-thread CPU frame (encode + submit, plus the
 streaming pump), the pass that moved most, and a verdict against the spread
-between runs of one side. `EO_RUN_WRAPPER` names a command to start each run
-with, such as a local queue. Its tests:
+between runs of one side (never under 0.2 ms GPU and 0.35 ms CPU, the largest
+same-build differences measured). Other work on the CPU leaves these numbers
+alone; another process drawing on the GPU at the same time does not (1.1 to
+1.9 ms added, 2026-12-08), so a run more than 0.5 ms above its side's lowest
+is set aside and `run` repeats just those paths. `EO_RUN_WRAPPER` names a
+command to start each run with, such as a local queue; `EO_BENCH_POSES` adds
+held cameras at the poses of a `--shots` file as paths `pose-<name>`. Its
+tests, and those of `tools/cargo_test_summary.py`:
 `python3 -I -m unittest discover -s tools/tests`.
 
 Neither needs `--bench`. Every world switch and kill switch applies, and
