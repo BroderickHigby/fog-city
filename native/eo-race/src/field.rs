@@ -289,6 +289,9 @@ pub struct DriveRule {
     pub reset_s: f64,
     pub lost_m: f64,
     pub lost_s: f64,
+    /// Wide of the course (past its edge, short of lost) for this long: put back.
+    pub wide_m: f64,
+    pub wide_s: f64,
     pub watch_s: f64,
     pub watch_m: f64,
     pub quiet: f64,
@@ -317,6 +320,8 @@ pub const DRIVE: DriveRule = DriveRule {
     reset_s: 6.0,
     lost_m: 25.0,
     lost_s: 3.0,
+    wide_m: 12.0,
+    wide_s: 2.0,
     watch_s: 8.0,
     watch_m: 6.0,
     quiet: 600.0,
@@ -384,6 +389,8 @@ pub struct Driver {
     pub t: f64,
     pub stuck: f64,
     pub lost: f64,
+    /// Seconds wide of the course (`DriveRule::wide_m`).
+    pub wide: f64,
     pub watch: (f64, f64),
     pub mistake_at: f64,
     pub mistake: Option<(bool, f64)>,
@@ -414,7 +421,7 @@ impl Driver {
     pub fn new(style: Style, seed: u32, s: f64, offset: f64) -> Driver {
         let mut rng = Seeded::new(seed);
         let first = style.mistakes.0 + rng.next() * (style.mistakes.1 - style.mistakes.0);
-        Driver { style, rng, s, offset, want: offset, mode: Mode::Race, t: 0.0, stuck: 0.0, lost: 0.0, watch: (0.0, s), mistake_at: first, mistake: None, clock: 0.0, band: 1.0, boost: false, reset: false }
+        Driver { style, rng, s, offset, want: offset, mode: Mode::Race, t: 0.0, stuck: 0.0, lost: 0.0, wide: 0.0, watch: (0.0, s), mistake_at: first, mistake: None, clock: 0.0, band: 1.0, boost: false, reset: false }
     }
 
     /// Put back on the course at `s` (the host moved the car).
@@ -426,6 +433,7 @@ impl Driver {
         self.t = 0.0;
         self.stuck = 0.0;
         self.lost = 0.0;
+        self.wide = 0.0;
         self.watch = (self.clock, s);
         self.reset = false;
     }
@@ -471,7 +479,10 @@ impl Driver {
             }
             self.watch = (self.clock, self.s);
         }
-        if self.lost > DRIVE.lost_s {
+        // wide: off the course past its edge (a corner run wide into a wall or a kerb), not lost
+        // but not coming back on its own either
+        self.wide = if near.dist > DRIVE.wide_m { self.wide + dt } else { 0.0 };
+        if self.lost > DRIVE.lost_s || self.wide > DRIVE.wide_s {
             self.reset = true;
         }
         if self.mode == Mode::Reverse {
