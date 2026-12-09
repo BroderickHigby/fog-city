@@ -560,7 +560,7 @@ impl StreetscapeWorld {
                 .iter()
                 .map(|l| sections[l.corridor_idx].max_carriage_half())
                 .fold(4.0_f64, f64::max);
-            let pad = max_h + 12.0;
+            let pad = max_h + 24.0;
             let tx0 = ((cl.center[0] - pad) / tile_m).floor() as i32;
             let tx1 = ((cl.center[0] + pad) / tile_m).floor() as i32;
             let tz0 = ((cl.center[1] - pad) / tile_m).floor() as i32;
@@ -684,6 +684,108 @@ impl StreetscapeWorld {
             let c = &topo.network.corridors[ci];
             selected_clusters.insert(c.start_cluster);
             selected_clusters.insert(c.end_cluster);
+        }
+        // Guarantee complete identical leg fans & neighbor junction/corridor shedding context
+        // for EVERY cluster/corridor near tile `key`'s border so adjacent 128 m tiles solve
+        // identical junctions, shedding decisions, and nearest-road sidewalk heights along
+        // their shared border!
+        let border_cl_pad = 36.0;
+        let border_corr_pad = 24.0;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                if dx == 0 && dz == 0 {
+                    continue;
+                }
+                let nk = (key.0 + dx, key.1 + dz);
+                if let Some(n_cls) = topo.tile_clusters.get(&nk) {
+                    for &cl_idx in n_cls {
+                        if let Some(cl) = topo.network.clusters.get(cl_idx) {
+                            if cl.center[0] >= tile_mn[0] - border_cl_pad
+                                && cl.center[0] <= tile_mx[0] + border_cl_pad
+                                && cl.center[1] >= tile_mn[1] - border_cl_pad
+                                && cl.center[1] <= tile_mx[1] + border_cl_pad
+                            {
+                                selected_clusters.insert(cl_idx);
+                            }
+                        }
+                    }
+                }
+                if let Some(n_corrs) = topo.tile_corridors.get(&nk) {
+                    for &ci in n_corrs {
+                        if let Some(c) = topo.network.corridors.get(ci) {
+                            let (cmn, cmx) = geom2d::bbox(&c.points);
+                            if cmx[0] >= tile_mn[0] - border_corr_pad
+                                && cmn[0] <= tile_mx[0] + border_corr_pad
+                                && cmx[1] >= tile_mn[1] - border_corr_pad
+                                && cmn[1] <= tile_mx[1] + border_corr_pad
+                            {
+                                core_corridors.insert(ci);
+                                selected_clusters.insert(c.start_cluster);
+                                selected_clusters.insert(c.end_cluster);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Expand complete leg fans for every cluster within `border_cl_pad` AND for both endpoint
+        // clusters of every corridor passing within `16 m` of tile `key`'s border, so border
+        // shedding (`build_junctions_and_shed`) agrees 100% identically across adjacent 128 m tiles!
+        let mut border_endpoint_clusters: std::collections::BTreeSet<usize> =
+            std::collections::BTreeSet::new();
+        for &ci in &core_corridors {
+            let c = &topo.network.corridors[ci];
+            let (cmn, cmx) = geom2d::bbox(&c.points);
+            if cmx[0] >= tile_mn[0] - 16.0
+                && cmn[0] <= tile_mx[0] + 16.0
+                && cmx[1] >= tile_mn[1] - 16.0
+                && cmn[1] <= tile_mx[1] + 16.0
+            {
+                border_endpoint_clusters.insert(c.start_cluster);
+                border_endpoint_clusters.insert(c.end_cluster);
+            }
+        }
+        for cl_idx in border_endpoint_clusters {
+            if let Some(cl) = topo.network.clusters.get(cl_idx) {
+                for leg in &cl.legs {
+                    core_corridors.insert(leg.corridor_idx);
+                }
+            }
+        }
+        for &ci in &core_corridors {
+            let c = &topo.network.corridors[ci];
+            selected_clusters.insert(c.start_cluster);
+            selected_clusters.insert(c.end_cluster);
+        }
+        for _hop in 0..2 {
+            let near_tile_clusters: Vec<usize> = selected_clusters
+                .iter()
+                .copied()
+                .filter(|&cl_idx| {
+                    topo.network.clusters.get(cl_idx).is_some_and(|cl| {
+                        cl.center[0] >= tile_mn[0] - border_cl_pad
+                            && cl.center[0] <= tile_mx[0] + border_cl_pad
+                            && cl.center[1] >= tile_mn[1] - border_cl_pad
+                            && cl.center[1] <= tile_mx[1] + border_cl_pad
+                    })
+                })
+                .collect();
+            let prev_c = core_corridors.len();
+            for cl_idx in near_tile_clusters {
+                if let Some(cl) = topo.network.clusters.get(cl_idx) {
+                    for leg in &cl.legs {
+                        core_corridors.insert(leg.corridor_idx);
+                    }
+                }
+            }
+            for &ci in &core_corridors {
+                let c = &topo.network.corridors[ci];
+                selected_clusters.insert(c.start_cluster);
+                selected_clusters.insert(c.end_cluster);
+            }
+            if core_corridors.len() == prev_c {
+                break;
+            }
         }
         // Pull every `LevelSeam` touching ANY selected cluster or corridor (iterated to fixed
         // point for multi-level L3<->L2<->L1<->L0 chains) so elevated profiles weld identically!

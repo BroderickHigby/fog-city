@@ -651,3 +651,174 @@ fn streetscape_far_surface_world_avoids_streetscape_solves_and_honors_far_lod_sw
         "--streetscape-far-lod must return the full streetscape StreetWorld"
     );
 }
+
+/// Wave 6A seamless connections regression test:
+/// 1. All 6 #62 128 m tile-border pairs (Castro, Market&2nd-13, Market&2nd-14, Octavia, Lombard,
+///    Market&VanNess-03) hold `<= 5.0 mm` matched border height parity (`0` steps > 5 mm).
+/// 2. Market & Van Ness `(-1, 2)` wedge buildings anchor foundation skirts solidly below lowest
+///    adjacent sidewalk/carpet/edge_ground (`bottom_y < support_min`), and empty urban parcel /
+///    apron cheeks emit concrete `CurbTop` edging + `RetainingWall` closure.
+/// 3. Embarcadero & Mission `(18, -14)` holds `0` shared-edge carriageway height steps > 2 mm.
+/// 4. Parks & steep SF hillsides (Alamo Square, Dolores Park, Golden Gate Park, Patricia's Green,
+///    Twin Peaks) emit grounded concrete `CurbTop` edging + `RetainingWall` skirts with zero
+///    bare-grey mud verge ramps in Golden Gate Park.
+#[test]
+fn wave6a_seamless_borders_building_corners_and_parks() {
+    let w = build_real_sf_streetscape_world();
+    let paths = DataPaths::discover().unwrap();
+    let city = City::load(&paths).unwrap();
+    let geo = eo_data::geo::GeoFrame::of_city(&city.meta);
+
+    // 1. All 6 #62 128 m tile-border pairs stay <= 5.0 mm!
+    let pairs = [
+        ("Castro", (-14, 15), (-13, 15)),
+        ("Market&2nd-13", (14, -13), (15, -13)),
+        ("Market&2nd-14", (14, -14), (15, -14)),
+        ("Octavia", (-3, 6), (-3, 7)),
+        ("Lombard", (0, -26), (0, -25)),
+        ("Market&VanNess-03", (0, 3), (1, 3)),
+    ];
+    for (label, ka, kb) in pairs {
+        let ma = w.tile_mesh(ka);
+        let mb = w.tile_mesh(kb);
+        let vert = kb.0 == ka.0 + 1;
+        let mut max_mm = 0.0f64;
+        let mut gt5 = 0usize;
+        for step in 1..128 {
+            let seam_p = if vert {
+                [kb.0 as f64 * STREET_TILE_M, ka.1 as f64 * STREET_TILE_M + step as f64]
+            } else {
+                [ka.0 as f64 * STREET_TILE_M + step as f64, kb.1 as f64 * STREET_TILE_M]
+            };
+            let (pa, pb) = if vert {
+                ([seam_p[0] - 0.005, seam_p[1]], [seam_p[0] + 0.005, seam_p[1]])
+            } else {
+                ([seam_p[0], seam_p[1] - 0.005], [seam_p[0], seam_p[1] + 0.005])
+            };
+            if let (Some((la, ya)), Some((lb, yb))) = (
+                hard_surface_at(&ma, pa[0], pa[1]),
+                hard_surface_at(&mb, pb[0], pb[1]),
+            ) {
+                if la == lb && matches!(la, Layer::Carriageway | Layer::Sidewalk | Layer::Ramp) {
+                    let dy_mm = (ya - yb).abs() * 1000.0;
+                    max_mm = max_mm.max(dy_mm);
+                    if dy_mm > 5.0 {
+                        gt5 += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("  Wave6A border {label} ({ka:?}/{kb:?}): >5mm={gt5}, max={max_mm:.2}mm");
+        assert_eq!(
+            gt5, 0,
+            "{label} ({ka:?}/{kb:?}) had {gt5} matched border steps > 5.0 mm (max {max_mm:.2} mm)"
+        );
+    }
+
+    // 2. Market & Van Ness (-1, 2): wedge building foundation grounding + concrete back-of-walk closure.
+    let [mx, mz] = geo.plan_xz(37.7750298, -122.4196559);
+    let mkey = eo_street::tile_key(mx, mz);
+    let m_mkt = w.tile_mesh(mkey);
+    let ret_mkt = m_mkt
+        .semantics
+        .iter()
+        .filter(|s| s.surface_kind == eo_streetscape::SurfaceKind::RetainingWall as u8)
+        .count()
+        / 3;
+    let curbtop_mkt = m_mkt.layers.iter().filter(|&&l| l == Layer::CurbTop).count();
+    assert!(
+        ret_mkt >= 20 && curbtop_mkt >= 100,
+        "Market & Van Ness (-1,2) must emit grounded concrete CurbTop ({curbtop_mkt}) & RetainingWall ({ret_mkt}) closures"
+    );
+    let mut grounded_bldgs = 0usize;
+    for b in &city.buildings {
+        let r: Vec<[f64; 2]> = b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
+        if r.len() < 3 {
+            continue;
+        }
+        let cx = r.iter().map(|p| p[0]).sum::<f64>() / r.len() as f64;
+        let cz = r.iter().map(|p| p[1]).sum::<f64>() / r.len() as f64;
+        if (cx - mx).hypot(cz - mz) < 40.0 {
+            let fl = w.street_front_floor(&r, None);
+            let fnd = w.foundation(&r, fl.y, w.o.archetype_foundation_skirt_m);
+            let min_eg = r
+                .iter()
+                .map(|p| w.edge_ground(p[0], p[1]).min(w.carpet_y(p[0], p[1])))
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                fnd.support_min <= min_eg + 1e-4 && fnd.bottom_y <= fnd.support_min - w.o.foundation_embed_m + 1e-4,
+                "Market & Van Ness building at ({cx:.1},{cz:.1}) foundation must anchor below lowest terrain/walk: bot={:.3} sup={:.3} min_eg={:.3}",
+                fnd.bottom_y, fnd.support_min, min_eg
+            );
+            grounded_bldgs += 1;
+        }
+    }
+    assert!(grounded_bldgs >= 2, "expected nearby Market & Van Ness buildings checked");
+
+    // 3. Embarcadero & Mission (18, -14): 0 shared-edge carriageway height steps > 2.0 mm.
+    let [ex, ez] = geo.plan_xz(37.79361, -122.39276);
+    let ekey = eo_street::tile_key(ex, ez);
+    let em = w.tile_mesh(ekey);
+    let qpt = |p: [f64; 3]| ((p[0] * 100.0).round() as i64, (p[2] * 100.0).round() as i64);
+    let mut edge_map: HashMap<((i64, i64), (i64, i64)), Vec<([f64; 3], [f64; 3])>> = HashMap::new();
+    for (t, &l) in em.layers.iter().enumerate() {
+        if l != Layer::Carriageway {
+            continue;
+        }
+        let ids = [em.indices[3 * t] as usize, em.indices[3 * t + 1] as usize, em.indices[3 * t + 2] as usize];
+        let pts = ids.map(|i| [em.positions[i][0] as f64, em.positions[i][1] as f64, em.positions[i][2] as f64]);
+        let cx = (pts[0][0] + pts[1][0] + pts[2][0]) / 3.0;
+        let cz = (pts[0][2] + pts[1][2] + pts[2][2]) / 3.0;
+        if (cx - ex).hypot(cz - ez) < 28.0 {
+            for k in 0..3 {
+                let (a, b) = (pts[k], pts[(k + 1) % 3]);
+                let (qa, qb) = (qpt(a), qpt(b));
+                let ek = if qa <= qb { (qa, qb) } else { (qb, qa) };
+                edge_map.entry(ek).or_default().push((a, b));
+            }
+        }
+    }
+    let mut shared_steps_gt2mm = 0usize;
+    for list in edge_map.values() {
+        if list.len() == 2 {
+            let ((a0, b0), (a1, b1)) = (list[0], list[1]);
+            let dy = if (a0[0] - a1[0]).hypot(a0[2] - a1[2]) < 0.02 {
+                (a0[1] - a1[1]).abs().max((b0[1] - b1[1]).abs())
+            } else {
+                (a0[1] - b1[1]).abs().max((b0[1] - a1[1]).abs())
+            };
+            if dy > 0.002 {
+                shared_steps_gt2mm += 1;
+            }
+        }
+    }
+    assert_eq!(
+        shared_steps_gt2mm, 0,
+        "Embarcadero & Mission carriageway must have 0 shared-edge height steps > 2.0 mm"
+    );
+
+    // 4. Parks & hillsides: continuous CurbTop edging + RetainingWall skirts where grade steps exist.
+    for (name, lat, lon, min_ret, max_verge) in [
+        ("Alamo Square", 37.7763, -122.4346, 0usize, usize::MAX),
+        ("Dolores Park", 37.7596, -122.4269, 10, usize::MAX),
+        ("Golden Gate Park", 37.7694, -122.4862, 50, 0),
+        ("Patricia's Green", 37.7765, -122.4243, 200, 100),
+        ("Twin Peaks", 37.7628, -122.4446, 150, 200),
+    ] {
+        let [px, pz] = geo.plan_xz(lat, lon);
+        let pk = eo_street::tile_key(px, pz);
+        let pm = w.tile_mesh(pk);
+        let verge_tris = pm.layers.iter().filter(|&&l| l == Layer::Verge).count();
+        let curbtop_tris = pm.layers.iter().filter(|&&l| l == Layer::CurbTop).count();
+        let ret_tris = pm
+            .semantics
+            .iter()
+            .filter(|s| s.surface_kind == eo_streetscape::SurfaceKind::RetainingWall as u8)
+            .count()
+            / 3;
+        assert!(
+            curbtop_tris > 100 && ret_tris >= min_ret && verge_tris <= max_verge,
+            "{name} {pk:?}: curbtop={curbtop_tris} retwall={ret_tris} (min {min_ret}) verge={verge_tris} (max {max_verge})"
+        );
+    }
+}

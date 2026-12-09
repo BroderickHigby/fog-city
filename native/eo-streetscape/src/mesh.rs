@@ -845,7 +845,11 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                 .sum()
         })
         .collect();
-    corr_order.sort_by(|&a, &b| corr_areas[b].total_cmp(&corr_areas[a]).then_with(|| a.cmp(&b)));
+    corr_order.sort_by(|&a, &b| {
+        corr_areas[b]
+            .total_cmp(&corr_areas[a])
+            .then_with(|| net.corridors[a].id.cmp(&net.corridors[b].id))
+    });
     let mut corr_rank = vec![0usize; jlayout.trimmed_corridors.len()];
     for (r, &ci) in corr_order.iter().enumerate() {
         corr_rank[ci] = r;
@@ -863,7 +867,11 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             .len()
             .cmp(&jlayout.junctions[a].leg_mouths.len())
             .then_with(|| j_areas[b].total_cmp(&j_areas[a]))
-            .then_with(|| a.cmp(&b))
+            .then_with(|| {
+                jlayout.junctions[a]
+                    .cluster_id
+                    .cmp(&jlayout.junctions[b].cluster_id)
+            })
     });
     let mut j_rank = vec![0usize; jlayout.junctions.len()];
     for (r, &ji) in j_order.iter().enumerate() {
@@ -1330,6 +1338,111 @@ pub(crate) fn build_meshes_lod_full_for_tile(
         };
         let (base_l, base_r) = strip_carriageway_extents(sec);
 
+        // Precompute shared longitudinal `s`-breaks across ALL carriageway strips of an unclipped
+        // corridor (from dashed bikeway conflict zones + raised median bullnoses) so adjacent
+        // `Gutter`, `BikeLane`, `Asphalt`, and `Median` strips split at identical stations with
+        // ZERO T-junction hairline seams on curved SF terrain!
+        let mut corr_shared_breaks: Vec<f64> = Vec::new();
+        if !tc.seam_clipped {
+            let cz_len = rule_metrics.conflict_zone_m;
+            let dash_m = rule_metrics.dotted_line_m.max(0.5);
+            let gap_m = rule_metrics.dotted_gap_m.max(0.5);
+            let period = dash_m + gap_m;
+            let n_segs_c = tc.centerline.len().saturating_sub(1);
+            for st in sec.strips.iter().filter(|s| s.kind.is_carriageway()) {
+                if st.kind == StripKind::BikeOnly
+                    && c.level_id == 0
+                    && total_len >= cz_len * 1.65
+                {
+                    let mut ranges = Vec::new();
+                    if st.direction >= 0 && tc.trim_end_m > 0.1 {
+                        ranges.push(((total_len - cz_len).max(0.0), total_len));
+                    }
+                    if st.direction <= 0 && tc.trim_start_m > 0.1 {
+                        ranges.push((0.0, cz_len.min(total_len)));
+                    }
+                    for (z0, z1) in ranges {
+                        corr_shared_breaks.push(z0);
+                        corr_shared_breaks.push(z1);
+                        let n_p = ((z1 - z0).max(0.0) / period).ceil() as usize;
+                        for k in 0..=n_p {
+                            let base = z0 + (k as f64) * period;
+                            for cand in [base, base + dash_m] {
+                                if cand > z0 + 1e-3 && cand < z1 - 1e-3 {
+                                    corr_shared_breaks.push(cand);
+                                }
+                            }
+                        }
+                    }
+                }
+                let is_med = matches!(
+                    st.kind,
+                    StripKind::Median | StripKind::RefugeIsland | StripKind::TransitPlatform
+                );
+                if is_med && sec.has_kerb && n_segs_c > 0 {
+                    let s0_span = cum[1] - cum[0];
+                    let nl0 = (heights.curb_height_m * 0.6).min(0.25 * s0_span);
+                    if nl0 > 1e-3 && cum[0] + nl0 < cum[1] - 1e-3 {
+                        corr_shared_breaks.push(cum[0] + nl0);
+                    }
+                    let last_span = cum[n_segs_c] - cum[n_segs_c - 1];
+                    let nl1 = (heights.curb_height_m * 0.6).min(0.25 * last_span);
+                    if nl1 > 1e-3 && cum[n_segs_c] - nl1 > cum[n_segs_c - 1] + 1e-3 {
+                        corr_shared_breaks.push(cum[n_segs_c] - nl1);
+                    }
+                }
+            }
+            corr_shared_breaks.sort_by(|x, y| x.total_cmp(y));
+            corr_shared_breaks.dedup_by(|x, y| (*x - *y).abs() < 1e-3);
+        }
+
+        // For seam-clipped corridors, precompute clipped strip boundary vertices so adjacent
+        // `Gutter`, `BikeLane`, and `Asphalt` strips weld vertex-for-vertex with zero T-junctions.
+        let mut seam_clip_pins: Vec<P2> = Vec::new();
+        if tc.seam_clipped {
+            let n_segs_c = tc.centerline.len().saturating_sub(1);
+            for st in sec.strips.iter().filter(|s| s.kind.is_carriageway()) {
+                let scale_u_p = |u: f64, ds: f64| -> f64 {
+                    if u >= 0.0 {
+                        u * (sec.carriageway_half_right_at(s0 + ds) * tc.right_scale / base_r)
+                    } else {
+                        u * (sec.carriageway_half_left_at(s0 + ds) * tc.left_scale / base_l)
+                    }
+                };
+                let spans_p: Vec<(f64, f64)> = if st.u_lo < -0.05 && st.u_hi > 0.05 {
+                    vec![(st.u_lo, 0.0), (0.0, st.u_hi)]
+                } else {
+                    vec![(st.u_lo, st.u_hi)]
+                };
+                for (su_lo, su_hi) in spans_p {
+                    let elo: Vec<P2> = tc
+                        .centerline
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &p)| add(p, scale(station_vecs[i], scale_u_p(su_lo, cum[i]))))
+                        .collect();
+                    let ehi: Vec<P2> = tc
+                        .centerline
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &p)| add(p, scale(station_vecs[i], scale_u_p(su_hi, cum[i]))))
+                        .collect();
+                    for i in 0..n_segs_c {
+                        let mut q2 = vec![elo[i], elo[i + 1], ehi[i + 1], ehi[i]];
+                        crate::geom2d::ensure_positive_winding(&mut q2);
+                        for clip_poly in tc.all_carriageway_polygons() {
+                            for cl in crate::geom2d::poly_intersection(&q2, clip_poly) {
+                                seam_clip_pins.extend_from_slice(&cl.outer);
+                                for h in &cl.holes {
+                                    seam_clip_pins.extend_from_slice(h);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Emit carriageway strips between `[-carriage_left, +carriage_right]`.
         let mut lane_counter: u16 = 0;
         for strip in sec.strips.iter().filter(|s| s.kind.is_carriageway()) {
@@ -1609,20 +1722,47 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                                 for k in 0..cn {
                                     let a = clipped.outer[k];
                                     let b = clipped.outer[(k + 1) % cn];
-                                    sub_outer.push(a);
-                                    let elen = (b[0] - a[0]).hypot(b[1] - a[1]);
-                                    if elen > 2.5 && !on_corridor_mouth(a, b) {
-                                        let steps = (elen / 2.5).ceil() as usize;
-                                        for s in 1..steps {
-                                            let t = s as f64 / steps as f64;
-                                            sub_outer.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                                    let is_mouth = on_corridor_mouth(a, b);
+                                    if is_mouth {
+                                        sub_outer.push(a);
+                                        continue;
+                                    }
+                                    let mut on_edge: Vec<(f64, P2)> = Vec::new();
+                                    for &pin in &seam_clip_pins {
+                                        let (q, t, d) = crate::geom2d::project_point_to_segment(pin, a, b);
+                                        if d <= 0.004 && t > 1e-4 && t < 1.0 - 1e-4 {
+                                            on_edge.push((t, q));
+                                        }
+                                    }
+                                    on_edge.sort_by(|x, y| x.0.total_cmp(&y.0));
+                                    let mut chain = Vec::with_capacity(on_edge.len() + 2);
+                                    chain.push(a);
+                                    for (_, pt) in on_edge {
+                                        if dist(*chain.last().unwrap(), pt) > 1e-3 && dist(pt, b) > 1e-3 {
+                                            chain.push(pt);
+                                        }
+                                    }
+                                    chain.push(b);
+                                    for span in chain.windows(2) {
+                                        let (p0, p1) = (span[0], span[1]);
+                                        sub_outer.push(p0);
+                                        let elen = dist(p0, p1);
+                                        if elen > 2.5 {
+                                            let steps = (elen / 2.5).ceil() as usize;
+                                            for s in 1..steps {
+                                                let t = s as f64 / steps as f64;
+                                                sub_outer.push([
+                                                    p0[0] + (p1[0] - p0[0]) * t,
+                                                    p0[1] + (p1[1] - p0[1]) * t,
+                                                ]);
+                                            }
                                         }
                                     }
                                 }
                                 let sub_holes: Vec<Vec<P2>> = clipped
                                     .holes
                                     .iter()
-                                    .map(|h| subdivide_ring_edges(h, 2.5))
+                                    .map(|h| subdivide_ring_with_pins(h, 2.5, &seam_clip_pins))
                                     .collect();
                                 let (cv, ct) = triangulate_polygon(&sub_outer, &sub_holes);
                                 for tri in ct {
@@ -1710,6 +1850,11 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                                     }
                                 }
                             }
+                            for &sb_extra in &corr_shared_breaks {
+                                if sb_extra > sa + 1e-3 && sb_extra < sb - 1e-3 {
+                                    breaks.push(sb_extra);
+                                }
+                            }
                             breaks.sort_by(|x, y| x.total_cmp(y));
                             breaks.dedup_by(|x, y| (*x - *y).abs() < 1e-3);
                             let span_s = (sb - sa).max(1e-6);
@@ -1775,6 +1920,11 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                             if i + 1 == n_segs && nose_len > 1e-3 && sb - nose_len > sa + 1e-3 {
                                 s_cuts.push(sb - nose_len);
                             }
+                            for &sb_extra in &corr_shared_breaks {
+                                if sb_extra > sa + 1e-3 && sb_extra < sb - 1e-3 {
+                                    s_cuts.push(sb_extra);
+                                }
+                            }
                             s_cuts.sort_by(|x, y| x.total_cmp(y));
                             s_cuts.dedup_by(|x, y| (*x - *y).abs() < 1e-4);
                             let span_s = (sb - sa).max(1e-6);
@@ -1839,8 +1989,51 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                                 }
                             }
                         } else {
-                            emit_tri!([p00, p10, p11], rgba, skind, [s00, s10, s11]);
-                            emit_tri!([p00, p11, p01], rgba, skind, [s00, s11, s01]);
+                            let seg_breaks: Vec<f64> = corr_shared_breaks
+                                .iter()
+                                .copied()
+                                .filter(|&sv| sv > sa + 1e-3 && sv < sb - 1e-3)
+                                .collect();
+                            if seg_breaks.is_empty() {
+                                emit_tri!([p00, p10, p11], rgba, skind, [s00, s10, s11]);
+                                emit_tri!([p00, p11, p01], rgba, skind, [s00, s11, s01]);
+                            } else {
+                                let mut cuts = Vec::with_capacity(seg_breaks.len() + 2);
+                                cuts.push(sa);
+                                cuts.extend(seg_breaks);
+                                cuts.push(sb);
+                                let span_s = (sb - sa).max(1e-6);
+                                let lerp2 = |a: P2, b: P2, t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                                for sw in cuts.windows(2) {
+                                    let (s_a, s_b) = (sw[0], sw[1]);
+                                    let ta = ((s_a - sa) / span_s).clamp(0.0, 1.0);
+                                    let tb = ((s_b - sa) / span_s).clamp(0.0, 1.0);
+                                    let elo_a = lerp2(edge_lo[i], edge_lo[i + 1], ta);
+                                    let ehi_a = lerp2(edge_hi[i], edge_hi[i + 1], ta);
+                                    let elo_b = lerp2(edge_lo[i], edge_lo[i + 1], tb);
+                                    let ehi_b = lerp2(edge_hi[i], edge_hi[i + 1], tb);
+                                    let ula = u_lo_a + (u_lo_b - u_lo_a) * ta;
+                                    let uha = u_hi_a + (u_hi_b - u_hi_a) * ta;
+                                    let ulb = u_lo_a + (u_lo_b - u_lo_a) * tb;
+                                    let uhb = u_hi_a + (u_hi_b - u_hi_a) * tb;
+                                    let hla = hl_a + (hl_b - hl_a) * ta;
+                                    let hra = hr_a + (hr_b - hr_a) * ta;
+                                    let hlb = hl_a + (hl_b - hl_a) * tb;
+                                    let hrb = hr_a + (hr_b - hr_a) * tb;
+                                    let da_i = da + (db - da) * ta;
+                                    let db_i = da + (db - da) * tb;
+                                    let q00 = [elo_a[0], eval_y(elo_a, da_i, ula, hla, hra) + median_lift, elo_a[1]];
+                                    let q01 = [ehi_a[0], eval_y(ehi_a, da_i, uha, hla, hra) + median_lift, ehi_a[1]];
+                                    let q10 = [elo_b[0], eval_y(elo_b, db_i, ulb, hlb, hrb) + median_lift, elo_b[1]];
+                                    let q11 = [ehi_b[0], eval_y(ehi_b, db_i, uhb, hlb, hrb) + median_lift, ehi_b[1]];
+                                    let qs00 = make_sem(s_a, ula, wheel_lo, gutter_dist(ula, hla, hra));
+                                    let qs01 = make_sem(s_a, uha, wheel_hi, gutter_dist(uha, hla, hra));
+                                    let qs10 = make_sem(s_b, ulb, wheel_lo, gutter_dist(ulb, hlb, hrb));
+                                    let qs11 = make_sem(s_b, uhb, wheel_hi, gutter_dist(uhb, hlb, hrb));
+                                    emit_tri!([q00, q10, q11], rgba, skind, [qs00, qs10, qs11]);
+                                    emit_tri!([q00, q11, q01], rgba, skind, [qs00, qs11, qs01]);
+                                }
+                            }
                         }
                     }
                 }
@@ -3544,10 +3737,11 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             best
         };
 
-        // Subdivide every junction perimeter edge (especially wide arterial leg mouths and
-        // 128 m tile border cuts!) at exact corridor strip boundaries plus <= 2.0 m steps so
-        // earcut never bridges a 30 m crowned boulevard mouth with a single sagging chord!
-        let subdivide_j_ring = |ring: &[P2], match_mouths: bool| -> Vec<P2> {
+        // Subdivide every junction perimeter edge (especially wide arterial leg mouths,
+        // `JunctionPad <-> Gutter / BikeLane` boundaries, and 128 m tile border cuts!) at exact
+        // shared boundary pins + corridor strip boundaries + <= 2.0 m steps so adjacent surfaces
+        // weld vertex-for-vertex with ZERO T-junction hairline cracks across the gutter lip kink!
+        let subdivide_j_ring = |ring: &[P2], match_mouths: bool, extra_pins: &[P2]| -> Vec<P2> {
             let n = ring.len();
             if n < 3 {
                 return ring.to_vec();
@@ -3556,10 +3750,10 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             for i in 0..n {
                 let a = ring[i];
                 let b = ring[(i + 1) % n];
-                out.push(a);
                 let ab = [b[0] - a[0], b[1] - a[1]];
                 let ab_len = ab[0].hypot(ab[1]);
                 if ab_len < 0.05 {
+                    out.push(a);
                     continue;
                 }
                 let ab_len2 = ab_len * ab_len;
@@ -3616,40 +3810,60 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         }
                     }
                 }
-                // Never insert arbitrary 2 m T-junction vertices along a leg mouth (they do not
-                // exist on the incoming corridor strip edge and open 1 px green terrain slits!).
-                if !on_mouth && ab_len > 2.0 {
-                    let steps = (ab_len / 2.0).ceil() as usize;
-                    for k in 1..steps {
-                        ts.push(k as f64 / steps as f64);
-                    }
-                }
-                if !ts.is_empty() {
-                    ts.sort_by(|x, y| x.total_cmp(y));
-                    let min_dt = 0.02 / ab_len;
-                    let mut last_t = 0.0;
-                    for t in ts {
-                        if t - last_t >= min_dt && 1.0 - t >= min_dt {
-                            out.push([a[0] + ab[0] * t, a[1] + ab[1] * t]);
-                            last_t = t;
+                if on_mouth {
+                    out.push(a);
+                    if !ts.is_empty() {
+                        ts.sort_by(|x, y| x.total_cmp(y));
+                        let min_dt = 0.02 / ab_len;
+                        let mut last_t = 0.0;
+                        for t in ts {
+                            if t - last_t >= min_dt && 1.0 - t >= min_dt {
+                                out.push([a[0] + ab[0] * t, a[1] + ab[1] * t]);
+                                last_t = t;
+                            }
                         }
+                    }
+                } else {
+                    // Collect shared pins on `(a, b)` first, then subdivide each pinned sub-span
+                    // uniformly at <= 2.0 m so both polygons sharing a boundary edge emit identical
+                    // intermediate vertices (0 T-junctions across `JunctionPad <-> Gutter / BikeLane`!).
+                    let mut on_edge: Vec<(f64, P2)> = Vec::new();
+                    for &pin in extra_pins {
+                        let (q, t, d) = crate::geom2d::project_point_to_segment(pin, a, b);
+                        if d <= 0.004 && t > 1e-4 && t < 1.0 - 1e-4 {
+                            on_edge.push((t, q));
+                        }
+                    }
+                    on_edge.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    let mut chain = Vec::with_capacity(on_edge.len() + 2);
+                    chain.push(a);
+                    for (_, pt) in on_edge {
+                        if dist(*chain.last().unwrap(), pt) > 0.01 && dist(pt, b) > 0.01 {
+                            chain.push(pt);
+                        }
+                    }
+                    chain.push(b);
+                    for span in chain.windows(2) {
+                        let (p0, p1) = (span[0], span[1]);
+                        out.push(p0);
+                        subdivide_span_tile_invariant(p0, p1, 2.0, &mut out);
                     }
                 }
             }
             out
         };
 
-        let mut emit_j_surface = |outer: &[P2], holes: &[Vec<P2>], skind: SurfaceKind| {
+        let mut emit_j_surface = |outer: &[P2], holes: &[Vec<P2>], skind: SurfaceKind, extra_pins: &[P2]| {
             let rgba = color_for_surface(skind);
             let flags = j_lvl_flag
                 | (if skind == SurfaceKind::JunctionPad { sem_flags::JUNCTION } else { 0 })
                 | (if skind == SurfaceKind::Gutter { sem_flags::LOW_SPOT } else { 0 })
                 | sem_flags::NO_PARK_ZONE;
             for (tkey, poly_outer, poly_holes) in clip_poly_per_tile(outer, holes) {
-                let dense_outer = subdivide_j_ring(&poly_outer, true);
+                let dense_outer = subdivide_j_ring(&poly_outer, true, extra_pins);
                 let dense_holes: Vec<Vec<P2>> = poly_holes
                     .iter()
-                    .map(|h| subdivide_j_ring(h, false))
+                    .map(|h| subdivide_j_ring(h, false, extra_pins))
                     .collect();
                 let (verts, mut tris) = triangulate_polygon(&dense_outer, &dense_holes);
                 crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
@@ -3717,7 +3931,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
         };
 
         if bridged_strips.is_empty() {
-            emit_j_surface(&j.polygon, &j.holes, SurfaceKind::JunctionPad);
+            emit_j_surface(&j.polygon, &j.holes, SurfaceKind::JunctionPad, &[]);
         } else {
             // For `Gutter` ribbons, subtract their unclipped outward-padded union (extended 2 cm
             // outside `j.polygon`) from `j.polygon` so `poly_difference` never leaves zero-width
@@ -3741,16 +3955,27 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     sub_polys.push(u_shape.outer);
                 }
             }
-            for shape in crate::geom2d::poly_difference(&j.polygon, &sub_polys) {
+            let pad_shapes = crate::geom2d::poly_difference(&j.polygon, &sub_polys);
+            let mut j_shared_pins: Vec<P2> = Vec::new();
+            for sh in &pad_shapes {
+                j_shared_pins.extend_from_slice(&sh.outer);
+                for h in &sh.holes {
+                    j_shared_pins.extend_from_slice(h);
+                }
+            }
+            for (_, bpoly) in &bridged_strips {
+                j_shared_pins.extend_from_slice(bpoly);
+            }
+            for shape in pad_shapes {
                 let mut all_holes = shape.holes;
                 all_holes.extend(j.holes.iter().cloned());
-                emit_j_surface(&shape.outer, &all_holes, SurfaceKind::JunctionPad);
+                emit_j_surface(&shape.outer, &all_holes, SurfaceKind::JunctionPad, &j_shared_pins);
             }
             for (skind, bpoly) in &bridged_strips {
                 if *skind == SurfaceKind::Median && bpoly.len() >= 3 {
                     median_polys.push((j.level_id, crate::geom2d::bbox(bpoly), bpoly.clone()));
                 }
-                emit_j_surface(bpoly, &[], *skind);
+                emit_j_surface(bpoly, &[], *skind, &j_shared_pins);
             }
         }
 
@@ -4005,7 +4230,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             let (rv, rt) = triangulate_polygon(&r.polygon, &[]);
             let r_seed = (r.id & 0xFFFF_FFFF) as u32;
             let r_paving = nearest_leg_paving(r.kerb_point);
-            let elev_base_y = heights.junction_surface_y_with_terrain(j, r.kerb_point, terrain);
+            let elev_base_y = eval_junction_raw_y(ji, r.kerb_point);
             for tri in rt {
                 let pts = tri.map(|vi| {
                     let p2 = rv[vi];
@@ -4014,13 +4239,14 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                         .clamp(0.0, r.run_m);
                     let frac = d_back / r.run_m.max(0.1);
                     // Sample per-vertex terrain on ground ramps so steep SF hills (27% grade)
-                    // never project a flat horizontal yellow triangle 50 cm into mid-air!
-                    let base_y = if j.level_id == 0 {
-                        terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                    // never project a flat horizontal yellow triangle 50 cm into mid-air, and
+                    // match the gutter invert at `frac == 0` cleanly!
+                    let y = if j.level_id == 0 {
+                        let base_y = terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m;
+                        (base_y - heights.gutter_depth_m) + frac * heights.curb_height_m + 0.004
                     } else {
-                        elev_base_y
+                        elev_base_y + frac * heights.curb_height_m + 0.004
                     };
-                    let y = (base_y - heights.gutter_depth_m) + frac * heights.curb_height_m + 0.004;
                     [p2[0], y, p2[1]]
                 });
                 let sems = tri.map(|vi| {
@@ -4342,7 +4568,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     let sub_bb = crate::geom2d::bbox(&d_po);
                     let sub_roads: Vec<((P2, P2), &[P2])> = local_roads
                         .iter()
-                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 0.5))
+                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 2.0))
                         .copied()
                         .collect();
                     let vert_ys: Vec<f64> = verts
@@ -4455,7 +4681,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     let sub_bb = crate::geom2d::bbox(&d_po);
                     let sub_roads: Vec<((P2, P2), &[P2])> = local_roads
                         .iter()
-                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 0.5))
+                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 2.0))
                         .copied()
                         .collect();
                     let vert_ys: Vec<f64> = sv
@@ -4580,7 +4806,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     let sub_bb = crate::geom2d::bbox(&d_po);
                     let sub_roads: Vec<((P2, P2), &[P2])> = local_roads
                         .iter()
-                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 0.5))
+                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 2.0))
                         .copied()
                         .collect();
                     let vert_ys: Vec<f64> = sv
@@ -4921,7 +5147,7 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                     let sub_bb = crate::geom2d::bbox(&d_po);
                     let sub_roads: Vec<((P2, P2), &[P2])> = local_roads
                         .iter()
-                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 0.5))
+                        .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(sub_bb, *rbb, walk_slope_cap_m + 2.0))
                         .copied()
                         .collect();
                     let vert_ys: Vec<f64> = verts
@@ -5004,14 +5230,82 @@ pub(crate) fn build_meshes_lod_full_for_tile(
             sub_all.extend(ext_sb_clips);
             crate::geom2d::poly_difference(&ext.polygon, &sub_all)
         };
+        let verge_local_roads: Vec<((P2, P2), &[P2])> = if tc.level_id == 0 {
+            ground_road_refs
+                .iter()
+                .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(ext_bb, *rbb, walk_slope_cap_m + 4.0))
+                .copied()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // Collect boundary pins from adjacent sidewalks, blocks, and roads so `StripKind::Verge`
+        // / `SurfaceKind::Grass` strips weld vertex-for-vertex (0 mm gap, continuous heights) to
+        // adjacent curb backs, sidewalks, and uncurbed roadway edges!
+        let mut verge_pins: Vec<P2> = Vec::new();
+        let mut adj_walk_rings: Vec<((P2, P2), &[P2])> = Vec::new();
+        if skind == SurfaceKind::Grass && tc.level_id == 0 {
+            for b in &blocks.blocks {
+                let bbb = crate::geom2d::bbox(&b.kerb_loop);
+                if crate::geom2d::bboxes_overlap(ext_bb, bbb, 0.30) {
+                    adj_walk_rings.push((bbb, &b.kerb_loop));
+                    for &v in &b.kerb_loop {
+                        if crate::geom2d::distance_to_ring_boundary(v, &ext.polygon) <= 0.10 {
+                            verge_pins.push(v);
+                        }
+                    }
+                    if let Some(ref inner) = b.sidewalk_inner_loop {
+                        let ibb = crate::geom2d::bbox(inner);
+                        adj_walk_rings.push((ibb, inner));
+                        for &v in inner {
+                            if crate::geom2d::distance_to_ring_boundary(v, &ext.polygon) <= 0.10 {
+                                verge_pins.push(v);
+                            }
+                        }
+                    }
+                }
+            }
+            for oext in &blocks.exterior_strips {
+                if oext.id == ext.id || oext.kind == StripKind::Verge {
+                    continue;
+                }
+                let obb = crate::geom2d::bbox(&oext.polygon);
+                if crate::geom2d::bboxes_overlap(ext_bb, obb, 0.30) {
+                    adj_walk_rings.push((obb, &oext.polygon));
+                    for &v in &oext.polygon {
+                        if crate::geom2d::distance_to_ring_boundary(v, &ext.polygon) <= 0.10 {
+                            verge_pins.push(v);
+                        }
+                    }
+                }
+            }
+            for &(_, rpoly) in &verge_local_roads {
+                for &v in rpoly {
+                    if crate::geom2d::distance_to_ring_boundary(v, &ext.polygon) <= 0.10 {
+                        verge_pins.push(v);
+                    }
+                }
+            }
+        }
+        let verge_span_m = sec_ext
+            .verge_left_m
+            .max(sec_ext.verge_right_m)
+            .max(heights.curb_height_m * 10.0);
         for ef in &ext_fallback_shapes {
             if ef.outer.len() < 3 || crate::geom2d::polygon_area(&ef.outer) < 0.02 {
                 continue;
             }
             for (tkey, po, ph) in clip_poly_per_subcell(&ef.outer, &ef.holes, 8.0) {
-            let d_po = subdivide_ring_edges(&po, 8.0);
-            let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 8.0)).collect();
-            let (verts, tris) = triangulate_polygon(&d_po, &d_ph);
+            let max_edge = if skind == SurfaceKind::Grass { 3.0 } else { 8.0 };
+            let d_po = subdivide_ring_with_pins(&po, max_edge, &verge_pins);
+            let d_ph: Vec<Vec<P2>> = ph
+                .iter()
+                .map(|h| subdivide_ring_with_pins(h, max_edge, &verge_pins))
+                .collect();
+            let (verts, mut tris) = triangulate_polygon(&d_po, &d_ph);
+            if skind == SurfaceKind::Grass {
+                crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
+            }
             let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
             for tri in tris {
                 let d_kerbs = tri.map(|vi| if skind == SurfaceKind::Sidewalk { kerb_dist_ext(verts[vi]) } else { 0.0 });
@@ -5022,6 +5316,33 @@ pub(crate) fn build_meshes_lod_full_for_tile(
                             .map(|(s, _, _, _)| prof.datum_at_s(s))
                             .unwrap_or_else(|| terrain.sample_ground(p[0], p[1]) + heights.road_lift_m);
                         heights.sidewalk_y(d, 1.0)
+                    } else if tc.level_id == 0 {
+                        // Weld verge/grass strips smoothly to adjacent curb backs, sidewalks, and
+                        // uncurbed roadway shoulders (0 mm vertical cliff) and grade smoothly into
+                        // surrounding terrain across `verge_span_m`.
+                        let g_terr = terrain.sample_ground(p[0], p[1]);
+                        let (d_road, q_road) = min_dist_and_pt_to_roads(p, &verge_local_roads);
+                        let near_walk = adj_walk_rings.iter().any(|&(wbb, wring)| {
+                            p[0] >= wbb.0[0] - 0.15
+                                && p[0] <= wbb.1[0] + 0.15
+                                && p[1] >= wbb.0[1] - 0.15
+                                && p[1] <= wbb.1[1] + 0.15
+                                && crate::geom2d::distance_to_ring_boundary(p, wring) <= 0.15
+                        });
+                        if near_walk {
+                            heights.eval_sidewalk_y(p, q_road, d_road, walk_slope_cap_m, terrain)
+                        } else if d_road < verge_span_m {
+                            let edge_y = if sec_ext.has_kerb {
+                                heights.eval_sidewalk_y(p, q_road, d_road, walk_slope_cap_m, terrain)
+                            } else {
+                                g_terr + heights.road_lift_m
+                            };
+                            let u = (d_road / verge_span_m.max(0.5)).clamp(0.0, 1.0);
+                            let smooth = u * u * (3.0 - 2.0 * u);
+                            edge_y + (g_terr - edge_y) * smooth
+                        } else {
+                            g_terr
+                        }
                     } else {
                         terrain.sample_ground(p[0], p[1])
                     };
@@ -5896,6 +6217,72 @@ pub(crate) fn build_meshes_lod_full_for_tile(
     MeshWorld { tiles }
 }
 
+/// Subdivide span `(p0, p1)` (exclusive of both endpoints, which the caller pushes):
+/// whenever `(p0, p1)` lies on a 128 m tile border (`x = k * TILE_M` or `z = k * TILE_M`),
+/// emit deterministic world-grid stations at exact 2.0 m multiples strictly between `p0` and `p1`
+/// so both adjacent tiles emit identical border vertex coordinates regardless of clip endpoints!
+fn subdivide_span_tile_invariant(p0: P2, p1: P2, max_step_m: f64, out: &mut Vec<P2>) {
+    let sl = dist(p0, p1);
+    if max_step_m <= 0.1 || sl <= 0.02 {
+        return;
+    }
+    const BORDER_GRID_M: f64 = 2.0;
+    let snap_border = max_step_m <= 4.0;
+    let on_x_border = snap_border
+        && (p0[0] - p1[0]).abs() < 1e-3
+        && (p0[0] - (p0[0] / TILE_M).round() * TILE_M).abs() < 1e-3;
+    let on_z_border = snap_border
+        && (p0[1] - p1[1]).abs() < 1e-3
+        && (p0[1] - (p0[1] / TILE_M).round() * TILE_M).abs() < 1e-3;
+    if on_x_border {
+        let bx = (p0[0] / TILE_M).round() * TILE_M;
+        let z0 = p0[1];
+        let z1 = p1[1];
+        let step = BORDER_GRID_M.min(max_step_m);
+        if z1 > z0 {
+            let k0 = ((z0 + 0.01) / step).ceil() as i64;
+            let k1 = ((z1 - 0.01) / step).floor() as i64;
+            for k in k0..=k1 {
+                out.push([bx, k as f64 * step]);
+            }
+        } else {
+            let k0 = ((z0 - 0.01) / step).floor() as i64;
+            let k1 = ((z1 + 0.01) / step).ceil() as i64;
+            for k in (k1..=k0).rev() {
+                out.push([bx, k as f64 * step]);
+            }
+        }
+        return;
+    }
+    if on_z_border {
+        let bz = (p0[1] / TILE_M).round() * TILE_M;
+        let x0 = p0[0];
+        let x1 = p1[0];
+        let step = BORDER_GRID_M.min(max_step_m);
+        if x1 > x0 {
+            let k0 = ((x0 + 0.01) / step).ceil() as i64;
+            let k1 = ((x1 - 0.01) / step).floor() as i64;
+            for k in k0..=k1 {
+                out.push([k as f64 * step, bz]);
+            }
+        } else {
+            let k0 = ((x0 - 0.01) / step).floor() as i64;
+            let k1 = ((x1 + 0.01) / step).ceil() as i64;
+            for k in (k1..=k0).rev() {
+                out.push([k as f64 * step, bz]);
+            }
+        }
+        return;
+    }
+    if sl > max_step_m {
+        let steps = (sl / max_step_m).ceil() as usize;
+        for k in 1..steps {
+            let t = k as f64 / steps as f64;
+            out.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
+        }
+    }
+}
+
 /// Subdivide every edge of a closed polygon ring longer than `max_step_m` while preserving
 /// exact boundary pin vertices (e.g. carved driveway apron corners) so adjacent surfaces weld
 /// vertex-to-vertex with zero T-junction cracks even after `i_overlay` collinear simplification.
@@ -5935,14 +6322,7 @@ fn subdivide_ring_with_pins(ring: &[P2], max_step_m: f64, pins: &[P2]) -> Vec<P2
         for span in chain.windows(2) {
             let (p0, p1) = (span[0], span[1]);
             out.push(p0);
-            let sl = dist(p0, p1);
-            if max_step_m > 0.1 && sl > max_step_m {
-                let steps = (sl / max_step_m).ceil() as usize;
-                for k in 1..steps {
-                    let t = k as f64 / steps as f64;
-                    out.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
-                }
-            }
+            subdivide_span_tile_invariant(p0, p1, max_step_m, &mut out);
         }
     }
     out
@@ -5960,14 +6340,7 @@ fn subdivide_ring_edges(ring: &[P2], max_step_m: f64) -> Vec<P2> {
         let a = ring[i];
         let b = ring[(i + 1) % n];
         out.push(a);
-        let l = dist(a, b);
-        if l > max_step_m {
-            let steps = (l / max_step_m).ceil() as usize;
-            for k in 1..steps {
-                let t = k as f64 / steps as f64;
-                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-            }
-        }
+        subdivide_span_tile_invariant(a, b, max_step_m, &mut out);
     }
     out
 }

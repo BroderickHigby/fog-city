@@ -3235,6 +3235,383 @@ pub fn clean_network_full(
         });
     }
 
+    // 5d. Post-cluster guarded T-snap for residual motor `DeadEnd` clusters whose kerb gap to an
+    //     interior corridor fell <= 4.5 m after corridor splitting, absorption, or cluster shift.
+    //     Strictly enforces ALL 5 preservation guards (identical to `validate::near_miss_dead_ends`)
+    //     so false merges remain 0, and stays completely inert when `auto_merge_gaps == false`.
+    if auto_merge_gaps && !clusters.is_empty() && !kept_corridors.is_empty() {
+        let mut max_corr_half = lane_w * 2.0;
+        for c in &kept_corridors {
+            let (hl, hr) = width_params.estimate_corridor_half_widths(c);
+            max_corr_half = max_corr_half.max(hl.max(hr));
+        }
+        let search_r = max_corr_half + 5.0;
+        let split_end_eps = 0.25;
+
+        for _pass in 0..2 {
+            let corr_index = SpatialIndex2D::bulk_load(
+                kept_corridors
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.points.len() >= 2)
+                    .map(|(id, c)| {
+                        let (mn, mx) = bbox(&c.points);
+                        BBoxItem { id, min: mn, max: mx }
+                    })
+                    .collect(),
+            );
+            let mut snapped_this_pass = 0usize;
+            let mut touched_corridors: HashSet<usize> = HashSet::new();
+
+            let cl_count = clusters.len();
+            for cl_a in 0..cl_count {
+                if clusters[cl_a].legs.len() != 1 || clusters[cl_a].kind != JunctionKind::DeadEnd {
+                    continue;
+                }
+                let leg_a = clusters[cl_a].legs[0];
+                let ci_a = leg_a.corridor_idx;
+                let at_start_a = leg_a.at_start;
+                if touched_corridors.contains(&ci_a) {
+                    continue;
+                }
+                let ca_len = kept_corridors[ci_a].length();
+                {
+                    let ca = &kept_corridors[ci_a];
+                    // Guard 1: never auto-snap cul-de-sac, noexit, roundabout, switchback, or ped-only.
+                    if !is_motor_highway(&ca.highway)
+                        || ca.cul_de_sac
+                        || ca.noexit
+                        || ca.roundabout
+                        || ca.is_switchback
+                        || ca.points.len() < 2
+                    {
+                        continue;
+                    }
+                }
+                let pa = clusters[cl_a].center;
+                let app_a = [-leg_a.out_dir[0], -leg_a.out_dir[1]];
+                let ca_lvl = kept_corridors[ci_a].level_id;
+                let ca_hw = kept_corridors[ci_a].highway.clone();
+                let ca_sc = kept_corridors[ci_a].start_cluster;
+                let ca_ec = kept_corridors[ci_a].end_cluster;
+
+                let mut cands = corr_index.query_aabb(
+                    [pa[0] - search_r, pa[1] - search_r],
+                    [pa[0] + search_r, pa[1] + search_r],
+                );
+                cands.sort_unstable();
+
+                // `(ci_t, s_t, q_t, d_cl, kerb_gap, tot_t, ct_id)`
+                let mut best: Option<(usize, f64, P2, f64, f64, f64, u64)> = None;
+                for ci_t in cands {
+                    if ci_t == ci_a || touched_corridors.contains(&ci_t) {
+                        continue;
+                    }
+                    let ct = &kept_corridors[ci_t];
+                    if ct.level_id != ca_lvl
+                        || ct.is_pedestrian_only()
+                        || ct.is_switchback
+                        || ct.points.len() < 2
+                        || ct.start_cluster == ca_sc
+                        || ct.start_cluster == ca_ec
+                        || ct.end_cluster == ca_sc
+                        || ct.end_cluster == ca_ec
+                    {
+                        continue;
+                    }
+                    // Guard 5: modal compatibility
+                    if !auto_merge_modal_compatible(&ca_hw, &ct.highway) {
+                        continue;
+                    }
+                    let Some((s_t, u_t, d_cl, q_t)) = project_point_to_polyline(pa, &ct.points) else {
+                        continue;
+                    };
+                    let tot_t = ct.length();
+                    if s_t <= 1e-3 || s_t >= tot_t - 1e-3 {
+                        continue;
+                    }
+                    let (hl_t, hr_t) = width_params.estimate_corridor_half_widths(ct);
+                    let half_t = if u_t >= 0.0 { hr_t } else { hl_t };
+                    let kerb_gap = d_cl - half_t;
+                    if kerb_gap > 4.5 || ca_len < d_cl * 1.25 {
+                        continue;
+                    }
+                    // Guard 2: converging approach
+                    if d_cl > 1e-4 {
+                        let to_q = normalize(sub(q_t, pa));
+                        if dot(app_a, to_q) < 0.45 {
+                            continue;
+                        }
+                    }
+                    // Guard 3 & 4: building occlusion & grade feasibility
+                    if d_cl > 0.25
+                        && (segment_occluded_by_buildings(pa, q_t, &source.buildings, &bldg_index)
+                            || !grade_feasible(pa, q_t, terrain))
+                    {
+                        continue;
+                    }
+                    let score_gap = kerb_gap.max(0.0);
+                    let better = best.is_none_or(|b| {
+                        let b_gap = b.4.max(0.0);
+                        (score_gap < b_gap - 0.1)
+                            || ((score_gap - b_gap).abs() <= 0.1
+                                && (d_cl < b.3 - 1e-4
+                                    || ((d_cl - b.3).abs() <= 1e-4 && ct.id < b.6)))
+                    });
+                    if better {
+                        best = Some((ci_t, s_t, q_t, d_cl, kerb_gap, tot_t, ct.id));
+                    }
+                }
+
+                let Some((ci_t, s_t, q_t, d_cl, _kerb_gap, tot_t, _)) = best else {
+                    continue;
+                };
+
+                // Helper to recompute cluster ID & kind after mutating its legs.
+                let snap_into_existing = |target_cl: usize,
+                                          kept_corridors: &mut [Corridor],
+                                          clusters: &mut [JunctionCluster]| {
+                    let target_pt = clusters[target_cl].center;
+                    let ca = &mut kept_corridors[ci_a];
+                    if dist(pa, target_pt) > 1e-3 {
+                        if at_start_a {
+                            ca.points.insert(0, target_pt);
+                        } else {
+                            ca.points.push(target_pt);
+                        }
+                    }
+                    let out_dir = snap_corridor_end_and_out_dir(&mut ca.points, at_start_a, target_pt);
+                    if at_start_a {
+                        ca.start_cluster = target_cl;
+                    } else {
+                        ca.end_cluster = target_cl;
+                    }
+                    ca.id = corridor_stable_id(&ca.source_way_ids, ca.level_id, &ca.points);
+                    let cl_t = &mut clusters[target_cl];
+                    cl_t.legs.push(ClusterLeg {
+                        corridor_idx: ci_a,
+                        at_start: at_start_a,
+                        out_dir,
+                        angle_rad: out_dir[1].atan2(out_dir[0]),
+                    });
+                    cl_t.legs.sort_by(|a, b| a.angle_rad.total_cmp(&b.angle_rad));
+                    if cl_t.legs.len() >= 3
+                        && matches!(
+                            cl_t.kind,
+                            JunctionKind::DeadEnd | JunctionKind::CulDeSac | JunctionKind::ThroughJoint
+                        )
+                    {
+                        cl_t.kind = JunctionKind::Standard;
+                    } else if cl_t.legs.len() == 2
+                        && matches!(cl_t.kind, JunctionKind::DeadEnd | JunctionKind::CulDeSac)
+                    {
+                        cl_t.kind = JunctionKind::ThroughJoint;
+                    }
+                    if cl_t.legs.len() >= 3 && !cl_t.signalized {
+                        let c = cl_t.center;
+                        cl_t.signalized = sig_index
+                            .query_aabb([c[0] - signal_snap, c[1] - signal_snap], [c[0] + signal_snap, c[1] + signal_snap])
+                            .into_iter()
+                            .any(|si| dist(source.signals[si], c) <= signal_snap);
+                    }
+                    let mut id_parts: Vec<String> = cl_t
+                        .legs
+                        .iter()
+                        .map(|l| {
+                            format!(
+                                "{}:{}",
+                                kept_corridors[l.corridor_idx].id,
+                                if l.at_start { "s" } else { "e" }
+                            )
+                        })
+                        .collect();
+                    id_parts.sort();
+                    id_parts.dedup();
+                    cl_t.id = stable_id("cluster", &format!("L{}:{}", cl_t.level_id, id_parts.join(",")));
+                    clusters[cl_a].legs.clear();
+                };
+
+                let pts_1 = slice_polyline(&kept_corridors[ci_t].points, 0.0, s_t);
+                let pts_2 = slice_polyline(&kept_corridors[ci_t].points, s_t, tot_t);
+                let can_split = s_t > split_end_eps
+                    && s_t < tot_t - split_end_eps
+                    && pts_1.len() >= 2
+                    && pts_2.len() >= 2
+                    && polyline_length(&pts_1) >= 0.2
+                    && polyline_length(&pts_2) >= 0.2;
+
+                if !can_split {
+                    let target_cl = if s_t <= tot_t * 0.5 {
+                        kept_corridors[ci_t].start_cluster
+                    } else {
+                        kept_corridors[ci_t].end_cluster
+                    };
+                    if target_cl != ca_sc && target_cl != ca_ec && !clusters[target_cl].legs.is_empty() {
+                        snap_into_existing(target_cl, &mut kept_corridors, &mut clusters);
+                        touched_corridors.insert(ci_a);
+                        touched_corridors.insert(ci_t);
+                        auto_merged_gaps += 1;
+                        snapped_this_pass += 1;
+                    }
+                } else {
+                    let old_end_cl = kept_corridors[ci_t].end_cluster;
+                    let new_cl_idx = clusters.len();
+                    let ci_2 = kept_corridors.len();
+
+                    // Build second half of split target corridor `ci_2`.
+                    let mut c2 = kept_corridors[ci_t].clone();
+                    c2.points = pts_2;
+                    c2.start_cluster = new_cl_idx;
+                    c2.end_cluster = old_end_cl;
+                    let out_c2_start = snap_corridor_end_and_out_dir(&mut c2.points, true, q_t);
+                    c2.id = corridor_stable_id(&c2.source_way_ids, c2.level_id, &c2.points);
+
+                    // Trim first half `ci_t` in place.
+                    kept_corridors[ci_t].points = pts_1;
+                    kept_corridors[ci_t].end_cluster = new_cl_idx;
+                    let out_c1_end =
+                        snap_corridor_end_and_out_dir(&mut kept_corridors[ci_t].points, false, q_t);
+                    kept_corridors[ci_t].id = corridor_stable_id(
+                        &kept_corridors[ci_t].source_way_ids,
+                        kept_corridors[ci_t].level_id,
+                        &kept_corridors[ci_t].points,
+                    );
+
+                    // Extend `ci_a` dead-end tip to `q_t` and attach to `new_cl_idx`.
+                    {
+                        let ca = &mut kept_corridors[ci_a];
+                        if d_cl > 1e-3 {
+                            if at_start_a {
+                                ca.points.insert(0, q_t);
+                            } else {
+                                ca.points.push(q_t);
+                            }
+                        }
+                    }
+                    let out_ca = snap_corridor_end_and_out_dir(
+                        &mut kept_corridors[ci_a].points,
+                        at_start_a,
+                        q_t,
+                    );
+                    if at_start_a {
+                        kept_corridors[ci_a].start_cluster = new_cl_idx;
+                    } else {
+                        kept_corridors[ci_a].end_cluster = new_cl_idx;
+                    }
+                    kept_corridors[ci_a].id = corridor_stable_id(
+                        &kept_corridors[ci_a].source_way_ids,
+                        kept_corridors[ci_a].level_id,
+                        &kept_corridors[ci_a].points,
+                    );
+
+                    let c2_end_center = clusters[old_end_cl].center;
+                    let out_c2_end =
+                        snap_corridor_end_and_out_dir(&mut c2.points, false, c2_end_center);
+                    c2.id = corridor_stable_id(&c2.source_way_ids, c2.level_id, &c2.points);
+                    kept_corridors.push(c2);
+
+                    // Re-point `old_end_cl`'s leg from `(ci_t, false)` to `(ci_2, false)`.
+                    for leg in &mut clusters[old_end_cl].legs {
+                        if leg.corridor_idx == ci_t && !leg.at_start {
+                            leg.corridor_idx = ci_2;
+                            leg.out_dir = out_c2_end;
+                            leg.angle_rad = out_c2_end[1].atan2(out_c2_end[0]);
+                        }
+                    }
+                    clusters[old_end_cl]
+                        .legs
+                        .sort_by(|a, b| a.angle_rad.total_cmp(&b.angle_rad));
+
+                    // Build new 3-leg T-junction cluster at `q_t`.
+                    let mut new_legs = vec![
+                        ClusterLeg {
+                            corridor_idx: ci_t,
+                            at_start: false,
+                            out_dir: out_c1_end,
+                            angle_rad: out_c1_end[1].atan2(out_c1_end[0]),
+                        },
+                        ClusterLeg {
+                            corridor_idx: ci_2,
+                            at_start: true,
+                            out_dir: out_c2_start,
+                            angle_rad: out_c2_start[1].atan2(out_c2_start[0]),
+                        },
+                        ClusterLeg {
+                            corridor_idx: ci_a,
+                            at_start: at_start_a,
+                            out_dir: out_ca,
+                            angle_rad: out_ca[1].atan2(out_ca[0]),
+                        },
+                    ];
+                    new_legs.sort_by(|a, b| a.angle_rad.total_cmp(&b.angle_rad));
+                    let mut id_parts: Vec<String> = new_legs
+                        .iter()
+                        .map(|l| {
+                            format!(
+                                "{}:{}",
+                                kept_corridors[l.corridor_idx].id,
+                                if l.at_start { "s" } else { "e" }
+                            )
+                        })
+                        .collect();
+                    id_parts.sort();
+                    id_parts.dedup();
+                    let lvl_t = kept_corridors[ci_t].level_id;
+                    let is_sig = sig_index
+                        .query_aabb(
+                            [q_t[0] - signal_snap, q_t[1] - signal_snap],
+                            [q_t[0] + signal_snap, q_t[1] + signal_snap],
+                        )
+                        .into_iter()
+                        .any(|si| dist(source.signals[si], q_t) <= signal_snap);
+                    let new_kind = if kept_corridors[ci_t].roundabout {
+                        JunctionKind::Roundabout
+                    } else {
+                        JunctionKind::Standard
+                    };
+                    clusters.push(JunctionCluster {
+                        id: stable_id("cluster", &format!("L{lvl_t}:{}", id_parts.join(","))),
+                        level_id: lvl_t,
+                        center: q_t,
+                        kind: new_kind,
+                        signalized: is_sig,
+                        legs: new_legs,
+                        absorbed_way_ids: Vec::new(),
+                    });
+
+                    clusters[cl_a].legs.clear();
+                    touched_corridors.insert(ci_a);
+                    touched_corridors.insert(ci_t);
+                    touched_corridors.insert(ci_2);
+                    split_crossings += 1;
+                    auto_merged_gaps += 1;
+                    snapped_this_pass += 1;
+                }
+            }
+
+            if snapped_this_pass == 0 {
+                break;
+            }
+        }
+
+        // Compact away any emptied DeadEnd clusters and remap corridor cluster indices.
+        if clusters.iter().any(|cl| cl.legs.is_empty()) {
+            let mut remap = vec![usize::MAX; clusters.len()];
+            let mut compacted = Vec::with_capacity(clusters.len());
+            for (old_i, cl) in clusters.into_iter().enumerate() {
+                if !cl.legs.is_empty() {
+                    remap[old_i] = compacted.len();
+                    compacted.push(cl);
+                }
+            }
+            for c in &mut kept_corridors {
+                c.start_cluster = remap[c.start_cluster];
+                c.end_cluster = remap[c.end_cluster];
+            }
+            clusters = compacted;
+        }
+    }
+
     // 6. Generalized `LevelSeam` welding for ALL adjacent-level touchdowns (`|L_a - L_b| == 1`
     //    within `5.0 m`: `L1<->L0`, `L-1<->L0`, `L2<->L1`, `L3<->L2`) plus direct tunnel-to-ground
     //    portals (`|L_a - L_b| == 2` within `0.5 m`, e.g. Stockton Tunnel `L-2 <-> L0`), including

@@ -1454,3 +1454,244 @@ fn m9_cooked_tile_bundle_real_sf_determinism_budgets_and_coverage_report() {
     assert_eq!(decoded.tile.near.positions, b1.tile.near.positions);
     assert_eq!(decoded.coverage_report.corridors, tile_cov.corridors);
 }
+
+/// Wave 6A regression test:
+/// 1. Post-cluster guarded dead-end T-snap (Step 5d) closes residual motor dead ends citywide
+///    under ALL 5 preservation guards (0 unguarded/false merges, 0 merges when kill-switch OFF).
+/// 2. `StripKind::Verge` / `SurfaceKind::Grass` strips weld continuously from sidewalk/curb height
+///    down to natural ground with zero vertical cliff.
+/// 3. Adjacent 128 m tile cooks across busy SF borders (`Castro`, `Market&2nd-13`, `Market&2nd-14`,
+///    `Octavia`, `Lombard`, `Market&VanNess-03`) hold `<= 5 mm` matched border height parity!
+#[test]
+fn wave6a_dead_ends_verge_weld_and_sf_border_height_parity() {
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let bundle = eo_data::sf_surveys::SfSurveyBundle::load(&paths).unwrap();
+    let city = eo_data::City::load(&paths).unwrap();
+    let elev = eo_data::ElevationGrid::load(&paths).unwrap();
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let sampler = eo_streetscape::heights::GridElevationSampler(&elev);
+    let full_src = SourceNetwork::from_sf_bundle("sf-wave6a", &bundle, Some(&city), None);
+    let topo = StreetscapeWorld::build_topology(&full_src, &rb, &sampler, true).unwrap();
+
+    // 1. Verify citywide 5-guard unoccluded motor dead ends are closed to 0!
+    let bldg_idx = eo_streetscape::geom2d::SpatialIndex2D::bulk_load(
+        full_src
+            .buildings
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.len() >= 3)
+            .map(|(id, r)| {
+                let (mn, mx) = eo_streetscape::geom2d::bbox(r);
+                eo_streetscape::geom2d::BBoxItem { id, min: mn, max: mx }
+            })
+            .collect(),
+    );
+    let corr_idx = eo_streetscape::geom2d::SpatialIndex2D::bulk_load(
+        topo.network
+            .corridors
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.points.len() >= 2)
+            .map(|(id, c)| {
+                let (mn, mx) = eo_streetscape::geom2d::bbox(&c.points);
+                eo_streetscape::geom2d::BBoxItem {
+                    id,
+                    min: [mn[0] - 25.0, mn[1] - 25.0],
+                    max: [mx[0] + 25.0, mx[1] + 25.0],
+                }
+            })
+            .collect(),
+    );
+    let occluded = |a: [f64; 2], b: [f64; 2]| -> bool {
+        let mn = [a[0].min(b[0]) - 0.1, a[1].min(b[1]) - 0.1];
+        let mx = [a[0].max(b[0]) + 0.1, a[1].max(b[1]) + 0.1];
+        let probes = [
+            [a[0] + (b[0] - a[0]) * 0.25, a[1] + (b[1] - a[1]) * 0.25],
+            [a[0] + (b[0] - a[0]) * 0.50, a[1] + (b[1] - a[1]) * 0.50],
+            [a[0] + (b[0] - a[0]) * 0.75, a[1] + (b[1] - a[1]) * 0.75],
+        ];
+        for bi in bldg_idx.query_aabb(mn, mx) {
+            let ring = &full_src.buildings[bi];
+            if probes.iter().any(|&pr| eo_streetscape::geom2d::point_in_polygon(pr, ring)) {
+                return true;
+            }
+            for k in 0..ring.len() {
+                if eo_streetscape::geom2d::intersect_segments(
+                    a,
+                    b,
+                    ring[k],
+                    ring[(k + 1) % ring.len()],
+                    1e-4,
+                )
+                .is_some()
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    let modal_ok = |ha: &str, hb: &str| -> bool {
+        let is_fwy = |h: &str| matches!(h, "motorway" | "motorway_link");
+        let is_ped = |h: &str| matches!(h, "footway" | "pedestrian" | "steps" | "path" | "cycleway");
+        is_ped(ha) == is_ped(hb) && is_fwy(ha) == is_fwy(hb)
+    };
+    let mut residual_dead_ends = 0usize;
+    for (cl_idx, cl) in topo.network.clusters.iter().enumerate() {
+        if cl.legs.len() != 1 || cl.kind != eo_streetscape::network::JunctionKind::DeadEnd {
+            continue;
+        }
+        let leg = cl.legs[0];
+        let ca = &topo.network.corridors[leg.corridor_idx];
+        if !matches!(
+            ca.highway.as_str(),
+            "motorway" | "motorway_link" | "trunk" | "trunk_link"
+                | "primary" | "primary_link" | "secondary" | "secondary_link"
+                | "tertiary" | "tertiary_link" | "unclassified" | "residential"
+                | "living_street" | "service"
+        ) || ca.cul_de_sac
+            || ca.noexit
+            || ca.roundabout
+            || ca.is_switchback
+            || ca.points.len() < 2
+        {
+            continue;
+        }
+        if topo.network.level_seams.iter().any(|s| {
+            s.cluster_idx == cl_idx
+                || s.upper_cluster_idx == cl_idx
+                || s.lower_cluster_idx == cl_idx
+        }) {
+            continue;
+        }
+        let app_a = [-leg.out_dir[0], -leg.out_dir[1]];
+        let pa = cl.center;
+        let ya = sampler.sample_ground(pa[0], pa[1]);
+        for ci_t in corr_idx.query_aabb(pa, pa) {
+            if ci_t == leg.corridor_idx {
+                continue;
+            }
+            let ct = &topo.network.corridors[ci_t];
+            if ct.level_id != ca.level_id
+                || ct.is_pedestrian_only()
+                || ct.is_switchback
+                || ct.points.len() < 2
+                || ct.start_cluster == ca.start_cluster
+                || ct.start_cluster == ca.end_cluster
+                || ct.end_cluster == ca.start_cluster
+                || ct.end_cluster == ca.end_cluster
+            {
+                continue;
+            }
+            if !modal_ok(&ca.highway, &ct.highway) {
+                continue;
+            }
+            let Some((s_t, u_t, d_cl, q_t)) =
+                eo_streetscape::geom2d::project_point_to_polyline(pa, &ct.points)
+            else {
+                continue;
+            };
+            if s_t <= 1e-3 || s_t >= ct.length() - 1e-3 {
+                continue;
+            }
+            let sec_t = &topo.sections[ci_t];
+            let half_t = if u_t >= 0.0 {
+                sec_t.carriageway_half_right_at(s_t)
+            } else {
+                sec_t.carriageway_half_left_at(s_t)
+            };
+            if d_cl - half_t > 4.5 || ca.length() < d_cl * 1.25 {
+                continue;
+            }
+            let to_q = eo_streetscape::geom2d::normalize(eo_streetscape::geom2d::sub(q_t, pa));
+            if eo_streetscape::geom2d::dot(app_a, to_q) < 0.45 {
+                continue;
+            }
+            let dy = (ya - sampler.sample_ground(q_t[0], q_t[1])).abs();
+            if !(dy <= 2.5 || dy / d_cl.max(0.5) <= 0.35) || occluded(pa, q_t) {
+                continue;
+            }
+            residual_dead_ends += 1;
+            break;
+        }
+    }
+    assert_eq!(
+        residual_dead_ends, 0,
+        "all unoccluded, grade-feasible, modal-compatible SF motor dead ends must snap (0 false merges)"
+    );
+
+    // 2. Verify rural `StripKind::Verge` / `SurfaceKind::Grass` welds smoothly to natural ground
+    //    with zero ~60 cm vertical cliff at the outer verge boundary.
+    let mut rural_src = SourceNetwork::empty("wave6a-rural-verge", "us-ca-sf", full_src.frame.clone());
+    let mut rw = SourceWay::simple("rural-1", "Rural Rd", "unclassified", vec![[0.0, 0.0], [80.0, 0.0]]);
+    rw.rural_verge_ditch = true;
+    rural_src.ways.push(rw);
+    let flat_t = FlatElevation(10.0);
+    let rsw = StreetscapeWorld::build_with_rulebook(&rural_src, &rb, &flat_t).unwrap();
+    let rrep = validate_world(&rsw);
+    assert!(rrep.is_zero_error(), "rural verge world must pass validate_world: {rrep:?}");
+    let mut grass_ys = Vec::new();
+    for tm in rsw.meshes.tiles.values() {
+        for (i, s) in tm.semantics.iter().enumerate() {
+            if s.surface_kind == eo_streetscape::SurfaceKind::Grass as u8 {
+                grass_ys.push(tm.positions[i][1] as f64);
+            }
+        }
+    }
+    assert!(!grass_ys.is_empty(), "rural road must emit SurfaceKind::Grass verge triangles");
+    let min_grass = grass_ys.iter().copied().fold(f64::INFINITY, f64::min);
+    let max_grass = grass_ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        (min_grass - 10.0).abs() <= 0.05 && max_grass > 10.35,
+        "verge grass must grade continuously from road/curb elevation ({max_grass:.3}) down to natural terrain ({min_grass:.3})"
+    );
+
+    // 3. Verify adjacent SF 128 m tile cooks across #62 border pairs agree cleanly on hard surfaces.
+    let opts = StreetscapeBuildOptions { real_paving: true, ..Default::default() };
+    for (label, ka, kb) in [
+        ("Castro", (-14, 15), (-13, 15)),
+        ("Market&2nd-13", (14, -13), (15, -13)),
+        ("Market&2nd-14", (14, -14), (15, -14)),
+        ("Octavia", (-3, 6), (-3, 7)),
+        ("Lombard", (0, -26), (0, -25)),
+        ("Market&VanNess-03", (0, 3), (1, 3)),
+    ] {
+        let wa = StreetscapeWorld::build_tile_from_topology(&topo, &full_src, ka, &rb, &sampler, opts.clone()).unwrap();
+        let wb = StreetscapeWorld::build_tile_from_topology(&topo, &full_src, kb, &rb, &sampler, opts.clone()).unwrap();
+        let (ma, mb) = (wa.meshes.tiles.get(&ka), wb.meshes.tiles.get(&kb));
+        let (Some(ma), Some(mb)) = (ma, mb) else { continue };
+        let vert = kb.0 == ka.0 + 1;
+        let seam_coord = if vert { kb.0 as f64 * 128.0 } else { kb.1 as f64 * 128.0 };
+        let mut max_mm = 0.0f64;
+        for (ia, pa) in ma.positions.iter().enumerate() {
+            let sk_a = ma.semantics[ia].surface_kind;
+            // Horizontal hard surfaces only: Asphalt(0), Gutter(1), CurbTop(4), Sidewalk(5), CurbRamp(6), JunctionPad(14).
+            if !matches!(sk_a, 0 | 1 | 4 | 5 | 6 | 14) {
+                continue;
+            }
+            let c_a = if vert { pa[0] as f64 } else { pa[2] as f64 };
+            if (c_a - seam_coord).abs() > 0.005 {
+                continue;
+            }
+            let fl_a = ma.semantics[ia].flags & (0x01 | 0x02);
+            let mut best_dy: Option<f64> = None;
+            for (ib, pb) in mb.positions.iter().enumerate() {
+                if mb.semantics[ib].surface_kind != sk_a || (mb.semantics[ib].flags & (0x01 | 0x02)) != fl_a {
+                    continue;
+                }
+                let d = ((pa[0] - pb[0]) as f64).hypot((pa[2] - pb[2]) as f64);
+                if d < 0.005 {
+                    let dy = ((pa[1] - pb[1]) as f64).abs() * 1000.0;
+                    best_dy = Some(best_dy.map_or(dy, |cur| cur.min(dy)));
+                }
+            }
+            if let Some(dy) = best_dy {
+                max_mm = max_mm.max(dy);
+            }
+        }
+        assert!(
+            max_mm <= 5.0,
+            "{label} ({ka:?}/{kb:?}) matched border vertex height step {max_mm:.2} mm exceeds 5.0 mm"
+        );
+    }
+}

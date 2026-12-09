@@ -539,10 +539,10 @@ fn build_continuous_corner_apron(
         let va = if verge_a > 0.1 { verge_a } else { verge_b };
         let vb = if verge_b > 0.1 { verge_b } else { verge_a };
         (StripKind::Verge, va, vb)
-    } else if j.leg_mouths.len() >= 3 && j_walk_fallback > 0.1 {
+    } else if j.leg_mouths.len() >= 2 && j_walk_fallback > 0.1 {
         let fb = j_walk_fallback.min(6.0);
         (StripKind::SidewalkThroughway, fb, fb)
-    } else if j.leg_mouths.len() >= 3 && j_verge_fallback > 0.1 {
+    } else if j.leg_mouths.len() >= 2 && j_verge_fallback > 0.1 {
         let fb = j_verge_fallback.min(6.0);
         (StripKind::Verge, fb, fb)
     } else {
@@ -678,7 +678,7 @@ fn build_continuous_corner_apron(
             return;
         }
         let d = crate::geom2d::dot(n_leg, n_fil).clamp(-1.0, 1.0);
-        if d <= -0.85 {
+        if d <= -0.98 {
             return;
         }
         let p_leg = crate::geom2d::add(v_kerb, crate::geom2d::scale(n_leg, w_leg));
@@ -724,7 +724,7 @@ fn build_continuous_corner_apron(
     let polys: Vec<Vec<P2>> = crate::geom2d::poly_union(&pieces)
         .into_iter()
         .map(|s| s.outer)
-        .filter(|p| p.len() >= 3 && polygon_area(p) >= 0.10)
+        .filter(|p| p.len() >= 3 && polygon_area(p) >= 0.03)
         .collect();
     if polys.is_empty() {
         return None;
@@ -1212,16 +1212,15 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
                 for shape in final_pieces {
                     let outer = crate::geom2d::clean_ring(&shape.outer, 1e-3);
                     let area = polygon_area(&outer);
-                    if outer.len() < 3 || area < 0.08 {
+                    if outer.len() < 3 || area < 0.02 {
                         continue;
                     }
-                    let obb = crate::geom2d::bbox(&outer);
-                    if clipped_by_ext
-                        && ca.kind != StripKind::Verge
+                    if ca.kind != StripKind::Verge
                         && is_trapped_gore_sliver(&outer, curb_h, min_through, &road_idx)
                     {
                         continue;
                     }
+                    let obb = crate::geom2d::bbox(&outer);
                     ext_clips.push((obb, outer.clone()));
                     exterior_strips.push(ExteriorWalkStrip {
                         id: stable_id("extcorner", &format!("{}:{}:{piece_idx}", ca.cluster_id, ca.fillet_idx)),

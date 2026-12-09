@@ -1233,6 +1233,67 @@ impl WayWidthParams {
         )
     }
 
+    /// Estimate exact S2 carriageway half-widths `(half_left_m, half_right_m)` for a finalized
+    /// `Corridor` (mirroring `build_sections`, zero hardcoded literals).
+    pub(crate) fn estimate_corridor_half_widths(
+        &self,
+        c: &crate::network::Corridor,
+    ) -> (f64, f64) {
+        if c.is_pedestrian_only() {
+            let h = self.walk_through_default * 0.5;
+            return (h, h);
+        }
+        let is_mw_or_ramp = c.is_motorway_or_ramp();
+        let is_ramp = c.level_kind == LevelKind::Ramp || c.highway.ends_with("_link");
+        let is_ground = c.level_kind == LevelKind::Ground && !is_ramp;
+        let has_surveyed_walk = c.highway == "trunk"
+            && c.level_id == 0
+            && is_ground
+            && (c.sidewalk_left_m.is_some_and(|v| v > 0.1)
+                || c.sidewalk_right_m.is_some_and(|v| v > 0.1)
+                || c.sidewalk_evidence.left_present
+                || c.sidewalk_evidence.right_present);
+        let barrier_fwy = is_mw_or_ramp && !has_surveyed_walk;
+
+        self.estimate_half_widths_inner(
+            &c.highway,
+            c.oneway,
+            c.lanes,
+            c.lanes_forward,
+            c.lanes_backward,
+            c.lanes_both_ways,
+            &c.turn_lanes_forward,
+            &c.turn_lanes_backward,
+            c.width_override_m,
+            c.divided_median_m,
+            c.kerb_free,
+            c.rural_verge_ditch,
+            c.shared_plaza,
+            c.roundabout,
+            c.roundabout_kind,
+            c.refuge_island,
+            c.railway,
+            c.bus_lane,
+            c.bus_bay_left,
+            c.bus_bay_right,
+            c.floating_bus_island_left,
+            c.floating_bus_island_right,
+            c.bike_left,
+            c.bike_right,
+            c.bike_separated,
+            c.bike_sep_left,
+            c.bike_sep_right,
+            c.bike_two_way_left,
+            c.bike_two_way_right,
+            c.parking_left,
+            c.parking_right,
+            is_ground,
+            is_ramp,
+            is_mw_or_ramp,
+            barrier_fwy,
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn estimate_half_widths_inner(
         &self,
