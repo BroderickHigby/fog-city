@@ -27,9 +27,25 @@ flaky      eo-server  test:integration  network::loss_reorder_and_duplicates_los
 threads    eo-app     bin:eo-app        2
 threads    eo-player  test:integration  2
 
+# One thread for binaries whose tests flip process-wide switches (kit relief,
+# real doors, stucco rows, street props v2, street tags) with no lock shared
+# between their test files: a test running beside one that flips a switch
+# builds with the switch changed under it. In the first CI runs eo-kit's
+# lettering, clutter and kit-relief tests, eo-street's structure-joins tag
+# test and eo-render's and eo-props' props-switch tests passed in one run
+# and failed in the next. eo-water's timing tests run alone in their binary
+# for the same reason.
+threads    eo-kit     test:integration  1
+threads    eo-props   test:integration  1
+threads    eo-render  test:integration  1
+threads    eo-street  test:integration  1
+threads    eo-water   test:integration  1
+
 # Open defects: tests that fail on main on this runner today, from the full
-# run 48258476904 (2026-12-09, branch commit 7fd6f467 with main f8391f14).
-# Each line's reason says how it fails there. Whether a test also fails on
+# run 48258476904 (2026-12-09, branch commit 7fd6f467 with main f8391f14)
+# and the pull request run after it on main e02adefe, whose 833 Mission
+# garage and surf strip changes fixed five of them. Each line's reason says
+# how the test fails. Whether a test also fails on
 # the Mac is checked only where native/README.md lists it. A fix deletes the
 # line; a line whose test passes fails the run until it is deleted.
 fails      eo-app         bin:eo-app        garage_decks::tests::every_storey_ceiling_and_upper_apron_has_soffit  # 833 Mission's ground storey has no ceiling above it
@@ -39,11 +55,7 @@ fails      eo-app         bin:eo-app        play::house_tests::photo_terrace_kee
 fails      eo-app         bin:eo-app        play::house_tests::sewn_furniture_keeps_the_door_and_upstairs_route_clear  # the body's shoulders catch the open door
 fails      eo-app         bin:eo-app        play::promenade_tests::coastal_promenades_support_walkers_stair_traversal_and_vehicle_wheels  # ambient walker 13's feet sink 4 mm into the concrete
 fails      eo-app         bin:eo-app        station::tests::the_installed_station_loads_on_its_layout  # the station art was built on another layout
-fails      eo-kit         test:integration  garages::the_deck_fills_hold_their_luminaires_inside_the_footprint_at_their_mean_light  # a deck fill lights storey 0 at 3.3 lux, under the egress minimum 10.76
-fails      eo-kit         test:integration  garages::the_garage_gets_its_stair_and_lift_cores  # the stair and lift cores are not one near each end of the garage
-fails      eo-kit         test:integration  garages::the_luminaires_light_every_deck_to_the_egress_minimum  # the darkest deck point is 4.70 lux, under the egress minimum 10.76
 fails      eo-kit         test:integration  ground_level_storeys::ground_level_storeys_stay_in_the_band_keyed_and_off_by_default  # record 14657 has an upper storey of 4.77 m, outside the band
-fails      eo-kit         test:integration  kit_relief::kit_relief_is_opt_in_keyed_identical_off_and_dresses_the_roofs  # switching kit relief off after on does not give byte-identical plans
 fails      eo-kit         test:integration  real_doors::real_doors_are_on_by_default_keyed_standard_and_off_restores_the_plans  # switching real doors off does not restore every plan
 fails      eo-look        lib               atmosphere::cie_sky_tests::the_sky_gradient_away_from_the_horizon_within_the_cie_clear_skies  # the sky away from the horizon falls outside the CIE clear skies (x1.03 and more)
 fails      eo-look        lib               atmosphere::cie_sky_tests::the_sky_near_the_horizon_within_the_cie_clear_skies  # the sky near the horizon falls outside the CIE clear skies (x1.36 and more)
@@ -60,7 +72,6 @@ fails      eo-player      test:integration  structures::with_structures_two_worl
 fails      eo-player      test:integration  tunnels::stacked_and_forked_highway_tunnels_have_room_for_a_vehicle  # solid ground through OSM way 167952621 at station 77.0
 fails      eo-props       lib               streetscape_hook_tests::streetscape_zone_hook_stays_inert_when_off_and_supplies_bands_when_on  # --streetscape drops 6 of 218 Hero Corridor trees
 fails      eo-props       test:integration  off_fingerprint::the_tile_plans_round_the_cards_match_main  # with --npc-life off the tile plans differ from main's
-fails      eo-props       test:integration  props_v2::street_props_v2_replace_the_v1_files_only_when_on  # with the switch off a street prop already loads a v2 file
 fails      eo-props       test:integration  shared_poles::lamps_share_trolley_poles_and_joints_stand_one_station  # a lamp light has no post at its base
 fails      eo-props       test:integration  signal_poles_round4::round4_lowered_level_arms_and_ramp_junctions  # panics on a missing value (Option::unwrap on None)
 fails      eo-props       test:integration  signal_poles_round5::round5_corner_hardware  # panics on a missing value (Option::unwrap on None)
@@ -69,7 +80,6 @@ fails      eo-props       test:integration  structures::without_structures_every
 fails      eo-props       test:integration  surveyed_furniture::the_surveyed_first_walk_invents_no_rare_or_surveyed_kinds  # utility boxes drop from 256 to 185
 fails      eo-render      test:integration  probe_grid::every_street_anchor_stands_on_the_street_outside_every_building  # runs more than an hour alone: killed at 3600 s (7197 s in an earlier run)
 fails      eo-render      test:integration  props::props2_luminaire_sockets_stand_in_their_glass  # LampEmbarcadero's lit glass has 2 parts, not 1
-fails      eo-render      test:integration  shop_lights::the_kit_shop_bays_light_the_commercial_streets_from_behind_their_glass  # a shop bay's light stands 0.77 m off its glass, over 0.6 m
 fails      eo-render      test:integration  signal_poles_round3::mesh_limit_matches_the_cull_shader  # the cull shader's mesh limit is 1280, not PR_VIEWS x PR_MESH_MAX = 7680
 fails      eo-server      test:integration  structures::a_server_with_structures_runs_deck_traffic_on_the_decks_level  # no car runs on the decks
 fails      eo-server      test:integration  structures::server_and_client_cook_the_same_deck_tiles_and_drive_the_same_car_on_them  # the car never strikes the mainline's barrier
@@ -84,12 +94,9 @@ fails      eo-street      test:integration  geometry_gate_ground_level::the_stre
 fails      eo-street      test:integration  surface::streetscape_citywide_edge_cases_solve_cleanly_with_signals_and_zero_pokes  # tile (31, 16) does not solve through segment-AABB ingest
 fails      eo-street      test:integration  surface::streetscape_surface_is_closed_zero_fights_and_populates_semantics  # 34 footway holes in 27078
 fails      eo-street      test:integration  surface::taraval_shared_mouth_has_one_continuous_carriageway  # panics on a missing value (Option::unwrap on None)
-fails      eo-street      test:integration  switchback_streets::real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end  # a Lombard tile cooks in 2563 ms on the runner, over its 1000 ms budget
 fails      eo-structures  test:integration  joins::full_city_highways_and_bridge_wheel_tracks_are_continuous  # 6 of 356 structure chains are neither built nor landmarks
 fails      eo-structures  test:integration  joins::the_joins_rescue_what_they_should_lose_nothing_and_leave_the_street_no_worse  # no carriageway at the Saint Charles Avenue probe
 fails      eo-structures  test:integration  real_data::the_city_meshes_clear_their_crossings_stand_off_paving_and_meet_their_streets  # no structure over the Eisenhower Highway crossing of chain 107
-fails      eo-water       test:integration  sea::a_grid_is_cheap_enough_to_build_several_times_a_second  # a sea grid takes 41.8 ms on the runner, over its 40 ms bound
-fails      eo-water       test:integration  surf_strip::the_strip_lies_on_the_waterline_with_offshore_normals  # a surf strip normal points inland
 fails      eo-water       test:integration  waves::plan_build_is_cheap  # a wave plan takes 3.35 ms on the runner, over its 2 ms bound
 
 # Tests that need a GPU adapter and fail without one; they run on a Mac
@@ -147,6 +154,12 @@ needs-gpu  eo-render  test:integration  light_shadow::off_the_passes_never_run_a
 needs-gpu  eo-render  test:integration  light_shadow::the_selection_is_stable_and_no_frame_draws_more_than_its_budget_of_new_maps
 needs-gpu  eo-render  test:integration  lighting::every_lighting_slot_is_written_and_the_set_resolves
 needs-gpu  eo-render  test:integration  lighting::lighting_options_and_resources_leave_the_frame_unchanged
+needs-gpu  eo-render  test:integration  liquid::gpu_600_substep_stress_deep_seawall_storm_and_impulses
+needs-gpu  eo-render  test:integration  liquid::gpu_impulse_propagation_wake_reflection_and_no_solid_blob
+needs-gpu  eo-render  test:integration  liquid::gpu_lake_at_rest_sloped_beach_seawall_and_obstacle
+needs-gpu  eo-render  test:integration  liquid::gpu_liquid_sim_timestamps_resolve_and_stay_fast
+needs-gpu  eo-render  test:integration  liquid::gpu_phase_memory_saturation_advection_drainage_and_retreat_strandline
+needs-gpu  eo-render  test:integration  liquid::gpu_sliding_window_shift_continuity_and_toroidal_bandwidth
 needs-gpu  eo-render  test:integration  lit_fog::a_lamp_in_fog_lights_the_rays_through_its_light_and_not_the_rays_that_miss_it
 needs-gpu  eo-render  test:integration  lit_fog::a_moving_camera_keeps_the_glow_where_it_stands
 needs-gpu  eo-render  test:integration  lit_fog::a_moving_headlamp_leaves_no_trail
