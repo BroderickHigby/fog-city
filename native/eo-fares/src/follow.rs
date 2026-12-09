@@ -56,12 +56,15 @@ pub struct Follower {
     /// The arc length reached on the route.
     pub s: f64,
     pub cruise_mps: f64,
+    /// Metres added to the lane's offset (negative: to the left), to go round
+    /// a car standing in the lane; 0 drives the lane.
+    pub pass: f64,
     stop_offset: Option<(f64, f64)>,
 }
 
 impl Follower {
     pub fn new(s: f64) -> Self {
-        Follower { s, cruise_mps: CRUISE_MPS, stop_offset: None }
+        Follower { s, cruise_mps: CRUISE_MPS, pass: 0.0, stop_offset: None }
     }
 
     /// Metres along the route to `stop` (negative: past it).
@@ -70,7 +73,7 @@ impl Follower {
     }
 
     fn offset_at(&self, route: &Route, s: f64, stop: Option<(f64, f64)>) -> f64 {
-        let lane = route.lane(s);
+        let lane = route.lane(s) + self.pass;
         match stop {
             Some((stop_s, d)) => {
                 let near = (1.0 - (stop_s - s) / KERB_BLEND_M).clamp(0.0, 1.0);

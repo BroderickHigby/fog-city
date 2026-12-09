@@ -57,6 +57,72 @@ fn gap_ahead(agents: &[eo_agents::GpuAgent], x: f64, z: f64, yaw: f64, speed: f6
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }
+/// Ride Along goes round a car that has stood in its lane this long (s): longer
+/// than the traffic's own restarts, shorter than a fare's patience.
+const PASS_AFTER_S: f64 = 10.0;
+/// ... when it stands within this of the cab's front (m, the gap as `gap_ahead` gives it).
+const PASS_BEHIND_M: f64 = 6.0;
+/// ... on the nearest clear line left of the lane: tried in steps of this (m) up to
+/// a full lane (m), kept this far from the far kerb (m); a line is clear when no
+/// vehicle's middle stands within `PASS_ROOM_M` of it (two half cars and a margin) ...
+const PASS_STEP_M: f64 = 0.2;
+const PASS_SHIFT_M: f64 = 3.4;
+const PASS_KERB_M: f64 = 1.0;
+const PASS_ROOM_M: f64 = 1.95;
+/// ... at a walking-pace creep (m/s), back in the lane this far past the car (m).
+const PASS_MPS: f64 = 4.0;
+const PASS_CLEAR_M: f64 = 9.0;
+
+/// The vehicles on the route near the line at `offset` (m right of the route's
+/// line) from `s + 1` to `s + look`: the gap to the nearest (less half a car) and its speed.
+fn gap_on_line(t: &Trip, agents: &[eo_agents::GpuAgent], s: f64, offset: f64, look: f64) -> Option<(f64, f64)> {
+    agents
+        .iter()
+        .filter_map(|a| {
+            let (ax, az) = (f64::from(a.pos[0]), f64::from(a.pos[2]));
+            let n = t.route.nearest_in(ax, az, s - 6.0, s + look);
+            (n.dist < 8.0 && n.s > s - 1.0 && n.s < s + look && (n.d - offset).abs() < PASS_ROOM_M).then(|| (n.s - s - 4.5, f64::from(a.speed)))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// Ride Along round a car standing in its lane: after `PASS_AFTER_S` stood
+/// behind it, on the nearest clear line left of the lane (a nudge past a parked
+/// car's flank, or the next lane over), the follower creeps past; back in the lane `PASS_CLEAR_M` past it, or at once if
+/// the car moves off. Returns the gap the cab brakes for.
+fn ride_along_pass(t: &mut Trip, agents: &[eo_agents::GpuAgent], x: f64, z: f64, speed: f64, ahead: Option<(f64, f64)>, dt: f64) -> Option<(f64, f64)> {
+    let s = t.route.nearest_from(x, z, t.s).s;
+    let lane = t.route.lane(s);
+    if let Some(until) = t.pass_until {
+        let line = lane + t.follower.pass;
+        // the car it goes round moved off, or it is past: back to the lane
+        let lead_moving = ahead.is_some_and(|(gap, lead)| gap < PASS_BEHIND_M + 4.0 && lead > 1.0);
+        if s >= until || lead_moving {
+            t.pass_until = None;
+            t.follower.pass = 0.0;
+            t.stood_behind = 0.0;
+            return ahead;
+        }
+        return gap_on_line(t, agents, s, line, 14.0 + speed.abs() * 3.0);
+    }
+    let standing = ahead.filter(|&(gap, lead)| gap < PASS_BEHIND_M && lead.abs() < 0.3 && speed.abs() < 0.5);
+    t.stood_behind = if standing.is_some() { t.stood_behind + dt } else { 0.0 };
+    let Some((gap, _)) = standing else { return ahead };
+    // (not at the kerb by the stop: the cab stands there on purpose)
+    let near_stop = t.fare.target().is_some_and(|p| p.s - s < 25.0);
+    if t.stood_behind < PASS_AFTER_S || near_stop {
+        return ahead;
+    }
+    let far_kerb = -(t.route.width(s) * 0.5 - PASS_KERB_M);
+    let steps = (PASS_SHIFT_M / PASS_STEP_M).round() as usize;
+    let Some(line) = (1..=steps).map(|k| lane - k as f64 * PASS_STEP_M).take_while(|&l| l >= far_kerb).find(|&l| gap_on_line(t, agents, s, l, 30.0).is_none()) else {
+        return ahead;
+    };
+    t.follower.pass = line - lane;
+    t.pass_until = Some(s + gap + 4.5 + PASS_CLEAR_M);
+    gap_on_line(t, agents, s, line, 14.0)
+}
+
 /// Seconds after a pay before Ride Along books the next fare.
 const NEXT_FARE_AFTER_S: f64 = 2.5;
 /// The cab stands this long before the rider sets off, and they run this far (m).
@@ -138,6 +204,10 @@ struct Trip {
     crashes: u32,
     /// The marker's ground height.
     marker_y: f64,
+    /// Ride Along: seconds stood behind a car that does not move.
+    stood_behind: f64,
+    /// Ride Along going round a standing car: back in the lane past this `s`.
+    pass_until: Option<f64>,
 }
 
 /// The pay card at the drop.
@@ -296,6 +366,8 @@ impl Fares {
         self.message = None;
         self.trip = Some(Trip {
             follower: Follower::new(b.start_s),
+            stood_behind: 0.0,
+            pass_until: None,
             s: b.start_s,
             route: b.route,
             fare,
@@ -457,6 +529,16 @@ impl GameMode for Fares {
             return;
         };
         let car = CarView { x, z, yaw, speed };
+        // going round a car that stands in the lane (a stalled or parked car, not a queue
+        // that moves): the gap is to the traffic on the line it passes on
+        let mut ahead = ahead;
+        let mut creep = None;
+        if let (Some(t), Some((rt, _))) = (&mut self.trip, ctx.agents.as_ref()) {
+            ahead = ride_along_pass(t, &rt.snapshot(), x, z, speed, ahead, ctx.dt);
+            if t.pass_until.is_some() {
+                creep = Some(PASS_MPS);
+            }
+        }
         let mut pedals = match &mut self.trip {
             Some(t) => match t.fare.target() {
                 Some(stop) => t.follower.step(&t.route, &car, &spec, Some(&stop)),
@@ -474,6 +556,12 @@ impl GameMode for Fares {
                 let firm = if gap < FOLLOW_GAP_M { 1.0 } else { ((speed - allow) / 3.0).clamp(0.3, 1.0) };
                 pedals.brake = pedals.brake.max(firm);
             }
+        }
+        if let Some(top) = creep
+            && speed > top
+        {
+            pedals.throttle = 0.0;
+            pedals.brake = pedals.brake.max(((speed - top) / 3.0).clamp(0.2, 1.0));
         }
         *input = StepInput {
             throttle: pedals.throttle,
