@@ -11,10 +11,17 @@ built from, it
      with a low ticket, so it takes the GPU only when no session's bench is waiting, on
      the standard paths only, ROUNDS times, sampling `ps` for other GPU programs while
      each path runs,
-  4. re-runs, alone, any path another GPU program shared (once, after it has gone),
+  4. re-runs, alone, any path another GPU program shared, when none is drawing as the run
+     ends (it does not wait for one to end: the comment marks a path that stays shared),
   5. compares with main's runs using native/tools/bench_ab.py (main is built and benched
      once per (main SHA, bench args, machine) and cached), and
   6. posts one comment on the pull request, edited in place for each new head SHA.
+
+A head that changes no built file since the last benched head (a README or docs push) is
+not benched again: the result is carried to it, also when it lands while a bench runs.
+A line `bench-args: --subway --subway-art` in the pull request's body adds those switches
+to both sides' runs (main's runs are cached per switch set), for a change that sits behind
+a switch the standard runs leave off.
 
 Only pull requests whose head branch is in this repository are benched, never a fork's
 (this runs the branch's code on the owner's Mac), and only those whose author is listed.
@@ -62,7 +69,7 @@ STANDARD_PATHS = ["street_walk", "elevated_sweep", "authored_street", "kit_stree
 ROUNDS = 2
 MAX_ATTEMPTS = 3
 # A head SHA in one of these states is never benched again.
-TERMINAL = {"done", "skipped", "conflict", "build_failed"}
+TERMINAL = {"done", "carried", "skipped", "conflict", "build_failed"}
 # Paths under native/ that are not built into eo-app.
 NOT_BUILT = ("native/tools/",)
 NOT_BUILT_DIRS = {"docs", "doc", "tests", "benches"}
@@ -71,6 +78,19 @@ NOT_BUILT_DIRS = {"docs", "doc", "tests", "benches"}
 GPU_NAME = re.compile(r"^(eo-app[\w.+-]*|eo_(app|render)-[0-9a-f]{8,}|integration-[0-9a-f]{8,})$")
 BLENDER = re.compile(r"/MacOS/Blender(\s|$)")
 BLENDER_BUSY_PCT = 50.0
+# An eo-app or test binary below this CPU share is waiting (in run-eo.sh's queue, at its GPU
+# gate, or a paused or closed-off window), not drawing: a drawing eo-app encodes every frame
+# on the CPU, far above it. A waiting one is not counted as sharing the GPU.
+IDLE_PCT = 5.0
+# A pull request's extra switches for both sides' runs: a body line "bench-args: --subway".
+BENCH_ARGS_LINE = re.compile(r"^[ \t>*-]*bench-args:[ \t]*(.*)$", re.I | re.M)
+SWITCH = re.compile(r"^--[a-z0-9][a-z0-9-]*$")
+# The switches that steer the run itself (what it draws, where it writes, its mode), never
+# taken from a pull request's body.
+RUN_CONTROL = {"--bench", "--out", "--label", "--segments", "--frames", "--warmup", "--drive-frames", "--pace",
+               "--worst-frames", "--capture", "--check-max", "--check-budget", "--shots", "--clip", "--play",
+               "--connect", "--server"}
+MAX_PR_SWITCHES = 12
 # The line each bench path prints when it ends: "[street_walk] BUDGET 10 ms ...".
 PATH_LINE = re.compile(r"^\[([A-Za-z0-9_.:-]+)\] ")
 # run-eo.sh's own settings; every other EO_ variable is dropped so a run sees only the
@@ -121,13 +141,30 @@ def touches_build(files: list[str]) -> bool:
     return False
 
 
-def sha_needs_work(pr_state: dict | None, sha: str) -> bool:
+def sha_needs_work(pr_state: dict | None, sha: str, switches: list[str] | tuple = ()) -> bool:
+    """A head is benched once, and again only when its body's `bench-args:` switches change."""
     entry = ((pr_state or {}).get("shas") or {}).get(sha)
     if entry is None:
         return True
     if entry.get("status") in TERMINAL:
-        return False
+        return entry.get("status") in ("done", "carried") and entry.get("switches", []) != list(switches)
     return entry.get("attempts", 0) < MAX_ATTEMPTS
+
+
+def pr_switches(body: str | None) -> tuple[list[str], list[str]]:
+    """The extra switches a pull request's body names on a `bench-args:` line, and the words
+    on it that are not taken (not a bare `--switch`, one that steers the run, or past the cap)."""
+    m = BENCH_ARGS_LINE.search(body or "")
+    if not m:
+        return [], []
+    taken, ignored = [], []
+    for word in m.group(1).replace("`", " ").split():
+        if SWITCH.match(word) and word not in RUN_CONTROL and len(taken) < MAX_PR_SWITCHES:
+            if word not in taken:
+                taken.append(word)
+        else:
+            ignored.append(word)
+    return taken, ignored
 
 
 def select(prs: list[dict], state: dict, repo: str, authors: list[str]) -> list[dict]:
@@ -136,7 +173,7 @@ def select(prs: list[dict], state: dict, repo: str, authors: list[str]) -> list[
     for pr in prs:
         if not eligible(pr, repo, authors)[0]:
             continue
-        if sha_needs_work(state.get("prs", {}).get(str(pr["number"])), pr["headRefOid"]):
+        if sha_needs_work(state.get("prs", {}).get(str(pr["number"])), pr["headRefOid"], pr_switches(pr.get("body"))[0]):
             out.append(pr)
     def first_seen(pr):
         entry = state.get("prs", {}).get(str(pr["number"]), {}).get("shas", {}).get(pr["headRefOid"], {})
@@ -156,10 +193,11 @@ def recover(state: dict) -> list[str]:
     return fixed
 
 
-def run_args(cfg: dict) -> list[str]:
-    """The bench arguments and the paths to draw (`--segments`), unless "segments" is "all"."""
+def run_args(cfg: dict, switches: list[str] | tuple = ()) -> list[str]:
+    """The bench arguments, a pull request's extra switches, and the paths to draw
+    (`--segments`), unless "segments" is "all"."""
     segs = cfg.get("segments", STANDARD_PATHS)
-    args = list(cfg["bench_args"])
+    args = list(cfg["bench_args"]) + list(switches)
     if segs and segs != "all":
         args += ["--segments", ",".join(segs)]
     return args
@@ -218,7 +256,7 @@ def gpu_users(rows: list[tuple[int, int, float, str]], own: set[int]) -> list[st
             continue
         argv = args.split()
         name = os.path.basename(argv[0]) if argv else ""
-        if GPU_NAME.match(name) or (BLENDER.search(args) and cpu >= BLENDER_BUSY_PCT):
+        if (GPU_NAME.match(name) and cpu >= IDLE_PCT) or (BLENDER.search(args) and cpu >= BLENDER_BUSY_PCT):
             short = "Blender" if BLENDER.search(args) else name
             found.append(" ".join([short] + [a for a in argv[1:] if a.startswith("--")][:3]))
     return sorted(set(found))
@@ -292,6 +330,9 @@ def comment_body(r: dict, history: list[dict], home: str) -> str:
     elif status == "running":
         lines.append(f"Bench running since {r['started']} ({r.get('plan', '')}). This comment is edited when it ends.")
     elif status == "done":
+        if r.get("carried_to"):
+            lines += [f"Head `{r['carried_to'][:10]}` changes no file eo-app is built from since `{head}`, "
+                      "so this result is its result too; it was not benched again.", ""]
         lines.append(r.get("verdict", ""))
         lines += ["", r["table"].strip(), ""]
         if r.get("disturbed"):
@@ -315,6 +356,10 @@ def comment_body(r: dict, history: list[dict], home: str) -> str:
         ("Head", f"`{r['head']}`" + (f" (PR #{r['number']})" if r.get("number") else "")),
         ("Main", f"`{r.get('main', '?')}`"),
     ]
+    if r.get("switches") or r.get("ignored_switches"):
+        facts.append(("Extra switches", (" ".join(f"`{x}`" for x in r.get("switches", [])) or "none")
+                      + " (the PR body's `bench-args:` line, on both sides)"
+                      + (f"; not taken: {' '.join(f'`{x}`' for x in r['ignored_switches'])}" if r.get("ignored_switches") else "")))
     if r.get("machine"):
         facts.append(("Machine", r["machine"]))
     if r.get("baseline"):
@@ -334,7 +379,8 @@ def comment_body(r: dict, history: list[dict], home: str) -> str:
         lines += ["", "</details>"]
     lines += ["", "<sub>Local bench bot (`native/tools/bench_bot.py`): GPU = sum of each pass's `gpu_serial_ms`, "
               "CPU = fastest encode + submit + streaming pump; noise = largest spread between runs of one side. "
-              f"Label a pull request `{SKIP_LABEL}` to skip it.</sub>"]
+              f"Label a pull request `{SKIP_LABEL}` to skip it; add a line `bench-args: --switch ...` to its body "
+              "to bench both sides with switches the standard runs leave off.</sub>"]
     body = sanitize("\n".join(lines), home)
     return body if len(body) < 60000 else body[:60000] + "\n\n(truncated)"
 
@@ -425,7 +471,7 @@ class GitHub:
 
     def open_prs(self) -> list[dict]:
         fields = ("number,title,headRefName,headRefOid,baseRefName,isCrossRepository,headRepository,"
-                  "headRepositoryOwner,author,isDraft,labels,state")
+                  "headRepositoryOwner,author,isDraft,labels,state,body")
         return json.loads(self.run("pr", "list", "--repo", self.repo, "--state", "open", "--limit", "100", "--json", fields))
 
     def pr(self, n: int) -> dict:
@@ -512,6 +558,12 @@ class Bot:
     def pr_state(self, n: int) -> dict:
         return self.state["prs"].setdefault(str(n), {"shas": {}, "history": []})
 
+    def builds_same(self, old: str, new: str) -> bool:
+        """True when `new` changes no file eo-app is built from since `old` (both fetched);
+        False when git cannot tell (an object gone), so the head is benched."""
+        r = sh(["git", "-C", self.repo_dir, "diff", "--name-only", old, new], check=False, timeout=120)
+        return r.returncode == 0 and not touches_build(r.stdout.split())
+
     # -- worktrees and builds
 
     def worktree(self, name: str, sha: str) -> Path:
@@ -562,7 +614,8 @@ class Bot:
 
     # -- one bench run, watched
 
-    def bench_once(self, binary: Path, wt: Path, out: Path, label: str, extra: list[str] | None = None) -> dict:
+    def bench_once(self, binary: Path, wt: Path, out: Path, label: str, extra: list[str] | None = None,
+                   switches: list[str] | tuple = ()) -> dict:
         """Runs one bench through run-eo.sh and returns {dir, json, disturbed, seconds}."""
         dest = out / label
         if dest.exists():
@@ -570,7 +623,7 @@ class Bot:
         dest.mkdir(parents=True)
         env = run_env(dict(os.environ), wt)
         # A re-run names its own paths.
-        args = self.cfg["bench_args"] if extra and "--segments" in extra else run_args(self.cfg)
+        args = [*self.cfg["bench_args"], *switches] if extra and "--segments" in extra else run_args(self.cfg, switches)
         cmd = [str(Path(self.cfg["run_eo"]).expanduser()), str(binary), *args, *(extra or []),
                "--out", str(dest), "--label", label]
         log.info("bench %s: %s", label, shlex.join(cmd))
@@ -645,7 +698,8 @@ class Bot:
             self.check_pause()
             time.sleep(15)
 
-    def bench_side(self, binary: Path, wt: Path, out: Path, side: str, head_check=None) -> tuple[list[str], dict, dict]:
+    def bench_side(self, binary: Path, wt: Path, out: Path, side: str, head_check=None,
+                   switches: list[str] | tuple = ()) -> tuple[list[str], dict, dict]:
         """ROUNDS runs of one side; a path another GPU program shared is re-run alone
         once, after that program ends, and spliced in when the re-run was not shared.
         Returns (run dirs for bench_ab, disturbed {run: {path: procs}}, re-run {run: paths})."""
@@ -655,12 +709,12 @@ class Bot:
             if head_check:
                 head_check()
             label = f"{side}-{i}"
-            r = self.bench_once(binary, wt, out, label)
+            r = self.bench_once(binary, wt, out, label, switches=switches)
             run_dir, shared = r["dir"], r["disturbed"]
             if shared and self.cfg.get("rerun_disturbed", True):
                 names = sorted(shared)
-                if self.gpu_quiet(self.cfg.get("quiet_wait_s", 600)):
-                    rr = self.bench_once(binary, wt, out, f"{label}-rerun", ["--segments", ",".join(names)])
+                if self.gpu_quiet(self.cfg.get("quiet_wait_s", 0)):
+                    rr = self.bench_once(binary, wt, out, f"{label}-rerun", ["--segments", ",".join(names)], switches)
                     clean = [n for n in names if n not in rr["disturbed"]]
                     if clean:
                         merged = splice(load_json(Path(r["json"]), {}), load_json(Path(rr["json"]), {}), clean)
@@ -671,7 +725,7 @@ class Bot:
                         reruns[label] = clean
                         shared = {n: p for n, p in shared.items() if n not in clean}
                 else:
-                    log.info("%s: GPU still shared after the wait; keeping the shared paths flagged", label)
+                    log.info("%s: another program is still drawing; keeping the shared paths flagged", label)
             if shared:
                 disturbed[label] = shared
             dirs.append(run_dir)
@@ -700,8 +754,8 @@ class Bot:
 
     # -- main's runs, once per key
 
-    def cached_baseline(self, main_sha: str) -> tuple[str, dict | None]:
-        key = main_key(main_sha, run_args(self.cfg), self.machine, bool(self.cfg.get("external")))
+    def cached_baseline(self, main_sha: str, switches: list[str] | tuple = ()) -> tuple[str, dict | None]:
+        key = main_key(main_sha, run_args(self.cfg, switches), self.machine, bool(self.cfg.get("external")))
         entry = self.state["main_cache"].get(key)
         max_age = float(self.cfg.get("main_max_age_h", 48)) * 3600
         if entry and entry.get("runs") and all(Path(d).exists() for d in entry["runs"]) and now() - entry["when"] < max_age \
@@ -709,8 +763,8 @@ class Bot:
             return key, entry
         return key, None
 
-    def baseline(self, main_sha: str) -> dict:
-        key, entry = self.cached_baseline(main_sha)
+    def baseline(self, main_sha: str, switches: list[str] | tuple = ()) -> dict:
+        key, entry = self.cached_baseline(main_sha, switches)
         if entry:
             return entry
         external = bool(self.cfg.get("external"))
@@ -721,8 +775,8 @@ class Bot:
             binary = self.build(wt, "main", out)
         except BuildFailed as e:
             raise BotError(f"main `{main_sha[:10]}` does not build:\n{tail(e.log, 15)}")
-        dirs, disturbed, reruns = self.bench_side(binary, wt, out, "main")
-        entry = {"main": main_sha, "args": run_args(self.cfg), "machine": self.machine, "external": external,
+        dirs, disturbed, reruns = self.bench_side(binary, wt, out, "main", switches=switches)
+        entry = {"main": main_sha, "args": run_args(self.cfg, switches), "machine": self.machine, "external": external,
                  "runs": dirs, "disturbed": disturbed, "reruns": reruns, "when": now(), "key": key}
         self.state["main_cache"] = {k: v for k, v in self.state["main_cache"].items() if now() - v.get("when", 0) < 7 * 86400}
         self.state["main_cache"][key] = entry
@@ -742,28 +796,42 @@ class Bot:
 
     def bench_pr(self, pr: dict, main_sha: str) -> None:
         n, head = pr["number"], pr["headRefOid"]
+        switches, ignored = pr_switches(pr.get("body"))
         ps = self.pr_state(n)
         entry = ps["shas"].setdefault(head, {"first_seen": now()})
-        entry.update(status="running", started=now(), attempts=entry.get("attempts", 0) + 1, main=main_sha, pid=os.getpid())
+        entry.update(status="running", started=now(), attempts=entry.get("attempts", 0) + 1, main=main_sha, pid=os.getpid(),
+                     switches=switches)
         self.save()
         out = self.home / "results" / f"pr-{n}" / f"{head[:12]}-{main_sha[:12]}"
         out.mkdir(parents=True, exist_ok=True)
         rounds = int(self.cfg.get("rounds", ROUNDS))
-        args = " ".join(run_args(self.cfg))
+        args = " ".join(run_args(self.cfg, switches))
         base = {"head": head, "main": main_sha, "machine": self.machine, "started": stamp(),
+                "switches": switches, "ignored_switches": ignored,
                 "assets": ("`external/` linked (the live checkout's optional assets)" if self.cfg.get("external")
                            else "no `external/` (no people, CC0 scans or sign art)"),
-                "plan": ("" if self.cached_baseline(main_sha)[1] else f"main's {rounds} runs first (none cached for this main), then ")
+                "plan": ("" if self.cached_baseline(main_sha, switches)[1] else f"main's {rounds} runs first (none cached for this main), then ")
                         + f"merge, build, {rounds} x `eo-app {args}`"}
+
+        follow = {"head": head}
 
         def head_check():
             cur = self.gh.pr(n)
-            if cur.get("state") != "OPEN" or cur.get("headRefOid") != head:
+            if cur.get("state") != "OPEN":
                 raise Superseded()
+            new = cur.get("headRefOid")
+            if new == follow["head"]:
+                return
+            # A push that changes no built file (a README fix) keeps the bench: its result is the new head's too.
+            if new and self.fetch(f"refs/pull/{n}/head", f"refs/bench-bot/pr-{n}") == new and self.builds_same(head, new):
+                log.info("#%d: head moved to %s, no built file changed since %s; benching on", n, new[:10], head[:10])
+                follow["head"] = new
+                return
+            raise Superseded()
 
         self.post(pr, dict(base, status="running"))
         try:
-            mainrun = self.baseline(main_sha)
+            mainrun = self.baseline(main_sha, switches)
             head_check()
             wt = self.worktree("pr-wt", main_sha)
             if not self.merge(wt, head):
@@ -771,7 +839,7 @@ class Bot:
                                    reason=f"The head does not merge cleanly onto main `{main_sha[:10]}`; merge main into the branch and push."))
             merged = self.git("rev-parse", "HEAD", cwd=wt)
             binary = self.build(wt, "pr", out)
-            dirs, disturbed, reruns = self.bench_side(binary, wt, out, "new", head_check)
+            dirs, disturbed, reruns = self.bench_side(binary, wt, out, "new", head_check, switches)
             table, ab = self.compare(mainrun["runs"], dirs, out)
             all_disturbed = {**{f"main {k}": v for k, v in (mainrun.get("disturbed") or {}).items()}, **disturbed}
             all_reruns = {**{f"main {k}": v for k, v in (mainrun.get("reruns") or {}).items()}, **reruns}
@@ -783,9 +851,17 @@ class Bot:
                 f"python3 native/tools/bench_ab.py compare --base main-1..{rounds} --new new-1..{rounds} --md",
             ]
             if all_reruns:
-                cmds.append(f"EO_RUN_PRIORITY=low {run_eo} eo-app {' '.join(self.cfg['bench_args'])} --segments <shared paths>"
+                cmds.append(f"EO_RUN_PRIORITY=low {run_eo} eo-app {' '.join([*self.cfg['bench_args'], *switches])} --segments <shared paths>"
                             " --label <run>-rerun   # spliced into <run>")
             verdict = verdict_line(table)
+            try:
+                head_check()  # a last look: a docs push in the final minutes is carried too
+            except Superseded:
+                pass  # a code push in the final minutes: this head's result stands; the new head is benched next
+            if follow["head"] != head:
+                base["carried_to"] = follow["head"]
+                ps["shas"][follow["head"]] = {"first_seen": now(), "status": "carried", "from": head,
+                                               "switches": switches, "ended": now()}
             self.finish(pr, entry, dict(
                 base, status="done", table=table, verdict=f"**{verdict}**" if verdict else "",
                 disturbed=all_disturbed, reruns=all_reruns, bench_ab=ab, commands=cmds,
@@ -816,6 +892,8 @@ class Bot:
         entry.update(status=r["status"], ended=now())
         self.post(pr, r)
         ps = self.pr_state(pr["number"])
+        if r["status"] == "done":
+            ps["last"] = r  # carried to a later head that changes no built file
         ps["history"] = [h for h in ps.get("history", []) if h["head"] != r["head"]] + [
             {"head": r["head"], "main": r.get("main", ""), "when": stamp(), "summary": summary or r["status"].replace("_", " ")}]
         self.save()
@@ -849,6 +927,13 @@ class Bot:
             if not touches_build(files):
                 entry.update(status="skipped", reason="changes nothing eo-app is built from", ended=now())
                 log.info("#%d %s: skipped (no built file among %d changed)", n, head[:10], len(files))
+                continue
+            last = self.pr_state(n).get("last") or {}
+            switches = pr_switches(pr.get("body"))[0]
+            if last.get("head") not in (None, head) and last.get("switches", []) == switches and self.builds_same(last["head"], head):
+                entry.update(status="carried", ended=now(), switches=switches, **{"from": last["head"]})
+                log.info("#%d %s: carried from %s (no built file changed)", n, head[:10], last["head"][:10])
+                self.post(pr, dict(last, carried_to=head))
                 continue
             todo.append(pr)
         self.save()
@@ -913,7 +998,7 @@ def default_config(home: Path, repo_dir: Path | None) -> dict:
         "jobs": 6,
         "main_max_age_h": 48,
         "rerun_disturbed": True,
-        "quiet_wait_s": 600,
+        "quiet_wait_s": 0,  # re-run shared paths only if nothing draws as the run ends
         "poll_s": 2.0,
         "build_timeout_s": 7200,
         "run_timeout_s": 3 * 3600,

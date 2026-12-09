@@ -2583,7 +2583,15 @@ the branch's code), whose base is `main`, whose author is listed in its
 config (the owner by default), and whose changes reach what `eo-app` is
 built from: a file under `native/` other than Markdown, `docs/`, `tests/`,
 `benches/` and `native/tools/`. A pull request labelled `no-bench` is
-skipped. Each head SHA is benched once:
+skipped. Each head SHA is benched once, and a head that changes no such
+file since the last benched head (a README fix pushed after the bench) is
+not benched again: the comment carries the result to it, also when the
+push lands while the bench runs. A line `bench-args: --subway` in the pull
+request's body adds those switches to both sides' runs (bare `--switch`
+words only; ones that steer the run, such as `--out` or `--segments`, are
+not taken), for a change behind a switch the standard runs leave off; main's
+runs are cached per switch set, and a head is benched again when its
+switches change:
 
 1. The head is merged onto main in the bot's own worktree, so the build is
    the one a merge would ship; a merge conflict is reported, not benched.
@@ -2598,10 +2606,12 @@ skipped. Each head SHA is benched once:
    the same way once per main SHA, bench arguments and machine, and its runs
    are reused for every pull request for 48 hours.
 4. While each path runs the bot samples `ps` for other programs on the GPU
-   (another `eo-app`, a GPU test binary, Blender rendering). A shared path is
-   re-run alone with `--segments` once that program has gone (the bot waits
-   ten minutes at most), and its result replaces the shared one; a path still
-   shared is listed as disturbed.
+   (another `eo-app` or GPU test binary using 5 % of a core or more, Blender
+   rendering; an `eo-app` below that is waiting in the queue or idle, not
+   drawing). A shared path is re-run alone with `--segments` if nothing else
+   is drawing when the run ends, and its result replaces the shared one; the
+   bot does not wait for another program to end (config `quiet_wait_s`), so a
+   path still shared is listed as disturbed.
 5. [`tools/bench_ab.py`](tools/bench_ab.py) compares main's runs with the
    head's (taken from `main` once it has the tool, until then from the
    `tools/bench-ab` branch), and the bot posts one comment on the pull
