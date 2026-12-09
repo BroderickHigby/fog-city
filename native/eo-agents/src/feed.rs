@@ -2888,6 +2888,15 @@ pub fn player_car(lib: &Library, body: &str, datum: [f64; 3], rot: [f64; 4], spi
     })
 }
 
+/// A race's ghost car (`crate::GHOST_CLIP`): `body` at `datum` turned by
+/// `rot`, its wheels at `spin` and `steer`, drawn at `strength` (0..1).
+pub fn ghost_car(lib: &Library, body: &str, datum: [f64; 3], rot: [f64; 4], spin: f64, steer: f64, speed: f64, strength: f32) -> Option<GpuAgent> {
+    let mut a = player_car(lib, body, datum, rot, spin, steer, speed, false, "#9fd8ff")?;
+    a.clip = crate::GHOST_CLIP;
+    a.color = (a.color & 0x00ff_ffff) | (((strength.clamp(0.0, 1.0) * 255.0).round() as u32) << 24);
+    Some(a)
+}
+
 #[cfg(test)]
 mod lamp_flag_tests {
     use super::*;

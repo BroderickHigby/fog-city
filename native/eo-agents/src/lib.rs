@@ -215,6 +215,12 @@ pub const AGENT_IN_BORE: u32 = 1 << 18;
 /// past the near tiers out to the corridor's far distance (eo-render
 /// agents_types.wgsl `AG_CORRIDOR`).
 pub const AGENT_CORRIDOR: u32 = 1 << 19;
+/// A race's ghost car (eo-app ghost.rs, `--ghost-car`): a vehicle whose
+/// `clip` (people only; a vehicle never reads it) is this value is drawn
+/// as a hologram (eo-render agents_types.wgsl `AG_GHOST_CLIP`): no shadow,
+/// no ground patch, a cool tint with a glowing rim, its paint's high byte
+/// the share of it drawn (0..255).
+pub const GHOST_CLIP: u32 = 0x4747;
 /// With `AGENT_IN_BORE`, the flags' bits from here up carry how far in the
 /// agent stands from the bore's nearer portal, in `1 / BORE_DEPTH_QUANT` m
 /// steps (saturating at the field's top: deep inside, or no portal). The
