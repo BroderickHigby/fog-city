@@ -1,0 +1,55 @@
+{
+ "schemaVersion": 1,
+ "asset": "fog-taxi",
+ "name": "The Fog City taxi (yellow electric crossover convertible), as an eo-agents fleet body",
+ "licence": "MIT (Copyright 2026 Fog City contributors), the licence of the source model",
+ "licenceText": "public/assets/vehicles/fog-taxi/LICENSE.txt",
+ "thirdPartyContent": false,
+ "copyrightOwner": "Fog City contributors",
+ "source": {
+  "repository": "Fog City (the owner's browser game)",
+  "path": "waterfront/assets/cab/cab-cross-open.glb",
+  "commit": "16dfe304",
+  "sha256": "ef806ff676623781429091842a69406a50f394df74c168fee6fe7c8056cf808e",
+  "builtBy": "Blender Python, waterfront/assets/cab/generate_crossover.py in that repository (no text- or image-to-3D generator)"
+ },
+ "generator": "scripts/assets/fog-taxi/build_fog_taxi.py",
+ "generatorSha256": "c9140adcda28bf5ccd628090665933f347506d32e3b2de81e959e549587bcf8b",
+ "frame": "lhd-v1, as the fleet: glTF +Y up, +X left, +Z toward the nose, metres, the ground at y = 0",
+ "consumer": "native/eo-agents/data/fog-taxi.json (eo-agents `Library::install_fog_taxi`, eo-app --taxi); every GLB is SHA-256 checked at load",
+ "paintHex": "#ffbe27",
+ "livery": {
+  "Black": "#413012",
+  "Grey": "#7e7f75",
+  "Orange": "#e5781c",
+  "Sky": "#2683b1",
+  "Teal": "#14666b",
+  "TealDeep": "#142f49",
+  "Vermilion": "#c45632",
+  "White": "#ece4d6",
+  "paint": "#ffbe27"
+ },
+ "outputs": [
+  {
+   "file": "fogTaxi-lod0.glb",
+   "url": "/assets/vehicles/fog-taxi/fogTaxi-lod0.glb",
+   "sha256": "c0ecb3ea4d2e22b4dec92ff79db4f5bedfdf22cbd2f2051527627c1c22225aff",
+   "bytes": 7641528,
+   "triangles": 244728
+  },
+  {
+   "file": "fogTaxi-lod1.glb",
+   "url": "/assets/vehicles/fog-taxi/fogTaxi-lod1.glb",
+   "sha256": "6b74c950cf161b591ae65356e6e5423e653d82e4fe81ea25efb60b5f76651928",
+   "bytes": 5412632,
+   "triangles": 180873
+  },
+  {
+   "file": "fogTaxi-lod2.glb",
+   "url": "/assets/vehicles/fog-taxi/fogTaxi-lod2.glb",
+   "sha256": "5841422bf07bd87967f58d3686289cda4a99314e52fe7af3b2dcfc8552a33840",
+   "bytes": 4059004,
+   "triangles": 135297
+  }
+ ]
+}

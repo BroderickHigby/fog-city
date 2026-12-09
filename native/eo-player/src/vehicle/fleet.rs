@@ -12,6 +12,8 @@ pub enum VehicleModel {
     Sedan,
     Hatchback,
     DeliveryVan,
+    /// The Fog City taxi: a yellow electric crossover convertible (eo-app `--taxi`).
+    Taxi,
 }
 
 impl VehicleModel {
@@ -21,6 +23,7 @@ impl VehicleModel {
             1 => Some(Self::Sedan),
             2 => Some(Self::Hatchback),
             3 => Some(Self::DeliveryVan),
+            4 => Some(Self::Taxi),
             _ => None,
         }
     }
@@ -30,6 +33,7 @@ impl VehicleModel {
             Self::CatalogueSedan | Self::Sedan => "sedan",
             Self::Hatchback => "compactHatch",
             Self::DeliveryVan => "deliveryVan",
+            Self::Taxi => TAXI_BODY,
         }
     }
 
@@ -39,7 +43,8 @@ impl VehicleModel {
             "hatchback" => Ok(Self::Hatchback),
             "van" => Ok(Self::DeliveryVan),
             "catalogue-sedan" => Ok(Self::CatalogueSedan),
-            _ => anyhow::bail!("vehicle must be sedan, hatchback, van, or catalogue-sedan"),
+            "taxi" => Ok(Self::Taxi),
+            _ => anyhow::bail!("vehicle must be sedan, hatchback, van, taxi, or catalogue-sedan"),
         }
     }
 }
@@ -58,6 +63,7 @@ impl VehicleConfig {
             VehicleModel::Hatchback => 400,
             VehicleModel::Sedan => 450,
             VehicleModel::DeliveryVan => 1500,
+            VehicleModel::Taxi => 400,
         };
         ensure!(
             u32::from(self.occupants_kg) + u32::from(self.cargo_kg) <= limit,
@@ -73,6 +79,7 @@ impl VehicleConfig {
             VehicleModel::Sedan => &SEDAN,
             VehicleModel::Hatchback => &HATCH,
             VehicleModel::DeliveryVan => &VAN,
+            VehicleModel::Taxi => &TAXI,
         };
         let r = reference;
         s.config = self;
@@ -301,6 +308,40 @@ const SEDAN: Powertrain = Powertrain {
     final_drive: 3.07,
     reverse: 2.94,
     shift_duration_ticks: 12,
+    automatic: true,
+};
+/// The drawn body of `VehicleModel::Taxi` (eo-agents `fog_taxi`, built from Fog City's own model).
+pub const TAXI_BODY: &str = "fogTaxi";
+
+/// The Fog City taxi (Fog City waterfront/assets/cab/cab-cross-open.glb and its
+/// physics): 4.31 m long (the model as shipped; its README's 4.88 m is an older
+/// shell), 1.90 m wide at the doors, 1.52 m to the screen header,
+/// 0.34 m wheels on a 2.70 m wheelbase and a 1.60 m track (the model's hubs),
+/// 1,400 kg, the centre of mass 0.55 m up, 0.16 m under the floor at rest, and a
+/// 0.6 rad steering lock (an 11 m turning circle). Electric: one fixed ratio and
+/// rear drive; the power gives Fog City's city launch (about 4 m/s2) and the
+/// motor's limit its 46 m/s top speed.
+const TAXI: Powertrain = Powertrain {
+    body_m: [4.31, 1.90, 1.52],
+    wheels_m: [0.34, 1.35, -1.35, 1.60, 1.60],
+    turning_circle_ft: 36.5,
+    front_tire_width_m: 0.225,
+    curb_lb: 3086.0,
+    clearance_m: 0.16,
+    cg_height_m: 0.55,
+    cargo_height_m: 0.60,
+    front_share: 0.52,
+    drag_area_m2: 0.72,
+    dry_tire_grip: 1.0,
+    front_drive: false,
+    power_hp: 201.0,
+    torque_lb_ft: 260.0,
+    torque_rpm: 5500.0,
+    rated_rpm: 11200.0,
+    gears: &[1.0],
+    final_drive: 9.0,
+    reverse: 1.0,
+    shift_duration_ticks: 1,
     automatic: true,
 };
 const VAN: Powertrain = Powertrain {

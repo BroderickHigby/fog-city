@@ -462,7 +462,9 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         && !raw.iter().any(|s| s == "--no-boat-interiors");
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, dog_physics: true, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None, smooth_curb_step: false };
+    // (`--taxi`, on with `--fog-city`) the Fog City taxi is the player's car; the library appends its body.
+    crate::taxi::set_cook(raw);
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: crate::taxi::player_model(raw, VehicleModel::Sedan), ..Default::default() }, contact_physics: true, pedestrian_physics: false, dog_physics: true, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None, smooth_curb_step: false };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).

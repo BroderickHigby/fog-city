@@ -1678,6 +1678,8 @@ impl AgentRuntime {
             lounge_motions: args.lounge_motions,
             // (`--npc-life` dogs, `--pigeons`, `--crows`) the animals' models, appended after loading.
             creatures: opts.npc.dogs() || opts.pigeons || opts.crows,
+            // (`--taxi`) the Fog City taxi body, appended after loading.
+            fog_taxi: crate::taxi::cook(),
         };
         let footprints_slot = rt.model_footprints.clone();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2367,6 +2369,23 @@ impl AgentRuntime {
 
     /// Fit any player vehicle collider whose rendered body has measured mirror-trimmed
     /// chassis bounds in `Library`. Idempotent once fitted per vehicle slot.
+    /// (fog evals) Library model `id` is a vehicle (not a person or a prop).
+    pub fn is_vehicle_model(&self, id: u32) -> bool {
+        self.lib.as_deref().and_then(|l| l.models.get(id as usize)).is_some_and(|m| m.class == eo_agents::CLASS_VEHICLE)
+    }
+
+    /// (fog evals) The name of library model `id`.
+    pub fn model_name(&self, id: u32) -> Option<String> {
+        self.lib.as_deref()?.meta.model_names.get(id as usize).cloned()
+    }
+
+    /// (`fog_taxi` eval) The body the player's car `idx` is drawn with, when the library holds it.
+    pub fn drawn_vehicle_body(&self, visual: &PlayerVisual, idx: usize, car: &eo_player::vehicle::Vehicle) -> Option<String> {
+        let lib = self.lib.as_deref()?;
+        let body = visual.vehicle_body(idx, car);
+        lib.model(body).map(|_| body.to_string())
+    }
+
     pub fn fit_player_vehicles(
         &self,
         visual: &mut PlayerVisual,
@@ -2394,6 +2413,7 @@ impl AgentRuntime {
         let y = cw.surface_beside(player.character.feet(), x, z);
         let datum = glam::DVec3::new(x, y, z);
         if let Some(lib) = self.lib.as_deref()
+            && !keeps_spec_chassis(body)
             && let Some(model_id) = lib.model(body)
             && let Some(geom) = lib.vehicle_chassis_geometry(model_id, eo_data::groundscale::vehicles() as f32)
         {
@@ -3629,6 +3649,12 @@ impl PlayerVisual {
     }
 }
 
+/// (`--taxi`) The taxi keeps its spec's chassis, the one a live race's server builds:
+/// its livery is not paint, so a fit to the mesh would put the sill on the stripes.
+fn keeps_spec_chassis(body: &str) -> bool {
+    body == eo_player::vehicle::VehicleModel::Taxi.body()
+}
+
 pub fn fit_player_vehicles_with_lib(
     lib: &Library,
     visual: &mut PlayerVisual,
@@ -3641,6 +3667,10 @@ pub fn fit_player_vehicles_with_lib(
     for (k, car) in player.vehicles.iter_mut().enumerate() {
         let body = visual.vehicle_body(k, car).to_string();
         if visual.fitted_chassis[k].as_deref() == Some(body.as_str()) {
+            continue;
+        }
+        if keeps_spec_chassis(&body) {
+            visual.fitted_chassis[k] = Some(body);
             continue;
         }
         if let Some(model) = lib.model(&body)
@@ -3778,7 +3808,7 @@ impl PlayerVisual {
                 raw_steer
             };
             let braking = v.controls.brake > 0.0 || v.controls.handbrake;
-            let (body, paint) = self.vehicle_overrides.get(k).and_then(|o| o.as_ref()).map_or((v.spec.config.model.body(), PLAYER_CAR_PAINT), |(b, p)| (b.as_str(), p.as_str()));
+            let (body, paint) = self.vehicle_overrides.get(k).and_then(|o| o.as_ref()).map_or((v.spec.config.model.body(), crate::taxi::paint_for(v.spec.config.model.body())), |(b, p)| (b.as_str(), p.as_str()));
             if let Some(mut c) = eo_agents::feed::player_car(lib, body, [datum.x, datum.y, datum.z], [rot.x, rot.y, rot.z, rot.w], self.spins[k], steer, speed, braking, paint) {
                 if let Some((i, fraction)) = door && i == k {
                     c.clip_phase = fraction;

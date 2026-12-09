@@ -15,6 +15,27 @@ pub const AGENTS_JS: &str = include_str!("../data/agents-js.json");
 /// beside the files.
 pub const FLEET_V4: &str = include_str!("../data/fleet-v4.json");
 
+/// (eo-app `--taxi`) The Fog City taxi body (public/assets/vehicles/fog-taxi): its three
+/// level-of-detail files and its paint. Written by scripts/assets/fog-taxi/build_fog_taxi.py
+/// with the provenance beside the files. Not in the catalogue: the library appends it
+/// after loading (`Library::install_fog_taxi`), so traffic never draws it.
+pub const FOG_TAXI: &str = include_str!("../data/fog-taxi.json");
+
+/// `FOG_TAXI` read.
+#[derive(Clone, Debug, Deserialize)]
+pub struct FogTaxi {
+    pub body: String,
+    pub paint_hex: String,
+    pub wheel_radius_m: f64,
+    pub lods: Vec<Lod>,
+}
+
+impl FogTaxi {
+    pub fn load() -> Result<Self> {
+        serde_json::from_str(FOG_TAXI).context("eo-agents/data/fog-taxi.json")
+    }
+}
+
 #[derive(Deserialize)]
 struct Overlay {
     vehicles: BTreeMap<String, OverlayBody>,

@@ -177,7 +177,7 @@ pub fn enabled(cli: &[String], flag: &str) -> bool {
 }
 
 /// The features' switches (one per lane).
-pub const FEATURES: &[&str] = &["race", "fares", "city-map", "bay-fm", "race-traffic", "ghosts", "progress", "live-race"];
+pub const FEATURES: &[&str] = &["race", "fares", "city-map", "bay-fm", "race-traffic", "ghosts", "progress", "live-race", "taxi"];
 
 /// A mode switch on the `--play` command line, which the play parser leaves
 /// to the modes: `--fog-city`, `--<feature>`, `--no-<feature>`, and
