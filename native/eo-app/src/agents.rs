@@ -326,11 +326,21 @@ pub(super) fn bridge_walk(access: Option<&eo_landmarks::access::AccessSet>, elev
 }
 
 /// Coastal walk surfaces are part of the base world. Expanded crowds also
-/// visit the optional plaza and pier routes.
+/// visit the optional plaza and pier routes. When `--gas-station` is active,
+/// the clipped lot's concrete forecourt slab is included so walkers near the
+/// aprons never sink onto the cut terrain underneath.
 pub(crate) fn walker_decks(world: &World, crowd: bool) -> Option<Arc<eo_agents::feed::Decks>> {
     let mut floors = if crowd { world.footway_decks.as_ref().clone() } else { Vec::new() };
     for promenade in &world.promenades {
         floors.extend_from_slice(&promenade.walk);
+    }
+    if let Some(gs) = &world.gas_station {
+        floors.extend(
+            gs.collision
+                .walk
+                .iter()
+                .map(|tri| tri.map(|p| p.map(|v| v as f32))),
+        );
     }
     (!floors.is_empty()).then(|| Arc::new(eo_agents::feed::Decks::new(floors)))
 }
@@ -1749,6 +1759,7 @@ impl AgentRuntime {
         let city = self.city.clone();
         let paths = world.paths.clone();
         let street = world.street.as_ref().map(|s| s.world.clone());
+        let gas_station_lot = world.gas_station.as_ref().map(|gs| gs.lot_ring_xz());
         let plazas_out = self.plazas.clone();
         // The structure level of each way (`--structures`; empty otherwise, which leaves the sim as it was).
         let structures = self.structures.clone();
@@ -1837,10 +1848,39 @@ impl AgentRuntime {
                     if corridors.is_some() && !connected_decks {
                         source.without_roads(|r| corridor::EXCLUSIVE.contains(&r.name.as_str()));
                     }
+                    if let Some(lot) = gas_station_lot {
+                        // (`--gas-station`) Drop lot-internal OSM service driveways & wash-bay ways
+                        // inside the clipped station parcel so ambient traffic & walkers stay on the
+                        // public 19th Ave / Lincoln Way streets and sidewalks instead of clipping
+                        // through pump islands or the drive-through car wash tunnel.
+                        let hits_lot = |pts: &[[f64; 2]]| {
+                            pts.iter().any(|p| eo_street::point_in_ring(p[0], p[1], &lot))
+                                || pts.windows(2).any(|w| {
+                                    eo_street::point_in_ring(
+                                        (w[0][0] + w[1][0]) * 0.5,
+                                        (w[0][1] + w[1][1]) * 0.5,
+                                        &lot,
+                                    )
+                                })
+                        };
+                        source.without_roads(|r| r.highway == "service" && hits_lot(&r.points));
+                    }
                     if let Some(c) = &city {
                         // `--crowd`: the fronts, the walks of their own and the plazas', the
                         // drawn walks and kerbs, the mapped crosswalks.
                         let mut walks = walk_paths(&paths, c);
+                        if let Some(lot) = gas_station_lot {
+                            walks.retain(|w| {
+                                !w.points.iter().any(|p| eo_street::point_in_ring(p[0], p[1], &lot))
+                                    && !w.points.windows(2).any(|s| {
+                                        eo_street::point_in_ring(
+                                            (s[0][0] + s[1][0]) * 0.5,
+                                            (s[0][1] + s[1][1]) * 0.5,
+                                            &lot,
+                                        )
+                                    })
+                            });
+                        }
                         let mut sections = vec![];
                         let mut zebras = vec![];
                         if let Some(sw) = &street {

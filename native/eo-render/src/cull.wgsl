@@ -126,7 +126,7 @@ const LOD_LANDMARK_FAR: u32 = 11u;
 // [24] special early, [25] special late, [26] opaque glass early, [27] opaque glass late
 // draws (the general class keeps [0] and [10]); [28] / [29] the general class's early / late
 // draws an interior volume can reach, [30] / [31] the street's (lib.rs `VolumeClasses`).
-// CC_COUNTER_WORDS is lib.rs's COUNTER_WORDS:
+// The length is lib.rs `COUNTER_WORDS` (CC_COUNTER_WORDS):
 // with a shorter array Metal clamps a word past its end to the last one.
 @group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, CC_COUNTER_WORDS>;
 @group(0) @binding(4) var<storage, read_write> groups: array<Group>;
@@ -478,7 +478,7 @@ fn city_class(o: Object) -> u32 {
     }
     let base_kind = o.kind & 255u;
     if (base_kind == KIND_KIT) {
-        if ((mode & 4u) != 0u && o.far_index_count == 1u) {
+        if ((mode & 4u) != 0u && o.far_index_count == CC_KIT_GLASS_PART) {
             return 4u;
         }
         return 0u;

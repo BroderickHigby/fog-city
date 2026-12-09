@@ -421,6 +421,8 @@ pub(crate) struct Dimensions {
 /// existing grade and footprint, including the miter at a bend.
 pub(crate) fn insert_curb_stations(
     cuts: &[Vec<crate::plan::RampWin>; 2],
+    frontage_spans: &[Vec<[f64; 3]>; 2],
+    bus_zone_spans: &[Vec<[f64; 3]>; 2],
     stations: &mut Vec<crate::plan::Frame>,
     datums: &mut Vec<f64>,
 ) {
@@ -428,6 +430,8 @@ pub(crate) fn insert_curb_stations(
         .iter()
         .flatten()
         .flat_map(|w| [w.flare_lo, w.lo, w.hi, w.flare_hi])
+        .chain(frontage_spans.iter().flatten().flat_map(|sp| [sp[0], sp[1]]))
+        .chain(bus_zone_spans.iter().flatten().flat_map(|sp| [sp[0], sp[1]]))
         .collect();
     if splits.is_empty() {
         return;
@@ -582,6 +586,163 @@ pub(crate) fn plan_curb_cuts(
             node: usize::MAX,
             at_start: false,
         });
+    }
+}
+
+/// Apply surveyed commercial/site driveway curb cuts registered via `set_site_driveways`
+/// (e.g. `--gas-station`), replacing any overlapping narrower OSM service cut and yielding
+/// narrow service ribbons that traverse the poured-concrete driveway throat. No-op when empty.
+pub(crate) fn plan_site_driveways(
+    entries: &mut [crate::plan::Entry],
+    city: &crate::StreetCity,
+    o: &StreetOptions,
+) {
+    let cuts = crate::site_driveways();
+    if cuts.is_empty() {
+        return;
+    }
+    plan_site_driveways_with(entries, city, o, &cuts);
+}
+
+pub(crate) fn plan_site_driveways_with(
+    entries: &mut [crate::plan::Entry],
+    city: &crate::StreetCity,
+    o: &StreetOptions,
+    cuts: &[crate::SiteDriveway],
+) {
+    use crate::plan::{RampWin, nearest_station};
+    let flare = o.driveway.flare;
+    for cut in cuts {
+        let n_len = cut.normal[0].hypot(cut.normal[1]);
+        if !(n_len > 1e-6 && cut.width_m > 0.1) {
+            continue;
+        }
+        let n = [cut.normal[0] / n_len, cut.normal[1] / n_len];
+        let t_axis = [-n[1], n[0]];
+        let mut best: Option<(usize, usize, f64, f64, f64)> = None;
+        for (ei, e) in entries.iter().enumerate() {
+            if e.highway == "service" || e.structure_leg.is_some() || e.points.len() < 2 {
+                continue;
+            }
+            let seg = &city.segments[e.road];
+            if seg.separated
+                || eo_data::standards::is_sf_state_route(&e.highway, &seg.street_name)
+            {
+                continue;
+            }
+            let (s, d) = nearest_station(e, cut.centre);
+            if !(d < 28.0 && s > e.s0() && s < e.s1()) {
+                continue;
+            }
+            let f = e.frame(s, false);
+            let lateral = (cut.centre[0] - f.x) * f.nx + (cut.centre[1] - f.z) * f.nz;
+            let sign = if lateral >= 0.0 { 1.0 } else { -1.0 };
+            let side = usize::from(sign < 0.0);
+            if e.walks[side] < o.min_sidewalk_width {
+                continue;
+            }
+            let cos = -(n[0] * f.nx + n[1] * f.nz) * sign;
+            if cos < 0.7 {
+                continue;
+            }
+            let kerb_dist = lateral.abs() - e.half;
+            if !(-0.1..=18.0).contains(&kerb_dist) {
+                continue;
+            }
+            if best.is_none_or(|b| kerb_dist < b.3) {
+                best = Some((ei, side, s, kerb_dist, e.half));
+            }
+        }
+        let Some((owner, side, centre_s, kerb_dist, road_half)) = best else {
+            continue;
+        };
+        let (lo, hi, flare_lo, flare_hi) = {
+            let road = &mut entries[owner];
+            let (begin, end) = (road.s0(), road.s1());
+            let half_w = cut.width_m * 0.5;
+            let lo = (centre_s - half_w).max(begin + flare);
+            let hi = (centre_s + half_w).min(end - flare);
+            if hi <= lo + 0.1 {
+                continue;
+            }
+            let flare_lo = (lo - flare).max(begin);
+            let flare_hi = (hi + flare).min(end);
+            let wins = &mut road.driveway_cuts[side];
+            // Replace narrower OSM cuts overlapped by this surveyed site driveway.
+            wins.retain(|w| w.flare_hi < flare_lo - 0.5 || w.flare_lo > flare_hi + 0.5);
+            wins.push(RampWin {
+                lo,
+                hi,
+                flare_lo,
+                flare_hi,
+                node: crate::SITE_DRIVEWAY_NODE,
+                at_start: false,
+            });
+            wins.sort_by(|a, b| a.lo.total_cmp(&b.lo));
+            if let Some([p0, p1]) = cut.frontage_range {
+                let (s0, _) = nearest_station(road, p0);
+                let (s1, _) = nearest_station(road, p1);
+                let fs_lo = s0.min(s1).max(begin);
+                let fs_hi = s0.max(s1).min(end);
+                if fs_hi > fs_lo + 0.1 {
+                    road.site_frontage_spans[side].push([fs_lo, fs_hi, cut.site_edge_lift_m]);
+                }
+            }
+            if let Some(([p0, p1], pad_w)) = cut.bus_zone {
+                let (s0, _) = nearest_station(road, p0);
+                let (s1, _) = nearest_station(road, p1);
+                let mut bs_lo = s0.min(s1).max(begin);
+                let mut bs_hi = s0.max(s1).min(end);
+                // Trim cleanly outside the driveway flare so the red bus curb & concrete pad
+                // terminate sharply at the flare boundary.
+                if bs_lo < flare_hi && bs_hi > flare_lo {
+                    if bs_hi > flare_hi + 0.2 {
+                        bs_lo = flare_hi;
+                    } else if bs_lo < flare_lo - 0.2 {
+                        bs_hi = flare_lo;
+                    } else {
+                        bs_hi = bs_lo;
+                    }
+                }
+                if bs_hi > bs_lo + 0.2 && pad_w > 0.5 {
+                    road.bus_zone_spans[side].push([bs_lo, bs_hi, pad_w]);
+                }
+            }
+            (lo, hi, flare_lo, flare_hi)
+        };
+        // Yield narrow OSM service ribbons that cross this poured-concrete driveway throat so
+        // they never paint asphalt/concrete slivers across the sidewalk or setback.
+        let fwd_lo = -0.5;
+        let fwd_hi = kerb_dist + road_half + 1.5;
+        let lat_lim = (hi - lo) * 0.5 + flare + 1.5;
+        let in_throat = |p: [f64; 2]| {
+            let dx = p[0] - cut.centre[0];
+            let dz = p[1] - cut.centre[1];
+            let u_fwd = dx * n[0] + dz * n[1];
+            let u_lat = dx * t_axis[0] + dz * t_axis[1];
+            u_fwd >= fwd_lo && u_fwd <= fwd_hi && u_lat.abs() <= lat_lim
+        };
+        let mut yielded_service = false;
+        for (ei, e) in entries.iter_mut().enumerate() {
+            if ei == owner || e.highway != "service" || e.points.len() < 2 {
+                continue;
+            }
+            let hits = e.points.iter().any(|&p| in_throat(p))
+                || e.points.windows(2).any(|w| {
+                    in_throat([0.5 * (w[0][0] + w[1][0]), 0.5 * (w[0][1] + w[1][1])])
+                });
+            if hits {
+                e.yield_spans = vec![[0.0, e.length]];
+                e.driveway_owners = [None, None];
+                yielded_service = true;
+            }
+        }
+        if yielded_service {
+            // Clear sidewalk yield holes carved earlier by the now-yielded narrow service
+            // stubs so the surveyed poured-concrete sidewalk and driveway apron span unbroken.
+            entries[owner].walk_yield_spans[side]
+                .retain(|sp| sp[1] < flare_lo - 1.5 || sp[0] > flare_hi + 1.5);
+        }
     }
 }
 

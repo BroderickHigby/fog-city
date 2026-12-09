@@ -660,9 +660,15 @@ pub fn build_scene_with_cut_sources(inp: &SceneInputs, sources: CutSources) -> a
 pub fn build_scene_with_park_patches(inp: &SceneInputs, sources: CutSources, patches: Option<&terrain_detail::ParkPatches>) -> anyhow::Result<Scene> {
     let cuts = Some(sources).filter(|s| !s.is_empty());
     // the street surface's openings (a subway station's stairwells,
-    // `eo_street::ground_openings`, `--subway`): the terrain under each is left
-    // out as a tunnel portal's canopy is (`TerrainCut::canopy`).
-    let opening_cuts: Vec<eo_structures::TerrainCut> = eo_street::ground_openings().into_iter().enumerate().filter_map(|(k, ring)| opening_cut(u32::MAX - k as u32, ring)).collect();
+    // `eo_street::ground_openings`, `--subway`, plus any hand-built site lot,
+    // `eo_street::site_openings`, `--gas-station`): the terrain under each is
+    // left out as a tunnel portal's canopy is (`TerrainCut::canopy`).
+    let opening_cuts: Vec<eo_structures::TerrainCut> = eo_street::ground_openings()
+        .into_iter()
+        .chain(eo_street::site_openings())
+        .enumerate()
+        .filter_map(|(k, ring)| opening_cut(u32::MAX - k as u32, ring))
+        .collect();
     let t0 = Instant::now();
     let g = inp.elevation;
     let cell = g.meta.cell_size as f32;

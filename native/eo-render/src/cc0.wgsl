@@ -473,7 +473,13 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     if (cc0_on(CC0_RUN_TILING)) {
         // A slow tone field over the wall (pour, batch and repaint differences).
         let mv = st_noise(vec2<f32>(dot(world, fr.t), world.y) / 6.7 + seed * 3.1) * 0.6 + st_noise(world.xz / 23.0 + world.y * 0.05) * 0.4;
+// sf:SUPERMARKET-
         alb = alb * (1.0 + (mv - 0.5) * 0.12);
+// sf:SUPERMARKET+
+        // Painted dielectric architectural enamel (`enamel-metal`): gentle panel-to-panel variation without heavy clouding.
+        let enamel_clean = (m.flags & 8388608u) != 0u && m.params.y < 0.20;
+        alb = alb * (1.0 + (mv - 0.5) * select(0.12, 0.048, enamel_clean));
+// sf:end
     }
     if (cc0_on(CC0_RUN_GRIME) && e3.y > 0.0) {
         // Dirt held in the low ground of the relief: mortar joints, board laps, grooves.
@@ -1218,15 +1224,110 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         (*s).rough = clamp((*s).rough * mix(1.0, r_mod, 0.7 * vfade), 0.04, 1.0);
     } else {
         (*s).albedo = alb * m.base.rgb * vcol;
+// sf:SUPERMARKET+
+        let wet_surf = (m.flags & 4194304u) != 0u;
+        let no_roof_clamp = (m.flags & (4194304u | 8388608u)) != 0u;
+        if ((m.flags & 8388608u) != 0u && m.params.y < 0.20) {
+            // Painted dielectric architectural enamel (`enamel-metal`): preserve subtle real powder-coat
+            // roughness & micro-AO grain while preventing raw bare-metal foil swing.
+            micro_rough = mix(1.0, clamp(micro_rough, 0.80, 1.20), 0.55);
+            micro_ao = mix(1.0, micro_ao, 0.45);
+        }
+// sf:end
         var out_rough = clamp(m.params.x * mix(1.0, micro_rough, 0.85), 0.04, 1.0);
         // Guard dry building flat roofs against mirror-like specular/SSR pool artifacts
         // (both non-metal roofs and weathered metal roof decks stay above `SKY_CINE_SSR_ROUGH.y = 0.50`,
         // excluding playable-house interior floors/counters; worn garage deck tracks & oil stay >= 0.56).
+// sf:SUPERMARKET-
         if ((kind == 5u || (kind == 4u && (*s).env <= 0 && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u))) && n.y > 0.65) {
+// sf:SUPERMARKET+
+        if (!no_roof_clamp && (kind == 5u || (kind == 4u && (*s).env <= 0 && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u))) && n.y > 0.65) {
+// sf:end
             let garage_rough_min = select(select(0.42, 0.18, SF_GARAGE_CINEMATIC), 0.10, SF_GARAGE_GRIME);
             let rough_floor = select(0.78, garage_rough_min, layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS);
             out_rough = max(out_rough, select(rough_floor, 0.62, m.params.y >= 0.25));
         }
+// sf:SUPERMARKET+
+        if (wet_surf) {
+            if (n.y > 0.65) {
+                // Flooded car-wash tunnel concrete (`F_WET_SURFACE`, matching `01_Auto_wash_interior.jpg`):
+                // Center `puddle` right across `st_noise`'s [0.35..0.65] distribution so ~50% of the bay
+                // forms organic mirror-smooth dark water sheets (rough 0.012, Jensen diffuse darkening 0.34x)
+                // winding around damp textured 4K brushed-concrete islands (rough 0.34, full normal relief)
+                // so real-time SSR of cobalt brushes, yellow rails & arches reads vividly without flat grey haze.
+                let flow_xz = vec2<f32>(world.x * 0.72, world.z * 0.26);
+                let p_n1 = st_noise(flow_xz + vec2<f32>(3.7, 9.1));
+                let p_n2 = st_noise(world.xz * 2.15 + vec2<f32>(11.4, 2.3));
+                let p_raw = p_n1 * 0.62 + p_n2 * 0.38;
+                let damp_rim = smoothstep(0.39, 0.48, p_raw);
+                let puddle = smoothstep(0.46, 0.56, p_raw);
+                let conc_tex = mix(0.76, 1.18, smoothstep(0.22, 0.78, t.h));
+                (*s).albedo = (*s).albedo * conc_tex * mix(1.08, 0.72, damp_rim) * mix(1.0, 0.34, puddle);
+                out_rough = mix(mix(0.36, 0.16, damp_rim), 0.012, puddle);
+                micro_tn = micro_tn * mix(1.45, 0.02, puddle);
+            } else {
+                // Wet sprayed ceramic tile / bay wall: gravity-aligned glossy water streaks over damp ceramic.
+                let streak = st_noise(vec2<f32>(world.x * 3.8 + world.z * 3.8, world.y * 0.45));
+                let damp = smoothstep(0.18, 0.72, streak);
+                (*s).albedo = (*s).albedo * mix(1.02, 0.76, damp);
+                out_rough = clamp(mix(0.18, 0.042, damp), 0.038, 0.22);
+            }
+        } else if (kind == 4u && CC0_L_FABRIC030 >= 0 && layer == CC0_L_FABRIC030) {
+            // (`--gas-station`) Water-heavy soaked commercial cobalt microfiber wash cloth (`Fabric030`):
+            // deep gravity-driven moisture soak + wet outer bristle specular sheen matching real wash brushes.
+            let h_cloth = clamp(world.y - ob.min.y, 0.0, 3.6);
+            let grav_soak = 1.0 - smoothstep(0.20, 2.75, h_cloth);
+            let drip = st_noise(vec2<f32>((world.x + world.z) * 4.5, world.y * 0.90));
+            let soak = clamp(grav_soak * 0.78 + smoothstep(0.20, 0.78, drip) * 0.36, 0.0, 1.0);
+            let weave_hi = smoothstep(0.22, 0.78, t.h);
+            (*s).albedo = (*s).albedo * mix(0.84, 1.08, weave_hi) * mix(0.94, 0.48, soak);
+            micro_ao = micro_ao * mix(0.74, 1.02, weave_hi);
+            out_rough = clamp(mix(0.48, 0.16, soak * 0.85), 0.14, 0.62);
+            micro_tn = micro_tn * 1.55;
+        } else if (kind == 4u && layer == CC0_L_WORN_ASPHALT && n.y > 0.65) {
+            // (`--gas-station`) Real 4K photogrammetry `worn_asphalt` in luminance `MODE_PAINTED`:
+            // preserves 100% of the scanned 4K stone aggregate pebbles, crevices, normal relief & POM
+            // without colored pebble confetti or mushy procedural sand; adds macro sun-fade, oil-lane
+            // roughness variation, stone crevice AO, and sparse jagged tar-sealed hairline cracks.
+            let fw_a = max(length(dpx), length(dpy));
+            let near_a = 1.0 - smoothstep(0.06, 0.30, fw_a);
+            let a_mac = st_noise(world.xz * 0.14 + vec2<f32>(5.3, 1.9));
+            let a_mes = st_noise(world.xz * 0.58 + vec2<f32>(13.1, 7.7));
+            let a_pat = smoothstep(0.22, 0.80, a_mac * 0.60 + a_mes * 0.40);
+            // Localized jagged tar-sealed hairline cracks (multi-octave warp + sparse patch gate)
+            let cr_zone = smoothstep(0.56, 0.74, st_noise(world.xz * 0.24 + vec2<f32>(19.3, 4.7)));
+            let cr_j1 = st_noise(world.xz * 1.85 + vec2<f32>(4.1, 12.6)) - 0.5;
+            let cr_j2 = st_noise(world.xz * 5.20 + vec2<f32>(11.8, 2.3)) - 0.5;
+            let cr_warp = vec2<f32>(a_mes - 0.5, a_mac - 0.5) * 0.60 + vec2<f32>(cr_j1, cr_j2) * 0.22;
+            let cr_d = abs(st_noise(world.xz * 0.48 + cr_warp + vec2<f32>(3.1, 8.4)) - 0.5);
+            let crack = (1.0 - smoothstep(0.0025, 0.010 + fw_a * 0.12, cr_d)) * near_a * cr_zone;
+            let stone_hi = smoothstep(0.22, 0.78, t.h);
+            (*s).albedo = (*s).albedo * mix(0.80, 1.14, a_pat) * mix(0.86, 1.12, stone_hi) * (1.0 - 0.36 * crack);
+            micro_ao = micro_ao * mix(0.80, 1.04, stone_hi);
+            out_rough = clamp(mix(0.50, 0.90, a_pat) - 0.14 * stone_hi, 0.42, 0.95);
+            out_rough = mix(out_rough, 0.30, crack * 0.85);
+            micro_tn = micro_tn * (1.20 + 0.18 * near_a);
+        } else if (kind == 4u && layer == CC0_L_DIRTY_CONCRETE && n.y > 0.65) {
+            // (`--gas-station`) Aged 25-year-old poured California fueling-pad concrete breakup:
+            // crisp 4K scan broom-finish aggregate relief, trowel & salt-air mottle, oil-tracked
+            // darkening, and localized hairline shrinkage cracks (dry only; F_WET_SURFACE above).
+            let fw_c = max(length(dpx), length(dpy));
+            let near_c = 1.0 - smoothstep(0.10, 0.65, fw_c);
+            let c_mac = st_noise(world.xz * 0.18 + vec2<f32>(2.7, 8.3));
+            let c_mes = st_noise(world.xz * 0.82 + vec2<f32>(11.4, 3.6));
+            let c_pat = smoothstep(0.22, 0.78, c_mac * 0.58 + c_mes * 0.42);
+            let c_oil = smoothstep(0.54, 0.84, st_noise(world.xz * 0.46 + vec2<f32>(6.9, 14.2)));
+            let c_zone = smoothstep(0.54, 0.72, st_noise(world.xz * 0.28 + vec2<f32>(14.2, 6.1)));
+            let cr_cw = vec2<f32>(c_mes - 0.5, c_mac - 0.5) * 0.55;
+            let cr_cd = abs(st_noise(world.xz * 0.46 + cr_cw + vec2<f32>(7.4, 2.9)) - 0.5);
+            let c_crack = (1.0 - smoothstep(0.0022, 0.009 + fw_c * 0.08, cr_cd)) * near_c * c_zone;
+            let conc_hi = smoothstep(0.20, 0.76, t.h);
+            (*s).albedo = (*s).albedo * mix(0.98, 1.28, c_pat) * mix(0.92, 1.10, conc_hi) * (1.0 - 0.18 * c_oil) * (1.0 - 0.34 * c_crack);
+            micro_ao = micro_ao * mix(0.86, 1.04, conc_hi);
+            out_rough = clamp(mix(0.60, 0.92, c_pat) - 0.16 * c_oil, 0.48, 0.96);
+            micro_tn = micro_tn * (1.48 + 0.35 * near_c);
+        }
+// sf:end
         if (SF_REF_LOOKDEV && kind == 5u && n.y > 0.65 && layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS) {
             // (`--ref-lookdev`, Docs/GAME-REF-AUDIT.md) Authentic sealed power-troweled parking-garage
             // concrete floor (`concrete_floor_worn_001`): satin-gloss burnished concrete sealer

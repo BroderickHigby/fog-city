@@ -55,8 +55,9 @@ const F_STREET: u32 = 32u;
 const F_FRONT_DAYLIGHT: u32 = 64u;
 const F_STOOP_LIGHT: u32 = 262144u;
 // sf:UV0_MAPS+
-// (`--supermarket`, `--park-aaa-assets`) direct UV0-mapped maps (authored.rs F_UV0_MAPS): vertex colour packs f16 x 2 UV0.
+// (`--supermarket`, `--park-aaa-assets`, `--gas-station`) direct UV0-mapped maps (authored.rs F_UV0_MAPS): vertex colour packs f16 x 2 UV0.
 const F_UV0_MAPS: u32 = 524288u;
+const F_UV0_EMISSIVE: u32 = 2097152u;
 // sf:end
 // sf:PARK_AAA+
 // (`--park-aaa-assets`) alpha-cutout discard (authored.rs F_ALPHA_MASK); base.a holds alpha_cutoff.
@@ -3285,17 +3286,33 @@ fn shade(in: VOut) -> vec4<f32> {
     }
 // sf:UV0_MAPS+
     } else if (CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && (m.flags & F_UV0_MAPS) != 0u && m.layer >= 0) {
-        // (`--supermarket`, `--park-aaa-assets`) direct UV0-mapped PBR maps (512 x 512: albedo sRGB, normal tangent-space +Y, ORM).
+        // (`--supermarket`, `--park-aaa-assets`, `--gas-station`) direct UV0-mapped PBR maps:
+        // 512x512 in `kit_*` by default, or native 4096x4096 BC7/BC5 in `cc0_*` (16x aniso)
+        // when `cc0_mats[in.material * 4u].w > 0.5` (`--gas-station` 4K hero assets).
 // sf:UV0_MAPS&!TAAU+
-        let alb = textureSampleGrad(kit_albedo, kit_sampler, in.ft, m.layer, scan_dx, scan_dy);
-        let orm = textureSampleGrad(kit_orm, kit_sampler, in.ft, m.layer, scan_dx, scan_dy);
-        let bump = textureSampleGrad(kit_normal, kit_sampler, in.ft, m.layer, scan_dx, scan_dy).xyz * 2.0 - 1.0;
+        let uv0_dx = scan_dx;
+        let uv0_dy = scan_dy;
 // sf:UV0_MAPS&TAAU+
         let gs_u0 = taau_grad_scale();
-        let alb = textureSampleGrad(kit_albedo, kit_sampler, in.ft, m.layer, scan_dx * gs_u0, scan_dy * gs_u0);
-        let orm = textureSampleGrad(kit_orm, kit_sampler, in.ft, m.layer, scan_dx * gs_u0, scan_dy * gs_u0);
-        let bump = textureSampleGrad(kit_normal, kit_sampler, in.ft, m.layer, scan_dx * gs_u0, scan_dy * gs_u0).xyz * 2.0 - 1.0;
+        let uv0_dx = scan_dx * gs_u0;
+        let uv0_dy = scan_dy * gs_u0;
 // sf:UV0_MAPS+
+        var alb: vec4<f32>;
+        var orm: vec4<f32>;
+        var bump: vec3<f32>;
+        let uv4k = cc0_mats[in.material * 4u];
+        if (cc0_on(CC0_RUN_ON) && uv4k.w > 0.5 && uv4k.x >= 0.0) {
+            let l4 = i32(uv4k.x + 0.5);
+            alb = textureSampleGrad(cc0_albedo, cc0_samp, in.ft, l4, uv0_dx, uv0_dy);
+            let nxy = textureSampleGrad(cc0_normal, cc0_samp, in.ft, l4, uv0_dx, uv0_dy).xy * 2.0 - 1.0;
+            bump = vec3<f32>(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0025)));
+            let rhm = textureSampleGrad(cc0_rhm, cc0_samp, in.ft, l4, uv0_dx, uv0_dy);
+            orm = vec4<f32>(rhm.y, rhm.x, rhm.w, 1.0);
+        } else {
+            alb = textureSampleGrad(kit_albedo, kit_sampler, in.ft, m.layer, uv0_dx, uv0_dy);
+            orm = textureSampleGrad(kit_orm, kit_sampler, in.ft, m.layer, uv0_dx, uv0_dy);
+            bump = textureSampleGrad(kit_normal, kit_sampler, in.ft, m.layer, uv0_dx, uv0_dy).xyz * 2.0 - 1.0;
+        }
         s.albedo = alb.rgb * m.base.rgb;
         if (max(m.emissive.r, max(m.emissive.g, m.emissive.b)) > 0.001) {
             m.emissive = vec4<f32>(m.emissive.rgb * alb.rgb, m.emissive.w);
@@ -3303,6 +3320,56 @@ fn shade(in: VOut) -> vec4<f32> {
         s.ao = orm.r * 0.85 + 0.15;
         s.rough = mix(orm.g, m.params.x, m.rough_flatten);
         s.metal = orm.b;
+        var aged_emit_tint = vec3<f32>(1.0);
+        if (SF_AGED_SIGNS && abs(n.y) < 0.55) {
+            // (`--aged-signs`, kill-switched by `--no-aged-signs`) directional San Francisco coastal
+            // weathering for vertical UV0 signs: sun-orientation UV chalking, north-side damp runoff,
+            // grazing-angle salt/mineral roughness contrast, and aged backlit acrylic tube falloff.
+            let as_seed = floor(in.world.xz * 0.45) + floor(n.xz * 2.5 + 0.5) * 17.3;
+            let as_u = dot(in.world, vec3<f32>(n.z, 0.0, -n.x));
+            let as_v = in.world.y;
+            let as_streak = st_noise(vec2<f32>(as_u * 4.4, as_v * 0.65) + as_seed);
+            let as_salt = st_noise(vec2<f32>(as_u * 2.3, as_v * 2.1) + as_seed * 1.7 + vec2<f32>(5.2, 1.9));
+            let as_fine = st_noise(vec2<f32>(as_u * 13.0, as_v * 11.5) + as_seed * 2.9);
+            let sun_exp = clamp(n.z * 0.72 - n.x * 0.42 + 0.30, 0.0, 1.0);
+            let shade_north = clamp(-n.z * 0.80 + n.x * 0.25, 0.0, 1.0);
+            let streak_m = smoothstep(0.52, 0.88, as_streak);
+            let salt_m = smoothstep(0.46, 0.84, as_salt);
+            let luma = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let warm_pigment = smoothstep(0.08, 0.48, s.albedo.r - s.albedo.b * 0.70);
+            // Sun-side UV desaturation & warm polymer chalking (preserve crisp dark regulatory ink!)
+            let ink_keep = smoothstep(0.05, 0.26, luma);
+            let chalk_k = sun_exp * ink_keep * (0.06 + 0.11 * warm_pigment) * (0.45 + 0.55 * salt_m);
+            s.albedo = mix(s.albedo, vec3<f32>(luma * 0.96 + 0.018), chalk_k);
+            // Shaded north-facing coastal damp rain-runoff patina
+            let damp_k = shade_north * streak_m * 0.14;
+            s.albedo = mix(s.albedo, s.albedo * vec3<f32>(0.74, 0.78, 0.70), damp_k);
+            s.ao = s.ao * (1.0 - damp_k * 0.55 - streak_m * 0.06);
+            // Bold grazing-light roughness breakup (intact glossy enamel/acrylic vs matte salt & chalk)
+            let r_delta = salt_m * 0.20 + streak_m * 0.16 + sun_exp * (as_fine * 0.10) - (1.0 - salt_m) * 0.05;
+            s.rough = clamp(s.rough + r_delta, 0.08, 0.94);
+            // Subtle tactile micro-bump for grazing afternoon raking sunlight
+            bump.x = clamp(bump.x + (as_fine - 0.5) * 0.06, -0.95, 0.95);
+            bump.y = clamp(bump.y + (as_streak - 0.5) * 0.05, -0.95, 0.95);
+            // Aged backlit acrylic yellowing & uneven fluorescent/LED diffuser tube falloff
+            let tube_var = 0.78 + 0.25 * smoothstep(0.10, 0.90, st_noise(vec2<f32>(as_u * 1.15, as_v * 0.85) + as_seed * 0.7));
+            let acrylic_warm = mix(vec3<f32>(1.0), vec3<f32>(1.04, 0.98, 0.87), 0.40 * (0.45 + 0.55 * as_salt));
+            aged_emit_tint = acrylic_warm * tube_var;
+        }
+        if ((m.flags & F_UV0_EMISSIVE) != 0u) {
+            // Attenuate backlit UV0 signage smoothly in daylight (clear & overcast) so white acrylic
+            // lightboxes & price pylons read as sunlit physical surfaces by day while high-chroma LEDs
+            // stay legible and night signage glows vividly below the bloom threshold (`2.101 / exposure`).
+            let uv_night = smoothstep(0.15, 0.85, max(skyu.night.x, skyu.night.z));
+            let uv_max = max(s.albedo.r, max(s.albedo.g, s.albedo.b));
+            let uv_min = min(s.albedo.r, min(s.albedo.g, s.albedo.b));
+            let uv_sat = (uv_max - uv_min) / max(uv_max, 1e-4);
+            let uv_day_floor = mix(0.03, 0.34, smoothstep(0.32, 0.62, uv_sat));
+            let uv_day_k = mix(uv_day_floor, 1.0, uv_night);
+            let exp_k = max(look.key.w, 1.0);
+            let uv_emit_k = uv_day_k * mix(1.0, 1.35 / exp_k, smoothstep(1.2, 3.5, exp_k));
+            m.emissive = vec4<f32>(m.emissive.rgb * s.albedo * aged_emit_tint * uv_emit_k, m.emissive.w);
+        }
         // the tangent frame from the UV0's screen derivatives
         let det = scan_dx.x * scan_dy.y - scan_dy.x * scan_dx.y;
         if (abs(det) > 1e-12) {
@@ -3318,6 +3385,12 @@ fn shade(in: VOut) -> vec4<f32> {
                 }
             }
         }
+        // Tokuyoshi & Kaplanyan projected-space NDF specular AA: fold fine normal variance
+        // into GGX roughness so brushed metal keypads, chrome bezels, and beveled decals stay shimmer-free.
+        let uv0_dnx = dpdx(s.n);
+        let uv0_dny = dpdy(s.n);
+        let uv0_sig2 = min(0.5 * (dot(uv0_dnx, uv0_dnx) + dot(uv0_dny, uv0_dny)), 0.16);
+        s.rough = sqrt(clamp(s.rough * s.rough + uv0_sig2, 0.0016, 1.0));
 // sf:PARK_AAA+
         if ((m.flags & F_ALPHA_MASK) != 0u) {
             if (alb.a < m.base.a) {
@@ -5176,6 +5249,14 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:PARK_AAA+
     if (park_aaa_discard) {
         discard;
+    }
+// sf:end
+// sf:SUPERMARKET+
+    if ((m.flags & F_BLEND) == 0u && any(m.emissive.rgb > vec3<f32>(0.004))) {
+        // Mark opaque emissive station/market luminaires & lightboxes (`0.25`) so `surfaces_ao.wgsl`
+        // caps their 2-slice stochastic bounce at 3% display white (matching `SL_AO_CAP_HELD` on
+        // traffic signals) instead of spraying salt-and-pepper fireflies across walls and ceilings.
+        return vec4<f32>(lit.rgb, 0.25);
     }
 // sf:end
     return lit;

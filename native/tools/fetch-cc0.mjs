@@ -118,6 +118,21 @@ const AMBIENTCG = [
   ['TactilePaving003', '4K-JPG', 'the stations\' yellow ADA truncated-dome platform warning tiles (--subway-art)'],
   ['Concrete042A', '4K-JPG', 'the stations\' raw architectural cast concrete for William Mitchell wall reliefs and platform coping edges (--subway-art)'],
   ['Granite001B', '4K-JPG', 'the stations\' honed speckled crystalline granite for Embarcadero Carnelian granite floors, walls, piers and fascia beams (--subway-art)'],
+  // the fuel station's roof array (--gas-station): no existing set draws a photovoltaic panel.
+  ['SolarPanel001', '4K-JPG', "solar panels (the fuel station's roof array, --gas-station)"],
+  // the fuel station's photoreal pump dispensers and car-wash machinery (--gas-station):
+  // loaded opt-in with `--gas-station` only (zero cost on default runs).
+  ['Metal049A', '4K-JPG', 'brushed stainless steel for fuel dispensers, spray arches and dryer air knives (--gas-station)'],
+  ['DiamondPlate008C', '4K-JPG', 'embossed steel diamond treadplate for pump plinths and car-wash conveyor curbs (--gas-station)'],
+  ['Metal029', '4K-JPG', 'powder-coated painted sheet metal for fuel dispenser cabinets, hoods and dryer volutes (--gas-station)'],
+  ['Rubber004', '4K-JPG', 'molded matte black rubber for coaxial fuel hoses, nozzle bellows and guards (--gas-station)'],
+  ['Fabric030', '4K-JPG', 'woven soft-cloth microfiber for car-wash wrap-around brushes and mitter curtains (--gas-station)'],
+  // the fuel station's standalone 4K photoreal aging & clutter prop library (--gas-station):
+  ['Cardboard004', '4K-JPG', 'corrugated kraft shipping cardboard scan for standalone 4K gas-station cartons and cup sleeves (--gas-station)'],
+  ['Plastic006', '4K-JPG', 'glossy crinkled black LDPE film scan for standalone 4K gas-station garbage bags (--gas-station)'],
+  ['Plastic018B', '4K-JPG', 'weathered scratched HDPE plastic scan for standalone 4K gas-station milk crates, cones and fluid jugs (--gas-station)'],
+  ['Paper003', '4K-JPG', 'creased white paper fiber scan for standalone 4K gas-station cups and thermal receipts (--gas-station)'],
+  ['Foil003', '4K-JPG', 'crinkled metallic aluminum foil scan for standalone 4K gas-station crushed cans and chip pouches (--gas-station)'],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

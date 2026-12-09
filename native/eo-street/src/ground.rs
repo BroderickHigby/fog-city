@@ -2045,6 +2045,7 @@ impl StreetWorld {
             m.quad(Layer::CurbFace, *q, [crate::mesh::CURB_FACE(); 4], Some(*out));
         }
         m.open_roadways(self.ground_openings.get_or_init(|| self.build_ground_openings()));
+        m.open_site(&self.site_openings_vol());
         m
     }
 

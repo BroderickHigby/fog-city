@@ -3208,6 +3208,40 @@ pub fn with_dolores_optics<R>(on: bool, body: impl FnOnce() -> R) -> R {
     body()
 }
 
+/// Process-wide opt-in flag for real-time aged-sign weathering (`--aged-signs` /
+/// `--no-aged-signs`, strictly gated on `--gas-station` so default city frames stay untouched).
+static AGED_SIGNS_FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    static SCOPED_AGED_SIGNS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the real-time aged-sign coastal weathering pass (`SF_AGED_SIGNS`) is enabled.
+pub fn aged_signs_enabled() -> bool {
+    if let Some(v) = SCOPED_AGED_SIGNS.with(|s| s.get()) {
+        return v;
+    }
+    AGED_SIGNS_FLAG.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Set whether the aged-sign shader pass is enabled (called by `eo-app` before pipeline creation).
+pub fn set_aged_signs(on: bool) {
+    AGED_SIGNS_FLAG.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Runs `body` on this thread with `aged_signs_enabled()` set to `on`.
+pub fn with_aged_signs<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = SCOPED_AGED_SIGNS.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCOPED_AGED_SIGNS.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
+
 /// Where draw.wgsl's `VOut` takes the playable house's varyings.
 const HOUSE_VARYINGS_MARK: &str = "    // HOUSE_VARYINGS";
 /// Where draw.wgsl's `VOut` takes the streetscape layout semantics varyings (`--streetscape-look`).
@@ -4573,6 +4607,8 @@ pub fn look_common_source() -> String {
     let sf = shader_features();
     s.push_str(&sf.wgsl()); // the features compiled in (stage P1)
     s.push_str(&format!("const SF_DOLORES_OPTICS: bool = {dolores_optics};\n"));
+    let aged_signs = aged_signs_enabled() && sf.supermarket;
+    s.push_str(&format!("const SF_AGED_SIGNS: bool = {aged_signs};\n"));
     let garage_cinematic = crate::garage_lights::cinematic() && (sf.garage_lights || eo_kit::garages::registry().is_some());
     s.push_str(&format!("const SF_GARAGE_CINEMATIC: bool = {garage_cinematic};\n"));
     let garage_grime = eo_kit::garages::grime_flag() && (sf.garage_lights || eo_kit::garages::registry().is_some());
@@ -7838,6 +7874,33 @@ mod market_shader_tests {
         with_dolores_optics(false, || {
             assert!(look_common_source().contains("const SF_DOLORES_OPTICS: bool = false;"));
             assert!(look_common_source().contains("const AT_DAY_OPTICS: f32 = 0.0;"));
+        });
+    }
+
+    #[test]
+    fn aged_signs_switch_and_shaders_validate() {
+        // Strictly off by default so default city frames never compile or pay for it.
+        assert!(!aged_signs_enabled());
+        assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = false;"));
+        with_aged_signs(true, || {
+            let f_on = ShaderFeatures { supermarket: true, ..ShaderFeatures::ALL };
+            with_shader_features(f_on, || {
+                assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = true;"));
+                for (label, src) in sources() {
+                    validate(&format!("{label} (aged_signs)"), &src);
+                }
+            });
+            // Even when enabled, remains false whenever UV0 signage (`supermarket`) is compiled out.
+            let f_off = ShaderFeatures { supermarket: false, ..ShaderFeatures::NONE };
+            with_shader_features(f_off, || {
+                assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = false;"));
+            });
+        });
+        with_aged_signs(false, || {
+            let f_on = ShaderFeatures { supermarket: true, ..ShaderFeatures::ALL };
+            with_shader_features(f_on, || {
+                assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = false;"));
+            });
         });
     }
 }
