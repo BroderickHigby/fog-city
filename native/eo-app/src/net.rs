@@ -2973,6 +2973,25 @@ mod tests {
         assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
     }
 
+    /// The start-up switches parse in both launchers (`main`'s and `--connect`'s) and set
+    /// their parts; the last one given wins. Every setting gives the same world, so the
+    /// other tests in this process may read either.
+    #[test]
+    fn the_start_up_switches_parse_in_both_launchers() {
+        let raw = |flags: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).collect() };
+        let parts = || (crate::startup::tile_hold(), eo_street::grouped_fit(), eo_render::lawn_blades::lawn_mask_threads());
+        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads"])).expect("main's arguments parse");
+        assert_eq!(parts(), (false, false, false));
+        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--load-tile-hold", "--driveway-groups", "--lawn-mask-threads"])).expect("main's arguments parse");
+        assert_eq!(parts(), (true, true, true));
+        let online = |flags: &[&str]| parse(&raw(&[&["--connect", "local"][..], flags].concat())).expect("the online arguments parse");
+        online(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads"]);
+        assert_eq!(parts(), (false, false, false));
+        online(&["--load-tile-hold", "--driveway-groups", "--lawn-mask-threads"]);
+        assert_eq!(parts(), (true, true, true));
+        crate::parse_args_from(&raw(&[eo_structures::NO_FIRST_SOLVE_WARM_SWITCH])).expect("main takes the first solve's switch (read by eo-structures)");
+    }
+
     #[test]
     fn stable_car_shadows_switch_online() {
         let on = |flags: &[&str]| {

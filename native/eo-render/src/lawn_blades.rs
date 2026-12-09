@@ -249,7 +249,8 @@ thread_local! {
     static LAWN_MASK_THREADS_SCOPED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-fn lawn_mask_threads() -> bool {
+/// `set_lawn_mask_threads` as set (on by default).
+pub fn lawn_mask_threads() -> bool {
     #[cfg(test)]
     if let Some(on) = LAWN_MASK_THREADS_SCOPED.with(|s| s.get()) {
         return on;
