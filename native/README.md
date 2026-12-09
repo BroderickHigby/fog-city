@@ -615,7 +615,15 @@ same-build differences measured). Other work on the CPU leaves these numbers
 alone; another process drawing on the GPU at the same time does not (1.1 to
 1.9 ms added, 2026-12-08), so a run more than 0.5 ms above its side's lowest
 is set aside and `run` repeats just those paths. `EO_RUN_WRAPPER` names a
-command to start each run with, such as a local queue; `EO_BENCH_POSES` adds
+command to start each run with, such as a local queue. A wrapper that hands
+out the GPU sets `EO_GPU_GATE=<program>` (eo-render `gpu_turn.rs`): eo-app
+runs `<program>` to take a turn on the GPU and `<program> --release` to hand
+it back. A bench builds its world and renderer without a turn, takes one for
+its first frame and passes it on between paths once its GPU work has
+finished, so benches started together load together, take turns path by
+path and never draw at the same time (`load_ms.gpu_turn_wait` in the JSON
+is the time it waited). With a wrapper, `run` starts every run at once
+(`--no-overlap`: one by one). `EO_BENCH_POSES` adds
 held cameras at the poses of a `--shots` file as paths `pose-<name>`. Its
 tests, and those of `tools/cargo_test_summary.py`:
 `python3 -I -m unittest discover -s tools/tests`.

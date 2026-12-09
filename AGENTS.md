@@ -82,6 +82,11 @@ python3 native/tools/bench_ab.py run ...             # the per-path cost table (
 
 Open the full log only to debug a failure the summary names.
 
+Benches never draw two at once, but they need not wait for each other: a
+run wrapper that sets `EO_GPU_GATE` gives eo-app turns on the GPU a bench
+path at a time, so benches started together load together and take turns
+(native/README.md, after the Bench table).
+
 Most crates set `autotests = false` and build one test binary from
 `tests/integration.rs`: a new file in `tests/` runs only once it is listed
 there as `mod <name>;`. `python3 scripts/test-changed.py --check-listed`
