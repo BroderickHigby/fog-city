@@ -28,15 +28,17 @@ threads    eo-app     bin:eo-app        2
 threads    eo-player  test:integration  2
 
 # One thread for binaries whose tests flip process-wide switches (kit relief,
-# real doors, stucco rows, street props v2, street tags) with no lock shared
-# between their test files: a test running beside one that flips a switch
-# builds with the switch changed under it. In the first CI runs eo-kit's
-# lettering, clutter and kit-relief tests, eo-street's structure-joins tag
-# test and eo-render's and eo-props' props-switch tests passed in one run
-# and failed in the next. eo-water's timing tests run alone in their binary
-# for the same reason.
+# real doors, stucco rows, street props v2, street options, shader features)
+# with no lock shared between their test files: a test running beside one
+# that flips a switch builds with the switch changed under it. In the first
+# CI runs eo-kit's lettering, clutter and kit-relief tests, eo-street's
+# structure-joins tag test, eo-render's props-switch and far-filter shader
+# tests and eo-props' props-switch test passed in one run and failed in the
+# next. eo-water's timing tests run alone in their binary for the same
+# reason.
 threads    eo-kit     test:integration  1
 threads    eo-props   test:integration  1
+threads    eo-render  lib               1
 threads    eo-render  test:integration  1
 threads    eo-street  test:integration  1
 threads    eo-water   test:integration  1
@@ -55,8 +57,6 @@ fails      eo-app         bin:eo-app        play::house_tests::photo_terrace_kee
 fails      eo-app         bin:eo-app        play::house_tests::sewn_furniture_keeps_the_door_and_upstairs_route_clear  # the body's shoulders catch the open door
 fails      eo-app         bin:eo-app        play::promenade_tests::coastal_promenades_support_walkers_stair_traversal_and_vehicle_wheels  # ambient walker 13's feet sink 4 mm into the concrete
 fails      eo-app         bin:eo-app        station::tests::the_installed_station_loads_on_its_layout  # the station art was built on another layout
-fails      eo-kit         test:integration  ground_level_storeys::ground_level_storeys_stay_in_the_band_keyed_and_off_by_default  # record 14657 has an upper storey of 4.77 m, outside the band
-fails      eo-kit         test:integration  real_doors::real_doors_are_on_by_default_keyed_standard_and_off_restores_the_plans  # switching real doors off does not restore every plan
 fails      eo-look        lib               atmosphere::cie_sky_tests::the_sky_gradient_away_from_the_horizon_within_the_cie_clear_skies  # the sky away from the horizon falls outside the CIE clear skies (x1.03 and more)
 fails      eo-look        lib               atmosphere::cie_sky_tests::the_sky_near_the_horizon_within_the_cie_clear_skies  # the sky near the horizon falls outside the CIE clear skies (x1.36 and more)
 fails      eo-look        lib               tone::camera::tests::the_virtual_chart_renders_neutral_greys_and_keeps_hues  # Aces2 keeps 0.799 of the saturated patches' chroma, under 0.85
