@@ -53,6 +53,7 @@ mod devlog; // unified runtime DevLogs mode (`--devlogs` / `EO_DEVLOGS` / F9 / U
 mod perf_log; // structured, tagged perf debugging logs (`--perf-log` / `EO_PERF_LOG`)
 mod fly; // fly mode (--play, O; `--no-fly-mode`)
 mod quality; // `--quality` tiers and the lighting switches
+mod startup; // start-up phases: `startup:` lines and the bench report's `load_ms.phases`
 mod streets;
 mod street_life; // litter, graffiti, posters (`--street-life`): the level and its survey
 mod structures; // grade-separated roads (`--structures`): build and attach
@@ -717,6 +718,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-count-emulation" => a.no_count_emulation = true,
             // the agents' draw shader with Metal's fast math, as before (eo-render agents.rs DRAW_MODULE_LABEL)
             "--no-agents-relaxed-math" => eo_render::agents::set_relaxed_math(false),
+            // (start-up only, the same aprons) the driveway aprons fitted one drive at a time, each
+            // building its receiving road's paving again, as before (eo-street `set_grouped_fit`)
+            "--no-driveway-groups" | "--driveway-groups" => eo_street::set_grouped_fit(s == "--driveway-groups"),
+            // (start-up only, the same tiles) the street world's tile caches at the play budgets from the
+            // structures' hand-over, each load sweep building its tiles again, as before (startup.rs `hold_street_tiles`)
+            "--no-load-tile-hold" | "--load-tile-hold" => startup::set_tile_hold(s == "--load-tile-hold"),
+            // (start-up only, the same masks) the lawn's hardscape masks rasterized on one thread, as before
+            "--no-lawn-mask-threads" | "--lawn-mask-threads" => eo_render::lawn_blades::set_lawn_mask_threads(s == "--lawn-mask-threads"),
             // the kerbside parking stacks as the JS drew them: a coloured band over grey rules (eo-props overhead `set_sign_legends`)
             "--no-sign-legends" | "--sign-legends" => eo_props::overhead::set_sign_legends(s == "--sign-legends"),
             // the sign legends' type squeezed to the FHWA series widths as before, uprights thin (eo-props sign_art `set_even_strokes`)
@@ -1328,6 +1337,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_landmarks::features::GG3_SWITCHES.contains(&s) => {} // read by its crate (the terrain surface)
             s if eo_landmarks::hill_rock::SWITCHES.contains(&s) => {} // read by its crate (the scanned rock; --no-hill-rock)
             s if s == eo_structures::NO_JOIN_WARM_SWITCH => {} // read by its crate (stage A6's probe streets build each solve's tiles as they are read)
+            s if s == eo_structures::NO_FIRST_SOLVE_WARM_SWITCH => {} // read by its crate (stage A6's first solve builds its tiles as it reads them)
             s if eo_water::switches::GG3_SWITCHES.contains(&s) => {} // read by its crate (the surf and bathymetry)
             s if s == eo_render::water::SEA_EASE_SWITCH => {} // read by its crate (a new sea plan eased in)
             s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {} // read by its crate (the underwater light and effects)
@@ -2086,6 +2096,7 @@ pub fn load_world(args: &Args) -> Result<World> {
 }
 
 fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
+    let mut laps = startup::Laps::new();
     let palm_leaflets = args.palm_leaflets;
     eo_kit::typology::set_detail(args.kit_detail);
     eo_street::options::set_urban_curb_edges(args.urban_curb_edges);
@@ -2182,11 +2193,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     } else {
         AuthoredSet::empty()
     };
+    laps.lap("load: city data, standards, authored prepare");
     let street_world = match street_job {
         Some(j) => Some(j.join().map_err(|_| anyhow::anyhow!("street world thread panicked"))??),
         None => None,
     };
+    laps.lap("load: waiting for the street world");
     // the grade-separated roads over the street world (`--structures`), built beside the rest of the load.
+    eo_structures::set_hand_over_loading(startup::tile_hold());
     let mut structures_job = street_world.as_ref().and_then(|sw| structures::spawn(args.structures, sw, &city, &standards));
     // with them the street is built again with their joins (stage A6:
     // junction legs, capped, raised and lowered stubs): that street world is
@@ -2197,6 +2211,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         (Some(j), Some(sw)) => Some(j.streets(sw)?),
         (_, sw) => sw,
     };
+    if let Some(sw) = &street_world {
+        startup::hold_street_tiles(sw);
+    }
+    laps.lap("load: waiting for the structures' joined street");
     // the paved plazas, planned and laid at the street world's
     // footway datum (plaza-paving.js), and the Ocean Beach and Sunset Dunes
     // seawalls on the drawn land and beach (the carpet), beside the rest of the load.
@@ -2205,6 +2223,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             let (sw, city, root) = (sw.clone(), city.clone(), paths.repo_root.clone());
             let bay_tones = args.landmarks2;
             Some(std::thread::spawn(move || -> Result<(eo_landmarks::LandmarkSet, eo_landmarks::set::PlazaReport, [(usize, usize); 2])> {
+                let mut laps = startup::Laps::new();
                 let fps: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
                 // The footway datum (`curbTopY(datum) + curbTopFall` = ground + footwayLift), which
                 // stands well over the carpet (ground + openGroundLift) the JS also keeps it above.
@@ -2239,8 +2258,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 } else {
                     s.add_plazas_with(&root, &|x, z| sw.buildings.contains(x, z), &fps, &|x, z| sw.ground(x, z) + o.footway_lift, &surface_paved_at, o.verge_max_drop, bay_tones)?
                 }; // bay tones
+                laps.lap("plazas: paved plazas");
                 let carpet = |x: f64, z: f64| sw.carpet_y(x, z);
                 let pr = s.add_promenades(&carpet, &carpet);
+                laps.lap("plazas: promenades");
                 // the Ferry Building on the footway datum (eo-landmarks ferry_building.rs) and the
                 // corridor's streetcar rails in the drawn paving, a paint step over the junction paint.
                 if bay_tones {
@@ -2255,10 +2276,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                         let _ = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &surface_paved_at, &|x, z| sw.carpet_y(x, z));
                     }
                     let _ = s.add_dolores_landmarks(&|x, z| sw.ground(x, z) + o.footway_lift);
+                    laps.lap("plazas: ferry building, dolores landmarks");
                     let lift = o.junction_paint_lift + (o.junction_paint_lift - o.marking_lift).abs();
                     if let Err(e) = s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
                         eprintln!("warning: streetcar rails not built ({e:#})");
                     }
+                    laps.lap("plazas: streetcar rails");
                     // the corridor's surveyed palms (eo-landmarks palms.rs) from the street tree list.
                     if eo_landmarks::features::corridor_palms() {
                         match eo_props::JsProps::load() {
@@ -2280,6 +2303,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                         }
                     }
                 }
+                laps.lap("plazas: corridor palms");
                 Ok((s, r, pr))
             }))
         }
@@ -2433,6 +2457,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let hero_uv0_layer_count = hero_uv0.layer_count();
     let hero_uv0_maps = hero_uv0.take_all_maps();
     let kit_prepare_ms = t.elapsed().as_secs_f64() * 1e3;
+    laps.lap("load: kit prepare, house, station, park assets");
     let mut street_parts = None;
     if let Some(sw) = &street_world {
         let group_base = authored.groups.len() as u32 + kit_set.as_ref().map(|k| k.groups.len() as u32).unwrap_or(0);
@@ -2597,12 +2622,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // long before: the wall and the piers take about half a second beside the
     // street world); its waterfront press shapes the terrain under the pier
     // decks and behind the quay walls.
+    laps.lap("load: street parts, kit floors, water");
     let landmark_wait = Instant::now();
     let mut landmark_set = match landmark_job {
         Some(job) => Some(job.join().map_err(|_| anyhow::anyhow!("landmark thread panicked"))??),
         None => None,
     };
     let landmark_wait_ms = landmark_wait.elapsed().as_secs_f64() * 1e3;
+    laps.lap("load: waiting for the landmarks");
     // (`--quay-fill`) the promenade paved on from the quay apron to the street's
     // walk where the ground between them lies lower (no sunken strip behind the seawall).
     if quay_fill()
@@ -3108,6 +3135,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         dive_sites = dive_sites::prepare(&mut scene, &data.field, elev, height.as_ref(), &mut bed, args.underwater_habitats, args.cove_detail, rocky_site.map(|draw| eo_render::seabed::IntertidalOptions { draw, material: rock_material, rockweed: args.black_point_rockweed }), profile.as_deref());
     }
     drop(carpet_fn); // water
+    laps.lap("load: scene build (terrain, ground tone, outcrops, decals)");
     // (the ground-tone closures borrow the elevation, which the world takes below)
     drop(ground_tone_fn);
     drop(far_land_fn);
@@ -3212,6 +3240,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         _ => None,
     };
+    laps.lap("load: landmarks and plazas joined, far layer");
     let load_ms = LoadTimes {
         city_ms,
         elevation_ms,
@@ -3330,6 +3359,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     if marine {
         world.marine_floor = Some(ocean_habitat::sampler(&world, args.look.look.is_cinematic() && eo_render::farshore::world_edge_on())?);
     }
+    laps.lap("load: street maps, facade detail, boats, places, far shore joined");
     Ok(world)
 }
 
@@ -3525,6 +3555,7 @@ fn main() -> Result<()> {
     // opens the street stairwells, builds the station deck/lifts/conveyors, and loads the baked art.
     subway_flags();
     let process_start = Instant::now();
+    startup::set_process_start(process_start);
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.
     if let Some(r) = net::intercept(process_start) {
         return r;

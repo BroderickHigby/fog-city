@@ -2947,7 +2947,9 @@ mod window {
             }
             config.present_mode = if self.args.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
             surface.configure(&ctx.device, &config);
+            let t_r = Instant::now();
             let (renderer, base) = make_renderer(&ctx, &mut self.world, &self.args, format, false)?;
+            crate::startup::phase("gpu: renderer", t_r);
             crate::perf_log::log_config("play", &ctx, &self.args, &renderer);
             crate::perf_log::log_window("init", config.width, config.height, window.scale_factor(), self.args.msaa, config.present_mode);
             let perf = crate::perf_log::LivePerfTracker::new(&ctx);
