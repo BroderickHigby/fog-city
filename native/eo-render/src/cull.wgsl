@@ -121,8 +121,11 @@ const LOD_LANDMARK_FAR: u32 = 11u;
 // (the bounded draws' guards, bounds.rs; counted only with `params.guard.z` 1),
 // with the city's opaque classes split (`params.occ.w` >= 1, lib.rs `CityClasses`):
 // [20] street early, [21] street late, [22] landmark early, [23] landmark late,
-// [24] special early, [25] special late draws (the general class keeps [0] and [10])
-@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, 26>;
+// [24] special early, [25] special late, [26] opaque glass early, [27] opaque glass late
+// draws (the general class keeps [0] and [10]).
+// CC_COUNTER_WORDS is lib.rs's COUNTER_WORDS:
+// with a shorter array Metal clamps a word past its end to the last one.
+@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, CC_COUNTER_WORDS>;
 @group(0) @binding(4) var<storage, read_write> groups: array<Group>;
 // 1 if the object passed the occlusion test last frame (the early
 // pass draws exactly these); rewritten by the late pass every frame.
