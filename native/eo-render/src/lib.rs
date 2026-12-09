@@ -130,6 +130,7 @@ pub mod liquid; // unified camera-local 2D liquid shallow-water solver & phase m
 pub mod surf; // the surf strip along the beaches
 pub mod farshore; // the far terrain
 pub mod perf_log; // structured, tagged performance debugging logs (`--perf-log` / `EO_PERF_LOG`)
+pub mod pipeline_threads; // start-up: the renderer's pipelines built on worker threads (`--no-pipeline-threads`)
 
 use anyhow::{Context, Result, anyhow};
 use authored::{GpuLodGroup, GpuMaterial};
@@ -340,6 +341,7 @@ impl GpuContext {
 
     pub fn new(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, options: GpuOptions) -> Result<Self> {
         gpu_turn::on_open()?; // EO_GPU_GATE: wait for this process's turn on the GPU
+        pipeline_threads::observe_builds(); // each pipeline's build under the `shader` perf tag
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,

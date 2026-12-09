@@ -185,7 +185,8 @@ impl GroundCover {
                 let h = std::thread::Builder::new()
                     .name("gc-rock-build".into())
                     .spawn(move || {
-                        let gpu = eo_landmarks::rocks::scan::library().filter(|_| !placed.pieces.is_empty()).and_then(|lib| rock::RockGpu::new(&setup, &lib, &placed, traffic.as_ref().map(|w| w.road_openings())));
+                        // its pipelines built side by side (`--no-pipeline-threads`: one at a time)
+                        let gpu = crate::pipeline_threads::defer(|| eo_landmarks::rocks::scan::library().filter(|_| !placed.pieces.is_empty()).and_then(|lib| rock::RockGpu::new(&setup, &lib, &placed, traffic.as_ref().map(|w| w.road_openings()))));
                         let _ = slot.set(gpu);
                     })
                     .ok();

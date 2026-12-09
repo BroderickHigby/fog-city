@@ -1,0 +1,476 @@
+//! Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): render and
+//! compute pipelines built on worker threads.
+//!
+//! Upstream builds a pipeline on the thread that creates it: naga's MSL, then
+//! `newLibraryWithSource` and `newRenderPipelineStateWithDescriptor`, both of
+//! which wait on Apple's out-of-process shader compiler. A renderer that makes
+//! its pipelines one after another waits for each compile in turn, though the
+//! compiler takes many requests at once.
+//!
+//! Inside [`defer_pipelines`] (opt in, on one thread, with
+//! [`set_pipeline_threads`] above zero), creating a pipeline returns at once
+//! with a handle, and a worker thread builds it with the very code and
+//! descriptor upstream would have used on the calling thread. The scope
+//! returns when every pipeline created in it is built (the calling thread
+//! builds those no worker has started), so what it returns is as upstream's
+//! would be; only the builds overlap. Outside the scope, or with no threads,
+//! every pipeline is built as upstream builds it.
+//!
+//! A build that fails inside the scope is not reported as a wgpu error when
+//! the pipeline is created: the scope panics with Metal's message when it
+//! ends. Code that needs the error from creation (an error scope around a
+//! pipeline) creates it outside the scope.
+
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
+use core::{
+    cell::{Cell, RefCell},
+    fmt,
+};
+use std::{
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Mutex, OnceLock,
+    },
+    time::Instant,
+};
+
+/// Worker threads for deferred builds (0: none, every pipeline is built
+/// where it is created, as upstream).
+static THREADS: AtomicUsize = AtomicUsize::new(0);
+
+std::thread_local! {
+    /// How many [`defer_pipelines`] scopes this thread is inside.
+    static DEFER_DEPTH: Cell<u32> = const { Cell::new(0) };
+    /// The builds this thread's outermost scope started, waited for at its end.
+    static STARTED: RefCell<Vec<Arc<dyn Build>>> = const { RefCell::new(Vec::new()) };
+    /// While a deferred build runs on this thread: when it was queued.
+    static QUEUED: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Set how many worker threads build deferred pipelines (0: none). Read when
+/// a pipeline is created; the pool starts with the first deferred build and
+/// keeps the count it started with.
+pub fn set_pipeline_threads(threads: usize) {
+    THREADS.store(threads, Ordering::Relaxed);
+}
+
+/// The worker count [`set_pipeline_threads`] set.
+pub fn pipeline_threads() -> usize {
+    THREADS.load(Ordering::Relaxed)
+}
+
+/// Run `f` with the pipelines this thread creates inside it built on the
+/// worker threads (when [`pipeline_threads`] is above zero), and return when
+/// they are all built.
+///
+/// # Panics
+///
+/// When a pipeline created in the scope failed to build, with each failure's
+/// label and Metal's message.
+pub fn defer_pipelines<R>(f: impl FnOnce() -> R) -> R {
+    struct Exit;
+    impl Drop for Exit {
+        fn drop(&mut self) {
+            let depth = DEFER_DEPTH.with(|d| {
+                d.set(d.get() - 1);
+                d.get()
+            });
+            if depth == 0 && std::thread::panicking() {
+                // (unwinding: the builds go on; their first use waits for them)
+                STARTED.with(|s| s.borrow_mut().clear());
+            }
+        }
+    }
+    DEFER_DEPTH.with(|d| d.set(d.get() + 1));
+    let exit = Exit;
+    let result = f();
+    drop(exit);
+    if DEFER_DEPTH.with(|d| d.get()) == 0 {
+        let started = STARTED.with(|s| core::mem::take(&mut *s.borrow_mut()));
+        let failed: Vec<String> = started.iter().filter_map(|b| b.wait()).collect();
+        if !failed.is_empty() {
+            panic!(
+                "{} Metal pipeline(s) failed to build on worker threads: {} \
+                 (built where they are created instead, outside `defer_pipelines`, \
+                 wgpu reports these as errors)",
+                failed.len(),
+                failed.join("; ")
+            );
+        }
+    }
+    result
+}
+
+/// Whether a pipeline created now is queued: inside a scope, with threads,
+/// and not by a queued build running on this thread (that one builds here).
+pub(super) fn deferring() -> bool {
+    pipeline_threads() > 0
+        && DEFER_DEPTH.with(|d| d.get()) > 0
+        && QUEUED.with(|q| q.get()).is_none()
+}
+
+/// One pipeline built, for [`set_pipeline_observer`].
+#[derive(Clone, Copy, Debug)]
+pub struct PipelineBuilt<'a> {
+    pub label: &'a str,
+    /// `"render"` or `"compute"`.
+    pub kind: &'static str,
+    /// Milliseconds the build took (naga's MSL, the libraries and the state).
+    pub build_ms: f64,
+    /// Milliseconds from creation to the build's start (0 when built where created).
+    pub queued_ms: f64,
+    /// Built as a deferred build (on a worker, or by its scope's end).
+    pub deferred: bool,
+    pub ok: bool,
+}
+
+static OBSERVER: OnceLock<fn(&PipelineBuilt<'_>)> = OnceLock::new();
+
+/// Call `f` after every pipeline build, on the thread that built it (the
+/// first observer set stays).
+pub fn set_pipeline_observer(f: fn(&PipelineBuilt<'_>)) {
+    let _ = OBSERVER.set(f);
+}
+
+pub(super) fn observe(built: &PipelineBuilt<'_>) {
+    if let Some(f) = OBSERVER.get() {
+        f(built);
+    }
+}
+
+type Job<T> = Box<dyn FnOnce() -> Result<T, crate::PipelineError> + Send>;
+
+/// A pipeline being built: its result once built, or the job that builds it.
+pub(super) struct Deferred<T> {
+    label: String,
+    cell: OnceLock<Result<T, crate::PipelineError>>,
+    job: Mutex<Option<Job<T>>>,
+}
+
+impl<T> Deferred<T> {
+    fn result(&self) -> &Result<T, crate::PipelineError> {
+        // Whoever comes first (a worker or the first use) runs the job; anyone
+        // else waits for it in `get_or_init`.
+        self.cell.get_or_init(|| {
+            let job = self.job.lock().unwrap_or_else(|e| e.into_inner()).take();
+            match job {
+                Some(job) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+                    .unwrap_or_else(|_| {
+                        Err(crate::PipelineError::Linkage(
+                            wgt::ShaderStages::all(),
+                            "the build panicked".into(),
+                        ))
+                    }),
+                None => Err(crate::PipelineError::Linkage(
+                    wgt::ShaderStages::all(),
+                    "the build was lost".into(),
+                )),
+            }
+        })
+    }
+}
+
+trait Build: Send + Sync {
+    /// Build it (or wait for the build); `Some` with the label and error if it failed.
+    fn wait(&self) -> Option<String>;
+}
+
+impl<T: Send + Sync> Build for Deferred<T> {
+    fn wait(&self) -> Option<String> {
+        self.result()
+            .as_ref()
+            .err()
+            .map(|e| alloc::format!("{:?}: {e}", self.label))
+    }
+}
+
+/// A pipeline built where it was created, or on a worker.
+pub(super) enum Handle<T> {
+    Built(T),
+    Deferred(Arc<Deferred<T>>),
+}
+
+impl<T> Handle<T> {
+    /// The built pipeline, waiting for its build if it is still running.
+    pub(super) fn get(&self) -> &T {
+        match self {
+            Self::Built(t) => t,
+            Self::Deferred(d) => match d.result() {
+                Ok(t) => t,
+                Err(e) => panic!(
+                    "Metal pipeline {:?} failed to build on a worker thread: {e} \
+                     (built where it is created instead, outside `defer_pipelines`, \
+                     wgpu reports this as an error)",
+                    d.label
+                ),
+            },
+        }
+    }
+}
+
+impl<T: fmt::Debug> fmt::Debug for Handle<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Built(t) => t.fmt(f),
+            Self::Deferred(d) => match d.cell.get() {
+                Some(r) => r.fmt(f),
+                None => write!(f, "Deferred({:?}, building)", d.label),
+            },
+        }
+    }
+}
+
+/// Queue `job` (the pipeline's build) for a worker and return its handle.
+pub(super) fn spawn<T: Send + Sync + 'static>(
+    label: Option<&str>,
+    job: impl FnOnce() -> Result<T, crate::PipelineError> + Send + 'static,
+) -> Handle<T> {
+    let queued = Instant::now();
+    let job: Job<T> = Box::new(move || {
+        QUEUED.with(|q| q.set(Some(queued)));
+        let result = job();
+        QUEUED.with(|q| q.set(None));
+        result
+    });
+    let deferred = Arc::new(Deferred {
+        label: label.unwrap_or_default().into(),
+        cell: OnceLock::new(),
+        job: Mutex::new(Some(job)),
+    });
+    STARTED.with(|s| s.borrow_mut().push(deferred.clone()));
+    // (no pool: the scope's end builds it)
+    let _ = pool().lock().unwrap_or_else(|e| e.into_inner()).send(deferred.clone());
+    Handle::Deferred(deferred)
+}
+
+fn pool() -> &'static Mutex<mpsc::Sender<Arc<dyn Build>>> {
+    static POOL: OnceLock<Mutex<mpsc::Sender<Arc<dyn Build>>>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Arc<dyn Build>>();
+        let rx = Arc::new(Mutex::new(rx));
+        for i in 0..pipeline_threads().max(1) {
+            let rx = rx.clone();
+            let _ = std::thread::Builder::new()
+                .name(alloc::format!("mtl-pipeline-{i}"))
+                .spawn(move || loop {
+                    let next = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                    match next {
+                        Ok(job) => drop(job.wait()),
+                        Err(_) => break,
+                    }
+                });
+        }
+        Mutex::new(tx)
+    })
+}
+
+/// Run upstream's build of a pipeline and tell the observer how long it took.
+pub(super) fn timed<T>(
+    label: Option<&str>,
+    kind: &'static str,
+    build: impl FnOnce() -> Result<T, crate::PipelineError>,
+) -> Result<T, crate::PipelineError> {
+    let start = Instant::now();
+    let result = build();
+    let queued = QUEUED.with(|q| q.get());
+    observe(&PipelineBuilt {
+        label: label.unwrap_or_default(),
+        kind,
+        build_ms: start.elapsed().as_secs_f64() * 1e3,
+        queued_ms: queued.map_or(0.0, |q| (start - q).as_secs_f64() * 1e3),
+        deferred: queued.is_some(),
+        ok: result.is_ok(),
+    });
+    result
+}
+
+impl super::Device {
+    /// The device as a worker thread's build uses it (the same Metal device).
+    pub(super) fn for_worker(&self) -> Self {
+        Self {
+            shared: self.shared.clone(),
+            features: self.features,
+            counters: self.counters.clone(),
+            limits: self.limits.clone(),
+        }
+    }
+}
+
+/// A programmable stage that owns what it names.
+struct OwnedStage {
+    module: super::ShaderModule,
+    entry_point: String,
+    constants: naga::back::PipelineConstants,
+    zero_initialize_workgroup_memory: bool,
+}
+
+impl OwnedStage {
+    fn new(stage: &crate::ProgrammableStage<'_, super::ShaderModule>) -> Self {
+        Self {
+            module: stage.module.clone(),
+            entry_point: stage.entry_point.into(),
+            constants: stage.constants.clone(),
+            zero_initialize_workgroup_memory: stage.zero_initialize_workgroup_memory,
+        }
+    }
+
+    fn stage(&self) -> crate::ProgrammableStage<'_, super::ShaderModule> {
+        crate::ProgrammableStage {
+            module: &self.module,
+            entry_point: &self.entry_point,
+            constants: &self.constants,
+            zero_initialize_workgroup_memory: self.zero_initialize_workgroup_memory,
+        }
+    }
+}
+
+struct OwnedVertexBuffer {
+    array_stride: wgt::BufferAddress,
+    step_mode: wgt::VertexStepMode,
+    attributes: Vec<wgt::VertexAttribute>,
+}
+
+enum OwnedVertexProcessor {
+    Standard {
+        vertex_buffers: Vec<Option<OwnedVertexBuffer>>,
+        vertex_stage: OwnedStage,
+    },
+    Mesh {
+        task_stage: Option<OwnedStage>,
+        mesh_stage: OwnedStage,
+    },
+}
+
+/// A copy of a render pipeline's descriptor that a worker thread can hold.
+pub(super) struct OwnedRenderPipelineDescriptor {
+    label: Option<String>,
+    layout: super::PipelineLayout,
+    vertex_processor: OwnedVertexProcessor,
+    primitive: wgt::PrimitiveState,
+    depth_stencil: Option<wgt::DepthStencilState>,
+    multisample: wgt::MultisampleState,
+    fragment_stage: Option<OwnedStage>,
+    color_targets: Vec<Option<wgt::ColorTargetState>>,
+    multiview_mask: Option<core::num::NonZeroU32>,
+    cache: bool,
+}
+
+type RenderDesc<'a> =
+    crate::RenderPipelineDescriptor<'a, super::PipelineLayout, super::ShaderModule, super::PipelineCache>;
+type ComputeDesc<'a> =
+    crate::ComputePipelineDescriptor<'a, super::PipelineLayout, super::ShaderModule, super::PipelineCache>;
+
+impl OwnedRenderPipelineDescriptor {
+    pub(super) fn new(desc: &RenderDesc<'_>) -> Self {
+        Self {
+            label: desc.label.map(Into::into),
+            layout: desc.layout.clone(),
+            vertex_processor: match desc.vertex_processor {
+                crate::VertexProcessor::Standard {
+                    vertex_buffers,
+                    ref vertex_stage,
+                } => OwnedVertexProcessor::Standard {
+                    vertex_buffers: vertex_buffers
+                        .iter()
+                        .map(|b| {
+                            b.as_ref().map(|b| OwnedVertexBuffer {
+                                array_stride: b.array_stride,
+                                step_mode: b.step_mode,
+                                attributes: b.attributes.to_vec(),
+                            })
+                        })
+                        .collect(),
+                    vertex_stage: OwnedStage::new(vertex_stage),
+                },
+                crate::VertexProcessor::Mesh {
+                    ref task_stage,
+                    ref mesh_stage,
+                } => OwnedVertexProcessor::Mesh {
+                    task_stage: task_stage.as_ref().map(OwnedStage::new),
+                    mesh_stage: OwnedStage::new(mesh_stage),
+                },
+            },
+            primitive: desc.primitive,
+            depth_stencil: desc.depth_stencil.clone(),
+            multisample: desc.multisample,
+            fragment_stage: desc.fragment_stage.as_ref().map(OwnedStage::new),
+            color_targets: desc.color_targets.to_vec(),
+            multiview_mask: desc.multiview_mask,
+            cache: desc.cache.is_some(),
+        }
+    }
+
+    /// Call `f` with the descriptor this copy was made from.
+    pub(super) fn with<R>(&self, f: impl FnOnce(&RenderDesc<'_>) -> R) -> R {
+        let vertex_buffers: Vec<Option<crate::VertexBufferLayout<'_>>>;
+        let vertex_processor = match self.vertex_processor {
+            OwnedVertexProcessor::Standard {
+                vertex_buffers: ref owned,
+                ref vertex_stage,
+            } => {
+                vertex_buffers = owned
+                    .iter()
+                    .map(|b| {
+                        b.as_ref().map(|b| crate::VertexBufferLayout {
+                            array_stride: b.array_stride,
+                            step_mode: b.step_mode,
+                            attributes: &b.attributes,
+                        })
+                    })
+                    .collect();
+                crate::VertexProcessor::Standard {
+                    vertex_buffers: &vertex_buffers,
+                    vertex_stage: vertex_stage.stage(),
+                }
+            }
+            OwnedVertexProcessor::Mesh {
+                ref task_stage,
+                ref mesh_stage,
+            } => crate::VertexProcessor::Mesh {
+                task_stage: task_stage.as_ref().map(OwnedStage::stage),
+                mesh_stage: mesh_stage.stage(),
+            },
+        };
+        f(&crate::RenderPipelineDescriptor {
+            label: self.label.as_deref(),
+            layout: &self.layout,
+            vertex_processor,
+            primitive: self.primitive,
+            depth_stencil: self.depth_stencil.clone(),
+            multisample: self.multisample,
+            fragment_stage: self.fragment_stage.as_ref().map(OwnedStage::stage),
+            color_targets: &self.color_targets,
+            multiview_mask: self.multiview_mask,
+            cache: self.cache.then_some(&super::PipelineCache),
+        })
+    }
+}
+
+/// A copy of a compute pipeline's descriptor that a worker thread can hold.
+pub(super) struct OwnedComputePipelineDescriptor {
+    label: Option<String>,
+    layout: super::PipelineLayout,
+    stage: OwnedStage,
+    cache: bool,
+}
+
+impl OwnedComputePipelineDescriptor {
+    pub(super) fn new(desc: &ComputeDesc<'_>) -> Self {
+        Self {
+            label: desc.label.map(Into::into),
+            layout: desc.layout.clone(),
+            stage: OwnedStage::new(&desc.stage),
+            cache: desc.cache.is_some(),
+        }
+    }
+
+    /// Call `f` with the descriptor this copy was made from.
+    pub(super) fn with<R>(&self, f: impl FnOnce(&ComputeDesc<'_>) -> R) -> R {
+        f(&crate::ComputePipelineDescriptor {
+            label: self.label.as_deref(),
+            layout: &self.layout,
+            stage: self.stage.stage(),
+            cache: self.cache.then_some(&super::PipelineCache),
+        })
+    }
+}

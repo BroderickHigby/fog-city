@@ -6,9 +6,10 @@ exclude = ["vendor"]
 [workspace.package]
 license = "Apache-2.0"
 
-# wgpu-hal with one change to the Metal backend: a shader module labelled
+# wgpu-hal with two changes to the Metal backend: a shader module labelled
 # "[relaxed-math]" is compiled in Metal's relaxed math mode instead of fast
-# math (the agents' draw shader; see vendor/wgpu-hal/EARTH-ONLINE.md).
+# math (the agents' draw shader), and pipelines can be built on worker threads
+# (eo-render pipeline_threads.rs; see vendor/wgpu-hal/EARTH-ONLINE.md).
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }
 

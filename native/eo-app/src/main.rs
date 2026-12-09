@@ -766,6 +766,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-load-tile-hold" | "--load-tile-hold" => startup::set_tile_hold(s == "--load-tile-hold"),
             // (start-up only, the same masks) the lawn's hardscape masks rasterized on one thread, as before
             "--no-lawn-mask-threads" | "--lawn-mask-threads" => eo_render::lawn_blades::set_lawn_mask_threads(s == "--lawn-mask-threads"),
+            // (start-up only, the same pipelines) the renderer's pipelines built one at a time where they
+            // are made, each waiting for Metal's compiler, as before (eo-render pipeline_threads.rs)
+            "--no-pipeline-threads" | "--pipeline-threads" => eo_render::pipeline_threads::set_pipeline_threads(s == "--pipeline-threads"),
             // the kerbside parking stacks as the JS drew them: a coloured band over grey rules (eo-props overhead `set_sign_legends`)
             "--no-sign-legends" | "--sign-legends" => eo_props::overhead::set_sign_legends(s == "--sign-legends"),
             // the sign legends' type squeezed to the FHWA series widths as before, uprights thin (eo-props sign_art `set_even_strokes`)

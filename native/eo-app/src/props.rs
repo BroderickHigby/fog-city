@@ -1565,7 +1565,8 @@ impl PropsRuntime {
                             .name("eo-props-gpu".into())
                             .spawn(move || {
                                 eo_render::hitch::worker_started();
-                                let r = eo_render::props::PropsGpu::new(&init, &lib).map_err(|e| format!("{e:#}"));
+                                // its pipelines built side by side (`--no-pipeline-threads`: one at a time)
+                                let r = eo_render::pipeline_threads::defer(|| eo_render::props::PropsGpu::new(&init, &lib)).map_err(|e| format!("{e:#}"));
                                 let _ = tx.send(r.map(|mut g| {
                                     g.set_wire_look(wire_look);
                                     g.set_features(features);

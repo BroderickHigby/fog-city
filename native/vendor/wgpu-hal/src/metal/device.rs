@@ -167,7 +167,7 @@ impl super::Device {
         primitive_class: MTLPrimitiveTopologyClass,
         naga_stage: naga::ShaderStage,
     ) -> Result<CompiledShader, crate::PipelineError> {
-        match stage.module.source {
+        match *stage.module.source {
             ShaderModuleSource::Naga(ref naga_shader) => {
                 let stage_bit = map_naga_stage(naga_stage);
                 let (module, module_info) = naga::back::pipeline_constants::process_overrides(
@@ -1289,7 +1289,7 @@ impl crate::Device for super::Device {
 
         match shader {
             crate::ShaderInput::Naga(naga) => Ok(super::ShaderModule {
-                source: ShaderModuleSource::Naga(naga),
+                source: Arc::new(ShaderModuleSource::Naga(naga)),
                 runtime_checks: desc.runtime_checks,
                 relaxed_math,
             }),
@@ -1304,10 +1304,10 @@ impl crate::Device for super::Device {
                 )
                 .map_err(|e| crate::ShaderError::Compilation(format!("Metallib: {e:?}")))?;
                 Ok(super::ShaderModule {
-                    source: ShaderModuleSource::Passthrough(PassthroughShader {
+                    source: Arc::new(ShaderModuleSource::Passthrough(PassthroughShader {
                         library,
                         num_workgroups,
-                    }),
+                    })),
                     // This goes unused for passthrough shaders
                     runtime_checks: wgt::ShaderRuntimeChecks::unchecked(),
                     relaxed_math,
@@ -1325,10 +1325,10 @@ impl crate::Device for super::Device {
                     .map_err(|e| crate::ShaderError::Compilation(format!("MSL: {e:?}")))?;
 
                 Ok(super::ShaderModule {
-                    source: ShaderModuleSource::Passthrough(PassthroughShader {
+                    source: Arc::new(ShaderModuleSource::Passthrough(PassthroughShader {
                         library,
                         num_workgroups,
-                    }),
+                    })),
                     runtime_checks: desc.runtime_checks,
                     relaxed_math,
                 })
@@ -1352,7 +1352,22 @@ impl crate::Device for super::Device {
             super::PipelineCache,
         >,
     ) -> Result<super::RenderPipeline, crate::PipelineError> {
-        autoreleasepool(|_| {
+        // Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): inside
+        // `defer_pipelines`, a worker thread calls this on a copy of `desc`;
+        // the build below is upstream's, timed for the pipeline observer.
+        if super::pipeline_threads::deferring() {
+            let owned = super::pipeline_threads::OwnedRenderPipelineDescriptor::new(desc);
+            let device = self.for_worker();
+            return Ok(super::RenderPipeline(super::pipeline_threads::spawn(
+                desc.label,
+                move || {
+                    owned
+                        .with(|desc| unsafe { crate::Device::create_render_pipeline(&device, desc) })
+                        .map(super::RenderPipeline::into_built)
+                },
+            )));
+        }
+        super::pipeline_threads::timed(desc.label, "render", || autoreleasepool(|_| {
             enum MetalGenericRenderPipelineDescriptor {
                 Standard(Retained<MTLRenderPipelineDescriptor>),
                 Mesh(Retained<MTLMeshRenderPipelineDescriptor>),
@@ -1785,7 +1800,7 @@ impl crate::Device for super::Device {
 
             self.counters.render_pipelines.add(1);
 
-            Ok(super::RenderPipeline {
+            Ok(super::BuiltRenderPipeline {
                 raw,
                 vs_info,
                 fs_info,
@@ -1806,7 +1821,8 @@ impl crate::Device for super::Device {
                 },
                 depth_stencil,
             })
-        })
+        }))
+        .map(super::RenderPipeline::built)
     }
 
     unsafe fn destroy_render_pipeline(&self, _pipeline: super::RenderPipeline) {
@@ -1821,11 +1837,26 @@ impl crate::Device for super::Device {
             super::PipelineCache,
         >,
     ) -> Result<super::ComputePipeline, crate::PipelineError> {
-        autoreleasepool(|_| {
+        // Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): inside
+        // `defer_pipelines`, a worker thread calls this on a copy of `desc`;
+        // the build below is upstream's, timed for the pipeline observer.
+        if super::pipeline_threads::deferring() {
+            let owned = super::pipeline_threads::OwnedComputePipelineDescriptor::new(desc);
+            let device = self.for_worker();
+            return Ok(super::ComputePipeline(super::pipeline_threads::spawn(
+                desc.label,
+                move || {
+                    owned
+                        .with(|desc| unsafe { crate::Device::create_compute_pipeline(&device, desc) })
+                        .map(super::ComputePipeline::into_built)
+                },
+            )));
+        }
+        super::pipeline_threads::timed(desc.label, "compute", || autoreleasepool(|_| {
             let descriptor = MTLComputePipelineDescriptor::new();
 
             let module = desc.stage.module;
-            let cs = if let ShaderModuleSource::Passthrough(passthrough_desc) = &module.source {
+            let cs = if let ShaderModuleSource::Passthrough(passthrough_desc) = &*module.source {
                 let size = passthrough_desc.num_workgroups[desc.stage.entry_point];
                 CompiledShader {
                     library: passthrough_desc.library.clone(),
@@ -1892,8 +1923,9 @@ impl crate::Device for super::Device {
 
             self.counters.compute_pipelines.add(1);
 
-            Ok(super::ComputePipeline { raw, cs_info })
-        })
+            Ok(super::BuiltComputePipeline { raw, cs_info })
+        }))
+        .map(super::ComputePipeline::built)
     }
 
     unsafe fn destroy_compute_pipeline(&self, _pipeline: super::ComputePipeline) {
