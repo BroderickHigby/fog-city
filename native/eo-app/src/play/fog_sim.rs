@@ -35,7 +35,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 /// The evals, in the order `fog_all` runs them.
-pub(super) const EVALS: [&str; 13] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_ghost", "fog_progress", "fog_race_traffic", "fog_live_race", "fog_handling", "fog_junctions", "fog_drives"];
+pub(super) const EVALS: [&str; 14] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_ghost", "fog_progress", "fog_race_traffic", "fog_live_race", "fog_handling", "fog_junctions", "fog_drives", "fog_taxi"];
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
@@ -139,10 +139,12 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_handling" => handling(&mut sim),
             "fog_junctions" => junctions(&mut sim),
             "fog_drives" => drives(&mut sim),
+            "fog_taxi" => taxi(&mut sim, false),
             TOUR => tour(&mut sim),
             "fog_tour_ghost" => tour_ghost(&mut sim),
             "fog_tour_traffic" => tour_traffic(&mut sim),
             "fog_tour_garage" => tour_garage(&mut sim),
+            "fog_tour_taxi" => taxi(&mut sim, true),
             _ => Err(anyhow!("unknown eval {name}")),
         };
         if let Err(e) = &res {
@@ -235,6 +237,8 @@ impl<'s, 'a> Sim<'s, 'a> {
         // the modes as the window builds them: `--fog-city` and the line's own switches
         let mut cli: Vec<String> = std::env::args().collect();
         cli.push("--fog-city".into());
+        // (`--taxi`, on here unless `--no-taxi`) the player's car is the Fog City taxi
+        player.spawn_config.model = crate::taxi::player_model(&cli, player.spawn_config.model);
         let modes = crate::modes::build(&cli, sh.world);
         let audio = (name == "fog_bayfm" || TOURS.contains(&name)).then(|| crate::audio::AudioRuntime::start_null_car_audio(sh.world, sh.args));
         let aspect = sh.args.width as f32 / sh.args.height as f32;
@@ -357,6 +361,10 @@ impl<'s, 'a> Sim<'s, 'a> {
         let feet = DVec3::new(sx, self.cw.arrival_y(sx, sz), sz);
         self.player = Player::new(feet, yaw);
         self.player.spawn_config = self.sh.opts.vehicle;
+        // (`--taxi`, on here unless `--no-taxi`) the Fog City taxi, as in `Sim::new`
+        let mut cli: Vec<String> = std::env::args().collect();
+        cli.push("--fog-city".into());
+        self.player.spawn_config.model = crate::taxi::player_model(&cli, self.player.spawn_config.model);
         if car {
             let idx = match (self.sh.agents.as_mut(), &mut *self.sh.visual) {
                 (Some(a), v) => a.spawn_player_vehicle(&mut self.player, &mut self.cw, v, x, z, yaw),
@@ -2864,7 +2872,7 @@ fn live_race(sim: &mut Sim) -> Result<()> {
 /// stop behind standing traffic is cut after a second.
 pub(super) const TOUR: &str = "fog_tour";
 /// The captures (each run only when named; none is in `EVALS`).
-const TOURS: [&str; 4] = [TOUR, "fog_tour_ghost", "fog_tour_traffic", "fog_tour_garage"];
+const TOURS: [&str; 5] = [TOUR, "fog_tour_ghost", "fog_tour_traffic", "fog_tour_garage", "fog_tour_taxi"];
 const TOUR_STEPS: usize = 2;
 const TOUR_HEAD_M: f64 = 600.0;
 /// At most this many frames in each stretch (45 s).
@@ -3502,6 +3510,154 @@ fn kerb_clearance(world: &World, lane: &dyn Fn(&str) -> f64, x: f64, z: f64) -> 
 /// In a junction's box: at least `JN_IN_BOX_M` inside the carriageways of two streets of different names.
 fn in_box(world: &World, lane: &dyn Fn(&str) -> f64, x: f64, z: f64) -> bool {
     carriageways_at(world, lane, x, z).iter().filter(|c| !c.0.is_empty() && c.1 >= JN_IN_BOX_M).count() >= 2
+}
+
+// ------------------------------------------------------------------ taxi
+
+/// A kerb hop starts this far (m) short of the kerb line.
+const TAXI_KERB_RUN_M: f64 = 6.0;
+/// A kerb counts as one when the sidewalk stands this much (m) over the road.
+const TAXI_KERB_MIN_M: f64 = 0.08;
+const TAXI_KERB_MAX_M: f64 = 0.30;
+/// The kerb face is found as a rise over this run (m) across the street edge.
+const TAXI_KERB_FACE_M: f64 = 0.5;
+
+/// `fog_taxi`: the player's car is the Fog City taxi (`--taxi`, on with
+/// `--fog-city`; `--no-taxi` fails it). It is drawn with the cab's model, the
+/// driver gets out (F) and back in, and the cab climbs a real street's kerb at
+/// a walking pace and stays on its wheels.
+fn taxi(sim: &mut Sim, film: bool) -> Result<()> {
+    use eo_player::vehicle::VehicleModel;
+    let route = embarcadero(sim, 700.0)?;
+    let mut reel = if film { Some(Reel::new(sim)?) } else { None };
+    let Mode::Driving(i) = sim.player.mode else { return Err(anyhow!("not driving")) };
+    let model = sim.player.vehicles[i].spec.config.model;
+    sim.check("the player's car is the taxi", model == VehicleModel::Taxi, format!("{model:?}"));
+    let drawn = match sim.sh.agents.as_ref() {
+        Some(rt) => rt.drawn_vehicle_body(sim.sh.visual, i, &sim.player.vehicles[i]),
+        None => None,
+    };
+    sim.check("the taxi's model is loaded and drawn", drawn.as_deref() == Some(VehicleModel::Taxi.body()), format!("{drawn:?}"));
+    // 1. a short drive along the Embarcadero
+    let start = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    for k in 0..(6.0 / DT) as usize {
+        taxi_step(sim, &mut reel, StepInput { throttle: 1.0, ..Default::default() })?;
+        if k == (3.0 / DT) as usize {
+            sim.shot("taxi-driving")?;
+        }
+    }
+    let run = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let driven = (run.x - start.x).hypot(run.z - start.z);
+    sim.check("drives", driven > 25.0 && run.wheels == 4, format!("{driven:.0} m in 6 s, {:.1} m/s, {} wheels down", run.speed, run.wheels));
+    taxi_wait(sim, &mut reel, 4.0, 1.0)?;
+    // the server (a live race) builds the car from its spec; the window fits it to the mesh
+    {
+        let v = &sim.player.vehicles[i];
+        let spec = v.spec.config.spec();
+        let off = (v.spec.width - spec.width).abs().max((v.spec.length - spec.length).abs()).max((v.spec.sill_y - spec.sill_y).abs());
+        sim.check("the spec matches the drawn body (as a server builds it)", off < 0.05, format!("{:?} drawn {:.3} x {:.3} m, sill {:.3}; spec {:.3} x {:.3}, sill {:.3}", v.spec.config.model, v.spec.width, v.spec.length, v.spec.sill_y, spec.width, spec.length, spec.sill_y));
+    }
+    // 2. F: out of the cab and back in
+    taxi_step(sim, &mut reel, StepInput { vehicle_toggle: true, ..Default::default() })?;
+    taxi_wait(sim, &mut reel, 1.5, 0.0)?;
+    let out = matches!(sim.player.mode, Mode::OnFoot);
+    sim.shot("taxi-on-foot")?;
+    taxi_step(sim, &mut reel, StepInput { vehicle_toggle: true, ..Default::default() })?;
+    taxi_wait(sim, &mut reel, 1.5, 1.0)?;
+    let back = matches!(sim.player.mode, Mode::Driving(j) if j == i);
+    sim.check("F gets out of the cab and back in", out && back, format!("out {out}, back in {back}"));
+    // 3. a kerb: the side of the street where the sidewalk stands over the road
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut found = None;
+    let mut seen = vec![];
+    'find: for ds in [20.0, 50.0, 80.0, 110.0, 140.0, 170.0, 200.0] {
+        let s = route.nearest(car.x, car.z).s + ds;
+        if s > route.length - 20.0 {
+            break;
+        }
+        let w = route.width(s);
+        for side in [1.0, -1.0] {
+            // across the street edge in quarter metres: the first step up is the kerb face
+            let y = |o: f64| {
+                let p = route.at(s, side * o);
+                sim.cw.surface_y(p.x, p.z)
+            };
+            let mut best: f64 = 0.0;
+            let mut o = (w * 0.5 - 3.0).max(1.0);
+            while o < w * 0.5 + 8.0 {
+                let rise = y(o + TAXI_KERB_FACE_M) - y(o);
+                best = best.max(rise);
+                if (TAXI_KERB_MIN_M..TAXI_KERB_MAX_M).contains(&rise) {
+                    found = Some((s, side, o + TAXI_KERB_FACE_M * 0.5, rise));
+                    break 'find;
+                }
+                o += 0.25;
+            }
+            seen.push(format!("{ds:.0} m {}: {:.0} cm", if side > 0.0 { "right" } else { "left" }, best * 100.0));
+        }
+    }
+    let Some((s, side, edge, rise)) = found else {
+        sim.check("finds a kerb beside the Embarcadero", false, format!("no step of 8 to 30 cm across either edge; largest steps {}", seen.join(", ")));
+        return Ok(());
+    };
+    // aim at the sidewalk a few metres on, from the lane by the kerb
+    let from = route.at(s - TAXI_KERB_RUN_M, side * (edge - 2.5));
+    let to = route.at(s + 1.0, side * (edge + 2.0));
+    let yaw = (to.x - from.x).atan2(to.z - from.z);
+    sim.place(from.x, from.z, yaw, true)?;
+    let y0 = sim.car().map_or(0.0, |c| c.y);
+    let mut top: f64 = y0;
+    let mut least_wheels = 4;
+    for k in 0..(5.0 / DT) as usize {
+        taxi_step(sim, &mut reel, StepInput { throttle: 0.12, ..Default::default() })?;
+        if let Some(c) = sim.car() {
+            top = top.max(c.y);
+            if c.y > y0 + 0.05 {
+                least_wheels = least_wheels.min(c.wheels);
+            }
+        }
+        if k == (2.5 / DT) as usize {
+            sim.shot("taxi-kerb-hop")?;
+        }
+    }
+    taxi_wait(sim, &mut reel, 1.0, 1.0)?;
+    let end = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let up = end.y - y0;
+    let walk_y = sim.cw.surface_y(end.x, end.z) - sim.cw.surface_y(from.x, from.z);
+    sim.check("climbs the kerb at a walking pace", up > rise * 0.5 && walk_y > rise * 0.5, format!("kerb {:.0} cm; the cab ends {:.0} cm up, on ground {:.0} cm up", rise * 100.0, up * 100.0, walk_y * 100.0));
+    sim.check("stays on its wheels over the kerb", end.wheels >= 3 && (top - y0) < rise + 0.35, format!("{} wheels down at the end, top {:.0} cm over the road", end.wheels, (top - y0) * 100.0));
+    sim.shot("taxi-on-the-sidewalk")?;
+    // (the capture) back on the street, U books a fare and the cab sets off
+    if film {
+        embarcadero(sim, 700.0)?;
+        if book(sim, &route)? {
+            for _ in 0..(8.0 / DT) as usize {
+                taxi_step(sim, &mut reel, StepInput { throttle: 0.5, ..Default::default() })?;
+            }
+            sim.shot("taxi-fare-booked")?;
+        }
+    }
+    sim.numbers = format!("{model:?} drawn as {}; drove {driven:.0} m; kerb {:.0} cm climbed to {:.0} cm, {least_wheels} wheels down at least while up", drawn.unwrap_or_default(), rise * 100.0, up * 100.0);
+    Ok(())
+}
+
+/// One step of the taxi eval, filmed when it is the capture.
+fn taxi_step(sim: &mut Sim, reel: &mut Option<Reel>, input: StepInput) -> Result<()> {
+    match reel {
+        Some(r) => {
+            r.on = true;
+            r.step(sim, input)
+        }
+        None => sim.step(input),
+    }
+}
+
+/// Stand still `seconds` with `brake` held (0 on foot), filmed when it is the capture.
+fn taxi_wait(sim: &mut Sim, reel: &mut Option<Reel>, seconds: f64, brake: f64) -> Result<()> {
+    for _ in 0..(seconds / DT) as usize {
+        taxi_step(sim, reel, StepInput { brake, ..Default::default() })?;
+    }
+    Ok(())
 }
 
 fn junctions(sim: &mut Sim) -> Result<()> {

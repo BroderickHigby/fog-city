@@ -1266,6 +1266,8 @@ impl AgentRuntime {
             lounge_motions: args.lounge_motions,
             // (`--npc-life` dogs; `--no-npc-dogs` off) the animals' models, appended after loading.
             creatures: opts.npc.dogs() || opts.pigeons,
+            // (`--taxi`) the Fog City taxi body, appended after loading.
+            fog_taxi: crate::taxi::cook(),
         };
         let footprints_slot = rt.model_footprints.clone();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1817,6 +1819,13 @@ impl AgentRuntime {
 
     /// Fit any player vehicle collider whose rendered body has measured mirror-trimmed
     /// chassis bounds in `Library`. Idempotent once fitted per vehicle slot.
+    /// (`fog_taxi` eval) The body the player's car `idx` is drawn with, when the library holds it.
+    pub fn drawn_vehicle_body(&self, visual: &PlayerVisual, idx: usize, car: &eo_player::vehicle::Vehicle) -> Option<String> {
+        let lib = self.lib.as_deref()?;
+        let body = visual.vehicle_body(idx, car);
+        lib.model(body).map(|_| body.to_string())
+    }
+
     pub fn fit_player_vehicles(
         &self,
         visual: &mut PlayerVisual,
@@ -2862,6 +2871,12 @@ pub fn fit_player_vehicles_with_lib(
         if visual.fitted_chassis[k].as_deref() == Some(body.as_str()) {
             continue;
         }
+        // (`--taxi`) the taxi keeps its spec's chassis, the one a live race's server builds:
+        // its livery is not paint, so a fit to the mesh would put the sill on the stripes
+        if body == eo_player::vehicle::VehicleModel::Taxi.body() {
+            visual.fitted_chassis[k] = Some(body);
+            continue;
+        }
         if let Some(model) = lib.model(&body)
             && let Some(geom) = lib.vehicle_chassis_geometry(model, scale)
         {
@@ -2968,7 +2983,7 @@ impl PlayerVisual {
             let datum = v.datum(cw);
             let steer = v.controller.wheels().first().map(|w| w.steering as f64).unwrap_or(0.0);
             let braking = v.controls.brake > 0.0 || v.controls.handbrake;
-            let (body, paint) = self.vehicle_overrides.get(k).and_then(|o| o.as_ref()).map_or((v.spec.config.model.body(), PLAYER_CAR_PAINT), |(b, p)| (b.as_str(), p.as_str()));
+            let (body, paint) = self.vehicle_overrides.get(k).and_then(|o| o.as_ref()).map_or((v.spec.config.model.body(), crate::taxi::paint_for(v.spec.config.model.body())), |(b, p)| (b.as_str(), p.as_str()));
             if let Some(mut c) = eo_agents::feed::player_car(lib, body, [datum.x, datum.y, datum.z], [rot.x, rot.y, rot.z, rot.w], self.spins[k], steer, speed, braking, paint) {
                 if let Some((i, fraction)) = door && i == k {
                     c.clip_phase = fraction;

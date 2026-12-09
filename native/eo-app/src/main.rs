@@ -60,6 +60,7 @@ mod bayfm; // Bay FM (`--bay-fm`)
 mod race_traffic; // traffic yields to the horn and clears the race's way (`--race-traffic`)
 mod ghost; // ghost races: the best run per course, driven beside you (`--ghosts`)
 mod garage; // money, the garage, upgrades and the daily run (`--progress`)
+mod taxi; // the Fog City taxi as the player's car (`--taxi`, on with `--fog-city`)
 mod live_race; // two or more players race on a local server (`--live-race`, off unless given)
 mod profile; // the Fog City save file (money, best laps); `--fog-save-dir`, `--no-fog-save`
 mod city_survey; // the city survey and its evals (`--city-survey`, scripts/city-evals.sh)
