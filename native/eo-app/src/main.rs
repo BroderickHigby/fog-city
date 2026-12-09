@@ -346,68 +346,49 @@ impl Args {
     /// Enable or disable Golden Gate Park and all 26 companion `--park-*` layers
     /// (`--golden-gate-park-all` / `--no-golden-gate-park-all`).
     pub fn set_golden_gate_park_all(&mut self, on: bool) {
-        self.golden_gate_park = on;
-        self.park_materials = on;
-        self.park_trees = on;
-        self.park_canopy = on;
-        self.park_crown_views = on;
-        self.park_ground_cover = on;
-        self.park_habitat = on;
-        self.park_margins = on;
-        self.park_aerial_ground = on;
-        self.park_polo_track = on;
-        self.park_cycle_alignment = on;
-        self.park_cycle_grade = on;
-        self.park_cycle_verge = on;
-        self.park_upper_track = on;
-        self.park_upper_wear = on;
-        self.park_verge_life = on;
-        self.park_turf_fibres = on;
-        self.park_polo_hedge = on;
-        self.park_conservatory = on;
-        self.park_flower_detail = on;
-        self.park_bed_edges = on;
-        self.park_bank_relief = on;
-        self.park_bank_flowers = on;
-        self.park_birds = on;
-        self.park_trails = on;
-        self.park_lake_optics = on;
-        self.park_widths = on;
-        self.park_aaa_assets = on;
+        for (_, layer) in self.park_layers_mut() {
+            *layer = on;
+        }
+    }
+
+    /// Golden Gate Park and its 27 layers, each by its `--no-` switch: the one
+    /// list `--golden-gate-park-all` and the play look's defaults both set.
+    pub fn park_layers_mut(&mut self) -> [(&'static str, &mut bool); 28] {
+        [
+            ("--no-golden-gate-park", &mut self.golden_gate_park),
+            ("--no-park-materials", &mut self.park_materials),
+            ("--no-park-trees", &mut self.park_trees),
+            ("--no-park-canopy", &mut self.park_canopy),
+            ("--no-park-crown-views", &mut self.park_crown_views),
+            ("--no-park-ground-cover", &mut self.park_ground_cover),
+            ("--no-park-habitat", &mut self.park_habitat),
+            ("--no-park-margins", &mut self.park_margins),
+            ("--no-park-aerial-ground", &mut self.park_aerial_ground),
+            ("--no-park-polo-track", &mut self.park_polo_track),
+            ("--no-park-cycle-alignment", &mut self.park_cycle_alignment),
+            ("--no-park-cycle-grade", &mut self.park_cycle_grade),
+            ("--no-park-cycle-verge", &mut self.park_cycle_verge),
+            ("--no-park-upper-track", &mut self.park_upper_track),
+            ("--no-park-upper-wear", &mut self.park_upper_wear),
+            ("--no-park-verge-life", &mut self.park_verge_life),
+            ("--no-park-turf-fibres", &mut self.park_turf_fibres),
+            ("--no-park-polo-hedge", &mut self.park_polo_hedge),
+            ("--no-park-conservatory", &mut self.park_conservatory),
+            ("--no-park-flower-detail", &mut self.park_flower_detail),
+            ("--no-park-bed-edges", &mut self.park_bed_edges),
+            ("--no-park-bank-relief", &mut self.park_bank_relief),
+            ("--no-park-bank-flowers", &mut self.park_bank_flowers),
+            ("--no-park-birds", &mut self.park_birds),
+            ("--no-park-trails", &mut self.park_trails),
+            ("--no-park-lake-optics", &mut self.park_lake_optics),
+            ("--no-park-widths", &mut self.park_widths),
+            ("--no-park-aaa-assets", &mut self.park_aaa_assets),
+        ]
     }
 
     #[cfg(test)]
     pub fn park_layer_flags(&self) -> [(&'static str, bool); 28] {
-        [
-            ("--no-golden-gate-park", self.golden_gate_park),
-            ("--no-park-materials", self.park_materials),
-            ("--no-park-trees", self.park_trees),
-            ("--no-park-canopy", self.park_canopy),
-            ("--no-park-crown-views", self.park_crown_views),
-            ("--no-park-ground-cover", self.park_ground_cover),
-            ("--no-park-habitat", self.park_habitat),
-            ("--no-park-margins", self.park_margins),
-            ("--no-park-aerial-ground", self.park_aerial_ground),
-            ("--no-park-polo-track", self.park_polo_track),
-            ("--no-park-cycle-alignment", self.park_cycle_alignment),
-            ("--no-park-cycle-grade", self.park_cycle_grade),
-            ("--no-park-cycle-verge", self.park_cycle_verge),
-            ("--no-park-upper-track", self.park_upper_track),
-            ("--no-park-upper-wear", self.park_upper_wear),
-            ("--no-park-verge-life", self.park_verge_life),
-            ("--no-park-turf-fibres", self.park_turf_fibres),
-            ("--no-park-polo-hedge", self.park_polo_hedge),
-            ("--no-park-conservatory", self.park_conservatory),
-            ("--no-park-flower-detail", self.park_flower_detail),
-            ("--no-park-bed-edges", self.park_bed_edges),
-            ("--no-park-bank-relief", self.park_bank_relief),
-            ("--no-park-bank-flowers", self.park_bank_flowers),
-            ("--no-park-birds", self.park_birds),
-            ("--no-park-trails", self.park_trails),
-            ("--no-park-lake-optics", self.park_lake_optics),
-            ("--no-park-widths", self.park_widths),
-            ("--no-park-aaa-assets", self.park_aaa_assets),
-        ]
+        self.clone().park_layers_mut().map(|(name, on)| (name, *on))
     }
 }
 
@@ -1235,7 +1216,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
             s if s == eo_landmarks::features::FERRY_PHOTO_FRONTAGE_SWITCH => eo_landmarks::features::set_ferry_photo_frontage(false), // the Ferry Building's slate-blue tints and 10 mm forecourt weld, as before
             s if s == eo_landmarks::features::PLAZA_SURVEYS_SWITCH => eo_landmarks::features::set_plaza_surveys(false), // surveyed plazas paved by tag or hash, as before
-            // Underground stations (opt-in; initialized once at startup by `subway_flags()` and read by
+            // Underground stations (on in the play look, else opt-in; initialized once at startup by `subway_flags()` and read by
             // `station::textures_on()` for `--no-station-textures`).
             s if SUBWAY_SWITCHES.contains(&s) => {}
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
@@ -1386,6 +1367,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // the round-3 tracks' switches: one list per track, each in a file the track owns (read by its crate)
             s if eo_render::pace::GG3_SWITCHES.contains(&s) => {} // read by its crate (the frame budget; --no-gg3 every track's roll-up)
             s if s == eo_render::CityClasses::SWITCH => {} // read by its crate (the city pass's classes, one pipeline each)
+            s if s == eo_render::CityGlass::SWITCH => {} // read by its crate (opaque glass stays in the general class)
+            s if s == eo_render::VolumeClasses::SWITCH => {} // read by its crate (the general and street classes split by the interior volumes)
             s if s == eo_render::counted::MotionBounds::SWITCH => {} // read by its crate (the count emulation's motion-aware bounds)
             s if s == eo_render::probe::ProbeFaceCounts::SWITCH => {} // read by its crate (the count emulation's probe faces drawn to their count pass)
             s if s == eo_render::counted::CutWindow::SWITCH => {} // read by its crate (the count emulation's fresh read-back window on a cut)
@@ -1561,7 +1544,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --underpass-dressing The 7th & Harrison lots under I-80 dressed: OSM fences as Caltrans A85 chain link\n\
     --water-detail       Ocean wind texture, anisotropic lean & waterfront quay detail (--water-wind-texture, --water-lean)\n\
     --underwater-habitats Coastal & Bay seabed habitats, kelp reefs, Aquatic Park cove, intertidal rock & dive optics (--dive-site, --start-underwater)\n\
-    --golden-gate-park-all Golden Gate Park at 1:1 scale with all 26 --park-* layers (later --no-park-* flags override individual layers)\n\
+    --golden-gate-park-all Golden Gate Park at 1:1 scale with all 26 --park-* layers (on in --play/--play-look; later --no-park-* flags override individual layers)\n\
     --landmark-access    Walkable landmark decks, towers & lifts\n\
   Life & Camera:\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
@@ -1774,7 +1757,8 @@ pub(crate) const SUBWAY_SWITCHES: &[&str] = &[
 ];
 
 /// Process-wide subway feature toggles resolved once at startup (last switch wins).
-/// Both `subway` and `subway_art` stay strictly opt-in (off by default in every mode and tier).
+/// Both `subway` and `subway_art` are off by default in every mode and tier on the literal line;
+/// the play look (`--play`, `--play-look`) turns them on through `PlayGlobals` (`--no-subway` wins).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SubwayFlags {
     pub subway: bool,
@@ -2498,7 +2482,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         eprintln!("subway: {} station art, {} triangles", station::STATION, st.triangles());
         Some(st)
     } else { None };
-    // (`--park-aaa-assets`) Golden Gate Park Cycles-baked hero & CC0 scanned GLBs (strictly opt-in;
+    // (`--park-aaa-assets`) Golden Gate Park Cycles-baked hero & CC0 scanned GLBs (with the park, on in the play look;
     // suppresses only procedural stand-ins whose GLBs actually loaded from disk).
     eo_landmarks::park_aaa::clear_anchors();
     let mut park_aaa_loaded = if (args.golden_gate_park || args.park_conservatory) && args.park_aaa_assets && kit_lib.is_some() {
@@ -3760,7 +3744,7 @@ fn main() -> Result<()> {
     eo_render::street_pbr::set_real_paving(real_paving());
     eo_street::options::set_switchback_streets(switchback_streets());
     eo_street::options::set_market_brick(market_brick());
-    // `--subway` / `--subway-art` (strictly opt-in across every mode and tier) and companion switches:
+    // `--subway` / `--subway-art` (off unless named, except in the play look) and companion switches:
     // initialized before `net::intercept`, `play::intercept`, `ui::run`, and `parse_args()` so every mode
     // opens the street stairwells, builds the station deck/lifts/conveyors, and loads the baked art.
     subway_flags();
@@ -3886,11 +3870,21 @@ mod tests {
         assert!(eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--traced-windows"])));
     }
 
-    /// `--no-city-classes` (eo-render `CityClasses`, read by that crate) parses.
+    /// `--no-city-classes` and `--no-city-glass` (eo-render `CityClasses`, `CityGlass`,
+    /// read by that crate) parse.
     #[test]
     fn the_city_classes_switch_parses() {
         assert_eq!(eo_render::CityClasses::SWITCH, "--no-city-classes");
         assert!(super::parse_args_from(&[eo_render::CityClasses::SWITCH.to_string()]).is_ok());
+        assert_eq!(eo_render::CityGlass::SWITCH, "--no-city-glass");
+        assert!(super::parse_args_from(&[eo_render::CityGlass::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-volume-classes` (eo-render `VolumeClasses`, read by that crate) parses.
+    #[test]
+    fn the_volume_classes_switch_parses() {
+        assert_eq!(eo_render::VolumeClasses::SWITCH, "--no-volume-classes");
+        assert!(super::parse_args_from(&[eo_render::VolumeClasses::SWITCH.to_string()]).is_ok());
     }
 
     /// `--no-ferry-photo-frontage` (eo-landmarks `features::ferry_photo_frontage`) parses and
@@ -4121,23 +4115,28 @@ mod tests {
     }
 
     /// `--golden-gate-park-all` turns on Golden Gate Park and all 26 companion `--park-*` layers
-    /// in one switch, honours any later `--no-park-*` / `--no-golden-gate-park*` overrides,
-    /// triggers the 1:1 park scale default, and leaves default runs and `--play-look` unchanged.
+    /// in one switch, honours any later `--no-park-*` / `--no-golden-gate-park*` overrides and
+    /// triggers the 1:1 park scale default. Plain runs leave the park off; the play look draws it
+    /// (owner, 2026-12-08: a place in the map, not a look under review).
     #[test]
     fn golden_gate_park_all_expands_respects_overrides_and_keeps_defaults_unchanged() {
         let raw = |line: &[&str]| line.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let parse = |line: &[&str]| super::parse_args_from(&raw(line)).unwrap();
 
-        // Plain runs and `--play-look` stay 100% opt-in (all 27 park switches off).
-        for line in [&[][..], &["--play-look"][..], &["--play-look", "--quality", "hyper"][..]] {
+        // Plain runs and tiers stay off (all 28 park switches); the play look turns all 28 on.
+        for line in [&[][..], &["--quality", "hyper"][..]] {
             let a = parse(line);
             assert!(!a.capture_park, "{line:?}");
-            assert!(
-                a.park_layer_flags().iter().all(|(_, on)| !*on),
-                "park layers must stay off by default for {line:?}"
-            );
+            assert!(a.park_layer_flags().iter().all(|(_, on)| !*on), "park layers stay off for {line:?}");
             assert!(!super::golden_gate_park_scale_default(&raw(line)), "{line:?}");
         }
+        for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"][..]] {
+            let a = parse(line);
+            assert!(!a.capture_park, "{line:?}");
+            assert!(a.park_layer_flags().iter().all(|(_, on)| *on), "the play look draws the park for {line:?}");
+        }
+        let off = parse(&["--play-look", "--no-golden-gate-park-all"]);
+        assert!(off.park_layer_flags().iter().all(|(_, on)| !*on));
 
         // Umbrella switch enables all 27 flags without touching capture/bench mode or play-look fields.
         let all = parse(&["--golden-gate-park-all"]);
@@ -4206,14 +4205,15 @@ mod tests {
         assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
     }
 
-    /// The subway switches resolve last-switch-wins, keep `--subway` and `--subway-art`
-    /// strictly opt-in in every mode and tier, and parse cleanly with or without `--play-look`.
+    /// The subway switches resolve last-switch-wins, leave `--subway` and `--subway-art` off on
+    /// the literal line in every mode and tier (the play look turns them on through
+    /// `PlayGlobals`), and parse cleanly with or without `--play-look`.
     #[test]
     fn subway_flags_resolve_last_switch_wins_and_stay_opt_in() {
         let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art(), "process defaults stay off");
 
-        // Defaults: subway & subway_art strictly opt-in; companion features default on.
+        // Literal-line defaults: subway & subway_art off; companion features default on.
         for line in [&[][..], &["--play"], &["--play-look"], &["--ui"], &["--connect", "local"], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
             let f = super::SubwayFlags::from_args(&raw(line));
             assert_eq!(f, super::SubwayFlags { subway: false, subway_art: false, running_escalators: true, lift_interior: true, well_daylight: true }, "{line:?}");

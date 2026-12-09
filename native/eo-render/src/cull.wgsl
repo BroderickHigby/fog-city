@@ -55,7 +55,9 @@ struct CullParams {
     // Fallback only: objects before this index never draw transparent and
     // have no slot in the transparent list.
     blend_first: u32,
-    pad1: u32,
+    // (lib.rs `VolumeClasses`) 1: the general and street classes' objects an interior volume
+    // can reach in lists of their own (classes 5 and 6), 0: off
+    volume_classes: u32,
     // kit LOD radii to the bounds: near enter, near exit, mid enter, mid exit
     kit: vec4<f32>,
     // street LOD radii to the bounds: near enter, near exit, mid enter, mid exit
@@ -121,8 +123,12 @@ const LOD_LANDMARK_FAR: u32 = 11u;
 // (the bounded draws' guards, bounds.rs; counted only with `params.guard.z` 1),
 // with the city's opaque classes split (`params.occ.w` >= 1, lib.rs `CityClasses`):
 // [20] street early, [21] street late, [22] landmark early, [23] landmark late,
-// [24] special early, [25] special late draws (the general class keeps [0] and [10])
-@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, 26>;
+// [24] special early, [25] special late, [26] opaque glass early, [27] opaque glass late
+// draws (the general class keeps [0] and [10]); [28] / [29] the general class's early / late
+// draws an interior volume can reach, [30] / [31] the street's (lib.rs `VolumeClasses`).
+// The length is lib.rs `COUNTER_WORDS` (CC_COUNTER_WORDS):
+// with a shorter array Metal clamps a word past its end to the last one.
+@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, CC_COUNTER_WORDS>;
 @group(0) @binding(4) var<storage, read_write> groups: array<Group>;
 // 1 if the object passed the occlusion test last frame (the early
 // pass draws exactly these); rewritten by the late pass every frame.
@@ -139,6 +145,18 @@ struct Material {
     thin_absorption: f32,
 };
 @group(0) @binding(9) var<storage, read> materials: array<Material>;
+// (lib.rs `VolumeClasses`) what the city shader reads of the interior volumes this frame: the
+// look uniform (its `lx[20].w`, the active count) and the active volumes
+// (interior_volumes.wgsl `iv_count`, `iv_eval`; interior_volumes.rs `InteriorVolume`).
+struct CullVolume {
+    origin_extent: vec4<f32>,
+    inv_basis: vec4<f32>,
+    y_bounds_flags: vec4<f32>,
+    portal_rect: vec4<f32>,
+    rest: array<vec4<f32>, 4>,
+};
+@group(0) @binding(10) var<uniform> cull_look: array<vec4<f32>, CC_LOOK_VEC4S>;
+@group(0) @binding(11) var<storage, read> cull_volumes: array<CullVolume>;
 // the hierarchical Z of this frame's early depth (late pass only;
 // its own bind group so the early pass and LOD pass do not need it).
 @group(1) @binding(0) var hzb: texture_2d<f32>;
@@ -460,7 +478,7 @@ fn city_class(o: Object) -> u32 {
     }
     let base_kind = o.kind & 255u;
     if (base_kind == KIND_KIT) {
-        if ((mode & 4u) != 0u && o.far_index_count == 1u) {
+        if ((mode & 4u) != 0u && o.far_index_count == CC_KIT_GLASS_PART) {
             return 4u;
         }
         return 0u;
@@ -491,6 +509,55 @@ fn class_word(c: u32, late: bool) -> u32 {
 }
 fn class_base(c: u32, late: bool) -> u32 {
     return (3u + 2u * (c - 1u) + select(0u, 1u, late)) * params.blend_base;
+}
+
+// Whether some point of an object can be inside one of this frame's interior volumes as the
+// city shader finds it (interior_volumes.wgsl `iv_eval`: the count `iv_count` reads, a point
+// below a box's floor less its fade or above its ceiling plus 0.10 m skipped, then a point
+// outside its footprint padded by at most 0.35 m). The bounds are widened by
+// CC_VOLUME_MARGIN for what a vertex shader moves. Not near: `iv_eval` gives `iv_empty()` at
+// every point of it, as the class's twin pipeline does (look.rs `volume_free`).
+fn near_volume(o: Object) -> bool {
+    let c = cull_look[CC_LOOK_LX20].w;
+    if (c < 0.5) {
+        return false;
+    }
+    let n = min(u32(c + 0.5), 32u);
+    let lo = o.min - vec3<f32>(CC_VOLUME_MARGIN);
+    let hi = o.max + vec3<f32>(CC_VOLUME_MARGIN);
+    for (var i = 0u; i < n; i = i + 1u) {
+        let yb = cull_volumes[i].y_bounds_flags;
+        if (hi.y < yb.x - max(yb.w, 0.05) || lo.y > yb.y + 0.10) {
+            continue;
+        }
+        let oe = cull_volumes[i].origin_extent;
+        if (oe.z <= 0.0 || oe.w <= 0.0) {
+            continue;
+        }
+        // the bounds' footprint in the box's frame (lx = dot(p - origin, ib.xy), lz = dot(p - origin, ib.zw))
+        let ib = cull_volumes[i].inv_basis;
+        let mid = (lo.xz + hi.xz) * 0.5 - oe.xy;
+        let half = (hi.xz - lo.xz) * 0.5;
+        let lx = dot(mid, ib.xy);
+        let lz = dot(mid, ib.zw);
+        let rx = abs(ib.x) * half.x + abs(ib.y) * half.y;
+        let rz = abs(ib.z) * half.x + abs(ib.w) * half.y;
+        if (lx + rx < -0.35 || lx - rx > oe.z + 0.35 || lz + rz < -0.35 || lz - rz > oe.w + 0.35) {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+// An opaque object's class with `VolumeClasses` on: a general (0) or street (1) object an
+// interior volume can reach goes to that class's near lists (5, 6), drawn with the pipeline
+// that evaluates the volumes; the rest of the class is drawn with its volume-free twin.
+fn volume_class(c: u32, o: Object) -> u32 {
+    if (params.volume_classes == 0u || c > 1u || !near_volume(o)) {
+        return c;
+    }
+    return select(6u, 5u, c == 0u);
 }
 
 // The early pass (and, with occlusion off, the only pass): LOD + frustum,
@@ -526,7 +593,7 @@ fn cull(@builtin(global_invocation_id) gid: vec3<u32>) {
             atomicAdd(&counters[11], 1u);
             atomicAdd(&counters[12], count / 3u);
         }
-        let c = select(city_class(o), 0u, blend);
+        let c = select(volume_class(city_class(o), o), 0u, blend);
         var slot = 0u;
         if (c != 0u) {
             slot = atomicAdd(&counters[class_word(c, false)], 1u) + class_base(c, false);
@@ -590,7 +657,7 @@ fn cull_late(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     var slot = 0u;
-    let c = select(city_class(o), 0u, blend);
+    let c = select(volume_class(city_class(o), o), 0u, blend);
     if (blend) {
         slot = atomicAdd(&counters[1], 1u) + params.blend_base;
     } else if (c != 0u) {

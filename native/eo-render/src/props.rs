@@ -1400,15 +1400,16 @@ impl DrawParts {
 
 /// The most meshes a props library may hold on the fast offsets pass: props_cull.wgsl
 /// `PR_MESH_MAX` (each view's workgroup keeps its per-mesh offsets in one workgroup array
-/// of this many: `PROP_CULL_WG_BYTES`; checked at build). The play look's library holds
-/// 1173 (eo-render tests/props_mesh_budget.rs); past this, `offsets_large`.
-pub const PROP_MESH_MAX: u32 = 1280;
+/// of this many: `PROP_CULL_WG_BYTES`; checked at build). The play look's library, Golden
+/// Gate Park's plants with it, holds 1294 (eo-render tests/props_mesh_budget.rs); past this,
+/// `offsets_large`, one thread a view, about 0.45 ms a cull pass on the play look's library.
+pub const PROP_MESH_MAX: u32 = 2048;
 /// The views the cull writes (props_types.wgsl `PR_VIEWS`: the camera, three cascades and
 /// the camera's cross-fade pair): the offsets pass's workgroups, one a view.
 pub const PROP_CULL_VIEWS: u32 = 6;
 /// The offsets pass's workgroup memory (bytes, each view's workgroup): props_cull.wgsl
 /// `pr_wg` (`PROP_MESH_MAX`), `pr_wg_total` (1) and `pr_wg_blk` (256-thread scan scratch),
-/// u32 each (6,148 bytes, under WebGPU's 16 KB floor).
+/// u32 each (9,220 bytes, under WebGPU's 16 KB floor).
 pub const PROP_CULL_WG_BYTES: u32 = (PROP_MESH_MAX + 1 + 256) * 4;
 /// The workgroup memory Apple's GPUs give a compute pass (bytes): the cull's ceiling.
 pub const PROP_CULL_WG_CEILING: u32 = 32 * 1024;
@@ -2697,6 +2698,10 @@ mod wind_tests {
         assert!(cull.contains(&format!("const PR_MESH_MAX: u32 = {PROP_MESH_MAX}u;")));
         assert!(crate::wgsl!("props_types.wgsl").contains(&format!("const PR_VIEWS: u32 = {PROP_CULL_VIEWS}u;")));
         assert!(cull.contains(&format!("var<workgroup> pr_wg: array<u32, {PROP_MESH_MAX}>;")));
+        // each of the 256 threads takes PR_CHUNK meshes, kept as bits of one u32 mask
+        let chunk = PROP_MESH_MAX / 256;
+        assert!(PROP_MESH_MAX % 256 == 0 && chunk <= 32, "PROP_MESH_MAX {PROP_MESH_MAX}: 256 threads of at most 32 meshes");
+        assert!(cull.contains(&format!("const PR_CHUNK: u32 = {chunk}u;")));
     }
 
     #[test]

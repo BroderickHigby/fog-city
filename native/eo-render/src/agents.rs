@@ -1085,13 +1085,25 @@ impl AgentPipes {
 /// (the library cooks the bodies before the people and appends the creatures
 /// after them): the people's pipelines, which sample the atlases, draw the
 /// command list from there. None when the library has neither or does not
-/// hold them apart.
+/// hold them apart. The helper bodies appended after the people (the selfie's
+/// phone slab, the ground contact patch, the handheld props with their detailed
+/// phone, and the companion dog) are not vehicles here: they are drawn in the
+/// people's range. Counted as vehicles, they lost the split whenever the props
+/// were installed (`--subway`, `--npc-life`), and every agent fell back to the
+/// one pipeline with all the code.
 pub fn person_mesh_split(lib: &Library) -> Option<u32> {
+    let helper = |i: u32| {
+        Some(i) == lib.meta.phone_model
+            || Some(i) == lib.meta.contact_model
+            || Some(i) == lib.meta.dog_model
+            || lib.meta.handheld_prop_models.contains(&i)
+            || lib.meta.model_names.get(i as usize).is_some_and(|n| n == eo_agents::library::PHONE_SLAB_NAME)
+    };
     let meshes = |vehicles: bool| {
         lib.models
             .iter()
             .enumerate()
-            .filter(move |(i, m)| (m.class == eo_agents::CLASS_VEHICLE) == vehicles && Some(*i as u32) != lib.meta.phone_model && Some(*i as u32) != lib.meta.contact_model)
+            .filter(move |(i, m)| (m.class == eo_agents::CLASS_VEHICLE) == vehicles && !helper(*i as u32))
             .flat_map(|(_, m)| m.meshes.iter().copied().filter(|&k| k != eo_agents::NO_MESH))
     };
     let first_person = meshes(false).min()?;
@@ -3563,6 +3575,33 @@ mod tests {
                 validate(&format!("sky-lights-{label}"), &gather_src);
             });
         }
+    }
+
+    /// The handheld props and the companion dog, appended after the people as
+    /// static vehicle bodies, keep the cars' and the people's pipelines apart.
+    #[test]
+    fn person_mesh_split_holds_with_props_and_dog_after_the_people() {
+        use eo_agents::{CLASS_PERSON, CLASS_VEHICLE, GpuMesh, GpuModel, NO_MESH};
+        let mut lib = eo_agents::library::Library::default();
+        let mesh = GpuMesh { first_index: 0, index_count: 3, glass_first: 3, glass_count: 0, base_vertex: 0, pad: [0; 3] };
+        let model = |k: u32, class| GpuModel { meshes: [k, k, NO_MESH, NO_MESH], radius: 2.0, class, ..Default::default() };
+        lib.meshes = vec![mesh; 6];
+        // a car (mesh 0), a person (1), the phone slab (2), then a prop (3), the detailed phone (4) and the dog (5)
+        lib.models = vec![model(0, CLASS_VEHICLE), model(1, CLASS_PERSON), model(2, CLASS_VEHICLE), model(3, CLASS_VEHICLE), model(4, CLASS_VEHICLE), model(5, CLASS_VEHICLE)];
+        lib.meta.model_names = vec!["sedan".into(), "person".into(), eo_agents::library::PHONE_SLAB_NAME.into(), "prop".into(), "prop-phone".into(), "dog".into()];
+        lib.meta.phone_model = Some(2);
+        lib.models.truncate(3);
+        assert_eq!(super::person_mesh_split(&lib), Some(1), "the slab alone");
+        // the props installed: the phone model now the detailed one, the slab left behind
+        lib.models = vec![model(0, CLASS_VEHICLE), model(1, CLASS_PERSON), model(2, CLASS_VEHICLE), model(3, CLASS_VEHICLE), model(4, CLASS_VEHICLE), model(5, CLASS_VEHICLE)];
+        lib.meta.phone_model = Some(4);
+        assert_eq!(super::person_mesh_split(&lib), None, "vehicle bodies after the people break the split");
+        lib.meta.handheld_prop_models = vec![3, 4];
+        lib.meta.dog_model = Some(5);
+        assert_eq!(super::person_mesh_split(&lib), Some(1));
+        // a real vehicle after the people still breaks it
+        lib.meta.model_names[2] = "van".into();
+        assert_eq!(super::person_mesh_split(&lib), None, "a vehicle after the people");
     }
 
     #[test]

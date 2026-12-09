@@ -285,13 +285,13 @@ fn pr_glass_cmd(mesh: PrMesh, view: u32, instances: u32, first_instance: u32) {
 // Up to PR_MESH_MAX meshes (eo-render props.rs `PROP_MESH_MAX`): each view's per-mesh counts,
 // then (in place) their exclusive prefix sum; a mesh's count is the gap to the next offset
 // (the view's total past the last). With the 256-thread scan scratch (`pr_wg_blk`), total
-// workgroup storage is 31,816 bytes, under Apple's 32 KB ceiling (props.rs checks it).
-const PR_MESH_MAX: u32 = 1280u;
-const PR_CHUNK: u32 = 5u; // PR_MESH_MAX / 256
+// workgroup storage is 9,220 bytes, under WebGPU's 16 KB floor (props.rs checks it).
+const PR_MESH_MAX: u32 = 2048u;
+const PR_CHUNK: u32 = 8u; // PR_MESH_MAX / 256 (at most 32: a thread's meshes are bits of one u32 mask)
 // One workgroup per view (`offsets` is dispatched PR_VIEWS wide): a view's offsets and
 // command lists read and write only that view's counts, commands and list counts, so
 // the views run side by side instead of one after another in a single workgroup.
-var<workgroup> pr_wg: array<u32, 1280>; // PR_MESH_MAX: this view's per-mesh offsets
+var<workgroup> pr_wg: array<u32, 2048>; // PR_MESH_MAX: this view's per-mesh offsets
 var<workgroup> pr_wg_total: array<u32, 1>; // this view's instance total
 var<workgroup> pr_wg_blk: array<u32, 256>; // 256-thread parallel scan / reduction scratch
 

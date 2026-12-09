@@ -61,6 +61,7 @@ mod street_life;
 mod structures;
 mod upload;
 mod veg_seams;
+mod volume_classes;
 mod wall_paint;
 mod water;
 mod weathering;

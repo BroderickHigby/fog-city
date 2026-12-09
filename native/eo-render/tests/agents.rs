@@ -463,6 +463,26 @@ fn car_finish_changes_the_car_alone_and_nothing_while_off() {
     assert_eq!(differ(&corner(&base), &corner(&on)), 0, "nothing but the car changes");
 }
 
+/// The handheld props (`--subway` installs them, `--npc-life` too) keep the
+/// cars' and the people's pipelines apart in the game's own library: every
+/// vehicle body before the first person mesh, the props, the dog and both
+/// phones after it. Lost, every agent was drawn with the one pipeline holding
+/// all the code (about 3 ms of the street walk's frame, 5 at night).
+#[test]
+fn the_handheld_props_keep_the_person_mesh_split() {
+    let paths = eo_data::DataPaths::discover().expect("repo data");
+    let mut lib = library();
+    if lib.meta.people_models.is_empty() {
+        eprintln!("no people in the library: nothing to split");
+        return;
+    }
+    let before = eo_render::agents::person_mesh_split(&lib).expect("the split without the props");
+    lib.install_handheld_props(&paths.repo_root);
+    assert!(lib.meta.handheld_prop_models.iter().any(|&m| m != eo_agents::NO_MESH), "the props installed");
+    let k = eo_render::agents::person_mesh_split(&lib).expect("the split with the props installed");
+    assert_eq!(k, before, "the people start where they did");
+}
+
 /// Regression test for Apple Metal (`AGXMetalG17X`) `agent-opaque` pipeline compilation
 /// across `high`, `hyper + structures + tunnels`, and full `--play` stack with Phase 4A
 /// (`--streetscape-look`, `--structure-weather`, `--car-signals`).
