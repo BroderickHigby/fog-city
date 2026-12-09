@@ -3,6 +3,8 @@
   python3 -I -m unittest discover -s native/tools/tests -v
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -103,7 +105,8 @@ class BenchAb(unittest.TestCase):
             orig = bench_ab.subprocess.call
             bench_ab.subprocess.call = fake_call
             try:
-                base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
+                with contextlib.redirect_stderr(io.StringIO()):
+                    base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
             finally:
                 bench_ab.subprocess.call = orig
         self.assertEqual(calls, ["base-1", "new-1", "new-2", "base-2"])
@@ -125,7 +128,8 @@ class BenchAb(unittest.TestCase):
             orig = bench_ab.subprocess.call
             bench_ab.subprocess.call = fake_call
             try:
-                base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
+                with contextlib.redirect_stderr(io.StringIO()):
+                    base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
                 res = bench_ab.compare([bench_ab.load_run(p) for p in base], [bench_ab.load_run(p) for p in new])
             finally:
                 bench_ab.subprocess.call = orig
