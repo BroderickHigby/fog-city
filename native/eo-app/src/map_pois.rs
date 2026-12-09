@@ -9,10 +9,17 @@
 //! Muni Metro, the streetcars, the cable cars and Caltrain, in the street or
 //! under it, each in its line's colour); `--no-map-rail-lines` marks only the
 //! tunnel ways, with `--subway`, in the two colours they had. The pause map
-//! draws each station as a train badge in its lines' colours
-//! (`--no-map-station-icons`: a dot) and offers a toggle for each layer of
-//! marks, Transit, Landmarks and Parking, which with the lines' key is the
-//! map's legend (`--no-map-layers`: no toggles, every mark drawn).
+//! draws each station as a train badge (`--no-map-station-icons`: a dot) and
+//! offers a toggle for each layer of marks, Landmarks, Stations, Transit
+//! lines, Parking and Fuel, each with its count, which with the lines' key is
+//! the map's legend (`--no-map-layers`: no toggles, every mark drawn). The
+//! transit lines start hidden (`--no-map-hide-lines`: shown). The marks are
+//! in the "harbor" palette, the freeways in a quiet slate
+//! (`--map-palette-signal`, `--map-palette-glass`; `--no-map-palette`: the
+//! colours they had, the freeways amber). The map declutters by zoom: nearby
+//! pins cluster and labels that would cover another wait
+//! (`--no-map-declutter`). A pin's card gives its distance and the walking
+//! time at the street standards' walking speed (`--no-map-walk-time`).
 //! `--no-map-pois` leaves the map as before.
 //!
 //! The places (`MapPois::places`, eo-ui `pins::PlaceMark`, pinned on the pause
@@ -27,9 +34,11 @@
 //!   pass) at its clock tower's surveyed centre; Mission Dolores Park
 //!   (`--no-dolores-park` leaves it out) at its boundary's centre; the
 //!   Conservatory of Flowers (`--park-conservatory`) on its building record.
-//! * A fuel station: [`site`] of the building records its model stands on.
-//!   (The hand-built station, `--gas-station`, passes its canopy and shop
-//!   records once it is on this branch.)
+//! * The fuel station at 19th Avenue and Lincoln Way, where `--gas-station`
+//!   builds it: [`fuel_station`], at the centre of its canopy's record. That
+//!   site is not on this branch yet; once it is, `places` adds the pin when
+//!   the world has it (`World::gas_station`), the one line [`fuel_station`]
+//!   names.
 //!
 //! A place's teleport (`PlaceMark::go`) aims at its viewpoint where
 //! `native/assets/landmark-viewpoints.json` names one for that place, else at
@@ -41,6 +50,7 @@
 
 use eo_data::{City, DataPaths};
 use eo_ui::map::{GarageMark, MapPois, RailLine, RailWay, StationMark};
+use eo_ui::map_palette::MapPalette;
 use eo_ui::pins::{PlaceKind, PlaceMark};
 use std::collections::HashMap;
 use std::path::Path;
@@ -73,6 +83,38 @@ pub fn layers_enabled() -> bool {
     on_unless_off(&std::env::args().collect::<Vec<_>>(), "map-layers")
 }
 
+/// The marks' palette: the last of `--map-palette-<name>` (harbor, signal,
+/// glass), `--map-palette` (the default, harbor) and `--no-map-palette` (the
+/// classic colours, the freeways amber).
+pub fn palette_in(args: &[String]) -> MapPalette {
+    for a in args.iter().rev() {
+        match a.as_str() {
+            "--no-map-palette" => return MapPalette::Classic,
+            "--map-palette" => return MapPalette::DEFAULT,
+            _ => {
+                if let Some(p) = a.strip_prefix("--map-palette-").and_then(MapPalette::parse).filter(|p| *p != MapPalette::Classic) {
+                    return p;
+                }
+            }
+        }
+    }
+    MapPalette::DEFAULT
+}
+
+/// The walking speed a pin's card times the walk at, m/s: the California
+/// MUTCD's pedestrian walking speed (3.5 ft/s, the street standards'
+/// `ped-clearance-walking-speed`); 0 (no distance on the card) when the
+/// standards do not load.
+fn walk_speed() -> f32 {
+    match eo_data::standards::Rulebook::bundled("us-ca-sf").and_then(|r| r.ped_walk_speed_mps()) {
+        Ok(v) => v as f32,
+        Err(e) => {
+            eprintln!("map: no walking time on the cards: {e:#}");
+            0.0
+        }
+    }
+}
+
 /// The marks for this process's switches, from the city the map is drawn from.
 pub fn build(paths: &DataPaths, city: &City) -> MapPois {
     let mut pois = MapPois::default();
@@ -91,8 +133,13 @@ pub fn build(paths: &DataPaths, city: &City) -> MapPois {
     } else if eo_landmarks::features::subway() {
         pois.rails = rails(paths, k);
     }
+    let args: Vec<String> = std::env::args().collect();
     pois.station_icons = station_icons_enabled();
     pois.layer_toggles = layers_enabled();
+    pois.hide_lines = on_unless_off(&args, "map-hide-lines");
+    pois.palette = palette_in(&args);
+    pois.declutter = on_unless_off(&args, "map-declutter");
+    pois.walk_mps = if on_unless_off(&args, "map-walk-time") { walk_speed() } else { 0.0 };
     pois
 }
 
@@ -249,7 +296,10 @@ pub fn places(world: &crate::World, args: &crate::Args) -> Vec<PlaceMark> {
         places.push(("conservatory".into(), PlaceMark::new(PlaceKind::Landmark, "Conservatory of Flowers", at)));
     }
     let views = viewpoints(&world.paths.repo_root, city);
-    let boxes: HashMap<&str, Plan> = world.landmarks.iter().flat_map(|lm| lm.boxes.iter()).map(|(id, lo, hi)| (id.as_str(), grown([lo[0], lo[2]], [hi[0], hi[2]]))).collect();
+    let mut boxes: HashMap<&str, Plan> = world.landmarks.iter().flat_map(|lm| lm.boxes.iter()).map(|(id, lo, hi)| (id.as_str(), grown([lo[0], lo[2]], [hi[0], hi[2]]))).collect();
+    if let Some(b) = records_box(city, &[FUEL_CANOPY_ID]) {
+        boxes.insert("fuel-station", b);
+    }
     places.into_iter().map(|(id, pin)| aim(pin, views.get(id.as_str()).copied(), boxes.get(id.as_str()).copied(), city)).collect()
 }
 
@@ -351,6 +401,40 @@ fn registry_landmarks(built: &[&str]) -> Vec<(String, PlaceMark)> {
 fn ferry_building() -> (String, PlaceMark) {
     let [x, z] = eo_data::groundscale::plan(eo_landmarks::ferry_building::spec().tower.centre_surveyed);
     ("ferry-building".into(), PlaceMark::new(PlaceKind::Landmark, "Ferry Building", [x as f32, z as f32]))
+}
+
+/// The fuel station's canopy record (gas_station.rs `CANOPY_ID` on the
+/// `--gas-station` branch; its shop is record 267730623).
+pub const FUEL_CANOPY_ID: &str = "267730627";
+
+/// The name the pin gives the fuel station: the hand-built site's own (an
+/// original name; the record's brand is never shown).
+pub const FUEL_STATION_NAME: &str = "Fogline fuel station";
+
+/// The fuel station's pin, where `--gas-station` builds it: at the centre of
+/// its canopy's record, its teleport at the street beside it (`aim`, outside
+/// the canopy's box). None when the city lacks the record. `places` gains it
+/// with one line once the site is on this branch:
+/// `if world.gas_station.is_some() && let Some(p) = fuel_station(city) { places.push(p) }`.
+pub fn fuel_station(city: &City) -> Option<(String, PlaceMark)> {
+    let at = site(city, &[FUEL_CANOPY_ID])?;
+    Some(("fuel-station".into(), PlaceMark::new(PlaceKind::Fuel, FUEL_STATION_NAME, at)))
+}
+
+/// [`fuel_station`]'s pin with its teleport aimed as `places` aims it (the
+/// street beside it, clear of the canopy): `--capture-ui map-fuel`'s preview
+/// of the pin before the site lands.
+pub fn fuel_station_pin(city: &City) -> Option<PlaceMark> {
+    let (_, pin) = fuel_station(city)?;
+    Some(aim(pin, None, records_box(city, &[FUEL_CANOPY_ID]), city))
+}
+
+/// The box of the building records `ids` on the plan, grown by `CLEAR_M`.
+fn records_box(city: &City, ids: &[&str]) -> Option<Plan> {
+    let pts: Vec<[f32; 2]> = city.buildings.iter().filter(|b| ids.contains(&b.id.trim_start_matches("sf-building-"))).flat_map(|b| b.ring.iter().copied()).collect();
+    let lo = pts.iter().fold([f32::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+    let hi = pts.iter().fold([f32::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
+    (!pts.is_empty()).then(|| grown(lo, hi))
 }
 
 /// The middle of the building records `ids` (their footprints' area centroid),
@@ -486,13 +570,65 @@ mod tests {
 
     #[test]
     fn the_transit_and_layer_switches_are_on_by_default_and_the_last_word_wins() {
-        for name in ["map-rail-lines", "map-station-icons", "map-layers"] {
+        for name in ["map-rail-lines", "map-station-icons", "map-layers", "map-hide-lines", "map-declutter", "map-walk-time"] {
             let (on, off) = (format!("--{name}"), format!("--no-{name}"));
             assert!(on_unless_off(&line(&["eo-app", "--play"]), name), "{name}");
             assert!(!on_unless_off(&line(&["eo-app", "--play", &off]), name), "{off}");
             assert!(on_unless_off(&line(&["eo-app", &off, &on]), name), "{off} {on}");
             assert!(!on_unless_off(&line(&["eo-app", &on, &off]), name), "{on} {off}");
         }
+    }
+
+    /// The marks' palette: harbor unless asked, the last palette switch wins,
+    /// `--no-map-palette` the classic colours.
+    #[test]
+    fn the_palette_is_harbor_unless_asked_and_the_last_word_wins() {
+        assert_eq!(palette_in(&line(&["eo-app", "--play"])), MapPalette::Harbor);
+        assert_eq!(palette_in(&line(&["eo-app", "--no-map-palette"])), MapPalette::Classic);
+        assert_eq!(palette_in(&line(&["eo-app", "--map-palette-signal"])), MapPalette::Signal);
+        assert_eq!(palette_in(&line(&["eo-app", "--map-palette-glass", "--no-map-palette"])), MapPalette::Classic);
+        assert_eq!(palette_in(&line(&["eo-app", "--no-map-palette", "--map-palette"])), MapPalette::Harbor);
+        assert_eq!(palette_in(&line(&["eo-app", "--map-palette-classic"])), MapPalette::Harbor, "classic is --no-map-palette");
+        // the cards' walking speed is the California MUTCD's 3.5 ft/s
+        assert!((walk_speed() - 3.5 * 0.3048).abs() < 0.002, "{}", walk_speed());
+    }
+
+    /// The fuel station's pin (for `--gas-station`): on its canopy's record, a
+    /// fuel badge with the site's own name (no brand), its teleport at the
+    /// street beside it, outside the canopy, near 19th Avenue and Lincoln Way.
+    #[test]
+    fn the_fuel_station_pin_is_on_its_canopy_and_goes_to_the_street_beside_it() {
+        let paths = DataPaths::discover().unwrap();
+        let city = City::load(&paths).unwrap();
+        let (id, pin) = fuel_station(&city).expect("the canopy's record is in the city");
+        assert_eq!((id.as_str(), pin.kind, pin.name.as_str()), ("fuel-station", PlaceKind::Fuel, FUEL_STATION_NAME));
+        let canopy = city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == FUEL_CANOPY_ID).unwrap();
+        let inside = |q: [f32; 2]| {
+            let ring = &canopy.ring;
+            let mut c = false;
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                    c = !c;
+                }
+            }
+            c
+        };
+        assert!(inside(pin.at), "the pin is on the canopy");
+        let aimed = fuel_station_pin(&city).unwrap();
+        assert_eq!(aimed.at, pin.at);
+        let (lo, hi) = records_box(&city, &[FUEL_CANOPY_ID]).unwrap();
+        let g = [f64::from(aimed.go[0]), f64::from(aimed.go[1])];
+        assert!(g[0] < lo[0] || g[0] > hi[0] || g[1] < lo[1] || g[1] > hi[1], "the teleport is outside the canopy: {g:?}");
+        let d = (aimed.go[0] - pin.at[0]).hypot(aimed.go[1] - pin.at[1]);
+        assert!(d < 60.0, "the street beside it: {d:.1} m");
+        // the junction of 19th Avenue and Lincoln Way, from the city's own roads
+        let pts = |name: &str| -> Vec<[f32; 2]> { city.roads.iter().filter(|r| r.name == name).flat_map(|r| r.points.iter().copied()).collect() };
+        let (ave, way) = (pts("19th Avenue"), pts("Lincoln Way"));
+        assert!(!ave.is_empty() && !way.is_empty());
+        let j = ave.iter().flat_map(|a| way.iter().map(move |b| (a, b))).min_by(|x, y| (x.0[0] - x.1[0]).hypot(x.0[1] - x.1[1]).total_cmp(&(y.0[0] - y.1[0]).hypot(y.0[1] - y.1[1]))).map(|(a, _)| *a).unwrap();
+        let d = (pin.at[0] - j[0]).hypot(pin.at[1] - j[1]);
+        assert!(d < 120.0, "at 19th Avenue and Lincoln Way: {d:.0} m");
     }
 
     /// The map's rail lines are every line of the city, in the street and under

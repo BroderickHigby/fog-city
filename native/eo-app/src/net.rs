@@ -481,7 +481,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             // Underground stations (opt-in; world switch initialized at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before
-            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" => {}
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }

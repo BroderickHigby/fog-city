@@ -1207,8 +1207,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // `--garage-structures`, the stations with `--subway`, the city's rail lines, the landmarks built this
             // run (map_pois.rs); `--no-map-places` leaves out only the places built by hand, `--no-map-rail-lines`
             // draws only the tunnel ways (with `--subway`), `--no-map-station-icons` the stations as dots,
-            // `--no-map-layers` no layer toggles
-            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" => {}
+            // `--no-map-layers` no layer toggles, `--no-map-hide-lines` the transit lines shown from the start,
+            // `--no-map-palette` the marks' classic colours (`--map-palette-<harbor|signal|glass>` picks one),
+            // `--no-map-declutter` no clusters, `--no-map-walk-time` no distance on the cards
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             // (`--uv0-maps`, `--world-decals`) Phase 3 runtime `F_UV0_MAPS` hero auto-enable & Y-banded world weathering decals (default ON; `--no-*` kill-switches)
             "--uv0-maps" | "--no-uv0-maps" | "--world-decals" | "--no-world-decals" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
@@ -1458,7 +1460,11 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-map-places         The pause map without its places built by hand (the landmarks this run builds, a fuel station: a badge and a name each, a click marks it and its teleport); the other marks as they are\n\
     --no-map-rail-lines     The map's railway as before: only the tunnel ways (with --subway), BART blue and the rest Muni red, not every line of the city in its own colour (BART, Muni Metro, streetcar, cable car, Caltrain)\n\
     --no-map-station-icons  The pause map's stations as dots, as before, not train badges in their lines' colours\n\
-    --no-map-layers         No layer toggles on the pause map (Transit, Landmarks, Parking, with the lines' key): every mark drawn, as before\n\
+    --no-map-layers         No layer toggles on the pause map (Landmarks, Stations, Transit lines, Parking, Fuel, each with its count, and the lines' key): every mark drawn, as before\n\
+    --no-map-hide-lines     The map's transit lines shown from the start, not hidden until the player shows them\n\
+    --map-palette-NAME      The map marks' palette: harbor (the default), signal or glass; --no-map-palette the classic colours, the freeways amber\n\
+    --no-map-declutter      Every place pin and mark label drawn, not clustered (a count badge, a click zooms in) or waiting for a closer zoom\n\
+    --no-map-walk-time      A pin's card without the distance and the walking time (California MUTCD walking speed, 3.5 ft/s)\n\
     --kerb-stalls  The metered kerbs' parallel stalls marked, T and L marks from the city's meter inventory (opt-in; parking plan P10)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\

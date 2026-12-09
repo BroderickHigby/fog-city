@@ -1057,7 +1057,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
             // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before,
             // `--no-map-places` leaves out only the places built by hand (the landmarks, a fuel station)
-            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" => {}
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
@@ -5745,7 +5745,7 @@ mod play_defaults_tests {
     /// only the places built by hand) parse in every mode, and neither changes the run's world.
     #[test]
     fn the_map_marks_switches_parse_in_every_mode() {
-        for flag in ["--map-pois", "--no-map-pois", "--map-places", "--no-map-places", "--map-rail-lines", "--no-map-rail-lines", "--map-station-icons", "--no-map-station-icons", "--map-layers", "--no-map-layers"] {
+        for flag in ["--map-pois", "--no-map-pois", "--map-places", "--no-map-places", "--map-rail-lines", "--no-map-rail-lines", "--map-station-icons", "--no-map-station-icons", "--map-layers", "--no-map-layers", "--map-hide-lines", "--no-map-hide-lines", "--map-declutter", "--no-map-declutter", "--map-walk-time", "--no-map-walk-time", "--map-palette", "--no-map-palette", "--map-palette-harbor", "--map-palette-signal", "--map-palette-glass"] {
             assert!(crate::parse_args_from(&raw(&[flag])).is_ok(), "free camera refuses {flag}");
             assert!(crate::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
             assert!(parse_full(&raw(&["--play", flag])).is_ok(), "--play refuses {flag}");
