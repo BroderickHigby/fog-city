@@ -112,6 +112,50 @@ class Dedupe(unittest.TestCase):
             self.assertNotEqual(k, other)
 
 
+class Switches(unittest.TestCase):
+    def test_a_bench_args_line_names_bare_switches(self):
+        body = "Fixes the steps.\n\nbench-args: `--subway` --subway-art --subway\n\nmore"
+        self.assertEqual(bb.pr_switches(body), (["--subway", "--subway-art"], []))
+        self.assertEqual(bb.pr_switches("- Bench-Args: --subway"), (["--subway"], []))
+        self.assertEqual(bb.pr_switches("no line here"), ([], []))
+        self.assertEqual(bb.pr_switches(None), ([], []))
+
+    def test_run_control_values_and_the_cap_are_not_taken(self):
+        taken, ignored = bb.pr_switches("bench-args: --subway --out /tmp/x --segments all --Subway -x --frames=9")
+        self.assertEqual(taken, ["--subway"])
+        self.assertEqual(ignored, ["--out", "/tmp/x", "--segments", "all", "--Subway", "-x", "--frames=9"])
+        many = " ".join(f"--s{i}" for i in range(bb.MAX_PR_SWITCHES + 2))
+        self.assertEqual(len(bb.pr_switches("bench-args: " + many)[0]), bb.MAX_PR_SWITCHES)
+
+    def test_switches_reach_both_sides_args_and_main_cache_key(self):
+        cfg = {"bench_args": ["--bench", "--play-look"]}
+        self.assertEqual(bb.run_args(cfg, ["--subway"]),
+                         ["--bench", "--play-look", "--subway", "--segments", ",".join(bb.STANDARD_PATHS)])
+        self.assertNotEqual(bb.main_key(SHA_A, bb.run_args(cfg), "m", True),
+                            bb.main_key(SHA_A, bb.run_args(cfg, ["--subway"]), "m", True))
+
+    def test_a_done_head_is_benched_again_only_when_its_switches_change(self):
+        st = state(n7={SHA_A: {"status": "done", "switches": []}, SHA_B: {"status": "carried", "switches": ["--subway"]}})
+        ps = st["prs"]["7"]
+        self.assertFalse(bb.sha_needs_work(ps, SHA_A))
+        self.assertTrue(bb.sha_needs_work(ps, SHA_A, ["--subway"]))
+        self.assertFalse(bb.sha_needs_work(ps, SHA_B, ["--subway"]))
+        self.assertTrue(bb.sha_needs_work(ps, SHA_B))
+        # a done head from before switches existed has none
+        self.assertFalse(bb.sha_needs_work(state(n7={SHA_A: {"status": "done"}})["prs"]["7"], SHA_A))
+        # other terminal states never come back
+        self.assertFalse(bb.sha_needs_work(state(n7={SHA_A: {"status": "skipped"}})["prs"]["7"], SHA_A, ["--subway"]))
+
+    def test_select_reads_the_body(self):
+        st = state(n7={SHA_A: {"status": "done", "switches": []}})
+        self.assertEqual(bb.select([pr()], st, REPO, ["owner"]), [])
+        p = dict(pr(), body="bench-args: --subway")
+        self.assertEqual([x["number"] for x in bb.select([p], st, REPO, ["owner"])], [7])
+
+    def test_a_skipped_quiet_wait_is_the_default(self):
+        self.assertEqual(bb.default_config(Path("/h"), None)["quiet_wait_s"], 0)
+
+
 class Disturbance(unittest.TestCase):
     PS = """\
   100     1   0.0 /usr/bin/python3 bench_bot.py tick
@@ -122,6 +166,8 @@ class Disturbance(unittest.TestCase):
   301     1   1.0 /Apps/Blender.app/Contents/MacOS/Blender
   400     1  50.0 /x/target/release/deps/eo_app-0123456789abcdef --exact gpu_test
   500     1  99.0 /usr/bin/cargo build --release
+  600     1   0.4 /Users/x/Code/earth/wt/native/target/release/eo-app --play --embarcadero
+  601     1   1.2 /x/eo-app-fix --bench --play-look --subway
 """
 
     def test_other_gpu_programs_but_not_ours(self):
@@ -130,6 +176,11 @@ class Disturbance(unittest.TestCase):
         self.assertEqual(own, {100, 101, 102})
         self.assertEqual(bb.gpu_users(rows, own),
                          ["Blender", "eo-app --shots --play-look --out", "eo_app-0123456789abcdef --exact"])
+
+    def test_a_waiting_or_idle_eo_app_is_not_drawing(self):
+        rows = bb.ps_rows(self.PS)
+        users = bb.gpu_users(rows, bb.descendants(rows, 100))
+        self.assertFalse(any("--embarcadero" in u or "--subway" in u for u in users), users)
 
     def test_paths_and_windows(self):
         lines = [(10.0, "startup: segments 1801 ms"), (20.0, "[street_walk] BUDGET 10 ms"),
@@ -173,6 +224,14 @@ class Comment(unittest.TestCase):
         self.assertIn("Earlier heads", body)
         self.assertIn("~/Code/earth/eo-critic/tools/run-eo.sh", body)
         self.assertNotIn("/home/me", body)
+
+    def test_a_carried_result_and_the_switches_are_named(self):
+        body = bb.comment_body(self.result(carried_to=SHA_B, switches=["--subway"], ignored_switches=["--out"]), [], "/home/me")
+        self.assertIn(f"Head `{SHA_B[:10]}` changes no file eo-app is built from since `{SHA_A[:10]}`", body)
+        self.assertIn("Extra switches: `--subway`", body)
+        self.assertIn("not taken: `--out`", body)
+        self.assertIn("bench-args:", bb.comment_body(self.result(), [], "/h"))
+        self.assertNotIn("Extra switches", bb.comment_body(self.result(), [], "/h"))
 
     def test_failure_and_queue_states(self):
         body = bb.comment_body(self.result(status="build_failed", reason="r", log_tail="error[E0425]"), [], "/home/me")
