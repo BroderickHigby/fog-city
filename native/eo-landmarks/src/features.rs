@@ -349,3 +349,18 @@ mod tests {
         assert!(cache_dir_in(&args(&["eo-app"]), None).is_some_and(|p| p.ends_with("../cache")));
     }
 }
+
+static RECORD_HEIGHTS: AtomicBool = AtomicBool::new(false);
+
+/// (BU2) The authored skyline and waterfront buildings fitted to the building
+/// record's lidar: each one whose survey describes its whole footprint is
+/// rebuilt at the height whose top-down median, cell by 50 cm cell above the
+/// local ground, equals the survey's (skyline.rs `fit_to_lidar`). Off by
+/// default (`--record-heights`; off: the authored heights, as before).
+pub fn record_heights() -> bool {
+    RECORD_HEIGHTS.load(Ordering::Relaxed)
+}
+
+pub fn set_record_heights(on: bool) {
+    RECORD_HEIGHTS.store(on, Ordering::Relaxed);
+}

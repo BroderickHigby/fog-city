@@ -1108,6 +1108,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 a.look.nature = 0;
                 eo_landmarks::features::set_palm_detail(false);
             }
+            // (BU2, off by default) the authored skyline and waterfront buildings at the heights
+            // the building record's lidar measures (eo-landmarks skyline.rs `fit_to_lidar`)
+            "--record-heights" | "--no-record-heights" => eo_landmarks::features::set_record_heights(s == "--record-heights"),
             "--mown-grass" | "--no-mown-grass" => {} // read by eo_landmarks::ground_cover::mown_grass (the play look sets it: play.rs PlayGlobals)
             "--lawn-pattern" => a.look.nature |= eo_render::look::NATURE_LAWN_PATTERN,
             "--no-lawn-pattern" => a.look.nature &= !eo_render::look::NATURE_LAWN_PATTERN,
