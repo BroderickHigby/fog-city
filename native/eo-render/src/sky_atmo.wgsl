@@ -213,6 +213,6 @@ fn at_cie_clear_gain(m_rel: f32, dir: vec3<f32>, sun: vec3<f32>) -> f32 {
     let c13 = at_cie_rel(z, chi, zs, -1.0, -0.32, 16.0, -3.0, 0.30);
     let lo = min(c11, min(c12, c13));
     let hi = max(c11, max(c12, c13));
-    let target = clamp(m_rel, lo, max(hi, lo));
-    return mix(1.0, target / m_rel, w);
+    let held = clamp(m_rel, lo, max(hi, lo));
+    return mix(1.0, held / m_rel, w);
 }

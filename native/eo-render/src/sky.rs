@@ -4315,6 +4315,15 @@ mod tests {
         assert!(marine.profile.marine > 0.0, "Marine preset must carry coastal marine-layer extinction");
     }
 
+    /// (`--sky-fit`) the atmosphere tables' module as `SkyGpu::new` builds it (sky_common +
+    /// sky_atmo + sky_atmo_luts) parses and validates; sky_atmo.wgsl's helpers enter the
+    /// volume's module too (the test below).
+    #[test]
+    fn sky_atmo_luts_shader_validates() {
+        let src = format!("{}\n{}\n{}", crate::wgsl!("sky_common.wgsl"), crate::wgsl!("sky_atmo.wgsl"), crate::wgsl!("sky_atmo_luts.wgsl"));
+        let _ = validate_wgsl("sky_atmo_luts.wgsl", &src);
+    }
+
     #[test]
     fn sky_volume_clouds_and_resolve_shaders_validate_and_respect_bindings() {
         let (vol_src, _) = crate::wgsl!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
