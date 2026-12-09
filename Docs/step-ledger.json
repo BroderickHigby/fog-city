@@ -47,7 +47,7 @@
    "commit": "1c7a2484",
    "evidence": "engine-loop/rounds/r1/proof/capture-check-*.txt",
    "built_by": "proof track r1",
-   "note": "Run on the round's real captures: 5 clean captures accepted, a killed run refused, a base-against-feature pair refused. On the first real pair it refused falsely (measured exposure compared) and missed the moved crowd; both fixed with tests. Queue across machines and GPU/driver manifests not built."
+   "note": "Run on the round's real captures: 6 clean captures accepted, a killed run refused, a base-against-feature pair refused; every real pair refused on the shots whose crowd moved (20 of 26 in the full pair). On the first real pair it refused falsely (measured exposure compared) and missed the moved crowd; both fixed with tests. Queue across machines and GPU/driver manifests not built."
   }
  ]
 }

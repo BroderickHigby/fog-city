@@ -240,7 +240,7 @@ The rungs are the plan's proof ladder (part 2). A step with no row stands at 0, 
 | TL4 | TL | The offline rig | 0 Planned |  |  |  |  |  |
 | TL5 | TL | A sandbox and an inspector | 0 Planned |  |  |  |  |  |
 | TL6 | TL | Views | 0 Planned |  |  |  |  |  |
-| TL7 | TL | The capture line | 2 Reachable | 1c7a2484 | engine-loop/rounds/r1/proof/capture-check-*.txt | proof track r1 |  | Run on the round's real captures: 5 clean captures accepted, a killed run refused, a base-against-feature pair refused. On the first real pair it refused falsely (measured exposure compared) and missed the moved crowd; both fixed with tests. Queue across machines and GPU/driver manifests not built. |
+| TL7 | TL | The capture line | 2 Reachable | 1c7a2484 | engine-loop/rounds/r1/proof/capture-check-*.txt | proof track r1 |  | Run on the round's real captures: 6 clean captures accepted, a killed run refused, a base-against-feature pair refused; every real pair refused on the shots whose crowd moved (20 of 26 in the full pair). On the first real pair it refused falsely (measured exposure compared) and missed the moved crowd; both fixed with tests. Queue across machines and GPU/driver manifests not built. |
 | TL8 | TL | Regression | 0 Planned |  |  |  |  |  |
 | TL9 | TL | The factory bench | 0 Planned |  |  |  |  |  |
 | TL10 | TL | Pack tools | 0 Planned |  |  |  |  |  |
