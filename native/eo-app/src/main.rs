@@ -1191,6 +1191,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--procedural-signs" | "--no-procedural-signs"
             | "--streetscape-traffic-laws" | "--no-streetscape-traffic-laws"
             | "--streetscape-look" | "--no-streetscape-look"
+            | "--aged-signs" | "--no-aged-signs"
             | "--streetscape-far-lod" | "--no-streetscape-far-lod"
             | "--smooth-curb-step" | "--no-smooth-curb-step"
             | "--sidewalk-blend" | "--no-sidewalk-blend"
@@ -1435,6 +1436,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-procedural-signs With --streetscape: disable procedural S7/eo-props traffic sign fill (--procedural-signs restores)\n\
     --no-streetscape-traffic-laws With --streetscape: disable streaming StreetContract traffic laws into eo-sim (--streetscape-traffic-laws restores)\n\
     --no-streetscape-look With --streetscape: disable auto-enabled layout-driven AAA street PBR, real paving, matte lane paint, market brick, lit wires & wet taillight streaks (--streetscape-look restores)\n\
+    --aged-signs         Physically grounded weathered traffic, street-name & storefront signage (`SF_AGED_SIGNS`, auto-on with --streetscape + --streetscape-look; --no-aged-signs disables)\n\
     --streetscape-far-lod With --streetscape: cook every tile's far/coarse street levels from eo-streetscape at startup (opt-in, slow; --no-streetscape-far-lod)\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
@@ -1863,6 +1865,23 @@ pub fn streetscape_look_auto_in(args: &[String]) -> bool {
 pub fn streetscape_look() -> bool {
     let args: Vec<String> = std::env::args().collect();
     streetscape_look_in(&args)
+}
+
+/// Pure resolver for `--aged-signs` / `--no-aged-signs`:
+/// auto-enabled whenever `--streetscape` (with `--streetscape-look`) is ON unless
+/// `--no-aged-signs` is explicitly passed; also usable standalone via `--aged-signs`;
+/// off by default (`medium` compiles `SF_AGED_SIGNS` completely out).
+pub fn aged_signs_in(args: &[String]) -> bool {
+    last_switch_in(args, "aged-signs").unwrap_or_else(|| streetscape_look_auto_in(args))
+}
+
+/// `--aged-signs` / `--no-aged-signs`: physically grounded weathered traffic, street-name,
+/// and storefront signage (`SF_AGED_SIGNS`, `eo_props::signs::set_aged_signs`).
+/// Auto-enabled when `--streetscape` (with `--streetscape-look`) is ON unless `--no-aged-signs`
+/// is passed; off by default (`medium` parity). The last of it and `--no-aged-signs` wins.
+pub fn aged_signs() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    aged_signs_in(&args)
 }
 
 /// `--streetscape-far-lod` (under `--streetscape`): cook the static far and coarse street
@@ -3718,6 +3737,9 @@ fn main() -> Result<()> {
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
     eo_render::street::set_streetscape_look(streetscape_look());
+    let aged_on = aged_signs();
+    eo_render::props::set_aged_signs(aged_on);
+    eo_props::signs::set_aged_signs(aged_on);
     eo_street::options::set_streetscape_far_lod(streetscape_far_lod());
     eo_street::options::set_auto_merge_gaps(auto_merge_gaps());
     eo_street::options::set_procedural_signs(procedural_signs());
@@ -4190,6 +4212,7 @@ mod tests {
             let r = raw(line);
             assert!(!super::streetscape_look_in(&r), "{line:?}");
             assert!(!super::streetscape_look_auto_in(&r), "{line:?}");
+            assert!(!super::aged_signs_in(&r), "{line:?}");
             assert!(!super::street_pbr_in(&r), "{line:?}");
             assert!(!super::real_paving_in(&r), "{line:?}");
             assert!(!super::matte_lane_paint_in(&r), "{line:?}");
@@ -4200,10 +4223,11 @@ mod tests {
             assert!(!a.look.sky.lamp_streaks, "{line:?}");
         }
 
-        // Plain `--streetscape`: entire layout-driven AAA street look stack auto-enables.
+        // Plain `--streetscape`: entire layout-driven AAA street look stack + `--aged-signs` auto-enables.
         let r_on = raw(&["--streetscape"]);
         assert!(super::streetscape_look_in(&r_on));
         assert!(super::streetscape_look_auto_in(&r_on));
+        assert!(super::aged_signs_in(&r_on));
         assert!(super::street_pbr_in(&r_on));
         assert!(super::real_paving_in(&r_on));
         assert!(super::matte_lane_paint_in(&r_on));
@@ -4213,10 +4237,11 @@ mod tests {
         assert!(a_on.look.sky.wire_light);
         assert!(a_on.look.sky.lamp_streaks);
 
-        // `--streetscape --no-streetscape-look`: restores prior output cleanly.
+        // `--streetscape --no-streetscape-look`: restores prior output cleanly (including aged-signs).
         let r_kill = raw(&["--streetscape", "--no-streetscape-look"]);
         assert!(!super::streetscape_look_in(&r_kill));
         assert!(!super::streetscape_look_auto_in(&r_kill));
+        assert!(!super::aged_signs_in(&r_kill));
         assert!(!super::street_pbr_in(&r_kill));
         assert!(!super::real_paving_in(&r_kill));
         assert!(!super::matte_lane_paint_in(&r_kill));
@@ -4230,11 +4255,24 @@ mod tests {
         let r_restore = raw(&["--streetscape", "--no-streetscape-look", "--streetscape-look"]);
         assert!(super::streetscape_look_in(&r_restore));
         assert!(super::streetscape_look_auto_in(&r_restore));
+        assert!(super::aged_signs_in(&r_restore));
         assert!(super::real_paving_in(&r_restore));
         let r_off = raw(&["--streetscape", "--no-streetscape"]);
         assert!(!super::streetscape_look_in(&r_off));
         assert!(!super::streetscape_look_auto_in(&r_off));
+        assert!(!super::aged_signs_in(&r_off));
         assert!(!super::real_paving_in(&r_off));
+
+        // `--aged-signs` / `--no-aged-signs` standalone & kill-switch contract.
+        assert!(super::aged_signs_in(&raw(&["--aged-signs"])));
+        assert!(super::parse_args_from(&raw(&["--aged-signs"])).is_ok());
+        assert!(super::parse_args_from(&raw(&["--no-aged-signs"])).is_ok());
+        assert!(!super::aged_signs_in(&raw(&["--aged-signs", "--no-aged-signs"])));
+        assert!(super::aged_signs_in(&raw(&["--no-aged-signs", "--aged-signs"])));
+        assert!(!super::aged_signs_in(&raw(&["--streetscape", "--no-aged-signs"])));
+        assert!(super::aged_signs_in(&raw(&["--streetscape", "--no-aged-signs", "--aged-signs"])));
+        assert!(super::aged_signs_in(&raw(&["--streetscape", "--no-streetscape-look", "--aged-signs"])));
+        assert!(!super::streetscape_look_in(&raw(&["--aged-signs"])));
 
         // Individual `--no-*` kill switches override only their own feature under `--streetscape`.
         assert!(!super::street_pbr_in(&raw(&["--streetscape", "--no-street-pbr"])));

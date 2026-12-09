@@ -904,6 +904,14 @@ pub const STREETSCAPE_LOOK: u32 = 512;
 /// planet-ready 3-tier street, sidewalk, plaza, and curb 4K CC0 paving material dispatch
 /// and per-block slab variation. Off by default (compiled out via `SF_REAL_PAVING`).
 pub const REAL_PAVING: u32 = 1024;
+/// `--aged-signs` (`SF_AGED_SIGNS`; props_draw.wgsl `pr_aged_sign_*`, draw.wgsl `sgn_sign`/`fc_glow`,
+/// eo-props `signs::set_aged_signs`): physically grounded weathered traffic, street-name, and
+/// storefront signage (substrate-accurate aluminum edge oxidation, fastener-anchored gravity rust,
+/// directional solar chalking, top-rim rain-drip soot, reach-height urban stickers/scuffs,
+/// roughness-first PBR & wear-modulated night retroreflection, brushed aluminum backs, and
+/// weathered posts). Auto-enabled under `--streetscape` (with `--streetscape-look`) unless
+/// `--no-aged-signs` is passed; off by default (`medium` compiles `SF_AGED_SIGNS` completely out).
+pub const AGED_SIGNS: u32 = 2048;
 /// Every natural-detail bit.
 pub const NATURE_ALL: u32 = NATURE_FOLIAGE | NATURE_LOD_FADE | NATURE_TURF | NATURE_PALM | NATURE_HILLS | NATURE_COVER | NATURE_BARE | NATURE_PALM_VARIETY | NATURE_CROWN | NATURE_FAR_PALMS | NATURE_PROP_FAR | NATURE_HILL_RELIEF | NATURE_LEAF_SHADE | NATURE_WET_FOLIAGE | NATURE_LAWN_ALBEDO | NATURE_LAWN_PATTERN | NATURE_LAWN_TONE | NATURE_LAWN_KEEP;
 
@@ -1658,6 +1666,8 @@ pub fn city_shader_source_far() -> String {
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_STREETSCAPE_SEAMS",
+            "SF_AGED_SIGNS",
             "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_MATERIALS",
@@ -1714,6 +1724,8 @@ pub fn city_shader_source_wire() -> String {
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_STREETSCAPE_SEAMS",
+            "SF_AGED_SIGNS",
             "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_MATERIALS",
@@ -2699,6 +2711,8 @@ impl ShaderFeatures {
                 ("SF_ROAD_WEAR", self.street & ROAD_WEAR != 0),
                 ("SF_PAVEMENT_AGE", self.street & PAVEMENT_AGE != 0),
                 ("SF_STREETSCAPE_LOOK", self.street & STREETSCAPE_LOOK != 0),
+                ("SF_STREETSCAPE_SEAMS", self.street & STREETSCAPE_LOOK != 0),
+                ("SF_AGED_SIGNS", self.street & AGED_SIGNS != 0),
                 ("SF_STRUCTURE_WEATHER", self.structure_weather),
                 ("SF_CAR_SIGNALS", self.car_signals),
                 // the light track
@@ -2896,6 +2910,9 @@ fn sf_select_full(
         "ROAD_WEAR" => f.street & ROAD_WEAR != 0,
         "PAVEMENT_AGE" => f.street & PAVEMENT_AGE != 0,
         "STREETSCAPE_LOOK" => f.street & STREETSCAPE_LOOK != 0 && weather_fx_floor,
+        "STREETSCAPE_SEAMS" => f.street & STREETSCAPE_LOOK != 0 && weather_fx_floor,
+        "STREETSCAPE_PROPS" => f.street & STREETSCAPE_LOOK != 0,
+        "AGED_SIGNS" => f.street & AGED_SIGNS != 0,
         "STRUCTURE_WEATHER" => f.structure_weather && weather_fx_floor,
         "CAR_SIGNALS" => f.car_signals,
         // (the CC0 set A uses, cc0.rs `SET_A_*`) each use's code out of every pipeline without it
@@ -3347,6 +3364,7 @@ pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
                 "SF_HYBRID_ROOMS",
                 "SF_SHOP_LIGHT",
                 "SF_FACADE_CLUTTER",
+                "SF_AGED_SIGNS",
                 "SF_STREET_LIFE",
                 "SF_ROOM_DEPTH",
                 "SF_OFFICE_FLOORS",
@@ -3421,6 +3439,7 @@ pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
                 "SF_ROAD_WEAR",
                 "SF_PAVEMENT_AGE",
                 "SF_STREETSCAPE_LOOK",
+                "SF_AGED_SIGNS",
                 "SF_REAL_PAVING",
                 "SF_STRUCTURE_WEATHER",
                 "SF_PALM",
@@ -3520,6 +3539,8 @@ pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
                 "SF_ROAD_WEAR",
                 "SF_PAVEMENT_AGE",
                 "SF_STREETSCAPE_LOOK",
+                "SF_STREETSCAPE_SEAMS",
+                "SF_AGED_SIGNS",
                 "SF_FACADE_WEATHER",
                 "SF_FACADE_CLUTTER",
                 "SF_FACADE_PATINA",
@@ -3569,6 +3590,8 @@ pub fn city_shader_source_class_split(class: u32, glass_split: bool) -> String {
                 "SF_ROAD_WEAR",
                 "SF_PAVEMENT_AGE",
                 "SF_STREETSCAPE_LOOK",
+                "SF_STREETSCAPE_SEAMS",
+                "SF_AGED_SIGNS",
                 "SF_REAL_PAVING",
                 "SF_FACADE_GLASS",
                 "SF_FACADE_WEATHER",
@@ -3636,6 +3659,8 @@ pub fn city_shader_source_blend() -> String {
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_STREETSCAPE_SEAMS",
+            "SF_AGED_SIGNS",
             "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_PALM",
@@ -3694,6 +3719,8 @@ pub fn city_shader_source_probe() -> String {
             "SF_COVE_SEDIMENT",
             "SF_HOUSE",
             "SF_STREETSCAPE_LOOK",
+            "SF_STREETSCAPE_SEAMS",
+            "SF_AGED_SIGNS",
             "SF_REAL_PAVING",
             "SF_CAR_SIGNALS",
             "SF_CAMERA",
@@ -3899,7 +3926,7 @@ pub fn props_city_source(src: String) -> String {
             "SF_STREET_AGGREGATE",
             "SF_PLAZA_SETTS",
             "SF_WALK_RELIEF",
-            "SF_STREETSCAPE_LOOK",
+            "SF_STREETSCAPE_SEAMS",
             "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_SIGNALS",
@@ -4246,6 +4273,8 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
                 "SF_PLAZA_SETTS",
                 "SF_WALK_RELIEF",
                 "SF_STREETSCAPE_LOOK",
+                "SF_STREETSCAPE_SEAMS",
+                "SF_AGED_SIGNS",
                 "SF_REAL_PAVING",
                 "SF_STRUCTURE_WEATHER",
                 "SF_FACADE_GLASS",
@@ -4300,6 +4329,8 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_ROAD_WEAR",
             "SF_PAVEMENT_AGE",
             "SF_STREETSCAPE_LOOK",
+            "SF_STREETSCAPE_SEAMS",
+            "SF_AGED_SIGNS",
             "SF_REAL_PAVING",
             "SF_STRUCTURE_WEATHER",
             "SF_CAR_SIGNALS",

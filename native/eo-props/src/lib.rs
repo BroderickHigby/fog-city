@@ -2325,4 +2325,39 @@ mod streetscape_hook_tests {
             }
         }
     }
+
+    #[test]
+    fn aged_signs_post_lean_is_deterministic_bounded_and_off_by_default() {
+        // Default state stays off so baseline `medium` has zero post tilt.
+        signs::set_aged_signs(false);
+        assert!(!signs::aged_signs());
+        assert_eq!(signs::post_lean_xz(12.3, -45.6), [0.0, 0.0]);
+        assert_eq!(signs::pack_post_lean_variant([0.0, 0.0]), 0);
+        assert_eq!(signs::unpack_post_lean_variant(0), [0.0, 0.0]);
+
+        // Forced deterministic generator stays strictly within <= 1.5° and varies across sites.
+        let mut distinct = std::collections::HashSet::new();
+        let mut max_tan = 0.0f64;
+        for i in 0..400 {
+            let x = (i as f64) * 3.7 - 500.0;
+            let z = ((i * 7) as f64) * 2.3 - 300.0;
+            let l0 = signs::post_lean_xz_forced(x, z);
+            let l1 = signs::post_lean_xz_forced(x, z);
+            assert_eq!(l0, l1, "post lean must be deterministic");
+            let mag = l0[0].hypot(l0[1]);
+            assert!(
+                mag <= signs::MAX_POST_LEAN_TAN + 1e-12,
+                "post lean exceeded 1.5 deg cap: {mag} > {}",
+                signs::MAX_POST_LEAN_TAN
+            );
+            max_tan = max_tan.max(mag);
+            let packed = signs::pack_post_lean_variant(l0);
+            let unpacked = signs::unpack_post_lean_variant(packed);
+            assert!((unpacked[0] as f64 - l0[0]).abs() < 0.0005);
+            assert!((unpacked[1] as f64 - l0[1]).abs() < 0.0005);
+            distinct.insert(packed);
+        }
+        assert!(distinct.len() > 100, "neighboring posts must vary deterministically");
+        assert!(max_tan > 0.015, "aged posts should reach subtle visible lean up to 1.5 deg");
+    }
 }

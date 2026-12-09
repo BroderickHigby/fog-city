@@ -303,12 +303,22 @@ fn wx_kerb_paint(world: vec3<f32>, along: f32, half_len: f32, seed: f32, fw: f32
     // Some runs repainted lately, most chalky from the sun.
     let fade = clamp(0.3 + 0.6 * rnd + (st_noise(world.xz / 2.5 + rnd * 9.0) - 0.5) * 0.5, 0.0, 1.0);
     let col = mix(WX_PAINT_RED, WX_PAINT_RED_FADED, fade);
-    // Chipped to bare concrete: small flakes, more on older paint.
+    // Chipped to bare concrete: under `--streetscape-look`, elongate wear along curb scrape lines
+    // and avoid mid-curb polka-dot blotches; preserve legacy path verbatim when off.
+    let ends = smoothstep(half_len, half_len - 0.25, abs(along));
+    if (SF_STREETSCAPE_LOOK) {
+        let scrape = st_noise(vec2<f32>(along * 5.5 + rnd * 11.0, world.y * 28.0)) * 0.62
+            + st_noise(vec2<f32>(along * 19.0 + rnd * 5.0, world.y * 62.0)) * 0.38;
+        let pore = st_noise(world.xz * 24.0 + world.y * 17.0);
+        let lo = 0.74 - 0.16 * fade;
+        let bare = clamp(smoothstep(lo, lo + 0.10, scrape) * 0.72 + smoothstep(0.84, 0.94, pore) * 0.32, 0.0, 1.0);
+        let cover = mix(1.0 - (0.12 + 0.22 * fade), 1.0 - bare, wx_keep(0.04, fw));
+        return vec4<f32>(col * (0.95 + 0.09 * pore), cover * ends);
+    }
     let ch = st_noise(world.xz / 0.05 + world.y * 13.0 + rnd * 5.0) * 0.55 + st_noise(world.xz / 0.19 + world.y * 5.0) * 0.45;
     let lo = 0.62 - 0.22 * fade;
     let bare = smoothstep(lo, lo + 0.08, ch);
     let cover = mix(1.0 - (0.2 + 0.4 * fade), 1.0 - bare, wx_keep(0.05, fw));
-    let ends = smoothstep(half_len, half_len - 0.25, abs(along));
     return vec4<f32>(col, cover * ends);
 }
 

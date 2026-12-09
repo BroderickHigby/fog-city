@@ -3384,9 +3384,18 @@ fn ssl_gutter(
     let silt_col = select(vec3<f32>(0.52, 0.50, 0.45), vec3<f32>(0.56, 0.56, 0.54), SF_PHOTO_TONEMAP);
     a = a * select(1.12, 1.0, SF_PHOTO_TONEMAP) * mix(vec3<f32>(1.0), silt_col, grime * 0.72 * g_scale);
     rough = clamp(rough + 0.06 * grime - 0.14 * flow * ssl_wet_factor(), 0.24, 1.0);
-    // Crisp curb-to-gutter flow-line contact ambient occlusion so curb transitions read clearly.
-    let toe_ao = mix(0.46, 1.0, smoothstep(0.0, 0.14, kd_pos));
+    // Crisp curb-to-gutter flow-line contact crevice AO & 24 mm gutter-toe micro-bevel so curb
+    // transitions read grounded instead of a 0 mm CAD knife-edge, while preserving concrete grain.
+    let toe_ao = mix(0.38, 1.0, smoothstep(0.0, 0.16, kd_pos)) * mix(0.72, 1.0, smoothstep(0.0, 0.045, kd_pos));
     (*s).ao = (*s).ao * toe_ao;
+    let toe_bevel = (1.0 - smoothstep(0.0, 0.026 + 0.5 * fw, kd_pos)) * wx_keep(0.024, fw);
+    if (toe_bevel > 0.005) {
+        let g_kn = wx_kerb_grad();
+        let g_kl = length(g_kn);
+        if (g_kl > 0.25) {
+            sp_lean(s, (g_kn / g_kl) * (0.24 * toe_bevel));
+        }
+    }
 
     // Standing runoff puddle in flow line and low spots.
     let reach = 0.60 + 0.85 * st_noise(vec2<f32>(along / 3.7, 8.1)) + 0.65 * low_spot_w;
@@ -3457,20 +3466,55 @@ fn ssl_kerb(
 
     // Explicit red daylighting / no-park zone paint driven by `StreetVertexSemantics`.
     // (Legacy `eo-street` receives corner daylighting via `DK_KERB_PAINT` in `cc0.wgsl`.)
+    // Physical wear concentrates along the rounded top arris/curb nose, parallel-parking tire-rub
+    // zones on the curb face, and cast expansion joints — keeping the flat curb top cohesive
+    // (matching `valencia_or_castro-real.jpg`, eliminating blotchy polka-dot mid-curb chips).
     let red_mask = select(0.0, max(red_curb_w, select(0.0, 1.0, (flags & (SSL_FLAG_RED_CURB | SSL_FLAG_NO_PARK)) != 0u)), has_sem);
     if (red_mask > 0.02) {
         let along = select(world.x + world.z, uv_wp.x, has_sem);
-        let fade = clamp(0.32 + 0.56 * vseed + (st_noise(world.xz / 2.3 + vseed * 9.0) - 0.5) * 0.45, 0.0, 1.0);
+        let fade = clamp(0.28 + 0.54 * vseed + (st_noise(world.xz / 2.6 + vseed * 9.0) - 0.5) * 0.36, 0.0, 1.0);
         let col = mix(WX_PAINT_RED, WX_PAINT_RED_FADED, fade);
-        // Chipped paint along the worn arris and random concrete flakes
         let e = select(max(kd, 0.0), max(CC0_CURB_H - kd, 0.0), face);
-        let arris_wear = 1.0 - smoothstep(0.0, CC0_CURB_H * 0.24, e);
-        let ch = st_noise(world.xz / 0.05 + world.y * 13.0 + vseed * 5.0) * 0.55 + st_noise(world.xz / 0.19 + world.y * 5.0) * 0.45;
-        let lo = 0.64 - 0.24 * fade - 0.28 * arris_wear;
-        let bare = smoothstep(lo, lo + 0.08, ch);
-        let cover = mix(1.0 - (0.20 + 0.38 * fade + 0.25 * arris_wear), 1.0 - bare, wx_keep(0.05, fw)) * red_mask;
-        (*s).albedo = mix((*s).albedo, col, clamp(cover, 0.0, 1.0));
-        (*s).rough = mix((*s).rough, 0.72, clamp(cover, 0.0, 1.0));
+        let keep_p = wx_keep(0.035, fw);
+        // 1. Top arris / curb nose longitudinal scrape & chipping (`0..4.8 cm` from the rounded nose).
+        let arris_band = 1.0 - smoothstep(0.0, CC0_CURB_H * 0.30, e);
+        let arris_n = st_noise(vec2<f32>(along * 6.5 + vseed * 11.0, e * 38.0 + 1.7)) * 0.62
+            + st_noise(vec2<f32>(along * 23.0 + vseed * 5.0, e * 82.0)) * 0.38;
+        let arris_chip = smoothstep(0.46 - 0.14 * fade, 0.68 - 0.10 * fade, arris_n) * arris_band;
+        // 2. Parallel-parking tire-rub scuff & scrape zone along mid-to-lower curb face.
+        let rub_band = select(
+            0.0,
+            smoothstep(CC0_CURB_H * 0.16, CC0_CURB_H * 0.36, kd) * (1.0 - smoothstep(CC0_CURB_H * 0.68, CC0_CURB_H * 0.90, kd)),
+            face,
+        );
+        let rub_n = st_noise(vec2<f32>(along * 1.45 + vseed * 7.0, kd * 14.0 + 3.1)) * 0.65
+            + st_noise(vec2<f32>(along * 5.2, kd * 28.0 + 8.4)) * 0.35;
+        let tire_scrape = smoothstep(0.54 - 0.12 * fade, 0.78, rub_n) * rub_band;
+        let tire_rubber = smoothstep(0.42, 0.72, rub_n) * rub_band;
+        // 3. Narrow flaking right along cast curb expansion joints (`seg_l`).
+        let seg_l = max(CC0_SCORING_M * WR_KERB_SQUARES, 1.2);
+        let dj_k = abs(along - round(along / seg_l) * seg_l);
+        let joint_chip = (1.0 - smoothstep(0.004, 0.034, dj_k)) * smoothstep(0.44, 0.76, arris_n);
+        // 4. Fine concrete pore telegraphing across flat top coat (cohesive paint, zero polka dots).
+        let pore_n = st_noise(world.xz * 26.0 + vec2<f32>(world.y * 19.0, vseed * 13.0));
+        let top_pin = smoothstep(0.84 - 0.06 * fade, 0.94, pore_n) * (1.0 - arris_band) * 0.45;
+        let bare = clamp(arris_chip * 0.92 + tire_scrape * 0.68 + joint_chip * 0.72 + top_pin, 0.0, 1.0);
+        let mean_cover = 1.0 - (0.10 + 0.16 * fade + 0.32 * arris_band + 0.14 * rub_band);
+        let cover = clamp(mix(mean_cover, 1.0 - bare, keep_p) * red_mask, 0.0, 1.0);
+        // Subtle rubber sidewall dark scuffing over painted curb face.
+        let paint_col = mix(col * (0.94 + 0.10 * pore_n), vec3<f32>(0.09, 0.085, 0.082), tire_rubber * 0.46 * keep_p);
+        (*s).albedo = mix((*s).albedo, paint_col, cover);
+        let paint_r = mix(0.74 + 0.08 * fade, 0.60, tire_rubber * 0.55);
+        (*s).rough = mix((*s).rough, paint_r, cover);
+    }
+
+    // Curb-face bottom toe contact crevice AO & capillary silt transition into the gutter pan.
+    if (face && kd >= 0.0) {
+        let curb_toe = 1.0 - smoothstep(0.0, 0.060, kd);
+        let toe_grit = (1.0 - smoothstep(0.0, 0.11, kd)) * (0.55 + 0.45 * st_noise(world.xz * 7.5 + 3.1));
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.70, 0.64), toe_grit * 0.42);
+        (*s).ao = (*s).ao * (1.0 - 0.44 * curb_toe - 0.12 * toe_grit);
+        (*s).rough = min(0.98, (*s).rough + 0.08 * toe_grit);
     }
 
     // Wet kerb splash darkening (`SP_KERB_WET_DARKEN = 0.72`), curb-top grazing sheen,
@@ -3558,6 +3602,35 @@ fn ssl_retaining_wall(
     (*s).albedo = (*s).albedo * bay_tone * darken;
     (*s).ao = (*s).ao * (1.0 - 0.35 * v_joint) * (1.0 - 0.22 * coping_lip);
     (*s).rough = clamp((*s).rough + 0.08 * v_joint, select(0.58, 0.42, SF_GAME_CINEMATIC), 0.98);
+    // (`--streetscape-look`) Physical coping-lip micro-bevel & sidewalk/grass footing seam contact
+    // along park and hillside retaining curbs (breaks 0 mm CAD edges while keeping concrete grain crisp).
+    if (!SF_GAME_CINEMATIC) {
+        let keep_s = wx_keep(0.030, fw);
+        let d_cop_s = max(depth_below_coping, 0.0);
+        let wet_s = ssl_wet_factor();
+        if (!is_top_cap) {
+            let cop_bev = (1.0 - smoothstep(0.0, 0.024 + 0.5 * fw, d_cop_s)) * keep_s;
+            if (cop_bev > 0.005) {
+                (*s).n = normalize(mix((*s).n, normalize((*s).n + vec3<f32>(0.0, 0.70, 0.0)), cop_bev * 0.46));
+                (*s).rough = mix((*s).rough, 0.48, cop_bev * 0.45);
+            }
+            var h_foot = 1.0;
+            if (amb_on()) {
+                h_foot = max(world.y - amb_plane(world.xz + n_geom.xz * 0.35).z, 0.0);
+            }
+            let foot_ao = 1.0 - smoothstep(0.0, 0.14, h_foot);
+            let foot_silt = (1.0 - smoothstep(0.0, 0.32, h_foot)) * (0.50 + 0.50 * st_noise(vec2<f32>(wall_uv.x * 1.8, wall_uv.y * 4.5 + 2.3)));
+            let moss_s = smoothstep(0.46, 0.80, st_noise(vec2<f32>(wall_uv.x * 1.4 + 5.7, wall_uv.y * 2.8))) * (foot_silt * 0.75 + smoothstep(0.0, 0.14, d_cop_s) * (1.0 - smoothstep(0.14, 0.42, d_cop_s)) * 0.35);
+            (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(0.68, 0.66, 0.60), foot_silt * 0.44) * mix(vec3<f32>(1.0), vec3<f32>(0.54, 0.64, 0.46), moss_s * (0.36 + 0.16 * wet_s));
+            (*s).ao = (*s).ao * (1.0 - 0.44 * foot_ao - 0.14 * foot_silt);
+            (*s).rough = clamp((*s).rough + 0.09 * foot_silt + 0.06 * moss_s, 0.56, 0.98);
+        } else {
+            let cap_edge_s = 1.0 - smoothstep(0.0, 0.024 + 0.5 * fw, min(wall_uv.y, max(0.22 - wall_uv.y, 0.0)));
+            let moss_lip = smoothstep(0.52, 0.84, st_noise(wall_uv * 2.2 + 7.3)) * cap_edge_s;
+            (*s).albedo = (*s).albedo * mix(1.0, 1.06, cap_edge_s * keep_s) * mix(vec3<f32>(1.0), vec3<f32>(0.56, 0.65, 0.48), moss_lip * 0.32);
+            (*s).rough = clamp((*s).rough - 0.06 * cap_edge_s + 0.08 * moss_lip, 0.48, 0.96);
+        }
+    }
     if (SF_GAME_CINEMATIC) {
         // (`--game-cinematic`) Coping-edge micro-bevel catching grazing sunlight, gravity rain-drip
         // trails beneath the coping lip & expansion joints, and capillary soil/moss footing patina.
@@ -4009,6 +4082,30 @@ fn ssl_walk(
     // 2b. Anthropogenic stair tread & landing aging (`--game-cinematic`).
     if (SF_GAME_CINEMATIC && is_stair_surf) {
         ssl_stair_tread_wear(s, world, n_geom, uv_wp, lane_id, flags, fw, vseed, rp_laid_paver, stair_fwd);
+    }
+
+    // 2c. Physical sidewalk-to-curb back-joint & outer edge seam contact (`--streetscape-look`):
+    //     tight crevice AO, trapped fine silt/moss grit, and 18 mm rounded slab-lip micro-bevel
+    //     breaking 0 mm CAD knife-edges while preserving high-frequency brick/granite/broom grain.
+    if (has_frame && !is_driveway) {
+        let ac_pos = max(across, 0.0);
+        let seam_keep = wx_keep(0.028, fw);
+        // Back-of-curb expansion joint crevice (where sidewalk paving meets cast concrete/granite curb back).
+        let curb_seam_ao = 1.0 - smoothstep(0.0, 0.032 + 0.5 * fw, ac_pos);
+        let curb_silt_n = st_noise(vec2<f32>(along * 3.8 + 4.1, ac_pos * 18.0 + 1.9)) * 0.62
+            + st_noise(vec2<f32>(along * 14.0, ac_pos * 42.0 + 7.3)) * 0.38;
+        let curb_silt = (1.0 - smoothstep(0.0, 0.16, ac_pos)) * smoothstep(0.32, 0.78, curb_silt_n);
+        // Subtle crevice moss flecks strictly inside damp curb-back joints.
+        let seam_moss = (1.0 - smoothstep(0.0, 0.048, ac_pos)) * smoothstep(0.62, 0.88, st_noise(world.xz * 6.5 + 11.4)) * seam_keep;
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.74, 0.68), curb_silt * 0.30)
+            * mix(vec3<f32>(1.0), vec3<f32>(0.50, 0.62, 0.40), seam_moss * 0.42);
+        (*s).ao = (*s).ao * (1.0 - 0.34 * curb_seam_ao * seam_keep - 0.10 * curb_silt);
+        (*s).rough = min(0.98, (*s).rough + 0.07 * curb_silt + 0.10 * seam_moss);
+        // 18 mm slab-edge micro-bevel tilting gently toward the curb joint (preserves fine surface grain).
+        let lip_bev = (1.0 - smoothstep(0.0, 0.018 + 0.5 * fw, ac_pos)) * seam_keep;
+        if (lip_bev > 0.005) {
+            sp_lean(s, -nrm * (0.20 * lip_bev));
+        }
     }
 
     // 3. Joint-anchored damp concrete darkening & rough wet broom finish (NO random mid-slab puddles).

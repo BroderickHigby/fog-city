@@ -845,6 +845,7 @@ impl Flags {
                 | "--street-survey" | "--no-street-survey"
                 | "--streetscape" | "--no-streetscape"
                 | "--streetscape-look" | "--no-streetscape-look"
+                | "--aged-signs" | "--no-aged-signs"
                 | "--smooth-curb-step" | "--no-smooth-curb-step"
                 | "--sidewalk-blend" | "--no-sidewalk-blend"
                 | "--driveway-cuts" | "--no-driveway-cuts"

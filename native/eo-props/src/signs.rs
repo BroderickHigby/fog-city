@@ -36,6 +36,7 @@ const MERGE_YAW_DEG: f64 = 20.0;
 const BACK_TO_BACK_DEG: f64 = 150.0;
 
 static MERGE_POSTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static AGED_SIGNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// One pole per spot: a post seated within the merge radius of one already placed hangs its
 /// plates on it (eo-app; `--no-sign-post-merge` leaves it off). Off in the library unless set.
@@ -45,6 +46,79 @@ pub fn set_merge_posts(on: bool) {
 
 pub fn merge_posts() -> bool {
     MERGE_POSTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// (`--aged-signs` / `--no-aged-signs`) Enable subtle deterministic post lean (`<= 1.5°` max)
+/// on standalone street sign posts (never tilting signal poles or mast arms). Off by default so
+/// baseline `medium` stays bit-identical.
+pub fn set_aged_signs(on: bool) {
+    AGED_SIGNS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn aged_signs() -> bool {
+    AGED_SIGNS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Maximum standalone street-sign post lean tangent (`tan(1.5°) = 0.026186` m/m),
+/// kept strictly within CA MUTCD legibility & plumbness tolerances.
+pub const MAX_POST_LEAN_TAN: f64 = 0.0261859215654415; // 1.5 deg
+
+/// Deterministic subtle post lean `(dx_per_m, dz_per_m)` for a standalone street sign post at
+/// `(x, z)` when `--aged-signs` is enabled (zero when disabled). Never applied to signal poles
+/// or overhead mast arms.
+///
+/// ~45% of posts stay nearly plumb (`< 0.3°`), ~40% carry mild urban lean (`0.3°..1.0°`), and
+/// ~15% carry noticeable aged lean (`1.0°..1.5°`), strictly clamped to `<= 1.5°`.
+pub fn post_lean_xz(x: f64, z: f64) -> [f64; 2] {
+    if !aged_signs() {
+        return [0.0, 0.0];
+    }
+    post_lean_xz_forced(x, z)
+}
+
+/// Pure deterministic post-lean generator (used by [`post_lean_xz`] and unit tests).
+pub fn post_lean_xz_forced(x: f64, z: f64) -> [f64; 2] {
+    let qx = (x * 10.0).round() as i64 as u64;
+    let qz = (z * 10.0).round() as i64 as u64;
+    let mut h = qx.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ qz.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 27;
+    let u_ang = ((h & 0xffff) as f64) / 65536.0;
+    let u_mag = (((h >> 16) & 0xffff) as f64) / 65536.0;
+    // Skewed distribution: most posts nearly vertical, a minority noticeably leaned up to 1.5°.
+    let deg = if u_mag < 0.45 {
+        u_mag / 0.45 * 0.28
+    } else if u_mag < 0.85 {
+        0.28 + (u_mag - 0.45) / 0.40 * 0.72
+    } else {
+        1.00 + (u_mag - 0.85) / 0.15 * 0.50
+    };
+    let mag = deg.min(1.5).to_radians().tan().min(MAX_POST_LEAN_TAN);
+    let ang = u_ang * std::f64::consts::TAU;
+    [ang.cos() * mag, ang.sin() * mag]
+}
+
+/// Pack a standalone `Model::SignPost` lean `(lx, lz)` (`|l| <= 0.03` m/m) into its unused
+/// `Prop::variant: u16` field (`0` encodes exact plumb `[0.0, 0.0]`).
+pub fn pack_post_lean_variant(lean: [f64; 2]) -> u16 {
+    if lean[0].abs() < 1e-6 && lean[1].abs() < 1e-6 {
+        return 0;
+    }
+    let q = |v: f64| -> u8 {
+        ((v / 0.03).clamp(-1.0, 1.0) * 127.0).round().clamp(-127.0, 127.0) as i8 as u8
+    };
+    (q(lean[0]) as u16) | ((q(lean[1]) as u16) << 8)
+}
+
+/// Unpack a `Model::SignPost` lean `(dx_per_m, dz_per_m)` from `Prop::variant`.
+pub fn unpack_post_lean_variant(variant: u16) -> [f32; 2] {
+    if variant == 0 {
+        return [0.0, 0.0];
+    }
+    let lx = ((variant & 0xff) as u8 as i8) as f32 / 127.0 * 0.03;
+    let lz = ((variant >> 8) as u8 as i8) as f32 / 127.0 * 0.03;
+    [lx, lz]
 }
 
 #[allow(non_snake_case)]
@@ -366,6 +440,7 @@ pub struct PlacedPost {
 fn mount_on(host: &mut PlacedPost, stack: &[(u16, f64, f64, i32)], top: f64, post_yaw: Option<f64>, post_r: f64, secondary_min: f64) {
     let max_yaw = MERGE_YAW_DEG.to_radians();
     let back = BACK_TO_BACK_DEG.to_radians();
+    let lean = post_lean_xz(host.seat[0], host.seat[1]);
     let mut cursor = top;
     for pl in stack {
         let h = pl.2;
@@ -387,9 +462,14 @@ fn mount_on(host: &mut PlacedPost, stack: &[(u16, f64, f64, i32)], top: f64, pos
         host.spans.push((yaw, bottom, bottom + h));
         host.plates.push((pl.0, yaw, bottom + h / 2.0));
         host.top = host.top.max(bottom + h);
+        let h_mid = bottom + h / 2.0;
         let plate = Prop {
             model: Model::SignPlate,
-            pos: [host.seat[0] + yaw.sin() * post_r, host.ground + bottom + h / 2.0, host.seat[1] + yaw.cos() * post_r],
+            pos: [
+                host.seat[0] + lean[0] * h_mid + yaw.sin() * post_r,
+                host.ground + h_mid,
+                host.seat[1] + lean[1] * h_mid + yaw.cos() * post_r,
+            ],
             yaw,
             scale: [pl.1 as f32, h as f32, 1.0],
             variant: pl.0,
@@ -522,6 +602,7 @@ pub fn plan_posts_with(w: &PropsWorld, key: (i32, i32), paved: bool, structures:
             continue;
         }
         let ground = w.ground(x, z);
+        let lean = post_lean_xz(x, z);
         let mut cursor = top;
         let mut plates = vec![];
         let mut spans = vec![];
@@ -530,18 +611,30 @@ pub fn plan_posts_with(w: &PropsWorld, key: (i32, i32), paved: bool, structures:
             let bottom = cursor - pl.2;
             cursor = bottom;
             let yaw = plate_yaw(pl.3, post_yaw.unwrap_or(0.0));
-            plates.push((pl.0, yaw, bottom + pl.2 / 2.0));
+            let h_mid = bottom + pl.2 / 2.0;
+            plates.push((pl.0, yaw, h_mid));
             spans.push((yaw, bottom, bottom + pl.2));
             props.push(Prop {
                 model: Model::SignPlate,
-                pos: [x + yaw.sin() * post_r, ground + bottom + pl.2 / 2.0, z + yaw.cos() * post_r],
+                pos: [
+                    x + lean[0] * h_mid + yaw.sin() * post_r,
+                    ground + h_mid,
+                    z + lean[1] * h_mid + yaw.cos() * post_r,
+                ],
                 yaw,
                 scale: [pl.1 as f32, pl.2 as f32, 1.0],
                 variant: pl.0,
                 live: Live::None,
             });
         }
-        props.push(Prop { model: Model::SignPost, pos: [x, ground, z], yaw: post_yaw.unwrap_or(0.0), scale: [1.0, top as f32, 1.0], variant: 0, live: Live::None });
+        props.push(Prop {
+            model: Model::SignPost,
+            pos: [x, ground, z],
+            yaw: post_yaw.unwrap_or(0.0),
+            scale: [1.0, top as f32, 1.0],
+            variant: pack_post_lean_variant(lean),
+            live: Live::None,
+        });
         seats.entry((gx, gz)).or_default().push(placed.len());
         placed.push(PlacedPost { index: i, listed: [lx, lz], seat: [x, z], moved_m: moved, plates, spans, ground, top, props });
     }
@@ -772,10 +865,15 @@ fn plan_streetscape_sign_specs_with(
                 .iter()
                 .find(|(p, _, _)| (p[0] - x).hypot(p[1] - z) <= 0.35)
             {
-                let plaque_y = sp_g + (sp_bot - ph * 0.5).max(w.std.sign_mount_secondary_min);
+                let lean = post_lean_xz(sp_xz[0], sp_xz[1]);
+                let plaque_h = (sp_bot - ph * 0.5).max(w.std.sign_mount_secondary_min);
                 out.push(Prop {
                     model: Model::SignPlate,
-                    pos: [sp_xz[0] + yaw.sin() * post_r, plaque_y, sp_xz[1] + yaw.cos() * post_r],
+                    pos: [
+                        sp_xz[0] + lean[0] * plaque_h + yaw.sin() * post_r,
+                        sp_g + plaque_h,
+                        sp_xz[1] + lean[1] * plaque_h + yaw.cos() * post_r,
+                    ],
                     yaw,
                     scale: [pw as f32, ph as f32, 1.0],
                     variant: face,
@@ -823,12 +921,14 @@ fn plan_streetscape_sign_specs_with(
             }
         }
 
+        let lean = if !is_overhead { post_lean_xz(sx, sz) } else { [0.0, 0.0] };
+        let h_mid = bottom + ph * 0.5;
         out.push(Prop {
             model: Model::SignPlate,
             pos: [
-                sx + yaw.sin() * post_r,
-                ground + bottom + ph * 0.5,
-                sz + yaw.cos() * post_r,
+                sx + lean[0] * h_mid + yaw.sin() * post_r,
+                ground + h_mid,
+                sz + lean[1] * h_mid + yaw.cos() * post_r,
             ],
             yaw,
             scale: [pw as f32, ph as f32, 1.0],
@@ -841,7 +941,7 @@ fn plan_streetscape_sign_specs_with(
                 pos: [sx, ground, sz],
                 yaw,
                 scale: [1.0, top as f32, 1.0],
-                variant: 0,
+                variant: pack_post_lean_variant(lean),
                 live: Live::None,
             });
             mark_occupied([sx, sz], &mut occupied);

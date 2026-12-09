@@ -121,6 +121,7 @@ pub struct PlayGlobals {
     midblock_crossings: Option<bool>,
     streetscape: Option<bool>,
     streetscape_look: Option<bool>,
+    aged_signs: Option<bool>,
     auto_merge_gaps: Option<bool>,
     procedural_signs: Option<bool>,
     streetscape_traffic_laws: Option<bool>,
@@ -194,6 +195,10 @@ impl PlayGlobals {
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
         if let Some(v) = self.streetscape_look { eo_render::street::set_streetscape_look(v); }
+        if let Some(v) = self.aged_signs {
+            eo_render::props::set_aged_signs(v);
+            eo_props::signs::set_aged_signs(v);
+        }
         if let Some(v) = self.auto_merge_gaps { eo_street::options::set_auto_merge_gaps(v); }
         if let Some(v) = self.procedural_signs { eo_street::options::set_procedural_signs(v); }
         if let Some(v) = self.streetscape_traffic_laws { eo_street::options::set_streetscape_traffic_laws(v); }
@@ -1015,6 +1020,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--road-wear" | "--no-road-wear" => g.road_wear = Some(s == "--road-wear"),
             "--pavement-age" | "--no-pavement-age" => g.pavement_age = Some(s == "--pavement-age"),
             "--streetscape-look" | "--no-streetscape-look" => g.streetscape_look = Some(s == "--streetscape-look"),
+            "--aged-signs" | "--no-aged-signs" => g.aged_signs = Some(s == "--aged-signs"),
             "--streetscape-far-lod" | "--no-streetscape-far-lod" => {} // read by main's eo_street::options::set_streetscape_far_lod
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args (and the far plane below)
@@ -1123,6 +1129,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     crate::quality::apply_photoreal_bundle(raw, &mut a);
     if crate::streetscape_look_auto_in(raw) {
         g.streetscape_look.get_or_insert(true);
+        g.aged_signs.get_or_insert(true);
         g.real_paving.get_or_insert(true);
         g.matte_lane_paint.get_or_insert(true);
         g.market_brick.get_or_insert(true);
@@ -6011,6 +6018,7 @@ mod play_defaults_tests {
         assert_eq!((a.look.car_lamps, a.look.car_wet), (0, 0), "car-lamps/car-wet remain opt-in for Apple Metal compiler safety");
         assert!(!a.look.structure_weather && !a.look.car_signals && a.look.injury_fx, "Phase 4A switches remain opt-in with injury_fx enabled by default");
         assert_eq!(g.streetscape, None, "--streetscape remains opt-in");
+        assert_eq!(g.aged_signs, None, "--aged-signs remains opt-in");
         assert_eq!(g.auto_merge_gaps, None);
         assert_eq!(g.procedural_signs, None);
         assert_eq!(g.streetscape_traffic_laws, None);
@@ -6026,6 +6034,7 @@ mod play_defaults_tests {
         assert!(a_on.look.structure_weather && a_on.look.car_signals && !a_on.look.injury_fx);
         assert!(o_on.smooth_curb_step);
         assert_eq!(g_on.streetscape, Some(true));
+        assert_eq!(g_on.aged_signs, Some(true), "--streetscape + --streetscape-look auto-enables --aged-signs");
         assert_eq!(g_on.sidewalk_blend, Some(true));
         assert_eq!(g_on.driveway_cuts, Some(true));
         assert_eq!(g_on.real_paving, Some(true));
@@ -6037,6 +6046,9 @@ mod play_defaults_tests {
         assert!(!a_off.look.structure_weather && !a_off.look.car_signals && a_off.look.injury_fx);
         assert!(!o_off.smooth_curb_step);
         assert_eq!(g_off.streetscape, Some(false));
+        assert_eq!(g_off.aged_signs, None);
+        assert_eq!(parse_full(&raw(&["--play", "--streetscape", "--no-aged-signs"])).unwrap().2.aged_signs, Some(false));
+        assert_eq!(parse_full(&raw(&["--play", "--aged-signs"])).unwrap().2.aged_signs, Some(true));
         assert_eq!(g_off.auto_merge_gaps, Some(false));
         assert_eq!(g_off.procedural_signs, Some(false));
         assert_eq!(g_off.streetscape_traffic_laws, Some(false));

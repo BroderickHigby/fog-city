@@ -644,6 +644,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if streetscape_look {
         features.street |= eo_render::look::STREETSCAPE_LOOK;
     }
+    let aged_signs = opt_street_switch(
+        "aged-signs",
+        crate::aged_signs() || eo_render::props::aged_signs() || (streetscape_on && streetscape_look),
+    );
+    eo_render::props::set_aged_signs(aged_signs);
+    eo_props::signs::set_aged_signs(aged_signs);
+    if aged_signs {
+        features.street |= eo_render::look::AGED_SIGNS;
+    }
     if streetscape_auto {
         if opt_street_switch("matte-lane-paint", true) {
             eo_render::weathering::set_matte_lane_paint(true);
