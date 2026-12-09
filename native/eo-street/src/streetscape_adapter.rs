@@ -2139,22 +2139,26 @@ impl StreetWorld {
                 return;
             }
             let base = mesh.positions.len() as u32;
+            let coping_mat_id = eo_streetscape::paving_material::pack_material_id(
+                PavingMaterial::ConcreteBroom,
+                CurbMaterial::ConcreteCurb,
+            );
             for pt in &clipped {
                 let sem = VertexSemantics {
                     surface_kind: SurfaceKind::CurbTop as u8,
-                    material_id: SurfaceKind::CurbTop as u8,
+                    material_id: coping_mat_id,
                     lane_id: 0,
                     uv: [pt[0] as f32, pt[2] as f32],
                     wheel_path_coord: -2.0,
                     stop_line_dist_m: -1.0,
-                    gutter_dist_m: 0.0,
+                    gutter_dist_m: -1.0,
                     wear_seed: seed,
-                    flags: sem_flags::NO_PARK_ZONE,
+                    flags: 0,
                 };
                 mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
                 mesh.normals.push(n_f32);
                 mesh.colors.push(curb_top_rgb);
-                mesh.kerb.push(0.0);
+                mesh.kerb.push(-1.0);
                 mesh.semantics.push(sem);
             }
             for ci in 1..(clipped.len() - 1) {
@@ -2411,6 +2415,29 @@ impl StreetWorld {
                 let eg_c = self.drawn_open_ground(c[0] + out_n[0] * probe_m, c[1] + out_n[1] * probe_m);
                 let drop_near = (ya - eg_a).max(ym - eg_mid).max(yc - eg_c);
                 let rise_near = (eg_a - ya).max(eg_mid - ym).max(eg_c - yc);
+                // Also probe uphill bank elevation `bank_d` behind the sidewalk (`~2.0..4.0 m`,
+                // standards-derived from `frontage_reach`) so rising SF park lawns & hillsides
+                // (e.g. Alamo Square Fulton & Steiner, where natural terrain climbs behind the
+                // sidewalk even when `street_ground` dips right at `probe_m`) emit a proper
+                // SF concrete park retaining curb wall + coping cap!
+                let bank_d = (self.o.frontage_reach * 0.65).clamp(2.0, 4.0);
+                let bank_ground = |p: P2| -> f64 {
+                    let q = [p[0] + out_n[0] * bank_d, p[1] + out_n[1] * bank_d];
+                    let nat = self.terrain.grid.ground(q[0], q[1]) + self.terrain.carpet_lift;
+                    self.drawn_open_ground(q[0], q[1]).max(nat)
+                };
+                let bank_mid_p = [mid[0] + out_n[0] * bank_d, mid[1] + out_n[1] * bank_d];
+                let bank_clear = !point_on_other_paving(bank_mid_p, skip_block, skip_ext)
+                    && !self.on_other_carriageway(bank_mid_p[0], bank_mid_p[1], usize::MAX)
+                    && !self.buildings.contains(bank_mid_p[0], bank_mid_p[1])
+                    && self.cut_floor(bank_mid_p[0], bank_mid_p[1]).is_none();
+                let rise_bank = if bank_clear {
+                    (bank_ground(a) - ya)
+                        .max(bank_ground(mid) - ym)
+                        .max(bank_ground(c) - yc)
+                } else {
+                    0.0
+                };
                 let mut bldg_d: Option<f64> = None;
                 if drop_near <= verge_max_drop {
                     for origin in [a, mid, c] {
@@ -2484,7 +2511,7 @@ impl StreetWorld {
                     } else {
                         (false, false, false, 0.0)
                     }
-                } else if rise_near > 0.03 {
+                } else if rise_near > 0.03 || rise_bank >= curb_h {
                     (true, false, true, -1.0)
                 } else if drop_near > 0.02 || inward {
                     (true, false, false, -1.0)
@@ -2554,10 +2581,31 @@ impl StreetWorld {
                     let a_cap = [a[0] + ei.out_n[0] * cap_w, a[1] + ei.out_n[1] * cap_w];
                     let b_cap = [b[0] + ei.out_n[0] * cap_w, b[1] + ei.out_n[1] * cap_w];
                     if ei.uphill {
-                        // Uphill park/hillside concrete retaining curb wall + top coping cap
-                        // matching real SF park/hillside edge construction (Alamo Square / Dolores Park).
-                        let top_a = ga.max(ya + curb_h * 0.5);
-                        let top_b = gb.max(yb + curb_h * 0.5);
+                        // Uphill park/hillside concrete retaining curb wall (~0.45..0.90 m,
+                        // derived from `curb_h`) + concrete coping cap (`flags: 0`, neutral
+                        // concrete) matching real SF park/hillside edge construction (Alamo Square).
+                        let bank_d = (self.o.frontage_reach * 0.65).clamp(2.0, 4.0);
+                        let bank_y = |p: P2, g_near: f64| -> f64 {
+                            let q = [p[0] + ei.out_n[0] * bank_d, p[1] + ei.out_n[1] * bank_d];
+                            let nat = self.terrain.grid.ground(q[0], q[1]) + self.terrain.carpet_lift;
+                            self.drawn_open_ground(q[0], q[1]).max(nat).max(g_near)
+                        };
+                        let wall_h_min = curb_h * 3.0;
+                        let wall_h_max = (curb_h * 6.0).max(verge_max_drop);
+                        let crest_y = |p: P2, y_w: f64, g_near: f64| -> f64 {
+                            let rise = (bank_y(p, g_near) - y_w).max(g_near - y_w).max(0.0);
+                            let h = if rise >= curb_h {
+                                (curb_h + rise * 0.55).clamp(wall_h_min, wall_h_max)
+                            } else {
+                                (g_near - y_w).max(curb_h)
+                            };
+                            (y_w + h).max(g_near + curb_h * 0.5)
+                        };
+                        let top_a = crest_y(a, ya, ga);
+                        let top_b = crest_y(b, yb, gb);
+                        let up_cap_w = (curb_w * 1.5).min(ei.max_clear);
+                        let a_up = [a[0] + ei.out_n[0] * up_cap_w, a[1] + ei.out_n[1] * up_cap_w];
+                        let b_up = [b[0] + ei.out_n[0] * up_cap_w, b[1] + ei.out_n[1] * up_cap_w];
                         emit_retaining_wall(
                             mesh,
                             a,
@@ -2568,22 +2616,53 @@ impl StreetWorld {
                             yb - embed_m,
                             [-ei.out_n[0], 0.0, -ei.out_n[1]],
                         );
-                        if cap_w >= 0.05 {
-                            emit_curb_coping_cap(mesh, a, b, a_cap, b_cap, top_a, top_b);
-                            // Close outer back face of the coping cap solidly into terrain so
-                            // sloped hillsides never leave a razor edge behind the coping cap.
-                            let back_a = (ga - embed_m).min(top_a - curb_h);
-                            let back_b = (gb - embed_m).min(top_b - curb_h);
+                        if up_cap_w >= 0.05 {
+                            emit_curb_coping_cap(mesh, a, b, a_up, b_up, top_a, top_b);
+                            // Close outer back face of the coping cap solidly below terrain so
+                            // sloped park lawns meet the concrete retaining curb with 0 air gap.
+                            let back_a = (ga - embed_m).min(ya - embed_m);
+                            let back_b = (gb - embed_m).min(yb - embed_m);
                             emit_retaining_wall(
                                 mesh,
-                                a_cap,
+                                a_up,
                                 top_a,
                                 back_a,
-                                b_cap,
+                                b_up,
                                 top_b,
                                 back_b,
                                 [ei.out_n[0], 0.0, ei.out_n[1]],
                             );
+                            // Close end cheeks cleanly where an uphill retaining wall terminates.
+                            let prev = (i + n - 1) % n;
+                            let next = (i + 1) % n;
+                            if !(edges[prev].active && edges[prev].uphill) {
+                                let ed = [a[0] - b[0], a[1] - b[1]];
+                                let el = ed[0].hypot(ed[1]).max(1e-6);
+                                emit_retaining_wall(
+                                    mesh,
+                                    a,
+                                    top_a,
+                                    back_a,
+                                    a_up,
+                                    top_a,
+                                    back_a,
+                                    [ed[0] / el, 0.0, ed[1] / el],
+                                );
+                            }
+                            if !(edges[next].active && edges[next].uphill) {
+                                let ed = [b[0] - a[0], b[1] - a[1]];
+                                let el = ed[0].hypot(ed[1]).max(1e-6);
+                                emit_retaining_wall(
+                                    mesh,
+                                    b,
+                                    top_b,
+                                    back_b,
+                                    b_up,
+                                    top_b,
+                                    back_b,
+                                    [ed[0] / el, 0.0, ed[1] / el],
+                                );
+                            }
                         }
                     } else {
                         // Downhill / level empty urban parcel or park back-of-sidewalk:

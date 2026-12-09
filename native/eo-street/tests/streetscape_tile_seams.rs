@@ -726,6 +726,19 @@ fn wave6a_seamless_borders_building_corners_and_parks() {
         .count()
         / 3;
     let curbtop_mkt = m_mkt.layers.iter().filter(|&&l| l == Layer::CurbTop).count();
+    let red_mow_strips = m_mkt
+        .semantics
+        .iter()
+        .filter(|s| {
+            s.surface_kind == eo_streetscape::SurfaceKind::CurbTop as u8
+                && s.gutter_dist_m < 0.0
+                && (s.flags & eo_streetscape::sem_flags::NO_PARK_ZONE) != 0
+        })
+        .count();
+    assert_eq!(
+        red_mow_strips, 0,
+        "back-of-sidewalk concrete mow-strips must NEVER carry NO_PARK_ZONE red curb paint flag"
+    );
     assert!(
         ret_mkt >= 20 && curbtop_mkt >= 100,
         "Market & Van Ness (-1,2) must emit grounded concrete CurbTop ({curbtop_mkt}) & RetainingWall ({ret_mkt}) closures"
@@ -797,9 +810,11 @@ fn wave6a_seamless_borders_building_corners_and_parks() {
         "Embarcadero & Mission carriageway must have 0 shared-edge height steps > 2.0 mm"
     );
 
-    // 4. Parks & hillsides: continuous CurbTop edging + RetainingWall skirts where grade steps exist.
+    // 4. Parks & hillsides: continuous CurbTop edging + RetainingWall skirts where grade steps exist,
+    //    including Alamo Square Fulton & Steiner (`park_hillside_seam`) raised uphill park curb wall.
     for (name, lat, lon, min_ret, max_verge) in [
         ("Alamo Square", 37.7763, -122.4346, 0usize, usize::MAX),
+        ("Alamo Fulton&Steiner", 37.777583, -122.433120, 20, usize::MAX),
         ("Dolores Park", 37.7596, -122.4269, 10, usize::MAX),
         ("Golden Gate Park", 37.7694, -122.4862, 50, 0),
         ("Patricia's Green", 37.7765, -122.4243, 200, 100),
@@ -816,6 +831,16 @@ fn wave6a_seamless_borders_building_corners_and_parks() {
             .filter(|s| s.surface_kind == eo_streetscape::SurfaceKind::RetainingWall as u8)
             .count()
             / 3;
+        let red_mows = pm
+            .semantics
+            .iter()
+            .filter(|s| {
+                s.surface_kind == eo_streetscape::SurfaceKind::CurbTop as u8
+                    && s.gutter_dist_m < 0.0
+                    && (s.flags & eo_streetscape::sem_flags::NO_PARK_ZONE) != 0
+            })
+            .count();
+        assert_eq!(red_mows, 0, "{name} {pk:?}: back-of-walk mow-strips must never paint red");
         assert!(
             curbtop_tris > 100 && ret_tris >= min_ret && verge_tris <= max_verge,
             "{name} {pk:?}: curbtop={curbtop_tris} retwall={ret_tris} (min {min_ret}) verge={verge_tris} (max {max_verge})"
