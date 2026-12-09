@@ -40,6 +40,71 @@ const CAM_RESOLVE_GAMMA: f32 = 2.0;
 // the eye to each froxel slice's far face, and [0] the frame it was integrated in.
 @group(0) @binding(10) var rs_lit_fog_vol: texture_3d<f32>;
 @group(0) @binding(11) var<storage, read> rs_lit_fog_state: array<u32>;
+// sf:GLASS_REPROJECT+
+// (`--glass-reproject`, opt-in, acts with `--glass-rt`) the RT G-buffer's normal (alpha 1 on architectural
+// glass, rt_composite.wgsl) and the glass's traced mirror reflection (rt_reflect.wgsl
+// `rr_trace_glass`: alpha the hit's distance from the pane, negative where nothing was traced),
+// both at the scene's resolution; 1 x 1 stand-ins (alpha 0) without the trace this frame.
+@group(0) @binding(12) var rs_gb_n: texture_2d<f32>;
+@group(0) @binding(13) var rs_glass_refl: texture_2d<f32>;
+// the transparent panes' own (`draw-blend-rt`, look.rs `BLEND_GLASS_RT_HOOK`): how far down the
+// pixel's ray the reflection's mirror image lies, 0 where no pane traced this frame (a 1 x 1 stand-in without)
+@group(0) @binding(14) var rs_glass_hit: texture_2d<f32>;
+
+/// (`--glass-reproject`) Where a glass pixel's reflection was last frame (uv; -1 when the
+/// pixel is not traced glass). A pane mirrors the point it reflects to an image on the eye's
+/// ray, the hit's distance past the pane, and the reflection moves across the screen as that
+/// image does, not as the pane (nor the room or wall behind a transparent one, whose depth the
+/// pixel holds): reprojected by the depth alone the history of a street, a tree or a facade in
+/// the window trailed behind the walk for the history's dozen frames. `rel` is the depth's
+/// point from the eye (only its direction is used); the jitter is compensated as for the
+/// camera's history.
+fn rs_glass_prev_uv(p: vec2<i32>, uv: vec2<f32>, rel: vec3<f32>) -> vec2<f32> {
+    let r = length(rel);
+    if (r < 1e-3) {
+        return vec2<f32>(-1.0);
+    }
+    // a transparent pane (drawn over the opaque city, so the one seen), else the opaque glass's trace
+    var dist = 0.0;
+    if (all(vec2<u32>(p) < textureDimensions(rs_glass_hit))) {
+        dist = textureLoad(rs_glass_hit, p, 0).r;
+    }
+    if (!(dist > 0.0) && textureLoad(rs_gb_n, p, 0).a >= 0.85) {
+        let t = textureLoad(rs_glass_refl, p, 0).a;
+        if (t >= 0.0) {
+            dist = r + t;
+        }
+    }
+    if (!(dist > 0.0)) {
+        return vec2<f32>(-1.0);
+    }
+    let img = skyu.eye.xyz + rel * (min(dist, 20000.0) / r);
+    let pc = skyu.prev_vp * vec4<f32>(img, 1.0);
+    let cc = skyu.vp * vec4<f32>(img, 1.0);
+    if (pc.w <= 1e-4 || cc.w <= 1e-4) {
+        return vec2<f32>(-1.0);
+    }
+    let puv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
+    let cuv = vec2<f32>(cc.x / cc.w * 0.5 + 0.5, 0.5 - cc.y / cc.w * 0.5);
+    return uv + (puv - cuv);
+}
+
+/// (`--glass-reproject`) A glass pixel's history (YCoCg, range-compressed): the pane's own
+/// (`h`, read at `prev_uv`) and its reflection's (read at `g_uv`), each weighted by the
+/// inverse square of its distance from this frame's sample `cur`, so whichever of the room
+/// behind the pane and the street in it carries the pixel leads the history. The pane's
+/// alone where the two are the same point (a still camera: the frame as before) or the
+/// reflection's left the screen.
+fn rs_glass_history(h: vec3<f32>, cur: vec3<f32>, prev_uv: vec2<f32>, g_uv: vec2<f32>, hist_dims: vec2<f32>) -> vec3<f32> {
+    if (any(g_uv < vec2<f32>(0.0)) || any(g_uv > vec2<f32>(1.0)) || length((g_uv - prev_uv) * hist_dims) < 0.01) {
+        return h;
+    }
+    let hv = rs_ycocg(rs_tm(rs_history(g_uv)));
+    let ws = 1.0 / (dot(h - cur, h - cur) + 1e-6);
+    let wv = 1.0 / (dot(hv - cur, hv - cur) + 1e-6);
+    return (h * ws + hv * wv) / (ws + wv);
+}
+// sf:end
 
 @vertex
 fn resolve_vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -1026,6 +1091,13 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let hi = mu + gamma * sigma;
 
         var h = rs_ycocg(rs_tm(rs_history(prev_uv)));
+// sf:end
+// sf:TAA_POLISH&GLASS_REPROJECT+
+        if (moving < 0.5) {
+            h = rs_glass_history(h, rs_ycocg(rs_tm(c)), prev_uv, rs_glass_prev_uv(p, uv, rel), hist_dims);
+        }
+// sf:end
+// sf:TAA_POLISH+
         let ctr = 0.5 * (lo + hi);
         let ext = max(0.5 * (hi - lo), vec3<f32>(1e-5));
         let off = h - ctr;
@@ -1118,6 +1190,11 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let lo = m1 - gamma * sigma;
     let hi = m1 + gamma * sigma;
     var h = rs_ycocg(rs_tm(rs_history(prev_uv)));
+// sf:GLASS_REPROJECT+
+    if (moving < 0.5) {
+        h = rs_glass_history(h, rs_ycocg(rs_tm(c)), prev_uv, rs_glass_prev_uv(p, uv, rel), vec2<f32>(textureDimensions(rs_hist)));
+    }
+// sf:end
     // Clip toward the neighbourhood mean (variance clipping, Salvi 2016).
     let ctr = 0.5 * (lo + hi);
     let ext = max(0.5 * (hi - lo), vec3<f32>(1e-5));

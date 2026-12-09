@@ -2194,6 +2194,12 @@ pub struct ShaderFeatures {
     /// `rt_reflect::traced_windows_from_args`). Compiled in only with the switch (no runtime
     /// gate): `ALL` and `NONE` leave it false, and no tier or look turns it on.
     pub traced_windows: bool,
+    /// (`--glass-reproject`, opt-in, acts with `--glass-rt`; `--no-glass-reproject`) The resolve's
+    /// temporal anti-aliasing reads a glass pixel's history where its traced reflection was
+    /// last frame as well as where the pane was (sky_resolve.wgsl `// sf:GLASS_REPROJECT`;
+    /// `rt_reflect::glass_reproject_from_args`). Compiled in only with it: `ALL` and `NONE`
+    /// leave it false.
+    pub glass_reproject: bool,
     /// (`--car-rt`) Traced reflections on the near cars' lacquer, glass and bare metal
     /// (agents_rt.wgsl; agents.rs `car_rt_source`, `AgentsGpu::enable_car_rt`): the cars' own
     /// traced pipelines are made only with it (and the traced scene), the agents' other
@@ -2301,6 +2307,7 @@ impl ShaderFeatures {
         night_light: false,
         window_glass: false,
         traced_windows: false,
+        glass_reproject: false,
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
@@ -2371,6 +2378,7 @@ impl ShaderFeatures {
         night_light: false,
         window_glass: false,
         traced_windows: false,
+        glass_reproject: false,
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
@@ -2496,6 +2504,7 @@ impl ShaderFeatures {
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             traced_windows: crate::rt_reflect::traced_windows_from_args(),
+            glass_reproject: o.glass_rt && crate::rt_reflect::glass_reproject_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
             interior_volumes: o.interior_volumes,
@@ -3007,6 +3016,8 @@ fn sf_select_full(
         "WINDOW_GLASS_ALL" => f.window_glass,
         // (`--traced-windows`) the windows the traced glass reflection meets (rt_reflect.wgsl)
         "TRACED_WINDOWS" => f.traced_windows,
+        // (`--glass-reproject`, opt-in, with `--glass-rt`) the glass's history read where its reflection was (sky_resolve.wgsl)
+        "GLASS_REPROJECT" => f.glass_reproject,
         // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
         "RT_CONTACT" => f.rt_contact,
         // (`--interior-volumes`) multi-volume interior lighting: `INTERIOR_VOLUMES` in city near/blend/probe
@@ -3827,9 +3838,22 @@ const BLEND_GLASS_RT_HOOK: &str = r#"    // (`--glass-rt`) inline 3D hardware ra
             }
             let b_max = 32.0 / max(look.key.w, 0.15);
             b_rad = clamp(max(b_rad, vec3<f32>(0.0)), vec3<f32>(0.0), vec3<f32>(b_max));
+// sf:GLASS_REPROJECT+
+            // (`--glass-reproject`) how far down this pixel's ray the reflection's mirror image lies (the
+            // pane, then the ray from it to the hit; 10 km for the sky), for the resolve's history
+            // (sky_resolve.wgsl `rs_glass_prev_uv`), at the pixel this fragment shades (a pane behind
+            // the opaque scene never gets here: the entry discards it, look.rs `city_shader_source_blend_rt`).
+            let b_px = clamp(vec2<i32>(floor(lk_glass_frag.xy)), vec2<i32>(0), vec2<i32>(textureDimensions(lk_glass_hit)) - 1);
+            let b_img = select(1.0e4, b_hit.t + length(b_orig - world), b_hit.hit);
+            textureStore(lk_glass_hit, b_px, vec4<f32>(b_vd + b_img, 0.0, 0.0, 0.0));
+// sf:end
             // Double-pane IGU Fresnel (`2R / (1 + R)`); real 3D rays already resolve geometric occlusion.
             let b_r1 = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - max(dot(n, v), 1e-3), 4.0);
-            let b_igu = (2.0 * b_r1) / (vec3<f32>(1.0) + b_r1);
+            var b_igu = (2.0 * b_r1) / (vec3<f32>(1.0) + b_r1);
+            if (RM_PANE_PHYS && lk_pane_clear) {
+                // (`--pane-reflectance`) a clear pane: the clear unit's reflectance from its glass (rooms.wgsl `rm_pane_igu`)
+                b_igu = vec3<f32>(rm_pane_igu(max(dot(n, v), 1e-3)));
+            }
             let b_fade = 1.0 - smoothstep(180.0, 220.0, b_vd);
             indirect_s = mix(indirect_s, b_rad * max(fss, b_igu) * mix(0.86, 1.0, spec_occ), b_fade);
         }
@@ -3893,7 +3917,22 @@ pub fn city_shader_source_blend_rt(rt_scene_group2_wgsl: &str) -> String {
     assert!(base.contains(BLEND_GLASS_RT_MARKER), "look_light.wgsl lost its BLEND_GLASS_RT_HOOK marker");
     let hook = sf_select(BLEND_GLASS_RT_HOOK);
     let spliced = base.replacen(BLEND_GLASS_RT_MARKER, &hook, 1);
-    format!("enable wgpu_ray_query;\n{spliced}\nconst RT_PASS_GI: bool = false;\n{rt_scene_group2_wgsl}")
+    // (`--glass-reproject`) the panes' mirror-image distances (lib.rs `GlassHit`, group 3 of `draw-blend-rt` alone)
+    // and the entry keeps the fragment's own position (pixel and depth) for the hook
+    const FS: &str = "@fragment\nfn fs(in: VOut) -> @location(0) vec4<f32> {\n    return shade(in);\n}";
+    let (spliced, glass_hit) = if f.glass_reproject {
+        assert!(spliced.contains(FS), "draw.wgsl's fs entry changed: the glass reprojection keeps the fragment's position there");
+        // A fragment that stores runs past the depth test it would have failed early, the whole
+        // inline trace included, so the entry makes the same test first (reversed, `GreaterEqual`).
+        let fs = "@fragment\nfn fs(in: VOut) -> @location(0) vec4<f32> {\n    lk_glass_frag = in.clip;\n    let g_px = clamp(vec2<i32>(floor(in.clip.xy)), vec2<i32>(0), vec2<i32>(textureDimensions(lk_glass_depth)) - 1);\n    if (in.clip.z < textureLoad(lk_glass_depth, g_px, 0)) {\n        discard;\n    }\n    return shade(in);\n}";
+        (
+            spliced.replacen(FS, fs, 1),
+            "@group(3) @binding(0) var lk_glass_hit: texture_storage_2d<r32float, write>;\n@group(3) @binding(1) var lk_glass_depth: texture_depth_2d;\nvar<private> lk_glass_frag: vec4<f32>;\n",
+        )
+    } else {
+        (spliced, "")
+    };
+    format!("enable wgpu_ray_query;\n{spliced}\nconst RT_PASS_GI: bool = false;\n{glass_hit}{rt_scene_group2_wgsl}")
 }
 
 /// The city shader with `ambient` of the ambient volume and `shadow` of the sun's shadow lookup compiled in.

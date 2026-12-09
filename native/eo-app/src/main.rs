@@ -1608,6 +1608,10 @@ Display, world, capture, streaming & hardware:\n\
             "--window-glass" | "--no-window-glass" => {}
             // (`--traced-windows`; off by default, in no tier, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
             "--traced-windows" | "--no-traced-windows" => {}
+            // (on; `--no-pane-reflectance` gives clear kit panes the traced windows' own F0 again) read by eo_render::rooms::RoomFixes
+            "--pane-reflectance" | "--no-pane-reflectance" => {}
+            // (opt-in; acts only with `--glass-rt`) read by eo_render::rt_reflect::glass_reproject_from_args
+            "--glass-reproject" | "--no-glass-reproject" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
@@ -3788,6 +3792,17 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// `--pane-reflectance` / `--no-pane-reflectance` (eo-render `rooms::RoomFixes`) parse here,
+    /// with the play look and with `--connect`.
+    #[test]
+    fn the_pane_reflectance_switch_parses_in_every_mode() {
+        for form in ["--pane-reflectance", "--no-pane-reflectance"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
+            assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+    }
+
     /// Every round-3 track's lists, as main.rs accepts them.
     const GG3_LISTS: [&[&str]; 9] = [
         eo_render::pace::GG3_SWITCHES,
@@ -3868,6 +3883,21 @@ mod tests {
         let line = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(!eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--play-look", "--glass-rt", "--window-glass"])), "not in the play look");
         assert!(eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--traced-windows"])));
+    }
+
+    /// `--glass-reproject` / `--no-glass-reproject` (eo-render `rt_reflect::glass_reproject_from_args`,
+    /// read by that crate) parse here, with `--connect` and with `--play` (play.rs); off unless asked for.
+    #[test]
+    fn the_glass_reproject_switch_parses_in_every_mode() {
+        for form in ["--glass-reproject", "--no-glass-reproject"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
+            assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+        let line = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!eo_render::rt_reflect::glass_reproject_in(&line(&["--play", "--play-look"])), "off in the play look");
+        assert!(eo_render::rt_reflect::glass_reproject_in(&line(&["--play", "--glass-reproject"])));
+        assert!(!eo_render::rt_reflect::glass_reproject_in(&line(&["--play", "--no-glass-reproject"])));
     }
 
     /// `--no-city-classes` and `--no-city-glass` (eo-render `CityClasses`, `CityGlass`,

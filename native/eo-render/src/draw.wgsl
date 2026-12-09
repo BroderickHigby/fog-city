@@ -3493,6 +3493,11 @@ fn shade(in: VOut) -> vec4<f32> {
                 m.flags = m.flags | F_BLEND;
                 let tier_a_f0 = select(select(0.082, 0.095, room == 2u), 0.14, m.params.y >= 0.35);
                 lk_win_f0 = select(tier_a_f0, max(tier_a_f0, select(0.098, 0.108, room == 2u)), SF_GLASS_RT);
+                if (RM_PANE_PHYS && SF_GLASS_RT && rm_pane_clear(m.flags, m.params.y, room)) {
+                    // (`--pane-reflectance`) the clear unit's reflectance (rooms.wgsl `rm_pane_igu`)
+                    lk_win_f0 = RM_PANE_IGU_F0;
+                    lk_pane_clear = true;
+                }
                 s.alpha = mix(pane_abs, 1.0, tier_b_blend);
                 rm_emit = vec3<f32>(0.0);
                 if (tier_b_blend > 0.001) {
@@ -3639,6 +3644,11 @@ fn shade(in: VOut) -> vec4<f32> {
                     let pr_f0 = select(select(0.072, 0.080, room == 2u), 0.115, room == 3u);
                     lk_win_f0 = select(pr_f0, 0.145, m.params.y >= 0.35);
                     s.rough = max(s.rough, 0.028);
+                }
+                if (RM_PANE_PHYS && SF_GLASS_RT && rm_pane_clear(m.flags, m.params.y, room)) {
+                    // (`--pane-reflectance`) the clear unit's reflectance (rooms.wgsl `rm_pane_igu`)
+                    lk_win_f0 = RM_PANE_IGU_F0;
+                    lk_pane_clear = true;
                 }
             }
 // sf:end

@@ -715,6 +715,8 @@ var<private> aaa_bldg_top_y: f32 = 0.0;
 // (`--window-sunlight`) Dielectric double-pane F0 override set by draw.wgsl on pure-dielectric windows.
 var<private> lk_win_f0: f32 = 0.0;
 // sf:end
+// (`--pane-reflectance`) set by draw.wgsl on a clear kit pane whose reflectance is the clear unit's.
+var<private> lk_pane_clear: bool = false;
 
 // sf:AAA_BUILDINGS|UNIFIED_REFLECT+
 /// Seamless hemi-octahedral encode matching `sky_clouds.wgsl::vc_hemi_oct_decode`.
@@ -3253,6 +3255,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
 // sf:WINDOW_SUNLIGHT+
     lk_win_f0 = 0.0;
+    lk_pane_clear = false;
 // sf:end
 // sf:RT_SHADOWS+
     var lk_rt_k = vec4<f32>(lk_sun_u * (1.0 - fog), lk_sun_vis);

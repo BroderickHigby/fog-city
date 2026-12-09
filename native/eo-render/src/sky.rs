@@ -941,6 +941,10 @@ struct Targets {
     pyr: Option<crate::sky_reflect::ReflectTargets>,
 }
 
+/// (`--glass-reproject`) the resolve's glass inputs: the RT G-buffer's normal and the opaque
+/// glass's traced reflection, and the transparent panes' mirror-image distances.
+type GlassReprojectViews = (Option<(wgpu::TextureView, wgpu::TextureView)>, Option<wgpu::TextureView>);
+
 struct SceneBinds {
     /// volume[p] writes volume p and reprojects volume 1 - p.
     volume: [wgpu::BindGroup; 2],
@@ -1197,6 +1201,12 @@ pub struct SkyGpu {
     /// (the shader reads it only with SF_CINEMATIC, SKY_CINEMATIC and the far rings drawn).
     far_shadow_bind: Mutex<(u64, Option<wgpu::TextureView>)>,
     far_shadow_stand_in: wgpu::TextureView,
+    /// (`--glass-reproject`) the resolve's bindings 12 and 13: the RT G-buffer's normal and the
+    /// glass's full-resolution traced reflection, and 14: the transparent panes' mirror-image
+    /// distances (`set_glass_reproject`), with a generation that rebuilds the resolve's bind
+    /// groups when their textures change; 1 x 1 stand-ins without.
+    glass_reproject_bind: Mutex<(u64, GlassReprojectViews)>,
+    glass_reproject_stand_in: wgpu::TextureView,
     targets: Mutex<Option<Targets>>,
     state: Mutex<State>,
     pub bytes: u64,
@@ -1673,6 +1683,12 @@ impl SkyGpu {
                 // (lighting, `--lit-fog`) the lit fog's integrated volume and its state word
                 entry(10, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D3, multisampled: false }),
                 entry(11, fs, sbuf(true)),
+                // (`--glass-reproject`) the RT G-buffer's normal and the glass's traced reflection
+                // (`set_glass_reproject`; 1 x 1 stand-ins without them, unread without the feature)
+                entry(12, fs, t2(false)),
+                entry(13, fs, t2(false)),
+                // (`--glass-reproject`) the transparent panes' mirror-image distances (lib.rs `GlassHit`)
+                entry(14, fs, t2(false)),
             ],
         });
         let rm = module("sky_resolve.wgsl", format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"))));
@@ -1860,6 +1876,8 @@ impl SkyGpu {
             lit_fog_bind: Mutex::new((0, None)),
             far_shadow_bind: Mutex::new((0, None)),
             far_shadow_stand_in,
+            glass_reproject_bind: Mutex::new((0, (None, None))),
+            glass_reproject_stand_in: tex(d, "sky-glass-reproject-stand-in", (1, 1), wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING),
             targets: Mutex::new(None),
             state: Mutex::new(State {
                 opts: SkyOptions::off(),
@@ -1939,6 +1957,21 @@ impl SkyGpu {
         let mut b = self.far_shadow_bind.lock().unwrap();
         b.0 += 1;
         b.1 = v.cloned();
+    }
+
+    /// (`--glass-reproject`; called every frame before the resolve) what the resolve reprojects
+    /// the glass's history by: the RT G-buffer's normal and the opaque glass's traced reflection
+    /// (`opaque`), and the transparent panes' mirror-image distances (`panes`), None for the
+    /// stand-ins. The resolve's bind groups are rebuilt only when the textures change (made,
+    /// resized, or the trace started or stopped).
+    pub(crate) fn set_glass_reproject(&self, opaque: Option<(&wgpu::TextureView, &wgpu::TextureView)>, panes: Option<&wgpu::TextureView>) {
+        let next: GlassReprojectViews = (opaque.map(|(n, g)| (n.clone(), g.clone())), panes.cloned());
+        let tex = |v: &GlassReprojectViews| (v.0.as_ref().map(|(n, g)| (n.texture().clone(), g.texture().clone())), v.1.as_ref().map(|p| p.texture().clone()));
+        let mut b = self.glass_reproject_bind.lock().unwrap();
+        if tex(&b.1) != tex(&next) {
+            b.0 += 1;
+            b.1 = next;
+        }
     }
 
     pub(crate) fn set_lit_fog_volume(&self, v: Option<(&wgpu::TextureView, &wgpu::Buffer)>) {
@@ -3613,7 +3646,12 @@ impl SkyGpu {
             let b = self.far_shadow_bind.lock().unwrap();
             (b.0, b.1.clone())
         };
-        let fog_gen = fog_gen.wrapping_add(far_gen << 32);
+        // (`--glass-reproject`) the glass reprojection's generation in the top bits of the key.
+        let (glass_gen, glass_bind) = {
+            let b = self.glass_reproject_bind.lock().unwrap();
+            (b.0, b.1.clone())
+        };
+        let fog_gen = fog_gen.wrapping_add(far_gen << 32) ^ (glass_gen << 48);
         let far_view = far_bind.as_ref().unwrap_or(&self.far_shadow_stand_in);
         if t.scene.as_ref().is_none_or(|(d, h, _)| d != dt || h != ht) || t.lit_fog_gen != fog_gen {
             t.lit_fog_gen = fog_gen;
@@ -3693,6 +3731,9 @@ impl SkyGpu {
                         wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&self.atmo_views[0]) },
                         wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(fog_view) },
                         wgpu::BindGroupEntry { binding: 11, resource: fog_state.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(glass_bind.0.as_ref().map_or(&self.glass_reproject_stand_in, |b| &b.0)) },
+                        wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(glass_bind.0.as_ref().map_or(&self.glass_reproject_stand_in, |b| &b.1)) },
+                        wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(glass_bind.1.as_ref().unwrap_or(&self.glass_reproject_stand_in)) },
                     ],
                 })
             };
@@ -4307,6 +4348,29 @@ mod tests {
         assert!(resolve.contains("rs_fallback_fog(dist, ray)"), "thin-geometry fallback fog must be wired in rs_volume");
         let clouds = crate::wgsl!("sky_clouds.wgsl");
         assert!(clouds.contains("vec3<f32>(1.16, 0.96, 0.62)"), "cl_refl altocumulus sunset tint must match sky_volume.wgsl");
+    }
+
+    /// (`--glass-reproject`) the resolve validates with the glass's reprojection in each TAA
+    /// path (polish, legacy, with TAAU and the camera's resolve), and none of its code is in
+    /// the shader without it.
+    #[test]
+    fn glass_reproject_validates_in_every_taa_path_and_is_absent_when_off() {
+        use crate::look::ShaderFeatures as F;
+        // (the polish path is compiled in beside the legacy one, which stays its runtime fallback)
+        for (label, base, paths) in [
+            ("legacy", F { glass_rt: true, ..F::ALL }, 1),
+            ("polish", F { glass_rt: true, taa_polish: true, ..F::ALL }, 2),
+            ("polish+taau+cam", F { glass_rt: true, taa_polish: true, taau: true, camera: true, camera_bits: crate::cine_post::CAM_BIT_RESOLVE, ..F::ALL }, 2),
+        ] {
+            let on = crate::look::with_shader_features(F { glass_reproject: true, ..base }, || crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl")));
+            assert_eq!(on.matches("rs_glass_history(h,").count(), paths, "{label}: every compiled TAA path reads it");
+            assert!(on.contains("var rs_gb_n") && !on.contains("// sf:"), "{label}");
+            let common = crate::look::with_shader_features(F { glass_reproject: true, ..base }, crate::look::look_common_source);
+            let (m, _) = validate_wgsl(&format!("sky_resolve glass_reproject ({label})"), &format!("{common}\n{on}"));
+            assert!(m.entry_points.iter().any(|e| e.name == "resolve_fs"), "{label}");
+            let off = crate::look::with_shader_features(base, || crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl")));
+            assert!(!off.contains("rs_glass") && !off.contains("rs_gb_n"), "{label}: off, none of its code");
+        }
     }
 
     #[test]
