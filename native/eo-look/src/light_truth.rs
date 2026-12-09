@@ -18,6 +18,12 @@ pub struct LightTruth {
     /// is off at once (`data/light-ledger.json`): the frame with sourced
     /// light only. Off by default; off is today's frame.
     pub true_dark: bool,
+    /// `--luminance-view` (plan LI0.5): the camera writes the scene's log2
+    /// luminance, exposed by the hour's exposure, before the meter, the local
+    /// exposure and the display curve (look_cine_camera.wgsl, `cam2.z` 2),
+    /// over -16 .. +10 stops in red (coarse) and green (fine). Also on with
+    /// the old `EO_CAM_DEBUG=2`. Off by default; a debug view, not a look.
+    pub luminance_view: bool,
 }
 
 impl LightTruth {
@@ -29,7 +35,13 @@ impl LightTruth {
             .and_then(|i| args.get(i + 1))
             .and_then(|y| y.parse::<i32>().ok())
             .unwrap_or_else(wall_clock_year);
-        Self { real_sun: has("--real-sun") && !has("--no-real-sun"), sun_year: year, true_dark: has("--true-dark") && !has("--no-true-dark") }
+        let env_view = std::env::var("EO_CAM_DEBUG").map(|v| v.trim() == "2").unwrap_or(false);
+        Self {
+            real_sun: has("--real-sun") && !has("--no-real-sun"),
+            sun_year: year,
+            true_dark: has("--true-dark") && !has("--no-true-dark"),
+            luminance_view: (has("--luminance-view") || env_view) && !has("--no-luminance-view"),
+        }
     }
 }
 
@@ -97,10 +109,11 @@ pub fn report() -> String {
     let t = light_truth();
     let (g, n) = true_dark_coverage();
     format!(
-        "light-truth: true_dark {} (ledger: {g} of {n} open rows gated), real_sun {} (year {})",
+        "light-truth: true_dark {} (ledger: {g} of {n} open rows gated), real_sun {} (year {}), luminance_view {}",
         if t.true_dark { "on" } else { "off" },
         if t.real_sun { "on" } else { "off" },
-        t.sun_year
+        t.sun_year,
+        if t.luminance_view { "on" } else { "off" }
     )
 }
 
@@ -168,5 +181,6 @@ mod tests {
         assert!(a(&["--true-dark"]).true_dark && !a(&["--true-dark", "--no-true-dark"]).true_dark);
         let r = a(&["--real-sun", "--sun-year", "2028"]);
         assert!(r.real_sun && r.sun_year == 2028);
+        assert!(a(&["--luminance-view"]).luminance_view && !a(&["--luminance-view", "--no-luminance-view"]).luminance_view);
     }
 }

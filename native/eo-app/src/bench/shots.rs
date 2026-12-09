@@ -1234,6 +1234,7 @@ fn light_truth_json(hour: f64) -> Value {
     let o = eo_look::sun::real_sun_at(t.sun_year, day, hour);
     json!({
         "true_dark": t.true_dark,
+        "luminance_view": t.luminance_view,
         "ledger_open_rows": open,
         "ledger_rows_gated": gated,
         "real_sun": t.real_sun,

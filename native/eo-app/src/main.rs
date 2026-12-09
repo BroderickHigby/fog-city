@@ -974,7 +974,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
             "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
             // (plan LI0, LI1; opt-in) read by eo_look::light_truth::light_truth
-            "--real-sun" | "--no-real-sun" | "--true-dark" | "--no-true-dark" => {}
+            "--real-sun" | "--no-real-sun" | "--true-dark" | "--no-true-dark" | "--luminance-view" | "--no-luminance-view" => {}
             "--sun-year" => {
                 val()?;
             }

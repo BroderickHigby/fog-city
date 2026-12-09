@@ -2807,6 +2807,11 @@ impl CineGpu {
         if camera && eo_look::light_truth::light_truth().true_dark {
             true_dark_camera(&mut u);
         }
+        // (`--luminance-view`, plan LI0.5) the scene's log2 luminance in place of the picture
+        // (look_cine_camera.wgsl `cine_camera`, `cam2.z` > 1.5: before the meter and the curve).
+        if camera && eo_look::light_truth::light_truth().luminance_view {
+            u.cam2[2] = 2.0;
+        }
         // (`--npc-hero`) the portrait focus in the bloom's spare words (look_cine_camera.wgsl `cam_coc`).
         if camera && crate::look::shader_features().portrait_dof {
             if let Some((focus_m, f_num)) = *self.portrait_dof.lock().unwrap() {
