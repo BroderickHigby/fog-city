@@ -59,33 +59,46 @@ fn pd_factor(in: PkOut) -> f32 {
         n = -n;
     }
     let up = smoothstep(PD_UP_MIN, PD_UP_FULL, n.y);
-    if (up <= 0.0) {
+    let g = P + look.cam_pos.xyz;
+    let dy = g.y - in.world.w;
+    // the band within `PK_LIFT_M` of the feet's height, whatever way it
+    // faces (a sole's edge, the foot of a kerb's face): the city pass's quad
+    // darkened it as the ground under it, and so does this, from the point
+    // straight below at the feet's height (without it a lit rim showed
+    // between the soles and their halo).
+    let low = abs(dy) <= PK_LIFT_M;
+    if (up <= 0.0 && !low) {
         return 1.0;
     }
-    let g = P + look.cam_pos.xyz;
     let off = g.xz - in.body.xz;
     if (max(abs(off.x), abs(off.y)) >= in.body.w) {
         return 1.0;
     }
-    let dy = g.y - in.world.w;
     if (dy < -PK_DEPTH_BELOW_M || dy > PK_DEPTH_ABOVE_M) {
         return 1.0;
     }
     pk_decode(in);
+    var f_low = 1.0;
+    if (low && up < 1.0) {
+        f_low = pk_factor_at(in, vec3<f32>(g.x, in.world.w, g.z), vec3<f32>(0.0, 1.0, 0.0));
+    }
+    if (up <= 0.0) {
+        return f_low;
+    }
     // the height of the feet's root over this pixel's own plane, along its
     // normal: about zero for the ground the person stands on, flat or sloping
     // (on a 20 % grade the ground 0.15 m uphill of the root is 3 cm over it,
     // so a test on the world height alone took it for a shoe and left a lit
     // line under the soles), the shoe's height and more for the shoe's upper.
     let lift = dot(g - vec3<f32>(in.body.x, in.world.w, in.body.z), n);
-    if (lift > PD_BODY_LIFT_M) {
+    if (lift > PD_BODY_LIFT_M && !low) {
         for (var k = 0u; k < PK_PARTS; k = k + 1u) {
             if (pd_seg(g, pk_a[k].xyz, pk_b[k]) < pk_a[k].w * PD_BODY_GROW + PD_BODY_PAD_M) {
                 return 1.0; // the person's own surface
             }
         }
     }
-    return mix(1.0, pk_factor_at(in, g, n), up);
+    return mix(f_low, pk_factor_at(in, g, n), up);
 }
 
 @fragment
