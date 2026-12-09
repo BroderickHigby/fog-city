@@ -2377,6 +2377,21 @@ tests load the machine at the same time (a few millimetres of prediction
 drift; a joining world may insert its collision tiles in a timing-dependent
 order).
 
+### Tests in CI
+
+The Tests workflow runs the tests that need no GPU on GitHub's Linux
+runners ([AGENTS.md](../AGENTS.md#tests-in-ci) says when and what). The
+list above is the Mac's. On the runner more tests fail, and the renderer's
+GPU tests fail for want of an adapter: `scripts/ci/test-expectations.txt`
+records each, the defects with their failure messages. A few GPU tests
+instead return early and pass when there is no adapter, so in CI they check
+nothing and only a Mac runs them: eo-render's
+`rt_spike::ray_queries_on_real_city_geometry` (`SKIP: no GPU adapter`) and
+eo-ui's `ui_clipper_kiosk_full_lifecycle_blur_purchase_and_dismiss`. The
+Metal shader translation checks in eo-render's `cine_post` and
+`light_balance` tests (naga's MSL writer) build on macOS only; on Linux
+those tests check the WGSL alone.
+
 ## Known issues
 
 - The eight failing tests and the flaky network test above.
