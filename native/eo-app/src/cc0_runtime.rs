@@ -240,12 +240,13 @@ impl Cc0Runtime {
                 // (SU2 audit) which materials draw no scan, and why
                 let cov = rc::coverage(materials, &mats);
                 eprintln!(
-                    "cc0 coverage: {} of {} materials draw a scan, {} glass, {} without one (kit bakes {}, vertex colour {}, own UV0 maps {}, flat {}); kit without a scan: {:?}",
+                    "cc0 coverage: {} of {} materials draw a scan, {} glass, {} without one (kit bakes {}, vertex colour by design {}, vertex colour with no class {}, own UV0 maps {}, flat {}); kit without a scan: {:?}",
                     cov.mapped,
                     cov.total,
                     cov.glass,
                     cov.unmapped(),
                     cov.kit_no_scan.values().sum::<usize>(),
+                    cov.vertex_excluded,
                     cov.vertex_no_scan.values().sum::<usize>(),
                     cov.uv0_own_maps,
                     cov.flat.values().sum::<usize>(),

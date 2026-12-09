@@ -552,6 +552,8 @@ pub struct Switches {
     global_patina: Option<bool>,
     // (`--ms-ggx` / `--no-ms-ggx`, SU1) the GGX lobe's multiple-scattering term (eo-render brdf.rs; opt-in, off in all tiers).
     ms_ggx: Option<bool>,
+    // (`--kit-scan-gaps` / `--no-kit-scan-gaps`, SU2) kit finishes with no scan take their kind's scan class (eo-render cc0.rs; opt-in).
+    kit_scan_gaps: Option<bool>,
     subway_seen: bool,
     // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
     neon_lights: Option<bool>,
@@ -951,6 +953,10 @@ impl Switches {
             }
             "--ms-ggx" | "--no-ms-ggx" => {
                 self.ms_ggx = Some(flag == "--ms-ggx");
+                0
+            }
+            "--kit-scan-gaps" | "--no-kit-scan-gaps" => {
+                self.kit_scan_gaps = Some(flag == "--kit-scan-gaps");
                 0
             }
             "--subway" | "--no-subway" => {
@@ -1531,6 +1537,7 @@ impl Switches {
         a.look.radiance_cache = self.radiance_cache.unwrap_or(false);
         a.look.global_patina = self.global_patina.unwrap_or(false);
         a.look.ms_ggx = self.ms_ggx.unwrap_or(false); // (`--ms-ggx`) opt-in on every tier and the play look
+        a.look.kit_scan_gaps = self.kit_scan_gaps.unwrap_or(false); // (`--kit-scan-gaps`) opt-in on every tier and the play look
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
         // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
         // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
@@ -1601,6 +1608,7 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         m.insert("radiance_cache".into(), args.look.radiance_cache.into());
         m.insert("global_patina".into(), args.look.global_patina.into());
         m.insert("ms_ggx".into(), args.look.ms_ggx.into());
+        m.insert("kit_scan_gaps".into(), args.look.kit_scan_gaps.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
         m.insert("render_scale".into(), args.look.sky.render_scale.into());
@@ -2124,6 +2132,17 @@ mod tests {
         assert!(!parse(&["--ms-ggx", "--no-ms-ggx"]).look.ms_ggx);
         assert!(parse(&["--no-ms-ggx", "--ms-ggx"]).look.ms_ggx);
         assert_eq!(lighting_json(&parse(&["--play-look", "--ms-ggx"]))["ms_ggx"], true);
+    }
+
+    /// (`--kit-scan-gaps`, SU2) off on every tier and the play look; the last of the pair wins.
+    #[test]
+    fn kit_scan_gaps_is_opt_in() {
+        for line in [&[][..], &["--quality", "hyper"], &["--play-look"]] {
+            assert!(!parse(line).look.kit_scan_gaps, "{line:?}");
+        }
+        assert!(parse(&["--play-look", "--kit-scan-gaps"]).look.kit_scan_gaps);
+        assert!(!parse(&["--kit-scan-gaps", "--no-kit-scan-gaps"]).look.kit_scan_gaps);
+        assert_eq!(lighting_json(&parse(&["--play-look", "--kit-scan-gaps"]))["kit_scan_gaps"], true);
     }
 
     #[test]
