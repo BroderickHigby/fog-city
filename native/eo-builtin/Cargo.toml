@@ -1,0 +1,13 @@
+[package]
+name = "eo-builtin"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "The copies of the crates' data tables built into the binaries, the fallback of eo_data::tables"
+publish = false
+
+[dependencies]
+eo-data = { path = "../eo-data" }
+
+[dev-dependencies]
+serde_json = "1.0.154"

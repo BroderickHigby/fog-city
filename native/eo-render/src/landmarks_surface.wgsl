@@ -126,9 +126,9 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
         return;
     }
     if (kind >= LM_LAKE && kind <= LM_LITTORAL) {
+        if (kind == LM_LITTORAL) { park_littoral(s, world, dpx, dpy, bank_distance); return; }
+        if (kind == LM_LAKE) { park_lake(s, world, dpx, dpy); return; }
         if (SF_PARK_MATERIALS) {
-            if (kind == LM_LITTORAL) { park_littoral(s, world, dpx, dpy, bank_distance); }
-            if (kind == LM_LAKE) { park_lake(s, world, dpx, dpy); }
             if (kind == LM_PARK_TRAIL) {
                 let canopy = (*s).albedo.b;
                 let edge = min(bank_distance, (*s).albedo.g) * (16.0/0.48);
@@ -1940,15 +1940,29 @@ fn lm_conservatory_water(
     dpy: vec3<f32>,
 ) {
     // Mirror-dark obsidian-emerald Conservatory lily-pool & dome basin water:
-    // consistent animated capillary ripple normals, physical water Fresnel reflecting the deep glassy
-    // vault & crisp bright white Victorian arches, dark emerald bank reflections, and subtle shallow caustics.
+    // calm capillary ripples coupled to live `LiquidGpu` ripples (drips, lily-pad disturbances),
+    // physical water Fresnel reflecting live RT+SSR Victorian arches & palms at grazing angles,
+    // and refracted shallow Victorian dressed-limestone basin floor + animated caustics at steep gaze.
     let t = skyu.wet.w;
-    let eps = clamp(max(length(dpx.xz), length(dpy.xz)) * 0.85, 0.004, 0.035);
+    let fp_pool = max(length(dpx.xz), length(dpy.xz));
+    let eps = clamp(fp_pool * 0.85, 0.004, 0.035);
     let h0 = lm_pool_ripple_h(world.xz, t);
     let hx = lm_pool_ripple_h(world.xz + vec2<f32>(eps, 0.0), t);
     let hz = lm_pool_ripple_h(world.xz + vec2<f32>(0.0, eps), t);
-    let sx = clamp((hx - h0) / eps, -0.05, 0.05);
-    let sz = clamp((hz - h0) / eps, -0.05, 0.05);
+    var sx = clamp((hx - h0) / eps, -0.05, 0.05);
+    var sz = clamp((hz - h0) / eps, -0.05, 0.05);
+    var lq_energy = 0.0;
+    // (`--liquid-physics`) Couple dynamic ripples from drips, lily pads, and splashes cleanly into
+    // Conservatory pools so live RT+SSR glasshouse reflections undulate naturally.
+    if (lq_active()) {
+        let lq_w = lq_window_w(world.xz);
+        if (lq_w > 0.01) {
+            let lg = clamp(lq_grad_h(world.xz) * (1.15 * lq_w), vec2<f32>(-0.18), vec2<f32>(0.18));
+            sx = sx + lg.x;
+            sz = sz + lg.y;
+            lq_energy = length(lg);
+        }
+    }
     let wn = normalize(vec3<f32>(n.x - sx, n.y, n.z - sz));
 
     let v = normalize(frame.cam_pos.xyz - world);
@@ -1960,16 +1974,48 @@ fn lm_conservatory_water(
     // lily pool views reflect crisp luminous white Victorian arches across deep obsidian-emerald liquid glass.
     let fres = clamp(0.048 + 0.90 * pow(1.0 - nv, 3.8), 0.048, 0.94);
 
-    // Deep obsidian-emerald absorption + subtle sunlit underwater limestone caustics visible at steep gaze.
+    // Shallow clear freshwater clarity (~0.48-0.62 m): Snell-refracted dressed Victorian limestone
+    // basin slabs + mossy mortar patina + animated caustics visible at steep gaze, fading cleanly
+    // into deep obsidian-emerald mirror reflections at grazing angles.
     let calm_v = 0.5 + 0.5 * lm_noise(vec3<f32>(world.x * 1.4, 0.6, world.z * 1.4));
-    let depth_col = mix(vec3<f32>(0.0010, 0.0060, 0.0040), vec3<f32>(0.0026, 0.0118, 0.0072), calm_v);
-    let refr_xz = world.xz - v.xz * 0.38;
-    let c1 = abs(lm_noise(vec3<f32>(refr_xz.x * 3.8 + t * 0.22, 0.4, refr_xz.y * 3.8 - t * 0.16)));
-    let c2 = abs(lm_noise(vec3<f32>(refr_xz.x * 6.4 - t * 0.18, 2.7, refr_xz.y * 6.1 + t * 0.24)));
-    let caustic_net = pow(1.0 - min(c1, c2), 4.8);
+    let depth_col = mix(vec3<f32>(0.0014, 0.0072, 0.0048), vec3<f32>(0.0036, 0.0145, 0.0088), calm_v);
+    let cos_t = sqrt(max(1.0 - (1.0 - nv * nv) / (1.333 * 1.333), 0.08));
+    let basin_depth = 0.48 + 0.14 * calm_v;
+    let refr_xz = world.xz - v.xz * (basin_depth * 0.58 / cos_t) + vec2<f32>(sx, sz) * (basin_depth * 0.44);
+
+    // Dressed submerged Victorian limestone masonry floor (running-bond 0.56 x 0.38 m slabs,
+    // footprint-filtered so distant basin views stay smooth with zero aliasing).
+    let slab_vis = 1.0 - lm_ss(0.014, 0.085, fp_pool);
+    let row_i = floor(refr_xz.y / 0.38);
+    let slab_q = vec2<f32>((refr_xz.x + fract(row_i * 0.5) * 0.28) / 0.56, refr_xz.y / 0.38);
+    let slab_id = floor(slab_q);
+    let slab_f = fract(slab_q);
+    let seam_d = min(min(slab_f.x, 1.0 - slab_f.x) * 0.56, min(slab_f.y, 1.0 - slab_f.y) * 0.38);
+    let seam_m = (1.0 - lm_ss(0.006, 0.022 + fp_pool * 0.55, seam_d)) * slab_vis;
+    let slab_h = lm_cell_hash(vec3<f32>(slab_id.x, slab_id.y, 7.0));
+    let stone_grain = 0.5 + 0.5 * lm_noise(vec3<f32>(refr_xz.x * 6.5, 1.3, refr_xz.y * 6.5));
+    let algae_n = 0.5 + 0.5 * lm_noise(vec3<f32>(refr_xz.x * 2.1, 4.7, refr_xz.y * 2.1));
+    let limestone = mix(vec3<f32>(0.11, 0.135, 0.112), vec3<f32>(0.21, 0.228, 0.178), slab_h)
+                  * (0.82 + 0.34 * stone_grain);
+    let mortar_moss = vec3<f32>(0.026, 0.052, 0.028) * (0.78 + 0.44 * algae_n);
+    var basin_floor = mix(limestone, mortar_moss, clamp(seam_m * 0.82 + smoothstep(0.58, 0.88, algae_n) * 0.30, 0.0, 0.90));
+
+    // Animated sunlit caustic web warped by both calm capillary ripples and live `LiquidGpu` slopes.
+    let c_xz = refr_xz + vec2<f32>(sx, sz) * 0.65;
+    let c1 = abs(lm_noise(vec3<f32>(c_xz.x * 3.6 + t * 0.24, 0.4, c_xz.y * 3.6 - t * 0.17)));
+    let c2 = abs(lm_noise(vec3<f32>(c_xz.x * 6.2 - t * 0.19, 2.7, c_xz.y * 5.9 + t * 0.25)));
+    let caustic_net = pow(1.0 - min(c1, c2), 4.2);
+    let ripple_boost = clamp(1.0 + (sx + sz) * 2.8 + lq_energy * 2.2, 0.72, 1.55);
     let sun_up = lm_ss(0.05, 0.42, look.key_dir.y);
     let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
-    let caustic_emit = vec3<f32>(0.014, 0.048, 0.028) * look.key.xyz * (caustic_net * sun_up * (1.0 - fres) * (1.0 - fres) * 0.085 * env_i);
+
+    // Beer-Lambert emerald-jade transmission visible at steep gaze, vanishing toward grazing angles.
+    let path_len = basin_depth / cos_t;
+    let absorb = exp(-path_len * vec3<f32>(1.45, 0.68, 0.94));
+    let steep_vis = lm_ss(0.16, 0.56, nv) * (1.0 - fres);
+    let basin_trans = basin_floor * absorb * (0.85 + 0.75 * caustic_net * sun_up * ripple_boost);
+    let caustic_emit = vec3<f32>(0.026, 0.072, 0.044) * look.key.xyz
+        * (caustic_net * ripple_boost * sun_up * steep_vis * (1.0 - fres) * 0.14 * env_i);
 
     // Unified AAA indoor water tag (`ENV_INDOOR_WATER`): supplies `vault_refl` to `look_light.wgsl`
     // as the off-screen fallback behind real SSR (Medium / High no-RT) and hands 100% of specular
@@ -1978,10 +2024,10 @@ fn lm_conservatory_water(
     lm_water_env = vault_refl;
     rm_emit = rm_emit + caustic_emit;
 
-    (*s).albedo = depth_col * 0.38;
+    (*s).albedo = mix(depth_col * 0.44, basin_trans, steep_vis * 0.78);
     (*s).ao = 0.90;
     (*s).n = wn;
-    (*s).rough = 0.022;
+    (*s).rough = clamp(0.022 + min(lq_energy * 0.055, 0.038), 0.020, 0.068);
     (*s).metal = 0.0;
     (*s).env = ENV_INDOOR_WATER;
 // sf:AAA_BUILDINGS+

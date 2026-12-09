@@ -277,6 +277,23 @@ impl CineUniform {
         self.cam1[1] = (w1 + (CAM_GARAGE_INDOOR_WINDOW[1] - w1) * t) as f32;
         self.cam8[2] *= 1.0 - w;
         self.cam8[3] *= 1.0 - w;
+        if crate::garage_lights::cinematic() {
+            // (`--garage-cinematic`) eliminate veiling-glare black-floor lift inside covered decks
+            // so shaded bays and tyre crevices anchor to true filmic black, and slightly sharpen
+            // local midtone micro-contrast across worn concrete and painted columns.
+            self.cam5[0] *= 1.0 - w;
+            self.cam3[2] += (0.07 * t) as f32;
+        }
+        if crate::garage_lights::ref_lookdev() && !crate::look::shader_features().photoreal {
+            // (`--ref-lookdev`, Docs/GAME-REF-AUDIT.md; `--photoreal`'s camera terms take precedence) Night covered-deck moody practical exposure:
+            // pull night auto-exposure down so unlit soffit bays stay rich dark charcoal while
+            // localized overhead LED pools and grazing concrete floor reflections read crisply,
+            // and keep daytime indoor exposure balanced with crisp shadow anchor (`p05 ~ 17`).
+            let night_t = (w as f64) * (1.0 - day);
+            self.cam1[2] = (self.cam1[2] as f64 - 1.20 * night_t + 0.04 * t) as f32;
+            self.cam0[0] = (self.cam0[0] as f64 + (0.89 - self.cam0[0] as f64) * night_t) as f32;
+            self.cam5[0] *= 1.0 - w;
+        }
     }
 
     /// (`--station-patina`) Adapt the camera meter, white balance, and local exposure for an eye
@@ -368,6 +385,28 @@ impl CineUniform {
         }
         if bits & CAM_BIT_SUNLIT != 0 {
             u.cam8[2] = day_share(sun_alt_deg) as f32;
+        }
+        if crate::garage_lights::ref_lookdev() && !crate::look::shader_features().photoreal {
+            // (`--ref-lookdev`, Docs/GAME-REF-AUDIT.md; `--photoreal`'s camera terms take precedence) Open California midday outdoor key & highlight
+            // headroom so sunlit concrete, asphalt, and vehicles reach real-world 35mm luminosity
+            // (`p50 ~ 125-138`, `p95 ~ 195`) without clipping, keeping crisp print shadow contrast
+            // and black floor strictly f(0)=0.
+            let day = day_share(sun_alt_deg);
+            u.cam1[2] += (0.82 * day) as f32;
+            u.cam0[2] += (0.86 * day) as f32;
+            u.cam0[0] += (0.12 * day) as f32;
+            u.cam3[1] += (0.55 * day) as f32;
+            u.cam5[0] *= (1.0 - day) as f32;
+        }
+        let le_ev = crate::light_env::current().exposure_ev as f64;
+        if le_ev.abs() > 1e-4 {
+            // (`EO_EXPOSURE_EV`) Global camera exposure offset (day & night, f(0)=0 preserved).
+            u.cam1[2] = (u.cam1[2] as f64 + le_ev) as f32;
+            if le_ev > 0.0 {
+                u.cam0[2] = (u.cam0[2] as f64 + le_ev) as f32;
+            } else {
+                u.cam1[3] = (u.cam1[3] as f64 - le_ev) as f32;
+            }
         }
         if bits & CAM_BIT_SHADE_BAL != 0 {
             u.cam8[3] = day_share(sun_alt_deg) as f32;
@@ -3749,6 +3788,20 @@ mod tests {
         assert!((inside_night.cam1[0] - base_night.cam1[0]).abs() < 1e-6, "night window lo unchanged");
         assert!((inside_night.cam1[1] - base_night.cam1[1]).abs() < 1e-6, "night window hi unchanged");
         assert!((inside_night.cam1[2] - base_night.cam1[2]).abs() < 1e-6, "night comp unchanged");
+
+        // Verify `--garage-cinematic` glare-floor suppression & local contrast boost toggle cleanly.
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        crate::garage_lights::set_cinematic(true);
+        let mut cine_on = base_day;
+        cine_on.apply_garage_indoor(1.0, 52.0);
+        assert!(cine_on.cam5[0].abs() < 1e-6, "cinematic indoor suppresses veiling glare lift");
+        assert!(cine_on.cam3[2] > base_day.cam3[2], "cinematic indoor adds local contrast");
+        crate::garage_lights::set_cinematic(false);
+        let mut cine_off = base_day;
+        cine_off.apply_garage_indoor(1.0, 52.0);
+        crate::garage_lights::set_cinematic(true);
+        assert!((cine_off.cam5[0] - base_day.cam5[0]).abs() < 1e-6, "no-garage-cinematic keeps glare");
+        assert!((cine_off.cam3[2] - base_day.cam3[2]).abs() < 1e-6, "no-garage-cinematic keeps contrast");
     }
 
     #[test]

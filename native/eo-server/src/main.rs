@@ -99,6 +99,8 @@ fn server_config(f: &Flags) -> Result<ServerConfig> {
 }
 
 fn main() -> Result<()> {
+    // the data tables' built-in copies, before anything reads a table (eo_data::tables; `--no-live-data`)
+    eo_builtin::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let f = Flags { args: args.clone() };
     // `--street-tapers` / `--no-street-tapers` before any street world is built (eo-street

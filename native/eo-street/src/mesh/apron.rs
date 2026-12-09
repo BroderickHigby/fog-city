@@ -56,6 +56,7 @@ pub(crate) struct Apron {
     banks: RoadOpenings,
     owners: Option<(Key, Key)>,
 }
+crate::world_cache::codec_struct!(Apron { tiles, banks, owners });
 
 impl Apron {
     pub(crate) fn fit_curb(plan: &mut crate::Plan, city: &crate::StreetCity) {

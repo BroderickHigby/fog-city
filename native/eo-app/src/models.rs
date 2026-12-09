@@ -443,7 +443,16 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let kit_default = (args.kit_vertices, args.kit_indices, args.kit_objects) == KIT_ARENA_DEFAULT;
     let glass_mul: u32 = if eo_render::city_glass_active() { 2 } else { 1 };
     let near_mul: u32 = if eo_render::city_glass_active() && eo_render::hybrid_rooms::enabled() { 3 } else { glass_mul };
-    let kit_near = (sized && kit_default).then_some((VD_KIT_NEAR.0, VD_KIT_NEAR.1, VD_KIT_NEAR.2 * near_mul));
+    let (near_v, near_i) = if eo_kit::garages::enabled() {
+        // (`--garage-structures`) Multi-storey open garages (e.g. 7-level 833 Mission St,
+        // ~2.07 M vertices / 3.48 M indices at RUNG_NEAR) push dense downtown near-tile
+        // peaks past the default 3.5 M / 5.4 M budget, which otherwise defers the garage
+        // tile to RUNG_MID (dropping ceiling services, fire cabinets, corner guards & litter).
+        (VD_KIT_NEAR.0 + 3_000_000, VD_KIT_NEAR.1 + 5_000_000)
+    } else {
+        (VD_KIT_NEAR.0, VD_KIT_NEAR.1)
+    };
+    let kit_near = (sized && kit_default).then_some((near_v, near_i, VD_KIT_NEAR.2 * near_mul));
     let (kit_v, kit_i, kit_o) = match kit_near {
         Some(n) => (VD_KIT_MID.0 + n.0, VD_KIT_MID.1 + n.1, VD_KIT_MID.2 * glass_mul + n.2),
         None => (args.kit_vertices, args.kit_indices, args.kit_objects * glass_mul),
@@ -931,10 +940,16 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // Unified camera-local 2D liquid solver bed source (works for ocean/beaches, wet sand,
     // inland park lakes/ponds, and street/sidewalk puddles even when `--no-water` is set).
     if args.look.liquid_physics {
+        let extra_bank_sdf = world.park.clone().map(|park| {
+            let f: eo_render::liquid::InlandBankSdfFn = std::sync::Arc::new(move |x, z, max_d| park.lake_bank_sdf_at(x, z, max_d));
+            f
+        });
         r.attach_liquid_bed(eo_render::liquid::LiquidBedSource {
             elevation: std::sync::Arc::new(world.elevation.clone()),
             shore: world.water.as_deref().map(|w| std::sync::Arc::new(w.field.clone())),
             sea_level_y: eo_water::shoreline::SEA_LEVEL_Y as f32,
+            inland_water: world.inland_water.clone(),
+            extra_bank_sdf,
         });
     }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain
@@ -1290,27 +1305,39 @@ pub type KitCityRx = std::sync::mpsc::Receiver<Result<(std::sync::Arc<eo_kit::ci
 /// (`--shop-light`) The shop windows' lights and (stage N2) the rooms' fronts table.
 pub type ShopLights = (Vec<eo_render::shop_lights::GpuShopLight>, Vec<[u32; 4]>);
 
+/// (`--shop-light`, `--neon-lights`) How this run uses the shop lights' cache:
+/// `<cache>/shop-lights/` (none with `--no-cache`), read unless `--no-shop-light-cache`.
+pub fn shop_light_cache(args: &Args) -> eo_render::shop_light_cache::CacheUse {
+    eo_render::shop_light_cache::CacheUse { dir: cache_dir(args), read: args.shop_light_cache }
+}
+
 /// (`--shop-light`, `--neon-lights`) Place the shop windows' & neon signs' lights at `(level, neon)`
 /// on a thread of their own as soon as the planner's city arrives on `city`, which is handed
 /// on unchanged (the first receiver); the lights arrive on the second. The
 /// load starts it the moment the city is spawned (main.rs `load_world`), so
 /// the placement runs beside the rest of the load, not after the renderer.
-pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::KitSet>, level: u8, neon: bool) -> (KitCityRx, std::sync::mpsc::Receiver<ShopLights>) {
+/// A placement for the same inputs is read from `cache` instead
+/// (eo-render shop_light_cache.rs), and one placed here is written to it.
+pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::KitSet>, level: u8, neon: bool, cache: eo_render::shop_light_cache::CacheUse) -> (KitCityRx, std::sync::mpsc::Receiver<ShopLights>) {
     let (city_tx, city_out) = std::sync::mpsc::channel();
     let (tx, out) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         eo_render::hitch::worker_started();
         let Ok(r) = city.recv() else { return };
-        let kc = r.as_ref().ok().map(|(kc, _)| kc.clone());
+        let kc = r.as_ref().ok().map(|(kc, key)| (kc.clone(), key.clone()));
         let _ = city_tx.send(r);
-        let Some(kc) = kc else { return };
-        let (lights, fronts, st) = eo_render::shop_lights::build_with_fronts_and_neon(&kc, &set, level, neon, SHOP_LIGHT_THREADS);
+        let Some((kc, kit_key)) = kc else { return };
+        let (placed, source) = eo_render::shop_light_cache::load_or_build(&kc, &set, &kit_key, level, neon, SHOP_LIGHT_THREADS, &cache);
+        let st = &placed.stats;
+        let from = match source {
+            eo_render::shop_light_cache::Source::Built => "",
+            eo_render::shop_light_cache::Source::Cache => "from the cache ",
+        };
         eprintln!(
-            "shop lights: level {level} (neon={neon}), {} lights ({} neon signs) in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
+            "shop lights: level {level} (neon={neon}), {} lights ({} neon signs) in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) {from}in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
             st.lights, st.neon_lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
         );
-        let table = eo_render::shop_lights::fronts_table(&fronts);
-        let _ = tx.send((lights, table));
+        let _ = tx.send((placed.lights, placed.table));
     });
     (city_out, out)
 }
@@ -1376,7 +1403,7 @@ impl ModelRuntime {
             });
             out
         });
-        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, shop_key.0, shop_key.1).1));
+        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, shop_key.0, shop_key.1, shop_light_cache(args)).1));
         let hlod = match (&world.hlod, &world.kit, hlod_city_rx) {
             (Some(set), Some(kit), Some(rx)) => {
                 let opts = eo_render::hlod::HlodOptions::from_env();
@@ -1484,6 +1511,10 @@ impl ModelRuntime {
     /// untextured), then write at most the budget.
     pub fn pump(&mut self, ctx: &GpuContext, renderer: &Renderer, world: &World, cam: Vec3) -> Result<PumpFrame> {
         let t = Instant::now();
+        // the load's street tiles held until streaming first settles (startup.rs `hold_street_tiles`).
+        if crate::startup::street_tiles_held() {
+            crate::startup::release_street_tiles(self.settled());
+        }
         // (`--shop-light`) the shop windows' lights, once placed: to the sky's light gather.
         let mut lights_changed = false;
         if let Some(rx) = &self.shop_rx {

@@ -716,6 +716,13 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             // distant skyline buildings seen through open perimeter bays keep full aerial perspective.
             let gl_keep = mix(1.0, smoothstep(180.0, 420.0, dist), gl_in);
             vol = vec4<f32>(vol.rgb * gl_keep, mix(1.0, vol.a, gl_keep));
+            if (SF_GARAGE_CINEMATIC) {
+                // (`--garage-cinematic`) subtle midground depth separation across long covered aisles
+                // (16..120 m, zero foreground black lift < 16 m, auto-scaled to camera exposure).
+                let gl_haze = smoothstep(16.0, 120.0, dist) * (1.0 - smoothstep(180.0, 360.0, dist)) * gl_in * 0.075;
+                let gl_haze_col = vec3<f32>(0.92, 0.96, 1.03) * (0.034 / max(look.key.w, 1e-4));
+                vol = vec4<f32>(vol.rgb + gl_haze_col * gl_haze, vol.a * (1.0 - gl_haze));
+            }
         }
     }
     var c = rs_scene(p, dims, vol);

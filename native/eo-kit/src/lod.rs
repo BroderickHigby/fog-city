@@ -14,6 +14,8 @@ const LOD1_DROP: &[&str] = &[
     "roof-solar-rack", "shop-detail", "sign-lamp",
     // (`--garage-ceiling`) a garage storey's services under its soffit: past 65 m, inside and dark
     "ceiling-pipe", "pipe-coupling", "pipe-hanger", "ceiling-conduit", "junction-box",
+    // (`--garage-grime`) fine 3D litter and interior garage hardware: near rung 0 only
+    "garage-litter", "garage-prop",
 ];
 /// In high-detail mode (`typology::detail_enabled()`), retain window mullions,
 /// transoms, casings (`jamb`), bay sashes, corbels, and fire-escape rails across
@@ -22,6 +24,7 @@ const LOD1_DETAIL_DROP: &[&str] = &[
     "dentil", "fire-escape-ladder", "slat", "blade-bracket", "gate-picket",
     "roof-solar-rack", "shop-detail", "sign-lamp", "stoop-tread", "roller-hardware",
     "ceiling-pipe", "pipe-coupling", "pipe-hanger", "ceiling-conduit", "junction-box",
+    "garage-litter", "garage-prop",
 ];
 const LOD2_EXTRA_DROP: &[&str] = &[
     "frame", "sill", "cornice-bracket", "window-head", "window-surround", "door-frame", "recess", "door-leaf", "stall-riser", "threshold", "signband", "blade-sign",

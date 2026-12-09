@@ -168,6 +168,38 @@ fn the_walk_by_place_places_what_the_index_walk_did() {
     }
 }
 
+/// The placement through its cache (eo-render shop_light_cache.rs): placed and
+/// written into an empty cache, then read back by the next launch's call: the
+/// same lights (the neon signs' with them), the same fronts table and census
+/// as the placement made; with the cache read off (`--no-shop-light-cache`)
+/// placed afresh over the entry, the same again.
+#[test]
+fn the_cached_placement_reads_back_as_placed() {
+    use eo_render::shop_light_cache::{self as cache, CacheUse, Source};
+    let f = fixture();
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    let dir = std::env::temp_dir().join(format!("eo-shop-light-cache-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let warm = CacheUse { dir: Some(dir.clone()), read: true };
+    let (placed, source) = cache::load_or_build(&f.kc, &f.set, "kit-inputs", 1, true, threads, &warm);
+    assert_eq!(source, Source::Built, "an empty cache places");
+    assert!(placed.stats.neon_lights > 1000 && placed.lights.len() > 10_000 && placed.table.len() > 1000, "{:?}", placed.stats);
+    let file = cache::path(&dir, &cache::key("kit-inputs", &f.set, 1, true));
+    let bytes = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+    let (mut read, source) = cache::load_or_build(&f.kc, &f.set, "kit-inputs", 1, true, threads, &warm);
+    assert_eq!(source, Source::Cache, "the entry is read");
+    println!("{} lights, {} table rows: placed in {:.0} ms, read in {:.1} ms ({bytes} bytes)", read.lights.len(), read.table.len(), placed.stats.ms, read.stats.ms);
+    assert_eq!(shop_lights::census().map(|c| c.lights), Some(placed.lights.len()), "the census as a placement sets it");
+    read.stats.ms = placed.stats.ms;
+    assert!(bytemuck::cast_slice::<_, u8>(&read.lights) == bytemuck::cast_slice::<_, u8>(&placed.lights), "the lights, bit for bit");
+    assert_eq!(read, placed, "the lights, table and census as placed");
+    let (mut fresh, source) = cache::load_or_build(&f.kc, &f.set, "kit-inputs", 1, true, threads, &CacheUse { read: false, ..warm });
+    assert_eq!(source, Source::Built, "--no-shop-light-cache places afresh");
+    fresh.stats.ms = placed.stats.ms;
+    assert_eq!(fresh, placed);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The census of a placement without its time.
 #[derive(Debug, PartialEq)]
 struct ShopStatsCounts(usize, usize, usize, usize, usize, Vec<(&'static str, usize)>, usize, usize, usize);

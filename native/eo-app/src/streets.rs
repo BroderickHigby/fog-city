@@ -25,7 +25,17 @@ pub fn spawn_plan(park_widths: bool) -> JoinHandle<Result<(StreetOptions, Street
     })
 }
 
-pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan)>>, city: &Arc<City>, elevation: &ElevationGrid) -> JoinHandle<Result<Arc<StreetWorld>>> {
+/// Where the street world is cached (eo-street `world_cache`,
+/// `<dir>/street-world/<key>.bin`): the cache folder (None, `--no-cache`:
+/// built, nothing read or written), and `rebuild` (`--no-street-world-cache`:
+/// built even when the entry is there, and written again).
+#[derive(Clone, Debug, Default)]
+pub struct WorldCache {
+    pub dir: Option<std::path::PathBuf>,
+    pub rebuild: bool,
+}
+
+pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan)>>, city: &Arc<City>, elevation: &ElevationGrid, cache: WorldCache) -> JoinHandle<Result<Arc<StreetWorld>>> {
     let city = city.clone();
     let grid = Arc::new(elevation.clone());
     std::thread::spawn(move || {
@@ -33,8 +43,29 @@ pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan
         let (o, sc, plan) = plan.join().map_err(|_| anyhow::anyhow!("street plan thread panicked"))??;
         let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
         let lift = o.open_ground_lift;
-        let w = StreetWorld::from_plan(o, sc, plan, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings));
-        eprintln!("startup: street world {:.0} ms after its plan", t.elapsed().as_secs_f64() * 1e3);
+        let (w, outcome) = StreetWorld::from_plan_cached(o, sc, plan, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings), cache.dir.as_deref(), cache.rebuild);
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        use eo_street::world_cache::{Miss, Outcome};
+        match outcome {
+            Outcome::Hit { key_ms, read_ms, bytes } => {
+                eprintln!("startup: street world from the cache in {ms:.0} ms");
+                eprintln!("street world cache: hit (key {key_ms:.0} ms, read {read_ms:.0} ms, {:.0} MiB)", bytes as f64 / (1 << 20) as f64);
+            }
+            Outcome::Built { miss, key_ms, build_ms, write_ms, wrote } => {
+                eprintln!("startup: street world {ms:.0} ms after its plan");
+                let why = match miss {
+                    Miss::Forced => "rebuilt (--no-street-world-cache)",
+                    Miss::Absent => "no entry",
+                    Miss::Unreadable => "unreadable entry",
+                };
+                let wrote = match wrote {
+                    Ok(b) => format!("wrote {:.0} MiB", b as f64 / (1 << 20) as f64),
+                    Err(e) => format!("not written ({e})"),
+                };
+                eprintln!("street world cache: {why}; built in {build_ms:.0} ms (key {key_ms:.0} ms), {wrote} in {write_ms:.0} ms");
+            }
+            Outcome::Uncached => eprintln!("startup: street world {ms:.0} ms after its plan"),
+        }
         Ok(Arc::new(w))
     })
 }

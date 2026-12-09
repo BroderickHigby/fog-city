@@ -411,6 +411,44 @@ impl Kind {
         let r = self.mesh.positions.iter().map(|p| ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2)).sqrt()).fold(0.0f32, f32::max);
         (c, r)
     }
+
+    /// (tests) A stand-in for scan `kind` (one of `KINDS`): a box of about its size, its bed and
+    /// face as `load_kind` derives them (a face's rim plane leaning back from its +z), no maps.
+    #[cfg(test)]
+    pub(crate) fn stand_in(kind: u8) -> Kind {
+        let role = role(kind);
+        let (min, max) = match role {
+            Role::Face => ([-1.0, 0.0, -0.3], [1.0, 1.5, 0.3]),
+            Role::Patch => ([-1.0, 0.0, -1.0], [1.0, 0.5, 1.0]),
+            Role::Boulder => ([-0.9, 0.0, -0.9], [0.9, 1.84, 0.9]),
+        };
+        let positions: Vec<[f32; 3]> = (0..8).map(|i| [if i & 1 == 0 { min[0] } else { max[0] }, if i & 2 == 0 { min[1] } else { max[1] }, if i & 4 == 0 { min[2] } else { max[2] }]).collect();
+        let bed_normal: [f64; 3] = if role == Role::Face { [0.0, 0.6, 0.8] } else { [0.0, 1.0, 0.0] };
+        let share = if role == Role::Boulder { BOULDER_BED_SHARE } else { 0.0 };
+        let bed_point = [0.0, min[1] as f64 + share * (max[1] - min[1]) as f64, 0.0];
+        let (b, up) = (bed_normal, bed_normal[1]);
+        let face = [-up * b[0], 1.0 - up * b[1], -up * b[2]];
+        let fl = (face[0] * face[0] + face[1] * face[1] + face[2] * face[2]).sqrt();
+        let face = if role == Role::Face && fl > 0.2 { face.map(|v| v / fl) } else { [0.0, 0.0, 1.0] };
+        Kind {
+            name: KINDS[kind as usize],
+            role,
+            mesh: Compact { normals: vec![[0.0, 1.0, 0.0]; 8], uvs: vec![[0.0, 0.0]; 8], lods: vec![vec![0, 1, 2]; 4], positions },
+            rim_dist: vec![RIM_RANGE_M; 8],
+            lod_errors: vec![0.0; 4],
+            source_triangles: 0,
+            min,
+            max,
+            rim: None,
+            bed_normal,
+            bed_point,
+            face,
+            mean_albedo: [0.18, 0.15, 0.13],
+            maps: Mutex::new(None),
+            map_files: Default::default(),
+            tex_res: 0,
+        }
+    }
 }
 
 pub struct Library {

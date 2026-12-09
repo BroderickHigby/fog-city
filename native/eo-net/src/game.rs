@@ -54,7 +54,13 @@ impl GameWorld {
         let lift = eo_assets::placement::PlacementConstants::load()?.construction_lift_m;
         let structures = structures.filter(|_| streets);
         let (ground, decks): (Arc<dyn GroundProvider>, Option<Arc<StructureWorld>>) = if streets {
-            let sg = eo_player::street_ground::StreetGround::build_joined(&city, elevation.clone(), structures)?;
+            // the joins from the cache as the app reads them (`--no-structures-cache` solves them again, `--no-cache` skips the cache)
+            let args: Vec<String> = std::env::args().collect();
+            let cache = eo_structures::cache::CacheUse {
+                dir: (!args.iter().any(|a| a == "--no-cache")).then(eo_assets::default_cache_dir),
+                read: !args.iter().any(|a| a == "--no-structures-cache"),
+            };
+            let sg = eo_player::street_ground::StreetGround::build_joined_cached(&city, elevation.clone(), structures, &cache)?;
             let decks = sg.structures.clone();
             (Arc::new(sg), decks)
         } else {

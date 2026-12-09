@@ -99,6 +99,10 @@ pub struct LandmarkSet {
     pub berths: Vec<crate::floating_docks::Berth>,
     /// the walkable landmark decks drawn (access.rs; None with `Options::access` off).
     pub access: Option<std::sync::Arc<crate::access::AccessSet>>,
+    /// Citywide inland water bodies (inland_water.rs): spatial index, water levels,
+    /// terrain depression (`ground_under_water`), and bank-SDF query (`inland_water_at`).
+    /// `None` when `Options::citywide_lakes` is off.
+    pub inland_water: Option<std::sync::Arc<crate::inland_water::InlandWater>>,
 }
 
 /// what the set builds beyond the first landmarks slice. All on
@@ -126,6 +130,12 @@ pub struct Options {
     /// The landmarks' walkable decks (access.rs): their floors, railings,
     /// glazing and lamps, and the tower bands they open (`--no-landmark-access`).
     pub access: bool,
+    /// Citywide inland water bodies (inland_water.rs): all 72 SF lakes, lagoons,
+    /// ponds, reservoirs and basins (`--no-citywide-lakes`).
+    pub citywide_lakes: bool,
+    /// Exclude Golden Gate Park's 29 lakes from citywide inland water so GGP's own
+    /// `park::Park` module can render them without duplicate geometry or z-fighting.
+    pub citywide_lakes_exclude_ggp: bool,
 }
 
 static TOWERS2_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -153,6 +163,8 @@ impl Default for Options {
             towers2: TOWERS2_ON.load(std::sync::atomic::Ordering::Relaxed),
             skyline: SKYLINE_ON.load(std::sync::atomic::Ordering::Relaxed),
             access: true,
+            citywide_lakes: true,
+            citywide_lakes_exclude_ggp: false,
         }
     }
 }
@@ -160,7 +172,7 @@ impl Default for Options {
 impl Options {
     /// As the first landmarks slice built the set.
     pub fn off() -> Self {
-        Self { cove_detail: false, waterfront: false, floating_docks: false, buildings: false, lights: false, bridge_detail: false, towers2: false, skyline: false, access: false }
+        Self { cove_detail: false, waterfront: false, floating_docks: false, buildings: false, lights: false, bridge_detail: false, towers2: false, skyline: false, access: false, citywide_lakes: false, citywide_lakes_exclude_ggp: false }
     }
 }
 
@@ -694,11 +706,23 @@ impl LandmarkSet {
         if opts.buildings {
             ids.extend(crate::towers::BUILDING_IDS);
         }
-        let (built, skyline) = std::thread::scope(|s| {
+        let (built, skyline, inland_water_built) = std::thread::scope(|s| {
             // the named skyline towers (skyline.rs) beside the landmarks.
             let sky = opts.skyline.then(|| s.spawn(|| crate::skyline::build_all(repo_root, height_at)));
             // the groves round Coit and Sutro towers (grove.rs; `--no-grove`).
             let grove = (opts.buildings && crate::grove::grove_on()).then(|| s.spawn(|| crate::grove::build_all(repo_root, height_at, ca)));
+            // citywide inland water bodies (inland_water.rs; `--no-citywide-lakes`).
+            let iw = opts.citywide_lakes.then(|| {
+                s.spawn(|| -> Result<(crate::inland_water::InlandWater, Vec<Structure>)> {
+                    let water = crate::inland_water::InlandWater::load_with(
+                        repo_root,
+                        height_at,
+                        opts.citywide_lakes_exclude_ggp,
+                    )?;
+                    let meshes = water.structures();
+                    Ok((water, meshes))
+                })
+            });
             let hs: Vec<_> = ids
                 .iter()
                 .map(|id| {
@@ -735,7 +759,8 @@ impl LandmarkSet {
                     (Some(e @ Err(_)), _) | (Some(Ok(_)), e @ Err(_)) => e,
                 });
             }
-            (built, skyline)
+            let inland_water_built = iw.map(|h| h.join().expect("inland water build thread panicked"));
+            (built, skyline, inland_water_built)
         });
         let mut tower_lights: Vec<LandmarkLight> = Vec::new();
         let mut landmarks: Vec<Landmark> = Vec::new();
@@ -961,6 +986,14 @@ impl LandmarkSet {
         } else {
             None
         };
+        let inland_water = match inland_water_built {
+            Some(res) => {
+                let (iw, meshes) = res?;
+                structures.extend(meshes);
+                Some(std::sync::Arc::new(iw))
+            }
+            None => None,
+        };
         Ok(Self {
             landmarks,
             lights,
@@ -980,6 +1013,7 @@ impl LandmarkSet {
             docks_built,
             berths,
             access,
+            inland_water,
         })
     }
 
@@ -1190,6 +1224,7 @@ impl LandmarkSet {
                 m.quad(q[3], q[2], q[1], q[0], c);
             }
         };
+        let mut slab_meshes: std::collections::BTreeMap<usize, (Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<u32>)> = std::collections::BTreeMap::new();
         let (mut laid, mut covered) = (0usize, 0usize);
         for ((pi, _orig_piece), subs) in pieces.iter().zip(lifted) {
             if subs.is_empty() {
@@ -1198,7 +1233,18 @@ impl LandmarkSet {
             }
             for (piece, lifted) in subs {
                 let mut c = tone(&plan.plazas[*pi].style);
-                if bay_tones {
+                // (`--no-plaza-surveys` off) a surveyed slab plaza in a structure of its own
+                // (its survey record in the name: the renderer lays that record's slabs), in its
+                // style's tone: the slabs' own tones are the record's (cc0.wgsl
+                // `cc0_plaza_slabs`), not the JS bays' (4.8 m, a paver style's unit tone).
+                let slab_buf;
+                let (positions, colours, indices) = if plan.plazas[*pi].slab_survey.is_some() {
+                    slab_buf = slab_meshes.entry(*pi).or_insert_with(|| (Vec::new(), Vec::new(), Vec::new()));
+                    (&mut slab_buf.0, &mut slab_buf.1, &mut slab_buf.2)
+                } else {
+                    (&mut positions, &mut colours, &mut indices)
+                };
+                if bay_tones && plan.plazas[*pi].slab_survey.is_none() {
                     // each bay's own tone (street-surface-v2.js `emitPavedPlazas`:
                     // `1 + ((hash32('plaza:<id>:<A.k>:<C.k>:00') % 41) - 20) / 20 x plazaUnitTone` on
                     // the style's sRGB tone), the bay found from the piece's centre in the plaza frame.
@@ -1268,21 +1314,39 @@ impl LandmarkSet {
                 laid += 1;
             }
         }
-        let mut mesh = flat_mesh("plaza-paving", &positions, &indices, [1.0; 3]);
-        // flat_mesh unshares the vertices; give each its piece's tone.
-        for (t, tri) in indices.chunks_exact(3).enumerate() {
-            for (k, &i) in tri.iter().enumerate() {
-                let c = colours[i as usize];
-                let v = 3 * t + k;
-                mesh.colors[3 * v..3 * v + 3].copy_from_slice(&[c[0] as f32, c[1] as f32, c[2] as f32]);
+        let toned = |name: &str, positions: &[[f64; 3]], colours: &[[f64; 3]], indices: &[u32]| {
+            let mut mesh = flat_mesh(name, positions, indices, [1.0; 3]);
+            // flat_mesh unshares the vertices; give each its piece's tone.
+            for (t, tri) in indices.chunks_exact(3).enumerate() {
+                for (k, &i) in tri.iter().enumerate() {
+                    let c = colours[i as usize];
+                    let v = 3 * t + k;
+                    mesh.colors[3 * v..3 * v + 3].copy_from_slice(&[c[0] as f32, c[1] as f32, c[2] as f32]);
+                }
             }
-        }
+            mesh
+        };
+        let mesh = toned("plaza-paving", &positions, &colours, &indices);
+        let slab_meshes: Vec<(String, _)> = slab_meshes
+            .iter()
+            .map(|(pi, (p, c, i))| {
+                let name = crate::plaza::slab_paving_name(plan.plazas[*pi].slab_survey.expect("a slab plaza's record"));
+                let m = toned(&name, p, c, i);
+                (name, m)
+            })
+            .collect();
         let skirt_mesh = skirts.freeze();
         lap(&mut stage_ms[4]);
-        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles: mesh.triangles() + skirt_mesh.triangles(), ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
+        let triangles = mesh.triangles() + skirt_mesh.triangles() + slab_meshes.iter().map(|(_, m)| m.triangles()).sum::<usize>();
+        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles, ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
         if !mesh.is_empty() {
             // The JS lays it in the street surface's path layer (concrete); a matte paving here.
             self.structures.push(Structure { cast: false, footway: true, kit: None, name: "plaza-paving".into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh });
+        }
+        for (name, mesh) in slab_meshes {
+            if !mesh.is_empty() {
+                self.structures.push(Structure { cast: false, footway: true, kit: None, name, material: plain_material(0.9, 0.0, "sidewalk"), mesh });
+            }
         }
         if !skirt_mesh.is_empty() {
             self.structures.push(Structure {

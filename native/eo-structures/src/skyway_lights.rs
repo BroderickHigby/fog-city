@@ -287,3 +287,5 @@ mod tests {
         }
     }
 }
+
+crate::codec::codec_struct!(Standard { chain, station, foot, road_y, top, forward, throw_dir, pitch, signed_width, grade, inward, family });
