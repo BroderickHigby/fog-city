@@ -101,6 +101,10 @@ jobs:
             crates=$(python3 scripts/test-changed.py --base HEAD^1 --list)
             if [ "$crates" = --workspace ]; then
               args=--workspace
+            elif [ -z "$crates" ]; then
+              # No crate is affected. printf would still print one bare "-p"
+              # and every shard would fail on it.
+              args=
             else
               args=$(printf -- '-p %s ' $crates)
             fi
