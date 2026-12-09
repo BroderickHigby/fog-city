@@ -149,6 +149,13 @@ fn uw_water(ocean: f32) -> UwWater {
     return w;
 }
 
+// Sanitize any non-finite (`NaN`/`Inf`) RGB triple so sky/refraction/scene edge cases
+// never collapse through `max(NaN, 0.0)` into pitch-black `#000000` horizon slivers.
+fn uw_finite3(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    let ok = (v >= vec3<f32>(-1e12)) & (v <= vec3<f32>(1e12));
+    return select(fallback, v, ok);
+}
+
 // The in-water radiance seen along a ray whose vertical cosine is `mu` (1
 // looking up), per unit downwelling irradiance (sr^-1): log-linear in mu
 // between the nadir, horizon and zenith nodes (eo-water `dive::radiance_nodes`).
@@ -251,10 +258,11 @@ fn uw_air_light(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
             behind_surface = (wu.cam.y + s_ray.y * s_dist) > wu.grid.z + 0.05;
         }
         if (behind_surface) {
-            radiance = mix(radiance, textureSampleLevel(w_scene, w_clamp, s.xy, 0.0).rgb, w_edge(s.xy));
+            let scene_air = max(uw_finite3(textureSampleLevel(w_scene, w_clamp, s.xy, 0.0).rgb, radiance), vec3<f32>(0.0));
+            radiance = mix(radiance, scene_air, w_edge(s.xy));
         }
     }
-    return radiance;
+    return max(uw_finite3(radiance, vec3<f32>(0.0)), vec3<f32>(0.0));
 }
 
 // Suspended grains advect with the water. Traverse only the nearby cells
@@ -609,10 +617,12 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     let pixel_cone = 0.5 * max(length(dpdx(ray)), length(dpdy(ray)));
     let d0 = i.level - wu.cam.y;
     let rise = ray.y - dot(i.tilt, ray.xz);
-    let d_near = d0 - rise * length(to_near);
+    // When the camera sits above water (`d0 <= 0`), prevent a locally tilted wave tangent
+    // from bending upward sky rays (`ray.y > 0`) below the surface into a floating grey fog band.
+    let rise_near = select(rise, max(rise, ray.y * 0.9), d0 <= 0.0 && ray.y > 0.0);
+    let d_near = d0 - rise_near * length(to_near);
     // Rasterization clips the sea inside the near plane. Continue the
     // wave across that plane so a crossing can show both media in a frame.
-    let dry = d0 <= 0.0 && d_near <= 0.0;
     // (`--no-waterline-meniscus`: a hard edge) Where the surface crosses the
     // lens, water clings to it: a film thinning above the line and a meniscus
     // whose curved face bends the light away (a dark band) and, at its foot,
@@ -626,31 +636,40 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     var film_pixel = false;
     var uw_mx = 10.0;
     var uw_grad = 1.0;
+    var d_line = d_near;
     if UW_MENISCUS {
         uw_grad = length(vec2<f32>(dpdx(d_near), dpdy(d_near)));
         let along = i.clip.x / dims.y;
-        // Organic wave displacement along the near-plane waterline breaks any ruler-straight CAD tube.
-        let wave_slosh = 0.014 * sin(along * 6.4 + 1.15 * wu.cam.w) + 0.007 * sin(along * 15.7 - 1.9 * wu.cam.w);
-        let d_wave = d_near + wave_slosh * max(uw_grad * dims.y, 0.04);
-        let s = d_wave / max(uw_grad, 1e-9);
+        // Organic wave displacement along the near-plane waterline, scaled strictly by
+        // `uw_grad * dims.y` (never a fixed meter floor) so level cameras never spawn a
+        // detached wavy-top / straight-bottom grey ribbon high in the sky.
+        let wave_slosh = 0.0065 * sin(along * 6.4 + 1.15 * wu.cam.w) + 0.0032 * sin(along * 15.7 - 1.9 * wu.cam.w);
+        let slosh_w = smoothstep(2e-5, 1.5e-4, uw_grad) * (1.0 - smoothstep(0.04, 0.22, abs(d0)));
+        d_line = d_near + wave_slosh * slosh_w * uw_grad * dims.y;
+        let s = d_line / max(uw_grad, 1e-9);
         let wobble = 0.5 + 0.3 * sin(along * 7.3 + 0.9 * wu.cam.w) + 0.2 * sin(along * 17.9 - 1.7 * wu.cam.w);
         let w = 0.0045 * dims.y * (0.65 + 0.7 * wobble);
         uw_mx = s / w;
         film = 0.28 * exp(-uw_mx * uw_mx / select(0.22, 0.36, s < 0.0));
         foot = 0.42 * exp(-(uw_mx - 0.85) * (uw_mx - 0.85) / 0.055);
-        film_pixel = dry && s > -1.4 * w;
+        // Use the exact same `d_line` for both `dry` and `film_pixel` so the meniscus film
+        // hugs the curved waterline seamlessly with zero straight-bottom gap or sky smear.
+        let dry_m = (d0 <= 0.0 && d_line <= 0.0) || (d0 <= -0.01 && ray.y > 0.006);
+        film_pixel = dry_m && s > -1.4 * w && !(d0 <= -0.015 && ray.y > 0.008);
     }
+    let dry = (d0 <= 0.0 && d_line <= 0.0) || (d0 <= -0.01 && ray.y > 0.006);
     if !UW_DIVE_DAYLIGHT && dry && !film_pixel { discard; }
-    let start = select(0.0, max(d0 / min(rise, -1e-5), 0.0), d0 < 0.0);
+    let start = select(0.0, max(d0 / min(rise_near, -1e-5), 0.0), d0 < 0.0);
     let origin = wu.cam.xyz + ray * start;
-    let hit = w_scene_depth(uv) / max(dot(ray, wu.fwd.xyz), 1e-4);
+    let raw_hit = w_scene_depth(uv) / max(dot(ray, wu.fwd.xyz), 1e-4);
+    let hit = select(1e9, clamp(raw_hit, 0.0, 1e9), raw_hit >= 0.0 && raw_hit <= 1e12);
     var receiver_normal = vec3f(0., 1., 0.);
     if UW_DIVE_DAYLIGHT {
         // Camera-relative derivatives keep centimetre detail far from the world origin.
         let receiver = ray * min(hit, 200.);
         let face = cross(dpdx(receiver), dpdy(receiver));
         let oriented = face * select(-1., 1., dot(face, -ray) >= 0.);
-        receiver_normal = oriented * inverseSqrt(max(dot(face,face), 1e-18));
+        receiver_normal = uw_finite3(oriented * inverseSqrt(max(dot(face,face), 1e-18)), vec3f(0., 1., 0.));
         if dry && !film_pixel { discard; }
     }
     w_expo_set(origin.xz); // (iteration 2, exposure) the place's swell share and waves, as the surface's
@@ -739,7 +758,8 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         // Each lit point's own entry: the volume's along the sightline, the bed's and the surface's below.
         let jitter = fract(52.9829189 * fract(dot(i.clip.xy, vec2<f32>(0.06711056, 0.00583715))));
         let shaft_sun_ext = select(lk_luma(ext), lk_luma(mix(kd, ext, 0.22)), UW_RADIANCE);
-        let beam = uw_beam_light(origin, ray, path, down0, lk_luma(ext), shaft_sun_ext, sun_up, jitter, cam_light);
+        let beam_raw = uw_beam_light(origin, ray, path, down0, lk_luma(ext), shaft_sun_ext, sun_up, jitter, cam_light);
+        let beam = clamp(uw_finite3(beam_raw, vec3<f32>(cam_light.x * cam_light.y, 1.0, cam_light.x * cam_light.y)), vec3<f32>(0.0), vec3<f32>(8.0));
         direct = open_sun * beam.x;
         beam_sky = beam.y;
         debug = vec3<f32>(beam.xy, 0.0);
@@ -776,16 +796,24 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             bnd = ed0 * uw_field(water, tir_dir);
             let win = smoothstep(cos_c - 0.05, cos_c + 0.16, cos_s);
             bnd_ext = mix(path_ext, kd * mix(0.60, 0.68, ocean), max(win, smoothstep(0.08, 0.55, ray.y) * 0.72));
-            if (f < 1.0) {
+            if (f < 0.999 && cos_s > cos_c + 1e-4) {
                 w_atmo_g = i.atmo_gain;
                 let air = refract(ray, -n, WO_IOR);
-                let f_soft = max(f, 1.0 - smoothstep(cos_c, cos_c + mix(0.08, 0.03, ocean), cos_s));
-                bnd = mix(uw_air_light(end, air) * (WO_IOR * WO_IOR), bnd, f_soft);
+                if (dot(air, air) > 1e-4) {
+                    let air_dir = normalize(vec3<f32>(air.x, max(air.y, 0.002), air.z));
+                    let f_soft = max(f, 1.0 - smoothstep(cos_c, cos_c + mix(0.08, 0.03, ocean), cos_s));
+                    let air_rad = uw_finite3(uw_air_light(end, air_dir) * (WO_IOR * WO_IOR), bnd);
+                    bnd = mix(air_rad, bnd, f_soft);
+                }
             }
         } else if (hit - start < limit) {
-            bnd = textureLoad(w_scene, vec2<i32>(i.clip.xy), 0).rgb * exp(-kd * down1);
+            let scene_b = max(uw_finite3(textureLoad(w_scene, vec2<i32>(i.clip.xy), 0).rgb, vec3<f32>(0.0)), vec3<f32>(0.0));
+            bnd = scene_b * exp(-kd * down1);
         }
-        var shown_b = max(bnd * exp(-bnd_ext * path) + vol_b, vec3<f32>(0.0)) * i.exposure;
+        let vol_b_fb = max(ed0 * uw_field(water, clamp(ray.y, -1.0, 1.0)) * exp(-kd * down0), vec3<f32>(1e-4));
+        let vol_b_safe = max(uw_finite3(vol_b, vol_b_fb), vec3<f32>(0.0));
+        let bnd_safe = max(uw_finite3(bnd, vec3<f32>(0.0)), vec3<f32>(0.0));
+        var shown_b = clamp(uw_finite3((bnd_safe * exp(-bnd_ext * path) + vol_b_safe) * i.exposure, vol_b_fb * i.exposure), vec3<f32>(0.0), vec3<f32>(1e4));
         if UW_MENISCUS {
             if film_pixel {
                 return vec4<f32>(0.0, 0.0, 0.0, film);
@@ -799,7 +827,11 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             disp_b = finish_color(shown_b, i.clip, dims);
         }
         if UW_MENISCUS {
-            let sub_t = min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_near), 1.0, smoothstep(2e-5, 8e-5, uw_grad)));
+            let sub_t = select(
+                min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_line), 1.0, smoothstep(2e-5, 8e-5, uw_grad))),
+                1.0,
+                d0 > 0.25,
+            );
             return vec4<f32>(disp_b.rgb * sub_t, mix(film, 1.0, sub_t));
         }
         return disp_b;
@@ -942,7 +974,7 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
                 let scene_z = w_scene_depth(projected.xy);
                 let error = projected.z - scene_z;
                 if (error >= 0.0 && error < distance * 0.45 && scene_z > w_view_depth(end)) {
-                    var seen = textureSampleLevel(w_scene, w_clamp, projected.xy, 0.0).rgb;
+                    var seen = max(uw_finite3(textureSampleLevel(w_scene, w_clamp, projected.xy, 0.0).rgb, boundary), vec3<f32>(0.0));
                     var refl_w = exp(-ext * distance) * w_edge(projected.xy);
                     if (UW_RADIANCE || UW_KELP_FOREST) {
                         // Attenuate reflected submerged geometry by its downwelling water depth
@@ -962,14 +994,18 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             let up_glow = smoothstep(0.05, 0.50, ray.y);
             boundary_ext = mix(path_ext, kd * mix(0.42, 0.60, ocean), max(win, up_glow * 0.85));
         }
-        if (f < 1.0) {
+        if (f < 0.999 && cos_s > cos_c + 1e-4) {
             w_atmo_g = i.atmo_gain;
             let air = refract(ray, -n, WO_IOR);
-            // Radiance / n² is invariant across a lossless interface; keep Snell's window crisp
-            // across wave-tilted crests while feathering the critical-angle rim smoothly.
-            let f_soft = max(f, 1.0 - smoothstep(cos_c, cos_c + mix(0.08, 0.025, ocean), cos_s));
-            let f_blend = select(f, f_soft, UW_RADIANCE);
-            boundary = mix(uw_air_light(end, air) * (WO_IOR * WO_IOR), boundary, f_blend);
+            if (dot(air, air) > 1e-4) {
+                let air_dir = normalize(vec3<f32>(air.x, max(air.y, 0.002), air.z));
+                // Radiance / n² is invariant across a lossless interface; keep Snell's window crisp
+                // across wave-tilted crests while feathering the critical-angle rim smoothly.
+                let f_soft = max(f, 1.0 - smoothstep(cos_c, cos_c + mix(0.08, 0.025, ocean), cos_s));
+                let f_blend = select(f, f_soft, UW_RADIANCE);
+                let air_rad = uw_finite3(uw_air_light(end, air_dir) * (WO_IOR * WO_IOR), boundary);
+                boundary = mix(air_rad, boundary, f_blend);
+            }
         }
         // Whitecap bubbles diffuse incident light on the underside.
         var cover = smoothstep(0.08, 0.65, foam);
@@ -1072,7 +1108,8 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
                 incident = (flux - sun_part) * bed_light.y + sun_part * canopy_sun * (1. + focus_change);
             }
         }
-        boundary = textureLoad(w_scene, vec2<i32>(i.clip.xy), 0).rgb * incident;
+        let scene_bed = max(uw_finite3(textureLoad(w_scene, vec2<i32>(i.clip.xy), 0).rgb, vec3<f32>(0.0)), vec3<f32>(0.0));
+        boundary = scene_bed * max(uw_finite3(incident, vec3<f32>(0.0)), vec3<f32>(0.0));
     }
     var silt = vec2<f32>(2.0);
     if UW_SILT_PATCHES {
@@ -1090,7 +1127,14 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     if !UW_MOTES {
         grains = uw_grains(origin, ray, path, lk_luma(ext), select(select(0.0, cove, look.cove.x > 0.0), 1., UW_DIVE_DAYLIGHT), pixel_cone, silt);
     }
-    var radiance = boundary * exp(-boundary_ext * path) + vol
+    let vol_fb = select(
+        max(ambient * (scatter * 0.25 + ext * multiple) * exp(-ext * down0), vec3<f32>(1e-4)),
+        max((ambient + direct * max(sun.y, 0.0)) * uw_field(water, clamp(ray.y, -1.0, 1.0)) * exp(-kd * down0), vec3<f32>(1e-4)),
+        UW_RADIANCE,
+    );
+    let safe_vol = max(uw_finite3(vol, vol_fb), vec3<f32>(0.0));
+    let safe_bnd = max(uw_finite3(boundary, vec3<f32>(0.0)), vec3<f32>(0.0));
+    var radiance = safe_bnd * exp(-boundary_ext * path) + safe_vol
         + grains * grain_scatter * (ambient + direct * 0.25) * exp(-ext * diffuse_depth * down0 / 0.75);
     if UW_MOTES {
         // (`--dive-motes`, in place of the grains) the flocs and the marine snow near the eye,
@@ -1099,6 +1143,7 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         let ed0 = ambient * mix(0.55, 1.0, volume_light.y) + direct * max(sun.y, 0.0) * mix(volume_light.y, volume_light.x, 0.45);
         radiance = uw_motes(radiance, origin, ray, path, down0, mw, ed0, ocean, pixel_cone, vec3f(i.sway.x, 0.0, i.sway.y), sun_up);
     }
+    radiance = max(uw_finite3(radiance, safe_vol), vec3<f32>(0.0));
     // the dive exposure (`UW_DEPTH_EXPOSURE`; 1 without it), then the display transform
     if UW_DEBUG == 1u { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
     if UW_DEBUG == 2u { return vec4<f32>(debug, 1.0); }
@@ -1113,7 +1158,8 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         let up_taper = 1.0 - 0.95 * smoothstep(-0.05, 0.48, wu.fwd.y);
         exposure *= mix(1.0, raw_gain, up_taper);
     }
-    var shown = max(radiance, vec3<f32>(0.0)) * exposure;
+    exposure = clamp(uw_finite3(exposure, vec3<f32>(1.0)), vec3<f32>(0.1), vec3<f32>(64.0));
+    var shown = clamp(uw_finite3(radiance * exposure, safe_vol * exposure), vec3<f32>(0.0), vec3<f32>(1e4));
     if UW_MENISCUS {
         if film_pixel {
             // the film over the air's frame (premultiplied: the frame times 1 - film)
@@ -1131,7 +1177,11 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     }
     if UW_MENISCUS {
         // C0-continuous premultiplied meniscus crossfade across the waterline (eliminates 54+ luma jump).
-        let sub_t = min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_near), 1.0, smoothstep(2e-5, 8e-5, uw_grad)));
+        let sub_t = select(
+            min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_line), 1.0, smoothstep(2e-5, 8e-5, uw_grad))),
+            1.0,
+            d0 > 0.25,
+        );
         return vec4<f32>(disp_out.rgb * sub_t, mix(film, 1.0, sub_t));
     }
     return disp_out;

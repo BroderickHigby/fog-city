@@ -2468,23 +2468,23 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
             var sw_lq_pl = 0.0;
 // sf:LIQUID_PHYSICS_ALL+
             if (sw_blend > 0.005) {
-                // Lacy turbulence & advected phase memory: shallow wading produces delicate
-                // translucent bubble rings rather than opaque solid white paint eggs on wet sand.
-                let lace_break = mix(0.24, 1.0, wg_smooth(0.24, 0.72, lace));
-                let lq_turb_lace = lq_st.w * (0.24 * wg_smooth(0.25, 0.76, lace) + 0.12 * w_lace_fm.w);
-                let lq_f_raw = clamp((lq_ph.b * 0.84 + lq_ph.a * 0.55) * lace_break + lq_turb_lace, 0.0, 0.88);
+                // Lacy turbulence & advected phase memory: shallow wading and swash puddles produce
+                // delicate translucent bubble lace rather than opaque solid white paint eggs on wet sand.
+                let lace_break = mix(0.14, 1.0, wg_smooth(0.30, 0.78, lace));
+                let lq_turb_lace = lq_st.w * (0.22 * wg_smooth(0.28, 0.78, lace) + 0.10 * w_lace_fm.w);
+                let lq_f_raw = clamp((lq_ph.b * 0.80 + lq_ph.a * 0.48) * lace_break + lq_turb_lace, 0.0, 0.86);
                 let boil_n = mx_noise(vec3<f32>(p * 0.52 - lq_st.yz * 0.35, t * 0.45));
                 let boil_cut = wg_smooth(0.42, 0.84, boil_n) * 0.34 * lq_st.w;
-                let depth_foam = wg_smooth(0.012, 0.16, column);
-                let film_cap = mix(0.46 * lace_break, 0.88, wg_smooth(0.015, 0.085, column));
-                let lq_cov = clamp((lq_f_raw - boil_cut) * wg_smooth(0.008, 0.075, column), 0.0, film_cap);
+                let depth_foam = wg_smooth(0.018, 0.18, column);
+                let film_cap = mix(0.36 * lace_break, 0.84, wg_smooth(0.025, 0.12, column));
+                let lq_cov = clamp((lq_f_raw - boil_cut) * wg_smooth(0.015, 0.11, column), 0.0, film_cap);
                 let near_sw = 1.0 - wg_smooth(0.22, 1.4, w_fp_lat);
                 if (wv_feat(8192u)) {
                     let sw_du = w_foam_dual(lace, w_lace_fm.w, lq_cov, near_sw, 0.082);
                     sw_lq = sw_du.x * lq_cov * beach;
                     if (sw_lq > 0.004) {
-                        sw_lq_th = sw_du.y * wg_smooth(1.0 - lq_cov + 0.02, 1.0 - lq_cov + 0.35, lace) * (0.42 + 0.58 * w_lace_fm.y) * beach * mix(0.18, 1.0, depth_foam);
-                        sw_lq_pl = pow(w_lace_fm.z, 1.35) * lq_cov * 0.44 * beach * mix(0.28, 1.0, depth_foam);
+                        sw_lq_th = sw_du.y * wg_smooth(1.0 - lq_cov + 0.02, 1.0 - lq_cov + 0.35, lace) * (0.42 + 0.58 * w_lace_fm.y) * beach * mix(0.14, 1.0, depth_foam);
+                        sw_lq_pl = pow(w_lace_fm.z, 1.35) * lq_cov * 0.42 * beach * mix(0.22, 1.0, depth_foam);
                     }
                 } else {
                     sw_lq = wg_smooth(1.0 - lq_cov, 1.14 - lq_cov, lace) * lq_cov * beach;
@@ -2976,8 +2976,16 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         }
         if (wv_feat(8192u)) {
             // Always apply shallow column taper *after* bed_surf so dry-sand cusp pockets stay clean.
-            landward = landward * wg_smooth(0.015, 0.085, column);
+            landward = landward * wg_smooth(0.025, 0.14, column);
         }
+// sf:LIQUID_PHYSICS_ALL+
+        // Inside the live 2D SWE swash zone, hand shallow (< 28 cm) swash foam cleanly over to
+        // advected SWE lace (`sw_lq`) so analytic surf rollers never stamp opaque white eggs onto
+        // isolated shallow sand depressions poking above wet sand.
+        if (lq_near_w > 0.005) {
+            landward = landward * mix(1.0, wg_smooth(0.08, 0.30, column), lq_near_w);
+        }
+// sf:end
         surf_cov = max(fresh, torn) * landward * sf_hand; // x sf_hand
         surf_face = clamp(s0.face * 1.5, 0.0, 1.0) * sized;
         surf_ww = s0.whitewater * sized;
@@ -3794,7 +3802,7 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         // thick heaped crests opaque (~0.96) blocking Fresnel; thin shallow swash & wispy lace
         // stay translucent so wet sand and glowing oceanic teal plumes breathe through the foam;
         // multiple-scattering foam crevices stay soft cool sky-blue (never dark-indigo/black holes).
-        let shallow_op = mix(0.62, 0.96, wg_smooth(0.02, 0.22, column));
+        let shallow_op = mix(0.32, 0.96, wg_smooth(0.018, 0.24, column));
         let thick_op = wg_smooth(0.10, 0.66, w_fm.x);
         foam_w = clamp(foam * mix(0.26, shallow_op, max(thick_op, clamp(surf_cov * 0.68 * thick_op, 0.0, 1.0))), 0.0, shallow_op);
         if (foam_w > 0.001) {
@@ -4102,7 +4110,8 @@ fn w_shade(world: vec3<f32>, base: vec2<f32>, frag: vec4<f32>, with_copy: bool) 
         let refl_span = select(0.022, mix(0.14, 0.022, lq_near_w), wv_feat(16384u));
         let e_body = mix(1.0, wg_smooth(0.002, body_span, column), beach);
         let e_refl = mix(1.0, wg_smooth(0.002, refl_span, column), beach);
-        let sw_k = swash_foam * (1.0 - e_body) * (1.0 - fog);
+        let sw_edge_fade = wg_smooth(0.008, 0.055, column) * mix(0.32, 1.0, wg_smooth(0.28, 0.74, lace));
+        let sw_k = min(swash_foam, foam_w) * sw_edge_fade * (1.0 - e_body) * (1.0 - fog);
         s.own = s.own * e_body + foam_rad * sw_k;
         s.refl_k = s.refl_k * e_refl;
         s.through = mix(vec3<f32>(1.0), s.through, e_body) * (1.0 - sw_k);

@@ -192,8 +192,8 @@ fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
                 // Delicate receding bubble-lace strandline deposited ONLY along freshly gleaming receding film
                 let lace_n = lm_mx_noise(vec3<f32>(wp.x * 2.8, wp.z * 2.8, 3.7)) * 0.55
                     + lm_mx_noise(vec3<f32>(wp.x * 9.2, wp.z * 9.2, 9.1)) * 0.45;
-                let fresh_edge = lm_ss(0.24, 0.62, ph.g) * lm_ss(0.16, 0.48, ph.a);
-                let strand_k = clamp((ph.a * 0.75 + ph.b * 0.28) * fresh_edge * lm_ss(0.38, 0.78, lace_n) * (1.0 - sub) * lq_w, 0.0, 0.58);
+                let fresh_edge = lm_ss(0.26, 0.64, ph.g) * lm_ss(0.18, 0.50, ph.a);
+                let strand_k = clamp((ph.a * 0.68 + ph.b * 0.22) * fresh_edge * lm_ss(0.44, 0.82, lace_n) * (1.0 - sub) * lq_w, 0.0, 0.48);
                 if (strand_k > 0.01) {
                     (*s).albedo = mix((*s).albedo, vec3<f32>(0.85, 0.89, 0.92), strand_k);
                     (*s).rough = mix((*s).rough, 0.36, strand_k);
