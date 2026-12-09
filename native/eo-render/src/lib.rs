@@ -3618,6 +3618,9 @@ impl Renderer {
         if look::shader_features().portrait_dof {
             self.look.set_portrait_dof_auto(self.agents.get().and_then(|a| a.nearest_hero_eye_dist(cam.eye)).map(people_hero::portrait_dof_params));
         }
+        // (`--real-tide`, WA2) the still water's level from the tide station's harmonics at the
+        // clock's instant, before anything this frame reads the sea's level (liquid, sea, surf)
+        eo_water::tide::set_clock(eo_look::sun::day_of_year(), self.look.time_of_day());
         // Unified camera-local 2D liquid SWE solver & phase memory: update before `look.update`
         // so `Look.lx[24..26]` carries this frame's window origin and active flags.
         {
