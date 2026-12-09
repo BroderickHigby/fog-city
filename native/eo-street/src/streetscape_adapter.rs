@@ -756,6 +756,13 @@ impl StreetWorld {
                 return;
             }
         }
+        let _build = self.streetscape_topology_build_lock.lock().unwrap();
+        {
+            let guard = self.streetscape_topology.lock().unwrap();
+            if guard.is_some() {
+                return;
+            }
+        }
         let built = self.build_citywide_streetscape_topology(city);
         let mut guard = self.streetscape_topology.lock().unwrap();
         if guard.is_none() {
@@ -819,6 +826,13 @@ impl StreetWorld {
         if !self.o.streetscape {
             return None;
         }
+        {
+            let guard = self.streetscape_topology.lock().unwrap();
+            if let Some(cached) = guard.as_ref() {
+                return cached.clone();
+            }
+        }
+        let _build = self.streetscape_topology_build_lock.lock().unwrap();
         {
             let guard = self.streetscape_topology.lock().unwrap();
             if let Some(cached) = guard.as_ref() {
@@ -1391,53 +1405,147 @@ impl StreetWorld {
         let margin = 12.0;
         let (tx0, tz0) = crate::tile_key(min_x - margin, min_z - margin);
         let (tx1, tz1) = crate::tile_key(max_x + margin, max_z + margin);
+        let mut keys = Vec::new();
+        for tz in tz0..=tz1 {
+            for tx in tx0..=tx1 {
+                keys.push((tx, tz));
+            }
+        }
+        let meshes_and_worlds: Vec<(Arc<TileMesh>, Option<Arc<StreetscapeWorld>>)> = if keys.len() > 1 {
+            std::thread::scope(|s| {
+                let hs: Vec<_> = keys
+                    .iter()
+                    .copied()
+                    .map(|k| s.spawn(move || (self.cached_mesh(k), self.streetscape_tile(k))))
+                    .collect();
+                hs.into_iter().filter_map(|h| h.join().ok()).collect()
+            })
+        } else {
+            keys.iter()
+                .copied()
+                .map(|k| (self.cached_mesh(k), self.streetscape_tile(k)))
+                .collect()
+        };
+
+        // Extract exact 2D outer boundary edges of rendered hard-paving triangles
+        // (`Sidewalk`, `CurbTop`, `Ramp`, `Carriageway`) across all covering tiles, merged
+        // with block/exterior sidewalk loops. Pooling across tiles lets shared interior and
+        // 128 m tile-seam edges cancel out, guaranteeing 100% geometric agreement with
+        // `paved_hard_at` so plazas (e.g. Patricia's Green at Octavia & Fell) slice cleanly
+        // along every sidewalk edge without staircase steps or exposed terrain slivers.
+        type QKey = (i64, i64);
+        let quant = |x: f64, z: f64| -> QKey {
+            ((x * 500.0).round() as i64, (z * 500.0).round() as i64)
+        };
+        let norm_key = |a: QKey, b: QKey| -> (QKey, QKey) {
+            if a < b { (a, b) } else { (b, a) }
+        };
+        let mut edge_counts: HashMap<(QKey, QKey), (u32, [f64; 2], [f64; 2])> = HashMap::new();
+        let pad = 2.0;
+        for (mesh, _) in &meshes_and_worlds {
+            let tri_count = mesh.layers.len().min(mesh.indices.len() / 3);
+            for t in 0..tri_count {
+                if !matches!(
+                    mesh.layers[t],
+                    Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp
+                ) {
+                    continue;
+                }
+                let p0 = mesh.positions[mesh.indices[3 * t] as usize];
+                let p1 = mesh.positions[mesh.indices[3 * t + 1] as usize];
+                let p2 = mesh.positions[mesh.indices[3 * t + 2] as usize];
+                let (x0, z0) = (p0[0] as f64, p0[2] as f64);
+                let (x1, z1) = (p1[0] as f64, p1[2] as f64);
+                let (x2, z2) = (p2[0] as f64, p2[2] as f64);
+                if x0.max(x1).max(x2) < min_x - pad
+                    || x0.min(x1).min(x2) > max_x + pad
+                    || z0.max(z1).max(z2) < min_z - pad
+                    || z0.min(z1).min(z2) > max_z + pad
+                {
+                    continue;
+                }
+                let verts = [
+                    ([x0, z0], quant(x0, z0)),
+                    ([x1, z1], quant(x1, z1)),
+                    ([x2, z2], quant(x2, z2)),
+                ];
+                for e in 0..3 {
+                    let (pa, qa) = verts[e];
+                    let (pb, qb) = verts[(e + 1) % 3];
+                    if qa == qb {
+                        continue;
+                    }
+                    let key = norm_key(qa, qb);
+                    edge_counts
+                        .entry(key)
+                        .and_modify(|entry| entry.0 += 1)
+                        .or_insert((1, pa, pb));
+                }
+            }
+        }
+        let on_tile_seam = |a: [f64; 2], b: [f64; 2]| -> bool {
+            let seam_x = (a[0] - b[0]).abs() < 2e-3
+                && (a[0] / STREET_TILE_M - (a[0] / STREET_TILE_M).round()).abs() < 2e-5;
+            let seam_z = (a[1] - b[1]).abs() < 2e-3
+                && (a[1] / STREET_TILE_M - (a[1] / STREET_TILE_M).round()).abs() < 2e-5;
+            seam_x || seam_z
+        };
+        let mut seen: HashSet<(QKey, QKey)> = HashSet::new();
         let mut out = Vec::new();
+        let mut try_push = |p0: [f64; 2], p1: [f64; 2]| {
+            if (p1[0] - p0[0]).hypot(p1[1] - p0[1]) <= 1e-3 {
+                return;
+            }
+            if p0[0].max(p1[0]) < min_x
+                || p0[0].min(p1[0]) > max_x
+                || p0[1].max(p1[1]) < min_z
+                || p0[1].min(p1[1]) > max_z
+            {
+                return;
+            }
+            if on_tile_seam(p0, p1) {
+                return;
+            }
+            let key = norm_key(quant(p0[0], p0[1]), quant(p1[0], p1[1]));
+            if seen.insert(key) {
+                out.push((p0, p1));
+            }
+        };
+        for (_, (count, p0, p1)) in edge_counts {
+            if count == 1 {
+                try_push(p0, p1);
+            }
+        }
         let mut push_ring = |ring: &[P2]| {
             if ring.len() < 3 {
                 return;
             }
             for i in 0..ring.len() {
-                let p0 = ring[i];
-                let p1 = ring[(i + 1) % ring.len()];
-                if (p1[0] - p0[0]).hypot(p1[1] - p0[1]) <= 1e-4 {
-                    continue;
-                }
-                if p0[0].max(p1[0]) < min_x
-                    || p0[0].min(p1[0]) > max_x
-                    || p0[1].max(p1[1]) < min_z
-                    || p0[1].min(p1[1]) > max_z
-                {
-                    continue;
-                }
-                out.push((p0, p1));
+                try_push(ring[i], ring[(i + 1) % ring.len()]);
             }
         };
-        for tz in tz0..=tz1 {
-            for tx in tx0..=tx1 {
-                let Some(sw) = self.streetscape_tile((tx, tz)) else { continue };
-                for b in &sw.blocks.blocks {
-                    push_ring(&b.kerb_loop);
-                    if let Some(ref inner) = b.sidewalk_inner_loop {
-                        push_ring(inner);
-                    }
+        for (_, sw_opt) in meshes_and_worlds {
+            let Some(sw) = sw_opt else { continue };
+            for b in &sw.blocks.blocks {
+                push_ring(&b.kerb_loop);
+                if let Some(ref inner) = b.sidewalk_inner_loop {
+                    push_ring(inner);
                 }
-                for ext in &sw.blocks.exterior_strips {
-                    push_ring(&ext.polygon);
-                }
-                for j in &sw.junctions.junctions {
-                    if j.level_id == 0 {
-                        push_ring(&j.polygon);
-                    }
-                }
-                for tc in &sw.junctions.trimmed_corridors {
-                    if tc.level_id == 0 {
-                        for poly in tc.all_carriageway_polygons() {
-                            push_ring(poly);
-                        }
-                    }
+            }
+            for ext in &sw.blocks.exterior_strips {
+                push_ring(&ext.polygon);
+                for h in &ext.holes {
+                    push_ring(h);
                 }
             }
         }
+        out.sort_by(|(a0, a1), (b0, b1)| {
+            a0[0]
+                .total_cmp(&b0[0])
+                .then_with(|| a0[1].total_cmp(&b0[1]))
+                .then_with(|| a1[0].total_cmp(&b1[0]))
+                .then_with(|| a1[1].total_cmp(&b1[1]))
+        });
         out
     }
 

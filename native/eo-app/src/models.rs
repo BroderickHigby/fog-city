@@ -1312,6 +1312,45 @@ pub type KitCityRx = std::sync::mpsc::Receiver<Result<(std::sync::Arc<eo_kit::ci
 /// (`--shop-light`) The shop windows' lights and (stage N2) the rooms' fronts table.
 pub type ShopLights = (Vec<eo_render::shop_lights::GpuShopLight>, Vec<[u32; 4]>);
 
+/// Clone a `KitSet` pointing its `streets` handle at `StreetWorld::far_surface_world()`
+/// so city-wide far sweeps (HLOD far districts & cells, city-wide shop-light placement)
+/// use the fast default street surface under `--streetscape` unless `--streetscape-far-lod`
+/// is set. Returns `Arc::clone(kit)` unchanged when `--streetscape` is off or `--streetscape-far-lod` is on.
+pub fn far_kit_set(kit: &std::sync::Arc<eo_render::kit::KitSet>) -> std::sync::Arc<eo_render::kit::KitSet> {
+    let Some(sw) = &kit.streets else {
+        return std::sync::Arc::clone(kit);
+    };
+    if !sw.o.streetscape || eo_street::options::streetscape_far_lod() {
+        return std::sync::Arc::clone(kit);
+    }
+    let far_sw = sw.far_surface_world();
+    std::sync::Arc::new(eo_render::kit::KitSet {
+        tiles: kit
+            .tiles
+            .iter()
+            .map(|t| eo_render::kit::KitTile {
+                key: t.key,
+                buildings: t.buildings.clone(),
+                group_first: t.group_first,
+                min: t.min,
+                max: t.max,
+            })
+            .collect(),
+        tile_of_key: kit.tile_of_key.clone(),
+        building_group: kit.building_group.clone(),
+        group_base: kit.group_base,
+        groups: kit.groups.clone(),
+        base_y: kit.base_y.clone(),
+        palette_base: kit.palette_base,
+        palette: kit.palette.clone(),
+        palette_index: kit.palette_index.clone(),
+        palette_glass: kit.palette_glass.clone(),
+        buildings: kit.buildings,
+        excluded: kit.excluded,
+        streets: Some(far_sw),
+    })
+}
+
 /// (`--shop-light`, `--neon-lights`) Place the shop windows' & neon signs' lights at `(level, neon)`
 /// on a thread of their own as soon as the planner's city arrives on `city`, which is handed
 /// on unchanged (the first receiver); the lights arrive on the second. The
@@ -1398,7 +1437,7 @@ impl ModelRuntime {
             });
             out
         });
-        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, shop_key.0, shop_key.1).1));
+        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, far_kit_set(&set), shop_key.0, shop_key.1).1));
         let hlod = match (&world.hlod, &world.kit, hlod_city_rx) {
             (Some(set), Some(kit), Some(rx)) => {
                 let opts = eo_render::hlod::HlodOptions::from_env();
@@ -1406,7 +1445,7 @@ impl ModelRuntime {
                     eo_render::hlod::HlodRuntime::start(
                         eo_render::hlod::HlodInputs {
                             set: set.clone(),
-                            kit: kit.clone(),
+                            kit: far_kit_set(kit),
                             authored: world.authored.clone(),
                             city: world.city.clone(),
                             repo_root: world.paths.repo_root.clone(),

@@ -194,6 +194,7 @@ impl<V: Clone + HeapBytes> TileCache<V> {
     }
 
     /// Whether the tile at `key` is held now (not a read: its recency and counts stay).
+    #[allow(dead_code)]
     pub(crate) fn contains(&self, key: Key) -> bool {
         self.inner.lock().unwrap().map.contains_key(&key)
     }

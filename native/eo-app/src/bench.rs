@@ -716,10 +716,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         None => (&color_view, None),
     };
     let aspect = w as f32 / h as f32;
+    let skip_segments = shots::requested().is_some() || args.capture_park;
     let t_s = Instant::now();
-    let mut segs = segments(&world, args, aspect, args.far);
+    let mut segs = if skip_segments { Vec::new() } else { segments(&world, args, aspect, args.far) };
     // the night, rain and fog paths (the same cameras under another hour or weather).
-    if !args.perf.occlusion_check {
+    if !skip_segments && !args.perf.occlusion_check {
         segs.extend(sky_shots::extra_segments(segments(&world, args, aspect, args.far)));
     }
     // `EO_BENCH_POSES=<pose file>` (the `EO_CAPTURE_POSES` format, or a `--shots` file such as
@@ -808,7 +809,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         }
         segs.retain(|s| only.iter().any(|o| o == s.name));
     }
-    anyhow::ensure!(!segs.is_empty() || args.capture_park, "no matching benchmark path");
+    anyhow::ensure!(!segs.is_empty() || skip_segments, "no matching benchmark path");
     // `--shots` / `--scene-cards`: stream in at the first shot, not at the first path.
     let first_cam = if args.capture_park { crate::park::cameras(&world, aspect, args.far)[0].1 } else { shots::first_camera(&world, args, aspect)?.unwrap_or_else(|| (segs[0].camera)(0, args.warmup + segs[0].frames)) };
     let mut models = ModelRuntime::start(&mut world, args, bases, first_cam.eye, process_start);

@@ -2320,17 +2320,87 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     ) => sw.paved_at(x, z),
                     _ => None,
                 };
-                // (`--urban-curb-edges`, on in `high`/`hyper`/the play look) the plazas and the Ferry
-                // Building forecourt clipped on the sidewalks' outer edges, welded flush to them and
-                // skirted where they stand over lower ground; off (the `medium` default): as before.
-                let stitch = o.urban_curb_edges;
+                // (`--urban-curb-edges`, on in `high`/`hyper`/the play look, or `--streetscape`)
+                // clip plazas and the Ferry Building forecourt cleanly along exact sidewalk outer
+                // edges, weld boundary elevations flush to adjacent sidewalks, and add perimeter
+                // skirts over lower open ground. Off in default `medium`: unchanged.
+                let stitch = o.urban_curb_edges || o.streetscape;
+                let far_sw = sw.far_surface_world();
+                if o.streetscape {
+                    // Pre-warm the ~116 plaza tiles in parallel before `add_plazas_stitched` runs
+                    // its single-threaded `clip_segments_for` collection (~1 s vs ~15 s serial).
+                    if let Ok((greens, _)) = eo_landmarks::plaza::load_areas(&root) {
+                        let js = eo_landmarks::LandmarksJs::get();
+                        let mut tile_keys = std::collections::BTreeSet::<(i32, i32)>::new();
+                        let margin = 14.0;
+                        for g in &greens {
+                            if g.ground == "paved"
+                                && js.open_space.plaza.plaza_kinds.contains(&g.kind)
+                                && g.polygon.len() >= 3
+                            {
+                                let (mut x0, mut x1, mut z0, mut z1) =
+                                    (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                                for p in &g.polygon {
+                                    x0 = x0.min(p[0]);
+                                    x1 = x1.max(p[0]);
+                                    z0 = z0.min(p[1]);
+                                    z1 = z1.max(p[1]);
+                                }
+                                let (tx0, tz0) = eo_street::tile_key(x0 - margin, z0 - margin);
+                                let (tx1, tz1) = eo_street::tile_key(x1 + margin, z1 + margin);
+                                for tz in tz0..=tz1 {
+                                    for tx in tx0..=tx1 {
+                                        tile_keys.insert((tx, tz));
+                                    }
+                                }
+                            }
+                        }
+                        let keys: Vec<(i32, i32)> = tile_keys.into_iter().collect();
+                        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(12);
+                        let next = std::sync::atomic::AtomicUsize::new(0);
+                        std::thread::scope(|sc| {
+                            for _ in 0..threads.min(keys.len()) {
+                                let sw_ref = &sw;
+                                let keys_ref = &keys;
+                                let next_ref = &next;
+                                sc.spawn(move || loop {
+                                    let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let Some(&k) = keys_ref.get(idx) else { break };
+                                    let _ = sw_ref.cached_mesh(k);
+                                });
+                            }
+                        });
+                    }
+                }
+                // Under `--streetscape`, a clipped plaza vertex lying exactly on a sidewalk boundary
+                // edge can hit `SurfaceTile` via the `1e-6` barycentric epsilon and trick
+                // `collect_uncovered` into punching diagonal bites (exposing green terrain
+                // triangles) along an already-exact cut seam. Require strict hard-paving interior
+                // (`+/-0.015 m` probes all paved) while still returning `Some(walk_y)` for
+                // `weld_vertex_y`'s `0.04 / 0.12 / 0.28 m` cross-edge probes so vertices weld flush.
+                let paved_hard_strict = |x: f64, z: f64| -> Option<f64> {
+                    let h = sw.paved_hard_at(x, z)?;
+                    if !o.streetscape {
+                        return Some(h);
+                    }
+                    const INSET: f64 = 0.015;
+                    if sw.paved_hard_at(x + INSET, z).is_some()
+                        && sw.paved_hard_at(x - INSET, z).is_some()
+                        && sw.paved_hard_at(x, z + INSET).is_some()
+                        && sw.paved_hard_at(x, z - INSET).is_some()
+                    {
+                        Some(h)
+                    } else {
+                        None
+                    }
+                };
                 let r = if stitch {
                     s.add_plazas_stitched(
                         &root,
                         &|x, z| sw.buildings.contains(x, z),
                         &fps,
                         &|x, z| sw.ground(x, z) + o.footway_lift,
-                        &|x, z| sw.paved_hard_at(x, z),
+                        &paved_hard_strict,
                         &|min_x, min_z, max_x, max_z| sw.sidewalk_clip_segments_in_bbox(min_x, min_z, max_x, max_z),
                         o.verge_max_drop,
                         bay_tones,
@@ -2338,6 +2408,33 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 } else {
                     s.add_plazas_with(&root, &|x, z| sw.buildings.contains(x, z), &fps, &|x, z| sw.ground(x, z) + o.footway_lift, &surface_paved_at, o.verge_max_drop, bay_tones)?
                 }; // bay tones
+                // (`--streetscape`) None of SF's 48 mapped open-space plazas carry an OSM `surface=brick`
+                // tag, so `eo-landmarks::plaza` randomly hashes ~1/3 of concrete/stone park plazas
+                // (notably Patricia's Green at Octavia & Fell) to flat terracotta-orange `plazaBrick`
+                // (`#c48a72`). Under `--streetscape`, re-calibrate those randomly-hashed terracotta
+                // plaza bays to SF's architectural warm-stone concrete plaza tone (`#c2bfba`, matching
+                // `SurfaceKind::Plaza`) while preserving per-bay `bay_tones` variation.
+                if o.streetscape {
+                    // Linear RGB of calibrated warm-stone concrete plaza `[194, 191, 186]`
+                    // (`srgb_decode([0.761, 0.749, 0.729])`) and reference `#c48a72` luminance.
+                    const PLAZA_STONE_LIN: [f32; 3] = [0.539, 0.521, 0.491];
+                    const BRICK_REF_LUMA: f32 = 0.305;
+                    for st in &mut s.structures {
+                        if st.name != "plaza-paving" {
+                            continue;
+                        }
+                        for rgb in st.mesh.colors.chunks_exact_mut(3) {
+                            let (r, g, b) = (rgb[0], rgb[1], rgb[2]);
+                            if r > g * 1.55 && r > b * 2.1 {
+                                let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                                let bay_scale = (luma / BRICK_REF_LUMA).clamp(0.85, 1.15);
+                                rgb[0] = (PLAZA_STONE_LIN[0] * bay_scale).min(1.0);
+                                rgb[1] = (PLAZA_STONE_LIN[1] * bay_scale).min(1.0);
+                                rgb[2] = (PLAZA_STONE_LIN[2] * bay_scale).min(1.0);
+                            }
+                        }
+                    }
+                }
                 let carpet = |x: f64, z: f64| sw.carpet_y(x, z);
                 let pr = s.add_promenades(&carpet, &carpet);
                 // the Ferry Building on the footway datum (eo-landmarks ferry_building.rs) and the
@@ -2355,7 +2452,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     }
                     let _ = s.add_dolores_landmarks(&|x, z| sw.ground(x, z) + o.footway_lift);
                     let lift = o.junction_paint_lift + (o.junction_paint_lift - o.marking_lift).abs();
-                    if let Err(e) = s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
+                    if let Err(e) = s.add_tram_tracks(&root, &|x, z| far_sw.surface_at(x, z, None), lift) {
                         eprintln!("warning: streetcar rails not built ({e:#})");
                     }
                     // the corridor's surveyed palms (eo-landmarks palms.rs) from the street tree list.
@@ -2373,7 +2470,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                                         (d[0] as f64 / 10.0, d[1] as f64 / 10.0, dm(3), dm(4), i as u32)
                                     })
                                     .collect();
-                                let _ = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z), palm_leaflets);
+                                let _ = s.add_corridor_palms(&list, &|x, z| far_sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z), palm_leaflets);
                             }
                             Err(e) => eprintln!("warning: corridor palms not built ({e:#})"),
                         }
@@ -2482,7 +2579,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let level = args.look.sky.shop_light;
         let neon = args.look.sky.neon_lights;
         if (level > 0 || neon) && let (Some(rx), Some(set)) = (kit_city_rx.take(), kit_set.clone()) {
-            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level, neon);
+            let (city_rx, lights) = models::spawn_shop_lights(rx, models::far_kit_set(&set), level, neon);
             kit_city_rx = Some(city_rx);
             shop_lights = Some(((level, neon), lights));
         }
@@ -2708,8 +2805,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         && let (Some(ls), Some(sw)) = (landmark_set.as_mut(), street_world.as_ref())
     {
         let t = Instant::now();
-        let walk_at = |x: f64, z: f64| match sw.paved_layer_at(x, z) {
-            Some(eo_street::Layer::Sidewalk | eo_street::Layer::CurbTop | eo_street::Layer::Ramp | eo_street::Layer::Carriageway) => sw.paved_at(x, z),
+        let far_sw = sw.far_surface_world();
+        let walk_at = |x: f64, z: f64| match far_sw.paved_layer_at(x, z) {
+            Some(eo_street::Layer::Sidewalk | eo_street::Layer::CurbTop | eo_street::Layer::Ramp | eo_street::Layer::Carriageway) => far_sw.paved_at(x, z),
             _ => None,
         };
         let (filled, tried) = ls.add_quay_fill(&|x, z| elevation.sample(x, z), &walk_at, &|x, z| sw.buildings.contains(x, z), &|x, z| sw.carpet_y(x, z), sw.ramp_running_slope_max);
@@ -2789,6 +2887,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // the ground cover's park trees over the whole city, gathered beside the rest of the load.
     let hlod_trees = match (&street_world, &cover, eo_render::hlod::HlodOptions::from_env().on && eo_render::hlod::HlodOptions::from_env().trees && args.kit) {
         (Some(sw), cover, true) => {
+            let far_sw = sw.far_surface_world();
             let (sw, cover, g) = (sw.clone(), cover.clone(), (elevation.meta.origin_x, elevation.meta.origin_z, elevation.max_x(), elevation.max_z()));
             let (tx, rx) = std::sync::mpsc::channel();
             let cove_detail = args.cove_detail;
@@ -2830,7 +2929,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 }
                 if let Some(cover) = &cover {
                     let sea = eo_water::SEA_LEVEL_Y;
-                    let blocked = |x: f64, z: f64| cuts.as_ref().is_some_and(|w| w.terrain_cut_at(x, z).is_some()) || sw.buildings.contains(x, z) || sw.paved_at(x, z).is_some() || sw.ground(x, z) < sea + 0.3;
+                    let blocked = |x: f64, z: f64| cuts.as_ref().is_some_and(|w| w.terrain_cut_at(x, z).is_some()) || sw.buildings.contains(x, z) || far_sw.paved_at(x, z).is_some() || sw.ground(x, z) < sea + 0.3;
                     let ground = |x, z| sw.ground(x, z);
                     // (`--no-city-canopy-trees`) as the near tier: a park tree only under the aerial image's canopy
                     // (`--no-lidar-trees`) and, where the lidar measured the park's trees, none (they stand below).
@@ -2866,7 +2965,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 for (i, lt) in eo_props::lidar_trees::all().iter().enumerate() {
                     let (x, z) = (lt.x, lt.z);
                     // (`--yard-detail` with the canopy map: the yards draw a yard's trees, eo-app yards.rs.)
-                    if eo_props::yards::in_yard(x, z) || crate::props::lidar_trees::covers(x, z) || sw.buildings.contains(x, z) || sw.paved_at(x, z).is_some() || sw.ground(x, z) < sea + 0.3 || cover.as_ref().is_some_and(|c| c.tree_class_at(x, z) != 0) {
+                    if eo_props::yards::in_yard(x, z) || crate::props::lidar_trees::covers(x, z) || sw.buildings.contains(x, z) || far_sw.paved_at(x, z).is_some() || sw.ground(x, z) < sea + 0.3 || cover.as_ref().is_some_and(|c| c.tree_class_at(x, z) != 0) {
                         continue;
                     }
                     let seed = (i as u32).wrapping_mul(0x9e37_79b9) ^ 0x1d4a_7c15;
@@ -3010,13 +3109,18 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // relief now installed: eo_data::detail_ground), beside the rest of the load; the renderer builds
     // the scans once this is done (rocks/hills.rs `late_pass`).
     if eo_landmarks::rocks::scan::hills_pending() {
-        let (g, root, sw) = (elevation.clone(), paths.repo_root.clone(), street_world.clone());
+        let (g, root, sw, far_sw) = (
+            elevation.clone(),
+            paths.repo_root.clone(),
+            street_world.clone(),
+            street_world.as_ref().map(|s| s.far_surface_world()),
+        );
         std::thread::spawn(move || {
             let ground = |x: f64, z: f64| {
                 let grid_y = g.sample(x, z);
                 let raw = eo_data::detail_ground::height(x, z).or(grid_y)?;
-                if let Some(sw) = sw.as_deref() {
-                    if sw.buildings.contains(x, z) || sw.paved_at(x, z).is_some() {
+                if let (Some(sw), Some(far_sw)) = (sw.as_deref(), far_sw.as_deref()) {
+                    if sw.buildings.contains(x, z) || far_sw.paved_at(x, z).is_some() {
                         return None;
                     }
                     // Exclude street-carved hillside cuts (e.g. Twin Peaks Blvd) where
@@ -3029,7 +3133,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                         (6.0, 6.0), (-6.0, 6.0), (6.0, -6.0), (-6.0, -6.0),
                     ]
                     .into_iter()
-                    .any(|(dx, dz)| sw.paved_at(x + dx, z + dz).is_some());
+                    .any(|(dx, dz)| far_sw.paved_at(x + dx, z + dz).is_some());
                     if near_road {
                         let carpet = sw.carpet_y(x, z);
                         if (raw - carpet) > 0.45 || grid_y.is_some_and(|gy| (gy - carpet) > 0.45) {

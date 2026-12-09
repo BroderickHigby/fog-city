@@ -33,13 +33,19 @@ pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan
         let (o, sc, plan) = plan.join().map_err(|_| anyhow::anyhow!("street plan thread panicked"))??;
         let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
         let lift = o.open_ground_lift;
-        let w = StreetWorld::from_plan(o, sc, plan, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings));
+        let w = Arc::new(StreetWorld::from_plan(o, sc, plan, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings)));
         if w.o.streetscape {
-            // Build Phase I `CityStreetTopology` strictly off-thread once per world load.
-            w.prebuild_streetscape_topology(Some(&city));
+            // Kick off Phase I `CityStreetTopology` immediately in the background so it
+            // overlaps with `KitSet::prepare`, `StreetSet::prepare`, and `build_scene` instead
+            // of stalling `street_job.join()`; any early reader coalesces on the shared build lock.
+            let w_bg = w.clone();
+            let city_bg = city.clone();
+            std::thread::spawn(move || {
+                w_bg.prebuild_streetscape_topology(Some(&city_bg));
+            });
         }
         eprintln!("startup: street world {:.0} ms after its plan", t.elapsed().as_secs_f64() * 1e3);
-        Ok(Arc::new(w))
+        Ok(w)
     })
 }
 

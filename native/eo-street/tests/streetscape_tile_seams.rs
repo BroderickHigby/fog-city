@@ -613,3 +613,41 @@ fn streetscape_round1_adapter_rincon_paving_and_class4_hardware() {
         );
     }
 }
+
+/// Cold-start far-surface view invariant:
+/// `StreetWorld::far_surface_world()` serves walking-surface & grounding queries from the fast
+/// default builder without triggering `eo-streetscape` Phase II solves, agrees closely with
+/// ground elevation, and returns `Arc::ptr_eq` unchanged when `--streetscape` is off or
+/// `--streetscape-far-lod` is enabled.
+#[test]
+fn streetscape_far_surface_world_avoids_streetscape_solves_and_honors_far_lod_switch() {
+    let w = std::sync::Arc::new(build_real_sf_streetscape_world());
+    eo_street::options::set_streetscape_far_lod(false);
+    let far = w.far_surface_world();
+    assert!(
+        !std::sync::Arc::ptr_eq(&w, &far),
+        "far_surface_world() should return a lightweight default-surface view under --streetscape"
+    );
+    // Query Octavia & Fell (-437.3, 232.2): must answer analytically with 0 streetscape / mesh / surface builds.
+    let y_far = far.surface_at(-437.3, 232.2, None);
+    let y_ground = w.ground(-437.3, 232.2);
+    assert!(
+        (y_far - y_ground).abs() < 3.0,
+        "far_surface_world elevation {y_far:.2} drifted too far from terrain {y_ground:.2}"
+    );
+    let cache_line = w.tile_caches_line();
+    assert!(
+        cache_line.contains("streetscape 0 tiles")
+            && cache_line.contains("mesh 0 tiles")
+            && cache_line.contains("surface 0 tiles"),
+        "far_surface_world() must answer analytically without triggering tile builds: {cache_line}"
+    );
+    // With --streetscape-far-lod on, far_surface_world() delegates back to the full streetscape world.
+    eo_street::options::set_streetscape_far_lod(true);
+    let far_full = w.far_surface_world();
+    eo_street::options::set_streetscape_far_lod(false);
+    assert!(
+        std::sync::Arc::ptr_eq(&w, &far_full),
+        "--streetscape-far-lod must return the full streetscape StreetWorld"
+    );
+}

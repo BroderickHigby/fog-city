@@ -435,7 +435,7 @@ impl StreetWorld {
             let mut d = self.o.walk_probe_m;
             while d <= reach + 1e-9 {
                 let (x, z) = (bx + e.n[0] * d, bz + e.n[1] * d);
-                if !self.buildings.contains(x, z) {
+                if !self.surface_owner().buildings.contains(x, z) {
                     ys.push(self.surface_at(x, z, Some(e.n)));
                     break;
                 }
@@ -494,6 +494,13 @@ impl StreetWorld {
                 // read at its foot whichever side of it a probe lands on.
                 for d in [-0.03, 0.0, 0.03, 0.07, 0.1, 0.13, p - 0.03, p, p + 0.03] {
                     let (x, z) = (q[0] + n[0] * d, q[1] + n[1] * d);
+                    if let Some(parent) = &self.default_surface_parent {
+                        let y = parent
+                            .analytic_paved_layer_and_height(x, z)
+                            .map_or_else(|| parent.carpet_y(x, z), |(h, _)| h);
+                        lo = lo.min(y);
+                        continue;
+                    }
                     let key = crate::tile_key(x, z);
                     if tile.as_ref().is_none_or(|(k, _)| *k != key) {
                         tile = Some((key, self.surface_tile(key)));
