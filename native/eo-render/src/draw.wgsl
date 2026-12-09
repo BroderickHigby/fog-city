@@ -988,10 +988,12 @@ fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy
             if (SF_STREET_PBR && paint_kind == 7u && !post) {
                 sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy);
             }
-            // (`--matte-lane-paint`, weathering.rs `matte_lane_paint`) a wide coloured
-            // surfacing is an anti-skid resin with its aggregate: the road's roughness and reflection
-            if (WX_MATTE_LANE_PAINT && area) {
-                s.rough = max(s.rough, ST_ASPHALT_ROUGHNESS);
+            // (`--matte-lane-paint`, weathering.rs `matte_lane_paint`; auto-on under `--streetscape-look`)
+            // a wide coloured surfacing (green bike lane / crossbike) is an anti-skid mineral grit
+            // resin: ALWAYS on `ENV_ASPHALT` with matte roughness (`>= 0.60` dry), NEVER `ENV_PAINTED_METAL`.
+            let is_green_lane = SF_STREETSCAPE_LOOK && s.albedo.g > s.albedo.r * 1.16 && s.albedo.g > s.albedo.b * 1.04;
+            if ((WX_MATTE_LANE_PAINT && area) || is_green_lane) {
+                s.rough = max(s.rough, select(ST_ASPHALT_ROUGHNESS, max(ST_ASPHALT_ROUGHNESS, 0.62), is_green_lane));
                 s.env = ENV_ASPHALT;
             }
             if (SF_STREET_PBR && paint_kind == 7u) {

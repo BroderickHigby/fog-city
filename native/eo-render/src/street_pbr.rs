@@ -1117,17 +1117,17 @@ fn rp_paving_apply(
     switch (pave_id) {
         case RP_MAT_CONCRETE_BROOM: {
             la = CC0_L_DIRTY_CONCRETE;
-            base_alb = vec3<f32>(0.31, 0.305, 0.295);
+            base_alb = vec3<f32>(0.34, 0.332, 0.318);
             target_rough = 0.86;
-            n_str = 0.45;
+            n_str = 0.48;
             blend_k = 0.55;
         }
         case RP_MAT_CONCRETE_COMMERCIAL: {
             la = CC0_L_CONCRETE_FLOOR_WORN_001;
-            base_alb = vec3<f32>(0.275, 0.272, 0.265);
-            target_rough = 0.76;
-            n_str = 0.55;
-            blend_k = 0.68;
+            base_alb = vec3<f32>(0.30, 0.295, 0.285);
+            target_rough = 0.78;
+            n_str = 0.56;
+            blend_k = 0.65;
         }
         case RP_MAT_CONCRETE_PAVERS: {
             la = CC0_L_PATTERNED_CONCRETE_PAVERS;
@@ -1137,22 +1137,24 @@ fn rp_paving_apply(
         }
         case RP_MAT_BRICK_HERRINGBONE: {
             la = CC0_L_HERRINGBONE_PAVEMENT;
-            base_alb = vec3<f32>(SP_BRICK_PAVER_ALBEDO) * vec3<f32>(1.18, 0.68, 0.52);
-            target_rough = 0.74;
-            n_str = 0.90;
+            // Warm sun-baked Market St red-terracotta clay herringbone pavers.
+            base_alb = vec3<f32>(SP_BRICK_PAVER_ALBEDO) * vec3<f32>(1.38, 0.66, 0.44);
+            target_rough = 0.72;
+            n_str = 1.0;
         }
         case RP_MAT_BRICK_RUNNING_BOND: {
             la = CC0_L_RED_BRICKS_04;
-            base_alb = vec3<f32>(SP_BRICK_PAVER_ALBEDO) * vec3<f32>(1.04, 0.66, 0.50);
-            target_rough = 0.76;
+            base_alb = vec3<f32>(SP_BRICK_PAVER_ALBEDO) * vec3<f32>(1.20, 0.64, 0.46);
+            target_rough = 0.74;
             uv_scale = 1.35;
-            n_str = 0.88;
+            n_str = 0.94;
         }
         case RP_MAT_GRANITE_SETT: {
             la = CC0_L_COBBLESTONE_FLOOR_08;
-            base_alb = vec3<f32>(SP_SETT_ALBEDO) * vec3<f32>(0.96, 0.98, 1.02);
-            target_rough = 0.66;
-            n_str = 0.95;
+            // Embarcadero speckled Sierra grey granite cobblestone setts.
+            base_alb = vec3<f32>(SP_SETT_ALBEDO) * vec3<f32>(0.97, 0.99, 1.03);
+            target_rough = 0.62;
+            n_str = 1.05;
         }
         case RP_MAT_COBBLESTONE: {
             la = CC0_L_COBBLESTONE_FLOOR_08;
@@ -1220,9 +1222,27 @@ fn rp_paving_apply(
         let lx = cc0_lmisc(la);
         let rel = clamp(t.alb.rgb / max(lm.rgb, vec3<f32>(1e-3)), vec3<f32>(0.42), vec3<f32>(1.75));
         alb = alb * mix(vec3<f32>(1.0), rel, near_k);
+        let ao_ratio = t.ao / max(lx.y, 0.05);
         rough = clamp(target_rough * mix(1.0, t.rough / max(lx.x, 0.05), 0.65 * near_k), 0.28, 0.98);
-        ao = clamp(mix(1.0, t.ao / max(lx.y, 0.05), 0.75 * near_k), 0.35, 1.0);
+        ao = clamp(mix(1.0, ao_ratio, 0.82 * near_k), 0.30, 1.0);
         if (is_laid) {
+            // Enhance brick/sett masonry character (zero extra texture taps): per-unit kiln/mineral
+            // variation, deeply occluded sandy mortar joints, and foot-burnished crowns catching sun.
+            let joint_k = (1.0 - smoothstep(0.62, 0.92, ao_ratio)) * near_k;
+            let crown_k = smoothstep(0.88, 1.12, ao_ratio) * near_k;
+            let unit_n = (st_noise(world.xz / 0.17 + vec2<f32>(3.7, 9.1)) - 0.5) * 2.0 * wx_keep(0.14, fw);
+            let grain_n = (st_noise(world.xz / 0.032 + vec2<f32>(11.3, 4.7)) - 0.5) * 2.0 * wx_keep(0.03, fw);
+            let is_brick = pave_id == RP_MAT_BRICK_HERRINGBONE || pave_id == RP_MAT_BRICK_RUNNING_BOND;
+            let kiln_tint = select(
+                vec3<f32>(1.0 + unit_n * 0.05, 1.0 + unit_n * 0.04, 1.0 + unit_n * 0.03),
+                vec3<f32>(1.0 + unit_n * 0.10, 1.0 + unit_n * 0.04, 1.0 - unit_n * 0.06),
+                is_brick,
+            );
+            alb = alb * kiln_tint * (1.0 + grain_n * 0.09) * (1.0 + 0.07 * crown_k);
+            let mortar_col = select(vec3<f32>(0.24, 0.23, 0.21), vec3<f32>(0.20, 0.18, 0.16), is_brick);
+            alb = mix(alb, mortar_col, joint_k * 0.42);
+            rough = clamp(mix(rough * mix(1.0, 0.84, crown_k), 0.94, joint_k), 0.32, 0.98);
+            ao = clamp(ao * (1.0 - 0.26 * joint_k), 0.28, 1.0);
             (*s).n = normalize(n_geom + vec3<f32>(t.n.x, 0.0, -t.n.y) * (n_str * near_k));
         } else {
             sp_lean(s, vec2<f32>(t.n.x, -t.n.y) * (n_str * near_k * blend_k));

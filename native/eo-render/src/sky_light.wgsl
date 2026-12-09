@@ -267,6 +267,9 @@ const SKY_NEON_KIND: u32 = 9u;
 /// The street's pipelines (the full shadow variant: the city, agents, wires,
 /// CC0): the props and the far layer compile none of the look's wet code.
 const SKY_CINE_FULL: bool = SF_CINEMATIC && LK_SHADOW_CASCADES && LK_SHADOW_FAR;
+/// Wet street analytical lamp/taillight streaks: active under `--look cinematic` OR under
+/// `--streetscape-look` + `--lamp-streaks` (only compiled into `CITY_STREET` via `LK_STREAKS`).
+const SKY_STREAKS_ON: bool = SKY_CINE_FULL || (SF_STREETSCAPE_LOOK && SF_LAMP_STREAKS && LK_SHADOW_CASCADES && LK_SHADOW_FAR);
 
 /// (stage L3) The wet film's share at the street fragment being shaded (set
 /// by `sky_wet_street` under the look; 0 elsewhere: no streaks) and its puddle's.
@@ -439,13 +442,13 @@ fn sky_cine_streaks(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
         if (gk > 0.01) {
             let p1 = world.xz * 7.5;
             let p2 = world.xz * 19.0 + vec2<f32>(4.3, 11.7);
-            let w1 = select(0.65, 0.55, SF_PHOTOREAL);
+            let w1 = select(0.65, 0.55, SF_PHOTOREAL || SF_STREETSCAPE_LOOK);
             let w2 = 1.0 - w1;
             let gx = (st_noise(p1 + vec2<f32>(0.25, 0.0)) - st_noise(p1)) * w1
                 + (st_noise(p2 + vec2<f32>(0.25, 0.0)) - st_noise(p2)) * w2;
             let gz = (st_noise(p1 + vec2<f32>(0.0, 0.25)) - st_noise(p1)) * w1
                 + (st_noise(p2 + vec2<f32>(0.0, 0.25)) - st_noise(p2)) * w2;
-            let grain_amp = select(0.14, 0.34, SF_PHOTOREAL);
+            let grain_amp = select(0.14, 0.34, SF_PHOTOREAL || SF_STREETSCAPE_LOOK);
             ns = normalize(n + vec3<f32>(gx, 0.0, gz) * (grain_amp * gk));
         }
     }
@@ -501,7 +504,7 @@ fn sky_cine_streaks(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
         let wide = src / (2.0 * dist);
         // (`--wet-surfaces`, in rain) the rings' lobe over their share (one
         // call site: the lit pipelines stand at Apple's compiler's limit)
-        let is_day_tail = SF_PHOTOREAL && li.kind == 64u && skyu.night.z < 0.25;
+        let is_day_tail = (SF_PHOTOREAL || SF_STREETSCAPE_LOOK) && li.kind == 64u && skyu.night.z < 0.25;
         let al_base = select(a_along, max(a_along, 0.15), is_day_tail);
         let ac_base = select(a_across, max(a_across, 0.068), is_day_tail);
         var f = 0.0;
@@ -601,7 +604,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
     let tz = u32(clamp(log(vz / skyu.cluster.x) / log(skyu.cluster.y / skyu.cluster.x) * f32(g.z), 0.0, f32(g.z) - 1.0));
     let c = (tz * g.y + ty) * g.x + tx;
     let count = min(sky_clusters[c], SKY_CLUSTER_CAP);
-    if (count == 0u && !(LK_STREAKS && SKY_CINE_FULL && sky_streak_w > 0.0)) {
+    if (count == 0u && !(LK_STREAKS && SKY_STREAKS_ON && sky_streak_w > 0.0)) {
         return vec3<f32>(0.0);
     }
     let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
@@ -980,7 +983,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 let bound = d2 / (LK_PI * SKY_CINE_SRC_STREET * SKY_CINE_SRC_STREET * max(nl, 1e-3));
                 sky_coat_lights = sky_coat_lights + li.color * e * min(lk_ggx(n, v, l, vec3<f32>(0.04), rc), vec3<f32>(bound));
             }
-            if (LK_STREAKS && SKY_CINE_FULL && sky_streak_w > 0.0) {
+            if (LK_STREAKS && SKY_STREAKS_ON && sky_streak_w > 0.0) {
                 // (stage L3) the wet film reflects the streak lights below; here the
                 // dry share's lobe only
                 spec = spec * (1.0 - sky_streak_w);
@@ -1045,7 +1048,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
 // sf:GARAGE_LIGHTS+
     out = out + GL_RGB * (gl_deck * ao) * (diffuse / LK_PI); // (`--garage-lights`) the deck fill: diffuse alone (an even ceiling's broad lobe)
 // sf:end
-    if (LK_STREAKS && SKY_CINE_FULL && cine && sky_streak_w > 0.0) {
+    if (LK_STREAKS && ((SKY_CINE_FULL && cine) || (SF_STREETSCAPE_LOOK && SF_LAMP_STREAKS && LK_SHADOW_CASCADES && LK_SHADOW_FAR)) && sky_streak_w > 0.0) {
         out = out + sky_cine_streaks(world, n, v); // (stage L3) the lights' streaks on the wet street
     }
     return out;
@@ -1407,39 +1410,99 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
         darken = select(SKY_CINE_WET_DARKEN.y, SKY_CINE_WET_DARKEN.x, asphalt);
         wet_rough = select(SKY_CINE_WET_ROUGH.y, SKY_CINE_WET_ROUGH.x, asphalt);
     }
+    let ssl_wet = SF_STREETSCAPE_LOOK;
+    let is_green_bike = ssl_wet && asphalt && (*s).albedo.g > (*s).albedo.r * 1.16 && (*s).albedo.g > (*s).albedo.b * 1.04;
+    let ssl_streaks = ssl_wet && SF_LAMP_STREAKS && (skyu.night.x > 0.0 || skyu.night.w > 0.0);
 // sf:WEATHER_FX_FLOOR+
     let fx = sky_weather_fx_on(skyu.cirrus);
     var pud = 0.0;
     var pud_depth = 0.0;
     var pud_rim = 0.0;
     if (n_geom.y > 0.95) {
-        if (fx) {
-            let pf = sky_puddle_fx(world.xz, kerb, asphalt);
-            pud = pf.x * w;
-            pud_depth = pf.y * w;
-            pud_rim = pf.z * w;
+        if (ssl_wet) {
+            // Anti-over-smoothing streetscape puddles: coherent puddles strictly in wheel ruts
+            // (`sp_pond`) & gutter flow lines (`sky_drain`), NEVER soft airbrushed sky-mirror
+            // blobs across flat broom-finish sidewalks or textured green anti-skid bike lanes.
+            if (asphalt && !is_green_bike) {
+                let gut_k = select(0.0, sky_drain(kerb), kerb >= 0.0);
+                let n_p = 0.52 * st_noise(world.xz / 3.8 + vec2<f32>(7.3, 19.1))
+                    + 0.33 * st_noise(world.xz / 1.35 + vec2<f32>(31.7, 4.9))
+                    + 0.15 * st_noise(world.xz / 0.45 + vec2<f32>(11.4, 27.3));
+                let gut_pud = smoothstep(0.56, 0.72, n_p * 0.62 + gut_k * 0.56) * clamp(skyu.wet.y, 0.0, 1.0) * w;
+                pud = max(sp_pond, gut_pud);
+                pud_depth = clamp(pud * (0.45 + 0.55 * n_p), 0.0, 1.0);
+                pud_rim = smoothstep(0.02, 0.25, pud) * (1.0 - smoothstep(0.35, 0.75, pud));
+            } else if (is_green_bike) {
+                pud = sp_pond * 0.30;
+                pud_depth = pud * 0.45;
+            } else {
+                // Broom-finish concrete sidewalks: drain cleanly; only tiny explicit low-spot ponding.
+                pud = sp_pond * 0.38;
+                pud_depth = pud * 0.50;
+            }
         } else {
-            pud = sky_puddle(world.xz, select(-1.0, kerb, asphalt)) * w;
-        }
-        if (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) {
-            pud = max(pud, sp_pond); // (`--street-pbr`, `--streetscape-look`, `--structure-weather`) the water the street/deck relief holds
+            if (fx) {
+                let pf = sky_puddle_fx(world.xz, kerb, asphalt);
+                pud = pf.x * w;
+                pud_depth = pf.y * w;
+                pud_rim = pf.z * w;
+            } else {
+                pud = sky_puddle(world.xz, select(-1.0, kerb, asphalt)) * w;
+            }
+            if (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) {
+                pud = max(pud, sp_pond); // (`--street-pbr`, `--streetscape-look`, `--structure-weather`) the water the street/deck relief holds
+            }
         }
     }
-    if (cine && n_geom.y > 0.7) {
-        sky_streak_w = w;
-        sky_streak_pud = pud;
+    if ((cine || ssl_streaks) && n_geom.y > 0.7) {
+        if (ssl_wet) {
+            sky_streak_w = select(
+                mix(0.08, 0.42, pud) * w,
+                select(mix(0.60, 0.94, pud) * w, mix(0.16, 0.36, pud) * w, is_green_bike),
+                asphalt,
+            );
+            sky_streak_pud = pud * select(0.40, select(0.72, 0.28, is_green_bike), asphalt);
+        } else {
+            sky_streak_w = w;
+            sky_streak_pud = pud;
+        }
     }
-    (*s).albedo = (*s).albedo * mix(1.0, darken, w) * (1.0 - 0.16 * pud_rim) * (1.0 - 0.2 * pud - 0.14 * pud_depth);
-    // The film's grazing sheet (street-surface-v2-render.js: the film floor
-    // mix(0.48, 0.05, grazeShare), grazeShare = smoothstep(0.26, 0.05, n.v)):
-    // seen low along the street the film is a mirror.
+    (*s).albedo = (*s).albedo * mix(1.0, select(darken, select(0.72, select(0.64, 0.78, is_green_bike), asphalt), ssl_wet), w) * (1.0 - 0.16 * pud_rim) * (1.0 - 0.2 * pud - 0.14 * pud_depth);
     let v = normalize(skyu.eye.xyz - world);
     let graze = smoothstep(0.26, 0.05, abs(dot(n_geom, v))) * select(0.0, 1.0, n_geom.y > 0.95);
-    let film = mix(wet_rough, 0.06, graze * 0.92);
-    let pud_rough = select(0.05, mix(0.045, 0.018, pud_depth), fx);
-    (*s).rough = mix(mix((*s).rough, film, w), pud_rough, pud);
-    // Relief filled by the film (reliefFill 0.75 / 0.70), flat in a puddle.
-    var n = normalize(mix((*s).n, n_geom, clamp(w * select(0.70, 0.75, asphalt) + pud, 0.0, 1.0)));
+    var n: vec3<f32>;
+    if (ssl_wet) {
+        // Anti-Over-Smoothing Gate: NEVER collapse grazing roughness to 0.06 or wipe 70-75%
+        // of stone/broom micro-normals! Keep wet asphalt coarse pebbled (0.24..0.42), wet broom
+        // concrete rough (0.40..0.62), wet green bikeway matte grit (>= 0.30), and reserve smooth
+        // water reflections (0.035..0.08) strictly for coherent wheel-rut/gutter puddles.
+        let gr_n = st_noise(world.xz * 21.0 + vec2<f32>(4.3, 11.7));
+        let coarse_r = select(
+            mix(0.42, 0.60, gr_n),
+            select(mix(0.25, 0.41, gr_n), mix(0.32, 0.46, gr_n), is_green_bike),
+            asphalt,
+        );
+        // Gentle physical grazing ease strictly floored above the coarse stone/broom regime.
+        let film_ssl = mix(coarse_r, max(coarse_r * 0.86, select(0.40, select(0.24, 0.30, is_green_bike), asphalt)), graze * 0.38);
+        let pud_rough_ssl = mix(0.078, 0.035, pud_depth);
+        (*s).rough = mix(mix((*s).rough, film_ssl, w * 0.88), pud_rough_ssl, pud);
+        if (is_green_bike) {
+            (*s).rough = max((*s).rough, 0.30);
+        } else if (!asphalt && pud < 0.15) {
+            (*s).rough = max((*s).rough, 0.40);
+        }
+        // Preserve 80-86% of pebbled stone / broom-concrete micro-normals outside puddles!
+        n = normalize(mix((*s).n, n_geom, clamp(w * select(0.14, 0.20, asphalt) + pud * 0.84, 0.0, 0.92)));
+    } else {
+        // The film's grazing sheet (street-surface-v2-render.js: the film floor
+        // mix(0.48, 0.05, grazeShare), grazeShare = smoothstep(0.26, 0.05, n.v)):
+        // seen low along the street the film is a mirror.
+        let film = mix(wet_rough, 0.06, graze * 0.92);
+        let pud_rough = select(0.05, mix(0.045, 0.018, pud_depth), fx);
+        (*s).rough = mix(mix((*s).rough, film, w), pud_rough, pud);
+        // Relief filled by the film (reliefFill 0.75 / 0.70), flat in a puddle.
+        n = normalize(mix((*s).n, n_geom, clamp(w * select(0.70, 0.75, asphalt) + pud, 0.0, 1.0)));
+    }
     if (fx && n_geom.y > 0.92) {
         if (pud_depth > 0.05) {
             let fp_g = max(length(world - skyu.eye.xyz) * 2.0 * skyu.cluster.z * skyu.res.w, 1e-4) / max(abs(v.y), 0.14);
@@ -1465,25 +1528,63 @@ fn sky_wet_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>
 // sf:WEATHER_FX_FLOOR-
     var pud = 0.0;
     if (n_geom.y > 0.95) {
-        pud = sky_puddle(world.xz, select(-1.0, kerb, asphalt)) * w;
-        if (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) {
-            pud = max(pud, sp_pond); // (`--street-pbr`, `--streetscape-look`, `--structure-weather`) the water the street/deck relief holds
+        if (ssl_wet) {
+            if (asphalt && !is_green_bike) {
+                let gut_k = select(0.0, sky_drain(kerb), kerb >= 0.0);
+                let n_p = 0.62 * st_noise(world.xz / 2.6 + 31.7) + 0.38 * st_noise(world.xz / 0.85);
+                let gut_pud = smoothstep(0.56, 0.72, n_p * 0.62 + gut_k * 0.56) * clamp(skyu.wet.y, 0.0, 1.0) * w;
+                pud = max(sp_pond, gut_pud);
+            } else {
+                pud = sp_pond * select(0.38, 0.30, is_green_bike);
+            }
+        } else {
+            pud = sky_puddle(world.xz, select(-1.0, kerb, asphalt)) * w;
+            if (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) {
+                pud = max(pud, sp_pond); // (`--street-pbr`, `--streetscape-look`, `--structure-weather`) the water the street/deck relief holds
+            }
         }
     }
-    if (cine && n_geom.y > 0.7) {
-        sky_streak_w = w;
-        sky_streak_pud = pud;
+    if ((cine || ssl_streaks) && n_geom.y > 0.7) {
+        if (ssl_wet) {
+            sky_streak_w = select(
+                mix(0.08, 0.42, pud) * w,
+                select(mix(0.60, 0.94, pud) * w, mix(0.16, 0.36, pud) * w, is_green_bike),
+                asphalt,
+            );
+            sky_streak_pud = pud * select(0.40, select(0.72, 0.28, is_green_bike), asphalt);
+        } else {
+            sky_streak_w = w;
+            sky_streak_pud = pud;
+        }
     }
-    (*s).albedo = (*s).albedo * mix(1.0, darken, w) * (1.0 - 0.2 * pud);
-    // The film's grazing sheet (street-surface-v2-render.js: the film floor
-    // mix(0.48, 0.05, grazeShare), grazeShare = smoothstep(0.26, 0.05, n.v)):
-    // seen low along the street the film is a mirror.
+    (*s).albedo = (*s).albedo * mix(1.0, select(darken, select(0.72, select(0.64, 0.78, is_green_bike), asphalt), ssl_wet), w) * (1.0 - 0.2 * pud);
     let v = normalize(skyu.eye.xyz - world);
     let graze = smoothstep(0.26, 0.05, abs(dot(n_geom, v))) * select(0.0, 1.0, n_geom.y > 0.95);
-    let film = mix(wet_rough, 0.06, graze * 0.92);
-    (*s).rough = mix(mix((*s).rough, film, w), 0.05, pud);
-    // Relief filled by the film (reliefFill 0.75 / 0.70), flat in a puddle.
-    var n = normalize(mix((*s).n, n_geom, clamp(w * select(0.70, 0.75, asphalt) + pud, 0.0, 1.0)));
+    var n: vec3<f32>;
+    if (ssl_wet) {
+        let gr_n = st_noise(world.xz * 21.0 + vec2<f32>(4.3, 11.7));
+        let coarse_r = select(
+            mix(0.42, 0.60, gr_n),
+            select(mix(0.25, 0.41, gr_n), mix(0.32, 0.46, gr_n), is_green_bike),
+            asphalt,
+        );
+        let film_ssl = mix(coarse_r, max(coarse_r * 0.86, select(0.40, select(0.24, 0.30, is_green_bike), asphalt)), graze * 0.38);
+        (*s).rough = mix(mix((*s).rough, film_ssl, w * 0.88), 0.055, pud);
+        if (is_green_bike) {
+            (*s).rough = max((*s).rough, 0.30);
+        } else if (!asphalt && pud < 0.15) {
+            (*s).rough = max((*s).rough, 0.40);
+        }
+        n = normalize(mix((*s).n, n_geom, clamp(w * select(0.14, 0.20, asphalt) + pud * 0.84, 0.0, 0.92)));
+    } else {
+        // The film's grazing sheet (street-surface-v2-render.js: the film floor
+        // mix(0.48, 0.05, grazeShare), grazeShare = smoothstep(0.26, 0.05, n.v)):
+        // seen low along the street the film is a mirror.
+        let film = mix(wet_rough, 0.06, graze * 0.92);
+        (*s).rough = mix(mix((*s).rough, film, w), 0.05, pud);
+        // Relief filled by the film (reliefFill 0.75 / 0.70), flat in a puddle.
+        n = normalize(mix((*s).n, n_geom, clamp(w * select(0.70, 0.75, asphalt) + pud, 0.0, 1.0)));
+    }
     if (pud > 0.01) {
         let sl = sky_ripple(world.xz) * pud;
         n = normalize(n + vec3<f32>(sl.x, 0.0, sl.y));
@@ -2158,11 +2259,17 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
     // (`--wet-relief`) where the street pass measured its relief's water: the ponds it holds
     let relief = sky_wr_on();
     let held = relief && (SF_STREET_PBR || SF_STREETSCAPE_LOOK || SF_STRUCTURE_WEATHER) && sp_pond_water > -1.0;
+    let is_green_w2 = SF_STREETSCAPE_LOOK && asphalt && (*s).albedo.g > (*s).albedo.r * 1.16 && (*s).albedo.g > (*s).albedo.b * 1.04;
     if (n_geom.y > 0.95) {
         if (held) {
             ph = sky_wr_pond(world.xz, fp);
+        } else if (SF_STREETSCAPE_LOOK && (!asphalt || is_green_w2)) {
+            ph = vec2<f32>(0.0);
         } else {
             ph = sky_w2_puddle(world.xz, k, skyu.wet.y * select(SKY_W2_WALK_FILL, 1.0, asphalt), fp);
+        }
+        if (SF_STREETSCAPE_LOOK && is_green_w2) {
+            ph = ph * 0.30;
         }
         if (SF_GAME_CINEMATIC) {
             // Steep hills (> ~5-10% grade) drain rather than pooling flat mirror lakes;
@@ -2198,10 +2305,19 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
     let v = normalize(skyu.eye.xyz - world);
     let graze = smoothstep(0.28, 0.04, abs(dot(n_geom, v))) * select(0.0, 1.0, n_geom.y > 0.95);
     var film = mix(wet_rough, select(0.06, 0.088, SF_PHOTOREAL), graze * 0.92);
+    if (SF_STREETSCAPE_LOOK) {
+        let gr_w2 = st_noise(world.xz * 21.0 + vec2<f32>(4.3, 11.7));
+        let coarse_w2 = select(
+            mix(0.42, 0.60, gr_w2),
+            select(mix(0.25, 0.41, gr_w2), mix(0.32, 0.46, gr_w2), is_green_w2),
+            asphalt,
+        );
+        film = mix(coarse_w2, max(coarse_w2 * 0.86, select(0.40, select(0.24, 0.30, is_green_w2), asphalt)), graze * 0.38);
+    }
     if (relief && select(!held, !asphalt, SF_PHOTOREAL)) {
         sky_wr_iso = 1.0; // (`--wet-relief`) a walk's film is isotropic for the trace
     }
-    if (held || (relief && !asphalt)) {
+    if (!SF_STREETSCAPE_LOOK && (held || (relief && !asphalt))) {
         // (`--wet-relief`) the film's roughness follows the substrate's physical regime
         // at every angle: bitumen tar snakes (0.10-0.14), polished wheel ruts (0.13-0.18),
         // coarse damp unworn aggregate/shoulders (0.30-0.44), and damp sidewalks (0.38-0.55),
@@ -2226,10 +2342,18 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
     }
     let soak_r = pow(clamp(soak, 0.0, 1.0), select(0.78, 0.62, SF_PHOTOREAL));
     (*s).rough = mix(mix((*s).rough, film, soak_r), min(film, max(SKY_W2_WATER_ROUGH * 4.5, 0.095)), ph.y * 0.65);
-    if (SF_PHOTOREAL) {
+    if (SF_STREETSCAPE_LOOK) {
+        if (is_green_w2) {
+            (*s).rough = max((*s).rough, 0.30);
+        } else if (!asphalt && pud < 0.15) {
+            (*s).rough = max((*s).rough, 0.40);
+        } else if (asphalt && pud < 0.15) {
+            (*s).rough = max((*s).rough, 0.24);
+        }
+    } else if (SF_PHOTOREAL) {
         (*s).rough = max((*s).rough, 0.088);
     }
-    let flat_k = select(select(0.70, 0.75, asphalt), select(0.18, 0.22, asphalt), SF_PHOTOREAL);
+    let flat_k = select(select(0.70, 0.75, asphalt), select(0.16, 0.22, asphalt), SF_PHOTOREAL || SF_STREETSCAPE_LOOK);
     var n = normalize(mix((*s).n, n_geom, clamp(soak * flat_k, 0.0, 1.0)));
     if (pud > 0.01) {
         let pud_r = select(sky_w2_lobe(fp), max(sky_w2_lobe(fp), 0.068), SF_PHOTOREAL);
@@ -3189,7 +3313,7 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
 // the same film lobes with no other change to it (a loop that read them from
 // a second place cost the city's opaque pass about a millisecond, compiled in
 // and never run). With the switch off the gather appends none.
-const SKY_LS_FULL: bool = SF_LAMP_STREAKS && SKY_CINE_FULL;
+const SKY_LS_FULL: bool = SF_LAMP_STREAKS && SKY_STREAKS_ON;
 /// The rear lamps appended at most (two a car, sky_reflect.rs `LS_CARS`).
 const SKY_LS_LAMPS: u32 = 12u;
 

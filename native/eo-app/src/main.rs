@@ -1434,6 +1434,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-auto-merge      With --streetscape: disable Phase I safe near-miss endpoint auto-merging (--auto-merge restores)\n\
     --no-procedural-signs With --streetscape: disable procedural S7/eo-props traffic sign fill (--procedural-signs restores)\n\
     --no-streetscape-traffic-laws With --streetscape: disable streaming StreetContract traffic laws into eo-sim (--streetscape-traffic-laws restores)\n\
+    --no-streetscape-look With --streetscape: disable auto-enabled layout-driven AAA street PBR, real paving, matte lane paint, market brick, lit wires & wet taillight streaks (--streetscape-look restores)\n\
     --streetscape-far-lod With --streetscape: cook every tile's far/coarse street levels from eo-streetscape at startup (opt-in, slow; --no-streetscape-far-lod)\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --switchback-streets Universal Z-style serpentine switchback roadways, curved retaining walls & teardrop terraces in --streetscape (opt-in; --no-switchback-streets)\n\
@@ -1574,6 +1575,25 @@ Display, world, capture, streaming & hardware:\n\
         a.play_globals = Some(g);
     }
     quality::apply_photoreal_bundle(raw, &mut a);
+    // Under `--streetscape` (unless `--no-streetscape-look` is explicitly passed), auto-enable the
+    // layout-driven AAA street PBR stack, overhead trolley wire lighting, and wet rear-lamp streaks
+    // while honoring individual `--no-*` kill switches. Default `medium` without `--streetscape`
+    // stays 100% unchanged.
+    if streetscape_look_auto_in(raw) {
+        if last_switch_in(raw, "street-pbr").is_none() {
+            a.look.street_pbr = true;
+        }
+        if last_switch_in(raw, "wire-light").is_none()
+            && last_switch_in(raw, "night-photometry") != Some(false)
+        {
+            a.look.sky.wire_light = true;
+        }
+        if last_switch_in(raw, "lamp-streaks").is_none()
+            && last_switch_in(raw, "wet-surfaces") != Some(false)
+        {
+            a.look.sky.lamp_streaks = true;
+        }
+    }
     // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`, `--radiance-cache`) the device asks for ray queries.
     eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.lighting.path_trace || a.look.glass_rt || a.look.rt_shadows || a.look.radiance_cache);
     // (`--shade-fix`, off by default; bundled with `--photoreal` unless `--no-shade-fix`) before any pipeline or the traced prop library is made.
@@ -1635,10 +1655,18 @@ fn people_ground_switches_from_args(raw: &[String], quality: quality::Quality) -
     (contact_on, capsules_on)
 }
 
+/// Pure resolver for `--street-pbr` / `--no-street-pbr`: off by default, auto-enabled
+/// under `--streetscape` unless `--no-streetscape-look` or `--no-street-pbr` is given.
+pub fn street_pbr_in(args: &[String]) -> bool {
+    last_switch_in(args, "street-pbr").unwrap_or_else(|| streetscape_look_auto_in(args))
+}
+
 /// `--street-pbr`: the street's physically based surface pass (eo-render
-/// street_pbr.wgsl), off by default; the last of it and `--no-street-pbr` wins.
+/// street_pbr.wgsl), off by default (auto-enabled under `--streetscape` unless
+/// `--no-streetscape-look`); the last of it and `--no-street-pbr` wins.
 pub fn street_pbr() -> bool {
-    std::env::args().rev().find(|a| a == "--street-pbr" || a == "--no-street-pbr").is_some_and(|a| a == "--street-pbr")
+    let args: Vec<String> = std::env::args().collect();
+    street_pbr_in(&args)
 }
 
 /// The kit look switches. Off by default in every run and tier: `--stucco-variety` (each
@@ -1813,12 +1841,28 @@ pub fn streetscape_traffic_laws() -> bool {
     last_switch("streetscape-traffic-laws").unwrap_or(true)
 }
 
+/// Pure resolver for `--streetscape-look` / `--no-streetscape-look`:
+/// auto-enabled whenever `--streetscape` is ON unless `--no-streetscape-look` is explicitly
+/// passed; off by default when `--streetscape` is OFF (unless `--streetscape-look` is given).
+pub fn streetscape_look_in(args: &[String]) -> bool {
+    last_switch_in(args, "streetscape-look")
+        .unwrap_or_else(|| last_switch_in(args, "streetscape").unwrap_or(false))
+}
+
+/// Whether `--streetscape` is ON and its auto-enabled AAA street PBR look stack is active
+/// (i.e. `--no-streetscape-look` was NOT passed).
+pub fn streetscape_look_auto_in(args: &[String]) -> bool {
+    last_switch_in(args, "streetscape").unwrap_or(false) && streetscape_look_in(args)
+}
+
 /// `--streetscape-look`: layout-driven street & sidewalk PBR/weathering
 /// (eo-render `StreetVertexSemantics`, `street_pbr.wgsl` `ssl_*`, `SF_STREETSCAPE_LOOK`),
 /// accepting explicit per-vertex layout semantics with clean legacy fallback.
-/// Off by default; the last of it and `--no-streetscape-look` wins.
+/// Auto-enabled whenever `--streetscape` is ON unless `--no-streetscape-look` is passed;
+/// off by default without `--streetscape`. The last of it and `--no-streetscape-look` wins.
 pub fn streetscape_look() -> bool {
-    last_switch("streetscape-look").unwrap_or(false)
+    let args: Vec<String> = std::env::args().collect();
+    streetscape_look_in(&args)
 }
 
 /// `--streetscape-far-lod` (under `--streetscape`): cook the static far and coarse street
@@ -1849,11 +1893,17 @@ pub fn driveway_cuts() -> bool {
     last_switch("driveway-cuts").unwrap_or(false)
 }
 
+/// Pure resolver for `--real-paving` / `--no-real-paving`.
+pub fn real_paving_in(args: &[String]) -> bool {
+    last_switch_in(args, "real-paving").unwrap_or_else(|| streetscape_look_auto_in(args))
+}
+
 /// `--real-paving`: planet-ready 3-tier street, sidewalk, plaza, and curb paving
 /// materials (`eo_street::options::real_paving`, `eo_render::street_pbr::real_paving`).
-/// Off by default.
+/// Off by default; auto-enabled under `--streetscape` unless `--no-streetscape-look` or `--no-real-paving`.
 pub fn real_paving() -> bool {
-    last_switch("real-paving").unwrap_or(false)
+    let args: Vec<String> = std::env::args().collect();
+    real_paving_in(&args)
 }
 
 /// `--switchback-streets`: universal Z-style serpentine switchback roadways, concentric
@@ -1885,18 +1935,31 @@ pub fn white_posts() -> bool {
     last_switch("white-posts").unwrap_or(false)
 }
 
-/// `--matte-lane-paint` (opt-in in every mode, not in the play look): a wide
-/// coloured surfacing (a green bike lane) as rough as the road (eo-render
-/// `weathering::matte_lane_paint`); `--no-matte-lane-paint` as before.
+/// Pure resolver for `--matte-lane-paint` / `--no-matte-lane-paint`.
+pub fn matte_lane_paint_in(args: &[String]) -> bool {
+    last_switch_in(args, "matte-lane-paint").unwrap_or_else(|| streetscape_look_auto_in(args))
+}
+
+/// `--matte-lane-paint`: a wide coloured surfacing (a green bike lane) as rough as the
+/// road (eo-render `weathering::matte_lane_paint`); auto-enabled under `--streetscape`
+/// unless `--no-streetscape-look` or `--no-matte-lane-paint` is given.
 pub fn matte_lane_paint() -> bool {
-    last_switch("matte-lane-paint").unwrap_or(false)
+    let args: Vec<String> = std::env::args().collect();
+    matte_lane_paint_in(&args)
+}
+
+/// Pure resolver for `--market-brick` / `--no-market-brick`.
+pub fn market_brick_in(args: &[String]) -> bool {
+    last_switch_in(args, "market-brick").unwrap_or_else(|| streetscape_look_auto_in(args))
 }
 
 /// `--market-brick`: Market Street's footways between The Embarcadero and Octavia
 /// Boulevard in the surveyed red brick herringbone (eo-street `special_paving`).
-/// Off by default, on in the play look; the last of it and `--no-market-brick` wins.
+/// Off by default, on in the play look and under `--streetscape` (unless
+/// `--no-streetscape-look` or `--no-market-brick`); the last switch wins.
 pub fn market_brick() -> bool {
-    last_switch("market-brick").unwrap_or(false)
+    let args: Vec<String> = std::env::args().collect();
+    market_brick_in(&args)
 }
 
 pub fn street_glare() -> bool {
@@ -3550,6 +3613,7 @@ fn main() -> Result<()> {
     eo_kit::garages::set_ceiling(last_switch("garage-ceiling").unwrap_or(true));
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
+    eo_render::street::set_streetscape_look(streetscape_look());
     eo_street::options::set_streetscape_far_lod(streetscape_far_lod());
     eo_street::options::set_auto_merge_gaps(auto_merge_gaps());
     eo_street::options::set_procedural_signs(procedural_signs());
@@ -4007,5 +4071,81 @@ mod tests {
             assert!(super::parse_args_from(&raw(&["--quality", "hyper", flag])).is_ok(), "--quality hyper refuses {flag}");
         }
         let _ = super::parse_args_from(&raw(&[])).unwrap();
+    }
+
+    /// `--streetscape` auto-enables the layout-driven AAA street PBR stack, real paving,
+    /// matte lane paint, Market brick, lit overhead wires, and wet taillight streaks;
+    /// `--no-streetscape-look` cleanly restores prior output; default `medium` stays untouched.
+    #[test]
+    fn streetscape_auto_enables_aaa_look_stack_with_kill_switches_and_keeps_medium_untouched() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let parse = |a: &[&str]| super::parse_args_from(&raw(a)).unwrap();
+
+        // Default `medium` (without `--streetscape`): every streetscape look feature stays OFF.
+        for line in [&[][..], &["--quality", "medium"][..]] {
+            let r = raw(line);
+            assert!(!super::streetscape_look_in(&r), "{line:?}");
+            assert!(!super::streetscape_look_auto_in(&r), "{line:?}");
+            assert!(!super::street_pbr_in(&r), "{line:?}");
+            assert!(!super::real_paving_in(&r), "{line:?}");
+            assert!(!super::matte_lane_paint_in(&r), "{line:?}");
+            assert!(!super::market_brick_in(&r), "{line:?}");
+            let a = parse(line);
+            assert!(!a.look.street_pbr, "{line:?}");
+            assert!(!a.look.sky.wire_light, "{line:?}");
+            assert!(!a.look.sky.lamp_streaks, "{line:?}");
+        }
+
+        // Plain `--streetscape`: entire layout-driven AAA street look stack auto-enables.
+        let r_on = raw(&["--streetscape"]);
+        assert!(super::streetscape_look_in(&r_on));
+        assert!(super::streetscape_look_auto_in(&r_on));
+        assert!(super::street_pbr_in(&r_on));
+        assert!(super::real_paving_in(&r_on));
+        assert!(super::matte_lane_paint_in(&r_on));
+        assert!(super::market_brick_in(&r_on));
+        let a_on = parse(&["--streetscape"]);
+        assert!(a_on.look.street_pbr);
+        assert!(a_on.look.sky.wire_light);
+        assert!(a_on.look.sky.lamp_streaks);
+
+        // `--streetscape --no-streetscape-look`: restores prior output cleanly.
+        let r_kill = raw(&["--streetscape", "--no-streetscape-look"]);
+        assert!(!super::streetscape_look_in(&r_kill));
+        assert!(!super::streetscape_look_auto_in(&r_kill));
+        assert!(!super::street_pbr_in(&r_kill));
+        assert!(!super::real_paving_in(&r_kill));
+        assert!(!super::matte_lane_paint_in(&r_kill));
+        assert!(!super::market_brick_in(&r_kill));
+        let a_kill = parse(&["--streetscape", "--no-streetscape-look"]);
+        assert!(!a_kill.look.street_pbr);
+        assert!(!a_kill.look.sky.wire_light);
+        assert!(!a_kill.look.sky.lamp_streaks);
+
+        // Last-switch-wins restoration and `--no-streetscape`.
+        let r_restore = raw(&["--streetscape", "--no-streetscape-look", "--streetscape-look"]);
+        assert!(super::streetscape_look_in(&r_restore));
+        assert!(super::streetscape_look_auto_in(&r_restore));
+        assert!(super::real_paving_in(&r_restore));
+        let r_off = raw(&["--streetscape", "--no-streetscape"]);
+        assert!(!super::streetscape_look_in(&r_off));
+        assert!(!super::streetscape_look_auto_in(&r_off));
+        assert!(!super::real_paving_in(&r_off));
+
+        // Individual `--no-*` kill switches override only their own feature under `--streetscape`.
+        assert!(!super::street_pbr_in(&raw(&["--streetscape", "--no-street-pbr"])));
+        assert!(!parse(&["--streetscape", "--no-street-pbr"]).look.street_pbr);
+        assert!(parse(&["--streetscape", "--no-street-pbr"]).look.sky.wire_light);
+        assert!(!super::real_paving_in(&raw(&["--streetscape", "--no-real-paving"])));
+        assert!(!super::matte_lane_paint_in(&raw(&["--streetscape", "--no-matte-lane-paint"])));
+        assert!(!super::market_brick_in(&raw(&["--streetscape", "--no-market-brick"])));
+        assert!(!parse(&["--streetscape", "--no-wire-light"]).look.sky.wire_light);
+        assert!(parse(&["--streetscape", "--no-wire-light"]).look.sky.lamp_streaks);
+        assert!(!parse(&["--streetscape", "--no-lamp-streaks"]).look.sky.lamp_streaks);
+        assert!(parse(&["--streetscape", "--no-lamp-streaks"]).look.sky.wire_light);
+        assert!(!parse(&["--streetscape", "--no-night-photometry"]).look.sky.wire_light);
+        assert!(!parse(&["--streetscape", "--no-wet-surfaces"]).look.sky.lamp_streaks);
+
+        let _ = parse(&[]);
     }
 }

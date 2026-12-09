@@ -120,6 +120,7 @@ pub struct PlayGlobals {
     survey_parking: Option<bool>,
     midblock_crossings: Option<bool>,
     streetscape: Option<bool>,
+    streetscape_look: Option<bool>,
     auto_merge_gaps: Option<bool>,
     procedural_signs: Option<bool>,
     streetscape_traffic_laws: Option<bool>,
@@ -192,6 +193,7 @@ impl PlayGlobals {
         if let Some(v) = self.survey_parking { eo_street::options::set_survey_parking(v); }
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
+        if let Some(v) = self.streetscape_look { eo_render::street::set_streetscape_look(v); }
         if let Some(v) = self.auto_merge_gaps { eo_street::options::set_auto_merge_gaps(v); }
         if let Some(v) = self.procedural_signs { eo_street::options::set_procedural_signs(v); }
         if let Some(v) = self.streetscape_traffic_laws { eo_street::options::set_streetscape_traffic_laws(v); }
@@ -1012,7 +1014,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             }
             "--road-wear" | "--no-road-wear" => g.road_wear = Some(s == "--road-wear"),
             "--pavement-age" | "--no-pavement-age" => g.pavement_age = Some(s == "--pavement-age"),
-            "--streetscape-look" | "--no-streetscape-look" => {}
+            "--streetscape-look" | "--no-streetscape-look" => g.streetscape_look = Some(s == "--streetscape-look"),
             "--streetscape-far-lod" | "--no-streetscape-far-lod" => {} // read by main's eo_street::options::set_streetscape_far_lod
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args (and the far plane below)
@@ -1119,6 +1121,29 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         a.play_globals = Some(g.clone());
     }
     crate::quality::apply_photoreal_bundle(raw, &mut a);
+    if crate::streetscape_look_auto_in(raw) {
+        g.streetscape_look.get_or_insert(true);
+        g.real_paving.get_or_insert(true);
+        g.matte_lane_paint.get_or_insert(true);
+        g.market_brick.get_or_insert(true);
+        let has_flag = |on: &str, off: &str| raw.iter().any(|s| s == on || s == off);
+        if !has_flag("--street-pbr", "--no-street-pbr") {
+            a.look.street_pbr = true;
+        }
+        if !has_flag("--wire-light", "--no-wire-light")
+            && raw.iter().rev().find(|s| *s == "--night-photometry" || *s == "--no-night-photometry").map(|s| s.as_str()) != Some("--no-night-photometry")
+        {
+            a.look.sky.wire_light = true;
+        }
+        if !has_flag("--lamp-streaks", "--no-lamp-streaks")
+            && raw.iter().rev().find(|s| *s == "--wet-surfaces" || *s == "--no-wet-surfaces").map(|s| s.as_str()) != Some("--no-wet-surfaces")
+        {
+            a.look.sky.lamp_streaks = true;
+        }
+        if look_defaults {
+            a.play_globals = Some(g.clone());
+        }
+    }
     if let Some(name) = &o.dive {
         anyhow::ensure!(crate::ocean_habitat::STARTS.iter().any(|s| s.0 == name), "unknown swim site {name}; choose bay, black-point, pacific, channel, east-bay, south-bay, shelf, reef or kelp");
         anyhow::ensure!(a.look.ocean_life && a.look.water, "playable dive sites require --underwater-habitats and water");

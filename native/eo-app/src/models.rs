@@ -596,8 +596,18 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             ctx.info.name, ctx.info.backend
         );
     }
+    let streetscape_on = eo_street::options::streetscape();
+    let streetscape_look = opt_street_switch(
+        "streetscape-look",
+        crate::streetscape_look() || streetscape_on,
+    );
+    let streetscape_auto = streetscape_on && streetscape_look;
     // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
-    let street_pbr_on = opt_street_switch("street-pbr", args.look.street_pbr || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
+    // Also auto-enabled under `--streetscape` (unless `--no-streetscape-look` or `--no-street-pbr` is passed).
+    let street_pbr_on = opt_street_switch(
+        "street-pbr",
+        args.look.street_pbr || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed) || streetscape_auto,
+    );
     features.street_pbr = street_pbr_on;
     if street_pbr_on {
         features.street |= eo_render::look::STREET_WEAR
@@ -608,7 +618,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             | eo_render::look::MATTE_WHEEL_PATHS
             | eo_render::look::AGED_AGGREGATE;
     }
-    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play`, high/hyper, or `--street-pbr` (`--no-*` overrides)
+    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play`, high/hyper, `--street-pbr`, or `--streetscape` (`--no-*` overrides)
     let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed) || street_pbr_on || crate::street_pbr());
     let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed) || street_pbr_on || crate::street_pbr());
     if road_wear {
@@ -619,19 +629,31 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     let real_paving = opt_street_switch(
         "real-paving",
-        crate::real_paving() || eo_street::options::real_paving(),
+        crate::real_paving() || eo_street::options::real_paving() || streetscape_auto,
     );
     eo_render::street_pbr::set_real_paving(real_paving);
     if real_paving {
         features.street |= eo_render::look::REAL_PAVING;
     }
+    // Re-evaluate streetscape_look if explicit `--real-paving` + `--streetscape` is given without `--no-streetscape-look`.
     let streetscape_look = opt_street_switch(
         "streetscape-look",
-        crate::streetscape_look() || (real_paving && eo_street::options::streetscape()),
+        streetscape_look || (real_paving && streetscape_on),
     );
     eo_render::street::set_streetscape_look(streetscape_look);
     if streetscape_look {
         features.street |= eo_render::look::STREETSCAPE_LOOK;
+    }
+    if streetscape_auto {
+        if opt_street_switch("matte-lane-paint", true) {
+            eo_render::weathering::set_matte_lane_paint(true);
+        }
+        if opt_street_switch("wire-light", opt_street_switch("night-photometry", true)) {
+            features.wire_light = true;
+        }
+        if opt_street_switch("lamp-streaks", opt_street_switch("wet-surfaces", true)) {
+            features.lamp_streaks = true;
+        }
     }
     // (the CC0 set A uses, eo-render cc0.rs `SET_A_*`: `--roof-bitumen`, `--stucco-wear`,
     // `--asphalt-cracks`, `--leaf-litter`, `--trail-ground`) opt-in in every mode, in no tier and
