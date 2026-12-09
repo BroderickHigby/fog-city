@@ -50,6 +50,7 @@ reviewable on its own.
 | `eo-audio` | Sound bank, mixer, outputs, the city's sound director | Simulation state |
 | `eo-net`, `eo-server` | Transport, snapshots, prediction; the authoritative server | Map truth, rendering |
 | `eo-app` | The binary: composition, modes, command-line switches, benches | Crate internals |
+| `eo-builtin` | The binaries' built-in copies of the data tables the crates read at run time (`eo_data::tables`) | Reading or parsing the tables |
 
 ## Build and test
 

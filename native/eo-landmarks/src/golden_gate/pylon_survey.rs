@@ -50,7 +50,7 @@ pub(super) fn visible_at_distance() -> bool {
 fn records() -> &'static [Crown] {
     static ROWS: OnceLock<Vec<Crown>> = OnceLock::new();
     ROWS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../data/golden-gate-pylons.json"))
+        serde_json::from_str(eo_data::tables::text("eo-landmarks/data/golden-gate-pylons.json").expect("Golden Gate pylon survey"))
             .expect("Golden Gate pylon survey")
     })
 }

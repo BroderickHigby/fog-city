@@ -486,6 +486,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             // the underwater light and effects (render-only, eo-render `water::UNDERWATER_FX_*` reads them)
             s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
             "--no-real-stature" => {} // read by eo-data (stature.rs): drawn people only
+            s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {} // read by eo-data (tables.rs): every data table from the binary's built-in copy
             "--no-driveway-groups" | "--driveway-groups" => eo_street::set_grouped_fit(s == "--driveway-groups"), // start-up only, the same aprons
             "--no-load-tile-hold" | "--load-tile-hold" => crate::startup::set_tile_hold(s == "--load-tile-hold"), // start-up only, the same tiles
             "--no-lawn-mask-threads" | "--lawn-mask-threads" => eo_render::lawn_blades::set_lawn_mask_threads(s == "--lawn-mask-threads"), // start-up only, the same masks

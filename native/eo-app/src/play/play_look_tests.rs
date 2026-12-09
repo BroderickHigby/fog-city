@@ -645,3 +645,10 @@ fn the_canopy_light_is_opt_in_everywhere() {
     assert!(!main_parse(&["--canopy-light", "--no-canopy-light"]).look.canopy_light, "the last wins");
     assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--canopy-light", "--no-canopy-light"])).is_ok(), "--connect accepts both forms");
 }
+
+/// `--no-live-data` (eo-data `tables`, read by that crate: every data table from the binary's
+/// built-in copy) parses with `--play`.
+#[test]
+fn the_live_data_kill_switch_parses_with_play() {
+    assert!(parse_full(&raw(&["--play", eo_data::tables::NO_LIVE_DATA_SWITCH])).is_ok());
+}

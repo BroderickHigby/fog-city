@@ -17,8 +17,13 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-pub const PLAN_JSON: &str = include_str!("../data/sf-subway.json");
-pub const DIMENSIONS_JSON: &str = include_str!("../data/sf-subway-dimensions.json");
+/// The plan and its cited dimensions, read at run time (`eo_data::tables`; the binaries carry built-in copies).
+pub fn plan_json() -> Result<&'static str> {
+    eo_data::tables::text("eo-landmarks/data/sf-subway.json")
+}
+pub fn dimensions_json() -> Result<&'static str> {
+    eo_data::tables::text("eo-landmarks/data/sf-subway-dimensions.json")
+}
 pub const PLAN_VERSION: &str = "sf-subway-v1";
 pub const DIMENSIONS_VERSION: &str = "sf-subway-dimensions-v1";
 
@@ -190,7 +195,7 @@ impl Dimensions {
 pub fn stations() -> Result<&'static [Station]> {
     static S: OnceLock<Result<Vec<Station>, String>> = OnceLock::new();
     let r = S.get_or_init(|| {
-        let p: Plan = serde_json::from_str(PLAN_JSON).map_err(|e| format!("parsing data/sf-subway.json: {e}"))?;
+        let p: Plan = serde_json::from_str(plan_json().map_err(|e| format!("{e:#}"))?).map_err(|e| format!("parsing data/sf-subway.json: {e}"))?;
         if p.version != PLAN_VERSION {
             return Err(format!("data/sf-subway.json: version {} is not {PLAN_VERSION}", p.version));
         }
@@ -207,7 +212,7 @@ pub fn station(name: &str) -> Result<&'static Station> {
 pub fn dimensions() -> Result<&'static Dimensions> {
     static D: OnceLock<Result<Dimensions, String>> = OnceLock::new();
     let r = D.get_or_init(|| {
-        let d: Dimensions = serde_json::from_str(DIMENSIONS_JSON).map_err(|e| format!("parsing data/sf-subway-dimensions.json: {e}"))?;
+        let d: Dimensions = serde_json::from_str(dimensions_json().map_err(|e| format!("{e:#}"))?).map_err(|e| format!("parsing data/sf-subway-dimensions.json: {e}"))?;
         if d.version != DIMENSIONS_VERSION {
             return Err(format!("data/sf-subway-dimensions.json: version {} is not {DIMENSIONS_VERSION}", d.version));
         }

@@ -39,7 +39,10 @@ use serde::Deserialize;
 use std::f64::consts::PI;
 use std::sync::OnceLock;
 
-pub const FERRY_BUILDING_JSON: &str = include_str!("../data/ferry-building.json");
+/// The spec, read at run time (`eo_data::tables`; the binaries carry a built-in copy).
+pub fn ferry_building_json() -> &'static str {
+    eo_data::tables::text("eo-landmarks/data/ferry-building.json").expect("eo-landmarks: data/ferry-building.json")
+}
 
 /// The city record the Ferry Building is drawn in place of, without its `sf-building-` prefix.
 pub const RECORD: &str = "558731934";
@@ -284,10 +287,10 @@ pub fn tower_trim_kit() -> &'static str {
     K.get_or_init(|| spec().tower_finish.trim_kit.clone())
 }
 
-/// The spec compiled into the crate.
+/// The spec (`data/ferry-building.json`, read at run time).
 pub fn spec() -> &'static Spec {
     static S: OnceLock<Spec> = OnceLock::new();
-    S.get_or_init(|| serde_json::from_str(FERRY_BUILDING_JSON).expect("eo-landmarks: data/ferry-building.json does not parse"))
+    S.get_or_init(|| serde_json::from_str(ferry_building_json()).expect("eo-landmarks: data/ferry-building.json does not parse"))
 }
 
 /// The west front's direction, north to south (unit world x, z): its record's
