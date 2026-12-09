@@ -4,7 +4,15 @@
 //!
 //! What is marked follows what the world draws: the garages only with
 //! `--garage-structures` (the registry's every kind, at each building's
-//! footprint), the stations and the tunnel ways only with `--subway`.
+//! footprint), the stations only with `--subway`. The rail lines are the
+//! city's (`eo-landmarks` `tram::line_ways`: every running way of BART, the
+//! Muni Metro, the streetcars, the cable cars and Caltrain, in the street or
+//! under it, each in its line's colour); `--no-map-rail-lines` marks only the
+//! tunnel ways, with `--subway`, in the two colours they had. The pause map
+//! draws each station as a train badge in its lines' colours
+//! (`--no-map-station-icons`: a dot) and offers a toggle for each layer of
+//! marks, Transit, Landmarks and Parking, which with the lines' key is the
+//! map's legend (`--no-map-layers`: no toggles, every mark drawn).
 //! `--no-map-pois` leaves the map as before.
 //!
 //! The places (`MapPois::places`, eo-ui `pins::PlaceMark`, pinned on the pause
@@ -32,7 +40,7 @@
 //! bridge path the collision world has no deck under.
 
 use eo_data::{City, DataPaths};
-use eo_ui::map::{GarageMark, MapPois, RailWay, StationMark};
+use eo_ui::map::{GarageMark, MapPois, RailLine, RailWay, StationMark};
 use eo_ui::pins::{PlaceKind, PlaceMark};
 use std::collections::HashMap;
 use std::path::Path;
@@ -42,6 +50,27 @@ use std::path::Path;
 /// and `--map-pois` wins.
 pub fn enabled() -> bool {
     crate::last_switch("map-pois").unwrap_or(true)
+}
+
+/// `--no-map-rail-lines`: the map's railway as before, only the tunnel ways
+/// (with `--subway`) in BART's blue and the Muni's red. On by default.
+pub fn rail_lines_enabled() -> bool {
+    on_unless_off(&std::env::args().collect::<Vec<_>>(), "map-rail-lines")
+}
+
+/// A map switch on by default, the last of `--<name>` and `--no-<name>` winning.
+fn on_unless_off(args: &[String], name: &str) -> bool {
+    crate::last_switch_in(args, name).unwrap_or(true)
+}
+
+/// `--no-map-station-icons`: the pause map's stations as dots, as before. On by default.
+pub fn station_icons_enabled() -> bool {
+    on_unless_off(&std::env::args().collect::<Vec<_>>(), "map-station-icons")
+}
+
+/// `--no-map-layers`: no layer toggles on the pause map, every mark drawn. On by default.
+pub fn layers_enabled() -> bool {
+    on_unless_off(&std::env::args().collect::<Vec<_>>(), "map-layers")
 }
 
 /// The marks for this process's switches, from the city the map is drawn from.
@@ -56,9 +85,41 @@ pub fn build(paths: &DataPaths, city: &City) -> MapPois {
     }
     if eo_landmarks::features::subway() {
         pois.stations = stations(k);
+    }
+    if rail_lines_enabled() {
+        pois.rails = lines(paths);
+    } else if eo_landmarks::features::subway() {
         pois.rails = rails(paths, k);
     }
+    pois.station_icons = station_icons_enabled();
+    pois.layer_toggles = layers_enabled();
     pois
+}
+
+/// Every running way of the city's rail lines, in the street or under it, each
+/// with its line (`tram::line_ways`, already on the scaled plan).
+fn lines(paths: &DataPaths) -> Vec<RailWay> {
+    use eo_landmarks::tram::Line;
+    match eo_landmarks::tram::line_ways(&paths.repo_root) {
+        Ok(ways) => ways
+            .into_iter()
+            .map(|w| RailWay {
+                railway: w.railway,
+                line: match w.line {
+                    Line::Bart => RailLine::Bart,
+                    Line::MuniMetro => RailLine::MuniMetro,
+                    Line::Streetcar => RailLine::Streetcar,
+                    Line::CableCar => RailLine::CableCar,
+                    Line::Caltrain => RailLine::Caltrain,
+                },
+                points: w.points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect(),
+            })
+            .collect(),
+        Err(e) => {
+            eprintln!("map: the rail lines are not marked: {e:#}");
+            Vec::new()
+        }
+    }
 }
 
 /// Every garage of the registry at its footprint's centre: the drawn building's
@@ -122,7 +183,12 @@ fn rails(paths: &DataPaths, k: f64) -> Vec<RailWay> {
     match eo_landmarks::tram::underground_ways(&paths.repo_root) {
         Ok(ways) => ways
             .into_iter()
-            .map(|w| RailWay { railway: w.railway, points: w.points.iter().map(|p| [(p[0] * k) as f32, (p[1] * k) as f32]).collect() })
+            .map(|w| RailWay {
+                // as before the lines: BART's ways blue, every other way the Muni's red
+                line: if w.railway == "subway" { RailLine::Bart } else { RailLine::MuniMetro },
+                railway: w.railway,
+                points: w.points.iter().map(|p| [(p[0] * k) as f32, (p[1] * k) as f32]).collect(),
+            })
             .collect(),
         Err(e) => {
             eprintln!("map: the underground railway's ways are not marked: {e:#}");
@@ -416,6 +482,40 @@ mod tests {
         assert!(!places_enabled_in(&line(&["eo-app", "--map-places", "--no-map-places"])));
         // `--no-map-pois` (every mark) is read on its own, by `enabled`.
         assert!(places_enabled_in(&line(&["eo-app", "--no-map-pois"])));
+    }
+
+    #[test]
+    fn the_transit_and_layer_switches_are_on_by_default_and_the_last_word_wins() {
+        for name in ["map-rail-lines", "map-station-icons", "map-layers"] {
+            let (on, off) = (format!("--{name}"), format!("--no-{name}"));
+            assert!(on_unless_off(&line(&["eo-app", "--play"]), name), "{name}");
+            assert!(!on_unless_off(&line(&["eo-app", "--play", &off]), name), "{off}");
+            assert!(on_unless_off(&line(&["eo-app", &off, &on]), name), "{off} {on}");
+            assert!(!on_unless_off(&line(&["eo-app", &on, &off]), name), "{on} {off}");
+        }
+    }
+
+    /// The map's rail lines are every line of the city, in the street and under
+    /// it; `--no-map-rail-lines` (`rails`) marks the tunnel ways as before: BART's
+    /// blue and every other way the Muni's red, each one of the lines' ways.
+    #[test]
+    fn the_rail_lines_are_every_line_and_the_old_tunnel_ways_keep_their_colours() {
+        let paths = DataPaths::discover().unwrap();
+        let ways = lines(&paths);
+        for l in RailLine::ALL {
+            let n = ways.iter().filter(|w| w.line == l).count();
+            assert!(n >= 10, "{l:?}: {n} ways");
+        }
+        assert!(ways.iter().all(|w| w.points.len() >= 2 && w.points.iter().all(|p| p[0].is_finite() && p[1].is_finite())));
+        let old = rails(&paths, eo_data::groundscale::scale());
+        assert!(!old.is_empty());
+        for w in &old {
+            assert_eq!(w.line, if w.railway == "subway" { RailLine::Bart } else { RailLine::MuniMetro }, "{}", w.railway);
+        }
+        // a tunnel way that runs a line is drawn with it (the old ways that are no line's are yards and crossovers)
+        let firsts: std::collections::HashSet<[i64; 2]> = ways.iter().map(|w| w.points[0].map(|v| (v * 10.0).round() as i64)).collect();
+        let shared = old.iter().filter(|w| firsts.contains(&w.points[0].map(|v| (v * 10.0).round() as i64))).count();
+        assert!(shared * 2 > old.len(), "{shared} of {} tunnel ways are lines' ways", old.len());
     }
 
     #[test]
