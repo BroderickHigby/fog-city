@@ -1,0 +1,14 @@
+# Test results CI expects on its Linux runner, which has no GPU.
+#
+# Read by scripts/ci/run-tests.py; the format and the rules are in its
+# header and in AGENTS.md ("Tests in CI"). One line per test:
+#
+#   <outcome>  <package>  <target>  <test>
+#
+# A test with no line must pass. `fails` records an open defect that fails
+# on main today; adding one needs the owner's approval, like loosening a
+# test. Delete a line as soon as its test passes: CI fails until you do.
+
+# The real program's GPU benches: they launch `eo-app --bench` on a GPU and
+# run locally (native/README.md, frame_budget and occlusion_check).
+gpu-bench  eo-app  test:integration  *
