@@ -25,6 +25,8 @@ pub(crate) struct MapRefs<'a> {
 }
 
 pub(crate) struct Ctx<'a> {
+    /// (`Ui::clock_halo`) the clock's feathered halo
+    pub clock_halo: bool,
     pub vp: Viewport,
     pub t: f32,
     pub now: f64,
@@ -2852,6 +2854,12 @@ fn hud_screen(p: &mut Painter, c: &mut Ctx) {
     let clk_st = st(Stack::HudDisplay, 400, c.len(Len::Clamp(theme::px(15.0), theme::vw(1.15), theme::px(21.0)))).tracking(0.02);
     let clk_w = p.text_width(&clock, clk_st);
     let clk_b = p.text.baseline(clk_st, ty, 1.1);
+    if c.clock_halo {
+        // (`--play-hud`) the street line's feathered halo, sized to the clock's text
+        let clk_sz = clk_st.size;
+        let halo = Rect::new(right - clk_w - 12.0, ty + 1.0, clk_w + 24.0, clk_sz + 3.0);
+        p.shadow(halo, clk_sz * 0.5, 1.0, 11.0, rgba(4, 8, 14, 0.64));
+    }
     p.text_shadowed(right - clk_w, clk_b, &clock, clk_st, theme::hex(0xf6f4ef), 0.78);
     *c.fmt = clock;
 
