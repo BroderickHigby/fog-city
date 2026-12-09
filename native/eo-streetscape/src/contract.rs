@@ -1269,9 +1269,11 @@ pub fn build_street_contract(
                 };
                 // Enforce LaneRole permissions strictly!
                 let allowed = match lane_in.role {
-                    LaneRole::LeftTurnOnly => movement == TurnMovement::Left,
+                    LaneRole::LeftTurnOnly | LaneRole::TwoWayLeftTurn => movement == TurnMovement::Left,
                     LaneRole::RightTurnOnly => movement == TurnMovement::Right,
-                    LaneRole::ThroughOnly => movement == TurnMovement::Through,
+                    LaneRole::ThroughOnly | LaneRole::AccelerationMerge | LaneRole::TramOnly => {
+                        movement == TurnMovement::Through
+                    }
                     LaneRole::ThroughLeft => matches!(movement, TurnMovement::Through | TurnMovement::Left),
                     LaneRole::ThroughRight => matches!(movement, TurnMovement::Through | TurnMovement::Right),
                     LaneRole::AllMovements | LaneRole::BusOnly | LaneRole::BikeOnly => true,
