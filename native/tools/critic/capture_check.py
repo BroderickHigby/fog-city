@@ -21,8 +21,8 @@ One capture is refused when:
 A pair is refused when either capture is refused, or when they differ in
 image size, in the list and order of shots, in a shot's place, time, asked
 weather (the sky's measured values, such as the drawn exposure, may differ),
-in the people's clock (`agents.sim_time_s`: unpinned, the crowd stands
-elsewhere in each run), in the sky's switches when no feature is named, or
+in the people's clock (`agents.sim_time_s`, the crowd's warm-up: where it
+differs every walker has moved; a pose's `agent_sim_time_s` does not pin it), in the sky's switches when no feature is named, or
 in the command line other than the binary, the output folder and the
 switches named with `--feature`.
 
@@ -126,8 +126,9 @@ def check_one(root: Path) -> dict:
             "where": {**{k: d.get(k) for k in ("input", "card", "time_of_day", "weather")}, "sky_weather": sky.get("weather")},
             # the sky's switches: these may differ only when the pair names its features
             "sky_options": sky.get("options"),
-            # the people's clock: unpinned (no `agent_sim_time_s` in the pose), it is wherever the
-            # settle left it, and the crowd stands elsewhere in each run
+            # the people's clock as the shot's warm-up left it (recorded before any `agent_sim_time_s`
+            # override, which sets the clock but not where the crowd stands): it varies run to run,
+            # and where it differs every walker has moved
             "people_s": (d.get("agents") or {}).get("sim_time_s") if isinstance(d.get("agents"), dict) else None,
         }
     for png in sorted(root.rglob("*.png")):
@@ -170,7 +171,7 @@ def check_pair(before: Path, after: Path, features: list[str]) -> dict:
             reasons.append(f"{k}: place, time, weather or sky differ")
         pa, pb = ra[k]["people_s"], rb[k]["people_s"]
         if pa is not None and pb is not None and abs(pa - pb) > 1e-6:
-            reasons.append(f"{k}: the people's clock differs ({pa:.3f} s vs {pb:.3f} s): pin agent_sim_time_s in the pose")
+            reasons.append(f"{k}: the people's clock differs ({pa:.3f} s vs {pb:.3f} s): the crowd stands elsewhere, so this shot cannot show a switch's effect")
         if not fs and ra[k]["sky_options"] != rb[k]["sky_options"]:
             reasons.append(f"{k}: sky switches differ and the pair names no feature")
         ca, cb = normalise_cmd(ra[k]["cmd"], fs), normalise_cmd(rb[k]["cmd"], fs)
