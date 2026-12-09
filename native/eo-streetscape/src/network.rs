@@ -580,10 +580,18 @@ fn est_way_half_width(w: &SourceWay, lane_w: f64, parking_w: f64, gutter_w: f64)
             return wm * 0.5;
         }
     }
+    let min_lanes = if w.oneway == SourceOneway::Both
+        && is_motor_highway(&w.highway)
+        && !matches!(w.highway.as_str(), "alley" | "living_street")
+    {
+        2
+    } else {
+        1
+    };
     let lanes = w
         .lanes
-        .unwrap_or(if w.oneway == SourceOneway::Both { 2 } else { 1 })
-        .max(1) as f64;
+        .unwrap_or(min_lanes)
+        .max(min_lanes) as f64;
     let park_extra = if w.parking_left != ParkingSideHint::None
         || w.parking_right != ParkingSideHint::None
     {
@@ -2844,6 +2852,20 @@ fn detect_and_weld_level_seams(
     corridors: &mut [Corridor],
     clusters: &mut [JunctionCluster],
 ) -> Vec<LevelSeam> {
+    detect_and_weld_level_seams_with_existing(
+        corridors,
+        clusters,
+        &HashSet::new(),
+        &HashSet::new(),
+    )
+}
+
+fn detect_and_weld_level_seams_with_existing(
+    corridors: &mut [Corridor],
+    clusters: &mut [JunctionCluster],
+    existing_terminals: &HashSet<usize>,
+    existing_pairs: &HashSet<(usize, usize)>,
+) -> Vec<LevelSeam> {
     if clusters.len() < 2 {
         return Vec::new();
     }
@@ -2945,8 +2967,8 @@ fn detect_and_weld_level_seams(
             .then_with(|| x.2.cmp(&y.2))
     });
 
-    let mut welded_terminal: HashSet<usize> = HashSet::new();
-    let mut welded_pairs: HashSet<(usize, usize)> = HashSet::new();
+    let mut welded_terminal: HashSet<usize> = existing_terminals.clone();
+    let mut welded_pairs: HashSet<(usize, usize)> = existing_pairs.clone();
     let mut seams: Vec<LevelSeam> = Vec::new();
 
     for (_d, s_idx, b_idx) in candidates {
@@ -3491,7 +3513,11 @@ pub(crate) fn merge_clusters_and_fold_corridors(
     }
 
     // Remap `level_seams` cleanly onto compacted cluster & corridor indices!
+    // If a stub corridor attached to either cluster was folded during merge, re-pick a surviving
+    // matching leg from the still-live cluster instead of dropping the seam.
     let mut new_seams = Vec::with_capacity(net.level_seams.len());
+    let mut existing_pairs: HashSet<(usize, usize)> = HashSet::new();
+    let mut existing_terms: HashSet<usize> = HashSet::new();
     for mut seam in net.level_seams.drain(..) {
         let Some(&new_base) = (seam.cluster_idx < n_cl)
             .then(|| root_to_new_cl.get(&find(&mut parent, seam.cluster_idx)))
@@ -3511,28 +3537,78 @@ pub(crate) fn merge_clusters_and_fold_corridors(
         else {
             continue;
         };
-        let Some(new_uc) = old_corr_to_new
+        if new_clusters[new_upper_cl].legs.is_empty() || new_clusters[new_lower_cl].legs.is_empty() {
+            continue;
+        }
+        let pair_key = (new_upper_cl.min(new_lower_cl), new_upper_cl.max(new_lower_cl));
+        if !existing_pairs.insert(pair_key) {
+            continue;
+        }
+        let upper_leg = old_corr_to_new
             .get(seam.upper_corridor_idx)
             .copied()
             .flatten()
-        else {
-            continue;
-        };
-        let Some(new_lc) = old_corr_to_new
+            .and_then(|uc| {
+                new_clusters[new_upper_cl]
+                    .legs
+                    .iter()
+                    .copied()
+                    .find(|l| l.corridor_idx == uc && l.at_start == seam.upper_at_start)
+                    .or_else(|| {
+                        new_clusters[new_upper_cl]
+                            .legs
+                            .iter()
+                            .copied()
+                            .find(|l| l.corridor_idx == uc)
+                    })
+            })
+            .unwrap_or(new_clusters[new_upper_cl].legs[0]);
+        let lower_leg = old_corr_to_new
             .get(seam.lower_corridor_idx)
             .copied()
             .flatten()
-        else {
-            continue;
-        };
+            .and_then(|lc| {
+                new_clusters[new_lower_cl]
+                    .legs
+                    .iter()
+                    .copied()
+                    .find(|l| l.corridor_idx == lc && l.at_start == seam.lower_at_start)
+                    .or_else(|| {
+                        new_clusters[new_lower_cl]
+                            .legs
+                            .iter()
+                            .copied()
+                            .find(|l| l.corridor_idx == lc)
+                    })
+            })
+            .unwrap_or_else(|| {
+                pick_matching_leg(&new_clusters[new_lower_cl].legs, upper_leg, &new_corridors)
+            });
+
         seam.cluster_idx = new_base;
         seam.upper_cluster_idx = new_upper_cl;
         seam.lower_cluster_idx = new_lower_cl;
-        seam.upper_corridor_idx = new_uc;
-        seam.lower_corridor_idx = new_lc;
+        seam.upper_corridor_idx = upper_leg.corridor_idx;
+        seam.upper_at_start = upper_leg.at_start;
+        seam.lower_corridor_idx = lower_leg.corridor_idx;
+        seam.lower_at_start = lower_leg.at_start;
         seam.pos = new_clusters[new_base].center;
+        if new_clusters[new_upper_cl].legs.len() == 1 {
+            existing_terms.insert(new_upper_cl);
+        }
+        if new_clusters[new_lower_cl].legs.len() == 1 {
+            existing_terms.insert(new_lower_cl);
+        }
         new_seams.push(seam);
     }
+    // Weld any adjacent-level terminal clusters newly exposed when stub corridors folded.
+    let extra_seams = detect_and_weld_level_seams_with_existing(
+        &mut new_corridors,
+        &mut new_clusters,
+        &existing_terms,
+        &existing_pairs,
+    );
+    new_seams.extend(extra_seams);
 
     net.corridors = new_corridors;
     net.clusters = new_clusters;

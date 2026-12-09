@@ -198,6 +198,10 @@ pub struct StreetscapeWorld {
     pub paving_plan: Option<paving_material::ResolvedPavingPlan>,
     pub switchbacks: switchback::SwitchbackLayout,
     pub meshes: mesh::MeshWorld,
+    /// Mirrors `StreetscapeBuildOptions::auto_merge_gaps` for `validate_world`.
+    pub auto_merge_gaps: bool,
+    /// Source building footprints retained for building-occlusion checks in `validate_world`.
+    pub(crate) source_buildings: Vec<Vec<geom2d::P2>>,
 }
 
 fn clip_source_to_aabb(source: &ingest::SourceNetwork, mn: geom2d::P2, mx: geom2d::P2) -> ingest::SourceNetwork {
@@ -502,6 +506,7 @@ impl StreetscapeWorld {
 
         let mut local_corridors = Vec::with_capacity(sel_corr_vec.len());
         let mut local_sections = Vec::with_capacity(sel_corr_vec.len());
+        let mut local_enclosed_sides = Vec::with_capacity(sel_corr_vec.len());
         for (new_ci, &old_ci) in sel_corr_vec.iter().enumerate() {
             let mut c = topo.network.corridors[old_ci].clone();
             for &p in &c.points {
@@ -517,6 +522,13 @@ impl StreetscapeWorld {
             let mut sec = topo.sections[old_ci].clone();
             sec.corridor_idx = new_ci;
             local_sections.push(sec);
+
+            local_enclosed_sides.push(
+                topo.corridor_enclosed_sides
+                    .get(old_ci)
+                    .copied()
+                    .unwrap_or([None, None]),
+            );
         }
 
         let mut local_clusters = Vec::with_capacity(sel_cl_vec.len());
@@ -575,6 +587,7 @@ impl StreetscapeWorld {
             &local_source,
             local_net,
             local_sections,
+            Some(&local_enclosed_sides),
             rb,
             terrain,
             &std::collections::HashSet::new(),
@@ -649,6 +662,7 @@ impl StreetscapeWorld {
             active_src,
             topo.network,
             topo.sections,
+            Some(&topo.corridor_enclosed_sides),
             rb,
             terrain,
             &switchback_way_ids,
@@ -662,6 +676,7 @@ impl StreetscapeWorld {
         active_src: &ingest::SourceNetwork,
         mut network: network::CleanedNetwork,
         mut sections: Vec<section::CorridorSection>,
+        corridor_enclosed_sides: Option<&[[Option<u64>; 2]]>,
         rb: &Rulebook,
         terrain: &dyn heights::ElevationSampler,
         switchback_way_ids: &std::collections::HashSet<String>,
@@ -669,12 +684,28 @@ impl StreetscapeWorld {
     ) -> Result<Self> {
         let coverage = active_src.coverage_summary();
         let junctions = junction::build_junctions_and_shed(&mut network, &mut sections, rb)?;
-        let blocks = blocks::build_blocks_and_sidewalks(&network, &sections, &junctions, rb)?;
+        let blocks = blocks::build_blocks_and_sidewalks_with_enclosure(
+            &network,
+            &sections,
+            &junctions,
+            rb,
+            corridor_enclosed_sides,
+        )?;
         let mut access = access::build_access_and_roadside(active_src, &network, &sections, &junctions, &blocks, rb)?;
-        let mut contract = contract::build_street_contract(active_src, &network, &sections, &junctions, &blocks, &access, rb)?;
+        let mut contract = contract::build_street_contract_with_options(
+            active_src,
+            &network,
+            &sections,
+            &junctions,
+            &blocks,
+            &access,
+            rb,
+            opts.procedural_signs,
+        )?;
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
         heights::apply_heights_to_contract(&network, &sections, &junctions, &heights, &mut contract, &mut handoff);
+        contract::apply_contract_heights(&network, &sections, &junctions, &heights, terrain, &mut contract);
         let has_switchback_or_stairs = opts.switchback_streets
             && (!switchback_way_ids.is_empty()
                 || network.corridors.iter().any(|c| c.stairway && c.level_id == 0));
@@ -755,6 +786,8 @@ impl StreetscapeWorld {
             paving_plan,
             switchbacks,
             meshes,
+            auto_merge_gaps: opts.auto_merge_gaps,
+            source_buildings: active_src.buildings.clone(),
         })
     }
 

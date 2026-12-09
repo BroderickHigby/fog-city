@@ -1208,7 +1208,9 @@ pub fn build_meshes_lod_full(
             let skind = match strip.kind {
                 StripKind::Gutter => SurfaceKind::Gutter,
                 StripKind::BikeOnly => SurfaceKind::BikeLane,
-                StripKind::Median => SurfaceKind::Median,
+                StripKind::Median | StripKind::RefugeIsland => SurfaceKind::Median,
+                StripKind::TransitPlatform => SurfaceKind::Sidewalk,
+                StripKind::SpiralDivider => SurfaceKind::CurbTop,
                 StripKind::SharedStreet => SurfaceKind::Plaza,
                 _ => SurfaceKind::Asphalt,
             };
@@ -1308,7 +1310,16 @@ pub fn build_meshes_lod_full(
                         0
                     };
                     let base_flags = lvl_flag
-                        | (if has_taper { sem_flags::TAPER } else { 0 })
+                        | (if has_taper || strip.kind == StripKind::AccelerationLane {
+                            sem_flags::TAPER
+                        } else {
+                            0
+                        })
+                        | (if strip.kind == StripKind::TransitPlatform {
+                            sem_flags::BUS_STOP
+                        } else {
+                            0
+                        })
                         | (if skind == SurfaceKind::Gutter { sem_flags::LOW_SPOT } else { 0 })
                         | (if strip.kind != StripKind::Parking { sem_flags::NO_PARK_ZONE } else { 0 });
 
@@ -1358,7 +1369,14 @@ pub fn build_meshes_lod_full(
                         crate::geom2d::ensure_positive_winding(&mut quad2d);
                         for clip_poly in tc.all_carriageway_polygons() {
                             for clipped in crate::geom2d::poly_intersection(&quad2d, clip_poly) {
-                                if skind == SurfaceKind::Median && clipped.outer.len() >= 3 {
+                                if matches!(
+                                    strip.kind,
+                                    StripKind::Median
+                                        | StripKind::RefugeIsland
+                                        | StripKind::TransitPlatform
+                                        | StripKind::SpiralDivider
+                                ) && clipped.outer.len() >= 3
+                                {
                                     median_polys.push((
                                         c.level_id,
                                         crate::geom2d::bbox(&clipped.outer),
@@ -1437,7 +1455,13 @@ pub fn build_meshes_lod_full(
                             }
                         }
                     } else {
-                        if skind == SurfaceKind::Median {
+                        if matches!(
+                            strip.kind,
+                            StripKind::Median
+                                | StripKind::RefugeIsland
+                                | StripKind::TransitPlatform
+                                | StripKind::SpiralDivider
+                        ) {
                             let mut mq = vec![edge_lo[i], edge_lo[i + 1], edge_hi[i + 1], edge_hi[i]];
                             crate::geom2d::ensure_positive_winding(&mut mq);
                             median_polys.push((c.level_id, crate::geom2d::bbox(&mq), mq));
@@ -2955,7 +2979,8 @@ pub fn build_meshes_lod_full(
                     .filter_map(|st| {
                         let sk = match st.kind {
                             StripKind::BikeOnly => SurfaceKind::BikeLane,
-                            StripKind::Median => SurfaceKind::Median,
+                            StripKind::Median | StripKind::RefugeIsland => SurfaceKind::Median,
+                            StripKind::TransitPlatform => SurfaceKind::Sidewalk,
                             _ => return None,
                         };
                         let (a, b) = mouth_fracs(m0, s0, tc0, st.u_lo, st.u_hi, false);
@@ -2968,7 +2993,8 @@ pub fn build_meshes_lod_full(
                     .filter_map(|st| {
                         let sk = match st.kind {
                             StripKind::BikeOnly => SurfaceKind::BikeLane,
-                            StripKind::Median => SurfaceKind::Median,
+                            StripKind::Median | StripKind::RefugeIsland => SurfaceKind::Median,
+                            StripKind::TransitPlatform => SurfaceKind::Sidewalk,
                             _ => return None,
                         };
                         let (a, b) = mouth_fracs(m1, s1, tc1, st.u_lo, st.u_hi, true);
@@ -3404,6 +3430,111 @@ pub fn build_meshes_lod_full(
         // Curb ramps (with tactile warning dome flag!) — Near LOD only.
         if lod != StreetscapeLod::Near {
             continue;
+        }
+
+        // Multimodal S3 junction islands (Near LOD): raised corner refuge islands, pork-chop /
+        // splitter / DDI islands, Turbo spiral curbs, and mountable roundabout truck aprons / Mini domes.
+        // Elevated cleanly above `JunctionPad` with perimeter `CurbFace` skirts (zero z-fighting!)
+        // and added to `median_polys` so Step 5 markings never paint across raised islands.
+        let mut emit_raised_j_island = |poly: &[P2], holes: &[Vec<P2>], lift_m: f64, top_kind: SurfaceKind, seed_salt: u32| {
+            if poly.len() < 3 || crate::geom2d::polygon_area(poly) < 0.05 {
+                return;
+            }
+            if lift_m >= heights.curb_height_m * 0.45 {
+                median_polys.push((j.level_id, crate::geom2d::bbox(poly), poly.to_vec()));
+            }
+            let top_rgba = color_for_surface(top_kind);
+            let face_rgba = color_for_surface(SurfaceKind::CurbFace);
+            for (tkey, po, ph) in clip_poly_per_tile(poly, holes) {
+                let d_po = subdivide_ring_edges(&po, 2.0);
+                let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 2.0)).collect();
+                let (iv, it) = triangulate_polygon(&d_po, &d_ph);
+                let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in it {
+                    let pts = tri.map(|vi| {
+                        let p2 = iv[vi];
+                        let y = eval_junction_raw_y(ji, p2) + lift_m;
+                        [p2[0], y, p2[1]]
+                    });
+                    let sems = tri.map(|vi| {
+                        let p2 = iv[vi];
+                        let mut sem = VertexSemantics {
+                            surface_kind: top_kind as u8,
+                            material_id: material_id_for(top_kind),
+                            lane_id: 0,
+                            uv: [(p2[0] - j.center[0]) as f32, (p2[1] - j.center[1]) as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: j_seed ^ seed_salt,
+                            flags: j_lvl_flag | sem_flags::NO_PARK_ZONE,
+                        };
+                        stamp_paving(&mut sem, top_kind, j_paving);
+                        sem
+                    });
+                    tb.push_tri(pts, top_rgba, top_kind, sems);
+                }
+            }
+            if lift_m >= 0.03 {
+                let dense_rim = subdivide_ring_edges(poly, 2.0);
+                let rn_len = dense_rim.len();
+                let mut s_acc = 0.0;
+                for k in 0..rn_len {
+                    let a = dense_rim[k];
+                    let b = dense_rim[(k + 1) % rn_len];
+                    let sl = dist(a, b);
+                    if sl < 0.03 {
+                        continue;
+                    }
+                    let ya_b = eval_junction_raw_y(ji, a);
+                    let yb_b = eval_junction_raw_y(ji, b);
+                    let sem_f = |s_v: f64, h_v: f32| {
+                        let mut sem = VertexSemantics {
+                            surface_kind: SurfaceKind::RetainingWall as u8,
+                            material_id: material_id_for(SurfaceKind::CurbFace),
+                            lane_id: 0,
+                            uv: [s_v as f32, h_v],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: j_seed ^ seed_salt,
+                            flags: j_lvl_flag | sem_flags::NO_PARK_ZONE,
+                        };
+                        stamp_paving(&mut sem, SurfaceKind::CurbFace, j_paving);
+                        sem
+                    };
+                    let pa_b = [a[0], ya_b, a[1]];
+                    let pb_b = [b[0], yb_b, b[1]];
+                    let pa_t = [a[0], ya_b + lift_m, a[1]];
+                    let pb_t = [b[0], yb_b + lift_m, b[1]];
+                    let sa_b = sem_f(s_acc, 0.0);
+                    let sb_b = sem_f(s_acc + sl, 0.0);
+                    let sa_t = sem_f(s_acc, lift_m as f32);
+                    let sb_t = sem_f(s_acc + sl, lift_m as f32);
+                    emit_tri!([pa_b, pb_b, pb_t], face_rgba, SurfaceKind::RetainingWall, [sa_b, sb_b, sb_t]);
+                    emit_tri!([pa_b, pb_t, pa_t], face_rgba, SurfaceKind::RetainingWall, [sa_b, sb_t, sa_t]);
+                    s_acc += sl;
+                }
+            }
+        };
+
+        for (ii, isl) in j.corner_refuge_islands.iter().enumerate() {
+            emit_raised_j_island(isl, &[], heights.curb_height_m, SurfaceKind::Sidewalk, 0x1100 ^ ii as u32);
+        }
+        for (ii, isl) in j.splitter_islands.iter().enumerate() {
+            emit_raised_j_island(isl, &[], heights.curb_height_m, SurfaceKind::Median, 0x2200 ^ ii as u32);
+        }
+        for (ii, curb) in j.spiral_curbs.iter().enumerate() {
+            emit_raised_j_island(curb, &[], heights.curb_height_m * 0.55, SurfaceKind::CurbTop, 0x3300 ^ ii as u32);
+        }
+        if let Some(ref apron) = j.truck_apron_ring {
+            if j.holes.is_empty() {
+                emit_raised_j_island(apron, &[], 0.035, SurfaceKind::Plaza, 0x4400);
+            } else {
+                for sh in crate::geom2d::poly_difference(apron, &j.holes) {
+                    emit_raised_j_island(&sh.outer, &sh.holes, 0.04, SurfaceKind::Plaza, 0x4401);
+                }
+            }
         }
         let ramp_rgba = color_for_surface(SurfaceKind::CurbRamp);
         for r in &j.curb_ramps {
@@ -4451,6 +4582,273 @@ pub fn build_meshes_lod_full(
                 }
             }
         }
+        // Landscaped curbed end islands inside parking lots (raised +curb_h, zero z-fighting!).
+        let med_rgba = color_for_surface(SurfaceKind::Median);
+        let cf_rgba = color_for_surface(SurfaceKind::CurbFace);
+        for (ei, isl) in lot.end_islands.iter().enumerate() {
+            if isl.len() < 3 {
+                continue;
+            }
+            for (tkey, po, ph) in clip_poly_per_tile(isl, &[]) {
+                let (iv, it) = triangulate_polygon(&po, &ph);
+                let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in it {
+                    let pts = tri.map(|vi| {
+                        let p = iv[vi];
+                        [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + heights.curb_height_m, p[1]]
+                    });
+                    let sems = tri.map(|vi| VertexSemantics {
+                        surface_kind: SurfaceKind::Median as u8,
+                        material_id: material_id_for(SurfaceKind::Median),
+                        lane_id: 0,
+                        uv: [iv[vi][0] as f32, iv[vi][1] as f32],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: 0.0,
+                        wear_seed: seed ^ (ei as u32),
+                        flags: sem_flags::NO_PARK_ZONE,
+                    });
+                    tb.push_tri(pts, med_rgba, SurfaceKind::Median, sems);
+                }
+            }
+            let n = isl.len();
+            for k in 0..n {
+                let a = isl[k];
+                let b = isl[(k + 1) % n];
+                let ya = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
+                let yb = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
+                let sem = VertexSemantics {
+                    surface_kind: SurfaceKind::CurbFace as u8,
+                    material_id: material_id_for(SurfaceKind::CurbFace),
+                    lane_id: 0,
+                    uv: [0.0, 0.0],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: 0.0,
+                    wear_seed: seed ^ (ei as u32),
+                    flags: sem_flags::NO_PARK_ZONE,
+                };
+                emit_tri!(
+                    [[a[0], ya, a[1]], [b[0], yb, b[1]], [b[0], yb + heights.curb_height_m, b[1]]],
+                    cf_rgba,
+                    SurfaceKind::CurbFace,
+                    [sem; 3]
+                );
+                emit_tri!(
+                    [[a[0], ya, a[1]], [b[0], yb + heights.curb_height_m, b[1]], [a[0], ya + heights.curb_height_m, a[1]]],
+                    cf_rgba,
+                    SurfaceKind::CurbFace,
+                    [sem; 3]
+                );
+            }
+        }
+    }
+
+    // 4b. Garage Portals (retaining cheek walls, center gate islands, overhead MAX HT bars)
+    //     and Commercial Drive-Throughs (stacking loops & behind-walk exit stop bars).
+    let rw_gp_rgba = color_for_surface(SurfaceKind::RetainingWall);
+    let ct_gp_rgba = color_for_surface(SurfaceKind::CurbTop);
+    let bar_gp_rgba = pack_rgba([236, 188, 36]);
+    for gp in &access.garage_portals {
+        let seed = (gp.id & 0xFFFF_FFFF) as u32;
+        let wall_h = 1.05;
+        for (wi, cheek) in gp.cheek_wall_polygons.iter().enumerate() {
+            if cheek.len() < 3 {
+                continue;
+            }
+            for (tkey, po, ph) in clip_poly_per_tile(cheek, &[]) {
+                let (cv, ct) = triangulate_polygon(&po, &ph);
+                let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in ct {
+                    let pts = tri.map(|vi| {
+                        let p = cv[vi];
+                        [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + wall_h, p[1]]
+                    });
+                    let sems = tri.map(|vi| VertexSemantics {
+                        surface_kind: SurfaceKind::RetainingWall as u8,
+                        material_id: material_id_for(SurfaceKind::RetainingWall),
+                        lane_id: 1,
+                        uv: [cv[vi][0] as f32, cv[vi][1] as f32],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: -1.0,
+                        wear_seed: seed ^ (wi as u32),
+                        flags: sem_flags::NO_PARK_ZONE,
+                    });
+                    tb.push_tri(pts, rw_gp_rgba, SurfaceKind::RetainingWall, sems);
+                }
+            }
+            let cn = cheek.len();
+            let sem_w = VertexSemantics {
+                surface_kind: SurfaceKind::RetainingWall as u8,
+                material_id: material_id_for(SurfaceKind::RetainingWall),
+                lane_id: 0,
+                uv: [0.0, 0.0],
+                wheel_path_coord: -2.0,
+                stop_line_dist_m: -1.0,
+                gutter_dist_m: -1.0,
+                wear_seed: seed ^ (wi as u32),
+                flags: sem_flags::NO_PARK_ZONE,
+            };
+            for k in 0..cn {
+                let a = cheek[k];
+                let b = cheek[(k + 1) % cn];
+                let ya = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
+                let yb = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
+                emit_tri!([[a[0], ya, a[1]], [b[0], yb, b[1]], [b[0], yb + wall_h, b[1]]], rw_gp_rgba, SurfaceKind::RetainingWall, [sem_w; 3]);
+                emit_tri!([[a[0], ya, a[1]], [b[0], yb + wall_h, b[1]], [a[0], ya + wall_h, a[1]]], rw_gp_rgba, SurfaceKind::RetainingWall, [sem_w; 3]);
+            }
+        }
+        if let Some(ref isl) = gp.center_gate_island {
+            if isl.len() >= 3 {
+                for (tkey, po, ph) in clip_poly_per_tile(isl, &[]) {
+                    let (iv, it) = triangulate_polygon(&po, &ph);
+                    let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                    for tri in it {
+                        let pts = tri.map(|vi| {
+                            let p = iv[vi];
+                            [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + heights.curb_height_m, p[1]]
+                        });
+                        let sems = tri.map(|vi| VertexSemantics {
+                            surface_kind: SurfaceKind::CurbTop as u8,
+                            material_id: material_id_for(SurfaceKind::CurbTop),
+                            lane_id: 0,
+                            uv: [iv[vi][0] as f32, iv[vi][1] as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: seed,
+                            flags: sem_flags::NO_PARK_ZONE,
+                        });
+                        tb.push_tri(pts, ct_gp_rgba, SurfaceKind::CurbTop, sems);
+                    }
+                }
+            }
+        }
+        // Overhead MAX HT horizontal clearance bar beam across portal throat.
+        let [ba, bb] = gp.clearance_bar_line;
+        if dist(ba, bb) >= 0.5 {
+            let y_bar = terrain.sample_ground(gp.portal_center[0], gp.portal_center[1])
+                + heights.road_lift_m
+                + gp.max_height_m;
+            let bar_h = 0.20;
+            let sem_b = VertexSemantics {
+                surface_kind: SurfaceKind::Handrail as u8,
+                material_id: material_id_for(SurfaceKind::Handrail),
+                lane_id: 3,
+                uv: [0.0, 0.0],
+                wheel_path_coord: -2.0,
+                stop_line_dist_m: -1.0,
+                gutter_dist_m: -1.0,
+                wear_seed: seed,
+                flags: sem_flags::NO_PARK_ZONE,
+            };
+            emit_tri!(
+                [[ba[0], y_bar, ba[1]], [bb[0], y_bar, bb[1]], [bb[0], y_bar + bar_h, bb[1]]],
+                bar_gp_rgba,
+                SurfaceKind::Handrail,
+                [sem_b; 3]
+            );
+            emit_tri!(
+                [[ba[0], y_bar, ba[1]], [bb[0], y_bar + bar_h, bb[1]], [ba[0], y_bar + bar_h, ba[1]]],
+                bar_gp_rgba,
+                SurfaceKind::Handrail,
+                [sem_b; 3]
+            );
+        }
+    }
+    for dt in &access.drive_throughs {
+        let seed = (dt.id & 0xFFFF_FFFF) as u32;
+        if dt.stacking_polygon.len() >= 3 {
+            for (tkey, po, ph) in clip_poly_per_tile(&dt.stacking_polygon, &[]) {
+                let d_po = subdivide_ring_edges(&po, 4.0);
+                let (dv, dt_tris) = triangulate_polygon(&d_po, &ph);
+                let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in dt_tris {
+                    let pts = tri.map(|vi| {
+                        let p = dv[vi];
+                        [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m, p[1]]
+                    });
+                    let sems = tri.map(|vi| VertexSemantics {
+                        surface_kind: SurfaceKind::ParkingLot as u8,
+                        material_id: material_id_for(SurfaceKind::ParkingLot),
+                        lane_id: 0,
+                        uv: [dv[vi][0] as f32, dv[vi][1] as f32],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: -1.0,
+                        wear_seed: seed,
+                        flags: sem_flags::NO_PARK_ZONE,
+                    });
+                    tb.push_tri(pts, lot_rgba, SurfaceKind::ParkingLot, sems);
+                }
+            }
+        }
+        // Behind-walk exit stop bar marking.
+        let [sa, sb] = dt.exit_stop_bar;
+        if dist(sa, sb) >= 0.5 {
+            let d = normalize(sub(sb, sa));
+            let rn = right_normal(d);
+            let hw = 0.18;
+            let q = [
+                add(sa, scale(rn, -hw)),
+                add(sb, scale(rn, -hw)),
+                add(sb, scale(rn, hw)),
+                add(sa, scale(rn, hw)),
+            ];
+            let pts = q.map(|p| [p[0], terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + 0.012, p[1]]);
+            let sem = VertexSemantics {
+                surface_kind: SurfaceKind::Marking as u8,
+                material_id: material_id_for(SurfaceKind::Marking),
+                lane_id: 0,
+                uv: [0.0, 0.5],
+                wheel_path_coord: -2.0,
+                stop_line_dist_m: 0.0,
+                gutter_dist_m: -1.0,
+                wear_seed: seed,
+                flags: sem_flags::NO_PARK_ZONE,
+            };
+            let white = pack_rgba([242, 242, 242]);
+            emit_tri!([pts[0], pts[1], pts[2]], white, SurfaceKind::Marking, [sem; 3]);
+            emit_tri!([pts[0], pts[2], pts[3]], white, SurfaceKind::Marking, [sem; 3]);
+        }
+    }
+
+    // 4c. Protected-intersection green `CrossbikeBand` surfaces (lifted +8 mm above asphalt,
+    //     below +12 mm white markings — zero z-fighting!).
+    let cb_rgba = color_for_surface(SurfaceKind::BikeLane);
+    for cb in &contract.pedestrian_graph.crossbikes {
+        if cb.polygon_2d.len() < 3 {
+            continue;
+        }
+        let seed = (cb.id & 0xFFFF_FFFF) as u32;
+        for (tkey, po, ph) in clip_poly_per_tile(&cb.polygon_2d, &[]) {
+            let (cv, ct) = triangulate_polygon(&po, &ph);
+            let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+            for tri in ct {
+                let pts = tri.map(|vi| {
+                    let p = cv[vi];
+                    let y = if cb.level_id == 0 {
+                        terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + 0.008
+                    } else {
+                        heights.profiles.get(cb.corridor_idx).map(|pr| pr.datum_at_s(0.0)).unwrap_or(0.0) + 0.008
+                    };
+                    [p[0], y, p[1]]
+                });
+                let sems = tri.map(|vi| VertexSemantics {
+                    surface_kind: SurfaceKind::BikeLane as u8,
+                    material_id: material_id_for(SurfaceKind::BikeLane),
+                    lane_id: 0,
+                    uv: [cv[vi][0] as f32, cv[vi][1] as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: -1.0,
+                    wear_seed: seed,
+                    flags: sem_flags::CROSSWALK | sem_flags::NO_PARK_ZONE,
+                });
+                tb.push_tri(pts, cb_rgba, SurfaceKind::BikeLane, sems);
+            }
+        }
     }
 
     let rw_rgba = color_for_surface(SurfaceKind::RetainingWall);
@@ -4566,16 +4964,45 @@ pub fn build_meshes_lod_full(
         if let Some((_, y)) = best_y {
             return y;
         }
+        if level_id == 0
+            && access
+                .parking_lots
+                .iter()
+                .any(|lot| lot.polygon.len() >= 3 && point_in_polygon(p, &lot.polygon))
+        {
+            return terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + 0.012;
+        }
         terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + heights.cross_slope * 2.0 + 0.012
     };
     for m in &contract.markings {
-        if m.kind == crate::contract::MarkingKind::RedCurbPaint || m.points.len() < 2 {
+        if matches!(
+            m.kind,
+            crate::contract::MarkingKind::RedCurbPaint | crate::contract::MarkingKind::YellowLoadingCurb
+        ) || m.points.len() < 2
+        {
             continue;
+        }
+        if m.kind == crate::contract::MarkingKind::BlueAccessibleCurb {
+            // Render blue ADA access-aisle hatches inside parking lots; skip street-curb edge paint
+            // (curb paint belongs to curb-face/top shading, not flat asphalt quads).
+            let mid0 = m.points[0];
+            let in_lot = access
+                .parking_lots
+                .iter()
+                .any(|lot| lot.polygon.len() >= 3 && point_in_polygon(mid0, &lot.polygon));
+            if !in_lot {
+                continue;
+            }
         }
         let rgba = pack_rgba(m.color_rgb);
         let seed = (m.id & 0xFFFF_FFFF) as u32;
         let hw = (m.width_m * 0.5).max(0.05);
-        let is_cw = m.kind == crate::contract::MarkingKind::CrosswalkBar;
+        let is_cw = matches!(
+            m.kind,
+            crate::contract::MarkingKind::CrosswalkBar
+                | crate::contract::MarkingKind::ScrambleDiagonal
+                | crate::contract::MarkingKind::RaisedCrosswalkRamp
+        );
         let lvl_flag = if m.level_id > 0 {
             sem_flags::ELEVATED
         } else if m.level_id < 0 {

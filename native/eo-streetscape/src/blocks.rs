@@ -1135,8 +1135,8 @@ fn is_trapped_gore_sliver(
     }
     // (b) Edge outward-normal probe: catches thin concave or elongated gore wedges whose
     //     opposing long edges both abut ground carriageways/junctions on OPPOSITE sides of the
-    //     strip (outward normals pointing AWAY from each other across the strip, never falsely
-    //     rejecting an outer sidewalk curving > 110 deg around a single junction corner!).
+    //     strip closer than `2 * min_half_w` (never falsely rejecting a full-depth corner sidewalk
+    //     bridge whose chord along the kerb is shorter than `2 * min_half_w`!).
     let mut edge_normals: Vec<(P2, P2)> = Vec::new();
     let n = poly.len();
     for i in 0..n {
@@ -1159,11 +1159,15 @@ fn is_trapped_gore_sliver(
             edge_normals.push((mid, out_n));
         }
     }
+    let max_sliver_sep = min_half_w * 2.0;
     edge_normals.iter().enumerate().any(|(i, &(ma, na))| {
         edge_normals[i + 1..].iter().any(|&(mb, nb)| {
+            let sep_a = crate::geom2d::dot(crate::geom2d::sub(ma, mb), na);
+            let sep_b = crate::geom2d::dot(crate::geom2d::sub(mb, ma), nb);
             crate::geom2d::dot(na, nb) < -0.35
-                && crate::geom2d::dot(crate::geom2d::sub(mb, ma), na) < -0.05
-                && crate::geom2d::dot(crate::geom2d::sub(ma, mb), nb) < -0.05
+                && sep_a > 0.05
+                && sep_b > 0.05
+                && sep_a.min(sep_b) < max_sliver_sep
         })
     })
 }
