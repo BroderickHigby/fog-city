@@ -62,8 +62,10 @@ fn uw_vs(@builtin(vertex_index) vi: u32) -> UwView {
     out.to_near = vec3f(0.);
     if UW_DIVE_DETAIL { out.to_near = uw_relative_near(out.clip.xy); }
     // Across the near plane depth below the tangent wave is affine in screen XY.
-    // If all four corners and the eye are well above the meniscus band, every fragment would discard.
-    let wet_margin = select(-0.001, -0.015, UW_MENISCUS);
+    // If all four corners and the eye are well above the meniscus & near-plane seal band, every fragment would discard.
+    let wet_margin = select(-0.001, -0.040, UW_MENISCUS);
+    let d0_vs = y - wu.cam.y;
+    let slope_eff = slope * mix(0.25, 1.0, smoothstep(-0.06, 0.03, d0_vs));
     if (wu.cam.y >= y - wet_margin) {
         var wet_corner = false;
         for (var k = 0u; k < 4u; k++) {
@@ -71,7 +73,7 @@ fn uw_vs(@builtin(vertex_index) vi: u32) -> UwView {
             let h = wu.inv_view_proj * vec4f(corner, 1.0, 1.0);
             var delta = h.xyz / h.w - wu.cam.xyz;
             if UW_DIVE_DETAIL { delta = uw_relative_near(corner); }
-            wet_corner = wet_corner || y - wu.cam.y - delta.y + dot(slope, delta.xz) > wet_margin;
+            wet_corner = wet_corner || d0_vs - delta.y + dot(slope_eff, delta.xz) > wet_margin;
         }
         if (!wet_corner) {out.clip = vec4f(0., 0., 0., 1.);}
     }
@@ -616,18 +618,22 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     let ray = normalize(to_near);
     let pixel_cone = 0.5 * max(length(dpdx(ray)), length(dpdy(ray)));
     let d0 = i.level - wu.cam.y;
-    let rise = ray.y - dot(i.tilt, ray.xz);
-    // When the camera sits above water (`d0 <= 0`), prevent a locally tilted wave tangent
-    // from bending upward sky rays (`ray.y > 0`) below the surface into a floating grey fog band.
-    let rise_near = select(rise, max(rise, ray.y * 0.9), d0 <= 0.0 && ray.y > 0.0);
-    let d_near = d0 - rise_near * length(to_near);
+    // Softly damp local wave-tangent slope when the eye is just above the surface (`d0 <= 0`)
+    // so steep approaching crests never hoist the meniscus line high into open sky, while a small
+    // downward-only near-plane seal (`ray.y < -0.005`, `d0 in [-0.10, 0.02]`) closes any ~2 cm
+    // triangle-interpolation clip gap between the coarse sea mesh and the near plane.
+    let tilt_eff = i.tilt * mix(0.25, 1.0, smoothstep(-0.06, 0.03, d0));
+    let rise = ray.y - dot(tilt_eff, ray.xz);
+    let near_seal = 0.028 * smoothstep(-0.005, -0.055, ray.y) * smoothstep(0.02, -0.002, d0) * (1.0 - smoothstep(0.04, 0.10, -d0));
+    let d_near = d0 - rise * length(to_near) + near_seal;
     // Rasterization clips the sea inside the near plane. Continue the
     // wave across that plane so a crossing can show both media in a frame.
+    let dry = d0 <= 0.0 && d_near <= 0.0;
     // (`--no-waterline-meniscus`: a hard edge) Where the surface crosses the
     // lens, water clings to it: a film thinning above the line and a meniscus
     // whose curved face bends the light away (a dark band) and, at its foot,
     // totally reflects the bright surface (a thin bright line). The band follows
-    // the drawn waterline, about 1 % of the frame's height, its thickness
+    // the drawn waterline, about 0.5 % of the frame's height, its thickness
     // working along the line as the water sloshes. Dry pixels in the band are
     // drawn darkened over the air's frame (premultiplied blend), the rest are
     // left to it. INFERRED: the band's width and contrast are set by eye.
@@ -636,30 +642,19 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     var film_pixel = false;
     var uw_mx = 10.0;
     var uw_grad = 1.0;
-    var d_line = d_near;
     if UW_MENISCUS {
         uw_grad = length(vec2<f32>(dpdx(d_near), dpdy(d_near)));
         let along = i.clip.x / dims.y;
-        // Organic wave displacement along the near-plane waterline, scaled strictly by
-        // `uw_grad * dims.y` (never a fixed meter floor) so level cameras never spawn a
-        // detached wavy-top / straight-bottom grey ribbon high in the sky.
-        let wave_slosh = 0.0065 * sin(along * 6.4 + 1.15 * wu.cam.w) + 0.0032 * sin(along * 15.7 - 1.9 * wu.cam.w);
-        let slosh_w = smoothstep(2e-5, 1.5e-4, uw_grad) * (1.0 - smoothstep(0.04, 0.22, abs(d0)));
-        d_line = d_near + wave_slosh * slosh_w * uw_grad * dims.y;
-        let s = d_line / max(uw_grad, 1e-9);
+        let s = d_near / max(uw_grad, 1e-9);
         let wobble = 0.5 + 0.3 * sin(along * 7.3 + 0.9 * wu.cam.w) + 0.2 * sin(along * 17.9 - 1.7 * wu.cam.w);
         let w = 0.0045 * dims.y * (0.65 + 0.7 * wobble);
         uw_mx = s / w;
         film = 0.28 * exp(-uw_mx * uw_mx / select(0.22, 0.36, s < 0.0));
         foot = 0.42 * exp(-(uw_mx - 0.85) * (uw_mx - 0.85) / 0.055);
-        // Use the exact same `d_line` for both `dry` and `film_pixel` so the meniscus film
-        // hugs the curved waterline seamlessly with zero straight-bottom gap or sky smear.
-        let dry_m = (d0 <= 0.0 && d_line <= 0.0) || (d0 <= -0.01 && ray.y > 0.006);
-        film_pixel = dry_m && s > -1.4 * w && !(d0 <= -0.015 && ray.y > 0.008);
+        film_pixel = dry && s > -1.4 * w;
     }
-    let dry = (d0 <= 0.0 && d_line <= 0.0) || (d0 <= -0.01 && ray.y > 0.006);
     if !UW_DIVE_DAYLIGHT && dry && !film_pixel { discard; }
-    let start = select(0.0, max(d0 / min(rise_near, -1e-5), 0.0), d0 < 0.0);
+    let start = select(0.0, max(d0 / min(rise, -1e-5), 0.0), d0 < 0.0);
     let origin = wu.cam.xyz + ray * start;
     let raw_hit = w_scene_depth(uv) / max(dot(ray, wu.fwd.xyz), 1e-4);
     let hit = select(1e9, clamp(raw_hit, 0.0, 1e9), raw_hit >= 0.0 && raw_hit <= 1e12);
@@ -828,7 +823,7 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         }
         if UW_MENISCUS {
             let sub_t = select(
-                min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_line), 1.0, smoothstep(2e-5, 8e-5, uw_grad))),
+                min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_near), 1.0, smoothstep(2e-5, 8e-5, uw_grad))),
                 1.0,
                 d0 > 0.25,
             );
@@ -1178,7 +1173,7 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     if UW_MENISCUS {
         // C0-continuous premultiplied meniscus crossfade across the waterline (eliminates 54+ luma jump).
         let sub_t = select(
-            min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_line), 1.0, smoothstep(2e-5, 8e-5, uw_grad))),
+            min(smoothstep(0.0, 0.85, uw_mx), mix(smoothstep(0.0, 0.05, d_near), 1.0, smoothstep(2e-5, 8e-5, uw_grad))),
             1.0,
             d0 > 0.25,
         );
