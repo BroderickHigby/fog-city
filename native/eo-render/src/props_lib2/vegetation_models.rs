@@ -21,6 +21,8 @@
 
 use super::*;
 
+mod shrub_leaves;
+
 /// The first vegetation model id (after the signs).
 pub const VEG_BASE: u32 = OH_SIGN_BASE + MAX_SIGN_VARIANTS;
 /// Coastal trees (`eo_props::eztree::COASTAL_TREES` order).
@@ -1598,11 +1600,23 @@ fn rock(b: &mut Builder, m: u32, subdiv: u32, seed: u32, bedded: bool, blocky: b
 // ------------------------------------------------------------------ the cook
 
 /// Add the vegetation models (`m_bark`, `m_leaf`: the library's atlas bark
-/// and leaf materials, also the grass cards').
+/// and leaf materials, also the grass cards'), under this process's near-plant
+/// detail switches.
 pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32) {
+    cook_with(out, ez, m_bark, m_leaf, eo_landmarks::vegetation::plant_detail());
+}
+
+/// `cook` under the near-plant detail switches `detail`.
+pub(crate) fn cook_with(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_bark: u32, m_leaf: u32, detail: eo_landmarks::vegetation::PlantDetail) {
     let thin = |k: u32| {
         let t = THIN[(k - VEG_BASE) as usize];
         (t.0, t.1)
+    };
+    // (`--no-shrub-leaves`) the coastal shrubs' near leaves' materials (none pushed without it).
+    let near_leaf = if detail.shrub_leaves && ez.is_some() {
+        [0, 1].map(|k| shrub_leaves::near_leaf_material(out.materials, k))
+    } else {
+        [NONE; 2]
     };
     // --- the coastal trees and shrubs: near, coarse, distant from the cooked builds.
     if let Some(ez) = ez {
@@ -1619,6 +1633,12 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
                     None
                 };
                 match built.as_ref().or_else(|| ez.get(id, tier, 0).map(|v| &**v)) {
+                    // (`--no-shrub-leaves`) a coastal shrub's near level: leaves on twigs.
+                    Some(m) if k == 0 && (V_SHRUB..V_SHRUB + 2).contains(&model) => {
+                        let s = (model - V_SHRUB) as usize;
+                        shrub_leaves::coastal_shrub_near(&mut out.b, s, m, m_bark, m_leaf, near_leaf[s], detail);
+                        ids[k] = out.finish();
+                    }
                     Some(m) => {
                         super::tree_mesh(&mut out.b, m, m_bark, m_leaf);
                         ids[k] = out.finish();
@@ -1632,6 +1652,9 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
             }
         }
         out.sources.push(format!("coastal trees and scrub: {} ez-tree species (eo_props::eztree coastal.rs)", eo_props::eztree::COASTAL_TREES.len() + eo_props::eztree::COASTAL_SHRUBS.len()));
+        if near_leaf[0] != NONE {
+            out.sources.push("coastal shrubs' near level: leaves on twigs at the Flora of North America's sizes (props_lib2/vegetation_models/shrub_leaves.rs)".into());
+        }
     }
     if ez.is_some() {
         for (k, species) in eo_props::eztree::COASTAL_TREES.iter().enumerate().take(V_FORKS as usize) {
