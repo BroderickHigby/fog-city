@@ -40,6 +40,9 @@ serde_json = "1.0.154" # facade: the JS facade tables (data/facade-oracle.json)
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191" # hitch: the thread's CPU time (clock_gettime)
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+wgpu-hal = { version = "30.0.2", features = ["metal"] } # pipeline_threads.rs: the vendored copy's worker threads (vendor/wgpu-hal/EARTH-ONLINE.md)
+
 [dev-dependencies]
 eo-data = { path = "../eo-data" }
 png = "0.18.1" # facade: examples/png_box.rs
