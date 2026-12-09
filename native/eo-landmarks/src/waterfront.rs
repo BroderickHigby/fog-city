@@ -1228,8 +1228,9 @@ pub fn build_meshes_with(
     let municipal = municipal_pier(piers).map(|(index, _)| index);
     let mut municipal_feet = PileFeet::default();
     let mut pile_sites = Vec::new();
-    // Joints: the strip's corner at each edge end, to fill the wedge between consecutive edges.
-    let mut ends: HashMap<(i64, i64), Vec<([f64; 2], f64, f64, Rgb)>> = HashMap::new();
+    // Joints: the strip's corner at each edge end, to fill the wedge between consecutive edges
+    // (laid in the order of their points, so every launch lays the same mesh).
+    let mut ends: std::collections::BTreeMap<(i64, i64), Vec<([f64; 2], f64, f64, Rgb)>> = std::collections::BTreeMap::new();
     let key = |p: [f64; 2]| ((p[0] * 100.0).round() as i64, (p[1] * 100.0).round() as i64);
     for e in edges {
         let (a, b, n) = (e.a, e.b, e.land);
@@ -1790,5 +1791,37 @@ mod pier_line_tests {
         assert!(g.frames.colors.iter().all(|&c| c <= 0.50), "bright white frame tint found");
         assert!(g.roofs.colors.iter().all(|&c| c <= 0.40), "bright white roof tint found");
         assert!(g.glass.colors.iter().all(|&c| c <= 0.025), "bright blue glass tint found");
+    }
+}
+
+#[cfg(test)]
+mod paving_order_tests {
+    use super::*;
+
+    /// The quay strip's joint fans are laid in the same order every time (a
+    /// hash map's order changed from one launch to the next, and with it the
+    /// waterfront paving's triangles and every cache keyed on the scene).
+    #[test]
+    fn the_waterfront_paving_is_laid_the_same_every_time() {
+        let ring: Vec<f64> = [[-50.0, -300.0], [400.0, -300.0], [400.0, 300.0], [-50.0, 300.0]].concat();
+        let oracle = eo_water::shoreline::Oracle::citywide(&[ring]).expect("a shore");
+        // a zig-zag quay of 40 edges, land to +z, every corner a joint
+        let pts: Vec<[f64; 2]> = (0..=40).map(|i| [i as f64 * 8.0, if i % 2 == 0 { 0.0 } else { 3.0 }]).collect();
+        let edges: Vec<ShoreEdge> = pts
+            .windows(2)
+            .map(|w| {
+                // the edge's normal on the land side (+z)
+                let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                let l = dx.hypot(dz);
+                ShoreEdge { a: w[0], b: w[1], land: [-dz / l * dx.signum(), dx.abs() / l], pier: None }
+            })
+            .collect();
+        let build = || build_meshes(&edges, &[], &oracle, &|_, _| 3.0, 0.0, 0.42, [0.5; 3], UNDER_DECK_LINEAR, [0.7; 3], [0.1; 3]).paving;
+        let first = build();
+        assert!(first.indices.len() / 3 >= 2 * 40 + 39, "the strip's quads and the joints' fans: {} triangles", first.indices.len() / 3);
+        for _ in 0..4 {
+            let again = build();
+            assert!(again.positions == first.positions && again.colors == first.colors && again.indices == first.indices);
+        }
     }
 }

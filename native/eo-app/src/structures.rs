@@ -61,9 +61,17 @@ pub struct Pending {
     started: Instant,
 }
 
+/// Where the joined structures are cached (eo-structures `cache`,
+/// `<dir>/structures/`): the run's cache folder (None, `--no-cache`: built,
+/// nothing read or written), read unless `--no-structures-cache` (built and
+/// written again).
+pub fn cache_use(args: &crate::Args) -> eo_structures::cache::CacheUse {
+    eo_structures::cache::CacheUse { dir: crate::cache_dir(args), read: !args.no_structures_cache }
+}
+
 /// Start building the structures over `streets` when `options` is Some
-/// (`--structures`); None spawns nothing.
-pub fn spawn(options: Option<StructureOptions>, streets: &Arc<StreetWorld>, city: &Arc<City>, standards: &CaStandards) -> Option<Pending> {
+/// (`--structures`), read from `cache` when it holds them; None spawns nothing.
+pub fn spawn(options: Option<StructureOptions>, streets: &Arc<StreetWorld>, city: &Arc<City>, standards: &CaStandards, cache: eo_structures::cache::CacheUse) -> Option<Pending> {
     let options = options?;
     let (streets, city, standards) = (streets.clone(), city.clone(), standards.clone());
     let (tx, joined) = std::sync::mpsc::channel();
@@ -72,8 +80,12 @@ pub fn spawn(options: Option<StructureOptions>, streets: &Arc<StreetWorld>, city
         .spawn(move || {
             eo_render::hitch::worker_started();
             let t = Instant::now();
-            // stage A6: the street built again with the structures' joins, the structures on it.
-            let j = eo_structures::build_joined(&streets, &city, &standards, eo_landmarks::LandmarksJs::get(), options)?;
+            // stage A6: the street built again with the structures' joins, the structures on it (or both read back).
+            let (j, outcome) = eo_structures::cache::build_joined_cached(&streets, &city, &standards, eo_landmarks::LandmarksJs::get(), options, &cache)?;
+            outcome.log();
+            let laps: Vec<String> = j.phases.iter().map(|(name, ms, n)| if *n > 1 { format!("{name} {ms:.0} ms ({n}x)") } else { format!("{name} {ms:.0} ms") }).collect();
+            eprintln!("startup: structures' joins steps: {}", laps.join(", "));
+            crate::startup::steps("structures_joins", j.phases.iter().map(|(name, ms, _)| (*name, *ms)));
             let active_streets = j.streets.as_ref().unwrap_or(streets.as_ref());
             if active_streets.o.streetscape && !j.structures.is_empty() {
                 let keys = j.structures.tile_keys();

@@ -103,10 +103,17 @@ impl StreetGround {
     /// for: the street world and the grade-separated roads a client and a
     /// server must both hold (each builds them the same way).
     pub fn build_joined(city: &eo_data::City, elevation: Arc<eo_data::ElevationGrid>, structures: Option<StructureOptions>) -> anyhow::Result<Self> {
+        Self::build_joined_cached(city, elevation, structures, &eo_structures::cache::CacheUse::default())
+    }
+
+    /// `build_joined`, the joins read from the cache folder when it holds them
+    /// for these inputs, else solved and written there (eo-structures `cache`).
+    pub fn build_joined_cached(city: &eo_data::City, elevation: Arc<eo_data::ElevationGrid>, structures: Option<StructureOptions>, cache: &eo_structures::cache::CacheUse) -> anyhow::Result<Self> {
         let Some(opts) = structures else { return Self::build_with(city, elevation, None) };
         let first = Self::build_with(city, elevation, None)?;
         let ca = eo_data::CaStandards::load(&eo_data::DataPaths::discover()?)?;
-        let joined = eo_structures::build_joined(&first.world, city, &ca, eo_landmarks::LandmarksJs::get(), opts)?;
+        let (joined, outcome) = eo_structures::cache::build_joined_cached(&first.world, city, &ca, eo_landmarks::LandmarksJs::get(), opts, cache)?;
+        outcome.log();
         let world = match joined.streets {
             Some(s) => Arc::new(s),
             None => first.world,

@@ -64,6 +64,12 @@ cargo test --release --workspace         # everything (several tests need a GPU)
 ./target/release/eo-app --bench --check-max
 ```
 
+A pull request from a branch in this repository gets its frame cost from
+the local bench bot ([native/README.md](native/README.md#the-bench-bot)):
+it benches each new head that changes `native/` against main and posts the
+table in one comment on the pull request, edited in place. Push, then read
+that comment; do not bench the branch again or keep a session waiting on it.
+
 Most crates set `autotests = false` and build one test binary from
 `tests/integration.rs`: a new file in `tests/` runs only once it is listed
 there as `mod <name>;`. `python3 scripts/test-changed.py --check-listed`
@@ -82,11 +88,41 @@ clear-sky tests and its virtual-chart hue test, eo-render's bridge
 deck-lamp count, and on Metal eo-app's occlusion check and the frame-budget
 test's worst-frame check. Do not loosen them; a fix makes them pass.
 
+### Proof sizes
+
+Proof is sized to the change. Pick the size from what the diff touches,
+before running anything, and name it in the completion report's `Assumption`
+line with the reason. In doubt, or when a change grows while it is made, take
+the larger size.
+
+| Size | The change | Proof |
+| --- | --- | --- |
+| Small | Only adds, moves or removes things the game already draws, at one site or block: a tree, a prop, a sign, a parked car, a data row. It uses code and assets that already exist: the diff has no shader (`.wgsl`), no new or changed asset, no new switch, and changes no default, no quality tier and no code that runs every frame | `cargo build --release`; the tests that cover the code or data touched, run by filter (`cargo test --release -p <crate> <filter>`); if it is visible, one capture of the place in the look the player sees (`eo-app --shots`, one pose, `--play-look`), looked at. No bench and no "before" capture |
+| Medium | Any change that is neither small nor large. A visible one sits behind its own `--no-<feature>` switch, and off restores the previous output | Every row of the matrix that applies, but the session runs no `--bench` of its own: the frame cost is read from the bench bot's comment on the pull request. A visible change shows two matched captures, its switch on and off |
+| Large | The renderer's shared shaders or a pass; streaming, culling, levels of detail, draw counts or distances; a quality tier; a default that changes; any change made for frame time | Every row of the matrix that applies, benches included |
+
+- A small change's capture shows that the thing is there, in the right place
+  and at the right size. It is not before/after evidence, and no claim that
+  the look improved rests on it ([Quality claims](#quality-claims)).
+- Size changes how much is run, never what must be true. The rules on
+  real-world reference, [street standards](#california-street-standards),
+  [provenance](#data-and-provenance) and [kill switches](#kill-switches)
+  hold at every size, and so do `git diff --check` and
+  `npm run verify:asset-lock` where they apply.
+- The bench bot benches each pushed head of a pull request from this
+  repository against main and posts the cost per bench path in one comment.
+  A session does not wait for it: the report says the cost is pending on the
+  pull request. A medium change is merged only once that comment is there.
+  Where no bot runs (a fork, the bot paused), bench the paths the change can
+  affect once (`eo-app --bench --segments ...`) before the merge.
+- If the bot's table shows a path over the budget, or a cost beyond its
+  noise, the change is large from then on, whatever it touches.
+
 ### Verification matrix
 
-Run every row that applies, plus any test for a contract the patch can
-affect, plus `git diff --check`. A command needed by several rows runs once
-for the same code and inputs.
+Run every row that applies at the change's [proof size](#proof-sizes), plus
+any test for a contract the patch can affect, plus `git diff --check`. A
+command needed by several rows runs once for the same code and inputs.
 
 | Change | Required checks |
 | --- | --- |
@@ -274,6 +310,30 @@ work on other threads must also finish inside the frame period.
 worst frame under the budget. A change that costs frame time says how much,
 per path, from matched runs with and without it on an idle machine. The
 budget split is in [native/README.md](native/README.md#performance-target).
+
+## Start-up: build once, near the camera
+
+The game is meant to cover the whole Earth, so nothing at launch may grow
+with the size of the world. On 2026-12-08 a play-look launch spent about
+five minutes rebuilding five stages for the whole city from scratch, with
+no cache, wherever the camera stood: structures and their street joins
+(173 s, 620 tiles), shop lights (61 s), hill outcrops (46 s), lawn blades
+(14 s) and the street world (9 s). At that rate the Earth's land would take
+years per launch, and every feature change paid it again.
+
+- **Build once.** A stage that derives data (geometry, placements, lights,
+  meshes) caches its output on disk under a key made from the contents of
+  its inputs and a hash of its own source, as eo-kit does with
+  `KIT_SOURCE_HASH` (its build.rs). A warm launch loads it. Changing one
+  feature rebuilds only the stages that feature changes; never key a cache
+  on the whole binary or commit.
+- **Near the camera.** A stage builds and loads per tile, and a launch takes
+  only the tiles around the camera; the rest stream in, and distant areas
+  come from the baked coarse levels (HLOD, far shore). A launch's work grows
+  with the view, not the world.
+- **Say what it costs.** A change that adds or alters a stage states its
+  cold and warm launch times from the `startup:` lines of the log, and gives
+  its cache a `--no-<stage>-cache` switch that forces a rebuild.
 
 ## Kill switches
 

@@ -597,3 +597,9 @@ impl StructureWorld {
         out
     }
 }
+
+crate::codec::codec_struct!(ClearIndex {
+    cells, col_cells, columns, wall_cells, wall_quads, abutments, abutment_reach, reach, barrier_h, barrier_base, barrier_top
+});
+crate::codec::codec_struct!(Col { chain, x, z, r, lo, hi });
+crate::codec::codec_struct!(WallQuad { chain, quad, lo, hi });
