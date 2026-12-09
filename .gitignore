@@ -17,6 +17,10 @@ public/data/sf/*.json.gz
 # ...and the citywide footprint pack (DataSF Building Footprints, PDDL-1.0,
 # 9.6 MB; provenance in sf-footprints.NOTICE.txt beside it).
 !public/data/sf/sf-footprints.json.gz
+# ...and the building record (BU2: lidar height and roof statistics, assessor
+# roll, ground-floor use per footprint; ODbL keys + PDDL-1.0 DataSF fields,
+# 5.7 MB; provenance in sf-building-record.NOTICE.txt beside it).
+!public/data/sf/sf-building-record.json.gz
 # ...and the city's street storm drains (DataSF jtgq-b7c5, PDDL, 0.16 MB; see
 # sf-storm-drains.NOTICE.txt).
 !public/data/sf/sf-storm-drains.json.gz
