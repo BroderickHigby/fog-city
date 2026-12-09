@@ -97,22 +97,24 @@ pub const EXIT_SIGN_WORD: &str = "EXIT";
 pub const LOBBY_SIGN_CAP_SHARE: f64 = 0.5;
 
 /// (`--garage-cores`, `--garage-pillars`) Letters the lift lobbies' signs (`lobby-sign`: ELEVATORS),
-/// stairwell door signs (`exit-sign`: EXIT), and column wayfinding plates (`level-sign`: 2A, 2B, ...):
-/// white Overpass Bold raised a centimetre off each plate's face, centred on it, reading left to
-/// right to someone on the deck facing it. Returns the letter pieces added (none without the sign art).
+/// stairwell door signs (`exit-sign`: EXIT), column wayfinding plates (`level-sign`: 2A, 2B, ...),
+/// and architectural exterior/interior address & clearance signs (`facade-sign`, `portal-canopy`):
+/// Overpass Bold raised a centimetre off each plate's visible face(s), centred and reading left to
+/// right to a viewer facing the sign (black-on-yellow for `clear-sign`, white on dark plates).
 pub fn letter_signs(planned: &mut eo_kit::pipeline::Planned) -> usize {
     use eo_kit::elevation::PartArgs;
     let signs: Vec<eo_kit::elevation::Part> = planned
         .plan
         .parts
         .iter()
-        .filter(|q| matches!(q.kind.as_str(), "lobby-sign" | "exit-sign" | "level-sign"))
+        .filter(|q| matches!(q.kind.as_str(), "lobby-sign" | "exit-sign" | "level-sign" | "facade-sign" | "portal-canopy"))
         .cloned()
         .collect();
     if signs.is_empty() {
         return 0;
     }
     planned.plan.materials.insert("sign-letters".into(), "painted-white".into());
+    planned.plan.materials.insert("sign-letters-dark".into(), "painted-steel@14171a".into());
     let mut added = 0;
     for sign in signs {
         let label = match sign.kind.as_str() {
@@ -126,10 +128,11 @@ pub fn letter_signs(planned: &mut eo_kit::pipeline::Planned) -> usize {
         let cap_share = match sign.kind.as_str() {
             "exit-sign" => 0.58,
             "level-sign" => 0.54,
+            "facade-sign" | "portal-canopy" => 0.52,
             _ => LOBBY_SIGN_CAP_SHARE,
         };
         let mut cap = (sign.y1 - sign.y0) * cap_share;
-        let max_w = (sign.s1 - sign.s0) - 0.05;
+        let max_w = (sign.s1 - sign.s0) - 0.06;
         let Some(mut word) = word_pieces(label, cap) else { return added };
         if word.1 > max_w && word.1 > 1e-4 && max_w > 0.04 {
             cap *= max_w / word.1;
@@ -140,22 +143,42 @@ pub fn letter_signs(planned: &mut eo_kit::pipeline::Planned) -> usize {
             continue;
         }
         let b = sign.basis;
-        // facing the wall (+n) from the deck: the reader's right ((x, z) -> (-z, x)) along +s or -s
-        let right = [-b.n[1], b.n[0]];
-        let way = if right[0] * b.u[0] + right[1] * b.u[1] >= 0.0 { 1.0 } else { -1.0 };
         let (sc, yc) = ((sign.s0 + sign.s1) / 2.0, (sign.y0 + sign.y1) / 2.0);
-        let face = sign.w0.min(sign.w1);
-        for piece in &word.0 {
-            let profile: Vec<[f64; 2]> = piece.iter().map(|p| [sc + way * (p[0] - word.1 / 2.0), yc - cap / 2.0 + p[1]]).collect();
-            let mut a = PartArgs::profile("sign-letters", "sign-letters", sign.s0, sign.s1, profile);
-            a.w0 = face - 0.01;
-            a.w1 = face;
-            if planned
-                .plan
-                .add_plate(&b, a.meta(serde_json::json!({ "archetype": "parking-structure", "part": "sign-letters", "storey": sign.meta.get("storey").cloned() })))
-                .is_some()
-            {
-                added += 1;
+        let letter_slot = if sign.slot == "clear-sign" { "sign-letters-dark" } else { "sign-letters" };
+        // Determine visible face(s):
+        // - Double-sided blade / freestanding overhead signs (`w0 < 0 && w1 > 0 && thick <= 0.14`) -> both sides
+        // - Exterior street-facing signs (`w1 > 0.05 && w0 >= -0.02`) -> outward `+n` face (`w1`)
+        // - Interior lobby / stairwell / column signs -> inward `-n` face (`w0`)
+        let w_lo = sign.w0.min(sign.w1);
+        let w_hi = sign.w0.max(sign.w1);
+        let double_sided = w_lo < -0.005 && w_hi > 0.005 && (w_hi - w_lo) <= 0.14;
+        let outward_only = !double_sided && w_hi > 0.04 && w_lo >= -0.02;
+        let faces: Vec<(f64, f64, f64)> = if double_sided {
+            vec![(w_lo - 0.01, w_lo, -1.0), (w_hi, w_hi + 0.01, 1.0)]
+        } else if outward_only {
+            vec![(w_hi, w_hi + 0.012, 1.0)]
+        } else {
+            vec![(w_lo - 0.01, w_lo, -1.0)]
+        };
+        for (lw0, lw1, side_sign) in faces {
+            // Viewer looking at face pointing along `side_sign * n`:
+            // viewer's forward = -side_sign * n; viewer's right in (x east, z south) = (fwd.z, -fwd.x) = side_sign * (-n.z, n.x)
+            // wait: for side_sign = -1 (inward face pointing -n, viewer looks +n): right = (-n.z, n.x).
+            // for side_sign = +1 (outward face pointing +n, viewer looks -n): right = (n.z, -n.x).
+            let right = [-side_sign * (-b.n[1]), -side_sign * b.n[0]];
+            let way = if right[0] * b.u[0] + right[1] * b.u[1] >= 0.0 { 1.0 } else { -1.0 };
+            for piece in &word.0 {
+                let profile: Vec<[f64; 2]> = piece.iter().map(|p| [sc + way * (p[0] - word.1 / 2.0), yc - cap / 2.0 + p[1]]).collect();
+                let mut a = PartArgs::profile("sign-letters", letter_slot, sign.s0, sign.s1, profile);
+                a.w0 = lw0;
+                a.w1 = lw1;
+                if planned
+                    .plan
+                    .add_plate(&b, a.meta(serde_json::json!({ "archetype": "parking-structure", "part": "sign-letters", "storey": sign.meta.get("storey").cloned(), "roof": sign.meta.get("roof").cloned() })))
+                    .is_some()
+                {
+                    added += 1;
+                }
             }
         }
     }
@@ -284,7 +307,7 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
     let paint = eo_kit::garages::survey(&rec.key).filter(|p| !p.level_colours.is_empty());
     if let Some(p) = paint {
         planned.plan.materials.insert("pillar-base".into(), PAINT_BASE.into());
-        planned.plan.materials.insert("level-sign".into(), "painted-white@28323c".into());
+        planned.plan.materials.insert("level-sign".into(), "painted-steel-light@223a52".into());
         for (i, c) in p.level_colours.iter().enumerate() {
             // Weathered matte municipal concrete paint (desaturated from raw Oklab chroma so
             // columns never glow neon pink/magenta under indoor exposure while staying legible).
@@ -304,9 +327,9 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
                     planned.plan.add_box(&basis, PartArgs::new("column", "pillar-base", -h, h, floor, band, -h, h).meta(meta.clone()));
                     let slot = format!("pillar-level-{}", k % p.level_colours.len());
                     planned.plan.add_box(&basis, PartArgs::new("column", &slot, -h, h, band, soffit, -h, h).meta(meta));
-                    // (BP-01C) Stenciled bay/level marker plates facing the drive aisle on alternating columns (INFERRED).
+                    // (BP-01C) Stenciled bay/level marker plates facing the drive aisle on alternating columns.
                     if ci % 2 == 0 && soffit - floor >= 2.2 {
-                        let lvl = if k == 0 { "G".to_string() } else { k.to_string() };
+                        let lvl = (k + 1).to_string();
                         let bay_ch = (b'A' + ((ci / 2) % 6) as u8) as char;
                         let label = format!("{lvl}{bay_ch}");
                         let sm = serde_json::json!({ "archetype": "parking-structure", "part": "level-sign", "storey": k, "label": label });
@@ -319,19 +342,33 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
             }
         }
     }
-    // (`--garage-cores`) the cores' deck faces in their level's colour too, as the photographed
-    // lobbies are (833 Mission St: a blue level's lobby walls blue), the block's coursing kept
-    // (`painted-block` in the colour); the lobbies' bollards in it as well
+    // (`--garage-cores`) Paint each floor's elevator lobby CMU face in authentic weathered
+    // level-colour enamel as photographed at 833 Mission St (`sf-garage-survey.json` photos 4, 6, 7:
+    // Ground neutral architectural warm grey, Level 2 Magenta, Level 3 Purple, Level 4 Blue,
+    // Level 5 Teal, Level 6 Slate, and Roof Level 7 headhouse architectural warm buff concrete).
     if let Some(p) = paint {
-        // (weathered matte SF municipal utility slate/teal/plum over CMU coursing & steel bollards)
+        let roof_k = planned.plan.storeys.len() as u64;
+        planned.plan.materials.insert("core-level-roof".into(), paint_on("painted-block", [0.68, 0.65, 0.60]));
         for (i, c) in p.level_colours.iter().enumerate() {
-            planned.plan.materials.insert(format!("core-level-{i}"), paint_on("painted-block", weather_concrete_paint(*c, 0.52, 0.68, 0.055)));
-            planned.plan.materials.insert(format!("bollard-level-{i}"), paint_on("painted-steel-light", weather_concrete_paint(*c, 0.36, 0.76, 0.055)));
+            let core_col = if i == 0 {
+                // Ground lobby: clean warm architectural off-white/slate painted CMU
+                [0.64, 0.63, 0.61]
+            } else {
+                // Elevated decks: authentic weathered municipal level-colour CMU enamel (richly
+                // legible level identity without electric neon glow or black shadow crush)
+                weather_concrete_paint(*c, 0.34, 0.86, 0.14)
+            };
+            planned.plan.materials.insert(format!("core-level-{i}"), paint_on("painted-block", core_col));
+            planned.plan.materials.insert(format!("bollard-level-{i}"), paint_on("painted-steel-light", weather_concrete_paint(*c, 0.32, 0.78, 0.065)));
         }
         for part in planned.plan.parts.iter_mut().filter(|q| q.kind == "core-face" || q.kind == "bollard") {
             if let Some(k) = part.meta.get("storey").and_then(|v| v.as_u64()) {
                 let i = k as usize % p.level_colours.len();
-                part.slot = if part.kind == "core-face" { format!("core-level-{i}") } else { format!("bollard-level-{i}") };
+                part.slot = if part.kind == "core-face" {
+                    if k >= roof_k { "core-level-roof".into() } else { format!("core-level-{i}") }
+                } else {
+                    format!("bollard-level-{i}")
+                };
             }
         }
     }

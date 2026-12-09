@@ -84,6 +84,7 @@ pub mod ground_level; // (`--ground-level`) houses that meet their street: the p
 pub mod window_optics; // the playable house's traced window optics (`--house-window-optics`)
 pub mod rooms;
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
+pub mod light_env; // (`EO_LIGHT_*`, `EO_FLOOR_*`, `EO_SURFACE_*`, `EO_EXPOSURE_EV`) global lighting, bounce & surface env controls
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
 pub mod canopy; // (`--light-balance`) the trees' crowns over the ground, for the occlusion pass
 pub mod radiance_cache; // cascaded world-space multi-bounce DDGI radiance cache (`--radiance-cache`)
@@ -98,6 +99,7 @@ pub mod rt_contact; // ray-traced contact grounding: near-field occlusion (`--rt
 pub mod garage_lights;
 pub mod garage_ceiling;
 pub mod garage_stalls;
+pub mod garage_clutter;
 pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)

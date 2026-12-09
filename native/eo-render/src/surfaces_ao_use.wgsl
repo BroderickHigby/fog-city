@@ -29,7 +29,32 @@ fn ao_fetch(world: vec3<f32>) -> vec4<f32> {
     if (z < 0.0 || abs(z - expect) > 0.04 * expect + 0.12) {
         return none;
     }
-    return textureSampleLevel(lk_ao, lk_ao_samp, uv, 0.0);
+    let res = textureSampleLevel(lk_ao, lk_ao_samp, uv, 0.0);
+    if (SF_REF_LOOKDEV && look.lx[17].w > 0.05) {
+        // (`--ref-lookdev`) Depth-aware 5-tap cross-bilateral smoothing on real screen-space color
+        // bounce (`rgb`) inside covered garages while keeping contact occlusion (`a`) razor-sharp.
+        let step_uv = vec2<f32>(1.5) / max(vec2<f32>(dims), vec2<f32>(1.0));
+        let z_tol = 0.04 * expect + 0.14;
+        var b_sum = res.rgb * 2.0;
+        var b_w = 2.0;
+        let offs = array<vec2<f32>, 4>(
+            vec2<f32>(step_uv.x, 0.0),
+            vec2<f32>(-step_uv.x, 0.0),
+            vec2<f32>(0.0, step_uv.y),
+            vec2<f32>(0.0, -step_uv.y),
+        );
+        for (var i = 0; i < 4; i = i + 1) {
+            let uv_k = clamp(uv + offs[i], vec2<f32>(0.0), vec2<f32>(1.0));
+            let tp_k = clamp(vec2<i32>(uv_k * vec2<f32>(dims)), vec2<i32>(0), dims - 1);
+            let zk = textureLoad(lk_ao_z, tp_k, 0).r;
+            if (zk > 0.0 && abs(zk - expect) <= z_tol) {
+                b_sum = b_sum + textureSampleLevel(lk_ao, lk_ao_samp, uv_k, 0.0).rgb;
+                b_w = b_w + 1.0;
+            }
+        }
+        return vec4<f32>(b_sum / b_w, res.a);
+    }
+    return res;
 }
 
 /// (`--ao-albedo`, SF_AO_ALBEDO) the same fit at the surface's own diffuse
