@@ -34,6 +34,7 @@ mod boat_interiors;
 mod boats; // the moored boats' poses each frame (on the drawn sea, the physics near the player)
 mod garage_decks; // (`--garage-structures`) the garages' decks, ramps and walls as collision
 mod garage_cars; // (`--garage-structures` with `--lot-cars`) the cars on the garages' decks
+mod map_pois; // the map's marks: the garages (`--garage-structures`) and the underground railway (`--subway`)
 mod yards; // the measured rear-yard fences' block of the props arena (`--yard-detail`)
 mod underpass; // the 7th & Harrison underpass's fences, in the same block (`--underpass-dressing`)
 mod dive_sites;
@@ -1236,6 +1237,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--market-brick" | "--no-market-brick" => {}
             // the open-air car parks' paving and stalls (opt-in in every mode, not in the play look until it wins a blind A/B)
             "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
+            // the map's marks over its cartography (the pause map and the HUD radar): the garages with
+            // `--garage-structures`, the stations with `--subway`, the city's rail lines, the landmarks built this
+            // run (map_pois.rs); `--no-map-places` leaves out only the places built by hand, `--no-map-rail-lines`
+            // draws only the tunnel ways (with `--subway`), `--no-map-station-icons` the stations as dots,
+            // `--no-map-layers` no layer toggles, `--no-map-hide-lines` the transit lines shown from the start,
+            // `--no-map-palette` the marks' classic colours (`--map-palette-<harbor|signal|glass>` picks one),
+            // `--no-map-declutter` no clusters, `--no-map-walk-time` no distance on the cards
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             // (`--uv0-maps`, `--world-decals`) Phase 3 runtime `F_UV0_MAPS` hero auto-enable & Y-banded world weathering decals (default ON; `--no-*` kill-switches)
             "--uv0-maps" | "--no-uv0-maps" | "--world-decals" | "--no-world-decals" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
@@ -1484,6 +1493,15 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-garage-recorded-levels  With --garage-structures: a garage's decks from its height again where only the area guesses it (9 decks for any garage over 2,600 m2), not from its surveyed or recorded storeys (833 Mission St: 6 and the roof)\n\
     --no-garage-cores        With --garage-structures: no stair or elevator cores (the towers set in each garage's longest wall, their doors on every deck, a headhouse over the roof)\n\
     --no-garage-ceiling      With --garage-structures: the slab's underside in the deck's concrete and no beams, pipes or conduit under it (the built ceiling: each column's downstand beam across its stall rows, a run of pipes on hangers along each aisle, the luminaires' conduit)\n\
+    --no-map-pois           The pause map and the HUD radar without the garages' marks (with --garage-structures), the railway's stations (with --subway) and rail lines, nor the pause map's places and layer toggles\n\
+    --no-map-places         The pause map without its places built by hand (the landmarks this run builds, a fuel station: a badge and a name each, a click marks it and its teleport); the other marks as they are\n\
+    --no-map-rail-lines     The map's railway as before: only the tunnel ways (with --subway), BART blue and the rest Muni red, not every line of the city in its own colour (BART, Muni Metro, streetcar, cable car, Caltrain)\n\
+    --no-map-station-icons  The pause map's stations as dots, as before, not train badges in their lines' colours\n\
+    --no-map-layers         No layer toggles on the pause map (Landmarks, Stations, Transit lines, Parking, Fuel, each with its count, and the lines' key): every mark drawn, as before\n\
+    --no-map-hide-lines     The map's transit lines shown from the start, not hidden until the player shows them\n\
+    --map-palette-NAME      The map marks' palette: harbor (the default), signal or glass; --no-map-palette the classic colours, the freeways amber\n\
+    --no-map-declutter      Every place pin and mark label drawn, not clustered (a count badge, a click zooms in) or waiting for a closer zoom\n\
+    --no-map-walk-time      A pin's card without the distance and the walking time (California MUTCD walking speed, 3.5 ft/s)\n\
     --kerb-stalls  The metered kerbs' parallel stalls marked, T and L marks from the city's meter inventory (opt-in; parking plan P10)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
@@ -1765,7 +1783,7 @@ fn last_switch_in(args: &[String], name: &str) -> Option<bool> {
 }
 
 /// The last of `--<name>` and `--no-<name>` on the command line: on, off or not given.
-fn last_switch(name: &str) -> Option<bool> {
+pub(crate) fn last_switch(name: &str) -> Option<bool> {
     let args: Vec<String> = std::env::args().collect();
     last_switch_in(&args, name)
 }
@@ -3546,6 +3564,12 @@ fn main() -> Result<()> {
     eo_kit::garages::set_cores(last_switch("garage-cores").unwrap_or(true));
     eo_kit::garages::set_ceiling(last_switch("garage-ceiling").unwrap_or(true));
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
+    // `--subway` / `--no-subway`: the underground stations, a world switch (eo-landmarks `features::subway`,
+    // which the station's decks, the map's marks and the bench read). Read here, before any mode builds a
+    // world, as the garage switches are; `parse_args` reads it again for the modes that run it.
+    if let Some(on) = last_switch("subway") {
+        eo_landmarks::features::set_subway(on);
+    }
     eo_street::options::set_streetscape(streetscape());
     eo_street::options::set_sidewalk_blend(sidewalk_blend());
     eo_street::options::set_driveway_cuts(driveway_cuts());

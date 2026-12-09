@@ -16,9 +16,9 @@ struct View {
 };
 
 struct Palette {
-    colors: array<vec4<f32>, 8>,
+    colors: array<vec4<f32>, 16>,
     // x: half width (m), y: width floor (px, full), z: alpha
-    widths: array<vec4<f32>, 8>,
+    widths: array<vec4<f32>, 16>,
     // 0: land, 1: water, 2: park, 3: wood, 4: sand, 5: deep water
     land: array<vec4<f32>, 6>,
 };
@@ -145,8 +145,10 @@ fn vs_mesh(
     @location(4) seg_len: f32,
 ) -> FOut {
     var o: FOut;
-    // Bit 3 marks an underground road. Its class still sets its width and colour.
-    let road_class = kind & 7u;
+    // Bit 4 marks an underground road. The low four bits are the palette class
+    // (0 buildings, 1-6 road classes, 8-13 the marks of the underground railway
+    // and the garages).
+    let road_class = kind & 15u;
     let w = pal.widths[road_class];
     let hw = max(w.x, 0.5 * w.y / v.view.z);
     let aa_pad = 1.0 / max(v.view.z, 1e-4);
@@ -156,7 +158,7 @@ fn vs_mesh(
     let d = (p - v.view.xy) * v.view.z / (v.size.xy * 0.5);
     o.clip = vec4<f32>(d.x, -d.y, 0.0, 1.0);
     let c = pal.colors[road_class];
-    let a = c.a * w.z * select(1.0, 0.6, (kind & 8u) != 0u);
+    let a = c.a * w.z * select(1.0, 0.6, (kind & 16u) != 0u);
     o.color = vec4<f32>(c.rgb * a, a);
     o.cap = vec2<f32>(select(-hw_pad, seg_len + hw_pad, ext.x > 0.0), ext.y * hw_pad);
     o.seg = vec2<f32>(seg_len, hw);

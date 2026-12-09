@@ -556,6 +556,31 @@ pub mod map {
     pub const ROUTE: Color = hex(0xc03cff);
     pub const OBJECTIVE: Color = ds::ACCENT_BRIGHT;
     pub const PLAYER: Color = hex(0xffffff);
+
+    /// The marks of `MapPois`: the railway's ways by line (`map::RailLine`),
+    /// the stations (with `--subway`) and the parking garages (with
+    /// `--garage-structures`). BART and the Muni Metro keep the blue and red
+    /// they had; the streetcars, the cable cars and Caltrain each take a hue
+    /// none of the map's other lines has (the freeways are amber, the roads
+    /// blue-grey): green, magenta and violet.
+    pub const RAIL_SUBWAY: Color = hex(0x5bb4fa);
+    pub const RAIL_LIGHT: Color = hex(0xf06a5d);
+    pub const RAIL_STREETCAR: Color = hex(0x5fcf8a);
+    pub const RAIL_CABLE_CAR: Color = hex(0xe58ad6);
+    pub const RAIL_CALTRAIN: Color = hex(0xa98bf5);
+    pub const GARAGE: Color = hex(0xf4f2ed);
+    pub const STATION_BOX: Color = hex(0xf2b466);
+    pub const STATION: Color = hex(0xfff9ee);
+    pub const ENTRANCE: Color = hex(0xf2b466);
+    /// Their sizes in the map's pixels: the width of a line, the diameter of a dot.
+    pub const RAIL_WIDTH_PX: f32 = 2.4;
+    pub const GARAGE_DIAMETER_PX: f32 = 6.5;
+    pub const STATION_BOX_WIDTH_PX: f32 = 1.8;
+    pub const STATION_DIAMETER_PX: f32 = 11.0;
+    pub const ENTRANCE_DIAMETER_PX: f32 = 5.0;
+    /// The HUD radar shows a 2048 px map in a small plate: its marks are drawn
+    /// this many times larger in the map's pixels.
+    pub const HUD_MARK_SCALE: f32 = 2.2;
     /// Road widths in metres: path, alley, residential, collector, arterial, freeway.
     pub const ROAD_WIDTH_M: [f32; 6] = [2.5, 6.0, 11.0, 14.0, 18.0, 26.0];
     /// Pixel floor per class when zoomed out.
@@ -564,4 +589,44 @@ pub mod map {
     pub const BACKDROP_W: u32 = 3200;
     pub const BACKDROP_H: u32 = 2000;
     pub const BACKDROP_METRES_WIDE: f32 = 3600.0;
+}
+
+/// The pause map's layer panel (`screens::map_layer_panel`, top left): a
+/// toggle row per layer of marks, the transit lines' key, in pixels.
+pub mod map_layers {
+    /// The panel's width, padding and gap under the top bar.
+    pub const WIDTH_PX: f32 = 208.0;
+    pub const PAD_PX: f32 = 16.0;
+    pub const GAP_PX: f32 = 12.0;
+    /// The eyebrow's height (its text and the gap under it).
+    pub const EYEBROW_H: f32 = 24.0;
+    /// A toggle's row, and a key line's.
+    pub const TOGGLE_H: f32 = 34.0;
+    pub const KEY_H: f32 = 19.0;
+    /// A toggle's icon's radius.
+    pub const ICON_R: f32 = 8.5;
+}
+
+/// The pause map's place pins (`pins::MapPin`): one colour per kind, and a
+/// fixed size in pixels, so a pin reads the same at every zoom.
+pub mod map_pins {
+    use super::*;
+
+    pub const STATION: Color = hex(0x4aa3ff);
+    pub const FUEL: Color = hex(0x3fbf7f);
+    pub const LANDMARK: Color = hex(0xe25d7d);
+    /// The glyph on the badge, and the badge's dark rim.
+    pub const GLYPH: Color = hex(0xfff9ee);
+    pub const RIM: Color = rgba(8, 12, 18, 0.90);
+    /// The name's pill and its text.
+    pub const LABEL_FILL: Color = rgba(10, 14, 20, 0.74);
+    pub const LABEL_INK: Color = hex(0xf4f2ed);
+    /// The badge's radius, its rim, and the slop a click on it may miss by (px).
+    pub const RADIUS_PX: f32 = 11.0;
+    pub const RIM_PX: f32 = 1.6;
+    pub const HIT_SLOP_PX: f32 = 5.0;
+    /// The gap between a badge and its name, and the name's pill padding (px).
+    pub const LABEL_GAP_PX: f32 = 5.0;
+    pub const LABEL_PAD_X: f32 = 7.0;
+    pub const LABEL_PAD_Y: f32 = 3.0;
 }

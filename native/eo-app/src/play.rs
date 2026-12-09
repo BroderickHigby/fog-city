@@ -1064,6 +1064,9 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" | "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls"
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
+            // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before,
+            // `--no-map-places` leaves out only the places built by hand (the landmarks, a fuel station)
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // eo-render water.rs reads `--no-sea-ease` from the command line itself
@@ -3010,6 +3013,7 @@ mod window {
             }
             let land = eo_data::LandCover::load(&self.world.paths).ok();
             let path = self.settings_apply.then(eo_ui::settings::default_path).flatten();
+            let pois = crate::map_pois::build(&self.world.paths, &self.world.city);
             let mut u = eo_ui::Ui::new(
                 &g.ctx.device,
                 &g.ctx.queue,
@@ -3019,11 +3023,13 @@ mod window {
                     city: &self.world.city,
                     land: land.as_ref(),
                     tunnels: self.args.structures.is_some_and(|o| o.tunnels),
+                    pois: Some(&pois),
                     backdrop_centre: crate::bench::spawn(),
                 }),
             );
             u.play_defaults = true;
             u.map_teleport = crate::fly::map_teleport_enabled(); // the pause map's pin and teleport
+            u.set_map_places(crate::map_pois::places_for_run(&self.world, &self.args)); // the places built this run (`--no-map-places`)
             if u.settings.features.is_empty()
                 && u.settings.performance.lighting == eo_ui::settings::DEFAULT_LIGHTING_LEVEL
                 && u.settings.world.structures == "off"
@@ -5693,6 +5699,51 @@ mod teleport_tests {
         eprintln!("teleport map pin in the bay: ({x:.1}, {z:.1}) landed {feet:.2}");
         assert!((feet - DVec3::new(x, surface - crate::fly::SWIM_FEET_M, z)).length() < 1e-9, "swims at the pin: {feet:?}");
     }
+
+    /// The map's places (map_pois.rs `places`) on `--play`'s world: the landmarks it
+    /// built and nothing it did not, and a teleport to each place (the map's own,
+    /// `fly::map_landing`) stands the player on foot by it.
+    #[test]
+    fn every_map_place_of_the_play_world_is_built_there_and_lands() {
+        let _guard = house_tests::world_lock();
+        let (mut args, _) = parse(&["--play".into()]).unwrap();
+        args.models = false;
+        args.agents = false;
+        args.kit = false;
+        let world = load_world(&args).unwrap();
+        let (mut cw, _) = collision_world(&world, 2, args.landmark_access).unwrap();
+        let pins = crate::map_pois::places(&world, &args);
+        let names: Vec<&str> = pins.iter().map(|p| p.name.as_str()).collect();
+        eprintln!("map pins: {names:?}");
+        for want in ["Golden Gate Bridge", "Bay Bridge (west span)", "Transamerica Pyramid", "Salesforce Tower", "Coit Tower", "Sutro Tower", "San Francisco City Hall", "Ferry Building", "Mission Dolores Park"] {
+            assert!(names.contains(&want), "{want} is built in --play and pinned: {names:?}");
+        }
+        assert!(pins.iter().all(|p| p.kind == eo_ui::pins::PlaceKind::Landmark), "no fuel station here; the stations are the map's own marks");
+        // Every pin is where its landmark stands: inside the box the renderer drew it in, or on its record;
+        // its teleport aims at a street beside that box (or at its viewpoint: Coit Tower's is outside it too).
+        let boxes = &world.landmarks.as_ref().expect("landmarks").boxes;
+        for p in &pins {
+            if let Some((id, lo, hi)) = boxes.iter().find(|(id, ..)| eo_landmarks::LandmarksJs::get().registry.get(id).is_some_and(|r| r.name == p.name)) {
+                let inside = |q: [f32; 2]| (lo[0]..=hi[0]).contains(&q[0]) && (lo[2]..=hi[2]).contains(&q[1]);
+                assert!(inside(p.at), "{id}: {:?} in {lo:?}..{hi:?}", p.at);
+                assert!(!inside(p.go), "{id}: its teleport {:?} lands beside it, not on it", p.go);
+            }
+        }
+        for p in &pins {
+            let landed = crate::fly::map_landing(&mut cw, &world.city, f64::from(p.go[0]), f64::from(p.go[1]));
+            eprintln!("map pin {}: at {:?} go {:?} -> {landed:.2?}", p.name, p.at, p.go);
+            let feet = landed.unwrap_or_else(|why| panic!("{}: can't land at {:?}: {why}", p.name, p.go));
+            assert!((feet.x - f64::from(p.go[0])).hypot(feet.z - f64::from(p.go[1])) <= crate::fly::MAP_SNAP_M + 0.5, "{}: lands by its spot", p.name);
+            assert!((feet.x - f64::from(p.at[0])).hypot(feet.z - f64::from(p.at[1])) < 1500.0, "{}: lands by the place", p.name);
+            // on its feet at street level: not swimming under a bridge, nor on a roof, a tower's deck or a
+            // cable (over the ground, or over the water where the street stands on fill or a pier).
+            let water = cw.ground.water_column(feet.x, feet.z).filter(|(floor, surface)| surface - floor > crate::fly::SWIM_DEPTH_M);
+            assert!(water.is_none_or(|(_, surface)| feet.y > surface), "{}: lands on its feet, not swimming ({water:?})", p.name);
+            let over = feet.y - water.map_or(f64::MIN, |(_, surface)| surface).max(cw.ground.ground_y(feet.x, feet.z));
+            eprintln!("  {:.0} m from the place, {over:.2} m over the ground or water", (feet.x - f64::from(p.at[0])).hypot(feet.z - f64::from(p.at[1])));
+            assert!(over.abs() < 3.0, "{}: stands at street level, not {over:.1} m over the ground or water", p.name);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -5701,6 +5752,22 @@ mod play_defaults_tests {
 
     fn raw(flags: &[&str]) -> Vec<String> {
         flags.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    /// The map's marks' switches (map_pois.rs: `--no-map-pois` every mark, `--no-map-places`
+    /// only the places built by hand) parse in every mode, and neither changes the run's world.
+    #[test]
+    fn the_map_marks_switches_parse_in_every_mode() {
+        for flag in ["--map-pois", "--no-map-pois", "--map-places", "--no-map-places", "--map-rail-lines", "--no-map-rail-lines", "--map-station-icons", "--no-map-station-icons", "--map-layers", "--no-map-layers", "--map-hide-lines", "--no-map-hide-lines", "--map-declutter", "--no-map-declutter", "--map-walk-time", "--no-map-walk-time", "--map-palette", "--no-map-palette", "--map-palette-harbor", "--map-palette-signal", "--map-palette-glass"] {
+            assert!(crate::parse_args_from(&raw(&[flag])).is_ok(), "free camera refuses {flag}");
+            assert!(crate::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(parse_full(&raw(&["--play", flag])).is_ok(), "--play refuses {flag}");
+            assert!(parse_full(&raw(&["--play", "--bench", flag])).is_ok(), "--play --bench refuses {flag}");
+            assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", flag])).is_ok(), "--connect refuses {flag}");
+            let (a, ..) = parse_full(&raw(&["--play", flag])).unwrap();
+            let (b, ..) = parse_full(&raw(&["--play"])).unwrap();
+            assert_eq!(format!("{a:?}"), format!("{b:?}"), "{flag} changes nothing of the run but the map");
+        }
     }
 
     /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`) parses with `--play`.

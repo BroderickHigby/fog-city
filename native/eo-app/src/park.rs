@@ -71,6 +71,11 @@ pub struct Preview {
 }
 
 impl Preview {
+    /// The Conservatory of Flowers is built in this park (`--park-conservatory`).
+    pub fn has_conservatory(&self) -> bool {
+        self.conservatory_cameras.is_some()
+    }
+
     /// Sample the highest walkable triangle in `eo-street`'s drawn mesh at `(x, z)`
     /// (captures raised `Layer::Ground` park islands surrounded by mapped paths).
     fn drawn_street_max_y(streets: &StreetWorld, x: f64, z: f64) -> Option<f64> {
