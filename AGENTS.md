@@ -275,6 +275,30 @@ worst frame under the budget. A change that costs frame time says how much,
 per path, from matched runs with and without it on an idle machine. The
 budget split is in [native/README.md](native/README.md#performance-target).
 
+## Start-up: build once, near the camera
+
+The game is meant to cover the whole Earth, so nothing at launch may grow
+with the size of the world. On 2026-12-08 a play-look launch spent about
+five minutes rebuilding five stages for the whole city from scratch, with
+no cache, wherever the camera stood: structures and their street joins
+(173 s, 620 tiles), shop lights (61 s), hill outcrops (46 s), lawn blades
+(14 s) and the street world (9 s). At that rate the Earth's land would take
+years per launch, and every feature change paid it again.
+
+- **Build once.** A stage that derives data (geometry, placements, lights,
+  meshes) caches its output on disk under a key made from the contents of
+  its inputs and a hash of its own source, as eo-kit does with
+  `KIT_SOURCE_HASH` (its build.rs). A warm launch loads it. Changing one
+  feature rebuilds only the stages that feature changes; never key a cache
+  on the whole binary or commit.
+- **Near the camera.** A stage builds and loads per tile, and a launch takes
+  only the tiles around the camera; the rest stream in, and distant areas
+  come from the baked coarse levels (HLOD, far shore). A launch's work grows
+  with the view, not the world.
+- **Say what it costs.** A change that adds or alters a stage states its
+  cold and warm launch times from the `startup:` lines of the log, and gives
+  its cache a `--no-<stage>-cache` switch that forces a rebuild.
+
 ## Kill switches
 
 Every visual feature has a command-line switch that turns it off
