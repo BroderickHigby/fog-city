@@ -283,17 +283,37 @@ impl ShaderMetrics {
     }
 }
 
-/// Emit `[PERF:SHADER]` for a compiled shader pipeline.
+/// Emit `[PERF:SHADER]` for a compiled shader pipeline. `compile_ms` is the creating
+/// thread's time; when the pipeline was handed to a worker (`pipeline_threads::defer`),
+/// the line says `built=worker` and its `build` line has the compile.
 pub fn log_shader(label: &str, wgsl: &str, compile_ms: f64) {
     if !tag_on(Tag::Shader) {
         return;
     }
     let m = ShaderMetrics::analyze(wgsl);
+    let worker = if crate::pipeline_threads::deferring_here() { " built=worker" } else { "" };
     emit(
         Tag::Shader,
         &format!(
-            "pipeline={label} compile_ms={compile_ms:.1} bytes={} lines={} sf_on={} sf_off={} priv_vars={} look_light_calls={} vout_locs={}",
+            "pipeline={label} compile_ms={compile_ms:.1} bytes={} lines={} sf_on={} sf_off={} priv_vars={} look_light_calls={} vout_locs={}{worker}",
             m.bytes, m.lines, m.sf_true, m.sf_false, m.private_vars, m.look_light_calls, m.vout_locations
+        ),
+    );
+}
+
+/// Emit `[PERF:SHADER] build` for one pipeline built (every render and compute pipeline,
+/// on Metal): how long its build took, how long it queued for a worker, and where it ran.
+pub fn log_pipeline_build(label: &str, kind: &str, build_ms: f64, queued_ms: f64, worker: bool, ok: bool) {
+    if !tag_on(Tag::Shader) {
+        return;
+    }
+    let thread = std::thread::current();
+    emit(
+        Tag::Shader,
+        &format!(
+            "build pipeline={label} kind={kind} build_ms={build_ms:.1} queued_ms={queued_ms:.1} on={} thread={} ok={ok}",
+            if worker { "worker" } else { "creator" },
+            thread.name().unwrap_or("?")
         ),
     );
 }

@@ -499,6 +499,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-driveway-groups" | "--driveway-groups" => eo_street::set_grouped_fit(s == "--driveway-groups"), // start-up only, the same aprons
             "--no-load-tile-hold" | "--load-tile-hold" => crate::startup::set_tile_hold(s == "--load-tile-hold"), // start-up only, the same tiles
             "--no-lawn-mask-threads" | "--lawn-mask-threads" => eo_render::lawn_blades::set_lawn_mask_threads(s == "--lawn-mask-threads"), // start-up only, the same masks
+            "--no-pipeline-threads" | "--pipeline-threads" => eo_render::pipeline_threads::set_pipeline_threads(s == "--pipeline-threads"), // start-up only, the same pipelines
             // Underground stations (opt-in; world switch initialized at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before
@@ -3002,16 +3003,16 @@ mod tests {
     #[test]
     fn the_start_up_switches_parse_in_both_launchers() {
         let raw = |flags: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).collect() };
-        let parts = || (crate::startup::tile_hold(), eo_street::grouped_fit(), eo_render::lawn_blades::lawn_mask_threads());
-        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads"])).expect("main's arguments parse");
-        assert_eq!(parts(), (false, false, false));
-        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--load-tile-hold", "--driveway-groups", "--lawn-mask-threads"])).expect("main's arguments parse");
-        assert_eq!(parts(), (true, true, true));
+        let parts = || (crate::startup::tile_hold(), eo_street::grouped_fit(), eo_render::lawn_blades::lawn_mask_threads(), eo_render::pipeline_threads::pipeline_threads());
+        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads", "--no-pipeline-threads"])).expect("main's arguments parse");
+        assert_eq!(parts(), (false, false, false, false));
+        crate::parse_args_from(&raw(&["--no-load-tile-hold", "--load-tile-hold", "--driveway-groups", "--lawn-mask-threads", "--no-pipeline-threads", "--pipeline-threads"])).expect("main's arguments parse");
+        assert_eq!(parts(), (true, true, true, true));
         let online = |flags: &[&str]| parse(&raw(&[&["--connect", "local"][..], flags].concat())).expect("the online arguments parse");
-        online(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads"]);
-        assert_eq!(parts(), (false, false, false));
-        online(&["--load-tile-hold", "--driveway-groups", "--lawn-mask-threads"]);
-        assert_eq!(parts(), (true, true, true));
+        online(&["--no-load-tile-hold", "--no-driveway-groups", "--no-lawn-mask-threads", "--no-pipeline-threads"]);
+        assert_eq!(parts(), (false, false, false, false));
+        online(&["--load-tile-hold", "--driveway-groups", "--lawn-mask-threads", "--pipeline-threads"]);
+        assert_eq!(parts(), (true, true, true, true));
         crate::parse_args_from(&raw(&[eo_structures::NO_FIRST_SOLVE_WARM_SWITCH])).expect("main takes the first solve's switch (read by eo-structures)");
     }
 
