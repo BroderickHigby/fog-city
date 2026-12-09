@@ -44,6 +44,7 @@ pub mod special_paving; // (`--market-brick`) Market Street's surveyed brick foo
 pub mod tile_cache;
 pub mod streetscape_adapter;
 pub mod street_dress; // (`--street-dress`) kerb cuts at the kit's garage doors
+pub mod world_cache; // the first street world on disk (`--no-street-world-cache`)
 
 pub use city::StreetCity;
 pub use mesh::TileMesh;

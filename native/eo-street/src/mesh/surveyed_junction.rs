@@ -112,6 +112,7 @@ pub(crate) struct Surface {
     replacement: RoadOpenings,
     elevation_margin: f64,
 }
+crate::world_cache::codec_struct!(Surface { owner, pavement, island, curb, replacement, elevation_margin });
 
 impl Surface {
     pub(crate) fn build(w: &StreetWorld, survey: &Survey) -> Self {

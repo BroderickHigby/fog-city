@@ -268,6 +268,16 @@ pub fn spec() -> &'static Spec {
     S.get_or_init(|| serde_json::from_str(FERRY_BUILDING_JSON).expect("eo-landmarks: data/ferry-building.json does not parse"))
 }
 
+/// The west front's direction, north to south (unit world x, z): its record's
+/// north-west to south-west corner, the plan frame's `u` (uniform ground scale
+/// leaves the direction as it is).
+pub fn west_front_u() -> [f64; 2] {
+    let r = &spec().record;
+    let (dx, dz) = (r.south_west[0] - r.north_west[0], r.south_west[1] - r.north_west[1]);
+    let l = dx.hypot(dz);
+    [dx / l, dz / l]
+}
+
 /// One drawn part: a mesh in one finish.
 pub struct Part {
     pub key: &'static str,

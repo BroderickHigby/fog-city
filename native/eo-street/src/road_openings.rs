@@ -37,6 +37,8 @@ pub struct RoadOpenings {
     cuts: Vec<Opening>,
     grid: HashMap<(i32, i32), Vec<usize>>,
 }
+crate::world_cache::codec_struct!(Opening { road, planes, bounds, below_surface });
+crate::world_cache::codec_struct!(RoadOpenings { cuts, grid });
 
 #[cfg(test)]
 impl RoadOpenings {
