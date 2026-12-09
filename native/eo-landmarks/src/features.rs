@@ -64,6 +64,17 @@ pub fn set_tram_tracks(on: bool) {
 }
 
 static RAIL_TUNNEL_FILTER: AtomicBool = AtomicBool::new(true);
+static TRANSIT_STOPS: AtomicBool = AtomicBool::new(false);
+
+/// The street-running rail stops' boarding islands (transit_stops.rs, data/sf-rail-platforms.json,
+/// checked against the transit feeds; `--transit-stops`, opt-in: off, no island, as before).
+pub fn transit_stops() -> bool {
+    TRANSIT_STOPS.load(Ordering::Relaxed)
+}
+
+pub fn set_transit_stops(on: bool) {
+    TRANSIT_STOPS.store(on, Ordering::Relaxed);
+}
 static SUBWAY: AtomicBool = AtomicBool::new(false);
 
 /// The underground stations (subway_deck.rs: Embarcadero's walkable
