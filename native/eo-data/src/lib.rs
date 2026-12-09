@@ -38,7 +38,7 @@ pub mod standards;
 pub mod street_contract; // single-owner shared wire contract types (signs, signals, controls, multimodal)
 pub mod tree_sizes; // the street trees' trunk sizes (DataSF) and the Urban Tree Database allometry
 pub mod way_traffic; // each drivable way's direction and lanes per direction from a pinned OSM snapshot (--no-osm-way-tags)
-pub use standards::CaStandards;
+pub use standards::{CaStandards, Rulebook};
 
 /// Where the repository's data lives.
 #[derive(Clone, Debug)]

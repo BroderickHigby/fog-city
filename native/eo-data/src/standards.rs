@@ -676,6 +676,13 @@ impl DrivingSide {
     pub fn mirror_lateral(self, lateral_rht: f64) -> f64 {
         lateral_rht * self.sign()
     }
+
+    /// True when roundabouts circulate clockwise (Left-Hand Traffic, e.g. UK, Japan);
+    /// false when they circulate counter-clockwise (Right-Hand Traffic, e.g. US, NL, UN Vienna).
+    #[inline]
+    pub const fn roundabout_clockwise(self) -> bool {
+        matches!(self, DrivingSide::Left)
+    }
 }
 
 /// Regional rule for clearing an approaching emergency vehicle corridor.
@@ -760,6 +767,9 @@ impl RulebookLayer {
 
 /// Canonical ID of the international UN Vienna Convention / UNECE / ISO baseline rulebook.
 pub const UN_VIENNA_BASELINE_ID: &str = "un-vienna-baseline";
+
+/// Canonical ID of the United Kingdom / London TSRGD + DMRB + LTN 1/20 rulebook.
+pub const LONDON_UK_ID: &str = "london-uk";
 
 /// Hierarchical worldwide street rulebook (`city -> state -> country -> un-vienna-baseline`).
 /// Every lookup checks the most-specific layer first and walks up to its parent(s).
@@ -939,6 +949,63 @@ pub struct RampMeterDefaults {
     pub stop_line_setback_from_signal_m: f64,
 }
 
+/// Cited UK TSRGD 2016 Diag 1003A double-broken Give Way transverse marking (`uk-give-way-double-broken-line`), metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GiveWayDoubleBrokenSpec {
+    pub line_width_m: f64,
+    pub mark_length_m: f64,
+    pub gap_length_m: f64,
+    pub row_spacing_m: f64,
+}
+
+/// Cited UK TSRGD 2016 Diag 1023A inverted hollow Give Way road triangle (`uk-give-way-road-triangle`), metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GiveWayTriangleSpec {
+    pub minor_width_m: f64,
+    pub minor_length_m: f64,
+    pub urban_width_m: f64,
+    pub urban_length_m: f64,
+    pub high_speed_width_m: f64,
+    pub high_speed_length_m: f64,
+    pub setback_min_m: f64,
+    pub setback_max_m: f64,
+}
+
+/// Cited UK TSRGD 2016 Diag 1001.3 / Schedule 14 Part 2 crossing zig-zag controlled area (`uk-zebra-zigzag-controlled-area`), metres & mark counts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ZigZagCrossingSpec {
+    pub line_width_m: f64,
+    pub mark_pitch_m: f64,
+    pub lateral_offset_m: f64,
+    pub standard_marks: u32,
+    pub standard_length_m: f64,
+    pub min_marks: u32,
+    pub min_length_m: f64,
+    pub max_marks: u32,
+    pub max_length_m: f64,
+}
+
+/// Cited UK TSRGD 2016 Diag 1043 yellow cross-hatched box junction marking (`uk-yellow-box-junction`), metres & degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct YellowBoxJunctionSpec {
+    pub boundary_line_width_min_m: f64,
+    pub boundary_line_width_max_m: f64,
+    pub diagonal_line_width_min_m: f64,
+    pub diagonal_line_width_max_m: f64,
+    pub diagonal_spacing_min_m: f64,
+    pub diagonal_spacing_max_m: f64,
+    pub angle_deg: f64,
+}
+
+/// Cited UK TSRGD 2016 Schedule 14 & TSM Chapter 6 primary near-side + secondary far-side signal siting (`uk-signal-primary-secondary-placement`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UkSignalSitingSpec {
+    pub primary_near_side: bool,
+    pub secondary_far_side: bool,
+    pub red_amber_starting_s: f64,
+    pub leaving_amber_s: f64,
+}
+
 /// Cited public stairway and continuous circular handrail dimensions read strictly from
 /// the active `Rulebook` (`stair-riser-height`, `stair-tread-depth`, `stair-landing-depth`,
 /// `stair-flight-rise-max`, `public-stair-circular-handrail`, and `ramp-running-slope-max`).
@@ -1088,8 +1155,14 @@ impl Rulebook {
         Self::from_chain_with_baseline(layers, None)
     }
 
+    /// Bundled United Kingdom / London TSRGD + DMRB + LTN 1/20 LHT rulebook
+    /// (inheriting cleanly from `un-vienna-baseline`).
+    pub fn london_uk() -> Result<Self> {
+        Self::bundled(LONDON_UK_ID)
+    }
+
     /// Load a bundled verified rulebook by jurisdiction ID
-    /// (`"us-ca-sf"`, `"jp-tokyo"`, `"nl-amsterdam"`, `"un-vienna-baseline"`).
+    /// (`"us-ca-sf"`, `"jp-tokyo"`, `"nl-amsterdam"`, `"london-uk"`, `"un-vienna-baseline"`).
     /// All bundled jurisdictions chain cleanly to `un-vienna-baseline` at the root.
     pub fn bundled(jurisdiction_id: &str) -> Result<Self> {
         match jurisdiction_id {
@@ -1100,17 +1173,24 @@ impl Rulebook {
                 )?;
                 Self::from_chain_with_baseline(vec![layer], Some(Self::sf_meta()))
             }
-            "jp-tokyo" | "tokyo" => {
+            "jp-tokyo" | "tokyo-jp" | "tokyo" => {
                 let layer = RulebookLayer::from_bytes(
                     "jp-tokyo",
                     include_bytes!("../../../scripts/world-data/sources/tokyo-jp-street-standards.json"),
                 )?;
                 Self::from_chain_with_baseline(vec![layer], None)
             }
-            "nl-amsterdam" | "amsterdam" => {
+            "nl-amsterdam" | "amsterdam-nl" | "amsterdam" => {
                 let layer = RulebookLayer::from_bytes(
                     "nl-amsterdam",
                     include_bytes!("../../../scripts/world-data/sources/amsterdam-nl-street-standards.json"),
+                )?;
+                Self::from_chain_with_baseline(vec![layer], None)
+            }
+            "london-uk" | "uk-london" | "gb-london" | "london" | "gb" | "uk" => {
+                let layer = RulebookLayer::from_bytes(
+                    LONDON_UK_ID,
+                    include_bytes!("../../../scripts/world-data/sources/london-uk-street-standards.json"),
                 )?;
                 Self::from_chain_with_baseline(vec![layer], None)
             }
@@ -1129,8 +1209,11 @@ impl Rulebook {
         let file_for = |id: &str| -> std::path::PathBuf {
             match id {
                 "us-ca-sf" | "sf" | "us-ca" => dir.join("california-street-standards.json"),
-                "jp-tokyo" | "tokyo" => dir.join("tokyo-jp-street-standards.json"),
-                "nl-amsterdam" | "amsterdam" => dir.join("amsterdam-nl-street-standards.json"),
+                "jp-tokyo" | "tokyo-jp" | "tokyo" => dir.join("tokyo-jp-street-standards.json"),
+                "nl-amsterdam" | "amsterdam-nl" | "amsterdam" => dir.join("amsterdam-nl-street-standards.json"),
+                "london-uk" | "uk-london" | "gb-london" | "london" | "gb" | "uk" => {
+                    dir.join("london-uk-street-standards.json")
+                }
                 "un-vienna-baseline" | "un-vienna" | "vienna" => {
                     dir.join("un-vienna-baseline-street-standards.json")
                 }
@@ -1176,6 +1259,11 @@ impl Rulebook {
 
     pub fn driving_side(&self) -> DrivingSide {
         self.meta.driving_side
+    }
+
+    /// True when roundabouts circulate clockwise (`DrivingSide::Left`), false when counter-clockwise.
+    pub fn roundabout_clockwise(&self) -> bool {
+        self.meta.driving_side.roundabout_clockwise()
     }
 
     pub fn emergency_corridor_rule(&self) -> EmergencyCorridorRule {
@@ -1841,6 +1929,80 @@ impl Rulebook {
         })
     }
 
+    /// Cited UK TSRGD 2016 Diag 1003A double-broken Give Way transverse marking (`uk-give-way-double-broken-line`), metres.
+    pub fn uk_give_way_double_broken(&self) -> Result<GiveWayDoubleBrokenSpec> {
+        let id = "uk-give-way-double-broken-line";
+        Ok(GiveWayDoubleBrokenSpec {
+            line_width_m: self.metric_key(id, "lineWidth")?,
+            mark_length_m: self.metric_key(id, "markLength")?,
+            gap_length_m: self.metric_key(id, "gapLength")?,
+            row_spacing_m: self.metric_key(id, "rowSpacing")?,
+        })
+    }
+
+    /// Cited UK TSRGD 2016 Diag 1023A inverted hollow Give Way road triangle (`uk-give-way-road-triangle`), metres.
+    pub fn uk_give_way_road_triangle(&self) -> Result<GiveWayTriangleSpec> {
+        let id = "uk-give-way-road-triangle";
+        Ok(GiveWayTriangleSpec {
+            minor_width_m: self.metric_key(id, "minorWidth")?,
+            minor_length_m: self.metric_key(id, "minorLength")?,
+            urban_width_m: self.metric_key(id, "urbanWidth")?,
+            urban_length_m: self.metric_key(id, "urbanLength")?,
+            high_speed_width_m: self.metric_key(id, "highSpeedWidth")?,
+            high_speed_length_m: self.metric_key(id, "highSpeedLength")?,
+            setback_min_m: self.metric_key(id, "setbackMin")?,
+            setback_max_m: self.metric_key(id, "setbackMax")?,
+        })
+    }
+
+    /// Cited UK TSRGD 2016 Diag 1001.3 / Schedule 14 Part 2 crossing zig-zag controlled area (`uk-zebra-zigzag-controlled-area`).
+    pub fn uk_zebra_zigzag_controlled_area(&self) -> Result<ZigZagCrossingSpec> {
+        let id = "uk-zebra-zigzag-controlled-area";
+        let to_u32 = |k: &str| -> Result<u32> {
+            let v = self.metric_key(id, k)?;
+            if !(v.is_finite() && v >= 1.0 && v <= 100.0) {
+                return Err(anyhow!("rulebook \"{}\" entry \"{id}\"[{k}] out of range ({v})", self.meta.id));
+            }
+            Ok(v.round() as u32)
+        };
+        Ok(ZigZagCrossingSpec {
+            line_width_m: self.metric_key(id, "lineWidth")?,
+            mark_pitch_m: self.metric_key(id, "markPitch")?,
+            lateral_offset_m: self.metric_key(id, "lateralOffset")?,
+            standard_marks: to_u32("standardMarks")?,
+            standard_length_m: self.metric_key(id, "standardLength")?,
+            min_marks: to_u32("minMarks")?,
+            min_length_m: self.metric_key(id, "minLength")?,
+            max_marks: to_u32("maxMarks")?,
+            max_length_m: self.metric_key(id, "maxLength")?,
+        })
+    }
+
+    /// Cited UK TSRGD 2016 Diag 1043 yellow cross-hatched box junction marking (`uk-yellow-box-junction`).
+    pub fn uk_yellow_box_junction(&self) -> Result<YellowBoxJunctionSpec> {
+        let id = "uk-yellow-box-junction";
+        Ok(YellowBoxJunctionSpec {
+            boundary_line_width_min_m: self.metric_key(id, "boundaryLineWidthMin")?,
+            boundary_line_width_max_m: self.metric_key(id, "boundaryLineWidthMax")?,
+            diagonal_line_width_min_m: self.metric_key(id, "diagonalLineWidthMin")?,
+            diagonal_line_width_max_m: self.metric_key(id, "diagonalLineWidthMax")?,
+            diagonal_spacing_min_m: self.metric_key(id, "diagonalSpacingMin")?,
+            diagonal_spacing_max_m: self.metric_key(id, "diagonalSpacingMax")?,
+            angle_deg: self.metric_key(id, "angleDeg")?,
+        })
+    }
+
+    /// Cited UK TSRGD 2016 Schedule 14 & TSM Chapter 6 primary near-side + secondary far-side signal siting (`uk-signal-primary-secondary-placement`).
+    pub fn uk_signal_siting(&self) -> Result<UkSignalSitingSpec> {
+        let id = "uk-signal-primary-secondary-placement";
+        Ok(UkSignalSitingSpec {
+            primary_near_side: self.metric_bool(id, "primaryNearSide")?,
+            secondary_far_side: self.metric_bool(id, "secondaryFarSide")?,
+            red_amber_starting_s: self.metric_key(id, "redAmberStartingS")?,
+            leaving_amber_s: self.metric_key(id, "leavingAmberS")?,
+        })
+    }
+
     /// Cited public stairway & circular handrail geometry (`stair-riser-height`,
     /// `stair-tread-depth`, `stair-landing-depth`, `stair-flight-rise-max`,
     /// `public-stair-circular-handrail`, and `ramp-running-slope-max`).
@@ -1934,6 +2096,7 @@ mod rulebook_tests {
             ("us-ca-sf", DrivingSide::Right, CenterLineColor::Yellow),
             ("jp-tokyo", DrivingSide::Left, CenterLineColor::White),
             ("nl-amsterdam", DrivingSide::Right, CenterLineColor::White),
+            ("london-uk", DrivingSide::Left, CenterLineColor::White),
             ("un-vienna-baseline", DrivingSide::Right, CenterLineColor::White),
         ] {
             let rb = Rulebook::bundled(id).unwrap_or_else(|e| panic!("{id} failed: {e}"));
@@ -2083,6 +2246,7 @@ mod rulebook_tests {
         let sf = Rulebook::bundled("us-ca-sf").unwrap();
         let tokyo = Rulebook::bundled("jp-tokyo").unwrap();
         let ams = Rulebook::bundled("nl-amsterdam").unwrap();
+        let uk = Rulebook::london_uk().unwrap();
         let vienna = Rulebook::bundled("un-vienna-baseline").unwrap();
 
         assert_eq!(sf.sign_style(), SignStyleFamily::UsMutcd);
@@ -2091,10 +2255,12 @@ mod rulebook_tests {
         assert_eq!(tokyo.bike_strip_order(), BikeStripOrderPolicy::SurveyOrClassIvCurbside);
         assert_eq!(ams.sign_style(), SignStyleFamily::UnVienna);
         assert_eq!(ams.bike_strip_order(), BikeStripOrderPolicy::CurbsideSeparated);
+        assert_eq!(uk.sign_style(), SignStyleFamily::UkTsrgd);
+        assert_eq!(uk.bike_strip_order(), BikeStripOrderPolicy::CurbsideSeparated);
         assert_eq!(vienna.sign_style(), SignStyleFamily::UnVienna);
         assert_eq!(vienna.bike_strip_order(), BikeStripOrderPolicy::CurbsideSeparated);
 
-        // Verify exact CA primary-source values and that all 6 new entries resolve from us-ca-sf (not fallback)
+        // Verify exact CA primary-source values and that all 6 new entries resolve from each region (not fallback)
         for id in [
             "rail-crossing-stop-bar-setback",
             "gore-chevron-marking",
@@ -2106,6 +2272,7 @@ mod rulebook_tests {
             assert_eq!(sf.source_of(id), Some("us-ca-sf"), "CA must own {id}");
             assert_eq!(tokyo.source_of(id), Some("jp-tokyo"), "Tokyo must own {id}");
             assert_eq!(ams.source_of(id), Some("nl-amsterdam"), "Amsterdam must own {id}");
+            assert_eq!(uk.source_of(id), Some(LONDON_UK_ID), "London UK must own {id}");
             assert_eq!(vienna.source_of(id), Some(UN_VIENNA_BASELINE_ID), "UN Vienna must own {id}");
         }
 
@@ -2216,20 +2383,32 @@ mod rulebook_tests {
         let sf = Rulebook::bundled("us-ca-sf").unwrap();
         let tokyo = Rulebook::bundled("jp-tokyo").unwrap();
         let ams = Rulebook::bundled("nl-amsterdam").unwrap();
+        let uk = Rulebook::london_uk().unwrap();
         let vienna = Rulebook::bundled("un-vienna-baseline").unwrap();
 
         let p_sf = sf.paving_palette().expect("us-ca-sf paving palette");
         let p_tokyo = tokyo.paving_palette().expect("jp-tokyo paving palette");
         let p_ams = ams.paving_palette().expect("nl-amsterdam paving palette");
+        let p_uk = uk.paving_palette().expect("london-uk paving palette");
         let p_vienna = vienna.paving_palette().expect("un-vienna-baseline paving palette");
 
-        // All four bundled jurisdictions must resolve distinct cited palettes
-        assert_ne!(p_sf, p_tokyo);
-        assert_ne!(p_sf, p_ams);
-        assert_ne!(p_sf, p_vienna);
-        assert_ne!(p_tokyo, p_ams);
-        assert_ne!(p_tokyo, p_vienna);
-        assert_ne!(p_ams, p_vienna);
+        // All five bundled jurisdictions must resolve pairwise-distinct cited palettes
+        let palettes = [
+            ("us-ca-sf", &p_sf),
+            ("jp-tokyo", &p_tokyo),
+            ("nl-amsterdam", &p_ams),
+            ("london-uk", &p_uk),
+            ("un-vienna-baseline", &p_vienna),
+        ];
+        for i in 0..palettes.len() {
+            for j in (i + 1)..palettes.len() {
+                assert_ne!(
+                    palettes[i].1, palettes[j].1,
+                    "{} and {} paving palettes must differ",
+                    palettes[i].0, palettes[j].0
+                );
+            }
+        }
 
         assert_eq!(p_sf.sidewalk_residential, "concrete_broom");
         assert_eq!(p_sf.sidewalk_commercial, "concrete_commercial");
@@ -2242,6 +2421,12 @@ mod rulebook_tests {
         assert_eq!(p_ams.carriageway_residential, "brick_running_bond");
         assert_eq!(p_ams.curb_standard, "granite");
         assert_eq!(p_ams.curb_shared, "flush");
+
+        assert_eq!(p_uk.carriageway_alley, "granite_sett");
+        assert_eq!(p_uk.carriageway_shared, "granite_sett");
+        assert_eq!(p_uk.curb_standard, "granite");
+        assert_eq!(uk.source_of(SPECIAL_PAVING_CORRIDORS_ID), Some(UN_VIENNA_BASELINE_ID));
+        assert!(uk.special_paving_corridors().unwrap().is_empty());
 
         assert_eq!(p_vienna.sidewalk_residential, "concrete_broom");
         assert_eq!(p_vienna.sidewalk_commercial, "concrete_pavers");
@@ -2270,5 +2455,308 @@ mod rulebook_tests {
         assert!(corridors.iter().any(|c| c.street == "Lombard Street" && c.carriageway.as_deref() == Some("brick_herringbone")));
         assert!(corridors.iter().any(|c| c.street == "Hotaling Place"));
         assert!(corridors.iter().any(|c| c.street == "Gold Street"));
+    }
+
+    #[test]
+    fn london_uk_rulebook_aliases_disk_load_inheritance_and_tsrgd_markings() {
+        let uk = Rulebook::london_uk().expect("Rulebook::london_uk()");
+        assert_eq!(uk.id(), LONDON_UK_ID);
+        assert_eq!(uk.layer_ids(), vec![LONDON_UK_ID, UN_VIENNA_BASELINE_ID]);
+
+        // All UK lookup aliases resolve identically in bundled() and load()
+        let paths = DataPaths::discover().expect("discover repo root");
+        for alias in ["london-uk", "gb", "uk", "uk-london", "gb-london", "london"] {
+            let b = Rulebook::bundled(alias).unwrap_or_else(|e| panic!("bundled({alias}) failed: {e}"));
+            let d = Rulebook::load(&paths, alias).unwrap_or_else(|e| panic!("load({alias}) failed: {e}"));
+            assert_eq!(b.id(), LONDON_UK_ID, "bundled({alias})");
+            assert_eq!(d.id(), LONDON_UK_ID, "load({alias})");
+            assert_eq!(d.layer_ids(), vec![LONDON_UK_ID, UN_VIENNA_BASELINE_ID], "load({alias}) chain");
+        }
+
+        // Core UK TSRGD / DMRB / LTN 1/20 geometric & regulatory distinctions
+        assert_eq!(uk.driving_side(), DrivingSide::Left);
+        assert!(uk.roundabout_clockwise());
+        assert_eq!(uk.metric_str("roundabout-circulation-direction", "direction").unwrap(), "clockwise");
+        assert!(uk.metric_bool("roundabout-circulation-direction", "clockwise").unwrap());
+        assert_eq!(uk.metric_str("roundabout-circulation-direction", "yieldToSide").unwrap(), "right");
+        assert_eq!(uk.sign_style(), SignStyleFamily::UkTsrgd);
+        assert_eq!(uk.signal_placement(), SignalPlacementStyle::NearSidePole);
+        assert!(!uk.turn_on_red_allowed());
+        assert!((uk.lane_width_highway().unwrap() - 3.65).abs() < 1e-6, "DMRB CD 127 3.65 m lane");
+        assert!((uk.headroom_freeway().unwrap() - 5.03).abs() < 1e-6, "DMRB CD 127 5.03 m headroom");
+        assert!((uk.curb_height().unwrap() - 0.125).abs() < 1e-6, "UK 125 mm half-battered kerb");
+        assert!((uk.carriageway_cross_slope().unwrap() - 0.025).abs() < 1e-6, "DMRB CD 127 2.5% camber");
+        assert!((uk.detectable_warning_depth().unwrap() - 0.8).abs() < 1e-6, "DfT 800 mm blister paving");
+        assert!((uk.bike_lane_separated_width().unwrap() - 2.2).abs() < 1e-6, "LTN 1/20 2.2 m separated cycle track");
+        assert!((uk.yellow_change_s(13.4).unwrap() - 3.0).abs() < 1e-6, "UK fixed 3.0 s leaving amber");
+        assert!((uk.yellow_change_s(31.3).unwrap() - 3.0).abs() < 1e-6, "UK fixed 3.0 s leaving amber at 70 mph");
+        let (pw, pl) = uk.parking_offstreet_stall().unwrap();
+        assert!((pw - 2.4).abs() < 1e-6 && (pl - 4.8).abs() < 1e-6, "UK 2.4 x 4.8 m off-street bay");
+        let (pmw, pt) = uk.parking_space_marking().unwrap();
+        assert_eq!(pmw, [0.05, 0.1]);
+        assert!((pt - 0.6).abs() < 1e-6);
+
+        // TSRGD 2016 Diag 1003A double-broken Give Way line
+        let gw = uk.uk_give_way_double_broken().expect("Diag 1003A");
+        assert!((gw.line_width_m - 0.2).abs() < 1e-6);
+        assert!((gw.mark_length_m - 0.6).abs() < 1e-6);
+        assert!((gw.gap_length_m - 0.3).abs() < 1e-6);
+        assert!((gw.row_spacing_m - 0.3).abs() < 1e-6);
+
+        // TSRGD 2016 Diag 1023A Give Way road triangle
+        let tri = uk.uk_give_way_road_triangle().expect("Diag 1023A");
+        assert!((tri.minor_width_m - 1.0).abs() < 1e-6 && (tri.minor_length_m - 2.0).abs() < 1e-6);
+        assert!((tri.urban_width_m - 1.25).abs() < 1e-6 && (tri.urban_length_m - 3.75).abs() < 1e-6);
+        assert!((tri.high_speed_width_m - 1.5).abs() < 1e-6 && (tri.high_speed_length_m - 4.5).abs() < 1e-6);
+        assert!((tri.setback_min_m - 2.0).abs() < 1e-6 && (tri.setback_max_m - 2.75).abs() < 1e-6);
+
+        // TSRGD 2016 Diag 1001.3 / Schedule 14 Part 2 Zebra zig-zag controlled area
+        let zz = uk.uk_zebra_zigzag_controlled_area().expect("Diag 1001.3");
+        assert!((zz.line_width_m - 0.1).abs() < 1e-6);
+        assert!((zz.mark_pitch_m - 2.0).abs() < 1e-6);
+        assert!((zz.lateral_offset_m - 0.5).abs() < 1e-6);
+        assert_eq!(zz.standard_marks, 8);
+        assert!((zz.standard_length_m - 17.5).abs() < 1e-6);
+        assert_eq!(zz.min_marks, 2);
+        assert!((zz.min_length_m - 5.5).abs() < 1e-6);
+        assert_eq!(zz.max_marks, 18);
+        assert!((zz.max_length_m - 37.5).abs() < 1e-6);
+
+        // TSRGD 2016 Diag 1043 Yellow Box Junction
+        let bx = uk.uk_yellow_box_junction().expect("Diag 1043");
+        assert!((bx.boundary_line_width_min_m - 0.15).abs() < 1e-6);
+        assert!((bx.boundary_line_width_max_m - 0.2).abs() < 1e-6);
+        assert!((bx.diagonal_spacing_min_m - 2.0).abs() < 1e-6);
+        assert!((bx.diagonal_spacing_max_m - 5.0).abs() < 1e-6);
+        assert!((bx.angle_deg - 45.0).abs() < 1e-6);
+
+        // TSRGD Schedule 14 & TSM Ch 6 Primary Near-Side + Secondary Far-Side signal siting
+        let sig = uk.uk_signal_siting().expect("UK signal siting");
+        assert!(sig.primary_near_side && sig.secondary_far_side);
+        assert!((sig.red_amber_starting_s - 2.0).abs() < 1e-6);
+        assert!((sig.leaving_amber_s - 3.0).abs() < 1e-6);
+
+        // DMRB CD 116 Mini-roundabout traversable dome (<= 4.0 m)
+        let mini = uk.mini_roundabout_max_diameter().expect("DMRB CD 116 mini-roundabout");
+        assert!((mini.dome_min_diameter_m - 1.0).abs() < 1e-6);
+        assert!((mini.dome_max_diameter_m - 4.0).abs() < 1e-6);
+        assert!((mini.dome_max_height_m - 0.125).abs() < 1e-6);
+        assert!((mini.inscribed_diameter_max_m - 28.0).abs() < 1e-6);
+
+        // Non-UK rulebooks must error on UK-only TSRGD entries (no silent defaults)
+        for non_uk in ["us-ca-sf", "jp-tokyo", "nl-amsterdam", "un-vienna-baseline"] {
+            let rb = Rulebook::bundled(non_uk).unwrap();
+            assert!(rb.uk_give_way_double_broken().is_err(), "{non_uk} must not silently synthesize Diag 1003A");
+            assert!(rb.uk_zebra_zigzag_controlled_area().is_err(), "{non_uk} must not silently synthesize Diag 1001.3");
+            assert!(rb.uk_yellow_box_junction().is_err(), "{non_uk} must not silently synthesize Diag 1043");
+        }
+
+        // Partial UK municipal override inherits cleanly from london-uk -> un-vienna-baseline
+        let manchester = Rulebook::from_override_bytes(
+            "gb-eng-manchester",
+            br#"{
+                "jurisdiction": {
+                    "id": "gb-eng-manchester",
+                    "name": "Manchester (Synthetic Override)",
+                    "parent": "london-uk",
+                    "drivingSide": "Left",
+                    "emergencyCorridorRule": "CurbPullOver",
+                    "centerLineColor": "White",
+                    "crosswalkStyle": "Zebra",
+                    "signalPlacement": "NearSidePole",
+                    "turnOnRedAllowed": false,
+                    "signStyle": "UkTsrgd",
+                    "bikeStripOrder": "CurbsideSeparated"
+                },
+                "entries": [
+                    { "id": "travel-lane-clearance-at-bulbout-auto-sf", "metricValue": 3.05 }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(manchester.layer_ids(), vec!["gb-eng-manchester", LONDON_UK_ID, UN_VIENNA_BASELINE_ID]);
+        assert!((manchester.lane_width_urban().unwrap() - 3.05).abs() < 1e-6);
+        assert_eq!(manchester.source_of(CITY_LANE_ID), Some("gb-eng-manchester"));
+        assert_eq!(manchester.source_of("uk-yellow-box-junction"), Some(LONDON_UK_ID));
+        assert_eq!(manchester.source_of(SPECIAL_PAVING_CORRIDORS_ID), Some(UN_VIENNA_BASELINE_ID));
+    }
+
+    #[test]
+    fn five_jurisdiction_matrix_contrasts_rht_lht_turn_on_red_roundabout_and_sign_family() {
+        struct Expect {
+            id: &'static str,
+            side: DrivingSide,
+            clockwise_roundabout: bool,
+            turn_on_red: bool,
+            sign_style: SignStyleFamily,
+            signal_placement: SignalPlacementStyle,
+            center_line: CenterLineColor,
+            emergency: EmergencyCorridorRule,
+        }
+        let matrix = [
+            Expect {
+                id: "us-ca-sf",
+                side: DrivingSide::Right,
+                clockwise_roundabout: false,
+                turn_on_red: true,
+                sign_style: SignStyleFamily::UsMutcd,
+                signal_placement: SignalPlacementStyle::FarSideMastArm,
+                center_line: CenterLineColor::Yellow,
+                emergency: EmergencyCorridorRule::CurbPullOver,
+            },
+            Expect {
+                id: "london-uk",
+                side: DrivingSide::Left,
+                clockwise_roundabout: true,
+                turn_on_red: false,
+                sign_style: SignStyleFamily::UkTsrgd,
+                signal_placement: SignalPlacementStyle::NearSidePole,
+                center_line: CenterLineColor::White,
+                emergency: EmergencyCorridorRule::CurbPullOver,
+            },
+            Expect {
+                id: "jp-tokyo",
+                side: DrivingSide::Left,
+                clockwise_roundabout: true,
+                turn_on_red: false,
+                sign_style: SignStyleFamily::JapanMlit,
+                signal_placement: SignalPlacementStyle::HorizontalOverhead,
+                center_line: CenterLineColor::White,
+                emergency: EmergencyCorridorRule::CurbPullOver,
+            },
+            Expect {
+                id: "nl-amsterdam",
+                side: DrivingSide::Right,
+                clockwise_roundabout: false,
+                turn_on_red: false,
+                sign_style: SignStyleFamily::UnVienna,
+                signal_placement: SignalPlacementStyle::NearSidePole,
+                center_line: CenterLineColor::White,
+                emergency: EmergencyCorridorRule::CenterRettungsgasse,
+            },
+            Expect {
+                id: "un-vienna-baseline",
+                side: DrivingSide::Right,
+                clockwise_roundabout: false,
+                turn_on_red: false,
+                sign_style: SignStyleFamily::UnVienna,
+                signal_placement: SignalPlacementStyle::NearSidePole,
+                center_line: CenterLineColor::White,
+                emergency: EmergencyCorridorRule::CenterRettungsgasse,
+            },
+        ];
+
+        for e in matrix {
+            let rb = Rulebook::bundled(e.id).unwrap_or_else(|err| panic!("{} failed: {err}", e.id));
+            assert_eq!(rb.id(), e.id);
+            assert_eq!(rb.driving_side(), e.side, "{} driving_side", e.id);
+            assert_eq!(rb.roundabout_clockwise(), e.clockwise_roundabout, "{} roundabout_clockwise", e.id);
+            assert_eq!(rb.turn_on_red_allowed(), e.turn_on_red, "{} turn_on_red", e.id);
+            assert_eq!(
+                rb.metric_bool("turn-on-red-after-stop", "right").unwrap(),
+                e.turn_on_red,
+                "{} turn-on-red-after-stop[right]",
+                e.id
+            );
+            assert_eq!(rb.sign_style(), e.sign_style, "{} sign_style", e.id);
+            assert_eq!(rb.signal_placement(), e.signal_placement, "{} signal_placement", e.id);
+            assert_eq!(rb.center_line_color(), e.center_line, "{} center_line_color", e.id);
+            assert_eq!(rb.emergency_corridor_rule(), e.emergency, "{} emergency_corridor_rule", e.id);
+        }
+    }
+
+    #[test]
+    fn all_five_rulebook_sources_have_valid_schema_and_non_empty_primary_citations() {
+        let paths = DataPaths::discover().expect("discover repo root");
+        let dir = paths.repo_root.join("scripts/world-data/sources");
+        let files = [
+            ("california-street-standards.json", false),
+            ("tokyo-jp-street-standards.json", true),
+            ("amsterdam-nl-street-standards.json", true),
+            ("london-uk-street-standards.json", true),
+            ("un-vienna-baseline-street-standards.json", true),
+        ];
+
+        for (filename, require_all_non_null) in files {
+            let full = dir.join(filename);
+            let bytes = std::fs::read(&full).unwrap_or_else(|e| panic!("reading {}: {e}", full.display()));
+            let doc: serde_json::Value =
+                serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("parsing {filename}: {e}"));
+
+            // Top-level sourceHierarchy must be non-empty with valid primary-source URLs and editions
+            let hierarchy = doc
+                .get("sourceHierarchy")
+                .and_then(|v| v.as_array())
+                .unwrap_or_else(|| panic!("{filename}: missing sourceHierarchy array"));
+            assert!(!hierarchy.is_empty(), "{filename}: sourceHierarchy cannot be empty");
+            for (idx, src) in hierarchy.iter().enumerate() {
+                for field in ["name", "edition", "url", "scope", "confidence"] {
+                    let s = src.get(field).and_then(|v| v.as_str()).unwrap_or("");
+                    assert!(
+                        !s.trim().is_empty(),
+                        "{filename}: sourceHierarchy[{idx}].{field} must be non-empty"
+                    );
+                }
+                let url = src.get("url").and_then(|v| v.as_str()).unwrap();
+                assert!(
+                    url.starts_with("https://"),
+                    "{filename}: sourceHierarchy[{idx}].url must be https://, got {url}"
+                );
+            }
+
+            let entries = doc
+                .get("entries")
+                .and_then(|v| v.as_array())
+                .unwrap_or_else(|| panic!("{filename}: missing entries array"));
+            assert!(entries.len() >= 95, "{filename}: expected full standards table, got {}", entries.len());
+
+            let mut seen_ids = HashSet::new();
+            for entry in entries {
+                let id = entry
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| panic!("{filename}: entry missing non-empty id"));
+                assert!(seen_ids.insert(id.to_string()), "{filename}: duplicate entry id \"{id}\"");
+
+                let metric = entry.get("metricValue");
+                let has_verified_metric = metric.is_some_and(|v| !v.is_null());
+                if require_all_non_null {
+                    assert!(has_verified_metric, "{filename}: entry \"{id}\" must have non-null metricValue");
+                }
+
+                // Every verified entry must carry full primary-source citation metadata
+                if has_verified_metric {
+                    for field in ["source", "section", "url", "condition", "applicability", "confidence"] {
+                        let val = entry.get(field).and_then(|v| v.as_str()).unwrap_or("");
+                        assert!(
+                            !val.trim().is_empty(),
+                            "{filename}: verified entry \"{id}\" missing non-empty \"{field}\""
+                        );
+                    }
+                    let url = entry.get("url").and_then(|v| v.as_str()).unwrap();
+                    assert!(
+                        url.starts_with("https://"),
+                        "{filename}: entry \"{id}\" url must start with https://, got {url}"
+                    );
+                    let url_lc = url.to_ascii_lowercase();
+                    assert!(
+                        !url_lc.contains("google.com") && !url_lc.contains("streetview"),
+                        "{filename}: entry \"{id}\" uses prohibited source URL {url}"
+                    );
+                    if filename == "london-uk-street-standards.json" {
+                        let uk_official = url_lc.starts_with("https://www.legislation.gov.uk/")
+                            || url_lc.starts_with("https://www.standardsforhighways.co.uk/")
+                            || url_lc.starts_with("https://www.gov.uk/")
+                            || url_lc.starts_with("https://tfl.gov.uk/")
+                            || url_lc.starts_with("https://www.orr.gov.uk/");
+                        assert!(
+                            uk_official,
+                            "{filename}: entry \"{id}\" must cite an official UK primary source URL, got {url}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
