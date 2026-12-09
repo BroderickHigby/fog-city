@@ -16,6 +16,23 @@ pub fn set_ferry_building(on: bool) {
     FERRY_BUILDING.store(on, Ordering::Relaxed);
 }
 
+static PLAZA_SURVEYS: AtomicBool = AtomicBool::new(true);
+
+/// `--no-plaza-surveys` (eo-app): the plaza paving's surveyed records off.
+pub const PLAZA_SURVEYS_SWITCH: &str = "--no-plaza-surveys";
+
+/// The plazas whose paving was read from a photograph (plaza.rs `surveys`,
+/// data/plaza-surveys.json): their style and slabs from the record
+/// (`--no-plaza-surveys`: the style from the OSM tag or the id's hash, drawn
+/// as that style's pavers, as before).
+pub fn plaza_surveys() -> bool {
+    PLAZA_SURVEYS.load(Ordering::Relaxed)
+}
+
+pub fn set_plaza_surveys(on: bool) {
+    PLAZA_SURVEYS.store(on, Ordering::Relaxed);
+}
+
 static TRAM_TRACKS: AtomicBool = AtomicBool::new(true);
 static QUAY_RAILING: AtomicBool = AtomicBool::new(true);
 

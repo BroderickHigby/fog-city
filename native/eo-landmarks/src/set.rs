@@ -1190,6 +1190,7 @@ impl LandmarkSet {
                 m.quad(q[3], q[2], q[1], q[0], c);
             }
         };
+        let mut slab_meshes: std::collections::BTreeMap<usize, (Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<u32>)> = std::collections::BTreeMap::new();
         let (mut laid, mut covered) = (0usize, 0usize);
         for ((pi, _orig_piece), subs) in pieces.iter().zip(lifted) {
             if subs.is_empty() {
@@ -1198,7 +1199,18 @@ impl LandmarkSet {
             }
             for (piece, lifted) in subs {
                 let mut c = tone(&plan.plazas[*pi].style);
-                if bay_tones {
+                // (`--no-plaza-surveys` off) a surveyed slab plaza in a structure of its own
+                // (its survey record in the name: the renderer lays that record's slabs), in its
+                // style's tone: the slabs' own tones are the record's (cc0.wgsl
+                // `cc0_plaza_slabs`), not the JS bays' (4.8 m, a paver style's unit tone).
+                let slab_buf;
+                let (positions, colours, indices) = if plan.plazas[*pi].slab_survey.is_some() {
+                    slab_buf = slab_meshes.entry(*pi).or_insert_with(|| (Vec::new(), Vec::new(), Vec::new()));
+                    (&mut slab_buf.0, &mut slab_buf.1, &mut slab_buf.2)
+                } else {
+                    (&mut positions, &mut colours, &mut indices)
+                };
+                if bay_tones && plan.plazas[*pi].slab_survey.is_none() {
                     // each bay's own tone (street-surface-v2.js `emitPavedPlazas`:
                     // `1 + ((hash32('plaza:<id>:<A.k>:<C.k>:00') % 41) - 20) / 20 x plazaUnitTone` on
                     // the style's sRGB tone), the bay found from the piece's centre in the plaza frame.
@@ -1268,21 +1280,39 @@ impl LandmarkSet {
                 laid += 1;
             }
         }
-        let mut mesh = flat_mesh("plaza-paving", &positions, &indices, [1.0; 3]);
-        // flat_mesh unshares the vertices; give each its piece's tone.
-        for (t, tri) in indices.chunks_exact(3).enumerate() {
-            for (k, &i) in tri.iter().enumerate() {
-                let c = colours[i as usize];
-                let v = 3 * t + k;
-                mesh.colors[3 * v..3 * v + 3].copy_from_slice(&[c[0] as f32, c[1] as f32, c[2] as f32]);
+        let toned = |name: &str, positions: &[[f64; 3]], colours: &[[f64; 3]], indices: &[u32]| {
+            let mut mesh = flat_mesh(name, positions, indices, [1.0; 3]);
+            // flat_mesh unshares the vertices; give each its piece's tone.
+            for (t, tri) in indices.chunks_exact(3).enumerate() {
+                for (k, &i) in tri.iter().enumerate() {
+                    let c = colours[i as usize];
+                    let v = 3 * t + k;
+                    mesh.colors[3 * v..3 * v + 3].copy_from_slice(&[c[0] as f32, c[1] as f32, c[2] as f32]);
+                }
             }
-        }
+            mesh
+        };
+        let mesh = toned("plaza-paving", &positions, &colours, &indices);
+        let slab_meshes: Vec<(String, _)> = slab_meshes
+            .iter()
+            .map(|(pi, (p, c, i))| {
+                let name = crate::plaza::slab_paving_name(plan.plazas[*pi].slab_survey.expect("a slab plaza's record"));
+                let m = toned(&name, p, c, i);
+                (name, m)
+            })
+            .collect();
         let skirt_mesh = skirts.freeze();
         lap(&mut stage_ms[4]);
-        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles: mesh.triangles() + skirt_mesh.triangles(), ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
+        let triangles = mesh.triangles() + skirt_mesh.triangles() + slab_meshes.iter().map(|(_, m)| m.triangles()).sum::<usize>();
+        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles, ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
         if !mesh.is_empty() {
             // The JS lays it in the street surface's path layer (concrete); a matte paving here.
             self.structures.push(Structure { cast: false, footway: true, kit: None, name: "plaza-paving".into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh });
+        }
+        for (name, mesh) in slab_meshes {
+            if !mesh.is_empty() {
+                self.structures.push(Structure { cast: false, footway: true, kit: None, name, material: plain_material(0.9, 0.0, "sidewalk"), mesh });
+            }
         }
         if !skirt_mesh.is_empty() {
             self.structures.push(Structure {
