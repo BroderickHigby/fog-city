@@ -186,6 +186,9 @@ pub struct Args {
     pub cache_dir: Option<std::path::PathBuf>,
     /// Do not read or write any cache: every model cooked from its GLB.
     pub no_cache: bool,
+    /// Read the shop lights' placement from the cache (`--no-shop-light-cache`: placed afresh, still
+    /// written; eo-render shop_light_cache.rs).
+    pub shop_light_cache: bool,
     pub stream_threads: usize,
     /// Models load only within this distance of the camera.
     pub stream_radius: f32,
@@ -602,6 +605,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         terrain_lod: true,
         cache_dir: None,
         no_cache: false,
+        shop_light_cache: true,
         stream_threads: 6,
         stream_radius: f32::INFINITY,
         segments: None,
@@ -904,6 +908,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-streets" => a.streets = false,
             "--cache" => a.cache_dir = Some(val()?.into()),
             "--no-cache" => a.no_cache = true,
+            "--no-shop-light-cache" => a.shop_light_cache = false,
             "--stream-threads" => a.stream_threads = val()?.parse::<usize>()?.max(1),
             "--stream-radius" => a.stream_radius = val()?.parse()?,
             "--kit-threads" => a.kit_threads = val()?.parse::<usize>()?.max(1),
@@ -2384,7 +2389,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let level = args.look.sky.shop_light;
         let neon = args.look.sky.neon_lights;
         if (level > 0 || neon) && let (Some(rx), Some(set)) = (kit_city_rx.take(), kit_set.clone()) {
-            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level, neon);
+            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level, neon, models::shop_light_cache(args));
             kit_city_rx = Some(city_rx);
             shop_lights = Some(((level, neon), lights));
         }
@@ -3649,6 +3654,18 @@ mod tests {
         assert!(super::parse_args_from(&[eo_landmarks::features::PLAZA_SURVEYS_SWITCH.to_string()]).is_ok());
         assert!(!eo_landmarks::features::plaza_surveys());
         eo_landmarks::features::set_plaza_surveys(true);
+    }
+
+    /// `--no-shop-light-cache` parses: the shop lights placed afresh, the cache's folder still the run's.
+    #[test]
+    fn the_shop_light_cache_switch_parses() {
+        let on = super::parse_args_from(&[]).unwrap();
+        assert!(on.shop_light_cache);
+        let off = super::parse_args_from(&["--no-shop-light-cache".to_string()]).unwrap();
+        assert!(!off.shop_light_cache);
+        assert_eq!(crate::models::shop_light_cache(&off).dir, crate::models::shop_light_cache(&on).dir);
+        assert!(!crate::models::shop_light_cache(&off).read && crate::models::shop_light_cache(&on).read);
+        assert_eq!(crate::models::shop_light_cache(&super::parse_args_from(&["--no-cache".to_string()]).unwrap()).dir, None);
     }
 
     /// `--no-motion-bounds` (eo-render `counted::MotionBounds`, read by that crate) parses.
