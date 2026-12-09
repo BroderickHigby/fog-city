@@ -449,6 +449,9 @@ impl Props2Args {
             "--no-signal-light" => self.signal_light = false,
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
+            // (PR1) the props inventory in each shot record (reporting only).
+            "--prop-inventory" => eo_props::inventory::set_capture_inventory(true),
+            "--no-prop-inventory" => eo_props::inventory::set_capture_inventory(false),
             "--wall-meter-model" => self.wall_meter_model = true,
             "--no-wall-meter-model" => self.wall_meter_model = false,
             "--street-trees" => {
