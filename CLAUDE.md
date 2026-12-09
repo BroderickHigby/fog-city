@@ -15,6 +15,12 @@ the two differ, AGENTS.md wins.
   per-path cost from `python3 native/tools/bench_ab.py run` (no idle machine
   needed) for anything that can cost frame time. Run the matching rows of the verification matrix in
   [AGENTS.md](AGENTS.md#verification-matrix).
+- **Long runs.** Start tests, benches and captures in the background and
+  end the turn: you are woken when they exit. Never poll them (`sleep`,
+  `until`, `tail`, `ps`, queue checks); each turn re-reads the whole
+  conversation. Read the verdict (`scripts/test-changed.py --summary`,
+  `native/tools/bench_ab.py`), not the log. See
+  [AGENTS.md](AGENTS.md#long-runs-start-stop-read-the-verdict).
 - **Commits.** `type(scope): summary`, one subsystem per commit,
   `git diff --check` clean, only your own files staged, no local scratch or
   build output, no binary under `artifacts/`. Never force-push.

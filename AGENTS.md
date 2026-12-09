@@ -64,6 +64,24 @@ cargo test --release --workspace         # everything (several tests need a GPU)
 ./target/release/eo-app --bench --check-max
 ```
 
+### Long runs: start, stop, read the verdict
+
+A test suite, a bench or a capture round can take from minutes to half an
+hour, and several sessions share one computer. Start a long run so that you
+are told when it exits (in Claude Code, a background command), then do other
+work or end the turn. Do not poll it with `sleep`, `until`, `tail`, `ps`,
+queue or lock checks: every turn re-reads the whole conversation, about 230k
+tokens a turn here, and from 2026-12-06 to 12-08 one turn in six across all
+sessions went to checking on a run. Read a run's verdict, not its log:
+
+```sh
+python3 scripts/test-changed.py --summary            # counts, failing tests, panics; log to a file
+python3 native/tools/cargo_test_summary.py --log L -- cargo test --release -p <crate>
+python3 native/tools/bench_ab.py run ...             # the per-path cost table (below)
+```
+
+Open the full log only to debug a failure the summary names.
+
 Most crates set `autotests = false` and build one test binary from
 `tests/integration.rs`: a new file in `tests/` runs only once it is listed
 there as `mod <name>;`. `python3 scripts/test-changed.py --check-listed`
