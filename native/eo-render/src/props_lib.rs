@@ -722,7 +722,13 @@ impl PropLibrary {
         h.update(include_bytes!("props_lib2/conservatory_models.rs"));
         if x.cycle_verge && !x.bed_edges { h.update(b"cycle clipped sod"); }
         if x.polo_hedge { h.update(include_bytes!("props_lib2/tea_tree.rs")); }
-        if x.verge_life { h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs")); }
+        if x.verge_life {
+            h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs"));
+            // (`--ivy-albedo`, `--verge-bark`) the ground-plants table's ivy row and the
+            // coastal trees' bark tints the verge reads.
+            h.update(eo_props::ground_plants::species::TABLE_JSON.as_bytes());
+            h.update(include_bytes!("../../eo-props/src/eztree/coastal.rs"));
+        }
         if x.turf_fibres { h.update(b"worn turf clusters"); }
         if x.bank_flowers { h.update(include_bytes!("props_lib2/monkeyflower.rs")); }
         if x.switchback_plants {
