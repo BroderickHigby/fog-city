@@ -1231,6 +1231,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--streetscape" | "--no-streetscape"
             | "--streetscape-look" | "--no-streetscape-look"
             | "--smooth-curb-step" | "--no-smooth-curb-step"
+            | "--real-time-clock" | "--no-real-time-clock"
             | "--sidewalk-blend" | "--no-sidewalk-blend"
             | "--driveway-cuts" | "--no-driveway-cuts"
             | "--real-paving" | "--no-real-paving"
@@ -1486,6 +1487,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --market-brick       Market Street's surveyed red brick herringbone footways, The Embarcadero to Octavia (on in the play look)\n\
     --smooth-curb-step   Smooth angled pedestrian curb traversal without jumping (opt-in; --no-smooth-curb-step)\n\
+    --no-real-time-clock In --play: the world clock (water, clouds, escalator steps) advances 1/60 s a frame as before, not by the real frame time\n\
     --sidewalk-blend     Automatic walkable sidewalk-to-ground blending & urban plaza stitching (opt-in; --no-sidewalk-blend)\n\
     --driveway-cuts      3D depressed driveway, drive-through, and parking-lot curb cuts in --streetscape (opt-in; --no-driveway-cuts)\n\
     --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
