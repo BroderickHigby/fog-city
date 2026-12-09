@@ -84,6 +84,7 @@ pub mod front_yard; // (`--front-yards`) the houses' front yards dressed: drivew
 pub mod ground_level; // (`--ground-level`) houses that meet their street: the planned fronts the yards are drawn from
 pub mod window_optics; // the playable house's traced window optics (`--house-window-optics`)
 pub mod rooms;
+pub mod scene_light; // (`--scene-light-capture`, CA0) the scene's linear light beside each capture
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
 pub mod light_env; // (`EO_LIGHT_*`, `EO_FLOOR_*`, `EO_SURFACE_*`, `EO_EXPOSURE_EV`) global lighting, bounce & surface env controls
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
@@ -4727,6 +4728,11 @@ impl Renderer {
                     timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b + Q_WIRE_OVERLAY), end_of_pass_write_index: Some(b + Q_WIRE_OVERLAY + 1) }),
                 });
             }
+        }
+        // (`--scene-light-capture`, CA0; nothing when off) the frame the display pass reads, for the capture's scene-light record.
+        if scene_light::enabled() {
+            let src = cur_hdr.clone().or_else(|| self.look.resolved_view()).unwrap_or_else(|| hdr.clone());
+            scene_light::note_source(src.texture());
         }
         // photo mode (nothing without a photo set): depth of field and its finish over the frame post reads, read by post in its place.
         self.look.set_post_hdr_override(cur_hdr.clone());
