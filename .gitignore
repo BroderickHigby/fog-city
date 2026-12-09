@@ -4,6 +4,8 @@ node_modules/
 .qa/
 public/data/sf/*.json
 !public/data/sf/sf-footprint-supplement.json
+# the layer manifest (scripts/world-data/layer_manifest.py, plan DA1)
+!public/data/sf/LAYERS.json
 public/data/sf/*.json.gz
 # ...except the compact city asset the game boots from. It is 5 MB, and the
 # native build (eo-data DataPaths) finds the repo root by it and will not boot

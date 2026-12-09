@@ -1,0 +1,930 @@
+{
+ "generated_by": "scripts/world-data/layer_manifest.py build",
+ "note": "Every field is read from the files, their notices and the crates' sources; null means the notice does not state it. tier, coverage and known_errors are not recorded anywhere yet.",
+ "counts": {
+  "layers": 36,
+  "no_notice": 0,
+  "no_licence": 1,
+  "no_recorded_digest": 4,
+  "no_builder": 12,
+  "no_reader": 1,
+  "no_retrieval_date": 28,
+  "builder_missing_from_repo": 6,
+  "digest_differs_from_notice": 1
+ },
+ "gaps": {
+  "no_notice": [],
+  "no_licence": [
+   "sf-shelf.bin.gz"
+  ],
+  "no_recorded_digest": [
+   "building-metadata/v1/",
+   "building-metadata/v1-pack/",
+   "golden-gate-park-habitat.bin.gz",
+   "sf-map-citywide.json.gz"
+  ],
+  "no_builder": [
+   "building-metadata/v1/",
+   "building-metadata/v1-pack/",
+   "conservatory-garden.bin.gz",
+   "golden-gate-park-lakes.bin.gz",
+   "golden-gate-park-surface.bin.gz",
+   "golden-gate-park-surveyed-trails.bin.gz",
+   "golden-gate-park-trails.bin.gz",
+   "golden-gate-park-upper-track.bin.gz",
+   "golden-gate-park-upper-wear.bin.gz",
+   "golden-gate-park-widths.json.gz",
+   "sf-city.json.gz",
+   "sf-footprint-supplement.json"
+  ],
+  "no_reader": [
+   "sf-parking-osm.json.gz"
+  ],
+  "no_retrieval_date": [
+   "building-metadata/v1/",
+   "building-metadata/v1-pack/",
+   "conservatory-garden.bin.gz",
+   "golden-gate-park-cycle-alignment.json",
+   "golden-gate-park-cycle-grade.bin.gz",
+   "golden-gate-park-lakes.bin.gz",
+   "golden-gate-park-polo-hedge.bin.gz",
+   "golden-gate-park-relief.bin.gz",
+   "golden-gate-park-surveyed-trails.bin.gz",
+   "golden-gate-park-trails.bin.gz",
+   "golden-gate-park-upper-track.bin.gz",
+   "golden-gate-park-upper-wear.bin.gz",
+   "golden-gate-park-widths.json.gz",
+   "house-plans.json",
+   "sf-bikeways.json.gz",
+   "sf-city.json.gz",
+   "sf-elevation.bin.gz",
+   "sf-footprint-supplement.json",
+   "sf-footprints.json.gz",
+   "sf-garages.json.gz",
+   "sf-lot-survey.json.gz",
+   "sf-lots-parks.json.gz",
+   "sf-map-citywide.json.gz",
+   "sf-parking-osm.json.gz",
+   "sf-parking.json.gz",
+   "sf-pavement.json.gz",
+   "sf-shelf.bin.gz",
+   "sf-street-survey.json.gz"
+  ],
+  "builder_missing_from_repo": [
+   "sf-elevation.bin.gz",
+   "sf-footprints.json.gz",
+   "sf-land-cover.bin.gz",
+   "sf-lots-parks.json.gz",
+   "sf-map-citywide.json.gz",
+   "sf-storm-drains.json.gz"
+  ],
+  "digest_differs_from_notice": [
+   "sf-footprint-supplement.json"
+  ]
+ },
+ "places": {
+  "sf": [
+   {
+    "layer": "building-metadata/v1/",
+    "files": 1774,
+    "bytes": 82043250,
+    "sha256": "75038af9adba5e8b46a4b1edf568f4dde0239f21595dc773afc4ed2692a42e70",
+    "notice": "public/data/sf/building-metadata/v1/index.json",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "CC0-1.0"
+    ],
+    "recorded_output_sha256": null,
+    "digest_matches_notice": null,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-app",
+     "eo-data",
+     "eo-kit",
+     "eo-render",
+     "eo-sim"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "building-metadata/v1-pack/",
+    "files": 1147,
+    "bytes": 6222691,
+    "sha256": "496fe0e48d82b48278da42e2117a128d3fe55b3e40826ba27fbfbff96faa3ade",
+    "notice": "public/data/sf/building-metadata/v1-pack/index.json",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "CC0-1.0"
+    ],
+    "recorded_output_sha256": null,
+    "digest_matches_notice": null,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-app",
+     "eo-data",
+     "eo-kit",
+     "eo-render",
+     "eo-sim"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "conservatory-garden.bin.gz",
+    "files": 1,
+    "bytes": 2086,
+    "sha256": "a0aaf1a4208f76970041eb8500fb8a0d5f10b8daead2a1e270854b219b94b873",
+    "notice": "public/data/sf/conservatory-garden.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "a0aaf1a4208f76970041eb8500fb8a0d5f10b8daead2a1e270854b219b94b873",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-canopy.bin.gz",
+    "files": 1,
+    "bytes": 61539,
+    "sha256": "9fadc371c803c8acf8d2ebcbd8b7021c82b61782bf1e03cbecafca171666a0c6",
+    "notice": "public/data/sf/golden-gate-park-canopy.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "CC-BY-4.0"
+    ],
+    "recorded_output_sha256": "9fadc371c803c8acf8d2ebcbd8b7021c82b61782bf1e03cbecafca171666a0c6",
+    "digest_matches_notice": true,
+    "retrieved": [
+     "2026-11-22"
+    ],
+    "builder": "native/tools/build-park-canopy.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-app",
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-cycle-alignment.json",
+    "files": 1,
+    "bytes": 1441,
+    "sha256": "3dddf482c5a326af6c82dc38d0d4b27d2a92dc9ed50a0e866ad5742189c6acfe",
+    "notice": "public/data/sf/golden-gate-park-cycle-alignment.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0"
+    ],
+    "recorded_output_sha256": "3dddf482c5a326af6c82dc38d0d4b27d2a92dc9ed50a0e866ad5742189c6acfe",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "native/tools/build-polo-cycle-alignment.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-cycle-grade.bin.gz",
+    "files": 1,
+    "bytes": 100012,
+    "sha256": "a880694ced2babc2a305c524419f66d087db77fc7e49c0203ce9398b6d40d19a",
+    "notice": "public/data/sf/golden-gate-park-cycle-grade.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "a880694ced2babc2a305c524419f66d087db77fc7e49c0203ce9398b6d40d19a",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "native/tools/build-polo-cycle-grade.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-ground.bin.gz",
+    "files": 1,
+    "bytes": 311807,
+    "sha256": "c8a9b0c7b94fd5ea79d659b91370b2d93555ddc4b2b142abe586373e0289ff90",
+    "notice": "public/data/sf/golden-gate-park-ground.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "CC-BY-4.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "c8a9b0c7b94fd5ea79d659b91370b2d93555ddc4b2b142abe586373e0289ff90",
+    "digest_matches_notice": true,
+    "retrieved": [
+     "2026-11-22"
+    ],
+    "builder": "native/tools/build-park-ground.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-habitat.bin.gz",
+    "files": 1,
+    "bytes": 135179,
+    "sha256": "bc8254b062a3c6f3a6a3842a19b09d9fb371289b389dc6f6a008644342441f55",
+    "notice": "public/data/sf/golden-gate-park-habitat.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "CC-BY-4.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": null,
+    "digest_matches_notice": null,
+    "retrieved": [
+     "2026-11-22"
+    ],
+    "builder": "native/tools/build-park-habitat.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-lakes.bin.gz",
+    "files": 1,
+    "bytes": 160036,
+    "sha256": "3b5488048abab2faefa47a43ff2905a446530758d7246a95433e66f150fda31e",
+    "notice": "public/data/sf/golden-gate-park-lakes.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0"
+    ],
+    "recorded_output_sha256": "3b5488048abab2faefa47a43ff2905a446530758d7246a95433e66f150fda31e",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-polo-hedge.bin.gz",
+    "files": 1,
+    "bytes": 261164,
+    "sha256": "07193680868e385089e0ba6668ec3ca257b36f5b82b0b68d74c30304cfd74279",
+    "notice": "public/data/sf/golden-gate-park-polo-hedge.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "07193680868e385089e0ba6668ec3ca257b36f5b82b0b68d74c30304cfd74279",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "native/tools/build-polo-hedge.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-relief.bin.gz",
+    "files": 1,
+    "bytes": 248580,
+    "sha256": "8ed08579599b8f3e3d54baf35555184097a93d1e30ccf66966ec827d35dce025",
+    "notice": "public/data/sf/golden-gate-park-relief.NOTICE.txt",
+    "licences": [
+     "public-domain"
+    ],
+    "recorded_output_sha256": "8ed08579599b8f3e3d54baf35555184097a93d1e30ccf66966ec827d35dce025",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "native/tools/build-park-relief.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-surface.bin.gz",
+    "files": 1,
+    "bytes": 4897763,
+    "sha256": "5977b01f66752b546f76e827b87688f24775d04929f3daa864275afe2cb3dfe2",
+    "notice": "public/data/sf/golden-gate-park-surface.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "CC-BY-4.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "5977b01f66752b546f76e827b87688f24775d04929f3daa864275afe2cb3dfe2",
+    "digest_matches_notice": true,
+    "retrieved": [
+     "2026-11-22"
+    ],
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-surveyed-trails.bin.gz",
+    "files": 1,
+    "bytes": 897429,
+    "sha256": "285545fbb2eae47574f5564f669d6ea25869e7e1894e38b91a8ebf99e1d6fa8f",
+    "notice": "public/data/sf/golden-gate-park-surveyed-trails.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0"
+    ],
+    "recorded_output_sha256": "285545fbb2eae47574f5564f669d6ea25869e7e1894e38b91a8ebf99e1d6fa8f",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-trails.bin.gz",
+    "files": 1,
+    "bytes": 846207,
+    "sha256": "6bd40a7bc3c2b0b275ea2f0d152614eb3992b33236adb828142d5ce445221fe8",
+    "notice": "public/data/sf/golden-gate-park-trails.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0"
+    ],
+    "recorded_output_sha256": "6bd40a7bc3c2b0b275ea2f0d152614eb3992b33236adb828142d5ce445221fe8",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-upper-track.bin.gz",
+    "files": 1,
+    "bytes": 23706,
+    "sha256": "69580fa7e2597f53d02ce497015c6d890ba9697df80141fe28f4f4c492ff1b77",
+    "notice": "public/data/sf/golden-gate-park-upper-track.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "69580fa7e2597f53d02ce497015c6d890ba9697df80141fe28f4f4c492ff1b77",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-upper-wear.bin.gz",
+    "files": 1,
+    "bytes": 31681,
+    "sha256": "2eb009e9da922dabce66b2f3e70408b77da302b3788f589da2ae8c94595bebf2",
+    "notice": "public/data/sf/golden-gate-park-upper-wear.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "CC-BY-4.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "2eb009e9da922dabce66b2f3e70408b77da302b3788f589da2ae8c94595bebf2",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "golden-gate-park-widths.json.gz",
+    "files": 1,
+    "bytes": 18700,
+    "sha256": "e892f2f94495f25a0ac27d1c0df08d8b13a83858ad1ed3949de9c8f48a3f92df",
+    "notice": "public/data/sf/golden-gate-park-widths.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "e892f2f94495f25a0ac27d1c0df08d8b13a83858ad1ed3949de9c8f48a3f92df",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-street"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "house-plans.json",
+    "files": 1,
+    "bytes": 181212,
+    "sha256": "98b42671fd84554f98b6842f5d5faca512b8e0d7e2fc43ce0a1792d2c4bc677f",
+    "notice": "public/data/sf/house-plans.NOTICE.txt",
+    "licences": [
+     "Apache-2.0"
+    ],
+    "recorded_output_sha256": "98b42671fd84554f98b6842f5d5faca512b8e0d7e2fc43ce0a1792d2c4bc677f",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/house-plans/build-house-plans.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-kit",
+     "eo-render"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-bikeways.json.gz",
+    "files": 1,
+    "bytes": 153904,
+    "sha256": "59edf37fc420c7821ed97ae55a11998ad1c4dfa5bf6b8a4bb4db4e0c8853cd0f",
+    "notice": "public/data/sf/sf-bikeways.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "59edf37fc420c7821ed97ae55a11998ad1c4dfa5bf6b8a4bb4db4e0c8853cd0f",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-bikeways.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-data",
+     "eo-sim",
+     "eo-street"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-city.json.gz",
+    "files": 1,
+    "bytes": 6907396,
+    "sha256": "f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d",
+    "notice": "public/data/sf/sf-city.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-app",
+     "eo-data",
+     "eo-landmarks",
+     "eo-render",
+     "eo-sim",
+     "eo-water"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-elevation.bin.gz",
+    "files": 1,
+    "bytes": 5530840,
+    "sha256": "0781798a1b3241ceba84664b53e348cac09ea578f25e48ddd5559d4258cae021",
+    "notice": "public/data/sf/sf-elevation.NOTICE.txt",
+    "licences": [
+     "public-domain"
+    ],
+    "recorded_output_sha256": "0781798a1b3241ceba84664b53e348cac09ea578f25e48ddd5559d4258cae021",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/build-sf-elevation.mjs",
+    "builder_in_repo": false,
+    "readers": [
+     "eo-app",
+     "eo-data",
+     "eo-farshore",
+     "eo-player",
+     "eo-render",
+     "eo-water"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-footprint-supplement.json",
+    "files": 1,
+    "bytes": 253773,
+    "sha256": "6e288442419cce8e261635336a3458d1f28b85a98f088a3b1634654dee0139e7",
+    "notice": "public/data/sf/sf-footprint-supplement.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "8209db51448c536b5d4f006b311dc1358ee9fb0b68b5bf0c40a7548bee6618a5",
+    "digest_matches_notice": false,
+    "retrieved": null,
+    "builder": null,
+    "builder_in_repo": null,
+    "readers": [
+     "eo-data",
+     "eo-render"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-footprints.json.gz",
+    "files": 1,
+    "bytes": 9580147,
+    "sha256": "e2e5ab9f27acf0a83bbc9a0ed15f88d64fe9645b0dd6c8cfc893f908107eeb74",
+    "notice": "public/data/sf/sf-footprints.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "e2e5ab9f27acf0a83bbc9a0ed15f88d64fe9645b0dd6c8cfc893f908107eeb74",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/build-sf-footprint-pack.mjs",
+    "builder_in_repo": false,
+    "readers": [
+     "eo-app",
+     "eo-data",
+     "eo-landmarks",
+     "eo-render"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-garages.json.gz",
+    "files": 1,
+    "bytes": 6129,
+    "sha256": "d33b34485a9e9f7d438c7cf39f4c17b7f89237d8cd6c67b0840c6a01f2cc8c15",
+    "notice": "public/data/sf/sf-garages.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "d33b34485a9e9f7d438c7cf39f4c17b7f89237d8cd6c67b0840c6a01f2cc8c15",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-garages.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-kit",
+     "eo-render",
+     "eo-street"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-land-cover.bin.gz",
+    "files": 1,
+    "bytes": 166594,
+    "sha256": "98de914047f781e57c395a2e361b5c2265db7bc85f398b8a2af1e49b58f296ca",
+    "notice": "public/data/sf/sf-land-cover.NOTICE.txt",
+    "licences": [
+     "CC-BY-4.0"
+    ],
+    "recorded_output_sha256": "98de914047f781e57c395a2e361b5c2265db7bc85f398b8a2af1e49b58f296ca",
+    "digest_matches_notice": true,
+    "retrieved": [
+     "2026-11-10"
+    ],
+    "builder": "scripts/world-data/build-sf-land-cover-v1.mjs",
+    "builder_in_repo": false,
+    "readers": [
+     "eo-data",
+     "eo-farshore",
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-lot-survey.json.gz",
+    "files": 1,
+    "bytes": 1610,
+    "sha256": "ba27710f40698c71c7bf6ef3407e1ab28562c0d06489517eb696aaa1bcfe830f",
+    "notice": "public/data/sf/sf-lot-survey.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0"
+    ],
+    "recorded_output_sha256": "ba27710f40698c71c7bf6ef3407e1ab28562c0d06489517eb696aaa1bcfe830f",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-lot-survey.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-kit",
+     "eo-render",
+     "eo-street"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-lots-parks.json.gz",
+    "files": 1,
+    "bytes": 864932,
+    "sha256": "c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69",
+    "notice": "public/data/sf/sf-lots-parks.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": "c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/build-sf-lots-parks.mjs",
+    "builder_in_repo": false,
+    "readers": [
+     "eo-app",
+     "eo-data",
+     "eo-hills",
+     "eo-landmarks",
+     "eo-street",
+     "eo-water"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-map-citywide.json.gz",
+    "files": 1,
+    "bytes": 3522723,
+    "sha256": "f2fd14b4f1876697214a933544fa75c70dea079f5d9bb4fd754379bbb72bdab2",
+    "notice": "public/data/sf/sf-map-citywide.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0",
+     "PDDL-1.0",
+     "public-domain"
+    ],
+    "recorded_output_sha256": null,
+    "digest_matches_notice": null,
+    "retrieved": null,
+    "builder": "scripts/map/build-citywide-map.mjs",
+    "builder_in_repo": false,
+    "readers": [
+     "eo-app",
+     "eo-landmarks"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-parking-osm.json.gz",
+    "files": 1,
+    "bytes": 216240,
+    "sha256": "6ddc11b90e42dcdfe2dbf5d18a53e4d8e8083c1bf8a3075ba923d6033926fbe2",
+    "notice": "public/data/sf/sf-parking-osm.NOTICE.txt",
+    "licences": [
+     "ODbL-1.0"
+    ],
+    "recorded_output_sha256": "6ddc11b90e42dcdfe2dbf5d18a53e4d8e8083c1bf8a3075ba923d6033926fbe2",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-parking-osm.py",
+    "builder_in_repo": true,
+    "readers": null,
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-parking.json.gz",
+    "files": 1,
+    "bytes": 869881,
+    "sha256": "7504fa571c172a51bb6e3dad605a3ff55b7106e4a8ede01bb4e2299b9b7dde9f",
+    "notice": "public/data/sf/sf-parking.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "7504fa571c172a51bb6e3dad605a3ff55b7106e4a8ede01bb4e2299b9b7dde9f",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-parking.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-data",
+     "eo-street"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-pavement.json.gz",
+    "files": 1,
+    "bytes": 397894,
+    "sha256": "31559b010988cfeb0debd02d385f4906997c9072b38daa395e98092b575fcdd1",
+    "notice": "public/data/sf/sf-pavement.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "31559b010988cfeb0debd02d385f4906997c9072b38daa395e98092b575fcdd1",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-pavement.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-data"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-shelf.bin.gz",
+    "files": 1,
+    "bytes": 183683,
+    "sha256": "c256ee66f90d1d80524f0dbbb0942100842808a13694fd0c38f56bb45b2427e3",
+    "notice": "public/data/sf/sf-shelf.NOTICE.txt",
+    "licences": null,
+    "recorded_output_sha256": "c256ee66f90d1d80524f0dbbb0942100842808a13694fd0c38f56bb45b2427e3",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-shelf.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-data"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-storm-drains.json.gz",
+    "files": 1,
+    "bytes": 160421,
+    "sha256": "9c318caa02858963ac14154f1bf604bfb60283d237fd0c90d2532e48784e6fb3",
+    "notice": "public/data/sf/sf-storm-drains.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "9c318caa02858963ac14154f1bf604bfb60283d237fd0c90d2532e48784e6fb3",
+    "digest_matches_notice": true,
+    "retrieved": [
+     "2026-09-28"
+    ],
+    "builder": "scripts/build-sf-storm-drains.mjs",
+    "builder_in_repo": false,
+    "readers": [
+     "eo-app",
+     "eo-render"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-street-survey.json.gz",
+    "files": 1,
+    "bytes": 394620,
+    "sha256": "23cd1c0480f65e69f85f0000207398da8ff6e3813055e675b4523706f45974eb",
+    "notice": "public/data/sf/sf-street-survey.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "23cd1c0480f65e69f85f0000207398da8ff6e3813055e675b4523706f45974eb",
+    "digest_matches_notice": true,
+    "retrieved": null,
+    "builder": "scripts/world-data/build-sf-street-survey.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-data",
+     "eo-street"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-tree-allometry.json",
+    "files": 1,
+    "bytes": 79402,
+    "sha256": "0d349c457acda96ce75b3f79d9b6f23970003f36d62434e732b19d461795a0fa",
+    "notice": "public/data/sf/sf-tree-allometry.NOTICE.txt",
+    "licences": [
+     "public-domain"
+    ],
+    "recorded_output_sha256": "0d349c457acda96ce75b3f79d9b6f23970003f36d62434e732b19d461795a0fa",
+    "digest_matches_notice": true,
+    "retrieved": [
+     "2026-11-26"
+    ],
+    "builder": "scripts/world-data/build-sf-tree-sizes.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-data"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   },
+   {
+    "layer": "sf-tree-sizes.json.gz",
+    "files": 1,
+    "bytes": 1287429,
+    "sha256": "f8de05d781b775e91f1e1f50819132e7cfea290b13fd32b546bb9ba49684b5e0",
+    "notice": "public/data/sf/sf-tree-sizes.NOTICE.txt",
+    "licences": [
+     "PDDL-1.0"
+    ],
+    "recorded_output_sha256": "f8de05d781b775e91f1e1f50819132e7cfea290b13fd32b546bb9ba49684b5e0",
+    "digest_matches_notice": true,
+    "retrieved": [
+     "2026-11-26"
+    ],
+    "builder": "scripts/world-data/build-sf-tree-sizes.py",
+    "builder_in_repo": true,
+    "readers": [
+     "eo-app",
+     "eo-data",
+     "eo-landmarks",
+     "eo-props"
+    ],
+    "tier": null,
+    "coverage": null,
+    "known_errors": null
+   }
+  ]
+ }
+}
