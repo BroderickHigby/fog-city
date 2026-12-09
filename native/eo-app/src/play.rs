@@ -3117,7 +3117,7 @@ mod window {
                 // (`--play-hud`) a player who never set the interface gets the minimal HUD
                 u.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
             }
-            u.clock_halo = self.play_hud; // (`--play-hud`) the clock reads over a pale sky
+            u.text_halo = self.play_hud; // (`--play-hud`) the clock reads over a pale sky
             u.map_teleport = crate::fly::map_teleport_enabled(); // the pause map's pin and teleport
             u.set_map_places(crate::map_pois::places_for_run(&self.world, &self.args)); // the places built this run (`--no-map-places`)
             if u.settings.features.is_empty()

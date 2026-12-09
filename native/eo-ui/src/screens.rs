@@ -25,8 +25,8 @@ pub(crate) struct MapRefs<'a> {
 }
 
 pub(crate) struct Ctx<'a> {
-    /// (`Ui::clock_halo`) the clock's feathered halo
-    pub clock_halo: bool,
+    /// (`Ui::text_halo`) the clock's and street line's 4.5:1 halos
+    pub text_halo: bool,
     pub vp: Viewport,
     pub t: f32,
     pub now: f64,
@@ -2614,8 +2614,14 @@ fn hud_compass_pill(p: &mut Painter, c: &mut Ctx, ey: f32, street_district: &str
         let loc_st = st(Stack::HudDisplay, 600, loc_sz).tracking(0.08).upper();
         let lw = p.text_width(street_district, loc_st);
         let loc_y = pill.bottom() + 9.0;
-        let halo = Rect::new(cx - lw * 0.5 - 12.0, loc_y + 1.0, lw + 24.0, loc_sz + 3.0);
-        p.shadow(halo, loc_sz * 0.5, 1.0, 11.0, rgba(4, 8, 14, 0.64));
+        if c.text_halo {
+            // (`--play-hud`) the clock's halo (see there): 4.5:1 over the palest sky measured
+            let halo = Rect::new(cx - lw * 0.5 - 14.0, loc_y - 3.0, lw + 28.0, loc_sz + 9.0);
+            p.shadow(halo, loc_sz * 0.5, 1.0, 6.0, rgba(4, 8, 14, 0.80));
+        } else {
+            let halo = Rect::new(cx - lw * 0.5 - 12.0, loc_y + 1.0, lw + 24.0, loc_sz + 3.0);
+            p.shadow(halo, loc_sz * 0.5, 1.0, 11.0, rgba(4, 8, 14, 0.64));
+        }
         let lb = p.text.baseline(loc_st, loc_y, 1.15);
         p.text_shadowed(cx - lw * 0.5, lb, street_district, loc_st, theme::hex(0xf8f6f1), 0.92);
     }
@@ -2854,7 +2860,7 @@ fn hud_screen(p: &mut Painter, c: &mut Ctx) {
     let clk_st = st(Stack::HudDisplay, 400, c.len(Len::Clamp(theme::px(15.0), theme::vw(1.15), theme::px(21.0)))).tracking(0.02);
     let clk_w = p.text_width(&clock, clk_st);
     let clk_b = p.text.baseline(clk_st, ty, 1.1);
-    if c.clock_halo {
+    if c.text_halo {
         // (`--play-hud`) a feathered dark halo under the clock's text, dark enough that the
         // clock (#f6f4ef, relative luminance 0.90) keeps the WCAG 2.2 SC 1.4.3 text contrast of
         // 4.5:1 over the palest play-look sky measured (relative luminance 0.67, corridor e6):

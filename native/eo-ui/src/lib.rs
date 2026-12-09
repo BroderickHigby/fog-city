@@ -412,9 +412,9 @@ pub struct Ui {
     /// The HUD's plates (radar, objective, clock); false leaves only the
     /// name tags (captures of a scene, a photo).
     pub hud_chrome: bool,
-    /// (eo-app `--play-hud`; off: as before) The top-right clock gets the same feathered dark
-    /// halo as the street line, so it reads over a pale overcast or haze sky.
-    pub clock_halo: bool,
+    /// (eo-app `--play-hud`; off: as before) The clock and the street line get a feathered dark
+    /// halo that keeps 4.5:1 text contrast (WCAG 2.2 SC 1.4.3) over the palest play-look sky.
+    pub text_halo: bool,
     pub(crate) hud_mem: HudMemory,
     pub(crate) hits: Vec<Hit>,
     pub(crate) focus: Option<usize>,
@@ -529,7 +529,7 @@ impl Ui {
             tag_avoid: vec![],
             last_avoid: vec![],
             hud_chrome: true,
-            clock_halo: false,
+            text_halo: false,
             hud_mem: HudMemory::default(),
             hits: Vec::with_capacity(64),
             focus: Some(0),
@@ -1147,7 +1147,7 @@ impl Ui {
             scene_preview: self.scene_preview,
             preview_image: self.gpu.preview_image,
             play_defaults: self.play_defaults,
-            clock_halo: self.clock_halo,
+            text_halo: self.text_halo,
             startup: self.startup.as_ref(),
             settings: &self.settings,
             loading: &self.loading,

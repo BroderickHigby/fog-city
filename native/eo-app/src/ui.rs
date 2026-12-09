@@ -1705,7 +1705,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 let raw: Vec<String> = std::env::args().collect();
                 let play_hud = crate::play::game_switch(&raw, "play-hud");
                 ui.settings.player.hud_visibility = if play_hud { eo_ui::settings::PLAY_HUD_VISIBILITY } else { "off" }.into();
-                ui.clock_halo = play_hud;
+                ui.text_halo = play_hud;
                 if let Some(b) = &backdrop {
                     // the frame's own eye and hour; no 3D drawn here (the frame is the 3D)
                     ui.hud.player = gf.plan_xz(b.lat, b.lon).map(|v| v as f32);
@@ -2002,7 +2002,7 @@ fn bench(args: &Args, process_start: Instant) -> Result<()> {
         // (`--play-hud`) the HUD play draws: minimal, no weapon (the game has none)
         ui.hud = HudState { player: ui.hud.player, heading, ..HudState::default() };
         ui.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
-        ui.clock_halo = true;
+        ui.text_halo = true;
     }
     ui.warm(&ctx.device, wgpu::TextureFormat::Rgba8Unorm);
     let cam = street.camera(0.0, 0.0, args.far, W as f32 / H as f32);
