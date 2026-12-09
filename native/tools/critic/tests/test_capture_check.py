@@ -16,13 +16,17 @@ sys.path.insert(0, TOOLS)
 import capture_check  # noqa: E402
 
 
-def make_capture(root: Path, extra_flags=(), size=(64, 36), shots=("e1", "e2"), settled=True, log="ok\n", time=12.0):
+def make_capture(root: Path, extra_flags=(), size=(64, 36), shots=("e1", "e2"), settled=True, log="ok\n", time=12.0, exposure=0.3662063, rain=0.0, people_s=12.0):
     (root / "corridor").mkdir(parents=True)
     for name in shots:
         cmd = [str(root / "bin/eo-app"), "--shots", "/x/corridor.json", "--out", str(root / "corridor"), "--width", str(size[0]), "--height", str(size[1]), "--play-look", *extra_flags]
         rec = {"name": name, "width": size[0], "height": size[1], "command_line": cmd, "build": {"commit": "abc"},
                "settle": {"settled": settled, "unsettled": None if settled else "street settled false"},
-               "input": {"name": name, "time_of_day": time}, "time_of_day": time, "weather": "clear", "sky": "fair_cumulus",
+               "input": {"name": name, "time_of_day": time}, "time_of_day": time, "weather": "clear",
+               # the shape eo-app writes: the asked-for options and weather beside what the frame measured
+               "sky": {"options": "SkyOptions { clouds: true }", "weather": {"kind": "clear", "rain_mm_h": rain},
+                       "exposure_target": 0.3662071, "drawn_exposure": exposure, "lamps": 38327, "sky_bytes": 166126820},
+               "agents": {"sim_time_s": people_s},
                "blocked_view": None, "eye_inside_building": None, "notes": []}
         (root / "corridor" / f"{name}.json").write_text(json.dumps(rec))
         (root / "corridor" / f"{name}.png").write_bytes(b"\x89PNG")
@@ -73,6 +77,21 @@ class CaptureCheck(unittest.TestCase):
         self.assertIn("shot lists differ", " ".join(capture_check.check_pair(a, e, ["--my-feature"])["reasons"]))
         t = make_capture(self.d / "t", extra_flags=["--my-feature"], time=18.5)
         self.assertIn("time, weather or sky differ", " ".join(capture_check.check_pair(a, t, ["--my-feature"])["reasons"]))
+
+    def test_measured_sky_values_may_differ_but_asked_weather_may_not(self):
+        # found on the first real pair (engine loop r1): the drawn exposure moved by 6e-7
+        a = make_capture(self.d / "a")
+        b = make_capture(self.d / "b", extra_flags=["--my-feature"], exposure=0.3662066)
+        rep = capture_check.check_pair(a, b, ["--my-feature"])
+        self.assertTrue(rep["accepted"], rep["reasons"])
+        w = make_capture(self.d / "w", extra_flags=["--my-feature"], rain=2.5)
+        self.assertIn("time, weather or sky differ", " ".join(capture_check.check_pair(a, w, ["--my-feature"])["reasons"]))
+
+    def test_a_pair_with_the_crowd_at_another_time_is_refused(self):
+        # found on the first real pair (engine loop r1): 10.417 s vs 10.283 s moved every walker
+        a = make_capture(self.d / "a")
+        b = make_capture(self.d / "b", extra_flags=["--my-feature"], people_s=12.133)
+        self.assertIn("people's clock differs", " ".join(capture_check.check_pair(a, b, ["--my-feature"])["reasons"]))
 
 
 if __name__ == "__main__":
