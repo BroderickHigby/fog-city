@@ -248,6 +248,19 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                         }
                     }
 // sf:end
+// sf:SUPERMARKET+
+                    // (`--gas-station`, `--supermarket`) Exposure-relative bounce cap: marked opaque
+                    // emissives (`hs.a ~ 0.25`: canopy LEDs, lightboxes, wall sconces, neon signs)
+                    // stay at 3% display white (matching `SL_AO_CAP_HELD`), and all other pixels
+                    // stay within 55% display white so 2-slice stochastic GTAO bounce never stamps
+                    // white or colored salt-and-pepper fireflies onto walls, ceilings, or concrete.
+                    let ao_white = 0.6 / max(look.key.w, 1e-4);
+                    if (abs(hs.a - 0.25) < 0.01) {
+                        rad = min(rad, vec3<f32>(0.03 * ao_white));
+                    } else {
+                        rad = min(rad, vec3<f32>(min(AO_RADIANCE_CAP, 0.55 * ao_white)));
+                    }
+// sf:end
                     if (SL_AO_BOUND && abs(hs.a - SL_AO_MARK) < 0.004) {
                         // (`--signal-light`, props.rs `SL_AO_MARK`) a signal's lens or lit visor: its light no
                         // brighter than SL_AO_CAP of the display's white (a few samples of a source many times

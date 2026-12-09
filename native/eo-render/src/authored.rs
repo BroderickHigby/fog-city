@@ -48,9 +48,19 @@ pub const F_STOOP_LIGHT: u32 = 1 << 18;
 /// compiled in with `ShaderFeatures::uv0_maps`, `supermarket`, or `park_aaa`; auto-enabled at
 /// runtime whenever any `F_UV0_MAPS` material is registered unless `--no-uv0-maps` is passed).
 pub const F_UV0_MAPS: u32 = 1 << 19;
-/// (`--park-aaa-assets`, `--uv0-maps`) Alpha-cutout discard for UV0-mapped glTF `AlphaMode::Mask`
+/// (`--park-aaa-assets`, `--uv0-maps`, `--gas-station`) Alpha-cutout discard for UV0-mapped glTF `AlphaMode::Mask`
 /// foliage/perforated props (`base.a` carries `alpha_cutoff`).
 pub const F_ALPHA_MASK: u32 = 1 << 20;
+/// (`--gas-station`) Backlit / self-illuminated UV0-mapped graphics (LCD registers, CRIND/kiosk/EV
+/// touchscreens, backlit menu & pylon lightboxes): multiplies `m.emissive.rgb` by sampled `s.albedo`
+/// inside `// sf:UV0_MAPS+` so dark text/bezels stay black while bright UI glows crisply day & night.
+pub const F_UV0_EMISSIVE: u32 = 1 << 21;
+/// (`--gas-station`) Wet glossy car-wash concrete floor and ceramic dado walls: bypasses the dry
+/// flat-roof roughness clamp and adds standing water-film puddle specular contrast (`// sf:SUPERMARKET+`).
+pub const F_WET_SURFACE: u32 = 1 << 22;
+/// (`--gas-station`) Horizontal glossy machinery/metal/solar tops (`brushed-stainless`, `diamond-plate`,
+/// `enamel-metal`, `solar-panel`): bypasses the dry tar-roof roughness clamp (`// sf:SUPERMARKET+`).
+pub const F_NO_ROOF_CLAMP: u32 = 1 << 23;
 /// Playable house material routed to `CITY_SPECIAL` (`cull.wgsl::city_class`) so
 /// `CITY_GENERAL` can compile out `SF_HOUSE` and `HOUSE_VARYINGS` for all other buildings.
 pub const F_HOUSE_SPECIAL: u32 = 1 << 24;
