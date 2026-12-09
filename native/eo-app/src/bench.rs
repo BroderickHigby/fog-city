@@ -1362,9 +1362,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // each pass's serial share: its end minus the previous pass's end in the frame's
         // order (Apple GPUs start a pass's clock while earlier passes still run, so
         // begin-to-end windows overlap; the serial shares add up to the frame).
-        const SERIAL: [(&str, u32); 20] = [
+        const SERIAL: [(&str, u32); 21] = [
             ("cull", 0), ("shadow_cull", eo_render::look::Q_SHADOW_CULL), ("shadow_depth", eo_render::look::Q_SHADOW_DRAW), ("probe", eo_render::Q_PROBE),
-            ("cloud_shadow", eo_render::sky::Q_CLOUD_SHADOW), ("sky_lights", eo_render::sky::Q_SKY_LIGHTS), ("city", 2), ("pyramid_late_cull", eo_render::Q_OCCLUSION),
+            ("cloud_shadow", eo_render::sky::Q_CLOUD_SHADOW), ("sky_lights", eo_render::sky::Q_SKY_LIGHTS), ("liquid_sim", eo_render::Q_LIQUID_SIM), ("city", 2), ("pyramid_late_cull", eo_render::Q_OCCLUSION),
             ("late_city", eo_render::Q_LATE_DRAW), ("water_fft", eo_render::Q_WATER_FFT), ("water_copy_and_ppr", eo_render::Q_WATER_PPR), ("water_and_glass", eo_render::Q_WATER),
             ("ao", eo_render::look::Q_AO), ("sky_fx_and_velocity", eo_render::sky::Q_SKY_FX), ("sky_volume", eo_render::sky::Q_SKY_VOLUME), ("sky_resolve", eo_render::sky::Q_SKY_RESOLVE),
             ("sky_bloom", eo_render::sky::Q_SKY_BLOOM), ("wire_overlay", eo_render::Q_WIRE_OVERLAY), ("scene_meter", eo_render::Q_SCENE_METER), ("post", eo_render::look::Q_POST),
@@ -2127,6 +2127,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "stable_car_shadows": renderer.look.options.stable_car_shadows,
             "liquid_physics": renderer.look.options.liquid_physics,
+            "liquid_micro": renderer.look.options.liquid_micro,
             "aerial_ocean": (renderer.look.options.water_features & eo_render::water::FEAT_AERIAL_OCEAN) != 0,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),

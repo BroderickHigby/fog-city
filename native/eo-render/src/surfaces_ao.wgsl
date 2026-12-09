@@ -131,6 +131,13 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let sn = fract(52.9829189 * fract(dot(vec2<f32>(hp) + look.post2.w * 5.588238, vec2<f32>(0.00583715, 0.06711056))));
         sun_b = ao_sun_bounce(P + look.cam_pos.xyz, N, sn * 2.0 * LK_PI, fract(sn * 11.7 + 0.61), reach >= 2.0);
     }
+// sf:GARAGE_LIGHTS+
+    if (SF_REF_LOOKDEV && look.lx[17].w > 0.05) {
+        // (`--ref-lookdev`) Suppress outdoor 2.5D far sun-map bounce inside covered garages so real
+        // screen-space indoor color bounce (`bounce`) stands clean without exterior sunlight leaks.
+        sun_b = sun_b * (1.0 - smoothstep(0.05, 0.35, look.lx[17].w));
+    }
+// sf:end
     if (reach < 2.0) {
         textureStore(ao_out, hp, vec4<f32>(sun_b, 1.0));
         return;
@@ -139,10 +146,12 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fi = look.post2.w;
     let noise = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
     let jitter = fract(noise * 7.13 + 0.37);
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS+
     // (`--interior-pbr` / `--interior-volumes`) inside an interior with micro-GTAO within 10 m:
-    // close-range 4 mm..45 cm crevices (shelf lips, stair treads, benches, fare-gate bases).
+    // close-range 4 mm..45 cm crevices (shelf lips, stair treads, benches, fare-gate bases);
+    // (`--garage-cinematic`) tyres, wheel stops, column plinths, curbs and bollards on covered decks.
     var interior_macro = false;
+    var macro_far = 10.0;
 // sf:end
 // sf:INTERIOR_PBR+
     interior_macro = interior_macro || (vd < 10.0 && ao_sm_inside(P + look.cam_pos.xyz));
@@ -157,21 +166,36 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         sun_b = sun_b * (1.0 - iv_here.seal_sun);
     }
 // sf:end
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+// sf:GARAGE_LIGHTS+
+    if (SF_GARAGE_CINEMATIC && vd < 14.0 && look.lx[17].w > 0.05) {
+        interior_macro = true;
+        macro_far = select(14.0, 16.0, SF_REF_LOOKDEV);
+    }
+    if (SF_REF_LOOKDEV && !SF_PHOTOREAL && vd < 11.0 && !interior_macro) {
+        // (`--ref-lookdev`) near-field 2.5 mm contact crevices outdoors too (tires, curbs, feet);
+        // `--photoreal`'s own outdoor contact bias (below) takes precedence when on.
+        interior_macro = true;
+        macro_far = 11.0;
+    }
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS+
     // (`--photoreal`) 4 mm..30 mm over 1.5..16 m: tyre, shoe, kerb and arch-base contact crevices
     let gc_outdoor_bias = select(select(0.03, mix(0.005, 0.03, smoothstep(1.5, 22.0, vd)), SF_GAME_CINEMATIC), mix(0.004, 0.03, smoothstep(1.5, 16.0, vd)), SF_PHOTOREAL);
-    let tan_bias = select(gc_outdoor_bias, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
+    // (`--garage-cinematic`, `--ref-lookdev`) a tighter near bias and a 0.026 far end; both off: as before.
+    let near_bias = select(0.004, 0.0022, SF_REF_LOOKDEV);
+    let far_bias = select(0.03, 0.026, SF_GARAGE_CINEMATIC || SF_REF_LOOKDEV);
+    let tan_bias = select(gc_outdoor_bias, mix(near_bias, far_bias, smoothstep(0.5, macro_far * 0.8, vd)), interior_macro);
     let macro_reach = select(0.0, min(0.45 * focal / max(vd, 0.1), 42.0), interior_macro);
     var macro_vis = 0.0;
 // sf:end
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL-
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS-
     let gc_tan_bias = select(select(0.03, mix(0.005, 0.03, smoothstep(1.5, 22.0, vd)), SF_GAME_CINEMATIC), mix(0.004, 0.03, smoothstep(1.5, 16.0, vd)), SF_PHOTOREAL); // (`--photoreal`: 4 mm..30 mm over 1.5..16 m)
 // sf:end
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
-    for (var s = 0; s < AO_SLICES; s = s + 1) {
-        let phi = (f32(s) + noise) * (LK_PI / f32(AO_SLICES));
+    let ao_slices = select(AO_SLICES, 4, SF_REF_LOOKDEV && look.lx[17].w > 0.05);
+    for (var s = 0; s < ao_slices; s = s + 1) {
+        let phi = (f32(s) + noise) * (LK_PI / f32(ao_slices));
         let dir = vec2<f32>(cos(phi), sin(phi));
         // The slice direction in camera-relative world space (screen y is down).
         let D = normalize(right * dir.x - up * dir.y);
@@ -185,7 +209,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let cos_n = clamp(dot(pn / plen, V), -1.0, 1.0);
         let n = sign(dot(ortho, pn)) * acos(cos_n);
         var slice_vis = 0.0;
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS+
         var slice_mvis = 0.0;
 // sf:end
         var slice_b = vec3<f32>(0.0);
@@ -208,10 +232,10 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 // Coplanar detail (paint lifted 12 mm, a kerb lip seen edge-on)
                 // is not an occluder: under 3 cm above the tangent plane is open.
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL-
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS-
                 if (dot(delta, N) < gc_tan_bias) {
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
-                if (dot(delta, N) < tan_bias) { // (`--interior-pbr` / `--interior-volumes` / `--game-cinematic`: 4-5 mm up close)
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS+
+                if (dot(delta, N) < tan_bias) { // (`--interior-pbr` / `--interior-volumes` / `--game-cinematic` / `--garage-cinematic`: 4-5 mm up close)
 // sf:end
                     continue;
                 }
@@ -248,6 +272,19 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                         }
                     }
 // sf:end
+// sf:SUPERMARKET+
+                    // (`--gas-station`, `--supermarket`) Exposure-relative bounce cap: marked opaque
+                    // emissives (`hs.a ~ 0.25`: canopy LEDs, lightboxes, wall sconces, neon signs)
+                    // stay at 3% display white (matching `SL_AO_CAP_HELD`), and all other pixels
+                    // stay within 55% display white so 2-slice stochastic GTAO bounce never stamps
+                    // white or colored salt-and-pepper fireflies onto walls, ceilings, or concrete.
+                    let ao_white = 0.6 / max(look.key.w, 1e-4);
+                    if (abs(hs.a - 0.25) < 0.01) {
+                        rad = min(rad, vec3<f32>(0.03 * ao_white));
+                    } else {
+                        rad = min(rad, vec3<f32>(min(AO_RADIANCE_CAP, 0.55 * ao_white)));
+                    }
+// sf:end
                     if (SL_AO_BOUND && abs(hs.a - SL_AO_MARK) < 0.004) {
                         // (`--signal-light`, props.rs `SL_AO_MARK`) a signal's lens or lit visor: its light no
                         // brighter than SL_AO_CAP of the display's white (a few samples of a source many times
@@ -263,7 +300,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             // The visible arc on this side (GTAO's IntegrateArc at the horizon).
             slice_vis = slice_vis + ao_arc(h, n);
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS+
             if (interior_macro && macro_reach >= 2.0) {
                 var hm = n + sg * 0.5 * LK_PI;
                 let m_open = hm;
@@ -301,7 +338,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // the bounce weights are fractions of the cosine-weighted hemisphere.
         let open_total = ao_arc(n + 0.5 * LK_PI, n) + ao_arc(n - 0.5 * LK_PI, n);
         vis = vis + plen * slice_vis;
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS+
         if (interior_macro && macro_reach >= 2.0) {
             macro_vis = macro_vis + plen * slice_mvis;
         }
@@ -311,10 +348,13 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (norm > 1e-4) {
         vis = clamp(vis / norm, 0.0, 1.0);
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|GARAGE_LIGHTS+
         if (interior_macro && macro_reach >= 2.0) {
             var mv = clamp(macro_vis / norm, 0.0, 1.0);
-            var mw = 1.0 - smoothstep(4.0, 10.0, vd);
+            if (SF_REF_LOOKDEV) {
+                mv = pow(mv, 1.24);
+            }
+            var mw = 1.0 - smoothstep(macro_far * 0.4, macro_far, vd);
             if (SF_STATION_PATINA && (P.y + look.cam_pos.y) < 1.8) {
                 // Darken close-range crevices in damp ground depressions, stair riser-tread corners,
                 // wall-floor coves, and under-escalator pockets out to 14 m.

@@ -2801,25 +2801,56 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
                 let sign_front = dot(pr_rot(inst.yaw, vec3<f32>(0.0, 0.0, 1.0)), v) > 0.0;
                 if (sign_front) {
                     let fa = pr_faces[min(inst.variant, max(u32(pr.lens.w), 1u) - 1u)].a;
-                    let sr = select(0.34 + 0.08 * weather, fa + 0.08 * (weather - 0.5), fa < 1.0);
-                    s.rough = sqrt(min(sr * sr + min(0.45 * pr_dn, 0.18), 0.92));
-                    s.metal = 0.04;
+                    var sr = select(0.34 + 0.08 * weather, fa + 0.08 * (weather - 0.5), fa < 1.0);
+                    var wear_retro = 0.0;
+                    if (SF_REF_LOOKDEV) {
+                        // (`--ref-lookdev`, `$aged-sign`) Per-instance substrate-accurate weathering
+                        // for street & traffic signs: chalky aluminum border oxidation, steel post
+                        // bolt gravity rust drips, top-rim rain soot, UV sun chalking, and
+                        // roughness-first retroreflection modulation (zero uniform noise).
+                        let p_seed = st_noise(inst.pos.xz * 0.37 + vec2<f32>(f32(inst.variant) * 0.71, 2.3));
+                        let age_s = 0.30 + 0.70 * p_seed;
+                        let uv_c = clamp(in.uv, vec2<f32>(0.0), vec2<f32>(1.0));
+                        let edge_d = min(min(uv_c.x, 1.0 - uv_c.x), min(uv_c.y, 1.0 - uv_c.y));
+                        let edge_ox = (1.0 - smoothstep(0.015, 0.068, edge_d)) * smoothstep(0.34, 0.78, grain) * age_s;
+                        // Two standard CA-MUTCD vertical post mounting bolts at uv=(0.5, 0.14) & (0.5, 0.86)
+                        let bx = 1.0 - smoothstep(0.014, 0.055, abs(uv_c.x - 0.5));
+                        let d_b1 = uv_c.y - 0.14;
+                        let d_b2 = uv_c.y - 0.86;
+                        let drip1 = bx * smoothstep(-0.015, 0.015, d_b1) * exp(-max(d_b1, 0.0) * 5.8);
+                        let drip2 = bx * smoothstep(-0.015, 0.015, d_b2) * exp(-max(d_b2, 0.0) * 8.5);
+                        let bolt_rust = clamp((drip1 + drip2 * 0.75) * (0.55 + 0.45 * grain) * age_s, 0.0, 1.0);
+                        // Top-rim rain-drip soot & sun-facing UV chalking
+                        let soot = exp(-uv_c.y * 4.2) * smoothstep(0.40, 0.84, st_noise(vec2<f32>(uv_c.x * 18.0 + p_seed * 6.0, uv_c.y * 2.5))) * 0.48 * age_s;
+                        let uv_fade = max(dot(s.n, look.sun.xyz), 0.0) * (1.0 - uv_c.y * 0.55) * 0.18 * age_s;
+                        let lum_s = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+                        s.albedo = mix(s.albedo, vec3<f32>(lum_s * 1.15 + 0.05), uv_fade);
+                        s.albedo = s.albedo * (1.0 - 0.40 * soot);
+                        s.albedo = mix(s.albedo, vec3<f32>(0.58, 0.60, 0.62), edge_ox * 0.76);
+                        s.albedo = mix(s.albedo, vec3<f32>(0.24, 0.085, 0.025), bolt_rust * 0.82);
+                        s.metal = mix(0.04, 0.34, edge_ox) * (1.0 - bolt_rust);
+                        sr = mix(mix(sr + uv_fade * 0.42, 0.58, soot), 0.86, max(edge_ox, bolt_rust));
+                        wear_retro = clamp(max(max(edge_ox, bolt_rust), soot * 0.85 + uv_fade), 0.0, 1.0);
+                    } else {
+                        s.metal = 0.04;
+                    }
+                    s.rough = sqrt(min(sr * sr + min(0.45 * pr_dn, 0.18), 0.94));
                     // (`--no-retro-viewer` off) an arm name sign (its own roughness, fa < 1) returns
                     // light only to a lamp at the viewer, and the camera carries none: no glow of its own
                     let retro_viewer = fa < 1.0 && (pr.mode.z & PR_F_RETRO_VIEWER) != 0u;
                     if (skyu.night.x > 0.05 && !retro_viewer) {
-                        let retro = pow(max(dot(s.n, v), 0.0), 5.0) * smoothstep(55.0, 6.0, distance(in.world, frame.cam_pos.xyz));
+                        let retro = pow(max(dot(s.n, v), 0.0), 5.0) * smoothstep(55.0, 6.0, distance(in.world, frame.cam_pos.xyz)) * (1.0 - 0.72 * wear_retro);
                         m.emissive = vec4<f32>(m.emissive.rgb + s.albedo * (retro * 0.24 * skyu.night.x / max(lk_practical_gain(), 1e-4)), m.emissive.w);
                     }
                 } else {
                     // Mill-finish brushed aluminum sign back; (`--no-sign-back-aged` off) an arm
                     // name sign's weathered dull, rough and grey (the plates' own: as before)
                     let fb = pr_faces[min(inst.variant, max(u32(pr.lens.w), 1u) - 1u)].a;
-                    let aged = fb < 1.0 && (pr.mode.z & PR_F_SIGN_BACK_AGED) != 0u;
+                    let aged = (fb < 1.0 && (pr.mode.z & PR_F_SIGN_BACK_AGED) != 0u) || SF_REF_LOOKDEV;
                     let ar = select(0.34, 0.62, aged) + 0.10 * grain;
-                    s.metal = max(s.metal, select(0.76, 0.55, aged));
+                    s.metal = max(s.metal, select(0.76, 0.52, aged));
                     s.rough = sqrt(min(ar * ar + min(0.50 * pr_dn, 0.20), 0.92));
-                    s.albedo = s.albedo * (0.92 + 0.14 * grain);
+                    s.albedo = s.albedo * (0.90 + 0.14 * grain);
                 }
             } else {
                 // Bitmask dispatch for poles/cabinets (`0,1,4,12,20,33,34`), enamel lamps/hoods

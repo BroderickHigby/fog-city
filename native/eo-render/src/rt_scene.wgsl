@@ -235,7 +235,7 @@ const RT_DYN_INST_WORDS: u32 = 12u;        // 48 B per dynamic instance
 const RT_DYN_GEO_BASE_W: u32 = 24576u;     // 2048 * 12
 const RT_DYN_GEO_WORDS: u32 = 4u;          // 16 B per model part
 const RT_DYN_VERT_BASE_W: u32 = 40960u;    // 24576 + 4096 * 4 (= 8192 * 5)
-const RT_DYN_IDX_BASE_W: u32 = 3973120u;   // 40960 + 786432 * 5
+const RT_DYN_IDX_BASE_W: u32 = 6594560u;   // 40960 + 1310720 * 5
 
 const RT_DYN_KIND_PROP: u32 = 1u;
 const RT_DYN_KIND_VEHICLE: u32 = 2u;

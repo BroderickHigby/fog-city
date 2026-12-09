@@ -68,9 +68,15 @@ pub struct Preview {
     survey: Option<std::collections::BTreeMap<(i32, i32), Vec<PlacedCrown>>>,
     woodland: HashMap<(i32, i32), Vec<eo_landmarks::ground_cover::ParkTree>>,
     flowers: HashMap<(i32, i32), Vec<eo_landmarks::vegetation::Plant>>,
+    waterfowl: Vec<eo_landmarks::vegetation::Plant>,
 }
 
 impl Preview {
+    /// The Conservatory of Flowers is built in this park (`--park-conservatory`).
+    pub fn has_conservatory(&self) -> bool {
+        self.conservatory_cameras.is_some()
+    }
+
     /// Sample the highest walkable triangle in `eo-street`'s drawn mesh at `(x, z)`
     /// (captures raised `Layer::Ground` park islands surrounded by mapped paths).
     fn drawn_street_max_y(streets: &StreetWorld, x: f64, z: f64) -> Option<f64> {
@@ -435,8 +441,10 @@ impl Preview {
                 flowers.entry(eo_street::tile_key(plant.pos[0], plant.pos[2])).or_default().push(plant);
             }
         }
+        let mut waterfowl = Vec::new();
         if options.birds && options.water {
             for bird in site.waterfowl() {
+                waterfowl.push(bird);
                 flowers.entry(eo_street::tile_key(bird.pos[0],bird.pos[2])).or_default().push(bird);
             }
         }
@@ -697,6 +705,7 @@ impl Preview {
                 outdoor_aaa,
                 woodland,
                 flowers,
+                waterfowl,
                 survey,
             },
             structures,
@@ -801,6 +810,63 @@ impl Preview {
         }
     }
 
+    /// Signed bank distance for Golden Gate Park's 29 lakes (`LiquidBedSource` wall reflection).
+    pub fn lake_bank_sdf_at(&self, x: f64, z: f64, max_dist_m: f64) -> Option<(f32, f32)> {
+        self.site.lake_bank_sdf_at(x, z, max_dist_m)
+    }
+
+    /// Append live liquid impulses for swimming GGP mallards (exact analytical match to
+    /// `props_types.wgsl::pr_swim_phase` & `props_instance.wgsl::pr_world`) within the liquid window.
+    pub fn append_waterfowl_impulses(
+        &self,
+        eye: Vec3,
+        props_time_s: f64,
+        out: &mut Vec<eo_render::liquid::LiquidImpulse>,
+        max_out: usize,
+    ) {
+        if self.waterfowl.is_empty() || out.len() >= max_out {
+            return;
+        }
+        let max_r2 = 96.0_f32 * 96.0;
+        for bird in &self.waterfowl {
+            if out.len() >= max_out {
+                break;
+            }
+            let bx = bird.pos[0] as f32;
+            let by = bird.pos[1] as f32;
+            let bz = bird.pos[2] as f32;
+            let dx_cam = bx - eye.x;
+            let dz_cam = bz - eye.z;
+            if dx_cam * dx_cam + dz_cam * dz_cam > max_r2 {
+                continue;
+            }
+            let yaw = bird.yaw as f32;
+            let variant_byte = ((bird.rank * 255.0) as u32) & 255;
+            let seed = variant_byte as f32 * 0.027 + yaw;
+            let omega = 0.27 + 0.025 * seed.sin();
+            let u = props_time_s as f32 * omega + seed;
+            let phase = u + 0.18 * (u * 2.0).sin() + 0.025 * (u * 8.0).sin();
+            let dphase_dt = omega * (1.0 + 0.36 * (u * 2.0).cos() + 0.20 * (u * 8.0).cos());
+            let (sp, cp) = phase.sin_cos();
+            let lx = 0.84 * cp;
+            let lz = 1.16 * sp;
+            let lv_x = -0.84 * sp * dphase_dt;
+            let lv_z = 1.16 * cp * dphase_dt;
+            let (sy, cy) = yaw.sin_cos();
+            let wx = bx + (lx * cy + lz * sy);
+            let wz = bz + (-lx * sy + lz * cy);
+            let wvx = lv_x * cy + lv_z * sy;
+            let wvz = -lv_x * sy + lv_z * cy;
+            let paddle = 0.14 + 0.12 * (0.5 + 0.5 * (phase * 4.0).sin());
+            out.push(eo_render::liquid::LiquidImpulse::new(
+                [wx, by, wz],
+                0.36,
+                [wvx, -paddle, wvz],
+                1.15,
+            ));
+        }
+    }
+
     /// Whether `(x, z)` lies on a Golden Gate Park lake, sculpted shoreline bank,
     /// or historic footbridge abutment where `ParkPatches` (2 m bank relief) owns
     /// the ground and `eo-street`'s uncarved `ground_overlay` must stand down.
@@ -900,6 +966,21 @@ impl GroundProvider for ParkGround {
             return y;
         }
         self.park.ground_y(x, z, self.base.ground_y(x, z))
+    }
+
+    fn water_column(&self, x: f64, z: f64) -> Option<(f64, f64)> {
+        if let Some(col) = self.base.water_column(x, z) {
+            return Some(col);
+        }
+        if self.park.cap_water
+            && let Some(level) = self.park.site.lake_level_at(x, z)
+        {
+            let floor = self.ground_y(x, z);
+            if floor < level {
+                return Some((floor, level));
+            }
+        }
+        None
     }
 
     fn multi_level(&self) -> bool {

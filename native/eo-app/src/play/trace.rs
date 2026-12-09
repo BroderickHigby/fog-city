@@ -194,6 +194,8 @@ pub(super) struct LocationWorld {
     landmarks2: bool,
     access: bool,
     floating_docks: bool,
+    #[serde(default)]
+    citywide_lakes: Option<bool>,
     marine: bool,
     water: bool,
     house: bool,
@@ -218,6 +220,7 @@ impl LocationWorld {
             landmarks2: a.landmarks2,
             access: a.landmark_access,
             floating_docks: a.floating_docks,
+            citywide_lakes: Some(a.citywide_lakes),
             marine: a.look.ocean_life,
             water: a.look.water,
             house: a.beaver_house,
@@ -243,6 +246,9 @@ impl LocationWorld {
         a.landmarks2 = self.landmarks2;
         a.landmark_access = self.access;
         a.floating_docks = self.floating_docks;
+        if let Some(lakes) = self.citywide_lakes {
+            a.citywide_lakes = lakes;
+        }
         a.look.ocean_life = self.marine;
         a.look.water = self.water;
         a.beaver_house = self.house;

@@ -207,6 +207,7 @@ fn base_args() -> Args {
         underwater_habitats: false,
         cove_detail: false,
         floating_docks: true,
+        citywide_lakes: true,
         black_point_intertidal: false,
         black_point_rockweed: false,
         cove_pile_contact: false,
@@ -283,6 +284,9 @@ fn base_args() -> Args {
         animal_sounds: true,
         player_dna: None, // `--player-dna`: not online
         supermarket: false, // `--supermarket` (accepted, no effect online)
+        gas_station: false, // `--gas-station` (accepted, no effect online)
+        aged_signs: true, // `--aged-signs` / `--no-aged-signs` (accepted, no effect online)
+        site_driveways: true, // `--site-driveways` / `--no-site-driveways` (accepted, no effect online)
         audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
 }
@@ -336,6 +340,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
             "--supermarket" | "--no-supermarket" => {}
+            // (`--gas-station`) accepted, no effect online: the station is drawn by the local world only.
+            "--gas-station" | "--no-gas-station" | "--aged-signs" | "--no-aged-signs" | "--site-driveways" | "--no-site-driveways" => {}
             // The online client plays car radio only and reads output flags when opening it.
             "--audio-cues" | "--no-audio-cues" | "--no-audio" | "--audio-null" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,
@@ -403,6 +409,9 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
+            "--liquid-micro" | "--no-liquid-micro" => a.look.liquid_micro = s == "--liquid-micro",
+            "--citywide-lakes" => a.citywide_lakes = true,
+            "--no-citywide-lakes" => a.citywide_lakes = false,
             "--aerial-ocean" => a.look.water_features |= eo_render::water::FEAT_AERIAL_OCEAN,
             "--no-aerial-ocean" => a.look.water_features &= !eo_render::water::FEAT_AERIAL_OCEAN,
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
@@ -492,6 +501,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-lawn-mask-threads" | "--lawn-mask-threads" => eo_render::lawn_blades::set_lawn_mask_threads(s == "--lawn-mask-threads"), // start-up only, the same masks
             // Underground stations (opt-in; world switch initialized at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
+            // the map's marks over its cartography (map_pois.rs): on by default, `--no-map-pois` leaves the map as before
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
@@ -1909,7 +1920,8 @@ fn capture(args: &Args, o: &NetOpts, process_start: Instant) -> Result<()> {
     let mut props = crate::props::PropsRuntime::start(&world, args);
     settle(&mut g, &world, &mut props, &mut agents, &first, 600.0)?;
     let land = eo_data::LandCover::load(&world.paths).ok();
-    let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: [sa[0] as f32, sa[1] as f32] }));
+    let pois = crate::map_pois::build(&world.paths, &world.city);
+    let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: [sa[0] as f32, sa[1] as f32] }));
     ui.set_screen(eo_ui::Screen::Hud);
     // Both stand still, facing each other, while the street fills (10 s).
     let t0 = Instant::now();
@@ -2120,7 +2132,8 @@ mod window {
             let agents = AgentRuntime::start_remote(&self.world, &self.args);
             let props = crate::props::PropsRuntime::start(&self.world, &self.args);
             let land = eo_data::LandCover::load(&self.world.paths).ok();
-            let mut ui = eo_ui::Ui::new(&ctx.device, &ctx.queue, Some(&self.world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &self.world.city, tunnels: crate::structures::options(&self.world).is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: [self.spawn[0] as f32, self.spawn[1] as f32] }));
+            let pois = crate::map_pois::build(&self.world.paths, &self.world.city);
+            let mut ui = eo_ui::Ui::new(&ctx.device, &ctx.queue, Some(&self.world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &self.world.city, tunnels: crate::structures::options(&self.world).is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: [self.spawn[0] as f32, self.spawn[1] as f32] }));
             ui.set_screen(eo_ui::Screen::Hud);
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
             let probe = TagProbe::new(&ctx.device);
@@ -2725,7 +2738,8 @@ mod net_shots {
                 let agents = AgentRuntime::start_remote(&world, args);
                 let props = crate::props::PropsRuntime::start(&world, args);
                 let land = eo_data::LandCover::load(&world.paths).ok();
-                let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), backdrop_centre: [sc.frame.o[0] as f32, sc.frame.o[1] as f32] }));
+                let pois = crate::map_pois::build(&world.paths, &world.city);
+                let mut ui = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&world.paths.repo_root), None, Some(eo_ui::MapInputs { city: &world.city, tunnels: crate::structures::options(&world).is_some_and(|o| o.tunnels), land: land.as_ref(), pois: Some(&pois), backdrop_centre: [sc.frame.o[0] as f32, sc.frame.o[1] as f32] }));
                 ui.set_screen(eo_ui::Screen::Hud);
                 ui.hud_chrome = false;
                 if let Some(w) = g.renderer.water.get() {

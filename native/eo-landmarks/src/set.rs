@@ -99,6 +99,10 @@ pub struct LandmarkSet {
     pub berths: Vec<crate::floating_docks::Berth>,
     /// the walkable landmark decks drawn (access.rs; None with `Options::access` off).
     pub access: Option<std::sync::Arc<crate::access::AccessSet>>,
+    /// Citywide inland water bodies (inland_water.rs): spatial index, water levels,
+    /// terrain depression (`ground_under_water`), and bank-SDF query (`inland_water_at`).
+    /// `None` when `Options::citywide_lakes` is off.
+    pub inland_water: Option<std::sync::Arc<crate::inland_water::InlandWater>>,
 }
 
 /// what the set builds beyond the first landmarks slice. All on
@@ -126,6 +130,12 @@ pub struct Options {
     /// The landmarks' walkable decks (access.rs): their floors, railings,
     /// glazing and lamps, and the tower bands they open (`--no-landmark-access`).
     pub access: bool,
+    /// Citywide inland water bodies (inland_water.rs): all 72 SF lakes, lagoons,
+    /// ponds, reservoirs and basins (`--no-citywide-lakes`).
+    pub citywide_lakes: bool,
+    /// Exclude Golden Gate Park's 29 lakes from citywide inland water so GGP's own
+    /// `park::Park` module can render them without duplicate geometry or z-fighting.
+    pub citywide_lakes_exclude_ggp: bool,
 }
 
 static TOWERS2_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -153,6 +163,8 @@ impl Default for Options {
             towers2: TOWERS2_ON.load(std::sync::atomic::Ordering::Relaxed),
             skyline: SKYLINE_ON.load(std::sync::atomic::Ordering::Relaxed),
             access: true,
+            citywide_lakes: true,
+            citywide_lakes_exclude_ggp: false,
         }
     }
 }
@@ -160,7 +172,7 @@ impl Default for Options {
 impl Options {
     /// As the first landmarks slice built the set.
     pub fn off() -> Self {
-        Self { cove_detail: false, waterfront: false, floating_docks: false, buildings: false, lights: false, bridge_detail: false, towers2: false, skyline: false, access: false }
+        Self { cove_detail: false, waterfront: false, floating_docks: false, buildings: false, lights: false, bridge_detail: false, towers2: false, skyline: false, access: false, citywide_lakes: false, citywide_lakes_exclude_ggp: false }
     }
 }
 
@@ -694,11 +706,23 @@ impl LandmarkSet {
         if opts.buildings {
             ids.extend(crate::towers::BUILDING_IDS);
         }
-        let (built, skyline) = std::thread::scope(|s| {
+        let (built, skyline, inland_water_built) = std::thread::scope(|s| {
             // the named skyline towers (skyline.rs) beside the landmarks.
             let sky = opts.skyline.then(|| s.spawn(|| crate::skyline::build_all(repo_root, height_at)));
             // the groves round Coit and Sutro towers (grove.rs; `--no-grove`).
             let grove = (opts.buildings && crate::grove::grove_on()).then(|| s.spawn(|| crate::grove::build_all(repo_root, height_at, ca)));
+            // citywide inland water bodies (inland_water.rs; `--no-citywide-lakes`).
+            let iw = opts.citywide_lakes.then(|| {
+                s.spawn(|| -> Result<(crate::inland_water::InlandWater, Vec<Structure>)> {
+                    let water = crate::inland_water::InlandWater::load_with(
+                        repo_root,
+                        height_at,
+                        opts.citywide_lakes_exclude_ggp,
+                    )?;
+                    let meshes = water.structures();
+                    Ok((water, meshes))
+                })
+            });
             let hs: Vec<_> = ids
                 .iter()
                 .map(|id| {
@@ -735,7 +759,8 @@ impl LandmarkSet {
                     (Some(e @ Err(_)), _) | (Some(Ok(_)), e @ Err(_)) => e,
                 });
             }
-            (built, skyline)
+            let inland_water_built = iw.map(|h| h.join().expect("inland water build thread panicked"));
+            (built, skyline, inland_water_built)
         });
         let mut tower_lights: Vec<LandmarkLight> = Vec::new();
         let mut landmarks: Vec<Landmark> = Vec::new();
@@ -961,6 +986,14 @@ impl LandmarkSet {
         } else {
             None
         };
+        let inland_water = match inland_water_built {
+            Some(res) => {
+                let (iw, meshes) = res?;
+                structures.extend(meshes);
+                Some(std::sync::Arc::new(iw))
+            }
+            None => None,
+        };
         Ok(Self {
             landmarks,
             lights,
@@ -980,6 +1013,7 @@ impl LandmarkSet {
             docks_built,
             berths,
             access,
+            inland_water,
         })
     }
 

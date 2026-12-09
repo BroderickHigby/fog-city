@@ -561,6 +561,10 @@ struct LibFacts {
     /// (`--supermarket`) the walkable market's ground plan: no street prop on its floor or in its
     /// doorway (`prop_blocked_by_supermarket`); None without it.
     supermarket: Option<crate::supermarket::VenueLayout>,
+    /// (`--gas-station`) the fuel station's surveyed lot and driveway apron exclusion rings:
+    /// no street prop, hydrant, cabinet, mailbox, tree or parked car inside the lot or blocking
+    /// its commercial driveway throats (`prop_blocked_by_gas_station`); empty without it.
+    gas_station_exclusions: Vec<[[f64; 2]; 4]>,
     /// (`--wall-meter-model`) whether the flush recessed stucco meter door cooked (`WALL_METER_RECESSED`).
     wall_meter_recessed: bool,
     /// Whether the 3 Embarcadero hero GLBs cooked: `[LAMP_EMBARCADERO, FERRY_CAFE_PATIO, EMBARCADERO_TREE_GRATE]`.
@@ -926,6 +930,8 @@ pub struct PropsRuntime {
     /// (`--npc-life`) The legal kerb stalls residents' cars hold: the parked cars
     /// planned in them are left out, so live and static cars never overlap. Empty without it.
     occupied_stalls: HashSet<u64>,
+    /// (`--gas-station`) Grounded fueling/charging station vehicles (empty unless `--gas-station`).
+    gas_station_cars: Vec<GroundedParkedCar>,
     pub parked: Vec<eo_agents::GpuAgent>,
     pub stats: PropsStats,
     pub errors: Vec<String>,
@@ -1002,6 +1008,7 @@ impl PropsRuntime {
             parked_cam: None,
             parked_dirty: true,
             occupied_stalls: HashSet::new(),
+            gas_station_cars: vec![],
             parked: vec![],
             stats: PropsStats::default(),
             errors: vec![],
@@ -1048,6 +1055,38 @@ impl PropsRuntime {
         let city = world.city.clone(); // the furniture frontage and the service drops read the loaded buildings
         let structures = world.structures.clone(); // the grade-separated roads (`--structures`)
         let supermarket = world.supermarket.as_ref().map(|sm| sm.venue_layout()); // (`--supermarket`)
+        let gas_station_exclusions = world
+            .gas_station
+            .as_ref()
+            .map(|gs| {
+                if args.site_driveways {
+                    gs.prop_exclusion_rings_xz()
+                } else {
+                    vec![gs.lot_ring_xz()]
+                }
+            })
+            .unwrap_or_default(); // (`--gas-station`)
+        if let Some(gs) = world.gas_station.as_ref() {
+            let veh_scale = eo_data::groundscale::vehicles();
+            rt.gas_station_cars = gs
+                .parked_vehicles()
+                .into_iter()
+                .map(|car| {
+                    let (zf, zr, ht) = parked_wheel_footprint(None, veh_scale);
+                    let (y, rot) = parked_car_pose(
+                        car.pos[0],
+                        car.pos[1],
+                        car.pos[2],
+                        car.yaw,
+                        zf,
+                        zr,
+                        ht,
+                        |px, pz, _| Some(gs.slab_y_world(px, pz)),
+                    );
+                    GroundedParkedCar { car, y: y as f32, rot: rot.to_array() }
+                })
+                .collect();
+        }
         let p2 = args.props2;
         let garden = world.park.is_some() && args.park_conservatory;
         let bank_flowers = world.park.is_some() && args.look.water && args.park_bank_flowers;
@@ -1274,7 +1313,7 @@ impl PropsRuntime {
                     let wall_meter_recessed = lib.models.get(lib2::WALL_METER_RECESSED as usize).is_some_and(|m| m.meshes[0] != eo_render::props_lib::NONE);
                     let embarcadero_models = [lib2::LAMP_EMBARCADERO, lib2::FERRY_CAFE_PATIO, lib2::EMBARCADERO_TREE_GRATE]
                         .map(|slot| lib.models.get(slot as usize).is_some_and(|m| m.meshes[0] != eo_render::props_lib::NONE));
-                    let facts = LibFacts { park_trees, park, species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts, supermarket, wall_meter_recessed, embarcadero_models };
+                    let facts = LibFacts { park_trees, park, species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts, supermarket, gas_station_exclusions, wall_meter_recessed, embarcadero_models };
                     // (`--tree-impostors`) the set baked (or read from the cache) and every list tree's far
                     // record estimated, each on a thread of its own
                     let ti = match (&facts.ti, &ez) {
@@ -2256,6 +2295,28 @@ impl PropsRuntime {
                 taken += 1;
             }
         }
+        // (`--gas-station`) Append grounded station fueling/charging vehicles when within draw range.
+        for g in &self.gas_station_cars {
+            let c = &g.car;
+            let d = ((c.pos[0] - eye.x as f64).powi(2) + (c.pos[2] - eye.z as f64).powi(2)).sqrt();
+            if d > far {
+                continue;
+            }
+            let Some(model) = lib.model(&c.spec).or_else(|| lib.model("sedan")) else { continue };
+            out.push(eo_agents::GpuAgent {
+                pos: [c.pos[0] as f32, g.y, c.pos[2] as f32],
+                model,
+                rot: g.rot,
+                color: (c.paint >> 16 & 255) | ((c.paint >> 8 & 255) << 8) | ((c.paint & 255) << 16) | (255 << 24),
+                flags: eo_sim::output::FLAG_STOPPED as u32,
+                anim: 0.0,
+                steer: 0.0,
+                speed: 0.0,
+                scale: veh_scale,
+                clip_phase: 0.0,
+                clip: 0,
+            });
+        }
         self.parked = out;
         self.stats.parked_submitted = self.parked.len();
         &self.parked
@@ -2515,6 +2576,12 @@ fn prop_blocked_by_supermarket(layout: &crate::supermarket::VenueLayout, pos: [f
     on_floor || in_doorway
 }
 
+/// (`--gas-station`) Whether a street prop, plant, cabinet, pole or parked car at `pos` lands
+/// inside the surveyed 19th Ave fuel-station lot or its commercial driveway apron throats.
+fn prop_blocked_by_gas_station(rings: &[[[f64; 2]; 4]], pos: [f64; 3]) -> bool {
+    rings.iter().any(|r| eo_street::point_in_ring(pos[0], pos[2], r))
+}
+
 /// Plan one tile and build its instances (worker thread).
 fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &Mutex<HashMap<eo_sim::TileKey, Arc<Vec<Arc<SignalJunction>>>>>, key: Key, p2: &Props2Args, facts: &LibFacts) -> TilePack {
     let t0 = Instant::now();
@@ -2680,6 +2747,13 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         props.retain(|p| !prop_blocked_by_supermarket(sm, p.pos));
         plants.retain(|p| !prop_blocked_by_supermarket(sm, p.pos));
     }
+    if !facts.gas_station_exclusions.is_empty() {
+        // (`--gas-station`) no city hydrant, waste bin, mailbox, pole, tree or parked car inside
+        // the station lot or blocking its surveyed driveway apron throats
+        props.retain(|p| !prop_blocked_by_gas_station(&facts.gas_station_exclusions, p.pos));
+        plants.retain(|p| !prop_blocked_by_gas_station(&facts.gas_station_exclusions, p.pos));
+        parked.retain(|c| !prop_blocked_by_gas_station(&facts.gas_station_exclusions, c.pos));
+    }
     let mut instances = Vec::with_capacity(props.len() + plants.len());
     let mut lives = vec![];
     let mut counts: HashMap<Model, usize> = HashMap::new();
@@ -2823,8 +2897,10 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     }
     // the signal poles' added pieces: the arms' roots and end caps, the heads' mounts.
     for pc in signal_hw.iter().flat_map(|h| h.added.iter()) {
-        if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pc.pos)) {
-            continue; // (`--supermarket`)
+        if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pc.pos))
+            || prop_blocked_by_gas_station(&facts.gas_station_exclusions, pc.pos)
+        {
+            continue; // (`--supermarket` / `--gas-station`)
         }
         *extra_counts.entry("signal pole hardware").or_insert(0) += 1;
         // a pull box's lid lies on the sidewalk's plane: the ground's gradient under it (props_types.wgsl
@@ -2850,8 +2926,10 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     }
     // the arms' Street Name signs: the plates' own model, their faces past the inventory's.
     for pl in signal_hw.iter().flat_map(|h| h.plates.iter()) {
-        if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pl.pos)) {
-            continue; // (`--supermarket`)
+        if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pl.pos))
+            || prop_blocked_by_gas_station(&facts.gas_station_exclusions, pl.pos)
+        {
+            continue; // (`--supermarket` / `--gas-station`)
         }
         *extra_counts.entry("arm name sign").or_insert(0) += 1;
         instances.push(GpuPropInstance {
@@ -2890,8 +2968,12 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         .iter()
         .map(|l| (l, bore.iter().find(|h| h.pos == l.pos).map(|h| h.flux_share)))
         .filter(|(_, share)| p2.furniture || share.is_some())
-        // (`--supermarket`) no street lamp on the market's floor or in its doorway (a bore's lamps stay)
-        .filter(|(l, share)| share.is_some() || facts.supermarket.as_ref().is_none_or(|sm| !prop_blocked_by_supermarket(sm, l.base)))
+        // (`--supermarket` / `--gas-station`) no street lamp on the market's floor/doorway or inside the station's lot/driveway throats (a bore's lamps stay)
+        .filter(|(l, share)| {
+            share.is_some()
+                || (facts.supermarket.as_ref().is_none_or(|sm| !prop_blocked_by_supermarket(sm, l.base))
+                    && !prop_blocked_by_gas_station(&facts.gas_station_exclusions, l.base))
+        })
         .flat_map(|(l, bore_share)| {
             let in_bore = bore_share.is_some();
             // (`--luminaires`) the lamp at each socket of its post's GLB glass (a twin post's two
@@ -2938,8 +3020,10 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         // (sign legends) the stacks' plates drawn as their faces' SignPlate models.
         let mut sign_plates: Vec<GpuPropInstance> = vec![];
         let mut put = |model: u32, pos: [f64; 3], yaw: f64, scale: [f32; 3], name: &'static str| {
-            if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pos)) {
-                return; // (`--supermarket`)
+            if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pos))
+                || prop_blocked_by_gas_station(&facts.gas_station_exclusions, pos)
+            {
+                return; // (`--supermarket` / `--gas-station`)
             }
             *extra_counts.entry(name).or_insert(0) += 1;
             instances.push(GpuPropInstance { pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32], yaw: yaw as f32, scale, model, variant: 0, lamp: 0, slope: 0.0, pad: 0 });
@@ -2977,7 +3061,10 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
                     for pl in &s.plates {
                         let Some((face, frame)) = pl.legend else { continue };
                         let wears = facts.sign_faces.get(face as usize).copied().unwrap_or(0) as usize;
-                        if wears == 0 || facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pl.centre)) {
+                        if wears == 0
+                            || facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pl.centre))
+                            || prop_blocked_by_gas_station(&facts.gas_station_exclusions, pl.centre)
+                        {
                             continue;
                         }
                         let model = lib2::sign_model_id(face as u32, eo_props::sign_models::wear_of(pl.centre, wears) as u32);

@@ -203,6 +203,73 @@ fn supermarket_shop_lights(sm: &crate::supermarket::Supermarket) -> Vec<eo_rende
     supermarket_shop_lights_from(&sm.lights)
 }
 
+/// (`--gas-station`) The station's canopy downlights (5000K daylight LED), shop troffers
+/// (3800K warm retail interior), car-wash tunnel LEDs (5600K crisp cool wet-bay), and
+/// subtle car-wash approach / pay-kiosk / pylon-apron night spill lights.
+fn gas_station_shop_lights(gs: &crate::gas_station::GasStation) -> Vec<eo_render::shop_lights::GpuShopLight> {
+    use eo_render::shop_lights::INTERIOR_TUBE_Z_KIND;
+    let unit_col = |srgb: [f32; 3]| {
+        let lin = srgb.map(|c| c.clamp(0.0, 1.0).powf(2.2));
+        let lum = (0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]).max(1e-4);
+        lin.map(|c| c / lum)
+    };
+    let mut out: Vec<eo_render::shop_lights::GpuShopLight> = gs
+        .lights
+        .iter()
+        .map(|l| {
+            let (target_rgb, candela_scale, range_m, area_m) = match l.kind.as_str() {
+                "troffer_z" => ([1.00_f32, 0.84, 0.64], 430.0_f32, 8.5_f32, 0.65_f32),
+                "carwash_light" => ([0.88_f32, 0.96, 1.00], 1550.0_f32, 12.5_f32, 0.90_f32),
+                _ => ([0.93_f32, 0.97, 1.00], 490.0_f32, 10.5_f32, 0.45_f32),
+            };
+            let mut srgb = [0.0_f32; 3];
+            for i in 0..3 {
+                srgb[i] = l.color[i].clamp(0.0, 1.0) * 0.35 + target_rgb[i] * 0.65;
+            }
+            let max_cd = if l.kind == "carwash_light" { 2200.0 } else { 960.0 };
+            eo_render::shop_lights::GpuShopLight {
+                pos: l.position.to_array(),
+                range: range_m.clamp(4.0, 16.0),
+                colour: unit_col(srgb),
+                candela: (l.intensity * candela_scale).clamp(120.0, max_cd),
+                dir: [0.0, -1.0, 0.0],
+                area: area_m,
+                open: 0.0,
+                span: 24.0,
+                security: if l.kind == "canopy_downlight" { 0.0 } else { 1.0 },
+                kind: INTERIOR_TUBE_Z_KIND,
+            }
+        })
+        .collect();
+    // Dusk-to-dawn exterior practical downlights (`security: 0.0` -> photocell-gated via
+    // `lt.interior.z`, strictly 0 in full sun so sunlit walls stay clean, warmly lit at
+    // dusk/night so wash approach, pay kiosk, retaining wall, EV stalls & pylon read crisply).
+    let apron_lights: &[([f64; 3], [f32; 3], f32, f32, f32)] = &[
+        ([13.2, 2.75, 32.35], [1.00, 0.95, 0.88], 780.0, 11.0, 0.60),  // menu-board hood LED
+        ([15.2, 2.65, 32.45], [1.00, 0.94, 0.86], 760.0, 10.5, 0.55),  // pay-kiosk rain-canopy LED
+        ([11.0, 4.45, 34.65], [1.00, 0.94, 0.85], 1180.0, 14.5, 0.95), // south wash approach & gantry floodlight
+        ([5.5, 4.55, 34.65], [1.00, 0.93, 0.83], 560.0, 12.5, 0.85),   // south approach foreground lane & retaining wall
+        ([41.2, 4.60, 2.60], [0.98, 0.95, 0.90], 340.0, 10.5, 0.75),   // corner pylon apron & Lincoln curb
+        ([14.3, 3.25, 26.20], [0.92, 0.96, 1.00], 320.0, 9.5, 0.75),   // south EV charging stalls dusk-to-dawn spill
+        ([5.40, 3.20, 2.15], [0.95, 0.96, 1.00], 320.0, 9.0, 0.60),    // SW Air/Water/Vac service bay pool
+    ];
+    for &(local, srgb, candela, range, area) in apron_lights {
+        out.push(eo_render::shop_lights::GpuShopLight {
+            pos: gs.point(local[0], local[1], local[2]).as_vec3().to_array(),
+            range,
+            colour: unit_col(srgb),
+            candela,
+            dir: [0.0, -1.0, 0.0],
+            area,
+            open: 0.0,
+            span: 24.0,
+            security: 0.0,
+            kind: INTERIOR_TUBE_Z_KIND,
+        });
+    }
+    out
+}
+
 fn supermarket_shop_lights_from(lights: &[crate::supermarket::PracticalLight]) -> Vec<eo_render::shop_lights::GpuShopLight> {
     use eo_render::shop_lights::{INTERIOR_TUBE_X_KIND, INTERIOR_TUBE_Y_KIND, INTERIOR_TUBE_Z_KIND};
     lights
@@ -443,7 +510,16 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let kit_default = (args.kit_vertices, args.kit_indices, args.kit_objects) == KIT_ARENA_DEFAULT;
     let glass_mul: u32 = if eo_render::city_glass_active() { 2 } else { 1 };
     let near_mul: u32 = if eo_render::city_glass_active() && eo_render::hybrid_rooms::enabled() { 3 } else { glass_mul };
-    let kit_near = (sized && kit_default).then_some((VD_KIT_NEAR.0, VD_KIT_NEAR.1, VD_KIT_NEAR.2 * near_mul));
+    let (near_v, near_i) = if eo_kit::garages::enabled() {
+        // (`--garage-structures`) Multi-storey open garages (e.g. 7-level 833 Mission St,
+        // ~2.07 M vertices / 3.48 M indices at RUNG_NEAR) push dense downtown near-tile
+        // peaks past the default 3.5 M / 5.4 M budget, which otherwise defers the garage
+        // tile to RUNG_MID (dropping ceiling services, fire cabinets, corner guards & litter).
+        (VD_KIT_NEAR.0 + 3_000_000, VD_KIT_NEAR.1 + 5_000_000)
+    } else {
+        (VD_KIT_NEAR.0, VD_KIT_NEAR.1)
+    };
+    let kit_near = (sized && kit_default).then_some((near_v, near_i, VD_KIT_NEAR.2 * near_mul));
     let (kit_v, kit_i, kit_o) = match kit_near {
         Some(n) => (VD_KIT_MID.0 + n.0, VD_KIT_MID.1 + n.1, VD_KIT_MID.2 * glass_mul + n.2),
         None => (args.kit_vertices, args.kit_indices, args.kit_objects * glass_mul),
@@ -552,10 +628,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let auto_alpha_mask = allow_uv0 && set.materials.has_alpha_mask();
     // (`--park-aaa-assets`) the park's own AAA assets: their UV0 layers loaded, or the switch with the park.
     let park_aaa_assets = world.park_aaa_layer_count > 0 || (world.park.is_some() && args.park_aaa_assets);
+    // (`--gas-station`) the station's shop borrows the market's interior shading (its enclosure and
+    // the practicals' gather), so the variant is compiled in with either loaded; off, as before.
     let features = eo_render::look::ShaderFeatures {
-        supermarket: world.supermarket.is_some(),
+        supermarket: world.supermarket.is_some() || world.gas_station.is_some(),
         station: world.station_objects.is_some(),
-        park_aaa: park_aaa_assets || auto_alpha_mask,
+        park_aaa: park_aaa_assets || auto_alpha_mask || world.gas_station.as_ref().is_some_and(|gs| gs.uses_alpha_mask()),
         uv0_maps: auto_uv0_maps,
         interior_pbr: world.supermarket.is_some() && args.look.interior_pbr,
         interior_volumes: args.look.interior_volumes,
@@ -642,6 +720,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // recipe on its set's layer (a set not loaded leaves its material flat); set before the shaders
     // and the CC0 arrays are made, which read them
     eo_render::cc0::set_station_sets(world.station_textures.is_some());
+    eo_render::cc0::set_gas_station_sets(world.gas_station.is_some());
+    eo_render::look::set_aged_signs(args.aged_signs && world.gas_station.is_some());
+    eo_render::cc0::set_uv4k_materials(
+        world
+            .gas_station
+            .as_ref()
+            .map(|g| g.uv4k_specs().iter().map(|s| s.material_key.clone()).collect())
+            .unwrap_or_default(),
+    );
     if let Some(t) = &world.station_textures {
         let (axis, table) = t.resolve(|set| eo_render::cc0::layer_of(set));
         eprintln!("subway: {} of {} station materials textured from the CC0 sets", table.len(), t.sets().count());
@@ -670,12 +757,13 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             hlod_enter_m: set.hlod_enter_m,
             hlod_exit_m: set.hlod_exit_m,
             // the kit's bake, the shore rock, (`--supermarket`) the market's UV0 maps,
-            // (`--park-aaa-assets`) park hero/CC0 UV0 maps, Phase 3 hero UV0 maps, then the house's maps (main.rs `load_world`)
+            // (`--park-aaa-assets`) park hero/CC0 UV0 maps, Phase 3 hero UV0 maps, (`--gas-station`) station UV0 maps, then the house's maps (main.rs `load_world`)
             kit_layers: set.materials.layers.len() as u32
                 + u32::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some())
                 + world.supermarket_layer_count
                 + world.park_aaa_layer_count
                 + world.hero_uv0_layer_count
+                + world.gas_station_layer_count
                 + world.house_layer_count,
             kit_res: eo_assets::kit::HIGH_RES as u32,
             color_format: format,
@@ -694,12 +782,13 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if streetscape_look && street.vertex_capacity > 0 {
         r.bytes.vertex += r.attach_street_semantics(ctx, street);
     }
-    // the house's first layer in the texture array: after the kit's bake, shore rock, market, park AAA, and Phase 3 hero maps (main.rs `load_world`).
+    // the house's first layer in the texture array: after the kit's bake, shore rock, market, park AAA, Phase 3 hero, and gas-station maps (main.rs `load_world`).
     let house_first_layer = set.materials.layers.len()
         + usize::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some())
         + world.supermarket_layer_count as usize
         + world.park_aaa_layer_count as usize
-        + world.hero_uv0_layer_count as usize;
+        + world.hero_uv0_layer_count as usize
+        + world.gas_station_layer_count as usize;
     r.look.kitchen_frame = world.house.as_ref().map(|house| house.kitchen_frame()).unwrap_or_default();
     r.look.fitted_finish = world.house.as_ref().map(|house| house.fitted_finish()).unwrap_or_default();
     r.look.oak_finish = world.house.as_ref().map(|house| house.oak_finish()).unwrap_or_default();
@@ -811,7 +900,17 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             r.set_rt_interior(Some(rt_box), &rt_lights);
         }
     }
-    let initial_interior_lights = collect_interior_shop_lights(world, args.look.interior_volumes);
+    let mut initial_interior_lights = collect_interior_shop_lights(world, args.look.interior_volumes);
+    if let Some(gs) = &world.gas_station {
+        // (`--gas-station`) its canopy downlights and shop troffers in the light gather, beside
+        // the market's (and the other interiors') when those are on.
+        initial_interior_lights.extend(gas_station_shop_lights(gs));
+        // and the shop's own interior: the sky sealed out of the sales floor, its troffers
+        // lighting it. One enclosure is drawn; the market's keeps it when both are on.
+        if world.supermarket.is_none() {
+            r.look.interior_enclosure = gs.shop_enclosure();
+        }
+    }
     if !initial_interior_lights.is_empty() {
         r.look.sky.set_shop_lights(&ctx.queue, &initial_interior_lights);
     }
@@ -931,10 +1030,16 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // Unified camera-local 2D liquid solver bed source (works for ocean/beaches, wet sand,
     // inland park lakes/ponds, and street/sidewalk puddles even when `--no-water` is set).
     if args.look.liquid_physics {
+        let extra_bank_sdf = world.park.clone().map(|park| {
+            let f: eo_render::liquid::InlandBankSdfFn = std::sync::Arc::new(move |x, z, max_d| park.lake_bank_sdf_at(x, z, max_d));
+            f
+        });
         r.attach_liquid_bed(eo_render::liquid::LiquidBedSource {
             elevation: std::sync::Arc::new(world.elevation.clone()),
             shore: world.water.as_deref().map(|w| std::sync::Arc::new(w.field.clone())),
             sea_level_y: eo_water::shoreline::SEA_LEVEL_Y as f32,
+            inland_water: world.inland_water.clone(),
+            extra_bank_sdf,
         });
     }
     r.bytes.textures += crate::farshore::attach(ctx, &r, world); // the far terrain
@@ -1508,6 +1613,9 @@ impl ModelRuntime {
                 if !interior.is_empty() {
                     lights.splice(0..0, interior); // interior practicals stay first ahead of outdoor shops
                 }
+                if let Some(gs) = &world.gas_station {
+                    lights.splice(0..0, gas_station_shop_lights(gs)); // (`--gas-station`) the station's own emitters
+                }
                 self.shop_list = Some(lights);
                 lights_changed = true;
                 renderer.look.set_shop_fronts(eo_render::shop_lights::fronts_buffer(&ctx.device, &ctx.queue, &fronts).as_ref()); // (stage N2) the shops' rooms
@@ -1726,7 +1834,12 @@ impl ModelRuntime {
         }
         // cooked sets into the queue (two at a time), the tables once every layer is on the GPU.
         if self.cc0.is_none() && renderer.cc0.attached() {
-            self.cc0 = Some(crate::cc0_runtime::Cc0Runtime::start(self.cc0_cache.clone(), self.started));
+            let uv4k = world
+                .gas_station
+                .as_ref()
+                .map(|g| g.uv4k_specs().to_vec())
+                .unwrap_or_default();
+            self.cc0 = Some(crate::cc0_runtime::Cc0Runtime::start(self.cc0_cache.clone(), self.started, uv4k));
         }
         if let Some(c) = &mut self.cc0 {
             // Without a kit bake there is no kit layer to match (an empty list).

@@ -19,6 +19,7 @@ mod boarding;
 mod house;
 mod kit_doors; // (`--enterable-houses`, `--play`) walking into the kit's houses
 mod supermarket; // the walkable Bay Market (`--supermarket`)
+mod gas_station; // the hand-built fuel station on 19th Avenue (`--gas-station`)
 mod park;
 mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
 mod station_modular; // Embarcadero & reusable modular station F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
@@ -34,6 +35,7 @@ mod boat_interiors;
 mod boats; // the moored boats' poses each frame (on the drawn sea, the physics near the player)
 mod garage_decks; // (`--garage-structures`) the garages' decks, ramps and walls as collision
 mod garage_cars; // (`--garage-structures` with `--lot-cars`) the cars on the garages' decks
+mod map_pois; // the map's marks: the garages (`--garage-structures`) and the underground railway (`--subway`)
 mod yards; // the measured rear-yard fences' block of the props arena (`--yard-detail`)
 mod underpass; // the 7th & Harrison underpass's fences, in the same block (`--underpass-dressing`)
 mod dive_sites;
@@ -142,6 +144,8 @@ pub struct Args {
     pub cove_detail: bool,
     /// the harbours' floating docks (eo-landmarks floating_docks.rs); `--no-floating-docks` leaves them out.
     pub floating_docks: bool,
+    /// Citywide mapped SF lakes, lagoons, and reservoirs (`eo-landmarks::InlandWater`); `--no-citywide-lakes` turns them off.
+    pub citywide_lakes: bool,
     pub black_point_intertidal: bool,
     pub black_point_rockweed: bool,
     pub cove_pile_contact: bool,
@@ -318,6 +322,19 @@ pub struct Args {
     /// with UV0-mapped maps, its practicals, sliding doors and collision, the street props
     /// off its floor and doorway; with `--npc-life` the residents shop in it.
     pub supermarket: bool,
+    /// (`--gas-station`; off by default: no tier, not in the play look) the hand-built
+    /// fuel station on 19th Avenue (gas_station.rs): its canopy, pump islands, dispensers,
+    /// shop, interior and price pylon in place of the two records' kit boxes, with its
+    /// own collision.
+    pub gas_station: bool,
+    /// (`--aged-signs` / `--no-aged-signs`; on by default when `--gas-station` is active,
+    /// strictly off otherwise) real-time directional coastal sign weathering shader pass
+    /// (`eo_render::look::SF_AGED_SIGNS`) for A/B visual and timing comparisons.
+    pub aged_signs: bool,
+    /// (`--site-driveways` / `--no-site-driveways`; on by default when `--gas-station` is active,
+    /// strictly off otherwise) SF DPW commercial driveway curb cuts, concrete frontage transition
+    /// and driveway-throat prop exclusions (`eo_street::set_site_driveways`) for A/B comparisons.
+    pub site_driveways: bool,
     /// (`--audio-cues`; off by default: no tier, `--play` or `--play-look` turns it on)
     /// the procedural sound cues (eo-audio `synth`, `cues`): the residents' voices and
     /// car doors with `--npc-life`, the market's doors, checkout, trolleys and room
@@ -591,6 +608,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         underwater_habitats: false,
         cove_detail: false,
         floating_docks: true,
+        citywide_lakes: true,
         black_point_intertidal: false,
         black_point_rockweed: false,
         cove_pile_contact: false,
@@ -668,6 +686,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         animal_sounds: true, // `--no-animal-sounds`
         player_dna: None, // `--player-dna`
         supermarket: false, // `--supermarket`
+        gas_station: false, // `--gas-station`
+        aged_signs: true, // `--aged-signs` / `--no-aged-signs` (gated on `--gas-station`)
+        site_driveways: true, // `--site-driveways` / `--no-site-driveways` (gated on `--gas-station`)
         audio_cues: false, // `--audio-cues`
     };
     let mut tier = quality::Switches::default(); // `--quality` and the lighting switches, applied after the loop
@@ -961,6 +982,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-shadows" => a.look.shadows = false,
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--liquid-physics" | "--no-liquid-physics" => a.look.liquid_physics = s == "--liquid-physics",
+            "--liquid-micro" | "--no-liquid-micro" => a.look.liquid_micro = s == "--liquid-micro",
             "--no-ao" => a.look.ao = false, // no occlusion + bounce pass
             "--no-atlas2" => a.look.facade &= !eo_render::facade::RUN_ATLAS2, // facade
             "--no-probe" => a.look.facade &= !eo_render::facade::RUN_PROBE, // facade
@@ -1167,6 +1189,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--swim-waves" | "--no-swim-waves" | "--swim-current" | "--no-swim-current" | "--swim-surge" | "--no-swim-surge" | "--swim-entry" | "--no-swim-entry" | "--swim-rocks" | "--no-swim-rocks" => {}
             "--floating-docks" => a.floating_docks = true,
             "--no-floating-docks" => a.floating_docks = false,
+            "--citywide-lakes" => a.citywide_lakes = true,
+            "--no-citywide-lakes" => a.citywide_lakes = false,
             // canonical group 20: coastal & underwater habitats (`--underwater-habitats` / `--no-underwater-habitats`)
             "--underwater-habitats" => a.underwater_habitats = true,
             "--no-underwater-habitats" => a.underwater_habitats = false,
@@ -1235,7 +1259,15 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--market-brick`; on in the play look) Market Street's surveyed brick footways, read at startup
             | "--market-brick" | "--no-market-brick" => {}
             // the open-air car parks' paving and stalls (opt-in in every mode, not in the play look until it wins a blind A/B)
-            "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
+            "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-cinematic" | "--no-garage-cinematic" | "--garage-grime" | "--no-garage-grime" | "--ref-lookdev" | "--no-ref-lookdev" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
+            // the map's marks over its cartography (the pause map and the HUD radar): the garages with
+            // `--garage-structures`, the stations with `--subway`, the city's rail lines, the landmarks built this
+            // run (map_pois.rs); `--no-map-places` leaves out only the places built by hand, `--no-map-rail-lines`
+            // draws only the tunnel ways (with `--subway`), `--no-map-station-icons` the stations as dots,
+            // `--no-map-layers` no layer toggles, `--no-map-hide-lines` the transit lines shown from the start,
+            // `--no-map-palette` the marks' classic colours (`--map-palette-<harbor|signal|glass>` picks one),
+            // `--no-map-declutter` no clusters, `--no-map-walk-time` no distance on the cards
+            "--map-pois" | "--no-map-pois" | "--map-places" | "--no-map-places" | "--map-rail-lines" | "--no-map-rail-lines" | "--map-station-icons" | "--no-map-station-icons" | "--map-layers" | "--no-map-layers" | "--map-hide-lines" | "--no-map-hide-lines" | "--map-declutter" | "--no-map-declutter" | "--map-walk-time" | "--no-map-walk-time" | "--map-palette" | "--no-map-palette" | "--map-palette-harbor" | "--map-palette-signal" | "--map-palette-glass" => {}
             // (`--uv0-maps`, `--world-decals`) Phase 3 runtime `F_UV0_MAPS` hero auto-enable & Y-banded world weathering decals (default ON; `--no-*` kill-switches)
             "--uv0-maps" | "--no-uv0-maps" | "--world-decals" | "--no-world-decals" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
@@ -1277,6 +1309,12 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--car-rt-maps" | "--no-car-rt-maps" => eo_render::agents::set_car_rt_maps(s == "--car-rt-maps"),
             // (`--supermarket`; off by default) the walkable Bay Market (supermarket.rs).
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
+            // (`--gas-station`; off by default) the hand-built fuel station on 19th Avenue (gas_station.rs).
+            "--gas-station" | "--no-gas-station" => a.gas_station = s == "--gas-station",
+            // (`--aged-signs` / `--no-aged-signs`) coastal sign-aging shader kill switch (active only with `--gas-station`).
+            "--aged-signs" | "--no-aged-signs" => a.aged_signs = s == "--aged-signs",
+            // (`--site-driveways` / `--no-site-driveways`) surveyed commercial driveway cut kill switch (active only with `--gas-station`).
+            "--site-driveways" | "--no-site-driveways" => a.site_driveways = s == "--site-driveways",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
             // Universal soft NPC ground contact shadows (default on across all tiers; `--no-people-contact` restores prior output).
@@ -1474,6 +1512,9 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --garage-lights  With --garage-structures: the decks' luminaires, lit at all hours to the CBC egress minimum (opt-in)\n\
     --no-garage-deck-fill  With --garage-lights: no deck fill (the decks past the near luminaires' reach, and those seen from the street, unlit)\n\
     --no-garage-enclosure  With --garage-lights: unattenuated outdoor ambient inside garage storeys (no open-side enclosure scale)\n\
+    --no-garage-cinematic  With --garage-structures / --garage-lights: disable the cinematic garage lookdev pass (directional open-bay sidelight, motivated LED pools + soffit wash, burnished concrete roughness & saw-cut joints, 4 mm near-field contact AO, and zero-lift indoor glare)\n\
+    --no-garage-grime      With --garage-structures: disable aged concrete cracking, mortar patches, rust/efflorescence leaks, seepage puddles, floor drain grates, flaking traffic paint, lobby chewing gum, weathered steel bollards/bins, 3D wind-trap litter, column corner guards, fire cabinets, clearance bars, and convex ramp mirrors\n\
+    --ref-lookdev          Opt-in real-world reference-matched lookdev pass (Docs/GAME-REF-AUDIT.md): night garage ceiling falloff & moody exposure, anisotropic linear-LED grazing floor sheen, brushed metallic stainless lift doors/bins, warm California precast concrete & midday headroom, and tight near-field contact AO (--no-ref-lookdev off; default off)\n\
     --no-garage-deck-finish  With --garage-structures: the decks in the roof membrane they first took, unpainted (no bare concrete, no stall lines)\n\
     --no-garage-floor        With the deck finish: restore the earlier worn-concrete floor scan (#8f8b84, flat-roof seams included) instead of dirty concrete with mottle and oil pools\n\
     --no-garage-floor-decals With the garage floor: omit per-garage directional aisle tyre tracks and stall-centered oil drips from the decal grid (falls back to cell-grid oil pools)\n\
@@ -1484,6 +1525,15 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-garage-recorded-levels  With --garage-structures: a garage's decks from its height again where only the area guesses it (9 decks for any garage over 2,600 m2), not from its surveyed or recorded storeys (833 Mission St: 6 and the roof)\n\
     --no-garage-cores        With --garage-structures: no stair or elevator cores (the towers set in each garage's longest wall, their doors on every deck, a headhouse over the roof)\n\
     --no-garage-ceiling      With --garage-structures: the slab's underside in the deck's concrete and no beams, pipes or conduit under it (the built ceiling: each column's downstand beam across its stall rows, a run of pipes on hangers along each aisle, the luminaires' conduit)\n\
+    --no-map-pois           The pause map and the HUD radar without the garages' marks (with --garage-structures), the railway's stations (with --subway) and rail lines, nor the pause map's places and layer toggles\n\
+    --no-map-places         The pause map without its places built by hand (the landmarks this run builds, a fuel station: a badge and a name each, a click marks it and its teleport); the other marks as they are\n\
+    --no-map-rail-lines     The map's railway as before: only the tunnel ways (with --subway), BART blue and the rest Muni red, not every line of the city in its own colour (BART, Muni Metro, streetcar, cable car, Caltrain)\n\
+    --no-map-station-icons  The pause map's stations as dots, as before, not train badges in their lines' colours\n\
+    --no-map-layers         No layer toggles on the pause map (Landmarks, Stations, Transit lines, Parking, Fuel, each with its count, and the lines' key): every mark drawn, as before\n\
+    --no-map-hide-lines     The map's transit lines shown from the start, not hidden until the player shows them\n\
+    --map-palette-NAME      The map marks' palette: harbor (the default), signal or glass; --no-map-palette the classic colours, the freeways amber\n\
+    --no-map-declutter      Every place pin and mark label drawn, not clustered (a count badge, a click zooms in) or waiting for a closer zoom\n\
+    --no-map-walk-time      A pin's card without the distance and the walking time (California MUTCD walking speed, 3.5 ft/s)\n\
     --kerb-stalls  The metered kerbs' parallel stalls marked, T and L marks from the city's meter inventory (opt-in; parking plan P10)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
@@ -1525,6 +1575,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --portrait-dof       With --npc-hero or --player-dna, under the camera model: depth of field focused on the nearest hero's eyes (off in all presets)\n\
     --player-dna [ID]    People from the digital-human pack (external/human-dna), the player one of them; ID a preset or seed (off in all presets)\n\
     --supermarket        Walkable Bay Market at 2nd & Howard: UV0 PBR fixtures & goods, practicals, sliding doors (off in all presets; --interior-pbr: its interior shading)\n\
+    --gas-station        Hand-built fuel station on 19th Avenue: canopy, islands, dispensers, shop, interior, pylon, collision (off in all presets; --no-site-driveways: disable Lincoln Way curb cut)\n\
     --audio-cues         Synthesised sound cues: residents' voices & car doors (--npc-life), the market's doors, checkout & room tone (--supermarket) (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\
     --cine-camera        Cinematic camera response, tone, white balance, halation, flare & photo mode (--look, --photo-finish, --no-photo-mode,\n\
@@ -1765,7 +1816,7 @@ fn last_switch_in(args: &[String], name: &str) -> Option<bool> {
 }
 
 /// The last of `--<name>` and `--no-<name>` on the command line: on, off or not given.
-fn last_switch(name: &str) -> Option<bool> {
+pub(crate) fn last_switch(name: &str) -> Option<bool> {
     let args: Vec<String> = std::env::args().collect();
     last_switch_in(&args, name)
 }
@@ -1945,14 +1996,19 @@ pub struct World {
     /// shore rock's and before the house's (0 without it).
     pub supermarket_layer_count: u32,
     /// (`--park-aaa-assets`) Golden Gate Park UV0-mapped hero & CC0 GLB texture layers in the
-    /// kit texture array, after the market's and before the house's (0 without it).
+    /// kit texture array, after the market's and before the Phase 3 heroes', the gas station's and the house's (0 without it).
     pub park_aaa_layer_count: u32,
     /// (`--uv0-maps`) Phase 3 hero GLB (`station_modular`, `ggb_heroes`, `city_heroes`) UV0
     /// texture layers in the kit texture array, after park AAA and before the house's (0 when empty).
     pub hero_uv0_layer_count: u32,
+    /// (`--gas-station`) the fuel station's UV0 graphic/decal texture layers in the kit texture
+    /// array, after the Phase 3 heroes' (`hero_uv0_layer_count`) and before the house's (0 without it).
+    pub gas_station_layer_count: u32,
     /// (`--supermarket`) the walkable Bay Market and where its doors and objects are in the scene.
     pub supermarket: Option<Arc<supermarket::Supermarket>>,
     pub supermarket_handles: Option<supermarket::SupermarketSceneHandles>,
+    /// (`--gas-station`) the hand-built fuel station on 19th Avenue (gas_station.rs).
+    pub gas_station: Option<Arc<gas_station::GasStation>>,
     /// (`--subway-art`) the station art's objects in the scene's table (station.rs).
     pub station_objects: Option<(usize, usize)>,
     /// (`--subway-art`) base vertex index where `station` was appended to `scene.vertices`.
@@ -2004,6 +2060,9 @@ pub struct World {
     pub pier_piles: Option<Arc<eo_landmarks::waterfront::PierPiles>>,
     /// what the scene build added (LOD groups after the street's, the wire members).
     pub landmarks: Option<Arc<eo_render::landmarks::LandmarkStatic>>,
+    /// Citywide mapped SF inland lakes/lagoons/reservoirs (`eo-landmarks::InlandWater`),
+    /// shared by terrain carving, `LiquidBedSource` bank reflections, and `eo-player` water depth.
+    pub inland_water: Option<Arc<eo_landmarks::InlandWater>>,
     /// the far layer's cells (every building drawn as a building, in one cell each).
     pub hlod: Option<Arc<eo_render::hlod_bake::HlodSet>>,
     /// the distant trees, gathered on their own thread during the load.
@@ -2155,7 +2214,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     eo_props::arbor::set_arbor2(args.props2.arbor && args.props2.arbor2);
     // (`--leaf-fall`) before the props modules are built
     eo_render::props::set_leaf_fall(args.props2.leaf_fall);
-    let street_plan = args.streets.then(|| streets::spawn_plan(args.golden_gate_park && args.park_widths));
+    let use_site_driveways = args.gas_station && args.site_driveways;
+    if !use_site_driveways {
+        eo_street::set_site_driveways(vec![]);
+    }
+    let mut street_plan = (args.streets && !use_site_driveways)
+        .then(|| streets::spawn_plan(args.golden_gate_park && args.park_widths));
     let paths = DataPaths::discover()?;
     let street_maps_job = args.streets.then(|| spawn_street_maps(paths.repo_root.clone(), cache_dir(args)));
     // the detail sheet, decoded (or read from the cache) beside the load.
@@ -2173,6 +2237,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let t = Instant::now();
     let city = Arc::new(City::load(&paths)?);
     let city_ms = t.elapsed().as_secs_f64() * 1e3;
+    if use_site_driveways {
+        let find = |id: &str| city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == id);
+        let canopy = find(gas_station::CANOPY_ID).ok_or_else(|| anyhow::anyhow!("missing the fuel canopy's footprint ({})", gas_station::CANOPY_ID))?;
+        let shop = find(gas_station::SHOP_ID).ok_or_else(|| anyhow::anyhow!("missing the station shop's footprint ({})", gas_station::SHOP_ID))?;
+        eo_street::set_site_driveways(gas_station::surveyed_driveways(canopy, shop, &paths.repo_root)?);
+        street_plan = args.streets.then(|| streets::spawn_plan(args.golden_gate_park && args.park_widths));
+    }
     let t = Instant::now();
     let elevation = ElevationGrid::load(&paths)?;
     let elevation_ms = t.elapsed().as_secs_f64() * 1e3;
@@ -2191,7 +2262,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let opts = if args.landmarks2 { eo_landmarks::set::Options { access: args.landmark_access, ..Default::default() } } else { eo_landmarks::set::Options::off() };
         let opts = eo_landmarks::set::Options { bridge_detail: bridge_detail(), ..opts };
         let opts = eo_landmarks::set::Options { cove_detail: args.cove_detail, ..opts };
-        let opts = eo_landmarks::set::Options { floating_docks: opts.floating_docks && args.floating_docks, ..opts };
+        let opts = eo_landmarks::set::Options {
+            floating_docks: opts.floating_docks && args.floating_docks,
+            citywide_lakes: opts.citywide_lakes && args.citywide_lakes && args.look.water,
+            citywide_lakes_exclude_ggp: args.golden_gate_park,
+            ..opts
+        };
         std::thread::spawn(move || -> Result<eo_landmarks::LandmarkSet> {
             let ca = CaStandards::load(&p)?;
             eo_landmarks::LandmarkSet::build_with(&p.repo_root, &|x: f64, z: f64| g.sample(x, z), &ca, opts)
@@ -2219,7 +2295,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     eo_render::lawn_blades::cache::set_cache(lawn_cache_use(args));
     let standards = CaStandards::load(&paths)?;
     let mut kit_rx = None;
-    let kit_lib = if args.models || args.kit || args.beaver_house || args.supermarket { Some(KitLibrary::load()?) } else { None };
+    let mut kit_lib = if args.models || args.kit || args.beaver_house || args.supermarket || args.gas_station { Some(KitLibrary::load()?) } else { None };
+    if args.gas_station {
+        // (`--gas-station`) the station's photovoltaic finish, added in memory before any material resolves
+        gas_station::extend_kit(kit_lib.as_mut().expect("the kit library is loaded with the station"))?;
+    }
     let mut authored = if args.models {
         let constants = PlacementConstants::load()?;
         AuthoredSet::prepare(&paths.repo_root, &city, &elevation, kit_lib.as_ref().unwrap(), &constants)?
@@ -2350,11 +2430,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let rings: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
         landmark_claims.extend(w.buildings_over_cuts(&rings).into_iter().map(|i| city.buildings[i].id.trim_start_matches("sf-building-").to_string()));
     }
-    if args.golden_gate_park && args.landmarks {
+    if (args.golden_gate_park || args.park_conservatory) && args.landmarks {
         if args.park_conservatory {
             landmark_claims.extend(eo_landmarks::conservatory::KIOSKS.into_iter().map(str::to_owned));
+            landmark_claims.insert(eo_landmarks::conservatory::RECORD_ID.to_owned());
         }
-        landmark_claims.extend(eo_landmarks::park_buildings::RECORDS.into_iter().map(str::to_owned));
+        if args.golden_gate_park {
+            landmark_claims.extend(eo_landmarks::park_buildings::RECORDS.into_iter().map(str::to_owned));
+        }
     }
     let finishes = (args.beaver_house && args.house_finishes)
         .then(|| house::Finishes::load(&paths.repo_root, args))
@@ -2372,6 +2455,39 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let ground = |x, z| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |w| w.surface_at(x, z, None));
         Some(supermarket::Supermarket::load(record, &ground, &paths.repo_root, kit_lib.as_ref().unwrap(), &mut authored.materials)?)
     } else { None };
+    // (`--gas-station`) the hand-built fuel station on its lot, claimed from the kit and the far layer.
+    let mut gas_station_loaded = if args.gas_station {
+        let find = |id: &str| city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == id);
+        let canopy = find(gas_station::CANOPY_ID).ok_or_else(|| anyhow::anyhow!("missing the fuel canopy's footprint ({})", gas_station::CANOPY_ID))?;
+        let shop = find(gas_station::SHOP_ID).ok_or_else(|| anyhow::anyhow!("missing the station shop's footprint ({})", gas_station::SHOP_ID))?;
+        landmark_claims.insert(gas_station::CANOPY_ID.to_string());
+        landmark_claims.insert(gas_station::SHOP_ID.to_string());
+        if find(gas_station::PHANTOM_FOOTPRINT).is_some() {
+            // (`--gas-station`) the assessor footprint that would stand inside the store and across the
+            // rear forecourt: OpenStreetMap and the aerial show open ground there (gas_station.rs).
+            landmark_claims.insert(gas_station::PHANTOM_FOOTPRINT.to_string());
+            eprintln!("gas station: left out the footprint {} (no building there in OpenStreetMap or the aerial)", gas_station::PHANTOM_FOOTPRINT);
+        }
+        // Sample the continuous street-datum surface (`ground + road_lift`) rather
+        // than `surface_at` (which jumps by ~0.5 m between bare lot terrain and the
+        // north Lincoln Way sidewalk), so the forecourt slab follows the true lidar
+        // slope and meets all four 19th Ave & Lincoln Way driveway aprons flush.
+        let ground = |x, z| match &street_world {
+            Some(w) => w.ground(x, z) + w.o.road_lift,
+            None => elevation.ground(x, z),
+        };
+        let loaded = gas_station::GasStation::load(canopy, shop, &ground, &paths.repo_root, kit_lib.as_ref().unwrap(), &mut authored.materials)?;
+        if let Some(sw) = &street_world {
+            sw.refresh_site_openings();
+        }
+        Some(loaded)
+    } else {
+        eo_street::set_site_openings(vec![]);
+        if let Some(sw) = &street_world {
+            sw.refresh_site_openings();
+        }
+        None
+    };
     // (`--subway-art`, with `--subway`) Embarcadero station's baked art, on the layout the deck builds
     // on eo-net's ground (the elevation grid: game.rs `decks_of`), so the art stands on the collision.
     let mut station = if eo_landmarks::features::subway() && eo_landmarks::features::subway_art() {
@@ -2382,7 +2498,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // (`--park-aaa-assets`) Golden Gate Park Cycles-baked hero & CC0 scanned GLBs (strictly opt-in;
     // suppresses only procedural stand-ins whose GLBs actually loaded from disk).
     eo_landmarks::park_aaa::clear_anchors();
-    let mut park_aaa_loaded = if args.golden_gate_park && args.park_aaa_assets && kit_lib.is_some() {
+    let mut park_aaa_loaded = if (args.golden_gate_park || args.park_conservatory) && args.park_aaa_assets && kit_lib.is_some() {
         let loaded = park_aaa_assets::ParkAaaAssets::load(
             &paths.repo_root,
             args.park_conservatory,
@@ -2452,7 +2568,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let supermarket_maps = supermarket_loaded.as_mut().map(supermarket::Supermarket::take_texture_maps).unwrap_or_default();
     let supermarket_layer_count = supermarket_maps.len() as u32;
     let supermarket = supermarket_loaded.map(Arc::new);
-    // (`--park-aaa-assets`) Golden Gate Park UV0 maps: after the market's, before Phase 3 heroes & house.
+    // (`--park-aaa-assets`) Golden Gate Park UV0 maps: after the market's, before Phase 3 heroes, gas station & house.
     let park_aaa_maps = park_aaa_loaded.as_mut().map(park_aaa_assets::ParkAaaAssets::take_texture_maps).unwrap_or_default();
     let park_aaa_layer_count = park_aaa_maps.len() as u32;
     // (`--uv0-maps`) Phase 3 `F_UV0_MAPS` hero libraries (`station_modular`, `ggb_heroes`, `city_heroes`):
@@ -2489,6 +2605,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     }
     let hero_uv0_layer_count = hero_uv0.layer_count();
     let hero_uv0_maps = hero_uv0.take_all_maps();
+    // (`--gas-station`) Fuel station UV0 graphic/decal maps: after the Phase 3 heroes', before the house's.
+    let gas_station_maps = gas_station_loaded.as_mut().map(gas_station::GasStation::take_texture_maps).unwrap_or_default();
+    let gas_station_layer_count = gas_station_maps.len() as u32;
+    let gas_station = gas_station_loaded.map(Arc::new);
     let kit_prepare_ms = t.elapsed().as_secs_f64() * 1e3;
     laps.lap("load: kit prepare, house, station, park assets");
     let mut street_parts = None;
@@ -2520,10 +2640,18 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 + park_aaa_maps.len();
             hero_uv0.bind_all(&mut authored.materials, first);
         }
+        if !gas_station_maps.is_empty() {
+            let first = authored.materials.layers.len()
+                + usize::from(rock_maps.is_some())
+                + supermarket_maps.len()
+                + park_aaa_maps.len()
+                + hero_uv0_maps.len();
+            gas_station::GasStation::bind_texture_layers(&mut authored.materials, first);
+        }
         if house_has_scans {
             house::Scan::bind(
                 &mut authored.materials,
-                usize::from(rock_maps.is_some()) + supermarket_maps.len() + park_aaa_maps.len() + hero_uv0_maps.len(),
+                usize::from(rock_maps.is_some()) + supermarket_maps.len() + park_aaa_maps.len() + hero_uv0_maps.len() + gas_station_maps.len(),
             );
         }
         let layers = authored.materials.layers.clone();
@@ -2558,6 +2686,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     maps.extend(supermarket_maps);
                     maps.extend(park_aaa_maps);
                     maps.extend(hero_uv0_maps);
+                    maps.extend(gas_station_maps);
                     maps.extend(finish_maps);
                     (KitUpload::build(&maps), t.elapsed().as_secs_f64() * 1e3)
                 })
@@ -2703,20 +2832,54 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             lake_optics: args.park_lake_optics && args.park_materials,
         })?;
         (Some(Arc::new(site)), structures)
+    } else if args.park_conservatory && landmark_set.is_some() {
+        // Standalone `--park-conservatory` without `--golden-gate-park`: build the Conservatory of Flowers
+        // glasshouse, its lily pools & projection kiosks, and its entrance garden beds directly.
+        let mut structures = Vec::new();
+        if let Some(rec) = city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == eo_landmarks::conservatory::RECORD_ID) {
+            let ring: Vec<[f64; 2]> = rec.ring.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+            let ground = |x: f64, z: f64| match &street_world {
+                Some(sw) => sw.surface_at(x, z, None).max(sw.carpet_y(x, z)),
+                None => elevation.ground(x, z),
+            };
+            structures.extend(eo_landmarks::conservatory::build(&ring, &ground));
+            for id in eo_landmarks::conservatory::KIOSKS {
+                if let Some(k) = city.buildings.iter().find(|b| b.id.trim_start_matches("sf-building-") == id) {
+                    let kring: Vec<[f64; 2]> = k.ring.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+                    structures.push(eo_landmarks::conservatory::kiosk(&format!("conservatory:projection-kiosk-{id}"), &kring, &ground));
+                }
+            }
+            if let Ok(garden) = eo_landmarks::conservatory_garden::build(
+                &paths.repo_root,
+                &ground,
+                eo_landmarks::conservatory_garden::Bedding { detail: args.park_flower_detail, birds: false, turf_ground: None },
+            ) {
+                structures.extend(garden.surfaces);
+            }
+        }
+        (None, structures)
     } else { (None, Vec::new()) };
+    let inland_water = landmark_set.as_ref().and_then(|s| s.inland_water.clone());
     // The street ground (eo-street `ground_overlay`) must stand down wherever coastal
-    // water press OR Golden Gate Park's carved lakes/shorelines/bridge banks own the terrain,
-    // otherwise uncarved raw-DEM triangles float over Blue Heron Lake and bridge abutments.
+    // water press, Golden Gate Park's carved lakes/shorelines/bridge banks, OR citywide
+    // mapped lakes own the terrain, otherwise uncarved raw-DEM triangles float over water.
     if let Some(sw) = &street_world
-        && (press.is_some() || park.is_some())
+        && (press.is_some() || park.is_some() || inland_water.is_some())
     {
         let p = press.clone();
         let g = sw.terrain.grid.clone();
         let park_water = park.clone();
+        let city_water = inland_water.clone();
         sw.set_ground_water(Arc::new(move |x, z| {
             if park_water
                 .as_ref()
                 .is_some_and(|site| site.suppresses_street_ground(x, z))
+            {
+                return true;
+            }
+            if city_water
+                .as_ref()
+                .is_some_and(|iw| iw.near_water(x, z, 2.0))
             {
                 return true;
             }
@@ -2933,6 +3096,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             site.ground_y(x as f64, z as f64, base) as f32
         }))
     } else { carpet_fn };
+    let carpet_fn: Option<Box<dyn Fn(f32, f32) -> f32 + Sync + '_>> = if let Some(iw) = &inland_water {
+        Some(Box::new(move |x, z| {
+            let base = carpet_fn.as_ref().map_or_else(|| elev.ground(x as f64, z as f64), |f| f(x, z) as f64);
+            iw.ground_under_water(x as f64, z as f64, base) as f32
+        }))
+    } else { carpet_fn };
     // the tunnels' open cuts and portal canopies (`--structures --tunnels`; none otherwise) cut the terrain.
     let terrain_cuts = structures_job.as_ref().and_then(|j| j.world()).map(|w| w.as_ref());
     // (`--garage-structures`) the garages the kit draws stand on their own ground deck: the terrain
@@ -2947,6 +3116,28 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             Some(Arc::new(eo_structures::cut_ground::CutIndex::new(cuts)))
         }
         _ => None,
+    };
+    // Refine 2 m terrain patches around all mapped citywide inland lakes (and merge with GGP
+    // `park.terrain_patches` when present) so coarse 8 m or pre-existing uncarved DEM triangles
+    // never poke through lake surfaces in any quality tier.
+    let lake_patches = {
+        let mut p = park.as_ref().map(|s| s.terrain_patches.clone());
+        if let Some(iw) = &inland_water {
+            match p.as_mut() {
+                Some(existing) => existing.extend_banks(iw.lake_bounds()),
+                None => {
+                    let grid = eo_render::scene::terrain_detail::Lattice {
+                        ox: elevation.meta.origin_x,
+                        oz: elevation.meta.origin_z,
+                        cell: elevation.meta.cell_size,
+                        width: elevation.meta.width as i64,
+                        height: elevation.meta.height as i64,
+                    };
+                    p = Some(eo_render::scene::terrain_detail::ParkPatches::new(grid, [0.0, 0.0, -1.0, -1.0], iw.lake_bounds()));
+                }
+            }
+        }
+        p
     };
     let mut scene = build_scene_with_park_patches(&SceneInputs { // mut (the landmarks are appended)
         city: &city,
@@ -2963,7 +3154,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         skip_building: if landmark_claims.is_empty() { None } else { Some(&skip_claimed) },
         ground_tone: if cover.is_some() { Some(&ground_tone_fn) } else { None },
         smooth_terrain: args.landmarks && args.landmarks2,
-    }, CutSources { structures: terrain_cuts, extra: garage_cuts.as_deref() }, park.as_ref().map(|p| &p.terrain_patches))?;
+    }, CutSources { structures: terrain_cuts, extra: garage_cuts.as_deref() }, lake_patches.as_ref())?;
     if args.park_materials && let (Some(site), Some(cover)) = (&park, &cover) {
         site.tag_terrain(&mut scene, cover, land.as_deref());
     }
@@ -2979,6 +3170,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let house_vertex_base = scene.vertices.len();
     if let Some(house) = &house { house.append(&mut scene, &authored.materials, args.house_photo_lod); }
     let supermarket_handles = supermarket.as_ref().map(|sm| sm.append(&mut scene, &authored.materials)); // (`--supermarket`)
+    let gas_station_objects = gas_station.as_ref().map(|gs| gs.append(&mut scene, &authored.materials)); // (`--gas-station`)
+    if let Some((first, last)) = gas_station_objects {
+        eprintln!("gas station: {last} objects drawn ({first}..{last})");
+    }
     let station_vertex_base = scene.vertices.len();
     let station_objects = station.as_ref().map(|st| st.append(&mut scene, &authored.materials)); // (`--subway-art`)
     let station_zone = station.as_ref().map(station::Station::zone);
@@ -3076,7 +3271,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 .unwrap_or_else(|| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |sw| sw.carpet_y(x, z)))
         };
         let ferry_base_y = args.landmarks2.then(|| city_heroes::ferry_building_base_y(&ferry_level));
-        let conservatory_ring: Option<Vec<[f64; 2]>> = (args.golden_gate_park && args.park_conservatory)
+        let conservatory_ring: Option<Vec<[f64; 2]>> = args.park_conservatory
             .then(|| {
                 city.buildings
                     .iter()
@@ -3351,7 +3546,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, hero_faregate_leaves, hero_faregate_beacons, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, inland_water, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades, gas_station_layer_count, gas_station }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
@@ -3534,6 +3729,9 @@ fn main() -> Result<()> {
     eo_kit::garages::set_lights(last_switch("garage-lights").unwrap_or(false));
     eo_render::garage_lights::set_deck_fill(last_switch("garage-deck-fill").unwrap_or(true));
     eo_render::garage_lights::set_enclosure(last_switch("garage-enclosure").unwrap_or(true));
+    eo_render::garage_lights::set_cinematic(last_switch("garage-cinematic").unwrap_or(true));
+    eo_render::garage_lights::set_ref_lookdev(last_switch("ref-lookdev").unwrap_or(false));
+    eo_kit::garages::set_grime(last_switch("garage-grime").unwrap_or(true));
     eo_kit::garages::set_deck_finish(last_switch("garage-deck-finish").unwrap_or(true));
     eo_render::cc0::set_garage_floor(last_switch("garage-floor").unwrap_or(true));
     eo_render::cc0_decals::set_garage_floor_decals(last_switch("garage-floor-decals").unwrap_or(true));
@@ -3546,6 +3744,12 @@ fn main() -> Result<()> {
     eo_kit::garages::set_cores(last_switch("garage-cores").unwrap_or(true));
     eo_kit::garages::set_ceiling(last_switch("garage-ceiling").unwrap_or(true));
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
+    // `--subway` / `--no-subway`: the underground stations, a world switch (eo-landmarks `features::subway`,
+    // which the station's decks, the map's marks and the bench read). Read here, before any mode builds a
+    // world, as the garage switches are; `parse_args` reads it again for the modes that run it.
+    if let Some(on) = last_switch("subway") {
+        eo_landmarks::features::set_subway(on);
+    }
     eo_street::options::set_streetscape(streetscape());
     eo_street::options::set_sidewalk_blend(sidewalk_blend());
     eo_street::options::set_driveway_cuts(driveway_cuts());
@@ -3849,6 +4053,17 @@ mod tests {
         assert!(!args(&["--no-liquid-physics"]).look.liquid_physics);
         assert!(args(&["--no-liquid-physics", "--liquid-physics"]).look.liquid_physics);
         assert!(!args(&["--liquid-physics", "--no-liquid-physics"]).look.liquid_physics);
+    }
+
+    #[test]
+    fn liquid_micro_and_citywide_lakes_default_on_with_kill_switches() {
+        let args = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        assert!(args(&[]).look.liquid_micro);
+        assert!(!args(&["--no-liquid-micro"]).look.liquid_micro);
+        assert!(args(&["--no-liquid-micro", "--liquid-micro"]).look.liquid_micro);
+        assert!(args(&[]).citywide_lakes);
+        assert!(!args(&["--no-citywide-lakes"]).citywide_lakes);
+        assert!(args(&["--no-citywide-lakes", "--citywide-lakes"]).citywide_lakes);
     }
 
     #[test]

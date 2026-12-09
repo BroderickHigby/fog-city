@@ -728,6 +728,7 @@ pub fn plan_kit_building(kc: &KitCity, streets: Option<&eo_street::StreetWorld>,
     crate::garage_ceiling::build(&mut planned, rec); // (`--garage-ceiling`) the beams over them, the services, the conduit
     crate::garage_stalls::letter_signs(&mut planned); // (`--garage-cores`) the lift lobbies' signs' words
     crate::garage_stalls::paint(&mut planned, rec, sw.o.marking_lift);
+    crate::garage_clutter::build(&mut planned, rec); // (`--garage-grime`) wind-trap urban litter & gritty utility hardware
     Some(planned)
 }
 

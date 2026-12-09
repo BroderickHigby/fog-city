@@ -326,11 +326,21 @@ pub(super) fn bridge_walk(access: Option<&eo_landmarks::access::AccessSet>, elev
 }
 
 /// Coastal walk surfaces are part of the base world. Expanded crowds also
-/// visit the optional plaza and pier routes.
+/// visit the optional plaza and pier routes. When `--gas-station` is active,
+/// the clipped lot's concrete forecourt slab is included so walkers near the
+/// aprons never sink onto the cut terrain underneath.
 pub(crate) fn walker_decks(world: &World, crowd: bool) -> Option<Arc<eo_agents::feed::Decks>> {
     let mut floors = if crowd { world.footway_decks.as_ref().clone() } else { Vec::new() };
     for promenade in &world.promenades {
         floors.extend_from_slice(&promenade.walk);
+    }
+    if let Some(gs) = &world.gas_station {
+        floors.extend(
+            gs.collision
+                .walk
+                .iter()
+                .map(|tri| tri.map(|p| p.map(|v| v as f32))),
+        );
     }
     (!floors.is_empty()).then(|| Arc::new(eo_agents::feed::Decks::new(floors)))
 }
@@ -1749,6 +1759,7 @@ impl AgentRuntime {
         let city = self.city.clone();
         let paths = world.paths.clone();
         let street = world.street.as_ref().map(|s| s.world.clone());
+        let gas_station_lot = world.gas_station.as_ref().map(|gs| gs.lot_ring_xz());
         let plazas_out = self.plazas.clone();
         // The structure level of each way (`--structures`; empty otherwise, which leaves the sim as it was).
         let structures = self.structures.clone();
@@ -1837,10 +1848,39 @@ impl AgentRuntime {
                     if corridors.is_some() && !connected_decks {
                         source.without_roads(|r| corridor::EXCLUSIVE.contains(&r.name.as_str()));
                     }
+                    if let Some(lot) = gas_station_lot {
+                        // (`--gas-station`) Drop lot-internal OSM service driveways & wash-bay ways
+                        // inside the clipped station parcel so ambient traffic & walkers stay on the
+                        // public 19th Ave / Lincoln Way streets and sidewalks instead of clipping
+                        // through pump islands or the drive-through car wash tunnel.
+                        let hits_lot = |pts: &[[f64; 2]]| {
+                            pts.iter().any(|p| eo_street::point_in_ring(p[0], p[1], &lot))
+                                || pts.windows(2).any(|w| {
+                                    eo_street::point_in_ring(
+                                        (w[0][0] + w[1][0]) * 0.5,
+                                        (w[0][1] + w[1][1]) * 0.5,
+                                        &lot,
+                                    )
+                                })
+                        };
+                        source.without_roads(|r| r.highway == "service" && hits_lot(&r.points));
+                    }
                     if let Some(c) = &city {
                         // `--crowd`: the fronts, the walks of their own and the plazas', the
                         // drawn walks and kerbs, the mapped crosswalks.
                         let mut walks = walk_paths(&paths, c);
+                        if let Some(lot) = gas_station_lot {
+                            walks.retain(|w| {
+                                !w.points.iter().any(|p| eo_street::point_in_ring(p[0], p[1], &lot))
+                                    && !w.points.windows(2).any(|s| {
+                                        eo_street::point_in_ring(
+                                            (s[0][0] + s[1][0]) * 0.5,
+                                            (s[0][1] + s[1][1]) * 0.5,
+                                            &lot,
+                                        )
+                                    })
+                            });
+                        }
                         let mut sections = vec![];
                         let mut zebras = vec![];
                         if let Some(sw) = &street {
@@ -3085,6 +3125,120 @@ impl AgentRuntime {
     /// The camera as the simulation's focus: (x, z, view yaw atan2(dx, dz)).
     pub fn focus_of(eye: Vec3, forward: Vec3) -> [f64; 3] {
         [eye.x as f64, eye.z as f64, (forward.x as f64).atan2(forward.z as f64)]
+    }
+
+    /// Append live liquid wakes for nearby moving AI vehicles (on wet streets) and moving AI
+    /// pedestrians (on wet streets or beaches) within the Cascade 0/1 sliding window.
+    /// Zero per-frame heap allocations; prioritizes Cascade 1 near-field (`<= 18 m`) first.
+    pub fn append_liquid_impulses(
+        &self,
+        eye: Vec3,
+        wetness: f32,
+        shore: Option<&eo_water::field::ShoreField>,
+        out: &mut Vec<eo_render::liquid::LiquidImpulse>,
+        max_out: usize,
+    ) {
+        if !self.opts.on || out.len() >= max_out {
+            return;
+        }
+        let wet_streets = wetness > 0.10;
+        if !wet_streets && shore.is_none() {
+            return;
+        }
+        let Some(lib) = self.lib.as_deref() else {
+            return;
+        };
+        let list: &[GpuAgent] = if !self.posed_agents.is_empty() {
+            &self.posed_agents
+        } else if !self.interp_drawn.is_empty() {
+            &self.interp_drawn
+        } else if let Some(last) = self.last.as_deref() {
+            last.as_slice()
+        } else {
+            return;
+        };
+        const NEAR_R2: f32 = 18.0 * 18.0;
+        const FAR_R2: f32 = 84.0 * 84.0;
+        for pass in 0..2 {
+            let (min_r2, max_r2) = if pass == 0 { (0.0, NEAR_R2) } else { (NEAR_R2, FAR_R2) };
+            for a in list {
+                if out.len() >= max_out {
+                    return;
+                }
+                let dx = a.pos[0] - eye.x;
+                let dz = a.pos[2] - eye.z;
+                let d2 = dx * dx + dz * dz;
+                if d2 < min_r2 || d2 > max_r2 {
+                    continue;
+                }
+                let Some(model) = lib.models.get(a.model as usize) else {
+                    continue;
+                };
+                if model.class == eo_agents::CLASS_VEHICLE {
+                    if !wet_streets || (a.flags & eo_render::agents::FLAG_PARKED) != 0 || a.speed < 0.35 {
+                        continue;
+                    }
+                    let fwd3 = glam::Quat::from_array(a.rot) * Vec3::Z;
+                    let fwd = glam::Vec2::new(fwd3.x, fwd3.z).normalize_or_zero();
+                    let right = glam::Vec2::new(-fwd.y, fwd.x);
+                    let vx = fwd.x * a.speed;
+                    let vz = fwd.y * a.speed;
+                    let vy = -0.18 * wetness;
+                    let str_v = ((0.42 + 0.065 * a.speed).min(1.25)) * wetness;
+                    if pass == 0 {
+                        // Near Cascade 1 core: individual front & rear tire tracks
+                        for (fx, rx) in [(1.35_f32, -0.82_f32), (1.35, 0.82), (-1.35, -0.82), (-1.35, 0.82)] {
+                            if out.len() >= max_out {
+                                return;
+                            }
+                            let off = fwd * fx + right * rx;
+                            out.push(eo_render::liquid::LiquidImpulse::new(
+                                [a.pos[0] + off.x, a.pos[1], a.pos[2] + off.y],
+                                0.44,
+                                [vx, vy, vz],
+                                str_v,
+                            ));
+                        }
+                    } else {
+                        // Outer Cascade 0 ring: front & rear axle wakes to conserve impulse slots
+                        for fx in [1.35_f32, -1.35] {
+                            if out.len() >= max_out {
+                                return;
+                            }
+                            let off = fwd * fx;
+                            out.push(eo_render::liquid::LiquidImpulse::new(
+                                [a.pos[0] + off.x, a.pos[1], a.pos[2] + off.y],
+                                0.72,
+                                [vx, vy, vz],
+                                str_v * 0.9,
+                            ));
+                        }
+                    }
+                } else if model.class == eo_agents::CLASS_PERSON {
+                    if a.speed < 0.20 {
+                        continue;
+                    }
+                    let near_beach = shore.is_some_and(|sf| sf.signed_exact(a.pos[0] as f64, a.pos[2] as f64) > -18.0);
+                    if !wet_streets && !near_beach {
+                        continue;
+                    }
+                    let fwd3 = glam::Quat::from_array(a.rot) * Vec3::Z;
+                    let fwd = glam::Vec2::new(fwd3.x, fwd3.z).normalize_or_zero();
+                    let right = glam::Vec2::new(-fwd.y, fwd.x);
+                    let phase = a.anim * std::f32::consts::TAU;
+                    let step_side = if phase.sin() >= 0.0 { 1.0_f32 } else { -1.0 };
+                    let stomp = 0.24 + 0.52 * phase.cos().abs();
+                    let off = right * (0.14 * step_side) + fwd * (0.12 * phase.sin());
+                    let scale = if near_beach { 1.0 } else { wetness };
+                    out.push(eo_render::liquid::LiquidImpulse::new(
+                        [a.pos[0] + off.x, a.pos[1], a.pos[2] + off.y],
+                        0.34,
+                        [fwd.x * a.speed, -stomp, fwd.y * a.speed],
+                        (0.55 + 0.22 * a.speed.min(2.5)) * scale,
+                    ));
+                }
+            }
+        }
     }
 }
 

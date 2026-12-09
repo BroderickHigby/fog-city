@@ -1894,6 +1894,61 @@ const SOCKET_D_M: f64 = 0.2;
 const PILASTER_W_M: f64 = 0.9;
 const PILASTER_PROUD_M: f64 = 0.35;
 const PILASTER_TOP_CLEAR_M: f64 = 5.5;
+/// Plan ellipse of the Golden Gate Bridge South Pier concrete protection fender
+/// on the active ground plan (Strauss 1937: 311 x 170 ft outside when `fender2`
+/// is on, matching `eo_water::obstacles::south_fender` and `golden_gate::build_at`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SouthFender {
+    /// South pier centre on the scaled ground plan `[x, z]` (m).
+    pub centre: [f64; 2],
+    /// Unit vector along the bridge axis (south pier -> north pier).
+    pub axis: [f64; 2],
+    /// Unit vector across the bridge (`[-axis.z, axis.x]`).
+    pub across: [f64; 2],
+    /// Outer semi-axis across the bridge (m).
+    pub r_across: f64,
+    /// Outer semi-axis along the bridge (m).
+    pub r_along: f64,
+}
+
+impl SouthFender {
+    /// Whether `(x, z)` lies inside or within `margin_m` of the outer wall of
+    /// the South Pier concrete protection fender ellipse.
+    #[inline]
+    pub fn contains(&self, x: f64, z: f64, margin_m: f64) -> bool {
+        let dx = x - self.centre[0];
+        let dz = z - self.centre[1];
+        let al = dx * self.axis[0] + dz * self.axis[1];
+        let ac = dx * self.across[0] + dz * self.across[1];
+        let a = (self.r_across + margin_m).max(1e-6);
+        let b = (self.r_along + margin_m).max(1e-6);
+        (ac / a).powi(2) + (al / b).powi(2) <= 1.0
+    }
+}
+
+/// The Golden Gate Bridge South Pier concrete protection fender on the active
+/// ground plan (`suspension::features().fender2`).
+pub fn south_fender() -> SouthFender {
+    south_fender_with(suspension::features().fender2)
+}
+
+/// The South Pier concrete protection fender for the chosen `fender2` pass.
+pub fn south_fender_with(fender2: bool) -> SouthFender {
+    let g = &LandmarksJs::get().golden_gate;
+    let s = g.supports["southPier"].centre;
+    let n = g.supports["northPier"].centre;
+    let l = (n[0] - s[0]).hypot(n[1] - s[1]).max(1e-6);
+    let axis = [(n[0] - s[0]) / l, (n[1] - s[1]) / l];
+    let across = [-axis[1], axis[0]];
+    let (r_across, r_along) = if fender2 {
+        let gs = eo_data::groundscale::scale();
+        (FENDER_FT[0] * 0.3048 * gs / 2.0, FENDER_FT[1] * 0.3048 * gs / 2.0)
+    } else {
+        (FENDER_OUTER_M[0] / 2.0, FENDER_OUTER_M[1] / 2.0)
+    };
+    SouthFender { centre: s, axis, across, r_across, r_along }
+}
+
 const FENDER_OUTER_M: [f64; 2] = [110.0, 52.0];
 const FENDER_WALL_TOP_M: f64 = 10.0 * 0.3048;
 const FENDER_TOP_M: f64 = 4.5;

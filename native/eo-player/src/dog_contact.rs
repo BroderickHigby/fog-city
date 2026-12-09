@@ -193,7 +193,10 @@ impl DogBody {
             }
             let first = pair.collider1 == self.collider;
             let other = if first { pair.collider2 } else { pair.collider1 };
-            let groups = physics.colliders[other].collision_groups().memberships;
+            // A collider removed since the last physics step keeps its pair until
+            // the next one: skip it, as traffic_contact does.
+            let Some(other) = physics.colliders.get(other) else { continue };
+            let groups = other.collision_groups().memberships;
             if groups.contains(layer::VEHICLE) && pair.total_impulse_magnitude() > mass * 1.1 {
                 // A vehicle contact changing speed by over 1.1 m/s knocks the dog off balance.
                 self.struck |= self.unbalanced == 0;

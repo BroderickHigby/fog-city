@@ -143,7 +143,8 @@ fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
     // (`--liquid-physics`) Live SWE 4-channel liquid phase memory (`wet, film, foam, strand`)
     // replaces the static height-keyed grey slab with wave-driven porous darkening,
     // sand-ripple trough pooling, glossy receding mirror film, and bubble-lace strandlines.
-    if (lq_coastal_active()) {
+    // Early-out outside the active swash band (`shore in -25..38 m`) to skip SWE reads on dry dunes.
+    if (lq_coastal_active() && shore > -25.0 && shore < 38.0) {
         let lq_w = lq_window_w(wp.xz);
         if (lq_w > 0.01) {
             let ph = lq_phase(wp.xz);
@@ -191,8 +192,8 @@ fn lm_beach_swash_wet(s: ptr<function, Surface>, wp: vec3<f32>, shore: f32) {
                 // Delicate receding bubble-lace strandline deposited ONLY along freshly gleaming receding film
                 let lace_n = lm_mx_noise(vec3<f32>(wp.x * 2.8, wp.z * 2.8, 3.7)) * 0.55
                     + lm_mx_noise(vec3<f32>(wp.x * 9.2, wp.z * 9.2, 9.1)) * 0.45;
-                let fresh_edge = lm_ss(0.24, 0.62, ph.g) * lm_ss(0.16, 0.48, ph.a);
-                let strand_k = clamp((ph.a * 0.75 + ph.b * 0.28) * fresh_edge * lm_ss(0.38, 0.78, lace_n) * (1.0 - sub) * lq_w, 0.0, 0.58);
+                let fresh_edge = lm_ss(0.26, 0.64, ph.g) * lm_ss(0.18, 0.50, ph.a);
+                let strand_k = clamp((ph.a * 0.68 + ph.b * 0.22) * fresh_edge * lm_ss(0.44, 0.82, lace_n) * (1.0 - sub) * lq_w, 0.0, 0.48);
                 if (strand_k > 0.01) {
                     (*s).albedo = mix((*s).albedo, vec3<f32>(0.85, 0.89, 0.92), strand_k);
                     (*s).rough = mix((*s).rough, 0.36, strand_k);

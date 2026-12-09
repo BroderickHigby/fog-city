@@ -2905,16 +2905,17 @@ impl SkyGpu {
         let shop_n = s.shops.as_ref().filter(|_| (o.shop_light > 0 || o.neon_lights || s.has_interior_shops || s.has_garage_lights) && o.lights).map(|(_, n)| *n).unwrap_or(0);
         let shop_k = if shop_n > 0 && (o.shop_light > 0 || o.neon_lights) { lamp_k * crate::rooms::drive_ramp(f.model.sun.altitude_deg, f.hour, crate::rooms::dusk_ramp()).0[0] as f64 } else { 0.0 };
         let shop_bits = if shop_n > 0 && o.shop_light > 0 { crate::shop_lights::SKY_SHOPS | if o.shop_light >= 2 { crate::shop_lights::SKY_SHOPS_FAR } else { 0 } } else { 0 };
-        // (`--supermarket`, `--interior-volumes`) interior practicals, lit day and night: by day at an indoor
-        // commercial level that holds against daylight exposure, by night at the lamps' scale; inside a
-        // fixed-exposure underground station (`s.station`), stay calibrated to `STATION_EXPOSURE` day and night.
-        // (`--deck-sun`) the day level reads the deck's mean beam under a continuous overcast deck.
+        // (`--supermarket`, `--interior-volumes`, `--gas-station`) interior practicals (`interior_k`), lit day and
+        // night: by day at an indoor commercial level that holds against daylight exposure, by night at the lamps'
+        // scale; inside a fixed-exposure underground station (`s.station`), stay calibrated to `STATION_EXPOSURE`
+        // day and night. Exterior dusk-to-dawn photocell practicals (`interior_night_k`: 0 in full sun, smooth
+        // dusk/night ramp via `terms.lamps_on`).
         let eff_beam = if o.deck_sun {
             eo_sky::night::deck_mean_beam(&terms.weather, f.model.sun.altitude_deg)
         } else {
             eo_sky::night::mean_beam(&terms.weather)
         };
-        let interior_k = if shop_n > 0 && s.has_interior_shops {
+        let (interior_k, interior_night_k) = if shop_n > 0 && s.has_interior_shops {
             let day_g = eo_sky::night::key_on_ground(f) * eff_beam + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV);
             let day_k = 0.022 * (0.45 + 0.55 * day_g).max(0.75);
             let night_k = lamp_k * 0.48;
@@ -2922,9 +2923,9 @@ impl SkyGpu {
             let nt = terms.lamps_on.clamp(0.0, 1.0);
             let base_k = day_k * (1.0 - nt) + night_k * nt;
             let st_k = 0.028;
-            base_k * (1.0 - st_w) + st_k * st_w
+            (base_k * (1.0 - st_w) + st_k * st_w, night_k * nt)
         } else {
-            0.0
+            (0.0, 0.0)
         };
         let veh = if o.lights { terms.vehicle_lamps } else { 0.0 };
         let moon = terms.moon;
@@ -3148,7 +3149,7 @@ impl SkyGpu {
             led: if s.led { led_params().0 } else { [0.0; 4] },
             led_key: if s.led { led_params().1 } else { [0.0; 4] },
             shops: [shop_n as f32, shop_k as f32, f.hour.rem_euclid(24.0) as f32, crate::shop_lights::reach_m(o.shop_light) as f32],
-            interior: [interior_k as f32, crate::shop_lights::reach_m(1) as f32, 0.0, 0.0],
+            interior: [interior_k as f32, crate::shop_lights::reach_m(1) as f32, interior_night_k as f32, 0.0],
         };
         queue.write_buffer(&self.lt_params, 0, &bytemuck::bytes_of(&p)[..self.lt_params_len]);
         let mut bw: Vec<[f32; 4]> = if bloom_level_count() == CAM_BLOOM_LEVELS && camera_on(&o) {

@@ -559,14 +559,10 @@ fn resample(chain: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
 }
 
 /// Whether the offset curves at any of `ns` run backwards somewhere.
-fn folds(p: &[[f64; 2]], tang: &[[f64; 2]], ns: &[f64]) -> bool {
-    let nrm = |t: [f64; 2]| {
-        let l = (t[0] * t[0] + t[1] * t[1]).sqrt().max(1e-9);
-        [t[1] / l, -t[0] / l]
-    };
+fn folds(p: &[[f64; 2]], normals: &[[f64; 2]], ns: &[f64]) -> bool {
     ns.iter().any(|&n| {
         (0..p.len() - 1).any(|i| {
-            let (na, nb) = (nrm(tang[i]), nrm(tang[i + 1]));
+            let (na, nb) = (normals[i], normals[i + 1]);
             let a = [p[i][0] + na[0] * n, p[i][1] + na[1] * n];
             let b = [p[i + 1][0] + nb[0] * n, p[i + 1][1] + nb[1] * n];
             let t = [p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]];
@@ -577,9 +573,21 @@ fn folds(p: &[[f64; 2]], tang: &[[f64; 2]], ns: &[f64]) -> bool {
 
 /// The strips of every mapped beach.
 pub fn build_strips(field: &ShoreField, beaches: &[Beach]) -> Vec<Strip> {
+    // Only beaches that the Pacific hand-over (`surf_cover`) can reach build a
+    // strip; bay beaches keep the sea's analytic surf (`PACIFIC_SHARE`).
+    // Filtering up front stops a Pacific beach from chaining across adjacent
+    // bay beaches into enclosed harbour basins (field.rs: beach weight > 0.85
+    // reaches at most signed + 140 m plus chamfer rounding from a beach).
+    let pacific_reach = RING_PACIFIC_M[0] + 140.0 + 30.0;
+    let beaches: Vec<Beach> = beaches
+        .iter()
+        .filter(|b| b.polygon.iter().any(|q| ocean_share(q[0] - pacific_reach) > PACIFIC_SHARE[0]))
+        .cloned()
+        .collect();
     if beaches.is_empty() {
         return vec![];
     }
+    let beaches = &beaches;
     let mut strips = vec![];
     for chain in zero_chains(field) {
         if chain.len() < 4 {
@@ -616,7 +624,7 @@ pub fn build_strips(field: &ShoreField, beaches: &[Beach]) -> Vec<Strip> {
             let mut climate = Climate::pacific();
             climate.n_max = RING_BAY_M[0] + (RING_PACIFIC_M[0] - RING_BAY_M[0]) * share + RING_MARGIN_M;
             let p = gauss_smooth(&raw, 10.0 / SAMPLE_M);
-            let mut tang: Vec<[f64; 2]> = (0..p.len())
+            let raw_tang: Vec<[f64; 2]> = (0..p.len())
                 .map(|k| {
                     let a = p[k.saturating_sub(1)];
                     let b = p[(k + 1).min(p.len() - 1)];
@@ -625,32 +633,30 @@ pub fn build_strips(field: &ShoreField, beaches: &[Beach]) -> Vec<Strip> {
                     [t[0] / l, t[1] / l]
                 })
                 .collect();
+            // offshore: toward the larger signed distance (oriented before fold-checking
+            // so `folds` tests the true seaward `n_max` and landward `N_LAND_M`).
+            let mut votes = 0.0;
+            for (q, t) in p.iter().zip(&raw_tang) {
+                let nr = [t[1], -t[0]];
+                votes += field.signed_at(q[0] + nr[0] * 30.0, q[1] + nr[1] * 30.0) - field.signed_at(q[0] - nr[0] * 30.0, q[1] - nr[1] * 30.0);
+            }
+            let sign = if votes < 0.0 { -1.0 } else { 1.0 };
             // the normals bend slowly: the offsets out to n_max (and onto the sand) never fold
-            let raw_tang = tang.clone();
+            let mut normals = Vec::new();
             let mut sigma = (climate.n_max * 0.35).max(40.0);
-            for _ in 0..12 {
-                tang = gauss_smooth(&raw_tang, sigma / SAMPLE_M);
-                if !folds(&p, &tang, &[N_LAND_M, climate.n_max]) {
+            for _ in 0..16 {
+                let tang = gauss_smooth(&raw_tang, sigma / SAMPLE_M);
+                normals = tang
+                    .iter()
+                    .map(|t| {
+                        let l = (t[0] * t[0] + t[1] * t[1]).sqrt().max(1e-9);
+                        [sign * t[1] / l, -sign * t[0] / l]
+                    })
+                    .collect();
+                if !folds(&p, &normals, &[N_LAND_M, climate.n_max]) {
                     break;
                 }
                 sigma *= 1.5;
-            }
-            let mut normals: Vec<[f64; 2]> = tang
-                .iter()
-                .map(|t| {
-                    let l = (t[0] * t[0] + t[1] * t[1]).sqrt().max(1e-9);
-                    [t[1] / l, -t[0] / l]
-                })
-                .collect();
-            // offshore: toward the larger signed distance
-            let mut votes = 0.0;
-            for (q, nr) in p.iter().zip(&normals) {
-                votes += field.signed_at(q[0] + nr[0] * 30.0, q[1] + nr[1] * 30.0) - field.signed_at(q[0] - nr[0] * 30.0, q[1] - nr[1] * 30.0);
-            }
-            if votes < 0.0 {
-                for nr in &mut normals {
-                    *nr = [-nr[0], -nr[1]];
-                }
             }
             let dd = &d[run];
             let beach_w: Vec<f32> = dd.iter().map(|&x| (1.0 - smooth(30.0, EXTEND_M - 60.0, x)) as f32).collect();
@@ -718,5 +724,38 @@ mod tests {
         assert!(RING_PACIFIC_M[0] + 20.0 <= Climate::pacific().n_max);
         assert_eq!(surf_cover(-4500.0, 50.0, 1.0), 0.0, "the bay keeps the sea's surf");
         assert!(RING_BAY_M[0] + 10.0 <= Climate::bay().n_max);
+    }
+
+    #[test]
+    fn bay_beaches_do_not_chain_into_pacific_strips() {
+        // Synthetic shoreline at z = 0 (water z < 0, land z > 0) spanning from
+        // Pacific (x = -9000) into the bay (x = -5000), with a Pacific beach
+        // and a bay beach close enough to chain if unfiltered.
+        let (w, h) = (251usize, 41usize);
+        let origin = [-9500.0, -400.0];
+        let size = [5000.0, 800.0];
+        let mut half = vec![0u16; w * h * 2];
+        for r in 0..h {
+            let z = origin[1] + size[1] * r as f64 / (h - 1) as f64;
+            for c in 0..w {
+                let s = -z; // positive north (water), negative south (land)
+                half[(r * w + c) * 2] = crate::field::to_half_three(s);
+                half[(r * w + c) * 2 + 1] = crate::field::to_half_three(1.0);
+            }
+        }
+        let field = ShoreField { origin, size, width: w, height: h, half, range: [-400.0, 400.0], beach_texels: w * h, bake_ms: 0.0 };
+        let beaches = vec![
+            Beach { polygon: vec![[-8500.0, -10.0], [-7800.0, -10.0], [-7800.0, 40.0], [-8500.0, 40.0]] },
+            Beach { polygon: vec![[-6700.0, -10.0], [-5200.0, -10.0], [-5200.0, 40.0], [-6700.0, 40.0]] },
+        ];
+        let strips = build_strips(&field, &beaches);
+        assert_eq!(strips.len(), 1);
+        let max_x = strips[0].points.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+        // Should stop at EXTEND_M past the Pacific beach (-7800 + 600 = -7200), never extending into the bay beach at -5200
+        assert!(max_x < -7000.0, "Pacific strip chained into bay beach: max_x = {max_x:.0}");
+        // Normals point offshore (-z) and offsets never fold
+        for nr in &strips[0].normals {
+            assert!(nr[1] < -0.9, "normal should point offshore (-z): {nr:?}");
+        }
     }
 }

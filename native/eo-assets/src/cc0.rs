@@ -198,7 +198,7 @@ const fn d(id: &'static str, size: [f32; 2]) -> SetDef {
 /// Texture array layer order of the material sets (eo-render names them CC0_L_*).
 /// The kit's clapboard board is 0.15 m and its shingle course 0.14 m
 /// (kit-material-specs.json `painted-clapboard` / `cedar-shingle`).
-pub const MATERIAL_SETS: [SetDef; 35] = [
+pub const MATERIAL_SETS: [SetDef; 36] = [
     m("white_stucco"),
     mp("WoodSiding009", 0.15, 0.62),
     mp("Planks010", 0.15, 0.75),
@@ -237,6 +237,8 @@ pub const MATERIAL_SETS: [SetDef; 35] = [
     m("granite_wall"),
     // Poly Haven painted metal plate (Golden Gate Bridge, Bay Bridge, landmark & architectural steel in MODE_PAINTED).
     m("blue_metal_plate"),
+    // ambientCG photovoltaic panel (the fuel station's roof array, `--gas-station`; no existing set draws one).
+    m("SolarPanel001"),
 ];
 
 /// Decal layers: the size one decal (or one repeat of a tiling mask) covers on
@@ -746,6 +748,154 @@ pub fn load_cached(root: &Path, def: &SetDef, cache_dir: Option<&Path>) -> Resul
     Ok(s)
 }
 
+/// Cook an arbitrary RGBA8 PBR texture triplet (e.g., 4K `--gas-station` UV0 assets)
+/// into BC7 sRGB albedo, BC5 OpenGL +Y normal, and BC7 RHM (R=rough, G=AO, B=height, A=metal)
+/// mip chains at `material_res()` (4096 by default; 2048 with `--no-cc0-4k`), cached under
+/// `cache/cc0/` by `digest_tag` so subsequent runs load in milliseconds without re-decoding.
+pub fn cook_uv4k_cached<F>(
+    id: &str,
+    digest_tag: &str,
+    has_alpha: bool,
+    cache_dir: Option<&Path>,
+    load_rgba: F,
+) -> Result<CookedSet>
+where
+    F: FnOnce() -> Result<(usize, Vec<u8>, Vec<u8>, Vec<u8>)>,
+{
+    let t = std::time::Instant::now();
+    let target_res = material_res() as usize;
+    let mut h = Sha256::new();
+    h.update(COOK_VERSION.as_bytes());
+    h.update(b"uv4k-v1");
+    h.update((target_res as u32).to_le_bytes());
+    h.update([u8::from(has_alpha)]);
+    h.update(digest_tag.as_bytes());
+    let key: String = h.finalize().iter().take(10).map(|b| format!("{b:02x}")).collect();
+    let safe_id: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let file = cache_root(cache_dir).map(|c| c.join(format!("uv4k-{safe_id}-{key}.eocc")));
+    let dummy_def = SetDef { id: "uv4k", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.5 };
+    if let Some(f) = &file {
+        if let Ok(bytes) = std::fs::read(f) {
+            if let Some(mut s) = decode_cache(&bytes, &dummy_def) {
+                s.id = id.to_string();
+                s.ms = t.elapsed().as_secs_f64() * 1e3;
+                return Ok(s);
+            }
+        }
+    }
+
+    let (src_res, alb_rgba, nrm_rgba, orm_rgba) = load_rgba()?;
+    if src_res == 0 || alb_rgba.len() != src_res * src_res * 4 || nrm_rgba.len() != src_res * src_res * 4 || orm_rgba.len() != src_res * src_res * 4 {
+        bail!("uv4k {id}: unexpected RGBA buffer size for {src_res}x{src_res}");
+    }
+    let lut: Vec<f32> = (0..256).map(|i| srgb_to_linear(i as f32 / 255.0)).collect();
+    let to_f32_rgba = |bytes: &[u8], srgb_rgb: bool, remap_orm: bool| -> Vec<[f32; 4]> {
+        let mut out = vec![[0f32; 4]; src_res * src_res];
+        for (i, px) in bytes.chunks_exact(4).enumerate() {
+            if remap_orm {
+                // Input ORM is (R=AO, G=Roughness, B=Metalness); CC0 RHM is (R=Rough, G=AO, B=Height, A=Metal).
+                out[i] = [px[1] as f32 / 255.0, px[0] as f32 / 255.0, 0.5, px[2] as f32 / 255.0];
+            } else if srgb_rgb {
+                out[i] = [lut[px[0] as usize], lut[px[1] as usize], lut[px[2] as usize], px[3] as f32 / 255.0];
+            } else {
+                out[i] = [px[0] as f32 / 255.0, px[1] as f32 / 255.0, px[2] as f32 / 255.0, 1.0];
+            }
+        }
+        out
+    };
+    let resize_f32 = |mut data: Vec<[f32; 4]>, renorm: bool| -> Vec<[f32; 4]> {
+        let mut cur = src_res;
+        while cur > target_res && cur % 2 == 0 {
+            let next_r = cur / 2;
+            let mut next = vec![[0f32; 4]; next_r * next_r];
+            for y in 0..next_r {
+                for x in 0..next_r {
+                    let mut s = [0f32; 4];
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let p = data[(2 * y + dy) * cur + 2 * x + dx];
+                        for c in 0..4 {
+                            s[c] += p[c];
+                        }
+                    }
+                    let mut v = s.map(|a| a * 0.25);
+                    if renorm {
+                        let (nx, ny) = (v[0] * 2.0 - 1.0, v[1] * 2.0 - 1.0);
+                        let nz = (1.0 - nx * nx - ny * ny).max(0.0).sqrt();
+                        let len = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-6);
+                        v[0] = nx / len * 0.5 + 0.5;
+                        v[1] = ny / len * 0.5 + 0.5;
+                    }
+                    next[y * next_r + x] = v;
+                }
+            }
+            data = next;
+            cur = next_r;
+        }
+        if cur != target_res {
+            let mut out = vec![[0f32; 4]; target_res * target_res];
+            for y in 0..target_res {
+                let sy = (y * cur / target_res).min(cur - 1);
+                for x in 0..target_res {
+                    let sx = (x * cur / target_res).min(cur - 1);
+                    out[y * target_res + x] = data[sy * cur + sx];
+                }
+            }
+            return out;
+        }
+        data
+    };
+
+    let alb = resize_f32(to_f32_rgba(&alb_rgba, true, false), false);
+    let nrm = resize_f32(to_f32_rgba(&nrm_rgba, false, false), true);
+    let rhm = resize_f32(to_f32_rgba(&orm_rgba, false, true), false);
+
+    let (mut sum, mut wsum, mut sr, mut sa) = ([0f64; 3], 0f64, 0f64, 0f64);
+    for (p, r) in alb.iter().zip(&rhm) {
+        let a = p[3] as f64;
+        for k in 0..3 {
+            sum[k] += p[k] as f64 * a;
+        }
+        sr += r[0] as f64 * a;
+        sa += r[1] as f64 * a;
+        wsum += a;
+    }
+    let w = wsum.max(1e-6);
+    let ca = mips_rgba(alb, target_res, false);
+    let cn = mips_rgba(nrm, target_res, true);
+    let cr = mips_rgba(rhm, target_res, false);
+    let mut maps: [Vec<Vec<u8>>; 3] = [vec![], vec![], vec![]];
+    for (k, level) in ca.iter().enumerate() {
+        maps[0].push(bc7(&to_bytes4(level, true), (target_res >> k) as u32, has_alpha));
+    }
+    for (k, level) in cn.iter().enumerate() {
+        maps[1].push(bc5(level, (target_res >> k) as u32));
+    }
+    for (k, level) in cr.iter().enumerate() {
+        maps[2].push(bc7(&to_bytes4(level, false), (target_res >> k) as u32, true));
+    }
+    let s = CookedSet {
+        id: id.to_string(),
+        kind: SetKind::Material,
+        res: target_res as u32,
+        maps,
+        mean_rgb: [(sum[0] / w) as f32, (sum[1] / w) as f32, (sum[2] / w) as f32],
+        mean_rough: (sr / w) as f32,
+        mean_ao: (sa / w) as f32,
+        mean_height: 0.5,
+        size_m: [1.0, 1.0],
+        from_cache: false,
+        ms: t.elapsed().as_secs_f64() * 1e3,
+    };
+    if let Some(f) = &file {
+        let _ = std::fs::create_dir_all(f.parent().unwrap());
+        let tmp = f.with_extension("tmp");
+        if std::fs::write(&tmp, encode_cache(&s)).is_ok() {
+            let _ = std::fs::rename(&tmp, f);
+        }
+    }
+    Ok(s)
+}
+
 /// The set definitions in load order: (kind, layer, def).
 pub fn all_sets() -> Vec<(SetKind, u32, SetDef)> {
     let mut v: Vec<(SetKind, u32, SetDef)> = MATERIAL_SETS.iter().enumerate().map(|(i, d)| (SetKind::Material, i as u32, *d)).collect();
@@ -785,7 +935,7 @@ mod tests {
                 }
             }
         }
-        assert!(man.downloaded_bytes > 0 && man.downloaded_bytes < 3_000_000_000);
+        assert!(man.downloaded_bytes > 0 && man.downloaded_bytes < 4_000_000_000);
     }
 
     #[test]

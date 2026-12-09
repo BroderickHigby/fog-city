@@ -171,8 +171,10 @@ pub const LOOK_LX_OFFSET: usize = std::mem::offset_of!(LookUniform, lx);
 /// physical-sky branches across every city fragment pipeline (reducing Apple AGX VGPR pressure).
 fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
     let w = if phys_sky { u.hemi_sky[3].clamp(0.0, 1.0) } else { 0.0 };
-    let lobe_albedo = eo_look::bounce::LOBE_SKY_ALBEDO as f32;
-    let deck_albedo = eo_look::occluder::DECK_ALBEDO as f32;
+    let le = crate::light_env::current();
+    let bounce_mul = if le.shader_active() { (le.bounce_gain * le.floor_bounce_gain).clamp(0.0, 4.0) } else { 1.0 };
+    let lobe_albedo = (eo_look::bounce::LOBE_SKY_ALBEDO as f32) * bounce_mul;
+    let deck_albedo = (eo_look::occluder::DECK_ALBEDO as f32) * bounce_mul;
     let any_bounce_sun = u.lx[0][1] > 0.0 || u.lx[0][2] > 0.0 || u.lx[0][3] > 0.0;
     let env_scale = u.ambient[3] * u.env_class[0] * (1.0 - w);
     let sun_scale = w * 0.17 * (u.key_dir[1] * 1.5).clamp(0.0, 1.0);
@@ -182,8 +184,8 @@ fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
         let p_sky = (base_sh + y_sh).max(0.0);
         let p_gnd = (base_sh - y_sh).max(0.0);
         let sky_e = u.hemi_sky[c] + p_sky * w;
-        let g_lobe = u.hemi_ground[c] + p_gnd * w;
-        let ls = (lobe_albedo * (u.hemi_sky[c] + u.ambient[c])).min(u.hemi_ground[c]);
+        let g_lobe = (u.hemi_ground[c] + p_gnd * w) * bounce_mul;
+        let ls = (lobe_albedo * (u.hemi_sky[c] + u.ambient[c])).min(u.hemi_ground[c] * bounce_mul);
         let ls_full = (lobe_albedo * (sky_e + u.ambient[c])).min(g_lobe);
         let env_side = (u.sh[0][c] * 0.282095 + u.sh[6][c] * 0.157696 + u.sh[8][c] * 0.273137).max(0.0) * env_scale;
         let sun_canyon_k = u.key[c] * sun_scale;
@@ -195,7 +197,7 @@ fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
         u.lx[20][c] = deck_albedo * ls_full;
         u.lx[21][c] = ls;
         u.lx[22][c] = g_lobe;
-        u.lx[23][c] = u.hemi_ground[c] + p_gnd * (0.60 * w);
+        u.lx[23][c] = (u.hemi_ground[c] + p_gnd * (0.60 * w)) * bounce_mul;
     }
     crate::light_balance::fill_lx(&mut u.lx, &u.sh, u.key, u.key_dir, u.hemi_sky, w); // (`--light-balance`) lx[16..19].w
 }
@@ -640,6 +642,11 @@ pub struct LookOptions {
     /// interactive impulses (player feet/shoes, boats, vehicles, rain), and continuous PPR
     /// reflections across ocean/beaches, wet sand, park lakes, and rain puddles.
     pub liquid_physics: bool,
+    /// (`--liquid-micro` / `--no-liquid-micro`; default on when `liquid_physics` is on)
+    /// Nested Cascade 1 micro-ripple solver (256^2 @ 0.125 m = 32 m camera-centered window)
+    /// for cm-scale raindrop rings, shoe/duck/tire wakes, and curb/bank reflections.
+    /// Off restores Cascade 0 alone.
+    pub liquid_micro: bool,
     /// (`--photoreal` / `--no-photoreal`; off by default in every tier and the play look)
     /// Unified photorealism lookdev pass (`ShaderFeatures::photoreal`, `SF_PHOTOREAL`,
     /// `// sf:PHOTOREAL+`, `// sf:PHOTOREAL_CITY+`) bundling calibrated lighting/GI, surface
@@ -984,6 +991,7 @@ impl Default for LookOptions {
             far_haze: false,
             far_filter: false,
             liquid_physics: true,
+            liquid_micro: true,
             photoreal: false,
             photo_tonemap: false,
             station_patina: false,
@@ -1377,6 +1385,9 @@ pub const B_LIQUID_PHASE: u32 = 27;
 /// Group 1 binding of the near-cascade ground-light map (256^2 RGBA16F, 3.2 km window;
 /// clouds.rs `ground_light_view`, sky_light_core.wgsl `sky_ground_light`).
 pub const B_GROUND_LIGHT: u32 = 28;
+/// Group 1 binding of the nested Cascade 1 micro-ripple texture
+/// (256^2 RGBA16F: R=h_micro, GB=precomputed (dh/dx, dh/dz), A=v_micro; liquid.rs `lx_liquid_micro`).
+pub const B_LIQUID_MICRO: u32 = 29;
 
 /// What group 1 bindings 12-19 hold: a feature's real resources, or the
 /// 1 x 1 stand-ins made once with the look (`LookGpu::lighting_stand_ins`).
@@ -1397,6 +1408,7 @@ pub struct LightingBindings {
     pub skyline_field: wgpu::TextureView,
     pub liquid_state: wgpu::TextureView,
     pub liquid_phase: wgpu::TextureView,
+    pub liquid_micro: wgpu::TextureView,
 }
 
 impl LightingBindings {
@@ -1433,8 +1445,9 @@ impl LightingBindings {
             skyline_field: tex("skyline-field-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
             liquid_state: tex("liquid-state-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
             liquid_phase: tex("liquid-phase-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
+            liquid_micro: tex("liquid-micro-stand-in", d2, 1, f16, wgpu::TextureViewDimension::D2),
         };
-        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64 + 16)
+        (b, 2 * 2 + 8 + 8 + 8 + 6 * 8 + 2 * 64 + 24)
     }
 
     fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
@@ -2204,6 +2217,8 @@ pub struct ShaderFeatures {
     pub path_trace: bool,
     /// Unified GPU liquid physics & phase memory (`--liquid-physics` / `--no-liquid-physics`, default on).
     pub liquid_physics: bool,
+    /// Nested Cascade 1 micro-ripple solver (`--liquid-micro` / `--no-liquid-micro`, default on).
+    pub liquid_micro: bool,
     /// Multi-weather aerial & coastal ocean cinematography (`--aerial-ocean` / `--no-aerial-ocean`, default on).
     pub aerial_ocean: bool,
     /// Unified photorealism lookdev pass (`--photoreal`; `SF_PHOTOREAL`, `// sf:PHOTOREAL+`,
@@ -2293,6 +2308,7 @@ impl ShaderFeatures {
         far_filter: false,
         path_trace: false,
         liquid_physics: true,
+        liquid_micro: true,
         aerial_ocean: true,
         photoreal: false,
         photo_tonemap: false,
@@ -2362,6 +2378,7 @@ impl ShaderFeatures {
         far_filter: false,
         path_trace: false,
         liquid_physics: true,
+        liquid_micro: true,
         aerial_ocean: true,
         photoreal: false,
         photo_tonemap: false,
@@ -2486,6 +2503,7 @@ impl ShaderFeatures {
             far_filter: o.far_filter,
             path_trace: o.lighting.path_trace,
             liquid_physics: o.liquid_physics,
+            liquid_micro: o.liquid_physics && o.liquid_micro,
             aerial_ocean: (o.water_features & crate::water::FEAT_AERIAL_OCEAN) != 0,
             photoreal: o.photoreal,
             photo_tonemap: o.photo_tonemap,
@@ -2637,6 +2655,7 @@ impl ShaderFeatures {
         l.far_haze &= self.far_haze;
         l.far_filter &= self.far_filter;
         l.liquid_physics &= self.liquid_physics;
+        l.liquid_micro &= self.liquid_physics && self.liquid_micro;
         if !self.aerial_ocean {
             l.water_features &= !crate::water::FEAT_AERIAL_OCEAN;
         }
@@ -2768,6 +2787,7 @@ impl ShaderFeatures {
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_LIQUID_PHYSICS", self.liquid_physics),
+                ("SF_LIQUID_MICRO", self.liquid_physics && self.liquid_micro),
                 ("SF_AERIAL_OCEAN", self.aerial_ocean),
                 ("SF_PHOTOREAL", self.photoreal),
                 ("SF_PHOTO_TONEMAP", self.photo_tonemap),
@@ -2916,7 +2936,10 @@ fn sf_select_full(
         "UV0_MAPS" => (f.supermarket || f.park_aaa || f.uv0_maps) && weather_fx_floor,
         "PARK_AAA" => f.park_aaa && weather_fx_floor && park_aaa_mask,
         "INTERIOR_PBR" => f.interior_pbr && f.supermarket && weather_fx_floor,
+        // (`--garage-lights`) parking garage luminaires & enclosure
         "GARAGE_LIGHTS" => f.garage_lights,
+        // (`--ref-lookdev`) city-only real-world reference lookdev extensions (stripped from agents/props/hlod)
+        "REF_LOOKDEV_CITY" => crate::garage_lights::ref_lookdev() && weather_fx_floor,
         // (`--rt-refine`) the traced light's refinements (rt_*.wgsl)
         "RT_REFINE" => f.rt_refine,
         // (`--unified-reflect`) unified reflector tag + shared reflection resolver
@@ -3000,6 +3023,7 @@ fn sf_select_full(
         // (`weather_fx_floor == false`), keeping them well below Apple AGX IR limits.
         "LIQUID_PHYSICS" => f.liquid_physics && weather_fx_floor,
         "LIQUID_PHYSICS_ALL" => f.liquid_physics,
+        "LIQUID_MICRO" => f.liquid_physics && f.liquid_micro && weather_fx_floor,
         // (`--aerial-ocean` / `--no-aerial-ocean`) multi-weather aerial & coastal ocean cinematography.
         "AERIAL_OCEAN" => f.aerial_ocean && weather_fx_floor,
         "AERIAL_OCEAN_ALL" => f.aerial_ocean,
@@ -3178,6 +3202,40 @@ pub fn with_dolores_optics<R>(on: bool, body: impl FnOnce() -> R) -> R {
     impl Drop for Restore {
         fn drop(&mut self) {
             SCOPED_DOLORES_OPTICS.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
+
+/// Process-wide opt-in flag for real-time aged-sign weathering (`--aged-signs` /
+/// `--no-aged-signs`, strictly gated on `--gas-station` so default city frames stay untouched).
+static AGED_SIGNS_FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    static SCOPED_AGED_SIGNS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the real-time aged-sign coastal weathering pass (`SF_AGED_SIGNS`) is enabled.
+pub fn aged_signs_enabled() -> bool {
+    if let Some(v) = SCOPED_AGED_SIGNS.with(|s| s.get()) {
+        return v;
+    }
+    AGED_SIGNS_FLAG.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Set whether the aged-sign shader pass is enabled (called by `eo-app` before pipeline creation).
+pub fn set_aged_signs(on: bool) {
+    AGED_SIGNS_FLAG.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Runs `body` on this thread with `aged_signs_enabled()` set to `on`.
+pub fn with_aged_signs<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = SCOPED_AGED_SIGNS.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCOPED_AGED_SIGNS.with(|s| s.set(self.0));
         }
     }
     let _restore = Restore(old);
@@ -4535,8 +4593,19 @@ pub fn look_common_source() -> String {
         s.push_str(crate::wgsl!("sky_atmo.wgsl")); // the atmosphere tables' sampling helpers
     }
     s.push_str(&crate::sky::sea_wgsl()); // sky
-    s.push_str(&shader_features().wgsl()); // the features compiled in (stage P1)
+    let sf = shader_features();
+    s.push_str(&sf.wgsl()); // the features compiled in (stage P1)
     s.push_str(&format!("const SF_DOLORES_OPTICS: bool = {dolores_optics};\n"));
+    let aged_signs = aged_signs_enabled() && sf.supermarket;
+    s.push_str(&format!("const SF_AGED_SIGNS: bool = {aged_signs};\n"));
+    let garage_cinematic = crate::garage_lights::cinematic() && (sf.garage_lights || eo_kit::garages::registry().is_some());
+    s.push_str(&format!("const SF_GARAGE_CINEMATIC: bool = {garage_cinematic};\n"));
+    let garage_grime = eo_kit::garages::grime_flag() && (sf.garage_lights || eo_kit::garages::registry().is_some());
+    s.push_str(&format!("const SF_GARAGE_GRIME: bool = {garage_grime};\n"));
+    let ref_lookdev = crate::garage_lights::ref_lookdev();
+    s.push_str(&format!("const SF_REF_LOOKDEV: bool = {ref_lookdev};\n"));
+    crate::light_env::log_if_active();
+    s.push_str(&crate::light_env::wgsl_consts());
     s.push_str(crate::wgsl!("landmarks_deck.wgsl")); // the landmark decks' room and the player's contact occlusion (`SF_LANDMARK_ACCESS`)
     s
 }
@@ -4793,6 +4862,8 @@ impl LookGpu {
                 entry(B_LIQUID_PHASE, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 // the near-cascade ground-light map (sky_light_core.wgsl `sky_ground_light`)
                 entry(B_GROUND_LIGHT, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // nested Cascade 1 micro-ripple state & precomputed gradient (look_light.wgsl `lx_liquid_micro`)
+                entry(B_LIQUID_MICRO, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
         let (lighting_stand_ins, stand_in_bytes) = LightingBindings::stand_ins(device);
@@ -5202,6 +5273,7 @@ impl LookGpu {
                 wgpu::BindGroupEntry { binding: B_LIQUID_STATE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_state) },
                 wgpu::BindGroupEntry { binding: B_LIQUID_PHASE, resource: wgpu::BindingResource::TextureView(&lighting.liquid_phase) },
                 wgpu::BindGroupEntry { binding: B_GROUND_LIGHT, resource: wgpu::BindingResource::TextureView(sky.cloud_ground_light_view()) },
+                wgpu::BindGroupEntry { binding: B_LIQUID_MICRO, resource: wgpu::BindingResource::TextureView(&lighting.liquid_micro) },
             ],
         })
     }
@@ -5347,7 +5419,7 @@ impl LookGpu {
         self.set_lighting_params(LX_SPARE, &[if view.is_some() { params } else { [0.0; 4] }]);
     }
 
-    /// (`--liquid-physics`) Bindings 25 and 26: unified camera-local 2D liquid SWE state and
+    /// (`--liquid-physics`) Bindings 26 and 27: unified camera-local 2D liquid SWE state and
     /// 4-channel phase memory textures. Passing `None` restores the 1x1 zero stand-ins.
     pub fn set_liquid_textures(&self, state: Option<&wgpu::TextureView>, phase: Option<&wgpu::TextureView>) {
         self.edit_lighting(|b, s| {
@@ -5357,6 +5429,14 @@ impl LookGpu {
         if state.is_none() || phase.is_none() {
             self.set_lighting_params(LX_LIQUID_0, &[[0.0; 4], [0.0; 4]]);
         }
+    }
+
+    /// (`--liquid-micro`) Binding 29: nested Cascade 1 micro-ripple height & precomputed
+    /// gradient texture (`lx_liquid_micro`). Passing `None` restores the 1x1 zero stand-in.
+    pub fn set_liquid_micro(&self, micro: Option<&wgpu::TextureView>) {
+        self.edit_lighting(|b, s| {
+            b.liquid_micro = micro.unwrap_or(&s.liquid_micro).clone();
+        });
     }
 
     /// Set rows of `Look.lx` from `first` on (rows 1-15, and row 0's y z w,
@@ -5379,6 +5459,8 @@ impl LookGpu {
         if !self.options.liquid_physics {
             lx[LX_LIQUID_0] = [0.0; 4];
             lx[LX_LIQUID_1] = [0.0; 4];
+        } else if !self.options.liquid_micro && lx[LX_LIQUID_1][3] > 1.5 {
+            lx[LX_LIQUID_1][3] = 1.0;
         }
         lx
     }
@@ -7781,6 +7863,33 @@ mod market_shader_tests {
         with_dolores_optics(false, || {
             assert!(look_common_source().contains("const SF_DOLORES_OPTICS: bool = false;"));
             assert!(look_common_source().contains("const AT_DAY_OPTICS: f32 = 0.0;"));
+        });
+    }
+
+    #[test]
+    fn aged_signs_switch_and_shaders_validate() {
+        // Strictly off by default so default city frames never compile or pay for it.
+        assert!(!aged_signs_enabled());
+        assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = false;"));
+        with_aged_signs(true, || {
+            let f_on = ShaderFeatures { supermarket: true, ..ShaderFeatures::ALL };
+            with_shader_features(f_on, || {
+                assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = true;"));
+                for (label, src) in sources() {
+                    validate(&format!("{label} (aged_signs)"), &src);
+                }
+            });
+            // Even when enabled, remains false whenever UV0 signage (`supermarket`) is compiled out.
+            let f_off = ShaderFeatures { supermarket: false, ..ShaderFeatures::NONE };
+            with_shader_features(f_off, || {
+                assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = false;"));
+            });
+        });
+        with_aged_signs(false, || {
+            let f_on = ShaderFeatures { supermarket: true, ..ShaderFeatures::ALL };
+            with_shader_features(f_on, || {
+                assert!(look_common_source().contains("const SF_AGED_SIGNS: bool = false;"));
+            });
         });
     }
 }
