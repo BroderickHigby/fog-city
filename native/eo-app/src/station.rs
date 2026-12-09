@@ -1178,7 +1178,13 @@ mod tests {
         assert!(wgsl.contains("const ST_CEIL_Y: vec3<f32> ="), "dynamic ceiling heights emitted");
         assert!(wgsl.contains("const ST_TRACKBED_Y: vec2<f32> ="), "dynamic trackbed heights emitted");
         assert!(!wgsl.contains("-4.809") && !wgsl.contains("-11.413") && !wgsl.contains("-17.986"), "stale 1.25x heights must not appear");
-        let (_, _, lay, openings) = build_layout(&|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("build_layout");
+        let (_, datum_y, lay, openings) = build_layout(&|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("build_layout");
+        // every cell between the BART trackbed and a storey over the street: a part built at
+        // kilometres off (2026-12-09: escalator soffit joints at y -1704 m) stretches the far
+        // shadow map's height range over the whole city
+        let (lo, hi) = (lay.level_y[2] - 3.0, datum_y as f32 + 12.0);
+        let outside: Vec<_> = objects[a..b].iter().filter(|o| o.min[1] < lo || o.max[1] > hi).map(|o| (o.min[1], o.max[1])).collect();
+        assert!(outside.is_empty(), "station cells outside y {lo}..{hi}: {outside:?}");
         assert!(lay.level_y[0] > -3.8 && lay.level_y[0] < -2.6, "concourse floor 1:1 y: {}", lay.level_y[0]);
         assert!(lay.level_y[1] > -9.1 && lay.level_y[1] < -7.9, "muni floor 1:1 y: {}", lay.level_y[1]);
         assert!(lay.level_y[2] > -14.4 && lay.level_y[2] < -13.1, "bart floor 1:1 y: {}", lay.level_y[2]);
