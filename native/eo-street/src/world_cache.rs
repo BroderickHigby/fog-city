@@ -702,6 +702,13 @@ mod tests {
     /// Switches the key reads through the options (`StreetOptions::load` copies them).
     const SWITCHES_IN_OPTIONS: &[&str] = &["PAVEMENT_REPAIRS"];
 
+    /// Switches that change how the world is built, not the world: each is
+    /// left out of the key, so turning it reuses the cached world, and each
+    /// names the test that proves its world bit for bit the same.
+    const SWITCHES_SAME_WORLD: &[&str] = &[
+        "GROUPED_FIT", // `--no-driveway-groups`: driveway::tests::grouped_driveway_fit_matches_one_at_a_time_bit_for_bit
+    ];
+
     fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();
@@ -720,7 +727,7 @@ mod tests {
     fn every_switch_is_in_the_key() {
         let mut files = vec![];
         rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
-        let keyed: HashSet<String> = switches().into_iter().map(|(n, _)| n.to_string()).chain(SWITCHES_IN_OPTIONS.iter().map(|s| s.to_string())).collect();
+        let keyed: HashSet<String> = switches().into_iter().map(|(n, _)| n.to_string()).chain(SWITCHES_IN_OPTIONS.iter().chain(SWITCHES_SAME_WORLD).map(|s| s.to_string())).collect();
         let mut missing = vec![];
         let mut seen = 0;
         for f in &files {
