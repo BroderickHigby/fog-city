@@ -1405,6 +1405,9 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     let gf = eo_data::geo::GeoFrame::of_city(&city_meta);
     let heading = street.as_ref().map(|s| yaw_of(s.heading)).unwrap_or(1.2);
     let format = wgpu::TextureFormat::Rgba8Unorm;
+    // the map's layers as the run starts them: each map screen starts from these (the
+    // player's choice otherwise holds across the screens of one capture)
+    let map_layers_start = ui.map_layers();
     for name in list {
         let t0 = 100.0;
         ui.set_time(t0);
@@ -1538,6 +1541,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             }
             "map" | "map-pin" | "map-places" | "map-place" | "map-lines" | "map-no-stations" | "map-no-landmarks" | "map-no-parking" | "map-fuel" => {
                 ui.capture_startup();
+                ui.set_map_layers(map_layers_start);
                 ui.set_screen(Screen::Pause);
                 ui.set_pause_tab(PauseTab::Map);
                 let [px, pz] = gf.plan_xz(37.7909, -122.4014);
