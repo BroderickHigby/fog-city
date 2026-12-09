@@ -78,6 +78,12 @@ the two differ, AGENTS.md wins.
   [AGENTS.md](AGENTS.md#materials-and-4k-textures).
 - **Kill switches.** Every visual feature has a `--no-<feature>` switch that
   restores the previous output; a new feature adds one.
+- **Real places are in the map.** A park, station, garage or other place
+  that stands in the city is on in the play look once built from its
+  references, keeps its `--no-` switch and states its frame cost; a cost
+  over budget is optimised, never answered by switching the place off. Look
+  changes on it still go through the visual gate. See
+  [AGENTS.md](AGENTS.md#kill-switches).
 - **Paths.** Optional assets live in the git-ignored `external/` folder,
   filled by `python3 scripts/setup-assets.py`; environment variables
   override it. Never hard-code an absolute path.

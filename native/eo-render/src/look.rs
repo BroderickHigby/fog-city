@@ -4406,6 +4406,17 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
     s
 }
 
+/// A city shader for objects no interior volume reaches (lib.rs `VolumeClasses`): `iv_count()`
+/// is 0, so `iv_eval` gives `iv_empty()`, as it does at every point outside every volume's box,
+/// and the compiler folds the volumes' code away. Unchanged without the volumes compiled in.
+pub fn volume_free(src: String) -> String {
+    const COUNT: &str = "fn iv_count() -> u32 {\n    if (look.lx[20].w < 0.5) {\n        return 0u;\n    }\n    return min(u32(look.lx[20].w + 0.5), IV_MAX_VOLUMES);\n}\n";
+    if !src.contains(COUNT) {
+        return src;
+    }
+    src.replacen(COUNT, "fn iv_count() -> u32 {\n    return 0u; // (look.rs `volume_free`) no object this pipeline draws reaches a volume\n}\n", 1)
+}
+
 fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_on: bool, park_pbr4k: bool) -> String {
     let f = shader_features();
     let rt_gbuf = f.rt_gi || f.rt_reflect || f.path_trace || f.glass_rt || f.rt_shadows;

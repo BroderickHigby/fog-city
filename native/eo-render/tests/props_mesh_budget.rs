@@ -5,15 +5,19 @@
 //! atlases and the SFMTA sign models, the overhead, the moored boats, the signal poles with
 //! their lamps and far arms, the district lights, the stand-ins for this checkout's absent
 //! GLBs, every rear-yard part (`--yard-detail`), the arbor trees with their leaf pipeline
-//! (`--arbor`, `--leaf-pbr`) and every ground plant (`--basin-plants` .. `--wall-ivy`), and
-//! counts its meshes: the play look's library or more. Each feature's own test checks its
-//! meshes against the library without it; only this one adds them all up, so a feature that
-//! fits alone but not with the others fails here, not in the renderer (`PropsGpu::new` refuses
-//! the library and eo-app draws no props).
+//! (`--arbor`, `--leaf-pbr`), every ground plant (`--basin-plants` .. `--wall-ivy`) and Golden
+//! Gate Park's plants and birds (on in the play look since 2026-12-08), and counts its meshes:
+//! the play look's library or more. Each feature's own test checks its meshes against the
+//! library without it; only this one adds them all up, so a feature that fits alone but not
+//! with the others fails here, not in the frame (past the cap `PropsGpu::new` takes the
+//! `offsets_large` scan, one thread a view: about 0.45 ms more in each cull pass, city-wide).
 //!
 //! On 2026-11-29 eo-app's play-look captures of the integration logged 727 meshes before the
 //! arbor trees (+216) and the ground plants (+230): 1173 together, over the cap of 1024 then.
-//! This test, with every optional part on, counts 766 before them and 1212 with them.
+//! This test, with every optional part on, counts 766 before them and 1212 with them. On
+//! 2026-12-08 the park's plants took eo-app's library to 1294, past the cap of 1280 then;
+//! this test counted 1190 without the park and 1272 with it (it leaves out a few of eo-app's
+//! optional models), so keep the cap well clear of its count.
 use eo_render::props_lib::PropLibrary;
 use eo_render::props_lib2::{self as lib2, LibExtras};
 
@@ -67,5 +71,21 @@ fn the_play_look_library_fits_the_mesh_cap() {
     let cap = eo_render::props::PROP_MESH_MAX;
     println!("props library meshes: {before} before the arbor trees and the ground plants, +{} arbor, +{} ground plants, {play} in the play look (cap {cap})", arbor_only - before, plants_only - before);
     assert_eq!(play - before, (arbor_only - before) + (plants_only - before), "the arbor trees and the ground plants add their own meshes");
-    assert!(play <= cap, "the play look's props library has {play} meshes, over the cull pass's {cap}: eo-app would draw no props");
+    // Golden Gate Park's plants and birds, as eo-app's props loader turns them on with the park
+    // (the play look's: every park layer on).
+    let with_park = LibExtras {
+        bedding: true,
+        bed_edges: true,
+        cycle_verge: true,
+        bank_flowers: true,
+        polo_hedge: true,
+        verge_life: true,
+        turf_fibres: true,
+        park_birds: true,
+        ..with_arbor
+    };
+    let park_play = meshes(&with_park, all);
+    println!("props library meshes: +{} Golden Gate Park, {park_play} in the play look with the park (cap {cap})", park_play - play);
+    assert!(park_play > play, "the park adds its own meshes");
+    assert!(park_play <= cap, "the play look's props library has {park_play} meshes, over the fast cull's {cap}: each cull pass takes the slow `offsets_large` scan");
 }

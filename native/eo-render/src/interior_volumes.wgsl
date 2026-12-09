@@ -212,6 +212,56 @@ fn iv_eval(world: vec3<f32>) -> IvEval {
     return best;
 }
 
+// The winning volume's own fields, read again from the storage words `iv_eval` read them from,
+// where a long body (`look_light`) uses them: only the weights and the index stay live through
+// it (fewer registers held on Apple's GPU, so more fragments in flight). Outside every volume
+// (`weight` 0) they are `iv_empty()`'s, so the light is the same to the bit.
+fn iv_slot(e: IvEval, world_y: f32) -> u32 {
+    return e.index + iv_nu(world_y);
+}
+
+fn iv_flags_of(e: IvEval, world_y: f32) -> u32 {
+    if (e.weight <= 0.0) {
+        return 0u;
+    }
+    return u32(max(lx_interiors[iv_slot(e, world_y)].y_bounds_flags.z, 0.0) + 0.5);
+}
+
+fn iv_ambient_floor_of(e: IvEval, world_y: f32) -> vec4<f32> {
+    if (e.weight <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return lx_interiors[iv_slot(e, world_y)].ambient_floor;
+}
+
+fn iv_haze_of(e: IvEval, world_y: f32) -> vec4<f32> {
+    if (e.weight <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return lx_interiors[iv_slot(e, world_y)].haze_params;
+}
+
+fn iv_probe_min_of(e: IvEval, world_y: f32) -> vec4<f32> {
+    if (e.weight <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    return lx_interiors[iv_slot(e, world_y)].probe_box_min;
+}
+
+fn iv_probe_max_of(e: IvEval, world_y: f32) -> vec4<f32> {
+    if (e.weight <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return lx_interiors[iv_slot(e, world_y)].probe_box_max;
+}
+
+fn iv_inv_basis_of(e: IvEval, world_y: f32) -> vec4<f32> {
+    if (e.weight <= 0.0) {
+        return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+    }
+    return lx_interiors[iv_slot(e, world_y)].inv_basis;
+}
+
 // Oriented tube axis from an `InteriorVolume`'s inverse XZ basis (matches `sky_sm_tube_axis`).
 fn iv_tube_axis(inv_basis: vec4<f32>, cos_outer: f32) -> vec3<f32> {
     if (cos_outer < -0.8) {

@@ -382,6 +382,14 @@ and compared with and without it, and disabled if it misbehaves.
   previous output.
 - A new feature becomes the default only after matched captures and, where
   it changes the look, review under the visual gate.
+- Real places are part of the map, not looks waiting on a review (owner,
+  2026-12-08). A park, a station, a garage or anything else that stands at a
+  surveyed place in the city is on in the play look once it is built from
+  its references. It keeps its `--no-<feature>` switch, and its change
+  states its frame cost per bench path. A cost over the budget is optimised
+  (streamed, culled or simplified by distance); the place is never switched
+  off to make room. A change to how a place looks (shading, grading, a new
+  material treatment) still goes through the visual gate.
 - Timing and visual comparisons are made by toggling the switch on the same
   build.
 
