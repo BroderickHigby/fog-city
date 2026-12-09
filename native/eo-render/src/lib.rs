@@ -99,6 +99,7 @@ pub mod garage_lights;
 pub mod garage_ceiling;
 pub mod garage_stalls;
 pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
+pub mod shop_light_cache; // the shop lights' placement on disk (`<cache>/shop-lights/`, `--no-shop-light-cache`)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
 pub mod sky; // sky

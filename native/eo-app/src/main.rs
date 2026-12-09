@@ -44,6 +44,7 @@ mod cove_bed;
 mod cc0_runtime; // the CC0 scanned sets at run time
 mod farshore; // the far terrain's load and attach
 mod ground_tone; // the terrain's vertex tone and the far land (the scene build's closures)
+mod hill_outcrops; // the hills' scanned rock placed again on the drawn ground (`--no-outcrop-cache`)
 mod fade; // the landmark lift's fade and prompt
 mod lifts; // the lifts' cars on a ride (eo-player lift.rs), moved in the scene's vertices
 mod models;
@@ -190,6 +191,9 @@ pub struct Args {
     /// (`--no-street-world-cache`) Build the street world even when the cache
     /// holds it for these inputs, and write it again (`streets::WorldCache`).
     pub no_street_world_cache: bool,
+    /// Read the shop lights' placement from the cache (`--no-shop-light-cache`: placed afresh, still
+    /// written; eo-render shop_light_cache.rs).
+    pub shop_light_cache: bool,
     /// (`--no-structures-cache`) Solve the structures and their street joins
     /// even when the cache holds them for these inputs, and write them again
     /// (eo-structures `cache`).
@@ -615,6 +619,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         cache_dir: None,
         no_cache: false,
         no_street_world_cache: false,
+        shop_light_cache: true,
         no_structures_cache: false,
         no_lawn_blades_cache: false,
         stream_threads: 6,
@@ -928,6 +933,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--cache" => a.cache_dir = Some(val()?.into()),
             "--no-cache" => a.no_cache = true,
             "--no-street-world-cache" => a.no_street_world_cache = true,
+            "--no-shop-light-cache" => a.shop_light_cache = false,
             "--no-structures-cache" => a.no_structures_cache = true,
             "--no-lawn-blades-cache" => a.no_lawn_blades_cache = true,
             "--stream-threads" => a.stream_threads = val()?.parse::<usize>()?.max(1),
@@ -1327,6 +1333,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs (the lidar trees' species by height and crown alone, not each park's own mix)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
+            "--no-outcrop-cache" => {} // read by eo-landmarks (rocks/outcrop_cache.rs: the hills' rock placed on the ground read again, its cache written again)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
             "--no-deck-ground" => {} // read by eo-data (decks.rs: the roof decks the survey keeps as ground, Moscone South's, down to the streets' grade)
             "--no-real-stature" => {} // read by eo-data (stature.rs: the drawn adults at their authored size)
@@ -2431,7 +2438,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let level = args.look.sky.shop_light;
         let neon = args.look.sky.neon_lights;
         if (level > 0 || neon) && let (Some(rx), Some(set)) = (kit_city_rx.take(), kit_set.clone()) {
-            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level, neon);
+            let (city_rx, lights) = models::spawn_shop_lights(rx, set, level, neon, models::shop_light_cache(args));
             kit_city_rx = Some(city_rx);
             shop_lights = Some(((level, neon), lights));
         }
@@ -2958,42 +2965,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     if args.park_materials && let (Some(site), Some(cover)) = (&park, &cover) {
         site.tag_terrain(&mut scene, cover, land.as_deref());
     }
-    // (`--no-hill-outcrops`) the hills' scanned rock placed again on the ground the scene draws (its 2 m
-    // relief now installed: eo_data::detail_ground), beside the rest of the load; the renderer builds
-    // the scans once this is done (rocks/hills.rs `late_pass`).
+    // (`--no-hill-outcrops`, `--no-outcrop-cache`) the hills' scanned rock placed again on the ground
+    // the scene draws, beside the rest of the load (hill_outcrops.rs).
     if eo_landmarks::rocks::scan::hills_pending() {
-        let (g, root, sw) = (elevation.clone(), paths.repo_root.clone(), street_world.clone());
-        std::thread::spawn(move || {
-            let ground = |x: f64, z: f64| {
-                let grid_y = g.sample(x, z);
-                let raw = eo_data::detail_ground::height(x, z).or(grid_y)?;
-                if let Some(sw) = sw.as_deref() {
-                    if sw.buildings.contains(x, z) || sw.paved_at(x, z).is_some() {
-                        return None;
-                    }
-                    // Exclude street-carved hillside cuts (e.g. Twin Peaks Blvd) where
-                    // eo-street lowered the drawn terrain carpet beside a paved road below
-                    // the 2 m hill relief, preventing open rock shells from floating above
-                    // roadways while leaving natural hilltop summits (Corona Heights, etc.) intact.
-                    let near_road = [
-                        (4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0),
-                        (8.5, 0.0), (-8.5, 0.0), (0.0, 8.5), (0.0, -8.5),
-                        (6.0, 6.0), (-6.0, 6.0), (6.0, -6.0), (-6.0, -6.0),
-                    ]
-                    .into_iter()
-                    .any(|(dx, dz)| sw.paved_at(x + dx, z + dz).is_some());
-                    if near_road {
-                        let carpet = sw.carpet_y(x, z);
-                        if (raw - carpet) > 0.45 || grid_y.is_some_and(|gy| (gy - carpet) > 0.45) {
-                            return None;
-                        }
-                    }
-                }
-                Some(raw)
-            };
-            let mapped = |x: f64, z: f64| eo_landmarks::ground_cover::installed().is_some_and(|c| c.tone_name_at(x, z) == Some("bareRock"));
-            eo_landmarks::rocks::hills::late_pass(&root, &ground, &mapped);
-        });
+        hill_outcrops::spawn(elevation.clone(), paths.repo_root.clone(), street_world.clone());
     }
     // the street ground takes the terrain tiles' own vertex data where it is drawn over them (eo_render::street::set_ground_from_scene)
     if eo_street::ground::street_ground_on() {
@@ -3739,6 +3714,18 @@ mod tests {
         assert!(super::parse_args_from(&[eo_landmarks::features::PLAZA_SURVEYS_SWITCH.to_string()]).is_ok());
         assert!(!eo_landmarks::features::plaza_surveys());
         eo_landmarks::features::set_plaza_surveys(true);
+    }
+
+    /// `--no-shop-light-cache` parses: the shop lights placed afresh, the cache's folder still the run's.
+    #[test]
+    fn the_shop_light_cache_switch_parses() {
+        let on = super::parse_args_from(&[]).unwrap();
+        assert!(on.shop_light_cache);
+        let off = super::parse_args_from(&["--no-shop-light-cache".to_string()]).unwrap();
+        assert!(!off.shop_light_cache);
+        assert_eq!(crate::models::shop_light_cache(&off).dir, crate::models::shop_light_cache(&on).dir);
+        assert!(!crate::models::shop_light_cache(&off).read && crate::models::shop_light_cache(&on).read);
+        assert_eq!(crate::models::shop_light_cache(&super::parse_args_from(&["--no-cache".to_string()]).unwrap()).dir, None);
     }
 
     /// `--no-motion-bounds` (eo-render `counted::MotionBounds`, read by that crate) parses.
