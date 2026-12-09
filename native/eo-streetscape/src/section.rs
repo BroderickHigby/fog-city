@@ -560,11 +560,123 @@ impl CorridorSection {
             &[StripKind::TurnOnly],
         ];
         let urban_min_lane = rb.lane_width_urban()?.max(bus_min);
+        let min_curbed_median_w = rb.curb_height()? * 4.0;
 
         for stage in pre_bike_stages {
             (over_l, over_r) = exceeds(self);
             if !over_l && !over_r {
                 return Ok(changed);
+            }
+            // For `Median`/`RefugeIsland`, preserve a raised concrete center median curb whenever
+            // narrowing arterial lanes to `urban_min_lane` (>= `bus_min`) and/or trimming the
+            // median width down to `min_curbed_median_w` (~0.61 m = 2 ft Caltrans minimum curb
+            // median) fits the budget — never collapsing a divided arterial into an undivided slab!
+            if stage.contains(&StripKind::Median)
+                && self
+                    .strips
+                    .iter()
+                    .any(|s| matches!(s.kind, StripKind::Median | StripKind::RefugeIsland))
+            {
+                let mut trimmed_lanes = false;
+                for s in &mut self.strips {
+                    if s.kind.is_drivable_motor_lane() && s.width() > urban_min_lane + 0.05 {
+                        let mid = s.center_u();
+                        s.u_lo = mid - 0.5 * urban_min_lane;
+                        s.u_hi = mid + 0.5 * urban_min_lane;
+                        trimmed_lanes = true;
+                    }
+                }
+                if trimmed_lanes {
+                    self.repack_strips();
+                    changed = true;
+                }
+                (over_l, over_r) = exceeds(self);
+                if !over_l && !over_r {
+                    return Ok(changed);
+                }
+                let dl: f64 = self.tapers.iter().map(|t| t.delta_left_m.max(0.0)).sum();
+                let dr: f64 = self.tapers.iter().map(|t| t.delta_right_m.max(0.0)).sum();
+                let ex_l = max_left_m.map_or(0.0, |m| (self.carriage_left_m + dl - m).max(0.0));
+                let ex_r = max_right_m.map_or(0.0, |m| (self.carriage_right_m + dr - m).max(0.0));
+                let need_total = 2.0 * ex_l.max(ex_r);
+                if need_total > 0.02 {
+                    let mut trimmed_med = false;
+                    for s in &mut self.strips {
+                        if matches!(s.kind, StripKind::Median | StripKind::RefugeIsland) {
+                            let w = s.width();
+                            let avail_trim = (w - min_curbed_median_w).max(0.0);
+                            if avail_trim > 0.02 {
+                                let cut = need_total.min(avail_trim);
+                                let new_w = w - cut;
+                                let mid = s.center_u();
+                                s.u_lo = mid - 0.5 * new_w;
+                                s.u_hi = mid + 0.5 * new_w;
+                                trimmed_med = true;
+                            }
+                        }
+                    }
+                    if trimmed_med {
+                        self.repack_strips();
+                        changed = true;
+                    }
+                    (over_l, over_r) = exceeds(self);
+                    if !over_l && !over_r {
+                        return Ok(changed);
+                    }
+                }
+                // Before deleting a physical center median on a divided multi-lane arterial
+                // (e.g. Cesar Chavez under US-101), shed excess motor lanes one at a time while
+                // preserving at least 1 drivable lane on EACH side of the median!
+                loop {
+                    (over_l, over_r) = exceeds(self);
+                    if !over_l && !over_r {
+                        return Ok(changed);
+                    }
+                    let Some(med_idx) = self
+                        .strips
+                        .iter()
+                        .position(|s| matches!(s.kind, StripKind::Median | StripKind::RefugeIsland))
+                    else {
+                        break;
+                    };
+                    let left_lanes: Vec<usize> = self
+                        .strips
+                        .iter()
+                        .enumerate()
+                        .filter(|&(i, s)| i < med_idx && s.kind.is_drivable_motor_lane())
+                        .map(|(i, _)| i)
+                        .collect();
+                    let right_lanes: Vec<usize> = self
+                        .strips
+                        .iter()
+                        .enumerate()
+                        .filter(|&(i, s)| i > med_idx && s.kind.is_drivable_motor_lane())
+                        .map(|(i, _)| i)
+                        .collect();
+                    let drop_idx = if left_lanes.len() > right_lanes.len() && left_lanes.len() >= 2 {
+                        Some(left_lanes[0])
+                    } else if right_lanes.len() > left_lanes.len() && right_lanes.len() >= 2 {
+                        right_lanes.last().copied()
+                    } else if over_r && right_lanes.len() >= 2 {
+                        right_lanes.last().copied()
+                    } else if left_lanes.len() >= 2 {
+                        Some(left_lanes[0])
+                    } else if right_lanes.len() >= 2 {
+                        right_lanes.last().copied()
+                    } else {
+                        None
+                    };
+                    let Some(di) = drop_idx else {
+                        break;
+                    };
+                    self.strips.remove(di);
+                    self.repack_strips();
+                    changed = true;
+                }
+                (over_l, over_r) = exceeds(self);
+                if !over_l && !over_r {
+                    return Ok(changed);
+                }
             }
             // For `EmergencyShoulder`, smoothly trim the shoulder width to fit the available
             // budget (down to >= 0.20 m paved asphalt) instead of dropping the entire 3.05 m
@@ -1936,21 +2048,37 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             }
             let cur_w2 = sec.carriage_left_m + sec.carriage_right_m;
             if w_ov.is_finite() && w_ov > cur_w2 + 0.15 && w_ov <= 48.0 {
-                let extra = w_ov - cur_w2;
+                let mut extra = w_ov - cur_w2;
+                // Restore a trimmed physical center median up toward its surveyed `divided_median_m`
+                // first so divided arterials keep a realistic concrete median curb width instead of
+                // leaving a razor-thin curb next to over-wide motor lanes.
+                if c.divided_median_m > 0.05 {
+                    let med_cap = c.divided_median_m.min(rb.lane_width_urban()?.max(1.8));
+                    for s in &mut sec.strips {
+                        if matches!(s.kind, StripKind::Median | StripKind::RefugeIsland)
+                            && s.width() < med_cap - 0.02
+                            && extra > 0.05
+                        {
+                            let grow = (med_cap - s.width()).min(extra * 0.65);
+                            s.u_hi += grow;
+                            extra -= grow;
+                        }
+                    }
+                }
                 let motor_count = sec
                     .strips
                     .iter()
                     .filter(|s| s.kind.is_drivable_motor_lane())
                     .count();
-                if motor_count > 0 {
+                if motor_count > 0 && extra > 0.01 {
                     let per_lane = extra / motor_count as f64;
                     for s in &mut sec.strips {
                         if s.kind.is_drivable_motor_lane() {
                             s.u_hi += per_lane;
                         }
                     }
-                    sec.repack_strips();
                 }
+                sec.repack_strips();
             }
         }
         // Apply explicit OSM `placement=` lane alignment shift when present.

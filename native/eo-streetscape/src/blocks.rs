@@ -688,6 +688,9 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
     let furn_w = rb.sidewalk_furnishing_min()?;
     let min_through = rb.sidewalk_throughway_min()?;
     let through_w = rb.sidewalk_throughway_default()?;
+    let refuge_min_w = rb.pedestrian_refuge_min_width()?.min_width_m;
+    let min_island_inradius = (min_through * 0.5 + curb_h).max(refuge_min_w * 0.40);
+    let min_island_area = refuge_min_w * min_through * 1.5;
 
     // 1. Gather all ground-level road polygons (carriageways + junctions) for exact
     //    snap-rounded `i_overlay` complement extraction, and track shared plazas separately.
@@ -970,6 +973,23 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
             None
         };
         let solid_island = sw_inner.is_none();
+        // Filter tiny, narrow, or sliver residual `solid_pedestrian_island` loops trapped inside
+        // intersections / between closely converging legs so stray triangular curbed concrete
+        // wedges never jut out of flat intersection asphalt (thresholds strictly from Rulebook).
+        if solid_island {
+            let perim = crate::geom2d::polyline_length(&face)
+                + crate::geom2d::dist(face[0], *face.last().unwrap());
+            let inradius = if perim > 1e-4 { 2.0 * area_m2 / perim } else { 0.0 };
+            let aspect_ratio = perim / area_m2.sqrt().max(1e-4);
+            let has_usable_core = inset_polygon(&face, min_island_inradius).is_some();
+            if area_m2 < min_island_area
+                || !has_usable_core
+                || inradius < min_island_inradius * 0.65
+                || (aspect_ratio > 12.0 && inradius < min_island_inradius)
+            {
+                continue;
+            }
+        }
 
         let id = stable_id(
             "block",

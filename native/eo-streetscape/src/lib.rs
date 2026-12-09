@@ -437,6 +437,9 @@ pub struct CityStreetTopology {
     /// Frozen Phase I citywide per-cluster elevation datums (ground + multi-level `LevelSeam`
     /// chains solved globally) so Phase II tile cooks match bit-identically across 128 m borders.
     pub(crate) cluster_datums: Vec<f64>,
+    /// Cached Tier 2 regional paving overlay resolved once from `Rulebook::special_paving_corridors`
+    /// against the full Phase I `SourceNetwork` so Phase II tile cooks incur 0 ms overlay scan cost.
+    pub(crate) default_paving_overlay: Option<paving_material::PavingOverlay>,
 }
 
 /// Immutable solved streetscape world produced by running stages S0–S9 end-to-end.
@@ -580,6 +583,8 @@ impl StreetscapeWorld {
 
         let source_index = SourceTileIndex::build(source);
         let cluster_datums = heights::compute_cluster_datums(&network, terrain, rb)?;
+        let default_paving_overlay =
+            paving_material::PavingOverlay::from_rulebook_for_source(rb, source).ok();
 
         Ok(CityStreetTopology {
             rulebook_id: rb.id().to_string(),
@@ -592,6 +597,7 @@ impl StreetscapeWorld {
             face_corridors,
             source_index,
             cluster_datums,
+            default_paving_overlay,
         })
     }
 
@@ -800,6 +806,15 @@ impl StreetscapeWorld {
             [tile_mx[0] + pad, tile_mx[1] + pad],
         );
 
+        let eff_opts = if opts.real_paving && opts.paving_overlay.is_none() {
+            StreetscapeBuildOptions {
+                paving_overlay: topo.default_paving_overlay.as_ref(),
+                ..opts
+            }
+        } else {
+            opts
+        };
+
         Self::finish_from_topology_slice(
             &format!("{}:tile_{}_{}", source.name, key.0, key.1),
             &local_source,
@@ -811,7 +826,7 @@ impl StreetscapeWorld {
             rb,
             terrain,
             &std::collections::HashSet::new(),
-            opts,
+            eff_opts,
         )
     }
 
@@ -877,6 +892,14 @@ impl StreetscapeWorld {
             &switchback_way_ids,
             opts.auto_merge_gaps,
         )?;
+        let eff_opts = if opts.real_paving && opts.paving_overlay.is_none() {
+            StreetscapeBuildOptions {
+                paving_overlay: topo.default_paving_overlay.as_ref(),
+                ..opts
+            }
+        } else {
+            opts
+        };
         Self::finish_from_topology_slice(
             &source.name,
             active_src,
@@ -888,7 +911,7 @@ impl StreetscapeWorld {
             rb,
             terrain,
             &switchback_way_ids,
-            opts,
+            eff_opts,
         )
     }
 

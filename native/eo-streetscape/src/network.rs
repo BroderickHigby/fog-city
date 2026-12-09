@@ -418,7 +418,10 @@ fn polylines_intersect(a: &[P2], b: &[P2]) -> bool {
     }
     for sa in a.windows(2) {
         for sb in b.windows(2) {
-            if intersect_segments(sa[0], sa[1], sb[0], sb[1], 1e-4).is_some() {
+            // Strict interior crossing only: parallel opposite-direction divided carriageways
+            // (e.g. Octavia Blvd at Fell St, Cesar Chavez at Hampshire St) legitimately meet at
+            // a shared intersection endpoint and must NOT be treated as an X-crossover!
+            if crate::geom2d::segments_strictly_cross(sa[0], sa[1], sb[0], sb[1], 1e-4) {
                 return true;
             }
         }
@@ -891,6 +894,25 @@ pub fn clean_network_full(
                             }
                         }
                     }
+                } else if matches!(
+                    wi.highway.as_str(),
+                    "primary" | "secondary" | "trunk" | "motorway"
+                ) {
+                    // Handle staggered overlapping opposite one-way divided arterial segments
+                    // (e.g. Cesar Chavez EB/WB under US-101 where one carriageway splits at an
+                    // intermediate off-ramp node): pre-split at interior endpoint projections.
+                    for (sp, dp) in [(s0, d0), (s1, d1)] {
+                        if dp <= divided_merge_max_dist * 1.35 && sp > 1.5 && sp < len_j - 1.5 {
+                            pre_splits[j].push(sp);
+                        }
+                    }
+                    for &ep in &[wj.points[0], *wj.points.last().unwrap()] {
+                        if let Some((si_p, _, di_p, _)) = project_point_to_polyline(ep, &wi.points) {
+                            if di_p <= divided_merge_max_dist * 1.35 && si_p > 1.5 && si_p < len_i - 1.5 {
+                                pre_splits[i].push(si_p);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -985,9 +1007,31 @@ pub fn clean_network_full(
                 {
                     continue;
                 }
-                // Never merge two crossing opposite one-way roadways (Diverging Diamond X-crossover!).
-                if polylines_intersect(&wi.points, &wj.points) {
+                // Never merge two crossing opposite one-way roadways (Diverging Diamond X-crossover!),
+                // a closed 2-end turnaround teardrop, OR a V-shaped Y-fork / roundabout splitter
+                // triangle (where two ways meet at 1 vertex and flare apart linearly rather than
+                // running parallel at constant separation like Octavia Blvd south of Fell St!).
+                let shared_ends = [wi.points[0], *wi.points.last().unwrap()]
+                    .iter()
+                    .filter(|&&ea| {
+                        [wj.points[0], *wj.points.last().unwrap()]
+                            .iter()
+                            .any(|&eb| dist(ea, eb) <= 0.1)
+                    })
+                    .count();
+                if shared_ends >= 2 || polylines_intersect(&wi.points, &wj.points) {
                     continue;
+                }
+                if shared_ends == 1 {
+                    let p25 = sample_polyline(&wi.points, &ci, li * 0.25).0;
+                    let p75 = sample_polyline(&wi.points, &ci, li * 0.75).0;
+                    let d25 = project_point_to_polyline(p25, &wj.points).map_or(0.0, |v| v.2);
+                    let d75 = project_point_to_polyline(p75, &wj.points).map_or(0.0, |v| v.2);
+                    let d_lo = d25.min(d75);
+                    let d_hi = d25.max(d75);
+                    if li < 30.0 || d_hi < 2.5 || d_lo < 0.75 * d_hi {
+                        continue;
+                    }
                 }
                 if let Some((sj, _, d, _)) = project_point_to_polyline(mi, &wj.points) {
                     if d > 0.5 && d <= divided_merge_max_dist {
@@ -1167,6 +1211,107 @@ pub fn clean_network_full(
                 sidewalk_ev[i].clone(),
             ));
             is_merged_divided.push(false);
+        }
+    }
+
+    // 3a. Multiway boulevard geometry preservation (universal geometric detection, zero city names):
+    //     When a merged 2-way multi-lane arterial (`>= 4` lanes) is flanked closely on BOTH left
+    //     and right sides by parallel 1-way frontage/access lanes (`<= 2` lanes, e.g. Octavia Blvd
+    //     center 2+2 flanked by planted side medians and outer frontage lanes), strip default
+    //     curbside parking from the central throughway and the median-facing side of 1-lane
+    //     frontage lanes so the flanking raised planted side medians stay intact and continuous!
+    {
+        let mw_search_max = divided_merge_max_dist * 1.35;
+        let mw_search_min = lane_w * 2.0;
+        let mut center_clear_parking: Vec<usize> = Vec::new();
+        let mut frontage_clear_side: Vec<(usize, bool)> = Vec::new(); // (idx, clear_left)
+        for ci in 0..merged_ways.len() {
+            let cw = &merged_ways[ci].0;
+            if !is_merged_divided[ci]
+                || cw.oneway != SourceOneway::Both
+                || cw.lanes.unwrap_or(0) < 4
+                || !matches!(cw.highway.as_str(), "primary" | "secondary" | "trunk")
+                || cw.points.len() < 2
+            {
+                continue;
+            }
+            let c_cum = arc_lengths(&cw.points);
+            let c_len = *c_cum.last().unwrap_or(&0.0);
+            if c_len < 12.0 {
+                continue;
+            }
+            let (c_mid, c_dir) = sample_polyline(&cw.points, &c_cum, c_len * 0.5);
+            let mut left_frontages: Vec<(usize, bool)> = Vec::new();
+            let mut right_frontages: Vec<(usize, bool)> = Vec::new();
+            for fi in 0..merged_ways.len() {
+                if fi == ci || is_merged_divided[fi] {
+                    continue;
+                }
+                let fw = &merged_ways[fi].0;
+                if fw.layer != cw.layer
+                    || fw.oneway == SourceOneway::Both
+                    || fw.lanes.unwrap_or(1) > 2
+                    || !matches!(fw.highway.as_str(), "residential" | "unclassified" | "tertiary" | "service")
+                    || fw.points.len() < 2
+                {
+                    continue;
+                }
+                let f_cum = arc_lengths(&fw.points);
+                let f_len = *f_cum.last().unwrap_or(&0.0);
+                if f_len < 12.0 {
+                    continue;
+                }
+                let (f_mid, f_dir) = sample_polyline(&fw.points, &f_cum, f_len * 0.5);
+                if dot(c_dir, f_dir).abs() < 0.85 {
+                    continue;
+                }
+                if let Some((s_proj, signed_off, d, _)) = project_point_to_polyline(f_mid, &cw.points) {
+                    if s_proj >= 0.0
+                        && s_proj <= c_len
+                        && d >= mw_search_min
+                        && d <= mw_search_max
+                    {
+                        // Determine which side of `fw` faces the central boulevard `cw`.
+                        let c_on_fw = project_point_to_polyline(c_mid, &fw.points)
+                            .map(|(_, off, _, _)| off < 0.0)
+                            .unwrap_or(false);
+                        if signed_off < 0.0 {
+                            left_frontages.push((fi, c_on_fw));
+                        } else {
+                            right_frontages.push((fi, c_on_fw));
+                        }
+                    }
+                }
+            }
+            if !left_frontages.is_empty() && !right_frontages.is_empty() {
+                center_clear_parking.push(ci);
+                for (fi, c_is_left_of_fw) in left_frontages.into_iter().chain(right_frontages) {
+                    frontage_clear_side.push((fi, c_is_left_of_fw));
+                }
+            }
+        }
+        for ci in center_clear_parking {
+            merged_ways[ci].0.parking_left = ParkingSideHint::None;
+            merged_ways[ci].0.parking_right = ParkingSideHint::None;
+            // Multiway boulevard central throughways flanked on both sides by raised planted side
+            // medians and frontage roads use a flush double-yellow centerline unless the merged
+            // gap exceeds 1.5× urban lane width (e.g. Octavia Blvd 2+2 central roadway).
+            if merged_ways[ci].2 < lane_w * 1.5 {
+                merged_ways[ci].2 = 0.0;
+            }
+        }
+        for (fi, clear_left) in frontage_clear_side {
+            let fw = &mut merged_ways[fi].0;
+            if fw.lanes.unwrap_or(1) <= 1
+                && fw.parking_left != ParkingSideHint::None
+                && fw.parking_right != ParkingSideHint::None
+            {
+                if clear_left {
+                    fw.parking_left = ParkingSideHint::None;
+                } else {
+                    fw.parking_right = ParkingSideHint::None;
+                }
+            }
         }
     }
 

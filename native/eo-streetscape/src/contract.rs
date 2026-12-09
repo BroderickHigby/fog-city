@@ -366,6 +366,53 @@ fn highway_priority_rank(hw: &str) -> u8 {
     }
 }
 
+/// Normalized `[0..1, 0..1]` block-letter strokes `(x0, y0, x1, y1)` for elongated CA MUTCD
+/// pavement word legends (`KEEP CLEAR`). `x` runs left-to-right, `y` runs bottom-to-top in the
+/// arriving driver's reading direction.
+fn pavement_glyph_strokes(ch: char) -> &'static [(f64, f64, f64, f64)] {
+    match ch {
+        'K' => &[
+            (0.0, 0.0, 0.0, 1.0),
+            (1.0, 1.0, 0.0, 0.45),
+            (0.28, 0.60, 1.0, 0.0),
+        ],
+        'E' => &[
+            (0.0, 0.0, 0.0, 1.0),
+            (0.0, 1.0, 1.0, 1.0),
+            (0.0, 0.52, 0.85, 0.52),
+            (0.0, 0.0, 1.0, 0.0),
+        ],
+        'P' => &[
+            (0.0, 0.0, 0.0, 1.0),
+            (0.0, 1.0, 0.90, 1.0),
+            (0.90, 1.0, 0.90, 0.50),
+            (0.90, 0.50, 0.0, 0.50),
+        ],
+        'C' => &[
+            (1.0, 1.0, 0.0, 1.0),
+            (0.0, 1.0, 0.0, 0.0),
+            (0.0, 0.0, 1.0, 0.0),
+        ],
+        'L' => &[
+            (0.0, 1.0, 0.0, 0.0),
+            (0.0, 0.0, 1.0, 0.0),
+        ],
+        'A' => &[
+            (0.0, 0.0, 0.50, 1.0),
+            (0.50, 1.0, 1.0, 0.0),
+            (0.22, 0.36, 0.78, 0.36),
+        ],
+        'R' => &[
+            (0.0, 0.0, 0.0, 1.0),
+            (0.0, 1.0, 0.90, 1.0),
+            (0.90, 1.0, 0.90, 0.52),
+            (0.90, 0.52, 0.0, 0.52),
+            (0.42, 0.52, 1.0, 0.0),
+        ],
+        _ => &[],
+    }
+}
+
 /// Build the complete bound S7 `StreetContract` from S1–S6 + `Rulebook` with procedural signs enabled.
 pub fn build_street_contract(
     source: &SourceNetwork,
@@ -420,6 +467,25 @@ pub fn build_street_contract_with_options(
     let line_w_min = rb.line_width_local_min()?;
     let line_w_max = rb.line_width_local_max()?;
     let double_gap = rb.double_line_spacing()?;
+    let bike_buf_w = rb.bike_lane_buffer_width()?;
+    let bike_chev_min_w = rb
+        .metric_key("separated-bike-lane-buffer", "chevronsRequiredFrom")
+        .unwrap_or(bike_buf_w * 0.95);
+    let bike_chev_spacing = rb
+        .metric_key("separated-bike-lane-buffer", "chevronSpacingMin")
+        .unwrap_or(bike_buf_w * 5.0);
+    let bike_sym_len = rb
+        .metric_key("bike-lane-symbol-size", "bikeSymbolLength")
+        .unwrap_or(bike_w_min * 1.2);
+    let bike_arrow_len = rb
+        .metric_key("bike-lane-symbol-size", "arrowLength")
+        .unwrap_or(bike_w_min * 1.2);
+    let bike_sym_gap = rb
+        .metric_key("bike-lane-symbol-size", "gapSymbolToArrow")
+        .unwrap_or(bike_w_min * 1.2);
+    let bike_dashed_approach = rb
+        .metric_key("bike-lane-dashed-before-intersection", "min")
+        .unwrap_or(daylight_m * 2.5);
     let ped_walk_s = rb.ped_walk_min_s()?;
     let ped_speed = rb.ped_walk_speed_mps()?;
     let ped_buf_s = rb.ped_buffer_s()?;
@@ -649,16 +715,33 @@ pub fn build_street_contract_with_options(
                             LaneRole::RightTurnOnly | LaneRole::ThroughRight => 0.65,
                             _ => 0.0,
                         };
+                        let shaft_start = sub(pm, scale(dm, 1.4));
+                        let shaft_mid = add(pm, scale(dm, 0.4));
+                        let tip = add(add(pm, scale(dm, 0.95)), scale(rn, tip_lat));
                         markings.push(MarkingSpec {
                             id: stable_id("mark-arrow", &format!("{}:{}", c.id, s.ordinal)),
                             kind: MarkingKind::TurnArrow,
                             color_rgb: white_rgb,
-                            width_m: line_w_max * 2.0,
+                            width_m: line_w_max * 1.8,
+                            dashed: false,
+                            points: vec![shaft_start, shaft_mid, tip],
+                            level_id: c.level_id,
+                        });
+                        // Crisp arrowhead barbs aligned with turn direction.
+                        let head_dir = normalize(sub(tip, shaft_mid));
+                        let head_rn = right_normal(head_dir);
+                        let barb_len = (s.width() * 0.16).min(0.45);
+                        let barb_back = sub(tip, scale(head_dir, barb_len * 1.25));
+                        markings.push(MarkingSpec {
+                            id: stable_id("mark-arrow-barb", &format!("{}:{}", c.id, s.ordinal)),
+                            kind: MarkingKind::TurnArrow,
+                            color_rgb: white_rgb,
+                            width_m: line_w_max * 1.35,
                             dashed: false,
                             points: vec![
-                                sub(pm, scale(dm, 1.4)),
-                                add(pm, scale(dm, 0.6)),
-                                add(add(pm, scale(dm, 1.0)), scale(rn, tip_lat)),
+                                add(barb_back, scale(head_rn, -barb_len)),
+                                tip,
+                                add(barb_back, scale(head_rn, barb_len)),
                             ],
                             level_id: c.level_id,
                         });
@@ -828,14 +911,17 @@ pub fn build_street_contract_with_options(
         }
 
         // Centerline & lane-divider markings in regional color (Yellow US, White Japan/Netherlands),
-        // derived strictly from the S2 strip boundary between opposing-direction motor lanes
-        // (skipping corridors that already have a TwoWayLeftTurn center strip).
+        // derived strictly from the ACTUAL S2 strips (never skipping double-yellow when a divided
+        // corridor shed its median strip, and always flanking surviving raised medians with crisp
+        // solid yellow median edge lines!).
         let has_twltl = sec.strips.iter().any(|s| s.kind == StripKind::TwoWayLeftTurn);
-        if !c.is_switchback
-            && !has_twltl
-            && c.oneway == crate::ingest::SourceOneway::Both
-            && c.divided_median_m <= 0.05
-        {
+        let has_phys_center_divider = sec.strips.iter().any(|s| {
+            matches!(
+                s.kind,
+                StripKind::Median | StripKind::RefugeIsland | StripKind::TransitPlatform
+            )
+        });
+        if !c.is_switchback && !has_twltl && !has_phys_center_divider && c.oneway == crate::ingest::SourceOneway::Both {
             let u_center = sec
                 .strips
                 .windows(2)
@@ -860,8 +946,43 @@ pub fn build_street_contract_with_options(
                     level_id: c.level_id,
                 });
             }
+        } else if !c.is_switchback && has_phys_center_divider {
+            // Solid yellow left-edge lines flanking BOTH faces of every raised concrete center median
+            // that borders a drivable motor lane (CA MUTCD Figure 3B-1 / 3B-15).
+            let edge_clear = line_w_max + double_gap;
+            for ms in sec.strips.iter().filter(|s| {
+                matches!(s.kind, StripKind::Median | StripKind::RefugeIsland)
+            }) {
+                let has_lo_lane = sec
+                    .strips
+                    .iter()
+                    .any(|s| s.kind.is_drivable_motor_lane() && s.u_hi <= ms.u_lo + 0.05);
+                let has_hi_lane = sec
+                    .strips
+                    .iter()
+                    .any(|s| s.kind.is_drivable_motor_lane() && s.u_lo >= ms.u_hi - 0.05);
+                for (k, has_lane, u_edge) in [
+                    (0usize, has_lo_lane, ms.u_lo - edge_clear),
+                    (1usize, has_hi_lane, ms.u_hi + edge_clear),
+                ] {
+                    if !has_lane {
+                        continue;
+                    }
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-med-edge", &format!("{}:{}:{k}", c.id, ms.ordinal)),
+                        kind: MarkingKind::CenterLineDouble,
+                        color_rgb: center_rgb,
+                        width_m: line_w_max,
+                        dashed: false,
+                        points: offset_polyline(&tc.centerline, u_edge),
+                        level_id: c.level_id,
+                    });
+                }
+            }
         }
-        // Broken white dividers between adjacent same-direction lanes.
+        // Broken white dividers between adjacent same-direction lanes, solid/dashed bikeway edge
+        // lines, Class IV 45° diagonal hatched buffer bars, and CA MUTCD bicycle directional stencils!
+        let tc_cum = arc_lengths(&tc.centerline);
         for pair in sec.strips.windows(2) {
             if pair[0].kind.is_drivable_motor_lane()
                 && pair[1].kind.is_drivable_motor_lane()
@@ -884,15 +1005,218 @@ pub fn build_street_contract_with_options(
                 || pair[1].kind == StripKind::BikeBuffer
             {
                 let u_div = pair[0].u_hi;
+                let bike_edge_pts = offset_polyline(&tc.centerline, u_div);
+                // When a bike lane borders a motor lane directly, dash the final approach
+                // (`bike-lane-dashed-before-intersection`, CA MUTCD Sec. 9E.01 para 03g) for right-turn mixing!
+                let touches_motor = pair[0].kind.is_drivable_motor_lane()
+                    || pair[1].kind.is_drivable_motor_lane();
+                let bike_dir = if pair[0].kind == StripKind::BikeOnly {
+                    pair[0].direction
+                } else if pair[1].kind == StripKind::BikeOnly {
+                    pair[1].direction
+                } else {
+                    0
+                };
+                if touches_motor && bike_dir != 0 && tc_len >= bike_dashed_approach * 1.25 {
+                    let b_cum = arc_lengths(&bike_edge_pts);
+                    let b_len = *b_cum.last().unwrap_or(&0.0);
+                    let dash_span = bike_dashed_approach.min(b_len * 0.35);
+                    let (solid_span, dash_range) = if bike_dir > 0 {
+                        ((0.0, (b_len - dash_span).max(0.0)), ((b_len - dash_span).max(0.0), b_len))
+                    } else {
+                        ((dash_span.min(b_len), b_len), (0.0, dash_span.min(b_len)))
+                    };
+                    if solid_span.1 - solid_span.0 >= 0.5 {
+                        markings.push(MarkingSpec {
+                            id: stable_id("mark-bike", &format!("{}:{}", c.id, pair[0].ordinal)),
+                            kind: MarkingKind::BikeLaneLine,
+                            color_rgb: white_rgb,
+                            width_m: line_w_max,
+                            dashed: false,
+                            points: crate::geom2d::slice_polyline(&bike_edge_pts, solid_span.0, solid_span.1),
+                            level_id: c.level_id,
+                        });
+                    }
+                    if dash_range.1 - dash_range.0 >= 0.5 {
+                        markings.push(MarkingSpec {
+                            id: stable_id("mark-bike-mix", &format!("{}:{}", c.id, pair[0].ordinal)),
+                            kind: MarkingKind::BikeLaneLine,
+                            color_rgb: white_rgb,
+                            width_m: line_w_max,
+                            dashed: true,
+                            points: crate::geom2d::slice_polyline(&bike_edge_pts, dash_range.0, dash_range.1),
+                            level_id: c.level_id,
+                        });
+                    }
+                } else {
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-bike", &format!("{}:{}", c.id, pair[0].ordinal)),
+                        kind: MarkingKind::BikeLaneLine,
+                        color_rgb: white_rgb,
+                        width_m: line_w_max,
+                        dashed: false,
+                        points: bike_edge_pts,
+                        level_id: c.level_id,
+                    });
+                }
+            }
+        }
+        // Class IV `StripKind::BikeBuffer` diagonal 45° hatched white buffer bars
+        // (CA MUTCD Section 9E.07 paras 14-16: chevrons/diagonals every >= 10 ft when width >= 2 ft).
+        for buf in sec.strips.iter().filter(|s| s.kind == StripKind::BikeBuffer) {
+            let bw = buf.width();
+            if bw < bike_chev_min_w * 0.90 || tc_len < bike_chev_spacing {
+                continue;
+            }
+            let inset = (line_w_max * 0.65).min(bw * 0.20);
+            let u0 = buf.u_lo + inset;
+            let u1 = buf.u_hi - inset;
+            let eff_w = u1 - u0;
+            if eff_w < 0.15 {
+                continue;
+            }
+            // Slant 45° downstream in the side's traffic direction.
+            let side_dir: f64 = if buf.center_u() >= 0.0 {
+                if side == DrivingSide::Right { 1.0 } else { -1.0 }
+            } else if side == DrivingSide::Right {
+                -1.0
+            } else {
+                1.0
+            };
+            let s_margin = (eff_w + line_w_max).max(1.0);
+            let mut s_cur = s_margin;
+            let mut hi_idx = 0usize;
+            while s_cur + eff_w <= tc_len - s_margin {
+                let s_a = if side_dir >= 0.0 { s_cur } else { s_cur + eff_w };
+                let s_b = if side_dir >= 0.0 { s_cur + eff_w } else { s_cur };
+                let (pa_c, da) = sample_polyline(&tc.centerline, &tc_cum, s_a);
+                let (pb_c, db) = sample_polyline(&tc.centerline, &tc_cum, s_b);
+                let pa = add(pa_c, scale(right_normal(da), u0));
+                let pb = add(pb_c, scale(right_normal(db), u1));
                 markings.push(MarkingSpec {
-                    id: stable_id("mark-bike", &format!("{}:{}", c.id, pair[0].ordinal)),
+                    id: stable_id("mark-bikebuf-hatch", &format!("{}:{}:{hi_idx}", c.id, buf.ordinal)),
                     kind: MarkingKind::BikeLaneLine,
                     color_rgb: white_rgb,
                     width_m: line_w_max,
                     dashed: false,
-                    points: offset_polyline(&tc.centerline, u_div),
+                    points: vec![pa, pb],
                     level_id: c.level_id,
                 });
+                s_cur += bike_chev_spacing;
+                hi_idx += 1;
+            }
+        }
+        // Crisp CA MUTCD bicycle-lane directional stencils (bicycle symbol + downstream arrow,
+        // `bike-lane-symbol-size` from Rulebook) inside every `StripKind::BikeOnly` strip!
+        for bstrip in sec.strips.iter().filter(|s| s.kind == StripKind::BikeOnly) {
+            let sw = bstrip.width();
+            if sw < bike_w_min * 0.75 || tc_len < bike_sym_len + bike_arrow_len + 4.0 {
+                continue;
+            }
+            let u_mid = bstrip.center_u();
+            let flow_sgn: f64 = if bstrip.direction < 0 {
+                -1.0
+            } else if bstrip.direction > 0 {
+                1.0
+            } else if u_mid >= 0.0 {
+                side.sign()
+            } else {
+                -side.sign()
+            };
+            let sym_half_w = (sw * 0.28).min(0.45);
+            let wheel_r = (sym_half_w * 0.55).min(0.26);
+            let sym_half_l = (bike_sym_len * 0.42).min(0.85);
+            let arr_len = (bike_arrow_len * 0.70).min(1.30);
+            let gap_sa = (bike_sym_gap * 0.45).min(0.85);
+            let repeat_step = (par_len * 4.5).max(22.0);
+            let s_first = (daylight_m + 3.0).min(tc_len * 0.35);
+            let s_last = tc_len - s_first;
+            let mut s_pos = s_first;
+            let mut st_idx = 0usize;
+            while s_pos <= s_last + 0.1 {
+                let (pc, tan) = sample_polyline(&tc.centerline, &tc_cum, s_pos);
+                let rn = right_normal(tan);
+                let fdir = scale(tan, flow_sgn);
+                let lat = right_normal(fdir);
+                let bc = add(pc, scale(rn, u_mid));
+                let pt_local = |ds: f64, du: f64| add(add(bc, scale(fdir, ds)), scale(lat, du));
+                // Rear & front bicycle wheels (compact diamond/octagon rings) + diamond frame + bars.
+                let w_rear = -sym_half_l * 0.58;
+                let w_front = sym_half_l * 0.58;
+                for (wk, ws) in [(0usize, w_rear), (1usize, w_front)] {
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-bikesym-w", &format!("{}:{}:{st_idx}:{wk}", c.id, bstrip.ordinal)),
+                        kind: MarkingKind::BikeLaneLine,
+                        color_rgb: white_rgb,
+                        width_m: line_w_min,
+                        dashed: false,
+                        points: vec![
+                            pt_local(ws - wheel_r, 0.0),
+                            pt_local(ws, wheel_r * 0.85),
+                            pt_local(ws + wheel_r, 0.0),
+                            pt_local(ws, -wheel_r * 0.85),
+                            pt_local(ws - wheel_r, 0.0),
+                        ],
+                        level_id: c.level_id,
+                    });
+                }
+                // Main frame spine + handlebars.
+                markings.push(MarkingSpec {
+                    id: stable_id("mark-bikesym-f", &format!("{}:{}:{st_idx}", c.id, bstrip.ordinal)),
+                    kind: MarkingKind::BikeLaneLine,
+                    color_rgb: white_rgb,
+                    width_m: line_w_min,
+                    dashed: false,
+                    points: vec![
+                        pt_local(w_rear, 0.0),
+                        pt_local(0.0, sym_half_w * 0.40),
+                        pt_local(w_front, 0.0),
+                    ],
+                    level_id: c.level_id,
+                });
+                markings.push(MarkingSpec {
+                    id: stable_id("mark-bikesym-hb", &format!("{}:{}:{st_idx}", c.id, bstrip.ordinal)),
+                    kind: MarkingKind::BikeLaneLine,
+                    color_rgb: white_rgb,
+                    width_m: line_w_min,
+                    dashed: false,
+                    points: vec![
+                        pt_local(w_front * 0.72, -sym_half_w * 0.75),
+                        pt_local(w_front * 0.72, sym_half_w * 0.75),
+                    ],
+                    level_id: c.level_id,
+                });
+                // Downstream directional arrow (`s + sym_half_l + gap_sa`).
+                let a0 = sym_half_l + gap_sa;
+                let a1 = a0 + arr_len;
+                if (flow_sgn > 0.0 && s_pos + a1 <= tc_len - 1.5)
+                    || (flow_sgn < 0.0 && s_pos - a1 >= 1.5)
+                {
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-bikearr-s", &format!("{}:{}:{st_idx}", c.id, bstrip.ordinal)),
+                        kind: MarkingKind::BikeLaneLine,
+                        color_rgb: white_rgb,
+                        width_m: line_w_max,
+                        dashed: false,
+                        points: vec![pt_local(a0, 0.0), pt_local(a1, 0.0)],
+                        level_id: c.level_id,
+                    });
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-bikearr-h", &format!("{}:{}:{st_idx}", c.id, bstrip.ordinal)),
+                        kind: MarkingKind::BikeLaneLine,
+                        color_rgb: white_rgb,
+                        width_m: line_w_max,
+                        dashed: false,
+                        points: vec![
+                            pt_local(a1 - arr_len * 0.38, -sym_half_w * 0.75),
+                            pt_local(a1, 0.0),
+                            pt_local(a1 - arr_len * 0.38, sym_half_w * 0.75),
+                        ],
+                        level_id: c.level_id,
+                    });
+                }
+                s_pos += repeat_step;
+                st_idx += 1;
             }
         }
 
@@ -938,11 +1262,23 @@ pub fn build_street_contract_with_options(
                     ];
                     (f, pt)
                 };
-                // 1) Undivided two-way double centerline bridge.
+                // 1) Undivided two-way double centerline bridge (check actual S2 strips!).
+                let s0_undiv = !s0.strips.iter().any(|s| {
+                    matches!(
+                        s.kind,
+                        StripKind::Median | StripKind::RefugeIsland | StripKind::TransitPlatform | StripKind::TwoWayLeftTurn
+                    )
+                });
+                let s1_undiv = !s1.strips.iter().any(|s| {
+                    matches!(
+                        s.kind,
+                        StripKind::Median | StripKind::RefugeIsland | StripKind::TransitPlatform | StripKind::TwoWayLeftTurn
+                    )
+                });
                 if c0.oneway == crate::ingest::SourceOneway::Both
                     && c1.oneway == crate::ingest::SourceOneway::Both
-                    && c0.divided_median_m <= 0.05
-                    && c1.divided_median_m <= 0.05
+                    && s0_undiv
+                    && s1_undiv
                 {
                     let find_uc = |sec: &CorridorSection| {
                         sec.strips
@@ -1280,6 +1616,93 @@ pub fn build_street_contract_with_options(
                 level_id: j.level_id,
             });
 
+            // Multi-lane signalized arterial approaches (e.g. Octavia Blvd at Fell St):
+            // emit crisp white elongated `KEEP CLEAR` pavement word legends upstream of the
+            // stop bar on arriving travel lanes (CA MUTCD Sec. 3B.20 elongated block strokes,
+            // sized strictly from `Rulebook` lane & line widths!).
+            if cl.signalized
+                && matches!(corr.highway.as_str(), "primary" | "secondary")
+                && !corr.is_switchback
+            {
+                let tc_m = &jlayout.trimmed_corridors[mouth.corridor_idx];
+                if tc_m.centerline.len() >= 2 {
+                    let m_cum = arc_lengths(&tc_m.centerline);
+                    let m_len = *m_cum.last().unwrap_or(&0.0);
+                    let arr_dir_sgn: i8 = if mouth.at_start { -1 } else { 1 };
+                    let arr_strips: Vec<&crate::section::StripSpec> = sec
+                        .strips
+                        .iter()
+                        .filter(|s| s.kind.is_drivable_motor_lane() && s.direction == arr_dir_sgn)
+                        .collect();
+                    let word_h = (lane_w_urban * 0.55).min(1.75);
+                    let word_gap = word_h * 0.45;
+                    let legend_need = stop_s + word_h * 2.5 + word_gap + 2.5;
+                    if arr_strips.len() >= 2 && m_len >= legend_need {
+                        // Place `KEEP` upstream (first word seen by arriving driver) and `CLEAR`
+                        // downstream closer to the stop bar (CA MUTCD Sec. 3B.20 reading order!).
+                        let s_clear = if mouth.at_start {
+                            stop_s + word_h * 0.8 + 1.2
+                        } else {
+                            m_len - (stop_s + word_h * 0.8 + 1.2)
+                        };
+                        let s_keep = if mouth.at_start {
+                            s_clear + word_h + word_gap
+                        } else {
+                            s_clear - (word_h + word_gap)
+                        };
+                        if s_keep > 1.0 && s_keep < m_len - 1.0 && s_clear > 1.0 && s_clear < m_len - 1.0 {
+                            for (si_idx, st) in arr_strips.iter().take(2).enumerate() {
+                                let u_scale = if st.center_u() >= 0.0 {
+                                    tc_m.right_scale
+                                } else {
+                                    tc_m.left_scale
+                                };
+                                let usable_w = (st.width() * u_scale - line_w_max * 4.0).max(0.8);
+                                for (row_k, (word, s_row)) in [("KEEP", s_keep), ("CLEAR", s_clear)].into_iter().enumerate() {
+                                    let (pc, tan) = sample_polyline(&tc_m.centerline, &m_cum, s_row);
+                                    let rn = right_normal(tan);
+                                    // Forward reading direction of arriving driver = `scale(tan, arr_dir_sgn)`
+                                    let fdir = scale(tan, arr_dir_sgn as f64);
+                                    let rdir = right_normal(fdir);
+                                    let row_c = add(pc, scale(rn, st.center_u() * u_scale));
+                                    let n_ch = word.len();
+                                    let pitch = (usable_w / (n_ch as f64)).min(word_h * 0.34);
+                                    let cw = pitch * 0.72;
+                                    let ch = word_h;
+                                    let x_start = -0.5 * ((n_ch as f64 - 1.0) * pitch);
+                                    for (ci_ch, ch_val) in word.chars().enumerate() {
+                                        let xc = x_start + (ci_ch as f64) * pitch;
+                                        let strokes = pavement_glyph_strokes(ch_val);
+                                        for (sk_i, &(ax, ay, bx, by)) in strokes.iter().enumerate() {
+                                            let p_a = add(
+                                                add(row_c, scale(rdir, xc + (ax - 0.5) * cw)),
+                                                scale(fdir, (ay - 0.5) * ch),
+                                            );
+                                            let p_b = add(
+                                                add(row_c, scale(rdir, xc + (bx - 0.5) * cw)),
+                                                scale(fdir, (by - 0.5) * ch),
+                                            );
+                                            markings.push(MarkingSpec {
+                                                id: stable_id(
+                                                    "mark-keepclear",
+                                                    &format!("{cw_id}:{si_idx}:{row_k}:{ci_ch}:{sk_i}"),
+                                                ),
+                                                kind: MarkingKind::TurnArrow,
+                                                color_rgb: white_rgb,
+                                                width_m: line_w_max,
+                                                dashed: false,
+                                                points: vec![p_a, p_b],
+                                                level_id: j.level_id,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Red daylighting no-park masks on BOTH sides of the approach behind the crosswalk
             // (uses `no-parking-crosswalk-daylighting` / `no-parking-signalized-approach` from Rulebook!).
             let clear_len = if cl.signalized { sig_clear_m.max(daylight_m) } else { daylight_m };
@@ -1480,27 +1903,85 @@ pub fn build_street_contract_with_options(
                         back_in: is_back_in,
                     });
                     // Stall divider marking: TRUE rotated 45°/60° diagonal line for angled bays,
-                    // perpendicular tick for parallel/90° bays!
-                    let (tick_p, tick_q) = if angle_offset.abs() < 0.01 {
-                        let p0 = sample_polyline(&tc.centerline, &cum, s).0;
-                        (add(p0, scale(rn, strip.u_lo)), add(p0, scale(rn, strip.u_hi)))
+                    // and iconic crisp white parallel-parking T-lines (transverse stall tick +
+                    // longitudinal T-cap along the outer edge of the parking lane, matching SF
+                    // SFMTA parallel-parking and Class IV parking-protected stalls!).
+                    if angle_offset.abs() < 0.01 {
+                        let u_in = strip.u_lo + line_w_min;
+                        let u_out = strip.u_hi - line_w_min;
+                        let t_cap = (par_w * 0.22).min(bay_len * 0.16);
+                        // Travel-facing edge of the parking strip (toward u=0) + buffer edge when
+                        // parking sits inboard of a `BikeBuffer` (Class IV B_PARKING!).
+                        let travel_edge_u = if strip_side > 0 { u_in } else { u_out };
+                        let has_adj_buf = sec.strips.iter().any(|os| {
+                            os.kind == StripKind::BikeBuffer
+                                && ((os.u_lo - strip.u_hi).abs() < 0.05
+                                    || (strip.u_lo - os.u_hi).abs() < 0.05)
+                        });
+                        let buf_edge_u = if strip_side > 0 { u_out } else { u_in };
+                        for (end_k, s_tick, stem_lo, stem_hi) in [
+                            (0usize, s, (s - t_cap).max(start_clear), (s + t_cap).min(len_m - start_clear)),
+                            (1usize, s + bay_len, (s + bay_len - t_cap).max(start_clear), (s + bay_len + t_cap).min(len_m - start_clear)),
+                        ] {
+                            let (pt_c, td) = sample_polyline(&tc.centerline, &cum, s_tick);
+                            let trn = right_normal(td);
+                            markings.push(MarkingSpec {
+                                id: stable_id("mark-stall", &format!("{}:{}:{ord}:{end_k}", c.id, strip.ordinal)),
+                                kind: MarkingKind::ParkingStallTick,
+                                color_rgb: white_rgb,
+                                width_m: line_w_min,
+                                dashed: false,
+                                points: vec![add(pt_c, scale(trn, u_in)), add(pt_c, scale(trn, u_out))],
+                                level_id: c.level_id,
+                            });
+                            if stem_hi - stem_lo >= 0.20 {
+                                let (p_lo, d_lo) = sample_polyline(&tc.centerline, &cum, stem_lo);
+                                let (p_hi, d_hi) = sample_polyline(&tc.centerline, &cum, stem_hi);
+                                markings.push(MarkingSpec {
+                                    id: stable_id("mark-stall-t", &format!("{}:{}:{ord}:{end_k}", c.id, strip.ordinal)),
+                                    kind: MarkingKind::ParkingStallTick,
+                                    color_rgb: white_rgb,
+                                    width_m: line_w_min,
+                                    dashed: false,
+                                    points: vec![
+                                        add(p_lo, scale(right_normal(d_lo), travel_edge_u)),
+                                        add(p_hi, scale(right_normal(d_hi), travel_edge_u)),
+                                    ],
+                                    level_id: c.level_id,
+                                });
+                                if has_adj_buf {
+                                    markings.push(MarkingSpec {
+                                        id: stable_id("mark-stall-tb", &format!("{}:{}:{ord}:{end_k}", c.id, strip.ordinal)),
+                                        kind: MarkingKind::ParkingStallTick,
+                                        color_rgb: white_rgb,
+                                        width_m: line_w_min,
+                                        dashed: false,
+                                        points: vec![
+                                            add(p_lo, scale(right_normal(d_lo), buf_edge_u)),
+                                            add(p_hi, scale(right_normal(d_hi), buf_edge_u)),
+                                        ],
+                                        level_id: c.level_id,
+                                    });
+                                }
+                            }
+                        }
                     } else {
                         let b_rn = right_normal(bdir);
                         let edge_c = add(center, scale(b_rn, -eff_w * 0.5));
-                        (
+                        let (tick_p, tick_q) = (
                             sub(edge_c, scale(bdir, eff_len * 0.48)),
                             add(edge_c, scale(bdir, eff_len * 0.48)),
-                        )
-                    };
-                    markings.push(MarkingSpec {
-                        id: stable_id("mark-stall", &format!("{}:{}:{ord}", c.id, strip.ordinal)),
-                        kind: MarkingKind::ParkingStallTick,
-                        color_rgb: white_rgb,
-                        width_m: line_w_min,
-                        dashed: false,
-                        points: vec![tick_p, tick_q],
-                        level_id: c.level_id,
-                    });
+                        );
+                        markings.push(MarkingSpec {
+                            id: stable_id("mark-stall", &format!("{}:{}:{ord}", c.id, strip.ordinal)),
+                            kind: MarkingKind::ParkingStallTick,
+                            color_rgb: white_rgb,
+                            width_m: line_w_min,
+                            dashed: false,
+                            points: vec![tick_p, tick_q],
+                            level_id: c.level_id,
+                        });
+                    }
                     if bay_kind == ParkingBayKind::LoadingZone {
                         let p0 = sample_polyline(&tc.centerline, &cum, s).0;
                         let p1 = sample_polyline(&tc.centerline, &cum, (s + bay_len).min(len_m)).0;

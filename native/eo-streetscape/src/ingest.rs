@@ -1441,7 +1441,16 @@ impl SourceNetwork {
                 let cum = arc_lengths(&w.points);
                 let (mid, dir) = sample_polyline(&w.points, &cum, len * 0.5);
                 let mid_unscaled = [mid[0] / scale, mid[1] / scale];
-                let Some((rec, _d)) = bw.segment_at(mid_unscaled, dir, 14.0, 25.0) else {
+                // Divided multi-lane boulevards (e.g. The Embarcadero) have two one-way OSM
+                // carriageways straddling the SFMTA CNN street centerline up to ~18-20 m away.
+                let reach = if w.oneway != SourceOneway::Both
+                    && matches!(w.highway.as_str(), "primary" | "secondary" | "trunk")
+                {
+                    20.0
+                } else {
+                    14.0
+                };
+                let Some((rec, _d)) = bw.segment_at(mid_unscaled, dir, reach, 25.0) else {
                     continue;
                 };
                 if rec.class != 2 && rec.class != 4 {
@@ -1472,7 +1481,10 @@ impl SourceNetwork {
                 w.bike_separated |= is_phys_sep;
                 w.provenance = ProvenanceKind::Survey;
 
-                // Estimate which lateral side of `w` the surveyed bikeway polyline sits on (unscaled).
+                // SFMTA `sf-bikeways` polylines follow the street CNN centerline, which on divided
+                // RHT boulevards (e.g. The Embarcadero) sits in the center median to the LEFT of
+                // each one-way carriageway. Always seat one-way RHT bikeways on the outer kerbside
+                // (right for Forward, left for Reverse) rather than flipping onto the median side!
                 let rec_mid_scaled = if rec.line.len() >= 2 {
                     let rcum = arc_lengths(&rec.line);
                     let (rm, _) = sample_polyline(&rec.line, &rcum, *rcum.last().unwrap() * 0.5);
@@ -1505,26 +1517,14 @@ impl SourceNetwork {
                         }
                     }
                     SourceOneway::Forward => {
-                        if signed_off < -0.5 {
-                            w.bike_left = true;
-                            w.bike_sep_left = sep;
-                            w.bike_two_way_left |= rec.two_way;
-                        } else {
-                            w.bike_right = true;
-                            w.bike_sep_right = sep;
-                            w.bike_two_way_right |= rec.two_way;
-                        }
+                        w.bike_right = true;
+                        w.bike_sep_right = sep;
+                        w.bike_two_way_right |= rec.two_way;
                     }
                     SourceOneway::Reverse => {
-                        if signed_off > 0.5 {
-                            w.bike_right = true;
-                            w.bike_sep_right = sep;
-                            w.bike_two_way_right |= rec.two_way;
-                        } else {
-                            w.bike_left = true;
-                            w.bike_sep_left = sep;
-                            w.bike_two_way_left |= rec.two_way;
-                        }
+                        w.bike_left = true;
+                        w.bike_sep_left = sep;
+                        w.bike_two_way_left |= rec.two_way;
                     }
                 }
             }

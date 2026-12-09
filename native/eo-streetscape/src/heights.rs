@@ -664,12 +664,48 @@ pub(crate) fn solve_heights_with_datums(
         )
         .collect();
 
+    let bank_probe_m = rb.sidewalk_width_commercial()?;
+    let bank_limit = bank_slope_max * 2.0 + curb_height_m;
+    let cut_wall_thresh = bank_limit * 2.2;
+    let pt_in_ground_road = |p: P2| -> bool {
+        ground_road_aabbs.iter().any(|&((mn, mx), poly)| {
+            p[0] >= mn[0]
+                && p[0] <= mx[0]
+                && p[1] >= mn[1]
+                && p[1] <= mx[1]
+                && crate::geom2d::point_in_polygon(p, poly)
+        })
+    };
+
     for (ci, (tc, sec)) in jlayout.trimmed_corridors.iter().zip(sections).enumerate() {
         if tc.level_id != 0 || tc.centerline.len() < 2 || net.corridors[ci].is_switchback {
             continue;
         }
         let prof = &profiles[ci];
-        let cum = arc_lengths(&tc.centerline);
+        let raw_cum = arc_lengths(&tc.centerline);
+        let raw_total = *raw_cum.last().unwrap_or(&0.0);
+        if raw_total < 0.5 {
+            continue;
+        }
+        // Subdivide long spans (`<= 6.0 m`) so deep cut trenches (e.g. Cesar Chavez under US-101)
+        // emit accurate vertical retaining walls tracking the embankment profile cleanly!
+        let mut dense_s: Vec<f64> = Vec::with_capacity(tc.centerline.len() * 2);
+        for w in raw_cum.windows(2) {
+            dense_s.push(w[0]);
+            let span = w[1] - w[0];
+            if span > 6.0 {
+                let steps = (span / 6.0).ceil() as usize;
+                for k in 1..steps {
+                    dense_s.push(w[0] + span * (k as f64 / steps as f64));
+                }
+            }
+        }
+        dense_s.push(raw_total);
+        let dense_pts: Vec<P2> = dense_s
+            .iter()
+            .map(|&s| sample_polyline(&tc.centerline, &raw_cum, s).0)
+            .collect();
+
         for side_sgn in [-1i8, 1i8] {
             let outer_off = if side_sgn > 0 {
                 sec.carriage_right_m + sec.kerb_width_right_m + sec.walk_right_m
@@ -679,21 +715,29 @@ pub(crate) fn solve_heights_with_datums(
             if outer_off <= 0.5 {
                 continue;
             }
-            for wi in 0..tc.centerline.len() - 1 {
-                let p0 = tc.centerline[wi];
-                let p1 = tc.centerline[wi + 1];
+            for wi in 0..dense_pts.len() - 1 {
+                let p0 = dense_pts[wi];
+                let p1 = dense_pts[wi + 1];
+                if crate::geom2d::dist(p0, p1) < 0.2 {
+                    continue;
+                }
                 let dir = normalize(sub(p1, p0));
                 let rn = right_normal(dir);
-                let a2 = add(p0, scale(rn, (side_sgn as f64) * outer_off));
-                let b2 = add(p1, scale(rn, (side_sgn as f64) * outer_off));
-                let d0 = prof.datum_at_s(cum[wi]);
-                let d1 = prof.datum_at_s(cum[wi + 1]);
+                let out_n = scale(rn, side_sgn as f64);
+                let a2 = add(p0, scale(out_n, outer_off));
+                let b2 = add(p1, scale(out_n, outer_off));
+                let d0 = prof.datum_at_s(dense_s[wi]);
+                let d1 = prof.datum_at_s(dense_s[wi + 1]);
                 let walk_d = if side_sgn > 0 { sec.walk_right_m } else { sec.walk_left_m };
                 let g0 = terrain.sample_ground(a2[0], a2[1]);
                 let g1 = terrain.sample_ground(b2[0], b2[1]);
+                // Never emit a retaining wall whose midpoint cuts through a ground carriageway or junction!
+                let mid_rw = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
+                if pt_in_ground_road(mid_rw) {
+                    continue;
+                }
                 // Ground sidewalks follow `terrain(p) + road_lift_m` (mesh.rs `eval_walk_y`) rather
-                // than projecting centerline datum `d0` horizontally across steep sidehills; use
-                // the actual outer sidewalk elevation so retaining walls NEVER protrude above the walk!
+                // than projecting centerline datum `d0` horizontally across steep sidehills.
                 let walk0 = if sec.has_kerb {
                     sol_tmp.sidewalk_y(g0 + road_lift_m, walk_d)
                 } else {
@@ -704,40 +748,82 @@ pub(crate) fn solve_heights_with_datums(
                 } else {
                     g1 + road_lift_m
                 };
-                let y0 = if sec.has_kerb { sol_tmp.sidewalk_y(d0, walk_d).min(walk0) } else { d0.min(walk0) };
-                let y1 = if sec.has_kerb { sol_tmp.sidewalk_y(d1, walk_d).min(walk1) } else { d1.min(walk1) };
-                // Never emit a retaining wall whose midpoint cuts through a ground carriageway or junction!
-                let mid_rw = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
-                let cuts_road = ground_road_aabbs.iter().any(|&((mn, mx), poly)| {
-                    mid_rw[0] >= mn[0]
-                        && mid_rw[0] <= mx[0]
-                        && mid_rw[1] >= mn[1]
-                        && mid_rw[1] <= mx[1]
-                        && crate::geom2d::point_in_polygon(mid_rw, poly)
-                });
-                if cuts_road {
-                    continue;
-                }
-                // Only emit a vertical retaining wall when the actual outer surface departs from the
-                // local roadbed datum (`g + road_lift_m`) by more than the steep cut/fill threshold
-                // (never along ordinary terrain-following sidewalks on Holladay Ave or Geneva Ave!).
+                let road_edge0 = if sec.has_kerb { sol_tmp.sidewalk_y(d0, walk_d) } else { d0 };
+                let road_edge1 = if sec.has_kerb { sol_tmp.sidewalk_y(d1, walk_d) } else { d1 };
+                let y0 = road_edge0.min(walk0);
+                let y1 = road_edge1.min(walk1);
+
+                // Check for a deep CUT embankment where terrain behind the outer walk/edge rises
+                // sharply above the roadway datum (e.g. Cesar Chavez trench under US-101)!
+                let bank_a = add(a2, scale(out_n, bank_probe_m));
+                let bank_b = add(b2, scale(out_n, bank_probe_m));
+                let mid_bank = [(bank_a[0] + bank_b[0]) * 0.5, (bank_a[1] + bank_b[1]) * 0.5];
+                let bank_clear = !pt_in_ground_road(mid_bank);
+                let cut_top0 = if bank_clear {
+                    g0.max(terrain.sample_ground(bank_a[0], bank_a[1]))
+                } else {
+                    g0
+                };
+                let cut_top1 = if bank_clear {
+                    g1.max(terrain.sample_ground(bank_b[0], bank_b[1]))
+                } else {
+                    g1
+                };
+                let cut_depth0 = cut_top0 - road_edge0;
+                let cut_depth1 = cut_top1 - road_edge1;
+
                 let ref0 = g0 + road_lift_m;
                 let ref1 = g1 + road_lift_m;
-                let bank_limit = bank_slope_max * 2.0 + curb_height_m;
-                if (y0 - ref0).abs() > bank_limit * 2.5 || (y1 - ref1).abs() > bank_limit * 2.5 {
+                if cut_depth0 > cut_wall_thresh || cut_depth1 > cut_wall_thresh {
+                    // Cut retaining wall: rises from roadway/walk edge up to the top of the cut
+                    // embankment, facing INWARD toward the roadway trench!
+                    let bot0 = road_edge0.min(g0) - curb_height_m;
+                    let bot1 = road_edge1.min(g1) - curb_height_m;
+                    let top0 = cut_top0 + curb_height_m;
+                    let top1 = cut_top1 + curb_height_m;
+                    if top0 > bot0 + curb_height_m * 2.0 && top1 > bot1 + curb_height_m * 2.0 {
+                        // In `mesh.rs`, quad `[a_bot, b_bot, b_top]` has normal `(b - a) x (+Y) = (-dz, 0, dx) = right_normal(b - a)`.
+                        // Cut retaining walls must face INWARD (`-out_n`) toward the roadway trench!
+                        let d_seg = sub(b2, a2);
+                        let want_in = scale(out_n, -1.0);
+                        let (wa_top, wb_top, wa_bot, wb_bot) =
+                            if (-d_seg[1] * want_in[0] + d_seg[0] * want_in[1]) < 0.0 {
+                                ([b2[0], top1, b2[1]], [a2[0], top0, a2[1]], [b2[0], bot1, b2[1]], [a2[0], bot0, a2[1]])
+                            } else {
+                                ([a2[0], top0, a2[1]], [b2[0], top1, b2[1]], [a2[0], bot0, a2[1]], [b2[0], bot1, b2[1]])
+                            };
+                        retaining_walls.push(RetainingWallSpan {
+                            id: stable_id("retwall-cut", &format!("{}:{side_sgn}:{wi}", tc.corridor_id)),
+                            corridor_idx: ci,
+                            side: side_sgn,
+                            a_top: wa_top,
+                            b_top: wb_top,
+                            a_bot: wa_bot,
+                            b_bot: wb_bot,
+                        });
+                    }
+                } else if (y0 - ref0).abs() > bank_limit * 2.5 || (y1 - ref1).abs() > bank_limit * 2.5 {
+                    // Fill retaining wall: road sits above lower terrain slope, facing OUTWARD (`+out_n`).
                     let top0 = y0.min(walk0);
                     let bot0 = y0.min(g0) - curb_height_m;
                     let top1 = y1.min(walk1);
                     let bot1 = y1.min(g1) - curb_height_m;
                     if top0 > bot0 + 0.15 && top1 > bot1 + 0.15 {
+                        let d_seg = sub(b2, a2);
+                        let (wa_top, wb_top, wa_bot, wb_bot) =
+                            if (-d_seg[1] * out_n[0] + d_seg[0] * out_n[1]) < 0.0 {
+                                ([b2[0], top1, b2[1]], [a2[0], top0, a2[1]], [b2[0], bot1, b2[1]], [a2[0], bot0, a2[1]])
+                            } else {
+                                ([a2[0], top0, a2[1]], [b2[0], top1, b2[1]], [a2[0], bot0, a2[1]], [b2[0], bot1, b2[1]])
+                            };
                         retaining_walls.push(RetainingWallSpan {
                             id: stable_id("retwall", &format!("{}:{side_sgn}:{wi}", tc.corridor_id)),
                             corridor_idx: ci,
                             side: side_sgn,
-                            a_top: [a2[0], top0, a2[1]],
-                            b_top: [b2[0], top1, b2[1]],
-                            a_bot: [a2[0], bot0, a2[1]],
-                            b_bot: [b2[0], bot1, b2[1]],
+                            a_top: wa_top,
+                            b_top: wb_top,
+                            a_bot: wa_bot,
+                            b_bot: wb_bot,
                         });
                     }
                 }

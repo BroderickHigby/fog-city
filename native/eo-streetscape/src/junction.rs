@@ -1768,16 +1768,28 @@ fn build_junction_areas(
 
         // --- Multimodal S3 Geometry B: Protected Intersection Corner Refuge Islands ---
         // Emit raised concrete corner refuge islands strictly INSIDE the bike ring whenever
-        // separated bike tracks meet at a ground-level intersection (`>= 2` separated legs).
+        // TWO crossing separated bike tracks meet at a ground-level protected intersection
+        // (both legs bounding a turning corner carry a separated bikeway on their facing outward
+        // sides — never jutting stray concrete wedges into standard arterial intersections like
+        // Embarcadero & Mission, service alleys, or highway gores!).
         if cl.level_id == 0
             && n >= 3
             && roundabout_kind == RoundaboutKind::None
-            && !matches!(cl.kind, JunctionKind::SlipLaneTriangle | JunctionKind::DivergingDiamond)
+            && !matches!(
+                cl.kind,
+                JunctionKind::SlipLaneTriangle
+                    | JunctionKind::DivergingDiamond
+                    | JunctionKind::MergeGore
+                    | JunctionKind::DivergeGore
+            )
             && polygon.len() >= 3
         {
             let sep_bike_legs = leg_mouths
                 .iter()
-                .filter(|m| leg_has_any_separated_bike(&net.corridors[m.corridor_idx]))
+                .filter(|m| {
+                    let c = &net.corridors[m.corridor_idx];
+                    c.highway != "service" && leg_has_any_separated_bike(c)
+                })
                 .count();
             if sep_bike_legs >= 2 {
                 let bike_clear = bike_sep_w.max(bike_w_min);
@@ -1800,14 +1812,14 @@ fn build_junction_areas(
                         let ca = &net.corridors[ma.corridor_idx];
                         let cb = &net.corridors[mb.corridor_idx];
                         // Never emit protected-bike concrete refuge islands on a motorway /
-                        // freeway-ramp touchdown corner (e.g. Central Freeway at Octavia & Market).
-                        if matches!(ca.highway.as_str(), "motorway" | "motorway_link")
-                            || matches!(cb.highway.as_str(), "motorway" | "motorway_link")
+                        // freeway-ramp touchdown or service-alley corner.
+                        if matches!(ca.highway.as_str(), "motorway" | "motorway_link" | "service")
+                            || matches!(cb.highway.as_str(), "motorway" | "motorway_link" | "service")
                         {
                             continue;
                         }
                         if !leg_has_separated_bike_on_outward_side(ca, ma.at_start, true)
-                            && !leg_has_separated_bike_on_outward_side(cb, mb.at_start, false)
+                            || !leg_has_separated_bike_on_outward_side(cb, mb.at_start, false)
                         {
                             continue;
                         }
