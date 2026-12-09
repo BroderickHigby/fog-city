@@ -5,10 +5,15 @@
 # depends on them (scripts/test-changed.py works out the set), without the
 # city-scale tests: those that take a minute or more each in CI. A pull
 # request that changes no crate runs no Rust tests; one that changes this
-# workflow or scripts/ci runs the full suite.
+# workflow or scripts/ci tests every crate, still without the city-scale
+# tests.
 #
-# Every push to main and a nightly run test the whole workspace, the
-# city-scale tests included (each alone in its own process), over six jobs.
+# The full suite, the city-scale tests included (each alone in its own
+# process), runs nightly on main and on manual dispatch, over six jobs: it
+# takes hours, too long to run for every merge.
+#
+# A push to main that changes the dependencies only rebuilds the cargo cache
+# that the pull requests' jobs restore.
 #
 # scripts/ci/run-tests.py shares the tests out between the jobs by the times
 # in scripts/ci/test-times.tsv and checks every result against
@@ -21,15 +26,11 @@ name: Tests
 
 on:
   pull_request: # into any branch: the diff to its base decides what runs
-  push:
+  push: # the cargo cache only: what its key hashes
     branches: [main]
     paths:
-      - "native/**"
-      - "public/data/**"
-      - "public/assets/**"
-      - "scripts/ci/**"
-      - "scripts/test-changed.py"
-      - "scripts/world-data/sources/**"
+      - "native/Cargo.lock"
+      - "native/**/Cargo.toml"
       - ".github/workflows/tests.yml"
   schedule:
     - cron: "17 9 * * *" # nightly, 01:17 Pacific standard time
@@ -46,12 +47,24 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push replaces a pull request's run or a cache build; the nightly
+  # and dispatched runs queue and never hold either up.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+env:
+  # Every job that builds sets the same CARGO_* variables: the cargo cache's
+  # key hashes them, and a pull request restores main's cache only when the
+  # keys match.
+  CARGO_TERM_COLOR: never
+  # Panic messages carry their file and line without debug info; leaving it
+  # out makes the test binaries smaller and quicker to link.
+  CARGO_PROFILE_RELEASE_DEBUG: "false"
 
 jobs:
   plan:
     name: Plan
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -81,8 +94,8 @@ jobs:
           elif [ "${{ github.event_name }}" != pull_request ]; then
             python3 scripts/ci/run-tests.py --plan full -- --workspace >> "$GITHUB_OUTPUT"
           elif git diff --name-only HEAD^1 HEAD | grep -qE '^(scripts/ci/|scripts/test-changed\.py$|\.github/workflows/tests\.yml$)'; then
-            echo "This pull request changes how CI tests: the full suite runs."
-            python3 scripts/ci/run-tests.py --plan full -- --workspace >> "$GITHUB_OUTPUT"
+            echo "This pull request changes how CI tests: every crate's tests run (the city-scale ones run nightly)."
+            python3 scripts/ci/run-tests.py --plan pr -- --workspace >> "$GITHUB_OUTPUT"
           else
             git diff --name-only HEAD^1 HEAD
             crates=$(python3 scripts/test-changed.py --base HEAD^1 --list)
@@ -105,11 +118,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
-    env:
-      CARGO_TERM_COLOR: never
-      # Panic messages carry their file and line without debug info; leaving
-      # it out makes the test binaries smaller and quicker to link.
-      CARGO_PROFILE_RELEASE_DEBUG: "false"
     steps:
       - uses: actions/checkout@v4
 
@@ -131,7 +139,11 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: native
-          # Failed runs keep their build too, or the next push rebuilds cold.
+          shared-key: tests
+          # Only main saves: every pull request can restore main's cache, and
+          # the repository's cache space is nearly full. A failed nightly run
+          # keeps its build too.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
 
       - name: Memory limit for the build and tests
@@ -181,7 +193,7 @@ jobs:
     # fails when any job fails or leaves no report.
     name: Tests
     needs: [plan, test]
-    if: always()
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -205,3 +217,44 @@ jobs:
           fi
           python3 scripts/ci/run-tests.py --merge reports/* --jobs ${{ needs.plan.outputs.count }}
           [ "${{ needs.test.result }}" = success ]
+
+  cache:
+    # After a merge that changes the dependencies, build them once on main so
+    # the next pull requests restore them instead of building them cold. The
+    # nightly run saves the same cache every day.
+    name: Cargo cache for pull requests
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Cargo cache
+        id: cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native
+          shared-key: tests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Free disk space
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Linux build packages
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
+
+      - name: Build the test binaries
+        # The same build the test jobs run; the cache keeps the dependencies.
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: native
+        run: cargo test --release --locked --no-run --workspace

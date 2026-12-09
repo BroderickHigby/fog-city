@@ -16,9 +16,9 @@ so the jobs end together), runs each binary on its share, and reads each
 test's result and time from the test harness's JSON events.
 
 City-scale tests are those whose recorded time is CITY_S or more. A pull
-request's run (`--mode pr`) leaves them out; the full run (`--mode full`, on
-main and nightly) runs each alone in its own process, after the rest of its
-binary, so its memory is its own.
+request's run (`--mode pr`) leaves them out; the full run (`--mode full`,
+nightly on main and by hand) runs each alone in its own process, after the
+rest of its binary, so its memory is its own.
 
 A test must pass unless scripts/ci/test-expectations.txt records it:
 
@@ -658,7 +658,7 @@ def merge_reports(dirs: list[Path], expected: int | None) -> int:
         out.append(f"{mode} run, {len(results)} jobs: " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in counts.items()) + ".")
         city = sum(r.get("city_scale_left_out", 0) for r in results)
         if city:
-            out.append(f"{city} city-scale tests (each {CITY_S:.0f} s or more in CI) left to the full run on main.")
+            out.append(f"{city} city-scale tests (each {CITY_S:.0f} s or more in CI) left to the nightly full run.")
         out.append("")
         out.append("| Job | Build | Tests | Problems |")
         out.append("| --- | ---: | ---: | ---: |")
@@ -797,7 +797,7 @@ def main() -> int:
     if k == 1:
         problems += [f"{key}: listing its tests failed (the log has its output)" for key in unlisted]
         if left_out:
-            notes.append(f"{len(left_out)} city-scale tests (each {CITY_S:.0f} s or more in CI) left out; the full run on main runs them")
+            notes.append(f"{len(left_out)} city-scale tests (each {CITY_S:.0f} s or more in CI) left out; the nightly full run runs them")
     if not built_all:
         problems.insert(0, "`cargo test --no-run` failed: a test binary did not build (the compiler's errors are in the log)")
     title = f"Tests ({args.mode} run, {' '.join(cargo_args)})" + (f", job {args.shard}" if n > 1 else "")
