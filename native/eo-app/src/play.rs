@@ -1160,8 +1160,9 @@ pub fn play_tier(tier: &mut crate::quality::Switches) -> Result<()> {
 /// `--no-<feature>` kill switch read from `raw`. Shared with main.rs, so
 /// `--shots`, `--scene-cards`, `--clip` and `--bench` with `--play-look` draw
 /// exactly the frame the player sees.
-/// Round 3 of the blind review (residents, pigeons, pier piles, the stations and their art):
-/// off in the play look until their cost comes down; `--play-round3` turns the five on.
+/// Round 3 of the blind review (residents, pigeons, pier piles): off in the play
+/// look until their cost comes down; `--play-round3` turns the three on. (The
+/// stations, which passed the same round, are map places: step 13.)
 const ROUND3: (&str, &str) = ("--play-round3", "--no-play-round3");
 
 pub fn play_look_defaults(raw: &[String], a: &mut Args, g: &mut PlayGlobals) {
@@ -1488,8 +1489,7 @@ fn play_look_defaults_with(
     g.kit_relief = Some(query("--kit-relief", "--no-kit-relief", None));
     a.supermarket = query("--supermarket", "--no-supermarket", None);
     // 12. (the blind review's third round, 2026-12-05; off unless `--play-round3`) the residents (4-0-1 where they show),
-    // the pigeons (0-1-4), the pier piles (1-0-4), the underground stations (5-0 on both street
-    // poses) and their baked art (5-0 on both platforms). The residents' parts alone: the hero
+    // the pigeons (0-1-4) and the pier piles (1-0-4). The residents' parts alone: the hero
     // renderer's switches and `--no-npc-dogs` stay as they were given.
     let life = query("--npc-life", "--no-npc-life", Some(ROUND3));
     (a.npc.routines, a.npc.vehicles, a.npc.social, a.npc.props) = (life, life, life, life);
@@ -1500,8 +1500,29 @@ fn play_look_defaults_with(
     } else {
         a.look.habitat_env &= !piles;
     }
-    g.subway = Some(query("--subway", "--no-subway", Some(ROUND3)));
-    g.subway_art = Some(query("--subway-art", "--no-subway-art", Some(ROUND3)));
+    // 13. The map's real places (owner, 2026-12-08): places that stand in San Francisco are part
+    // of the map, not looks waiting on a review. Golden Gate Park with all 27 of its layers
+    // (`--no-golden-gate-park-all` clears them, any one `--no-park-*` its own), and the underground
+    // stations (5-0 on both street poses in round 3) with their baked art (5-0 on both platforms).
+    const PARK: (&str, &str) = ("--golden-gate-park-all", "--no-golden-gate-park-all");
+    for (off, layer) in a.park_layers_mut() {
+        let on = format!("--{}", &off["--no-".len()..]);
+        *layer = query(&on, off, Some(PARK));
+    }
+    let subway = query("--subway", "--no-subway", None);
+    g.subway = Some(subway);
+    g.subway_art = Some(query("--subway-art", "--no-subway-art", None));
+    // The stations' own light, as `--subway` brings it on the literal line (quality.rs `subway_seen`)
+    // and as round 3 reviewed them: the interior volumes, the station patina and the GI that follows
+    // the patina, each with its `--no-` switch. Without the stations, what the tier set stays.
+    let volumes = query("--interior-volumes", "--no-interior-volumes", None);
+    let patina = query("--station-patina", "--no-station-patina", None);
+    let station_gi = query("--station-gi", "--no-station-gi", None);
+    if subway {
+        a.look.interior_volumes |= volumes;
+        a.look.station_patina = patina;
+        a.look.station_gi = patina && station_gi;
+    }
 }
 
 fn load_world(args: &Args) -> Result<World> {
@@ -6279,61 +6300,61 @@ mod play_defaults_tests {
     }
 
     #[test]
-    fn golden_gate_park_all_play_look_and_overrides() {
-        // Default `--play`, `--play --bench`, and `--play-look` stay 100% unchanged (all 27 park switches off).
+    fn golden_gate_park_is_part_of_the_play_map_with_its_kill_switches() {
+        // (owner, 2026-12-08) the park is a place in the map: every one of its 28 switches is on in
+        // `--play` and `--play-look`, at every tier; a bench without the play look leaves it off.
         for line in [
             &["--play"][..],
-            &["--play", "--bench"][..],
             &["--play", "--bench", "--play-look"][..],
             &["--play", "--quality", "hyper"][..],
+            &["--play", "--quality", "low"][..],
         ] {
             let (a, _, _) = parse_full(&raw(line)).unwrap();
             assert!(!a.capture_park, "{line:?}");
-            assert!(
-                a.park_layer_flags().iter().all(|(_, on)| !*on),
-                "park layers must remain off by default in {line:?}"
-            );
+            assert!(a.park_layer_flags().iter().all(|(_, on)| *on), "{line:?} must draw the whole park");
         }
-        assert!(
-            !play_look_switches()
-                .iter()
-                .any(|s| s.contains("golden-gate-park") || s.starts_with("--park-") || s.starts_with("--no-park-")),
-            "Golden Gate Park switches must stay opt-in outside play_look_switches"
-        );
+        let (bench, _, _) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+        assert!(bench.park_layer_flags().iter().all(|(_, on)| !*on), "a bench without the play look keeps the park off");
+        let names = play_look_switches();
+        for (off, _) in bench.park_layer_flags() {
+            let on = format!("--{}", &off["--no-".len()..]);
+            assert!(names.iter().any(|n| n == off) && names.iter().any(|n| *n == on), "{on} is a play-look switch");
+        }
+        assert!(names.iter().any(|n| n == "--no-golden-gate-park-all"));
 
-        // `--play --golden-gate-park-all` turns on all 27 park layers while keeping the play look intact.
+        // `--golden-gate-park-all` names the default, so the frame is the same.
         let (base_a, _, base_g) = parse_full(&raw(&["--play"])).unwrap();
         let (all_a, _, all_g) = parse_full(&raw(&["--play", "--golden-gate-park-all"])).unwrap();
-        assert!(!all_a.capture_park);
-        assert!(all_a.park_layer_flags().iter().all(|(_, on)| *on));
+        assert_eq!(all_a.park_layer_flags(), base_a.park_layer_flags());
         assert_eq!(format!("{:?}", all_a.look), format!("{:?}", base_a.look));
         assert_eq!(format!("{:?}", all_a.props2), format!("{:?}", base_a.props2));
         assert_eq!(all_g, base_g);
 
-        // Parity between `--play --golden-gate-park-all` and `--play-look --golden-gate-park-all`.
-        let main_all = crate::parse_args_from(&raw(&["--play-look", "--golden-gate-park-all"])).unwrap();
-        assert_eq!(all_a.park_layer_flags(), main_all.park_layer_flags());
-        assert_eq!(
-            crate::bench::shots::look_digest(&all_a),
-            crate::bench::shots::look_digest(&main_all)
-        );
+        // Parity between `--play` and `--play-look`, with and without the park.
+        for extra in [&[][..], &["--no-golden-gate-park-all"][..]] {
+            let play = parse_full(&raw(&[&["--play"][..], extra].concat())).unwrap().0;
+            let look = crate::parse_args_from(&raw(&[&["--play-look"][..], extra].concat())).unwrap();
+            assert_eq!(play.park_layer_flags(), look.park_layer_flags(), "{extra:?}");
+            assert_eq!(crate::bench::shots::look_digest(&play), crate::bench::shots::look_digest(&look), "{extra:?}");
+        }
 
-        // Any later `--no-park-*` or `--no-golden-gate-park` override clears only that layer.
-        for (i, (off_flag, _)) in all_a.park_layer_flags().iter().enumerate() {
-            let (overridden, _, _) = parse_full(&raw(&["--play", "--golden-gate-park-all", off_flag])).unwrap();
+        // Any one `--no-park-*` or `--no-golden-gate-park` clears only that layer.
+        for (i, (off_flag, _)) in base_a.park_layer_flags().iter().enumerate() {
+            let (overridden, _, _) = parse_full(&raw(&["--play", off_flag])).unwrap();
             for (j, (name, on)) in overridden.park_layer_flags().iter().enumerate() {
-                assert_eq!(*on, i != j, "--play --golden-gate-park-all {off_flag}: expected {name} = {}", i != j);
+                assert_eq!(*on, i != j, "--play {off_flag}: expected {name} = {}", i != j);
             }
         }
 
-        // `--no-golden-gate-park-all` restores plain `--play` completely.
-        let (cleared, _, cleared_g) = parse_full(&raw(&["--play", "--golden-gate-park-all", "--no-golden-gate-park-all"])).unwrap();
+        // `--no-golden-gate-park-all` clears all 28; the last form wins.
+        let (cleared, _, cleared_g) = parse_full(&raw(&["--play", "--no-golden-gate-park-all"])).unwrap();
         assert!(cleared.park_layer_flags().iter().all(|(_, on)| !*on));
         assert_eq!(cleared_g, base_g);
-        assert_eq!(
-            crate::bench::shots::look_digest(&cleared),
-            crate::bench::shots::look_digest(&base_a)
-        );
+        assert_eq!(format!("{:?}", cleared.look), format!("{:?}", base_a.look));
+        let (again, _, _) = parse_full(&raw(&["--play", "--no-golden-gate-park-all", "--park-birds"])).unwrap();
+        for (name, on) in again.park_layer_flags() {
+            assert_eq!(on, name == "--no-park-birds", "{name}");
+        }
     }
 
     #[test]
@@ -6421,22 +6442,44 @@ mod play_defaults_tests {
         assert!(parse_full(&raw(&["--play", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"])).is_ok());
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--subway-art", "--embarcadero"])).is_ok());
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--spawn-subway"])).is_ok());
-        // Opt-in: never promoted by `--play`, `--play-look`, or any quality tier. The station's
-        // own parts are not in the play look at all; `--subway` and `--subway-art` are in it only
-        // behind `--play-round3`, which is off unless named.
+        // (owner, 2026-12-08) the stations are places in the map: `--subway` and `--subway-art` are
+        // on in the play look (`--play`, `--play-look`, every tier), each with its `--no-` form;
+        // `--play-round3` no longer names them. The station's own parts keep their own defaults
+        // (on with the station), so they are not play-look switches.
         for s in ["station-textures", "running-escalators", "lift-interior", "well-daylight"] {
             assert!(!play_look_switches().iter().any(|f| f.contains(s)), "{s} must not be part of play_look_defaults");
         }
-        for line in [&["--play"][..], &["--play", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--play-round3", "--no-subway", "--no-subway-art"]] {
+        for line in [&["--play"][..], &["--play", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"], &["--play", "--no-play-round3"]] {
             let (_, _, g) = parse_full(&raw(line)).unwrap();
-            assert!(g.subway != Some(true) && g.subway_art != Some(true), "{line:?} must leave the play look's subway off");
+            assert!(g.subway == Some(true) && g.subway_art == Some(true), "{line:?} must draw the stations and their art");
         }
-        let (_, _, g) = parse_full(&raw(&["--play", "--play-round3"])).unwrap();
-        assert!(g.subway == Some(true) && g.subway_art == Some(true), "--play-round3 turns the play look's subway on");
+        let (_, _, g) = parse_full(&raw(&["--play", "--no-subway"])).unwrap();
+        assert!(g.subway == Some(false) && g.subway_art == Some(true), "--no-subway clears the stations alone");
+        let (_, _, g) = parse_full(&raw(&["--play", "--no-subway-art"])).unwrap();
+        assert!(g.subway == Some(true) && g.subway_art == Some(false), "--no-subway-art keeps the blockout");
+        let (_, _, g) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+        assert!(g.subway.is_none() && g.subway_art.is_none(), "a bench without the play look leaves the stations as they were");
+        let look = crate::parse_args_from(&raw(&["--play-look"])).unwrap();
+        assert!(look.play_globals.as_ref().is_some_and(|g| g.subway == Some(true) && g.subway_art == Some(true)), "--play-look draws the stations too");
+        // The stations' light is the one round 3 reviewed (`--play-look --subway --subway-art` on the
+        // literal line): interior volumes, station patina and station GI, each with its kill switch.
+        let lit = |a: &crate::Args| (a.look.interior_volumes, a.look.station_patina, a.look.station_gi);
+        let reviewed = crate::parse_args_from(&raw(&["--play-look", "--subway", "--subway-art"])).unwrap();
+        assert_eq!(lit(&reviewed), (true, true, true), "the reviewed line lights the stations");
+        assert_eq!(lit(&look), lit(&reviewed), "--play-look lights the stations as the reviewed line did");
+        for line in [&["--play"][..], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
+            assert_eq!(lit(&parse_full(&raw(line)).unwrap().0), (true, true, true), "{line:?}");
+        }
+        assert_eq!(lit(&parse_full(&raw(&["--play", "--no-station-patina"])).unwrap().0), (true, false, false), "the GI follows the patina");
+        assert_eq!(lit(&parse_full(&raw(&["--play", "--no-station-gi"])).unwrap().0), (true, true, false));
+        assert_eq!(lit(&parse_full(&raw(&["--play", "--no-interior-volumes"])).unwrap().0), (false, true, true));
+        assert_eq!(lit(&parse_full(&raw(&["--play", "--no-subway"])).unwrap().0), lit(&parse_full(&raw(&["--play", "--bench"])).unwrap().0), "without the stations their light stays as the tier set it");
+        // The process-wide switches read from the literal line stay off unless named: the play
+        // look turns the stations on through `PlayGlobals::apply`, before the world loads.
         for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--quality", "low"], &["--play", "--quality", "medium"], &["--play", "--quality", "high"], &["--play", "--quality", "hyper"]] {
             assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
             let f = crate::SubwayFlags::from_args(&raw(line));
-            assert!(!f.subway && !f.subway_art, "{line:?} must leave subway & subway_art off");
+            assert!(!f.subway && !f.subway_art, "{line:?} leaves the literal subway switches unset");
         }
         assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
     }
