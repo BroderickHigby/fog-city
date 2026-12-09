@@ -1206,6 +1206,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--no-landmarks2" => a.landmarks2 = false,
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
+            s if s == eo_landmarks::features::FERRY_PHOTO_FRONTAGE_SWITCH => eo_landmarks::features::set_ferry_photo_frontage(false), // the Ferry Building's slate-blue tints and 10 mm forecourt weld, as before
             s if s == eo_landmarks::features::PLAZA_SURVEYS_SWITCH => eo_landmarks::features::set_plaza_surveys(false), // surveyed plazas paved by tag or hash, as before
             // Underground stations (opt-in; initialized once at startup by `subway_flags()` and read by
             // `station::textures_on()` for `--no-station-textures`).
@@ -3669,6 +3670,16 @@ mod tests {
     fn the_city_classes_switch_parses() {
         assert_eq!(eo_render::CityClasses::SWITCH, "--no-city-classes");
         assert!(super::parse_args_from(&[eo_render::CityClasses::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-ferry-photo-frontage` (eo-landmarks `features::ferry_photo_frontage`) parses and
+    /// turns the Ferry Building's photo-fitted tints and flush forecourt joint off.
+    #[test]
+    fn the_ferry_photo_frontage_switch_parses() {
+        assert_eq!(eo_landmarks::features::FERRY_PHOTO_FRONTAGE_SWITCH, "--no-ferry-photo-frontage");
+        assert!(super::parse_args_from(&[eo_landmarks::features::FERRY_PHOTO_FRONTAGE_SWITCH.to_string()]).is_ok());
+        assert!(!eo_landmarks::features::ferry_photo_frontage());
+        eo_landmarks::features::set_ferry_photo_frontage(true);
     }
 
     /// `--no-street-world-cache` (streets.rs `WorldCache`, eo-street `world_cache`) parses
