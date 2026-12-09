@@ -3154,8 +3154,15 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:GLOBAL_PATINA+
     var gp_is_esc = false;
 // sf:end
+    // a running escalator's step (no world decals on it: they stay put while it runs)
+    var esc_step_frag = false;
 // sf:ESCALATORS+
     if (((objects[in.object].kind & 255u) == 9u || (objects[in.object].kind & 255u) == 10u) && abs(in.aux.y - ESC_TAG) < 0.004) {
+        esc_step_frag = true;
+        // A moving step starts from its own authored colour (aluminium, yellow edge, dark riser):
+        // the world-space scans and decals above stay put while the step runs along its belt, so a
+        // crack or stain from them would slide across the steps.
+        s.albedo = in.color;
         esc_step_finish(&s, in.world, n, dpx, dpy);
     }
 // sf:end
@@ -4644,7 +4651,7 @@ fn shade(in: VOut) -> vec4<f32> {
         }
 
 // sf:WORLD_DECALS_LANDMARK+
-        if (CC0_WORLD_DECALS && !lm_is_marking && (CITY_CLASS == CITY_LANDMARK || lm_is_surf) && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
+        if (CC0_WORLD_DECALS && !esc_step_frag && !lm_is_marking && (CITY_CLASS == CITY_LANDMARK || lm_is_surf) && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
             cc0_landmark_decals(&s, in.world, n, dpx, dpy);
         }
 // sf:end
@@ -4818,9 +4825,14 @@ fn shade(in: VOut) -> vec4<f32> {
         }
         if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_SPECIAL) && st_baked(in)) {
             var st_s = s;
-            let st_has_tex = st_tex(in.material).layer >= 0 && cc0_on(CC0_RUN_ON);
-            let st_scuff = st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's 4K CC0 textures
             let st_is_esc = abs(in.aux.y * 127.0 - ST_ESC_W) < 0.5;
+            let st_has_tex = st_tex(in.material).layer >= 0 && cc0_on(CC0_RUN_ON) && !st_is_esc;
+            // (`--subway-art`) the station's 4K CC0 textures, laid in world space with a seam every cell:
+            // not on a moving escalator step, where they would stay put (seam line and all) as it runs.
+            var st_scuff = -1.0;
+            if (!st_is_esc) {
+                st_scuff = st_textured(&st_s, in.material, in.world, n, dpx, dpy);
+            }
 // sf:STATION&ESCALATORS+
             if (st_is_esc) {
                 // Grooved anodized cast-aluminium tread & cleated riser detail for moving interior escalator steps
@@ -5199,7 +5211,7 @@ fn shade(in: VOut) -> vec4<f32> {
         }
 // sf:end
 // sf:WORLD_DECALS_PLAZA+
-        if (CC0_WORLD_DECALS && !st_unified && !lm_is_surf && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
+        if (CC0_WORLD_DECALS && !esc_step_frag && !st_unified && !lm_is_surf && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
             cc0_plaza_decals(&s, in.world, n, dpx, dpy);
         }
 // sf:end
