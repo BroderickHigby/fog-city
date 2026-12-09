@@ -8,6 +8,7 @@
 # A test with no line must pass. `fails` records an open defect that fails
 # on main today; adding one needs the owner's approval, like loosening a
 # test. Delete a line as soon as its test passes: CI fails until you do.
+# `timing` lines add the time limit's message after the test name.
 # `threads <package> <target> <n>` sets how many test threads CI gives a
 # binary; it changes no result.
 
@@ -19,6 +20,17 @@ gpu-bench  eo-app  test:integration  *
 # millimetres of prediction drift when other network tests run beside it.
 # It passes alone, so CI runs it again alone when it fails.
 flaky      eo-server  test:integration  network::loss_reorder_and_duplicates_lose_no_input_and_keep_prediction_exact
+
+# Time limits the shared runner misses on some runs and meets on others
+# (the owner's choice, 2026-12-09): each may pass, or fail with its limit's
+# message, the text after the test name; any other failure fails the run.
+# Local runs still hold them to the limit. In the pull request runs on
+# 2026-12-09 the Lombard tile took 1015.6-2563 ms against 1000 ms (failed 4
+# of 6), a sea grid 41.8 ms against 40 ms, and a wave plan 3.35 ms against
+# 2 ms; each also passed in other runs.
+timing     eo-street  test:integration  switchback_streets::real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end  ms (>= 1000 ms budget)
+timing     eo-water   test:integration  sea::a_grid_is_cheap_enough_to_build_several_times_a_second  ms a grid
+timing     eo-water   test:integration  waves::plan_build_is_cheap  a plan takes
 
 # Test threads for binaries whose tests together outgrow the runner's
 # memory (16 GB, 14 GiB for the tests) at the default four threads: in the
@@ -107,7 +119,6 @@ fails      eo-street      test:integration  surface::taraval_shared_mouth_has_on
 fails      eo-structures  test:integration  joins::full_city_highways_and_bridge_wheel_tracks_are_continuous  # 6 of 356 structure chains are neither built nor landmarks
 fails      eo-structures  test:integration  joins::the_joins_rescue_what_they_should_lose_nothing_and_leave_the_street_no_worse  # no carriageway at the Saint Charles Avenue probe
 fails      eo-structures  test:integration  real_data::the_city_meshes_clear_their_crossings_stand_off_paving_and_meet_their_streets  # no structure over the Eisenhower Highway crossing of chain 107
-fails      eo-water       test:integration  waves::plan_build_is_cheap  # a wave plan takes 3.35 ms on the runner, over its 2 ms bound
 
 # Tests that need a GPU adapter and fail without one; they run on a Mac
 # (AGENTS.md, Tests in CI). Each must fail naming the adapter.

@@ -29,6 +29,11 @@ A test must pass unless scripts/ci/test-expectations.txt records it:
                 it still runs, and must fail with a message naming the adapter
     flaky       a known flaky test (native/README.md): when it fails in the
                 full run it runs again alone, and must pass then
+    timing      a test with a time limit that the shared runner misses on
+                some runs: it may pass, or fail with the limit's own message,
+                the text after the test name (`timing <package> <target>
+                <test> <message>`); any other failure fails the run. Local
+                runs still hold it to the limit.
     gpu-bench   the whole binary launches the real program on a GPU; CI does
                 not run it (the test name is `*`)
 
@@ -42,6 +47,7 @@ The run fails on
   * a `fails` or `needs-gpu` test that passes (fixed, or it never needed a
     GPU: delete its line),
   * a `needs-gpu` test whose failure does not name the adapter,
+  * a `timing` test whose failure is not its time limit's message,
   * a `flaky` test that fails again when it runs alone,
   * a line whose test or binary is gone (delete the line),
   * a binary that crashed, hung past --timeout, or printed no results.
@@ -72,7 +78,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 NATIVE_DIR = REPO_ROOT / "native"
 DEFAULT_EXPECT = REPO_ROOT / "scripts" / "ci" / "test-expectations.txt"
 DEFAULT_TIMES = REPO_ROOT / "scripts" / "ci" / "test-times.tsv"
-OUTCOMES = ("fails", "needs-gpu", "flaky", "gpu-bench")
+OUTCOMES = ("fails", "needs-gpu", "flaky", "timing", "gpu-bench")
 SETTINGS = ("threads",)
 # What a test that needs a GPU prints when there is none: eo-render's test
 # helpers say "a GPU adapter is required", wgpu says "No suitable adapter".
@@ -115,6 +121,7 @@ class Expect:
     target: str
     test: str
     line: int
+    message: str = ""  # a `timing` line: the time limit's message
 
     @property
     def key(self) -> tuple[str, str, str]:
@@ -156,7 +163,12 @@ def read_expectations(path: Path) -> tuple[list[Expect], dict[tuple[str, str], i
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
-        parts = line.split()
+        parts = line.split(maxsplit=4)
+        if parts[0] == "timing":
+            if len(parts) != 5:
+                sys.exit(f"{path}:{i}: `timing` takes the time limit's message after the test name, got: {raw}")
+            out.append(Expect(*parts[:4], i, message=parts[4]))
+            continue
         if len(parts) != 4 or parts[0] not in OUTCOMES + SETTINGS:
             sys.exit(f"{path}:{i}: expected `<{'|'.join(OUTCOMES + SETTINGS)}> <package> <target> <test|n>`, got: {raw}")
         if parts[0] == "threads":
@@ -478,7 +490,7 @@ def check(runs: list[Run], expects: list[Expect], mine: set[tuple[str, str, str]
     notes: list[str] = []
     by_key = {e.key: e for e in expects}
     seen: set[tuple[str, str, str]] = set()
-    counts = {"passed": 0, "ignored": 0, "known_failures": 0, "needs_gpu": 0, "flaky_retried": 0, "unexpected": 0}
+    counts = {"passed": 0, "ignored": 0, "known_failures": 0, "needs_gpu": 0, "flaky_retried": 0, "timing_misses": 0, "unexpected": 0}
     for b in skipped:
         seen.add((b.package, b.target, "*"))
     for run in runs:
@@ -495,7 +507,7 @@ def check(runs: list[Run], expects: list[Expect], mine: set[tuple[str, str, str]
                 counts["ignored"] += 1
             elif t.status == "ok":
                 counts["passed"] += 1
-                if e is not None and e.outcome != "flaky":
+                if e is not None and e.outcome not in ("flaky", "timing"):
                     problems.append(f"{b.key} {t.name}: passes but line {e.line} records `{e.outcome}`; delete the line")
             else:  # failed or hung
                 if e is not None and e.outcome == "flaky":
@@ -509,6 +521,11 @@ def check(runs: list[Run], expects: list[Expect], mine: set[tuple[str, str, str]
                     counts["needs_gpu"] += 1
                     if not any(w in t.output.lower() for w in ADAPTER_WORDS):
                         problems.append(f"{b.key} {t.name}: recorded as needs-gpu but failed for another reason: {first_panic(t.output)}")
+                elif e.outcome == "timing":
+                    if e.message in first_panic(t.output):
+                        counts["timing_misses"] += 1
+                    else:
+                        problems.append(f"{b.key} {t.name}: {t.status}, recorded as `timing` (`{e.message}`) but for another reason: {first_panic(t.output) or 'no message'}")
                 else:
                     counts["known_failures"] += 1
     for e in expects:
@@ -524,6 +541,7 @@ def summary_md(title, runs, skipped, problems, notes, counts, build_s, run_s, ex
     out.append(
         f"{counts['passed']} passed, {counts['known_failures']} recorded failures, "
         f"{counts['needs_gpu']} need a GPU, {counts['flaky_retried']} flaky failed and ran again alone, "
+        f"{counts['timing_misses']} missed a time limit, "
         f"{counts['ignored']} ignored in source, "
         f"{counts['unexpected']} unexpected. {len(runs)} binaries run, {len(skipped)} GPU bench binaries not run. "
         f"Build {build_s / 60:.1f} min, tests {run_s / 60:.1f} min.\n"

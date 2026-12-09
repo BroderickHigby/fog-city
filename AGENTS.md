@@ -139,13 +139,17 @@ folder):
 - A test with no line must pass; a new failure fails the run.
 - `fails` records an open defect that fails on main, `needs-gpu` a test
   that fails for want of a GPU adapter (its message must name the
-  adapter), `flaky` a test that passes when it runs again alone, and
-  `gpu-bench` a binary CI does not run (eo-app's `frame_budget` and
-  `occlusion_check`). `threads` sets a binary's test threads.
-- A recorded test that passes fails the run until its line is deleted;
-  so does a line whose test is gone.
-- A `fails` or `flaky` line loosens a test: ask the owner first (Stop and
-  ask). A `needs-gpu` line for a test that needs an adapter does not.
+  adapter), `flaky` a test that passes when it runs again alone,
+  `timing` a test whose time limit the shared runner misses on some runs
+  (it may pass, or fail with that limit's message, written after the test
+  name; local runs still hold it to the limit), and `gpu-bench` a binary
+  CI does not run (eo-app's `frame_budget` and `occlusion_check`).
+  `threads` sets a binary's test threads.
+- A recorded test that passes fails the run until its line is deleted
+  (`flaky` and `timing` tests excepted); so does a line whose test is gone.
+- A `fails`, `flaky` or `timing` line loosens a test: ask the owner first
+  (Stop and ask). A `needs-gpu` line for a test that needs an adapter does
+  not.
 
 The `Tests` check is the verdict for the whole run. The run's summary page
 lists each job's binaries with their time and peak memory, the slowest tests

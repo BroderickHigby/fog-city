@@ -2480,7 +2480,11 @@ The Tests workflow runs the tests that need no GPU on GitHub's Linux
 runners ([AGENTS.md](../AGENTS.md#tests-in-ci) says when and what). The
 list above is the Mac's. On the runner more tests fail, and the renderer's
 GPU tests fail for want of an adapter: `scripts/ci/test-expectations.txt`
-records each, the defects with their failure messages. A few GPU tests
+records each, the defects with their failure messages. Three tests have
+time limits the shared runner misses on some runs (eo-street's Lombard and
+Vermont switchbacks, eo-water's sea grid and wave plan): CI accepts a miss
+with the limit's own message, and a Mac run still holds them to the limit.
+A few GPU tests
 instead return early and pass when there is no adapter, so in CI they check
 nothing and only a Mac runs them: eo-render's
 `rt_spike::ray_queries_on_real_city_geometry` (`SKIP: no GPU adapter`) and
