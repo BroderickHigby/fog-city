@@ -143,12 +143,15 @@ fn put(h: &mut Sha256, bytes: &[u8]) {
 }
 
 /// The cache key of `build_joined(streets, city, _, _, options)` (the
-/// standards and the landmark tables reach it through the street's key and
-/// `SOURCE_HASH`): 64 hex digits.
+/// standards reach it through the street's key and `SOURCE_HASH`; the
+/// landmark tables through `SOURCE_HASH` as built and `eo_data::tables::digest`
+/// as this run reads them, since an edited table is read live without a
+/// build): 64 hex digits.
 pub fn key(streets: &StreetWorld, city: &City, options: StructureOptions) -> String {
     let mut h = Sha256::new();
     put(&mut h, FORMAT.as_bytes());
     put(&mut h, SOURCE_HASH.as_bytes());
+    put(&mut h, eo_data::tables::digest().as_bytes());
     put(&mut h, eo_street::world_cache::STREET_WORLD_SOURCE_HASH.as_bytes());
     let street = eo_street::world_cache::key(&streets.o, &streets.city, &streets.plan, &streets.terrain, &streets.buildings);
     put(&mut h, street.as_bytes());

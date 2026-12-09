@@ -147,6 +147,35 @@ pub fn report() -> Vec<Read> {
     reads().lock().unwrap_or_else(|e| e.into_inner()).values().map(|(_, r)| r.clone()).collect()
 }
 
+/// A digest of every table this binary carries, as this run reads it (the
+/// checkout's file or the built-in copy, by [`text`]). A cache whose key holds
+/// a build-time digest of a crate's sources and `data/` (eo-structures'
+/// `STRUCTURES_SOURCE_HASH`) adds this too: a table edited after the build is
+/// read live, and the build-time digest still names the old one. Unedited,
+/// it is the same on every run of a build, and on builds with the same
+/// tables. With no built-in copies (a crate's test binary, rebuilt by cargo
+/// when its tables change) it digests nothing.
+pub fn digest() -> &'static str {
+    static D: OnceLock<String> = OnceLock::new();
+    D.get_or_init(|| {
+        let tables: &[(&'static str, &'static str)] = BUILTIN.get().copied().unwrap_or(&[]);
+        let read: Vec<(&str, &str)> = tables.iter().map(|&(path, copy)| (path, text(path).unwrap_or(copy))).collect();
+        digest_of(&read)
+    })
+}
+
+/// The digest of `(path, text)` pairs, in the order given (lower-case hex).
+pub fn digest_of(tables: &[(&str, &str)]) -> String {
+    let mut h = Sha256::new();
+    for (path, text) in tables {
+        for s in [path, text] {
+            h.update((s.len() as u64).to_le_bytes());
+            h.update(s.as_bytes());
+        }
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,6 +206,23 @@ mod tests {
         assert_eq!(r.sha256, sha256_hex(&disk));
         assert_eq!(r.builtin_sha256, None);
         assert_eq!(r.sha256.len(), 64);
+    }
+
+    #[test]
+    fn the_tables_digest_follows_every_path_and_text() {
+        let a = [("eo-landmarks/data/a.json", "{\"x\": 1}"), ("eo-landmarks/data/b.json", "[]")];
+        let same = digest_of(&a);
+        assert_eq!(same, digest_of(&a), "the same tables give the same digest");
+        assert_eq!(same.len(), 64);
+        let edited = [a[0], ("eo-landmarks/data/b.json", "[1]")];
+        assert_ne!(same, digest_of(&edited), "an edited table moves it");
+        let renamed = [a[0], ("eo-landmarks/data/c.json", "[]")];
+        assert_ne!(same, digest_of(&renamed), "a renamed table moves it");
+        // lengths are fed, so text cannot slide across the path / text boundary
+        assert_ne!(digest_of(&[("ab", "c")]), digest_of(&[("a", "bc")]));
+        // no built-in copies here (a test binary): the digest of no tables, the same every call
+        assert_eq!(digest(), digest_of(&[]));
+        assert!(std::ptr::eq(digest(), digest()));
     }
 
     #[test]
