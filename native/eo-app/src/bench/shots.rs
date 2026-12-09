@@ -925,6 +925,13 @@ impl Io<'_> {
         let class = |a: &GpuAgent| lib.as_ref().and_then(|l| l.models.get(a.model as usize)).map(|m| m.class);
         let people = snap.iter().filter(|a| class(a) == Some(eo_agents::CLASS_PERSON)).count();
         let vehicles = snap.iter().filter(|a| class(a) == Some(eo_agents::CLASS_VEHICLE)).count();
+        // (`--people-depth-contact`) the people the depth contact can reach: within the capsules'
+        // reach (people_capsules.wgsl `PK_REACH_M`, 90 m) of the focus (x, z), every one drawn.
+        let depth_reach = snap
+            .iter()
+            .filter(|a| class(a) == Some(eo_agents::CLASS_PERSON))
+            .filter(|a| (a.pos[0] as f64 - focus[0]).hypot(a.pos[2] as f64 - focus[1]) < 90.0)
+            .count();
         json!({
             "on": true, "ready": true, "density": self.agents.opts.density,
             "focus": focus, "steps": AGENT_STEPS, "sim_time_s": self.agents.sim_time,
@@ -932,6 +939,7 @@ impl Io<'_> {
             "people_drawable": self.people_drawable(),
             "people_source": lib.as_ref().map(|l| l.meta.people_source.clone()),
             "people_fallback": lib.as_ref().and_then(|l| l.meta.people_fallback.clone()),
+            "people_depth_contact": { "on": eo_render::agents::people_depth_contact(), "people_within_90m_of_focus": depth_reach, "frames_drawn": eo_render::agents::people_depth_frames().0, "frames_unread_depth": eo_render::agents::people_depth_frames().1, "in_pass_quad": eo_render::agents::people_ground_pass() && !eo_render::agents::people_depth_contact() },
             "rebuild_ms": t.elapsed().as_secs_f64() * 1e3,
         })
     }
