@@ -49,6 +49,7 @@ pub mod world_cache; // the first street world on disk (`--no-street-world-cache
 pub use city::StreetCity;
 pub use mesh::TileMesh;
 pub use options::StreetOptions;
+pub use options::{gutter_pan, set_gutter_pan};
 pub use plan::Plan;
 
 use eo_data::ElevationGrid;
