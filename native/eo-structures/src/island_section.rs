@@ -337,3 +337,5 @@ mod tests {
         assert_eq!(slab.height(-0.9), slab.height(0.9));
     }
 }
+
+crate::codec::codec_struct!(Dimensions { upper, lower });

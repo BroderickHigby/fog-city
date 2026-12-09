@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The bench bot's launchd agent. `python3 native/tools/bench_bot.py install` fills in the
+     placeholders, writes it to ~/Library/LaunchAgents/{{LABEL}}.plist and loads it.
+     launchd never starts a second copy while a tick runs; the bot's own lock covers
+     ticks started by hand. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{{LABEL}}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{{PYTHON}}</string>
+		<string>{{SCRIPT}}</string>
+		<string>tick</string>
+		<string>--home</string>
+		<string>{{HOME_DIR}}</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>{{INTERVAL}}</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- Standard, not Background: a background job's lowered CPU and GPU priority would
+	     change the frame times it measures. Builds run under nice instead. -->
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>{{PATH}}</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>{{HOME_DIR}}</string>
+	<key>StandardOutPath</key>
+	<string>{{HOME_DIR}}/launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>{{HOME_DIR}}/launchd.log</string>
+	<!-- Time to stop the running bench on unload before launchd kills the job. -->
+	<key>ExitTimeOut</key>
+	<integer>60</integer>
+</dict>
+</plist>
