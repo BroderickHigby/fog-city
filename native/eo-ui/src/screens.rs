@@ -2855,10 +2855,14 @@ fn hud_screen(p: &mut Painter, c: &mut Ctx) {
     let clk_w = p.text_width(&clock, clk_st);
     let clk_b = p.text.baseline(clk_st, ty, 1.1);
     if c.clock_halo {
-        // (`--play-hud`) the street line's feathered halo, sized to the clock's text
+        // (`--play-hud`) a feathered dark halo under the clock's text, dark enough that the
+        // clock (#f6f4ef, relative luminance 0.90) keeps the WCAG 2.2 SC 1.4.3 text contrast of
+        // 4.5:1 over the palest play-look sky measured (relative luminance 0.67, corridor e6):
+        // the surround must fall to 0.16, so the halo's core covers 0.8 of it (sigma 6 px, so
+        // the core keeps 0.97 of the alpha on a 9 px taller box than the glyphs).
         let clk_sz = clk_st.size;
-        let halo = Rect::new(right - clk_w - 12.0, ty + 1.0, clk_w + 24.0, clk_sz + 3.0);
-        p.shadow(halo, clk_sz * 0.5, 1.0, 11.0, rgba(4, 8, 14, 0.64));
+        let halo = Rect::new(right - clk_w - 14.0, ty - 3.0, clk_w + 28.0, clk_sz + 9.0);
+        p.shadow(halo, clk_sz * 0.5, 1.0, 6.0, rgba(4, 8, 14, 0.80));
     }
     p.text_shadowed(right - clk_w, clk_b, &clock, clk_st, theme::hex(0xf6f4ef), 0.78);
     *c.fmt = clock;
