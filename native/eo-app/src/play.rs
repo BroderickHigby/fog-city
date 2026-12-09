@@ -837,6 +837,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
+            s if eo_landmarks::vegetation::PLANT_DETAIL_SWITCHES.contains(&s) => {} // read by its crate (the near-plant detail pass)
             "--no-aerial-ground" => {} // read by eo-render (aerial_ground.rs)
             "--no-deck-ground" => {} // read by eo-data (decks.rs)
             "--no-real-stature" => {} // read by eo-data (stature.rs)

@@ -334,6 +334,76 @@ pub fn grass2() -> Grass2 {
 /// (`--no-meadow-cover` or `--no-grass2` leave nothing for it to change).
 pub const GRASS3_SWITCHES: &[&str] = &["--no-grass3", "--no-scrub-mounds", "--no-scrub-bloom", "--no-bare-ground", "--no-meadow-breakup", "--no-mat-free-meadow", "--no-dolores-foliage"];
 
+/// The near-plant detail pass's switch names (the roll-up first); eo-app
+/// accepts them, [`PlantDetail::from_args`] reads them. `--no-plant-detail`
+/// restores every plant below as it was drawn before 2026-12-09 (the owner's
+/// "all leaves are too flat" at the North Lake bank).
+pub const PLANT_DETAIL_SWITCHES: &[&str] = &[
+    "--no-plant-detail",
+    "--no-fern-pinnae",
+    "--no-ivy-albedo",
+    "--no-verge-bark",
+    "--no-bank-casters",
+    "--no-shrub-leaves",
+];
+
+/// The near-plant detail pass's features, each with its `--no-` switch
+/// ([`PLANT_DETAIL_SWITCHES`]). Every one changes only the plant models the
+/// render library cooks (eo-render props_lib2) or the bank plants' sizes, and
+/// `PropLibrary::key_with` hashes the set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlantDetail {
+    /// `--no-fern-pinnae`: the sword fern (`BankForm::Fern`) carries the
+    /// species' own pinnae (size, count and outline from the published flora
+    /// description, each pinna with its own bent normals), slim rachises,
+    /// curled croziers, and the bank and woodland ferns stand at their real
+    /// frond length; off, the broad grass-blade pinnae and the 2.7x instances.
+    pub fern_pinnae: bool,
+    /// `--no-ivy-albedo`: the woodland ivy mats take the ivy row of the
+    /// ground-plants table (`sf-ground-plants-v1.json`) for their leaf colour
+    /// and a tint centred on 1; off, the near-black hand-set greens.
+    pub ivy_albedo: bool,
+    /// `--no-verge-bark`: the verge roots and fallen logs draw the scanned
+    /// bark of the vegetation atlas on tapered limbs; off, flat pale tubes.
+    pub verge_bark: bool,
+    /// `--no-bank-casters`: bank ferns and mossy root flares cast into the
+    /// near sun cascade, so the ground under them is shaded; off, no shadow.
+    pub bank_casters: bool,
+    /// `--no-shrub-leaves`: the coastal shrubs' (coyote brush, sage) near level
+    /// is leaves on twigs instead of photo cards; off, the cards.
+    pub shrub_leaves: bool,
+}
+
+impl PlantDetail {
+    pub const ALL: PlantDetail = PlantDetail { fern_pinnae: true, ivy_albedo: true, verge_bark: true, bank_casters: true, shrub_leaves: true };
+    pub const NONE: PlantDetail = PlantDetail { fern_pinnae: false, ivy_albedo: false, verge_bark: false, bank_casters: false, shrub_leaves: false };
+
+    pub fn from_args(args: &[String]) -> Self {
+        let has = |s: &str| args.iter().any(|a| a == s);
+        if has("--no-plant-detail") {
+            return Self::NONE;
+        }
+        PlantDetail {
+            fern_pinnae: !has("--no-fern-pinnae"),
+            ivy_albedo: !has("--no-ivy-albedo"),
+            verge_bark: !has("--no-verge-bark"),
+            bank_casters: !has("--no-bank-casters"),
+            shrub_leaves: !has("--no-shrub-leaves"),
+        }
+    }
+
+    /// The set as bytes, for cache keys.
+    pub fn key(self) -> [u8; 5] {
+        [self.fern_pinnae as u8, self.ivy_albedo as u8, self.verge_bark as u8, self.bank_casters as u8, self.shrub_leaves as u8]
+    }
+}
+
+/// The near-plant detail switches of this process (read once from the command line).
+pub fn plant_detail() -> PlantDetail {
+    static S: std::sync::OnceLock<PlantDetail> = std::sync::OnceLock::new();
+    *S.get_or_init(|| PlantDetail::from_args(&std::env::args().collect::<Vec<_>>()))
+}
+
 /// Kill switch restoring Mission Dolores Park's legacy random tree lattice without curated
 /// OSM/DataSF palms, mature perimeter groves, or playground border plantings.
 pub const DOLORES_FOLIAGE_SWITCH: &str = "--no-dolores-foliage";

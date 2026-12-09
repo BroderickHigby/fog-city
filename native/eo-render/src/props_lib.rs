@@ -735,6 +735,8 @@ impl PropLibrary {
         h.update([crate::props_lib2::furniture_models::enabled() as u8]);
         // the meadow's materials follow `--no-blade-shading` (vegetation_models.rs).
         h.update([eo_landmarks::vegetation::grass2().blade_shading as u8]);
+        // the near-plant detail pass (`--no-plant-detail` and its parts; vegetation_models.rs, verge_life.rs).
+        h.update(eo_landmarks::vegetation::plant_detail().key());
         // the scrub's models follow the flora pass (`--no-scrub-species`, vegetation_models.rs).
         h.update([eo_landmarks::flora::flora().species as u8]);
         // (and their species' forms and colours, eo_landmarks::flora::SPECIES).
