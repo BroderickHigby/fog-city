@@ -3829,7 +3829,11 @@ const BLEND_GLASS_RT_HOOK: &str = r#"    // (`--glass-rt`) inline 3D hardware ra
             b_rad = clamp(max(b_rad, vec3<f32>(0.0)), vec3<f32>(0.0), vec3<f32>(b_max));
             // Double-pane IGU Fresnel (`2R / (1 + R)`); real 3D rays already resolve geometric occlusion.
             let b_r1 = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - max(dot(n, v), 1e-3), 4.0);
-            let b_igu = (2.0 * b_r1) / (vec3<f32>(1.0) + b_r1);
+            var b_igu = (2.0 * b_r1) / (vec3<f32>(1.0) + b_r1);
+            if (RM_PANE_PHYS && lk_pane_clear) {
+                // (`--pane-reflectance`) a clear pane: the clear unit's reflectance from its glass (rooms.wgsl `rm_pane_igu`)
+                b_igu = vec3<f32>(rm_pane_igu(max(dot(n, v), 1e-3)));
+            }
             let b_fade = 1.0 - smoothstep(180.0, 220.0, b_vd);
             indirect_s = mix(indirect_s, b_rad * max(fss, b_igu) * mix(0.86, 1.0, spec_occ), b_fade);
         }

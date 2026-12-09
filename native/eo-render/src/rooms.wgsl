@@ -214,6 +214,24 @@ fn rm_atlas_quad(layer: i32, qx: f32, qy: f32, uv: vec2<f32>, lod: f32) -> vec4<
     return textureSampleLevel(rm_atlas, kit_sampler, vec2<f32>(u, v), layer, l);
 }
 
+// (`--pane-reflectance`, rooms.rs `pane_igu_reflectance`) a clear insulating unit's reflectance
+// from outside: each surface by Schlick on the glass's own F0 (n 1.52), each lite with the light
+// that goes back and forth inside it (`RM_PANE_TAU2`, from the lite's Tv 0.89), then the two lites.
+fn rm_pane_igu(cos_v: f32) -> f32 {
+    let r = RM_PANE_F0 + (1.0 - RM_PANE_F0) * pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0);
+    let den = max(1.0 - r * r * RM_PANE_TAU2, 1e-4);
+    let rl = r + r * (1.0 - r) * (1.0 - r) * RM_PANE_TAU2 / den;
+    let tl = (1.0 - r) * (1.0 - r) * sqrt(RM_PANE_TAU2) / den;
+    return rl + tl * tl * rl / max(1.0 - rl * rl, 1e-4);
+}
+
+// (`--pane-reflectance`) a clear, uncoated kit pane: a home's or a shop's room (1, 2), no metal
+// coat, and a clear Tv or none (`glass-clear`, `glass-door`, `glass-shop*`).
+fn rm_pane_clear(flags: u32, metal: f32, room: u32) -> bool {
+    let tv = f32((flags >> RM_PANE_TV_SHIFT) & 15u) / 15.0;
+    return (room == 1u || room == 2u) && metal < 0.35 && (tv == 0.0 || tv >= RM_PANE_CLEAR_TV);
+}
+
 // Physical double-pane dielectric Fresnel reflectance (two air-glass interfaces, n=1.5).
 fn rm_double_fresnel(cos_t: f32) -> f32 {
     let f1 = 0.04 + 0.96 * pow(1.0 - clamp(cos_t, 0.0, 1.0), 5.0);
