@@ -1029,7 +1029,10 @@ impl Io<'_> {
         };
         let (w, h) = (self.color.width(), self.color.height());
         write_png(png, w, h, &img)?;
+        // (`--scene-light-capture`, CA0; nothing when off) the frame's scene light beside it.
+        let scene_light = super::write_scene_light(self.ctx, self.renderer, png)?;
         Ok(json!({
+            "scene_light": scene_light,
             "frames": frames, "converged": converged.is_some(), "by": converged, "rms_8bit": last.0, "share_over_8_levels": last.1,
             "trace_frame_rms_share": trace.iter().map(|t| json!([t.0, (t.1 * 1e3).round() / 1e3, (t.2 * 1e6).round() / 1e6])).collect::<Vec<_>>(),
             "rule": format!("two frames {TAA_STEP} apart (one jitter cycle) under {TAA_RMS} RMS (8-bit), or the last three such differences within {} % of their mean RMS and half of their mean share of channels more than 8 levels apart; at least {TAA_MIN_FRAMES} and at most {TAA_MAX_FRAMES} frames, the camera still", TAA_STATIONARY * 100.0),

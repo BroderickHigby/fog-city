@@ -1614,6 +1614,8 @@ Display, world, capture, streaming & hardware:\n\
             "--pane-reflectance" | "--no-pane-reflectance" => {}
             // (opt-in; acts only with `--glass-rt`) read by eo_render::rt_reflect::glass_reproject_from_args
             "--glass-reproject" | "--no-glass-reproject" => {}
+            // (`--scene-light-capture`, CA0; off by default) read by eo_render::scene_light::enabled
+            "--scene-light-capture" | "--no-scene-light-capture" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
@@ -3802,6 +3804,15 @@ mod tests {
             assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
             assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
             assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+    }
+
+    /// `--scene-light-capture` (eo-render `scene_light`, CA0) parses, with the play look.
+    #[test]
+    fn the_scene_light_capture_switch_parses() {
+        for form in [eo_render::scene_light::SWITCH, "--no-scene-light-capture"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
         }
     }
 
