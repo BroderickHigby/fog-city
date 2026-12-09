@@ -106,23 +106,49 @@ impl<V> Inner<V> {
     /// with its `stamp`, so these are the oldest), then the oldest while more
     /// than `budget` bytes are held (the newest stays, whatever its size).
     fn evict(&mut self, budget: usize, keep_idle: bool) {
+        drop(self.evict_taking(budget, keep_idle));
+    }
+
+    /// `evict`, handing back the tiles it forgets: a caller that cuts
+    /// thousands (`TileCache::set_loading`) frees them after the lock.
+    fn evict_taking(&mut self, budget: usize, keep_idle: bool) -> Vec<V> {
+        let mut gone = Vec::new();
         if self.swept_s != self.now_s && !keep_idle {
             self.swept_s = self.now_s;
             let now_s = self.now_s;
-            let mut freed = 0;
-            self.map.retain(|_, e| {
-                let keep = e.used_s.saturating_add(IDLE_S) >= now_s;
-                freed += if keep { 0 } else { e.bytes };
-                keep
-            });
-            self.bytes -= freed;
-        }
-        while self.bytes > budget && self.map.len() > 1 {
-            let Some((&key, _)) = self.map.iter().min_by_key(|(_, e)| e.stamp) else { break };
-            if let Some(e) = self.map.remove(&key) {
+            for (_, e) in self.map.extract_if(|_, e| e.used_s.saturating_add(IDLE_S) < now_s) {
                 self.bytes -= e.bytes;
+                gone.push(e.value);
             }
         }
+        // One tile over (an insert's usual case): the oldest by a scan.
+        if self.bytes > budget && self.map.len() > 1 {
+            if let Some((&key, _)) = self.map.iter().min_by_key(|(_, e)| e.stamp) {
+                if let Some(e) = self.map.remove(&key) {
+                    self.bytes -= e.bytes;
+                    gone.push(e.value);
+                }
+            }
+        }
+        // Still over (a budget cut: `set_loading(false)` takes a cache of
+        // thousands of tiles to the play budget): the oldest first from one
+        // sort, not a scan of the whole map a tile (about 45 ms for 9,000
+        // tiles, under the lock). Stamps are unique (every read and insert
+        // moves the clock), so the same tiles go, in the same order.
+        if self.bytes > budget && self.map.len() > 1 {
+            let mut oldest: Vec<(u64, Key)> = self.map.iter().map(|(&key, e)| (e.stamp, key)).collect();
+            oldest.sort_unstable();
+            for (_, key) in oldest {
+                if self.bytes <= budget || self.map.len() <= 1 {
+                    break;
+                }
+                if let Some(e) = self.map.remove(&key) {
+                    self.bytes -= e.bytes;
+                    gone.push(e.value);
+                }
+            }
+        }
+        gone
     }
 }
 
@@ -166,7 +192,10 @@ impl<V: Clone + HeapBytes> TileCache<V> {
         let mut c = self.inner.lock().unwrap();
         self.budget.store(if on { self.base * LOADING_SCALE } else { self.base }, std::sync::atomic::Ordering::Relaxed);
         self.loading.store(on, std::sync::atomic::Ordering::Relaxed);
-        c.evict(self.budget(), on);
+        let gone = c.evict_taking(self.budget(), on);
+        drop(c);
+        // the tiles' memory freed after the lock: a reader waits only for the choice.
+        drop(gone);
     }
 
     /// The tiles held now.
@@ -270,6 +299,47 @@ mod tests {
         assert_eq!((h.hits, h.misses), (4, 6), "{h:?}");
         c.clear();
         assert_eq!((c.held().tiles, c.held().bytes), (0, 0));
+    }
+
+    /// A budget cut (`set_loading(false)`) forgets the same tiles as forgetting
+    /// the oldest one at a time: every read and insert stamps its tile anew.
+    #[test]
+    fn a_budget_cut_forgets_the_same_tiles_as_one_at_a_time() {
+        let (n, budget) = (3000, 100_000);
+        let c = TileCache::new(budget);
+        c.set_loading(true);
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for i in 0..n {
+            c.insert((i, -i), Blob(50 + (next() % 400) as usize));
+            if next() % 3 == 0 {
+                let back = (next() % (i as u64 + 1)) as i32;
+                c.get((back, -back));
+            }
+        }
+        // one at a time, as before: the oldest stamp while over the budget.
+        let mut want: Vec<(u64, Key, usize)> = {
+            let g = c.inner.lock().unwrap();
+            g.map.iter().map(|(&k, e)| (e.stamp, k, e.bytes)).collect()
+        };
+        let mut bytes: usize = want.iter().map(|w| w.2).sum();
+        while bytes > budget && want.len() > 1 {
+            let i = (0..want.len()).min_by_key(|&i| want[i].0).unwrap();
+            bytes -= want.swap_remove(i).2;
+        }
+        let mut want: Vec<Key> = want.into_iter().map(|w| w.1).collect();
+        c.set_loading(false);
+        let mut got: Vec<Key> = c.inner.lock().unwrap().map.keys().copied().collect();
+        want.sort_unstable();
+        got.sort_unstable();
+        assert!(got.len() > 100 && got.len() < n as usize / 2, "{} tiles kept", got.len());
+        assert_eq!(got, want);
+        assert_eq!(c.held().bytes, bytes);
     }
 
     #[test]
