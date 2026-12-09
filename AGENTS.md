@@ -65,6 +65,35 @@ cargo test --release --workspace         # everything (several tests need a GPU)
 ./target/release/eo-app --bench --check-max
 ```
 
+### Long runs: start, stop, read the verdict
+
+A test suite, a bench or a capture round can take from minutes to half an
+hour, and several sessions share one computer. Start a long run so that you
+are told when it exits (in Claude Code, a background command), then do other
+work or end the turn. Do not poll it with `sleep`, `until`, `tail`, `ps`,
+queue or lock checks: every turn re-reads the whole conversation, about 230k
+tokens a turn here, and from 2026-12-06 to 12-08 one turn in six across all
+sessions went to checking on a run. Read a run's verdict, not its log:
+
+```sh
+python3 scripts/test-changed.py --summary            # counts, failing tests, panics; log to a file
+python3 native/tools/cargo_test_summary.py --log L -- cargo test --release -p <crate>
+python3 native/tools/bench_ab.py run ...             # the per-path cost table (below)
+```
+
+Open the full log only to debug a failure the summary names.
+
+Benches never draw two at once, but they need not wait for each other: a
+run wrapper that sets `EO_GPU_GATE` gives eo-app turns on the GPU a bench
+path at a time, so benches started together load together and take turns
+(native/README.md, after the Bench table).
+
+A pull request from a branch in this repository gets its frame cost from
+the local bench bot ([native/README.md](native/README.md#the-bench-bot)):
+it benches each new head that changes `native/` against main and posts the
+table in one comment on the pull request, edited in place. Push, then read
+that comment; do not bench the branch again or keep a session waiting on it.
+
 Most crates set `autotests = false` and build one test binary from
 `tests/integration.rs`: a new file in `tests/` runs only once it is listed
 there as `mod <name>;`. `python3 scripts/test-changed.py --check-listed`
@@ -83,11 +112,41 @@ clear-sky tests and its virtual-chart hue test, eo-render's bridge
 deck-lamp count, and on Metal eo-app's occlusion check and the frame-budget
 test's worst-frame check. Do not loosen them; a fix makes them pass.
 
+### Proof sizes
+
+Proof is sized to the change. Pick the size from what the diff touches,
+before running anything, and name it in the completion report's `Assumption`
+line with the reason. In doubt, or when a change grows while it is made, take
+the larger size.
+
+| Size | The change | Proof |
+| --- | --- | --- |
+| Small | Only adds, moves or removes things the game already draws, at one site or block: a tree, a prop, a sign, a parked car, a data row. It uses code and assets that already exist: the diff has no shader (`.wgsl`), no new or changed asset, no new switch, and changes no default, no quality tier and no code that runs every frame | `cargo build --release`; the tests that cover the code or data touched, run by filter (`cargo test --release -p <crate> <filter>`); if it is visible, one capture of the place in the look the player sees (`eo-app --shots`, one pose, `--play-look`), looked at. No bench and no "before" capture |
+| Medium | Any change that is neither small nor large. A visible one sits behind its own `--no-<feature>` switch, and off restores the previous output | Every row of the matrix that applies, but the session runs no `--bench` of its own: the frame cost is read from the bench bot's comment on the pull request. A visible change shows two matched captures, its switch on and off |
+| Large | The renderer's shared shaders or a pass; streaming, culling, levels of detail, draw counts or distances; a quality tier; a default that changes; any change made for frame time | Every row of the matrix that applies, benches included |
+
+- A small change's capture shows that the thing is there, in the right place
+  and at the right size. It is not before/after evidence, and no claim that
+  the look improved rests on it ([Quality claims](#quality-claims)).
+- Size changes how much is run, never what must be true. The rules on
+  real-world reference, [street standards](#california-street-standards),
+  [provenance](#data-and-provenance) and [kill switches](#kill-switches)
+  hold at every size, and so do `git diff --check` and
+  `npm run verify:asset-lock` where they apply.
+- The bench bot benches each pushed head of a pull request from this
+  repository against main and posts the cost per bench path in one comment.
+  A session does not wait for it: the report says the cost is pending on the
+  pull request. A medium change is merged only once that comment is there.
+  Where no bot runs (a fork, the bot paused), bench the paths the change can
+  affect once (`eo-app --bench --segments ...`) before the merge.
+- If the bot's table shows a path over the budget, or a cost beyond its
+  noise, the change is large from then on, whatever it touches.
+
 ### Verification matrix
 
-Run every row that applies, plus any test for a contract the patch can
-affect, plus `git diff --check`. A command needed by several rows runs once
-for the same code and inputs.
+Run every row that applies at the change's [proof size](#proof-sizes), plus
+any test for a contract the patch can affect, plus `git diff --check`. A
+command needed by several rows runs once for the same code and inputs.
 
 | Change | Required checks |
 | --- | --- |
@@ -101,7 +160,7 @@ for the same code and inputs.
 | Network | `cargo test --release -p eo-net -p eo-server` |
 | Sound | `cargo test --release -p eo-audio` |
 | Renderer, materials, a pass, streaming | `cargo test --release -p eo-render -p eo-app`; `eo-app --bench --check-max`; two matched captures (below) for anything visible |
-| Anything that can cost frame time | `eo-app --bench --check-max` on an idle machine, and the cost per bench path from matched runs with and without the change |
+| Anything that can cost frame time | The cost per bench path from `python3 native/tools/bench_ab.py run` (with and without the change, two rounds; no idle machine needed), and `eo-app --bench --check-max` |
 | A quality tier, or a feature switch a tier sets | `cargo test --release -p eo-app -p eo-ui`; `eo-app --bench --check-max --quality <tier>` for each tier that changes, against that tier's budget (native/README.md, Quality tiers), and for `hyper` also with `--structures --tunnels`; the default (`medium`) must not change |
 | Menus, settings, HUD | `cargo test --release -p eo-ui -p eo-app`; `eo-app --capture-ui <screen>` before and after, looked at; `eo-app --ui-bench` (menus 1.0 ms) |
 | Anything under `artifacts/` or `public/assets/` | `npm run verify:asset-lock`; the crate tests that load the asset |
@@ -272,9 +331,45 @@ Details: [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.
 The whole frame (render-thread CPU and GPU) stays under 10 ms at 1920 x 1080;
 work on other threads must also finish inside the frame period.
 `eo-app --bench --check-max` must keep every bench path's median, p95 and
-worst frame under the budget. A change that costs frame time says how much,
-per path, from matched runs with and without it on an idle machine. The
-budget split is in [native/README.md](native/README.md#performance-target).
+worst frame under the budget. The budget split is in
+[native/README.md](native/README.md#performance-target).
+
+A change that costs frame time says how much, per path, from
+`python3 native/tools/bench_ab.py run`: runs with and without it (its
+`--no-<feature>` switch, or the base build), two rounds in A B B A order.
+Other sessions' builds, tests and captures stretch the CPU side of a frame
+by a millisecond or more, so a frame-total median or worst frame from a
+shared machine is not a cost, and waiting for an idle machine is not
+required. The tool reads what load leaves alone: the GPU frame as the sum of
+each pass's serial share (`gpu_serial_ms`, the water, glass and sky passes
+included) and the render thread's fastest CPU frame. Each path's noise is the
+spread between runs of one side, and a delta inside it is "within noise".
+Quote the tool's table. An absolute claim that a path meets the budget
+(`--check-max`) is still read on an idle machine, and says so.
+
+## Start-up: build once, near the camera
+
+The game is meant to cover the whole Earth, so nothing at launch may grow
+with the size of the world. On 2026-12-08 a play-look launch spent about
+five minutes rebuilding five stages for the whole city from scratch, with
+no cache, wherever the camera stood: structures and their street joins
+(173 s, 620 tiles), shop lights (61 s), hill outcrops (46 s), lawn blades
+(14 s) and the street world (9 s). At that rate the Earth's land would take
+years per launch, and every feature change paid it again.
+
+- **Build once.** A stage that derives data (geometry, placements, lights,
+  meshes) caches its output on disk under a key made from the contents of
+  its inputs and a hash of its own source, as eo-kit does with
+  `KIT_SOURCE_HASH` (its build.rs). A warm launch loads it. Changing one
+  feature rebuilds only the stages that feature changes; never key a cache
+  on the whole binary or commit.
+- **Near the camera.** A stage builds and loads per tile, and a launch takes
+  only the tiles around the camera; the rest stream in, and distant areas
+  come from the baked coarse levels (HLOD, far shore). A launch's work grows
+  with the view, not the world.
+- **Say what it costs.** A change that adds or alters a stage states its
+  cold and warm launch times from the `startup:` lines of the log, and gives
+  its cache a `--no-<stage>-cache` switch that forces a rebuild.
 
 ## Kill switches
 

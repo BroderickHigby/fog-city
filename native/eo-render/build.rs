@@ -1,0 +1,58 @@
+// Digests of the code two cached stages can run, baked into the crate so an
+// entry cached by other code is never read. An edit anywhere else in the
+// renderer leaves both caches valid.
+//
+// SHOP_LIGHTS_SOURCE_HASH: the shop lights' placement (shop_lights.rs, its
+// cache shop_light_cache.rs, eo-sky's trade table shops.rs; shop_light_cache.rs
+// `key`). The kit planner's and the street's own digests reach that key
+// through the kit's inputs key.
+//
+// LAWN_BLADES_SOURCE_HASH: the lawn blades' build (lawn_blades.rs, its sward
+// and cache, the scene's layout, eo-landmarks' ground cover and vegetation
+// with their tables, eo-data's ground scale; lawn_blades_cache.rs `key`).
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+fn digest(root: &Path, mut files: Vec<PathBuf>) -> u64 {
+    files.sort();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for f in &files {
+        println!("cargo:rerun-if-changed={}", f.display());
+        f.strip_prefix(root).unwrap_or(f).to_string_lossy().replace('\\', "/").hash(&mut h);
+        std::fs::read(f).unwrap_or_default().hash(&mut h);
+    }
+    h.finish()
+}
+
+fn main() {
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+
+    let shop = vec![root.join("src/shop_lights.rs"), root.join("src/shop_light_cache.rs"), root.join("../eo-sky/src/shops.rs")];
+    println!("cargo:rustc-env=SHOP_LIGHTS_SOURCE_HASH={:016x}", digest(&root, shop));
+
+    let mut lawn = vec![
+        root.join("src/lawn_blades.rs"),
+        root.join("src/lawn_blades_sward.rs"),
+        root.join("src/lawn_blades_cache.rs"),
+        root.join("src/scene.rs"),
+        root.join("../eo-data/src/groundscale.rs"),
+    ];
+    walk(&root.join("../eo-landmarks/src"), &mut lawn);
+    walk(&root.join("../eo-landmarks/data"), &mut lawn);
+    let lawn = digest(&root, lawn);
+    println!("cargo:rerun-if-changed=../eo-landmarks/src");
+    println!("cargo:rerun-if-changed=../eo-landmarks/data");
+    println!("cargo:rustc-env=LAWN_BLADES_SOURCE_HASH={lawn:016x}");
+}

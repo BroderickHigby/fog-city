@@ -938,6 +938,7 @@ dependencies = [
  "eo-landmarks",
  "eo-street",
  "eo-streetscape",
+ "sha2",
 ]
 
 [[package]]

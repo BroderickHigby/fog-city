@@ -341,6 +341,51 @@ fn under_chains(chains: &[Chain], index: &Grid<(u32, u32)>, p: P2, l: P2, r: P2,
     found.into_iter().map(|f| (f.0, f.1)).collect()
 }
 
+/// How far past a separated piece's edge (metres) `reach_tiles` takes the
+/// street tiles: past a bent's footprint, an outrigger and a wall's look
+/// beside the deck. A tile a solve reads past it is built when read, as
+/// before.
+const REACH_PAD_M: f64 = 32.0;
+/// `reach_tiles` samples each piece's centreline this often (metres).
+const REACH_STEP_M: f64 = 16.0;
+
+/// The street tiles round every separated piece (`chains::gather`) to the
+/// reach of what a solve reads beside it (its ends, bents, walls and tunnel
+/// ground lie along the pieces): their walking surfaces, and the near meshes
+/// those are built from (each surface reads the 3 x 3 meshes round it).
+/// `build_joined` builds them on every core before the first solve, which
+/// would otherwise build each as it reads it, one at a time.
+pub(crate) fn reach_tiles(streets: &StreetWorld, roads: &HashMap<String, RoadTags>, landmarks: &[LandmarkSpec]) -> eo_street::WarmTiles {
+    let (pieces, _) = chains::gather(streets, roads, landmarks);
+    let mut surfaces = HashSet::new();
+    for p in &pieces {
+        let reach = p.half + REACH_PAD_M;
+        let mut add = |q: P2| {
+            let (lo, hi) = (eo_street::tile_key(q[0] - reach, q[1] - reach), eo_street::tile_key(q[0] + reach, q[1] + reach));
+            for tz in lo.1..=hi.1 {
+                for tx in lo.0..=hi.0 {
+                    surfaces.insert((tx, tz));
+                }
+            }
+        };
+        for w in p.points.windows(2) {
+            let n = ((w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]) / REACH_STEP_M).ceil().max(1.0) as usize;
+            for i in 0..n {
+                let t = i as f64 / n as f64;
+                add([w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]);
+            }
+        }
+        if let Some(&q) = p.points.last() {
+            add(q);
+        }
+    }
+    let meshes: HashSet<(i32, i32)> = surfaces.iter().flat_map(|&(x, z)| (-1..=1).flat_map(move |j| (-1..=1).map(move |i| (x + i, z + j)))).collect();
+    let (mut meshes, mut surfaces): (Vec<_>, Vec<_>) = (meshes.into_iter().collect(), surfaces.into_iter().collect());
+    meshes.sort_unstable();
+    surfaces.sort_unstable();
+    eo_street::WarmTiles { meshes, surfaces }
+}
+
 pub(crate) fn build(streets: &StreetWorld, roads: &HashMap<String, RoadTags>, standards: &CaStandards, landmarks: Vec<LandmarkSpec>, options: StructureOptions) -> Result<StructureWorld> {
     let o = &streets.o;
     let (lift, snap) = (o.road_lift, o.node_snap);

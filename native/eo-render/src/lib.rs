@@ -20,6 +20,7 @@ pub mod agents; // agents
 pub mod shader_src; // WGSL shader source loader (`--features disk-shaders`)
 mod agents_contact; // (`--car-contact`) the cars' occlusion of the street round them
 pub mod alloc;
+pub mod gpu_turn; // EO_GPU_GATE: processes take turns on the GPU (benches side by side)
 pub mod ambient; // the ambient volume (lighting)
 pub mod ambient_bake; // the ambient volume's sky-visibility bake (lighting)
 pub mod authored;
@@ -99,6 +100,7 @@ pub mod garage_lights;
 pub mod garage_ceiling;
 pub mod garage_stalls;
 pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
+pub mod shop_light_cache; // the shop lights' placement on disk (`<cache>/shop-lights/`, `--no-shop-light-cache`)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
 pub mod sky; // sky
@@ -333,6 +335,7 @@ impl GpuContext {
     }
 
     pub fn new(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, options: GpuOptions) -> Result<Self> {
+        gpu_turn::on_open()?; // EO_GPU_GATE: wait for this process's turn on the GPU
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,

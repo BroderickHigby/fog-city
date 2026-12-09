@@ -12,6 +12,7 @@ Examples:
     python3 scripts/test-changed.py --base main      # compare against main
     python3 scripts/test-changed.py --dry-run        # show what would run
     python3 scripts/test-changed.py --check-listed   # fail on a tests/*.rs no test binary builds
+    python3 scripts/test-changed.py --summary        # print the verdict only; full output to a log
 
 Before running anything it fails on a file in a crate's tests/ that no test
 target builds: with `autotests = false` a crate builds only its
@@ -217,6 +218,14 @@ def main() -> int:
         help="Only check that a test target builds every tests/*.rs file, then exit.",
     )
     parser.add_argument(
+        "--summary",
+        nargs="?",
+        const=str(NATIVE_DIR / "target" / "test-changed.log"),
+        metavar="LOG",
+        help="Print only the verdict (counts, failing tests and their panics, compile errors); "
+        "the full output goes to LOG (default native/target/test-changed.log).",
+    )
+    parser.add_argument(
         "extra",
         nargs=argparse.REMAINDER,
         help="Extra arguments passed through to cargo test (prefix with --).",
@@ -270,6 +279,11 @@ def main() -> int:
     if args.dry_run:
         return 0
 
+    if args.summary:
+        sys.path.insert(0, str(NATIVE_DIR / "tools"))
+        import cargo_test_summary
+
+        return cargo_test_summary.run(cmd, NATIVE_DIR, Path(args.summary))
     res = subprocess.run(cmd, cwd=NATIVE_DIR)
     return res.returncode
 

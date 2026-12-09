@@ -549,6 +549,10 @@ Core world, view, and quality switches:
 | `--trail-ground`, `--no-trail-ground` | (CC0 set A) The worn-dirt class's second set (cc0.wgsl `cc0_ground_sets`: a warm brown tone, the sand of bunkers, infields and sand areas, or the aerial survey's bare soil; the bare ground `--bare-ground` marks draws its own) as Poly Haven's `rocky_trail` in place of `gravel_floor_03` (eo-render cc0.rs `SET_A_TRAIL_GROUND`, `sf:TRAIL_GROUND`). Off by default in every run, `--play`, the play look and every tier; the last of it and its `--no-` form wins; off, the set is not loaded and the CC0 arrays, the material table and the shader text are as before (eo-render `tests/cc0_set_a.rs`). On: one more 2048 px layer (16.8 MB), the same taps |
 | `--rock-variety`, `--no-rock-variety` | (CC0 set A) Four more Poly Haven rock scans in the survey set's `S1` (`coast_rocks_03`, `coast_land_rocks_04`, `mountainside`, `coastal_cliff_04`; eo-landmarks `rocks::scan::EXTRA_KINDS`) after the seven: in the cliff band (`place::slopes`) and the hill outcrops (`hills::outcrops`) 40 % of the faces, cliffs and patches draw as the other scan of their kind (`scan::vary`), scaled by the ratio of the two scans' extents so they cover the same ground; the shore's intertidal and riprap pieces are unchanged. An extra scan missing leaves the seven. Off by default in every run, `--play`, the play look and every tier; the last of it and `--no-rock-variety` wins; off (or with `--no-scan-rocks`), the extra scans are not loaded and the library, every placement, the rock renderer's buffers and its shader text are as before (eo-render groundcover `rock.rs`: the per-scan tables widen to 16 only with more than eight scans). On: 4 more scans (their four levels, 20k to 300 triangles a piece), 179 MB more map arrays on the GPU, and 16 more indirect draws per view (11 x 4 levels in place of 7 x 4), the pieces' count unchanged |
 | `--cache DIR`, `--no-cache` | Cache folder, or cook everything fresh |
+| `--no-street-world-cache` | Build the street world (eo-street `StreetWorld::from_plan`, about 9 s on the whole city) even when the cache holds it, and write it again. Without it a launch reads `<cache>/street-world/<key>.bin` (eo-street `world_cache`) when its key matches: a digest of the options, the street city and the plan, the terrain's heights and the building footprints by value, eo-street's switches, the data files the build reads at run time (the standards tables, the bike network, the street survey, the parking census, the car parks) and the code the build can run (eo-street, eo-data, eo-streetscape and the files they compile in), so a change elsewhere keeps the entry. A missing, corrupt or old-format entry is built again and written; the world read is the one the build makes, to the bit. `--no-cache` neither reads nor writes it |
+| `--no-shop-light-cache` | Place the shop windows' and neon signs' lights afresh (`--shop-light`, `--neon-lights`; about a minute on 4 threads in the play look) instead of reading the placement from `<cache>/shop-lights/<key>.eosl` (eo-render `shop_light_cache.rs`), and write it there as a placement into an empty cache does. The key covers what the placement reads: the kit planner's inputs key (its sources and rules, the city files, the street world's sources and the switches that move its surface), the facade clutter level, the kit detail rule, the kit buildings' groups and bases, the level, the neon switch and the stage's own sources (shop_lights.rs, shop_light_cache.rs, eo-sky shops.rs); nothing else, so another feature's change keeps the entry. A missing, corrupt or older entry is placed again; the lights are the same either way |
+| `--no-structures-cache` | Solve the structures and their street joins (eo-structures `build_joined`, stage A6: 55 s to about 3 min on the whole city in the play look, by the machine's load) even when the cache holds them, and write them again. Without it a launch reads `<cache>/structures/<key>.bin` (the structure world: chains, decks, sweeps, the clear index, tunnels, cuts, tile references) and the joined street beside it in `<cache>/structures/street-world/<key>.bin` (eo-street `world_cache`), when its key matches: a digest of the first street world's key (eo-street `world_cache::key`), the city's roads by value, the options, the ground scale, the toll-plaza and landing switches, every command-line switch and `EO_` variable that eo-structures, eo-landmarks or eo-data name (build.rs finds them; their values are in the key) and the code the solve can run (eo-structures, eo-landmarks with its tables, and eo-street's digest), so a change to any other feature keeps the entry. The meshes are still built per tile on asking. A missing, corrupt or old-format entry is solved again and written; what is read is what the solve made, to the bit. The dedicated server reads the same entries. `--no-cache` neither reads nor writes them |
+| `--no-lawn-blades-cache` | Extract the lawn blades' park lawn chunks, hardscape masks and tree rings from the static scene (eo-render `LawnBladesData`, 3.2 to 4.6 s on the render thread in the play look) even when the cache holds them, and write them again. Without it the renderer reads `<cache>/lawn-blades/<key>.bin` (eo-render `lawn_blades::cache`) when its key matches: a digest of what the build reads of the static scene (the terrain chunks with their vertices, and the corners of the hardscape objects it rasterizes, not where they sit in the buffers), the ground cover as loaded, the lawn, vegetation and ground-scale switches, and the code the build can run (build.rs). A missing or corrupt entry is built again and written. `--no-cache` neither reads nor writes it |
 
 ### Canonical feature groups
 
@@ -606,6 +610,38 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--scale-card --out DIR` | The scale check card: six stills with the player at a garage door, a front door, on a stoop, beside a parked car, in the 21 Beaver Street bedroom and on the street in front of the garage door's stucco row, each size measured from the geometry and drawn as a ruler against its real target (below); `--shots-only f-street` takes one pose; it wins over `--scene-cards` |
 | `--scale-card-at LAT,LON`, `--scale-card-tolerance F` | Where the scale card looks for its buildings and cars, nearest first (37.75245, -122.4959, the Sunset's 37th Avenue), and the pass band (0.03, 3 %) |
 | `--scale-card-pin a=ID,b=ID,c=ID` | The building the scale card's garage, front-door and stoop poses try first (a record id from a card's manifest), so a run on another plan stands at the same doors |
+
+The cost of a change comes from [`tools/bench_ab.py`](tools/bench_ab.py),
+which runs the bench with and without it and compares the paths on a busy
+machine:
+
+```sh
+python3 tools/bench_ab.py run --out bench-out/ab --rounds 2 \
+  --base "./target/release/eo-app --bench --play-look --no-<feature>" \
+  --new  "./target/release/eo-app --bench --play-look"
+python3 tools/bench_ab.py compare --base A1.json A2.json --new B1.json B2.json --md
+```
+
+Per path it gives the GPU frame (the sum of `gpu_serial_ms`, each pass's
+serial share), the fastest render-thread CPU frame (encode + submit, plus the
+streaming pump), the pass that moved most, and a verdict against the spread
+between runs of one side (never under 0.2 ms GPU and 0.35 ms CPU, the largest
+same-build differences measured). Other work on the CPU leaves these numbers
+alone; another process drawing on the GPU at the same time does not (1.1 to
+1.9 ms added, 2026-12-08), so a run more than 0.5 ms above its side's lowest
+is set aside and `run` repeats just those paths. `EO_RUN_WRAPPER` names a
+command to start each run with, such as a local queue. A wrapper that hands
+out the GPU sets `EO_GPU_GATE=<program>` (eo-render `gpu_turn.rs`): eo-app
+runs `<program>` to take a turn on the GPU and `<program> --release` to hand
+it back. A bench builds its world and renderer without a turn, takes one for
+its first frame and passes it on between paths once its GPU work has
+finished, so benches started together load together, take turns path by
+path and never draw at the same time (`load_ms.gpu_turn_wait` in the JSON
+is the time it waited). With a wrapper, `run` starts every run at once
+(`--no-overlap`: one by one). `EO_BENCH_POSES` adds
+held cameras at the poses of a `--shots` file as paths `pose-<name>`. Its
+tests, and those of `tools/cargo_test_summary.py`:
+`python3 -I -m unittest discover -s tools/tests`.
 
 Neither needs `--bench`. Every world switch and kill switch applies, and
 `--time-of-day` and `--weather` set the hour and weather of a shot that
@@ -1037,6 +1073,8 @@ online, and crate-level kill switches.
 | Houses on their walks (on by default) | `--no-row-front-floor` (a stucco row's front looked up by the chooser's outline index, as before), `--no-front-walk-floor` (kit floors as before PR #54), `--no-front-yards` (the frontage stops at the property line again; no driveways, paths, beds or lawns) |
 | Houses that meet their street (`--ground-level`, off by default) | `--no-ground-level` (the 1:1 base as it was: the frontage run on into the outlines, the kit's yard slabs, kerb boxes and lawns, stucco storeys stretched to the record). On: the frontage stops at the outline; a house's own yard (past its property line) is drawn from its planned front, the walk's concrete before its garage doors, entrances and stoops and planted ground (a lawn and a bed, or a strip planter) elsewhere at the walk's level, drawn by the terrain's grass and understorey scans; nothing before a shop; the foundation slab in smooth cast stone just under the floor; stucco rows' upper storeys within 2.44-3.05 m and window heads a header under the next floor. The yards need `--front-walk-floor` and `--front-yards` |
 | Street dress (off everywhere) | `--street-dress` / `--no-street-dress` (eo-street `street_dress`, eo-render `kerb_cuts`): a kerb cut and driveway apron at every storey-0 roller door the building kit plans on a wall facing a street (a garage, or a loading door on a commercial or industrial archetype), on the kerb the door's normal reaches within the walk plus the front-yard reach: the kerb lowered to the gutter flow line plus the 1 in lip, the apron 36 in across the walk in the walk's own tint, 18 in flares, 7 ft lowered for a one-car door (`driveway-width-sf-bsp`, `driveway-apron-sf`; a two-car door keeps its width to 18 ft, INFERRED), cuts whose flares meet within 6 in merged; parked cars keep off every cut (eo-props `parking::kerb_mouths`). The doors come from planning every kit record once, cached in `<cache>/street-dress/` (about 11 s cold on 8 threads, 12 ms warm). Off by default, in every tier, `--play` and `--play-look`; off, no table is built or read, the street plan, the kit tile key and the frame are as before |
+| The Ferry Building frontage (on by default) | `--no-ferry-photo-frontage` (eo-landmarks `features::ferry_photo_frontage`): the sandstone and the clock tower in #94's tints again (a slate blue-grey body under an off-white tower) and the forecourt apron 10 mm under the walk where it meets it. By default both are one warm beige, fitted to two open-licence photographs of the west front (ferry-building.json sources `commons-ferry-2024`, `commons-ferry-2022`), and the apron meets the walk flush, inside CBC 11B-303.2's 1/4 in (`level-change-vertical-max`) |
+| The foot-of-Market plaza's granite slabs (on by default) | `--no-plaza-surveys` (the plaza paved in the stone style its OSM id hashes to, drawn as setts, as before; the slabs are measured from a Commons photograph, eo-landmarks `data/plaza-surveys.json`) |
 | The corridor's streetcar rails | `--no-rail-tunnel-filter` (the rail ways that run underground, the Central Subway and the Muni Metro under Market Street and The Embarcadero, drawn in the street with the surface tracks, as before) |
 | Underground stations (opt-in; `--play-round3` turns it on in `--play` / `--play-look`) | `--subway` / `--no-subway` (Embarcadero station's walkable blockout: concourse, Muni Metro and BART platforms at their derived depths, stairs and escalators, the stairwells opened in the sidewalk and the terrain, an eye-level camera inside; a world switch accepted in every mode — `--play`, `--ui`, `--connect`, `--bench`, `--shots` and free-fly — that the server and its clients must share; strictly off by default in every mode and quality tier; use `--play --subway --subway-art --embarcadero` or `--spawn-subway` to spawn on Market Street right outside the entrance; off: no station and the street as before) |
 | Station art (opt-in, with `--subway`; `--play-round3` turns it on in `--play` / `--play-look`) | `--subway-art` / `--no-subway-art` (Embarcadero drawn as its Blender art, `public/assets/stations/embarcadero/`: hash-verified, checked against the deck's layout, lit by its Cycles-baked vertex light alone (draw.wgsl `st_baked_light`, `// sf:STATION`), the camera exposing for it below the street (sky.rs `StationZone`); the deck keeps its walk and barriers and draws only the street entrances; its marble, plaster and concrete from the CC0 sets in the station's frame (the recipes in `embarcadero-station.textures.json`, Marble012 and the track walls' plaster loaded only with it; `--no-station-textures`: flat, as before); bench path `subway_walk`; off: the blockout as before) |
@@ -1097,10 +1135,10 @@ online, and crate-level kill switches.
 | Camera, TAA/TAAU & post-processing | `--taa` / `--no-taa` (temporal anti-aliasing resolve; ON by default). `--taa-polish` / `--no-taa-polish` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): unjittered agent velocity, 3x3 closest-depth velocity dilation, sub-pixel post-resolve tent-CDF wire AA on a non-history HDR target, and curb/window grazing-angle specular AA (`SF_TAA_POLISH`). `--render-scale <0.5..1.0>` / `--taau` / `--no-taau` (default `1.0` = OFF in all tiers; bare `--taau` sets `0.75`, `--no-taau` restores `1.0`; also wired live to Settings -> Display `Render Scale` & `Resolution`): renders geometry/lighting/volumetrics at scaled internal dimensions with texture MIP bias and upscales temporally into native history/bloom/post/HUD (`SF_TAAU`). `--rcas` / `--no-rcas` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): standalone post-TAA Robust Contrast-Adaptive Sharpening (`SF_RCAS`). `--auto-exposure-v2` / `--no-auto-exposure-v2` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): percentile log-average metering, asymmetric eye adaptation, daytime stop-down, and tunnel mouth stabilization (`SF_AUTO_EXP_V2`). `--dof` / `--no-dof` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`; also in Settings -> Display): subtle real-time half-res separated Near/Far gameplay depth of field (`SF_DOF`); `--no-dof` disables both live gameplay DoF and Photo Mode DoF. `--motion-blur` / `--no-motion-blur` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`; also in Settings -> Display): per-pixel camera and object motion blur with 180° shutter clamped to 20 px at 1080p (9-tap `high` / 13-tap `hyper`, `SF_MOTION_BLUR`). `--bloom` / `--no-bloom` (symmetric bloom toggle, overrides `low`'s default off) and `--bloom-karis` / `--no-bloom-karis` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): Karis-averaged firefly-free bloom prefilter synchronized with camera exposure (`SF_BLOOM_KARIS`) |
 | Experimental | `--no-rt-gi`, `--no-rt-reflect`, `--no-path-trace`, `--no-rt-local-lights`, `--no-glass-rt`, `--no-rt-shadows`, `--no-hybrid-rooms`, `--no-far-facades`, `--no-hlod`, `--no-tree-crowns`, `--no-car-lamps`, `--no-car-wet` |
 | Highway & bridge review | `--golden-gate-{finish,surfaces,net,floorbeams,pylons,pylon-silhouette,pavement,wheel-wear}`, `--distant-bridge-decks`, `--bridge-deck-markings`, `--bay-bridge-pavement`, `--east-span-{lighting,pavement}`, `--bridge-wire-joints`, `--yerba-buena-{section,lighting,vault-finish}`, `--tunnel-{mouth-lighting,portal-exposure,rock-clearance}`, `--presidio-tunnel-finish` (each with `--no-*`), `--no-tunnel-relief-cuts`, `--no-tunnel-plant-clearance`. For a full surveyed Golden Gate crossing: `./target/release/eo-app --play --drive-golden-gate --golden-gate-surfaces --golden-gate-net --golden-gate-floorbeams --golden-gate-pylons --golden-gate-pylon-silhouette --distant-bridge-decks --tunnel-rock-clearance --yerba-buena-section --golden-gate-pavement --golden-gate-wheel-wear --bridge-wire-joints --tunnel-portal-exposure --presidio-tunnel-finish` |
-| The hills ([Docs/HILLS-PLAN.md](../Docs/HILLS-PLAN.md)) | `--no-deck-ground`, `--no-aerial-ground`, `--no-city-relief`, `--no-city-planting`, `--no-city-canopy-trees`, `--no-lidar-trees` (`EO_HILLS_TREES`), `--no-tree-variety`, `--no-city-grass`, `--no-hill-outcrops`, `--no-city-lithology` |
+| The hills ([Docs/HILLS-PLAN.md](../Docs/HILLS-PLAN.md)) | `--no-deck-ground`, `--no-aerial-ground`, `--no-city-relief`, `--no-city-planting`, `--no-city-canopy-trees`, `--no-lidar-trees` (`EO_HILLS_TREES`), `--no-tree-variety`, `--no-city-grass`, `--no-hill-outcrops` (`--no-outcrop-cache`: their drawn ground read again, not from `<cache>/hill-outcrops`, and that entry written again), `--no-city-lithology` |
 | Mission Dolores Park | `--no-dolores-park` (`eo-landmarks` `dolores_park.rs`: surveyed walkways, curbs, red pedestrian footbridge, Helen Diller Playground, terrace walls, benches, park lamps, sports courts, and restroom pavilion), `--no-dolores-landmarks` (`eo-landmarks` `dolores_landmarks.rs`: Mission High School, 601 Dolores St., and 651 Dolores St. landmark meshes, restoring the kit buildings on those footprints), `--no-dolores-foliage` (`eo-landmarks` `vegetation.rs`, `eo-render` `props_lib2/park_botanical_atlas.rs` and `vegetation_models.rs`, `eo-app` `props/vegetation.rs` and `props/lidar_trees.rs`; also off under `--no-grass3`: curated park palms, weeping eucalyptus, blossom trees, Mediterranean shrubs, flax drifts, and live oaks on alpha-cutout PBR botanical cards and bark maps, restoring the prior park-tree placement), `--no-lawn-blades` (`eo-render` `lawn_blades.rs`, `lawn_blades_cull.wgsl`, `lawn_blades_draw.wgsl`; active only with `NATURE_TURF` and also off under `--no-turf`: GPU near-field 3D manicured lawn blades pass over tended park turf; default `medium` is unchanged), `--no-dolores-life` (`eo-landmarks` `dolores_life.rs`, `eo-app` `dolores_visitors.rs`: terrain-draped picnic blankets, sun-shades, bicycles, and distance-scoped rigged park visitors within 420 m), `--dolores-optics` / `--no-dolores-optics` (`eo-render` `look.rs`, `cc0.rs`, `draw.wgsl`, `sky_atmo.wgsl`, `props_draw.wgsl`, `props_leaf_pbr.wgsl`; on with `--play` or `--play-look`, off on plain `medium` runs unless asked, last flag wins: daytime sky and coastal aerial perspective, park surface PBR detail, and botanical foliage light transport) |
 | Bridges & Golden Gate crate roll-ups | `--no-bridges2`, `--no-bridges3`, `--no-bridges4`, `--no-bridges5` (`--no-gg3-bridge`), `--no-gg-aging`, `--no-gg2-{camera,daylight,water,ground,far,vegetation}`, `--no-corridor-traffic`, `--no-deck-walkers`, `--no-gg3`, `--no-gg3-{perf,sky,colour,ground,rock,vegetation,water}`, `--no-grass2`, `--no-grass3`, `--no-flora`, `--no-flora2` |
-| Load | `--no-join-warm` (stage A6's street joins: each solve builds its street tiles one by one as it reads them, within the play tile budgets; by default the street worlds the joins solve on keep every tile while loading and build the last solve's tiles on every core first. The joined streets and structures are the same either way; at 1:1 the joins took about 10 min of the play look's load) |
+| Load | `--no-join-warm` (stage A6's street joins: each solve builds its street tiles one by one as it reads them, within the play tile budgets; by default the street worlds the joins solve on keep every tile while loading and build the last solve's tiles on every core first. The joined streets and structures are the same either way; at 1:1 the joins took about 10 min of the play look's load). `--no-first-solve-warm` (the joins' first solve builds its street tiles one by one as it reads them; by default the tiles round the separated roads are built on every core first, 2026-12-08: 34 s to 3.4 s). `--no-driveway-groups` (eo-street `fit_driveways`: each driveway apron builds its receiving road's paving again, one drive at a time; by default the aprons are fitted a receiving road and tile at a time on every core). `--no-load-tile-hold` (eo-app `startup.rs`: the joined street world takes the play tile budgets at the joins' hand-over, and the load's city-wide sweeps (plazas and streetcar rails, shop lights, outcrops, distant trees) build its tiles again for every sweep; by default it keeps the loading budgets until streaming first settles or 600 s pass, about 3-4 GB more peak footprint for the load; the release cuts the caches on its own thread, about 170 ms of freeing that no frame waits for). `--no-lawn-mask-threads` (eo-render `lawn_blades.rs`: the lawn's hardscape masks are rasterized on the render thread alone; by default on every core). Each gives the same streets, structures, masks and pictures; only the time to the first frame changes. Every launch logs its start-up phases as `startup:` lines, and the bench report keeps them under `load_ms.phases` (milliseconds and when each ended after process start) |
 | Shader compilation | `--no-agents-relaxed-math` (see `vendor/wgpu-hal/EARTH-ONLINE.md`) |
 | Split frame finish (opt-in) | `--split-finish` / `--no-split-finish` (eo-render `split_finish.rs`): the bench's, the captures', play's and the window's frame is cut into four parts at pass boundaries, and three workers finish the first three while the render thread records the rest. The same commands go in the same order, so the pictures are the same. It frees about 1.1 ms of render-thread CPU on the hyper play look but costs GPU time (wall +0.07 to +0.49 ms on street_walk, kit_street and city_overview), and it lowers the bench's frame total (render-thread CPU plus GPU, summed) while fps drops, so it stays off; off: one command buffer a frame, finished on the render thread |
 | Front-wheel steering pace (on everywhere) | `--steer-slew` / `--no-steer-slew` (eo-app `agents.rs` `steer_follow`): the player car's front wheels are drawn easing towards the physics steering angle (time constant 0.08 s) and never faster than 120 degrees a second. The road rack swings to full lock in 0.10 s on keys and in one step on a stick (400-2,000 degrees a second), which read as wheels snapping and lagging; a real road wheel turns about 25-65 degrees a second. Handling is unchanged; the drawn wheels trail a fast flick by up to ~0.3 s. Off: the raw rack angle, as before |
@@ -2397,6 +2435,69 @@ Check it with:
 Timings are only meaningful on an otherwise idle machine: no build, no other
 GPU program. A change that costs frame time should say how much, per bench
 path, from matched runs with and without it (use the kill switches).
+
+### The bench bot
+
+[`tools/bench_bot.py`](tools/bench_bot.py) benches pull requests on the
+owner's Mac so that no session waits for a bench. It is a plain script that
+launchd starts every five minutes ([`tools/bench-bot.plist.template`](tools/bench-bot.plist.template));
+no model is in the loop. Each tick it lists the open pull requests and takes
+those whose head branch is in this repository (never a fork's: the bot runs
+the branch's code), whose base is `main`, whose author is listed in its
+config (the owner by default), and whose changes reach what `eo-app` is
+built from: a file under `native/` other than Markdown, `docs/`, `tests/`,
+`benches/` and `native/tools/`. A pull request labelled `no-bench` is
+skipped. Each head SHA is benched once:
+
+1. The head is merged onto main in the bot's own worktree, so the build is
+   the one a merge would ship; a merge conflict is reported, not benched.
+2. `cargo build --release -p eo-app` there, with one shared
+   `CARGO_TARGET_DIR`, so each build is incremental.
+3. `eo-app --bench --play-look` twice through `run-eo.sh` (the perf queue:
+   one bench at a time on the Mac), on the five standard paths only (eo-app's
+   `STANDARD_SEGMENTS`, the ones the frame budget is enforced on; config
+   `"segments": "all"` draws every path, which holds the GPU about twice as
+   long). Each run takes a low ticket (`EO_RUN_PRIORITY=low`): it gets the
+   GPU only when no session's bench is waiting. Main is built and benched
+   the same way once per main SHA, bench arguments and machine, and its runs
+   are reused for every pull request for 48 hours.
+4. While each path runs the bot samples `ps` for other programs on the GPU
+   (another `eo-app`, a GPU test binary, Blender rendering). A shared path is
+   re-run alone with `--segments` once that program has gone (the bot waits
+   ten minutes at most), and its result replaces the shared one; a path still
+   shared is listed as disturbed.
+5. [`tools/bench_ab.py`](tools/bench_ab.py) compares main's runs with the
+   head's (taken from `main` once it has the tool, until then from the
+   `tools/bench-ab` branch), and the bot posts one comment on the pull
+   request with its table, the machine, both SHAs, the commands and the
+   disturbed paths. A new push edits the same comment; earlier heads keep a
+   one-line summary in it. While a head waits or runs, the comment says so.
+
+A head takes about 20-30 minutes when the GPU is free: the incremental
+build and two play-look benches of about seven minutes each (most of it the
+play-look startup), plus main's two runs when main has moved. Sessions'
+benches go first, so it takes longer on a busy day.
+
+```sh
+python3 tools/bench_bot.py install     # copy the bot to ~/Code/earth/bench-bot and load the launchd agent
+python3 tools/bench_bot.py plan        # what the next tick would bench (fetches; builds and posts nothing)
+python3 tools/bench_bot.py status      # each head's state, main's cached runs, whether a tick is running
+python3 tools/bench_bot.py pause       # no new bench starts; the running one stops after its current run
+python3 tools/bench_bot.py resume
+python3 tools/bench_bot.py uninstall   # unload the agent (the bot folder is kept)
+```
+
+The bot folder (`~/Code/earth/bench-bot`, not `/tmp`, which a reboot wipes)
+holds `config.json` (repository, author list, bench arguments, rounds, the
+`external/` folder linked into the worktrees, time limits), `state.json`
+(each pull request's heads and their states, main's cached runs, the comment
+id), `bot.log`, the `PAUSE` file, the worktrees `main-wt` and `pr-wt`, the
+shared `target/` folder and every run's results under `results/`. A file lock
+keeps a second bot from starting; a bot stopped mid-bench leaves its head
+marked interrupted, and the next tick benches it again (three attempts at
+most). The installed copy, not the checkout, is what launchd runs: run
+`install` again after changing the script. Its tests:
+`python3 -I -m unittest discover -s tools/tests -p 'test_bench_bot.py'`.
 
 ## Licences
 
