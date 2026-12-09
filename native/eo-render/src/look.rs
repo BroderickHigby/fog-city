@@ -2181,6 +2181,10 @@ pub struct ShaderFeatures {
     /// Physically based game cinematography lookdev (`--game-cinematic`; `SF_GAME_CINEMATIC`,
     /// `// sf:GAME_CINEMATIC+`). Opt-in (`ALL` and `NONE` leave it false; zero cost when off).
     pub game_cinematic: bool,
+    /// (`--true-dark`, plan LI0.2; opt-in, eo-look `light_truth`) every light-ledger row with a
+    /// shader gate off (`SF_TRUE_DARK`; the rows in eo-look `data/light-ledger.json`, each marked
+    /// `LIGHT-LEDGER(<id>)` where it lives). `ALL` and `NONE` leave it false; off: compiled out.
+    pub true_dark: bool,
     /// Night practicals: the lamps' pools, glare and low beams (`--night-light`; `SF_NIGHT_LIGHT`,
     /// `// sf:NIGHT_LIGHT+`; eo-sky `night::night_light`). Opt-in (`ALL` and `NONE` leave it false).
     pub night_light: bool,
@@ -2304,6 +2308,7 @@ impl ShaderFeatures {
         air_lens: false,
         cinematic_shaders: false,
         game_cinematic: false,
+        true_dark: false,
         night_light: false,
         window_glass: false,
         traced_windows: false,
@@ -2375,6 +2380,7 @@ impl ShaderFeatures {
         air_lens: false,
         cinematic_shaders: false,
         game_cinematic: false,
+        true_dark: false,
         night_light: false,
         window_glass: false,
         traced_windows: false,
@@ -2501,6 +2507,7 @@ impl ShaderFeatures {
             air_lens: o.look.is_cinematic() && o.air_lens,
             cinematic_shaders: o.look.is_cinematic() && o.cinematic_shaders,
             game_cinematic: o.game_cinematic,
+            true_dark: eo_look::light_truth::light_truth().true_dark,
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             traced_windows: crate::rt_reflect::traced_windows_from_args(),
@@ -2793,6 +2800,7 @@ impl ShaderFeatures {
                 ("SF_AIR_LENS", self.air_lens),
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_GAME_CINEMATIC", self.game_cinematic),
+                ("SF_TRUE_DARK", self.true_dark),
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
                 ("SF_LIQUID_PHYSICS", self.liquid_physics),
@@ -6566,7 +6574,8 @@ impl LookGpu {
             horizon: v4(m.horizon_radiance, m.profile.turbidity),
             // the street field's unlit ground x `NIGHT_GROUND_FILL` by nightness, as the
             // surfaces' night fill (eo-sky frame.rs); its lamp pools and shop spill (`field`) keep theirs.
-            ground: v4(m.ground_radiance.map(|v| v * (1.0 + (eo_sky::frame::NIGHT_GROUND_FILL - 1.0) * eo_sky::night::nightness(m.sun.altitude_deg))), if g.is_some() { 1.0 } else { 0.0 }),
+            // LIGHT-LEDGER(night-fill) (the street field's copy)
+            ground: v4(m.ground_radiance.map(|v| v * (1.0 + (eo_sky::frame::night_ground_fill() - 1.0) * eo_sky::night::nightness(m.sun.altitude_deg))), if g.is_some() { 1.0 } else { 0.0 }),
             dg0: g.map(|g| [g.weight, g.veil_luminance, g.zenith_desaturation, g.horizon_desaturation].map(|x| x as f32)).unwrap_or_default(),
             dg1: g.map(|g| [g.horizon_lift, g.dome_gain * above_gain, g.skyline_share, g.low_sun_share].map(|x| x as f32)).unwrap_or([0.0, 1.0, 0.0, 0.0]),
             dg2: [
