@@ -11,10 +11,16 @@ the two differ, AGENTS.md wins.
   shipped models and textures in `public/assets/`, asset provenance and the
   asset-store lock in `artifacts/`.
 - **Build and test** from `native/`: `cargo build --release`,
-  `cargo test --release -p <crate>` for every crate you touch, and
-  `./target/release/eo-app --bench --check-max` for anything that can cost
-  frame time. Run the matching rows of the verification matrix in
+  `cargo test --release -p <crate>` for every crate you touch, and the
+  per-path cost from `python3 native/tools/bench_ab.py run` (no idle machine
+  needed) for anything that can cost frame time. Run the matching rows of the verification matrix in
   [AGENTS.md](AGENTS.md#verification-matrix).
+- **Long runs.** Start tests, benches and captures in the background and
+  end the turn: you are woken when they exit. Never poll them (`sleep`,
+  `until`, `tail`, `ps`, queue checks); each turn re-reads the whole
+  conversation. Read the verdict (`scripts/test-changed.py --summary`,
+  `native/tools/bench_ab.py`), not the log. See
+  [AGENTS.md](AGENTS.md#long-runs-start-stop-read-the-verdict).
 - **Commits.** `type(scope): summary`, one subsystem per commit,
   `git diff --check` clean, only your own files staged, no local scratch or
   build output, no binary under `artifacts/`. Never force-push.
@@ -53,7 +59,8 @@ the two differ, AGENTS.md wins.
   comment on the pull request, and you do not wait for it. In doubt, go
   larger. See [AGENTS.md](AGENTS.md#proof-sizes).
 - **Frame budget.** The whole frame stays under 10 ms. State the cost of a
-  change per bench path.
+  change per bench path from `native/tools/bench_ab.py` (GPU serial sum and
+  fastest CPU frame, beyond the noise the runs measure).
 - **Start-up.** Never rebuild the whole world at launch: a derived stage
   caches its output under a hash of its inputs and its own source (like
   `KIT_SOURCE_HASH`), and builds per tile near the camera. State cold and

@@ -600,6 +600,38 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--scale-card-at LAT,LON`, `--scale-card-tolerance F` | Where the scale card looks for its buildings and cars, nearest first (37.75245, -122.4959, the Sunset's 37th Avenue), and the pass band (0.03, 3 %) |
 | `--scale-card-pin a=ID,b=ID,c=ID` | The building the scale card's garage, front-door and stoop poses try first (a record id from a card's manifest), so a run on another plan stands at the same doors |
 
+The cost of a change comes from [`tools/bench_ab.py`](tools/bench_ab.py),
+which runs the bench with and without it and compares the paths on a busy
+machine:
+
+```sh
+python3 tools/bench_ab.py run --out bench-out/ab --rounds 2 \
+  --base "./target/release/eo-app --bench --play-look --no-<feature>" \
+  --new  "./target/release/eo-app --bench --play-look"
+python3 tools/bench_ab.py compare --base A1.json A2.json --new B1.json B2.json --md
+```
+
+Per path it gives the GPU frame (the sum of `gpu_serial_ms`, each pass's
+serial share), the fastest render-thread CPU frame (encode + submit, plus the
+streaming pump), the pass that moved most, and a verdict against the spread
+between runs of one side (never under 0.2 ms GPU and 0.35 ms CPU, the largest
+same-build differences measured). Other work on the CPU leaves these numbers
+alone; another process drawing on the GPU at the same time does not (1.1 to
+1.9 ms added, 2026-12-08), so a run more than 0.5 ms above its side's lowest
+is set aside and `run` repeats just those paths. `EO_RUN_WRAPPER` names a
+command to start each run with, such as a local queue. A wrapper that hands
+out the GPU sets `EO_GPU_GATE=<program>` (eo-render `gpu_turn.rs`): eo-app
+runs `<program>` to take a turn on the GPU and `<program> --release` to hand
+it back. A bench builds its world and renderer without a turn, takes one for
+its first frame and passes it on between paths once its GPU work has
+finished, so benches started together load together, take turns path by
+path and never draw at the same time (`load_ms.gpu_turn_wait` in the JSON
+is the time it waited). With a wrapper, `run` starts every run at once
+(`--no-overlap`: one by one). `EO_BENCH_POSES` adds
+held cameras at the poses of a `--shots` file as paths `pose-<name>`. Its
+tests, and those of `tools/cargo_test_summary.py`:
+`python3 -I -m unittest discover -s tools/tests`.
+
 Neither needs `--bench`. Every world switch and kill switch applies, and
 `--time-of-day` and `--weather` set the hour and weather of a shot that
 does not give its own.
