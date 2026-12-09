@@ -45,6 +45,11 @@ the two differ, AGENTS.md wins.
   [Docs/VISUAL_QUALITY_GATE.md](Docs/VISUAL_QUALITY_GATE.md) can change it.
 - **Frame budget.** The whole frame stays under 10 ms. State the cost of a
   change per bench path.
+- **Start-up.** Never rebuild the whole world at launch: a derived stage
+  caches its output under a hash of its inputs and its own source (like
+  `KIT_SOURCE_HASH`), and builds per tile near the camera. State cold and
+  warm launch times. See
+  [AGENTS.md](AGENTS.md#start-up-build-once-near-the-camera).
 - **Materials and 4K textures.** Building walls, bridges, landmarks,
   parks/open-space structures and streets use at least **4K (4096x4096)**
   scanned PBR textures through the shared CC0 pipeline (`--no-cc0-4k` /
