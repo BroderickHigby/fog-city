@@ -1,5 +1,6 @@
 //! The corridor's street rails leave out the rail ways that run underground
-//! (tram.rs, data/sf-rail-tunnels.json).
+//! (tram.rs, data/sf-rail-tunnels.json); the map draws each line
+//! (data/sf-rail-lines.json).
 
 use eo_landmarks::ferry_building as fb;
 use eo_landmarks::tram;
@@ -96,4 +97,36 @@ fn the_corridor_rails_leave_out_only_the_tunnels() {
     let expect: Vec<(u64, Vec<[f64; 2]>)> = all.iter().filter(|r| !t.contains(&r.0)).cloned().collect();
     assert_eq!(kept, expect);
     assert!(kept.len() < all.len());
+}
+
+#[test]
+fn the_lines_table_names_each_line_and_every_way_is_a_city_way_with_its_points() {
+    let ways = tram::line_ways(&root()).unwrap();
+    let table: serde_json::Value = serde_json::from_str(tram::LINES_JSON).unwrap();
+    assert_eq!(ways.len(), table["ways"].as_array().unwrap().len(), "every way of the table is in the city file");
+    for line in [tram::Line::Bart, tram::Line::MuniMetro, tram::Line::CableCar, tram::Line::Streetcar, tram::Line::Caltrain] {
+        assert!(ways.iter().filter(|w| w.line == line).count() >= 10, "{line:?} has its ways");
+    }
+    let of = |id: u64| ways.iter().find(|w| w.id == id).unwrap_or_else(|| panic!("way {id} is in the table"));
+    // the F line in Market Street is a streetcar's, in the street
+    for id in F_LINE {
+        assert_eq!((of(id).line, of(id).underground), (tram::Line::Streetcar, false), "way {id}");
+    }
+    // the Muni Metro under Market Street and on The Embarcadero
+    for id in MARKET_SUBWAY {
+        assert_eq!((of(id).line, of(id).underground), (tram::Line::MuniMetro, true), "way {id}");
+    }
+    for id in EMBARCADERO_SURFACE {
+        assert_eq!((of(id).line, of(id).underground), (tram::Line::MuniMetro, false), "way {id}");
+    }
+    for w in &ways {
+        assert!(w.points.len() >= 2, "way {} has its points", w.id);
+        let railway = match w.line {
+            tram::Line::Bart => "subway",
+            tram::Line::MuniMetro => "light_rail",
+            tram::Line::CableCar | tram::Line::Streetcar => "tram",
+            tram::Line::Caltrain => "rail",
+        };
+        assert_eq!(w.railway, railway, "way {}: a {:?} way's railway value", w.id, w.line);
+    }
 }

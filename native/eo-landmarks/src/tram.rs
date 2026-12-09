@@ -191,6 +191,82 @@ pub fn underground_ways(repo_root: &std::path::Path) -> Result<Vec<UndergroundWa
     Ok(out)
 }
 
+/// The passenger line each running rail way of the city file carries (built by
+/// scripts/world-data/build-sf-rail-lines.py from the OSM route relations).
+pub const LINES_JSON: &str = include_str!("../data/sf-rail-lines.json");
+pub const LINES_VERSION: &str = "sf-rail-lines-v1";
+
+/// A passenger line of the city's railway (`LINES_JSON`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Line {
+    Bart,
+    MuniMetro,
+    CableCar,
+    Streetcar,
+    Caltrain,
+}
+
+impl Line {
+    fn parse(s: &str) -> Option<Line> {
+        Some(match s {
+            "bart" => Line::Bart,
+            "muni_metro" => Line::MuniMetro,
+            "cable_car" => Line::CableCar,
+            "streetcar" => Line::Streetcar,
+            "caltrain" => Line::Caltrain,
+            _ => return None,
+        })
+    }
+}
+
+/// One running rail way of the city file with the line it carries, whether it
+/// runs underground (`TUNNELS_JSON`), and its points on the scaled ground plan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineWay {
+    pub id: u64,
+    /// The city file's `railway` value.
+    pub railway: String,
+    pub line: Line,
+    pub underground: bool,
+    pub points: Vec<[f64; 2]>,
+}
+
+/// Every way of the rail lines table (`LINES_JSON`: the city's running rail
+/// ways that carry BART, the Muni Metro, a cable car, a streetcar or Caltrain;
+/// no yard, siding, spur or crossover), in the city file's order.
+pub fn line_ways(repo_root: &std::path::Path) -> Result<Vec<LineWay>> {
+    use anyhow::Context;
+    #[derive(serde::Deserialize)]
+    struct Lines {
+        version: String,
+        ways: Vec<(u64, String, String, String)>,
+    }
+    let t: Lines = serde_json::from_str(LINES_JSON).context("parsing data/sf-rail-lines.json")?;
+    anyhow::ensure!(t.version == LINES_VERSION, "data/sf-rail-lines.json: version {} is not {LINES_VERSION}", t.version);
+    let mut lines = std::collections::HashMap::new();
+    for (id, _, line, _) in &t.ways {
+        let l = Line::parse(line).with_context(|| format!("data/sf-rail-lines.json: way {id}: no line {line:?}"))?;
+        lines.insert(*id, l);
+    }
+    let tunnels = tunnel_ids()?;
+    let k = eo_data::groundscale::scale();
+    let mut out = Vec::new();
+    for w in city_rail_ways(repo_root)? {
+        let Some(line) = lines.get(&w.id) else { continue };
+        if w.points.len() < 4 {
+            continue;
+        }
+        out.push(LineWay {
+            id: w.id,
+            railway: w.railway,
+            line: *line,
+            underground: tunnels.contains(&w.id),
+            points: w.points.chunks_exact(2).map(|c| [c[0] * k, c[1] * k]).collect(),
+        });
+    }
+    Ok(out)
+}
+
 /// The OSM tram and light-rail ways' runs within the corridor, on the scaled
 /// plan, less the underground ways when `features::rail_tunnel_filter`.
 pub fn load_corridor_ways(repo_root: &std::path::Path, centre_surveyed: [f64; 2]) -> Result<Vec<Vec<[f64; 2]>>> {
