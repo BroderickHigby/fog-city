@@ -882,6 +882,8 @@ pub struct AgentRuntime {
     scratch: Vec<GpuAgent>,
     /// Instances the caller adds this frame (the player and the player's car).
     pub extras: Vec<GpuAgent>,
+    /// (`--ghost-car`) The race's ghost car this frame (ghost.rs sets it), drawn with the extras.
+    pub ghost_car: Option<GpuAgent>,
     pub(super) test_rows: Vec<[f32; 4]>,
     /// the parked cars near the camera (static instances, set each frame).
     pub parked: Vec<GpuAgent>,
@@ -1183,6 +1185,7 @@ impl AgentRuntime {
             last_corridor_steps: 0,
             scratch: vec![],
             extras: vec![],
+            ghost_car: None,
             test_rows: vec![],
             parked: vec![], // props
             hide_near: vec![],
@@ -2402,6 +2405,7 @@ impl AgentRuntime {
         self.extras.clear();
         self.test_rows.clear();
         self.player_hero_input = None;
+        self.extras.extend(self.ghost_car);
         if let Some(lib) = &self.lib {
             let helm = (self.opts.occupants && body_visible).then(|| crate::boarding::pilot(player, cw)).flatten();
             let placement = boarding.or(helm.as_ref());
@@ -3243,6 +3247,7 @@ mod tests {
             last_corridor_steps: 0,
             scratch: vec![],
             extras: vec![],
+            ghost_car: None,
             test_rows: vec![],
             parked: vec![],
             hide_near: vec![],
