@@ -244,6 +244,15 @@ pub struct Player {
     accumulator: f64,
     pub(crate) pending_vehicle_toggle: bool,
     pub(crate) pending_direction_shift: bool,
+    /// (`latch_taps`) Jump, interact and lift-floor taps that arrived on a drawn frame with no
+    /// fixed step, held for the next step.
+    pending_jump: bool,
+    pending_interact: bool,
+    pending_lift_floor: u8,
+    /// (eo-app `--latch-taps`; off: as before) Keep a Jump, interact or lift-floor tap until a
+    /// fixed step runs, as the vehicle toggle is kept. Off, a tap on a drawn frame that runs no
+    /// fixed step (any frame shorter than 1/60 s, so most frames above 60 fps) is dropped.
+    pub latch_taps: bool,
     pub(crate) last_camera_distance: f64,
     /// (eo-app `--no-player-interp` / `--no-motion-interp` leave it off: the newest step, as before)
     /// Draw the body and the cars at the frame's time: between their poses before and after the
@@ -302,6 +311,10 @@ impl Player {
             accumulator: 0.0,
             pending_vehicle_toggle: false,
             pending_direction_shift: false,
+            pending_jump: false,
+            pending_interact: false,
+            pending_lift_floor: 0,
+            latch_taps: false,
             last_camera_distance: camera::on_foot::walk_distance(), // walk_distance()
             step_blend: false,
             blend: StepPoses::default(),
@@ -434,10 +447,28 @@ impl Player {
         self.pending_vehicle_toggle |= input.vehicle_toggle;
         self.pending_direction_shift |= input.shift_direction && matches!(self.mode, Mode::Driving(_));
         let mut i = *input;
+        if self.latch_taps {
+            // (`latch_taps`) a tap waits for the next step; the first step takes it
+            self.pending_jump |= input.jump;
+            self.pending_interact |= input.interact;
+            if input.lift_floor != 0 {
+                self.pending_lift_floor = input.lift_floor;
+            }
+        }
+        let mut first = true;
         while self.accumulator >= tuning::FIXED_STEP_S - 1e-9 {
             self.accumulator -= tuning::FIXED_STEP_S;
             i.vehicle_toggle = std::mem::take(&mut self.pending_vehicle_toggle);
             i.shift_direction = std::mem::take(&mut self.pending_direction_shift);
+            if self.latch_taps && first {
+                i.jump |= std::mem::take(&mut self.pending_jump);
+                i.interact |= std::mem::take(&mut self.pending_interact);
+                let floor = std::mem::take(&mut self.pending_lift_floor);
+                if i.lift_floor == 0 {
+                    i.lift_floor = floor;
+                }
+            }
+            first = false;
             self.fixed_step(world, &i);
             if !self.is_swimming(world) { i.jump = false; }
             i.interact = false;
@@ -450,6 +481,19 @@ impl Player {
     /// Cancel a deferred F press when a local animation handles the action.
     pub fn clear_vehicle_toggle(&mut self) {
         self.pending_vehicle_toggle = false;
+    }
+
+    /// (`latch_taps`) Drop latched Jump, interact and lift-floor taps (pause, photo mode, a
+    /// local animation taking the body).
+    pub fn clear_latched_taps(&mut self) {
+        self.pending_jump = false;
+        self.pending_interact = false;
+        self.pending_lift_floor = 0;
+    }
+
+    /// (`latch_taps`) Whether a Jump tap waits for the next fixed step.
+    pub fn jump_latched(&self) -> bool {
+        self.pending_jump
     }
 
     /// One 1/60 s step of the player and the physics world.
