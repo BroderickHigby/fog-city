@@ -816,6 +816,11 @@ pub fn census() -> Option<ShopStats> {
     CENSUS.lock().unwrap().clone()
 }
 
+/// The census of a placement read from the cache (shop_light_cache.rs), as `build` sets it.
+pub(crate) fn set_census(st: ShopStats) {
+    *CENSUS.lock().unwrap() = Some(st);
+}
+
 /// The eye distance the lights are gathered within at `level` (0: none).
 /// (`--supermarket`, `--interior-volumes`) An interior practical's tube along the volume's
 /// `back` (`z`), `across` (`x`), and vertical (`y`) axes (`sky_lights.wgsl` `SHOP_INT_TUBE_*`).
