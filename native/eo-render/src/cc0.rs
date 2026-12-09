@@ -772,6 +772,67 @@ pub fn material_table(mt: &MaterialTable, kit_means: &[[f32; 3]], layers: &[Laye
     (v, mapped)
 }
 
+/// (SU2 audit) Which registered materials draw a scan and, for the rest, why not: read
+/// from the table `material_table` wrote (a row's first word >= 0 draws a scan), so the
+/// audit and the shader cannot disagree. Counts registered materials, not pixels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Coverage {
+    pub total: usize,
+    /// A scan is drawn (kit class, structure class, or a 4K UV0 set).
+    pub mapped: usize,
+    /// Glass and blended materials: no scan by design.
+    pub glass: usize,
+    /// Kit-textured (a 512 px kit bake at `qualityResolution.high`) with no scan class: base name -> materials.
+    pub kit_no_scan: std::collections::BTreeMap<String, usize>,
+    /// Vertex-coloured with no structure class: first two name parts -> materials.
+    pub vertex_no_scan: std::collections::BTreeMap<String, usize>,
+    /// Glb UV0 maps with no 4K layer (drawn with the model's own maps).
+    pub uv0_own_maps: usize,
+    /// Neither textured nor vertex-coloured (a flat factor colour): first two name parts -> materials.
+    pub flat: std::collections::BTreeMap<String, usize>,
+}
+
+impl Coverage {
+    pub fn unmapped(&self) -> usize {
+        self.total - self.mapped - self.glass
+    }
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "total": self.total, "mapped": self.mapped, "glass": self.glass, "unmapped": self.unmapped(),
+            "kit_no_scan": self.kit_no_scan, "vertex_no_scan": self.vertex_no_scan,
+            "uv0_own_maps": self.uv0_own_maps, "flat": self.flat,
+        })
+    }
+}
+
+fn coverage_group(name: &str) -> String {
+    let base = name.split('@').next().unwrap_or("");
+    base.split(':').take(2).collect::<Vec<_>>().join(":")
+}
+
+/// The coverage of a table `material_table` returned for `mt`.
+pub fn coverage(mt: &MaterialTable, table: &[[f32; 4]]) -> Coverage {
+    let mut c = Coverage { total: mt.gpu.len(), ..Default::default() };
+    for (i, g) in mt.gpu.iter().enumerate() {
+        let name = mt.names.get(i).map(|s| s.as_str()).unwrap_or("");
+        if table.get(i * MAT_VEC4).is_some_and(|e| e[0] >= 0.0) {
+            c.mapped += 1;
+        } else if g.flags & (F_GLASS | F_BLEND) != 0 {
+            c.glass += 1;
+        } else if g.flags & F_UV0_MAPS != 0 {
+            c.uv0_own_maps += 1;
+        } else if g.flags & F_TEXTURED != 0 && g.layer >= 0 {
+            let (base, _, _) = crate::authored::kit_repeat(name.split('@').next().unwrap_or(""));
+            *c.kit_no_scan.entry(base.to_string()).or_default() += 1;
+        } else if g.flags & F_VERTEX_COLOUR != 0 {
+            *c.vertex_no_scan.entry(coverage_group(name)).or_default() += 1;
+        } else {
+            *c.flat.entry(coverage_group(name)).or_default() += 1;
+        }
+    }
+    c
+}
+
 /// The Golden Gate tide station's high waters over mean sea level, real
 /// metres (NOAA 9414290; one definition, in eo-landmarks ground_cover, which
 /// the shore's stones read too).
@@ -1698,5 +1759,39 @@ mod tests {
         set_uv4k_materials(vec![]);
         set_gas_station_sets(false);
         assert_eq!(material_layers(), base_layers);
+    }
+
+    /// (SU2 audit) Every registered material lands in exactly one bucket, read from the table.
+    #[test]
+    fn coverage_sorts_every_material_once() {
+        let mut mt = MaterialTable::new();
+        let base = mt.gpu.len(); // the table's own built-in rows
+        let mut kit = crate::authored::GpuMaterial::vertex_colour();
+        kit.flags = F_TEXTURED;
+        kit.layer = 0;
+        mt.named("awning-canvas@x", kit);
+        mt.named("brick-running-bond@y", kit);
+        let mut glass = kit;
+        glass.flags |= F_GLASS;
+        mt.named("glass-shop@z", glass);
+        mt.named("structure:foo:bar:baz", crate::authored::GpuMaterial::vertex_colour());
+        let mut flat = crate::authored::GpuMaterial::vertex_colour();
+        flat.flags = 0;
+        mt.named("prop:bench", flat);
+        let kit_means = vec![[0.3f32, 0.3, 0.3]];
+        let infos = vec![LayerInfo { mean_rgb: [0.3; 3], size_m: [2.0, 2.0], ..Default::default() }; material_layers()];
+        let (table, mapped) = material_table(&mt, &kit_means, &infos);
+        let c = coverage(&mt, &table);
+        assert_eq!(c.mapped, mapped);
+        assert_eq!(c.total, base + 5);
+        assert_eq!(c.mapped + c.glass + c.unmapped(), c.total);
+        assert_eq!(c.mapped, 1, "brick draws its scan");
+        assert_eq!(c.glass, 1);
+        assert_eq!(c.kit_no_scan.get("awning-canvas"), Some(&1));
+        assert_eq!(c.vertex_no_scan.get("structure:foo"), Some(&1));
+        assert_eq!(c.flat.get("prop:bench"), Some(&1));
+        assert_eq!(c.unmapped(), base + 3);
+        let buckets = c.kit_no_scan.values().sum::<usize>() + c.vertex_no_scan.values().sum::<usize>() + c.flat.values().sum::<usize>() + c.uv0_own_maps;
+        assert_eq!(buckets, c.unmapped(), "every unmapped row is in one bucket");
     }
 }
