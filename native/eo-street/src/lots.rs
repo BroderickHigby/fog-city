@@ -197,6 +197,15 @@ pub struct Lot {
     /// The outline's triangles (earcut over the ring and holes).
     tris: Vec<[P; 3]>,
 }
+crate::world_cache::codec_struct!(Lot { osm, ring, holes, mouths, layout, tris });
+
+impl Lot {
+    /// Construct a `Lot` from its ring, holes, mouths and layout, triangulating the outline.
+    pub fn new(osm: String, ring: Vec<P>, holes: Vec<Vec<P>>, mouths: Vec<P>, layout: LotLayout) -> Self {
+        let tris = triangulate(&ring, &holes);
+        Self { osm, ring, holes, mouths, layout, tris }
+    }
+}
 
 /// Every drawn car park, by the street tiles it reaches.
 #[derive(Clone, Debug, Default)]
@@ -204,6 +213,7 @@ pub struct LotSet {
     pub lots: Vec<Lot>,
     by_tile: HashMap<(i32, i32), Vec<u32>>,
 }
+crate::world_cache::codec_struct!(LotSet { lots, by_tile });
 
 fn pairs(v: &serde_json::Value, s: f64) -> Vec<P> {
     let f: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
@@ -251,6 +261,15 @@ impl LotSet {
         Ok(set)
     }
 
+    /// Construct a `LotSet` indexed by street tile from an explicit list of lots.
+    pub fn from_lots(lots: Vec<Lot>) -> Self {
+        let mut set = Self::default();
+        for lot in lots {
+            set.push(lot);
+        }
+        set
+    }
+
     fn push(&mut self, lot: Lot) {
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
         for p in &lot.ring {
@@ -282,6 +301,323 @@ impl LotSet {
     /// `surface_lift` over it and the paint `paint_lift` over the paving.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&self, key: (i32, i32), m: &mut TileMesh, carpet: &dyn Fn(f64, f64) -> f64, cell: f64, origin: P, surface_lift: f64, paint_lift: f64, line_width: Option<f64>, oil: bool) {
+        if crate::options::sidewalk_blend() {
+            static DEFAULT_OPTS: std::sync::OnceLock<crate::StreetOptions> = std::sync::OnceLock::new();
+            let o = DEFAULT_OPTS.get_or_init(|| {
+                crate::StreetOptions::parse(crate::options::OPTIONS_JSON).expect("bundled street options")
+            });
+            self.draw_blended(key, m, carpet, cell, origin, surface_lift, paint_lift, line_width, oil, o);
+        } else {
+            self.draw_legacy(key, m, carpet, cell, origin, surface_lift, paint_lift, line_width, oil);
+        }
+    }
+
+    /// Explicit toggle variant of [`LotSet::draw`]: when `sidewalk_blend` is true, clips lots
+    /// cleanly outside same-level road + sidewalk corridors (respecting standards-backed
+    /// `ground::level_gap_m()` for grade-separated decks) and blends boundaries to meet
+    /// adjacent outer sidewalk edges; when false, restores exact legacy output.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_with_blend(&self, key: (i32, i32), m: &mut TileMesh, carpet: &dyn Fn(f64, f64) -> f64, cell: f64, origin: P, surface_lift: f64, paint_lift: f64, line_width: Option<f64>, oil: bool, sidewalk_blend: bool, o: &crate::StreetOptions) {
+        if sidewalk_blend {
+            self.draw_blended(key, m, carpet, cell, origin, surface_lift, paint_lift, line_width, oil, o);
+        } else {
+            self.draw_legacy(key, m, carpet, cell, origin, surface_lift, paint_lift, line_width, oil);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_blended(&self, key: (i32, i32), m: &mut TileMesh, carpet: &dyn Fn(f64, f64) -> f64, cell: f64, origin: P, surface_lift: f64, paint_lift: f64, line_width: Option<f64>, oil: bool, o: &crate::StreetOptions) {
+        let tile = [key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M];
+        let tile_x1 = tile[0] + STREET_TILE_M;
+        let tile_z1 = tile[1] + STREET_TILE_M;
+        let level_gap = crate::ground::level_gap_m();
+        let verge_grade_tan = o.verge_grade_tan.max(1e-3);
+        let verge_min_reach = o.verge_min_reach.max(0.05);
+        let verge_max_drop = o.verge_max_drop.max(o.curb_face_height);
+        let max_blend_reach = (verge_max_drop / verge_grade_tan).max(o.verge_reach);
+
+        // Snapshot authoritative road + sidewalk paving triangles already present in `m`
+        // BEFORE emitting any lot geometry.
+        struct StreetTri {
+            pts2: [P; 3],
+            y_mid: f64,
+            aabb: [f64; 4],
+        }
+        struct OuterWalkEdge {
+            a: P,
+            ya: f64,
+            b: P,
+            yb: f64,
+            aabb: [f64; 4],
+        }
+        let existing_tris = m.triangles();
+        let mut street_tris: Vec<StreetTri> = Vec::new();
+        let mut edge_counts: HashMap<((i64, i64), (i64, i64)), usize> = HashMap::new();
+        let mut sidewalk_edges: Vec<(P, f64, P, f64)> = Vec::new();
+        let qpt = |p: P| ((p[0] * 1000.0).round() as i64, (p[1] * 1000.0).round() as i64);
+        let ekey = |a: P, b: P| {
+            let (qa, qb) = (qpt(a), qpt(b));
+            if qa <= qb { (qa, qb) } else { (qb, qa) }
+        };
+        for t in 0..existing_tris {
+            let layer = m.layers[t];
+            if !matches!(layer, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp) {
+                continue;
+            }
+            let p3 = [0, 1, 2].map(|k| m.positions[m.indices[3 * t + k] as usize]);
+            let pts2 = p3.map(|v| [v[0] as f64, v[2] as f64]);
+            let ys = p3.map(|v| v[1] as f64);
+            let aabb = [
+                pts2[0][0].min(pts2[1][0]).min(pts2[2][0]),
+                pts2[0][0].max(pts2[1][0]).max(pts2[2][0]),
+                pts2[0][1].min(pts2[1][1]).min(pts2[2][1]),
+                pts2[0][1].max(pts2[1][1]).max(pts2[2][1]),
+            ];
+            street_tris.push(StreetTri {
+                pts2,
+                y_mid: (ys[0] + ys[1] + ys[2]) / 3.0,
+                aabb,
+            });
+            for e in 0..3 {
+                let ne = (e + 1) % 3;
+                *edge_counts.entry(ekey(pts2[e], pts2[ne])).or_insert(0) += 1;
+                if layer == Layer::Sidewalk {
+                    sidewalk_edges.push((pts2[e], ys[e], pts2[ne], ys[ne]));
+                }
+            }
+        }
+        let outer_walk_edges: Vec<OuterWalkEdge> = sidewalk_edges
+            .into_iter()
+            .filter(|&(a, _, b, _)| edge_counts.get(&ekey(a, b)).copied().unwrap_or(0) == 1)
+            .filter(|&(a, _, b, _)| (b[0] - a[0]).hypot(b[1] - a[1]) > 1e-4)
+            .map(|(a, ya, b, yb)| OuterWalkEdge {
+                a,
+                ya,
+                b,
+                yb,
+                aabb: [a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1])],
+            })
+            .collect();
+
+        let blend_y = |p: P, local_walk_edges: &[usize]| -> f64 {
+            let y_base = carpet(p[0], p[1]) + surface_lift;
+            let mut y_best = y_base;
+            let mut clamp_hi = f64::INFINITY;
+            for &ei in local_walk_edges {
+                let e = &outer_walk_edges[ei];
+                if p[0] < e.aabb[0] - max_blend_reach
+                    || p[0] > e.aabb[1] + max_blend_reach
+                    || p[1] < e.aabb[2] - max_blend_reach
+                    || p[1] > e.aabb[3] + max_blend_reach
+                {
+                    continue;
+                }
+                let dx = e.b[0] - e.a[0];
+                let dz = e.b[1] - e.a[1];
+                let l2 = dx * dx + dz * dz;
+                let t = if l2 > 1e-12 {
+                    (((p[0] - e.a[0]) * dx + (p[1] - e.a[1]) * dz) / l2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let qx = e.a[0] + dx * t;
+                let qz = e.a[1] + dz * t;
+                let dist = (p[0] - qx).hypot(p[1] - qz);
+                if dist > max_blend_reach {
+                    continue;
+                }
+                let y_walk = e.ya + (e.yb - e.ya) * t;
+                if (y_walk - y_base).abs() >= level_gap {
+                    continue;
+                }
+                if dist <= o.frontage_step {
+                    clamp_hi = clamp_hi.min(y_walk);
+                }
+                let drop = y_walk - y_base;
+                if drop > 0.0 && drop <= verge_max_drop {
+                    let reach = (drop / verge_grade_tan).clamp(verge_min_reach, max_blend_reach);
+                    if dist <= reach {
+                        let w = (1.0 - dist / reach).clamp(0.0, 1.0);
+                        y_best = y_best.max(y_base + drop * w);
+                    }
+                }
+            }
+            y_best.min(clamp_hi)
+        };
+
+        let paper = crate::material::StreetMaterial::get();
+        let white = paper.tint("markingWhite");
+        for lot in self.in_tile(key) {
+            let asphalt = paper.carriageway_tint(&lot.osm, None, "service");
+            // 1. Clip lot outline to this tile rectangle and subtract holes.
+            let mut tile_shapes = eo_streetscape::geom2d::poly_clip_to_rect(
+                &lot.ring,
+                tile[0],
+                tile[1],
+                tile_x1,
+                tile_z1,
+            );
+            if tile_shapes.is_empty() {
+                continue;
+            }
+            if !lot.holes.is_empty() {
+                let mut holed = Vec::new();
+                for s in tile_shapes {
+                    holed.extend(eo_streetscape::geom2d::poly_difference(&s.outer, &lot.holes));
+                }
+                tile_shapes = holed;
+            }
+            if tile_shapes.is_empty() {
+                continue;
+            }
+            // Compute AABB of this lot's in-tile geometry.
+            let (mut lmin_x, mut lmax_x, mut lmin_z, mut lmax_z) =
+                (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+            for s in &tile_shapes {
+                for p in &s.outer {
+                    lmin_x = lmin_x.min(p[0]);
+                    lmax_x = lmax_x.max(p[0]);
+                    lmin_z = lmin_z.min(p[1]);
+                    lmax_z = lmax_z.max(p[1]);
+                }
+            }
+            // 2. Collect same-level street paving cutters (strictly respecting `level_gap` so
+            //    elevated decks/ramps and underground tunnels never clip surface lots!).
+            let mut cutters: Vec<Vec<P>> = Vec::new();
+            for st in &street_tris {
+                if st.aabb[1] < lmin_x - 1e-3
+                    || st.aabb[0] > lmax_x + 1e-3
+                    || st.aabb[3] < lmin_z - 1e-3
+                    || st.aabb[2] > lmax_z + 1e-3
+                {
+                    continue;
+                }
+                let cx = (st.pts2[0][0] + st.pts2[1][0] + st.pts2[2][0]) / 3.0;
+                let cz = (st.pts2[0][1] + st.pts2[1][1] + st.pts2[2][1]) / 3.0;
+                let lot_y = carpet(cx, cz) + surface_lift;
+                if (st.y_mid - lot_y).abs() >= level_gap {
+                    continue;
+                }
+                let mut tri_poly = vec![st.pts2[0], st.pts2[1], st.pts2[2]];
+                eo_streetscape::geom2d::ensure_positive_winding(&mut tri_poly);
+                if eo_streetscape::geom2d::polygon_area(&tri_poly) > 1e-6 {
+                    cutters.push(tri_poly);
+                }
+            }
+            let clean_shapes = if cutters.is_empty() {
+                tile_shapes
+            } else {
+                let mut out = Vec::new();
+                for s in tile_shapes {
+                    let mut all_cut = s.holes;
+                    all_cut.extend(cutters.iter().cloned());
+                    out.extend(eo_streetscape::geom2d::poly_difference(&s.outer, &all_cut));
+                }
+                out
+            };
+            if clean_shapes.is_empty() {
+                continue;
+            }
+            // Pre-filter outer sidewalk edges near this lot for O(1) elevation blending.
+            let local_walk_edges: Vec<usize> = outer_walk_edges
+                .iter()
+                .enumerate()
+                .filter_map(|(i, e)| {
+                    if e.aabb[1] >= lmin_x - max_blend_reach
+                        && e.aabb[0] <= lmax_x + max_blend_reach
+                        && e.aabb[3] >= lmin_z - max_blend_reach
+                        && e.aabb[2] <= lmax_z + max_blend_reach
+                    {
+                        Some(i)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let sub_cell = if !local_walk_edges.is_empty() {
+                let k = (cell / crate::ground::FINE_STEP_M).round().max(1.0);
+                cell / k
+            } else {
+                cell
+            };
+            let y_lot = |p: P| blend_y(p, &local_walk_edges);
+
+            // 3. Triangulate and emit clipped lot paving on the blended surface.
+            for s in &clean_shapes {
+                if s.outer.len() < 3 || eo_streetscape::geom2d::polygon_area(&s.outer) < 1e-4 {
+                    continue;
+                }
+                for t in triangulate(&s.outer, &s.holes) {
+                    for piece in cut_to_carpet(&t[..], sub_cell, origin) {
+                        for k in 1..piece.len() - 1 {
+                            let (a, b, c) = (piece[0], piece[k], piece[k + 1]);
+                            m.tri(Layer::Carriageway, [[a[0], y_lot(a), a[1]], [b[0], y_lot(b), b[1]], [c[0], y_lot(c), c[1]]], [asphalt; 3]);
+                        }
+                    }
+                }
+            }
+            if oil {
+                draw_oil_clipped(
+                    lot,
+                    tile,
+                    m,
+                    &|x, z| y_lot([x, z]),
+                    sub_cell,
+                    origin,
+                    paint_lift / 2.0,
+                    asphalt,
+                    &cutters,
+                );
+            }
+            let Some(w) = line_width else { continue };
+            for (a, b) in stall_lines(&lot.layout) {
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let len = d[0].hypot(d[1]);
+                if len < 1e-6 {
+                    continue;
+                }
+                let n = [-d[1] / len * w / 2.0, d[0] / len * w / 2.0];
+                let quad = vec![[a[0] - n[0], a[1] - n[1]], [b[0] - n[0], b[1] - n[1]], [b[0] + n[0], b[1] + n[1]], [a[0] + n[0], a[1] + n[1]]];
+                let tile_q = clip_poly_to_square(&quad, tile, STREET_TILE_M);
+                if tile_q.len() < 3 {
+                    continue;
+                }
+                let clipped_qs = if cutters.is_empty() {
+                    vec![eo_streetscape::geom2d::PolyShape { outer: tile_q, holes: vec![] }]
+                } else {
+                    let mut q_ccw = tile_q;
+                    eo_streetscape::geom2d::ensure_positive_winding(&mut q_ccw);
+                    eo_streetscape::geom2d::poly_difference(&q_ccw, &cutters)
+                };
+                let across = |p: P| ((((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]) / (w * w / 4.0)) * 0.5 + 0.5) as f32;
+                for cs in clipped_qs {
+                    if cs.outer.len() < 3 {
+                        continue;
+                    }
+                    for tri in triangulate(&cs.outer, &cs.holes) {
+                        for piece in cut_to_carpet(&tri[..], sub_cell, origin) {
+                            for k in 1..piece.len() - 1 {
+                                let (p0, p1, p2) = (piece[0], piece[k], piece[k + 1]);
+                                m.tri_kerb(
+                                    Layer::Marking,
+                                    [
+                                        [p0[0], y_lot(p0) + paint_lift, p0[1]],
+                                        [p1[0], y_lot(p1) + paint_lift, p1[1]],
+                                        [p2[0], y_lot(p2) + paint_lift, p2[1]],
+                                    ],
+                                    [white; 3],
+                                    [across(p0), across(p1), across(p2)],
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_legacy(&self, key: (i32, i32), m: &mut TileMesh, carpet: &dyn Fn(f64, f64) -> f64, cell: f64, origin: P, surface_lift: f64, paint_lift: f64, line_width: Option<f64>, oil: bool) {
         let tile = [key.0 as f64 * STREET_TILE_M, key.1 as f64 * STREET_TILE_M];
         let paper = crate::material::StreetMaterial::get();
         let white = paper.tint("markingWhite");
@@ -378,6 +714,90 @@ fn draw_oil(lot: &Lot, tile: P, m: &mut TileMesh, carpet: &dyn Fn(f64, f64) -> f
                     for j in 1..piece.len() - 1 {
                         let (a, b, d) = (piece[0], piece[j], piece[j + 1]);
                         m.tri(Layer::Carriageway, [[a[0], y(a), a[1]], [b[0], y(b), b[1]], [d[0], y(d), d[1]]], [colour(a), colour(b), colour(d)]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Same as `draw_oil`, clipping every oil stain strictly outside `cutters` (same-level street
+/// corridors) and seating stains cleanly `lift` over the blended lot surface `surface_y`.
+#[allow(clippy::too_many_arguments)]
+fn draw_oil_clipped(
+    lot: &Lot,
+    tile: P,
+    m: &mut TileMesh,
+    surface_y: &dyn Fn(f64, f64) -> f64,
+    cell: f64,
+    origin: P,
+    lift: f64,
+    asphalt: [u8; 3],
+    cutters: &[Vec<P>],
+) {
+    let shade = |k: f64| asphalt.map(|v| (v as f64 * k).round().clamp(0.0, 255.0) as u8);
+    for (i, st) in lot.layout.stalls.iter().enumerate() {
+        if unit(&lot.osm, i, "oil") >= OIL_SHARE {
+            continue;
+        }
+        let [fl, fr, br, bl] = st.corners;
+        let front = [(fl[0] + fr[0]) / 2.0, (fl[1] + fr[1]) / 2.0];
+        let back = [(bl[0] + br[0]) / 2.0, (bl[1] + br[1]) / 2.0];
+        let mut stains = vec![(OIL_AT, 1.0)];
+        if unit(&lot.osm, i, "oil-mid") < OIL_SHARE / 2.0 {
+            stains.push((0.5, 0.6));
+        }
+        for (n, (at, size)) in stains.into_iter().enumerate() {
+            let jitter = (unit(&lot.osm, i, &format!("oil-at-{n}")) - 0.5) * 0.12;
+            let side = (unit(&lot.osm, i, &format!("oil-side-{n}")) - 0.5) * 0.3;
+            let t = at + jitter;
+            let c0 = [front[0] + (back[0] - front[0]) * t, front[1] + (back[1] - front[1]) * t];
+            let across = [fr[0] - fl[0], fr[1] - fl[1]];
+            let c = [c0[0] + across[0] * side, c0[1] + across[1] * side];
+            let r = size * (OIL_RADIUS_M[0] + (OIL_RADIUS_M[1] - OIL_RADIUS_M[0]) * unit(&lot.osm, i, &format!("oil-r-{n}")));
+            let dark = OIL_DARK[0] + (OIL_DARK[1] - OIL_DARK[0]) * unit(&lot.osm, i, &format!("oil-k-{n}"));
+            let al = (back[0] - front[0]).hypot(back[1] - front[1]).max(1e-9);
+            let ax = [(back[0] - front[0]) / al, (back[1] - front[1]) / al];
+            let ay = [-ax[1], ax[0]];
+            let ring: Vec<P> = (0..OIL_RING)
+                .map(|k| {
+                    let a = k as f64 / OIL_RING as f64 * std::f64::consts::TAU;
+                    let rr = r * (0.7 + 0.6 * unit(&lot.osm, i, &format!("oil-ring-{n}-{k}")));
+                    let (u, v) = (a.cos() * rr * 1.25, a.sin() * rr);
+                    [c[0] + ax[0] * u + ay[0] * v, c[1] + ax[1] * u + ay[1] * v]
+                })
+                .collect();
+            let colour = |p: P| {
+                let q = [p[0] - c[0], p[1] - c[1]];
+                let d = (dot(q, ax) / 1.25).hypot(dot(q, ay)) / (r * 1.3);
+                let s = d.clamp(0.0, 1.0);
+                shade(dark + (1.0 - dark) * s * s * (3.0 - 2.0 * s))
+            };
+            for k in 0..OIL_RING {
+                let tri = [c, ring[k], ring[(k + 1) % OIL_RING]];
+                let tile_tri = clip_to_square(&tri, tile, STREET_TILE_M);
+                if tile_tri.len() < 3 {
+                    continue;
+                }
+                let clean = if cutters.is_empty() {
+                    vec![eo_streetscape::geom2d::PolyShape { outer: tile_tri, holes: vec![] }]
+                } else {
+                    let mut p_ccw = tile_tri;
+                    eo_streetscape::geom2d::ensure_positive_winding(&mut p_ccw);
+                    eo_streetscape::geom2d::poly_difference(&p_ccw, cutters)
+                };
+                for cs in clean {
+                    if cs.outer.len() < 3 {
+                        continue;
+                    }
+                    for sub in triangulate(&cs.outer, &cs.holes) {
+                        for piece in cut_to_carpet(&sub[..], cell, origin) {
+                            let y = |p: P| surface_y(p[0], p[1]) + lift;
+                            for j in 1..piece.len() - 1 {
+                                let (a, b, d) = (piece[0], piece[j], piece[j + 1]);
+                                m.tri(Layer::Carriageway, [[a[0], y(a), a[1]], [b[0], y(b), b[1]], [d[0], y(d), d[1]]], [colour(a), colour(b), colour(d)]);
+                            }
+                        }
                     }
                 }
             }

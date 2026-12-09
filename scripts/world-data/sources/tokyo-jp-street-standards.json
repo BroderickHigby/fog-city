@@ -1169,6 +1169,146 @@
       "quote": "8%以下",
       "applicability": "binding national",
       "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-riser-height",
+      "topic": "public stairway geometry",
+      "value": {
+        "min": 10,
+        "max": 18
+      },
+      "unit": "cm",
+      "metricValue": {
+        "min": 0.1,
+        "max": 0.18
+      },
+      "condition": "Public assembly and barrier-free pedestrian stair riser height (<= 18 cm)",
+      "source": "Japan Building Standards Act Enforcement Order (建築基準法施行令)",
+      "section": "Article 23 Paragraph 1",
+      "url": "https://laws.e-gov.go.jp/law/325CO0000000338",
+      "quote": "蹴上げの寸法 18センチメートル以下",
+      "applicability": "binding national",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-tread-depth",
+      "topic": "public stairway geometry",
+      "value": 26,
+      "unit": "cm",
+      "metricValue": 0.26,
+      "condition": "Public pedestrian stair minimum tread depth (>= 26 cm)",
+      "source": "Japan Building Standards Act Enforcement Order (建築基準法施行令)",
+      "section": "Article 23 Paragraph 1",
+      "url": "https://laws.e-gov.go.jp/law/325CO0000000338",
+      "quote": "踏面の寸法 26センチメートル以上",
+      "applicability": "binding national",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-landing-depth",
+      "topic": "public stairway geometry",
+      "value": 1.2,
+      "unit": "m",
+      "metricValue": 1.2,
+      "condition": "Straight public stairway landing minimum depth (>= 1.2 m)",
+      "source": "Japan Building Standards Act Enforcement Order (建築基準法施行令)",
+      "section": "Article 24 Paragraph 2",
+      "url": "https://laws.e-gov.go.jp/law/325CO0000000338",
+      "quote": "直階段の踊場の踏幅は、1.2メートル以上",
+      "applicability": "binding national",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "stair-flight-rise-max",
+      "topic": "public stairway geometry",
+      "value": 3.0,
+      "unit": "m",
+      "metricValue": 3.0,
+      "condition": "Maximum vertical rise of a public stair flight before an intermediate landing (3.0 m)",
+      "source": "Japan Building Standards Act Enforcement Order (建築基準法施行令)",
+      "section": "Article 24 Paragraph 1",
+      "url": "https://laws.e-gov.go.jp/law/325CO0000000338",
+      "quote": "高さ3メートル以内ごとに踊場を設けること",
+      "applicability": "binding national",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "public-stair-circular-handrail",
+      "topic": "handrail at a public stair",
+      "value": {
+        "height": [
+          750,
+          850
+        ],
+        "diameter": [
+          32,
+          40
+        ],
+        "horizontalExtensionMin": 300
+      },
+      "unit": "mm",
+      "metricValue": {
+        "height": [
+          0.75,
+          0.85
+        ],
+        "diameter": [
+          0.032,
+          0.04
+        ],
+        "horizontalExtensionMin": 0.3
+      },
+      "condition": "MLIT barrier-free continuous circular stair handrail height (750-850 mm), grip outside diameter (32-40 mm), and minimum horizontal end extension (>= 300 mm)",
+      "source": "MLIT Barrier-Free Architectural & Road Design Standards (高齢者、障害者等の円滑な移動等に配慮した建築設計標準)",
+      "section": "Stairs & Handrails",
+      "url": "https://www.mlit.go.jp/jutakukentiku/build/jutakukentiku_house_fr_000049.html",
+      "quote": "手すり高さ 750〜850mm、径 32〜40mm、端部水平延長 300mm以上",
+      "applicability": "national guideline",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "paving-palette-default",
+      "topic": "street and sidewalk paving",
+      "value": {
+        "carriagewayHighway": "asphalt_fresh",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_pavers",
+        "sidewalkAlley": "asphalt_worn",
+        "sidewalkPark": "gravel",
+        "plaza": "concrete_pavers",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "unit": null,
+      "metricValue": {
+        "carriagewayHighway": "asphalt_fresh",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_pavers",
+        "sidewalkAlley": "asphalt_worn",
+        "sidewalkPark": "gravel",
+        "plaza": "concrete_pavers",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "condition": "Tokyo Metropolitan Government standard sidewalk and carriageway paving palette: permeable interlocking concrete block pavers (60-80 mm) and 30 cm flat concrete slabs on urban commercial and residential sidewalks, open-graded asphalt on carriageways and kerb-free narrow residential lanes, precast concrete boundary curbs (歩車道境界ブロック), and flush barrier-free transitions on shared community streets.",
+      "source": "Tokyo Metropolitan Government Bureau of Construction Sidewalk Pavement Structure Standards (東京都建設局 歩道舗装構造基準) & MLIT Technical Standards for Pavement Structure (国土交通省 舗装の構造に関する技術基準)",
+      "section": "Sidewalk Pavement Structure (インターロッキングブロック舗装・コンクリート平板舗装・歩車道境界ブロック)",
+      "url": "https://www.kensetsu.metro.tokyo.lg.jp/",
+      "quote": "透水性インターロッキングブロック舗装・歩車道境界ブロック標準構造",
+      "applicability": "local agency standard",
+      "confidence": "primary-source-checked"
     }
   ]
 }

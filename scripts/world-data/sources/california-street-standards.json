@@ -4302,6 +4302,318 @@
       "quote": "not less than 1 footcandle (11 lux) at the walking surface",
       "applicability": "binding statewide",
       "confidence": "secondary"
+    },
+    {
+      "id": "paving-palette-default",
+      "topic": "street and sidewalk paving",
+      "value": {
+        "carriagewayHighway": "asphalt_worn",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_commercial",
+        "sidewalkResidential": "concrete_broom",
+        "sidewalkAlley": "concrete_broom",
+        "sidewalkPark": "compacted",
+        "plaza": "granite_sett",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "unit": null,
+      "metricValue": {
+        "carriagewayHighway": "asphalt_worn",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_commercial",
+        "sidewalkResidential": "concrete_broom",
+        "sidewalkAlley": "concrete_broom",
+        "sidewalkPark": "compacted",
+        "plaza": "granite_sett",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "condition": "San Francisco default paving palette by street role: hot-mix asphalt carriageways (Caltrans Standard Specifications Sec. 39), 3 ft x 3 ft scored broom-finish concrete residential sidewalks and architectural/tinted commercial sidewalks (SF Better Streets Plan, Sidewalk Paving), concrete pavers on shared public ways, combined 6-inch concrete curbs (SFPW Standard Plan 87,170), and preserved/salvaged granite curbs in historic districts (SF Public Works Order No. 210865).",
+      "source": "San Francisco Better Streets Plan (2010), Sidewalk Paving; San Francisco Public Works Standard Plan 87,170 & Public Works Order No. 210865 (Public Works Code Sec. 703.2); Caltrans Standard Specifications Section 39 (Asphalt Concrete)",
+      "section": "Sidewalk Paving > Standard Paving & Special Paving; SFPW Order No. 210865; Caltrans Sec. 39",
+      "url": "https://sfbetterstreets.org/find-project-types/streetscape-elements/sidewalk_paving/",
+      "quote": "Standard sidewalks should use concrete scored in 3' x 3' squares.",
+      "applicability": "local agency standard",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "special-paving-corridors",
+      "topic": "street and sidewalk paving",
+      "value": [
+        {
+          "id": "sidewalk-paving-sf-market-street",
+          "street": "Market Street",
+          "from": "The Embarcadero",
+          "to": "Octavia Boulevard",
+          "carriageway": null,
+          "sidewalk": "brick_herringbone",
+          "curb": "granite"
+        },
+        {
+          "id": "roadway-paving-sf-lombard-1000-block",
+          "street": "Lombard Street",
+          "from": "Hyde Street",
+          "to": "Leavenworth Street",
+          "carriageway": "brick_herringbone",
+          "sidewalk": "brick_running_bond",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-alley-sf-hotaling-place",
+          "street": "Hotaling Place",
+          "from": null,
+          "to": null,
+          "carriageway": "brick_running_bond",
+          "sidewalk": "brick_running_bond",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-alley-sf-gold-street",
+          "street": "Gold Street",
+          "from": null,
+          "to": null,
+          "carriageway": "granite_sett",
+          "sidewalk": "brick_running_bond",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-district-sf-jackson-street",
+          "street": "Jackson Street",
+          "from": "Columbus Avenue",
+          "to": "Sansome Street",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "shared-alley-sf-belden-place",
+          "street": "Belden Place",
+          "from": null,
+          "to": null,
+          "carriageway": "brick_running_bond",
+          "sidewalk": "concrete_pavers",
+          "curb": "flush"
+        },
+        {
+          "id": "shared-alley-sf-maiden-lane",
+          "street": "Maiden Lane",
+          "from": "Kearny Street",
+          "to": "Stockton Street",
+          "carriageway": "concrete_pavers",
+          "sidewalk": "concrete_pavers",
+          "curb": "flush"
+        },
+        {
+          "id": "historic-corridor-sf-grant-avenue",
+          "street": "Grant Avenue",
+          "from": "Bush Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-powell-street",
+          "street": "Powell Street",
+          "from": "Ellis Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-california-street",
+          "street": "California Street",
+          "from": "Drumm Street",
+          "to": "Van Ness Avenue",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-hyde-street",
+          "street": "Hyde Street",
+          "from": "California Street",
+          "to": "Beach Street",
+          "carriageway": null,
+          "sidewalk": "concrete_broom",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-mason-street",
+          "street": "Mason Street",
+          "from": "California Street",
+          "to": "Bay Street",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-montgomery-street",
+          "street": "Montgomery Street",
+          "from": "Market Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-kearny-street",
+          "street": "Kearny Street",
+          "from": "Market Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        }
+      ],
+      "unit": null,
+      "metricValue": [
+        {
+          "id": "sidewalk-paving-sf-market-street",
+          "street": "Market Street",
+          "from": "The Embarcadero",
+          "to": "Octavia Boulevard",
+          "carriageway": null,
+          "sidewalk": "brick_herringbone",
+          "curb": "granite"
+        },
+        {
+          "id": "roadway-paving-sf-lombard-1000-block",
+          "street": "Lombard Street",
+          "from": "Hyde Street",
+          "to": "Leavenworth Street",
+          "carriageway": "brick_herringbone",
+          "sidewalk": "brick_running_bond",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-alley-sf-hotaling-place",
+          "street": "Hotaling Place",
+          "from": null,
+          "to": null,
+          "carriageway": "brick_running_bond",
+          "sidewalk": "brick_running_bond",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-alley-sf-gold-street",
+          "street": "Gold Street",
+          "from": null,
+          "to": null,
+          "carriageway": "granite_sett",
+          "sidewalk": "brick_running_bond",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-district-sf-jackson-street",
+          "street": "Jackson Street",
+          "from": "Columbus Avenue",
+          "to": "Sansome Street",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "shared-alley-sf-belden-place",
+          "street": "Belden Place",
+          "from": null,
+          "to": null,
+          "carriageway": "brick_running_bond",
+          "sidewalk": "concrete_pavers",
+          "curb": "flush"
+        },
+        {
+          "id": "shared-alley-sf-maiden-lane",
+          "street": "Maiden Lane",
+          "from": "Kearny Street",
+          "to": "Stockton Street",
+          "carriageway": "concrete_pavers",
+          "sidewalk": "concrete_pavers",
+          "curb": "flush"
+        },
+        {
+          "id": "historic-corridor-sf-grant-avenue",
+          "street": "Grant Avenue",
+          "from": "Bush Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-powell-street",
+          "street": "Powell Street",
+          "from": "Ellis Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-california-street",
+          "street": "California Street",
+          "from": "Drumm Street",
+          "to": "Van Ness Avenue",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-hyde-street",
+          "street": "Hyde Street",
+          "from": "California Street",
+          "to": "Beach Street",
+          "carriageway": null,
+          "sidewalk": "concrete_broom",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-mason-street",
+          "street": "Mason Street",
+          "from": "California Street",
+          "to": "Bay Street",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-montgomery-street",
+          "street": "Montgomery Street",
+          "from": "Market Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        },
+        {
+          "id": "historic-granite-curb-sf-kearny-street",
+          "street": "Kearny Street",
+          "from": "Market Street",
+          "to": "Broadway",
+          "carriageway": null,
+          "sidewalk": "concrete_commercial",
+          "curb": "granite"
+        }
+      ],
+      "condition": "Cited San Francisco special paving corridors, historic brick/granite-sett alleys, and preserved granite curb corridors: Market Street (HALS No. CA-164, Embarcadero to Octavia), Lombard Street 1000-block red brick roadway (Hyde to Leavenworth, built 1922), Jackson Square Historic District (Planning Code Article 10 Appendix B: Hotaling Place, Gold Street, Jackson Street), Kearny-Market-Mason-Sutter Conservation District & shared downtown alleys (Belden Place, Maiden Lane), Chinatown (Grant Avenue), and historic cable-car / downtown granite curb corridors preserved under SF Public Works Order No. 210865 (Public Works Code Sec. 703.2).",
+      "source": "HALS No. CA-164 (Market Street Cultural Landscape District, March 2024, p. 50); San Francisco Public Works Order No. 210865 (Granite Curbs, Surficial Bricks, and Cobblestones Preservation); San Francisco Planning Code Article 10 Appendix B (Jackson Square Historic District) & Article 11 Appendix E (Kearny-Market-Mason-Sutter); San Francisco Better Streets Plan (2010)",
+      "section": "HALS CA-164 p. 50; SFPW Order No. 210865; SF Planning Code Art. 10 App. B & Art. 11 App. E",
+      "url": "https://sfpublicworks.org/",
+      "quote": "Existing granite (granodiorite) curbs, surficial bricks, and cobblestones in historic districts must be preserved and restored in-kind.",
+      "applicability": "local agency standard",
+      "confidence": "primary-source-checked"
     }
   ]
 }

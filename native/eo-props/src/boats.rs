@@ -150,18 +150,59 @@ fn fits(body: &Body, b: &Berth) -> bool {
     body.loa <= room && body.beam <= b.beam + BEAM_SLACK_M
 }
 
+/// Minimum clearance (metres) kept outside the Golden Gate Bridge South Pier
+/// concrete protection fender (`eo_landmarks::golden_gate::south_fender`,
+/// matching Strauss 1937 311 x 170 ft / `eo_water::obstacles::south_fender`).
+pub const FENDER_CLEARANCE_M: f64 = 1.0;
+
+/// True when the boat's waterline hull box clears the Golden Gate Bridge South Pier
+/// concrete protection fender with at least [`FENDER_CLEARANCE_M`] outside the outer wall.
+fn clears_south_fender(
+    fender: &eo_landmarks::golden_gate::SouthFender,
+    pos: [f64; 2],
+    heading: f64,
+    loa: f64,
+    beam: f64,
+) -> bool {
+    let u = [heading.cos(), heading.sin()];
+    let v = [-u[1], u[0]];
+    let hl = loa * 0.5;
+    let hb = beam * 0.5;
+    let pts = [
+        [0.0, 0.0],
+        [hl, 0.0],
+        [-hl, 0.0],
+        [0.0, hb],
+        [0.0, -hb],
+        [hl, hb],
+        [hl, -hb],
+        [-hl, hb],
+        [-hl, -hb],
+    ];
+    pts.iter().all(|&[a, b]| {
+        let x = pos[0] + u[0] * a + v[0] * b;
+        let z = pos[1] + u[1] * a + v[1] * b;
+        !fender.contains(x, z, FENDER_CLEARANCE_M)
+    })
+}
+
 /// Which boat lies in each berth (none in `1 - OCCUPANCY` of them, or where
-/// no body fits): a kind from the harbour's mix among those that fit, then one
-/// of its bodies, each by a roll on the berth's place (the same every run).
-/// A finger berth's boat lies bow in, `BOW_GAP_M` off the walk; a side-tied
-/// one at the middle of its berth.
+/// no body fits, or where the berth/hull intrudes into the Golden Gate Bridge
+/// South Pier concrete protection fender): a kind from the harbour's mix among
+/// those that fit, then one of its bodies, each by a roll on the berth's place
+/// (the same every run). A finger berth's boat lies bow in, `BOW_GAP_M` off
+/// the walk; a side-tied one at the middle of its berth.
 pub fn moor(berths: &[Berth], bodies: &[Body]) -> Vec<Moored> {
     let f = eo_data::Frame::sf();
     let s = eo_data::groundscale::scale();
+    let fender = eo_landmarks::golden_gate::south_fender();
     let (lat, lon, reach) = FISHING_HARBOUR;
     let harbour = [(lon - f.center_lon) * f.m_per_deg_lon * s, -(lat - f.center_lat) * f.m_per_deg_lat * s];
     let mut out = Vec::new();
     for b in berths {
+        if fender.contains(b.centre[0], b.centre[1], FENDER_CLEARANCE_M) {
+            continue;
+        }
         if roll(b, 1) >= OCCUPANCY {
             continue;
         }
@@ -181,7 +222,11 @@ pub fn moor(berths: &[Berth], bodies: &[Body]) -> Vec<Moored> {
         let body = fit[((roll(b, 3) * fit.len() as f64) as usize).min(fit.len() - 1)];
         let along = if b.finger { b.length / 2.0 - BOW_GAP_M - bodies[body].loa / 2.0 } else { 0.0 };
         let u = [b.heading.cos(), b.heading.sin()];
-        out.push(Moored { body, pos: [b.centre[0] + u[0] * along, b.centre[1] + u[1] * along], heading: b.heading });
+        let pos = [b.centre[0] + u[0] * along, b.centre[1] + u[1] * along];
+        if !clears_south_fender(&fender, pos, b.heading, bodies[body].loa, bodies[body].beam) {
+            continue;
+        }
+        out.push(Moored { body, pos, heading: b.heading });
     }
     out
 }

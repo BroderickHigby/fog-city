@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "eo-app"
 version = "0.1.0"
 edition = "2024"
@@ -11,6 +12,7 @@ anyhow = "1.0.104"
 bytemuck = "1.25.2"
 eo-agents = { path = "../eo-agents" }
 eo-audio = { path = "../eo-audio" } # audio
+eo-builtin = { path = "../eo-builtin" } # the data tables' built-in copies (eo_data::tables, `--no-live-data`)
 eo-radio = { path = "../eo-radio" } # Bay FM (`--bay-fm`): the stations' schedule, the DJ and the city guide
 eo-assets = { path = "../eo-assets" }
 eo-sim = { path = "../eo-sim" }
@@ -40,3 +42,7 @@ pollster = "1.0.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 winit = "0.30.13"
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

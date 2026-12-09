@@ -283,6 +283,35 @@ fn the_harbour_docks_float_and_offer_berths() {
     println!("{} berths citywide, {} in Hyde Street Harbor", berths.len(), here_b.len());
     assert!(here_b.len() >= 20, "{} berths in Hyde Street Harbor", here_b.len());
     assert!(berths.iter().all(|b| b.beam >= 1.0 && b.length > 2.0 && w.oracle.is_water(b.centre[0], b.centre[1])));
+
+    // Zero floating docks or berths inside/on the Golden Gate Bridge South Pier concrete protection fender,
+    // and verify golden_gate::south_fender() agrees with eo_water::obstacles::south_fender().
+    let fender = eo_landmarks::golden_gate::south_fender();
+    let water_obs = eo_water::obstacles::south_fender(&w.root).unwrap();
+    for o in &water_obs {
+        assert!(
+            fender.contains(o.x, o.z, 1.0),
+            "eo_water south_fender disc ({}, {}) outside golden_gate::south_fender()",
+            o.x,
+            o.z
+        );
+    }
+    for d in &docks {
+        for p in &d.line {
+            assert!(
+                !fender.contains(p[0], p[1], 0.0),
+                "floating dock point {:?} spawned inside Golden Gate South Pier fender",
+                p
+            );
+        }
+    }
+    for b in &berths {
+        assert!(
+            !fender.contains(b.centre[0], b.centre[1], 0.0),
+            "berth {:?} spawned inside Golden Gate South Pier fender",
+            b.centre
+        );
+    }
 }
 
 /// (`--quay-fill`) The promenade is carried on from the quay apron to a walk

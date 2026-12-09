@@ -74,11 +74,11 @@ fn preprocess_ifdef(src: &str, key: &str) -> String {
 }
 
 pub fn cull_shader_source() -> String {
-    preprocess_ifdef(include_str!("people_hero_probe.wgsl"), "cull")
+    preprocess_ifdef(crate::wgsl!("people_hero_probe.wgsl"), "cull")
 }
 
 pub fn bake_shader_source() -> String {
-    format!("{}\n{}", crate::look::look_common_source(), preprocess_ifdef(include_str!("people_hero_probe.wgsl"), "bake"))
+    format!("{}\n{}", crate::look::look_common_source(), preprocess_ifdef(crate::wgsl!("people_hero_probe.wgsl"), "bake"))
 }
 
 struct State {

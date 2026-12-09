@@ -123,7 +123,7 @@ mod tests {
             ("far layer draw", format!("{}\n{}{}", look::city_shader_source_far(), crate::hlod::far_constants_wgsl(&crate::hlod::HlodOptions::from_env()), crate::hlod::draw_wgsl())),
             ("surf", crate::surf::shader_source()),
             // the far shore's, the water's and the prop wires' are composed in their `new`; this is their part.
-            ("look common + sky light core + look ext", format!("{}\n{}\n{}\n@group(1) @binding(0) var<uniform> look: Look;\n", look::look_common_source(), include_str!("sky_light_core.wgsl"), look::LOOK_EXT_WGSL)),
+            ("look common + sky light core + look ext", format!("{}\n{}\n{}\n@group(1) @binding(0) var<uniform> look: Look;\n", look::look_common_source(), crate::wgsl!("sky_light_core.wgsl"), look::LOOK_EXT_WGSL)),
         ]
     }
 
@@ -529,10 +529,10 @@ mod tests {
                     look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, look::ShadowLevels::Full, false),
                     crate::agents::people_shading_wgsl(), // (`--people-shading`)
                     crate::agents::car_wgsl(), // (`--car-panels`, `--car-lamps`)
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    crate::look::sf_select(include_str!("sky_velocity.wgsl"))
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl"))
                 );
                 parse(&format!("{name}: agents"), &agents);
                 // (`--sun-bounce`) the occlusion pass, with its gather or the stub.

@@ -1,0 +1,3211 @@
+{
+ "schema": "eo-gas-station-provenance-v1",
+ "asset": "gas-station.glb",
+ "generatedBy": "scripts/blender-buildings/gas-station/build_gas_station.py",
+ "licence": "MIT",
+ "attribution": "Earth Online contributors. Built by scripts/blender-buildings/gas-station.",
+ "source": "Original procedural Blender model of a corner fuel station, built for Earth Online. Not a scan, not a reproduction of any real site, and it carries no third-party marks.",
+ "glb": {
+  "url": "/assets/buildings/gas-station/gas-station.glb",
+  "sha256": "2bd01eef272a177af6c0e4b03c85b93c2083fb40d302f751d8a1c4a32d9d9d1d",
+  "bytes": 34351020,
+  "triangles": 658098,
+  "vertices": 919334,
+  "primitives": 315,
+  "materials": [
+   "gas-uv-station-aging",
+   "gas-uv-forecourt-wear",
+   "gas-asphalt-patch",
+   "gas-caulk-dark",
+   "gas-scuff-rubber",
+   "gas-uv-props-service",
+   "gas-litter-trash-bag",
+   "gas-uv-props-litter",
+   "enamel-metal@2b3138",
+   "gas-chrome",
+   "gas-litter-paper",
+   "gas-litter-kraft",
+   "molded-rubber",
+   "gas-crate-blue",
+   "gas-washer-cyan",
+   "enamel-metal@f6f5f4",
+   "enamel-metal@c9262c",
+   "brushed-stainless",
+   "anodized-aluminium",
+   "enamel-metal@f9f8f8",
+   "enamel-metal@e9aa23",
+   "membrane-roof",
+   "painted-steel-light",
+   "painted-steel-mid",
+   "gas-drain-grate",
+   "enamel-metal@f9fafb",
+   "gas-led-downlight",
+   "gas-brass",
+   "glass-station-dark",
+   "gas-led-status",
+   "painted-steel-mid@ebeaed",
+   "enamel-metal@bcc3ce",
+   "gas-text-dark",
+   "painted-steel@fff2f3",
+   "gas-uv-ev-air",
+   "painted-steel-light@ffbe38",
+   "glass-station-acrylic",
+   "painted-concrete@5c4d47",
+   "painted-concrete@ebeced",
+   "painted-concrete@fa9d39",
+   "enamel-metal@eff5ff",
+   "wet-wash-tile@3c525c",
+   "glass-station-clear",
+   "gas-cooler-interior",
+   "deck-concrete",
+   "gas-led-cooler",
+   "gas-led-troffer",
+   "concrete-precast",
+   "concrete-precast@cac8c5",
+   "forecourt-asphalt@997050",
+   "gas-hedge",
+   "gas-hedge-sage",
+   "gas-hedge-olive",
+   "gas-hedge-sun",
+   "gas-sedum-bronze",
+   "gas-hedge-dark",
+   "gas-sedum-blush",
+   "gas-uv-wash-fascia",
+   "painted-steel",
+   "gas-sign-letters-aged",
+   "gas-sign-letters-dim",
+   "gas-uv-wash-kiosk",
+   "gas-uv-wash-signs",
+   "wet-wash-tile@1d2d36",
+   "gas-led-open",
+   "gas-text-white",
+   "signal-red",
+   "gas-uv-wash-menu",
+   "wet-concrete@12161b",
+   "diamond-plate",
+   "gas-led-price",
+   "gas-led-wash",
+   "gas-led-arch-foam",
+   "gas-led-arch-rinse",
+   "wash-cloth@0f2853",
+   "wash-cloth@153b75",
+   "wash-cloth@113165",
+   "wash-cloth@0c2247",
+   "gas-chem-drum-blue",
+   "gas-chem-hdpe-top-b",
+   "gas-chem-tube-blue",
+   "gas-chem-drum-magenta",
+   "gas-chem-hdpe-top-m",
+   "gas-chem-tube-magenta",
+   "gas-chem-drum-amber",
+   "gas-chem-hdpe-top-a",
+   "gas-chem-tube-amber",
+   "enamel-metal@1e579d",
+   "gas-led-amber",
+   "gas-chem-liq-blue",
+   "gas-chem-liq-amber",
+   "gas-uv-pump-decals",
+   "gas-uv-pump-valance",
+   "glass-station-register",
+   "gas-uv-pump-lcd",
+   "signage",
+   "gas-uv-pump-crind",
+   "enamel-metal@1e7940",
+   "gas-paint-blue",
+   "gas-hose-green",
+   "gas-ceiling-acoustic",
+   "gas-ceiling-grid",
+   "gas-uv-shop-retail",
+   "gas-shelf-charcoal",
+   "gas-shelf-ivory",
+   "gas-uv-shop-posters-lit",
+   "glass-station-cooler",
+   "gas-pkg-red",
+   "gas-pkg-black",
+   "gas-pkg-white",
+   "gas-pkg-silver",
+   "gas-pkg-blue",
+   "gas-pkg-teal",
+   "gas-pkg-orange",
+   "gas-pkg-lime",
+   "gas-pkg-gold",
+   "gas-pkg-amber",
+   "gas-pkg-green",
+   "gas-pkg-pink",
+   "gas-pkg-purple",
+   "gas-pkg-brown",
+   "wood-siding@b38566",
+   "gas-counter-quartz",
+   "gas-screen",
+   "gas-screen-pay",
+   "gas-counter-slate",
+   "corrugated-metal",
+   "enamel-metal@d8dee9",
+   "gas-uv-pylon",
+   "enamel-metal@20252b",
+   "gas-led-price-off",
+   "gas-led-price-green",
+   "gas-int-wall-cream",
+   "gas-int-wall-accent",
+   "cast-stone@f4f7fc",
+   "gas-uv-shop-posters",
+   "gas-sign-letters",
+   "solar-panel",
+   "gas-led-cyan",
+   "enamel-metal@9199a4",
+   "forecourt-asphalt",
+   "deck-concrete@fafcfc",
+   "gas-paint-white",
+   "gas-paint-yellow",
+   "gas-wood-branch",
+   "gas-hedge-core",
+   "gas-hedge-deep",
+   "gas-hedge-light",
+   "wet-concrete@1c2126",
+   "gas-uv-wash-floor",
+   "gas-paint-ev-green",
+   "enamel-metal@d86420",
+   "gas-hose-yellow"
+  ],
+  "images": 0,
+  "allPrimitivesHaveUv0": true,
+  "bounds": [
+   [
+    -0.04,
+    -1.8,
+    -0.36
+   ],
+   [
+    46.72,
+    6.88,
+    38.96
+   ]
+  ]
+ },
+ "components": [
+  {
+   "id": "overpass-font",
+   "name": "Overpass 3.0.5 (Red Hat, Inc.)",
+   "licence": "OFL-1.1",
+   "use": "lettering geometry only; the font file is never copied into the repository",
+   "files": [
+    {
+     "path": "external/sign-art/overpass/x/Overpass-3.0.5/webfonts/overpass-webfont/overpass-regular.ttf",
+     "sha256": "5a0305fcc71e7b4e5b942f62e00315788be72ea7f3a3bda55098ad7f404e78e8"
+    },
+    {
+     "path": "external/sign-art/overpass/x/Overpass-3.0.5/webfonts/overpass-webfont/overpass-semibold.ttf",
+     "sha256": "ee93e47e22306e0669de5b05e6dd9dee8050b36bb77c8ad5371ff2d3e807334b"
+    },
+    {
+     "path": "external/sign-art/overpass/x/Overpass-3.0.5/webfonts/overpass-webfont/overpass-bold.ttf",
+     "sha256": "e6f3ec3d7a14a9819e9b2726cfa8d86ae8b6594990247a26cf0adafa3e03fb84"
+    }
+   ]
+  }
+ ],
+ "name": "Fogline fuel station",
+ "brand": "The station's architecture, proportions and colours follow the real station on this lot (the reference set's photograph sf-shell-19th.jpg). The operator's emblem and the store's name are trademarks and are not reproduced: a neutral mark and an invented name stand in their place.",
+ "frame": {
+  "convention": "game / glTF local, right-handed, +Y up, metres",
+  "x": "along the main-street frontage",
+  "y": "up; 0 is the top of the forecourt slab",
+  "z": "from the property line into the lot (the public sidewalk is at z < 0)",
+  "lot_m": [
+   45.5,
+   38.2
+  ],
+  "shopCeilingM": 3.1
+ },
+ "placement": {
+  "canopyRecord": "267730627",
+  "shopRecord": "267730623",
+  "canopyCentreModel": [
+   22.6,
+   8.7
+  ],
+  "shopCentreModel": [
+   27.994999999999997,
+   29.94
+  ],
+  "shopBuildingCentreModel": [
+   27.994999999999997,
+   26.36
+  ],
+  "note": "the runtime stands the model on the canopy record's outline, turned so +Z runs east into the lot, and checks the OSM shop record centre against shopCentreModel (the 8.5 m store sits in the west half of that record and the attached drive-through car wash sits in the east half over OSM tunnel 1357099403)"
+ },
+ "parts": [
+  {
+   "part": "site",
+   "triangles": 49856,
+   "materials": 44
+  },
+  {
+   "part": "canopy",
+   "triangles": 26462,
+   "materials": 24
+  },
+  {
+   "part": "islands",
+   "triangles": 12000,
+   "materials": 15
+  },
+  {
+   "part": "dispensers",
+   "triangles": 163004,
+   "materials": 23
+  },
+  {
+   "part": "shop",
+   "triangles": 25756,
+   "materials": 43
+  },
+  {
+   "part": "interior",
+   "triangles": 41646,
+   "materials": 40
+  },
+  {
+   "part": "carwash",
+   "triangles": 36310,
+   "materials": 46
+  },
+  {
+   "part": "carwash_machine",
+   "triangles": 247684,
+   "materials": 40
+  },
+  {
+   "part": "pylon",
+   "triangles": 2828,
+   "materials": 13
+  },
+  {
+   "part": "props",
+   "triangles": 1044,
+   "materials": 9
+  },
+  {
+   "part": "aging",
+   "triangles": 51508,
+   "materials": 18
+  }
+ ],
+ "materials": [
+  {
+   "role": "white",
+   "material": "enamel-metal@f6f6f6",
+   "kit": true,
+   "uv0": false,
+   "tint": "f6f6f6"
+  },
+  {
+   "role": "soffit_white",
+   "material": "enamel-metal@f9fafb",
+   "kit": true,
+   "uv0": false,
+   "tint": "f9fafb"
+  },
+  {
+   "role": "fascia_white",
+   "material": "enamel-metal@f9f8f8",
+   "kit": true,
+   "uv0": false,
+   "tint": "f9f8f8"
+  },
+  {
+   "role": "brand",
+   "material": "enamel-metal@e9aa23",
+   "kit": true,
+   "uv0": false,
+   "tint": "e9aa23"
+  },
+  {
+   "role": "accent",
+   "material": "enamel-metal@c9262c",
+   "kit": true,
+   "uv0": false,
+   "tint": "c9262c"
+  },
+  {
+   "role": "column_cladding",
+   "material": "enamel-metal@bcc3ce",
+   "kit": true,
+   "uv0": false,
+   "tint": "bcc3ce"
+  },
+  {
+   "role": "column_base_weathered",
+   "material": "painted-steel-mid@ebeaed",
+   "kit": true,
+   "uv0": false,
+   "tint": "ebeaed"
+  },
+  {
+   "role": "enamel_grey",
+   "material": "enamel-metal@9199a4",
+   "kit": true,
+   "uv0": false,
+   "tint": "9199a4"
+  },
+  {
+   "role": "enamel_silver",
+   "material": "enamel-metal@d8dee9",
+   "kit": true,
+   "uv0": false,
+   "tint": "d8dee9"
+  },
+  {
+   "role": "cw_frp_damp",
+   "material": "enamel-metal@eff5ff",
+   "kit": true,
+   "uv0": false,
+   "tint": "eff5ff"
+  },
+  {
+   "role": "enamel_blue",
+   "material": "enamel-metal@1e61af",
+   "kit": true,
+   "uv0": false,
+   "tint": "1e61af"
+  },
+  {
+   "role": "enamel_cream",
+   "material": "enamel-metal@fbf7ef",
+   "kit": true,
+   "uv0": false,
+   "tint": "fbf7ef"
+  },
+  {
+   "role": "enamel_black",
+   "material": "enamel-metal@20252b",
+   "kit": true,
+   "uv0": false,
+   "tint": "20252b"
+  },
+  {
+   "role": "ochre",
+   "material": "painted-concrete@fa9d39",
+   "kit": true,
+   "uv0": false,
+   "tint": "fa9d39"
+  },
+  {
+   "role": "shop_dado",
+   "material": "painted-concrete@5c4d47",
+   "kit": true,
+   "uv0": false,
+   "tint": "5c4d47"
+  },
+  {
+   "role": "shop_mid",
+   "material": "painted-concrete@ebeced",
+   "kit": true,
+   "uv0": false,
+   "tint": "ebeced"
+  },
+  {
+   "role": "steel_dark",
+   "material": "painted-steel",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "steel_mid",
+   "material": "painted-steel-mid",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "steel_light",
+   "material": "painted-steel-light",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "alu",
+   "material": "anodized-aluminium",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "block",
+   "material": "painted-block",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "precast",
+   "material": "concrete-precast",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "precast_weathered",
+   "material": "concrete-precast@cac8c5",
+   "kit": true,
+   "uv0": false,
+   "tint": "cac8c5"
+  },
+  {
+   "role": "deck",
+   "material": "deck-concrete",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "deck_worn",
+   "material": "deck-concrete@d2d3d1",
+   "kit": true,
+   "uv0": false,
+   "tint": "d2d3d1"
+  },
+  {
+   "role": "deck_walk",
+   "material": "deck-concrete@fafcfc",
+   "kit": true,
+   "uv0": false,
+   "tint": "fafcfc"
+  },
+  {
+   "role": "asphalt",
+   "material": "forecourt-asphalt",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "roof",
+   "material": "membrane-roof",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "green_roof",
+   "material": "painted-white@658a4e",
+   "kit": true,
+   "uv0": false,
+   "tint": "658a4e"
+  },
+  {
+   "role": "deck_wash",
+   "material": "wet-concrete@1c2126",
+   "kit": true,
+   "uv0": false,
+   "tint": "1c2126"
+  },
+  {
+   "role": "wet_concrete_dark",
+   "material": "wet-concrete@12161b",
+   "kit": true,
+   "uv0": false,
+   "tint": "12161b"
+  },
+  {
+   "role": "wet_wash_tile",
+   "material": "wet-wash-tile@3c525c",
+   "kit": true,
+   "uv0": false,
+   "tint": "3c525c"
+  },
+  {
+   "role": "wet_wash_tile_dark",
+   "material": "wet-wash-tile@1d2d36",
+   "kit": true,
+   "uv0": false,
+   "tint": "1d2d36"
+  },
+  {
+   "role": "wash_tile",
+   "material": "wet-wash-tile@3c525c",
+   "kit": true,
+   "uv0": false,
+   "tint": "3c525c"
+  },
+  {
+   "role": "wash_blue",
+   "material": "enamel-metal@1e579d",
+   "kit": true,
+   "uv0": false,
+   "tint": "1e579d"
+  },
+  {
+   "role": "safety_yellow",
+   "material": "painted-steel-light@ffbe38",
+   "kit": true,
+   "uv0": false,
+   "tint": "ffbe38"
+  },
+  {
+   "role": "brushed_stainless",
+   "material": "brushed-stainless",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "diamond_plate",
+   "material": "diamond-plate",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "enamel_white",
+   "material": "enamel-metal@f6f5f4",
+   "kit": true,
+   "uv0": false,
+   "tint": "f6f5f4"
+  },
+  {
+   "role": "enamel_yellow",
+   "material": "enamel-metal@e9aa23",
+   "kit": true,
+   "uv0": false,
+   "tint": "e9aa23"
+  },
+  {
+   "role": "enamel_red",
+   "material": "enamel-metal@c9262c",
+   "kit": true,
+   "uv0": false,
+   "tint": "c9262c"
+  },
+  {
+   "role": "enamel_green",
+   "material": "enamel-metal@1e7940",
+   "kit": true,
+   "uv0": false,
+   "tint": "1e7940"
+  },
+  {
+   "role": "enamel_orange",
+   "material": "enamel-metal@d86420",
+   "kit": true,
+   "uv0": false,
+   "tint": "d86420"
+  },
+  {
+   "role": "enamel_charcoal",
+   "material": "enamel-metal@2b3138",
+   "kit": true,
+   "uv0": false,
+   "tint": "2b3138"
+  },
+  {
+   "role": "molded_rubber",
+   "material": "molded-rubber",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "cloth_blue",
+   "material": "wash-cloth@153b75",
+   "kit": true,
+   "uv0": false,
+   "tint": "153b75"
+  },
+  {
+   "role": "cloth_yellow",
+   "material": "wash-cloth@113165",
+   "kit": true,
+   "uv0": false,
+   "tint": "113165"
+  },
+  {
+   "role": "cloth_blue_wet",
+   "material": "wash-cloth@0f2853",
+   "kit": true,
+   "uv0": false,
+   "tint": "0f2853"
+  },
+  {
+   "role": "cloth_yellow_wet",
+   "material": "wash-cloth@0c2247",
+   "kit": true,
+   "uv0": false,
+   "tint": "0c2247"
+  },
+  {
+   "role": "corrugated",
+   "material": "corrugated-metal",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "red",
+   "material": "signal-red",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "sign_dark",
+   "material": "signage",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "cast_iron",
+   "material": "painted-steel@fff2f3",
+   "kit": true,
+   "uv0": false,
+   "tint": "fff2f3"
+  },
+  {
+   "role": "mulch_bark",
+   "material": "forecourt-asphalt@997050",
+   "kit": true,
+   "uv0": false,
+   "tint": "997050"
+  },
+  {
+   "role": "counter_wood",
+   "material": "wood-siding@b38566",
+   "kit": true,
+   "uv0": false,
+   "tint": "b38566"
+  },
+  {
+   "role": "glass",
+   "material": "glass-station-clear",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "glass_register",
+   "material": "glass-station-register",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "glass_cooler",
+   "material": "glass-station-cooler",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "glass_acrylic",
+   "material": "glass-station-acrylic",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "glass_frosted",
+   "material": "glass-station-frosted",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "glass_dark",
+   "material": "glass-station-dark",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_downlight",
+   "material": "gas-led-downlight",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_troffer",
+   "material": "gas-led-troffer",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_cooler",
+   "material": "gas-led-cooler",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_wash",
+   "material": "gas-led-wash",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_arch_foam",
+   "material": "gas-led-arch-foam",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_arch_rinse",
+   "material": "gas-led-arch-rinse",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_open",
+   "material": "gas-led-open",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_cyan",
+   "material": "gas-led-cyan",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_neon_open",
+   "material": "gas-led-neon-open",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_neon_blue",
+   "material": "gas-led-neon-blue",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_pylon_backlit",
+   "material": "gas-led-pylon-backlit",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_pylon_red",
+   "material": "gas-led-pylon-red",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_pylon_yellow",
+   "material": "gas-led-pylon-yellow",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_carwash_strip",
+   "material": "gas-led-carwash-strip",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "sign_letters",
+   "material": "gas-sign-letters",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "sign_letters_aged",
+   "material": "gas-sign-letters-aged",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "sign_letters_dim",
+   "material": "gas-sign-letters-dim",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_price",
+   "material": "gas-led-price",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_price_green",
+   "material": "gas-led-price-green",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_price_dim",
+   "material": "gas-led-price-off",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "screen",
+   "material": "gas-screen",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "screen_pay",
+   "material": "gas-screen-pay",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "lcd_backlight",
+   "material": "gas-lcd-backlight",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "lcd_label_bg",
+   "material": "gas-lcd-label-bg",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "lcd_seg_on",
+   "material": "gas-lcd-seg-on",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "lcd_seg_off",
+   "material": "gas-lcd-seg-off",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_green",
+   "material": "gas-led-status",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "led_amber",
+   "material": "gas-led-amber",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "uv_shop_posters",
+   "material": "gas-uv-shop-posters",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_shop_posters_lit",
+   "material": "gas-uv-shop-posters-lit",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_shop_retail",
+   "material": "gas-uv-shop-retail",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_ev_air",
+   "material": "gas-uv-ev-air",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_forecourt_wear",
+   "material": "gas-uv-forecourt-wear",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_station_aging",
+   "material": "gas-uv-station-aging",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_props_litter",
+   "material": "gas-uv-props-litter",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_props_service",
+   "material": "gas-uv-props-service",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_pylon",
+   "material": "gas-uv-pylon",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_pump_lcd",
+   "material": "gas-uv-pump-lcd",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_pump_crind",
+   "material": "gas-uv-pump-crind",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_pump_decals",
+   "material": "gas-uv-pump-decals",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_pump_valance",
+   "material": "gas-uv-pump-valance",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_wash_menu",
+   "material": "gas-uv-wash-menu",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_wash_kiosk",
+   "material": "gas-uv-wash-kiosk",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_wash_signs",
+   "material": "gas-uv-wash-signs",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_wash_floor",
+   "material": "gas-uv-wash-floor",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "uv_wash_fascia",
+   "material": "gas-uv-wash-fascia",
+   "kit": false,
+   "uv0": true,
+   "tint": null
+  },
+  {
+   "role": "rubber",
+   "material": "molded-rubber",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "stainless",
+   "material": "brushed-stainless",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "chrome",
+   "material": "gas-chrome",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "brass",
+   "material": "gas-brass",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hose_green",
+   "material": "gas-hose-green",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hose_yellow",
+   "material": "gas-hose-yellow",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "plastic_dark",
+   "material": "painted-steel",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "plastic_grey",
+   "material": "painted-steel-mid",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "solar_cell",
+   "material": "solar-panel",
+   "kit": true,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "floor_tile",
+   "material": "cast-stone@f4f7fc",
+   "kit": true,
+   "uv0": false,
+   "tint": "f4f7fc"
+  },
+  {
+   "role": "ceiling",
+   "material": "gas-ceiling-acoustic",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "ceiling_grid",
+   "material": "gas-ceiling-grid",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "int_wall_cream",
+   "material": "gas-int-wall-cream",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "int_wall_accent",
+   "material": "gas-int-wall-accent",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "shelf",
+   "material": "gas-shelf-ivory",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "shelf_dark",
+   "material": "gas-shelf-charcoal",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "counter",
+   "material": "gas-counter-slate",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "counter_top",
+   "material": "gas-counter-quartz",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "cooler_white",
+   "material": "gas-cooler-interior",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "text_dark",
+   "material": "gas-text-dark",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "text_white",
+   "material": "gas-text-white",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "text_amber",
+   "material": "gas-text-amber",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "caulk_dark",
+   "material": "gas-caulk-dark",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "grate",
+   "material": "gas-drain-grate",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "paint_white_line",
+   "material": "gas-paint-white",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "paint_blue",
+   "material": "gas-paint-blue",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "paint_yellow",
+   "material": "gas-paint-yellow",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "paint_green_ev",
+   "material": "gas-paint-ev-green",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_paper",
+   "material": "gas-litter-paper",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_kraft",
+   "material": "gas-litter-kraft",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_trash_bag",
+   "material": "gas-litter-trash-bag",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_leaf_amber",
+   "material": "gas-litter-leaf-amber",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_leaf_brown",
+   "material": "gas-litter-leaf-brown",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_leaf_ochre",
+   "material": "gas-litter-leaf-ochre",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_cone_orange",
+   "material": "gas-litter-cone-orange",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "litter_filter_tan",
+   "material": "gas-litter-filter-tan",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "scuff_rubber",
+   "material": "gas-scuff-rubber",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "rust_dark",
+   "material": "gas-rust-dark",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "crate_blue",
+   "material": "gas-crate-blue",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "washer_cyan",
+   "material": "gas-washer-cyan",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "asphalt_patch",
+   "material": "gas-asphalt-patch",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "wood_branch",
+   "material": "gas-wood-branch",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge_core",
+   "material": "gas-hedge-core",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge_deep",
+   "material": "gas-hedge-deep",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge_dark",
+   "material": "gas-hedge-dark",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge",
+   "material": "gas-hedge",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge_olive",
+   "material": "gas-hedge-olive",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge_sage",
+   "material": "gas-hedge-sage",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge_light",
+   "material": "gas-hedge-light",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "hedge_sun",
+   "material": "gas-hedge-sun",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_red",
+   "material": "gas-pkg-red",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_gold",
+   "material": "gas-pkg-gold",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_blue",
+   "material": "gas-pkg-blue",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_green",
+   "material": "gas-pkg-green",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_white",
+   "material": "gas-pkg-white",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_orange",
+   "material": "gas-pkg-orange",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_teal",
+   "material": "gas-pkg-teal",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_brown",
+   "material": "gas-pkg-brown",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_purple",
+   "material": "gas-pkg-purple",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_pink",
+   "material": "gas-pkg-pink",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_lime",
+   "material": "gas-pkg-lime",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_black",
+   "material": "gas-pkg-black",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_silver",
+   "material": "gas-pkg-silver",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  },
+  {
+   "role": "pkg_amber",
+   "material": "gas-pkg-amber",
+   "kit": false,
+   "uv0": false,
+   "tint": null
+  }
+ ],
+ "textures": [
+  {
+   "material": "gas-uv-ev-air",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/ev-air_albedo.jpg",
+    "sha256": "0673509a238d4b455f08dd355203e488bb95ae7a33e160a5f4af0b3341083c19",
+    "bytes": 2989918
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/ev-air_normal.jpg",
+    "sha256": "3e55c35e19dbceea9adda86b164d254c9730f54b4f5f2a0af425acd1e7471d93",
+    "bytes": 561106
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/ev-air_orm.jpg",
+    "sha256": "3fa4f1232f58d7dfd48ca229f9c3fe5cf5ff2544fe34c5599c1092647f9359f7",
+    "bytes": 3249164
+   },
+   "normal_strength": 0.55,
+   "backlit": false,
+   "resolution": 4096
+  },
+  {
+   "material": "gas-uv-forecourt-wear",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/forecourt-wear_albedo.png",
+    "sha256": "6168af0aaaf63f58635f270f49c78d2098f210deb4f48b8240f28ddd0158acba",
+    "bytes": 281693
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/forecourt-wear_normal.png",
+    "sha256": "a06c6eada32fe9c85d68c67ae9c3777e2e87a5a659ef2c71ca0bdc2550153fd5",
+    "bytes": 2199
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/forecourt-wear_orm.png",
+    "sha256": "c81af6bfd14f6422dd8ba99aaef8f7043f090b1cdcc5e523a56f0b9f5af9e6a7",
+    "bytes": 63984
+   },
+   "normal_strength": 0.25,
+   "backlit": false
+  },
+  {
+   "material": "gas-uv-props-litter",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/props-litter_albedo.jpg",
+    "sha256": "91306e38ed251ac9e20ff2dc97e7b3ec68a00a43942c9e3db147074f20d078ed",
+    "bytes": 3910679
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/props-litter_normal.jpg",
+    "sha256": "e35ae038d38504e1c54d5b6612d6ca364bd7d49ac653e88a86d992dabb042eb1",
+    "bytes": 5544011
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/props-litter_orm.jpg",
+    "sha256": "b0bda5fb138a546320b3928a28fc3ef7b0d71ba1be5848545a1f5fff2f4c2a22",
+    "bytes": 1835706
+   },
+   "normal_strength": 0.9,
+   "backlit": false,
+   "resolution": 4096
+  },
+  {
+   "material": "gas-uv-props-service",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/props-service_albedo.jpg",
+    "sha256": "f3aa332d1dfb20288896b662d9845053480720ecfccdb18069be8879a0c8efcc",
+    "bytes": 4798313
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/props-service_normal.jpg",
+    "sha256": "e31a3511931b607764e34b19e8fb5f09f7b031ffc12022d603635fe80f5ab1b6",
+    "bytes": 8511182
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/props-service_orm.jpg",
+    "sha256": "52675e6ef7306ce6f1df907ccf4b3f8177f2a7d59afb70cd78d85907d3c346b9",
+    "bytes": 2690859
+   },
+   "normal_strength": 0.92,
+   "backlit": false,
+   "resolution": 4096
+  },
+  {
+   "material": "gas-uv-pump-crind",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/pump-crind_albedo.png",
+    "sha256": "5215f218a45f0b03dce599271a0a9efa3dd6a246b4f39395bbeb7ab0e07b0c57",
+    "bytes": 124300
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/pump-crind_normal.png",
+    "sha256": "ee3758e3af0d1a48033b7509b8d68e60301bbd3939fa91452225ca2a89c0533d",
+    "bytes": 3455
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/pump-crind_orm.png",
+    "sha256": "282f474ef42dcd47404e6110328519bdd128aef00336327fb94333c8e25f4413",
+    "bytes": 2757
+   },
+   "normal_strength": 0.4,
+   "backlit": true
+  },
+  {
+   "material": "gas-uv-pump-decals",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/pump-decals_albedo.png",
+    "sha256": "ceb38a974a4d08c4795146c3c9e160511e011a4377e6efcb55ae892407619eee",
+    "bytes": 165989
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/pump-decals_normal.png",
+    "sha256": "2e47dd1a2536b4607a53327dac72cb8674ca1519ee509c0848d0a0cf59ed4e43",
+    "bytes": 16954
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/pump-decals_orm.png",
+    "sha256": "3b3e6a0484e61c3daca0ce194a0ccd059bdeb70f4296d3ee1861f02b30215ff2",
+    "bytes": 12590
+   },
+   "normal_strength": 0.75,
+   "backlit": false
+  },
+  {
+   "material": "gas-uv-pump-lcd",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/pump-lcd_albedo.png",
+    "sha256": "1725650e76bab4556cf19847abcbd8aa9743c12084934e67a6ae9bce655e1d54",
+    "bytes": 98639
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/pump-lcd_normal.png",
+    "sha256": "05973787a644e23375869a0aee37601c997e83c7282fa35c52a82c667fe2814c",
+    "bytes": 7267
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/pump-lcd_orm.png",
+    "sha256": "5059ffb359d806755929914b23551adfbbeb1dff2ea9004538d7a40c7ec14861",
+    "bytes": 6165
+   },
+   "normal_strength": 0.45,
+   "backlit": true
+  },
+  {
+   "material": "gas-uv-pump-valance",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/pump-valance_albedo.png",
+    "sha256": "f9de658e50c2c57aebddd945dc5da009d0a9b3efba614888ca1e8641b14d8b6d",
+    "bytes": 108907
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/pump-valance_normal.png",
+    "sha256": "3e38b83f2bae3acd2fda5c3188e8b457c569fae3b1ce8c2dffd15a55a7f55ad5",
+    "bytes": 3063
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/pump-valance_orm.png",
+    "sha256": "31d189bd8766f5219bca2abd9b763b8124108a1eb5855fc630fb57b2b0e22cf7",
+    "bytes": 16696
+   },
+   "normal_strength": 0.65,
+   "backlit": false
+  },
+  {
+   "material": "gas-uv-pylon",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/pylon_albedo.jpg",
+    "sha256": "6c1b4a6738235c9e9d876ee1dd2f71e07b93a534e12ae18f12d9aafc2c4100df",
+    "bytes": 1996618
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/pylon_normal.jpg",
+    "sha256": "c659f71918b79b46905ee092e03712d17f8d71cd9a4488bf6de60f99f1ca77f3",
+    "bytes": 497517
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/pylon_orm.jpg",
+    "sha256": "71932feb80985b662979b7a4aeb0e906ca6cf91418749a124281a0bfc2edbd3a",
+    "bytes": 2457081
+   },
+   "normal_strength": 0.4,
+   "backlit": true,
+   "resolution": 4096
+  },
+  {
+   "material": "gas-uv-shop-posters",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/shop-posters_albedo.png",
+    "sha256": "fdfa779e6f258c3e68e4c47828acbb91bcf0246f8124cc1a98207dd00d01c8ee",
+    "bytes": 151692
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/shop-posters_normal.png",
+    "sha256": "b6709f03b92ef0760ace67f11629f170cdb9ce8e545f637743b57ecf9abb71d1",
+    "bytes": 3462
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/shop-posters_orm.png",
+    "sha256": "6e746a11830cbe97e0821139f491ca7b7bc1b139fdde67859448ea6ea4763627",
+    "bytes": 2297
+   },
+   "normal_strength": 0.45,
+   "backlit": false
+  },
+  {
+   "material": "gas-uv-shop-posters-lit",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/shop-posters-lit_albedo.png",
+    "sha256": "54418b93296ab2a9b23088a2510279f70d7916afa096a3ff9c766149149203db",
+    "bytes": 122806
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/shop-posters-lit_normal.png",
+    "sha256": "48a9208e1be19950d05edecffd2e41ad145e6f8d3dab94f123d645be5c7c9dec",
+    "bytes": 5547
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/shop-posters-lit_orm.png",
+    "sha256": "e03d7607e0daade62e0219b6e87e2a16167f537c3519c5dbe2403f600c03424e",
+    "bytes": 2201
+   },
+   "normal_strength": 0.35,
+   "backlit": true
+  },
+  {
+   "material": "gas-uv-shop-retail",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/shop-retail_albedo.png",
+    "sha256": "6dcb61c99fae6ec4bf84813c4af4a0deb28aaac39b8a446f83a5d0282c102e5f",
+    "bytes": 123258
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/shop-retail_normal.png",
+    "sha256": "02af96c0c9908ab223ff404fea02ea7c30a7cdb9dc823c32947d0fb181ddfe69",
+    "bytes": 3907
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/shop-retail_orm.png",
+    "sha256": "89780e5766089c605d888ef7a96b45e6369cf14fab1817328ebc4bbf848ee82e",
+    "bytes": 4141
+   },
+   "normal_strength": 0.55,
+   "backlit": false
+  },
+  {
+   "material": "gas-uv-station-aging",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/station-aging_albedo.png",
+    "sha256": "870c2b48d8fefb10d516a5ded9919d03f76850f526b91beb7a0c3bb7626bd0f6",
+    "bytes": 5806055
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/station-aging_normal.jpg",
+    "sha256": "8818c94f3d0123555a854e97e97f75e87cdf57e034e202d30db6cdefeb5035ff",
+    "bytes": 5738043
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/station-aging_orm.jpg",
+    "sha256": "77e32de884581be171f47e7df8128f8980b9b1b1cda17e28e5d76fe2f0f8e136",
+    "bytes": 957634
+   },
+   "normal_strength": 0.65,
+   "backlit": false,
+   "resolution": 4096
+  },
+  {
+   "material": "gas-uv-wash-fascia",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/wash-fascia_albedo.jpg",
+    "sha256": "857847db83c4bdc4d0f2644070fa52103be9e4cd2c451af7961b0278dc6f50e8",
+    "bytes": 3063158
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/wash-fascia_normal.jpg",
+    "sha256": "4fbc4653a8bb9445626e4ee540b53b456e3ce6d24f5ef8e79652f8b28bfd67b1",
+    "bytes": 1642033
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/wash-fascia_orm.jpg",
+    "sha256": "425b70afc0491fd438d854797589ea776391a641cb445bb78c2e08cce4e74c14",
+    "bytes": 3969518
+   },
+   "normal_strength": 0.72,
+   "backlit": false
+  },
+  {
+   "material": "gas-uv-wash-floor",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/wash-floor_albedo.png",
+    "sha256": "343f9696e217bdba1d5aa0f49c9a3f60454764003ea726881ab7fe355b6ffd1b",
+    "bytes": 3454806
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/wash-floor_normal.jpg",
+    "sha256": "3c85e1483edbbb2db63b8958eb2d4b98d888ed379b1c33caec226f71ea8509e6",
+    "bytes": 578931
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/wash-floor_orm.jpg",
+    "sha256": "f611385498f166ec11d5460eb2d7d5fc81fc1bf1c45271742970b06a955a27a1",
+    "bytes": 1629949
+   },
+   "normal_strength": 0.62,
+   "backlit": false
+  },
+  {
+   "material": "gas-uv-wash-kiosk",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/wash-kiosk_albedo.jpg",
+    "sha256": "418b98fc301a75c5ccc6db8b8226afafe92cd8cfd7cfff61de00401797980ee7",
+    "bytes": 1340142
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/wash-kiosk_normal.jpg",
+    "sha256": "adeb7b610e4c9f636f28424619c2f446349c406536357824e6bb881d0069a68f",
+    "bytes": 446519
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/wash-kiosk_orm.jpg",
+    "sha256": "0ec28e3a7ba57239b4f94fbb37996b54ae3c992c831376120a19c2055a8180f8",
+    "bytes": 823721
+   },
+   "normal_strength": 0.48,
+   "backlit": true
+  },
+  {
+   "material": "gas-uv-wash-menu",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/wash-menu_albedo.jpg",
+    "sha256": "2a2e3a380929724cc21739e8badfdd164edba2f9c0a45820b6e807de6c2e3731",
+    "bytes": 2609995
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/wash-menu_normal.jpg",
+    "sha256": "fa8f88d1784e1326eb6717569898fae78fc11fc7262ad86555264601d2d6cd1c",
+    "bytes": 630864
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/wash-menu_orm.jpg",
+    "sha256": "395a4c30cf270843ab4d3c7c1d4ef5751e9be1f6b472fa459366ac0f8c1e42d5",
+    "bytes": 3106457
+   },
+   "normal_strength": 0.52,
+   "backlit": true
+  },
+  {
+   "material": "gas-uv-wash-signs",
+   "albedo": {
+    "url": "/assets/buildings/gas-station/textures/wash-signs_albedo.jpg",
+    "sha256": "4f1b8bf3d05be39a1fcce8267fb6a653983137d9895c630e4b3702d2effebbda",
+    "bytes": 3913113
+   },
+   "normal": {
+    "url": "/assets/buildings/gas-station/textures/wash-signs_normal.jpg",
+    "sha256": "2513ece9da80b9701e18e3b04152145b6020cb2daadab33639f76b05d4fa8de5",
+    "bytes": 754714
+   },
+   "orm": {
+    "url": "/assets/buildings/gas-station/textures/wash-signs_orm.jpg",
+    "sha256": "f26eb5dcba26341ba82ebbaaab6c223e7c6d8c8ed54a2afecfef93e55f4e0ddb",
+    "bytes": 4387714
+   },
+   "normal_strength": 0.68,
+   "backlit": false
+  }
+ ],
+ "materialRouting": "kit-named materials resolve through eo_render::cc0::kit_class() to 4K CC0 PBR scans; gas-uv-* materials bind external deterministic 512x512 RGBA8 UV0 PBR/backlit texture maps; gas-* materials are scalar glTF factors/emitters; glass-station-* are low-diffuse Fresnel blended glass so the modelled interior shows through",
+ "tableValues": {
+  "accessibleSpaceWidthM": 2.743,
+  "accessibleSpaceLengthM": 5.486,
+  "accessAisleWidthM": 1.524,
+  "hatchSpacingMaxM": 0.914,
+  "noParkingLetterHeightMinM": 0.305,
+  "isaSymbolSizeMinM": 0.914,
+  "accessibleSignBottomMinM": 1.524,
+  "accessibleSignAreaMinM2": 0.0452,
+  "accessibleVerticalClearanceMinM": 2.489,
+  "offStreetStallM": [
+   2.438,
+   5.486
+  ],
+  "lotLineWidthM": 0.1016
+ },
+ "sources": {
+  "CANOPY_X / CANOPY_Z": "the oriented box of detail building 267730627 (fuel canopy) in public/data/sf/sf-city.json.gz (12.33 m along 19th Ave x 16.22 m east-west)",
+  "SHOP_RECORD_X / SHOP_RECORD_Z": "the oriented box of detail building 267730623 (convenience store + drive-through car wash) in the same file",
+  "SHOP_X / SHOP_Z / SHOP_PARAPET_Y": "west 8.5 m building footprint inside record 267730623 from aerial imagery (Esri & USGS NAIP 2022) and 6.0 m parapet height from aerial shadows and sf-shell-19th.jpg",
+  "CARWASH_X / CARWASH_Z / CARWASH_LANE_Z": "east 6.79 m drive-through car wash bay inside record 267730623 aligned over OSM service tunnel 1357099403 and exit 1357099398, with green sedum roof + north grey roof from aerial imagery",
+  "LOT_W": "45.5 m north-south lot spanning Lincoln Way sidewalk south to 0.6 m north of neighbouring building 267730613 so the full OSM 1357099397 drive-through approach loop sits on paved concrete",
+  "CANOPY_HEIGHT": "the canopy record's height in the same file",
+  "CLEAR_H / FASCIA_H / BAND_TOP / YELLOW_BOT / RED_BOT": "the station's own photograph (the reference set's sf-shell-19th.jpg): 16 ft posted clearance and ~1.28 m fascia (~0.26 of clear height, matching aerial shadows)",
+  "COLUMN_W / DISP_* / PYLON_* / PLANTER_*": "the same photograph and aerial imagery",
+  "ACCESSIBLE_SPACE_W / _L": "california-street-standards.json `parking-accessible-space` (CBC 11B-502.2)",
+  "ACCESSIBLE_AISLE_W / HATCH_SPACING / LETTER_H": "california-street-standards.json `parking-accessible-access-aisle` (CBC 11B-502.3)",
+  "ACCESSIBLE_ISA_SIZE": "california-street-standards.json `parking-accessible-surface-isa` (CBC 11B-502.6.4)",
+  "ACCESSIBLE_SIGN_BOTTOM / _AREA": "california-street-standards.json `parking-accessible-signs` (CBC 11B-502.6)",
+  "ACCESSIBLE_CLEAR_H": "california-street-standards.json `parking-vertical-clearance-accessible` (CBC 11B-502.5)",
+  "STALL_W / STALL_L": "california-street-standards.json `parking-stall-off-street-sf` (SF Planning Code Sec. 154(a))",
+  "LOT_LINE_W": "the approved deviation `lot-stall-line-width` in native/eo-data/src/standards.rs",
+  "DISP_KEYPAD_Y / EV_SCREEN_Y": "ADA 2010 Standards for Accessible Design 308.3.1 (side reach 380-1220 mm) and 309.3, https://www.access-board.gov/ada/ (read 2026-12-04)",
+  "DISP_NOZZLE_Y": "design value, inside the ADA 2010 308.3.1 side-reach range",
+  "DOOR_LEAF_W": "ADA 2010 404.2.3 (815 mm minimum clear width): a 0.95 m leaf with a 45 mm stile and a 50 mm stop leaves 0.86 m",
+  "CLEAR_H": "posted 16 ft (4.88 m) clearance in sf-shell-19th.jpg",
+  "everything else": "design value: the station's own architecture, fitted to this lot",
+  "kerb, sidewalk, driveway aprons, street markings": "not in this asset; eo-street reads them from the same table"
+ },
+ "collision": [
+  {
+   "name": "shop-wall-left",
+   "lo": [
+    16.23,
+    0.0,
+    22.11
+   ],
+   "hi": [
+    16.49,
+    6.0,
+    30.61
+   ]
+  },
+  {
+   "name": "shop-wall-right",
+   "lo": [
+    39.5,
+    0.0,
+    22.11
+   ],
+   "hi": [
+    39.76,
+    6.0,
+    30.61
+   ]
+  },
+  {
+   "name": "shop-wall-rear",
+   "lo": [
+    16.49,
+    0.0,
+    30.35
+   ],
+   "hi": [
+    39.5,
+    6.0,
+    30.61
+   ]
+  },
+  {
+   "name": "shop-front-left",
+   "lo": [
+    16.49,
+    0.0,
+    22.11
+   ],
+   "hi": [
+    26.52,
+    6.0,
+    22.37
+   ]
+  },
+  {
+   "name": "shop-front-right",
+   "lo": [
+    28.48,
+    0.0,
+    22.11
+   ],
+   "hi": [
+    39.5,
+    6.0,
+    22.37
+   ]
+  },
+  {
+   "name": "shop-front-lintel",
+   "lo": [
+    26.52,
+    2.15,
+    22.11
+   ],
+   "hi": [
+    28.48,
+    6.0,
+    22.37
+   ]
+  },
+  {
+   "name": "gondola-0",
+   "lo": [
+    18.38,
+    0.0,
+    24.55
+   ],
+   "hi": [
+    19.22,
+    1.52,
+    27.95
+   ]
+  },
+  {
+   "name": "gondola-1",
+   "lo": [
+    20.68,
+    0.0,
+    24.55
+   ],
+   "hi": [
+    21.52,
+    1.52,
+    27.95
+   ]
+  },
+  {
+   "name": "gondola-2",
+   "lo": [
+    22.98,
+    0.0,
+    24.55
+   ],
+   "hi": [
+    23.82,
+    1.52,
+    27.95
+   ]
+  },
+  {
+   "name": "gondola-3",
+   "lo": [
+    25.28,
+    0.0,
+    24.55
+   ],
+   "hi": [
+    26.12,
+    1.52,
+    27.95
+   ]
+  },
+  {
+   "name": "cooler-wall",
+   "lo": [
+    17.09,
+    0.0,
+    29.63
+   ],
+   "hi": [
+    25.37,
+    2.42,
+    30.35
+   ]
+  },
+  {
+   "name": "fountain-bar",
+   "lo": [
+    25.48,
+    0.0,
+    29.53
+   ],
+   "hi": [
+    30.32,
+    2.92,
+    30.35
+   ]
+  },
+  {
+   "name": "counter",
+   "lo": [
+    30.7,
+    0.0,
+    27.2
+   ],
+   "hi": [
+    35.9,
+    0.96,
+    27.9
+   ]
+  },
+  {
+   "name": "back-counter",
+   "lo": [
+    30.9,
+    0.0,
+    29.65
+   ],
+   "hi": [
+    35.7,
+    0.9,
+    30.2
+   ]
+  },
+  {
+   "name": "coffee-counter",
+   "lo": [
+    16.49,
+    0.0,
+    24.51
+   ],
+   "hi": [
+    17.24,
+    0.94,
+    27.51
+   ]
+  },
+  {
+   "name": "freezer",
+   "lo": [
+    30.0,
+    0.0,
+    22.66
+   ],
+   "hi": [
+    31.8,
+    0.95,
+    23.36
+   ]
+  },
+  {
+   "name": "column-0-0",
+   "lo": [
+    20.41,
+    0.0,
+    4.51
+   ],
+   "hi": [
+    20.79,
+    4.88,
+    4.89
+   ]
+  },
+  {
+   "name": "column-0-1",
+   "lo": [
+    24.41,
+    0.0,
+    4.51
+   ],
+   "hi": [
+    24.79,
+    4.88,
+    4.89
+   ]
+  },
+  {
+   "name": "island-0",
+   "lo": [
+    17.45,
+    0.0,
+    4.05
+   ],
+   "hi": [
+    27.75,
+    0.15,
+    5.35
+   ]
+  },
+  {
+   "name": "dispenser-0-0",
+   "lo": [
+    18.62,
+    0.0,
+    4.41
+   ],
+   "hi": [
+    19.68,
+    2.53,
+    4.99
+   ]
+  },
+  {
+   "name": "dispenser-0-1",
+   "lo": [
+    25.52,
+    0.0,
+    4.41
+   ],
+   "hi": [
+    26.58,
+    2.53,
+    4.99
+   ]
+  },
+  {
+   "name": "column-1-0",
+   "lo": [
+    20.41,
+    0.0,
+    12.51
+   ],
+   "hi": [
+    20.79,
+    4.88,
+    12.89
+   ]
+  },
+  {
+   "name": "column-1-1",
+   "lo": [
+    24.41,
+    0.0,
+    12.51
+   ],
+   "hi": [
+    24.79,
+    4.88,
+    12.89
+   ]
+  },
+  {
+   "name": "island-1",
+   "lo": [
+    17.45,
+    0.0,
+    12.05
+   ],
+   "hi": [
+    27.75,
+    0.15,
+    13.35
+   ]
+  },
+  {
+   "name": "dispenser-1-0",
+   "lo": [
+    18.62,
+    0.0,
+    12.41
+   ],
+   "hi": [
+    19.68,
+    2.53,
+    12.99
+   ]
+  },
+  {
+   "name": "dispenser-1-1",
+   "lo": [
+    25.52,
+    0.0,
+    12.41
+   ],
+   "hi": [
+    26.58,
+    2.53,
+    12.99
+   ]
+  },
+  {
+   "name": "planter",
+   "lo": [
+    43.1,
+    0.0,
+    13.5
+   ],
+   "hi": [
+    44.3,
+    0.84,
+    19.6
+   ]
+  },
+  {
+   "name": "drive-planter",
+   "lo": [
+    6.4,
+    0.0,
+    29.7
+   ],
+   "hi": [
+    11.4,
+    0.84,
+    31.6
+   ]
+  },
+  {
+   "name": "sw-planter",
+   "lo": [
+    0.65,
+    0.0,
+    0.6
+   ],
+   "hi": [
+    2.15,
+    0.84,
+    4.3
+   ]
+  },
+  {
+   "name": "low-wall",
+   "lo": [
+    0.3,
+    0.0,
+    0.3
+   ],
+   "hi": [
+    0.52,
+    0.9,
+    37.85
+   ]
+  },
+  {
+   "name": "east-wall-south",
+   "lo": [
+    0.52,
+    0.0,
+    37.65
+   ],
+   "hi": [
+    17.9,
+    1.9,
+    37.87
+   ]
+  },
+  {
+   "name": "east-wall-north",
+   "lo": [
+    39.76,
+    0.0,
+    37.65
+   ],
+   "hi": [
+    45.46,
+    0.95,
+    37.87
+   ]
+  },
+  {
+   "name": "carwash-equip",
+   "lo": [
+    17.9,
+    0.0,
+    30.61
+   ],
+   "hi": [
+    39.76,
+    4.45,
+    32.25
+   ]
+  },
+  {
+   "name": "carwash-wall-east",
+   "lo": [
+    17.9,
+    0.0,
+    37.05
+   ],
+   "hi": [
+    39.76,
+    4.45,
+    37.4
+   ]
+  },
+  {
+   "name": "carwash-roof",
+   "lo": [
+    17.9,
+    3.55,
+    32.25
+   ],
+   "hi": [
+    39.76,
+    4.45,
+    37.05
+   ]
+  },
+  {
+   "name": "carwash-south-pier-w",
+   "lo": [
+    17.9,
+    0.0,
+    32.25
+   ],
+   "hi": [
+    18.22,
+    4.45,
+    32.75
+   ]
+  },
+  {
+   "name": "carwash-south-pier-e",
+   "lo": [
+    17.9,
+    0.0,
+    36.55
+   ],
+   "hi": [
+    18.22,
+    4.45,
+    37.05
+   ]
+  },
+  {
+   "name": "carwash-south-lintel",
+   "lo": [
+    17.9,
+    3.1,
+    32.75
+   ],
+   "hi": [
+    18.22,
+    4.45,
+    36.55
+   ]
+  },
+  {
+   "name": "carwash-north-pier-w",
+   "lo": [
+    39.44,
+    0.0,
+    32.25
+   ],
+   "hi": [
+    39.76,
+    4.45,
+    32.75
+   ]
+  },
+  {
+   "name": "carwash-north-pier-e",
+   "lo": [
+    39.44,
+    0.0,
+    36.55
+   ],
+   "hi": [
+    39.76,
+    4.45,
+    37.05
+   ]
+  },
+  {
+   "name": "carwash-north-lintel",
+   "lo": [
+    39.44,
+    3.1,
+    32.75
+   ],
+   "hi": [
+    39.76,
+    4.45,
+    36.55
+   ]
+  },
+  {
+   "name": "carwash-pay-island",
+   "lo": [
+    12.0,
+    0.0,
+    30.7
+   ],
+   "hi": [
+    15.8,
+    2.15,
+    32.0
+   ]
+  },
+  {
+   "name": "carwash-gantry-w",
+   "lo": [
+    16.45,
+    0.0,
+    32.35
+   ],
+   "hi": [
+    16.65,
+    3.6,
+    32.55
+   ]
+  },
+  {
+   "name": "carwash-gantry-e",
+   "lo": [
+    16.45,
+    0.0,
+    36.75
+   ],
+   "hi": [
+    16.65,
+    3.6,
+    36.95
+   ]
+  },
+  {
+   "name": "carwash-gantry-top",
+   "lo": [
+    16.45,
+    2.86,
+    32.35
+   ],
+   "hi": [
+    16.65,
+    3.6,
+    36.95
+   ]
+  },
+  {
+   "name": "trash-enclosure",
+   "lo": [
+    0.65,
+    0.0,
+    5.0
+   ],
+   "hi": [
+    2.45,
+    1.9,
+    9.0
+   ]
+  },
+  {
+   "name": "ice-merchandiser",
+   "lo": [
+    37.3,
+    0.0,
+    21.36
+   ],
+   "hi": [
+    39.0,
+    1.95,
+    22.06
+   ]
+  },
+  {
+   "name": "propane-cage",
+   "lo": [
+    35.5,
+    0.0,
+    21.46
+   ],
+   "hi": [
+    36.9,
+    1.25,
+    22.06
+   ]
+  },
+  {
+   "name": "air-station",
+   "lo": [
+    5.05,
+    0.0,
+    1.7
+   ],
+   "hi": [
+    5.75,
+    1.62,
+    2.6
+   ]
+  },
+  {
+   "name": "ev-charger-0",
+   "lo": [
+    15.92,
+    0.0,
+    22.89
+   ],
+   "hi": [
+    16.23,
+    1.9,
+    23.51
+   ]
+  },
+  {
+   "name": "ev-charger-1",
+   "lo": [
+    15.92,
+    0.0,
+    27.776
+   ],
+   "hi": [
+    16.23,
+    1.9,
+    28.396
+   ]
+  },
+  {
+   "name": "pylon",
+   "lo": [
+    42.03,
+    0.0,
+    0.18
+   ],
+   "hi": [
+    42.97,
+    6.75,
+    2.78
+   ]
+  }
+ ],
+ "practicalLights": [
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    18.1,
+    4.84,
+    2.3
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    18.1,
+    4.84,
+    5.5
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    18.1,
+    4.84,
+    8.7
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    18.1,
+    4.84,
+    11.9
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    18.1,
+    4.84,
+    15.1
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    21.1,
+    4.84,
+    2.3
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    21.1,
+    4.84,
+    5.5
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    21.1,
+    4.84,
+    8.7
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    21.1,
+    4.84,
+    11.9
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    21.1,
+    4.84,
+    15.1
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    24.1,
+    4.84,
+    2.3
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    24.1,
+    4.84,
+    5.5
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    24.1,
+    4.84,
+    8.7
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    24.1,
+    4.84,
+    11.9
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    24.1,
+    4.84,
+    15.1
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    27.1,
+    4.84,
+    2.3
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    27.1,
+    4.84,
+    5.5
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    27.1,
+    4.84,
+    8.7
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    27.1,
+    4.84,
+    11.9
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "canopy-downlight",
+   "pos": [
+    27.1,
+    4.84,
+    15.1
+   ],
+   "colour": [
+    0.98,
+    0.96,
+    0.92
+   ],
+   "power_w": 55.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    17.990000000000002,
+    3.0500000000000003,
+    23.87
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    17.990000000000002,
+    3.0500000000000003,
+    28.849999999999998
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    21.992,
+    3.0500000000000003,
+    23.87
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    21.992,
+    3.0500000000000003,
+    28.849999999999998
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    25.994,
+    3.0500000000000003,
+    23.87
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    25.994,
+    3.0500000000000003,
+    28.849999999999998
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    29.996000000000002,
+    3.0500000000000003,
+    23.87
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    29.996000000000002,
+    3.0500000000000003,
+    28.849999999999998
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    33.998000000000005,
+    3.0500000000000003,
+    23.87
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    33.998000000000005,
+    3.0500000000000003,
+    28.849999999999998
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    38.0,
+    3.0500000000000003,
+    23.87
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    38.0,
+    3.0500000000000003,
+    28.849999999999998
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    18.470000000000002,
+    1.85,
+    29.18
+   ],
+   "colour": [
+    0.76,
+    0.92,
+    1.0
+   ],
+   "power_w": 24.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    21.230000000000004,
+    1.85,
+    29.18
+   ],
+   "colour": [
+    0.76,
+    0.92,
+    1.0
+   ],
+   "power_w": 24.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    23.990000000000002,
+    1.85,
+    29.18
+   ],
+   "colour": [
+    0.76,
+    0.92,
+    1.0
+   ],
+   "power_w": 24.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    26.6,
+    2.12,
+    29.2
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 26.0
+  },
+  {
+   "kind": "shop-troffer",
+   "pos": [
+    29.2,
+    2.12,
+    29.2
+   ],
+   "colour": [
+    1.0,
+    0.9,
+    0.76
+   ],
+   "power_w": 26.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    20.0,
+    3.4699999999999998,
+    34.65
+   ],
+   "colour": [
+    0.86,
+    0.95,
+    1.0
+   ],
+   "power_w": 68.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    24.5,
+    3.4699999999999998,
+    34.65
+   ],
+   "colour": [
+    0.86,
+    0.95,
+    1.0
+   ],
+   "power_w": 68.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    29.0,
+    3.4699999999999998,
+    34.65
+   ],
+   "colour": [
+    0.86,
+    0.95,
+    1.0
+   ],
+   "power_w": 68.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    33.5,
+    3.4699999999999998,
+    34.65
+   ],
+   "colour": [
+    0.86,
+    0.95,
+    1.0
+   ],
+   "power_w": 68.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    37.8,
+    3.4699999999999998,
+    34.65
+   ],
+   "colour": [
+    0.86,
+    0.95,
+    1.0
+   ],
+   "power_w": 68.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    16.4,
+    3.05,
+    34.65
+   ],
+   "colour": [
+    0.9,
+    0.95,
+    1.0
+   ],
+   "power_w": 56.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    13.2,
+    2.35,
+    34.199999999999996
+   ],
+   "colour": [
+    1.0,
+    0.91,
+    0.74
+   ],
+   "power_w": 36.0
+  },
+  {
+   "kind": "carwash-light",
+   "pos": [
+    41.2,
+    2.55,
+    34.65
+   ],
+   "colour": [
+    0.94,
+    0.93,
+    0.88
+   ],
+   "power_w": 38.0
+  }
+ ],
+ "notInThisAsset": "the kerb, the sidewalk, the driveway aprons and every street marking are built by eo-street from the California street-standards table"
+}

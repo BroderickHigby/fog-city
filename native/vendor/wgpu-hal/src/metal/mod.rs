@@ -25,6 +25,8 @@ mod command;
 mod conv;
 mod device;
 mod library_from_metallib;
+// Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): pipelines built on worker threads.
+mod pipeline_threads;
 mod surface;
 mod time;
 
@@ -1011,7 +1013,7 @@ impl<T> MultiStageData<T> {
 type MultiStageResourceCounters = MultiStageData<ResourceData<ResourceIndex>>;
 type MultiStageResources = MultiStageData<naga::back::msl::EntryPointResources>;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct BindGroupLayoutInfo {
     base_resource_indices: MultiStageResourceCounters,
 }
@@ -1022,7 +1024,7 @@ struct ImmediateDataInfo {
     buffer_index: ResourceIndex,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PipelineLayout {
     bind_group_infos: [Option<BindGroupLayoutInfo>; crate::MAX_BIND_GROUPS],
     immediates_infos: MultiStageData<Option<ImmediateDataInfo>>,
@@ -1113,9 +1115,11 @@ pub struct PassthroughShader {
 #[cfg(send_sync)]
 static_assertions::assert_impl_all!(PassthroughShader: Send, Sync);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ShaderModule {
-    source: ShaderModuleSource,
+    /// Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): shared, so a
+    /// pipeline built on a worker thread holds the module it was created with.
+    source: Arc<ShaderModuleSource>,
     runtime_checks: wgt::ShaderRuntimeChecks,
     /// Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): whether the
     /// MSL of this module is compiled in Metal's relaxed math mode instead of
@@ -1130,6 +1134,10 @@ pub struct ShaderModule {
 /// without assuming there is no NaN or infinity; before macOS 15 / iOS 18,
 /// fast math off), every other module as before.
 pub const RELAXED_MATH_LABEL_MARK: &str = "[relaxed-math]";
+
+pub use pipeline_threads::{
+    defer_pipelines, pipeline_threads, set_pipeline_observer, set_pipeline_threads, PipelineBuilt,
+};
 
 impl crate::DynShaderModule for ShaderModule {}
 
@@ -1210,8 +1218,35 @@ impl PipelineStageInfo {
     }
 }
 
+/// Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): a render
+/// pipeline built where it was created or on a worker thread
+/// ([`defer_pipelines`]); it derefs to the built pipeline, waiting for it.
 #[derive(Debug)]
-pub struct RenderPipeline {
+pub struct RenderPipeline(pipeline_threads::Handle<BuiltRenderPipeline>);
+
+impl ops::Deref for RenderPipeline {
+    type Target = BuiltRenderPipeline;
+    fn deref(&self) -> &BuiltRenderPipeline {
+        self.0.get()
+    }
+}
+
+impl RenderPipeline {
+    fn built(built: BuiltRenderPipeline) -> Self {
+        Self(pipeline_threads::Handle::Built(built))
+    }
+
+    /// The pipeline built where it was created.
+    fn into_built(self) -> BuiltRenderPipeline {
+        match self.0 {
+            pipeline_threads::Handle::Built(built) => built,
+            pipeline_threads::Handle::Deferred(_) => unreachable!("a worker builds where it is"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct BuiltRenderPipeline {
     raw: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     vs_info: Option<PipelineStageInfo>,
     fs_info: Option<PipelineStageInfo>,
@@ -1233,8 +1268,35 @@ static_assertions::assert_impl_all!(RenderPipeline: Send, Sync);
 
 impl crate::DynRenderPipeline for RenderPipeline {}
 
+/// Earth Online change (see vendor/wgpu-hal/EARTH-ONLINE.md): a compute
+/// pipeline built where it was created or on a worker thread
+/// ([`defer_pipelines`]); it derefs to the built pipeline, waiting for it.
 #[derive(Debug)]
-pub struct ComputePipeline {
+pub struct ComputePipeline(pipeline_threads::Handle<BuiltComputePipeline>);
+
+impl ops::Deref for ComputePipeline {
+    type Target = BuiltComputePipeline;
+    fn deref(&self) -> &BuiltComputePipeline {
+        self.0.get()
+    }
+}
+
+impl ComputePipeline {
+    fn built(built: BuiltComputePipeline) -> Self {
+        Self(pipeline_threads::Handle::Built(built))
+    }
+
+    /// The pipeline built where it was created.
+    fn into_built(self) -> BuiltComputePipeline {
+        match self.0 {
+            pipeline_threads::Handle::Built(built) => built,
+            pipeline_threads::Handle::Deferred(_) => unreachable!("a worker builds where it is"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct BuiltComputePipeline {
     raw: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
     cs_info: PipelineStageInfo,
 }

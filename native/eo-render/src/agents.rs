@@ -109,12 +109,17 @@ pub fn people_bounce() -> bool {
     PEOPLE_BOUNCE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// `--people-contact`: the ground round each person occluded by their body
-/// (people_contact.wgsl, its own pipeline after the agents' opaque list; the
-/// library's contact anchors, eo-agents `people::add_contact_anchors`), made
-/// with the agents' pipelines after this is set; off, nothing of it is
-/// compiled, made or drawn.
-static PEOPLE_CONTACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// `--people-contact` (default on; `--no-people-contact` turns it off): the ground
+/// round each person occluded by their body (people_contact.wgsl, its own pipeline
+/// after the agents' opaque list; the library's contact anchors, eo-agents
+/// `people::add_contact_anchors`), made with the agents' pipelines after this is
+/// set; off, nothing of it is compiled, made or drawn.
+static PEOPLE_CONTACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Distance reach (m) of the soft contact shadow pass (`people_contact.wgsl`):
+/// tight `45 m` on `low`/`medium` (`< 0.3 ms` budget), `90 m` on `high`/`hyper`.
+pub const PEOPLE_CONTACT_REACH_MEDIUM_M: f32 = 45.0;
+pub const PEOPLE_CONTACT_REACH_HIGH_M: f32 = 90.0;
 
 pub fn set_people_contact(on: bool) {
     PEOPLE_CONTACT.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -122,6 +127,16 @@ pub fn set_people_contact(on: bool) {
 
 pub fn people_contact() -> bool {
     PEOPLE_CONTACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Effective draw reach (m) for `people_contact.wgsl`: `45 m` on `low`/`medium`, `90 m` on `high+`.
+pub fn people_contact_reach_m() -> f32 {
+    let f = crate::look::shader_features();
+    if f.cinematic || f.aaa_buildings != 0 || f.lx_bits != 0 {
+        PEOPLE_CONTACT_REACH_HIGH_M
+    } else {
+        PEOPLE_CONTACT_REACH_MEDIUM_M
+    }
 }
 
 /// `--people-capsules`: the ground round each person darkened by their whole
@@ -188,6 +203,26 @@ pub fn car_rt() -> bool {
     CAR_RT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--car-rt-maps` (with `--car-rt`; off by default, in every tier and the play look):
+/// the near cars' paint reads its reflection from each car's own traced environment map
+/// (agents_car_rt.rs, agents_rt_probe.wgsl, agents_rt_maps.wgsl) instead of `--car-rt`'s
+/// mirror ray per pixel; glass and bare metal trace one ray per pixel as `--car-rt`'s do.
+/// Read when the cars' pipelines are made (`AgentsGpu::new`). Off: `--car-rt` exactly as
+/// before (`car_rt_source`), and nothing of the maps is compiled, made or dispatched.
+static CAR_RT_MAPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_car_rt_maps(on: bool) {
+    CAR_RT_MAPS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn car_rt_maps() -> bool {
+    CAR_RT_MAPS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// (`--car-rt-maps`) the near cars' traced environment maps.
+#[path = "agents_car_rt.rs"]
+mod car_rt_maps;
+
 /// (`--car-rt`) Where `car_rt_source` splices the traced reflections into the
 /// cars' module: before the one `look_light` (agents_draw.wgsl `ag_shade`), the
 /// base layer's indirect specular, the lacquer's environment and the base layer's
@@ -197,6 +232,7 @@ const CAR_RT_BASE_AT: &str = "    var indirect_s = sky_sr_spec(rad_e, ssr, fss, 
 const CAR_RT_COAT_AT: &str = "        rad_c = mix(rad_ce, ssr.rgb, ssr.a); // the street it stands on, where the reflection finds it\n";
 const CAR_RT_ENV_AT: &str = "    var rad_e = rad;\n";
 const CAR_RT_SSR_AT: &str = "    if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {\n";
+const CAR_RT_SSR_IV_AT: &str = "    if (!iv_thin_glass_ssr && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {\n";
 
 /// (`--car-rt`) The cars' colour module `cars` (the agents' module, `AG_PIPE` 1)
 /// with the traced reflections in: the ray-query extension, the three calls
@@ -204,19 +240,53 @@ const CAR_RT_SSR_AT: &str = "    if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS
 /// `blend_trace_wgsl`) and agents_rt.wgsl. None when a splice point is not
 /// found (a shader changed under it): the cars then keep their pipelines.
 pub fn car_rt_source(cars: &str) -> Option<String> {
-    if [CAR_RT_TRACE_AT, CAR_RT_BASE_AT, CAR_RT_COAT_AT, CAR_RT_ENV_AT, CAR_RT_SSR_AT].iter().any(|at| cars.matches(at).count() != 1) {
+    let ssr_at = if cars.matches(CAR_RT_SSR_AT).count() == 1 {
+        CAR_RT_SSR_AT
+    } else if cars.matches(CAR_RT_SSR_IV_AT).count() == 1 {
+        CAR_RT_SSR_IV_AT
+    } else {
+        return None;
+    };
+    if [CAR_RT_TRACE_AT, CAR_RT_BASE_AT, CAR_RT_COAT_AT, CAR_RT_ENV_AT].iter().any(|at| cars.matches(at).count() != 1) {
         return None;
     }
+    let ssr_repl = ssr_at
+        .replacen("    if (", "    if (!(ag_rt_mode != 0u && ag_rt_w >= 0.99) && ", 1)
+        .replacen("{\n", "{ // (`--car-rt`) skip wasted SSR on hoods/roofs fully covered by RT\n", 1);
     let s = cars
         .replacen(CAR_RT_TRACE_AT, "    if (car_on && ag_is_car) {\n        ag_rt_prepare(in, g, car, (g.m.flags & AG_M_PAINT) != 0u || car.role == AG_ROLE_LIVERY); // (`--car-rt`)\n    }\n", 1)
-        .replacen(CAR_RT_SSR_AT, "    if (!(ag_rt_mode != 0u && ag_rt_w >= 0.99) && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) { // (`--car-rt`) skip wasted SSR on hoods/roofs fully covered by RT\n", 1)
+        .replacen(ssr_at, &ssr_repl, 1)
         .replacen(CAR_RT_ENV_AT, &format!("    rad = ag_rt_base_env(rad, r, rough); // (`--car-rt`)\n{CAR_RT_ENV_AT}"), 1)
         .replacen(CAR_RT_BASE_AT, &format!("{CAR_RT_BASE_AT}    indirect_s = ag_rt_base(indirect_s, rad * env_s, rad_e, fss, spec_occ); // (`--car-rt`)\n"), 1)
         .replacen(CAR_RT_COAT_AT, "        rad_c = ag_rt_coat(mix(rad_ce, ssr.rgb, ssr.a), rad_c * env_s); // (`--car-rt`) the street it stands on as the trace finds it\n", 1);
     Some(format!(
         "enable wgpu_ray_query;\n{s}\nconst RT_PASS_GI: bool = false;\n{}\n{}",
         crate::rt_scene::blend_trace_wgsl(3),
-        crate::look::sf_select(include_str!("agents_rt.wgsl"))
+        crate::look::sf_select(crate::wgsl!("agents_rt.wgsl"))
+    ))
+}
+
+/// (`--car-rt-maps`) The cars' colour module `cars` with the maps' variant of the traced
+/// reflections in (agents_rt_maps.wgsl over agents_rt_common.wgsl, the maps' shape from
+/// agents_car_rt.rs): the paint's lacquer and base coat from the car's own map, glass and
+/// bare metal along one traced ray. Three splice points (`CAR_RT_TRACE_AT`, `CAR_RT_BASE_AT`,
+/// `CAR_RT_COAT_AT`); the paint's base coat reads its map across its own roughness, so
+/// `CAR_RT_ENV_AT` and `CAR_RT_SSR_AT` are left as they are. None when a splice point is
+/// not found: the cars then keep their pipelines.
+pub fn car_rt_maps_source(cars: &str) -> Option<String> {
+    if [CAR_RT_TRACE_AT, CAR_RT_BASE_AT, CAR_RT_COAT_AT].iter().any(|at| cars.matches(at).count() != 1) {
+        return None;
+    }
+    let s = cars
+        .replacen(CAR_RT_TRACE_AT, "    if (car_on && ag_is_car) {\n        ag_rt_prepare(in, g, car, (g.m.flags & AG_M_PAINT) != 0u || car.role == AG_ROLE_LIVERY); // (`--car-rt-maps`)\n    }\n", 1)
+        .replacen(CAR_RT_BASE_AT, &format!("{CAR_RT_BASE_AT}    indirect_s = ag_rt_base(indirect_s, rad * env_s, rough, fss, spec_occ); // (`--car-rt-maps`)\n"), 1)
+        .replacen(CAR_RT_COAT_AT, "        rad_c = ag_rt_coat(mix(rad_ce, ssr.rgb, ssr.a), rad_c * env_s); // (`--car-rt-maps`) the street it stands on as the map finds it\n", 1);
+    Some(format!(
+        "enable wgpu_ray_query;\n{s}\nconst RT_PASS_GI: bool = false;\n{}\n{}\n{}\n{}",
+        crate::rt_scene::blend_trace_wgsl(3),
+        car_rt_maps::probe_constants_wgsl(),
+        crate::look::sf_select(crate::wgsl!("agents_rt_common.wgsl")),
+        crate::look::sf_select(crate::wgsl!("agents_rt_maps.wgsl"))
     ))
 }
 
@@ -252,15 +322,26 @@ pub fn car_wgsl() -> String {
 }
 
 /// The people's ground occlusion's shader, appended to the agents' colour
-/// shader only with `--people-contact` (empty without it); with
-/// `--people-capsules` the capsules' in its place.
-pub fn people_contact_wgsl() -> &'static str {
+/// shader with `--people-contact` (default on; empty with `--no-people-contact`);
+/// with `--people-capsules` the capsules' shader in its place.
+pub fn people_contact_wgsl() -> String {
+    // Evaluate `// sf:INTERIOR_VOLUMES+` against `f.interior_volumes` (matching
+    // `agents_city_source()` where city-only `station`/`supermarket`/`interior_pbr`
+    // are cleared so `--subway-art --no-interior-volumes` strips `iv_eval` cleanly).
+    let mut f = crate::look::shader_features();
+    f.station = false;
+    f.supermarket = false;
+    f.interior_pbr = false;
     if people_capsules() {
-        include_str!("people_capsules.wgsl")
+        crate::look::with_shader_features(f, || crate::look::sf_select(crate::wgsl!("people_capsules.wgsl")))
     } else if people_contact() {
-        include_str!("people_contact.wgsl")
+        crate::look::with_shader_features(f, || crate::look::sf_select(crate::wgsl!("people_contact.wgsl"))).replacen(
+            "const PC_REACH_M: f32 = 45.0;",
+            &format!("const PC_REACH_M: f32 = {:.1};", people_contact_reach_m()),
+            1,
+        )
     } else {
-        ""
+        String::new()
     }
 }
 
@@ -419,7 +500,7 @@ const LT_HEAD_LENS_SHARE: f32 = 0.06;\n{}{}",
         REAR_LAMP_FULL_DEG.to_radians().cos(),
         eo_agents::vehicles::REAR_LAMP_PACK,
         rear_lamp_shape_fn("lt"),
-        include_str!("agents_lamps.wgsl")
+        crate::wgsl!("agents_lamps.wgsl")
     )
 }
 
@@ -447,6 +528,10 @@ const LT_HEAD_LENS_SHARE: f32 = 0.06;\n{}{}",
 /// compiled out: the full ground lobe below them, the sunlit street's bounce
 /// under a deck), brighter than a deck's shade round them.
 fn agents_city_source() -> String {
+    agents_city_source_for(crate::look::shader_features().interior_volumes, false)
+}
+
+fn agents_city_source_for(with_interior_volumes: bool, strip_car_features: bool) -> String {
     let f = crate::look::shader_features();
     // Building-only `// sf:AAA_BUILDINGS+` blocks in `look_light.wgsl` (roof roughness,
     // skyline-field shadows/reflections, facade bounce) never apply to vehicles or people;
@@ -454,6 +539,15 @@ fn agents_city_source() -> String {
     // under `--play` (`--quality high --structures --tunnels --car-finish`) while buildings,
     // skyline, and HLOD keep full `AAA_ALL`.
     let mut ag_f = f;
+    ag_f.interior_volumes = with_interior_volumes;
+    if strip_car_features {
+        ag_f.car_materials = false;
+        ag_f.car_reflections = false;
+        ag_f.car_lamps = false;
+        ag_f.car_wet = false;
+        ag_f.car_finish = false;
+        ag_f.car_signals = false;
+    }
     ag_f.aaa_buildings = 0;
     ag_f.unified_reflect = false;
     ag_f.window_sunlight = false;
@@ -481,6 +575,8 @@ fn agents_city_source() -> String {
     ag_f.park_upper_wear = false;
     ag_f.park_turf_fibres = false;
     ag_f.park_aaa = false;
+    // Direct UV0 maps belong to registered hero/park/market materials, never to a car or a person.
+    ag_f.uv0_maps = false;
     ag_f.supermarket = false;
     ag_f.interior_pbr = false;
     ag_f.escalators = false;
@@ -498,6 +594,7 @@ fn agents_city_source() -> String {
     // (`agents_rt.wgsl` splices into `agent-opaque-car-rt` via outer `shader_features()`).
     ag_f.rt_gi = false;
     ag_f.rt_reflect = false;
+    ag_f.path_trace = false;
     ag_f.rt_refine = false;
     ag_f.rt_shadows = false;
     ag_f.rt_contact = false;
@@ -508,6 +605,7 @@ fn agents_city_source() -> String {
     ag_f.shop_patrons = false;
     ag_f.air_lens = false;
     ag_f.cinematic_shaders = false;
+    ag_f.game_cinematic = false;
     ag_f.dof = false;
     ag_f.motion_blur = false;
     ag_f.bloom_karis = false;
@@ -516,13 +614,22 @@ fn agents_city_source() -> String {
     ag_f.auto_exposure_v2 = false;
     ag_f.photo_mode = false;
     ag_f.wire_light = false;
-    let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights) && f.tunnels;
-    let ambient = if f.car_finish && (f.car_signals || f.garage_lights) && f.tunnels {
+    let heavy_extra = f.tunnels || f.interior_volumes || (f.car_finish && (f.car_signals || f.garage_lights));
+    let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights || (with_interior_volumes && (people_shading() || people_bounce() || people_lamps()))) && heavy_extra;
+    let ambient = if ((f.car_finish && (f.car_signals || f.garage_lights || f.interior_volumes))
+        || (with_interior_volumes && (people_shading() || people_bounce() || people_lamps())))
+        && heavy_extra
+    {
         crate::ambient::ShaderLevels::Plane
     } else {
         crate::ambient::ShaderLevels::Full
     };
-    let shadows = if (f.car_signals || f.garage_lights) && f.tunnels {
+    let shadows = if (f.car_signals
+        || f.garage_lights
+        || (f.car_finish && f.interior_volumes)
+        || (with_interior_volumes && (people_shading() || people_bounce() || people_lamps())))
+        && heavy_extra
+    {
         crate::look::ShadowLevels::Near
     } else {
         crate::look::ShadowLevels::Full
@@ -530,6 +637,17 @@ fn agents_city_source() -> String {
     let mut src = crate::look::with_shader_features(ag_f, || {
         crate::look::city_shader_source_variant_probes(ambient, shadows, false)
     });
+    // Keep `SF_INTERIOR_VOLUMES` & `iv_eval` available for people (`people_contact.wgsl`,
+    // `people_capsules.wgsl`, `agent-opaque-people`) whenever `with_interior_volumes` is true,
+    // while cars (`AG_PIPE = 1u`, `with_interior_volumes = false`) omit the `iv_eval` loop
+    // so `agent-opaque` stays strictly below Apple AGX's MTLCompilerService IR limit.
+    if with_interior_volumes {
+        src = src.replacen("const SF_INTERIOR_VOLUMES: bool = false;", "const SF_INTERIOR_VOLUMES: bool = true;", 1);
+        if !src.contains("fn iv_eval(") {
+            src.push('\n');
+            src.push_str(crate::interior_volumes::WGSL);
+        }
+    }
     if metal_ir_guard {
         // (round 2 integration + Phase 4A) the cars' finish (`--car-finish`) or live
         // signals (`--car-signals`) with the bores (`--tunnels`) and the light track's
@@ -789,6 +907,27 @@ impl PrevAgentTracker {
     }
 }
 
+/// (`--car-rt`) What the cars' traced pipelines are made from (`AgentsGpu::enable_car_rt`):
+/// the cars' module source and the agents' groups 0, 1 and 2; with `--car-rt-maps` group 2
+/// carries the cars' maps (bindings 6-8: agents_rt_maps.wgsl), with its bind group and the maps.
+struct CarRtInit {
+    cars: String,
+    layouts: [wgpu::BindGroupLayout; 3],
+    maps: Option<CarRtMaps>,
+}
+
+/// (`--car-rt-maps`) The cars' group 2 with their maps, and the maps.
+struct CarRtMaps {
+    data_bg: wgpu::BindGroup,
+    probes: car_rt_maps::CarProbes,
+}
+
+/// (`--car-rt`) The cars' traced pipelines (opaque, glass) and (`--car-rt-maps`) the maps' compute pipeline.
+struct CarRtPipes {
+    draw: [wgpu::RenderPipeline; 2],
+    maps: Option<wgpu::ComputePipeline>,
+}
+
 pub struct AgentsGpu {
     enabled: AtomicBool,
     active: AtomicBool,
@@ -840,8 +979,8 @@ pub struct AgentsGpu {
     /// (`--car-rt`) the cars' module source and the agents' three group layouts the traced
     /// pipelines are made from (None without the switch, or without the cars' own pipelines),
     /// and those pipelines (opaque, glass; `enable_car_rt`, None if they could not be made).
-    car_rt_init: Option<(String, [wgpu::BindGroupLayout; 3])>,
-    car_rt: std::sync::OnceLock<Option<[wgpu::RenderPipeline; 2]>>,
+    car_rt_init: Option<CarRtInit>,
+    car_rt: std::sync::OnceLock<Option<CarRtPipes>>,
     pipes: AgentPipes,
     /// the velocity pipeline (single-sample renderers) and the model table the light gather reads.
     velocity: Option<wgpu::RenderPipeline>,
@@ -1555,12 +1694,12 @@ impl AgentsGpu {
 
         // Cull.
         // (`--npc-hero`) the heroes' claim on the camera view (`// sf:NPC_HERO+` blocks), compiled in only with it.
-        let cull_wgsl = crate::look::sf_select(include_str!("agents_cull.wgsl"));
-        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"), cull_wgsl);
+        let cull_wgsl = crate::look::sf_select(crate::wgsl!("agents_cull.wgsl"));
+        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", crate::wgsl!("agents_types.wgsl"), cull_wgsl);
         // the camera view after the pyramid (occlusion.wgsl's `hzb_occluded`).
         let hzb_src = format!(
             "{}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
-            include_str!("agents_types.wgsl"),
+            crate::wgsl!("agents_types.wgsl"),
             cull_wgsl,
             crate::occlusion::OCCLUSION_WGSL
         );
@@ -1617,9 +1756,12 @@ impl AgentsGpu {
         let cull_c = [compute_c("assign"), compute_c("offsets"), compute_c("scatter")];
 
         // Agent data (group 2 of the colour and shadow pipelines).
+        let vs = wgpu::ShaderStages::VERTEX;
         let data_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("agent-data-bgl"),
-            entries: &[entry(0, vf, ubuf), entry(1, vf, sbuf(true)), entry(2, vf, sbuf(true)), entry(3, vf, sbuf(true)), entry(4, vf, sbuf(true)), entry(5, vf, sbuf(true))],
+            // Bindings 3..=5 (`ag_meshes`, `ag_bones`, `ag_visible`) are vertex-only; keeping them
+            // out of FRAGMENT preserves headroom for `agent-car-rt-layout` under Metal's 29-buffer cap.
+            entries: &[entry(0, vf, ubuf), entry(1, vf, sbuf(true)), entry(2, vf, sbuf(true)), entry(3, vs, sbuf(true)), entry(4, vs, sbuf(true)), entry(5, vs, sbuf(true))],
         });
         let data_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("agent-data-bg"),
@@ -1684,11 +1826,11 @@ impl AgentsGpu {
             agents_city_source(),
             people_shading_wgsl(), // (`--people-shading`, `--people-bounce`) compiled out without them
             car_wgsl(), // (`--car-panels`, `--car-lamps`) the vehicles' generated constants
-            include_str!("agents_types.wgsl"),
-            include_str!("agents_common.wgsl"),
-            crate::look::sf_select(include_str!("agents_draw.wgsl")),
-            crate::look::sf_select(include_str!("sky_velocity.wgsl")), // sky
-            if contact_on { concat!("\n", include_str!("agents_contact.wgsl")) } else { "" }, // (`--car-contact`) only with it
+            crate::wgsl!("agents_types.wgsl"),
+            crate::wgsl!("agents_common.wgsl"),
+            crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+            crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")), // sky
+            if contact_on { format!("\n{}", crate::wgsl!("agents_contact.wgsl")) } else { String::new() }, // (`--car-contact`) only with it
             people_contact_wgsl() // (`--people-contact`) only with it
         );
         if npc_fade() {
@@ -1712,22 +1854,92 @@ impl AgentsGpu {
         let split = if split_pipes { person_mesh_split(lib) } else { None };
         let fs = if debug_ids { "agent_fs_ids" } else { "agent_fs" };
         let cars = if split_pipes && (split.is_some() || !has_atlas_side(lib)) { 1u32 } else { 0u32 };
-        let make_pipe_module = |pipe: u32| -> wgpu::ShaderModule {
-            let src = draw_src.replacen("const AG_PIPE: u32 = 0u;", &format!("const AG_PIPE: u32 = {pipe}u;"), 1);
+        // Cars (`AG_PIPE = 1u`) never enter subway stations or interior-volume buildings (garages
+        // use `GL_ENCLOSURE_EYE` and tunnels use the separate `bore` pipelines) and never draw
+        // people. Build the car-only module without `InteriorVolume`, people shading/bounce/lamps,
+        // or ground-contact entry points so `agent-opaque` and `agent-opaque-car-rt` stay well
+        // under Apple AGX's MTLCompilerService IR limit.
+        let cars_draw_src = (cars == 1).then(|| {
+            let mut car_sf = sf;
+            car_sf.interior_volumes = false;
+            car_sf.station = false;
+            car_sf.supermarket = false;
+            car_sf.interior_pbr = false;
+            let mut src = format!(
+                "{}\nconst SF_PEOPLE_SHADING: bool = false;\nconst SF_PEOPLE_BOUNCE: bool = false;\nconst SF_PEOPLE_LAMPS: bool = false;\n{}\n{}\n{}\n{}\n{}",
+                agents_city_source_for(false, false),
+                car_wgsl(),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::with_shader_features(car_sf, || crate::look::sf_select(crate::wgsl!("agents_draw.wgsl"))),
+                crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
+            );
+            if npc_fade() {
+                src = src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+            }
+            src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1)
+        });
+        // People (`AG_PIPE = 2u`) never draw vehicle paint/signals/lamps/panels; strip dead car
+        // code and ground-contact entry points from `agent-opaque-people` while keeping 100%
+        // `InteriorVolume` + `people_shading` + `people_bounce` + `people_lamps` active.
+        let make_people_module = || -> wgpu::ShaderModule {
+            let mut ppl_sf = sf;
+            ppl_sf.car_materials = false;
+            ppl_sf.car_reflections = false;
+            ppl_sf.car_lamps = false;
+            ppl_sf.car_wet = false;
+            ppl_sf.car_finish = false;
+            ppl_sf.car_signals = false;
+            let drl = DRL_CD / DRL_LENS_M2 / eo_sky::photometry::lux_per_unit();
+            let mut src = format!(
+                "{}\n{}\nconst SF_CAR_PANELS: bool = false;\nconst AG_CAR_DRL_DAY: f32 = {drl:.6};\n{}\n{}\n{}\n{}",
+                agents_city_source_for(sf.interior_volumes, true),
+                people_shading_wgsl(),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::with_shader_features(ppl_sf, || crate::look::sf_select(crate::wgsl!("agents_draw.wgsl"))),
+                crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
+            );
+            if npc_fade() {
+                src = src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+            }
+            let src = src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 2u;", 1);
             d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(src.into()) })
         };
-        let (opaque, glass) = if cars == 0 {
-            (pipes.make("agent-opaque", fs, false), pipes.make("agent-glass", fs, true))
-        } else {
-            let m = make_pipe_module(cars);
+        let (opaque, glass) = if let Some(car_src) = &cars_draw_src {
+            let m = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(car_src.as_str().into()) });
             (pipes.make_with_module(&m, "agent-opaque", fs, false), pipes.make_with_module(&m, "agent-glass", fs, true))
+        } else {
+            (pipes.make("agent-opaque", fs, false), pipes.make("agent-glass", fs, true))
         };
         let people_pipes = split.map(|k| {
-            let m = make_pipe_module(2);
+            let m = make_people_module();
             (k, pipes.make_with_module(&m, "agent-opaque-people", fs, false), pipes.make_with_module(&m, "agent-glass-people", fs, true))
         });
         // (`--car-rt`) the cars' own module (`AG_PIPE` 1) kept for their traced pipelines (`enable_car_rt`).
-        let car_rt_init = (sf.car_rt && cars == 1).then(|| (draw_src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1), [draw_bgl.clone(), look.main_bind_group_layout().clone(), data_bgl.clone()]));
+        // With `--car-rt-maps`, the cars' maps (agents_car_rt.rs) and the cars' group 2 with them (bindings 6-8).
+        let car_rt_init = (sf.car_rt && cars == 1).then(|| {
+            // (the car-only module above: no `InteriorVolume` or people code, below the Apple AGX IR limit)
+            let cars_src = cars_draw_src.expect("cars == 1 builds the car-only module");
+            if !car_rt_maps() {
+                return CarRtInit { cars: cars_src, layouts: [draw_bgl.clone(), look.main_bind_group_layout().clone(), data_bgl.clone()], maps: None };
+            }
+            let probes = car_rt_maps::CarProbes::new(d, &agents, &models, &lib.models);
+            let tex = |binding, sample_type| entry(binding, wgpu::ShaderStages::FRAGMENT, wgpu::BindingType::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false });
+            let unfiltered = wgpu::TextureSampleType::Float { filterable: false };
+            let maps_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("agent-data-car-rt-maps-bgl"),
+                // 3..=5 vertex-only as in `agent-data-bgl` (Metal's 29-buffer fragment cap)
+                entries: &[entry(0, vf, ubuf), entry(1, vf, sbuf(true)), entry(2, vf, sbuf(true)), entry(3, vs, sbuf(true)), entry(4, vs, sbuf(true)), entry(5, vs, sbuf(true)), tex(6, wgpu::TextureSampleType::Uint), tex(7, unfiltered), tex(8, unfiltered)],
+            });
+            let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
+            let data_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("agent-data-car-rt-maps-bg"),
+                layout: &maps_bgl,
+                entries: &[bge(0, &params), bge(1, &agents), bge(2, &models), bge(3, &meshes), bge(4, &bones), bge(5, &visible), view(6, &probes.slots_view), view(7, &probes.hi_view), view(8, &probes.lo_view)],
+            });
+            CarRtInit { cars: cars_src, layouts: [draw_bgl.clone(), look.main_bind_group_layout().clone(), maps_bgl], maps: Some(CarRtMaps { data_bg, probes }) }
+        });
         // the agents' screen motion for the temporal resolve (single-sample, no ids).
         let prev_vel_on = sf.taa_polish || sf.motion_blur;
         let (velocity, velocity_glass, vel_prev_buf, vel_prev_bg) = if sample_count == 1 && !debug_ids {
@@ -1870,7 +2082,7 @@ impl AgentsGpu {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: look.shadow_view_buffer(), offset: 0, size: Some(std::num::NonZeroU64::new(80).unwrap()) }),
             }],
         });
-        let mut shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
+        let mut shadow_src = format!("{}\n{}\n{}", crate::wgsl!("agents_types.wgsl"), crate::wgsl!("agents_common.wgsl"), crate::wgsl!("agents_shadow.wgsl"));
         if npc_fade() {
             shadow_src = shadow_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
         }
@@ -2087,6 +2299,9 @@ impl AgentsGpu {
             }
         }
         self.count.store(n as u32, Ordering::Relaxed);
+        if let Some(m) = self.car_rt_init.as_ref().and_then(|i| i.maps.as_ref()) {
+            m.probes.assign(queue, &agents[..n]); // (`--car-rt-maps`) which cars trace a map this frame
+        }
         self.bore_live.store(bored && self.bore.get().is_some(), Ordering::Relaxed);
         if let Some(prev_buf) = &self.vel_prev_buf {
             let mut tracker = self.prev_tracker.lock().unwrap();
@@ -2267,10 +2482,12 @@ impl AgentsGpu {
     /// splice point gone, the device refusing it), one line says so and the cars keep their
     /// pipelines: the frame as without the switch.
     pub fn enable_car_rt(&self, rt_bgl: &wgpu::BindGroupLayout) {
-        let Some((cars, [draw_bgl, look_bgl, data_bgl])) = &self.car_rt_init else { return };
+        let Some(init) = &self.car_rt_init else { return };
         self.car_rt.get_or_init(|| {
             let t0 = std::time::Instant::now();
-            let Some(src) = car_rt_source(cars) else {
+            let [draw_bgl, look_bgl, data_bgl] = &init.layouts;
+            let src = if init.maps.is_some() { car_rt_maps_source(&init.cars) } else { car_rt_source(&init.cars) };
+            let Some(src) = src else {
                 eprintln!("car-rt: off: a splice point for the traced reflections is missing from the agents' shader");
                 return None;
             };
@@ -2284,15 +2501,37 @@ impl AgentsGpu {
                 immediate_size: 0,
             });
             let fs = if self.pipes.debug_ids { "agent_fs_ids" } else { "agent_fs" };
-            let pipes = [self.pipes.make_with_layout(&layout, &module, "agent-opaque-car-rt", fs, false), self.pipes.make_with_layout(&layout, &module, "agent-glass-car-rt", fs, true)];
+            let draw = [self.pipes.make_with_layout(&layout, &module, "agent-opaque-car-rt", fs, false), self.pipes.make_with_layout(&layout, &module, "agent-glass-car-rt", fs, true)];
+            // (`--car-rt-maps`) the maps' compute pipeline: the traced scene at group 0, the maps at 1.
+            let maps = init.maps.as_ref().map(|m| {
+                let maps_src = car_rt_maps::probe_module_source();
+                let maps_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("agents_rt_probe.wgsl"), source: wgpu::ShaderSource::Wgsl(maps_src.as_str().into()) });
+                let maps_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("agent-car-rt-maps-layout"), bind_group_layouts: &[Some(rt_bgl), Some(&m.probes.bgl)], immediate_size: 0 });
+                d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("agent-car-rt-maps"),
+                    layout: Some(&maps_layout),
+                    module: &maps_module,
+                    entry_point: Some("ag_rt_probe"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            });
             let errors = [pollster::block_on(internal.pop()), pollster::block_on(validation.pop())];
             if let Some(e) = errors.iter().flatten().next() {
                 eprintln!("car-rt: off: the cars' traced pipelines could not be made: {e}");
                 return None;
             }
             crate::perf_log::log_shader("agent-car-rt", &src, t0.elapsed().as_secs_f64() * 1e3);
-            eprintln!("car-rt: on (the near cars' lacquer, glass and bare metal traced; pipelines made in {:.0} ms)", t0.elapsed().as_secs_f64() * 1e3);
-            Some(pipes)
+            if maps.is_some() {
+                eprintln!(
+                    "car-rt: on (the near cars' paint from their traced maps, {} at most (`--car-rt-maps`); glass and bare metal traced; pipelines made in {:.0} ms)",
+                    car_rt_maps::SLOTS,
+                    t0.elapsed().as_secs_f64() * 1e3
+                );
+            } else {
+                eprintln!("car-rt: on (the near cars' lacquer, glass and bare metal traced; pipelines made in {:.0} ms)", t0.elapsed().as_secs_f64() * 1e3);
+            }
+            Some(CarRtPipes { draw, maps })
         });
     }
 
@@ -2301,9 +2540,23 @@ impl AgentsGpu {
         self.car_rt.get().is_some_and(Option::is_some)
     }
 
-    /// (`--car-rt`) The cars' traced pipelines when they exist and the traced scene is bound this frame.
-    fn car_rt_pipes<'a>(&'a self, rt_bg: Option<&'a wgpu::BindGroup>) -> Option<(&'a [wgpu::RenderPipeline; 2], &'a wgpu::BindGroup)> {
-        Some((self.car_rt.get()?.as_ref()?, rt_bg?))
+    /// (`--car-rt`) The cars' traced pipelines, their group 2 (the agents' own, or with
+    /// `--car-rt-maps` the one with the maps) and the traced scene's group, when the pipelines
+    /// exist and the traced scene is bound this frame.
+    fn car_rt_pipes<'a>(&'a self, rt_bg: Option<&'a wgpu::BindGroup>) -> Option<(&'a [wgpu::RenderPipeline; 2], &'a wgpu::BindGroup, &'a wgpu::BindGroup)> {
+        let init = self.car_rt_init.as_ref()?;
+        let data = init.maps.as_ref().map_or(&self.data_bg, |m| &m.data_bg);
+        Some((&self.car_rt.get()?.as_ref()?.draw, data, rt_bg?))
+    }
+
+    /// (`--car-rt-maps`) This frame's cars' traced maps, before the city pass (`rt_bg`: the
+    /// traced scene's group, built for this view). Nothing without the switch.
+    pub fn encode_car_rt_maps(&self, enc: &mut wgpu::CommandEncoder, rt_bg: &wgpu::BindGroup) {
+        let (Some(init), Some(Some(p))) = (&self.car_rt_init, self.car_rt.get()) else { return };
+        let (Some(m), Some(pipe)) = (&init.maps, &p.maps) else { return };
+        if self.active.load(Ordering::Relaxed) {
+            m.probes.encode(enc, pipe, rt_bg);
+        }
     }
 
     /// Whether the bores' pipelines exist and this frame's agents hold one in a bore.
@@ -2326,6 +2579,9 @@ impl AgentsGpu {
 
     /// The camera's uniforms (after the look's update, which fitted this frame's cascades).
     pub fn update(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, seconds: f64) {
+        if let Some(m) = self.car_rt_init.as_ref().and_then(|i| i.maps.as_ref()) {
+            m.probes.set_eye(cam.eye); // (`--car-rt-maps`) the next upload ranks the cars from here
+        }
         let vp = cam.view_proj();
         let planes = frustum_planes(vp).map(|p| p.to_array());
         let alt = look.frame().model.sun.altitude_deg as f32;
@@ -2503,22 +2759,30 @@ impl AgentsGpu {
     pub fn draw_opaque_rt(&self, pass: &mut wgpu::RenderPass<'_>, look: &LookGpu, rt_bg: Option<&wgpu::BindGroup>) {
         if self.active.load(Ordering::Relaxed) {
             let rt = self.car_rt_pipes(rt_bg);
-            pass.set_pipeline(rt.map_or(&self.opaque, |(p, _)| &p[0]));
+            pass.set_pipeline(rt.map_or(&self.opaque, |(p, _, _)| &p[0]));
             pass.set_bind_group(0, &self.draw_bg, &[]);
             look.bind_main(pass);
-            pass.set_bind_group(2, &self.data_bg, &[]);
-            if let Some((_, bg)) = rt {
+            pass.set_bind_group(2, rt.map_or(&self.data_bg, |(_, data, _)| data), &[]);
+            if let Some((_, _, bg)) = rt {
                 pass.set_bind_group(3, bg, &[]);
             }
+            // (`--car-rt-maps`) the cars' group 2 differs from the agents' own: bound back after their draw
+            let rebind = rt.is_some_and(|(_, data, _)| !std::ptr::eq(data, &self.data_bg));
             pass.set_vertex_buffer(0, self.vbuf.slice(..));
             pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
             if let Some((k, people, _)) = &self.people_pipes {
                 // (`--car-finish`) the cars' meshes, then the people's in their own pipeline
                 pass.multi_draw_indexed_indirect(&self.cmds, 0, *k);
                 pass.set_pipeline(people);
+                if rebind {
+                    pass.set_bind_group(2, &self.data_bg, &[]);
+                }
                 pass.multi_draw_indexed_indirect(&self.cmds, *k as u64 * DRAW_ARGS_BYTES, self.mesh_count - k);
             } else {
                 pass.multi_draw_indexed_indirect(&self.cmds, 0, self.mesh_count);
+                if rebind {
+                    pass.set_bind_group(2, &self.data_bg, &[]);
+                }
             }
             // (`--tunnels`) the same list again for the agents in a bore (the first draw discarded them).
             if let Some(b) = self.bore.get().filter(|_| self.bore_live.load(Ordering::Relaxed)) {
@@ -2604,22 +2868,30 @@ impl AgentsGpu {
             return;
         }
         let rt = self.car_rt_pipes(rt_bg);
-        pass.set_pipeline(rt.map_or(&self.glass, |(p, _)| &p[1]));
+        pass.set_pipeline(rt.map_or(&self.glass, |(p, _, _)| &p[1]));
         pass.set_bind_group(0, &self.draw_bg, &[]);
         look.bind_main(pass);
-        pass.set_bind_group(2, &self.data_bg, &[]);
-        if let Some((_, bg)) = rt {
+        pass.set_bind_group(2, rt.map_or(&self.data_bg, |(_, data, _)| data), &[]);
+        if let Some((_, _, bg)) = rt {
             pass.set_bind_group(3, bg, &[]);
         }
+        // (`--car-rt-maps`) the cars' group 2 differs from the agents' own: bound back after their draw
+        let rebind = rt.is_some_and(|(_, data, _)| !std::ptr::eq(data, &self.data_bg));
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         if let Some((k, _, people)) = &self.people_pipes {
             // (`--car-finish`) the cars' glass and lenses, then the people's in their own pipeline
             pass.multi_draw_indexed_indirect(&self.cmds, self.mesh_count as u64 * DRAW_ARGS_BYTES, *k);
             pass.set_pipeline(people);
+            if rebind {
+                pass.set_bind_group(2, &self.data_bg, &[]);
+            }
             pass.multi_draw_indexed_indirect(&self.cmds, (self.mesh_count + k) as u64 * DRAW_ARGS_BYTES, self.mesh_count - k);
         } else {
             pass.multi_draw_indexed_indirect(&self.cmds, self.mesh_count as u64 * DRAW_ARGS_BYTES, self.mesh_count);
+            if rebind {
+                pass.set_bind_group(2, &self.data_bg, &[]);
+            }
         }
         if let Some(b) = self.bore.get().filter(|_| self.bore_live.load(Ordering::Relaxed)) {
             pass.set_pipeline(&b[1]);
@@ -2655,6 +2927,10 @@ impl AgentsGpu {
 
 #[cfg(test)]
 mod tests {
+    /// The people's switches (`set_people_contact`, `set_people_capsules`, ...) are process-wide:
+    /// the tests that flip them hold this so they do not flip them under one another.
+    static PEOPLE_SWITCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The fields of `struct <name> { ... };` in `src`, comments dropped.
     fn wgsl_fields(src: &str, name: &str) -> Vec<String> {
         let start = src.find(&format!("struct {name} {{")).unwrap_or_else(|| panic!("no struct {name}"));
@@ -2668,10 +2944,10 @@ mod tests {
     /// that misses a field reads every model past the first at the wrong stride.
     #[test]
     fn every_model_mirror_is_the_agent_model() {
-        let ag = wgsl_fields(include_str!("agents_types.wgsl"), "AgModel");
+        let ag = wgsl_fields(crate::wgsl!("agents_types.wgsl"), "AgModel");
         assert_eq!(ag.len(), 10, "AgModel fields: {ag:?}");
-        assert_eq!(wgsl_fields(include_str!("light_shadow.wgsl"), "LsAgModel"), ag, "light_shadow.wgsl LsAgModel");
-        assert_eq!(wgsl_fields(include_str!("sky_lights.wgsl"), "LtModel"), ag, "sky_lights.wgsl LtModel");
+        assert_eq!(wgsl_fields(crate::wgsl!("light_shadow.wgsl"), "LsAgModel"), ag, "light_shadow.wgsl LsAgModel");
+        assert_eq!(wgsl_fields(crate::wgsl!("sky_lights.wgsl"), "LtModel"), ag, "sky_lights.wgsl LtModel");
         assert_eq!(std::mem::size_of::<eo_agents::GpuModel>(), 144);
     }
 
@@ -2687,11 +2963,11 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {e:?}"));
         };
-        let types = include_str!("agents_types.wgsl");
+        let types = crate::wgsl!("agents_types.wgsl");
         for npc_hero in [false, true] {
             let f = crate::look::ShaderFeatures { npc_hero, ..crate::look::ShaderFeatures::NONE };
             crate::look::with_shader_features(f, || {
-                let cull = crate::look::sf_select(include_str!("agents_cull.wgsl"));
+                let cull = crate::look::sf_select(crate::wgsl!("agents_cull.wgsl"));
                 validate(&format!("cull (npc_hero={npc_hero})"), &format!("{types}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n"));
                 validate(
                     &format!("cull (hzb, npc_hero={npc_hero})"),
@@ -2702,7 +2978,7 @@ mod tests {
                 );
             });
         }
-        validate("shadow", &format!("{types}\n{}\n{}", include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl")));
+        validate("shadow", &format!("{types}\n{}\n{}", crate::wgsl!("agents_common.wgsl"), crate::wgsl!("agents_shadow.wgsl")));
         for (name, class) in [("AG_VEHICLE", eo_agents::CLASS_VEHICLE), ("AG_PERSON", eo_agents::CLASS_PERSON), ("AG_CREATURE", eo_agents::CLASS_CREATURE)] {
             assert!(types.contains(&format!("const {name}: u32 = {class}u;")), "{name}");
         }
@@ -2714,7 +2990,7 @@ mod tests {
     /// agents_draw.wgsl's bore constants are eo-agents' (`AGENT_IN_BORE`, the depth's shift and steps).
     #[test]
     fn the_shaders_bore_flags_are_the_feeds() {
-        let src = include_str!("agents_draw.wgsl");
+        let src = crate::wgsl!("agents_draw.wgsl");
         assert!(src.contains(&format!("const AG_IN_BORE: u32 = {}u;", eo_agents::AGENT_IN_BORE)), "AG_IN_BORE");
         assert!(src.contains(&format!("const AG_BORE_DEPTH_SHIFT: u32 = {}u;", eo_agents::BORE_DEPTH_SHIFT)), "AG_BORE_DEPTH_SHIFT");
         assert!(src.contains(&format!("const AG_BORE_DEPTH_QUANT: f32 = {:.1};", eo_agents::BORE_DEPTH_QUANT)), "AG_BORE_DEPTH_QUANT");
@@ -2725,7 +3001,7 @@ mod tests {
     #[test]
     fn the_shaders_car_roles_are_the_cooks() {
         use eo_agents::vehicles as v;
-        let src = include_str!("agents_draw.wgsl");
+        let src = crate::wgsl!("agents_draw.wgsl");
         assert!(src.contains(&format!("const AG_ROLE_SHIFT: u32 = {}u;", v::M_ROLE_SHIFT)), "AG_ROLE_SHIFT");
         for (name, role) in [
             ("GLASS", v::ROLE_GLASS),
@@ -2756,7 +3032,7 @@ mod tests {
     #[test]
     fn the_people_classes_read_back_from_the_cooks_roughness() {
         use eo_agents::rocketbox::{ROUGH_CLOTH, ROUGH_GEAR, ROUGH_GLASS, ROUGH_HAIR, ROUGH_HEAD, ROUGH_SKIN};
-        let src = include_str!("agents_draw.wgsl");
+        let src = crate::wgsl!("agents_draw.wgsl");
         let band = |name: &str| -> (f32, f32) {
             let line = src.lines().find(|l| l.starts_with(&format!("const {name}: vec2<f32> = vec2<f32>("))).unwrap_or_else(|| panic!("{name}"));
             let inner = &line[line.find("vec2<f32>(").unwrap() + 10..line.rfind(')').unwrap()];
@@ -2786,6 +3062,8 @@ mod tests {
     /// (the capsules' in the contact's place).
     #[test]
     fn the_people_shading_compiles_in_and_out() {
+        let _switches = PEOPLE_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_contact = super::people_contact();
         for mask in 0..32u32 {
             let (shading, bounce, contact, capsules, lamps) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0, mask & 8 != 0, mask & 16 != 0);
             super::set_people_shading(shading);
@@ -2803,10 +3081,10 @@ mod tests {
                 crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false),
                 konst,
                 super::car_wgsl(),
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                include_str!("sky_velocity.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                crate::wgsl!("sky_velocity.wgsl"),
                 super::people_contact_wgsl()
             );
             let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("people {mask}: {}", e.emit_to_string(&src)));
@@ -2814,7 +3092,7 @@ mod tests {
         }
         super::set_people_shading(false);
         super::set_people_bounce(false);
-        super::set_people_contact(false);
+        super::set_people_contact(prev_contact);
         super::set_people_capsules(false);
         super::set_people_lamps(false);
     }
@@ -2827,16 +3105,16 @@ mod tests {
                 crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false),
                 super::people_shading_wgsl(),
                 super::car_wgsl(),
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                include_str!("sky_velocity.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                crate::wgsl!("sky_velocity.wgsl"),
             );
             let mut shadow_src = format!(
                 "{}\n{}\n{}",
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                include_str!("agents_shadow.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::wgsl!("agents_shadow.wgsl"),
             );
             if on {
                 draw_src = draw_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
@@ -2866,10 +3144,10 @@ mod tests {
                 crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false),
                 super::people_shading_wgsl(),
                 konst,
-                include_str!("agents_types.wgsl"),
-                include_str!("agents_common.wgsl"),
-                crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                include_str!("sky_velocity.wgsl"),
+                crate::wgsl!("agents_types.wgsl"),
+                crate::wgsl!("agents_common.wgsl"),
+                crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                crate::wgsl!("sky_velocity.wgsl"),
             );
             let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("panels {on}: {}", e.emit_to_string(&src)));
             wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("panels {on}: {e:?}"));
@@ -2909,10 +3187,10 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
                 )
                 .replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1);
                 assert!(!cars.contains("ag_rt_") && !cars.contains("wgpu_ray_query"), "the agents' own module carries none of it");
@@ -2925,6 +3203,23 @@ mod tests {
                     .validate(&module)
                     .unwrap_or_else(|e| panic!("car-rt (refine {refine}): {e:?}"));
                 assert!(super::car_rt_source(&cars.replacen(super::CAR_RT_COAT_AT, "", 1)).is_none(), "a missing splice point leaves the cars as they were");
+                assert!(!src.contains("ag_rt_map_") && !src.contains("ag_rt_probe"), "--car-rt alone: none of the maps' code");
+                // (`--car-rt-maps`) the cars' module with the maps' variant, and the maps' compute module
+                let maps_src = super::car_rt_maps_source(&cars).expect("every splice point found (maps)");
+                for call in ["ag_rt_prepare(in, g, car,", "indirect_s = ag_rt_base(", "rad_c = ag_rt_coat(", "fn ag_rt_map_hi("] {
+                    assert_eq!(maps_src.matches(call).count(), 1, "maps: {call}");
+                }
+                assert!(!maps_src.contains("ag_rt_base_env("), "maps: the base coat reads its map, not the lobe's sky taps");
+                let module = wgpu::naga::front::wgsl::parse_str(&maps_src).unwrap_or_else(|e| panic!("car-rt maps variant (refine {refine}): {}", e.emit_to_string(&maps_src)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("car-rt maps variant (refine {refine}): {e:?}"));
+                assert!(super::car_rt_maps_source(&cars.replacen(super::CAR_RT_COAT_AT, "", 1)).is_none(), "maps: a missing splice point leaves the cars as they were");
+                let probe = super::car_rt_maps::probe_module_source();
+                let module = wgpu::naga::front::wgsl::parse_str(&probe).unwrap_or_else(|e| panic!("car-rt maps compute (refine {refine}): {}", e.emit_to_string(&probe)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("car-rt maps compute (refine {refine}): {e:?}"));
             });
         }
     }
@@ -2985,7 +3280,7 @@ mod tests {
     /// (`--people-capsules`) the shader's joints are eo-agents' capsule joints, in order.
     #[test]
     fn the_capsule_joints_are_the_libraries() {
-        let src = include_str!("people_capsules.wgsl");
+        let src = crate::wgsl!("people_capsules.wgsl");
         let j = eo_agents::people::CAPSULE_JOINTS;
         let list = j.iter().map(|j| format!("{j}u")).collect::<Vec<_>>().join(", ");
         assert!(src.contains(&format!("const PK_JOINTS: array<u32, {}> = array<u32, {}>({list});", j.len(), j.len())), "PK_JOINTS");
@@ -3068,10 +3363,103 @@ mod tests {
     /// (`--people-contact`) the shader's joints are eo-agents' contact joints, in order.
     #[test]
     fn the_contact_joints_are_the_libraries() {
-        let src = include_str!("people_contact.wgsl");
+        let src = crate::wgsl!("people_contact.wgsl");
         let list = eo_agents::people::CONTACT_JOINTS.iter().map(|j| format!("{j}u")).collect::<Vec<_>>().join(", ");
         assert!(src.contains(&format!("const PC_JOINTS: array<u32, {}> = array<u32, {}>({list});", eo_agents::people::CONTACT_JOINTS.len(), eo_agents::people::CONTACT_JOINTS.len())), "PC_JOINTS");
         assert!(src.contains(&format!("const PC_PARTS: u32 = {}u;", eo_agents::people::CONTACT_JOINTS.len())), "PC_PARTS");
+    }
+
+    /// (`--people-contact`, `--people-capsules`, `--interior-volumes`) Both ground shadow
+    /// shaders validate through Naga with and without `INTERIOR_VOLUMES` across medium,
+    /// station, supermarket, and `car_finish + tunnels` Metal IR guard permutations,
+    /// scaling `PC_REACH_M` (`45 m` medium / `90 m` high+) and keeping `iv_eval` strictly
+    /// gated behind `INTERIOR_VOLUMES`.
+    #[test]
+    fn people_contact_and_capsules_compose_with_and_without_interior_volumes() {
+        use crate::look::{AAA_ALL, ShaderFeatures, with_shader_features};
+        let _switches = PEOPLE_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_contact = super::people_contact();
+        let prev_capsules = super::people_capsules();
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+
+        let cases = [
+            ("medium/off", ShaderFeatures::NONE, false, super::PEOPLE_CONTACT_REACH_MEDIUM_M),
+            ("station/no-iv", ShaderFeatures { station: true, interior_volumes: false, ..ShaderFeatures::NONE }, false, super::PEOPLE_CONTACT_REACH_MEDIUM_M),
+            ("medium/iv", ShaderFeatures { interior_volumes: true, ..ShaderFeatures::NONE }, true, super::PEOPLE_CONTACT_REACH_MEDIUM_M),
+            ("high+station/iv", ShaderFeatures { interior_volumes: true, station: true, escalators: true, aaa_buildings: AAA_ALL, ..ShaderFeatures::ALL }, true, super::PEOPLE_CONTACT_REACH_HIGH_M),
+            (
+                "play+market+tunnels/iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    supermarket: true,
+                    interior_pbr: true,
+                    car_finish: true,
+                    structures: true,
+                    tunnels: true,
+                    aaa_buildings: AAA_ALL,
+                    ..ShaderFeatures::ALL
+                },
+                true,
+                super::PEOPLE_CONTACT_REACH_HIGH_M,
+            ),
+        ];
+
+        for (label, f, expect_iv, expect_reach) in cases {
+            with_shader_features(f, || {
+                assert_eq!(super::people_contact_reach_m(), expect_reach, "{label}: reach");
+                for capsules in [false, true] {
+                    super::set_people_contact(true);
+                    super::set_people_capsules(capsules);
+                    let contact_wgsl = super::people_contact_wgsl();
+                    let mode = if capsules { "capsules" } else { "contact" };
+                    assert!(!contact_wgsl.contains("// sf:INTERIOR_VOLUMES"), "{label}/{mode}: unresolved sf marker");
+                    assert_eq!(contact_wgsl.contains("iv_eval(g)"), expect_iv, "{label}/{mode}: iv_eval gate");
+                    if !capsules {
+                        assert!(
+                            contact_wgsl.contains(&format!("const PC_REACH_M: f32 = {expect_reach:.1};")),
+                            "{label}/{mode}: expected PC_REACH_M = {expect_reach:.1}"
+                        );
+                        assert!(contact_wgsl.contains("fn pc_in_frustum("), "{label}/{mode}: frustum cull");
+                        assert!(contact_wgsl.contains("fn pc_lamp_sphere("), "{label}/{mode}: dominant local light shadow");
+                    } else {
+                        assert!(contact_wgsl.contains("fn pk_in_frustum("), "{label}/{mode}: frustum cull");
+                    }
+                    let src = format!(
+                        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                        super::agents_city_source(),
+                        super::people_shading_wgsl(),
+                        super::car_wgsl(),
+                        crate::wgsl!("agents_types.wgsl"),
+                        crate::wgsl!("agents_common.wgsl"),
+                        crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                        crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
+                        contact_wgsl,
+                    );
+                    assert_eq!(src.contains("fn iv_eval("), expect_iv, "{label}/{mode}: agents_city_source iv_eval");
+                    assert_eq!(src.matches("fn iv_eval(").count(), usize::from(expect_iv), "{label}/{mode}: no duplicate iv_eval");
+                    validate(&format!("{label}/{mode}"), &src);
+                }
+            });
+        }
+
+        // Kill-switch restores empty WGSL and disables ground pass.
+        super::set_people_contact(false);
+        super::set_people_capsules(false);
+        assert!(!super::people_ground_pass());
+        assert!(super::people_contact_wgsl().is_empty());
+
+        super::set_people_contact(prev_contact);
+        super::set_people_capsules(prev_capsules);
     }
 
     /// (`--car-lamps`) the light gather composes with the cars' rear lamps compiled in and out; its
@@ -3085,7 +3473,7 @@ mod tests {
         for (on, f) in [(false, none), (true, crate::look::ShaderFeatures { car_materials: true, car_lamps: true, cinematic: true, ..none }), (false, crate::look::ShaderFeatures { cinematic: true, ..none }), (true, all_rear), (false, crate::look::ShaderFeatures { car_lamps: false, ..all_rear })] {
             crate::look::with_shader_features(f, || {
                 // as sky.rs composes the gather's module (the night track's units, lenses and rear lamps with it)
-                let src = format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", include_str!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(f.cinematic) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), include_str!("sky_lights.wgsl"));
+                let src = format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", crate::wgsl!("sky_common.wgsl"), crate::sky::sea_wgsl(), crate::shop_lights::wgsl() + &crate::sky::cine_lamps_wgsl(f.cinematic) + &crate::sky::night_photometry_wgsl() + &crate::sky::lamp_bounce_wgsl() + &crate::sky::lamp_units_wgsl(), crate::wgsl!("sky_lights.wgsl"));
                 assert!(src.contains(&format!("const LT_CAR_LAMPS: bool = {on};")), "the constant follows the feature");
                 use wgpu::naga;
                 let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("the gather ({on}): {}", e.emit_to_string(&src)));
@@ -3093,7 +3481,7 @@ mod tests {
             });
         }
         assert!(![0, 1, 3, crate::shop_lights::SHOP_LIGHT_KIND, crate::sky::BOUNCE_LIGHT_KIND, crate::sky::SIGNAL_LIGHT_KIND, crate::sky::REAR_LIGHT_KIND, crate::sky_reflect::LAMP_KIND].contains(&super::REAR_LAMP_KIND), "a kind of its own");
-        assert!(include_str!("sky_light.wgsl").contains("const SKY_CINE_STREAK_HEAD_LENS: f32 = 0.06;"), "LT_HEAD_LENS_SHARE");
+        assert!(crate::wgsl!("sky_light.wgsl").contains("const SKY_CINE_STREAK_HEAD_LENS: f32 = 0.06;"), "LT_HEAD_LENS_SHARE");
         assert!(super::car_lamps_wgsl().contains("const LT_HEAD_LENS_SHARE: f32 = 0.06;"));
         assert!(super::REAR_LAMP_FULL_DEG < super::REAR_LAMP_EDGE_DEG && super::TAIL_LAMP_CD < super::STOP_LAMP_CD);
         assert!(super::REAR_LAMP_SPREAD_V_DEG < super::REAR_LAMP_SPREAD_H_DEG && super::REAR_LAMP_FLOOR > 0.0 && super::REAR_LAMP_FLOOR < 0.2);
@@ -3103,7 +3491,7 @@ mod tests {
     fn car_signals_flags_and_shaders_validate() {
         use crate::look::{ShaderFeatures, with_shader_features};
         // Verify locked traffic signal & incident flag bits match WGSL declarations.
-        let types_wgsl = include_str!("agents_types.wgsl");
+        let types_wgsl = crate::wgsl!("agents_types.wgsl");
         for (name, val) in [
             ("AG_FLAG_BRAKING", super::FLAG_BRAKING),
             ("AG_FLAG_STOPPED", super::FLAG_STOPPED),
@@ -3123,14 +3511,16 @@ mod tests {
         ] {
             assert!(types_wgsl.contains(&format!("const {name}: u32 = {val}u;")), "missing {name} = {val}");
         }
-        assert!(include_str!("agents_draw.wgsl").contains("return SF_CAR_SIGNALS && (ag.misc.z & 16u) != 0u;"), "--no-injury-fx runtime bit 4 gate");
-        assert!(include_str!("agents_draw.wgsl").contains("if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars())"), "ag_sig_lamp_eval must be gated to car pipelines");
+        assert!(crate::wgsl!("agents_draw.wgsl").contains("return SF_CAR_SIGNALS && (ag.misc.z & 16u) != 0u;"), "--no-injury-fx runtime bit 4 gate");
+        assert!(crate::wgsl!("agents_draw.wgsl").contains("if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars())"), "ag_sig_lamp_eval must be gated to car pipelines");
 
         let sb = ShaderFeatures { soft_shadows: true, occluder_light: true, car_signals: true, structures: true, tunnels: true, ..ShaderFeatures::NONE };
         let sb_src = with_shader_features(sb, super::agents_city_source);
         assert!(sb_src.contains("const LK_SHADOW_SOFT: bool = false;") && sb_src.contains("const SF_OCCLUDER_LIGHT: bool = false;"), "car_signals + tunnels must trigger the Metal IR guard in agents_city_source");
         let sb_no_tunnels = with_shader_features(ShaderFeatures { tunnels: false, ..sb }, super::agents_city_source);
         assert!(sb_no_tunnels.contains("const LK_SHADOW_SOFT: bool = true;") && sb_no_tunnels.contains("const SF_OCCLUDER_LIGHT: bool = true;"), "car_signals without tunnels keeps soft shadows and occluder light");
+        let sb_iv_no_tunnels = with_shader_features(ShaderFeatures { tunnels: false, interior_volumes: true, ..sb }, super::agents_city_source);
+        assert!(sb_iv_no_tunnels.contains("const LK_SHADOW_SOFT: bool = false;") && sb_iv_no_tunnels.contains("const SF_OCCLUDER_LIGHT: bool = false;") && sb_iv_no_tunnels.contains("const SF_INTERIOR_VOLUMES: bool = true;"), "car_signals + interior_volumes without tunnels must trigger the Metal IR guard while keeping SF_INTERIOR_VOLUMES");
 
         let validate = |label: &str, src: &str| {
             let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
@@ -3150,24 +3540,24 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    include_str!("sky_velocity.wgsl"),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::wgsl!("sky_velocity.wgsl"),
                 );
                 assert_eq!(draw_src.contains("fn ag_sig_lamp_eval"), f.car_signals, "draw strip mismatch for {label}");
                 validate(&format!("agents-draw-{label}"), &draw_src);
 
                 let gather_src = format!(
                     "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
-                    include_str!("sky_common.wgsl"),
+                    crate::wgsl!("sky_common.wgsl"),
                     crate::sky::sea_wgsl(),
                     crate::shop_lights::wgsl()
                         + &crate::sky::cine_lamps_wgsl(f.cinematic)
                         + &crate::sky::night_photometry_wgsl()
                         + &crate::sky::lamp_bounce_wgsl()
                         + &crate::sky::lamp_units_wgsl(),
-                    include_str!("sky_lights.wgsl")
+                    crate::wgsl!("sky_lights.wgsl")
                 );
                 assert!(gather_src.contains(&format!("const LT_CAR_SIGNALS: bool = {};", f.car_signals)), "gather const for {label}");
                 validate(&format!("sky-lights-{label}"), &gather_src);
@@ -3330,10 +3720,10 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
                 )
             });
             assert_eq!(src.contains("struct AgPrevAgent"), expect_prev, "{label}");
@@ -3361,18 +3751,18 @@ mod tests {
         };
         for npc_hero in [false, true] {
             with_shader_features(ShaderFeatures { npc_hero, ..ShaderFeatures::NONE }, || {
-                let cull = crate::look::sf_select(include_str!("agents_cull.wgsl"));
-                let cull_src = format!("{}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"));
+                let cull = crate::look::sf_select(crate::wgsl!("agents_cull.wgsl"));
+                let cull_src = format!("{}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", crate::wgsl!("agents_types.wgsl"));
                 validate(&format!("agents-cull (npc_hero={npc_hero})"), &cull_src);
                 let hzb_src = format!(
                     "{}\n{cull}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
-                    include_str!("agents_types.wgsl"),
+                    crate::wgsl!("agents_types.wgsl"),
                     crate::occlusion::OCCLUSION_WGSL
                 );
                 validate(&format!("agents-cull-hzb (npc_hero={npc_hero})"), &hzb_src);
             });
         }
-        let shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
+        let shadow_src = format!("{}\n{}\n{}", crate::wgsl!("agents_types.wgsl"), crate::wgsl!("agents_common.wgsl"), crate::wgsl!("agents_shadow.wgsl"));
         validate("agents-shadow", &shadow_src);
         for soft in [false, true] {
             let f = ShaderFeatures { soft_shadows: soft, car_materials: true, car_wet: true, car_finish: true, cinematic: true, ..ShaderFeatures::NONE };
@@ -3382,11 +3772,11 @@ mod tests {
                     super::agents_city_source(),
                     super::people_shading_wgsl(),
                     super::car_wgsl(),
-                    include_str!("agents_types.wgsl"),
-                    include_str!("agents_common.wgsl"),
-                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
-                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
-                    include_str!("agents_contact.wgsl"),
+                    crate::wgsl!("agents_types.wgsl"),
+                    crate::wgsl!("agents_common.wgsl"),
+                    crate::look::sf_select(crate::wgsl!("agents_draw.wgsl")),
+                    crate::look::sf_select(crate::wgsl!("sky_velocity.wgsl")),
+                    crate::wgsl!("agents_contact.wgsl"),
                 );
                 validate(&format!("agents-draw-contact-soft-{soft}"), &draw_contact_src);
             });

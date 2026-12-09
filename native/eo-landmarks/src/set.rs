@@ -99,6 +99,10 @@ pub struct LandmarkSet {
     pub berths: Vec<crate::floating_docks::Berth>,
     /// the walkable landmark decks drawn (access.rs; None with `Options::access` off).
     pub access: Option<std::sync::Arc<crate::access::AccessSet>>,
+    /// Citywide inland water bodies (inland_water.rs): spatial index, water levels,
+    /// terrain depression (`ground_under_water`), and bank-SDF query (`inland_water_at`).
+    /// `None` when `Options::citywide_lakes` is off.
+    pub inland_water: Option<std::sync::Arc<crate::inland_water::InlandWater>>,
 }
 
 /// what the set builds beyond the first landmarks slice. All on
@@ -126,6 +130,12 @@ pub struct Options {
     /// The landmarks' walkable decks (access.rs): their floors, railings,
     /// glazing and lamps, and the tower bands they open (`--no-landmark-access`).
     pub access: bool,
+    /// Citywide inland water bodies (inland_water.rs): all 72 SF lakes, lagoons,
+    /// ponds, reservoirs and basins (`--no-citywide-lakes`).
+    pub citywide_lakes: bool,
+    /// Exclude Golden Gate Park's 29 lakes from citywide inland water so GGP's own
+    /// `park::Park` module can render them without duplicate geometry or z-fighting.
+    pub citywide_lakes_exclude_ggp: bool,
 }
 
 static TOWERS2_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -153,6 +163,8 @@ impl Default for Options {
             towers2: TOWERS2_ON.load(std::sync::atomic::Ordering::Relaxed),
             skyline: SKYLINE_ON.load(std::sync::atomic::Ordering::Relaxed),
             access: true,
+            citywide_lakes: true,
+            citywide_lakes_exclude_ggp: false,
         }
     }
 }
@@ -160,7 +172,7 @@ impl Default for Options {
 impl Options {
     /// As the first landmarks slice built the set.
     pub fn off() -> Self {
-        Self { cove_detail: false, waterfront: false, floating_docks: false, buildings: false, lights: false, bridge_detail: false, towers2: false, skyline: false, access: false }
+        Self { cove_detail: false, waterfront: false, floating_docks: false, buildings: false, lights: false, bridge_detail: false, towers2: false, skyline: false, access: false, citywide_lakes: false, citywide_lakes_exclude_ggp: false }
     }
 }
 
@@ -694,11 +706,23 @@ impl LandmarkSet {
         if opts.buildings {
             ids.extend(crate::towers::BUILDING_IDS);
         }
-        let (built, skyline) = std::thread::scope(|s| {
+        let (built, skyline, inland_water_built) = std::thread::scope(|s| {
             // the named skyline towers (skyline.rs) beside the landmarks.
             let sky = opts.skyline.then(|| s.spawn(|| crate::skyline::build_all(repo_root, height_at)));
             // the groves round Coit and Sutro towers (grove.rs; `--no-grove`).
             let grove = (opts.buildings && crate::grove::grove_on()).then(|| s.spawn(|| crate::grove::build_all(repo_root, height_at, ca)));
+            // citywide inland water bodies (inland_water.rs; `--no-citywide-lakes`).
+            let iw = opts.citywide_lakes.then(|| {
+                s.spawn(|| -> Result<(crate::inland_water::InlandWater, Vec<Structure>)> {
+                    let water = crate::inland_water::InlandWater::load_with(
+                        repo_root,
+                        height_at,
+                        opts.citywide_lakes_exclude_ggp,
+                    )?;
+                    let meshes = water.structures();
+                    Ok((water, meshes))
+                })
+            });
             let hs: Vec<_> = ids
                 .iter()
                 .map(|id| {
@@ -735,7 +759,8 @@ impl LandmarkSet {
                     (Some(e @ Err(_)), _) | (Some(Ok(_)), e @ Err(_)) => e,
                 });
             }
-            (built, skyline)
+            let inland_water_built = iw.map(|h| h.join().expect("inland water build thread panicked"));
+            (built, skyline, inland_water_built)
         });
         let mut tower_lights: Vec<LandmarkLight> = Vec::new();
         let mut landmarks: Vec<Landmark> = Vec::new();
@@ -966,6 +991,14 @@ impl LandmarkSet {
         } else {
             None
         };
+        let inland_water = match inland_water_built {
+            Some(res) => {
+                let (iw, meshes) = res?;
+                structures.extend(meshes);
+                Some(std::sync::Arc::new(iw))
+            }
+            None => None,
+        };
         Ok(Self {
             landmarks,
             lights,
@@ -985,6 +1018,7 @@ impl LandmarkSet {
             docks_built,
             berths,
             access,
+            inland_water,
         })
     }
 
@@ -1018,6 +1052,42 @@ impl LandmarkSet {
         band_m: f64,
         bay_tones: bool,
     ) -> Result<PlazaReport> {
+        self.add_plazas_impl(repo_root, building_at, footprints, level_at, paved_at, None, band_m, bay_tones, false)
+    }
+
+    /// Like [`add_plazas_with`], with exact 2D clipping against street/sidewalk
+    /// outer-edge segments (`clip_segments_for`), hard-paving exclusion
+    /// (`paved_hard_at`, excluding `Layer::Verge`), flush boundary elevation
+    /// welding to adjacent sidewalks, and vertical concrete perimeter skirts
+    /// where an exposed plaza edge sits above lower open ground.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_plazas_stitched(
+        &mut self,
+        repo_root: &std::path::Path,
+        building_at: &dyn Fn(f64, f64) -> bool,
+        footprints: &[Vec<[f64; 2]>],
+        level_at: &(dyn Fn(f64, f64) -> f64 + Sync),
+        paved_hard_at: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        clip_segments_for: &dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>,
+        band_m: f64,
+        bay_tones: bool,
+    ) -> Result<PlazaReport> {
+        self.add_plazas_impl(repo_root, building_at, footprints, level_at, paved_hard_at, Some(clip_segments_for), band_m, bay_tones, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_plazas_impl(
+        &mut self,
+        repo_root: &std::path::Path,
+        building_at: &dyn Fn(f64, f64) -> bool,
+        footprints: &[Vec<[f64; 2]>],
+        level_at: &(dyn Fn(f64, f64) -> f64 + Sync),
+        paved_at: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        clip_segments_for: Option<&dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>>,
+        band_m: f64,
+        bay_tones: bool,
+        stitch: bool,
+    ) -> Result<PlazaReport> {
         let t0 = Instant::now();
         let js = LandmarksJs::get();
         let os = &js.open_space;
@@ -1041,7 +1111,22 @@ impl LandmarkSet {
             .collect();
         lap(&mut stage_ms[2]);
         let bay = os.plaza_unit.max(0.5) * os.plaza_bay_units.max(1.0);
-        let pieces = crate::plaza::pieces(&plan, bay, &fps);
+        let pad = crate::plaza::WELD_REACH_M + 0.5;
+        let plaza_clips: Vec<Vec<[f64; 4]>> = match clip_segments_for {
+            Some(f) => plan
+                .plazas
+                .iter()
+                .map(|p| {
+                    f(p.bounds.min_x - pad, p.bounds.min_z - pad, p.bounds.max_x + pad, p.bounds.max_z + pad)
+                        .into_iter()
+                        .filter(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]) > 1e-6)
+                        .map(|(a, b)| [a[0], a[1], b[0], b[1]])
+                        .collect()
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let pieces = crate::plaza::pieces_with_segments(&plan, bay, &fps, &plaza_clips);
         lap(&mut stage_ms[3]);
         let hex = |s: &str| u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0);
         let tone = |style: &str| crate::geometry::srgb_hex(hex(os.colors.get(&format!("plaza{}{}", &style[..1].to_uppercase(), &style[1..])).or(os.colors.get("path")).map(|s| s.as_str()).unwrap_or("#808080")));
@@ -1094,18 +1179,32 @@ impl LandmarkSet {
 
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
         let chunk = pieces.len().div_ceil(threads).max(1);
+        let clips_ref = &plaza_clips;
         let lifted: Vec<Vec<(Vec<[f64; 2]>, Vec<[f64; 3]>)>> = std::thread::scope(|s| {
             let hs: Vec<_> = pieces
                 .chunks(chunk)
                 .map(|part| {
                     s.spawn(move || {
                         part.iter()
-                            .map(|(_, piece)| {
+                            .map(|(pi, piece)| {
                                 let mut kept = Vec::new();
                                 collect_uncovered(piece, 2, level_at, paved_at, band_m, &mut kept);
+                                // (stitched) each kept vertex welded flush to the sidewalk beside it.
+                                let segs: &[[f64; 4]] = clips_ref.get(*pi).map(|v| v.as_slice()).unwrap_or(&[]);
                                 kept.into_iter()
                                     .map(|sub| {
-                                        let pts3 = sub.iter().map(|p| [p[0], level_at(p[0], p[1]), p[1]]).collect();
+                                        let pts3 = sub
+                                            .iter()
+                                            .map(|p| {
+                                                let base_y = level_at(p[0], p[1]);
+                                                let y = if stitch {
+                                                    crate::plaza::weld_vertex_y(p[0], p[1], base_y, segs, paved_at)
+                                                } else {
+                                                    base_y
+                                                };
+                                                [p[0], y, p[1]]
+                                            })
+                                            .collect();
                                         (sub, pts3)
                                     })
                                     .collect::<Vec<_>>()
@@ -1119,6 +1218,18 @@ impl LandmarkSet {
         let mut positions: Vec<[f64; 3]> = Vec::new();
         let mut colours: Vec<[f64; 3]> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
+        let mut skirts = MeshArrays::new("plaza-curb-skirt");
+        let skirt_col = crate::geometry::srgb_hex(js.shore.wall_srgb);
+        let facing = |m: &mut MeshArrays, q: [[f64; 3]; 4], want: [f64; 3], c: crate::geometry::Rgb| {
+            let (u, v) = ([q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], [q[3][0] - q[0][0], q[3][1] - q[0][1], q[3][2] - q[0][2]]);
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            if n[0] * want[0] + n[1] * want[1] + n[2] * want[2] >= 0.0 {
+                m.quad(q[0], q[1], q[2], q[3], c);
+            } else {
+                m.quad(q[3], q[2], q[1], q[0], c);
+            }
+        };
+        let mut slab_meshes: std::collections::BTreeMap<usize, (Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<u32>)> = std::collections::BTreeMap::new();
         let (mut laid, mut covered) = (0usize, 0usize);
         for ((pi, _orig_piece), subs) in pieces.iter().zip(lifted) {
             if subs.is_empty() {
@@ -1127,7 +1238,18 @@ impl LandmarkSet {
             }
             for (piece, lifted) in subs {
                 let mut c = tone(&plan.plazas[*pi].style);
-                if bay_tones {
+                // (`--no-plaza-surveys` off) a surveyed slab plaza in a structure of its own
+                // (its survey record in the name: the renderer lays that record's slabs), in its
+                // style's tone: the slabs' own tones are the record's (cc0.wgsl
+                // `cc0_plaza_slabs`), not the JS bays' (4.8 m, a paver style's unit tone).
+                let slab_buf;
+                let (positions, colours, indices) = if plan.plazas[*pi].slab_survey.is_some() {
+                    slab_buf = slab_meshes.entry(*pi).or_insert_with(|| (Vec::new(), Vec::new(), Vec::new()));
+                    (&mut slab_buf.0, &mut slab_buf.1, &mut slab_buf.2)
+                } else {
+                    (&mut positions, &mut colours, &mut indices)
+                };
+                if bay_tones && plan.plazas[*pi].slab_survey.is_none() {
                     // each bay's own tone (street-surface-v2.js `emitPavedPlazas`:
                     // `1 + ((hash32('plaza:<id>:<A.k>:<C.k>:00') % 41) - 20) / 20 x plazaUnitTone` on
                     // the style's sRGB tone), the bay found from the piece's centre in the plaza frame.
@@ -1142,16 +1264,17 @@ impl LandmarkSet {
                     c = c.map(|v| lin((srgb(v) * jitter).min(1.0)));
                 }
                 let base = positions.len() as u32;
-                for p in lifted {
+                for &p in &lifted {
                     positions.push(p);
                     colours.push(c);
                 }
                 // A convex piece, wound either way: fan it facing up (the sign of
                 // the whole ring's area, as a cut can leave its first three points in line).
-                let up = (0..piece.len()).map(|i| {
+                let signed_area = (0..piece.len()).map(|i| {
                     let (a, b) = (piece[i], piece[(i + 1) % piece.len()]);
                     a[0] * b[1] - b[0] * a[1]
-                }).sum::<f64>() < 0.0;
+                }).sum::<f64>();
+                let up = signed_area < 0.0;
                 for k in 1..piece.len() as u32 - 1 {
                     if up {
                         indices.extend_from_slice(&[base, base + k, base + k + 1]);
@@ -1159,23 +1282,86 @@ impl LandmarkSet {
                         indices.extend_from_slice(&[base, base + k + 1, base + k]);
                     }
                 }
+                if stitch {
+                    let n_verts = piece.len();
+                    for i in 0..n_verts {
+                        let j = (i + 1) % n_verts;
+                        let (a, b) = (piece[i], piece[j]);
+                        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                        let len = dx.hypot(dz);
+                        if len < 1e-4 {
+                            continue;
+                        }
+                        let out_n = if signed_area > 0.0 { [dz / len, -dx / len] } else { [-dz / len, dx / len] };
+                        let probe = [(a[0] + b[0]) * 0.5 + out_n[0] * 0.15, (a[1] + b[1]) * 0.5 + out_n[1] * 0.15];
+                        if building_at(probe[0], probe[1]) {
+                            continue;
+                        }
+                        let probe_paved = paved_at(probe[0], probe[1]);
+                        let probe_level = level_at(probe[0], probe[1]);
+                        if plan.region_at(probe[0], probe[1]) == Some(*pi) && !probe_paved.is_some_and(|h| h - probe_level <= band_m) {
+                            continue;
+                        }
+                        let (ya, yb) = (lifted[i][1], lifted[j][1]);
+                        let (bot_a, bot_b) = match probe_paved {
+                            Some(walk_y) if 0.5 * (ya + yb) > walk_y + 0.05 => (walk_y - 0.10, walk_y - 0.10),
+                            Some(_) => continue,
+                            None => (ya - crate::plaza::SKIRT_DROP_M, yb - crate::plaza::SKIRT_DROP_M),
+                        };
+                        facing(
+                            &mut skirts,
+                            [[a[0], bot_a, a[1]], [b[0], bot_b, b[1]], [b[0], yb, b[1]], [a[0], ya, a[1]]],
+                            [out_n[0], 0.0, out_n[1]],
+                            skirt_col,
+                        );
+                    }
+                }
                 laid += 1;
             }
         }
-        let mut mesh = flat_mesh("plaza-paving", &positions, &indices, [1.0; 3]);
-        // flat_mesh unshares the vertices; give each its piece's tone.
-        for (t, tri) in indices.chunks_exact(3).enumerate() {
-            for (k, &i) in tri.iter().enumerate() {
-                let c = colours[i as usize];
-                let v = 3 * t + k;
-                mesh.colors[3 * v..3 * v + 3].copy_from_slice(&[c[0] as f32, c[1] as f32, c[2] as f32]);
+        let toned = |name: &str, positions: &[[f64; 3]], colours: &[[f64; 3]], indices: &[u32]| {
+            let mut mesh = flat_mesh(name, positions, indices, [1.0; 3]);
+            // flat_mesh unshares the vertices; give each its piece's tone.
+            for (t, tri) in indices.chunks_exact(3).enumerate() {
+                for (k, &i) in tri.iter().enumerate() {
+                    let c = colours[i as usize];
+                    let v = 3 * t + k;
+                    mesh.colors[3 * v..3 * v + 3].copy_from_slice(&[c[0] as f32, c[1] as f32, c[2] as f32]);
+                }
             }
-        }
+            mesh
+        };
+        let mesh = toned("plaza-paving", &positions, &colours, &indices);
+        let slab_meshes: Vec<(String, _)> = slab_meshes
+            .iter()
+            .map(|(pi, (p, c, i))| {
+                let name = crate::plaza::slab_paving_name(plan.plazas[*pi].slab_survey.expect("a slab plaza's record"));
+                let m = toned(&name, p, c, i);
+                (name, m)
+            })
+            .collect();
+        let skirt_mesh = skirts.freeze();
         lap(&mut stage_ms[4]);
-        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles: mesh.triangles(), ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
+        let triangles = mesh.triangles() + skirt_mesh.triangles() + slab_meshes.iter().map(|(_, m)| m.triangles()).sum::<usize>();
+        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles, ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
         if !mesh.is_empty() {
             // The JS lays it in the street surface's path layer (concrete); a matte paving here.
             self.structures.push(Structure { cast: false, footway: true, kit: None, name: "plaza-paving".into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh });
+        }
+        for (name, mesh) in slab_meshes {
+            if !mesh.is_empty() {
+                self.structures.push(Structure { cast: false, footway: true, kit: None, name, material: plain_material(0.9, 0.0, "sidewalk"), mesh });
+            }
+        }
+        if !skirt_mesh.is_empty() {
+            self.structures.push(Structure {
+                cast: true,
+                footway: false,
+                kit: None,
+                name: "plaza-curb-skirt".into(),
+                material: Material { surface: Some("concrete".into()), ..plain_material(0.92, 0.0, "facade-masonry") },
+                mesh: skirt_mesh,
+            });
         }
         Ok(report)
     }
@@ -1336,17 +1522,40 @@ impl LandmarkSet {
     /// Its forecourt is laid where `paved_at` (the street's paving) is None and
     /// `carpet_at` (the drawn ground) stands over the sea.
     pub fn add_ferry_building(&mut self, level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64) -> Option<f64>, carpet_at: &dyn Fn(f64, f64) -> f64) -> Option<crate::ferry_building::Report> {
+        self.add_ferry_building_impl(level_at, paved_at, None, carpet_at)
+    }
+
+    /// Like [`add_ferry_building`], clipping forecourt cells cleanly against
+    /// sidewalk outer-edge segments (`clip_segments_for`) and welding boundary
+    /// vertices flush to adjacent hard paving (`paved_hard_at`).
+    pub fn add_ferry_building_stitched(
+        &mut self,
+        level_at: &dyn Fn(f64, f64) -> f64,
+        paved_hard_at: &dyn Fn(f64, f64) -> Option<f64>,
+        clip_segments_for: &dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>,
+        carpet_at: &dyn Fn(f64, f64) -> f64,
+    ) -> Option<crate::ferry_building::Report> {
+        self.add_ferry_building_impl(level_at, paved_hard_at, Some(clip_segments_for), carpet_at)
+    }
+
+    fn add_ferry_building_impl(
+        &mut self,
+        level_at: &dyn Fn(f64, f64) -> f64,
+        paved_at: &dyn Fn(f64, f64) -> Option<f64>,
+        clip_segments_for: Option<&dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>>,
+        carpet_at: &dyn Fn(f64, f64) -> f64,
+    ) -> Option<crate::ferry_building::Report> {
         if !crate::features::ferry_building() {
             return None;
         }
         let t0 = Instant::now();
-        let b = crate::ferry_building::build_with(level_at, paved_at, carpet_at);
+        let b = crate::ferry_building::build_stitched(level_at, paved_at, clip_segments_for, carpet_at);
         let report = crate::ferry_building::Report { base_y: b.base_y, length_m: b.length_m, depth_m: b.depth_m, bays: b.bays, triangles: b.triangles, ms: 0.0 };
         for p in b.parts {
             // a part without a kit finish draws its vertex colour at its own roughness and metalness.
             let material = plain_material(p.rough, p.metal, match p.key {
-                "floor" => "sidewalk",
-                "glass" | "shop" | "skylight" => "facade-glass",
+                "floor:concrete" | "ribbon-concrete:concrete" | "ribbon-glass:glass-block" => "sidewalk",
+                "glass" | "shop:glass" | "skylight:glass" => "facade-glass",
                 _ => "facade-masonry",
             });
             self.structures.push(Structure { cast: p.cast, footway: p.footway, kit: p.kit.map(str::to_string), name: format!("ferry-building:{}", p.key), material, mesh: p.mesh });

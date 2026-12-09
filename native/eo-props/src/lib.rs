@@ -28,6 +28,7 @@ pub mod basins; // street tree basins (`--tree-basins`)
 pub mod boats; // moored boats at the floating docks' berths (eo-app `--no-boats`)
 pub mod clearance;
 pub mod data;
+pub mod embarcadero_props; // Embarcadero teal double-globe lamps, Ferry café patios, circular grates & plaza exclusion
 pub mod eztree;
 pub mod furniture;
 pub mod ground_plants; // the street's ground plants: basins, kerb strips, joints, ivy (eo-app `--basin-plants` .. `--wall-ivy`)
@@ -38,6 +39,7 @@ pub mod pads;
 pub mod props_v2; // street props v2 (eo-app `--no-street-props-v2`)
 pub mod parking;
 pub mod parking_rules;
+pub mod street_dress; // (`--street-dress`) what keeps off the garage kerb cuts
 pub mod roadway;
 pub mod sign_atlas;
 pub mod shop_lettering; // the shop signs' words from the system's fonts (eo-kit `--facade-clutter`, stage S1)
@@ -48,6 +50,7 @@ pub mod signals;
 pub mod sign_models; // the SFMTA sign plates as Blender models (eo-app `--no-sign-models`)
 pub mod signs;
 pub mod stencil; // (`--garage-bays`) floor words cut as a stencil from the sign art's face
+pub mod switchback_plants; // (`--switchback-streets`) universal trimmed border hedges & flowering terrace bushes
 pub mod tree_survey; // the list trees joined to the current DataSF records (`--tree-sizes`, `--tree-species`)
 pub mod trees;
 pub mod veg_instance; // the vegetation programme's instance words and region-grid record (layouts only)
@@ -130,9 +133,21 @@ pub enum Model {
     /// the walk, 1, along the kerb), local +Z along the kerb; `variant` = the grade along
     /// the kerb as mm per m + 1000 (props_types.wgsl `PR_TREE_BASIN` tilts it, as the pad).
     TreeBasin = 35,
+    /// Historic San Francisco teal-blue double-globe Embarcadero streetlamp (`lampEmbarcadero-v1.glb`).
+    /// Dispatched to `eo_render::props_lib2::LAMP_EMBARCADERO` so `TREE_BASE` remains 36.
+    LampEmbarcadero = 36,
+    /// Modular Ferry Building south-arcade outdoor café patio (`ferryCafePatio-v1.glb`).
+    /// Dispatched to `eo_render::props_lib2::FERRY_CAFE_PATIO`.
+    FerryCafePatio = 37,
+    /// Circular cast-iron Embarcadero tree grate (`embarcaderoTreeGrate-v1.glb`).
+    /// Dispatched to `eo_render::props_lib2::EMBARCADERO_TREE_GRATE`.
+    EmbarcaderoTreeGrate = 38,
 }
 
-pub const MODEL_COUNT: usize = 36;
+/// Number of base `Model` variants mapped 1:1 into render indices `0..BASE_MODEL_COUNT`
+/// (before `eo_render::props_lib2::TREE_BASE = 36`, matching `props_types.wgsl` `PR_TREE_BASE`).
+pub const BASE_MODEL_COUNT: usize = 36;
+pub const MODEL_COUNT: usize = 39;
 
 impl Model {
     /// The model a street-furniture kind (`STREET_FURNITURE_KINDS` id) draws as; None for the
@@ -624,6 +639,8 @@ impl PropsWorld {
         out.trees.sort_unstable_by_key(|t| t.0);
         // (`--lot-cars`) the cars in the car parks' stalls whose middle is in the tile
         out.parked.extend(lots::plan_tile(self, key));
+        // Embarcadero Ferry Building south-arcade outdoor café patios (`ferryCafePatio-v1.glb`).
+        embarcadero_props::plan_tile_cafes(self, key, &mut out);
         // Junction props: corner pads and signals owned by the node's tile.
         if let Some(t) = self.street.tiles.get(&key) {
             for &ni in &t.nodes {
@@ -661,6 +678,29 @@ impl PropsWorld {
                 clearance::clear_tile(self, s, key, &mut out, &mut stats);
             }
             None => out.props.extend(signs::plan_tile(self, key)),
+        }
+        if self.street.o.switchback_streets && self.street.has_switchback_candidate_tile(key) {
+            out.props.retain(|p| {
+                let clear_r = match p.model {
+                    Model::Tree | Model::Palm | Model::TreeBasin => 0.45,
+                    _ => 0.20,
+                };
+                !self.street.streetscape_in_switchback_roadway_at(p.pos[0], p.pos[2], clear_r)
+                    && !self.street.streetscape_in_stairway_at(p.pos[0], p.pos[2], 0.12)
+            });
+            out.parked.retain(|c| {
+                !self.street.streetscape_in_switchback_roadway_at(c.pos[0], c.pos[2], 0.85)
+            });
+            out.lights.retain(|l| {
+                !self.street.streetscape_in_switchback_roadway_at(l.base[0], l.base[2], 0.25)
+            });
+            for (_, at) in &mut out.trees {
+                if let Some(p) = *at {
+                    if self.street.streetscape_in_switchback_roadway_at(p[0], p[1], 0.45) {
+                        *at = None;
+                    }
+                }
+            }
         }
         (out, stats)
     }
@@ -1164,7 +1204,7 @@ mod streetscape_hook_tests {
                         Model::ParkingMeter | Model::PayStation => c.meters += 1,
                         Model::WasteBin => c.bins += 1,
                         Model::SignPole | Model::BusStopFlag | Model::SignPost => c.signs += 1,
-                        Model::LampHistoric | Model::LampBanner | Model::LampCobra => c.lamps += 1,
+                        Model::LampHistoric | Model::LampBanner | Model::LampCobra | Model::LampEmbarcadero => c.lamps += 1,
                         _ => {}
                     }
                 }

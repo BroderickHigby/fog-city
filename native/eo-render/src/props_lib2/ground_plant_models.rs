@@ -129,6 +129,7 @@ pub(crate) fn cook(out: &mut Out) {
 pub const LEAN_MAX: f32 = 0.5;
 
 const IS_VEG: &str = "fn pr_is_veg(model: u32) -> bool {\n    return model >= PR_VEG_BASE && model < PR_VEG_BASE + PR_VEG_COUNT;\n}";
+const GRAD_HEAD: &str = "fn pr_veg_grad(i: PrInstance) -> vec2<f32> {\n";
 const LEAN_HEAD: &str = "fn pr_tree_lean(i: PrInstance) -> vec2<f32> {\n";
 
 /// props_types.wgsl as the ground plants need it, with one of their switches on: their
@@ -144,21 +145,25 @@ pub(crate) fn types_wgsl_for(src: &str, on: bool) -> String {
     if !on {
         return src.to_string();
     }
-    assert!(src.contains(IS_VEG) && src.contains(LEAN_HEAD), "props_types.wgsl: pr_is_veg or pr_tree_lean changed; update ground_plant_models.rs");
+    assert!(src.contains(IS_VEG) && src.contains(GRAD_HEAD) && src.contains(LEAN_HEAD), "props_types.wgsl: pr_is_veg, pr_veg_grad or pr_tree_lean changed; update ground_plant_models.rs");
     let consts = format!("// the ground plants' range (props_lib2/ground_plant_models.rs).\nconst PR_GP_BASE: u32 = {GROUND_PLANT_BASE}u;\nconst PR_GP_END: u32 = {}u;\nconst PR_GP_LEAN: f32 = {LEAN_MAX:?};\n", GROUND_PLANT_BASE + COUNT);
     let is_veg = "fn pr_is_veg(model: u32) -> bool {\n    return (model >= PR_VEG_BASE && model < PR_VEG_BASE + PR_VEG_COUNT) || (model >= PR_GP_BASE && model < PR_GP_END);\n}";
+    let grad = format!("{GRAD_HEAD}    if (i.model >= PR_GP_BASE && i.model < PR_GP_END) {{\n        return unpack2x16snorm(i.pad) * 4.0;\n    }}\n");
     let lean = format!("{LEAN_HEAD}    if (i.model >= PR_GP_BASE && i.model < PR_GP_END) {{\n        return vec2<f32>(cos(i.yaw), -sin(i.yaw)) * (f32(i.lamp >> 24u) / 255.0 * PR_GP_LEAN);\n    }}\n");
-    format!("{consts}{}", src.replacen(IS_VEG, is_veg, 1).replacen(LEAN_HEAD, &lean, 1))
+    format!("{consts}{}", src.replacen(IS_VEG, is_veg, 1).replacen(GRAD_HEAD, &grad, 1).replacen(LEAN_HEAD, &lean, 1))
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn off_the_shader_text_is_untouched_and_on_it_parses() {
-        let src = include_str!("../props_types.wgsl");
+        let src = crate::wgsl!("../props_types.wgsl");
         assert_eq!(types_wgsl_for(src, false), src, "with every ground-plant switch off, props_types.wgsl is byte for byte as before");
         let on = types_wgsl_for(src, true);
         assert!(on.contains("PR_GP_BASE") && on.contains("model < PR_GP_END") && on.contains("PR_GP_LEAN"));
+        let grad_at = on.find(GRAD_HEAD).expect("pr_veg_grad present");
+        let grad_body = &on[grad_at..grad_at + 180];
+        assert!(grad_body.contains("PR_GP_BASE") && grad_body.contains("unpack2x16snorm"), "ground plants must receive slope shear in pr_veg_grad");
     }
 
     use super::*;

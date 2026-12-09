@@ -33,6 +33,7 @@ pub mod golden_gate;
 pub mod gg_photo; // the seventh pass: the cables' handropes, the Marina's docks
 pub mod ground_cover;
 pub mod grove; // the groves round Coit and Sutro towers
+pub mod inland_water; // all 72 SF inland water bodies (lakes, lagoons, ponds, reservoirs, basins)
 pub mod lift_car; // a lift car's interior as a transit lift's is finished (`--no-lift-interior`)
 pub mod lights;
 pub mod marina_green; // Marina Green: the striped, worn lawn, the seawall rail, benches, lamps (`--no-marina-green`)
@@ -112,6 +113,7 @@ pub fn towers_level() -> u8 {
     }
 }
 pub use geometry::{Frozen, GroundGrid, MeshArrays};
+pub use inland_water::InlandWater;
 pub use set::{Draw, Landmark, LandmarkSet, Role};
 
 /// A collider box (`{ part, x, z, y0, y1, hx, hz, yaw }`).

@@ -41,21 +41,21 @@ pub const LEAF_LENGTH_M: [f64; 2] = [2.44, 4.57];
 /// segments of a leaf's rachis; each segment carries one leaflet cluster a
 /// side (a blade from the rachis out to the leaflets' tips, notched at its
 /// outer edge: it stands for the eight or so real leaflets along it).
-pub const LEAVES: usize = 56;
-pub const SEGMENTS: usize = 13;
+pub const LEAVES: usize = 64;
+pub const SEGMENTS: usize = 12;
 /// The share of a segment a cluster's outer edge spans (the rest is the notch to the next).
 pub const CLUSTER_EDGE: f64 = 0.62;
 /// The longest leaflet (INFERRED, mid-leaf), the V fold's lift (rad) and the leaflets' forward rake.
-pub const LEAFLET_M: f64 = 0.5;
-pub const FOLD_RAD: f64 = 0.45;
-pub const RAKE: f64 = 0.55;
+pub const LEAFLET_M: f64 = 0.56;
+pub const FOLD_RAD: f64 = 0.42;
+pub const RAKE: f64 = 0.62;
 
 /// Linear colours (INFERRED): the leaves' natural coastal olive-green and the older
 /// leaves' warm dry olive, the trunk's weathered ash-grey-brown fibrous bark and the boss's dark umber.
-pub const LEAF_LINEAR: Rgb = [0.030, 0.058, 0.021];
-pub const OLD_LEAF_LINEAR: Rgb = [0.068, 0.072, 0.028];
+pub const LEAF_LINEAR: Rgb = [0.021, 0.043, 0.015];
+pub const OLD_LEAF_LINEAR: Rgb = [0.044, 0.050, 0.019];
 pub const TRUNK_LINEAR: Rgb = [0.112, 0.095, 0.079];
-pub const BOSS_LINEAR: Rgb = [0.165, 0.115, 0.070];
+pub const BOSS_LINEAR: Rgb = [0.125, 0.092, 0.058];
 
 /// The palms' second pass (`features::palm_detail`; off: the first pass, as before).
 ///
@@ -91,7 +91,7 @@ pub const WELL_EDGE_M: f64 = 0.05;
 /// Weathered SF concrete-grey flush tree surround & slotted cast-iron grate matching Embarcadero paving.
 pub const WELL_FILL_LINEAR: Rgb = [0.165, 0.160, 0.152];
 pub const WELL_EDGE_LINEAR: Rgb = [0.225, 0.220, 0.212];
-pub const DEAD_LEAF_LINEAR: Rgb = [0.22, 0.155, 0.068];
+pub const DEAD_LEAF_LINEAR: Rgb = [0.118, 0.088, 0.042];
 pub const ROOT_LINEAR: Rgb = [0.095, 0.074, 0.056];
 
 /// One surveyed palm on the drawn plan.
@@ -236,28 +236,46 @@ fn palm(trunks: &mut MeshArrays, leaves: &mut MeshArrays, site: &Site, ground_at
         tube(trunks, &rings, 12);
     }
 
-    // the crown: leaves on a golden-angle spiral, the youngest upright in the middle,
-    // the oldest out and drooping under their weight.
+    // the crown: dense multi-tier fountain of arched pinnate fronds on a golden-angle spiral,
+    // youngest plumes upright in the heart, mid tiers sweeping wide into a full rounded dome,
+    // oldest fronds gracefully draping over the fibrous pineapple boss.
     let c = at(top);
+    let heart = add(c, [0.0, 0.35, 0.0]);
     let golden = std::f64::consts::PI * (3.0 - 5.0f64.sqrt());
     let phase = draw(id, 4) * std::f64::consts::TAU;
     for j in 0..LEAVES {
         let age = (j as f64 + 0.5) / LEAVES as f64;
-        let az = phase + j as f64 * golden + (draw(id, 100 + j as u32) - 0.5) * 0.3;
-        let elev0 = (76.0 - 84.0 * age + (draw(id, 200 + j as u32) - 0.5) * 10.0).to_radians();
-        let droop = (24.0 + 46.0 * age).to_radians();
-        // Crown asymmetry follows each surveyed tree, including when tiles reload.
-        let sweep = if leaflets { (draw(id, 800 + j as u32) - 0.5) * 0.64 } else { 0.0 };
-        let len = leaf * (0.82 + 0.18 * draw(id, 300 + j as u32)) * (0.8 + 0.2 * (1.0 - (age - 0.45).abs()));
-        let col = mix(LEAF_LINEAR, OLD_LEAF_LINEAR, (age - 0.55).max(0.0) / 0.45);
+        let az = phase + j as f64 * golden + (draw(id, 100 + j as u32) - 0.5) * 0.28;
+        let jitter_e = (draw(id, 200 + j as u32) - 0.5) * 8.0;
+        let (elev_deg, droop_deg, len_tier) = if age < 0.18 {
+            let u = age / 0.18;
+            (76.0 - 24.0 * u, 22.0 + 16.0 * u, 0.80 + 0.14 * u)
+        } else if age < 0.52 {
+            let u = (age - 0.18) / 0.34;
+            (52.0 - 34.0 * u, 38.0 + 24.0 * u, 0.96 + 0.10 * (u * (1.0 - u) * 4.0))
+        } else if age < 0.82 {
+            let u = (age - 0.52) / 0.30;
+            (18.0 - 26.0 * u, 60.0 + 14.0 * u, 0.94 + 0.08 * (1.0 - u))
+        } else {
+            let u = (age - 0.82) / 0.18;
+            (-8.0 - 18.0 * u, 52.0 + 12.0 * u, 0.80 + 0.10 * (1.0 - u))
+        };
+        let elev0 = (elev_deg + jitter_e).to_radians();
+        let droop = (droop_deg + (draw(id, 260 + j as u32) - 0.5) * 9.0).to_radians();
+        // Natural wind/growth asymmetry along the frond arch (amplified when `--palm-leaflets` is set).
+        let sweep = (draw(id, 800 + j as u32) - 0.5) * if leaflets { 0.64 } else { 0.26 };
+        let roll_max = (draw(id, 860 + j as u32) - 0.5) * 0.36;
+        let len = leaf * (0.86 + 0.16 * draw(id, 300 + j as u32)) * len_tier;
+        let col = mix(LEAF_LINEAR, OLD_LEAF_LINEAR, ((age - 0.60).max(0.0) / 0.40).powf(1.2));
         let radial = [az.cos(), 0.0, az.sin()];
-        let base = add(add(c, scale(radial, r * 0.9)), [0.0, -0.25 * age, 0.0]);
-        // the rachis
+        let base = add(add(c, scale(radial, r * (0.72 + 0.24 * age))), [0.0, 0.08 - 0.36 * age, 0.0]);
+        let tier_ao = 0.60 + 0.40 * (1.0 - age).powf(0.75);
+        // the gracefully arching rachis
         let mut pts: Vec<V3> = vec![base];
         let mut tans: Vec<V3> = Vec::new();
         for i in 0..SEGMENTS {
             let t = (i as f64 + 0.5) / SEGMENTS as f64;
-            let e = elev0 - droop * t.powf(1.6);
+            let e = elev0 - droop * t.powf(1.48);
             let direction = az + sweep * t * t;
             let d = [e.cos() * direction.cos(), e.sin(), e.cos() * direction.sin()];
             tans.push(d);
@@ -266,81 +284,104 @@ fn palm(trunks: &mut MeshArrays, leaves: &mut MeshArrays, site: &Site, ground_at
         }
         for i in 0..SEGMENTS {
             let (p0, p1, tg) = (pts[i], pts[i + 1], tans[i]);
-            let side = norm(cross(tg, [0.0, 1.0, 0.0]));
-            let side = if side[0].is_finite() { side } else { [-az.sin(), 0.0, az.cos()] };
-            let up = norm(cross(side, tg));
+            let side0 = norm(cross(tg, [0.0, 1.0, 0.0]));
+            let side0 = if side0[0].is_finite() { side0 } else { [-az.sin(), 0.0, az.cos()] };
+            let up0 = norm(cross(side0, tg));
             let t = (i as f64 + 0.5) / SEGMENTS as f64;
-            // the leaflets: short spines at the base, longest past the middle, tapering to the tip
-            let shape = if t < 0.18 { 0.3 + 1.5 * t } else { (1.0 - ((t - 0.5) / 0.55).powi(2)).max(0.3) };
+            let roll = roll_max * t;
+            let (cr, sr) = (roll.cos(), roll.sin());
+            let side = norm(add(scale(side0, cr), scale(up0, sr)));
+            let up = norm(add(scale(up0, cr), scale(side0, -sr)));
+            // the leaflets: short spines at the petiole base, longest past mid-frond, tapering cleanly to a plumed tip
+            let shape = if t < 0.14 {
+                0.24 + 2.4 * t
+            } else {
+                (std::f64::consts::PI * ((t - 0.06) / 0.98).clamp(0.0, 1.0)).sin().max(0.0).powf(0.58).max(0.24 * (1.0 - 0.5 * t))
+            };
             let l = LEAFLET_M * shape * (len / LEAF_LENGTH_M[1]).sqrt();
             let seg = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+            let inner_ao = 0.46 + 0.54 * t.powf(0.75);
             for s in [-1.0f64, 1.0] {
-                let dir = norm(add(add(scale(side, s * FOLD_RAD.cos()), scale(up, FOLD_RAD.sin())), scale(tg, RAKE)));
-                // the cluster's tips sag naturally and taper to fine pointed pinnate spears (never blunt cards)
-                let reach = add(scale(dir, l), [0.0, -0.14 * l, 0.0]);
-                let (a, b) = (p0, add(p0, scale(seg, 0.78)));
-                let (ta, tb) = (
-                    add(add(p0, scale(seg, 0.16)), scale(reach, 1.05)),
-                    add(add(p0, scale(seg, 0.34)), scale(reach, 0.88)),
-                );
-                let tone = 0.85 + 0.3 * draw(id, 1000 + (j * 64 + i * 2) as u32 + if s > 0.0 { 1 } else { 0 });
-                let lc = scale(col, tone * (0.92 + 0.16 * t));
-                let nrm = norm(cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [ta[0] - a[0], ta[1] - a[1], ta[2] - a[2]]));
-                // the rachis side a little darker (the leaflets' bases shade each other)
-                if leaflets {
-                    // Two distinct ranks of tapered pinnae occupy the two triangles
-                    // previously covering a single solid strip. The central gap
-                    // transmits the background between successive tips.
-                    let root_col = scale(lc, 0.82);
-                    let fold = add(reach, scale(up, l * (0.06 + 0.12 * age)));
-                    let mid = add(p0, scale(seg, 0.46));
-                    let tip_a = add(add(p0, scale(seg, 0.58)), fold);
-                    let tip_b = add(add(p0, scale(seg, 0.98)), add(scale(reach, 0.91), [0.0, -0.07 * l, 0.0]));
-                    let root = leaves.vertex(a, nrm, root_col);
-                    let split = leaves.vertex(mid, nrm, root_col);
-                    let end = leaves.vertex(p1, nrm, root_col);
-                    let t0 = leaves.vertex(tip_a, nrm, scale(lc, 1.08));
-                    let t1 = leaves.vertex(tip_b, nrm, lc);
-                    leaves.tri_idx(root, split, t0);
-                    leaves.tri_idx(split, end, t1);
-                    continue;
+                // Two distinct ranks of slender pointed pinnate leaflets per rachis segment:
+                // upper V-rank and lower/forward-swept rank break the silhouette into feathery
+                // Canary Island date palm plumes with natural gaps and zero blocky ribbon cards.
+                let fold_a = FOLD_RAD + 0.15 + if leaflets { 0.08 } else { 0.0 };
+                let fold_b = FOLD_RAD - 0.18 - if leaflets { 0.07 } else { 0.0 };
+                let dir_a = norm(add(add(scale(side, s * fold_a.cos()), scale(up, fold_a.sin())), scale(tg, RAKE - 0.05)));
+                let dir_b = norm(add(add(scale(side, s * fold_b.cos()), scale(up, fold_b.sin())), scale(tg, RAKE + 0.16)));
+                let reach_a = add(scale(dir_a, l * 1.04), [0.0, -0.17 * l, 0.0]);
+                let reach_b = add(scale(dir_b, l * 0.94), [0.0, -0.23 * l, 0.0]);
+                let tone = 0.84 + 0.30 * draw(id, 1000 + (j * 64 + i * 2) as u32 + if s > 0.0 { 1 } else { 0 });
+                let lc = scale(col, tone * tier_ao);
+                let root_col = scale(lc, 0.68 * inner_ao);
+                let tip_col_a = scale(lc, 1.08 * (0.64 + 0.36 * inner_ao));
+                let tip_col_b = scale(lc, 0.96 * (0.64 + 0.36 * inner_ao));
+
+                let a0 = p0;
+                let a1 = add(p0, scale(seg, 0.56));
+                let b0 = add(p0, scale(seg, 0.44));
+                let b1 = p1;
+                let tip_a = add(add(p0, scale(seg, 0.52)), reach_a);
+                let tip_b = add(add(p0, scale(seg, 0.96)), reach_b);
+
+                let dome_n = norm([tip_a[0] - heart[0], (tip_a[1] - heart[1]) * 0.9 + 0.8, tip_a[2] - heart[2]]);
+                let mut face_a = norm(cross([a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]], [tip_a[0] - a0[0], tip_a[1] - a0[1], tip_a[2] - a0[2]]));
+                if face_a[0] * dome_n[0] + face_a[1] * dome_n[1] + face_a[2] * dome_n[2] < 0.0 {
+                    face_a = scale(face_a, -1.0);
                 }
-                let (ia, ib) = (leaves.vertex(a, nrm, scale(lc, 0.82)), leaves.vertex(b, nrm, scale(lc, 0.82)));
-                let (ita, itb) = (leaves.vertex(ta, nrm, scale(lc, 1.08)), leaves.vertex(tb, nrm, scale(lc, 1.08)));
-                leaves.tri_idx(ia, ib, itb);
-                leaves.tri_idx(ia, itb, ita);
+                let nrm_a = norm(add(scale(face_a, 0.52), scale(dome_n, 0.48)));
+
+                let mut face_b = norm(cross([b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]], [tip_b[0] - b0[0], tip_b[1] - b0[1], tip_b[2] - b0[2]]));
+                if face_b[0] * dome_n[0] + face_b[1] * dome_n[1] + face_b[2] * dome_n[2] < 0.0 {
+                    face_b = scale(face_b, -1.0);
+                }
+                let nrm_b = norm(add(scale(face_b, 0.52), scale(dome_n, 0.48)));
+
+                let va0 = leaves.vertex(a0, nrm_a, root_col);
+                let va1 = leaves.vertex(a1, nrm_a, root_col);
+                let vta = leaves.vertex(tip_a, nrm_a, tip_col_a);
+                leaves.tri_idx(va0, va1, vta);
+
+                let vb0 = leaves.vertex(b0, nrm_b, root_col);
+                let vb1 = leaves.vertex(b1, nrm_b, root_col);
+                let vtb = leaves.vertex(tip_b, nrm_b, tip_col_b);
+                leaves.tri_idx(vb0, vb1, vtb);
             }
         }
     }
     if detail {
-        // the senescent lower leaves: hanging close round the boss, yellowing to straw.
+        // Maintained lower senescent collar: short frayed weathered-straw frond tips tucked
+        // closely beneath the lower green ring around the fibrous pineapple boss.
         for j in 0..DEAD_LEAVES {
-            let az = phase + 0.4 + j as f64 * std::f64::consts::TAU / DEAD_LEAVES as f64 + (draw(id, 500 + j as u32) - 0.5) * 0.6;
+            let az = phase + 0.4 + j as f64 * std::f64::consts::TAU / DEAD_LEAVES as f64 + (draw(id, 500 + j as u32) - 0.5) * 0.55;
             let radial = [az.cos(), 0.0, az.sin()];
-            let len = leaf * (0.7 + 0.25 * draw(id, 510 + j as u32));
-            let base = add(add(c, scale(radial, r * 1.2)), [0.0, -0.45, 0.0]);
-            let col = mix(OLD_LEAF_LINEAR, DEAD_LEAF_LINEAR, 0.45 + 0.55 * draw(id, 520 + j as u32));
+            let len = leaf * (0.32 + 0.14 * draw(id, 510 + j as u32));
+            let base = add(add(c, scale(radial, r * 1.05)), [0.0, -0.34, 0.0]);
+            let col = mix(OLD_LEAF_LINEAR, DEAD_LEAF_LINEAR, 0.50 + 0.50 * draw(id, 520 + j as u32));
             let mut p = base;
-            let n = 8;
+            let n = 5;
             for i in 0..n {
                 let t = (i as f64 + 0.5) / n as f64;
-                // out a little, then straight down along the trunk
-                let e = (-35.0 - 50.0 * t.powf(0.7)).to_radians();
+                // Arch gently outward under the lower green skirt, then tuck down toward the boss.
+                let e = (-24.0 - 36.0 * t.powf(0.85)).to_radians();
                 let d = [e.cos() * az.cos(), e.sin(), e.cos() * az.sin()];
                 let q = add(p, scale(d, len / n as f64));
                 let side = norm(cross(d, [0.0, 1.0, 0.0]));
                 let side = if side[0].is_finite() { side } else { [-az.sin(), 0.0, az.cos()] };
-                let l = 0.32 * (1.0 - 0.6 * t);
+                let l = 0.24 * (1.0 - 0.55 * t);
+                let seg = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                let mid = add(p, scale(seg, 0.52));
                 for sgn in [-1.0f64, 1.0] {
-                    // the dry leaflets fold in toward the rachis and hang
-                    let tip = add(add(p, scale(side, sgn * l * 0.55)), [0.0, -l * 0.8, 0.0]);
-                    let tip2 = add(add(q, scale(side, sgn * l * 0.5)), [0.0, -l * 0.75, 0.0]);
-                    let nrm = norm(cross([q[0] - p[0], q[1] - p[1], q[2] - p[2]], [tip[0] - p[0], tip[1] - p[1], tip[2] - p[2]]));
-                    let k = 0.85 + 0.25 * draw(id, 600 + (j * 32 + i * 2) as u32 + (sgn > 0.0) as u32);
-                    let (ia, ib) = (leaves.vertex(p, nrm, scale(col, 0.8 * k)), leaves.vertex(q, nrm, scale(col, 0.8 * k)));
-                    let (ita, itb) = (leaves.vertex(tip, nrm, scale(col, k)), leaves.vertex(tip2, nrm, scale(col, k)));
-                    leaves.tri_idx(ia, ib, itb);
-                    leaves.tri_idx(ia, itb, ita);
+                    let tip0 = add(add(mid, scale(side, sgn * l * 0.62)), [0.0, -l * 0.55, 0.0]);
+                    let tip1 = add(add(q, scale(side, sgn * l * 0.52)), [0.0, -l * 0.50, 0.0]);
+                    let nrm = norm(cross(seg, [tip0[0] - p[0], tip0[1] - p[1], tip0[2] - p[2]]));
+                    let k = (0.68 + 0.22 * draw(id, 600 + (j * 32 + i * 2) as u32 + (sgn > 0.0) as u32)) * (0.72 + 0.28 * t);
+                    let root_c = scale(col, 0.70 * k);
+                    let tip_c = scale(col, k);
+                    let (ip, im, iq) = (leaves.vertex(p, nrm, root_c), leaves.vertex(mid, nrm, root_c), leaves.vertex(q, nrm, root_c));
+                    let (it0, it1) = (leaves.vertex(tip0, nrm, tip_c), leaves.vertex(tip1, nrm, tip_c));
+                    leaves.tri_idx(ip, im, it0);
+                    leaves.tri_idx(im, iq, it1);
                 }
                 p = q;
             }

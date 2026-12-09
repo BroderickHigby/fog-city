@@ -1175,12 +1175,18 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
         let cornice_h = lerp(m::CORNICE_HEIGHT, random.next());
         let cornice_p = edge.allowance.min(lerp(m::CORNICE_PROJECTION, random.next()));
         let profile = if is_prewar { if random.next() < 0.6 { "ogee" } else { "stepped" } } else { "stepped" };
-        let has_cornice = plan.parts.iter().any(|p| {
-            p.edge == Some(index)
-                && (p.kind == "string-course" || (p.kind == "cornice" && p.meta.s("part") != Some("revival-pent")))
-                && p.y1 > floor_line - 0.45
-                && p.y0 < floor_line + 0.45
-        });
+        let cornice_bottom = plan
+            .parts
+            .iter()
+            .filter(|p| {
+                p.edge == Some(index)
+                    && (p.kind == "string-course" || (p.kind == "cornice" && p.meta.s("part") != Some("revival-pent")))
+                    && p.y1 > floor_line - 0.45
+                    && p.y0 < floor_line + 0.45
+            })
+            .map(|p| p.y0)
+            .fold(f64::INFINITY, f64::min);
+        let has_cornice = cornice_bottom.is_finite();
         let mut pier_places: Vec<(f64, f64)> = vec![];
         let mut run_s0 = f64::INFINITY;
         let mut run_s1 = f64::NEG_INFINITY;
@@ -1197,7 +1203,13 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
             let band_bottom = head + 0.02;
             let wanted = t.and_then(|t| t.get_nn("signHeight")).map(|v| to_number(Some(v))).unwrap_or(floor_line - 0.02 - band_bottom);
             let two_line = text.as_deref().map(|s| s.contains('|')).unwrap_or(false);
-            let band_ceiling = (if has_cornice { floor_line - 0.02 } else { floor_line + if t.is_some() { 0.45 } else { 0.08 } }).min(wall_top + 0.45).min(roof_cap);
+            let band_ceiling = (if has_cornice {
+                (cornice_bottom - 0.03).min(floor_line - 0.02)
+            } else {
+                floor_line + if t.is_some() { 0.45 } else { 0.08 }
+            })
+            .min(wall_top + 0.45)
+            .min(roof_cap);
             let band_top = (band_bottom + wanted.max(if two_line { 0.72 } else { 0.42 })).min(band_ceiling);
             let band_builds = band_top - band_bottom >= 0.26;
             if band_builds {
@@ -1266,10 +1278,42 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
                 let riser_top = op.y0 - 0.06;
                 // No grade: the footway is level with the floor (`hi` = 0).
                 let kick_top = (floor_y + m::KICK).min(riser_top - 0.08);
-                plan.add_box(
-                    &basis,
-                    PartArgs::new(SHOP_DETAIL_KIND, "base", a, b, floor_y - m::SKIRT, kick_top, -0.01, 0.06).edge(index).meta(json!({ "part": "kick", "tenancy": tenancy_index })),
-                );
+                let apron_foot = floor_y - m::SKIRT;
+                let apron_p = edge.allowance.min(0.155);
+                let plinth_p = edge.allowance.min(0.105).min(apron_p - 0.025);
+                if crate::typology::detail_enabled() && apron_p >= 0.09 && plinth_p >= 0.055 && kick_top - floor_y >= 0.13 {
+                    // Grounded stepped stone/concrete frontage apron + beveled water-table plinth
+                    // so storefront walls sit solidly on pavement rather than a razor 0 mm seam.
+                    let apron_top = floor_y + 0.065;
+                    let bevel_top = floor_y + 0.092;
+                    let cap_y = (kick_top - 0.022).max(bevel_top + 0.01);
+                    plan.add_profile(
+                        &basis,
+                        PartArgs::profile(
+                            "plinth",
+                            "base",
+                            a.max(0.0),
+                            b.min(edge.length),
+                            vec![
+                                [-0.01, apron_foot],
+                                [apron_p, apron_foot],
+                                [apron_p, apron_top],
+                                [plinth_p, bevel_top],
+                                [plinth_p, cap_y],
+                                [0.036, kick_top],
+                                [-0.01, kick_top],
+                            ],
+                        )
+                        .edge(index)
+                        .receive(true)
+                        .meta(json!({ "part": "kick", "tenancy": tenancy_index })),
+                    );
+                } else {
+                    plan.add_box(
+                        &basis,
+                        PartArgs::new(SHOP_DETAIL_KIND, "base", a, b, apron_foot, kick_top, -0.01, 0.06).edge(index).meta(json!({ "part": "kick", "tenancy": tenancy_index })),
+                    );
+                }
                 plan.add_box(
                     &basis,
                     PartArgs::new("stall-riser", &accent, a + 0.02, b - 0.02, kick_top, riser_top, -0.01, 0.036)
@@ -1370,9 +1414,14 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
             }
             let pier_foot = floor_y - m::SKIRT;
             plan.add_box(&basis, PartArgs::new("pilaster", "shopPier", a, b, pier_foot, pier_top, -0.01, pier_projection).edge(index).meta(json!({ "part": "shop-pier" })));
+            let pier_base_p = if crate::typology::detail_enabled() {
+                (pier_projection + 0.045).min(edge.allowance)
+            } else {
+                pier_projection + 0.025
+            };
             plan.add_box(
                 &basis,
-                PartArgs::new(SHOP_DETAIL_KIND, "base", a - 0.025, b + 0.025, pier_foot, (floor_y + 0.28).min(pier_top - 0.2), -0.01, pier_projection + 0.025)
+                PartArgs::new(SHOP_DETAIL_KIND, "base", a - 0.025, b + 0.025, pier_foot, (floor_y + 0.28).min(pier_top - 0.2), -0.01, pier_base_p)
                     .edge(index)
                     .meta(json!({ "part": "pier-base" })),
             );
@@ -1384,8 +1433,9 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
             );
         }
 
-        // Cornice.
-        if !has_cornice && top_of_bands + cornice_h <= roof_cap {
+        // Cornice (mounted cleanly above top_of_bands so it never clips fascia lettering).
+        let cornice_y0 = top_of_bands + 0.01;
+        if !has_cornice && cornice_y0 + cornice_h <= roof_cap {
             plan.add_profile(
                 &basis,
                 PartArgs::profile(
@@ -1393,7 +1443,7 @@ pub fn add_with(plan: &mut Plan, frame: &Frame, spec: &J, frontages: Option<&J>)
                     "trim",
                     0f64.max(run_s0 - pier_width / 2.0 - 0.06),
                     edge.length.min(run_s1 + pier_width / 2.0 + 0.06),
-                    trim_profile(profile, cornice_p, cornice_h, top_of_bands - 0.01, -0.02),
+                    trim_profile(profile, cornice_p, cornice_h, cornice_y0, -0.02),
                 )
                 .edge(index)
                 .meta(json!({ "part": "shop-cornice" })),

@@ -268,14 +268,16 @@ fn rs_refine(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     // An edge near its blocker (farther off the penumbra is wider than the quad and the a-trous
-    // filter's reach takes it), or a close blocker's own shade (contact: 1.5 m).
-    let edge = vmax - vmin > 0.5 && bd < 4.0;
+    // filter's reach takes it: 6 m is a 5.6 cm penumbra, under a pole's width), or a close
+    // blocker's own shade (contact: 1.5 m).
+    let edge = vmax - vmin > 0.35 && bd < 6.0;
     let contact = cur.x < 0.99 && cur.y < 1.5;
     if (!(edge || contact)) {
         textureStore(rs_out_a, hp, cur);
         return;
     }
     var vis_sum = cur.x;
+    var vis_lo = cur.x;
     var bd_min = select(rs.fwd.w, cur.y, cur.x < 0.99);
     var fol = cur.a;
     var cnt = 1.0;
@@ -287,15 +289,42 @@ fn rs_refine(@builtin(global_invocation_id) gid: vec3<u32>) {
             continue;
         }
         vis_sum = vis_sum + s.x;
+        vis_lo = min(vis_lo, s.x);
         if (s.x < 0.99) {
             bd_min = min(bd_min, s.y);
         }
         fol = max(fol, s.z);
         cnt = cnt + 1.0;
     }
-    let vis = vis_sum / cnt;
+    var vis = vis_sum / cnt;
+    // A thin line (sunlit within two texels on both sides along a row, a column or a diagonal:
+    // a pole's, a sign post's, a wire's, a railing bar's shadow, under 4 full-resolution pixels
+    // across) is narrower than the composite's bilinear upsample carries: at the quad's mean it
+    // comes out a faint grey and the sign's plate reads detached from its post. Its texels keep
+    // their darkest sample, so the line keeps its darkness (it widens by under a pixel).
+    if (vis < 0.9 && vis_lo < 0.5) {
+        let dirs = array<vec2<i32>, 4>(vec2<i32>(1, 0), vec2<i32>(0, 1), vec2<i32>(1, 1), vec2<i32>(1, -1));
+        var thin = false;
+        for (var k = 0; k < 4; k++) {
+            let d = dirs[k];
+            let a = max(rs_refine_lit(hp + d, dims), rs_refine_lit(hp + 2 * d, dims));
+            let b = max(rs_refine_lit(hp - d, dims), rs_refine_lit(hp - 2 * d, dims));
+            thin = thin || (a > 0.5 && b > 0.5);
+        }
+        if (thin) {
+            vis = mix(vis, vis_lo, 0.85);
+        }
+    }
     let out_bd = select(cur.y, bd_min, vis < 0.99);
     textureStore(rs_out_a, hp, vec4<f32>(vis, out_bd, 0.0, fol));
+}
+
+// 1 where the trace's sample at half-resolution texel `q` is sunlit (0.92 and over), else 0.
+fn rs_refine_lit(q: vec2<i32>, dims: vec2<i32>) -> f32 {
+    if (any(q < vec2<i32>(0)) || any(q >= dims)) {
+        return 0.0;
+    }
+    return select(0.0, 1.0, textureLoad(rs_in_a, q, 0).x >= 0.92);
 }
 
 // sf:end
@@ -478,7 +507,14 @@ fn rs_atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
     let px_size_m = max(g0.w * look.ao_params.y * 2.0, 1e-4);
     let pen_px = clamp(pen_m / px_size_m, 0.0, 6.0);
     let pen_reach = smoothstep(0.18, 2.2, pen_px);
+// sf:RT_CONTACT-
     let var_boost = smoothstep(0.015, 0.12, c0.b) * select(0.45, 0.85, step == 1);
+// sf:RT_CONTACT+
+    // (`--rt-contact`) Under about a texel of physical penumbra the variance is the edge's own
+    // (rs_refine's quad coverage of a pole's, a shoe's, a kerb's line), not penumbra noise: it
+    // does not widen the filter there, so a thin contact shadow keeps its darkness and its edge.
+    let var_boost = smoothstep(0.015, 0.12, c0.b) * select(0.45, 0.85, step == 1) * smoothstep(0.6, 2.0, pen_px);
+// sf:end
     var reach = clamp(max(pen_reach, var_boost), 0.0, 1.0);
     if (step > 1) {
         // Keep tight contact shadows (< 0.5 half-res px penumbra) out of wide step-2 taps.

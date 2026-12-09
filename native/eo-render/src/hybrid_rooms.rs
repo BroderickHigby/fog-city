@@ -43,8 +43,8 @@ pub fn enabled() -> bool {
     HYBRID_ROOMS.load(Ordering::Relaxed)
 }
 
-/// `--window-glass` (`--no-window-glass`; off by default, in no tier and not in the
-/// play look): the windows' glass, rooms and night light reworked together
+/// `--window-glass` (`--no-window-glass`; on in the play look since the blind
+/// review of 2026-12-05, off elsewhere and in every tier): the windows' glass, rooms and night light reworked together
 /// (look.rs `ShaderFeatures::window_glass`, the `// sf:WINDOW_GLASS` blocks of
 /// rooms.wgsl and rt_reflect.wgsl). Each pane sits within a fraction of a degree of
 /// its neighbours, so a curtain wall reflects its street as one picture broken only
@@ -53,13 +53,28 @@ pub fn enabled() -> bool {
 /// 2700-4000 K with lamp hot spots and lit bands of office floors. Compiled in only
 /// with the switch (no runtime gate): off, the shaders' text, the passes and the
 /// frame are as before. Read once from the command line (the last of the two
-/// wins), as `facade::window_depth_from_args` is.
+/// wins), as `facade::window_depth_from_args` is, unless the play look set it
+/// (`set_window_glass`).
 pub fn window_glass_from_args() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        let args: Vec<String> = std::env::args().collect();
-        window_glass_in(&args)
-    })
+    match WINDOW_GLASS_SET.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => *ON.get_or_init(|| {
+            let args: Vec<String> = std::env::args().collect();
+            window_glass_in(&args)
+        }),
+    }
+}
+
+/// (`set_window_glass`) 0 while unset, 1 off, 2 on.
+static WINDOW_GLASS_SET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The play look's `--window-glass` (on unless `--no-window-glass` is last of
+/// the two), set before the world loads; it wins over the command line's own
+/// reading (eo-app `PlayGlobals::apply`).
+pub fn set_window_glass(on: bool) {
+    WINDOW_GLASS_SET.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Whether `--window-glass` is the last of it and `--no-window-glass` in `args` (neither: off).
@@ -192,7 +207,7 @@ pub struct HybridRoomsGpu {
 // ---------------------------------------------------------------------------
 
 pub fn cull_source(hzb: bool) -> String {
-    let base = include_str!("hybrid_rooms_cull.wgsl");
+    let base = crate::wgsl!("hybrid_rooms_cull.wgsl");
     if hzb {
         format!(
             "{}\n{}\n\
@@ -214,7 +229,7 @@ fn hr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{\n\
 }
 
 pub fn draw_source() -> String {
-    format!("{}\n{}", crate::look::props_city_base_source(), include_str!("hybrid_rooms_draw.wgsl"))
+    format!("{}\n{}", crate::look::props_city_base_source(), crate::wgsl!("hybrid_rooms_draw.wgsl"))
 }
 
 // ---------------------------------------------------------------------------

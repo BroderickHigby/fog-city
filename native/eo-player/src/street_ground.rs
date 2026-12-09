@@ -103,10 +103,17 @@ impl StreetGround {
     /// for: the street world and the grade-separated roads a client and a
     /// server must both hold (each builds them the same way).
     pub fn build_joined(city: &eo_data::City, elevation: Arc<eo_data::ElevationGrid>, structures: Option<StructureOptions>) -> anyhow::Result<Self> {
+        Self::build_joined_cached(city, elevation, structures, &eo_structures::cache::CacheUse::default())
+    }
+
+    /// `build_joined`, the joins read from the cache folder when it holds them
+    /// for these inputs, else solved and written there (eo-structures `cache`).
+    pub fn build_joined_cached(city: &eo_data::City, elevation: Arc<eo_data::ElevationGrid>, structures: Option<StructureOptions>, cache: &eo_structures::cache::CacheUse) -> anyhow::Result<Self> {
         let Some(opts) = structures else { return Self::build_with(city, elevation, None) };
         let first = Self::build_with(city, elevation, None)?;
         let ca = eo_data::CaStandards::load(&eo_data::DataPaths::discover()?)?;
-        let joined = eo_structures::build_joined(&first.world, city, &ca, eo_landmarks::LandmarksJs::get(), opts)?;
+        let (joined, outcome) = eo_structures::cache::build_joined_cached(&first.world, city, &ca, eo_landmarks::LandmarksJs::get(), opts, cache)?;
+        outcome.log();
         let world = match joined.streets {
             Some(s) => Arc::new(s),
             None => first.world,
@@ -189,6 +196,19 @@ impl GroundProvider for StreetGround {
         };
         for (t, layer) in m.indices.chunks_exact(3).zip(m.layers.iter()) {
             let tri = [p(t[0]), p(t[1]), p(t[2])];
+            if let Some(cuts) = &self.extra_cuts {
+                // Skip street-ground / verge carpet triangles extending inside an excavated
+                // parking-garage footprint so elevated street-side ground skirts never form an
+                // invisible ceiling over a lower ground deck or interior ramp.
+                let in_cut = |x: f64, z: f64| cuts.terrain_cut_at(x, z).is_some();
+                let cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0;
+                let cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3.0;
+                let clipped = in_cut(cx, cz)
+                    || tri.iter().any(|v| in_cut(v[0] * 0.92 + cx * 0.08, v[2] * 0.92 + cz * 0.08));
+                if clipped {
+                    continue;
+                }
+            }
             match layer {
                 Layer::CurbFace => s.barrier.push(tri),
                 Layer::Marking => {}

@@ -12,7 +12,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-pub const LANDMARKS_JS: &str = include_str!("../data/landmarks-js.json");
+/// The export, read at run time (`eo_data::tables`; the binaries carry a built-in copy).
+pub fn landmarks_js() -> &'static str {
+    eo_data::tables::text("eo-landmarks/data/landmarks-js.json").expect("eo-landmarks: data/landmarks-js.json")
+}
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -221,7 +224,7 @@ impl LandmarksJs {
     pub fn get() -> &'static LandmarksJs {
         static J: OnceLock<LandmarksJs> = OnceLock::new();
         J.get_or_init(|| {
-            let mut j: LandmarksJs = serde_json::from_str(LANDMARKS_JS).expect("eo-landmarks: data/landmarks-js.json does not parse");
+            let mut j: LandmarksJs = serde_json::from_str(landmarks_js()).expect("eo-landmarks: data/landmarks-js.json does not parse");
             j.apply_ground_scale();
             j
         })

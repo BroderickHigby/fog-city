@@ -8,6 +8,10 @@
     "noehill": "San Francisco Landmark No. 90, noehill.com/sf/landmarks/sf090.asp (read 2026-11-18): 659 feet long as built; eleven-foot minute hand; seven and one-half foot hour hand; tower modelled on the Giralda of Seville; a flagstaff surmounts the tower.",
     "architecture-sf": "architecturesf.blogspot.com/2009/05/ferry-building-1896-1898.html (read 2026-11-18): the western front in Colusa sandstone, arcades spanning the full width of both the lower and upper stories, paired Corinthian columns on the entrance pavilion.",
     "cdmg-191": "California Division of Mines and Geology Bulletin 191 (1966), as quoted by quarriesandbeyond.org (read 2026-11-18): Colusa sandstone is blue-gray and buff, weathering to light brown.",
+    "commons-ferry-2024": "Wikimedia Commons 'Ferry Building 1 2024-02-29.jpeg' (Fastily, CC BY-SA 4.0, taken 2024-02-24 15:45 PST from the plaza at the foot of Market; https://commons.wikimedia.org/wiki/File:Ferry_Building_1_2024-02-29.jpeg). Used for reference only, not shipped. Sunlit west front, median linear RGB of boxes: tower shaft (0.716, 0.651, 0.515), pavilion parapet (0.738, 0.658, 0.503), pavilion wall (0.731, 0.665, 0.515): the tower and the sandstone one warm beige (r/g 1.10-1.12, b/g 0.76-0.79, Oklab hue 86-89 deg, chroma 0.030-0.034), the parapet 1.01x the tower's luminance.",
+    "commons-ferry-2022": "Wikimedia Commons 'Ferry Building July 2022 (4).JPG' (Benoit Prieur, CC0, taken 2022-07-19 18:22 PDT from the Embarcadero median; https://commons.wikimedia.org/wiki/File:Ferry_Building_July_2022_(4).JPG). Used for reference only, not shipped. The west front in shade: grey-beige sandstone, the same tone as the tower.",
+    "port-of-sf-restoration": "Kept only for `--no-ferry-photo-frontage` (the prior tints below): an uncited summary (no URL) giving the sandstone a painted cool slate blue-grey and the tower crisp off-white; both commons photos show the sandstone and the tower one warm beige.",
+    "embarcadero-ribbon-of-light": "The Embarcadero Promenade 'Ribbon of Light' (Herb Caen Way..., Port of San Francisco / ROMA Design Group, 1995-2000): two pale cool-grey architectural concrete flanking bands (~0.85 m wide each) framing a single central recessed (~0.45 m wide) strip of 0.30 m modular translucent green-slate glass-block pavers running parallel to the 200 m Ferry Building frontage.",
     "polyhaven-sandstone": "Poly Haven 'White Sandstone Blocks 02' (CC0; native/assets/cc0-manifest.json; the scan the kit's limestone-ashlar finish draws): a 2 m x 2 m tile of eleven courses (counted on its albedo), 0.18 m a course."
   },
   "record": {
@@ -41,10 +45,24 @@
     "archesPerFrontage": 22
   },
   "stone": {
-    "source": "cdmg-191 (blue-gray and buff, weathering to light brown) and architecture-sf (Colusa sandstone front)",
+    "source": "cdmg-191 (Colusa sandstone: blue-gray and buff, weathering to light brown), architecture-sf (western front); tints fitted to commons-ferry-2024 and checked against commons-ferry-2022",
     "kit": "limestone-ashlar",
-    "tintLinear": [0.8, 0.87, 1.0],
-    "note": "a multiply on the kit ashlar's #d6cbb6 bake (linear 0.67, 0.60, 0.47), taking it to a cleaned buff-grey (linear 0.54, 0.52, 0.47, albedo about 0.5)"
+    "tintLinear": [0.996, 1.121, 1.149],
+    "trimTintLinear": [1.106, 1.229, 1.216],
+    "priorTintLinear": [0.405, 0.575, 0.945],
+    "priorTrimTintLinear": [0.450, 0.630, 1.0],
+    "note": "multiplies limestone-ashlar's #d6cbb6 bake (linear 0.672, 0.597, 0.468; eo-render scales the 4K scan to it) and cast-stone-trim's #c9bfae bake (linear 0.584, 0.521, 0.423). FITTED in the play look at commons-ferry-2024's stand and hour, the median of the parapet box against the photo's: the prior tints drew r/g 1.023 b/g 0.923 at 0.78x the tower's luminance; these draw r/g 1.129 b/g 0.778 at 0.98x, against the photo's r/g 1.121 b/g 0.764 at 1.01x. The play look draws a sunlit neutral warm (the off-white tower: albedo r/g 0.96 drew 1.11), so matching the photo's pixels exactly asks for an albedo greener than any stone (r/g 0.94), which drew the shaded jambs olive (Oklab hue 108 deg; both photos keep the stone at 80-93 deg). These hold the albedo at r/g 1.0 with that fit's luminance and blue: the shaded jambs draw hue 94 deg, the sunlit wall 83-84 deg. priorTintLinear and priorTrimTintLinear are the slate-blue tints `--no-ferry-photo-frontage` restores."
+  },
+  "towerFinish": {
+    "source": "tints fitted to commons-ferry-2024 (the tower one warm beige with the sandstone) and checked against commons-ferry-2022",
+    "kit": "painted-white",
+    "detailKit": "painted-white*1.600~0.550",
+    "trimKit": "painted-white*1.350~0.450",
+    "tintLinear": [0.866, 0.891, 0.682],
+    "trimTintLinear": [0.824, 0.862, 0.670],
+    "priorTintLinear": [0.84, 0.90, 0.99],
+    "priorTrimTintLinear": [0.80, 0.87, 0.97],
+    "note": "multiplies painted-white's #e6e3dc bake (linear 0.791, 0.768, 0.715; 4K CC0 white_stucco MODE_PAINTED). FITTED as the sandstone's, its albedo held at r/g 1.0: the prior tints drew the tower shaft r/g 1.106 b/g 0.862, these r/g 1.117 b/g 0.763, against the photo's r/g 1.099 b/g 0.790 (Oklab hue 87 deg against 88, chroma 0.035 against 0.030). priorTintLinear and priorTrimTintLinear are the off-white tints `--no-ferry-photo-frontage` restores."
   },
   "inferred": {
     "note": "INFERRED: no published elevation drawing was available; proportions fit the 16.1 m parapet, the 245 ft tower and the 22-bay frontage.",
@@ -81,32 +99,32 @@
     "clockHour": 13.0
   },
   "detail": {
-    "source": "INFERRED unless a source is named: no published elevation drawing or stone schedule was available. The course is the period's dimension-stone ashlar, about two feet; the scan (polyhaven-sandstone) is drawn at that course. --no-ferry-building-detail draws without this block.",
+    "source": "INFERRED unless a source is named: no published elevation drawing or stone schedule was available. The course is the period's dimension-stone ashlar, about two feet; the scan (polyhaven-sandstone) is drawn at that course with reduced classical Beaux-Arts painted-ashlar contrast (port-of-sf-restoration). --no-ferry-building-detail draws without this block.",
     "scanTileM": 2.0,
     "scanCoursesPerTile": 11,
     "ashlarCourseM": 0.6,
-    "ashlarContrast": 0.5,
+    "ashlarContrast": 0.22,
     "upperRevealM": 0.7,
     "revealDeepTone": 0.6,
-    "rusticationProudM": 0.055,
-    "rusticationJointM": 0.07,
-    "rusticationGroundTone": 0.84,
-    "keystoneProudM": 0.26,
+    "rusticationProudM": 0.032,
+    "rusticationJointM": 0.045,
+    "rusticationGroundTone": 0.86,
+    "keystoneProudM": 0.24,
     "modillionPitchM": 0.62,
     "modillionWidthM": 0.2,
     "modillionHeightM": 0.26,
     "crownMouldM": 0.14,
     "plinthM": 0.95,
     "plinthProudM": 0.17,
-    "plinthLinear": [0.40, 0.40, 0.42],
+    "plinthLinear": [0.35, 0.42, 0.58],
     "plinthContactTone": 0.62,
-    "weatherTone": 0.8,
+    "weatherTone": 0.86,
     "streakLengthM": 1.0,
     "balustradeM": 1.05,
     "balusterPitchM": 0.3,
     "balusterDiameterM": 0.2,
     "urnM": 1.1,
-    "shopToneSpread": [0.9, 2.4]
+    "shopToneSpread": [0.85, 2.1]
   },
   "relief": {
     "source": "INFERRED: no published elevation, window schedule or glazing record was available. The float glass's roughness is the near-mirror of drawn glass (F0 4 %, n = 1.52, the same dielectric the second pass names); the frame sizes are those of a period steel or timber sash with its glazing bars standing proud of the glass. --no-facade-relief draws without this block.",
@@ -147,10 +165,10 @@
     "galleryTone": 0.5
   },
   "plaza": {
-    "source": "INFERRED from public photographs of the plaza front: granite bands in the forecourt's paving, the farmers-market canopies (10 ft pop-up tents) in a line along the arcade on market days,. --no-ferry-plaza-dressing draws without this block.",
+    "source": "INFERRED from public photographs of the plaza front: granite bands in the forecourt's paving, the farmers-market canopies (10 ft pop-up tents) in a line along the arcade on market days,. --no-ferry-plaza-dressing draws without this block. bandTone 0.86 keeps the banded paving over the 0.59 luma floor the plaza classifier needs.",
     "bandPitchM": 6.0,
     "bandM": 1.0,
-    "bandTone": 0.72,
+    "bandTone": 0.86,
     "canopyM": 3.05,
     "canopyOutM": 2.2,
     "canopyRun": 5,

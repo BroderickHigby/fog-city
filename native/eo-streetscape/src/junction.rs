@@ -11,7 +11,7 @@
 //!   turning bulbs, and accessible curb ramps at both ends of every crossing mouth.
 
 use crate::geom2d::{
-    P2, add, arc_lengths, clean_ring, dist, dot, ensure_positive_winding, fillet_arc,
+    P2, add, arc_lengths, clean_ring, cross, dist, dot, ensure_positive_winding, fillet_arc,
     intersect_lines, left_normal, normalize, right_normal,
     sample_polyline, scale, signed_area, slice_polyline, sub,
 };
@@ -209,6 +209,8 @@ pub fn build_junctions_and_shed(
     for _outer in 0..16 {
         let mut trim_start = vec![0.0f64; net.corridors.len()];
         let mut trim_end = vec![0.0f64; net.corridors.len()];
+        let mut acute_start = vec![false; net.corridors.len()];
+        let mut acute_end = vec![false; net.corridors.len()];
 
         // Pass 1: compute exact leg setbacks per cluster so adjacent legs' kerb lines meet cleanly.
         let mut cluster_trims: Vec<Vec<f64>> = Vec::with_capacity(net.clusters.len());
@@ -217,6 +219,7 @@ pub fn build_junctions_and_shed(
             let mut trims = vec![0.0f64; n];
             if n >= 3 {
                 let corner_r = if n >= 6 { corner_r_min * 0.75 } else { corner_r_min };
+                let mut leg_is_acute = vec![false; n];
                 for k in 0..n {
                     let next = (k + 1) % n;
                     let la = cl.legs[k];
@@ -233,9 +236,22 @@ pub fn build_junctions_and_shed(
                     while da_ang <= 0.0 {
                         da_ang += 2.0 * PI;
                     }
-                    let half_ang = (da_ang * 0.5).clamp(0.12, PI - 0.12);
+                    let is_acute_pair = da_ang < std::f64::consts::FRAC_PI_3;
+                    if is_acute_pair {
+                        leg_is_acute[k] = true;
+                        leg_is_acute[next] = true;
+                    }
+                    let half_ang = (da_ang * 0.5).clamp(0.08, PI - 0.12);
+                    let pair_r = if is_acute_pair {
+                        // Scale gore nose radius smoothly down on acute Y-merges so the fillet
+                        // tangent stays compact instead of pushing setbacks needlessly far back.
+                        let ratio = (da_ang / std::f64::consts::FRAC_PI_3).clamp(0.0, 1.0);
+                        (corner_r * ratio * ratio).max(curb_h * 2.0)
+                    } else {
+                        corner_r
+                    };
                     let fillet_tan = if da_ang < PI - 0.15 {
-                        (corner_r / half_ang.tan()).clamp(0.0, corner_r_max * 2.0)
+                        (pair_r / half_ang.tan()).clamp(0.0, corner_r_max * 2.0)
                     } else {
                         0.0
                     };
@@ -243,7 +259,7 @@ pub fn build_junctions_and_shed(
                     let (ta, tb) = if let Some((_, t_a, t_b)) = intersect_lines(pa, la.out_dir, pb, lb.out_dir) {
                         (t_a.max(0.0) + fillet_tan, t_b.max(0.0) + fillet_tan)
                     } else {
-                        (ha_r.max(hb_l) + corner_r * 0.5, ha_r.max(hb_l) + corner_r * 0.5)
+                        (ha_r.max(hb_l) + pair_r * 0.5, ha_r.max(hb_l) + pair_r * 0.5)
                     };
 
                     trims[k] = trims[k].max(ta);
@@ -254,15 +270,20 @@ pub fn build_junctions_and_shed(
                     .iter()
                     .map(|l| sections[l.corridor_idx].max_carriage_half())
                     .fold(lane_w, f64::max);
-                let max_abs_trim = (max_j_half * 2.2 + corner_r_max).min(24.0);
+                let normal_max_trim = (max_j_half * 2.2 + corner_r_max).min(lane_w * 8.0);
+                let acute_max_trim = (max_j_half * 5.0 + corner_r_max * 2.0).min(lane_w * 18.0);
                 for k in 0..n {
                     let leg = cl.legs[k];
-                    let max_t = (net.corridors[leg.corridor_idx].length() * 0.42).min(max_abs_trim);
+                    let leg_cap = if leg_is_acute[k] { acute_max_trim } else { normal_max_trim };
+                    let frac_cap = if leg_is_acute[k] { 0.45 } else { 0.42 };
+                    let max_t = (net.corridors[leg.corridor_idx].length() * frac_cap).min(leg_cap);
                     trims[k] = trims[k].min(max_t);
                     if leg.at_start {
                         trim_start[leg.corridor_idx] = trim_start[leg.corridor_idx].max(trims[k]);
+                        acute_start[leg.corridor_idx] |= leg_is_acute[k];
                     } else {
                         trim_end[leg.corridor_idx] = trim_end[leg.corridor_idx].max(trims[k]);
+                        acute_end[leg.corridor_idx] |= leg_is_acute[k];
                     }
                 }
             } else if n == 2 {
@@ -274,40 +295,58 @@ pub fn build_junctions_and_shed(
                 let (ha_l, ha_r) = leg_half_widths_outward(&sections[la.corridor_idx], ca.length(), la.at_start, 0.0);
                 let (hb_l, hb_r) = leg_half_widths_outward(&sections[lb.corridor_idx], cb.length(), lb.at_start, 0.0);
                 let delta_w = (ha_l - hb_r).abs().max((ha_r - hb_l).abs());
-                if cos_bend > -0.995 || delta_w > 0.35 {
+                let step_tol = curb_h * 2.0;
+                if cos_bend > -0.995 || delta_w > step_tol {
+                    let h_max_a = ha_l.max(ha_r);
+                    let h_max_b = hb_l.max(hb_r);
+                    let bend_cap_a = h_max_a * 1.5;
+                    let bend_cap_b = h_max_b * 1.5;
                     let mut ta_req = 0.0f64;
                     let mut tb_req = 0.0f64;
                     if cos_bend > -0.995 {
-                        let pairs = [
-                            (add(cl.center, scale(right_normal(la.out_dir), ha_r)), add(cl.center, scale(left_normal(lb.out_dir), hb_l))),
-                            (add(cl.center, scale(left_normal(la.out_dir), ha_l)), add(cl.center, scale(right_normal(lb.out_dir), hb_r))),
-                        ];
-                        for (pa, pb) in pairs {
-                            if let Some((_, t_a, t_b)) = intersect_lines(pa, la.out_dir, pb, lb.out_dir) {
-                                ta_req = ta_req.max(t_a.max(0.0));
-                                tb_req = tb_req.max(t_b.max(0.0));
+                        if cos_bend < -0.90 {
+                            // Shallow bend (< ~26°): never divide a width step `delta_w` by
+                            // `sin(tiny angle)` via `intersect_lines`, which blows up miter
+                            // setbacks to 30-60 m on motorway/arterial width transitions!
+                            let defl = (-cos_bend).clamp(-1.0, 1.0).acos();
+                            let half_tan = (defl * 0.5).tan();
+                            ta_req = ta_req.max((h_max_a * half_tan).min(bend_cap_a));
+                            tb_req = tb_req.max((h_max_b * half_tan).min(bend_cap_b));
+                        } else {
+                            let pairs = [
+                                (add(cl.center, scale(right_normal(la.out_dir), ha_r)), add(cl.center, scale(left_normal(lb.out_dir), hb_l))),
+                                (add(cl.center, scale(left_normal(la.out_dir), ha_l)), add(cl.center, scale(right_normal(lb.out_dir), hb_r))),
+                            ];
+                            for (pa, pb) in pairs {
+                                if let Some((_, t_a, t_b)) = intersect_lines(pa, la.out_dir, pb, lb.out_dir) {
+                                    ta_req = ta_req.max(t_a.clamp(0.0, bend_cap_a));
+                                    tb_req = tb_req.max(t_b.clamp(0.0, bend_cap_b));
+                                }
                             }
                         }
                     }
-                    // Smooth collinear width-change transitions on urban streets (e.g. Market St
-                    // 4-lane -> 2-lane) over a gradual taper on the wider leg instead of an abrupt
-                    // 45° trapezoid — never crushing a multi-lane motorway/toll plaza (e.g. 8-lane
-                    // Presidio Pkwy) down to a 1-lane slip!
+                    // Smooth collinear width-change transitions on urban streets over a gradual
+                    // taper on the wider leg instead of an abrupt trapezoid — never crushing a
+                    // multi-lane motorway/toll plaza down to a 1-lane slip.
                     let urban_step = !ca.is_motorway_or_ramp()
                         && !cb.is_motorway_or_ramp()
-                        && delta_w > 0.35
-                        && delta_w <= 5.0;
+                        && delta_w > step_tol
+                        && delta_w <= lane_w * 1.65;
+                    let mut taper_a = 0.0f64;
+                    let mut taper_b = 0.0f64;
                     if cos_bend < -0.85 && urban_step {
-                        let taper_len = (delta_w * 4.5).min(18.0);
+                        let taper_len = (delta_w * 4.5).min(lane_w * 5.5);
                         if ha_l + ha_r >= hb_l + hb_r {
-                            ta_req = ta_req.max(taper_len.min(ca.length() * 0.35));
+                            taper_a = taper_len.min(ca.length() * 0.35);
+                            ta_req = ta_req.max(taper_a);
                         } else {
-                            tb_req = tb_req.max(taper_len.min(cb.length() * 0.35));
+                            taper_b = taper_len.min(cb.length() * 0.35);
+                            tb_req = tb_req.max(taper_b);
                         }
                     }
-                    let margin = (lane_w * 0.15).max(0.25);
-                    let max_a = (ha_l.max(ha_r) * 1.5 + margin).max(ta_req).min(ca.length() * 0.35);
-                    let max_b = (hb_l.max(hb_r) * 1.5 + margin).max(tb_req).min(cb.length() * 0.35);
+                    let margin = (lane_w * 0.15).max(curb_h * 1.5);
+                    let max_a = (bend_cap_a + margin).max(taper_a).min(ca.length() * 0.35);
+                    let max_b = (bend_cap_b + margin).max(taper_b).min(cb.length() * 0.35);
                     let ta = (ta_req + margin).min(max_a);
                     let tb = (tb_req + margin).min(max_b);
                     trims[0] = ta;
@@ -338,12 +377,14 @@ pub fn build_junctions_and_shed(
         let mut trimmed_corridors = build_trimmed_corridors(net, sections, &trim_start, &trim_end);
         let mut junctions = build_junction_areas(net, sections, &trimmed_corridors, &cluster_trims, lane_w, corner_r_min, corner_r_max, ramp_w, ramp_run);
 
+        let max_j_merge_dist = lane_w * 6.0 + corner_r_min;
+        let max_j_lat_yank = lane_w * 1.65;
         let mut topology_changed = false;
         for _refine in 0..16 {
             // 1. Overlapping same-level JunctionAreas -> merge their clusters cleanly in `net`,
-            //    capped at <= 14.0 m center separation so distinct intersections across a divided
-            //    boulevard or expressway (e.g. Geary & Masonic) never chain-merge and yank an
-            //    arterial centerline 18 m sideways! (Wider grazing pairs are seam-clipped cleanly.)
+            //    bounded by rulebook-derived `max_j_merge_dist` AND a lateral-yank guard so
+            //    distinct intersections across a divided boulevard never yank an arterial sideways,
+            //    while overlapping multi-road merge zones unify into one clean junction polygon!
             let mut cluster_merges: Vec<(usize, usize)> = Vec::new();
             for a in 0..junctions.len() {
                 let bba = crate::geom2d::bbox(&junctions[a].polygon);
@@ -351,7 +392,8 @@ pub fn build_junctions_and_shed(
                     if junctions[a].level_id != junctions[b].level_id {
                         continue;
                     }
-                    if dist(junctions[a].center, junctions[b].center) > 14.0 {
+                    let d_ab = dist(junctions[a].center, junctions[b].center);
+                    if d_ab > max_j_merge_dist {
                         continue;
                     }
                     let bbb = crate::geom2d::bbox(&junctions[b].polygon);
@@ -359,7 +401,36 @@ pub fn build_junctions_and_shed(
                         continue;
                     }
                     if crate::geom2d::polygons_strictly_overlap(&junctions[a].polygon, &junctions[b].polygon, 0.10) {
-                        cluster_merges.push((junctions[a].cluster_idx, junctions[b].cluster_idx));
+                        let ca_idx = junctions[a].cluster_idx;
+                        let cb_idx = junctions[b].cluster_idx;
+                        let wa = net.clusters[ca_idx].legs.len().max(1) as f64;
+                        let wb = net.clusters[cb_idx].legs.len().max(1) as f64;
+                        let cm = [
+                            (junctions[a].center[0] * wa + junctions[b].center[0] * wb) / (wa + wb),
+                            (junctions[a].center[1] * wa + junctions[b].center[1] * wb) / (wa + wb),
+                        ];
+                        let yank_ok = [ca_idx, cb_idx].iter().all(|&cl_i| {
+                            net.clusters[cl_i].legs.iter().all(|leg| {
+                                let c = &net.corridors[leg.corridor_idx];
+                                let other_cl = if leg.at_start { c.end_cluster } else { c.start_cluster };
+                                if other_cl == ca_idx || other_cl == cb_idx {
+                                    return true;
+                                }
+                                if sections[leg.corridor_idx].max_carriage_half() < lane_w {
+                                    return true;
+                                }
+                                let p_end = net.clusters[cl_i].center;
+                                let shift_d = dist(p_end, cm);
+                                if shift_d <= lane_w * 1.4 {
+                                    return true;
+                                }
+                                let lat = cross(sub(cm, p_end), leg.out_dir).abs();
+                                lat <= max_j_lat_yank && c.length() >= shift_d * 1.15
+                            })
+                        });
+                        if yank_ok {
+                            cluster_merges.push((ca_idx, cb_idx));
+                        }
                     }
                 }
             }
@@ -408,9 +479,14 @@ pub fn build_junctions_and_shed(
                     if j.cluster_idx != c.start_cluster && j.cluster_idx != c.end_cluster {
                         continue;
                     }
-                    let step = (sections[ci].max_carriage_half() * 0.45).max(1.5);
-                    let max_pull = (sections[ci].max_carriage_half() * 2.4 + corner_r_max).min(24.0);
+                    let step = (sections[ci].max_carriage_half() * 0.45).max(lane_w * 0.5);
                     let pull_start = j.cluster_idx == c.start_cluster;
+                    let is_acute = if pull_start { acute_start[ci] } else { acute_end[ci] };
+                    let max_pull = if is_acute {
+                        (sections[ci].max_carriage_half() * 5.0 + corner_r_max * 2.0).min(lane_w * 18.0)
+                    } else {
+                        (sections[ci].max_carriage_half() * 2.4 + corner_r_max).min(lane_w * 8.0)
+                    };
                     let mut pulled = false;
                     if pull_start {
                         let next_t = (trim_start[ci] + step)
@@ -562,34 +638,28 @@ pub fn build_junctions_and_shed(
                     if !share_cluster {
                         continue;
                     }
-                    let step_a = (sections[ci].max_carriage_half() * 0.45).max(1.5);
-                    let step_b = (sections[cj].max_carriage_half() * 0.45).max(1.5);
+                    let step_a = (sections[ci].max_carriage_half() * 0.45).max(lane_w * 0.5);
+                    let step_b = (sections[cj].max_carriage_half() * 0.45).max(lane_w * 0.5);
                     let pull_a_start = ca.start_cluster == cb.start_cluster || ca.start_cluster == cb.end_cluster;
                     let pull_a_end = ca.end_cluster == cb.start_cluster || ca.end_cluster == cb.end_cluster;
                     let pull_b_start = cb.start_cluster == ca.start_cluster || cb.start_cluster == ca.end_cluster;
                     let pull_b_end = cb.end_cluster == ca.start_cluster || cb.end_cluster == ca.end_cluster;
                     let len_a = ca.length();
                     let len_b = cb.length();
-                    let max_pull_a_s = if net.clusters[ca.start_cluster].legs.len() <= 2 {
-                        sections[ci].max_carriage_half() * 2.0
-                    } else {
-                        (sections[ci].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
+                    let max_pull_for = |c_idx: usize, cl_idx: usize, is_acute: bool| -> f64 {
+                        let h = sections[c_idx].max_carriage_half();
+                        if net.clusters[cl_idx].legs.len() <= 2 {
+                            h * 2.0
+                        } else if is_acute {
+                            (h * 5.0 + corner_r_max * 2.0).min(lane_w * 18.0)
+                        } else {
+                            (h * 2.4 + corner_r_max).min(lane_w * 8.0)
+                        }
                     };
-                    let max_pull_a_e = if net.clusters[ca.end_cluster].legs.len() <= 2 {
-                        sections[ci].max_carriage_half() * 2.0
-                    } else {
-                        (sections[ci].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
-                    };
-                    let max_pull_b_s = if net.clusters[cb.start_cluster].legs.len() <= 2 {
-                        sections[cj].max_carriage_half() * 2.0
-                    } else {
-                        (sections[cj].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
-                    };
-                    let max_pull_b_e = if net.clusters[cb.end_cluster].legs.len() <= 2 {
-                        sections[cj].max_carriage_half() * 2.0
-                    } else {
-                        (sections[cj].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
-                    };
+                    let max_pull_a_s = max_pull_for(ci, ca.start_cluster, acute_start[ci]);
+                    let max_pull_a_e = max_pull_for(ci, ca.end_cluster, acute_end[ci]);
+                    let max_pull_b_s = max_pull_for(cj, cb.start_cluster, acute_start[cj]);
+                    let max_pull_b_e = max_pull_for(cj, cb.end_cluster, acute_end[cj]);
                     let mut pulled = false;
                     if pull_a_start {
                         let nt = (trim_start[ci] + step_a).min(max_pull_a_s).min((len_a - trim_end[ci] - 0.6).max(trim_start[ci]));
@@ -804,15 +874,21 @@ pub fn build_junctions_and_shed(
 
             let mut order: Vec<usize> = (0..trimmed_corridors.len()).collect();
             order.sort_by(|&a, &b| {
-                let area_a: f64 = trimmed_corridors[a]
-                    .all_carriageway_polygons()
-                    .map(|p| crate::geom2d::polygon_area(p))
-                    .sum();
-                let area_b: f64 = trimmed_corridors[b]
-                    .all_carriageway_polygons()
-                    .map(|p| crate::geom2d::polygon_area(p))
-                    .sum();
-                area_b.total_cmp(&area_a)
+                // Keep detected switchback corridors strictly intact so minor terminating side
+                // approaches clip cleanly against the switchback outer boundary (never vice versa).
+                let sb_a = net.corridors[a].is_switchback;
+                let sb_b = net.corridors[b].is_switchback;
+                sb_b.cmp(&sb_a).then_with(|| {
+                    let area_a: f64 = trimmed_corridors[a]
+                        .all_carriageway_polygons()
+                        .map(|p| crate::geom2d::polygon_area(p))
+                        .sum();
+                    let area_b: f64 = trimmed_corridors[b]
+                        .all_carriageway_polygons()
+                        .map(|p| crate::geom2d::polygon_area(p))
+                        .sum();
+                    area_b.total_cmp(&area_a)
+                })
             });
             for idx_pos in 0..order.len() {
                 let ci = order[idx_pos];
@@ -935,6 +1011,43 @@ pub fn build_junctions_and_shed(
         }
     }
 
+    // Prune stale interior fillet vertices that no longer sit on a junction's finalized outer
+    // boundary after `sanitize_simple_polygon` or `poly_difference` so corner sidewalk aprons
+    // and curb faces never emit inside a merged junction!
+    for j in &mut final_junctions {
+        if j.polygon.len() < 3 {
+            j.corner_fillets.clear();
+            continue;
+        }
+        let bnd_tol = curb_h;
+        for f in &mut j.corner_fillets {
+            if f.kerb_points.len() < 2 {
+                continue;
+            }
+            let any_on_bnd = f
+                .kerb_points
+                .iter()
+                .any(|&p| crate::geom2d::distance_to_ring_boundary(p, &j.polygon) <= bnd_tol);
+            if !any_on_bnd {
+                f.kerb_points.clear();
+            } else {
+                // Keep only points close to `j.polygon`'s outer boundary (never interior loops).
+                let kept: Vec<P2> = f
+                    .kerb_points
+                    .iter()
+                    .copied()
+                    .filter(|&p| crate::geom2d::distance_to_ring_boundary(p, &j.polygon) <= bnd_tol)
+                    .collect();
+                if kept.len() >= 2 {
+                    f.kerb_points = kept;
+                } else {
+                    f.kerb_points.clear();
+                }
+            }
+        }
+        j.corner_fillets.retain(|f| f.kerb_points.len() >= 2);
+    }
+
     Ok(JunctionLayout { trimmed_corridors: final_corridors, junctions: final_junctions })
 }
 
@@ -997,12 +1110,32 @@ fn build_trimmed_corridors(
         let start_mouth = [left_kerb_edge[0], right_kerb_edge[0]];
         let end_mouth = [*left_kerb_edge.last().unwrap(), *right_kerb_edge.last().unwrap()];
 
-        let mut poly = left_kerb_edge.clone();
-        let mut r_rev = right_kerb_edge.clone();
-        r_rev.reverse();
-        poly.extend(r_rev);
-        let mid_pt = center_pts[center_pts.len() / 2];
-        let carriageway_polygon = sanitize_simple_polygon(&poly, mid_pt);
+        let carriageway_polygon = if c.is_switchback {
+            let carr_w = sec.carriage_left_m + sec.carriage_right_m;
+            let stroked = crate::geom2d::poly_stroke_round(&center_pts, carr_w, 0.14);
+            stroked
+                .into_iter()
+                .max_by(|a, b| {
+                    crate::geom2d::polygon_area(&a.outer)
+                        .total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                })
+                .map(|s| s.outer)
+                .unwrap_or_else(|| {
+                    let mut poly = left_kerb_edge.clone();
+                    let mut r_rev = right_kerb_edge.clone();
+                    r_rev.reverse();
+                    poly.extend(r_rev);
+                    let mid_pt = center_pts[center_pts.len() / 2];
+                    sanitize_simple_polygon(&poly, mid_pt)
+                })
+        } else {
+            let mut poly = left_kerb_edge.clone();
+            let mut r_rev = right_kerb_edge.clone();
+            r_rev.reverse();
+            poly.extend(r_rev);
+            let mid_pt = center_pts[center_pts.len() / 2];
+            sanitize_simple_polygon(&poly, mid_pt)
+        };
 
         trimmed_corridors.push(TrimmedCorridor {
             corridor_idx: ci,
@@ -1237,12 +1370,32 @@ fn build_junction_areas(
             });
 
             // Accessible curb ramps at BOTH ends of every curbed ground-level crossing mouth!
+            // Suppress pedestrian curb ramps on `highway=service` driveway legs and at
+            // service-driveway T-junctions along a single through street (e.g. Lombard St
+            // switchback driveways) or tight acute hairpin corners (< 35 deg).
+            let non_service_legs = leg_mouths
+                .iter()
+                .filter(|m| net.corridors[m.corridor_idx].highway != "service")
+                .count();
+            let is_service_driveway_junc =
+                non_service_legs < leg_mouths.len() && non_service_legs <= 2;
+            let prev_leg = &leg_mouths[(k + n - 1) % n];
             let sec_k = &sections[ma.corridor_idx];
-            if cl.level_id == 0 && sec_k.has_kerb && sec_k.walk_left_m > 0.0 && sec_k.walk_right_m > 0.0 {
-                for (side_sgn, pt, out_n) in [
-                    (-1i8, ma.left_pt, left_normal(ma.out_dir)),
-                    (1i8, ma.right_pt, right_normal(ma.out_dir)),
+            if cl.level_id == 0
+                && !is_service_driveway_junc
+                && net.corridors[ma.corridor_idx].highway != "service"
+                && !net.corridors[ma.corridor_idx].is_switchback
+                && sec_k.has_kerb
+                && sec_k.walk_left_m > 0.0
+                && sec_k.walk_right_m > 0.0
+            {
+                for (side_sgn, pt, out_n, adj_out) in [
+                    (-1i8, ma.left_pt, left_normal(ma.out_dir), prev_leg.out_dir),
+                    (1i8, ma.right_pt, right_normal(ma.out_dir), mb.out_dir),
                 ] {
+                    if dot(ma.out_dir, adj_out) > 0.80 {
+                        continue;
+                    }
                     let along = ma.out_dir;
                     let hw = ramp_w * 0.5;
                     // Seat ramp flush behind kerb edge into the sidewalk apron (never intruding into lane!).

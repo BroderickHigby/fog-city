@@ -56,7 +56,12 @@ struct RtRefl {
 @group(1) @binding(7) var rr_sky_samp: sampler;
 @group(1) @binding(8) var rr_skyline_field: texture_2d<f32>;
 // Previous resolved HDR scene pyramid (level 0: full-res HDR scene; levels 1..7: mip colour + Hi-Z view depth in .a).
+// Also the colour the (`--hybrid-reflect`) SSR-first pre-pass samples.
 @group(1) @binding(9) var rr_prev_hdr: texture_2d<f32>;
+// sf:HYBRID_REFLECT+
+@group(1) @binding(10) var rr_ao_z: texture_2d<f32>;
+@group(1) @binding(11) var rr_ssr_samp: sampler;
+// sf:end
 
 // The stage's own targets (group 2): trace 4 5; trace_glass 4; temporal 0 1 2 3 8, 4 5;
 // a-trous 0 1 2, 4 6 7.
@@ -258,6 +263,12 @@ fn rr_eval_miss(world: vec3<f32>, n: vec3<f32>, o: vec3<f32>, l: vec3<f32>, roug
         return vec4<f32>(rt_interior_miss_radiance(), rr.fwd.w);
     }
 // sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    let iv_m = rt_iv_eval(world);
+    if (iv_m.seal_sky > 0.5) {
+        return vec4<f32>(iv_m.ambient * 0.45, rr.fwd.w);
+    }
+// sf:end
     var rad = rr_miss_sky(l, rough, env_i);
     var t = rr.fwd.w;
     let far = rr_skyline_far_hit(world, l, rr.fwd.w * 0.78);
@@ -298,6 +309,148 @@ fn rr_eval_miss(world: vec3<f32>, n: vec3<f32>, o: vec3<f32>, l: vec3<f32>, roug
     }
     return vec4<f32>(rad, t);
 }
+
+// sf:TRACED_WINDOWS+
+// (`--traced-windows`) A window the glass's mirror ray meets on another facade (`RT_F_GLASS` on a
+// `RT_HF_FACADE` hit), in place of rt_scene.wgsl's secondary glass (dark glass under the open
+// sky's gradient, which made a shop front across the street a flat sunset band, and by night a
+// 3 m hash of flat lit tiles): what a pane is, its own reflection of the street it faces over
+// the room behind it (a sealed unit's two faces, F0 0.04 each, Schlick; the room takes what the
+// faces do not reflect). By day the reflection is traced once more near (WG_HIT_NEAR; past it,
+// the sky it would mostly reach), by night it is the sky's. The room, by the room (a 3.1 m bay
+// of a 3.4 m storey on its wall plane), not by the pane:
+//  * by day a daylight factor of 3-11 % on 0.30 albedo (INFERRED from daylight-factor practice
+//    for side-lit rooms), a third with a blind or curtain drawn to its own height (a light
+//    fabric at the glass, lit by the window's own light), some ceiling lights on, shops at the
+//    street lit;
+//  * by night (the rooms' own dusk, `look.rooms_env.x`) floors lit in runs of rooms (a tenant,
+//    a household's rooms), not a hash of panes, by the rooms' occupancy (`rooms_env.y`, the
+//    offices' share `rooms_work.x`); each lit room over ~2.3 stops and 2700-4000 K by roll,
+//    brighter toward its ceiling, a drawn curtain a warm glow; shops at the street mostly lit.
+const WG_HIT_NEAR: f32 = 110.0;
+const WG_HIT_FAR: f32 = 150.0;
+const WG_STOREY_M: f32 = 3.4;
+const WG_ROOM_M: f32 = 3.1;
+// a lit room's radiance at the screen's white (x 1 / exposure), its spread in stops round it
+const WG_NIGHT_ROOM: f32 = 0.34;
+const WG_NIGHT_SHOP: f32 = 0.55;
+// (`rr_trace_glass`) how far in front of a pane its own building's outer plane may stand and be
+// passed (an arcade's depth, a set-back shop front's: 1-3.5 m, INFERRED), and the hits never passed
+// (people, trees, cars, lamps, signs, water: what stands in front of a shop front is seen)
+const WG_SHELL_M: f32 = 3.5;
+const WG_KEEP_HITS: u32 = RT_HF_PERSON | RT_HF_FOLIAGE | RT_HF_CAR_PAINT | RT_HF_HEADLIGHT | RT_HF_TAILLIGHT | RT_HF_LAMP_GLOW | RT_HF_WATER | RT_HF_NEON_SIGN;
+
+fn wg_hash3(c: vec3<f32>) -> f32 {
+    return fract(sin(dot(c, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+
+// a lamp's colour as the street sees it (3000 K white): 2700 K, 3000 K, 3500 K, 4000 K fluorescent
+fn wg_lamp(roll: f32) -> vec3<f32> {
+    if (roll < 0.36) {
+        return vec3<f32>(1.08, 0.84, 0.60);
+    } else if (roll < 0.66) {
+        return vec3<f32>(1.04, 0.90, 0.72);
+    } else if (roll < 0.86) {
+        return vec3<f32>(1.0, 0.95, 0.84);
+    }
+    return vec3<f32>(0.93, 0.99, 0.96);
+}
+
+fn wg_window_hit(h: RtHit, o: vec3<f32>, d: vec3<f32>, rad_rig: vec3<f32>, env_i: f32) -> vec3<f32> {
+    if ((h.flags & RT_F_GLASS) == 0u || (h.flags & RT_HF_FACADE) == 0u) {
+        return rad_rig;
+    }
+    let day = smoothstep(-0.02, 0.10, look.sun.y);
+    let n = h.n;
+    let p = o + d * h.t;
+    let nv = clamp(dot(n, -d), 0.0, 1.0);
+    let ground = look.cam_pos.y - 1.7;
+    let y_g = p.y - ground;
+    // a shop's or a home's clear glass low down (F0 0.04 a face), an office tower's coated glass high
+    // up (F0 ~0.14, as look_light.wgsl weighs the tower's own panes: reflective low-E, INFERRED)
+    let f0 = mix(0.04, 0.14, smoothstep(9.0, 24.0, y_g));
+    let r1 = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
+    let fr = (2.0 * r1) / (1.0 + r1);
+    // the pane's reflection: the street it faces, traced once more near by day, its sky (partly
+    // hidden by the street's far side) past the reach and by night
+    let gr = reflect(d, n);
+    let far_w = max(smoothstep(WG_HIT_NEAR, WG_HIT_FAR, h.t), 1.0 - day);
+    var refl = rr_miss_sky(gr, 0.06, env_i) * mix(0.55, 1.0, smoothstep(0.0, 0.35, gr.y));
+    if (far_w < 1.0) {
+        let o2 = p + n * 0.06;
+        let h2 = rt_hit(o2, gr, 0.04, WG_HIT_FAR);
+        var near_r: vec3<f32>;
+        if (h2.hit) {
+// sf:TRACED_WINDOWS&!RT_REFINE+
+            near_r = rt_hit_light_ex(h2, o2, gr, rr.params.z, 2.0 * rr.fwd.w, false);
+// sf:TRACED_WINDOWS&RT_REFINE+
+            near_r = rt_hit_light_ex(h2, o2, gr, rr.params.z, 2.0 * rr.fwd.w, 1.0, false);
+// sf:TRACED_WINDOWS+
+        } else {
+            near_r = rr_miss_sky(gr, 0.06, env_i);
+            // the sun in the pane, where the street lets the pane see it: a glint
+            let cs = max(dot(gr, look.key_dir.xyz), 0.0);
+            near_r = near_r + look.key.xyz * (pow(cs, 320.0) * 2.5 * day);
+        }
+        refl = mix(near_r, refl, far_w);
+    }
+    // the room behind, by the room
+    let t_h = normalize(vec3<f32>(-n.z, 0.0, n.x) + vec3<f32>(1e-5, 0.0, 0.0));
+    let plane = floor(dot(p.xz, n.xz) * 0.25);
+    let bay = floor(dot(p, t_h) / WG_ROOM_M);
+    let storey = floor(y_g / WG_STOREY_M);
+    let rh = wg_hash3(vec3<f32>(bay, storey, plane));
+    let fy = fract(y_g / WG_STOREY_M);
+    let street = abs(y_g) < 4.6;
+    let inv_ex = 1.0 / max(look.key.w, 0.15);
+    let drawn = fract(rh * 7.13) < 0.33;
+    let drop = mix(0.20, 0.95, fract(rh * 53.1));
+    let covered = !street && drawn && fy > 1.0 - drop;
+    var room = vec3<f32>(0.0);
+    if (day > 0.0) {
+        let e_face = rt_rig_irradiance(n) * rr.params.z + look.key.xyz * (max(dot(n, look.key_dir.xyz), 0.0) * 0.5);
+        let df = mix(0.03, 0.11, fract(rh * 13.7));
+        var r_day = e_face * (0.30 / LK_PI) * df * mix(0.70, 1.15, fy);
+        if (street) {
+            // a shop or lobby at the street: lit, warm, its displays and counters
+            let lit = select(0.25, 1.0, fract(rh * 7.13) < 0.85);
+            r_day = r_day + vec3<f32>(1.0, 0.86, 0.68) * ((0.06 + 0.10 * fract(rh * 29.3)) * lit * inv_ex);
+        } else if (covered) {
+            // a blind or curtain down from the head, a light fabric at the glass
+            let fabric = mix(vec3<f32>(0.62, 0.60, 0.56), vec3<f32>(0.55, 0.48, 0.40), step(0.6, fract(rh * 61.7)));
+            r_day = e_face * fabric * (0.42 / LK_PI);
+        } else if (fract(rh * 29.3) < 0.38) {
+            // a room's ceiling lights on: a little brighter and cooler toward the ceiling
+            r_day = r_day + vec3<f32>(0.96, 0.98, 1.0) * ((0.025 + 0.035 * fract(rh * 41.9)) * inv_ex * mix(0.6, 1.0, fy));
+        }
+        room = r_day * day;
+    }
+    let dusk = clamp(look.rooms_env.x, 0.0, 1.0) * (1.0 - day * 0.85);
+    if (dusk > 0.0) {
+        // lit in runs: a run of 2-5 rooms along the storey is a tenant or a household, on or off together
+        let run_m = WG_ROOM_M * mix(2.0, 5.0, wg_hash3(vec3<f32>(storey, plane, 3.7)));
+        let run = floor((dot(p, t_h) + 17.0 * wg_hash3(vec3<f32>(plane, storey, 9.1))) / run_m);
+        let run_h = wg_hash3(vec3<f32>(run, storey, plane + 0.5));
+        let share = mix(0.28, 0.62, max(clamp(look.rooms_env.y, 0.0, 1.0) * 0.6, clamp(look.rooms_work.x, 0.0, 1.0)));
+        let run_on = run_h < share;
+        let lit = select(select(fract(rh * 17.9) < 0.07, fract(rh * 17.9) < 0.88, run_on), fract(rh * 17.9) < max(clamp(look.rooms_env.z, 0.0, 1.0), 0.70), street);
+        if (lit) {
+            let ev = mix(-1.4, 0.9, fract(rh * 23.3)) + mix(-0.3, 0.3, fract(run_h * 11.1));
+            var lum = select(WG_NIGHT_ROOM, WG_NIGHT_SHOP, street) * exp2(ev) * mix(0.65, 1.25, fy * fy);
+            var col = wg_lamp(select(fract(run_h * 5.3), fract(rh * 5.3), street));
+            if (covered) {
+                // a drawn curtain or blind glows warm and even
+                lum = select(WG_NIGHT_ROOM, WG_NIGHT_SHOP, street) * exp2(ev) * 0.55;
+                col = col * vec3<f32>(1.04, 0.92, 0.78);
+            }
+            room = room + col * (lum * inv_ex * dusk);
+        } else {
+            room = room + vec3<f32>(0.006, 0.007, 0.009) * (inv_ex * dusk);
+        }
+    }
+    return refl * fr + room * (1.0 - fr);
+}
+// sf:end
 
 // Hybrid Hi-Z screen-space reflection for calm water & wet puddles (`n.y > 0.55 && rough <= 0.22`):
 // marches the previous resolved frame's Hi-Z depth pyramid (`rr_prev_hdr` levels 1..7 `.a`) so
@@ -385,12 +538,17 @@ fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
         let ray_t = reach * k1 * f_mid / max(k_mid, 1e-6);
         let ray_z = mix(q0, q1, f_mid) / max(k_mid, 1e-6);
         let p_ray = world + r * ray_t;
-        // Reject self-reflection of the water plane itself while preserving floating lily pads & ducks,
-        // and reject foreground cattails closer to the camera than the water pixel.
+        // Reject self-reflection of the water plane itself while preserving floating lily pads & ducks.
+        // Reject low foreground cattails/reeds closer to the camera than the water pixel, while
+        // permitting elevated overhanging structures (bridge arches, piers, canopy) directly above
+        // water pixels beneath the span so no ruler-straight SSR drop-out strip appears under arches.
         let surf_y = rr.prev_cam.y + (p_ray.y - rr.prev_cam.y) * (z / max(ray_z, 1e-3));
         let above = surf_y > world.y + 0.035;
-        let not_fg = z > d0 - 0.15 || dr < 0.0;
-        let thick = 0.85 + 0.095 * z + abs(zb - za);
+        let elev_w = smoothstep(0.45, 1.05, surf_y - world.y);
+        let high_arch = smoothstep(1.15, 2.20, surf_y - world.y);
+        let fg_margin = 0.15 + 3.2 * elev_w + 10.5 * high_arch;
+        let not_fg = z > d0 - fg_margin || dr < 0.0;
+        let thick = 0.85 + 0.095 * z + abs(zb - za) + max(d0 - z, 0.0) * (0.85 * elev_w + 0.35 * high_arch);
         let gap = min(za, zb) - z;
         if (solid && above && not_fg && gap < thick) {
             f_prev = f;
@@ -444,9 +602,184 @@ fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
     let ex = smoothstep(0.0, 0.035, min(uv.x, 1.0 - uv.x));
     let ey = smoothstep(0.0, 0.065, uv.y) * smoothstep(0.0, 0.035, 1.0 - uv.y);
     let tw = 1.0 - smoothstep(hit_thick * 0.68, hit_thick, hit_gap);
-    let w = ex * ey * tw;
+    let elev_best = smoothstep(0.45, 1.05, surf_y_best - world.y);
+    let high_best = smoothstep(1.15, 2.20, surf_y_best - world.y);
+    let fg_margin_best = 0.15 + 3.2 * elev_best + 10.5 * high_best;
+    let fg_w = select(1.0, 1.0 - smoothstep(fg_margin_best * 0.58, fg_margin_best, max(d0 - z_best, 0.0)), dr >= 0.0 && z_best < d0);
+    let w = ex * ey * tw * fg_w;
     return RrSsrHit(col, w, clamp(t_best, 0.1, rr.fwd.w));
 }
+
+// sf:HYBRID_REFLECT+
+struct RrHybSsrHit {
+    rad: vec3<f32>,
+    w: f32,
+    t: f32,
+};
+
+// Interleaved gradient noise (Jimenez 2014), 0..1.
+fn rr_ign(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// (`--hybrid-reflect`) Unified textured SSR-first pre-pass in compute:
+// 16 IGN-jittered stratified steps + 4 binary refinements against half-res `rr_ao_z`,
+// roughness-driven vertical anisotropic glossy lobe filter on `rr_prev_hdr`, global
+// dry-satin close-contact blur floor (`>= 0.24` on `rough >= 0.16`), and gentle glare
+// soft-knee (`1.85 / exposure`). Returns `w >= 0.99` on confident on-screen hits so
+// `rr_trace` skips BVH traversal entirely, fading smoothly into hardware RT on misses.
+fn rr_hybrid_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, vd: f32, rough: f32, hp: vec2<i32>) -> RrHybSsrHit {
+    let miss = RrHybSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (look.ao_params.x < 0.5 || rr.prev_cam.w < 0.5) {
+        return miss;
+    }
+    let z_dims = vec2<i32>(textureDimensions(rr_ao_z));
+    let h_dims = vec2<i32>(textureDimensions(rr_prev_hdr));
+    if (z_dims.x <= 1 || h_dims.x <= 1) {
+        return miss;
+    }
+    let r = reflect(-v, n);
+    // Rays pointing almost straight back behind the camera cannot be resolved from
+    // front-facing screen depth; hand them off smoothly to hardware BVH RT.
+    let back_w = 1.0 - smoothstep(0.70, 0.92, dot(r, v));
+    if (back_w <= 1e-3) {
+        return miss;
+    }
+    let fi = rr.cam.w % 64.0;
+    let p_f = vec2<f32>(hp);
+    let ign = fract(rr_ign(p_f) + fi * 0.61803399);
+    let ign2 = fract(rr_ign(p_f + vec2<f32>(19.0, 7.0)) + fi * 0.75487767);
+    let p_start = world + n * max(0.025, vd * 0.004);
+    let t_min = max(0.08, vd * 0.012);
+    let max_reach = clamp(vd * 3.5 + 18.0, 28.0, min(rr.fwd.w, 140.0));
+    let z_dim_f = vec2<f32>(z_dims);
+    var t_prev = 0.0;
+    var hit_t = -1.0;
+    for (var i = 0; i < 16; i = i + 1) {
+        let u = (f32(i) + 0.08 + 0.84 * ign) / 16.0;
+        let t = t_min + max_reach * (0.08 * u + 0.32 * u * u + 0.60 * u * u * u);
+        let p = p_start + r * t;
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            break;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            break;
+        }
+        let z = textureLoad(rr_ao_z, clamp(vec2<i32>(uv * z_dim_f), vec2<i32>(0), z_dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        let bias = 0.03 + 0.004 * z;
+        let dt_step = max(t - t_prev, 0.15);
+        let coarse_thick = max(1.2 + 0.08 * z, dt_step * 1.15);
+        if (z > 0.0 && zr > z + bias && zr - z < coarse_thick) {
+            hit_t = t;
+            break;
+        }
+        t_prev = t;
+    }
+    if (hit_t < 0.0) {
+        return miss;
+    }
+    var lo = t_prev;
+    var hi = hit_t;
+    for (var i = 0; i < 4; i = i + 1) {
+        let mid = 0.5 * (lo + hi);
+        let p = p_start + r * mid;
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            lo = mid;
+            continue;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            lo = mid;
+            continue;
+        }
+        let z = textureLoad(rr_ao_z, clamp(vec2<i32>(uv * z_dim_f), vec2<i32>(0), z_dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        if (z > 0.0 && zr > z) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let p_hit = p_start + r * hi;
+    let clip_h = look.ao_vp * vec4<f32>(p_hit, 1.0);
+    if (clip_h.w <= 1e-3) {
+        return miss;
+    }
+    let uv_h = vec2<f32>(clip_h.x / clip_h.w * 0.5 + 0.5, 0.5 - clip_h.y / clip_h.w * 0.5);
+    if (any(uv_h < vec2<f32>(0.0)) || any(uv_h > vec2<f32>(1.0))) {
+        return miss;
+    }
+    let z_hit = textureLoad(rr_ao_z, clamp(vec2<i32>(uv_h * z_dim_f), vec2<i32>(0), z_dims - 1), 0).r;
+    let zr_hit = dot(p_hit - look.ao_cam.xyz, look.ao_fwd.xyz);
+    let dz_hit = zr_hit - z_hit;
+    let thick = 0.55 + 0.05 * z_hit;
+    let solid = select(0.0, 1.0 - smoothstep(thick, 2.0 * thick, dz_hit), z_hit > 0.0 && dz_hit > -0.18);
+    if (solid <= 1e-3) {
+        return miss;
+    }
+    let edge = smoothstep(0.0, 0.06, min(min(uv_h.x, 1.0 - uv_h.x), min(uv_h.y, 1.0 - uv_h.y)));
+    let r_lo = smoothstep(0.095, 0.125, rough);
+    let r_hi = 1.0 - smoothstep(0.48, 0.52, rough);
+    let ssr_w = edge * solid * back_w * r_lo * r_hi;
+    if (ssr_w <= 1e-3) {
+        return miss;
+    }
+    // Global close-contact blur clamp: prevents dry satin stone/wood (`rough >= 0.16`) next to
+    // glass balustrades, walls, or escalators from collapsing into razor-sharp water mirrors.
+    let satin_w = smoothstep(0.12, 0.16, rough);
+    var contact = hi / max(vd + hi, 1e-3);
+    contact = max(contact, mix(0.04, 0.24, satin_w));
+    // Roughness-driven vertical anisotropic glossy lobe on horizontal floors; balanced
+    // isotropic blur on glossy vertical piers and walls.
+    let is_horiz = n.y > 0.65;
+    let nv = max(dot(n, v), 0.06);
+    let a_along = select(
+        clamp(rough * rough, 0.010, 0.14),
+        max(rough * rough * mix(1.15, 1.55, satin_w), mix(0.012, 0.052, satin_w)),
+        is_horiz,
+    );
+    let a_across = select(
+        a_along,
+        clamp(rough * rough * 0.95, 0.012, 0.115) * nv,
+        is_horiz,
+    );
+    let res_f = max(vec2<f32>(rr.size.zw), vec2<f32>(1.0));
+    let px_per_rad = select(res_f.y * 0.866, 1.0 / look.ao_params.y, look.ao_params.y > 1e-5);
+    let sig_y_px = 1.1 * a_along * contact * px_per_rad;
+    let sig_x_px = 1.1 * a_across * contact * px_per_rad;
+    let lobe_y = clamp(sig_y_px / res_f.y, 0.0025, 0.055);
+    let lobe_x = clamp(sig_x_px / res_f.x, 0.0008, 0.018);
+    let top_mip = min(f32(max(textureNumLevels(rr_prev_hdr), 1u) - 1u), 4.0);
+    let lod = select(0.0, clamp(log2(max(min(sig_x_px, 0.5 * sig_y_px), 0.5) / 0.8), 0.0, top_mip), top_mip > 0.5);
+    let pad = (0.5 * exp2(ceil(lod))) / res_f;
+    let uv_lo = min(pad, vec2<f32>(0.49));
+    let uv_hi = max(vec2<f32>(1.0) - uv_lo, uv_lo);
+    let sub_y = (ign2 - 0.5) * 0.22 * lobe_y;
+    // 5-tap vertical + 2-tap gentle horizontal anisotropic glossy lobe filter.
+    let c0 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    let cv1 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y - 0.5 * lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0))
+        + max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y + 0.5 * lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    let cv2 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y - lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0))
+        + max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(0.0, sub_y + lobe_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    let ch1 = max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(-lobe_x, sub_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0))
+        + max(textureSampleLevel(rr_prev_hdr, rr_ssr_samp, clamp(uv_h + vec2<f32>(lobe_x, sub_y), uv_lo, uv_hi), lod).rgb, vec3<f32>(0.0));
+    var ssr_c = c0 * 0.28 + cv1 * 0.16 + cv2 * 0.09 + ch1 * 0.11;
+    // Safety ceiling + gentle glare soft-knee (`1.85 / exposure`): vivid posters, neon,
+    // and storefronts stay 1:1 linear while bright overhead louvers stay silky satin.
+    let ssr_cap = 24.0 / max(look.key.w, 0.1);
+    ssr_c = ssr_c * min(1.0, ssr_cap / max(lk_luma(ssr_c), 1e-4));
+    let knee = 1.85 / max(look.key.w, 0.1);
+    let cl = lk_luma(ssr_c);
+    if (cl > knee) {
+        ssr_c = ssr_c * ((knee + 0.48 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
+    }
+    return RrHybSsrHit(ssr_c, ssr_w, hi);
+}
+// sf:end
 
 // ---------------------------------------------------------------------------
 // Stage 1: trace. Writes rr_out_a (the reflected radiance, a the hit
@@ -487,17 +820,62 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (dot(n, v) < 0.0) {
         n = -n; // a two-sided face seen from behind
     }
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+    // Interior honed marble/terrazzo floors narrow the VNDF lobe toward the mirror ray so 1 ray/texel
+    // crisply resolves overhead fluorescent tubes, signs, and columns.
+    var in_int_floor = false;
+// sf:end
 // sf:INTERIOR_PBR+
-    // (`--interior-pbr`) on the market's honed floor (roughness <= 0.12) the lobe narrows toward the
-    // mirror ray: one ray a texel finds the 0.14 m ceiling bars, the endcaps and the coolers.
-    let in_int_floor = rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85;
+    in_int_floor = in_int_floor || (rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85);
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    let iv_tr = rt_iv_eval(c.xyz + rr.cam.xyz);
+    // Vertical/sloped brushed or rough surfaces inside sky-sealed interiors (e.g. underground
+    // brushed stainless elevator doors, portals & walls) keep smooth interior parallax cubemap
+    // IBL instead of noisy 1-spp half-res BVH traces; horizontal honed floors (`n.y >= 0.70`)
+    // and mirror-smooth surfaces (`rough < 0.10`) remain traced.
+    if (iv_tr.seal_sky > 0.5 && n.y < 0.70 && rough >= 0.10) {
+        textureStore(rr_out_a, hp, vec4<f32>(0.0));
+        textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
+        return;
+    }
+// sf:INTERIOR_VOLUMES_ALL&!HYBRID_REFLECT+
+    // Underground honed station floors (`SF_STATION_PATINA`, `world.y < 0.0`) use full-res
+    // textured SSR + local parallax corridor cubemap probes instead of untextured half-res BVH
+    // traces so vivid UV0 gallery posters, procedural 3.55 m louvers, and bright halls reflect cleanly.
+    if (SF_STATION_PATINA && iv_tr.seal_sky > 0.5 && rough >= 0.10 && (c.y + rr.cam.y) < 0.0) {
+        textureStore(rr_out_a, hp, vec4<f32>(0.0));
+        textureStore(rr_out_b, hp, vec4<f32>(0.0, 1.0, 0.0, RR_NONE));
+        return;
+    }
+// sf:INTERIOR_VOLUMES_ALL+
+    in_int_floor = in_int_floor || (iv_tr.seal_sky > 0.5 && n.y > 0.85);
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let trace_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
 // sf:end
+// sf:HYBRID_REFLECT+
+    // (`--hybrid-reflect`) Textured SSR first on every glossy/satin opaque surface globally;
+    // skip hardware BVH traversal completely when SSR returns a confident on-screen hit.
+    var hyb_ssr = RrHybSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (rough >= 0.10 && rough <= 0.52) {
+        hyb_ssr = rr_hybrid_ssr(c.xyz + rr.cam.xyz, n, v, vd, rough, hp);
+    }
+    if (hyb_ssr.w >= 0.99) {
+        var ssr_out = max(hyb_ssr.rad, vec3<f32>(0.0));
+        if (any(ssr_out != ssr_out)) {
+            ssr_out = vec3<f32>(0.0);
+        }
+        textureStore(rr_out_a, hp, vec4<f32>(ssr_out, hyb_ssr.t));
+        textureStore(rr_out_b, hp, vec4<f32>(n, vd));
+        return;
+    }
+// sf:end
     var l = reflect(-v, n);
-// sf:INTERIOR_PBR-
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
     if (rough >= RR_MIRROR) {
         let h = rr_vndf(v, n, rough * rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     if (trace_rough >= RR_MIRROR) {
         let h = rr_vndf(v, n, trace_rough * trace_rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
 // sf:end
@@ -541,6 +919,21 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
             let miss = rr_eval_miss(world, n, o, l, rough, gd.a * 4.0);
             rad = miss.rgb;
             t = miss.a;
+            // Water pixels directly beneath a solid overhead bridge span must not blaze with
+            // unoccluded open-sky blue if grazing SSR/RT rays shoot through the arch opening.
+            if (n.y > 0.65 && rough <= 0.22 && l.y > -0.02) {
+                let up_hit = rt_hit(o, vec3<f32>(0.0, 1.0, 0.0), 0.20, 14.0);
+                if (up_hit.hit) {
+// sf:RT_REFINE-
+                    let arch_rad = rt_hit_light(up_hit, o, vec3<f32>(0.0, 1.0, 0.0), rr.params.z, 2.0 * rr.fwd.w);
+// sf:RT_REFINE+
+                    let arch_rad = rt_hit_light(up_hit, o, vec3<f32>(0.0, 1.0, 0.0), rr.params.z, 2.0 * rr.fwd.w, 1.0);
+// sf:end
+                    let arch_w = 1.0 - smoothstep(2.5, 13.5, up_hit.t);
+                    rad = mix(rad, arch_rad * 0.62 + rad * 0.22, arch_w * 0.82);
+                    t = min(t, up_hit.t);
+                }
+            }
         }
         if (ssr.w > 0.001) {
             rad = mix(rad, ssr.col, ssr.w);
@@ -578,6 +971,12 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (y > cap) {
         rad = rad * (cap / max(y, 1e-6));
     }
+// sf:HYBRID_REFLECT+
+    if (hyb_ssr.w > 0.0) {
+        rad = mix(rad, hyb_ssr.rad, hyb_ssr.w);
+        t = mix(t, hyb_ssr.t, hyb_ssr.w);
+    }
+// sf:end
     textureStore(rr_out_a, hp, vec4<f32>(rad, t));
     textureStore(rr_out_b, hp, vec4<f32>(n, vd));
 }
@@ -636,9 +1035,19 @@ fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
         let is_self = nd >= 0.48 && hit.t < self_lim;
         let rev_lim = select(side_lim, head_lim, abs(hit.n.y) >= 0.55);
         let is_reveal = nd < 0.48 && hit.t < rev_lim;
+// sf:TRACED_WINDOWS-
         if (!is_self && !is_reveal) {
             break;
         }
+// sf:TRACED_WINDOWS+
+        // (`--traced-windows`) the building's own outer plane a little in front of a recessed pane (the
+        // traced scene's shell across an arcade or a set-back shop front, `WG_SHELL_M`): not what the
+        // glass sees, so the street beyond it is (a facade across the street lies far further out)
+        let is_shell = nd >= 0.9 && dot(o + l * hit.t - world, n) < WG_SHELL_M && (hit.flags & WG_KEEP_HITS) == 0u;
+        if (!is_self && !is_reveal && !is_shell) {
+            break;
+        }
+// sf:end
         t_start = hit.t + 0.06;
         if (t_start >= rr.fwd.w) {
             hit.hit = false;
@@ -655,6 +1064,9 @@ fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
         rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
 // sf:end
         t = hit.t;
+// sf:TRACED_WINDOWS+
+        rad = wg_window_hit(hit, o, l, rad, gd.a); // (`--traced-windows`) a window across the street: its reflection over its room
+// sf:end
     } else {
         let miss = rr_eval_miss(world, n, o, l, min(gc.a, 0.06), gd.a * 4.0);
         rad = miss.rgb;
@@ -695,18 +1107,25 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let px = min(hp * 2, vec2<i32>(rr.size.zw) - 1);
     let rough = textureLoad(rr_gb_c, px, 0).a;
-// sf:!RT_REFINE&!INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, rough));
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+    var in_int_floor = false;
+// sf:end
 // sf:INTERIOR_PBR+
-    // (`--interior-pbr`) the market's honed floor keeps a mirror's short history
-    let in_int_floor = rt_in_interior_enclosure(rr_pos(px).xyz + rr.cam.xyz) > 0.5 && g.y > 0.85;
+    in_int_floor = in_int_floor || (rt_in_interior_enclosure(rr_pos(px).xyz + rr.cam.xyz) > 0.5 && g.y > 0.85);
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    in_int_floor = in_int_floor || (rt_iv_eval(rr_pos(px).xyz + rr.cam.xyz).seal_sky > 0.5 && g.y > 0.85);
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let eff_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
-// sf:!RT_REFINE&INTERIOR_PBR+
+// sf:end
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
+    let eff_rough = rough;
+// sf:end
+// sf:RT_REFINE-
     let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, eff_rough));
-// sf:RT_REFINE&!INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, pow(clamp((rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
-// sf:RT_REFINE&INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, pow(clamp((eff_rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85));
+// sf:RT_REFINE+
+    let most = mix(1.0, rr.params.w, pow(clamp((eff_rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
 // sf:end
     var hist = vec4<f32>(0.0);
     var mom = vec4<f32>(0.0);

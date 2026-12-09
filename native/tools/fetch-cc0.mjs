@@ -109,8 +109,30 @@ const AMBIENTCG = [
   ['Grate002', '1K-JPG', 'decal: storm-drain inlet grate in the gutter'],
   ['RoadLines004', '1K-JPG', 'mask: worn-paint pattern inside the geometric lane markings (never marking geometry)'],
   ['RoadLines001', '1K-JPG', 'worn-paint candidate (fetched; not drawn: RoadLines004 laid along each marking serves every width)'],
-  // the stations (--subway-art; owner-approved 2026-12-01): the pale grey-veined marble of Embarcadero's floors and walls.
-  ['Marble012', '2K-JPG', "the stations' marble floors and wall cladding (--subway-art)"],
+  // the stations (--subway-art; owner-approved 2026-12-01): the pale grey-veined marble of Embarcadero's floors and walls,
+  // brushed architectural stainless steel for transit hardware, yellow ADA truncated-dome warning tiles, raw cast concrete
+  // for William Mitchell's brutalist wall reliefs and platform coping edges, and honed speckled crystalline granite for
+  // Embarcadero's Carnelian granite corridor floors, walls, piers and fascia beams.
+  ['Marble012', '4K-JPG', 'the stations\' marble floors and wall cladding (--subway-art)'],
+  ['Metal009', '4K-JPG', 'the stations\' brushed stainless steel hardware, faregates, benches and trim (--subway-art)'],
+  ['TactilePaving003', '4K-JPG', 'the stations\' yellow ADA truncated-dome platform warning tiles (--subway-art)'],
+  ['Concrete042A', '4K-JPG', 'the stations\' raw architectural cast concrete for William Mitchell wall reliefs and platform coping edges (--subway-art)'],
+  ['Granite001B', '4K-JPG', 'the stations\' honed speckled crystalline granite for Embarcadero Carnelian granite floors, walls, piers and fascia beams (--subway-art)'],
+  // the fuel station's roof array (--gas-station): no existing set draws a photovoltaic panel.
+  ['SolarPanel001', '4K-JPG', "solar panels (the fuel station's roof array, --gas-station)"],
+  // the fuel station's photoreal pump dispensers and car-wash machinery (--gas-station):
+  // loaded opt-in with `--gas-station` only (zero cost on default runs).
+  ['Metal049A', '4K-JPG', 'brushed stainless steel for fuel dispensers, spray arches and dryer air knives (--gas-station)'],
+  ['DiamondPlate008C', '4K-JPG', 'embossed steel diamond treadplate for pump plinths and car-wash conveyor curbs (--gas-station)'],
+  ['Metal029', '4K-JPG', 'powder-coated painted sheet metal for fuel dispenser cabinets, hoods and dryer volutes (--gas-station)'],
+  ['Rubber004', '4K-JPG', 'molded matte black rubber for coaxial fuel hoses, nozzle bellows and guards (--gas-station)'],
+  ['Fabric030', '4K-JPG', 'woven soft-cloth microfiber for car-wash wrap-around brushes and mitter curtains (--gas-station)'],
+  // the fuel station's standalone 4K photoreal aging & clutter prop library (--gas-station):
+  ['Cardboard004', '4K-JPG', 'corrugated kraft shipping cardboard scan for standalone 4K gas-station cartons and cup sleeves (--gas-station)'],
+  ['Plastic006', '4K-JPG', 'glossy crinkled black LDPE film scan for standalone 4K gas-station garbage bags (--gas-station)'],
+  ['Plastic018B', '4K-JPG', 'weathered scratched HDPE plastic scan for standalone 4K gas-station milk crates, cones and fluid jugs (--gas-station)'],
+  ['Paper003', '4K-JPG', 'creased white paper fiber scan for standalone 4K gas-station cups and thermal receipts (--gas-station)'],
+  ['Foil003', '4K-JPG', 'crinkled metallic aluminum foil scan for standalone 4K gas-station crushed cans and chip pouches (--gas-station)'],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -146,8 +168,8 @@ function fileEntry(role, path, extra) {
 }
 
 // The system's archive tool (Windows bsdtar reads zip); each archive into its own new empty folder.
-function extract(zip, dest) {
-  if (existsSync(dest) && readdirSync(dest).length > 0) return;
+function extract(zip, dest, prefix) {
+  if (existsSync(dest) && readdirSync(dest).some((f) => !prefix || f.startsWith(prefix))) return;
   mkdirSync(dest, { recursive: true });
   const tar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'bsdtar';
   execFileSync(tar, ['-xf', zip, '-C', dest], { stdio: 'inherit' });
@@ -243,9 +265,11 @@ async function main() {
     if (flag('--dry-run')) continue;
     if (got) console.log(`  ${rel(zip)} ${(dl.size / 1e6).toFixed(1)} MB`);
     const dest = join(root, 'ambientcg', id, 'x');
-    extract(zip, dest);
+    const prefix = `${id}_${res}_`;
+    extract(zip, dest, prefix);
     const entries = [fileEntry('archive', zip, { url: dl.downloadLink, resolution: res })];
     for (const f of readdirSync(dest).sort()) {
+      if (!f.startsWith(prefix)) continue;
       const role = acgRole(f);
       if (role) entries.push(fileEntry(role, join(dest, f), { archive: rel(zip), resolution: res }));
     }

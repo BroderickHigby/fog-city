@@ -37,6 +37,9 @@ pub enum Emote {
     LieSide = 6,
     LieStomach = 7,
     SitLounge = 8,
+    /// (`--enterable-houses`) opening a house's front door: a one-shot the game
+    /// plays as the leaf swings (not in `ALL`: no key asks for it).
+    OpenDoor = 9,
 }
 
 impl Emote {
@@ -64,6 +67,7 @@ impl Emote {
             6 => Emote::LieSide,
             7 => Emote::LieStomach,
             8 => Emote::SitLounge,
+            9 => Emote::OpenDoor,
             _ => Emote::None,
         }
     }
@@ -79,6 +83,7 @@ impl Emote {
             Emote::LieSide => "lie-side",
             Emote::LieStomach => "lie-stomach",
             Emote::SitLounge => "sit-lounge",
+            Emote::OpenDoor => "open-door",
         }
     }
 
@@ -93,6 +98,7 @@ impl Emote {
             "lie-side" => Emote::LieSide,
             "lie-stomach" => Emote::LieStomach,
             "sit-lounge" => Emote::SitLounge,
+            "open-door" => Emote::OpenDoor,
             _ => return None,
         })
     }
@@ -125,6 +131,7 @@ impl Emote {
             Emote::LieSide => Some("lounging on elbow"),
             Emote::LieStomach => Some("sunbathing"),
             Emote::SitLounge => Some("lounging"),
+            Emote::OpenDoor => Some("opening a door"),
         }
     }
 
@@ -134,10 +141,15 @@ impl Emote {
         match self {
             Emote::Wave => 6.0,
             Emote::Point => 6.0,
+            Emote::OpenDoor => OPEN_DOOR_S,
             _ => 0.0,
         }
     }
 }
+
+/// How long the door one-shot plays (s): the leaf's 0.45 s swing and a step
+/// through (`--enterable-houses`).
+pub const OPEN_DOOR_S: f64 = 1.1;
 
 /// The player entity's `anim` byte: the emote and its start count.
 pub fn pack_anim(e: Emote, count: u8) -> u8 {

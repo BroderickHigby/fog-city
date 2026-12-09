@@ -17,14 +17,17 @@
 //! `GpuContext::draw_lists` for the precedence.
 
 pub mod agents; // agents
+pub mod shader_src; // WGSL shader source loader (`--features disk-shaders`)
 mod agents_contact; // (`--car-contact`) the cars' occlusion of the street round them
 pub mod alloc;
+pub mod gpu_turn; // EO_GPU_GATE: processes take turns on the GPU (benches side by side)
 pub mod ambient; // the ambient volume (lighting)
 pub mod ambient_bake; // the ambient volume's sky-visibility bake (lighting)
 pub mod authored;
 pub mod bounds; // compacted lists drawn with a bounded fixed count (no indirect count)
 pub mod camera;
 pub mod interior_meter;
+pub mod interior_volumes;
 pub mod clouds; // the cloud noise, blue noise and cloud-shadow map
 pub mod counted; // the count-driven draws where MULTI_DRAW_INDIRECT_COUNT is missing (Metal)
 pub mod cc0; // the CC0 scanned sets
@@ -50,6 +53,8 @@ pub mod park_pbr4k;
 pub mod park_tree_mesh;
 pub mod hlod_trees; // hlod
 pub mod kit;
+pub mod enterable; // (`--enterable-houses`) a kit house's door and walk-in shell
+pub mod enterable_plans; // (`--house-plans`) a walk-in house's rooms from a floor-plan template
 pub mod landmarks; // landmarks
 pub mod deck_rooms; // the landmark decks' rooms: the camera meter's room and the player on a deck (look uniform)
 pub mod light_shadow; // the lamp and headlight shadow hook (lighting)
@@ -58,6 +63,7 @@ pub mod lit_fog; // the lit fog hook (lighting)
 pub mod look;
 pub mod occlusion; // occlusion
 pub mod pace;
+pub mod split_finish; // (`--split-finish`, opt-in) a frame's command buffers finished on worker threads
 pub mod people_hero; // (`--npc-hero`, `--player-dna`) the near-field hero people: skin, subsurface, eyes, hair, morphs, live poses
 pub mod people_hero_probe; // (`--npc-hero`) the hero's local street reflection and SH9 bounce probe
 pub mod people_strands; // (`--player-dna`) the digital humans' strand hair and its deep opacity map
@@ -79,9 +85,13 @@ pub mod ground_level; // (`--ground-level`) houses that meet their street: the p
 pub mod window_optics; // the playable house's traced window optics (`--house-window-optics`)
 pub mod rooms;
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
+pub mod light_env; // (`EO_LIGHT_*`, `EO_FLOOR_*`, `EO_SURFACE_*`, `EO_EXPOSURE_EV`) global lighting, bounce & surface env controls
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
+pub mod canopy; // (`--light-balance`) the trees' crowns over the ground, for the occlusion pass
+pub mod radiance_cache; // cascaded world-space multi-bounce DDGI radiance cache (`--radiance-cache`)
 pub mod rt_composite; // the ray-traced passes' G-buffer and deferred composite (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_gi; // ray-traced one-bounce diffuse light (`--rt-gi`)
+pub mod rt_path_trace; // opt-in multi-bounce path tracer (`--path-trace`)
 pub mod rt_reflect; // ray-traced reflections (`--rt-reflect`)
 pub mod rt_scene; // the traced scene every ray-traced pass shares (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_shadow; // primary hardware ray-traced sun shadows (`--rt-shadows`)
@@ -90,7 +100,9 @@ pub mod rt_contact; // ray-traced contact grounding: near-field occlusion (`--rt
 pub mod garage_lights;
 pub mod garage_ceiling;
 pub mod garage_stalls;
+pub mod garage_clutter;
 pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
+pub mod shop_light_cache; // the shop lights' placement on disk (`<cache>/shop-lights/`, `--no-shop-light-cache`)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
 pub mod sky; // sky
@@ -114,9 +126,11 @@ pub mod seabed;
 pub mod ocean_life;
 pub mod draw_ranges; // the fixed-slot lists drawn in conservative ranges
 pub mod water; // water
+pub mod liquid; // unified camera-local 2D liquid shallow-water solver & phase memory
 pub mod surf; // the surf strip along the beaches
 pub mod farshore; // the far terrain
 pub mod perf_log; // structured, tagged performance debugging logs (`--perf-log` / `EO_PERF_LOG`)
+pub mod pipeline_threads; // start-up: the renderer's pipelines built on worker threads (`--no-pipeline-threads`)
 
 use anyhow::{Context, Result, anyhow};
 use authored::{GpuLodGroup, GpuMaterial};
@@ -136,7 +150,7 @@ pub const DRAW_ARGS_BYTES: u64 = 20;
 /// shadow depth begin/end, post begin/end, (surfaces) AO begin/end, then
 /// (occlusion) pyramid + late cull begin/end and late city pass begin/end.
 /// Post is the last pass executed whatever its slot.
-pub const QUERIES_PER_FRAME: u32 = 40; // +2 (Q_WIRE_OVERLAY, slots 38-39) // +4 (Q_WATER_PPR, Q_SCENE_METER, slots 34-37) // +2 (sky::Q_CLOUD_SHADOW, slots 32-33) // +10 (sky::Q_SKY_*, slots 22-31) // water: +4 (Q_WATER_FFT, Q_WATER) // facade: +2 for the scene probe (Q_PROBE) // surfaces: +2 for the AO pass (look::Q_AO); +4
+pub const QUERIES_PER_FRAME: u32 = 42; // +2 (Q_LIQUID_SIM, slots 40-41) // +2 (Q_WIRE_OVERLAY, slots 38-39) // +4 (Q_WATER_PPR, Q_SCENE_METER, slots 34-37) // +2 (sky::Q_CLOUD_SHADOW, slots 32-33) // +10 (sky::Q_SKY_*, slots 22-31) // water: +4 (Q_WATER_FFT, Q_WATER) // facade: +2 for the scene probe (Q_PROBE) // surfaces: +2 for the AO pass (look::Q_AO); +4
 /// timestamp slots of the pyramid + late cull pass and the late city pass.
 pub const Q_OCCLUSION: u32 = 12;
 pub const Q_LATE_DRAW: u32 = 14;
@@ -154,6 +168,8 @@ pub const Q_SCENE_METER: u32 = 36;
 /// before the scene meter and post). Untimed, its GPU time landed in the
 /// serial share of the next timed pass, the scene meter's (post's without it).
 pub const Q_WIRE_OVERLAY: u32 = 38;
+/// the unified dual-cascade 2D liquid SWE + micro-ripple compute pass (before the city pass).
+pub const Q_LIQUID_SIM: u32 = 40;
 /// Counter words (see cull.wgsl): opaque draws, blend draws, triangles, model
 /// parts drawn, model triangles, footprint stand-ins drawn, kit objects, kit
 /// triangles, street objects, street triangles, (occlusion) late opaque draws,
@@ -161,10 +177,22 @@ pub const Q_WIRE_OVERLAY: u32 = 38;
 /// objects found occluded, grade-separated road triangles, then the bounded
 /// draws' guards (bounds.rs, `--bounded-draws` only): opaque and transparent
 /// objects in the widened frustum, then within the ring.
-pub const COUNTER_WORDS: usize = 26; // was 24 (+ the city classes' six lists, `CityClasses`: street, landmark, special)
+pub const COUNTER_WORDS: usize = 28; // was 26 (+ the city classes' eight lists, `CityClasses`: street, landmark, special, glass)
 /// The first count word of the city's class lists (`CityClasses`): the
-/// street's early and late draws, then the landmarks', then special (cull.wgsl `class_word`).
+/// street's early and late draws, then the landmarks', special, and opaque glass (cull.wgsl `class_word`).
 pub const CLASS_WORD: u32 = 20;
+
+/// Whether opaque glass splits into its own `CITY_GLASS` pipeline so `CITY_GENERAL`
+/// walls, roofs and terrain compile out 5,000+ lines of interior room raymarching and
+/// glass optics. Active only when `CityClasses` is on, `--facade-test` is off, and at
+/// least one glass/room shading feature is compiled in (false on default `--quality medium`).
+pub fn city_glass_active() -> bool {
+    if !CityClasses::wanted() || kit::FACADE_TEST.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+        return false;
+    }
+    let f = look::shader_features();
+    f.room_depth || f.office_floors || f.lit_rooms || f.shop_light || f.window_sunlight || f.facade_glass
+}
 
 /// The city's opaque pass split by class. One fragment shader for every
 /// opaque object holds every surface's code (the street surface, the
@@ -213,8 +241,9 @@ impl CityClasses {
     fn cull_wgsl() -> String {
         let house_mask = authored::F_FRONT_DAYLIGHT | authored::F_JOINERY_LIGHT | authored::F_STOOP_LIGHT | authored::F_HOUSE_SPECIAL;
         format!(
-            "\n// generated by lib.rs CityClasses\nconst CC_F_STREET: u32 = {}u;\nconst CC_LM_SURFACE_SHIFT: u32 = {}u;\nconst CC_LM_SURFACE_HIGH_SHIFT: u32 = {}u;\nconst CC_F_HOUSE_MASK: u32 = {house_mask}u;\nconst CC_CLASS_WORD: u32 = {CLASS_WORD}u;\n",
+            "\n// generated by lib.rs CityClasses\nconst CC_F_STREET: u32 = {}u;\nconst CC_F_GLASS: u32 = {}u;\nconst CC_LM_SURFACE_SHIFT: u32 = {}u;\nconst CC_LM_SURFACE_HIGH_SHIFT: u32 = {}u;\nconst CC_F_HOUSE_MASK: u32 = {house_mask}u;\nconst CC_CLASS_WORD: u32 = {CLASS_WORD}u;\n",
             authored::F_STREET,
+            authored::F_GLASS,
             landmarks::SURFACE_SHIFT,
             landmarks::SURFACE_HIGH_SHIFT
         )
@@ -311,6 +340,8 @@ impl GpuContext {
     }
 
     pub fn new(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, options: GpuOptions) -> Result<Self> {
+        gpu_turn::on_open()?; // EO_GPU_GATE: wait for this process's turn on the GPU
+        pipeline_threads::observe_builds(); // each pipeline's build under the `shader` perf tag
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
@@ -603,7 +634,7 @@ pub struct CullReadback {
 
 impl CullReadback {
     pub fn draw_count(&self) -> u32 {
-        self.counters[0] + self.counters[1] + self.counters[10] + self.counters[CLASS_WORD as usize..CLASS_WORD as usize + 6].iter().sum::<u32>() // + late opaque, + the city's classes
+        self.counters[0] + self.counters[1] + self.counters[10] + self.counters[CLASS_WORD as usize..CLASS_WORD as usize + 8].iter().sum::<u32>() // + late opaque, + the city's classes
     }
     pub fn triangles(&self) -> u32 {
         self.counters[2]
@@ -682,8 +713,10 @@ struct ClassPipelines {
     general: wgpu::RenderPipeline,
     street: wgpu::RenderPipeline,
     landmark: wgpu::RenderPipeline,
-    /// Optional 4th class (`CITY_SPECIAL`) compiled only when house / structures / tunnels / seabed are active.
+    /// Optional 4th class (`CITY_SPECIAL`) compiled only when house / structures / tunnels / seabed / station are active.
     special: Option<wgpu::RenderPipeline>,
+    /// Optional 5th class (`CITY_GLASS`) compiled when glass/rooms features are active so `CITY_GENERAL` strips rooms.wgsl.
+    glass: Option<wgpu::RenderPipeline>,
 }
 
 pub struct Renderer {
@@ -794,7 +827,11 @@ pub struct Renderer {
     pub street_sem: street::StreetSemGpu,
     park_margins: Option<(wgpu::TextureView, wgpu::Buffer)>,
     park_aerial: Option<(wgpu::TextureView, wgpu::Buffer)>,
+    /// (`--park-aaa-assets`) the true-4K park PBR arrays (group 0 bindings 38-40, park_pbr4k.rs).
     park_pbr4k: Option<park_pbr4k::ParkPbr4kGpu>,
+    /// (`--subway-art`) High-res UV0 station signs & backlit ad posters (group 0 binding 41, station.rs;
+    /// 38-40 are the park's 4K arrays).
+    station_signs: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// runtime switches (facade::RUN_*), read by draw.wgsl from the frame uniform.
     pub facade_flags: std::sync::atomic::AtomicU32,
     pub bytes: GpuBytes,
@@ -851,22 +888,33 @@ pub struct Renderer {
     pub ambient: ambient::AmbientGpu,
     /// citywide 2.5D skyline heightfield + horizon sky-vis / bent normal (group 1 binding 24).
     pub skyline_field: std::sync::OnceLock<skyline_field::SkylineFieldGpu>,
+    /// unified camera-local 2D liquid shallow-water solver & 4-channel phase memory (group 1 bindings 25-26).
+    pub liquid: liquid::LiquidGpu,
     /// the probe grid (`--probe-grid`), attached once (`attach_probe_grid`).
     pub probe_grid: probe_grid::ProbeGridGpu,
     pub light_shadow: light_shadow::LightShadowGpu,
     pub lit_fog: lit_fog::LitFogGpu,
     lighting_ts: lighting::LightingTimer,
-    /// (`--rt-gi`, `--rt-reflect`, `--rt-shadows`) the traced scene (rt_scene.rs), the
-    /// G-buffer and composite (rt_composite.rs), the ray-traced diffuse light
-    /// (rt_gi.rs), reflections (rt_reflect.rs) and primary sun shadows (rt_shadow.rs),
-    /// with their options and a device with ray queries.
+    /// (empty unless `--split-finish`) the workers that finish an armed
+    /// frame's parts (split_finish.rs, `attach_split_finish`).
+    split_finish: std::sync::OnceLock<split_finish::FinishPool>,
+    /// (`--rt-gi`, `--rt-reflect`, `--rt-shadows`, `--radiance-cache`) the traced scene
+    /// (rt_scene.rs), the 3-cascade DDGI radiance cache (radiance_cache.rs), the G-buffer
+    /// and composite (rt_composite.rs), the ray-traced diffuse light (rt_gi.rs), reflections
+    /// (rt_reflect.rs) and primary sun shadows (rt_shadow.rs), with their options and a
+    /// device with ray queries.
+    queue: wgpu::Queue,
     rt_scene: Option<rt_scene::RtScene>,
+    radiance_cache: Option<radiance_cache::RadianceCache>,
+    rc_frame: std::sync::atomic::AtomicU32,
     rt_composite: Option<rt_composite::RtComposite>,
     rt_gi: Option<rt_gi::RtGi>,
     rt_reflect: Option<rt_reflect::RtReflect>,
     rt_shadow: Option<rt_shadow::RtShadow>,
     /// (`--rt-contact`) the traced near-field occlusion folded into the occlusion target.
     rt_contact: Option<rt_contact::RtContact>,
+    /// (`--path-trace`) the multi-bounce path tracer, in `rt_gi`'s place when on.
+    rt_path_trace: Option<rt_path_trace::RtPathTrace>,
     /// grade-separated roads, attached once built (`attach_structures`).
     pub structures: std::sync::OnceLock<structures::StructuresGpu>,
     /// (no multi-draw-indirect-count) the CPU copy of the object table and the
@@ -956,11 +1004,12 @@ fn make_draw_bg(
     aerial: &wgpu::TextureView, // the open ground's colour from the aerial survey (`--no-aerial-ground`)
     rooms: &wgpu::TextureView, // 24-room interior parallax texture array (rooms.rs)
     rooms_nrd: &wgpu::TextureView, // 24-room linear NRD texture array (`--hybrid-rooms`, rooms.rs)
-    yards: &wgpu::Buffer, // the rear yards' ground classes (`--yard-detail`)
+    yards: Option<&wgpu::Buffer>, // the rear yards' ground classes (`--yard-detail`; omitted for `draw-blend-rt`)
     street_sem: &wgpu::Buffer, // per-vertex streetscape layout semantics (`--streetscape-look`)
     margins: Option<&(wgpu::TextureView, wgpu::Buffer)>,
     park_aerial: Option<&(wgpu::TextureView, wgpu::Buffer)>,
-    park_pbr4k: Option<&park_pbr4k::ParkPbr4kGpu>,
+    park_pbr4k: Option<&park_pbr4k::ParkPbr4kGpu>, // the true-4K park PBR arrays (`--park-aaa-assets`, bindings 38-40)
+    station_signs: Option<&wgpu::TextureView>, // the station's signs and posters (`--subway-art`, binding 41)
 ) -> wgpu::BindGroup {
     let (av, nv, mv) = (array_view(kit[0]), array_view(kit[1]), array_view(kit[2]));
     let cb = cc0.bind(); // cc0
@@ -1004,13 +1053,15 @@ fn make_draw_bg(
             wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(aerial) },
             // 24-room interior parallax texture array (rooms.rs; stand-in with `--no-room-atlas`).
             wgpu::BindGroupEntry { binding: 30, resource: wgpu::BindingResource::TextureView(rooms) },
-            // the rear yards' ground classes (`--yard-detail`, yards.rs; the header alone without it).
-            wgpu::BindGroupEntry { binding: 31, resource: yards.as_entire_binding() },
             // per-vertex streetscape layout semantics (`--streetscape-look`, street.rs; 32B placeholder without it).
             wgpu::BindGroupEntry { binding: 32, resource: street_sem.as_entire_binding() },
             // 24-room linear NRD interior texture array (`--hybrid-rooms`, rooms.rs; 1x1 neutral stand-in when off).
             wgpu::BindGroupEntry { binding: 37, resource: wgpu::BindingResource::TextureView(rooms_nrd) },
     ];
+    if let Some(yards) = yards {
+        // the rear yards' ground classes (`--yard-detail`, yards.rs; the header alone without it).
+        entries.push(wgpu::BindGroupEntry { binding: 31, resource: yards.as_entire_binding() });
+    }
     if let Some((map, coordinates)) = margins {
         entries.extend([
             wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(map) },
@@ -1030,14 +1081,23 @@ fn make_draw_bg(
             wgpu::BindGroupEntry { binding: 40, resource: wgpu::BindingResource::TextureView(rhm) },
         ]);
     }
+    // the station's signs and posters (draw.wgsl `st_signs`) at 41: 38-40 are the park's 4K arrays,
+    // and the two can be on together.
+    if let Some(view) = station_signs {
+        entries.push(wgpu::BindGroupEntry { binding: 41, resource: wgpu::BindingResource::TextureView(view) });
+    }
     d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("draw-bg"), layout, entries: &entries })
 }
 
-/// Strip opaque-ground-only `park_margins` (bindings 33-34) and `park_aerial` (bindings 35-36)
-/// declarations from the `draw-blend-rt` shader source so its Group 0 layout omits those 2
-/// fragment uniform buffers and stays within Apple Metal's 29-buffer fragment stage limit.
+/// Strip opaque-ground-only `yd_map` (binding 31), `park_margins` (bindings 33-34), and
+/// `park_aerial` (bindings 35-36) declarations from the `draw-blend-rt` shader source so its
+/// Group 0 layout omits those fragment buffers and stays within Apple Metal's 29-buffer limit.
 fn strip_park_bindings_for_blend_rt(mut src: String) -> String {
-    let margins_src = include_str!("park_margins.wgsl");
+    let yards_src = crate::wgsl!("yards.wgsl");
+    if src.contains(yards_src) {
+        src = src.replacen(yards_src, yards::YD_STUB_WGSL, 1);
+    }
+    let margins_src = crate::wgsl!("park_margins.wgsl");
     if src.contains(margins_src) {
         src = src.replacen(
             margins_src,
@@ -1045,7 +1105,7 @@ fn strip_park_bindings_for_blend_rt(mut src: String) -> String {
             1,
         );
     }
-    let aerial_src = include_str!("park_aerial.wgsl");
+    let aerial_src = crate::wgsl!("park_aerial.wgsl");
     if src.contains(aerial_src) {
         src = src.replacen(
             aerial_src,
@@ -1205,6 +1265,12 @@ impl Renderer {
     pub fn from_init_with_park_surfaces(ctx: &GpuContext, init: &RendererInit,
         field: Option<&eo_landmarks::park_margins::Margins>,
         survey: Option<&eo_landmarks::park_surface::SurfaceMap>) -> Result<Self> {
+        // Serialize Renderer construction across threads in the same process so
+        // parallel GPU tests do not thrash Apple's MTLCompiler on identical
+        // shaders simultaneously. The first thread warms the driver shader cache
+        // and subsequent threads hit it in ~1-2s instead of stalling for minutes.
+        static RENDERER_INIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _init_guard = RENDERER_INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let d = &ctx.device;
         let limits = d.limits();
         let n = init.multiplier.max(1);
@@ -1218,7 +1284,10 @@ impl Renderer {
                 || rt_features.structures
                 || rt_features.tunnels
                 || rt_features.seabed
-                || rt_features.park_aaa);
+                || rt_features.park_aaa
+                || rt_features.station);
+        // (`CITY_GLASS`) the opaque glass's own class lists
+        let glass_active = classes && !init.debug_ids && city_glass_active();
         let mut objects: Vec<GpuObject> =
             if n > 1 { scene::multiply_objects(init.objects, n) } else { init.objects.to_vec() };
         if special_active && rt_features.park_aaa {
@@ -1252,9 +1321,12 @@ impl Renderer {
         // (`--rt-gi`) the arena is the acceleration structures' input too, with the pass only.
         // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the traced passes: a device with ray queries and a
         // single-sample target without the debug ids (the city's opaque pass writes their G-buffer).
+        let rt_gi_or_rc = rt_features.rt_gi || rt_features.radiance_cache;
+        // (`--radiance-cache` without `--rt-gi`) the compact diffuse G-buffer; the path tracer reads the full one
+        let rc_only_compact = rt_features.radiance_cache && !rt_features.rt_gi && !rt_features.path_trace;
         let rt_refl_on = rt_features.rt_reflect || rt_features.glass_rt;
         let rt_shad_on = rt_features.rt_shadows;
-        let rt_live = (rt_features.rt_gi || rt_refl_on || rt_shad_on) && ctx.ray_query && n == 1 && !init.debug_ids;
+        let rt_live = (rt_gi_or_rc || rt_refl_on || rt_shad_on || rt_features.path_trace) && ctx.ray_query && n == 1 && !init.debug_ids;
         let blas_input = if rt_live { wgpu::BufferUsages::BLAS_INPUT } else { wgpu::BufferUsages::empty() };
         let vertex_buf = buffer("vertices", vb_bytes, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE | blas_input);
         ctx.queue.write_buffer(&vertex_buf, 0, bytemuck::cast_slice(init.vertices));
@@ -1284,9 +1356,10 @@ impl Renderer {
         // Opaque list at [0, n), transparent list at [n, 2n); the
         // late opaque list at [2n, 3n) (compacted lists only); with the
         // classes split, the street's early and late lists at [3n, 4n) and
-        // [4n, 5n), the landmarks' at [5n, 6n) and [6n, 7n), and optional
-        // special (structures/tunnels/seabed/house/park_aaa cutouts) at [7n, 8n) and [8n, 9n).
-        let lists = if special_active { 9 } else if classes { 7 } else if ctx.compaction() { 3 } else { 2 };
+        // [4n, 5n), the landmarks' at [5n, 6n) and [6n, 7n), optional
+        // special (structures/tunnels/seabed/house/park_aaa cutouts/station) at [7n, 8n) and [8n, 9n),
+        // and optional opaque glass (`CITY_GLASS`) at [9n, 10n) and [10n, 11n).
+        let lists = if glass_active { 11 } else if special_active { 9 } else if classes { 7 } else if ctx.compaction() { 3 } else { 2 };
         let draw_bytes = (object_count.max(1) as u64) * lists * DRAW_ARGS_BYTES;
         let draw_buf = buffer("indirect-draws", draw_bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST); // COPY_DST: the count emulation and the bounded lists zero it
         let counter_buf = buffer(
@@ -1307,8 +1380,11 @@ impl Renderer {
             if classes {
                 // the street's and the landmarks' early and late lists (each late one floored as the general one)
                 l.extend([list(CLASS_WORD, 3, None), list(CLASS_WORD + 1, 4, Some(3)), list(CLASS_WORD + 2, 5, None), list(CLASS_WORD + 3, 6, Some(5))]);
-                if special_active {
+                if special_active || glass_active {
                     l.extend([list(CLASS_WORD + 4, 7, None), list(CLASS_WORD + 5, 8, Some(7))]);
+                }
+                if glass_active {
+                    l.extend([list(CLASS_WORD + 6, 9, None), list(CLASS_WORD + 7, 10, Some(9))]);
                 }
             }
             c.register("city", &counter_buf, l)
@@ -1336,14 +1412,19 @@ impl Renderer {
         let cull_module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cull.wgsl"),
             // + the pyramid test
-            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}{}{}{}", include_str!("cull.wgsl"), occlusion::OCCLUSION_WGSL, landmarks::cull_constants_wgsl(), hlod::cull_constants_wgsl(), CityClasses::cull_wgsl()).into()), // + the set's near rule // hlod: + the far layer's switch and band // + the city's classes
+            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}{}{}{}", crate::wgsl!("cull.wgsl"), occlusion::OCCLUSION_WGSL, landmarks::cull_constants_wgsl(), hlod::cull_constants_wgsl(), CityClasses::cull_wgsl()).into()), // + the set's near rule // hlod: + the far layer's switch and band // + the city's classes
         });
         let occlusion_gpu = occlusion::OcclusionGpu::new(d, object_count, init.sample_count); // occlusion
         // Only compile the monolithic `draw.wgsl` uber-module when needed (no city-class split
         // or `debug_ids`), skipping ~12-28 s of unused Metal compilation even when RT is active.
         let need_uber = !classes || init.debug_ids;
         let uber_module = need_uber.then(|| {
-            let src = look::city_shader_source();
+            let raw_src = look::city_shader_source();
+            let src = if rt_live {
+                rt_composite::ensure_rt_gbuf_wgsl(raw_src, rt_features.rt_gi, rt_refl_on, rt_shad_on)
+            } else {
+                raw_src
+            };
             let t0 = std::time::Instant::now();
             let m = d.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("draw.wgsl"),
@@ -1435,9 +1516,10 @@ impl Renderer {
             },
             count: None,
         };
-        // (`--supermarket`, `--park-aaa-assets`) the vertex stage reads a model's material for its UV0 maps (draw.wgsl `vs`).
+        // (`--uv0-maps`, `--supermarket`, `--park-aaa-assets`) the vertex stage reads a model's/hero's material for its UV0 maps
+        // (draw.wgsl `vs`, the `// sf:UV0_MAPS` block, compiled in with any of the three).
         let sf = look::shader_features();
-        let materials_vis = if sf.supermarket || sf.park_aaa { vf } else { fs };
+        let materials_vis = if sf.supermarket || sf.park_aaa || sf.uv0_maps { vf } else { fs };
         let mut draw_entries = vec![
                 buf_entry(0, vf, wgpu::BufferBindingType::Uniform),
                 buf_entry(1, vf, storage(true)),
@@ -1528,10 +1610,21 @@ impl Renderer {
             ]);
             Some(park_aerial::upload(ctx, survey)?)
         } else { None };
+        // (`--park-aaa-assets`) the true-4K park PBR arrays, bindings 38-40 (1 x 1 stand-ins until attached).
         let park_pbr4k = sf.park_aaa.then(|| {
             draw_entries.extend([tex_entry(38), tex_entry(39), tex_entry(40)]);
             park_pbr4k::ParkPbr4kGpu::placeholder(d)
         });
+        // (`--subway-art`) the station's signs and posters, binding 41 (draw.wgsl `st_signs`): the
+        // park's arrays hold 38-40, and the two can be on together.
+        let (station_signs, station_signs_bytes) = if look::shader_features().station {
+            draw_entries.push(tex_entry(41));
+            let (tex, view, b) = station::upload_signs(ctx);
+            (Some((tex, view)), b)
+        } else {
+            (None, 0)
+        };
+        let station_signs_view = station_signs.as_ref().map(|(_, v)| v);
         let draw_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("draw-bgl"), entries: &draw_entries });
         // the JS street scans' sampler (`configureSurfaceTexture`: repeat, trilinear, anisotropy 8).
         let street_sampler = d.create_sampler(&wgpu::SamplerDescriptor {
@@ -1588,9 +1681,9 @@ impl Renderer {
                 write_mask: if blend { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL },
             };
             let targets_ids = [Some(color.clone()), Some(ids)];
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
+            // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`, `--radiance-cache`) the traced passes' G-buffer beside the colour (rt_composite.rs `use_wgsl`).
             let targets_rt: Vec<_> = std::iter::once(Some(color.clone()))
-                .chain(rt_composite::gbuffer_layout(rt_features.rt_gi, rt_refl_on, rt_shad_on).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
+                .chain(rt_composite::gbuffer_layout_for(rt_gi_or_rc || rt_features.path_trace, rt_refl_on || rt_features.path_trace, rt_shad_on, rc_only_compact).into_iter().map(|(_, format)| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })))
                 .collect();
             let targets = [Some(color)];
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1641,17 +1734,47 @@ impl Renderer {
         // (`CityClasses`) one opaque pipeline a class, each with the others' surfaces compiled out
         // (and when `rt_live`, matching G-buffer `fs_rtg` pipelines from the same modules).
         let (class_pipelines, class_rt_pipelines) = if classes {
+            let strip_frag_ssr_rt = rt_live && rt_refl_on && !crate::light_balance::enabled();
             let build_class = |class: u32, label: &str, rt_label: &str| {
                 let ct0 = std::time::Instant::now();
-                let csrc = look::city_shader_source_class(class);
+                let raw_csrc = look::city_shader_source_class_split(class, glass_active);
+                let csrc = if rt_live {
+                    rt_composite::ensure_rt_gbuf_wgsl(raw_csrc, rt_features.rt_gi, rt_refl_on, rt_shad_on)
+                } else {
+                    raw_csrc
+                };
                 let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(csrc.as_str().into()) });
                 let pipe = make_with(&module, label, false, false);
                 perf_log::log_shader(label, &csrc, ct0.elapsed().as_secs_f64() * 1e3);
                 let rt_pipe = rt_live.then(|| {
                     let rt0 = std::time::Instant::now();
-                    let p = make_with(&module, rt_label, false, true);
-                    perf_log::log_shader(rt_label, &csrc, rt0.elapsed().as_secs_f64() * 1e3);
-                    p
+                    // When hardware compute `rt_reflect` replaces opaque reflections (`!light_balance`),
+                    // compile-time strip unreachable 650-line Hi-Z fragment SSR from `fs_rtg` to cut AGX
+                    // register pressure (keeping `CITY_GENERAL` park-lake SSR and `CITY_SPECIAL` interior
+                    // SSR intact, while `fs` above preserves full SSR for >420 m non-RT fallback).
+                    // Under `--garage-lights` with `--ref-lookdev` (or active `EO_*` light env), covered
+                    // garage decks skip RT reflection replacement (`rg_gl_skip`) and use full Hi-Z
+                    // `sky_sr_ssr` / `sky_sr_brushed` on `CITY_GENERAL`, so keep complex SSR intact.
+                    let keep_garage_ssr = class == look::CITY_GENERAL
+                        && look::shader_features().garage_lights
+                        && (crate::garage_lights::ref_lookdev() || crate::light_env::current().shader_active());
+                    let can_strip = strip_frag_ssr_rt && class != look::CITY_SPECIAL && !keep_garage_ssr;
+                    if can_strip {
+                        let mut rt_csrc = csrc
+                            .replacen("const LK_FRAG_SSR_COMPLEX: bool = true;", "const LK_FRAG_SSR_COMPLEX: bool = false;", 1)
+                            .replacen("const LK_RT_OPAQUE_REFL: bool = false;", "const LK_RT_OPAQUE_REFL: bool = true;", 1);
+                        if class != look::CITY_GENERAL {
+                            rt_csrc = rt_csrc.replacen("const LK_FRAG_SSR_ANY: bool = true;", "const LK_FRAG_SSR_ANY: bool = false;", 1);
+                        }
+                        let rt_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(rt_label), source: wgpu::ShaderSource::Wgsl(rt_csrc.as_str().into()) });
+                        let p = make_with(&rt_mod, rt_label, false, true);
+                        perf_log::log_shader(rt_label, &rt_csrc, rt0.elapsed().as_secs_f64() * 1e3);
+                        p
+                    } else {
+                        let p = make_with(&module, rt_label, false, true);
+                        perf_log::log_shader(rt_label, &csrc, rt0.elapsed().as_secs_f64() * 1e3);
+                        p
+                    }
                 });
                 (pipe, rt_pipe)
             };
@@ -1664,12 +1787,19 @@ impl Renderer {
             } else {
                 (None, None)
             };
-            let std_cp = ClassPipelines { general, street, landmark, special };
+            let (glass, rt_glass) = if glass_active {
+                let (g, rg) = build_class(look::CITY_GLASS, "draw-opaque-glass", "draw-opaque-rt-glass");
+                (Some(g), rg)
+            } else {
+                (None, None)
+            };
+            let std_cp = ClassPipelines { general, street, landmark, special, glass };
             let rt_cp = rt_live.then(|| ClassPipelines {
                 general: rt_general.expect("rt general"),
                 street: rt_street.expect("rt street"),
                 landmark: rt_landmark.expect("rt landmark"),
                 special: rt_special,
+                glass: rt_glass,
             });
             (Some(std_cp), rt_cp)
         } else {
@@ -1734,8 +1864,8 @@ impl Renderer {
         });
         let yard_gpu = yards::YardGroundGpu::new(d); // the rear yards' ground (`--yard-detail`)
         let street_sem_gpu = street::StreetSemGpu::new(d); // per-vertex streetscape semantics (`--streetscape-look`)
-        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), park_pbr4k.as_ref()));
-        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), park_pbr4k.as_ref()));
+        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), Some(&yard_gpu.buf), street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), park_pbr4k.as_ref(), station_signs_view));
+        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), Some(&yard_gpu.buf), street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), park_pbr4k.as_ref(), station_signs_view));
         // (`--npc-hero`) the hero probe, made only with it.
         let (hero_probe, hero_probe_draw_bgs) = if people_hero::hero_features().hero_probe {
             let hp = people_hero_probe::HeroProbeGpu::new(
@@ -1754,7 +1884,7 @@ impl Renderer {
             );
             let bgs = [0, 1].map(|f| {
                 std::array::from_fn(|face| {
-                    make_draw_bg(d, &draw_bgl, &hp.frame_bufs[face], &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), park_pbr4k.as_ref())
+                    make_draw_bg(d, &draw_bgl, &hp.frame_bufs[face], &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), Some(&yard_gpu.buf), street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), park_pbr4k.as_ref(), station_signs_view)
                 })
             });
             (Some(hp), Some(std::sync::Mutex::new(bgs)))
@@ -1763,14 +1893,14 @@ impl Renderer {
         };
         let hero_probe_bytes = hero_probe.as_ref().map_or(0, |p| p.bytes);
 
-        let bytes = GpuBytes {
+        let mut bytes = GpuBytes {
             vertex: vb_bytes,
             index: ib_bytes,
             objects: ob_bytes,
             draws: draw_bytes + (COUNTER_WORDS * 4) as u64 + occlusion_gpu.vis_buf.size(), // + per-object flags
             materials: std::mem::size_of_val(init.materials) as u64,
             groups: std::mem::size_of_val(groups.as_slice()) as u64 + hlod_map_buf.size() + hlod_state_buf.size() + hlod_flags_buf.size(), // + the far layer's per-group words
-            textures: ab + nb + mb + look_gpu.bytes + facade_gpu.bytes + probe_gpu.bytes + hero_probe_bytes + sign_gpu.bytes + aerial_gpu.bytes + rooms_gpu.bytes + field.map_or(0, |f| f.rgba.len() as u64) + hybrid_rooms.as_ref().map_or(0, |h| h.bytes), // shadow map, shadow lists, uniforms; ages, weather; hero probe, signs, aerial ground, room atlas, park margins & Tier A rooms
+            textures: ab + nb + mb + look_gpu.bytes + facade_gpu.bytes + probe_gpu.bytes + hero_probe_bytes + sign_gpu.bytes + aerial_gpu.bytes + rooms_gpu.bytes + field.map_or(0, |f| f.rgba.len() as u64) + hybrid_rooms.as_ref().map_or(0, |h| h.bytes) + station_signs_bytes, // shadow map, shadow lists, uniforms; ages, weather; hero probe, signs, aerial ground, room atlas, park margins, Tier A rooms & station signs
         };
         // (`--rt-gi`, `--rt-reflect`, `--glass-rt`) the traced scene with its static cells, far boxes, and passes.
         let rt_scene = rt_live.then(|| {
@@ -1789,6 +1919,7 @@ impl Renderer {
                 Some(look_gpu.sky.cloud_refl_view()),
             );
             s.bind_local_lights(look_gpu.sky.lights_buffer(), look_gpu.sky.light_count_buffer(), look_gpu.options.rt_local_lights);
+            s.bind_interior_volumes(look_gpu.interior_volumes_buffer());
             let rt_objs = rt_static_objects(init.objects, init.materials);
             let cells = rt_scene::static_cells(&rt_objs, init.indices, vertex_capacity, rt_scene::traced_models());
             eprintln!("rt: scene on ({} static cells, {} triangles; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), s.config);
@@ -1810,14 +1941,17 @@ impl Renderer {
         });
         let blend_pipeline = make_with(&blend_module, "draw-blend", true, false);
         perf_log::log_shader("draw-blend", &blend_src, blend_t0.elapsed().as_secs_f64() * 1e3);
-        let needs_slim_blend_rt = rt_scene.is_some()
-            && rt_features.glass_rt
-            && (park_margins.is_some() || park_aerial.is_some() || park_pbr4k.is_some());
+        // Always build the slim Group 0 layout for `draw-blend-rt` (omits opaque-terrain-only
+        // `yd_map` binding 31, park-ground bindings 33..=36 and the true-4K park arrays 38..=40)
+        // so combined with `city_blend_bgl` (binding 5 `rt_mats` COMPUTE-only), Group 0 (10) +
+        // Group 1 (9) + Group 2 (<=10) <= 29 fragment buffers even with every feature
+        // (`--supermarket --interior-pbr --subway`) on.
+        let needs_slim_blend_rt = rt_scene.is_some() && rt_features.glass_rt;
         let blend_rt_draw_bgl = needs_slim_blend_rt.then(|| {
             let slim_entries: Vec<_> = draw_entries
                 .iter()
                 .copied()
-                .filter(|e| !(33..=36).contains(&e.binding) && !(38..=40).contains(&e.binding))
+                .filter(|e| e.binding != 31 && !(33..=36).contains(&e.binding) && !(38..=40).contains(&e.binding))
                 .collect();
             d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("draw-blend-rt-bgl"),
@@ -1845,11 +1979,12 @@ impl Renderer {
                     &aerial_gpu.view,
                     &rooms_gpu.view,
                     rooms_gpu.nrd_view(),
-                    &yard_gpu.buf,
+                    None,
                     street_sem_gpu.buffer(),
                     None,
                     None,
                     None,
+                    station_signs_view,
                 )
             }))
         });
@@ -1858,10 +1993,10 @@ impl Renderer {
             let group0_bgl = blend_rt_draw_bgl.as_ref().unwrap_or(&draw_bgl);
             let blend_rt_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("draw-blend-rt-layout"),
-                bind_group_layouts: &[Some(group0_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.bind_group_layout())],
+                bind_group_layouts: &[Some(group0_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.city_blend_bind_group_layout())],
                 immediate_size: 0,
             });
-            let raw_blend_rt_src = look::city_shader_source_blend_rt(&rt_scene::blend_trace_wgsl(2));
+            let raw_blend_rt_src = look::city_shader_source_blend_rt(&rt_scene::city_blend_trace_wgsl(2));
             let blend_rt_src = if blend_rt_draw_bgl.is_some() {
                 strip_park_bindings_for_blend_rt(raw_blend_rt_src)
             } else {
@@ -1875,10 +2010,27 @@ impl Renderer {
             perf_log::log_shader("draw-blend-rt", &blend_rt_src, rt_t0.elapsed().as_secs_f64() * 1e3);
             pipe
         });
-        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new(d, &ctx.queue, look_gpu.look_buffer(), rt_features.rt_gi, rt_refl_on, rt_shad_on));
-        let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi).map(|s| {
-            let r = rt_gi::RtGi::new(d, &ctx.queue, s);
-            eprintln!("rt-gi: on ({:?})", r.config);
+        let radiance_cache = rt_scene.as_ref().filter(|_| rt_features.radiance_cache).map(|s| {
+            let rc = radiance_cache::RadianceCache::new(d, s);
+            eprintln!("radiance-cache: on ({:.1} MB, {:?})", rc.target_bytes() as f64 / 1e6, rc.config);
+            rc
+        });
+        let rc_bgl = radiance_cache.as_ref().map(|rc| rc.sample_bind_group_layout());
+        let rt_composite = rt_scene.as_ref().map(|_| {
+            rt_composite::RtComposite::new_with_interiors_and_rc(
+                d,
+                &ctx.queue,
+                look_gpu.look_buffer(),
+                Some(look_gpu.interior_volumes_buffer()),
+                rc_bgl,
+                rt_features.rt_gi || rt_features.path_trace,
+                rt_refl_on || rt_features.path_trace,
+                rt_shad_on,
+            )
+        });
+        let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi && !rt_features.path_trace).map(|s| {
+            let r = rt_gi::RtGi::new_with_radiance_cache(d, &ctx.queue, s, rc_bgl);
+            eprintln!("rt-gi: on (radiance_cache={}, {:?})", rc_bgl.is_some(), r.config);
             r
         });
         let rt_reflect = rt_scene.as_ref().filter(|_| rt_refl_on).map(|s| {
@@ -1892,6 +2044,11 @@ impl Renderer {
         let rt_shadow = rt_scene.as_ref().filter(|_| rt_shad_on).map(|s| {
             let r = rt_shadow::RtShadow::new(d, &ctx.queue, s);
             eprintln!("rt-shadow: on ({:?})", r.config);
+            r
+        });
+        let rt_path_trace = rt_scene.as_ref().filter(|_| rt_features.path_trace).map(|s| {
+            let r = rt_path_trace::RtPathTrace::new(d, &ctx.queue, s);
+            eprintln!("path-trace: on ({:?})", r.config);
             r
         });
         let rt_contact = rt_scene.as_ref().filter(|_| rt_features.rt_contact).map(|s| {
@@ -1918,6 +2075,14 @@ impl Renderer {
                     rt_reflect.is_some(),
                 ),
             );
+        }
+        let liquid_gpu = liquid::LiquidGpu::new(d);
+        if look::shader_features().liquid_physics {
+            look_gpu.set_liquid_textures(Some(&liquid_gpu.state_view), Some(&liquid_gpu.phase_view));
+            if look::shader_features().liquid_micro {
+                look_gpu.set_liquid_micro(Some(&liquid_gpu.micro_view));
+            }
+            bytes.textures += liquid_gpu.bytes;
         }
         Ok(Self {
             object_count,
@@ -1994,6 +2159,7 @@ impl Renderer {
             park_margins,
             park_aerial,
             park_pbr4k,
+            station_signs,
             facade_flags: std::sync::atomic::AtomicU32::new(facade::RUN_AGE | facade::RUN_DETAIL | facade::RUN_ATLAS2 | facade::RUN_PROBE | facade::RUN_ROOMS | facade::RUN_AGENT_HZB | facade::RUN_PROBE_DEFER), // + rooms, agent pyramid test, probe deferral
             bytes,
             multiplier: n,
@@ -2026,17 +2192,23 @@ impl Renderer {
             far_shadow: far_shadow::FarShadowGpu::new(d, far_shadow::scene_heights(&objects)), // lighting
             ambient: ambient::AmbientGpu::new(d),
             skyline_field: std::sync::OnceLock::new(),
+            liquid: liquid_gpu,
             probe_grid: probe_grid::ProbeGridGpu::new(d), // lighting
             light_shadow: light_shadow::LightShadowGpu::new(d),
             lit_fog: lit_fog::LitFogGpu::new(d),
             lighting_ts: Default::default(),
+            split_finish: std::sync::OnceLock::new(),
             structures: std::sync::OnceLock::new(),
+            queue: ctx.queue.clone(),
             rt_scene,
+            radiance_cache,
+            rc_frame: std::sync::atomic::AtomicU32::new(0),
             rt_composite,
             rt_gi,
             rt_reflect,
             rt_shadow,
             rt_contact,
+            rt_path_trace,
             ranges: (!ctx.compaction() && n == 1 && pace::draw_ranges_on()).then(|| std::sync::Mutex::new(draw_ranges::DrawRanges::new(&objects, hlod::HlodOptions::from_env().on))),
             frame_ranges: std::sync::Mutex::new(None),
             last_frustum: std::sync::Mutex::new(None),
@@ -2119,6 +2291,11 @@ impl Renderer {
         self.rt_scene.as_ref()
     }
 
+    /// (`--radiance-cache`) The 3-cascade toroidal world-space DDGI radiance cache, when active.
+    pub fn radiance_cache(&self) -> Option<&radiance_cache::RadianceCache> {
+        self.radiance_cache.as_ref()
+    }
+
     /// (`--rt-gi`) The diffuse light's pass, when it runs.
     pub fn rt_gi(&self) -> Option<&rt_gi::RtGi> {
         self.rt_gi.as_ref()
@@ -2132,6 +2309,11 @@ impl Renderer {
     /// (`--rt-shadows`) The primary hardware RT sun shadows pass, when it runs.
     pub fn rt_shadow(&self) -> Option<&rt_shadow::RtShadow> {
         self.rt_shadow.as_ref()
+    }
+
+    /// (`--path-trace`) The opt-in multi-bounce path tracer, if active.
+    pub fn rt_path_trace(&self) -> Option<&rt_path_trace::RtPathTrace> {
+        self.rt_path_trace.as_ref()
     }
 
     /// (`--rt-contact`) The traced near-field occlusion pass, when it runs.
@@ -2221,6 +2403,35 @@ impl Renderer {
             self.probe.register_counts(c);
         }
         self.probe_grid.attach(self, level, anchors)
+    }
+
+    /// Upload up to `interior_volumes::MAX_INTERIOR_VOLUMES` (32) active multi-volume interior
+    /// descriptors (`LookGpu::set_interior_volumes`, group 1 binding 25 `lx_interiors`).
+    pub fn set_interior_volumes(&self, queue: &wgpu::Queue, volumes: &[interior_volumes::InteriorVolume]) {
+        self.look.set_interior_volumes(queue, volumes);
+    }
+
+    /// Register static box-bounded interior/landmark reflection probes into `probe_grid`.
+    /// When `probe_grid` is not yet attached and outdoor `--probe-grid` is off (`medium` tier),
+    /// lazily attaches a compact 128 px interior grid (`interior_level`, 6 active probes / 8 slots)
+    /// that stays 100% idle outdoors and captures only when the camera enters a registered interior
+    /// probe box without evicting multi-level station probes.
+    pub fn add_interior_probes(&self, probes: &[probe_grid::InteriorProbe]) {
+        if probes.is_empty() {
+            return;
+        }
+        if !self.probe_grid.attached()
+            && self.look.options.lighting.probe_grid == 0
+            && look::shader_features().interior_volumes_active()
+        {
+            if let Some(c) = self.counts.as_ref().filter(|_| self.bounded && !self.probe.in_count_emulation()) {
+                self.probe.register_counts(c);
+            }
+            let anchors = probe_grid::Anchors::default().with_interior_probes(probes);
+            self.probe_grid.attach_level(self, probe_grid::interior_level(), anchors);
+        } else {
+            self.probe_grid.add_interior_probes(probes);
+        }
     }
 
     /// Attach the grade-separated roads once built: their far and coarse
@@ -2377,6 +2588,18 @@ impl Renderer {
             }
         }
         bytes
+    }
+
+    /// Install the terrain/bathymetry/shoreline provider for the unified camera-local
+    /// 2D liquid shallow-water solver (`--liquid-physics` / `--no-liquid-physics`).
+    pub fn attach_liquid_bed(&self, src: liquid::LiquidBedSource) {
+        self.liquid.set_bed_source(src);
+    }
+
+    /// Provide per-frame dynamic fluid impulses (wading player feet/shoes, floating boat hulls,
+    /// moving vehicle tires) to the unified liquid solver.
+    pub fn set_liquid_impulses(&self, impulses: &[liquid::LiquidImpulse]) {
+        self.liquid.set_impulses(impulses);
     }
 
     /// each LOD group's far cell (`hlod_bake::NO_CELL`: none), written once.
@@ -2822,7 +3045,7 @@ impl Renderer {
     /// quad draws as before.
     pub fn water_active(&self) -> bool {
         self.sample_count == 1 && !self.debug_ids && self.water.get().is_some_and(|w| {
-            w.on() && (self.compact || w.instanced() || (self.look.options.water_optics && w.fallback_dive()))
+            w.on() && (self.compact || w.instanced() || w.fallback_dive())
         })
     }
 
@@ -2863,8 +3086,9 @@ impl Renderer {
         hitch::mark(hitch::Mark::BindGroupCreated, 4);
         let st = self.street_textures.lock().unwrap();
         let kit = [&self.kit_textures[0], &self.kit_textures[1], &self.kit_textures[2]];
-        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), self.park_pbr4k.as_ref()));
-        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), self.park_pbr4k.as_ref()));
+        let station_signs_view = self.station_signs.as_ref().map(|(_, v)| v);
+        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), Some(&self.yards.buf), self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), self.park_pbr4k.as_ref(), station_signs_view));
+        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), Some(&self.yards.buf), self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), self.park_pbr4k.as_ref(), station_signs_view));
         *self.draw_bg.lock().unwrap() = bg;
         if let (Some(bgl), Some(slot)) = (&self.blend_rt_draw_bgl, &self.blend_rt_draw_bg) {
             let brt = [0, 1].map(|f| {
@@ -2887,11 +3111,12 @@ impl Renderer {
                     &self.aerial.view,
                     &self.rooms.view,
                     self.rooms.nrd_view(),
-                    &self.yards.buf,
+                    None,
                     self.street_sem.buffer(),
                     None,
                     None,
                     None,
+                    station_signs_view,
                 )
             });
             *slot.lock().unwrap() = brt;
@@ -2901,7 +3126,7 @@ impl Renderer {
         if let (Some(hp), Some(hp_bgs)) = (&self.hero_probe, &self.hero_probe_draw_bgs) {
             let bgs = [0, 1].map(|f| {
                 std::array::from_fn(|face| {
-                    make_draw_bg(device, &self.draw_bgl, &hp.frame_bufs[face], &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), self.park_pbr4k.as_ref())
+                    make_draw_bg(device, &self.draw_bgl, &hp.frame_bufs[face], &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), Some(&self.yards.buf), self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), self.park_pbr4k.as_ref(), station_signs_view)
                 })
             });
             *hp_bgs.lock().unwrap() = bgs;
@@ -2991,17 +3216,24 @@ impl Renderer {
     }
 
     fn update_with(&self, queue: &wgpu::Queue, cam: &Camera, occlusion: bool) {
-        if !self.compact && self.look.options.water_optics && let Some(w) = self.water.get() {
+        let (prev_ug, ug) = self.look.sky.eval_underground(cam.eye, &frustum_planes(cam.view_proj()).map(|p| p.to_array()));
+        let eff_water_active = self.water_active() && !ug.below_street;
+        self.look.set_shadows_suppressed(ug.deep_enclosed);
+        if !self.compact && let Some(w) = self.water.get() {
             w.locate_fallback_dive(cam);
         }
         if let Some(c) = &self.counts {
             // a cut (the camera moved CUT_M or turned past CUT_COS since the last
             // update): recover bounds for the new view while read-backs catch up.
+            // Also recover when leaving `no_sky_portal` (underground roof cut lifted).
             let fwd = cam.forward();
             let writes = self.vis_writes() + self.occlusion.resets();
             let added = self.vis_added();
             let mut last = self.last_view.lock().unwrap();
-            if last.is_some_and(|(p, _, _)| p.eye.distance(cam.eye) > COUNT_CUT_M || p.forward().dot(fwd) < COUNT_CUT_COS) {
+            if (prev_ug.no_sky_portal && !ug.no_sky_portal)
+                || (prev_ug.deep_enclosed && !ug.deep_enclosed)
+                || last.is_some_and(|(p, _, _)| p.eye.distance(cam.eye) > COUNT_CUT_M || p.forward().dot(fwd) < COUNT_CUT_COS)
+            {
                 c.force_full();
             }
             // what changed since the last update (the motion-aware bounds).
@@ -3062,9 +3294,11 @@ impl Renderer {
         let cine_world = self.look.options.look.is_cinematic() && farshore::world_edge_on();
         // (and stands down for distance past `CINEMATIC_SEA_LOD_M`, the far terrain drawing the water then)
         let cine_fog_far = if cine_world { self.look.fog_far_in_use().min(water::CINEMATIC_SEA_LOD_M) } else { 0.0 };
-        if let Some(f) = self.farshore.get().filter(|_| self.farshore_active()) {
-            let skipped = cine_world && self.water_active() && water::sea_fogged(cam, cine_fog_far);
-            f.update(queue, cam, self.water_active() && !skipped, cine_world, skipped); // the far terrain's nodes and camera (jittered, as the city), and where the sea is drawn
+        if !ug.no_sky_portal
+            && let Some(f) = self.farshore.get().filter(|_| self.farshore_active())
+        {
+            let skipped = cine_world && eff_water_active && water::sea_fogged(cam, cine_fog_far);
+            f.update(queue, cam, eff_water_active && !skipped, cine_world, skipped); // the far terrain's nodes and camera (jittered, as the city), and where the sea is drawn
         }
         self.occlusion_frame.store(occlusion, std::sync::atomic::Ordering::Relaxed); // occlusion
         let vp = cam.view_proj();
@@ -3087,16 +3321,16 @@ impl Renderer {
             occ: [
                 occlusion as u32,
                 2 * self.object_count,
-                self.water_active() as u32,
+                (self.water_active() || ug.below_street) as u32,
                 match &self.class_pipelines {
                     None => 0,
-                    Some(cp) if cp.special.is_some() => 2,
-                    Some(_) => 1,
+                    Some(cp) => 1u32 | (u32::from(cp.special.is_some()) << 1) | (u32::from(cp.glass.is_some()) << 2),
                 },
-            ], // occlusion; z = the flat sea quad stands down; w = the city's classes split (1 = 3-class, 2 = 4-class with CITY_SPECIAL)
+            ], // occlusion; z = the flat sea quad stands down; w = the city's classes bitmask (bit 0 split, bit 1 special, bit 2 glass)
             // (the bounded draws) the guards: the widened frustum, the ring's reach, the near sphere, on.
+            // w: underground roof cutoff (0 = disabled; non-zero = reject objects with o.min.y > guard.w).
             wide: if self.bounded { frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()) } else { [[0.0; 4]; 6] },
-            guard: [cam.far + ring_margin, bounds::NEAR_M, self.bounded as u32 as f32, 0.0],
+            guard: [cam.far + ring_margin, bounds::NEAR_M, self.bounded as u32 as f32, self.look.sky.underground_roof_cut_y()],
         };
         // (no multi-draw-indirect-count) the blocks of slots this frame's cull can fill.
         *self.frame_ranges.lock().unwrap() = self.ranges.as_ref().map(|r| {
@@ -3107,18 +3341,26 @@ impl Renderer {
             (opaque, blend)
         });
         if let Some(h) = self.hlod.get() {
-            h.update(queue, vp, planes, cam.eye); // the far layer's cull, the same camera
-            if self.bounded {
-                h.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+            h.set_counted_active(!ug.no_sky_portal);
+            if !ug.no_sky_portal {
+                h.update(queue, vp, planes, cam.eye); // the far layer's cull, the same camera
+                if self.bounded {
+                    h.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+                }
             }
         }
-        if let Some(l) = self.hlod_lights.get() {
+        if !ug.no_sky_portal
+            && let Some(l) = self.hlod_lights.get()
+        {
             l.update(queue, cam.fov_y_deg, self.look.render_size().1, true); // stage 3
         }
         if let Some(t) = self.hlod_trees.get() {
-            t.update(queue, true, vp, planes, cam.eye); // stage 4, its blocks culled with the same camera
-            if self.bounded {
-                t.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+            t.set_counted_active(!ug.no_sky_portal);
+            if !ug.no_sky_portal {
+                t.update(queue, true, vp, planes, cam.eye); // stage 4, its blocks culled with the same camera
+                if self.bounded {
+                    t.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+                }
             }
         }
         // A fixed afternoon sun from the south-west, for readability only.
@@ -3148,14 +3390,15 @@ impl Renderer {
             // (lighting) the probe grid captures in the single probe's place while it is on;
             // with far shadows or the grid, a camera jump starts a capture under way again
             // (its six faces lit under one camera's cascades and far map: no seam where they meet).
-            let grid = self.probe_grid.active(&self.look);
+            let interior_probes_live = self.look.options.interior_volumes && self.probe_grid.has_interior_probes_near(cam.eye);
+            let grid = self.probe_grid.active(&self.look) || interior_probes_live;
             let cut = self.probe_grid.observe_eye(cam.eye);
             let l = self.look.options.lighting;
             if cut && (l.far_shadows > 0 || l.probe_grid > 0) {
                 self.probe.restart_capture_at(probe_eye);
             }
-            self.probe.update(queue, probe_eye, self.look.time_of_day(), sky_up, probe_on && !grid, bytemuck::cast_ref(&frame));
-            self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on, cut);
+            self.probe.update(queue, probe_eye, self.look.time_of_day(), sky_up, probe_on && !grid && !ug.no_sky_portal, bytemuck::cast_ref(&frame));
+            self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on && (!ug.below_street || interior_probes_live), cut);
             // (`--npc-hero`) the hero probe round the eye, and only while a hero is drawn (they stand within the live-pose
             // radius of it; without one nothing reads the probe). The eye moves smoothly where the
             // nearest hero jumps from one person to the next, which recaptured a face every frame.
@@ -3171,7 +3414,9 @@ impl Renderer {
         // the lighting additions' CPU side, before the look's uniform takes their `lx` rows.
         self.ambient.update(self, queue, cam);
         self.light_shadow.update(self, queue); // the lamp and headlight shadow maps' atlas and parameters (lighting)
-        self.far_shadow.update(self, queue, cam, frame.copy_step[0]); // the far sun shadow map's tile and rows (lighting)
+        if !ug.no_sky_portal {
+            self.far_shadow.update(self, queue, cam, frame.copy_step[0]); // the far sun shadow map's tile and rows (lighting)
+        }
         if let Some(s) = self.structures.get().filter(|s| s.has_bores()) {
             let bore = s.eye_bore_depth(cam.eye);
             self.look.sky.set_bore(bore, true); // a tunnel's bore (`--tunnels`): its exposure and lamps
@@ -3187,6 +3432,30 @@ impl Renderer {
         // (`--npc-hero` under the camera model) the portrait focus on the nearest hero's eyes.
         if look::shader_features().portrait_dof {
             self.look.set_portrait_dof_auto(self.agents.get().and_then(|a| a.nearest_hero_eye_dist(cam.eye)).map(people_hero::portrait_dof_params));
+        }
+        // Unified camera-local 2D liquid SWE solver & phase memory: update before `look.update`
+        // so `Look.lx[24..26]` carries this frame's window origin and active flags.
+        {
+            let wx = self.look.sky.weather();
+            let storm = ((wx.severity - 2.0) / 2.0).clamp(0.0, 1.0) as f32;
+            let rain = (wx.rain_mm_h / 8.0).clamp(0.0, 1.0) as f32;
+            let wind_xz = [wx.wind[0] as f32, wx.wind[1] as f32];
+            let swell_hs = self.water.get().and_then(|w| w.plan()).map(|p| p.state.swell.hs as f32).unwrap_or(1.8);
+            let clock = self.water_clock().max(self.look.sky.world_time());
+            let boat_impulses = self.water.get().map(|w| w.hull_impulses()).unwrap_or_default();
+            self.liquid.set_micro_enabled(self.look.options.liquid_micro && look::shader_features().liquid_micro);
+            let lq_rows = self.liquid.update(
+                queue,
+                cam,
+                self.look.options.liquid_physics && look::shader_features().liquid_physics,
+                clock,
+                storm,
+                rain,
+                wind_xz,
+                swell_hs,
+                &boat_impulses,
+            );
+            self.look.set_lighting_params(look::LX_LIQUID_0, &lq_rows);
         }
         self.look.update(queue, cam, frame.copy_step[0]); // look
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
@@ -3244,11 +3513,13 @@ impl Renderer {
         }
         if let Some(p) = self.props.get() {
             p.set_cc0_run(self.cc0.run_bits()); // the tree basins' soil scan
-            p.update(queue, cam, &self.look, occlusion && self.compact); // props
+            p.update_with_suppress(queue, cam, &self.look, occlusion && self.compact, ug.no_sky_portal); // props
         }
-        self.groundcover.update(queue, cam, &self.look, occlusion && self.compact, self.structures.get().map(|s| s.world()));
-        if let Some(hr) = &self.hybrid_rooms {
-            hr.update(queue, vp, cam.eye);
+        if !ug.no_sky_portal {
+            self.groundcover.update(queue, cam, &self.look, occlusion && self.compact, self.structures.get().map(|s| s.world()));
+            if let Some(hr) = &self.hybrid_rooms {
+                hr.update(queue, vp, cam.eye);
+            }
         }
         if let Some(w) = self.water.get() {
             // the grid, the clock, the gate, the uniforms (the probe as the mirror's fallback).
@@ -3263,14 +3534,21 @@ impl Renderer {
             let clock = if self.look.options.water_optics { self.look.sky.world_time() } else { 0.0 };
             w.set_south_reach(if cine_world { water::CINEMATIC_SOUTH_REACH_M } else { 0.0 }); // stage L5
             let fog_far = if cine_world { cine_fog_far } else { self.look.frame().aerial.far as f32 };
-            w.update_at_time(queue, cam, probe, self.water_active(), fog_far, clock, mapped_ocean);
+            w.update_at_time(queue, cam, probe, eff_water_active, fog_far, clock, mapped_ocean);
         }
         if let Some(s) = self.surf.get() {
             let swell_hs = self.water.get().and_then(|w| w.plan()).map(|p| p.state.swell.hs as f32).unwrap_or(1.8); // the swell's Hs scales the incoming surf
-            s.update(queue, cam, self.water_active(), 0.0, swell_hs); // the strips in view, their columns
+            s.update(queue, cam, eff_water_active, 0.0, swell_hs); // the strips in view, their columns
         }
         if let Some(s) = self.structures.get() {
             s.update(queue, cam); // grade-separated roads (their near level streams with the app's uploads)
+        }
+        // When `probe_grid` owns face captures, synchronize the shared `probe` face list's
+        // count-emulation active flag AFTER `probe_grid.update` and `probe_grid.defer` so Metal
+        // count emulation reads back & bounds `encode_face_into` instead of issuing full-capacity
+        // indirect draws on every `probe_face` frame.
+        if self.probe_grid.active(&self.look) {
+            self.probe.set_counted_active(self.probe_grid.draws_this_frame());
         }
         if let Some(counts) = &self.counts {
             counts.prepare_recovery(queue, |enc| {
@@ -3280,10 +3558,20 @@ impl Renderer {
                 conservative.occ[0] = 0;
                 queue.write_buffer(&self.cull_params_buf, 0, bytemuck::bytes_of(&conservative));
                 self.encode_cull(enc, false, None);
-                self.look.encode_shadow_cull(enc, self.look.encoded_shadow_mask() != 0, None);
-                self.far_shadow.encode_recovery_cull(self, enc); // the far sun shadow map's lists (lighting)
-                self.probe.encode_face_cull(enc, None);
+                // every cascade, not only the ones this frame refreshes (look::RecoveryCascades,
+                // `--no-recovery-cascades`); with the sun's shadows off or held off deep
+                // underground (`set_shadows_suppressed`) the mask is 0 and no cascade is culled.
+                self.look.encode_shadow_recovery_cull(queue, enc);
+                if !ug.no_sky_portal {
+                    self.far_shadow.encode_recovery_cull(self, enc); // the far sun shadow map's lists (lighting)
+                }
+                // the single probe's face list only on a frame that draws one of its faces (the grid captures its own)
+                if !self.probe_grid.active(&self.look) && self.probe.job().is_some() {
+                    self.probe.encode_face_cull(enc, None);
+                }
             });
+            // the frame's shadow-cull uniform back where the recovery wrote its own
+            self.look.restore_shadow_cull(queue);
         }
         queue.write_buffer(&self.cull_params_buf, 0, bytemuck::bytes_of(&params));
     }
@@ -3437,14 +3725,16 @@ impl Renderer {
     }
 
     fn encode_cull(&self, enc: &mut wgpu::CommandEncoder, occlusion: bool, ts: Option<(&wgpu::QuerySet, u32)>) {
+        let ug = self.look.sky.underground_frame();
         enc.clear_buffer(&self.counter_buf, 0, None);
         // (the bounded draws: the far layer's and the distant trees' bounds; a list not planned draws nothing)
         let fb = self.frame_bounds();
-        let hlod = self.hlod.get(); // hlod
+        let hlod = self.hlod.get().filter(|_| !ug.no_sky_portal); // hlod
         if let Some(h) = hlod {
             h.clear(enc, fb.map(|m| m.hlod.unwrap_or(0)));
         }
-        if let Some(t) = self.hlod_trees.get() {
+        let hlod_trees = self.hlod_trees.get().filter(|_| !ug.no_sky_portal);
+        if let Some(t) = hlod_trees {
             t.clear(enc, fb.map(|m| m.trees.unwrap_or(0))); // stage 4
         }
         let tw = ts.map(|(q, base)| wgpu::ComputePassTimestampWrites {
@@ -3467,10 +3757,40 @@ impl Renderer {
                 h.encode_cull(&mut pass, None);
             }
         }
-        if let Some(t) = self.hlod_trees.get() {
+        if let Some(t) = hlod_trees {
             if !occlusion {
                 t.encode_cull(&mut pass, None); // stage 4, the tree blocks
             }
+        }
+    }
+
+    /// Finish armed frames' parts on worker threads (split_finish.rs; once, the
+    /// pool stays). Off (the default; `--split-finish` turns it on): every frame one command buffer.
+    pub fn attach_split_finish(&self, device: &wgpu::Device) {
+        let _ = self.split_finish.get_or_init(|| split_finish::FinishPool::new(device, split_finish::WORKERS));
+    }
+
+    /// Cut the next `encode` into parts the pool's workers finish (nothing
+    /// without a pool). The frame's encoder then goes to `finish_frame`.
+    pub fn arm_split_finish(&self) {
+        if let Some(p) = self.split_finish.get() {
+            p.arm();
+        }
+    }
+
+    /// The frame's command buffers in their order: the armed frame's parts,
+    /// then `enc` (what the caller recorded after `encode` goes in it) finished.
+    pub fn finish_frame(&self, enc: wgpu::CommandEncoder) -> Vec<wgpu::CommandBuffer> {
+        match self.split_finish.get() {
+            Some(p) => p.take(enc),
+            None => vec![enc.finish()],
+        }
+    }
+
+    /// (split finish) at a pass boundary of an armed frame: what `enc` holds to a worker.
+    fn cut_frame(&self, enc: &mut wgpu::CommandEncoder) {
+        if let Some(p) = self.split_finish.get().filter(|p| p.armed()) {
+            p.cut(enc);
         }
     }
 
@@ -3498,6 +3818,7 @@ impl Renderer {
         ids: Option<&wgpu::TextureView>,
         ts: Option<(&wgpu::QuerySet, u32)>,
     ) {
+        let ug = self.look.sky.underground_frame();
         if let Some(c) = &self.counts {
             if self.last_view.lock().unwrap().is_some_and(|(_, seen_w, seen_a)| seen_w != self.vis_writes() + self.occlusion.resets() || seen_a != self.vis_added()) {
                 c.relax(); // written since the update: no motion-aware bound this frame
@@ -3514,8 +3835,16 @@ impl Renderer {
         // sun shadow cull + depth passes; the city renders into the HDR
         // target (resolving MSAA into it) and post writes the output.
         // the ground cover's casters go into each refreshed cascade's pass (nothing attached: none).
-        self.look.encode_shadows_with(enc, &self.vertex_buf, &self.index_buf, ts, &|pass, c| self.groundcover.draw_shadow(pass, c, &self.look));
-        self.far_shadow.encode(enc, self, lts); // the far sun shadow map (lighting)
+        self.look.encode_shadows_with(enc, &self.vertex_buf, &self.index_buf, ts, &|pass, c| {
+            if !ug.no_sky_portal {
+                self.groundcover.draw_shadow(pass, c, &self.look);
+            }
+        });
+        if ug.no_sky_portal {
+            lighting::empty_span(enc, lts, lighting::Q_FAR_SHADOW, "far shadow (underground)");
+        } else {
+            self.far_shadow.encode(enc, self, lts); // the far sun shadow map (lighting)
+        }
         self.ambient.encode(enc, &self.look, lts); // the ambient volume's uploads (lighting)
         if let Some(a) = self.agents.get() {
             a.encode(enc, &self.look); // cull + LOD compute, casters into the refreshed cascades
@@ -3523,9 +3852,11 @@ impl Renderer {
         if let Some(p) = self.props.get() {
             p.encode_pre(enc, &self.look); // cascade cull + casters (and the camera cull with occlusion off)
         }
-        self.groundcover.encode_pre(enc, &self.look);
-        if let Some(hr) = &self.hybrid_rooms {
-            hr.encode_pre(enc, self.compact && self.occlusion_frame.load(std::sync::atomic::Ordering::Relaxed));
+        if !ug.no_sky_portal {
+            self.groundcover.encode_pre(enc, &self.look);
+            if let Some(hr) = &self.hybrid_rooms {
+                hr.encode_pre(enc, self.compact && self.occlusion_frame.load(std::sync::atomic::Ordering::Relaxed));
+            }
         }
         // the scene probe's face for this frame (after the shadows it is lit with).
         {
@@ -3551,6 +3882,9 @@ impl Renderer {
         self.look.encode_sky_lights(enc, self.agents.get(), self.props.get(), ts);
         // lamp and headlight shadow maps from this frame's lights, before the city samples them (lighting).
         self.light_shadow.encode(enc, self, lts);
+        // unified 2D liquid SWE physics + phase memory + micro-ripple compute substeps, before the city & water read them.
+        self.liquid.encode_compute(enc, ts.map(|(q, b)| (q, b + Q_LIQUID_SIM)));
+        self.cut_frame(enc); // (split finish) the culls, shadows, probes and lights finish on a worker
         let output = resolve.unwrap_or(color);
         let out_size = (output.texture().width(), output.texture().height());
         let allow_scale = !self.debug_ids
@@ -3614,9 +3948,12 @@ impl Renderer {
         let use_blend_rt = rt.is_some() && self.blend_rt_pipeline.is_some();
         // (`--car-rt`) the traced scene's group for the cars' traced pipelines, when it was built for this view.
         let car_rt_bg = rt.as_ref().map(|(s, _, _)| s.bind_group());
+        if let (Some(a), Some(bg)) = (self.agents.get(), car_rt_bg) {
+            a.encode_car_rt_maps(enc, bg); // (`--car-rt-maps`) the near cars' traced maps; nothing without it
+        }
         let active_blend = if use_blend_rt { self.blend_rt_pipeline.as_ref().unwrap() } else { &self.blend_pipeline };
         // the bridges' wire members over the resolved frame (single-sample depth only), not in the glass pass.
-        let wire_overlay = !self.debug_ids && depth.texture().sample_count() == 1 && self.landmarks.get().is_some_and(|l| l.overlay());
+        let wire_overlay = !ug.no_sky_portal && !self.debug_ids && depth.texture().sample_count() == 1 && self.landmarks.get().is_some_and(|l| l.overlay());
         // (`--taa-polish`) draw unjittered tent-CDF street + bridge wires onto non-history `post_hdr`
         // AFTER `sky-resolve` and BEFORE DoF / Motion Blur / `sky-bloom` (never touching `t.hist[parity]`).
         let post_resolve_wires = allow_scale && self.look.taa_polish_active() && self.look.sky.options().any_post();
@@ -3637,7 +3974,7 @@ impl Renderer {
         // late (newly visible objects, agents, the sky, the glass); off, one pass.
         let occlusion = self.compact && self.occlusion_frame.load(std::sync::atomic::Ordering::Relaxed);
         // with the water pass on, the glass is drawn after the water (its own pass below).
-        let water = self.water.get().filter(|_| self.water_active());
+        let water = self.water.get().filter(|_| self.water_active() && !ug.below_street);
         let water_on = water.is_some();
         // When single-sample with no debug_ids or visible surf strip (and not deferred to post-resolve
         // under `--taa-polish`), fold the overhead wires into the water pass (or `CityPart::Rest` /
@@ -3748,19 +4085,26 @@ impl Renderer {
                         if let Some(special) = &cp.special {
                             lists.push((special, (7 + later) * region, 4 * (CLASS_WORD as u64 + 4 + later)));
                         }
+                        if let Some(glass) = &cp.glass {
+                            lists.push((glass, (9 + later) * region, 4 * (CLASS_WORD as u64 + 6 + later)));
+                        }
                     }
                     _ => lists.push((pipeline, offset, counter)),
                 }
             }
             for &(pipeline, offset, counter) in &lists {
                 if std::ptr::eq(pipeline, active_blend) {
-                    if let Some(h) = self.hlod.get() {
+                    if !ug.no_sky_portal
+                        && let Some(h) = self.hlod.get()
+                    {
                         // the far layer after the opaque city (the late pass with occlusion), before the sky.
                         h.draw(&mut pass, fb.map(|m| m.hlod.unwrap_or(0))); // (the bounded draws: its bound)
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(t) = self.hlod_trees.get() {
+                    if !ug.no_sky_portal
+                        && let Some(t) = self.hlod_trees.get()
+                    {
                         t.draw(&mut pass, fb.map(|m| m.trees.unwrap_or(0))); // stage 4, the distant trees (the bounded draws: their bound)
                     }
                     if let Some(p) = self.props.get() {
@@ -3769,13 +4113,15 @@ impl Renderer {
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(ocean) = self.ocean_life.get()
-                        && ocean.draw(&mut pass, &self.look) {
+                    if !ug.below_street
+                        && let Some(ocean) = self.ocean_life.get()
+                        && ocean.draw(&mut pass, &self.look)
+                    {
                         pass.set_bind_group(0, &draw_bg, &[]);
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if self.groundcover.draw(&mut pass, &self.look) {
+                    if !ug.no_sky_portal && self.groundcover.draw(&mut pass, &self.look) {
                         // the ground cover after the props; the city buffers again if it bound its own.
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
@@ -3786,13 +4132,17 @@ impl Renderer {
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(hr) = &self.hybrid_rooms {
+                    if !ug.no_sky_portal
+                        && let Some(hr) = &self.hybrid_rooms
+                    {
                         // (`--hybrid-rooms`) Tier A real 3D interior rooms after opaque city, ahead of sky & glass.
                         hr.draw(&mut pass, &draw_bg, &self.look);
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(f) = self.farshore.get().filter(|_| self.farshore_active()) {
+                    if !ug.no_sky_portal
+                        && let Some(f) = self.farshore.get().filter(|_| self.farshore_active())
+                    {
                         // the far terrain behind the city (its depth past the far plane), before the sky and the sea.
                         f.draw(&mut pass, &self.look);
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
@@ -3804,7 +4154,9 @@ impl Renderer {
                     if water_on {
                         continue; // the glass after the water pass
                     }
-                    if let Some(l) = self.hlod_lights.get() {
+                    if !ug.no_sky_portal
+                        && let Some(l) = self.hlod_lights.get()
+                    {
                         // stage 3, the far lamps over the sky and the city (with water: after the water pass).
                         self.look.bind_main(&mut pass);
                         l.draw(&mut pass);
@@ -3815,7 +4167,7 @@ impl Renderer {
                         pass.set_bind_group(0, bg, &[]);
                     }
                     if let Some(scene) = &self.rt_scene {
-                        pass.set_bind_group(2, scene.bind_group(), &[]);
+                        pass.set_bind_group(2, scene.city_blend_bind_group(), &[]);
                     }
                 }
                 pass.set_pipeline(pipeline);
@@ -3875,20 +4227,28 @@ impl Renderer {
                     if let Some(p) = self.props.get() {
                         p.cull_camera(pass, hzb_bg); // the camera view against this frame's pyramid
                     }
-                    self.groundcover.cull_camera(pass, hzb_bg);
+                    if !ug.no_sky_portal {
+                        self.groundcover.cull_camera(pass, hzb_bg);
+                    }
                     if let Some(a) = self.agents.get() {
                         a.cull_camera(pass, hzb_bg); // moving agents against this frame's pyramid
                     }
-                    if let Some(hr) = &self.hybrid_rooms {
+                    if !ug.no_sky_portal
+                        && let Some(hr) = &self.hybrid_rooms
+                    {
                         hr.cull_camera(pass, hzb_bg); // (`--hybrid-rooms`) Tier A 3D rooms against this frame's pyramid
                     }
                     if let Some(w) = water {
                         w.cull_hzb(pass, hzb_bg); // the grid patches against this frame's pyramid
                     }
-                    if let Some(h) = self.hlod.get() {
+                    if !ug.no_sky_portal
+                        && let Some(h) = self.hlod.get()
+                    {
                         h.encode_cull(pass, Some(hzb_bg)); // the far cells against this frame's pyramid
                     }
-                    if let Some(t) = self.hlod_trees.get() {
+                    if !ug.no_sky_portal
+                        && let Some(t) = self.hlod_trees.get()
+                    {
                         t.encode_cull(pass, Some(hzb_bg)); // stage 4, the tree blocks against it too
                     }
                 });
@@ -3908,11 +4268,29 @@ impl Renderer {
             }
         }
         if let Some((scene, comp, _)) = &rt {
-            // (`--rt-gi`, `--rt-reflect`, `--glass-rt`) trace against the scene updated before the
-            // opaque city pass, composite onto the opaque city, then draw the rest over it.
+            // (`--radiance-cache`) update the 3-cascade toroidal DDGI radiance cache before
+            // `rt_gi`, `rt_reflect`, and `rt_composite` sample it this frame.
+            if let (Some(rc), Some((_, eye, _, _))) = (&self.radiance_cache, self.look.current_camera()) {
+                let frame_idx = self.rc_frame.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                rc.encode(&self.queue, enc, eye, scene, frame_idx);
+            }
+            let rc_bg = self.radiance_cache.as_ref().map(|rc| rc.sample_bind_group());
+            let rc_debug = self.radiance_cache.as_ref().map_or(0, |rc| rc.config.debug_mode);
+            // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--radiance-cache`) trace against the scene
+            // updated before the opaque city pass, composite onto the opaque city, then draw the rest over it.
             let gb = |slot| comp.view(slot);
+            // (`--path-trace`) the multi-bounce path tracer takes the one-bounce GI's place, its timer slot
+            // and its composite term (`rt_gi` is not made with it); without it, the frame as before.
+            let pt = self.rt_path_trace.as_ref().map(|p| match (gb(rt_composite::GSlot::N), gb(rt_composite::GSlot::B), gb(rt_composite::GSlot::C), gb(rt_composite::GSlot::D)) {
+                (Some(n), Some(b), Some(c), Some(d)) => p.encode(enc, scene, &self.look, active_depth, &n, &b, &c, &d, lts),
+                _ => {
+                    lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-pt (no gbuf)");
+                    None
+                }
+            });
             let gi = match (&self.rt_gi, gb(rt_composite::GSlot::N)) {
-                (Some(g), Some(n)) => g.encode(enc, scene, &self.look, active_depth, &n, lts),
+                _ if pt.is_some() => None,
+                (Some(g), Some(n)) => g.encode_with_rc(enc, scene, &self.look, active_depth, &n, rc_bg, lts),
                 _ => {
                     lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");
                     None
@@ -3936,7 +4314,13 @@ impl Renderer {
             let refl_in = self.rt_reflect.as_ref().zip(refl.as_ref()).map(|(p, (r, z))| p.composite_input(r, z));
             let shad_in = self.rt_shadow.as_ref().zip(shad.as_ref()).map(|(sh, (r, z))| sh.composite_input(r, z));
             let glass_view = self.rt_reflect.as_ref().and_then(|r| r.glass_view());
-            comp.encode_all(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, scene.interior_box_gpu(), lts);
+            match (&self.rt_path_trace, pt) {
+                (Some(p), Some(pt)) => {
+                    let pt_in = pt.as_ref().map(|(r, z)| p.composite_input(r, z));
+                    comp.encode_path_trace_with_rc(enc, active_depth, &hdr, pt_in, refl_in, glass_view.as_ref(), shad_in, rc_bg, rc_debug, scene.interior_box_gpu(), lts);
+                }
+                _ => comp.encode_all_with_rc(enc, active_depth, &hdr, gi_in, refl_in, glass_view.as_ref(), shad_in, rc_bg, rc_debug, scene.interior_box_gpu(), lts),
+            }
             city_pass(enc, true, true, CityPart::Rest, lts.map(|(q, b)| (q, b + lighting::Q_CITY_REST)));
         } else {
             lighting::empty_span(enc, lts, lighting::Q_RT_GI, "rt-gi (off)");
@@ -3949,6 +4333,7 @@ impl Renderer {
             a.encode_contact(enc, &self.look, &hdr, active_depth); // (`--car-contact`) the street round the cars, before the water and the occlusion pass
             a.encode_hero_ssss(enc, &self.look, &hdr, active_depth); // (`--npc-hero`) the heroes' separable subsurface blur
         }
+        self.cut_frame(enc); // (split finish) the city passes finish on a worker
         // the FFT (+ the plain patch cull), the frame copy and the water
         // pass, the city's and the agents' glass drawn over it in the same pass.
         if let Some(w) = water {
@@ -3961,7 +4346,7 @@ impl Renderer {
                 self.look.bind_main(pass);
                 if use_blend_rt {
                     if let Some(scene) = &self.rt_scene {
-                        pass.set_bind_group(2, scene.bind_group(), &[]);
+                        pass.set_bind_group(2, scene.city_blend_bind_group(), &[]);
                     }
                 }
                 pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
@@ -4016,6 +4401,7 @@ impl Renderer {
                 p.draw_wires(enc, color, resolve, active_depth, &self.look); // the overhead wires, a timed pass of their own
             }
         }
+        self.cut_frame(enc); // (split finish) the water and the wires finish on a worker
         self.look.encode_ao(enc, active_depth, &hdr, ts); // surfaces
         if let (Some(c), Some((scene, _, _))) = (&self.rt_contact, &rt) {
             c.encode(enc, scene, &self.look, active_depth); // (`--rt-contact`) the traced near field into the occlusion target
@@ -4140,7 +4526,7 @@ impl Renderer {
             enc,
             output,
             ts,
-            water.filter(|_| self.look.options.water_optics).map(|w| (w, self.probe.front().0)),
+            water.map(|w| (w, self.probe.front().0)),
             photo_mode.as_ref(),
             cur_hdr.as_ref(),
             true,
@@ -4211,6 +4597,9 @@ impl Renderer {
             if cp.special.is_some() {
                 draws.extend(parse(7 * n, counters[CLASS_WORD as usize + 4] as usize));
             }
+            if cp.glass.is_some() {
+                draws.extend(parse(9 * n, counters[CLASS_WORD as usize + 6] as usize));
+            }
         }
         Ok(CullReadback { counters, draws, blend_draws: parse(n, blend_slots) })
     }
@@ -4251,6 +4640,11 @@ impl Renderer {
             lists.extend([(3 * n, counters[c] as usize), (4 * n, late_of(c + 1)), (5 * n, counters[c + 2] as usize), (6 * n, late_of(c + 3))]);
             if cp.special.is_some() {
                 lists.extend([(7 * n, counters[c + 4] as usize), (8 * n, late_of(c + 5))]);
+            } else if cp.glass.is_some() {
+                lists.extend([(7 * n, 0), (8 * n, 0)]);
+            }
+            if cp.glass.is_some() {
+                lists.extend([(9 * n, counters[c + 6] as usize), (10 * n, late_of(c + 7))]);
             }
         }
         for (list, (from, count)) in lists.into_iter().enumerate() {
@@ -4462,13 +4856,20 @@ mod rt_park_compat_tests {
             rt_shadows: true,
             rt_reflect: true,
             rt_gi: true,
-            ..look::ShaderFeatures::NONE
+            supermarket: true,
+            interior_pbr: true,
+            interior_volumes: true,
+            station: true,
+            uv0_maps: true,
+            ..look::ShaderFeatures::ALL
         };
         look::with_shader_features(f, || {
-            let raw = look::city_shader_source_blend_rt(&rt_scene::blend_trace_wgsl(2));
+            let raw = look::city_shader_source_blend_rt(&rt_scene::city_blend_trace_wgsl(2));
             assert!(raw.contains("@binding(33)"), "precondition: park_margins present in raw source");
             assert!(raw.contains("@binding(35)"), "precondition: park_aerial present in raw source");
+            assert!(!raw.contains("@group(2) @binding(5)"), "city_blend_trace_wgsl must strip duplicate rt_mats");
             let slim = strip_park_bindings_for_blend_rt(raw);
+            assert!(!slim.contains("@group(0) @binding(31)"), "stripped blend-rt shader must omit yd_map @binding(31)");
             for b in 33..=36 {
                 assert!(!slim.contains(&format!("@binding({b})")), "stripped blend-rt shader must omit @binding({b})");
             }
@@ -4481,6 +4882,66 @@ mod rt_park_compat_tests {
             )
             .validate(&module)
             .unwrap_or_else(|e| panic!("blend-rt validate: {e:?}"));
+            // Also verify stripping when `yards.wgsl` is active (`--yard-detail` with parcel maps).
+            let with_yards = format!("// header\n{}\n// tail\n", crate::wgsl!("yards.wgsl"));
+            let stripped_yards = strip_park_bindings_for_blend_rt(with_yards);
+            assert!(!stripped_yards.contains("@binding(31)"), "yards.wgsl @binding(31) must be stripped for blend-rt");
+            assert!(stripped_yards.contains("fn yd_ground("), "yd_ground stub must replace yards.wgsl");
+        });
+    }
+
+    #[test]
+    fn blend_rt_all_features_stays_within_metal_fragment_buffer_limit() {
+        // Real GPU layout verification (Apple Metal caps fragment BuffersAndAccelerationStructures at 29).
+        struct ResetRtWanted(bool);
+        impl Drop for ResetRtWanted {
+            fn drop(&mut self) {
+                rt_scene::set_wanted(self.0);
+            }
+        }
+        let _guard = ResetRtWanted(rt_scene::wanted());
+        rt_scene::set_wanted(true);
+        let f = look::ShaderFeatures {
+            rt_gi: true,
+            rt_reflect: true,
+            glass_rt: true,
+            rt_shadows: true,
+            supermarket: true,
+            interior_pbr: true,
+            interior_volumes: true,
+            station: true,
+            uv0_maps: true,
+            hybrid_rooms: true,
+            park_margins: true,
+            park_aerial_ground: true,
+            ..look::ShaderFeatures::ALL
+        };
+        look::with_shader_features(f, || {
+            let Ok(ctx) = GpuContext::new(wgpu::Instance::default(), None, GpuOptions::default()) else {
+                return;
+            };
+            if !ctx.ray_query {
+                return;
+            }
+            let verts = [Vertex { pos: [0.0; 3], normal: 0x0000_7f00, color: 0xffff_ffff }];
+            let idx = [0u32, 0, 0];
+            let objs = [GpuObject {
+                min: [0.0; 3],
+                index_count: 3,
+                max: [1.0; 3],
+                first_index: 0,
+                base_vertex: 0,
+                kind: scene::ObjectKind::Model as u32,
+                copy: 0,
+                material: 0,
+                lod_group: scene::NO_GROUP,
+                lod_role: scene::LOD_ALWAYS,
+                far_first_index: 0,
+                far_index_count: 0,
+            }];
+            let renderer = Renderer::from_parts(&ctx, &verts, &idx, &objs, wgpu::TextureFormat::Bgra8UnormSrgb, 1)
+                .expect("Renderer::from_parts with ALL features + RT must succeed within Metal's 29-buffer fragment limit");
+            assert!(renderer.blend_rt_pipeline.is_some(), "draw-blend-rt pipeline must be built when RT + glass_rt are active");
         });
     }
 

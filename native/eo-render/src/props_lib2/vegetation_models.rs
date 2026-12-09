@@ -61,7 +61,11 @@ pub const V_BANK: u32 = V_GARDEN + V_GARDENS;
 pub const V_SPECIMEN: u32 = V_BANK + 4;
 pub const V_SPECIMENS: u32 = eo_landmarks::vegetation::PARK_SPECIMENS as u32;
 pub const V_FORK: u32 = V_SPECIMEN + V_SPECIMENS;
-pub const COUNT: u32 = (V_FORK - VEG_BASE) + 3;
+/// How many forked park tree models: the first coastal species, as many as
+/// `eo_landmarks::park::GroveForm` picks from (0..=2). The ids after them are the
+/// boats' and the sign models', so only these are cooked.
+pub const V_FORKS: u32 = 3;
+pub const COUNT: u32 = (V_FORK - VEG_BASE) + V_FORKS;
 
 /// The mown lawn patch's blades' green (linear): a well-watered cool-season
 /// turf (perennial rye and fescue) is darker and bluer than the headlands'
@@ -1184,7 +1188,7 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
         out.sources.push(format!("coastal trees and scrub: {} ez-tree species (eo_props::eztree coastal.rs)", eo_props::eztree::COASTAL_TREES.len() + eo_props::eztree::COASTAL_SHRUBS.len()));
     }
     if ez.is_some() {
-        for (k, species) in eo_props::eztree::COASTAL_TREES.iter().enumerate() {
+        for (k, species) in eo_props::eztree::COASTAL_TREES.iter().enumerate().take(V_FORKS as usize) {
             let mut ids = [NONE; 3];
             for (lod, tier) in ["near", "coarse", "distant"].into_iter().enumerate() {
                 match crate::park_tree_mesh::forked(species, tier) {
@@ -1516,9 +1520,9 @@ fn enrich_palm_layer(layer: &mut [Vec<u8>; 3]) {
                     layer[0][idx + 1] = ((u16::from(layer[0][idx + 1]) + u16::from(g) * 3) / 4) as u8;
                     layer[0][idx + 2] = ((u16::from(layer[0][idx + 2]) + u16::from(b) * 3) / 4) as u8;
                 } else if u >= 0.5 && v >= 0.5 {
-                    // Gently lift leaflet atlas luminance so `pr_palm` has full headroom
-                    // for warm sunlit translucent frond tips (`clamp(lum/band_lum, 0.5, 1.6)`).
-                    for (ch, gain) in [1.24f32, 1.30, 1.12].into_iter().enumerate() {
+                    // Gently lift leaflet atlas luminance so `pr_palm` keeps crisp sunlit
+                    // translucency without blowing out overcast/wet canopies.
+                    for (ch, gain) in [1.06f32, 1.08, 1.02].into_iter().enumerate() {
                         let lin = crate::props_lib::srgb_to_linear(layer[0][idx + ch] as f32 / 255.0);
                         layer[0][idx + ch] = to_srgb8((lin * gain).min(1.0));
                     }
@@ -1569,35 +1573,60 @@ fn push_palm_trunk_and_crownshaft(b: &mut Builder, mat: u32, high_detail: bool) 
     use glam::Vec3;
     use std::f32::consts::TAU;
 
-    // 1. Sculpted organic ringed trunk (`uv.x < 0.5`, shaded by `pr_palm`'s diamond lattice).
-    let radial = if high_detail { 24u32 } else { 14u32 };
-    let rings = if high_detail { 38u32 } else { 16u32 };
+    // 1. Sculpted organic ringed trunk (`uv.x < 0.5`, shaded by `pr_palm`'s diamond lattice)
+    //    with an organic flared fibrous aerial root-buttress base (`y = -0.18..0.48 m`).
+    //    (merge) #94's lighter trunk (16/12 sides, 14/10 rings) plus the 4 high-detail rings
+    //    #67 added for the root collar.
+    let radial = if high_detail { 16u32 } else { 12u32 };
+    let rings = if high_detail { 18u32 } else { 10u32 };
     let y_min = -0.18f32;
     let y_max = 6.45f32;
     let t_base = b.v.len() as u32;
     for ry in 0..=rings {
         let ty = ry as f32 / rings as f32;
-        let y = y_min + (y_max - y_min) * ty;
-        let flare_foot = 0.13 * (-y.max(0.0) / 0.58).exp();
+        // Pack slightly denser rings near the root collar at high detail so the flare curve reads crisply.
+        let y = if high_detail && ry <= 8 {
+            [-0.18f32, -0.06, 0.03, 0.11, 0.20, 0.30, 0.42, 0.56, 0.74][ry as usize]
+        } else if high_detail {
+            let u = (ry - 8) as f32 / (rings - 8) as f32;
+            0.74 + (y_max - 0.74) * u
+        } else {
+            y_min + (y_max - y_min) * ty
+        };
+        let ty_y = ((y - y_min) / (y_max - y_min)).clamp(0.0, 1.0);
+        let y_ag = y.max(0.0);
+        let root_w = (-y_ag / 0.25).exp() * (1.0 - smoothstep_f32(0.34, 0.52, y_ag));
+        let flare_foot = 0.055 * (-y_ag / 0.85).exp() + 0.135 * root_w;
         let flare_top = 0.08 * ((y - 5.25) / 1.2).clamp(0.0, 1.0).powi(2);
-        let r_base = 0.425 - 0.032 * ty + flare_foot + flare_top;
+        let r_base = 0.425 - 0.032 * ty_y + flare_foot + flare_top;
         // Subtle natural trunk bow peaking mid-bole and returning to origin at foot & crown.
-        let bow = (std::f32::consts::PI * ty).sin();
+        let bow = (std::f32::consts::PI * ty_y).sin();
         let cx = 0.068 * bow;
-        let cz = 0.034 * (std::f32::consts::PI * ty * 1.15).sin() * bow;
-        let v_uv = (1.0 - y.max(0.0) * 0.148).clamp(0.01, 0.99);
-        let sway = (0.14 * (y.max(0.0) / 10.0).powi(2)).to_bits();
+        let cz = 0.034 * (std::f32::consts::PI * ty_y * 1.15).sin() * bow;
+        let v_uv = (1.0 - y_ag * 0.148).clamp(0.01, 0.99);
+        let sway = (0.14 * (y_ag / 10.0).powi(2)).to_bits();
         for rx in 0..=radial {
             let u_frac = rx as f32 / radial as f32;
             let ang = u_frac * TAU;
             let (s, c) = ang.sin_cos();
             let wobble = (value3([c * 2.2, y * 1.1, s * 2.2], 613) - 0.5) * 0.018;
             let spiral = ((u_frac * 10.0 + y / 0.17) * TAU).cos() * ((u_frac * 10.0 - y / 0.17) * TAU).cos();
-            let relief = if high_detail { 0.008 * spiral + wobble } else { 0.0 };
+            let flute = 0.55 * (ang * 5.0 + 0.7).sin() + 0.45 * (ang * 9.0 + 1.9).cos();
+            let root_ridge = if high_detail { 0.042 * flute * root_w } else { 0.018 * flute * root_w };
+            let relief = if high_detail { 0.008 * spiral * (1.0 - 0.75 * root_w) + wobble + root_ridge } else { root_ridge };
             let r = r_base + relief;
             let p = [cx + c * r, y, cz + s * r];
-            let n = [c, 0.06 * spiral, s];
-            let id = b.vert(p, n, [u_frac * 0.496, v_uv], [255, 255, 255], mat);
+            let slope_n = 0.34 * root_w + 0.06 * spiral * (1.0 - root_w);
+            let n = norm3([c, slope_n, s]);
+            // Darker damp weathered woody root-base vertex tint merging smoothly up into trunk bark.
+            let crevice = (0.5 - 0.5 * flute).clamp(0.0, 1.0);
+            let damp = root_w * (0.34 + 0.16 * crevice);
+            let col = lin3_to_srgb([
+                (1.0 - damp * 0.96).clamp(0.42, 1.0),
+                (1.0 - damp * 1.06).clamp(0.36, 1.0),
+                (1.0 - damp * 1.18).clamp(0.30, 1.0),
+            ]);
+            let id = b.vert(p, n, [u_frac * 0.496, v_uv], col, mat);
             b.v[id as usize].pad = sway;
         }
     }
@@ -1614,8 +1643,8 @@ fn push_palm_trunk_and_crownshaft(b: &mut Builder, mat: u32, high_detail: bool) 
     }
 
     // 2. Sculpted golden-brown fibrous "pineapple" crownshaft (`0.5 <= uv.x < 0.75 && uv.y < 0.5`).
-    let c_rad = if high_detail { 24u32 } else { 14u32 };
-    let c_rings = if high_detail { 12u32 } else { 7u32 };
+    let c_rad = if high_detail { 18u32 } else { 12u32 };
+    let c_rings = if high_detail { 8u32 } else { 6u32 };
     let cy0 = 5.78f32;
     let cy1 = 7.64f32;
     let c_base = b.v.len() as u32;
@@ -1692,7 +1721,7 @@ fn push_palm_trunk_and_crownshaft(b: &mut Builder, mat: u32, high_detail: bool) 
             }
         }
         // Soft drooping golden-brown fibrous petticoat skirt bridging crownshaft to lower fronds.
-        let skirt_n = 22u32;
+        let skirt_n = 18u32;
         for k in 0..skirt_n {
             let h0 = hash3(k as i32, 7, 19, 431);
             let h1 = hash3(k as i32, 13, 29, 431);
@@ -1748,12 +1777,11 @@ fn push_curved_pinna(
     // Sweep leaflets gently forward along the frond's outward direction so
     // they feather naturally toward the frond tip instead of jutting like comb teeth.
     let rad_out = Vec3::new(base_mid.x, 0.0, base_mid.z).normalize_or(Vec3::X);
-    let swept_axis = axis + rad_out * (0.14 * len);
+    let swept_axis = axis + rad_out * (0.16 * len);
     // Arch gently upward at mid-blade and nod delicately downward at the tip.
-    let mid = base_mid + swept_axis * 0.46 + Vec3::Y * (0.058 * len);
-    let tip = base_mid + swept_axis * 1.00 - Vec3::Y * (0.085 * len);
-    let hb0 = half_base * 0.62;
-    let hb1 = half_base * 0.68;
+    let mid = base_mid + swept_axis * 0.44 + Vec3::Y * (0.062 * len);
+    let tip = base_mid + swept_axis * 1.02 - Vec3::Y * (0.095 * len);
+    let hb1 = half_base * 0.64;
 
     // Smooth normal blending geometric pinna face with upward-biased crown dome
     // so leaflets never snap harsh black and transmit warm sunlit translucency.
@@ -1761,10 +1789,10 @@ fn push_curved_pinna(
     if face_n.y < 0.0 {
         face_n = -face_n;
     }
-    let n_base = (face_n * 0.42 + palm_crown_dome_normal(base_mid) * 0.58)
+    let n_base = (face_n * 0.44 + palm_crown_dome_normal(base_mid) * 0.56)
         .normalize_or(Vec3::Y)
         .to_array();
-    let n_mid = (face_n * 0.45 + palm_crown_dome_normal(mid) * 0.55)
+    let n_mid = (face_n * 0.46 + palm_crown_dome_normal(mid) * 0.54)
         .normalize_or(Vec3::Y)
         .to_array();
     let n_tip = (face_n * 0.36 + palm_crown_dome_normal(tip) * 0.64)
@@ -1775,19 +1803,19 @@ fn push_curved_pinna(
     let outer = ((mid.x.hypot(mid.z) / 4.2) * 0.65 + ((mid.y - 5.5) / 4.5).clamp(0.0, 1.0) * 0.35)
         .clamp(0.0, 1.0);
     let c_base = [
-        (202.0 + 18.0 * outer) as u8,
-        (212.0 + 16.0 * outer) as u8,
-        (192.0 + 12.0 * outer) as u8,
+        (194.0 + 20.0 * outer) as u8,
+        (204.0 + 18.0 * outer) as u8,
+        (184.0 + 14.0 * outer) as u8,
     ];
     let c_mid = [
-        (236.0 + 18.0 * outer) as u8,
-        (244.0 + 11.0 * outer) as u8,
-        (214.0 + 10.0 * outer) as u8,
+        (232.0 + 18.0 * outer) as u8,
+        (240.0 + 13.0 * outer) as u8,
+        (210.0 + 12.0 * outer) as u8,
     ];
     let c_tip = [
         255u8,
         255u8,
-        (224.0 + 18.0 * seed_h).clamp(212.0, 245.0) as u8,
+        (222.0 + 18.0 * seed_h).clamp(210.0, 244.0) as u8,
     ];
 
     // Gently route a small organic fraction of lowest outer fronds to warm
@@ -1809,19 +1837,18 @@ fn push_curved_pinna(
     let sw_m = (0.24 + 0.52 * r_frac).to_bits();
     let sw_t = (0.30 + 0.62 * r_frac).to_bits();
 
-    let v0 = b.vert((base_mid - hb0).to_array(), n_base, [uv_base[0], v_b], c_base, mat);
-    let v1 = b.vert((base_mid + hb0).to_array(), n_base, [uv_base[0], v_b], c_base, mat);
-    let v2 = b.vert((mid + hb1).to_array(), n_mid, uv_m, c_mid, mat);
-    let v3 = b.vert((mid - hb1).to_array(), n_mid, uv_m, c_mid, mat);
-    let v4 = b.vert(tip.to_array(), n_tip, [uv_tip[0], v_t], c_tip, mat);
+    // Lean 4-vertex / 2-triangle arched diamond spear: slender petiole attachment
+    // at rachis, gently arched mid-blade, finely tapered nodding tip.
+    let v0 = b.vert(base_mid.to_array(), n_base, [uv_base[0], v_b], c_base, mat);
+    let v1 = b.vert((mid + hb1).to_array(), n_mid, uv_m, c_mid, mat);
+    let v2 = b.vert((mid - hb1).to_array(), n_mid, uv_m, c_mid, mat);
+    let v3 = b.vert(tip.to_array(), n_tip, [uv_tip[0], v_t], c_tip, mat);
     b.v[v0 as usize].pad = sw_b;
-    b.v[v1 as usize].pad = sw_b;
+    b.v[v1 as usize].pad = sw_m;
     b.v[v2 as usize].pad = sw_m;
-    b.v[v3 as usize].pad = sw_m;
-    b.v[v4 as usize].pad = sw_t;
+    b.v[v3 as usize].pad = sw_t;
     b.tri(false, v0, v1, v2);
-    b.tri(false, v0, v2, v3);
-    b.tri(false, v3, v2, v4);
+    b.tri(false, v2, v1, v3);
 }
 
 fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
@@ -1862,6 +1889,18 @@ fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
         let is_leaflet = uvs[0][0] >= 0.5 && uvs[0][1] >= 0.5
             && uvs[1][0] >= 0.5 && uvs[1][1] >= 0.5
             && uvs[2][0] >= 0.5 && uvs[2][1] >= 0.5;
+        // Trim steeply hanging raw dead-frond clubs below the crownshaft (replaced cleanly
+        // by the natural fibrous petticoat collar in `push_palm_trunk_and_crownshaft`).
+        let avg_y = (vs[0].pos[1] + vs[1].pos[1] + vs[2].pos[1]) / 3.0;
+        let avg_r = ((vs[0].pos[0] + vs[1].pos[0] + vs[2].pos[0]) / 3.0)
+            .hypot((vs[0].pos[2] + vs[1].pos[2] + vs[2].pos[2]) / 3.0);
+        let avg_v = (uvs[0][1] + uvs[1][1] + uvs[2][1]) / 3.0;
+        let is_hanging_dead = ((is_leaflet && avg_v < 0.625) || (!is_leaflet && avg_v < 0.125))
+            && avg_y < 6.85
+            && avg_r < 1.55;
+        if is_hanging_dead {
+            continue;
+        }
         if !is_leaflet {
             // Rachis triangle: lift smoothly with crown and give warm olive-gold shading.
             let mut ids = [0u32; 3];
@@ -1909,23 +1948,18 @@ fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
         push_curved_pinna(&mut b, mat, base_mid, half_base, axis, uv_b, uv_t, h0);
 
         if high_detail {
-            // Two interleaved sister pinnae bridging each coarse sawtooth notch,
-            // gently splayed in 3D multi-plane V-clusters like real Canary palm plumes.
+            // One interleaved 3D-splayed sister pinna bridging each sawtooth notch
+            // (doubling leaflet density to ~120 curved pinnae/frond while keeping
+            // total palm triangles lean for the 10 ms frame budget).
             let mut up_splay = axis.cross(along).normalize_or(Vec3::Y);
             if up_splay.y < 0.0 {
                 up_splay = -up_splay;
             }
             let splay_dir = if ti % 2 == 0 { 1.0f32 } else { -1.0 };
             let axis2 = axis * (0.90 + 0.14 * h1)
-                + up_splay * (splay_dir * 0.11 * axis.length())
-                + along * (0.10 * (h0 - 0.5));
-            push_curved_pinna(&mut b, mat, base_mid + along * 0.34, half_base * 0.92, axis2, uv_b, uv_t, h1);
-
-            let h2 = hash3(ti as i32, 31, 43, 709);
-            let axis3 = axis * (0.84 + 0.16 * h2)
-                - up_splay * (splay_dir * 0.09 * axis.length())
-                + along * (0.12 * (h2 - 0.5));
-            push_curved_pinna(&mut b, mat, base_mid + along * 0.68, half_base * 0.88, axis3, uv_b, uv_t, h2);
+                + up_splay * (splay_dir * 0.12 * axis.length())
+                + along * (0.12 * (h0 - 0.5));
+            push_curved_pinna(&mut b, mat, base_mid + along * 0.48, half_base * 0.90, axis2, uv_b, uv_t, h1);
         }
     }
 
@@ -1948,14 +1982,12 @@ fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
     };
 }
 
-/// Upgrade `Model::Palm` for Golden Gate Park (`wind_forms()`): replaces coarse
-/// single-triangle sawtooth leaflets with gracefully arching overlapping curved
-/// feather pinnae, adds a sculpted golden-brown fibrous pineapple crownshaft
-/// and petticoat transition, and enriches fibrous bark/frond textures in place.
+/// Upgrade `Model::Palm` (`palm-v2.glb`) for street and park Canary Island date palms:
+/// replaces coarse single-triangle sawtooth leaflets with gracefully arching overlapping
+/// curved feather pinnae, trims awkward vertical hanging dead clubs, adds a sculpted
+/// fibrous pineapple crownshaft + petticoat collar, and enriches bark/crownshaft texture
+/// detail in place (keeping `m1` far LOD lean for distant palms and RT BLAS).
 fn upgrade_park_palm(out: &mut Out) {
-    if !crate::park_tree_mesh::wind_forms() {
-        return;
-    }
     let palm_idx = eo_props::Model::Palm as usize;
     if palm_idx >= out.models.len() {
         return;
@@ -1986,9 +2018,6 @@ fn upgrade_park_palm(out: &mut Out) {
         }
     }
     rebuild_palm_mesh(out, m0, true);
-    if m1 != NONE && m1 != m0 && (m1 as usize) < out.meshes.len() {
-        rebuild_palm_mesh(out, m1, false);
-    }
 }
 
 // ------------------------------------------------------------------ scrub mounds (the third grass pass)
@@ -3300,10 +3329,17 @@ fn curved_sprig_card(
 /// vertically via `in.local.y * 0.55`. Vertex colours carry clean near-white AO (`0.66..1.00`)
 /// so the 512px bark albedo/normal/ORM maps carry all fibrous and diamond detail without
 /// double-darkening. Returns `(crown_hub, sway_top)`.
+#[inline]
+fn smoothstep_f32(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn palm_trunk(
     b: &mut Builder,
     m_bark: u32,
+    m_root: u32,
     m_skirt: u32,
     trunk_h: f32,
     r_base: f32,
@@ -3316,45 +3352,74 @@ fn palm_trunk(
     seed: u32,
 ) -> ([f32; 3], f32) {
     let sides = [12u32, 8, 5][lod as usize];
-    let segs = if lod == 0 {
-        ((trunk_h * 2.4).round() as u32).clamp(14, 36)
-    } else if lod == 1 {
-        11
-    } else {
-        ((trunk_h / 4.2).ceil() as u32).clamp(5, 8)
-    };
     let sway_top = (trunk_h / 26.0).clamp(0.10, 0.44);
     let centre_at = |t: f32| -> [f32; 3] {
         let s = t * t * (1.28 - 0.28 * t);
         let wave = (t * std::f32::consts::PI).sin() * 0.26;
         [bend[0] * s - bend[1] * wave, -0.35 + (trunk_h + 0.35) * t, bend[1] * s + bend[0] * wave]
     };
-    let mut rings: Vec<u32> = Vec::with_capacity((segs + 1) as usize);
-    for k in 0..=segs {
-        let t = k as f32 / segs as f32;
+    let t_of_y = |y: f32| -> f32 { ((y + 0.35) / (trunk_h + 0.35)).clamp(0.0, 1.0) };
+    // Non-uniform ring heights: pack dense rings across the `-0.35..0.78 m` root-flare collar
+    // at LOD 0 so the concave woody root flare & fluted buttresses read cleanly on both flat
+    // medians (`shadow_curb`, sink 0.16 m) and sloped park lawns (`golden_park`). Keep LOD 1's
+    // exact vertex count (`12` rings) so `shade_fix::pool_budget` RT dynamic pool is unchanged.
+    let ring_ts: Vec<f32> = if lod == 0 {
+        let base_ys = [-0.35f32, -0.16, 0.00, 0.12, 0.22, 0.32, 0.44, 0.58, 0.78];
+        let mut ts: Vec<f32> = base_ys.iter().map(|&y| t_of_y(y.min(trunk_h))).collect();
+        let upper_segs = (((trunk_h - 0.78).max(1.0) * 2.1).round() as u32).clamp(10, 32);
+        let t0 = *ts.last().unwrap();
+        for u in 1..=upper_segs {
+            ts.push(t0 + (1.0 - t0) * (u as f32 / upper_segs as f32));
+        }
+        ts
+    } else if lod == 1 {
+        let mut ts = vec![t_of_y(-0.35), t_of_y(0.16), t_of_y(0.54)];
+        let t0 = *ts.last().unwrap();
+        for u in 1..=9u32 {
+            ts.push(t0 + (1.0 - t0) * (u as f32 / 9.0));
+        }
+        ts
+    } else {
+        let segs = ((trunk_h / 4.2).ceil() as u32).clamp(5, 8);
+        (0..=segs).map(|k| k as f32 / segs as f32).collect()
+    };
+    let n_rings = ring_ts.len();
+    let phase1 = seed as f32 * 0.73;
+    let phase2 = seed as f32 * 1.41 + 1.1;
+    // Physical-metre root-flare helper shared by the trunk bole and LOD 0 fibrous root collar
+    // (`plant_dolores_park` sinks specimens by `0.16 m`, so nominal ground sits at local `y ~ 0.14 m`).
+    let trunk_radius_at = |y: f32, t: f32| -> (f32, f32) {
+        let y_ag = (y - 0.14).max(0.0);
+        let taper = if t < 0.45 {
+            r_base + (r_mid - r_base) * (t / 0.45)
+        } else {
+            r_mid + (r_top - r_mid) * ((t - 0.45) / 0.55)
+        };
+        let bole_w = (1.0 - (y_ag / 1.35).clamp(0.0, 1.0)).powi(2);
+        let flare_w = (-y_ag / 0.24).exp() * (1.0 - smoothstep_f32(0.36, 0.56, y_ag));
+        // Gentle extra outward sweep below ground (`y < 0.14`) so sloped lawns stay grounded.
+        let sub_flare = ((-y + 0.14).max(0.0) / 0.49).clamp(0.0, 1.0) * 0.08;
+        let flare_k = 0.08 * bole_w + (0.28 + sub_flare) * flare_w;
+        (taper * (1.0 + flare_k), flare_w)
+    };
+    let mut rings: Vec<u32> = Vec::with_capacity(n_rings);
+    for (k, &t) in ring_ts.iter().enumerate() {
         let c = centre_at(t);
         let c_prev = centre_at((t - 0.02).max(0.0));
         let c_next = centre_at((t + 0.02).min(1.0));
         let tdir = norm3([c_next[0] - c_prev[0], c_next[1] - c_prev[1], c_next[2] - c_prev[2]]);
         let tx = norm3(cross3(tdir, [0.0, 0.0, 1.0]));
         let tz = norm3(cross3(tx, tdir));
-        // Flared organic root collar, natural mid-trunk taper, subtle organic scar-ring silhouette
-        // (fine bark rings & diamond boots come from the 512px normal/ORM texture without banding).
-        let root_w = (1.0 - (t / 0.13).clamp(0.0, 1.0)).powi(2);
-        let root_flare = root_w * (r_base - r_mid).max(0.06) * 1.48;
-        let taper = if t < 0.45 {
-            r_base + (r_mid - r_base) * (t / 0.45)
-        } else {
-            r_mid + (r_top - r_mid) * ((t - 0.45) / 0.55)
-        };
+        let y = c[1];
+        let y_ag = (y - 0.14).max(0.0);
+        let (base_rad, flare_w) = trunk_radius_at(y, t);
         let is_lip = k % 2 == 0;
-        let ring_ridge = if lod == 0 && !has_pineapple && k > 1 && k < segs {
+        let ring_ridge = if lod == 0 && !has_pineapple && y_ag > 0.42 && k + 1 < n_rings {
             if is_lip { 1.007 } else { 0.995 }
         } else {
             1.0
         };
-        // Gentle AO: base darkened subtly (shader adds root contact AO), crown overhang shaded deeper.
-        let base_ao = 0.88 + 0.12 * (c[1].max(0.0) / 0.85).clamp(0.0, 1.0);
+        let root_tint_w = (1.0 - (y_ag / 0.48).clamp(0.0, 1.0)).powf(1.35);
         let crown_shadow = 1.0 - 0.24 * ((t - 0.74) / 0.26).clamp(0.0, 1.0);
         let ring_var = 0.96 + 0.06 * hash3(k as i32, 3, 5, seed);
         let sway = (sway_top * t * t).to_bits();
@@ -3364,30 +3429,130 @@ fn palm_trunk(
             let swrap = s % sides;
             let a = swrap as f32 / sides as f32 * std::f32::consts::TAU;
             let (sa, ca) = a.sin_cos();
-            let buttress = 1.0 + 0.11 * (a * 5.0 + seed as f32 * 0.7).sin() * root_w;
+            let flute = 0.55 * (a * 5.0 + phase1).sin() + 0.45 * (a * 9.0 + phase2).cos();
+            let buttress = 1.0 + 0.11 * flute * flare_w;
             let jitter = 1.0 + 0.032 * (hash3(k as i32, swrap as i32, 7, seed) - 0.5);
-            let (rad_mod, v_shade) = if has_pineapple && lod == 0 && k > 0 && k < segs {
-                let boss = ((k + swrap) % 2) == 0;
+            let (rad_mod, v_shade) = if has_pineapple && lod == 0 && y_ag > 0.40 && k + 1 < n_rings {
+                let boss = ((k as u32 + swrap) % 2) == 0;
                 if boss { (1.028, 1.02) } else { (0.976, 0.88) }
             } else {
                 (1.0, 0.96 + 0.06 * hash3(k as i32, swrap as i32, 11, seed))
             };
-            let r = (taper + root_flare) * buttress * ring_ridge * rad_mod * jitter;
+            let r = base_rad * buttress * ring_ridge * rad_mod * jitter;
             let rad_dir = [tx[0] * ca + tz[0] * sa, tx[1] * ca + tz[1] * sa, tx[2] * ca + tz[2] * sa];
             let p = [c[0] + rad_dir[0] * r, c[1] + rad_dir[1] * r, c[2] + rad_dir[2] * r];
-            let n = norm3(rad_dir);
-            let ao = (base_ao * crown_shadow * ring_var * v_shade).clamp(0.68, 1.0);
-            let col8 = lin3_to_srgb([ao, ao * 0.99, ao * 0.97]);
+            // Tilt normal slightly upward along the root-flare bell so raking sunlight catches the collar.
+            let flare_up = 0.36 * flare_w;
+            let n = norm3([rad_dir[0] + tdir[0] * flare_up, rad_dir[1] + tdir[1] * flare_up, rad_dir[2] + tdir[2] * flare_up]);
+            let crevice = (0.5 - 0.5 * flute).clamp(0.0, 1.0);
+            let base_ao = 1.0 - root_tint_w * (0.32 + 0.16 * crevice);
+            let ao = (base_ao * crown_shadow * ring_var * v_shade).clamp(0.46, 1.0);
+            let col8 = lin3_to_srgb([
+                (ao * (1.0 - 0.03 * root_tint_w)).clamp(0.0, 1.0),
+                (ao * (0.99 - 0.10 * root_tint_w)).clamp(0.0, 1.0),
+                (ao * (0.97 - 0.18 * root_tint_w)).clamp(0.0, 1.0),
+            ]);
             let id = b.vert(p, n, [s as f32 / sides as f32, t], col8, m_bark);
             b.v[id as usize].pad = sway;
         }
     }
-    for k in 0..segs as usize {
+    for k in 0..n_rings - 1 {
         let (r0, r1) = (rings[k], rings[k + 1]);
         for s in 0..sides {
             // Outward front-face winding: (+tdir) x (+tz) = +rad_dir.
             b.tri(false, r0 + s, r1 + s, r1 + s + 1);
             b.tri(false, r0 + s, r1 + s + 1, r0 + s + 1);
+        }
+    }
+    // LOD 0 sculpted fibrous aerial root collar & splayed woody root-buttress cords (`pb.bark_wood`):
+    // hugs the bottom `0..0.38 m` above ground (local `-0.28..0.52 m`) with an irregular wavy top rim
+    // tucked cleanly inside the trunk bark so palm bases merge organically into redwood mulch & turf.
+    if lod == 0 {
+        let csides = 20u32;
+        let c_prof: [(f32, f32, f32); 6] = [
+            // (height_frac 0=foot..1=rim, extra_flare_mul, ao_mul)
+            (0.00, 1.15, 0.56),
+            (0.24, 1.12, 0.62),
+            (0.48, 1.07, 0.70),
+            (0.70, 1.04, 0.76),
+            (0.88, 1.01, 0.72),
+            (1.00, 0.94, 0.64),
+        ];
+        let mut crings: Vec<u32> = Vec::with_capacity(c_prof.len());
+        for (ri, &(hf, rad_m, ao_m)) in c_prof.iter().enumerate() {
+            let first = b.v.len() as u32;
+            crings.push(first);
+            for s in 0..=csides {
+                let swrap = s % csides;
+                let a = swrap as f32 / csides as f32 * std::f32::consts::TAU;
+                let (sa, ca) = a.sin_cos();
+                // Irregular wavy upper collar rim (`0.42..0.54 m` local, ~0.26..0.38 m above ground).
+                let rim_y = 0.48
+                    + 0.055 * (a * 3.0 + phase1).sin()
+                    + 0.032 * (a * 7.0 + phase2).cos();
+                let y = -0.28 + (rim_y + 0.28) * hf;
+                let t = t_of_y(y);
+                let c = centre_at(t);
+                let (trunk_r, _) = trunk_radius_at(y, t);
+                // Prominent vertical fibrous woody root ridges & deep crevices fading into the rim.
+                let ridge_w = (1.0 - hf * hf) * smoothstep_f32(1.0, 0.80, hf);
+                let ridge_raw = 0.52 * (a * 11.0 + phase1 * 1.3).sin()
+                    + 0.34 * (a * 7.0 + phase2).cos()
+                    + 0.24 * (a * 17.0 + seed as f32 * 0.4).sin();
+                let knob = 1.0 + 0.115 * ridge_raw * (0.25 + 0.75 * ridge_w);
+                let r = trunk_r * rad_m * knob;
+                let p = [c[0] + ca * r, y, c[2] + sa * r];
+                let d_ridge = 0.22 * (11.0 * 0.52 * (a * 11.0 + phase1 * 1.3).cos() - 7.0 * 0.34 * (a * 7.0 + phase2).sin()).clamp(-3.0, 3.0) * ridge_w;
+                let n = norm3([
+                    ca - sa * d_ridge * 0.14,
+                    0.42 * (1.0 - hf * 0.65),
+                    sa + ca * d_ridge * 0.14,
+                ]);
+                let ridge_ao = 0.78 + 0.22 * ridge_raw.clamp(-1.0, 1.0);
+                let var = 0.92 + 0.16 * hash3(ri as i32, swrap as i32, 31, seed);
+                let ao = (ao_m * ridge_ao * var).clamp(0.32, 0.86);
+                let col8 = lin3_to_srgb([ao, ao * 0.87, ao * 0.74]);
+                let id = b.vert(p, n, [s as f32 / csides as f32, hf], col8, m_root);
+                b.v[id as usize].pad = 0u32;
+            }
+        }
+        for k in 0..c_prof.len() - 1 {
+            let (r0, r1) = (crings[k], crings[k + 1]);
+            for s in 0..csides {
+                // Local angle `a` increases from +X toward +Z: `(-sa, 0, ca)` is tangent, `+Y` is up;
+                // `(r1 - r0) x (r0+1 - r0) = +Y x (-sa, 0, ca) = (+ca, 0, +sa)` (outward).
+                b.tri(false, r0 + s, r1 + s, r0 + s + 1);
+                b.tri(false, r0 + s + 1, r1 + s, r1 + s + 1);
+            }
+        }
+        // Individual splayed woody aerial root cords emerging from the collar and plunging into the mulch/turf.
+        let n_roots = 14u32;
+        for ri in 0..n_roots {
+            let a0 = (ri as f32 + 0.42 * (hash3(ri as i32, 1, 37, seed) - 0.5)) / n_roots as f32 * std::f32::consts::TAU;
+            let y_top = 0.30 + 0.18 * hash3(ri as i32, 2, 37, seed);
+            let y_bot = -0.22;
+            let reach = 1.24 + 0.22 * hash3(ri as i32, 3, 37, seed);
+            let sway_a = (hash3(ri as i32, 4, 37, seed) - 0.5) * 0.22;
+            let r_cord = (0.024 + 0.014 * hash3(ri as i32, 5, 37, seed)) * (r_base / 0.40).clamp(0.85, 1.35);
+            let (tr_top, _) = trunk_radius_at(y_top, t_of_y(y_top));
+            let (tr_bot, _) = trunk_radius_at(0.14, t_of_y(0.14));
+            let mut pts = [[0.0f32; 3]; 4];
+            for (pi, pt) in pts.iter_mut().enumerate() {
+                let u = pi as f32 / 3.0;
+                let y = y_top + (y_bot - y_top) * u;
+                let c = centre_at(t_of_y(y));
+                let a = a0 + sway_a * (u * std::f32::consts::PI).sin();
+                let rad = (tr_top * 0.94) + (tr_bot * reach - tr_top * 0.94) * u.powf(0.82);
+                *pt = [c[0] + a.cos() * rad, y, c[2] + a.sin() * rad];
+            }
+            let tone = 0.52 + 0.16 * hash3(ri as i32, 6, 37, seed);
+            let col_cord = [tone, tone * 0.86, tone * 0.72];
+            for seg in 0..3 {
+                let r0 = r_cord * (1.0 - 0.14 * seg as f32);
+                let r1 = r_cord * (1.0 - 0.14 * (seg + 1) as f32);
+                // Pass bottom -> top so `branch_tube`'s darker base shade anchors the damp soil entry.
+                branch_tube(b, m_root, pts[seg + 1], pts[seg], r1, r0, 3, col_cord, 0.0, 0.0);
+            }
         }
     }
     let top = centre_at(1.0);
@@ -3617,7 +3782,7 @@ fn fan_palm(b: &mut Builder, pb: &ParkBotanicalMats, style: u8, lod: u32, seed: 
         3 => (27.6f32, 0.38f32, 0.22f32, 0.20f32, [1.85f32, -1.05f32], 3.65f32, 1.56f32, [48u32, 34, 22][lod as usize]),
         _ => (5.4f32, 0.39f32, 0.25f32, 0.28f32, [0.36f32, -0.32f32], 1.48f32, 1.04f32, [44u32, 30, 18][lod as usize]),
     };
-    let (top, sway_top) = palm_trunk(b, pb.bark_fan, pb.fan_dry, trunk_h, r_base, r_mid, r_top, bend, false, skirt_h, lod, seed);
+    let (top, sway_top) = palm_trunk(b, pb.bark_fan, pb.bark_wood, pb.fan_dry, trunk_h, r_base, r_mid, r_top, bend, false, skirt_h, lod, seed);
     let crown_c = [top[0], top[1] + 0.62 * fan_scale, top[2]];
     let crown_r = 2.45 * fan_scale;
     let golden = std::f32::consts::PI * (3.0 - 5.0f32.sqrt());
@@ -3677,7 +3842,7 @@ fn fan_palm(b: &mut Builder, pb: &ParkBotanicalMats, style: u8, lod: u32, seed: 
 /// (`b.tri(true, ...)` at ALL 3 LODs for feathery sunlit crowns & crisp Cascade 0 lacy shadows).
 fn date_palm(b: &mut Builder, pb: &ParkBotanicalMats, lod: u32, seed: u32) {
     let trunk_h = 7.4f32;
-    let (top, sway_top) = palm_trunk(b, pb.bark_date, pb.fan_dry, trunk_h, 0.68, 0.52, 0.60, [0.22, 0.14], true, 0.0, lod, seed);
+    let (top, sway_top) = palm_trunk(b, pb.bark_date, pb.bark_wood, pb.fan_dry, trunk_h, 0.68, 0.52, 0.60, [0.22, 0.14], true, 0.0, lod, seed);
     let crown_c = [top[0], top[1] + 1.25, top[2]];
     let n_fronds = [66u32, 48, 26][lod as usize];
     let segs = [5u32, 3, 2][lod as usize];
@@ -4250,7 +4415,10 @@ mod tests {
         assert_eq!(V_GARDEN + V_GARDENS, V_BANK);
         assert_eq!(V_BANK + 4, V_SPECIMEN);
         assert_eq!(V_SPECIMEN + V_SPECIMENS, V_FORK);
-        assert_eq!(V_FORK + 3, VEG_BASE + COUNT);
+        assert_eq!(V_FORK + V_FORKS, VEG_BASE + COUNT);
+        // the forked trees fit their slots (the boats and sign models follow them)
+        assert!(V_FORKS as usize <= eo_props::eztree::COASTAL_TREES.len());
+        assert_eq!(VEG_BASE + COUNT, crate::props_lib2::BOAT_BASE);
     }
 
     #[test]

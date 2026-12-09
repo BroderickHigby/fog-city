@@ -173,6 +173,18 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     let tint = in.color / tone * (1.0 + LP_TINT * jt * vec3<f32>(1.3, 1.0, 0.7));
     albedo = albedo * tint;
     upper = upper * tint;
+// sf:FOLIAGE_PHOTOREAL+
+    // (`--foliage-photoreal`) Organic botanical cluster vitality variation: brighter warm
+    // yellow-green outer shoots, deeper mature olive interiors, and subtle golden-olive dry tips.
+    let fp_vit = pr_noise3(in.world * 0.55 + vec3<f32>(3.1, 1.7, 5.3));
+    let fp_tip = pr_noise3(in.world * 2.3 + vec3<f32>(7.3, 2.9, 1.1));
+    let fp_shoot = smoothstep(0.52, 0.94, tone) * smoothstep(0.42, 0.84, fp_vit);
+    let fp_dry = smoothstep(0.76, 0.95, fp_vit * 0.68 + fp_tip * 0.32);
+    let fp_var = mix(vec3<f32>(0.93, 0.98, 0.92), vec3<f32>(1.08, 1.07, 0.84), fp_shoot) * (0.94 + 0.12 * fp_tip);
+    let fp_alb_l = dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    albedo = mix(albedo * fp_var, vec3<f32>(fp_alb_l) * vec3<f32>(1.22, 1.06, 0.62), fp_dry * 0.16);
+    upper = mix(upper * fp_var, vec3<f32>(dot(upper, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.22, 1.06, 0.62), fp_dry * 0.16);
+// sf:end
 // ld:on+
     if (LP_DIAG == 4u) {
         albedo = vec3<f32>(LP_DIAG_GREY);
@@ -188,6 +200,11 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     s.rough = clamp(rough, 0.03, 1.0);
     s.metal = 0.0;
     s.ao = nt.a * select(tone, pow(tone, 1.32), SF_DOLORES_OPTICS);
+// sf:FOLIAGE_PHOTOREAL+
+    // (`--foliage-photoreal`) Prevent deep crown interiors from collapsing to dead black while
+    // preserving dimensional core-to-shell contrast.
+    s.ao = mix(0.28, 1.0, clamp(s.ao, 0.0, 1.0));
+// sf:end
     s.n = sn;
     s.alpha = 1.0;
     s.env = 0;
@@ -199,6 +216,17 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
         // outer crown shells while deeper shadowed crown cores stay rich ink-dark olive.
         t = t * mix(vec3<f32>(0.78, 0.84, 0.88), vec3<f32>(1.30, 1.34, 0.70), smoothstep(0.50, 0.95, tone));
     }
+// sf:PHOTOREAL+
+    // Deeper inner-crown self-occlusion, lush sunlit chlorophyll backlit translucency,
+    // and drizzle-responsive rain-slicked wet cuticle sheen in coastal drizzle (card5).
+    s.ao = nt.a * pow(tone, 1.48);
+    t = t * mix(vec3<f32>(0.80, 0.86, 0.88), vec3<f32>(1.26, 1.32, 0.62), smoothstep(0.42, 0.92, tone));
+    if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
+        let lw_p = smoothstep(0.08, 0.45, skyu.wet.x);
+        s.albedo = s.albedo * mix(1.0, 0.72, lw_p);
+        s.rough = mix(s.rough, min(s.rough, 0.30), lw_p * 0.82);
+    }
+// sf:end
     let sun_in = exp(-LP_CROWN_KL * clamp((1.0 - tone) / 0.6, 0.0, 1.0));
     var sh = 0.0;
     if (dot(-n, look.key_dir.xyz) > 0.0) {
@@ -214,6 +242,28 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     }
     let gain = lk_practical_gain();
     var through = pr_lp_through(t, n, v, in.world, sh, ao);
+// sf:FOLIAGE_PHOTOREAL+
+    // (`--foliage-photoreal`) Multi-bounce canopy illumination, warm ground-reflected bounce,
+    // dual-sided backlit leaf translucency, and grazing waxy cuticle sky Fresnel sheen.
+    let fp_day = smoothstep(-0.04, 0.10, look.sun.y);
+    let fp_l = look.key_dir.xyz;
+    let fp_cloud = sky_cloud_transmittance(in.world);
+    let fp_shell = smoothstep(0.35, 0.95, tone);
+    let fp_back = pow(clamp(dot(-v, fp_l), 0.0, 1.0), 3.0);
+    let fp_wrap = clamp((dot(-sn, fp_l) + 0.36) / 1.36, 0.0, 1.0);
+    let fp_sss = look.key.xyz * (t * vec3<f32>(1.06, 1.08, 0.50)) * ((fp_back * 0.36 + fp_wrap * 0.14) * sh * fp_cloud * (0.28 + 0.72 * fp_shell) / LK_PI);
+    let fp_down = smoothstep(0.2, -0.8, sn.y);
+    let fp_gnd_sun = look.key.xyz * max(fp_l.y, 0.0) * fp_cloud * vec3<f32>(0.24, 0.27, 0.16);
+    let fp_gnd = (look.hemi_ground.xyz * 0.85 + fp_gnd_sun) * s.albedo * (0.44 * fp_down * fp_day / LK_PI);
+    let fp_deep = mix(1.0, 0.36, smoothstep(0.32, 0.92, s.ao));
+    let fp_env = look.hemi_sky.xyz * 0.42 + look.hemi_ground.xyz * 0.34 + look.ambient.xyz * 0.62 + look.key.xyz * max(fp_l.y, 0.0) * fp_cloud * 0.14;
+    let fp_mb = fp_env * (s.albedo * vec3<f32>(0.88, 1.02, 0.50)) * (0.22 * fp_deep * fp_day / LK_PI);
+    let fp_up = smoothstep(-0.15, 0.65, sn.y);
+    let fp_fres = 0.035 + 0.965 * pow(1.0 - clamp(dot(sn, v), 0.0, 1.0), 5.0);
+    let fp_sky_c = (look.hemi_sky.xyz * 0.72 + look.ambient.xyz * 0.38) * vec3<f32>(0.88, 0.95, 1.08);
+    let fp_sheen = fp_sky_c * (0.30 * fp_fres * fp_up * smoothstep(0.24, 0.88, s.ao) * (1.0 - 0.50 * s.rough) * fp_day / LK_PI);
+    through = through + fp_sss + fp_gnd + fp_mb + fp_sheen;
+// sf:end
     if (skyu.lights.x != 0u) {
         // the street's lamps on the far face pass through as the sun does
         through = through + sky_local_lights_ao(in.world, -n, -n, t, vec3<f32>(0.0), 1.0, 1.0);

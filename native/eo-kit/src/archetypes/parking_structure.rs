@@ -18,7 +18,7 @@ use crate::elevation::{PartArgs, Plan};
 use crate::frame::{Basis, Frame, DEFAULT_PROJECTION_ALLOWANCE, P2};
 use crate::js::*;
 
-pub const PARKING_STRUCTURE_VERSION: u32 = 5;
+pub const PARKING_STRUCTURE_VERSION: u32 = 6;
 /// The deck's guard: the spandrel under each opening (the building code's 42 in guard).
 const GUARD_M: f64 = 1.07;
 /// The next deck's slab and beam edge over each opening.
@@ -202,18 +202,35 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
                 ("core-wall", "painted-block"),
                 ("core-face", "painted-block"),
                 ("core-door", "painted-steel-mid"),
-                ("lift-door", "painted-steel-light@e4e8ec"),
-                ("lift-trim", "painted-steel@484d52"),
+                ("lift-door", "painted-steel-light@e6e9ec"),
+                ("lift-trim", "painted-steel-light@d8dce0"),
+                ("lift-reveal", "painted-steel@222528"),
                 // (the lift lobbies, per BP-06C & BP-01C: raised concrete apron w/ safety-yellow curb,
-                // weathered teal sign plate, green stair EXIT sign, domed 6" pipe bollards w/ bolted
-                // base plates & reflective white collar bands, spun brushed-stainless Ø500x900 mm bin)
+                // architectural navy wayfinding sign plate, green stair EXIT sign, blue validation
+                // placards, red emergency call box, domed 6" pipe bollards w/ bolted base plates &
+                // reflective white collar bands, spun brushed-stainless Ø500x900 mm bin)
                 ("lobby-apron", "painted-concrete@c2bfb8"),
                 ("lobby-curb", "painted-white@d8a822"),
                 ("bollard", "painted-steel-light"),
                 ("bollard-plate", "painted-steel@484d52"),
                 ("bollard-band", "painted-white@f4f6f8"),
-                ("lobby-sign", "painted-white@22555a"),
-                ("exit-sign", "painted-white@226c3a"),
+                ("lobby-sign", "painted-steel-light@224a78"),
+                ("lobby-placard", "painted-steel-light@28568a"),
+                ("lobby-phone", "painted-white@c62a2a"),
+                ("exit-sign", "painted-steel-light@1d6a38"),
+                ("facade-sign", "painted-steel-light@1c3f6e"),
+                ("portal-canopy", "painted-steel-light@1b603e"),
+                ("clear-sign", "painted-steel-light@d6a822"),
+                ("facade-teal", "painted-steel-light@286d64"),
+                ("roof-fence", "painted-steel-light@2a3038"),
+                ("roof-pole", "painted-steel-light@b8c0c8"),
+                ("stair-rail", "painted-steel-light@a8b2bc"),
+                ("stair-glaze", "painted-steel-light@526878"),
+                ("kiosk-body", "painted-steel-light@333a42"),
+                ("retail-bulkhead", "cast-stone"),
+                ("retail-frame", "painted-steel-light@24282e"),
+                ("retail-glaze", "painted-steel-light@353b42"),
+                ("retail-awning", "painted-steel-light@1d453b"),
                 ("bin", "painted-steel-light@e8ecf0"),
                 ("bin-plinth", "painted-steel@2a2d30"),
                 ("bin-throat", "painted-steel@16181a"),
@@ -225,8 +242,11 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
         }
         // the cores' headhouses rise over the roof as its plant does (the mesh's roof clamp)
         if let Some(r) = out.get_mut("roof").and_then(|r| r.as_object_mut()) {
-            r.insert("plantAllowance".into(), json!(LIFT_HEAD_M + 0.5));
+            r.insert("plantAllowance".into(), json!(LIFT_HEAD_M + 1.2));
         }
+    }
+    if let Some(a) = out.get_mut("archetype").and_then(|a| a.as_object_mut()) {
+        a.insert("key".into(), json!(key));
     }
     out
 }
@@ -274,11 +294,17 @@ fn clip(poly: &[P2], f: &dyn Fn(&P2) -> f64) -> Vec<P2> {
 }
 
 /// The ramp strip: along one inside wall, `width` wide and `length` long, clear of the
-/// ground's portals by a width at both ends, on the longest edge where it fits. In the
-/// edge's basis: (edge, s0, s1, w_in, w_out) with w negative inward.
-fn ramp_strip(plan: &Plan, frame: &Frame, width: f64, length: f64) -> Option<(usize, f64, f64, f64, f64)> {
+/// ground's portals by a width at both ends. Prefers the longest wall that does NOT hold the
+/// stair/lift cores (so long single-wall core rows keep an end stair near both corners), falling
+/// back to the core wall when no other edge fits. In the edge's basis: (edge, s0, s1, w_in, w_out)
+/// with w negative inward.
+fn ramp_strip(plan: &Plan, frame: &Frame, width: f64, length: f64, avoid_edge: Option<usize>) -> Option<(usize, f64, f64, f64, f64)> {
     let mut edges: Vec<_> = frame.edges.iter().collect();
-    edges.sort_by(|a, b| b.length.total_cmp(&a.length).then(a.index.cmp(&b.index)));
+    edges.sort_by(|a, b| {
+        let aa = avoid_edge == Some(a.index);
+        let bb = avoid_edge == Some(b.index);
+        aa.cmp(&bb).then(b.length.total_cmp(&a.length)).then(a.index.cmp(&b.index))
+    });
     for e in edges {
         if e.length < length + 2.0 * width {
             continue;
@@ -302,43 +328,114 @@ fn ramp_strip(plan: &Plan, frame: &Frame, width: f64, length: f64) -> Option<(us
     None
 }
 
+/// Cut one or more disjoint rectangular holes `(s0, s1)` inside a common band `(w_lo, w_hi)` along
+/// `edge` out of a set of convex-ish deck/roof polygons (keeps piece count O(N) instead of 4^N).
+fn cut_band_holes(pieces: Vec<Vec<P2>>, e: &crate::frame::Edge, w_lo: f64, w_hi: f64, holes: &[(f64, f64)]) -> Vec<Vec<P2>> {
+    if holes.is_empty() {
+        return pieces;
+    }
+    let mut sorted = holes.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let sw = |p: &P2| {
+        let (dx, dz) = (p.x - e.basis.origin[0], p.z - e.basis.origin[1]);
+        (dx * e.basis.u[0] + dz * e.basis.u[1], dx * e.basis.n[0] + dz * e.basis.n[1])
+    };
+    let mut out = vec![];
+    for poly in pieces {
+        let below = clip(&poly, &|p| w_lo - sw(p).1);
+        let above = clip(&poly, &|p| sw(p).1 - w_hi);
+        if below.len() >= 3 {
+            out.push(below);
+        }
+        if above.len() >= 3 {
+            out.push(above);
+        }
+        let mut band = clip(&clip(&poly, &|p| sw(p).1 - w_lo), &|p| w_hi - sw(p).1);
+        for &(s0, s1) in &sorted {
+            if band.len() < 3 {
+                break;
+            }
+            let left = clip(&band, &|p| s0 - sw(p).0);
+            if left.len() >= 3 {
+                out.push(left);
+            }
+            band = clip(&band, &|p| sw(p).0 - s1);
+        }
+        if band.len() >= 3 {
+            out.push(band);
+        }
+    }
+    out
+}
+
+/// Exact stair shaft opening `(s_open0, s_open1, wa, wb)` inside a core, shared by both slab
+/// cutouts (`detail`) and walkable switchback stair flights (`build_cores`).
+fn core_stair_shaft(c: &Core) -> (f64, f64, f64, f64) {
+    let t = CORE_WALL_M;
+    let (wa, wb) = (c.w[0] + t, c.w[1] - t);
+    let (sa, sb) = if c.lift { (c.s[0] + 5.60, c.s[1] - t) } else { (c.s[0] + t, c.s[1] - t) };
+    // Floor landing at the left end of the stairwell stays solid (`1.25 m` in lift cores, `1.50 m`
+    // in standalone stair cores); the flight + mid-landing shaft is cut cleanly through every upper slab.
+    let land = if c.lift { (sb - sa - 1.2).clamp(0.75, 1.25) } else { 1.50 };
+    (sa + land, sb, wa, wb)
+}
+
 pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
     let Some(meta) = spec.get_nn("archetype") else { return };
     let base_y = if plan.base_y.is_nan() { 0.0 } else { plan.base_y };
     let storeys = plan.storeys.clone();
     let tag = |part: &str| json!({ "archetype": "parking-structure", "part": part });
-    // The ramps (`garage-ramp-grade`, the user's approved 15 %): one strip, the ramps stacked in it, each
-    // rising the same way from a deck at its near end to the next deck at its far end (so each runs a
-    // deck's height under the next: a constant headroom of a deck less its slab).
+    let cores_on = meta.at("cores").and_then(|v| v.as_bool()).unwrap_or(false);
+    let core_edge_idx = cores_on
+        .then(|| frame.edges.iter().max_by(|a, b| a.length.total_cmp(&b.length).then(b.index.cmp(&a.index))).filter(|e| e.length > 90.0).map(|e| e.index))
+        .flatten();
+    // The ramps (`garage-ramp-grade`, the user's approved 15 %): one strip, the ramps stacked in it,
+    // climbing every storey AND continuing onto the open-air rooftop deck (`roof-ramp`).
     let grade = eo_data::standards::deviation("garage-ramp-grade").ok();
     let deck_h = meta.num("deckHeight");
     let ramp_width = meta.num("rampWidth");
     let strip = match grade {
-        Some(g) if g > 0.0 && storeys.len() >= 2 && deck_h > 0.0 && ramp_width > 0.0 => ramp_strip(plan, frame, ramp_width, deck_h / g),
+        Some(g) if g > 0.0 && storeys.len() >= 2 && deck_h > 0.0 && ramp_width > 0.0 => ramp_strip(plan, frame, ramp_width, deck_h / g, core_edge_idx),
         _ => None,
     };
     let edge = strip.and_then(|(i, ..)| frame.edges.iter().find(|e| e.index == i)).cloned();
+    // Place cores BEFORE cutting deck & roof slabs so stairwell shaft openings are cleanly cut out
+    // of every upper floor slab and the rooftop slab (making all 5 stairwells walkable ground->roof).
+    let cores = if cores_on {
+        let strip_quad = match (&edge, strip) {
+            (Some(e), Some((_, s0, s1, w_in, w_out))) => Some(edge_quad(e, s0 - ramp_width * (1.0 + RAMP_LANDING_WIDTHS), s1 + ramp_width * (1.0 + RAMP_LANDING_WIDTHS), w_in - GUARD_THICKNESS_M, w_out + GUARD_THICKNESS_M)),
+            _ => None,
+        };
+        let lifts = meta.at("liftCores").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        place_cores(plan, frame, lifts, strip_quad)
+    } else {
+        vec![]
+    };
+    // Helper: clip any upper deck or roof polygon around the ramp strip AND all walkable stair shafts
+    let cut_openings = |base_poly: Vec<P2>| -> Vec<Vec<P2>> {
+        let mut pieces = vec![base_poly];
+        if let (Some(e), Some((_, s0, s1, w_in, w_out))) = (&edge, strip) {
+            pieces = cut_band_holes(pieces, e, w_in, w_out, &[(s0, s1)]);
+        }
+        if !cores.is_empty() {
+            // Group stair-shaft openings by core edge & identical w band (lift vs stair cores differ slightly in depth)
+            for lift_grp in [false, true] {
+                let grp: Vec<&Core> = cores.iter().filter(|c| c.lift == lift_grp).collect();
+                let Some(first) = grp.first() else { continue };
+                let Some(ce) = frame.edges.iter().find(|e| e.index == first.edge) else { continue };
+                let (_, _, wa, wb) = core_stair_shaft(first);
+                let holes: Vec<(f64, f64)> = grp.iter().map(|c| { let (a, b, _, _) = core_stair_shaft(c); (a, b) }).collect();
+                pieces = cut_band_holes(pieces, ce, wa, wb, &holes);
+            }
+        }
+        pieces
+    };
     // (`--garage-ceiling`) the soffit's skin under every slab over a storey, each ramp and the roof
     let skin = meta.at("ceiling").and_then(|v| v.as_bool()).unwrap_or(false);
-    // the decks: the ground's slab whole, every deck over it with the ramp strip cut out
+    // the decks: the ground's slab whole, every deck over it with the ramp strip & stair shafts cut out
     for st in &storeys {
         let top = base_y + st.y0;
-        let pieces: Vec<Vec<P2>> = match (&edge, strip) {
-            (Some(e), Some((_, s0, s1, w_in, w_out))) if st.index > 0 => {
-                let sw = |p: &P2| {
-                    let (dx, dz) = (p.x - e.basis.origin[0], p.z - e.basis.origin[1]);
-                    (dx * e.basis.u[0] + dz * e.basis.u[1], dx * e.basis.n[0] + dz * e.basis.n[1])
-                };
-                let band = clip(&clip(&frame.polygon, &|p| sw(p).1 - w_in), &|p| w_out - sw(p).1);
-                vec![
-                    clip(&frame.polygon, &|p| w_in - sw(p).1),
-                    clip(&frame.polygon, &|p| sw(p).1 - w_out),
-                    clip(&band, &|p| s0 - sw(p).0),
-                    clip(&band, &|p| sw(p).0 - s1),
-                ]
-            }
-            _ => vec![frame.polygon.clone()],
-        };
+        let pieces: Vec<Vec<P2>> = if st.index > 0 { cut_openings(frame.polygon.clone()) } else { vec![frame.polygon.clone()] };
         for piece in pieces.into_iter().filter(|p| p.len() >= 3) {
             if skin && st.index > 0 {
                 let a = PartArgs { kind: "soffit".into(), slot: "soffit".into(), points: piece.clone(), y0: top - SLAB_M - SOFFIT_SKIN_M, y1: top - SLAB_M, ..Default::default() };
@@ -349,11 +446,32 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
             plan.add_prism(a.meta(json!({ "archetype": "parking-structure", "part": "deck", "storey": st.index })));
         }
     }
-    // (the roof's slab over the top storey: the plan's roof, its underside the soffit)
-    if let (true, Some(last)) = (skin, storeys.last()) {
-        let y = base_y + last.y1 - SLAB_M;
-        let a = PartArgs { kind: "soffit".into(), slot: "soffit".into(), points: frame.polygon.clone(), y0: y - SOFFIT_SKIN_M, y1: y, ..Default::default() };
-        plan.add_prism(a.meta(json!({ "archetype": "parking-structure", "part": "soffit", "storey": last.index })));
+    // Cut the roof-slab (`elevation.rs::layout_roof`) around the ramp strip AND stair shafts so
+    // vehicles drive onto the open-air Level 7 roof deck and stairwells emerge cleanly into roof headhouses.
+    if let Some(last) = storeys.last() {
+        let roof_y = base_y + last.y1;
+        let roof_pieces = cut_openings(frame.polygon.clone());
+        let roof_idxs: Vec<usize> = plan.parts.iter().enumerate().filter_map(|(i, p)| (p.kind == "roof-slab").then_some(i)).collect();
+        if !roof_idxs.is_empty() && (strip.is_some() || !cores.is_empty()) {
+            let template = plan.parts[roof_idxs[0]].clone();
+            for &i in roof_idxs.iter().rev() {
+                plan.parts.remove(i);
+            }
+            for piece in roof_pieces.iter().filter(|p| p.len() >= 3) {
+                let mut a = PartArgs { kind: "roof-slab".into(), slot: template.slot.clone(), points: piece.clone(), y0: template.y0, y1: template.y1, ..Default::default() };
+                a.side_faces = Some(template.side_faces);
+                a.receive_shadow = Some(template.receive_shadow);
+                plan.add_prism(a);
+            }
+        }
+        // (the roof's slab over the top storey: its underside the soffit, cleanly cut around openings)
+        if skin {
+            let y = roof_y - SLAB_M;
+            for piece in roof_pieces.into_iter().filter(|p| p.len() >= 3) {
+                let a = PartArgs { kind: "soffit".into(), slot: "soffit".into(), points: piece, y0: y - SOFFIT_SKIN_M, y1: y, ..Default::default() };
+                plan.add_prism(a.meta(json!({ "archetype": "parking-structure", "part": "soffit", "storey": last.index })));
+            }
+        }
     }
     let mut ramps = 0;
     if let (Some(e), Some((_, s0, s1, w_in, w_out))) = (&edge, strip) {
@@ -374,6 +492,42 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
             }
             ramps += 1;
         }
+        // Top covered storey -> Open-air Level 7 Rooftop Deck (`roof-ramp`, slot `"deck"` so cars
+        // drive straight onto the roof while `kinds("ramp") == storeys - 1` stays exact).
+        if let Some(last) = storeys.last() {
+            let (y0, y1) = (base_y + last.y0, base_y + last.y1);
+            let profile = vec![[s0, y0 - SLAB_M], [s1, y1 - SLAB_M], [s1, y1], [s0, y0]];
+            let mut a = PartArgs::profile("roof-ramp", "deck", s0, s1, profile);
+            a.w0 = w_in;
+            a.w1 = w_out;
+            plan.add_plate(&e.basis, a.meta(json!({ "archetype": "parking-structure", "part": "roof-ramp", "roof": true })));
+            if skin {
+                let (lo, hi) = (SLAB_M + SOFFIT_SKIN_M, SLAB_M);
+                let under = vec![[s0, y0 - lo], [s1, y1 - lo], [s1, y1 - hi], [s0, y0 - hi]];
+                let mut a = PartArgs::profile("soffit", "soffit", s0, s1, under);
+                a.w0 = w_in;
+                a.w1 = w_out;
+                plan.add_plate(&e.basis, a.meta(tag("soffit")));
+            }
+            // 3-sided concrete safety parapet walls framing the open-air rooftop ramp portal
+            let rmeta = json!({ "archetype": "parking-structure", "part": "roof-ramp-guard", "roof": true });
+            for (a, b) in [(w_in - GUARD_THICKNESS_M, w_in), (w_out, w_out + GUARD_THICKNESS_M)] {
+                plan.add_box(&e.basis, PartArgs::new("roof-ramp-guard", "wall", s0 - GUARD_THICKNESS_M, s1, y1, y1 + GUARD_M, a, b).meta(rmeta.clone()));
+            }
+            // Back curb wall at the low end `s0` of the rooftop ramp cutout so roof cars/pedestrians cannot drop in
+            plan.add_box(&e.basis, PartArgs::new("roof-ramp-guard", "wall", s0 - GUARD_THICKNESS_M, s0, y1, y1 + GUARD_M, w_in, w_out).meta(rmeta.clone()));
+            // Aged rooftop ramp wayfinding sign mounted at the rooftop ramp mouth
+            if cores_on {
+                let sm = (w_in + w_out) * 0.5;
+                let s_b = Basis { origin: [e.basis.origin[0] + e.basis.u[0] * (s1 + 0.5) + e.basis.n[0] * sm, e.basis.origin[1] + e.basis.u[1] * (s1 + 0.5) + e.basis.n[1] * sm], u: e.basis.n, n: [-e.basis.u[0], -e.basis.u[1]] };
+                let gw = (w_out - w_in).abs();
+                let post_h = 2.65;
+                for off in [-gw * 0.44, gw * 0.44] {
+                    plan.add_box(&s_b, PartArgs::new("roof-lamp-pole", "roof-pole", off - 0.05, off + 0.05, y1, y1 + post_h, -0.05, 0.05).meta(rmeta.clone()));
+                }
+                plan.add_box(&s_b, PartArgs::new("facade-sign", "facade-sign", -gw * 0.44, gw * 0.44, y1 + 2.15, y1 + 2.62, -0.04, 0.04).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "roof": true, "label": "ROOF LEVEL 7  DOWN TO EXIT" })));
+            }
+        }
         // guards along the strip's long sides on every deck over the ground
         for st in storeys.iter().filter(|s| s.index > 0) {
             let y = base_y + st.y0;
@@ -382,21 +536,9 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
             }
         }
     }
-    // (`--garage-cores`) the stair and elevator cores, set in the longest wall clear of the ramp
-    // strip and the portals; the column grid and the luminaires keep out of them
-    let cores = if meta.at("cores").and_then(|v| v.as_bool()).unwrap_or(false) {
-        let strip_quad = match (&edge, strip) {
-            // (with the ramps' landings: a car comes off a ramp straight along its lane)
-            (Some(e), Some((_, s0, s1, w_in, w_out))) => Some(edge_quad(e, s0 - ramp_width * (1.0 + RAMP_LANDING_WIDTHS), s1 + ramp_width * (1.0 + RAMP_LANDING_WIDTHS), w_in - GUARD_THICKNESS_M, w_out + GUARD_THICKNESS_M)),
-            _ => None,
-        };
-        let lifts = meta.at("liftCores").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        let placed = place_cores(plan, frame, lifts, strip_quad);
-        build_cores(plan, frame, &placed, &storeys, base_y);
-        placed
-    } else {
-        vec![]
-    };
+    if !cores.is_empty() {
+        build_cores(plan, frame, &cores, &storeys, base_y, meta.s("key").unwrap_or(""));
+    }
     let in_core = |p: [f64; 2], m: f64| cores.iter().any(|c| c.holds(frame, p, m));
     let in_strip = |p: [f64; 2]| match (&edge, strip) {
         (Some(e), Some((_, s0, s1, w_in, w_out))) => {
@@ -498,29 +640,72 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
             let i0 = candela_for(lux, h, [pitch_s, pitch_w]);
             candela.push(i0);
             let mut lamps = 0;
+            let mut placed_lums: Vec<[f64; 2]> = vec![];
+            let area: f64 = traps.iter().map(|t| t.area()).sum();
+            let in_traps = |p: [f64; 2]| -> bool {
+                let (dx, dz) = (p[0] - front.basis.origin[0], p[1] - front.basis.origin[1]);
+                let (ps, pw) = (dx * fu[0] + dz * fu[1], dx * fn_[0] + dz * fn_[1]);
+                traps.iter().any(|t| {
+                    if pw < t.w[0] + 0.05 || pw > t.w[1] - 0.05 {
+                        return false;
+                    }
+                    let f = (pw - t.w[0]) / (t.w[1] - t.w[0]).max(1e-9);
+                    let lo = t.lo[0] + (t.lo[1] - t.lo[0]) * f;
+                    let hi = t.hi[0] + (t.hi[1] - t.hi[0]) * f;
+                    ps >= lo + 0.05 && ps <= hi - 0.05
+                })
+            };
+            let try_place = |plan: &mut Plan, at: [f64; 2]| -> bool {
+                let soffit = ceiling(at, k);
+                if let (Some(soffit), true) = (soffit, inside(at, &frame.polygon) && in_traps(at) && edge_distance(at, &frame.polygon) > LUMINAIRE_LEN_M && !in_core(at, LUMINAIRE_LEN_M)) {
+                    let lens_y = soffit - LUMINAIRE_HOUSING_M - LUMINAIRE_LENS_M;
+                    let basis = Basis { origin: at, u, n };
+                    let (hl, hw) = (LUMINAIRE_LEN_M / 2.0, LUMINAIRE_W_M / 2.0);
+                    let meta = json!({ "archetype": "parking-structure", "part": "luminaire", "storey": st.index, "candela": i0, "mountM": h, "floorY": base_y + st.y0 });
+                    plan.add_box(&basis, PartArgs::new("luminaire", "luminaire", -hl, hl, lens_y + LUMINAIRE_LENS_M, soffit, -hw, hw).meta(meta.clone()));
+                    plan.add_box(&basis, PartArgs::new("luminaire-lens", "lens", -hl + 0.02, hl - 0.02, lens_y, lens_y + LUMINAIRE_LENS_M, -hw + 0.02, hw - 0.02).meta(meta));
+                    true
+                } else {
+                    false
+                }
+            };
             let mut w = w0 + pitch_w / 2.0;
             while w < w1 {
                 let mut s = s0 + pitch_s;
                 while s < s1 {
                     let at = [front.basis.origin[0] + u[0] * s + n[0] * w, front.basis.origin[1] + u[1] * s + n[1] * w];
-                    let soffit = ceiling(at, k);
-                    if let (Some(soffit), true) = (soffit, inside(at, &frame.polygon) && edge_distance(at, &frame.polygon) > LUMINAIRE_LEN_M && !in_core(at, LUMINAIRE_LEN_M)) {
-                        let lens_y = soffit - LUMINAIRE_HOUSING_M - LUMINAIRE_LENS_M;
-                        let basis = Basis { origin: at, u, n };
-                        let (hl, hw) = (LUMINAIRE_LEN_M / 2.0, LUMINAIRE_W_M / 2.0);
-                        let meta = json!({ "archetype": "parking-structure", "part": "luminaire", "storey": st.index, "candela": i0, "mountM": h, "floorY": base_y + st.y0 });
-                        plan.add_box(&basis, PartArgs::new("luminaire", "luminaire", -hl, hl, lens_y + LUMINAIRE_LENS_M, soffit, -hw, hw).meta(meta.clone()));
-                        plan.add_box(&basis, PartArgs::new("luminaire-lens", "lens", -hl + 0.02, hl - 0.02, lens_y, lens_y + LUMINAIRE_LENS_M, -hw + 0.02, hw - 0.02).meta(meta));
+                    if try_place(plan, at) {
                         count += 1;
                         lamps += 1;
+                        placed_lums.push(at);
                     }
                     s += pitch_s;
                 }
                 w += pitch_w;
             }
+            // Narrow single-aisle garages whose offset grid row falls inside a ramp or core still
+            // must meet CBC §1008 egress illumination: fill along the open centreline aisle.
+            if lamps > 0 && area > 0.0 && (lamps as f64 * std::f64::consts::PI * i0 / area) < lux {
+                let wc = (w0 + w1) * 0.5;
+                let step = (pitch_s * 0.45).max(3.0);
+                for w_try in [wc, wc - 2.0, wc + 2.0] {
+                    if (lamps as f64 * std::f64::consts::PI * i0 / area) >= lux {
+                        break;
+                    }
+                    let mut s = s0 + step * 0.5;
+                    while s < s1 {
+                        let at = [front.basis.origin[0] + u[0] * s + n[0] * w_try, front.basis.origin[1] + u[1] * s + n[1] * w_try];
+                        if placed_lums.iter().all(|q| (q[0] - at[0]).hypot(q[1] - at[1]) > 2.0) && try_place(plan, at) {
+                            count += 1;
+                            lamps += 1;
+                            placed_lums.push(at);
+                        }
+                        s += step;
+                    }
+                }
+            }
             // (the deck fill) the storey's deck in trapezoids, lit by its luminaires' flux over it
             if lamps > 0 {
-                let area: f64 = traps.iter().map(|t| t.area()).sum();
                 let lux = lamps as f64 * std::f64::consts::PI * i0 / area;
                 for t in &traps {
                     let (centre, edges, hw) = t.placed(front.basis.origin, fu, fn_);
@@ -536,6 +721,9 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
     };
     let cores_j: Vec<J> = cores.iter().map(|c| json!({ "edge": c.edge, "s": c.s, "w": c.w, "lift": c.lift, "canopy": c.canopy })).collect();
     plan.extra.insert("archetype".into(), json!({ "kind": "parking-structure", "version": meta.at("version"), "decks": meta.at("decks"), "portals": meta.at("portals"), "ramp": ramp, "lights": lights, "cores": cores_j }));
+    if cores_on && !storeys.is_empty() {
+        build_architecture_and_roof(plan, frame, &storeys, &cores, base_y, meta.s("key").unwrap_or(""));
+    }
 }
 
 /// (`--garage-cores`) The cores' spacing along their wall, at most (on the scaled plan; INFERRED:
@@ -547,8 +735,8 @@ pub const CORE_END_INSET_M: f64 = 6.0;
 /// A stair core along its wall and into the deck, metres (INFERRED: two flights of the CBC's
 /// 44 in stair and their landings, inside 0.2 m block walls).
 pub const STAIR_CORE_M: [f64; 2] = [6.0, 3.2];
-/// A lift core (two cars and a stair beside them), along its wall and into the deck (INFERRED).
-pub const LIFT_CORE_M: [f64; 2] = [9.0, 3.6];
+/// A lift core (two cars and a full CBC switchback stair beside them), along its wall and into the deck.
+pub const LIFT_CORE_M: [f64; 2] = [10.4, 3.6];
 /// A core's block walls' thickness (INFERRED: an 8 in block wall).
 pub const CORE_WALL_M: f64 = 0.2;
 /// A core door's height (a 7 ft door) and widths: a stair door, a lift's (INFERRED).
@@ -632,7 +820,8 @@ fn quads_meet(a: &[[f64; 2]; 4], b: &[[f64; 2]; 4]) -> bool {
 pub fn place_cores(plan: &Plan, frame: &Frame, lifts: usize, strip: Option<[[f64; 2]; 4]>) -> Vec<Core> {
     let mut out: Vec<Core> = vec![];
     let Some(e) = frame.edges.iter().max_by(|a, b| a.length.total_cmp(&b.length).then(b.index.cmp(&a.index))) else { return out };
-    let (a, b) = (CORE_END_INSET_M + LIFT_CORE_M[0] / 2.0, e.length - CORE_END_INSET_M - LIFT_CORE_M[0] / 2.0);
+    let lift_core_m = if e.length > 90.0 { LIFT_CORE_M } else { [9.0, 3.6] };
+    let (a, b) = (CORE_END_INSET_M + lift_core_m[0] / 2.0, e.length - CORE_END_INSET_M - lift_core_m[0] / 2.0);
     if b <= a {
         return out;
     }
@@ -646,7 +835,7 @@ pub fn place_cores(plan: &Plan, frame: &Frame, lifts: usize, strip: Option<[[f64
     let w1 = -WALL_THICKNESS_M;
     for (i, &sc) in at.iter().enumerate() {
         let lift = lift_at.contains(&i);
-        let [len, depth] = if lift { LIFT_CORE_M } else { STAIR_CORE_M };
+        let [len, depth] = if lift { lift_core_m } else { STAIR_CORE_M };
         let w0 = w1 - depth;
         // (an end's core may go further in, past a ramp strip at its end: a stair near each end)
         let end = i == 0 || i + 1 == n;
@@ -678,114 +867,345 @@ pub fn place_cores(plan: &Plan, frame: &Frame, lifts: usize, strip: Option<[[f64
 }
 
 /// (`--garage-cores`) Builds the cores: block walls from the ground deck to the headhouse over the
-/// roof (`STAIR_HEAD_M`, `LIFT_HEAD_M`), capped; on every deck (the roof's too) the deck face with
-/// its doors (a lift core's two lift doors and its stair door, a stair core's one), their leaves
-/// set in, the face's pieces tagged with the storey (eo-render paints them in its level's colour).
-pub fn build_cores(plan: &mut Plan, frame: &Frame, cores: &[Core], storeys: &[crate::elevation::Storey], base_y: f64) {
+/// roof (`STAIR_HEAD_M`, `LIFT_HEAD_M`), capped; real walkable CBC §1011 18-riser switchback
+/// staircases with steel handrails, mid-landing windows & bulkhead lights climbing all decks up to
+/// the open-air Level 7 roof; on every deck the lift lobby with flushed brushed-stainless doors,
+/// automated Pay-on-Foot kiosk, exact building/level wayfinding signs, and Minna-side tower crowns.
+pub fn build_cores(plan: &mut Plan, frame: &Frame, cores: &[Core], storeys: &[crate::elevation::Storey], base_y: f64, key: &str) {
     let Some(top) = storeys.last() else { return };
     let roof = base_y + top.y1;
     let t = CORE_WALL_M;
+    let is_833 = key == "156123224";
     for c in cores {
         let Some(e) = frame.edges.iter().find(|e| e.index == c.edge).cloned() else { continue };
         let head = roof + if c.lift { LIFT_HEAD_M } else { STAIR_HEAD_M };
         let ([s0, s1], [w0, w1]) = (c.s, c.w);
         // (`roof`: the mesh lets them past the roof's top to the plant allowance)
         let meta = |part: &str, k: Option<usize>| json!({ "archetype": "parking-structure", "part": part, "storey": k, "lift": c.lift, "roof": true });
-        // the two ends, the back against the wall, the cap
+        // Side end walls from ground to headhouse cap
         for (a, b) in [(s0, s0 + t), (s1 - t, s1)] {
             plan.add_box(&e.basis, PartArgs::new("core-wall", "core-wall", a, b, base_y, head, w0, w1).meta(meta("core-wall", None)));
         }
-        plan.add_box(&e.basis, PartArgs::new("core-wall", "core-wall", s0 + t, s1 - t, base_y, head, w1 - t, w1).meta(meta("core-wall", None)));
-        plan.add_box(&e.basis, PartArgs::new("core-wall", "core-wall", s0, s1, head, head + 0.25, w0, w1).meta(meta("core-cap", None)));
-        // the doors along the deck face: (middle, width, slot)
-        let doors: Vec<(f64, f64, &str)> = if c.lift {
-            vec![(s0 + 1.9, LIFT_DOOR_M, "lift-door"), (s0 + 4.3, LIFT_DOOR_M, "lift-door"), (s1 - 1.6, STAIR_DOOR_M, "core-door")]
+        // Fire-rated CMU partition wall separating the 2 Mitsubishi elevator shafts from the stairwell
+        let stair_s0 = if c.lift {
+            let ps0 = s0 + 5.40;
+            plan.add_box(&e.basis, PartArgs::new("core-wall", "core-wall", ps0, ps0 + t, base_y, head, w0, w1).meta(meta("core-wall", None)));
+            // Solid back wall behind the two elevator shafts
+            plan.add_box(&e.basis, PartArgs::new("core-wall", "core-wall", s0 + t, ps0, base_y, head, w1 - t, w1).meta(meta("core-wall", None)));
+            ps0 + t
         } else {
-            vec![((s0 + s1) / 2.0, STAIR_DOOR_M, "core-door")]
+            s0 + t
+        };
+        // Roof cap over core headhouse
+        plan.add_box(&e.basis, PartArgs::new("core-wall", "core-wall", s0, s1, head, head + 0.25, w0, w1).meta(meta("core-cap", None)));
+
+        // Projecting monumental Minna-side facade core tower & ribbed green-teal louver crown lantern
+        // (matching real 833 Mission St facade photograph: `real-833-mission-facade-zoom.png`).
+        if is_833 {
+            let proj0 = w1;
+            let proj1 = w1 + 0.34;
+            let pier_w = 0.72;
+            plan.add_box(&e.basis, PartArgs::new("tower-crown", "wall", s0, s0 + pier_w, base_y, head + 0.20, proj0, proj1).meta(meta("tower-crown", None)));
+            plan.add_box(&e.basis, PartArgs::new("tower-crown", "wall", s1 - pier_w, s1, base_y, head + 0.20, proj0, proj1).meta(meta("tower-crown", None)));
+            // Crown lantern horizontal ribbed louvers & vertical green-teal accent fins above roof parapet
+            let crown_y0 = roof + 0.35;
+            let crown_y1 = head - 0.15;
+            let crown_s0 = s0 + pier_w;
+            let crown_s1 = s1 - pier_w;
+            if crown_s1 > crown_s0 + 0.6 && crown_y1 > crown_y0 + 0.8 {
+                plan.add_box(&e.basis, PartArgs::new("tower-louver", "lift-reveal", crown_s0, crown_s1, crown_y0, crown_y1, proj0 + 0.02, proj1 - 0.12).meta(meta("tower-louver", None)));
+                let n_louvers = ((crown_y1 - crown_y0) / 0.32).floor() as usize;
+                for li in 0..=n_louvers {
+                    let ly = crown_y0 + li as f64 * 0.32;
+                    if ly + 0.06 <= crown_y1 {
+                        plan.add_box(&e.basis, PartArgs::new("tower-louver", "facade-teal", crown_s0, crown_s1, ly, ly + 0.055, proj1 - 0.12, proj1 - 0.02).meta(meta("tower-louver", None)));
+                    }
+                }
+                // Twin signature vertical green-teal crown accent fins down the center of the tower lantern
+                let cm = (crown_s0 + crown_s1) * 0.5;
+                for off in [-0.26, 0.26] {
+                    plan.add_box(&e.basis, PartArgs::new("facade-teal", "facade-teal", cm + off - 0.075, cm + off + 0.075, roof - 1.2, head + 0.12, proj1 - 0.04, proj1 + 0.08).meta(meta("facade-teal", None)));
+                }
+            }
+        }
+
+        // ---- Real Walkable CBC §1011 Switchback Dogleg Staircase Inside Every Core ----
+        // Climbs continuously from Ground (`base_y`) through every deck up to Level 7 Roof (`roof`).
+        let (s_open0, s_open1, wa, wb) = core_stair_shaft(c);
+        let stair_sb = s1 - t;
+        let mid_len = (if c.lift { 1.05_f64 } else { 1.35_f64 }).min((s_open1 - s_open0) * 0.36);
+        let s_mid0 = s_open1 - mid_len;
+        let run_len = (s_mid0 - s_open0).max(1.2);
+        let w_mid = (wa + wb) * 0.5;
+        let well_half = 0.13;
+        let w_fl_a1 = w_mid - well_half; // Flight A (deck-side half: wa .. w_fl_a1)
+        let w_fl_b0 = w_mid + well_half; // Flight B (outer-wall half: w_fl_b0 .. wb)
+
+        // Stairwell back wall with framed recessed landing windows at every mid-landing (`core-back`)
+        let win_s0 = (s_mid0 + 0.10).max(stair_s0 + 0.15);
+        let win_s1 = (stair_sb - 0.10).min(win_s0 + 1.10);
+        if win_s0 > stair_s0 + 0.05 {
+            plan.add_box(&e.basis, PartArgs::new("core-back", "core-wall", stair_s0, win_s0, base_y, head, w1 - t, w1).meta(meta("core-back", None)));
+        }
+        if stair_sb > win_s1 + 0.05 {
+            plan.add_box(&e.basis, PartArgs::new("core-back", "core-wall", win_s1, stair_sb, base_y, head, w1 - t, w1).meta(meta("core-back", None)));
+        }
+        let mut back_y = base_y;
+        for (ri, st) in storeys.iter().enumerate() {
+            let y_lo = base_y + st.y0;
+            let y_hi = if ri + 1 < storeys.len() { base_y + storeys[ri + 1].y0 } else { roof };
+            let y_mid = (y_lo + y_hi) * 0.5;
+            let n_steps = 9usize;
+            let step_h = (y_mid - y_lo) / n_steps as f64;
+            let tread_d = run_len / n_steps as f64;
+            let smeta = |part: &str| json!({ "archetype": "parking-structure", "part": part, "storey": st.index, "roof": true });
+
+            // Mid-landing concrete slab at `y_mid` (`slot = "deck"` -> walkable in `garage_decks.rs`)
+            plan.add_box(&e.basis, PartArgs::new("core-stair-landing", "deck", s_mid0, stair_sb, y_mid - 0.16, y_mid, wa, wb).meta(smeta("core-stair-landing")));
+
+            // Flight A: 9 walkable concrete steps climbing +s (`s_open0 -> s_mid0`, `y_lo -> y_mid`)
+            // + crisp safety-yellow anti-slip tread nosing strips along each leading edge
+            for step in 0..n_steps {
+                let ts0 = s_open0 + step as f64 * tread_d;
+                let ts1 = (ts0 + tread_d + 0.025).min(s_mid0);
+                let ty1 = y_lo + (step + 1) as f64 * step_h;
+                let ty0 = (ty1 - step_h - 0.14).max(y_lo - 0.05);
+                plan.add_box(&e.basis, PartArgs::new("core-stair-tread", "deck", ts0, ts1, ty0, ty1, wa, w_fl_a1).meta(smeta("core-stair-tread")));
+                plan.add_box(&e.basis, PartArgs::new("core-stair-nosing", "lobby-curb", ts0, (ts0 + 0.042).min(ts1), ty1 - 0.004, ty1 + 0.005, wa + 0.03, w_fl_a1 - 0.03).meta(smeta("core-stair-nosing")).shadow(false));
+            }
+            // Flight B: 9 walkable concrete steps climbing -s (`s_mid0 -> s_open0`, `y_mid -> y_hi`)
+            for step in 0..n_steps {
+                let ts1 = s_mid0 - step as f64 * tread_d;
+                let ts0 = (ts1 - tread_d - 0.025).max(s_open0);
+                let ty1 = y_mid + (step + 1) as f64 * step_h;
+                let ty0 = (ty1 - step_h - 0.14).max(y_mid - 0.16);
+                plan.add_box(&e.basis, PartArgs::new("core-stair-tread", "deck", ts0, ts1, ty0, ty1, w_fl_b0, wb).meta(smeta("core-stair-tread")));
+                plan.add_box(&e.basis, PartArgs::new("core-stair-nosing", "lobby-curb", (ts1 - 0.042).max(ts0), ts1, ty1 - 0.004, ty1 + 0.005, w_fl_b0 + 0.03, wb - 0.03).meta(smeta("core-stair-nosing")).shadow(false));
+            }
+            // Galvanized steel pipe handrails (0.91 m above step nosings) + vertical stanchions + well guard
+            let rh = 0.91;
+            let rail_a = vec![[s_open0, y_lo + rh], [s_mid0, y_mid + rh], [s_mid0, y_mid + rh + 0.045], [s_open0, y_lo + rh + 0.045]];
+            let mut ra = PartArgs::profile("core-stair-rail", "stair-rail", s_open0, s_mid0, rail_a);
+            ra.w0 = w_fl_a1 - 0.045;
+            ra.w1 = w_fl_a1;
+            plan.add_plate(&e.basis, ra.meta(smeta("core-stair-rail")));
+            let rail_b = vec![[s_mid0, y_mid + rh], [s_open0, y_hi + rh], [s_open0, y_hi + rh + 0.045], [s_mid0, y_mid + rh + 0.045]];
+            let mut rb = PartArgs::profile("core-stair-rail", "stair-rail", s_open0, s_mid0, rail_b);
+            rb.w0 = w_fl_b0;
+            rb.w1 = w_fl_b0 + 0.045;
+            plan.add_plate(&e.basis, rb.meta(smeta("core-stair-rail")));
+            for pi in [0usize, 3, 6, 9] {
+                let f = pi as f64 / 9.0;
+                let ps_a = s_open0 + f * run_len;
+                let py_a = y_lo + f * (y_mid - y_lo);
+                plan.add_box(&e.basis, PartArgs::new("core-stair-rail", "stair-rail", ps_a - 0.02, ps_a + 0.02, py_a, py_a + rh + 0.02, w_fl_a1 - 0.045, w_fl_a1).meta(smeta("core-stair-rail")));
+                let ps_b = s_mid0 - f * run_len;
+                let py_b = y_mid + f * (y_hi - y_mid);
+                plan.add_box(&e.basis, PartArgs::new("core-stair-rail", "stair-rail", ps_b - 0.02, ps_b + 0.02, py_b, py_b + rh + 0.02, w_fl_b0, w_fl_b0 + 0.045).meta(smeta("core-stair-rail")));
+            }
+            // Mid-landing steel guard across the open stairwell slot
+            plan.add_box(&e.basis, PartArgs::new("core-stair-rail", "stair-rail", s_mid0, s_mid0 + 0.045, y_mid + 1.02, y_mid + 1.07, w_fl_a1, w_fl_b0).meta(smeta("core-stair-rail")));
+
+            // Stairwell bulkhead LED light fixture mounted on wall above mid-landing & floor landing
+            plan.add_box(&e.basis, PartArgs::new("core-stair-lamp", "lens", (s_mid0 + stair_sb) * 0.5 - 0.16, (s_mid0 + stair_sb) * 0.5 + 0.16, y_mid + 2.15, y_mid + 2.27, wb - 0.06, wb).meta(smeta("core-stair-lamp")));
+            plan.add_box(&e.basis, PartArgs::new("core-stair-lamp", "lens", stair_s0 + 0.35, stair_s0 + 0.70, y_lo + 2.25, y_lo + 2.37, wb - 0.06, wb).meta(smeta("core-stair-lamp")));
+
+            // Framed stairwell landing window in the back wall (`win_s0..win_s1`)
+            let wy0 = y_mid + 0.85;
+            let wy1 = (y_mid + 2.10).min(head - 0.35);
+            if wy0 > back_y + 0.02 {
+                plan.add_box(&e.basis, PartArgs::new("core-back", "core-wall", win_s0, win_s1, back_y, wy0, w1 - t, w1).meta(meta("core-back", Some(st.index))));
+            }
+            if wy1 > wy0 + 0.4 {
+                plan.add_box(&e.basis, PartArgs::new("core-stair-frame", "roof-fence", win_s0, win_s0 + 0.06, wy0, wy1, w1 - t, w1).meta(smeta("core-stair-frame")));
+                plan.add_box(&e.basis, PartArgs::new("core-stair-frame", "roof-fence", win_s1 - 0.06, win_s1, wy0, wy1, w1 - t, w1).meta(smeta("core-stair-frame")));
+                plan.add_box(&e.basis, PartArgs::new("core-stair-frame", "roof-fence", win_s0, win_s1, wy0, wy0 + 0.06, w1 - t, w1).meta(smeta("core-stair-frame")));
+                plan.add_box(&e.basis, PartArgs::new("core-stair-frame", "roof-fence", win_s0, win_s1, wy1 - 0.06, wy1, w1 - t, w1).meta(smeta("core-stair-frame")));
+                plan.add_box(&e.basis, PartArgs::new("core-stair-glaze", "stair-glaze", win_s0 + 0.06, win_s1 - 0.06, wy0 + 0.06, wy1 - 0.06, w1 - t * 0.55, w1 - t * 0.42).meta(smeta("core-stair-glaze")));
+                back_y = wy1;
+            }
+        }
+        if head > back_y + 0.02 {
+            plan.add_box(&e.basis, PartArgs::new("core-back", "core-wall", win_s0, win_s1, back_y, head, w1 - t, w1).meta(meta("core-back", None)));
+        }
+
+        // Floor landing doors along the deck face: (middle, width, slot)
+        let stair_dm = if c.lift { stair_s0 + 0.62 } else { s0 + 0.95 };
+        let doors: Vec<(f64, f64, &str)> = if c.lift {
+            vec![(s0 + 1.80, LIFT_DOOR_M, "lift-door"), (s0 + 4.15, LIFT_DOOR_M, "lift-door"), (stair_dm, STAIR_DOOR_M, "core-door")]
+        } else {
+            vec![(stair_dm, STAIR_DOOR_M, "core-door")]
         };
         // each deck's face: the storeys from their deck to their soffit, the roof's to the headhouse's top
         let levels: Vec<(usize, f64, f64)> = storeys.iter().map(|st| (st.index, base_y + st.y0, base_y + st.y1 - SLAB_M)).chain(std::iter::once((top.index + 1, roof, head))).collect();
         for (k, y0, y1) in levels {
             // (BP-01C) Lift lobbies stand on a raised 12 cm concrete apron with a safety-yellow curb
-            // face along the drive edge (INFERRED).
+            // face along the drive edge. Keep `lobby-apron` flush to `w0` so `garage_clutter.rs`
+            // mounts crimson fire cabinets flush on the CMU face, and emit `lobby-sill-fill` under
+            // the wall thickness (`w0..w0 + t`) so recessed doors sit solidly on concrete.
             let apron_h = if c.lift && k <= top.index { 0.12 } else { 0.0 };
             let floor_y = y0 + apron_h;
             if apron_h > 0.0 {
                 let edge_w = w0 - LOBBY_DEPTH_M + BOLLARD_D_M * 0.5;
-                plan.add_box(&e.basis, PartArgs::new("lobby-apron", "lobby-apron", s0, s1, y0, floor_y, edge_w + 0.08, w0).meta(meta("lobby-apron", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lobby-apron", "lobby-apron", s0 + 0.08, s1 - 0.08, y0, floor_y, edge_w + 0.08, w0).meta(meta("lobby-apron", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lobby-sill-fill", "lobby-apron", s0 + 0.08, s1 - 0.08, y0, floor_y, w0, w0 + t).meta(meta("lobby-sill-fill", Some(k))));
                 plan.add_box(&e.basis, PartArgs::new("lobby-curb", "lobby-curb", s0, s1, y0, floor_y, edge_w, edge_w + 0.08).meta(meta("lobby-curb", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lobby-curb", "lobby-curb", s0, s0 + 0.08, y0, floor_y, edge_w + 0.08, w0).meta(meta("lobby-curb", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lobby-curb", "lobby-curb", s1 - 0.08, s1, y0, floor_y, edge_w + 0.08, w0).meta(meta("lobby-curb", Some(k))));
+                // Smooth 12 cm threshold transition step inside the stair vestibule so player walks smoothly onto deck landing
+                plan.add_box(&e.basis, PartArgs::new("core-stair-tread", "deck", stair_s0, s_open0, y0, y0 + 0.06, w0 + t, w0 + t + 0.28).meta(meta("core-stair-tread", Some(k))));
             }
             let mut from = s0 + t;
             for &(dm, dw, slot) in &doors {
                 let (d0, d1) = (dm - dw / 2.0, dm + dw / 2.0);
-                plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", from, d0, y0, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
+                let jamb_w = 0.065;
+                let f0 = (d0 - jamb_w).max(from);
+                let f1 = (d1 + jamb_w).min(s1 - t);
                 let dh = (floor_y + DOOR_H_M).min(y1);
-                plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", d0, d1, dh, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
-                // the leaf, deeply recessed into the CMU wall opening with dark steel jamb surround
-                plan.add_box(&e.basis, PartArgs::new("core-door", slot, d0, d1, floor_y, dh, w0 + t * 0.62, w0 + t).meta(meta("core-door", Some(k))));
-                // Recessed side & head metal jamb surround on every door (BP-01C, INFERRED)
-                plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0 - 0.045, d0 + 0.015, floor_y, dh + 0.04, w0 - 0.015, w0 + t * 0.64).meta(meta("lift-trim", Some(k))));
-                plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d1 - 0.015, d1 + 0.045, floor_y, dh + 0.04, w0 - 0.015, w0 + t * 0.64).meta(meta("lift-trim", Some(k))));
-                plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0 - 0.045, d1 + 0.045, dh - 0.04, dh + 0.045, w0 - 0.015, w0 + t * 0.64).meta(meta("lift-trim", Some(k))));
-                // (BP-01C) elevator doors: dark center-parting reveal seam & overhead lantern bezel;
-                // stairwell fire doors: stainless steel panic push-bar at ADA 0.98 m height (INFERRED).
+                let fh = (dh + jamb_w).min(y1);
+                // CMU wall panels stop cleanly at the outer wrap-around jamb edges (zero overlap / z-fighting)
+                if f0 > from + 1e-4 {
+                    plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", from, f0, y0, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
+                }
+                if y1 > fh + 1e-4 {
+                    plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", f0, f1, fh, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
+                }
+                let reveal = if slot == "lift-door" { 0.055 } else { t * 0.48 };
+                let sill_top = floor_y + 0.006;
+                plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0, d1, (floor_y - 0.008).max(y0), sill_top, w0 - 0.014, w0 + t).meta(meta("lift-trim", Some(k))));
+                let frame_back = w0 + reveal + 0.008;
+                if d0 > f0 + 1e-4 {
+                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", f0, d0, floor_y, fh, w0 - 0.014, frame_back).meta(meta("lift-trim", Some(k))));
+                }
+                if f1 > d1 + 1e-4 {
+                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d1, f1, floor_y, fh, w0 - 0.014, frame_back).meta(meta("lift-trim", Some(k))));
+                }
+                if fh > dh + 1e-4 {
+                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0, d1, dh, fh, w0 - 0.014, frame_back).meta(meta("lift-trim", Some(k))));
+                }
                 if slot == "lift-door" {
-                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.009, dm + 0.009, floor_y, dh, w0 + t * 0.62 - 0.008, w0 + t * 0.62 + 0.004).meta(meta("lift-trim", Some(k))));
-                    if dh + 0.11 < y1 {
-                        plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.12, dm + 0.12, dh + 0.045, dh + 0.10, w0 - 0.025, w0).meta(meta("lift-trim", Some(k))));
+                    let gap = 0.005;
+                    // Left leaf keeps kind `"core-door"` so per-deck door counts stay exact (`garages.rs`).
+                    plan.add_box(&e.basis, PartArgs::new("core-door", slot, d0, dm - gap, sill_top, dh, w0 + reveal, w0 + t).meta(meta("core-door", Some(k))));
+                    plan.add_box(&e.basis, PartArgs::new("core-door-r", slot, dm + gap, d1, sill_top, dh, w0 + reveal, w0 + t).meta(meta("core-door-r", Some(k))));
+                    plan.add_box(&e.basis, PartArgs::new("lift-reveal", "lift-reveal", dm - gap - 0.002, dm + gap + 0.002, sill_top, dh, w0 + reveal + 0.016, w0 + t).meta(meta("lift-reveal", Some(k))));
+                    let ly0 = dh + 0.012;
+                    let ly1 = (dh + 0.052).min(fh - 0.008);
+                    if ly1 > ly0 + 0.015 {
+                        plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.095, dm + 0.095, ly0, ly1, w0 - 0.028, w0 - 0.014).meta(meta("lift-trim", Some(k))));
+                        plan.add_box(&e.basis, PartArgs::new("lobby-lantern-lens", "lens", dm - 0.072, dm + 0.072, ly0 + 0.008, ly1 - 0.008, w0 - 0.032, w0 - 0.026).meta(meta("lobby-lantern-lens", Some(k))));
                     }
                 } else {
-                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", d0 + 0.12, d1 - 0.12, floor_y + 0.95, floor_y + 1.02, w0 + t * 0.62 - 0.06, w0 + t * 0.62).meta(meta("lift-trim", Some(k))));
+                    // Walkable stairwell fire door swung 85° inward against the left stairwell cheek wall
+                    // (keeps `kind == "core-door"` per-deck count exact while opening the stairwell to walk through!)
+                    plan.add_box(&e.basis, PartArgs::new("core-door", slot, d0 + 0.01, d0 + 0.055, sill_top, dh, w0 + t, w0 + t + (dw * 0.88)).meta(meta("core-door", Some(k))));
+                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", d0 + 0.055, d0 + 0.105, floor_y + 0.95, floor_y + 1.02, w0 + t + 0.12, w0 + t + (dw * 0.76)).meta(meta("lift-trim", Some(k))));
                 }
-                from = d1;
+                from = f1;
             }
-            plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", from, s1 - t, y0, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
-            // the stair door's green EXIT sign over it (lettered by eo-render `garage_stalls::letter_signs`)
+            if s1 - t > from + 1e-4 {
+                plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", from, s1 - t, y0, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
+            }
+            // Stair door green EXIT sign + exact level label sign inside stairwell entrance
             if let Some(&(dm, _, _)) = doors.iter().find(|d| d.2 == "core-door") {
-                let ey0 = (floor_y + DOOR_H_M + 0.06).min(y1 - 0.22);
-                plan.add_box(&e.basis, PartArgs::new("exit-sign", "exit-sign", dm - 0.22, dm + 0.22, ey0, (ey0 + 0.20).min(y1 - 0.01), w0 - 0.06, w0).meta(meta("exit-sign", Some(k))));
+                let ey0 = (floor_y + DOOR_H_M + 0.08).min(y1 - 0.22);
+                plan.add_box(&e.basis, PartArgs::new("exit-sign", "exit-sign", dm - 0.24, dm + 0.24, ey0, (ey0 + 0.20).min(y1 - 0.01), w0 - 0.06, w0).meta(meta("exit-sign", Some(k))));
+                let st_lbl = if k > top.index { "ROOF LEVEL 7 STAIRS".to_string() } else { format!("LEVEL {} STAIRS", k + 1) };
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-sign", dm - 0.42, dm + 0.42, floor_y + 1.68, floor_y + 1.94, w0 + t - 0.01, w0 + t + 0.015).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": k, "roof": true, "label": st_lbl })));
             }
             if !c.lift {
                 continue;
             }
-            // the lift lobby: the sign over its two doors (its words: eo-render `letter_signs`), hall
-            // call button plate, BP-06C Ø500x900 mm spun-stainless bin, and BP-06C 6" domed bollards
+            // Lift lobby fascia sign (`ELEVATORS`), glowing wall sconce, exact 833 Mission St level
+            // directory plaque, hall call station, red emergency phone, Automated Pay-on-Foot Kiosk,
+            // spun-stainless bin, and 6" protective pipe bollards.
             let (l0, l1) = (doors[0].0 - doors[0].1 / 2.0, doors[1].0 + doors[1].1 / 2.0);
-            let sy = (floor_y + DOOR_H_M + 0.08).min(y1 - SIGN_H_M - 0.02);
+            let sy = (floor_y + DOOR_H_M + 0.085).min(y1 - SIGN_H_M - 0.02);
             if sy + SIGN_H_M < y1 {
                 plan.add_box(&e.basis, PartArgs::new("lobby-sign", "lobby-sign", l0 - 0.1, l1 + 0.1, sy, sy + SIGN_H_M, w0 - 0.04, w0).meta(meta("lobby-sign", Some(k))));
             }
             let bm = (doors[0].0 + doors[1].0) / 2.0;
-            // Hall call button plate centered between lift doors at ADA 1.07 m height (INFERRED per BP-01C)
-            plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", bm - 0.06, bm + 0.06, floor_y + 0.96, floor_y + 1.20, w0 - 0.022, w0).meta(meta("lift-trim", Some(k))));
-            // BP-06C hero spun-stainless lobby bin: Ø500x900 mm, 24-seg, recessed black rubber plinth,
-            // 3 swage stiffening ribs, conical funnel hood, and dark recessed Ø210 mm disposal throat (INFERRED).
+            if floor_y + 2.10 < y1 {
+                let sconce_meta = json!({ "archetype": "parking-structure", "part": "lobby-sconce-lens", "storey": k, "lift": c.lift, "roof": true, "floorY": y0, "soffitY": y1 });
+                plan.add_box(&e.basis, PartArgs::new("lobby-sconce", "lift-trim", bm - 0.135, bm + 0.135, floor_y + 1.80, floor_y + 2.08, w0 - 0.042, w0).meta(meta("lobby-sconce", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lobby-sconce-lens", "lens", bm - 0.105, bm + 0.105, floor_y + 1.83, floor_y + 2.05, w0 - 0.078, w0 - 0.042).meta(sconce_meta));
+            }
+            // Aged municipal level directory sign beneath wall sconce with exact 833 Mission St level label
+            let lvl_name = match (is_833, k) {
+                (true, 0) => "LEVEL 1  833 MISSION",
+                (true, 1) => "LEVEL 2  MAGENTA",
+                (true, 2) => "LEVEL 3  PURPLE",
+                (true, 3) => "LEVEL 4  BLUE",
+                (true, 4) => "LEVEL 5  TEAL",
+                (true, 5) => "LEVEL 6  SLATE",
+                (true, _) => "ROOF LEVEL 7",
+                (false, _) if k > top.index => "ROOF DECK",
+                (false, _) => "PARKING LEVEL",
+            };
+            plan.add_box(&e.basis, PartArgs::new("lift-trim", "bollard-band", bm - 0.36, bm + 0.36, floor_y + 1.44, floor_y + 1.70, w0 - 0.012, w0).meta(meta("lift-trim", Some(k))));
+            plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-sign", bm - 0.34, bm + 0.34, floor_y + 1.455, floor_y + 1.685, w0 - 0.020, w0 - 0.012).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": k, "roof": true, "label": lvl_name })));
+            // Hall call button station at ADA 1.08 m
+            plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", bm - 0.16, bm - 0.02, floor_y + 0.98, floor_y + 1.24, w0 - 0.018, w0).meta(meta("lift-trim", Some(k))));
+            for btn_y in [1.06_f64, 1.15_f64] {
+                plan.add_box(&e.basis, PartArgs::new("lift-reveal", "lift-reveal", bm - 0.112, bm - 0.068, floor_y + btn_y - 0.022, floor_y + btn_y + 0.022, w0 - 0.024, w0 - 0.018).meta(meta("lift-reveal", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lobby-lantern-lens", "lens", bm - 0.102, bm - 0.078, floor_y + btn_y - 0.012, floor_y + btn_y + 0.012, w0 - 0.027, w0 - 0.024).meta(meta("lobby-lantern-lens", Some(k))));
+            }
+            // Red enameled emergency intercom box beside the hall call station
+            plan.add_box(&e.basis, PartArgs::new("lobby-phone", "lobby-phone", bm + 0.05, bm + 0.21, floor_y + 1.02, floor_y + 1.30, w0 - 0.052, w0).meta(meta("lobby-phone", Some(k))));
+            plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", bm + 0.095, bm + 0.165, floor_y + 1.08, floor_y + 1.24, w0 - 0.064, w0 - 0.052).meta(meta("lift-trim", Some(k))));
+
+            // Automated Pay-on-Foot Kiosk + overhead "PAY ON FOOT" aged sign on the right lobby pier
+            // (authentic Fifth & Mission Garage pay-on-foot pedestrian lobby layout!)
+            let ks = s0 + 7.90;
+            if ks + 0.55 < s1 - t {
+                plan.add_box(&e.basis, PartArgs::new("pay-kiosk", "kiosk-body", ks - 0.34, ks + 0.34, floor_y, floor_y + 1.56, w0 - 0.42, w0).meta(meta("pay-kiosk", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("pay-kiosk", "lift-trim", ks - 0.31, ks + 0.31, floor_y + 0.88, floor_y + 1.00, w0 - 0.49, w0 - 0.42).meta(meta("pay-kiosk", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("pay-kiosk-screen", "lens", ks - 0.18, ks + 0.18, floor_y + 1.12, floor_y + 1.40, w0 - 0.435, w0 - 0.415).meta(meta("pay-kiosk-screen", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-sign", ks - 0.48, ks + 0.48, floor_y + 1.66, floor_y + 1.94, w0 - 0.025, w0).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": k, "roof": true, "label": "PAY ON FOOT" })));
+            }
+            // Directory wayfinding sign on the far right pier ("833 MISSION ST")
+            let ds = s0 + 9.15;
+            if ds + 0.45 < s1 - t {
+                let d_lbl = if is_833 { "833 MISSION ST" } else { "PARKING INFO" };
+                plan.add_box(&e.basis, PartArgs::new("lift-trim", "bollard-band", ds - 0.42, ds + 0.42, floor_y + 1.40, floor_y + 1.72, w0 - 0.012, w0).meta(meta("lift-trim", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "lobby-placard", ds - 0.40, ds + 0.40, floor_y + 1.42, floor_y + 1.70, w0 - 0.020, w0 - 0.012).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": k, "roof": true, "label": d_lbl })));
+            }
+
+            // BP-06C hero spun-stainless lobby bin: Ø500x900 mm, smooth 32-seg cylinder, rolled dome
+            let meta_smooth = |part: &str, k: Option<usize>| json!({ "archetype": "parking-structure", "part": part, "storey": k, "lift": c.lift, "roof": true, "shade": "smooth" });
+            let meta_dome = |part: &str, k: Option<usize>, taper: f64, ny0: f64, ny1: f64| json!({ "archetype": "parking-structure", "part": part, "storey": k, "lift": c.lift, "roof": true, "shade": "smooth", "taper": taper, "ny0": ny0, "ny1": ny1 });
             let bw = w0 - 0.35;
-            plan.add_prism(PartArgs { kind: "bin-plinth".into(), slot: "bin-plinth".into(), points: ring_at(&e, bm, bw, 0.230, 24), y0: floor_y, y1: floor_y + 0.040, ..Default::default() }.meta(meta("bin-plinth", Some(k))));
-            plan.add_prism(PartArgs { kind: "bin".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.250, 24), y0: floor_y + 0.040, y1: floor_y + 0.845, ..Default::default() }.meta(meta("bin", Some(k))));
-            for rib_y in [0.140, 0.460, 0.780] {
-                plan.add_prism(PartArgs { kind: "bin-rib".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.255, 24), y0: floor_y + rib_y - 0.007, y1: floor_y + rib_y + 0.007, ..Default::default() }.meta(meta("bin", Some(k))));
+            plan.add_prism(PartArgs { kind: "bin-plinth".into(), slot: "bin-plinth".into(), points: ring_at(&e, bm, bw, 0.232, 32), y0: floor_y, y1: floor_y + 0.038, ..Default::default() }.meta(meta_smooth("bin-plinth", Some(k))));
+            plan.add_prism(PartArgs { kind: "bin".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.250, 32), y0: floor_y + 0.038, y1: floor_y + 0.840, ..Default::default() }.meta(meta_smooth("bin", Some(k))));
+            for rib_y in [0.145, 0.460, 0.775] {
+                plan.add_prism(PartArgs { kind: "bin-rib".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.253, 32), y0: floor_y + rib_y - 0.005, y1: floor_y + rib_y + 0.005, ..Default::default() }.meta(meta_smooth("bin-rib", Some(k))));
             }
-            for (r, dy0, dy1) in [(0.254, 0.845, 0.860), (0.242, 0.860, 0.875), (0.214, 0.875, 0.890), (0.175, 0.890, 0.900)] {
-                plan.add_prism(PartArgs { kind: "bin-top".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, r, 24), y0: floor_y + dy0, y1: floor_y + dy1, ..Default::default() }.meta(meta("bin", Some(k))));
+            for (r0, r1, dy0, dy1, ny0, ny1) in [
+                (0.250_f64, 0.253_f64, 0.840_f64, 0.852_f64, 0.00_f64, 0.28_f64),
+                (0.253, 0.241, 0.852, 0.868, 0.28, 0.64),
+                (0.241, 0.212, 0.868, 0.884, 0.64, 0.86),
+                (0.212, 0.168, 0.884, 0.896, 0.86, 0.96),
+                (0.168, 0.112, 0.896, 0.902, 0.96, 0.99),
+            ] {
+                plan.add_prism(PartArgs { kind: "bin-top".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, r0, 32), y0: floor_y + dy0, y1: floor_y + dy1, ..Default::default() }.meta(meta_dome("bin-top", Some(k), r1 / r0, ny0, ny1)));
             }
-            plan.add_prism(PartArgs { kind: "bin-throat".into(), slot: "bin-throat".into(), points: ring_at(&e, bm, bw, 0.105, 20), y0: floor_y + 0.896, y1: floor_y + 0.903, ..Default::default() }.meta(meta("bin-throat", Some(k))));
-            // BP-06C 6" Sch-40 pipe bollards flanking the lobby & stair piers along the raised apron curb
-            // (unobstructed ADA approaches to both elevator doors, the lobby bin, and the stairwell door; INFERRED).
+            plan.add_prism(PartArgs { kind: "bin-throat".into(), slot: "bin-throat".into(), points: ring_at(&e, bm, bw, 0.110, 24), y0: floor_y + 0.896, y1: floor_y + 0.9035, ..Default::default() }.meta(meta_smooth("bin-throat", Some(k))));
+            // 6" Sch-40 pipe bollards flanking lobby & stair piers along raised apron curb
             let edge_w = w0 - LOBBY_DEPTH_M + BOLLARD_D_M + 0.16;
             let br = BOLLARD_D_M / 2.0;
             let dome_base = BOLLARD_H_M - br;
-            let bollard_stations = [
-                s0 + 0.48,
-                (doors[1].0 + doors[2].0) * 0.5,
-                s1 - 0.48,
-            ];
+            let bollard_stations = [s0 + 0.48, (doors[1].0 + doors[2].0) * 0.5, s0 + 7.25, s1 - 0.48];
             for bs in bollard_stations {
-                plan.add_prism(PartArgs { kind: "bollard-plate".into(), slot: "bollard-plate".into(), points: ring_at(&e, bs, edge_w, 0.140, 20), y0: floor_y, y1: floor_y + 0.014, ..Default::default() }.meta(meta("bollard-plate", Some(k))));
-                plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, br, 20), y0: floor_y + 0.014, y1: floor_y + dome_base, ..Default::default() }.meta(meta("bollard", Some(k))));
-                plan.add_prism(PartArgs { kind: "bollard-band".into(), slot: "bollard-band".into(), points: ring_at(&e, bs, edge_w, br + 0.002, 20), y0: floor_y + 0.820, y1: floor_y + 0.870, ..Default::default() }.meta(meta("bollard-band", Some(k))));
-                for (rf, dy0, dy1) in [(0.94, 0.00, 0.34), (0.76, 0.34, 0.68), (0.46, 0.68, 1.00)] {
-                    plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, br * rf, 16), y0: floor_y + dome_base + br * dy0, y1: floor_y + dome_base + br * dy1, ..Default::default() }.meta(meta("bollard", Some(k))));
+                plan.add_prism(PartArgs { kind: "bollard-plate".into(), slot: "bollard-plate".into(), points: ring_at(&e, bs, edge_w, 0.140, 24), y0: floor_y, y1: floor_y + 0.014, ..Default::default() }.meta(meta_smooth("bollard-plate", Some(k))));
+                plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, br, 24), y0: floor_y + 0.014, y1: floor_y + dome_base, ..Default::default() }.meta(meta_smooth("bollard", Some(k))));
+                plan.add_prism(PartArgs { kind: "bollard-band".into(), slot: "bollard-band".into(), points: ring_at(&e, bs, edge_w, br + 0.002, 24), y0: floor_y + 0.820, y1: floor_y + 0.870, ..Default::default() }.meta(meta_smooth("bollard-band", Some(k))));
+                let dome_n = 4usize;
+                for di in 0..dome_n {
+                    let t0 = std::f64::consts::FRAC_PI_2 * (di as f64 / dome_n as f64);
+                    let t1 = std::f64::consts::FRAC_PI_2 * ((di + 1) as f64 / dome_n as f64);
+                    let r0 = br * t0.cos();
+                    let r1 = (br * t1.cos()).max(br * 0.06);
+                    plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, r0, 24), y0: floor_y + dome_base + br * t0.sin(), y1: floor_y + dome_base + br * t1.sin(), ..Default::default() }.meta(meta_dome("bollard", Some(k), r1 / r0, t0.sin(), t1.sin())));
                 }
             }
         }
@@ -805,6 +1225,189 @@ pub fn build_cores(plan: &mut Plan, frame: &Frame, cores: &[Core], storeys: &[cr
                 let (ps, pw) = (m + (CANOPY_R_M - 0.4) * a.cos(), w0 - (CANOPY_R_M - 0.4) * a.sin());
                 plan.add_box(&e.basis, PartArgs::new("canopy-post", "canopy-post", ps - 0.1, ps + 0.1, roof, y, pw - 0.1, pw + 0.1).meta(meta("canopy-post", Some(top.index + 1))));
             }
+        }
+    }
+}
+
+/// Builds the authentic 2-era architectural facade (1958 vertical fluted spandrels on Levels 2–5 +
+/// c. 2000 stepped pilasters & green-teal accent fins on Level 6), ground-floor Mission/4th St
+/// retail storefront wrap, exact address exterior portal signage + blade sign, Level 7 rooftop
+/// steel guardrail fence atop the concrete parapet, and tall twin-head rooftop light poles.
+fn build_architecture_and_roof(plan: &mut Plan, frame: &Frame, storeys: &[crate::elevation::Storey], cores: &[Core], base_y: f64, key: &str) {
+    let Some(top) = storeys.last() else { return };
+    let roof = base_y + top.y1;
+    let decks = storeys.len();
+    let is_833 = key == "156123224";
+    let core_edge = cores.first().map(|c| c.edge);
+    let rmeta = |part: &str| json!({ "archetype": "parking-structure", "part": part, "roof": true });
+
+    // 1. Level 7 Open-Air Rooftop Safety Guardrail Fence atop the 1.07 m concrete parapet coping
+    //    (matching Bob Linsdell's real photograph of 833 Mission St: `real-833-mission-facade-zoom.png`).
+    let fence_y0 = roof + GUARD_M + 0.08;
+    let fence_y1 = fence_y0 + 0.65;
+    for e in &frame.edges {
+        if e.length < 2.0 {
+            continue;
+        }
+        // Horizontal top and mid steel rails along outer parapet line
+        plan.add_box(&e.basis, PartArgs::new("roof-fence", "roof-fence", 0.0, e.length, fence_y1 - 0.045, fence_y1, -0.14, -0.06).meta(rmeta("roof-fence")));
+        plan.add_box(&e.basis, PartArgs::new("roof-fence", "roof-fence", 0.0, e.length, fence_y0 + 0.30, fence_y0 + 0.34, -0.13, -0.07).meta(rmeta("roof-fence")));
+        let post_step = if is_833 { 2.20 } else { 3.20 };
+        let mut s = 0.25;
+        while s <= e.length - 0.20 {
+            plan.add_box(&e.basis, PartArgs::new("roof-fence", "roof-fence", s - 0.022, s + 0.022, fence_y0, fence_y1, -0.13, -0.07).meta(rmeta("roof-fence")));
+            s += post_step;
+        }
+
+        // 2. 2-Era Facade Articulation of 833 Mission St (1958 vertical fluted spandrels on
+        //    Levels 2–5 + c. 2000 stepped pilasters & green-teal accent crown fins on Level 6).
+        if is_833 && decks >= 5 {
+            // Levels 2–5 (storeys 1..decks-1): crisp 1958 vertical fluted precast spandrel ribs
+            for st in &storeys[1..decks - 1] {
+                let sy0 = base_y + st.y0 + 0.06;
+                let sy1 = base_y + st.y0 + GUARD_M - 0.05;
+                let mut rs = 0.60;
+                while rs < e.length - 0.60 {
+                    plan.add_box(&e.basis, PartArgs::new("facade-rib", "spandrel", rs - 0.045, rs + 0.045, sy0, sy1, -0.01, 0.065).meta(json!({ "archetype": "parking-structure", "part": "facade-rib", "storey": st.index })).shadow(false));
+                    rs += 0.95;
+                }
+            }
+            // Top covered level (Level 6 expansion): stepped pilasters + green-teal accent crown fins
+            let l6 = &storeys[decks - 1];
+            let l6_y0 = base_y + l6.y0;
+            let l6_top = roof + GUARD_M + 0.28;
+            let bays = (e.length / 7.7).round().max(1.0) as usize;
+            let bw = e.length / bays as f64;
+            for bi in 0..=bays {
+                let ps = bi as f64 * bw;
+                let s_a = (ps - 0.36).max(0.0);
+                let s_b = (ps + 0.36).min(e.length);
+                plan.add_box(&e.basis, PartArgs::new("facade-pilaster", "wall", s_a, s_b, l6_y0, l6_top, -0.02, 0.10).meta(rmeta("facade-pilaster")));
+                if bi % 2 == 0 {
+                    plan.add_box(&e.basis, PartArgs::new("facade-teal", "facade-teal", (ps - 0.08).max(0.0), (ps + 0.08).min(e.length), roof + 0.15, l6_top + 0.16, 0.06, 0.15).meta(rmeta("facade-teal")));
+                }
+            }
+        }
+
+        // 3. Exact Address Exterior Portal Signage & Minna Green Canopies (`156123224`)
+        let portals_here: Vec<(f64, f64)> = plan
+            .edges
+            .iter()
+            .filter(|r| r.index == e.index)
+            .flat_map(|r| &r.openings)
+            .filter(|o| o.type_ == "portal" && o.storey == 0)
+            .map(|o| (o.s0, o.s1))
+            .collect();
+        let g_y0 = base_y + storeys[0].y0;
+        let g_y1 = base_y + storeys[0].y1;
+        let is_minna = is_833 && core_edge == Some(e.index);
+        let is_mission = is_833 && !is_minna && e.length > 55.0;
+        let is_fourth = is_833 && !is_minna && !is_mission && e.index == 2;
+        let is_fifth = is_833 && !is_minna && !is_mission && e.index == 0;
+
+        for (pi, &(ps0, ps1)) in portals_here.iter().enumerate() {
+            let pm = (ps0 + ps1) * 0.5;
+            let pw = (ps1 - ps0).max(2.0);
+            if is_mission {
+                // Hero Main Mission St Entrance: weathered SFMTA navy fascia + oxidized aluminum trim + exact address + yellow 7'-2" bar + blade sign
+                let fw = (pw * 0.92).min(5.2);
+                plan.add_box(&e.basis, PartArgs::new("lift-trim", "roof-pole", pm - fw * 0.5 - 0.045, pm + fw * 0.5 + 0.045, g_y1 + 0.09, g_y1 + 0.75, 0.0, 0.055).meta(json!({ "archetype": "parking-structure", "part": "lift-trim", "storey": 0 })));
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-sign", pm - fw * 0.5, pm + fw * 0.5, g_y1 + 0.12, g_y1 + 0.72, 0.03, 0.12).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 0, "label": "FIFTH & MISSION GARAGE" })));
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-teal", pm - 1.55, pm + 1.55, g_y1 + 0.75, g_y1 + 1.08, 0.03, 0.12).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 0, "label": "833 MISSION ST" })));
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "clear-sign", pm - 1.45, pm + 1.45, g_y1 - 0.34, g_y1 - 0.04, 0.02, 0.10).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 0, "label": "CLEARANCE 7-2" })));
+                // Double-sided projecting perpendicular blade sign beside the Mission St portal
+                let bs = (ps0 - 0.55).max(0.5);
+                let bb = Basis { origin: [e.basis.origin[0] + e.basis.u[0] * bs, e.basis.origin[1] + e.basis.u[1] * bs], u: e.basis.n, n: [-e.basis.u[0], -e.basis.u[1]] };
+                plan.add_box(&bb, PartArgs::new("blade-bracket", "roof-fence", 0.0, 1.08, g_y1 + 1.62, g_y1 + 1.68, -0.03, 0.03).meta(json!({ "archetype": "parking-structure", "part": "blade-bracket", "storey": 1 })));
+                plan.add_box(&bb, PartArgs::new("blade-bracket", "roof-fence", 0.0, 1.08, g_y1 + 0.34, g_y1 + 0.40, -0.03, 0.03).meta(json!({ "archetype": "parking-structure", "part": "blade-bracket", "storey": 1 })));
+                plan.add_box(&bb, PartArgs::new("facade-sign", "facade-sign", 0.14, 1.06, g_y1 + 0.40, g_y1 + 1.62, -0.055, 0.055).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 1, "label": "833 MISSION" })));
+            } else if is_minna {
+                // Forest-green overhanging Minna St portal canopies ("EXIT ONLY" / "MONTHLY ENTRY" + "CLEARANCE 6-8")
+                let lbl = if pi == 0 { "MONTHLY ENTRY" } else { "EXIT ONLY" };
+                plan.add_box(&e.basis, PartArgs::new("portal-canopy", "portal-canopy", ps0 - 0.2, ps1 + 0.2, g_y1 - 0.36, g_y1 + 0.08, 0.0, 0.58).meta(json!({ "archetype": "parking-structure", "part": "portal-canopy", "storey": 0, "label": lbl })));
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "clear-sign", pm - 1.25, pm + 1.25, g_y1 + 0.12, g_y1 + 0.40, 0.02, 0.10).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 0, "label": "CLEARANCE 6-8" })));
+            } else if is_fifth {
+                plan.add_box(&e.basis, PartArgs::new("portal-canopy", "portal-canopy", ps0 - 0.15, ps1 + 0.15, g_y1 - 0.34, g_y1 + 0.06, 0.0, 0.45).meta(json!({ "archetype": "parking-structure", "part": "portal-canopy", "storey": 0, "label": "EXIT ONLY" })));
+                plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-sign", pm - 1.55, pm + 1.55, g_y1 + 0.14, g_y1 + 0.52, 0.01, 0.10).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 0, "label": "833 MISSION ST" })));
+            }
+        }
+
+        // 4. Ground-Floor Active Retail Storefront Wrap along Mission St & 4th St (833 & 801 Mission St)
+        if is_mission || is_fourth {
+            let bays = (e.length / 7.7).round().max(1.0) as usize;
+            let bw = e.length / bays as f64;
+            for bi in 0..bays {
+                let bs0 = bi as f64 * bw + 0.35;
+                let bs1 = (bi + 1) as f64 * bw - 0.35;
+                let near_portal = portals_here.iter().any(|&(p0, p1)| bs1 > p0 - 1.2 && bs0 < p1 + 1.2);
+                if near_portal || bs1 - bs0 < 2.2 {
+                    continue;
+                }
+                let rtag = json!({ "archetype": "parking-structure", "part": "retail", "storey": 0 });
+                // Cast-stone retail stall bulkhead (0..0.48 m)
+                plan.add_box(&e.basis, PartArgs::new("retail-bulkhead", "retail-bulkhead", bs0, bs1, g_y0, g_y0 + 0.48, -0.26, 0.02).meta(rtag.clone()));
+                // Dark anodized aluminum storefront perimeter frame + 2 mullions + transom bar
+                plan.add_box(&e.basis, PartArgs::new("retail-frame", "retail-frame", bs0, bs0 + 0.08, g_y0 + 0.48, g_y1 - 0.32, -0.22, -0.06).meta(rtag.clone()));
+                plan.add_box(&e.basis, PartArgs::new("retail-frame", "retail-frame", bs1 - 0.08, bs1, g_y0 + 0.48, g_y1 - 0.32, -0.22, -0.06).meta(rtag.clone()));
+                plan.add_box(&e.basis, PartArgs::new("retail-frame", "retail-frame", bs0, bs1, g_y0 + 2.18, g_y0 + 2.26, -0.22, -0.06).meta(rtag.clone()));
+                for mi in 1..=2 {
+                    let ms = bs0 + (bs1 - bs0) * (mi as f64 / 3.0);
+                    plan.add_box(&e.basis, PartArgs::new("retail-frame", "retail-frame", ms - 0.035, ms + 0.035, g_y0 + 0.48, g_y1 - 0.32, -0.20, -0.08).meta(rtag.clone()));
+                }
+                // Recessed tinted retail display glazing (kind `"retail-glaze"` -> not an opening part)
+                plan.add_box(&e.basis, PartArgs::new("retail-glaze", "retail-glaze", bs0 + 0.08, bs1 - 0.08, g_y0 + 0.48, g_y1 - 0.32, -0.18, -0.12).meta(rtag.clone()));
+                // Projecting dark green municipal retail awning canopy + fascia strip
+                plan.add_box(&e.basis, PartArgs::new("retail-awning", "retail-awning", bs0 - 0.05, bs1 + 0.05, g_y1 - 0.42, g_y1 - 0.14, 0.0, 0.85).meta(rtag.clone()));
+                // Add exact street address signage on the first Mission & 4th St retail bays
+                if bi == 1 && is_fourth {
+                    plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-sign", (bs0 + bs1) * 0.5 - 1.2, (bs0 + bs1) * 0.5 + 1.2, g_y1 - 0.40, g_y1 - 0.14, 0.85, 0.90).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 0, "label": "801 MISSION ST" })));
+                } else if bi == 2 && is_mission {
+                    plan.add_box(&e.basis, PartArgs::new("facade-sign", "facade-sign", (bs0 + bs1) * 0.5 - 1.4, (bs0 + bs1) * 0.5 + 1.4, g_y1 - 0.40, g_y1 - 0.14, 0.85, 0.90).meta(json!({ "archetype": "parking-structure", "part": "facade-sign", "storey": 0, "label": "833 MISSION RETAIL" })));
+                }
+            }
+        }
+    }
+
+    // 5. Tall Twin-Head Rooftop Parking-Lot Light Poles aligned on every 4th interior structural column
+    //    (standing on concrete bollard bases so zero roof stalls are obstructed!).
+    let col_origins: Vec<(Basis, usize)> = plan
+        .parts
+        .iter()
+        .filter(|p| p.kind == "column")
+        .enumerate()
+        .filter_map(|(i, p)| (i % 4 == 1).then_some((p.basis, i)))
+        .collect();
+    let zones = keep_clear(plan, frame);
+    let ramp_mouth = plan.extra.get("archetype").and_then(|a| a.get("ramp")).and_then(|r| {
+        let ei = r.get("edge")?.as_u64()? as usize;
+        let s1 = r.get("s")?.get(1)?.as_f64()?;
+        let w0 = r.get("w")?.get(0)?.as_f64()?;
+        let w1 = r.get("w")?.get(1)?.as_f64()?;
+        let e = frame.edges.iter().find(|e| e.index == ei)?;
+        let (x, z) = e.basis.at(s1 + 2.0, (w0 + w1) * 0.5);
+        Some([x, z])
+    });
+    let mut placed_poles: Vec<[f64; 2]> = vec![];
+    for (cb, _) in col_origins {
+        let p = cb.origin;
+        if placed_poles.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 16.0) {
+            continue;
+        }
+        if ramp_mouth.is_some_and(|m| (m[0] - p[0]).hypot(m[1] - p[1]) < 12.0) {
+            continue;
+        }
+        let in_clear = zones.iter().any(|z| z.decks.contains(&decks) && quad_inside(p, &z.quad));
+        if in_clear || edge_distance(p, &frame.polygon) < 4.0 {
+            continue;
+        }
+        placed_poles.push(p);
+        // Concrete protective plinth (0.55 m) + 4.2 m galvanized steel shaft + 1.4 m twin-head T-arm
+        plan.add_box(&cb, PartArgs::new("roof-lamp-pole", "column", -0.22, 0.22, roof, roof + 0.55, -0.22, 0.22).meta(rmeta("roof-lamp-pole")));
+        plan.add_box(&cb, PartArgs::new("roof-lamp-pole", "roof-pole", -0.065, 0.065, roof + 0.55, roof + 4.55, -0.065, 0.065).meta(rmeta("roof-lamp-pole")));
+        plan.add_box(&cb, PartArgs::new("roof-lamp-head", "roof-pole", -0.75, 0.75, roof + 4.46, roof + 4.56, -0.055, 0.055).meta(rmeta("roof-lamp-head")));
+        for hx in [-0.62_f64, 0.62_f64] {
+            plan.add_box(&cb, PartArgs::new("roof-lamp-head", "roof-fence", hx - 0.18, hx + 0.18, roof + 4.38, roof + 4.50, -0.14, 0.14).meta(rmeta("roof-lamp-head")));
+            plan.add_box(&cb, PartArgs::new("roof-lamp-lens", "lens", hx - 0.15, hx + 0.15, roof + 4.35, roof + 4.38, -0.11, 0.11).meta(rmeta("roof-lamp-lens")));
         }
     }
 }
@@ -1151,7 +1754,9 @@ pub fn keep_clear(plan: &Plan, frame: &Frame) -> Vec<ClearZone> {
     if let Some(r) = ramp {
         if let (Some(e), Some((s0, s1)), Some((w_in, w_out))) = (edge(r), pair(r, "s"), pair(r, "w")) {
             run = w_out - w_in;
-            let top = plan.storeys.len().saturating_sub(1);
+            // Extend through `plan.storeys.len()` (the open-air Level 7 rooftop deck) so the
+            // rooftop ramp portal and its run-out stay completely clear of parked cars.
+            let top = plan.storeys.len();
             out.push(ClearZone { decks: 0..=top, quad: quad(e, s0 - run, s1 + run, w_in - GUARD_THICKNESS_M, w_out + GUARD_THICKNESS_M) });
         }
     }

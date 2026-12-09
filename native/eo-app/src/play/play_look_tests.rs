@@ -238,19 +238,40 @@ fn play_look_turns_the_arbor_switches_on() {
     assert_eq!(digest(&back), digest(&m));
 }
 
-/// The sky track's switches (`--fair-cumulus`, `--haze-medium`, `--sky-ground-light`): on in the play
-/// look, each `--no-` turns its own feature off and nothing else, and off
-/// outside the play look unless asked.
+/// The sky track's switches (`--fair-cumulus`, `--haze-medium`, `--sky-ground-light`, `--deck-sun`,
+/// `--ground-light`, `--cloud-fringe`): on in the play look, each `--no-` turns its own feature
+/// off and nothing else, and off outside the play look unless asked.
 #[test]
 fn play_look_draws_the_sky_tracks_features() {
     let (on, _) = play(&[]);
-    assert!(on.look.sky.fair_cumulus && on.look.sky.haze_medium && on.look.sky.sky_ground_light, "the play look draws them");
+    assert!(
+        on.look.sky.fair_cumulus
+            && on.look.sky.haze_medium
+            && on.look.sky.sky_ground_light
+            && on.look.sky.deck_sun
+            && on.look.sky.ground_light
+            && on.look.sky.cloud_fringe
+            && on.look.photo_tonemap,
+        "the play look draws them"
+    );
     let m = main_parse(&["--play-look"]);
-    assert!(m.look.sky.fair_cumulus && m.look.sky.haze_medium && m.look.sky.sky_ground_light);
+    assert!(
+        m.look.sky.fair_cumulus
+            && m.look.sky.haze_medium
+            && m.look.sky.sky_ground_light
+            && m.look.sky.deck_sun
+            && m.look.sky.ground_light
+            && m.look.sky.cloud_fringe
+            && m.look.photo_tonemap
+    );
     for (flag, get) in [
         ("--no-fair-cumulus", (|a: &Args| a.look.sky.fair_cumulus) as fn(&Args) -> bool),
         ("--no-haze-medium", |a: &Args| a.look.sky.haze_medium),
         ("--no-sky-ground-light", |a: &Args| a.look.sky.sky_ground_light),
+        ("--no-deck-sun", |a: &Args| a.look.sky.deck_sun),
+        ("--no-ground-light", |a: &Args| a.look.sky.ground_light),
+        ("--no-cloud-fringe", |a: &Args| a.look.sky.cloud_fringe),
+        ("--no-photo-tonemap", |a: &Args| a.look.photo_tonemap),
     ] {
         let off = main_parse(&["--play-look", flag]);
         assert!(!get(&off), "{flag}");
@@ -261,12 +282,65 @@ fn play_look_draws_the_sky_tracks_features() {
         back.sky.fair_cumulus = true;
         back.sky.haze_medium = true;
         back.sky.sky_ground_light = true;
+        back.sky.deck_sun = true;
+        back.sky.ground_light = true;
+        back.sky.cloud_fringe = true;
+        back.photo_tonemap = true;
         assert_eq!(format!("{back:?}"), format!("{:?}", m.look), "{flag} changes only its feature");
     }
     let plain = main_parse(&["--shots", "cards.json", "--out", "caps"]);
-    assert!(!plain.look.sky.fair_cumulus && !plain.look.sky.haze_medium && !plain.look.sky.sky_ground_light, "off without the play look");
-    let asked = main_parse(&["--shots", "cards.json", "--out", "caps", "--fair-cumulus", "--haze-medium", "--sky-ground-light"]);
-    assert!(asked.look.sky.fair_cumulus && asked.look.sky.haze_medium && asked.look.sky.sky_ground_light, "asked for without the play look");
+    assert!(
+        !plain.look.sky.fair_cumulus
+            && !plain.look.sky.haze_medium
+            && !plain.look.sky.sky_ground_light
+            && !plain.look.sky.deck_sun
+            && !plain.look.sky.ground_light
+            && !plain.look.sky.cloud_fringe
+            && !plain.look.photo_tonemap,
+        "off without the play look"
+    );
+    let asked = main_parse(&[
+        "--shots",
+        "cards.json",
+        "--out",
+        "caps",
+        "--fair-cumulus",
+        "--haze-medium",
+        "--sky-ground-light",
+        "--deck-sun",
+        "--ground-light",
+        "--cloud-fringe",
+        "--photo-tonemap",
+    ]);
+    assert!(
+        asked.look.sky.fair_cumulus
+            && asked.look.sky.haze_medium
+            && asked.look.sky.sky_ground_light
+            && asked.look.sky.deck_sun
+            && asked.look.sky.ground_light
+            && asked.look.sky.cloud_fringe
+            && asked.look.photo_tonemap,
+        "asked for without the play look"
+    );
+    // Stage 4-5 lawn & foliage switches: on in play look, each `--no-` disables its own, off on plain medium
+    let (_, g_on) = play(&[]);
+    assert_eq!(g_on.lawn_mix, Some(true));
+    assert_eq!(g_on.lawn_kinds, Some(true));
+    assert_eq!(g_on.lawn_photoreal, Some(true));
+    assert_eq!(g_on.foliage_photoreal, Some(true));
+    let (_, g_no_mix) = play(&["--no-lawn-mix"]);
+    assert_eq!(g_no_mix.lawn_mix, Some(false));
+    assert_eq!(g_no_mix.lawn_kinds, Some(true));
+    let (_, g_no_kinds) = play(&["--no-lawn-kinds"]);
+    assert_eq!(g_no_kinds.lawn_mix, Some(true));
+    assert_eq!(g_no_kinds.lawn_kinds, Some(false));
+    let (_, g_no_lawn_pr) = play(&["--no-lawn-photoreal"]);
+    assert_eq!(g_no_lawn_pr.lawn_photoreal, Some(false));
+    assert_eq!(g_no_lawn_pr.foliage_photoreal, Some(true));
+    let (_, g_no_foliage_pr) = play(&["--no-foliage-photoreal"]);
+    assert_eq!(g_no_foliage_pr.lawn_photoreal, Some(true));
+    assert_eq!(g_no_foliage_pr.foliage_photoreal, Some(false));
+    assert!(plain.play_globals.is_none());
 }
 
 /// The ground plants (eo-props `ground_plants`) are on in the play look, every part, as
@@ -459,7 +533,7 @@ fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     assert!(p.look.glass_rt && p.look.lighting.rt_reflect && p.look.unified_reflect && p.look.window_sunlight, "--play enables --glass-rt");
     assert!(!p.look.rt_shadows, "--play leaves --rt-shadows off");
     assert!(p.look.hybrid_rooms, "--play enables --hybrid-rooms");
-    assert!(!p.look.rt_refine && !p.look.lighting.rt_gi, "--play does not force --rt-refine or --rt-gi");
+    assert!(p.look.rt_refine && !p.look.lighting.rt_gi, "--play turns --rt-refine on (the blind review of 2026-12-05), not --rt-gi");
 
     let m = main_parse(&["--play-look"]);
     assert_same_frame(&p, &g, &m, "--play-look RT and hybrid rooms");
@@ -497,6 +571,31 @@ fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     assert!(!b.look.glass_rt && !b.look.rt_shadows && !b.look.hybrid_rooms, "--play --bench without --play-look stays off");
 }
 
+/// (`--far-haze`, `--far-filter`) on in the play look (`--play`, and `--play-look` on any
+/// line), off in a plain run and every `--quality` tier; each `--no-` form takes its own out
+/// (compiled out: the far city as before), and the last of a switch and its `--no-` form wins.
+#[test]
+fn the_far_haze_and_filter_are_play_look_defaults_with_kill_switches() {
+    let feats = |a: &Args| {
+        let f = eo_render::look::ShaderFeatures::of(&a.look, false, false, false);
+        (f.far_haze, f.far_filter)
+    };
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert_eq!(feats(&main_parse(tier)), (false, false), "{tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look"], tier].concat())), (true, true), "--play-look {tier:?}");
+        assert_eq!(feats(&play(tier).0), (true, true), "--play {tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look", "--no-far-haze"], tier].concat())), (false, true), "{tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look", "--no-far-filter"], tier].concat())), (true, false), "{tier:?}");
+        assert_eq!(feats(&play(&[&["--no-far-haze", "--no-far-filter"], tier].concat()).0), (false, false), "--play {tier:?}");
+    }
+    for line in [&["--shots", "views.json", "--out", "caps"][..], &["--scene-cards", "--out", "caps"][..], &["--bench"][..]] {
+        assert_eq!(feats(&main_parse(&[line, &["--play-look", "--no-far-haze", "--no-far-filter"]].concat())), (false, false), "{line:?}");
+        assert_eq!(feats(&main_parse(&[line, &["--play-look", "--no-far-haze", "--far-haze"]].concat())), (true, true), "{line:?}: the last wins");
+    }
+    assert_eq!(feats(&main_parse(&["--far-haze", "--far-filter"])), (true, true), "asked for on a plain line");
+    assert_eq!(feats(&main_parse(&["--far-haze", "--no-far-haze"])), (false, false), "the last wins");
+}
+
 /// (`--air-lens`) off in every default: a plain run, `--play`, `--play-look` and every
 /// `--quality` tier; the line turns it on (compiled in only under the cinematic look) with
 /// `--shots`, `--scene-cards`, `--bench` and `--play-look`, and the last of it and its `--no-`
@@ -520,4 +619,36 @@ fn the_air_lens_is_opt_in_everywhere() {
     assert!(compiled(&main_parse(&["--look", "cinematic", "--air-lens"])));
     assert!(play(&["--air-lens"]).0.look.air_lens && play(&["--bench", "--play-look", "--air-lens"]).0.look.air_lens);
     assert!(!play(&["--air-lens", "--no-air-lens"]).0.look.air_lens, "the last wins");
+}
+
+/// (`--canopy-light`, eo-render canopy.rs) The trees' crowns over the ground stay off in every
+/// default: a plain run, `--play`, `--play-look` and every `--quality` tier, compiled out there;
+/// the line turns them on (compiled in where the occlusion pass runs), the last of the switch
+/// and its `--no-` form wins, and `--connect` takes both.
+#[test]
+fn the_canopy_light_is_opt_in_everywhere() {
+    let compiled = |a: &Args| eo_render::look::ShaderFeatures::of(&a.look, false, false, false).canopy_light;
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.canopy_light, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.canopy_light, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.canopy_light, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.canopy_light, "--play --bench --play-look {tier:?}");
+        assert!(!compiled(&main_parse(&[&["--play-look"], tier].concat())), "compiled out in the play look {tier:?}");
+    }
+    let on = main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", "--canopy-light"]);
+    assert!(on.look.canopy_light && on.look.ao && compiled(&on), "--play-look --canopy-light: on, compiled in");
+    let (a, b) = (main_parse(&["--play-look"]), on);
+    assert_eq!((a.look.ao, a.look.screen_gi, a.look.sun_bounce), (b.look.ao, b.look.screen_gi, b.look.sun_bounce), "the occlusion pass's other parts as they were");
+    assert!(play(&["--canopy-light"]).0.look.canopy_light);
+    assert!(!play(&["--canopy-light", "--no-canopy-light"]).0.look.canopy_light, "the last wins");
+    assert!(main_parse(&["--no-canopy-light", "--canopy-light"]).look.canopy_light, "the last wins");
+    assert!(!main_parse(&["--canopy-light", "--no-canopy-light"]).look.canopy_light, "the last wins");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--canopy-light", "--no-canopy-light"])).is_ok(), "--connect accepts both forms");
+}
+
+/// `--no-live-data` (eo-data `tables`, read by that crate: every data table from the binary's
+/// built-in copy) parses with `--play`.
+#[test]
+fn the_live_data_kill_switch_parses_with_play() {
+    assert!(parse_full(&raw(&["--play", eo_data::tables::NO_LIVE_DATA_SWITCH])).is_ok());
 }

@@ -105,6 +105,9 @@ fn amb_sample_at(xz: vec2<f32>, h: f32, pl: vec4<f32>, wf: f32, wn: f32) -> vec4
 // along it): the plane's street level eased to the open sky by its reach,
 // then the far level and the near level inside their rectangles.
 fn amb_sample(world: vec3<f32>, ng: vec3<f32>) -> vec4<f32> {
+// sf:LIGHT_BALANCE+
+    amb_lb_up = ng.y;
+// sf:end
     let p = world + ng * AMB_NORMAL_OFFSET_M;
     let pl = amb_plane(p.xz);
     let h = p.y - pl.z;
@@ -164,49 +167,56 @@ fn amb_ground(world: vec3<f32>, ng: vec3<f32>) -> AmbGround {
     var o = AmbGround(vec4<f32>(0.0), 0.0);
     if (AMB_SHADER_LEVELS > 0u) {
         let p = world + ng * AMB_NORMAL_OFFSET_M;
-        let r_far = amb_rect(look.lx[10].x, look.lx[10].y);
-        let r_near = amb_rect(look.lx[10].z, look.lx[10].w);
-        // Fast rectangle reject before sampling `lx_ambient_plane`: for upward-facing
-        // surfaces (`ng.y >= 0`) `q == p.xz`; for undersides `q` shifts by at most
-        // `AMB_SUN_SHIFT_MAX_M`. Skips the plane texture fetch on out-of-volume fragments.
-        let pad = select(AMB_SUN_SHIFT_MAX_M, 0.0, ng.y >= 0.0);
-        let in_far = p.x >= r_far.x - pad && p.x <= r_far.z + pad && p.z >= r_far.y - pad && p.z <= r_far.w + pad;
-        let in_near = AMB_SHADER_LEVELS > 1u && p.x >= r_near.x - pad && p.x <= r_near.z + pad && p.z >= r_near.y - pad && p.z <= r_near.w + pad;
-        if (!in_far && !in_near) {
-            return o;
+        let cached = amb_cached_valid;
+        amb_cached_valid = false;
+        var pl = amb_cached_pl;
+        var q = p.xz;
+        var wn = amb_cached_wn;
+        var wf = amb_cached_wf;
+        if (!cached || ng.y < 0.0) {
+            let r_far = amb_rect(look.lx[10].x, look.lx[10].y);
+            let r_near = amb_rect(look.lx[10].z, look.lx[10].w);
+            // Fast rectangle reject before sampling `lx_ambient_plane`: for upward-facing
+            // surfaces (`ng.y >= 0`) `q == p.xz`; for undersides `q` shifts by at most
+            // `AMB_SUN_SHIFT_MAX_M`. Skips the plane texture fetch on out-of-volume fragments.
+            let pad = select(AMB_SUN_SHIFT_MAX_M, 0.0, ng.y >= 0.0);
+            let in_far = p.x >= r_far.x - pad && p.x <= r_far.z + pad && p.z >= r_far.y - pad && p.z <= r_far.w + pad;
+            let in_near = AMB_SHADER_LEVELS > 1u && p.x >= r_near.x - pad && p.x <= r_near.z + pad && p.z >= r_near.y - pad && p.z <= r_near.w + pad;
+            if (!in_far && !in_near) {
+                return o;
+            }
+            if (!cached) {
+                pl = amb_plane(p.xz);
+            }
+            // an underside's own deck shades the ground under it, its shadow
+            // shifted away from the sun by the deck's height x cot(the sun's
+            // altitude): the sunlit ground it sees is the open ground seen from
+            // that far toward the sun (exact for a lone flat deck over flat
+            // ground). Undersides only (by -ng.y); walls read where they stand.
+            if (ng.y < 0.0) {
+                let k = look.key_dir.xyz;
+                let kh = length(k.xz);
+                let shift = min(max(world.y - pl.z, 0.0) * min(kh / max(k.y, 1e-3), AMB_SUN_SHIFT_COT_MAX), AMB_SUN_SHIFT_MAX_M) * (-ng.y);
+                q = p.xz + k.xz * (shift / max(kh, 1e-4));
+            }
+            wn = 0.0;
+            if (AMB_SHADER_LEVELS > 1u) {
+                wn = amb_edge(r_near, q);
+            }
+            wf = 0.0;
+            if (wn < 1.0) {
+                wf = amb_edge(r_far, q);
+            }
         }
-        let pl = amb_plane(p.xz);
         let h = p.y - pl.z;
         let reach = max(pl.w, 1.0);
-        // an underside's own deck shades the ground under it, its shadow
-        // shifted away from the sun by the deck's height x cot(the sun's
-        // altitude): the sunlit ground it sees is the open ground seen from
-        // that far toward the sun (exact for a lone flat deck over flat
-        // ground). Undersides only (by -ng.y); walls read where they stand.
-        var q = p.xz;
-        if (ng.y < 0.0) {
-            let k = look.key_dir.xyz;
-            let kh = length(k.xz);
-            let shift = min(max(world.y - pl.z, 0.0) * min(kh / max(k.y, 1e-3), AMB_SUN_SHIFT_COT_MAX), AMB_SUN_SHIFT_MAX_M) * (-ng.y);
-            q = p.xz + k.xz * (shift / max(kh, 1e-4));
+        if (wn < 1.0 && wf > 0.0) {
+            o.g = mix(o.g, amb_ground_level(q, h, 0u, AMB_FAR_CELL_M, reach), wf);
+            o.w = wf;
         }
-        var wn = 0.0;
-        if (AMB_SHADER_LEVELS > 1u) {
-            wn = amb_edge(r_near, q);
-        }
-        if (AMB_SHADER_LEVELS > 1u && wn >= 1.0) {
-            o.g = amb_ground_level(q, h, 1u, AMB_NEAR_CELL_M, reach);
-            o.w = 1.0;
-        } else {
-            let wf = amb_edge(r_far, q);
-            if (wf > 0.0) {
-                o.g = mix(o.g, amb_ground_level(q, h, 0u, AMB_FAR_CELL_M, reach), wf);
-                o.w = wf;
-            }
-            if (AMB_SHADER_LEVELS > 1u && wn > 0.0) {
-                o.g = mix(o.g, amb_ground_level(q, h, 1u, AMB_NEAR_CELL_M, reach), wn);
-                o.w = mix(o.w, 1.0, wn);
-            }
+        if (AMB_SHADER_LEVELS > 1u && wn > 0.0) {
+            o.g = mix(o.g, amb_ground_level(q, h, 1u, AMB_NEAR_CELL_M, reach), wn);
+            o.w = mix(o.w, 1.0, wn);
         }
     }
     return o;
@@ -239,15 +249,21 @@ fn amb_bounce(a: AmbGround, n: vec3<f32>, cloud: f32) -> vec3<f32> {
     // sun part (lx[16..18].w) leaves the known lower hemisphere as far as `amb_irradiance` kept
     // the SH there (`amb_lb_keep`) and comes back over the open share; the rig's lobe (1 - w)
     // as before with its own exitance at its share. Counted once, at the SH's own albedo.
+    // Only as far as the geometry itself faces the lower hemisphere (`lb_t`): on up-facing
+    // ground a shading normal's tilt (asphalt's relief) keeps today's light (building shade
+    // on the road is another change's).
     let lb_w = look.lx[19].w;
     if ((LB_PARTS & LB_PART_GROUND) != 0u && lb_w > 0.0) {
         let lb_sh = vec3<f32>(look.lx[16].w, look.lx[17].w, look.lx[18].w) * cloud;
         let lb_back = (1.0 - lb_w) * sun + lb_sh;
         let lb_out = (a.w * lower) * amb_lb_keep * lb_sh;
+        let lb_t = clamp((0.5 - 0.5 * amb_lb_up) / max(lower, 1e-4), 0.0, 1.0);
         if (amb_ol_on()) {
-            return share * (lb_back + amb_lobe_sky() * (1.0 - amb_vg)) - (a.w * lower) * lobe_sun - lb_out;
+            let lb_today = share * (sun + amb_lobe_sky() * (1.0 - amb_vg)) - (a.w * lower) * lobe_sun;
+            return mix(lb_today, share * (lb_back + amb_lobe_sky() * (1.0 - amb_vg)) - (a.w * lower) * lobe_sun - lb_out, lb_t);
         }
-        return share * lb_back - (a.w * lower) * min(lobe_sun, (1.0 - lb_w) * sun) - lb_out;
+        let lb_today = share * sun - (a.w * lower) * min(lobe_sun, sun);
+        return mix(lb_today, share * lb_back - (a.w * lower) * min(lobe_sun, (1.0 - lb_w) * sun) - lb_out, lb_t);
     }
 // sf:end
     if (amb_ol_on()) {
@@ -265,10 +281,16 @@ fn amb_bounce(a: AmbGround, n: vec3<f32>, cloud: f32) -> vec3<f32> {
 // term's ground share by the street's sky. Run bit: look.ao_params.w bit 2.
 var<private> amb_vg: f32 = 1.0;
 var<private> amb_occ_m: vec3<f32> = vec3<f32>(0.0);
+var<private> amb_cached_pl: vec4<f32> = vec4<f32>(0.5, 0.5, 0.0, 1.0);
+var<private> amb_cached_wn: f32 = 0.0;
+var<private> amb_cached_wf: f32 = 0.0;
+var<private> amb_cached_valid: bool = false;
 // sf:LIGHT_BALANCE+
 // (`--light-balance`) the share of the environment SH `amb_irradiance` kept on the surface
-// (1: whole, as without the volume), for `amb_bounce` to take the SH's ground out of.
+// (1: whole, as without the volume), for `amb_bounce` to take the SH's ground out of; and
+// the geometric normal's height (`amb_sample`, `amb_sample_ground`; 0, a wall, unread).
 var<private> amb_lb_keep: f32 = 1.0;
+var<private> amb_lb_up: f32 = 0.0;
 // sf:end
 
 // Every pipeline that reads the volume's levels (the city, the structures, the
@@ -293,6 +315,9 @@ fn amb_ol_on() -> bool {
 // past OL_SKIP_SHARE (an open roof or square seen from above) the street's
 // sky is not read and counts as open.
 fn amb_sample_ground(world: vec3<f32>, ng: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+// sf:LIGHT_BALANCE+
+    amb_lb_up = ng.y;
+// sf:end
     let p = world + ng * AMB_NORMAL_OFFSET_M;
     let pl = amb_plane(p.xz);
     let h = p.y - pl.z;
@@ -304,6 +329,10 @@ fn amb_sample_ground(world: vec3<f32>, ng: vec3<f32>, n: vec3<f32>) -> vec4<f32>
     if (AMB_SHADER_LEVELS > 0u && wn < 1.0) {
         wf = amb_edge(amb_rect(look.lx[10].x, look.lx[10].y), p.xz);
     }
+    amb_cached_pl = pl;
+    amb_cached_wn = wn;
+    amb_cached_wf = wf;
+    amb_cached_valid = true;
     // Single loop over height (pass 0: point height `h`; pass 1: street height `OL_GROUND_SKY_H_M`)
     // keeps only one inlined `amb_sample_at` body in the fragment shader (halving AGX VGPR pressure)
     // and skips pass 1 entirely on street/ground pixels whose height clamps to fine layer 0.
@@ -316,7 +345,7 @@ fn amb_sample_ground(world: vec3<f32>, ng: vec3<f32>, n: vec3<f32>) -> vec4<f32>
             if (!amb_ol_on()) {
                 break;
             }
-            if (!AMB_OL_STREET || (h <= 0.5 * AMB_FINE_M && OL_GROUND_SKY_H_M <= 0.5 * AMB_FINE_M && (wn >= 1.0 || wf >= 1.0))) {
+            if (!AMB_OL_STREET || ((h <= 0.5 * AMB_FINE_M || abs(h - OL_GROUND_SKY_H_M) <= 0.55) && OL_GROUND_SKY_H_M <= 0.5 * AMB_FINE_M && (wn >= 1.0 || wf >= 1.0))) {
                 amb_vg = clamp(v.x + v.z, 0.0, 1.0);
                 break;
             }
@@ -451,7 +480,12 @@ fn amb_irradiance(c: vec4<f32>, n: vec3<f32>, env: vec3<f32>) -> vec3<f32> {
         // shadowed) hidden as the sky along it is, taken from the fill it stands for
         // (so the screen-space occlusion takes its share of it too; look_light's
         // direct sum stays as it was, which keeps the compiled-out frame bit for bit).
+// sf:PHOTOREAL-
         let rim = look.rim.xyz * (max(dot(n, look.rim_dir.xyz), 0.0) * amb_rim_hidden(c, look.rim_dir.xyz));
+// sf:PHOTOREAL+
+        // (`--photoreal`) World rim is zeroed in look_light.wgsl, so drop its compensating subtraction.
+        let rim = vec3<f32>(0.0);
+// sf:end
 // sf:LIGHT_BALANCE+
         amb_lb_keep = vs + lower * amb_vg;
 // sf:end

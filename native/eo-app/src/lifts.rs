@@ -89,9 +89,22 @@ impl LiftVisuals {
             // of the doors' width to its side)
             let car = match role {
                 Role::Landing(side) => {
-                    let n = rest.len().max(1) as f64;
-                    let mid = rest.iter().fold(DVec3::ZERO, |a, v| a + DVec3::new(v.pos[0] as f64, 0.0, v.pos[2] as f64)) / n;
-                    let foot = rest.iter().map(|v| v.pos[1] as f64).fold(f64::MAX, f64::min);
+                    let (mut min_x, mut max_x) = (f64::MAX, f64::MIN);
+                    let (mut min_z, mut max_z) = (f64::MAX, f64::MIN);
+                    let mut foot = f64::MAX;
+                    for v in &rest {
+                        let (x, y, z) = (v.pos[0] as f64, v.pos[1] as f64, v.pos[2] as f64);
+                        min_x = min_x.min(x);
+                        max_x = max_x.max(x);
+                        min_z = min_z.min(z);
+                        max_z = max_z.max(z);
+                        foot = foot.min(y);
+                    }
+                    let mid = if rest.is_empty() {
+                        DVec3::ZERO
+                    } else {
+                        DVec3::new(0.5 * (min_x + max_x), 0.0, 0.5 * (min_z + max_z))
+                    };
                     let (f, r) = frame(rests[lift].yaw);
                     DVec3::new(mid.x, foot, mid.z) - f * (eo_landmarks::access::CAR_DEPTH_M * 0.5 + 0.09) - r * side * eo_landmarks::access::CAR_DOOR_M * 0.25
                 }
@@ -121,6 +134,18 @@ impl LiftVisuals {
     /// The frame's writes: the ride's car (`ride`: its lift and state) or the last one's after it, `dt` s since
     /// the last frame. Each part to write: its first vertex and its vertices; none when nothing moved.
     pub fn update(&mut self, ride: Option<(usize, eo_player::lift::CarState)>, dt: f64) -> Vec<(u32, Vec<Vertex>)> {
+        self.update_all(ride, &[], dt)
+    }
+
+    /// Sync all live interactive station shafts (`shafts`: `(primary_lift_index, CarState)`, driven
+    /// authoritatively by `eo-player` `ShaftState` including outside calls, travel, open doors, and
+    /// dwell) together with an optional legacy tower lift `ride` (`landing_doors == false`).
+    pub fn update_all(
+        &mut self,
+        ride: Option<(usize, eo_player::lift::CarState)>,
+        shafts: &[(usize, eo_player::lift::CarState)],
+        dt: f64,
+    ) -> Vec<(u32, Vec<Vertex>)> {
         let before = self.cars.clone();
         let show = |cars: &mut Vec<Option<eo_player::lift::CarState>>, shaft: &[usize], l: usize, c: Option<eo_player::lift::CarState>| {
             // one car to a shaft: the others in it out of sight
@@ -131,12 +156,23 @@ impl LiftVisuals {
             }
             cars[l] = c;
         };
+        // Interactive station shafts (`landing_doors == true`): always mirror live `eo-player` cab & door state.
+        for &(l, c) in shafts {
+            if l < self.cars.len() {
+                show(&mut self.cars, &self.shaft, l, Some(c));
+                if let Some((after_l, _, _)) = self.after {
+                    if self.shaft.get(after_l) == self.shaft.get(l) {
+                        self.after = None;
+                    }
+                }
+            }
+        }
         match (ride, self.after) {
-            (Some((l, c)), _) => {
+            (Some((l, c)), _) if l < self.cars.len() => {
                 show(&mut self.cars, &self.shaft, l, Some(c));
                 self.after = Some((l, c, 0.0));
             }
-            (None, Some((l, c, t))) => {
+            (None, Some((l, c, t))) if l < self.cars.len() => {
                 let t = t + dt;
                 if t >= DWELL_S + CLOSE_S {
                     // closed: parked behind landing doors, or out of sight
@@ -149,7 +185,7 @@ impl LiftVisuals {
                     self.after = Some((l, c, t));
                 }
             }
-            (None, None) => {}
+            _ => {}
         }
         // each shown car's pose and door openness for the city shader's lift finishes (eo-render lift_car.rs)
         if eo_landmarks::features::lift_interior() {
@@ -258,5 +294,65 @@ mod tests {
         // facing north (-z, the player's yaw pi): east (+x) is to the right
         let (f, r) = frame(std::f64::consts::PI);
         assert!((f - DVec3::new(0.0, 0.0, -1.0)).length() < 1e-9 && (r - DVec3::new(1.0, 0.0, 0.0)).length() < 1e-9, "{f} {r}");
+    }
+
+    #[test]
+    fn update_all_syncs_outside_calls_travel_and_landing_doors_per_floor() {
+        use eo_player::LiftDef;
+        let def = |id: &str, bot: f64, top: f64| LiftDef {
+            id: id.into(),
+            name: "top".into(),
+            bottom_name: "bottom".into(),
+            bottom: DVec3::new(0.0, bot, eo_player::lift::CAR_DEPTH_M * 0.5 + eo_player::lift::SILL_M),
+            bottom_yaw: 0.0,
+            top: DVec3::new(0.0, top, eo_player::lift::CAR_DEPTH_M * 0.5 + eo_player::lift::SILL_M),
+            top_yaw: 0.0,
+            speed: 1.5,
+            accel: 1.0,
+        };
+        let lifts = vec![def("muni-conc", -9.0, -4.0), def("bart-muni", -14.0, -9.0)];
+        let (f, r) = frame(0.0);
+        let door_mid = |y: f64, side: f64| {
+            DVec3::new(0.0, y, 0.0)
+                + f * (eo_landmarks::access::CAR_DEPTH_M * 0.5 + 0.09)
+                + r * side * eo_landmarks::access::CAR_DOOR_M * 0.25
+        };
+        let v = |p: DVec3| Vertex { pos: [p.x as f32, p.y as f32, p.z as f32], normal: 0, color: 0 };
+        let mut scene = Vec::new();
+        let mut parts = Vec::new();
+        // Car + right car door on lift 0 (rest at y = -9.0), plus right landing door at y = -4.0 and y = -9.0.
+        let mut push_part = |name: &str, p: DVec3| {
+            let at = scene.len() as u32;
+            scene.extend_from_slice(&[v(p), v(p + DVec3::Y), v(p + DVec3::X * 0.1)]);
+            parts.push((name.to_string(), at, 3u32));
+            at
+        };
+        let car_at = push_part("access:muni-conc:lift-car", DVec3::new(0.0, -9.0, 0.0));
+        let door_at = push_part("access:muni-conc:lift-door-r", DVec3::new(0.0, -9.0, 0.77));
+        let conc_land_at = push_part("access:muni-conc:lift-landing-r:0", door_mid(-4.0, 1.0));
+        let muni_land_at = push_part("access:muni-conc:lift-landing-r:1", door_mid(-9.0, 1.0));
+
+        let mut lv = LiftVisuals::new(&scene, &parts, &lifts);
+        let _ = lv.update_all(None, &[(0, eo_player::lift::CarState { centre: DVec3::new(0.0, -9.0, 0.0), yaw: 0.0, doors: 0.0, speed: 0.0 })], 0.0);
+
+        // 1. Cab travels up to Concourse (-4.0) after outside call -> doors still shut during travel.
+        let mid_car = eo_player::lift::CarState { centre: DVec3::new(0.0, -6.5, 0.0), yaw: 0.0, doors: 0.0, speed: 1.5 };
+        let writes = lv.update_all(None, &[(0, mid_car)], 1.0 / 60.0);
+        let car_v = &writes.iter().find(|(at, _)| *at == car_at).unwrap().1;
+        assert!((car_v[0].pos[1] as f64 - (-6.5)).abs() < 1e-4, "car should move smoothly during pickup travel");
+
+        // 2. Cab arrives at Concourse (-4.0) and opens doors (doors = 1.0): Concourse landing door opens, Muni stays shut!
+        let open_conc = eo_player::lift::CarState { centre: DVec3::new(0.0, -4.0, 0.0), yaw: 0.0, doors: 1.0, speed: 0.0 };
+        let writes = lv.update_all(None, &[(0, open_conc)], 1.0 / 60.0);
+        let door_v = &writes.iter().find(|(at, _)| *at == door_at).unwrap().1;
+        let conc_v = &writes.iter().find(|(at, _)| *at == conc_land_at).unwrap().1;
+        let muni_v = &writes.iter().find(|(at, _)| *at == muni_land_at).unwrap().1;
+        let expected_slide = r.x * eo_landmarks::access::CAR_DOOR_M * 0.5;
+        assert!((door_v[0].pos[0] as f64 - expected_slide).abs() < 1e-4, "car door must slide open");
+        assert!((conc_v[0].pos[0] as f64 - (door_mid(-4.0, 1.0).x + expected_slide)).abs() < 1e-4, "Concourse landing door must slide open");
+        assert!((muni_v[0].pos[0] as f64 - door_mid(-9.0, 1.0).x).abs() < 1e-4, "Muni landing door must stay shut");
+
+        // 3. Holding doors open over 10 s (no player movement) keeps doors open and writes nothing redundant.
+        assert!(lv.update_all(None, &[(0, open_conc)], 10.0).is_empty(), "steady open doors must stay open with zero redundant uploads");
     }
 }

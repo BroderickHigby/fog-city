@@ -1,0 +1,161 @@
+{
+ "schemaVersion": 1,
+ "asset": "crow-v1",
+ "name": "The American crow (Corvus brachyrhynchos): wings folded and spread, rigged, animated, 4 LODs each",
+ "generator": "Tripo (paid plan, owner-held; material IDs tripo_material_8f8406e3 and tripo_material_f8b18dd8)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "thirdPartyContent": false,
+ "useConditions": {
+  "aiGenerated": true,
+  "aiGenerator": "Tripo",
+  "statement": "AI-generated: made from 3D scans generated with Tripo, an AI 3D generator, on the owner's paid plan, then retopologised, rigged and animated. Under Tripo's terms (section 3.2) these models may not be used, and no third party may be permitted to use them, to develop, train or improve AI or machine-learning models that compete with Tripo (Holymolly); and the AI label they carry may not be removed, altered or obscured.",
+  "label": "each GLB's asset block: generator starts with \"Tripo (AI-generated scan); retopologised, rigged and exported with \", extras = {\"aiGenerated\": true, \"aiGenerator\": \"Tripo\"}; keep both in any re-export",
+  "terms": {
+   "url": "https://www.tripo3d.ai/terms",
+   "updated": "2026-11-13",
+   "sections": {
+    "3.2": "no removing, altering or obscuring a label, watermark or metadata that shows an output was generated or manipulated by AI; no using outputs, or permitting a third party to use them, to develop, train or improve AI that competes with Tripo (Holymolly)",
+    "5.2.2": "a paid user may publish and license the outputs"
+   }
+  },
+  "appliesTo": [
+   "crow-closed-lod0.glb",
+   "crow-closed-lod1.glb",
+   "crow-closed-lod2.glb",
+   "crow-closed-lod3.glb",
+   "crow-open-lod0.glb",
+   "crow-open-lod1.glb",
+   "crow-open-lod2.glb",
+   "crow-open-lod3.glb"
+  ]
+ },
+ "consumer": "native/eo-agents/src/creatures.rs (the creature class; every GLB read through props::read_verified_glb, which refuses a file whose bytes or SHA-256 differ from this provenance)",
+ "contract": "metres, +Y up, the animal facing +Z; one skin of deform bones only (the same 52 Bird_Rig joints, in the same order, in every LOD and in both crow meshes); one mesh node with one triangle primitive (POSITION, NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0, indices); one single-sided material, in LOD0 with embedded baseColor (JPEG), normal (PNG) and metallicRoughness (JPEG) textures, in LOD1-3 without textures (drawn with LOD0's atlas on the same UVs); sampled clips (LINEAR, STEP for a channel that holds still) in LOD0 only; every GLB carries Tripo's AI label in its asset block (generator and extras, see useConditions)",
+ "method": "voxel remesh of the rigged scan at rest, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-2 decimated from LOD0, LOD3 from a coarse 4 mm voxel copy of LOD0",
+ "sources": [
+  {
+   "file": "artifacts/tripo/crow-v1/american_crow_rigged.blend",
+   "sha256": "ed1ba1b46d5dfa1207ad2f7a2fe290301c36b4886008ef73bd598d481620d03d",
+   "bytes": 485020729,
+   "role": "the American crow: Bird_Mesh_Idle (wings folded, Tripo scan) and Bird_Mesh_Fly (wings spread, Tripo scan) on Bird_Rig (52 bones), eyelid and beak-interior meshes, actions Bird_Walk, Bird_Idle, Bird_Eat, Bird_Fly, Bird_Land, Bird_Walk_And_Fly at 24 fps; rigged and animated for the owner",
+   "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+  }
+ ],
+ "joints": {
+  "crow": [
+   "Root",
+   "Pelvis",
+   "Spine",
+   "Chest",
+   "Clavicle.L",
+   "Wing_Upper.L",
+   "Wing_Forearm.L",
+   "Feather_Sec_01.L",
+   "Feather_Sec_02.L",
+   "Wing_Hand.L",
+   "Feather_Pri_01.L",
+   "Feather_Pri_02.L",
+   "Wing_Tip.L",
+   "Clavicle.R",
+   "Wing_Upper.R",
+   "Wing_Forearm.R",
+   "Feather_Sec_01.R",
+   "Feather_Sec_02.R",
+   "Wing_Hand.R",
+   "Feather_Pri_01.R",
+   "Feather_Pri_02.R",
+   "Wing_Tip.R",
+   "Neck_01",
+   "Neck_02",
+   "Head",
+   "Beak_Lower",
+   "Beak_Upper",
+   "Eyelid_Lower.L",
+   "Eyelid_Lower.R",
+   "Eyelid_Upper.L",
+   "Eyelid_Upper.R",
+   "Tail_Base",
+   "Tail_Feather.L",
+   "Tail_Feather.R",
+   "Tail_Mid",
+   "Tail_Tip",
+   "Thigh.L",
+   "Shin.L",
+   "Tarsus.L",
+   "Foot.L",
+   "Toe_Inner.L",
+   "Toe_Mid.L",
+   "Toe_Outer.L",
+   "Toe_Back.L",
+   "Thigh.R",
+   "Shin.R",
+   "Tarsus.R",
+   "Foot.R",
+   "Toe_Inner.R",
+   "Toe_Mid.R",
+   "Toe_Outer.R",
+   "Toe_Back.R"
+  ]
+ },
+ "buildScript": "scripts/assets/animals/build-crow-v1.py",
+ "driver": "scripts/assets/animals/run-crow-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-crow-v1.py": "551833d78db7820045ae2199f10cd93f8bf78709d68dd11c86952ae0025317cb",
+  "scripts/assets/animals/run-crow-v1.py": "813b131c6a23cbc01bb0704d66ecb7c40cdb4da77288a0f38e4e224f78ce1f3b"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "reproducible": "python3 scripts/assets/animals/run-crow-v1.py --check --blender <Blender 5.3.0> rebuilds every file byte for byte",
+ "status": "candidate; in-game and blind visual review required",
+ "outputs": {
+  "crow-closed-lod0.glb": {
+   "path": "public/assets/animals/crow-closed-lod0.glb",
+   "sha256": "935246b50bb54e24b734ee563886a3b749ccf90a78d1079547449e7b2bafdc3a",
+   "bytes": 3272284,
+   "triangles": 5992
+  },
+  "crow-closed-lod1.glb": {
+   "path": "public/assets/animals/crow-closed-lod1.glb",
+   "sha256": "2947838feff48966d4dc10eb3168c35d5cc817c75df939fa2d9a6a8057d30f29",
+   "bytes": 162232,
+   "triangles": 1992
+  },
+  "crow-closed-lod2.glb": {
+   "path": "public/assets/animals/crow-closed-lod2.glb",
+   "sha256": "01f8c92848cafbad84bf61e4a6fc63fa8d52c7dbdec73c1317f933c2cdbf88a5",
+   "bytes": 69996,
+   "triangles": 592
+  },
+  "crow-closed-lod3.glb": {
+   "path": "public/assets/animals/crow-closed-lod3.glb",
+   "sha256": "4a88df4553714b040cf9a32e7cd75b249c798ace152353bbaf6ad102441a902e",
+   "bytes": 35760,
+   "triangles": 200
+  },
+  "crow-open-lod0.glb": {
+   "path": "public/assets/animals/crow-open-lod0.glb",
+   "sha256": "73c95b79395132b4eb8f467a1cdcf8efd7ee66456b7fa79f15283347e6b5e4ef",
+   "bytes": 3421056,
+   "triangles": 5994
+  },
+  "crow-open-lod1.glb": {
+   "path": "public/assets/animals/crow-open-lod1.glb",
+   "sha256": "2a3fb9a1adb64ea2b9bdba3114dff0a06ebf7a3ec9a4abf53749f56ee5e8b68f",
+   "bytes": 166240,
+   "triangles": 1993
+  },
+  "crow-open-lod2.glb": {
+   "path": "public/assets/animals/crow-open-lod2.glb",
+   "sha256": "92a6032ccfb527659b018cafc6c43e00f75405ddf97d9eff6cfcce60e026dbad",
+   "bytes": 69220,
+   "triangles": 593
+  },
+  "crow-open-lod3.glb": {
+   "path": "public/assets/animals/crow-open-lod3.glb",
+   "sha256": "1a386e00f45fd94d3ed19f3c0305c1adc4fd609951faf453cc71ec70b10628ed",
+   "bytes": 36332,
+   "triangles": 200
+  }
+ }
+}

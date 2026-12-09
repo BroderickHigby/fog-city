@@ -135,7 +135,20 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
             // (2 + metres, the sky 65504: a quarter of it is past 16000 m).
             let am = 0.25 * (t0.a + t1.a + t2.a + t3.a);
             let sky = am > 16000.0;
-            atomicAdd(&wg_hist[hb], u32(cam_meter_weight(uv) * 64.0 + 0.5));
+            var mw = cam_meter_weight(uv);
+            if (SF_PHOTO_TONEMAP) {
+                // Ground-aware center-lower metering by day (`cine.grade.w` == 0 at night and blue hour):
+                // suppress bright sky (especially overcast) so ground and foliage expose naturally
+                // without clipping cloud texture.
+                let pw = clamp(cine.grade.w, 0.0, 1.0);
+                if (pw > 0.001) {
+                    let ov = clamp(look.wx.x, 0.0, 1.0);
+                    let sky_w = mix(0.45, 0.12, ov);
+                    let ground_w = 1.0 + 0.35 * smoothstep(0.35, 0.80, uv.y) * (1.0 - 0.35 * smoothstep(0.22, 0.50, abs(uv.x - 0.5)));
+                    mw = mix(mw, mw * select(ground_w, sky_w, sky), pw);
+                }
+            }
+            atomicAdd(&wg_hist[hb], u32(mw * 64.0 + 0.5));
             if (SF_CAM_WB && !sky && am >= 2.0) {
                 // a surface lit near middle grey at the last frame's exposure, not a strong colour.
                 let cs = max(c * 0.25, vec3<f32>(0.0));
@@ -478,7 +491,25 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 let sw = f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 1u]));
                 if (tot > 32.0 * CAM_SUNLIT_W && sw > 0.5) {
                     let mean_sun = log2(0.18) + CAM_SUNLIT_EV.x + f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 2u])) / (sw * CAM_SUNLIT_EV_SCALE);
-                    let hold = smoothstep(CAM_SUNLIT_SHARE.x, CAM_SUNLIT_SHARE.y, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0);
+// sf:PHOTOREAL+
+                    // (`--photoreal`) its 0.78 hold takes precedence over `--photo-tonemap`'s shade/wet terms.
+                    let hold = smoothstep(CAM_SUNLIT_SHARE.x, CAM_SUNLIT_SHARE.y, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0) * 0.78;
+// sf:PHOTOREAL-
+                    var share_lo = CAM_SUNLIT_SHARE.x;
+                    var share_hi = CAM_SUNLIT_SHARE.y;
+                    if (SF_PHOTO_TONEMAP) {
+                        // In shade-dominated close-ups where sunlit curbs/asphalt occupy only a
+                        // small upper strip, let the camera expose naturally for the shaded subject
+                        // so sunlit edges shine cleanly instead of being squashed to mid-grey.
+                        let pw = clamp(cine.grade.w, 0.0, 1.0);
+                        share_lo = mix(share_lo, 0.34, pw);
+                        share_hi = mix(share_hi, 0.60, pw);
+                    }
+                    var hold = smoothstep(share_lo, share_hi, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0);
+                    if (SF_PHOTO_TONEMAP) {
+                        hold = hold * (1.0 - smoothstep(0.25, 0.85, clamp(look.wx.x, 0.0, 1.0)));
+                    }
+// sf:end
                     raw = mix(raw, min(raw, log2(0.18) + cine.cam1.z - mean_sun), hold);
                 }
             }
@@ -549,7 +580,11 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
         let mid = log2(0.18);
         // (`--sunlit-meter`: the dark end already given back what the hold took, as `cam_local` gives it)
         let lo0 = wa_range[0] + rel - mid;
+// sf:PHOTOREAL+
+        let lo = lo0 + st.held * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, lo0)) * (0.25 * smoothstep(-4.0, -1.6, lo0));
+// sf:PHOTOREAL-
         let lo = lo0 + st.held * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, lo0));
+// sf:end
         let hi = wa_range[1] + rel - mid;
         let top = wa_range[2] + rel - mid;
         let knee = cine.cam3.w;
@@ -569,6 +604,25 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 kh = 1.0;
                 if (top > kp + 0.5 && top < cine.cam4.y) {
                     kh = clamp((cine.cam4.y - kp) / (top - kp), 1.0, max(cine.cam4.x, 1.0));
+                }
+            } else if (SF_PHOTO_TONEMAP && cine.grade.w > 0.001 && !(hi > cine.cam3.y)) {
+                // (`--photo-tonemap`) daytime photographic highlight expansion: gentle over a
+                // 0.65 EV knee on sunlit/overcast scenes (protecting clouds & golden highlights),
+                // smoothly widening on clear shade-dominated close-ups (`mean_exp < -0.55 EV`)
+                // so sunlit curbs and streets shine cleanly while shaded foreground grass stays deep.
+                let pw = clamp(cine.grade.w, 0.0, 1.0);
+                let mean_exp = st.mean + rel - mid;
+                var shade_dom = 0.0;
+                if (mean_exp == mean_exp) {
+                    let clear_w = 1.0 - smoothstep(0.25, 0.75, clamp(look.wx.x, 0.0, 1.0));
+                    shade_dom = (1.0 - smoothstep(-1.15, -0.55, mean_exp)) * clear_w * pw;
+                }
+                let kp = mix(knee, mix(0.65, -0.94, shade_dom), pw);
+                let top_t = mix(cine.cam4.y, 5.95, shade_dom);
+                let max_e = mix(max(cine.cam4.x, 1.0), 2.56, shade_dom);
+                kh = 1.0;
+                if (top > kp + 0.5 && top < top_t) {
+                    kh = clamp((top_t - kp) / (top - kp), 1.0, max_e);
                 }
             }
         }

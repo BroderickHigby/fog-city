@@ -486,6 +486,15 @@ fn ag_ray_box(p: vec3<f32>, d: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> bool 
     return far >= max(near, 0.0);
 }
 
+fn ag_iv_active() -> bool {
+// sf:INTERIOR_VOLUMES_AGENTS+
+    return SF_INTERIOR_VOLUMES && iv_enabled();
+// sf:end
+// sf:INTERIOR_VOLUMES_AGENTS-
+    return false;
+// sf:end
+}
+
 fn ag_contact(in: AgOut, a: AgAgent) -> vec4<f32> {
     let inv = vec4<f32>(-a.rot.xyz, a.rot.w);
     let q = ag_rotate(inv, in.world - a.pos);
@@ -499,10 +508,23 @@ fn ag_contact(in: AgOut, a: AgAgent) -> vec4<f32> {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
     let l = look.key_dir.xyz;
+    var iv_sun_keep = 1.0;
+    var iv_sky_seal = 0.0;
+    var iv_weight = 0.0;
+    var iv_amb_floor = vec4<f32>(0.0);
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled()) {
+        let iv_c = iv_eval(in.world);
+        iv_sun_keep = 1.0 - iv_c.seal_sun;
+        iv_sky_seal = iv_c.seal_sky;
+        iv_weight = iv_c.weight;
+        iv_amb_floor = iv_c.ambient_floor;
+    }
+// sf:end
     var e_key = 0.0;
     var blocked = 0.0;
-    if (l.y > 0.0) {
-        e_key = dot(look.key.xyz, lum) * l.y * lk_shadow(in.world, up) * sky_cloud_transmittance(in.world) * sky_contact_shadow(in.world, up);
+    if (l.y > 0.0 && iv_sun_keep > 0.001) {
+        e_key = dot(look.key.xyz, lum) * l.y * lk_shadow(in.world, up) * sky_cloud_transmittance(in.world) * sky_contact_shadow(in.world, up) * iv_sun_keep;
         if (((a.color >> 8u) & 1u) != 0u && ag_ray_box(vec3<f32>(q.x, 0.0, q.z), ag_rotate(inv, l), vec3<f32>(-hx, h0, -hz), vec3<f32>(hx, h1, hz))) {
             // Only the first few centimetres past the footprint: beyond them
             // the cascades and the screen-space ray draw the shadow (taking
@@ -511,13 +533,27 @@ fn ag_contact(in: AgOut, a: AgAgent) -> vec4<f32> {
             blocked = 1.0 - smoothstep(0.01, 0.05, length(o));
         }
     }
-    let e_rim = dot(look.rim.xyz, lum) * max(look.rim_dir.y, 0.0);
+    let e_rim = dot(look.rim.xyz, lum) * max(look.rim_dir.y, 0.0) * (1.0 - max(1.0 - iv_sun_keep, iv_sky_seal));
     let env_i = look.ambient.w * look.env_class.w;
-    let e_ind = dot(look.hemi_sky.xyz + look.ambient.xyz + lk_sh(up) * env_i, lum) * ao_multi_bounce(ao_fetch(in.world).a);
+    var e_amb = dot(look.hemi_sky.xyz + look.ambient.xyz + lk_sh(up) * env_i, lum);
+    if (iv_sky_seal > 0.001) {
+        let iv_base = select(max(e_amb * 0.18, 0.030 / max(look.key.w, 0.25)), iv_amb_floor.w, iv_amb_floor.w > 0.0);
+        let iv_lum = max(dot(iv_amb_floor.rgb * 1.08, lum) * iv_base, 1e-4);
+        e_amb = mix(e_amb, iv_lum, iv_sky_seal);
+    }
+    let e_ind = e_amb * ao_multi_bounce(ao_fetch(in.world).a);
     let total = e_key + e_rim + e_ind;
     let share = (f * (e_rim + e_ind) + blocked * e_key) / max(total, 1e-6);
     let weight = f32(a.color & 255u) / 255.0;
-    return vec4<f32>(0.0, 0.0, 0.0, clamp(share * weight * window, 0.0, 0.98));
+    var fog_keep = 1.0;
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled()) {
+        let vd = dot(in.world - look.cam_pos.xyz, look.cam_fwd.xyz);
+        let fog = lk_smooth(look.fog.x, look.fog.y, vd) * (1.0 - iv_weight);
+        fog_keep = 1.0 - fog;
+    }
+// sf:end
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(share * weight * window * fog_keep, 0.0, 0.98));
 }
 
 // A fragment's surface, its material (the lamps' glow set), the view and the
@@ -892,6 +928,10 @@ fn pl_cluster(world: vec3<f32>) -> vec2<u32> {
     return vec2<u32>(gr.x * gr.y * gr.z + c * SKY_CLUSTER_CAP, min(sky_clusters[c], SKY_CLUSTER_CAP));
 }
 
+const PL_SHOP_KIND: u32 = 4u;
+const PL_GL_DECK_KIND: u32 = 10u;
+const PL_INTERIOR_SHADOW_KIND: u32 = 11u;
+
 fn pl_person(g: AgSurf, world: vec3<f32>) -> vec3<f32> {
     let cls = pp_class(g.s.rough);
     if (cls == PP_NONE || !sky_on(skyu.flags.x, SKY_LIGHTS) || skyu.lights.x == 0u || frame.copy_step.z > 0.5) {
@@ -901,26 +941,83 @@ fn pl_person(g: AgSurf, world: vec3<f32>) -> vec3<f32> {
     let cine = SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
     let n = g.s.n;
     let reach = select(0.0, -PP_SKIN_WRAP_REACH, cls == PP_SKIN);
+// sf:INTERIOR_VOLUMES_AGENTS+
+    let iv_pl = iv_eval(world);
+// sf:end
     var out = vec3<f32>(0.0);
     for (var k = 0u; k < cl.y; k = k + 1u) {
         let li = sky_lights[sky_clusters[cl.x + k]];
-        let d = li.pos - world;
+        if (li.kind == PL_GL_DECK_KIND) {
+            continue;
+        }
+        let d_raw = li.pos - world;
+        let r_max = max(li.range, 1e-4);
+        let d2_center = dot(d_raw, d_raw);
+        if (d2_center >= r_max * r_max) {
+            continue;
+        }
+        var d = d_raw;
+        let is_int_tube = (li.kind == PL_SHOP_KIND || li.kind == PL_INTERIOR_SHADOW_KIND) && li.cos_outer < 0.0;
+// sf:INTERIOR_VOLUMES_AGENTS+
+        if (is_int_tube && iv_enabled()) {
+            // Project onto the linear fluorescent tube segment so skin SSS wrap, cloth Charlie sheen,
+            // and hair highlights respond smoothly along full overhead station/store practicals.
+            let t_axis = select(vec3<f32>(0.0, 0.0, 1.0), iv_tube_axis(iv_pl.inv_basis, li.cos_outer), iv_pl.weight > 0.01);
+            let half_len = clamp(li.size, 0.06, 2.5);
+            let proj = clamp(dot(-d_raw, t_axis), -half_len, half_len);
+            d = d_raw + t_axis * proj;
+        }
+// sf:end
         let dist = max(length(d), 1e-3);
         let l = d / dist;
         let nl = dot(n, l);
         if (nl <= reach || (nl <= 0.0 && cls != PP_SKIN)) {
             continue;
         }
-        var e = pl_shape(li, l, dist, cine);
+        var e = 0.0;
+        if (is_int_tube) {
+            let ca = dot(-l, li.dir);
+            if (ca <= li.cos_outer) {
+                continue;
+            }
+            let r2 = d2_center / (r_max * r_max);
+            let w = clamp(1.0 - r2 * r2, 0.0, 1.0);
+            let w2 = w * w;
+            if (w2 < 0.015) {
+                continue;
+            }
+            let d2_tube = max(dot(d, d) + 0.06, 0.16);
+            e = li.intensity * smoothstep(li.cos_outer, li.cos_inner, ca) * w2 / d2_tube;
+            if (LS_SHADER && li.pad >= 1.0) {
+                e = e * g.s.ao * ls_light_visibility(u32(li.pad) - 1u, world, g.n);
+            } else {
+                e = e * mix(1.0, g.s.ao, 0.68);
+            }
+            let cap_e = 6.0 / max(look.key.w, 0.20);
+            e = min(e, cap_e);
+        } else {
+            e = pl_shape(li, l, dist, cine);
+            if (e <= 0.0) {
+                continue;
+            }
+            if (LS_SHADER && li.pad >= 1.0) {
+                e = e * ls_light_visibility(u32(li.pad) - 1u, world, g.n);
+            }
+        }
         if (e <= 0.0) {
             continue;
         }
-        if (LS_SHADER && li.pad >= 1.0) {
-            e = e * ls_light_visibility(u32(li.pad) - 1u, world, g.n);
-        }
         out = out + pp_lobes(g, cls, l, nl, li.color * e);
     }
-    return out * (1.0 - lk_fog_out);
+    var fog_keep = 1.0 - lk_fog_out;
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled() && (iv_pl.flags & IV_DEPTH_HAZE) != 0u && iv_pl.haze_params.w > 0.0 && iv_pl.weight > 0.01) {
+        let iv_dist = length(world - look.cam_pos.xyz);
+        let iv_h = clamp((1.0 - exp(-iv_dist * iv_pl.haze_params.w)) * iv_pl.weight, 0.0, 0.72);
+        fog_keep = fog_keep * (1.0 - iv_h);
+    }
+// sf:end
+    return out * fog_keep;
 }
 
 // ---- the ground's light on a person (`--people-bounce`; agents.rs `SF_PEOPLE_BOUNCE`) ----
@@ -994,6 +1091,17 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
 // What the measured ground adds to a person's fragment (outgoing radiance,
 // before the fog; may be negative where the ground is darker than the rig's).
 fn pb_person(g: AgSurf, world: vec3<f32>, foot: vec3<f32>) -> vec3<f32> {
+    var iv_pb_keep = 1.0;
+// sf:INTERIOR_VOLUMES_AGENTS+
+    if (iv_enabled()) {
+        // Inside sky-sealed interior volumes `look_light` already replaced the outdoor ground lobe
+        // with `iv.ambient_floor`, so skip subtracting outdoor `look.hemi_ground` here.
+        iv_pb_keep = 1.0 - iv_eval(world).seal_sky;
+        if (iv_pb_keep <= 0.005) {
+            return vec3<f32>(0.0);
+        }
+    }
+// sf:end
     let lg = pb_ground(foot);
     if (lg.w <= 0.0) {
         return vec3<f32>(0.0);
@@ -1013,7 +1121,7 @@ fn pb_person(g: AgSurf, world: vec3<f32>, foot: vec3<f32>) -> vec3<f32> {
     if (frame.copy_step.z < 0.5) {
         ao = ao * ao_multi_bounce(ao_fetch(world).a);
     }
-    return (measured - rig) * lg.w * diffuse / LK_PI * (vec3<f32>(1.0) - fss) * ao;
+    return (measured - rig) * lg.w * iv_pb_keep * diffuse / LK_PI * (vec3<f32>(1.0) - fss) * ao;
 }
 
 // Every agent but those in a tunnel's bore: the city's light rig (look_light.wgsl).
@@ -1105,13 +1213,18 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         let grime = clamp((g.s.rough - materials[in.material].params.x) / 0.4, 0.0, 1.0);
         sky_coat = 1.0;
         sky_coat_rough = mix(AG_CINE_COAT_ROUGH, AG_CINE_COAT_GRIME_ROUGH, grime);
-        if (SF_AAA_BRDF) {
+        if (SF_AAA_BRDF && !SF_REF_LOOKDEV) {
             // Tokuyoshi-Kaplanyan specular AA + grazing broadening on vehicle paint clearcoat
             // so curved fenders/panels never throw sub-pixel night streetlight fireflies.
             let graz = pow(1.0 - max(dot(g.n, g.v), 0.0), 3.0);
             let cr_base = max(sky_coat_rough, mix(0.085, 0.16, graz));
             sky_coat_rough = sqrt(min(cr_base * cr_base + min(0.5 * aaa_dn, 0.18), 1.0));
             g.s.rough = sqrt(min(g.s.rough * g.s.rough + min(0.5 * aaa_dn, 0.18), 1.0));
+        } else if (SF_AAA_BRDF && SF_REF_LOOKDEV) {
+            // (`--ref-lookdev`) Keep true mirror-gloss automotive clearcoat with tight normal-variance AA.
+            let cr_base = max(sky_coat_rough, 0.032);
+            sky_coat_rough = sqrt(min(cr_base * cr_base + min(0.28 * aaa_dn, 0.06), 1.0));
+            g.s.rough = sqrt(min(g.s.rough * g.s.rough + min(0.35 * aaa_dn, 0.10), 1.0));
         }
     }
     // (`--car-materials`) the cars' own materials and lamps: the surface and
@@ -1133,7 +1246,13 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         sky_coat_rough = g.s.rough;
     }
     // (`--people-shading`) a person's skin, cloth and hair; compiled out without it.
-    let is_person = ag_pipe_people() && (g.m.flags & AG_M_ATLAS) != 0u && ag_models[ag_agents[in.agent].model].model_class == AG_PERSON; // (`AG_PIPE`)
+    let is_person_model = ag_pipe_people() && ag_models[ag_agents[in.agent].model].model_class == AG_PERSON;
+    // Universal grounded shoe-sole contact AO under unified InteriorVolume lighting.
+    if (ag_iv_active() && is_person_model) {
+        let h_foot = max(in.world.y - ag_agents[in.agent].pos.y, 0.0);
+        g.s.ao = g.s.ao * mix(0.58, 1.0, smoothstep(0.0, 0.22, h_foot));
+    }
+    let is_person = is_person_model && (g.m.flags & AG_M_ATLAS) != 0u; // (`AG_PIPE`)
     let person = SF_PEOPLE_SHADING && is_person;
     if (person && pp_class(g.s.rough) == PP_SKIN) {
         lk_vis_wrap = PP_SKIN_WRAP_REACH; // the key's visibility past the terminator, for the band's tail
@@ -1219,6 +1338,32 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
     // (`--people-bounce`) the ground round the feet in place of the rig's ground lobe; compiled out without it.
     if (SF_PEOPLE_BOUNCE && is_person) {
         c = vec4<f32>(max(c.rgb + pb_person(g, in.world, ag_agents[in.agent].pos) * (1.0 - lk_fog_out), vec3<f32>(0.0)), c.a);
+    }
+    // Legacy hardcoded Embarcadero Station character fill: strictly gated behind `!ag_iv_active()`
+    // (`--no-interior-volumes` kill-switch). When `--interior-volumes` is active, characters shade
+    // directly through unified `look_light()` + `InteriorVolume` + clustered practicals + `foot_ao`.
+    if (!ag_iv_active() && SF_LANDMARK_ACCESS && is_person_model) {
+        let ap = ag_agents[in.agent].pos;
+        if (ap.x > 1870.0 && ap.x < 2095.0 && ap.z > -1755.0 && ap.z < -1530.0 && ap.y < 1.2) {
+            let sub_w = smoothstep(0.8, -1.6, ap.y);
+            if (sub_w > 0.001) {
+                let h_foot = max(in.world.y - ap.y, 0.0);
+                let foot_ao = mix(0.46, 1.0, smoothstep(0.0, 0.24, h_foot))
+                    * mix(0.86, 1.0, smoothstep(0.0, 0.55, h_foot));
+                let l_top = normalize(vec3<f32>(0.22, 0.94, -0.24));
+                let ndl_wrap = 0.52 + 0.48 * clamp(dot(g.n, l_top) * 0.65 + 0.35, 0.0, 1.0);
+                let overhead = vec3<f32>(1.01, 1.00, 0.96) * (1.42 * ndl_wrap);
+                let floor_bounce = vec3<f32>(0.92, 0.93, 0.96) * (0.34 + 0.24 * max(-g.n.y, 0.0));
+                let wall_fill = vec3<f32>(0.97, 0.96, 0.93) * (0.28 * (1.0 - abs(g.n.y)));
+                let st_irrad = overhead + floor_bounce + wall_fill;
+                let char_ao = g.s.ao * foot_ao;
+                let diff_c = g.s.albedo * (1.0 - g.s.metal) * st_irrad * char_ao;
+                let f0_p = mix(vec3<f32>(0.04), g.s.albedo, g.s.metal);
+                let r_p = clamp(g.s.rough, 0.24, 0.96);
+                let spec_c = vec3<f32>(1.01, 1.00, 0.96) * lk_ggx(g.n, g.v, l_top, f0_p, r_p) * (0.90 * max(dot(g.n, l_top), 0.0) * char_ao);
+                c = vec4<f32>(mix(c.rgb, diff_c + spec_c + g.m.emissive.rgb, sub_w), c.a);
+            }
+        }
     }
     return c;
 }
@@ -1625,7 +1770,13 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         // Shade the upper half of wheels/tyres tucked inside the wheel well.
         occ = mix(1.0, 0.36, smoothstep(0.15, 0.85, (local.y - piv.y) / r));
     }
-    occ = min(occ, mix(1.0, 0.16, smoothstep(0.05, 0.65, -nb.y)));
+    occ = min(occ, mix(1.0, select(0.16, 0.10, SF_REF_LOOKDEV), smoothstep(select(0.05, -0.02, SF_REF_LOOKDEV), select(0.65, 0.52, SF_REF_LOOKDEV), -nb.y)));
+    if (SF_REF_LOOKDEV) {
+        // (`--ref-lookdev`) Grounded lower-body cavity & under-bumper self-occlusion so parked and
+        // moving cars anchor into dark contact shadows instead of glowing uniformly at the rocker line.
+        let ground_h = local.y - (piv.y - r);
+        occ = occ * mix(0.42, 1.0, smoothstep(0.08, 0.52, ground_h));
+    }
     (*g).s.ao = (*g).s.ao * clamp(occ, 0.0, 1.0);
     if (lamp != 0u) {
         // Lamps (lit as ag_lamp lights them): LED colours, the LEDs' structure.
@@ -1694,7 +1845,7 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         if (role != AG_ROLE_LIVERY) {
             (*g).s.metal = AG_CAR_FLAKE_METAL * flake;
         }
-        (*g).s.rough = ag_car_aa(max((*g).s.rough, 0.3), d.dn);
+        (*g).s.rough = ag_car_aa(max((*g).s.rough, select(0.3, 0.22, SF_REF_LOOKDEV)), d.dn);
         // the base coat's diffuse at the facades' class (as the street round it
         // is lit), its reflections and the lacquer's at the painted-metal class.
         sky_coat_env = ST_ENV_PAINTED_METAL;
@@ -1703,14 +1854,31 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         // the base's); between the particles the lacquer stays a lacquer,
         // only a little hazier (not a glossy 0.35 lobe a lamp's highlight
         // would spread across the film).
-        sky_coat = 1.0 - AG_CAR_FILM_COVER * grime;
-        let coat = mix(mix(AG_CAR_COAT_NEW, AG_CAR_COAT_OLD, age), AG_CAR_COAT_FILMED, grime);
+        sky_coat = 1.0 - select(AG_CAR_FILM_COVER, 0.42, SF_REF_LOOKDEV) * grime;
+        let coat = select(
+            mix(mix(AG_CAR_COAT_NEW, AG_CAR_COAT_OLD, age), AG_CAR_COAT_FILMED, grime),
+            mix(mix(0.022, 0.056, age), 0.10, grime),
+            SF_REF_LOOKDEV,
+        );
         sky_coat_rough = ag_car_aa(mix(coat, AG_CAR_GLASS_COAT_ROUGH, wet * smoothstep(0.3, 0.8, nb.y)), d.dn);
         k.far = 1u;
         k.far_rough = ag_car_aa(sky_coat_rough, AG_CAR_FAR_AA * d.dn);
         if (ag_car_finish_on()) {
             ag_cf_paint(g, &k, local, nb, h, age, rain, drop, select(flake, 0.0, role == AG_ROLE_LIVERY), d, role == AG_ROLE_LIVERY);
         }
+// sf:PHOTOREAL+
+        // Applied AFTER `ag_cf_paint` so orange-peel/bead roughening never dulls wet car clearcoat,
+        // driven off global `skyu.wet.x` even when `--car-wet` is off (card5 drizzle: `wet=0.47`).
+        let wet_car = smoothstep(0.08, 0.45, wet);
+        let dry_coat = clamp(sky_coat + 0.14 * (1.0 - grime), 0.0, 1.0);
+        sky_coat = mix(dry_coat, 0.96, wet_car * 0.86);
+        let target_cr = mix(min(sky_coat_rough * 0.80, 0.055), 0.024, wet_car);
+        sky_coat_rough = ag_car_aa(target_cr, d.dn);
+        k.far_rough = ag_car_aa(sky_coat_rough, AG_CAR_FAR_AA * d.dn);
+        if (wet_car > 0.01) {
+            (*g).s.albedo = (*g).s.albedo * mix(1.0, 0.78, wet_car);
+        }
+// sf:end
         return k;
     }
     switch role {
@@ -1766,6 +1934,14 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
             if (ag_car_finish_on() && role != AG_ROLE_LENS) {
                 ag_cf_glass(g, &k, local, nb, md, age, dirt, rain, drop, d);
             }
+// sf:PHOTOREAL+
+            // Deep automotive glass tint & rain-washed glossy rear windscreen clarity in drizzle (card5)
+            let wet_g = smoothstep(0.08, 0.45, wet);
+            (*g).m.thin_absorption = clamp(absorb * mix(1.18, 1.24, wet_g), absorb, 0.94);
+            sky_coat_rough = ag_car_aa(mix(AG_CAR_GLASS_COAT_ROUGH + 0.02 * dirt * age, 0.020, wet_g), d.dn);
+            k.far_rough = mix(k.far_rough, sky_coat_rough, 0.65 + 0.35 * wet_g);
+            k.fx.z = k.fx.z * mix(1.0, 0.25, wet_g);
+// sf:end
         }
         case 3u: {
             // Rubber: the sidewall's raised lettering on the outer face, road
@@ -1817,6 +1993,13 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
                 (*g).s.rough = mix((*g).s.rough, AG_CF_WET_RUBBER_ROUGH, wet);
             }
             (*g).s.ao = (*g).s.ao * mix(0.55, 1.0, smoothstep(0.55, 0.95, rr));
+// sf:PHOTOREAL+
+            // Deep carbon-black tire rubber & wheel-arch grounding (kills chalky grey tires in card3/card5)
+            let wet_t = smoothstep(0.08, 0.45, wet);
+            (*g).s.albedo = (*g).s.albedo * mix(0.72, 0.44, wet_t);
+            (*g).s.rough = mix((*g).s.rough, min((*g).s.rough, 0.24), wet_t * 0.82);
+            (*g).s.ao = (*g).s.ao * mix(0.60, 1.0, smoothstep(0.45, 0.92, rr));
+// sf:end
         }
         case 4u: {
             let rear = local.z < md.center.z;
@@ -2050,6 +2233,12 @@ fn ag_car_finish(c_in: vec4<f32>, k: AgCar, world: vec3<f32>, g: AgSurf, local: 
             let u = ag_cf_cell_hash(local, px, 11.0);
             far = far * mix(1.0, select(0.25, 4.0, u < 0.2), k.fx.w * ag_cf_resolved(px));
         }
+// sf:GARAGE_LIGHTS+
+        if (SF_REF_LOOKDEV) {
+            // (`--ref-lookdev`) Attenuate far outdoor streetlamp reflections on parked cars inside covered garages.
+            far = far * gl_e_last;
+        }
+// sf:end
     }
     if (k.glass) {
         let a = max(c.a, 0.02);
@@ -2377,7 +2566,8 @@ fn ag_cf_grime(s: ptr<function, Surface>, local: vec3<f32>, nb: vec3<f32>, piv: 
     let lie = st_noise(local.xz / 0.5 + vec2<f32>(dirt * 7.0, 3.1));
     let film = dirt * AG_CF_DUST_COVER * smoothstep(0.5, 0.85, nb.y) * (0.6 + 0.8 * lie);
     let cover = clamp(max(max(band, wake), run) * AG_CF_FILM_COVER, 0.0, 1.0);
-    (*s).albedo = mix((*s).albedo, AG_CF_ROAD_FILM, cover);
+    let film_col = select(AG_CF_ROAD_FILM, AG_CF_ROAD_FILM * 0.32, SF_REF_LOOKDEV);
+    (*s).albedo = mix((*s).albedo, film_col, cover);
     (*s).albedo = mix((*s).albedo, WX_CAR_DUST, clamp(film, 0.0, 1.0));
     (*s).albedo = mix((*s).albedo, WX_CAR_GRIME, clamp(ring * WX_CAR_GRIME_COVER, 0.0, 1.0));
     // the film's haze on the lacquer follows the cover without its drips and streaks
@@ -2443,7 +2633,7 @@ fn ag_cf_paint(g: ptr<function, AgSurf>, k: ptr<function, AgCar>, local: vec3<f3
         sky_coat = sky_coat * (1.0 - 0.9 * failed);
     }
     // orange peel (a 4 mm ripple: under a pixel at the cards' distances) as the lacquer's wider lobe
-    sky_coat_rough = sky_coat_rough + AG_CF_PEEL_ROUGH;
+    sky_coat_rough = sky_coat_rough + select(AG_CF_PEEL_ROUGH, AG_CF_PEEL_ROUGH * 0.35, SF_REF_LOOKDEV);
     if (rain > 0.0) {
         // beads: their lenses where a pixel resolves them; a wider lobe and the lamps' speckle where not
         let unres = 1.0 - ag_cf_keep(AG_CF_BEAD_M, d.px);
@@ -2511,12 +2701,18 @@ fn ag_cf_light(c: vec4<f32>, k: AgCar, world: vec3<f32>, local: vec3<f32>, g: Ag
     let l = look.key_dir.xyz;
     if (k.fx.z > 0.0) {
         // the dust film: single scattering of the sky round it and the sun (its visibility as look_light found it)
-        let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, g.n.y * 0.5 + 0.5) + look.ambient.xyz;
+        var hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, g.n.y * 0.5 + 0.5) + look.ambient.xyz;
         let ct = dot(-l, g.v);
         let gg = AG_CF_HAZE_G;
         let hb = max(1.0 + gg * gg - 2.0 * gg * ct, 1e-4);
         let hg = (1.0 - gg * gg) / (hb * sqrt(hb));
-        let sun = look.key.xyz * lk_key_vis * max(dot(g.n, l), 0.0) * hg;
+        var sun = look.key.xyz * lk_key_vis * max(dot(g.n, l), 0.0) * hg;
+// sf:GARAGE_LIGHTS+
+        if (SF_REF_LOOKDEV) {
+            hemi = hemi * gl_e_last;
+            sun = sun * gl_e_last;
+        }
+// sf:end
         let veil = k.fx.z * (hemi * g.s.ao + sun) / LK_PI * (1.0 - ag_car_fog(world, g.m));
         o = vec4<f32>(o.rgb + veil, o.a); // (the glass's blend keeps it whole: `ag_car_finish` divides by the alpha)
     }

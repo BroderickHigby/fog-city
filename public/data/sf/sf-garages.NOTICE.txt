@@ -14,7 +14,7 @@ Inputs (in this folder):
   sf-parking-osm.json.gz   sha256 6ddc11b90e42dcdfe2dbf5d18a53e4d8e8083c1bf8a3075ba923d6033926fbe2
   sf-parking.json.gz       sha256 7504fa571c172a51bb6e3dad605a3ff55b7106e4a8ede01bb4e2299b9b7dde9f
 Produced by:   scripts/world-data/build-sf-garages.py (sf-garages-v1)
-Output sha256: 7d215bfb527a8ac692cb41fe47615ce23adcef36cc0a5f892b499b59698053c6 (sf-garages.json.gz)
+Output sha256: d33b34485a9e9f7d438c7cf39f4c17b7f89237d8cd6c67b0840c6a01f2cc8c15 (sf-garages.json.gz)
 
 Kept: 154 garage buildings (103 multi-storey, 8 rooftop, 7 underground, 36 unknown); 52 with mapped entrances (96 entrances); 13 matched to an SFMTA garage or lot with its capacity.
 Surveyed floor-to-floor: {'garages': 23, 'quartiles': [2.767, 3.0, 3.167]} (height / levels, the extract's 3.2 m default left out).

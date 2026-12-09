@@ -49,7 +49,7 @@ pub fn wgsl() -> String {
         SCENE_METER_BINS,
         SCENE_METER_BINS_PER_EV,
         SCENE_METER_LO_EV,
-        include_str!("../look_meter.wgsl")
+        crate::wgsl!("../look_meter.wgsl")
     )
 }
 
@@ -141,6 +141,22 @@ impl SceneMeter {
         self.collect(device);
     }
 
+    /// Harvest any already-completed readbacks without ever blocking on the GPU
+    /// (used inside enclosed underground stations where `StationZone` supplies a
+    /// fixed exposure and the meter reading is discarded).
+    pub fn poll_nonblocking(&self, device: &wgpu::Device) {
+        for s in &self.slots {
+            let s = s.lock().unwrap();
+            if s.stage.load(Ordering::Acquire) == 1 {
+                s.stage.store(2, Ordering::Release);
+                let flag = s.stage.clone();
+                s.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| flag.store(if r.is_ok() { 3 } else { 4 }, Ordering::Release));
+            }
+        }
+        let _ = device.poll(wgpu::PollType::Poll);
+        self.collect(device);
+    }
+
     /// Make sure the coming frame has a free readback slot when its reading is
     /// needed (`must`: the first frame of a new view): with every slot in flight
     /// (a loop running ahead of the GPU) wait for them. Otherwise a frame with no
@@ -209,12 +225,20 @@ impl SceneMeter {
     /// (`--auto-exposure-v2`) As `set_prior`, enabling smooth lower-center Gaussian weighting
     /// (`grey.z = 1.0`) when `v2` is true, or delegating bit-identically to `set_prior` when false.
     pub fn set_prior_v2(&self, queue: &wgpu::Queue, prior: f64, v2: bool) {
+        self.set_prior_photo(queue, prior, v2, 0.0);
+    }
+
+    /// (`--photo-tonemap`) As `set_prior_v2`, passing overcast weight (`photo_overcast` in `0..=1`,
+    /// `0.0` when `--photo-tonemap` is off) in `grey.w` so bright overcast skies do not under-expose
+    /// ground luminance. Bit-identical to `set_prior_v2` when `photo_overcast <= 0.0`.
+    pub fn set_prior_photo(&self, queue: &wgpu::Queue, prior: f64, v2: bool, photo_overcast: f32) {
         if !v2 {
             self.set_prior(queue, prior);
             return;
         }
         let grey = (0.18 * 0.6 / prior.max(1e-12)) as f32;
-        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, 0.0, 1.0, 0.0]));
+        let ov = photo_overcast.clamp(0.0, 1.0);
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, 0.0, 1.0, ov]));
     }
 
     /// The reading the coming frame's exposure uses: the newest of frame `need`

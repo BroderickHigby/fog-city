@@ -1,14 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["eo-data", "eo-assets", "eo-kit", "eo-street", "eo-streetscape", "eo-render", "eo-app", "eo-sim", "eo-player", "eo-ui", "eo-look", "eo-agents", "eo-props", "eo-net", "eo-server", "eo-water", "eo-sky", "eo-landmarks", "eo-audio", "eo-farshore", "eo-structures", "eo-hills", "eo-race", "eo-fares", "eo-radio", "eo-progress"]
+members = ["eo-data", "eo-assets", "eo-kit", "eo-street", "eo-streetscape", "eo-render", "eo-app", "eo-sim", "eo-player", "eo-ui", "eo-look", "eo-agents", "eo-props", "eo-net", "eo-server", "eo-water", "eo-sky", "eo-landmarks", "eo-audio", "eo-farshore", "eo-structures", "eo-hills", "eo-race", "eo-fares", "eo-radio", "eo-progress", "eo-builtin"]
 exclude = ["vendor"]
 
 [workspace.package]
 license = "Apache-2.0"
 
-# wgpu-hal with one change to the Metal backend: a shader module labelled
+# wgpu-hal with two changes to the Metal backend: a shader module labelled
 # "[relaxed-math]" is compiled in Metal's relaxed math mode instead of fast
-# math (the agents' draw shader; see vendor/wgpu-hal/EARTH-ONLINE.md).
+# math (the agents' draw shader), and pipelines can be built on worker threads
+# (eo-render pipeline_threads.rs; see vendor/wgpu-hal/EARTH-ONLINE.md).
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }
 
@@ -17,3 +18,7 @@ debug = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.test]
+opt-level = 1
+debug = "line-tables-only"

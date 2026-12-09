@@ -44,10 +44,10 @@ pub use eo_look::shadow::{FAR_MAP_SIZE, FAR_RING_RADIUS_M};
 use std::sync::{Mutex, OnceLock};
 
 /// The lookup (look_light.wgsl `lk_shadow` and water.wgsl `w_shadow` call it).
-pub const WGSL: &str = include_str!("far_shadow.wgsl");
-const CULL_WGSL: &str = include_str!("far_shadow_cull.wgsl");
-const CELL_WGSL: &str = include_str!("hlod_far_shadow.wgsl");
-const OBJECT_WGSL: &str = include_str!("look_shadow_draw.wgsl");
+pub const WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("far_shadow.wgsl"));
+const CULL_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("far_shadow_cull.wgsl"));
+const CELL_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_far_shadow.wgsl"));
+const OBJECT_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("look_shadow_draw.wgsl"));
 
 /// The maps' depth format (the cascades', 16-bit: 8 km of light-space depth in
 /// steps under 0.2 m against texels of 0.2-2 m and their bias).

@@ -132,6 +132,21 @@ fn vol_atmo_sky(d: vec3<f32>) -> vec3<f32> {
     let lc = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
     let gex = clamp((c.g - max(c.r, c.b)) / max(c.g, 1e-6) * 12.0, 0.0, 0.9);
     c = mix(c, lc * vec3<f32>(1.08, 0.99, 0.86), gex);
+    if (SF_PHOTOREAL) {
+        // (`--photoreal`) Natural California coastal Rayleigh sky: keep clear midday sky crisp
+        // without pale cyan washout (card1), while moderating zenith saturation into coastal
+        // blue-slate under partly-cloudy coastal cumulus (`skyu.cloud0.z` / `skyu.prev_eye.w`).
+        let clear_day = smoothstep(0.35, 0.65, skyu.atmo.y) * (1.0 - clamp(skyu.atmo3.x * 4.0, 0.0, 1.0)) * smoothstep(0.03, 0.26, d.y);
+        if (clear_day > 0.001) {
+            let cu_cov = clamp(max(skyu.cloud0.z, skyu.prev_eye.w), 0.0, 1.0);
+            let cu_k = smoothstep(0.15, 0.65, cu_cov);
+            let l_sky = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let c_cob = c * mix(vec3<f32>(0.68, 0.95, 1.26), vec3<f32>(0.84, 0.96, 1.12), cu_k);
+            let l_cob = max(dot(c_cob, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-6);
+            let c_deep = c_cob * ((l_sky * mix(0.73, 0.86, cu_k)) / l_cob);
+            c = mix(c, c_deep, clear_day * mix(0.78, 0.56, cu_k));
+        }
+    }
     // no shift of green's excess into red and blue (it drew a magenta stripe over a
     // khaki one); the aerosol's colour in the tables fixes the cause.
     // the Earth's shadow and the pink belt over it, opposite a sun from 3 deg up
@@ -600,7 +615,8 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     // the horizon in that azimuth.
     let urban = VOL_AIR_URBAN_EXT_KM * 0.001 * vol_air_mean_exp(eye_y * 0.001, (eye_y + dir.y * dl) * 0.001, VOL_AIR_URBAN_H_KM);
     let golden = skyu.atmo3.y * VOL_CINE_GOLDEN_GAIN * vol_cine_low_sun() * vol_cine_density(eye_y, eye_y + dir.y * dl);
-    let tau_x = (urban + golden) * dl;
+    let near_ap = select(1.0, smoothstep(35.0, 260.0, dl), SF_PHOTOREAL);
+    let tau_x = select((urban + golden) * dl, (0.45 * urban + 0.55 * golden) * dl * near_ap, SF_PHOTOREAL);
     if (tau_x > 1e-5) {
         let tg = exp(-tau_x * skyu.atmo_s.rgb);
         let col = vol_air_cine_sky(dir);
@@ -624,7 +640,8 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     let above_top = smoothstep(skyu.cloud0.y, skyu.cloud0.y + 100.0, eye_y);
     let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
     let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
-    var colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
+    let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.97, 0.995, 1.03), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.78, ph_ov_d), SF_PHOTOREAL);
     if (above_top > 0.0) {
         colw = mix(colw, mix(vec3<f32>(cl), vol_atmo_sky(dh_dir), skyu.atmo2.y), above_top);
     }
@@ -656,7 +673,15 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let lo_y = min(eye_y, y1);
         let hi_y = max(eye_y, y1);
         let inside = select(clamp((ptop - lo_y) / max(hi_y - lo_y, 1e-3), 0.0, 1.0), 1.0, hi_y <= ptop);
-        wv = skyu.atmo3.x * wk * vol_veil_scale() * (1.0 - exp(-3.0 * dist * inside / max(skyu.atmo3.w, 1.0)));
+        let drizzle_near = select(1.0, smoothstep(18.0, 85.0, dist), SF_PHOTOREAL && skyu.atmo3.w > 1200.0);
+        wv = skyu.atmo3.x * wk * vol_veil_scale() * drizzle_near * (1.0 - exp(-3.0 * dist * inside / max(skyu.atmo3.w, 1.0)));
+        if (SF_PHOTOREAL && skyu.wet.x > 0.02 && skyu.atmo.y > 0.02) {
+            // Subtle cool coastal drizzle mist veil on far Embarcadero skyline (`dist > 105 m`
+            // so midground median palm trunks/crowns stay crisp dark wet olive; Card 5 Pin 9).
+            let mist_far = smoothstep(105.0, 340.0, dist) * smoothstep(0.08, 0.45, skyu.wet.x) * inside;
+            let mist_w = 0.21 * mist_far * smoothstep(0.02, 0.14, skyu.atmo.y);
+            wv = clamp(wv + mist_w * (1.0 - wv), 0.0, 0.92);
+        }
     }
     // (`--look cinematic` keeps its own golden haze below: stage L4's in-scatter and the
     // volume's would both add the sun's phase)
@@ -674,7 +699,8 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let above_top = smoothstep(skyu.cloud0.y, skyu.cloud0.y + 100.0, eye_y);
         let cw0 = mix(skyu.amb_base.xyz, skyu.amb_top.xyz, 0.5) * 0.9;
         let cl = dot(lk_sky_dome(dh_dir), vec3<f32>(0.2126, 0.7152, 0.0722));
-        var colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
+        let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
+        var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.99, 1.00, 1.015), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.86, ph_ov_d), SF_PHOTOREAL);
         if (above_top > 0.0) {
             let cs = vol_atmo_sky(dh_dir);
             colw = mix(colw, mix(vec3<f32>(cl), cs, skyu.atmo2.y), above_top);
@@ -751,7 +777,8 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     // dome's low sky is ~1.4 x as bright as the bank the volume draws there.
     // x 0.6: at 0.7 fogged far land read ~1.4 x (linear) the fog sky drawn just above it, at 0.5
     // it stood dark against it.
-    var colw = mix(cw0, vec3<f32>(cl) * vec3<f32>(0.98, 1.0, 1.02), 0.7) * 0.6;
+    let ph_ov_d = smoothstep(0.04, 0.18, skyu.atmo.y);
+    var colw = mix(cw0, vec3<f32>(cl) * select(vec3<f32>(0.98, 1.0, 1.02), vec3<f32>(0.97, 0.995, 1.03), SF_PHOTOREAL), 0.7) * select(0.6, mix(0.60, 0.78, ph_ov_d), SF_PHOTOREAL);
     // seen from above, the fog is its sunlit top: the dome's low-sky brightness, neutral
     if (skyu.atmo2.x > 0.5) {
         // the sky's own horizon colour (its blue-white), so the fog sea meets the sky with no hue step
@@ -2628,7 +2655,27 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let veil = select(1.0 - exp(-dist / 9000.0), 1.0, dist > 1e8);
         // x 0.4 over the ground and the water (the city's glow scattered in over the
         // bay drew it glowing brown, as bright as the horizon sky)
-        L = L + sky_city_glow(dir, eye, skyu.amb_top.w) * veil * select(0.4, 1.0, dist > 1e8) * mix(1.0, T, 0.5);
+        let dn_g = select(0.0, smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0)) * (1.0 - smoothstep(-0.20, -0.10, skyu.atmo.y)), SF_PHOTOREAL);
+        let glow_k = select(select(0.4, 1.0, dist > 1e8), select(mix(0.4, 0.14, dn_g), mix(1.0, 0.02, dn_g), dist > 1e8), SF_PHOTOREAL);
+        L = L + sky_city_glow(dir, eye, skyu.amb_top.w) * veil * glow_k * mix(1.0, T, 0.5);
+    }
+    if (SF_PHOTOREAL && d <= 0.0 && dist > 1e8) {
+        // (`--photoreal`) Keep clear deep-night sky authentic obsidian-navy rather than bright slate-blue.
+        // Preserve `T + tdisc == T_cloud` so `sky_resolve.wgsl::rs_soft_twi_cloud` never misclassifies
+        // the darkened clear sky as a night cloud (`raw_cov_n`) and dissolves it back to full dome/glow.
+        // Safe at `atmo.y < -0.12` because `sky_resolve.wgsl` gates solar disc/corona on `el_s > -0.015`.
+        let dn_s = smoothstep(0.45, 0.85, skyu.night.z) * (1.0 - clamp(skyu.atmo3.x * 2.0, 0.0, 1.0)) * (1.0 - smoothstep(-0.20, -0.12, skyu.atmo.y));
+        if (dn_s > 0.001) {
+            let dark_w = 0.94 * dn_s;
+            tdisc = clamp(tdisc + T * dark_w, 0.0, 1.0);
+            T = T * (1.0 - dark_w);
+        }
+        // (`--photoreal`) Luminous neutral silver-white SF coastal overcast sky under dense daytime decks.
+        let ov_sky = clamp(look.wx.x, 0.0, 1.0) * smoothstep(0.06, 0.22, skyu.atmo.y) * smoothstep(0.35, 0.80, skyu.cloud0.z);
+        if (ov_sky > 0.001) {
+            let ll = lk_luma(L);
+            L = mix(L, vec3<f32>(ll) * vec3<f32>(0.99, 1.00, 1.015), 0.42 * ov_sky) * mix(1.0, 1.62, ov_sky);
+        }
     }
     // (`--weather-fx` / `--volumetric-clouds`) Physical sunshower rainbow: when rain falls while
     // direct sunlight breaks through (`--weather sun-rain`), water droplets disperse sunlight at

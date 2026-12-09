@@ -8,11 +8,268 @@ use bytemuck::{Pod, Zeroable};
 use eo_data::{City, LandCover};
 
 /// Mesh layers, in draw order: footprints, then road classes (path, alley,
-/// residential, collector, arterial, freeway), then underground tunnels.
+/// residential, collector, arterial, freeway), then underground tunnels, then
+/// the railway's ways and the marks of [`MapPois`].
 pub const LAYER_BUILDINGS: usize = 0;
 const TUNNELS: usize = 7;
-pub const LAYERS: usize = TUNNELS + 1;
+const RAIL: usize = 8;
+const MARKS: usize = 9;
+pub const LAYERS: usize = MARKS + 1;
 const CHUNK_M: f32 = 1000.0;
+
+/// A vertex's class: the low four bits are its palette class (`pal.colors` /
+/// `pal.widths`), bit 4 marks an underground road (drawn fainter).
+const TUNNEL_BIT: u32 = 16;
+/// The railway's ways, by the line they carry ([`RailLine::class`]): BART's
+/// (`subway`) and the Muni Metro's (`light_rail`), and the streetcars', the
+/// cable cars' and Caltrain's.
+pub const CLASS_RAIL_SUBWAY: u32 = 8;
+pub const CLASS_RAIL_LIGHT: u32 = 9;
+pub const CLASS_RAIL_STREETCAR: u32 = 7;
+pub const CLASS_RAIL_CABLE_CAR: u32 = 14;
+pub const CLASS_RAIL_CALTRAIN: u32 = 15;
+/// A parking garage's mark.
+pub const CLASS_GARAGE: u32 = 10;
+/// A station's box under the street, its mark and its street entrances.
+pub const CLASS_STATION_BOX: u32 = 11;
+pub const CLASS_STATION: u32 = 12;
+pub const CLASS_ENTRANCE: u32 = 13;
+
+/// What the map marks over its cartography: the city's parking garages, the
+/// railway (its stations and its lines' ways), and the places built by hand
+/// (the landmarks, a fuel station). The host fills it from the switches that
+/// draw those things in the world (`--garage-structures`, `--subway`, the
+/// landmark sets) and from the city's rail lines; empty, the map is as before.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapPois {
+    pub garages: Vec<GarageMark>,
+    pub stations: Vec<StationMark>,
+    pub rails: Vec<RailWay>,
+    /// The pause map offers a toggle for each layer of marks that has any
+    /// ([`MapLayers`]: Landmarks, Stations, Transit lines, Parking, Fuel), each
+    /// with its badge or swatch and its count, and the lines' key: the map's
+    /// legend. The layers start as [`MapLayers::default`] (the transit lines
+    /// hidden). False: no panel, and every layer drawn.
+    pub layer_toggles: bool,
+    /// The pause map draws each station as a train badge in its lines'
+    /// colours, and each garage, zoomed in, as a parking badge, the same size
+    /// at every zoom, in place of their dots. False: the dots.
+    pub station_icons: bool,
+    /// The transit lines start hidden (with the toggles: the player shows
+    /// them with the "Transit lines" toggle). False: every layer starts shown.
+    pub hide_lines: bool,
+    /// The colours of the marks (and of the freeways under them).
+    pub palette: crate::map_palette::MapPalette,
+    /// The map declutters by zoom: pins whose badges would overlap merge
+    /// into one badge with their count (a click on it zooms in on them), and
+    /// a mark's label that would cover another label or badge waits for a
+    /// closer zoom. False: every pin and label drawn.
+    pub declutter: bool,
+    /// A pin's card gives the distance from the player and the walking time
+    /// at this speed (m/s; the host's street standards); 0: neither.
+    pub walk_mps: f32,
+    /// The places the pause map pins (`crate::pins`: a badge by kind and a
+    /// name over the map, a click marks the place and its teleport spot); not
+    /// drawn in the map images. The host sets them once its world is built
+    /// (`Ui::set_map_places`).
+    pub places: Vec<crate::pins::PlaceMark>,
+}
+
+/// One parking garage, at its footprint's centre (city metres).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GarageMark {
+    pub at: [f32; 2],
+    /// The kind the registry records: `multi-storey`, `underground`, `rooftop` or `unknown`.
+    pub kind: String,
+    /// The city's name for it, where the registry matched a facility.
+    pub name: Option<String>,
+    /// That facility's spaces, where the registry has them.
+    pub capacity: Option<u32>,
+}
+
+/// One underground station: its box under the street, closed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StationMark {
+    pub name: String,
+    pub outline: Vec<[f32; 2]>,
+    /// Its entrances at the street (level 0), city metres.
+    pub entrances: Vec<[f32; 2]>,
+    /// The lines its platforms serve, deepest first (`BART`, `Muni Metro`).
+    pub lines: Vec<String>,
+}
+
+/// One rail way of the city file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RailWay {
+    /// The city file's `railway` value: `subway`, `light_rail`, `tram` or `rail`.
+    pub railway: String,
+    /// The line it carries, which sets its colour.
+    pub line: RailLine,
+    pub points: Vec<[f32; 2]>,
+}
+
+/// A passenger line of the city's railway, as the map colours it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RailLine {
+    Bart,
+    MuniMetro,
+    Streetcar,
+    CableCar,
+    Caltrain,
+}
+
+impl RailLine {
+    /// In the order the map's key lists them.
+    pub const ALL: [RailLine; 5] = [RailLine::Bart, RailLine::MuniMetro, RailLine::Streetcar, RailLine::CableCar, RailLine::Caltrain];
+
+    /// The mesh class its ways are drawn in.
+    pub fn class(self) -> u32 {
+        match self {
+            RailLine::Bart => CLASS_RAIL_SUBWAY,
+            RailLine::MuniMetro => CLASS_RAIL_LIGHT,
+            RailLine::Streetcar => CLASS_RAIL_STREETCAR,
+            RailLine::CableCar => CLASS_RAIL_CABLE_CAR,
+            RailLine::Caltrain => CLASS_RAIL_CALTRAIN,
+        }
+    }
+
+    /// Its colour in `colors` (a palette's, `map_palette`).
+    pub fn color(self, colors: &crate::map_palette::MarkColors) -> Color {
+        colors.lines[RailLine::ALL.iter().position(|l| *l == self).unwrap_or(0)]
+    }
+
+    /// Its name in the map's key, and the name a station's `lines` give it.
+    pub fn label(self) -> &'static str {
+        match self {
+            RailLine::Bart => "BART",
+            RailLine::MuniMetro => "Muni Metro",
+            RailLine::Streetcar => "Streetcar",
+            RailLine::CableCar => "Cable car",
+            RailLine::Caltrain => "Caltrain",
+        }
+    }
+
+    /// The line a station's `lines` entry names.
+    pub fn named(name: &str) -> Option<RailLine> {
+        RailLine::ALL.into_iter().find(|l| l.label() == name)
+    }
+}
+
+/// The layers of marks the player shows on the map (the pause map's toggles,
+/// [`MapPois::layer_toggles`]). By default every layer but the transit lines
+/// (a run starts so with [`MapPois::hide_lines`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapLayers {
+    /// The landmarks' places.
+    pub landmarks: bool,
+    /// The stations (their badges and boxes, and the station places).
+    pub stations: bool,
+    /// The rail lines' ways.
+    pub lines: bool,
+    /// The garages.
+    pub parking: bool,
+    /// The fuel stations' places.
+    pub fuel: bool,
+}
+
+impl Default for MapLayers {
+    fn default() -> Self {
+        MapLayers { landmarks: true, stations: true, lines: false, parking: true, fuel: true }
+    }
+}
+
+/// One layer of [`MapLayers`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapLayer {
+    Landmarks,
+    Stations,
+    Lines,
+    Parking,
+    Fuel,
+}
+
+impl MapLayer {
+    /// In the legend's order.
+    pub const ALL: [MapLayer; 5] = [MapLayer::Landmarks, MapLayer::Stations, MapLayer::Lines, MapLayer::Parking, MapLayer::Fuel];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MapLayer::Landmarks => "Landmarks",
+            MapLayer::Stations => "Stations",
+            MapLayer::Lines => "Transit lines",
+            MapLayer::Parking => "Parking",
+            MapLayer::Fuel => "Fuel",
+        }
+    }
+
+    /// The layer a place is shown in.
+    pub fn of(kind: crate::pins::PlaceKind) -> MapLayer {
+        match kind {
+            crate::pins::PlaceKind::Station => MapLayer::Stations,
+            crate::pins::PlaceKind::Landmark => MapLayer::Landmarks,
+            crate::pins::PlaceKind::Fuel => MapLayer::Fuel,
+        }
+    }
+}
+
+impl MapLayers {
+    /// Every layer shown (the map without its toggles).
+    pub const ALL_SHOWN: MapLayers = MapLayers { landmarks: true, stations: true, lines: true, parking: true, fuel: true };
+
+    fn slot(&mut self, layer: MapLayer) -> &mut bool {
+        match layer {
+            MapLayer::Landmarks => &mut self.landmarks,
+            MapLayer::Stations => &mut self.stations,
+            MapLayer::Lines => &mut self.lines,
+            MapLayer::Parking => &mut self.parking,
+            MapLayer::Fuel => &mut self.fuel,
+        }
+    }
+
+    pub fn shown(mut self, layer: MapLayer) -> bool {
+        *self.slot(layer)
+    }
+
+    pub fn toggled(mut self, layer: MapLayer) -> Self {
+        let v = self.slot(layer);
+        *v = !*v;
+        self
+    }
+
+    /// The same layers, `layer` shown or not.
+    pub fn with(mut self, layer: MapLayer, on: bool) -> Self {
+        *self.slot(layer) = on;
+        self
+    }
+}
+
+impl MapPois {
+    /// How many marks a layer holds: its places, stations or garages, or its lines.
+    pub fn count(&self, layer: MapLayer) -> usize {
+        let places = self.places.iter().filter(|p| MapLayer::of(p.kind) == layer).count();
+        match layer {
+            MapLayer::Stations => self.stations.len() + places,
+            MapLayer::Lines => self.lines().len(),
+            MapLayer::Parking => self.garages.len(),
+            MapLayer::Landmarks | MapLayer::Fuel => places,
+        }
+    }
+
+    /// The layers that have marks, in the legend's order.
+    pub fn layers(&self) -> Vec<MapLayer> {
+        MapLayer::ALL.into_iter().filter(|&l| self.count(l) > 0).collect()
+    }
+
+    /// The colours of its marks.
+    pub fn colors(&self) -> crate::map_palette::MarkColors {
+        self.palette.colors()
+    }
+
+    /// The lines its rail ways carry, in the key's order.
+    pub fn lines(&self) -> Vec<RailLine> {
+        RailLine::ALL.into_iter().filter(|l| self.rails.iter().any(|w| w.line == *l)).collect()
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -59,6 +316,12 @@ impl MapMesh {
     }
 
     pub fn build_with_tunnels(city: &City, tunnels: bool) -> MapMesh {
+        Self::build_with_pois(city, tunnels, None)
+    }
+
+    /// The mesh of the city, its vehicle tunnels when `tunnels`, and the marks
+    /// of `pois`: the underground railway's ways, then the garages and stations.
+    pub fn build_with_pois(city: &City, tunnels: bool, pois: Option<&MapPois>) -> MapMesh {
         let t = std::time::Instant::now();
         let chunk_of = |x: f32, z: f32| ((x / CHUNK_M).floor() as i32, (z / CHUNK_M).floor() as i32);
         let mut buckets: std::collections::BTreeMap<(usize, i32, i32), (Vec<MapVertex>, Vec<u32>)> = Default::default();
@@ -68,6 +331,20 @@ impl MapMesh {
             bounds[1] = bounds[1].min(z);
             bounds[2] = bounds[2].max(x);
             bounds[3] = bounds[3].max(z);
+        };
+        // One capsule segment (4 vertices, 6 indices) into a bucket: the
+        // fragment shader draws its round-capped SDF, so a zero-length segment
+        // is a dot.
+        let capsule = |e: &mut (Vec<MapVertex>, Vec<u32>), a: [f32; 2], b: [f32; 2], class: u32| {
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let l = (dx * dx + dz * dz).sqrt();
+            let dir = if l > 1e-6 { [dx / l, dz / l] } else { [1.0, 0.0] };
+            let base = e.0.len() as u32;
+            e.0.push(MapVertex { pos: a, dir, ext: [-1.0, -1.0], class, seg_len: l });
+            e.0.push(MapVertex { pos: b, dir, ext: [1.0, -1.0], class, seg_len: l });
+            e.0.push(MapVertex { pos: b, dir, ext: [1.0, 1.0], class, seg_len: l });
+            e.0.push(MapVertex { pos: a, dir, ext: [-1.0, 1.0], class, seg_len: l });
+            e.1.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
         };
         let mut ear = earcut::Earcut::<f32>::new();
         let mut tri: Vec<u32> = vec![];
@@ -109,7 +386,7 @@ impl MapMesh {
                 let layer = if r.tunnel { TUNNELS } else { 1 + cls };
                 let e = buckets.entry((layer, key.0, key.1)).or_default();
                 let base = e.0.len() as u32;
-                let c = (1 + cls) as u32 | if r.tunnel { 8 } else { 0 };
+                let c = (1 + cls) as u32 | if r.tunnel { TUNNEL_BIT } else { 0 };
                 // Exact 1 quad / 6 indices per segment; fragment shader evaluates a
                 // round-capped capsule SDF for silky-smooth joints at every bend.
                 e.0.push(MapVertex { pos: a, dir, ext: [-1.0, -1.0], class: c, seg_len: l });
@@ -117,6 +394,47 @@ impl MapMesh {
                 e.0.push(MapVertex { pos: b, dir, ext: [1.0, 1.0], class: c, seg_len: l });
                 e.0.push(MapVertex { pos: a, dir, ext: [-1.0, 1.0], class: c, seg_len: l });
                 e.1.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
+        }
+        if let Some(pois) = pois {
+            // The railway's ways, under everything the marks draw.
+            // The marks are an overlay: they do not grow the city's bounds.
+            for way in &pois.rails {
+                let class = way.line.class();
+                for w in way.points.windows(2) {
+                    let (a, b) = (w[0], w[1]);
+                    if (b[0] - a[0]).hypot(b[1] - a[1]) < 1e-3 {
+                        continue;
+                    }
+                    let key = chunk_of((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5);
+                    capsule(buckets.entry((RAIL, key.0, key.1)).or_default(), a, b, class);
+                }
+            }
+            for g in &pois.garages {
+                let key = chunk_of(g.at[0], g.at[1]);
+                capsule(buckets.entry((MARKS, key.0, key.1)).or_default(), g.at, g.at, CLASS_GARAGE);
+            }
+            for st in &pois.stations {
+                for w in st.outline.windows(2) {
+                    let (a, b) = (w[0], w[1]);
+                    let key = chunk_of((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5);
+                    capsule(buckets.entry((MARKS, key.0, key.1)).or_default(), a, b, CLASS_STATION_BOX);
+                }
+                if let (Some(first), Some(last)) = (st.outline.first(), st.outline.last()) {
+                    let key = chunk_of((first[0] + last[0]) * 0.5, (first[1] + last[1]) * 0.5);
+                    capsule(buckets.entry((MARKS, key.0, key.1)).or_default(), *last, *first, CLASS_STATION_BOX);
+                }
+                // The mark at the box's centre, and one at each street entrance.
+                if !st.outline.is_empty() {
+                    let n = st.outline.len() as f32;
+                    let c = st.outline.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
+                    let key = chunk_of(c[0], c[1]);
+                    capsule(buckets.entry((MARKS, key.0, key.1)).or_default(), c, c, CLASS_STATION);
+                }
+                for e in &st.entrances {
+                    let key = chunk_of(e[0], e[1]);
+                    capsule(buckets.entry((MARKS, key.0, key.1)).or_default(), *e, *e, CLASS_ENTRANCE);
+                }
             }
         }
         let mut verts = vec![];
@@ -207,8 +525,8 @@ struct ViewU {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable, PartialEq)]
 pub struct PaletteU {
-    pub colors: [[f32; 4]; 8],
-    pub widths: [[f32; 4]; 8],
+    pub colors: [[f32; 4]; 16],
+    pub widths: [[f32; 4]; 16],
     pub land: [[f32; 4]; 6],
 }
 
@@ -233,8 +551,11 @@ pub enum Style {
 }
 
 /// Palettes for one render: the main pass and the pass drawn under the roads
-/// (HUD sidewalks, or the pause/title freeway casing).
-pub fn palettes(style: Style, s: f32) -> (PaletteU, PaletteU) {
+/// (HUD sidewalks, or the pause/title freeway casing). A layer `layers` hides
+/// draws its marks transparent; with `station_icons` the pause map draws no
+/// station dot (its badge is drawn over the map, `screens`). `marks` colours
+/// the marks, and the freeways where it quiets them.
+pub fn palettes(style: Style, s: f32, layers: MapLayers, station_icons: bool, marks: crate::map_palette::MapPalette) -> (PaletteU, PaletteU) {
     let mut main = PaletteU::default();
     let mut under = PaletteU::default();
     match style {
@@ -335,6 +656,35 @@ pub fn palettes(style: Style, s: f32) -> (PaletteU, PaletteU) {
             }
         }
     }
+    // The marks of `MapPois`, sized in pixels so they read at every zoom (the
+    // title vista never draws them: `MapGpu::render`).
+    if style != Style::Title {
+        // The HUD radar shows a 2048 px map in a small plate: its marks are drawn larger.
+        let k = if style == Style::Hud { theme::map::HUD_MARK_SCALE } else { 1.0 };
+        let on = |v: bool| if v { 1.0 } else { 0.0 };
+        let (lines, stations, parking) = (on(layers.lines), on(layers.stations), on(layers.parking));
+        let dot = if station_icons && style == Style::Pause { 0.0 } else { 1.0 };
+        let mc = marks.colors();
+        let line = |l: RailLine| l.color(&mc);
+        for (cls, color, px, alpha) in [
+            (CLASS_RAIL_SUBWAY, line(RailLine::Bart), theme::map::RAIL_WIDTH_PX, 0.85 * lines),
+            (CLASS_RAIL_LIGHT, line(RailLine::MuniMetro), theme::map::RAIL_WIDTH_PX, 0.85 * lines),
+            (CLASS_RAIL_STREETCAR, line(RailLine::Streetcar), theme::map::RAIL_WIDTH_PX, 0.85 * lines),
+            (CLASS_RAIL_CABLE_CAR, line(RailLine::CableCar), theme::map::RAIL_WIDTH_PX, 0.85 * lines),
+            (CLASS_RAIL_CALTRAIN, line(RailLine::Caltrain), theme::map::RAIL_WIDTH_PX, 0.85 * lines),
+            (CLASS_GARAGE, mc.garage_dot, theme::map::GARAGE_DIAMETER_PX, 0.95 * parking),
+            (CLASS_STATION_BOX, mc.station_box, theme::map::STATION_BOX_WIDTH_PX, 0.9 * stations),
+            (CLASS_STATION, theme::map::STATION, theme::map::STATION_DIAMETER_PX, stations * dot),
+            (CLASS_ENTRANCE, mc.entrance, theme::map::ENTRANCE_DIAMETER_PX, 0.95 * stations),
+        ] {
+            main.colors[cls as usize] = c4(color);
+            main.widths[cls as usize] = [0.0, px * k, alpha, 0.0];
+        }
+        // the freeways in the palette's quiet tone (the casing under them as it was)
+        if let Some(f) = mc.freeway {
+            main.colors[6] = c4(f);
+        }
+    }
     (main, under)
 }
 
@@ -398,6 +748,8 @@ pub struct MapView {
     pub s: f32,
     pub w: u32,
     pub h: u32,
+    /// The layers of marks shown (`MapLayers`; the title vista draws none).
+    pub layers: MapLayers,
 }
 
 /// One render-to-texture map image.
@@ -428,6 +780,11 @@ pub struct MapGpu {
     mesh: [wgpu::RenderPipeline; 2],
     pub bounds: [f32; 4],
     pub triangles: u64,
+    /// The pause map draws its stations as badges over the map, not as dots in
+    /// its image (`MapPois::station_icons`; the host sets it with the marks).
+    pub station_icons: bool,
+    /// The marks' palette (`MapPois::palette`).
+    pub palette: crate::map_palette::MapPalette,
 }
 
 pub const MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -543,6 +900,8 @@ impl MapGpu {
             mesh: meshp,
             bounds: mesh.bounds,
             triangles: mesh.idx.len() as u64 / 3,
+            station_icons: false,
+            palette: Default::default(),
         }
     }
 
@@ -608,7 +967,7 @@ impl MapGpu {
             lcs: self.lcs,
         };
         queue.write_buffer(&t.vbuf, 0, bytemuck::bytes_of(&u));
-        let (main, under) = palettes(t.style, view.s);
+        let (main, under) = palettes(t.style, view.s, view.layers, self.station_icons, self.palette);
         queue.write_buffer(&t.pbuf[0], 0, bytemuck::bytes_of(&main));
         queue.write_buffer(&t.pbuf[1], 0, bytemuck::bytes_of(&under));
         let ms = t.msaa.is_some() as usize;
@@ -672,6 +1031,12 @@ impl MapGpu {
         pass.set_bind_group(1, &t.bind_pal[0], &[]);
         for layer in 1..TUNNELS {
             draw_layer(&mut pass, layer);
+        }
+        // The underground railway's ways and the marks, over the cartography
+        // (the title vista is the city as it stands: it draws neither).
+        if t.style != Style::Title {
+            draw_layer(&mut pass, RAIL);
+            draw_layer(&mut pass, MARKS);
         }
         true
     }
@@ -825,7 +1190,139 @@ mod tests {
         assert_eq!(indices, 6 * spans);
         for &(_, first, len) in &mesh.ranges[TUNNELS] {
             for &i in &mesh.idx[first as usize..(first + len) as usize] {
-                assert_ne!(mesh.verts[i as usize].class & 8, 0);
+                assert_ne!(mesh.verts[i as usize].class & TUNNEL_BIT, 0);
+            }
+        }
+    }
+
+    /// Each line's ways are drawn in its own class (and colour, in every
+    /// palette); a hidden layer draws its marks transparent, on the pause map
+    /// and the radar alike; the lines start hidden; the station dot gives way
+    /// to the badge on the pause map only; the new palettes quiet the freeways;
+    /// and in the classic palette, with every layer shown and no badges, the
+    /// palettes are the ones the map had.
+    #[test]
+    fn each_line_has_its_class_and_a_hidden_layer_draws_none_of_its_marks() {
+        use crate::map_palette::MapPalette;
+        let way = |line: RailLine, z: f32| RailWay { railway: String::new(), line, points: vec![[0.0, z], [50.0, z]] };
+        let pois = MapPois {
+            rails: RailLine::ALL.iter().enumerate().map(|(i, &l)| way(l, i as f32 * 10.0)).collect(),
+            garages: vec![GarageMark { at: [10.0, 20.0], kind: "multi-storey".into(), name: None, capacity: None }],
+            ..Default::default()
+        };
+        let city = City::load(&eo_data::DataPaths::discover().unwrap()).unwrap();
+        let mesh = MapMesh::build_with_pois(&city, false, Some(&pois));
+        let classes: std::collections::BTreeSet<u32> = mesh.ranges[RAIL].iter().flat_map(|&(_, first, len)| mesh.idx[first as usize..(first + len) as usize].iter().map(|&i| mesh.verts[i as usize].class)).collect();
+        assert_eq!(classes, RailLine::ALL.iter().map(|l| l.class()).collect(), "one class per line");
+        for pal in MapPalette::ALL {
+            let mc = pal.colors();
+            let distinct: std::collections::BTreeSet<[u8; 4]> = RailLine::ALL.iter().map(|l| l.color(&mc).to_f32().map(|v| (v * 255.0) as u8)).collect();
+            assert_eq!(distinct.len(), RailLine::ALL.len(), "{pal:?}: one colour per line");
+        }
+        // the classes the marks use are none of the roads' and the footprints'
+        for l in RailLine::ALL {
+            assert!(l.class() >= 7 && l.class() < 16 && (l.class() & TUNNEL_BIT) == 0, "{l:?}");
+        }
+        assert_eq!(pois.lines(), RailLine::ALL.to_vec());
+        assert_eq!(pois.layers(), vec![MapLayer::Lines, MapLayer::Parking], "no place, no station: no Landmarks, Stations or Fuel toggle");
+        assert_eq!((pois.count(MapLayer::Lines), pois.count(MapLayer::Parking)), (5, 1));
+        assert!(!MapLayers::default().lines && MapLayers::default().stations, "the lines start hidden, the stations shown");
+
+        let lines = [CLASS_RAIL_SUBWAY, CLASS_RAIL_LIGHT, CLASS_RAIL_STREETCAR, CLASS_RAIL_CABLE_CAR, CLASS_RAIL_CALTRAIN];
+        let stations = [CLASS_STATION_BOX, CLASS_STATION, CLASS_ENTRANCE];
+        let alpha = |pal: &PaletteU, cls: u32| pal.widths[cls as usize][2];
+        let all_shown = MapLayers::ALL_SHOWN;
+        for style in [Style::Pause, Style::Hud] {
+            for marks in [MapPalette::Classic, MapPalette::DEFAULT] {
+                let all = palettes(style, 1.0, all_shown, false, marks).0;
+                for cls in lines.iter().chain(&stations).chain(&[CLASS_GARAGE]) {
+                    assert!(alpha(&all, *cls) > 0.8, "{style:?} {cls}: shown");
+                }
+                let start = palettes(style, 1.0, MapLayers::default(), false, marks).0;
+                for cls in lines {
+                    assert_eq!(alpha(&start, cls), 0.0, "{style:?} {cls}: the lines start hidden");
+                }
+                for cls in stations {
+                    assert_eq!(alpha(&start, cls), alpha(&all, cls), "{style:?} {cls}: the stations start shown");
+                }
+                let no_stations = palettes(style, 1.0, all_shown.with(MapLayer::Stations, false), false, marks).0;
+                for cls in stations {
+                    assert_eq!(alpha(&no_stations, cls), 0.0, "{style:?} {cls}: hidden with Stations");
+                }
+                assert_eq!(alpha(&no_stations, CLASS_RAIL_SUBWAY), alpha(&all, CLASS_RAIL_SUBWAY), "the lines stay");
+                let no_parking = palettes(style, 1.0, all_shown.with(MapLayer::Parking, false), false, marks).0;
+                assert_eq!(alpha(&no_parking, CLASS_GARAGE), 0.0, "{style:?}: the garages hidden with Parking");
+                assert_eq!(alpha(&no_parking, CLASS_RAIL_SUBWAY), alpha(&all, CLASS_RAIL_SUBWAY));
+                // the Landmarks and Fuel layers are place pins only: the image does not change
+                for l in [MapLayer::Landmarks, MapLayer::Fuel] {
+                    assert_eq!(palettes(style, 1.0, all_shown.with(l, false), false, marks), palettes(style, 1.0, all_shown, false, marks));
+                }
+            }
+            // the new palettes quiet the freeways, on the pause map and the radar
+            let classic = palettes(style, 1.0, all_shown, false, MapPalette::Classic).0;
+            let quiet = palettes(style, 1.0, all_shown, false, MapPalette::DEFAULT).0;
+            assert_eq!(classic.colors[6], theme::map::ROADS[5].to_f32(), "{style:?}: the classic freeway amber");
+            assert_eq!(quiet.colors[6], MapPalette::DEFAULT.colors().freeway.unwrap().to_f32());
+            assert_eq!(classic.colors[..6], quiet.colors[..6], "{style:?}: the other roads unchanged");
+        }
+        let badges = |style: Style| alpha(&palettes(style, 1.0, all_shown, true, MapPalette::Classic).0, CLASS_STATION);
+        assert_eq!(badges(Style::Pause), 0.0, "the pause map's badge replaces the dot");
+        assert_eq!(badges(Style::Hud), 1.0, "the radar keeps the dot");
+        // The marks as they were: BART blue and the Muni red unchanged.
+        let all = palettes(Style::Pause, 1.0, all_shown, false, MapPalette::Classic).0;
+        assert_eq!(all.colors[CLASS_RAIL_SUBWAY as usize], theme::map::RAIL_SUBWAY.to_f32());
+        assert_eq!(all.colors[CLASS_RAIL_LIGHT as usize], theme::map::RAIL_LIGHT.to_f32());
+        assert_eq!(alpha(&all, CLASS_STATION), 1.0);
+    }
+
+    #[test]
+    fn the_marks_are_the_ways_the_garages_and_the_stations() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = City::load(&paths).unwrap();
+        let pois = MapPois {
+            garages: vec![
+                GarageMark { at: [10.0, 20.0], kind: "multi-storey".into(), name: Some("A Garage".into()), capacity: Some(10) },
+                GarageMark { at: [-30.0, 40.0], kind: "underground".into(), name: None, capacity: None },
+            ],
+            stations: vec![StationMark {
+                name: "Embarcadero".into(),
+                outline: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
+                entrances: vec![[5.0, 5.0]],
+                lines: vec!["BART".into(), "Muni Metro".into()],
+            }],
+            rails: vec![RailWay { railway: "subway".into(), line: RailLine::Bart, points: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0]] }],
+            layer_toggles: false,
+            station_icons: false,
+            hide_lines: false,
+            palette: Default::default(),
+            declutter: false,
+            walk_mps: 0.0,
+            // the places are pinned over the map (`crate::pins`), not drawn in its images.
+            places: vec![crate::pins::PlaceMark::new(crate::pins::PlaceKind::Landmark, "Coit Tower", [1192.7, -2697.9])],
+        };
+        // Without them the map is as before: no way and no mark in it.
+        let plain = MapMesh::build_with_tunnels(&city, false);
+        assert!(plain.ranges[RAIL].is_empty() && plain.ranges[MARKS].is_empty());
+        let mesh = MapMesh::build_with_pois(&city, false, Some(&pois));
+        let count = |layer: usize| mesh.ranges[layer].iter().map(|r| r.2 as usize).sum::<usize>() / 6;
+        // 2 segments of the way, 2 garages, the box's 4 sides, its mark and its entrance.
+        assert_eq!(count(RAIL), 2);
+        assert_eq!(count(MARKS), 2 + 4 + 1 + 1);
+        let classes = |layer: usize| -> std::collections::BTreeSet<u32> {
+            mesh.ranges[layer].iter().flat_map(|&(_, first, len)| mesh.idx[first as usize..(first + len) as usize].iter().map(|&i| mesh.verts[i as usize].class)).collect()
+        };
+        assert_eq!(classes(RAIL), [CLASS_RAIL_SUBWAY].into_iter().collect(), "BART's way");
+        assert_eq!(
+            classes(MARKS),
+            [CLASS_GARAGE, CLASS_STATION_BOX, CLASS_STATION, CLASS_ENTRANCE].into_iter().collect(),
+            "the garages, the box, its mark and its entrance"
+        );
+        // Every mark is a dot or a capsule: the shader's SDF branch, never a footprint.
+        for layer in [RAIL, MARKS] {
+            for &(_, first, len) in &mesh.ranges[layer] {
+                for &i in &mesh.idx[first as usize..(first + len) as usize] {
+                    assert!(mesh.verts[i as usize].seg_len >= 0.0, "a mark is drawn as a capsule");
+                }
             }
         }
     }

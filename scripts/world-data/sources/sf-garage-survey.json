@@ -23,9 +23,12 @@
       "lines": "yellow",
       "arrows": "yellow",
       "levelColours": [
-        {"name": "blue", "oklabHueDeg": -113, "oklabChroma": 0.065, "photo": 3},
-        {"name": "teal", "oklabHueDeg": -137, "oklabChroma": 0.076, "photo": 2},
-        {"name": "magenta", "oklabHueDeg": -30, "oklabChroma": 0.158, "photo": 1}
+        {"name": "ground-slate", "oklabHueDeg": -113, "oklabChroma": 0.012, "photo": 7},
+        {"name": "magenta", "oklabHueDeg": -30, "oklabChroma": 0.158, "photo": 1},
+        {"name": "purple", "oklabHueDeg": -72, "oklabChroma": 0.092, "photo": 5},
+        {"name": "blue", "oklabHueDeg": -113, "oklabChroma": 0.072, "photo": 3},
+        {"name": "teal", "oklabHueDeg": -137, "oklabChroma": 0.078, "photo": 2},
+        {"name": "expansion-slate", "oklabHueDeg": -155, "oklabChroma": 0.042, "photo": 5}
       ],
       "paintLightness": 0.55,
       "whiteBaseM": 0.45,

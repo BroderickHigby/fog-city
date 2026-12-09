@@ -41,7 +41,10 @@ pub struct RtContactConfig {
     /// scene's dynamic ranges (people 120 m, vehicles 140 m, props 160 m).
     pub fade_start_m: f32,
     pub fade_end_m: f32,
-    /// Exponent on the traced visibility (1: as traced).
+    /// Exponent on the traced visibility (1: as traced). INFERRED 1.25: the lit passes lift the
+    /// occlusion with a multi-bounce fit (surfaces_ao_use.wgsl) that takes a half-open corner
+    /// (0.5) to about 0.6-0.77, which leaves a tyre's or a shoe's contact unreadable at shot
+    /// distance; 1.25 takes 0.5 to 0.42 and leaves an open surface (1.0) as it is.
     pub strength: f32,
     /// The traced visibility's floor (a crevice keeps some of its sky).
     pub floor: f32,
@@ -54,7 +57,7 @@ pub struct RtContactConfig {
 
 impl Default for RtContactConfig {
     fn default() -> Self {
-        Self { reach_m: 2.0, rays: 2, max_frames: 12.0, fade_start_m: 110.0, fade_end_m: 150.0, strength: 1.0, floor: 0.1, origin_per_m: 0.0012, debug: 0 }
+        Self { reach_m: 2.0, rays: 2, max_frames: 12.0, fade_start_m: 110.0, fade_end_m: 150.0, strength: 1.25, floor: 0.1, origin_per_m: 0.0012, debug: 0 }
     }
 }
 
@@ -163,7 +166,7 @@ pub struct RtContact {
 
 /// Full shader source (ray-query extension + look common + rt_scene + rt_contact).
 pub fn shader_source() -> String {
-    crate::rt_scene::module_source(include_str!("rt_contact.wgsl"))
+    crate::rt_scene::module_source(crate::wgsl!("rt_contact.wgsl"))
 }
 
 fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {

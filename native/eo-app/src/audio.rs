@@ -440,15 +440,16 @@ pub fn dog_animals(dogs: &[eo_agents::feed::DogSound], out: &mut Vec<Animal>) {
     out.extend(dogs.iter().map(|d| Animal { key: d.key, kind: Kind::Dog, pos: d.pos, vel: d.vel, clip: d.clip, t: d.t, len: d.len, weight: d.weight, group: 0 }));
 }
 
-/// (`--pigeons`) The flocks' birds: on the ground at the sim's ground height,
-/// their clip, their flock (a flock's takeoff sounds as one).
+/// (`--pigeons`, `--crows`) The flocks' birds: on the ground at the sim's ground height,
+/// their clip, their species, their flock (a flock's takeoff sounds as one).
 pub fn bird_animals(birds: &[eo_sim::fauna::BirdInstance], out: &mut Vec<Animal>) {
     for b in birds {
         let y = if b.on_ground() { b.ground_y } else { b.pos[1] };
         if !(b.pos[0].is_finite() && b.pos[2].is_finite() && y.is_finite()) {
             continue;
         }
-        out.push(Animal { key: (1 << 63) | b.id as u64, kind: Kind::Pigeon, pos: [b.pos[0], y, b.pos[2]], vel: [0.0; 3], clip: b.clip, t: 0.0, len: 0.0, weight: 1.0, group: b.flock });
+        let kind = if b.is_crow() { Kind::Crow } else { Kind::Pigeon };
+        out.push(Animal { key: (1 << 63) | b.id as u64, kind, pos: [b.pos[0], y, b.pos[2]], vel: [0.0; 3], clip: b.clip, t: 0.0, len: 0.0, weight: 1.0, group: b.flock });
     }
 }
 
@@ -611,8 +612,8 @@ impl AudioRuntime {
         if let (true, Some(r)) = (output != Output::Off, &root) {
             eprintln!("audio: sound bank from {}", r.display());
         }
-        // (`--npc-life` dogs, `--pigeons`) their sounds, while they are drawn: the shipped clips join the bank.
-        let animals_on = output != Output::Off && args.animal_sounds && (args.npc.dogs() || args.pigeons);
+        // (`--npc-life` dogs, `--pigeons`, `--crows`) their sounds, while they are drawn: the shipped clips join the bank.
+        let animals_on = output != Output::Off && args.animal_sounds && (args.npc.dogs() || args.pigeons || args.crows);
         let extra = if animals_on { animal_manifests(&world.paths.repo_root) } else { vec![] };
         let engine = Engine::start_with_packs(output, root, audio_cues, extra, car_radio); // (`--audio-cues`) the procedural cues' clips
         let (tx, rx) = std::sync::mpsc::channel();
@@ -635,7 +636,7 @@ impl AudioRuntime {
             director.pigeon_calls = 0.25; // (`--pigeons`) the flocks coo where they are; fewer unseen pigeons
         }
         if animals_on {
-            eprintln!("audio: animal sounds on (dogs {}, pigeons {}; --no-animal-sounds: off)", args.npc.dogs(), args.pigeons);
+            eprintln!("audio: animal sounds on (dogs {}, pigeons {}, crows {}; --no-animal-sounds: off)", args.npc.dogs(), args.pigeons, args.crows);
         }
         director.set_sfx_gain(settings.audio_mix.sfx as f32);
         // (`--audio-cues`) the world's cues; none without the switch (or with no output).
@@ -1204,7 +1205,8 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
     let paths = eo_data::DataPaths::discover()?;
     let city = Arc::new(eo_data::City::load(&paths)?);
     let elevation = Arc::new(eo_data::ElevationGrid::load(&paths)?);
-    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(false), &city, &elevation).join().map_err(|_| anyhow!("street thread"))??;
+    let cache = crate::streets::WorldCache { dir: Some(eo_assets::default_cache_dir()), rebuild: raw.iter().any(|a| a == "--no-street-world-cache") };
+    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(false), &city, &elevation, cache).join().map_err(|_| anyhow!("street thread"))??;
     let land = eo_data::LandCover::load(&paths).ok();
     let grid = PlaceGrid::build(&city, land.as_ref());
     let root = eo_audio::bank::Bank::root_from_env().ok_or_else(|| anyhow!("no sound bank (no copy at {})", eo_data::external::AUDIO.looked_in()))?;

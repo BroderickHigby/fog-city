@@ -750,32 +750,37 @@ pub fn hero_shader_sources(features: HeroPeopleFeatures, debug_ids: bool) -> Her
         "{}\n{}\n{}\n{}\n",
         crate::look::look_common_source(),
         features.wgsl_consts(),
-        include_str!("people_hero_common.wgsl"),
+        crate::wgsl!("people_hero_common.wgsl"),
         hero_ambient_source(),
     );
-    let ssss_raw = include_str!("people_hero_ssss.wgsl");
+    let ssss_raw = crate::wgsl!("people_hero_ssss.wgsl");
     HeroShaderSources {
-        morph: include_str!("people_skin_morph.wgsl").to_string(),
-        skin: format!("{header}{}\n{}", include_str!("people_hero_skin.wgsl"), ids_wrap(&[("hero_skin_fs", "hero_skin_eval")])),
-        eye: format!("{header}{}\n{}", include_str!("people_hero_eye.wgsl"), ids_wrap(&[("hero_eye_fs", "hero_eye_eval")])),
+        morph: crate::wgsl!("people_skin_morph.wgsl").to_string(),
+        skin: format!("{header}{}\n{}", crate::wgsl!("people_hero_skin.wgsl"), ids_wrap(&[("hero_skin_fs", "hero_skin_eval")])),
+        eye: format!("{header}{}\n{}", crate::wgsl!("people_hero_eye.wgsl"), ids_wrap(&[("hero_eye_fs", "hero_eye_eval")])),
         hair: format!(
             "{header}{}\n{}",
-            include_str!("people_hero_hair.wgsl"),
+            crate::wgsl!("people_hero_hair.wgsl"),
             ids_wrap(&[("hero_hair_core_fs", "hero_hair_core_eval"), ("hero_hair_fringe_fs", "hero_hair_fringe_eval")])
         ),
-        fur: format!("{header}{}\n{fur_ids_wrap}", include_str!("people_hero_fur.wgsl")),
+        fur: format!("{header}{}\n{fur_ids_wrap}", crate::wgsl!("people_hero_fur.wgsl")),
         ssss_h: preprocess_ifdef(ssss_raw, "h"),
         ssss_v: preprocess_ifdef(ssss_raw, "v"),
     }
 }
 
-/// The city's ambient volume (ambient.wgsl, its plane and both levels) for the hero's fill
-/// (people_hero_common.wgsl `hero_indirect_irradiance`), with the street's own sky read at the
-/// point as the agents' module reads it (`AMB_OL_STREET` off), and the physical daylight's
-/// weight it reads (look_light.wgsl `lk_phys`).
+/// The city's ambient volume (ambient.wgsl, its plane and both levels), multi-volume interior
+/// evaluator (`interior_volumes.wgsl`), and clustered light-shadow lookup (`light_shadow_use.wgsl`)
+/// shared by all hero shaders (`people_hero_skin/eye/hair/fur` and `people_strands`), with the
+/// street's own sky read at the point as the agents' module reads it (`AMB_OL_STREET` off), and
+/// the physical daylight's weight it reads (look_light.wgsl `lk_phys`).
 pub(crate) fn hero_ambient_source() -> String {
     let amb = crate::ambient::wgsl(crate::ambient::ShaderLevels::Full).replacen("const AMB_OL_STREET: bool = true;", "const AMB_OL_STREET: bool = false;", 1);
-    format!("fn lk_phys() -> f32 {{\n    if (!SF_PHYS_SKY) {{\n        return 0.0;\n    }}\n    return clamp(look.hemi_sky.w, 0.0, 1.0);\n}}\n{amb}")
+    let ls = crate::light_shadow::use_wgsl(crate::look::shader_features().light_shadows());
+    format!(
+        "fn lk_phys() -> f32 {{\n    if (!SF_PHYS_SKY) {{\n        return 0.0;\n    }}\n    return clamp(look.hemi_sky.w, 0.0, 1.0);\n}}\n{amb}\n{}\n{ls}",
+        crate::interior_volumes::WGSL,
+    )
 }
 
 pub struct HeroShaderSources {

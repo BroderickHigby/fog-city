@@ -247,14 +247,14 @@ mod tests {
         let types = crate::props::pr_types_src();
         assert!(types.contains(&format!("const PR_CHAIN_FABRIC: u32 = {}u;", super::CHAIN_LINK_BASE + super::FABRIC)));
         assert!(types.contains("i.model == PR_CHAIN_FABRIC"), "pr_local shears the fabric by its grade");
-        assert!(include_str!("../props_draw.wgsl").contains("pr_chain_fabric(&s, inst, in.local, in.world, in.clip.xy, dlx, dly)"));
+        assert!(crate::wgsl!("../props_draw.wgsl").contains("pr_chain_fabric(&s, inst, in.local, in.world, in.clip.xy, dlx, dly)"));
         assert!(types.contains(&format!("const PR_CHAIN_SCREEN: u32 = {}u;", super::CHAIN_LINK_BASE + super::WINDSCREEN)));
         assert!(types.contains("i.model == PR_CHAIN_SCREEN"), "pr_local shears the windscreen by its grade");
-        assert!(include_str!("../props_draw.wgsl").contains("pr_windscreen(&s, inst, in.local, dlx, dly)"));
+        assert!(crate::wgsl!("../props_draw.wgsl").contains("pr_windscreen(&s, inst, in.local, dlx, dly)"));
     }
 
     #[test]
     fn the_ids_follow_the_library() {
-        assert_eq!(super::CHAIN_LINK_BASE as usize + super::COUNT as usize, super::RENDER_MODEL_COUNT);
+        assert_eq!(super::CHAIN_LINK_BASE + super::COUNT, super::SWITCHBACK_PLANT_BASE);
     }
 }

@@ -363,7 +363,7 @@ impl AccessSet {
         let mut decks = vec![coit(js, height_at), salesforce(js, height_at), transamerica(js, height_at), golden_gate_sidewalk(js, height_at), golden_gate_tower(js, height_at), bay_bridge_tower(js, height_at), sutro(js, height_at), city_hall(js, height_at)];
         // the underground stations (`--subway`, opt-in: subway_deck.rs), on the same ground
         if crate::features::subway() {
-            let built = crate::subway::station("Embarcadero").and_then(|s| crate::subway_deck::build(s, crate::subway::dimensions()?, &|x, z| height_at(x, z).unwrap_or(0.0)));
+            let built = crate::subway::station("Embarcadero").and_then(|s| crate::subway_deck::build_on_terrain(s, crate::subway::dimensions()?, &|x, z| height_at(x, z).unwrap_or(0.0)));
             match built {
                 Ok(b) => decks.push(b.deck),
                 Err(e) => eprintln!("subway: Embarcadero station not built ({e:#})"),

@@ -154,9 +154,9 @@ pub const DYN_GEO_CAP: usize = 4096;
 pub const DYN_GEO_WORDS: usize = 4;
 pub const DYN_VERT_BASE_W: usize = DYN_GEO_BASE_W + DYN_GEO_CAP * DYN_GEO_WORDS; // 40_960 (= 163_840 B = 8192 * 20 B)
 pub const DYN_VERT_FIRST: u32 = (DYN_VERT_BASE_W / 5) as u32; // 8192
-pub const DYN_VERT_CAP: usize = 786_432;
-pub const DYN_IDX_BASE_W: usize = DYN_VERT_BASE_W + DYN_VERT_CAP * 5; // 3_973_120
-pub const DYN_IDX_CAP: usize = 3_145_728;
+pub const DYN_VERT_CAP: usize = 1_310_720;
+pub const DYN_IDX_BASE_W: usize = DYN_VERT_BASE_W + DYN_VERT_CAP * 5; // 6_594_560
+pub const DYN_IDX_CAP: usize = 4_194_304;
 pub const DYN_TOTAL_WORDS: usize = DYN_IDX_BASE_W + DYN_IDX_CAP;
 const _: () = assert!(DYN_VERT_BASE_W % 5 == 0);
 
@@ -693,9 +693,16 @@ pub struct RtScene {
     local_count_buf: wgpu::Buffer,
     /// (`--interior-pbr`) rt_scene.wgsl bindings 7 and 8 (made only with its code compiled in).
     interior_bufs: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    /// (`--interior-volumes`) rt_scene.wgsl binding 18 (compute-only; `blend-rt` reads Group 1's `lx_interiors`).
+    interior_volumes_buf: Option<wgpu::Buffer>,
     tlas: Mutex<wgpu::Tlas>,
     bgl: wgpu::BindGroupLayout,
     bg: wgpu::BindGroup,
+    /// Group 2 layout/bind group for city `draw-blend-rt`: identical to `bgl`/`bg` except
+    /// binding 5 (`rt_mats`) is `COMPUTE`-only because Group 0 binding 2 already binds `materials`,
+    /// freeing 1 fragment buffer slot under Apple Metal's 29-buffer stage limit.
+    city_blend_bgl: wgpu::BindGroupLayout,
+    city_blend_bg: wgpu::BindGroup,
     state: Mutex<SceneState>,
     /// Bytes allocated on the GPU (the tables, means, shore field and dynamic pool; BLASes counted by triangle).
     pub bytes: u64,
@@ -715,7 +722,7 @@ pub struct RtSceneInit<'a> {
 }
 
 /// rt_scene.wgsl: group 0 of every tracing pipeline and the hit's shading.
-pub const SCENE_WGSL: &str = include_str!("rt_scene.wgsl");
+pub const SCENE_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("rt_scene.wgsl"));
 
 /// A tracing pass's shader source: the ray-query extension, the look's
 /// common code, the street constants, the scene (rt_scene.wgsl), then `pass`.
@@ -734,31 +741,52 @@ pub fn module_source(pass: &str) -> String {
         crate::look::look_common_source(),
         crate::look::street_constants_wgsl(),
         rt_pass_gi_fallback,
-        crate::look::sf_select(SCENE_WGSL),
+        crate::look::sf_select(&SCENE_WGSL),
         pass_sel,
     )
 }
 
-/// `rt_scene.wgsl` remapped to bind group `group` for fragment-stage inline glass tracing
-/// (`blend_pipeline`, where `@group(0)` is `draw_bgl` and `@group(1)` already binds `look`
-/// and `sky_lights`). Drops the duplicate `look` uniform (binding 0) and `rt_local_lights`
-/// storage buffer (binding 16, reusing `@group(1) @binding(8) sky_lights` to stay strictly
-/// within Metal's 31-buffer fragment limit), and remaps every remaining `@group(0)` binding
-/// in `rt_scene.wgsl` to `@group({group})`.
+/// `rt_scene.wgsl` remapped to bind group `group` for fragment-stage inline tracing
+/// (`agents_rt` at `@group(3)`, or city `draw-blend-rt` via [`city_blend_trace_wgsl`] at `@group(2)`).
+/// Drops the duplicate `look` uniform (binding 0), `rt_local_lights` (binding 16, reusing Group 1
+/// `sky_lights`), and `rt_interiors` (binding 18, reusing Group 1 `lx_interiors`).
 pub fn blend_trace_wgsl(group: u32) -> String {
-    let selected = crate::look::sf_select(SCENE_WGSL);
+    blend_trace_wgsl_ex(group, false)
+}
+
+/// Variant of [`blend_trace_wgsl`] for city `draw-blend-rt`, which already binds the identical
+/// `material_buf` at `@group(0) @binding(2) materials`: strips `@group(group) @binding(5) rt_mats`
+/// and routes `rt_fetch_mat` through `materials[mi]` to save 1 fragment buffer slot on Metal.
+pub fn city_blend_trace_wgsl(group: u32) -> String {
+    blend_trace_wgsl_ex(group, true)
+}
+
+fn blend_trace_wgsl_ex(group: u32, share_city_materials: bool) -> String {
+    let selected = crate::look::sf_select(&SCENE_WGSL);
     let mut out = String::with_capacity(selected.len());
     for line in selected.split_inclusive('\n') {
         let trimmed = line.trim_start();
         if trimmed.starts_with("@group(0) @binding(0) var<uniform> look:")
+            || (share_city_materials && trimmed.starts_with("@group(0) @binding(5) var<storage, read> rt_mats:"))
             || trimmed.starts_with("@group(0) @binding(16) var<storage, read> rt_local_lights:")
+            || trimmed.starts_with("@group(0) @binding(18) var<storage, read> rt_interiors:")
         {
+            continue;
+        }
+        if share_city_materials && trimmed.contains("// RT_BLEND_MAT_FETCH") {
+            out.push_str(
+                "    let cm = materials[mi];\n    return RtMat(cm.base, cm.emissive, cm.params, cm.layer, cm.flags, cm.rough_flatten, cm.thin_absorption);\n",
+            );
             continue;
         }
         if trimmed.contains("// RT_BLEND_LIGHT_FETCH") {
             out.push_str(
                 "    let sl = sky_lights[i];\n    return RtLocalLight(sl.pos, sl.intensity, sl.color, sl.range, sl.dir, sl.cos_outer, sl.cos_inner, sl.kind, sl.size, sl.pad);\n",
             );
+            continue;
+        }
+        if trimmed.contains("// RT_BLEND_INTERIOR_FETCH") {
+            out.push_str("    return lx_interiors[i];\n");
             continue;
         }
         out.push_str(&line.replace("@group(0)", &format!("@group({group})")));
@@ -1152,6 +1180,16 @@ impl RtScene {
             ec(16, sbuf),
             e(17, sbuf),
         ]);
+        // (`--interior-volumes`) multi-volume interior descriptors: COMPUTE-only binding 18 so
+        // `blend-rt` keeps zero additional fragment buffer slots (reads Group 1's `lx_interiors`).
+        let interior_volumes_buf = features.interior_volumes_active().then(|| {
+            layout_entries.push(ec(18, sbuf));
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("rt-interior-volumes-dummy"),
+                contents: &[0u8; 128],
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+        });
         let albedo_samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("rt-albedo-sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -1202,6 +1240,16 @@ impl RtScene {
             None => make_dummy_2d(device, queue, "rt-cloud-refl-dummy"),
         };
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-scene-bgl"), entries: &layout_entries });
+        let mut city_blend_entries = layout_entries.clone();
+        for entry in &mut city_blend_entries {
+            if entry.binding == 5 {
+                entry.visibility = wgpu::ShaderStages::COMPUTE;
+            }
+        }
+        let city_blend_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rt-scene-city-blend-bgl"),
+            entries: &city_blend_entries,
+        });
         let bg = Self::make_bg(
             device,
             &bgl,
@@ -1222,8 +1270,32 @@ impl RtScene {
             &water_buf,
             &local_lights_buf,
             &local_count_buf,
+            interior_volumes_buf.as_ref(),
         );
-        let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size());
+        let city_blend_bg = Self::make_bg(
+            device,
+            &city_blend_bgl,
+            init.look_buf,
+            &tlas,
+            init.vertex_buf,
+            init.index_buf,
+            &geo_buf,
+            init.material_buf,
+            &layer_mean_buf,
+            interior_bufs.as_ref(),
+            &kit_albedo_view,
+            &albedo_samp,
+            &cloud_refl_view,
+            &dyn_buf,
+            &water_field_view,
+            &water_samp,
+            &water_buf,
+            &local_lights_buf,
+            &local_count_buf,
+            interior_volumes_buf.as_ref(),
+        );
+        let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size())
+            + interior_volumes_buf.as_ref().map_or(0, |b| b.size());
         Self {
             config,
             device: device.clone(),
@@ -1245,9 +1317,12 @@ impl RtScene {
             local_lights_buf,
             local_count_buf,
             interior_bufs,
+            interior_volumes_buf,
             tlas: Mutex::new(tlas),
             bgl,
             bg,
+            city_blend_bgl,
+            city_blend_bg,
             state: Mutex::new(SceneState {
                 entries: HashMap::new(),
                 spatial: SpatialGrid::default(),
@@ -1303,6 +1378,7 @@ impl RtScene {
         water_buf: &wgpu::Buffer,
         local_lights_buf: &wgpu::Buffer,
         local_count_buf: &wgpu::Buffer,
+        interior_volumes_buf: Option<&wgpu::Buffer>,
     ) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: look_buf.as_entire_binding() },
@@ -1330,6 +1406,9 @@ impl RtScene {
             wgpu::BindGroupEntry { binding: 16, resource: local_lights_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 17, resource: local_count_buf.as_entire_binding() },
         ]);
+        if let Some(iv_buf) = interior_volumes_buf {
+            entries.push(wgpu::BindGroupEntry { binding: 18, resource: iv_buf.as_entire_binding() });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-scene-bg"), layout: bgl, entries: &entries })
     }
 
@@ -1355,7 +1434,39 @@ impl RtScene {
             &self.water_buf,
             &self.local_lights_buf,
             &self.local_count_buf,
+            self.interior_volumes_buf.as_ref(),
         );
+        self.city_blend_bg = Self::make_bg(
+            &self.device,
+            &self.city_blend_bgl,
+            &self.look_buf,
+            tlas,
+            &self.vertex_buf,
+            &self.index_buf,
+            &self.geo_buf,
+            &self.material_buf,
+            &self.layer_mean_buf,
+            self.interior_bufs.as_ref(),
+            &self.kit_albedo_view,
+            &self.albedo_samp,
+            &self.cloud_refl_view,
+            &self.dyn_buf,
+            &self.water_field_view,
+            &self.water_samp,
+            &self.water_buf,
+            &self.local_lights_buf,
+            &self.local_count_buf,
+            self.interior_volumes_buf.as_ref(),
+        );
+    }
+
+    /// Bind `LookGpu`'s multi-volume `InteriorVolume` buffer (`interior_volumes_buffer`) into
+    /// `@group(0) @binding(18)` when `INTERIOR_VOLUMES_ALL` is compiled in.
+    pub fn bind_interior_volumes(&mut self, buf: &wgpu::Buffer) {
+        if self.interior_volumes_buf.is_some() {
+            self.interior_volumes_buf = Some(buf.clone());
+            self.rebuild_bg();
+        }
     }
 
     /// Rebind the kit albedo texture array (`D2Array`, sRGB) before storing `RtScene` in `Renderer`.
@@ -1400,6 +1511,16 @@ impl RtScene {
 
     pub fn bind_group(&self) -> &wgpu::BindGroup {
         &self.bg
+    }
+
+    /// Group 2 layout for city `draw-blend-rt` (binding 5 `rt_mats` marked `COMPUTE`-only;
+    /// city `draw-blend-rt` reads Group 0 `materials` instead).
+    pub fn city_blend_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.city_blend_bgl
+    }
+
+    pub fn city_blend_bind_group(&self) -> &wgpu::BindGroup {
+        &self.city_blend_bg
     }
 
     /// Register all `LOD_KIT_BOX` and `LOD_FAR` building stand-ins from the initial city object table.
@@ -2333,7 +2454,7 @@ mod tests {
 
     #[test]
     fn rt_scene_wgsl_constants_and_naga_validate_across_permutations() {
-        assert!(SCENE_WGSL.contains("r.flags = rt_mats[mi].flags & 0x00ffffffu;"), "static material high bits (landmarks F_WET_GROUND/F_LANDMARK/F_LM_FLOOD) must be masked off before ORing RT_HF_*");
+        assert!(SCENE_WGSL.contains("r.flags = m_hit.flags & 0x00ffffffu;"), "static material high bits (landmarks F_WET_GROUND/F_LANDMARK/F_LM_FLOOD) must be masked off before ORing RT_HF_*");
         assert!(SCENE_WGSL.contains(&format!("const RT_DYN_BIT: u32 = {RT_DYN_BIT}u;")));
         assert!(SCENE_WGSL.contains(&format!("const RT_DYN_INST_WORDS: u32 = {DYN_INST_WORDS}u;")));
         assert!(SCENE_WGSL.contains(&format!("const RT_DYN_GEO_BASE_W: u32 = {DYN_GEO_BASE_W}u;")));
@@ -2402,9 +2523,13 @@ mod tests {
                 assert!(blend.contains("@group(2) @binding(13) var rt_water_field:"));
                 assert!(blend.contains("@group(2) @binding(15) var<uniform> rt_water:"));
                 assert!(!blend.contains("var<storage, read> rt_local_lights:"), "blend_trace_wgsl must strip binding 16 to preserve Metal 31-buffer budget");
+                assert!(blend.contains("@group(2) @binding(5) var<storage, read> rt_mats:"));
                 assert!(blend.contains("@group(2) @binding(17) var<storage, read> rt_local_count:"));
                 assert!(blend.contains("let sl = sky_lights[i];"), "blend_trace_wgsl must read Group 1 sky_lights");
                 assert!(!blend.contains("var<uniform> look:"));
+                let city_blend = city_blend_trace_wgsl(2);
+                assert!(!city_blend.contains("var<storage, read> rt_mats:"), "city_blend_trace_wgsl must strip binding 5 to stay within Metal's 29-buffer fragment limit");
+                assert!(city_blend.contains("let cm = materials[mi];"), "city_blend_trace_wgsl must read Group 0 materials");
             });
         }
     }

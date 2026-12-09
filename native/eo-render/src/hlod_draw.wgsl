@@ -1866,7 +1866,16 @@ fn hl_shade(in: HlOut) -> vec4<f32> {
                 let mjy = (st_noise(wp_h + vec2<f32>(11.3, 4.7)) - 0.5) * 0.018 + pj_y + 0.044 * cw_t;
                 let gn_hl = normalize(n_pane + vec3<f32>(t_ax.x * mjx, mjy, t_ax.y * mjx));
                 let batch_h = (st_noise(wp_h * 1.4 + vec2<f32>(3.7, 8.9)) - 0.5) * 0.16;
+// sf:AAA_BUILDINGS&!FAR_FILTER+
                 aaa_glass_rough = mix(0.018, 0.044, smoothstep(0.45, 1.8, fy_m / grid.y));
+// sf:AAA_BUILDINGS&FAR_FILTER+
+                // (`--far-filter`) the pane-by-pane tilt `near_p` fades out (`pj_x`, `pj_y`: uniform
+                // over their widths, variance width^2 / 12 a slope axis) back as roughness, as the
+                // far box's (far_box.wgsl): alpha'^2 = alpha^2 + (s_x^2 + s_y^2), alpha = rough^2.
+                let r0_hl = mix(0.018, 0.044, smoothstep(0.45, 1.8, fy_m / grid.y));
+                let a2_hl = r0_hl * r0_hl * r0_hl * r0_hl + (0.044 * 0.044 + 0.036 * 0.036) / 12.0 * (1.0 - near_p * near_p);
+                aaa_glass_rough = sqrt(sqrt(a2_hl));
+// sf:AAA_BUILDINGS+
                 aaa_glass_f0 = clamp(glass_f0 * (1.0 + batch_h), vec3<f32>(0.09), vec3<f32>(0.46));
                 aaa_glass_n = gn_hl;
                 aaa_glass_room = room_albedo * select(0.75, 0.28, is_tower && glass_cov > 0.36) * slab_hl;

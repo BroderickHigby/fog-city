@@ -145,7 +145,7 @@ pub fn shader_source() -> String {
         "{}\n{}\n{}\n// (lighting) the light shadow atlas, its table and the comparison sampler (light_shadow_use.wgsl)\n@group(0) @binding(14) var lx_light_shadow_atlas: texture_depth_2d_array;\n@group(0) @binding(15) var<storage, read> lx_light_shadow_table: array<vec4<f32>>;\n@group(0) @binding(16) var lk_shadow_cmp: sampler_comparison;\n{}",
         crate::look::look_common_source(),
         wgsl(),
-        include_str!("lit_fog.wgsl"),
+        crate::wgsl!("lit_fog.wgsl"),
         crate::light_shadow::use_wgsl(true)
     )
 }
@@ -459,17 +459,17 @@ mod tests {
 
     #[test]
     fn the_copied_constants_match_their_sources() {
-        let clouds = include_str!("sky_clouds.wgsl");
+        let clouds = crate::wgsl!("sky_clouds.wgsl");
         assert!(clouds.contains(&format!("const CL_DENSITY: f32 = {CL_DENSITY:?};")), "sky_clouds.wgsl CL_DENSITY moved");
         assert!(clouds.contains(&format!("const CL_BASE_TILE: f32 = {CL_BASE_TILE:?};")), "sky_clouds.wgsl CL_BASE_TILE moved");
-        assert!(include_str!("sky_lights.wgsl").contains(&format!("const LT_JS_SOURCE_LIFT_MH: f32 = {JS_SOURCE_LIFT_MH:?};")));
-        assert!(include_str!("sky_fx.wgsl").contains(&format!("const FX_LENS_M: f32 = {:?};", 0.16f32)));
+        assert!(crate::wgsl!("sky_lights.wgsl").contains(&format!("const LT_JS_SOURCE_LIFT_MH: f32 = {JS_SOURCE_LIFT_MH:?};")));
+        assert!(crate::wgsl!("sky_fx.wgsl").contains(&format!("const FX_LENS_M: f32 = {:?};", 0.16f32)));
         // (`--night-photometry`) the luminaires' toward-eye shape is the fog's tail, and the sky flag's bit.
-        let lt = include_str!("sky_lights.wgsl");
+        let lt = crate::wgsl!("sky_lights.wgsl");
         assert!(lt.contains(&format!("const LT_EYE_FULL_DEG: f32 = {:?};", eo_sky::lit_fog::LUMINAIRE_FULL_DEG as f32)));
         assert!(lt.contains(&format!("const LT_EYE_TAIL_POWER: f32 = {:?};", eo_sky::lit_fog::LUMINAIRE_TAIL_POWER as f32)));
         assert!(crate::sky::night_photometry_wgsl().contains(&format!("const LT_NIGHT_PHOTOMETRY_BIT: u32 = {}u;", crate::sky::SKY_NIGHT_PHOTOMETRY_BIT)));
-        let vol = include_str!("sky_volume.wgsl");
+        let vol = crate::wgsl!("sky_volume.wgsl");
         assert!(vol.contains(&format!("const VOL_CINE_HAZE_H_M: f32 = {CINE_HAZE_H_M:?};")), "sky_volume.wgsl VOL_CINE_HAZE_H_M moved");
         assert!(vol.contains(&format!("const VOL_CINE_HAZE_DEAD_M: f32 = {CINE_HAZE_DEAD_M:?};")), "sky_volume.wgsl VOL_CINE_HAZE_DEAD_M moved");
         assert!(vol.contains(&format!("const VOL_CINE_GOLDEN_GAIN: f32 = {CINE_GOLDEN_GAIN:?};")), "sky_volume.wgsl VOL_CINE_GOLDEN_GAIN moved");

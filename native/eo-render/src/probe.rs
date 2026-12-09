@@ -310,7 +310,7 @@ impl ProbeGpu {
             label: Some("probe-cull-bgl"),
             entries: &[be(0, wgpu::BufferBindingType::Uniform), be(1, st(true)), be(2, st(true)), be(3, st(false)), be(4, st(false)), be(5, wgpu::BufferBindingType::Uniform)],
         });
-        let cull_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("probe-cull"), source: wgpu::ShaderSource::Wgsl(include_str!("probe_cull.wgsl").into()) });
+        let cull_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("probe-cull"), source: wgpu::ShaderSource::Wgsl(crate::wgsl!("probe_cull.wgsl").into()) });
         let cull_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("probe-cull-layout"), bind_group_layouts: &[Some(&cull_bgl)], immediate_size: 0 });
         let cull_pipeline = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("probe_cull"),
@@ -361,7 +361,7 @@ impl ProbeGpu {
                 be(3, st(false)),
             ],
         });
-        let fill_src = format!("{}\n{}", crate::look::look_common_source(), include_str!("probe_fill.wgsl"));
+        let fill_src = format!("{}\n{}", crate::look::look_common_source(), crate::wgsl!("probe_fill.wgsl"));
         let fill_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("probe-fill"), source: wgpu::ShaderSource::Wgsl(fill_src.into()) });
         let fill_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("probe-fill-layout"), bind_group_layouts: &[Some(&fill_bgl)], immediate_size: 0 });
         let compute = |entry: &str| {
@@ -572,6 +572,9 @@ impl ProbeGpu {
             }
             _ => {}
         }
+        if let Some(c) = self.counted.get() {
+            c.set_active(on);
+        }
         if !on || s.frozen {
             self.raise_idle_bound(&s);
             return;
@@ -743,10 +746,20 @@ impl ProbeGpu {
         self.counted.get().is_some()
     }
 
-    /// Put the face's list (count word 0) in the count emulation.
+    /// Put the face's list (count word 0) in the count emulation with a
+    /// non-blocking seed bound (`4_096`) so cubemap captures never stall
+    /// `camera_update` in synchronous `device.poll(Wait)` recovery while staying
+    /// tightly bounded on Metal (halves CPU indirect-draw encoding on `probe_face`
+    /// frames; overflows raise on CPU and trigger a clean face recapture).
     pub fn register_counts(&self, counts: &std::sync::Arc<crate::counted::Counts>) {
         let list = crate::counted::List { word: 0, draws: self.draws.clone(), offset: 0, stride: crate::DRAW_ARGS_BYTES, max: self.object_count.max(1), floor: None };
-        let _ = self.counted.set(counts.register("probe", &self.counters, vec![list]));
+        let opts = crate::counted::EntryOptions {
+            margin: 256,
+            recover_sync: false,
+            recover_seed: Some(4_096),
+            ..Default::default()
+        };
+        let _ = self.counted.set(counts.register_with("probe", &self.counters, vec![list], opts));
     }
 
     /// In the count emulation: a face drawn to a bound its count went past
@@ -884,18 +897,21 @@ impl ProbeGpu {
         fu[32..36].copy_from_slice(&[0.0; 4]); // no probe inside the probe pass
         fu[38] = 1.0; // copy_step.z: the probe pass
         queue.write_buffer(&self.frame_buf, 0, bytemuck::cast_slice(&fu));
-        let key = Some((pos, face));
-        let changed = {
+        {
             let mut s = self.state.lock().unwrap();
-            if s.last_written_face != key {
-                s.last_written_face = key;
-                true
-            } else {
-                false
-            }
-        };
-        if changed && let Some(c) = self.counted.get() {
-            c.invalidate_recovery();
+            s.last_written_face = Some((pos, face));
+        }
+        if let Some(c) = self.counted.get() {
+            c.set_active(true);
+        }
+    }
+
+    /// Enable or disable count-emulation read-backs for the shared probe face
+    /// draw list (used by `probe_grid` so Metal count emulation bounds
+    /// `encode_face_into` instead of issuing full-capacity indirect draws).
+    pub(crate) fn set_counted_active(&self, active: bool) {
+        if let Some(c) = self.counted.get() {
+            c.set_active(active);
         }
     }
 

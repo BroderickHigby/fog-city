@@ -548,11 +548,25 @@ fn fp_stucco_micro(s: ptr<function, Surface>, world: vec3<f32>, ng: vec3<f32>, b
 fn fa_apply(s: ptr<function, Surface>, m: Material, world: vec3<f32>, ng: vec3<f32>, object: u32, dpx: vec3<f32>, dpy: vec3<f32>) {
     let ob = objects[object];
     let kind = ob.kind & 255u;
+    var fa_gl_indoor = false;
+// sf:GARAGE_LIGHTS+
+    // (`--garage-enclosure`) Inside a covered parking garage deck, skip outdoor dry-roof
+    // roughness/solar-cap clamps (under `--ref-lookdev` or custom `EO_FLOOR_ROUGH_SCALE`),
+    // exterior coastal salt-rust blotches on stainless elevator/stair doors & bollards, and
+    // outdoor street rain splash-back on ground-floor column bases (short-circuits outdoors).
+    if (GL_ENCLOSURE && look.lx[17].w > 0.0 && gl_enclosure(world) < 0.99) {
+        fa_gl_indoor = true;
+    }
+// sf:end
+    let gl_indoor_pbr = fa_gl_indoor && (SF_REF_LOOKDEV || (EO_LIGHT_ENV_ACTIVE && EO_FLOOR_ROUGH_SCALE < 0.99));
     // Guard all dry non-glass building flat roofs (kit & Blender, including CC0-unmapped
     // finishes and weathered metal roof decks) above `SKY_CINE_SSR_ROUGH.y = 0.50` so
     // `--screen-reflect` and probe reflections never turn dry roofs into mirror-blue pools
-    // (excluding playable-house interior surfaces with `SF_HOUSE` kind bits or local probes).
-    let bldg_roof = (kind == 5u || (kind == 4u && (*s).env <= 0 && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u)))
+    // (excluding playable-house interior surfaces with `SF_HOUSE` kind bits or local probes,
+    // and excluding covered garage interiors under `--ref-lookdev` / `EO_FLOOR_ROUGH_SCALE` so
+    // power-troweled concrete floors, lobby aprons & rolled stainless bin domes keep real PBR).
+    let bldg_roof = !gl_indoor_pbr
+        && (kind == 5u || (kind == 4u && (*s).env <= 0 && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u)))
         && (m.flags & F_GLASS) == 0u && ng.y > 0.65;
     let roof_min_r = select(0.78, 0.62, (*s).metal >= 0.25);
     if (bldg_roof) {
@@ -691,7 +705,8 @@ fn fa_apply(s: ptr<function, Surface>, m: Material, world: vec3<f32>, ng: vec3<f
         // weathering (`--grime`): the graph's soot, grime and run-off deepened by the building's own age.
         color = (*s).albedo * clamp(1.0 - (1.0 - wo.color) * (1.0 + 0.8 * wx_building_k(d.seed)), 0.2, 1.6);
     }
-    let rough_scale = select(1.0, clamp(d.paint * 1.5 + 0.25, 0.0, 1.0), cls == FA_AGE_RENDER);
+    let keep_gl_rough = gl_indoor_pbr && (ng.y > 0.65 || (*s).metal > 0.55 || ((*s).metal < 0.05 && (*s).rough < 0.12));
+    let rough_scale = select(select(1.0, clamp(d.paint * 1.5 + 0.25, 0.0, 1.0), cls == FA_AGE_RENDER), 0.0, keep_gl_rough);
     var rough = (*s).rough + wo.rough * rough_scale;
     var occlusion = 1.0;
     let local = world.xz - d.origin;
@@ -715,23 +730,26 @@ fn fa_apply(s: ptr<function, Surface>, m: Material, world: vec3<f32>, ng: vec3<f
         let chalk = vec3<f32>(dot(color, vec3<f32>(0.2126, 0.7152, 0.0722))) * 1.08 + 0.025;
         color = mix(color, chalk, fade);
     }
-    var fa_gl_indoor = false;
-// sf:GARAGE_LIGHTS+
-    // (`--garage-enclosure`) Inside a covered parking garage deck, skip exterior coastal salt-rust
-    // blotches on stainless elevator/stair doors & bollards and outdoor street rain splash-back on
-    // ground-floor column bases (short-circuits to false outdoors at zero cost).
-    if (GL_ENCLOSURE && look.lx[17].w > 0.0 && gl_enclosure(world) < 0.99) {
-        fa_gl_indoor = true;
-    }
-// sf:end
     if (SF_FACADE_PATINA && cls == FA_AGE_METAL) {
         let fwm = max(length(dpx), length(dpy));
         let keep = 1.0 - fa_ss(0.02, 0.08, fwm);
         if (fa_gl_indoor) {
-            // Indoor brushed satin stainless/painted steel: subtle vertical grain, zero exterior salt rust.
-            let brush = (fa_noise(vec2<f32>(along * 5.0, local_y * 0.7), 33.0) - 0.5) * 0.06 * keep;
-            color = color * (1.0 + brush * 0.35);
-            rough = clamp(rough + brush - 0.06, 0.24, 0.62);
+            if (SF_REF_LOOKDEV && (*s).metal < 0.05 && (*s).rough < 0.12) {
+                // Recessed dark tempered fire-extinguisher cabinet glass viewport (`fire-cab-glass`):
+                // preserve smooth mirror-gloss roughness (`0.075`) & deep cavity tint from `cc0.wgsl`.
+                color = (*s).albedo;
+                rough = (*s).rough;
+            } else if (SF_REF_LOOKDEV && (*s).metal > 0.55) {
+                // Brushed #4 stainless steel (`cc0.wgsl`): preserve crisp 0.09..0.28 satin sheen & rolled dome top.
+                let brush = (fa_noise(vec2<f32>(along * 5.0, local_y * 0.7), 33.0) - 0.5) * 0.03 * keep;
+                color = color * (1.0 + brush * 0.20);
+                rough = clamp((*s).rough + brush, 0.09, 0.28);
+            } else {
+                // Indoor brushed satin stainless/painted steel: subtle vertical grain, zero exterior salt rust.
+                let brush = (fa_noise(vec2<f32>(along * 5.0, local_y * 0.7), 33.0) - 0.5) * 0.06 * keep;
+                color = color * (1.0 + brush * 0.35);
+                rough = clamp(rough + brush - 0.06, 0.24, 0.62);
+            }
         } else {
         // (`--facade-patina`) metal rusts where water stands and the paint is thinnest: in its grooves
         // (the scan's own occlusion), along its foot and bottom rail, and in streaks that run down from
@@ -1235,5 +1253,15 @@ fn fw_apply(s: ptr<function, Surface>, m: Material, world: vec3<f32>, ng: vec3<f
         (*s).albedo = deep * mix(1.0, dark, ww);
         // the run-off's film: a sheet of water down the streaks' paths
         (*s).rough = mix(mix((*s).rough, wet_rough, ww), FW_FILM_ROUGH, clamp(run * 1.6, 0.0, 1.0) * w);
+// sf:PHOTOREAL_CITY+
+        // Drizzle-responsive porous splash-zone darkening & vertical rain-streak contrast on plinths/stone
+        let w_ramp_fa = smoothstep(0.08, 0.45, w);
+        let base_wet = (1.0 - smoothstep(0.0, 2.0, max(ly, 0.0))) * w_ramp_fa;
+        let streak_wet = clamp(run * 1.4, 0.0, 1.0) * w_ramp_fa;
+        if (porous && (base_wet > 0.01 || streak_wet > 0.01)) {
+            (*s).albedo = (*s).albedo * (1.0 - 0.24 * base_wet - 0.14 * streak_wet);
+            (*s).rough = mix((*s).rough, min((*s).rough, 0.46), max(base_wet * 0.55, streak_wet * 0.65));
+        }
+// sf:end
     }
 }

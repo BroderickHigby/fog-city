@@ -95,11 +95,23 @@ pub fn gum_mean_area() -> f64 {
     std::f64::consts::PI * (a * a + 2.0 * a * b / 3.0 + b * b / 5.0)
 }
 
-/// Blotchy stains (spills, grease, bin drips): the blotches' scale (m), their
-/// darkening tint (darker, faintly warm), and dirt along the kerb: its reach
-/// (m) and darkening. INFERRED from the reference's notes.
-pub const STAIN_M: f64 = 0.85;
-pub const STAIN_TINT: [f64; 3] = [0.54, 0.51, 0.48];
+/// Soft, porous stains (spills, foot-traffic smudges, organic patina): the
+/// base scale (m) of the multi-octave stain field, its subtle warm-grey
+/// darkening tint (dry grime stays matte), the broad foot-traffic mottle
+/// darkening, and the attenuation on open stone plazas (`kd < 0.0`: lighter
+/// weathering and sparse gum). Dirt along the kerb: its reach (m) and
+/// darkening. INFERRED from the reference's notes.
+pub const STAIN_M: f64 = 1.5;
+pub const STAIN_TINT: [f64; 3] = [0.87, 0.85, 0.83];
+pub const MOTTLE_DARK: f64 = 0.06;
+pub const PLAZA_STAIN_SCALE: f64 = 0.5;
+pub const PLAZA_MOTTLE_DARK: f64 = 0.035;
+pub const PLAZA_GUM_SCALE: f64 = 0.15;
+/// The walk's blotchy stains before the porous ones above (`--no-photo-tonemap`,
+/// the default: as before): their scale (m) and darkening tint. INFERRED from
+/// the reference's notes.
+pub const STAIN_M_LEGACY: f64 = 0.85;
+pub const STAIN_TINT_LEGACY: [f64; 3] = [0.54, 0.51, 0.48];
 pub const KERB_BAND_M: f64 = 0.7;
 pub const KERB_BAND_DARK: f64 = 0.16;
 
@@ -223,6 +235,39 @@ pub const AREA_FADE: f64 = 0.15;
 pub const AREA_SOIL: [f64; 2] = [0.06, 0.14];
 pub const AREA_EDGE_DIRT: f64 = 0.2;
 pub const AREA_TYRE: f64 = 0.25;
+
+/// `--white-posts` (set by eo-app, opt-in, not in the play look; read when the shaders
+/// are built): paint on an upright face is a tubular marker's side (eo-street
+/// `tubular_marker`, the only upright street paint), a white post standing
+/// above the road, so it keeps its paint: none of the road paint's wear (the
+/// scanned bare mask, soil, tyre streaks, aggregate specks and chips to the
+/// asphalt, drawn by the road's plan coordinates and so smeared up the whole
+/// post). Off: as before, the post took the road's wear and drew at about half
+/// the marking white's albedo.
+static WHITE_POSTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_white_posts(on: bool) {
+    WHITE_POSTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn white_posts() -> bool {
+    WHITE_POSTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--matte-lane-paint` (set by eo-app, opt-in, not in the play look; read when the
+/// shaders are built): a wide coloured surfacing (`--area-paint`'s areas, a
+/// green bike lane or a red transit lane) is an anti-skid resin carrying its
+/// aggregate, as rough as the road it is laid on, so it takes the
+/// carriageway's roughness and reflection class (eo-street
+/// street-material.json `roughness.carriageway`, `envClasses.carriageway`), not
+/// a line's (`markings`, painted metal at 0.58), whose sheen toward a low or
+/// facing sun whitened the lane's green. INFERRED from the surfacing's build
+/// (the `--street-glare` film already treats it as matte). Off: as before.
+static MATTE_LANE_PAINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_matte_lane_paint(on: bool) {
+    MATTE_LANE_PAINT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn matte_lane_paint() -> bool {
+    MATTE_LANE_PAINT.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Facades: per building, the share left fresh (repainted lately) and the
 /// share filthy, and their weathering gains. INFERRED ("no two neighbours
@@ -486,6 +531,9 @@ pub fn wgsl() -> String {
     s.push_str(&format!("const WX_STREET_V1: bool = {};\n", street_v1()));
     // (`--area-paint`) a wide marking's own wear.
     s.push_str(&format!("const WX_AREA_PAINT: bool = {};\n", area_paint()));
+    // (`--white-posts`) a tubular marker's side keeps its paint; (`--matte-lane-paint`) a wide coloured surfacing is matte.
+    s.push_str(&format!("const WX_WHITE_POSTS: bool = {};\n", white_posts()));
+    s.push_str(&format!("const WX_MATTE_LANE_PAINT: bool = {};\n", matte_lane_paint()));
     let a = sun_axis();
     for (k, v) in [
         ("WX_WALK_FOLD", walk_fold()),
@@ -507,6 +555,11 @@ pub fn wgsl() -> String {
         ("WX_GUM_ROUGH", GUM_ROUGH),
         ("WX_GUM_MEAN_AREA", gum_mean_area()),
         ("WX_STAIN_M", STAIN_M),
+        ("WX_STAIN_M_LEGACY", STAIN_M_LEGACY),
+        ("WX_MOTTLE_DARK", MOTTLE_DARK),
+        ("WX_PLAZA_STAIN_SCALE", PLAZA_STAIN_SCALE),
+        ("WX_PLAZA_MOTTLE_DARK", PLAZA_MOTTLE_DARK),
+        ("WX_PLAZA_GUM_SCALE", PLAZA_GUM_SCALE),
         ("WX_KERB_BAND_M", KERB_BAND_M),
         ("WX_KERB_BAND_DARK", KERB_BAND_DARK),
         ("WX_KERB_GRIME", KERB_GRIME),
@@ -660,6 +713,7 @@ pub fn wgsl() -> String {
     }
     for (k, v) in [
         ("WX_STAIN_TINT", STAIN_TINT),
+        ("WX_STAIN_TINT_LEGACY", STAIN_TINT_LEGACY),
         ("WX_PAINT_RED", PAINT_RED),
         ("WX_PAINT_RED_FADED", PAINT_RED_FADED),
         ("WX_STREAK_TINT", STREAK_TINT),
@@ -788,7 +842,7 @@ mod tests {
     /// room is drawn.
     #[test]
     fn the_windows_run_only_behind_their_levels() {
-        let draw = include_str!("draw.wgsl");
+        let draw = crate::wgsl!("draw.wgsl");
         let before = |src: &str, call: &str, guard: &str| {
             let at = src.find(call).unwrap_or_else(|| panic!("{call} not called"));
             assert_eq!(src.matches(call).count(), 1, "{call} called once");
@@ -797,16 +851,33 @@ mod tests {
         };
         before(draw, "wx_window_life_pre(", "if (sl_level() != 0u) {");
         before(draw, "wx_window(&s, &m,", "if (wx_level() != 0u || sl_level() != 0u) {");
-        let fa = include_str!("facade_age.wgsl");
+        let fa = crate::wgsl!("facade_age.wgsl");
         let block = fa.find("if (wx_level() != 0u) {\n        // weathering (`--grime`, weathering.wgsl): streaks").expect("fa_apply's grime block");
         let call = fa.find("wx_window_trim(").expect("wx_window_trim called");
         assert!(call > block && !fa[block..call].contains("\n    }\n"), "wx_window_trim inside the grime block");
-        let rooms = include_str!("rooms.wgsl");
+        let rooms = crate::wgsl!("rooms.wgsl");
         before(rooms, "wx_room_life(", "if (rm_w5.x > 0.5) {");
-        let wx = include_str!("weathering.wgsl");
+        let wx = crate::wgsl!("weathering.wgsl");
         assert_eq!(wx.matches("rm_w5 = ").count(), 2, "rm_w5 set by wx_window_life_pre and cleared by wx_window only");
         let w = &wx[wx.find("fn wx_window(").unwrap()..];
         assert!(w[..w.find('}').unwrap()].contains("rm_w5 = vec4<f32>(0.0);"));
+    }
+
+    #[test]
+    fn the_walk_stains_are_soft_and_matte() {
+        // Subtle porous darkening on sidewalks (~10-20% max) and even lighter on open plazas (~5-12% max).
+        for c in STAIN_TINT {
+            assert!(c >= 0.80 && c <= 0.92, "STAIN_TINT channel out of subtle band: {c}");
+        }
+        assert!(STAIN_M >= 1.2);
+        assert!(MOTTLE_DARK > 0.0 && MOTTLE_DARK <= 0.10);
+        assert!(PLAZA_STAIN_SCALE > 0.0 && PLAZA_STAIN_SCALE <= 0.6);
+        assert!(PLAZA_MOTTLE_DARK > 0.0 && PLAZA_MOTTLE_DARK < MOTTLE_DARK);
+        assert!(PLAZA_GUM_SCALE > 0.0 && PLAZA_GUM_SCALE <= 0.25);
+        let src = wgsl();
+        for k in ["WX_MOTTLE_DARK", "WX_PLAZA_STAIN_SCALE", "WX_PLAZA_MOTTLE_DARK", "WX_PLAZA_GUM_SCALE"] {
+            assert!(src.contains(&format!("const {k}: f32 = ")), "{k}");
+        }
     }
 
     #[test]

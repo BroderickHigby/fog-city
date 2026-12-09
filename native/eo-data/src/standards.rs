@@ -793,6 +793,88 @@ pub struct AccessibleCount {
     pub van: u32,
 }
 
+/// Cited public stairway and continuous circular handrail dimensions read strictly from
+/// the active `Rulebook` (`stair-riser-height`, `stair-tread-depth`, `stair-landing-depth`,
+/// `stair-flight-rise-max`, `public-stair-circular-handrail`, and `ramp-running-slope-max`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StairStandards {
+    pub riser_min_m: f64,
+    pub riser_max_m: f64,
+    pub tread_min_m: f64,
+    pub landing_depth_m: f64,
+    pub flight_rise_max_m: f64,
+    pub handrail_height_min_m: f64,
+    pub handrail_height_max_m: f64,
+    pub handrail_diameter_min_m: f64,
+    pub handrail_diameter_max_m: f64,
+    pub handrail_extension_min_m: f64,
+    /// Maximum accessible pedestrian ramp running slope (ratio, e.g. 0.0833 = 1:12 in CA);
+    /// pedestrian flanks steeper than this transition to stepped stairways with handrails.
+    pub ramp_slope_max: f64,
+}
+
+impl StairStandards {
+    /// Nominal gripping height above stair nosings (midpoint of jurisdiction bounds).
+    #[inline]
+    pub fn handrail_height_m(&self) -> f64 {
+        0.5 * (self.handrail_height_min_m + self.handrail_height_max_m)
+    }
+
+    /// Nominal tubular steel circular handrail outer diameter (midpoint of jurisdiction bounds).
+    #[inline]
+    pub fn handrail_diameter_m(&self) -> f64 {
+        0.5 * (self.handrail_diameter_min_m + self.handrail_diameter_max_m)
+    }
+}
+
+/// Canonical entry ID for a jurisdiction's cited default street, sidewalk, plaza,
+/// and curb paving palette (`paving-palette-default`).
+pub const PAVING_PALETTE_ID: &str = "paving-palette-default";
+
+/// Canonical entry ID for cited corridor/alley special paving overlays
+/// (`special-paving-corridors`).
+pub const SPECIAL_PAVING_CORRIDORS_ID: &str = "special-paving-corridors";
+
+/// Cited default paving and curb material tokens for a jurisdiction, read from
+/// `paving-palette-default` along the hierarchical `Rulebook` chain.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PavingPalette {
+    pub carriageway_highway: String,
+    pub carriageway_arterial: String,
+    pub carriageway_residential: String,
+    pub carriageway_alley: String,
+    pub carriageway_shared: String,
+    pub carriageway_rural: String,
+    pub sidewalk_commercial: String,
+    pub sidewalk_residential: String,
+    pub sidewalk_alley: String,
+    pub sidewalk_park: String,
+    pub plaza: String,
+    pub curb_standard: String,
+    pub curb_historic: String,
+    pub curb_shared: String,
+}
+
+/// One cited corridor or alley special-paving specification in a jurisdiction's
+/// standards table (`special-paving-corridors`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecialPavingCorridor {
+    pub id: String,
+    pub street: String,
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub carriageway: Option<String>,
+    #[serde(default)]
+    pub sidewalk: Option<String>,
+    #[serde(default)]
+    pub curb: Option<String>,
+}
+
 impl Rulebook {
     /// California + San Francisco jurisdiction metadata (derived from CA MUTCD 2026 & CVC).
     pub fn sf_meta() -> RulebookMeta {
@@ -1003,6 +1085,14 @@ impl Rulebook {
             .get(key)
             .and_then(|v| v.as_bool())
             .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] has no verified boolean", self.meta.id))
+    }
+
+    pub fn metric_str(&self, id: &str, key: &str) -> Result<&str> {
+        self.metric_value(id)?
+            .get(key)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[{key}] has no verified string", self.meta.id))
     }
 
     pub fn metric_range(&self, id: &str, key: &str) -> Result<[f64; 2]> {
@@ -1413,6 +1503,88 @@ impl Rulebook {
     pub fn ramp_running_slope_max(&self) -> Result<f64> {
         self.metric("ramp-running-slope-max")
     }
+
+    /// Cited public stairway & circular handrail geometry (`stair-riser-height`,
+    /// `stair-tread-depth`, `stair-landing-depth`, `stair-flight-rise-max`,
+    /// `public-stair-circular-handrail`, and `ramp-running-slope-max`).
+    pub fn stair_standards(&self) -> Result<StairStandards> {
+        let hr_h = self.metric_range("public-stair-circular-handrail", "height")?;
+        let hr_d = self.metric_range("public-stair-circular-handrail", "diameter")?;
+        Ok(StairStandards {
+            riser_min_m: self.metric_key("stair-riser-height", "min")?,
+            riser_max_m: self.metric_key("stair-riser-height", "max")?,
+            tread_min_m: self.metric("stair-tread-depth")?,
+            landing_depth_m: self.metric("stair-landing-depth")?,
+            flight_rise_max_m: self.metric("stair-flight-rise-max")?,
+            handrail_height_min_m: hr_h[0],
+            handrail_height_max_m: hr_h[1],
+            handrail_diameter_min_m: hr_d[0],
+            handrail_diameter_max_m: hr_d[1],
+            handrail_extension_min_m: self.metric_key(
+                "public-stair-circular-handrail",
+                "horizontalExtensionMin",
+            )?,
+            ramp_slope_max: self.ramp_running_slope_max()?,
+        })
+    }
+
+    /// Cited default street, sidewalk, plaza, and curb paving palette for this
+    /// jurisdiction (`paving-palette-default`, inherited along the parent chain).
+    pub fn paving_palette(&self) -> Result<PavingPalette> {
+        let v = self.metric_value(PAVING_PALETTE_ID)?;
+        serde_json::from_value(v.clone())
+            .with_context(|| format!("rulebook \"{}\" entry \"{PAVING_PALETTE_ID}\" has malformed paving palette", self.meta.id))
+    }
+
+    /// Cited corridor/alley special paving specifications (`special-paving-corridors`,
+    /// inherited along the parent chain; empty list in baseline if a jurisdiction defines none).
+    pub fn special_paving_corridors(&self) -> Result<Vec<SpecialPavingCorridor>> {
+        let v = self.metric_value(SPECIAL_PAVING_CORRIDORS_ID)?;
+        serde_json::from_value(v.clone()).with_context(|| {
+            format!(
+                "rulebook \"{}\" entry \"{SPECIAL_PAVING_CORRIDORS_ID}\" has malformed corridor list",
+                self.meta.id
+            )
+        })
+    }
+}
+
+impl CaStandards {
+    /// Cited California/SF default paving and curb palette (`paving-palette-default`).
+    pub fn paving_palette(&self) -> Result<PavingPalette> {
+        let v = self.metric_value(PAVING_PALETTE_ID)?;
+        serde_json::from_value(v.clone())
+            .with_context(|| format!("California street standard \"{PAVING_PALETTE_ID}\" has malformed paving palette"))
+    }
+
+    /// Cited California/SF corridor and alley special-paving table (`special-paving-corridors`).
+    pub fn special_paving_corridors(&self) -> Result<Vec<SpecialPavingCorridor>> {
+        let v = self.metric_value(SPECIAL_PAVING_CORRIDORS_ID)?;
+        serde_json::from_value(v.clone())
+            .with_context(|| format!("California street standard \"{SPECIAL_PAVING_CORRIDORS_ID}\" has malformed corridor list"))
+    }
+
+    /// Cited California Building Code / 2010 ADA stairway & circular handrail dimensions.
+    pub fn stair_standards(&self) -> Result<StairStandards> {
+        let hr_h = self.metric_range("public-stair-circular-handrail", "height")?;
+        let hr_d = self.metric_range("public-stair-circular-handrail", "diameter")?;
+        Ok(StairStandards {
+            riser_min_m: self.metric_key("stair-riser-height", "min")?,
+            riser_max_m: self.metric_key("stair-riser-height", "max")?,
+            tread_min_m: self.metric("stair-tread-depth")?,
+            landing_depth_m: self.metric("stair-landing-depth")?,
+            flight_rise_max_m: self.metric("stair-flight-rise-max")?,
+            handrail_height_min_m: hr_h[0],
+            handrail_height_max_m: hr_h[1],
+            handrail_diameter_min_m: hr_d[0],
+            handrail_diameter_max_m: hr_d[1],
+            handrail_extension_min_m: self.metric_key(
+                "public-stair-circular-handrail",
+                "horizontalExtensionMin",
+            )?,
+            ramp_slope_max: self.metric("ramp-running-slope-max")?,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1519,6 +1691,15 @@ mod rulebook_tests {
             assert!(rb.barrier_height().unwrap() >= 0.8, "{id}");
             assert!(rb.barrier_base_width().unwrap() >= 0.4, "{id}");
             assert!(rb.ramp_running_slope_max().unwrap() >= 0.05, "{id}");
+            let st = rb.stair_standards().unwrap_or_else(|e| panic!("{id} stair_standards failed: {e}"));
+            assert!(st.riser_min_m >= 0.09 && st.riser_max_m <= 0.20 && st.riser_max_m > st.riser_min_m, "{id}: {st:?}");
+            assert!(st.tread_min_m >= 0.25 && st.tread_min_m <= 0.35, "{id}: {st:?}");
+            assert!(st.landing_depth_m >= 1.0 && st.landing_depth_m <= 2.0, "{id}: {st:?}");
+            assert!(st.flight_rise_max_m >= 2.4 && st.flight_rise_max_m <= 4.5, "{id}: {st:?}");
+            assert!(st.handrail_height_min_m >= 0.70 && st.handrail_height_max_m <= 1.05 && st.handrail_height_max_m > st.handrail_height_min_m, "{id}: {st:?}");
+            assert!(st.handrail_diameter_min_m >= 0.025 && st.handrail_diameter_max_m <= 0.06 && st.handrail_diameter_max_m > st.handrail_diameter_min_m, "{id}: {st:?}");
+            assert!(st.handrail_extension_min_m >= 0.25, "{id}: {st:?}");
+            assert!(st.ramp_slope_max >= 0.05 && st.ramp_slope_max <= 0.12, "{id}: {st:?}");
             assert!(rb.metric("definitely-missing-entry").is_err(), "{id}: missing key must error");
         }
     }
@@ -1607,5 +1788,66 @@ mod rulebook_tests {
         assert!(synthetic.taper_lane_reduction(11.18, 3.0).unwrap() >= 30.0);
         assert_eq!(DrivingSide::Left.mirror_lateral(1.5), -1.5);
         assert_eq!(DrivingSide::Right.mirror_lateral(1.5), 1.5);
+    }
+
+    #[test]
+    fn worldwide_rulebooks_expose_distinct_cited_paving_palettes_and_sf_corridors() {
+        let sf = Rulebook::bundled("us-ca-sf").unwrap();
+        let tokyo = Rulebook::bundled("jp-tokyo").unwrap();
+        let ams = Rulebook::bundled("nl-amsterdam").unwrap();
+        let vienna = Rulebook::bundled("un-vienna-baseline").unwrap();
+
+        let p_sf = sf.paving_palette().expect("us-ca-sf paving palette");
+        let p_tokyo = tokyo.paving_palette().expect("jp-tokyo paving palette");
+        let p_ams = ams.paving_palette().expect("nl-amsterdam paving palette");
+        let p_vienna = vienna.paving_palette().expect("un-vienna-baseline paving palette");
+
+        // All four bundled jurisdictions must resolve distinct cited palettes
+        assert_ne!(p_sf, p_tokyo);
+        assert_ne!(p_sf, p_ams);
+        assert_ne!(p_sf, p_vienna);
+        assert_ne!(p_tokyo, p_ams);
+        assert_ne!(p_tokyo, p_vienna);
+        assert_ne!(p_ams, p_vienna);
+
+        assert_eq!(p_sf.sidewalk_residential, "concrete_broom");
+        assert_eq!(p_sf.sidewalk_commercial, "concrete_commercial");
+        assert_eq!(p_sf.curb_standard, "concrete");
+        assert_eq!(p_sf.curb_historic, "granite");
+
+        assert_eq!(p_tokyo.sidewalk_commercial, "concrete_pavers");
+        assert_eq!(p_tokyo.sidewalk_residential, "concrete_pavers");
+
+        assert_eq!(p_ams.carriageway_residential, "brick_running_bond");
+        assert_eq!(p_ams.curb_standard, "granite");
+        assert_eq!(p_ams.curb_shared, "flush");
+
+        assert_eq!(p_vienna.sidewalk_residential, "concrete_broom");
+        assert_eq!(p_vienna.sidewalk_commercial, "concrete_pavers");
+
+        // Partial override city inherits paving palette from un-vienna-baseline cleanly
+        let partial = Rulebook::from_override_bytes(
+            "de-be-berlin",
+            br#"{
+                "jurisdiction": {
+                    "id": "de-be-berlin", "name": "Berlin (Test)", "parent": "un-vienna-baseline",
+                    "drivingSide": "Right", "emergencyCorridorRule": "CenterRettungsgasse",
+                    "centerLineColor": "White", "crosswalkStyle": "Zebra",
+                    "signalPlacement": "NearSidePole", "turnOnRedAllowed": false
+                },
+                "entries": []
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(partial.paving_palette().unwrap(), p_vienna);
+        assert_eq!(partial.source_of(PAVING_PALETTE_ID), Some(UN_VIENNA_BASELINE_ID));
+
+        // SF cited corridors must include Market St brick, Lombard St brick, Jackson Sq, and granite-curb corridors
+        let corridors = sf.special_paving_corridors().expect("SF special paving corridors");
+        assert!(corridors.len() >= 8, "expected cited SF corridors, got {}", corridors.len());
+        assert!(corridors.iter().any(|c| c.street == "Market Street" && c.sidewalk.as_deref() == Some("brick_herringbone")));
+        assert!(corridors.iter().any(|c| c.street == "Lombard Street" && c.carriageway.as_deref() == Some("brick_herringbone")));
+        assert!(corridors.iter().any(|c| c.street == "Hotaling Place"));
+        assert!(corridors.iter().any(|c| c.street == "Gold Street"));
     }
 }

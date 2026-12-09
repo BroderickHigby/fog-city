@@ -115,11 +115,13 @@ fn sf_whitewater(xi: f32, lam: f32, bk: SfBreak) -> f32 {
 }
 
 // Cross-section at local phase u: (x, y, foam, face).
-fn sf_profile(u: f32, lam: f32, bk: SfBreak) -> vec4<f32> {
-    let skew = wg_smooth(-3.0, 0.0, bk.b) * 0.55;
+// `swell_k` (0 = sheltered Bay ripple, 1 = open Pacific plunging surf) smoothly
+// attenuates the plunging bore cliff & whitewater roller on sheltered Bay beaches.
+fn sf_profile(u: f32, lam: f32, bk: SfBreak, swell_k: f32) -> vec4<f32> {
+    let skew = wg_smooth(-3.0, 0.0, bk.b) * 0.55 * mix(0.12, 1.0, swell_k);
     let phi = u - skew * (1.0 - cos(u * SF_TAU)) / SF_TAU;
     let c = max((cos(phi * SF_TAU) + 1.0) * 0.5, 0.0);
-    let y_pre = bk.ash * 2.0 * (pow(c, bk.p) - bk.mean_p) * bk.crest_peak;
+    let y_pre = bk.ash * 2.0 * (pow(c, mix(1.15, bk.p, swell_k)) - mix(0.47, bk.mean_p, swell_k)) * mix(1.0, bk.crest_peak, swell_k);
     let q = wg_smooth(-3.0, 0.0, bk.b) * 0.25 + 0.1;
     let x_pre = sin(u * SF_TAU) * bk.ash * q;
     let uf = 0.09;
@@ -139,12 +141,18 @@ fn sf_profile(u: f32, lam: f32, bk: SfBreak) -> vec4<f32> {
     let y_back = bk.yt_b + (bk.yc_b - bk.yt_b) * mix(cb, exp(u * -7.0), bk.w_bore);
     let x_back = bk.xc * exp(u * -6.0) * wg_smooth(0.5, 0.35, u) + x_pre * (1.0 - bk.w_bore);
     let front = u < 0.0;
-    let w_c = wg_smooth(-0.35, 0.25, bk.b) * SF_CURL;
+    let w_c = wg_smooth(-0.35, 0.25, bk.b) * SF_CURL * swell_k;
     let x = mix(x_pre, select(x_back, x_front, front), w_c);
     let y = mix(y_pre, select(y_back, y_front, front), w_c);
-    let foam = sf_whitewater(x - u * lam, lam, bk);
-    let face = select(0.0, 1.0, front && in_face) * wg_smooth(-0.4, 0.0, bk.b) * (1.0 - sf_face_fill(bk.b, fx));
-    return vec4<f32>(x, y, foam, face);
+    let foam = sf_whitewater(x - u * lam, lam, bk) * swell_k;
+    var face = select(0.0, 1.0, front && in_face) * wg_smooth(-0.4, 0.0, bk.b) * (1.0 - sf_face_fill(bk.b, fx));
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Feather wave face mask smoothly across u so unbroken outer-bar
+        // shoaling shoulders never punch hard binary dark-olive notches into coastal silt.
+        let face_u = wg_smooth(-uf, -uf * 0.42, u) * wg_smooth(0.015, -0.018, u);
+        face = face_u * wg_smooth(-0.35, 0.15, bk.b) * (1.0 - sf_face_fill(bk.b, fx));
+    }
+    return vec4<f32>(x, y, foam, face * swell_k);
 }
 
 fn sf_model_depth(s: f32) -> f32 {
@@ -292,7 +300,11 @@ fn surf_at_bathy(time: f32, signed: f32, along: f32, weight: f32, amp: f32) -> S
         return o;
     }
     let lam = WB_PERIOD_S * sqrt(dl * SF_G);
-    let phase0 = time / WB_PERIOD_S - wb.t + sf_sections(along);
+    // Sheltered Bay beaches (Crissy Field, Aquatic Park: low `ocean_back` / `wb.kr`)
+    // smoothly attenuate plunging 14 s Ocean Beach bore cliffs to gentle irregular bay lap ripples.
+    let swell_k = wg_smooth(0.14, 0.48, ocean_back);
+    let bay_wander = (1.0 - swell_k) * (0.28 * sin(along * 0.095 + time * 0.17) + 0.16 * sin(along * 0.21 - time * 0.23 + signed * 0.04));
+    let phase0 = time / WB_PERIOD_S - wb.t + sf_sections(along) + bay_wander;
     let m0 = floor(phase0 + 0.5);
     let u0 = phase0 - m0;
     let lob_own = sf_crest_lobes(along, m0);
@@ -304,16 +316,17 @@ fn surf_at_bathy(time: f32, signed: f32, along: f32, weight: f32, amp: f32) -> S
     let a_other = sf_wave_amp(m + select(-1.0, 1.0, u > 0.0), along) * amp;
     let a = mix(a_own, (a_own + a_other) * 0.5, wg_smooth(SF_TROUGH_BLEND_FROM, 0.5, abs(u)));
     let bk = sf_break(a, dl);
-    let prof = sf_profile(u, lam, bk);
+    let prof = sf_profile(u, lam, bk, swell_k);
     let since = max(u, 0.0) * WB_PERIOD_S;
-    let bored = wg_smooth(0.9, 1.3, bk.b);
+    let bored = wg_smooth(0.9, 1.3, bk.b) * swell_k;
     let persist = bored * exp(since / -4.5) * 0.8;
     let patch_w = wg_smooth(-0.5, 0.45, mx_noise2(vec2<f32>(along * 0.06 + time * 0.05, m * 2.9 + 0.4)));
     var ww = prof.z * mix(0.25, 1.0, patch_w);
-    if (ocean_back > 0.35) {
+    if (ww > 0.002) {
         ww = sf_tatter(ww, along, u * lam, m);
     }
-    o.height = max(prof.y, -0.7 * dl) * w;
+    let h_scale = mix(0.22, 1.0, swell_k);
+    o.height = max(prof.y * h_scale, -0.7 * dl) * w;
     o.shoreward = 0.0;
     o.foam = max(ww, persist) * w;
     o.whitewater = ww * w;
@@ -345,33 +358,60 @@ fn surf_at(time: f32, offshore: f32, along: f32, weight: f32, amp: f32) -> Surf 
     }
     let lam = SF_PERIOD * sqrt(d * SF_G);
     // the crest lines break in sections (peaks and shoulders 50-300 m long)
-    let sections = 0.22 * sin(along * 0.011 + 0.4) + 0.14 * sin(along * 0.037 + 1.3) + 0.08 * sin(along * 0.083 + 2.2);
-    let phase0 = sf_travel_time(offshore) / SF_PERIOD + time / SF_PERIOD + sf_wobble(along) + sections;
+    var sections = 0.0;
+    if (wv_feat(16384u)) {
+        // (`FEAT_AERIAL_OCEAN`) Gentle long-crested bathymetric refraction arcs rather than
+        // lockstep +/-0.75-period sawtooth phase kinks across parallel surf bands.
+        sections = 0.11 * sin(along * 0.0042 + 0.4)
+            + 0.065 * sin(along * 0.0115 + 1.7)
+            + 0.032 * sin(along * 0.026 - offshore * 0.006 + time * 0.11);
+    } else {
+        sections = 0.22 * sin(along * 0.011 + 0.4) + 0.14 * sin(along * 0.037 + 1.3) + 0.08 * sin(along * 0.083 + 2.2);
+        if (SF_LIQUID_PHYSICS) {
+            // Crossing oblique short-crested phase modulation breaks up parallel 1D corduroy trains
+            sections = sections + 0.19 * sin(along * 0.061 - offshore * 0.028 + time * 0.32)
+                + 0.12 * sin(along * 0.107 + offshore * 0.039 - time * 0.41);
+        }
+    }
+    let swell_k = wg_smooth(0.14, 0.48, ocean_back);
+    let bay_wander = (1.0 - swell_k) * (0.28 * sin(along * 0.095 + time * 0.17) + 0.16 * sin(along * 0.21 - time * 0.23 + offshore * 0.04));
+    let phase0 = sf_travel_time(offshore) / SF_PERIOD + time / SF_PERIOD + sf_wobble(along) + sections + bay_wander;
     // Each wave's own meander along its crest (sf_crest_lobes), blended toward its neighbour's in the trough.
     let m0 = floor(phase0 + 0.5);
     let u0 = phase0 - m0;
     let lob_own = sf_crest_lobes(along, m0);
     let lob = mix(lob_own, 0.5 * (lob_own + sf_crest_lobes(along, m0 + select(-1.0, 1.0, u0 > 0.0))), wg_smooth(0.3, 0.5, abs(u0)));
-    let phase = phase0 + lob * wg_smooth(0.0, 40.0, offshore);
+    let lob_gain = select(1.0, 0.55, wv_feat(16384u));
+    let phase = phase0 + lob * lob_gain * wg_smooth(0.0, 40.0, offshore);
     let m = floor(phase + 0.5);
     let u = phase - m;
     let a_own = sf_wave_amp(m, along) * amp;
     let a_other = sf_wave_amp(m + select(-1.0, 1.0, u > 0.0), along) * amp;
-    let a = mix(a_own, (a_own + a_other) * 0.5, wg_smooth(SF_TROUGH_BLEND_FROM, 0.5, abs(u)));
+    var a = mix(a_own, (a_own + a_other) * 0.5, wg_smooth(SF_TROUGH_BLEND_FROM, 0.5, abs(u)));
+    if (wv_feat(16384u)) {
+        // Organic sandbar shoal & rip-channel breaking amplitude contrast (bounded <= 1.06 so
+        // breakers stay cleanly inside w_surf's outer zone envelope with zero hard clip edges).
+        let bar_mod = clamp(
+            0.84 + 0.18 * (0.5 + 0.5 * sin(along * 0.0085 + 0.9) * cos(along * 0.019 - 0.5))
+                + 0.08 * mx_noise2(vec2<f32>(along * 0.014, offshore * 0.009)),
+            0.78, 1.06
+        );
+        a = a * bar_mod;
+    }
     let bk = sf_break(a, d);
-    let prof = sf_profile(u, lam, bk);
+    let prof = sf_profile(u, lam, bk, swell_k);
     let since = max(u, 0.0) * SF_PERIOD;
-    let bored = wg_smooth(0.9, 1.3, bk.b);
+    let bored = wg_smooth(0.9, 1.3, bk.b) * swell_k;
     let persist = bored * exp(since / -4.5) * 0.8;
     let patch_w = wg_smooth(-0.5, 0.45, mx_noise2(vec2<f32>(along * 0.06 + time * 0.05, m * 2.9 + 0.4)));
-    // The whitewater's edges torn (sf_tatter, on the open Pacific's surf); where a section barely
-    // breaks it keeps a quarter of its whitewater.
+    // The whitewater's edges torn; where a section barely breaks it keeps a quarter of its whitewater.
     var ww = prof.z * mix(0.25, 1.0, patch_w);
-    if (ocean_back > 0.35) {
+    if (ww > 0.002) {
         ww = sf_tatter(ww, along, u * lam, m);
     }
+    let h_scale = mix(0.22, 1.0, swell_k);
     // a trough never sinks below the sand under it (the bigger surf bared the bar)
-    o.height = max(prof.y, -0.7 * d) * w;
+    o.height = max(prof.y * h_scale, -0.7 * d) * w;
     // no shoreward throw: on the sea's grid the folded triangles drew a dotted row of dark dashes in the outer surf
     o.shoreward = 0.0 * prof.x * w;
     o.foam = max(ww, persist) * w;
@@ -438,11 +478,16 @@ fn sf_inject(sx: ptr<function, f32>, sz: ptr<function, f32>, whitecap: ptr<funct
         // the sea's own fragments at a bay beach (Crissy Field, Aquatic Park): the swash
         // edge a continuous, wavering bubble line along the thinnest water, not a string of dots
         if (f.y > 0.01 && f.x < 30.0 && wg_ocean_surf(p.x) < 0.5) {
+            if (SF_LIQUID_PHYSICS && w_lq_active() && w_lq_window_w(p) > 0.05) {
+                // Inside the 2D SWE liquid window, advected foam & receding strandline replace
+                // the static chalk strip (`sf_swash_line`) and polygonal waterline band.
+                return;
+            }
             // its width and its gaps wander along the shore (a bubbly lace, not a ruled tube)
             let wob = mx_noise(vec3<f32>(p * 0.35, wu.cam.w * 0.2)) * 0.6 + mx_noise(vec3<f32>(p * 1.7, wu.cam.w * 0.5 + 3.0)) * 0.4;
             let edge = wg_smooth(0.012 + 0.03 * (0.5 + 0.5 * wob), 0.003, column);
             *swash_foam = edge * wg_smooth(-0.25, 0.3, wob) * 0.7 * f.y;
-            if (wg_gg3(1024u)) {
+            if (!SF_LIQUID_PHYSICS && wg_gg3(1024u)) {
                 *swash_foam = max(*swash_foam, sf_swash_line(p, column, f.y));
             }
         }

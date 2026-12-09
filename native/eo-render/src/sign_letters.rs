@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn the_shader_tables_are_the_planners() {
         use eo_kit::clutter as c;
-        let src = include_str!("draw.wgsl");
+        let src = crate::wgsl!("draw.wgsl");
         let body = |name: &str| -> Vec<f32> {
             let at = src.find(&format!("const {name} = array<vec3<f32>")).unwrap_or_else(|| panic!("{name} in draw.wgsl"));
             let rest = &src[at..];

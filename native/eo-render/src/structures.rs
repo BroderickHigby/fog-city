@@ -919,7 +919,7 @@ pub fn wgsl() -> String {
             a9_wgsl(),
             PORTAL_R_M * PORTAL_R_M
         ),
-        include_str!("structures.wgsl")
+        crate::wgsl!("structures.wgsl")
     )
 }
 

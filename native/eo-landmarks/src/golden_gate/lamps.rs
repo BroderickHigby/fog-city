@@ -43,7 +43,9 @@ fn emitting_areas() -> (f64, f64, f64) {
 }
 
 /// Emitting luminance in cd/m² on the visible bottom and side of the lens.
-/// The measured hemispheric fluxes constrain both values.
+/// The measured hemispheric fluxes constrain both values (PNNL-21894: ~11,000
+/// cd/m² bottom face and ~1,000 cd/m² bevel/side walls), also feeding the
+/// landmark surface shader's subtle night HDR bloom.
 pub fn amber_lens_luminance() -> [f64; 2] {
     let (bottom, side_down, side_up) = emitting_areas();
     let side = FLUX_UP / (std::f64::consts::PI * side_up);
@@ -401,7 +403,11 @@ impl Lamp {
         } else {
             srgb_hex(0xc2a146)
         };
+        let first_lens_vertex = steel.vertex_count();
         steel.hexahedron(lens_ring(0.98, lens), lens_ring(1., rim), glass, ALL);
+        steel
+            .lens_quads
+            .extend((first_lens_vertex..steel.vertex_count()).step_by(4));
     }
 
     // The far mesh keeps the surveyed pole and crown. A single arm carries
@@ -430,7 +436,7 @@ impl Lamp {
 pub(crate) fn fixtures(p: &Plan, width: f64) -> impl Iterator<Item = Lamp> + use<> {
     static RECORDS: OnceLock<Vec<(f64, i8, f64, u8)>> = OnceLock::new();
     let records = RECORDS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../data/golden-gate-lamps.json"))
+        serde_json::from_str(eo_data::tables::text("eo-landmarks/data/golden-gate-lamps.json").expect("Golden Gate lamp survey"))
             .expect("Golden Gate lamp survey")
     });
     let scale = eo_data::groundscale::scale();

@@ -321,7 +321,10 @@ fn lf_sun_scatter(p: vec3<f32>, vd: f32, dir: vec3<f32>, sigma: f32, marine_sig:
     if (sl > sun_cap) {
         sun_rgb = sun_rgb * (sun_cap / sl);
     }
-    var in_scat = sun_rgb * sigma;
+    // (`--photoreal`) Keep clear-air near-camera foreground (0..24 m) free of golden-hour
+    // fog smear over glass storefronts while preserving marine/fog shafts and canyon beams.
+    let near_clean = select(1.0, smoothstep(12.0, 36.0, vd), SF_PHOTOREAL && skyu.cloud3.x <= 0.0002 && skyu.atmo3.x <= 0.15);
+    var in_scat = sun_rgb * (sigma * near_clean);
 
     // Cinematic strictly forward-scattered crepuscular sun shafts + soft coastal Mie solar/horizon
     // aureole (zero isotropic side/back-scatter, zero neighbor-probe smoke blobs on outdoor trees,
@@ -336,16 +339,17 @@ fn lf_sun_scatter(p: vec3<f32>, vd: f32, dir: vec3<f32>, sigma: f32, marine_sig:
             // (1) Delicate forward-scattered crepuscular sun shafts (`vd = 2 .. 68 m`),
             // strictly gated to `cos_sun > 0.45` so outdoor air away from the sun stays crystal clear.
             let fwd_ray = smoothstep(0.45, 0.88, cs);
-            let ray_dist = smoothstep(2.0, 7.0, vd) * (1.0 - smoothstep(38.0, 68.0, vd)) * alt_damp;
+            let ray_in = select(smoothstep(2.0, 7.0, vd), smoothstep(24.0, 58.0, vd), SF_PHOTOREAL);
+            let ray_dist = ray_in * (1.0 - smoothstep(38.0, 68.0, vd)) * alt_damp;
             let ph_ray = min(lf_hg(cs, 0.82), 2.6) * fwd_ray;
-            let sig_ray = mix(0.00018, 0.00072, low_sun) * ray_dist * clear_air;
+            let sig_ray = select(mix(0.00018, 0.00072, low_sun), mix(0.00009, 0.00028, low_sun), SF_PHOTOREAL) * ray_dist * clear_air;
 
             // (2) Soft coastal Mie forward-scattered sunlight glow around the sun & horizon (`vd > 14 m`).
             let ang_gate = smoothstep(0.0, 0.24, cs);
             let mie_fwd = (pow(cs, 4.5) * 0.28 + min(lf_hg(cs, 0.84), 2.2) * 0.13) * ang_gate;
             let hz_glow = exp(-max(dir.y, 0.0) * 6.5) * (0.28 + 0.72 * low_sun) * pow(cs, 2.2) * 0.18 * ang_gate;
-            let mie_dist = smoothstep(14.0, 75.0, vd) * alt_damp;
-            let sig_mie = mix(0.00013, 0.00038, low_sun) * mie_dist * clear_air;
+            let mie_dist = select(smoothstep(14.0, 75.0, vd), smoothstep(45.0, 140.0, vd), SF_PHOTOREAL) * alt_damp;
+            let sig_mie = select(mix(0.00013, 0.00038, low_sun), mix(0.00008, 0.00022, low_sun), SF_PHOTOREAL) * mie_dist * clear_air;
 
             let total_phase_sig = ph_ray * sig_ray + (mie_fwd + hz_glow) * sig_mie;
             if (total_phase_sig > 0.0) {

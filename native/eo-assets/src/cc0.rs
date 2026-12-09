@@ -65,8 +65,15 @@ pub struct Cc0File {
     pub path: String,
     pub bytes: u64,
     pub sha256: String,
+    pub resolution: String,
     pub url: Option<String>,
     pub archive: Option<String>,
+}
+
+/// Whether a manifest file resolution string is at least 4K (`4k`, `4K-JPG`, `4K-PNG`, `8k`, ...).
+pub fn is_4k_resolution(res: &str) -> bool {
+    let lower = res.to_ascii_lowercase();
+    lower == "4k" || lower.starts_with("4k-") || lower == "8k" || lower.starts_with("8k-")
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +120,7 @@ impl Cc0Manifest {
                     path: s(&f["path"]),
                     bytes: f["bytes"].as_u64().unwrap_or(0),
                     sha256: s(&f["sha256"]),
+                    resolution: s(&f["resolution"]),
                     url: f["url"].as_str().map(|u| u.to_string()),
                     archive: f["archive"].as_str().map(|u| u.to_string()),
                 })
@@ -190,7 +198,7 @@ const fn d(id: &'static str, size: [f32; 2]) -> SetDef {
 /// Texture array layer order of the material sets (eo-render names them CC0_L_*).
 /// The kit's clapboard board is 0.15 m and its shingle course 0.14 m
 /// (kit-material-specs.json `painted-clapboard` / `cedar-shingle`).
-pub const MATERIAL_SETS: [SetDef; 35] = [
+pub const MATERIAL_SETS: [SetDef; 36] = [
     m("white_stucco"),
     mp("WoodSiding009", 0.15, 0.62),
     mp("Planks010", 0.15, 0.75),
@@ -229,6 +237,8 @@ pub const MATERIAL_SETS: [SetDef; 35] = [
     m("granite_wall"),
     // Poly Haven painted metal plate (Golden Gate Bridge, Bay Bridge, landmark & architectural steel in MODE_PAINTED).
     m("blue_metal_plate"),
+    // ambientCG photovoltaic panel (the fuel station's roof array, `--gas-station`; no existing set draws one).
+    m("SolarPanel001"),
 ];
 
 /// Decal layers: the size one decal (or one repeat of a tiling mask) covers on
@@ -255,6 +265,22 @@ pub const DECAL_SETS: [SetDef; 14] = [
     d("Leaking008", [3.2, 0.8]),
     d("Grate002", [0.9, 0.9]),
     d("RoadLines004", [0.6, 0.6]),
+];
+
+/// Opt-in 4K station material sets (`--subway-art`; loaded by `eo-render` only
+/// when station textures are enabled, after set A's loaded sets). Each entry
+/// uses `SetKind::Material` so it cooks at 4096 px by default and switches
+/// cleanly to 2048 px with `--no-cc0-4k` / `--cc0-res 2048`.
+pub const STATION_SETS: [SetDef; 6] = [
+    SetDef { id: "Marble012", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.3 },
+    m("plastered_wall_02"),
+    SetDef { id: "Metal009", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.32 },
+    // 6 x 6 grid of 0.30 m (12 in) yellow ADA truncated-dome warning tiles (5 x 5 domes per tile).
+    SetDef { id: "TactilePaving003", kind: SetKind::Material, scale: Scale::Metres([1.8, 1.8]), rough_default: 0.55 },
+    // Seamless monolithic raw architectural cast concrete (William Mitchell reliefs & platform coping).
+    SetDef { id: "Concrete042A", kind: SetKind::Material, scale: Scale::Metres([2.0, 2.0]), rough_default: 0.85 },
+    // Seamless honed speckled crystalline granite (Embarcadero Carnelian granite floors, walls, piers & fascia beams).
+    SetDef { id: "Granite001B", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.66 },
 ];
 
 /// One cooked set: BC blocks per mip (mip 0 = `res`), and the measures the
@@ -334,6 +360,28 @@ struct Img {
 
 impl Img {
     fn decode(bytes: &[u8], channels: usize) -> Result<Self> {
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+            dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+            let mut reader = dec.read_info()?;
+            let mut buf = vec![0u8; reader.output_buffer_size().ok_or_else(|| anyhow!("png: unknown buffer size"))?];
+            let info = reader.next_frame(&mut buf)?;
+            let data = &buf[..info.buffer_size()];
+            let (w, h) = (info.width as usize, info.height as usize);
+            let c = channels.min(3);
+            let px = match (info.color_type, c) {
+                (png::ColorType::Grayscale, 1) => data.iter().map(|&v| v as f32 / 255.0).collect(),
+                (png::ColorType::Grayscale, _) => data.iter().flat_map(|&v| { let f = v as f32 / 255.0; [f, f, f] }).collect(),
+                (png::ColorType::GrayscaleAlpha, 1) => data.chunks_exact(2).map(|p| p[0] as f32 / 255.0).collect(),
+                (png::ColorType::GrayscaleAlpha, _) => data.chunks_exact(2).flat_map(|p| { let f = p[0] as f32 / 255.0; [f, f, f] }).collect(),
+                (png::ColorType::Rgb, 1) => data.chunks_exact(3).map(|p| p[0] as f32 / 255.0).collect(),
+                (png::ColorType::Rgb, _) => data.iter().map(|&v| v as f32 / 255.0).collect(),
+                (png::ColorType::Rgba, 1) => data.chunks_exact(4).map(|p| p[0] as f32 / 255.0).collect(),
+                (png::ColorType::Rgba, _) => data.chunks_exact(4).flat_map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect(),
+                (other, _) => bail!("png: unsupported color type {other:?}"),
+            };
+            return Ok(Self { w, h, c, px });
+        }
         let (w, h, rgb) = crate::jpeg::decode_rgb(bytes)?;
         let px = match channels {
             1 => rgb.chunks(3).map(|p| p[0] as f32 / 255.0).collect(),
@@ -700,6 +748,154 @@ pub fn load_cached(root: &Path, def: &SetDef, cache_dir: Option<&Path>) -> Resul
     Ok(s)
 }
 
+/// Cook an arbitrary RGBA8 PBR texture triplet (e.g., 4K `--gas-station` UV0 assets)
+/// into BC7 sRGB albedo, BC5 OpenGL +Y normal, and BC7 RHM (R=rough, G=AO, B=height, A=metal)
+/// mip chains at `material_res()` (4096 by default; 2048 with `--no-cc0-4k`), cached under
+/// `cache/cc0/` by `digest_tag` so subsequent runs load in milliseconds without re-decoding.
+pub fn cook_uv4k_cached<F>(
+    id: &str,
+    digest_tag: &str,
+    has_alpha: bool,
+    cache_dir: Option<&Path>,
+    load_rgba: F,
+) -> Result<CookedSet>
+where
+    F: FnOnce() -> Result<(usize, Vec<u8>, Vec<u8>, Vec<u8>)>,
+{
+    let t = std::time::Instant::now();
+    let target_res = material_res() as usize;
+    let mut h = Sha256::new();
+    h.update(COOK_VERSION.as_bytes());
+    h.update(b"uv4k-v1");
+    h.update((target_res as u32).to_le_bytes());
+    h.update([u8::from(has_alpha)]);
+    h.update(digest_tag.as_bytes());
+    let key: String = h.finalize().iter().take(10).map(|b| format!("{b:02x}")).collect();
+    let safe_id: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let file = cache_root(cache_dir).map(|c| c.join(format!("uv4k-{safe_id}-{key}.eocc")));
+    let dummy_def = SetDef { id: "uv4k", kind: SetKind::Material, scale: Scale::Metres([1.0, 1.0]), rough_default: 0.5 };
+    if let Some(f) = &file {
+        if let Ok(bytes) = std::fs::read(f) {
+            if let Some(mut s) = decode_cache(&bytes, &dummy_def) {
+                s.id = id.to_string();
+                s.ms = t.elapsed().as_secs_f64() * 1e3;
+                return Ok(s);
+            }
+        }
+    }
+
+    let (src_res, alb_rgba, nrm_rgba, orm_rgba) = load_rgba()?;
+    if src_res == 0 || alb_rgba.len() != src_res * src_res * 4 || nrm_rgba.len() != src_res * src_res * 4 || orm_rgba.len() != src_res * src_res * 4 {
+        bail!("uv4k {id}: unexpected RGBA buffer size for {src_res}x{src_res}");
+    }
+    let lut: Vec<f32> = (0..256).map(|i| srgb_to_linear(i as f32 / 255.0)).collect();
+    let to_f32_rgba = |bytes: &[u8], srgb_rgb: bool, remap_orm: bool| -> Vec<[f32; 4]> {
+        let mut out = vec![[0f32; 4]; src_res * src_res];
+        for (i, px) in bytes.chunks_exact(4).enumerate() {
+            if remap_orm {
+                // Input ORM is (R=AO, G=Roughness, B=Metalness); CC0 RHM is (R=Rough, G=AO, B=Height, A=Metal).
+                out[i] = [px[1] as f32 / 255.0, px[0] as f32 / 255.0, 0.5, px[2] as f32 / 255.0];
+            } else if srgb_rgb {
+                out[i] = [lut[px[0] as usize], lut[px[1] as usize], lut[px[2] as usize], px[3] as f32 / 255.0];
+            } else {
+                out[i] = [px[0] as f32 / 255.0, px[1] as f32 / 255.0, px[2] as f32 / 255.0, 1.0];
+            }
+        }
+        out
+    };
+    let resize_f32 = |mut data: Vec<[f32; 4]>, renorm: bool| -> Vec<[f32; 4]> {
+        let mut cur = src_res;
+        while cur > target_res && cur % 2 == 0 {
+            let next_r = cur / 2;
+            let mut next = vec![[0f32; 4]; next_r * next_r];
+            for y in 0..next_r {
+                for x in 0..next_r {
+                    let mut s = [0f32; 4];
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let p = data[(2 * y + dy) * cur + 2 * x + dx];
+                        for c in 0..4 {
+                            s[c] += p[c];
+                        }
+                    }
+                    let mut v = s.map(|a| a * 0.25);
+                    if renorm {
+                        let (nx, ny) = (v[0] * 2.0 - 1.0, v[1] * 2.0 - 1.0);
+                        let nz = (1.0 - nx * nx - ny * ny).max(0.0).sqrt();
+                        let len = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-6);
+                        v[0] = nx / len * 0.5 + 0.5;
+                        v[1] = ny / len * 0.5 + 0.5;
+                    }
+                    next[y * next_r + x] = v;
+                }
+            }
+            data = next;
+            cur = next_r;
+        }
+        if cur != target_res {
+            let mut out = vec![[0f32; 4]; target_res * target_res];
+            for y in 0..target_res {
+                let sy = (y * cur / target_res).min(cur - 1);
+                for x in 0..target_res {
+                    let sx = (x * cur / target_res).min(cur - 1);
+                    out[y * target_res + x] = data[sy * cur + sx];
+                }
+            }
+            return out;
+        }
+        data
+    };
+
+    let alb = resize_f32(to_f32_rgba(&alb_rgba, true, false), false);
+    let nrm = resize_f32(to_f32_rgba(&nrm_rgba, false, false), true);
+    let rhm = resize_f32(to_f32_rgba(&orm_rgba, false, true), false);
+
+    let (mut sum, mut wsum, mut sr, mut sa) = ([0f64; 3], 0f64, 0f64, 0f64);
+    for (p, r) in alb.iter().zip(&rhm) {
+        let a = p[3] as f64;
+        for k in 0..3 {
+            sum[k] += p[k] as f64 * a;
+        }
+        sr += r[0] as f64 * a;
+        sa += r[1] as f64 * a;
+        wsum += a;
+    }
+    let w = wsum.max(1e-6);
+    let ca = mips_rgba(alb, target_res, false);
+    let cn = mips_rgba(nrm, target_res, true);
+    let cr = mips_rgba(rhm, target_res, false);
+    let mut maps: [Vec<Vec<u8>>; 3] = [vec![], vec![], vec![]];
+    for (k, level) in ca.iter().enumerate() {
+        maps[0].push(bc7(&to_bytes4(level, true), (target_res >> k) as u32, has_alpha));
+    }
+    for (k, level) in cn.iter().enumerate() {
+        maps[1].push(bc5(level, (target_res >> k) as u32));
+    }
+    for (k, level) in cr.iter().enumerate() {
+        maps[2].push(bc7(&to_bytes4(level, false), (target_res >> k) as u32, true));
+    }
+    let s = CookedSet {
+        id: id.to_string(),
+        kind: SetKind::Material,
+        res: target_res as u32,
+        maps,
+        mean_rgb: [(sum[0] / w) as f32, (sum[1] / w) as f32, (sum[2] / w) as f32],
+        mean_rough: (sr / w) as f32,
+        mean_ao: (sa / w) as f32,
+        mean_height: 0.5,
+        size_m: [1.0, 1.0],
+        from_cache: false,
+        ms: t.elapsed().as_secs_f64() * 1e3,
+    };
+    if let Some(f) = &file {
+        let _ = std::fs::create_dir_all(f.parent().unwrap());
+        let tmp = f.with_extension("tmp");
+        if std::fs::write(&tmp, encode_cache(&s)).is_ok() {
+            let _ = std::fs::rename(&tmp, f);
+        }
+    }
+    Ok(s)
+}
+
 /// The set definitions in load order: (kind, layer, def).
 pub fn all_sets() -> Vec<(SetKind, u32, SetDef)> {
     let mut v: Vec<(SetKind, u32, SetDef)> = MATERIAL_SETS.iter().enumerate().map(|(i, d)| (SetKind::Material, i as u32, *d)).collect();
@@ -734,9 +930,12 @@ mod tests {
                 assert_eq!(f.sha256.len(), 64, "{} {}", a.id, f.path);
                 assert!(f.bytes > 0);
                 assert!(!f.path.contains(".."), "{}", f.path);
+                if def.kind == SetKind::Material {
+                    assert!(is_4k_resolution(&f.resolution), "{} {} is {}, must be >= 4K", a.id, f.path, f.resolution);
+                }
             }
         }
-        assert!(man.downloaded_bytes > 0 && man.downloaded_bytes < 3_000_000_000);
+        assert!(man.downloaded_bytes > 0 && man.downloaded_bytes < 4_000_000_000);
     }
 
     #[test]
@@ -757,10 +956,84 @@ mod tests {
         set_material_res(MATERIAL_RES_2K).unwrap();
         assert_eq!(material_res(), MATERIAL_RES_2K);
         assert_eq!(set_res(&MATERIAL_SETS[0]), MATERIAL_RES_2K);
+        for def in &STATION_SETS {
+            assert_eq!(set_res(def), MATERIAL_RES_2K, "{}", def.id);
+        }
         assert_eq!(set_res(&DECAL_SETS[0]), DECAL_RES);
         set_material_res(MATERIAL_RES_4K).unwrap();
         assert_eq!(material_res(), MATERIAL_RES_4K);
         assert_eq!(set_res(&MATERIAL_SETS[0]), MATERIAL_RES_4K);
+        for def in &STATION_SETS {
+            assert_eq!(set_res(def), MATERIAL_RES_4K, "{}", def.id);
+        }
+    }
+
+    #[test]
+    fn station_sets_are_4k_cc0_verified() {
+        let man = Cc0Manifest::get();
+        for def in &STATION_SETS {
+            assert_eq!(def.kind, SetKind::Material, "{}", def.id);
+            let a = man.asset(def.id).unwrap_or_else(|| panic!("{} not in the manifest", def.id));
+            assert_eq!(a.licence, "CC0-1.0", "{}", a.id);
+            assert!(a.page.starts_with("https://polyhaven.com/a/") || a.page.starts_with("https://ambientcg.com/a/"), "{}", a.page);
+            assert!(!a.authors.is_empty(), "{}", a.id);
+            assert!(a.file("albedo").is_some() && a.file("normal").is_some(), "{}", a.id);
+            for f in &a.files {
+                assert_eq!(f.sha256.len(), 64, "{} {}", a.id, f.path);
+                assert!(f.bytes > 0, "{} {}", a.id, f.path);
+                assert!(!f.path.contains(".."), "{}", f.path);
+                assert!(is_4k_resolution(&f.resolution), "{} {} is {}, must be >= 4K", a.id, f.path, f.resolution);
+            }
+        }
+        let tactile = man.asset("TactilePaving003").expect("TactilePaving003");
+        assert!(tactile.file("roughness").is_some() && tactile.file("height").is_some());
+        let concrete = man.asset("Concrete042A").expect("Concrete042A");
+        assert!(concrete.file("roughness").is_some() && concrete.file("ao").is_some() && concrete.file("height").is_some());
+        let granite = man.asset("Granite001B").expect("Granite001B");
+        assert!(granite.file("roughness").is_some() && granite.file("height").is_some());
+    }
+
+    #[test]
+    fn decode_handles_png_rgb_and_gray() {
+        let mut buf = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut buf, 2, 2);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128]).unwrap();
+        }
+        let rgb = Img::decode(&buf, 3).unwrap();
+        assert_eq!((rgb.w, rgb.h, rgb.c), (2, 2, 3));
+        assert!((rgb.px[0] - 1.0).abs() < 1e-6 && rgb.px[1].abs() < 1e-6);
+        let gray = Img::decode(&buf, 1).unwrap();
+        assert_eq!((gray.w, gray.h, gray.c), (2, 2, 1));
+        assert!((gray.px[0] - 1.0).abs() < 1e-6 && gray.px[1].abs() < 1e-6);
+    }
+
+    #[test]
+    #[ignore = "cooks 4K BC7/BC5 textures from EO_CC0_ROOT / external/cc0"]
+    fn cook_new_station_sets_4k_from_disk() {
+        let r = root().expect("CC0 root");
+        for id in ["TactilePaving003", "Concrete042A", "Granite001B"] {
+            let def = STATION_SETS.iter().find(|d| d.id == id).unwrap();
+            let cooked = cook(&r, def).unwrap_or_else(|e| panic!("cooking {id}: {e:#}"));
+            eprintln!(
+                "cooked {id} @ {}px: mean_rgb={:?} rough={:.3} ao={:.3} height={:.3} ({:.1} MB, {:.0} ms)",
+                cooked.res,
+                cooked.mean_rgb,
+                cooked.mean_rough,
+                cooked.mean_ao,
+                cooked.mean_height,
+                cooked.bytes() as f64 / 1e6,
+                cooked.ms
+            );
+            assert_eq!(cooked.res, MATERIAL_RES_4K);
+            assert_eq!(cooked.maps[0].len(), mip_count(MATERIAL_RES_4K) as usize);
+            assert!(cooked.mean_rgb.iter().all(|v| v.is_finite() && *v >= 0.0));
+            assert!(cooked.mean_rgb.iter().copied().sum::<f32>() > 0.05);
+            assert!(cooked.mean_rough.is_finite() && (0.05..=1.0).contains(&cooked.mean_rough));
+        }
     }
 
     #[test]

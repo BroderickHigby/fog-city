@@ -17,15 +17,25 @@ pub fn spawn_plan(park_widths: bool) -> JoinHandle<Result<(StreetOptions, Street
         let t = std::time::Instant::now();
         let o = StreetOptions::load()?;
         let sc = StreetCity::load_with_park_widths(park_widths)?;
-        // (`--street-dress`) the kit's garage doors, installed before the plan cuts kerbs at them
-        if eo_street::street_dress::street_dress() { eo_render::kerb_cuts::install_cached(); }
+        // (`--street-dress` / `--driveway-cuts`) the kit's garage doors, installed before plan / driveway extraction
+        if eo_street::street_dress::street_dress() || o.driveway_cuts { eo_render::kerb_cuts::install_cached(); }
         let plan = eo_street::plan::build_plan(&sc, &o);
         eprintln!("startup: street plan {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
         Ok((o, sc, plan))
     })
 }
 
-pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan)>>, city: &Arc<City>, elevation: &ElevationGrid) -> JoinHandle<Result<Arc<StreetWorld>>> {
+/// Where the street world is cached (eo-street `world_cache`,
+/// `<dir>/street-world/<key>.bin`): the cache folder (None, `--no-cache`:
+/// built, nothing read or written), and `rebuild` (`--no-street-world-cache`:
+/// built even when the entry is there, and written again).
+#[derive(Clone, Debug, Default)]
+pub struct WorldCache {
+    pub dir: Option<std::path::PathBuf>,
+    pub rebuild: bool,
+}
+
+pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan)>>, city: &Arc<City>, elevation: &ElevationGrid, cache: WorldCache) -> JoinHandle<Result<Arc<StreetWorld>>> {
     let city = city.clone();
     let grid = Arc::new(elevation.clone());
     std::thread::spawn(move || {
@@ -33,8 +43,29 @@ pub fn spawn(plan: JoinHandle<Result<(StreetOptions, StreetCity, eo_street::Plan
         let (o, sc, plan) = plan.join().map_err(|_| anyhow::anyhow!("street plan thread panicked"))??;
         let rings = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
         let lift = o.open_ground_lift;
-        let w = StreetWorld::from_plan(o, sc, plan, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings));
-        eprintln!("startup: street world {:.0} ms after its plan", t.elapsed().as_secs_f64() * 1e3);
+        let (w, outcome) = StreetWorld::from_plan_cached(o, sc, plan, Terrain { grid, carpet_lift: lift }, BuildingIndex::new(rings), cache.dir.as_deref(), cache.rebuild);
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        use eo_street::world_cache::{Miss, Outcome};
+        match outcome {
+            Outcome::Hit { key_ms, read_ms, bytes } => {
+                eprintln!("startup: street world from the cache in {ms:.0} ms");
+                eprintln!("street world cache: hit (key {key_ms:.0} ms, read {read_ms:.0} ms, {:.0} MiB)", bytes as f64 / (1 << 20) as f64);
+            }
+            Outcome::Built { miss, key_ms, build_ms, write_ms, wrote } => {
+                eprintln!("startup: street world {ms:.0} ms after its plan");
+                let why = match miss {
+                    Miss::Forced => "rebuilt (--no-street-world-cache)",
+                    Miss::Absent => "no entry",
+                    Miss::Unreadable => "unreadable entry",
+                };
+                let wrote = match wrote {
+                    Ok(b) => format!("wrote {:.0} MiB", b as f64 / (1 << 20) as f64),
+                    Err(e) => format!("not written ({e})"),
+                };
+                eprintln!("street world cache: {why}; built in {build_ms:.0} ms (key {key_ms:.0} ms), {wrote} in {write_ms:.0} ms");
+            }
+            Outcome::Uncached => eprintln!("startup: street world {ms:.0} ms after its plan"),
+        }
         Ok(Arc::new(w))
     })
 }
@@ -81,6 +112,20 @@ pub fn cc0_survey(city: &City) {
         eprintln!("cc0: garage floor decals: {} records", gdecals.len());
         eo_render::cc0_decals::set_garage_decals(gdecals);
     }
+    let wcount = eo_render::cc0_decals::world_decal_count();
+    if wcount > 0 && eo_render::cc0_decals::world_decals_enabled() {
+        eprintln!("cc0: world weathering decals active: {wcount} records");
+    }
+}
+
+/// Register Y-banded world PBR weathering decals (`station_modular`, `ggb_heroes`, `city_heroes`)
+/// into the shared 128 m `cc0_decals` tile grid. No-op when `--no-world-decals` is active.
+pub fn register_world_decals(tag: &str, decals: Vec<eo_render::cc0_decals::Decal>) {
+    if !eo_render::cc0_decals::world_decals_enabled() || decals.is_empty() {
+        return;
+    }
+    eprintln!("cc0: world decals ({tag}): {} records", decals.len());
+    eo_render::cc0_decals::add_world_decals(decals);
 }
 
 /// Wire `eo_street::TileMesh::semantics` (populated when `--streetscape` is active)
@@ -205,5 +250,21 @@ mod tests {
         assert_eq!(out[0].gutter_dist_m, 0.35);
         assert_eq!(out[0].wear_seed, 0xCAFE_BABE);
         assert_eq!(out[0].flags, eo_render::street::sem_flags::CROSSWALK | eo_render::street::sem_flags::RED_CURB);
+    }
+
+    #[test]
+    fn register_world_decals_respects_kill_switch() {
+        use eo_render::cc0_decals::{
+            DK_STATION_SCUFF, WorldDecal, set_world_decals, set_world_decals_enabled, world_decal_count,
+        };
+        set_world_decals(vec![]);
+        let d = WorldDecal::new([1980.0, -4.8, -1640.0], [1.0, 0.0], [10.0, 2.0], DK_STATION_SCUFF, 0.25).to_decal();
+        set_world_decals_enabled(false);
+        register_world_decals("test-off", vec![d]);
+        assert_eq!(world_decal_count(), 0);
+        set_world_decals_enabled(true);
+        register_world_decals("test-on", vec![d]);
+        assert_eq!(world_decal_count(), 1);
+        set_world_decals(vec![]);
     }
 }

@@ -22,7 +22,7 @@
 //! and the adapter has BC compression); until every layer is resident the
 //! `RUN_ON` bit is clear and every material draws as before.
 
-use crate::authored::{F_BLEND, F_GLASS, F_TEXTURED, F_VERTEX_COLOUR, MaterialTable};
+use crate::authored::{F_BLEND, F_GLASS, F_TEXTURED, F_UV0_MAPS, F_VERTEX_COLOUR, MaterialTable};
 use crate::cc0_decals::{CELLS, MAX_DECALS};
 use crate::landmarks::{
     SURFACE_AUTHORED, SURFACE_CONCRETE, SURFACE_FIN_CURTAIN, SURFACE_FLOODLIT_FAR,
@@ -30,7 +30,7 @@ use crate::landmarks::{
     SURFACE_SEAWALL, SURFACE_SHIFT,
 };
 use eo_assets::cc0 as ac;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// Runtime switches (frame uniform `copy_step.w`; cc0.wgsl `CC0_RUN_*`).
@@ -197,19 +197,23 @@ pub fn set_a_uses() -> u32 {
 }
 
 /// Set A's loaded sets, in layer order.
-fn set_a_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
-    let on = set_a_uses();
+fn set_a_loaded_for(on: u32) -> impl Iterator<Item = &'static ac::SetDef> {
     SET_A_SETS.iter().filter(move |(b, _)| on & b != 0).map(|(_, d)| d)
 }
 
-/// (`--subway-art`, eo-app station.rs) The stations' sets, after set A's loaded ones: the marble
-/// of Embarcadero's floors and wall cladding (ambientCG gives no size: a nominal metre; the
-/// station's own table sets each material's repeat), and the plaster its track walls take
-/// (loaded here only when set A has not loaded it). Off: none loaded, the arrays as before.
-pub const STATION_SETS: [ac::SetDef; 2] = [
-    ac::SetDef { id: "Marble012", kind: ac::SetKind::Material, scale: ac::Scale::Metres([1.0, 1.0]), rough_default: 0.3 },
-    set_a("plastered_wall_02"),
-];
+fn set_a_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
+    set_a_loaded_for(set_a_uses())
+}
+
+/// (`--subway-art`, eo-app station.rs) The stations' sets, after set A's loaded ones: the 4K
+/// marble of Embarcadero's floors and wall cladding (`Marble012`, ambientCG gives no size: a
+/// nominal metre; the station's own table sets each material's repeat), the 4K plaster its
+/// track walls take (loaded here only when set A has not loaded it), the 4K brushed stainless
+/// steel (`Metal009`) for transit hardware, the 4K yellow ADA truncated-dome platform warning
+/// tiles (`TactilePaving003`), and the 4K raw architectural cast concrete (`Concrete042A`) for
+/// William Mitchell's brutalist wall reliefs and platform coping edges. Off: none loaded, the
+/// arrays as before.
+pub use ac::STATION_SETS;
 
 static STATION_ON: AtomicBool = AtomicBool::new(false);
 
@@ -223,22 +227,86 @@ pub fn station_sets_on() -> bool {
 }
 
 /// The stations' loaded sets, in layer order (none already in set A's).
+fn station_loaded_for(set_a: u32, on: bool) -> impl Iterator<Item = &'static ac::SetDef> {
+    STATION_SETS.iter().filter(move |d| on && !set_a_loaded_for(set_a).any(|a| a.id == d.id))
+}
+
 fn station_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
-    let on = station_sets_on();
-    STATION_SETS.iter().filter(move |d| on && !set_a_loaded().any(|a| a.id == d.id))
+    station_loaded_for(set_a_uses(), station_sets_on())
+}
+
+/// (`--gas-station`, eo-app gas_station.rs) Dedicated 4K CC0 PBR sets for the
+/// photoreal fuel dispensers and drive-through car-wash machinery: brushed
+/// stainless steel, embossed steel diamond treadplate, powder-coated painted
+/// sheet metal, molded matte black rubber, and woven soft-cloth wash fabric.
+/// Loaded only when `--gas-station` is active (zero cost on default runs).
+pub const GAS_STATION_SETS: [ac::SetDef; 5] = [
+    ac::SetDef { id: "Metal049A", kind: ac::SetKind::Material, scale: ac::Scale::Metres([0.8, 0.8]), rough_default: 0.28 },
+    ac::SetDef { id: "DiamondPlate008C", kind: ac::SetKind::Material, scale: ac::Scale::Metres([0.6, 0.6]), rough_default: 0.36 },
+    ac::SetDef { id: "Metal029", kind: ac::SetKind::Material, scale: ac::Scale::Metres([0.9, 0.9]), rough_default: 0.30 },
+    ac::SetDef { id: "Rubber004", kind: ac::SetKind::Material, scale: ac::Scale::Metres([0.45, 0.45]), rough_default: 0.82 },
+    ac::SetDef { id: "Fabric030", kind: ac::SetKind::Material, scale: ac::Scale::Metres([0.35, 0.35]), rough_default: 0.88 },
+];
+
+static GAS_STATION_ON: AtomicBool = AtomicBool::new(false);
+
+/// The gas station's 4K machinery sets on: set before the city's shaders and arrays are made.
+pub fn set_gas_station_sets(on: bool) {
+    GAS_STATION_ON.store(on, Ordering::Relaxed);
+}
+
+pub fn gas_station_sets_on() -> bool {
+    GAS_STATION_ON.load(Ordering::Relaxed)
+}
+
+fn gas_station_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
+    let on = gas_station_sets_on();
+    GAS_STATION_SETS.iter().filter(move |_| on)
 }
 
 fn terrain_layers() -> usize {
     if terrain_sets_on() { TERRAIN_SETS.len() } else { 0 }
 }
 
-/// Material array layers: the shared sets, then the terrain's when on, then set A's loaded ones,
-/// then the stations'.
-pub fn material_layers() -> usize {
-    ac::MATERIAL_SETS.len() + terrain_layers() + set_a_loaded().count() + station_loaded().count()
+fn material_layers_for(set_a: u32, station_on: bool) -> usize {
+    ac::MATERIAL_SETS.len() + terrain_layers() + set_a_loaded_for(set_a).count() + station_loaded_for(set_a, station_on).count()
 }
 
-/// Every set the runtime loads: eo-assets `all_sets`, then the terrain's, then set A's.
+static UV4K_MATERIALS: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// (`--gas-station`) Register opt-in 4K UV0 PBR material keys (e.g. `gas-station-uv/gas-uv-props-litter`)
+/// whose layers append after `GAS_STATION_SETS` in the 4K BC7/BC5 CC0 material arrays.
+/// Empty by default (zero VRAM and zero shader cost on default runs).
+pub fn set_uv4k_materials(names: Vec<String>) {
+    if let Ok(mut w) = UV4K_MATERIALS.write() {
+        *w = names;
+    }
+}
+
+/// Registered opt-in 4K UV0 material keys in layer order.
+pub fn uv4k_materials() -> Vec<String> {
+    UV4K_MATERIALS.read().map(|r| r.clone()).unwrap_or_default()
+}
+
+/// First layer index of the opt-in 4K UV0 materials in `cc0_albedo/normal/rhm`.
+pub fn uv4k_base_layer() -> usize {
+    material_layers_for(set_a_uses(), station_sets_on()) + gas_station_loaded().count()
+}
+
+/// Layer index of a registered 4K UV0 material key (`gas-station-uv/...`), if any.
+pub fn uv4k_layer_of(name: &str) -> Option<u32> {
+    let list = UV4K_MATERIALS.read().ok()?;
+    let idx = list.iter().position(|n| n == name)?;
+    Some((uv4k_base_layer() + idx) as u32)
+}
+
+/// Material array layers: the shared sets, then the terrain's when on, then set A's loaded ones,
+/// then the stations', then the gas station's opt-in 4K machinery sets, then any opt-in 4K UV0 maps.
+pub fn material_layers() -> usize {
+    uv4k_base_layer() + UV4K_MATERIALS.read().map(|r| r.len()).unwrap_or(0)
+}
+
+/// Every set the runtime loads: eo-assets `all_sets`, then the terrain's, set A's, stations', gas station's.
 pub fn all_sets() -> Vec<(ac::SetKind, u32, ac::SetDef)> {
     let mut v = ac::all_sets();
     if terrain_sets_on() {
@@ -248,21 +316,32 @@ pub fn all_sets() -> Vec<(ac::SetKind, u32, ac::SetDef)> {
     v.extend(set_a_loaded().enumerate().map(|(k, d)| (ac::SetKind::Material, (base + k) as u32, *d)));
     let base = base + set_a_loaded().count();
     v.extend(station_loaded().enumerate().map(|(k, d)| (ac::SetKind::Material, (base + k) as u32, *d)));
+    let base = base + station_loaded().count();
+    v.extend(gas_station_loaded().enumerate().map(|(k, d)| (ac::SetKind::Material, (base + k) as u32, *d)));
     v
 }
 
-/// A material set's layer: the shared sets, then set A's loaded ones (the terrain's are drawn by
-/// the terrain pass alone).
-pub fn layer_of(id: &str) -> Option<u32> {
+fn layer_of_for(id: &str, set_a: u32, station_on: bool) -> Option<u32> {
     if let Some(i) = ac::MATERIAL_SETS.iter().position(|d| d.id == id) {
         return Some(i as u32);
     }
     let base = ac::MATERIAL_SETS.len() + terrain_layers();
-    if let Some(k) = set_a_loaded().position(|d| d.id == id) {
+    if let Some(k) = set_a_loaded_for(set_a).position(|d| d.id == id) {
         return Some((base + k) as u32);
     }
-    let base = base + set_a_loaded().count();
-    station_loaded().position(|d| d.id == id).map(|k| (base + k) as u32)
+    let base = base + set_a_loaded_for(set_a).count();
+    station_loaded_for(set_a, station_on).position(|d| d.id == id).map(|k| (base + k) as u32)
+}
+
+/// A material set's layer: the shared sets, then set A's, stations', gas station's (the terrain's
+/// are drawn by the terrain pass alone).
+pub fn layer_of(id: &str) -> Option<u32> {
+    let (set_a, station_on) = (set_a_uses(), station_sets_on());
+    if let Some(l) = layer_of_for(id, set_a, station_on) {
+        return Some(l);
+    }
+    let base = material_layers_for(set_a, station_on);
+    gas_station_loaded().position(|d| d.id == id).map(|k| (base + k) as u32)
 }
 
 pub fn decal_layer_of(id: &str) -> Option<u32> {
@@ -342,6 +421,17 @@ pub fn kit_class(name: &str) -> Option<ClassUse> {
         // plywood forms, painted, the cast concrete scan's luminance under the paint
         "painted-concrete" => cu("concrete_wall_008", None, MODE_PAINTED, DRIVE_NONE, 1.0, 0.004, 0.5, 0.9),
         "clay-barrel-tile" => cu("clay_roof_tiles_02", None, MODE_NATURAL, DRIVE_NONE, 1.10, 0.022, 0.35, 0.95),
+        // (`--gas-station`) the fuel station's photovoltaic roof array and photoreal
+        // pump / car-wash machinery finishes: routed through opt-in 4K CC0 sets.
+        "solar-panel" => cu("SolarPanel001", None, MODE_PAINTED, DRIVE_NONE, 0.75, 0.0, 0.0, 0.85),
+        "brushed-stainless" if gas_station_sets_on() => cu("Metal049A", None, MODE_NATURAL, DRIVE_NONE, 0.65, 0.0, 0.10, 0.72),
+        "diamond-plate" if gas_station_sets_on() => cu("DiamondPlate008C", None, MODE_NATURAL, DRIVE_NONE, 1.30, 0.004, 0.24, 0.92),
+        "enamel-metal" if gas_station_sets_on() => cu("Metal029", None, MODE_PAINTED, DRIVE_NONE, 0.26, 0.0, 0.12, 0.28),
+        "molded-rubber" if gas_station_sets_on() => cu("Rubber004", None, MODE_NATURAL, DRIVE_NONE, 0.95, 0.002, 0.16, 0.75),
+        "wash-cloth" if gas_station_sets_on() => cu("Fabric030", None, MODE_PAINTED, DRIVE_NONE, 1.05, 0.003, 0.10, 0.85),
+        "forecourt-asphalt" if gas_station_sets_on() => cu("worn_asphalt", None, MODE_PAINTED, DRIVE_NONE, 1.25, 0.004, 0.30, 0.96),
+        "wet-concrete" if gas_station_sets_on() => cu("concrete_floor_worn_001", None, MODE_PAINTED, DRIVE_NONE, 0.92, 0.003, 0.24, 0.80),
+        "wet-wash-tile" if gas_station_sets_on() => cu("rectangular_facade_tiles", None, MODE_NATURAL, DRIVE_NONE, 0.72, 0.003, 0.14, 0.72),
         _ => return None,
     })
 }
@@ -433,10 +523,18 @@ pub fn structure_class_for(key: &str, flags: u32) -> Option<ClassUse> {
     }
     if key.starts_with("structure:access:") {
         if key.contains(":well-floor") {
+            if crate::look::shader_features().station_patina {
+                // Seamless 4K rough architectural concrete (`Concrete042A`: zero baked slab-grid seams
+                // that would cut diagonally across Market St's 45-degree stairwells) for worn stairs & landings.
+                return Some(cu("Concrete042A", None, MODE_DETAIL, DRIVE_NONE, 1.05, 0.0, 0.38, 0.85));
+            }
             // Fine mineral concrete grain for street-well landings & stair treads (rectilinear joints drawn in draw.wgsl tag -11).
             return Some(cu("white_stucco", None, MODE_DETAIL, DRIVE_NONE, 0.78, 0.0, 0.22, 0.52));
         }
         if key.contains(":well-wall") {
+            if crate::look::shader_features().station_patina {
+                return Some(cu("wood_textured_concrete", None, MODE_DETAIL, DRIVE_NONE, 1.25, 0.0, 0.52, 0.96));
+            }
             // Board-formed architectural concrete texture for street-well walls & curved underground portal throats.
             return Some(cu("wood_textured_concrete", None, MODE_DETAIL, DRIVE_NONE, 1.15, 0.0, 0.40, 0.85));
         }
@@ -565,6 +663,9 @@ pub fn structure_optic_tag(name: &str) -> f32 {
         if name.contains(":well-floor") {
             return -11.0;
         }
+        if name.contains(":well-wall") && crate::look::shader_features().station_patina {
+            return -12.0;
+        }
     }
     if !crate::look::dolores_optics_enabled() {
         return -1.0;
@@ -611,6 +712,13 @@ pub fn material_table(mt: &MaterialTable, kit_means: &[[f32; 3]], layers: &[Laye
     let mut mapped = 0;
     for (i, g) in mt.gpu.iter().enumerate() {
         let name = mt.names.get(i).map(|s| s.as_str()).unwrap_or("");
+        if g.flags & F_UV0_MAPS != 0 {
+            if let Some(l4) = uv4k_layer_of(name) {
+                v[i * MAT_VEC4] = [l4 as f32, 0.0, 0.0, 1.0];
+                mapped += 1;
+            }
+            continue;
+        }
         // (`<finish>*<k>~<c>`: a kit finish drawn k times larger, its scan's variation times c.)
         let (base, rep, contrast) = crate::authored::kit_repeat(name.split('@').next().unwrap_or(""));
         let (rep, contrast) = (rep as f32, contrast as f32);
@@ -769,6 +877,8 @@ pub fn wgsl_constants(scoring_m: f32) -> String {
             s.push_str(&format!("const CC0_L_{}: i32 = {};\n", d.id.to_uppercase(), layer_of(d.id).map_or(-1, |l| l as i32)));
         }
     }
+    // (`--gas-station`) opt-in wash-cloth layer constant (-1 when gas-station sets are off).
+    s.push_str(&format!("const CC0_L_FABRIC030: i32 = {};\n", layer_of("Fabric030").map_or(-1, |l| l as i32)));
     s.push_str(&format!("const CC0_MAT_LAYERS: u32 = {}u;\n", material_layers()));
     s.push_str(&format!(
         "const CC0_SLOT_SIDE: i32 = {SLOT_SIDE};\nconst CC0_SLOTS: u32 = {SLOTS}u;\nconst CC0_CELLS: u32 = {}u;\nconst CC0_MAX_DECALS: u32 = {}u;\nconst CC0_TILE_M: f32 = {:.1};\n",
@@ -805,8 +915,29 @@ pub fn wgsl_constants(scoring_m: f32) -> String {
         ("LANE", crate::cc0_decals::DK_LANE),
         ("GARAGE_AISLE", crate::cc0_decals::DK_GARAGE_AISLE),
         ("GARAGE_STALL_ROW", crate::cc0_decals::DK_GARAGE_STALL_ROW),
+        ("STATION_SCUFF", crate::cc0_decals::DK_STATION_SCUFF),
+        ("STATION_VAULT_STREAK", crate::cc0_decals::DK_STATION_VAULT_STREAK),
+        ("BRIDGE_DECK_WEAR", crate::cc0_decals::DK_BRIDGE_DECK_WEAR),
+        ("BRIDGE_JOINT_GRIME", crate::cc0_decals::DK_BRIDGE_JOINT_GRIME),
+        ("BRIDGE_RUST_STREAK", crate::cc0_decals::DK_BRIDGE_RUST_STREAK),
+        ("PLAZA_PATINA", crate::cc0_decals::DK_PLAZA_PATINA),
     ] {
         s.push_str(&format!("const CC0_DK_{k}: u32 = {v}u;\n"));
+    }
+    // (`--world-decals`, `--no-world-decals`) generalized Y-banded station, bridge & landmark weathering decals
+    {
+        use crate::cc0_decals as d;
+        s.push_str(&format!(
+            "const CC0_WORLD_DECALS: bool = {};\nconst CC0_WD_Y_SHIFT: u32 = {}u;\nconst CC0_WD_Y_MASK: u32 = {}u;\nconst CC0_WD_Y_OFFSET: f32 = {:.4};\nconst CC0_WD_Y_STEP: f32 = {:.4};\nconst CC0_WD_BAND_SHIFT: u32 = {}u;\nconst CC0_WD_ALT: u32 = {}u;\nconst CC0_HEADER_WORLD_DECALS: u32 = {}u;\n",
+            d::world_decals_enabled(),
+            d::WORLD_DECAL_Y_SHIFT,
+            d::WORLD_DECAL_Y_MASK,
+            d::WORLD_DECAL_Y_OFFSET_M,
+            d::WORLD_DECAL_Y_STEP_M,
+            d::WORLD_DECAL_BAND_SHIFT,
+            d::WORLD_DECAL_VARIANT_ALT,
+            HEADER_WORLD_DECALS,
+        ));
     }
     // (`--garage-floor-decals`, `--garage-patina`) garage aisle tyre tracks, stall oil drips & interior patina
     {
@@ -1185,9 +1316,13 @@ pub fn life_cells_offset(slot: u32) -> u64 {
     (GRID_VEC4 + slot as u64 * (CELLS * CELLS) as u64) * 16
 }
 
-/// A tile slot header: tile key, decal count.
+/// Tile header flag bit 0: slot is populated; bit 1: slot holds at least one world decal (`DK_STATION_SCUFF..=DK_PLAZA_PATINA`).
+pub const HEADER_WORLD_DECALS: u32 = 2;
+
+/// A tile slot header: tile key, decal count, validity/content flags.
 pub fn header(key: (i32, i32), count: u32) -> [u32; 4] {
-    [key.0 as u32, key.1 as u32, count, 1]
+    let flags = 1u32 | if crate::cc0_decals::has_world_decals_in_tile(key) { HEADER_WORLD_DECALS } else { 0 };
+    [key.0 as u32, key.1 as u32, count, flags]
 }
 
 pub fn empty_header() -> [u32; 4] {
@@ -1226,18 +1361,21 @@ mod tests {
     fn city_shader_with_cc0_parses_and_validates() {
         let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
         use wgpu::naga;
-        for (gfd, gp) in [(true, true), (false, true), (true, false)] {
+        for (gfd, gp, wd) in [(true, true, true), (false, true, true), (true, false, false)] {
             crate::cc0_decals::set_garage_floor_decals(gfd);
+            crate::cc0_decals::set_world_decals_enabled(wd);
             set_garage_patina(gp);
             let src = crate::look::city_shader_source();
             assert!(src.contains(&format!("const CC0_GARAGE_FLOOR_DECALS: bool = {gfd};")));
             assert!(src.contains(&format!("const CC0_GARAGE_PATINA: bool = {gp};")));
-            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}): {}", e.emit_to_string(&src)));
+            assert!(src.contains(&format!("const CC0_WORLD_DECALS: bool = {wd};")));
+            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}, wd={wd}): {}", e.emit_to_string(&src)));
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
                 .validate(&module)
-                .unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}): {}", e.emit_to_string(&src)));
+                .unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}, wd={wd}): {}", e.emit_to_string(&src)));
         }
         crate::cc0_decals::set_garage_floor_decals(true);
+        crate::cc0_decals::set_world_decals_enabled(true);
         set_garage_patina(true);
     }
 
@@ -1445,5 +1583,120 @@ mod tests {
             let delivered = off_t[idx * MAT_VEC4 + 1][k] * infos[off_l as usize].mean_rgb[k];
             assert!((delivered - old_lin[k]).abs() < 1e-4, "off channel {k}: {delivered} vs {}", old_lin[k]);
         }
+    }
+
+    #[test]
+    fn station_sets_are_4k_verified_and_opt_in() {
+        let man = ac::Cc0Manifest::get();
+        for def in STATION_SETS {
+            assert_eq!(def.kind, ac::SetKind::Material, "{}", def.id);
+            let a = man.asset(def.id).unwrap_or_else(|| panic!("{} not in cc0-manifest.json", def.id));
+            assert_eq!(a.licence, "CC0-1.0", "{}", a.id);
+            assert!(a.file("albedo").is_some() && a.file("normal").is_some(), "{}", a.id);
+            for f in &a.files {
+                assert_eq!(f.sha256.len(), 64, "{} {}", a.id, f.path);
+                assert!(f.bytes > 0, "{} {}", a.id, f.path);
+                assert!(ac::is_4k_resolution(&f.resolution), "{} {} is {}, must be >= 4K", a.id, f.path, f.resolution);
+            }
+        }
+        assert!(man.asset("Metal009").unwrap().file("metalness").is_some(), "Metal009 carries a metalness map");
+        assert!(man.asset("TactilePaving003").unwrap().file("roughness").is_some(), "TactilePaving003 carries roughness");
+        assert!(man.asset("Concrete042A").unwrap().file("ao").is_some(), "Concrete042A carries AO");
+
+        assert!(!station_sets_on(), "STATION_SETS stays off by default");
+        let base_layers = material_layers_for(0, false);
+        assert!(layer_of_for("Marble012", 0, false).is_none());
+        assert!(layer_of_for("Metal009", 0, false).is_none());
+        assert!(layer_of_for("TactilePaving003", 0, false).is_none());
+        assert!(layer_of_for("Concrete042A", 0, false).is_none());
+
+        let on_layers = material_layers_for(0, true);
+        assert_eq!(on_layers, base_layers + STATION_SETS.len());
+        let marble = layer_of_for("Marble012", 0, true).expect("Marble012 layer");
+        let plaster = layer_of_for("plastered_wall_02", 0, true).expect("plastered_wall_02 layer");
+        let steel = layer_of_for("Metal009", 0, true).expect("Metal009 layer");
+        let tactile = layer_of_for("TactilePaving003", 0, true).expect("TactilePaving003 layer");
+        let concrete = layer_of_for("Concrete042A", 0, true).expect("Concrete042A layer");
+        let grate = layer_of_for("painted_metal_shutter", 0, true).expect("painted_metal_shutter layer");
+        for l in [marble, plaster, steel, tactile, concrete, grate] {
+            assert!(l < on_layers as u32);
+        }
+        let station_layers = [marble, plaster, steel, tactile, concrete];
+        for (i, a) in station_layers.iter().enumerate() {
+            for b in &station_layers[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        // Deduplication when set A already loads plastered_wall_02
+        assert_eq!(material_layers_for(SET_A_STUCCO_WEAR, true), on_layers);
+        assert!(layer_of_for("plastered_wall_02", SET_A_STUCCO_WEAR, true).is_some());
+        assert!(layer_of_for("Metal009", SET_A_STUCCO_WEAR, true).is_some());
+        assert!(layer_of_for("TactilePaving003", SET_A_STUCCO_WEAR, true).is_some());
+        assert!(layer_of_for("Concrete042A", SET_A_STUCCO_WEAR, true).is_some());
+
+        assert!(layer_of_for("Grate002", 0, true).is_none(), "Grate002 is a 1K street decal, not a 4K material layer");
+        assert!(decal_layer_of("Grate002").is_some());
+    }
+
+    #[test]
+    fn gas_station_4k_sets_are_strictly_opt_in() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        set_gas_station_sets(false);
+        assert!(kit_class("wet-concrete").is_none());
+        assert!(kit_class("wet-wash-tile").is_none());
+        assert!(kit_class("enamel-metal").is_none());
+        assert!(kit_class("brushed-stainless").is_none());
+        assert!(layer_of("Metal029").is_none());
+
+        set_gas_station_sets(true);
+        for (name, want_set) in [
+            ("enamel-metal", "Metal029"),
+            ("brushed-stainless", "Metal049A"),
+            ("diamond-plate", "DiamondPlate008C"),
+            ("molded-rubber", "Rubber004"),
+            ("wash-cloth", "Fabric030"),
+            ("forecourt-asphalt", "worn_asphalt"),
+            ("solar-panel", "SolarPanel001"),
+            ("wet-concrete", "concrete_floor_worn_001"),
+            ("wet-wash-tile", "rectangular_facade_tiles"),
+        ] {
+            let c = kit_class(name).unwrap_or_else(|| panic!("missing gas-station kit_class for {name}"));
+            assert_eq!(c.a, want_set, "{name}");
+            assert!(layer_of(c.a).is_some(), "{name}: layer {} missing", c.a);
+        }
+        set_gas_station_sets(false);
+    }
+
+    #[test]
+    fn uv4k_materials_are_opt_in_and_map_cleanly() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        set_gas_station_sets(false);
+        set_uv4k_materials(vec![]);
+        let base_layers = material_layers();
+        assert!(uv4k_layer_of("gas-station-uv/gas-uv-props-litter").is_none());
+
+        set_gas_station_sets(true);
+        set_uv4k_materials(vec![
+            "gas-station-uv/gas-uv-props-litter".into(),
+            "gas-station-uv/gas-uv-props-service".into(),
+        ]);
+        assert_eq!(material_layers(), base_layers + GAS_STATION_SETS.len() + 2);
+        let l0 = uv4k_layer_of("gas-station-uv/gas-uv-props-litter").expect("l0");
+        let l1 = uv4k_layer_of("gas-station-uv/gas-uv-props-service").expect("l1");
+        assert_eq!(l1, l0 + 1);
+
+        let mut mt = MaterialTable::new();
+        let mut g = crate::authored::GpuMaterial::vertex_colour();
+        g.flags = F_UV0_MAPS;
+        g.layer = 0;
+        let idx = mt.named("gas-station-uv/gas-uv-props-litter", g) as usize;
+        let infos = vec![LayerInfo::default(); material_layers()];
+        let (table, mapped) = material_table(&mt, &[], &infos);
+        assert_eq!(mapped, 1);
+        assert_eq!(table[idx * MAT_VEC4], [l0 as f32, 0.0, 0.0, 1.0]);
+
+        set_uv4k_materials(vec![]);
+        set_gas_station_sets(false);
+        assert_eq!(material_layers(), base_layers);
     }
 }

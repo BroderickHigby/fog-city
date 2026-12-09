@@ -548,6 +548,22 @@ fn fb_apply(s: ptr<function, Surface>, in: VOut, n: vec3<f32>, v: vec3<f32>, dpx
     // The street's canyon: the lowest storeys see less sky.
     (*s).ao = (*s).ao * mix(0.78, 1.0, smoothstep(0.0, 12.0, y));
     var emit = fb_night(in.object, cell, cov, office && cls != FB_ROW_BAYS, a);
+    if (SF_PHOTOREAL && cov > 0.01 && look.rooms_env.x > 0.0 && sky_on(skyu.flags.x, SKY_LIGHTS)) {
+        // Subtle ceiling-to-sill interior luminance gradient + partial horizontal/vertical blinds
+        // on distant night tower panes (card6 Pin 6) so lit windows read as occupied office floors
+        // instead of flat uniform rectangles; fades smoothly to 1.0 below a pixel (`1.0 - a`).
+        let u_in = clamp((fract(bay_x) - 0.5 * (1.0 - ww)) / max(ww, 0.15), 0.0, 1.0);
+        let vs_p = select(y / max(ground, 1.0), fract((y - ground) / storey), y >= ground);
+        let v_in = clamp((vs_p - sill) / max(wh, 0.15), 0.0, 1.0);
+        let ceil_grad = (0.50 + 0.64 * smoothstep(0.08, 0.88, v_in)) * (1.0 - 0.18 * smoothstep(0.88, 1.0, v_in));
+        let b_drop = select(0.0, mix(0.24, 0.72, fb_h(in.object, bcell, 44u)), fb_h(in.object, bcell, 45u) < 0.48);
+        let in_blind = smoothstep(1.0 - b_drop - 0.04, 1.0 - b_drop + 0.04, v_in) * step(0.05, b_drop);
+        let v_slat = 0.85 + 0.15 * sin((u_in * 7.0 + fb_h(in.object, cell, 46u) * 3.14) * 6.2831853);
+        let v_bay = mix(0.74, 1.0, smoothstep(0.0, 0.16, min(u_in, 1.0 - u_in)));
+        let prof = mix(ceil_grad * v_bay, ceil_grad * 0.46 * v_slat, in_blind);
+        let desk_occ = mix(0.70 + 0.30 * fb_h(in.object, cell, 47u), 1.0, smoothstep(0.18, 0.42, v_in));
+        emit = emit * mix(1.0, clamp(prof * desk_occ, 0.24, 1.24), (1.0 - a) * select(0.65, 1.0, office));
+    }
 // sf:AAA_BUILDINGS-
     emit = emit + fb_glass_sky(glass_n, v, f0, cov);
 // sf:end
@@ -640,7 +656,21 @@ fn fb_apply(s: ptr<function, Surface>, in: VOut, n: vec3<f32>, v: vec3<f32>, dpx
         let batch_fb = (st_noise(wp_fb * 1.35 + vec2<f32>(4.1, 7.9)) - 0.5) * 0.16;
         aaa_bldg_on = true;
         aaa_glass_cov = aaa_cov;
+// sf:AAA_BUILDINGS&!FAR_FILTER+
         aaa_glass_rough = mix(0.018, 0.044, a);
+// sf:AAA_BUILDINGS&FAR_FILTER+
+        // (`--far-filter`) the pane-by-pane tilt the fade takes away (`pj_fb`, and a curtain
+        // wall's `ph` above: uniform over their widths, variance width^2 / 12 a slope axis)
+        // comes back as roughness once the panes are under a pixel, so the face reflects as its
+        // many panes do, not as one mirror: the slope variance of the GGX lobe (alpha = rough^2,
+        // look_light.wgsl `lk_ggx`) plus the lost one, alpha'^2 = alpha^2 + (s_x^2 + s_y^2)
+        // (Toksvig 2005; Kaplanyan et al. 2016). A near pane (a = 0) keeps its own roughness.
+        let curtain_fb = sys == FB_SYS_CURTAIN_FLUSH || sys == FB_SYS_CURTAIN_MULLION;
+        let tilt_var_fb = (0.044 * 0.044 + 0.044 * 0.044) / 12.0 + select(0.0, (0.035 * 0.035 + 0.03 * 0.03) / 12.0, curtain_fb);
+        let r0_fb = mix(0.018, 0.044, a);
+        let a2_fb = r0_fb * r0_fb * r0_fb * r0_fb + tilt_var_fb * (1.0 - (1.0 - a) * (1.0 - a));
+        aaa_glass_rough = sqrt(sqrt(a2_fb));
+// sf:AAA_BUILDINGS+
         aaa_glass_f0 = clamp(aaa_f0 * (1.0 + batch_fb), vec3<f32>(0.09), vec3<f32>(0.46));
         aaa_glass_n = gn_fb;
         aaa_glass_room = aaa_body * mix(1.0, occ, 0.45) * select(0.75, 0.28, is_curt);

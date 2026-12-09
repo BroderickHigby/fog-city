@@ -233,7 +233,7 @@ pub struct Spec {
     pub input: Value,
 }
 
-const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "frame"];
+const SHOT_KEYS: &[&str] = &["name", "geo", "geo_eye", "lat", "lon", "alt", "range", "heading", "tilt", "fov", "eye", "yaw", "pitch", "look_at", "far", "time_of_day", "day_of_year", "sky", "sky_oktas", "game_day", "world_time_s", "calendar", "weather", "what", "note", "water_clock", "photo", "subject", "person", "frame", "agent_sim_time_s", "lift_pose"];
 
 // ---------------------------------------------------------------------------
 // Photo mode's shots.
@@ -907,6 +907,7 @@ impl Io<'_> {
         if self.agents.opts.npc.any_sim() {
             self.agents.set_life_hour(self.renderer.look.time_of_day()); // (`--npc-life`) the residents' day at the shot's hour
         }
+        self.agents.set_start_hour(self.renderer.look.time_of_day());
         self.agents.restart_sim(self.world, focus, self.agents.opts.density);
         while !self.agents.ready() && t.elapsed().as_secs_f64() < 300.0 {
             self.agents.pump(self.ctx, self.renderer, focus, 0.0);
@@ -1092,7 +1093,10 @@ pub fn inside_building(world: &World, eye: Vec3) -> Option<Value> {
     None
 }
 
-/// The build, read once: the commit it was built from and the checkout's state now.
+/// The build, read once: the commit it was built from, the checkout's state now, and every
+/// data table read at run time with its digest and the copy it came from (eo-data `tables`:
+/// "checkout", or "built-in" with `--no-live-data` or outside the build folder;
+/// `builtin_sha256` only where the checkout's file differs from the binary's copy).
 pub fn build_json(repo: &Path) -> Value {
     let git = |a: &[&str]| -> Option<String> {
         let o = std::process::Command::new("git").arg("-C").arg(repo).args(a).output().ok()?;
@@ -1103,6 +1107,7 @@ pub fn build_json(repo: &Path) -> Value {
         "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
         "checkout_commit": git(&["rev-parse", "HEAD"]),
         "checkout_changed_tracked_files": git(&["status", "--porcelain", "--untracked-files=no"]).map(|s| s.lines().filter(|l| !l.trim().is_empty()).count()),
+        "tables": eo_data::tables::report().iter().map(|r| json!({ "path": r.path, "copy": r.origin.name(), "sha256": r.sha256, "builtin_sha256": r.builtin_sha256 })).collect::<Vec<_>>(),
     })
 }
 
@@ -1156,6 +1161,7 @@ pub fn look_digest(args: &Args) -> String {
     a.segments = None;
     a.stream_threads = 0;
     a.kit_threads = 0;
+    a.split_finish = false; // (`--split-finish`) the frame's CPU finish, not its look
     eo_assets::glb::sha256_hex(format!("{a:?}").as_bytes())
 }
 
@@ -1267,8 +1273,8 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
     v
 }
 
-/// `"frame": {"creature": "bulldog" | "pigeon", "distance_m", "height_m",
-/// "side_deg", "within_m"}`: once the simulation has placed its agents, the
+/// `"frame": {"creature": "bulldog" | "pigeon" | "crow" | "crow-closed" | "crow-open",
+/// "distance_m", "height_m", "side_deg", "within_m"}`: once the simulation has placed its agents, the
 /// camera stands `distance_m` (default 2.4) from the creature nearest the
 /// shot's eye (within `within_m`: 200 for pigeons, any drawn dog for the
 /// bulldog), `height_m` (default 0.7) above its feet and `side_deg` (default
@@ -1283,16 +1289,30 @@ fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value 
 fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     let Some(lib) = io.agents.lib.clone() else { return json!({ "found": false, "why": "no agent library" }) };
     let which = spec.get("creature").and_then(Value::as_str).unwrap_or("bulldog");
-    let names: &[&str] = if which == "pigeon" { &[eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name] } else { &[eo_agents::creatures::BULLDOG.name] };
+    let names: &[&str] = match which {
+        "pigeon" => &[eo_agents::creatures::PIGEON_CLOSED.name, eo_agents::creatures::PIGEON_OPEN.name],
+        "crow" => &[eo_agents::creatures::CROW_CLOSED.name, eo_agents::creatures::CROW_OPEN.name],
+        "crow-closed" => &[eo_agents::creatures::CROW_CLOSED.name],
+        "crow-open" => &[eo_agents::creatures::CROW_OPEN.name],
+        _ => &[eo_agents::creatures::BULLDOG.name],
+    };
+    let is_bird = matches!(which, "pigeon" | "crow" | "crow-closed" | "crow-open");
+    let is_crow = matches!(which, "crow" | "crow-closed" | "crow-open");
     let models: Vec<u32> = names.iter().filter_map(|n| lib.creature(n)).map(|c| c.model).collect();
     let num = |k: &str, d: f32| spec.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
     // a dog anywhere the simulation drew one (few are out at a time); a flock near the eye.
-    let within = num("within_m", if which == "pigeon" { 200.0 } else { f32::INFINITY });
+    let within = num("within_m", if is_bird { 200.0 } else { f32::INFINITY });
+    let max_alt = spec.get("max_height_above_eye_m").and_then(Value::as_f64).map(|v| v as f32);
+    let min_alt = spec.get("min_height_above_eye_m").and_then(Value::as_f64).map(|v| v as f32);
     let (dist, height, side) = (num("distance_m", 2.4), num("height_m", 0.7), num("side_deg", 50.0).to_radians());
     let snap = io.agents.snapshot();
     let flat = |p: Vec3| Vec3::new(p.x, 0.0, p.z);
     let away = |a: &GpuAgent| flat(Vec3::from(a.pos)).distance(flat(cam.eye));
-    let mut near: Vec<&GpuAgent> = snap.iter().filter(|a| models.contains(&a.model) && away(a) <= within).collect();
+    let alt_ok = |a: &GpuAgent| {
+        let dy = a.pos[1] - cam.eye.y;
+        max_alt.is_none_or(|m| dy <= m) && min_alt.is_none_or(|m| dy >= m)
+    };
+    let mut near: Vec<&GpuAgent> = snap.iter().filter(|a| models.contains(&a.model) && away(a) <= within && alt_ok(a)).collect();
     near.sort_by(|a, b| away(a).total_cmp(&away(b)));
     let count = snap.iter().filter(|a| models.contains(&a.model)).count();
     if near.is_empty() {
@@ -1302,8 +1322,12 @@ fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
     let place = |a: &GpuAgent| {
         let mut target = Vec3::from(a.pos);
         let mut flock = 1;
-        if which == "pigeon" {
-            let birds: Vec<Vec3> = snap.iter().filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0).map(|b| Vec3::from(b.pos)).collect();
+        if is_bird {
+            let birds: Vec<Vec3> = snap
+                .iter()
+                .filter(|b| models.contains(&b.model) && Vec3::from(b.pos).distance(target) < 6.0 && (b.pos[1] - target.y).abs() < 2.0)
+                .map(|b| Vec3::from(b.pos))
+                .collect();
             flock = birds.len();
             target = birds.iter().copied().sum::<Vec3>() / birds.len().max(1) as f32;
         }
@@ -1334,7 +1358,7 @@ fn frame_creature(io: &Io, spec: &Value, cam: &mut Camera) -> Value {
         let (target, flock, nose, feet) = place(near[0]);
         (0, target, flock, feet + glam::Quat::from_rotation_y(side) * nose * dist + Vec3::Y * height, side, dist)
     });
-    let aim = target + Vec3::Y * if which == "pigeon" { 0.12 } else { 0.28 };
+    let aim = target + Vec3::Y * if is_crow { 0.16 } else if which == "pigeon" { 0.12 } else { 0.28 };
     let d = (aim - eye).normalize();
     cam.eye = eye;
     cam.yaw = d.x.atan2(-d.z);
@@ -1385,6 +1409,38 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     // each shot meters afresh (its clock is stopped: an exposure carried from the last shot never adapts).
     io.renderer.look.sky.snap_adaptation();
     let agents = io.place_agents(shot.focus);
+    let custom_sim_time = shot.info.get("input").and_then(|i| i.get("agent_sim_time_s")).and_then(Value::as_f64);
+    if let Some(t_s) = custom_sim_time {
+        io.agents.sim_time = t_s;
+        io.agents.pump(io.ctx, io.renderer, shot.focus, 0.0);
+        crate::subway_life::sync_capture_faregates(
+            &io.ctx.queue,
+            io.renderer,
+            &io.world.hero_faregate_leaves,
+            &io.world.hero_faregate_beacons,
+            Some(t_s),
+        );
+    }
+    let custom_lift = shot.info.get("input").and_then(|i| i.get("lift_pose")).cloned();
+    if let Some(lp) = &custom_lift {
+        if let (Some(id), Some(cars_mtx)) = (lp.get("id").and_then(Value::as_str), io.world.lift_cars.as_ref()) {
+            if let Some((li, def)) = io.world.lift_defs.iter().enumerate().find(|(_, d)| d.id == id) {
+                let at_top = lp.get("at_top").and_then(Value::as_bool).unwrap_or(true);
+                let doors = lp.get("doors").and_then(Value::as_f64).unwrap_or(0.92).clamp(0.0, 1.0);
+                let car = eo_player::lift::CarState {
+                    centre: eo_player::lift::car_at(def, at_top),
+                    yaw: if at_top { def.top_yaw } else { def.bottom_yaw },
+                    doors,
+                    speed: 0.0,
+                };
+                if let Ok(mut cars) = cars_mtx.lock() {
+                    for (at, v) in cars.update(Some((li, car)), 0.0) {
+                        io.renderer.write_vertices(&io.ctx.queue, at, &v);
+                    }
+                }
+            }
+        }
+    }
     io.agents.extras = shot.extras.clone();
     // (`"frame"`) the camera turned on the nearest creature the simulation placed.
     let framed = shot.info.get("input").and_then(|i| i.get("frame")).map(|spec| frame_creature(io, spec, &mut cam));
@@ -1442,6 +1498,22 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     let taa = taa?;
     if taa["converged"] != json!(true) {
         notes.push(format!("the temporal resolve did not converge in {} frames (RMS {})", taa["frames"], taa["rms_8bit"]));
+    }
+    if custom_sim_time.is_some() {
+        crate::subway_life::sync_capture_faregates(
+            &io.ctx.queue,
+            io.renderer,
+            &io.world.hero_faregate_leaves,
+            &io.world.hero_faregate_beacons,
+            None,
+        );
+    }
+    if custom_lift.is_some() {
+        if let Some(Ok(mut cars)) = io.world.lift_cars.as_ref().map(|c| c.lock()) {
+            for (at, v) in cars.update(None, 10.0) {
+                io.renderer.write_vertices(&io.ctx.queue, at, &v);
+            }
+        }
     }
     io.agents.extras.clear();
     let mut m = common.clone();

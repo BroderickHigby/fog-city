@@ -239,6 +239,109 @@ pub fn rebuild_streets(streets: &StreetWorld, joins: StructureJoins) -> StreetWo
     rebuild_with_landings(streets, joins, &streets.o.landings)
 }
 
+/// `--no-join-warm`: stage A6's probe streets keep the play tile budgets and
+/// each solve builds its tiles as it reads them (the load until 2026-12-05).
+static JOIN_WARM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Stage A6 (`build_joined`) warms its probe streets (and the caller's, when the
+/// first solve reads it): their tile caches load
+/// (eo-street `set_tile_caches_loading`) and each solve's tiles are built on
+/// every core before it reads them (`warm_tiles`, the last solve's tiles). The
+/// joined streets and structures are the same either way; only the load is
+/// shorter (census 2026-12-05 at 1:1: ten solves of about 43 s, each building
+/// its 1550 meshes and 2966 paving tiles one by one, some twice).
+pub fn set_join_warm(on: bool) {
+    JOIN_WARM.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The switch that turns `set_join_warm` off for the process (read here).
+pub const NO_JOIN_WARM_SWITCH: &str = "--no-join-warm";
+
+pub(crate) fn join_warm() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    JOIN_WARM.load(std::sync::atomic::Ordering::Relaxed) && !*OFF.get_or_init(|| std::env::args().any(|a| a == NO_JOIN_WARM_SWITCH))
+}
+
+/// `--no-first-solve-warm`: stage A6's first solve builds its street tiles as
+/// it reads them, one at a time (the load until 2026-12-08).
+static FIRST_SOLVE_WARM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// With `set_join_warm`, the first solve's tiles too are built on every core
+/// before it reads them: there is no earlier solve to take them from, so the
+/// tiles round the separated pieces (`StructureWorld::reach_tiles`). The
+/// joined streets and structures are the same either way (a tile is the same
+/// whoever builds it and when); only the load is shorter (2026-12-08: the
+/// first solve took 34 s of a 90 s joins, building about 1000 tiles one by
+/// one).
+pub fn set_first_solve_warm(on: bool) {
+    FIRST_SOLVE_WARM.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The switch that turns `set_first_solve_warm` off for the process (read here).
+pub const NO_FIRST_SOLVE_WARM_SWITCH: &str = "--no-first-solve-warm";
+
+/// Whether `build_joined` hands its joined street over with its tile caches
+/// still loading (eo-street `set_tile_caches_loading`): off (the default), at
+/// the play budgets, as before.
+static HAND_OVER_LOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The joined street handed over still loading: the caller's own load reads it
+/// city-wide (eo-app's plazas, shop lights, outcrops, distant trees), each
+/// sweep building tiles the joins built a moment before, and at the play
+/// budgets each tile again for every sweep and its neighbours' paving
+/// (2026-12-08: 35 000 near meshes and 93 000 paving tiles built by the first
+/// frame, the city holding about 3 500 of each). The caller sets the play
+/// budgets when its load is done. The tiles are the same either way.
+pub fn set_hand_over_loading(on: bool) {
+    HAND_OVER_LOADING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `set_hand_over_loading`'s setting (the cache hands a read street over the same way).
+pub(crate) fn hand_over_loading() -> bool {
+    HAND_OVER_LOADING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn first_solve_warm() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    join_warm()
+        && FIRST_SOLVE_WARM.load(std::sync::atomic::Ordering::Relaxed)
+        && !*OFF.get_or_init(|| std::env::args().any(|a| a == NO_FIRST_SOLVE_WARM_SWITCH))
+}
+
+/// The caller's street world in loading mode while a joins solve reads it,
+/// back to its play budgets however `build_joined` ends.
+struct LoadingWhile<'a>(Option<&'a StreetWorld>);
+
+impl LoadingWhile<'_> {
+    fn set(&self, on: bool) {
+        if let Some(w) = self.0 {
+            w.set_tile_caches_loading(on);
+        }
+    }
+}
+
+impl Drop for LoadingWhile<'_> {
+    fn drop(&mut self) {
+        self.set(false);
+    }
+}
+
+/// A probe street world for the joins (`set_join_warm`): its caches loading,
+/// and the tiles `from` held built into it.
+fn probe(w: StreetWorld, from: Option<&StreetWorld>) -> StreetWorld {
+    if join_warm() {
+        w.set_tile_caches_loading(true);
+        if let Some(from) = from {
+            w.warm_tiles(&from.tile_cache_keys(), warm_threads());
+        }
+    }
+    w
+}
+
+fn warm_threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get())
+}
+
 fn rebuild_with_landings(streets: &StreetWorld, joins: StructureJoins, landings: &[(P2, Rise)]) -> StreetWorld {
     rebuild_with_landings_mode(streets, joins, landings, streets.o.streetscape)
 }
@@ -279,6 +382,8 @@ pub struct Joined {
     /// structures asked for none: the first street world stands).
     pub streets: Option<StreetWorld>,
     pub structures: StructureWorld,
+    /// Where the build's time went: each step's name, milliseconds and count, summed by name.
+    pub phases: Vec<(&'static str, f64, usize)>,
 }
 
 fn reaches_mouth(chain: &Chain, mouth: Option<&P2>) -> bool {
@@ -297,17 +402,29 @@ pub fn build_joined(
     options: crate::StructureOptions,
 ) -> anyhow::Result<Joined> {
     let want_streetscape = streets.o.streetscape;
+    let mut clock = Phases(Vec::new(), Some(std::time::Instant::now()));
     // Stage A6 probes structure abutment elevations across up to 10 intermediate street rebuilds.
     // Run those intermediate elevation probes on the fast base street surface (`streetscape = false`)
     // so startup stays fast (~70s instead of 300s+) and structure clearances stay deterministic,
     // then restore `streetscape = true` on the final returned `StreetWorld` before handoff/rendering.
     let probe_owned = want_streetscape.then(|| {
         let joins = streets.o.structures.as_deref().cloned().unwrap_or_default();
-        rebuild_with_landings_mode(streets, joins, &streets.o.landings, false)
+        probe(rebuild_with_landings_mode(streets, joins, &streets.o.landings, false), None)
     });
     let probe_streets: &StreetWorld = probe_owned.as_ref().unwrap_or(streets);
+    clock.lap("probe street");
+    // Without the probe copy the first solve reads the caller's street world itself: it loads too
+    // while a solve reads it (the probes hold its tiles once the first is built).
+    let lend = LoadingWhile((probe_owned.is_none() && join_warm()).then_some(streets));
+    lend.set(true);
+    if first_solve_warm() {
+        let tiles = StructureWorld::reach_tiles(probe_streets, city, landmarks);
+        probe_streets.warm_tiles(&tiles, warm_threads());
+        clock.lap("first solve's tiles warmed");
+    }
 
     let first = StructureWorld::solve_only(probe_streets, city, standards, landmarks, options)?;
+    clock.lap("first solve");
     let mut asked = first.street_joins(probe_streets);
     let approach_grade = standards.metric_key("freeway-profile-grade-max", "rolling")?;
     let direct_landings = direct_landmark_landings(&first, probe_streets, approach_grade);
@@ -350,7 +467,7 @@ pub fn build_joined(
     if asked.is_empty() && direct_landings.is_empty() {
         let mut w = first;
         w.attach(probe_streets, city, standards, landmarks)?;
-        return Ok(Joined { streets: None, structures: w });
+        return Ok(Joined { streets: None, structures: w, phases: clock.0 });
     }
     // Where an adjacent junction pad already covers a stub, its upper paving
     // carries the car. Meet that pavement at the approach instead of leaving
@@ -388,7 +505,9 @@ pub fn build_joined(
     if options.tunnels {
         crate::tunnel_clearance::freeway_crossings(&first.chains, probe_streets, standards, &mut landings)?;
     }
-    let mut second_streets = rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false);
+    let mut second_streets = probe(rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false), Some(probe_streets));
+    lend.set(false);
+    clock.lap("joined street");
     let mut second;
     let mut pass = 0;
     // Residual clearance at a trimmed junction may raise its next connected approach.
@@ -397,11 +516,19 @@ pub fn build_joined(
     loop {
         pass += 1;
         if second_streets.o.structures.as_deref() == Some(&asked) {
+            let held = (join_warm() && second_streets.o.landings != landings).then(|| second_streets.tile_cache_keys());
             second_streets.update_structure_landings(&landings);
+            clock.lap("landings regraded");
+            if let Some(held) = held {
+                second_streets.warm_tiles(&held, warm_threads());
+                clock.lap("tiles warmed");
+            }
         } else {
-            second_streets = rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false);
+            second_streets = probe(rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false), Some(&second_streets));
+            clock.lap("street rebuilt");
         }
         second = StructureWorld::solve_only(&second_streets, city, standards, landmarks, options)?;
+        clock.lap("solve");
         if pass == 1 {
             let mouths = leg_mouths(&second_streets);
             let before = asked.ends.len();
@@ -499,13 +626,16 @@ pub fn build_joined(
     let (mut final_streets, mut w) = if kept == asked {
         (second_streets, second)
     } else if kept.is_empty() && direct_landings.is_empty() {
+        lend.set(true);
         let mut w = StructureWorld::solve_only(probe_streets, city, standards, landmarks, options)?;
         w.attach(probe_streets, city, standards, landmarks)?;
-        return Ok(Joined { streets: None, structures: w });
+        return Ok(Joined { streets: None, structures: w, phases: clock.0 });
     } else {
         let remaining_landings = if kept.is_empty() { &direct_landings } else { &landings };
-        let s3 = rebuild_with_landings_mode(probe_streets, kept, remaining_landings, false);
+        let s3 = probe(rebuild_with_landings_mode(probe_streets, kept, remaining_landings, false), Some(&second_streets));
+        clock.lap("street rebuilt");
         let w3 = StructureWorld::solve_only(&s3, city, standards, landmarks, options)?;
+        clock.lap("solve");
         stats.passes += 1;
         (s3, w3)
     };
@@ -513,15 +643,41 @@ pub fn build_joined(
         dims.round_lower_landings(&mut w.chains, &mut final_streets);
     }
     stats.note(&final_streets, &w, &first);
-    w.census.joins = Some(stats);
+    clock.lap("noted");
     w.attach(&final_streets, city, standards, landmarks)?;
+    clock.lap("attach");
     if !w.tiles.openings.is_empty() {
         final_streets.set_road_openings(w.tiles.openings.clone());
     }
     if want_streetscape {
         final_streets.set_streetscape(true);
     }
-    Ok(Joined { streets: Some(final_streets), structures: w })
+    // the streets drawn and walked from here keep the play budgets, unless the
+    // caller keeps them loading through its own load (`set_hand_over_loading`).
+    if !HAND_OVER_LOADING.load(std::sync::atomic::Ordering::Relaxed) {
+        final_streets.set_tile_caches_loading(false);
+    }
+    clock.lap("handed over");
+    w.census.joins = Some(stats);
+    Ok(Joined { streets: Some(final_streets), structures: w, phases: clock.0 })
+}
+
+/// Where the joins' time went: each step's name, milliseconds and count, summed by name in first-met order.
+struct Phases(Vec<(&'static str, f64, usize)>, Option<std::time::Instant>);
+
+impl Phases {
+    fn lap(&mut self, name: &'static str) {
+        let now = std::time::Instant::now();
+        let ms = self.1.map_or(0.0, |t| (now - t).as_secs_f64() * 1e3);
+        self.1 = Some(now);
+        match self.0.iter_mut().find(|p| p.0 == name) {
+            Some(p) => {
+                p.1 += ms;
+                p.2 += 1;
+            }
+            None => self.0.push((name, ms, 1)),
+        }
+    }
 }
 
 /// What the joins did (`Census::joins`).

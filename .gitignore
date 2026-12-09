@@ -51,6 +51,10 @@ public/data/sf/*.json.gz
 # ...and urban tree allometry equations (U.S. Government work, USDA Forest
 # Service RDS-2016-0005, 0.06 MB; see sf-tree-allometry.NOTICE.txt).
 !public/data/sf/sf-tree-allometry.json
+# ...and the walk-in houses' floor-plan templates (the project's own, Apache-2.0,
+# 0.18 MB, built from scripts/house-plans/drafted-plans.json; see
+# house-plans.NOTICE.txt). `--enterable-houses` reads it.
+!public/data/sf/house-plans.json
 public/data/sf/*.geojson
 public/data/sf/*.pbf
 

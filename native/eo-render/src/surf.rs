@@ -126,12 +126,12 @@ fn shader_source_with_cove(cove_detail: bool, bits: crate::water::ShaderBits) ->
 {}",
         crate::water::common_source(cove_detail, bits),
         crate::look::look_common_source(),
-        include_str!("sky_light_core.wgsl"),
+        crate::wgsl!("sky_light_core.wgsl"),
         crate::look::LOOK_EXT_WGSL, // group 1 bindings 12-18
-        crate::look::sf_select(include_str!("water.wgsl")),
-        include_str!("water_surf.wgsl"),
-        include_str!("surf.wgsl")
-    ) + "\n" + crate::far_shadow::WGSL // the far sun shadow map's lookup (water.wgsl `w_shadow`, lighting)
+        crate::look::sf_select(crate::wgsl!("water.wgsl")),
+        crate::wgsl!("water_surf.wgsl"),
+        crate::wgsl!("surf.wgsl")
+    ) + "\n" + &crate::far_shadow::WGSL // the far sun shadow map's lookup (water.wgsl `w_shadow`, lighting)
         + "\n" + &crate::probe_grid::wgsl(true) // the probe grid's lookups (water.wgsl `w_shade`, lighting)
 }
 

@@ -18,6 +18,7 @@
 //!              (plain data a host hands in; off by default).
 
 pub mod city;
+pub mod driveway_cuts;
 pub mod evidence;
 pub mod ground;
 pub mod grounding;
@@ -35,6 +36,7 @@ mod arterial_corner;
 mod pavement_overlap;
 mod paving;
 mod driveway;
+pub use driveway::{grouped_fit, set_grouped_fit};
 mod roadbed;
 mod continuous;
 pub mod seams;
@@ -42,6 +44,7 @@ pub mod special_paving; // (`--market-brick`) Market Street's surveyed brick foo
 pub mod tile_cache;
 pub mod streetscape_adapter;
 pub mod street_dress; // (`--street-dress`) kerb cuts at the kit's garage doors
+pub mod world_cache; // the first street world on disk (`--no-street-world-cache`)
 
 pub use city::StreetCity;
 pub use mesh::TileMesh;
@@ -81,6 +84,14 @@ pub const STREET_TILE_M: f64 = 128.0;
 /// overlays; a quarter of them thrashed the structures' joins); the drawn
 /// meshes, read round the camera (the street's near packs within 250 m,
 /// collision), about 500.
+/// The tiles a street world held (`StreetWorld::tile_cache_keys`), to build
+/// into another ahead of its readers (`StreetWorld::warm_tiles`).
+#[derive(Clone, Debug, Default)]
+pub struct WarmTiles {
+    pub meshes: Vec<(i32, i32)>,
+    pub surfaces: Vec<(i32, i32)>,
+}
+
 const MESH_CACHE_BYTES: usize = 640 << 20;
 const SURFACE_CACHE_BYTES: usize = 288 << 20;
 const PAVING_CACHE_BYTES: usize = 128 << 20;
@@ -110,6 +121,12 @@ impl Layer {
     /// Something a body or a floor probe stands on (STREET_COLLISION_ROLES less the faces).
     pub fn walkable(self) -> bool {
         matches!(self, Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp | Layer::Verge | Layer::Ground)
+    }
+
+    /// Actual hard street paving (carriageway, kerb, sidewalk, ramp), excluding
+    /// sloped `Layer::Verge` banks, `Layer::Ground`, and `Layer::Marking`.
+    pub fn is_hard_paving(self) -> bool {
+        matches!(self, Layer::Carriageway | Layer::CurbFace | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp)
     }
 }
 
@@ -223,6 +240,33 @@ impl BuildingIndex {
     }
     pub fn contains(&self, x: f64, z: f64) -> bool {
         self.at(x, z).is_some()
+    }
+
+    /// Unique building footprint rings overlapping `[min_x..max_x] x [min_z..max_z]`.
+    pub fn rings_in_aabb(&self, min_x: f64, max_x: f64, min_z: f64, max_z: f64) -> Vec<Vec<[f64; 2]>> {
+        let gx0 = (min_x / self.cell).floor() as i32;
+        let gx1 = (max_x / self.cell).floor() as i32;
+        let gz0 = (min_z / self.cell).floor() as i32;
+        let gz1 = (max_z / self.cell).floor() as i32;
+        let mut seen: HashSet<u32> = HashSet::new();
+        let mut out = Vec::new();
+        for gz in gz0..=gz1 {
+            for gx in gx0..=gx1 {
+                let Some(list) = self.buckets.get(&(gx, gz)) else { continue };
+                for &i in list {
+                    if !seen.insert(i) {
+                        continue;
+                    }
+                    let ring = &self.rings[i as usize];
+                    if ring.len() >= 3
+                        && ring.iter().any(|p| p[0] >= min_x && p[0] <= max_x && p[1] >= min_z && p[1] <= max_z)
+                    {
+                        out.push(ring.clone());
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Unique building indices whose bucket bounds reach within `margin` of `(x, z)`.
@@ -519,6 +563,11 @@ impl SurfaceTile {
         self.hits_at(x, z).map(|(_, y)| y).reduce(f64::max)
     }
 
+    /// The highest hard-paving triangle over (x, z), excluding `Layer::Verge` and `Layer::Ground`.
+    pub fn hard_height(&self, x: f64, z: f64) -> Option<f64> {
+        self.hits_at(x, z).filter(|(layer, _)| layer.is_hard_paving()).map(|(_, y)| y).reduce(f64::max)
+    }
+
     /// Every walkable triangle's height over (x, z).
     pub fn heights(&self, x: f64, z: f64) -> Vec<f64> {
         self.heights_on(x, z, None)
@@ -562,6 +611,33 @@ impl SurfaceTile {
 pub const GROUND_OPENING_DEPTH_M: f64 = 2.0;
 
 static GROUND_OPENINGS: std::sync::RwLock<Vec<Vec<[f64; 2]>>> = std::sync::RwLock::new(Vec::new());
+static SITE_OPENINGS: std::sync::RwLock<Vec<Vec<[f64; 2]>>> = std::sync::RwLock::new(Vec::new());
+static SITE_DRIVEWAYS: std::sync::RwLock<Vec<SiteDriveway>> = std::sync::RwLock::new(Vec::new());
+
+/// Sentinel `RampWin::node` tag identifying a surveyed `SiteDriveway` curb cut.
+pub const SITE_DRIVEWAY_NODE: usize = usize::MAX - 2;
+
+/// A surveyed commercial or site driveway cut along a facing curbed street
+/// (for example the Lincoln Way entry of `--gas-station`), registered before
+/// `plan::build_plan`. Empty by default (zero effect when no site registers one).
+#[derive(Clone, Copy, Debug)]
+pub struct SiteDriveway {
+    /// Centre of the driveway opening at the site property line, world XZ metres.
+    pub centre: [f64; 2],
+    /// Unit outward normal pointing from the site toward the facing street kerb, world XZ.
+    pub normal: [f64; 2],
+    /// Lowered curb opening width at the gutter line (metres, read from `eo_data::CaStandards`).
+    pub width_m: f64,
+    /// Optional world XZ endpoints along the site boundary over which the street's poured
+    /// concrete sidewalk frontage extends flush to the site opening.
+    pub frontage_range: Option<[[f64; 2]; 2]>,
+    /// Site slab height above `ground + road_lift` at the property boundary (metres).
+    pub site_edge_lift_m: f64,
+    /// Optional adjacent bus-zone red curb + concrete bus pad span along the same street kerb
+    /// (`[start_xz, end_xz]` in world metres, plus pad width in metres from `CaStandards`),
+    /// automatically trimmed clear of the driveway flares.
+    pub bus_zone: Option<([[f64; 2]; 2], f64)>,
+}
 
 /// Open the street surface over underground decks: a subway station's
 /// stairwells down from the sidewalk (eo-landmarks `subway_deck::opening_rings`,
@@ -579,6 +655,31 @@ pub fn ground_openings() -> Vec<Vec<[f64; 2]>> {
     GROUND_OPENINGS.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Open the street surface and terrain over a hand-built site's lot (for
+/// example `--gas-station`), clipping every street layer inside the lot
+/// polygon — including lot-internal service carriageways and markings — while
+/// leaving the surrounding public streets, sidewalks and driveway aprons intact.
+/// Empty by default (zero effect when no hand-built site claims a lot).
+pub fn set_site_openings(rings: Vec<Vec<[f64; 2]>>) {
+    *SITE_OPENINGS.write().unwrap_or_else(|e| e.into_inner()) = rings;
+}
+
+/// The full-site openings `set_site_openings` set.
+pub fn site_openings() -> Vec<Vec<[f64; 2]>> {
+    SITE_OPENINGS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Register surveyed commercial/site driveway curb cuts (`--gas-station`, etc.)
+/// before `plan::build_plan`. Empty by default (zero effect on standard runs).
+pub fn set_site_driveways(cuts: Vec<SiteDriveway>) {
+    *SITE_DRIVEWAYS.write().unwrap_or_else(|e| e.into_inner()) = cuts;
+}
+
+/// The site driveway curb cuts `set_site_driveways` set.
+pub fn site_driveways() -> Vec<SiteDriveway> {
+    SITE_DRIVEWAYS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 pub struct StreetWorld {
     pub o: StreetOptions,
     pub city: StreetCity,
@@ -591,6 +692,10 @@ pub struct StreetWorld {
     /// Centreline pieces of every carriageway: (entry, a, b, half), gridded.
     road_cells: HashMap<(i32, i32), Vec<u32>>,
     road_pieces: Vec<(u32, [f64; 2], [f64; 2], f64)>,
+    /// Mapped waterfront promenade footways (`Herb Caen Way...`) excluded from
+    /// carriageway generation: (a, b, half_width), gridded for verge/frontage seams.
+    promenade_cells: HashMap<(i32, i32), Vec<u32>>,
+    promenade_pieces: Vec<([f64; 2], [f64; 2], f64)>,
     node_cells: HashMap<(i32, i32), Vec<u32>>,
     corner_bounds: Vec<[[f64; 2]; 2]>,
     /// `ramp-running-slope-max` (drawnSurfaceAt's walking slope).
@@ -602,6 +707,8 @@ pub struct StreetWorld {
     road_openings: Arc<road_openings::RoadOpenings>,
     /// The street surface's openings over underground decks (`set_ground_openings`), on this world's ground.
     ground_openings: std::sync::OnceLock<road_openings::RoadOpenings>,
+    /// Full-site openings for hand-built lots (`set_site_openings`), refreshed on demand.
+    site_openings: std::sync::RwLock<Option<Arc<road_openings::RoadOpenings>>>,
     driveway_openings: HashMap<usize, road_openings::RoadOpenings>,
     divided_carriageways: HashMap<String, road_openings::RoadOpenings>,
     pavement_overlap: pavement_overlap::PavementOverlap,
@@ -667,6 +774,11 @@ pub struct StreetWorld {
     pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
     /// Lazy tile-bucketed signal & crossing points for `--streetscape` (empty when off).
     pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
+    /// (`--streetscape` + `--real-paving`) lazily cached SF cited special-paving corridor overlay.
+    pub(crate) streetscape_paving_overlay: std::sync::OnceLock<Option<Arc<eo_streetscape::paving_material::PavingOverlay>>>,
+    /// (`--switchback-streets`) ultra-fast O(1) cached per-tile pre-check `(has_switchback, has_steps)`
+    /// avoiding `StreetscapeWorld` builds on non-switchback tiles during prop/sign queries.
+    pub(crate) switchback_tile_candidates: Mutex<HashMap<(i32, i32), (bool, bool)>>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -831,6 +943,25 @@ impl StreetWorld {
                 }
             }
         }
+        let mut promenade_cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        let mut promenade_pieces = vec![];
+        for seg in &city.segments {
+            if !o.exclude_highways.contains(&seg.highway) || !seg.street_name.starts_with("Herb Caen Way") {
+                continue;
+            }
+            let half_w = if seg.width.is_finite() && seg.width > 0.0 { seg.width * 0.5 } else { o.min_sidewalk_width };
+            for w in seg.points.windows(2) {
+                let id = promenade_pieces.len() as u32;
+                promenade_pieces.push((w[0], w[1], half_w));
+                let (x0, x1) = (w[0][0].min(w[1][0]) - half_w, w[0][0].max(w[1][0]) + half_w);
+                let (z0, z1) = (w[0][1].min(w[1][1]) - half_w, w[0][1].max(w[1][1]) + half_w);
+                for gz in (z0 / 32.0).floor() as i32..=(z1 / 32.0).floor() as i32 {
+                    for gx in (x0 / 32.0).floor() as i32..=(x1 / 32.0).floor() as i32 {
+                        promenade_cells.entry((gx, gz)).or_default().push(id);
+                    }
+                }
+            }
+        }
         let mut node_cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
         for (ni, n) in plan.nodes.iter().enumerate() {
             let r = n.approaches.iter().map(|a| a.trim + a.half).fold(0.0, f64::max);
@@ -863,6 +994,8 @@ impl StreetWorld {
             buildings,
             road_cells,
             road_pieces,
+            promenade_cells,
+            promenade_pieces,
             node_cells,
             corner_bounds,
             ramp_running_slope_max,
@@ -872,6 +1005,7 @@ impl StreetWorld {
             mesh_cache: tile_cache::TileCache::new(MESH_CACHE_BYTES),
             road_openings: Arc::default(),
             ground_openings: std::sync::OnceLock::new(),
+            site_openings: std::sync::RwLock::new(None),
             driveway_openings: HashMap::new(),
             divided_carriageways: HashMap::new(),
             pavement_overlap: Default::default(),
@@ -900,6 +1034,8 @@ impl StreetWorld {
             stall_dims: None,
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
+            streetscape_paving_overlay: std::sync::OnceLock::new(),
+            switchback_tile_candidates: Mutex::new(HashMap::new()),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
@@ -913,7 +1049,7 @@ impl StreetWorld {
         if w.o.midblock {
             w.plan_midblock();
         }
-        if w.o.market_brick {
+        if w.o.market_brick || w.o.real_paving {
             match w.plan_brick_walks() {
                 Ok(b) => {
                     eprintln!("market brick: {} runs' footways laid in the surveyed brick ({})", b.iter().filter(|&&x| x).count(), special_paving::MARKET_BRICK_ID);
@@ -1013,22 +1149,16 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
         self.terrain.ground(x, z)
     }
 
-    /// The street surface's openings (`ground_openings()`), as clip volumes
-    /// round this world's ground: each ring's cross-sections (corners k and
-    /// n-1-k, `set_ground_openings`), a volume between each two in turn, from
-    /// `GROUND_OPENING_DEPTH_M` under the ground to as far over it, so the
-    /// sidewalk, kerb and verge faces inside are left out
-    /// (`TileMesh::open_roadways`: every layer but the carriageway's and the
-    /// markings'), and the street ground's (`ground_overlay`).
-    fn build_ground_openings(&self) -> road_openings::RoadOpenings {
+    fn build_openings_from(&self, rings: &[Vec<[f64; 2]>]) -> road_openings::RoadOpenings {
         let mut out = road_openings::RoadOpenings::default();
-        for (k, ring) in ground_openings().iter().enumerate() {
+        for (k, ring) in rings.iter().enumerate() {
             let n = ring.len();
             if n < 4 || n % 2 != 0 {
                 continue;
@@ -1040,6 +1170,40 @@ impl StreetWorld {
             }
         }
         out
+    }
+
+    /// The street surface's openings (`ground_openings()`), as clip volumes
+    /// round this world's ground: each ring's cross-sections (corners k and
+    /// n-1-k, `set_ground_openings`), a volume between each two in turn, from
+    /// `GROUND_OPENING_DEPTH_M` under the ground to as far over it, so the
+    /// sidewalk, kerb and verge faces inside are left out
+    /// (`TileMesh::open_roadways`: every layer but the carriageway's and the
+    /// markings'), and the street ground's (`ground_overlay`).
+    fn build_ground_openings(&self) -> road_openings::RoadOpenings {
+        self.build_openings_from(&ground_openings())
+    }
+
+    pub(crate) fn site_openings_vol(&self) -> Arc<road_openings::RoadOpenings> {
+        if let Some(v) = self.site_openings.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Arc::clone(v);
+        }
+        let built = Arc::new(self.build_openings_from(&site_openings()));
+        let mut guard = self.site_openings.write().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(guard.get_or_insert(built))
+    }
+
+    /// Rebuild cached site openings (`set_site_openings`) and clear tile caches
+    /// so every drawn and collision tile reflects the updated lot boundary, even
+    /// when `surface_at` was sampled before the opening was registered.
+    pub fn refresh_site_openings(&self) {
+        *self.site_openings.write().unwrap_or_else(|e| e.into_inner()) = None;
+        self.surface_cache.clear();
+        self.mesh_cache.clear();
+        self.paving_cache.clear();
+        self.drawn_cache.clear();
+        self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// (`--street-tapers`) The half-width run `ei` is drawn at, at arc length
@@ -1435,6 +1599,7 @@ impl StreetWorld {
             self.drawn_cache.clear();
             self.overlay_cache.clear();
             self.streetscape_cache.lock().unwrap().clear();
+            self.switchback_tile_candidates.lock().unwrap().clear();
         }
     }
 
@@ -1479,6 +1644,43 @@ impl StreetWorld {
             if d < half {
                 return true;
             }
+        }
+        false
+    }
+
+    /// Whether (x, z) lies inside a mapped bayside waterfront promenade footway
+    /// (`Herb Caen Way...`) from the city data.
+    pub(crate) fn on_promenade(&self, x: f64, z: f64) -> bool {
+        let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
+        let Some(list) = self.promenade_cells.get(&k) else { return false };
+        for &id in list {
+            let (a, b, half_w) = self.promenade_pieces[id as usize];
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = dx * dx + dz * dz;
+            let t = if len2 > 1e-12 { (((x - a[0]) * dx + (z - a[1]) * dz) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            let d = ((x - a[0] - dx * t).powi(2) + (z - a[1] - dz * t).powi(2)).sqrt();
+            if d <= half_w {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether marching outward along `out` from a sidewalk edge meets a mapped
+    /// bayside waterfront promenade within `frontage_reach` (so the walk joins the
+    /// promenade/plaza apron flush instead of dropping into a sloped dirt verge).
+    pub(crate) fn promenade_ahead(&self, p: [f64; 2], out: [f64; 2]) -> bool {
+        if self.promenade_pieces.is_empty() {
+            return false;
+        }
+        let step = self.o.frontage_step.max(0.05);
+        let reach = self.o.frontage_reach * eo_data::groundscale::scale();
+        let mut s = step;
+        while s <= reach + 1e-6 {
+            if self.on_promenade(p[0] + out[0] * s, p[1] + out[1] * s) {
+                return true;
+            }
+            s += step;
         }
         false
     }
@@ -1868,7 +2070,7 @@ impl StreetWorld {
         if e.structure_ends.iter().any(Option::is_some) || !e.structure_ramps.is_empty() {
             self.raise_stub(e, &stations, &mut datums);
         }
-        driveway::insert_curb_stations(&e.driveway_cuts, &mut stations, &mut datums);
+        driveway::insert_curb_stations(&e.driveway_cuts, &e.site_frontage_spans, &e.bus_zone_spans, &mut stations, &mut datums);
         let u_pos = e.half + if e.walks[0] >= o.min_sidewalk_width { e.walks[0] } else { 0.0 };
         let u_neg = e.half + if e.walks[1] >= o.min_sidewalk_width { e.walks[1] } else { 0.0 };
         let ex: Vec<(f64, f64, f64, f64)> = stations
@@ -2024,6 +2226,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// Toggle opt-in `--streetscape` mode on a built `StreetWorld` and invalidate tile caches.
@@ -2038,6 +2241,7 @@ impl StreetWorld {
         self.drawn_cache.clear();
         self.overlay_cache.clear();
         self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// The near (full) street surface of one tile.
@@ -2060,6 +2264,7 @@ impl StreetWorld {
         // the car parks after the street surfaces are resolved: they lie on the
         // drawn ground, apart from the streets, and change none of them
         self.draw_lots(key, &mut m);
+        m.open_site(&self.site_openings_vol());
         m
     }
 
@@ -2079,6 +2284,7 @@ impl StreetWorld {
         }
         mesh.open_roadways(&self.road_openings);
         mesh.open_roadways(self.ground_openings.get_or_init(|| self.build_ground_openings()));
+        mesh.open_site(&self.site_openings_vol());
     }
 
     fn street_tile(&self, key: (i32, i32), with_edges: bool) -> TileMesh {
@@ -2276,6 +2482,46 @@ impl StreetWorld {
         self.mesh_cache.insert(key, Arc::new(self.tile_mesh(key)))
     }
 
+    /// Stage A6's street joins (eo-structures `build_joined`): while loading,
+    /// the near meshes, walking surfaces and paving are kept whole
+    /// (`tile_cache::LOADING_SCALE`, no idle rule); off, the play budgets again.
+    pub fn set_tile_caches_loading(&self, on: bool) {
+        self.mesh_cache.set_loading(on);
+        self.surface_cache.set_loading(on);
+        self.paving_cache.set_loading(on);
+    }
+
+    /// The near meshes and walking surfaces held now (`warm_tiles`).
+    pub fn tile_cache_keys(&self) -> WarmTiles {
+        WarmTiles { meshes: self.mesh_cache.keys(), surfaces: self.surface_cache.keys() }
+    }
+
+    /// Build `tiles` (another street world's `tile_cache_keys`) into the
+    /// caches on `threads` threads, the meshes and then their surfaces. A
+    /// tile is the same whoever builds it and when (the caches return what
+    /// the same inputs build): this only moves the builds off the reader.
+    pub fn warm_tiles(&self, tiles: &WarmTiles, threads: usize) {
+        let threads = threads.max(1);
+        let run = |keys: &[(i32, i32)], build: &(dyn Fn((i32, i32)) + Sync)| {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            std::thread::scope(|sc| {
+                for _ in 0..threads.min(keys.len()) {
+                    sc.spawn(|| loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&k) = keys.get(i) else { break };
+                        build(k);
+                    });
+                }
+            });
+        };
+        run(&tiles.meshes, &|k| {
+            self.cached_mesh(k);
+        });
+        run(&tiles.surfaces, &|k| {
+            self.surface_tile(k);
+        });
+    }
+
     fn surface_tile(&self, key: (i32, i32)) -> Arc<SurfaceTile> {
         if let Some(s) = self.surface_cache.get(key) {
             return s;
@@ -2288,6 +2534,19 @@ impl StreetWorld {
     /// The street paving drawn at (x, z): the highest walkable street triangle, or None.
     pub fn paved_at(&self, x: f64, z: f64) -> Option<f64> {
         self.surface_tile(tile_key(x, z)).height(x, z)
+    }
+
+    /// The hard street paving drawn at (x, z): the highest `Carriageway | CurbFace | CurbTop |
+    /// Sidewalk | Ramp` triangle, explicitly excluding `Layer::Verge` and `Layer::Ground`.
+    pub fn paved_hard_at(&self, x: f64, z: f64) -> Option<f64> {
+        self.surface_tile(tile_key(x, z)).hard_height(x, z)
+    }
+
+    /// Outer-edge / curb-line boundary segments of street hard paving intersecting
+    /// `[min_x, max_x] x [min_z, max_z]`, for clipping adjacent plazas cleanly along
+    /// exact sidewalk edges.
+    pub fn sidewalk_clip_segments_in_bbox(&self, min_x: f64, min_z: f64, max_x: f64, max_z: f64) -> Vec<([f64; 2], [f64; 2])> {
+        self.outer_paving_segments_in_bbox(min_x, min_z, max_x, max_z)
     }
 
     /// what the paving at (x, z) is (carriageway, kerb top, sidewalk, ramp, verge), or None off the street.

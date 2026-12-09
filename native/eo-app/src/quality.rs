@@ -431,7 +431,7 @@ impl Quality {
             taa_polish: None, rcas: None, auto_exposure_v2: None, dof: None, motion_blur: None, bloom_karis: None,
             lighting: LightingOptions::OFF,
         };
-        let high = LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false };
+        let high = LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false };
         match self {
             Quality::Low => Tier { shadow_map: Some(2048), ssr: Some(false), contact_shadows: Some(false), sky_quality: Some(0), ao: Some(false), shafts: Some(false), bloom: Some(false), surveyed_furniture: Some(true), tree_basins: Some(true), ..none },
             // the street look, the default since the owner's approval of 2026-11-20 (citywide street audit).
@@ -520,6 +520,8 @@ pub struct Switches {
     rt_gi: Option<bool>,
     // the ray-traced reflections (`--rt-reflect`, `--no-rt-reflect`; no tier sets it).
     rt_reflect: Option<bool>,
+    // the multi-bounce path tracer (`--path-trace`, `--no-path-trace`; no tier sets it).
+    path_trace: Option<bool>,
     // the ray-traced light's refinements (`--rt-refine`, `--no-rt-refine`; no tier sets it).
     rt_refine: Option<bool>,
     // true 3D hardware ray-traced glass reflections (`--glass-rt`, `--no-glass-rt`; no tier sets it).
@@ -532,6 +534,23 @@ pub struct Switches {
     hybrid_rooms: Option<bool>,
     // the walkable market's interior shading (`--interior-pbr`, `--no-interior-pbr`; no tier sets it).
     interior_pbr: Option<bool>,
+    // multi-volume interior lighting, sealing, depth haze & local cubemap probes
+    // (`--interior-volumes` / `--no-interior-volumes`; auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`).
+    interior_volumes: Option<bool>,
+    // realistic station human wear, worn stairs, damp reflective recesses & directional non-flat lighting
+    // (`--station-patina` / `--no-station-patina`; auto-enabled with `--subway`).
+    station_patina: Option<bool>,
+    // (`--station-gi` / `--no-station-gi`; recursive multi-bounce SSGI inside underground stations, auto-enabled with `--station-patina`).
+    station_gi: Option<bool>,
+    // unified engine-wide multi-bounce SSGI (`--global-gi` / `--no-global-gi`; opt-in, off in all tiers).
+    global_gi: Option<bool>,
+    // unified hybrid reflections: textured SSR-first + hardware RT fallback (`--hybrid-reflect` / `--no-hybrid-reflect`; opt-in, off in all tiers).
+    hybrid_reflect: Option<bool>,
+    // real-time world-space cascaded DDGI multi-bounce radiance cache (`--radiance-cache` / `--no-radiance-cache`; opt-in, requires ray queries, off in all tiers).
+    radiance_cache: Option<bool>,
+    // global material-class surface patina & stair wear (`--global-patina` / `--no-global-patina`; opt-in, off in all tiers).
+    global_patina: Option<bool>,
+    subway_seen: bool,
     // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
     neon_lights: Option<bool>,
     // explicit coastal/damp wetness override 0..=1 (`--wet [0..1]`, `--no-wet`; no tier sets it).
@@ -593,6 +612,8 @@ pub struct Switches {
     facade_clutter: Option<u8>,
     // high-detail modular kit geometry (`--kit-detail`, `--no-kit-detail`; wins over the tier).
     kit_detail: Option<bool>,
+    // vertical concrete curb edges on paved sidewalks instead of sloped verge banks (`--urban-curb-edges`, `--no-urban-curb-edges`; wins over the tier).
+    urban_curb_edges: Option<bool>,
     // the lit shop windows (`--shop-light [1|2]`, `--no-shop-light`; wins over the tier).
     shop_light: Option<u8>,
     // the cars' detail (`--car-detail [1|2]`, `--no-car-detail`; wins over the tier).
@@ -614,6 +635,8 @@ pub struct Switches {
     npc_hero: Option<bool>,
     portrait_dof: Option<bool>,
     player_dna: Option<(bool, Option<String>)>,
+    // (`--photoreal` / `--no-photoreal`; opt-in everywhere, no tier or play-look sets it)
+    photoreal: Option<bool>,
     // existing switches a tier also sets, seen on the line (the tier then leaves them).
     shadow_map_given: bool,
     ssr_given: bool,
@@ -737,6 +760,10 @@ impl Switches {
             }
             "--rt-reflect" | "--no-rt-reflect" => {
                 self.rt_reflect = Some(flag == "--rt-reflect");
+                0
+            }
+            "--path-trace" | "--no-path-trace" => {
+                self.path_trace = Some(flag == "--path-trace");
                 0
             }
             // (`--rt-refine`; off by default, in no tier) with `--rt-gi` or `--rt-reflect`.
@@ -887,6 +914,43 @@ impl Switches {
                 self.interior_pbr = Some(flag == "--interior-pbr");
                 0
             }
+            // (`--interior-volumes` / `--no-interior-volumes`): multi-volume interior lighting, sealing,
+            // depth haze & parallax local cubemap probes (auto-enabled with `--subway`, `--supermarket`,
+            // or `--interior-pbr`; off by default on outdoor `medium`).
+            "--interior-volumes" | "--no-interior-volumes" => {
+                self.interior_volumes = Some(flag == "--interior-volumes");
+                0
+            }
+            "--station-patina" | "--no-station-patina" => {
+                self.station_patina = Some(flag == "--station-patina");
+                0
+            }
+            "--station-gi" | "--no-station-gi" => {
+                self.station_gi = Some(flag == "--station-gi");
+                0
+            }
+            // (`--global-gi`, `--hybrid-reflect`, `--radiance-cache`, `--global-patina`):
+            // opt-in unified engine-wide lighting & surface-patina switches (off in all tiers).
+            "--global-gi" | "--no-global-gi" => {
+                self.global_gi = Some(flag == "--global-gi");
+                0
+            }
+            "--hybrid-reflect" | "--no-hybrid-reflect" => {
+                self.hybrid_reflect = Some(flag == "--hybrid-reflect");
+                0
+            }
+            "--radiance-cache" | "--no-radiance-cache" => {
+                self.radiance_cache = Some(flag == "--radiance-cache");
+                0
+            }
+            "--global-patina" | "--no-global-patina" => {
+                self.global_patina = Some(flag == "--global-patina");
+                0
+            }
+            "--subway" | "--no-subway" => {
+                self.subway_seen = flag == "--subway";
+                return Ok(None); // caller still handles SUBWAY_SWITCHES
+            }
             "--shadow-slope-bias" | "--no-shadow-slope-bias" => {
                 self.shadow_slope_bias = Some(flag == "--shadow-slope-bias");
                 0
@@ -941,6 +1005,10 @@ impl Switches {
             }
             "--kit-detail" | "--no-kit-detail" => {
                 self.kit_detail = Some(flag == "--kit-detail");
+                0
+            }
+            "--urban-curb-edges" | "--no-urban-curb-edges" => {
+                self.urban_curb_edges = Some(flag == "--urban-curb-edges");
                 0
             }
             "--shop-light" => {
@@ -1183,6 +1251,10 @@ impl Switches {
                 self.player_dna = Some((false, None));
                 0
             }
+            "--photoreal" | "--no-photoreal" => {
+                self.photoreal = Some(flag == "--photoreal");
+                0
+            }
             // what a tier also sets: noted, parsed by the caller.
             "--shadow-map" => {
                 self.shadow_map_given = true;
@@ -1266,6 +1338,7 @@ impl Switches {
             a.facade_clutter = v;
         }
         a.kit_detail = self.kit_detail.unwrap_or(matches!(q, Quality::High | Quality::Hyper));
+        a.urban_curb_edges = self.urban_curb_edges.unwrap_or(matches!(q, Quality::High | Quality::Hyper));
         if let Some(v) = self.shop_light.or(t.shop_light) {
             a.look.sky.shop_light = v;
         }
@@ -1301,6 +1374,7 @@ impl Switches {
         given_b(&mut l.smooth_time, self.smooth_time);
         given_b(&mut l.rt_gi, self.rt_gi);
         given_b(&mut l.rt_reflect, self.rt_reflect);
+        given_b(&mut l.path_trace, self.path_trace);
         // the ground bounce lives in the ambient volume: on with it unless `--no-ground-bounce`, never without it.
         l.ground_bounce = l.ambient_volume > 0 && self.ground_bounce.unwrap_or(true);
         a.look.lighting = l;
@@ -1432,13 +1506,34 @@ impl Switches {
         if let Some(v) = self.interior_pbr {
             a.look.interior_pbr = v;
         }
+        // (`--interior-volumes` / `--no-interior-volumes`): auto-enabled when `--subway`, `--supermarket`,
+        // or `--interior-pbr` is active unless explicitly overridden; default outdoor `medium` stays untouched.
+        a.look.interior_volumes = self.interior_volumes.unwrap_or(self.subway_seen || a.supermarket || a.look.interior_pbr);
+        if let Some(v) = self.photoreal {
+            a.look.photoreal = v;
+        }
+        // (`--station-patina` / `--no-station-patina`): auto-enabled when `--subway` is active unless
+        // explicitly overridden; default outdoor `medium` stays untouched.
+        a.look.station_patina = self.station_patina.unwrap_or(self.subway_seen);
+        // (`--station-gi` / `--no-station-gi`): recursive temporal multi-bounce SSGI inside
+        // underground station interior volumes; auto-enabled with `--station-patina`, off outdoors.
+        a.look.station_gi = self.station_gi.unwrap_or(a.look.station_patina);
+        // (`--global-gi`, `--hybrid-reflect`, `--radiance-cache`, `--global-patina`): opt-in
+        // engine-wide lighting & patina switches; strictly false by default on all tiers & `--play-look`.
+        a.look.global_gi = self.global_gi.unwrap_or(false);
+        a.look.hybrid_reflect = self.hybrid_reflect.unwrap_or(false);
+        a.look.radiance_cache = self.radiance_cache.unwrap_or(false);
+        a.look.global_patina = self.global_patina.unwrap_or(false);
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
         // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
         // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
         let dna = self.player_dna.as_ref().is_some_and(|(on, _)| *on);
         let hero = if self.npc_hero.unwrap_or(false) { NPC_HERO_MASK } else { 0 } | if dna { NPC_PLAYER_DNA_MASK } else { 0 };
         let hero = hero | if hero != 0 && self.portrait_dof.unwrap_or(false) { NPC_PORTRAIT_DOF } else { 0 };
+        // (`--no-npc-dogs` is no bit of the mask: kept as it was given, or the residents' dogs come back)
+        let no_dogs = a.npc.no_dogs;
         a.npc = NpcLifeOptions::from_mask((a.npc.mask() & !NPC_HERO_ALL) | hero);
+        a.npc.no_dogs = no_dogs;
         a.player_dna = self.player_dna.as_ref().filter(|(on, _)| *on).and_then(|(_, spec)| spec.clone());
     }
 }
@@ -1490,6 +1585,14 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "audio_cues": args.audio_cues,
     });
     if let Some(m) = v.as_object_mut() {
+        m.insert("path_trace".into(), l.path_trace.into());
+        m.insert("interior_volumes".into(), args.look.interior_volumes.into());
+        m.insert("station_patina".into(), args.look.station_patina.into());
+        m.insert("station_gi".into(), args.look.station_gi.into());
+        m.insert("global_gi".into(), args.look.global_gi.into());
+        m.insert("hybrid_reflect".into(), args.look.hybrid_reflect.into());
+        m.insert("radiance_cache".into(), args.look.radiance_cache.into());
+        m.insert("global_patina".into(), args.look.global_patina.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
         m.insert("render_scale".into(), args.look.sky.render_scale.into());
@@ -1499,8 +1602,54 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         m.insert("motion_blur".into(), args.look.sky.motion_blur.into());
         m.insert("bloom".into(), args.look.sky.bloom.into());
         m.insert("bloom_karis".into(), args.look.sky.bloom_karis.into());
+        m.insert("photoreal".into(), args.look.photoreal.into());
     }
     v
+}
+
+/// Last explicit occurrence of `on` or `off` in `raw` (`None` if neither appeared).
+fn switch_last(raw: &[String], on: &str, off: &str) -> Option<bool> {
+    raw.iter().rev().find(|s| *s == on || *s == off).map(|s| s == on)
+}
+
+/// (`--photoreal`) Expand the photorealism bundle over `a` (after `Switches::apply` and
+/// `play_look_defaults`), leaving every individual `--no-*` kill switch authoritative and
+/// touching nothing when `a.look.photoreal` is false (`medium`, plain `--bench`, and default
+/// `--play` / `--play-look` remain bit-for-bit untouched).
+pub fn apply_photoreal_bundle(raw: &[String], a: &mut Args) {
+    if !a.look.photoreal {
+        return;
+    }
+    if switch_last(raw, "--air-lens", "--no-air-lens") != Some(false) {
+        a.look.air_lens = true;
+    }
+    if switch_last(raw, "--cinematic-shaders", "--no-cinematic-shaders") != Some(false) {
+        a.look.cinematic_shaders = true;
+    }
+    if switch_last(raw, "--grade-retune", "--no-grade-retune") != Some(false) {
+        a.look.grade_retune = true;
+    }
+    if a.look.sky.cine_camera && switch_last(raw, "--camera-chroma", "--no-camera-chroma") != Some(false) {
+        a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA;
+    }
+}
+
+/// (`--photoreal`) Resolved `--light-balance` state: explicit `--light-balance`/`--no-light-balance`
+/// wins, otherwise enabled when `--photoreal` is active.
+pub fn photoreal_light_balance(raw: &[String], photoreal: bool) -> bool {
+    match switch_last(raw, eo_render::light_balance::SWITCH_ON, eo_render::light_balance::SWITCH_OFF) {
+        Some(v) => v,
+        None => photoreal,
+    }
+}
+
+/// (`--photoreal`) Resolved `--shade-fix` state: explicit `--shade-fix`/`--no-shade-fix`
+/// wins, otherwise enabled when `--photoreal` is active.
+pub fn photoreal_shade_fix(raw: &[String], photoreal: bool) -> bool {
+    match eo_render::shade_fix::last_given(raw) {
+        Some(v) => v,
+        None => photoreal,
+    }
 }
 
 /// The bench JSON's `rt` object (`--rt-gi`, `--rt-reflect`): for each pass
@@ -1529,6 +1678,13 @@ pub fn rt_json(args: &Args, renderer: &eo_render::Renderer) -> serde_json::Value
             "config": renderer.rt_shadow().map(|r| r.config.json()),
             "stats": renderer.rt_shadow().map(|r| r.stats().json()),
             "target_bytes": renderer.rt_shadow().map(|r| r.target_bytes()),
+        },
+        "path_trace": {
+            "asked": args.look.lighting.path_trace,
+            "live": renderer.rt_path_trace().is_some(),
+            "config": renderer.rt_path_trace().map(|r| r.config.json()),
+            "stats": renderer.rt_path_trace().map(|r| r.stats().json()),
+            "target_bytes": renderer.rt_path_trace().map(|r| r.target_bytes()),
         },
         "gbuffer_bytes": renderer.rt_composite().map(|c| c.bytes()),
         "scene_config": renderer.rt_scene().map(|s| s.config.json()),
@@ -1653,10 +1809,13 @@ mod tests {
     }
 
     #[test]
-    fn rt_refine_is_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--rt-gi"]] {
+    fn rt_refine_is_off_on_every_tier_and_on_in_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--rt-gi"]] {
             assert!(!parse(line).look.rt_refine, "{line:?}");
         }
+        // (the blind review of 2026-12-05) on in the play look, `--no-rt-refine` turns it off
+        assert!(parse(&["--play-look"]).look.rt_refine);
+        assert!(!parse(&["--play-look", "--no-rt-refine"]).look.rt_refine);
         assert!(parse(&["--rt-gi", "--rt-refine", "--quality", "hyper"]).look.rt_refine, "a tier does not undo it");
         assert!(!parse(&["--rt-refine", "--no-rt-refine"]).look.rt_refine);
         assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--rt-refine"].map(String::from)).is_ok());
@@ -1671,7 +1830,7 @@ mod tests {
         for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
             let a = parse(line);
             assert!(a.look.glass_rt && a.look.lighting.rt_reflect && a.look.unified_reflect && a.look.window_sunlight, "{line:?}");
-            assert!(!a.look.rt_refine && !a.look.lighting.rt_gi, "{line:?}: play-look keeps --rt-refine and --rt-gi opt-in");
+            assert!(a.look.rt_refine && !a.look.lighting.rt_gi, "{line:?}: the play look turns --rt-refine on and keeps --rt-gi opt-in");
         }
         assert!(!parse(&["--play-look", "--no-glass-rt"]).look.glass_rt);
         let on = parse(&["--glass-rt", "--quality", "hyper"]);
@@ -1810,15 +1969,133 @@ mod tests {
     }
 
     #[test]
-    fn the_market_and_its_shading_are_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
+    fn the_market_and_rt_refine_are_off_on_every_tier_and_on_in_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
             let a = parse(line);
             assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "{line:?}");
+        }
+        // (the blind review of 2026-12-05) the market and `--rt-refine` in the play look; the
+        // market's interior shading stays opt-in
+        for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(a.supermarket && !a.look.interior_pbr && a.look.rt_refine, "{line:?}");
         }
         let a = parse(&["--supermarket", "--interior-pbr", "--rt-refine", "--quality", "hyper"]);
         assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine, "a tier does not undo them");
         let a = parse(&["--interior-pbr", "--no-interior-pbr", "--rt-refine", "--no-rt-refine", "--supermarket", "--no-supermarket"]);
         assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine);
+    }
+
+    #[test]
+    fn interior_volumes_auto_enables_for_interiors_and_keeps_outdoor_medium_clean() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(!a.look.interior_volumes, "default outdoor tier must keep interior_volumes off: {line:?}");
+        }
+        // Auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`
+        assert!(parse(&["--subway"]).look.interior_volumes);
+        assert!(parse(&["--subway", "--subway-art"]).look.interior_volumes);
+        assert!(parse(&["--supermarket"]).look.interior_volumes);
+        assert!(parse(&["--interior-pbr"]).look.interior_volumes);
+        // Kill-switch `--no-interior-volumes` overrides auto-enable cleanly (either order)
+        assert!(!parse(&["--subway", "--subway-art", "--no-interior-volumes"]).look.interior_volumes);
+        assert!(!parse(&["--no-interior-volumes", "--subway"]).look.interior_volumes);
+        assert!(!parse(&["--supermarket", "--interior-pbr", "--no-interior-volumes"]).look.interior_volumes);
+        // Explicit opt-in `--interior-volumes` works standalone (for GGB/Bay Bridge/Ferry/Conservatory/Dolores)
+        let on = parse(&["--interior-volumes"]);
+        assert!(on.look.interior_volumes);
+        assert_eq!(lighting_json(&on)["interior_volumes"], true);
+        // `--station-patina` auto-enables only with `--subway`, stays off in outdoor tiers, and obeys `--no-station-patina`.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            assert!(!parse(line).look.station_patina, "outdoor tier must keep station_patina off: {line:?}");
+        }
+        assert!(parse(&["--subway"]).look.station_patina);
+        assert!(parse(&["--subway", "--subway-art"]).look.station_patina);
+        assert!(!parse(&["--subway", "--subway-art", "--no-station-patina"]).look.station_patina);
+        assert!(parse(&["--station-patina"]).look.station_patina);
+        assert_eq!(lighting_json(&parse(&["--station-patina"]))["station_patina"], true);
+        assert!(parse(&["--subway"]).look.station_gi);
+        assert!(!parse(&["--subway", "--no-station-gi"]).look.station_gi);
+        assert!(!parse(&[]).look.station_gi);
+        assert_eq!(lighting_json(&parse(&["--subway", "--no-station-gi"]))["station_gi"], false);
+        let off = parse(&["--interior-volumes", "--no-interior-volumes"]);
+        assert!(!off.look.interior_volumes);
+        assert_eq!(lighting_json(&off)["interior_volumes"], false);
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--interior-volumes"].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn global_lighting_switches_default_off_and_toggle_cleanly() {
+        for line in [
+            &[][..],
+            &["--quality", "low"],
+            &["--quality", "medium"],
+            &["--quality", "high"],
+            &["--quality", "hyper"],
+            &["--play-look"],
+            &["--play-look", "--quality", "hyper"],
+            &["--subway"],
+        ] {
+            let a = parse(line);
+            assert!(
+                !a.look.global_gi && !a.look.hybrid_reflect && !a.look.radiance_cache && !a.look.global_patina,
+                "all 4 global lighting switches must default off for {line:?}"
+            );
+            let j = lighting_json(&a);
+            assert_eq!(j["global_gi"], false, "{line:?}");
+            assert_eq!(j["hybrid_reflect"], false, "{line:?}");
+            assert_eq!(j["radiance_cache"], false, "{line:?}");
+            assert_eq!(j["global_patina"], false, "{line:?}");
+        }
+
+        // Individual opt-in, independence, tier survival, `--play-look` survival, and last-flag-wins kill switches.
+        let gi = parse(&["--global-gi", "--quality", "hyper"]);
+        assert!(gi.look.global_gi && !gi.look.hybrid_reflect && !gi.look.radiance_cache && !gi.look.global_patina);
+        assert_eq!(lighting_json(&gi)["global_gi"], true);
+        assert!(!parse(&["--global-gi", "--no-global-gi"]).look.global_gi);
+        assert!(parse(&["--no-global-gi", "--global-gi"]).look.global_gi);
+        assert!(parse(&["--play-look", "--global-gi"]).look.global_gi);
+        assert!(!parse(&["--play-look", "--global-gi", "--no-global-gi"]).look.global_gi);
+
+        let hr = parse(&["--hybrid-reflect", "--quality", "hyper"]);
+        assert!(!hr.look.global_gi && hr.look.hybrid_reflect && !hr.look.radiance_cache && !hr.look.global_patina);
+        assert_eq!(lighting_json(&hr)["hybrid_reflect"], true);
+        assert!(!parse(&["--hybrid-reflect", "--no-hybrid-reflect"]).look.hybrid_reflect);
+        assert!(parse(&["--no-hybrid-reflect", "--hybrid-reflect"]).look.hybrid_reflect);
+        assert!(parse(&["--play-look", "--hybrid-reflect"]).look.hybrid_reflect);
+        assert!(!parse(&["--play-look", "--hybrid-reflect", "--no-hybrid-reflect"]).look.hybrid_reflect);
+
+        let rc = parse(&["--radiance-cache", "--quality", "hyper"]);
+        assert!(!rc.look.global_gi && !rc.look.hybrid_reflect && rc.look.radiance_cache && !rc.look.global_patina);
+        assert!(!rc.look.lighting.rt_gi && !rc.look.lighting.rt_reflect && !rc.look.glass_rt && !rc.look.rt_shadows, "--radiance-cache must not force other RT switches");
+        assert_eq!(lighting_json(&rc)["radiance_cache"], true);
+        assert!(parse(&["--no-radiance-cache", "--radiance-cache"]).look.radiance_cache);
+        assert!(parse(&["--play-look", "--radiance-cache"]).look.radiance_cache);
+        assert!(!parse(&["--play-look", "--radiance-cache", "--no-radiance-cache"]).look.radiance_cache);
+        let rc_off = parse(&["--radiance-cache", "--no-radiance-cache"]);
+        assert!(!rc_off.look.radiance_cache);
+        assert_eq!(lighting_json(&rc_off)["radiance_cache"], false);
+
+        let gp = parse(&["--global-patina", "--quality", "hyper"]);
+        assert!(!gp.look.global_gi && !gp.look.hybrid_reflect && !gp.look.radiance_cache && gp.look.global_patina);
+        assert_eq!(lighting_json(&gp)["global_patina"], true);
+        assert!(!parse(&["--global-patina", "--no-global-patina"]).look.global_patina);
+        assert!(parse(&["--no-global-patina", "--global-patina"]).look.global_patina);
+        assert!(parse(&["--play-look", "--global-patina"]).look.global_patina);
+        assert!(!parse(&["--play-look", "--global-patina", "--no-global-patina"]).look.global_patina);
+
+        // All 4 enabled together, then turned back off cleanly, and accepted by `--connect`.
+        let all_on = parse(&["--global-gi", "--hybrid-reflect", "--radiance-cache", "--global-patina"]);
+        assert!(all_on.look.global_gi && all_on.look.hybrid_reflect && all_on.look.radiance_cache && all_on.look.global_patina);
+        let all_off = parse(&["--global-gi", "--hybrid-reflect", "--radiance-cache", "--global-patina", "--no-global-gi", "--no-hybrid-reflect", "--no-radiance-cache", "--no-global-patina"]);
+        assert!(!all_off.look.global_gi && !all_off.look.hybrid_reflect && !all_off.look.radiance_cache && !all_off.look.global_patina);
+        assert!(crate::net::parse_connect_for_test(&[
+            "--connect", "local",
+            "--global-gi", "--no-global-gi",
+            "--hybrid-reflect", "--no-hybrid-reflect",
+            "--radiance-cache", "--no-radiance-cache",
+            "--global-patina", "--no-global-patina",
+        ].map(String::from)).is_ok());
     }
 
     #[test]
@@ -1832,10 +2109,17 @@ mod tests {
     }
 
     #[test]
-    fn npc_life_is_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
+    fn npc_life_is_off_on_every_tier_and_the_play_look_until_round3() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"], &["--play-look", "--play-round3", "--no-npc-life"]] {
             assert_eq!(parse(line).npc, NpcLifeOptions::OFF, "{line:?}");
         }
+        // (the blind review's round 3) the residents come with `--play-round3`
+        for line in [&["--play-look", "--play-round3"][..], &["--play-look", "--quality", "hyper", "--play-round3"]] {
+            assert_eq!(parse(line).npc, NpcLifeOptions::life(true), "{line:?}");
+        }
+        let a = parse(&["--play-look", "--play-round3", "--npc-hero", "--no-npc-dogs"]);
+        assert_eq!(a.npc.mask(), NPC_HERO_MASK | NPC_LIFE_SIM_MASK, "the play look keeps the hero renderer");
+        assert!(!a.npc.dogs(), "and --no-npc-dogs");
         assert_eq!(parse(&["--quality", "hyper", "--npc-life"]).npc, NpcLifeOptions::life(true));
         assert_eq!(parse(&["--npc-life", "--quality", "high"]).npc.mask(), NPC_LIFE_SIM_MASK, "a tier does not undo it");
         assert_eq!(parse(&["--npc-life", "--no-npc-life"]).npc, NpcLifeOptions::OFF);
@@ -1846,12 +2130,16 @@ mod tests {
         assert!(!parse(&["--no-npc-dogs", "--npc-life"]).npc.dogs());
         assert!(parse(&["--no-npc-dogs", "--npc-life", "--npc-dogs"]).npc.dogs());
         assert!(!parse(&["--npc-dogs"]).npc.dogs(), "no dogs without the residents");
-        // (`--pigeons`) off on every tier and in the play look; the last form wins.
-        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+        // (`--pigeons`) off on every tier and in the play look unless `--play-round3`; the last form wins.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--play-round3", "--no-pigeons"]] {
             assert!(!parse(line).pigeons, "{line:?}");
+            assert!(!parse(line).crows, "{line:?}");
         }
+        assert!(parse(&["--play-look", "--play-round3"]).pigeons);
         assert!(parse(&["--pigeons", "--quality", "hyper"]).pigeons, "a tier does not undo it");
         assert!(!parse(&["--pigeons", "--no-pigeons"]).pigeons);
+        assert!(parse(&["--crows", "--quality", "hyper"]).crows, "a tier does not undo --crows");
+        assert!(!parse(&["--crows", "--no-crows"]).crows);
         // (`--no-animal-sounds`) the animals' sounds follow them (on) unless switched off; the last form wins.
         assert!(parse(&[]).animal_sounds && parse(&["--quality", "low"]).animal_sounds);
         assert!(!parse(&["--pigeons", "--no-animal-sounds"]).animal_sounds);
@@ -1930,13 +2218,13 @@ mod tests {
         assert_eq!((high.look.shadow_map, high.look.sky.ssr, high.look.sky.contact, high.look.sky.quality), (d.look.shadow_map, d.look.sky.ssr, d.look.sky.contact, d.look.sky.quality));
         assert_eq!(
             high.look.lighting,
-            LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false }
+            LightingOptions { cascade_blend: true, far_shadows: 1, ambient_volume: 1, probe_grid: 0, light_shadows: 1, light_shadow_moving: false, headlight_shadows: 2, lit_fog: 1, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false }
         );
         let hyper = parse(&["--quality", "hyper"]);
         assert_eq!((hyper.look.shadow_map, hyper.look.sky.quality), (4096, 2));
         assert_eq!(
             hyper.look.lighting,
-            LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false }
+            LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false, path_trace: false }
         );
         assert_eq!(hyper.quality, Quality::Hyper);
         // no tier entry equals a default (it would be a no-op that hides a mistake); the street look's
@@ -2378,6 +2666,33 @@ mod tests {
     }
 
     #[test]
+    fn urban_curb_edges_comes_with_high_and_hyper_and_its_switch_wins() {
+        assert!(!parse(&[]).urban_curb_edges, "off on default medium tier");
+        for (line, want) in [
+            (&["--quality", "low"][..], false),
+            (&["--quality", "medium"], false),
+            (&["--quality", "high"], true),
+            (&["--quality", "hyper"], true),
+            (&["--play-look"], true),
+            (&["--play-look", "--no-urban-curb-edges"], false),
+            (&["--urban-curb-edges"], true),
+            (&["--no-urban-curb-edges"], false),
+            (&["--quality", "medium", "--urban-curb-edges"], true),
+            (&["--urban-curb-edges", "--quality", "low"], true),
+            (&["--quality", "high", "--no-urban-curb-edges"], false),
+            (&["--no-urban-curb-edges", "--quality", "hyper"], false),
+            (&["--urban-curb-edges", "--no-urban-curb-edges"], false),
+            (&["--no-urban-curb-edges", "--urban-curb-edges"], true),
+        ] {
+            assert_eq!(parse(line).urban_curb_edges, want, "{line:?}");
+        }
+        let mut a = parse(&["--bench", "--urban-curb-edges"]);
+        a.urban_curb_edges = false;
+        assert!(same(&a, &parse(&["--bench"])));
+        assert!(same(&parse(&["--no-urban-curb-edges", "--bench"]), &parse(&["--bench"])));
+    }
+
+    #[test]
     fn car_detail_comes_with_high_and_hyper_and_its_switch_wins() {
         assert_eq!(parse(&[]).car_detail, 0, "off by default");
         for (line, want) in [
@@ -2685,5 +3000,51 @@ mod tests {
             "--motion-blur", "--no-motion-blur", "--bloom", "--no-bloom",
             "--bloom-karis", "--no-bloom-karis",
         ].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn photoreal_is_opt_in_everywhere_and_bundles_cleanly() {
+        let raw = |line: &[&str]| line.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Opt-in across every tier, plain `--bench`, and `--play-look`.
+        for line in [&[][..], &["--bench"], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(!a.look.photoreal, "{line:?} must leave --photoreal off");
+            assert_eq!(lighting_json(&a)["photoreal"], false);
+        }
+        assert!(same(&parse(&["--no-photoreal", "--bench"]), &parse(&["--bench"])), "--no-photoreal keeps plain --bench untouched");
+        assert!(same(&parse(&["--play-look", "--no-photoreal"]), &parse(&["--play-look"])), "--no-photoreal restores --play-look baseline");
+        assert!(same(&parse(&["--play-look", "--photoreal", "--no-photoreal"]), &parse(&["--play-look"])), "last --no-photoreal wins");
+
+        // Under `--play-look --photoreal`, the full bundle activates and every individual kill switch overrides cleanly.
+        let pr = parse(&["--play-look", "--photoreal"]);
+        assert!(pr.look.photoreal && pr.look.air_lens && pr.look.cinematic_shaders && pr.look.grade_retune);
+        assert_ne!(pr.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA, 0);
+        assert_eq!(lighting_json(&pr)["photoreal"], true);
+        let sf = eo_render::look::ShaderFeatures::of(&pr.look, false, false, false);
+        assert!(sf.photoreal && sf.air_lens && sf.cinematic_shaders && sf.grade_retune);
+        assert_ne!(sf.camera_bits & eo_render::cine_post::CAM_BIT_CHROMA, 0);
+
+        let ov = parse(&["--play-look", "--photoreal", "--no-air-lens", "--no-cinematic-shaders", "--no-grade-retune", "--no-camera-chroma"]);
+        assert!(ov.look.photoreal && !ov.look.air_lens && !ov.look.cinematic_shaders && !ov.look.grade_retune);
+        assert_eq!(ov.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA, 0);
+
+        // Plain `--bench --photoreal` compiles `SF_PHOTOREAL` in while leaving cinematic-only bundled passes inert on `medium`.
+        let bp = parse(&["--bench", "--photoreal"]);
+        let bsf = eo_render::look::ShaderFeatures::of(&bp.look, false, false, false);
+        assert!(bsf.photoreal && !bsf.cinematic && !bsf.air_lens && !bsf.cinematic_shaders && !bsf.grade_retune);
+
+        // Process-wide bundled flags respect explicit overrides.
+        assert!(!photoreal_light_balance(&raw(&["--play-look"]), false));
+        assert!(photoreal_light_balance(&raw(&["--play-look", "--photoreal"]), true));
+        assert!(!photoreal_light_balance(&raw(&["--play-look", "--photoreal", "--no-light-balance"]), true));
+        assert!(photoreal_shade_fix(&raw(&["--play-look", "--photoreal"]), true));
+        assert!(!photoreal_shade_fix(&raw(&["--play-look", "--photoreal", "--no-shade-fix"]), true));
+
+        // `--connect` accepts both forms.
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--photoreal", "--no-photoreal"].map(String::from)).is_ok());
+
+        // Restore process-wide globals to default off after parsing `--photoreal` in this test.
+        eo_render::shade_fix::set_enabled(false);
+        eo_render::light_balance::set_enabled(false);
     }
 }

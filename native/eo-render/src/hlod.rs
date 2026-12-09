@@ -490,8 +490,8 @@ pub struct HlodGpu {
     device: wgpu::Device,
 }
 
-pub const CULL_WGSL: &str = include_str!("hlod_cull.wgsl");
-pub const DRAW_WGSL: &str = include_str!("hlod_draw.wgsl");
+pub const CULL_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_cull.wgsl"));
+pub const DRAW_WGSL: crate::shader_src::WgslSrc = crate::shader_src::WgslSrc(|| crate::wgsl!("hlod_draw.wgsl"));
 
 /// The far layer's draw as the pipelines compose it: `DRAW_WGSL`, and with
 /// the far facades compiled in (`--far-facades`, look.rs `ShaderFeatures`)
@@ -807,6 +807,13 @@ impl HlodGpu {
     pub fn register_counts(&self, counts: &std::sync::Arc<crate::counted::Counts>) {
         let list = crate::counted::List { word: 0, draws: self.cmd_buf.clone(), offset: 0, stride: crate::DRAW_ARGS_BYTES, max: MAX_CELLS, floor: None };
         let _ = self.counted.set(counts.register("far-cells", &self.count_buf, vec![list]));
+    }
+
+    /// Mark whether the far-cells count-emulation entry is active this frame.
+    pub fn set_counted_active(&self, active: bool) {
+        if let Some(c) = self.counted.get() {
+            c.set_active(active);
+        }
     }
 
     /// Whether the cull drops the district chunks the resident cells draw
@@ -1935,5 +1942,36 @@ mod far_city_tests {
         let near_on = look::with_shader_features(ShaderFeatures { far_city: true, ..play }, look::city_shader_source);
         assert!(near_on.contains("|| SF_FAR_CITY)"));
         validate("city, far city", &near_on);
+    }
+
+    /// (`--far-filter`) the far glass's lost pane tilt as roughness: in the far layer's draw and
+    /// the far box (the city shader) with the switch, validating; off, every source is the text
+    /// of a feature set that never heard of it.
+    #[test]
+    fn the_far_filter_composes_and_is_as_before_without_it() {
+        let play = ShaderFeatures { aaa_buildings: look::AAA_ALL, window_depth: true, ..ShaderFeatures::ALL };
+        let sources: [(&str, fn() -> String); 3] = [("far draw", far_draw), ("city", look::city_shader_source), ("city, far layer", look::city_shader_source_far)];
+        for (label, src) in sources {
+            let base = look::with_shader_features(play, src);
+            let off = look::with_shader_features(ShaderFeatures { far_filter: false, far_haze: true, ..play }, src);
+            assert_eq!(base, off, "{label}: off, the source as before");
+            let on = look::with_shader_features(ShaderFeatures { far_filter: true, ..play }, src);
+            assert_ne!(on, off, "{label}: the switch's code is in");
+            validate(&format!("{label}, far filter"), &on);
+        }
+        validate("far draw, far filter, plain", &look::with_shader_features(ShaderFeatures { far_filter: true, ..ShaderFeatures::NONE }, far_draw));
+        let on = look::with_shader_features(ShaderFeatures { far_filter: true, ..play }, far_draw);
+        assert!(on.contains("let a2_hl =") && !on.contains("aaa_glass_rough = mix(0.018, 0.044, smoothstep"));
+        let city = look::with_shader_features(ShaderFeatures { far_filter: true, ..play }, look::city_shader_source);
+        assert!(city.contains("let a2_fb =") && !city.contains("aaa_glass_rough = mix(0.018, 0.044, a);"));
+        // the tilt's variance is the uniform's width^2 / 12 a slope axis: at the far end (the
+        // panes gone under a pixel) a face's roughness rises from 0.044 to the panes' spread
+        let rough = |r0: f64, var: f64| (r0.powi(4) + var).powf(0.25);
+        let far_box = rough(0.044, 2.0 * 0.044 * 0.044 / 12.0);
+        let curtain = rough(0.044, 2.0 * 0.044 * 0.044 / 12.0 + (0.035 * 0.035 + 0.03 * 0.03) / 12.0);
+        let cell = rough(0.044, (0.044 * 0.044 + 0.036 * 0.036) / 12.0);
+        assert!((0.12..0.15).contains(&far_box) && (0.14..0.17).contains(&curtain) && curtain > far_box && (0.12..0.14).contains(&cell), "{far_box} {curtain} {cell}");
+        // and a near pane keeps its own (no tilt lost)
+        assert!((rough(0.018, 0.0) - 0.018).abs() < 1e-12);
     }
 }

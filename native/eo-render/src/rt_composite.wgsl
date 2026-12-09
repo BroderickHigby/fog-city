@@ -36,7 +36,7 @@ struct RtCompositeView {
     // (`--rt-shadows`) x 1 when active, y weight, z fade start (m), w fade end (m)
     shadow: vec4<f32>,
     // (`--rt-shadows`) x EO_RT_SHADOW_DEBUG (1 vis_rt, 2 vis_csm, 3 diff, 4 blocker dist),
-    // y shadow ray reach (m), zw spare
+    // y shadow ray reach (m), z (`--radiance-cache`) 1 when DDGI active, w EO_RC_DEBUG
     shadow_dbg: vec4<f32>,
 // sf:INTERIOR_PBR+
     // (`--interior-pbr`) the market's enclosure (rt_scene.wgsl `RtInteriorParams`): xy origin_xz,
@@ -168,6 +168,73 @@ fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, n
     }
     return RcSample(s / wsum, 1.0);
 }
+// sf:PATH_TRACE+
+
+// Joint-bilateral (exact plane-distance + normal) upsample for half-res
+// demodulated path-traced irradiance. Using plane distance `abs(dot(pq - p0, n_full))`
+// prevents distant buildings from merging at grazing angles while keeping corners crisp.
+fn rc_ray_rel_pt(hp: vec2<i32>, vd: f32) -> vec3<f32> {
+    let dims = rc_view.size.zw;
+    let uv = (vec2<f32>(hp * 2) + 0.5) / dims;
+    let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    let w = look.inv_view_proj * ndc;
+    let dir = w.xyz / w.w;
+    return dir * (vd / max(dot(dir, look.cam_fwd.xyz), 1e-6));
+}
+
+fn rc_upsample_pt(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, p0: vec3<f32>, n_full: vec3<f32>) -> RcSample {
+    let fd = vec2<i32>(rc_view.size.zw);
+    let hd = vec2<i32>(rc_view.size.xy);
+    let plane_tol = 0.12 + 0.012 * vd;
+    // Matches `pt_pos(hp * 2)` exact sample center (`hp + 0.25` in half-res coords).
+    let f = (vec2<f32>(p) + 0.5) * 0.5 - 0.25;
+    let base = vec2<i32>(floor(f));
+    let fr = f - floor(f);
+    var s = vec4<f32>(0.0);
+    var wsum = 0.0;
+    var best_q = clamp(base, vec2<i32>(0), hd - 1);
+    var best_dist = 1e30;
+    var any_valid = false;
+    for (var k = 0; k < 4; k++) {
+        let o = vec2<i32>(k & 1, k >> 1);
+        let q = clamp(base + o, vec2<i32>(0), hd - 1);
+        let z = textureLoad(tz, q, 0).r;
+        if (z < 0.0) {
+            continue;
+        }
+        let gnq = textureLoad(rc_gb_n, min(q * 2, fd - 1), 0);
+        if (gnq.a < 0.5) {
+            continue;
+        }
+        let nq = normalize(gnq.xyz * 2.0 - 1.0);
+        let nd = dot(n_full, nq);
+        if (nd < 0.6) {
+            continue;
+        }
+        let pq = rc_ray_rel_pt(q, z);
+        let dist = abs(dot(pq - p0, n_full));
+        if (dist < best_dist && dist <= plane_tol * 2.0) {
+            best_dist = dist;
+            best_q = q;
+            any_valid = true;
+        }
+        if (dist > plane_tol) {
+            continue;
+        }
+        let nw = pow(nd, 8.0);
+        let bw = (select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1) + 1e-4) * nw;
+        s = s + textureLoad(t, q, 0) * bw;
+        wsum = wsum + bw;
+    }
+    if (wsum <= 1e-6) {
+        if (any_valid) {
+            return RcSample(textureLoad(t, best_q, 0), 0.5);
+        }
+        return RcSample(vec4<f32>(0.0), 0.0);
+    }
+    return RcSample(s / wsum, smoothstep(0.0, 0.15, wsum));
+}
+// sf:end
 
 // Joint-bilateral depth + normal upsample for half-resolution RT sun shadows:
 // always normal-aware (even without `--rt-refine`) so crisp contact shadows under
@@ -218,62 +285,93 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     let w4 = look.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
     let vd = dot(w4.xyz / w4.w, look.cam_fwd.xyz);
     let n_up = normalize(gn.xyz * 2.0 - 1.0);
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL|RADIANCE_CACHE+
     let rel = w4.xyz / w4.w;
-    let in_box = rc_in_interior(rel + look.cam_pos.xyz); // (`--interior-pbr`) the market's enclosure
+    var in_box = 0.0;
+// sf:end
+// sf:INTERIOR_PBR+
+    in_box = max(in_box, rc_in_interior(rel + look.cam_pos.xyz)); // (`--interior-pbr`) the market's enclosure
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    let in_iv = iv_eval(rel + look.cam_pos.xyz).seal_sky;
+    in_box = max(in_box, in_iv); // (`--interior-volumes`) sealed interior volumes
 // sf:end
     var add = vec3<f32>(0.0);
     var dbg = vec3<f32>(0.0);
     var any_term = false;
+// sf:PATH_TRACE+
+    if (rc_view.misc.x > 1.5) {
+        let fade = (1.0 - lk_smooth(rc_view.gi.z, rc_view.gi.w, vd)) * rc_view.gi.y;
+        let n_pt = normalize(gn.xyz * 2.0 - 1.0);
+        let p0_pt = w4.xyz / w4.w;
+        let s = rc_upsample_pt(rc_gi, rc_gi_z, p, vd, p0_pt, n_pt);
+        if (fade > 0.0 && s.w > 0.0) {
+            // Drive indirect diffuse from traced multi-bounce irradiance `s.v.rgb` plus
+            // sky-occluded SH fill (no unoccluded `look.ambient` floor washing out deep
+            // recesses), and preserve full-res 1080p contact AO for photorealistic grounding.
+            let ga = textureLoad(rc_gb_a, p, 0);
+            let gb = textureLoad(rc_gb_b, p, 0);
+            let sky_vis = clamp(s.v.a, 0.0, 1.0);
+            let e = s.v.rgb + rc_sh(n_pt) * ga.a * (sky_vis * 0.65);
+            let ao = rc_multi_bounce(mix(gb.a, 1.0, 0.15));
+            let traced = gb.rgb * e * ao;
+            add = fade * s.w * (traced - ga.rgb);
+            dbg = traced;
+            any_term = true;
+        }
+    } else
+// sf:end
     if (rc_view.misc.x > 0.5) {
         // At night (`look.sun.y < 0`) the static RT BVH carries no streetlamps/shop lights,
         // so ease RTGI blend down toward the rig's night ambient fill while keeping full daytime bounce.
-// sf:INTERIOR_PBR-
-        let day_gi = mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y));
-// sf:INTERIOR_PBR+
-        // (`--interior-pbr`) the market's practicals are in the traced scene: its traced light stays whole at night
-        let day_gi = max(mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y)), in_box);
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
+        var day_gi = mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y));
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+        // Interior practicals are in the traced scene: their traced light stays whole at night.
+        var day_gi = max(mix(0.28, 1.0, lk_smooth(-0.04, 0.08, look.sun.y)), in_box);
+// sf:end
+// sf:RADIANCE_CACHE+
+        // World-space DDGI cache carries live `rt_local_lights` + neon/emissive multi-bounce day and night.
+        if (rc_view.shadow_dbg.z > 0.5) {
+            day_gi = 1.0;
+        }
 // sf:end
         let fade = (1.0 - lk_smooth(rc_view.gi.z, rc_view.gi.w, vd)) * rc_view.gi.y * day_gi;
+        if (fade > 0.0) {
 // sf:RT_REFINE-
         let s = rc_upsample(rc_gi, rc_gi_z, p, vd);
 // sf:RT_REFINE+
         let s = rc_upsample(rc_gi, rc_gi_z, p, vd, n_up);
 // sf:end
-        if (fade > 0.0 && s.w > 0.0) {
+        if (s.w > 0.0) {
             let ga = textureLoad(rc_gb_a, p, 0);
             let gb = textureLoad(rc_gb_b, p, 0);
             let n = normalize(gn.xyz * 2.0 - 1.0);
             // Keep a realistic residual indirect canyon floor so deeply occluded alleys never
             // collapse to pure black, while preserving crisp traced bounce color & occlusion.
             let sky_vis = clamp(s.v.a, 0.0, 1.0);
-// sf:!RT_REFINE&!INTERIOR_PBR+
-            let e = s.v.rgb + look.ambient.xyz + rc_sh(n) * ga.a * mix(0.08, 1.0, sky_vis);
-// sf:RT_REFINE&!INTERIOR_PBR+
-            // (`--rt-refine`) a floor of the cool Pacific sky in the traced shade (none in the open
-            // sky, so it is never counted twice): shaded brick, walks and the facades across the street airy.
-            let day_out = smoothstep(0.02, 0.16, look.sun.y);
-            let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
-            let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis));
-            let e = s.v.rgb + hemi_floor + look.ambient.xyz + rc_sh(n) * cool_sh * ga.a * mix(0.26, 1.0, sky_vis);
-// sf:INTERIOR_PBR+
-            // (`--interior-pbr`) inside the market the outdoor sky's ambient is cut: the shelves' crevices stay rich.
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
+            let inside = 0.0;
+            let amb_scale = 1.0;
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+            // Inside a sealed interior cut outdoor sky ambient so shelves, benches & niches stay rich.
             let inside = smoothstep(0.05, 0.35, in_box);
             let amb_scale = mix(1.0, mix(0.18, 0.85, sky_vis), inside);
-// sf:!RT_REFINE&INTERIOR_PBR+
+// sf:end
+// sf:RT_REFINE-
             let e = s.v.rgb + look.ambient.xyz * amb_scale + rc_sh(n) * ga.a * mix(0.08 * (1.0 - inside), 1.0, sky_vis);
-// sf:RT_REFINE&INTERIOR_PBR+
-            // (`--rt-refine`) the sky floor in the traced shade outdoors, none in the market.
+// sf:RT_REFINE+
+            // (`--rt-refine`) the sky floor in the traced shade outdoors, none inside sealed interiors.
             let day_out = smoothstep(0.02, 0.16, look.sun.y) * (1.0 - inside);
             let cool_sh = mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.97, 1.12), vec3<f32>(1.0), sky_vis), day_out);
             let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-            let hemi_floor = hemi * cool_sh * (0.24 * (1.0 - sky_vis) * (1.0 - inside));
-            let e = s.v.rgb + hemi_floor + look.ambient.xyz * amb_scale + rc_sh(n) * cool_sh * ga.a * mix(0.26 * (1.0 - inside), 1.0, sky_vis);
-// sf:!INTERIOR_PBR+
+            let hemi_floor = hemi * cool_sh * (select(0.24, 0.0, SF_PHOTOREAL) * (1.0 - sky_vis) * (1.0 - inside));
+            let e = s.v.rgb + hemi_floor + look.ambient.xyz * amb_scale + rc_sh(n) * cool_sh * ga.a * mix(select(0.26, 0.08, SF_PHOTOREAL) * (1.0 - inside), 1.0, sky_vis);
+// sf:end
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
             let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - rc_view.gi.x));
-// sf:INTERIOR_PBR+
-            // (`--interior-pbr`) near the eye (< 12 m) in the market the bottles', jars' and shelves' contact occlusion stays.
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+            // Near the eye (< 12 m) inside an interior volume preserve close-range contact occlusion.
             let ao = rc_multi_bounce(mix(gb.a, 1.0, 1.0 - max(rc_view.gi.x, mix(rc_view.gi.x, 0.78, inside * (1.0 - lk_smooth(2.5, 12.0, vd))))));
 // sf:end
             let traced = gb.rgb * e * ao;
@@ -281,29 +379,104 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             dbg = select(select(s.v.rgb, vec3<f32>(s.v.a), rc_view.misc.z < 2.5), traced, rc_view.misc.z < 1.5);
             any_term = true;
         }
+        }
     }
+// sf:RADIANCE_CACHE+
+    if (rc_view.shadow_dbg.z > 0.5 && (rc_view.misc.x <= 0.5 || rc_view.shadow_dbg.w > 0.5)) {
+        let rc_dbg = rc_view.shadow_dbg.w;
+        if (rc_dbg > 0.5) {
+            let world_rc = rel + look.cam_pos.xyz;
+            let v_rc = normalize(-rel + vec3<f32>(1e-6, 0.0, 0.0));
+            let ddgi = rc_sample_irradiance(world_rc, n_up, v_rc);
+            if (rc_dbg > 2.5) {
+                dbg = vec3<f32>(ddgi.a);
+            } else if (rc_dbg > 1.5) {
+                let c0 = rc_eval_cascade(0u, world_rc, n_up, v_rc).a;
+                let c1 = rc_eval_cascade(1u, world_rc, n_up, v_rc).a;
+                let c2 = rc_eval_cascade(2u, world_rc, n_up, v_rc).a;
+                dbg = vec3<f32>(c2 * (1.0 - max(c0, c1)), c0, c1 * (1.0 - c0));
+            } else {
+                dbg = ddgi.rgb;
+            }
+            any_term = true;
+        } else {
+            let dist_fade = 1.0 - lk_smooth(220.0, 320.0, vd);
+            if (dist_fade > 0.001) {
+                let gb = textureLoad(rc_gb_b, p, 0);
+                let gb_rgb = gb.rgb * select(1.0, 1.0 / 3.0, rc_view.shadow_dbg.z > 1.5);
+                if (max(gb_rgb.r, max(gb_rgb.g, gb_rgb.b)) > 1e-4) {
+                    var ddgi: vec4<f32>;
+                    if (rc_dbg < -0.5) {
+                        // Half-resolution pre-evaluated DDGI irradiance (`rc_eval_half` bound in
+                        // `rc_gi`/`rc_gi_z`) with normal+depth joint-bilateral upsample and exact
+                        // full-res fallback on rejected 1-px silhouette edges.
+                        let hs = rc_upsample_shadow(rc_gi, rc_gi_z, p, vd, n_up);
+                        if (hs.w > 0.0) {
+                            ddgi = hs.v;
+                        } else {
+                            ddgi = rc_sample_irradiance(rel + look.cam_pos.xyz, n_up, normalize(-rel + vec3<f32>(1e-6, 0.0, 0.0)));
+                        }
+                    } else {
+                        ddgi = rc_sample_irradiance(rel + look.cam_pos.xyz, n_up, normalize(-rel + vec3<f32>(1e-6, 0.0, 0.0)));
+                    }
+                    if (ddgi.a > 0.001) {
+                        let ga = textureLoad(rc_gb_a, p, 0);
+                        var ga_rgb = ga.rgb;
+                        if (rc_view.shadow_dbg.z > 1.5) {
+                            let ga_p = clamp(ga.rgb, vec3<f32>(0.0), vec3<f32>(0.999));
+                            ga_rgb = (ga_p / (vec3<f32>(1.0) - ga_p)) / max(look.key.w, 1e-3);
+                        }
+                        let inside_rc = smoothstep(0.05, 0.35, in_box);
+                        let amb_scale = mix(1.0, 0.22, inside_rc);
+                        let ao_rc = rc_multi_bounce(mix(gb.a, 1.0, 0.35));
+                        let ddgi_e = ddgi.rgb + look.ambient.xyz * amb_scale;
+                        let traced_rc = gb_rgb * ddgi_e * ao_rc;
+                        let blend_w = mix(0.65, 0.45, inside_rc) * ddgi.a * dist_fade;
+                        add = add + blend_w * (traced_rc - ga_rgb);
+                        any_term = true;
+                    }
+                }
+            }
+        }
+    }
+// sf:end
     if (rc_view.misc.y > 0.5) {
         let fade = (1.0 - lk_smooth(rc_view.refl.z, rc_view.refl.w, vd)) * rc_view.refl.y;
         let is_glass = rc_view.refl.x > 0.5 && gn.a >= RC_GLASS_ALPHA;
-        var s: RcSample;
-        if (is_glass) {
-            let gv = textureLoad(rc_glass_refl, p, 0);
-            s = RcSample(gv, select(0.0, 1.0, gv.a >= 0.0));
-        } else {
-// sf:RT_REFINE-
-            s = rc_upsample(rc_refl, rc_refl_z, p, vd);
-// sf:RT_REFINE+
-            s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
+        var rc_skip_refl = false;
+// sf:INTERIOR_VOLUMES_ALL+
+        // Prevent half-res floor reflections from bleeding across perpendicular seams onto
+        // vertical/sloped brushed stainless doors, portals & walls inside sky-sealed interiors.
+        if (!is_glass && in_box > 0.5 && n_up.y < 0.70) {
+            rc_skip_refl = textureLoad(rc_gb_c, p, 0).a >= 0.10;
+        }
+        // Let underground honed station floors (`SF_STATION_PATINA`, `world.y < 0.0`) keep
+        // full-res textured SSR + local parallax corridor cubemap probes (`gc.rgb`) unless
+        // `--hybrid-reflect` drives unified SSR-first + RT-fallback reflections directly.
+        if (!is_glass && !SF_HYBRID_REFLECT && SF_STATION_PATINA && in_iv > 0.5 && (rel.y + look.cam_pos.y) < 0.0) {
+            rc_skip_refl = textureLoad(rc_gb_c, p, 0).a >= 0.10;
+        }
 // sf:end
+        var s = RcSample(vec4<f32>(0.0), 0.0);
+        if (fade > 0.0 && !rc_skip_refl) {
+            if (is_glass) {
+                let gv = textureLoad(rc_glass_refl, p, 0);
+                s = RcSample(gv, select(0.0, 1.0, gv.a >= 0.0));
+            } else {
+// sf:RT_REFINE-
+                s = rc_upsample(rc_refl, rc_refl_z, p, vd);
+// sf:RT_REFINE+
+                s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
+// sf:end
+            }
         }
         if (fade > 0.0 && s.w > 0.0) {
             let gc = textureLoad(rc_gb_c, p, 0);
             let gd = textureLoad(rc_gb_d, p, 0);
-// sf:INTERIOR_PBR-
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
             let traced = gd.rgb * s.v.rgb;
-// sf:INTERIOR_PBR+
-            // (`--interior-pbr`) the market's honed floor (roughness <= 0.14): a waxed coat's Fresnel, so
-            // the ceiling bars, the oak endcaps and the coolers gleam across it.
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+            // Honed marble/terrazzo floors inside sealed interiors keep a clear sealer coat Fresnel.
             let n_c = normalize(gn.xyz * 2.0 - 1.0);
             let floor_coat = smoothstep(0.05, 0.35, in_box) * smoothstep(0.80, 0.92, n_c.y) * (1.0 - smoothstep(0.11, 0.18, gc.a));
             var gd_eff = gd.rgb;
@@ -334,8 +507,9 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     }
     if (rc_view.shadow.x > 0.5) {
         let fade = (1.0 - lk_smooth(rc_view.shadow.z, rc_view.shadow.w, vd)) * rc_view.shadow.y;
+        if (fade > 0.0) {
         let s = rc_upsample_shadow(rc_shadow, rc_shadow_z, p, vd, n_up);
-        if (fade > 0.0 && s.w > 0.0) {
+        if (s.w > 0.0) {
             let gk = textureLoad(rc_gb_k, p, 0);
             let vis_raw = clamp(s.v.r, 0.0, 1.0);
             let vis_rt_opaque = mix(1.0, vis_raw, clamp(look.key_dir.w, 0.0, 1.0));
@@ -375,12 +549,17 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             }
             any_term = true;
         }
+        }
     }
     if (!any_term) {
         discard;
     }
     var out: RcOut;
+// sf:RADIANCE_CACHE-
     if (rc_view.misc.z > 0.5 || rc_view.misc.w > 0.5 || rc_view.shadow_dbg.x > 0.5) {
+// sf:RADIANCE_CACHE+
+    if (rc_view.misc.z > 0.5 || rc_view.misc.w > 0.5 || rc_view.shadow_dbg.x > 0.5 || rc_view.shadow_dbg.w > 0.5) {
+// sf:end
         // the debug views (the replacing pipeline).
         out.color = vec4<f32>(dbg, 1.0);
         return out;

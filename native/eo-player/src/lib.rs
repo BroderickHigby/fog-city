@@ -11,6 +11,7 @@ pub mod assist; // game-mode hooks: a car's race assist, an autopilot for other 
 pub mod bicycle;
 pub mod camera;
 pub mod character;
+pub mod dog_contact;
 pub mod harbour; // moored boats floating on the drawn sea
 pub mod input;
 pub mod lift;

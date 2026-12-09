@@ -625,6 +625,7 @@ dependencies = [
  "eo-agents",
  "eo-assets",
  "eo-audio",
+ "eo-builtin",
  "eo-data",
  "eo-fares",
  "eo-farshore",
@@ -688,6 +689,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eo-builtin"
+version = "0.1.0"
+dependencies = [
+ "eo-data",
+ "serde_json",
+]
+
+[[package]]
 name = "eo-data"
 version = "0.1.0"
 dependencies = [
@@ -695,6 +704,7 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -842,6 +852,7 @@ dependencies = [
  "eo-streetscape",
  "eo-structures",
  "flate2",
+ "meshopt",
  "png",
  "serde",
  "serde_json",
@@ -899,6 +910,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "wgpu",
+ "wgpu-hal",
 ]
 
 [[package]]
@@ -906,6 +918,7 @@ name = "eo-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "eo-builtin",
  "eo-data",
  "eo-net",
  "eo-player",
@@ -975,6 +988,7 @@ dependencies = [
  "eo-landmarks",
  "eo-street",
  "eo-streetscape",
+ "sha2",
 ]
 
 [[package]]

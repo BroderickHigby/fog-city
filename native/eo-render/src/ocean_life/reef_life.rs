@@ -889,7 +889,7 @@ pub fn shader() -> String {
          const RL_SPONGE: u32 = {SPONGE}u;\nconst RL_CORALLINE: u32 = {CORALLINE}u;\nconst RL_RED_TUFT: u32 = {RED_TUFT}u;\nconst RL_PTERYGOPHORA: u32 = {PTERYGOPHORA}u;\n\
          const RL_URCHIN_COARSE: u32 = {URCHIN_COARSE}u;\nconst RL_LAMINARIA: u32 = {LAMINARIA}u;\nconst RL_MUSSELS: u32 = {MUSSELS}u;\nconst RL_BARNACLES: u32 = {BARNACLES}u;\nconst RL_SHELL_CLAM: u32 = {SHELL_CLAM}u;\nconst RL_SHELL_MUSSEL: u32 = {SHELL_MUSSEL}u;\n\
          const RL_FAR_ROCK: u32 = {FAR_ROCK}u;\n{}",
-        include_str!("reef_life.wgsl")
+        crate::wgsl!("reef_life.wgsl")
     )
 }
 

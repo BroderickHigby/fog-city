@@ -7,7 +7,8 @@ struct MeterU {
     // x: the prior grey's luminance (look units); y: 1 the whole frame averaged
     // (an averaging reflected meter, eo-sky `night::meter_averaging`), 0 the
     // centre-weighted pattern below; z: 1 (`--auto-exposure-v2`) smooth lower-center
-    // Gaussian weighting with gentle sky taper; w unused
+    // Gaussian weighting with gentle sky taper; w: (`--photo-tonemap`) overcast sky
+    // suppression factor (0..1; 0 when off, bit-identical to previous path)
     grey: vec4<f32>,
 }
 
@@ -26,6 +27,11 @@ fn mt_weight(p: vec2<f32>, dims: vec2<f32>) -> f32 {
     if (mt.grey.z > 0.5) {
         let d = (p - vec2<f32>(0.5 * dims.x, 0.60 * dims.y)) / dims.y;
         let g = exp(-dot(d, d) / (0.30 * 0.30));
+        if (mt.grey.w > 0.001) {
+            let sky_floor = mix(0.35, 0.12, clamp(mt.grey.w, 0.0, 1.0));
+            let sky_taper = sky_floor + (1.0 - sky_floor) * smoothstep(0.08, 0.52, p.y / dims.y);
+            return sky_taper * (1.0 + 3.0 * g);
+        }
         let sky_taper = 0.35 + 0.65 * smoothstep(0.08, 0.50, p.y / dims.y);
         return sky_taper * (1.0 + 3.0 * g);
     }

@@ -54,7 +54,13 @@ impl GameWorld {
         let lift = eo_assets::placement::PlacementConstants::load()?.construction_lift_m;
         let structures = structures.filter(|_| streets);
         let (ground, decks): (Arc<dyn GroundProvider>, Option<Arc<StructureWorld>>) = if streets {
-            let sg = eo_player::street_ground::StreetGround::build_joined(&city, elevation.clone(), structures)?;
+            // the joins from the cache as the app reads them (`--no-structures-cache` solves them again, `--no-cache` skips the cache)
+            let args: Vec<String> = std::env::args().collect();
+            let cache = eo_structures::cache::CacheUse {
+                dir: (!args.iter().any(|a| a == "--no-cache")).then(eo_assets::default_cache_dir),
+                read: !args.iter().any(|a| a == "--no-structures-cache"),
+            };
+            let sg = eo_player::street_ground::StreetGround::build_joined_cached(&city, elevation.clone(), structures, &cache)?;
             let decks = sg.structures.clone();
             (Arc::new(sg), decks)
         } else {
@@ -190,6 +196,7 @@ pub fn decks_of(set: &eo_landmarks::access::AccessSet) -> eo_player::Decks {
             .lifts()
             .map(|l| eo_player::LiftDef { id: l.id.clone(), name: l.name.clone(), bottom_name: l.bottom_name.clone(), bottom: DVec3::from_array(l.bottom.feet), bottom_yaw: yaw(l.bottom.heading_deg), top: DVec3::from_array(l.top.feet), top_yaw: yaw(l.top.heading_deg), speed: l.speed, accel: l.accel })
             .collect(),
+        lift_landing_doors: set.lifts().map(|l| l.landing_doors).collect(),
         openings: set.decks.iter().flat_map(|d| d.openings.iter()).map(|o| eo_player::DeckOpening { ring: o.ring.clone(), floor_y: o.floor_y }).collect(),
         underground: set.decks.iter().flat_map(|d| d.underground.iter()).map(|u| eo_player::UndergroundRegion { ring: u.ring.clone(), y0: u.y0, y1: u.y1 }).collect(),
         conveyors: set.decks.iter().flat_map(|d| d.conveyors.iter().cloned()).collect(),

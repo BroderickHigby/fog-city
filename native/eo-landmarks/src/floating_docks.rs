@@ -177,7 +177,10 @@ pub fn plan_docks(lines: &[Vec<[f64; 2]>], oracle: &eo_water::shoreline::Oracle,
 /// `plan_docks` on a water test of the caller's (`marina_water`); with
 /// `long_walks` a main walk in the Marina harbour may run to `MARINA_MAIN_MAX_M`.
 pub fn plan_docks_with(lines: &[Vec<[f64; 2]>], is_water: &dyn Fn(f64, f64) -> bool, piers: &[Pier], long_walks: bool) -> Vec<Dock> {
-    let on_pier = |x: f64, z: f64| piers.iter().any(|p| p.near(x, z, ON_PIER_M));
+    let fender = crate::golden_gate::south_fender();
+    let on_pier = |x: f64, z: f64| {
+        piers.iter().any(|p| p.near(x, z, ON_PIER_M)) || fender.contains(x, z, ON_PIER_M)
+    };
     let mut out = Vec::new();
     for line in lines {
         let len = length(line);
@@ -405,13 +408,16 @@ pub fn plan_berths(docks: &[Dock], water: &dyn Fn(f64, f64) -> bool) -> Vec<Bert
     // Each float's bounding box: a float whose box is farther than a test's reach is skipped
     // (the box is never farther than the line, so the result is the same, sooner).
     let boxes: Vec<[f64; 4]> = docks.iter().map(|d| bounds(&d.line)).collect();
-    // Everything a berth must stay off: every float's centreline and half width.
+    let fender = crate::golden_gate::south_fender();
+    // Everything a berth must stay off: every float's centreline and half width,
+    // and the Golden Gate Bridge South Pier concrete protection fender.
     let clear_of_floats = |c: [f64; 2], u: [f64; 2], len: f64, beam: f64, skip: Option<usize>| -> bool {
         let v = [-u[1], u[0]];
         let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5), (0.0, 0.0), (0.5, 0.0), (-0.5, 0.0)];
         corners.iter().all(|&(a, b)| {
             let p = [c[0] + u[0] * len * a + v[0] * beam * b, c[1] + u[1] * len * a + v[1] * beam * b];
             water(p[0], p[1])
+                && !fender.contains(p[0], p[1], 1.0)
                 && docks.iter().enumerate().all(|(k, d)| {
                     let r = d.width / 2.0 + 0.1;
                     Some(k) == skip || box_distance(boxes[k], p) > r || line_distance(&d.line, p) > r

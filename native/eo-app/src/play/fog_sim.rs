@@ -107,7 +107,7 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             &ctx.queue,
             Some(&sh.world.paths.repo_root),
             None,
-            Some(eo_ui::MapInputs { city: &sh.world.city, land: land.as_ref(), tunnels: sh.args.structures.is_some_and(|o| o.tunnels), backdrop_centre: crate::bench::spawn() }),
+            Some(eo_ui::MapInputs { city: &sh.world.city, land: land.as_ref(), tunnels: sh.args.structures.is_some_and(|o| o.tunnels), pois: None, backdrop_centre: crate::bench::spawn() }),
         );
         ui.set_screen(eo_ui::Screen::Hud);
         Canvas { tex, srgb, unorm, ui }
@@ -416,7 +416,7 @@ impl<'s, 'a> Sim<'s, 'a> {
         // the bodies near the player, as the window keeps them
         if let (Some(rt), Some(props)) = (self.sh.agents.as_mut(), self.sh.props.as_ref()) {
             rt.fit_player_vehicles(self.sh.visual, &mut self.player, &mut self.cw);
-            rt.sync_local_bodies(&mut self.traffic, &mut self.people, &self.player, &mut self.cw, self.sh.opts.contact_physics, self.sh.opts.pedestrian_physics, Some(props));
+            rt.sync_local_bodies(&mut self.traffic, &mut self.people, &self.player, &mut self.cw, self.sh.opts.contact_physics, self.sh.opts.pedestrian_physics, self.sh.opts.dog_physics, Some(props));
             let at = self.player.position(&self.cw);
             self.rocks.sync(props.veg_ground(), &mut self.cw, at);
         }
@@ -434,7 +434,7 @@ impl<'s, 'a> Sim<'s, 'a> {
             false
         });
         if let Some(rt) = self.sh.agents.as_mut() {
-            rt.publish_physical_poses(&self.cw); // the traffic pushed by the physics, back to the simulation
+            rt.publish_physical_poses(&self.cw, None); // the traffic pushed by the physics, back to the simulation
         }
         let driving = matches!(self.player.mode, Mode::Driving(_));
         if let Some(a) = self.audio.as_mut() {

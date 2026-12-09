@@ -1,8 +1,8 @@
 //! Animals drawn as agents (`CLASS_CREATURE`): the bulldog the residents walk
-//! on a leash (`--npc-life`) and the rock pigeons (`--pigeons`), from their
-//! shipped GLBs in `public/assets/animals/` (each verified against the
-//! provenance beside it; `scripts/assets/animals/build-animals-v1.py` makes
-//! them).
+//! on a leash (`--npc-life`), the rock pigeons (`--pigeons`), and the American
+//! crows (`--crows`), from their shipped GLBs in `public/assets/animals/` (each
+//! verified against the provenance beside it; `scripts/assets/animals/build-animals-v1.py`
+//! and `build-crow-v1.py` make them).
 //!
 //! A creature's clips are baked as the people's are (eo-render
 //! agents_common.wgsl `ag_pose`): three joint-matrix rows a joint a frame,
@@ -65,7 +65,23 @@ pub const PIGEON_OPEN: Spec = Spec {
     collar: &[],
 };
 
-pub const ALL: [&Spec; 3] = [&BULLDOG, &PIGEON_CLOSED, &PIGEON_OPEN];
+/// The American crow with its wings folded: on the ground and perched (`--crows`).
+pub const CROW_CLOSED: Spec = Spec {
+    name: "crow-closed",
+    files: ["crow-closed-lod0.glb", "crow-closed-lod1.glb", "crow-closed-lod2.glb", "crow-closed-lod3.glb"],
+    slots: [&["Walk"], &["Idle", "Eat"], &["Fly", "TakeOff"], &["Land"]],
+    collar: &[],
+};
+
+/// The American crow with its wings spread: taking off, flying and landing (`--crows`).
+pub const CROW_OPEN: Spec = Spec {
+    name: "crow-open",
+    files: ["crow-open-lod0.glb", "crow-open-lod1.glb", "crow-open-lod2.glb", "crow-open-lod3.glb"],
+    slots: [&["Walk"], &["Idle", "Eat"], &["Fly", "TakeOff"], &["Land"]],
+    collar: &[],
+};
+
+pub const ALL: [&Spec; 5] = [&BULLDOG, &PIGEON_CLOSED, &PIGEON_OPEN, &CROW_CLOSED, &CROW_OPEN];
 
 /// One loop of a creature's bake.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -561,6 +577,13 @@ mod tests {
                     // field guide's 0.30-0.36 m, measured on a bird laid flat).
                     let len = size.z * m.game_scale;
                     assert!((0.28..0.32).contains(&len), "{}: {len} m long in the game", spec.name);
+                } else if spec.name == CROW_CLOSED.name {
+                    // a standing American crow is about 0.42 m bill tip to tail tip (Cornell Lab: 0.40-0.53 m).
+                    let len = size.z * m.game_scale;
+                    assert!((0.40..0.44).contains(&len), "{}: {len} m long in the game", spec.name);
+                } else if spec.name == CROW_OPEN.name {
+                    let span = size.x * m.game_scale;
+                    assert!((0.50..0.95).contains(&span), "{}: {span} m wingspan in the game", spec.name);
                 } else {
                     // its wings spread about half to two-thirds of a metre; the scan's are short
                     // for its body, about 0.45 m at the standing scale.

@@ -543,6 +543,21 @@ pub struct SkyOptions {
     /// (`--bloom-karis` / `--no-bloom-karis`) Karis average firefly suppression on bloom prefilter.
     /// Off by default (`medium` unchanged).
     pub bloom_karis: bool,
+    /// (`--deck-sun` / `--no-deck-sun`) Beer-Lambert direct solar beam attenuation under
+    /// continuous overcast cloud decks (Stephens 1978, Kasten & Czeplak 1980, CIE S 011:2003),
+    /// eliminating hard direct sun shadows on overcast lawns/streets while leaving fair, clear,
+    /// marine and sun-rain skies unchanged. Off by default (`medium` unchanged).
+    pub deck_sun: bool,
+    /// (`--ground-light` / `--no-ground-light`) Stage 2 near-cascade ground-light map (256^2,
+    /// 3.2 km window = 12.5 m/texel): sharp near direct sun cloud transmittance blended into the
+    /// 32 km cloud-shadow map and hemispherical sky-light-on-ground transmittance modulating
+    /// diffuse sky irradiance. Off by default (`medium` unchanged).
+    pub ground_light: bool,
+    /// (`--cloud-fringe` / `--no-cloud-fringe`) Stage 3 wispy cloud fringes (curl-sheared wisp
+    /// field in legacy `cl_detail.a`, torn volumetric cloud edges + denser shaded bases, KSFO
+    /// ~2.5 okta fair-cumulus cover, and neutral cool silvery-grey overcast stratus).
+    /// Off by default (`medium` unchanged).
+    pub cloud_fringe: bool,
 }
 
 impl Default for SkyOptions {
@@ -617,6 +632,9 @@ impl Default for SkyOptions {
             dof: false,
             motion_blur: false,
             bloom_karis: false,
+            deck_sun: false,
+            ground_light: false,
+            cloud_fringe: false,
         }
     }
 }
@@ -952,6 +970,11 @@ struct State {
     interior_meter: Option<crate::interior_meter::InteriorMeter>,
     /// (`--subway-art`, `set_station`) an underground station's camera zone.
     station: Option<StationZone>,
+    /// (`--subway-art`, `set_enclosure`) underground station enclosure & daylight portals
+    /// for skipping exterior-only GPU passes (`--no-underground-cull`).
+    enclosure: Option<UndergroundEnclosure>,
+    /// This frame's underground visibility classification (updated by `eval_underground`).
+    ug_frame: UndergroundFrame,
     exterior_camera: Option<crate::interior_meter::ExteriorCamera>,
     frame_bloom: bool,
     /// the uniform's bloom terms this frame (`bloom_terms`).
@@ -1271,7 +1294,7 @@ pub fn cine_lamps_wgsl(on: bool) -> String {
     if on {
         // (stage L3) the streak lights' pick (sky.rs `streaks_pipe`)
         src += &format!("const LT_STREAK_CAP: u32 = {STREAK_CAP}u;\n");
-        src += include_str!("sky_streaks.wgsl");
+        src += crate::wgsl!("sky_streaks.wgsl");
         if crate::look::shader_features().lamp_streaks {
             src += &crate::sky_reflect::lamp_streaks_gather_wgsl(); // (`--lamp-streaks`, the reflect track)
         }
@@ -1363,8 +1386,9 @@ impl SkyGpu {
         let streak_words = streak_words + rear;
         let clusters = buffer("sky-clusters", (ncl * (1 + CLUSTER_CAP as u64) + streak_words) * 4, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
         let light_order = buffer("sky-light-order", FRAME_LIGHT_CAP as u64 * 4, wgpu::BufferUsages::STORAGE);
-        // (`--supermarket`) the `interior` row only with the market's code compiled in: the uniform as before without it.
-        let lt_params_len = if crate::look::shader_features().supermarket { std::mem::size_of::<LtParams>() } else { std::mem::offset_of!(LtParams, interior) };
+        // (`--supermarket`, `--interior-volumes`) the `interior` row only with market or multi-volume code compiled in: the uniform as before without it.
+        let sf_now = crate::look::shader_features();
+        let lt_params_len = if sf_now.supermarket || sf_now.interior_volumes_active() { std::mem::size_of::<LtParams>() } else { std::mem::offset_of!(LtParams, interior) };
         let lt_params = buffer("sky-light-params", lt_params_len as u64, uni);
         let dummy_storage = buffer("sky-dummy-storage", 256, wgpu::BufferUsages::STORAGE);
         // (`--look cinematic`, stage L2) the lamp palette's words after the masks, only with the look compiled in.
@@ -1431,9 +1455,9 @@ impl SkyGpu {
             label: Some("sky-lights-bgl"),
             entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, sbuf(false)), entry(4, cs, sbuf(false)), entry(5, cs, sbuf(true)), entry(6, cs, sbuf(true)), entry(7, cs, ubuf), entry(8, cs, sbuf(false)), entry(9, cs, sbuf(true)), entry(10, cs, sbuf(true)), entry(11, cs, sbuf(true)), entry(12, cs, sbuf(true)), entry(13, cs, sbuf(false))],
         });
-        let sky_only = include_str!("sky_common.wgsl");
+        let sky_only = crate::wgsl!("sky_common.wgsl");
         // (`--supermarket`) the market's practicals' blocks (`// sf:SUPERMARKET`) with its code compiled in.
-        let lm = module("sky_lights.wgsl", format!("{sky_only}\n{}\nconst LT_TILE_M: f32 = {:.1};\n{}{}{}", sea_wgsl(), eo_street::STREET_TILE_M, crate::shop_lights::wgsl(), cine_lamps_wgsl(crate::look::shader_features().cinematic) + &night_photometry_wgsl() + &lamp_bounce_wgsl() + &lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl"))));
+        let lm = module("sky_lights.wgsl", format!("{sky_only}\n{}\nconst LT_TILE_M: f32 = {:.1};\n{}{}{}", sea_wgsl(), eo_street::STREET_TILE_M, crate::shop_lights::wgsl(), cine_lamps_wgsl(crate::look::shader_features().cinematic) + &night_photometry_wgsl() + &lamp_bounce_wgsl() + &lamp_units_wgsl(), crate::look::sf_select(crate::wgsl!("sky_lights.wgsl"))));
         let ll = layout("sky-lights-layout", &lights_bgl);
         let lights_pipes = [
             compute("lights_lamps", &ll, &lm, "lights_lamps"),
@@ -1448,7 +1472,7 @@ impl SkyGpu {
         let lamp_streaks_pipe = (crate::look::shader_features().cinematic && crate::look::shader_features().lamp_streaks).then(|| compute("lights_lamp_streaks", &ll, &lm, "lights_lamp_streaks"));
 
         // Cloud noise (once).
-        let (vol_src, noise_src) = include_str!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
+        let (vol_src, noise_src) = crate::wgsl!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
         let noise_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sky-noise-bgl"),
             entries: &[entry(0, cs, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba8Unorm, view_dimension: wgpu::TextureViewDimension::D3 })],
@@ -1519,8 +1543,8 @@ impl SkyGpu {
                 entry(24, cs, t2(true)),
             ],
         });
-        let atmo_src = include_str!("sky_atmo.wgsl");
-        let vm = module("sky_volume.wgsl", format!("{common}\n{vol_src}\n{}", include_str!("sky_clouds.wgsl"))); // + the cloud density and light
+        let atmo_src = crate::wgsl!("sky_atmo.wgsl");
+        let vm = module("sky_volume.wgsl", format!("{common}\n{vol_src}\n{}", crate::wgsl!("sky_clouds.wgsl"))); // + the cloud density and light
         // the atmosphere tables (Hillaire 2020), rebuilt each frame (the sun moves, the eye climbs).
         let atmo_sizes = [(256u32, 64u32), (32, 32), (192, 108)];
         let atmo_tex: Vec<wgpu::Texture> = ["sky-atmo-transmittance", "sky-atmo-multi", "sky-atmo-view"]
@@ -1544,7 +1568,7 @@ impl SkyGpu {
             label: Some("sky-atmo-bgl"),
             entries: &[entry(0, cs, ubuf), entry(1, cs, store(wgpu::TextureFormat::Rgba16Float)), entry(2, cs, t2(true)), entry(3, cs, t2(true)), entry(4, cs, samp)],
         });
-        let am = module("sky_atmo_luts.wgsl", format!("{sky_only}\n{atmo_src}\n{}", include_str!("sky_atmo_luts.wgsl")));
+        let am = module("sky_atmo_luts.wgsl", format!("{sky_only}\n{atmo_src}\n{}", crate::wgsl!("sky_atmo_luts.wgsl")));
         let al = layout("sky-atmo-layout", &atmo_bgl);
         let atmo_pipes = [compute("sky_atmo_trans", &al, &am, "at_trans_main"), compute("sky_atmo_ms", &al, &am, "at_ms_main"), compute("sky_atmo_view", &al, &am, "at_view_main")];
         // Each pass reads the tables the others wrote, never the one it writes (a 1 x 1 placeholder there).
@@ -1628,7 +1652,7 @@ impl SkyGpu {
                 entry(9, cs, samp),
             ],
         });
-        let rcm = module("sky_recon.wgsl", format!("{common}\n{}", include_str!("sky_recon.wgsl")));
+        let rcm = module("sky_recon.wgsl", format!("{common}\n{}", crate::wgsl!("sky_recon.wgsl")));
         let recon_pipe = compute("sky_recon", &layout("sky-recon-layout", &recon_bgl), &rcm, "rc_main");
 
         // Resolve.
@@ -1651,7 +1675,7 @@ impl SkyGpu {
                 entry(11, fs, sbuf(true)),
             ],
         });
-        let rm = module("sky_resolve.wgsl", format!("{common}\n{}", crate::look::sf_select(include_str!("sky_resolve.wgsl"))));
+        let rm = module("sky_resolve.wgsl", format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"))));
         let resolve_pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sky-resolve"),
             layout: Some(&layout("sky-resolve-layout", &resolve_bgl)),
@@ -1691,7 +1715,7 @@ impl SkyGpu {
         // (`--cine-camera`) the camera model's prefilter compiled in or out (`SF_CAMERA`) and its constants.
         let bm = module(
             "sky_bloom.wgsl",
-            format!("{sky_only}\n{}\n{}", crate::cine_post::bloom_wgsl(crate::look::shader_features().camera), crate::look::sf_select(include_str!("sky_bloom.wgsl"))),
+            format!("{sky_only}\n{}\n{}", crate::cine_post::bloom_wgsl(crate::look::shader_features().camera), crate::look::sf_select(crate::wgsl!("sky_bloom.wgsl"))),
         );
         let bl = layout("sky-bloom-layout", &bloom_bgl);
         let bloom_pipes = [compute("bloom_prefilter", &bl, &bm, "bloom_prefilter"), compute("bloom_down", &bl, &bm, "bloom_down"), compute("bloom_up", &bl, &bm, "bloom_up")];
@@ -1711,7 +1735,7 @@ impl SkyGpu {
                 wgpu::BindGroupEntry { binding: 2, resource: sprites.as_entire_binding() },
             ],
         });
-        let fm = module("sky_fx.wgsl", format!("{common}\n{}", include_str!("sky_fx.wgsl")));
+        let fm = module("sky_fx.wgsl", format!("{common}\n{}", crate::wgsl!("sky_fx.wgsl")));
         let fl = layout("sky-fx-layout", &fx_bgl);
         let fx_pipe = |label: &str, vs: &str, fsn: &str, blend: wgpu::BlendState| {
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1854,6 +1878,8 @@ impl SkyGpu {
                 interior_meter: None,
                 exterior_camera: None,
                 station: None,
+                enclosure: None,
+                ug_frame: UndergroundFrame::default(),
                 frame_bloom: false,
                 bloom_terms: [0.0; 4],
                 meter_floor: 0,
@@ -1988,6 +2014,11 @@ impl SkyGpu {
     pub fn cloud_refl_view(&self) -> &wgpu::TextureView {
         &self.clouds.refl_view
     }
+    /// Near-cascade ground-light map (`256 x 256` RGBA16F, 3.2 km window, 12.5 m/texel),
+    /// refreshed each frame inside `clouds-shadow` when `--ground-light` is on.
+    pub fn cloud_ground_light_view(&self) -> &wgpu::TextureView {
+        &self.clouds.ground_light_view
+    }
     /// the frame whose scene-meter reading the exposure waits on (after a cut or a turn), if any.
     pub fn meter_snap_pending(&self) -> Option<u32> {
         self.state.lock().unwrap().meter_snap_after
@@ -2058,6 +2089,56 @@ impl SkyGpu {
     pub fn set_station(&self, zone: StationZone) {
         crate::lift_car::set_station_zone(Some(zone)); // a car standing in it takes its scale (lift_car.rs)
         self.state.lock().unwrap().station = Some(zone);
+    }
+
+    /// (`--subway-art`) Register the station's 3D enclosure and street stairwell portals so
+    /// exterior-only passes can be skipped when provably unseen (`--no-underground-cull`).
+    pub fn set_enclosure(&self, enclosure: UndergroundEnclosure) {
+        self.state.lock().unwrap().enclosure = Some(enclosure);
+    }
+
+    /// Whether the camera is deep enough inside `StationZone` (`weight >= 1.0`) that the
+    /// station supplies a fixed exposure and the GPU `SceneMeter` reading is unused.
+    pub fn station_full_exposure(&self, eye: glam::Vec3) -> bool {
+        self.state.lock().unwrap().station.is_some_and(|z| z.weight(eye) >= 1.0)
+    }
+
+    /// Smooth `0..1` underground station adaptation weight (`StationZone::weight`, `0.0` outdoors).
+    pub fn station_weight(&self, eye: glam::Vec3) -> f64 {
+        self.state.lock().unwrap().station.map_or(0.0, |z| z.weight(eye))
+    }
+
+    /// Classify this frame's camera against the registered underground station enclosure,
+    /// returning `(previous, current)` so callers detect transitions out of deep enclosure.
+    pub fn eval_underground(&self, eye: glam::Vec3, planes: &[[f32; 4]; 6]) -> (UndergroundFrame, UndergroundFrame) {
+        let mut s = self.state.lock().unwrap();
+        let prev = s.ug_frame;
+        let cur = s.enclosure.as_ref().map_or(UndergroundFrame::default(), |e| e.classify(eye, planes));
+        if prev.no_sky_portal && !cur.no_sky_portal {
+            s.shadow_full_refresh = true;
+            s.refl_full_refresh = true;
+        }
+        s.ug_frame = cur;
+        (prev, cur)
+    }
+
+    /// This frame's underground visibility classification (from the last `eval_underground`).
+    pub fn underground_frame(&self) -> UndergroundFrame {
+        self.state.lock().unwrap().ug_frame
+    }
+
+    /// World-Y cutoff for rejecting above-roof exterior city objects in `cull.wgsl` when
+    /// `deep_enclosed` is true (`0.0` disables the cutoff). Only active below the solid concourse
+    /// floor slab (Muni & BART), so street-level slabs sealing concourse stairwell edges stay drawn.
+    pub fn underground_roof_cut_y(&self) -> f32 {
+        let s = self.state.lock().unwrap();
+        if !s.ug_frame.deep_enclosed {
+            return 0.0;
+        }
+        s.enclosure.as_ref().map_or(0.0, |e| {
+            let y = e.roof_y + 0.25;
+            if y == 0.0 { 0.001 } else { y }
+        })
     }
 
     pub fn set_interior_meter(&self, meter: crate::interior_meter::InteriorMeter) {
@@ -2461,7 +2542,13 @@ impl SkyGpu {
             (d, zone, t, full)
         });
         let mut meter_had_reading = false;
-        let meter = if s.dive {
+        let station_fixed = s.station.is_some_and(|z| z.weight(cam.eye) >= 1.0);
+        if station_fixed {
+            // Deep inside `StationZone`, `z.target()` discards `ordinary` completely:
+            // clear any stale cut snap so climbing back up to street level never stalls.
+            s.meter_snap_after = None;
+        }
+        let meter = if s.dive || station_fixed {
             1.0
         } else if o.meter && let Some((reading, shoulder)) = &scene {
             // the scene meter: a reading of this view (taken after the last cut or
@@ -2523,7 +2610,12 @@ impl SkyGpu {
                 // the physical daylight's sky and card where it lights the frame (by its weight)
                 Some(d) => {
                     let wt = d.weight;
-                    let beam = eo_sky::night::key_on_ground(f) * eo_sky::night::mean_beam(&terms.weather);
+                    let eff_beam = if o.deck_sun {
+                        eo_sky::night::deck_mean_beam(&terms.weather, f.model.sun.altitude_deg)
+                    } else {
+                        eo_sky::night::mean_beam(&terms.weather)
+                    };
+                    let beam = eo_sky::night::key_on_ground(f) * eff_beam;
                     let card_js = 0.18 * (beam + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV)) / std::f64::consts::PI;
                     let card_ph = 0.18 * eo_sky::night::horizontal_illuminance(f, &terms.weather, wt) / std::f64::consts::PI;
                     let card = card_js + (card_ph - card_js) * wt;
@@ -2602,6 +2694,9 @@ impl SkyGpu {
         let vol_decks;
         let decks = if o.volumetric_clouds {
             vol_decks = eo_sky::clouds::volumetric_decks_with(w, o.fair_cumulus);
+            &vol_decks
+        } else if o.cloud_fringe {
+            vol_decks = eo_sky::clouds::decks_with_fringe(w);
             &vol_decks
         } else {
             &terms.decks
@@ -2810,20 +2905,31 @@ impl SkyGpu {
         let shop_n = s.shops.as_ref().filter(|_| (o.shop_light > 0 || o.neon_lights || s.has_interior_shops || s.has_garage_lights) && o.lights).map(|(_, n)| *n).unwrap_or(0);
         let shop_k = if shop_n > 0 && (o.shop_light > 0 || o.neon_lights) { lamp_k * crate::rooms::drive_ramp(f.model.sun.altitude_deg, f.hour, crate::rooms::dusk_ramp()).0[0] as f64 } else { 0.0 };
         let shop_bits = if shop_n > 0 && o.shop_light > 0 { crate::shop_lights::SKY_SHOPS | if o.shop_light >= 2 { crate::shop_lights::SKY_SHOPS_FAR } else { 0 } } else { 0 };
-        // (`--supermarket`) the market's practicals, lit day and night: by day at an indoor
-        // commercial level that holds against the daylight's exposure, by night at the lamps' scale.
-        let interior_k = if shop_n > 0 && s.has_interior_shops {
-            let day_g = eo_sky::night::key_on_ground(f) * eo_sky::night::mean_beam(&terms.weather) + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV);
+        // (`--supermarket`, `--interior-volumes`, `--gas-station`) interior practicals (`interior_k`), lit day and
+        // night: by day at an indoor commercial level that holds against daylight exposure, by night at the lamps'
+        // scale; inside a fixed-exposure underground station (`s.station`), stay calibrated to `STATION_EXPOSURE`
+        // day and night. Exterior dusk-to-dawn photocell practicals (`interior_night_k`: 0 in full sun, smooth
+        // dusk/night ramp via `terms.lamps_on`).
+        let eff_beam = if o.deck_sun {
+            eo_sky::night::deck_mean_beam(&terms.weather, f.model.sun.altitude_deg)
+        } else {
+            eo_sky::night::mean_beam(&terms.weather)
+        };
+        let (interior_k, interior_night_k) = if shop_n > 0 && s.has_interior_shops {
+            let day_g = eo_sky::night::key_on_ground(f) * eff_beam + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV);
             let day_k = 0.022 * (0.45 + 0.55 * day_g).max(0.75);
             let night_k = lamp_k * 0.48;
+            let st_w = s.station.as_ref().map_or(0.0, |z| z.weight(cam.eye) as f64);
             let nt = terms.lamps_on.clamp(0.0, 1.0);
-            day_k * (1.0 - nt) + night_k * nt
+            let base_k = day_k * (1.0 - nt) + night_k * nt;
+            let st_k = 0.028;
+            (base_k * (1.0 - st_w) + st_k * st_w, night_k * nt)
         } else {
-            0.0
+            (0.0, 0.0)
         };
         let veh = if o.lights { terms.vehicle_lamps } else { 0.0 };
         let moon = terms.moon;
-        let volume_ok = depth_ok && o.needs_volume();
+        let volume_ok = depth_ok && o.needs_volume() && !s.ug_frame.no_sky_portal;
         // stage A8 (`--tunnels`): the bores' interior irradiance (0 without bores or lights).
         let bore_units = if s.tunnel_lamps && o.lights { crate::structures::bore_interior_units(f, terms) } else { 0.0 };
         // (lighting, `--lit-fog`) any local light lit this frame.
@@ -2908,7 +3014,7 @@ impl SkyGpu {
             bloom_w2: [mw[4], if cine { eo_look::cinematic::grade::CINE_BLOOM_CEILING as f32 } else if photo { eo_look::tone::PHOTO_BLOOM_CEILING as f32 } else { 4.0 }, lamp_k as f32, w.profile.lamp_haze as f32],
             flags: [o.bits() | shop_bits | if damp_on { SKY_DAMP_BIT } else { 0 }, s.frame, (o.ssr && s.history_valid && !cut) as u32, volume_ok as u32],
             // yzw: `--smooth-time`'s light direction for the volume (0 without it).
-            beam: if smooth { [eo_sky::night::mean_beam(w) as f32, vol_dir[0] as f32, vol_dir[1] as f32, vol_dir[2] as f32] } else { [eo_sky::night::mean_beam(w) as f32, 0.0, 0.0, 0.0] },
+            beam: if smooth { [eff_beam as f32, vol_dir[0] as f32, vol_dir[1] as f32, vol_dir[2] as f32] } else { [eff_beam as f32, 0.0, 0.0, 0.0] },
             twi: v4(twi, bore_units),
             atmo: [m.sun.x as f32, m.sun.y as f32, m.sun.z as f32, ATMO_SKY_SCALE as f32],
             atmo2: [
@@ -2918,7 +3024,7 @@ impl SkyGpu {
                 atmo_haze,
                 ATMO_CLOUD_SUN as f32,
             ],
-            sun_glint: if smooth { sun_glint_smooth(f.hour, eo_sky::night::mean_beam(&w)) } else { sun_glint(f.hour, eo_sky::night::mean_beam(&w)) },
+            sun_glint: if smooth { sun_glint_smooth(f.hour, eff_beam) } else { sun_glint(f.hour, eff_beam) },
             atmo3: {
                 // the weather's visibility over clear air's: the range fog reached 95 % at `aerial.far`
                 let far = f.aerial.far.max(100.0);
@@ -2954,15 +3060,38 @@ impl SkyGpu {
             atmo_g,
             cirrus: {
                 let c = decks.cirrus();
-                [c.alt_m as f32, c.opacity as f32, if o.volumetric_clouds { 1.0 } else { 0.0 }, if o.weather_fx { 1.0 } else { 0.0 }]
+                // (`--cloud-fringe`, `--ground-light`) z encodes (volumetric_clouds, cloud_fringe)
+                // and w encodes (weather_fx, ground_light) preserving `> 0.5` for existing checks:
+                // 0.0/1.0 when off, -1.0/2.0 when on.
+                let z_flag = match (o.volumetric_clouds, o.cloud_fringe) {
+                    (false, false) => 0.0,
+                    (true, false) => 1.0,
+                    (false, true) => -1.0,
+                    (true, true) => 2.0,
+                };
+                let w_flag = match (o.weather_fx, o.ground_light) {
+                    (false, false) => 0.0,
+                    (true, false) => 1.0,
+                    (false, true) => -1.0,
+                    (true, true) => 2.0,
+                };
+                [c.alt_m as f32, c.opacity as f32, z_flag, w_flag]
             },
             // (`--far-street-light`) the far streets' lamp light: rgb the lamps' colour (unit
             // luminance; SF's LED under the lighting's `led`) x units per lux x lamps on, w on.
+            // (`--deck-sun`) w encodes both `on` (`> 0.0` in `look_light.wgsl`) and `o.deck_sun`
+            // (`< -0.5 || > 1.5` in `sky_light_core.wgsl`): 0/1 when off, -1/2 when on.
             spare: {
                 let c = if s.led { let l = led_params().0; [l[0] as f64, l[1] as f64, l[2] as f64] } else { eo_sky::lights::street_lamp_color() };
                 let k = lamp_k * lamps_on;
                 let on = far_street_light_enabled() && k > 0.0;
-                [(c[0] * k) as f32, (c[1] * k) as f32, (c[2] * k) as f32, if on { 1.0 } else { 0.0 }]
+                let w_flag = match (on, o.deck_sun) {
+                    (false, false) => 0.0,
+                    (true, false) => 1.0,
+                    (false, true) => -1.0,
+                    (true, true) => 2.0,
+                };
+                [(c[0] * k) as f32, (c[1] * k) as f32, (c[2] * k) as f32, w_flag]
             },
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
@@ -2992,12 +3121,26 @@ impl SkyGpu {
             day_k.powf(1.0 - night_t) * lamp_k.powf(night_t)
         };
         let props_flags = (tiles_any as u32) | ((o.neon_lights as u32) << 1) | (((o.shop_light >= 2) as u32) << 2) | ((o.vehicle_signal_lights as u32) << 3);
+        let tail_streak_k = if o.lamp_streaks {
+            let night_tail = lamp_k * veh * lamps_on;
+            // (`--photoreal`) In daytime overcast/drizzle/rain (`u.wet[0] > 0.12`, `veh > 0`),
+            // modern LED taillights and brake lamps cast vivid crimson streaks on wet asphalt
+            // even while streetlamps remain off (`lamps_on == 0`).
+            let day_tail = if crate::look::shader_features().photoreal && u.wet[0] > 0.12 && veh > 0.0 {
+                day_k * 13.0 * (u.wet[0] as f64).clamp(0.0, 1.0) * veh
+            } else {
+                0.0
+            };
+            night_tail.max(day_tail) as f32
+        } else {
+            0.0
+        };
         let p = LtParams {
             counts: [self.lamp_count.load(Ordering::Relaxed) + self.signal_count.load(Ordering::Relaxed), agents, FRAME_LIGHT_CAP, (s.agents_bg.is_some()) as u32],
-            // (z: `--lamp-streaks`, the cars' rear lamps' units per candela, with the street
-            // lamps' clock: by day a rear lamp's few hundred cd/m2 are lost in the daylit
-            // film, which the lamps' constant night scale would not show; 0 off)
-            scale: [(lamp_k * lamps_on) as f32, (veh_k * eo_sky::photometry::LOW_BEAM_PEAK_CD * veh) as f32, if o.lamp_streaks { (lamp_k * veh * lamps_on) as f32 } else { 0.0 }, 45.0],
+            // (z: `--lamp-streaks`, the cars' rear lamps' units per candela; under `--photoreal`
+            // also active in daytime rain/drizzle via calibrated `day_k` so wet asphalt reflects
+            // moving traffic's crimson brake/tail lamps)
+            scale: [(lamp_k * lamps_on) as f32, (veh_k * eo_sky::photometry::LOW_BEAM_PEAK_CD * veh) as f32, tail_streak_k, 45.0],
             props: [(props_k * lamps_on) as f32, props_flags as f32, (eo_sky::photometry::LAMP_POOL_PEAK_LUX * lamp_k * lamps_on) as f32, tunnel_pool as f32],
             // (`--look cinematic`, stage L2) w the lamp palette's cell (0: none or the look off),
             // the waterside's z, w its columns and rows (both unread by the gather without the look).
@@ -3006,7 +3149,7 @@ impl SkyGpu {
             led: if s.led { led_params().0 } else { [0.0; 4] },
             led_key: if s.led { led_params().1 } else { [0.0; 4] },
             shops: [shop_n as f32, shop_k as f32, f.hour.rem_euclid(24.0) as f32, crate::shop_lights::reach_m(o.shop_light) as f32],
-            interior: [interior_k as f32, crate::shop_lights::reach_m(1) as f32, 0.0, 0.0],
+            interior: [interior_k as f32, crate::shop_lights::reach_m(1) as f32, interior_night_k as f32, 0.0],
         };
         queue.write_buffer(&self.lt_params, 0, &bytemuck::bytes_of(&p)[..self.lt_params_len]);
         let mut bw: Vec<[f32; 4]> = if bloom_level_count() == CAM_BLOOM_LEVELS && camera_on(&o) {
@@ -3092,12 +3235,23 @@ impl SkyGpu {
                 pass.dispatch_workgroups(r.div_ceil(4), r.div_ceil(4), r.div_ceil(4));
             }
         }
-        let (vol_clouds, shadow_refresh) = {
+        let (vol_clouds, ground_light, shadow_refresh, no_sky_portal) = {
             let mut s = self.state.lock().unwrap();
-            (s.opts.volumetric_clouds, std::mem::take(&mut s.shadow_full_refresh))
+            let no_sky = s.ug_frame.no_sky_portal;
+            let refresh = if no_sky { false } else { std::mem::take(&mut s.shadow_full_refresh) };
+            (s.opts.volumetric_clouds, s.opts.ground_light, refresh, no_sky)
         };
-        // the cloud noise (once) and this frame's cloud-shadow map, before the city pass reads it
-        self.clouds.encode(enc, ts.map(|(q, b)| (q, b + Q_CLOUD_SHADOW)), vol_clouds, shadow_refresh);
+        // the cloud noise (once) and this frame's cloud-shadow (+ optional near ground-light) map, before the city pass reads it
+        if no_sky_portal {
+            if let Some((q, b)) = ts.map(|(q, b)| (q, b + Q_CLOUD_SHADOW)) {
+                enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("clouds-shadow (underground)"),
+                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b), end_of_pass_write_index: Some(b + 1) }),
+                });
+            }
+        } else {
+            self.clouds.encode(enc, ts.map(|(q, b)| (q, b + Q_CLOUD_SHADOW)), vol_clouds, ground_light, shadow_refresh);
+        }
         let mut s = self.state.lock().unwrap();
         let on = s.opts.lights && (s.lights_live || s.shops_live || s.opts.cinematic);
         enc.clear_buffer(&self.counter, 0, None);
@@ -3366,9 +3520,11 @@ impl SkyGpu {
                 });
             }
         };
-        let (o, parity, history_valid, frame_bloom, sprites_live, rain_live, refl_refresh) = {
+        let (o, parity, history_valid, frame_bloom, sprites_live, rain_live, refl_refresh, no_sky_portal) = {
             let mut s = self.state.lock().unwrap();
-            (s.opts, s.parity, s.history_valid, s.frame_bloom, s.sprites_live, s.rain_live, std::mem::take(&mut s.refl_full_refresh))
+            let no_sky = s.ug_frame.no_sky_portal;
+            let refl = if no_sky { false } else { std::mem::take(&mut s.refl_full_refresh) };
+            (s.opts, s.parity, s.history_valid, s.frame_bloom, s.sprites_live, s.rain_live, refl, no_sky)
         };
         let depth_ok = depth_now;
         if !o.any_post() || !depth_ok {
@@ -3390,7 +3546,9 @@ impl SkyGpu {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sky-fx"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: hdr, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
+                // Read-only depth attachment (`depth_ops: None`): sprites/glitter/glare/rain all have
+                // `depth_write_enabled: false`, avoiding an 8 MB Depth32Float store on Metal TBDR.
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: None, stencil_ops: None }),
                 timestamp_writes: tw(Q_SKY_FX).map(|(q, b)| wgpu::RenderPassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b), end_of_pass_write_index: None }),
                 occlusion_query_set: None,
                 multiview_mask: None,
@@ -3425,7 +3583,9 @@ impl SkyGpu {
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: VEL_NONE, g: VEL_NONE, b: 0.0, a: 0.0 }), store: wgpu::StoreOp::Store },
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
+                // Read-only depth attachment (`depth_ops: None`): `agent-velocity` and `agent-velocity-glass`
+                // both have `depth_write_enabled: false`, avoiding an 8 MB Depth32Float store on Metal TBDR.
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth, depth_ops: None, stencil_ops: None }),
                 timestamp_writes: tw(Q_SKY_FX).map(|(q, b)| wgpu::RenderPassTimestampWrites {
                     query_set: q,
                     beginning_of_pass_write_index: (!fx_pass).then_some(b),
@@ -3542,7 +3702,7 @@ impl SkyGpu {
         }
         let sb = &t.scene.as_ref().unwrap().2;
         // the atmosphere tables, before the volume reads them.
-        if o.atmosphere && o.needs_volume() {
+        if o.atmosphere && o.needs_volume() && !no_sky_portal {
             // Rebuild transmittance + multi-scatter only on medium changes, and sky-view + aerial-perspective
             // LUTs only when `(medium, sun_dir, AT_R + max(eye.y, 1.0) * 0.001)` changes (bit-identical).
             let (rebuild_base, rebuild_view, rebuild_ap) = {
@@ -3589,7 +3749,7 @@ impl SkyGpu {
                 label: Some("sky-volume"),
                 timestamp_writes: tw(Q_SKY_VOLUME).map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b), end_of_pass_write_index: Some(b + 1) }),
             });
-            if o.needs_volume() {
+            if o.needs_volume() && !no_sky_portal {
                 let half = ((t.render_size.0 / VOL_DIV).max(1), (t.render_size.1 / VOL_DIV).max(1));
                 pass.set_pipeline(&self.volume_pipe);
                 pass.set_bind_group(0, &sb.volume[parity], &[]);
@@ -3932,7 +4092,7 @@ mod lamp_map_tests {
 
     #[test]
     fn the_shaders_lamp_map_constants_are_the_bakes() {
-        let src = include_str!("look_light.wgsl");
+        let src = crate::wgsl!("look_light.wgsl");
         for (k, v) in [("LK_LAMP_MAP_SIZE", LAMP_MAP_SIZE as f32), ("LK_LAMP_MAP_TEXEL_M", LAMP_MAP_TEXEL_M), ("LK_LAMP_MAP_ORIGIN_M", LAMP_MAP_ORIGIN_M)] {
             assert!(src.contains(&format!("const {k}: f32 = {v:?};")), "{k} is not {v}");
         }
@@ -3962,13 +4122,13 @@ mod market_lights_tests {
     fn the_light_params_are_the_gathers() {
         let f = crate::look::ShaderFeatures { supermarket: true, ..crate::look::ShaderFeatures::ALL };
         let src = crate::look::with_shader_features(f, || {
-            format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", include_str!("sky_common.wgsl"), super::sea_wgsl(), crate::shop_lights::wgsl() + &super::cine_lamps_wgsl(true) + &super::night_photometry_wgsl() + &super::lamp_bounce_wgsl() + &super::lamp_units_wgsl(), crate::look::sf_select(include_str!("sky_lights.wgsl")))
+            format!("{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}", crate::wgsl!("sky_common.wgsl"), super::sea_wgsl(), crate::shop_lights::wgsl() + &super::cine_lamps_wgsl(true) + &super::night_photometry_wgsl() + &super::lamp_bounce_wgsl() + &super::lamp_units_wgsl(), crate::look::sf_select(crate::wgsl!("sky_lights.wgsl")))
         });
         let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
         let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("LtParams")).expect("LtParams");
         let naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
         assert_eq!(span as usize, std::mem::size_of::<super::LtParams>());
-        let off = crate::look::with_shader_features(crate::look::ShaderFeatures::ALL, || crate::look::sf_select(include_str!("sky_lights.wgsl")));
+        let off = crate::look::with_shader_features(crate::look::ShaderFeatures::ALL, || crate::look::sf_select(crate::wgsl!("sky_lights.wgsl")));
         assert!(!off.contains("interior: vec4<f32>"));
         assert_eq!(std::mem::offset_of!(super::LtParams, interior) + 16, std::mem::size_of::<super::LtParams>(), "the row is last");
     }
@@ -3983,14 +4143,14 @@ mod night_lights_core_tests {
         let src = crate::look::with_shader_features(f, || {
             format!(
                 "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
-                include_str!("sky_common.wgsl"),
+                crate::wgsl!("sky_common.wgsl"),
                 sea_wgsl(),
                 crate::shop_lights::wgsl()
                     + &cine_lamps_wgsl(f.cinematic)
                     + &night_photometry_wgsl()
                     + &lamp_bounce_wgsl()
                     + &lamp_units_wgsl(),
-                crate::look::sf_select(include_str!("sky_lights.wgsl"))
+                crate::look::sf_select(crate::wgsl!("sky_lights.wgsl"))
             )
         });
         let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
@@ -4093,7 +4253,7 @@ mod tests {
 
     #[test]
     fn sky_volume_clouds_and_resolve_shaders_validate_and_respect_bindings() {
-        let (vol_src, _) = include_str!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
+        let (vol_src, _) = crate::wgsl!("sky_volume.wgsl").split_once("// ---- noise module").expect("noise marker");
         for (name, f) in [
             ("none", crate::look::ShaderFeatures::NONE),
             ("all", crate::look::ShaderFeatures::ALL),
@@ -4108,7 +4268,7 @@ mod tests {
         ] {
             crate::look::with_shader_features(f, || {
                 let common = crate::look::look_common_source();
-                let vm_src = format!("{common}\n{vol_src}\n{}", include_str!("sky_clouds.wgsl"));
+                let vm_src = format!("{common}\n{vol_src}\n{}", crate::wgsl!("sky_clouds.wgsl"));
                 let (vm, vinfo) = validate_wgsl(&format!("sky_volume+clouds ({name})"), &vm_src);
                 for ep in ["vol_main", "cl_shadow_main", "cl_shadow_full_main", "cl_refl_main", "cl_refl_full_main", "cl_refl_down_main"] {
                     assert!(vm.entry_points.iter().any(|e| e.name == ep), "missing entry point {ep}");
@@ -4137,25 +4297,25 @@ mod tests {
                         }
                     }
                 }
-                let rs_src = format!("{common}\n{}", crate::look::sf_select(include_str!("sky_resolve.wgsl")));
+                let rs_src = format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl")));
                 let (rm, _) = validate_wgsl(&format!("sky_resolve ({name})"), &rs_src);
                 assert!(rm.entry_points.iter().any(|e| e.name == "resolve_fs"));
             });
         }
         // Guard against regressions in our key Pillar 4C fixes:
-        let resolve = include_str!("sky_resolve.wgsl");
+        let resolve = crate::wgsl!("sky_resolve.wgsl");
         assert!(resolve.contains("rs_fallback_fog(dist, ray)"), "thin-geometry fallback fog must be wired in rs_volume");
-        let clouds = include_str!("sky_clouds.wgsl");
+        let clouds = crate::wgsl!("sky_clouds.wgsl");
         assert!(clouds.contains("vec3<f32>(1.16, 0.96, 0.62)"), "cl_refl altocumulus sunset tint must match sky_volume.wgsl");
     }
 
     #[test]
     fn pillar5_taa_polish_and_taau_validate_and_default_off() {
         let def = SkyOptions::default();
-        assert!(!def.taa_polish && (def.render_scale - 1.0).abs() < 1e-6 && !def.rcas && !def.auto_exposure_v2 && !def.dof && !def.motion_blur && !def.bloom_karis);
+        assert!(!def.taa_polish && (def.render_scale - 1.0).abs() < 1e-6 && !def.rcas && !def.auto_exposure_v2 && !def.dof && !def.motion_blur && !def.bloom_karis && !def.deck_sun && !def.ground_light && !def.cloud_fringe);
         assert!(!def.needs_post_hdr(), "medium default must not allocate post_hdr");
         let off = SkyOptions::off();
-        assert!(!off.taa_polish && (off.render_scale - 1.0).abs() < 1e-6 && !off.needs_post_hdr());
+        assert!(!off.taa_polish && (off.render_scale - 1.0).abs() < 1e-6 && !off.needs_post_hdr() && !off.deck_sun && !off.ground_light && !off.cloud_fringe);
 
         assert_eq!(taau_halton_phases(1.0), 8);
         assert_eq!(taau_halton_phases(0.75), 15);
@@ -4170,7 +4330,7 @@ mod tests {
         ] {
             crate::look::with_shader_features(f, || {
                 let common = crate::look::look_common_source();
-                let selected = crate::look::sf_select(include_str!("sky_resolve.wgsl"));
+                let selected = crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"));
                 assert_eq!(selected.contains("let taa_polish_on"), expect_polish, "{label}");
                 assert_eq!(selected.contains("let jit_px ="), expect_taau, "{label}");
                 let src = format!("{common}\n{selected}");
@@ -4191,6 +4351,29 @@ mod tests {
                 validate_wgsl(label, &src);
             });
         }
+    }
+
+    /// (`--far-haze`) the skyline aerial's day pull-back toward the sun only: the resolve
+    /// validates with the switch's code in (and with the air and the lens beside it); off, the
+    /// resolve's text is that of a feature set that never heard of the switch.
+    #[test]
+    fn the_far_haze_validates_and_is_as_before_without_it() {
+        let play = crate::look::ShaderFeatures { aaa_buildings: crate::look::AAA_ALL, cinematic: true, camera: true, camera_bits: crate::cine_post::CAM_BITS_ALL, taa_polish: true, ..crate::look::ShaderFeatures::ALL };
+        let resolve = |f: crate::look::ShaderFeatures| crate::look::with_shader_features(f, || format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"))));
+        let base = resolve(play);
+        assert_eq!(base, resolve(crate::look::ShaderFeatures { far_haze: false, far_filter: true, ..play }), "off: the resolve as before");
+        assert!(base.contains("let w = near_skyline * day_a * clear_air;\n") && !base.contains("rs_far_pull_back"));
+        for (label, f) in [("far haze", crate::look::ShaderFeatures { far_haze: true, ..play }), ("far haze + air lens", crate::look::ShaderFeatures { far_haze: true, air_lens: true, ..play })] {
+            let on = resolve(f);
+            assert!(on.contains("fn rs_far_pull_back(") && on.contains("return rs_far_pull_back(vol_in, w * sunward, sunward);"), "{label}");
+            let (m, _) = validate_wgsl(&format!("sky_resolve ({label})"), &on);
+            assert!(m.entry_points.iter().any(|e| e.name == "resolve_fs"), "{label}");
+        }
+        // the play look's medium: the measured clear day's column over its scale height is the
+        // visibility the far haze draws away from the sun (Koschmieder, 2 % contrast), about 39 km
+        let ext_km = eo_sky::frame::CLEAR_DAY_AOD_550 + 0.0137; // + Rayleigh at 550 nm (/km, sea level)
+        let v_km = 3.912 / ext_km;
+        assert!((36.0..42.0).contains(&v_km), "{v_km}");
     }
 
     #[test]
@@ -4268,6 +4451,171 @@ impl StationZone {
     }
 }
 
+/// Kill switch for underground station exterior-pass culling (`--no-underground-cull`
+/// restores rendering all exterior passes even while enclosed underground, for A/B testing).
+pub struct UndergroundCull;
+
+thread_local! {
+    static UNDERGROUND_CULL_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+impl UndergroundCull {
+    /// The switch (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-underground-cull";
+
+    /// Whether underground exterior-pass culling is enabled (true unless `--no-underground-cull`).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        UNDERGROUND_CULL_SCOPE.with(|s| s.get()).unwrap_or_else(|| *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH)))
+    }
+
+    /// Runs `body` with underground culling forced on or off on this thread (tests).
+    pub fn with<R>(on: bool, body: impl FnOnce() -> R) -> R {
+        let old = UNDERGROUND_CULL_SCOPE.with(|s| s.replace(Some(on)));
+        struct Restore(Option<bool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                UNDERGROUND_CULL_SCOPE.with(|s| s.set(self.0));
+            }
+        }
+        let _restore = Restore(old);
+        body()
+    }
+}
+
+/// One street-level stairwell / daylight opening of an underground station.
+#[derive(Clone, Debug)]
+pub struct UndergroundPortal {
+    /// Station-local `(u, v)` bounds of the stairwell roof cutout (`ring`), metres.
+    pub u_min: f32,
+    pub u_max: f32,
+    pub v_min: f32,
+    pub v_max: f32,
+    /// Street-level opening top and concourse floor heights (world y, metres).
+    pub top_y: f32,
+    pub floor_y: f32,
+}
+
+/// 3D geometric enclosure of an underground baked station (`--subway-art`), used to prove
+/// when exterior-only passes (water, exterior probes, clouds/sky volume, far city, sun shadows,
+/// exterior street props) cannot contribute a single pixel to the frame.
+#[derive(Clone, Debug)]
+pub struct UndergroundEnclosure {
+    /// Plan bounds of the underground station box (x, z), world metres.
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+    /// Station-local plan frame (`origin`, unit `u_axis` along station, unit `v_axis` across).
+    pub origin: [f32; 2],
+    pub u_axis: [f32; 2],
+    pub v_axis: [f32; 2],
+    /// Street surface datum over the station (world y, metres).
+    pub datum_y: f32,
+    /// Structural concourse roof slab height (world y, metres).
+    pub roof_y: f32,
+    /// Dropped concourse ceiling soffit height (world y, metres).
+    pub dropped_ceil_y: f32,
+    /// Concourse walking floor height (world y, metres).
+    pub concourse_floor_y: f32,
+    /// Every street-level stairwell opening connecting the concourse to Market Street.
+    pub portals: Vec<UndergroundPortal>,
+}
+
+/// Per-frame underground enclosure classification.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UndergroundFrame {
+    /// Camera is inside the station plan box and clearly below street level (`eye.y < datum_y - 2.0`).
+    /// Bay water/surf cannot be seen; new exterior scene-probe captures pause (front cube preserved).
+    pub below_street: bool,
+    /// `below_street` AND no street stairwell roof aperture can show sky/clouds/farshore/HLOD.
+    pub no_sky_portal: bool,
+    /// Camera is below the solid concourse floor slab (`eye.y < concourse_floor_y - 0.5`: Muni & BART).
+    /// Completely enclosed: suppresses exterior sun shadows, exterior street props, and above-roof city geometry.
+    pub deep_enclosed: bool,
+}
+
+fn portal_obb_in_frustum(
+    origin: [f32; 2],
+    u_axis: [f32; 2],
+    v_axis: [f32; 2],
+    u_range: [f32; 2],
+    v_range: [f32; 2],
+    y_range: [f32; 2],
+    planes: &[[f32; 4]; 6],
+) -> bool {
+    let mut corners = [[0.0f32; 3]; 8];
+    let mut idx = 0;
+    for &u in &u_range {
+        for &v in &v_range {
+            let x = origin[0] + u * u_axis[0] + v * v_axis[0];
+            let z = origin[1] + u * u_axis[1] + v * v_axis[1];
+            for &y in &y_range {
+                corners[idx] = [x, y, z];
+                idx += 1;
+            }
+        }
+    }
+    for p in planes {
+        if corners.iter().all(|c| p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] < 0.0) {
+            return false;
+        }
+    }
+    true
+}
+
+impl UndergroundEnclosure {
+    /// Classify a camera view against this station enclosure. Never culls street-level views
+    /// or stairwell views where the camera looks up through a concourse opening toward the sky.
+    pub fn classify(&self, eye: glam::Vec3, planes: &[[f32; 4]; 6]) -> UndergroundFrame {
+        if !UndergroundCull::wanted() {
+            return UndergroundFrame::default();
+        }
+        if eye.x < self.min[0] || eye.x > self.max[0] || eye.z < self.min[1] || eye.z > self.max[1] {
+            return UndergroundFrame::default();
+        }
+        if eye.y >= self.datum_y - 2.0 {
+            return UndergroundFrame::default();
+        }
+        let deep_enclosed = eye.y < self.concourse_floor_y - 0.5;
+        let dx = eye.x - self.origin[0];
+        let dz = eye.z - self.origin[1];
+        let eye_u = dx * self.u_axis[0] + dz * self.u_axis[1];
+        let eye_v = dx * self.v_axis[0] + dz * self.v_axis[1];
+        let no_sky_portal = if deep_enclosed {
+            true
+        } else {
+            // Exact conservative roof-aperture cone test in station-local `(u, v)`: a ray from `eye`
+            // to street level (`top_y`) can clear the solid concourse ceiling (`dropped_ceil_y`)
+            // only if `eye` lies inside the opening's oriented vertical-shaft cone (expanded by a
+            // 2.5 m safety margin) AND the padded oriented roof-aperture shaft intersects the frustum.
+            !self.portals.iter().any(|p| {
+                let shaft_h = (p.top_y - self.dropped_ceil_y).max(0.5);
+                let below_ceil = (self.dropped_ceil_y - eye.y).max(0.0);
+                let ratio = below_ceil / shaft_h;
+                let pad_u = ratio * (p.u_max - p.u_min) + 2.5;
+                let pad_v = ratio * (p.v_max - p.v_min) + 2.5;
+                let in_cone = eye.y >= self.dropped_ceil_y - 0.25
+                    || (eye_u >= p.u_min - pad_u
+                        && eye_u <= p.u_max + pad_u
+                        && eye_v >= p.v_min - pad_v
+                        && eye_v <= p.v_max + pad_v);
+                if !in_cone {
+                    return false;
+                }
+                portal_obb_in_frustum(
+                    self.origin,
+                    self.u_axis,
+                    self.v_axis,
+                    [p.u_min - 1.5, p.u_max + 1.5],
+                    [p.v_min - 1.5, p.v_max + 1.5],
+                    [self.dropped_ceil_y - 1.0, p.top_y + 2.0],
+                    planes,
+                )
+            })
+        };
+        UndergroundFrame { below_street: true, no_sky_portal, deep_enclosed }
+    }
+}
+
 #[cfg(test)]
 mod station_zone_tests {
     use super::*;
@@ -4283,5 +4631,65 @@ mod station_zone_tests {
         assert_eq!(z.target(outside, 1e-4), 1e-4, "outside the plan: as before");
         let mid = z.target(glam::Vec3::new(100.0, 2.4 - 2.0, 10.0), 1e-4);
         assert!(mid > 1e-4 && mid < 0.8, "down the stair: between ({mid})");
+    }
+
+    #[test]
+    fn underground_enclosure_protects_stairwells_and_culls_deep_levels() {
+        // 45-degree rotated station axis (matching Market Street's diagonal alignment) so we also
+        // verify that oriented `(u, v)` portals do not suffer world-AABB over-inflation.
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let origin = [100.0f32, -100.0f32];
+        let u_axis = [-s, s];
+        let v_axis = [-s, -s];
+        let to_world = |u: f32, v: f32, y: f32| {
+            glam::Vec3::new(origin[0] + u * u_axis[0] + v * v_axis[0], y, origin[1] + u * u_axis[1] + v * v_axis[1])
+        };
+        let enc = UndergroundEnclosure {
+            min: [-100.0, -300.0],
+            max: [300.0, 100.0],
+            origin,
+            u_axis,
+            v_axis,
+            datum_y: 2.0,
+            roof_y: 0.75,
+            dropped_ceil_y: -0.36,
+            concourse_floor_y: -3.96,
+            portals: vec![
+                UndergroundPortal { u_min: -5.5, u_max: 3.4, v_min: -14.1, v_max: -10.1, top_y: 1.84, floor_y: -3.96 },
+                UndergroundPortal { u_min: 15.4, u_max: 25.9, v_min: 8.9, v_max: 13.1, top_y: 2.17, floor_y: -3.96 },
+            ],
+        };
+        let look_at = |eye: glam::Vec3, target: glam::Vec3| {
+            let d = (target - eye).normalize();
+            let yaw = d.x.atan2(-d.z);
+            let pitch = d.y.clamp(-0.99, 0.99).asin();
+            let cam = crate::camera::Camera::new(eye, yaw, pitch, 16.0 / 9.0);
+            crate::camera::frustum_planes(cam.view_proj()).map(|p| p.to_array())
+        };
+        UndergroundCull::with(true, || {
+            // Street level & stairwell top: untouched.
+            let street_eye = to_world(0.0, -12.0, 3.6);
+            assert_eq!(enc.classify(street_eye, &look_at(street_eye, to_world(0.0, -12.0, -2.0))), UndergroundFrame::default());
+            // Standing near stairwell B2 looking up into the stairwell toward Market St & sky:
+            // must keep sky, clouds, farshore, HLOD & shadows ON!
+            let stair_eye = to_world(-2.0, -9.0, -2.3);
+            let f_stair = enc.classify(stair_eye, &look_at(stair_eye, to_world(-1.0, -12.0, 1.8)));
+            assert!(f_stair.below_street && !f_stair.no_sky_portal && !f_stair.deep_enclosed, "stairwell view keeps sky & shadows: {f_stair:?}");
+            // Walking along concourse centerline (v = 0) past diagonal side openings B2 & A2:
+            // roof slab blocks the sky aperture even on a 45-degree station!
+            let conc_eye = to_world(0.0, 0.0, -2.3);
+            let f_conc = enc.classify(conc_eye, &look_at(conc_eye, to_world(20.0, 0.0, -2.3)));
+            assert_eq!(f_conc, UndergroundFrame { below_street: true, no_sky_portal: true, deep_enclosed: false });
+            // Muni & BART platforms below concourse slab: fully enclosed.
+            let muni_eye = to_world(0.0, 0.0, -7.6);
+            assert_eq!(enc.classify(muni_eye, &look_at(muni_eye, to_world(20.0, 0.0, -7.6))), UndergroundFrame { below_street: true, no_sky_portal: true, deep_enclosed: true });
+            let bart_eye = to_world(0.0, 0.0, -12.8);
+            assert_eq!(enc.classify(bart_eye, &look_at(bart_eye, to_world(20.0, 0.0, -12.8))), UndergroundFrame { below_street: true, no_sky_portal: true, deep_enclosed: true });
+        });
+        // Kill switch restores all exterior passes everywhere.
+        UndergroundCull::with(false, || {
+            let bart_eye = to_world(0.0, 0.0, -12.8);
+            assert_eq!(enc.classify(bart_eye, &look_at(bart_eye, to_world(20.0, 0.0, -12.8))), UndergroundFrame::default());
+        });
     }
 }

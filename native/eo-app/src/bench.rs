@@ -467,7 +467,7 @@ fn subway_segment(world: &World, frames: usize, aspect: f32, far: f32) -> Option
         return None;
     }
     let elev = &world.elevation;
-    let b = eo_landmarks::subway_deck::build(eo_landmarks::subway::station(crate::station::STATION).ok()?, eo_landmarks::subway::dimensions().ok()?, &|x, z| elev.sample(x, z).unwrap_or(0.0)).ok()?;
+    let b = eo_landmarks::subway_deck::build_on_terrain(eo_landmarks::subway::station(crate::station::STATION).ok()?, eo_landmarks::subway::dimensions().ok()?, &|x, z| elev.sample(x, z).unwrap_or(0.0)).ok()?;
     let ramp = b.ramps.iter().find(|r| r.upper == 0)?;
     let eye = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32 + EYE_HEIGHT_M, p[2] as f32);
     let axis = {
@@ -693,7 +693,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         bounded_draws: args.bounded_draws,
         ..Default::default()
     };
+    // EO_GPU_GATE: the renderer builds beside other benches' turns; this one takes a turn to draw.
+    eo_render::gpu_turn::defer();
+    let t_ctx = Instant::now();
     let ctx = GpuContext::new(GpuContext::create_instance(&opts), None, opts)?;
+    crate::startup::phase("gpu: device", t_ctx);
     let (w, h) = (args.width, args.height);
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let t_r = Instant::now();
@@ -701,6 +705,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
     crate::perf_log::log_config("bench", &ctx, args, &renderer);
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
+    crate::startup::phase("gpu: renderer", t_r);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -820,6 +825,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args); // the null output (a bench never sounds); `--no-audio` for A/B
 
     // First frame: the load-time end point (footprints stand in for everything streamed).
+    eo_render::gpu_turn::take()?; // EO_GPU_GATE: everything drawn from here on is drawn in a turn
     {
         renderer.update(&ctx.queue, &first_cam);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -1007,7 +1013,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let mut standard_ran: Vec<&str> = vec![];
     let cw = COUNTER_WORDS as u64 * 4;
     let mut kit_after_paths = vec![];
-    for seg in &segs {
+    for (k, seg) in segs.iter().enumerate() {
+        if k > 0 {
+            eo_render::gpu_turn::pass(&ctx.device)?; // EO_GPU_GATE: another bench's path may run between two of ours
+        }
         // camera positions along the path; with `Pace::Realtime` the
         // drive's camera follows the wall clock and frames are rendered back
         // to back, so more frames than positions are drawn (up to `total`).
@@ -1201,6 +1210,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if !lighting_qsets.is_empty() {
                 renderer.set_lighting_timestamps(slot.map(|k| (lighting_qsets[k].clone(), lq * (i % TS_FRAMES) as u32)));
             }
+            renderer.arm_split_finish(); // (`--split-finish`; off: nothing) its parts finish on workers
             renderer.encode(&mut enc, attach, resolve, &targets.depth, ts);
             enc.copy_buffer_to_buffer(renderer.counter_buffer(), 0, &stats_buf, i as u64 * cw, cw);
             enc.copy_buffer_to_buffer(renderer.look.shadow_counter_buffer(), 0, &shadow_stats_buf, i as u64 * scw, scw);
@@ -1220,9 +1230,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if let Some((issued, slots)) = renderer.draw_range_stats() {
                 range_slots.push((issued as f64, slots as f64));
             }
-            let cmd = hitch::timed(hitch::Phase::Finish, || enc.finish());
+            let cmds = hitch::timed(hitch::Phase::Finish, || renderer.finish_frame(enc)); // (and the parts' workers)
             let t1 = Instant::now();
-            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, [cmd]))); // counted
+            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, cmds))); // counted
             let t2 = Instant::now();
             let c1 = hitch::thread_cycles();
             traces.push(FrameRecord { trace: hitch::take(), on_cpu_ms: hitch::on_cpu_ms(c0, c1), wait_ms, alloc, prepay: (prepay, prepay_ms, charged_ms) }); // + prepay
@@ -1354,9 +1364,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // each pass's serial share: its end minus the previous pass's end in the frame's
         // order (Apple GPUs start a pass's clock while earlier passes still run, so
         // begin-to-end windows overlap; the serial shares add up to the frame).
-        const SERIAL: [(&str, u32); 20] = [
+        const SERIAL: [(&str, u32); 21] = [
             ("cull", 0), ("shadow_cull", eo_render::look::Q_SHADOW_CULL), ("shadow_depth", eo_render::look::Q_SHADOW_DRAW), ("probe", eo_render::Q_PROBE),
-            ("cloud_shadow", eo_render::sky::Q_CLOUD_SHADOW), ("sky_lights", eo_render::sky::Q_SKY_LIGHTS), ("city", 2), ("pyramid_late_cull", eo_render::Q_OCCLUSION),
+            ("cloud_shadow", eo_render::sky::Q_CLOUD_SHADOW), ("sky_lights", eo_render::sky::Q_SKY_LIGHTS), ("liquid_sim", eo_render::Q_LIQUID_SIM), ("city", 2), ("pyramid_late_cull", eo_render::Q_OCCLUSION),
             ("late_city", eo_render::Q_LATE_DRAW), ("water_fft", eo_render::Q_WATER_FFT), ("water_copy_and_ppr", eo_render::Q_WATER_PPR), ("water_and_glass", eo_render::Q_WATER),
             ("ao", eo_render::look::Q_AO), ("sky_fx_and_velocity", eo_render::sky::Q_SKY_FX), ("sky_volume", eo_render::sky::Q_SKY_VOLUME), ("sky_resolve", eo_render::sky::Q_SKY_RESOLVE),
             ("sky_bloom", eo_render::sky::Q_SKY_BLOOM), ("wire_overlay", eo_render::Q_WIRE_OVERLAY), ("scene_meter", eo_render::Q_SCENE_METER), ("post", eo_render::look::Q_POST),
@@ -1679,7 +1689,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 over += 1;
                 // + the frame's marks and bytes by target
                 println!(
-                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      marks {:?}; bytes by target {:?}",
+                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      gpu serial {:?}\n      marks {:?}; bytes by target {:?}",
                     k + args.warmup,
                     frame_total[k],
                     cpu,
@@ -1702,6 +1712,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                             format!("; allocator blocks {b}, reserved {:.1} MB{}", res as f64 / 1e6, next.map(|(nb, nr)| format!(" (this frame: {:+} blocks, {:+.1} MB)", nb as i64 - b as i64, (nr as f64 - res as f64) / 1e6)).unwrap_or_default())
                         })
                         .unwrap_or_default(),
+                    // each pass's own share (its end minus the previous pass's end): Apple GPUs start a pass's
+                    // clock while earlier passes run, so the windows above overlap and the longest misleads.
+                    SERIAL.iter().zip(&serial).filter_map(|((n, _), v)| v.get(k).filter(|d| **d >= 0.05).map(|d| format!("{n} {d:.2}"))).collect::<Vec<_>>(),
                     r.trace.marks(),
                     r.trace.target_bytes(),
                 );
@@ -1877,6 +1890,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         }
         if let Some(r) = renderer.rt_shadow() {
             report["rt_shadow"] = r.stats().json();
+        }
+        if let Some(r) = renderer.rt_path_trace() {
+            report["rt_path_trace"] = r.stats().json();
         }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
@@ -2092,6 +2108,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "texture_arrays_used": true,
             "timestamp_query": ctx.timestamps,
             "wgpu_indirect_call_validation": args.indirect_validation,
+            "split_finish": args.split_finish,
             "timestamp_period_ns": period_ns,
         },
         "settings": {
@@ -2111,6 +2128,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadows": renderer.look.options.shadows,
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "stable_car_shadows": renderer.look.options.stable_car_shadows,
+            "liquid_physics": renderer.look.options.liquid_physics,
+            "liquid_micro": renderer.look.options.liquid_micro,
+            "aerial_ocean": (renderer.look.options.water_features & eo_render::water::FEAT_AERIAL_OCEAN) != 0,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
             "render_scale": renderer.look.effective_render_scale(),
@@ -2175,6 +2195,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "process_start_to_first_frame": first_frame_ms, "kit_bake_or_cache_read": ms.kit_bake_ms,
             "process_start_to_kit_maps_on_gpu": ms.kit_ready_at_ms, "process_start_to_all_models_resident": ms.all_resident_at_ms,
             "process_start_to_first_path_settled": streamed_ms,
+            // EO_GPU_GATE: time spent waiting for GPU turns (before the first frame and between paths), part of the times after the data and scene.
+            "gpu_turn_wait": eo_render::gpu_turn::wait_ms(),
+            // every start-up phase (`startup.rs`): its milliseconds and when it ended after process start
+            "phases": crate::startup::report(),
         },
         "segments": seg_reports,
         "budget_check": { "budget_ms": budget_ms, "enforced_on": STANDARD_SEGMENTS, "ran": standard_ran, "verdict": budget_verdict(&standard_ran, &budget_failures), "rule": "median frame total (CPU pump+encode+submit + GPU) under the budget", "failures": budget_failures },
@@ -2205,8 +2229,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the count emulation (no MULTI_DRAW_INDIRECT_COUNT): what every list drew against its count.
         for s in c.stats() {
             println!(
-                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound), {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
-                s.label, s.readbacks, s.overflows, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
+                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound; {} recovered from the window), {} recovery culls waited for, {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
+                s.label, s.readbacks, s.overflows, s.window_recoveries, s.recovery_syncs, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
             );
         }
     }
@@ -2232,6 +2256,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["lighting"] = crate::quality::lighting_json(args);
     out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
     out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
+    out["traced_windows"] = serde_json::json!(eo_render::rt_reflect::traced_windows_from_args()); // the windows the traced glass meets (`--traced-windows`)
+    out["car_rt"] = serde_json::json!(eo_render::agents::car_rt()); // the near cars' traced reflections (`--car-rt`)
+    out["car_rt_maps"] = serde_json::json!(eo_render::agents::car_rt_maps()); // their paint from per-car traced maps (`--car-rt-maps`)
     out["rt_shadows"] = serde_json::json!(args.look.rt_shadows); // primary hardware RT sun shadows (`--rt-shadows`)
     out["rt_local_lights"] = serde_json::json!(args.look.rt_local_lights); // real `lt_frame` local lights inside `RtScene` (`--rt-local-lights`)
     out["neon_lights"] = serde_json::json!(args.look.sky.neon_lights); // analytical neon sign local lights & wet streaks (`--neon-lights`)
@@ -2263,13 +2290,20 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
+    out["smooth_curb_step"] = serde_json::json!(crate::smooth_curb_step()); // smooth angled pedestrian curb traversal (`--smooth-curb-step`)
+    out["sidewalk_blend"] = serde_json::json!(eo_street::options::sidewalk_blend()); // walkable sidewalk-to-ground blending (`--sidewalk-blend`)
+    out["driveway_cuts"] = serde_json::json!(eo_street::options::driveway_cuts()); // 3D depressed driveway & lot curb cuts (`--driveway-cuts`)
+    out["real_paving"] = serde_json::json!(eo_street::options::real_paving() || eo_render::street_pbr::real_paving()); // 3-tier 4K CC0 paving materials (`--real-paving`)
     out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
     out["car_signals"] = serde_json::json!(args.look.car_signals); // live vehicle signals & emergency strobes (`--car-signals`)
     out["injury_fx"] = serde_json::json!(args.look.injury_fx); // optional incident smoke/debris (`--no-injury-fx`)
     out["street_tapers"] = serde_json::json!(crate::street_tapers()); // the kerbs tapered at plain joints (`--street-tapers`)
     out["market_brick"] = serde_json::json!(eo_street::options::market_brick()); // Market Street's surveyed brick footways (`--market-brick`)
+    out["urban_curb_edges"] = serde_json::json!(eo_street::options::urban_curb_edges()); // vertical concrete curb edges on paved sidewalks (`--urban-curb-edges`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["bike_lane_green"] = serde_json::json!(eo_street::options::bike_lane_green()); // their green at the standards' colour (`--bike-lane-green`)
+    out["white_posts"] = serde_json::json!(eo_render::weathering::white_posts()); // their tubular markers white (`--white-posts`)
+    out["matte_lane_paint"] = serde_json::json!(eo_render::weathering::matte_lane_paint()); // a wide coloured surfacing matte (`--matte-lane-paint`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
     out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
@@ -2695,8 +2729,9 @@ pub(crate) fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std:
 fn draw(ctx: &GpuContext, renderer: &Renderer, attach: &wgpu::TextureView, resolve: Option<&wgpu::TextureView>, depth: &wgpu::TextureView, cam: &Camera) {
     renderer.update(&ctx.queue, cam);
     let mut enc = ctx.device.create_command_encoder(&Default::default());
+    renderer.arm_split_finish(); // (`--split-finish`; off: nothing) the captures take the frame loops' path
     renderer.encode(&mut enc, attach, resolve, depth, None);
-    eo_render::pace::submit(&ctx.queue, [enc.finish()]); // counted
+    eo_render::pace::submit(&ctx.queue, renderer.finish_frame(enc)); // counted
 }
 
 /// The offscreen colour target read back, tightly packed RGBA8 rows.

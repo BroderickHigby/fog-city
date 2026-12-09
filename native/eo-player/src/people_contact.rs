@@ -145,7 +145,10 @@ impl WalkingBody {
             } else {
                 pair.collider1
             };
-            let groups = physics.colliders[other].collision_groups().memberships;
+            // A collider removed since the last physics step keeps its pair until
+            // the next one: skip it, as traffic_contact does.
+            let Some(other) = physics.colliders.get(other) else { continue };
+            let groups = other.collision_groups().memberships;
             if groups.contains(layer::VEHICLE) && pair.total_impulse_magnitude() > mass {
                 // A contact impulse changing speed by over 1 m/s interrupts the gait.
                 self.struck |= self.unbalanced == 0;
@@ -279,7 +282,7 @@ impl WalkingBody {
     }
 }
 
-fn around_vehicle(
+pub(crate) fn around_vehicle(
     physics: &PhysicsWorld,
     centre: Vector,
     goal: Vector,
@@ -347,6 +350,9 @@ impl WalkingBodies {
     }
     pub fn contains(&self, id: u64) -> bool {
         self.bodies.contains_key(&id)
+    }
+    pub(crate) fn body_handle(&self, id: u64) -> Option<RigidBodyHandle> {
+        self.bodies.get(&id).map(|b| b.handle)
     }
 
     /// (`--npc-interact`) The walkers the on-foot player bumped since the last call: (id, speed).
@@ -606,5 +612,39 @@ mod tests {
         let pushed_z = cw.walking_bodies.poses(&cw.physics).next().unwrap().1.feet[2];
         assert!(got_bump, "sprinting into the walker's body reports a bump");
         assert!(pushed_z > initial_z + 0.05, "the walker's body moves when shoved ({initial_z:.3} -> {pushed_z:.3})");
+    }
+
+    /// A collider removed between physics steps keeps its contact pair until the
+    /// next step; the walker step skips it instead of indexing a freed collider.
+    #[test]
+    fn a_collider_removed_between_steps_does_not_panic_the_walker_step() {
+        use std::sync::Arc;
+        let mut cw = CollisionWorld::new(Arc::new(Flat), Arc::new(BuildingSet::empty()), 0);
+        cw.lockstep = true;
+        cw.prepare_support(DVec3::ZERO, DVec3::new(0.0, 0.0, 6.0), 12.0);
+        let walker = |id: u64, z: f32| WalkerTarget {
+            id,
+            model: 1,
+            feet: [0.0, 0.0, z],
+            drawn: [0.0, 0.0, z],
+            scale: 1.0,
+            heading: 0.0,
+            phase: 0.0,
+            stride_m: 1.2,
+            speed: 0.0,
+        };
+        let targets = [walker(1, 1.3), walker(2, 1.6)];
+        let focus = Some(DVec3::ZERO);
+        for _ in 0..10 {
+            WalkingBodies::sync_with_focus(&mut cw, targets, focus);
+            cw.step_physics();
+        }
+        let gone = cw.walking_bodies.bodies[&2].collider;
+        let touching = cw.physics.narrow_phase.contact_pairs_with(cw.walking_bodies.bodies[&1].collider).any(|p| {
+            p.has_any_active_contact() && (p.collider1 == gone || p.collider2 == gone)
+        });
+        assert!(touching, "the two walkers touch before the removal");
+        cw.physics.remove_collider(gone);
+        cw.step_physics();
     }
 }

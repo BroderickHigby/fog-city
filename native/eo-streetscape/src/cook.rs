@@ -406,6 +406,7 @@ fn surface_kind_from_u8(v: u8) -> Result<SurfaceKind> {
         13 => SurfaceKind::Plaza,
         14 => SurfaceKind::BikeLane,
         15 => SurfaceKind::Median,
+        16 => SurfaceKind::Handrail,
         other => bail!("invalid SurfaceKind discriminant {other}"),
     })
 }
