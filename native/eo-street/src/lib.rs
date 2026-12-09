@@ -36,6 +36,7 @@ mod arterial_corner;
 mod pavement_overlap;
 mod paving;
 mod driveway;
+pub use driveway::{grouped_fit, set_grouped_fit};
 mod roadbed;
 mod continuous;
 pub mod seams;
