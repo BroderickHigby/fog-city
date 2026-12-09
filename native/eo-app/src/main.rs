@@ -932,6 +932,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-terrain-lod" => a.terrain_lod = false,
             "--no-kit" => a.kit = false,
             "--no-pavement-repairs" => {}, // applied before the game or capture constructs its street world
+            "--gutter-pan" => {}, // applied before the game or capture constructs its street world (eo-street `set_gutter_pan`)
             "--no-osm-way-tags" => {}, // applied before the city's roads and streets load (eo-data `way_traffic`)
             "--no-surveyed-junction" => {}, // read by StreetOptions::load
             "--no-streets" => a.streets = false,
@@ -3692,6 +3693,14 @@ fn main() -> Result<()> {
             anyhow::bail!("multiplayer uses the standard pavement geometry on both peers");
         }
         eo_street::options::set_pavement_repairs(false);
+    }
+    // `--gutter-pan`: the gutter pan from the standards table (2 ft at 8.33 %)
+    // instead of the options file's 0.45 m and 10 mm (eo-street `set_gutter_pan`).
+    if std::env::args_os().any(|a| a == "--gutter-pan") {
+        if std::env::args_os().any(|a| a == "--connect") {
+            anyhow::bail!("multiplayer uses the standard gutter geometry on both peers");
+        }
+        eo_street::options::set_gutter_pan(true);
     }
     // `--no-osm-way-tags`: the packed files' own road directions and lanes,
     // not the OSM table's (eo-data `way_traffic`). The server always uses the table.
