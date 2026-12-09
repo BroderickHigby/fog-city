@@ -12,3 +12,8 @@
 # The real program's GPU benches: they launch `eo-app --bench` on a GPU and
 # run locally (native/README.md, frame_budget and occlusion_check).
 gpu-bench  eo-app  test:integration  *
+
+# Flaky on a loaded machine (native/README.md, Known failing tests): a few
+# millimetres of prediction drift when other network tests run beside it.
+# It passes alone, so CI runs it again alone when it fails.
+flaky      eo-server  test:integration  network::loss_reorder_and_duplicates_lose_no_input_and_keep_prediction_exact

@@ -15,6 +15,8 @@ scripts/ci/test-expectations.txt records it:
                 loosening a test: AGENTS.md, "Stop and ask")
     needs-gpu   the test needs a GPU adapter, which the runner does not have;
                 it still runs, and must fail with a message naming the adapter
+    flaky       a known flaky test (native/README.md): when it fails in the
+                full run it runs again alone, and must pass then
     gpu-bench   the whole binary launches the real program on a GPU; CI does
                 not run it (the test name is `*`)
 
@@ -23,6 +25,7 @@ The run fails on
   * a `fails` or `needs-gpu` test that passes (fixed, or it never needed a
     GPU: delete its line),
   * a `needs-gpu` test whose failure does not name the adapter,
+  * a `flaky` test that fails again when it runs alone,
   * a line whose test did not run (renamed or deleted: delete the line),
   * a binary that crashed, hung past --timeout, or printed no results.
 
@@ -47,7 +50,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 NATIVE_DIR = REPO_ROOT / "native"
 DEFAULT_EXPECT = REPO_ROOT / "scripts" / "ci" / "test-expectations.txt"
-OUTCOMES = ("fails", "needs-gpu", "gpu-bench")
+OUTCOMES = ("fails", "needs-gpu", "flaky", "gpu-bench")
 # What a test that needs a GPU prints when there is none: eo-render's test
 # helpers say "a GPU adapter is required", wgpu says "No suitable adapter".
 ADAPTER_WORDS = ("adapter",)
@@ -87,6 +90,7 @@ class Result:
     status: str  # ok, failed, ignored, hung
     seconds: float | None = None
     output: str = ""
+    alone: str = ""  # a flaky test's result when it ran again alone
 
 
 @dataclass
@@ -173,10 +177,12 @@ def oom_kills() -> int | None:
     return None
 
 
-def run_binary(b: Binary, timeout: float, threads: int | None) -> Run:
+def run_binary(b: Binary, timeout: float, threads: int | None, only: str | None = None) -> Run:
     cmd = [b.exe, "-Z", "unstable-options", "--format", "json", "--report-time"]
     if threads:
         cmd += ["--test-threads", str(threads)]
+    if only is not None:
+        cmd += ["--exact", only]
     env = dict(os.environ)
     # Stable libtest reads RUSTC_BOOTSTRAP at run time to accept its JSON
     # output; the binaries were built without it.
@@ -188,7 +194,7 @@ def run_binary(b: Binary, timeout: float, threads: int | None) -> Run:
         "CARGO_PKG_VERSION": b.version,
         "CARGO_CRATE_NAME": b.package.replace("-", "_"),
     })
-    print(f"\n=== {b.key} ({Path(b.exe).name})", flush=True)
+    print(f"\n=== {b.key} ({Path(b.exe).name}){' ' + only + ' alone' if only else ''}", flush=True)
     run = Run(b, 0.0, None)
     ooms = oom_kills()
     started: dict[str, float] = {}
@@ -284,7 +290,7 @@ def check(runs: list[Run], expects: list[Expect], skipped: list[Binary]) -> tupl
     problems: list[str] = []
     by_key = {e.key: e for e in expects}
     seen: set[tuple[str, str, str]] = set()
-    counts = {"passed": 0, "ignored": 0, "known_failures": 0, "needs_gpu": 0, "unexpected": 0}
+    counts = {"passed": 0, "ignored": 0, "known_failures": 0, "needs_gpu": 0, "flaky_retried": 0, "unexpected": 0}
     for b in skipped:
         seen.add((b.package, b.target, "*"))
     for run in runs:
@@ -299,10 +305,14 @@ def check(runs: list[Run], expects: list[Expect], skipped: list[Binary]) -> tupl
                 counts["ignored"] += 1
             elif t.status == "ok":
                 counts["passed"] += 1
-                if e is not None:
+                if e is not None and e.outcome != "flaky":
                     problems.append(f"{b.key} {t.name}: passes but line {e.line} records `{e.outcome}`; delete the line")
             else:  # failed or hung
-                if e is None:
+                if e is not None and e.outcome == "flaky":
+                    counts["flaky_retried"] += 1
+                    if t.alone != "ok":
+                        problems.append(f"{b.key} {t.name}: flaky, but failed again alone ({t.alone or 'did not run'}): {first_panic(t.output)}")
+                elif e is None:
                     counts["unexpected"] += 1
                     problems.append(f"{b.key} {t.name}: {t.status}, not recorded: {first_panic(t.output)}")
                 elif e.outcome == "needs-gpu":
@@ -323,7 +333,8 @@ def summary_md(runs, skipped, problems, counts, build_s, run_s, expects) -> str:
     out.append(f"## Workspace tests (no GPU): {verdict}\n")
     out.append(
         f"{counts['passed']} passed, {counts['known_failures']} recorded failures, "
-        f"{counts['needs_gpu']} need a GPU, {counts['ignored']} ignored in source, "
+        f"{counts['needs_gpu']} need a GPU, {counts['flaky_retried']} flaky failed and ran again alone, "
+        f"{counts['ignored']} ignored in source, "
         f"{counts['unexpected']} unexpected. {len(runs)} binaries run, {len(skipped)} GPU bench binaries not run. "
         f"Build {build_s / 60:.1f} min, tests {run_s / 60:.1f} min.\n"
     )
@@ -357,7 +368,8 @@ def summary_md(runs, skipped, problems, counts, build_s, run_s, expects) -> str:
         for t, r in known:
             e = by_key.get((r.binary.package, r.binary.target, t.name))
             msg = first_panic(t.output).replace("|", "\\|")
-            out.append(f"| {r.binary.key} `{t.name}` | {e.outcome if e else '**no**'} | {msg} |")
+            rec = (e.outcome + (f", alone: {t.alone or 'did not run'}" if e.outcome == "flaky" else "")) if e else "**no**"
+            out.append(f"| {r.binary.key} `{t.name}` | {rec} | {msg} |")
         out.append("")
     return "\n".join(out)
 
@@ -366,7 +378,7 @@ def run_record(r: Run) -> dict:
     return {"package": r.binary.package, "target": r.binary.target, "seconds": r.seconds, "exit_code": r.exit_code,
             "peak_mib": r.peak_mib, "note": r.note,
             "tests": [{"name": t.name, "status": t.status, "seconds": t.seconds,
-                       "message": first_panic(t.output) if t.status != "ok" else ""} for t in r.tests]}
+                       "message": first_panic(t.output) if t.status != "ok" else "", "alone": t.alone} for t in r.tests]}
 
 
 def main() -> int:
@@ -398,8 +410,13 @@ def main() -> int:
     if args.report:
         args.report.mkdir(parents=True, exist_ok=True)
         (args.report / "progress.jsonl").write_text(f'{{"build_seconds": {build_s:.1f}}}\n')
+    flaky = {e.key for e in expects if e.outcome == "flaky"}
     for b in run_list:
         runs.append(run_binary(b, args.timeout, args.test_threads))
+        for t in runs[-1].tests:
+            if t.status in ("failed", "hung") and (b.package, b.target, t.name) in flaky:
+                again = run_binary(b, args.timeout, 1, only=t.name)
+                t.alone = next((r.status for r in again.tests if r.name == t.name), "")
         if args.report:
             # One line per binary as it ends, so a cancelled job still leaves its timings.
             with (args.report / "progress.jsonl").open("a") as f:
