@@ -119,7 +119,7 @@ folder):
 - **On every pull request**: the crates it changes and every workspace
   crate that depends on them (`python3 scripts/test-changed.py --list`),
   without the city-scale tests, those that took a minute or more in CI
-  (about 90 of 2,600; together nine tenths of the suite's time). A pull
+  (about 80 of 3,000; together nine tenths of the suite's time). A pull
   request that changes no crate runs no Rust tests; one that changes
   `scripts/ci/`, `scripts/test-changed.py` or the workflow tests every
   crate, still without the city-scale tests.
