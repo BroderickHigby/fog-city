@@ -31,6 +31,9 @@ until each side has two clean runs, at most --retries times.
 `run` appends `--out DIR/<side>-<n> --label <side>-<n>` to each command, runs the rounds
 in A B B A order (a drift over time lands on both sides alike) and then compares. Set
 EO_RUN_WRAPPER to a command that should start each run (a local queue or memory guard).
+With a wrapper, every run starts at once: the local wrapper gives eo-app turns on the GPU
+(EO_GPU_GATE, a bench path at a time), so the runs load together and never draw together.
+Without one they run one by one.
 A JSON or a directory of `bench-*.json` can stand for a run. Standard library only.
 """
 
@@ -44,6 +47,7 @@ import shlex
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # Settings two runs must share for their timings to be compared.
@@ -211,34 +215,72 @@ def report(res: dict, markdown: bool) -> str:
     return "\n".join(lines)
 
 
+def run_jobs(jobs: list[tuple[str, list[str], Path, Path]], together: bool = True) -> None:
+    """Run (label, cmd, dest, log) jobs: all at once when `together` (a run wrapper gives the
+    runs turns on the GPU, a path at a time, so none draws beside another), else one by one."""
+    running: list[tuple[str, subprocess.Popen, object]] = []
+    rcs: dict[str, int] = {}
+
+    def reap() -> None:
+        for job in running[:]:
+            rc = job[1].poll()
+            if rc is not None:
+                job[2].close()
+                rcs[job[0]] = rc
+                running.remove(job)
+
+    try:
+        for label, cmd, dest, log in jobs:
+            while running and not together:
+                reap()
+                if running:
+                    time.sleep(POLL_S)
+            print(f"bench_ab: {label}: {shlex.join(cmd)}", file=sys.stderr, flush=True)
+            f = open(log, "w")
+            running.append((label, subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT), f))
+        while running:
+            reap()
+            if running:
+                time.sleep(POLL_S)
+    except BaseException:
+        for job in running:
+            job[1].terminate()
+        raise
+    for label, _, dest, log in jobs:
+        # --check-max exits 1 on a worst-frame spike and still writes its result.
+        if not glob.glob(str(dest / "bench-*.json")):
+            raise SystemExit(f"bench_ab: {label} wrote no result (exit {rcs.get(label)}); see {log}")
+
+
+POLL_S = 2.0
+
+
 def run_ab(out: Path, base_cmd: str, new_cmd: str, rounds: int, retries: int = 2,
-           disturbed_ms: float = DISTURBED_MS) -> tuple[list[str], list[str]]:
+           disturbed_ms: float = DISTURBED_MS, overlap: bool = True) -> tuple[list[str], list[str]]:
     wrapper = shlex.split(os.environ.get("EO_RUN_WRAPPER", ""))
     done = {"base": [], "new": []}
 
-    def one(side: str, label: str, extra: list[str]) -> None:
-        dest = out / label
-        dest.mkdir(parents=True, exist_ok=True)
-        cmd = wrapper + shlex.split(base_cmd if side == "base" else new_cmd) + extra + ["--out", str(dest), "--label", label]
-        print(f"bench_ab: {label}: {shlex.join(cmd)}", file=sys.stderr, flush=True)
-        with open(out / f"{label}.log", "w") as log:
-            rc = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT)
-        # --check-max exits 1 on a worst-frame spike and still writes its result.
-        if not glob.glob(str(dest / "bench-*.json")):
-            raise SystemExit(f"bench_ab: {label} wrote no result (exit {rc}); see {out / (label + '.log')}")
-        done[side].append(str(dest))
+    def phase(order: list[tuple[str, str]], extra: list[str]) -> None:
+        jobs = []
+        for side, label in order:
+            dest = out / label
+            dest.mkdir(parents=True, exist_ok=True)
+            cmd = wrapper + shlex.split(base_cmd if side == "base" else new_cmd) + extra + ["--out", str(dest), "--label", label]
+            jobs.append((label, cmd, dest, out / f"{label}.log"))
+        run_jobs(jobs, overlap and bool(wrapper))
+        for (side, _), job in zip(order, jobs):
+            done[side].append(str(job[2]))
 
-    for i in range(1, rounds + 1):
-        for side in (("base", "new") if i % 2 else ("new", "base")):
-            one(side, f"{side}-{i}", [])
+    phase([(side, f"{side}-{i}") for i in range(1, rounds + 1)
+           for side in (("base", "new") if i % 2 else ("new", "base"))], [])
     for k in range(1, retries + 1):
         res = compare([load_run(p) for p in done["base"]], [load_run(p) for p in done["new"]], disturbed_ms)
         again = [r["segment"] for r in res["segments"] if r.get("needs_rerun")]
         if not again:
             break
         print(f"bench_ab: GPU interference on {', '.join(again)}; running those paths again", file=sys.stderr, flush=True)
-        for side in (("new", "base") if k % 2 else ("base", "new")):
-            one(side, f"{side}-retry{k}", ["--segments", ",".join(again)])
+        phase([(side, f"{side}-retry{k}") for side in (("new", "base") if k % 2 else ("base", "new"))],
+              ["--segments", ",".join(again)])
     return done["base"], done["new"]
 
 
@@ -254,6 +296,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--new", required=True, help="the eo-app command with the change")
     r.add_argument("--rounds", type=int, default=2)
     r.add_argument("--retries", type=int, default=2, help="re-runs of paths left with fewer than two clean runs a side")
+    r.add_argument("--no-overlap", action="store_true",
+                   help="start each run only when the one before it has ended (with EO_RUN_WRAPPER set, "
+                        "every run starts at once by default)")
     for p in (c, r):
         p.add_argument("--md", action="store_true", help="Markdown table")
         p.add_argument("--disturbed-ms", type=float, default=DISTURBED_MS,
@@ -263,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "run":
         if a.rounds < 1:
             ap.error("--rounds must be at least 1")
-        a.base, a.new = run_ab(Path(a.out), a.base, a.new, a.rounds, a.retries, a.disturbed_ms)
+        a.base, a.new = run_ab(Path(a.out), a.base, a.new, a.rounds, a.retries, a.disturbed_ms, not a.no_overlap)
     res = compare([load_run(p) for p in a.base], [load_run(p) for p in a.new], a.disturbed_ms)
     print(report(res, a.md))
     if a.json:

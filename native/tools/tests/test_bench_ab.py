@@ -31,6 +31,48 @@ def run(path, segs, width=1920):
             "look": {"render_size": [1920, 1080]}, "segments": segs}
 
 
+class FakePopen:
+    """Stands in for subprocess.Popen: writes the run's result and ends after `polls` polls.
+    `alive` counts the runs not yet ended."""
+    alive = 0
+    most = 0
+    log = []
+
+    def __init__(self, cmd, stdout, stderr, write=None, polls=0):
+        self.label = cmd[cmd.index("--label") + 1]
+        self.left = polls
+        FakePopen.log.append(("start", self.label))
+        FakePopen.alive += 1
+        FakePopen.most = max(FakePopen.most, FakePopen.alive)
+        write(cmd)
+
+    def poll(self):
+        if self.left > 0:
+            self.left -= 1
+            return None
+        if self.left == 0:
+            self.left = -1
+            FakePopen.alive -= 1
+            FakePopen.log.append(("end", self.label))
+        return 1  # --check-max exits 1 on a spike and still writes its result
+
+    def terminate(self):
+        pass
+
+
+@contextlib.contextmanager
+def fake_runs(write, polls=0):
+    FakePopen.alive, FakePopen.most, FakePopen.log = 0, 0, []
+    orig, orig_poll = bench_ab.subprocess.Popen, bench_ab.POLL_S
+    bench_ab.subprocess.Popen = lambda cmd, stdout, stderr: FakePopen(cmd, stdout, stderr, write, polls)
+    bench_ab.POLL_S = 0
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            yield FakePopen
+    finally:
+        bench_ab.subprocess.Popen, bench_ab.POLL_S = orig, orig_poll
+
+
 class BenchAb(unittest.TestCase):
     def test_gpu_is_the_serial_sum_with_water_and_glass(self):
         s = seg("waterfront", {"city": 1.2, "water_and_glass": 1.3, "post": 0.5}, 1.8, used_split={"gpu_draw": 1.2})
@@ -94,45 +136,59 @@ class BenchAb(unittest.TestCase):
             self.assertTrue(bench_ab.load_run(d)["_path"].endswith("bench-x-1.json"))
 
     def test_rounds_alternate_a_b_b_a(self):
-        calls = []
         with tempfile.TemporaryDirectory() as d:
-            def fake_call(cmd, stdout, stderr):
-                out = cmd[cmd.index("--out") + 1]
-                calls.append(cmd[cmd.index("--label") + 1])
-                with open(os.path.join(out, "bench-x-1.json"), "w") as f:
+            def write(cmd):
+                with open(os.path.join(cmd[cmd.index("--out") + 1], "bench-x-1.json"), "w") as f:
                     json.dump(run("x", [seg("p", {"city": 1.0}, 1.0)]), f)
-                return 1  # --check-max exits 1 on a spike and still writes its result
-            orig = bench_ab.subprocess.call
-            bench_ab.subprocess.call = fake_call
-            try:
-                with contextlib.redirect_stderr(io.StringIO()):
-                    base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
-            finally:
-                bench_ab.subprocess.call = orig
-        self.assertEqual(calls, ["base-1", "new-1", "new-2", "base-2"])
+            with fake_runs(write) as fake:
+                base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
+        self.assertEqual([l for e, l in fake.log if e == "start"], ["base-1", "new-1", "new-2", "base-2"])
         self.assertEqual(len(base), 2)
         self.assertEqual(len(new), 2)
+
+    def test_without_a_wrapper_runs_go_one_by_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            def write(cmd):
+                with open(os.path.join(cmd[cmd.index("--out") + 1], "bench-x-1.json"), "w") as f:
+                    json.dump(run("x", [seg("p", {"city": 1.0}, 1.0)]), f)
+            with fake_runs(write, polls=3) as fake:
+                bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
+        self.assertEqual(fake.most, 1)
+        self.assertEqual(fake.log[:3], [("start", "base-1"), ("end", "base-1"), ("start", "new-1")])
+
+    def test_with_a_wrapper_every_run_starts_at_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            def write(cmd):
+                self.assertEqual(cmd[0], "queue")  # the wrapper starts each run
+                with open(os.path.join(cmd[cmd.index("--out") + 1], "bench-x-1.json"), "w") as f:
+                    json.dump(run("x", [seg("p", {"city": 1.0}, 1.0)]), f)
+            os.environ["EO_RUN_WRAPPER"] = "queue"
+            try:
+                with fake_runs(write, polls=3) as fake:
+                    base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
+                most, log = fake.most, list(fake.log)
+                with fake_runs(write, polls=3) as alone:
+                    bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2, overlap=False)
+            finally:
+                del os.environ["EO_RUN_WRAPPER"]
+        self.assertEqual(most, 4)
+        self.assertEqual([l for e, l in log[:4]], ["base-1", "new-1", "new-2", "base-2"])
+        self.assertEqual((len(base), len(new)), (2, 2))
+        self.assertEqual(alone.most, 1)  # --no-overlap
 
     def test_disturbed_paths_run_again_alone(self):
         calls = []
         gpu = {"base-1": 3.6, "new-1": 3.6, "new-2": 5.5, "base-2": 3.6, "new-retry1": 3.6, "base-retry1": 3.6}
         with tempfile.TemporaryDirectory() as d:
-            def fake_call(cmd, stdout, stderr):
+            def write(cmd):
                 label = cmd[cmd.index("--label") + 1]
                 segs = cmd[cmd.index("--segments") + 1] if "--segments" in cmd else "p,q"
                 calls.append((label, segs))
-                out = cmd[cmd.index("--out") + 1]
-                with open(os.path.join(out, "bench-x-1.json"), "w") as f:
+                with open(os.path.join(cmd[cmd.index("--out") + 1], "bench-x-1.json"), "w") as f:
                     json.dump(run(label, [seg(n, {"city": gpu[label] if n == "p" else 3.0}, 1.0) for n in segs.split(",")]), f)
-                return 0
-            orig = bench_ab.subprocess.call
-            bench_ab.subprocess.call = fake_call
-            try:
-                with contextlib.redirect_stderr(io.StringIO()):
-                    base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
+            with fake_runs(write):
+                base, new = bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 2)
                 res = bench_ab.compare([bench_ab.load_run(p) for p in base], [bench_ab.load_run(p) for p in new])
-            finally:
-                bench_ab.subprocess.call = orig
         self.assertEqual(calls[4:], [("new-retry1", "p"), ("base-retry1", "p")])
         self.assertEqual(len(calls), 6)  # clean after one retry: no second
         p = res["segments"][0]
@@ -140,6 +196,12 @@ class BenchAb(unittest.TestCase):
         self.assertEqual(p["disturbed"]["new"], [5.5])
         self.assertEqual(p["gpu"]["verdict"], "within noise")
 
+    def test_a_run_without_a_result_stops_the_ab(self):
+        with tempfile.TemporaryDirectory() as d:
+            with fake_runs(lambda cmd: None):
+                with self.assertRaises(SystemExit) as e:
+                    bench_ab.run_ab(bench_ab.Path(d), "eo-app --bench --no-x", "eo-app --bench", 1)
+        self.assertIn("base-1 wrote no result (exit 1)", str(e.exception))
 
 if __name__ == "__main__":
     unittest.main()
