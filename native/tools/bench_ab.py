@@ -13,7 +13,15 @@ on one computer that wait never ends. Two numbers per bench path hold up under l
           streaming pump: load stretches the median, rarely the fastest frame.
 
 The noise is measured, not assumed: with two or more runs a side, a path's noise is the
-largest spread between runs of one side, and a delta inside it is "within noise".
+largest spread between runs of one side, never less than a floor measured between runs of
+one build (GPU 0.2 ms, CPU 0.35 ms), and a delta inside it is "within noise".
+
+CPU load leaves the GPU number alone, but another process drawing on the GPU at the same
+time does not: measured 2026-12-08 on the M5 Ultra, clean repeats of a path agreed within
+0.15 ms while a second bench drawing alongside added 1.1 to 1.9 ms. Interference only adds
+time, so a run more than --disturbed-ms (0.5) above the lowest run of its side is set aside
+as disturbed. `run` then repeats just those paths (`--segments`, base and change again)
+until each side has two clean runs, at most --retries times.
 
   python3 native/tools/bench_ab.py compare --base A1.json A2.json --new B1.json B2.json
   python3 native/tools/bench_ab.py run --out DIR --rounds 2 \\
@@ -39,6 +47,11 @@ import sys
 from pathlib import Path
 
 # Settings two runs must share for their timings to be compared.
+DISTURBED_MS = 0.5  # between 0.15 ms (clean repeats) and 1.1 ms (least added by a second GPU process)
+# Two runs a side understate the noise. The floor is the largest difference between two runs
+# of one build measured on 2026-12-08 (M5 Ultra, five paths, alone and side by side), rounded
+# up: GPU 0.15 ms, CPU minimum 0.31 ms. Without it a build compared with itself read "saving".
+NOISE_FLOOR_MS = {"gpu": 0.2, "cpu": 0.35, "frame": 0.0}
 MATCH = (("adapter", "name"), ("settings", "width"), ("settings", "height"), ("settings", "msaa"),
          ("settings", "object_multiplier"), ("look", "render_size"), ("look", "render_scale"))
 
@@ -95,6 +108,14 @@ def spread(v: list[float]) -> float | None:
     return max(v) - min(v) if len(v) >= 2 else None
 
 
+def split_disturbed(vals: list[float], threshold: float) -> tuple[list[float], list[float]]:
+    """Clean runs and disturbed runs: interference only adds time, so measure from the lowest."""
+    if not vals:
+        return [], []
+    lo = min(vals)
+    return [v for v in vals if v - lo <= threshold], [v for v in vals if v - lo > threshold]
+
+
 def verdict(delta: float, noise: float | None) -> str:
     if noise is None:
         return "unmeasured"
@@ -119,18 +140,22 @@ def top_pass(base: list[dict], new: list[dict], name: str) -> tuple[str, float] 
     return max(moves, key=lambda kv: abs(kv[1])) if moves else None
 
 
-def compare(base: list[dict], new: list[dict]) -> dict:
+def compare(base: list[dict], new: list[dict], disturbed_ms: float = DISTURBED_MS) -> dict:
     names = [s["name"] for s in base[0]["segments"]]
     rows = []
     for name in names:
-        row = {"segment": name}
+        row = {"segment": name, "disturbed": {"base": [], "new": []}}
         for key, fn in (("gpu", gpu_ms), ("cpu", cpu_ms), ("frame", frame_ms)):
             a, b = side_values(base, name, fn), side_values(new, name, fn)
             if not a or not b:
                 row[key] = None
                 continue
+            if key == "gpu":
+                a, row["disturbed"]["base"] = split_disturbed(a, disturbed_ms)
+                b, row["disturbed"]["new"] = split_disturbed(b, disturbed_ms)
+                row["needs_rerun"] = bool(row["disturbed"]["base"] or row["disturbed"]["new"]) and (len(a) < 2 or len(b) < 2)
             na, nb = spread(a), spread(b)
-            noise = None if na is None or nb is None else max(na, nb)
+            noise = None if na is None or nb is None else max(na, nb, NOISE_FLOOR_MS[key])
             delta = statistics.median(b) - statistics.median(a)
             row[key] = {"base": statistics.median(a), "new": statistics.median(b), "delta": delta,
                         "noise": noise, "verdict": verdict(delta, noise)}
@@ -140,7 +165,7 @@ def compare(base: list[dict], new: list[dict]) -> dict:
             row["unloaded_frame_estimate_ms"] = row["gpu"]["new"] + row["cpu"]["new"]
             row["budget_ms"] = budget
         rows.append(row)
-    return {"base": [r["_path"] for r in base], "new": [r["_path"] for r in new],
+    return {"disturbed_ms": disturbed_ms,"base": [r["_path"] for r in base], "new": [r["_path"] for r in new],
             "mismatches": mismatches(base + new), "segments": rows}
 
 
@@ -155,15 +180,17 @@ def report(res: dict, markdown: bool) -> str:
     lines = []
     for m in res["mismatches"]:
         lines.append(f"WARNING: {m}")
-    head = ["Path", "GPU ms (serial sum)", "", "CPU ms (min)", "", "Most moved pass", "Frame median (load-sensitive)"]
+    head = ["Path", "GPU ms (serial sum)", "", "CPU ms (min)", "", "Most moved pass", "Set aside (GPU interference)", "Frame median (load-sensitive)"]
     body = []
     for r in res["segments"]:
         tp = r["top_pass"]
         over = r.get("unloaded_frame_estimate_ms", 0) >= r.get("budget_ms", float("inf"))
+        d = r["disturbed"]
+        aside = ", ".join(f"{side} {v:.2f}" for side in ("base", "new") for v in d[side]) or "-"
         body.append([r["segment"] + (" (over budget unloaded)" if over else ""),
                      fmt(r["gpu"]), r["gpu"]["verdict"] if r["gpu"] else "-",
                      fmt(r["cpu"]), r["cpu"]["verdict"] if r["cpu"] else "-",
-                     f"{tp[0]} {tp[1]:+.2f}" if tp else "-", fmt(r["frame"])])
+                     f"{tp[0]} {tp[1]:+.2f}" if tp else "-", aside, fmt(r["frame"])])
     if markdown:
         lines.append("| " + " | ".join(head) + " |")
         lines.append("|" + "---|" * len(head))
@@ -174,6 +201,9 @@ def report(res: dict, markdown: bool) -> str:
             lines.append("  ".join(str(x).ljust(w) for x, w in zip(row, widths)).rstrip())
     costs = [r["segment"] for r in res["segments"] if any(r[k] and r[k]["verdict"] == "cost" for k in ("gpu", "cpu"))]
     lines.append("")
+    rerun = [r["segment"] for r in res["segments"] if r.get("needs_rerun")]
+    if rerun:
+        lines.append(f"Fewer than two clean runs a side after interference: {', '.join(rerun)} (run them again)")
     if any(r["gpu"] and r["gpu"]["noise"] is None for r in res["segments"]):
         lines.append("Noise unmeasured: one run a side. Run two or more a side (run --rounds 2) for a verdict.")
     else:
@@ -181,17 +211,15 @@ def report(res: dict, markdown: bool) -> str:
     return "\n".join(lines)
 
 
-def run_ab(out: Path, base_cmd: str, new_cmd: str, rounds: int) -> tuple[list[str], list[str]]:
+def run_ab(out: Path, base_cmd: str, new_cmd: str, rounds: int, retries: int = 2,
+           disturbed_ms: float = DISTURBED_MS) -> tuple[list[str], list[str]]:
     wrapper = shlex.split(os.environ.get("EO_RUN_WRAPPER", ""))
-    order = []
-    for i in range(1, rounds + 1):
-        order += [("base", i), ("new", i)] if i % 2 else [("new", i), ("base", i)]
     done = {"base": [], "new": []}
-    for side, i in order:
-        label = f"{side}-{i}"
+
+    def one(side: str, label: str, extra: list[str]) -> None:
         dest = out / label
         dest.mkdir(parents=True, exist_ok=True)
-        cmd = wrapper + shlex.split(base_cmd if side == "base" else new_cmd) + ["--out", str(dest), "--label", label]
+        cmd = wrapper + shlex.split(base_cmd if side == "base" else new_cmd) + extra + ["--out", str(dest), "--label", label]
         print(f"bench_ab: {label}: {shlex.join(cmd)}", file=sys.stderr, flush=True)
         with open(out / f"{label}.log", "w") as log:
             rc = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -199,6 +227,18 @@ def run_ab(out: Path, base_cmd: str, new_cmd: str, rounds: int) -> tuple[list[st
         if not glob.glob(str(dest / "bench-*.json")):
             raise SystemExit(f"bench_ab: {label} wrote no result (exit {rc}); see {out / (label + '.log')}")
         done[side].append(str(dest))
+
+    for i in range(1, rounds + 1):
+        for side in (("base", "new") if i % 2 else ("new", "base")):
+            one(side, f"{side}-{i}", [])
+    for k in range(1, retries + 1):
+        res = compare([load_run(p) for p in done["base"]], [load_run(p) for p in done["new"]], disturbed_ms)
+        again = [r["segment"] for r in res["segments"] if r.get("needs_rerun")]
+        if not again:
+            break
+        print(f"bench_ab: GPU interference on {', '.join(again)}; running those paths again", file=sys.stderr, flush=True)
+        for side in (("new", "base") if k % 2 else ("base", "new")):
+            one(side, f"{side}-retry{k}", ["--segments", ",".join(again)])
     return done["base"], done["new"]
 
 
@@ -213,15 +253,18 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--base", required=True, help="the eo-app command without the change")
     r.add_argument("--new", required=True, help="the eo-app command with the change")
     r.add_argument("--rounds", type=int, default=2)
+    r.add_argument("--retries", type=int, default=2, help="re-runs of paths left with fewer than two clean runs a side")
     for p in (c, r):
         p.add_argument("--md", action="store_true", help="Markdown table")
+        p.add_argument("--disturbed-ms", type=float, default=DISTURBED_MS,
+                       help="a run this far above its side's lowest is set aside as GPU interference")
         p.add_argument("--json", help="also write the comparison here")
     a = ap.parse_args(argv)
     if a.cmd == "run":
         if a.rounds < 1:
             ap.error("--rounds must be at least 1")
-        a.base, a.new = run_ab(Path(a.out), a.base, a.new, a.rounds)
-    res = compare([load_run(p) for p in a.base], [load_run(p) for p in a.new])
+        a.base, a.new = run_ab(Path(a.out), a.base, a.new, a.rounds, a.retries, a.disturbed_ms)
+    res = compare([load_run(p) for p in a.base], [load_run(p) for p in a.new], a.disturbed_ms)
     print(report(res, a.md))
     if a.json:
         with open(a.json, "w") as f:
