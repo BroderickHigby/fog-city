@@ -213,8 +213,49 @@ pub fn snap_with(w: &PropsWorld, x: f64, z: f64, edge_m: f64, post_r: f64, paved
             && free(x, z)
     };
     let clear_m = edge + limited;
-    if clear(x, z, clear_m) {
+    let listed_clear = clear(x, z, clear_m);
+    if listed_clear && !w.street.o.streetscape {
         return Some((x, z, 0.0));
+    }
+    // Under `--streetscape`, keep listed urban sign posts in the curbside furnishing zone
+    // (CA MUTCD 2A.16 `sign_lateral_typical`) aligned with meters, bins, and trees rather than
+    // accepting raw geocoded points stranded inland across the pedestrian clear path (`valencia_18th`).
+    let mut inland_in_walk = false;
+    if listed_clear && w.street.o.streetscape {
+        let cells = entry_cells(w);
+        let mut nearest_d_curb = f64::INFINITY;
+        let mut nearest_walk = 0.0f64;
+        if let Some(list) = cells.get(&((x / SNAP_CELL_M).floor() as i32, (z / SNAP_CELL_M).floor() as i32)) {
+            for &ei in list {
+                let e = &w.street.plan.entries[ei as usize];
+                for seg_pts in e.points.windows(2) {
+                    let (a, b) = (seg_pts[0], seg_pts[1]);
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let len2 = dx * dx + dz * dz;
+                    let t = if len2 > 1e-12 {
+                        (((x - a[0]) * dx + (z - a[1]) * dz) / len2).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let px = a[0] + dx * t;
+                    let pz = a[1] + dz * t;
+                    let d = (x - px).hypot(z - pz);
+                    let d_curb = d - e.half;
+                    if d_curb >= 0.0 && d_curb < nearest_d_curb {
+                        let len = len2.sqrt().max(1e-9);
+                        let lat = (x - px) * (-dz / len) + (z - pz) * (dx / len);
+                        nearest_d_curb = d_curb;
+                        nearest_walk = if lat >= 0.0 { e.walks[0] } else { e.walks[1] };
+                    }
+                }
+            }
+        }
+        let furnish_max = typical + edge + limited;
+        if nearest_d_curb.is_finite() && nearest_d_curb > furnish_max && nearest_d_curb < nearest_walk {
+            inland_in_walk = true;
+        } else {
+            return Some((x, z, 0.0));
+        }
     }
     let mut best: Option<(f64, f64, f64)> = None;
     // Ribbons whose padded box reaches the point (the JS buckets them by 32 m cells).
@@ -286,6 +327,9 @@ pub fn snap_with(w: &PropsWorld, x: f64, z: f64, edge_m: f64, post_r: f64, paved
                 }
             }
         }
+    }
+    if best.is_none() && inland_in_walk {
+        return Some((x, z, 0.0));
     }
     best
 }
@@ -510,33 +554,86 @@ impl PropsWorld {
     }
 }
 
-/// Map a procedural [`eo_data::street_contract::SignKind`] to the best matching face
-/// name in the compiled sign atlas (`w.js.signs.faces`).
-fn streetscape_sign_face_name(kind: eo_data::street_contract::SignKind) -> &'static str {
-    use eo_data::street_contract::SignKind;
-    match kind {
-        SignKind::Stop => "stop",
-        SignKind::AllWayPlaque => "allWay",
-        SignKind::OneWay { dir } if dir >= 0 => "oneWayRight",
-        SignKind::OneWay { .. } => "oneWayLeft",
-        SignKind::DoNotEnter => "doNotEnter",
-        SignKind::NoTurnOnRed => "noRightTurn",
-        SignKind::SpeedLimit { .. } => "speedLimit",
-        SignKind::PedestrianCrossing => "pedestrian",
-        SignKind::AdaParking => "disabledParking",
-        SignKind::FreewayEntrance => "guide",
-        SignKind::Yield
-        | SignKind::KeepRight
-        | SignKind::KeepLeft
-        | SignKind::TwoWayLeftTurn
-        | SignKind::LaneUse { .. } => "regulatory",
-        SignKind::Merge { .. }
-        | SignKind::LaneEnds { .. }
-        | SignKind::NoOutlet
-        | SignKind::RailCrossbuck
-        | SignKind::RoundaboutAhead
-        | SignKind::ClearanceMaxHeight { .. }
-        | SignKind::CurveAdvisory { .. } => "warning",
+/// Regional sign rendering profile derived purely from `StreetContract` (`SignKind` +
+/// `SignStyleFamily`) with zero hardcoded city-name branches:
+/// - `UsMutcd`: FHWA MUTCD rectangular regulatory, diamond warning, octagonal STOP
+/// - `UnVienna`: UN Vienna circular regulatory, equilateral-triangle warning, octagonal STOP
+/// - `UkTsrgd`: UK TSRGD circular regulatory, triangular warning/give-way, LHT left-verge placement
+/// - `JapanMlit`: Japan MLIT inverted-triangle red STOP (`tomare`), circular regulatory, diamond warning
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegionalSignProfile {
+    pub style: eo_data::street_contract::SignStyleFamily,
+    pub face: &'static str,
+    pub width_scale: f64,
+    pub height_scale: f64,
+}
+
+/// Map `(kind, style)` to the matching sign atlas face name across all 4 global style families.
+pub fn streetscape_sign_face_for_style(
+    kind: eo_data::street_contract::SignKind,
+    style: eo_data::street_contract::SignStyleFamily,
+) -> &'static str {
+    use eo_data::street_contract::{SignKind, SignStyleFamily};
+    match (kind, style) {
+        (SignKind::Stop, _) => "stop",
+        (SignKind::AllWayPlaque, _) => "allWay",
+        (SignKind::OneWay { dir }, _) if dir >= 0 => "oneWayRight",
+        (SignKind::OneWay { .. }, _) => "oneWayLeft",
+        (SignKind::DoNotEnter, _) => "doNotEnter",
+        (SignKind::NoTurnOnRed, _) => "noRightTurn",
+        (SignKind::SpeedLimit { .. }, _) => "speedLimit",
+        (SignKind::PedestrianCrossing, _) => "pedestrian",
+        (SignKind::AdaParking, _) => "disabledParking",
+        (SignKind::FreewayEntrance, _) => "guide",
+        (SignKind::KeepLeft, SignStyleFamily::UkTsrgd | SignStyleFamily::JapanMlit) => "regulatory",
+        (
+            SignKind::Yield
+            | SignKind::KeepRight
+            | SignKind::KeepLeft
+            | SignKind::TwoWayLeftTurn
+            | SignKind::LaneUse { .. },
+            _,
+        ) => "regulatory",
+        (
+            SignKind::Merge { .. }
+            | SignKind::LaneEnds { .. }
+            | SignKind::NoOutlet
+            | SignKind::RailCrossbuck
+            | SignKind::RoundaboutAhead
+            | SignKind::ClearanceMaxHeight { .. }
+            | SignKind::CurveAdvisory { .. },
+            _,
+        ) => "warning",
+    }
+}
+
+/// Resolve [`RegionalSignProfile`] purely from `SignKind` and `SignStyleFamily`.
+pub fn regional_sign_profile(
+    kind: eo_data::street_contract::SignKind,
+    style: eo_data::street_contract::SignStyleFamily,
+) -> RegionalSignProfile {
+    use eo_data::street_contract::{SignKind, SignStyleFamily};
+    let face = streetscape_sign_face_for_style(kind, style);
+    let (width_scale, height_scale) = match (style, kind) {
+        // US MUTCD: canonical rectangle/diamond/octagon plate aspect from SignSpec.
+        (SignStyleFamily::UsMutcd, _) => (1.0, 1.0),
+        // UN Vienna & UK TSRGD: circular speed/regulatory discs (1:1 aspect), triangular warnings.
+        (
+            SignStyleFamily::UnVienna | SignStyleFamily::UkTsrgd,
+            SignKind::SpeedLimit { .. } | SignKind::KeepRight | SignKind::KeepLeft | SignKind::DoNotEnter,
+        ) => (1.0, 1.0),
+        (SignStyleFamily::UnVienna | SignStyleFamily::UkTsrgd, SignKind::Yield) => (1.0, 0.88),
+        // Japan MLIT: distinctive inverted-triangle red STOP (`tomare`, 0.80 m side -> 0.88 height ratio)
+        // and compact circular regulatory / blue pedestrian discs.
+        (SignStyleFamily::JapanMlit, SignKind::Stop) => (1.0, 0.88),
+        (SignStyleFamily::JapanMlit, SignKind::SpeedLimit { .. } | SignKind::KeepLeft) => (0.92, 0.92),
+        _ => (1.0, 1.0),
+    };
+    RegionalSignProfile {
+        style,
+        face,
+        width_scale,
+        height_scale,
     }
 }
 
@@ -570,16 +667,37 @@ pub fn plan_streetscape_signs_clear(
     key: (i32, i32),
     existing_posts: &[crate::P2],
 ) -> Vec<Prop> {
-    use eo_data::street_contract::{SignKind, SignMountKind};
-
     if !w.street.o.streetscape || !w.street.o.procedural_signs {
         return Vec::new();
     }
+    let specs = w.street.streetscape_signs(key);
+    plan_streetscape_sign_specs_with(w, structures, &specs, existing_posts)
+}
+
+/// Convert a slice of [`eo_data::street_contract::SignSpec`] into regional `Prop` hardware
+/// (`UsMutcd`, `UnVienna`, `UkTsrgd`, `JapanMlit` — including LHT left-verge coordinates and
+/// facings emitted from `Rulebook::driving_side()`).
+pub fn plan_streetscape_sign_specs(
+    w: &PropsWorld,
+    specs: &[eo_data::street_contract::SignSpec],
+    existing_posts: &[crate::P2],
+) -> Vec<Prop> {
+    plan_streetscape_sign_specs_with(w, None, specs, existing_posts)
+}
+
+fn plan_streetscape_sign_specs_with(
+    w: &PropsWorld,
+    structures: Option<&eo_structures::StructureWorld>,
+    all_specs: &[eo_data::street_contract::SignSpec],
+    existing_posts: &[crate::P2],
+) -> Vec<Prop> {
+    use eo_data::street_contract::{SignKind, SignMountKind};
+
     // Grade-separated (`level_id != 0`) signs stay in the `StreetContract` for `eo-sim`, but
     // their decks are not drawn on the ground street tiles (`eo-structures` owns them, at its
     // own deck heights): a post seated at the contract's solved deck height would hang in the
     // air over the ground street, so only ground-level signs become props.
-    let specs: Vec<_> = w.street.streetscape_signs(key).into_iter().filter(|s| s.level_id == 0).collect();
+    let specs: Vec<_> = all_specs.iter().filter(|s| s.level_id == 0).collect();
     if specs.is_empty() {
         return Vec::new();
     }
@@ -621,15 +739,16 @@ pub fn plan_streetscape_signs_clear(
     let mut placed_stop_posts: Vec<([f64; 2], f64, f64)> = Vec::new(); // (xz, ground_y, bottom_m)
 
     for idx in order {
-        let spec = &specs[idx];
+        let spec = specs[idx];
         let x = spec.pos_3d[0];
         let z = spec.pos_3d[2];
         let is_overhead = matches!(
             spec.mount,
             SignMountKind::OverheadGantry | SignMountKind::MastArmMounted
         );
-        let mut pw = spec.plate_width_m.clamp(0.25, 2.4);
-        let mut ph = spec.plate_height_m.clamp(0.18, 1.8);
+        let profile = regional_sign_profile(spec.kind, spec.style);
+        let mut pw = (spec.plate_width_m * profile.width_scale).clamp(0.25, 2.4);
+        let mut ph = (spec.plate_height_m * profile.height_scale).clamp(0.18, 1.8);
         if !is_overhead && (pw > cap_w || ph > cap_h) {
             let s = (cap_w / pw.max(1e-6)).min(cap_h / ph.max(1e-6)).min(1.0);
             pw *= s;
@@ -637,7 +756,7 @@ pub fn plan_streetscape_signs_clear(
         }
         let bottom = spec.bottom_height_m.max(w.std.sign_mount_secondary_min);
         let top = bottom + ph;
-        let raw_face_name = streetscape_sign_face_name(spec.kind);
+        let raw_face_name = profile.face;
         // Never paint W17-1 `"SPEED HUMP"` (`"warning"` art) on major arterial intersections.
         let face_name = if raw_face_name == "warning" && is_major_arterial_at(w, x, z) {
             "regulatory"

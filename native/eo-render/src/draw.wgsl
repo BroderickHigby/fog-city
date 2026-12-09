@@ -738,7 +738,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     // Wide Embarcadero & plaza concrete promenades (where `kd < 0` or `length(g) < 0.3` skips
     // `sp_slabs`): organic, weathered slab-to-slab tonal variation & softly ragged damp expansion
     // joints (NEVER razor-straight uniform black CAD grid lines), plus natural patchy depressions.
-    if (SF_STREET_PBR && (cls == SC_FOOTWAY || cls == SC_RAMP) && cc0_p_plaza.w < 0.05 && sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && sp_pond_water <= -0.9) {
+    if (SF_STREET_PBR && (cls == SC_FOOTWAY || cls == SC_RAMP) && !ssl_no_slabs && cc0_p_plaza.w < 0.05 && sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && sp_pond_water <= -0.9) {
         let fw_p = wx_fw(dpx, dpy);
         let pitch_p = 1.60;
         // Subtle organic jitter so joints feel hand-tooled and weathered, never laser-ruled.

@@ -1960,4 +1960,369 @@ mod streetscape_hook_tests {
         assert!(hw.plates.iter().any(|p| p.face == 200), "101 NORTH guide plate must be emitted by hardware()");
         assert!(hw.plates.iter().any(|p| p.face == 201), "15'-5\" clearance plate must be emitted by hardware()");
     }
+
+    #[test]
+    fn embarcadero_teal_mast_arms_blades_and_valencia_sign_snap() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
+        let rings: Vec<Vec<[f64; 2]>> = city
+            .buildings
+            .iter()
+            .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+            .collect();
+        let ca = CaStandards::load(&paths).unwrap();
+        let std = Standards::load(&ca).unwrap();
+        let js = Arc::new(JsProps::load().unwrap());
+
+        let mut o = eo_street::StreetOptions::load().unwrap();
+        o.streetscape = true;
+        o.procedural_signs = true;
+        let lift = o.open_ground_lift;
+        let sw = Arc::new(StreetWorld::build(
+            o,
+            eo_street::StreetCity::load().unwrap(),
+            eo_street::Terrain { grid, carpet_lift: lift },
+            eo_street::BuildingIndex::new(rings),
+        ));
+        sw.prebuild_streetscape_topology(Some(&city));
+        let pw = PropsWorld::new(sw.clone(), js.clone(), std.clone());
+
+        // 1. Embarcadero & Mission verdigris/teal corridor + procedural SignArt fallback D3-1 blades.
+        assert!(signal_poles::is_embarcadero_teal_corridor(2357.4, -1738.2));
+        assert_eq!(signal_poles::finish_at(2357.4, -1738.2), 0);
+        let art = sign_atlas::art::SignArt::load_default()
+            .expect("SignArt::load_default() must succeed via fallback even without external/sign-art");
+        let legends = signals::name_sign_legends(&sw);
+        let arm_atlas = sign_atlas::arm_name_signs(&legends, &art, js.signs.faces.len(), std.overhead_name_cap)
+            .expect("arm_name_signs must cook green D3-1 overhead blades");
+        assert!(
+            arm_atlas.legends.iter().any(|l| l == "THE EMBARCADERO"),
+            "arm_name_signs must include THE EMBARCADERO"
+        );
+        assert!(
+            arm_atlas.legends.iter().any(|l| l == "MISSION ST"),
+            "arm_name_signs must include MISSION ST"
+        );
+        // Verify rendered RGBA actually contains FHWA green sheeting and white legend pixels.
+        let green_px = arm_atlas
+            .rgba
+            .chunks_exact(4)
+            .filter(|px| px[3] > 200 && px[1] > px[0].saturating_add(25) && px[1] > 60)
+            .count();
+        let white_px = arm_atlas
+            .rgba
+            .chunks_exact(4)
+            .filter(|px| px[3] > 200 && px[0] > 180 && px[1] > 180 && px[2] > 180)
+            .count();
+        assert!(green_px > 5000, "overhead D3-1 atlas must draw green reflective fields, got {green_px}");
+        assert!(white_px > 1000, "overhead D3-1 atlas must draw crisp white borders & legends, got {white_px}");
+
+        // Verify hardware() at Embarcadero & Mission tile (18, -14) emits finish-0 teal poles/arms
+        // AND overhead green street-name blade plates with brackets.
+        let sp = signal_poles::load(&paths.repo_root).unwrap();
+        let inv = js.signs.faces.len();
+        let ns = signal_poles::NameSigns {
+            faces: arm_atlas
+                .legends
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (l.clone(), ((inv + i) as u32, arm_atlas.sizes[i])))
+                .collect(),
+        };
+        let emb_tile = pw.plan_tile((18, -14));
+        let hw = signal_poles::hardware(
+            &emb_tile.props,
+            &emb_tile.fittings,
+            &sp.dims,
+            &signal_poles::Options {
+                variants: true,
+                name_signs: Some(&ns),
+                push_buttons: true,
+                pole_cut: true,
+                level_arm_diameter: true,
+                pull_boxes: true,
+                sign_channels: true,
+                cabinets: &[],
+            },
+        );
+        let emb_arm_finishes: Vec<u8> = emb_tile
+            .props
+            .iter()
+            .zip(&hw.replace)
+            .filter(|(p, _)| p.model == Model::MastArm && signal_poles::is_embarcadero_teal_corridor(p.pos[0], p.pos[2]))
+            .filter_map(|(_, rep)| rep.map(|pc| pc.finish))
+            .collect();
+        assert!(!emb_arm_finishes.is_empty(), "Embarcadero & Mission must have mast arms");
+        assert!(
+            emb_arm_finishes.iter().all(|&f| f == 0),
+            "all Embarcadero & Mission mast arms must take finish 0 (SF verdigris teal), got {emb_arm_finishes:?}"
+        );
+        assert!(
+            !hw.plates.is_empty(),
+            "Embarcadero & Mission hardware() must emit overhead green street-name blade plates"
+        );
+        let emb_face_idx = ns.faces.get("THE EMBARCADERO").map(|v| v.0);
+        let mis_face_idx = ns.faces.get("MISSION ST").map(|v| v.0);
+        assert!(
+            hw.plates
+                .iter()
+                .any(|pl| Some(pl.face) == emb_face_idx || Some(pl.face) == mis_face_idx),
+            "Embarcadero & Mission plates must include THE EMBARCADERO or MISSION ST"
+        );
+
+        // 2. Valencia & 18th (-2, 14): sign posts snap cleanly into the curbside furnishing zone
+        //    rather than standing inland in the pedestrian walkway.
+        let val_posts = signs::plan_posts(&pw, (-2, 14), true);
+        assert!(!val_posts.is_empty(), "Valencia & 18th (-2, 14) should place street signs");
+        let moved_posts = val_posts.iter().filter(|p| p.moved_m > 0.01).count();
+        assert!(
+            moved_posts > 0,
+            "Valencia & 18th inland/off-curb geocoded sign posts should snap cleanly into the curbside furnishing strip"
+        );
+    }
+
+    #[test]
+    fn m8_regional_signal_and_sign_style_matrix() {
+        use eo_data::standards::{DrivingSide, Rulebook, SignalPlacementStyle};
+        use eo_data::street_contract::{
+            SignKind, SignMountKind, SignSpec, SignStyleFamily, SignalHeadKind, SignalHeadSpec,
+        };
+
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let grid = Arc::new(eo_data::ElevationGrid::load(&paths).unwrap());
+        let mut o = eo_street::StreetOptions::load().unwrap();
+        o.streetscape = true;
+        o.procedural_signs = true;
+        let lift = o.open_ground_lift;
+        let sw = Arc::new(StreetWorld::build(
+            o,
+            eo_street::StreetCity {
+                segments: vec![],
+                intersections: vec![],
+                crossings: vec![],
+                crossing_nodes: vec![],
+                continental: vec![],
+            },
+            eo_street::Terrain { grid, carpet_lift: lift },
+            eo_street::BuildingIndex::new(vec![]),
+        ));
+        let std = Standards::load(&CaStandards::load(&paths).unwrap()).unwrap();
+        let js = Arc::new(JsProps::load().unwrap());
+        let pw = PropsWorld::new(sw, js, std);
+
+        // Bundled Rulebooks verify zero hardcoded city-name dispatch: driving_side, sign_style,
+        // and signal_placement drive sign verge polarity and signal geometry directly.
+        let rb_us = Rulebook::bundled("us-ca-sf").unwrap();
+        let rb_eu = Rulebook::bundled("un-vienna-baseline").unwrap();
+        let rb_jp = Rulebook::bundled("jp-tokyo").unwrap();
+        assert_eq!(rb_us.driving_side(), DrivingSide::Right);
+        assert_eq!(rb_us.sign_style(), SignStyleFamily::UsMutcd);
+        assert_eq!(rb_us.signal_placement(), SignalPlacementStyle::FarSideMastArm);
+        assert_eq!(rb_eu.driving_side(), DrivingSide::Right);
+        assert_eq!(rb_eu.sign_style(), SignStyleFamily::UnVienna);
+        assert_eq!(rb_eu.signal_placement(), SignalPlacementStyle::NearSidePole);
+        assert_eq!(rb_jp.driving_side(), DrivingSide::Left);
+        assert_eq!(rb_jp.sign_style(), SignStyleFamily::JapanMlit);
+        assert_eq!(rb_jp.signal_placement(), SignalPlacementStyle::HorizontalOverhead);
+
+        // Matrix covering all 4 global families: UsMutcd (RHT), UnVienna (RHT), UkTsrgd (LHT), JapanMlit (LHT).
+        struct RegionCase {
+            name: &'static str,
+            driving_side: DrivingSide,
+            sign_style: SignStyleFamily,
+            signal_placement: SignalPlacementStyle,
+            head_kind: SignalHeadKind,
+            arm_length_m: f64,
+            lens_order: [u8; 3],
+            base_x: f64,
+        }
+        let cases = [
+            RegionCase {
+                name: "UsMutcd",
+                driving_side: DrivingSide::Right,
+                sign_style: SignStyleFamily::UsMutcd,
+                signal_placement: SignalPlacementStyle::FarSideMastArm,
+                head_kind: SignalHeadKind::VehicleVertical3,
+                arm_length_m: 6.0,
+                lens_order: [0, 1, 2],
+                base_x: 10.0,
+            },
+            RegionCase {
+                name: "UnVienna",
+                driving_side: DrivingSide::Right,
+                sign_style: SignStyleFamily::UnVienna,
+                signal_placement: SignalPlacementStyle::NearSidePole,
+                head_kind: SignalHeadKind::VehicleVertical3,
+                arm_length_m: 0.0,
+                lens_order: [0, 1, 2],
+                base_x: 40.0,
+            },
+            RegionCase {
+                name: "UkTsrgd",
+                driving_side: DrivingSide::Left,
+                sign_style: SignStyleFamily::UkTsrgd,
+                signal_placement: SignalPlacementStyle::NearSidePole,
+                head_kind: SignalHeadKind::VehicleVertical3,
+                arm_length_m: 0.0,
+                lens_order: [0, 1, 2],
+                base_x: 70.0,
+            },
+            RegionCase {
+                name: "JapanMlit",
+                driving_side: DrivingSide::Left,
+                sign_style: SignStyleFamily::JapanMlit,
+                signal_placement: SignalPlacementStyle::HorizontalOverhead,
+                head_kind: SignalHeadKind::VehicleHorizontal3,
+                arm_length_m: 5.5,
+                lens_order: [2, 1, 0], // Green-left / Yellow-center / Red-right
+                base_x: 100.0,
+            },
+        ];
+
+        for (idx, c) in cases.iter().enumerate() {
+            // Curb-side lateral sign offset mirrored purely by `DrivingSide::mirror_lateral`:
+            // +4.5 m (right verge) for RHT, -4.5 m (left verge) for LHT (UK & Japan).
+            let sign_lat = c.driving_side.mirror_lateral(4.5);
+            if c.driving_side == DrivingSide::Left {
+                assert!(sign_lat < 0.0, "{}: LHT sign must stand on left verge", c.name);
+            } else {
+                assert!(sign_lat > 0.0, "{}: RHT sign must stand on right verge", c.name);
+            }
+
+            let stop_prof = signs::regional_sign_profile(SignKind::Stop, c.sign_style);
+            assert_eq!(stop_prof.face, "stop", "{}: stop face", c.name);
+            let keep_kind = if c.driving_side == DrivingSide::Left {
+                SignKind::KeepLeft
+            } else {
+                SignKind::KeepRight
+            };
+            let keep_prof = signs::regional_sign_profile(keep_kind, c.sign_style);
+            assert_eq!(keep_prof.face, "regulatory", "{}: keep-side regulatory face", c.name);
+            if c.sign_style == SignStyleFamily::JapanMlit {
+                assert!(
+                    stop_prof.height_scale < stop_prof.width_scale,
+                    "Japan MLIT inverted-triangle STOP preserves triangular aspect ratio"
+                );
+            }
+
+            let sign_specs = vec![
+                SignSpec {
+                    id: (idx as u64) * 10 + 1,
+                    kind: SignKind::Stop,
+                    style: c.sign_style,
+                    mount: SignMountKind::NearSidePost,
+                    pos_3d: [c.base_x + sign_lat, 0.0, 20.0],
+                    face_yaw_rad: 0.0,
+                    bottom_height_m: 2.15,
+                    plate_width_m: 0.75,
+                    plate_height_m: 0.75,
+                    level_id: 0,
+                    corridor_id: 1,
+                    junction_id: Some(idx as u64 + 1),
+                    lane_ids: vec![1],
+                },
+                SignSpec {
+                    id: (idx as u64) * 10 + 2,
+                    kind: SignKind::SpeedLimit { value: 50, kmh: c.sign_style != SignStyleFamily::UsMutcd },
+                    style: c.sign_style,
+                    mount: SignMountKind::NearSidePost,
+                    pos_3d: [c.base_x + sign_lat, 0.0, 32.0],
+                    face_yaw_rad: 0.0,
+                    bottom_height_m: 2.15,
+                    plate_width_m: 0.60,
+                    plate_height_m: 0.60,
+                    level_id: 0,
+                    corridor_id: 1,
+                    junction_id: None,
+                    lane_ids: vec![1],
+                },
+                // Grade-separated deck sign must be suppressed on ground tiles.
+                SignSpec {
+                    id: (idx as u64) * 10 + 3,
+                    kind: SignKind::Yield,
+                    style: c.sign_style,
+                    mount: SignMountKind::NearSidePost,
+                    pos_3d: [c.base_x + sign_lat, 12.0, 44.0],
+                    face_yaw_rad: 0.0,
+                    bottom_height_m: 2.15,
+                    plate_width_m: 0.75,
+                    plate_height_m: 0.75,
+                    level_id: 1,
+                    corridor_id: 1,
+                    junction_id: None,
+                    lane_ids: vec![1],
+                },
+            ];
+            let sign_props = signs::plan_streetscape_sign_specs(&pw, &sign_specs, &[]);
+            let sign_plates: Vec<_> = sign_props.iter().filter(|p| p.model == Model::SignPlate).collect();
+            let sign_posts: Vec<_> = sign_props.iter().filter(|p| p.model == Model::SignPost).collect();
+            assert_eq!(sign_plates.len(), 2, "{}: ground-level STOP + SpeedLimit emitted", c.name);
+            assert_eq!(sign_posts.len(), 2, "{}: two ground sign posts emitted", c.name);
+            for post in &sign_posts {
+                let rel_x = post.pos[0] - c.base_x;
+                assert!(
+                    (rel_x - sign_lat).abs() < 1e-6,
+                    "{}: sign post preserved verge polarity ({rel_x} vs {sign_lat})",
+                    c.name
+                );
+            }
+
+            let sig_spec = SignalHeadSpec {
+                id: (idx as u64) + 100,
+                junction_id: (idx as u64) + 100,
+                kind: c.head_kind,
+                placement: c.signal_placement,
+                pole_pos_3d: [c.base_x + sign_lat, 0.0, 60.0],
+                head_pos_3d: [
+                    c.base_x + sign_lat - c.driving_side.sign() * c.arm_length_m,
+                    if c.arm_length_m > 0.3 { 5.6 } else { 2.8 },
+                    60.0,
+                ],
+                face_yaw_rad: 0.0,
+                arm_length_m: c.arm_length_m,
+                lens_order: c.lens_order,
+                lane_ids: vec![1],
+                phase_ids: vec![0],
+                level_id: 0,
+            };
+            let layout = signals::regional_signal_layout(&sig_spec);
+            assert_eq!(layout.lens_order, c.lens_order, "{}: lens order preserved", c.name);
+            let sig_props = signals::plan_streetscape_signal_specs(&pw, &[sig_spec]);
+            let poles: Vec<_> = sig_props.iter().filter(|p| p.model == Model::SignalPole).collect();
+            let arms: Vec<_> = sig_props.iter().filter(|p| p.model == Model::MastArm).collect();
+            let heads: Vec<_> = sig_props.iter().filter(|p| p.model == Model::SignalHead).collect();
+            assert_eq!(poles.len(), 1, "{}: 1 signal pole", c.name);
+            assert_eq!(heads.len(), 1, "{}: 1 signal head", c.name);
+            match c.signal_placement {
+                SignalPlacementStyle::FarSideMastArm => {
+                    assert_eq!(poles[0].variant, 1, "US tall mast pole");
+                    assert_eq!(arms.len(), 1, "US cantilevered mast arm");
+                    assert_eq!(heads[0].variant, 1, "US overhead head");
+                    assert_eq!(heads[0].scale, [1.0, 1.0, 1.0], "US vertical head");
+                }
+                SignalPlacementStyle::NearSidePole => {
+                    assert_eq!(poles[0].variant, 0, "{}: near-side pole", c.name);
+                    assert_eq!(arms.len(), 0, "{}: near-side omits mast arm", c.name);
+                    assert_eq!(heads[0].variant, 2, "{}: near-side head", c.name);
+                    assert_eq!(heads[0].scale, [1.0, 1.0, 1.0], "{}: vertical head", c.name);
+                }
+                SignalPlacementStyle::HorizontalOverhead => {
+                    assert_eq!(poles[0].variant, 1, "JP far-side tall mast pole");
+                    assert_eq!(arms.len(), 1, "JP mast arm");
+                    assert_eq!(heads[0].variant, 1, "JP overhead head");
+                    assert!(
+                        heads[0].scale[0] > heads[0].scale[1],
+                        "JP horizontal head wide aspect: {:?}",
+                        heads[0].scale
+                    );
+                    assert_eq!(
+                        layout.lens_order,
+                        [2, 1, 0],
+                        "JP horizontal head lens order must be Green-left / Yellow-center / Red-right"
+                    );
+                }
+            }
+        }
+    }
 }

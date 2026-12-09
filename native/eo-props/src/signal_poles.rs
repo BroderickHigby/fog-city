@@ -155,6 +155,15 @@ pub const GALVANISED_SHARE: f64 = 0.5;
 /// The size of the cells a finish is drawn by, so the poles of one junction mostly agree (m).
 pub const FINISH_CELL_M: f64 = 48.0;
 
+/// True when `(x, z)` lies on the Embarcadero waterfront corridor where signal poles & mast arms
+/// carry SF verdigris/teal painted finish (`0 = "painted"`, rendered in verdigris teal under
+/// `--streetscape-look`).
+pub fn is_embarcadero_teal_corridor(x: f64, z: f64) -> bool {
+    let s = eo_data::groundscale::scale();
+    let (fu, fv) = crate::embarcadero_props::ferry_uv(x, z);
+    fu >= -450.0 * s && fu <= 1200.0 * s && fv >= -35.0 * s && fv <= 95.0 * s
+}
+
 /// The finish (index into [`FINISHES`]) of a pole standing at (x, z).
 ///
 /// The Embarcadero waterfront corridor takes SF verdigris/teal painted signal poles & mast
@@ -163,9 +172,7 @@ pub const FINISH_CELL_M: f64 = 48.0;
 /// all other SF cells follow the deterministic 48 m spatial hash.
 pub fn finish_at(x: f64, z: f64) -> u8 {
     let s = eo_data::groundscale::scale();
-    // Embarcadero waterfront corridor (Ferry Building local frame scaled by `groundscale`).
-    let (fu, fv) = crate::embarcadero_props::ferry_uv(x, z);
-    if fu >= -450.0 * s && fu <= 1200.0 * s && fv >= -35.0 * s && fv <= 95.0 * s {
+    if is_embarcadero_teal_corridor(x, z) {
         return 0;
     }
     // US-101 / Cesar Chavez / Bayshore highway corridor ("Hairball").
@@ -600,11 +607,11 @@ pub fn hardware(props: &[Prop], fittings: &[crate::signals::Fitting], d: &Dims, 
                 // Fit long corridor street-name blades (e.g. "THE EMBARCADERO") cleanly into
                 // tighter mast-arm spans rather than dropping the overhead blade altogether.
                 let (w, h) = if avail < w0 {
-                    let s = (avail / w0).clamp(0.65, 1.0);
+                    let s = (avail / w0).clamp(0.45, 1.0);
                     if w0 * s > avail + 1e-6 {
                         continue;
                     }
-                    (w0 * s, h0 * s)
+                    (w0 * s, (h0 * s).max(0.32_f64.min(h0)))
                 } else {
                     (w0, h0)
                 };

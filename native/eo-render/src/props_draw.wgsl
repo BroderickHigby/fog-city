@@ -2958,6 +2958,44 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
         pr_crown_leaves(&s, in.local * inst.scale, dlx * inst.scale, dly * inst.scale, dpx, dpy);
     }
 // cr:end
+    // (`--streetscape-look`) Embarcadero waterfront SF verdigris/teal enamel paint on finish-0
+    // traffic-signal poles, mast arms, arm roots/tips & head mounts (matching `lampEmbarcadero-v1.glb`
+    // while preserving every baked Blender weathering/bolt/rust detail), plus crisp brushed-aluminum
+    // sign backs. Compiled out completely when `SF_STREETSCAPE_LOOK` is false.
+    if (SF_STREETSCAPE_LOOK) {
+        let is_sp_painted = (inst.model == 0u || inst.model == 1u)
+            || (inst.model >= PR_SIGNAL_POLE_BASE && inst.model < PR_SIGNAL_POLE_BASE + PR_SIGNAL_POLE_PARTS);
+        if (is_sp_painted) {
+            let sp_part = select(0u, inst.model - PR_SIGNAL_POLE_BASE, inst.model >= PR_SIGNAL_POLE_BASE);
+            // Exclude zinc/concrete/controller hardware parts (`SignBracket=23`, `ButtonPipe=24..25`,
+            // `Cabinet=36`, `PullBox=37`, `SignChannel=38`).
+            let is_painted_body = (inst.model <= 1u) || (sp_part <= 22u) || (sp_part >= 26u && sp_part <= 35u);
+            if (is_painted_body) {
+                let d_emb = inst.pos.xz - PR_EMB_FERRY_NW;
+                let fu = dot(d_emb, PR_EMB_FERRY_U);
+                let fv = dot(d_emb, PR_EMB_FERRY_N);
+                if (fu >= -450.0 * PR_EMB_SCALE && fu <= 1200.0 * PR_EMB_SCALE && fv >= -35.0 * PR_EMB_SCALE && fv <= 95.0 * PR_EMB_SCALE) {
+                    let is_rust = s.albedo.r > s.albedo.b * 1.22;
+                    if (!is_rust) {
+                        let l_in = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+                        let l_rel = clamp(l_in / 0.072, 0.38, 1.75);
+                        // Weathered SF Embarcadero verdigris blue-green teal matching `lampEmbarcadero-v1.glb`.
+                        let teal_base = vec3<f32>(0.078, 0.205, 0.258);
+                        s.albedo = teal_base * l_rel;
+                        s.metal = clamp(max(s.metal, 0.24), 0.24, 0.42);
+                        s.rough = clamp(mix(s.rough, 0.46, 0.55), 0.34, 0.68);
+                    }
+                }
+            }
+        } else if (((m.flags & PR_PLATE) != 0u || inst.model == PR_SIGN_PLATE)
+            && dot(pr_rot(inst.yaw, vec3<f32>(0.0, 0.0, 1.0)), v) <= 0.0) {
+            // Mill-finish weathered aluminum sign back (prevent flat dark charcoal slab look).
+            let al_n = st_noise(in.world.xz * 18.0 + vec2<f32>(in.world.y * 12.0, 3.7));
+            s.albedo = max(s.albedo, vec3<f32>(0.22, 0.23, 0.24) * (0.90 + 0.18 * al_n));
+            s.metal = max(s.metal, 0.62);
+            s.rough = clamp(0.42 + 0.14 * al_n, 0.34, 0.68);
+        }
+    }
     s.rough = clamp(s.rough, 0.03, 1.0);
 // sf:CROWN+
     if ((m.flags & PR_LEAF) != 0u) {

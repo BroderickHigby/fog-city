@@ -4033,9 +4033,11 @@ fn ssl_walk(
         (*s).albedo = wa;
         (*s).ao = (*s).ao * (1.0 - 0.16 * j_soak * wet);
         // Wet broom-finish concrete stays rough (`0.44..0.64`) — never wet-wax mirror!
+        // Laid brick/granite pavers preserve their joint AO & stone roughness gradient in rain.
         let rough_n = st_noise(world.xz * 8.5 + vec2<f32>(3.3, 7.7));
         let wet_conc_r = mix(0.44, 0.62, rough_n * (1.0 - 0.35 * damp_edge));
-        (*s).rough = mix(wr, max(min(wr, wet_conc_r), 0.42), wet * 0.80);
+        let wet_laid_r = mix(max(wr * 0.66, 0.34), 0.88, smoothstep(0.84, 0.95, wr));
+        (*s).rough = mix(wr, select(max(min(wr, wet_conc_r), 0.42), wet_laid_r, rp_laid_paver), wet * 0.80);
     }
 }
 

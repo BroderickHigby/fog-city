@@ -1835,6 +1835,7 @@ pub fn cook_sign_atlases(js: &JsProps, fonts: &Fonts, street_names: &[String], s
 /// each face it marks `drawn` keeps the JS drawing with Overpass for its text,
 /// the blades are CA MUTCD D3-1 blades. Without `art`, today's drawings.
 pub fn cook_sign_atlases_with(js: &JsProps, fonts: &Fonts, street_names: &[String], sheet_legends: [&str; 2], art: Option<&art::SignArt>) -> Result<SignAtlases> {
+    let art = art.filter(|a| !a.is_fallback());
     let plan = plan_street_sign_atlas(street_names);
     let Some(art) = art else {
         return Ok(SignAtlases {
@@ -2048,6 +2049,7 @@ pub fn sign_atlas_cache_key(js: &JsProps, fonts: &Fonts, street_names: &[String]
 /// [`sign_atlas_cache_key`] with the art's digest (manifest and file
 /// digests) and the art modules' sources when the official art is used.
 pub fn sign_atlas_cache_key_with(js: &JsProps, fonts: &Fonts, street_names: &[String], sheet_legends: [&str; 2], art: Option<&art::SignArt>) -> String {
+    let art = art.filter(|a| !a.is_fallback());
     let plan = plan_street_sign_atlas(street_names);
     let mut k = Vec::new();
     k.extend_from_slice(SIGN_ATLAS_VERSION.as_bytes());
@@ -2171,7 +2173,7 @@ pub enum CacheOutcome {
 /// file verifies ([`art::SignArt::load_default`]), else the drawn faces.
 pub fn load_or_cook(cache_dir: &Path, js: &JsProps, fonts: &Fonts, street_names: &[String], sheet_legends: [&str; 2]) -> Result<(SignAtlases, CacheOutcome)> {
     let t = std::time::Instant::now();
-    let art = art::SignArt::load_default();
+    let art = art::SignArt::load_default().filter(|a| !a.is_fallback());
     let verify_ms = t.elapsed().as_secs_f64() * 1e3;
     let r = load_or_cook_with(cache_dir, js, fonts, street_names, sheet_legends, art.as_ref())?;
     eprintln!(

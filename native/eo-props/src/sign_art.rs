@@ -144,6 +144,8 @@ pub struct SignArt {
     pub calibration: Vec<(String, String, f64)>,
     /// SHA-256 over the manifest and every file digest (part of the atlas cache key).
     pub digest: String,
+    /// True when constructed via [`SignArt::load_fallback`] without `external/sign-art`.
+    fallback: bool,
 }
 
 fn colour(s: &str) -> Result<[u8; 4]> {
@@ -186,23 +188,82 @@ impl SignArt {
         }
         let regular = font("regular")?;
         let regular_strokes = stroke_shares(&regular)?;
-        let mut art = SignArt { root: root.to_path_buf(), svgs, fonts, bold: font("bold")?, semibold: font("semibold")?, regular, regular_strokes, palette, series: HashMap::new(), calibration: vec![], digest: sha256_hex(&d) };
+        let mut art = SignArt { root: root.to_path_buf(), svgs, fonts, bold: font("bold")?, semibold: font("semibold")?, regular, regular_strokes, palette, series: HashMap::new(), calibration: vec![], digest: sha256_hex(&d), fallback: false };
         art.calibrate(&man.raw["seriesCalibration"])?;
         Ok(art)
     }
 
-    /// [`SignArt::load`] from [`root`]; None (and one line on stderr) when the
-    /// folder is missing or any file fails its check: the drawings stay.
+    /// True when this instance is the built-in procedural fallback (no `external/sign-art` SVGs).
+    pub fn is_fallback(&self) -> bool {
+        self.fallback
+    }
+
+    /// Procedural fallback [`SignArt`] using system sans-serif fonts (or the bundled fallback font)
+    /// and the tracked FHWA palette from `sign-art-manifest.json`, so overhead green CA MUTCD D3-1
+    /// street-name blades (`"The Embarcadero"`, `"Mission St"`, etc.) and highway guide/clearance
+    /// plates always render crisply even when optional `external/sign-art` downloads are absent.
+    pub fn load_fallback() -> Option<Self> {
+        const FALLBACK_FONT: &[u8] = include_bytes!("../../assets/fonts/kenpixel.ttf");
+        let (fonts, reg_bytes, bold_bytes) = match Fonts::system() {
+            Ok(f) => {
+                let rb = std::fs::read(&f.regular_file).ok()?;
+                let bb = std::fs::read(&f.bold_file).ok()?;
+                (f, rb, bb)
+            }
+            Err(_) => {
+                let f = Fonts::from_bytes(
+                    FALLBACK_FONT.to_vec(),
+                    FALLBACK_FONT.to_vec(),
+                    PathBuf::from("builtin:kenpixel.ttf"),
+                    PathBuf::from("builtin:kenpixel.ttf"),
+                )
+                .ok()?;
+                (f, FALLBACK_FONT.to_vec(), FALLBACK_FONT.to_vec())
+            }
+        };
+        let man = Manifest::get();
+        let mut palette = HashMap::new();
+        if let Some(obj) = man.raw["palette"].as_object() {
+            for (k, v) in obj {
+                if let Ok(c) = colour(v["hex"].as_str().unwrap_or_default()) {
+                    palette.insert(k.clone(), c);
+                }
+            }
+        }
+        let regular = FontVec::try_from_vec(reg_bytes).ok()?;
+        let bold = FontVec::try_from_vec(bold_bytes.clone()).ok()?;
+        let semibold = FontVec::try_from_vec(bold_bytes).ok()?;
+        let regular_strokes = stroke_shares(&regular).unwrap_or([0.12, 0.12]);
+        let digest = sha256_hex(format!("fallback:{}:{}", MANIFEST_JSON.len(), fonts.digest).as_bytes());
+        Some(SignArt {
+            root: PathBuf::from("builtin:fallback"),
+            svgs: HashMap::new(),
+            fonts,
+            bold,
+            semibold,
+            regular,
+            regular_strokes,
+            palette,
+            series: HashMap::new(),
+            calibration: vec![],
+            digest,
+            fallback: true,
+        })
+    }
+
+    /// [`SignArt::load`] from [`root`]; when the external sign-art folder is missing or unverified,
+    /// returns [`SignArt::load_fallback`] so overhead D3-1 street-name blades still cook cleanly
+    /// while inventory sign atlases keep their drawn faces (`is_fallback()`).
     pub fn load_default() -> Option<Self> {
         let Some(r) = root() else {
-            eprintln!("eo-props: official sign art not used (no sign art folder: {}); the sign atlases keep the drawn faces", eo_data::external::SIGN_ART.looked_in());
-            return None;
+            eprintln!("eo-props: official sign art not used (no sign art folder: {}); using procedural D3-1 blade fallback", eo_data::external::SIGN_ART.looked_in());
+            return Self::load_fallback();
         };
         match Self::load(&r) {
             Ok(a) => Some(a),
             Err(e) => {
-                eprintln!("eo-props: official sign art not used ({e:#}); the sign atlases keep the drawn faces (fetch it with `python3 scripts/setup-assets.py --only sign-art`, or point EO_SIGN_ART_ROOT at a copy)");
-                None
+                eprintln!("eo-props: official sign art not used ({e:#}); using procedural D3-1 blade fallback (fetch full set with `python3 scripts/setup-assets.py --only sign-art`, or point EO_SIGN_ART_ROOT at a copy)");
+                Self::load_fallback()
             }
         }
     }
@@ -859,6 +920,23 @@ impl SignArt {
     }
 
     fn blade_geometry(&self) -> Result<Blade> {
+        if self.fallback {
+            // CA MUTCD / FHWA D3-1a overhead street-name blade proportions using the tracked
+            // FHWA palette (`#006f53` green field, `#ffffff` border & mixed-case legend).
+            let green = self.colour("green").unwrap_or([0, 111, 83, 255]);
+            let border = self.colour("white").unwrap_or([255, 255, 255, 255]);
+            return Ok(Blade {
+                green,
+                border,
+                inset: 0.0625,
+                outer_r: 0.125,
+                inner_r: 0.078,
+                cap: 0.56,
+                factor: 0.85,
+                margin: 0.14,
+                cap_offset: 0.0,
+            });
+        }
         let m = Manifest::get();
         let sn = &m.raw["streetName"];
         let svg = self.svg(sn["svg"].as_str().ok_or_else(|| anyhow!("streetName.svg"))?)?;

@@ -644,6 +644,67 @@ fn cross_street_legend_at(w: &PropsWorld, pos: P2, facing_u: P2) -> Option<Strin
     best.map(|(_, l)| l)
 }
 
+/// Pure regional signal hardware layout derived strictly from a `StreetContract`
+/// [`eo_data::street_contract::SignalHeadSpec`] (zero hardcoded city-name checks):
+/// - US MUTCD (`FarSideMastArm`): tall mast pole + mast arm + vertical overhead head (`[0, 1, 2]` R-Y-G)
+/// - UN Vienna / EU & UK TSRGD (`NearSidePole`): near-side pole, no mast arm, vertical pole head (`[0, 1, 2]` R-Y-G)
+/// - Japan MLIT (`HorizontalOverhead` + `VehicleHorizontal3`): tall mast pole + mast arm + horizontal
+///   overhead head (`[2, 1, 0]` Green-left / Yellow-center / Red-right)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegionalSignalLayout {
+    pub is_mast: bool,
+    pub has_mast_arm: bool,
+    pub head_variant: u16,
+    pub head_scale: [f32; 3],
+    pub lens_order: [u8; 3],
+}
+
+/// Resolve [`RegionalSignalLayout`] purely from `spec` (`placement`, `kind`, `arm_length_m`, `lens_order`).
+pub fn regional_signal_layout(spec: &eo_data::street_contract::SignalHeadSpec) -> RegionalSignalLayout {
+    use eo_data::standards::SignalPlacementStyle;
+    use eo_data::street_contract::SignalHeadKind;
+
+    let is_mast = matches!(
+        spec.placement,
+        SignalPlacementStyle::FarSideMastArm | SignalPlacementStyle::HorizontalOverhead
+    ) && spec.arm_length_m > 0.3;
+    let has_mast_arm = is_mast;
+    let (head_variant, head_scale, lens_order) = match spec.kind {
+        SignalHeadKind::PedCountdown => (0u16, [1.0; 3], [0, 1, 2]),
+        SignalHeadKind::VehicleHorizontal3 => {
+            // JP MLIT horizontal 3-lens overhead head (Green-left [2], Yellow-center [1], Red-right [0]).
+            let lo = if spec.lens_order == [0, 0, 0] { [2, 1, 0] } else { spec.lens_order };
+            (1u16, [1.25, 0.72, 1.0], lo)
+        }
+        SignalHeadKind::VehicleVertical3
+        | SignalHeadKind::ProtectedArrow4
+        | SignalHeadKind::BikeHead
+        | SignalHeadKind::TransitBar
+        | SignalHeadKind::RampMeter2 => {
+            let v: u16 = match spec.placement {
+                SignalPlacementStyle::NearSidePole => 2,
+                SignalPlacementStyle::FarSideMastArm | SignalPlacementStyle::HorizontalOverhead => {
+                    if spec.arm_length_m > 0.3 { 1 } else { 0 }
+                }
+            };
+            let sc = match spec.kind {
+                SignalHeadKind::BikeHead | SignalHeadKind::RampMeter2 => [0.75, 0.75, 0.75],
+                SignalHeadKind::ProtectedArrow4 => [1.0, 1.25, 1.0],
+                _ => [1.0; 3],
+            };
+            let lo = if spec.lens_order == [0, 0, 0] { [0, 1, 2] } else { spec.lens_order };
+            (v, sc, lo)
+        }
+    };
+    RegionalSignalLayout {
+        is_mast,
+        has_mast_arm,
+        head_variant,
+        head_scale,
+        lens_order,
+    }
+}
+
 /// Convert a slice of [`eo_data::street_contract::SignalHeadSpec`] into regional `Prop` hardware.
 pub fn plan_streetscape_signal_specs(
     w: &PropsWorld,
@@ -792,6 +853,7 @@ fn plan_streetscape_signal_specs_with(
 
         let node_xz = [px, pz];
         for h in group {
+            let layout = regional_signal_layout(h);
             let rel_y = (h.head_pos_3d[1] - h.pole_pos_3d[1]).max(if is_mast { 4.8 } else { 2.3 });
             let hx = h.head_pos_3d[0];
             let hz = h.head_pos_3d[2];
@@ -802,8 +864,8 @@ fn plan_streetscape_signal_specs_with(
                         model: Model::PedHead,
                         pos: [hx, base_y + rel_y, hz],
                         yaw: h.face_yaw_rad,
-                        scale: [1.0; 3],
-                        variant: 0,
+                        scale: layout.head_scale,
+                        variant: layout.head_variant,
                         live: Live::Pedestrian {
                             node: node_xz,
                             bearing,
@@ -811,43 +873,18 @@ fn plan_streetscape_signal_specs_with(
                         },
                     });
                 }
-                SignalHeadKind::VehicleHorizontal3 => {
-                    // JP MLIT horizontal 3-lens overhead head (lens_order [2,1,0]: G-Y-R).
-                    out.push(Prop {
-                        model: Model::SignalHead,
-                        pos: [hx, base_y + rel_y, hz],
-                        yaw: h.face_yaw_rad,
-                        scale: [1.25, 0.72, 1.0],
-                        variant: 1,
-                        live: Live::Vehicle {
-                            node: node_xz,
-                            bearing,
-                        },
-                    });
-                }
-                SignalHeadKind::VehicleVertical3
+                SignalHeadKind::VehicleHorizontal3
+                | SignalHeadKind::VehicleVertical3
                 | SignalHeadKind::ProtectedArrow4
                 | SignalHeadKind::BikeHead
                 | SignalHeadKind::TransitBar
                 | SignalHeadKind::RampMeter2 => {
-                    let mount_variant: u16 = match h.placement {
-                        SignalPlacementStyle::NearSidePole => 2,
-                        SignalPlacementStyle::FarSideMastArm
-                        | SignalPlacementStyle::HorizontalOverhead => {
-                            if h.arm_length_m > 0.3 { 1 } else { 0 }
-                        }
-                    };
-                    let scale = match h.kind {
-                        SignalHeadKind::BikeHead | SignalHeadKind::RampMeter2 => [0.75, 0.75, 0.75],
-                        SignalHeadKind::ProtectedArrow4 => [1.0, 1.25, 1.0],
-                        _ => [1.0; 3],
-                    };
                     out.push(Prop {
                         model: Model::SignalHead,
                         pos: [hx, base_y + rel_y, hz],
                         yaw: h.face_yaw_rad,
-                        scale,
-                        variant: mount_variant,
+                        scale: layout.head_scale,
+                        variant: layout.head_variant,
                         live: Live::Vehicle {
                             node: node_xz,
                             bearing,
@@ -1763,7 +1800,15 @@ fn name_signs(w: &PropsWorld, node: &Node, np: &mut NodePlan, h: &H) {
             })
             .collect();
         let Some(&(_, facing)) = on.first() else { continue };
-        let Some(legend) = cross_street_legend(&w.street, node, a.leg) else { continue };
+        let Some(legend) = cross_street_legend(&w.street, node, a.leg).or_else(|| {
+            w.street
+                .o
+                .streetscape
+                .then(|| cross_street_legend_at(w, [a.x, a.z], [facing.sin(), facing.cos()]))
+                .flatten()
+        }) else {
+            continue;
+        };
         let mut cuts: Vec<(f64, f64)> = on.iter().map(|(x, _)| (x - head_half_w - 0.1, x + head_half_w + 0.1)).collect();
         cuts.push((f64::NEG_INFINITY, ROOT_CLEAR_M));
         cuts.push((a.length - TIP_CLEAR_M, f64::INFINITY));
