@@ -49,7 +49,7 @@ use crate::{DEPTH_FORMAT, IDS_FORMAT};
 use bytemuck::{Pod, Zeroable};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -219,6 +219,51 @@ fn write_ov_u16(ov_data: &mut [u32], slot: u32, ox: usize, oz: usize, val: u16) 
     } else {
         ov_data[idx] = (ov_data[idx] & 0x0000_ffff) | ((val as u32) << 16);
     }
+}
+
+/// `set_wall_bit` on a mask the hardscape pass's threads share (`build_with` pass C).
+#[inline]
+fn set_wall_bit_shared(wall_mask: &[AtomicU32], ci: usize, wx: usize, wz: usize) {
+    if wall_mask.is_empty() {
+        return;
+    }
+    let bit = wz * LB_WALL_SIDE + wx;
+    wall_mask[ci * LB_WALL_WORDS + (bit >> 5)].fetch_or(1u32 << (bit & 31), Ordering::Relaxed);
+}
+
+/// Objects a hardscape thread takes at a time (`build_with` pass C).
+const HARDSCAPE_BATCH: usize = 64;
+static LAWN_MASK_THREADS: AtomicBool = AtomicBool::new(true);
+
+/// (`--no-lawn-mask-threads`: off, one thread, as before) Rasterize the
+/// hardscape into the lawn masks (`build_with` pass C) on every core. The
+/// masks are the same bits either way (each is an OR over the triangles);
+/// only the renderer's start is shorter (2026-12-08: pass C was about two
+/// thirds of a 15.5 s lawn build, on the render thread).
+pub fn set_lawn_mask_threads(on: bool) {
+    LAWN_MASK_THREADS.store(on, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+thread_local! {
+    static LAWN_MASK_THREADS_SCOPED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+fn lawn_mask_threads() -> bool {
+    #[cfg(test)]
+    if let Some(on) = LAWN_MASK_THREADS_SCOPED.with(|s| s.get()) {
+        return on;
+    }
+    LAWN_MASK_THREADS.load(Ordering::Relaxed)
+}
+
+/// `body` with `set_lawn_mask_threads(on)` on this thread only.
+#[cfg(test)]
+fn with_lawn_mask_threads<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = LAWN_MASK_THREADS_SCOPED.with(|s| s.replace(Some(on)));
+    let out = body();
+    LAWN_MASK_THREADS_SCOPED.with(|s| s.set(old));
+    out
 }
 
 #[inline]
@@ -1445,13 +1490,19 @@ impl LawnBladesData {
         let grid_max_x = origin_x + grid_w as f32 * chunk_m;
         let grid_max_z = origin_z + grid_h as f32 * chunk_m;
 
-        for o in objects {
+        // (eo-render `set_lawn_mask_threads`, `--no-lawn-mask-threads`: one thread, as before) the
+        // objects on every core: a mask bit only ever turns on (an OR over the triangles), and a
+        // triangle is skipped only where its bits are on already, so any order gives the same masks.
+        let mask_at: Vec<AtomicU32> = std::mem::take(&mut mask).into_iter().map(AtomicU32::new).collect();
+        let wall_at: Vec<AtomicU32> = std::mem::take(&mut wall_mask).into_iter().map(AtomicU32::new).collect();
+        let hardscape = |o: &GpuObject| {
+            let (mask, wall_mask) = (&mask_at[..], &wall_at[..]);
             let k = o.object_kind();
             if k == terrain_kind || k == sea_kind || k == seabed_kind {
-                continue;
+                return;
             }
             if (o.kind & BLEND_BIT) != 0 || o.lod_role == LOD_LANDMARK_FAR || o.index_count < 3 {
-                continue;
+                return;
             }
             // Under photoreal, skip static far/coarse street strips in Pass C so simplified far
             // road geometry never pre-pollutes `mask` / `wall_mask` ahead of streamed near packs
@@ -1463,15 +1514,15 @@ impl LawnBladesData {
                     LOD_STREET_FAR | LOD_STREET_COARSE | LOD_STREET_SUPER_FAR | LOD_STREET_SUPER_COARSE
                 )
             {
-                continue;
+                return;
             }
             let first = o.first_index as usize;
             if first >= indices.len() {
-                continue;
+                return;
             }
             let end = first.saturating_add(o.index_count as usize).min(indices.len());
             if end < first + 3 {
-                continue;
+                return;
             }
             if !o.min[0].is_finite()
                 || !o.max[0].is_finite()
@@ -1480,7 +1531,7 @@ impl LawnBladesData {
                 || o.min[0] > o.max[0]
                 || o.min[2] > o.max[2]
             {
-                continue;
+                return;
             }
             let is_building = k == bldg_kind || k == model_kind || k == kit_kind || k == skirt_kind;
             let margin = if is_building {
@@ -1499,7 +1550,7 @@ impl LawnBladesData {
             let omin_z = o.min[2] - margin;
             let omax_z = o.max[2] + margin;
             if omax_x < origin_x || omin_x > grid_max_x || omax_z < origin_z || omin_z > grid_max_z {
-                continue;
+                return;
             }
             let ocx0 = (((omin_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
             let ocx1 = (((omax_x - origin_x) / chunk_m).floor() as i32).clamp(0, grid_w as i32 - 1) as u32;
@@ -1515,7 +1566,7 @@ impl LawnBladesData {
                 }
             }
             if !touches_lawn {
-                continue;
+                return;
             }
 
             for tri in indices[first..end].chunks_exact(3) {
@@ -1570,7 +1621,7 @@ impl LawnBladesData {
                                 let bit = mz * mask_side + mx;
                                 let word_idx = m_base + (bit >> 5);
                                 let bit_mask = 1u32 << (bit & 31);
-                                let already_masked = (mask[word_idx] & bit_mask) != 0;
+                                let already_masked = (mask[word_idx].load(Ordering::Relaxed) & bit_mask) != 0;
                                 if already_masked && !photoreal {
                                     continue;
                                 }
@@ -1597,9 +1648,9 @@ impl LawnBladesData {
                                     flush_margin_sq
                                 };
                                 if point_in_or_near_tri_2d(px, pz, a, b, c, cell_margin_sq) {
-                                    mask[word_idx] |= bit_mask;
+                                    mask[word_idx].fetch_or(bit_mask, Ordering::Relaxed);
                                     if is_wall {
-                                        set_wall_bit(&mut wall_mask, ci as usize, mx / wall_scale, mz / wall_scale);
+                                        set_wall_bit_shared(wall_mask, ci as usize, mx / wall_scale, mz / wall_scale);
                                     }
                                 }
                             }
@@ -1607,7 +1658,24 @@ impl LawnBladesData {
                     }
                 }
             }
+        };
+        let threads = if lawn_mask_threads() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
+        if threads <= 1 {
+            objects.iter().for_each(&hardscape);
+        } else {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            std::thread::scope(|sc| {
+                for _ in 0..threads {
+                    sc.spawn(|| loop {
+                        let i = next.fetch_add(HARDSCAPE_BATCH, Ordering::Relaxed);
+                        let Some(batch) = objects.get(i..(i + HARDSCAPE_BATCH).min(objects.len())) else { break };
+                        batch.iter().for_each(&hardscape);
+                    });
+                }
+            });
         }
+        mask = mask_at.into_iter().map(AtomicU32::into_inner).collect();
+        wall_mask = wall_at.into_iter().map(AtomicU32::into_inner).collect();
 
         let t_c = t0.elapsed().as_secs_f64() * 1e3;
         // Pass D: extract curated park palms/trees/shrubs for darker lush trunk-base & canopy moisture rings.
@@ -1698,9 +1766,13 @@ impl LawnBladesData {
         }
 
         let ms = t0.elapsed().as_secs_f64() * 1e3;
-        if tended {
-            eprintln!("lawn sward: build phases (ms): tiles {t_a:.1}, relief {:.1}, hardscape {:.1}, trees {:.1}", t_b - t_a, t_c - t_b, ms - t_c);
-        }
+        eprintln!(
+            "{}: build phases (ms): tiles {t_a:.1}, relief {:.1}, hardscape {:.1}, trees {:.1}",
+            if tended { "lawn sward" } else { "lawn blades" },
+            t_b - t_a,
+            t_c - t_b,
+            ms - t_c
+        );
         eprintln!(
             "{}: {} park lawn chunks ({}x{} grid, {:.1} m chunks / {:.2} m step, {} tree rings, {:.1} MB), built in {:.1} ms",
             if tended { "lawn sward" } else { "lawn blades" },
@@ -2382,6 +2454,58 @@ mod tests {
 
     fn pack_rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
         (r as u32) | ((g as u32) << 8) | ((b as u32) << 16) | ((a as u32) << 24)
+    }
+
+    /// Pass C on every core sets the same mask and wall bits as on one thread:
+    /// hundreds of overlapping buildings, walls, walks and street strips over
+    /// one lawn chunk, with and without the photoreal masks.
+    #[test]
+    fn hardscape_masks_on_every_core_match_one_thread_bit_for_bit() {
+        let green = pack_rgba(90, 145, 58, 255);
+        let grey = pack_rgba(140, 138, 132, 255);
+        let mut verts = Vec::new();
+        for gz in 0..CHUNK_SIDE {
+            for gx in 0..CHUNK_SIDE {
+                verts.push(Vertex { pos: [gx as f32 * 8.0, 20.0 + 0.05 * gx as f32, gz as f32 * 8.0], normal: 0, color: green });
+            }
+        }
+        let mut objs = vec![GpuObject::new(ObjectKind::Terrain, [0.0, 20.0, 0.0], [256.0, 21.6, 256.0], 0, 0, 0)];
+        let mut indices = Vec::new();
+        let mut seed = 0x2545_f491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let kinds = [ObjectKind::Building, ObjectKind::Street, ObjectKind::Kit, ObjectKind::Model, ObjectKind::Skirt, ObjectKind::StreetPaint];
+        for i in 0..600 {
+            let kind = kinds[i % kinds.len()];
+            let (x, z) = (next() * 250.0, next() * 250.0);
+            let (w, d) = (0.5 + next() * 12.0, 0.5 + next() * 12.0);
+            let (y0, y1) = (19.5 + next() * 1.5, 19.5 + next() * 4.0);
+            let bv = verts.len() as i32;
+            let first = indices.len() as u32;
+            for p in [[x, y0, z], [x + w, y1, z], [x + w, y1, z + d], [x, y0, z + d]] {
+                verts.push(Vertex { pos: p, normal: 0, color: grey });
+            }
+            indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+            objs.push(GpuObject::new(kind, [x, y0.min(y1), z], [x + w, y0.max(y1), z + d], first, 6, bv));
+        }
+        for photoreal in [false, true] {
+            let build = |threads: bool| {
+                sward::with_lawn_photoreal(photoreal, || {
+                    with_lawn_mask_threads(threads, || LawnBladesData::build_with(&objs, &verts, &indices, false, None).expect("lawn"))
+                })
+            };
+            let (one, all) = (build(false), build(true));
+            assert!(one.mask.iter().any(|&w| w != 0), "the hardscape masks some lawn (photoreal {photoreal})");
+            assert!(one.mask == all.mask, "the same mask bits (photoreal {photoreal})");
+            assert!(one.wall_mask == all.wall_mask, "the same wall bits (photoreal {photoreal})");
+            if photoreal {
+                assert!(one.wall_mask.iter().any(|&w| w != 0), "some walls are marked");
+            }
+        }
     }
 
     fn make_grid(x0: f32, z0: f32, step: f32, y_fn: impl Fn(f32, f32) -> f32, col: u32) -> Vec<Vertex> {
