@@ -1060,7 +1060,10 @@ fn densify_centerline_for_tapers(
     s0: f64,
     sec: &CorridorSection,
 ) -> Vec<P2> {
-    if center_pts.len() < 2 || (sec.tapers.is_empty() && sec.walk_tapers.is_empty()) {
+    // Only densify carriageway centerlines for actual CARRIAGEWAY width tapers (`sec.tapers`);
+    // sidewalk-only `sec.walk_tapers` are densified independently in `blocks.rs` without adding
+    // unnecessary micro-spans to carriageway quads!
+    if center_pts.len() < 2 || sec.tapers.is_empty() {
         return center_pts.to_vec();
     }
     let cum = arc_lengths(center_pts);
@@ -1070,29 +1073,31 @@ fn densify_centerline_for_tapers(
     }
     let s1 = s0 + trimmed_len;
     let mut stations: Vec<f64> = cum.clone();
+    let min_taper_gap = 0.65;
     let mut push_interval = |a: f64, b: f64| {
         let lo = a.max(s0);
         let hi = b.min(s1);
         if hi <= lo + 0.05 {
             return;
         }
-        let steps = 6usize;
+        let steps = (((hi - lo) / 1.5).ceil() as usize).clamp(2, 6);
         for k in 0..=steps {
             let s_abs = lo + (hi - lo) * (k as f64 / steps as f64);
             let ds = (s_abs - s0).clamp(0.0, trimmed_len);
-            stations.push(ds);
+            // Never insert a taper sample within `min_taper_gap` of an existing centerline vertex
+            // (prevents 0.2 m micro-spans right beside polyline bends on wide boulevards!).
+            if !cum.iter().any(|&orig_s| (orig_s - ds).abs() < min_taper_gap) {
+                stations.push(ds);
+            }
         }
     };
     for t in &sec.tapers {
         push_interval(t.s_start, t.s_end);
     }
-    for wt in &sec.walk_tapers {
-        push_interval(wt.s_start, wt.s_end);
-    }
     stations.sort_by(|a, b| a.total_cmp(b));
     let mut merged: Vec<f64> = Vec::with_capacity(stations.len());
     for ds in stations {
-        if merged.last().is_none_or(|&prev| ds - prev > 0.12) {
+        if merged.last().is_none_or(|&prev| ds - prev > 0.25) {
             merged.push(ds);
         }
     }
@@ -1787,8 +1792,20 @@ fn build_junction_areas(
                         }
                         let ma = &leg_mouths[fillet.leg_a];
                         let mb = &leg_mouths[fillet.leg_b];
+                        // Protected-intersection corner refuge islands belong at actual turning
+                        // corners, never along near-straight 180-deg arterial/touchdown kerbs!
+                        if dot(ma.out_dir, mb.out_dir) < -0.75 {
+                            continue;
+                        }
                         let ca = &net.corridors[ma.corridor_idx];
                         let cb = &net.corridors[mb.corridor_idx];
+                        // Never emit protected-bike concrete refuge islands on a motorway /
+                        // freeway-ramp touchdown corner (e.g. Central Freeway at Octavia & Market).
+                        if matches!(ca.highway.as_str(), "motorway" | "motorway_link")
+                            || matches!(cb.highway.as_str(), "motorway" | "motorway_link")
+                        {
+                            continue;
+                        }
                         if !leg_has_separated_bike_on_outward_side(ca, ma.at_start, true)
                             && !leg_has_separated_bike_on_outward_side(cb, mb.at_start, false)
                         {
@@ -1812,9 +1829,14 @@ fn build_junction_areas(
                             .min_width_m
                             .min((d_center - bike_clear - lane_w * 0.55).max(0.75))
                             .max(0.75);
+                        // Bound island chord length around `f_mid` so long oblique touchdown
+                        // fillets never stretch into 14 m razor-thin dagger slivers!
+                        let half_span = (flen * 0.32).min(refuge_spec.min_width_m * 1.65);
+                        let s_mid = flen * 0.5;
                         let mut cand: Vec<P2> = Vec::with_capacity(6);
-                        for &frac in &[0.18, 0.38, 0.62, 0.82] {
-                            let (p, _) = sample_polyline(fpts, &fcum, flen * frac);
+                        for &off in &[-1.0, -0.35, 0.35, 1.0] {
+                            let s_q = (s_mid + off * half_span).clamp(0.0, flen);
+                            let (p, _) = sample_polyline(fpts, &fcum, s_q);
                             let dir_in = normalize(sub(mouth_center, p));
                             cand.push(add(p, scale(dir_in, bike_clear)));
                         }
@@ -1822,10 +1844,21 @@ fn build_junction_areas(
                         cand.push(inner_apex);
                         let mut cand_clean = clean_ring(&cand, 1e-3);
                         ensure_positive_winding(&mut cand_clean);
+                        let min_island_half = (refuge_spec.min_width_m * 0.22).max(curb_h * 2.0);
                         for piece in crate::geom2d::poly_intersection(&cand_clean, inner_ring) {
                             let area = crate::geom2d::polygon_area(&piece.outer);
                             if piece.outer.len() >= 3 && area >= 0.45 {
-                                corner_refuge_islands.push(piece.outer);
+                                let perim = crate::geom2d::polyline_length(&piece.outer)
+                                    + dist(piece.outer[0], *piece.outer.last().unwrap());
+                                let inradius = if perim > 1e-4 { 2.0 * area / perim } else { 0.0 };
+                                let aspect_ratio = perim / area.sqrt().max(1e-4);
+                                if inradius >= min_island_half * 0.75
+                                    && aspect_ratio <= 7.0
+                                    && crate::geom2d::inset_polygon(&piece.outer, min_island_half * 0.70)
+                                        .is_some()
+                                {
+                                    corner_refuge_islands.push(piece.outer);
+                                }
                             }
                         }
                     }

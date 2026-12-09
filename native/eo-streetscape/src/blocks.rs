@@ -95,22 +95,60 @@ fn safe_inset(ring: &[P2], target_m: f64) -> Option<Vec<P2>> {
     best
 }
 
-/// True if point `p` lies strictly inside any ground-level carriageway or junction polygon.
-fn inside_any_ground_road(p: P2, jlayout: &JunctionLayout) -> bool {
-    for tc in &jlayout.trimmed_corridors {
-        if tc.level_id == 0 && tc.all_carriageway_polygons().any(|poly| point_in_polygon(p, poly)) {
-            return true;
+/// Precomputed ground road AABBs for fast O(1)-culled point-in-road and overlap checks in S4.
+struct GroundRoadIndex<'a> {
+    corrs: Vec<((P2, P2), &'a [P2])>,
+    juncs: Vec<((P2, P2), &'a [P2], &'a [Vec<P2>])>,
+}
+
+impl<'a> GroundRoadIndex<'a> {
+    fn build(jlayout: &'a JunctionLayout) -> Self {
+        let mut corrs = Vec::new();
+        for tc in &jlayout.trimmed_corridors {
+            if tc.level_id == 0 {
+                for p in tc.all_carriageway_polygons() {
+                    corrs.push((crate::geom2d::bbox(p), p.as_slice()));
+                }
+            }
         }
+        let mut juncs = Vec::new();
+        for j in &jlayout.junctions {
+            if j.level_id == 0 && j.polygon.len() >= 3 {
+                juncs.push((crate::geom2d::bbox(&j.polygon), j.polygon.as_slice(), j.holes.as_slice()));
+            }
+        }
+        Self { corrs, juncs }
     }
-    for j in &jlayout.junctions {
-        if j.level_id == 0 && point_in_polygon(p, &j.polygon) {
-            let in_hole = j.holes.iter().any(|h| point_in_polygon(p, h));
-            if !in_hole {
+
+    fn contains(&self, p: P2) -> bool {
+        for &((mn, mx), poly) in &self.corrs {
+            if p[0] >= mn[0] && p[0] <= mx[0] && p[1] >= mn[1] && p[1] <= mx[1] && point_in_polygon(p, poly) {
                 return true;
             }
         }
+        for &((mn, mx), poly, holes) in &self.juncs {
+            if p[0] >= mn[0] && p[0] <= mx[0] && p[1] >= mn[1] && p[1] <= mx[1] && point_in_polygon(p, poly) {
+                if !holes.iter().any(|h| point_in_polygon(p, h)) {
+                    return true;
+                }
+            }
+        }
+        false
     }
-    false
+
+    fn overlaps(&self, poly: &[P2], pbb: (P2, P2)) -> bool {
+        for &(rbb, rpoly) in &self.corrs {
+            if crate::geom2d::bboxes_overlap(pbb, rbb, 0.0) && polygons_strictly_overlap(poly, rpoly, 0.12) {
+                return true;
+            }
+        }
+        for &(rbb, rpoly, _) in &self.juncs {
+            if crate::geom2d::bboxes_overlap(pbb, rbb, 0.0) && polygons_strictly_overlap(poly, rpoly, 0.12) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// Pre-computed station-varying outer walk or rural verge ribbon along one side of a corridor.
@@ -281,11 +319,18 @@ fn build_corridor_side_ribbon(
     if span_quads.is_empty() {
         return None;
     }
-    let polys: Vec<Vec<P2>> = crate::geom2d::poly_union(&span_quads)
-        .into_iter()
-        .map(|s| s.outer)
-        .filter(|p| p.len() >= 3 && polygon_area(p) >= 0.15)
-        .collect();
+    let polys: Vec<Vec<P2>> = if span_quads.len() == 1 {
+        span_quads
+            .into_iter()
+            .filter(|p| p.len() >= 3 && polygon_area(p) >= 0.15)
+            .collect()
+    } else {
+        crate::geom2d::poly_union(&span_quads)
+            .into_iter()
+            .map(|s| s.outer)
+            .filter(|p| p.len() >= 3 && polygon_area(p) >= 0.15)
+            .collect()
+    };
     if polys.is_empty() {
         return None;
     }
@@ -766,27 +811,54 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
 
     // 2. Extract every enclosed city block directly as an exact interior complement hole
     //    of `Union(ground_road_polys)` via `i_overlay` (O((N+K) log N), guaranteed 0 road overlaps!).
+    let road_idx = GroundRoadIndex::build(jlayout);
     let raw_faces = extract_complement_blocks(&ground_road_polys, 2.0, 2_500_000.0);
+
+    let ground_corr_meta: Vec<((P2, P2), &[P2], bool, bool, bool)> = jlayout
+        .trimmed_corridors
+        .iter()
+        .zip(net.corridors.iter().zip(sections.iter()))
+        .filter(|(tc, _)| tc.level_id == 0)
+        .flat_map(|(tc, (c, sec))| {
+            let is_sb = c.is_switchback;
+            let is_mw = matches!(c.highway.as_str(), "motorway" | "motorway_link");
+            let is_cw = sec.has_kerb && (sec.walk_left_m > 0.1 || sec.walk_right_m > 0.1);
+            tc.all_carriageway_polygons()
+                .map(move |poly| (crate::geom2d::bbox(poly), poly.as_slice(), is_sb, is_mw, is_cw))
+        })
+        .collect();
+    let mway_junc_meta: Vec<((P2, P2), &[P2])> = jlayout
+        .junctions
+        .iter()
+        .filter(|j| {
+            j.level_id == 0
+                && j.polygon.len() >= 3
+                && j.leg_mouths.iter().any(|lm| {
+                    matches!(net.corridors[lm.corridor_idx].highway.as_str(), "motorway" | "motorway_link")
+                })
+        })
+        .map(|j| (crate::geom2d::bbox(&j.polygon), j.polygon.as_slice()))
+        .collect();
 
     let mut blocks: Vec<CityBlock> = Vec::new();
     let mut kerb_loops: Vec<Vec<P2>> = Vec::new();
     for (idx, mut face) in raw_faces.into_iter().enumerate() {
         ensure_positive_winding(&mut face);
         let centroid = polygon_centroid(&face);
+        let fbb = crate::geom2d::bbox(&face);
         // Reject tiny slivers or anything genuinely overlapping a ground road.
         // Note: `centroid` of a concave L/C-shaped city block can lie OUTSIDE `face`
-        // (on top of an adjacent street), so only test `inside_any_ground_road(centroid)`
+        // (on top of an adjacent street), so only test `road_idx.contains(centroid)`
         // when `centroid` actually lies inside `face`!
-        if (point_in_polygon(centroid, &face) && inside_any_ground_road(centroid, jlayout))
-            || overlaps_any_ground_road_poly(&face, jlayout)
-            || is_trapped_gore_sliver(&face, curb_h, min_through, jlayout)
+        if (point_in_polygon(centroid, &face) && road_idx.contains(centroid))
+            || road_idx.overlaps(&face, fbb)
+            || is_trapped_gore_sliver(&face, curb_h, min_through, &road_idx)
         {
             continue;
         }
 
         let area_m2 = polygon_area(&face);
         let kerb_inner = inset_polygon(&face, curb_h);
-        let fbb = crate::geom2d::bbox(&face);
         let mut touches_motorway = false;
         let mut touches_curbed_walk = false;
         let mut touches_switchback = false;
@@ -798,27 +870,18 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
                 [v0, [(v0[0] + v1[0]) * 0.5, (v0[1] + v1[1]) * 0.5]]
             })
             .collect();
-        for (tc, (c, sec)) in jlayout
-            .trimmed_corridors
-            .iter()
-            .zip(net.corridors.iter().zip(sections.iter()))
-        {
-            if tc.level_id != 0 {
-                continue;
-            }
-            for poly in tc.all_carriageway_polygons() {
-                if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(poly), 3.5) {
-                    let near_face = face_samples
-                        .iter()
-                        .any(|&v| crate::geom2d::distance_to_ring_boundary(v, poly) <= 3.5);
-                    if near_face {
-                        if c.is_switchback {
-                            touches_switchback = true;
-                        } else if matches!(c.highway.as_str(), "motorway" | "motorway_link") {
-                            touches_motorway = true;
-                        } else if sec.has_kerb && (sec.walk_left_m > 0.1 || sec.walk_right_m > 0.1) {
-                            touches_curbed_walk = true;
-                        }
+        for &(pbb, poly, is_sb, is_mw, is_cw) in &ground_corr_meta {
+            if crate::geom2d::bboxes_overlap(fbb, pbb, 3.5) {
+                let near_face = face_samples
+                    .iter()
+                    .any(|&v| crate::geom2d::distance_to_ring_boundary(v, poly) <= 3.5);
+                if near_face {
+                    if is_sb {
+                        touches_switchback = true;
+                    } else if is_mw {
+                        touches_motorway = true;
+                    } else if is_cw {
+                        touches_curbed_walk = true;
                     }
                 }
             }
@@ -829,21 +892,11 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
             continue;
         }
         if !touches_motorway {
-            for j in &jlayout.junctions {
-                if j.level_id != 0 || j.polygon.len() < 3 {
-                    continue;
-                }
-                let j_has_mway = j
-                    .leg_mouths
-                    .iter()
-                    .any(|lm| matches!(net.corridors[lm.corridor_idx].highway.as_str(), "motorway" | "motorway_link"));
-                if !j_has_mway {
-                    continue;
-                }
-                if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&j.polygon), 3.5)
+            for &(jbb, jpoly) in &mway_junc_meta {
+                if crate::geom2d::bboxes_overlap(fbb, jbb, 3.5)
                     && face_samples
                         .iter()
-                        .any(|&v| crate::geom2d::distance_to_ring_boundary(v, &j.polygon) <= 3.5)
+                        .any(|&v| crate::geom2d::distance_to_ring_boundary(v, jpoly) <= 3.5)
                 {
                     touches_motorway = true;
                     break;
@@ -936,27 +989,29 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
 
     // 3. Open-boundary exterior sidewalk & rural verge ribbons subtracted cleanly via `i_overlay`
     //    against all ground roads, enclosed blocks, and already-emitted exterior strips!
-    let mut road_and_block_clips: Vec<Vec<P2>> = ground_road_polys;
+    let mut road_and_block_clips: Vec<((P2, P2), Vec<P2>)> = ground_road_polys
+        .into_iter()
+        .map(|p| (crate::geom2d::bbox(&p), p))
+        .collect();
     for b in &blocks {
-        road_and_block_clips.push(b.kerb_loop.clone());
+        road_and_block_clips.push((crate::geom2d::bbox(&b.kerb_loop), b.kerb_loop.clone()));
     }
-    let mut ext_clips: Vec<Vec<P2>> = Vec::new();
+    let mut ext_clips: Vec<((P2, P2), Vec<P2>)> = Vec::new();
     let mut exterior_strips: Vec<ExteriorWalkStrip> = Vec::new();
     for sr in &side_ribbons {
-        let tc = &jlayout.trimmed_corridors[sr.corridor_idx];
         let mut piece_idx = 0usize;
         for clean in &sr.polys {
             let cbb = crate::geom2d::bbox(clean);
             let mut local_clips: Vec<Vec<P2>> = road_and_block_clips
                 .iter()
-                .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
-                .cloned()
+                .filter(|(obb, _)| crate::geom2d::bboxes_overlap(cbb, *obb, 0.1))
+                .map(|(_, ob)| ob.clone())
                 .collect();
             local_clips.extend(
                 ext_clips
                     .iter()
-                    .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
-                    .cloned(),
+                    .filter(|(obb, _)| crate::geom2d::bboxes_overlap(cbb, *obb, 0.1))
+                    .map(|(_, ob)| ob.clone()),
             );
             let pieces = if local_clips.is_empty() {
                 vec![crate::geom2d::PolyShape { outer: clean.clone(), holes: Vec::new() }]
@@ -968,17 +1023,15 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
                 if shape.outer.len() < 3 || area < 0.5 {
                     continue;
                 }
-                if overlaps_any_ground_road(&shape.outer, tc, jlayout) {
-                    continue;
-                }
+                let sbb = crate::geom2d::bbox(&shape.outer);
                 if sr.kind != StripKind::Verge
-                    && (is_trapped_gore_sliver(&shape.outer, curb_h, min_through, jlayout)
+                    && (is_trapped_gore_sliver(&shape.outer, curb_h, min_through, &road_idx)
                         || (area < min_through * min_through
-                            && inset_polygon(&shape.outer, curb_h + min_through * 0.45).is_none()))
+                            && inset_polygon(&shape.outer, (curb_h + min_through) * 0.45).is_none()))
                 {
                     continue;
                 }
-                ext_clips.push(shape.outer.clone());
+                ext_clips.push((sbb, shape.outer.clone()));
                 exterior_strips.push(ExteriorWalkStrip {
                     id: stable_id("extwalk", &format!("{}:{}:{piece_idx}", sr.corridor_id, sr.side)),
                     corridor_idx: sr.corridor_idx,
@@ -1005,8 +1058,8 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
             let cbb = crate::geom2d::bbox(clean);
             let local_hard: Vec<Vec<P2>> = road_and_block_clips
                 .iter()
-                .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
-                .cloned()
+                .filter(|(obb, _)| crate::geom2d::bboxes_overlap(cbb, *obb, 0.1))
+                .map(|(_, ob)| ob.clone())
                 .collect();
             let road_free = if local_hard.is_empty() {
                 vec![crate::geom2d::PolyShape { outer: clean.clone(), holes: Vec::new() }]
@@ -1015,8 +1068,8 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
             };
             let local_ext: Vec<Vec<P2>> = ext_clips
                 .iter()
-                .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
-                .cloned()
+                .filter(|(obb, _)| crate::geom2d::bboxes_overlap(cbb, *obb, 0.1))
+                .map(|(_, ob)| ob.clone())
                 .collect();
             for rf in road_free {
                 let rf_outer = crate::geom2d::clean_ring(&rf.outer, 1e-3);
@@ -1024,15 +1077,13 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
                 if rf_outer.len() < 3 || rf_area < 0.15 {
                     continue;
                 }
-                if overlaps_any_ground_road_poly(&rf_outer, jlayout) {
-                    continue;
-                }
                 if ca.kind != StripKind::Verge
-                    && is_trapped_gore_sliver(&rf_outer, curb_h, min_through, jlayout)
+                    && is_trapped_gore_sliver(&rf_outer, curb_h, min_through, &road_idx)
                 {
                     continue;
                 }
-                let final_pieces = if local_ext.is_empty() {
+                let clipped_by_ext = !local_ext.is_empty();
+                let final_pieces = if !clipped_by_ext {
                     vec![crate::geom2d::PolyShape { outer: rf_outer, holes: rf.holes }]
                 } else {
                     poly_difference(&rf_outer, &local_ext)
@@ -1043,15 +1094,14 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
                     if outer.len() < 3 || area < 0.08 {
                         continue;
                     }
-                    if overlaps_any_ground_road_poly(&outer, jlayout) {
-                        continue;
-                    }
-                    if ca.kind != StripKind::Verge
-                        && is_trapped_gore_sliver(&outer, curb_h, min_through, jlayout)
+                    let obb = crate::geom2d::bbox(&outer);
+                    if clipped_by_ext
+                        && ca.kind != StripKind::Verge
+                        && is_trapped_gore_sliver(&outer, curb_h, min_through, &road_idx)
                     {
                         continue;
                     }
-                    ext_clips.push(outer.clone());
+                    ext_clips.push((obb, outer.clone()));
                     exterior_strips.push(ExteriorWalkStrip {
                         id: stable_id("extcorner", &format!("{}:{}:{piece_idx}", ca.cluster_id, ca.fillet_idx)),
                         corridor_idx: ca.corridor_idx,
@@ -1069,28 +1119,6 @@ pub fn build_blocks_and_sidewalks_with_enclosure(
     Ok(BlockLayout { blocks, exterior_strips, plazas, kerb_loops })
 }
 
-fn overlaps_any_ground_road(poly: &[P2], _own_tc: &TrimmedCorridor, jlayout: &JunctionLayout) -> bool {
-    overlaps_any_ground_road_poly(poly, jlayout)
-}
-
-fn overlaps_any_ground_road_poly(poly: &[P2], jlayout: &JunctionLayout) -> bool {
-    for tc in &jlayout.trimmed_corridors {
-        if tc.level_id == 0
-            && tc
-                .all_carriageway_polygons()
-                .any(|p| polygons_strictly_overlap(poly, p, 0.12))
-        {
-            return true;
-        }
-    }
-    for j in &jlayout.junctions {
-        if j.level_id == 0 && polygons_strictly_overlap(poly, &j.polygon, 0.12) {
-            return true;
-        }
-    }
-    false
-}
-
 /// True when `poly` is a pinched interior gore sliver trapped between converging ground roads:
 /// too narrow to accommodate a curb + accessible pedestrian throughway (`inset_polygon` fails
 /// at `curb_h + 0.45 * min_through`) AND flanked by ground carriageways/junctions on opposing
@@ -1100,13 +1128,17 @@ fn is_trapped_gore_sliver(
     poly: &[P2],
     curb_h: f64,
     min_through: f64,
-    jlayout: &JunctionLayout,
+    road_idx: &GroundRoadIndex<'_>,
 ) -> bool {
     if poly.len() < 3 {
         return true;
     }
-    let min_half_w = curb_h + min_through * 0.45;
-    if inset_polygon(poly, min_half_w).is_some() {
+    let min_half_w = (curb_h + min_through) * 0.45;
+    let (mn, mx) = crate::geom2d::bbox(poly);
+    if mx[0] - mn[0] >= min_half_w * 2.0
+        && mx[1] - mn[1] >= min_half_w * 2.0
+        && inset_polygon(poly, min_half_w).is_some()
+    {
         return false;
     }
     let probe_near = (curb_h * 1.5).max(0.15);
@@ -1118,8 +1150,8 @@ fn is_trapped_gore_sliver(
         for k in 0..8 {
             let ang = k as f64 * std::f64::consts::FRAC_PI_4;
             let dir = [ang.cos(), ang.sin()];
-            if inside_any_ground_road(crate::geom2d::add(cen, crate::geom2d::scale(dir, probe_near)), jlayout)
-                || inside_any_ground_road(crate::geom2d::add(cen, crate::geom2d::scale(dir, probe_far)), jlayout)
+            if road_idx.contains(crate::geom2d::add(cen, crate::geom2d::scale(dir, probe_near)))
+                || road_idx.contains(crate::geom2d::add(cen, crate::geom2d::scale(dir, probe_far)))
             {
                 road_dirs.push(dir);
             }
@@ -1127,7 +1159,7 @@ fn is_trapped_gore_sliver(
         let opposing = road_dirs.iter().enumerate().any(|(i, &da)| {
             road_dirs[i + 1..]
                 .iter()
-                .any(|&db| crate::geom2d::dot(da, db) < -0.45)
+                .any(|&db| crate::geom2d::dot(da, db) < -0.65)
         });
         if opposing {
             return true;
@@ -1135,8 +1167,8 @@ fn is_trapped_gore_sliver(
     }
     // (b) Edge outward-normal probe: catches thin concave or elongated gore wedges whose
     //     opposing long edges both abut ground carriageways/junctions on OPPOSITE sides of the
-    //     strip closer than `2 * min_half_w` (never falsely rejecting a full-depth corner sidewalk
-    //     bridge whose chord along the kerb is shorter than `2 * min_half_w`!).
+    //     strip closer than `2 * min_half_w` (never falsely rejecting a curved exterior corner
+    //     sidewalk whose chord wraps around ONE junction while its outer edge faces open air!).
     let mut edge_normals: Vec<(P2, P2)> = Vec::new();
     let n = poly.len();
     for i in 0..n {
@@ -1153,8 +1185,8 @@ fn is_trapped_gore_sliver(
         if point_in_polygon(crate::geom2d::add(mid, crate::geom2d::scale(out_n, 0.04)), poly) {
             out_n = [-out_n[0], -out_n[1]];
         }
-        if inside_any_ground_road(crate::geom2d::add(mid, crate::geom2d::scale(out_n, probe_near)), jlayout)
-            || inside_any_ground_road(crate::geom2d::add(mid, crate::geom2d::scale(out_n, probe_far * 0.8)), jlayout)
+        if road_idx.contains(crate::geom2d::add(mid, crate::geom2d::scale(out_n, probe_near)))
+            || road_idx.contains(crate::geom2d::add(mid, crate::geom2d::scale(out_n, probe_far * 0.8)))
         {
             edge_normals.push((mid, out_n));
         }
@@ -1164,10 +1196,18 @@ fn is_trapped_gore_sliver(
         edge_normals[i + 1..].iter().any(|&(mb, nb)| {
             let sep_a = crate::geom2d::dot(crate::geom2d::sub(ma, mb), na);
             let sep_b = crate::geom2d::dot(crate::geom2d::sub(mb, ma), nb);
-            crate::geom2d::dot(na, nb) < -0.35
+            if !(crate::geom2d::dot(na, nb) < -0.35
                 && sep_a > 0.05
                 && sep_b > 0.05
-                && sep_a.min(sep_b) < max_sliver_sep
+                && sep_a.min(sep_b) < max_sliver_sep)
+            {
+                return false;
+            }
+            // Verify the midpoint between `ma` and `mb` actually sits inside `poly` (so two
+            // concave-side fillet edges wrapping around the SAME junction never look like two
+            // opposing roads pinching a strip from outside!).
+            let mid_ab = [(ma[0] + mb[0]) * 0.5, (ma[1] + mb[1]) * 0.5];
+            point_in_polygon(mid_ab, poly)
         })
     })
 }

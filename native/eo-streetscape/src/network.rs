@@ -1363,10 +1363,10 @@ pub fn clean_network_full(
     }
 
     // 4. Split crossing ways at the same `level_id` that cross without a shared node (O(N log N)).
-    let mut split_params: Vec<Vec<f64>> = merged_ways
-        .iter()
-        .map(|(w, _, _, _)| vec![0.0, polyline_length(&w.points)])
-        .collect();
+    //    Store INTERIOR split distances only; endpoints `[0.0, polyline_length(&w.points)]` are
+    //    added at slicing time so extending a way's end in Step 4b/4c can never corrupt an
+    //    interior split or chop off the newly snapped endpoint!
+    let mut split_params: Vec<Vec<f64>> = vec![Vec::new(); merged_ways.len()];
     let way_bboxes: Vec<(P2, P2)> = merged_ways
         .iter()
         .map(|(w, _, _, _)| bbox(&w.points))
@@ -1584,8 +1584,14 @@ pub fn clean_network_full(
                     if d_use > 0.25 && !grade_feasible(*p_end, q_use, terrain) {
                         continue;
                     }
-                    // If `p_end` already sits at `wj`'s endpoint (`d_use <= join_eps`), no split needed.
-                    if d_use <= join_eps && (s_use <= join_eps || s_use >= tot_j - join_eps) {
+                    // If `p_end` already sits directly on `wj`'s endpoint (`<= exact_node_tol * 0.5`),
+                    // no split or snap needed; otherwise let Step 4b snap to `wj`'s endpoint below
+                    // so `0.34..0.49 m` near-endpoint gaps never slip through between Step 4b and 5.0!
+                    let near_wj_end = (s_use <= join_eps
+                        && dist(*p_end, wj.points[0]) <= exact_node_tol * 0.5)
+                        || (s_use >= tot_j - join_eps
+                            && dist(*p_end, *wj.points.last().unwrap()) <= exact_node_tol * 0.5);
+                    if near_wj_end {
                         continue;
                     }
                     let score_gap = kerb_gap.max(0.0);
@@ -1615,22 +1621,17 @@ pub fn clean_network_full(
                         if m_start {
                             merged_ways[mi].0.points.insert(0, q);
                             for sp in &mut split_params[mi] {
-                                if *sp > 0.0 {
-                                    *sp += d;
-                                }
+                                *sp += d;
                             }
                         } else {
                             merged_ways[mi].0.points.push(q);
-                            if let Some(last) = split_params[mi].last_mut() {
-                                *last += d;
-                            }
                         }
                     }
                     if split_j {
                         split_params[j].push(sj);
                         split_crossings += 1;
                     }
-                    if d > exact_node_tol {
+                    if auto_merge_gaps && d > exact_node_tol {
                         auto_merged_gaps += 1;
                     }
                 }
@@ -1703,15 +1704,10 @@ pub fn clean_network_full(
                             if m_start {
                                 merged_ways[mi].0.points.insert(0, q);
                                 for sp in &mut split_params[mi] {
-                                    if *sp > 0.0 {
-                                        *sp += d;
-                                    }
+                                    *sp += d;
                                 }
                             } else {
                                 merged_ways[mi].0.points.push(q);
-                                if let Some(last) = split_params[mi].last_mut() {
-                                    *last += d;
-                                }
                             }
                         }
                     }
@@ -1721,7 +1717,8 @@ pub fn clean_network_full(
             }
         }
 
-        // 4c. Adjacent-level mid-block T-touchdowns (`|L_a - L_b| == 1` within `3.0 m`):
+        // 4c. Adjacent-level mid-block T-touchdowns (`|L_a - L_b| == 1` within `5.0 m`, or direct
+        //     tunnel-to-ground portals `|L_a - L_b| == 2` within `0.5 m`):
         //     split target corridor at projection point so Step 6 welds their clusters cleanly!
         for (li, _p_end, members) in &ep_groups {
             if members.len() != 1 {
@@ -1742,9 +1739,10 @@ pub fn clean_network_full(
             } else {
                 *wm.points.last().unwrap()
             };
+            let app_dir = endpoint_approach_dir(&wm.points, m_start);
             let mut cands = merged_index.query_aabb(
-                [p_cur[0] - 3.5, p_cur[1] - 3.5],
-                [p_cur[0] + 3.5, p_cur[1] + 3.5],
+                [p_cur[0] - 5.1, p_cur[1] - 5.1],
+                [p_cur[0] + 5.1, p_cur[1] + 5.1],
             );
             cands.sort_unstable();
             let mut best: Option<(usize, f64, P2, f64, f64)> = None;
@@ -1755,7 +1753,11 @@ pub fn clean_network_full(
                     continue;
                 }
                 let wj = &merged_ways[j].0;
-                if (wj.layer - *li).abs() != 1 || switchback_way_ids.contains(&wj.id) {
+                let dl = (wj.layer - *li).abs();
+                let is_direct_tunnel_portal = dl == 2
+                    && (*li == 0 || wj.layer == 0)
+                    && (*li < 0 || wj.layer < 0 || wm.tunnel || wj.tunnel);
+                if (dl != 1 && !is_direct_tunnel_portal) || switchback_way_ids.contains(&wj.id) {
                     continue;
                 }
                 if is_motor_highway(&wj.highway) != wm_motor {
@@ -1764,8 +1766,8 @@ pub fn clean_network_full(
                 // Protect against ground residential/local dead ends underneath an elevated
                 // mid-span viaduct: when `|L_a| < |L_b|` (closer-to-ground meeting elevated/tunnel
                 // mid-span), require a ramp (`_link`), matching street name, or motorway/trunk class.
+                let same_name = !wm_name.is_empty() && wm_name == norm_way_name(&wj.name);
                 if li.abs() < wj.layer.abs() {
-                    let same_name = !wm_name.is_empty() && wm_name == norm_way_name(&wj.name);
                     let is_ramp_or_mw = wm.highway.ends_with("_link")
                         || (is_motorway_class(&wm.highway) && is_motorway_class(&wj.highway))
                         || (wm.highway == "trunk" && wj.highway == "trunk");
@@ -1776,8 +1778,26 @@ pub fn clean_network_full(
                 let Some((sj, _, d, q)) = project_point_to_polyline(p_cur, &wj.points) else {
                     continue;
                 };
-                if d > 3.0 {
+                let max_d = if is_direct_tunnel_portal { 0.5 } else { 5.0 };
+                if d > max_d {
                     continue;
+                }
+                // Between 3.0 m and 5.0 m, require either matching street name, collinear
+                // divided-merge offset alignment, or an explicit ramp (`_link`) converging
+                // forward onto the host way so unrelated perpendicular overpasses never weld.
+                if d > 3.0 {
+                    let cj = arc_lengths(&wj.points);
+                    let (_, j_dir) = sample_polyline(&wj.points, &cj, sj);
+                    let to_q = normalize(sub(q, p_cur));
+                    let aligned = same_name
+                        || (wm.highway.ends_with("_link") && dot(app_dir, to_q) >= 0.25)
+                        || (dot(app_dir, j_dir).abs() >= 0.65
+                            && (auto_merge_modal_compatible(&wm.highway, &wj.highway)
+                                || wm.highway.ends_with("_link")
+                                || wj.highway.ends_with("_link")));
+                    if !aligned {
+                        continue;
+                    }
                 }
                 let tot_j = polyline_length(&wj.points);
                 // Only split mid-block here; near-endpoint pairs are welded directly by Step 6!
@@ -1793,15 +1813,10 @@ pub fn clean_network_full(
                     if m_start {
                         merged_ways[mi].0.points.insert(0, q);
                         for sp in &mut split_params[mi] {
-                            if *sp > 0.0 {
-                                *sp += d;
-                            }
+                            *sp += d;
                         }
                     } else {
                         merged_ways[mi].0.points.push(q);
-                        if let Some(last) = split_params[mi].last_mut() {
-                            *last += d;
-                        }
                     }
                 }
                 split_params[j].push(sj);
@@ -1815,7 +1830,16 @@ pub fn clean_network_full(
     for (idx, (w, mut src_ids, median_w, ev)) in merged_ways.into_iter().enumerate() {
         src_ids.sort();
         src_ids.dedup();
-        let mut cuts = split_params[idx].clone();
+        let tot_len = polyline_length(&w.points);
+        let mut cuts = Vec::with_capacity(split_params[idx].len() + 2);
+        cuts.push(0.0);
+        cuts.extend(
+            split_params[idx]
+                .iter()
+                .copied()
+                .filter(|&s| s > 0.0 && s < tot_len),
+        );
+        cuts.push(tot_len);
         cuts.sort_by(|a, b| a.total_cmp(b));
         cuts.dedup_by(|a, b| (*a - *b).abs() < 0.25);
         for pair in cuts.windows(2) {
@@ -2217,9 +2241,20 @@ pub fn clean_network_full(
                     }
                     let app_dir = endpoint_approach_dir(&tc.points, term_eid % 2 == 0);
                     let to_host = normalize(sub(host_p, term_p));
-                    if dot(app_dir, to_host) >= 0.45 {
+                    // Also unite a non-cul-de-sac terminal sitting directly ON TOP (`raw <= exact_node_tol`)
+                    // of a modal-compatible passing leg of `host_r` (unsplit short-stub near-miss),
+                    // keeping parallel laterally separated carriageways (`d >> exact_node_tol`) untouched!
+                    let on_host_leg = host_eids.iter().any(|&he| {
+                        let hc = &corridors[he / 2];
+                        auto_merge_modal_compatible(&tc.highway, &hc.highway)
+                            && project_point_to_polyline(term_p, &hc.points)
+                                .is_some_and(|(_, _, d, _)| d <= exact_node_tol)
+                    });
+                    if dot(app_dir, to_host) >= 0.45 || on_host_leg {
                         unite(&mut parent, ra0, rb0);
-                        auto_merged_gaps += 1;
+                        if auto_merge_gaps {
+                            auto_merged_gaps += 1;
+                        }
                     }
                 }
                 // Note: `(da == 1 && db == 1)` is deferred cleanly to Step 5b under `auto_merge_gaps`!
@@ -2654,7 +2689,7 @@ pub fn clean_network_full(
                             ra,
                             rb,
                         );
-                        if is_auto_gap {
+                        if auto_merge_gaps && is_auto_gap {
                             auto_merged_gaps += 1;
                         }
                         changed = true;
@@ -2831,9 +2866,10 @@ pub fn clean_network_full(
         });
     }
 
-    // 6. Generalized `LevelSeam` welding for ALL adjacent-level touchdowns `|L_a - L_b| == 1`
-    //    within `3.0 m` (`L1<->L0`, `L-1<->L0`, `L2<->L1`, `L3<->L2`), including 3+-leg ground
-    //    junctions and mid-block T-touchdowns split in Step 4c!
+    // 6. Generalized `LevelSeam` welding for ALL adjacent-level touchdowns (`|L_a - L_b| == 1`
+    //    within `5.0 m`: `L1<->L0`, `L-1<->L0`, `L2<->L1`, `L3<->L2`) plus direct tunnel-to-ground
+    //    portals (`|L_a - L_b| == 2` within `0.5 m`, e.g. Stockton Tunnel `L-2 <-> L0`), including
+    //    3+-leg ground junctions and mid-block T-touchdowns split in Step 4c!
     let level_seams = detect_and_weld_level_seams(&mut kept_corridors, &mut clusters);
 
     Ok(CleanedNetwork {
@@ -2889,8 +2925,8 @@ fn detect_and_weld_level_seams_with_existing(
             continue;
         }
         let mut cands = cl_index.query_aabb(
-            [ca.center[0] - 3.05, ca.center[1] - 3.05],
-            [ca.center[0] + 3.05, ca.center[1] + 3.05],
+            [ca.center[0] - 5.05, ca.center[1] - 5.05],
+            [ca.center[0] + 5.05, ca.center[1] + 5.05],
         );
         cands.sort_unstable();
         for b in cands {
@@ -2898,11 +2934,29 @@ fn detect_and_weld_level_seams_with_existing(
                 continue;
             }
             let cb = &clusters[b];
-            if cb.legs.is_empty() || (ca.level_id - cb.level_id).abs() != 1 {
+            if cb.legs.is_empty() {
                 continue;
             }
+            let dl = (ca.level_id - cb.level_id).abs();
             let d = dist(ca.center, cb.center);
-            if d > 3.0 {
+            let is_direct_tunnel_portal = dl == 2
+                && d <= 0.5
+                && (ca.level_id == 0 || cb.level_id == 0)
+                && (ca.level_id < 0 || cb.level_id < 0)
+                && ca
+                    .legs
+                    .iter()
+                    .chain(cb.legs.iter())
+                    .any(|l| {
+                        matches!(
+                            corridors[l.corridor_idx].level_kind,
+                            LevelKind::TunnelBore | LevelKind::CutAndCover
+                        ) || corridors[l.corridor_idx].level_id < 0
+                    });
+            if dl != 1 && !is_direct_tunnel_portal {
+                continue;
+            }
+            if d > 5.0 {
                 continue;
             }
             let (s_idx, b_idx) = if ca.level_id.abs() > cb.level_id.abs() {
@@ -2933,6 +2987,26 @@ fn detect_and_weld_level_seams_with_existing(
                 if !modal_ok {
                     continue;
                 }
+                // For extended `3.0 < d <= 5.0 m` search radius, require alignment or shared name
+                // so unrelated parallel/perpendicular overpasses never falsely snap onto adjacent streets.
+                if d > 3.0 {
+                    let s_name = norm_way_name(&sc.name);
+                    let app_dir = [-s_cl.legs[0].out_dir[0], -s_cl.legs[0].out_dir[1]];
+                    let to_b = normalize(sub(b_cl.center, s_cl.center));
+                    let aligned = ((b_cl.legs.len() == 1 || sc.highway.ends_with("_link"))
+                        && dot(app_dir, to_b) >= 0.20)
+                        || b_cl.legs.iter().any(|l| {
+                            let bc = &corridors[l.corridor_idx];
+                            if is_motor_highway(&bc.highway) != s_motor {
+                                return false;
+                            }
+                            let same_name = !s_name.is_empty() && s_name == norm_way_name(&bc.name);
+                            same_name || dot(app_dir, l.out_dir).abs() >= 0.60
+                        });
+                    if !aligned {
+                        continue;
+                    }
+                }
                 candidates.push((d, s_idx, b_idx));
             } else if b_cl.legs.len() == 1 {
                 // Case B: Terminating lower/ground way climbing/descending into a multi-leg
@@ -2944,15 +3018,21 @@ fn detect_and_weld_level_seams_with_existing(
                 }
                 let b_motor = is_motor_highway(&bc.highway);
                 let b_name = norm_way_name(&bc.name);
+                let app_dir = [-b_cl.legs[0].out_dir[0], -b_cl.legs[0].out_dir[1]];
+                let to_s = normalize(sub(s_cl.center, b_cl.center));
                 let eligible = s_cl.legs.iter().any(|l| {
                     let sc = &corridors[l.corridor_idx];
                     if is_motor_highway(&sc.highway) != b_motor {
                         return false;
                     }
                     let same_name = !b_name.is_empty() && b_name == norm_way_name(&sc.name);
-                    bc.highway.ends_with("_link")
+                    let class_ok = bc.highway.ends_with("_link")
                         || same_name
-                        || (d <= 0.5 && is_motorway_class(&bc.highway) && is_motorway_class(&sc.highway))
+                        || (d <= 0.5 && is_motorway_class(&bc.highway) && is_motorway_class(&sc.highway));
+                    if !class_ok {
+                        return false;
+                    }
+                    d <= 3.0 || same_name || dot(app_dir, to_s) >= 0.20 || dot(app_dir, l.out_dir).abs() >= 0.60
                 });
                 if eligible {
                     candidates.push((d, s_idx, b_idx));

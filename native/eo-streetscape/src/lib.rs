@@ -434,6 +434,9 @@ pub struct CityStreetTopology {
     pub(crate) face_corridors: std::collections::HashMap<u64, Vec<usize>>,
     /// Pre-indexed 128 m tile lookup over the `SourceNetwork` used to build this topology.
     pub(crate) source_index: SourceTileIndex,
+    /// Frozen Phase I citywide per-cluster elevation datums (ground + multi-level `LevelSeam`
+    /// chains solved globally) so Phase II tile cooks match bit-identically across 128 m borders.
+    pub(crate) cluster_datums: Vec<f64>,
 }
 
 /// Immutable solved streetscape world produced by running stages S0–S9 end-to-end.
@@ -457,6 +460,9 @@ pub struct StreetscapeWorld {
     pub auto_merge_gaps: bool,
     /// Source building footprints retained for building-occlusion checks in `validate_world`.
     pub(crate) source_buildings: Vec<Vec<geom2d::P2>>,
+    /// When built via Phase II [`Self::build_tile_from_topology`], records the target 128 m tile
+    /// so S9 Near/Far/Coarse mesh generation only meshes and stores that tile instead of 15–30 halo tiles.
+    pub(crate) target_tile: Option<(i32, i32)>,
 }
 
 impl StreetscapeWorld {
@@ -573,6 +579,7 @@ impl StreetscapeWorld {
         }
 
         let source_index = SourceTileIndex::build(source);
+        let cluster_datums = heights::compute_cluster_datums(&network, terrain, rb)?;
 
         Ok(CityStreetTopology {
             rulebook_id: rb.id().to_string(),
@@ -584,6 +591,7 @@ impl StreetscapeWorld {
             corridor_enclosed_sides,
             face_corridors,
             source_index,
+            cluster_datums,
         })
     }
 
@@ -736,8 +744,12 @@ impl StreetscapeWorld {
         }
 
         let mut local_clusters = Vec::with_capacity(sel_cl_vec.len());
+        let mut pinned_datums = std::collections::HashMap::with_capacity(sel_cl_vec.len());
         for &old_cl in &sel_cl_vec {
             let mut cl = topo.network.clusters[old_cl].clone();
+            if let Some(&y) = topo.cluster_datums.get(old_cl) {
+                pinned_datums.insert(cl.id, y);
+            }
             cl.legs = cl
                 .legs
                 .into_iter()
@@ -794,6 +806,8 @@ impl StreetscapeWorld {
             local_net,
             local_sections,
             Some(&local_enclosed_sides),
+            Some(&pinned_datums),
+            Some(key),
             rb,
             terrain,
             &std::collections::HashSet::new(),
@@ -869,6 +883,8 @@ impl StreetscapeWorld {
             topo.network,
             topo.sections,
             Some(&topo.corridor_enclosed_sides),
+            None,
+            None,
             rb,
             terrain,
             &switchback_way_ids,
@@ -883,6 +899,8 @@ impl StreetscapeWorld {
         mut network: network::CleanedNetwork,
         mut sections: Vec<section::CorridorSection>,
         corridor_enclosed_sides: Option<&[[Option<u64>; 2]]>,
+        pinned_datums: Option<&std::collections::HashMap<u64, f64>>,
+        target_tile: Option<(i32, i32)>,
         rb: &Rulebook,
         terrain: &dyn heights::ElevationSampler,
         switchback_way_ids: &std::collections::HashSet<String>,
@@ -909,7 +927,16 @@ impl StreetscapeWorld {
             opts.procedural_signs,
         )?;
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
-        let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
+        let heights = heights::solve_heights_with_datums(
+            &network,
+            &sections,
+            &junctions,
+            &blocks,
+            &access,
+            terrain,
+            rb,
+            pinned_datums,
+        )?;
         heights::apply_heights_to_contract(&network, &sections, &junctions, &heights, &mut contract, &mut handoff);
         contract::apply_contract_heights(&network, &sections, &junctions, &heights, terrain, &mut contract);
         let has_switchback_or_stairs = opts.switchback_streets
@@ -962,7 +989,7 @@ impl StreetscapeWorld {
             )?;
             access::append_switchback_roadside_zones(&mut access, &switchbacks);
         }
-        let meshes = mesh::build_meshes_lod_full(
+        let meshes = mesh::build_meshes_lod_full_for_tile(
             &network,
             &sections,
             &junctions,
@@ -975,6 +1002,7 @@ impl StreetscapeWorld {
             mesh::StreetscapeLod::Near,
             paving_plan.as_ref(),
             &switchbacks,
+            target_tile,
         );
 
         Ok(Self {
@@ -994,6 +1022,7 @@ impl StreetscapeWorld {
             meshes,
             auto_merge_gaps: opts.auto_merge_gaps,
             source_buildings: active_src.buildings.clone(),
+            target_tile,
         })
     }
 
@@ -1005,7 +1034,7 @@ impl StreetscapeWorld {
         lod: mesh::StreetscapeLod,
     ) -> mesh::MeshWorld {
         let mut dummy_handoff = structures_handoff::StructuresHandoff::default();
-        mesh::build_meshes_lod_full(
+        mesh::build_meshes_lod_full_for_tile(
             &self.network,
             &self.sections,
             &self.junctions,
@@ -1018,6 +1047,7 @@ impl StreetscapeWorld {
             lod,
             self.paving_plan.as_ref(),
             &self.switchbacks,
+            self.target_tile,
         )
     }
 

@@ -381,41 +381,44 @@ impl HeightSolution {
     }
 }
 
-/// Solve S8 unified 3D elevations after 2D layout is complete.
-pub fn solve_heights(
+/// Compute deterministic per-cluster elevation datums with full `LevelSeam` propagation
+/// (`L3 -> L2 -> L1 -> L0`, `L-2 -> L-1 -> L0`). Called once in Phase I `build_topology`
+/// so every Phase II 128 m tile inherits frozen tile-invariant cluster heights across seams.
+pub(crate) fn compute_cluster_datums(
     net: &CleanedNetwork,
-    sections: &[CorridorSection],
-    jlayout: &JunctionLayout,
-    _blocks: &BlockLayout,
-    _access: &AccessAndRoadsideLayout,
     terrain: &dyn ElevationSampler,
     rb: &Rulebook,
-) -> Result<HeightSolution> {
-    let cross_slope = rb.carriageway_cross_slope()?;
+) -> Result<Vec<f64>> {
     let gutter_width_m = rb.gutter_width()?;
     let gutter_slope = rb.gutter_cross_slope()?;
     let gutter_depth_m = gutter_width_m * gutter_slope;
     let curb_height_m = rb.curb_height()?;
-    let sidewalk_cross_slope = rb.sidewalk_cross_slope()?;
     let headroom_fwy = rb.headroom_freeway()?;
-    let headroom_local_m = rb.headroom_local()?;
-    let max_grade_fwy = rb.max_grade_freeway()?;
-    let max_grade_conn = rb.max_grade_connector()?;
-    let max_grade_ramp = rb.max_grade_ramp()?;
-    let bank_slope_max = rb.ramp_running_slope_max()?;
     let deck_clearance = headroom_fwy + rb.barrier_height()?;
-    // Road lift above bare terrain equals 3x curb height plus gutter pan drop so the gutter
-    // flowline stands at `3x curb_height` and `curb_top_y = road_lift - gutter_depth + curb_height`
-    // aligns with city footway/plaza datums (e.g. Harry Bridges Plaza and storefront thresholds).
     let road_lift_m = curb_height_m * 3.0 + gutter_depth_m;
+    Ok(compute_cluster_datums_inner(
+        net,
+        terrain,
+        road_lift_m,
+        deck_clearance,
+        None,
+    ))
+}
 
-    // 1. Solve base cluster heights according to vertical `level_id`, then weld ALL
-    //    authoritative `net.level_seams` (`L1<->L0`, `L-1<->L0`, `L2<->L1`, `L3<->L2`,
-    //    including 3+-leg ground junctions and mid-block T-touchdowns) so `|y_upper - y_lower| <= 0.01 m`!
+fn compute_cluster_datums_inner(
+    net: &CleanedNetwork,
+    terrain: &dyn ElevationSampler,
+    road_lift_m: f64,
+    deck_clearance: f64,
+    pinned_datums: Option<&std::collections::HashMap<u64, f64>>,
+) -> Vec<f64> {
     let mut cluster_datums: Vec<f64> = net
         .clusters
         .iter()
         .map(|cl| {
+            if let Some(&pinned) = pinned_datums.and_then(|m| m.get(&cl.id)) {
+                return pinned;
+            }
             let g = terrain.sample_ground(cl.center[0], cl.center[1]);
             if cl.level_id == 0 {
                 g + road_lift_m
@@ -428,7 +431,8 @@ pub fn solve_heights(
         .collect();
 
     // Propagate `LevelSeam` elevations outward from ground (`|anchor_level| = 0, 1, 2, ...`)
-    // so multi-level chains (`L3 -> L2 -> L1 -> L0`) weld cleanly in one deterministic pass.
+    // so multi-level chains (`L3 -> L2 -> L1 -> L0` and `L-2 -> L0`) weld cleanly in one
+    // deterministic pass.
     let mut seam_order: Vec<usize> = (0..net.level_seams.len()).collect();
     seam_order.sort_by_key(|&si| {
         let s = &net.level_seams[si];
@@ -452,6 +456,58 @@ pub fn solve_heights(
             cluster_datums[seam.lower_cluster_idx] = anchor_y;
         }
     }
+    cluster_datums
+}
+
+/// Solve S8 unified 3D elevations after 2D layout is complete.
+pub fn solve_heights(
+    net: &CleanedNetwork,
+    sections: &[CorridorSection],
+    jlayout: &JunctionLayout,
+    blocks: &BlockLayout,
+    access: &AccessAndRoadsideLayout,
+    terrain: &dyn ElevationSampler,
+    rb: &Rulebook,
+) -> Result<HeightSolution> {
+    solve_heights_with_datums(net, sections, jlayout, blocks, access, terrain, rb, None)
+}
+
+/// Solve S8 unified 3D elevations, pinning any cluster whose `id` exists in `pinned_datums`
+/// to its frozen Phase I elevation datum so adjacent 128 m tiles match identically across seams.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn solve_heights_with_datums(
+    net: &CleanedNetwork,
+    sections: &[CorridorSection],
+    jlayout: &JunctionLayout,
+    _blocks: &BlockLayout,
+    _access: &AccessAndRoadsideLayout,
+    terrain: &dyn ElevationSampler,
+    rb: &Rulebook,
+    pinned_datums: Option<&std::collections::HashMap<u64, f64>>,
+) -> Result<HeightSolution> {
+    let cross_slope = rb.carriageway_cross_slope()?;
+    let gutter_width_m = rb.gutter_width()?;
+    let gutter_slope = rb.gutter_cross_slope()?;
+    let gutter_depth_m = gutter_width_m * gutter_slope;
+    let curb_height_m = rb.curb_height()?;
+    let sidewalk_cross_slope = rb.sidewalk_cross_slope()?;
+    let headroom_fwy = rb.headroom_freeway()?;
+    let headroom_local_m = rb.headroom_local()?;
+    let max_grade_fwy = rb.max_grade_freeway()?;
+    let max_grade_conn = rb.max_grade_connector()?;
+    let max_grade_ramp = rb.max_grade_ramp()?;
+    let bank_slope_max = rb.ramp_running_slope_max()?;
+    let deck_clearance = headroom_fwy + rb.barrier_height()?;
+    // Road lift above bare terrain equals 3x curb height plus gutter pan drop so the gutter
+    // flowline stands at `3x curb_height` and `curb_top_y = road_lift - gutter_depth + curb_height`
+    // aligns with city footway/plaza datums (e.g. Harry Bridges Plaza and storefront thresholds).
+    let road_lift_m = curb_height_m * 3.0 + gutter_depth_m;
+
+    // 1. Solve base cluster heights according to vertical `level_id` (inheriting frozen Phase I
+    //    datums when provided), then weld ALL authoritative `net.level_seams` (`L1<->L0`,
+    //    `L-1<->L0`, `L-2<->L0`, `L2<->L1`, `L3<->L2`) so `|y_upper - y_lower| <= 0.01 m`!
+    let cluster_datums =
+        compute_cluster_datums_inner(net, terrain, road_lift_m, deck_clearance, pinned_datums);
 
     // 2. Solve smooth longitudinal profiles per corridor obeying rulebook vertical grade limits
     //    and parabolic crest/sag smoothing (fixes abrupt abutment & tunnel portal steps!).
@@ -593,6 +649,21 @@ pub fn solve_heights(
         retaining_walls: Vec::new(),
     };
 
+    let ground_road_aabbs: Vec<((P2, P2), &[P2])> = jlayout
+        .trimmed_corridors
+        .iter()
+        .filter(|otc| otc.level_id == 0)
+        .flat_map(|otc| otc.all_carriageway_polygons())
+        .map(|p| (crate::geom2d::bbox(p), p.as_slice()))
+        .chain(
+            jlayout
+                .junctions
+                .iter()
+                .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
+                .map(|j| (crate::geom2d::bbox(&j.polygon), j.polygon.as_slice())),
+        )
+        .collect();
+
     for (ci, (tc, sec)) in jlayout.trimmed_corridors.iter().zip(sections).enumerate() {
         if tc.level_id != 0 || tc.centerline.len() < 2 || net.corridors[ci].is_switchback {
             continue;
@@ -637,15 +708,12 @@ pub fn solve_heights(
                 let y1 = if sec.has_kerb { sol_tmp.sidewalk_y(d1, walk_d).min(walk1) } else { d1.min(walk1) };
                 // Never emit a retaining wall whose midpoint cuts through a ground carriageway or junction!
                 let mid_rw = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
-                let cuts_road = jlayout.trimmed_corridors.iter().any(|otc| {
-                    otc.level_id == 0
-                        && otc
-                            .all_carriageway_polygons()
-                            .any(|p| crate::geom2d::point_in_polygon(mid_rw, p))
-                }) || jlayout.junctions.iter().any(|j| {
-                    j.level_id == 0
-                        && j.polygon.len() >= 3
-                        && crate::geom2d::point_in_polygon(mid_rw, &j.polygon)
+                let cuts_road = ground_road_aabbs.iter().any(|&((mn, mx), poly)| {
+                    mid_rw[0] >= mn[0]
+                        && mid_rw[0] <= mx[0]
+                        && mid_rw[1] >= mn[1]
+                        && mid_rw[1] <= mx[1]
+                        && crate::geom2d::point_in_polygon(mid_rw, poly)
                 });
                 if cuts_road {
                     continue;

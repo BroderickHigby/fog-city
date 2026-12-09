@@ -830,3 +830,417 @@ fn real_sf_presidio_pkwy_5leg_taper_passes_zero_error_and_welds_level_seams() {
     );
     assert_all_level_seams_welded("presidio-pkwy-5leg-taper", &world);
 }
+
+// ============================================================================
+// 7. Wave 3B Residual Regression Tests
+// ============================================================================
+
+/// Smoothly sloped hillside terrain for testing cross-tile elevation parity.
+#[derive(Clone, Copy, Debug)]
+struct SlopedTerrain {
+    base_y: f64,
+    slope_x: f64,
+    slope_z: f64,
+}
+
+impl ElevationSampler for SlopedTerrain {
+    fn sample_ground(&self, x: f64, z: f64) -> f64 {
+        self.base_y + x * self.slope_x + z * self.slope_z
+    }
+}
+
+#[test]
+fn merges_unsplit_short_stub_dead_ends_and_gates_auto_merged_telemetry() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("unsplit-short-stub");
+
+    // Passing arterial (`North Point St`) already split internally by a cross street at x = -40,
+    // plus a converging short stub (`Webster St`, `m_start == false`) ending 0.65 m short of the
+    // arterial at x = 20 (reproduces the Wave 3 `split_params.last_mut()` corruption & unsplit
+    // short-stub residual while keeping a guarded `noexit` stub 0.65 m away at x = 60!).
+    src.ways.push(SourceWay::simple(
+        "north-point",
+        "North Point St",
+        "secondary",
+        vec![[-80.0, 0.0], [90.0, 0.0]],
+    ));
+    src.ways.push(SourceWay::simple(
+        "cross-west",
+        "Fillmore St",
+        "residential",
+        vec![[-40.0, -45.0], [-40.0, 45.0]],
+    ));
+    src.ways.push(SourceWay::simple(
+        "webster-stub",
+        "Webster St",
+        "residential",
+        vec![[20.0, -35.0], [20.0, -0.65]],
+    ));
+    let mut guarded = SourceWay::simple(
+        "guarded-noexit",
+        "Guarded Ct",
+        "residential",
+        vec![[60.0, -35.0], [60.0, -0.65]],
+    );
+    guarded.noexit = true;
+    src.ways.push(guarded);
+
+    // 1. With `auto_merge = false`: telemetry MUST report `auto_merged_gaps == 0`!
+    let net_off =
+        clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), false).unwrap();
+    assert_eq!(
+        net_off.auto_merged_gaps, 0,
+        "auto_merged_gaps telemetry must stay 0 when auto_merge_gaps == false"
+    );
+
+    // 2. With `auto_merge = true`: `Webster St` merges into `North Point St` (>= 3-leg T-junction),
+    //    while `Guarded Ct` (`noexit = true`) stays an unmerged deg-1 terminal!
+    let net_on =
+        clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    assert!(
+        net_on.auto_merged_gaps >= 1,
+        "expected unsplit short stub to increment auto_merged_gaps"
+    );
+    let webster = net_on
+        .corridors
+        .iter()
+        .find(|c| c.source_way_ids.contains(&"webster-stub".to_string()))
+        .expect("Webster St corridor must exist");
+    assert!(
+        net_on.clusters[webster.end_cluster].legs.len() >= 3,
+        "Webster St end cluster must weld into North Point St T-junction (got {} legs)",
+        net_on.clusters[webster.end_cluster].legs.len()
+    );
+    let guarded_c = net_on
+        .corridors
+        .iter()
+        .find(|c| c.source_way_ids.contains(&"guarded-noexit".to_string()))
+        .expect("Guarded Ct corridor must exist");
+    assert_eq!(
+        net_on.clusters[guarded_c.end_cluster].legs.len(),
+        1,
+        "noexit preservation guard must prevent false merge even at 0.65 m"
+    );
+}
+
+#[test]
+fn welds_direct_tunnel_to_ground_level_2_portal_and_rejects_far_or_non_tunnel() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("stockton-tunnel-dl2");
+
+    // Stockton Tunnel pattern: `level = -2` tunnel way meeting a `level = 0` ground street
+    // directly at `d = 0.25 m <= 0.5 m`.
+    src.ways.push(SourceWay::simple(
+        "stockton-ground",
+        "Stockton St",
+        "secondary",
+        vec![[0.0, -50.0], [0.0, 0.0]],
+    ));
+    let mut tunnel = SourceWay::simple(
+        "stockton-tunnel",
+        "Stockton Tunnel",
+        "secondary",
+        vec![[0.0, 0.25], [0.0, 60.0]],
+    );
+    tunnel.layer = -2;
+    tunnel.tunnel = true;
+    src.ways.push(tunnel);
+
+    // Negative guard 1: non-tunnel `level = 2` bridge way meeting ground at `d = 0.25 m` must NOT weld.
+    src.ways.push(SourceWay::simple(
+        "ground-under-bridge",
+        "Surface St",
+        "secondary",
+        vec![[80.0, -50.0], [80.0, 0.0]],
+    ));
+    let mut bridge = SourceWay::simple(
+        "high-bridge",
+        "High Viaduct",
+        "secondary",
+        vec![[80.0, 0.25], [80.0, 60.0]],
+    );
+    bridge.layer = 2;
+    bridge.bridge = true;
+    src.ways.push(bridge);
+
+    // Negative guard 2: `level = -2` tunnel ending 2.0 m (> 0.5 m) away from ground must NOT weld.
+    src.ways.push(SourceWay::simple(
+        "ground-far",
+        "Far Ground St",
+        "secondary",
+        vec![[160.0, -50.0], [160.0, 0.0]],
+    ));
+    let mut far_tun = SourceWay::simple(
+        "far-tunnel",
+        "Far Tunnel",
+        "secondary",
+        vec![[160.0, 2.0], [160.0, 60.0]],
+    );
+    far_tun.layer = -2;
+    far_tun.tunnel = true;
+    src.ways.push(far_tun);
+
+    let world = StreetscapeWorld::build_with_rulebook(&src, &rb, &FlatElevation(0.0)).unwrap();
+    let portal_seams: Vec<_> = world
+        .network
+        .level_seams
+        .iter()
+        .filter(|s| (s.upper_level - s.lower_level).abs() == 2)
+        .collect();
+    assert_eq!(
+        portal_seams.len(),
+        1,
+        "only the direct L0<->L-2 tunnel portal at d <= 0.5 m should emit a |dL|==2 seam, got {:?}",
+        portal_seams
+    );
+    assert_eq!(portal_seams[0].kind, LevelSeamKind::TunnelPortal);
+    assert_all_level_seams_welded("stockton-tunnel-dl2", &world);
+    assert!(
+        world
+            .contract
+            .traffic_graph
+            .turn_arcs
+            .iter()
+            .any(|a| a.junction_id == world.network.clusters[portal_seams[0].cluster_idx].id),
+        "direct L0<->L-2 tunnel portal must emit navigable cross-level TurnArcs"
+    );
+}
+
+#[test]
+fn welds_5m_aligned_level_seam_and_rejects_unaligned_overpass() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("level-seam-5m-radius");
+
+    // 1. Aligned elevated L1 touchdown 4.2 m from ground L0 street -> MUST weld!
+    src.ways.push(SourceWay::simple(
+        "third-ground",
+        "Third St",
+        "primary",
+        vec![[0.0, -60.0], [0.0, 0.0]],
+    ));
+    let mut bridge = SourceWay::simple(
+        "third-bridge",
+        "Third St",
+        "primary",
+        vec![[0.0, 4.2], [0.0, 70.0]],
+    );
+    bridge.layer = 1;
+    bridge.bridge = true;
+    src.ways.push(bridge);
+
+    // 2. Unrelated perpendicular L1 overpass ending 4.2 m from a different-name ground street
+    //    (poor alignment & different street name) -> MUST NOT falsely weld!
+    src.ways.push(SourceWay::simple(
+        "under-local",
+        "Folsom St",
+        "secondary",
+        vec![[100.0, -50.0], [100.0, 50.0]],
+    ));
+    let mut unrelated = SourceWay::simple(
+        "perp-overpass",
+        "Skyway Ramp",
+        "primary",
+        vec![[104.2, 0.0], [160.0, 0.0]],
+    );
+    unrelated.layer = 1;
+    unrelated.bridge = true;
+    src.ways.push(unrelated);
+
+    let world = StreetscapeWorld::build_with_rulebook(&src, &rb, &FlatElevation(0.0)).unwrap();
+    assert_eq!(
+        world.network.level_seams.len(),
+        1,
+        "only the aligned 4.2 m Third St touchdown should create a LevelSeam, got {:?}",
+        world.network.level_seams
+    );
+    let seam = &world.network.level_seams[0];
+    assert_eq!(world.network.corridors[seam.upper_corridor_idx].name, "Third St");
+    assert_all_level_seams_welded("level-seam-5m-radius", &world);
+}
+
+#[test]
+fn phase2_tile_cook_clips_to_target_tile_and_holds_sub_2mm_cross_tile_height_parity() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let terrain = SlopedTerrain { base_y: 12.0, slope_x: 0.06, slope_z: -0.04 };
+    let mut src = sf_net("tile-height-parity-and-clip");
+
+    // 3x2 grid crossing the x = 128 m tile border between tile (0, 0) and tile (1, 0),
+    // PLUS a 4-leg junction right on the border (x = 128.0) and an L1<->L0 ramp chain!
+    for (k, &z) in [10.0, 64.0, 118.0].iter().enumerate() {
+        src.ways.push(SourceWay::simple(
+            &format!("ew-{k}"),
+            &format!("Cross St {k}"),
+            "secondary",
+            vec![[10.0, z], [246.0, z]],
+        ));
+    }
+    for (k, &x) in [20.0, 128.0, 236.0].iter().enumerate() {
+        src.ways.push(SourceWay::simple(
+            &format!("ns-{k}"),
+            &format!("Ave {k}"),
+            "residential",
+            vec![[x, 10.0], [x, 118.0]],
+        ));
+    }
+    let mut ramp = SourceWay::simple(
+        "elev-ramp",
+        "Hill Ramp",
+        "primary_link",
+        vec![[95.0, 64.0], [160.0, 64.0]],
+    );
+    ramp.layer = 1;
+    ramp.bridge = true;
+    src.ways.push(ramp);
+
+    let topo = StreetscapeWorld::build_topology(&src, &rb, &terrain, true).unwrap();
+    let t0 = StreetscapeWorld::build_tile_from_topology(
+        &topo,
+        &src,
+        (0, 0),
+        &rb,
+        &terrain,
+        StreetscapeBuildOptions::default(),
+    )
+    .unwrap();
+    let t1 = StreetscapeWorld::build_tile_from_topology(
+        &topo,
+        &src,
+        (1, 0),
+        &rb,
+        &terrain,
+        StreetscapeBuildOptions::default(),
+    )
+    .unwrap();
+
+    // 1. S9 mesh clipping: each cooked tile must ONLY emit its own target tile mesh!
+    assert_eq!(t0.meshes.tiles.len(), 1, "tile (0,0) must only mesh its own tile");
+    assert!(t0.meshes.tiles.contains_key(&(0, 0)));
+    assert_eq!(t1.meshes.tiles.len(), 1, "tile (1,0) must only mesh its own tile");
+    assert!(t1.meshes.tiles.contains_key(&(1, 0)));
+
+    // 2. Shared cluster height datums pinned identically from Phase I across both tiles!
+    let datums_0: HashMap<u64, f64> = t0
+        .network
+        .clusters
+        .iter()
+        .enumerate()
+        .map(|(i, cl)| (cl.id, t0.heights.cluster_datums[i]))
+        .collect();
+    let mut shared_clusters = 0usize;
+    for (i, cl) in t1.network.clusters.iter().enumerate() {
+        if let Some(&y0) = datums_0.get(&cl.id) {
+            let dy = (y0 - t1.heights.cluster_datums[i]).abs();
+            assert!(
+                dy <= 1e-4,
+                "shared cluster {} datum drifted by {:.6} m across tile border",
+                cl.id,
+                dy
+            );
+            shared_clusters += 1;
+        }
+    }
+    assert!(shared_clusters >= 3, "expected >= 3 shared border clusters, got {shared_clusters}");
+
+    // 3. Shared border mesh vertices along x = 128 m must match within <= 2 mm!
+    let m0 = &t0.meshes.tiles[&(0, 0)];
+    let m1 = &t1.meshes.tiles[&(1, 0)];
+    let mut by_z0: HashMap<(i64, u8), Vec<f64>> = HashMap::new();
+    for (vi, p) in m0.positions.iter().enumerate() {
+        let sk = m0.semantics[vi].surface_kind;
+        if sk == eo_streetscape::SurfaceKind::CurbFace as u8
+            || sk == eo_streetscape::SurfaceKind::RetainingWall as u8
+            || sk == eo_streetscape::SurfaceKind::Handrail as u8
+        {
+            continue;
+        }
+        if (p[0] as f64 - 128.0).abs() <= 0.01 {
+            by_z0.entry(((p[2] as f64 * 100.0).round() as i64, sk)).or_default().push(p[1] as f64);
+        }
+    }
+    let mut matched = 0usize;
+    let mut max_dy = 0.0f64;
+    for (vi, p) in m1.positions.iter().enumerate() {
+        let sk = m1.semantics[vi].surface_kind;
+        if sk == eo_streetscape::SurfaceKind::CurbFace as u8
+            || sk == eo_streetscape::SurfaceKind::RetainingWall as u8
+            || sk == eo_streetscape::SurfaceKind::Handrail as u8
+        {
+            continue;
+        }
+        if (p[0] as f64 - 128.0).abs() <= 0.01 {
+            if let Some(ys) = by_z0.get(&((p[2] as f64 * 100.0).round() as i64, sk)) {
+                let d = ys.iter().map(|&y0| (y0 - p[1] as f64).abs()).fold(f64::INFINITY, f64::min);
+                max_dy = max_dy.max(d);
+                matched += 1;
+            }
+        }
+    }
+    assert!(matched > 10, "expected >10 matched border vertices along x = 128 m, got {matched}");
+    assert!(
+        max_dy <= 0.002,
+        "cross-tile border height step {:.4} m exceeds 2 mm target",
+        max_dy
+    );
+    assert!(validate_world(&t0).is_zero_error());
+    assert!(validate_world(&t1).is_zero_error());
+}
+
+#[test]
+fn prevents_micro_span_inverted_quad_minimum_walk_corner_gap_and_freeway_refuge_slivers() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+
+    // 1. Micro-span polyline bend (reproduces `(-1,3)` / `(16,-14)` INVERTED_QUAD)
+    let mut bend_src = sf_net("micro-span-bend");
+    bend_src.ways.push(SourceWay::simple(
+        "bend-art",
+        "Drumm St",
+        "secondary",
+        vec![[0.0, 0.0], [20.0, 0.0], [20.25, 0.08], [35.0, 12.0]],
+    ));
+    let bend_w = StreetscapeWorld::build_with_rulebook(&bend_src, &rb, &FlatElevation(0.0)).unwrap();
+    let bend_rep = validate_world(&bend_w);
+    assert_eq!(bend_rep.inverted_quads, 0, "micro-span bend must produce 0 inverted quads: {:?}", bend_rep.defects);
+
+    // 2. 2-leg residential L-bend with ADA minimum 1.22 m walk on one side (reproduces Haight/Octavia EXTERIOR_WALK_GAP)
+    let mut corner_src = sf_net("min-walk-l-bend");
+    let mut w_a = SourceWay::simple("mccoppin", "McCoppin St", "residential", vec![[0.0, 0.0], [-45.0, 0.0]]);
+    w_a.sidewalk_left_m = Some(3.5);
+    w_a.sidewalk_right_m = Some(0.0);
+    let mut w_b = SourceWay::simple("elgin", "Elgin Park", "residential", vec![[0.0, 60.0], [0.0, 0.0]]);
+    w_b.sidewalk_left_m = Some(1.79);
+    w_b.sidewalk_right_m = Some(1.22);
+    corner_src.ways.extend([w_a, w_b]);
+    let corner_w = StreetscapeWorld::build_with_rulebook(&corner_src, &rb, &FlatElevation(0.0)).unwrap();
+    let corner_rep = validate_world(&corner_w);
+    assert_eq!(
+        corner_rep.exterior_walk_gaps, 0,
+        "ADA minimum 1.22 m outer L-corner apron must not be dropped as gore sliver: {:?}",
+        corner_rep.defects
+    );
+
+    // 3. Protected-bike arterial meeting a motorway_link touchdown (Octavia/Market pattern)
+    let mut oct_src = sf_net("octavia-touchdown");
+    let mut m_west = SourceWay::simple("mkt-w", "Market St", "primary", vec![[-70.0, 0.0], [0.0, 0.0]]);
+    m_west.bike_sep_left = BikeSeparationKind::ConcreteCurb;
+    m_west.bike_sep_right = BikeSeparationKind::ConcreteCurb;
+    m_west.bike_separated = true;
+    let mut m_east = SourceWay::simple("mkt-e", "Market St", "primary", vec![[0.0, 0.0], [70.0, 0.0]]);
+    m_east.bike_sep_left = BikeSeparationKind::ConcreteCurb;
+    m_east.bike_sep_right = BikeSeparationKind::ConcreteCurb;
+    m_east.bike_separated = true;
+    let mut ramp = SourceWay::simple("fwy-ramp", "Central Freeway", "motorway_link", vec![[0.0, 0.0], [25.0, -55.0]]);
+    ramp.oneway = SourceOneway::Forward;
+    oct_src.ways.extend([m_west, m_east, ramp]);
+    let oct_w = StreetscapeWorld::build_with_rulebook(&oct_src, &rb, &FlatElevation(0.0)).unwrap();
+    let touch_j = oct_w
+        .junctions
+        .junctions
+        .iter()
+        .find(|j| j.leg_mouths.len() == 3)
+        .expect("3-leg touchdown junction");
+    assert!(
+        touch_j.corner_refuge_islands.is_empty(),
+        "motorway_link touchdown corners must emit 0 concrete bike refuge islands, got {}",
+        touch_j.corner_refuge_islands.len()
+    );
+}
