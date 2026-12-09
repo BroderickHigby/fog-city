@@ -31,7 +31,7 @@ const LIMITS: &[(&str, f64)] = &[
 
 #[test]
 fn the_street_geometry_holds_its_scorecard_with_ground_level() {
-    eo_street::grounding::set_ground_level(true);
+    let _ground_level = crate::Switch::on(eo_street::grounding::ground_level, eo_street::grounding::set_ground_level);
     assert!(eo_street::grounding::ground_level(), "--ground-level with the 1:1 defaults (--front-walk-floor, --front-yards)");
     let paths = DataPaths::discover().unwrap();
     let city = City::load(&paths).unwrap();

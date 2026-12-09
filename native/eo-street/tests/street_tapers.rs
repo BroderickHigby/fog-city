@@ -6,7 +6,8 @@
 //! crown rises with the half-width at the cross slope): the Folsom Street
 //! joint in SoMa between its 8.77 m and 10.29 m halves read a 3.1 cm lip.
 //!
-//! Its own test binary: the switch is process-wide (eo-street `options::set_tapers`).
+//! The switch is process-wide (eo-street `options::set_tapers`): `crate::Switch`
+//! turns it back off when the test ends.
 
 use eo_data::{City, DataPaths, ElevationGrid};
 use eo_street::{BuildingIndex, StreetCity, StreetOptions, StreetWorld, Terrain};
@@ -15,7 +16,7 @@ use std::sync::Arc;
 
 #[test]
 fn plain_joints_taper_with_no_lip() {
-    eo_street::options::set_tapers(true);
+    let _tapers = crate::Switch::on(eo_street::options::tapers, eo_street::options::set_tapers);
     let paths = DataPaths::discover().unwrap();
     let city = City::load(&paths).unwrap();
     let elev = ElevationGrid::load(&paths).unwrap();
