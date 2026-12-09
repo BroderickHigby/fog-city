@@ -31,7 +31,9 @@
 //! hill builder's 2 m relief, `eo_data::detail_ground`), eo-app runs
 //! [`late_pass`], which places them again on that ground, and only then does
 //! the renderer build the scans. Seated on the 8 m grid, the relief's knobs
-//! (up to 4 m, exactly where the rock is) buried them.
+//! (up to 4 m, exactly where the rock is) buried them. The heights the late
+//! pass reads are cached for a warm start (outcrop_cache.rs,
+//! `--no-outcrop-cache`).
 //!
 //! The scans load from `EO_SURVEY_ROOT`, else from `external/survey`
 //! ([`library_root`]), with every file checked against
@@ -40,6 +42,7 @@
 //! survey features stay as they were (set.rs `shore_rocks`), and no hill
 //! piece stands in the Golden Gate's own boxes (place.rs `REGIONS`).
 
+use super::outcrop_cache;
 use super::place::{self, World};
 use super::scan::{self, BOULDER, COAST_ROCKS, FACE_1, FACE_2, LAND_ROCKS, Library, Piece, Role, Source};
 use eo_data::lithology::RockClass;
@@ -417,20 +420,40 @@ pub fn mapped_boxes(repo_root: &std::path::Path) -> Vec<[f64; 4]> {
 /// areas read here (None when the DEM or the bedrock map is missing).
 pub fn place_all(lib: &Library, w: &World, repo_root: &std::path::Path, mapped_rock: &(dyn Fn(f64, f64) -> bool + Sync)) -> Option<Vec<Piece>> {
     let t = std::time::Instant::now();
+    let pieces = place(lib, w, repo_root, mapped_rock)?;
+    eprintln!("hill outcrops: {} scanned pieces on the hills in {:.0} ms", pieces.len(), t.elapsed().as_secs_f64() * 1e3);
+    Some(pieces)
+}
+
+/// `place_all` without its line.
+fn place(lib: &Library, w: &World, repo_root: &std::path::Path, mapped_rock: &(dyn Fn(f64, f64) -> bool + Sync)) -> Option<Vec<Piece>> {
     let bedrock = eo_data::DataPaths::discover().ok().and_then(|p| eo_data::lithology::LithologyMap::load(&p).map_err(|e| eprintln!("hill outcrops: bedrock map not read ({e:#})")).ok());
     let (Some(dem), Some(bed)) = (Dem::open(), bedrock) else {
         eprintln!("hill outcrops: no 1 m DEM or bedrock map; none placed");
         return None;
     };
-    let pieces = outcrops(lib, w, &dem, &bed, mapped_rock, &mapped_boxes(repo_root));
-    eprintln!("hill outcrops: {} scanned pieces on the hills in {:.0} ms", pieces.len(), t.elapsed().as_secs_f64() * 1e3);
-    Some(pieces)
+    Some(outcrops(lib, w, &dem, &bed, mapped_rock, &mapped_boxes(repo_root)))
+}
+
+/// The drawn ground eo-app places the pieces on again ([`late_pass`]), and what the outcrop
+/// cache (outcrop_cache.rs, `--no-outcrop-cache`) needs to know of it.
+pub struct LateGround<'a> {
+    /// The drawn ground (the detail ground where it has one, else the 8 m terrain as drawn; None:
+    /// no seat there).
+    pub ground: &'a (dyn Fn(f64, f64) -> Option<f64> + Sync),
+    /// A digest (`outcrop_cache::Probe`) of what `ground` reads at (x, z) that is cheap to read
+    /// again: a warm start reuses a cached height only where it still agrees.
+    pub probe: &'a (dyn Fn(f64, f64) -> u64 + Sync),
+    /// What else `ground` reads (the street paving) and its code, by identity
+    /// (`outcrop_cache::Tag`): the cache's key.
+    pub tag: String,
 }
 
 /// (eo-app, once the scene has installed the drawn ground) The hills' pieces placed again on the
-/// drawn ground `ground` (the detail ground where it has one, else the 8 m terrain as drawn) and
-/// published in place of the landmark build's; nothing pending afterwards, whatever happens.
-pub fn late_pass(repo_root: &std::path::Path, ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync), mapped_rock: &(dyn Fn(f64, f64) -> bool + Sync)) {
+/// drawn ground `g` and published in place of the landmark build's; nothing pending afterwards,
+/// whatever happens. The ground is read through the outcrop cache (outcrop_cache.rs): a warm
+/// start places the same pieces on the heights it read before, wherever they still hold.
+pub fn late_pass(repo_root: &std::path::Path, g: &LateGround, mapped_rock: &(dyn Fn(f64, f64) -> bool + Sync)) {
     if !scan::hills_pending() {
         return;
     }
@@ -448,11 +471,51 @@ pub fn late_pass(repo_root: &std::path::Path, ground: &(dyn Fn(f64, f64) -> Opti
         scan::set_hills_pending(false);
         return;
     };
+    let t = std::time::Instant::now();
+    // the cache's entry (`--no-cache`: none; `--no-outcrop-cache`: not read, written again)
+    let key = outcrop_cache::key(&g.tag);
+    let file = crate::features::cache_dir().map(|c| outcrop_cache::path(&c, &key));
+    let entry = match &file {
+        Some(f) if outcrop_cache::switch_on() && f.is_file() => outcrop_cache::read(f, &key).unwrap_or_else(|e| {
+            eprintln!("hill outcrops: cache {} refused ({e:#}); the ground read again", f.display());
+            vec![]
+        }),
+        _ => vec![],
+    };
+    let rec = outcrop_cache::Recorder::new(entry, g.ground, g.probe);
+    let ground = |x: f64, z: f64| rec.ground(x, z);
     let (plan, hs) = (eo_data::groundscale::scale(), eo_data::groundscale::height_scale());
     let signed = |_: f64, _: f64| -1.0e4; // inland: the shore field plays no part in the hills' seats
-    let w = World { ground, signed: &signed, sea: eo_water::SEA_LEVEL_Y, tide: [0.0, 0.0], plan, hs };
-    match place_all(&lib, &w, repo_root, mapped_rock) {
-        Some(p) => scan::replace_hill_pieces(p),
-        None => scan::set_hills_pending(false),
+    let w = World { ground: &ground, signed: &signed, sea: eo_water::SEA_LEVEL_Y, tide: [0.0, 0.0], plan, hs };
+    let placed = place(&lib, &w, repo_root, mapped_rock);
+    let out = rec.finish();
+    let Some(p) = placed else {
+        scan::set_hills_pending(false);
+        return;
+    };
+    let (n, ms) = (p.len(), t.elapsed().as_secs_f64() * 1e3);
+    // the pieces' digest (every bit of each), so two starts' placements can be told equal from their logs
+    let digest = p.iter().fold(outcrop_cache::Probe::new(), |h, q| {
+        let h = q.pos.iter().chain(&q.rot).chain(&q.scale).fold(h.bits(q.kind as u64).bits(q.source as u64), |h, v| h.bits(v.to_bits()));
+        q.tint.iter().fold(h, |h, v| h.bits(v.to_bits() as u64)).bits(q.wet.to_bits() as u64)
+    });
+    if out.hit() {
+        eprintln!("hill outcrops: {n} scanned pieces from the cache in {ms:.0} ms");
+    } else {
+        eprintln!("hill outcrops: {n} scanned pieces on the hills in {ms:.0} ms");
+    }
+    scan::replace_hill_pieces(p);
+    if let Some(f) = &file {
+        let t = std::time::Instant::now();
+        let kept = match (out.changed(), out.keepable) {
+            (false, _) => "unchanged".to_string(),
+            (true, false) => "not written (a height it cannot keep)".to_string(),
+            (true, true) => match outcrop_cache::write(f, &key, &out.reads) {
+                Ok(bytes) => format!("written, {:.1} MB in {:.0} ms", bytes as f64 / 1e6, t.elapsed().as_secs_f64() * 1e3),
+                Err(e) => format!("not written ({e:#})"),
+            },
+        };
+        let forced = if outcrop_cache::switch_on() { "" } else { " (--no-outcrop-cache)" };
+        eprintln!("hill outcrops: cache {}: {} of {} ground reads from it, {} from the ground{forced}; {kept}; pieces {:016x}", f.display(), out.reused, out.total(), out.fresh, digest.finish());
     }
 }

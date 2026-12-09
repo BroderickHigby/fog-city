@@ -436,7 +436,7 @@ impl Lamp {
 pub(crate) fn fixtures(p: &Plan, width: f64) -> impl Iterator<Item = Lamp> + use<> {
     static RECORDS: OnceLock<Vec<(f64, i8, f64, u8)>> = OnceLock::new();
     let records = RECORDS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../data/golden-gate-lamps.json"))
+        serde_json::from_str(eo_data::tables::text("eo-landmarks/data/golden-gate-lamps.json").expect("Golden Gate lamp survey"))
             .expect("Golden Gate lamp survey")
     });
     let scale = eo_data::groundscale::scale();

@@ -91,11 +91,14 @@ pub const POLISH_METALNESS: f64 = 1.0;
 pub const SEALANT_M: f64 = 0.006;
 pub const SEALANT_LINEAR: Rgb = [0.032, 0.031, 0.03];
 
-/// The underground rail ways table (built by scripts/world-data/build-sf-rail-tunnels.py).
-pub const TUNNELS_JSON: &str = include_str!("../data/sf-rail-tunnels.json");
+/// The underground rail ways table (built by scripts/world-data/build-sf-rail-tunnels.py), read at
+/// run time (`eo_data::tables`; the binaries carry a built-in copy).
+pub fn tunnels_json() -> Result<&'static str> {
+    eo_data::tables::text("eo-landmarks/data/sf-rail-tunnels.json")
+}
 pub const TUNNELS_VERSION: &str = "sf-rail-tunnels-v1";
 
-/// The OSM ids of the city file's rail ways that run underground (`TUNNELS_JSON`).
+/// The OSM ids of the city file's rail ways that run underground (`tunnels_json`).
 pub fn tunnel_ids() -> Result<std::collections::HashSet<u64>> {
     use anyhow::Context;
     #[derive(serde::Deserialize)]
@@ -103,7 +106,7 @@ pub fn tunnel_ids() -> Result<std::collections::HashSet<u64>> {
         version: String,
         ways: Vec<(u64, String, String, String, i64)>,
     }
-    let t: Tunnels = serde_json::from_str(TUNNELS_JSON).context("parsing data/sf-rail-tunnels.json")?;
+    let t: Tunnels = serde_json::from_str(tunnels_json()?).context("parsing data/sf-rail-tunnels.json")?;
     anyhow::ensure!(t.version == TUNNELS_VERSION, "data/sf-rail-tunnels.json: version {} is not {TUNNELS_VERSION}", t.version);
     Ok(t.ways.into_iter().map(|w| w.0).collect())
 }

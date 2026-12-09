@@ -74,6 +74,96 @@ pub struct Plaza {
     pub area: f64,
     pub frame: [f64; 2],
     pub style: String,
+    /// Laid as flat slabs (its record in [`surveys`], by index), not as its style's pavers.
+    pub slab_survey: Option<usize>,
+}
+
+/// A paved green whose paving was read from an open-licence photograph
+/// (data/plaza-surveys.json): its style, how its stone is laid, and the photograph.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct PlazaSurvey {
+    pub id: String,
+    pub name: String,
+    pub style: String,
+    /// `slabs`: flat slabs laid as [`PlazaSurvey::slabs`] says (the only laying recorded so far).
+    pub laid: String,
+    pub shows: String,
+    pub source: String,
+    pub url: String,
+    pub licence: String,
+    pub slabs: SlabLaying,
+}
+
+/// How a surveyed plaza's slabs are laid, measured from its photograph (its `measured` note).
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlabLaying {
+    /// What the courses run square to: `ferry-building-west-front`.
+    pub square_to: String,
+    /// Course width (between long joints) and slab length along a course, m.
+    pub course_m: f64,
+    pub length_m: f64,
+    /// Slabs in a course between two bands (a field).
+    pub slabs_between_bands: u32,
+    /// Some courses set a half slab on (chosen by course).
+    pub half_bond: bool,
+    /// Width of the bands crossing every course between fields, and of a joint, m.
+    pub band_m: f64,
+    pub joint_m: f64,
+    /// Slab-to-slab tone variation (linear light: the log sd of slab means).
+    pub slab_tone_spread: f64,
+    /// Band pieces of light and of dark stone, as times the slabs beside them (linear light).
+    pub band_light: f64,
+    pub band_dark: f64,
+    /// The share of a band's length laid in dark and in light pieces (the rest at the field's tone).
+    pub band_dark_share: f64,
+    pub band_light_share: f64,
+    /// A band's runs, in half courses, side by side (a pair repeating across the courses).
+    pub band_run_half_courses: [u32; 2],
+    /// How a run of the pair's second length is split in some bands, in half courses.
+    pub band_split_half_courses: [u32; 2],
+    pub measured: String,
+}
+
+impl SlabLaying {
+    /// The courses' direction (unit world x, z): square to what [`SlabLaying::square_to`] names.
+    pub fn along(&self) -> [f64; 2] {
+        match self.square_to.as_str() {
+            "ferry-building-west-front" => {
+                let u = crate::ferry_building::west_front_u();
+                [-u[1], u[0]]
+            }
+            other => panic!("plaza-surveys.json: no frame for squareTo {other}"),
+        }
+    }
+    /// A band and its field of slabs, m.
+    pub fn module_m(&self) -> f64 {
+        self.band_m + self.slabs_between_bands as f64 * self.length_m
+    }
+}
+
+/// The surveyed plazas (data/plaza-surveys.json).
+pub fn surveys() -> &'static [PlazaSurvey] {
+    static S: std::sync::OnceLock<Vec<PlazaSurvey>> = std::sync::OnceLock::new();
+    S.get_or_init(|| {
+        let v: Value = serde_json::from_str(include_str!("../data/plaza-surveys.json")).expect("plaza-surveys.json parses");
+        serde_json::from_value(v["plazas"].clone()).expect("plaza-surveys.json plazas")
+    })
+}
+
+/// The structure a surveyed slab plaza is laid in: its record's index in
+/// [`surveys`] after the prefix, which the renderer reads back
+/// ([`slab_paving_index`]) to lay that record's slabs.
+pub const SLAB_PAVING: &str = "plaza-paving-slabs";
+
+/// The slab paving structure's name for survey record `index`.
+pub fn slab_paving_name(index: usize) -> String {
+    format!("{SLAB_PAVING}:{index}")
+}
+
+/// The survey record of a slab paving structure, from its name.
+pub fn slab_paving_index(name: &str) -> Option<usize> {
+    name.strip_prefix(SLAB_PAVING)?.strip_prefix(':')?.parse::<usize>().ok().filter(|i| *i < surveys().len())
 }
 
 pub struct Plan {
@@ -163,8 +253,14 @@ fn ring_ok(r: &[[f64; 2]]) -> bool {
     r.len() >= 3 && r.iter().all(|p| p[0].is_finite() && p[1].is_finite())
 }
 
-/// `planPavedPlazas(city, { buildingAt })`.
+/// `planPavedPlazas(city, { buildingAt })`, with the surveyed plazas' records
+/// ([`surveys`]; none with `--no-plaza-surveys`).
 pub fn plan(k: &PlazaConsts, greens: &[Area], water: &[Area], building_at: Option<&dyn Fn(f64, f64) -> bool>) -> Plan {
+    plan_surveyed(k, greens, water, building_at, if crate::features::plaza_surveys() { surveys() } else { &[] })
+}
+
+/// [`plan`] with the given survey records (an empty slice: the JS's plan).
+pub fn plan_surveyed(k: &PlazaConsts, greens: &[Area], water: &[Area], building_at: Option<&dyn Fn(f64, f64) -> bool>, surveyed: &[PlazaSurvey]) -> Plan {
     let greens: Vec<&Area> = greens.iter().filter(|g| ring_ok(&g.polygon)).collect();
     let water: Vec<(Vec<Vec<[f64; 2]>>, Bounds)> = water
         .iter()
@@ -217,8 +313,13 @@ pub fn plan(k: &PlazaConsts, greens: &[Area], water: &[Area], building_at: Optio
             continue;
         }
         let tagged = k.surface_style.get(&g.surface.to_lowercase()).and_then(|v| v.as_str()).map(|s| s.to_string());
-        let style = tagged.unwrap_or_else(|| k.styles[(hash32(&format!("plaza-style:{}", g.id)) as usize) % k.styles.len()].clone());
-        plazas.push(Plaza { id: g.id.clone(), kind: g.kind.clone(), rings, bounds, area, frame: plaza_frame(&g.polygon), style });
+        let survey = surveyed.iter().find(|s| s.id == g.id);
+        let style = match survey {
+            Some(s) => s.style.clone(),
+            None => tagged.unwrap_or_else(|| k.styles[(hash32(&format!("plaza-style:{}", g.id)) as usize) % k.styles.len()].clone()),
+        };
+        let slab_survey = survey.filter(|s| s.laid == "slabs").and_then(|s| surveys().iter().position(|r| r.id == s.id));
+        plazas.push(Plaza { id: g.id.clone(), kind: g.kind.clone(), rings, bounds, area, frame: plaza_frame(&g.polygon), style, slab_survey });
     }
     let owner = |plazas: &Vec<Plaza>, x: f64, z: f64| -> Option<usize> {
         let mut best: Option<usize> = None;
@@ -439,7 +540,7 @@ fn weld_weight(d: f64, reach: f64) -> f64 {
 /// Closest point on segment `[ax, az]..[bx, bz]` to `[px, pz]`, returning
 /// `(dist, closest_x, closest_z, unit_nx, unit_nz)` where `(unit_nx, unit_nz)`
 /// is a unit normal to the segment.
-fn nearest_on_segment(px: f64, pz: f64, seg: [f64; 4]) -> (f64, f64, f64, f64, f64) {
+pub(crate) fn nearest_on_segment(px: f64, pz: f64, seg: [f64; 4]) -> (f64, f64, f64, f64, f64) {
     let (ax, az, bx, bz) = (seg[0], seg[1], seg[2], seg[3]);
     let (dx, dz) = (bx - ax, bz - az);
     let len2 = dx * dx + dz * dz;
@@ -743,6 +844,82 @@ mod tests {
             }
         }
         assert!(touched_edge, "expected clipped plaza vertices lying directly on the sidewalk edge");
+    }
+
+    #[test]
+    fn surveyed_plazas_cite_a_photo_and_name_a_drawn_style() {
+        let os = &crate::data::LandmarksJs::get().open_space;
+        assert!(!surveys().is_empty());
+        for (i, s) in surveys().iter().enumerate() {
+            assert!(s.id.starts_with("osm-green-"), "{}", s.id);
+            assert!(os.plaza.styles.contains(&s.style), "{}: style {} is not a plaza style", s.id, s.style);
+            let key = format!("plaza{}{}", &s.style[..1].to_uppercase(), &s.style[1..]);
+            assert!(os.colors.contains_key(&key), "{}: no {key} tone", s.id);
+            assert_eq!(s.laid, "slabs", "{}: the only laying the renderer draws", s.id);
+            for (what, v) in [("name", &s.name), ("shows", &s.shows), ("source", &s.source), ("licence", &s.licence), ("measured", &s.slabs.measured)] {
+                assert!(!v.trim().is_empty(), "{}: no {what}", s.id);
+            }
+            assert!(s.url.starts_with("https://commons.wikimedia.org/wiki/File:"), "{}: {}", s.id, s.url);
+            // the laying: whole slabs, a band narrower than a course, a joint of millimetres
+            let l = &s.slabs;
+            assert!(l.course_m > 0.3 && l.length_m > l.course_m && l.length_m < 3.0, "{}: course {} slab {}", s.id, l.course_m, l.length_m);
+            assert!(l.slabs_between_bands >= 1 && l.band_m > 0.0 && l.band_m < l.course_m, "{}", s.id);
+            assert!(l.joint_m > 0.001 && l.joint_m < 0.03, "{}: joint {}", s.id, l.joint_m);
+            assert!(l.band_dark < 1.0 && l.band_light > 1.0 && (0.0..0.3).contains(&l.slab_tone_spread), "{}", s.id);
+            assert!(l.band_dark_share > 0.0 && l.band_light_share > 0.0 && l.band_dark_share + l.band_light_share < 1.0, "{}: band shares", s.id);
+            let [ra, rb] = l.band_run_half_courses;
+            let [sa, sb] = l.band_split_half_courses;
+            assert!(ra >= 1 && rb >= 1 && sa >= 1 && sb >= 1 && sa + sb == rb, "{}: band runs {ra} + {rb}, split {sa} + {sb}", s.id);
+            let u = l.along();
+            assert!((u[0].hypot(u[1]) - 1.0).abs() < 1e-9, "{}", s.id);
+            // the renderer finds the record by its structure's name
+            assert_eq!(slab_paving_index(&slab_paving_name(i)), Some(i));
+        }
+        assert_eq!(slab_paving_index("plaza-paving"), None);
+        assert_eq!(slab_paving_index(&slab_paving_name(surveys().len())), None);
+    }
+
+    #[test]
+    fn the_foot_of_market_slabs_run_square_to_the_ferry_building_front() {
+        let s = surveys().iter().find(|s| s.id == "osm-green-w27146063").expect("the foot-of-Market record");
+        let l = &s.slabs;
+        let (u, front) = (l.along(), crate::ferry_building::west_front_u());
+        assert!((u[0] * front[0] + u[1] * front[1]).abs() < 1e-9, "the courses square to the front");
+        // measured: 0.71-0.72 m courses, 1.02-1.06 m slabs, 0.30-0.33 m bands repeating 2.37-2.39 m (two slabs and a band)
+        assert!((0.71..=0.73).contains(&l.course_m) && (1.02..=1.06).contains(&l.length_m) && (0.30..=0.33).contains(&l.band_m));
+        assert_eq!(l.slabs_between_bands, 2);
+        assert!((2.37..=2.39).contains(&(l.module_m() + 1e-9)), "module {}", l.module_m());
+        // measured in linear light against the slabs beside them: dark 0.53-0.61, light 1.61-1.83 (IQR), 27 % each;
+        // runs of four and five half courses, a five-run split 2 + 3
+        assert!((0.53..=0.61).contains(&l.band_dark) && (1.61..=1.83).contains(&l.band_light), "band {} {}", l.band_dark, l.band_light);
+        assert!((l.band_dark_share - 0.27).abs() < 0.02 && (l.band_light_share - 0.27).abs() < 0.02);
+        assert_eq!((l.band_run_half_courses, l.band_split_half_courses), ([4, 5], [2, 3]));
+    }
+
+    #[test]
+    fn the_foot_of_market_plaza_is_laid_in_slabs_only_with_its_survey() {
+        let root = eo_data::DataPaths::discover().unwrap().repo_root;
+        let (greens, water) = load_areas(&root).unwrap();
+        let k = &crate::data::LandmarksJs::get().open_space.plaza;
+        let surveyed = plan_surveyed(k, &greens, &water, None, surveys());
+        let before = plan_surveyed(k, &greens, &water, None, &[]);
+        let id = "osm-green-w27146063";
+        let find = |p: &Plan| p.plazas.iter().find(|p| p.id == id).cloned().expect("the foot-of-Market plaza is planned");
+        let (now, was) = (find(&surveyed), find(&before));
+        assert_eq!(now.style, "stone");
+        assert_eq!(now.slab_survey.map(|i| surveys()[i].id.as_str()), Some(id));
+        // off (`--no-plaza-surveys`): the JS's plan, its style the hash of its id (no surface tag)
+        assert_eq!(was.slab_survey, None);
+        assert_eq!(was.style, k.styles[(hash32(&format!("plaza-style:{id}")) as usize) % k.styles.len()]);
+        // every other plaza as before
+        assert_eq!(surveyed.plazas.len(), before.plazas.len());
+        for (a, b) in surveyed.plazas.iter().zip(&before.plazas) {
+            assert_eq!(a.id, b.id);
+            assert_eq!(a.frame, b.frame);
+            if a.id != id {
+                assert_eq!((&a.style, a.slab_survey), (&b.style, None), "{}", a.id);
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,33 @@
+{
+  "note": "Paved greens whose paving was read from an open-licence photograph (eo-landmarks plaza.rs `surveys`). A record sets the plaza's style in place of its OSM surface tag or the hash of its id; `slabs` says how its stone is laid, measured from the photograph, and the renderer lays those joints (cc0.wgsl `cc0_plaza_slabs`, its constants pinned to this file by eo-render landmarks.rs tests). `--no-plaza-surveys` ignores this table (the style from the tag or the hash, as before). The photographs are not committed: url, author and licence identify them.",
+  "plazas": [
+    {
+      "id": "osm-green-w27146063",
+      "name": "The plaza at the foot of Market Street, west of The Embarcadero, facing the Ferry Building",
+      "style": "stone",
+      "laid": "slabs",
+      "shows": "Flat grey granite slabs in long courses running square to the Ferry Building's west front, the slabs of a course two to a field with some courses set a half slab on, and narrow bands of light and of dark stone crossing every course between fields; no cobbles or setts anywhere in view. OSM way 27146063 has no surface tag, so the stone style was the hash of its id and was drawn as setts.",
+      "source": "Wikimedia Commons, 'Ferry Building 1 2024-02-29.jpeg', by Fastily, taken 2024-02-24 15:45 from the plaza looking east at the clock tower",
+      "url": "https://commons.wikimedia.org/wiki/File:Ferry_Building_1_2024-02-29.jpeg",
+      "licence": "CC BY-SA 4.0",
+      "checked": "2026-12-08",
+      "slabs": {
+        "squareTo": "ferry-building-west-front",
+        "courseM": 0.72,
+        "lengthM": 1.03,
+        "slabsBetweenBands": 2,
+        "halfBond": true,
+        "bandM": 0.31,
+        "jointM": 0.008,
+        "slabToneSpread": 0.075,
+        "bandLight": 1.73,
+        "bandDark": 0.56,
+        "bandDarkShare": 0.27,
+        "bandLightShare": 0.27,
+        "bandRunHalfCourses": [4, 5],
+        "bandSplitHalfCourses": [2, 3],
+        "measured": "2026-12-08 from the photograph (local 1920 x 2560 copy): camera solved from six long joints' vanishing point (1022, 1782 px, +-17 px leaving one out), the iPhone 13 Pro main camera's 26 mm-equivalent focal length (Commons EXIF), roll 0.9-1.5 deg (tower edges; the joints set square); scale from the two walkers nearest the camera taken at 1.76 m and 1.66 m (camera 1.85 m); then read on a rectified top-down view 5-10 m out. Course joints every 0.71-0.72 m; slab ends 1.02-1.06 m apart and half slabs 0.50-0.54 m; bands 0.30-0.33 m wide, a band and two slabs repeating 2.37-2.39 m; the nearest clean joint 7.6 mm wide (FWHM, IQR 5.4-8.1). Lengths share the walkers' scale, about +-4 %. Tones in linear light (the JPEG's sRGB curve undone; the phone's own tone curve is not known, so contrasts are about +-15 %): slab tones vary 7.5 % (log sd of 0.4 m block medians, 225 blocks over two zones, a smooth light gradient taken out; 6-10 % by zone and estimator); the bands, read in 0.1 m bins along four bands (262 bins) against the slabs beside them, are 27 % dark pieces at 0.56 times their neighbours (IQR 0.53-0.61), 27 % light at 1.73 (IQR 1.61-1.83) and 45 % at the field's tone (0.99). In view the light pieces lie in the darker zone and the dark in the lighter, so against the mean of both zones they are 1.31 and 0.63; the drawn plaza has no zones, so its bands take the neighbour ratios. (The first reading, 1.13 and 0.78, was taken in the JPEG's code values: those bins give 1.30 and 0.76 there.) Band joints fall on course joints and course centres: pieces two to five half courses long, in runs of four and of five half courses side by side (run ends at -4.05, -2.62, -0.84, 0.96 and 2.40 m across the view), a five-run laid whole in two of the four bands and split 2 + 3 half courses in the others. Not measured, so not drawn: the plaza's zones of lighter and of darker courses (one boundary in view, the far side 0.68 times as dark in linear light, widths past the view unknown); the bands' own sequence (in view mirrored about one course line and alternating between two variants band to band, with a 0.31 m light square in one variant): the drawn bands keep the measured run lengths and shares and choose each piece's stone by hash."
+      }
+    }
+  ]
+}

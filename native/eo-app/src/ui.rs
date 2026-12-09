@@ -740,6 +740,10 @@ impl Flags {
                 "--warmup" => args.warmup = val()?.parse()?,
                 "--cache" => args.cache_dir = Some(val()?.into()),
                 "--no-cache" => args.no_cache = true,
+                "--no-street-world-cache" => args.no_street_world_cache = true,
+                "--no-shop-light-cache" => args.shop_light_cache = false,
+                "--no-structures-cache" => args.no_structures_cache = true,
+                "--no-lawn-blades-cache" => args.no_lawn_blades_cache = true,
                 "--no-models" => args.models = false,
                 "--no-kit" => args.kit = false,
                 "--no-shadows" => args.look.shadows = false,
@@ -873,6 +877,7 @@ impl Flags {
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
+                s if s == eo_data::tables::NO_LIVE_DATA_SWITCH => {} // eo-data tables.rs: every data table from the binary's built-in copy
                 "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
                 flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
@@ -1052,6 +1057,10 @@ fn default_args() -> Args {
         terrain_lod: true,
         cache_dir: None,
         no_cache: false,
+        no_street_world_cache: false,
+        shop_light_cache: true,
+        no_structures_cache: false,
+        no_lawn_blades_cache: false,
         stream_threads: 6,
         stream_radius: f32::INFINITY,
         segments: None,
@@ -2414,6 +2423,12 @@ mod tests {
 
     fn args(v: &[&str], stored: Option<&Settings>) -> Args {
         Flags::parse_with(&line(v), stored).unwrap_or_else(|e| panic!("{v:?}: {e:#}")).args
+    }
+
+    /// `--no-live-data` (eo-data `tables`, read by that crate) parses with `--ui`.
+    #[test]
+    fn the_live_data_kill_switch_parses() {
+        assert!(Flags::parse_with(&line(&[eo_data::tables::NO_LIVE_DATA_SWITCH]), None).is_ok());
     }
 
     /// `Args` has no PartialEq; its Debug form names every field and value.

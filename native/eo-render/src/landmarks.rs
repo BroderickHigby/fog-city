@@ -58,6 +58,20 @@ pub static ROUND_WIRES: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// normal-incidence opacity.
 pub const DRAW_GLASS_PANE: &str = "glass-pane";
 
+/// A surveyed slab plaza's footway paving (eo-landmarks `plaza::SLAB_PAVING`):
+/// the normal's w carries its survey record, `PLAZA_SLAB_W0 + index`, in place
+/// of the -127 (no kerb line) of the other paving. The street's own w is -127
+/// or a kerb distance (0..127), so these codes are its own; draw.wgsl
+/// `plaza_slab_record` reads them back and cc0.wgsl `cc0_plaza_slabs` lays
+/// that record's slabs.
+pub const PLAZA_SLAB_W0: i8 = -126;
+
+/// The normal w of the slab plaza of survey record `index` (fewer than 126 records).
+pub fn plaza_slab_w(index: usize) -> i8 {
+    assert!(index < 126, "plaza survey record {index}: past the normal w's codes");
+    PLAZA_SLAB_W0 + index as i8
+}
+
 /// The quay wall's concrete (renderer.js's seawall colour node).
 pub const SURFACE_SEAWALL: u32 = 3;
 
@@ -521,9 +535,11 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             let first = scene.objects.len();
             out.objects += push_chunks(scene, next_chunks(), ObjectKind::Street, crate::scene::LOD_ALWAYS, crate::scene::NO_GROUP, mat);
             let vfirst = scene.objects[first].base_vertex as usize;
+            // no kerb line (-127); a surveyed slab plaza its record instead (plaza_slab_w).
+            let w = eo_landmarks::plaza::slab_paving_index(&s.name).map_or(-127i8, plaza_slab_w);
             for v in &mut scene.vertices[vfirst..] {
                 v.color = (v.color & 0x00ff_ffff) | ((crate::street::class::FOOTWAY as u32) << 24);
-                v.normal = (v.normal & 0x00ff_ffff) | (((-127i8) as u8 as u32) << 24);
+                v.normal = (v.normal & 0x00ff_ffff) | ((w as u8 as u32) << 24);
             }
             out.always_triangles += s.mesh.triangles();
             continue;
@@ -1459,6 +1475,55 @@ impl LandmarksGpu {
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.index_count, 0, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod plaza_slab_tests {
+    use super::*;
+
+    #[test]
+    fn slab_record_codes_round_trip_and_stay_clear_of_the_streets_codes() {
+        for i in 0..eo_landmarks::plaza::surveys().len() {
+            let name = eo_landmarks::plaza::slab_paving_name(i);
+            assert_eq!(eo_landmarks::plaza::slab_paving_index(&name), Some(i), "{name}");
+            let w = plaza_slab_w(i);
+            // street.rs/structures.rs: -127 (no kerb line) or a kerb distance 0..=127
+            assert!(w > -127 && w < 0, "record {i} -> {w}");
+            assert_eq!(i32::from(w) - i32::from(PLAZA_SLAB_W0), i as i32);
+        }
+        assert_eq!(eo_landmarks::plaza::slab_paving_index("plaza-paving"), None);
+        let draw = include_str!("draw.wgsl");
+        assert!(draw.contains(&format!("const PLAZA_SLAB_W0: f32 = {:.1};", f32::from(PLAZA_SLAB_W0))), "draw.wgsl PLAZA_SLAB_W0");
+    }
+
+    /// cc0.wgsl's slab constants are the survey records' (plaza-surveys.json
+    /// `slabs`; the courses' direction from what they run square to).
+    #[test]
+    fn plaza_slab_shader_constants_are_the_surveys() {
+        let src = include_str!("cc0.wgsl");
+        let surveys = eo_landmarks::plaza::surveys();
+        assert!(src.contains(&format!("const PLAZA_SLAB_RECORDS: u32 = {}u;", surveys.len())), "PLAZA_SLAB_RECORDS");
+        let floats = |name: &str| -> Vec<f64> {
+            let line = src.lines().find(|l| l.starts_with(&format!("const {name}:"))).unwrap_or_else(|| panic!("cc0.wgsl {name}"));
+            let inner = &line[line.rfind('(').unwrap() + 1..line.rfind(')').unwrap()];
+            inner.split(',').map(|v| v.trim().parse::<f64>().unwrap()).collect()
+        };
+        for (i, r) in surveys.iter().enumerate() {
+            let l = &r.slabs;
+            let along = floats(&format!("PLAZA_SLAB_ALONG_{i}"));
+            let want = l.along();
+            assert!((along[0] - want[0]).abs() < 1e-5 && (along[1] - want[1]).abs() < 1e-5, "{}: along {along:?}, want {want:?}", r.id);
+            let size = floats(&format!("PLAZA_SLAB_SIZE_{i}"));
+            assert_eq!(size, vec![l.course_m, l.length_m, l.slabs_between_bands as f64, l.band_m], "{}: size", r.id);
+            let tone = floats(&format!("PLAZA_SLAB_TONE_{i}"));
+            assert_eq!(tone, vec![l.joint_m, l.slab_tone_spread, l.band_light, l.band_dark], "{}: tone", r.id);
+            let [ra, rb] = l.band_run_half_courses;
+            let [sa, sb] = l.band_split_half_courses;
+            assert_eq!(floats(&format!("PLAZA_SLAB_BAND_{i}")), vec![ra as f64, rb as f64, sa as f64, sb as f64], "{}: band runs", r.id);
+            assert_eq!(floats(&format!("PLAZA_SLAB_SHARE_{i}")), vec![l.band_dark_share, l.band_light_share], "{}: band shares", r.id);
+            assert!(src.contains(&format!("const PLAZA_SLAB_HALF_BOND_{i}: bool = {};", l.half_bond)), "{}: half bond", r.id);
+        }
     }
 }
 
