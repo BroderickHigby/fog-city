@@ -100,6 +100,9 @@ struct PlayOpts {
     capture_every: Option<usize>,
     /// (`--smooth-curb-step` / `--no-smooth-curb-step`) Smooth angled curb traversal without jumping.
     smooth_curb_step: bool,
+    /// (`--no-real-time-clock`) The world clock (water, clouds, the escalators' steps) advances by the
+    /// real frame time the player's physics runs on; without it, 1/60 s a frame as before.
+    real_time_clock: bool,
 }
 
 /// The play look's process-wide switches (statics and the one environment
@@ -451,7 +454,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         && !raw.iter().any(|s| s == "--no-boat-interiors");
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, dog_physics: true, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None, smooth_curb_step: false };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, dog_physics: true, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None, smooth_curb_step: false, real_time_clock: true };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -891,6 +894,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--traffic-emergencies" | "--no-traffic-emergencies" => g.traffic_emergencies = Some(s == "--traffic-emergencies"),
             "--streetscape" | "--no-streetscape" => g.streetscape = Some(s == "--streetscape"),
             "--smooth-curb-step" | "--no-smooth-curb-step" => o.smooth_curb_step = s == "--smooth-curb-step",
+            "--real-time-clock" | "--no-real-time-clock" => o.real_time_clock = s == "--real-time-clock",
             "--sidewalk-blend" | "--no-sidewalk-blend" => g.sidewalk_blend = Some(s == "--sidewalk-blend"),
             "--driveway-cuts" | "--no-driveway-cuts" => g.driveway_cuts = Some(s == "--driveway-cuts"),
             "--real-paving" | "--no-real-paving" => g.real_paving = Some(s == "--real-paving"),
@@ -2840,6 +2844,8 @@ mod window {
         liquid_impulses: Vec<eo_render::liquid::LiquidImpulse>,
         /// What the swimmer's `--swim-*` switches read from the drawn world (swim_water.rs).
         swim_feed: swim_water::SwimWaterFeed,
+        /// (`--no-real-time-clock`: off) the world clock advances by the real frame time.
+        real_time_clock: bool,
     }
 
     pub fn run(args: &Args, opts: &PlayOpts, cli_raw: &[String], settings_apply: bool, process_start: Instant) -> Result<()> {
@@ -2985,6 +2991,7 @@ mod window {
             player_ms_sum: 0.0,
             process_start,
             swim_feed,
+            real_time_clock: opts.real_time_clock,
         };
         event_loop.run_app(&mut app)?;
         Ok(())
@@ -3194,6 +3201,15 @@ mod window {
             let frozen = photo_on || self.paused;
             // fly mode: the world runs on, the player gets no input (the keys and mouse fly the camera).
             let wdt = if frozen { 0.0 } else { dt };
+            // The world clock runs on the frame's real time, as the player's fixed steps do: a running
+            // escalator's steps (draw.wgsl `esc_move`) then keep pace with the belt that carries the body
+            // at any frame rate (at 1/60 s a frame they lagged it at under 60 fps).
+            if self.real_time_clock
+                && let Some(g) = &self.gfx
+            {
+                let sky = &g.renderer.look.sky;
+                sky.set_clock(sky.world_time(), wdt);
+            }
             let mut bench_step = crate::subway_life::BenchSitStep::default();
             let mut open_kiosk_now = false;
             let mut faregate_tapped = false;
@@ -6148,6 +6164,9 @@ mod play_defaults_tests {
         assert_eq!(g.real_paving, None, "--real-paving remains opt-in");
         assert_eq!(g.switchback_streets, None, "--switchback-streets remains opt-in");
         assert!(!o.smooth_curb_step, "--smooth-curb-step remains opt-in");
+        assert!(o.real_time_clock, "play's world clock runs on the real frame time by default");
+        assert!(!parse_full(&raw(&["--play", "--no-real-time-clock"])).unwrap().1.real_time_clock, "--no-real-time-clock restores 1/60 s a frame");
+        assert!(parse_full(&raw(&["--play", "--no-real-time-clock", "--real-time-clock"])).unwrap().1.real_time_clock, "last switch wins");
         assert_eq!(g.traffic_incidents, None, "--traffic-incidents remains opt-in");
         assert_eq!(g.traffic_emergencies, None, "--traffic-emergencies remains opt-in");
         assert_eq!(g.injury_fx, None);

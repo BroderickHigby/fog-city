@@ -40,6 +40,10 @@ const MAX_SPINE_SLOPE_DEG: f32 = 28.0;
 pub const DOG_SYNC_RADIUS_M: f32 = 24.0;
 /// Hysteresis keep radius before an upright dog drops its dynamic body, m.
 pub const DOG_KEEP_RADIUS_M: f32 = 28.0;
+/// How far past its lead a dog's body may fall behind where it is drawn walking (stuck on an
+/// escalator step it cannot climb, behind a bollard) before it is put back beside its owner, m.
+/// Past it the drawn lead stretched taut from the owner's hand into a long straight line.
+pub const DOG_LOST_SLACK_M: f32 = 2.0;
 /// Cap on simultaneous dynamic dog rigid bodies near the player.
 pub const MAX_DOG_BODIES: usize = 16;
 
@@ -518,7 +522,12 @@ impl DogBodies {
                             || dog.unbalanced > 0
                     }
                 };
+                // the body still near where its walk draws it: within its lead and some slack
+                let lost_m = target.leash_length.max(1.0) + DOG_LOST_SLACK_M;
+                let body_feet = world.physics.bodies.get(dog.handle).map(|b| b.translation() - Vector::Y * extent);
+                let with_owner = body_feet.is_some_and(|f| f.distance_squared(feet) <= lost_m * lost_m);
                 if in_keep
+                    && with_owner
                     && dog.target.model == target.model
                     && (target.scale - dog.target.scale).abs() < 1e-4
                     && Vector::from_array(dog.target.feet)
@@ -680,6 +689,32 @@ mod tests {
         assert!((m1 - DOG_MASS_KG).abs() < 0.05, "expected ~{DOG_MASS_KG} kg, got {m1}");
         let expected_m2 = DOG_MASS_KG * 1.25f32.powi(3);
         assert!((m2 - expected_m2).abs() < 0.1, "expected cubic scaling ~{expected_m2} kg, got {m2}");
+    }
+
+    /// A dog's body held back from its walk (on a step it cannot climb) is put back beside its
+    /// owner once it is a lead and some slack behind, instead of trailing a taut lead metres long.
+    #[test]
+    fn a_dog_left_behind_its_walk_is_put_back_beside_its_owner() {
+        let mut world = flat_world();
+        let mut target = dog_target(5, [0.0, 0.0, 0.0], 1.0);
+        DogBodies::sync(&mut world, [target]);
+        let first = world.dog_bodies.bodies[&5].handle;
+        // the walk moves on a little each frame while the body stays held where it was
+        for i in 1..=40 {
+            let z = i as f32 * 0.15;
+            target.feet = [0.0, 0.0, z];
+            target.drawn = target.feet;
+            if let Some(b) = world.dog_bodies.bodies.get(&5).map(|d| d.handle) {
+                world.physics.bodies[b].set_translation(Vector::new(0.0, DOG_CENTER_FROM_FEET_M, 0.0), true);
+                world.physics.bodies[b].set_linvel(Vector::ZERO, true);
+            }
+            DogBodies::sync(&mut world, [target]);
+            world.step_physics();
+            let pose = world.dog_bodies.poses(&world.physics).find(|(id, _)| *id == 5).unwrap().1;
+            let behind = target.drawn[2] - pose.feet[2];
+            assert!(behind <= target.leash_length + DOG_LOST_SLACK_M + 0.2, "frame {i}: dog {behind:.2} m behind its walk");
+        }
+        assert_ne!(world.dog_bodies.bodies[&5].handle, first, "the held body was replaced beside its owner");
     }
 
     #[test]
