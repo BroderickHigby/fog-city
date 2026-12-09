@@ -443,7 +443,16 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     let kit_default = (args.kit_vertices, args.kit_indices, args.kit_objects) == KIT_ARENA_DEFAULT;
     let glass_mul: u32 = if eo_render::city_glass_active() { 2 } else { 1 };
     let near_mul: u32 = if eo_render::city_glass_active() && eo_render::hybrid_rooms::enabled() { 3 } else { glass_mul };
-    let kit_near = (sized && kit_default).then_some((VD_KIT_NEAR.0, VD_KIT_NEAR.1, VD_KIT_NEAR.2 * near_mul));
+    let (near_v, near_i) = if eo_kit::garages::enabled() {
+        // (`--garage-structures`) Multi-storey open garages (e.g. 7-level 833 Mission St,
+        // ~2.07 M vertices / 3.48 M indices at RUNG_NEAR) push dense downtown near-tile
+        // peaks past the default 3.5 M / 5.4 M budget, which otherwise defers the garage
+        // tile to RUNG_MID (dropping ceiling services, fire cabinets, corner guards & litter).
+        (VD_KIT_NEAR.0 + 3_000_000, VD_KIT_NEAR.1 + 5_000_000)
+    } else {
+        (VD_KIT_NEAR.0, VD_KIT_NEAR.1)
+    };
+    let kit_near = (sized && kit_default).then_some((near_v, near_i, VD_KIT_NEAR.2 * near_mul));
     let (kit_v, kit_i, kit_o) = match kit_near {
         Some(n) => (VD_KIT_MID.0 + n.0, VD_KIT_MID.1 + n.1, VD_KIT_MID.2 * glass_mul + n.2),
         None => (args.kit_vertices, args.kit_indices, args.kit_objects * glass_mul),

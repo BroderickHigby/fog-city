@@ -1236,7 +1236,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--market-brick`; on in the play look) Market Street's surveyed brick footways, read at startup
             | "--market-brick" | "--no-market-brick" => {}
             // the open-air car parks' paving and stalls (opt-in in every mode, not in the play look until it wins a blind A/B)
-            "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
+            "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-cinematic" | "--no-garage-cinematic" | "--garage-grime" | "--no-garage-grime" | "--ref-lookdev" | "--no-ref-lookdev" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
             // the map's marks over its cartography (the pause map and the HUD radar): the garages with
             // `--garage-structures`, the stations with `--subway`, the city's rail lines, the landmarks built this
             // run (map_pois.rs); `--no-map-places` leaves out only the places built by hand, `--no-map-rail-lines`
@@ -1483,6 +1483,9 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --garage-lights  With --garage-structures: the decks' luminaires, lit at all hours to the CBC egress minimum (opt-in)\n\
     --no-garage-deck-fill  With --garage-lights: no deck fill (the decks past the near luminaires' reach, and those seen from the street, unlit)\n\
     --no-garage-enclosure  With --garage-lights: unattenuated outdoor ambient inside garage storeys (no open-side enclosure scale)\n\
+    --no-garage-cinematic  With --garage-structures / --garage-lights: disable the cinematic garage lookdev pass (directional open-bay sidelight, motivated LED pools + soffit wash, burnished concrete roughness & saw-cut joints, 4 mm near-field contact AO, and zero-lift indoor glare)\n\
+    --no-garage-grime      With --garage-structures: disable aged concrete cracking, mortar patches, rust/efflorescence leaks, seepage puddles, floor drain grates, flaking traffic paint, lobby chewing gum, weathered steel bollards/bins, 3D wind-trap litter, column corner guards, fire cabinets, clearance bars, and convex ramp mirrors\n\
+    --ref-lookdev          Opt-in real-world reference-matched lookdev pass (Docs/GAME-REF-AUDIT.md): night garage ceiling falloff & moody exposure, anisotropic linear-LED grazing floor sheen, brushed metallic stainless lift doors/bins, warm California precast concrete & midday headroom, and tight near-field contact AO (--no-ref-lookdev off; default off)\n\
     --no-garage-deck-finish  With --garage-structures: the decks in the roof membrane they first took, unpainted (no bare concrete, no stall lines)\n\
     --no-garage-floor        With the deck finish: restore the earlier worn-concrete floor scan (#8f8b84, flat-roof seams included) instead of dirty concrete with mottle and oil pools\n\
     --no-garage-floor-decals With the garage floor: omit per-garage directional aisle tyre tracks and stall-centered oil drips from the decal grid (falls back to cell-grid oil pools)\n\
@@ -3552,6 +3555,9 @@ fn main() -> Result<()> {
     eo_kit::garages::set_lights(last_switch("garage-lights").unwrap_or(false));
     eo_render::garage_lights::set_deck_fill(last_switch("garage-deck-fill").unwrap_or(true));
     eo_render::garage_lights::set_enclosure(last_switch("garage-enclosure").unwrap_or(true));
+    eo_render::garage_lights::set_cinematic(last_switch("garage-cinematic").unwrap_or(true));
+    eo_render::garage_lights::set_ref_lookdev(last_switch("ref-lookdev").unwrap_or(false));
+    eo_kit::garages::set_grime(last_switch("garage-grime").unwrap_or(true));
     eo_kit::garages::set_deck_finish(last_switch("garage-deck-finish").unwrap_or(true));
     eo_render::cc0::set_garage_floor(last_switch("garage-floor").unwrap_or(true));
     eo_render::cc0_decals::set_garage_floor_decals(last_switch("garage-floor-decals").unwrap_or(true));

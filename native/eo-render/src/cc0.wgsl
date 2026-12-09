@@ -39,6 +39,7 @@ var<private> cc0_wall_hit: bool;
 var<private> cc0_daux: vec2<f32>;
 var<private> cc0_drx: vec3<f32>;
 var<private> cc0_dry: vec3<f32>;
+var<private> cc0_n_curv: f32;
 // Street decal results carried from the scan stage to the lit surface.
 var<private> cc0_p_dark: f32;
 var<private> cc0_p_rough: vec2<f32>; // (value, weight)
@@ -364,7 +365,19 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
             inv = cc0_linv(layer) * scale_ratio;
         }
     }
-    let fr = fa_frame(n);
+    var fr = fa_frame(n);
+    var g_grid = vec3<f32>(1.0, 0.0, 0.0);
+    if ((SF_GARAGE_CINEMATIC || SF_GARAGE_GRIME) && !vertex_colour && kind == 5u && abs(n.y) > 0.65
+        && (layer == CC0_L_DIRTY_CONCRETE || (CC0_GARAGE_PATINA && layer == CC0_L_CONCRETE_WALL_008 && mode == CC0_MODE_PAINTED)))
+    {
+        g_grid = cc0_garage_grid_ax(world);
+        if (g_grid.z > 0.5) {
+            let t_rot = normalize(vec3<f32>(g_grid.x, 0.0, g_grid.y) - n * (g_grid.x * n.x + g_grid.y * n.z));
+            let b_rot = normalize(cross(n, t_rot));
+            fr.t = t_rot;
+            fr.b = b_rot;
+        }
+    }
     if (mode == CC0_MODE_PLAZA) {
         // The plaza style by its vertex colour (plaza-paving.js tones): brick, light concrete, grey stone.
         let warm = vcol.r - vcol.b;
@@ -420,9 +433,27 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         let fade = 1.0 - smoothstep(CC0_POM_FAR * 0.6, CC0_POM_FAR, dist);
         uv = cc0_pom(uv, gx, gy, layer, vt, e3.x, inv, fade);
     }
-    let t = cc0_tap(uv, gx, gy, layer);
-    let lm = cc0_lmean(layer);
-    let lx = cc0_lmisc(layer);
+    let gl_floor_swap = SF_REF_LOOKDEV && !vertex_colour && kind == 5u && n.y > 0.65 && layer == CC0_L_DIRTY_CONCRETE;
+    let tap_layer = select(layer, CC0_L_CONCRETE_FLOOR_WORN_001, gl_floor_swap);
+    let tap_uv = select(uv, uv * 0.78, gl_floor_swap);
+    let tap_gx = select(gx, gx * 0.78, gl_floor_swap);
+    let tap_gy = select(gy, gy * 0.78, gl_floor_swap);
+    var t = cc0_tap(tap_uv, tap_gx, tap_gy, tap_layer);
+    if (gl_floor_swap) {
+        // (`--ref-lookdev`) Authentic 4K worn industrial concrete parking-deck floor (`concrete_floor_worn_001`)
+        // blended at two rotated scales so large decks show crisp pitted aggregate, fine trowel scratches & zero grid tiling.
+        let ruv = vec2<f32>(tap_uv.x * 0.80 - tap_uv.y * 0.60, tap_uv.x * 0.60 + tap_uv.y * 0.80) * 2.15 + vec2<f32>(0.37, 0.61);
+        let rgx = vec2<f32>(tap_gx.x * 0.80 - tap_gx.y * 0.60, tap_gx.x * 0.60 + tap_gx.y * 0.80) * 2.15;
+        let rgy = vec2<f32>(tap_gy.x * 0.80 - tap_gy.y * 0.60, tap_gy.x * 0.60 + tap_gy.y * 0.80) * 2.15;
+        let t1 = cc0_tap(ruv, rgx, rgy, CC0_L_CONCRETE_FLOOR_WORN_001);
+        t.alb = vec4<f32>(mix(t.alb.rgb, t1.alb.rgb, 0.44), t.alb.a);
+        t.n = t.n * 0.65 + vec2<f32>(t1.n.x * 0.80 + t1.n.y * 0.60, -t1.n.x * 0.60 + t1.n.y * 0.80) * 0.60;
+        t.rough = mix(t.rough, t1.rough, 0.45);
+        t.ao = min(t.ao, mix(1.0, t1.ao, 0.72));
+        t.h = mix(t.h, t1.h, 0.45);
+    }
+    let lm = cc0_lmean(tap_layer);
+    let lx = cc0_lmisc(tap_layer);
     var alb: vec3<f32>;
     var mean: vec3<f32>;
     if (vertex_colour) {
@@ -437,7 +468,8 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         alb = t.alb.rgb * mul;
         mean = lm.rgb * mul;
     }
-    alb = max(mix(mean, alb, e3.z), vec3<f32>(0.0));
+    let tap_contrast = select(e3.z, 1.48, gl_floor_swap);
+    alb = max(mix(mean, alb, tap_contrast), vec3<f32>(0.0));
     if (cc0_on(CC0_RUN_TILING)) {
         // A slow tone field over the wall (pour, batch and repaint differences).
         let mv = st_noise(vec2<f32>(dot(world, fr.t), world.y) / 6.7 + seed * 3.1) * 0.6 + st_noise(world.xz / 23.0 + world.y * 0.05) * 0.4;
@@ -451,6 +483,8 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     var micro_tn = t.n;
     var micro_rough = t.rough / max(lx.x, 0.05);
     var micro_ao = mix(1.0, t.ao / max(lx.y, 0.05), 0.85);
+    var garage_wet_puddle = 0.0;
+    var garage_grate_m = 0.0;
     let blender_ext = kind == 4u && ob.lod_role == 1u && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u);
     let bldg_ext = kind == 5u || blender_ext;
     let bldg_base_y = select(ob.min.y, kit_base_y, kind == 5u);
@@ -577,15 +611,96 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
                 let concrete_under = vec3<f32>(0.36, 0.35, 0.33);
                 alb = mix(alb, concrete_under, clamp(chalk, 0.0, 0.42));
                 alb = alb * (1.0 + (m2 - 0.5) * 0.05 * paint_band * (1.0 - smoothstep(0.01, 0.05, fw)));
-                micro_rough = clamp(micro_rough * (0.98 + 0.12 * m1 + 0.10 * scuff), 0.82, 1.15);
+                let paint_r = select(
+                    clamp(micro_rough * (0.98 + 0.12 * m1 + 0.10 * scuff), 0.82, 1.15),
+                    clamp(mix(0.48, 0.66, m1) + 0.44 * scuff + 0.14 * pore, 0.44, 1.12),
+                    SF_GARAGE_CINEMATIC,
+                );
+                micro_rough = mix(micro_rough, paint_r, paint_band);
             } else {
                 alb = mix(alb, vec3<f32>(0.34, 0.33, 0.31), scuff * 0.22);
-                micro_rough = clamp(micro_rough * (1.04 + 0.08 * scuff), 0.84, 1.15);
+                micro_rough = clamp(micro_rough * (1.04 + 0.08 * scuff), select(0.84, 0.76, SF_GARAGE_CINEMATIC), 1.15);
             }
-            alb = alb * (1.0 - 0.09 * base_grime - 0.12 * base_tight - 0.14 * top_grad - 0.18 * top_cove);
-            micro_ao = micro_ao * (1.0 - 0.14 * base_grime) * (1.0 - 0.18 * base_tight) * (1.0 - 0.18 * top_grad) * (1.0 - 0.34 * top_cove);
+            if (SF_GARAGE_CINEMATIC) {
+                alb = alb * (1.0 - 0.13 * base_grime - 0.18 * base_tight - 0.16 * top_grad - 0.22 * top_cove);
+                micro_ao = micro_ao * (1.0 - 0.18 * base_grime) * (1.0 - 0.26 * base_tight) * (1.0 - 0.20 * top_grad) * (1.0 - 0.42 * top_cove);
+            } else {
+                alb = alb * (1.0 - 0.09 * base_grime - 0.12 * base_tight - 0.14 * top_grad - 0.18 * top_cove);
+                micro_ao = micro_ao * (1.0 - 0.14 * base_grime) * (1.0 - 0.18 * base_tight) * (1.0 - 0.18 * top_grad) * (1.0 - 0.34 * top_cove);
+            }
+            if (SF_GARAGE_GRIME && cc0_on(CC0_RUN_DECALS) && dist < CC0_EXTRA_FAR) {
+                // (`--garage-grime`) Vertical rust & white-calcium efflorescence leaks from slab joints,
+                // rising floor-splash grime (`Leaking008`), tailpipe exhaust soot plumes behind parked cars,
+                // and door-ding chipped concrete & paint-transfer rub scuffs on painted columns.
+                let st_i = floor((rel_y + 0.02) / CC0_GARAGE_DECK_H);
+                let l_col = floor(wall_u / 2.6);
+                let lh = st_hash(vec2<f32>(l_col + seed * 3.1, st_i * 7.3 + 2.1));
+                let top_below = max(CC0_GARAGE_DECK_H - 0.22 - h_deck, 0.0);
+                if (lh < 0.26 && top_below < 1.65) {
+                    let li_lk = select(CC0_D_LEAKING001, CC0_D_LEAKING003, lh > 0.13);
+                    let lx_u = fract(wall_u / 2.6);
+                    let luv = vec2<f32>(lx_u * 0.85 + lh * 0.15, top_below / 1.65);
+                    let lgx = vec2<f32>(dot(dpx, fr.t) / 2.6, -dpx.y / 1.65);
+                    let lgy = vec2<f32>(dot(dpy, fr.t) / 2.6, -dpy.y / 1.65);
+                    let la = textureSampleGrad(cc0_dalbedo, cc0_samp, luv, li_lk, lgx, lgy).a;
+                    let lenv = smoothstep(0.0, 0.24, lx_u) * smoothstep(1.0, 0.76, lx_u) * (1.0 - smoothstep(0.35, 1.65, top_below));
+                    let soft_n = 0.55 + 0.45 * st_noise(vec2<f32>(wall_u * 1.9, wall_v * 1.4) + lh * 13.0);
+                    let leak = clamp(smoothstep(0.14, 0.86, la) * lenv * soft_n * 0.78, 0.0, 1.0);
+                    let rust_core = smoothstep(0.24, 0.78, leak);
+                    let calc_halo = smoothstep(0.06, 0.34, leak) * (1.0 - rust_core * 0.80);
+                    alb = mix(alb, alb * vec3<f32>(0.76, 0.71, 0.64), rust_core * 0.58);
+                    alb = mix(alb, vec3<f32>(0.80, 0.78, 0.74), calc_halo * 0.30);
+                    micro_rough = mix(micro_rough, 1.15, clamp(calc_halo * 0.7 + rust_core * 0.35, 0.0, 1.0));
+                    micro_ao = micro_ao * (1.0 - 0.12 * rust_core);
+                }
+                if (h_deck < 0.58) {
+                    let li8 = CC0_D_LEAKING008;
+                    let sz8 = cc0_dsize(li8);
+                    let suv = vec2<f32>(wall_u / sz8.x, clamp(1.0 - h_deck / 0.58, 0.0, 0.995));
+                    let sgx = vec2<f32>(dot(dpx, fr.t) / sz8.x, -dpx.y / 0.58);
+                    let sgy = vec2<f32>(dot(dpy, fr.t) / sz8.x, -dpy.y / 0.58);
+                    let sa = textureSampleGrad(cc0_dalbedo, cc0_samp, suv, li8, sgx, sgy).a;
+                    let splash = sa * (1.0 - smoothstep(0.22, 0.58, h_deck)) * (0.55 + 0.45 * m0);
+                    alb = alb * (1.0 - 0.34 * splash) * mix(vec3<f32>(1.0), vec3<f32>(0.94, 0.90, 0.84), splash * 0.5);
+                    micro_ao = micro_ao * (1.0 - 0.26 * splash);
+                    micro_rough = max(micro_rough, mix(micro_rough, 1.15, splash));
+                }
+                // Tailpipe exhaust soot plumes along raw concrete parapet / perimeter walls (0.16..0.72 m).
+                if (paint_band < 0.15 && h_deck > 0.10 && h_deck < 0.85) {
+                    let sp_c = floor(wall_u / 2.6);
+                    let sp_h = st_hash(vec2<f32>(sp_c + 13.7, st_i * 5.1 + seed));
+                    if (sp_h < 0.52) {
+                        let sx = (fract(wall_u / 2.6) - 0.5) * 2.6 + (sp_h - 0.26) * 0.7;
+                        let sy = (h_deck - 0.36) / 0.26;
+                        let sr = length(vec2<f32>(sx / 0.52, sy));
+                        let soot_n = 0.65 + 0.35 * st_noise(vec2<f32>(wall_u * 3.1, wall_v * 4.5) + sp_h * 9.0);
+                        let soot = (1.0 - smoothstep(0.22, 1.05, sr)) * soot_n * (0.45 + 0.55 * fract(sp_h * 11.3));
+                        alb = alb * (1.0 - 0.38 * soot);
+                        micro_rough = max(micro_rough, mix(micro_rough, 1.16, soot));
+                    }
+                }
+                // Chipped concrete & car-bumper rub transfer on painted columns (0.40..1.12 m).
+                if (paint_band > 0.05 && scuff_band > 0.01) {
+                    let imp_uv = vec2<f32>(wall_u, wall_v) / 1.4 + vec2<f32>(seed * 1.3, st_i * 0.7);
+                    let igx = vec2<f32>(dot(dpx, fr.t), dpx.y) / 1.4;
+                    let igy = vec2<f32>(dot(dpy, fr.t), dpy.y) / 1.4;
+                    let imp_a = textureSampleGrad(cc0_dalbedo, cc0_samp, imp_uv, CC0_D_SURFACEIMPERFECTIONS008, igx, igy).a;
+                    let chip_b = smoothstep(0.32, 0.76, imp_a) * scuff_band * paint_band;
+                    let rubber_s = smoothstep(0.62, 0.88, st_noise(vec2<f32>(wall_u * 4.2, wall_v * 11.5) + st_i * 4.1)) * scuff_band;
+                    alb = mix(alb, vec3<f32>(0.34, 0.33, 0.31), chip_b * 0.62);
+                    alb = mix(alb, vec3<f32>(0.12, 0.12, 0.125), rubber_s * 0.45);
+                    micro_rough = mix(micro_rough, 1.12, clamp(chip_b * 0.85 + rubber_s * 0.5, 0.0, 1.0));
+                }
+            }
         } else if (layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_WOOD_TEXTURED_CONCRETE) {
             // Architectural precast panel V-grooves (1.8 m x 3.2 m modules) + subtle per-panel pour variation.
+            if (SF_REF_LOOKDEV && look.lx[17].w < 0.05) {
+                // (`--ref-lookdev`, Docs/GAME-REF-AUDIT.md) Real SF exterior architectural precast
+                // concrete (833 Mission St / 5th & Mission Garage): bright warm California buff
+                // limestone-beige rather than dark olive-grey, preserving panel V-groove contrast.
+                alb = alb * vec3<f32>(1.78, 1.58, 1.26);
+                alb = mix(alb, max(alb, vec3<f32>(0.46, 0.40, 0.31)), 0.24);
+            }
             let pu = wall_u / 1.8;
             let pv = wall_v / 3.2;
             let cell = floor(vec2<f32>(pu, pv));
@@ -809,8 +924,9 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
     if (!vertex_colour && garage_painted) {
         let fw = max(length(dpx), length(dpy));
         if (n.y < -0.65) {
-            let pcell = floor(world.xz / vec2<f32>(1.22, 2.44));
-            let pfuv = fract(world.xz / vec2<f32>(1.22, 2.44));
+            let sof_p = select(world.xz, vec2<f32>(dot(world, fr.t), -dot(world, fr.b)), (SF_GARAGE_CINEMATIC || SF_GARAGE_GRIME) && g_grid.z > 0.5);
+            let pcell = floor(sof_p / vec2<f32>(1.22, 2.44));
+            let pfuv = fract(sof_p / vec2<f32>(1.22, 2.44));
             let pvar = (st_hash(pcell + vec2<f32>(seed * 3.7, 7.1)) - 0.5) * 0.07;
             let keep_s = 1.0 - smoothstep(0.03, 0.16, fw);
             let du = min(pfuv.x, 1.0 - pfuv.x) * 1.22;
@@ -821,7 +937,35 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
             let stain = smoothstep(0.54, 0.86, damp0 * 0.65 + damp1 * 0.35);
             alb = alb * (1.0 + pvar - 0.07 * fseam) * mix(vec3<f32>(1.0), vec3<f32>(0.88, 0.86, 0.82), stain * 0.55);
             micro_ao = micro_ao * (1.0 - 0.08 * fseam);
-            micro_rough = max(micro_rough, 1.02);
+            micro_rough = select(
+                max(micro_rough, 1.02),
+                clamp(mix(0.74, 0.96, damp1) + 0.16 * stain, 0.70, 1.12),
+                SF_GARAGE_CINEMATIC,
+            );
+            if (SF_GARAGE_GRIME && cc0_on(CC0_RUN_DECALS) && dist < CC0_EXTRA_FAR) {
+                // (`--garage-grime`) Ceiling slab water leaks, brown rust seepage & white calcium
+                // efflorescence aligned with 5.2 m slab bays (motivating damp puddles on deck below).
+                let bay_c = floor(sof_p / 5.2);
+                let bay_f = fract(sof_p / 5.2) - 0.5;
+                let st_c = floor((world.y - 0.5) / 2.8);
+                let bh = st_hash(bay_c + vec2<f32>(st_c * 17.3 + 4.1, st_c * 9.7 + 1.9));
+                if (bh < 0.28) {
+                    let ctr = (vec2<f32>(fract(bh * 19.7), fract(bh * 43.1)) - 0.5) * 0.55;
+                    let q_lk = (bay_f - ctr) * 5.2;
+                    let r_lk = length(q_lk / vec2<f32>(0.85 + fract(bh * 7.3) * 0.65, 0.65 + fract(bh * 13.1) * 0.55));
+                    let lgx = vec2<f32>(dot(dpx, fr.t), -dot(dpx, fr.b)) / 2.2;
+                    let lgy = vec2<f32>(dot(dpy, fr.t), -dot(dpy, fr.b)) / 2.2;
+                    let st_a = textureSampleGrad(cc0_dalbedo, cc0_samp, q_lk / 2.2 + vec2<f32>(bh * 7.0, st_c * 0.3), CC0_D_SURFACEIMPERFECTIONS002, lgx, lgy).a;
+                    let rag = (st_noise(q_lk * 2.4 + bh * 11.0) - 0.5) * 0.45;
+                    let wet_c = (1.0 - smoothstep(0.18, 0.85, r_lk + rag)) * (0.45 + 0.55 * st_a);
+                    let effl = (1.0 - smoothstep(0.55, 1.18, r_lk + rag * 0.7)) * (1.0 - wet_c * 0.85) * smoothstep(0.28, 0.72, st_a);
+                    alb = mix(alb, alb * vec3<f32>(0.54, 0.46, 0.37), clamp(wet_c * 0.82, 0.0, 0.82));
+                    alb = mix(alb, vec3<f32>(0.84, 0.82, 0.78), clamp(effl * 0.58, 0.0, 0.58));
+                    micro_rough = mix(micro_rough, 0.44, wet_c * 0.65);
+                    micro_rough = mix(micro_rough, 1.16, effl * 0.85);
+                    micro_ao = micro_ao * (1.0 - 0.18 * wet_c);
+                }
+            }
         } else if (n.y > 0.65) {
             let wear_lo = st_noise(world.xz / 2.2 + seed * 3.1);
             let wear_hi = st_noise(world.xz / 0.28 + seed * 11.7);
@@ -829,6 +973,64 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
             let grime = smoothstep(0.45, 0.85, st_noise(world.xz / 4.5 + seed * 6.3));
             alb = mix(alb, vec3<f32>(0.36, 0.35, 0.33), chip * 0.32) * (1.0 - 0.14 * grime);
             micro_rough = max(micro_rough, 0.96);
+            if (SF_GARAGE_GRIME && cc0_on(CC0_RUN_DECALS) && dist < CC0_EXTRA_FAR) {
+                let near_p = 1.0 - smoothstep(0.22, 1.1, fw);
+                let g_p = select(world.xz, vec2<f32>(dot(world, fr.t), -dot(world, fr.b)), g_grid.z > 0.5);
+                let p_gx = vec2<f32>(dot(dpx, fr.t), -dot(dpx, fr.b));
+                let p_gy = vec2<f32>(dot(dpy, fr.t), -dot(dpy, fr.b));
+                let paint_rgb = m.base.rgb * vcol;
+                let m_max = max(paint_rgb.r, max(paint_rgb.g, paint_rgb.b));
+                let m_min = min(paint_rgb.r, min(paint_rgb.g, paint_rgb.b));
+                let m_sat = (m_max - m_min) / max(m_max, 1e-4);
+                let m_lum = dot(paint_rgb, CC0_LUMA);
+                if (m_sat > 0.16 || m_lum > 0.72) {
+                    // (`--garage-grime`) Flaking, tyre-scuffed stall lines, arrows & safety-yellow curb paint (`RoadLines004`).
+                    let rl_uv = vec2<f32>(0.30 + 0.40 * cc0_tri(g_p.x / 0.22), g_p.y / 1.4);
+                    let rl_t = textureSampleGrad(cc0_dalbedo, cc0_samp, rl_uv, CC0_D_ROADLINES004, p_gx / vec2<f32>(0.55, 1.4), p_gy / vec2<f32>(0.55, 1.4));
+                    let imp_t = textureSampleGrad(cc0_dalbedo, cc0_samp, g_p / 1.6, CC0_D_SURFACEIMPERFECTIONS008, p_gx / 1.6, p_gy / 1.6).a;
+                    let wear_f = smoothstep(0.22, 0.82, st_noise(g_p / 3.8 + vec2<f32>(world.y * 1.7, 2.3)));
+                    let bare = clamp((1.0 - rl_t.a) * (0.45 + 0.55 * wear_f) + smoothstep(0.55, 0.88, imp_t) * 0.42, 0.0, 0.82) * near_p;
+                    let dark_scuff = clamp(1.0 - dot(rl_t.rgb, CC0_LUMA) / max(cc0_dmean(CC0_D_ROADLINES004).w, 0.05), 0.0, 1.0) * 0.45;
+                    alb = mix(alb * (1.0 - dark_scuff), vec3<f32>(0.34, 0.33, 0.31), bare * 0.78);
+                    micro_rough = mix(0.68, 1.14, clamp(bare + dark_scuff * 0.5, 0.0, 1.0));
+                } else {
+                    // (`--garage-grime`) Elevator lobby concrete apron & precast wheel stops: irregular
+                    // jittered trodden chewing gum dots (zero grid tiling!), pedestrian shoe-scuff trails,
+                    // and multi-scale damp grime mottling.
+                    let st_ap = floor((world.y + 1.0) / 2.8);
+                    let g_cell = floor(g_p / 0.62);
+                    let g_f = fract(g_p / 0.62) - 0.5;
+                    let gh0 = st_hash(g_cell + vec2<f32>(st_ap * 13.7 + 4.3, st_ap * 7.1 + 9.2));
+                    let gh1 = st_hash(g_cell + vec2<f32>(st_ap * 3.1 + 19.4, st_ap * 11.9 + 2.7));
+                    var gum_a = 0.0;
+                    if (gh0 < 0.34 && near_p > 0.01) {
+                        let g_ctr = (vec2<f32>(fract(gh0 * 37.3), fract(gh1 * 29.1)) - 0.5) * 0.66;
+                        let qg = (g_f - g_ctr) * 0.62;
+                        let gr = length(qg * vec2<f32>(1.0, 0.82 + 0.36 * gh1));
+                        let gw = (st_noise(qg * 65.0 + gh0 * 17.0) - 0.5) * 0.005;
+                        let rad_g = 0.011 + 0.011 * fract(gh0 * 71.7);
+                        gum_a = (1.0 - smoothstep(rad_g * 0.55, rad_g + fw * 0.35, gr + gw)) * near_p * (0.65 + 0.35 * gh1);
+                    }
+                    let gum_c = mix(vec3<f32>(0.08, 0.08, 0.075), vec3<f32>(0.18, 0.175, 0.165), fract(gh1 * 19.3));
+                    let rot_p = vec2<f32>(g_p.x * 0.81 - g_p.y * 0.58, g_p.x * 0.58 + g_p.y * 0.81);
+                    let scuff_a = textureSampleGrad(cc0_dalbedo, cc0_samp, g_p / 2.4 + st_ap * 0.9, CC0_D_SURFACEIMPERFECTIONS002, p_gx / 2.4, p_gy / 2.4).a;
+                    let scuff_b = textureSampleGrad(cc0_dalbedo, cc0_samp, rot_p / 3.9 + st_ap * 1.7, CC0_D_SURFACEIMPERFECTIONS008, p_gx / 3.9, p_gy / 3.9).a;
+                    let foot_grime = smoothstep(0.24, 0.78, scuff_a * 0.62 + scuff_b * 0.38) * (0.45 + 0.55 * wear_lo);
+                    alb = alb * (1.0 - 0.24 * foot_grime);
+                    alb = mix(alb, gum_c / max(paint_rgb, vec3<f32>(0.15)), gum_a);
+                    if (SF_REF_LOOKDEV) {
+                        // (`--ref-lookdev`) Smooth steel-troweled lobby walkway concrete catches soft SSR
+                        // reflections of the CMU wall, stainless bin, cone & bollards while scuffs stay matte.
+                        let apron_tr = st_noise(g_p * 0.75 + st_ap * 3.1) * 0.6 + st_noise(g_p * 2.4 + st_ap * 7.3) * 0.4;
+                        let apron_r = clamp(mix(0.32, 0.56, apron_tr) + 0.42 * foot_grime, 0.30, 1.06);
+                        micro_rough = mix(apron_r, 0.62, gum_a);
+                        micro_tn = micro_tn * 0.42;
+                    } else {
+                        micro_rough = mix(clamp(0.76 + 0.32 * foot_grime, 0.72, 1.14), 0.58, gum_a);
+                    }
+                    micro_ao = micro_ao * (1.0 - 0.18 * foot_grime - 0.25 * gum_a);
+                }
+            }
         }
     }
     // (`--garage-floor`, `--no-garage-floor` off) a garage deck's floor (`deck-concrete`: the only
@@ -840,6 +1042,14 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         let near = 1.0 - smoothstep(0.3, 1.6, fw);
         let mott = st_noise(world.xz / 6.3 + seed * 2.3) * 0.6 + st_noise(world.xz / 1.7 + seed * 7.1) * 0.4;
         alb = alb * (0.95 + 0.10 * mott);
+        if (SF_REF_LOOKDEV) {
+            // (`--ref-lookdev`, Docs/GAME-REF-AUDIT.md) Authentic aged industrial parking-garage
+            // concrete floor tone (`concrete_floor_worn_001` is natively dark charcoal ~0.20 linear,
+            // so normalize to weathered warm-neutral concrete ~0.40 linear with subtle pour mottling).
+            let slab_m = st_noise(world.xz * 0.32 + seed * 1.9) * 0.55 + st_noise(world.xz * 1.45 + seed * 6.7) * 0.45;
+            alb = alb * vec3<f32>(1.85, 1.78, 1.62) * (0.86 + 0.28 * slab_m);
+            micro_rough = mix(micro_rough, clamp(micro_rough * 0.44, 0.18, 0.40), 0.80);
+        }
         if (CC0_GARAGE_FLOOR_DECALS) {
             cc0_garage_floor_decals(world, dpx, dpy, &alb, &micro_rough, near);
         } else {
@@ -852,6 +1062,140 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
             let pool = (1.0 - smoothstep(0.15, 1.0, length(d * vec2<f32>(1.0, 1.4)) + edge)) * step(0.6, h1);
             alb = alb * (1.0 - 0.42 * pool);
             micro_rough = mix(micro_rough, 0.45, pool * 0.6 * near);
+        }
+        if (SF_GARAGE_CINEMATIC) {
+            let keep_cj = 1.0 - smoothstep(0.016, 0.095, fw);
+            if (n.y < 0.993) {
+                // Sloped ramp decks (`n.y < 0.993`): strictly perpendicular transverse expansion joints,
+                // anti-slip broom grooves, and dual tyre-wear polish strips aligned with the ramp slope.
+                let r_dir = normalize(vec2<f32>(n.x, n.z) + vec2<f32>(1e-5, 0.0));
+                let r_lat = vec2<f32>(-r_dir.y, r_dir.x);
+                let s_along = dot(world.xz, r_dir);
+                let s_across = dot(world.xz, r_lat);
+                if (keep_cj > 0.01) {
+                    let rf = fract(s_along / 4.5);
+                    let r_du = min(rf, 1.0 - rf) * 4.5;
+                    let r_joint = (1.0 - smoothstep(0.004, 0.011, r_du)) * keep_cj;
+                    alb = alb * (1.0 - 0.24 * r_joint);
+                    micro_ao = micro_ao * (1.0 - 0.28 * r_joint);
+                    micro_rough = mix(micro_rough, 1.14, r_joint);
+                }
+                let keep_br = 1.0 - smoothstep(0.008, 0.04, fw);
+                let broom = sin(s_along * 125.0) * keep_br;
+                micro_tn = micro_tn + vec2<f32>(dot(vec3<f32>(r_dir.x, 0.0, r_dir.y), fr.t), -dot(vec3<f32>(r_dir.x, 0.0, r_dir.y), fr.b)) * (broom * 0.14);
+                let r_lane = fract(s_across / 3.2) * 3.2 - 1.6;
+                let r_tyre = exp(-pow((abs(r_lane) - 0.78) / 0.30, 2.0));
+                let r_var = 0.72 + 0.28 * st_noise(vec2<f32>(s_along * 0.22, s_across * 0.8));
+                let r_tw = clamp(r_tyre * r_var, 0.0, 1.0);
+                alb = alb * (1.0 - 0.34 * r_tw);
+                micro_rough = mix(micro_rough, 0.24, r_tw * 0.88 * near);
+            } else if (keep_cj > 0.01 && g_grid.z > 0.5) {
+                // (`--garage-cinematic`) Orthogonal 5.2 m structural-grid saw-cut slab control joints
+                // aligned parallel/perpendicular to the garage columns and aisles (never diagonal).
+                let cj_p = vec2<f32>(dot(world, fr.t), -dot(world, fr.b)) / 5.2;
+                let cj_f = fract(cj_p);
+                let du = min(cj_f.x, 1.0 - cj_f.x) * 5.2;
+                let dv = min(cj_f.y, 1.0 - cj_f.y) * 5.2;
+                let spall_w = select(0.0, smoothstep(0.58, 0.88, st_noise(vec2<f32>(dot(world, fr.t), -dot(world, fr.b)) * 3.6 + floor(world.y) * 2.1)) * 0.016, SF_GARAGE_GRIME);
+                let gu = 1.0 - smoothstep(0.003, 0.0095 + spall_w, du);
+                let gv = 1.0 - smoothstep(0.003, 0.0095 + spall_w, dv);
+                let joint = max(gu, gv) * keep_cj;
+                alb = alb * (1.0 - (0.25 + select(0.0, 0.14, SF_GARAGE_GRIME)) * joint);
+                micro_ao = micro_ao * (1.0 - (0.30 + select(0.0, 0.16, SF_GARAGE_GRIME)) * joint);
+                micro_rough = mix(micro_rough, 1.16, joint);
+                let su = select(-1.0, 1.0, cj_f.x < 0.5) * gu * keep_cj;
+                let sv = select(-1.0, 1.0, cj_f.y < 0.5) * gv * keep_cj;
+                micro_tn = micro_tn + vec2<f32>(su, sv) * 0.18;
+            }
+        }
+        if (SF_GARAGE_GRIME && cc0_on(CC0_RUN_DECALS) && dist < CC0_EXTRA_FAR && g_grid.z > 0.5) {
+            // (`--garage-grime`) Real scanned concrete cracking (`AsphaltDamage001`), cold-pour
+            // cement repair patches, damp ceiling-leak seepage puddles + chalky white calcium
+            // efflorescence rings, and recessed cast-iron floor storm drain grates (`Grate002`).
+            let g_uv = vec2<f32>(dot(world, fr.t), -dot(world, fr.b));
+            let g_gx = vec2<f32>(dot(dpx, fr.t), -dot(dpx, fr.b));
+            let g_gy = vec2<f32>(dot(dpy, fr.t), -dot(dpy, fr.b));
+            let st_s = floor((world.y + 1.0) / 2.8);
+            let bay_c = floor(g_uv / 5.2);
+            let bay_f = fract(g_uv / 5.2) - 0.5;
+            let bh0 = st_hash(bay_c + vec2<f32>(st_s * 11.3 + 2.7, st_s * 5.9 + 8.3));
+            let bh1 = st_hash(bay_c + vec2<f32>(st_s * 17.3 + 4.1, st_s * 9.7 + 1.9));
+            // A. Concrete cracking & spalled aggregate clusters (`AsphaltDamage001`) on ~42% of bays
+            if (bh0 < 0.42) {
+                let c_off = (vec2<f32>(fract(bh0 * 23.1), fract(bh0 * 57.7)) - 0.5) * 0.36;
+                let sz_c = 2.8 + 1.1 * fract(bh0 * 13.7);
+                let q_c = (bay_f - c_off) * 5.2 / sz_c;
+                if (abs(q_c.x) < 0.5 && abs(q_c.y) < 0.5) {
+                    let cr_uv = q_c + 0.5;
+                    let cr = cc0_dtap(cr_uv, g_gx / sz_c, g_gy / sz_c, CC0_D_ASPHALTDAMAGE001);
+                    let edge_f = smoothstep(0.5, 0.36, max(abs(q_c.x), abs(q_c.y)));
+                    let ca = cr.alb.a * edge_f * near;
+                    let dm = cc0_dmean(CC0_D_ASPHALTDAMAGE001);
+                    let rel_c = clamp(cr.alb.rgb / max(dm.rgb, vec3<f32>(1e-3)), vec3<f32>(0.22), vec3<f32>(1.25));
+                    alb = mix(alb, alb * rel_c, ca * 0.90);
+                    micro_tn = mix(micro_tn, cr.n * 1.18, ca * 0.82);
+                    micro_ao = micro_ao * (1.0 - 0.52 * ca * (1.0 - cr.h));
+                    micro_rough = mix(micro_rough, 1.16, ca * 0.85);
+                }
+            } else if (bh0 < 0.60 && n.y >= 0.993) {
+                // B. Organic cold-pour concrete mortar repair patch (feathered rough trowel edge, no Sharpie outline)
+                let p_off = (vec2<f32>(fract(bh0 * 31.3), fract(bh0 * 71.9)) - 0.5) * 0.38;
+                let phw = vec2<f32>(0.36 + 0.42 * fract(bh0 * 19.1), 0.32 + 0.38 * fract(bh0 * 41.3));
+                let qp = (bay_f - p_off) * 5.2;
+                let rag_e = (st_noise(qp * 5.8 + bh0 * 19.0) - 0.5) * 0.08;
+                let ed = min(phw.x - abs(qp.x), phw.y - abs(qp.y)) + rag_e;
+                if (ed > -0.025) {
+                    let inside_p = smoothstep(-0.005, 0.035, ed) * near;
+                    let seam_n = 0.45 + 0.55 * st_noise(qp * 11.0 + bh0 * 7.3);
+                    let seam_p = (1.0 - smoothstep(0.004, 0.020 + fw, abs(ed))) * seam_n * (1.0 - smoothstep(0.02, 0.14, fw));
+                    let tone_p = select(0.84, 1.11, fract(bh0 * 97.1) > 0.45);
+                    let trowel_n = st_noise(qp * 6.5 + bh0 * 17.0);
+                    alb = mix(alb, alb * tone_p * (0.93 + 0.14 * trowel_n), inside_p * 0.68);
+                    alb = alb * (1.0 - 0.15 * seam_p);
+                    micro_ao = micro_ao * (1.0 - 0.18 * seam_p);
+                    micro_rough = mix(micro_rough, 1.09, inside_p * 0.85);
+                }
+            }
+            // C. Damp ceiling-leak seepage puddles + chalky white calcium mineral rings (flat decks)
+            if (n.y >= 0.993 && bh1 < 0.24) {
+                let ctr = (vec2<f32>(fract(bh1 * 19.7), fract(bh1 * 43.1)) - 0.5) * 0.55;
+                let q_w = (bay_f - ctr) * 5.2;
+                let r_w = length(q_w / vec2<f32>(0.72 + fract(bh1 * 7.3) * 0.55, 0.58 + fract(bh1 * 13.1) * 0.45));
+                if (r_w < 1.55) {
+                    let st_a = textureSampleGrad(cc0_dalbedo, cc0_samp, q_w / 2.2 + vec2<f32>(bh1 * 7.0, st_s * 0.3), CC0_D_SURFACEIMPERFECTIONS002, g_gx / 2.2, g_gy / 2.2).a;
+                    let rag = (st_noise(q_w * 2.8 + bh1 * 13.0) - 0.5) * 0.42;
+                    let wet_c = clamp((1.0 - smoothstep(0.18, 0.82, r_w + rag)) * (0.55 + 0.45 * st_a), 0.0, 1.0);
+                    let ring_c = clamp((1.0 - smoothstep(0.62, 1.15, r_w + rag * 0.7)) * (1.0 - wet_c * 0.90) * smoothstep(0.24, 0.68, st_a), 0.0, 1.0);
+                    alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.50, 0.51, 0.53), wet_c * select(0.82, 0.16, SF_REF_LOOKDEV));
+                    alb = mix(alb, vec3<f32>(0.74, 0.73, 0.69), ring_c * select(0.48, 0.06, SF_REF_LOOKDEV));
+                    micro_rough = mix(micro_rough, 1.18, ring_c * select(0.90, 0.25, SF_REF_LOOKDEV));
+                    if (!SF_REF_LOOKDEV) {
+                        garage_wet_puddle = max(garage_wet_puddle, wet_c * near);
+                    }
+                }
+            }
+            // D. Recessed cast-iron floor storm drain grates (`Grate002`) every 15.6 m bay
+            if (n.y >= 0.993) {
+                let dr_f = fract(g_uv / 15.6) - 0.5;
+                let q_d = dr_f * 15.6;
+                let r_d = length(q_d);
+                if (r_d < 1.15) {
+                    let silt = (1.0 - smoothstep(0.26, 1.05, r_d)) * (0.65 + 0.35 * st_noise(q_d * 4.0));
+                    alb = alb * (1.0 - select(0.36, 0.28, SF_REF_LOOKDEV) * silt);
+                    if (!SF_REF_LOOKDEV) {
+                        garage_wet_puddle = max(garage_wet_puddle, silt * 0.62 * near);
+                    }
+                    let g_sz = 0.56;
+                    if (abs(q_d.x) < g_sz * 0.5 && abs(q_d.y) < g_sz * 0.5) {
+                        let gt = cc0_dtap(q_d / g_sz + 0.5, g_gx / g_sz, g_gy / g_sz, CC0_D_GRATE002);
+                        let ga = gt.alb.a * near;
+                        alb = mix(alb, gt.alb.rgb * 0.55 / max(m.base.rgb, vec3<f32>(0.15)), ga);
+                        micro_tn = mix(micro_tn, gt.n * 1.25, ga);
+                        micro_ao = micro_ao * (1.0 - 0.58 * ga * (1.0 - gt.h));
+                        garage_grate_m = max(garage_grate_m, ga);
+                    }
+                }
+            }
         }
     }
     if (vertex_colour) {
@@ -879,13 +1223,185 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         // (both non-metal roofs and weathered metal roof decks stay above `SKY_CINE_SSR_ROUGH.y = 0.50`,
         // excluding playable-house interior floors/counters; worn garage deck tracks & oil stay >= 0.56).
         if ((kind == 5u || (kind == 4u && (*s).env <= 0 && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u))) && n.y > 0.65) {
-            let rough_floor = select(0.78, 0.42, layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS);
+            let garage_rough_min = select(select(0.42, 0.18, SF_GARAGE_CINEMATIC), 0.10, SF_GARAGE_GRIME);
+            let rough_floor = select(0.78, garage_rough_min, layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS);
             out_rough = max(out_rough, select(rough_floor, 0.62, m.params.y >= 0.25));
+        }
+        if (SF_REF_LOOKDEV && kind == 5u && n.y > 0.65 && layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS) {
+            // (`--ref-lookdev`, Docs/GAME-REF-AUDIT.md) Authentic sealed power-troweled parking-garage
+            // concrete floor (`concrete_floor_worn_001`): satin-gloss burnished concrete sealer
+            // (`0.15..0.34`, never wet-water mirror) driven by the 4K scan roughness & pitted height
+            // map + trowel swirls, preserving crisp micro-aggregate normal relief (`micro_tn`) so
+            // reflections gleam across the entire aisle while reading unmistakably as concrete.
+            let scan_r = clamp((t.rough / max(lx.x, 0.05) - 0.85) * 0.22, -0.035, 0.055);
+            let pit_r = (1.0 - smoothstep(0.28, 0.72, t.h)) * 0.045;
+            let trowel_f = st_noise(world.xz * 2.4 + seed * 5.3) * 0.55 + st_noise(world.xz * 7.5 + seed * 9.1) * 0.45;
+            // Honor wheel tire-track rubber burnishing (`micro_rough < 0.42`) & dusty edges (`micro_rough > 1.02`)
+            // from `cc0_garage_floor_decals` so traffic wheel paths shine subtly smoother than dusty borders.
+            let tire_polish = 1.0 - smoothstep(0.12, 0.42, micro_rough);
+            let dust_m = smoothstep(1.02, 1.22, micro_rough);
+            out_rough = clamp(mix(0.28, 0.35, trowel_f) + scan_r + pit_r - 0.11 * tire_polish + 0.08 * dust_m, 0.16, 0.42);
+            micro_tn = micro_tn * mix(0.95, 1.32, smoothstep(0.16, 0.36, out_rough));
+        } else if (SF_REF_LOOKDEV && kind == 5u && n.y > 0.65 && garage_painted && look.lx[17].w > 0.05) {
+            // Lobby concrete apron: authentic smooth steel-troweled sidewalk concrete (`0.36..0.78`)
+            // catching soft muted reflections of the CMU wall, bin, and bollards without marble glare.
+            let paint_rgb_a = m.base.rgb * vcol;
+            let pa_max = max(paint_rgb_a.r, max(paint_rgb_a.g, paint_rgb_a.b));
+            let pa_min = min(paint_rgb_a.r, min(paint_rgb_a.g, paint_rgb_a.b));
+            let pa_sat = (pa_max - pa_min) / max(pa_max, 1e-4);
+            let pa_lum = dot(paint_rgb_a, CC0_LUMA);
+            if (!(pa_sat > 0.16 || pa_lum > 0.72)) {
+                out_rough = clamp(m.params.x * mix(1.0, micro_rough, 0.92) * 0.82, 0.44, 0.84);
+                micro_tn = micro_tn * 0.72;
+            }
+        }
+        var out_metal = m.params.y;
+        if (SF_GARAGE_GRIME) {
+            if (garage_wet_puddle > 0.005) {
+                out_rough = mix(out_rough, select(0.10, 0.18, SF_REF_LOOKDEV), garage_wet_puddle);
+                micro_tn = micro_tn * mix(1.0, select(0.22, 0.45, SF_REF_LOOKDEV), garage_wet_puddle);
+            }
+            if (garage_grate_m > 0.005) {
+                out_rough = mix(out_rough, 0.46, garage_grate_m);
+                out_metal = max(out_metal, garage_grate_m * 0.58);
+            }
+            // (`--garage-grime`) Fine-grained brushed-steel & painted-bollard patina inside garages:
+            // subtle lower base-plate grime/rust, smooth hand/wipe roughness breakup, and fine
+            // horizontal bumper-rub micro-scratches (no coarse blocky blobs on elevator doors or bins).
+            if (kind == 5u && layer == CC0_L_BLUE_METAL_PLATE && cc0_on(CC0_RUN_DECALS) && (look.lx[17].w > 0.05 || (dist < 32.0 && cc0_garage_grid_ax(world).z > 0.5))) {
+                let rel_ym = max(world.y - kit_base_y, 0.0);
+                let h_dm = fract((rel_ym + 0.02) / CC0_GARAGE_DECK_H) * CC0_GARAGE_DECK_H;
+                let wu_m = world.x * 0.73 + world.z * 0.68;
+                let base_rust = (1.0 - smoothstep(0.01, 0.13, h_dm)) * (0.35 + 0.65 * st_noise(vec2<f32>(wu_m * 11.0, world.y * 16.0)));
+                let smudge = st_noise(vec2<f32>(wu_m * 3.8, world.y * 3.2) + seed * 2.1);
+                let b_band = smoothstep(0.38, 0.50, h_dm) * (1.0 - smoothstep(0.76, 0.90, h_dm));
+                // Short local horizontal bumper-rub micro-scratches (no wide stripes or coarse blotches)
+                let scratch = smoothstep(0.82, 0.95, st_noise(vec2<f32>(wu_m * 14.0, world.y * 38.0) + seed * 3.7)) * b_band;
+                (*s).albedo = (*s).albedo * (0.94 + 0.08 * smudge);
+                (*s).albedo = mix((*s).albedo, (*s).albedo * vec3<f32>(0.68, 0.56, 0.46), base_rust * 0.45);
+                (*s).albedo = mix((*s).albedo, vec3<f32>(0.58, 0.60, 0.62), scratch * 0.14);
+                out_rough = clamp(mix(out_rough * 0.78, out_rough * 1.18, smudge), 0.24, 0.78);
+                out_rough = mix(out_rough, 0.84, base_rust * 0.65);
+                out_rough = mix(out_rough, 0.24, scratch * 0.55);
+                out_metal = max(out_metal, mix(out_metal, 0.76, scratch * 0.45));
+                micro_ao = micro_ao * (1.0 - 0.18 * base_rust);
+                if (SF_REF_LOOKDEV && h_dm < 2.25 && n.y > -0.45) {
+                    // (`--ref-lookdev`, Docs/GAME-REF-AUDIT.md) True brushed #4 stainless steel on
+                    // garage elevator doors, call plates, chrome latches & smooth spun-stainless
+                    // lobby bins (including rolled dome top `n.y >= 0`, excluding overhead conduits
+                    // at `h_dm >= 2.25`), plus glossy dark cabinet glass & semi-gloss painted bollards.
+                    let m_rgb = m.base.rgb * vcol;
+                    let m_max = max(m_rgb.r, max(m_rgb.g, m_rgb.b));
+                    let m_min = min(m_rgb.r, min(m_rgb.g, m_rgb.b));
+                    let m_sat = (m_max - m_min) / max(m_max, 1e-4);
+                    let m_lum = dot(m_rgb, CC0_LUMA);
+                    let face_u = dot(world, fr.t);
+                    if (m_lum > 0.50 && m_sat < 0.12) {
+                        // Authentic architectural #4 satin brushed 304 stainless steel (elevator
+                        // doors, wrap-around stainless jambs, call plates, threshold sill & spun
+                        // lobby bin): true flat door leaves (zero funhouse-mirror normal warp),
+                        // fine sub-millimeter satin grain (zero coarse barcode striping), natural
+                        // warm nickel reflectance & smooth 0.21..0.28 satin roughness so lobby
+                        // lighting & reflections read evenly from top to bottom.
+                        let grain = st_noise(vec2<f32>(face_u * 420.0, world.y * 8.0));
+                        let fine_b = st_noise(vec2<f32>(face_u * 140.0, world.y * 3.5) + seed * 1.3);
+                        let is_flat_door = (1.0 - smoothstep(0.002, 0.012, cc0_n_curv)) * (1.0 - smoothstep(0.12, 0.28, abs(n.y)));
+                        let ss_base = mix(vec3<f32>(0.54, 0.50, 0.45), vec3<f32>(0.68, 0.65, 0.60), is_flat_door);
+                        let ss_alb = ss_base * (0.95 + 0.035 * grain + 0.025 * fine_b);
+                        (*s).albedo = mix((*s).albedo, ss_alb, 0.98) * (1.0 - 0.14 * base_rust);
+                        out_metal = mix(0.94, 0.92, is_flat_door);
+                        out_rough = clamp(mix(0.20, 0.24, is_flat_door) + 0.035 * smudge - 0.012 * grain + 0.12 * base_rust, 0.17, 0.34);
+                        let fine_tn = vec2<f32>((grain - 0.5) * 0.008 + (fine_b - 0.5) * 0.006, micro_tn.y * 0.012);
+                        micro_tn = fine_tn;
+                        n_str = 0.45;
+                    } else if (m_lum < 0.06 && h_dm > 0.90 && abs(n.y) < 0.45) {
+                        // Recessed dark tempered fire-extinguisher cabinet glass viewport (`fire-cab-glass`)
+                        (*s).albedo = vec3<f32>(0.014, 0.016, 0.018);
+                        out_metal = 0.0;
+                        out_rough = 0.075;
+                        micro_tn = vec2<f32>(0.0);
+                    } else if (m_lum >= 0.06 && m_lum <= 0.50) {
+                        // Satin industrial alkyd enamel steel pipe bollards & painted metal guards
+                        out_metal = 0.14;
+                        out_rough = clamp(0.35 + 0.14 * smudge + 0.28 * base_rust, 0.32, 0.68);
+                        micro_tn = micro_tn * 0.26;
+                    }
+                }
+            }
+        }
+        if (SF_REF_LOOKDEV && kind == 5u && dist < 52.0) {
+            // (`--ref-lookdev`, `$aged-sign`) Physically grounded substrate-accurate weathering on
+            // garage architectural signs (833 Mission St exterior fascia/blade/canopy/clearance
+            // signs & interior lobby/exit/level signs), glossy red fire cabinets, and split-face CMU.
+            let m_rgb2 = m.base.rgb * vcol;
+            let m2_max = max(m_rgb2.r, max(m_rgb2.g, m_rgb2.b));
+            let m2_min = min(m_rgb2.r, min(m_rgb2.g, m_rgb2.b));
+            let m2_sat = (m2_max - m2_min) / max(m2_max, 1e-4);
+            let m2_lum = dot(m_rgb2, CC0_LUMA);
+            let is_gar_here = look.lx[17].w > 0.05 || cc0_garage_grid_ax(world).z > 0.5;
+            if (is_gar_here && layer == CC0_L_WHITE_STUCCO && m_rgb2.r > m_rgb2.g * 2.1 && m_rgb2.r > 0.16) {
+                // Glossy baked-enamel crimson fire extinguisher cabinets & emergency intercom boxes
+                (*s).albedo = (*s).albedo * vec3<f32>(1.04, 0.58, 0.52);
+                out_rough = clamp(out_rough * 0.30, 0.18, 0.30);
+                micro_tn = micro_tn * 0.22;
+            } else if (is_gar_here && layer == CC0_L_CONCRETE_BLOCK_WALL) {
+                micro_tn = micro_tn * 1.26;
+                micro_ao = micro_ao * mix(0.76, 1.04, smoothstep(0.18, 0.62, t.h));
+                out_rough = clamp(out_rough * 0.92, 0.64, 0.98);
+            } else if (abs(n.y) < 0.35 && layer == CC0_L_BLUE_METAL_PLATE && m2_sat > 0.24) {
+                // Substrate-accurate `$aged-sign` PBR weathering for enameled aluminum/steel signs
+                // (SFMTA navy/teal/forest-green/yellow exterior fascia, blade signs, canopies,
+                // rooftop gantry signs, lobby, bay-plaque & exit signs — cleanly isolated from
+                // brushed stainless doors/bins which have m2_sat < 0.12 and concrete columns which
+                // use CC0_L_WHITE_STUCCO!):
+                // 1) per-sign deterministic hash so adjacent signs never look copy-pasted,
+                // 2) chalky matte light-gray oxidized aluminum flaking/edge-wear (no orange blobs!),
+                // 3) thin gravity-driven vertical iron-oxide rust trails strictly under bolt stations,
+                // 4) subtle rainwater grime drip streaks & directional sun UV pigment chalking,
+                // 5) roughness-first contrast (0.24 surviving enamel vs 0.84 chalked/oxidized/rust).
+                let face_u = dot(world, fr.t);
+                let s_seed = st_noise(floor(world.xz * 0.38) + vec2<f32>(floor(world.y * 0.65) * 3.7, 1.9));
+                let age_k = 0.52 + 0.48 * s_seed;
+                // Sign-local vertical phase (matches 0.28..0.62 m sign band heights without building AABB)
+                let v_cell = fract(world.y * 1.55 + s_seed * 0.12);
+                let d_top = 1.0 - v_cell;
+                let rim_n = st_noise(vec2<f32>(face_u * 22.0 + s_seed * 11.0, world.y * 28.0));
+                let flake_n = st_noise(vec2<f32>(face_u * 9.5 + s_seed * 7.3, world.y * 11.0));
+                // Chalky matte light-gray aluminum oxidation near edges & fine chipped paint flecks
+                let edge_prox = max(1.0 - smoothstep(0.0, 0.14, d_top), 1.0 - smoothstep(0.0, 0.11, v_cell));
+                let chip_mask = smoothstep(0.79, 0.94, rim_n * 0.55 + flake_n * 0.45);
+                let al_ox = clamp((edge_prox * smoothstep(0.36, 0.78, rim_n) * 0.85 + chip_mask * 0.55) * age_k, 0.0, 0.92);
+                // Discrete steel mounting bolts every ~1.25 m near upper sign line, bleeding thin vertical iron-oxide trails downward
+                let bolt_u = abs(fract(face_u * 0.80 + s_seed * 0.41) - 0.5);
+                let bolt_x = 1.0 - smoothstep(0.008, 0.028, bolt_u);
+                let bolt_head = bolt_x * (1.0 - smoothstep(0.02, 0.07, abs(d_top - 0.12)));
+                let drip_var = 0.45 + 0.55 * st_noise(vec2<f32>(face_u * 54.0, world.y * 9.0 + s_seed * 6.0));
+                let rust_drip = bolt_x * smoothstep(0.09, 0.15, d_top) * exp(-max(d_top - 0.12, 0.0) * 5.2) * drip_var;
+                let bolt_rust = clamp((bolt_head * 0.72 + rust_drip * 0.82) * age_k, 0.0, 0.88);
+                // Subtle rainwater vertical grime streaks
+                let streak_n = smoothstep(0.45, 0.88, st_noise(vec2<f32>(face_u * 16.0 + s_seed * 5.0, world.y * 2.4)));
+                let rain_soot = clamp(exp(-d_top * 2.8) * streak_n * 0.42 * age_k, 0.0, 0.45);
+                // Directional sun UV chalking (strongest on sunlit faces & yellow/warm pigments)
+                let sun_exp = max(dot(n, look.sun.xyz), 0.0);
+                let uv_chalk = (0.06 + 0.18 * sun_exp) * (0.65 + 0.55 * step(0.35, m_rgb2.r)) * (0.6 + 0.4 * flake_n) * age_k;
+                // Reach-height hairline scuffs (< 2.2 m above deck)
+                let rel_ys = fract((max(world.y - kit_base_y, 0.0) + 0.02) / CC0_GARAGE_DECK_H) * CC0_GARAGE_DECK_H;
+                let scuff = (1.0 - smoothstep(1.8, 2.3, rel_ys)) * smoothstep(0.76, 0.94, st_noise(vec2<f32>(face_u * 8.5, world.y * 12.0) + s_seed * 4.0)) * 0.30;
+                // Apply substrate-accurate PBR modulation
+                let chalk_col = mix((*s).albedo, vec3<f32>(m2_lum * 1.15 + 0.07), 0.48);
+                (*s).albedo = mix((*s).albedo, chalk_col, clamp(uv_chalk + scuff * 0.45, 0.0, 0.55));
+                (*s).albedo = (*s).albedo * (1.0 - 0.38 * rain_soot);
+                (*s).albedo = mix((*s).albedo, vec3<f32>(0.58, 0.60, 0.62), al_ox * 0.72);
+                (*s).albedo = mix((*s).albedo, vec3<f32>(0.28, 0.105, 0.036), bolt_rust * 0.84);
+                out_metal = mix(0.05, 0.36, al_ox) * (1.0 - bolt_rust) * (1.0 - rain_soot * 0.6);
+                let enamel_r = 0.24 + 0.09 * st_noise(vec2<f32>(face_u * 4.5, world.y * 4.5));
+                out_rough = clamp(mix(mix(enamel_r + uv_chalk * 0.52 + scuff * 0.35, 0.62, rain_soot), 0.86, max(al_ox, bolt_rust)), 0.18, 0.95);
+                micro_tn = micro_tn * 0.25 + vec2<f32>((rim_n - 0.5) * 0.07 * max(al_ox, bolt_rust), 0.0);
+            }
         }
         if (kit_skirt) {
             out_rough = max(out_rough, 0.76);
         }
-        var out_metal = m.params.y;
         if (SF_AAA_DETAIL && bldg_ext && abs(n.y) < 0.55 && out_metal >= 0.45) {
             // Crisp anodized aluminum/bronze/steel mullions & facade metalwork specular sheen
             out_rough = clamp(out_rough * 0.78, 0.20, 0.68);
@@ -2706,6 +3222,54 @@ fn cc0_reset_post() {
 // sf:end
 }
 
+// (`--garage-cinematic`) Look up the canonicalized structural axis `(ax.x, ax.y, found)` of the
+// garage covering `world.xz` from the shared decal grid (checking the current cell and its 4
+// same-tile neighbours so ramps and elevator aprons share the garage's exact orthogonal grid).
+fn cc0_garage_grid_ax(world: vec3<f32>) -> vec3<f32> {
+    if (!cc0_on(CC0_RUN_DECALS) || length(frame.cam_pos.xyz - world) > CC0_EXTRA_FAR) {
+        return vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let tk = vec2<i32>(floor(world.xz / CC0_TILE_M));
+    let sx = ((tk.x % CC0_SLOT_SIDE) + CC0_SLOT_SIDE) % CC0_SLOT_SIDE;
+    let sz = ((tk.y % CC0_SLOT_SIDE) + CC0_SLOT_SIDE) % CC0_SLOT_SIDE;
+    let slot = u32(sx + CC0_SLOT_SIDE * sz);
+    let hd = cc0_grid[slot];
+    if (bitcast<i32>(hd.x) != tk.x || bitcast<i32>(hd.y) != tk.y || hd.w == 0u) {
+        return vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let local = world.xz - vec2<f32>(tk) * CC0_TILE_M;
+    let ci0 = clamp(vec2<i32>(floor(local / (CC0_TILE_M / f32(CC0_CELLS)))), vec2<i32>(0), vec2<i32>(i32(CC0_CELLS) - 1));
+    for (var nb = 0; nb < 5; nb = nb + 1) {
+        let off = select(select(select(select(vec2<i32>(0, 0), vec2<i32>(1, 0), nb == 1), vec2<i32>(-1, 0), nb == 2), vec2<i32>(0, 1), nb == 3), vec2<i32>(0, -1), nb == 4);
+        let ci = ci0 + off;
+        if (ci.x < 0 || ci.y < 0 || ci.x >= i32(CC0_CELLS) || ci.y >= i32(CC0_CELLS)) {
+            continue;
+        }
+        let cell = cc0_grid[CC0_SLOTS + slot * CC0_CELLS * CC0_CELLS + u32(ci.y) * CC0_CELLS + u32(ci.x)];
+        for (var k = 0u; k < 8u; k = k + 1u) {
+            let idx = (cell[k / 2u] >> ((k % 2u) * 16u)) & 0xffffu;
+            if (idx == 0xffffu) {
+                break;
+            }
+            let rec = (slot * CC0_MAX_DECALS + idx) * 2u;
+            let d0 = cc0_decals[rec];
+            let d1 = cc0_decals[rec + 1u];
+            let k8 = u32(d1.z + 0.5) & 255u;
+            if (k8 == CC0_DK_GARAGE_AISLE || k8 == CC0_DK_GARAGE_STALL_ROW) {
+                var ax = normalize(d0.zw + vec2<f32>(1e-6, 0.0));
+                if (abs(ax.x) < abs(ax.y)) {
+                    ax = vec2<f32>(-ax.y, ax.x);
+                }
+                if (ax.x < 0.0) {
+                    ax = -ax;
+                }
+                return vec3<f32>(ax.x, ax.y, 1.0);
+            }
+        }
+    }
+    return vec3<f32>(1.0, 0.0, 0.0);
+}
+
 // (`--garage-floor-decals`) Garage concrete floor wear from the shared decal grid:
 // directional two-way/one-way aisle tyre tracks with dusty unworn center/edges, and
 // per-stall centered engine/gearbox oil drips + pull-in tracks varied per storey.
@@ -2756,7 +3320,11 @@ fn cc0_garage_floor_decals(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, alb
         if (k8 == CC0_DK_GARAGE_AISLE) {
             let one_way = (kind & CC0_GARAGE_AISLE_ONE_WAY) != 0u;
             let inner_hw = max(d1.y - 0.35, 1.5);
-            let end_fade = smoothstep(d1.x, d1.x - min(2.0, d1.x * 0.25), abs(along));
+            let end_fade = select(
+                smoothstep(d1.x, d1.x - min(2.0, d1.x * 0.25), abs(along)),
+                1.0 - smoothstep(d1.x - min(2.0, d1.x * 0.25), d1.x, abs(along)),
+                SF_REF_LOOKDEV,
+            );
             let side_fade = 1.0 - smoothstep(inner_hw - 0.15, d1.y, abs(across));
             let lc = select(clamp(inner_hw * 0.48, 1.35, 1.85), 0.0, one_way);
             let lane_d = select(abs(abs(across) - lc), abs(across), one_way);
@@ -2770,10 +3338,45 @@ fn cc0_garage_floor_decals(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, alb
             let tread_h = textureSampleGrad(cc0_drhm, cc0_samp, uv_t, lt, gxa * 0.45, gya * 1.1).z;
             let tread = mix(1.0, 0.82 + 0.36 * (1.0 - tread_h), near * 0.5);
             track_w = max(track_w, band * along_var * streak * tread * end_fade * side_fade);
-            let center_dust = select(exp(-(across * across) / (2.0 * 0.48 * 0.48)), 0.0, one_way);
-            let mid_lane_dust = exp(-(lane_d * lane_d) / (2.0 * 0.36 * 0.36)) * 0.55;
+            if (SF_REF_LOOKDEV) {
+                // Aged curved front-tire pull-in / back-out rubber scuff arcs swinging from the
+                // drive aisle into adjacent parking stalls (~2.65 m stall pitch, varied per bay).
+                let bay_f = (along + d1.x) / 2.65;
+                let bay_i = floor(bay_f);
+                let bay_lx = (fract(bay_f) - 0.5) * 2.65;
+                let side_s = select(-1.0, 1.0, across >= 0.0);
+                let bh = st_hash(vec2<f32>(bay_i + seed * 73.0, storey_seed * 19.3 + side_s * 7.1));
+                if (bh > 0.24) {
+                    let pivot_x = (bh - 0.5) * 0.85;
+                    let arc_p = vec2<f32>(bay_lx - pivot_x, (d1.y + 0.75) - abs(across));
+                    let r_sw = length(arc_p);
+                    let sw_band = exp(-pow((r_sw - 2.35) / 0.22, 2.0)) + 0.82 * exp(-pow((r_sw - 3.85) / 0.22, 2.0));
+                    let sw_ang = smoothstep(0.12, 0.55, abs(arc_p.y) / max(r_sw, 0.1)) * (1.0 - smoothstep(0.85, 0.99, abs(arc_p.y) / max(r_sw, 0.1)));
+                    let sw_n = 0.50 + 0.50 * st_noise(vec2<f32>(r_sw * 4.5, atan2(arc_p.y, arc_p.x) * 7.0) + bh * 17.0);
+                    let sw_w = clamp(sw_band * sw_ang * sw_n * (0.45 + 0.55 * fract(bh * 11.7)) * end_fade * side_fade, 0.0, 1.0);
+                    track_w = max(track_w, sw_w * 0.85);
+                }
+            }
+            let center_dust = select(exp(-(across * across) / (2.0 * 0.48 * 0.48)), 0.0, one_way) * select(1.0, 0.18, SF_REF_LOOKDEV);
+            let mid_lane_dust = exp(-(lane_d * lane_d) / (2.0 * 0.36 * 0.36)) * select(0.55, 0.16, SF_REF_LOOKDEV);
             let edge_dust = smoothstep(inner_hw - 0.85, inner_hw - 0.10, abs(across)) * (1.0 - smoothstep(inner_hw - 0.05, d1.y, abs(across))) * 0.7;
             dust_w = max(dust_w, max(center_dust, max(mid_lane_dust, edge_dust)) * end_fade);
+            if (SF_GARAGE_GRIME) {
+                // Turning-arc rubber scrub marks at aisle ends & 90-degree cross-aisle turns
+                let end_d = d1.x - abs(along);
+                if (end_d < 5.4) {
+                    let turn_c = vec2<f32>(sign(along) * (d1.x - 1.2), sign(across + 1e-4) * (d1.y + 1.4));
+                    let r_arc = length(vec2<f32>(along, across) - turn_c);
+                    let arc_band = exp(-pow((r_arc - 3.6) / 0.28, 2.0)) + exp(-pow((r_arc - 5.1) / 0.28, 2.0)) * 0.85;
+                    let arc_n = 0.55 + 0.45 * st_noise(vec2<f32>(r_arc * 3.5, atan2(across - turn_c.y, along - turn_c.x) * 6.0) + storey_seed * 4.3);
+                    let turn_fade = select(
+                        smoothstep(5.4, 2.2, end_d),
+                        1.0 - smoothstep(2.2, 5.4, end_d),
+                        SF_REF_LOOKDEV,
+                    ) * smoothstep(0.0, 0.7, end_d);
+                    track_w = max(track_w, clamp(arc_band * arc_n * turn_fade * 0.92, 0.0, 1.0));
+                }
+            }
         } else {
             let pitch = max(f32((kind >> CC0_GARAGE_ROW_PITCH_SHIFT) & 0xfffu) * 0.002, 1.5);
             let inward_s = select(1.0, -1.0, (kind & CC0_GARAGE_ROW_INWARD_NEG) != 0u);
@@ -2822,12 +3425,35 @@ fn cc0_garage_floor_decals(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, alb
     let tw = clamp(track_w, 0.0, 1.0);
     let ow = clamp(oil_w, 0.0, 1.0);
     // Aged pale dusty concrete in unworn spine/edges vs glossy rubber-rubbed directional tyre tracks vs dark oil drips
-    *alb = mix(*alb, *alb * vec3<f32>(1.07, 1.06, 1.04), dw * 0.58);
-    *alb = *alb * (1.0 - 0.34 * tw);
-    *alb = *alb * mix(vec3<f32>(1.0), vec3<f32>(0.42, 0.40, 0.38), ow);
-    *rough = mix(*rough, 1.08, dw * 0.55);
-    *rough = mix(*rough, 0.44, tw * 0.86 * near);
-    *rough = mix(*rough, 0.40, ow * 0.82 * near);
+    if (SF_GARAGE_CINEMATIC) {
+        let tw_p = smoothstep(0.14, 0.60, tw);
+        let ow_p = smoothstep(0.14, 0.62, ow);
+        *alb = mix(*alb, *alb * vec3<f32>(1.09, 1.07, 1.04), dw * 0.62);
+        *alb = *alb * (1.0 - select(0.42, 0.48, SF_REF_LOOKDEV) * tw);
+        *alb = *alb * mix(vec3<f32>(1.0), vec3<f32>(0.32, 0.30, 0.28), ow);
+        *rough = mix(*rough, 1.16, dw * 0.65);
+        *rough = mix(*rough, select(0.14, 0.12, SF_REF_LOOKDEV), tw_p * 0.92 * near);
+        *rough = mix(*rough, 0.06, ow_p * 0.90 * near);
+        if (SF_REF_LOOKDEV) {
+            // Smooth satin trowel polish across open drive-aisle travel concrete (between dusty stall edges)
+            let aisle_sat = (1.0 - smoothstep(0.18, 0.68, dw)) * near;
+            *rough = mix(*rough, min(*rough, 0.34), aisle_sat * 0.65);
+        }
+    } else {
+        *alb = mix(*alb, *alb * vec3<f32>(1.07, 1.06, 1.04), dw * 0.58);
+        *alb = *alb * (1.0 - 0.34 * tw);
+        *alb = *alb * mix(vec3<f32>(1.0), vec3<f32>(0.42, 0.40, 0.38), ow);
+        *rough = mix(*rough, 1.08, dw * 0.55);
+        *rough = mix(*rough, 0.44, tw * 0.86 * near);
+        *rough = mix(*rough, 0.40, ow * 0.82 * near);
+    }
+    if (SF_GARAGE_GRIME) {
+        // (`--garage-grime`) Fine urban street grit & windblown silt accumulated in dusty corners/edges
+        let grit = st_noise(world.xz * 7.5 + storey_seed * 13.7) * 0.6 + st_noise(world.xz * 19.0 + storey_seed * 4.1) * 0.4;
+        let silt = dw * (0.55 + 0.45 * grit) * near;
+        *alb = mix(*alb, *alb * vec3<f32>(0.88, 0.85, 0.78), silt * 0.52);
+        *rough = max(*rough, mix(*rough, 1.20, silt * 0.85));
+    }
 }
 
 // sf:WORLD_DECALS_STATION|WORLD_DECALS_PLAZA|WORLD_DECALS_LANDMARK+

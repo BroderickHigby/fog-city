@@ -1902,11 +1902,18 @@ fn lb_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{\n\
 }
 
 pub fn draw_wgsl() -> String {
-    let lighting = crate::look::city_shader_source_variant_probes(
-        crate::ambient::ShaderLevels::Plane,
-        crate::look::ShadowLevels::Near,
-        false,
-    );
+    // Park lawn blades sit outdoors and `lb-draw` stands near Apple's Metal compiler limit:
+    // strip `GARAGE_LIGHTS` blocks completely before WGSL/MSL compilation and fold `SF_REF_LOOKDEV` off.
+    let mut sf = crate::look::shader_features();
+    sf.garage_lights = false;
+    let lighting = crate::look::with_shader_features(sf, || {
+        crate::look::city_shader_source_variant_probes(
+            crate::ambient::ShaderLevels::Plane,
+            crate::look::ShadowLevels::Near,
+            false,
+        )
+    })
+    .replacen("const SF_REF_LOOKDEV: bool = true;", "const SF_REF_LOOKDEV: bool = false;", 1);
     format!("{lighting}\n{}", crate::wgsl!("lawn_blades_draw.wgsl"))
 }
 

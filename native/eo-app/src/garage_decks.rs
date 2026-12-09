@@ -65,9 +65,15 @@ pub fn collision_parts(street: &Arc<eo_street::StreetWorld>) -> Vec<(String, Dec
             "drain-pipe",
             "wheel-stop",
             "level-sign",
+            "facade-sign",
+            "portal-canopy",
+            "clear-sign",
+            "facade-teal",
             "sign-letters",
+            "sign-letters-dark",
         ]
         .iter()
+        .chain(eo_render::garage_clutter::COLLISION_SKIP_SLOTS.iter())
         .filter_map(|s| planned.plan.material(s))
         .map(str::to_string)
         .collect();

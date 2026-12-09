@@ -171,8 +171,10 @@ pub const LOOK_LX_OFFSET: usize = std::mem::offset_of!(LookUniform, lx);
 /// physical-sky branches across every city fragment pipeline (reducing Apple AGX VGPR pressure).
 fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
     let w = if phys_sky { u.hemi_sky[3].clamp(0.0, 1.0) } else { 0.0 };
-    let lobe_albedo = eo_look::bounce::LOBE_SKY_ALBEDO as f32;
-    let deck_albedo = eo_look::occluder::DECK_ALBEDO as f32;
+    let le = crate::light_env::current();
+    let bounce_mul = if le.shader_active() { (le.bounce_gain * le.floor_bounce_gain).clamp(0.0, 4.0) } else { 1.0 };
+    let lobe_albedo = (eo_look::bounce::LOBE_SKY_ALBEDO as f32) * bounce_mul;
+    let deck_albedo = (eo_look::occluder::DECK_ALBEDO as f32) * bounce_mul;
     let any_bounce_sun = u.lx[0][1] > 0.0 || u.lx[0][2] > 0.0 || u.lx[0][3] > 0.0;
     let env_scale = u.ambient[3] * u.env_class[0] * (1.0 - w);
     let sun_scale = w * 0.17 * (u.key_dir[1] * 1.5).clamp(0.0, 1.0);
@@ -182,8 +184,8 @@ fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
         let p_sky = (base_sh + y_sh).max(0.0);
         let p_gnd = (base_sh - y_sh).max(0.0);
         let sky_e = u.hemi_sky[c] + p_sky * w;
-        let g_lobe = u.hemi_ground[c] + p_gnd * w;
-        let ls = (lobe_albedo * (u.hemi_sky[c] + u.ambient[c])).min(u.hemi_ground[c]);
+        let g_lobe = (u.hemi_ground[c] + p_gnd * w) * bounce_mul;
+        let ls = (lobe_albedo * (u.hemi_sky[c] + u.ambient[c])).min(u.hemi_ground[c] * bounce_mul);
         let ls_full = (lobe_albedo * (sky_e + u.ambient[c])).min(g_lobe);
         let env_side = (u.sh[0][c] * 0.282095 + u.sh[6][c] * 0.157696 + u.sh[8][c] * 0.273137).max(0.0) * env_scale;
         let sun_canyon_k = u.key[c] * sun_scale;
@@ -195,7 +197,7 @@ fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
         u.lx[20][c] = deck_albedo * ls_full;
         u.lx[21][c] = ls;
         u.lx[22][c] = g_lobe;
-        u.lx[23][c] = u.hemi_ground[c] + p_gnd * (0.60 * w);
+        u.lx[23][c] = (u.hemi_ground[c] + p_gnd * (0.60 * w)) * bounce_mul;
     }
     crate::light_balance::fill_lx(&mut u.lx, &u.sh, u.key, u.key_dir, u.hemi_sky, w); // (`--light-balance`) lx[16..19].w
 }
@@ -2916,7 +2918,10 @@ fn sf_select_full(
         "UV0_MAPS" => (f.supermarket || f.park_aaa || f.uv0_maps) && weather_fx_floor,
         "PARK_AAA" => f.park_aaa && weather_fx_floor && park_aaa_mask,
         "INTERIOR_PBR" => f.interior_pbr && f.supermarket && weather_fx_floor,
+        // (`--garage-lights`) parking garage luminaires & enclosure
         "GARAGE_LIGHTS" => f.garage_lights,
+        // (`--ref-lookdev`) city-only real-world reference lookdev extensions (stripped from agents/props/hlod)
+        "REF_LOOKDEV_CITY" => crate::garage_lights::ref_lookdev() && weather_fx_floor,
         // (`--rt-refine`) the traced light's refinements (rt_*.wgsl)
         "RT_REFINE" => f.rt_refine,
         // (`--unified-reflect`) unified reflector tag + shared reflection resolver
@@ -4535,8 +4540,17 @@ pub fn look_common_source() -> String {
         s.push_str(crate::wgsl!("sky_atmo.wgsl")); // the atmosphere tables' sampling helpers
     }
     s.push_str(&crate::sky::sea_wgsl()); // sky
-    s.push_str(&shader_features().wgsl()); // the features compiled in (stage P1)
+    let sf = shader_features();
+    s.push_str(&sf.wgsl()); // the features compiled in (stage P1)
     s.push_str(&format!("const SF_DOLORES_OPTICS: bool = {dolores_optics};\n"));
+    let garage_cinematic = crate::garage_lights::cinematic() && (sf.garage_lights || eo_kit::garages::registry().is_some());
+    s.push_str(&format!("const SF_GARAGE_CINEMATIC: bool = {garage_cinematic};\n"));
+    let garage_grime = eo_kit::garages::grime_flag() && (sf.garage_lights || eo_kit::garages::registry().is_some());
+    s.push_str(&format!("const SF_GARAGE_GRIME: bool = {garage_grime};\n"));
+    let ref_lookdev = crate::garage_lights::ref_lookdev();
+    s.push_str(&format!("const SF_REF_LOOKDEV: bool = {ref_lookdev};\n"));
+    crate::light_env::log_if_active();
+    s.push_str(&crate::light_env::wgsl_consts());
     s.push_str(crate::wgsl!("landmarks_deck.wgsl")); // the landmark decks' room and the player's contact occlusion (`SF_LANDMARK_ACCESS`)
     s
 }

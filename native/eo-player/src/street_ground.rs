@@ -196,6 +196,19 @@ impl GroundProvider for StreetGround {
         };
         for (t, layer) in m.indices.chunks_exact(3).zip(m.layers.iter()) {
             let tri = [p(t[0]), p(t[1]), p(t[2])];
+            if let Some(cuts) = &self.extra_cuts {
+                // Skip street-ground / verge carpet triangles extending inside an excavated
+                // parking-garage footprint so elevated street-side ground skirts never form an
+                // invisible ceiling over a lower ground deck or interior ramp.
+                let in_cut = |x: f64, z: f64| cuts.terrain_cut_at(x, z).is_some();
+                let cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0;
+                let cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3.0;
+                let clipped = in_cut(cx, cz)
+                    || tri.iter().any(|v| in_cut(v[0] * 0.92 + cx * 0.08, v[2] * 0.92 + cz * 0.08));
+                if clipped {
+                    continue;
+                }
+            }
             match layer {
                 Layer::CurbFace => s.barrier.push(tri),
                 Layer::Marking => {}

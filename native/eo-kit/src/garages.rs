@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// Bump when what a garage draws changes (names the kit tile cache folder).
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static PINNED: AtomicU8 = AtomicU8::new(0);
@@ -78,7 +78,41 @@ pub fn cache_tag() -> String {
     if ceiling() {
         tag += &format!("-ceiling-v{CEILING_VERSION}");
     }
+    if grime() {
+        tag += &format!("-grime-v{GRIME_VERSION}");
+    }
     tag
+}
+
+/// The grime, urban litter, and gritty garage hardware version (`--garage-grime`): in the kit cache's key with them.
+pub const GRIME_VERSION: u32 = 4;
+static GRIME: AtomicBool = AtomicBool::new(true);
+static GRIME_PINNED: AtomicU8 = AtomicU8::new(0);
+
+/// (`--no-garage-grime` off) Aged concrete cracks, mortar patches, flaking paint, rust/efflorescence
+/// leaks, seepage puddles, lobby chewing gum, floor drain grates, 3D wind-trap litter, column corner
+/// guards, fire cabinets, clearance bars, and convex ramp mirrors.
+pub fn set_grime(on: bool) {
+    GRIME.store(on, Ordering::Relaxed);
+}
+
+/// Tests pin garage grime on or off whatever the command line says.
+pub fn pin_grime(on: bool) {
+    GRIME_PINNED.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+}
+
+/// Raw switch state (independent of `--garage-structures`, used by shader unit tests).
+pub fn grime_flag() -> bool {
+    match GRIME_PINNED.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => GRIME.load(Ordering::Relaxed),
+    }
+}
+
+/// Garage grime, aging, and 3D clutter active (only with `--garage-structures`).
+pub fn grime() -> bool {
+    enabled() && grime_flag()
 }
 
 /// The ceilings' version (`--garage-ceiling`): in the kit cache's key with them.
@@ -111,7 +145,7 @@ pub fn ceiling() -> bool {
 }
 
 /// The cores' version (`--garage-cores`): in the kit cache's key with them.
-pub const CORES_VERSION: u32 = 5;
+pub const CORES_VERSION: u32 = 7;
 static CORES: AtomicBool = AtomicBool::new(true);
 static CORES_PINNED: AtomicU8 = AtomicU8::new(0);
 

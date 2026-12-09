@@ -2744,6 +2744,7 @@ fn shade(in: VOut) -> vec4<f32> {
     cc0_daux = vec2<f32>(dpdx(in.aux.y), dpdy(in.aux.y)); // the footway's across coordinate (scoring joints)
     cc0_drx = dpdx(in.rel); // cc0
     cc0_dry = dpdy(in.rel); // cc0
+    cc0_n_curv = length(dpdx(in.normal)) + length(dpdy(in.normal)); // cc0
     cc0_wall_hit = false; // cc0
     cc0_reset_post(); // cc0
     let v = normalize(frame.cam_pos.xyz - in.world);
@@ -3802,7 +3803,8 @@ fn shade(in: VOut) -> vec4<f32> {
     // (`--garage-lights`) a garage luminaire's lens (code `GL_CODE` in the normal's w byte,
     // garage_lights.rs): lit at all hours, at its lens's luminance in this frame's units
     if (kit_object && abs(in.aux.y * 127.0 - GL_CODE) < 0.5) {
-        rm_emit = rm_emit + GL_RGB * (GL_LENS_NIT * gl_units());
+        let gl_lens_boost = select(1.0, mix(1.85, 1.45, 1.0 - smoothstep(0.15, 0.85, skyu.night.x)), SF_REF_LOOKDEV);
+        rm_emit = rm_emit + GL_RGB * (GL_LENS_NIT * gl_units() * gl_lens_boost);
     }
 // sf:end
     if (house_bit(objects[in.object].kind, GRAVEL_BIT)) {
