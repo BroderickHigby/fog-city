@@ -139,9 +139,25 @@ pub fn layout(
     selected: Option<usize>,
     label_size: &mut dyn FnMut(usize) -> [f32; 2],
 ) -> Vec<Placed> {
+    layout_shown(pins, to_px, area, covered, keep_clear, selected, label_size, &|_| true)
+}
+
+/// [`layout`] of the pins whose kind `shown_kind` keeps (the map's layers, `map::MapLayers`).
+#[allow(clippy::too_many_arguments)]
+pub fn layout_shown(
+    pins: &[PlaceMark],
+    to_px: &dyn Fn([f32; 2]) -> [f32; 2],
+    area: Rect,
+    covered: &[Rect],
+    keep_clear: &[Rect],
+    selected: Option<usize>,
+    label_size: &mut dyn FnMut(usize) -> [f32; 2],
+    shown_kind: &dyn Fn(PlaceKind) -> bool,
+) -> Vec<Placed> {
     let r = tok::RADIUS_PX + tok::RIM_PX;
     let mut placed: Vec<Placed> = order(pins, selected)
         .into_iter()
+        .filter(|&index| shown_kind(pins[index].kind))
         .filter_map(|index| {
             let icon = to_px(pins[index].at);
             shown(icon, area, covered).then_some(Placed { index, icon, label: None })
@@ -211,22 +227,57 @@ pub(crate) fn draw(p: &mut Painter, pins: &[PlaceMark], placed: &[Placed], selec
 
 /// One badge: a dark rim, the kind's colour and its glyph.
 fn badge(p: &mut Painter, kind: PlaceKind, [cx, cy]: [f32; 2], selected: bool) {
-    let r = tok::RADIUS_PX;
-    let rim = r + tok::RIM_PX;
+    let rim = tok::RADIUS_PX + tok::RIM_PX;
     if selected {
         p.radial(cx, cy, rim + 14.0, rim + 14.0, &[(0.0, ds::ACCENT_BRIGHT.alpha(0.45)), (1.0, ds::ACCENT.with_a(0.0))]);
         p.ellipse(cx, cy, rim + 3.5, rim + 3.5, 2.2, ds::ACCENT_BRIGHT);
     }
-    p.ellipse(cx, cy + 1.2, rim + 0.8, rim + 0.8, 0.0, rgba(2, 5, 10, 0.45));
-    p.ellipse(cx, cy, rim, rim, 0.0, tok::RIM);
-    let fill = kind.color();
+    place_badge_sized(p, kind, [cx, cy], tok::RADIUS_PX, 1.0);
+}
+
+/// A place's badge of radius `r`, at alpha `dim` (the layer panel's icon,
+/// dimmed while its layer is hidden).
+pub(crate) fn place_badge_sized(p: &mut Painter, kind: PlaceKind, [cx, cy]: [f32; 2], r: f32, dim: f32) {
+    let rim = r + tok::RIM_PX;
+    p.ellipse(cx, cy + 1.2, rim + 0.8, rim + 0.8, 0.0, rgba(2, 5, 10, 0.45 * dim));
+    p.ellipse(cx, cy, rim, rim, 0.0, tok::RIM.alpha(dim));
+    let fill = kind.color().alpha(dim);
     p.ellipse(cx, cy, r, r, 0.0, fill);
     let g = Rect::new(cx - r * 0.62, cy - r * 0.62, r * 1.24, r * 1.24);
+    let glyph = tok::GLYPH.alpha(dim);
     match kind {
-        PlaceKind::Station => train_front(p, g, tok::GLYPH, fill),
-        PlaceKind::Fuel => fuel_pump(p, g, tok::GLYPH, fill),
-        PlaceKind::Landmark => star(p, g, tok::GLYPH),
+        PlaceKind::Station => train_front(p, g, glyph, fill),
+        PlaceKind::Fuel => fuel_pump(p, g, glyph, fill),
+        PlaceKind::Landmark => star(p, g, glyph),
     }
+}
+
+/// A station's badge on the pause map (`map::MapPois::station_icons`), the
+/// place pins' size at every zoom: a dark rim, a disc in the colours of the
+/// lines it serves (`fills`: one, or the first two as its left and right
+/// halves; none, the station pins' blue), and a train seen head on.
+pub(crate) fn station_badge(p: &mut Painter, at: [f32; 2], fills: &[Color]) {
+    station_badge_sized(p, at, fills, tok::RADIUS_PX, 1.0);
+}
+
+/// [`station_badge`] of radius `r`, at alpha `dim`.
+pub(crate) fn station_badge_sized(p: &mut Painter, [cx, cy]: [f32; 2], fills: &[Color], r: f32, dim: f32) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let rim = r + tok::RIM_PX;
+    p.ellipse(cx, cy + 1.2, rim + 0.8, rim + 0.8, 0.0, rgba(2, 5, 10, 0.45 * dim));
+    p.ellipse(cx, cy, rim, rim, 0.0, tok::RIM.alpha(dim));
+    // the half disc from angle `from`, a half turn (y down: FRAC_PI_2 is the bottom)
+    let half = |from: f32| -> Vec<[f32; 2]> { (0..=24).map(|i| from + i as f32 * PI / 24.0).map(|a| [cx + a.cos() * r, cy + a.sin() * r]).collect() };
+    match fills {
+        [] => p.ellipse(cx, cy, r, r, 0.0, tok::STATION.alpha(dim)),
+        [one] => p.ellipse(cx, cy, r, r, 0.0, *one),
+        [left, right, ..] => {
+            p.polygon(&half(FRAC_PI_2), *left);
+            p.polygon(&half(-FRAC_PI_2), *right);
+        }
+    }
+    let g = Rect::new(cx - r * 0.62, cy - r * 0.62, r * 1.24, r * 1.24);
+    train_front(p, g, tok::GLYPH.alpha(dim), tok::RIM.alpha(dim));
 }
 
 #[inline]

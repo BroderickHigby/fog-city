@@ -54,12 +54,14 @@ pub(crate) struct Ctx<'a> {
     /// The pause map teleports (`Ui::map_teleport`): its pin, and the host's note on it.
     pub map_teleport: bool,
     pub map_pin: Option<[f32; 2]>,
-    /// The places the map pins (`crate::pins`; empty: the map as before), the one
-    /// the map pin marks, and where this frame put them (px), for the clicks.
-    /// The map's places (`MapPois::places`), pinned on the pause map (`crate::pins`).
+    /// The places the map pins (`MapPois::places`, `crate::pins`; empty: the map
+    /// as before), the one the map pin marks, and where this frame put them
+    /// (px), for the clicks.
     pub map_places: &'a [crate::pins::PlaceMark],
     pub map_place: Option<usize>,
     pub map_pin_layout: &'a mut Vec<crate::pins::Placed>,
+    /// The layers of marks shown (the pause map's toggles).
+    pub map_layers: crate::map::MapLayers,
     pub map_note: Option<&'a str>,
     pub animating: bool,
     pub pause_pane: Rect,
@@ -1935,43 +1937,67 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
         }
     }
 
+    // The layer toggles and the key (top left, `MapPois::layer_toggles`): laid
+    // out now, so the marks' labels and the place pins keep clear of them, and
+    // drawn with the other floating chrome.
+    let layers = c.map_layers;
+    let layer_panel = pois.filter(|q| q.layer_toggles).map(|q| map_layer_panel_layout(c, q));
+
     // 2b. The labels of the map's marks (`MapPois`): each station with the lines
-    // it serves, and the named garages once the map is zoomed in far enough to
-    // tell them apart (the marks themselves are drawn in the map image).
+    // it serves (on its train badge with `station_icons`), and the named garages
+    // once the map is zoomed in far enough to tell them apart (the marks
+    // themselves are drawn in the map image), each in its layer when shown.
     if let Some(pois) = pois {
         let lab_st = st(Stack::PauseCondensed, 600, c.len(Len::Clamp(theme::px(11.0), theme::vw(0.80), theme::px(14.0)))).tracking(0.10).upper();
-        let in_view = |px: f32, py: f32| px > 90.0 && px < w - 90.0 && py > 100.0 && py < h - 100.0 && (px - pl_x).hypot(py - pl_y) > 46.0;
+        let panel = layer_panel.as_ref().map(|l| grown(l.r, 8.0));
+        let in_view = |px: f32, py: f32| {
+            px > 90.0 && px < w - 90.0 && py > 100.0 && py < h - 100.0 && (px - pl_x).hypot(py - pl_y) > 46.0 && !panel.is_some_and(|r| r.contains([px, py]))
+        };
         // (each label's box joins `map_labels`, which the place pins' names keep clear of)
-        let mut label = |p: &mut Painter, at: [f32; 2], text: &str, color: Color| {
+        let mut label = |p: &mut Painter, at: [f32; 2], dx: f32, text: &str, color: Color| {
             let [px, py] = to_px(at[0], at[1]);
             if !in_view(px, py) {
                 return;
             }
             let b = p.text.baseline(lab_st, py + lab_st.size * 0.36, 1.1);
-            p.text_shadowed(px + 11.0, b, text, lab_st, color, 0.78);
-            map_labels.push(Rect::new(px + 11.0, py - lab_st.size * 0.6, p.text_width(text, lab_st), lab_st.size * 1.2));
+            p.text_shadowed(px + dx, b, text, lab_st, color, 0.78);
+            map_labels.push(Rect::new(px + dx, py - lab_st.size * 0.6, p.text_width(text, lab_st), lab_st.size * 1.2));
         };
-        for station in &pois.stations {
+        let badge_r = theme::map_pins::RADIUS_PX + theme::map_pins::RIM_PX;
+        let mut badges: Vec<Rect> = Vec::new();
+        for station in pois.stations.iter().filter(|_| layers.transit) {
             if station.outline.is_empty() {
                 continue;
             }
             let n = station.outline.len() as f32;
             let centre = station.outline.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0] / n, a[1] + q[1] / n]);
+            let dx = if pois.station_icons {
+                let [px, py] = to_px(centre[0], centre[1]);
+                if in_view(px, py) {
+                    let fills: Vec<Color> = station.lines.iter().map(|l| crate::map::RailLine::named(l).map_or(theme::map_pins::STATION, |l| l.color())).collect();
+                    crate::pins::station_badge(p, [px, py], &fills);
+                    badges.push(Rect::new(px - badge_r, py - badge_r, badge_r * 2.0, badge_r * 2.0));
+                }
+                badge_r + theme::map_pins::LABEL_GAP_PX
+            } else {
+                11.0
+            };
             c.fmt.clear();
             let _ = write!(c.fmt, "{} station", station.name);
             for line in &station.lines {
                 let _ = write!(c.fmt, " \u{b7} {line}");
             }
             let text = std::mem::take(c.fmt);
-            label(p, centre, &text, theme::map::STATION);
+            label(p, centre, dx, &text, theme::map::STATION);
             *c.fmt = text;
         }
-        if s >= 0.9 {
+        if s >= 0.9 && layers.parking {
             for g in &pois.garages {
                 let Some(name) = g.name.as_deref() else { continue };
-                label(p, g.at, name, theme::map::GARAGE);
+                label(p, g.at, 11.0, name, theme::map::GARAGE);
             }
         }
+        map_labels.extend(badges);
     }
 
     // The pin a click marked (`Ui::map_teleport`) and its card: on a pinned
@@ -1980,7 +2006,9 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     let hint = pause_map_hint(p, c, edge);
     let column = pause_map_controls_column(hint.2);
     let pins_area = Rect::new(16.0, 96.0, w - 32.0, h - 96.0 - 16.0);
-    let chrome = [card_r, column, hint.2].map(|r| grown(r, 6.0));
+    let mut chrome = vec![card_r, column, hint.2];
+    chrome.extend(layer_panel.as_ref().map(|l| l.r));
+    let chrome: Vec<Rect> = chrome.into_iter().map(|r| grown(r, 6.0)).collect();
     let place_at = c.map_place.and_then(|i| c.map_places.get(i)).map(|pl| to_px(pl.at[0], pl.at[1])).filter(|&px| crate::pins::shown(px, pins_area, &chrome));
     let pin = c.map_pin.map(|[wx, wz]| ([wx, wz], place_at.unwrap_or_else(|| to_px(wx, wz))));
     let marked_card = pin.map(|(world, at)| pin_card(p, c, world, at));
@@ -1988,7 +2016,7 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
     // 2c. The places built by hand (`crate::pins`): a badge by kind and a name,
     // a fixed size in pixels at every zoom, clear of the player, the cards and the controls.
     if !c.map_places.is_empty() {
-        let mut covered = chrome.to_vec();
+        let mut covered = chrome.clone();
         covered.extend(marked_card.as_ref().map(|k| grown(k.r, 6.0)));
         map_place_pins(p, c, &to_px, [pl_x, pl_y], pins_area, &covered, &map_labels);
     }
@@ -2014,6 +2042,9 @@ fn pause_map_fullbleed(p: &mut Painter, c: &mut Ctx) {
 
     // 4. Floating Rounded Frosted-Glass Top Navigation Bar.
     draw_pause_top_nav(p, c);
+    if let (Some(panel), Some(pois)) = (&layer_panel, pois) {
+        map_layer_panel(p, c, panel, pois);
+    }
     if let Some(card) = &marked_card {
         map_pin_card(p, c, card);
     }
@@ -2163,10 +2194,120 @@ fn map_place_pins(p: &mut Painter, c: &mut Ctx, to_px: &dyn Fn(f32, f32) -> [f32
     keep_clear.extend(labels.iter().map(|r| grown(*r, 4.0)));
     let style = st(Stack::PauseCondensed, 600, c.len(Len::Clamp(theme::px(11.5), theme::vw(0.78), theme::px(14.0)))).tracking(0.06).upper();
     let pins = c.map_places;
+    let layers = c.map_layers;
     let mut size = |i: usize| crate::pins::label_size(p, &pins[i].name, style);
-    let placed = crate::pins::layout(pins, &|[x, z]| to_px(x, z), area, covered, &keep_clear, c.map_place, &mut size);
+    let shown = |k: crate::pins::PlaceKind| layers.shown(crate::map::MapLayer::of(k));
+    let placed = crate::pins::layout_shown(pins, &|[x, z]| to_px(x, z), area, covered, &keep_clear, c.map_place, &mut size, &shown);
     crate::pins::draw(p, pins, &placed, c.map_place, style);
     *c.map_pin_layout = placed;
+}
+
+/// The pause map's layer panel, laid out: its box, and its rows (a layer
+/// toggle, or a key line under the Transit toggle) with their boxes.
+pub(crate) struct LayerPanel {
+    pub r: Rect,
+    rows: Vec<(Rect, LayerRow)>,
+}
+
+#[derive(Clone, Copy)]
+enum LayerRow {
+    Toggle(crate::map::MapLayer),
+    Line(crate::map::RailLine),
+    Freeway,
+}
+
+/// Lay out the layer panel (top left, under the top bar): an eyebrow, a toggle
+/// for each layer that has marks, the transit lines' key under Transit, and
+/// the freeways' line, which is no layer but the map's other coloured line.
+fn map_layer_panel_layout(c: &Ctx, pois: &crate::map::MapPois) -> LayerPanel {
+    let margin = c.len(Len::Clamp(theme::px(18.0), theme::vw(1.6), theme::px(30.0)));
+    let nav_h = c.len(Len::Clamp(theme::px(54.0), theme::vh(6.0), theme::px(66.0)));
+    let (edge, _) = pause_map_location_card(c);
+    let (x, y0) = (edge, margin * 0.85 + nav_h + theme::map_layers::GAP_PX);
+    let w = theme::map_layers::WIDTH_PX;
+    let pad = theme::map_layers::PAD_PX;
+    let mut y = y0 + pad + theme::map_layers::EYEBROW_H;
+    let mut rows = Vec::new();
+    for l in pois.layers() {
+        rows.push((Rect::new(x + 6.0, y, w - 12.0, theme::map_layers::TOGGLE_H), LayerRow::Toggle(l)));
+        y += theme::map_layers::TOGGLE_H;
+        if l == crate::map::MapLayer::Transit {
+            for line in pois.lines() {
+                rows.push((Rect::new(x + pad, y, w - 2.0 * pad, theme::map_layers::KEY_H), LayerRow::Line(line)));
+                y += theme::map_layers::KEY_H;
+            }
+            y += 4.0;
+        }
+    }
+    y += 6.0;
+    rows.push((Rect::new(x + pad, y, w - 2.0 * pad, theme::map_layers::KEY_H), LayerRow::Freeway));
+    y += theme::map_layers::KEY_H + pad - 4.0;
+    LayerPanel { r: Rect::new(x, y0, w, y - y0), rows }
+}
+
+/// Draw the layer panel and take its toggles' clicks (`Action::MapLayer`).
+fn map_layer_panel(p: &mut Painter, c: &mut Ctx, panel: &LayerPanel, pois: &crate::map::MapPois) {
+    use crate::map::MapLayer;
+    let r = panel.r;
+    c.hit(r, Action::MapLegend, false);
+    p.shadow(r, 14.0, 8.0, 20.0, rgba(2, 5, 10, 0.48));
+    p.glass(r, 14.0, rgba(24, 32, 44, 0.64), 0.16, 0.14);
+    let pad = theme::map_layers::PAD_PX;
+    let eb_st = st(Stack::Pause, 500, 11.0).tracking(0.10).upper();
+    let b = p.text.baseline(eb_st, r.y + pad, 1.1);
+    p.text(r.x + pad, b, "Map layers", eb_st, rgba(168, 180, 196, 0.84));
+    let name_st = st(Stack::Pause, 500, 14.0);
+    let key_st = st(Stack::Pause, 400, 12.0);
+    let line_swatch = |p: &mut Painter, row: Rect, color: Color, dim: f32| {
+        let y = row.y + row.h * 0.5;
+        p.polyline(&[[row.x + 8.0, y], [row.x + 26.0, y]], theme::map::RAIL_WIDTH_PX + 0.6, false, color.alpha(dim));
+    };
+    let layers = c.map_layers;
+    for &(row, kind) in &panel.rows {
+        match kind {
+            LayerRow::Toggle(l) => {
+                let on = layers.shown(l);
+                let idx = c.hit(row, Action::MapLayer(l), true);
+                let hv = c.hover(idx) > 0.35 || c.focused(idx);
+                if hv {
+                    p.rrect(row, 9.0, rgba(255, 255, 255, 0.08));
+                }
+                let dim = if on { 1.0 } else { 0.42 };
+                let icon = [row.x + pad + 2.0, row.y + row.h * 0.5];
+                match l {
+                    MapLayer::Transit => {
+                        let fills: Vec<Color> = pois.lines().into_iter().take(2).map(|l| l.color().alpha(dim)).collect();
+                        crate::pins::station_badge_sized(p, icon, &fills, theme::map_layers::ICON_R, dim);
+                    }
+                    MapLayer::Landmarks => crate::pins::place_badge_sized(p, crate::pins::PlaceKind::Landmark, icon, theme::map_layers::ICON_R, dim),
+                    MapLayer::Parking => {
+                        let d = theme::map::GARAGE_DIAMETER_PX * 0.5 + 0.5;
+                        p.ellipse(icon[0], icon[1], d + 1.4, d + 1.4, 0.0, theme::map_pins::RIM.alpha(dim));
+                        p.ellipse(icon[0], icon[1], d, d, 0.0, theme::map::GARAGE.alpha(dim));
+                    }
+                }
+                let tb = p.text.baseline(name_st, row.y + (row.h - name_st.size * 1.15) * 0.5, 1.15);
+                p.text(row.x + pad + 22.0, tb, l.label(), name_st, rgba(240, 244, 250, 0.94 * dim));
+                // the switch: a pill, its knob right and lit when on
+                let sw = Rect::new(row.x + row.w - 34.0, row.y + (row.h - 18.0) * 0.5, 30.0, 18.0);
+                p.rrect(sw, 9.0, if on { ds::ACCENT } else { rgba(120, 132, 148, 0.45) });
+                let kx = if on { sw.x + sw.w - 9.0 } else { sw.x + 9.0 };
+                p.ellipse(kx, sw.y + 9.0, 6.5, 6.5, 0.0, theme::hex(0xf8f6f2));
+            }
+            LayerRow::Line(line) => {
+                let dim = if layers.transit { 1.0 } else { 0.42 };
+                line_swatch(p, row, line.color(), dim);
+                let tb = p.text.baseline(key_st, row.y + (row.h - key_st.size * 1.15) * 0.5, 1.15);
+                p.text(row.x + 34.0, tb, line.label(), key_st, rgba(212, 222, 234, 0.88 * dim));
+            }
+            LayerRow::Freeway => {
+                p.rect(Rect::new(row.x, row.y - 5.0, row.w, 1.0), rgba(255, 255, 255, 0.10));
+                line_swatch(p, row, theme::map::ROADS[5], 1.0);
+                let tb = p.text.baseline(key_st, row.y + (row.h - key_st.size * 1.15) * 0.5, 1.15);
+                p.text(row.x + 34.0, tb, "Freeway \u{b7} bridge", key_st, rgba(212, 222, 234, 0.88));
+            }
+        }
+    }
 }
 
 fn fit_scale(pane: Rect, b: [f32; 4]) -> f32 {

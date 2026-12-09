@@ -557,10 +557,17 @@ pub mod map {
     pub const OBJECTIVE: Color = ds::ACCENT_BRIGHT;
     pub const PLAYER: Color = hex(0xffffff);
 
-    /// The marks of `MapPois` (with `--garage-structures` / `--subway`): the
-    /// underground railway's ways, the stations and the parking garages.
+    /// The marks of `MapPois`: the railway's ways by line (`map::RailLine`),
+    /// the stations (with `--subway`) and the parking garages (with
+    /// `--garage-structures`). BART and the Muni Metro keep the blue and red
+    /// they had; the streetcars, the cable cars and Caltrain each take a hue
+    /// none of the map's other lines has (the freeways are amber, the roads
+    /// blue-grey): green, magenta and violet.
     pub const RAIL_SUBWAY: Color = hex(0x5bb4fa);
     pub const RAIL_LIGHT: Color = hex(0xf06a5d);
+    pub const RAIL_STREETCAR: Color = hex(0x5fcf8a);
+    pub const RAIL_CABLE_CAR: Color = hex(0xe58ad6);
+    pub const RAIL_CALTRAIN: Color = hex(0xa98bf5);
     pub const GARAGE: Color = hex(0xf4f2ed);
     pub const STATION_BOX: Color = hex(0xf2b466);
     pub const STATION: Color = hex(0xfff9ee);
@@ -582,6 +589,22 @@ pub mod map {
     pub const BACKDROP_W: u32 = 3200;
     pub const BACKDROP_H: u32 = 2000;
     pub const BACKDROP_METRES_WIDE: f32 = 3600.0;
+}
+
+/// The pause map's layer panel (`screens::map_layer_panel`, top left): a
+/// toggle row per layer of marks, the transit lines' key, in pixels.
+pub mod map_layers {
+    /// The panel's width, padding and gap under the top bar.
+    pub const WIDTH_PX: f32 = 208.0;
+    pub const PAD_PX: f32 = 16.0;
+    pub const GAP_PX: f32 = 12.0;
+    /// The eyebrow's height (its text and the gap under it).
+    pub const EYEBROW_H: f32 = 24.0;
+    /// A toggle's row, and a key line's.
+    pub const TOGGLE_H: f32 = 34.0;
+    pub const KEY_H: f32 = 19.0;
+    /// A toggle's icon's radius.
+    pub const ICON_R: f32 = 8.5;
 }
 
 /// The pause map's place pins (`pins::MapPin`): one colour per kind, and a

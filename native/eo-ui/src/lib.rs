@@ -311,6 +311,10 @@ pub(crate) enum Action {
     MapPane,
     /// The pin card's "Teleport here".
     MapTeleport,
+    /// A layer toggle of the pause map (`map::MapPois::layer_toggles`).
+    MapLayer(map::MapLayer),
+    /// The layer panel around its toggles: a click there marks nothing on the map under it.
+    MapLegend,
 }
 
 pub(crate) struct Hit {
@@ -432,6 +436,9 @@ pub struct Ui {
     map_place: Option<usize>,
     /// Where the last pause map put its pins (px), for the clicks on them.
     map_pin_layout: Vec<pins::Placed>,
+    /// The layers of marks the player shows (the pause map's toggles), kept
+    /// for the whole run: the map is closed and opened again as it was left.
+    map_layers: map::MapLayers,
     /// Why the last teleport did not happen (the host's answer), shown on the pin's card.
     pub(crate) map_note: Option<String>,
     /// The world is built and Start may be pressed.
@@ -471,7 +478,8 @@ impl Ui {
         let map = map.map(|m| {
             let mesh = MapMesh::build_with_pois(m.city, m.tunnels, m.pois);
             let mesh_ms = mesh.build_ms;
-            let mg = MapGpu::new(device, queue, &mesh, m.land);
+            let mut mg = MapGpu::new(device, queue, &mesh, m.land);
+            mg.station_icons = m.pois.is_some_and(|p| p.station_icons);
             let hud = mg.target(device, Style::Hud, HUD_MAP_SIZE, HUD_MAP_SIZE, false);
             let hud_image = gpu.add_image(device, &hud.view_tex);
             MapState {
@@ -531,6 +539,7 @@ impl Ui {
             map_clicks: map::MapClicks::default(),
             map_place: None,
             map_pin_layout: Vec::new(),
+            map_layers: map::MapLayers::default(),
             map_note: None,
             ready: true,
             reduced_motion: false,
@@ -933,17 +942,18 @@ impl Ui {
     }
 
     fn update_maps(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder) {
+        let layers = self.map_layers;
         let Some(m) = self.map.as_mut() else { return };
         let mut rendered = 0;
         match self.screen {
             Screen::Hud => {
                 let p = self.hud.player;
                 let need = match m.hud.current {
-                    Some(v) => (v.cx - p[0]).abs() > HUD_MAP_RECENTRE_M || (v.cz - p[1]).abs() > HUD_MAP_RECENTRE_M,
+                    Some(v) => (v.cx - p[0]).abs() > HUD_MAP_RECENTRE_M || (v.cz - p[1]).abs() > HUD_MAP_RECENTRE_M || v.layers != layers,
                     None => true,
                 };
                 if need {
-                    let v = MapView { cx: p[0].round(), cz: p[1].round(), s: HUD_MAP_S, w: HUD_MAP_SIZE, h: HUD_MAP_SIZE };
+                    let v = MapView { cx: p[0].round(), cz: p[1].round(), s: HUD_MAP_S, w: HUD_MAP_SIZE, h: HUD_MAP_SIZE, layers };
                     if m.gpu.render(queue, enc, &mut m.hud, v) {
                         rendered += 1;
                     }
@@ -962,7 +972,7 @@ impl Ui {
                 }
                 let t = m.title.as_mut().unwrap();
                 let c = m.backdrop_centre;
-                let v = MapView { cx: c[0], cz: c[1], s: theme::map::BACKDROP_W as f32 / theme::map::BACKDROP_METRES_WIDE, w: theme::map::BACKDROP_W, h: theme::map::BACKDROP_H };
+                let v = MapView { cx: c[0], cz: c[1], s: theme::map::BACKDROP_W as f32 / theme::map::BACKDROP_METRES_WIDE, w: theme::map::BACKDROP_W, h: theme::map::BACKDROP_H, layers: map::MapLayers::default() };
                 if m.gpu.render(queue, enc, t, v) {
                     rendered += 1;
                 }
@@ -982,7 +992,7 @@ impl Ui {
                         m.pause = Some(t);
                     }
                     let (cx, cz, s) = self.pause_view.unwrap_or_else(|| screens::pause_default_view(self.hud.player, self.vp, Some(m.geo)));
-                    let v = MapView { cx, cz, s, w, h };
+                    let v = MapView { cx, cz, s, w, h, layers };
                     if m.gpu.render(queue, enc, m.pause.as_mut().unwrap(), v) {
                         rendered += 1;
                         self.dirty = true;
@@ -1028,6 +1038,24 @@ impl Ui {
             m.pois.get_or_insert_with(Default::default).places = places;
         }
         self.map_place = None;
+        self.map_pin_layout.clear();
+        self.dirty = true;
+    }
+
+    /// The layers of marks the map shows (the pause map's toggles; all on until the player turns one off).
+    pub fn map_layers(&self) -> map::MapLayers {
+        self.map_layers
+    }
+
+    /// Show the map's layers `layers` (a toggle, a capture or the host): a
+    /// marked place a hidden layer holds is unmarked with its pin.
+    pub fn set_map_layers(&mut self, layers: map::MapLayers) {
+        self.map_layers = layers;
+        if self.map_place().is_some_and(|pl| !layers.shown(map::MapLayer::of(pl.kind))) {
+            self.map_pin = None;
+            self.map_place = None;
+            self.map_note = None;
+        }
         self.map_pin_layout.clear();
         self.dirty = true;
     }
@@ -1131,6 +1159,7 @@ impl Ui {
             map_places: self.map.as_ref().and_then(|m| m.pois.as_ref()).map_or(&[][..], |p| p.places.as_slice()),
             map_place: self.map_place.filter(|_| self.map_teleport && self.map_pin.is_some()),
             map_pin_layout: &mut self.map_pin_layout,
+            map_layers: self.map_layers,
             map_note: self.map_note.as_deref(),
             animating: false,
             pause_pane: Rect::new(0.0, 0.0, 0.0, 0.0),
@@ -1334,7 +1363,7 @@ impl Ui {
         // the activation's sound.
         self.cues |= match action {
             Action::Start | Action::Observe if self.ready => cue::START,
-            Action::Start | Action::Observe | Action::MapPane => 0,
+            Action::Start | Action::Observe | Action::MapPane | Action::MapLegend => 0,
             Action::Back => cue::BACK,
             Action::TitleSettings | Action::TitleExit | Action::Quit | Action::Tab(_) | Action::PlayerTab(_) | Action::PauseSettingsTab(_) => cue::OPEN,
             Action::InvertY
@@ -1344,7 +1373,8 @@ impl Ui {
             | Action::PlayerToggle(_)
             | Action::PlayerSlider(_)
             | Action::Volume
-            | Action::Mix(_) => cue::TOGGLE,
+            | Action::Mix(_)
+            | Action::MapLayer(_) => cue::TOGGLE,
             _ => cue::CONFIRM,
         };
         self.activate(action, rect, input.mouse)
@@ -1493,6 +1523,8 @@ impl Ui {
                 self.pause_view = Some(((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5, self.pause_fit_scale()));
             }
             Action::MapPane => {}
+            Action::MapLayer(l) => self.set_map_layers(self.map_layers.toggled(l)),
+            Action::MapLegend => {}
             Action::MapTeleport => {
                 if let Some([x, z]) = self.map_pin {
                     return Some(Event::Teleport { x, z });
@@ -1662,6 +1694,98 @@ mod tests {
         prep(&mut ui, &Input::default());
         assert_eq!(click(&mut ui, at), None);
         assert_eq!((ui.map_pin(), ui.map_place()), (None, None));
+    }
+
+    /// The pause map's layer toggles (`MapPois::layer_toggles`): a click on one
+    /// hides its layer (a place it holds is unpinned, and unmarked if marked) and
+    /// redraws the map, a second shows it again, and the choice outlasts closing
+    /// the map. Without them (`--no-map-layers`) there is no toggle to click.
+    #[test]
+    fn a_layer_toggle_hides_its_marks_and_the_choice_is_kept() {
+        let Some((device, queue)) = test_device() else {
+            return;
+        };
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let city = eo_data::City::load(&paths).unwrap();
+        let (cx, cz, s) = (2000.0, -1700.0, theme::pause::LOCATE_SCALE);
+        let place = pins::PlaceMark::new(pins::PlaceKind::Landmark, "Ferry Building", [cx + 200.0, cz]).going_to([cx + 206.0, cz]);
+        let pois = map::MapPois {
+            rails: vec![map::RailWay { railway: "tram".into(), line: map::RailLine::Streetcar, points: vec![[cx - 300.0, cz + 60.0], [cx + 300.0, cz + 60.0]] }],
+            garages: vec![map::GarageMark { at: [cx - 150.0, cz - 80.0], kind: "multi-storey".into(), name: None, capacity: None }],
+            places: vec![place.clone()],
+            layer_toggles: true,
+            station_icons: true,
+            ..Default::default()
+        };
+        let mut ui = Ui::new(&device, &queue, None, None, Some(MapInputs { city: &city, land: None, tunnels: false, pois: Some(&pois), backdrop_centre: [0.0, 0.0] }));
+        let prep = |ui: &mut Ui, input: &Input| -> Option<Event> {
+            let mut enc = device.create_command_encoder(&Default::default());
+            ui.prepare(&device, &queue, &mut enc, 1920, 1080, input)
+        };
+        let open = |ui: &mut Ui| {
+            ui.set_time(10.0);
+            ui.map_teleport = true;
+            ui.set_screen(Screen::Pause);
+            ui.set_pause_tab(PauseTab::Map);
+            ui.set_pause_map_view(Some((cx, cz, s)));
+        };
+        let click = |ui: &mut Ui, px: [f32; 2]| -> Option<Event> {
+            assert_eq!(prep(ui, &Input { mouse: Some(px), click: true, held: true, ..Default::default() }), None);
+            prep(ui, &Input { mouse: Some(px), release: true, ..Default::default() })
+        };
+        let toggle = |ui: &Ui, l: map::MapLayer| -> [f32; 2] {
+            let h = ui.hits.iter().find(|h| h.action == Action::MapLayer(l)).unwrap_or_else(|| panic!("a {l:?} toggle"));
+            [h.rect.x + h.rect.w * 0.5, h.rect.y + h.rect.h * 0.5]
+        };
+        let renders = |ui: &Ui| ui.map.as_ref().and_then(|m| m.pause.as_ref()).map_or(0, |t| t.renders);
+        open(&mut ui);
+        prep(&mut ui, &Input::default());
+        prep(&mut ui, &Input::default());
+        assert_eq!(ui.map_layers(), map::MapLayers::default(), "every layer starts shown");
+        for l in map::MapLayer::ALL {
+            toggle(&ui, l);
+        }
+        assert_eq!(ui.map_pin_layout.len(), 1, "the place is pinned");
+        // Mark the place, then hide the Landmarks: it is unpinned and unmarked.
+        let at = [960.0 + 200.0 * s, 540.0];
+        assert_eq!(click(&mut ui, at), None);
+        assert_eq!(ui.map_place(), Some(&place));
+        ui.set_time(20.0);
+        let before = renders(&ui);
+        let t = toggle(&ui, map::MapLayer::Landmarks);
+        assert_eq!(click(&mut ui, t), None);
+        assert!(!ui.map_layers().landmarks && ui.map_layers().transit && ui.map_layers().parking);
+        assert_eq!((ui.map_place(), ui.map_pin()), (None, None), "a hidden place is unmarked");
+        prep(&mut ui, &Input::default());
+        assert!(ui.map_pin_layout.is_empty(), "a hidden place is not pinned");
+        // Hiding the Transit redraws the map's image (its lines go).
+        ui.set_time(30.0);
+        let t = toggle(&ui, map::MapLayer::Transit);
+        assert_eq!(click(&mut ui, t), None);
+        prep(&mut ui, &Input::default());
+        assert!(renders(&ui) > before, "the map is redrawn without the hidden marks");
+        // Closing the map keeps the choice; the toggle shows the layer again.
+        ui.release_pause_map();
+        open(&mut ui);
+        prep(&mut ui, &Input::default());
+        assert_eq!(ui.map_layers(), map::MapLayers { transit: false, landmarks: false, parking: true });
+        ui.set_time(40.0);
+        let t = toggle(&ui, map::MapLayer::Landmarks);
+        assert_eq!(click(&mut ui, t), None);
+        prep(&mut ui, &Input::default());
+        assert!(ui.map_layers().landmarks);
+        assert_eq!(ui.map_pin_layout.len(), 1, "the place is pinned again");
+        // A click on the panel between its toggles (its eyebrow) marks nothing under it.
+        let panel = ui.hits.iter().find(|h| h.action == Action::MapLegend).expect("the panel takes its clicks").rect;
+        ui.set_time(50.0);
+        assert_eq!(click(&mut ui, [panel.x + panel.w * 0.5, panel.y + 6.0]), None);
+        assert_eq!((ui.map_pin(), ui.map_layers()), (None, map::MapLayers { transit: false, ..Default::default() }));
+        // Without the toggles there is no panel and every mark shows.
+        let plain = map::MapPois { layer_toggles: false, ..pois };
+        let mut ui = Ui::new(&device, &queue, None, None, Some(MapInputs { city: &city, land: None, tunnels: false, pois: Some(&plain), backdrop_centre: [0.0, 0.0] }));
+        open(&mut ui);
+        prep(&mut ui, &Input::default());
+        assert!(!ui.hits.iter().any(|h| matches!(h.action, Action::MapLayer(_))), "no toggle");
     }
 
     #[test]
