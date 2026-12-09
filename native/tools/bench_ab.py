@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""A/B the frame cost of a change from `eo-app --bench` results, on a busy machine.
+
+A frame-total median moves by a millisecond or more when other work shares the CPU,
+so waiting for an idle machine was the only way to read it, and with several sessions
+on one computer that wait never ends. Two numbers per bench path hold up under load:
+
+  GPU     the sum of the path's `gpu_serial_ms`: each GPU pass's serial share (its end
+          minus the previous pass's end), median per pass. They add up to the GPU frame,
+          the water + glass, sky, AO and probe passes included. (`used_split_ms_median`
+          leaves those out; `frame_ms_cull_begin_to_post_end` carries CPU submit gaps.)
+  CPU     the minimum of the render thread's encode + submit plus the minimum of the
+          streaming pump: load stretches the median, rarely the fastest frame.
+
+The noise is measured, not assumed: with two or more runs a side, a path's noise is the
+largest spread between runs of one side, and a delta inside it is "within noise".
+
+  python3 native/tools/bench_ab.py compare --base A1.json A2.json --new B1.json B2.json
+  python3 native/tools/bench_ab.py run --out DIR --rounds 2 \\
+      --base "./target/release/eo-app --bench --play-look --no-<feature>" \\
+      --new  "./target/release/eo-app --bench --play-look"
+
+`run` appends `--out DIR/<side>-<n> --label <side>-<n>` to each command, runs the rounds
+in A B B A order (a drift over time lands on both sides alike) and then compares. Set
+EO_RUN_WRAPPER to a command that should start each run (a local queue or memory guard).
+A JSON or a directory of `bench-*.json` can stand for a run. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import shlex
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+# Settings two runs must share for their timings to be compared.
+MATCH = (("adapter", "name"), ("settings", "width"), ("settings", "height"), ("settings", "msaa"),
+         ("settings", "object_multiplier"), ("look", "render_size"), ("look", "render_scale"))
+
+
+def load_run(path: str) -> dict:
+    p = Path(path)
+    if p.is_dir():
+        found = sorted(glob.glob(str(p / "bench-*.json")))
+        if len(found) != 1:
+            raise SystemExit(f"{p}: expected one bench-*.json, found {len(found)}")
+        p = Path(found[0])
+    with open(p) as f:
+        run = json.load(f)
+    run["_path"] = str(p)
+    return run
+
+
+def gpu_ms(seg: dict) -> float | None:
+    serial = seg.get("gpu_serial_ms")
+    return sum(serial.values()) if serial else None
+
+
+def cpu_ms(seg: dict) -> float:
+    enc = seg["cpu_encode_submit_ms"]["min"]
+    pump = (seg.get("cpu_streaming_pump_ms") or {}).get("min", 0.0)
+    return enc + pump
+
+
+def frame_ms(seg: dict) -> float:
+    return seg["budget"]["frame_total_ms"]["median"]
+
+
+def mismatches(runs: list[dict]) -> list[str]:
+    out = []
+    for a, b in MATCH:
+        seen = {json.dumps((r.get(a) or {}).get(b)) for r in runs}
+        if len(seen) > 1:
+            out.append(f"{a}.{b} differs between runs: {', '.join(sorted(seen))}")
+    return out
+
+
+def side_values(runs: list[dict], name: str, fn) -> list[float]:
+    vals = []
+    for r in runs:
+        seg = next((s for s in r["segments"] if s["name"] == name), None)
+        if seg is not None:
+            v = fn(seg)
+            if v is not None:
+                vals.append(v)
+    return vals
+
+
+def spread(v: list[float]) -> float | None:
+    return max(v) - min(v) if len(v) >= 2 else None
+
+
+def verdict(delta: float, noise: float | None) -> str:
+    if noise is None:
+        return "unmeasured"
+    if delta > noise:
+        return "cost"
+    if delta < -noise:
+        return "saving"
+    return "within noise"
+
+
+def top_pass(base: list[dict], new: list[dict], name: str) -> tuple[str, float] | None:
+    """The pass whose serial share moved most between the sides' medians."""
+    def per_pass(runs):
+        acc: dict[str, list[float]] = {}
+        for r in runs:
+            seg = next((s for s in r["segments"] if s["name"] == name), None)
+            for k, v in ((seg or {}).get("gpu_serial_ms") or {}).items():
+                acc.setdefault(k, []).append(v)
+        return {k: statistics.median(v) for k, v in acc.items()}
+    a, b = per_pass(base), per_pass(new)
+    moves = [(k, b[k] - a.get(k, 0.0)) for k in b]
+    return max(moves, key=lambda kv: abs(kv[1])) if moves else None
+
+
+def compare(base: list[dict], new: list[dict]) -> dict:
+    names = [s["name"] for s in base[0]["segments"]]
+    rows = []
+    for name in names:
+        row = {"segment": name}
+        for key, fn in (("gpu", gpu_ms), ("cpu", cpu_ms), ("frame", frame_ms)):
+            a, b = side_values(base, name, fn), side_values(new, name, fn)
+            if not a or not b:
+                row[key] = None
+                continue
+            na, nb = spread(a), spread(b)
+            noise = None if na is None or nb is None else max(na, nb)
+            delta = statistics.median(b) - statistics.median(a)
+            row[key] = {"base": statistics.median(a), "new": statistics.median(b), "delta": delta,
+                        "noise": noise, "verdict": verdict(delta, noise)}
+        row["top_pass"] = top_pass(base, new, name)
+        budget = base[0]["segments"][names.index(name)]["budget"].get("budget_ms")
+        if row["gpu"] and row["cpu"] and budget:
+            row["unloaded_frame_estimate_ms"] = row["gpu"]["new"] + row["cpu"]["new"]
+            row["budget_ms"] = budget
+        rows.append(row)
+    return {"base": [r["_path"] for r in base], "new": [r["_path"] for r in new],
+            "mismatches": mismatches(base + new), "segments": rows}
+
+
+def fmt(cell: dict | None) -> str:
+    if cell is None:
+        return "-"
+    noise = "?" if cell["noise"] is None else f"{cell['noise']:.2f}"
+    return f"{cell['base']:.2f} -> {cell['new']:.2f} ({cell['delta']:+.2f} ±{noise})"
+
+
+def report(res: dict, markdown: bool) -> str:
+    lines = []
+    for m in res["mismatches"]:
+        lines.append(f"WARNING: {m}")
+    head = ["Path", "GPU ms (serial sum)", "", "CPU ms (min)", "", "Most moved pass", "Frame median (load-sensitive)"]
+    body = []
+    for r in res["segments"]:
+        tp = r["top_pass"]
+        over = r.get("unloaded_frame_estimate_ms", 0) >= r.get("budget_ms", float("inf"))
+        body.append([r["segment"] + (" (over budget unloaded)" if over else ""),
+                     fmt(r["gpu"]), r["gpu"]["verdict"] if r["gpu"] else "-",
+                     fmt(r["cpu"]), r["cpu"]["verdict"] if r["cpu"] else "-",
+                     f"{tp[0]} {tp[1]:+.2f}" if tp else "-", fmt(r["frame"])])
+    if markdown:
+        lines.append("| " + " | ".join(head) + " |")
+        lines.append("|" + "---|" * len(head))
+        lines += ["| " + " | ".join(row) + " |" for row in body]
+    else:
+        widths = [max(len(str(x)) for x in col) for col in zip(head, *body)]
+        for row in [head] + body:
+            lines.append("  ".join(str(x).ljust(w) for x, w in zip(row, widths)).rstrip())
+    costs = [r["segment"] for r in res["segments"] if any(r[k] and r[k]["verdict"] == "cost" for k in ("gpu", "cpu"))]
+    lines.append("")
+    if any(r["gpu"] and r["gpu"]["noise"] is None for r in res["segments"]):
+        lines.append("Noise unmeasured: one run a side. Run two or more a side (run --rounds 2) for a verdict.")
+    else:
+        lines.append(f"Paths with a cost beyond noise: {', '.join(costs) if costs else 'none'}")
+    return "\n".join(lines)
+
+
+def run_ab(out: Path, base_cmd: str, new_cmd: str, rounds: int) -> tuple[list[str], list[str]]:
+    wrapper = shlex.split(os.environ.get("EO_RUN_WRAPPER", ""))
+    order = []
+    for i in range(1, rounds + 1):
+        order += [("base", i), ("new", i)] if i % 2 else [("new", i), ("base", i)]
+    done = {"base": [], "new": []}
+    for side, i in order:
+        label = f"{side}-{i}"
+        dest = out / label
+        dest.mkdir(parents=True, exist_ok=True)
+        cmd = wrapper + shlex.split(base_cmd if side == "base" else new_cmd) + ["--out", str(dest), "--label", label]
+        print(f"bench_ab: {label}: {shlex.join(cmd)}", file=sys.stderr, flush=True)
+        with open(out / f"{label}.log", "w") as log:
+            rc = subprocess.call(cmd, stdout=log, stderr=subprocess.STDOUT)
+        # --check-max exits 1 on a worst-frame spike and still writes its result.
+        if not glob.glob(str(dest / "bench-*.json")):
+            raise SystemExit(f"bench_ab: {label} wrote no result (exit {rc}); see {out / (label + '.log')}")
+        done[side].append(str(dest))
+    return done["base"], done["new"]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("compare", help="compare existing bench results")
+    c.add_argument("--base", nargs="+", required=True)
+    c.add_argument("--new", nargs="+", required=True)
+    r = sub.add_parser("run", help="run the benches A B B A, then compare")
+    r.add_argument("--out", required=True)
+    r.add_argument("--base", required=True, help="the eo-app command without the change")
+    r.add_argument("--new", required=True, help="the eo-app command with the change")
+    r.add_argument("--rounds", type=int, default=2)
+    for p in (c, r):
+        p.add_argument("--md", action="store_true", help="Markdown table")
+        p.add_argument("--json", help="also write the comparison here")
+    a = ap.parse_args(argv)
+    if a.cmd == "run":
+        if a.rounds < 1:
+            ap.error("--rounds must be at least 1")
+        a.base, a.new = run_ab(Path(a.out), a.base, a.new, a.rounds)
+    res = compare([load_run(p) for p in a.base], [load_run(p) for p in a.new])
+    print(report(res, a.md))
+    if a.json:
+        with open(a.json, "w") as f:
+            json.dump(res, f, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
