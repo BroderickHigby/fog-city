@@ -1100,6 +1100,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if eo_render::light_balance::is_switch(flag) => {}
             // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
+            // (on; `--no-pane-reflectance` gives clear kit panes the traced windows' own F0 again) read by eo_render::rooms::RoomFixes
+            "--pane-reflectance" | "--no-pane-reflectance" => {}
             // (`--traced-windows`; off by default, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
             "--traced-windows" | "--no-traced-windows" => {}
             // Underground stations (opt-in; initialized once at startup by main.rs `subway_flags()`).
@@ -5834,6 +5836,14 @@ mod play_defaults_tests {
             let (a, ..) = parse_full(&raw(&["--play", flag])).unwrap();
             let (b, ..) = parse_full(&raw(&["--play"])).unwrap();
             assert_eq!(format!("{a:?}"), format!("{b:?}"), "{flag} changes nothing of the run but the map");
+        }
+    }
+
+    /// `--pane-reflectance` / `--no-pane-reflectance` (eo-render `rooms::RoomFixes`) parse with `--play`.
+    #[test]
+    fn play_takes_the_pane_reflectance_switch() {
+        for line in [&["--play", "--no-pane-reflectance"][..], &["--play", "--no-pane-reflectance", "--pane-reflectance"], &["--play", "--bench", "--no-pane-reflectance"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
         }
     }
 
