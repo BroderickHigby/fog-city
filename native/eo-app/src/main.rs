@@ -973,6 +973,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lamp-spread" => {} // read by eo_render::sky::lamp_spread_enabled
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
             "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
+            // (plan LI0, LI1; opt-in) read by eo_look::light_truth::light_truth
+            "--real-sun" | "--no-real-sun" | "--true-dark" | "--no-true-dark" => {}
+            "--sun-year" => {
+                val()?;
+            }
             // test-locked & experimental facade switches (`--aaa-buildings` expands the rest via `eo_render::facade::set_play_defaults`)
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades"
             | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass"
@@ -3684,6 +3689,8 @@ fn main() -> Result<()> {
         return test_characters::list();
     }
     groundscale_flags()?;
+    // (plan LI0, LI1) the light-truth switches and the light ledger's coverage, for the run's log
+    eprintln!("{}", eo_look::light_truth::report());
     roofs_flags();
     external_flag();
     cc0_res_flags()?;

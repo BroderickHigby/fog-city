@@ -1223,6 +1223,27 @@ pub fn apply_day_and_sky(day: Option<f64>, sky: Option<eo_sky::clouds::SkyState>
 /// shadow, occlusion and the material; eo-look `phys::Daylight::face_split`):
 /// the sun's beam, the sky's and the ground's diffuse light. The specular and
 /// the scene's bounce are drawn on the GPU and not split here.
+/// (plan LI0, LI1) the light-truth switches, the ledger's coverage and the sun drawn, beside
+/// the old series's sun at the same day and hour (what `--real-sun` moved).
+fn light_truth_json(hour: f64) -> Value {
+    let t = eo_look::light_truth::light_truth();
+    let (gated, open) = eo_look::light_truth::true_dark_coverage();
+    let day = eo_look::sun::day_of_year();
+    let s = eo_look::sun::sun_direction(hour);
+    let site = eo_look::ephemeris::site();
+    let o = eo_look::sun::real_sun_at(t.sun_year, day, hour);
+    json!({
+        "true_dark": t.true_dark,
+        "ledger_open_rows": open,
+        "ledger_rows_gated": gated,
+        "real_sun": t.real_sun,
+        "sun_year": t.sun_year,
+        "day_of_year": day,
+        "sun_drawn": { "azimuth_deg": s.azimuth_deg, "altitude_deg": s.altitude_deg },
+        "sun_ephemeris": { "azimuth_deg": o.azimuth_deg, "altitude_deg": o.altitude_deg, "utc_offset_h": site.utc_offset_h(t.sun_year, day, hour) },
+    })
+}
+
 fn daylight_json(hour: f64, eye: Vec3, renderer: &eo_render::Renderer) -> Value {
     let sun = eo_look::sun::sun_direction(hour);
     let w = renderer.look.sky.weather();
@@ -1502,6 +1523,7 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     m.insert("weather".into(), json!(weather_name(shot.weather)));
     m.insert("sky".into(), super::sky_shots::describe(io.renderer));
     m.insert("daylight".into(), daylight_json(shot.hour, cam.eye, io.renderer));
+    m.insert("light_truth".into(), light_truth_json(shot.hour));
     m.insert("water_clock_s".into(), shot.info.get("water_clock_s").cloned().unwrap_or(json!(WATER_CLOCK_S)));
     m.insert("cloud_clock_s".into(), json!(io.renderer.look.sky.world_time()));
     m.insert("agents".into(), agents);
