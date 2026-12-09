@@ -1,0 +1,53 @@
+{
+ "note": "Rows for steps above rung 0 only; native/tools/step_ledger.py builds Docs/STEP-LEDGER.md from this file and the plan. A builder's rung is a claim until a confirmer runs the bundle (QA11). Evidence paths starting engine-loop/ are under the engine loop's folder, outside the repository.",
+ "steps": [
+  {
+   "id": "EN12",
+   "rung": 2,
+   "commit": "2901fd54",
+   "evidence": "engine-loop/rounds/r1/proof (README.txt; switch report lines in caps/proof-r1-after/*.log)",
+   "built_by": "proof track r1",
+   "note": "Registry generated from code (native/tools/registry/switches.json: 1471 names, 936 features), each name asked of eo-app's five parsers by --switch-census. In real play captures --switch-report printed 7 of 7 and 6 of 6 given switches registered (4 of 4 logs), 28 of 28 in a 22-switch run. Not built: default per tier, review date, and the README table, settings screen and capture list generated from it."
+  },
+  {
+   "id": "QA10",
+   "rung": 1,
+   "commit": "c4d7fdcd",
+   "evidence": "native/tools/tests/test_proof_tools.py; Docs/STEP-LEDGER.md",
+   "built_by": "proof track r1",
+   "note": "Step ids read from the plan's tables (258); rows refused without commit and evidence, rung 7 without a second confirmer, or the banned words. Rows only for this track's steps; other tracks' branches are not read. No status page reads it yet."
+  },
+  {
+   "id": "QA12",
+   "rung": 1,
+   "commit": "c4d7fdcd",
+   "evidence": "native/tools/registry/inert-census.md; engine-loop/rounds/r1/proof/noise-inert3.md",
+   "built_by": "proof track r1",
+   "note": "Static half: 34 switches refused by every parser, 22 taken and read by nothing, 11 named in a README and refused. Of the 22, only 3 are taken by the capture parser; a corridor pair with those 3 equals the frame without them on the 4 of 7 shots whose crowd matched (mean diff at most 0.106 of 255). The nightly per-switch pair is not built, and the crowd's warm-up must become deterministic first."
+  },
+  {
+   "id": "PF2",
+   "rung": 1,
+   "commit": "c4d7fdcd",
+   "evidence": "native/tools/registry/pass-timers.json",
+   "built_by": "proof track r1",
+   "note": "Census before the work: 74 of 106 pass sites carry a timestamp hook, 31 untimed, 1 unknown. No timer added; hitches per minute, 99th percentile, soak, overdraw and allocations not built; the 5 % sum test not run."
+  },
+  {
+   "id": "DA1",
+   "rung": 1,
+   "commit": "4e4e32b3",
+   "evidence": "public/data/sf/LAYERS.json; scripts/world-data/layer_manifest.py check; native/tools/tests/test_proof_tools.py",
+   "built_by": "proof track r1",
+   "note": "36 place layers and 58 crate-held tables with bytes, sha256, notice, licences, recorded digest, builder and readers. Found: sf-footprint-supplement.json differs from its notice's digest; six builders absent; 36 crate tables have no notice (a ceiling that only falls). Tier, coverage and known-error columns not filled."
+  },
+  {
+   "id": "TL7",
+   "rung": 2,
+   "commit": "1c7a2484",
+   "evidence": "engine-loop/rounds/r1/proof/capture-check-*.txt",
+   "built_by": "proof track r1",
+   "note": "Run on the round's real captures: 5 clean captures accepted, a killed run refused, a base-against-feature pair refused. On the first real pair it refused falsely (measured exposure compared) and missed the moved crowd; both fixed with tests. Queue across machines and GPU/driver manifests not built."
+  }
+ ]
+}
