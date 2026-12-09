@@ -136,6 +136,9 @@ fn agent_vel_vs(
     out.clip = frame.view_proj * vec4<f32>(pose.world, 1.0);
     out.cur = skyu.vp * vec4<f32>(pose.world, 1.0);
     out.prev = skyu.prev_vp * vec4<f32>(prev_world, 1.0);
+    if (ag_ghost(a)) {
+        out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0); // (the race's ghost: the street's own motion behind it)
+    }
 // sf:TAA_POLISH|MOTION_BLUR+
     out.material = tag & 0xffffu;
 // sf:end

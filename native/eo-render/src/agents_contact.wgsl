@@ -87,6 +87,9 @@ fn ag_contact_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: 
         return out;
     }
     let a = ag_agents[inst];
+    if (ag_ghost(a)) {
+        return out; // (the race's ghost: no patch on the road)
+    }
     if (a.model >= ag.counts.w) {
         return out;
     }
