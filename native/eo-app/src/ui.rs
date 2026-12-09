@@ -727,6 +727,8 @@ impl Flags {
             let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
             match s.as_str() {
                 "--ui" => {}
+                // (off by default) game-lane switches read from the raw line (play.rs `game_switch`)
+                "--latch-taps" | "--no-latch-taps" | "--play-hud" | "--no-play-hud" => {}
                 "--ui-bench" => mode = Mode::Bench,
                 "--capture-ui" => {
                     let v = val()?;
@@ -1650,6 +1652,18 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 }
                 ui.set_screen_age(0.0);
             }
+            "hud-play" => {
+                // What `--play` draws on foot with no prompt at hand: with `--play-hud` the HUD a
+                // player who never set the interface sees (minimal); without it, as before, none.
+                ui.capture_startup();
+                ui.set_screen(Screen::Hud);
+                ui.hud = HudState { player: ui.hud.player, heading: ui.hud.heading, hour: cam_hour as f32, ..HudState::default() };
+                let raw: Vec<String> = std::env::args().collect();
+                ui.settings.player.hud_visibility =
+                    if crate::play::game_switch(&raw, "play-hud") { eo_ui::settings::PLAY_HUD_VISIBILITY } else { "off" }.into();
+                cam_kind = Some("street");
+                ui.set_screen_age(0.0);
+            }
             "clipper" | "clipper-tap" | "clipper-ready" => {
                 ui.capture_startup();
                 ui.set_screen(Screen::Hud);
@@ -1670,7 +1684,7 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 ui.set_screen_age(0.0);
                 cam_kind = Some("street");
             }
-            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-clipper, hud-devlogs, clipper, clipper-tap, clipper-ready, map, map-pin, map-places, map-place, map-lines, map-no-stations, map-no-landmarks, map-no-parking, map-fuel, photo, photo-look, all)"),
+            other => anyhow::bail!("--capture-ui: unknown screen {other} (title, title-exit, loading, pause, pause-quit, settings, settings-graphics, settings-display, settings-audio, settings-controls, settings-interface, settings-low, settings-hyper, pause-settings, pause-settings-display, pause-settings-audio, pause-settings-controls, pause-settings-interface, hud, hud-drive, hud-prompt, hud-clipper, hud-devlogs, hud-play, clipper, clipper-tap, clipper-ready, map, map-pin, map-places, map-place, map-lines, map-no-stations, map-no-landmarks, map-no-parking, map-fuel, photo, photo-look, all)"),
         }
         let mut capture_devlogs_seq = 0u64;
         if eo_render::devlog::enabled() {
@@ -2757,6 +2771,25 @@ mod tests {
             assert!(Flags::parse_with(&line(&["--ui-bench", flag]), None).is_ok(), "--ui-bench {flag}");
             assert!(Flags::parse_with(&line(&["--capture-ui", "map-places", flag]), None).is_ok(), "--capture-ui map-places {flag}");
         }
+    }
+
+    /// (`--latch-taps`, `--play-hud`) The game-lane switches parse on the UI lines and change
+    /// no arg; each is off unless given, the last of `--X` / `--no-X` winning.
+    #[test]
+    fn game_lane_switches_are_off_unless_given() {
+        let base = args(&["--ui"], None);
+        for flag in ["--latch-taps", "--no-latch-taps", "--play-hud", "--no-play-hud"] {
+            assert!(same(&args(&["--ui", flag], None), &base), "--ui {flag}");
+            assert!(Flags::parse_with(&line(&["--capture-ui", "hud-play", flag]), None).is_ok(), "--capture-ui hud-play {flag}");
+        }
+        let on = |v: &[&str], name| crate::play::game_switch(&line(v), name);
+        assert!(!on(&["--play"], "play-hud"));
+        assert!(on(&["--play", "--play-hud"], "play-hud"));
+        assert!(!on(&["--play", "--play-hud", "--no-play-hud"], "play-hud"));
+        assert!(on(&["--play", "--no-latch-taps", "--latch-taps"], "latch-taps"));
+        assert!(!on(&["--play", "--play-hud"], "latch-taps"));
+        assert_eq!(eo_ui::settings::PLAY_HUD_VISIBILITY, "minimal");
+        assert!(eo_ui::settings::HUD_VISIBILITY_MODES.contains(&eo_ui::settings::PLAY_HUD_VISIBILITY));
     }
 
     /// All subway switches parse in `--ui`, `--ui-bench`, and `--capture-ui` without

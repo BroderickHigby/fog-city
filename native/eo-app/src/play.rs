@@ -43,6 +43,13 @@ use std::time::Instant;
 const PLAYER_MEDIAN_BUDGET_MS: f64 = 0.5;
 const PLAYER_HITCH_BUDGET_MS: f64 = 2.0;
 
+/// A game-lane switch that is off unless given: `--NAME` turns it on, `--no-NAME` off, the
+/// last on the line wins (`--latch-taps`, `--play-hud`).
+pub(crate) fn game_switch(raw: &[String], name: &str) -> bool {
+    let (on, off) = (format!("--{name}"), format!("--no-{name}"));
+    raw.iter().rev().find(|s| **s == on || **s == off).is_some_and(|s| *s == on)
+}
+
 mod trace;
 mod boarding_bench;
 mod bicycle_bench;
@@ -481,6 +488,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
             "--play" | "--play-look" | "--ui" | "--no-settings-apply" => {}
+            // (off by default) read from the raw line by the window (`game_switch`)
+            "--latch-taps" | "--no-latch-taps" | "--play-hud" | "--no-play-hud" => {}
             "--vehicle" => o.vehicle.model = VehicleModel::parse(&val()?)?,
             "--cargo-kg" => o.vehicle.cargo_kg = val()?.parse()?,
             "--occupants-kg" => o.vehicle.occupants_kg = val()?.parse()?,
@@ -2831,6 +2840,12 @@ mod window {
         interact_requested: bool,
         lift_floor_requested: u8,
         vehicle_toggle_requested: bool,
+        /// (`--latch-taps`) A Space press seen since the last drawn frame (a tap may start and
+        /// finish between redraws), and whether taps are latched at all.
+        jump_requested: bool,
+        latch_taps: bool,
+        /// (`--play-hud`) The HUD drawn on every frame of play, minimal unless the player chose.
+        play_hud: bool,
         looking: bool,
         last: Instant,
         location_notice: Option<(Instant, String)>,
@@ -2940,6 +2955,7 @@ mod window {
             player
         };
         player.character.smooth_curb_step = opts.smooth_curb_step;
+        player.latch_taps = game_switch(cli_raw, "latch-taps"); // (`--latch-taps`)
         let event_loop = EventLoop::new()?;
         let swim_feed = swim_water::SwimWaterFeed::new(opts.swim, &world);
         let mut app = App {
@@ -2979,6 +2995,9 @@ mod window {
             interact_requested: false,
             lift_floor_requested: 0,
             vehicle_toggle_requested: false,
+            jump_requested: false,
+            latch_taps: game_switch(cli_raw, "latch-taps"),
+            play_hud: game_switch(cli_raw, "play-hud"),
             looking: false,
             last: Instant::now(),
             location_notice: None,
@@ -3086,6 +3105,10 @@ mod window {
                 }),
             );
             u.play_defaults = true;
+            if self.play_hud && u.settings.player.is_default() {
+                // (`--play-hud`) a player who never set the interface gets the minimal HUD
+                u.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
+            }
             u.map_teleport = crate::fly::map_teleport_enabled(); // the pause map's pin and teleport
             u.set_map_places(crate::map_pois::places_for_run(&self.world, &self.args)); // the places built this run (`--no-map-places`)
             if u.settings.features.is_empty()
@@ -3116,7 +3139,9 @@ mod window {
             self.interact_requested = false;
             self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
+            self.jump_requested = false;
             self.player.clear_vehicle_toggle();
+            self.player.clear_latched_taps();
             self.ui_input = eo_ui::Input::default();
             self.ui_mouse_down = false;
             self.ensure_ui();
@@ -3135,7 +3160,9 @@ mod window {
             self.interact_requested = false;
             self.lift_floor_requested = 0;
             self.vehicle_toggle_requested = false;
+            self.jump_requested = false;
             self.player.clear_vehicle_toggle();
+            self.player.clear_latched_taps();
             self.ui_input = eo_ui::Input::default();
             self.ui_mouse_down = false;
             let (balance, has_card) = self
@@ -3184,7 +3211,8 @@ mod window {
             let want_hud = !self.paused
                 && !photo_on
                 && !fly_on
-                && (self.subway_life.is_some()
+                && (self.play_hud
+                    || self.subway_life.is_some()
                     || self.player.lift_hud(&self.cw).is_some()
                     || self.player.lift_prompt(&self.cw).is_some()
                     || self.player.lift_choice(&self.cw).is_some());
@@ -3351,6 +3379,10 @@ mod window {
                 // demo avatar's animated entry or exit when it can start (car_access.rs), else F as before.
                 if self.player.is_swimming(&self.cw) {
                     input.jump |= frame.held(eo_player::input::Action::Jump);
+                }
+                // (`--latch-taps`) a Space press and release between two redraws
+                if std::mem::take(&mut self.jump_requested) && !self.kit_doors.as_ref().is_some_and(|d| d.swinging()) {
+                    input.jump = true;
                 }
                 input.vehicle_toggle |= std::mem::take(&mut self.vehicle_toggle_requested);
                 if self.gfx.as_ref().map_or(self.args.look.sky.weather_fx, |g| g.renderer.look.sky.options().weather_fx) {
@@ -3804,7 +3836,8 @@ mod window {
                 let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
                 ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                 ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
-            } else if !fly_on && (hud_prompt.is_some() || self.subway_life.is_some()) {
+            } else if !fly_on && (self.play_hud || hud_prompt.is_some() || self.subway_life.is_some()) {
+                // (`--play-hud`) on every frame of play, not only with a prompt
                 // Live gameplay HUD with unmistakable on-screen contextual prompts (elevator, faregates, TVMs, agent booths, benches)
                 // and underground Clipper balance pill.
                 if let Some(ui) = g.ui.as_mut() {
@@ -4060,6 +4093,8 @@ mod window {
                 self.interact_requested = false;
                 self.lift_floor_requested = 0;
                 self.vehicle_toggle_requested = false;
+                self.jump_requested = false;
+                self.player.clear_latched_taps();
             }
         }
 
@@ -4349,6 +4384,10 @@ mod window {
                                 // (in photo mode F belongs to the photo panel: no car)
                                 if code == KeyCode::KeyF && !event.repeat && !photo_on {
                                     self.vehicle_toggle_requested = true;
+                                }
+                                // (`--latch-taps`) Space, as E and F: a tap between redraws still jumps
+                                if self.latch_taps && code == KeyCode::Space && !event.repeat && !photo_on {
+                                    self.jump_requested = true;
                                 }
                                 if code == KeyCode::Escape && !event.repeat {
                                     self.open_pause();
