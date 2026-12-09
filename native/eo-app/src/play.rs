@@ -270,6 +270,12 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         eo_render::shade_fix::set_enabled(crate::quality::photoreal_shade_fix(&raw, args.look.photoreal)); // (`--shade-fix` / `--photoreal`) before any pipeline or the traced library
         eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
         eo_render::light_balance::set_enabled(crate::quality::photoreal_light_balance(&raw, args.look.photoreal)); // (`--light-balance` / `--photoreal`)
+        // (`--ghost-car`) before the agents' pipelines; the fog evals run with `--fog-city` (fog_sim.rs)
+        let mut mode_cli = raw.clone();
+        if raw.iter().any(|a| a.split(',').any(|s| s.starts_with("fog_"))) {
+            mode_cli.push("--fog-city".into());
+        }
+        eo_render::agents::set_ghost_car(crate::ghost::car_on(&mode_cli));
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, &raw, settings_apply, process_start) }
     }))
 }

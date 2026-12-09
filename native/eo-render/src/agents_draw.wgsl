@@ -583,7 +583,7 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
     }
     // (`--npc-fade`; compiled out unless enabled) Smooth screen-space IGN dither fade from
     // `a.color`'s high byte (skip ground-contact patches whose `color` carries weight/sun bits).
-    if (SF_NPC_FADE && (m.flags & AG_M_CONTACT) == 0u) {
+    if (SF_NPC_FADE && (m.flags & AG_M_CONTACT) == 0u && !ag_ghost(a)) {
         let fade_u = (a.color >> 24u) & 255u;
         if (fade_u < 255u) {
             let fade = f32(fade_u) / 255.0;
@@ -607,6 +607,27 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
         ng = normalize(dn);
         if (dot(ng, v) < 0.0) {
             ng = -ng;
+        }
+    }
+    // (`--ghost-car`) the race's ghost: a hologram of the car, its
+    // silhouette whole and its faces in thin bands of light (world height,
+    // drifting up), the glass fainter; a dither under its share fades it.
+    // No ground patch.
+    if (ag_ghost(a)) {
+        if ((m.flags & AG_M_CONTACT) != 0u) {
+            discard;
+        }
+        let f = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.0);
+        let band = fract(in.world.y / AG_GHOST_BAND_M - ag.lamp_misc.z * 0.5);
+        let glass = (m.flags & F_GLASS) != 0u;
+        if (!((!glass && f > 0.45) || band < select(0.45, 0.22, glass))) {
+            discard;
+        }
+        let k = f32((a.color >> 24u) & 255u) / 255.0;
+        let shift = vec2<f32>(5.588238 * floor(ag.lamp_misc.z * 60.0));
+        let ign = fract(52.9829189 * fract(dot(floor(in.clip.xy) + shift, vec2<f32>(0.06711056, 0.00583715))));
+        if (k < 0.999 && k <= ign) {
+            discard;
         }
     }
     var s: Surface;
@@ -2774,9 +2795,33 @@ fn ag_shade_bore(in: AgOut) -> vec4<f32> {
     return vec4<f32>(c.rgb + g.m.emissive.rgb, c.a);
 }
 
+// (`--ghost-car`) The race's ghost: the lit colour turned to a cool tint,
+// a glowing rim at its silhouette, and a slow band of light running nose to
+// tail; any other agent as lit.
+fn ag_ghost_shade(in: AgOut, o: vec4<f32>) -> vec4<f32> {
+    if (!ag_ghost(ag_agents[in.agent])) {
+        return o;
+    }
+    let v = normalize(frame.cam_pos.xyz - in.world);
+    let n = normalize(in.normal + vec3<f32>(0.0, 1e-6, 0.0));
+    let f = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.0);
+    let w = vec3<f32>(0.2126, 0.7152, 0.0722);
+    // (the car's own lit brightness: the tint keeps to the light round it)
+    let lit = max(dot(o.rgb, w), 0.25 * dot(frame.sun_color.rgb, w) + dot(frame.ambient_sky.rgb, w));
+    let sweep = pow(0.5 + 0.5 * sin(in.local.z * 1.6 - ag.lamp_misc.z * 4.0), 12.0);
+    let c = AG_GHOST_BODY * lit * 0.9 + AG_GHOST_RIM * lit * (AG_GHOST_GLOW * smoothstep(0.35, 0.9, f) + 1.2 * sweep);
+    return vec4<f32>(c, o.a);
+}
+
+const AG_GHOST_BODY: vec3<f32> = vec3<f32>(0.40, 0.78, 1.0);
+const AG_GHOST_RIM: vec3<f32> = vec3<f32>(0.72, 0.94, 1.0);
+const AG_GHOST_GLOW: f32 = 2.2;
+// the hologram's bands of light: one every this many metres up
+const AG_GHOST_BAND_M: f32 = 0.06;
+
 @fragment
 fn agent_fs(in: AgOut) -> @location(0) vec4<f32> {
-    return ag_shade(in);
+    return ag_ghost_shade(in, ag_shade(in));
 }
 
 struct AgIdsOut {
@@ -2787,20 +2832,20 @@ struct AgIdsOut {
 @fragment
 fn agent_fs_ids(in: AgOut) -> AgIdsOut {
     var out: AgIdsOut;
-    out.color = ag_shade(in);
+    out.color = ag_ghost_shade(in, ag_shade(in));
     out.ids = vec2<u32>(0xfffffffeu, in.material);
     return out;
 }
 
 @fragment
 fn agent_bore_fs(in: AgOut) -> @location(0) vec4<f32> {
-    return ag_shade_bore(in);
+    return ag_ghost_shade(in, ag_shade_bore(in));
 }
 
 @fragment
 fn agent_bore_fs_ids(in: AgOut) -> AgIdsOut {
     var out: AgIdsOut;
-    out.color = ag_shade_bore(in);
+    out.color = ag_ghost_shade(in, ag_shade_bore(in));
     out.ids = vec2<u32>(0xfffffffeu, in.material);
     return out;
 }

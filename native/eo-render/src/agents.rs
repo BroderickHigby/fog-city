@@ -189,6 +189,25 @@ pub fn npc_fade() -> bool {
     NPC_FADE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--ghost-car` (on with the race's ghosts; `--no-ghost-car` turns it off):
+/// a race's ghost is a car of the library drawn see-through (eo_agents
+/// GHOST_CLIP; agents_types.wgsl `SF_GHOST_CAR`); off, compiled out and the
+/// frame is as before.
+static GHOST_CAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_ghost_car(on: bool) {
+    GHOST_CAR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ghost_car() -> bool {
+    GHOST_CAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The agent shaders with `--ghost-car`'s code compiled in when it is on.
+fn with_ghost_car(src: String) -> String {
+    if ghost_car() { src.replacen("const SF_GHOST_CAR: bool = false;", "const SF_GHOST_CAR: bool = true;", 1) } else { src }
+}
+
 /// `--car-rt`: traced reflections on the near cars' lacquer, glass and bare
 /// metal (agents_rt.wgsl), read by `ShaderFeatures::of` (look.rs `car_rt`;
 /// eo-app sets it before the features are chosen). Off (the default): nothing
@@ -1836,6 +1855,7 @@ impl AgentsGpu {
         if npc_fade() {
             draw_src = draw_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
         }
+        let draw_src = with_ghost_car(draw_src);
         let draw_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(draw_src.as_str().into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("agent-draw-layout"),
@@ -2086,6 +2106,7 @@ impl AgentsGpu {
         if npc_fade() {
             shadow_src = shadow_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
         }
+        let shadow_src = with_ghost_car(shadow_src);
         let shadow_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("agents_shadow.wgsl"), source: wgpu::ShaderSource::Wgsl(shadow_src.into()) });
         let shadow_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("agent-shadow-layout"),
@@ -3119,6 +3140,10 @@ mod tests {
             if on {
                 draw_src = draw_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
                 shadow_src = shadow_src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+                // (`--ghost-car` with it: the race's ghost's code compiles in beside the fade's)
+                draw_src = draw_src.replacen("const SF_GHOST_CAR: bool = false;", "const SF_GHOST_CAR: bool = true;", 1);
+                shadow_src = shadow_src.replacen("const SF_GHOST_CAR: bool = false;", "const SF_GHOST_CAR: bool = true;", 1);
+                draw_src.push_str(concat!("\n", include_str!("agents_contact.wgsl")));
             }
             for (label, src) in [("draw", &draw_src), ("shadow", &shadow_src)] {
                 let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("npc_fade={on} {label}: {}", e.emit_to_string(src)));

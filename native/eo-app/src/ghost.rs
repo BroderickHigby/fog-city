@@ -10,7 +10,15 @@
 //! `RaceEnded` takes the ghost off the street. The race clock
 //! is the fixed ticks counted from Go, so a replay is deterministic.
 //!
-//! The ghost is drawn on the overlay: a see-through car (body, glass and
+//! With `--ghost-car` (on with the ghosts; `--no-ghost-car` off) the ghost
+//! is the player's own car of the library (the body raced at Go), drawn by
+//! the renderer as a hologram (eo_agents `GHOST_CLIP`): a cool blue tint,
+//! its silhouette glowing and its faces in thin bands of light, its wheels
+//! turning and steering, no shadow, behind what stands in front of it.
+//! Light streaks trail it on the overlay. It fades only on the player's car,
+//! where it would hide the player's car, and right at the camera.
+//!
+//! Without it, the ghost is drawn on the overlay: a see-through car (body, glass and
 //! wheels in a pale tint, glowing edges, a glow on the road), projected from
 //! the run's pose (the renderer has no see-through cars). The overlay has no
 //! depth, so the ghost fades out where it would sit on a car: where it
@@ -53,8 +61,23 @@ pub fn build(cli: &[String], _world: &crate::World) -> Option<Box<dyn GameMode>>
     if !crate::modes::enabled(cli, "ghosts") {
         return None;
     }
-    Some(Box::new(Ghosts::default()))
+    Some(Box::new(Ghosts { car3d: car_on(cli), ..Ghosts::default() }))
 }
+
+/// `--ghost-car`: the ghost a car of the library (on with the ghosts;
+/// `--no-ghost-car` brings back the overlay's outline).
+pub fn car_on(cli: &[String]) -> bool {
+    crate::modes::enabled(cli, "ghosts") && !cli.iter().any(|a| a == "--no-ghost-car")
+}
+
+/// The trail's length (fixed steps' poses kept) and the streaks' height (m).
+const TRAIL_N: usize = 42;
+const STREAK_Y_M: f32 = 0.78;
+/// The wheels' radius (m) the ghost's spin is taken at, and its wheelbase.
+const WHEEL_R_M: f64 = 0.34;
+const WHEELBASE_M: f64 = 2.7;
+const GHOST_STREAK: Color = rgba(140, 215, 255, 0.55);
+const GHOST_STREAK_GLOW: Color = rgba(120, 200, 255, 0.16);
 
 /// The file of `course`'s best run under the profile folder `dir`.
 pub fn ghost_file(dir: &Path, course: &str) -> PathBuf {
@@ -100,6 +123,11 @@ pub struct SimState {
     pub fade: f32,
     /// Runs kept (new bests) since the mode began.
     pub kept: usize,
+    /// (`--ghost-car`) the ghost is a car of the library, and the frames it was drawn.
+    pub car: bool,
+    pub drawn: usize,
+    /// The share of the ghost drawn last frame (eased; below 0: none yet).
+    pub shown: f32,
 }
 
 #[derive(Default)]
@@ -118,6 +146,21 @@ pub struct Ghosts {
     near_fade: f32,
     /// The ghost's drawn strength last frame (eased, so it does not blink).
     shown: f32,
+    /// (`--ghost-car`) the ghost a car of the library, and its body (the player's at Go).
+    car3d: bool,
+    body: Option<String>,
+    /// Its wheels: spin (rad), steer (rad), and the pose they were turned from.
+    spin: f64,
+    steer: f64,
+    last: Option<Pose>,
+    /// Its tail's two corners, newest first (the light streaks).
+    trail: std::collections::VecDeque<[Vec3; 2]>,
+    /// The player's car (none: on foot): the streaks stop short of it, and
+    /// the ghost car fades on it and where it hides it from the camera.
+    me: Option<Vec3>,
+    me_near: Option<Near>,
+    /// Ghost car instances drawn (the eval reads it).
+    drawn: usize,
 }
 
 impl Ghosts {
@@ -181,6 +224,9 @@ impl Ghosts {
             recorded: self.race.recorded(),
             fade: self.near_fade,
             kept: self.kept,
+            car: self.car3d,
+            drawn: self.drawn,
+            shown: self.shown,
         }
     }
 }
@@ -211,6 +257,115 @@ impl Ghosts {
     }
 }
 
+impl Ghosts {
+    /// The body of the player's car as drawn (none: on foot, or headless).
+    fn body(ctx: &ModeCtx) -> Option<String> {
+        let Mode::Driving(i) = ctx.player.mode else { return None };
+        let car = ctx.player.vehicles.get(i)?;
+        let drawn = ctx.agents.as_ref().and_then(|(_, visual)| visual.override_body(i).map(str::to_string));
+        Some(drawn.unwrap_or_else(|| car.spec.config.model.body().to_string()))
+    }
+
+    /// (`--ghost-car`) The ghost car's instance for this frame: its wheels
+    /// turned from the pose it moved from, its tail's corners kept for the
+    /// streaks, its strength the overlay's last.
+    fn place_car(&mut self, pose: Option<Pose>, ctx: &mut ModeCtx) {
+        let Some(p) = pose else {
+            self.last = None;
+            self.trail.clear();
+            if let Some((rt, _)) = ctx.agents.as_mut() {
+                rt.ghost_car = None;
+            }
+            return;
+        };
+        let dt = ctx.dt.max(1e-3);
+        let (mut speed, mut steer) = (0.0, self.steer * 0.9);
+        if let Some(l) = self.last {
+            let d = (p.x - l.x).hypot(p.z - l.z);
+            if d > 8.0 {
+                self.trail.clear(); // (a jump: no streak across it)
+            } else {
+                speed = d / dt;
+                self.spin = (self.spin + d / WHEEL_R_M).rem_euclid(std::f64::consts::TAU);
+                let turn = (p.heading - l.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                let want = if speed > 1.0 { (turn / dt * WHEELBASE_M / speed).atan().clamp(-0.6, 0.6) } else { self.steer };
+                steer = self.steer + (want - self.steer) * 0.25;
+            }
+        }
+        self.steer = steer;
+        self.last = Some(p);
+        let at = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+        let (s, c) = (p.heading as f32).sin_cos();
+        let (f, r) = (Vec3::new(s, 0.0, c), Vec3::new(c, 0.0, -s));
+        let [len, wid, _] = self.size.map(|v| v as f32);
+        let tail = at - f * (0.5 * len) + Vec3::Y * STREAK_Y_M;
+        self.trail.push_front([tail - r * (0.4 * wid), tail + r * (0.4 * wid)]);
+        self.trail.truncate(TRAIL_N);
+        let strength = if self.shown < 0.0 { self.near_fade } else { self.shown };
+        let Some((rt, _)) = ctx.agents.as_mut() else { return };
+        let q = glam::DQuat::from_rotation_y(p.heading) * glam::DQuat::from_rotation_x(-p.pitch);
+        rt.ghost_car = match (rt.lib.as_deref(), self.body.as_deref()) {
+            (Some(lib), Some(body)) => eo_agents::feed::ghost_car(lib, body, [p.x, p.y, p.z], [q.x, q.y, q.z, q.w], self.spin, self.steer, speed, strength),
+            _ => None,
+        };
+        self.drawn += usize::from(rt.ghost_car.is_some());
+    }
+
+    /// (`--ghost-car`) The light streaks behind the ghost car, fading along
+    /// their length, stopping short of the player's car, and "Ghost" over
+    /// its roof.
+    fn draw_trail(&self, out: &mut Overlay, view: &OverlayView, p: &Pose, u: f32) {
+        let alpha = self.shown;
+        if alpha < 0.02 {
+            return;
+        }
+        let eye = view.camera.eye;
+        let near = self.me.map_or(0.0, |m| eye.distance(m) + 0.5 * self.size[0] as f32 + 0.5);
+        let n = self.trail.len();
+        for side in 0..2 {
+            for k in 1..n {
+                let (a, b) = (self.trail[k - 1][side], self.trail[k][side]);
+                if eye.distance(b) < near {
+                    break;
+                }
+                let (Some(pa), Some(pb)) = (view.project(a), view.project(b)) else { break };
+                let t = 1.0 - k as f32 / n as f32;
+                let fade = alpha * t * t;
+                for (width, color) in [(7.0 * u, GHOST_STREAK_GLOW), (2.0 * u, GHOST_STREAK)] {
+                    out.push(OverlayItem::Line { points: vec![pa, pb], width: width * (0.4 + 0.6 * t), closed: false, color: color.alpha(fade) });
+                }
+            }
+        }
+        let at = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+        if let Some([x, y]) = view.project(at + Vec3::Y * (self.size[2] as f32 + 0.6)) {
+            out.push(OverlayItem::Text { x, y, text: "Ghost".into(), size: 13.0 * u, weight: 700, font: Font::Sans, align: Align::Center, color: GHOST_EDGE.alpha(alpha), shadow: true });
+        }
+    }
+}
+
+impl Ghosts {
+    /// (`--ghost-car`) How much of the ghost car to draw this frame (0..1).
+    /// It has depth, so the cars round it stand in front of it or behind it
+    /// as they are; it fades only where it shares the road with the
+    /// player's car, where it would hide the player's car from the camera,
+    /// right at the camera, and far off.
+    fn strength_car(&self, view: &OverlayView, p: &Pose) -> f32 {
+        let at = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+        let eye = view.camera.eye.distance(at);
+        let mut k = (1.0 - smoothstep(DRAW_M - 60.0, DRAW_M, eye)) * smoothstep(2.5, 6.0, eye);
+        let Some(me) = &self.me_near else { return k };
+        let [len, wid, _] = self.size.map(|v| v as f32);
+        let ghost = Near { at, heading: p.heading as f32, size: self.size.map(|v| v as f32) };
+        k = k.min(near_fade(gap(&Foot { x: at.x, z: at.z, heading: p.heading as f32, hl: len / 2.0, hw: wid / 2.0 }, &me.foot())));
+        if eye < view.camera.eye.distance(me.at)
+            && let (Some(g), Some(m)) = (ghost.screen(view), me.screen(view))
+        {
+            k = k.min(cover_fade(covered(m, g)));
+        }
+        k
+    }
+}
+
 impl GameMode for Ghosts {
     fn name(&self) -> &'static str {
         "ghosts"
@@ -229,6 +384,7 @@ impl GameMode for Ghosts {
                 ModeEvent::RaceGo { course } => {
                     let best = self.best(course, ctx.profile.dir());
                     self.size = car.map_or(CAR_SIZE, |c| c.1);
+                    self.body = Self::body(ctx);
                     self.race.go(course, best.as_ref(), car.map(|c| c.0));
                     self.since_line = None;
                 }
@@ -257,16 +413,25 @@ impl GameMode for Ghosts {
         self.cursor = cursor;
         let pose = self.race.pose();
         self.look_near(pose, ctx.player, ctx.cw);
+        self.me = car.map(|c| Vec3::new(c.0.x as f32, c.0.y as f32, c.0.z as f32));
+        self.me_near = car.map(|c| Near { at: Vec3::new(c.0.x as f32, c.0.y as f32, c.0.z as f32), heading: c.0.heading as f32, size: c.1.map(|v| v as f32) });
+        if self.car3d {
+            self.place_car(pose, ctx);
+        }
     }
 
     fn overlay(&mut self, out: &mut Overlay, view: &OverlayView) {
         let u = (view.height / 900.0).clamp(0.6, 2.0);
         match self.race.pose() {
             Some(p) => {
-                let want = self.strength(view, &p);
+                let want = if self.car3d { self.strength_car(view, &p) } else { self.strength(view, &p) };
                 // eased over a few frames; a fresh ghost (or one hidden at Go) starts from its target
                 self.shown = if self.shown < 0.0 { want } else { self.shown + (want - self.shown) * 0.35 };
-                draw_ghost(out, view, &p, self.size, u, self.shown);
+                if self.car3d {
+                    self.draw_trail(out, view, &p, u);
+                } else {
+                    draw_ghost(out, view, &p, self.size, u, self.shown);
+                }
             }
             None => self.shown = -1.0,
         }

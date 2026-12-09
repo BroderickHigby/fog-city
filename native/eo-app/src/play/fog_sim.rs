@@ -2091,7 +2091,19 @@ fn ghost(sim: &mut Sim) -> Result<()> {
     let (mut worst, mut ticks_ok, mut gap_seen, mut drawn_shot, mut more_cars) = (0.0f64, true, false, false, 0usize);
     let mut line_text = None;
     let (mut clear_seen, mut first_fade) = (0.0f32, None::<(i64, f32)>);
+    // (`--ghost-car`) the ghost car's instance: its body against the player's, and its wheels
+    let (mut ghost_body, mut mine, mut spins, mut last_spin, mut steered) = (None::<String>, None::<String>, 0usize, None::<f32>, 0.0f32);
     let (line2, behind2) = ghost_race(sim, 17.0, t1 + 120.0, &mut |sim, t| {
+        if let (Some(rt), Mode::Driving(i)) = (sim.sh.agents.as_ref(), sim.player.mode)
+            && let Some(g) = rt.ghost_car
+            && g.clip == eo_agents::GHOST_CLIP
+        {
+            ghost_body = rt.model_name(g.model);
+            mine = rt.drawn_vehicle_body(sim.sh.visual, i, &sim.player.vehicles[i]);
+            spins += usize::from(last_spin.is_some_and(|l| (g.anim - l).abs() > 1e-4));
+            last_spin = Some(g.anim);
+            steered = steered.max(g.steer.abs());
+        }
         let Some(s) = state(sim) else { return Ok(()) };
         if t == 0 {
             at_go = Some(s);
@@ -2116,6 +2128,14 @@ fn ghost(sim: &mut Sim) -> Result<()> {
                 }
             }
         }
+        // (`--ghost-car`) the ghost car ahead of the player's, as the race opens out
+        if s.car && s.pose.is_some() && [10.0, 14.0, 18.0].iter().any(|&k| t == (k / DT) as i64) {
+            sim.render(None)?;
+            sim.shot(&format!("ghost-car-{:.0}s", t as f64 * DT))?;
+            let g = sim.sh.agents.as_ref().and_then(|rt| rt.ghost_car);
+            let me = sim.car().map(|c| (c.x, c.z));
+            sim.note(&format!("ghost car: drawn share {:.2}, the cars near leave {:.2}, at {:?}, the player at {me:?}, instance {}", s.shown, s.fade, s.pose.map(|p| (p.x, p.z)), g.map_or("none".into(), |g| format!("share byte {}", g.color >> 24))));
+        }
         if sim.steps % RENDER_EVERY == 0 && t > 0 {
             if let Some(l) = sim.texts.iter().find(|l| l.starts_with("Ghost +") || l.starts_with("Ghost -")) {
                 gap_seen = true;
@@ -2139,6 +2159,11 @@ fn ghost(sim: &mut Sim) -> Result<()> {
     // (the first tick it is on the street: the grid slot, under the player's car)
     sim.check("race 2: the ghost is hidden while it sits on the player's car (Go)", first_fade.is_some_and(|(t, f)| (t as f64) * DT < 0.5 && f < 0.05), format!("drawn (tick, share) {first_fade:?}"));
     sim.check("race 2: the ghost is drawn in full once clear of the cars", clear_seen > 0.95, format!("most drawn {clear_seen:.2}"));
+    if go.car {
+        let frames = state(sim).map_or(0, |s| s.drawn);
+        sim.check("race 2: the ghost is the player's own car, drawn see-through", ghost_body.is_some() && ghost_body == mine, format!("ghost {ghost_body:?}, the player's {mine:?}, frames drawn {frames}"));
+        sim.check("race 2: the ghost car's wheels turn and steer", spins > 100 && steered > 0.02, format!("wheel turned in {spins} frames, most steer {steered:.2} rad"));
+    }
     let kept2 = state(sim).map_or(0, |s| s.kept);
     let file_ms = dir.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["ms"].as_u64());
     // (kept only when faster: a slower race 2 leaves race 1 in the file, a faster one replaces it)

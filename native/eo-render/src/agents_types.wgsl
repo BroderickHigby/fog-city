@@ -110,6 +110,16 @@ const AG_BLINK_ON: u32 = 131072u;
 // eo-agents AGENT_CORRIDOR: a corridor vehicle, drawn as its box rung past
 // the box tier's radius out to the frustum's far plane.
 const AG_CORRIDOR: u32 = 524288u; // eo_agents::AGENT_CORRIDOR (1 << 19)
+// eo_agents GHOST_CLIP: a race's ghost car (a vehicle never reads `clip`),
+// drawn as a hologram (agents_draw.wgsl `ag_ghost_shade`), with no shadow, no
+// ground patch and no motion; its paint's high byte the share drawn.
+const AG_GHOST_CLIP: u32 = 18247u;
+// (`--ghost-car`; specialized by agents.rs when on) compiled out otherwise.
+const SF_GHOST_CAR: bool = false;
+
+fn ag_ghost(a: AgAgent) -> bool {
+    return SF_GHOST_CAR && a.clip == AG_GHOST_CLIP;
+}
 
 fn ag_rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
     let t = 2.0 * cross(q.xyz, v);
