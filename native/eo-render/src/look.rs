@@ -688,6 +688,9 @@ pub struct LookOptions {
     /// (`--ms-ggx` / `--no-ms-ggx`, SU1; `SF_MS_GGX`) the GGX lobe's multiple-scattering term
     /// (Turquin 2019, `brdf.rs`): rough surfaces keep the energy single scattering drops. Opt-in.
     pub ms_ggx: bool,
+    /// (`--kit-scan-gaps` / `--no-kit-scan-gaps`, SU2; cc0.rs `set_kit_scan_gaps`) kit finishes with
+    /// no scan take the scan class of their kind. Opt-in.
+    pub kit_scan_gaps: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -1004,6 +1007,7 @@ impl Default for LookOptions {
             radiance_cache: false,
             global_patina: false,
             ms_ggx: false,
+            kit_scan_gaps: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
