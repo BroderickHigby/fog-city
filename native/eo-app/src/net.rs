@@ -279,6 +279,9 @@ fn base_args() -> Args {
         animal_sounds: true,
         player_dna: None, // `--player-dna`: not online
         supermarket: false, // `--supermarket` (accepted, no effect online)
+        gas_station: false, // `--gas-station` (accepted, no effect online)
+        aged_signs: true, // `--aged-signs` / `--no-aged-signs` (accepted, no effect online)
+        site_driveways: true, // `--site-driveways` / `--no-site-driveways` (accepted, no effect online)
         audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
 }
@@ -332,6 +335,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
             "--supermarket" | "--no-supermarket" => {}
+            // (`--gas-station`) accepted, no effect online: the station is drawn by the local world only.
+            "--gas-station" | "--no-gas-station" | "--aged-signs" | "--no-aged-signs" | "--site-driveways" | "--no-site-driveways" => {}
             // The online client plays car radio only and reads output flags when opening it.
             "--audio-cues" | "--no-audio-cues" | "--no-audio" | "--audio-null" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,

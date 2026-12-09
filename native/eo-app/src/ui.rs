@@ -836,6 +836,9 @@ impl Flags {
                 "--beaver-house" => args.beaver_house = true,
                 "--no-beaver-house" => args.beaver_house = false,
                 "--supermarket" | "--no-supermarket" => args.supermarket = s == "--supermarket", // (`--supermarket`) the walkable Bay Market
+                "--gas-station" | "--no-gas-station" => args.gas_station = s == "--gas-station", // (`--gas-station`) the fuel station on 19th Avenue
+                "--aged-signs" | "--no-aged-signs" => args.aged_signs = s == "--aged-signs", // (`--aged-signs`) coastal sign-aging shader switch
+                "--site-driveways" | "--no-site-driveways" => args.site_driveways = s == "--site-driveways", // (`--site-driveways`) surveyed driveway cut switch
                 "--audio-cues" | "--no-audio-cues" => args.audio_cues = s == "--audio-cues", // (`--audio-cues`) the procedural sound cues
                 "--landmark-access" => args.landmark_access = true,
                 "--dive-exposure" => args.look.dive_exposure = true,
@@ -1098,6 +1101,9 @@ fn default_args() -> Args {
         animal_sounds: true,
         player_dna: None,
         supermarket: false,
+        gas_station: false, // `--gas-station`
+        aged_signs: true, // `--aged-signs` / `--no-aged-signs`
+        site_driveways: true, // `--site-driveways` / `--no-site-driveways`
         audio_cues: false, // `--audio-cues`
     }
 }
