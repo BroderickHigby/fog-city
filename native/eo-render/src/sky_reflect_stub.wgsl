@@ -35,6 +35,7 @@ const SKY_SCREEN_REFLECT: u32 = 16777216u;
 const SKY_SR_FULL: bool = false;
 var<private> sky_sr_glass: bool;
 var<private> sky_sr_interior: bool;
+var<private> sky_sr_brushed: bool;
 
 fn sky_sr_on() -> bool {
     return false;

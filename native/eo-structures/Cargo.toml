@@ -13,6 +13,7 @@ eo-data = { path = "../eo-data" }
 eo-landmarks = { path = "../eo-landmarks" }
 eo-street = { path = "../eo-street" }
 eo-streetscape = { path = "../eo-streetscape" }
+sha2 = "0.11.1"
 
 [[test]]
 name = "integration"

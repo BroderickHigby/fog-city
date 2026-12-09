@@ -238,13 +238,18 @@ pub const MAP_DROP_M: f64 = 1000.0;
 /// mode's teleport does from high over that point (`landing`: the street, or a
 /// deck over it; at the pin, the ground, a roof, or the sea to swim in).
 pub fn map_landing(cw: &mut CollisionWorld, city: &eo_data::City, x: f64, z: f64) -> Result<DVec3, &'static str> {
-    let walkable_road = |r: &eo_data::Road| !r.tunnel && !matches!(r.highway.as_str(), "motorway" | "motorway_link" | "trunk" | "trunk_link");
     let (tx, tz) = match nearest_road(city, x, z, walkable_road) {
         Some((_, p, d)) if d <= MAP_SNAP_M => (p.x, p.y),
         _ => (x, z),
     };
     let top = cw.ground.ground_y(tx, tz).max(0.0) + MAP_DROP_M;
     landing(cw, DVec3::new(tx, top, tz))
+}
+
+/// A road a map teleport may stand the player on: a mapped street or path, not
+/// a freeway or its ramps, nor a road in a tunnel (`map_landing`, map_pois.rs).
+pub fn walkable_road(r: &eo_data::Road) -> bool {
+    !r.tunnel && !matches!(r.highway.as_str(), "motorway" | "motorway_link" | "trunk" | "trunk_link")
 }
 
 /// Whether the pause map teleports in this run (`--no-map-teleport`: the map as before).

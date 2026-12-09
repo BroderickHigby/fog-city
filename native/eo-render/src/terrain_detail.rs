@@ -336,12 +336,17 @@ impl ParkPatches {
         result.insert(relief);
         // Keep the bank and one full coarse triangle on its dry side inside
         // the fully refined region. The outer cell stitches back to 8 m.
-        let pad = 2.0 * lattice.cell;
-        for [x0, z0, x1, z1] in banks {
-            result.has_banks = true;
-            result.insert([x0 - pad, z0 - pad, x1 + pad, z1 + pad]);
-        }
+        result.extend_banks(banks);
         result
+    }
+
+    /// Add extra 2 m bank-refined bounding regions (e.g. citywide inland lakes outside GGP).
+    pub fn extend_banks(&mut self, banks: impl IntoIterator<Item = [f64; 4]>) {
+        let pad = 2.0 * self.lattice.cell;
+        for [x0, z0, x1, z1] in banks {
+            self.has_banks = true;
+            self.insert([x0 - pad, z0 - pad, x1 + pad, z1 + pad]);
+        }
     }
 
     fn insert(&mut self, [x0, z0, x1, z1]: [f64; 4]) {
@@ -428,6 +433,40 @@ pub(super) fn add_park_regions(
     for (i, j) in plan.areas.iter().flat_map(PatchArea::keys) {
         let key = (i, j);
         if !d.keys.insert(key) {
+            // Patch already exists (e.g. from `terrain_detail::build` around a photo eye):
+            // depress any 2 m vertices where `height(x, z)` (carved lakebed / bank) lies lower
+            // than the pre-existing uncarved DEM patch so dirt never pokes through water.
+            if let Some(&idx) = d.index.get(&key) {
+                let p = &mut d.patches[idx];
+                let mut carved = false;
+                for v in &mut p.verts {
+                    let w = plan.weight(f64::from(v.pos[0]), f64::from(v.pos[2])) as f32;
+                    if w > 0.0 {
+                        let target = height(v.pos[0], v.pos[2]);
+                        let desired = v.pos[1] + (target - v.pos[1]) * w;
+                        if desired < v.pos[1] - 0.02 {
+                            v.pos[1] = desired;
+                            carved = true;
+                        }
+                    }
+                }
+                if carved {
+                    for v in 0..SIDE {
+                        for u in 0..SIDE {
+                            let h_at = |uu: usize, vv: usize| p.verts[vv * SIDE + uu].pos[1];
+                            let u0 = u.saturating_sub(1);
+                            let u1 = (u + 1).min(SIDE - 1);
+                            let v0 = v.saturating_sub(1);
+                            let v1 = (v + 1).min(SIDE - 1);
+                            let dx = ((u1 - u0) as f64 * step).max(step) as f32;
+                            let dz = ((v1 - v0) as f64 * step).max(step) as f32;
+                            let gx = (h_at(u1, v) - h_at(u0, v)) / dx;
+                            let gz = (h_at(u, v1) - h_at(u, v0)) / dz;
+                            p.verts[v * SIDE + u].normal = eo_assets::glb::pack_normal(glam::Vec3::new(-gx, 1.0, -gz));
+                        }
+                    }
+                }
+            }
             continue;
         }
         let mut p = Patch {

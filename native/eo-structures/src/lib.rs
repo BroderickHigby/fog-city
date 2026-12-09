@@ -105,6 +105,8 @@ mod census;
 pub mod cut_ground;
 mod chains;
 mod clear;
+pub mod cache; // the joined structures on disk (`--no-structures-cache`)
+pub mod codec; // the solved structures as bytes (the joins' disk cache)
 mod freeway_openings;
 mod index;
 mod joins;
@@ -127,6 +129,8 @@ mod walls;
 #[cfg(test)]
 mod joins_tests;
 #[cfg(test)]
+mod codec_tests;
+#[cfg(test)]
 mod mesh_tests;
 #[cfg(test)]
 mod synthetic;
@@ -144,7 +148,7 @@ use eo_street::StreetWorld;
 use eo_street::plan::{Frame, frame_at};
 
 pub use census::{Census, Extreme, Km};
-pub use joins::{JoinStats, Joined, LEG_LINE_M, RISE_MARGIN_M, build_joined, rebuild_streets, set_join_warm, NO_JOIN_WARM_SWITCH};
+pub use joins::{JoinStats, Joined, LEG_LINE_M, RISE_MARGIN_M, build_joined, rebuild_streets, set_join_warm, NO_JOIN_WARM_SWITCH, set_first_solve_warm, NO_FIRST_SOLVE_WARM_SWITCH, set_hand_over_loading};
 pub use clear::{BarrierPoint, ENVELOPE_PAD_M, ENVELOPE_PAD_Y_M, Obstruction, Part};
 
 /// Target span between bents (plan metres). INFERRED, structure-only: the
@@ -1313,6 +1317,14 @@ impl StructureWorld {
         let roads = road_tags(city);
         let specs = landmark::specs(landmarks, &streets.terrain.grid, &roads);
         solve::build(streets, &roads, standards, specs, options)
+    }
+
+    /// The street tiles a solve of `streets` reads round the separated
+    /// pieces (`solve::reach_tiles`), to build before it reads them.
+    pub(crate) fn reach_tiles(streets: &StreetWorld, city: &City, landmarks: &LandmarksJs) -> eo_street::WarmTiles {
+        let roads = road_tags(city);
+        let specs = landmark::specs(landmarks, &streets.terrain.grid, &roads);
+        solve::reach_tiles(streets, &roads, &specs)
     }
 
     /// The meshes of a solved world (`build`'s second half).

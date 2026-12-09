@@ -42,7 +42,10 @@ fn the_beach_rings_against_the_surveyed_waterline() {
     grid.height_scale = eo_data::groundscale::height_scale();
     let mhhw = eo_water::beaches::MHHW_ABOVE_MSL_M;
     let mut rows = vec![];
-    for (name, x0, z0, x1, z1) in [("Baker Beach", -7300.0, -1900.0, -6750.0, -3100.0), ("Crissy Field", -5400.0, -3990.0, -4250.0, -3830.0)] {
+    for (name, x0, z0, x1, z1) in [
+        ("Baker Beach", -5840.0 * gs, -1520.0 * gs, -5400.0 * gs, -2480.0 * gs),
+        ("Crissy Field", -4320.0 * gs, -3192.0 * gs, -3400.0 * gs, -3064.0 * gs),
+    ] {
         for k in 0..=8 {
             let t = k as f64 / 8.0;
             let (x, z) = (x0 + (x1 - x0) * t, z0 + (z1 - z0) * t);
@@ -85,7 +88,7 @@ fn the_beach_rings_against_the_surveyed_waterline() {
     }
     // the photo's eye at Crissy Field, a line north (seaward) from it
     for k in 0..=24 {
-        let (x, z) = (-5040.51, -3745.69 - 10.0 * k as f64);
+        let (x, z) = (-4032.408 * gs, -2996.552 * gs - 10.0 * k as f64);
         let y = grid.sample(x, z).unwrap_or(f64::NAN);
         eprintln!("crissy eye +{:3} m north: field {:6.1} m, B1 {:6.2} m over MSL, survey grid {:6.2} m over the sea, drawn {:6.2}", 10 * k, f.signed_exact(x, z), b1(x, z).unwrap_or(f64::NAN), y - eo_water::SEA_LEVEL_Y, f.press_ground(x, z, y) - eo_water::SEA_LEVEL_Y);
     }

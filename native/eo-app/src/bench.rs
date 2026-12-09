@@ -691,7 +691,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         bounded_draws: args.bounded_draws,
         ..Default::default()
     };
+    // EO_GPU_GATE: the renderer builds beside other benches' turns; this one takes a turn to draw.
+    eo_render::gpu_turn::defer();
+    let t_ctx = Instant::now();
     let ctx = GpuContext::new(GpuContext::create_instance(&opts), None, opts)?;
+    crate::startup::phase("gpu: device", t_ctx);
     let (w, h) = (args.width, args.height);
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let t_r = Instant::now();
@@ -699,6 +703,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
     crate::perf_log::log_config("bench", &ctx, args, &renderer);
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
+    crate::startup::phase("gpu: renderer", t_r);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -818,6 +823,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args); // the null output (a bench never sounds); `--no-audio` for A/B
 
     // First frame: the load-time end point (footprints stand in for everything streamed).
+    eo_render::gpu_turn::take()?; // EO_GPU_GATE: everything drawn from here on is drawn in a turn
     {
         renderer.update(&ctx.queue, &first_cam);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -1005,7 +1011,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let mut standard_ran: Vec<&str> = vec![];
     let cw = COUNTER_WORDS as u64 * 4;
     let mut kit_after_paths = vec![];
-    for seg in &segs {
+    for (k, seg) in segs.iter().enumerate() {
+        if k > 0 {
+            eo_render::gpu_turn::pass(&ctx.device)?; // EO_GPU_GATE: another bench's path may run between two of ours
+        }
         // camera positions along the path; with `Pace::Realtime` the
         // drive's camera follows the wall clock and frames are rendered back
         // to back, so more frames than positions are drawn (up to `total`).
@@ -1353,9 +1362,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // each pass's serial share: its end minus the previous pass's end in the frame's
         // order (Apple GPUs start a pass's clock while earlier passes still run, so
         // begin-to-end windows overlap; the serial shares add up to the frame).
-        const SERIAL: [(&str, u32); 20] = [
+        const SERIAL: [(&str, u32); 21] = [
             ("cull", 0), ("shadow_cull", eo_render::look::Q_SHADOW_CULL), ("shadow_depth", eo_render::look::Q_SHADOW_DRAW), ("probe", eo_render::Q_PROBE),
-            ("cloud_shadow", eo_render::sky::Q_CLOUD_SHADOW), ("sky_lights", eo_render::sky::Q_SKY_LIGHTS), ("city", 2), ("pyramid_late_cull", eo_render::Q_OCCLUSION),
+            ("cloud_shadow", eo_render::sky::Q_CLOUD_SHADOW), ("sky_lights", eo_render::sky::Q_SKY_LIGHTS), ("liquid_sim", eo_render::Q_LIQUID_SIM), ("city", 2), ("pyramid_late_cull", eo_render::Q_OCCLUSION),
             ("late_city", eo_render::Q_LATE_DRAW), ("water_fft", eo_render::Q_WATER_FFT), ("water_copy_and_ppr", eo_render::Q_WATER_PPR), ("water_and_glass", eo_render::Q_WATER),
             ("ao", eo_render::look::Q_AO), ("sky_fx_and_velocity", eo_render::sky::Q_SKY_FX), ("sky_volume", eo_render::sky::Q_SKY_VOLUME), ("sky_resolve", eo_render::sky::Q_SKY_RESOLVE),
             ("sky_bloom", eo_render::sky::Q_SKY_BLOOM), ("wire_overlay", eo_render::Q_WIRE_OVERLAY), ("scene_meter", eo_render::Q_SCENE_METER), ("post", eo_render::look::Q_POST),
@@ -2118,6 +2127,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "stable_car_shadows": renderer.look.options.stable_car_shadows,
             "liquid_physics": renderer.look.options.liquid_physics,
+            "liquid_micro": renderer.look.options.liquid_micro,
             "aerial_ocean": (renderer.look.options.water_features & eo_render::water::FEAT_AERIAL_OCEAN) != 0,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
@@ -2183,6 +2193,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "process_start_to_first_frame": first_frame_ms, "kit_bake_or_cache_read": ms.kit_bake_ms,
             "process_start_to_kit_maps_on_gpu": ms.kit_ready_at_ms, "process_start_to_all_models_resident": ms.all_resident_at_ms,
             "process_start_to_first_path_settled": streamed_ms,
+            // EO_GPU_GATE: time spent waiting for GPU turns (before the first frame and between paths), part of the times after the data and scene.
+            "gpu_turn_wait": eo_render::gpu_turn::wait_ms(),
+            // every start-up phase (`startup.rs`): its milliseconds and when it ended after process start
+            "phases": crate::startup::report(),
         },
         "segments": seg_reports,
         "budget_check": { "budget_ms": budget_ms, "enforced_on": STANDARD_SEGMENTS, "ran": standard_ran, "verdict": budget_verdict(&standard_ran, &budget_failures), "rule": "median frame total (CPU pump+encode+submit + GPU) under the budget", "failures": budget_failures },

@@ -698,18 +698,19 @@ fn sp_kerb_wet(s: ptr<function, Surface>, world: vec3<f32>, face: bool, kd: f32,
     (*s).albedo = (*s).albedo * mix(1.0, SP_KERB_WET_DARKEN, dk_w);
     let wr_active = SKY_WR_FULL && sky_w2_on();
     let v = normalize(skyu.eye.xyz - world);
-    let graze = select(smoothstep(0.34, 0.06, abs(v.y)), 0.0, face);
+    let day_curb = 1.0 - smoothstep(0.15, 0.60, skyu.night.z);
+    let graze = select(smoothstep(0.34, 0.06, abs(v.y)) * day_curb, 0.0, face);
     if (!wr_active) {
         let gran_t = clamp(((*s).rough - SP_GRANITE_DRY_MIN) / max(SP_GRANITE_DRY_MAX - SP_GRANITE_DRY_MIN, 0.05), 0.0, 1.0);
         let gran_wet = mix(SP_GRANITE_WET_MIN, SP_GRANITE_WET_MAX, gran_t);
-        let conc_wet = mix(0.48, 0.36, clamp(splash * 0.65 + graze * 0.55, 0.0, 1.0));
-        let target_r = mix(conc_wet, gran_wet, granite) - 0.05 * graze;
+        let conc_wet = mix(0.48, 0.38, clamp(splash * 0.65 + graze * 0.45, 0.0, 1.0));
+        let target_r = mix(conc_wet, gran_wet, granite) - 0.03 * graze;
         let w_r = pow(clamp(w, 0.0, 1.0), 0.78);
         (*s).rough = mix((*s).rough, clamp(target_r, SP_GRANITE_WET_MIN, 0.55), w_r * (0.45 + 0.55 * max(splash, graze)));
     } else if (!face && graze > 0.01) {
-        // Under `--wet-relief`, nudge curb tops gently smoother toward grazing so
-        // `sky_wr_film_k` produces a subtle wet grazing highlight along curb tops & arrises.
-        (*s).rough = mix((*s).rough, max((*s).rough * 0.82, SP_GRANITE_DRY_MIN), w * graze * 0.65);
+        // Under `--wet-relief`, nudge curb tops gently smoother toward daylight grazing only,
+        // preventing narrow curb arrises from firing glowing white triangle edges at night.
+        (*s).rough = mix((*s).rough, max((*s).rough * 0.88, max(SP_GRANITE_DRY_MIN, 0.38)), w * graze * 0.50);
     }
 }
 
@@ -755,8 +756,11 @@ fn sp_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
         (*s).albedo = (*s).albedo * (1.0 + (0.12 + 0.16 * chip) * t * keep);
         (*s).rough = min(1.0, (*s).rough + 0.1 * chip * t);
         if (SF_STREET_GLARE) {
-            // (`--street-glare`) the arris worn smooth by soles and tyres (not where it broke)
-            (*s).rough = mix((*s).rough, SG_COAT_ROUGH_WHEEL, 0.6 * t * (1.0 - chip) * keep);
+            // (`--street-glare`) the arris worn smooth by soles and tyres (tamed when wet/night so
+            // bent curb arris strips never flash bright white highlights along nighttime sidewalks)
+            let arris_glare_k = (1.0 - 0.78 * smoothstep(0.15, 0.60, skyu.night.z))
+                * (1.0 - 0.65 * select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET)));
+            (*s).rough = mix((*s).rough, SG_COAT_ROUGH_WHEEL, 0.6 * t * (1.0 - chip) * keep * arris_glare_k);
         }
         // the concave corner with the gutter: occluded, with the grit it holds
         let c = 1.0 - smoothstep(0.0, CC0_CURB_H * 0.35, kd);
@@ -796,7 +800,8 @@ fn sp_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
         let e_aa = select(max(kd, 0.0), max(CC0_CURB_H - kd, 0.0), cls == SC_KERB_FACE);
         let ratio = clamp(fw / max(r, 0.01), 0.0, 1.5);
         let arris_w = 1.0 - smoothstep(0.0, r * 1.5, e_aa);
-        (*s).rough = lk_spec_aa_rough((*s).rough, min(0.18, 0.24 * ratio * ratio * arris_w));
+        let wet_night_aa = max(select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET)), smoothstep(0.15, 0.60, skyu.night.z));
+        (*s).rough = lk_spec_aa_rough((*s).rough, min(0.24, mix(0.24, 0.36, wet_night_aa) * ratio * ratio * arris_w));
     }
 // sf:end
 }
@@ -1555,6 +1560,12 @@ fn sp_paint_wet_at(s: ptr<function, Surface>, p: vec2<f32>, has_pos: bool, worn:
     }
     (*s).n = normalize(mix((*s).n, vec3<f32>(0.0, 1.0, 0.0), clamp(0.48 * pud_p * w_ramp_p, 0.0, 0.54)));
 // sf:end
+    // Level near-flat wet road paint gently toward gravity-up so crosswalk bars stay continuous
+    // with the leveled wet asphalt/puddle film around them (zero quad-diagonal reflection seam).
+    let flat_paint = smoothstep(0.984, 0.998, (*s).n.y);
+    if (flat_paint > 0.001) {
+        (*s).n = normalize(mix((*s).n, SP_UP, flat_paint * w * 0.72));
+    }
     (*s).rough = max(mix((*s).rough, min((*s).rough, wet_r), w_r), select(0.0, 0.078 * smoothstep(0.08, 0.45, w), SF_PHOTOREAL));
     if (sky_w2_on()) {
         sky_w2_water = max(sky_w2_water, max(paint_streak_w, paint_pud));
@@ -2319,7 +2330,9 @@ fn wr_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
     // the worn nose shows the paste's sand, smoothed by soles and tyres
     a = a * (1.0 + 0.1 * t * keep_r);
     if (SF_STREET_GLARE) {
-        rough = mix(rough, SG_COAT_ROUGH_WHEEL, 0.5 * t * keep_r * (1.0 - spall));
+        let arris_glare_k = (1.0 - 0.78 * smoothstep(0.15, 0.60, skyu.night.z))
+            * (1.0 - 0.65 * select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET)));
+        rough = mix(rough, SG_COAT_ROUGH_WHEEL, 0.5 * t * keep_r * (1.0 - spall) * arris_glare_k);
     }
     // a spall: a fracture through paste and aggregate, its face the break's
     // 45-degree plane, rough; a recent one lighter than the weathered skin, an
@@ -2379,7 +2392,8 @@ fn wr_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
     if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
         let ratio = clamp(fw / max(r, 0.01), 0.0, 1.5);
         let arris_w = 1.0 - smoothstep(0.0, r * 1.5, e);
-        (*s).rough = lk_spec_aa_rough((*s).rough, min(0.18, 0.24 * ratio * ratio * arris_w));
+        let wet_night_aa = max(select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET)), smoothstep(0.15, 0.60, skyu.night.z));
+        (*s).rough = lk_spec_aa_rough((*s).rough, min(0.24, mix(0.24, 0.36, wet_night_aa) * ratio * ratio * arris_w));
     }
 // sf:end
 }

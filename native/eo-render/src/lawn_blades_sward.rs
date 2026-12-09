@@ -424,7 +424,13 @@ fn sw_hzb_blocked(root: vec3<f32>, dist: f32) -> bool {{\n\
 
 /// The blades' draw shader: the city source (with turf_sward.wgsl, the switch being on) and the pass.
 pub fn draw_wgsl() -> String {
-    let lighting = crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, crate::look::ShadowLevels::Near, false);
+    // Outdoor turf sward blades never enter parking garages; strip `GARAGE_LIGHTS` before WGSL/MSL compilation.
+    let mut sf = crate::look::shader_features();
+    sf.garage_lights = false;
+    let lighting = crate::look::with_shader_features(sf, || {
+        crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, crate::look::ShadowLevels::Near, false)
+    })
+    .replacen("const SF_REF_LOOKDEV: bool = true;", "const SF_REF_LOOKDEV: bool = false;", 1);
     format!("{lighting}\n{}", crate::wgsl!("lawn_blades_sward_draw.wgsl"))
 }
 

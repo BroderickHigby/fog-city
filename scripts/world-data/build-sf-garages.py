@@ -12,7 +12,10 @@ another building or a park: only its entrances show) or `rooftop` (a deck on
 another building's roof), from the car park's `parking` tag, else
 multi-storey for a building tagged `building=parking`, else unknown.
 Its entrances: OSM `amenity=parking_entrance` nodes (sf-parking-osm.json.gz
-`entrances`) within `ENTRANCE_REACH_M` of its outline. Its capacity: the
+`entrances`) within `ENTRANCE_REACH_M` of its outline. Its centroid: the mean
+vertex of that outline, which places it on a map even where the game's merged
+building set no longer carries the record (one the footprint pack supersedes).
+Its capacity: the
 SFMTA Managed Off-street Parking garage (sf-parking.json.gz
 `facilities` of kind garage) whose point or main entrance lies inside it or within
 `FACILITY_REACH_M` of it.
@@ -149,14 +152,15 @@ for i, g in sorted(garages.items()):
             if p and dist(tuple(p), r) <= FACILITY_REACH_M and (cap is None or f["capacity"] > cap["capacity"]):
                 cap = {"name": f["name"], "capacity": f["capacity"], "kind": f["kind"], "owner": f["owner"]}
     out.append({"building": bid, "kind": g["kind"] or "unknown", "found_by": g["how"], "lot": g.get("lot"), "levels": b.get("levels"), "height": b.get("height") or None,
-                "area": round(area(r), 1), "entrances": ents, "city_facility": cap})
+                "area": round(area(r), 1), "centroid": [round(sum(p[0] for p in r) / len(r), 2), round(sum(p[1] for p in r) / len(r), 2)],
+                "entrances": ents, "city_facility": cap})
 
 # Floor-to-floor, surveyed: height / levels of the garages that record both (two levels or more),
 # leaving out a height of exactly 3.2 m a level (the extract's default for a record with levels only).
 import statistics
 ftf = sorted(round(g["height"] / g["levels"], 3) for g in out if g["levels"] and g["height"] and g["levels"] >= 2 and abs(g["height"] / g["levels"] - 3.2) > 1e-6)
 survey = {"floorToFloor": {"garages": len(ftf), "quartiles": [round(q, 3) for q in statistics.quantiles(ftf, n=4)] if len(ftf) >= 4 else None}}
-doc = {"version": VERSION, "garages": out, "survey": survey, "fields": {"survey": "floorToFloor: garages measured and the quartiles [25, 50, 75] of height / levels, metres", "garages": "building (the game's building id), kind (multi-storey, underground, rooftop, unknown), found_by, lot (the OSM car park), levels and height as the record has them (null: unknown), area (m2), entrances (OSM nodes within reach: at [x, z], parking kind, access), city_facility (SFMTA garage or lot within reach: name, capacity, kind, owner)"}}
+doc = {"version": VERSION, "garages": out, "survey": survey, "fields": {"survey": "floorToFloor: garages measured and the quartiles [25, 50, 75] of height / levels, metres", "garages": "building (the game's building id), kind (multi-storey, underground, rooftop, unknown), found_by, lot (the OSM car park), levels and height as the record has them (null: unknown), area (m2), centroid (the footprint's mean vertex, at [x, z]), entrances (OSM nodes within reach: at [x, z], parking kind, access), city_facility (SFMTA garage or lot within reach: name, capacity, kind, owner)"}}
 bio = io.BytesIO()
 with gzip.GzipFile(fileobj=bio, mode="wb", mtime=0) as gz:
     gz.write(json.dumps(doc, separators=(",", ":")).encode())

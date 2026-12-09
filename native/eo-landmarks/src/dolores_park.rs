@@ -514,6 +514,21 @@ fn point_in_ring(ring: &[[f64; 2]], x: f64, z: f64) -> bool {
     crate::waterfront::point_in_ring(ring, x, z)
 }
 
+/// The park's centre on the scaled plan: the area centroid of its surveyed
+/// boundary (OSM way/23871270), where eo-app's pause map pins the park.
+pub fn centre() -> [f64; 2] {
+    let s = eo_data::groundscale::scale();
+    let (mut a, mut cx, mut cz) = (0.0, 0.0, 0.0);
+    for (i, p) in PARK_RING.iter().enumerate() {
+        let q = PARK_RING[(i + 1) % PARK_RING.len()];
+        let cross = p[0] * q[1] - q[0] * p[1];
+        a += cross;
+        cx += (p[0] + q[0]) * cross;
+        cz += (p[1] + q[1]) * cross;
+    }
+    [cx / (3.0 * a) * s, cz / (3.0 * a) * s]
+}
+
 /// Whether a scaled world point `(x, z)` lies inside Mission Dolores Park.
 pub fn is_dolores_park(x: f64, z: f64) -> bool {
     let s = eo_data::groundscale::scale();
@@ -3398,6 +3413,19 @@ mod tests {
         let bowl = ((1.0 - r) * 2.5).clamp(0.0, 1.0);
         let smooth_bowl = bowl * bowl * (3.0 - 2.0 * bowl);
         base * (1.0 - smooth_bowl) + 28.8 * smooth_bowl
+    }
+
+    #[test]
+    fn the_centre_is_inside_the_park_near_its_middle() {
+        let [x, z] = centre();
+        assert!(is_dolores_park(x, z), "{x:.1}, {z:.1}");
+        // the boundary's bounding box (OSM way/23871270): the centroid sits well inside it.
+        let s = eo_data::groundscale::scale();
+        let (lo, hi) = PARK_RING.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+        for k in 0..2 {
+            let t = ([x, z][k] / s - lo[k]) / (hi[k] - lo[k]);
+            assert!((0.3..=0.7).contains(&t), "axis {k}: {t:.2} of the way across");
+        }
     }
 
     #[test]

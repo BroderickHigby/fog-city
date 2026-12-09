@@ -297,8 +297,9 @@ fn emit_plate(sink: &mut Sink, part: &Part, pts: &[[f64; 2]], clamp: &mut Clamp)
 fn emit_prism(sink: &mut Sink, part: &Part, clamp: &mut Clamp) {
     let Shape::Prism(pts) = &part.shape else { return };
     let count = pts.len();
+    let taper = prism_meta_f64(part, "taper").filter(|t| t.is_finite() && *t > 0.0 && (*t - 1.0).abs() > 1e-6);
     if part.side_faces && shading(part).0 && count >= 3 {
-        emit_prism_smooth(sink, part, pts, clamp);
+        emit_prism_smooth(sink, part, pts, clamp, taper);
     } else if part.side_faces {
         for i in 0..count {
             let (a, b) = (pts[i], pts[(i + 1) % count]);
@@ -330,8 +331,14 @@ fn emit_prism(sink: &mut Sink, part: &Part, clamp: &mut Clamp) {
     }
     let plan: Vec<[f64; 2]> = pts.iter().map(|p| [p.x, p.z]).collect();
     if part.top_cap {
-        let top: Vec<[f64; 3]> = pts.iter().map(|p| clamp.apply(part, [p.x, part.y1, p.z])).collect();
-        sink.polygon(&top, [0.0, 1.0, 0.0], true, &plan);
+        let top_pts: Vec<[f64; 2]> = if let Some(t) = taper {
+            let (cx, cz) = prism_center(pts);
+            pts.iter().map(|p| [cx + (p.x - cx) * t, cz + (p.z - cz) * t]).collect()
+        } else {
+            plan.clone()
+        };
+        let top: Vec<[f64; 3]> = top_pts.iter().map(|p| clamp.apply(part, [p[0], part.y1, p[1]])).collect();
+        sink.polygon(&top, [0.0, 1.0, 0.0], true, &top_pts);
     }
     if part.bottom_cap {
         let bottom: Vec<[f64; 3]> = pts.iter().map(|p| clamp.apply(part, [p.x, part.y0, p.z])).collect();
@@ -339,10 +346,30 @@ fn emit_prism(sink: &mut Sink, part: &Part, clamp: &mut Clamp) {
     }
 }
 
+fn prism_meta_f64(part: &Part, key: &str) -> Option<f64> {
+    match &part.meta {
+        crate::js::J::Object(m) => m.get(key).and_then(|v| v.as_f64()),
+        _ => None,
+    }
+}
+
+fn prism_center(pts: &[crate::frame::P2]) -> (f64, f64) {
+    let n = pts.len().max(1) as f64;
+    let (sx, sz) = pts.iter().fold((0.0, 0.0), |(ax, az), p| (ax + p.x, az + p.z));
+    (sx / n, sz / n)
+}
+
 /// A relief prism's sides shaded as a cylinder (`shade: "smooth"`): each corner
-/// takes the mean of its two faces' outward normals.
-fn emit_prism_smooth(sink: &mut Sink, part: &Part, pts: &[crate::frame::P2], clamp: &mut Clamp) {
+/// takes the mean of its two faces' outward normals. Optional `taper` scales
+/// the top ring toward the centroid (for smooth rolled domes and frustum cones),
+/// with optional `ny0`/`ny1` tilting the bottom/top normals continuously.
+fn emit_prism_smooth(sink: &mut Sink, part: &Part, pts: &[crate::frame::P2], clamp: &mut Clamp, taper: Option<f64>) {
     let count = pts.len();
+    let (cx, cz) = if taper.is_some() { prism_center(pts) } else { (0.0, 0.0) };
+    let ny0 = prism_meta_f64(part, "ny0").unwrap_or(0.0).clamp(-0.999, 0.999);
+    let ny1 = prism_meta_f64(part, "ny1").unwrap_or(ny0).clamp(-0.999, 0.999);
+    let h0 = (1.0 - ny0 * ny0).max(0.0).sqrt();
+    let h1 = (1.0 - ny1 * ny1).max(0.0).sqrt();
     let normals: Vec<Option<[f64; 3]>> = (0..count)
         .map(|i| {
             let (a, b) = (pts[i], pts[(i + 1) % count]);
@@ -366,18 +393,27 @@ fn emit_prism_smooth(sink: &mut Sink, part: &Part, pts: &[crate::frame::P2], cla
         let next = normals[(i + 1) % count].unwrap_or(n);
         let na = norm3([prev[0] + n[0], 0.0, prev[2] + n[2]]);
         let nb = norm3([next[0] + n[0], 0.0, next[2] + n[2]]);
+        let na0 = [na[0] * h0, ny0, na[2] * h0];
+        let nb0 = [nb[0] * h0, ny0, nb[2] * h0];
+        let na1 = [na[0] * h1, ny1, na[2] * h1];
+        let nb1 = [nb[0] * h1, ny1, nb[2] * h1];
         let (a, b) = (pts[i], pts[(i + 1) % count]);
+        let (atx, atz, btx, btz) = if let Some(t) = taper {
+            (cx + (a.x - cx) * t, cz + (a.z - cz) * t, cx + (b.x - cx) * t, cz + (b.z - cz) * t)
+        } else {
+            (a.x, a.z, b.x, b.z)
+        };
         let p00 = clamp.apply(part, [a.x, part.y0, a.z]);
         let p10 = clamp.apply(part, [b.x, part.y0, b.z]);
-        let p11 = clamp.apply(part, [b.x, part.y1, b.z]);
-        let p01 = clamp.apply(part, [a.x, part.y1, a.z]);
+        let p11 = clamp.apply(part, [btx, part.y1, btz]);
+        let p01 = clamp.apply(part, [atx, part.y1, atz]);
         // the winding emit_prism gives the same face
         let e1 = [p10[0] - p00[0], p10[2] - p00[2]];
         let h = part.y1 - part.y0;
         if -e1[1] * h * n[0] + e1[0] * h * n[2] >= 0.0 {
-            sink.quad_n([p00, p10, p11, p01], [na, nb, nb, na]);
+            sink.quad_n([p00, p10, p11, p01], [na0, nb0, nb1, na1]);
         } else {
-            sink.quad_n([p10, p00, p01, p11], [nb, na, na, nb]);
+            sink.quad_n([p10, p00, p01, p11], [nb0, na0, na1, nb1]);
         }
     }
 }

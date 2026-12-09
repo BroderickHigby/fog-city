@@ -284,3 +284,5 @@ pub(crate) fn bridge_ends(
         }
     }
 }
+
+crate::codec::codec_struct!(Patch { chain, points, color, era });

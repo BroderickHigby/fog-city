@@ -12,6 +12,7 @@ pub(crate) struct PavementOverlap {
     clipped: HashSet<SpanId>,
     detailed: HashSet<SpanId>,
 }
+crate::world_cache::codec_struct!(PavementOverlap { cuts, clipped, detailed });
 
 #[derive(Clone, Copy)]
 struct Span {

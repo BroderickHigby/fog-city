@@ -511,8 +511,17 @@ struct State {
     plan_job: Option<std::thread::JoinHandle<([i64; 4], eo_water::waves::Plan)>>,
     /// the visible foam over the whitecap fit the plans are made with (`FEAT_FOAM`).
     foam_over: f64,
-    /// latest floating boat hulls near the camera (for coupled liquid wake impulses).
-    hulls: Vec<GpuHull>,
+    /// latest floating boat hulls near the camera with tracked velocity & heave (for coupled liquid wake impulses).
+    hulls: Vec<TrackedHull>,
+    /// water clock timestamp of the last `set_hulls` update (seconds).
+    hull_clock: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TrackedHull {
+    hull: GpuHull,
+    vel: [f32; 3],
+    heave: f32,
 }
 
 /// a plan's GPU-side numbers.
@@ -639,6 +648,8 @@ pub struct WaterGpu {
     slopes_on: bool,
     /// (iteration 2) the parts on (eo-water `switches`).
     gg2: u32,
+    /// whether `--water-optics` enhanced underwater optics are enabled (separate from baseline submerged pass).
+    water_optics: bool,
 }
 
 pub(crate) fn debug_mode() -> f32 {
@@ -672,20 +683,19 @@ pub(crate) struct ShaderBits {
     pub optics: bool,
 }
 
-/// The sea's draw shader (water.wgsl and what it composes), and with
-/// `--water-optics` the submerged camera's (underwater.wgsl) with its switches.
+/// The sea's draw shader (water.wgsl and what it composes) plus the submerged
+/// camera pass (underwater.wgsl), which always compiles a lightweight baseline
+/// underwater medium (even in default `--quality medium` / `!o.water_optics`)
+/// and layers full `--water-optics` / `--dive-*` features on top when enabled.
 pub(crate) fn draw_source(common: &str, o: &crate::look::LookOptions) -> String {
     let draw_src = format!("{common}\n{}\n{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::wgsl!("sky_light_core.wgsl"), crate::look::LOOK_EXT_WGSL, crate::look::sf_select(crate::wgsl!("water.wgsl")), crate::wgsl!("water_surf.wgsl")) + crate::wgsl!("water_spray.wgsl") + "\n" + &crate::far_shadow::WGSL + "\n" + &crate::probe_grid::wgsl(true); // + the spray, the cloud shadow and the fog depth; + group 1 bindings 12-18; + the far sun shadow map's lookup and the probe grid's (lighting)
-    if o.water_optics {
-        // + the dive exposure's switch, the display transforms (look.rs `DISPLAY_SHADER`, the camera look at group 0 bindings 16, 17)
-        draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", o.dive_exposure, o.dive_detail, o.coastal_habitat, o.dive_daylight)
-            + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\nconst UW_DEBUG: u32 = {}u;\n", uw_fx_on(UW_FX_SHADE), uw_fx_on(UW_FX_CLOUD_SHADOW), uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS), uw_debug())
-            // (water-look) the in-water light field, the dive's meter, the motes and the shafts, and the bay's water (eo-water `dive`)
-            + &format!("const UW_RADIANCE: bool = {};\nconst UW_METER: bool = {};\nconst UW_MOTES: bool = {};\nconst UW_SHAFTS: bool = {};\nconst UW_KELP_FOREST: bool = {};\n", uw_fx_on(UW_FX_RADIANCE), uw_fx_on(UW_FX_METER), uw_fx_on(UW_FX_MOTES), uw_fx_on(UW_FX_SHAFTS), o.habitat_env & crate::ocean_life::ENV_KELP_FOREST != 0) + &eo_water::dive::wgsl_constants()
-            + &crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { crate::wgsl!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + crate::wgsl!("underwater.wgsl")
-    } else {
-        draw_src
-    }
+    let opt = o.water_optics;
+    // + baseline vs full underwater optics constants, display transforms (look.rs `DISPLAY_SHADER`, camera look at group 0 bindings 16, 17)
+    draw_src + &format!("\nconst UW_OPTICS: bool = {};\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", opt, opt && o.dive_exposure, opt && o.dive_detail, opt && o.coastal_habitat, opt && o.dive_daylight)
+        + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\nconst UW_DEBUG: u32 = {}u;\n", opt && uw_fx_on(UW_FX_SHADE), opt && uw_fx_on(UW_FX_CLOUD_SHADOW), opt && uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS), uw_debug())
+        // (water-look) the in-water light field, the dive's meter, the motes and the shafts, and the bay's water (eo-water `dive`)
+        + &format!("const UW_RADIANCE: bool = {};\nconst UW_METER: bool = {};\nconst UW_MOTES: bool = {};\nconst UW_SHAFTS: bool = {};\nconst UW_KELP_FOREST: bool = {};\n", opt && uw_fx_on(UW_FX_RADIANCE), opt && uw_fx_on(UW_FX_METER), opt && uw_fx_on(UW_FX_MOTES), opt && uw_fx_on(UW_FX_SHAFTS), opt && (o.habitat_env & crate::ocean_life::ENV_KELP_FOREST != 0)) + &eo_water::dive::wgsl_constants()
+        + &crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if opt && o.reef_canopy_light { crate::wgsl!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + crate::wgsl!("underwater.wgsl")
 }
 
 /// The water shaders' shared WGSL (constants generated from eo-water, the
@@ -1105,12 +1115,11 @@ impl WaterGpu {
                 // (dry hulls) the floating hulls near the camera (water.wgsl `w_hulls`)
                 entry(30, fs, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
         ];
-        if look.options.water_optics {
-            // (submerged camera) the camera look's table and sampler (look_camera.wgsl), so a
-            // submerged frame finishes through the same transform as the post pass.
-            draw_entries.push(entry(16, fs, tex(filt, wgpu::TextureViewDimension::D3)));
-            draw_entries.push(entry(17, fs, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)));
-        }
+        // (submerged camera) always bind the camera look's table and sampler (look_camera.wgsl),
+        // so both baseline (`--quality medium`) and full (`--water-optics`) underwater frames
+        // finish through the same display transform as the post pass.
+        draw_entries.push(entry(16, fs, tex(filt, wgpu::TextureViewDimension::D3)));
+        draw_entries.push(entry(17, fs, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)));
         let canopy_map = (look.options.reef_canopy_light && look.options.water_optics).then(|| {
             draw_entries.push(entry(20, fs, tex(filt, wgpu::TextureViewDimension::D2)));
             let side = crate::ocean_life::canopy::SIDE;
@@ -1164,7 +1173,7 @@ impl WaterGpu {
                 cache: None,
             })
         };
-        let submerged = look.options.water_optics.then(|| {
+        let submerged = {
             let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("submerged-camera"),
                 layout: Some(&draw_layout),
@@ -1183,8 +1192,8 @@ impl WaterGpu {
                 multiview_mask: None,
                 cache: None,
             });
-            (pipeline, fld.clone())
-        });
+            Some((pipeline, fld.clone()))
+        };
         let draw_copy = make("fs_copy", None);
         let premul = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
@@ -1318,6 +1327,7 @@ impl WaterGpu {
                 spray: false,
                 foam_over: if look.options.water_features & FEAT_FOAM != 0 { eo_water::waves::FOAM_OVER_TOTAL } else { eo_water::waves::FOAM_OVER_ACTIVE },
                 hulls: Vec::new(),
+                hull_clock: None,
             }),
             extent: init.extent,
             field_frame: [fld.origin[0] as f32, fld.origin[1] as f32, fld.size[0] as f32, fld.size[1] as f32],
@@ -1330,6 +1340,7 @@ impl WaterGpu {
             extra_frame,
             slopes_on,
             gg2,
+            water_optics: look.options.water_optics,
         }
     }
 
@@ -1356,7 +1367,7 @@ impl WaterGpu {
     /// What the sea's shaders compile in (`common_source`), for the surf
     /// strip's, which shares them.
     pub(crate) fn shader_bits(&self) -> ShaderBits {
-        ShaderBits { features: self.features, parts: self.gg2, debug: debug_mode(), optics: self.submerged.is_some() }
+        ShaderBits { features: self.features, parts: self.gg2, debug: debug_mode(), optics: self.water_optics }
     }
 
     pub fn instanced(&self) -> bool {
@@ -1383,25 +1394,25 @@ impl WaterGpu {
         u.hulls[..n].copy_from_slice(&hulls[..n]);
         queue.write_buffer(&self.hulls_buf, 0, bytemuck::bytes_of(&u));
         let mut st = self.state.lock().unwrap();
-        st.hulls.clear();
-        st.hulls.extend_from_slice(&hulls[..n]);
+        let now = st.time.or(st.last_time);
+        let dt = match (st.hull_clock, now) {
+            (Some(prev), Some(cur)) if cur > prev && (cur - prev) <= 0.25 => (cur - prev) as f32,
+            _ => 1.0 / 60.0,
+        };
+        if let Some(cur) = now {
+            st.hull_clock = Some(cur);
+        }
+        let prev = std::mem::take(&mut st.hulls);
+        st.hulls = track_hulls(&prev, &hulls[..n], dt);
     }
 
-    /// Generate subtle liquid displacement & wave-heave impulses for floating boat hulls
-    /// near the camera so hulls radiate ripples and deflect shallow flow.
+    /// Generate physically grounded liquid displacement, Kelvin wake, and wave-heave
+    /// impulses for floating boat hulls near the camera: moving hulls emit real
+    /// horizontal velocity + bow & stern wake points, while moored hulls emit
+    /// gentle heave-rate ripples proportional to actual vertical motion.
     pub fn hull_impulses(&self) -> Vec<crate::liquid::LiquidImpulse> {
         let st = self.state.lock().unwrap();
-        let mut out = Vec::with_capacity(st.hulls.len());
-        for h in &st.hulls {
-            let radius = (h.ends[3] * 0.45).clamp(0.8, 3.5);
-            out.push(crate::liquid::LiquidImpulse::new(
-                [h.pos[0], h.pos[1], h.pos[2]],
-                radius,
-                [0.0, -0.15, 0.0],
-                0.45,
-            ));
-        }
-        out
+        build_hull_impulses(&st.hulls)
     }
 
     /// Run the FFT and take the copy every frame, whatever the gate says
@@ -1576,7 +1587,7 @@ impl WaterGpu {
         let edge = ((x + 625.0) / 48.0).min((-150.0 - x) / 48.0)
             .min((z + 3620.0) / 64.0).min((-3110.0 - z) / 40.0);
         let w = edge.min((sea + 8.0 - eye.y) / 5.0).clamp(0.0, 1.0);
-        if w == 0.0 || !self.submerged.as_ref().is_some_and(|(_, f)| f.signed_at(eye.x as f64, eye.z as f64) > 0.0) {
+        if w == 0.0 || !self.water_optics || !self.submerged.as_ref().is_some_and(|(_, f)| f.signed_at(eye.x as f64, eye.z as f64) > 0.0) {
             return eye;
         }
         let anchor = glam::Vec3::new(-365.0 * scale, sea + 1.7, -3250.0 * scale);
@@ -1588,7 +1599,7 @@ impl WaterGpu {
     /// shore field) and deeper than `DIVE_METER_DEPTH_M` under mean sea level.
     pub(crate) fn eye_submerged(&self, cam: &Camera, mapped_wet: Option<bool>) -> bool {
         let sea = eo_water::SEA_LEVEL_Y as f32;
-        self.submerged.as_ref().is_some_and(|(_, field)| {
+        self.water_optics && self.submerged.as_ref().is_some_and(|(_, field)| {
             cam.eye.y < sea - DIVE_METER_DEPTH_M && mapped_wet.unwrap_or_else(|| field.signed_at(cam.eye.x as f64, cam.eye.z as f64) > 0.0)
         })
     }
@@ -1759,7 +1770,7 @@ impl WaterGpu {
             field: self.field_frame,
             extent: self.extent,
             // x: EO_WATER_DEBUG (1: foam / column / shore distance; 2: beach / surf / collar), 0 off
-            screen: [debug_mode(), crate::surf::hands_over(), self.features as f32, self.submerged.is_some() as u32 as f32], // y 1 while the surf strip draws (water_surf.wgsl `surf_cover`); z the shading features (`FEAT_*`); w 1 with the submerged camera's wave optics (`--water-optics`)
+            screen: [debug_mode(), crate::surf::hands_over(), self.features as f32, self.water_optics as u32 as f32], // y 1 while the surf strip draws (water_surf.wgsl `surf_cover`); z the shading features (`FEAT_*`); w 1 with the submerged camera's wave optics (`--water-optics`)
             flags: [st.copy as u32 as f32, probe.is_some() as u32 as f32, MASK_M, st.fft_ever as u32 as f32],
             sizes: [s[0] as f32, s[1] as f32, s[2] as f32, s[3] as f32],
             probe: { let p = probe.unwrap_or_default(); [p.x, p.y, p.z, BEACH_MASK_M] },
@@ -2642,4 +2653,176 @@ mod tests {
         let wrap_diff: f32 = (0..512).map(|y| (base[y * 512][0] as f32 - base[y * 512 + 511][0] as f32).abs()).sum::<f32>() / 512.0;
         assert!(wrap_diff < 25.0, "foam atlas horizontal wrap seam too large ({wrap_diff:.2})");
     }
+
+    #[test]
+    fn baseline_underwater_shader_validates_without_water_optics() {
+        use wgpu::naga;
+        let before_men = uw_fx_on(UW_FX_MENISCUS);
+        for optics in [false, true] {
+            for meniscus in [false, true] {
+                set_uw_fx(UW_FX_MENISCUS, meniscus);
+                let o = look::LookOptions { water_optics: optics, ..Default::default() };
+                let common = common_source(false, ShaderBits { features: FEAT_ALL, parts: eo_water::switches::ALL, debug: 0.0, optics });
+                let src = draw_source(&common, &o);
+                let want_opt = format!("const UW_OPTICS: bool = {optics};");
+                assert!(src.contains(&want_opt), "underwater shader must declare {want_opt}");
+                assert!(src.contains("fn uw_fs("), "underwater shader must always compile uw_fs");
+                let module = naga::front::wgsl::parse_str(&src)
+                    .unwrap_or_else(|e| panic!("optics={optics} meniscus={meniscus}: {}", e.emit_to_string(&src)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("optics={optics} meniscus={meniscus}: {}", e.emit_to_string(&src)));
+            }
+        }
+        set_uw_fx(UW_FX_MENISCUS, before_men);
+    }
+
+    #[test]
+    fn hull_impulses_track_real_velocity_and_bow_stern_wakes() {
+        let yaw = std::f32::consts::FRAC_PI_2; // bow pointing +X
+        let q = glam::Quat::from_rotation_y(yaw).to_array();
+        let moving0 = GpuHull {
+            pos: [10.0, -0.55, 20.0, 1.0],
+            rot: q,
+            ends: [-6.0, 6.0, 1.5, 7.0],
+            beam: [[1.0, 1.5, 2.0, 2.0], [2.0, 2.0, 1.5, 1.0], [0.5, 0.0, 0.0, 0.0]],
+        };
+        let moored0 = GpuHull {
+            pos: [40.0, -0.40, 20.0, 1.0],
+            rot: glam::Quat::IDENTITY.to_array(),
+            ends: [-4.0, 4.0, 1.2, 5.0],
+            beam: [[0.8, 1.2, 1.5, 1.5], [1.5, 1.5, 1.2, 0.8], [0.4, 0.0, 0.0, 0.0]],
+        };
+        let dt = 0.05f32;
+        let t0 = track_hulls(&[], &[moving0, moored0], dt);
+        assert_eq!(t0.len(), 2);
+        // Reorder the distance-sorted slice on the next frame while moving boat advances +X and heaves.
+        let moving1 = GpuHull { pos: [10.0 + 4.0 * dt, -0.55 + 0.3 * dt, 20.0, 1.0], ..moving0 };
+        let moored1 = GpuHull { pos: [40.0, -0.40 - 0.1 * dt, 20.0, 1.0], ..moored0 };
+        let t1 = track_hulls(&t0, &[moored1, moving1], dt);
+        assert_eq!(t1.len(), 2);
+        let imps = build_hull_impulses(&t1);
+        // Moving boat emits 2 impulses (bow + stern) first, moored boat emits 1 gentle heave impulse.
+        assert_eq!(imps.len(), 3, "expected bow + stern + moored impulses");
+        let bow = &imps[0];
+        let stern = &imps[1];
+        let moored = &imps[2];
+        assert!(bow.vel_s[0] > 2.5, "bow tracks real +X velocity ({:?})", bow.vel_s);
+        assert!(stern.vel_s[0] > 1.5, "stern tracks real +X velocity ({:?})", stern.vel_s);
+        assert!(bow.pos_r[0] > moving1.pos[0] + 4.0, "bow impulse sits forward along +X ({})", bow.pos_r[0]);
+        assert!(stern.pos_r[0] < moving1.pos[0] - 4.0, "stern impulse sits aft along -X ({})", stern.pos_r[0]);
+        assert!(moored.vel_s[0].abs() < 1e-4 && moored.vel_s[2].abs() < 1e-4, "moored boat stays horizontally stationary");
+        assert!(moored.vel_s[1] < -0.05, "moored boat carries downward heave ({})", moored.vel_s[1]);
+    }
+}
+
+/// Match hulls across frames by waterline dimensions & nearest position so distance-sorted
+/// hull slices produce stable real horizontal velocity and wave-heave rates.
+fn track_hulls(prev: &[TrackedHull], hulls: &[GpuHull], dt: f32) -> Vec<TrackedHull> {
+    let dt = dt.max(1e-3);
+    let mut used = vec![false; prev.len()];
+    let mut next = Vec::with_capacity(hulls.len());
+    for &h in hulls {
+        let mut best: Option<(usize, f32)> = None;
+        for (pi, p) in prev.iter().enumerate() {
+            if used[pi] {
+                continue;
+            }
+            let same_form = (p.hull.ends[0] - h.ends[0]).abs() < 0.25
+                && (p.hull.ends[1] - h.ends[1]).abs() < 0.25
+                && (p.hull.ends[3] - h.ends[3]).abs() < 0.25;
+            if !same_form {
+                continue;
+            }
+            let dx = h.pos[0] - p.hull.pos[0];
+            let dz = h.pos[2] - p.hull.pos[2];
+            let d2 = dx * dx + dz * dz;
+            if d2 < 36.0 && best.is_none_or(|(_, bd2)| d2 < bd2) {
+                best = Some((pi, d2));
+            }
+        }
+        let (vel, heave) = if let Some((pi, _)) = best {
+            used[pi] = true;
+            let p = &prev[pi];
+            let raw = [
+                (h.pos[0] - p.hull.pos[0]) / dt,
+                (h.pos[1] - p.hull.pos[1]) / dt,
+                (h.pos[2] - p.hull.pos[2]) / dt,
+            ];
+            let h_spd = raw[0].hypot(raw[2]);
+            if h_spd <= 25.0 && raw[1].abs() <= 8.0 {
+                let v = [
+                    p.vel[0] * 0.35 + raw[0] * 0.65,
+                    p.vel[1] * 0.35 + raw[1] * 0.65,
+                    p.vel[2] * 0.35 + raw[2] * 0.65,
+                ];
+                (v, v[1])
+            } else {
+                ([0.0; 3], 0.0)
+            }
+        } else {
+            ([0.0; 3], 0.0)
+        };
+        next.push(TrackedHull { hull: h, vel, heave });
+    }
+    next
+}
+
+fn build_hull_impulses(hulls: &[TrackedHull]) -> Vec<crate::liquid::LiquidImpulse> {
+    let mut order: Vec<usize> = (0..hulls.len()).collect();
+    // Prioritize moving hulls so active wakes are never crowded out by stationary moored boats.
+    order.sort_by(|&a, &b| {
+        let sa = hulls[a].vel[0].hypot(hulls[a].vel[2]);
+        let sb = hulls[b].vel[0].hypot(hulls[b].vel[2]);
+        sb.total_cmp(&sa)
+    });
+    let mut out = Vec::with_capacity((hulls.len() * 2).min(crate::liquid::MAX_IMPULSES));
+    for idx in order {
+        if out.len() >= crate::liquid::MAX_IMPULSES {
+            break;
+        }
+        let th = &hulls[idx];
+        let h = &th.hull;
+        let q = glam::Quat::from_array(h.rot);
+        let q = if q.length_squared() > 1e-6 { q.normalize() } else { glam::Quat::IDENTITY };
+        let fwd3 = q * glam::Vec3::Z;
+        let fwd_len = fwd3.x.hypot(fwd3.z);
+        let fwd = if fwd_len > 1e-4 { [fwd3.x / fwd_len, fwd3.z / fwd_len] } else { [0.0, 1.0] };
+        let mid_beam = h.beam[1][0].max(h.ends[3] * 0.32);
+        let h_spd = th.vel[0].hypot(th.vel[2]);
+        let heave = th.heave.clamp(-2.5, 2.5);
+        if h_spd > 0.25 {
+            let bow_off = h.ends[1] * 0.72;
+            let stern_off = h.ends[0] * 0.72;
+            let bow_r = (mid_beam * 0.68).clamp(0.65, 2.4);
+            let stern_r = (mid_beam * 0.88).clamp(0.85, 3.0);
+            let press = 0.14 * h_spd.min(5.0);
+            let bow_str = (0.48 + 0.22 * h_spd).clamp(0.48, 1.75);
+            out.push(crate::liquid::LiquidImpulse::new(
+                [h.pos[0] + fwd[0] * bow_off, h.pos[1], h.pos[2] + fwd[1] * bow_off],
+                bow_r,
+                [th.vel[0], heave - press, th.vel[2]],
+                bow_str,
+            ));
+            if out.len() < crate::liquid::MAX_IMPULSES {
+                let stern_str = (0.42 + 0.24 * h_spd).clamp(0.42, 1.65);
+                out.push(crate::liquid::LiquidImpulse::new(
+                    [h.pos[0] + fwd[0] * stern_off, h.pos[1], h.pos[2] + fwd[1] * stern_off],
+                    stern_r,
+                    [th.vel[0] * 0.65, heave - press * 1.25, th.vel[2] * 0.65],
+                    stern_str,
+                ));
+            }
+        } else {
+            let radius = (mid_beam.max(h.ends[3] * 0.36)).clamp(0.75, 2.8);
+            let str = (0.12 + heave.abs() * 0.85).clamp(0.12, 0.85);
+            out.push(crate::liquid::LiquidImpulse::new(
+                [h.pos[0], h.pos[1], h.pos[2]],
+                radius,
+                [th.vel[0], heave - 0.04, th.vel[2]],
+                str,
+            ));
+        }
+    }
+    out
 }

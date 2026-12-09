@@ -12,6 +12,7 @@ anyhow = "1.0.104"
 bytemuck = "1.25.2"
 eo-agents = { path = "../eo-agents" }
 eo-audio = { path = "../eo-audio" } # audio
+eo-builtin = { path = "../eo-builtin" } # the data tables' built-in copies (eo_data::tables, `--no-live-data`)
 eo-assets = { path = "../eo-assets" }
 eo-sim = { path = "../eo-sim" }
 eo-data = { path = "../eo-data" }

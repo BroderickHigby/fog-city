@@ -1213,13 +1213,18 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         let grime = clamp((g.s.rough - materials[in.material].params.x) / 0.4, 0.0, 1.0);
         sky_coat = 1.0;
         sky_coat_rough = mix(AG_CINE_COAT_ROUGH, AG_CINE_COAT_GRIME_ROUGH, grime);
-        if (SF_AAA_BRDF) {
+        if (SF_AAA_BRDF && !SF_REF_LOOKDEV) {
             // Tokuyoshi-Kaplanyan specular AA + grazing broadening on vehicle paint clearcoat
             // so curved fenders/panels never throw sub-pixel night streetlight fireflies.
             let graz = pow(1.0 - max(dot(g.n, g.v), 0.0), 3.0);
             let cr_base = max(sky_coat_rough, mix(0.085, 0.16, graz));
             sky_coat_rough = sqrt(min(cr_base * cr_base + min(0.5 * aaa_dn, 0.18), 1.0));
             g.s.rough = sqrt(min(g.s.rough * g.s.rough + min(0.5 * aaa_dn, 0.18), 1.0));
+        } else if (SF_AAA_BRDF && SF_REF_LOOKDEV) {
+            // (`--ref-lookdev`) Keep true mirror-gloss automotive clearcoat with tight normal-variance AA.
+            let cr_base = max(sky_coat_rough, 0.032);
+            sky_coat_rough = sqrt(min(cr_base * cr_base + min(0.28 * aaa_dn, 0.06), 1.0));
+            g.s.rough = sqrt(min(g.s.rough * g.s.rough + min(0.35 * aaa_dn, 0.10), 1.0));
         }
     }
     // (`--car-materials`) the cars' own materials and lamps: the surface and
@@ -1765,7 +1770,13 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         // Shade the upper half of wheels/tyres tucked inside the wheel well.
         occ = mix(1.0, 0.36, smoothstep(0.15, 0.85, (local.y - piv.y) / r));
     }
-    occ = min(occ, mix(1.0, 0.16, smoothstep(0.05, 0.65, -nb.y)));
+    occ = min(occ, mix(1.0, select(0.16, 0.10, SF_REF_LOOKDEV), smoothstep(select(0.05, -0.02, SF_REF_LOOKDEV), select(0.65, 0.52, SF_REF_LOOKDEV), -nb.y)));
+    if (SF_REF_LOOKDEV) {
+        // (`--ref-lookdev`) Grounded lower-body cavity & under-bumper self-occlusion so parked and
+        // moving cars anchor into dark contact shadows instead of glowing uniformly at the rocker line.
+        let ground_h = local.y - (piv.y - r);
+        occ = occ * mix(0.42, 1.0, smoothstep(0.08, 0.52, ground_h));
+    }
     (*g).s.ao = (*g).s.ao * clamp(occ, 0.0, 1.0);
     if (lamp != 0u) {
         // Lamps (lit as ag_lamp lights them): LED colours, the LEDs' structure.
@@ -1834,7 +1845,7 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         if (role != AG_ROLE_LIVERY) {
             (*g).s.metal = AG_CAR_FLAKE_METAL * flake;
         }
-        (*g).s.rough = ag_car_aa(max((*g).s.rough, 0.3), d.dn);
+        (*g).s.rough = ag_car_aa(max((*g).s.rough, select(0.3, 0.22, SF_REF_LOOKDEV)), d.dn);
         // the base coat's diffuse at the facades' class (as the street round it
         // is lit), its reflections and the lacquer's at the painted-metal class.
         sky_coat_env = ST_ENV_PAINTED_METAL;
@@ -1843,8 +1854,12 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
         // the base's); between the particles the lacquer stays a lacquer,
         // only a little hazier (not a glossy 0.35 lobe a lamp's highlight
         // would spread across the film).
-        sky_coat = 1.0 - AG_CAR_FILM_COVER * grime;
-        let coat = mix(mix(AG_CAR_COAT_NEW, AG_CAR_COAT_OLD, age), AG_CAR_COAT_FILMED, grime);
+        sky_coat = 1.0 - select(AG_CAR_FILM_COVER, 0.42, SF_REF_LOOKDEV) * grime;
+        let coat = select(
+            mix(mix(AG_CAR_COAT_NEW, AG_CAR_COAT_OLD, age), AG_CAR_COAT_FILMED, grime),
+            mix(mix(0.022, 0.056, age), 0.10, grime),
+            SF_REF_LOOKDEV,
+        );
         sky_coat_rough = ag_car_aa(mix(coat, AG_CAR_GLASS_COAT_ROUGH, wet * smoothstep(0.3, 0.8, nb.y)), d.dn);
         k.far = 1u;
         k.far_rough = ag_car_aa(sky_coat_rough, AG_CAR_FAR_AA * d.dn);
@@ -2218,6 +2233,12 @@ fn ag_car_finish(c_in: vec4<f32>, k: AgCar, world: vec3<f32>, g: AgSurf, local: 
             let u = ag_cf_cell_hash(local, px, 11.0);
             far = far * mix(1.0, select(0.25, 4.0, u < 0.2), k.fx.w * ag_cf_resolved(px));
         }
+// sf:GARAGE_LIGHTS+
+        if (SF_REF_LOOKDEV) {
+            // (`--ref-lookdev`) Attenuate far outdoor streetlamp reflections on parked cars inside covered garages.
+            far = far * gl_e_last;
+        }
+// sf:end
     }
     if (k.glass) {
         let a = max(c.a, 0.02);
@@ -2545,7 +2566,8 @@ fn ag_cf_grime(s: ptr<function, Surface>, local: vec3<f32>, nb: vec3<f32>, piv: 
     let lie = st_noise(local.xz / 0.5 + vec2<f32>(dirt * 7.0, 3.1));
     let film = dirt * AG_CF_DUST_COVER * smoothstep(0.5, 0.85, nb.y) * (0.6 + 0.8 * lie);
     let cover = clamp(max(max(band, wake), run) * AG_CF_FILM_COVER, 0.0, 1.0);
-    (*s).albedo = mix((*s).albedo, AG_CF_ROAD_FILM, cover);
+    let film_col = select(AG_CF_ROAD_FILM, AG_CF_ROAD_FILM * 0.32, SF_REF_LOOKDEV);
+    (*s).albedo = mix((*s).albedo, film_col, cover);
     (*s).albedo = mix((*s).albedo, WX_CAR_DUST, clamp(film, 0.0, 1.0));
     (*s).albedo = mix((*s).albedo, WX_CAR_GRIME, clamp(ring * WX_CAR_GRIME_COVER, 0.0, 1.0));
     // the film's haze on the lacquer follows the cover without its drips and streaks
@@ -2611,7 +2633,7 @@ fn ag_cf_paint(g: ptr<function, AgSurf>, k: ptr<function, AgCar>, local: vec3<f3
         sky_coat = sky_coat * (1.0 - 0.9 * failed);
     }
     // orange peel (a 4 mm ripple: under a pixel at the cards' distances) as the lacquer's wider lobe
-    sky_coat_rough = sky_coat_rough + AG_CF_PEEL_ROUGH;
+    sky_coat_rough = sky_coat_rough + select(AG_CF_PEEL_ROUGH, AG_CF_PEEL_ROUGH * 0.35, SF_REF_LOOKDEV);
     if (rain > 0.0) {
         // beads: their lenses where a pixel resolves them; a wider lobe and the lamps' speckle where not
         let unres = 1.0 - ag_cf_keep(AG_CF_BEAD_M, d.px);
@@ -2679,12 +2701,18 @@ fn ag_cf_light(c: vec4<f32>, k: AgCar, world: vec3<f32>, local: vec3<f32>, g: Ag
     let l = look.key_dir.xyz;
     if (k.fx.z > 0.0) {
         // the dust film: single scattering of the sky round it and the sun (its visibility as look_light found it)
-        let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, g.n.y * 0.5 + 0.5) + look.ambient.xyz;
+        var hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, g.n.y * 0.5 + 0.5) + look.ambient.xyz;
         let ct = dot(-l, g.v);
         let gg = AG_CF_HAZE_G;
         let hb = max(1.0 + gg * gg - 2.0 * gg * ct, 1e-4);
         let hg = (1.0 - gg * gg) / (hb * sqrt(hb));
-        let sun = look.key.xyz * lk_key_vis * max(dot(g.n, l), 0.0) * hg;
+        var sun = look.key.xyz * lk_key_vis * max(dot(g.n, l), 0.0) * hg;
+// sf:GARAGE_LIGHTS+
+        if (SF_REF_LOOKDEV) {
+            hemi = hemi * gl_e_last;
+            sun = sun * gl_e_last;
+        }
+// sf:end
         let veil = k.fx.z * (hemi * g.s.ao + sun) / LK_PI * (1.0 - ag_car_fog(world, g.m));
         o = vec4<f32>(o.rgb + veil, o.a); // (the glass's blend keeps it whole: `ag_car_finish` divides by the alpha)
     }

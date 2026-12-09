@@ -20,6 +20,7 @@ pub mod agents; // agents
 pub mod shader_src; // WGSL shader source loader (`--features disk-shaders`)
 mod agents_contact; // (`--car-contact`) the cars' occlusion of the street round them
 pub mod alloc;
+pub mod gpu_turn; // EO_GPU_GATE: processes take turns on the GPU (benches side by side)
 pub mod ambient; // the ambient volume (lighting)
 pub mod ambient_bake; // the ambient volume's sky-visibility bake (lighting)
 pub mod authored;
@@ -84,6 +85,7 @@ pub mod ground_level; // (`--ground-level`) houses that meet their street: the p
 pub mod window_optics; // the playable house's traced window optics (`--house-window-optics`)
 pub mod rooms;
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
+pub mod light_env; // (`EO_LIGHT_*`, `EO_FLOOR_*`, `EO_SURFACE_*`, `EO_EXPOSURE_EV`) global lighting, bounce & surface env controls
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
 pub mod canopy; // (`--light-balance`) the trees' crowns over the ground, for the occlusion pass
 pub mod radiance_cache; // cascaded world-space multi-bounce DDGI radiance cache (`--radiance-cache`)
@@ -98,7 +100,9 @@ pub mod rt_contact; // ray-traced contact grounding: near-field occlusion (`--rt
 pub mod garage_lights;
 pub mod garage_ceiling;
 pub mod garage_stalls;
+pub mod garage_clutter;
 pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
+pub mod shop_light_cache; // the shop lights' placement on disk (`<cache>/shop-lights/`, `--no-shop-light-cache`)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
 pub mod sky; // sky
@@ -145,7 +149,7 @@ pub const DRAW_ARGS_BYTES: u64 = 20;
 /// shadow depth begin/end, post begin/end, (surfaces) AO begin/end, then
 /// (occlusion) pyramid + late cull begin/end and late city pass begin/end.
 /// Post is the last pass executed whatever its slot.
-pub const QUERIES_PER_FRAME: u32 = 40; // +2 (Q_WIRE_OVERLAY, slots 38-39) // +4 (Q_WATER_PPR, Q_SCENE_METER, slots 34-37) // +2 (sky::Q_CLOUD_SHADOW, slots 32-33) // +10 (sky::Q_SKY_*, slots 22-31) // water: +4 (Q_WATER_FFT, Q_WATER) // facade: +2 for the scene probe (Q_PROBE) // surfaces: +2 for the AO pass (look::Q_AO); +4
+pub const QUERIES_PER_FRAME: u32 = 42; // +2 (Q_LIQUID_SIM, slots 40-41) // +2 (Q_WIRE_OVERLAY, slots 38-39) // +4 (Q_WATER_PPR, Q_SCENE_METER, slots 34-37) // +2 (sky::Q_CLOUD_SHADOW, slots 32-33) // +10 (sky::Q_SKY_*, slots 22-31) // water: +4 (Q_WATER_FFT, Q_WATER) // facade: +2 for the scene probe (Q_PROBE) // surfaces: +2 for the AO pass (look::Q_AO); +4
 /// timestamp slots of the pyramid + late cull pass and the late city pass.
 pub const Q_OCCLUSION: u32 = 12;
 pub const Q_LATE_DRAW: u32 = 14;
@@ -163,6 +167,8 @@ pub const Q_SCENE_METER: u32 = 36;
 /// before the scene meter and post). Untimed, its GPU time landed in the
 /// serial share of the next timed pass, the scene meter's (post's without it).
 pub const Q_WIRE_OVERLAY: u32 = 38;
+/// the unified dual-cascade 2D liquid SWE + micro-ripple compute pass (before the city pass).
+pub const Q_LIQUID_SIM: u32 = 40;
 /// Counter words (see cull.wgsl): opaque draws, blend draws, triangles, model
 /// parts drawn, model triangles, footprint stand-ins drawn, kit objects, kit
 /// triangles, street objects, street triangles, (occlusion) late opaque draws,
@@ -333,6 +339,7 @@ impl GpuContext {
     }
 
     pub fn new(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'_>>, options: GpuOptions) -> Result<Self> {
+        gpu_turn::on_open()?; // EO_GPU_GATE: wait for this process's turn on the GPU
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
@@ -1743,7 +1750,13 @@ impl Renderer {
                     // compile-time strip unreachable 650-line Hi-Z fragment SSR from `fs_rtg` to cut AGX
                     // register pressure (keeping `CITY_GENERAL` park-lake SSR and `CITY_SPECIAL` interior
                     // SSR intact, while `fs` above preserves full SSR for >420 m non-RT fallback).
-                    let can_strip = strip_frag_ssr_rt && class != look::CITY_SPECIAL;
+                    // Under `--garage-lights` with `--ref-lookdev` (or active `EO_*` light env), covered
+                    // garage decks skip RT reflection replacement (`rg_gl_skip`) and use full Hi-Z
+                    // `sky_sr_ssr` / `sky_sr_brushed` on `CITY_GENERAL`, so keep complex SSR intact.
+                    let keep_garage_ssr = class == look::CITY_GENERAL
+                        && look::shader_features().garage_lights
+                        && (crate::garage_lights::ref_lookdev() || crate::light_env::current().shader_active());
+                    let can_strip = strip_frag_ssr_rt && class != look::CITY_SPECIAL && !keep_garage_ssr;
                     if can_strip {
                         let mut rt_csrc = csrc
                             .replacen("const LK_FRAG_SSR_COMPLEX: bool = true;", "const LK_FRAG_SSR_COMPLEX: bool = false;", 1)
@@ -2064,6 +2077,9 @@ impl Renderer {
         let liquid_gpu = liquid::LiquidGpu::new(d);
         if look::shader_features().liquid_physics {
             look_gpu.set_liquid_textures(Some(&liquid_gpu.state_view), Some(&liquid_gpu.phase_view));
+            if look::shader_features().liquid_micro {
+                look_gpu.set_liquid_micro(Some(&liquid_gpu.micro_view));
+            }
             bytes.textures += liquid_gpu.bytes;
         }
         Ok(Self {
@@ -3027,7 +3043,7 @@ impl Renderer {
     /// quad draws as before.
     pub fn water_active(&self) -> bool {
         self.sample_count == 1 && !self.debug_ids && self.water.get().is_some_and(|w| {
-            w.on() && (self.compact || w.instanced() || (self.look.options.water_optics && w.fallback_dive()))
+            w.on() && (self.compact || w.instanced() || w.fallback_dive())
         })
     }
 
@@ -3201,7 +3217,7 @@ impl Renderer {
         let (prev_ug, ug) = self.look.sky.eval_underground(cam.eye, &frustum_planes(cam.view_proj()).map(|p| p.to_array()));
         let eff_water_active = self.water_active() && !ug.below_street;
         self.look.set_shadows_suppressed(ug.deep_enclosed);
-        if !self.compact && self.look.options.water_optics && let Some(w) = self.water.get() {
+        if !self.compact && let Some(w) = self.water.get() {
             w.locate_fallback_dive(cam);
         }
         if let Some(c) = &self.counts {
@@ -3425,6 +3441,7 @@ impl Renderer {
             let swell_hs = self.water.get().and_then(|w| w.plan()).map(|p| p.state.swell.hs as f32).unwrap_or(1.8);
             let clock = self.water_clock().max(self.look.sky.world_time());
             let boat_impulses = self.water.get().map(|w| w.hull_impulses()).unwrap_or_default();
+            self.liquid.set_micro_enabled(self.look.options.liquid_micro && look::shader_features().liquid_micro);
             let lq_rows = self.liquid.update(
                 queue,
                 cam,
@@ -3863,8 +3880,8 @@ impl Renderer {
         self.look.encode_sky_lights(enc, self.agents.get(), self.props.get(), ts);
         // lamp and headlight shadow maps from this frame's lights, before the city samples them (lighting).
         self.light_shadow.encode(enc, self, lts);
-        // unified 2D liquid SWE physics + phase memory compute substeps, before the city & water read them.
-        self.liquid.encode_compute(enc);
+        // unified 2D liquid SWE physics + phase memory + micro-ripple compute substeps, before the city & water read them.
+        self.liquid.encode_compute(enc, ts.map(|(q, b)| (q, b + Q_LIQUID_SIM)));
         self.cut_frame(enc); // (split finish) the culls, shadows, probes and lights finish on a worker
         let output = resolve.unwrap_or(color);
         let out_size = (output.texture().width(), output.texture().height());
@@ -4507,7 +4524,7 @@ impl Renderer {
             enc,
             output,
             ts,
-            water.filter(|_| self.look.options.water_optics).map(|w| (w, self.probe.front().0)),
+            water.map(|w| (w, self.probe.front().0)),
             photo_mode.as_ref(),
             cur_hdr.as_ref(),
             true,

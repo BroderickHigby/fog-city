@@ -1739,6 +1739,7 @@ pub(crate) struct PadIndex {
     hulls: Vec<(Vec<P2>, Vec<P2>, Vec<usize>, usize)>,
     cells: HashMap<(i64, i64), Vec<usize>>,
 }
+crate::world_cache::codec_struct!(PadIndex { hulls, cells });
 
 /// A walk point this far inside a pad's hull edge is on the pad (the mouths'
 /// own walks meet the hull's edge there).
