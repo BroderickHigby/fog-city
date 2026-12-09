@@ -121,7 +121,7 @@ def read_expectations(path: Path) -> list[Expect]:
     return out
 
 
-def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float]:
+def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float, bool]:
     meta = json.loads(
         subprocess.run(
             ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
@@ -129,7 +129,7 @@ def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float]:
         ).stdout
     )
     pkgs = {p["id"]: p for p in meta["packages"]}
-    cmd = ["cargo", "test", "--release", "--locked", "--no-run", "--message-format=json-render-diagnostics", *cargo_args]
+    cmd = ["cargo", "test", "--release", "--locked", "--no-run", "--no-fail-fast", "--message-format=json-render-diagnostics", *cargo_args]
     print("+ " + " ".join(cmd), flush=True)
     t0 = time.monotonic()
     proc = subprocess.Popen(cmd, cwd=native, stdout=subprocess.PIPE, text=True)
@@ -148,10 +148,11 @@ def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float]:
         kind = msg["target"]["kind"][0]
         target = "lib" if kind in ("lib", "rlib", "cdylib", "proc-macro") else f"{kind}:{msg['target']['name']}"
         binaries.append(Binary(pkg["name"], target, msg["executable"], Path(pkg["manifest_path"]).parent, pkg["version"]))
-    if proc.wait() != 0:
-        sys.exit(f"cargo test --no-run failed ({proc.returncode})")
+    # With --no-fail-fast a binary that does not build is reported and the
+    # others still run.
+    built_all = proc.wait() == 0
     binaries.sort(key=lambda b: (b.package, b.target))
-    return binaries, time.monotonic() - t0
+    return binaries, time.monotonic() - t0, built_all
 
 
 def run_binary(b: Binary, timeout: float, threads: int | None) -> Run:
@@ -350,7 +351,7 @@ def main() -> int:
 
     expects = read_expectations(args.expect)
     benches = {(e.package, e.target) for e in expects if e.outcome == "gpu-bench"}
-    binaries, build_s = build(cargo_args, args.workspace_dir)
+    binaries, build_s, built_all = build(cargo_args, args.workspace_dir)
     run_list = [b for b in binaries if (b.package, b.target) not in benches]
     skipped = [b for b in binaries if (b.package, b.target) in benches]
     if args.only:
@@ -362,6 +363,8 @@ def main() -> int:
     runs = [run_binary(b, args.timeout, args.test_threads) for b in run_list]
     run_s = time.monotonic() - t0
     problems, counts = check(runs, expects, skipped)
+    if not built_all:
+        problems.insert(0, "`cargo test --no-run` failed: a test binary did not build (the compiler's errors are in the log)")
     md = summary_md(runs, skipped, problems, counts, build_s, run_s, expects)
     print("\n" + md)
     if args.report:
