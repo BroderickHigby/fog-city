@@ -1204,6 +1204,7 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
     let (mut damage, mut excused, mut last_damage) = (0i64, 0i64, 0i64);
     let (mut unjams_seen, mut settle_until) = (sim.unjams, 0usize);
     let (mut prev_ahead, mut min_gap_at) = (f64::MAX, (0.0f64, 0.0f64));
+    let mut min_gap_what = String::new();
     let t0 = sim.steps;
     while sim.steps - t0 < (360.0 / DT) as usize {
         sim.step(StepInput::default())?;
@@ -1223,19 +1224,23 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
         // that drops by more than CUT_IN_M in one step is a car that pulled in or
         // crossed in front, not one the cab closed on
         let mut ahead = f64::MAX;
+        let mut ahead_what = String::new();
         if let (Some(c), Some(rt), true) = (sim.car(), sim.sh.agents.as_ref(), on_trip) {
             let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
-            for a in rt.snapshot().iter() {
+            // (the cars: a person at the kerb beside the cab's nose is not a car ahead)
+            for a in rt.snapshot().iter().filter(|a| rt.is_vehicle_model(a.model)) {
                 let (dx, dz) = (f64::from(a.pos[0]) - c.x, f64::from(a.pos[2]) - c.z);
                 let along = dx * fx + dz * fz;
                 // (centre to centre less a car length, as the gap keeper reads it)
-                if along > 1.0 && along < 20.0 && (dx * fz - dz * fx).abs() < 1.7 {
-                    ahead = ahead.min(along - CAR_LENGTH_M);
+                if along > 1.0 && along < 20.0 && (dx * fz - dz * fx).abs() < 1.7 && along - CAR_LENGTH_M < ahead {
+                    ahead = along - CAR_LENGTH_M;
+                    ahead_what = format!("{} at {along:.1} m ahead, {:.1} m aside, {:.1} m/s", rt.model_name(a.model).unwrap_or_default(), dx * fz - dz * fx, a.speed);
                 }
             }
             if closing && ahead < min_gap.0 && prev_ahead - ahead < CUT_IN_M {
                 min_gap = (ahead, c.x, c.z);
                 min_gap_at = (sim.steps as f64 * DT, c.speed);
+                min_gap_what = ahead_what.clone();
             }
         }
         prev_ahead = ahead;
@@ -1299,6 +1304,7 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
     sim.check("among traffic", sim.sh.agents.is_none() || traffic_max > 0, format!("{traffic_max} moving agents near the cab"));
     // the gap keeper: up behind the traffic, never into it
     if sim.sh.agents.is_some() {
+        sim.note(&format!("least gap: {min_gap_what}"));
         sim.check("Ride Along came up behind a car ahead", min_gap.0 < FOLLOWED_M, format!("the least gap to a car ahead {:.1} m", min_gap.0));
         sim.check("Ride Along keeps a gap to the car ahead, no contact", min_gap.0 >= MIN_GAP_M && damage == 0, format!("least bumper gap {:.2} m at ({:.0}, {:.0}), {:.1} s, cab {:.1} m/s (at least {MIN_GAP_M} m), damage {damage} cents ({excused} cents just after a traffic restart, not counted)", min_gap.0, min_gap.1, min_gap.2, min_gap_at.0, min_gap_at.1));
     }
@@ -3909,6 +3915,26 @@ fn drives(sim: &mut Sim) -> Result<()> {
             }
         }
         sim.note(&format!("drive {start}: {metres:.0} m, {frames} frames in {:.0} s", (sim.steps - t0) as f64 * DT));
+        if frames < DR_FRAMES {
+            // (stopped short: what stands round the cab, for the log)
+            if let (Some(c), Some(rt)) = (sim.car(), sim.sh.agents.as_ref()) {
+                let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
+                let mut near: Vec<_> = rt
+                    .snapshot()
+                    .iter()
+                    .filter(|a| rt.is_vehicle_model(a.model))
+                    .map(|a| {
+                        let (dx, dz) = (f64::from(a.pos[0]) - c.x, f64::from(a.pos[2]) - c.z);
+                        (dx.hypot(dz), dx * fx + dz * fz, dx * fz - dz * fx, rt.model_name(a.model).unwrap_or_default(), a.speed)
+                    })
+                    .filter(|n| n.0 < 9.0)
+                    .collect();
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for n in near.iter().take(4) {
+                    sim.note(&format!("  near the cab: {} {:.1} m ahead, {:.1} m aside, {:.1} m/s", n.3, n.1, n.2, n.4));
+                }
+            }
+        }
         sim.check(&format!("{start}: Ride Along kept driving"), !left_mode, if left_mode { "Ride Along switched off or the player left the cab".into() } else { "on".to_string() });
         if frames < DR_FRAMES {
             short.push(start);

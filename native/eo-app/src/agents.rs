@@ -1819,6 +1819,16 @@ impl AgentRuntime {
 
     /// Fit any player vehicle collider whose rendered body has measured mirror-trimmed
     /// chassis bounds in `Library`. Idempotent once fitted per vehicle slot.
+    /// (fog evals) Library model `id` is a vehicle (not a person or a prop).
+    pub fn is_vehicle_model(&self, id: u32) -> bool {
+        self.lib.as_deref().and_then(|l| l.models.get(id as usize)).is_some_and(|m| m.class == eo_agents::CLASS_VEHICLE)
+    }
+
+    /// (fog evals) The name of library model `id`.
+    pub fn model_name(&self, id: u32) -> Option<String> {
+        self.lib.as_deref()?.meta.model_names.get(id as usize).cloned()
+    }
+
     /// (`fog_taxi` eval) The body the player's car `idx` is drawn with, when the library holds it.
     pub fn drawn_vehicle_body(&self, visual: &PlayerVisual, idx: usize, car: &eo_player::vehicle::Vehicle) -> Option<String> {
         let lib = self.lib.as_deref()?;
@@ -1853,6 +1863,7 @@ impl AgentRuntime {
         let y = cw.surface_beside(player.character.feet(), x, z);
         let datum = glam::DVec3::new(x, y, z);
         if let Some(lib) = self.lib.as_deref()
+            && !keeps_spec_chassis(body)
             && let Some(model_id) = lib.model(body)
             && let Some(geom) = lib.vehicle_chassis_geometry(model_id, eo_data::groundscale::vehicles() as f32)
         {
@@ -2857,6 +2868,12 @@ impl PlayerVisual {
     }
 }
 
+/// (`--taxi`) The taxi keeps its spec's chassis, the one a live race's server builds:
+/// its livery is not paint, so a fit to the mesh would put the sill on the stripes.
+fn keeps_spec_chassis(body: &str) -> bool {
+    body == eo_player::vehicle::VehicleModel::Taxi.body()
+}
+
 pub fn fit_player_vehicles_with_lib(
     lib: &Library,
     visual: &mut PlayerVisual,
@@ -2871,9 +2888,7 @@ pub fn fit_player_vehicles_with_lib(
         if visual.fitted_chassis[k].as_deref() == Some(body.as_str()) {
             continue;
         }
-        // (`--taxi`) the taxi keeps its spec's chassis, the one a live race's server builds:
-        // its livery is not paint, so a fit to the mesh would put the sill on the stripes
-        if body == eo_player::vehicle::VehicleModel::Taxi.body() {
+        if keeps_spec_chassis(&body) {
             visual.fitted_chassis[k] = Some(body);
             continue;
         }
