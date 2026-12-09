@@ -827,6 +827,12 @@ pub struct SkyUniform {
     atmo_g: [f32; 4],
 }
 
+/// The resolve's source after the common look source: (`// sf:ESCALATORS`) the running belts'
+/// step motion (escalators.rs `wgsl_motion`), then sky_resolve.wgsl, with the frame's features.
+pub(crate) fn resolve_source(common: &str) -> String {
+    format!("{common}\n{}\n{}", crate::look::sf_select(&crate::escalators::wgsl_motion()), crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl")))
+}
+
 /// The aerial-perspective volume: texels (azimuth about the sun, elevation, distance) and reach.
 pub const AP_SIZE: [u32; 3] = [32, 32, 32];
 pub const AP_REACH_KM: f32 = 40.0;
@@ -1691,7 +1697,7 @@ impl SkyGpu {
                 entry(14, fs, t2(false)),
             ],
         });
-        let rm = module("sky_resolve.wgsl", format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"))));
+        let rm = module("sky_resolve.wgsl", resolve_source(&common));
         let resolve_pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sky-resolve"),
             layout: Some(&layout("sky-resolve-layout", &resolve_bgl)),
@@ -4338,7 +4344,7 @@ mod tests {
                         }
                     }
                 }
-                let rs_src = format!("{common}\n{}", crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl")));
+                let rs_src = resolve_source(&common);
                 let (rm, _) = validate_wgsl(&format!("sky_resolve ({name})"), &rs_src);
                 assert!(rm.entry_points.iter().any(|e| e.name == "resolve_fs"));
             });
@@ -4397,7 +4403,7 @@ mod tests {
                 let selected = crate::look::sf_select(crate::wgsl!("sky_resolve.wgsl"));
                 assert_eq!(selected.contains("let taa_polish_on"), expect_polish, "{label}");
                 assert_eq!(selected.contains("let jit_px ="), expect_taau, "{label}");
-                let src = format!("{common}\n{selected}");
+                let src = resolve_source(&common);
                 let (m, _) = validate_wgsl(&format!("sky_resolve ({label})"), &src);
                 assert!(m.entry_points.iter().any(|e| e.name == "resolve_fs"), "{label}");
             });

@@ -1041,7 +1041,12 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 }
             }
             // Always jitter-compensated camera reprojection so static high/hyper frames never blur.
-            let pc = skyu.prev_vp * vec4<f32>(skyu.eye.xyz + re_rel, 1.0);
+            var prev_world = skyu.eye.xyz + re_rel;
+// sf:TAA_POLISH&ESCALATORS+
+            // (`--subway`) a running escalator's step was a frame's run back along its belt
+            prev_world = esc_prev_point(prev_world, skyu.wet.w, skyu.taa.w);
+// sf:TAA_POLISH+
+            let pc = skyu.prev_vp * vec4<f32>(prev_world, 1.0);
             let puv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
             let cc = skyu.vp * vec4<f32>(skyu.eye.xyz + re_rel, 1.0);
             let cur_uv = vec2<f32>(cc.x / cc.w * 0.5 + 0.5, 0.5 - cc.y / cc.w * 0.5);
@@ -1127,7 +1132,12 @@ fn resolve_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var prev_uv: vec2<f32>;
     var moving = 0.0;
     if (v.x > 1000.0) {
-        let pc = skyu.prev_vp * vec4<f32>(skyu.eye.xyz + rel, 1.0);
+        var prev_world = skyu.eye.xyz + rel;
+// sf:ESCALATORS+
+        // (`--subway`) a running escalator's step was a frame's run back along its belt
+        prev_world = esc_prev_point(prev_world, skyu.wet.w, skyu.taa.w);
+// sf:end
+        let pc = skyu.prev_vp * vec4<f32>(prev_world, 1.0);
         prev_uv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
         if (SF_CAM_RESOLVE) {
             // (`--camera-resolve`) the camera's motion of the point alone, without this frame's
