@@ -55,6 +55,7 @@ mod boarding_bench;
 mod bicycle_bench;
 mod handling_bench;
 mod vehicle_scenes;
+mod tap_bench; // the scripted Jump taps at 144 and 240 fps (`--segments jump_taps`, `--latch-taps`)
 mod swim_bench; // the scripted swims (`--segments swim_cove,swim_kelp,swim_surf,swim_channel,swim_reef`)
 mod swim_surge; // (`--swim-surge`) the beach surf's push on a swimmer
 mod swim_water; // what the `--swim-*` switches read from the drawn world
@@ -2743,6 +2744,13 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let capture_dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
         let (report, ok) = swim_bench::run(name, args, opts, &world, &mut gpu_state, &mut agents_rt, &mut props_rt, &mut visual, &capture_dir)?;
         verdicts.push((name, ok));
+        reports.push(report);
+    }
+    // (`--latch-taps`) the scripted Jump taps (tap_bench.rs), only when `--segments` names them
+    if opts.segments.as_ref().is_some_and(|only| only.iter().any(|s| s == tap_bench::ROUTE)) {
+        let latch = game_switch(&std::env::args().collect::<Vec<_>>(), "latch-taps");
+        let (report, ok) = tap_bench::run(args, opts, &world, walk.path[0], latch)?;
+        verdicts.push((tap_bench::ROUTE, ok));
         reports.push(report);
     }
     let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
