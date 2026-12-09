@@ -609,6 +609,33 @@ impl SurfaceTile {
 pub const GROUND_OPENING_DEPTH_M: f64 = 2.0;
 
 static GROUND_OPENINGS: std::sync::RwLock<Vec<Vec<[f64; 2]>>> = std::sync::RwLock::new(Vec::new());
+static SITE_OPENINGS: std::sync::RwLock<Vec<Vec<[f64; 2]>>> = std::sync::RwLock::new(Vec::new());
+static SITE_DRIVEWAYS: std::sync::RwLock<Vec<SiteDriveway>> = std::sync::RwLock::new(Vec::new());
+
+/// Sentinel `RampWin::node` tag identifying a surveyed `SiteDriveway` curb cut.
+pub const SITE_DRIVEWAY_NODE: usize = usize::MAX - 2;
+
+/// A surveyed commercial or site driveway cut along a facing curbed street
+/// (for example the Lincoln Way entry of `--gas-station`), registered before
+/// `plan::build_plan`. Empty by default (zero effect when no site registers one).
+#[derive(Clone, Copy, Debug)]
+pub struct SiteDriveway {
+    /// Centre of the driveway opening at the site property line, world XZ metres.
+    pub centre: [f64; 2],
+    /// Unit outward normal pointing from the site toward the facing street kerb, world XZ.
+    pub normal: [f64; 2],
+    /// Lowered curb opening width at the gutter line (metres, read from `eo_data::CaStandards`).
+    pub width_m: f64,
+    /// Optional world XZ endpoints along the site boundary over which the street's poured
+    /// concrete sidewalk frontage extends flush to the site opening.
+    pub frontage_range: Option<[[f64; 2]; 2]>,
+    /// Site slab height above `ground + road_lift` at the property boundary (metres).
+    pub site_edge_lift_m: f64,
+    /// Optional adjacent bus-zone red curb + concrete bus pad span along the same street kerb
+    /// (`[start_xz, end_xz]` in world metres, plus pad width in metres from `CaStandards`),
+    /// automatically trimmed clear of the driveway flares.
+    pub bus_zone: Option<([[f64; 2]; 2], f64)>,
+}
 
 /// Open the street surface over underground decks: a subway station's
 /// stairwells down from the sidewalk (eo-landmarks `subway_deck::opening_rings`,
@@ -624,6 +651,31 @@ pub fn set_ground_openings(rings: Vec<Vec<[f64; 2]>>) {
 /// The street-surface openings `set_ground_openings` set.
 pub fn ground_openings() -> Vec<Vec<[f64; 2]>> {
     GROUND_OPENINGS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Open the street surface and terrain over a hand-built site's lot (for
+/// example `--gas-station`), clipping every street layer inside the lot
+/// polygon — including lot-internal service carriageways and markings — while
+/// leaving the surrounding public streets, sidewalks and driveway aprons intact.
+/// Empty by default (zero effect when no hand-built site claims a lot).
+pub fn set_site_openings(rings: Vec<Vec<[f64; 2]>>) {
+    *SITE_OPENINGS.write().unwrap_or_else(|e| e.into_inner()) = rings;
+}
+
+/// The full-site openings `set_site_openings` set.
+pub fn site_openings() -> Vec<Vec<[f64; 2]>> {
+    SITE_OPENINGS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Register surveyed commercial/site driveway curb cuts (`--gas-station`, etc.)
+/// before `plan::build_plan`. Empty by default (zero effect on standard runs).
+pub fn set_site_driveways(cuts: Vec<SiteDriveway>) {
+    *SITE_DRIVEWAYS.write().unwrap_or_else(|e| e.into_inner()) = cuts;
+}
+
+/// The site driveway curb cuts `set_site_driveways` set.
+pub fn site_driveways() -> Vec<SiteDriveway> {
+    SITE_DRIVEWAYS.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub struct StreetWorld {
@@ -653,6 +705,8 @@ pub struct StreetWorld {
     road_openings: Arc<road_openings::RoadOpenings>,
     /// The street surface's openings over underground decks (`set_ground_openings`), on this world's ground.
     ground_openings: std::sync::OnceLock<road_openings::RoadOpenings>,
+    /// Full-site openings for hand-built lots (`set_site_openings`), refreshed on demand.
+    site_openings: std::sync::RwLock<Option<Arc<road_openings::RoadOpenings>>>,
     driveway_openings: HashMap<usize, road_openings::RoadOpenings>,
     divided_carriageways: HashMap<String, road_openings::RoadOpenings>,
     pavement_overlap: pavement_overlap::PavementOverlap,
@@ -949,6 +1003,7 @@ impl StreetWorld {
             mesh_cache: tile_cache::TileCache::new(MESH_CACHE_BYTES),
             road_openings: Arc::default(),
             ground_openings: std::sync::OnceLock::new(),
+            site_openings: std::sync::RwLock::new(None),
             driveway_openings: HashMap::new(),
             divided_carriageways: HashMap::new(),
             pavement_overlap: Default::default(),
@@ -1099,16 +1154,9 @@ impl StreetWorld {
         self.terrain.ground(x, z)
     }
 
-    /// The street surface's openings (`ground_openings()`), as clip volumes
-    /// round this world's ground: each ring's cross-sections (corners k and
-    /// n-1-k, `set_ground_openings`), a volume between each two in turn, from
-    /// `GROUND_OPENING_DEPTH_M` under the ground to as far over it, so the
-    /// sidewalk, kerb and verge faces inside are left out
-    /// (`TileMesh::open_roadways`: every layer but the carriageway's and the
-    /// markings'), and the street ground's (`ground_overlay`).
-    fn build_ground_openings(&self) -> road_openings::RoadOpenings {
+    fn build_openings_from(&self, rings: &[Vec<[f64; 2]>]) -> road_openings::RoadOpenings {
         let mut out = road_openings::RoadOpenings::default();
-        for (k, ring) in ground_openings().iter().enumerate() {
+        for (k, ring) in rings.iter().enumerate() {
             let n = ring.len();
             if n < 4 || n % 2 != 0 {
                 continue;
@@ -1120,6 +1168,40 @@ impl StreetWorld {
             }
         }
         out
+    }
+
+    /// The street surface's openings (`ground_openings()`), as clip volumes
+    /// round this world's ground: each ring's cross-sections (corners k and
+    /// n-1-k, `set_ground_openings`), a volume between each two in turn, from
+    /// `GROUND_OPENING_DEPTH_M` under the ground to as far over it, so the
+    /// sidewalk, kerb and verge faces inside are left out
+    /// (`TileMesh::open_roadways`: every layer but the carriageway's and the
+    /// markings'), and the street ground's (`ground_overlay`).
+    fn build_ground_openings(&self) -> road_openings::RoadOpenings {
+        self.build_openings_from(&ground_openings())
+    }
+
+    pub(crate) fn site_openings_vol(&self) -> Arc<road_openings::RoadOpenings> {
+        if let Some(v) = self.site_openings.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            return Arc::clone(v);
+        }
+        let built = Arc::new(self.build_openings_from(&site_openings()));
+        let mut guard = self.site_openings.write().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(guard.get_or_insert(built))
+    }
+
+    /// Rebuild cached site openings (`set_site_openings`) and clear tile caches
+    /// so every drawn and collision tile reflects the updated lot boundary, even
+    /// when `surface_at` was sampled before the opening was registered.
+    pub fn refresh_site_openings(&self) {
+        *self.site_openings.write().unwrap_or_else(|e| e.into_inner()) = None;
+        self.surface_cache.clear();
+        self.mesh_cache.clear();
+        self.paving_cache.clear();
+        self.drawn_cache.clear();
+        self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
+        self.switchback_tile_candidates.lock().unwrap().clear();
     }
 
     /// (`--street-tapers`) The half-width run `ei` is drawn at, at arc length
@@ -1986,7 +2068,7 @@ impl StreetWorld {
         if e.structure_ends.iter().any(Option::is_some) || !e.structure_ramps.is_empty() {
             self.raise_stub(e, &stations, &mut datums);
         }
-        driveway::insert_curb_stations(&e.driveway_cuts, &mut stations, &mut datums);
+        driveway::insert_curb_stations(&e.driveway_cuts, &e.site_frontage_spans, &e.bus_zone_spans, &mut stations, &mut datums);
         let u_pos = e.half + if e.walks[0] >= o.min_sidewalk_width { e.walks[0] } else { 0.0 };
         let u_neg = e.half + if e.walks[1] >= o.min_sidewalk_width { e.walks[1] } else { 0.0 };
         let ex: Vec<(f64, f64, f64, f64)> = stations
@@ -2180,6 +2262,7 @@ impl StreetWorld {
         // the car parks after the street surfaces are resolved: they lie on the
         // drawn ground, apart from the streets, and change none of them
         self.draw_lots(key, &mut m);
+        m.open_site(&self.site_openings_vol());
         m
     }
 
@@ -2199,6 +2282,7 @@ impl StreetWorld {
         }
         mesh.open_roadways(&self.road_openings);
         mesh.open_roadways(self.ground_openings.get_or_init(|| self.build_ground_openings()));
+        mesh.open_site(&self.site_openings_vol());
     }
 
     fn street_tile(&self, key: (i32, i32), with_edges: bool) -> TileMesh {
