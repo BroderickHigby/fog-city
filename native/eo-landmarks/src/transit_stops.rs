@@ -192,7 +192,7 @@ impl Zip {
 }
 
 /// One CSV line's fields (RFC 4180 quoting; GTFS files are CSV).
-fn csv_fields(line: &str) -> Vec<String> {
+pub(crate) fn csv_fields(line: &str) -> Vec<String> {
     let mut out = vec![];
     let mut cur = String::new();
     let mut quoted = false;
@@ -213,7 +213,7 @@ fn csv_fields(line: &str) -> Vec<String> {
 }
 
 /// A CSV text's header index and its rows.
-fn csv(text: &str) -> (std::collections::HashMap<String, usize>, impl Iterator<Item = Vec<String>> + '_) {
+pub(crate) fn csv(text: &str) -> (std::collections::HashMap<String, usize>, impl Iterator<Item = Vec<String>> + '_) {
     let mut lines = text.lines();
     let head = lines.next().map(|h| csv_fields(h.trim_start_matches('\u{feff}'))).unwrap_or_default();
     let idx = head.into_iter().enumerate().map(|(i, k)| (k.trim().to_string(), i)).collect();
