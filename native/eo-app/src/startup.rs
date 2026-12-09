@@ -116,18 +116,30 @@ pub fn release_street_tiles(settled: bool) {
         return;
     }
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-    let Some((sw, since)) = held.as_ref() else { return };
+    let Some((_, since)) = held.as_ref() else { return };
     let held_s = since.elapsed().as_secs_f64();
     if !settled && held_s < TILE_HOLD_MAX_S {
         return;
     }
-    let before = sw.tile_caches_line();
-    sw.set_tile_caches_loading(false);
-    eprintln!(
-        "startup: street tile caches to the play budgets at {:.0} ms ({}, held {held_s:.0} s): {before}",
-        at_ms(Instant::now()),
-        if settled { "streaming settled" } else { "held too long" }
-    );
-    *held = None;
+    let Some((sw, _)) = held.take() else { return };
     HOLDING.store(false, std::sync::atomic::Ordering::Relaxed);
+    drop(held);
+    let why = if settled { "streaming settled" } else { "held too long" };
+    // Off the caller's thread (the render thread's pump): the cut forgets
+    // thousands of tiles and frees gigabytes, which is no frame's work.
+    let release = move |sw: std::sync::Arc<eo_street::StreetWorld>| {
+        let before = sw.tile_caches_line();
+        let t = Instant::now();
+        sw.set_tile_caches_loading(false);
+        eprintln!(
+            "startup: street tile caches to the play budgets at {:.0} ms ({why}, held {held_s:.0} s; {:.1} ms on {}): {before}",
+            at_ms(t),
+            t.elapsed().as_secs_f64() * 1e3,
+            std::thread::current().name().unwrap_or("an unnamed thread")
+        );
+    };
+    let on_thread = sw.clone();
+    if std::thread::Builder::new().name("street-tile-release".into()).spawn(move || release(on_thread)).is_err() {
+        release(sw);
+    }
 }
