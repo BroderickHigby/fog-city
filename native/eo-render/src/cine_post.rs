@@ -3183,7 +3183,9 @@ mod tests {
                 assert!(c.entry_points.iter().any(|e| e.name == entry), "{entry}");
             }
             // the resolve leaves the distances in its alpha for the depth of field.
-            let r = format!("{}\n{}", crate::look::look_common_source(), crate::wgsl!("sky_resolve.wgsl"));
+            // (with the escalators' step motion in front, as sky.rs `resolve_source`: the raw
+            // resolve calls `esc_prev_point` inside its `sf:ESCALATORS` blocks)
+            let r = format!("{}\n{}\n{}", crate::look::look_common_source(), crate::escalators::wgsl_motion(), crate::wgsl!("sky_resolve.wgsl"));
             assert!(r.contains("const SF_CAMERA: bool = true;"));
             // (`--camera-resolve`) its resolve follows its bit.
             assert!(r.contains(&format!("const SF_CAM_RESOLVE: bool = {};", bits & CAM_BIT_RESOLVE != 0)));
