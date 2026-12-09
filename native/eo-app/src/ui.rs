@@ -729,6 +729,8 @@ impl Flags {
                 "--ui" => {}
                 // (off by default) game-lane switches read from the raw line (play.rs `game_switch`)
                 "--latch-taps" | "--no-latch-taps" | "--play-hud" | "--no-play-hud" => {}
+                // (`--capture-ui hud-play`) read from the raw line by `HudBackdrop::from_env`
+                "--hud-backdrop" | "--hud-geo" => drop(val()?),
                 "--ui-bench" => mode = Mode::Bench,
                 "--capture-ui" => {
                     let v = val()?;
@@ -1204,12 +1206,48 @@ fn offscreen(ctx: &GpuContext, w: u32, h: u32) -> Offscreen {
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
     });
     let srgb = color.create_view(&Default::default());
     let unorm = color.create_view(&wgpu::TextureViewDescriptor { format: Some(wgpu::TextureFormat::Rgba8Unorm), ..Default::default() });
     Offscreen { color, srgb, unorm }
+}
+
+/// (`--capture-ui hud-play --hud-backdrop FRAME.png --hud-geo LAT,LON,HEADING_DEG,HOUR`) The HUD
+/// over a frame already captured in the play look (a `--shots` or `--scene-cards` PNG of the
+/// same size), at that frame's eye: the frame's pixels are kept wherever the HUD draws nothing.
+struct HudBackdrop {
+    rgba: Vec<u8>,
+    w: u32,
+    h: u32,
+    lat: f64,
+    lon: f64,
+    heading_deg: f64,
+    hour: f64,
+}
+
+impl HudBackdrop {
+    fn from_env() -> Result<Option<Self>> {
+        let raw: Vec<String> = std::env::args().collect();
+        let after = |f: &str| raw.iter().position(|s| s == f).and_then(|i| raw.get(i + 1)).cloned();
+        let Some(path) = after("--hud-backdrop") else { return Ok(None) };
+        let geo = after("--hud-geo").ok_or_else(|| anyhow!("--hud-backdrop needs --hud-geo LAT,LON,HEADING_DEG,HOUR"))?;
+        let v: Vec<f64> = geo.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
+        anyhow::ensure!(v.len() == 4, "--hud-geo LAT,LON,HEADING_DEG,HOUR");
+        let mut d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path)?));
+        d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut r = d.read_info()?;
+        let mut buf = vec![0; r.output_buffer_size().ok_or_else(|| anyhow!("{path}: too large"))?];
+        let info = r.next_frame(&mut buf)?;
+        let px = (info.width * info.height) as usize;
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => buf[..px * 4].to_vec(),
+            png::ColorType::Rgb => buf[..px * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+            other => anyhow::bail!("{path}: colour type {other:?}"),
+        };
+        Ok(Some(Self { rgba, w: info.width, h: info.height, lat: v[0], lon: v[1], heading_deg: v[2], hour: v[3] }))
+    }
 }
 
 fn clear(enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
@@ -1394,11 +1432,13 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let (cw, ch) = (args.width.max(320), args.height.max(240));
     let off = offscreen(&ctx, cw, ch);
+    // (`hud-play --hud-backdrop`) the frame given is the 3D: no world to load for it
+    let backdrop_given = std::env::args().any(|a| a == "--hud-backdrop");
     let want_3d = list.iter().any(|s| {
         s.starts_with("title")
             || s == "loading"
             || s.starts_with("settings")
-            || s.starts_with("hud")
+            || (s.starts_with("hud") && !(s == "hud-play" && backdrop_given))
             || s.starts_with("photo")
             || s.starts_with("pause")
             || s.starts_with("map")
@@ -1429,6 +1469,10 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
     // the map's layers as the run starts them: each map screen starts from these (the
     // player's choice otherwise holds across the screens of one capture)
     let map_layers_start = ui.map_layers();
+    let backdrop = HudBackdrop::from_env()?;
+    if let Some(b) = &backdrop {
+        anyhow::ensure!((b.w, b.h) == (cw, ch), "--hud-backdrop is {}x{}, the capture {cw}x{ch}", b.w, b.h);
+    }
     for name in list {
         let t0 = 100.0;
         ui.set_time(t0);
@@ -1661,7 +1705,14 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
                 let raw: Vec<String> = std::env::args().collect();
                 ui.settings.player.hud_visibility =
                     if crate::play::game_switch(&raw, "play-hud") { eo_ui::settings::PLAY_HUD_VISIBILITY } else { "off" }.into();
-                cam_kind = Some("street");
+                if let Some(b) = &backdrop {
+                    // the frame's own eye and hour; no 3D drawn here (the frame is the 3D)
+                    ui.hud.player = gf.plan_xz(b.lat, b.lon).map(|v| v as f32);
+                    ui.hud.heading = b.heading_deg.to_radians() as f32;
+                    ui.hud.hour = b.hour as f32;
+                } else {
+                    cam_kind = Some("street");
+                }
                 ui.set_screen_age(0.0);
             }
             "clipper" | "clipper-tap" | "clipper-ready" => {
@@ -1766,6 +1817,16 @@ fn capture(args: &Args, list: &[String], process_start: Instant) -> Result<()> {
             if ui.needs_backdrop_blur() {
                 ui.update_backdrop_from_texture(&ctx.device, &ctx.queue, &mut enc, &off.color, Some(&off.unorm));
             }
+        } else if let (Some(b), true) = (&backdrop, name == "hud-play") {
+            ctx.queue.write_texture(
+                off.color.as_image_copy(),
+                &b.rgba,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(b.w * 4), rows_per_image: Some(b.h) },
+                wgpu::Extent3d { width: b.w, height: b.h, depth_or_array_layers: 1 },
+            );
+            ui_frames(&ctx, &mut ui, age_t0, 3, cw, ch);
+            ui.set_time(age_t0 + 0.6);
+            ui.prepare(&ctx.device, &ctx.queue, &mut enc, cw, ch, &Input::default());
         } else {
             ui_frames(&ctx, &mut ui, age_t0, 3, cw, ch);
             clear(&mut enc, &off.unorm);
@@ -1936,6 +1997,11 @@ fn bench(args: &Args, process_start: Instant) -> Result<()> {
     let mut ui = make_ui(&ctx, &street.world.city, land.as_ref(), &paths, None, args.structures.is_some_and(|o| o.tunnels));
     let heading = yaw_of(street.heading);
     ui.hud = demo_hud(crate::bench::spawn(), heading);
+    if crate::play::game_switch(&std::env::args().collect::<Vec<_>>(), "play-hud") {
+        // (`--play-hud`) the HUD play draws: minimal, no weapon (the game has none)
+        ui.hud = HudState { player: ui.hud.player, heading, ..HudState::default() };
+        ui.settings.player.hud_visibility = eo_ui::settings::PLAY_HUD_VISIBILITY.into();
+    }
     ui.warm(&ctx.device, wgpu::TextureFormat::Rgba8Unorm);
     let cam = street.camera(0.0, 0.0, args.far, W as f32 / H as f32);
     settle(&ctx, &street.renderer, &street.world, &mut street.models, &cam, 600.0)?;
