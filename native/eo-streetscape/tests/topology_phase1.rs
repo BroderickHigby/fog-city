@@ -1,0 +1,832 @@
+//! Wave 2A (`topo-network`) integration tests verifying:
+//! 1. All 5 true cul-de-sac / non-merge preservation guards (`#6` §3):
+//!    - Explicit `cul_de_sac` / `noexit` 3.0 m from cross street
+//!    - Building-separated residential court (3.5 m across a building footprint)
+//!    - Hillside cliff dead end (3.5 m horizontal, 8.0 m vertical drop)
+//!    - Cross-modal boundaries (`motorway_link` <-> `residential`, `residential` <-> `footway`)
+//!    - Parallel frontage road / alley (`dot(approach_dir, to_target) < 0.25`)
+//! 2. Safe auto-merge closing converging `DeadEnd -> carriageway` kerb gaps (`<= 4.5 m`)
+//!    and facing `deg1-to-deg1` pairs (`<= 6.0 m`), plus `--no-auto-merge` kill switch and
+//!    Step 3b interior divided-boulevard T-anchor reconnection.
+//! 3. Generalized `LevelSeam` welding (`|y_upper - y_lower| <= 0.01 m`):
+//!    - 3+-leg ground junctions (Rincon I-80 / Presidio Pkwy style)
+//!    - Mid-block T-touchdowns & `L-1 <-> L0` tunnel portals (while never false-welding
+//!      a residential ground dead-end under an elevated mid-span viaduct!)
+//!    - Multi-level `L3 <-> L2 <-> L1 <-> L0` chains
+//!    - Real SF Octavia Blvd, Bayshore US-101, and Rincon I-80 sites
+//! 4. Tile-origin-invariant `corridor.id` across shifted halos & Phase I/II `CityStreetTopology`
+//!    with `build_tile_from_topology` and planar half-edge `corridor_enclosed_sides`.
+//! 5. `SlipLaneTriangle` (pork-chop), `DivergingDiamond` (DDI), and `MergeGore` vs `DivergeGore`
+//!    handoff preservation.
+//! 6. S0 `SourceWay::apply_osm_tags` and `SourceNetwork::from_sf_bundle` on real `public/data/sf/`.
+
+use eo_data::standards::Rulebook;
+use eo_data::street_contract::{BikeSeparationKind, RoundaboutKind};
+use eo_streetscape::heights::{ElevationSampler, FlatElevation, GridElevationSampler};
+use eo_streetscape::ingest::{
+    CurbZoneKind, GlobalFrame, LaneRoleHint, ParkingSideHint, PlacementHint, RailwayKind,
+    SourceNetwork, SourceOneway, SourceWay,
+};
+use eo_streetscape::network::{
+    JunctionKind, LevelSeamKind, clean_network_full, compute_planar_enclosed_sides,
+};
+use eo_streetscape::structures_handoff::GoreKind;
+use eo_streetscape::validate::validate_world;
+use eo_streetscape::{StreetscapeBuildOptions, StreetscapeWorld};
+use std::collections::{HashMap, HashSet};
+
+fn sf_net(name: &str) -> SourceNetwork {
+    SourceNetwork::empty(name, "us-ca-sf", GlobalFrame::at_lat_lon(37.778, -122.4194, 1.0))
+}
+
+/// Steep step-cliff terrain: flat `y = 10.0` for `x < 0.0`, sudden 8.0 m drop to `y = 2.0` for `x >= 0.0`.
+#[derive(Clone, Copy, Debug)]
+struct CliffTerrain {
+    cliff_x: f64,
+    high_y: f64,
+    low_y: f64,
+}
+
+impl ElevationSampler for CliffTerrain {
+    fn sample_ground(&self, x: f64, _z: f64) -> f64 {
+        if x < self.cliff_x {
+            self.high_y
+        } else {
+            self.low_y
+        }
+    }
+}
+
+/// Assert every `LevelSeam` in a solved `StreetscapeWorld` welds `|y_upper - y_lower| <= 0.01 m`.
+fn assert_all_level_seams_welded(label: &str, world: &StreetscapeWorld) {
+    for seam in &world.network.level_seams {
+        let y_upper_cl = world.heights.cluster_datums[seam.upper_cluster_idx];
+        let y_lower_cl = world.heights.cluster_datums[seam.lower_cluster_idx];
+        let dy_cl = (y_upper_cl - y_lower_cl).abs();
+        assert!(
+            dy_cl <= 0.01,
+            "{label}: seam {} ({:?}, L{}<->L{}) cluster datum step {:.4} m > 0.01 m",
+            seam.id,
+            seam.kind,
+            seam.upper_level,
+            seam.lower_level,
+            dy_cl
+        );
+
+        let prof_u = &world.heights.profiles[seam.upper_corridor_idx];
+        let y_u = if seam.upper_at_start {
+            *prof_u.datums_y.first().unwrap()
+        } else {
+            *prof_u.datums_y.last().unwrap()
+        };
+        let prof_l = &world.heights.profiles[seam.lower_corridor_idx];
+        let y_l = if seam.lower_at_start {
+            *prof_l.datums_y.first().unwrap()
+        } else {
+            *prof_l.datums_y.last().unwrap()
+        };
+        // Check against the welded anchor cluster datum (for 3+-leg trimmed ground junctions,
+        // `y_upper` meets the ground junction center datum `y_lower_cl`, while for 1- or 2-leg
+        // transitions both corridor profile endpoints meet directly!).
+        let anchor_y = world.heights.cluster_datums[seam.cluster_idx];
+        let dy_u = (y_u - anchor_y).abs();
+        let dy_l = (y_l - anchor_y).abs();
+        let lower_legs = world.network.clusters[seam.lower_cluster_idx].legs.len();
+        assert!(
+            dy_u <= 0.01,
+            "{label}: seam {} upper profile end y={y_u:.3} differs from anchor_y={anchor_y:.3} by {dy_u:.4} m",
+            seam.id
+        );
+        if lower_legs <= 2 {
+            assert!(
+                dy_l <= 0.01 && (y_u - y_l).abs() <= 0.01,
+                "{label}: seam {} lower profile end y={y_l:.3} vs upper y={y_u:.3} (dy={:.4} m)",
+                seam.id,
+                (y_u - y_l).abs()
+            );
+        }
+    }
+}
+
+// ============================================================================
+// 1. All 5 True Cul-de-Sac / Non-Merge Preservation Tests (`#6` §3)
+// ============================================================================
+
+#[test]
+fn preserves_explicit_cul_de_sac_and_noexit_near_cross_street() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("preserve-culdesac-noexit");
+    // Cross street along x = 0
+    src.ways
+        .push(SourceWay::simple("cross", "Cross St", "residential", vec![[0.0, -50.0], [0.0, 50.0]]));
+    // Explicit cul_de_sac ending 3.0 m away from cross street
+    let mut cul = SourceWay::simple("cul", "Maple Ct", "residential", vec![[-45.0, -15.0], [-3.0, -15.0]]);
+    cul.cul_de_sac = true;
+    src.ways.push(cul);
+    // Explicit noexit ending 3.0 m away from cross street
+    let mut noex = SourceWay::simple("noex", "Dead Alley", "residential", vec![[-45.0, 15.0], [-3.0, 15.0]]);
+    noex.noexit = true;
+    src.ways.push(noex);
+
+    let net = clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    assert_eq!(net.auto_merged_gaps, 0, "explicit cul_de_sac / noexit must NEVER auto-merge");
+    // Cross street must remain unsplit (1 corridor) and cul/noex must keep their terminal clusters!
+    assert_eq!(net.corridors.len(), 3);
+    assert!(
+        net.clusters.iter().any(|cl| cl.kind == JunctionKind::CulDeSac && cl.legs.len() == 1),
+        "cul_de_sac must stay CulDeSac"
+    );
+    let noex_ci = net.corridors.iter().position(|c| c.source_way_ids.contains(&"noex".to_string())).unwrap();
+    let noex_end_cl = &net.clusters[net.corridors[noex_ci].end_cluster];
+    assert_eq!(noex_end_cl.kind, JunctionKind::DeadEnd, "noexit must stay DeadEnd");
+    assert_eq!(noex_end_cl.legs.len(), 1);
+}
+
+#[test]
+fn preserves_building_separated_residential_court() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("preserve-building-occluded");
+    // Main street along x = 0 (half-width ~3.3 m, kerb at x = -3.3)
+    src.ways
+        .push(SourceWay::simple("main", "Valencia St", "residential", vec![[0.0, -50.0], [0.0, 50.0]]));
+    // Residential court stopping at x = -6.8 (3.5 m outside kerb of main street), converging toward main
+    src.ways
+        .push(SourceWay::simple("court", "Hillside Ct", "residential", vec![[-50.0, 0.0], [-6.8, 0.0]]));
+    // Building footprint sitting squarely between x = -6.0 and x = -4.0!
+    src.buildings.push(vec![
+        [-6.0, -8.0],
+        [-4.0, -8.0],
+        [-4.0, 8.0],
+        [-6.0, 8.0],
+    ]);
+
+    let net = clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    assert_eq!(net.auto_merged_gaps, 0, "building-occluded dead end must NEVER merge");
+    assert_eq!(net.corridors.len(), 2);
+    let court_ci = net.corridors.iter().position(|c| c.source_way_ids.contains(&"court".to_string())).unwrap();
+    assert_eq!(net.clusters[net.corridors[court_ci].end_cluster].kind, JunctionKind::DeadEnd);
+}
+
+#[test]
+fn preserves_hillside_cliff_dead_end() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("preserve-hillside-cliff");
+    // Lower street along x = 0.0 at y = 2.0 m
+    src.ways
+        .push(SourceWay::simple("lower", "Taylor St", "residential", vec![[0.0, -50.0], [0.0, 50.0]]));
+    // Upper Russian Hill dead end stopping at x = -3.5 m at y = 10.0 m (8.0 m cliff drop over 3.5 m!)
+    src.ways
+        .push(SourceWay::simple("upper", "Macondray Ln", "residential", vec![[-45.0, 0.0], [-3.5, 0.0]]));
+
+    let cliff = CliffTerrain {
+        cliff_x: -1.5,
+        high_y: 10.0,
+        low_y: 2.0,
+    };
+    let net = clean_network_full(&src, &rb, Some(&cliff), &HashSet::new(), true).unwrap();
+    assert_eq!(net.auto_merged_gaps, 0, "hillside cliff (8 m drop over 3.5 m) must NEVER merge");
+    assert_eq!(net.corridors.len(), 2);
+    let upper_ci = net.corridors.iter().position(|c| c.source_way_ids.contains(&"upper".to_string())).unwrap();
+    assert_eq!(net.clusters[net.corridors[upper_ci].end_cluster].kind, JunctionKind::DeadEnd);
+}
+
+#[test]
+fn preserves_cross_modal_boundaries() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("preserve-cross-modal");
+    // Case A: motorway_link 3.0 m from residential
+    src.ways
+        .push(SourceWay::simple("res1", "Residential Ave", "residential", vec![[0.0, -50.0], [0.0, 50.0]]));
+    let mut ramp = SourceWay::simple("mwl", "Freeway Ramp", "motorway_link", vec![[-50.0, 0.0], [-3.0, 0.0]]);
+    ramp.oneway = SourceOneway::Forward;
+    src.ways.push(ramp);
+
+    // Case B: residential 2.0 m from footway (well separated in x so independent of Case A)
+    src.ways
+        .push(SourceWay::simple("res2", "Oak St", "residential", vec![[100.0, 0.0], [148.0, 0.0]]));
+    src.ways
+        .push(SourceWay::simple("fw", "Park Path", "footway", vec![[150.0, -40.0], [150.0, 40.0]]));
+
+    let net = clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    assert_eq!(net.auto_merged_gaps, 0, "cross-modal motorway_link<->residential and residential<->footway must NEVER merge");
+    let mwl_ci = net.corridors.iter().position(|c| c.source_way_ids.contains(&"mwl".to_string())).unwrap();
+    assert_eq!(net.clusters[net.corridors[mwl_ci].end_cluster].legs.len(), 1);
+    let res2_ci = net.corridors.iter().position(|c| c.source_way_ids.contains(&"res2".to_string())).unwrap();
+    assert_eq!(net.clusters[net.corridors[res2_ci].end_cluster].legs.len(), 1);
+}
+
+#[test]
+fn preserves_parallel_frontage_road_and_alley() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("preserve-parallel-frontage");
+    // Main road running east-west along z = 0
+    src.ways
+        .push(SourceWay::simple("main", "Arterial Blvd", "secondary", vec![[-60.0, 0.0], [60.0, 0.0]]));
+    // Parallel frontage road running east-west at z = 7.5 (3 m outside kerb, dot(approach, to_target) == 0.0 < 0.25!)
+    src.ways
+        .push(SourceWay::simple("frontage", "Frontage Rd", "residential", vec![[-40.0, 7.5], [20.0, 7.5]]));
+    // Also a parallel alley ending at x = 60, z = 3.0 right beside main's end (dot == 0.0)
+    src.ways
+        .push(SourceWay::simple("alley", "Side Alley", "service", vec![[30.0, 3.0], [60.0, 3.0]]));
+
+    let net = clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    assert_eq!(net.auto_merged_gaps, 0, "parallel frontage road / alley (dot < 0.25) must NEVER merge");
+    for wid in ["frontage", "alley"] {
+        let ci = net.corridors.iter().position(|c| c.source_way_ids.contains(&wid.to_string())).unwrap();
+        assert_eq!(net.clusters[net.corridors[ci].end_cluster].kind, JunctionKind::DeadEnd);
+        assert_eq!(net.clusters[net.corridors[ci].end_cluster].legs.len(), 1);
+    }
+}
+
+// ============================================================================
+// 2. Auto-Merge Closing Converging Near-Misses + Step 3b Interior T-Anchors
+// ============================================================================
+
+#[test]
+fn auto_merge_closes_converging_dead_end_kerb_gap_and_respects_kill_switch() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("automerge-kerb-gap");
+    // 2-lane arterial along x = 0 (half-width ~3.4 m -> kerb at x = -3.4 m)
+    let mut art = SourceWay::simple("art", "Mission St", "secondary", vec![[0.0, -60.0], [0.0, 60.0]]);
+    art.lanes = Some(2);
+    src.ways.push(art);
+    // Converging side street stopping at x = -6.9 m (~3.5 m kerb gap, <= 4.5 m!)
+    let mut side = SourceWay::simple("side", "18th St", "residential", vec![[-55.0, 0.0], [-6.9, 0.0]]);
+    side.lanes = Some(2);
+    src.ways.push(side);
+
+    // With `auto_merge_gaps = true`: must merge into a 3-leg T-junction and pass zero-error validation!
+    let world_on = StreetscapeWorld::build_with_build_options(
+        &src,
+        &rb,
+        &FlatElevation(0.0),
+        StreetscapeBuildOptions {
+            auto_merge_gaps: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(world_on.network.auto_merged_gaps >= 1, "expected auto-merge to close 3.5 m kerb gap");
+    assert!(
+        world_on.network.clusters.iter().any(|cl| cl.legs.len() == 3),
+        "merged T-junction must have 3 legs"
+    );
+    let rep = validate_world(&world_on);
+    assert!(rep.is_zero_error(), "auto-merged T-junction failed validation: {rep:?} ({:?})", rep.defects);
+
+    // With `auto_merge_gaps = false` (`--no-auto-merge` kill switch): stays disconnected!
+    let net_off = clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), false).unwrap();
+    assert_eq!(net_off.auto_merged_gaps, 0, "--no-auto-merge must leave 3.5 m kerb gap untouched");
+    assert!(
+        !net_off.clusters.iter().any(|cl| cl.legs.len() == 3),
+        "--no-auto-merge must not create 3-leg junction"
+    );
+}
+
+#[test]
+fn auto_merge_closes_facing_deg1_to_deg1_gap_within_6m() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("automerge-deg1-pair");
+    // Two facing residential segments separated by 5.0 m (<= 6.0 m)
+    src.ways
+        .push(SourceWay::simple("w_west", "Fulton St", "residential", vec![[-55.0, 0.0], [-2.5, 0.0]]));
+    src.ways
+        .push(SourceWay::simple("w_east", "Fulton St", "residential", vec![[2.5, 0.0], [55.0, 0.0]]));
+    // Two facing residential segments separated by 7.5 m (> 6.0 m, must NOT merge!)
+    src.ways
+        .push(SourceWay::simple("far_w", "Far St", "residential", vec![[-55.0, 40.0], [-3.75, 40.0]]));
+    src.ways
+        .push(SourceWay::simple("far_e", "Far St", "residential", vec![[3.75, 40.0], [55.0, 40.0]]));
+
+    let net = clean_network_full(&src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    assert_eq!(net.auto_merged_gaps, 1, "must merge the 5.0 m facing pair and NOT the 7.5 m pair");
+    assert!(
+        net.clusters.iter().any(|cl| cl.kind == JunctionKind::ThroughJoint && cl.center[1].abs() < 1.0),
+        "5.0 m facing pair must become a ThroughJoint"
+    );
+    let far_w = net.corridors.iter().position(|c| c.source_way_ids.contains(&"far_w".to_string())).unwrap();
+    assert_eq!(net.clusters[net.corridors[far_w].end_cluster].kind, JunctionKind::DeadEnd);
+}
+
+#[test]
+fn divided_boulevard_interior_t_anchor_reconnects_in_step_3b() {
+    let mut src = sf_net("divided-interior-t");
+    let mut eb = SourceWay::simple("blvd-eb", "Geary Blvd", "primary", vec![[-80.0, 6.0], [80.0, 6.0]]);
+    eb.oneway = SourceOneway::Forward;
+    eb.lanes = Some(2);
+    let mut wb = SourceWay::simple("blvd-wb", "Geary Blvd", "primary", vec![[80.0, -6.0], [-80.0, -6.0]]);
+    wb.oneway = SourceOneway::Forward;
+    wb.lanes = Some(2);
+    // Side street originally anchored at `[10.0, 6.0]` on the interior of `blvd-eb`!
+    let mut side = SourceWay::simple("side-st", "10th Ave", "residential", vec![[10.0, 6.0], [10.0, 65.0]]);
+    side.lanes = Some(2);
+    src.ways.extend([eb, wb, side]);
+
+    let world = StreetscapeWorld::build(&src, &FlatElevation(0.0)).unwrap();
+    assert_eq!(world.network.merged_divided_pairs, 1);
+    assert!(
+        world.network.clusters.iter().any(|cl| cl.legs.len() == 3 && (cl.center[0] - 10.0).abs() < 2.0),
+        "side street originally anchored on divided boulevard interior must reconnect as a 3-leg T-junction!"
+    );
+    let rep = validate_world(&world);
+    assert!(rep.is_zero_error(), "divided interior T failed validation: {rep:?} ({:?})", rep.defects);
+}
+
+// ============================================================================
+// 3. Generalized LevelSeam Welding (`dy <= 0.01 m`)
+// ============================================================================
+
+#[test]
+fn level_seam_welds_3plus_leg_ground_junction_rincon_style() {
+    let _rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("rincon-3plus-leg-touchdown");
+    // 4-leg ground intersection at `(0, 0)` on level 0 (like Rincon I-80 / Harrison & Fremont)
+    src.ways
+        .push(SourceWay::simple("g-ew", "Harrison St", "primary", vec![[-70.0, 0.0], [70.0, 0.0]]));
+    src.ways
+        .push(SourceWay::simple("g-ns", "Fremont St", "primary", vec![[0.0, -70.0], [0.0, 70.0]]));
+    // Elevated L1 motorway_link off-ramp descending from `[-80, -60]` and touching down within 1.5 m of `(0, 0)`!
+    let mut ramp = SourceWay::simple("i80-off", "I-80 Off-Ramp", "motorway_link", vec![[-80.0, -60.0], [-1.2, -0.8]]);
+    ramp.oneway = SourceOneway::Forward;
+    ramp.bridge = true;
+    ramp.layer = 1;
+    ramp.lanes = Some(2);
+    src.ways.push(ramp);
+
+    let world = StreetscapeWorld::build(&src, &FlatElevation(12.0)).unwrap();
+    assert_eq!(world.network.level_seams.len(), 1, "expected 1 LevelSeam at 4-leg ground junction");
+    let seam = &world.network.level_seams[0];
+    assert_eq!(seam.kind, LevelSeamKind::RampTouchdown);
+    assert_eq!((seam.upper_level, seam.lower_level), (1, 0));
+    assert_eq!(world.network.clusters[seam.cluster_idx].legs.len(), 4);
+    assert_eq!(world.network.clusters[seam.upper_cluster_idx].kind, JunctionKind::LevelTransition);
+    assert_eq!(world.network.corridors[seam.upper_corridor_idx].end_levels, [1, 0]);
+    assert_all_level_seams_welded("rincon-3plus-leg", &world);
+
+    // Handoff must export a GoreJoinSpec with populated `shared_seam_y`!
+    assert!(
+        world
+            .handoff
+            .gores
+            .iter()
+            .any(|g| g.shared_seam_y.is_some() && g.minor_way == "i80-off"),
+        "StructuresHandoff must contain welded GoreJoinSpec for i80-off"
+    );
+    let rep = validate_world(&world);
+    assert!(rep.is_zero_error(), "rincon 3+-leg touchdown failed validation: {rep:?} ({:?})", rep.defects);
+}
+
+#[test]
+fn level_seam_welds_midblock_t_touchdown_tunnel_portal_and_l2_l1_l3_chain() {
+    let _rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("multilevel-chain-and-overpass");
+    // Ground arterial running x = -150..250 along z = 0
+    src.ways
+        .push(SourceWay::simple("g-art", "Bayshore Blvd", "primary", vec![[-150.0, 0.0], [250.0, 0.0]]));
+    // Mid-block L1 ramp touching down at `[20.0, 1.5]` (1.5 m off ground arterial mid-block!)
+    let mut r1 = SourceWay::simple("ramp-l1", "US-101 Ramp", "motorway_link", vec![[20.0, 1.5], [20.0, 75.0]]);
+    r1.oneway = SourceOneway::Forward;
+    r1.bridge = true;
+    r1.layer = 1;
+    r1.lanes = Some(2);
+    // L2 connector meeting L1 ramp at `[20.0, 75.0]` -> extending to `[20.0, 150.0]`
+    let mut r2 = SourceWay::simple("conn-l2", "I-280 Flyover", "motorway_link", vec![[20.0, 76.2], [20.0, 150.0]]);
+    r2.oneway = SourceOneway::Forward;
+    r2.bridge = true;
+    r2.layer = 2;
+    r2.lanes = Some(2);
+    // L3 upper deck meeting L2 connector at `[20.0, 150.0]` -> extending to `[20.0, 225.0]`
+    let mut r3 = SourceWay::simple("deck-l3", "Upper Skyway", "motorway", vec![[20.0, 150.5], [20.0, 225.0]]);
+    r3.oneway = SourceOneway::Forward;
+    r3.bridge = true;
+    r3.layer = 3;
+    r3.lanes = Some(2);
+    // L-1 tunnel portal emerging mid-block onto ground arterial at `[-80.0, 0.8]`!
+    let mut tun = SourceWay::simple("tun-l-1", "Presidio Tunnel", "primary", vec![[-80.0, 0.8], [-80.0, -80.0]]);
+    tun.tunnel = true;
+    tun.layer = -1;
+    tun.lanes = Some(2);
+    // Unrelated residential ground dead-end ending right UNDER the L1 bridge at `[20.0, 45.0]` — MUST NOT false-weld!
+    let under_res = SourceWay::simple("under-alley", "Underpass Ct", "residential", vec![[-25.0, 45.0], [20.0, 45.0]]);
+    src.ways.extend([r1, r2, r3, tun, under_res]);
+
+    let world = StreetscapeWorld::build(&src, &FlatElevation(5.0)).unwrap();
+    // Expect 4 seams: L1<->L0, L2<->L1, L3<->L2, and L0<->L-1 — and ZERO seam for `under-alley`!
+    assert!(
+        world.network.level_seams.iter().any(|s| (s.upper_level, s.lower_level) == (1, 0)),
+        "missing L1<->L0 mid-block T-touchdown seam"
+    );
+    assert!(
+        world.network.level_seams.iter().any(|s| (s.upper_level, s.lower_level) == (2, 1)),
+        "missing L2<->L1 seam"
+    );
+    assert!(
+        world.network.level_seams.iter().any(|s| (s.upper_level, s.lower_level) == (3, 2)),
+        "missing L3<->L2 seam"
+    );
+    assert!(
+        world.network.level_seams.iter().any(|s| s.kind == LevelSeamKind::TunnelPortal && (s.upper_level, s.lower_level) == (0, -1)),
+        "missing L-1<->L0 tunnel portal seam"
+    );
+    assert!(
+        !world.network.level_seams.iter().any(|s| {
+            world.network.corridors[s.lower_corridor_idx]
+                .source_way_ids
+                .contains(&"under-alley".to_string())
+        }),
+        "residential dead end under elevated L1 viaduct must NEVER false-weld upward!"
+    );
+    assert_all_level_seams_welded("multilevel-chain", &world);
+}
+
+#[test]
+fn level_seam_welds_real_sf_octavia_bayshore_and_rincon_sites() {
+    let Ok(paths) = eo_data::DataPaths::discover() else { return };
+    let sim = eo_data::sim_source::SimSource::load(&paths).unwrap();
+    let elev = eo_data::ElevationGrid::load(&paths).unwrap();
+    let sampler = GridElevationSampler(&elev);
+
+    let target_ids = [
+        "rincon-lower-i80-inlets",
+        "bayshore-us101-merge",
+        "i80-downtown-offramp-terminals",
+    ];
+    let mut total_seams = 0usize;
+    for site in eo_streetscape::hardset::SF_HARD_SET {
+        if !target_ids.contains(&site.id) {
+            continue;
+        }
+        let src = SourceNetwork::from_sf_sim_source(site.id, &sim, None, Some((site.game_xz(), site.radius_m)));
+        let world = StreetscapeWorld::build(&src, &sampler).unwrap();
+        total_seams += world.network.level_seams.len();
+        assert_all_level_seams_welded(site.id, &world);
+    }
+    assert!(
+        total_seams >= 3,
+        "expected >= 3 welded real SF LevelSeams across Rincon/Bayshore/I-80 sites, got {total_seams}"
+    );
+}
+
+// ============================================================================
+// 4. Tile-Invariant `corridor.id`, Phase I/II `CityStreetTopology`, Face Enclosure
+// ============================================================================
+
+#[test]
+fn corridor_ids_are_tile_origin_invariant_and_phase1_phase2_match_across_seams() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+    let mut src = sf_net("tile-invariance-grid");
+    // 4x2 city block grid spanning x = -120..360, z = -80..160 crossing tile border x = 128!
+    for (k, &z) in [-80.0, 0.0, 80.0, 160.0].iter().enumerate() {
+        src.ways.push(SourceWay::simple(
+            &format!("ew-{k}"),
+            &format!("Street {k}"),
+            "residential",
+            vec![[-120.0, z], [360.0, z]],
+        ));
+    }
+    for (k, &x) in [-120.0, 0.0, 120.0, 240.0, 360.0].iter().enumerate() {
+        src.ways.push(SourceWay::simple(
+            &format!("ns-{k}"),
+            &format!("Ave {k}"),
+            "residential",
+            vec![[x, -80.0], [x, 160.0]],
+        ));
+    }
+
+    // (a) Two shifted window extracts where way `ew-1` is split into different numbers of
+    //     pieces on the left edge -> shared interior pieces `[0..120]` & `[120..240]` must
+    //     produce BIT-FOR-BIT IDENTICAL `corridor.id`s (no `piece_k` dependency)!
+    let mut halo_a = src.clone();
+    halo_a.ways.retain(|w| w.id != "ns-4"); // drops x=360
+    let mut halo_b = src.clone();
+    halo_b.ways.retain(|w| w.id != "ns-0"); // drops x=-120 so piece_k shifts by -1!
+
+    let net_a = clean_network_full(&halo_a, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    let net_b = clean_network_full(&halo_b, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+
+    let find_piece_id = |net: &eo_streetscape::network::CleanedNetwork, wid: &str, mid_x: f64, mid_z: f64| -> u64 {
+        net.corridors
+            .iter()
+            .find(|c| {
+                c.source_way_ids.contains(&wid.to_string())
+                    && ((c.points[0][0] + c.points.last().unwrap()[0]) * 0.5 - mid_x).abs() < 1.0
+                    && ((c.points[0][1] + c.points.last().unwrap()[1]) * 0.5 - mid_z).abs() < 1.0
+            })
+            .expect("shared corridor piece must exist")
+            .id
+    };
+    for &mid_x in &[60.0, 180.0] {
+        for &(wid, z) in &[("ew-0", -80.0), ("ew-1", 0.0), ("ew-2", 80.0)] {
+            assert_eq!(
+                find_piece_id(&net_a, wid, mid_x, z),
+                find_piece_id(&net_b, wid, mid_x, z),
+                "corridor.id drifted across shifted halos for {wid} @ ({mid_x}, {z})"
+            );
+        }
+    }
+
+    // (b) Phase I `build_topology` + planar half-edge `corridor_enclosed_sides` + Phase II `build_tile_from_topology`
+    let topo = StreetscapeWorld::build_topology(&src, &rb, &FlatElevation(0.0), true).unwrap();
+    assert_eq!(topo.corridor_enclosed_sides.len(), topo.network.corridors.len());
+    // Interior horizontal piece `ew-1` (`z = 0`, `x = 0..120`) borders blocks on BOTH sides!
+    let inner_ci = topo
+        .network
+        .corridors
+        .iter()
+        .position(|c| {
+            c.source_way_ids.contains(&"ew-1".to_string())
+                && ((c.points[0][0] + c.points.last().unwrap()[0]) * 0.5 - 60.0).abs() < 1.0
+        })
+        .unwrap();
+    let [left_face, right_face] = topo.corridor_enclosed_sides[inner_ci];
+    assert!(left_face.is_some() && right_face.is_some(), "interior street must be enclosed on BOTH sides");
+    assert_ne!(left_face, right_face, "north and south blocks must have distinct face IDs");
+
+    // Outer northern perimeter `ew-0` (`z = -80`, heading east -> left is north/unbounded `None`, right is south/block `Some`)!
+    let north_ci = topo
+        .network
+        .corridors
+        .iter()
+        .position(|c| {
+            c.source_way_ids.contains(&"ew-0".to_string())
+                && ((c.points[0][0] + c.points.last().unwrap()[0]) * 0.5 - 60.0).abs() < 1.0
+        })
+        .unwrap();
+    let [n_left, n_right] = topo.corridor_enclosed_sides[north_ci];
+    assert!(n_left.is_none(), "north outer edge of perimeter street must be open (None)");
+    assert!(n_right.is_some(), "south interior edge of perimeter street must be enclosed (Some)");
+
+    // Also verify `compute_planar_enclosed_sides` directly matches `topo.corridor_enclosed_sides`.
+    assert_eq!(compute_planar_enclosed_sides(&topo.network), topo.corridor_enclosed_sides);
+
+    // Phase II adjacent tiles `(0, 0)` and `(1, 0)` crossing `x = 128 m` must share exact `corridor.id`s!
+    let tile_0 = StreetscapeWorld::build_tile_from_topology(
+        &topo,
+        &src,
+        (0, 0),
+        &rb,
+        &FlatElevation(0.0),
+        StreetscapeBuildOptions::default(),
+    )
+    .unwrap();
+    let tile_1 = StreetscapeWorld::build_tile_from_topology(
+        &topo,
+        &src,
+        (1, 0),
+        &rb,
+        &FlatElevation(0.0),
+        StreetscapeBuildOptions::default(),
+    )
+    .unwrap();
+    let ids_0: HashSet<u64> = tile_0.network.corridors.iter().map(|c| c.id).collect();
+    let ids_1: HashSet<u64> = tile_1.network.corridors.iter().map(|c| c.id).collect();
+    let shared_ids: Vec<u64> = ids_0.intersection(&ids_1).copied().collect();
+    assert!(
+        !shared_ids.is_empty(),
+        "adjacent tiles (0,0) and (1,0) must share frozen border corridor IDs"
+    );
+    assert!(validate_world(&tile_0).is_zero_error());
+    assert!(validate_world(&tile_1).is_zero_error());
+}
+
+// ============================================================================
+// 5. SlipLaneTriangle (Pork-Chop), DivergingDiamond (DDI), Merge vs Diverge Gore
+// ============================================================================
+
+#[test]
+fn preserves_slip_lane_triangle_ddi_and_merge_vs_diverge_gores() {
+    let rb = Rulebook::bundled("us-ca-sf").unwrap();
+
+    // (a) Pork-chop right-turn slip lane triangle (25 m x 25 m corner triangle -> area = 312.5 m^2)
+    let mut slip_src = sf_net("pork-chop-slip");
+    slip_src.ways.push(SourceWay::simple("ew", "Geary Blvd", "primary", vec![[-70.0, 0.0], [70.0, 0.0]]));
+    slip_src.ways.push(SourceWay::simple("ns", "Masonic Ave", "primary", vec![[0.0, -70.0], [0.0, 70.0]]));
+    let mut slip = SourceWay::simple("slip", "Right Turn Slip", "primary_link", vec![[-25.0, 0.0], [0.0, 25.0]]);
+    slip.oneway = SourceOneway::Forward;
+    slip.lanes = Some(1);
+    slip_src.ways.push(slip);
+
+    let slip_net = clean_network_full(&slip_src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    assert!(
+        slip_net.corridors.iter().any(|c| c.source_way_ids.contains(&"slip".to_string())),
+        "pork-chop slip lane must be preserved (NOT absorbed into a single cluster!)"
+    );
+    assert!(
+        slip_net.clusters.iter().any(|cl| cl.kind == JunctionKind::SlipLaneTriangle),
+        "slip lane triangle nose clusters must be classified as SlipLaneTriangle"
+    );
+
+    // (b) Diverging Diamond Interchange (DDI) pair of X-crossovers
+    let mut ddi_src = sf_net("ddi-crossover");
+    // Two opposite one-way roadways crossing at x = -30 and x = +30 (swapping sides in between)
+    let mut eb = SourceWay::simple(
+        "ddi-eb",
+        "Bridge EB",
+        "primary",
+        vec![[-90.0, 10.0], [-30.0, 0.0], [30.0, 0.0], [90.0, 10.0]],
+    );
+    eb.oneway = SourceOneway::Forward;
+    eb.lanes = Some(2);
+    // Split middle into two separated opposite decks curving north/south between (-30,0) and (+30,0)
+    let mut eb1 = SourceWay::simple("ddi-eb-in", "Bridge EB", "primary", vec![[-90.0, 12.0], [-30.0, 0.0]]);
+    eb1.oneway = SourceOneway::Forward;
+    let mut eb2 = SourceWay::simple("ddi-eb-mid", "Bridge EB", "primary", vec![[-30.0, 0.0], [0.0, -10.0], [30.0, 0.0]]);
+    eb2.oneway = SourceOneway::Forward;
+    let mut eb3 = SourceWay::simple("ddi-eb-out", "Bridge EB", "primary", vec![[30.0, 0.0], [90.0, 12.0]]);
+    eb3.oneway = SourceOneway::Forward;
+
+    let mut wb1 = SourceWay::simple("ddi-wb-in", "Bridge WB", "primary", vec![[90.0, -12.0], [30.0, 0.0]]);
+    wb1.oneway = SourceOneway::Forward;
+    let mut wb2 = SourceWay::simple("ddi-wb-mid", "Bridge WB", "primary", vec![[30.0, 0.0], [0.0, 10.0], [-30.0, 0.0]]);
+    wb2.oneway = SourceOneway::Forward;
+    let mut wb3 = SourceWay::simple("ddi-wb-out", "Bridge WB", "primary", vec![[-30.0, 0.0], [-90.0, -12.0]]);
+    wb3.oneway = SourceOneway::Forward;
+    let _ = eb;
+    ddi_src.ways.extend([eb1, eb2, eb3, wb1, wb2, wb3]);
+
+    let ddi_net = clean_network_full(&ddi_src, &rb, Some(&FlatElevation(0.0)), &HashSet::new(), true).unwrap();
+    let ddi_count = ddi_net
+        .clusters
+        .iter()
+        .filter(|cl| cl.kind == JunctionKind::DivergingDiamond)
+        .count();
+    assert_eq!(ddi_count, 2, "DDI must preserve both X-crossover clusters as DivergingDiamond");
+
+    // (c) MergeGore vs DivergeGore distinction in CleanedNetwork & StructuresHandoff
+    let mut gore_src = sf_net("merge-and-diverge-gores");
+    let mut main = SourceWay::simple("mw-main", "I-80 EB", "motorway", vec![[-120.0, 0.0], [120.0, 0.0]]);
+    main.oneway = SourceOneway::Forward;
+    main.lanes = Some(3);
+    main.bridge = true;
+    main.layer = 1;
+    // Incoming on-ramp merging at `[-40, 0]` (acute angle ~22 deg)
+    let mut on_ramp = SourceWay::simple("mw-on", "On-Ramp", "motorway_link", vec![[-90.0, 20.0], [-40.0, 0.0]]);
+    on_ramp.oneway = SourceOneway::Forward;
+    on_ramp.lanes = Some(1);
+    on_ramp.bridge = true;
+    on_ramp.layer = 1;
+    // Outgoing off-ramp diverging at `[40, 0]` (acute angle ~22 deg)
+    let mut off_ramp = SourceWay::simple("mw-off", "Off-Ramp", "motorway_link", vec![[40.0, 0.0], [90.0, 20.0]]);
+    off_ramp.oneway = SourceOneway::Forward;
+    off_ramp.lanes = Some(1);
+    off_ramp.bridge = true;
+    off_ramp.layer = 1;
+    gore_src.ways.extend([main, on_ramp, off_ramp]);
+
+    let topo = StreetscapeWorld::build_topology(&gore_src, &rb, &FlatElevation(0.0), true).unwrap();
+    assert!(
+        topo.network.clusters.iter().any(|cl| cl.kind == JunctionKind::MergeGore),
+        "incoming on-ramp must classify as MergeGore"
+    );
+    assert!(
+        topo.network.clusters.iter().any(|cl| cl.kind == JunctionKind::DivergeGore),
+        "outgoing off-ramp must classify as DivergeGore"
+    );
+    assert!(
+        topo.handoff.gores.iter().any(|g| g.kind == GoreKind::Merge && g.minor_way == "mw-on"),
+        "StructuresHandoff must emit GoreKind::Merge for on-ramp"
+    );
+    assert!(
+        topo.handoff.gores.iter().any(|g| g.kind == GoreKind::Diverge && g.minor_way == "mw-off"),
+        "StructuresHandoff must emit GoreKind::Diverge for off-ramp"
+    );
+}
+
+// ============================================================================
+// 6. S0 OSM Tag Parsing & Real `public/data/sf/` `SfSurveyBundle` Ingest
+// ============================================================================
+
+#[test]
+fn apply_osm_tags_parses_all_multimodal_tags() {
+    let mut w = SourceWay::simple("osm-1", "Market St", "primary", vec![[0.0, 0.0], [100.0, 0.0]]);
+    let mut tags = HashMap::new();
+    tags.insert("lanes".into(), "5".into());
+    tags.insert("lanes:forward".into(), "2".into());
+    tags.insert("lanes:backward".into(), "2".into());
+    tags.insert("lanes:both_ways".into(), "1".into());
+    tags.insert("turn:lanes:forward".into(), "left|through;right".into());
+    tags.insert("placement".into(), "right_of:1".into());
+    tags.insert("cycleway:right".into(), "track".into());
+    tags.insert("cycleway:right:separation".into(), "parking".into());
+    tags.insert("cycleway:left:separation".into(), "flex_post".into());
+    tags.insert("parking:right".into(), "lane".into());
+    tags.insert("parking:right:orientation".into(), "diagonal".into());
+    tags.insert("parking:right:direction".into(), "back_in".into());
+    tags.insert("sidewalk:left:width".into(), "3.5 m".into());
+    tags.insert("sidewalk:right".into(), "no".into());
+    tags.insert("kerb".into(), "flush".into());
+    tags.insert("surface".into(), "cobblestone".into());
+    tags.insert("railway".into(), "tram".into());
+    tags.insert("maxheight".into(), "14'6\"".into());
+    tags.insert("noexit".into(), "yes".into());
+    tags.insert("oneway".into(), "-1".into());
+    tags.insert("maxspeed".into(), "25 mph".into());
+    tags.insert("service".into(), "drive-through".into());
+    w.apply_osm_tags(&tags);
+
+    assert_eq!(w.lanes, Some(5));
+    assert_eq!(w.lanes_forward, Some(2));
+    assert_eq!(w.lanes_backward, Some(2));
+    assert_eq!(w.lanes_both_ways, Some(1));
+    assert_eq!(w.turn_lanes_forward, vec![LaneRoleHint::LeftTurnOnly, LaneRoleHint::ThroughRight]);
+    assert_eq!(w.placement, PlacementHint::RightOf(1));
+    assert_eq!(w.bike_sep_right, BikeSeparationKind::ParkingProtected);
+    assert_eq!(w.bike_sep_left, BikeSeparationKind::FlexPosts);
+    assert!(w.bike_separated);
+    assert_eq!(w.parking_right, ParkingSideHint::Angled45);
+    assert!(w.parking_back_in_right);
+    assert_eq!(w.sidewalk_left_m, Some(3.5));
+    assert_eq!(w.sidewalk_right_m, Some(0.0));
+    assert!(w.kerb_free);
+    assert_eq!(w.surface.as_deref(), Some("cobblestone"));
+    assert_eq!(w.railway, Some(RailwayKind::Tram));
+    assert!((w.maxheight_m.unwrap() - (14.0 * 0.3048 + 6.0 * 0.0254)).abs() < 1e-4);
+    assert!(w.noexit);
+    assert_eq!(w.oneway, SourceOneway::Reverse);
+    assert!(w.drive_through);
+    assert!(w.maxspeed_mps.unwrap() > 10.5 && w.maxspeed_mps.unwrap() < 11.6);
+
+    let mut mini = SourceWay::simple("osm-mini", "Mini", "residential", vec![[0.0, 0.0], [10.0, 0.0]]);
+    let mut mtags = HashMap::new();
+    mtags.insert("highway".into(), "mini_roundabout".into());
+    mini.apply_osm_tags(&mtags);
+    assert!(mini.roundabout && mini.roundabout_kind == RoundaboutKind::Mini);
+
+    let mut rb = SourceWay::simple("osm-rb", "Circus", "primary", vec![[0.0, 0.0], [20.0, 0.0]]);
+    let mut rtags = HashMap::new();
+    rtags.insert("junction".into(), "roundabout".into());
+    rb.apply_osm_tags(&rtags);
+    assert!(rb.roundabout && rb.roundabout_kind == RoundaboutKind::Standard);
+}
+
+#[test]
+fn from_sf_bundle_ingests_real_sf_bikeways_garages_lots_stops_and_curb_zones() {
+    let Ok(paths) = eo_data::DataPaths::discover() else { return };
+    let bundle = eo_data::sf_surveys::SfSurveyBundle::load(&paths).unwrap();
+    // Sample central SoMa / Financial District / Market St (radius 1800 m covers Folsom, Howard,
+    // Embarcadero, garages, surface lots, B_PARKING/B_CONCRETE/B_POSTS bikeways, stops, turns & blue/yellow curbs).
+    let center = eo_data::groundscale::plan([1400.0, -350.0]);
+    let net = SourceNetwork::from_sf_bundle("sf-soma-bundle", &bundle, None, Some((center, 1800.0)));
+
+    assert!(net.ways.len() > 500, "ways={}", net.ways.len());
+    let has_parking_protected = net.ways.iter().any(|w| {
+        w.bike_sep_left == BikeSeparationKind::ParkingProtected
+            || w.bike_sep_right == BikeSeparationKind::ParkingProtected
+    });
+    let has_concrete = net.ways.iter().any(|w| {
+        w.bike_sep_left == BikeSeparationKind::ConcreteCurb
+            || w.bike_sep_right == BikeSeparationKind::ConcreteCurb
+    });
+    let has_posts = net.ways.iter().any(|w| {
+        w.bike_sep_left == BikeSeparationKind::FlexPosts
+            || w.bike_sep_right == BikeSeparationKind::FlexPosts
+    });
+    assert!(has_parking_protected, "expected SF Class IV B_PARKING -> ParkingProtected bikeways in SoMa/Downtown");
+    assert!(has_concrete, "expected SF B_CONCRETE -> ConcreteCurb bikeways (e.g. Folsom St)");
+    assert!(has_posts, "expected SF B_POSTS -> FlexPosts bikeways");
+    assert!(!net.garages.is_empty(), "expected sf-garages portals");
+    assert!(!net.lots.is_empty(), "expected sf-lots-parks surface lots");
+    assert!(!net.stops.is_empty(), "expected sf-traffic-stops controls");
+    assert!(!net.turn_restrictions.is_empty(), "expected sf-traffic-turns restrictions");
+    assert!(
+        net.curb_zones.iter().any(|z| z.kind == CurbZoneKind::BlueAccessible),
+        "expected BlueAccessible zones from sf-parking"
+    );
+    assert!(
+        net.curb_zones.iter().any(|z| z.kind == CurbZoneKind::YellowCommercialLoading),
+        "expected YellowCommercialLoading zones from sf-parking"
+    );
+}
+
+#[test]
+fn real_sf_presidio_pkwy_5leg_taper_passes_zero_error_and_welds_level_seams() {
+    let Ok(paths) = eo_data::DataPaths::discover() else {
+        return;
+    };
+    let sim = eo_data::sim_source::SimSource::load(&paths).unwrap();
+    let elev = eo_data::ElevationGrid::load(&paths).unwrap();
+    let sampler = GridElevationSampler(&elev);
+    let site = eo_streetscape::hardset::SF_HARD_SET
+        .iter()
+        .find(|s| s.id == "presidio-pkwy-5leg-taper")
+        .unwrap();
+    let src = SourceNetwork::from_sf_sim_source(
+        site.id,
+        &sim,
+        None,
+        Some((site.game_xz(), site.radius_m)),
+    );
+    let world = StreetscapeWorld::build(&src, &sampler).unwrap();
+    let rep = validate_world(&world);
+    assert!(
+        rep.is_zero_error(),
+        "presidio-pkwy-5leg-taper failed validation: {:?} ({:?})",
+        rep,
+        rep.defects
+    );
+    assert!(
+        !world.network.level_seams.is_empty(),
+        "presidio-pkwy-5leg-taper must weld its bridge/tunnel LevelSeams"
+    );
+    assert_all_level_seams_welded("presidio-pkwy-5leg-taper", &world);
+}

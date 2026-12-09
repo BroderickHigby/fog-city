@@ -17,7 +17,7 @@ use crate::access::AccessAndRoadsideLayout;
 use crate::blocks::BlockLayout;
 use crate::contract::StreetContract;
 use crate::geom2d::{
-    P2, add, arc_lengths, dist, normalize, project_point_to_polyline, right_normal,
+    P2, add, arc_lengths, normalize, project_point_to_polyline, right_normal,
     sample_polyline, scale, sub,
 };
 use crate::junction::{JunctionArea, JunctionLayout};
@@ -409,27 +409,48 @@ pub fn solve_heights(
     // aligns with city footway/plaza datums (e.g. Harry Bridges Plaza and storefront thresholds).
     let road_lift_m = curb_height_m * 3.0 + gutter_depth_m;
 
-    // 1. Solve base cluster heights according to vertical level_id, pinning
-    //    end-to-end regime transitions (bridge<->ground abutments, ground<->tunnel
-    //    portals, bridge<->tunnel portals) to one continuous shared elevation!
-    let mut cluster_datums = Vec::with_capacity(net.clusters.len());
-    for cl in &net.clusters {
-        let g = terrain.sample_ground(cl.center[0], cl.center[1]);
-        // Detect if a ground cluster sits right at this bridge/tunnel terminal endpoint (abutment/portal).
-        let meets_ground_end = cl.level_id != 0
-            && cl.legs.len() == 1
-            && net
-                .clusters
-                .iter()
-                .any(|other| other.level_id == 0 && other.legs.len() <= 2 && dist(other.center, cl.center) < 1.0);
-        let y = if meets_ground_end || cl.level_id == 0 {
-            g + road_lift_m
-        } else if cl.level_id > 0 {
-            g + road_lift_m + (cl.level_id as f64) * deck_clearance
-        } else {
-            g - ((-cl.level_id) as f64) * deck_clearance
-        };
-        cluster_datums.push(y);
+    // 1. Solve base cluster heights according to vertical `level_id`, then weld ALL
+    //    authoritative `net.level_seams` (`L1<->L0`, `L-1<->L0`, `L2<->L1`, `L3<->L2`,
+    //    including 3+-leg ground junctions and mid-block T-touchdowns) so `|y_upper - y_lower| <= 0.01 m`!
+    let mut cluster_datums: Vec<f64> = net
+        .clusters
+        .iter()
+        .map(|cl| {
+            let g = terrain.sample_ground(cl.center[0], cl.center[1]);
+            if cl.level_id == 0 {
+                g + road_lift_m
+            } else if cl.level_id > 0 {
+                g + road_lift_m + (cl.level_id as f64) * deck_clearance
+            } else {
+                g - ((-cl.level_id) as f64) * deck_clearance
+            }
+        })
+        .collect();
+
+    // Propagate `LevelSeam` elevations outward from ground (`|anchor_level| = 0, 1, 2, ...`)
+    // so multi-level chains (`L3 -> L2 -> L1 -> L0`) weld cleanly in one deterministic pass.
+    let mut seam_order: Vec<usize> = (0..net.level_seams.len()).collect();
+    seam_order.sort_by_key(|&si| {
+        let s = &net.level_seams[si];
+        let anchor_lvl = net
+            .clusters
+            .get(s.cluster_idx)
+            .map(|c| c.level_id.abs())
+            .unwrap_or(0);
+        (anchor_lvl, s.id)
+    });
+    for si in seam_order {
+        let seam = &net.level_seams[si];
+        if seam.cluster_idx >= cluster_datums.len() {
+            continue;
+        }
+        let anchor_y = cluster_datums[seam.cluster_idx];
+        if seam.upper_cluster_idx < cluster_datums.len() {
+            cluster_datums[seam.upper_cluster_idx] = anchor_y;
+        }
+        if seam.lower_cluster_idx < cluster_datums.len() {
+            cluster_datums[seam.lower_cluster_idx] = anchor_y;
+        }
     }
 
     // 2. Solve smooth longitudinal profiles per corridor obeying rulebook vertical grade limits
@@ -482,21 +503,32 @@ pub fn solve_heights(
         let y_start = cluster_datums.get(c.start_cluster).copied().unwrap_or(0.0);
         let y_end = cluster_datums.get(c.end_cluster).copied().unwrap_or(0.0);
 
+        let lvl_s = c.end_levels[0] as f64;
+        let lvl_e = c.end_levels[1] as f64;
         for k in 0..=n_steps {
             let frac = k as f64 / n_steps as f64;
             let s = frac * total;
             let (pt, _) = sample_polyline(&tc.centerline, &cum, s);
             let g = terrain.sample_ground(pt[0], pt[1]);
+            let eff_lvl = lvl_s + (lvl_e - lvl_s) * frac;
             let y_target = match c.level_kind {
                 LevelKind::Ground => g + road_lift_m,
                 LevelKind::BridgeDeck | LevelKind::Ramp => {
                     let deck_line = y_start + (y_end - y_start) * frac;
-                    let min_clear = if c.level_id > 0 { g + deck_clearance * 0.85 } else { g + road_lift_m };
+                    let min_clear = if eff_lvl <= 0.0 {
+                        g + road_lift_m
+                    } else {
+                        let w_elev = eff_lvl.min(1.0);
+                        (g + road_lift_m) * (1.0 - w_elev)
+                            + (g + eff_lvl * deck_clearance * 0.85) * w_elev
+                    };
                     deck_line.max(min_clear)
                 }
                 LevelKind::TunnelBore | LevelKind::CutAndCover => {
                     let bore_line = y_start + (y_end - y_start) * frac;
-                    let max_roof = g - headroom_fwy - rb.barrier_height()?;
+                    let depth_w = (-eff_lvl).clamp(0.0, 1.0);
+                    let max_roof = (g + road_lift_m) * (1.0 - depth_w)
+                        + (g - headroom_fwy - rb.barrier_height()?) * depth_w;
                     bore_line.min(max_roof)
                 }
             };
@@ -748,6 +780,8 @@ pub fn apply_heights_to_contract(
     for gore in &mut handoff.gores {
         if let Some(cl_idx) = net.clusters.iter().position(|c| c.id == gore.node_id) {
             gore.shared_seam_y = heights.cluster_datums.get(cl_idx).copied();
+        } else if let Some(seam) = net.level_seams.iter().find(|s| s.id == gore.node_id) {
+            gore.shared_seam_y = heights.cluster_datums.get(seam.cluster_idx).copied();
         }
     }
 }

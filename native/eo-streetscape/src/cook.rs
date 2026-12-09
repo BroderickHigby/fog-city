@@ -278,6 +278,12 @@ pub fn extract_tile_halo_network(
         crossings,
         bus_stops,
         overrides,
+        stops: Vec::new(),
+        turn_restrictions: Vec::new(),
+        garages: Vec::new(),
+        drive_throughs: Vec::new(),
+        rail_crossings: Vec::new(),
+        curb_zones: Vec::new(),
     };
     (local, origin)
 }

@@ -133,8 +133,9 @@ impl Default for VertexSemantics {
 
 const _: () = assert!(std::mem::size_of::<VertexSemantics>() == 32);
 
-/// Build options for [`StreetscapeWorld::build_with_build_options`].
-#[derive(Clone, Debug, Default)]
+/// Build options for [`StreetscapeWorld::build_with_build_options`] and
+/// [`StreetscapeWorld::build_tile_from_topology`].
+#[derive(Clone, Debug)]
 pub struct StreetscapeBuildOptions<'a> {
     pub paving_overlay: Option<&'a paving_material::PavingOverlay>,
     pub real_paving: bool,
@@ -142,6 +143,42 @@ pub struct StreetscapeBuildOptions<'a> {
     /// concentric curb rim, and watertight teardrop terraces (`--switchback-streets`).
     /// Defaults to `false` so existing output is 100% preserved when off.
     pub switchback_streets: bool,
+    /// Automatically snap/merge converging, building-unobstructed, grade-feasible,
+    /// modal-compatible near-miss endpoints (`--no-auto-merge` disables). Defaults to `true`.
+    pub auto_merge_gaps: bool,
+    /// Emit procedural traffic signs in S7 contract (`--no-procedural-signs` disables).
+    /// Defaults to `true`.
+    pub procedural_signs: bool,
+}
+
+impl<'a> Default for StreetscapeBuildOptions<'a> {
+    fn default() -> Self {
+        Self {
+            paving_overlay: None,
+            real_paving: false,
+            switchback_streets: false,
+            auto_merge_gaps: true,
+            procedural_signs: true,
+        }
+    }
+}
+
+/// Phase I immutable citywide/region street topology (`S0-S2`) indexed onto the 128 m tile grid.
+///
+/// Built once off-thread via [`StreetscapeWorld::build_topology`] so every 128 m Phase II tile
+/// cook (`StreetscapeWorld::build_tile_from_topology`) inherits frozen tile-invariant corridor IDs,
+/// cluster centers, `LevelSeam` welds, S2 cross-sections, global `StructuresHandoff`, and planar
+/// face-enclosure IDs across every tile seam.
+#[derive(Clone, Debug)]
+pub struct CityStreetTopology {
+    pub rulebook_id: String,
+    pub network: network::CleanedNetwork,
+    pub sections: Vec<section::CorridorSection>,
+    pub handoff: structures_handoff::StructuresHandoff,
+    pub tile_corridors: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    pub tile_clusters: std::collections::HashMap<(i32, i32), Vec<usize>>,
+    /// Phase I O(V + E) citywide planar half-edge cycle face IDs per corridor `[left_face, right_face]`.
+    pub corridor_enclosed_sides: Vec<[Option<u64>; 2]>,
 }
 
 /// Immutable solved streetscape world produced by running stages S0–S9 end-to-end.
@@ -163,7 +200,388 @@ pub struct StreetscapeWorld {
     pub meshes: mesh::MeshWorld,
 }
 
+fn clip_source_to_aabb(source: &ingest::SourceNetwork, mn: geom2d::P2, mx: geom2d::P2) -> ingest::SourceNetwork {
+    let in_box = |p: geom2d::P2| -> bool {
+        p[0] >= mn[0] && p[0] <= mx[0] && p[1] >= mn[1] && p[1] <= mx[1]
+    };
+    let poly_hits = |pts: &[geom2d::P2]| -> bool {
+        if pts.is_empty() {
+            return false;
+        }
+        let bb = geom2d::bbox(pts);
+        geom2d::bboxes_overlap(bb, (mn, mx), 0.0)
+    };
+    ingest::SourceNetwork {
+        name: source.name.clone(),
+        rulebook_id: source.rulebook_id.clone(),
+        frame: source.frame,
+        ways: source
+            .ways
+            .iter()
+            .filter(|w| poly_hits(&w.points))
+            .cloned()
+            .collect(),
+        lots: source
+            .lots
+            .iter()
+            .filter(|l| poly_hits(&l.polygon) || in_box(l.entry_point))
+            .cloned()
+            .collect(),
+        driveways: source
+            .driveways
+            .iter()
+            .filter(|d| in_box(d.curb_point) || in_box(d.inner_point))
+            .cloned()
+            .collect(),
+        buildings: source
+            .buildings
+            .iter()
+            .filter(|r| poly_hits(r))
+            .cloned()
+            .collect(),
+        barriers: source
+            .barriers
+            .iter()
+            .filter(|b| poly_hits(&b.points))
+            .cloned()
+            .collect(),
+        trees: source
+            .trees
+            .iter()
+            .filter(|t| in_box(t.pos))
+            .cloned()
+            .collect(),
+        hydrants: source
+            .hydrants
+            .iter()
+            .copied()
+            .filter(|&p| in_box(p))
+            .collect(),
+        signals: source
+            .signals
+            .iter()
+            .copied()
+            .filter(|&p| in_box(p))
+            .collect(),
+        crossings: source
+            .crossings
+            .iter()
+            .copied()
+            .filter(|&p| in_box(p))
+            .collect(),
+        bus_stops: source
+            .bus_stops
+            .iter()
+            .filter(|b| in_box(b.pos))
+            .cloned()
+            .collect(),
+        overrides: source.overrides.clone(),
+        stops: source
+            .stops
+            .iter()
+            .filter(|s| in_box(s.pos))
+            .cloned()
+            .collect(),
+        turn_restrictions: source
+            .turn_restrictions
+            .iter()
+            .filter(|t| in_box(t.pos))
+            .cloned()
+            .collect(),
+        garages: source
+            .garages
+            .iter()
+            .filter(|g| in_box(g.pos))
+            .cloned()
+            .collect(),
+        drive_throughs: source
+            .drive_throughs
+            .iter()
+            .filter(|dt| in_box(dt.entry_pos) || poly_hits(&dt.points))
+            .cloned()
+            .collect(),
+        rail_crossings: source
+            .rail_crossings
+            .iter()
+            .filter(|r| in_box(r.pos))
+            .cloned()
+            .collect(),
+        curb_zones: source
+            .curb_zones
+            .iter()
+            .filter(|c| in_box(c.pos))
+            .cloned()
+            .collect(),
+    }
+}
+
 impl StreetscapeWorld {
+    /// Phase I: Solve authoritative citywide/region S0–S2 topology (`CityStreetTopology`),
+    /// index all corridors & clusters onto the 128 m tile grid, compute planar face-enclosure
+    /// IDs, and emit global `StructuresHandoff` with pre-welded `LevelSeam` heights.
+    pub fn build_topology(
+        source: &ingest::SourceNetwork,
+        rb: &Rulebook,
+        terrain: &dyn heights::ElevationSampler,
+        auto_merge: bool,
+    ) -> Result<CityStreetTopology> {
+        Self::build_topology_with_switchbacks(
+            source,
+            rb,
+            terrain,
+            &std::collections::HashSet::new(),
+            auto_merge,
+        )
+    }
+
+    fn build_topology_with_switchbacks(
+        source: &ingest::SourceNetwork,
+        rb: &Rulebook,
+        terrain: &dyn heights::ElevationSampler,
+        switchback_way_ids: &std::collections::HashSet<String>,
+        auto_merge: bool,
+    ) -> Result<CityStreetTopology> {
+        let network =
+            network::clean_network_full(source, rb, Some(terrain), switchback_way_ids, auto_merge)?;
+        let sections = section::build_sections(&network, rb)?;
+        let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
+        structures_handoff::populate_handoff_seam_heights(&mut handoff, &network, terrain, rb)?;
+        let corridor_enclosed_sides = network::compute_planar_enclosed_sides(&network);
+
+        let tile_m = mesh::TILE_M;
+        let mut tile_corridors: std::collections::HashMap<(i32, i32), Vec<usize>> =
+            std::collections::HashMap::new();
+        let mut tile_clusters: std::collections::HashMap<(i32, i32), Vec<usize>> =
+            std::collections::HashMap::new();
+
+        for (ci, (c, sec)) in network.corridors.iter().zip(&sections).enumerate() {
+            if c.points.is_empty() {
+                continue;
+            }
+            let (mn, mx) = geom2d::bbox(&c.points);
+            let pad = sec.max_carriage_half()
+                + sec.walk_left_m.max(sec.walk_right_m).max(sec.verge_left_m).max(sec.verge_right_m)
+                + 4.0;
+            let tx0 = ((mn[0] - pad) / tile_m).floor() as i32;
+            let tx1 = ((mx[0] + pad) / tile_m).floor() as i32;
+            let tz0 = ((mn[1] - pad) / tile_m).floor() as i32;
+            let tz1 = ((mx[1] + pad) / tile_m).floor() as i32;
+            for tz in tz0..=tz1 {
+                for tx in tx0..=tx1 {
+                    tile_corridors.entry((tx, tz)).or_default().push(ci);
+                }
+            }
+        }
+
+        for (cl_idx, cl) in network.clusters.iter().enumerate() {
+            let max_h = cl
+                .legs
+                .iter()
+                .map(|l| sections[l.corridor_idx].max_carriage_half())
+                .fold(4.0_f64, f64::max);
+            let pad = max_h + 12.0;
+            let tx0 = ((cl.center[0] - pad) / tile_m).floor() as i32;
+            let tx1 = ((cl.center[0] + pad) / tile_m).floor() as i32;
+            let tz0 = ((cl.center[1] - pad) / tile_m).floor() as i32;
+            let tz1 = ((cl.center[1] + pad) / tile_m).floor() as i32;
+            for tz in tz0..=tz1 {
+                for tx in tx0..=tx1 {
+                    tile_clusters.entry((tx, tz)).or_default().push(cl_idx);
+                }
+            }
+        }
+
+        for v in tile_corridors.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
+        for v in tile_clusters.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
+
+        Ok(CityStreetTopology {
+            rulebook_id: rb.id().to_string(),
+            network,
+            sections,
+            handoff,
+            tile_corridors,
+            tile_clusters,
+            corridor_enclosed_sides,
+        })
+    }
+
+    /// Phase II: Pure deterministic per-128m-tile S3–S9 cook extracted directly from an immutable
+    /// Phase I [`CityStreetTopology`] plus its exact 1-hop frozen topological neighbor ring.
+    pub fn build_tile_from_topology(
+        topo: &CityStreetTopology,
+        source: &ingest::SourceNetwork,
+        key: (i32, i32),
+        rb: &Rulebook,
+        terrain: &dyn heights::ElevationSampler,
+        opts: StreetscapeBuildOptions<'_>,
+    ) -> Result<Self> {
+        let mut core_corridors: std::collections::BTreeSet<usize> = topo
+            .tile_corridors
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut core_clusters: std::collections::BTreeSet<usize> = topo
+            .tile_clusters
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+
+        for &ci in &core_corridors {
+            let c = &topo.network.corridors[ci];
+            core_clusters.insert(c.start_cluster);
+            core_clusters.insert(c.end_cluster);
+        }
+
+        // Pull both sides of any `LevelSeam` touching a core cluster so cross-level heights
+        // and turn arcs stay complete across every 128 m tile seam.
+        let mut seam_extra_clusters = Vec::new();
+        for seam in &topo.network.level_seams {
+            if core_clusters.contains(&seam.cluster_idx)
+                || core_clusters.contains(&seam.upper_cluster_idx)
+                || core_clusters.contains(&seam.lower_cluster_idx)
+            {
+                seam_extra_clusters.push(seam.cluster_idx);
+                seam_extra_clusters.push(seam.upper_cluster_idx);
+                seam_extra_clusters.push(seam.lower_cluster_idx);
+            }
+        }
+        core_clusters.extend(seam_extra_clusters);
+
+        // 1-hop frozen neighbor ring: include EVERY corridor incident to any core cluster so
+        // every cluster bordering or entering tile `key` sees its complete identical leg fan!
+        for &cl_idx in &core_clusters {
+            if let Some(cl) = topo.network.clusters.get(cl_idx) {
+                for leg in &cl.legs {
+                    core_corridors.insert(leg.corridor_idx);
+                }
+            }
+        }
+        let mut selected_clusters = core_clusters;
+        for &ci in &core_corridors {
+            let c = &topo.network.corridors[ci];
+            selected_clusters.insert(c.start_cluster);
+            selected_clusters.insert(c.end_cluster);
+        }
+        for seam in &topo.network.level_seams {
+            if core_corridors.contains(&seam.upper_corridor_idx)
+                || core_corridors.contains(&seam.lower_corridor_idx)
+            {
+                selected_clusters.insert(seam.cluster_idx);
+                selected_clusters.insert(seam.upper_cluster_idx);
+                selected_clusters.insert(seam.lower_cluster_idx);
+                core_corridors.insert(seam.upper_corridor_idx);
+                core_corridors.insert(seam.lower_corridor_idx);
+            }
+        }
+
+        let sel_corr_vec: Vec<usize> = core_corridors.into_iter().collect();
+        let sel_cl_vec: Vec<usize> = selected_clusters.into_iter().collect();
+        let corr_remap: std::collections::HashMap<usize, usize> = sel_corr_vec
+            .iter()
+            .enumerate()
+            .map(|(new_i, &old_i)| (old_i, new_i))
+            .collect();
+        let cl_remap: std::collections::HashMap<usize, usize> = sel_cl_vec
+            .iter()
+            .enumerate()
+            .map(|(new_i, &old_i)| (old_i, new_i))
+            .collect();
+
+        let mut mn = [key.0 as f64 * mesh::TILE_M, key.1 as f64 * mesh::TILE_M];
+        let mut mx = [mn[0] + mesh::TILE_M, mn[1] + mesh::TILE_M];
+
+        let mut local_corridors = Vec::with_capacity(sel_corr_vec.len());
+        let mut local_sections = Vec::with_capacity(sel_corr_vec.len());
+        for (new_ci, &old_ci) in sel_corr_vec.iter().enumerate() {
+            let mut c = topo.network.corridors[old_ci].clone();
+            for &p in &c.points {
+                mn[0] = mn[0].min(p[0]);
+                mn[1] = mn[1].min(p[1]);
+                mx[0] = mx[0].max(p[0]);
+                mx[1] = mx[1].max(p[1]);
+            }
+            c.start_cluster = cl_remap[&c.start_cluster];
+            c.end_cluster = cl_remap[&c.end_cluster];
+            local_corridors.push(c);
+
+            let mut sec = topo.sections[old_ci].clone();
+            sec.corridor_idx = new_ci;
+            local_sections.push(sec);
+        }
+
+        let mut local_clusters = Vec::with_capacity(sel_cl_vec.len());
+        for &old_cl in &sel_cl_vec {
+            let mut cl = topo.network.clusters[old_cl].clone();
+            cl.legs = cl
+                .legs
+                .into_iter()
+                .filter_map(|mut l| {
+                    let &new_ci = corr_remap.get(&l.corridor_idx)?;
+                    l.corridor_idx = new_ci;
+                    Some(l)
+                })
+                .collect();
+            local_clusters.push(cl);
+        }
+
+        let mut local_seams = Vec::new();
+        for seam in &topo.network.level_seams {
+            if let (Some(&nb), Some(&nu), Some(&nl), Some(&nuc), Some(&nlc)) = (
+                cl_remap.get(&seam.cluster_idx),
+                cl_remap.get(&seam.upper_cluster_idx),
+                cl_remap.get(&seam.lower_cluster_idx),
+                corr_remap.get(&seam.upper_corridor_idx),
+                corr_remap.get(&seam.lower_corridor_idx),
+            ) {
+                let mut s = seam.clone();
+                s.cluster_idx = nb;
+                s.upper_cluster_idx = nu;
+                s.lower_cluster_idx = nl;
+                s.upper_corridor_idx = nuc;
+                s.lower_corridor_idx = nlc;
+                local_seams.push(s);
+            }
+        }
+
+        let local_net = network::CleanedNetwork {
+            corridors: local_corridors,
+            clusters: local_clusters,
+            folded_footways: topo.network.folded_footways,
+            merged_divided_pairs: topo.network.merged_divided_pairs,
+            split_crossings: topo.network.split_crossings,
+            level_seams: local_seams,
+            auto_merged_gaps: topo.network.auto_merged_gaps,
+        };
+
+        let pad = 36.0;
+        let local_source = clip_source_to_aabb(
+            source,
+            [mn[0] - pad, mn[1] - pad],
+            [mx[0] + pad, mx[1] + pad],
+        );
+
+        Self::finish_from_topology_slice(
+            &format!("{}:tile_{}_{}", source.name, key.0, key.1),
+            &local_source,
+            local_net,
+            local_sections,
+            rb,
+            terrain,
+            &std::collections::HashSet::new(),
+            opts,
+        )
+    }
+
     /// Run the full worldwide S0–S9 pipeline using a bundled rulebook matching `source.rulebook_id`.
     pub fn build(
         source: &ingest::SourceNetwork,
@@ -200,28 +618,56 @@ impl StreetscapeWorld {
                 paving_overlay,
                 real_paving,
                 switchback_streets: false,
+                ..Default::default()
             },
         )
     }
 
     /// Run the full worldwide S0–S9 pipeline with explicit [`StreetscapeBuildOptions`]
-    /// (including `--real-paving` and opt-in `--switchback-streets`).
+    /// via Phase I (`build_topology`) + Phase II (`S3-S9`).
     pub fn build_with_build_options(
         source: &ingest::SourceNetwork,
         rb: &Rulebook,
         terrain: &dyn heights::ElevationSampler,
         opts: StreetscapeBuildOptions<'_>,
     ) -> Result<Self> {
-        let coverage = source.coverage_summary();
         let (patched_src_owned, switchback_way_ids) = if opts.switchback_streets {
             switchback::prepare_switchback_source(source, terrain, rb)?
         } else {
             (None, std::collections::HashSet::new())
         };
         let active_src = patched_src_owned.as_ref().unwrap_or(source);
+        let topo = Self::build_topology_with_switchbacks(
+            active_src,
+            rb,
+            terrain,
+            &switchback_way_ids,
+            opts.auto_merge_gaps,
+        )?;
+        Self::finish_from_topology_slice(
+            &source.name,
+            active_src,
+            topo.network,
+            topo.sections,
+            rb,
+            terrain,
+            &switchback_way_ids,
+            opts,
+        )
+    }
 
-        let mut network = network::clean_network_with_switchbacks(active_src, rb, &switchback_way_ids)?;
-        let mut sections = section::build_sections(&network, rb)?;
+    #[allow(clippy::too_many_arguments)]
+    fn finish_from_topology_slice(
+        world_name: &str,
+        active_src: &ingest::SourceNetwork,
+        mut network: network::CleanedNetwork,
+        mut sections: Vec<section::CorridorSection>,
+        rb: &Rulebook,
+        terrain: &dyn heights::ElevationSampler,
+        switchback_way_ids: &std::collections::HashSet<String>,
+        opts: StreetscapeBuildOptions<'_>,
+    ) -> Result<Self> {
+        let coverage = active_src.coverage_summary();
         let junctions = junction::build_junctions_and_shed(&mut network, &mut sections, rb)?;
         let blocks = blocks::build_blocks_and_sidewalks(&network, &sections, &junctions, rb)?;
         let mut access = access::build_access_and_roadside(active_src, &network, &sections, &junctions, &blocks, rb)?;
@@ -295,7 +741,7 @@ impl StreetscapeWorld {
         );
 
         Ok(Self {
-            name: source.name.clone(),
+            name: world_name.to_string(),
             rulebook_id: rb.id().to_string(),
             coverage,
             network,

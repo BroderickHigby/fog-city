@@ -3636,6 +3636,7 @@ impl StreetWorld {
                 paving_overlay: overlay,
                 real_paving: self.o.real_paving,
                 switchback_streets: sb_aabb.is_some() || has_stairway,
+                ..Default::default()
             };
             StreetscapeWorld::build_with_build_options(&net, rb, &sampler, opts).ok()
         } else {
