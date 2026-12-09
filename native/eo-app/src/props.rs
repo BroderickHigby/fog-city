@@ -447,6 +447,9 @@ impl Props2Args {
             "--no-signals" => self.set_signals(false),
             "--signal-light" => self.signal_light = true,
             "--no-signal-light" => self.signal_light = false,
+            // (PR1) the walk's boxed pedestrian signal posts held back; the signal plan's heads stay.
+            "--ped-posts-from-signals" => eo_props::furniture::set_ped_posts_from_signals(true),
+            "--no-ped-posts-from-signals" => eo_props::furniture::set_ped_posts_from_signals(false),
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
             // (PR1) the props inventory in each shot record (reporting only).

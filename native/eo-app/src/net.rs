@@ -443,6 +443,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--poster-hoardings" | "--no-poster-hoardings" => {
                 a.props2.parse_flag(s);
             }
+            // (PR1) the walk's boxed pedestrian signal posts held back (eo-props `furniture::set_ped_posts_from_signals`).
+            "--ped-posts-from-signals" | "--no-ped-posts-from-signals" => {
+                a.props2.parse_flag(s);
+            }
             // the street trees' species table and size corrections (render-only: the server needs none).
             "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" => {
                 a.props2.parse_flag(s);
@@ -2984,6 +2988,20 @@ mod tests {
         assert!(!parsed(&[]));
         assert!(parsed(&["--poster-hoardings"]));
         assert!(!parsed(&["--poster-hoardings", "--no-poster-hoardings"]));
+    }
+
+    /// Online launches take `--ped-posts-from-signals` (PR1): off by default, on when given, a
+    /// later `--no-ped-posts-from-signals` turns it off again (the only test that sets it).
+    #[test]
+    fn ped_posts_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::furniture::ped_posts_from_signals()
+        };
+        assert!(!eo_props::furniture::ped_posts_from_signals());
+        assert!(run(&["--ped-posts-from-signals"]));
+        assert!(!run(&["--ped-posts-from-signals", "--no-ped-posts-from-signals"]));
     }
 
     /// Online launches take the street trees' species table and size corrections.
