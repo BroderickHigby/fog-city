@@ -1104,6 +1104,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--pane-reflectance" | "--no-pane-reflectance" => {}
             // (`--traced-windows`; off by default, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
             "--traced-windows" | "--no-traced-windows" => {}
+            // (opt-in; acts only with `--glass-rt`) read by eo_render::rt_reflect::glass_reproject_from_args
+            "--glass-reproject" | "--no-glass-reproject" => {}
             // Underground stations (opt-in; initialized once at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             flag if test_character.parse(flag, &mut val)? => {}
@@ -5854,6 +5856,14 @@ mod play_defaults_tests {
             assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
         }
         assert!(!play_look_switches().iter().any(|s| s.contains("traced-windows")), "opt-in, not part of the play look");
+    }
+
+    /// `--glass-reproject` / `--no-glass-reproject` (eo-render `rt_reflect::glass_reproject_from_args`) parse with `--play`.
+    #[test]
+    fn play_takes_the_glass_reproject_switch() {
+        for line in [&["--play", "--no-glass-reproject"][..], &["--play", "--no-glass-reproject", "--glass-reproject"], &["--play", "--bench", "--no-glass-reproject"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+        }
     }
 
     /// `--car-rt-maps` (eo-render `agents::set_car_rt_maps`, a process-wide switch: this is
