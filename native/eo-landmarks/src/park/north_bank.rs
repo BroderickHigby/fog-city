@@ -3,13 +3,24 @@
 //! floor, including natural breaks between stands.
 use super::Park;
 use crate::park_verge_life::Form as VergeForm;
-use crate::vegetation::{BankForm, Kind, Plant, TIP_NONE, field, hash};
+use crate::vegetation::{BankForm, Kind, Plant, PlantDetail, TIP_NONE, field, hash, sword_fern_scale};
 
 impl Park {
     pub fn north_bank_plants(
         &self,
         ground: &dyn Fn(f64, f64) -> f64,
         blocked: &dyn Fn(f64, f64) -> bool,
+    ) -> Vec<Plant> {
+        self.north_bank_plants_with(ground, blocked, crate::vegetation::plant_detail())
+    }
+
+    /// [`Self::north_bank_plants`] under the near-plant switches `detail` (with
+    /// `fern_pinnae` the ferns' scale is held to the published leaf length, [`sword_fern_scale`]).
+    pub fn north_bank_plants_with(
+        &self,
+        ground: &dyn Fn(f64, f64) -> f64,
+        blocked: &dyn Fn(f64, f64) -> bool,
+        detail: PlantDetail,
     ) -> Vec<Plant> {
         let Some(lake) = self
             .lakes
@@ -157,7 +168,7 @@ impl Park {
                             Kind::Bank(BankForm::Fern),
                             x,
                             z,
-                            [w as f32, h as f32, w as f32],
+                            sword_fern_scale([w as f32, h as f32, w as f32], detail),
                             r(s + 5) * std::f64::consts::TAU,
                             r(s + 6) as f32,
                             [shade * 0.90, shade * 1.05, shade * 0.84],
@@ -321,5 +332,40 @@ mod tests {
                 .any(|p| matches!(p.kind, Kind::Bank(BankForm::Fern)))
         );
         assert!(park.north_bank_plants(&ground, &|_, _| true).is_empty());
+
+        // `--no-fern-pinnae`: the ferns as placed at 10f07da5 (sums recorded there); on,
+        // the same plants with every fern's frond inside 5-18 dm.
+        let fern_sums = |plants: &[Plant]| {
+            let mut s = [0f64; 8];
+            for pl in plants.iter().filter(|p| p.kind == Kind::Bank(BankForm::Fern)) {
+                s[0] += 1.0;
+                for k in 0..3 {
+                    s[1 + k] += pl.scale[k] as f64;
+                }
+                s[4] += pl.pos[0] + pl.pos[1] + pl.pos[2];
+                s[5] += (pl.tint[0] + 2.0 * pl.tint[1] + 3.0 * pl.tint[2]) as f64;
+                s[6] += pl.yaw + pl.rank as f64;
+                s[7] += (pl.scale[0] * pl.scale[0] + pl.scale[1] * pl.scale[1]) as f64;
+            }
+            s
+        };
+        let off = park.north_bank_plants_with(&ground, &|_, _| false, PlantDetail::NONE);
+        let before = [1533.0, 1966.2712942957878, 1750.7025328278542, 1966.2712942957878, -9760842.33171192, 7509.880282878876, 5617.915696710949, 4637.591380476952];
+        assert_eq!(off.len(), 3507);
+        for (k, (a, b)) in fern_sums(&off).iter().zip(before).enumerate() {
+            assert!((a - b).abs() <= 1e-6 * b.abs().max(1.0), "{k}: {a} vs {b}");
+        }
+        let on = park.north_bank_plants_with(&ground, &|_, _| false, PlantDetail::ALL);
+        assert_eq!(on.len(), off.len());
+        let lo = crate::vegetation::SWORD_FERN_LEAF_M[0] / crate::vegetation::FERN_MODEL_FROND_M[0];
+        let hi = crate::vegetation::SWORD_FERN_LEAF_M[1] / crate::vegetation::FERN_MODEL_FROND_M[1];
+        for (p, old) in on.iter().zip(&off) {
+            if p.kind == Kind::Bank(BankForm::Fern) {
+                assert!(p.scale.iter().all(|s| (lo - 1e-6..=hi + 1e-6).contains(s)), "{:?}", p.scale);
+            } else {
+                assert_eq!(p.scale, old.scale);
+            }
+            assert_eq!((p.kind, p.pos, p.yaw, p.tint, p.grad), (old.kind, old.pos, old.yaw, old.tint, old.grad));
+        }
     }
 }

@@ -404,6 +404,30 @@ pub fn plant_detail() -> PlantDetail {
     *S.get_or_init(|| PlantDetail::from_args(&std::env::args().collect::<Vec<_>>()))
 }
 
+/// A western sword fern's (*Polystichum munitum*) leaf, petiole and blade: arching, 5-18 dm
+/// (Flora of North America vol. 2,
+/// http://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=200004619).
+pub const SWORD_FERN_LEAF_M: [f32; 2] = [0.5, 1.8];
+
+/// The bank fern model's (`BankForm::Fern`, eo-render `vegetation_models.rs`) shortest and
+/// longest frond at instance scale 1 over its three levels (its centre line, crown to tip);
+/// a test there keeps this in step with the model.
+pub const FERN_MODEL_FROND_M: [f32; 2] = [0.4196, 1.0945];
+
+/// A sword fern instance's scale under the near-plant pass: with `fern_pinnae` each axis
+/// held so the model's fronds ([`FERN_MODEL_FROND_M`]) drawn at it stay inside the
+/// published leaf length ([`SWORD_FERN_LEAF_M`]): a line scaled by (x, y, z) is at least its
+/// least axis and at most its greatest times its own length. Without (`--no-fern-pinnae`),
+/// the scale as given.
+pub fn sword_fern_scale(scale: [f32; 3], detail: PlantDetail) -> [f32; 3] {
+    if !detail.fern_pinnae {
+        return scale;
+    }
+    let lo = SWORD_FERN_LEAF_M[0] / FERN_MODEL_FROND_M[0];
+    let hi = SWORD_FERN_LEAF_M[1] / FERN_MODEL_FROND_M[1];
+    scale.map(|s| s.clamp(lo, hi))
+}
+
 /// Kill switch restoring Mission Dolores Park's legacy random tree lattice without curated
 /// OSM/DataSF palms, mature perimeter groves, or playground border plantings.
 pub const DOLORES_FOLIAGE_SWITCH: &str = "--no-dolores-foliage";
@@ -2375,6 +2399,24 @@ pub(crate) fn lattice(x0: f64, z0: f64, x1: f64, z1: f64, p: f64, salt: u32, f: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sword_fern_scale_keeps_the_fronds_inside_the_published_leaf() {
+        let on = PlantDetail { fern_pinnae: true, ..PlantDetail::NONE };
+        // off (and with only the other parts on): the scale as given.
+        for s in [[0.5, 0.4, 0.5], [2.7, 1.86, 2.7], [1.3, 1.2, 1.3]] {
+            assert_eq!(sword_fern_scale(s, PlantDetail::NONE), s);
+            assert_eq!(sword_fern_scale(s, PlantDetail { fern_pinnae: false, ..PlantDetail::ALL }), s);
+        }
+        for s in [[0.5, 0.4, 0.5], [2.7, 1.86, 2.7], [1.3, 1.2, 1.3], [0.92, 1.46, 0.92]] {
+            let c = sword_fern_scale(s, on);
+            let (lo, hi) = (c.iter().copied().fold(f32::MAX, f32::min), c.iter().copied().fold(0.0, f32::max));
+            assert!(FERN_MODEL_FROND_M[0] * lo >= SWORD_FERN_LEAF_M[0] - 1e-4, "{s:?} -> {c:?}");
+            assert!(FERN_MODEL_FROND_M[1] * hi <= SWORD_FERN_LEAF_M[1] + 1e-4, "{s:?} -> {c:?}");
+        }
+        // a scale already inside is kept.
+        assert_eq!(sword_fern_scale([1.3, 1.2, 1.3], on), [1.3, 1.2, 1.3]);
+    }
 
     fn flat(cover: Cover) -> impl Fn(f64, f64) -> Option<Site> {
         move |_x, _z| Some(Site { y: 10.0, normal: [0.0, 1.0, 0.0], ground: [0.1, 0.12, 0.06], cover: Some(cover), lithology: Lithology::Chert, shore_m: 500.0, hollow_m: 0.0 })

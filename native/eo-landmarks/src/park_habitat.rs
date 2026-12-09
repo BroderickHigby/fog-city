@@ -1,7 +1,7 @@
 //! Survey-supported crown extents and inferred habitat patches. The dry roots
 //! and emergent stems are checked against the live street, trail and lake meshes.
 use crate::park_canopy::Crown;
-use crate::vegetation::{BankForm, Kind, Plant, TIP_NONE, field, hash};
+use crate::vegetation::{BankForm, Kind, Plant, PlantDetail, TIP_NONE, field, hash, sword_fern_scale};
 use anyhow::{Result, ensure};
 use flate2::read::GzDecoder;
 use std::{fs::File, io::Read, path::Path};
@@ -254,6 +254,12 @@ impl PlantSite {
     }
 
     pub fn plant(&self, ground: f64) -> Plant {
+        self.plant_with(ground, crate::vegetation::plant_detail())
+    }
+
+    /// [`Self::plant`] under the near-plant switches `detail` (with `fern_pinnae` the
+    /// ferns' scale is held to the published leaf length, [`sword_fern_scale`]).
+    pub fn plant_with(&self, ground: f64, detail: PlantDetail) -> Plant {
         let (x, z) = self.position();
         match self.understory {
             Understory::Base => {
@@ -276,11 +282,12 @@ impl PlantSite {
                 } else {
                     [shade * 0.94, shade * lush, shade * 0.88]
                 };
+                let scale = [scale_xz, scale_y, scale_xz];
                 Plant {
                     kind,
                     pos: [x, ground - sink, z],
                     yaw: self.noise(404) * std::f64::consts::TAU,
-                    scale: [scale_xz, scale_y, scale_xz],
+                    scale: if kind == Kind::Bank(BankForm::Fern) { sword_fern_scale(scale, detail) } else { scale },
                     rank: self.noise(409) as f32,
                     tint,
                     grad: [0.0; 2],
@@ -296,7 +303,7 @@ impl PlantSite {
                     kind: Kind::Bank(BankForm::Fern),
                     pos: [x, ground - 0.06, z],
                     yaw: self.noise(404) * std::f64::consts::TAU,
-                    scale: [width * 1.18, size * 1.12, width * 1.18],
+                    scale: sword_fern_scale([width * 1.18, size * 1.12, width * 1.18], detail),
                     rank: self.noise(409) as f32,
                     tint: [shade * 0.90, shade * hue, shade * 0.84],
                     grad: [0.0; 2],
@@ -402,5 +409,47 @@ mod tests {
             });
             assert_eq!(at_bank, wet, "emergent margin at {id}");
         }
+    }
+
+    /// The habitat's ferns summed (count, scale, place, tint, yaw and rank).
+    fn fern_sums(plants: impl Iterator<Item = Plant>) -> [f64; 8] {
+        let mut s = [0f64; 8];
+        for pl in plants.filter(|p| p.kind == Kind::Bank(BankForm::Fern)) {
+            s[0] += 1.0;
+            for k in 0..3 {
+                s[1 + k] += pl.scale[k] as f64;
+            }
+            s[4] += pl.pos[0] + pl.pos[1] + pl.pos[2];
+            s[5] += (pl.tint[0] + 2.0 * pl.tint[1] + 3.0 * pl.tint[2]) as f64;
+            s[6] += pl.yaw + pl.rank as f64;
+            s[7] += (pl.scale[0] * pl.scale[0] + pl.scale[1] * pl.scale[1]) as f64;
+        }
+        s
+    }
+
+    #[test]
+    fn habitat_ferns_hold_the_published_leaf_and_off_is_unchanged() {
+        let root = eo_data::DataPaths::discover().unwrap().repo_root;
+        let h = Habitat::load(&root).unwrap();
+        // `--no-fern-pinnae`: the ferns as placed at 10f07da5 (sums recorded there).
+        let off = fern_sums(h.plants.iter().map(|p| p.plant_with(12.0, PlantDetail::NONE)));
+        let before = [41884.0, 70495.36665958166, 58494.9574111104, 70495.36665958166, -198930134.0121568, 210513.3612859249, 152433.98183075828, 208916.7978836298];
+        for (k, (a, b)) in off.iter().zip(before).enumerate() {
+            assert!((a - b).abs() <= 1e-6 * b.abs().max(1.0), "{k}: {a} vs {b}");
+        }
+        // on: every fern's frond inside 5-18 dm, the rest unchanged.
+        let on: Vec<Plant> = h.plants.iter().map(|p| p.plant_with(12.0, PlantDetail::ALL)).collect();
+        let lo = crate::vegetation::SWORD_FERN_LEAF_M[0] / crate::vegetation::FERN_MODEL_FROND_M[0];
+        let hi = crate::vegetation::SWORD_FERN_LEAF_M[1] / crate::vegetation::FERN_MODEL_FROND_M[1];
+        for (p, site) in on.iter().zip(&h.plants) {
+            let old = site.plant_with(12.0, PlantDetail::NONE);
+            if p.kind == Kind::Bank(BankForm::Fern) {
+                assert!(p.scale.iter().all(|s| (lo - 1e-6..=hi + 1e-6).contains(s)), "{:?}", p.scale);
+            } else {
+                assert_eq!(p.scale, old.scale);
+            }
+            assert_eq!((p.pos, p.yaw, p.tint), (old.pos, old.yaw, old.tint));
+        }
+        assert_eq!(fern_sums(on.into_iter())[0], before[0]);
     }
 }
