@@ -3469,7 +3469,7 @@ fn ssl_kerb(
     // Physical wear concentrates along the rounded top arris/curb nose, parallel-parking tire-rub
     // zones on the curb face, and cast expansion joints — keeping the flat curb top cohesive
     // (matching `valencia_or_castro-real.jpg`, eliminating blotchy polka-dot mid-curb chips).
-    let red_mask = select(0.0, max(red_curb_w, select(0.0, 1.0, (flags & (SSL_FLAG_RED_CURB | SSL_FLAG_NO_PARK)) != 0u)), has_sem);
+    let red_mask = select(0.0, max(red_curb_w, select(0.0, 1.0, (flags & SSL_FLAG_RED_CURB) != 0u)), has_sem);
     if (red_mask > 0.02) {
         let along = select(world.x + world.z, uv_wp.x, has_sem);
         let fade = clamp(0.28 + 0.54 * vseed + (st_noise(world.xz / 2.6 + vseed * 9.0) - 0.5) * 0.36, 0.0, 1.0);

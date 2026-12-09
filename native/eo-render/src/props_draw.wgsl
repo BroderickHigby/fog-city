@@ -1858,8 +1858,12 @@ fn pr_aged_sign_front(
     let bolt_head = max(br1.x, br2.x);
     let rust = clamp(max(br1.y, br2.y), 0.0, 1.0);
     let rust_col = mix(vec3<f32>(0.26, 0.082, 0.026), vec3<f32>(0.16, 0.048, 0.018), st_noise(pm * 52.0 + seed.z * 7.0));
-    alb = mix(alb, rust_col, rust * 0.82);
-    alb = mix(alb, vec3<f32>(0.10, 0.095, 0.090), bolt_head * 0.88);
+    let rust_str = select(0.54, 0.82, is_plate);
+    alb = mix(alb, rust_col, rust * rust_str);
+    // Flat `PR_PLATE` signs paint procedural steel bolt/washer heads; 3D Blender sign GLBs already carry 3D bolt meshes.
+    if (is_plate) {
+        alb = mix(alb, vec3<f32>(0.10, 0.095, 0.090), bolt_head * 0.88);
+    }
 
     // 4. Gravity-driven top-rim rain-drip soot & occasional top-edge chalky bird-dropping fleck.
     let d_top = max(h_m - pm.y, 0.0);
@@ -1977,21 +1981,22 @@ fn pr_aged_sign_back(
     let seed = pr_aged_seed(inst.pos, inst.variant);
     let wet = select(0.0, smoothstep(0.05, 0.50, skyu.wet.x), sky_on(skyu.flags.x, SKY_WET));
 
-    // Brushed/galvanized bare mill aluminum with coastal oxidation mottle.
-    let brush = st_noise(vec2<f32>(pm.x * 18.0 + seed.z * 7.0, pm.y * 185.0)) * 0.55
-        + st_noise(vec2<f32>(pm.x * 6.0, pm.y * 55.0 + seed.x * 11.0)) * 0.45;
-    let ox_n = st_noise(pm * 5.2 + vec2<f32>(seed.z * 13.0, seed.y * 9.0)) * 0.62
-        + st_noise(pm * 16.5 + vec2<f32>(seed.x * 19.0, 3.7)) * 0.38;
-    let ox = smoothstep(0.28, 0.78, ox_n + 0.14 * seed.x);
+    // Fine directional mill-brushed bare aluminum with restrained coastal patina (zero low-freq camo clouds).
+    let brush = st_noise(vec2<f32>(pm.x * 22.0 + seed.z * 7.0, pm.y * 220.0)) * 0.58
+        + st_noise(vec2<f32>(pm.x * 9.0 + seed.x * 5.0, pm.y * 85.0)) * 0.42;
+    let fine_patina = st_noise(vec2<f32>(pm.x * 16.0 + seed.z * 13.0, pm.y * 24.0 + seed.y * 9.0)) * 0.55
+        + st_noise(vec2<f32>(pm.x * 42.0 + seed.x * 19.0, pm.y * 48.0 + 3.7)) * 0.45;
+    let ox = smoothstep(0.32, 0.82, fine_patina) * (0.28 + 0.34 * seed.x);
     let edge_m = min(min(pm.x, w_m - pm.x), min(pm.y, h_m - pm.y));
-    let edge_ox = (1.0 - smoothstep(0.002, 0.020 + fw * 0.5, edge_m)) * (0.5 + 0.5 * keep);
+    let edge_ox = (1.0 - smoothstep(0.002, 0.018 + fw * 0.5, edge_m)) * (0.5 + 0.5 * keep);
 
-    var alb = mix(vec3<f32>(0.36, 0.37, 0.38) * (0.88 + 0.22 * brush), vec3<f32>(0.24, 0.25, 0.255), ox * 0.72);
-    alb = mix(alb, vec3<f32>(0.42, 0.43, 0.42), edge_ox * 0.45);
-    var metal = mix(0.76, 0.30, ox);
-    var rough = mix(0.32 + 0.10 * (1.0 - brush), 0.76, ox);
-    rough = mix(rough, 0.84, edge_ox * 0.70);
-    metal = mix(metal, 0.14, edge_ox * 0.70);
+    let mill_al = vec3<f32>(0.34, 0.35, 0.36) * (0.93 + 0.13 * brush) * (0.96 + 0.08 * seed.x);
+    var alb = mix(mill_al, vec3<f32>(0.27, 0.28, 0.285), ox * 0.42);
+    alb = mix(alb, vec3<f32>(0.41, 0.42, 0.415), edge_ox * 0.38);
+    var metal = mix(0.74, 0.44, ox);
+    var rough = mix(0.35 + 0.10 * (1.0 - brush), 0.68, ox);
+    rough = mix(rough, 0.82, edge_ox * 0.68);
+    metal = mix(metal, 0.18, edge_ox * 0.68);
 
     // Mounting channel / post bracket shadow imprint (vertical post band on street signs; horizontal Z-channel on overhead blades).
     let chan_d = select(abs(pm.x - w_m * 0.50), abs(pm.y - h_m * 0.50), is_overhead);
@@ -3370,19 +3375,20 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
             let sign_dn = dot(dpdx(in.normal), dpdx(in.normal)) + dot(dpdy(in.normal), dpdy(in.normal));
             let fa = select(1.0, pr_faces[min(inst.variant, max(u32(pr.lens.w), 1u) - 1u)].a, is_plate);
             let is_overhead = (inst.scale.x > inst.scale.y * 1.9) || (is_plate && fa < 1.0);
-            let glb_front = dot(normalize(in.normal + vec3<f32>(1e-6, 0.0, 0.0)), sign_fwd);
-            let is_front = select(glb_front > 0.25, dot(sign_fwd, v) > 0.0, is_plate);
-            let is_back = select(glb_front < -0.25, dot(sign_fwd, v) <= 0.0, is_plate);
+            // Note: Blender `street-signs/*.glb` exports carry the printed front sheeting in `in.uv.y < 0.938`
+            // (with inverted `-Z` vertex normals that `pr_shade` flips toward `v`), and bare aluminum
+            // back + 3D saddle/bolt hardware in `in.uv.y >= 0.938` (back sheet has `+Z` raw normal & `local.z < 0.021`).
+            let glb_raw_n = dot(normalize(in.normal + vec3<f32>(1e-6, 0.0, 0.0)), sign_fwd);
+            let glb_is_front = in.uv.y < 0.938;
+            let glb_is_back = !glb_is_front && glb_raw_n > 0.25 && in.local.z < 0.021;
+            let is_front = select(glb_is_front, dot(sign_fwd, v) > 0.0, is_plate);
+            let is_back = select(glb_is_back, dot(sign_fwd, v) <= 0.0, is_plate);
             if (is_front) {
                 pr_aged_sign_front(&s, &m.emissive, inst, in.local, in.world, sign_fwd, v, dpx, dpy, sign_dn, is_plate, is_overhead, fa);
             } else if (is_back) {
                 pr_aged_sign_back(&s, inst, in.local, in.world, dpx, dpy, sign_dn, is_overhead);
-            } else {
-                // Thin sheared aluminum plate perimeter edge bevel: matte oxidized mill aluminum.
-                s.albedo = vec3<f32>(0.42, 0.43, 0.43);
-                s.metal = 0.46;
-                s.rough = 0.58;
             }
+            // Note: 3D sign GLB hardware (bolts, saddle brackets, post bands, sheared rims) keep their Cycles-baked PBR maps intact.
         } else if (inst.model == PR_SIGN_POST || inst.model == PR_SIGN_POLE) {
             let post_dn = dot(dpdx(in.normal), dpdx(in.normal)) + dot(dpdy(in.normal), dpdy(in.normal));
             pr_aged_sign_post(&s, inst, in.local, in.world, post_dn);
