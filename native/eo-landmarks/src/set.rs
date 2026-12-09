@@ -1639,10 +1639,11 @@ impl LandmarkSet {
             .map(|(s, m)| (s.stop_id.clone(), s.routes.join("+"), m.map(|(p, d)| (p.id, d))))
             .collect();
         let tris = built.kerbs.triangles() + built.tops.triangles();
-        // the street's concrete (street-material.json: roughness `concrete` 0.92, env class `sidewalk`) on the shared CC0 set.
-        let concrete = || Material { surface: Some("concrete".into()), ..plain_material(0.92, 0.0, "sidewalk") };
-        self.structures.push(Structure { cast: true, footway: false, kit: None, name: "transit:island-kerbs".into(), material: concrete(), mesh: built.kerbs });
-        self.structures.push(Structure { cast: false, footway: false, kit: None, name: "transit:island-tops".into(), material: concrete(), mesh: built.tops });
+        // the street's own material: the kerbs in its kerb classes (eo-render landmarks.rs by `ts::KERBS`),
+        // the tops in its footway layer (a footway structure, as the plazas), so the island's
+        // concrete is the sidewalk's and the kerb's across the lane, not a wall scan.
+        self.structures.push(Structure { cast: true, footway: false, kit: None, name: ts::KERBS.into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh: built.kerbs });
+        self.structures.push(Structure { cast: false, footway: true, kit: None, name: ts::TOPS.into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh: built.tops });
         Ok(Some(TransitStopsReport { table: all.len(), islands: built.count, eligible: islands.len() + merged.len(), merged, triangles: tris, stops: matched, feed_error, feed_s }))
     }
 

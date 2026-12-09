@@ -405,7 +405,16 @@ impl Kerb {
     }
 }
 
-/// The islands' meshes.
+/// The islands' kerbs (the batter face and the kerb top band) as a structure:
+/// the renderer draws it in the street's material, the face in the street's
+/// kerb-face class and the band (up-facing) in its kerb-top class, so an
+/// island's kerb is the same scanned concrete as the kerb across the lane.
+pub const KERBS: &str = "transit:island-kerbs";
+/// The islands' tops inside the kerb band: laid in the street's footway layer
+/// (a footway structure), the sidewalk's own concrete and walkable.
+pub const TOPS: &str = "transit:island-tops";
+
+/// The islands' meshes: `kerbs` the face and the kerb top band, `tops` the top inside it.
 pub struct Islands {
     pub kerbs: Frozen,
     pub tops: Frozen,
@@ -445,8 +454,8 @@ fn tri_area(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
 /// and the top inside it, every vertex `kerb.height` over the street under it.
 /// Windings follow `MeshArrays::prism` (front faces outward and up).
 pub fn build(islands: &[Platform], surface_at: &dyn Fn(f64, f64) -> f64, kerb: Kerb, tints: Tints) -> Islands {
-    let mut kerbs = MeshArrays::new("transit:island-kerbs");
-    let mut tops = MeshArrays::new("transit:island-tops");
+    let mut kerbs = MeshArrays::new(KERBS);
+    let mut tops = MeshArrays::new(TOPS);
     let (face_c, band_c, top_c): (Rgb, Rgb, Rgb) = (crate::geometry::srgb_hex(tints.curb_face), crate::geometry::srgb_hex(tints.curb_top), crate::geometry::srgb_hex(tints.top));
     let h = kerb.height;
     let up: V3 = [0.0, 1.0, 0.0];
@@ -485,12 +494,12 @@ pub fn build(islands: &[Platform], surface_at: &dyn Fn(f64, f64) -> f64, kerb: K
         let fill = if inner_ok {
             for i in 0..n {
                 let j = (i + 1) % n;
-                let base = tops.vertex_count();
+                let base = kerbs.vertex_count();
                 for q in [ring[i], ring[j], inner[j], inner[i]] {
-                    tops.vertex([q[0], top_y(q), q[1]], up, band_c);
+                    kerbs.vertex([q[0], top_y(q), q[1]], up, band_c);
                 }
-                tops.tri_idx(base, base + 1, base + 2);
-                tops.tri_idx(base, base + 2, base + 3);
+                kerbs.tri_idx(base, base + 1, base + 2);
+                kerbs.tri_idx(base, base + 2, base + 3);
             }
             inner
         } else {

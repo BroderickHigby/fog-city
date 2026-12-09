@@ -144,15 +144,25 @@ fn an_island_is_a_kerb_high_slab_facing_out_and_up() {
     for t in b.tops.indices.chunks_exact(3) {
         assert_eq!(wind(&b.tops, t), top_ref, "a top triangle winds down");
     }
-    // the kerb faces lean outward: each face's normal points away from its island's centre.
+    // the kerb mesh is the faces (leaning out) and the kerb top band (up, a kerb over the street):
+    // the renderer splits them into the street's kerb-face and kerb-top classes by that normal.
     let c: Vec<[f64; 2]> = islands.iter().map(|p| p.centroid()).collect();
+    let (mut faces, mut bands) = (0, 0);
     for q in b.kerbs.positions.chunks_exact(3).zip(b.kerbs.normals.chunks_exact(3)) {
         let (p, n) = q;
+        if n[1] > 0.99 {
+            bands += 1;
+            let want = ground(p[0] as f64, p[2] as f64) + kerb.height;
+            assert!((p[1] as f64 - want).abs() < 1e-3, "band vertex at {} not {want}", p[1]);
+            continue;
+        }
+        faces += 1;
         let near = c.iter().min_by(|a, b| (a[0] - p[0] as f64).hypot(a[1] - p[2] as f64).total_cmp(&(b[0] - p[0] as f64).hypot(b[1] - p[2] as f64))).unwrap();
         let out = [p[0] as f64 - near[0], p[2] as f64 - near[1]];
         assert!(out[0] * n[0] as f64 + out[1] * n[2] as f64 > 0.0, "a kerb face looks inward");
         assert!(n[1] > 0.0 && n[1] < 0.5, "the batter tilts the face up: {}", n[1]);
     }
+    assert!(faces > 0 && bands > 0, "faces {faces}, band vertices {bands}");
 }
 
 #[test]
