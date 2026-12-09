@@ -2359,7 +2359,7 @@ fn map_layer_panel(p: &mut Painter, c: &mut Ctx, panel: &LayerPanel, pois: &crat
                     }
                     MapLayer::Parking => crate::pins::parking_badge(p, icon, ir, dim, mc.parking),
                     MapLayer::Lines => {
-                        // the lines' badge: the first lines' colours as parallel strokes on a dark disc
+                        // the lines' badge: the first lines' colours as parallel strokes on the palette's cluster disc
                         let rim = ir + theme::map_pins::RIM_PX;
                         p.ellipse(icon[0], icon[1], rim, rim, 0.0, theme::map_pins::RIM.alpha(dim));
                         p.ellipse(icon[0], icon[1], ir, ir, 0.0, mc.cluster.fill.alpha(dim));
