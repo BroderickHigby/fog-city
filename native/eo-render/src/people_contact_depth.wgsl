@@ -21,7 +21,8 @@
 // from the sky (`PD_UP_MIN`..`PD_UP_FULL` of its normal's height; legs, a
 // coat's side, a kerb's face) is left, and so is one over the ground near a
 // capsule (a shoe's upper, `PD_BODY_GROW` times the capsule's radius plus
-// `PD_BODY_PAD_M`, more than `PD_BODY_LIFT_M` over the feet).
+// `PD_BODY_PAD_M`, whose plane stands more than `PD_BODY_LIFT_M` over the
+// feet's root along its normal).
 
 const PD_UP_MIN: f32 = 0.55;
 const PD_UP_FULL: f32 = 0.85;
@@ -71,7 +72,13 @@ fn pd_factor(in: PkOut) -> f32 {
         return 1.0;
     }
     pk_decode(in);
-    if (dy > PD_BODY_LIFT_M) {
+    // the height of the feet's root over this pixel's own plane, along its
+    // normal: about zero for the ground the person stands on, flat or sloping
+    // (on a 20 % grade the ground 0.15 m uphill of the root is 3 cm over it,
+    // so a test on the world height alone took it for a shoe and left a lit
+    // line under the soles), the shoe's height and more for the shoe's upper.
+    let lift = dot(g - vec3<f32>(in.body.x, in.world.w, in.body.z), n);
+    if (lift > PD_BODY_LIFT_M) {
         for (var k = 0u; k < PK_PARTS; k = k + 1u) {
             if (pd_seg(g, pk_a[k].xyz, pk_b[k]) < pk_a[k].w * PD_BODY_GROW + PD_BODY_PAD_M) {
                 return 1.0; // the person's own surface
