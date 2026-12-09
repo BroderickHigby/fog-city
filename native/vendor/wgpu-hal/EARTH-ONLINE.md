@@ -14,8 +14,10 @@ workspace uses it in place of the crates.io release through
 
 ## What was changed
 
-Only the Metal backend's shader compile options, so that one shader module can
-be compiled in Metal's relaxed math mode instead of Apple's default, fast math:
+Two changes, both in the Metal backend: the shader compile options, so that one
+shader module can be compiled in Metal's relaxed math mode instead of Apple's
+default, fast math (below), and pipelines built on worker threads (the next
+section). First, the math mode:
 
 - `src/metal/mod.rs`: `ShaderModule` has a `relaxed_math` field, and the
   constant `RELAXED_MATH_LABEL_MARK` (`"[relaxed-math]"`) is added.
@@ -59,10 +61,51 @@ The renderer marks the agents' draw module only when the cinematic look is
 compiled in (`eo-render/src/agents.rs`, `draw_module_label`); without it the
 module compiles as before. `eo-app --no-agents-relaxed-math` drops the mark.
 
+## Pipelines built on worker threads
+
+Upstream builds a render or compute pipeline on the thread that creates it:
+naga writes its MSL, then `newLibraryWithSource` and
+`newRenderPipelineStateWithDescriptor` (or the compute one) wait on Apple's
+out-of-process shader compiler. The renderer makes about 200 pipelines at
+start-up, one after another, so when they miss the system's shader cache (a new
+build, or other builds' shaders pushed ours out of it) the start waits for every
+compile in turn: 139 s of `startup: gpu: renderer` in a play-look launch on
+2026-12-09, with eo-app idle. The compiler takes many requests at once.
+
+- `src/metal/pipeline_threads.rs` (new): inside `defer_pipelines(f)`, with
+  `set_pipeline_threads(n)` above zero, a pipeline the calling thread creates
+  returns at once and one of `n` worker threads builds it, with the same code
+  and a copy of the same descriptor. `defer_pipelines` returns when every
+  pipeline created in it is built (the calling thread builds any no worker has
+  started), and panics with Metal's message if one failed. Outside the scope,
+  or with no threads, nothing changes. `set_pipeline_observer` reports each
+  build's time.
+- `src/metal/mod.rs`: `RenderPipeline` and `ComputePipeline` hold a handle to
+  the built pipeline (`BuiltRenderPipeline`, `BuiltComputePipeline`, upstream's
+  structs renamed) and deref to it, so the command encoders read them as
+  before. `ShaderModule`'s source is shared (`Arc`), and `PipelineLayout` is
+  `Clone`, so a worker's copy of a descriptor holds what it names.
+- `src/metal/device.rs`: inside the scope, `create_render_pipeline` and
+  `create_compute_pipeline` first copy the descriptor and hand a worker a call
+  of the same method on the copy. Below that, upstream's body is unchanged but
+  for a timer around it (for the observer) and the handle its result is put
+  in; a worker and every call outside the scope run it. The shader module's
+  source is read through its `Arc`.
+
+The pipeline Metal builds is the one upstream builds from the same descriptor,
+so pictures are unchanged. Inside the scope a failed build is not a wgpu error
+(an error scope around it sees nothing), so code that wants that error creates
+its pipelines outside the scope. eo-render `pipeline_threads.rs` opens the
+scope (eo-app around the renderer's construction and the props' and rocks'
+builder threads); `eo-app --no-pipeline-threads` builds every pipeline where it
+is made, as upstream.
+
 ## Updating wgpu
 
-On a wgpu upgrade, copy the new `wgpu-hal` release here, apply the same change
-(search the old copy for "Earth Online change"), record the new crate's
-SHA-256 above, and run `cargo test --release -p eo-render --test
-agents_relaxed_math`. Drop this folder and the `[patch.crates-io]` entry if
-wgpu gains its own option for the Metal math mode.
+On a wgpu upgrade, copy the new `wgpu-hal` release here, apply the same changes
+(search the old copy for "Earth Online change"; `src/metal/pipeline_threads.rs`
+moves as it is), record the new crate's SHA-256 above, and run `cargo test
+--release -p eo-render --test agents_relaxed_math` and `cargo test --release -p
+eo-render --lib pipeline_threads`. Drop this folder and the `[patch.crates-io]`
+entry if wgpu gains its own option for the Metal math mode and builds Metal
+pipelines off the calling thread.
