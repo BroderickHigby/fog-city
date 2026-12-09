@@ -205,6 +205,9 @@ the larger size.
   pull request. A medium change is merged only once that comment is there.
   Where no bot runs (a fork, the bot paused), bench the paths the change can
   affect once (`eo-app --bench --segments ...`) before the merge.
+- A change that sits behind a switch the standard runs leave off (`--subway`,
+  an opt-in feature) names it on a `bench-args: --switch` line in the pull
+  request's body, so the bot benches both sides with it.
 - If the bot's table shows a path over the budget, or a cost beyond its
   noise, the change is large from then on, whatever it touches.
 
