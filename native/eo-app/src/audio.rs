@@ -1186,7 +1186,8 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
     let paths = eo_data::DataPaths::discover()?;
     let city = Arc::new(eo_data::City::load(&paths)?);
     let elevation = Arc::new(eo_data::ElevationGrid::load(&paths)?);
-    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(false), &city, &elevation).join().map_err(|_| anyhow!("street thread"))??;
+    let cache = crate::streets::WorldCache { dir: Some(eo_assets::default_cache_dir()), rebuild: raw.iter().any(|a| a == "--no-street-world-cache") };
+    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(false), &city, &elevation, cache).join().map_err(|_| anyhow!("street thread"))??;
     let land = eo_data::LandCover::load(&paths).ok();
     let grid = PlaceGrid::build(&city, land.as_ref());
     let root = eo_audio::bank::Bank::root_from_env().ok_or_else(|| anyhow!("no sound bank (no copy at {})", eo_data::external::AUDIO.looked_in()))?;

@@ -10,6 +10,7 @@ pub(crate) struct Apron {
     // Signed offsets from the centreline, and height differences at the mouth.
     section: Vec<(f64, f64)>,
 }
+crate::world_cache::codec_struct!(Apron { mouth, approach, section });
 
 impl Apron {
     fn weight(&self, s: f64) -> f64 {
@@ -68,6 +69,7 @@ pub(crate) struct Driveways {
     aprons: Vec<Apron>,
     offsets: Vec<f64>,
 }
+crate::world_cache::codec_struct!(Driveways { aprons, offsets });
 
 impl Driveways {
     fn new(aprons: Vec<Apron>) -> Self {

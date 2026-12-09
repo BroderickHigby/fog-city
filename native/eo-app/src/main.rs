@@ -187,6 +187,9 @@ pub struct Args {
     pub cache_dir: Option<std::path::PathBuf>,
     /// Do not read or write any cache: every model cooked from its GLB.
     pub no_cache: bool,
+    /// (`--no-street-world-cache`) Build the street world even when the cache
+    /// holds it for these inputs, and write it again (`streets::WorldCache`).
+    pub no_street_world_cache: bool,
     /// Read the shop lights' placement from the cache (`--no-shop-light-cache`: placed afresh, still
     /// written; eo-render shop_light_cache.rs).
     pub shop_light_cache: bool,
@@ -606,6 +609,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         terrain_lod: true,
         cache_dir: None,
         no_cache: false,
+        no_street_world_cache: false,
         shop_light_cache: true,
         stream_threads: 6,
         stream_radius: f32::INFINITY,
@@ -909,6 +913,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-streets" => a.streets = false,
             "--cache" => a.cache_dir = Some(val()?.into()),
             "--no-cache" => a.no_cache = true,
+            "--no-street-world-cache" => a.no_street_world_cache = true,
             "--no-shop-light-cache" => a.shop_light_cache = false,
             "--stream-threads" => a.stream_threads = val()?.parse::<usize>()?.max(1),
             "--stream-radius" => a.stream_radius = val()?.parse()?,
@@ -1528,7 +1533,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
 Display, world, capture, streaming & hardware:\n\
   --width W --height H --msaa 1|4 --no-vsync --far M --time-of-day H --weather KIND --weather-seed N --world-time S --moon-day D\n\
   --frames N --warmup N --drive-frames N --segments LIST --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
-  --cache DIR --no-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
+  --cache DIR --no-cache --no-street-world-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
   --cc0-4k --no-cc0-4k --cc0-res 2048|4096 --no-cc0\n\
   --ground-scale F --height-scale F --people-scale F --vehicle-scale F --low-camera|--default-camera\n\
   --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --stable-car-shadows|--no-stable-car-shadows --no-audio --audio-null\n\
@@ -2180,7 +2185,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         eo_look::phys::set_ground_classes(Box::new(move |x: f64, z: f64| l.class_at(x, z)));
     }
     let land_cover_ms = t.elapsed().as_secs_f64() * 1e3;
-    let street_job = street_plan.map(|p| streets::spawn(p, &city, &elevation));
+    let street_job = street_plan.map(|p| streets::spawn(p, &city, &elevation, streets::WorldCache { dir: cache_dir(args), rebuild: args.no_street_world_cache }));
     let standards = CaStandards::load(&paths)?;
     let mut kit_rx = None;
     let kit_lib = if args.models || args.kit || args.beaver_house || args.supermarket { Some(KitLibrary::load()?) } else { None };
@@ -3615,6 +3620,17 @@ mod tests {
     fn the_city_classes_switch_parses() {
         assert_eq!(eo_render::CityClasses::SWITCH, "--no-city-classes");
         assert!(super::parse_args_from(&[eo_render::CityClasses::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-street-world-cache` (streets.rs `WorldCache`, eo-street `world_cache`) parses
+    /// here and with `--connect`, and only asks for the street world to be built again.
+    #[test]
+    fn the_street_world_cache_switch_parses() {
+        let a = super::parse_args_from(&["--no-street-world-cache".to_string()]).unwrap();
+        assert!(a.no_street_world_cache && !a.no_cache);
+        assert!(super::cache_dir(&a).is_some(), "the entry is still written");
+        assert!(!super::parse_args_from(&[]).unwrap().no_street_world_cache, "read from the cache by default");
+        assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), "--no-street-world-cache".into()]).is_ok());
     }
 
     /// `--no-plaza-surveys` (eo-landmarks `features::plaza_surveys`) parses and turns the records off.

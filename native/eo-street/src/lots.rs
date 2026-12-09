@@ -197,6 +197,7 @@ pub struct Lot {
     /// The outline's triangles (earcut over the ring and holes).
     tris: Vec<[P; 3]>,
 }
+crate::world_cache::codec_struct!(Lot { osm, ring, holes, mouths, layout, tris });
 
 impl Lot {
     /// Construct a `Lot` from its ring, holes, mouths and layout, triangulating the outline.
@@ -212,6 +213,7 @@ pub struct LotSet {
     pub lots: Vec<Lot>,
     by_tile: HashMap<(i32, i32), Vec<u32>>,
 }
+crate::world_cache::codec_struct!(LotSet { lots, by_tile });
 
 fn pairs(v: &serde_json::Value, s: f64) -> Vec<P> {
     let f: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
