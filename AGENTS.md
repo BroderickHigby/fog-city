@@ -64,6 +64,12 @@ cargo test --release --workspace         # everything (several tests need a GPU)
 ./target/release/eo-app --bench --check-max
 ```
 
+A pull request from a branch in this repository gets its frame cost from
+the local bench bot ([native/README.md](native/README.md#the-bench-bot)):
+it benches each new head that changes `native/` against main and posts the
+table in one comment on the pull request, edited in place. Push, then read
+that comment; do not bench the branch again or keep a session waiting on it.
+
 Most crates set `autotests = false` and build one test binary from
 `tests/integration.rs`: a new file in `tests/` runs only once it is listed
 there as `mod <name>;`. `python3 scripts/test-changed.py --check-listed`
