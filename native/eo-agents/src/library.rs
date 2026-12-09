@@ -256,6 +256,10 @@ pub struct CookOptions {
     /// (`Library::install_creatures`). Not cooked: the cache and its key are the
     /// same with or without it.
     pub creatures: bool,
+    /// (eo-app `--taxi`) the Fog City taxi body (`catalog::FOG_TAXI`) appended after
+    /// loading (`Library::install_fog_taxi`). Not cooked: the cache and its key are the
+    /// same with or without it.
+    pub fog_taxi: bool,
     /// `--npc-hero`: the people's LOD 0 with 1024 px head, hair and body maps, smooth
     /// tangents, local skin thickness and material roles (`HeroVertexExtra`), and the
     /// cars' cabins. Off: the library and its cache key are as before.
@@ -677,6 +681,9 @@ impl Library {
                         if opts.handheld_props {
                             lib.install_handheld_props(repo_root);
                         }
+                        if opts.fog_taxi {
+                            lib.install_fog_taxi(repo_root, opts);
+                        }
                         lib.load_ms = t.elapsed().as_secs_f64() * 1e3;
                         lib.cache_path = Some(p);
                         say_people(&lib, people, &motions);
@@ -698,6 +705,9 @@ impl Library {
                         }
                         if opts.creatures {
                             lib.install_creatures(repo_root);
+                        }
+                        if opts.fog_taxi {
+                            lib.install_fog_taxi(repo_root, opts);
                         }
                         lib.load_ms = t.elapsed().as_secs_f64() * 1e3;
                         lib.cache_path = Some(p);
@@ -737,6 +747,9 @@ impl Library {
         if opts.creatures {
             lib.install_creatures(repo_root);
         }
+        if opts.fog_taxi {
+            lib.install_fog_taxi(repo_root, opts);
+        }
         lib.load_ms = t.elapsed().as_secs_f64() * 1e3;
         say_people(&lib, people, &motions);
         Ok(lib)
@@ -773,6 +786,97 @@ impl Library {
         self.models.push(GpuModel { meshes: [mesh; LODS], wheel: [[0.0; 4]; 4], center: [0.0; 3], radius: std::f32::consts::SQRT_2, class: CLASS_VEHICLE, skeleton: 0, joints: 0, wheel_radius: 0.0, driver_door: [0.0; 4], pad: [0; 4] });
         self.meta.model_names.push("contact".into());
         self.meta.contact_model = Some(m);
+    }
+
+    /// (eo-app `--taxi`) Append the Fog City taxi body (`catalog::FOG_TAXI`) after loading,
+    /// as the catalogue's vehicle bodies are made (`cook_opts`): its three levels of detail
+    /// (each file SHA-256 checked), the far slot the box of its bounds (or, with
+    /// `far_body`, its coarsest level simplified), its wheel pivots, driver door and cabin.
+    /// Not cooked into the cache. Traffic never draws it: it is in no traffic pool.
+    /// A missing or refused file leaves it out, said so (the player's car is then drawn
+    /// with the sedan, `Library::model` having no `fogTaxi`). Idempotent.
+    pub fn install_fog_taxi(&mut self, repo_root: &Path, opts: CookOptions) {
+        let Ok(taxi) = crate::catalog::FogTaxi::load() else {
+            eprintln!("agents: eo-agents/data/fog-taxi.json unreadable; the taxi is not drawn");
+            return;
+        };
+        if self.meta.vehicle_models.contains_key(&taxi.body) {
+            return;
+        }
+        if self.meshes.len() + LODS > MAX_MESHES {
+            eprintln!("agents: no agent mesh left for the taxi");
+            return;
+        }
+        let js = match AgentsJs::load() {
+            Ok(js) => js,
+            Err(e) => {
+                eprintln!("agents: taxi not drawn ({e:#})");
+                return;
+            }
+        };
+        let lamps = LampColours::from_js(&js);
+        let mut lods: [Option<CookedBody>; 3] = Default::default();
+        for (k, l) in taxi.lods.iter().take(3).enumerate() {
+            match read_verified(repo_root, &l.asset()).and_then(|bytes| cook_body_opts(&bytes, &lamps, opts.car_materials, opts.car_panels)) {
+                Ok(mut body) => {
+                    if opts.cabin_windows {
+                        crate::vehicles::cabin_windows(&mut body);
+                    }
+                    lods[k] = Some(body);
+                }
+                Err(e) => eprintln!("agents: taxi {} refused ({e:#})", l.url),
+            }
+        }
+        let Some(finest) = lods.iter().flatten().next() else {
+            eprintln!("agents: the taxi is not drawn (none of its files is in this checkout or verifies)");
+            return;
+        };
+        let (min, max) = (finest.min, finest.max);
+        let pivots = finest.pivots;
+        let driver_seat = lods.iter().flatten().find_map(|l| l.driver_seat);
+        let driver_handle = lods.iter().flatten().find_map(|l| l.driver_handle);
+        let driver_door = lods.iter().flatten().find_map(|l| l.driver_door).map_or([0.0; 4], |d| d.pivot_and_angle);
+        let cabin = opts.any_hero().then(|| cabin_meta_from_body(finest));
+        let contact = opts.car_materials.then(|| contact_words(&contact_shape(finest)));
+        let far = match (opts.far_body, lods[2].as_ref().or(lods[1].as_ref())) {
+            (true, Some(src)) => far_body(src, FAR_BODY_TRIANGLES, FAR_BODY_ERROR_M),
+            _ => box_body(min, max),
+        };
+        let boxed = box_body(min, max);
+        let mut b = Builder { lib: std::mem::take(self), mat_ids: HashMap::new() };
+        let mut meshes = [NO_MESH; LODS];
+        for k in 0..3 {
+            meshes[k] = b.body(lods[k].as_ref().unwrap_or(&boxed));
+        }
+        meshes[3] = b.body(&far);
+        let mut wheel = [[0f32; 4]; 4];
+        for (w, p) in pivots.iter().enumerate() {
+            let p = p.unwrap_or([0.0; 3]);
+            wheel[w] = [p[0], p[1], p[2], 0.0];
+        }
+        let mut pad = [0u32; 4];
+        if let Some((words, extra)) = contact {
+            pad = words;
+            wheel[0][3] = extra[0];
+            wheel[1][3] = extra[1];
+        }
+        let c = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0, (min[2] + max[2]) / 2.0];
+        let r = ((max[0] - min[0]).powi(2) + (max[1] - min[1]).powi(2) + (max[2] - min[2]).powi(2)).sqrt() / 2.0;
+        let m = b.lib.models.len() as u32;
+        if opts.vehicle_poses && let Some(seat) = driver_seat {
+            b.lib.meta.driver_cabins.insert(m, DriverCabin { seat, handle: driver_handle, min, max });
+        }
+        if let Some(cabin) = cabin {
+            b.lib.meta.vehicle_cabins.insert(taxi.body.clone(), cabin);
+        }
+        b.lib.models.push(GpuModel { meshes, wheel, center: c, radius: r, class: CLASS_VEHICLE, skeleton: 0, joints: 0, wheel_radius: taxi.wheel_radius_m as f32, driver_door, pad });
+        b.lib.meta.model_names.push(taxi.body.clone());
+        b.lib.meta.vehicle_models.insert(taxi.body.clone(), m);
+        if !b.lib.hero_extra.is_empty() {
+            let n = b.lib.vertices.len();
+            b.lib.hero_extra.resize(n, HeroVertexExtra { tangent: [127, 0, 0, 127], attrs: [255, 128, 255, 0], hd_uv: [0, 0], morph_vertex: u32::MAX });
+        }
+        *self = b.lib;
     }
 
     /// (`--npc-life`) Append the handheld prop models (`props::ALL_PROPS`) and the

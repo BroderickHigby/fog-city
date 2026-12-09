@@ -1,0 +1,24 @@
+{
+ "generated_by": "scripts/assets/fog-taxi/build_fog_taxi.py",
+ "body": "fogTaxi",
+ "paint_hex": "#ffbe27",
+ "length_m": 4.31,
+ "wheel_radius_m": 0.34,
+ "lods": [
+  {
+   "url": "/assets/vehicles/fog-taxi/fogTaxi-lod0.glb",
+   "sha256": "c0ecb3ea4d2e22b4dec92ff79db4f5bedfdf22cbd2f2051527627c1c22225aff",
+   "bytes": 7641528
+  },
+  {
+   "url": "/assets/vehicles/fog-taxi/fogTaxi-lod1.glb",
+   "sha256": "6b74c950cf161b591ae65356e6e5423e653d82e4fe81ea25efb60b5f76651928",
+   "bytes": 5412632
+  },
+  {
+   "url": "/assets/vehicles/fog-taxi/fogTaxi-lod2.glb",
+   "sha256": "5841422bf07bd87967f58d3686289cda4a99314e52fe7af3b2dcfc8552a33840",
+   "bytes": 4059004
+  }
+ ]
+}
