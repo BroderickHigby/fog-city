@@ -38,6 +38,8 @@
 
 #[path = "lawn_blades_sward.rs"]
 pub mod sward; // (`--turf-sward`) the mown sward over the mapped lawns, and the lawn material's reuse API
+#[path = "lawn_blades_cache.rs"]
+pub mod cache; // the lawn's chunks on disk (`--no-lawn-blades-cache`)
 
 use crate::camera::{Camera, frustum_planes};
 use crate::look::LookGpu;
@@ -1103,6 +1105,35 @@ fn apply_street_pack_into(
     StreetPackDirty { verts: dv, mask: dm, wall: dw, ov_slots: dos, ov_data_slots: dod }
 }
 
+/// Whether the build reads `o` as a terrain chunk (the tiles and relief passes:
+/// its `CHUNK_VERTS` vertices from `base_vertex`).
+pub(crate) fn reads_as_terrain(o: &GpuObject, vertex_count: usize) -> bool {
+    o.object_kind() == ObjectKind::Terrain as u32 && o.base_vertex >= 0 && (o.base_vertex as usize).saturating_add(CHUNK_VERTS) <= vertex_count
+}
+
+/// Whether the build rasterizes `o`'s triangles into the masks (pass C, before the
+/// test against the lawn's chunks); `photoreal`: `photoreal_masks`.
+pub(crate) fn reads_as_hardscape(o: &GpuObject, photoreal: bool) -> bool {
+    let k = o.object_kind();
+    if k == ObjectKind::Terrain as u32 || k == ObjectKind::Sea as u32 || k == ObjectKind::Seabed as u32 {
+        return false;
+    }
+    if (o.kind & BLEND_BIT) != 0 || o.lod_role == LOD_LANDMARK_FAR || o.index_count < 3 {
+        return false;
+    }
+    // Under photoreal, skip static far/coarse street strips in Pass C so simplified far
+    // road geometry never pre-pollutes `mask` / `wall_mask` ahead of streamed near packs
+    // (`apply_street_pack`, which provides exact curbs, sidewalks, and `ground_overlay`).
+    !(photoreal
+        && (k == ObjectKind::Street as u32 || k == ObjectKind::StreetPaint as u32)
+        && matches!(o.lod_role, LOD_STREET_FAR | LOD_STREET_COARSE | LOD_STREET_SUPER_FAR | LOD_STREET_SUPER_COARSE))
+}
+
+/// The photoreal lawn's masks (`--lawn-photoreal`, not with the tended sward).
+pub(crate) fn photoreal_masks(tended: bool) -> bool {
+    !tended && sward::lawn_photoreal_enabled()
+}
+
 impl LawnBladesData {
     /// Extract all mapped park lawn terrain chunks (dynamically detecting the scene's
     /// terrain cell spacing, e.g. 8 m/2 m at 1.0x or 10 m/2.5 m at 1.25x) and
@@ -1116,8 +1147,10 @@ impl LawnBladesData {
     /// urban parks such as Dolores), looked up per 2.5 m vertex (each coarse cell's four
     /// corners first: a cell whose corners agree takes their answer), the grid spanning
     /// the whole terrain (lawn patches may arrive anywhere) and a `lawn sward:` log line.
+    /// Read from the cache when eo-app set one and it holds this scene's lawn (`cache.rs`).
     pub(crate) fn build(objects: &[GpuObject], vertices: &[Vertex], indices: &[u32], tended: bool) -> Option<Self> {
-        Self::build_with(objects, vertices, indices, tended, eo_landmarks::ground_cover::installed().map(|c| &**c))
+        let cover = eo_landmarks::ground_cover::installed().map(|c| &**c);
+        cache::load_or_build(objects, vertices, indices, tended, cover, || Self::build_with(objects, vertices, indices, tended, cover))
     }
 
     /// `build` against the ground cover `cover` (None: every green vertex is lawn).
@@ -1129,7 +1162,6 @@ impl LawnBladesData {
         cover: Option<&eo_landmarks::ground_cover::GroundCover>,
     ) -> Option<Self> {
         let t0 = Instant::now();
-        let terrain_kind = ObjectKind::Terrain as u32;
         let park_cover = cover;
 
         // First scan: measure the actual terrain cell spacing in this scene.
@@ -1139,13 +1171,10 @@ impl LawnBladesData {
         let mut anchor_z = f32::INFINITY;
 
         for (oi, o) in objects.iter().enumerate() {
-            if o.object_kind() != terrain_kind || o.base_vertex < 0 {
+            if !reads_as_terrain(o, vertices.len()) {
                 continue;
             }
             let bv = o.base_vertex as usize;
-            if bv.saturating_add(CHUNK_VERTS) > vertices.len() {
-                continue;
-            }
             let v0 = vertices[bv];
             let v1 = vertices[bv + 1];
             let v33 = vertices[bv + CHUNK_SIDE];
@@ -1227,7 +1256,7 @@ impl LawnBladesData {
         let mut terrain_min = (i32::MAX, i32::MAX);
         let mut terrain_max = (i32::MIN, i32::MIN);
 
-        let photoreal = !tended && sward::lawn_photoreal_enabled();
+        let photoreal = photoreal_masks(tended);
         let mut chunks_map: HashMap<(i32, i32), Vec<LbVert>> = HashMap::new();
 
         // Pass A: base terrain tiles -> 4 x 4 sub-chunks of `chunk_m` (exact (1,0)-(0,1) subdivision).
@@ -1480,14 +1509,10 @@ impl LawnBladesData {
 
         // Pass C: rasterize overlapping static hardscape objects (walkways, courts,
         // playground pads, retaining walls, benches, buildings) into the per-chunk masks.
-        let sea_kind = ObjectKind::Sea as u32;
-        let seabed_kind = ObjectKind::Seabed as u32;
         let bldg_kind = ObjectKind::Building as u32;
         let model_kind = ObjectKind::Model as u32;
         let kit_kind = ObjectKind::Kit as u32;
         let skirt_kind = ObjectKind::Skirt as u32;
-        let street_kind = ObjectKind::Street as u32;
-        let street_paint_kind = ObjectKind::StreetPaint as u32;
         let grid_max_x = origin_x + grid_w as f32 * chunk_m;
         let grid_max_z = origin_z + grid_h as f32 * chunk_m;
 
@@ -1499,22 +1524,7 @@ impl LawnBladesData {
         let hardscape = |o: &GpuObject| {
             let (mask, wall_mask) = (&mask_at[..], &wall_at[..]);
             let k = o.object_kind();
-            if k == terrain_kind || k == sea_kind || k == seabed_kind {
-                return;
-            }
-            if (o.kind & BLEND_BIT) != 0 || o.lod_role == LOD_LANDMARK_FAR || o.index_count < 3 {
-                return;
-            }
-            // Under photoreal, skip static far/coarse street strips in Pass C so simplified far
-            // road geometry never pre-pollutes `mask` / `wall_mask` ahead of streamed near packs
-            // (`apply_street_pack`, which provides exact curbs, sidewalks, and `ground_overlay`).
-            if photoreal
-                && (k == street_kind || k == street_paint_kind)
-                && matches!(
-                    o.lod_role,
-                    LOD_STREET_FAR | LOD_STREET_COARSE | LOD_STREET_SUPER_FAR | LOD_STREET_SUPER_COARSE
-                )
-            {
+            if !reads_as_hardscape(o, photoreal) {
                 return;
             }
             let first = o.first_index as usize;
