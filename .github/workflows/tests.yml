@@ -69,6 +69,11 @@ jobs:
           rustup default stable
           rustc --version
 
+      - name: Every test file is in a test binary
+        # With `autotests = false` a file in a crate's tests/ runs only once
+        # its tests/integration.rs lists it; CI would never run it either.
+        run: python3 scripts/test-changed.py --check-listed
+
       - name: Cargo cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
