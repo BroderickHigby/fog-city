@@ -566,6 +566,30 @@ pub fn surveyed_first() -> bool {
     SURVEYED_FIRST.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static PED_POSTS_FROM_SIGNALS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PED_POSTS_HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// (eo-app `--ped-posts-from-signals`, off by default) Set before the furniture world is built.
+/// On: the walk still plans every `pedSignalPost` (its slot and its draws stay, so every other
+/// item stands where it did) but none is drawn. The walk seats them by weight at any signalised
+/// corner (`corner: 4`, no recorded source) and draws them as boxes (`props_lib2`); the
+/// pedestrian heads of a signalised junction are planned by `signals.rs`, one per crossing end
+/// (CA MUTCD 4I.05/4I.06), on the Blender pedestrian posts and mast poles of `signal_poles.rs`
+/// (Caltrans RSP ES-7), so the walk's post is a second, boxed head with no crossing.
+pub fn set_ped_posts_from_signals(on: bool) {
+    PED_POSTS_FROM_SIGNALS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ped_posts_from_signals() -> bool {
+    PED_POSTS_FROM_SIGNALS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How many walk `pedSignalPost` items `--ped-posts-from-signals` has held back from drawing in
+/// this process (counted as each ribbon's props are finished; the shot record's counter).
+pub fn ped_posts_held() -> usize {
+    PED_POSTS_HELD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static POSTER_HOARDINGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Set before the furniture world is built (eo-app, from `--poster-hoardings`). Off (the
@@ -1328,10 +1352,16 @@ impl Furniture {
         let mut props = vec![];
         let mut lights = vec![];
         let hoardings = poster_hoardings();
+        let ped_posts_held = ped_posts_from_signals();
         let wall_meter_on = self.wall_meter_model;
         for it in &items {
             let Some(model) = self.model_of(it.kind) else { continue };
             if model == Model::PosterHoarding && !hoardings {
+                continue;
+            }
+            // (`--ped-posts-from-signals`) the junction's pedestrian heads are the signal plan's.
+            if model == Model::PedSignalPost && ped_posts_held {
+                PED_POSTS_HELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 continue;
             }
             // (`--wall-meter-model`) Real SF buildings keep surface-mounted utility meters off

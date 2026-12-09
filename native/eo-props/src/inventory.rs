@@ -74,6 +74,9 @@ pub fn resident_json<'a>(resident: impl IntoIterator<Item = (&'a String, &'a usi
         "unsourced_position_model_instances": unsourced,
         "models": models,
         "not_inventoried": other,
+        // (`--ped-posts-from-signals`) the walk's boxed pedestrian posts held back from drawing so far.
+        "ped_posts_from_signals": crate::furniture::ped_posts_from_signals(),
+        "walk_ped_posts_held": crate::furniture::ped_posts_held(),
     })
 }
 
