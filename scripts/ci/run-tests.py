@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Run the workspace's test binaries and check every result against a list.
 
-CI (.github/workflows/tests.yml) runs this on a Linux runner with no GPU:
+CI (.github/workflows/tests.yml) runs this on Linux runners with no GPU, the
+tests split over several jobs:
 
-    python3 scripts/ci/run-tests.py --report ci-report
+    python3 scripts/ci/run-tests.py --shard 2/6 --report test-report
 
 It builds every test binary once (`cargo test --release --locked --no-run`),
-runs each binary itself, and reads each test's result and time from the
-test harness's JSON events. A test must pass unless
-scripts/ci/test-expectations.txt records it:
+lists each binary's tests, takes this shard's share (by the recorded times
+in scripts/ci/test-times.tsv, so the shards end together), runs each binary
+on its share, and reads each test's result and time from the test harness's
+JSON events. A test must pass unless scripts/ci/test-expectations.txt
+records it:
 
     fails       the test fails on main today, an open defect the owner
                 approved recording (adding a line is the same decision as
@@ -20,17 +23,26 @@ scripts/ci/test-expectations.txt records it:
     gpu-bench   the whole binary launches the real program on a GPU; CI does
                 not run it (the test name is `*`)
 
+The same file sets how CI runs a binary (not a result):
+
+    threads     the binary's test threads (the last column), for binaries
+                whose tests together need more memory than the runner has
+
 The run fails on
   * a test that fails and has no line (a new failure),
   * a `fails` or `needs-gpu` test that passes (fixed, or it never needed a
     GPU: delete its line),
   * a `needs-gpu` test whose failure does not name the adapter,
   * a `flaky` test that fails again when it runs alone,
-  * a line whose test did not run (renamed or deleted: delete the line),
+  * a line whose test or binary is gone (delete the line),
   * a binary that crashed, hung past --timeout, or printed no results.
 
+A binary the kernel kills for memory has its unfinished tests run again on
+one thread; the run passes if they do, with a note to lower its threads.
+
 Other arguments go to cargo (for example `-p eo-look`); by default the
-whole workspace is built. Python 3 standard library only.
+whole workspace is built. `--times REPORT...` rewrites test-times.tsv from
+the reports of a CI run. Python 3 standard library only.
 """
 
 from __future__ import annotations
@@ -50,11 +62,17 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 NATIVE_DIR = REPO_ROOT / "native"
 DEFAULT_EXPECT = REPO_ROOT / "scripts" / "ci" / "test-expectations.txt"
+DEFAULT_TIMES = REPO_ROOT / "scripts" / "ci" / "test-times.tsv"
 OUTCOMES = ("fails", "needs-gpu", "flaky", "gpu-bench")
+SETTINGS = ("threads",)
 # What a test that needs a GPU prints when there is none: eo-render's test
 # helpers say "a GPU adapter is required", wgpu says "No suitable adapter".
 ADAPTER_WORDS = ("adapter",)
 SLOW_S = 60.0
+# A test with no recorded time counts as this many seconds when the shards
+# share out the tests.
+UNKNOWN_S = 5.0
+SAMPLE_S = 2.0
 
 
 @dataclass
@@ -91,6 +109,7 @@ class Result:
     seconds: float | None = None
     output: str = ""
     alone: str = ""  # a flaky test's result when it ran again alone
+    peak_mib: float | None = None  # the process's largest memory while this test ran
 
 
 @dataclass
@@ -102,19 +121,32 @@ class Run:
     suite_seen: bool = False
     note: str = ""
     peak_mib: float | None = None
+    threads: int | None = None
+    oom: bool = False
 
 
-def read_expectations(path: Path) -> list[Expect]:
+def read_expectations(path: Path) -> tuple[list[Expect], dict[tuple[str, str], int], list[Expect]]:
+    """The recorded outcomes, the thread settings, and the settings' lines."""
     out: list[Expect] = []
+    threads: dict[tuple[str, str], int] = {}
+    settings: list[Expect] = []
     if not path.exists():
-        return out
+        return out, threads, settings
     for i, raw in enumerate(path.read_text().splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
         parts = line.split()
-        if len(parts) != 4 or parts[0] not in OUTCOMES:
-            sys.exit(f"{path}:{i}: expected `<{'|'.join(OUTCOMES)}> <package> <target> <test>`, got: {raw}")
+        if len(parts) != 4 or parts[0] not in OUTCOMES + SETTINGS:
+            sys.exit(f"{path}:{i}: expected `<{'|'.join(OUTCOMES + SETTINGS)}> <package> <target> <test|n>`, got: {raw}")
+        if parts[0] == "threads":
+            if not parts[3].isdigit() or int(parts[3]) < 1:
+                sys.exit(f"{path}:{i}: `threads` takes a whole number of threads")
+            if (parts[1], parts[2]) in threads:
+                sys.exit(f"{path}:{i}: a second `threads` line for {parts[1]} {parts[2]}")
+            threads[(parts[1], parts[2])] = int(parts[3])
+            settings.append(Expect(*parts, i))
+            continue
         if (parts[0] == "gpu-bench") != (parts[3] == "*"):
             sys.exit(f"{path}:{i}: `gpu-bench` names a whole binary (`*`), the other outcomes one test")
         out.append(Expect(parts[0], parts[1], parts[2], parts[3], i))
@@ -123,7 +155,33 @@ def read_expectations(path: Path) -> list[Expect]:
         if e.key in seen:
             sys.exit(f"{path}:{e.line}: duplicate of line {seen[e.key]}")
         seen[e.key] = e.line
-    return out
+    return out, threads, settings
+
+
+def read_times(path: Path) -> dict[tuple[str, str, str], float]:
+    times: dict[tuple[str, str, str], float] = {}
+    if path.exists():
+        for raw in path.read_text().splitlines():
+            if raw.startswith("#") or not raw.strip():
+                continue
+            package, target, name, seconds = raw.split("\t")
+            times[(package, target, name)] = float(seconds)
+    return times
+
+
+def killable() -> None:
+    """Child processes: undo the runner's protection from the OOM killer.
+
+    CI protects this script (oom_score_adj -1000) so that when the tests
+    reach the cgroup's memory limit the kernel kills a test, not the runner.
+    """
+    try:
+        with open("/proc/self/oom_score_adj", "r+") as f:
+            if int(f.read().strip() or 0) < 0:
+                f.seek(0)
+                f.write("0")
+    except OSError:
+        pass
 
 
 def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float, bool]:
@@ -137,7 +195,7 @@ def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float, boo
     cmd = ["cargo", "test", "--release", "--locked", "--no-run", "--no-fail-fast", "--message-format=json-render-diagnostics", *cargo_args]
     print("+ " + " ".join(cmd), flush=True)
     t0 = time.monotonic()
-    proc = subprocess.Popen(cmd, cwd=native, stdout=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(cmd, cwd=native, stdout=subprocess.PIPE, text=True, preexec_fn=killable)
     binaries: list[Binary] = []
     assert proc.stdout is not None
     for line in proc.stdout:
@@ -160,29 +218,7 @@ def build(cargo_args: list[str], native: Path) -> tuple[list[Binary], float, boo
     return binaries, time.monotonic() - t0, built_all
 
 
-def oom_kills() -> int | None:
-    """Processes the kernel has killed for memory in this process's cgroup.
-
-    CI runs the tests in a cgroup with a memory limit below the runner's RAM,
-    so a test that takes too much is killed instead of the runner itself.
-    """
-    try:
-        rel = Path("/proc/self/cgroup").read_text().strip().split("::", 1)[1]
-        for line in (Path("/sys/fs/cgroup") / rel.lstrip("/") / "memory.events").read_text().splitlines():
-            key, value = line.split()
-            if key == "oom_kill":
-                return int(value)
-    except (OSError, IndexError, ValueError):
-        pass
-    return None
-
-
-def run_binary(b: Binary, timeout: float, threads: int | None, only: str | None = None) -> Run:
-    cmd = [b.exe, "-Z", "unstable-options", "--format", "json", "--report-time"]
-    if threads:
-        cmd += ["--test-threads", str(threads)]
-    if only is not None:
-        cmd += ["--exact", only]
+def test_env(b: Binary) -> dict[str, str]:
     env = dict(os.environ)
     # Stable libtest reads RUSTC_BOOTSTRAP at run time to accept its JSON
     # output; the binaries were built without it.
@@ -194,13 +230,107 @@ def run_binary(b: Binary, timeout: float, threads: int | None, only: str | None 
         "CARGO_PKG_VERSION": b.version,
         "CARGO_CRATE_NAME": b.package.replace("-", "_"),
     })
-    print(f"\n=== {b.key} ({Path(b.exe).name}){' ' + only + ' alone' if only else ''}", flush=True)
-    run = Run(b, 0.0, None)
+    return env
+
+
+def list_tests(b: Binary) -> list[str] | None:
+    res = subprocess.run([b.exe, "--list", "--format", "terse"], cwd=b.cwd, env=test_env(b),
+                         capture_output=True, text=True)
+    if res.returncode != 0:
+        print(f"{b.key}: listing its tests failed (exit {res.returncode}):\n{res.stdout[-2000:]}{res.stderr[-2000:]}", flush=True)
+        return None
+    return [line[: -len(": test")] for line in res.stdout.splitlines() if line.endswith(": test")]
+
+
+def share_out(lists: dict[str, list[str]], binaries: dict[str, Binary], times, threads, shards: int) -> list[dict[str, list[str]]]:
+    """Split every binary's tests over the shards, longest first (LPT).
+
+    Every shard computes the same split from the same build and times file.
+    A test costs its recorded time over its binary's threads.
+    """
+    items = []
+    for key, names in lists.items():
+        b = binaries[key]
+        n = threads.get((b.package, b.target)) or 4
+        for name in names:
+            s = times.get((b.package, b.target, name), UNKNOWN_S)
+            items.append((s / n, key, name))
+    items.sort(key=lambda it: (-it[0], it[1], it[2]))
+    loads = [0.0] * shards
+    out: list[dict[str, list[str]]] = [{} for _ in range(shards)]
+    for cost, key, name in items:
+        k = min(range(shards), key=lambda i: (loads[i], i))
+        loads[k] += cost
+        out[k].setdefault(key, []).append(name)
+    for part in out:
+        for names in part.values():
+            names.sort()
+    return out
+
+
+def cgroup_dir() -> Path | None:
+    try:
+        rel = Path("/proc/self/cgroup").read_text().strip().split("::", 1)[1]
+    except (OSError, IndexError):
+        return None
+    d = Path("/sys/fs/cgroup") / rel.lstrip("/")
+    return d if (d / "memory.events").exists() else None
+
+
+def oom_kills() -> int | None:
+    """Processes the kernel has killed for memory in this process's cgroup.
+
+    CI runs the tests in a cgroup with a memory limit below the runner's RAM,
+    so a test that takes too much is killed instead of the runner itself.
+    """
+    d = cgroup_dir()
+    if d is None:
+        return None
+    for line in (d / "memory.events").read_text().splitlines():
+        key, value = line.split()
+        if key == "oom_kill":
+            return int(value)
+    return None
+
+
+def memory_stat() -> str:
+    d = cgroup_dir()
+    if d is None:
+        return ""
+    keep = ("anon", "file", "kernel", "shmem", "file_dirty", "file_writeback", "slab", "sock")
+    parts = []
+    for line in (d / "memory.stat").read_text().splitlines():
+        key, value = line.split()
+        if key in keep:
+            parts.append(f"{key} {int(value) >> 20} MiB")
+    return ", ".join(parts)
+
+
+def rss_mib(pid: int) -> float | None:
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) / 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def run_binary(b: Binary, timeout: float, threads: int | None, names: list[str] | None = None, label: str = "") -> Run:
+    cmd = [b.exe, "-Z", "unstable-options", "--format", "json", "--report-time"]
+    if threads:
+        cmd += ["--test-threads", str(threads)]
+    if names is not None:
+        cmd += ["--exact", *names]
+    print(f"\n=== {b.key} ({Path(b.exe).name}){label}"
+          f"{f', {len(names)} tests' if names is not None else ''}{f', {threads} threads' if threads else ''}", flush=True)
+    run = Run(b, 0.0, None, threads=threads)
     ooms = oom_kills()
     started: dict[str, float] = {}
+    peaks: dict[str, float] = {}
     t0 = time.monotonic()
-    proc = subprocess.Popen(cmd, cwd=b.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            start_new_session=True)
+    proc = subprocess.Popen(cmd, cwd=b.cwd, env=test_env(b), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            start_new_session=True, preexec_fn=killable)
     assert proc.stdout is not None
     deadline = t0 + timeout
     decode = codecs.getincrementaldecoder("utf-8")("replace")
@@ -208,12 +338,21 @@ def run_binary(b: Binary, timeout: float, threads: int | None, only: str | None 
     sel.register(proc.stdout, selectors.EVENT_READ)
     buf = ""
     timed_out = False
+    next_sample = t0
     while True:
-        left = deadline - time.monotonic()
+        now = time.monotonic()
+        if now >= next_sample:
+            # Which tests were running when the process was this large.
+            rss = rss_mib(proc.pid)
+            if rss is not None:
+                for name in started:
+                    peaks[name] = max(peaks.get(name, 0.0), rss)
+            next_sample = now + SAMPLE_S
+        left = deadline - now
         if left <= 0:
             timed_out = True
             break
-        if not sel.select(timeout=min(left, 30.0)):
+        if not sel.select(timeout=min(left, SAMPLE_S)):
             continue
         chunk = os.read(proc.stdout.fileno(), 1 << 16)
         if not chunk:
@@ -221,7 +360,7 @@ def run_binary(b: Binary, timeout: float, threads: int | None, only: str | None 
         buf += decode.decode(chunk)
         while "\n" in buf:
             line, buf = buf.split("\n", 1)
-            handle_line(line, run, started, t0)
+            handle_line(line, run, started, peaks)
     if timed_out:
         os.killpg(proc.pid, signal.SIGKILL)
         run.note = f"killed after {timeout:.0f} s"
@@ -230,22 +369,22 @@ def run_binary(b: Binary, timeout: float, threads: int | None, only: str | None 
     proc.returncode = run.exit_code = os.waitstatus_to_exitcode(status)
     run.peak_mib = usage.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)
     if buf:
-        handle_line(buf, run, started, t0)
+        handle_line(buf, run, started, peaks)
     run.seconds = time.monotonic() - t0
-    done = {t.name for t in run.tests}
     for name, at in started.items():
-        if name not in done:
-            run.tests.append(Result(b, name, "hung", time.monotonic() - at, "still running when the binary ended"))
+        run.tests.append(Result(b, name, "hung", time.monotonic() - at, "still running when the binary ended", peak_mib=peaks.get(name)))
     if run.exit_code and run.exit_code < 0 and not timed_out:
         run.note = f"ended by signal {-run.exit_code}"
         after = oom_kills()
         if ooms is not None and after is not None and after > ooms:
+            run.oom = True
             run.note += " (out of memory: the kernel killed it at the cgroup's limit)"
+            print(f"    cgroup memory: {memory_stat()}", flush=True)
     print(f"    {b.key}: {run.seconds:.1f} s, peak {run.peak_mib:.0f} MiB{', ' + run.note if run.note else ''}", flush=True)
     return run
 
 
-def handle_line(line: str, run: Run, started: dict[str, float], t0: float) -> None:
+def handle_line(line: str, run: Run, started: dict[str, float], peaks: dict[str, float]) -> None:
     s = line.strip()
     if not s.startswith("{"):
         if s:
@@ -267,10 +406,29 @@ def handle_line(line: str, run: Run, started: dict[str, float], t0: float) -> No
     elif event == "timeout":
         print(f"  slow: {name} has run for over {SLOW_S:.0f} s", flush=True)
     elif event in ("ok", "failed", "ignored"):
-        r = Result(run.binary, name, event, ev.get("exec_time"), ev.get("stdout", ""))
+        started.pop(name, None)
+        r = Result(run.binary, name, event, ev.get("exec_time"), ev.get("stdout", ""), peak_mib=peaks.get(name))
         run.tests.append(r)
         if event == "failed":
             print(f"  FAILED {name} ({fmt_s(r.seconds)})", flush=True)
+
+
+def finish_after_kill(run: Run, names: list[str] | None, timeout: float) -> None:
+    """A binary killed for memory: run its unfinished tests again on one thread."""
+    b = run.binary
+    finished = {t.name for t in run.tests if t.status != "hung"}
+    todo = [n for n in (names if names is not None else list_tests(b) or []) if n not in finished]
+    if not todo:
+        return
+    again = run_binary(b, timeout, 1, todo, label=" again on one thread")
+    run.tests = [t for t in run.tests if t.status != "hung"] + again.tests
+    run.seconds += again.seconds
+    run.peak_mib = max(run.peak_mib or 0.0, again.peak_mib or 0.0)
+    run.suite_seen = again.suite_seen
+    run.note += f"; {len(todo)} unfinished tests ran again on one thread"
+    if again.note:
+        run.note += f" ({again.note})"
+        run.oom = again.oom
 
 
 def fmt_s(s: float | None) -> str:
@@ -281,13 +439,19 @@ def first_panic(output: str) -> str:
     lines = output.splitlines()
     for i, l in enumerate(lines):
         if "panicked at" in l:
-            msg = lines[i + 1] if i + 1 < len(lines) else l
-            return msg.strip()[:240]
-    return (lines[-1].strip() if lines else "")[:240]
+            msg = []
+            for m in lines[i + 1:]:
+                if not m.strip() or m.startswith(("note:", "stack backtrace")):
+                    break
+                msg.append(m.strip())
+            return " ".join(msg or [l.strip()])[:300]
+    return (lines[-1].strip() if lines else "")[:300]
 
 
-def check(runs: list[Run], expects: list[Expect], skipped: list[Binary]) -> tuple[list[str], dict]:
+def check(runs: list[Run], expects: list[Expect], mine: set[tuple[str, str, str]], skipped: list[Binary]) -> tuple[list[str], list[str], dict]:
+    """Problems (the run fails), notes, counts. `mine`: the lines this shard checks."""
     problems: list[str] = []
+    notes: list[str] = []
     by_key = {e.key: e for e in expects}
     seen: set[tuple[str, str, str]] = set()
     counts = {"passed": 0, "ignored": 0, "known_failures": 0, "needs_gpu": 0, "flaky_retried": 0, "unexpected": 0}
@@ -297,6 +461,8 @@ def check(runs: list[Run], expects: list[Expect], skipped: list[Binary]) -> tupl
         b = run.binary
         if not run.suite_seen:
             problems.append(f"{b.key}: the binary ended without a result ({run.note or f'exit {run.exit_code}'})")
+        elif run.note:
+            notes.append(f"{b.key}: {run.note}" + (" — lower its `threads` line" if "one thread" in run.note else ""))
         for t in run.tests:
             key = (b.package, b.target, t.name)
             seen.add(key)
@@ -322,15 +488,15 @@ def check(runs: list[Run], expects: list[Expect], skipped: list[Binary]) -> tupl
                 else:
                     counts["known_failures"] += 1
     for e in expects:
-        if e.key not in seen:
+        if e.key in mine and e.key not in seen:
             problems.append(f"line {e.line}: `{e.outcome} {e.package} {e.target} {e.test}` did not run; delete or fix the line")
-    return problems, counts
+    return problems, notes, counts
 
 
-def summary_md(runs, skipped, problems, counts, build_s, run_s, expects) -> str:
+def summary_md(title, runs, skipped, problems, notes, counts, build_s, run_s, expects) -> str:
     out: list[str] = []
     verdict = "FAIL" if problems else "PASS"
-    out.append(f"## Workspace tests (no GPU): {verdict}\n")
+    out.append(f"## {title}: {verdict}\n")
     out.append(
         f"{counts['passed']} passed, {counts['known_failures']} recorded failures, "
         f"{counts['needs_gpu']} need a GPU, {counts['flaky_retried']} flaky failed and ran again alone, "
@@ -342,22 +508,28 @@ def summary_md(runs, skipped, problems, counts, build_s, run_s, expects) -> str:
         out.append("### Problems\n")
         out += [f"- {p}" for p in problems]
         out.append("")
+    if notes:
+        out.append("### Notes\n")
+        out += [f"- {n}" for n in notes]
+        out.append("")
     out.append("### Binaries\n")
-    out.append("| Binary | Passed | Failed | Ignored | Wall | Peak memory |")
-    out.append("| --- | ---: | ---: | ---: | ---: | ---: |")
+    out.append("| Binary | Passed | Failed | Ignored | Threads | Wall | Peak memory |")
+    out.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for r in sorted(runs, key=lambda r: -r.seconds):
         n = lambda s: sum(1 for t in r.tests if t.status == s)
         peak = "-" if r.peak_mib is None else f"{r.peak_mib / 1024:.1f} GiB"
-        out.append(f"| {r.binary.key} | {n('ok')} | {n('failed') + n('hung')} | {n('ignored')} | {r.seconds:.1f} s | {peak} |")
+        out.append(f"| {r.binary.key} | {n('ok')} | {n('failed') + n('hung')} | {n('ignored')} | {r.threads or 'default'} | {r.seconds:.1f} s | {peak} |")
     for b in skipped:
-        out.append(f"| {b.key} | not run (gpu-bench) | | | | |")
+        out.append(f"| {b.key} | not run (gpu-bench) | | | | | |")
     out.append("")
-    timed = sorted((t for r in runs for t in r.tests if t.seconds is not None and t.status != "ignored"), key=lambda t: -(t.seconds or 0))
+    tests = [t for r in runs for t in r.tests if t.status != "ignored"]
+    timed = sorted((t for t in tests if t.seconds is not None), key=lambda t: -(t.seconds or 0))
     out.append(f"### Slowest tests ({sum(1 for t in timed if (t.seconds or 0) >= SLOW_S)} over {SLOW_S:.0f} s)\n")
-    out.append("| Test | Result | Time |")
-    out.append("| --- | --- | ---: |")
+    out.append("| Test | Result | Time | Memory while it ran |")
+    out.append("| --- | --- | ---: | ---: |")
     for t in timed[:30]:
-        out.append(f"| {t.binary.key} `{t.name}` | {t.status} | {fmt_s(t.seconds)} |")
+        mem = "-" if t.peak_mib is None else f"{t.peak_mib / 1024:.1f} GiB"
+        out.append(f"| {t.binary.key} `{t.name}` | {t.status} | {fmt_s(t.seconds)} | {mem} |")
     out.append("")
     known = [(t, r) for r in runs for t in r.tests if t.status in ("failed", "hung")]
     if known:
@@ -376,64 +548,130 @@ def summary_md(runs, skipped, problems, counts, build_s, run_s, expects) -> str:
 
 def run_record(r: Run) -> dict:
     return {"package": r.binary.package, "target": r.binary.target, "seconds": r.seconds, "exit_code": r.exit_code,
-            "peak_mib": r.peak_mib, "note": r.note,
-            "tests": [{"name": t.name, "status": t.status, "seconds": t.seconds,
+            "peak_mib": r.peak_mib, "threads": r.threads, "note": r.note,
+            "tests": [{"name": t.name, "status": t.status, "seconds": t.seconds, "peak_mib": t.peak_mib,
                        "message": first_panic(t.output) if t.status != "ok" else "", "alone": t.alone} for t in r.tests]}
+
+
+def write_times(reports: list[Path], path: Path) -> int:
+    """Rewrite the times file from CI reports (results.json or progress.jsonl)."""
+    times = read_times(path)
+    n = 0
+    for d in reports:
+        files = [d] if d.is_file() else [d / "results.json"] if (d / "results.json").exists() else [d / "progress.jsonl"]
+        for f in files:
+            if f.suffix == ".json":
+                records = json.loads(f.read_text())["binaries"]
+            else:
+                records = [json.loads(l) for l in f.read_text().splitlines() if l.startswith('{"package"')]
+            for r in records:
+                for t in r["tests"]:
+                    if t["seconds"] is not None and t["status"] != "ignored":
+                        times[(r["package"], r["target"], t["name"])] = t["seconds"]
+                        n += 1
+    lines = ["# Seconds each test took in CI, for sharing the tests out between jobs.",
+             "# Rewritten by `python3 scripts/ci/run-tests.py --times <report folders>`;",
+             "# a stale or missing time only makes the jobs end less evenly."]
+    lines += [f"{p}\t{t}\t{name}\t{s:.2f}" for (p, t, name), s in sorted(times.items())]
+    path.write_text("\n".join(lines) + "\n")
+    return n
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--expect", type=Path, default=DEFAULT_EXPECT, help="the recorded list (default: %(default)s)")
+    ap.add_argument("--times-file", type=Path, default=DEFAULT_TIMES, help="recorded test times (default: %(default)s)")
+    ap.add_argument("--times", type=Path, nargs="+", metavar="REPORT", help="rewrite the times file from these reports and exit")
     ap.add_argument("--report", type=Path, help="folder for summary.md and results.json")
+    ap.add_argument("--shard", default="1/1", help="K/N: run the K-th of N shares of the tests (default: %(default)s)")
     ap.add_argument("--timeout", type=float, default=3600, help="seconds one binary may run (default: %(default)s)")
-    ap.add_argument("--test-threads", type=int, help="threads per binary (default: the harness's own)")
+    ap.add_argument("--test-threads", type=int, help="threads per binary (default: the list's, else the harness's own)")
     ap.add_argument("--workspace-dir", type=Path, default=NATIVE_DIR, help=argparse.SUPPRESS)
     ap.add_argument("--only", action="append", default=[], help="run only binaries whose `<package> <target>` contains this")
     args, cargo_args = ap.parse_known_args()
+    if args.times:
+        n = write_times(args.times, args.times_file)
+        print(f"{args.times_file}: {n} times from {len(args.times)} reports")
+        return 0
     if cargo_args[:1] == ["--"]:
         cargo_args = cargo_args[1:]
     if not cargo_args:
         cargo_args = ["--workspace"]
+    k, n = (int(x) for x in args.shard.split("/"))
+    if not 1 <= k <= n:
+        sys.exit(f"--shard {args.shard}: K must be 1 to N")
 
-    expects = read_expectations(args.expect)
+    expects, threads, settings = read_expectations(args.expect)
     benches = {(e.package, e.target) for e in expects if e.outcome == "gpu-bench"}
     binaries, build_s, built_all = build(cargo_args, args.workspace_dir)
     run_list = [b for b in binaries if (b.package, b.target) not in benches]
     skipped = [b for b in binaries if (b.package, b.target) in benches]
     if args.only:
         run_list = [b for b in run_list if any(o in b.key for o in args.only)]
-        names = {(b.package, b.target) for b in run_list}
-        expects = [e for e in expects if (e.package, e.target) in names]
         skipped = []
+    by_key = {b.key: b for b in run_list}
+    listed = {b.key: list_tests(b) for b in run_list}
+    unlisted = [key for key, names in listed.items() if names is None]
+    lists = {key: names for key, names in listed.items() if names is not None}
+    shares = share_out(lists, by_key, read_times(args.times_file), threads, n)
+    share = shares[k - 1]
+    every = {(b.package, b.target, name) for b in run_list for name in lists.get(b.key, [])}
+    mine = {(by_key[key].package, by_key[key].target, name) for key, names in share.items() for name in names}
+    built = {(b.package, b.target) for b in binaries}
+    # Lines naming no test of a built binary are checked by the first shard.
+    if k == 1:
+        mine |= {e.key for e in expects if e.key not in every and e.outcome != "gpu-bench"}
+    if args.only:
+        mine &= every
+
     t0 = time.monotonic()
     runs: list[Run] = []
     if args.report:
         args.report.mkdir(parents=True, exist_ok=True)
-        (args.report / "progress.jsonl").write_text(f'{{"build_seconds": {build_s:.1f}}}\n')
+        (args.report / "progress.jsonl").write_text(json.dumps({"build_seconds": build_s, "shard": args.shard}) + "\n")
     flaky = {e.key for e in expects if e.outcome == "flaky"}
     for b in run_list:
-        runs.append(run_binary(b, args.timeout, args.test_threads))
-        for t in runs[-1].tests:
-            if t.status in ("failed", "hung") and (b.package, b.target, t.name) in flaky:
-                again = run_binary(b, args.timeout, 1, only=t.name)
-                t.alone = next((r.status for r in again.tests if r.name == t.name), "")
+        names = share.get(b.key)
+        if not names:
+            continue
+        t = args.test_threads or threads.get((b.package, b.target))
+        run = run_binary(b, args.timeout, t, names, label=f", shard {args.shard}")
+        if run.oom:
+            finish_after_kill(run, names, args.timeout)
+        for r in run.tests:
+            if r.status in ("failed", "hung") and (b.package, b.target, r.name) in flaky:
+                again = run_binary(b, args.timeout, 1, [r.name], label=f" {r.name} alone")
+                r.alone = next((x.status for x in again.tests if x.name == r.name), "")
+        runs.append(run)
         if args.report:
             # One line per binary as it ends, so a cancelled job still leaves its timings.
             with (args.report / "progress.jsonl").open("a") as f:
-                f.write(json.dumps(run_record(runs[-1])) + "\n")
+                f.write(json.dumps(run_record(run)) + "\n")
     run_s = time.monotonic() - t0
-    problems, counts = check(runs, expects, skipped)
+    problems, notes, counts = check(runs, expects, mine, skipped if k == 1 else [])
+    if k == 1:
+        for e in expects:
+            if e.outcome == "gpu-bench" and (e.package, e.target) not in built and not args.only:
+                problems.append(f"line {e.line}: `gpu-bench {e.package} {e.target}` names no test binary; delete or fix the line")
+        for e in settings:
+            if (e.package, e.target) not in built and not args.only:
+                problems.append(f"line {e.line}: `threads {e.package} {e.target}` names no test binary; delete or fix the line")
+    if k == 1:
+        problems += [f"{key}: listing its tests failed (the log has its output)" for key in unlisted]
     if not built_all:
         problems.insert(0, "`cargo test --no-run` failed: a test binary did not build (the compiler's errors are in the log)")
-    md = summary_md(runs, skipped, problems, counts, build_s, run_s, expects)
+    title = "Workspace tests (no GPU)" + (f", shard {args.shard}" if n > 1 else "")
+    md = summary_md(title, runs, skipped if k == 1 else [], problems, notes, counts, build_s, run_s, expects)
     print("\n" + md)
     if args.report:
         args.report.mkdir(parents=True, exist_ok=True)
         (args.report / "summary.md").write_text(md + "\n")
         (args.report / "results.json").write_text(json.dumps({
+            "shard": args.shard,
             "build_seconds": build_s,
             "run_seconds": run_s,
             "problems": problems,
+            "notes": notes,
             "counts": counts,
             "binaries": [run_record(r) for r in runs],
         }, indent=1) + "\n")

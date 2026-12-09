@@ -8,6 +8,8 @@
 # A test with no line must pass. `fails` records an open defect that fails
 # on main today; adding one needs the owner's approval, like loosening a
 # test. Delete a line as soon as its test passes: CI fails until you do.
+# `threads <package> <target> <n>` sets how many test threads CI gives a
+# binary; it changes no result.
 
 # The real program's GPU benches: they launch `eo-app --bench` on a GPU and
 # run locally (native/README.md, frame_budget and occlusion_check).
@@ -17,3 +19,10 @@ gpu-bench  eo-app  test:integration  *
 # millimetres of prediction drift when other network tests run beside it.
 # It passes alone, so CI runs it again alone when it fails.
 flaky      eo-server  test:integration  network::loss_reorder_and_duplicates_lose_no_input_and_keep_prediction_exact
+
+# Test threads for binaries whose tests together outgrow the runner's
+# memory (16 GB, 14 GiB for the tests) at the default four threads: in the
+# first run eo-app's unit tests reached the limit after 854 s and eo-player's
+# integration tests after 168 s.
+threads    eo-app     bin:eo-app        2
+threads    eo-player  test:integration  2

@@ -1,17 +1,19 @@
 # The workspace's tests that need no GPU, on every pull request into main
 # that touches the game and on every push to main.
 #
-# The runner has no GPU. scripts/ci/run-tests.py builds every test binary
-# once (`cargo test --release --locked --no-run --workspace`), runs each
-# one, and checks every result against scripts/ci/test-expectations.txt:
+# The runners have no GPU. In each of six jobs scripts/ci/run-tests.py
+# builds every test binary (`cargo test --release --locked --no-run
+# --workspace`), runs the job's share of the tests (shared out by the times
+# in scripts/ci/test-times.tsv), and checks every result against
+# scripts/ci/test-expectations.txt:
 # a test must pass unless that list records it as an open defect or as
 # needing a GPU, and a recorded test that starts passing fails the run
 # until its line is deleted. The GPU benches (eo-app's frame_budget and
 # occlusion_check) and the renderer's GPU tests run locally; AGENTS.md,
 # "Tests in CI", says what runs where.
 #
-# The run's summary page lists every binary's time, the slowest tests and
-# every failure; the report folder is kept as the run's artifact.
+# The run's summary page lists every binary's time and memory, the slowest
+# tests and every failure, per job; each job's report is kept as an artifact.
 name: Tests
 
 on:
@@ -44,9 +46,13 @@ concurrency:
 
 jobs:
   test:
-    name: Workspace tests (no GPU)
+    name: Tests ${{ matrix.shard }}/6 (no GPU)
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       CARGO_TERM_COLOR: never
       # Panic messages carry their file and line without debug info; leaving
@@ -98,7 +104,10 @@ jobs:
       - name: Test
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs > /dev/null
-          python3 scripts/ci/run-tests.py --report test-report --timeout 7200
+          # The OOM killer leaves this shell and the runner script alone; the
+          # script makes the build and the tests killable again.
+          echo -1000 | sudo tee /proc/$$/oom_score_adj > /dev/null
+          python3 scripts/ci/run-tests.py --shard ${{ matrix.shard }}/6 --report test-report --timeout 7200
 
       - name: Memory used
         if: always()
@@ -106,13 +115,14 @@ jobs:
           cg=/sys/fs/cgroup/ci-tests
           echo "peak $(( $(cat $cg/memory.peak) >> 20 )) MiB of $(( $(cat $cg/memory.max) >> 20 )) MiB"
           cat $cg/memory.events
+          grep -E '^(anon|file|kernel|shmem|file_dirty|file_writeback|slab|sock) ' $cg/memory.stat
           df -h /
 
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-report
+          name: test-report-${{ matrix.shard }}
           path: test-report
           retention-days: 30
           if-no-files-found: ignore
