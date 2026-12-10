@@ -36,6 +36,7 @@ pub mod embarcadero_props; // Embarcadero teal double-globe lamps, Ferry café p
 pub mod eztree;
 pub mod furniture;
 pub mod ground_plants; // the street's ground plants: basins, kerb strips, joints, ivy (eo-app `--basin-plants` .. `--wall-ivy`)
+pub mod inventory_trees; // (`--inventory-trees`) the DataSF inventory's trees the exported list lacks
 pub mod lots; // (`--lot-cars`) parked cars in the open-air car parks' stalls (eo-street `--lot-surface`)
 pub mod lidar_trees; // residential trees measured from the USGS lidar (eo-app `--yard-lidar-trees`)
 pub mod overhead;
