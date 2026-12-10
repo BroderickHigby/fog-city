@@ -18,9 +18,12 @@
 //! and whether each is on when neither form is given.
 //!
 //! `--switch-report` (off unless given) prints one `switch report:` line at
-//! start: the switches given, and how many of them the tracked registry
-//! (`native/tools/registry/switches.json`) holds. A capture with it on shows
-//! the registry was reached.
+//! start: the switches given, how many of them the tracked registry
+//! (`native/tools/registry/switches.json`) holds, and which of those the
+//! registry's census lists as taken but read by nothing or refused. It shows
+//! what the registry says about the command line; it does not show that the
+//! code behind a switch ran (a matched on/off capture does that). Every
+//! parser takes it (main, play, net, ui).
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -45,7 +48,7 @@ pub fn verdict(r: Result<()>) -> Value {
 
 /// Names a parser must never be asked about: they end the process.
 fn skipped(name: &str) -> bool {
-    matches!(name, "--help" | "-h" | "--version" | "--list-test-clips")
+    matches!(name, "--help" | "-h" | "--list-test-clips")
 }
 
 /// The census of `names` over every parser, and the play look's defaults.
@@ -101,18 +104,41 @@ pub fn registry_names() -> Vec<String> {
     names
 }
 
+/// The registry's names whose row's census status is `status` (`accepted_unread`, `refused`).
+fn registry_names_with_status(status: &str) -> Vec<String> {
+    let v: Value = serde_json::from_str(REGISTRY_JSON).unwrap_or(Value::Null);
+    let mut names = Vec::new();
+    for f in v.get("switches").and_then(Value::as_array).into_iter().flatten() {
+        let has = f.get("status").and_then(Value::as_array).is_some_and(|s| s.iter().any(|x| x == status));
+        if has {
+            for key in ["on", "off"] {
+                if let Some(n) = f.get(key).and_then(Value::as_str) {
+                    names.push(n.to_string());
+                }
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
 /// The `switch report:` line for the given command line (the program name left out).
 pub fn report_line(raw: &[String]) -> String {
     let reg = registry_names();
+    let unread = registry_names_with_status("accepted_unread");
     let given: Vec<&String> = raw.iter().filter(|a| a.starts_with("--") && *a != "--switch-report").collect();
     let missing: Vec<&str> = given.iter().filter(|a| reg.binary_search(a).is_err()).map(|a| a.as_str()).collect();
+    let inert: Vec<&str> = given.iter().filter(|a| unread.binary_search(a).is_ok()).map(|a| a.as_str()).collect();
+    let list = |v: &[&str]| if v.is_empty() { String::new() } else { format!(" [{}]", v.join(" ")) };
     format!(
-        "switch report: registry {} names; given {}; registered {}; unregistered {}{}",
+        "switch report: registry {} names; given {}; registered {}; unregistered {}{}; read by nothing {}{}",
         reg.len(),
         given.len(),
         given.len() - missing.len(),
         missing.len(),
-        if missing.is_empty() { String::new() } else { format!(" [{}]", missing.join(" ")) },
+        list(&missing),
+        inert.len(),
+        list(&inert),
     )
 }
 
@@ -136,6 +162,63 @@ mod tests {
         assert!(reg.len() > 100, "{} names", reg.len());
         assert!(reg.binary_search(&"--play-look".to_string()).is_ok());
         let line = report_line(&["--play-look".to_string(), "--qa-planted-no-such-switch".to_string()]);
-        assert!(line.contains("registered 1; unregistered 1"), "{line}");
+        assert!(line.contains("registered 1; unregistered 1 [--qa-planted-no-such-switch]"), "{line}");
+        assert!(line.contains("read by nothing 0"), "{line}");
+    }
+
+    /// Every name the tracked registry lists gets the verdicts it records from each parser,
+    /// and the play look's defaults are the ones it records: a parser change that is not
+    /// followed by `switch_registry.py build` fails here (and in CI).
+    #[test]
+    fn switch_census_registry_matches_the_parsers() {
+        let reg: Value = serde_json::from_str(REGISTRY_JSON).expect("the registry parses");
+        let mut want: Vec<(String, Value)> = Vec::new();
+        let mut play_look: std::collections::BTreeMap<String, String> = Default::default();
+        for f in reg["switches"].as_array().expect("switches") {
+            for (name, v) in f["parser"].as_object().expect("parser") {
+                want.push((name.clone(), v.clone()));
+            }
+            if let Some(d) = f["play_look_default"].as_str() {
+                for key in ["on", "off"] {
+                    if let Some(n) = f[key].as_str() {
+                        play_look.insert(n.to_string(), d.to_string());
+                    }
+                }
+            }
+        }
+        for d in reg["documented"].as_array().into_iter().flatten() {
+            want.push((d["name"].as_str().expect("name").to_string(), d["parser"].clone()));
+        }
+        assert!(want.len() > 1000, "{} names", want.len());
+        let names: Vec<String> = want.iter().map(|(n, _)| n.clone()).collect();
+        let got = census(&names);
+        let mut wrong = Vec::new();
+        for ((name, v), row) in want.iter().zip(got["names"].as_array().expect("names")) {
+            let now: serde_json::Map<String, Value> = if row.get("skipped").is_some() {
+                Default::default()
+            } else {
+                ["main", "main_play_look", "play", "net", "ui"].iter().map(|k| (k.to_string(), row[*k]["verdict"].clone())).collect()
+            };
+            if v.as_object() != Some(&now) {
+                wrong.push(format!("{name}: recorded {v}, now {}", Value::Object(now)));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for row in got["play_look_defaults"].as_array().expect("defaults") {
+            let d = if row["on_in_play_look"].as_bool() == Some(true) { "on" } else { "off" };
+            for key in ["on", "off"] {
+                let n = row[key].as_str().expect("name");
+                if let Some(rec) = play_look.get(n) {
+                    seen.insert(n.to_string());
+                    if rec != d {
+                        wrong.push(format!("{n}: play look recorded {rec}, now {d}"));
+                    }
+                }
+            }
+        }
+        for n in play_look.keys().filter(|n| !seen.contains(*n)) {
+            wrong.push(format!("{n}: recorded a play-look default, the play look no longer reads it"));
+        }
+        assert!(wrong.is_empty(), "registry stale ({} differences): run native/tools/switch_registry.py build\n{}", wrong.len(), wrong.join("\n"));
     }
 }

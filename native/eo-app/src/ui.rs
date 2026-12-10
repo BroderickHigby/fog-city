@@ -732,6 +732,7 @@ impl Flags {
             let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
             match s.as_str() {
                 "--ui" => {}
+                "--switch-report" => {} // main.rs prints the `switch report:` line (switch_census.rs)
                 "--ui-bench" => mode = Mode::Bench,
                 "--capture-ui" => {
                     let v = val()?;

@@ -315,6 +315,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{s} needs a value"));
         match s.as_str() {
             "--connect" => o.connect = val()?,
+            "--switch-report" => {} // main.rs prints the `switch report:` line (switch_census.rs)
             "--net-bench" => o.mode = Mode2::Bench,
             "--net-capture" => o.mode = Mode2::Capture,
             "--vehicle" => o.vehicle.model = eo_player::vehicle::VehicleModel::parse(&val()?)?,
