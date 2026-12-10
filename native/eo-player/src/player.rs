@@ -521,6 +521,11 @@ impl Player {
         self.pending_lift_floor = 0;
     }
 
+    /// Time drawn but not yet stepped, seconds (less than one fixed step between frames).
+    pub fn accumulator_s(&self) -> f64 {
+        self.accumulator
+    }
+
     /// (`latch_taps`) Whether a Jump tap waits for the next fixed step.
     pub fn jump_latched(&self) -> bool {
         self.pending_jump
