@@ -5,6 +5,11 @@ use super::Park;
 use crate::park_verge_life::Form as VergeForm;
 use crate::vegetation::{BankForm, Kind, Plant, PlantDetail, TIP_NONE, field, hash, sword_fern_scale};
 
+/// The bank ferns' scale at their noises' ends, per axis (`north_bank_plants_with`: across
+/// 0.92-1.64, up 0.82-1.46): their range for [`sword_fern_scale`]. A test checks every fern
+/// falls inside and reaches both ends.
+const NORTH_BANK_FERN_SCALE_RANGE: [[f32; 2]; 3] = [[0.92, 0.92 + 0.72], [0.82, 0.82 + 0.64], [0.92, 0.92 + 0.72]];
+
 impl Park {
     pub fn north_bank_plants(
         &self,
@@ -15,7 +20,7 @@ impl Park {
     }
 
     /// [`Self::north_bank_plants`] under the near-plant switches `detail` (with
-    /// `fern_pinnae` the ferns' scale is held to the published leaf length, [`sword_fern_scale`]).
+    /// `fern_pinnae` the ferns' scale is mapped into the published leaf length, [`sword_fern_scale`]).
     pub fn north_bank_plants_with(
         &self,
         ground: &dyn Fn(f64, f64) -> f64,
@@ -168,7 +173,7 @@ impl Park {
                             Kind::Bank(BankForm::Fern),
                             x,
                             z,
-                            sword_fern_scale([w as f32, h as f32, w as f32], detail),
+                            sword_fern_scale([w as f32, h as f32, w as f32], NORTH_BANK_FERN_SCALE_RANGE, detail),
                             r(s + 5) * std::f64::consts::TAU,
                             r(s + 6) as f32,
                             [shade * 0.90, shade * 1.05, shade * 0.84],
@@ -333,8 +338,9 @@ mod tests {
         );
         assert!(park.north_bank_plants(&ground, &|_, _| true).is_empty());
 
-        // `--no-fern-pinnae`: the ferns as placed at 10f07da5 (sums recorded there); on,
-        // the same plants with every fern's frond inside 5-18 dm.
+        // `--no-fern-pinnae`: the ferns as placed at 10f07da5 (sums recorded there: the
+        // counts exact, the float sums to their rounding); on, the same plants, each fern's
+        // scale its off one mapped from the bank's range, keeping their spread.
         let fern_sums = |plants: &[Plant]| {
             let mut s = [0f64; 8];
             for pl in plants.iter().filter(|p| p.kind == Kind::Bank(BankForm::Fern)) {
@@ -352,20 +358,31 @@ mod tests {
         let off = park.north_bank_plants_with(&ground, &|_, _| false, PlantDetail::NONE);
         let before = [1533.0, 1966.2712942957878, 1750.7025328278542, 1966.2712942957878, -9760842.33171192, 7509.880282878876, 5617.915696710949, 4637.591380476952];
         assert_eq!(off.len(), 3507);
-        for (k, (a, b)) in fern_sums(&off).iter().zip(before).enumerate() {
+        let off_sums = fern_sums(&off);
+        assert_eq!(off_sums[0], before[0]);
+        for (k, (a, b)) in off_sums.iter().zip(before).enumerate().skip(1) {
             assert!((a - b).abs() <= 1e-6 * b.abs().max(1.0), "{k}: {a} vs {b}");
         }
         let on = park.north_bank_plants_with(&ground, &|_, _| false, PlantDetail::ALL);
         assert_eq!(on.len(), off.len());
-        let lo = crate::vegetation::SWORD_FERN_LEAF_M[0] / crate::vegetation::FERN_MODEL_FROND_M[0];
-        let hi = crate::vegetation::SWORD_FERN_LEAF_M[1] / crate::vegetation::FERN_MODEL_FROND_M[1];
+        let mut ferns = Vec::new();
         for (p, old) in on.iter().zip(&off) {
             if p.kind == Kind::Bank(BankForm::Fern) {
-                assert!(p.scale.iter().all(|s| (lo - 1e-6..=hi + 1e-6).contains(s)), "{:?}", p.scale);
+                assert_eq!(p.scale, sword_fern_scale(old.scale, NORTH_BANK_FERN_SCALE_RANGE, PlantDetail::ALL));
+                ferns.push(p.scale);
             } else {
                 assert_eq!(p.scale, old.scale);
             }
-            assert_eq!((p.kind, p.pos, p.yaw, p.tint, p.grad), (old.kind, old.pos, old.yaw, old.tint, old.grad));
+            assert_eq!((p.kind, p.pos, p.yaw, p.rank, p.tint, p.grad, p.tip), (old.kind, old.pos, old.yaw, old.rank, old.tint, old.grad, old.tip));
         }
+        // the range is the bank's own: it holds every fern and both its ends are reached
+        // (within 5 % of it), so the mapping keeps the spread.
+        for (k, [a, b]) in NORTH_BANK_FERN_SCALE_RANGE.into_iter().enumerate() {
+            let olds = off.iter().filter(|p| p.kind == Kind::Bank(BankForm::Fern)).map(|p| p.scale[k]);
+            let (min, max) = olds.fold((f32::MAX, 0.0f32), |(lo, hi), s| (lo.min(s), hi.max(s)));
+            assert!(min >= a - 1e-5 && max <= b + 1e-5, "axis {k}: {min}..{max} outside {a}..{b}");
+            assert!(min - a <= 0.05 * (b - a) && b - max <= 0.05 * (b - a), "axis {k}: {min}..{max} of {a}..{b}");
+        }
+        crate::vegetation::assert_sword_fern_sizes_vary(&ferns, "north bank ferns");
     }
 }

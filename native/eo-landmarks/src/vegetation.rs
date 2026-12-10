@@ -414,18 +414,65 @@ pub const SWORD_FERN_LEAF_M: [f32; 2] = [0.5, 1.8];
 /// a test there keeps this in step with the model.
 pub const FERN_MODEL_FROND_M: [f32; 2] = [0.4196, 1.0945];
 
-/// A sword fern instance's scale under the near-plant pass: with `fern_pinnae` each axis
-/// held so the model's fronds ([`FERN_MODEL_FROND_M`]) drawn at it stay inside the
-/// published leaf length ([`SWORD_FERN_LEAF_M`]): a line scaled by (x, y, z) is at least its
-/// least axis and at most its greatest times its own length. Without (`--no-fern-pinnae`),
-/// the scale as given.
-pub fn sword_fern_scale(scale: [f32; 3], detail: PlantDetail) -> [f32; 3] {
+/// The per-axis instance scales the sword fern is drawn between under the near-plant pass:
+/// at the low end the model's shortest frond ([`FERN_MODEL_FROND_M`]) is the published
+/// leaf's shortest ([`SWORD_FERN_LEAF_M`]), at the high end its longest the longest. A line
+/// scaled by (x, y, z) is at least its least axis and at most its greatest times its own
+/// length, so with every axis in here each drawn frond is inside 5-18 dm.
+pub const SWORD_FERN_SCALE: [f32; 2] = [SWORD_FERN_LEAF_M[0] / FERN_MODEL_FROND_M[0], SWORD_FERN_LEAF_M[1] / FERN_MODEL_FROND_M[1]];
+
+/// A sword fern instance's scale under the near-plant pass. With `fern_pinnae` each axis `k`
+/// is mapped linearly from its placement's own range `range[k]` (the scale its noises give
+/// at 0 and at 1) onto [`SWORD_FERN_SCALE`], so every frond drawn stays inside the published
+/// leaf while the ferns keep their order and spread of sizes (a hard clamp piled most of
+/// them on one size). Without (`--no-fern-pinnae`), the scale as given.
+pub fn sword_fern_scale(scale: [f32; 3], range: [[f32; 2]; 3], detail: PlantDetail) -> [f32; 3] {
     if !detail.fern_pinnae {
         return scale;
     }
-    let lo = SWORD_FERN_LEAF_M[0] / FERN_MODEL_FROND_M[0];
-    let hi = SWORD_FERN_LEAF_M[1] / FERN_MODEL_FROND_M[1];
-    scale.map(|s| s.clamp(lo, hi))
+    let [lo, hi] = SWORD_FERN_SCALE;
+    std::array::from_fn(|k| {
+        let [a, b] = range[k];
+        // (the clamp only for the f32 rounding of a noise at its ends.)
+        lo + (hi - lo) * ((scale[k] - a) / (b - a)).clamp(0.0, 1.0)
+    })
+}
+
+/// A test's check that the sword ferns' scales `scales` under the near-plant pass keep their
+/// variety: every axis inside [`SWORD_FERN_SCALE`]; at most 1 % of them share one scale (the
+/// hard clamp put 21-26 % on one); no tenth of the range holds more than 25 % of an axis (the
+/// clamp put 57-68 % on one end); the middle 90 % of their mean scale spans at least half
+/// the range; and the fronds drawn reach both ends of the published leaf (the model's
+/// shortest frond at its least axis within 2 % of 5 dm, its longest at its greatest axis
+/// within 2 % of 18 dm).
+#[cfg(test)]
+pub(crate) fn assert_sword_fern_sizes_vary(scales: &[[f32; 3]], what: &str) {
+    let [lo, hi] = SWORD_FERN_SCALE;
+    let n = scales.len();
+    assert!(n > 100, "{what}: {n} ferns");
+    for s in scales {
+        assert!(s.iter().all(|v| (lo - 1e-6..=hi + 1e-6).contains(v)), "{what}: {s:?}");
+    }
+    let mut counts = std::collections::HashMap::new();
+    for s in scales {
+        *counts.entry(s.map(f32::to_bits)).or_insert(0usize) += 1;
+    }
+    let same = counts.values().copied().max().unwrap_or(0);
+    assert!(same * 100 <= n, "{what}: {same} of {n} ferns share one scale");
+    for k in 0..3 {
+        let mut bins = [0usize; 10];
+        for s in scales {
+            bins[(((s[k] - lo) / (hi - lo) * 10.0) as usize).min(9)] += 1;
+        }
+        assert!(bins.iter().all(|&b| b * 4 <= n), "{what}: axis {k} tenths {bins:?}");
+    }
+    let mut mean: Vec<f32> = scales.iter().map(|s| (s[0] + s[1] + s[2]) / 3.0).collect();
+    mean.sort_by(f32::total_cmp);
+    let (p05, p95) = (mean[n / 20], mean[n - 1 - n / 20]);
+    assert!(p95 - p05 >= 0.5 * (hi - lo), "{what}: mean scale 5-95 % {p05}..{p95}");
+    let shortest = scales.iter().map(|s| FERN_MODEL_FROND_M[0] * s.iter().copied().fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
+    let longest = scales.iter().map(|s| FERN_MODEL_FROND_M[1] * s.iter().copied().fold(0.0, f32::max)).fold(0.0, f32::max);
+    assert!(shortest <= 1.02 * SWORD_FERN_LEAF_M[0] && longest >= 0.98 * SWORD_FERN_LEAF_M[1], "{what}: fronds {shortest}..{longest} m");
 }
 
 /// Kill switch restoring Mission Dolores Park's legacy random tree lattice without curated
@@ -2403,19 +2450,27 @@ mod tests {
     #[test]
     fn sword_fern_scale_keeps_the_fronds_inside_the_published_leaf() {
         let on = PlantDetail { fern_pinnae: true, ..PlantDetail::NONE };
-        // off (and with only the other parts on): the scale as given.
+        let range = [[1.1, 2.7], [1.0, 1.9], [1.1, 2.7]];
+        // off (and with only the other parts on): the scale as given, bit for bit.
         for s in [[0.5, 0.4, 0.5], [2.7, 1.86, 2.7], [1.3, 1.2, 1.3]] {
-            assert_eq!(sword_fern_scale(s, PlantDetail::NONE), s);
-            assert_eq!(sword_fern_scale(s, PlantDetail { fern_pinnae: false, ..PlantDetail::ALL }), s);
+            assert_eq!(sword_fern_scale(s, range, PlantDetail::NONE), s);
+            assert_eq!(sword_fern_scale(s, range, PlantDetail { fern_pinnae: false, ..PlantDetail::ALL }), s);
         }
-        for s in [[0.5, 0.4, 0.5], [2.7, 1.86, 2.7], [1.3, 1.2, 1.3], [0.92, 1.46, 0.92]] {
-            let c = sword_fern_scale(s, on);
-            let (lo, hi) = (c.iter().copied().fold(f32::MAX, f32::min), c.iter().copied().fold(0.0, f32::max));
-            assert!(FERN_MODEL_FROND_M[0] * lo >= SWORD_FERN_LEAF_M[0] - 1e-4, "{s:?} -> {c:?}");
-            assert!(FERN_MODEL_FROND_M[1] * hi <= SWORD_FERN_LEAF_M[1] + 1e-4, "{s:?} -> {c:?}");
+        // on: the range's ends onto the published leaf's scales, the middle onto the middle.
+        let [lo, hi] = SWORD_FERN_SCALE;
+        assert!((FERN_MODEL_FROND_M[0] * lo - SWORD_FERN_LEAF_M[0]).abs() < 1e-6 && (FERN_MODEL_FROND_M[1] * hi - SWORD_FERN_LEAF_M[1]).abs() < 1e-6);
+        assert_eq!(sword_fern_scale([1.1, 1.0, 1.1], range, on), [lo; 3]);
+        assert_eq!(sword_fern_scale([2.7, 1.9, 2.7], range, on), [hi; 3]);
+        let mid = sword_fern_scale([1.9, 1.45, 1.9], range, on);
+        assert!(mid.iter().all(|m| (m - 0.5 * (lo + hi)).abs() < 1e-5), "{mid:?}");
+        // monotone on each axis, and every axis inside (so every frond inside 5-18 dm).
+        let mut last = [0.0f32; 3];
+        for i in 0..=20 {
+            let t = i as f32 / 20.0;
+            let c = sword_fern_scale([1.1 + 1.6 * t, 1.0 + 0.9 * t, 1.1 + 1.6 * t], range, on);
+            assert!((0..3).all(|k| c[k] >= last[k] && (lo..=hi).contains(&c[k])), "{t}: {c:?}");
+            last = c;
         }
-        // a scale already inside is kept.
-        assert_eq!(sword_fern_scale([1.3, 1.2, 1.3], on), [1.3, 1.2, 1.3]);
     }
 
     fn flat(cover: Cover) -> impl Fn(f64, f64) -> Option<Site> {
