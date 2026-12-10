@@ -30,6 +30,8 @@ pub mod interior_meter;
 pub mod interior_volumes;
 pub mod clouds; // the cloud noise, blue noise and cloud-shadow map
 pub mod counted; // the count-driven draws where MULTI_DRAW_INDIRECT_COUNT is missing (Metal)
+pub mod brdf; // (`--ms-ggx`) the surface model's multiple-scattering term (SU1)
+pub mod surface_ranges; // (SU1) the surface validator: drawn pavement albedos against measured classes
 pub mod cc0; // the CC0 scanned sets
 pub mod cc0_decals; // street wear decals
 pub mod devlog; // unified runtime DevLogs mode (`--devlogs` / `EO_DEVLOGS` / F9 / UI toggle)

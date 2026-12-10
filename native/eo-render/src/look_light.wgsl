@@ -625,7 +625,8 @@ fn lk_ggx(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, rough: f32) -
     let gl = nv * sqrt(a2 + (1.0 - a2) * nl * nl);
     let vis = 0.5 / max(gv + gl, 1e-6);
     let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
-    return f * (vis * d);
+    // (`--ms-ggx`, brdf.rs) the energy the microfacets pass between them (1 when off)
+    return f * (vis * d) * lk_ms_comp(f0, nv, rough);
 }
 
 // Analytic split-sum DFG (three's `DFGApprox`).
@@ -1550,7 +1551,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     let nv = max(dot(n, v), 1e-4);
     let dfg = lk_dfg(nv, rough);
-    let fss = f0 * dfg.x + vec3<f32>(dfg.y);
+    // (`--ms-ggx`, brdf.rs) the environment's share of the multiple-scattering term (1 when off)
+    let fss = (f0 * dfg.x + vec3<f32>(dfg.y)) * lk_ms_comp(f0, nv, rough);
     // the scene-scale occlusion and bounce (previous frame).
     var ao4 = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 // sf:INTERIOR_VOLUMES+

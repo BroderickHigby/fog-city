@@ -712,6 +712,33 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         crate::real_paving() || eo_street::options::real_paving() || streetscape_auto,
     );
     eo_render::street_pbr::set_real_paving(real_paving);
+    // (`--slab-pours`, SU3; opt-in in every mode and the play look) the walk slabs' measured pours
+    let slab_pours = opt_street_switch("slab-pours", false);
+    eo_render::street_pbr::set_slab_pours(slab_pours);
+    if slab_pours {
+        eprintln!("slab-pours: on: walk slabs in {:.2} m runs, {:.3} poured apart, tones from {} measured quantiles (street_pbr.rs SLAB_POUR_*)", eo_render::street_pbr::SLAB_POUR_RUN_M, eo_render::street_pbr::SLAB_POUR_PATCH_SHARE, eo_render::street_pbr::SLAB_POUR_Q.len());
+    }
+    // (`--lane-wear`, SU4; opt-in in every mode and the play look) a green lane's measured tyre marks
+    let lane_wear = opt_street_switch("lane-wear", false);
+    eo_render::street_pbr::set_lane_wear(lane_wear);
+    if lane_wear {
+        eprintln!("lane-wear: on: green lanes take {:.1} tyre marks per metre across, {:.1} mm wide, tones {:.3}-{:.3} at {:.2} of their depth, in two bundles over {:.1} m runs, resin grain {:.2} (street_pbr.rs LANE_*, photo C)", eo_render::street_pbr::LANE_STREAK_PER_M, 2000.0 * eo_render::street_pbr::LANE_STREAK_HALF_M, eo_render::street_pbr::LANE_STREAK_TONE[1], eo_render::street_pbr::LANE_STREAK_TONE[0], eo_render::street_pbr::LANE_STREAK_DEPTH, eo_render::street_pbr::LANE_STREAK_RUN_M, eo_render::street_pbr::LANE_GRAIN);
+    }
+    // (`--walk-chroma`, SU1; opt-in in every mode and the play look) the walk's measured colour
+    let walk_chroma = opt_street_switch("walk-chroma", false);
+    eo_render::weathering::set_walk_chroma(walk_chroma);
+    if walk_chroma {
+        let t = eo_render::weathering::walk_chroma_tint();
+        eprintln!("walk-chroma: on: walk tint {:.3} {:.3} {:.3} (B/R {:.3}, was {:.3}), from walk over white paint on SF photographs, B/R {:.3} real vs {:.3} ours (weathering.rs WALK_OVER_PAINT_*){}", t[0], t[1], t[2], t[2] / t[0], eo_render::weathering::WALK_TINT_CLEAR[2] / eo_render::weathering::WALK_TINT_CLEAR[0], eo_render::weathering::WALK_OVER_PAINT_REAL[2] / eo_render::weathering::WALK_OVER_PAINT_REAL[0], eo_render::weathering::WALK_OVER_PAINT_OURS[2] / eo_render::weathering::WALK_OVER_PAINT_OURS[0], if args.look.photo_tonemap { "" } else { "; inert: it needs --photo-tonemap, which is off" });
+    }
+    // (`--brick-tone`, SU1; opt-in in every mode and the play look) the brick pavers' measured colour
+    let brick_tone = opt_street_switch("brick-tone", false);
+    eo_render::street_pbr::set_brick_tone(brick_tone);
+    if brick_tone {
+        let (t, x) = (eo_render::street_pbr::plaza_brick_linear(), eo_render::street_pbr::brick_tone_fix());
+        let (r, o) = (eo_render::street_pbr::BRICK_OVER_CONCRETE_REAL, eo_render::street_pbr::BRICK_OVER_KERB_OURS);
+        eprintln!("brick-tone: on: brick pavers at albedo {:.3} (was {:.3}), tone x {:.3} {:.3} {:.3} (B/R {:.3}, was {:.3}), from brick over concrete on Market St photographs, B/R {:.3} and lightness {:.3} real vs B/R {:.3} ours (street_pbr.rs BRICK_OVER_*)", eo_render::street_pbr::brick_tone_albedo(), eo_render::street_pbr::BRICK_PAVER_ALBEDO, x[0], x[1], x[2], t[2] * x[2] / (t[0] * x[0]), t[2] / t[0], r[2] / r[0], eo_render::street_pbr::BRICK_OVER_CONCRETE_Y_REAL, o[2] / o[0]);
+    }
     if real_paving {
         features.street |= eo_render::look::REAL_PAVING;
     }
@@ -754,6 +781,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // and the CC0 arrays are made, which read them
     eo_render::cc0::set_station_sets(world.station_textures.is_some());
     eo_render::cc0::set_gas_station_sets(world.gas_station.is_some());
+    eo_render::cc0::set_kit_scan_gaps(args.look.kit_scan_gaps); // (`--kit-scan-gaps`) before the material table
     eo_render::look::set_aged_signs(args.aged_signs && world.gas_station.is_some());
     eo_render::cc0::set_uv4k_materials(
         world

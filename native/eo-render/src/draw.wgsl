@@ -1149,6 +1149,10 @@ fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx_raw: vec3<f32>,
             if (wx_level() != 0u && paint_kind == 7u && !post) {
                 if (area) {
                     wx_area_paint(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
+                    if (SF_LANE_WEAR && SF_STREET_PBR) {
+                        // (`--lane-wear`) the lane's measured tyre marks and the road's relief under it
+                        sp_lane_wear(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
+                    }
                 } else {
                     wx_paint(&s, in.world, dpx, dpy);
                 }

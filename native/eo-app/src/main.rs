@@ -1273,6 +1273,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--sidewalk-blend" | "--no-sidewalk-blend"
             | "--driveway-cuts" | "--no-driveway-cuts"
             | "--real-paving" | "--no-real-paving"
+            // (`--slab-pours`, SU3; opt-in) the walk slabs' tones measured from photographs (eo-render street_pbr.rs)
+            | "--slab-pours" | "--no-slab-pours"
+            // (`--lane-wear`, SU4; opt-in) a green lane's tyre marks measured from a photograph (eo-render street_pbr.rs)
+            | "--lane-wear" | "--no-lane-wear"
+            // (`--walk-chroma`, SU1; opt-in) the walk concrete's colour measured against white paint (eo-render weathering.rs)
+            | "--walk-chroma" | "--no-walk-chroma"
+            // (`--brick-tone`, SU1; opt-in) the brick pavers' colour measured against their concrete (eo-render street_pbr.rs)
+            | "--brick-tone" | "--no-brick-tone"
             | "--switchback-streets" | "--no-switchback-streets"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
@@ -1612,6 +1620,12 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --hybrid-reflect     Unified hybrid reflections: textured Hi-Z SSR first with hardware RT fallback (opt-in; off in all presets; --no-hybrid-reflect: off)\n\
     --radiance-cache     Real-time world-space cascaded DDGI multi-bounce radiance cache (opt-in; requires ray queries; off in all presets; --no-radiance-cache: off)\n\
     --global-patina      Global material-class surface patina, stair wear & grounding citywide (opt-in; off in all presets; --no-global-patina: off)\n\
+    --ms-ggx             The GGX lobe's multiple-scattering term (Turquin 2019; SU1; opt-in; --no-ms-ggx: off)\n\
+    --slab-pours         Walk slabs poured in lot-long runs, their tones from photographs of SF walks (SU3; opt-in; --no-slab-pours: off)\n\
+    --lane-wear          Green lanes' tyre marks and road relief measured from a photograph of Valencia St (SU4; opt-in; --no-lane-wear: off)\n\
+    --walk-chroma        Walk concrete's colour measured against white paint on SF photographs, needs --photo-tonemap (SU1; opt-in; --no-walk-chroma: off)\n\
+    --brick-tone         Brick pavers' colour and lightness measured against their concrete on Market St photographs (SU1; opt-in; --no-brick-tone: off)\n\
+    --kit-scan-gaps      Kit finishes with no scan take their kind's 4K scan class (signal-red as painted-white; SU2; opt-in; --no-kit-scan-gaps: off)\n\
     --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
     --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\

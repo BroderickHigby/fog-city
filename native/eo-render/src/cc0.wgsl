@@ -2740,7 +2740,11 @@ fn cc0_street_concrete(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy:
         // in relief and self-shadowed, through the same post terms as below.
         let pv = sp_pave(la, p, gx, gy, world, la == CC0_L_COBBLESTONE_FLOOR_08);
         // at its material's albedo: the post's 0.92 share of the pattern carries the scale over the tint's concrete base
-        let cal = max((sp_pave_cal(la) / max(ST_CONCRETE_BASE, 1e-3) - 0.08) / 0.92, 0.05);
+        var cal = vec3<f32>(max((sp_pave_cal(la) / max(ST_CONCRETE_BASE, 1e-3) - 0.08) / 0.92, 0.05));
+        if (SF_BRICK_TONE && la == CC0_L_HERRINGBONE_PAVEMENT) {
+            // (`--brick-tone`) the brick's colour as measured against its concrete (street_pbr.rs BRICK_OVER_*)
+            cal = max((sp_pave_cal(la) * SP_BRICK_TONE_FIX / max(ST_CONCRETE_BASE, 1e-3) - 0.08) / 0.92, vec3<f32>(0.05));
+        }
         cc0_p_plaza = vec4<f32>(pv.alb * cal, 0.92);
         cc0_p_n = vec3<f32>(pv.tn, 1.0);
         (*f).albedo = mean;

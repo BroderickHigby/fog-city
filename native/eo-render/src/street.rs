@@ -320,6 +320,43 @@ fn vertex_class(layer: Layer, color: u32) -> (u8, bool) {
     }
 }
 
+/// (`--walk-chroma`'s count, SU1) The triangles of a tile the walk tint reaches
+/// (weathering.wgsl `wx_walk`: kerb faces, kerb tops and ramps, and walks along a
+/// kerb line; a plaza's pavers, a walk with no kerb line, are left out). A sidewalk
+/// triangle counts when all three of its corners lie on a kerb line's run (`kerb >= 0`).
+pub fn walk_concrete_triangles(m: &TileMesh) -> u32 {
+    let on_run = |t: usize| (0..3).all(|k| m.indices.get(3 * t + k).and_then(|&v| m.kerb.get(v as usize)).is_some_and(|&d| d >= 0.0));
+    m.layers
+        .iter()
+        .enumerate()
+        .filter(|&(t, layer)| match layer {
+            Layer::CurbFace | Layer::CurbTop | Layer::Ramp => true,
+            Layer::Sidewalk => on_run(t),
+            _ => false,
+        })
+        .count() as u32
+}
+
+/// (`--brick-tone`'s count, SU1) The triangles of a tile laid as brick pavers, the ones
+/// the measured brick tone reaches (cc0.wgsl `cc0_street_concrete`: a footway off a
+/// kerb line's run, all three corners `kerb < 0`, whose tone is warmer than half the
+/// plaza brick's; the shader's test on the first corner's linear tone).
+pub fn brick_paver_triangles(m: &TileMesh) -> u32 {
+    let y = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let warm = |c: [f64; 3]| (c[0] - c[2]) / y(c).max(1e-3);
+    let line = 0.5 * warm(crate::street_pbr::plaza_brick_linear());
+    let off_run = |t: usize| (0..3).all(|k| m.indices.get(3 * t + k).and_then(|&v| m.kerb.get(v as usize)).is_some_and(|&d| d < 0.0));
+    let lin = |v: u32| eo_look::math::srgb_to_linear(v as f64 / 255.0);
+    m.layers
+        .iter()
+        .enumerate()
+        .filter(|&(t, layer)| {
+            *layer == Layer::Sidewalk
+                && off_run(t)
+                && m.indices.get(3 * t).and_then(|&v| m.colors.get(v as usize)).is_some_and(|&c| warm([lin(c & 255), lin((c >> 8) & 255), lin((c >> 16) & 255)]) > line)
+        })
+        .count() as u32
+}
 
 /// The terrain's vertex colour at a plan point (scene.rs `colour_at`, the
 /// ground tone and the land cover), for the street ground (eo-street
@@ -882,6 +919,10 @@ pub struct StreetPack {
     pub max: [f32; 3],
     pub ms: f64,
     pub triangles: u64,
+    /// (`--walk-chroma`'s count) the triangles the walk tint reaches (`walk_concrete_triangles`).
+    pub walk_triangles: u32,
+    /// (`--brick-tone`'s count) the triangles laid as brick pavers (`brick_paver_triangles`).
+    pub brick_triangles: u32,
     /// the tile's street decals (when the CC0 decal buffers are attached).
     pub decals: Option<crate::cc0_decals::TileDecals>,
     /// optional per-vertex layout semantics bytes (`--streetscape-look`, `eo-streetscape`).
@@ -896,6 +937,10 @@ struct Alloc {
     indices: u32,
     object: u32,
     objects: u32,
+    /// the pack's `walk_triangles`, kept for `StreetStats::resident_walk_triangles`.
+    walk: u32,
+    /// the pack's `brick_triangles`, kept for `StreetStats::resident_brick_triangles`.
+    brick: u32,
 }
 
 enum Slot {
@@ -917,6 +962,10 @@ pub struct StreetStats {
     pub max_cook_ms: f64,
     pub resident: usize,
     pub resident_triangles: u64,
+    /// (`--walk-chroma`'s count) of `resident_triangles`, those the walk tint reaches.
+    pub resident_walk_triangles: u64,
+    /// (`--brick-tone`'s count) of `resident_triangles`, those laid as brick pavers.
+    pub resident_brick_triangles: u64,
     pub resident_vertex_bytes: u64,
     pub resident_index_bytes: u64,
     pub group_bytes_written: u64,
@@ -1024,6 +1073,10 @@ pub fn cook_pack(set: &StreetSet, tile: u32) -> StreetPack {
         nv: verts.len() as u32,
         vbytes: bytemuck::cast_slice(&verts).to_vec(),
         triangles: (tex.len() + plain.len() + ground.len()) as u64 / 3,
+        // counted only with `--walk-chroma` on (its play counter); 0 off
+        walk_triangles: if crate::weathering::walk_chroma() { walk_concrete_triangles(&mesh) } else { 0 },
+        // counted only with `--brick-tone` on (its play counter); 0 off
+        brick_triangles: if crate::street_pbr::brick_tone() { brick_paver_triangles(&mesh) } else { 0 },
         tex,
         plain,
         ground,
@@ -1279,7 +1332,7 @@ impl StreetRuntime {
             self.idx.free(i, ni);
             return None;
         };
-        let a = Alloc { vertex: v, vertices: p.nv, index: i, indices: ni, object: o, objects: objects_needed };
+        let a = Alloc { vertex: v, vertices: p.nv, index: i, indices: ni, object: o, objects: objects_needed, walk: p.walk_triangles, brick: p.brick_triangles };
         let ar = self.arena;
         let group = self.set.group_base + p.tile;
         let base_vertex = (ar.vertex_base + v) as i32;
@@ -1391,11 +1444,15 @@ impl StreetRuntime {
         if add {
             self.stats.resident += 1;
             self.stats.resident_triangles += tris;
+            self.stats.resident_walk_triangles += a.walk as u64;
+            self.stats.resident_brick_triangles += a.brick as u64;
             self.stats.resident_vertex_bytes += vb;
             self.stats.resident_index_bytes += ib;
         } else {
             self.stats.resident -= 1;
             self.stats.resident_triangles -= tris;
+            self.stats.resident_walk_triangles -= a.walk as u64;
+            self.stats.resident_brick_triangles -= a.brick as u64;
             self.stats.resident_vertex_bytes -= vb;
             self.stats.resident_index_bytes -= ib;
         }
@@ -1479,6 +1536,40 @@ mod tests {
         assert_eq!((g[1].first_index, g[1].index_count, g[1].material, g[1].kind), (129, 6, 3, 7), "whole triangles only");
         assert_eq!((mn, mx), (Vec3::new(0.0, -1.0, 0.0), Vec3::new(128.0, 4.0, 128.0)));
         assert!(rt_geoms(&[empty], 500, 40, [0.0; 3], [1.0; 3]).is_none());
+    }
+
+    /// `--walk-chroma`'s count: kerb faces, kerb tops and ramps always; a walk only
+    /// along a kerb line's run (all corners `kerb >= 0`); the carriageway, markings,
+    /// verges, the ground and a plaza's pavers (a walk with no kerb line) never.
+    #[test]
+    fn the_walk_count_takes_the_walk_concrete_the_tint_reaches() {
+        let mut m = TileMesh::default();
+        let tris = [
+            (Layer::Carriageway, [0.5, 0.5, 0.5]),
+            (Layer::CurbFace, [-1.0, -1.0, -1.0]),
+            (Layer::CurbTop, [-1.0, -1.0, -1.0]),
+            (Layer::Ramp, [-1.0, 0.2, 0.4]),
+            (Layer::Sidewalk, [0.0, 0.8, 1.6]),
+            (Layer::Sidewalk, [-1.0, -1.0, -1.0]),
+            (Layer::Sidewalk, [0.3, -1.0, 0.6]),
+            (Layer::Marking, [0.1, 0.1, 0.1]),
+            (Layer::Verge, [1.0, 1.0, 1.0]),
+            (Layer::Ground, [1.0, 1.0, 1.0]),
+        ];
+        for (layer, kerb) in tris {
+            let b = m.positions.len() as u32;
+            for (k, d) in kerb.into_iter().enumerate() {
+                m.positions.push([k as f32, 0.0, 0.0]);
+                m.normals.push([0.0, 1.0, 0.0]);
+                m.colors.push(0);
+                m.kerb.push(d);
+            }
+            m.indices.extend([b, b + 1, b + 2]);
+            m.layers.push(layer);
+        }
+        // the kerb face, the kerb top, the ramp and the one walk wholly on a kerb run
+        assert_eq!(walk_concrete_triangles(&m), 4);
+        assert_eq!(walk_concrete_triangles(&TileMesh::default()), 0);
     }
 
     /// Two carriageway quads meeting at a ridge (a camber's two strips) and a

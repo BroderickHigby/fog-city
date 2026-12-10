@@ -724,6 +724,12 @@ pub struct LookOptions {
     /// stair treads/nosings/risers, brushed metal grain, and baseboard grounding driven by shared
     /// CC0 material classes citywide. Opt-in only (off in all default tiers).
     pub global_patina: bool,
+    /// (`--ms-ggx` / `--no-ms-ggx`, SU1; `SF_MS_GGX`) the GGX lobe's multiple-scattering term
+    /// (Turquin 2019, `brdf.rs`): rough surfaces keep the energy single scattering drops. Opt-in.
+    pub ms_ggx: bool,
+    /// (`--kit-scan-gaps` / `--no-kit-scan-gaps`, SU2; cc0.rs `set_kit_scan_gaps`) kit finishes with
+    /// no scan take the scan class of their kind. Opt-in.
+    pub kit_scan_gaps: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -1047,6 +1053,8 @@ impl Default for LookOptions {
             hybrid_reflect: false,
             radiance_cache: false,
             global_patina: false,
+            ms_ggx: false,
+            kit_scan_gaps: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -2308,6 +2316,8 @@ pub struct ShaderFeatures {
     /// Global material-class surface patina & stair wear (`--global-patina`; `SF_GLOBAL_PATINA`,
     /// `// sf:GLOBAL_PATINA+`, `// sf:GLOBAL_PATINA_ALL+`). Opt-in (`ALL` and `NONE` leave it false).
     pub global_patina: bool,
+    /// (`--ms-ggx`) the GGX multiple-scattering term (`SF_MS_GGX`, brdf.rs). Opt-in (`ALL` and `NONE` leave it false).
+    pub ms_ggx: bool,
 }
 
 impl ShaderFeatures {
@@ -2385,6 +2395,7 @@ impl ShaderFeatures {
         hybrid_reflect: false,
         radiance_cache: false,
         global_patina: false,
+        ms_ggx: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2458,6 +2469,7 @@ impl ShaderFeatures {
         hybrid_reflect: false,
         radiance_cache: false,
         global_patina: false,
+        ms_ggx: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2586,6 +2598,7 @@ impl ShaderFeatures {
             hybrid_reflect: o.hybrid_reflect,
             radiance_cache: o.radiance_cache,
             global_patina: o.global_patina,
+            ms_ggx: o.ms_ggx,
         }
     }
 
@@ -2740,6 +2753,7 @@ impl ShaderFeatures {
         l.hybrid_reflect &= self.hybrid_reflect;
         l.radiance_cache &= self.radiance_cache;
         l.global_patina &= self.global_patina;
+        l.ms_ggx &= self.ms_ggx;
         l
     }
 
@@ -2873,11 +2887,12 @@ impl ShaderFeatures {
                 ("SF_HYBRID_REFLECT", self.hybrid_reflect),
                 ("SF_RADIANCE_CACHE", self.radiance_cache),
                 ("SF_GLOBAL_PATINA", self.global_patina),
+                ("SF_MS_GGX", self.ms_ggx),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
             .collect::<String>(),
-            penumbra_wgsl() + &occluder_wgsl() + &crate::sky::lamp_units_wgsl_with(self.lamp_units), // (`--lamp-units`) the units' functions (LU_ON its compile flag)
+            penumbra_wgsl() + &occluder_wgsl() + &crate::brdf::wgsl() + &crate::sky::lamp_units_wgsl_with(self.lamp_units), // (`--ms-ggx`) brdf.rs; (`--lamp-units`) the units' functions (LU_ON its compile flag)
             crate::agents::rear_lamp_look_wgsl() // (`--car-lamps`) the rear lamps' kind and field, read only behind SF_CAR_LAMPS
         )
     }
@@ -8995,6 +9010,25 @@ mod global_lighting_switch_tests {
                     if matches!(label, "far" | "props base" | "agents") {
                         assert!(src.contains("const SF_GLOBAL_PATINA: bool = false;"), "{name}/{label} must fold SF_GLOBAL_PATINA = false");
                     }
+                }
+            });
+        }
+    }
+    /// (`--ms-ggx`, SU1) the city, far, props and agents shaders validate with the term on and
+    /// off, and each carries the generated `lk_ms_comp` with its compile flag.
+    #[test]
+    fn ms_ggx_variants_validate_on_and_off() {
+        for (name, f) in [("off", ShaderFeatures::NONE), ("on", ShaderFeatures { ms_ggx: true, ..ShaderFeatures::NONE }), ("on-all", ShaderFeatures { ms_ggx: true, ..ShaderFeatures::ALL })] {
+            with_shader_features(f, || {
+                for (label, src) in [
+                    ("city", city_shader_source()),
+                    ("far", city_shader_source_far()),
+                    ("props base", props_city_base_source()),
+                    ("agents", city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false)),
+                ] {
+                    validate(&format!("ms-ggx {name}: {label}"), &src);
+                    assert!(src.contains("fn lk_ms_comp("), "{name}/{label}: the term is generated");
+                    assert!(src.contains(&format!("const SF_MS_GGX: bool = {};", f.ms_ggx)), "{name}/{label}");
                 }
             });
         }

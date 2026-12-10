@@ -1485,6 +1485,27 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         io.renderer.look.set_time_of_day(shot.hour + 1e-9);
         io.renderer.look.set_time_of_day(shot.hour);
     }
+    // (`--walk-chroma`, SU1) what the measured walk colour reached as this shot is taken: the
+    // resident street tiles' walk concrete (kerb faces, kerb tops, ramps, walks along a kerb
+    // line) out of all their triangles; nothing is read or written with the switch off.
+    let walk_chroma = eo_render::weathering::walk_chroma().then(|| {
+        let st = io.models.street.as_ref().map(|r| &r.stats);
+        let (walk, all, tiles) = st.map_or((0, 0, 0), |s| (s.resident_walk_triangles, s.resident_triangles, s.resident));
+        eprintln!(
+            "shots: {}: walk-chroma: {walk} of {all} resident street triangles in {tiles} tiles are walk concrete and take the measured tint{}",
+            shot.name,
+            if io.args.look.photo_tonemap { "" } else { " (inert: no --photo-tonemap)" }
+        );
+        json!({ "walk_triangles": walk, "street_triangles": all, "street_tiles": tiles, "photo_tonemap": io.args.look.photo_tonemap })
+    });
+    // (`--brick-tone`, SU1) what the measured brick tone reached as this shot is taken: the
+    // resident street tiles' brick paver triangles; nothing is read or written with the switch off.
+    let brick_tone = eo_render::street_pbr::brick_tone().then(|| {
+        let st = io.models.street.as_ref().map(|r| &r.stats);
+        let (brick, all, tiles) = st.map_or((0, 0, 0), |s| (s.resident_brick_triangles, s.resident_triangles, s.resident));
+        eprintln!("shots: {}: brick-tone: {brick} of {all} resident street triangles in {tiles} tiles are brick pavers and take the measured tone", shot.name);
+        json!({ "brick_triangles": brick, "street_triangles": all, "street_tiles": tiles, "albedo": eo_render::street_pbr::brick_tone_albedo(), "fix": eo_render::street_pbr::brick_tone_fix() })
+    });
     let mut notes = shot.notes.clone();
     if settle["settled"] != json!(true) {
         notes.push(format!("streaming did not settle within {timeout_s} s: {}", settle["unsettled"]));
@@ -1558,6 +1579,12 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         m.insert("fish".into(), json!({ "window": c.window, "drawn": total, "species": c.drawn.into_iter().collect::<std::collections::BTreeMap<_, _>>(), "nearest": nearest }));
     }
     m.insert("notes".into(), json!(notes));
+    if let Some(w) = walk_chroma {
+        m.insert("walk_chroma".into(), w);
+    }
+    if let Some(b) = brick_tone {
+        m.insert("brick_tone".into(), b);
+    }
     m.insert("shot_s".into(), json!(t0.elapsed().as_secs_f64()));
     // the process's memory as this shot is written (bench `process_memory`: zeros where unread).
     let (resident, peak_resident, footprint) = super::process_memory();
