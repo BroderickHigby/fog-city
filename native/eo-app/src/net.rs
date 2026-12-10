@@ -451,6 +451,11 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--standpipes-from-facades" | "--no-standpipes-from-facades" => {
                 a.props2.parse_flag(s);
             }
+            // (PR6) the trolley overhead: contact wires carried across webbed junctions
+            // (`overhead::set_wire_junctions`), the published wire sizes (`set_wire_gauge`).
+            "--wire-junctions" | "--no-wire-junctions" | "--wire-gauge" | "--no-wire-gauge" => {
+                a.props2.parse_flag(s);
+            }
             // the street trees' species table and size corrections (render-only: the server needs none).
             "--species-table" | "--no-species-table" | "--allometry-fix" | "--no-allometry-fix" | "--young-trees" | "--no-young-trees" => {
                 a.props2.parse_flag(s);
