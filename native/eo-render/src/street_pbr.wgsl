@@ -808,6 +808,26 @@ fn sp_kerb(s: ptr<function, Surface>, world: vec3<f32>, cls: u32, kd: f32, n_geo
 
 // ---- the scored walk ----------------------------------------------------------------
 
+// (`--slab-pours`) a tone from the measured quantiles (street_pbr.rs `slab_pour_q`), u in [0, 1]
+fn sp_pour_q(u: f32) -> f32 {
+    var q = SP_POUR_Q;
+    let x = clamp(u, 0.0, 1.0) * 8.0;
+    let i = min(u32(floor(x)), 7u);
+    return mix(q[i], q[i + 1u], x - f32(i));
+}
+
+// (`--slab-pours`) a slab's tone over the walk's mean: its run's pour (one lot long, across
+// the whole walk), jittered by the measured spread within a run, or, for the measured share
+// of slabs poured apart since, a pour of its own. `cell`: the slab (along, across) in slabs.
+fn sp_pour_tone(cell: vec2<f32>, pitch: f32) -> f32 {
+    let run = floor(cell.x * pitch / SP_POUR_RUN_M);
+    let run_tone = sp_pour_q(st_hash(vec2<f32>(run, 0.0) + vec2<f32>(17.3, 52.9)));
+    if (st_hash(cell + vec2<f32>(44.1, 7.7)) < SP_POUR_PATCH_SHARE) {
+        return sp_pour_q(st_hash(cell + vec2<f32>(3.9, 66.2)));
+    }
+    return run_tone * (1.0 + (st_hash(cell + vec2<f32>(81.3, 26.5)) * 2.0 - 1.0) * SP_POUR_RUN_HALF);
+}
+
 // The squares of the SF scoring grid (caMetric 'sidewalk-scoring-grid-sf',
 // from the kerb line), as `cc0_scoring` and `wx_walk` key them: each settled
 // at its own small tilt (a few heaved by roots), the joints dark recessed
@@ -857,6 +877,11 @@ fn sp_slabs(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, kd: f32
     } else if (h7 > 1.0 - SP_SLAB_STAINED_SHARE) {
         pour = pour * select(0.78 + 0.1 * h6, 0.86 + 0.08 * h6, SF_PHOTO_TONEMAP);
         hue = select(vec3<f32>(1.01, 1.0, 0.97), vec3<f32>(0.992, 0.996, 0.986), SF_PHOTO_TONEMAP);
+    }
+    if (SF_SLAB_POURS) {
+        // (`--slab-pours`) the tone measured from photographs of SF walks (street_pbr.rs
+        // `SLAB_POUR_*`): one pour per lot-long run, a share of slabs poured apart since
+        pour = sp_pour_tone(cell, pitch);
     }
     let pk = (1.0 - smoothstep(pitch * 0.3, pitch * 0.9, fw)) * seam;
     (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), hue * pour, pk);

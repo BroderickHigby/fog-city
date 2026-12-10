@@ -83,6 +83,61 @@ pub const SLAB_NEW_SHARE: f64 = 0.06;
 pub const SLAB_NEW_TONE: f64 = 1.2;
 pub const SLAB_STAINED_SHARE: f64 = 0.05;
 
+// ---- `--slab-pours` (SU3/SU4; street_pbr.wgsl `sp_pour_tone`) -----------------------------
+// Each walk slab's tone measured from photographs instead of the shading choices above.
+// Source: engine-loop rounds/r2/surfaces/measure-slab-model.json, from per-slab median
+// linear luminance (tools/patch_stats.py) on two Commons photographs of SF walks:
+// R2 "Sunset District homes, October 2025" (CC0, overcast, frontal; 26 slabs) and
+// B "Mission and 30th, 2026" (street-colour-check, sunlit; 11 slabs). n = 37: small.
+// The structure: SF property owners repair the walk in front of their own lot (SF Public
+// Works Code s. 706; sfpublicworks.org "Your responsibility for the sidewalk"), so the walk
+// is poured in runs one lot long; the city's historical lot is 25-30 ft wide (SF Planning,
+// Guidelines for Ground Floor Residential Design), and the run is 25 ft.
+
+/// The pooled slab tones over their mean, at the 0, 1/8 .. 8/8 quantiles (R2 + B, each
+/// photo normalised to its own median first): a run's tone and an odd slab's are drawn here.
+pub const SLAB_POUR_Q: [f64; 9] = [0.546, 0.661, 0.726, 0.876, 1.005, 1.104, 1.23, 1.375, 1.49];
+/// The share of slabs poured apart from their run (tone off the run's median by over 1.25x
+/// either way: 6 of 26 slabs in R2's three runs).
+pub const SLAB_POUR_PATCH_SHARE: f64 = 0.231;
+/// The spread of slabs within one run (coefficient of variation: R2's right run 0.147 over
+/// 8 slabs, its third 0.079 over 4; their mean), drawn uniform: half-width sqrt(3) * cv.
+pub const SLAB_POUR_RUN_CV: f64 = 0.113;
+/// One run's length along the walk: a 25 ft lot (m).
+pub const SLAB_POUR_RUN_M: f64 = 25.0 * 0.3048;
+
+static SLAB_POURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enable `--slab-pours` process-wide (opt-in; set before the city shaders are made).
+pub fn set_slab_pours(on: bool) {
+    SLAB_POURS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+thread_local! {
+    static SLAB_POURS_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// True when `--slab-pours` is on.
+pub fn slab_pours() -> bool {
+    SLAB_POURS_SCOPE.with(|s| s.get()).unwrap_or_else(|| SLAB_POURS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Run `body` with `--slab-pours` forced to `on` on the current thread (tests).
+pub fn with_slab_pours<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = SLAB_POURS_SCOPE.with(|s| s.replace(Some(on)));
+    let r = body();
+    SLAB_POURS_SCOPE.with(|s| s.set(old));
+    r
+}
+
+/// The tone a slab draws from `SLAB_POUR_Q` at `u` in [0, 1] (piecewise linear, as the shader).
+pub fn slab_pour_q(u: f64) -> f64 {
+    let x = u.clamp(0.0, 1.0) * 8.0;
+    let i = (x.floor() as usize).min(7);
+    let t = x - i as f64;
+    SLAB_POUR_Q[i] * (1.0 - t) + SLAB_POUR_Q[i + 1] * t
+}
+
 // ---- `--road-wear`, `--pavement-age` (look::ROAD_WEAR, look::PAVEMENT_AGE; street_pbr.wgsl `rw_*`) ----
 //
 // Each travel lane's traffic wear as the traffic lays it, and each street's
@@ -1037,6 +1092,15 @@ pub fn wgsl() -> String {
     // When off (default), emits empty 1-line stubs so default/agent/prop Metal shaders pay zero IR cost.
     let rp_on = real_paving() || (crate::look::shader_features().street & crate::look::REAL_PAVING != 0);
     s.push_str(&format!("const SF_REAL_PAVING: bool = {rp_on};\n"));
+    // (`--slab-pours`) the walk's measured pours
+    s.push_str(&format!("const SF_SLAB_POURS: bool = {};\n", slab_pours()));
+    s.push_str(&format!(
+        "const SP_POUR_Q = array<f32, 9>({});\n",
+        SLAB_POUR_Q.iter().map(|v| format!("{v:.6}")).collect::<Vec<_>>().join(", ")
+    ));
+    s.push_str(&format!("const SP_POUR_PATCH_SHARE: f32 = {SLAB_POUR_PATCH_SHARE:.6};\n"));
+    s.push_str(&format!("const SP_POUR_RUN_HALF: f32 = {:.6};\n", 3f64.sqrt() * SLAB_POUR_RUN_CV));
+    s.push_str(&format!("const SP_POUR_RUN_M: f32 = {SLAB_POUR_RUN_M:.6};\n"));
     for (k, v) in [
         ("RP_PACKED_BIT", RP_PACKED_BIT),
         ("RP_MAT_CONCRETE_BROOM", RP_MAT_CONCRETE_BROOM),
@@ -1472,6 +1536,50 @@ mod tests {
         let w = wgsl();
         for k in ["SP_KERB_WET_DARKEN", "SP_GRANITE_DRY_MIN", "SP_GRANITE_WET_MAX", "SP_PAINT_WET_GLOSS", "SP_PAINT_WET_WORN"] {
             assert!(w.contains(&format!("const {k}: f32 = ")), "{k}");
+        }
+    }
+
+    /// (`--slab-pours`) the measured table: rising, mean 1 (the walk's mean albedo kept, so the
+    /// validator's ranges and the asphalt-to-walk ratio hold), and the model's slab-to-slab spread
+    /// near the photographs' pooled 0.275 (R2 + B); off by default; the city street shader
+    /// validates with it on and off.
+    #[test]
+    fn slab_pours_model_matches_the_measurement() {
+        use crate::look::{CITY_STREET, ShaderFeatures, WALK_RELIEF, city_shader_source_class, with_shader_features};
+        assert!(SLAB_POUR_Q.windows(2).all(|w| w[0] < w[1]));
+        let n = 200_000;
+        let mean = (0..n).map(|i| slab_pour_q((i as f64 + 0.5) / n as f64)).sum::<f64>() / n as f64;
+        assert!((mean - 1.0).abs() < 0.01, "table mean {mean}");
+        // the model drawn as the shader draws it (a cheap LCG for the hashes): runs of tones, a share apart
+        let mut seed = 12345u64;
+        let mut u = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let half = 3f64.sqrt() * SLAB_POUR_RUN_CV;
+        let mut v = Vec::new();
+        for _ in 0..20_000 {
+            let run = slab_pour_q(u());
+            for _ in 0..5 {
+                v.push(if u() < SLAB_POUR_PATCH_SHARE { slab_pour_q(u()) } else { run * (1.0 + (2.0 * u() - 1.0) * half) });
+            }
+        }
+        let m = v.iter().sum::<f64>() / v.len() as f64;
+        let cv = (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt() / m;
+        assert!((cv - 0.275).abs() < 0.04, "model cv {cv} vs measured 0.275");
+        assert!(!slab_pours(), "--slab-pours is opt-in");
+        for on in [false, true] {
+            with_slab_pours(on, || {
+                assert!(wgsl().contains(&format!("const SF_SLAB_POURS: bool = {on};")));
+                with_shader_features(ShaderFeatures { street_pbr: true, street: WALK_RELIEF, ..ShaderFeatures::NONE }, || {
+                    let src = city_shader_source_class(CITY_STREET);
+                    let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("slab-pours {on}: {}", e.emit_to_string(&src)));
+                    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                        .validate(&module)
+                        .unwrap_or_else(|e| panic!("slab-pours {on}: {e:?}"));
+                    assert!(src.contains("fn sp_pour_tone("));
+                });
+            });
         }
     }
 
