@@ -15,6 +15,12 @@
      "rung": 2,
      "evidence": "engine-loop/qa/proof-r1 (clean clone of 140c8715); caps/qa-proof-r1-before, -after, -planted",
      "note": "Rung 2 reproduced from a clean clone. Faults named: the registry was stale at its commit; no check ran in CI; capture_check passed WARN.txt, no logs, no DONE, two builds and an unregistered switch."
+    },
+    {
+     "by": "engine-loop critic r2",
+     "on": "2026-12-09",
+     "rung": 2,
+     "evidence": "engine-loop/qa/proof-r2 (clean clone of 976291b5, build log qa/proof-r2-build.log); caps/qa-proof-r2-report/corridor.log"
     }
    ]
   },
@@ -64,6 +70,12 @@
      "rung": 2,
      "evidence": "engine-loop/qa/proof-r1 (clean clone of 140c8715); caps/qa-proof-r1-before, -after, -planted",
      "note": "Rung 2 reproduced from a clean clone. Faults named: WARN.txt, no logs, no DONE, two builds and an unregistered switch were accepted; every real pair refused by the crowd's clock."
+    },
+    {
+     "by": "engine-loop critic r2",
+     "on": "2026-12-09",
+     "rung": 2,
+     "evidence": "engine-loop/qa/proof-r2 (clean clone of 976291b5, build log qa/proof-r2-build.log); caps/qa-proof-r2-report/corridor.log"
     }
    ]
   }
