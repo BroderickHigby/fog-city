@@ -1577,7 +1577,7 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
     }
     // --- the Golden Gate's vegetation and hill rock (nothing draws until the app plants it).
     vegetation_models::cook(out, x.ez, m_bark, m_leaf);
-    conservatory_models::cook(out, x, m_matte, m_bark);
+    conservatory_models::cook(out, x, m_matte, m_bark, &js.consts["vegetationAtlas"]["bark"]);
     if x.bank_flowers { monkeyflower::cook(out, m_matte); }
     if x.polo_hedge { tea_tree::cook(out, m_matte); }
     if let Some(bodies) = x.boats {

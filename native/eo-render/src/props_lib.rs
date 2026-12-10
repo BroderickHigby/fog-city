@@ -725,7 +725,8 @@ impl PropLibrary {
         if x.verge_life {
             h.update(include_bytes!("props_lib2/conservatory_models/verge_life.rs"));
             // (`--ivy-albedo`, `--verge-bark`) the ground-plants table's ivy row and the
-            // coastal trees' bark tints the verge reads.
+            // coastal trees' bark tints the verge reads (its bark cell is props-js
+            // `vegetationAtlas.bark`, hashed above).
             h.update(eo_props::ground_plants::species::TABLE_JSON.as_bytes());
             h.update(include_bytes!("../../eo-props/src/eztree/coastal.rs"));
         }

@@ -556,18 +556,61 @@ fn ivy_leaf_lin() -> Vec<[f32; 3]> {
     row.leaf_srgb.iter().map(|&c| species::lin3(c)).collect()
 }
 
+/// eo-props ground_plants/generator.rs `vary`: a colour's value times `1 + v`, its red
+/// times `1 + h` and its blue `1 - h`.
+fn vary(c: [f32; 3], v: f32, h: f32) -> [f32; 3] {
+    let k = 1.0 + v;
+    [c[0] * k * (1.0 + h), c[1] * k, c[2] * k * (1.0 - h)]
+}
+
+/// A draw in `-a..a` for runner `runner` (its leaf `leaf`, or the runner itself with
+/// `None`), the same near and far: a hash of the three (vegetation_models.rs `hash3`'s
+/// mixing, written here so the library's key, which hashes this file, covers it).
+fn ivy_sym(runner: usize, leaf: Option<usize>, salt: u32, a: f32) -> f32 {
+    let leaf = leaf.map_or(u32::MAX, |l| l as u32);
+    let mut h = (runner as u32).wrapping_mul(0x8da6_b343) ^ leaf.wrapping_mul(0xd816_3841) ^ salt.wrapping_mul(0x9e37_79b9);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^= h >> 15;
+    a * (2.0 * (h & 0xff_ffff) as f32 / 16_777_215.0 - 1.0)
+}
+
+/// A runner's colour (linear) by the table's wall-ivy rule (eo-props ground_plants/generator.rs
+/// `vine`: one colour for the plant, `base = leaf_colour(sp, r)`, a row colour with its value
+/// 1 +/- 0.12 and its red against blue +/- 0.05). INFERRED, this model's choices and not the
+/// vine's: each runner counts as a plant, and the runners take the row's colours in turn
+/// where the vine picks one at random, because this mat is one mesh drawn at every patch and
+/// so every patch shows all three. (The vine's brighter young leaves at a runner's tip and
+/// its regional dry share are not drawn.)
+fn ivy_runner_colour(row: &[[f32; 3]], runner: usize) -> [f32; 3] {
+    vary(row[runner % row.len()], ivy_sym(runner, None, 1, 0.12), ivy_sym(runner, None, 2, 0.05))
+}
+
+/// A leaf's colour (linear) on a runner of colour `base`, by the same rule (generator.rs
+/// `vine`: each leaf `leaf_c(sp, r, base, 0.14, 0.05)`, its value 1 +/- 0.14 and its red
+/// against blue +/- 0.05 round its plant's).
+fn ivy_leaf_colour(base: [f32; 3], runner: usize, leaf: usize) -> [f32; 3] {
+    vary(base, ivy_sym(runner, Some(leaf), 3, 0.14), ivy_sym(runner, Some(leaf), 4, 0.05))
+}
+
 // ---------------------------------------------------------------- `--verge-bark`
 
 /// The bark tile's period along a limb, m: the vegetation atlas's provenance
 /// (`public/assets/vegetation/ez-vegetation-v1.provenance.json`, `transform`:
 /// "bark 512x1024 resized to 512x512 tiles; the material restores aspect with a
 /// 0.45 m vertical period"; the scan is ambientCG Bark001, CC0 1.0).
+///
+/// The arbor trees map the same cell at another scale (eo-props arbor/mesh.rs: the whole cell
+/// once round a branch, and `BARK_PERIOD_M` 1.2 m up it, or with `--arbor2` as far up as round
+/// it). A root or log under an arbor tree so shows a finer grain than the trunk beside it
+/// (INFERRED from the two mappings: 1.2 / 0.45 = 2.7x along; round a 0.3 m trunk a tile spans
+/// 0.47 m, 2.1x this one's 0.225 m). This keeps the provenance's period; one bark scale for
+/// both is left to the vegetation plan.
 const BARK_PERIOD_M: f32 = 0.45;
 /// The tile's width round a limb, m: its 512 px are half the scan's 1024 px height.
 const BARK_TILE_U_M: f32 = BARK_PERIOD_M * 512.0 / 1024.0;
-/// The tiles side by side across the bark cell (props-js `vegetationAtlas.bark.tiles`;
-/// the four are the same tile, which wraps).
-const BARK_TILES: f32 = 4.0;
 
 /// The vegetation atlas's bark as the verge's wood takes it (`--verge-bark`).
 #[derive(Clone, Copy, Debug)]
@@ -576,23 +619,28 @@ pub(super) struct AtlasBark {
     pub m: u32,
     /// The bark cell in the builder's UVs (rows top first): u0, v0, u1, v1.
     pub cell: [f32; 4],
+    /// The tiles side by side across the cell (props-js `vegetationAtlas.bark.tiles`; they
+    /// are the same tile, which wraps).
+    pub tiles: f32,
     /// The bark's tint (linear), multiplying the scan.
     pub tint: [f32; 3],
 }
 
 impl AtlasBark {
-    /// The library's bark material `m`, the atlas's bark cell (the ez-tree export's, as the
-    /// park and street trees map it: props_lib2.rs `tree_mesh_bark`) and the Monterey
-    /// cypress's bark tint (eo-props eztree/coastal.rs, `coastal-cypress` [0.62, 0.52, 0.44],
-    /// an INFERRED tint as that module records). The log and the root flare are a "eucalyptus
-    /// / Monterey cypress"; the cypress's tint is taken, the blue gum's ([0.95, 0.90, 0.80])
-    /// being its pale peeled trunk. None when the export does not load.
-    pub fn library(m: u32) -> Option<Self> {
-        let ez = eo_props::eztree::EzData::get().ok()?;
-        let tint = ez.species("coastal-cypress").ok()?.bark_tint.map(|c| c as f32);
-        let r = &ez.bark;
-        let cell = [r.u0 as f32, 1.0 - r.v1 as f32, r.u1 as f32, 1.0 - r.v0 as f32];
-        Some(Self { m, cell, tint })
+    /// The library's bark material `m`, the atlas's bark cell `bark` (props-js
+    /// `vegetationAtlas.bark`: u0, v0, u1, v1 with v up, and its tiles; the cell the street
+    /// tree maps, props_lib.rs, and part of the library's key, `PropLibrary::key_with`) and the
+    /// Monterey cypress's bark tint (eo-props eztree/coastal.rs, `coastal-cypress`
+    /// [0.62, 0.52, 0.44], an INFERRED tint as that module records; coastal.rs is in the key
+    /// with the verge, and `EzData` is only the table that carries it). The log and the root
+    /// flare are a "eucalyptus / Monterey cypress"; the cypress's tint is taken, the blue
+    /// gum's ([0.95, 0.90, 0.80]) being its pale peeled trunk. None when either is missing.
+    pub fn library(m: u32, bark: &serde_json::Value) -> Option<Self> {
+        let f = |k: &str| bark[k].as_f64().map(|x| x as f32);
+        let cell = [f("u0")?, 1.0 - f("v1")?, f("u1")?, 1.0 - f("v0")?];
+        let tiles = f("tiles")?.round().max(1.0);
+        let tint = eo_props::eztree::EzData::get().ok()?.species("coastal-cypress").ok()?.bark_tint.map(|c| c as f32);
+        Some(Self { m, cell, tiles, tint })
     }
 
     /// The bark's colour at `y` m up: the tint, darker at the foot as every tree's bark is
@@ -606,12 +654,14 @@ impl AtlasBark {
     /// The UV `u` tiles round and `v` (0..1) of a period along, inside the cell.
     fn uv(&self, u: f32, v: f32) -> [f32; 2] {
         let c = self.cell;
-        [c[0] + (c[2] - c[0]) * (u / BARK_TILES).clamp(0.0, 1.0), c[1] + (c[3] - c[1]) * v.clamp(0.0, 1.0)]
+        [c[0] + (c[2] - c[0]) * (u / self.tiles).clamp(0.0, 1.0), c[1] + (c[3] - c[1]) * v.clamp(0.0, 1.0)]
     }
 
-    /// Whole tiles round a limb of radius `r`, so the bark meets itself at the seam.
-    fn tiles(r: f32) -> f32 {
-        (TAU * r / BARK_TILE_U_M).round().clamp(1.0, BARK_TILES)
+    /// Whole tiles round a limb of radius `r`, so the bark meets itself at the seam (at
+    /// least one and at most the cell's: a thick limb's tiles stretch round it, a thin one's
+    /// squeeze).
+    fn tiles_round(&self, r: f32) -> f32 {
+        (TAU * r / BARK_TILE_U_M).round().clamp(1.0, self.tiles)
     }
 
     /// Vertices `from..` into the cell (their UVs `u` tiles round, `v` periods along, from
@@ -641,15 +691,26 @@ enum LimbEnd {
     Broken(u32),
 }
 
+/// A unit vector square to the unit `t` (and +X for a zero `t`: never NaN).
 fn perpendicular(t: Vec3) -> Vec3 {
-    if t.y.abs() < 0.9 { t.cross(Vec3::Y).normalize() } else { t.cross(Vec3::X).normalize() }
+    let p = if t.y.abs() < 0.9 { t.cross(Vec3::Y) } else { t.cross(Vec3::X) };
+    unit_or(p, Vec3::X)
+}
+
+/// `v` made unit, or `or` where `v` is zero (or not finite).
+fn unit_or(v: Vec3, or: Vec3) -> Vec3 {
+    let u = v.normalize_or_zero();
+    if u == Vec3::ZERO { or } else { u }
 }
 
 /// A limb through `pts` (radius `radii` at each, tapering between them) in the atlas
 /// bark, as eo-props arbor/mesh.rs `tube` draws a branch: rings on parallel-transported
 /// frames, a seam column, whole tiles round (by the mean radius) and one period every
 /// `BARK_PERIOD_M` along, a pair of rings where the period wraps (no triangles between
-/// them), no caps between its points.
+/// them), no caps between its points. A point's ring is square to the chord through its
+/// neighbours; a ring where a period wraps between two points leans between theirs (their
+/// tangents blended by how far along it is), so one close to a knee leans with the knee's
+/// ring and the band between them cannot fold. Coincident points draw a flat ring, never NaN.
 fn bark_limb(b: &mut Builder, bark: &AtlasBark, pts: &[Vec3], radii: &[f32], sides: u32, end: LimbEnd) {
     struct Ring {
         p: Vec3,
@@ -659,7 +720,11 @@ fn bark_limb(b: &mut Builder, bark: &AtlasBark, pts: &[Vec3], radii: &[f32], sid
         v: f32,
     }
     let last = pts.len() - 1;
-    let tangent = |i: usize| (pts[(i + 1).min(last)] - pts[i.saturating_sub(1)]).normalize_or_zero();
+    // (where the chord is zero, the point's own segments', else up)
+    let tangent = |i: usize| {
+        let (a, c) = (pts[i.saturating_sub(1)], pts[(i + 1).min(last)]);
+        unit_or(c - a, unit_or(pts[i] - a, unit_or(c - pts[i], Vec3::Y)))
+    };
     let mut n = perpendicular(tangent(0));
     let transport = |n: Vec3, t: Vec3| {
         let p = n - t * n.dot(t);
@@ -670,22 +735,24 @@ fn bark_limb(b: &mut Builder, bark: &AtlasBark, pts: &[Vec3], radii: &[f32], sid
     let mut rings: Vec<Ring> = Vec::new();
     let mut s = 0.0f32;
     for i in 0..=last {
+        let t = tangent(i);
         if i > 0 {
             let d = pts[i] - pts[i - 1];
             let seg = d.length().max(1e-6);
-            let t_seg = d / seg;
-            n = transport(n, t_seg);
+            let t_from = tangent(i - 1);
             let mut k = (s / BARK_PERIOD_M + EPS).floor() + 1.0;
             while k < (s + seg) / BARK_PERIOD_M - EPS {
                 let f = (k * BARK_PERIOD_M - s) / seg;
                 let (p, r) = (pts[i - 1].lerp(pts[i], f), radii[i - 1] + (radii[i] - radii[i - 1]) * f);
-                rings.push(Ring { p, r, t: t_seg, n, v: 1.0 });
-                rings.push(Ring { p, r, t: t_seg, n, v: 0.0 });
+                // the two points' tangents blended (the segment's if they cancel)
+                let tf = unit_or(t_from.lerp(t, f), unit_or(d, t));
+                n = transport(n, tf);
+                rings.push(Ring { p, r, t: tf, n, v: 1.0 });
+                rings.push(Ring { p, r, t: tf, n, v: 0.0 });
                 k += 1.0;
             }
             s += seg;
         }
-        let t = tangent(i);
         n = transport(n, t);
         let q = s / BARK_PERIOD_M;
         let v = q - q.floor();
@@ -699,7 +766,7 @@ fn bark_limb(b: &mut Builder, bark: &AtlasBark, pts: &[Vec3], radii: &[f32], sid
             rings.push(Ring { p: pts[i], r: radii[i], t, n, v });
         }
     }
-    let tiles = AtlasBark::tiles(radii.iter().sum::<f32>() / radii.len() as f32);
+    let tiles = bark.tiles_round(radii.iter().sum::<f32>() / radii.len() as f32);
     let base = b.v.len() as u32;
     let per = sides + 1;
     for ring in &rings {
@@ -752,12 +819,15 @@ fn bark_limb(b: &mut Builder, bark: &AtlasBark, pts: &[Vec3], radii: &[f32], sid
 /// groundcover mat (~2.1 m irregular diameter) with glossy dark coastal ivy leaves,
 /// trailing woody vines, and delicate understory sword-fern tufts.
 /// (`--ivy-albedo`, `detail.ivy_albedo`) the leaves in the ground-plants table's ivy
-/// colours ([`ivy_leaf_lin`]); off, the near-black hand-set greens.
+/// colours ([`ivy_leaf_lin`]) by its wall ivy's rule: a colour per runner
+/// ([`ivy_runner_colour`]), each leaf varied round it ([`ivy_leaf_colour`]); off, the
+/// near-black hand-set greens. The runners' wood and the fernlets keep their colours.
 fn woodland_ivy(b: &mut Builder, m_leaf: u32, m_wood: u32, near: bool, detail: PlantDetail) {
     let ivy = detail.ivy_albedo.then(ivy_leaf_lin);
     let start = b.v.len();
     let runners = if near { 7 } else { 5 };
     for r_idx in 0..runners {
+        let runner_c = ivy.as_deref().map(|row| ivy_runner_colour(row, r_idx));
         let a0 = r_idx as f32 * 2.39996 + 0.35;
         let (dir, side) = radial(a0);
         let reach = 0.64 + 0.42 * (0.5 + 0.5 * (r_idx as f32 * 2.13).sin());
@@ -783,12 +853,13 @@ fn woodland_ivy(b: &mut Builder, m_leaf: u32, m_wood: u32, near: bool, detail: P
             let len = (0.075 + 0.044 * (0.5 + 0.5 * (k as f32 * 3.1 + r_idx as f32).sin()))
                 * if near { 1.0 } else { 1.32 };
             let hw = len * 0.56;
-            let (root_c, mid_c, tip_c) = if let Some(row) = &ivy {
-                // A leaf in one of the row's colours (each leaf its own, as the table's wall
-                // ivy picks them: eo-props ground_plants/generator.rs `vine`), its shade
-                // 0.85-1.10, its base 0.85 of it (the vine's leaf fan, centre to rim).
-                let shade = 0.85 + 0.25 * (0.5 + 0.5 * ((r_idx * 7 + k * 3) as f32 * 1.37).sin());
-                let c = row[(r_idx + 2 * k) % row.len()].map(|x| x * shade);
+            let (root_c, mid_c, tip_c) = if let Some(base) = runner_c {
+                // The leaf's colour round its runner's ([`ivy_leaf_colour`]); its base 0.85 of
+                // it and the rest the colour. The vine's leaf fan is 0.85 of the colour at its
+                // centre, a quarter radius from the petiole, and the colour at its rim
+                // (generator.rs `vine`: `g.fan(.., mul(c, 0.85), c, ..)`); this leaf has no
+                // centre vertex, so its base, the nearest to the fan's, takes the 0.85 (INFERRED).
+                let c = ivy_leaf_colour(base, r_idx, k);
                 let srgb = |c: [f32; 3]| c.map(crate::props_lib2::to_srgb8);
                 (srgb(c.map(|x| x * 0.85)), srgb(c), srgb(c))
             } else {
@@ -968,7 +1039,7 @@ fn log_spine_bark(b: &mut Builder, a: &AtlasBark, m_flat: u32, spine: &dyn Fn(f3
         }
     }
     let mean_r = (0..=segs).map(|s| spine(s as f32 / segs as f32).1).sum::<f32>() / (segs + 1) as f32;
-    let tiles = AtlasBark::tiles(mean_r);
+    let tiles = a.tiles_round(mean_r);
     let first = b.v.len() as u32;
     let e = 1e-3;
     for &(t, v) in &rows {
@@ -1102,7 +1173,7 @@ fn mossy_roots(b: &mut Builder, m_bark: u32, m_moss: u32, near: bool, detail: Pl
         let detail_b = if near { 4u32 } else { 3 };
         let (from, stride) = (b.v.len(), 2 * detail_b + 1);
         ball(b, a.m, boss_at, boss_r, 0.0, detail_b, [255; 3], [255; 3]);
-        let tiles = AtlasBark::tiles(0.5 * (boss_r.x + boss_r.z));
+        let tiles = a.tiles_round(0.5 * (boss_r.x + boss_r.z));
         a.paint(b, from, |j, _| {
             let (row, col) = (j as u32 / stride, j as u32 % stride);
             [tiles * col as f32 / (2 * detail_b) as f32, row as f32 / detail_b as f32]
@@ -1111,21 +1182,12 @@ fn mossy_roots(b: &mut Builder, m_bark: u32, m_moss: u32, near: bool, detail: Pl
         ball(b, m_bark, boss_at, boss_r, 0.0, if near { 4 } else { 2 }, [114, 96, 76], [72, 60, 48]);
     }
     for k in 0..roots {
-        let a0 = k as f32 * (TAU / roots as f32) + 0.38 * (k as f32 * 1.91).sin();
-        let (dir, side) = radial(a0);
-        let reach = 0.58 + 0.32 * (0.5 + 0.5 * (k as f32 * 2.37).cos());
-        let knee_h = 0.075 + 0.068 * (0.5 + 0.5 * (k as f32 * 1.73).sin());
-        let bend = (0.14 * if k % 2 == 0 { 1.0 } else { -1.0 }) * reach;
-        let p0 = dir * 0.08 + Vec3::Y * 0.04;
-        let p1 = dir * (reach * 0.38) + side * (bend * 0.45) + Vec3::Y * knee_h;
-        let p2 = dir * (reach * 0.74) + side * bend + Vec3::Y * (knee_h * 0.32);
-        let p3 = dir * reach + side * (bend * 1.15) - Vec3::Y * 0.14;
+        let (dir, side, knees) = root_knees(k, roots);
+        let [p0, p1, p2, p3] = knees;
         let bark_hi = if k % 2 == 0 { [134, 118, 96] } else { [112, 96, 76] };
         let bark_lo = [84, 70, 56];
         if let Some(a) = atlas {
-            // (its last point is 0.14 m into the soil: open)
-            let sides = if near { 7 } else { 5 };
-            bark_limb(b, a, &[p0, p1, p2, p3], &[0.064, 0.044, 0.026, 0.026], sides, LimbEnd::Open);
+            root_limb(b, a, &knees, near);
         } else {
             tube(b, m_bark, p0.to_array(), p1.to_array(), 0.064, sides, bark_hi);
             tube(b, m_bark, p1.to_array(), p2.to_array(), 0.044, sides, bark_hi);
@@ -1178,6 +1240,31 @@ fn mossy_roots(b: &mut Builder, m_bark: u32, m_moss: u32, near: bool, detail: Pl
             v.pad = ((v.pos[1] - 0.10) * 0.18).min(0.04).to_bits();
         }
     }
+}
+
+/// Root `k` of the flare's `roots`: its direction out, its side, and its knees p0..p3 (the
+/// pipes' ends drawn before; p3 0.14 m into the soil).
+fn root_knees(k: usize, roots: usize) -> (Vec3, Vec3, [Vec3; 4]) {
+    let a0 = k as f32 * (TAU / roots as f32) + 0.38 * (k as f32 * 1.91).sin();
+    let (dir, side) = radial(a0);
+    let reach = 0.58 + 0.32 * (0.5 + 0.5 * (k as f32 * 2.37).cos());
+    let knee_h = 0.075 + 0.068 * (0.5 + 0.5 * (k as f32 * 1.73).sin());
+    let bend = (0.14 * if k % 2 == 0 { 1.0 } else { -1.0 }) * reach;
+    let p0 = dir * 0.08 + Vec3::Y * 0.04;
+    let p1 = dir * (reach * 0.38) + side * (bend * 0.45) + Vec3::Y * knee_h;
+    let p2 = dir * (reach * 0.74) + side * bend + Vec3::Y * (knee_h * 0.32);
+    let p3 = dir * reach + side * (bend * 1.15) - Vec3::Y * 0.14;
+    (dir, side, [p0, p1, p2, p3])
+}
+
+/// A root's radius at its knees: the pipes' drawn before (0.064, 0.044 and 0.026 m), the
+/// last two the thin pipe's ends.
+const ROOT_RADII: [f32; 4] = [0.064, 0.044, 0.026, 0.026];
+
+/// (`--verge-bark`) A root through its `knees` as one tapered limb in the atlas bark (7 sides
+/// near, 5 far), open at its end in the soil.
+fn root_limb(b: &mut Builder, a: &AtlasBark, knees: &[Vec3; 4], near: bool) {
+    bark_limb(b, a, knees, &ROOT_RADII, if near { 7 } else { 5 }, LimbEnd::Open);
 }
 
 fn rotated_box(
@@ -1662,9 +1749,10 @@ fn blackbird(b: &mut Builder, m: u32, hen: bool, near: bool) {
 }
 
 /// The verge-life models. `m_atlas_bark`: the library's vegetation-atlas bark material
-/// (props_lib.rs `m_bark`, flags 0 when the atlas did not load); `detail`: the near-plant
-/// detail pass (callers: `eo_landmarks::vegetation::plant_detail()`).
-pub(super) fn cook(out: &mut Out, material: u32, m_atlas_bark: u32, detail: PlantDetail) {
+/// (props_lib.rs `m_bark`, flags 0 when the atlas did not load); `bark_cell`: the atlas's
+/// bark cell (props-js `vegetationAtlas.bark`); `detail`: the near-plant detail pass
+/// (callers: `eo_landmarks::vegetation::plant_detail()`).
+pub(super) fn cook(out: &mut Out, material: u32, m_atlas_bark: u32, bark_cell: &serde_json::Value, detail: PlantDetail) {
     let m_leaf = push_mat(out.materials, [255; 3], 0.58, 0.0, 0, 0);
     let m_petal = push_mat(out.materials, [255; 3], 0.58, 0.0, 0, 0);
     let m_bark = push_mat(out.materials, [255; 3], 0.90, 0.0, 0, 0);
@@ -1675,7 +1763,7 @@ pub(super) fn cook(out: &mut Out, material: u32, m_atlas_bark: u32, detail: Plan
     // (`--verge-bark`) the atlas bark only while it is textured: without the atlas the wood
     // keeps its flat colours on `m_bark`, as drawn before (a tint over no scan is pale).
     let textured = out.materials.get(m_atlas_bark as usize).is_some_and(|m| m.flags & crate::props_lib::P_TEX != 0);
-    let atlas = AtlasBark::library(m_atlas_bark).filter(|_| textured);
+    let atlas = AtlasBark::library(m_atlas_bark, bark_cell).filter(|_| textured);
     let atlas = atlas.as_ref();
 
     for form in FORMS {
@@ -1752,8 +1840,14 @@ mod tests {
     /// The atlas bark material in the tests (0 and 1 are the builders' flat ones).
     const TEST_BARK: u32 = 9;
 
+    /// The atlas's bark cell as the library passes it (props-js `vegetationAtlas.bark`).
+    fn bark_cell() -> &'static serde_json::Value {
+        static CELL: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+        CELL.get_or_init(|| eo_props::JsProps::load().expect("props-js").consts["vegetationAtlas"]["bark"].clone())
+    }
+
     fn test_atlas() -> AtlasBark {
-        AtlasBark::library(TEST_BARK).expect("the ez-tree export's bark cell and cypress tint")
+        AtlasBark::library(TEST_BARK, bark_cell()).expect("props-js's bark cell and the cypress's tint")
     }
 
     /// A builder's whole output as bytes (vertices bit for bit, then both index lists).
@@ -1826,9 +1920,17 @@ mod tests {
     fn verge_bark_samples_only_the_bark_cell() {
         let atlas = test_atlas();
         // the cell the street tree maps (props_lib.rs: props-js `vegetationAtlas.bark`, v0 0.004,
-        // v1 0.246, rows flipped); the ez-tree export's is the same
+        // v1 0.246, rows flipped, four tiles), which the library's key hashes
         let want = [0.0, 1.0 - 0.246, 1.0, 1.0 - 0.004];
         assert!(atlas.cell.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{:?}", atlas.cell);
+        assert_eq!(atlas.tiles, 4.0);
+        // the park trees' bark (the ez-tree export's cell, props_lib2.rs `tree_mesh_bark`) is
+        // the same cell, so the verge's wood and the trees beside it sample one scan
+        let ez = eo_props::eztree::EzData::get().expect("the ez-tree export").bark;
+        let ez = [ez.u0 as f32, 1.0 - ez.v1 as f32, ez.u1 as f32, 1.0 - ez.v0 as f32];
+        assert!(atlas.cell.iter().zip(ez).all(|(a, b)| (a - b).abs() < 1e-6), "{ez:?}");
+        // no cell, no atlas bark (the wood then draws as before)
+        assert!(AtlasBark::library(TEST_BARK, &serde_json::Value::Null).is_none());
         let q = 1.0 / 65535.0;
         for near in [true, false] {
             let mut roots = Builder::default();
@@ -1859,24 +1961,87 @@ mod tests {
         }
     }
 
+    /// The bands of a limb drawn alone (rings of `sides + 1` vertices): none folds, every
+    /// vertex moving on along the limb from one ring to the next (a wrap pair, two rings at
+    /// one place, has no band).
+    fn assert_no_fold(b: &Builder, sides: usize, what: &str) {
+        let per = sides + 1;
+        assert_eq!(b.v.len() % per, 0, "{what}: whole rings");
+        let rings: Vec<&[PropVertex]> = b.v.chunks_exact(per).collect();
+        let centre = |r: &[PropVertex]| r[..sides].iter().fold(Vec3::ZERO, |a, v| a + Vec3::from(v.pos)) / sides as f32;
+        for (j, w) in rings.windows(2).enumerate() {
+            let axis = centre(w[1]) - centre(w[0]);
+            if axis.length() < 1e-6 {
+                continue;
+            }
+            for k in 0..per {
+                let step = Vec3::from(w[1][k].pos) - Vec3::from(w[0][k].pos);
+                assert!(step.dot(axis) > 0.0, "{what}: band {j} folds at column {k} ({step:?} against {axis:?})");
+            }
+        }
+    }
+
+    #[test]
+    fn bark_limb_period_ring_by_a_knee_does_not_fold() {
+        let atlas = test_atlas();
+        // a 0.45 m period ending 2 mm before a 41.5 degree knee, on a 3 cm limb
+        let pts = [Vec3::ZERO, Vec3::new(0.452, 0.0, 0.0), Vec3::new(0.452, 0.0, 0.40)];
+        let mut b = Builder::default();
+        bark_limb(&mut b, &atlas, &pts, &[0.03; 3], 6, LimbEnd::Open);
+        assert_no_fold(&b, 6, "knee");
+    }
+
+    /// The roots `mossy_roots` draws (each one [`root_limb`] through its [`root_knees`], found
+    /// in its mesh vertex for vertex): every ring's radius about its centre falls from 0.064 m
+    /// to 0.026 m with no step, the seam column closes, and no band folds.
     #[test]
     fn verge_bark_limbs_taper_without_steps() {
         let atlas = test_atlas();
-        // a root's knees, its radius falling from 0.064 to 0.026 m
-        let pts = [Vec3::new(0.08, 0.04, 0.0), Vec3::new(0.3, 0.11, 0.05), Vec3::new(0.55, 0.04, 0.11), Vec3::new(0.75, -0.14, 0.13)];
-        let mut b = Builder::default();
-        bark_limb(&mut b, &atlas, &pts, &[0.064, 0.044, 0.026, 0.026], 5, LimbEnd::Open);
-        // every ring of 6 vertices (5 sides and the seam column): its radius about its centre
-        let mut radii = vec![];
-        for ring in b.v.chunks_exact(6) {
-            let c = ring[..5].iter().fold(Vec3::ZERO, |a, v| a + Vec3::from(v.pos)) / 5.0;
-            radii.push(Vec3::from(ring[0].pos).distance(c));
-            assert_eq!(ring[0].pos, ring[5].pos, "the seam column");
+        for near in [true, false] {
+            let mut roots = Builder::default();
+            mossy_roots(&mut roots, 0, 1, near, PlantDetail::ALL, Some(&atlas));
+            let all = bytemuck::cast_slice::<_, u8>(&roots.v);
+            let n_roots = if near { 5 } else { 3 };
+            let sides = if near { 7 } else { 5 };
+            for k in 0..n_roots {
+                let (_, _, knees) = root_knees(k, n_roots);
+                let mut b = Builder::default();
+                root_limb(&mut b, &atlas, &knees, near);
+                let limb = bytemuck::cast_slice::<_, u8>(&b.v);
+                let size = std::mem::size_of::<PropVertex>();
+                assert!(
+                    (0..=all.len() - limb.len()).step_by(size).any(|o| &all[o..o + limb.len()] == limb),
+                    "root {k} near {near}: the limb is not the one mossy_roots draws"
+                );
+                // every ring (the sides and the seam column): its radius about its centre
+                let mut radii = vec![];
+                for ring in b.v.chunks_exact(sides + 1) {
+                    let c = ring[..sides].iter().fold(Vec3::ZERO, |a, v| a + Vec3::from(v.pos)) / sides as f32;
+                    radii.push(Vec3::from(ring[0].pos).distance(c));
+                    assert_eq!(ring[0].pos, ring[sides].pos, "root {k} near {near}: the seam column");
+                }
+                assert!(radii.len() >= 4);
+                let (first, last) = (radii[0], radii[radii.len() - 1]);
+                assert!((first - ROOT_RADII[0]).abs() < 1e-3 && (last - ROOT_RADII[3]).abs() < 1e-3, "root {k} near {near}: {radii:?}");
+                for w in radii.windows(2) {
+                    assert!(w[1] <= w[0] + 1e-4, "root {k} near {near}: the radius only falls along a root: {radii:?}");
+                }
+                assert_no_fold(&b, sides, &format!("root {k} near {near}"));
+            }
         }
-        assert!(radii.len() >= 4);
-        assert!((radii[0] - 0.064).abs() < 1e-3 && (radii[radii.len() - 1] - 0.026).abs() < 1e-3, "{radii:?}");
-        for w in radii.windows(2) {
-            assert!(w[1] <= w[0] + 1e-4, "the radius only falls along a root: {radii:?}");
+    }
+
+    #[test]
+    fn bark_limb_with_coincident_points_stays_finite() {
+        let atlas = test_atlas();
+        let (a, c) = (Vec3::new(0.1, 0.05, 0.0), Vec3::new(0.4, 0.1, 0.2));
+        // a repeated first point, a repeated last, a limb doubling back on itself, one point
+        // twice and nothing else
+        for pts in [vec![a, a, c], vec![a, c, c], vec![a, c, a], vec![a, a]] {
+            let mut b = Builder::default();
+            bark_limb(&mut b, &atlas, &pts, &vec![0.03; pts.len()], 5, LimbEnd::Point);
+            assert!(!b.v.is_empty());
+            assert!(b.v.iter().all(|v| v.pos.iter().all(|x| x.is_finite())), "{pts:?}: a vertex is not finite");
         }
     }
 
@@ -1884,7 +2049,8 @@ mod tests {
     /// `--nocapture` for the table). Near, the tapered limbs cost what the capped pipes did
     /// (roots 560 -> 569, log 629 -> 615); far, the roots rise 147 -> 194 (5 sides where the
     /// pipes had 4 and 3, a 6-facet boss for the 4-facet one, a band per bark period) and
-    /// the log 156 -> 167: the cap is 1.4x the old level.
+    /// the log 156 -> 167. The 1.4x cap is a regression cap set after measuring this change
+    /// (+32 % on the far roots), not a budget from an existing limit.
     #[test]
     fn verge_bark_triangles_per_level() {
         let atlas = test_atlas();
@@ -1898,6 +2064,44 @@ mod tests {
             println!("mossy roots {level}: {} -> {} tris; fallen log {level}: {} -> {} tris", tris(&r_old), tris(&r_new), tris(&l_old), tris(&l_new));
             assert!(tris(&r_new) * 5 <= tris(&r_old) * 7, "roots {level}");
             assert!(tris(&l_new) * 5 <= tris(&l_old) * 7, "log {level}");
+        }
+    }
+
+    /// The wall ivy's rule (generator.rs `vine`): a runner's colour is a row colour within
+    /// 1 +/- 0.12 in value and +/- 0.05 red against blue, its leaves within 1 +/- 0.14 and
+    /// +/- 0.05 of it; the mat's runners show all three row colours, the same near and far;
+    /// and the mesh's leaves are those colours.
+    #[test]
+    fn ivy_albedo_leaves_follow_the_wall_ivy_rule() {
+        let row = ivy_leaf_lin();
+        let within = |c: [f32; 3], of: [f32; 3], v: f32, h: f32| {
+            let k = c[1] / of[1];
+            let (w_r, w_b) = (c[0] / (of[0] * k) - 1.0, 1.0 - c[2] / (of[2] * k));
+            (1.0 - v - 1e-5..=1.0 + v + 1e-5).contains(&k) && w_r.abs() <= h + 1e-5 && (w_r - w_b).abs() < 1e-4
+        };
+        let mut picked = [false; 3];
+        for runner in 0..7 {
+            let base = ivy_runner_colour(&row, runner);
+            picked[runner % 3] = true;
+            assert!(within(base, row[runner % 3], 0.12, 0.05), "runner {runner}: {base:?} off its row colour");
+            for leaf in 0..9 {
+                let c = ivy_leaf_colour(base, runner, leaf);
+                assert!(within(c, base, 0.14, 0.05), "runner {runner} leaf {leaf}: {c:?} off its runner's {base:?}");
+            }
+        }
+        assert_eq!(picked, [true; 3]);
+        // the mesh's near leaves: the colours of their runners' leaves (the mid vertex of each
+        // 7-vertex leaf, the base 0.85 of it), 9 a runner after its 2 wood tubes
+        let mut b = Builder::default();
+        woodland_ivy(&mut b, 0, 1, true, PlantDetail::ALL);
+        let leaves: Vec<&PropVertex> = b.v.iter().filter(|v| v.material == 0).collect();
+        for runner in 0..7 {
+            for leaf in 0..9 {
+                let c = ivy_leaf_colour(ivy_runner_colour(&row, runner), runner, leaf);
+                let v = &leaves[(runner * 9 + leaf) * 7..][..7];
+                assert_eq!(v[2].color[..3], c.map(crate::props_lib2::to_srgb8), "runner {runner} leaf {leaf}");
+                assert_eq!(v[0].color[..3], c.map(|x| crate::props_lib2::to_srgb8(x * 0.85)), "runner {runner} leaf {leaf}");
+            }
         }
     }
 
@@ -1951,7 +2155,7 @@ mod tests {
             let m_matte = push_mat(&mut materials, [255; 3], 0.85, 0.0, 0, 0);
             let m_atlas = push_mat(&mut materials, [255; 3], 0.9, 0.0, flags, 0);
             let mut out = Out { b: Builder::default(), meshes: &mut meshes, v: &mut v, i: &mut i, models: &mut models, materials: &mut materials, layers: &mut layers, sources: &mut sources, missing: &mut missing };
-            cook(&mut out, m_matte, m_atlas, detail);
+            cook(&mut out, m_matte, m_atlas, bark_cell(), detail);
             let model = |f: Form| models[(crate::props_lib2::VERGE_LIFE_BASE + f as u32) as usize];
             let casts = [Form::WoodlandIvy, Form::LeafLitter, Form::MossyRoots, Form::FallenLog].map(|f| model(f).cast[0]);
             let atlas_verts = v.iter().filter(|p| p.material == m_atlas).count();
