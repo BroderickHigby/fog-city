@@ -3008,6 +3008,20 @@ mod tests {
         assert!(!run(&["--ped-posts-from-signals", "--no-ped-posts-from-signals"]));
     }
 
+    /// Online launches take `--wire-junctions` (PR6): off by default, on when given, a later
+    /// `--no-wire-junctions` turns it off again (the only test that sets it).
+    #[test]
+    fn wire_junctions_switch_online() {
+        let run = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse");
+            eo_props::overhead::wire_junctions()
+        };
+        assert!(!eo_props::overhead::wire_junctions());
+        assert!(run(&["--wire-junctions"]));
+        assert!(!run(&["--wire-junctions", "--no-wire-junctions"]));
+    }
+
     /// Online launches take `--standpipes-from-facades` (PR1/PR2): off by default, on when given,
     /// a later `--no-standpipes-from-facades` turns it off again (the only test that sets it).
     #[test]

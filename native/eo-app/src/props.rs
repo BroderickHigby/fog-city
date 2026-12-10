@@ -454,6 +454,9 @@ impl Props2Args {
             // kit's wall connections on 4+ storey street fronts stay.
             "--standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(true),
             "--no-standpipes-from-facades" => eo_props::furniture::set_standpipes_from_facades(false),
+            // (PR6) trolley contact wires carried across webbed junctions, hung from the spans.
+            "--wire-junctions" => eo_props::overhead::set_wire_junctions(true),
+            "--no-wire-junctions" => eo_props::overhead::set_wire_junctions(false),
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
             // (PR1) the props inventory in each shot record (reporting only).
