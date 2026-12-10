@@ -48,9 +48,15 @@ fn rows_b1() -> Rows {
     Rows::from_rulebook(&rulebook_with_fixture())
 }
 
-/// The bundled SF rulebook alone, the state before B1: every frontage row missing.
+/// The bundled SF rulebook without B1's rows (the fixture's ids, bundled since B1 landed),
+/// the state before B1: every frontage row missing.
 fn rows_bundled() -> Rows {
-    Rows::from_rulebook(&Rulebook::bundled("us-ca-sf").expect("bundled"))
+    let fixture: serde_json::Value = serde_json::from_slice(FIXTURE).expect("fixture layer");
+    let b1: Vec<&str> = fixture["entries"].as_array().expect("fixture entries").iter().filter_map(|e| e["id"].as_str()).collect();
+    let mut sf: serde_json::Value = serde_json::from_slice(SF).expect("SF layer");
+    sf["entries"].as_array_mut().expect("SF entries").retain(|e| !e["id"].as_str().is_some_and(|id| b1.contains(&id)));
+    let sf = RulebookLayer::from_bytes("us-ca-sf", &serde_json::to_vec(&sf).expect("SF layer")).expect("SF layer");
+    Rows::from_rulebook(&Rulebook::from_chain_with_baseline(vec![sf], Some(Rulebook::sf_meta())).expect("chain"))
 }
 
 /// The rows once the two open items close: B1's, the dwelling guard's 36 in
