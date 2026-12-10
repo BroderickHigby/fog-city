@@ -8,18 +8,29 @@
 //! * the records a landmark draws lose their prism where its own walls stand
 //!   over their footprint (`drop_claimed_prisms`);
 //! * the kit (`KitSolids`, late: the planner's city is built beside the load):
-//!   each building's prism from its drawn floor to its drawn top, and the near
-//!   rung's parts and facade clutter standing out of the footprint within a
-//!   walker's reach as boxes (a stoop's treads and steps support a body; the
-//!   rest are walls);
+//!   each building's prism from its drawn floor to its roof top, and the near
+//!   rung's parts and clutter the prism does not hold (out of the footprint or
+//!   over its top, eo-player `KitPrism`) as whole boxes (a stoop's treads and
+//!   steps support a body; the rest are walls);
 //! * the props (`props.rs` `PropSolids`, late: built with the renderer's
-//!   library), through `prop_slot`.
+//!   library), through `prop_slot`; the parked cars only without the contact
+//!   traffic, whose own bodies are the parked cars near the body
+//!   (`parked_car_boxes`).
 
 use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 
-use eo_player::solids::{LateSolids, MeshSolids, SOLID_REACH_M, SolidBox, SolidSource, TileSolids};
-use eo_player::world::{BuildingSet, TileKey, distance_to_ring, point_in_ring};
+use eo_player::solids::{KitPrism, LateSolids, MeshSolids, SOLID_REACH_M, SolidBox, SolidSource, TileSolids};
+use eo_player::world::{BuildingSet, TileKey};
+
+/// (play, `--no-street-near-ring` off) The street tiles within the collision
+/// ring keep their near packs out of view too (eo-render street.rs
+/// `set_collision_ring`): a body never stands on a near street drawn as far
+/// strips. Off: near packs in view only, as before.
+pub fn street_near_ring() -> bool {
+    static C: OnceLock<bool> = OnceLock::new();
+    *C.get_or_init(|| !std::env::args().any(|a| a == "--no-street-near-ring"))
+}
 
 /// The late slot the props runtime fills with its solids once its library is
 /// built (`props.rs`), shared by every collision world of the process.
@@ -63,6 +74,16 @@ pub struct PropSolids {
     tiles: std::sync::Mutex<std::collections::HashMap<(i32, i32), Arc<Vec<SolidBox>>>>,
 }
 
+/// The parked cars get boxes of their own only without the contact traffic
+/// (`--no-contact-physics`). With it (play's default) each parked car within
+/// a step's reach of the body is a physical car already (agents.rs
+/// `parked_target`, eo-player traffic_contact.rs), and a box in the same place
+/// would throw that car out of its stall into the lane.
+pub fn parked_car_boxes() -> bool {
+    static C: OnceLock<bool> = OnceLock::new();
+    *C.get_or_init(|| std::env::args().any(|a| a == "--no-contact-physics"))
+}
+
 /// A prop drawn lower than this (a cover, a pad, a basin's grate) is part of
 /// the surface it lies on: the street's collision already carries it.
 pub const PROP_MIN_HEIGHT_M: f64 = 0.1;
@@ -92,10 +113,11 @@ impl PropSolids {
     }
 
     /// Publish props tile `key`'s solids from its cook: each instance's profile
-    /// boxes up to a walker's reach over the street (`ground`), and each parked
-    /// car (its body centre `pos`, datum `y`, `yaw`, `dims` length, width,
-    /// height) a box of its body. A prop drawn wholly over that reach (a
-    /// signal's head, a sign on its pole) gives none.
+    /// boxes up to a walker's reach over the street (`ground`), and (without the
+    /// contact traffic, `parked_car_boxes`) each parked car (its body centre
+    /// `pos`, datum `y`, `yaw`, `dims` length, width, height) a box of its
+    /// body. A prop drawn wholly over that reach (a signal's head, a sign on
+    /// its pole) gives none.
     pub fn publish(&self, key: (i32, i32), instances: &[eo_render::props::GpuPropInstance], cars: impl Iterator<Item = ([f64; 3], f64, f64, [f64; 3])>, ground: impl Fn(f64, f64) -> f64) {
         let mut boxes = vec![];
         for i in instances {
@@ -104,7 +126,7 @@ impl PropSolids {
             let top = ground(pos[0], pos[2]) + SOLID_REACH_M;
             eo_player::solids::profile_boxes(profile, pos, i.yaw as f64, i.scale, top, PROP_MIN_HEIGHT_M, &mut boxes);
         }
-        for (pos, y, yaw, [length, width, height]) in cars {
+        for (pos, y, yaw, [length, width, height]) in cars.filter(|_| parked_car_boxes()) {
             if !(length > 0.0 && width > 0.0 && height > 0.0) {
                 continue;
             }
@@ -134,6 +156,10 @@ impl SolidSource for PropSolids {
 
     fn late(&self) -> bool {
         true
+    }
+
+    fn name(&self) -> &'static str {
+        "props"
     }
 }
 
@@ -165,19 +191,10 @@ pub fn landmark_solids(set: &eo_landmarks::LandmarkSet, park: &HashSet<String>) 
     out
 }
 
-/// A record a landmark draws keeps its prism unless the landmark's walls
-/// stand over this share of the prism's own wall area (its ring's perimeter
-/// times its height): a landmark that draws the building's walls gives them
-/// their collision; one that draws a sign or a spire leaves the prism.
-pub const CLAIM_WALL_COVER: f64 = 0.5;
-/// Landmark walls within this distance outside a record's ring count as its
-/// walls (a facade drawn on the ring line, its centroid on either side).
-pub const CLAIM_WALL_MARGIN_M: f64 = 1.0;
-
 /// (`--no-claimed-prism-swap` off) Take the prisms of the records a landmark
 /// draws (`claims`: record ids without the `sf-building-` prefix) out of
-/// `buildings` where the landmark's own walls (`solids`) cover them. Returns
-/// (dropped, kept).
+/// `buildings` where the landmark's own walls (`solids`) cover them
+/// (`MeshSolids::covers_record`). Returns (dropped, kept).
 pub fn drop_claimed_prisms(city: &eo_data::City, claims: &HashSet<String>, solids: &MeshSolids, buildings: &mut BuildingSet) -> (usize, usize) {
     let mut drop: HashSet<u32> = HashSet::new();
     let mut kept = 0;
@@ -186,12 +203,7 @@ pub fn drop_claimed_prisms(city: &eo_data::City, claims: &HashSet<String>, solid
             continue;
         }
         let ring: Vec<[f64; 2]> = b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
-        let perimeter: f64 = (0..ring.len()).map(|k| {
-            let (a, c) = (ring[k], ring[(k + 1) % ring.len()]);
-            (c[0] - a[0]).hypot(c[1] - a[1])
-        }).sum();
-        let (area, _, _) = solids.walls_in_ring(&ring, CLAIM_WALL_MARGIN_M);
-        if area >= CLAIM_WALL_COVER * perimeter * b.height as f64 {
+        if solids.covers_record(&ring, b.height as f64) {
             drop.insert(i as u32);
         } else {
             kept += 1;
@@ -208,11 +220,13 @@ pub fn drop_claimed_prisms(city: &eo_data::City, claims: &HashSet<String>, solid
 /// kerb (a flight drawn as one profile: one block a tread, `stair_boxes`).
 const SUPPORT_KINDS: &[&str] = &["stoop", "entry-stoop", "entry-steps", "stoop-tread", "stoop-step"];
 
-/// A kit part whose drawn volume stands out of the record ring by no more than
-/// this (m) is the prism's: a sill's lip, a jamb's 3 cm reveal. Over it the
-/// part gets a box of its own: a capsule (0.35 m radius) meets the drawn part
-/// before the prism's wall.
-pub const KIT_PART_OUTSIDE_M: f64 = 0.05;
+/// A kit part's box is not cut (`part_box`'s `reach`): the drawn part whole.
+const WHOLE: f64 = f64::INFINITY;
+
+/// The kit tiles a `KitSolids` keeps: a tile cooked again (once its props
+/// arrive) or streamed back in takes its parts as planned before. Past this
+/// many the oldest goes (a load radius holds about a dozen tiles).
+const KIT_MEMO_TILES: usize = 64;
 
 /// The kit's solids per tile (see the module), from the planner's city once it
 /// is built (late until then).
@@ -223,6 +237,8 @@ pub struct KitSolids {
     pub claimed: Arc<HashSet<usize>>,
     pub prisms: bool,
     pub parts: bool,
+    /// The last `KIT_MEMO_TILES` tiles planned, oldest first.
+    memo: std::sync::Mutex<std::collections::VecDeque<(TileKey, Arc<TileSolids>)>>,
 }
 
 impl SolidSource for KitSolids {
@@ -234,8 +250,32 @@ impl SolidSource for KitSolids {
         true
     }
 
+    fn name(&self) -> &'static str {
+        "kit"
+    }
+
     fn tile(&self, key: TileKey, buildings: &[u32]) -> TileSolids {
         let Some(kc) = self.city.get() else { return TileSolids { incomplete: true, ..Default::default() } };
+        if let Some(t) = self.memo.lock().unwrap().iter().find(|(k, _)| *k == key).map(|(_, t)| t.clone()) {
+            return (*t).clone();
+        }
+        let out = self.plan_tile(kc, key, buildings);
+        let mut memo = self.memo.lock().unwrap();
+        if memo.len() >= KIT_MEMO_TILES {
+            memo.pop_front();
+        }
+        memo.push_back((key, Arc::new(out.clone())));
+        out
+    }
+}
+
+impl KitSolids {
+    pub fn new(city: Arc<OnceLock<Arc<eo_kit::city::KitCity>>>, streets: Arc<eo_street::StreetWorld>, claimed: Arc<HashSet<usize>>, prisms: bool, parts: bool) -> Self {
+        Self { city, streets, claimed, prisms, parts, memo: Default::default() }
+    }
+
+    /// Tile `key`'s prism spans and part boxes from the planner's city `kc`.
+    fn plan_tile(&self, kc: &eo_kit::city::KitCity, key: TileKey, buildings: &[u32]) -> TileSolids {
         let mut out = TileSolids::default();
         let (tmin, tmax) = eo_player::solids::tile_rect(key);
         // a building over two tiles gives its parts to the tile each stands in (its span to both: each has its prism)
@@ -258,8 +298,8 @@ impl SolidSource for KitSolids {
                 continue;
             }
             let ring: Vec<[f64; 2]> = kc.records[i].polygon.iter().map(|p| [p.x, p.z]).collect();
-            let reach = base_y + SOLID_REACH_M;
-            let outside = |pts: &[[f64; 3]]| pts.iter().filter(|q| q[1] < reach && !point_in_ring(q[0], q[2], &ring)).map(|q| distance_to_ring(q[0], q[2], &ring)).fold(0.0, f64::max);
+            // what the prism holds (eo-player solids.rs `KitPrism`): the rest are boxes of their own, whole
+            let prism = KitPrism { ring: &ring, top: base_y + planned.plan.envelope.roof_top };
             // the near rung as `build_rung_split` draws it at the game's clutter level (its parts through
             // the emitter's clamp, the escapes the clutter draws in their place left out)
             let level = eo_kit::clutter::level();
@@ -268,31 +308,36 @@ impl SolidSource for KitSolids {
             if let Some(cp) = clutter.as_ref().filter(|cp| !cp.replaced.is_empty()) {
                 parts.retain(|p| !(p.kind.starts_with("fire-escape") && p.edge.is_some_and(|e| cp.replaced.contains(&e))));
             }
+            // a part with no wall of its own lies square to the building's longest edge
+            let main = planned.frame.edges.iter().max_by(|a, b| a.length.total_cmp(&b.length)).map(|e| &e.basis);
             let mut clamp = eo_kit::mesh::Clamp::new(&planned.plan, &planned.frame);
             for part in &parts {
                 let mut sink = eo_kit::mesh::Sink::default();
                 eo_kit::mesh::emit_part(&mut sink, part, &mut clamp);
-                let low = sink.positions.iter().map(|q| q[1]).fold(f64::INFINITY, f64::min);
-                if sink.positions.is_empty() || low >= reach || outside(&sink.positions) <= KIT_PART_OUTSIDE_M {
+                if sink.positions.is_empty() {
+                    continue;
+                }
+                if prism.holds(&sink.positions) {
                     continue;
                 }
                 let basis = match part.shape {
                     eo_kit::elevation::Shape::Box | eo_kit::elevation::Shape::Profile(_) => Some(&part.basis),
-                    _ => None,
+                    _ => main,
                 };
                 if SUPPORT_KINDS.contains(&part.kind.as_str()) {
                     let ground = self.ground_under(&sink.positions);
                     match &part.shape {
                         eo_kit::elevation::Shape::Profile(profile) => {
-                            out.boxes.extend(stair_boxes(part, profile, ground, reach).into_iter().filter(|b| mine(b)));
+                            out.boxes.extend(stair_boxes(part, profile, ground).into_iter().filter(|b| mine(b)));
                         }
-                        _ => out.boxes.extend(part_box(sink.positions.iter().copied(), basis, reach, Some(ground)).map(|b| SolidBox { support: true, ..b }).filter(|b| mine(b))),
+                        _ => out.boxes.extend(part_box(sink.positions.iter().copied(), basis, WHOLE, Some(ground)).map(|b| SolidBox { support: true, ..b }).filter(|b| mine(b))),
                     }
                     continue;
                 }
-                out.boxes.extend(part_box(sink.positions.iter().copied(), basis, reach, None).filter(|b| mine(b)));
+                out.boxes.extend(part_box(sink.positions.iter().copied(), basis, WHOLE, None).filter(|b| mine(b)));
             }
             if let Some(cp) = &clutter {
+                // the street-face pieces in their edge's basis
                 for (_, edge, _, bx) in &cp.boxes {
                     let Some(e) = planned.frame.edges.iter().find(|e| e.index == *edge) else { continue };
                     let mut corners = vec![];
@@ -302,17 +347,22 @@ impl SolidSource for KitSolids {
                             corners.extend([bx.y0, bx.y1].map(|y| [x, y, z]));
                         }
                     }
-                    if bx.y0 < reach && outside(&corners) > KIT_PART_OUTSIDE_M {
-                        out.boxes.extend(part_box(corners.into_iter(), Some(&e.basis), reach, None).filter(|b| mine(b)));
+                    if !prism.holds(&corners) {
+                        out.boxes.extend(part_box(corners.into_iter(), Some(&e.basis), WHOLE, None).filter(|b| mine(b)));
+                    }
+                }
+                // the roof pieces (tanks, units, hatches): world boxes on the roof
+                for (_, lo, hi) in &cp.roof_boxes {
+                    let corners: Vec<[f64; 3]> = (0..8).map(|k| [if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }]).collect();
+                    if !prism.holds(&corners) {
+                        out.boxes.extend(part_box(corners.into_iter(), None, WHOLE, None).filter(|b| mine(b)));
                     }
                 }
             }
         }
         out
     }
-}
 
-impl KitSolids {
     /// The street surface under a part (its lowest point's (x, z)): where a stoop's steps stand.
     fn ground_under(&self, points: &[[f64; 3]]) -> f64 {
         let p = points.iter().min_by(|a, b| a[1].total_cmp(&b[1])).copied().unwrap_or([0.0; 3]);
@@ -324,7 +374,7 @@ impl KitSolids {
 /// outline above its foot (a tread, the landing), a block from `ground` up to
 /// it over that run, across the part's width. Their union is the stair as
 /// drawn, each tread a step a body climbs.
-fn stair_boxes(part: &eo_kit::elevation::Part, profile: &[[f64; 2]], ground: f64, reach: f64) -> Vec<SolidBox> {
+fn stair_boxes(part: &eo_kit::elevation::Part, profile: &[[f64; 2]], ground: f64) -> Vec<SolidBox> {
     let foot = profile.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
     let mut out = vec![];
     for k in 0..profile.len() {
@@ -339,7 +389,7 @@ fn stair_boxes(part: &eo_kit::elevation::Part, profile: &[[f64; 2]], ground: f64
                 corners.extend([ground, a[1].max(b[1])].map(|y| [x, y, z]));
             }
         }
-        out.extend(part_box(corners.into_iter(), Some(&part.basis), reach, None).map(|b| SolidBox { support: true, ..b }));
+        out.extend(part_box(corners.into_iter(), Some(&part.basis), WHOLE, None).map(|b| SolidBox { support: true, ..b }));
     }
     out
 }
@@ -386,6 +436,12 @@ fn part_box(points: impl Iterator<Item = [f64; 3]>, basis: Option<&eo_kit::frame
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parked_cars_take_no_box_while_the_contact_traffic_makes_them_bodies() {
+        // play's default: the contact traffic (`--contact-physics`) gives each parked car near the body its own body
+        assert!(!parked_car_boxes());
+    }
 
     #[test]
     fn a_part_box_lies_along_its_wall() {

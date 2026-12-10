@@ -1156,6 +1156,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // eo-player world_ground.rs also reads it (A/B diagnostic switch)
             s if eo_player::solids::SWITCHES.contains(&s) => {} // read by eo-player (solids.rs): the drawn solids' collision in play
+            "--no-street-near-ring" => {} // play only (solids.rs `street_near_ring`)
             "--no-hillside-grounding" => {} // eo-street grounding.rs reads it (A/B diagnostic switch)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
