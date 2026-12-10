@@ -153,6 +153,139 @@ pub fn room_depth(ring: &[[f64; 2]]) -> f64 {
     (a * 0.5).abs() * 2.0 / p
 }
 
+/// One arcade's glazing as the tower drew it (skyline.rs `emit_ground_arcade`):
+/// the room, the glass's sill and head, and each edge of the lobby ring with
+/// the number of mullion bays it was divided into.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Front {
+    pub room: Room,
+    pub sill_y: f64,
+    pub head_y: f64,
+    pub edges: Vec<([f64; 2], [f64; 2], usize)>,
+}
+
+/// How a front was divided (the counter the log prints).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Layout {
+    pub bays: usize,
+    pub tenancies: usize,
+    pub lobbies: usize,
+    /// Demising walls: one at each end of every walled tenancy.
+    pub walls: usize,
+    /// Bays of open edges (no demising walls: `meshes`).
+    pub open_bays: usize,
+}
+
+/// The largest tenancy, in bays, the pane's code carries (`b` byte: 16 x (bays - 1) + start + 1).
+pub const MAX_TENANCY_BAYS: usize = 15;
+
+/// Divide the front into tenancies and write its glass, a quad a mullion bay.
+///
+/// Tenancies stand bay by bay inside each edge (a demising wall meets the
+/// glass on a mullion line, as tenant partitions meet a storefront on its
+/// mullions): an edge holds `round(len / segment)` of them (one when
+/// `segment_m` is 0), never more than its bays. Lobbies take the share of
+/// tenancies the record's split leaves (`1 - shop_share`), evenly along the
+/// front, at least one when there is a lobby and a shop; the rest are shops.
+///
+/// Each vertex's colour is the pane's code, not a colour (the shader
+/// `lm_shopfront` reads it and draws the glass clear): red runs 0 to 1 across
+/// the bay, green is the bay's width in decimetres, blue is
+/// `16 x (tenancy bays - 1) + bays before this one in the tenancy + 1` (0 on an open edge), each
+/// a linear value whose sRGB byte (eo-render `pack_colour`) is the number.
+/// Returns the shop glass, the lobby glass and the layout.
+pub fn meshes(name: &str, f: &Front, shop_share: f64, segment_m: f64) -> (crate::geometry::MeshArrays, crate::geometry::MeshArrays, Layout) {
+    use crate::geometry::MeshArrays;
+    let mut shop = MeshArrays::new(&format!("{name}:shop-glass"));
+    let mut lobby = MeshArrays::new(&format!("{name}:lobby-glass"));
+    // An edge too short to hold a tenancy of its own (under half the record's tenancy length; with
+    // no record split, any edge of a plan of more than 8 edges, the arcade's faceted or curved
+    // plans) is open: its glass shows the room with no demising walls, in its neighbour's kind.
+    let rectilinear = f.edges.len() <= 8;
+    let per_edge: Vec<usize> = f
+        .edges
+        .iter()
+        .map(|&(p, q, bays)| {
+            let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+            let n = if segment_m > 0.5 {
+                if len < 0.5 * segment_m { 0 } else { (len / segment_m).round() as usize }
+            } else {
+                usize::from(rectilinear)
+            };
+            if n == 0 { 0 } else { n.clamp(1, bays.max(1)).max(bays.max(1).div_ceil(MAX_TENANCY_BAYS)) }
+        })
+        .collect();
+    let total: usize = per_edge.iter().sum::<usize>().max(1);
+    let lobbies = if shop_share >= 1.0 {
+        0
+    } else if shop_share <= 0.0 {
+        total
+    } else if total == 1 {
+        usize::from(shop_share < 0.5)
+    } else {
+        (((1.0 - shop_share) * total as f64).round() as usize).clamp(1, total - 1)
+    };
+    let is_lobby = |i: usize| (0..lobbies).any(|k| ((k as f64 + 0.5) * total as f64 / lobbies as f64).floor() as usize == i);
+    let walled: usize = per_edge.iter().sum();
+    let mut lay = Layout { tenancies: total, lobbies, walls: 2 * walled, ..Default::default() };
+    let mut ti = 0usize;
+    for (&(p, q, bays), &nt) in f.edges.iter().zip(&per_edge) {
+        let bays = bays.max(1);
+        let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
+        let bay_w = dx.hypot(dz) / bays as f64;
+        let g = lin((bay_w * 10.0).round().clamp(1.0, 255.0) as u8);
+        // an open edge: one run of bays, code 0, in the last tenancy's kind
+        let runs: Vec<(usize, usize, usize)> = if nt == 0 {
+            vec![(0, bays, ti.saturating_sub(1))]
+        } else {
+            (0..nt).map(|k| (k * bays / nt, (k + 1) * bays / nt, ti + k)).collect()
+        };
+        for (b0, b1, t) in runs {
+            let mesh = if is_lobby(t) { &mut lobby } else { &mut shop };
+            for j in b0..b1 {
+                let b = if nt == 0 { 0.0 } else { lin((16 * (b1 - b0 - 1) + (j - b0) + 1) as u8) };
+                let (u0, u1) = (j as f64 / bays as f64, (j + 1) as f64 / bays as f64);
+                let a = [p[0] + dx * u0, p[1] + dz * u0];
+                let c = [p[0] + dx * u1, p[1] + dz * u1];
+                // a-b-c-d counter-clockwise from outside, as `MeshArrays::prism` winds an oriented ring;
+                // the bay's far side (b, c) carries red 1
+                let v0 = mesh.vertex_count() as usize;
+                mesh.quad([a[0], f.sill_y, a[1]], [c[0], f.sill_y, c[1]], [c[0], f.head_y, c[1]], [a[0], f.head_y, a[1]], [0.0, g, b]);
+                for v in [v0 + 1, v0 + 2] {
+                    mesh.colors[3 * v] = 1.0;
+                }
+                lay.bays += 1;
+                lay.open_bays += usize::from(nt == 0);
+            }
+        }
+        ti += nt;
+    }
+    (shop, lobby, lay)
+}
+
+/// The chromaticity of a lamp of correlated colour temperature `t` (K), in
+/// linear sRGB at luminance 1: the Planckian locus by Kim et al.'s cubic
+/// spline (2002; x for 1667-4000 K, y for 2222-4000 K), XYZ at Y = 1, and
+/// IEC 61966-2-1's XYZ to linear sRGB matrix.
+pub fn cct_rgb(t: f64) -> [f64; 3] {
+    let t = t.clamp(2222.0, 4000.0);
+    let x = -0.266_123_9e9 / (t * t * t) - 0.234_358_9e6 / (t * t) + 0.877_695_6e3 / t + 0.179_910;
+    let y = -0.954_947_6 * x * x * x - 1.374_185_93 * x * x + 2.091_370_15 * x - 0.167_488_67;
+    let (cx, cy, cz) = (x / y, 1.0, (1.0 - x - y) / y);
+    [
+        3.240_454_2 * cx - 1.537_138_5 * cy - 0.498_531_4 * cz,
+        -0.969_266_0 * cx + 1.876_010_8 * cy + 0.041_556_0 * cz,
+        0.055_643_4 * cx - 0.204_025_9 * cy + 1.057_225_2 * cz,
+    ]
+}
+
+/// The tenancies' lamps: ANSI C78.377's nominal CCTs of 3000, 3500 and 4000 K,
+/// in EN 12464-1's warm and intermediate colour-appearance groups.
+pub const LAMP_CCT_K: [f64; 3] = [3000.0, 3500.0, 4000.0];
+
+/// The tenancies' floors: EN 12464-1's useful floor reflectance range (0.2-0.4), its ends and middle.
+pub const FLOOR_RHO_SET: [f64; 3] = [0.2, 0.3, 0.4];
+
 /// The pane's material: clear glass over the room (`floorY`, `ceilingY`, `depthM`).
 pub fn material(room: Room) -> crate::data::Material {
     crate::data::Material {
@@ -181,6 +314,10 @@ pub fn wgsl() -> String {
         TROFFER_W_M, TROFFER_L_M, TROFFER_PITCH_M, troffer_luminance(),
         SECTION_M, ISLAND_H_M, WALL_H_M, BASE_DECK_M, SHELF_PITCH_M, RUN_SECTIONS, AISLE_M,
         glass_f0(), GLASS_TV, shelf[0], shelf[1], shelf[2], mean[0], mean[1], mean[2], stock.join(", "),
+    ) + &format!(
+        "const LM_SHOP_CCT: array<vec3<f32>, 3> = array<vec3<f32>, 3>({});\nconst LM_SHOP_RHO_F_SET: vec3<f32> = vec3<f32>({:.3}, {:.3}, {:.3});\n",
+        LAMP_CCT_K.iter().map(|&t| { let c = cct_rgb(t); format!("vec3<f32>({:.5}, {:.5}, {:.5})", c[0], c[1], c[2]) }).collect::<Vec<_>>().join(", "),
+        FLOOR_RHO_SET[0], FLOOR_RHO_SET[1], FLOOR_RHO_SET[2],
     )
 }
 
@@ -204,7 +341,48 @@ mod tests {
         assert!((sh - 0.9).abs() < 1e-9 && (seg - 34.43).abs() < 1e-9);
         assert_eq!(split(Some("office"), 0, Some(80.0), Some("office")), (0.0, 0.0));
         assert_eq!(split(None, 0, None, Some("retail")), (1.0, 0.0));
+        // the Planckian locus: 3000 K is warm (red over blue), 4000 K less so, both at luminance 1
+        let (w3, w4) = (cct_rgb(3000.0), cct_rgb(4000.0));
+        let lum = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!((lum(w3) - 1.0).abs() < 1e-3 && (lum(w4) - 1.0).abs() < 1e-3);
+        assert!(w3[0] / w3[2] > w4[0] / w4[2] && w4[0] / w4[2] > 1.2, "{w3:?} {w4:?}");
         let w = wgsl();
+        assert!(w.contains("LM_SHOP_CCT: array<vec3<f32>, 3>"));
         assert!(w.contains("LM_SHOP_STOCK: array<vec3<f32>, 24>") && w.contains("const LM_SHOP_ON: bool"));
+    }
+
+    #[test]
+    fn tenancies_meet_the_glass_on_mullions() {
+        let room = Room { floor_y: 0.0, ceiling_y: 5.0, depth_m: 15.0, shop_share: 1.0, segment_m: 0.0 };
+        // a 36 m front in 10 bays and a 12 m return in 4
+        let f = Front { room, sill_y: 0.8, head_y: 5.0, edges: vec![([0.0, 0.0], [36.0, 0.0], 10), ([36.0, 0.0], [36.0, 12.0], 4)] };
+        let byte = |v: f64| (if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 } * 255.0).round() as u32;
+        // a front of shops 0.75 of it in 12 m tenancies
+        let (shop, lobby, lay) = meshes("t", &f, 0.75, 12.0);
+        assert_eq!((lay.bays, lay.tenancies, lay.lobbies, lay.walls, lay.open_bays), (14, 4, 1, 8, 0));
+        assert_eq!(shop.vertex_count() + lobby.vertex_count(), 14 * 4);
+        // every quad: red 0 then 1 across, the bay width in dm, its place in the tenancy
+        let mut starts = 0;
+        for m in [&shop, &lobby] {
+            for q in m.colors.chunks_exact(12) {
+                assert_eq!([q[0], q[3], q[6], q[9]], [0.0, 1.0, 1.0, 0.0]);
+                let (g, b) = (byte(q[1]), byte(q[2]));
+                assert!(g == 36 || g == 30, "bay {g} dm");
+                let (bays, before) = ((b - 1) / 16 + 1, (b - 1) % 16);
+                assert!(before < bays && bays <= 4);
+                starts += usize::from(before == 0);
+            }
+        }
+        assert_eq!(starts, lay.tenancies);
+        // no record split: one tenancy an edge, all shops
+        let (_, lobby, lay) = meshes("t", &f, 1.0, 0.0);
+        assert_eq!((lay.tenancies, lay.lobbies, lobby.vertex_count()), (2, 0, 0));
+        // a lobby alone
+        let (shop, _, lay) = meshes("t", &f, 0.0, 0.0);
+        assert_eq!((lay.lobbies, shop.vertex_count()), (2, 0));
+        // 30 m tenancies: the 12 m return is under half of one, open, in the front's kind
+        let (shop, lobby, lay) = meshes("t", &f, 1.0, 30.0);
+        assert_eq!((lay.tenancies, lay.walls, lay.open_bays, lobby.vertex_count()), (1, 2, 4, 0));
+        assert_eq!(shop.colors.chunks_exact(3).filter(|c| c[2] == 0.0).count(), 16);
     }
 }

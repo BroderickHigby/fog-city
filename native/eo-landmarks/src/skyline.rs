@@ -1093,8 +1093,7 @@ struct TowerMeshes {
     /// Dedicated glossy reflective glass panes for compact Beaux-Arts hero windows (Near).
     glass_near: MeshArrays,
     /// (`--shop-depth`) the arcade's storefront glass over its room (shopfront.rs).
-    shop_near: MeshArrays,
-    shop_room: Option<crate::shopfront::Room>,
+    shop_front: Option<crate::shopfront::Front>,
 }
 
 impl TowerMeshes {
@@ -1108,8 +1107,7 @@ impl TowerMeshes {
             metal_near: MeshArrays::new(&format!("{id}:metal")),
             metal_far: MeshArrays::new(&format!("{id}:far-metal")),
             glass_near: MeshArrays::new(&format!("{id}:glass")),
-            shop_near: MeshArrays::new(&format!("{id}:shop-glass")),
-            shop_room: None,
+            shop_front: None,
         }
     }
 
@@ -2254,6 +2252,8 @@ fn emit_crown(
 pub struct BuiltTower {
     pub landmark: Landmark,
     pub lights: Vec<LandmarkLight>,
+    /// (`--shop-depth`) the arcade's glazing, for `build_all` to divide by the building record.
+    pub shop_front: Option<crate::shopfront::Front>,
 }
 
 /// Emit a deeply recessed 3D ground-floor colonnade / lobby arcade in Near for tall skyline
@@ -2333,8 +2333,18 @@ fn emit_ground_arcade(ms: &mut TowerMeshes, near_ring: &[[f64; 2]], y0: f64, bas
     if crate::features::shop_depth() {
         // (`--shop-depth`) clear glass over the room: its floor the street at the base, its
         // ceiling the lintel's soffit, its depth the lobby plan's 2A/P (shopfront.rs).
-        walls(&mut ms.shop_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
-        ms.shop_room = Some(crate::shopfront::Room { floor_y: base, ceiling_y: y_lobby - 0.58, depth_m: crate::shopfront::room_depth(&lobby_ring), shop_share: 1.0, segment_m: 0.0 });
+        // Each edge in the mullions' bays (below), so a tenancy's demising walls meet the glass on them.
+        let (pitch, most) = if lobby_ring.len() <= 8 { (3.0, 10) } else { (3.6, 8) };
+        let edges = (0..lobby_ring.len())
+            .map(|i| {
+                let (p, q) = (lobby_ring[i], lobby_ring[(i + 1) % lobby_ring.len()]);
+                let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+                (p, q, if len < 3.0 { 1 } else { ((len / pitch).round() as usize).clamp(2, most) })
+            })
+            .filter(|e| (e.1[0] - e.0[0]).hypot(e.1[1] - e.0[1]) > 1e-3)
+            .collect();
+        let room = crate::shopfront::Room { floor_y: base, ceiling_y: y_lobby - 0.58, depth_m: crate::shopfront::room_depth(&lobby_ring), shop_share: 1.0, segment_m: 0.0 };
+        ms.shop_front = Some(crate::shopfront::Front { room, sill_y, head_y: y_lobby - 0.48, edges });
     } else {
         walls(&mut ms.glass_near, &lobby_ring, sill_y, y_lobby - 0.48, glass_c);
     }
@@ -2758,8 +2768,9 @@ pub fn build_tower(e: &Entry, points: &[f64], ground_at: &dyn Fn(f64, f64) -> f6
     if !ms.glass_near.indices.is_empty() {
         draws.push(Draw { key: "glass".into(), role: Role::Near, material: plain_material(0.05, 0.34, "facade-glass", None), mesh: ms.glass_near.freeze() });
     }
-    if let (Some(room), false) = (ms.shop_room, ms.shop_near.indices.is_empty()) {
-        draws.push(Draw { key: "shop-glass".into(), role: Role::Near, material: crate::shopfront::material(room), mesh: ms.shop_near.freeze() });
+    if let Some(f) = &ms.shop_front {
+        // with no record yet every edge one shop (`build_all` divides it by the record)
+        draws.extend(shop_draws(&e.id, f, 1.0, 0.0).0);
     }
 
     // Bounding box over Near draws.
@@ -2824,7 +2835,20 @@ pub fn build_tower(e: &Entry, points: &[f64], ground_at: &dyn Fn(f64, f64) -> f6
         stats: json!({ "baseY": base, "roofY": top_y, "tipY": tip_y, "record": e.record }),
         build_ms: t0.elapsed().as_secs_f64() * 1e3,
     };
-    Some(BuiltTower { landmark, lights })
+    Some(BuiltTower { landmark, lights, shop_front: ms.shop_front })
+}
+
+/// (`--shop-depth`) The arcade's glass over its rooms: a shop draw and a lobby draw (shopfront.rs `meshes`).
+fn shop_draws(id: &str, f: &crate::shopfront::Front, share: f64, segment_m: f64) -> (Vec<Draw>, crate::shopfront::Layout) {
+    let (shop, lobby, lay) = crate::shopfront::meshes(id, f, share, segment_m);
+    let mut out = Vec::new();
+    for (key, mesh, kind) in [("shop-glass", shop, 1.0), ("lobby-glass", lobby, 0.0)] {
+        if !mesh.indices.is_empty() {
+            let room = crate::shopfront::Room { shop_share: kind, segment_m: 0.0, ..f.room };
+            out.push(Draw { key: key.into(), role: Role::Near, material: crate::shopfront::material(room), mesh: mesh.freeze() });
+        }
+    }
+    (out, lay)
 }
 
 /// The survey's cell (DataSF footprints `hgt_cells50cm`: 50 cm first-return cells).
@@ -3050,6 +3074,7 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
     let t_fit = std::time::Instant::now();
     let (mut eligible, mut fitted, mut misses) = (0usize, 0usize, Vec::new());
     let mut shops: Vec<String> = Vec::new();
+    let mut shop_total = (0usize, 0usize, 0usize, 0usize, 0usize);
     // (`--shop-depth`) what the building record says stands behind each arcade (shopfront.rs `split`)
     let fronts = if crate::features::shop_depth() {
         let ids: HashSet<String> = d_all.buildings.iter().chain(d_all.waterfront.iter()).map(|e| e.record.clone()).collect();
@@ -3106,7 +3131,7 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
             }
         }
         if let Some(mut b) = build_tower(e, points, &ground) {
-            if let Some(dr) = b.landmark.draws.iter_mut().find(|dr| dr.key == "shop-glass") {
+            if let Some(f) = b.shop_front.clone() {
                 let (share, seg, what) = match fronts.get(&e.record) {
                     Some(r) => {
                         let (sh, seg) = crate::shopfront::split(r.ground.lobby.as_deref(), r.ground.units, r.ground.frontage_m, r.use_.use_.as_deref());
@@ -3114,13 +3139,18 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
                     }
                     None => (1.0, 0.0, "no record: a shop".to_string()),
                 };
-                if let Some(o) = dr.material.surface_options.as_mut() {
-                    o["shopShare"] = serde_json::json!(share);
-                    o["segmentM"] = serde_json::json!(seg);
-                }
-                let o = dr.material.surface_options.as_ref();
-                let v = |k: &str| o.and_then(|o| o[k].as_f64()).unwrap_or(0.0);
-                shops.push(format!("{} (ceiling {:.2} m, depth {:.1} m, shops {:.2} of the front in {:.1} m tenancies: {what})", e.id, v("ceilingY") - v("floorY"), v("depthM"), share, seg));
+                b.landmark.draws.retain(|dr| dr.key != "shop-glass" && dr.key != "lobby-glass");
+                let (draws, lay) = shop_draws(&e.id, &f, share, seg);
+                b.landmark.draws.extend(draws);
+                shop_total.0 += lay.bays;
+                shop_total.1 += lay.tenancies;
+                shop_total.2 += lay.lobbies;
+                shop_total.3 += lay.walls;
+                shop_total.4 += lay.open_bays;
+                shops.push(format!(
+                    "{} (ceiling {:.2} m, depth {:.1} m, shops {share:.2} of the front in {seg:.1} m tenancies: {what}; drawn {} bays ({} open) in {} tenancies, {} lobbies, {} demising walls)",
+                    e.id, f.room.ceiling_y - f.room.floor_y, f.room.depth_m, lay.bays, lay.open_bays, lay.tenancies, lay.lobbies, lay.walls
+                ));
             }
             b.landmark.translate(d);
             for l in &mut b.lights {
@@ -3135,7 +3165,10 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
     }
     if crate::features::shop_depth() {
         // only towers with an arcade (h >= 50 m, a plain first tier: `build_tower`) have shop glass
-        eprintln!("shop depth: {} of {entries} authored entries drew an arcade storefront over its room: [{}]", shops.len(), shops.join("; "));
+        eprintln!(
+            "shop depth: {} of {entries} authored entries drew an arcade storefront over its rooms: {} bays ({} on open edges) in {} tenancies ({} lobbies), {} demising walls: [{}]",
+            shops.len(), shop_total.0, shop_total.4, shop_total.1, shop_total.2, shop_total.3, shops.join("; ")
+        );
     }
     if lidar.is_some() {
         eprintln!(
