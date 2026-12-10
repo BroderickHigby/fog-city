@@ -4504,6 +4504,131 @@ fn lm_bridge_brick(
 // sf:end
 }
 
+// (`--shop-depth`, BU7/IN7) An arcade storefront: clear float glass (`LM_SHOP_F0`, `LM_SHOP_TV`)
+// over a sales floor lit to EN 12464-1's 300 lx (eo-landmarks shopfront.rs, every constant sourced
+// there). The view ray is followed into the room (floor at `thin_absorption`, ceiling `base.x`,
+// back wall `base.y` behind the glass, one island gondola run halfway): the surface it meets is
+// drawn at its own luminance, E x rho / pi (troffer lenses at the lumen method's luminance), in
+// cd/m2, turned into the frame's radiance units (`lm_shop_units`) and sent out through the pane.
+// The pane itself reflects as a dielectric of F0 0.043 (look_light's glazing lobe).
+fn lm_shop_units() -> f32 {
+    let w = clamp(max(skyu.night.x, skyu.night.z), 0.0, 1.0);
+    return LM_SHOP_DAY_UNITS * pow(max(skyu.bloom_w2.z / LM_SHOP_DAY_UNITS, 1.0), w);
+}
+
+fn lm_shop_stock(i: f32) -> vec3<f32> {
+    return LM_SHOP_STOCK[u32(clamp(i, 0.0, 23.0))];
+}
+
+// A shelved face (wall unit or island) at `x` along the front, `y` above the floor, of height
+// `top`: shelf lips, the stock's facings, the dark gap over each row; mean reflectance by `fp`.
+fn lm_shop_shelves(x: f32, y: f32, top: f32, salt: f32, fp: f32) -> vec3<f32> {
+    let wall = vec3<f32>(LM_SHOP_RHO_W);
+    if (y > top) {
+        return wall;
+    }
+    let section = floor(x / LM_SHOP_SECTION_M);
+    if (y < LM_SHOP_DECK_M) {
+        return LM_SHOP_SHELF * 0.6; // the base deck's kick plate, in its own shade
+    }
+    let row = floor((y - LM_SHOP_DECK_M) / LM_SHOP_PITCH_M);
+    let fy = fract((y - LM_SHOP_DECK_M) / LM_SHOP_PITCH_M);
+    let facing_w = mix(0.07, 0.32, st_hash(vec2<f32>(section * 1.7 + salt, row * 2.3)));
+    let fx = x / facing_w;
+    let k = st_hash(vec2<f32>(floor(fx) * 0.37 + section * 5.1 + salt, row * 3.1));
+    let stock = lm_shop_stock(floor(k * 24.0));
+    let fill = mix(0.55, 0.9, st_hash(vec2<f32>(floor(fx) * 1.13 + salt, row * 0.71 + section)));
+    // the shelf lip at the foot of the row, the stock above it, the gap over the stock in the
+    // shelf above's shade (a quarter of the lip's light: INFERRED, the shelf above cuts the
+    // luminous ceiling's view from it)
+    var c = select(stock * (0.85 + 0.3 * fract(fx)), LM_SHOP_SHELF * 0.25, fy > fill);
+    c = select(c, LM_SHOP_SHELF, fy < 0.09);
+    // past a facing a pixel: the row's mean (lip 0.09, stock to a mean fill of 0.725, the gap)
+    let mean = LM_SHOP_SHELF * 0.09 + LM_SHOP_STOCK_MEAN * (0.725 - 0.09) + LM_SHOP_SHELF * 0.25 * 0.275;
+    return mix(c, mean, lm_ss(0.04, 0.16, fp));
+}
+
+fn lm_shopfront(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+    let floor_y = m.thin_absorption;
+    let ceil_y = max(m.base.x, floor_y + 2.0);
+    let depth = max(m.base.y, 1.0);
+    let nh = normalize(n.xz + vec2<f32>(1e-5, 0.0));
+    let tt = vec2<f32>(nh.y, -nh.x);
+    let eye = frame.cam_pos.xyz;
+    let d = normalize(world - eye);
+    let dist = length(world - eye);
+    let dz = max(dot(d.xz, -nh), 0.03);
+    let dx = dot(d.xz, tt);
+    let x0 = dot(world.xz, tt);
+    let fp0 = max(length(dpx), length(dpy));
+    // the room's planes: back wall, floor, ceiling
+    var t = depth / dz;
+    var hit = 0u;
+    if (d.y < 0.0) {
+        let tf = (world.y - floor_y) / -d.y;
+        if (tf < t) { t = tf; hit = 1u; }
+    }
+    if (d.y > 0.0) {
+        let tc = (ceil_y - world.y) / d.y;
+        if (tc < t) { t = tc; hit = 2u; }
+    }
+    // the island run halfway in (runs of `LM_SHOP_RUN` sections, cross aisles between)
+    let run = LM_SHOP_SECTION_M * LM_SHOP_RUN;
+    let tg = depth * 0.5 / dz;
+    if (tg < t) {
+        let yg = world.y + d.y * tg - floor_y;
+        let xg = x0 + dx * tg;
+        if (yg < LM_SHOP_ISLAND_M && fract(xg / (run + LM_SHOP_AISLE_M)) * (run + LM_SHOP_AISLE_M) < run) {
+            t = tg;
+            hit = 3u;
+        }
+    }
+    let hp = world + d * t;
+    let hx = x0 + dx * t;
+    let hz = dz * t;
+    let hy = hp.y - floor_y;
+    let fp = fp0 * (dist + t) / max(dist, 0.1);
+    var lum = vec3<f32>(0.0);
+    if (hit == 1u) {
+        // the floor: 12 in vinyl-composition tiles (half the ceiling module), a tone a tile
+        let tile = floor(vec2<f32>(hx, hz) / (LM_SHOP_TILE_M * 0.5));
+        let tone = mix(1.0, 0.9 + 0.2 * st_hash(tile + vec2<f32>(3.1, 7.7)), 1.0 - lm_ss(0.05, 0.2, fp));
+        lum = vec3<f32>(LM_SHOP_RHO_F * tone * LM_SHOP_E_FLOOR / LK_PI);
+    } else if (hit == 2u) {
+        // the lay-in ceiling, a troffer every `LM_SHOP_TROFFER.z` each way (its long side across the front)
+        let q = vec2<f32>(hx, hz) / LM_SHOP_TROFFER.z;
+        let fq = fract(q) * LM_SHOP_TROFFER.z;
+        let in_lens = step(fq.x, LM_SHOP_TROFFER.y) * step(fq.y, LM_SHOP_TROFFER.x);
+        let lens_share = LM_SHOP_TROFFER.x * LM_SHOP_TROFFER.y / (LM_SHOP_TROFFER.z * LM_SHOP_TROFFER.z);
+        let far = lm_ss(0.15, 0.6, fp);
+        let lens = mix(in_lens, lens_share, far);
+        let ceil_l = LM_SHOP_RHO_C * LM_SHOP_E_CEIL / LK_PI;
+        lum = vec3<f32>(mix(ceil_l, LM_SHOP_TROFFER_CD, lens));
+    } else if (hit == 3u) {
+        lum = lm_shop_shelves(hx, hy, LM_SHOP_ISLAND_M, 17.0, fp) * (LM_SHOP_E_VERT / LK_PI);
+    } else {
+        lum = lm_shop_shelves(hx, hy, LM_SHOP_WALL_M, 5.0, fp) * (LM_SHOP_E_VERT / LK_PI);
+    }
+    // through the pane: Schlick's Fresnel at the view's incidence, the glass's transmittance
+    let f = LM_SHOP_F0 + (1.0 - LM_SHOP_F0) * pow(1.0 - dz, 5.0);
+    let through = LM_SHOP_TV * (1.0 - f) / (1.0 - LM_SHOP_F0);
+    rm_emit = rm_emit + lum * lm_shop_units() * through;
+    (*s).albedo = vec3<f32>(0.0);
+    (*s).metal = 0.0;
+    (*s).rough = 0.02;
+    lm_glaze = 1.0;
+// sf:AAA_BUILDINGS+
+    if (SF_AAA_BRDF) {
+        aaa_bldg_on = true;
+        aaa_glass_cov = 1.0;
+        aaa_glass_rough = 0.02;
+        aaa_glass_f0 = vec3<f32>(LM_SHOP_F0);
+        aaa_glass_n = n;
+        aaa_glass_room = vec3<f32>(0.0);
+    }
+// sf:end
+}
+
 fn lm_conservatory_surface(
     s: ptr<function, Surface>,
     m: Material,
@@ -4630,6 +4755,10 @@ fn lm_conservatory_surface(
     }
     if (tag > LM_PARK_BRIDGE_BRICK - 0.5) {
         lm_bridge_brick(s, m, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (LM_SHOP_ON && tag < LM_SHOPFRONT + 0.5) {
+        lm_shopfront(s, m, world, n, dpx, dpy);
         return;
     }
     if (tag > LM_FERRY_CLOCK_DIAL - 0.5) {
