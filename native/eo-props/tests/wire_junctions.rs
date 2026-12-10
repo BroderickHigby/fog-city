@@ -47,6 +47,7 @@ fn to_wire(p: [f32; 3], w: &Wire) -> f32 {
 
 #[test]
 fn wire_junctions_join_loose_contact_ends() {
+    let _held = crate::OVERHEAD_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
     let off = plan(false);
     let on = plan(true);
     overhead::set_wire_junctions(false);

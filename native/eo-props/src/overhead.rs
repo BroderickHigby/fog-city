@@ -80,6 +80,47 @@ pub fn wire_junctions() -> bool {
     WIRE_JUNCTIONS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// (`--wire-gauge`, opt-in, PR6) The trolley overhead strung to its published sizes
+/// (`data/trolley-overhead-gauge.json`): contact wire, span rope and boom tube at their measured
+/// radii, and each mid-block cross span carried down to the contact wires it holds (rising from
+/// the fittings toward its poles at the standard's slope) in place of a level rope with hangers
+/// dropping from it. Off: the JS radii and spans, as before.
+static WIRE_GAUGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_wire_gauge(on: bool) {
+    WIRE_GAUGE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn wire_gauge() -> bool {
+    WIRE_GAUGE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `data/trolley-overhead-gauge.json`, read once.
+#[derive(Clone, Copy, Debug)]
+pub struct TrolleyGauge {
+    /// 4/0 grooved contact wire (Southwire SPEC 48301), m.
+    pub contact_r: f64,
+    /// 8 mm span rope (Yarra Trams CE-019-ST-0032 4.15.1.1), m.
+    pub span_r: f64,
+    /// Rise of a cross span per metre from the trolley wire fitting toward its pole (4.15.1.6).
+    pub span_rise: f64,
+    /// Boom tube, 60.3 mm OD (4.16.4.2), m.
+    pub boom_r: f64,
+}
+
+impl TrolleyGauge {
+    pub fn get() -> &'static TrolleyGauge {
+        static G: std::sync::OnceLock<TrolleyGauge> = std::sync::OnceLock::new();
+        G.get_or_init(|| {
+            let v: Value = serde_json::from_str(include_str!("../data/trolley-overhead-gauge.json")).expect("trolley-overhead-gauge.json");
+            let m = |id: &str, k: &str| -> f64 {
+                v["entries"].as_array().and_then(|es| es.iter().find(|e| e["id"] == id)).and_then(|e| e["metricValue"][k].as_f64()).unwrap_or_else(|| panic!("trolley-overhead-gauge.json: {id} [{k}]"))
+            };
+            TrolleyGauge { contact_r: m("trolley-contact-wire", "radiusM"), span_r: m("trolley-span-wire", "radiusM"), span_rise: m("trolley-span-wire", "riseFromFitting"), boom_r: m("trolley-boom-tube", "radiusM") }
+        })
+    }
+}
+
 /// A loose contact-wire end counts as this junction's when it lies this near the node (m): the
 /// ribbons' trims at a junction are its kerb returns, well inside this.
 pub const THROUGH_END_REACH_M: f64 = 40.0;
@@ -507,6 +548,17 @@ impl OverheadJs {
         self.consts["streetOverhead"][key].as_array().unwrap_or_else(|| panic!("overhead-js: STREET_OVERHEAD.{key}")).iter().filter_map(|v| v.as_f64()).collect()
     }
     pub fn wire_radius(&self, kind: WireKind) -> f32 {
+        if wire_gauge() {
+            // (`--wire-gauge`) the trolley overhead at its published sizes; a junction's hangers
+            // are lengths of the same span rope.
+            let g = TrolleyGauge::get();
+            match kind {
+                WireKind::Contact => return g.contact_r as f32,
+                WireKind::Span | WireKind::Hanger => return g.span_r as f32,
+                WireKind::Bracket => return g.boom_r as f32,
+                _ => {}
+            }
+        }
         self.consts["wireRadiusByKind"][kind.js_name()].as_f64().unwrap_or(0.014) as f32
     }
     /// The distant distribution pole's crossarm boxes (`createDistantUtilityPoleGeometry`): (minX, maxX, y, z) per arm.
@@ -1921,6 +1973,7 @@ impl Overhead {
         let steel_only = self.overlay[ei].is_some_and(|o| self.overlays[o].steel_poles);
         let span_r = self.js.wire_radius(WireKind::Span);
         let bracket_r = self.js.wire_radius(WireKind::Bracket);
+        let contact_r = self.js.wire_radius(WireKind::Contact);
         let hanger_r = self.js.wire_radius(WireKind::Hanger);
         let mut placed: Vec<[f64; 2]> = vec![];
         for k in 0..=spans {
@@ -1988,22 +2041,41 @@ impl Overhead {
                     }
                     (((p[0] - a[0]) * dx + (p[2] - a[2]) * dz) / ww).clamp(0.0, 1.0)
                 };
-                let mut lift = 0.0f64;
-                for p in &holds {
-                    let t = t_of(p);
-                    let base = a[1] + (b[1] - a[1]) * t - sag * 4.0 * t * (1.0 - t);
-                    lift = lift.max(p[1] + h.mid_span_hanger - base);
+                if wire_gauge() {
+                    // (`--wire-gauge`) The span rope runs pole to fitting to fitting to pole: each
+                    // contact wire's ear clamps it to the rope (no hanger), and from the outermost
+                    // fitting on each side the rope rises toward its pole at the standard's slope
+                    // (CE-019-ST-0032 4.15.1.6), its pole end no higher than the JS lift allows.
+                    let g = TrolleyGauge::get();
+                    let mut fit: Vec<(f64, [f64; 3])> = holds.iter().map(|p| (t_of(p), [p[0], p[1] + contact_r as f64 + span_r as f64, p[2]])).collect();
+                    fit.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    let (f0, f1) = (fit[0].1, fit[fit.len() - 1].1);
+                    let cap = |base: f64| base + h.pole_height - 0.35;
+                    let ya = (f0[1] + g.span_rise * (f0[0] - a[0]).hypot(f0[2] - a[2])).min(cap(a[1]));
+                    let yb = (f1[1] + g.span_rise * (f1[0] - b[0]).hypot(f1[2] - b[2])).min(cap(b[1]));
+                    let mut pts = vec![f3(a[0], ya, a[2])];
+                    pts.extend(fit.iter().map(|(_, p)| f3(p[0], p[1], p[2])));
+                    pts.push(f3(b[0], yb, b[2]));
+                    out.wires.push(Wire { kind: WireKind::Span, system: WireSystem::None, points: pts, radius_m: span_r });
+                    hanger_top = Box::new(|p: &[f64; 3]| *p);
+                } else {
+                    let mut lift = 0.0f64;
+                    for p in &holds {
+                        let t = t_of(p);
+                        let base = a[1] + (b[1] - a[1]) * t - sag * 4.0 * t * (1.0 - t);
+                        lift = lift.max(p[1] + h.mid_span_hanger - base);
+                    }
+                    lift = lift.min(h.pole_height - 0.35);
+                    let (ya, yb) = (a[1] + lift, b[1] + lift);
+                    let steps = 4usize.max(14usize.min((width / 3.0).round() as usize));
+                    let at = move |t: f64| [a[0] + (b[0] - a[0]) * t, ya + (yb - ya) * t - sag * 4.0 * t * (1.0 - t), a[2] + (b[2] - a[2]) * t];
+                    let pts = (0..=steps).map(|i| {
+                        let p = at(i as f64 / steps as f64);
+                        f3(p[0], p[1], p[2])
+                    });
+                    out.wires.push(Wire { kind: WireKind::Span, system: WireSystem::None, points: pts.collect(), radius_m: span_r });
+                    hanger_top = Box::new(move |p: &[f64; 3]| at(t_of(p)));
                 }
-                lift = lift.min(h.pole_height - 0.35);
-                let (ya, yb) = (a[1] + lift, b[1] + lift);
-                let steps = 4usize.max(14usize.min((width / 3.0).round() as usize));
-                let at = move |t: f64| [a[0] + (b[0] - a[0]) * t, ya + (yb - ya) * t - sag * 4.0 * t * (1.0 - t), a[2] + (b[2] - a[2]) * t];
-                let pts = (0..=steps).map(|i| {
-                    let p = at(i as f64 / steps as f64);
-                    f3(p[0], p[1], p[2])
-                });
-                out.wires.push(Wire { kind: WireKind::Span, system: WireSystem::None, points: pts.collect(), radius_m: span_r });
-                hanger_top = Box::new(move |p: &[f64; 3]| at(t_of(p)));
                 new_poles.push((a, 1));
                 new_poles.push((b, -1));
             } else {
