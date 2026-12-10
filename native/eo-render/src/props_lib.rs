@@ -39,56 +39,6 @@ fn atlas_digest_note(path: &Path, bytes: &[u8]) -> Option<String> {
 pub const ALBEDO_RES: u32 = 512;
 /// Normal / ORM arrays. // props2
 pub const AUX_RES: u32 = 256;
-/// (`--prop-maps-full`) The normal / ORM arrays at the GLB maps' own size (`ALBEDO_RES`): the
-/// street props' baked normal and metallic-roughness maps are 512 px (signal heads 1024), and at
-/// `AUX_RES` three quarters of their texels (the chips, grime, sticker edges and bolt heads the
-/// asset scripts bake into normal and roughness) are averaged away.
-pub const AUX_FULL_RES: u32 = ALBEDO_RES;
-static AUX_FULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// (eo-app `--prop-maps-full`, off by default) Set once before the props library is loaded.
-pub fn set_aux_full(on: bool) {
-    AUX_FULL.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The normal / ORM arrays' size: `AUX_FULL_RES` with `--prop-maps-full`, else `AUX_RES`. GLB
-/// maps are resampled to it when cooked; layers drawn in code at `AUX_RES` (flat defaults, the
-/// park cards, the arbor kit) are upsampled bilinearly when the arrays are built
-/// ([`aux_to_res`]), so they draw as before.
-pub fn aux_res() -> u32 {
-    if AUX_FULL.load(std::sync::atomic::Ordering::Relaxed) { AUX_FULL_RES } else { AUX_RES }
-}
-
-/// A square RGBA layer at `res`: as given when it is, else bilinearly resampled (texel centres
-/// aligned, edges clamped). Off `--prop-maps-full` every layer is already at its array's size.
-pub fn aux_to_res(src: &[u8], res: u32) -> std::borrow::Cow<'_, [u8]> {
-    let r = res as usize;
-    if src.len() == r * r * 4 {
-        return std::borrow::Cow::Borrowed(src);
-    }
-    let w = ((src.len() / 4) as f64).sqrt() as usize;
-    if w == 0 || w * w * 4 != src.len() {
-        return std::borrow::Cow::Owned(flat_layer([128, 128, 255, 255], res));
-    }
-    let mut out = vec![0u8; r * r * 4];
-    let s = w as f32 / r as f32;
-    for y in 0..r {
-        let fy = ((y as f32 + 0.5) * s - 0.5).clamp(0.0, (w - 1) as f32);
-        let (y0, ty) = (fy.floor() as usize, fy.fract());
-        let y1 = (y0 + 1).min(w - 1);
-        for x in 0..r {
-            let fx = ((x as f32 + 0.5) * s - 0.5).clamp(0.0, (w - 1) as f32);
-            let (x0, tx) = (fx.floor() as usize, fx.fract());
-            let x1 = (x0 + 1).min(w - 1);
-            for c in 0..4 {
-                let at = |xx: usize, yy: usize| src[(yy * w + xx) * 4 + c] as f32;
-                let v = (at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx) * (1.0 - ty) + (at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx) * ty;
-                out[(y * r + x) * 4 + c] = v.round() as u8;
-            }
-        }
-    }
-    std::borrow::Cow::Owned(out)
-}
 /// the big array (layer 0 the vegetation atlas, 1 the sign faces, 2 the printed faces).
 pub const BIG_RES: u32 = 2048;
 pub const NONE: u32 = u32::MAX;
@@ -758,10 +708,6 @@ impl PropLibrary {
         use sha2::Digest;
         let mut h = sha2::Sha256::new();
         h.update(PROPS_LIB_VERSION.as_bytes());
-        // (`--prop-maps-full`) the GLB normal / ORM maps cooked at their own size (off: the key as before).
-        if aux_res() != AUX_RES {
-            h.update(format!("aux {}", aux_res()).as_bytes());
-        }
         h.update(eo_props::data::PROPS_JS_GZ);
         h.update(include_bytes!("props_lib.rs"));
         h.update(include_bytes!("props_lib2.rs"));
@@ -1050,7 +996,7 @@ impl PropLibrary {
                         None => default.clone(),
                     };
                     let white_a = flat_layer([255; 4], ALBEDO_RES);
-                    layers.push([map(0, ALBEDO_RES, &white_a), map(1, aux_res(), &flat_n), map(2, aux_res(), &flat_orm)]);
+                    layers.push([map(0, ALBEDO_RES, &white_a), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
                     sources.push(format!("{name}: {} (sha256 {})", prop.path, &prop.sha256[..12]));
                     Some((g, layers.len() as i32 - 1))
                 }
@@ -2613,23 +2559,6 @@ pub fn cook_or_load_hero_pbr(repo: &Path, cache_dir: Option<&Path>, asset: &Hero
 #[cfg(test)]
 mod atlas_tests {
     use super::*;
-
-    /// (`--prop-maps-full`) A layer already at the arrays' size is passed through untouched; a
-    /// layer drawn at `AUX_RES` is upsampled with flat areas kept exact and a ramp kept monotone.
-    #[test]
-    fn aux_layers_reach_the_full_size_unchanged_in_content() {
-        let full = flat_layer([10, 20, 30, 40], AUX_FULL_RES);
-        assert!(matches!(aux_to_res(&full, AUX_FULL_RES), std::borrow::Cow::Borrowed(_)));
-        let flat = flat_layer([128, 128, 255, 255], AUX_RES);
-        let up = aux_to_res(&flat, AUX_FULL_RES);
-        assert_eq!(up.len(), (AUX_FULL_RES as usize).pow(2) * 4);
-        assert!(up.chunks(4).all(|p| p == [128, 128, 255, 255]));
-        let r = AUX_RES as usize;
-        let ramp: Vec<u8> = (0..r * r).flat_map(|i| { let v = (i % r) as u8; [v, v, v, 255] }).collect();
-        let up = aux_to_res(&ramp, AUX_FULL_RES);
-        let row: Vec<u8> = up.chunks(4).take(AUX_FULL_RES as usize).map(|p| p[0]).collect();
-        assert!(row.windows(2).all(|w| w[0] <= w[1]) && row[0] == 0 && row[row.len() - 1] == (r - 1) as u8);
-    }
 
     /// The shipped vegetation atlas is the one its provenance records: the
     /// library's key follows the provenance, so a mismatch would keep a stale

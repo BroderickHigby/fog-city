@@ -1475,12 +1475,8 @@ impl PropsGpu {
         let light_count = empty("prop-lamp-light-count", 16, U::STORAGE | U::UNIFORM | U::COPY_DST | U::COPY_SRC);
 
         let alb: Vec<&[u8]> = lib.layers.iter().map(|l| l[0].as_slice()).collect();
-        // (`--prop-maps-full`) layers drawn at `AUX_RES` brought to the arrays' size (none off it).
-        let aux = crate::props_lib::aux_res();
-        let nor_full: Vec<std::borrow::Cow<'_, [u8]>> = lib.layers.iter().map(|l| crate::props_lib::aux_to_res(&l[1], aux)).collect();
-        let orm_full: Vec<std::borrow::Cow<'_, [u8]>> = lib.layers.iter().map(|l| crate::props_lib::aux_to_res(&l[2], aux)).collect();
-        let nor: Vec<&[u8]> = nor_full.iter().map(|l| l.as_ref()).collect();
-        let orm: Vec<&[u8]> = orm_full.iter().map(|l| l.as_ref()).collect();
+        let nor: Vec<&[u8]> = lib.layers.iter().map(|l| l[1].as_slice()).collect();
+        let orm: Vec<&[u8]> = lib.layers.iter().map(|l| l[2].as_slice()).collect();
         // (`--arbor` & park botanical cards) every alpha-cutout layer on the albedo array keeps
         // its alpha coverage at every mip, surviving `.eopl` cache reload via `lib.materials`.
         let mut cov_layers: Vec<usize> = lib.arbor.as_ref().map(|a| a.layers.iter().map(|&l| l as usize).collect()).unwrap_or_default();
@@ -1497,12 +1493,8 @@ impl PropsGpu {
             }
         }
         let (t_alb, b0) = texture_array(d, q, "prop-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::ALBEDO_RES, &alb, (!cov_layers.is_empty()).then_some((cov_layers.as_slice(), lib.alpha_test)));
-        let (t_nor, b1) = texture_array(d, q, "prop-normal", wgpu::TextureFormat::Rgba8Unorm, aux, &nor, None);
-        let (t_orm, b2) = texture_array(d, q, "prop-orm", wgpu::TextureFormat::Rgba8Unorm, aux, &orm, None);
-        if aux != crate::props_lib::AUX_RES {
-            let glb = lib.materials.iter().filter(|m| m.flags & crate::props_lib::P_GLB_MAPS != 0).map(|m| m.layer).collect::<std::collections::BTreeSet<_>>().len();
-            eprintln!("props: --prop-maps-full: normal/ORM arrays {aux} px (was {}), {} layers ({glb} from GLB maps), {:.1} MB (albedo {:.1} MB)", crate::props_lib::AUX_RES, nor.len(), (b1 + b2) as f64 / 1048576.0, b0 as f64 / 1048576.0);
-        }
+        let (t_nor, b1) = texture_array(d, q, "prop-normal", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &nor, None);
+        let (t_orm, b2) = texture_array(d, q, "prop-orm", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &orm, None);
         // the big array (vegetation atlas with coverage-preserving mips, sign faces, printed faces).
         let big: Vec<&[u8]> = lib.big_layers.iter().map(|l| l.as_slice()).collect();
         let fallback = crate::props_lib::flat_layer([255; 4], 4);
