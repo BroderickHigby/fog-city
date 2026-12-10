@@ -2224,6 +2224,47 @@ impl StreetWorld {
                 })
                 .collect()
         };
+        // (`--streetscape-apron-ownership`) the hard paving the tile already draws (carriageway,
+        // lots, kerb tops, walks, junction corners and ramps), by cell: a skirt stops where it
+        // would run under any of it, not only under the rings and roads above.
+        let mut paved_tris: Vec<[P2; 3]> = Vec::new();
+        let mut paved_cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        if crate::options::streetscape_apron_ownership() {
+            let cell = |v: f64| (v / SKIRT_OWNER_CELL_M).floor() as i32;
+            for (t, l) in mesh.layers.iter().enumerate() {
+                if !l.is_hard_paving() {
+                    continue;
+                }
+                let v = [0, 1, 2].map(|q| {
+                    let p = mesh.positions[mesh.indices[3 * t + q] as usize];
+                    [p[0] as f64, p[2] as f64]
+                });
+                let ti = paved_tris.len();
+                paved_tris.push(v);
+                let (mnx, mxx) = (v[0][0].min(v[1][0]).min(v[2][0]), v[0][0].max(v[1][0]).max(v[2][0]));
+                let (mnz, mxz) = (v[0][1].min(v[1][1]).min(v[2][1]), v[0][1].max(v[1][1]).max(v[2][1]));
+                for cz in cell(mnz)..=cell(mxz) {
+                    for cx in cell(mnx)..=cell(mxx) {
+                        paved_cells.entry((cx, cz)).or_default().push(ti);
+                    }
+                }
+            }
+        }
+        // a point inside a drawn paving triangle by more than `SKIRT_PAVED_INSET_M`
+        let on_drawn_paving = |p: P2| -> bool {
+            let key = ((p[0] / SKIRT_OWNER_CELL_M).floor() as i32, (p[1] / SKIRT_OWNER_CELL_M).floor() as i32);
+            paved_cells.get(&key).is_some_and(|list| {
+                list.iter().any(|&ti| {
+                    let v = paved_tris[ti];
+                    let edge = |a: P2, b: P2| {
+                        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                        ((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / dx.hypot(dz).max(1e-9)
+                    };
+                    let e = [edge(v[0], v[1]), edge(v[1], v[2]), edge(v[2], v[0])];
+                    e.iter().all(|&d| d > SKIRT_PAVED_INSET_M) || e.iter().all(|&d| d < -SKIRT_PAVED_INSET_M)
+                })
+            })
+        };
 
         let sampler = StreetWorldSampler::for_tile(self, key);
         let walk_slope_cap_m = sw.heights.curb_height_m * 10.0;
@@ -2735,9 +2776,19 @@ impl StreetWorld {
                             break;
                         }
                     }
+                    // (`--streetscape-apron-ownership`) the edge's middle and its ends drawn
+                    // in by a step (clear of a sharp corner's own walk) against drawn paving
+                    let pull = step_m.min(0.25 * (c[0] - a[0]).hypot(c[1] - a[1]));
+                    let along = {
+                        let l = (c[0] - a[0]).hypot(c[1] - a[1]).max(1e-9);
+                        [(c[0] - a[0]) / l, (c[1] - a[1]) / l]
+                    };
                     let hit = point_on_other_paving(pa, skip_block, skip_ext)
                         || point_on_other_paving(pc, skip_block, skip_ext)
                         || point_on_other_paving(pm, skip_block, skip_ext)
+                        || on_drawn_paving(pm)
+                        || on_drawn_paving([pa[0] + along[0] * pull, pa[1] + along[1] * pull])
+                        || on_drawn_paving([pc[0] - along[0] * pull, pc[1] - along[1] * pull])
                         || self.on_other_carriageway(pa[0], pa[1], usize::MAX)
                         || self.on_other_carriageway(pc[0], pc[1], usize::MAX)
                         || self.on_other_carriageway(pm[0], pm[1], usize::MAX)
@@ -8158,6 +8209,9 @@ const SKIRT_OWNER_FACING_COS: f64 = -0.5;
 /// A skirt stops where another ring edge is nearer its point than its own edge by this,
 /// game metres (the two skirts then meet on the line between the edges, within a millimetre).
 const SKIRT_OWNER_TOL_M: f64 = 0.001;
+/// A skirt probe counts as on drawn paving only this far inside one of its triangles, game
+/// metres (`--streetscape-apron-ownership`): a probe on a shared edge or a vertex is off it.
+const SKIRT_PAVED_INSET_M: f64 = 0.01;
 
 /// A kerb face is added under an open kerb edge stepping down this many kerb heights at most
 /// (a deeper drop is a wall's, `RetainingWall`, not a kerb's).

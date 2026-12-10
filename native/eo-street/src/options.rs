@@ -500,8 +500,9 @@ pub fn streetscape_close_kerbs() -> bool {
 /// `--no-streetscape-apron-ownership` for every street world this process builds:
 /// (`--streetscape`) a frontage apron or bank behind a walk covers only the ground nearer its
 /// own walk edge than any walk edge facing it (across a thin lot, a corner lot, a gap between
-/// two blocks), so two never lie on one point at two levels. On by default; off restores
-/// skirts running on to their building or reach over each other.
+/// two blocks), and stops where it would run under any paving the tile draws (a lot, a
+/// junction corner, a ramp), so two never lie on one point at two levels. On by default; off
+/// restores skirts running on to their building or reach over each other and the paving.
 static STREETSCAPE_APRON_OWNERSHIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn set_streetscape_apron_ownership(on: bool) {
