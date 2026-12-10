@@ -39,7 +39,7 @@ const FORMAT: &str = "eo-props arbor cook v2";
 const MAGIC: &[u8; 8] = b"EOARBOR2";
 /// Every arbor source the cook is built from, one list (the tests and `species.rs`, the V2
 /// species table, are not in it: the generator reads the table only with `--arbor-fit`, whose
-/// key carries the table's digest).
+/// key carries the table's digest and the fitted plan's, `fit::FIT_PLAN_JSON`).
 const SOURCES: &[&[u8]] = &[
     include_bytes!("mod.rs"),
     include_bytes!("hero.rs"),
@@ -72,8 +72,9 @@ pub struct CookFlags {
     pub cards_v2: bool,
     /// (`--arbor2`, with `--arbor`; off by default) the grown trees (`grow2.rs`, `mesh.rs` `wood2`).
     pub arbor2: bool,
-    /// (`--arbor-fit`, with `--arbor2`) the grown trees' near cards no larger than the species'
-    /// true leaf (`fit.rs`, `card_geo.rs`); acted on only with `arbor2`.
+    /// (`--arbor-fit`, with `--arbor2`) the grown trees planned at the sizes of the inventory's
+    /// trees they stand for (`grow2::plan_fit`, `fit::FitTable`) and their near cards no larger
+    /// than the species' true leaf (`fit.rs`, `card_geo.rs`); acted on only with `arbor2`.
     pub arbor_fit: bool,
 }
 
@@ -195,9 +196,11 @@ pub(super) fn cache_key(flags: CookFlags) -> String {
     h.update(Sha256::digest(super::cards::provenance_for(&flags).as_bytes()));
     h.update(crate::eztree::EZTREE_JS_GZ);
     if flags.arbor_fit {
-        // (`--arbor-fit`) the species table's leaf lengths hold the near cards (`card_geo.rs`)
+        // (`--arbor-fit`) the species table's leaf lengths hold the near cards (`card_geo.rs`),
+        // and the inventory's sizes plan the variants (`fit::FitTable`, `grow2::plan_fit`)
         h.update(Sha256::digest(super::species::SPECIES_TABLE_JSON.as_bytes()));
         h.update(include_bytes!("species.rs"));
+        h.update(Sha256::digest(super::fit::FIT_PLAN_JSON.as_bytes()));
     }
     h.finalize()[..16].iter().map(|b| format!("{b:02x}")).collect()
 }

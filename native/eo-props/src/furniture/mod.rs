@@ -909,27 +909,17 @@ impl Furniture {
                     ([r.x, r.z], taxon, if arbor2 { None } else { taxon.and_then(|_| slender(i, r.height_m)) })
                 })
                 .collect();
-            let grown = crate::arbor::fit::grown_heights();
-            f.arbor_variants = if arbor2 && crate::arbor::flags().arbor_fit && grown.len() == crate::arbor::TAXA.len() * crate::arbor::VARIANTS {
-                // (`--arbor-fit`) the height a tree draws at picks its variants: those grown to
-                // about that height (its size class from its drawn height; a placeholder
-                // diameter's tree drawn at its young-trees size, `tree_survey`)
-                let drawn: Vec<Option<f64>> = (0..n).map(|i| if pts[i as usize].1.is_some() { f.drawn_height_estimate(w, i) } else { None }).collect();
-                crate::arbor::assign_variants_fit(&pts, &drawn, &grown, crate::arbor::NEIGHBOUR_M)
+            f.arbor_variants = if arbor2 && crate::arbor::flags().arbor_fit {
+                // (`--arbor-fit`) a tree's sizing diameter picks its variants' size class (a
+                // placeholder's from `--young-trees`), the height it draws at the variants of that
+                // class planned for about it
+                let dbh: Vec<Option<f64>> = (0..n).map(|i| if pts[i as usize].1.is_some() { f.arbor_sizing_dbh(i) } else { None }).collect();
+                let drawn: Vec<Option<f64>> = (0..n).map(|i| if pts[i as usize].1.is_some() { f.drawn_size_estimate(w, i).map(|s| s[1]) } else { None }).collect();
+                crate::arbor::assign_variants_fit(&pts, &dbh, &drawn, crate::arbor::fit::planned_heights(), crate::arbor::NEIGHBOUR_M)
             } else if arbor2 {
-                // (`--arbor2`) a tree's recorded diameter picks its variants' size class; (with
-                // `--arbor-fit`, the grown heights unknown) its sizing diameter, a placeholder's
-                // from `--young-trees`
-                let fit = crate::arbor::flags().arbor_fit;
+                // (`--arbor2`) a tree's recorded diameter picks its variants' size class
                 let dbh = |i: u32| -> Option<f64> {
                     let j = f.tree_join.as_ref()?;
-                    if fit {
-                        // a recorded diameter over the list's 3.0 in placeholder, or one
-                        // `--young-trees` gave a placeholder's tree
-                        use eo_data::tree_sizes::SizeSource as S;
-                        let from_young = !matches!(j.source.get(i as usize).copied().flatten(), Some(S::Dbh | S::None) | None);
-                        return j.dbh_in.get(i as usize).copied().flatten().filter(|d| *d > 3.0 || (from_young && *d > 0.0));
-                    }
                     let k = (*j.record.get(i as usize)?)?;
                     j.table.trees.get(k as usize)?.dbh_in.filter(|d| *d > 3.0)
                 };
@@ -1055,11 +1045,24 @@ impl Furniture {
         (scale, height_scale)
     }
 
-    /// (`--arbor-fit`) The height (m) list tree `id` most likely draws at: its street form as
-    /// `tree_spec` picks it (the species table's form, else its species', else its survey form's at
-    /// station 0), its height scale by `seat`'s rules at the middle of their random spans, times
-    /// the form's drawn height (`eztree::street_form_heights`). None for a palm or a form not built.
-    pub fn drawn_height_estimate(&self, w: &PropsWorld, id: u32) -> Option<f64> {
+    /// (`--arbor-fit`) The diameter (inches at breast height) list tree `i` is sized from, which
+    /// picks its arbor variants' size class: a recorded diameter over the list's 3.0 in
+    /// placeholder, or one `--young-trees` gave a placeholder's tree (from its planting date, its
+    /// block or the young prior). None without the DataSF join, or for a placeholder left as it is.
+    pub fn arbor_sizing_dbh(&self, i: u32) -> Option<f64> {
+        use eo_data::tree_sizes::SizeSource as S;
+        let j = self.tree_join.as_ref()?;
+        let from_young = !matches!(j.source.get(i as usize).copied().flatten(), Some(S::Dbh | S::None) | None);
+        j.dbh_in.get(i as usize).copied().flatten().filter(|d| *d > 3.0 || (from_young && *d > 0.0))
+    }
+
+    /// (`--arbor-fit`) The crown width and height (m) list tree `id` most likely draws at: its
+    /// street form as `tree_spec` picks it (the species table's form, else its species', else its
+    /// survey form's at station 0), its scale and height scale by `seat`'s rules at the middle of
+    /// their random spans, times the form's drawn crown and height (`eztree::street_crown_widths`,
+    /// `street_form_heights`; the crown NaN where the form has no leaves). None for a palm or a
+    /// form not built.
+    pub fn drawn_size_estimate(&self, w: &PropsWorld, id: u32) -> Option<[f64; 2]> {
         let t = self.tree(w, id);
         if t.form == "palm" {
             return None;
@@ -1074,9 +1077,27 @@ impl Furniture {
             None
         };
         let variant = chosen.or_else(|| crate::eztree::surveyed_tree_variant(&t.form, variants, 0.0, t.leaf.as_deref()).ok()).unwrap_or(0);
-        let (_, height_scale) = self.middle_scales(&t, variant);
+        let (scale, height_scale) = self.middle_scales(&t, variant);
         let h = crate::eztree::street_form_heights().get(variant).copied().filter(|h| h.is_finite() && *h > 0.0)?;
-        Some(height_scale * h)
+        let c = crate::eztree::street_crown_widths().get(variant).copied().filter(|c| c.is_finite() && *c > 0.0).unwrap_or(f64::NAN);
+        Some([scale * c, height_scale * h])
+    }
+
+    /// (`--arbor-fit`) Every list tree of an arbor taxon as `arbor::fit::FitTable` reads it: its
+    /// taxon, sizing diameter, drawn height and crown (`arbor_sizing_dbh`, `drawn_size_estimate`)
+    /// and position hash, in list order, those missing any left out.
+    pub fn arbor_fit_samples(&self, w: &PropsWorld) -> Vec<crate::arbor::fit::FitSample> {
+        let t = &w.js.trees;
+        let n = (t.data.len() / t.stride.max(1)) as u32;
+        (0..n)
+            .filter_map(|i| {
+                let r = self.tree(w, i);
+                let taxon = if r.form == "palm" { None } else { crate::arbor::taxon_for_genus(&r.genus) }?;
+                let d = self.arbor_sizing_dbh(i)?;
+                let [c, h] = self.drawn_size_estimate(w, i)?;
+                Some((taxon, d, h, c, crate::arbor::instance_hash(r.x, r.z)))
+            })
+            .collect()
     }
 
     /// The runtime's seed id of a ribbon: its first piece's stable key.

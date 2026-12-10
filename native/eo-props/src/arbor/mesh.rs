@@ -837,7 +837,7 @@ pub fn build_forms_with(taxon: Taxon, variant: usize, flags: &CookFlags) -> Resu
     let optics = cards.of(taxon);
     let ez = EzData::get()?;
     let clearance = ez.street.min_leaf_clearance_m;
-    let sk = if flags.arbor2 { super::grow2::grow(sp, variant, optics.card_m, clearance) } else { grow(sp, variant, optics.card_m) };
+    let sk = if flags.arbor2 { super::grow2::grow(sp, variant, optics.card_m, clearance, flags.arbor_fit) } else { grow(sp, variant, optics.card_m) };
     let bark = [ez.bark.u0, ez.bark.v0, ez.bark.u1, ez.bark.v1];
     let height = sk.env.y1;
     let flare_phase = (variant as f64) * 1.3 + taxon as usize as f64 * 0.7;

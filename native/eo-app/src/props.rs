@@ -1272,8 +1272,6 @@ impl PropsRuntime {
                     // (`--arbor`) the hero species' trees tagged for their arbor models, only where the library drew them
                     let arbor_drawn = arbor.as_ref().filter(|_| lib.arbor.is_some());
                     eo_props::arbor::set_enabled(arbor_drawn.is_some());
-                    // (`--arbor-fit`) the grown variants' heights, which the walk picks variants by
-                    eo_props::arbor::fit::set_grown(arbor_drawn.map(|a| a.forms.iter().map(|f| f[0].height_m as f32).collect()).unwrap_or_default());
                     if p2.furniture || p2.eztree {
                         world.install_furniture(&city.buildings)?;
                     }

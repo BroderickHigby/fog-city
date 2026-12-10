@@ -14,7 +14,7 @@ fn skeleton(t: Taxon, v: usize) -> super::skeleton::Skeleton {
     let sp = species(t);
     let card_m = Cards::for_flags(&ARBOR2).unwrap().of(t).card_m;
     let clearance = crate::eztree::EzData::get().unwrap().street.min_leaf_clearance_m;
-    grow2::grow(sp, v, card_m, clearance)
+    grow2::grow(sp, v, card_m, clearance, false)
 }
 
 #[test]
