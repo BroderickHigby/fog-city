@@ -115,23 +115,39 @@ beside it and again under `EO_CRITIC_DIR/photoref-backup/`.
   1 m and 4 m, backlight, overcast, aerial, trunk, blossom, bare winter,
   wet, night under a lamp) and the 13 species cards of the first set
   (`species`, `re-approve`). Every card pins `time_of_day`, `day_of_year`,
-  `weather`, `world_time_s` and `water_clock`, and says why (`_light`);
-  `_status` is `approved`, `candidate photo`, `needs photo` or
-  `re-approve`; `_subject_trees` are DataSF street-tree ids,
-  `_subject_points` latitude and longitude points; `_pose_source` says where
-  each number came from, and marks what is INFERRED. The two clips of the
-  table (wind, walk-through) are not stills and are not here.
+  `weather`, `world_time_s` and `water_clock`, and says why (`_light`).
+  `sky` is not pinned until an approved photograph's METAR names it:
+  eo-app draws the clear day's sky from the month's statistics of
+  `day_of_year` for game day 0 (`_light` says so). `_status` is `approved`,
+  `candidate photo`, `needs photo` or `re-approve`; every card names its
+  subject: `_subject_trees` are DataSF street-tree ids, `_subject_points`
+  latitude and longitude points, each with the `source` it stands for in
+  the data on disk (an OpenStreetMap green, a Golden Gate Park crown, a
+  surveyed lamp, kerb or tree, a surveyed building's wall, a peak of the
+  OpenStreetMap snapshot); `_pose_source` says where each number came from,
+  and marks what is INFERRED. The two clips of the table (wind,
+  walk-through) are not stills and are not here.
+- `cards/make_veg_cards.py`: writes that file from the data on disk
+  (public/data/sf, the deck table, the Dolores Park lamps the game draws,
+  the first set at its commit through `git show`, two peaks of the
+  OpenStreetMap snapshot in `external/osm`). `--write` writes it when every
+  card passes cards_check; `--check` exits 1 when the file differs from
+  what it writes. Edit the generator, never the file.
 - `cards_check.py`: before a capture, from the data on disk (no GPU): each
   pose's eye is above the surveyed ground and outside every surveyed
   footprint (`sf-city.json.gz`, `sf-footprints.json.gz`,
-  `sf-footprint-supplement.json`), each subject is in the 16:9 frame (trees
-  sized by the allometry as eo-data sizes them), a wrong tree id or species
-  fails, and the class holds (distance band, eight trees in a row, the
-  season's days, the weather, the sun: up in front of a backlight card and
-  on at least one subject crown past the surveyed buildings, past civil
-  twilight for night). `cards_check.py manifests DIR` checks a capture: no
-  refusing note, the resolved eye where the card puts it and above the
-  drawn ground, the subjects in the resolved frame. Exit 1 on any failure.
+  `sf-footprint-supplement.json`; the ground as eo-data loads it, roof
+  decks lowered), every card names a subject (the lawn cards' is their
+  ground measure), each subject is in the 16:9 frame (trees sized by the
+  allometry as eo-data sizes them) and its source still holds in the data,
+  a wrong tree id or species (genus and epithet) fails, and the class holds
+  (distance band, eight trees in a row, the season's days, the weather, the
+  sun: up in front of a backlight card and on at least one subject crown
+  past the surveyed buildings and ground, past civil twilight for night).
+  `cards_check.py manifests DIR` checks a capture: every card's manifest
+  there, no refusing note, the resolved eye where the card puts it and
+  above the drawn ground, an aerial's resolved range in its band, the
+  subjects in the resolved frame. Exit 1 on any failure.
 - `pose_from_photo.py`: EXIF to `geo_eye` and `_place`: GPS,
   `GPSImgDirection`, the vertical field of view from the 35 mm-equivalent
   focal length for the photo cut to the capture's aspect, the hour and day

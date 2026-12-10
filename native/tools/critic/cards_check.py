@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that every vegetation card frames its subject, from the data on disk (no GPU, no network).
 
-  cards_check.py [--cards FILE] [--data DIR] [--width 1920 --height 1080] [--only a,b] [--out FILE.json]
+  cards_check.py [--cards FILE] [--data DIR] [--width 1920 --height 1080] [--only a,b] [--no-decks] [--out FILE.json]
   cards_check.py manifests DIR [--cards FILE] [--data DIR] [--out FILE.json]   # after a capture
 
 Before a capture, for every card of a cards file (`cards/veg-cards.shots.json`):
@@ -14,15 +14,18 @@ Before a capture, for every card of a cards file (`cards/veg-cards.shots.json`):
   `sf-city.json.gz`, `sf-footprints.json.gz` and
   `sf-footprint-supplement.json` (whichever are on disk), below the
   building's recorded height;
-- every subject the card names is in the frame: `_subject_trees` are DataSF
-  street-tree ids (`sf-tree-sizes.json.gz`), each sized by the USDA Urban
-  Tree Database equations of `sf-tree-allometry.json` as eo-data
-  `TreeSizes::species_size` sizes it; `_subject_points` are latitude and
-  longitude points with a height above the ground. A subject is in the
-  frame when at least one of its points projects inside the 16:9 frame
-  (`--width`/`--height`) of the pose's vertical field of view; the share of
-  its points inside is reported. A tree whose species `_species` does not
-  name is a wrong id;
+- every card names a subject (the lawn cards' is their ground measure), and
+  every subject is in the frame: `_subject_trees` are DataSF street-tree ids
+  (`sf-tree-sizes.json.gz`), each sized by the USDA Urban Tree Database
+  equations of `sf-tree-allometry.json` as eo-data `TreeSizes::species_size`
+  sizes it; `_subject_points` are latitude and longitude points with a
+  height above the ground (or a [low, high] span), each with the `source`
+  in the data on disk it stands for (SUBJECT_SOURCES), which must still
+  hold it there. A subject is in the frame when at least one of its points
+  projects inside the 16:9 frame (`--width`/`--height`) of the pose's
+  vertical field of view; the share of its points inside is reported. A
+  tree whose species (genus and epithet; SPECIES_SYNONYMS) `_species` does
+  not name is a wrong id;
 - the card's class (`_class`, the card table of Docs/VEGETATION-PLAN.md
   section 2.2) holds: its distance band, a street row's eight trees, a
   season's dates, a night's sun, an overcast or wet card's weather.
@@ -33,16 +36,23 @@ not failures: the game moves some buildings off the streets, so a surveyed
 footprint is not always the drawn one (the capture's own manifest says
 whether the drawn eye is inside a drawn building).
 
-After a capture (`manifests DIR`): each card's manifest in DIR (eo-app
-`--shots` writes `<name>.json` beside the PNG) must carry none of the notes
-that refuse a capture (capture_round.BAD_NOTES), its resolved eye must stand
-where the card puts it, above the drawn ground, and the subjects must be in
-the frame of the camera eo-app resolved.
+After a capture (`manifests DIR`): every card has its manifest in DIR
+(eo-app `--shots` writes `<name>.json` beside the PNG; a missing one fails),
+which must carry none of the notes that refuse a capture
+(capture_round.BAD_NOTES); its resolved eye must stand where the card puts
+it, above the drawn ground, an aerial's resolved range must be in its band,
+and the subjects must be in the frame of the camera eo-app resolved.
 
 Every height here is game y on the surveyed ground (NAVD88 + the eo-data
-datum shift); the drawn street surface can stand up to about half a metre
-over it (sf-city.json `roadSurfaceLift`), which moves nothing in or out of a
-frame at these distances.
+datum shift) as eo-data `ElevationGrid::load` reads it with the game's
+defaults: the roof decks of `native/assets/sf-decks-v1.json` brought down to
+the streets' grade (eo-app's `--no-deck-ground` leaves them; `--no-decks`
+here), the ground plan and the heights at 1:1 (the `EO_GROUND_SCALE` and
+`EO_HEIGHT_SCALE` trials are not modelled). The drawn street surface can
+stand up to about half a metre over it (sf-city.json `roadSurfaceLift`),
+which moves nothing in or out of a frame at these distances. Sight lines (a
+subject behind a building, the sun on a crown) test the surveyed footprints
+at their recorded heights; the sun's ray also tests the surveyed ground.
 """
 
 import argparse
@@ -59,6 +69,11 @@ import common  # noqa: E402
 
 DEFAULT_CARDS = os.path.join(common.TOOLS, "cards", "veg-cards.shots.json")
 DEFAULT_DATA = os.path.join(common.REPO, "public", "data", "sf")
+# eo-data decks.rs FILE under native/assets (eo-app `--no-deck-ground` leaves the ground as surveyed).
+DEFAULT_DECKS = os.path.join(common.REPO, "native", "assets", "sf-decks-v1.json")
+DECKS_VERSION = "sf-decks-v1"
+# eo-data decks.rs OLD_TOLERANCE_CM: a deck cell's old height may differ from the grid's by this much.
+DECK_OLD_TOLERANCE_CM = 1.0
 
 # eo-data lib.rs: game y of NAVD88 zero, mean sea level in game y, the sea floor outside the grid.
 NAVD88_TO_GAME_Y = -(0.969 + 0.55)
@@ -86,6 +101,28 @@ GROUND_STEP_M = 0.01
 GROUND_REACH_M = 50.0
 # Buildings are indexed in square cells this wide (metres) for the eye and sight-line tests.
 BUILDING_CELL_M = 50.0
+# A subject point stands for a record of the data on disk when it is this close to it: half the
+# 0.1 m quantum of sf-city.json `streetPoints` plus the card's latitude and longitude rounded to
+# 1e-7 degree (1.1 cm), rounded up.
+POINT_MATCH_M = 0.07
+# A wall subject point stands outside its footprint, at most this far from the ring (INFERRED: the
+# generator puts it 0.25 m out so the sight line does not graze the wall it stands for; a metre holds
+# what grows at a wall's foot or on its face).
+WALL_REACH_M = 1.0
+# What a `_subject_points` entry's `source` may be, and what the check asks of the data on disk.
+SUBJECT_SOURCES = {
+    "green": "inside a polygon of sf-lots-parks.json.gz `greens` with this `osm` id and `green_kind`",
+    "green_centroid": "the area centroid of that green's largest polygon, within POINT_MATCH_M",
+    "park_crown": "a crown of golden-gate-park-canopy.bin.gz at whole metres `east_m`, `south_m`, its height the point's top",
+    "street_point": "a surveyed sf-city.json `streetPoints` feature of kind `feature` within POINT_MATCH_M",
+    "wall": "outside the footprint of surveyed building `building`, within WALL_REACH_M of its ring",
+    "osm_node": "an OpenStreetMap node of the snapshot named (external/osm, not the repository's data: not checked)",
+}
+# Classes whose subject is their ground measure: a card of these needs no named subject.
+GROUND_SUBJECT_CLASSES = ("lawn_1m", "lawn_4m")
+# Two names of one species (genus, epithet): Platanus x acerifolia is a synonym of the London plane
+# hybrid P. x hispanica; Cupressus macrocarpa is the Monterey cypress's name before Hesperocyparis.
+SPECIES_SYNONYMS = {("platanus", "acerifolia"): ("platanus", "hispanica"), ("cupressus", "macrocarpa"): ("hesperocyparis", "macrocarpa")}
 
 WET_WEATHER = ("drizzle", "light-rain", "sun-rain", "rain", "heavy-rain", "storm", "damp")
 
@@ -165,9 +202,11 @@ def plan_frame(data_dir=DEFAULT_DATA):
 
 
 class Elevation:
-    """sf-elevation.bin.gz read as eo-data `ElevationGrid::sample_surveyed` reads it (game y), rows decoded on demand."""
+    """sf-elevation.bin.gz read as eo-data `ElevationGrid::load` then `sample_surveyed` read it (game y), rows
+    decoded on demand: the deck table's cells (`decks`, eo-data decks.rs `apply`) written into the lidar plane,
+    the whole table refused (the ground as surveyed, `self.decks` says why) when its grid is not this one."""
 
-    def __init__(self, path):
+    def __init__(self, path, decks=None):
         raw = gzip.open(path, "rb").read() if path.endswith(".gz") else open(path, "rb").read()
         if raw[:4] != b"EOEL":
             raise Problem(f"{path}: not an elevation grid")
@@ -180,6 +219,50 @@ class Elevation:
         self.ox, self.oz, self.nodata = float(m["originX"]), float(m["originZ"]), m["nodata"]
         self.raw, self.body = raw, 8 + n
         self.planes = ({}, {})
+        # the highest surveyed ground (the header's), game y: a ray over it meets no ground
+        self.top_y = float(m["maxElevation"]) + NAVD88_TO_GAME_Y
+        self.deck_rows, self.decks = {}, {"file": None, "applied": False, "cells": 0}
+        if decks:
+            self._apply_decks(decks)
+
+    def _apply_decks(self, path):
+        """eo-data decks.rs `Table::parse` and `apply`: every cell's old height checked first, then all written."""
+        self.decks["file"] = os.path.basename(path)
+        if not os.path.exists(path):
+            self.decks["refused"] = "no table on disk: the ground as surveyed"
+            return
+        d = _load(path)
+        g = (d.get("meta") or {}).get("grid") or {}
+        why = None
+        if (d.get("meta") or {}).get("version") != DECKS_VERSION:
+            why = f"version {(d.get('meta') or {}).get('version')}, expected {DECKS_VERSION}"
+        elif g.get("version") != self.meta["version"]:
+            why = f"deck table for grid {g.get('version')}, the grid is {self.meta['version']}"
+        elif (abs(g.get("originX", math.inf) - self.ox) > 1e-6 or abs(g.get("originZ", math.inf) - self.oz) > 1e-6
+              or abs(g.get("cellSize", math.inf) - self.cell) > 1e-9 or g.get("width") != self.w or g.get("height") != self.h):
+            why = "the deck table's grid frame differs from the grid's"
+        cells = {}
+        for deck in [] if why else d.get("decks") or []:
+            for i, j, old, new in deck["cells"]:
+                if not (0 <= i < self.w and 0 <= j < self.h):
+                    why = f"deck {deck['name']}: cell ({i}, {j}) off the grid"
+                    break
+                have = self._row(0, j)[i]
+                if have is None or abs(have - old) > DECK_OLD_TOLERANCE_CM:
+                    why = f"deck {deck['name']}: cell ({i}, {j}) is {have} cm in the grid, {old} cm in the table"
+                    break
+                cells[(i, j)] = new
+            if why:
+                break
+        if why:
+            self.decks["refused"] = why + ": the ground as surveyed"
+            return
+        for (i, j), new in cells.items():
+            self.deck_rows.setdefault(j, []).append((i, new))
+            row = self.planes[0].get(j)
+            if row is not None:
+                row[i] = new
+        self.decks.update({"applied": True, "cells": len(cells)})
 
     def _row(self, plane, z):
         rows = self.planes[plane]
@@ -193,6 +276,8 @@ class Elevation:
                     continue
                 prev += v
                 out.append(prev)
+            for i, new in self.deck_rows.get(z, []) if plane == 0 else []:
+                out[i] = new
             rows[z] = out
         return rows[z]
 
@@ -254,8 +339,8 @@ def _eval_eq(e, x):
 class Trees:
     """sf-tree-sizes.json.gz (DataSF street trees, PDDL) with the allometry of sf-tree-allometry.json."""
 
-    def __init__(self, sizes_path, allometry_path):
-        d = _load(sizes_path)
+    def __init__(self, sizes, allometry_path):
+        d = sizes if isinstance(sizes, dict) else _load(sizes)
         self.meta = d["meta"]
         self.species = d["species"]
         self.alloc = d["speciesAllometry"]
@@ -303,15 +388,14 @@ def _median(v):
 
 
 class Buildings:
-    """Surveyed building footprints (x east, z south, metres) with heights, in a grid of BUILDING_CELL_M cells."""
+    """Surveyed building footprints (x east, z south, metres) with heights, in a grid of BUILDING_CELL_M cells.
+    `files`: (file name, its footprint rows) pairs."""
 
     def __init__(self, files):
-        self.items, self.grid, self.sources, self.tallest = [], {}, [], 0.0
-        for path, key in files:
-            if not os.path.exists(path):
-                continue
-            rows = _load(path).get(key) or []
-            self.sources.append({"file": os.path.basename(path), "footprints": len(rows)})
+        self.items, self.grid, self.sources, self.tallest, self.by_id = [], {}, [], 0.0, {}
+        for name, rows in files:
+            rows = rows or []
+            self.sources.append({"file": name, "footprints": len(rows)})
             for b in rows:
                 pts = b.get("points") or []
                 if len(pts) < 6 or b.get("height") is None:
@@ -321,6 +405,7 @@ class Buildings:
                 k = len(self.items)
                 self.tallest = max(self.tallest, float(b["height"]))
                 self.items.append((str(b.get("id")), float(b["height"]), (min(xs), min(zs), max(xs), max(zs)), ring))
+                self.by_id.setdefault(str(b.get("id")), []).append(k)
                 for gx in range(int(math.floor(min(xs) / BUILDING_CELL_M)), int(math.floor(max(xs) / BUILDING_CELL_M)) + 1):
                     for gz in range(int(math.floor(min(zs) / BUILDING_CELL_M)), int(math.floor(max(zs) / BUILDING_CELL_M)) + 1):
                         self.grid.setdefault((gx, gz), []).append(k)
@@ -338,14 +423,61 @@ class Buildings:
         return out
 
     def along(self, ax, az, bx, bz):
-        """Footprints whose cells the segment a-b passes (stepped at half a cell)."""
-        n = max(1, int(math.hypot(bx - ax, bz - az) / (BUILDING_CELL_M / 2)) + 1)
+        """Footprints registered in every cell the segment a-b passes (cells_along: each cell it enters, exactly)."""
         seen = set()
-        for i in range(n + 1):
-            t = i / n
-            for k in self.near(ax + (bx - ax) * t, az + (bz - az) * t):
-                seen.add(k)
+        for c in cells_along(ax, az, bx, bz, BUILDING_CELL_M):
+            seen.update(self.grid.get(c, ()))
         return seen
+
+
+def cells_along(ax, az, bx, bz, cell):
+    """The square cells (`cell` metres, floor(x / cell), floor(z / cell)) the segment a-b passes, in order: a grid
+    walk (Amanatides and Woo 1987, "A fast voxel traversal algorithm for ray tracing"). Where the segment passes a
+    cell's corner exactly, both cells beside the corner are given too."""
+    cx, cz = math.floor(ax / cell), math.floor(az / cell)
+    ex, ez = math.floor(bx / cell), math.floor(bz / cell)
+    dx, dz = bx - ax, bz - az
+    sx, sz = (1 if dx > 0 else -1), (1 if dz > 0 else -1)
+    tdx = abs(cell / dx) if dx else math.inf
+    tdz = abs(cell / dz) if dz else math.inf
+    tmx = (((cx + 1) * cell - ax) / dx if dx > 0 else (cx * cell - ax) / dx) if dx else math.inf
+    tmz = (((cz + 1) * cell - az) / dz if dz > 0 else (cz * cell - az) / dz) if dz else math.inf
+    out = [(cx, cz)]
+    steps = abs(ex - cx) + abs(ez - cz)
+    while steps > 0:
+        if tmx < tmz:
+            cx, tmx, steps = cx + sx, tmx + tdx, steps - 1
+        elif tmz < tmx:
+            cz, tmz, steps = cz + sz, tmz + tdz, steps - 1
+        else:
+            out += [(cx + sx, cz), (cx, cz + sz)]
+            cx, cz, tmx, tmz, steps = cx + sx, cz + sz, tmx + tdx, tmz + tdz, steps - 2
+        out.append((cx, cz))
+    return out
+
+
+def _ring_distance(ring, x, z):
+    """Metres from (x, z) to a closed ring's nearest edge."""
+    best = math.inf
+    for (ax, az), (bx, bz) in zip(ring, ring[1:] + ring[:1]):
+        vx, vz = bx - ax, bz - az
+        l2 = vx * vx + vz * vz
+        t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((x - ax) * vx + (z - az) * vz) / l2))
+        best = min(best, math.hypot(ax + vx * t - x, az + vz * t - z))
+    return best
+
+
+def _area_centroid(ring):
+    """(area, x, z) of a closed ring (the shoelace formula; the area unsigned)."""
+    a = cx = cz = 0.0
+    for (xa, za), (xb, zb) in zip(ring, ring[1:] + ring[:1]):
+        k = xa * zb - xb * za
+        a += k
+        cx += (xa + xb) * k
+        cz += (za + zb) * k
+    if a == 0:
+        return 0.0, ring[0][0], ring[0][1]
+    return abs(a) / 2.0, cx / (3.0 * a), cz / (3.0 * a)
 
 
 def _inside(ring, x, z):
@@ -373,25 +505,68 @@ def _seg_t(ax, az, bx, bz, cx, cz, dx, dz):
 
 
 class Data:
-    """The data a check reads, from DIR (public/data/sf)."""
+    """The data a check reads, from DIR (public/data/sf); `decks`: the roof-deck table (None: the ground as surveyed)."""
 
-    def __init__(self, data_dir=DEFAULT_DATA):
+    def __init__(self, data_dir=DEFAULT_DATA, decks=DEFAULT_DECKS):
         self.dir = data_dir
-        p = lambda f: os.path.join(data_dir, f)
-        meta = _load(p("sf-tree-sizes.json.gz"))["meta"]["frame"] if os.path.exists(p("sf-tree-sizes.json.gz")) else None
-        if meta is None:
+        p = self.path
+        if not os.path.exists(p("sf-tree-sizes.json.gz")):
             raise Problem(f"{data_dir}: no sf-tree-sizes.json.gz")
+        sizes = _load(p("sf-tree-sizes.json.gz"))
+        meta = sizes["meta"]["frame"]
         self.frame = Frame(meta["centerLat"], meta["centerLon"], meta["metersPerDegreeLat"], meta["metersPerDegreeLon"])
-        self.elevation = Elevation(p("sf-elevation.bin.gz"))
+        self.elevation = Elevation(p("sf-elevation.bin.gz"), decks)
         em = self.elevation.meta
         if (em["center"]["lat"], em["center"]["lon"]) != (meta["centerLat"], meta["centerLon"]):
             raise Problem("the elevation grid and the tree list name different frames")
-        self.trees = Trees(p("sf-tree-sizes.json.gz"), p("sf-tree-allometry.json"))
-        self.buildings = Buildings([(p("sf-city.json.gz"), "detailBuildings"), (p("sf-footprints.json.gz"), "detailBuildings"),
-                                    (p("sf-footprint-supplement.json"), "buildings")])
+        self.trees = Trees(sizes, p("sf-tree-allometry.json"))
+        self.city = _load(p("sf-city.json.gz")) if os.path.exists(p("sf-city.json.gz")) else None
+        files = [("sf-city.json.gz", (self.city or {}).get("detailBuildings"))] if self.city else []
+        for f, key in (("sf-footprints.json.gz", "detailBuildings"), ("sf-footprint-supplement.json", "buildings")):
+            if os.path.exists(p(f)):
+                files.append((f, _load(p(f)).get(key)))
+        self.buildings = Buildings(files)
+        self._greens = self._crowns = None
+        self._street = {}
+
+    def path(self, f):
+        return os.path.join(self.dir, f)
 
     def ground(self, x, z):
         return self.elevation.sample(x, z)
+
+    def greens(self):
+        """sf-lots-parks.json.gz `greens` by OpenStreetMap id: [(kind, ring, holes)] (several where a relation is cut)."""
+        if self._greens is None:
+            self._greens = {}
+            if os.path.exists(self.path("sf-lots-parks.json.gz")):
+                for g in _load(self.path("sf-lots-parks.json.gz")).get("greens") or []:
+                    ring = list(zip(g["polygon"][0::2], g["polygon"][1::2]))
+                    holes = [list(zip(h[0::2], h[1::2])) for h in g.get("holes") or []]
+                    self._greens.setdefault(g["osm"], []).append((g["kind"], ring, holes))
+        return self._greens
+
+    def park_crowns(self):
+        """golden-gate-park-canopy.bin.gz (EOC2): {(east m, south m): (height m, major radius m, minor radius m)}."""
+        if self._crowns is None:
+            self._crowns = {}
+            path = self.path("golden-gate-park-canopy.bin.gz")
+            if os.path.exists(path):
+                raw = gzip.open(path, "rb").read()
+                if raw[:4] != b"EOC2":
+                    raise Problem(f"{path}: not a crown table (EOC2)")
+                for i in range(struct.unpack_from("<I", raw, 4)[0]):
+                    e, s, h, ma, mi, _hd, _src = struct.unpack_from("<hhHHHHB", raw, 8 + 13 * i)
+                    self._crowns[(e, s)] = (h / 10.0, ma / 10.0, mi / 10.0)
+        return self._crowns
+
+    def street_points(self, feature):
+        """sf-city.json `streetPoints` features of one kind: [(x, z, attribute code)]."""
+        if feature not in self._street:
+            f = (((self.city or {}).get("streetPoints") or {}).get("features") or {}).get(feature) or {}
+            xz, attr = f.get("xz") or [], f.get("attr") or ""
+            self._street[feature] = [(xz[2 * i], xz[2 * i + 1], attr[i] if i < len(attr) else "-") for i in range(len(xz) // 2)]
+        return self._street[feature]
 
 
 # ---------------------------------------------------------------------------
@@ -457,7 +632,7 @@ class Camera:
 
 def pose_of(card, data, aspect):
     """The card's camera on the surveyed ground and a description of its pose. Raises Problem."""
-    fr, el = data.frame, data.elevation
+    fr = data.frame
     if "geo_eye" in card:
         g = card["geo_eye"]
         for k in ("lat", "lon", "height_m", "heading"):
@@ -517,11 +692,70 @@ def tree_points(t, ground, cam):
     return pts
 
 
+def binomial(name):
+    """(genus, epithet) of a scientific name, lower case: a hybrid's "x" skipped, a cultivar ('Green Gem'),
+    variety or common name after "::" dropped; the epithet None for a genus alone or "spp."; synonyms mapped."""
+    sci = name.split("::")[0].strip().lower().replace("\u00d7", " x ")
+    toks = [t for t in sci.split() if t not in ("x",)]
+    if not toks:
+        return None, None
+    genus = toks[0]
+    ep = toks[1] if len(toks) > 1 and not toks[1].startswith(("'", '"')) and toks[1] not in ("spp", "spp.", "sp", "sp.") else None
+    return SPECIES_SYNONYMS.get((genus, ep), (genus, ep))
+
+
 def _species_match(species, wanted):
-    """A list species ("Platanus x hispanica :: Sycamore, London Plane") against names ("Platanus x acerifolia"): same genus."""
-    sci = species.split("::")[0].strip().lower()
-    genus = sci.split(" ")[0] if sci else ""
-    return any(genus and genus == w.strip().lower().split(" ")[0] for w in wanted)
+    """A list species ("Platanus x hispanica :: Sycamore, London Plane", "Ficus microcarpa nitida 'Green Gem'")
+    against the card's names ("Platanus x acerifolia"): the same genus and epithet (a name without an
+    epithet asks the genus only)."""
+    g, e = binomial(species)
+    for w in wanted:
+        wg, we = binomial(w)
+        if g and g == wg and (we is None or e == we):
+            return True
+    return False
+
+
+def source_problem(data, src, x, z, hs):
+    """Why a subject point's `source` no longer holds in the data on disk (None: it holds, or is not checkable)."""
+    kind = (src or {}).get("kind")
+    if kind not in SUBJECT_SOURCES:
+        return f"source kind {kind!r} is not one of {sorted(SUBJECT_SOURCES)}"
+    if kind in ("green", "green_centroid"):
+        polys = data.greens().get(src.get("osm"))
+        if not polys:
+            return f"no green {src.get('osm')} in sf-lots-parks.json.gz"
+        if kind == "green":
+            if not any(k == src.get("green_kind") and _inside(ring, x, z) and not any(_inside(h, x, z) for h in holes) for k, ring, holes in polys):
+                return f"not inside the {src.get('green_kind')} green {src.get('osm')}"
+        else:
+            _a, cx, cz = max(_area_centroid(ring) for _k, ring, _h in polys)
+            if math.hypot(cx - x, cz - z) > POINT_MATCH_M:
+                return f"{math.hypot(cx - x, cz - z):.2f} m from the area centroid of green {src.get('osm')}"
+    elif kind == "park_crown":
+        c = data.park_crowns().get((src.get("east_m"), src.get("south_m")))
+        if c is None:
+            return f"no Golden Gate Park crown at ({src.get('east_m')}, {src.get('south_m')})"
+        if math.hypot(src["east_m"] - x, src["south_m"] - z) > POINT_MATCH_M:
+            return f"{math.hypot(src['east_m'] - x, src['south_m'] - z):.2f} m from its crown"
+        if abs(hs[1] - c[0]) > 0.05:
+            return f"its top {hs[1]} m is not the crown's height {c[0]} m"
+    elif kind == "street_point":
+        pts = data.street_points(src.get("feature"))
+        d = min((math.hypot(px - x, pz - z) for px, pz, _a in pts), default=math.inf)
+        if d > POINT_MATCH_M:
+            return f"no surveyed {src.get('feature')} within {POINT_MATCH_M} m (the nearest {d:.2f} m)"
+    elif kind == "wall":
+        ks = data.buildings.by_id.get(str(src.get("building")))
+        if not ks:
+            return f"no surveyed building {src.get('building')}"
+        rings = [data.buildings.items[k][3] for k in ks]
+        if any(_inside(r, x, z) for r in rings):
+            return f"inside building {src.get('building')}"
+        d = min(_ring_distance(r, x, z) for r in rings)
+        if d > WALL_REACH_M:
+            return f"{d:.2f} m from building {src.get('building')}'s wall (at most {WALL_REACH_M} m)"
+    return None
 
 
 def hidden_by(data, cam, p):
@@ -545,6 +779,25 @@ def blocked_between(data, a, p):
             g = data.ground(x, z)
             if g is not None and ay + (by - ay) * t < g + h:
                 return bid
+    return None
+
+
+def terrain_toward_sun(data, c, alt_deg, az_deg):
+    """Horizontal metres from `c` toward the sun (altitude, azimuth) to the first surveyed ground over the ray,
+    stepped at the elevation grid's cell until the ray climbs over its highest ground or leaves it (None: clear)."""
+    if alt_deg <= 0.0:
+        return 0.0
+    el = data.elevation
+    rise = math.tan(math.radians(alt_deg))
+    ux, uz = math.sin(math.radians(az_deg)), -math.cos(math.radians(az_deg))
+    s = el.cell
+    while c[1] + s * rise <= el.top_y:
+        g = data.ground(c[0] + ux * s, c[2] + uz * s)
+        if g is None:
+            return None
+        if g > c[1] + s * rise:
+            return s
+        s += el.cell
     return None
 
 
@@ -657,10 +910,24 @@ def check_card(card, data, aspect=16 / 9.0, cam=None, pose=None):
         s = {"point": sp.get("what"), "horizontal_m": round(math.hypot(x - ex, z - ez), 2), **frame_subject(data, cam, pts)}
         if not s["in_frame"]:
             res["problems"].append(f"subject point {sp.get('what')} is not in the frame")
+        if s.get("hidden_by_building"):
+            res["warnings"].append(f"subject point {sp.get('what')} is in the frame, but surveyed building {s['hidden_by_building']} stands between it and the eye")
+        if "source" not in sp:
+            res["problems"].append(f"subject point {sp.get('what')} names no source in the data on disk")
+        else:
+            s["source"] = sp["source"]["kind"] if isinstance(sp["source"], dict) else sp["source"]
+            why = source_problem(data, sp["source"] if isinstance(sp["source"], dict) else {"kind": sp["source"]}, x, z, hs)
+            if why:
+                res["problems"].append(f"subject point {sp.get('what')}: {why}")
+            elif s["source"] == "osm_node":
+                res["warnings"].append(f"subject point {sp.get('what')}: an OpenStreetMap node outside the repository's data, not checked")
         first_dist.setdefault("point", s)
         res["subjects"].append(s)
     if not card.get("_subject_trees") and not card.get("_subject_points"):
-        res["warnings"].append("no subject on record: framing not checked")
+        if card.get("_class") in GROUND_SUBJECT_CLASSES:
+            res["warnings"].append("no subject on record: the ground measure frames the lawn")
+        else:
+            res["problems"].append("no subject on record (_subject_trees or _subject_points): nothing to frame")
 
     # the class
     band, measure = cls.get("band"), cls.get("measure")
@@ -724,13 +991,16 @@ def check_card(card, data, aspect=16 / 9.0, cam=None, pose=None):
                     r = t["size"][0] / 2.0
                     c = (t["x"], g + max(r, t["size"][1] - r), t["z"])
                     by = blocked_between(data, c, (c[0] + sx * ray, c[1] + sy * ray, c[2] + sz * ray))
-                    s["sun_on_crown"] = by is None
+                    hill = None if by is not None else terrain_toward_sun(data, c, alt, az)
+                    s["sun_on_crown"] = by is None and hill is None
                     if by is not None:
                         s["sun_blocked_by"] = by
-                    lit.append(by is None)
+                    elif hill is not None:
+                        s["sun_blocked_by"] = f"the surveyed ground {hill:.0f} m toward the sun"
+                    lit.append(s["sun_on_crown"])
                 res["measures"]["sunlit_subjects"] = sum(lit)
                 if lit and not any(lit):
-                    res["problems"].append(f"{cls['what']}: surveyed buildings shade every subject crown from the sun")
+                    res["problems"].append(f"{cls['what']}: surveyed buildings or ground shade every subject crown from the sun")
             if cls["sun"] == "night" and alt >= CIVIL_TWILIGHT_DEG:
                 res["problems"].append(f"{cls['what']}: the sun is {alt:.1f} deg up, not past civil twilight ({CIVIL_TWILIGHT_DEG} deg)")
     return res
@@ -756,8 +1026,19 @@ def check_manifest(card, m, data):
         cam = camera_of_manifest(m)
     except Problem as e:
         return {"name": card.get("name"), "problems": [str(e)], "warnings": [], "subjects": [], "measures": {}}
-    eg = (m.get("resolved") or {}).get("eye_geodetic") or {}
-    res = check_card(card, data, cam.aspect, cam=cam, pose={"kind": "resolved", "eye_geodetic": eg})
+    r = m.get("resolved") or {}
+    eg = r.get("eye_geodetic") or {}
+    pose = {"kind": "resolved", "eye_geodetic": eg}
+    g = card.get("geo") or (card if "lat" in card and "lon" in card and "geo_eye" not in card else None)
+    if g and all(isinstance(g.get(k), (int, float)) for k in ("lat", "lon", "alt")):
+        # an aerial's range as eo-app resolved it (the camera to its look-at target), else from the resolved eye to the card's target
+        tx, tz = data.frame.xz(g["lat"], g["lon"])
+        target = (tx, g["alt"] + SEA_LEVEL_Y, tz)
+        if isinstance(r.get("distance_to_look_at_m"), (int, float)):
+            pose.update({"range_m": round(r["distance_to_look_at_m"], 3), "range_from": "resolved distance_to_look_at_m"})
+        else:
+            pose.update({"range_m": round(math.dist(cam.eye, target), 3), "range_from": "the resolved eye to the card's target (city plan frame)"})
+    res = check_card(card, data, cam.aspect, cam=cam, pose=pose)
     for n in m.get("notes") or []:
         if any(b in n for b in capture_round.BAD_NOTES):
             res["problems"].append(f"capture note: {n}")
@@ -775,6 +1056,21 @@ def check_manifest(card, m, data):
         if above <= 0.0:
             res["problems"].append(f"the resolved eye is {-above:.2f} m under the drawn ground")
     return res
+
+
+def check_manifests(cards, folder, data):
+    """check_manifest for every card; a card with no `<name>.json` in `folder` fails (a capture that lost it)."""
+    if not os.path.isdir(folder):
+        raise Problem(f"no folder {folder}")
+    results = []
+    for c in cards:
+        mp = os.path.join(folder, c["name"] + ".json")
+        if os.path.exists(mp):
+            results.append(check_manifest(c, common.load_json(mp), data))
+        else:
+            results.append({"name": c.get("name"), "class": c.get("_class"), "status": c.get("_status"), "subjects": [], "measures": {}, "warnings": [],
+                            "problems": [f"no manifest {c['name']}.json in {folder}: the card was not captured"]})
+    return results
 
 
 # ---------------------------------------------------------------------------
@@ -821,21 +1117,16 @@ def main(argv=None):
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--height", type=int, default=1080)
     ap.add_argument("--only")
+    ap.add_argument("--no-decks", action="store_true", help="the ground as surveyed, as eo-app --no-deck-ground draws it")
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     try:
         cards = load_cards(a.cards, [s for s in (a.only or "").split(",") if s])
-        data = Data(a.data)
+        data = Data(a.data, None if a.no_decks else DEFAULT_DECKS)
         if a.mode == "manifests":
             if not a.dir:
                 raise Problem("manifests DIR")
-            results = []
-            for c in cards:
-                mp = os.path.join(a.dir, c["name"] + ".json")
-                if os.path.exists(mp):
-                    results.append(check_manifest(c, common.load_json(mp), data))
-            if not results:
-                raise Problem(f"no card manifests in {a.dir}")
+            results = check_manifests(cards, a.dir, data)
         else:
             results = [check_card(c, data, a.width / float(a.height)) for c in cards]
     except (Problem, common.Refused) as e:
@@ -844,7 +1135,7 @@ def main(argv=None):
     if a.out:
         common.check_outside_worktrees(a.out, "--out")
         common.save_json(a.out, {"cards_file": os.path.basename(a.cards), "cards_sha256": common.sha256_file(a.cards), "mode": a.mode,
-                                 "buildings": data.buildings.sources, "made": common.now_iso(), "results": results})
+                                 "buildings": data.buildings.sources, "decks": data.elevation.decks, "made": common.now_iso(), "results": results})
     return 1 if bad else 0
 
 

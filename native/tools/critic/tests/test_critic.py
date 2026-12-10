@@ -1042,6 +1042,31 @@ class NoiseTests(TempDirs):
             metrics.cmd_round(argparse.Namespace(round_id=rid, max_edge=960, noise=np_))
 
 
+class CardsGeometryTests(unittest.TestCase):
+    """cards_check's geometry, no data."""
+
+    def test_grid_walk_finds_a_corner_cell(self):
+        # the segment cuts cell (0, -1) at its corner, between half-cell steps
+        self.assertEqual(cards_check.cells_along(40.0, 10.0, 60.0, -12.0, 50.0), [(0, 0), (0, -1), (1, -1)])
+        b = cards_check.Buildings([("t", [{"id": "corner", "height": 10.0, "points": [49.0, -0.9, 49.9, -0.9, 49.9, -0.1, 49.0, -0.1]}])])
+        self.assertEqual([b.items[k][0] for k in b.along(40.0, 10.0, 60.0, -12.0)], ["corner"])
+        self.assertEqual(cards_check.cells_along(10.0, 10.0, 20.0, 20.0, 50.0), [(0, 0)])
+        # every cell a dense march passes is in the walk
+        rng = random.Random(5)
+        for _ in range(200):
+            ax, az, bx, bz = (rng.uniform(-300.0, 300.0) for _ in range(4))
+            walk = set(cards_check.cells_along(ax, az, bx, bz, 50.0))
+            for i in range(1001):
+                t = i / 1000.0
+                self.assertIn((math.floor((ax + (bx - ax) * t) / 50.0), math.floor((az + (bz - az) * t) / 50.0)), walk)
+
+    def test_ring_helpers(self):
+        sq = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+        self.assertEqual(cards_check._area_centroid(sq), (100.0, 5.0, 5.0))
+        self.assertAlmostEqual(cards_check._ring_distance(sq, 12.0, 5.0), 2.0)
+        self.assertAlmostEqual(cards_check._ring_distance(sq, 5.0, 4.0), 4.0)
+
+
 class CardsCheckTests(unittest.TestCase):
     """cards_check on the data on disk (public/data/sf) and the v2 cards."""
 
@@ -1093,7 +1118,7 @@ class CardsCheckTests(unittest.TestCase):
         self.assertTrue(any("game metres" in p for p in r["problems"]))
 
     def test_class_rules(self):
-        self.assertTrue(any("not past civil twilight" in p for p in self.check(self.card("veg-night-lamp-market", time_of_day=12.0))["problems"]))
+        self.assertTrue(any("not past civil twilight" in p for p in self.check(self.card("veg-night-lamp-dolores", time_of_day=12.0))["problems"]))
         self.assertTrue(any("day_of_year 150 is not 1-31" in p for p in self.check(self.card("veg-bare-january", day_of_year=150))["problems"]))
         self.assertTrue(any("weather 'clear'" in p for p in self.check(self.card("veg-overcast-row", weather="clear"))["problems"]))
         self.assertTrue(any("weather 'clear'" in p for p in self.check(self.card("veg-wet-market", weather="clear"))["problems"]))
@@ -1129,6 +1154,100 @@ class CardsCheckTests(unittest.TestCase):
         bad = copy.deepcopy(m)
         bad["resolved"]["eye_geodetic"]["above_drawn_ground_m"] = -0.3
         self.assertTrue(any("under the drawn ground" in p for p in cards_check.check_manifest(c, bad, self.data)["problems"]))
+        # the aerial: its range from the resolved camera (eo-app's distance_to_look_at_m, else the eye to the card's target)
+        a = self.cards["veg-aerial-panhandle"]
+        cam, _pose = cards_check.pose_of(a, self.data, 16 / 9.0)
+        ma = {"width": 1920, "height": 1080, "notes": [], "resolved": {"eye": list(cam.eye), "yaw_deg": cam.yaw, "pitch_deg": cam.pitch, "fov_y_deg": cam.vfov,
+                                                                      "aspect": 16 / 9.0, "eye_geodetic": {"above_drawn_ground_m": 180.0}}}
+        r = cards_check.check_manifest(a, ma, self.data)
+        self.assertEqual(r["problems"], [])
+        self.assertAlmostEqual(r["measures"]["distance_m"]["value"], 250.0, places=2)
+        ma["resolved"]["distance_to_look_at_m"] = 400.0
+        self.assertTrue(any("range distance 400.0 m is outside 150.0-300.0 m" in p for p in cards_check.check_manifest(a, ma, self.data)["problems"]))
+        # a card that lost its manifest fails
+        tmp = tempfile.mkdtemp(prefix="eo-cards-manifests-")
+        try:
+            common.save_json(os.path.join(tmp, "veg-row-market.json"), m)
+            rs = cards_check.check_manifests([c, self.cards["veg-lawn-1m"]], tmp, self.data)
+            self.assertEqual(rs[0]["problems"], [])
+            self.assertTrue(any("no manifest veg-lawn-1m.json" in p for p in rs[1]["problems"]))
+            self.assertEqual(cards_check.main(["manifests", tmp, "--only", "veg-row-market,veg-lawn-1m"]), 1)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_every_card_names_a_subject(self):
+        self.assertTrue(any("no subject on record" in p for p in self.check(self.card("veg-park-interior", _subject_points=[]))["problems"]))
+        self.assertTrue(any("no subject on record" in p for p in self.check(self.card("veg-front-gardens", _subject_points=[]))["problems"]))
+        # the lawn cards' subject is their ground measure
+        self.assertEqual(self.check(self.card("veg-lawn-1m", _subject_points=[]))["problems"], [])
+        sp = copy.deepcopy(self.cards["veg-park-interior"]["_subject_points"][0])
+        del sp["source"]
+        self.assertTrue(any("names no source" in p for p in self.check(self.card("veg-park-interior", _subject_points=[sp]))["problems"]))
+
+    def test_subject_sources_hold_in_the_data(self):
+        def problems(name, i, east=0.0, south=0.0, top=None, **src):
+            c = copy.deepcopy(self.cards[name])
+            sp = c["_subject_points"][i]
+            x, z = self.data.frame.xz(sp["lat"], sp["lon"])
+            sp["lat"], sp["lon"] = self.data.frame.latlon(x + east, z + south)
+            sp["source"].update(src)
+            if top is not None:
+                sp["height_m"] = [0.0, top]
+            return self.check(c)["problems"]
+        self.assertTrue(any("not inside the wood green way/16751151" in p for p in problems("veg-park-interior", 0, osm="way/16751151")))
+        self.assertTrue(any("no green way/1 " in p for p in problems("veg-park-interior", 0, osm="way/1")))
+        self.assertTrue(any("from the area centroid" in p for p in problems("veg-aerial-panhandle", 0, east=1.0)))
+        crown = self.cards["veg-forest-edge"]["_subject_points"][0]["source"]
+        self.assertTrue(any("no Golden Gate Park crown" in p for p in problems("veg-forest-edge", 0, east_m=crown["east_m"] + 1)))
+        self.assertTrue(any("is not the crown's height" in p for p in problems("veg-forest-edge", 0, top=1.0)))
+        self.assertTrue(any("no surveyed streetLamp within" in p for p in problems("veg-night-lamp-dolores", 0, east=1.0)))
+        self.assertTrue(any("no surveyed kerb within" in p for p in problems("veg-kerb-weeds", 0, south=0.5)))
+        self.assertTrue(any("wall (at most" in p for p in problems("veg-ivy-walls", 0, east=3.0, south=3.0)))
+        self.assertTrue(any("no surveyed building nope" in p for p in problems("veg-ivy-walls", 0, building="nope")))
+        self.assertTrue(any("source kind 'tree'" in p for p in problems("veg-ivy-walls", 0, kind="tree")))
+
+    def test_species_is_genus_and_epithet(self):
+        b, m = cards_check.binomial, cards_check._species_match
+        self.assertEqual(b("Platanus x hispanica :: Sycamore, London Plane"), ("platanus", "hispanica"))
+        self.assertEqual(b("Platanus x acerifolia"), ("platanus", "hispanica"))
+        self.assertEqual(b("Cupressus macrocarpa"), ("hesperocyparis", "macrocarpa"))
+        self.assertEqual(b("Ficus microcarpa nitida 'Green Gem' :: Indian Laurel Fig Tree 'Green Gem'"), ("ficus", "microcarpa"))
+        self.assertEqual(b("Prunus spp :: Plum"), ("prunus", None))
+        self.assertTrue(m("Prunus serrulata 'Kwanzan' :: Kwanzan Flowering Cherry", ["Prunus serrulata"]))
+        self.assertFalse(m("Prunus cerasifera :: Cherry Plum", ["Prunus serrulata"]))
+        self.assertFalse(m("Prunus spp :: Plum", ["Prunus serrulata"]))
+        self.assertTrue(m("Prunus cerasifera :: Cherry Plum", ["Prunus"]))
+        # a plum among the blossom row's cherries is a wrong id
+        tr = self.data.trees
+        plum = min(t for t, i in tr.index.items() if b(tr.species[tr.sp[i]]) == ("prunus", "cerasifera"))
+        r = self.check(self.card("veg-blossom-hayes", _subject_trees=self.cards["veg-blossom-hayes"]["_subject_trees"] + [plum]))
+        self.assertTrue(any(f"tree {plum} is Prunus cerasifera" in p for p in r["problems"]), r["problems"])
+
+    def test_roof_decks_come_down(self):
+        """The ground as eo-data loads it: Moscone Center South's roof deck at the streets' grade (eo-data decks.rs test)."""
+        self.assertTrue(self.data.elevation.decks["applied"])
+        path = os.path.join(common.REPO, "public", "data", "sf", "sf-elevation.bin.gz")
+        flat = cards_check.Elevation(path)
+        x, z = self.data.frame.xz(37.78325, -122.40121)
+        self.assertGreater(flat.sample(x, z) - self.data.elevation.sample(x, z), 4.0)
+        tmp = tempfile.mkdtemp(prefix="eo-decks-")
+        try:
+            t = common.load_json(cards_check.DEFAULT_DECKS)
+            t["meta"]["grid"]["width"] += 1
+            common.save_json(os.path.join(tmp, "decks.json"), t)
+            other = cards_check.Elevation(path, os.path.join(tmp, "decks.json"))
+            self.assertFalse(other.decks["applied"])
+            self.assertIn("frame differs", other.decks["refused"])
+            self.assertEqual(other.sample(x, z), flat.sample(x, z))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_sun_ray_meets_the_hills(self):
+        x, z = self.data.frame.xz(37.7533227, -122.4474225)  # Twin Peaks' north summit
+        low = (x + 300.0, self.data.ground(x + 300.0, z) + 1.0, z)
+        self.assertIsNotNone(cards_check.terrain_toward_sun(self.data, low, 3.0, 270.0))
+        top = (x, self.data.ground(x, z) + 1.0, z)
+        self.assertIsNone(cards_check.terrain_toward_sun(self.data, top, 60.0, 180.0))
 
     def test_command_line(self):
         tmp = tempfile.mkdtemp(prefix="eo-cards-check-")
@@ -1137,7 +1256,7 @@ class CardsCheckTests(unittest.TestCase):
             self.assertEqual(cards_check.main(["--only", "veg-row-market,veg-hill-twinpeaks", "--out", out]), 0)
             self.assertEqual([r["name"] for r in common.load_json(out)["results"]], ["veg-row-market", "veg-hill-twinpeaks"])
             bad = os.path.join(tmp, "bad.shots.json")
-            common.save_json(bad, [self.card("veg-night-lamp-market", time_of_day=12.0)])
+            common.save_json(bad, [self.card("veg-night-lamp-dolores", time_of_day=12.0)])
             self.assertEqual(cards_check.main(["--cards", bad]), 1)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
