@@ -997,7 +997,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--canopy-light`, eo-render canopy.rs) the trees' crowns over the ground; off by default everywhere
             "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             // (plan LI5.4; opt-in) the crowns' map with measured optics and the corridor palms (eo-look light_truth)
-            "--canopy-shade" => a.look.canopy_light = true,
+            // (`--no-canopy-shade` anywhere on the line keeps the frame before: eo-look light_truth reads the same)
+            "--canopy-shade" => a.look.canopy_light |= !raw.iter().any(|s| s == "--no-canopy-shade"),
             "--no-canopy-shade" => {}
             // weather (a preset or the shared schedule) and the stage switches.
             "--weather" => {
