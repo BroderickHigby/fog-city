@@ -95,6 +95,48 @@ pub fn post_fix_cache_tag() -> &'static str {
     if post_fix() { "victorian-post-fix-v1" } else { "" }
 }
 
+/// `--victorian-clad-basement` state: 0 unset (read `EO_VICTORIAN_CLAD_BASEMENT`), 1 off, 2 on.
+static CLAD_BASEMENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// `--no-victorian-clad-basement` (on by default): the raised basement under a
+/// Victorian's street fronts (the plinth from the ground up to the main floor,
+/// `floorLevel`) is clad in the house's own wall finish and paint, as the
+/// storeys over it are. Off restores the bare cast-stone plinth, drawn as a
+/// board-formed concrete wall (frontage before frames, defect 2), for A/B.
+///
+/// References: the raised basement is a defining San Francisco Victorian
+/// trait (Duboce Park Landmark District designation 2011.0683L; SF Preservation
+/// Bulletin 18), and three open photographs show it sided like the floors over
+/// it, down to the walk or the yard: 1239-1245 Scott St (Wikimedia Commons,
+/// Sanfranman59, CC BY-SA 4.0; a garage door cut into the sided basement),
+/// Victorians in Noe Valley (Commons, Yaman32, CC BY-SA 3.0; siding under the
+/// stair) and the Westerfeld House on Fulton St (HABS CA-2218-1, public
+/// domain). No size changes, only the plinth's slot. Until eo-app wires the
+/// flag (frontage J1), `EO_VICTORIAN_CLAD_BASEMENT=off` turns it off.
+pub fn set_clad_basement(on: bool) {
+    CLAD_BASEMENT.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the raised basement is clad in the wall finish.
+pub fn clad_basement() -> bool {
+    match CLAD_BASEMENT.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => std::env::var("EO_VICTORIAN_CLAD_BASEMENT").map(|v| v != "off").unwrap_or(true),
+    }
+}
+
+/// The cladding's tag for the kit tile cache key (`rules_cache_tag`; empty off).
+pub fn clad_basement_cache_tag() -> &'static str {
+    if clad_basement() { "victorian-clad-basement-v1" } else { "" }
+}
+
+/// The slot a street front's plinth (the raised basement) is drawn in: the
+/// wall's with the cladding on; off, none (elevation.rs falls back to `base`).
+fn basement_slot(clad: bool) -> Option<&'static str> {
+    clad.then_some("wall")
+}
+
 fn pick<'a>(random: &mut Rng, list: &[&'a str]) -> &'a str {
     list[(list.len() - 1).min((random.next() * list.len() as f64).floor() as usize)]
 }
@@ -286,6 +328,10 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
         });
         if with_entry {
             set(&mut e, "bays", json!(bays.clone()));
+        }
+        // (`--victorian-clad-basement`) the raised basement under a street front in the wall's finish
+        if let Some(slot) = basement_slot(clad_basement()) {
+            set(&mut e, "plinthSlot", json!(slot));
         }
         e
     };

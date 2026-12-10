@@ -60,6 +60,7 @@ pub fn rules_cache_tag() -> String {
         relief::cache_tag(),
         garages::cache_tag(),
         archetypes::victorian_row::post_fix_cache_tag().to_string(),
+        archetypes::victorian_row::clad_basement_cache_tag().to_string(),
     ]
     .into_iter()
     .filter(|t| !t.is_empty())
