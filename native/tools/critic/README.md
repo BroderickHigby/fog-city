@@ -144,6 +144,29 @@ beside it and again under `EO_CRITIC_DIR/photoref-backup/`.
   per eye offset, rotations by exact reprojection. A `geo_eye` card moves
   its latitude and longitude by the city's plan frame.
 
+## Noise floor
+
+```sh
+python3 -I capture_round.py noise --round N                 # noise-warmup (discarded), noise-a, noise-b, noise-c
+python3 -I metrics.py noise A.png B.png --out FILE.json     # one pair
+python3 -I metrics.py round R --noise N                     # before/after against the floor of round N
+```
+
+Two captures of one binary, one switch set and one pose differ by what the
+renderer does not hold fixed; a before/after shows nothing below that.
+`noise` captures every card after one warm-up side, then compares every
+pair of the same-binary sides (refused if the binary, the switch set, the
+size or a card's resolved pose differs) and keeps, per card and region, the
+largest value of each statistic as the floor (`metrics/noise.json`). Per
+region (frame, sky, leaves, sunlit and shaded leaves; both frames' masks
+united): the mean absolute difference of the 8-bit sRGB-encoded values in
+codes (0-255) and 0-1, the largest-channel difference's p50/p95/p99 and the
+share of pixels over 0, 1 and 4 codes, the per-pixel EV (log2 of the
+display-linear luminance ratio, eps one code over black) as its mean and
+p50/p95/p99 magnitude, and each image's region mean and median luminance
+with their EV. `round --noise` labels each before/after statistic within or
+beyond the card's floor.
+
 ## Tests
 
 ```sh
@@ -155,7 +178,8 @@ CIEDE2000), masks, ratios, colour-space labels, DoG bands, SSIM, bands,
 the worktree guard, the lock and its watcher, play-look refusal, the cards
 file against eo-app's shots keys, the framing check on the data on disk
 (every card passes; a turned row, a wrong species, an eye in a building,
-night at noon fail), blind
+night at noon fail), the noise measures (zero for equal frames, 1 EV for a
+doubled light, the floor the largest pair, another binary refused), blind
 packing and label hiding, form validation and locking, Krippendorff's α
 against Krippendorff's worked example, the sentinel rule, licences, the
 UTC−7 clock, field of view and the pose search.

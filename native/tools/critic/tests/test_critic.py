@@ -3,6 +3,7 @@
   python3 -I -m unittest discover -s native/tools/critic/tests -v
 """
 
+import argparse
 import copy
 import datetime as dt
 import json
@@ -507,6 +508,22 @@ class CaptureTests(TempDirs):
             for bad in ("http", "commons", "inaturalist", "gbif", "/users/", "\\"):
                 self.assertNotIn(bad, text, c["name"])
 
+    def test_noise_sides(self):
+        self.assertEqual(capture_round.noise_sides("noise", 3), ("noise-warmup", ["noise-a", "noise-b", "noise-c"]))
+        self.assertEqual(capture_round.noise_sides("n", 2, warmup=False), (None, ["n-a", "n-b"]))
+        for bad in (1, 27):
+            with self.assertRaises(common.Refused):
+                capture_round.noise_sides("noise", bad)
+
+    def test_noise_measure_only(self):
+        rd = make_noise_round(self.tmp, ["noise-a", "noise-b", "noise-c"], [0, 1, 3])
+        a = argparse.Namespace(round="noise-test", prefix="noise", repeats=3, no_warmup=False, measure_only=True, max_edge=960)
+        self.assertEqual(capture_round.cmd_noise(a), 0)
+        man = common.load_json(os.path.join(rd, "round.json"))
+        self.assertEqual(man["noise"]["sides"], ["noise-a", "noise-b", "noise-c"])
+        self.assertEqual(man["noise"]["warmup_side"], "noise-warmup")
+        out = common.load_json(os.path.join(rd, "metrics", "noise.json"))
+        self.assertEqual(len(out["cards"]["veg-a"]["pairs"]), 3)
 
 
 # ---------------------------------------------------------------------------
@@ -851,6 +868,132 @@ class PoseTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+
+
+def _save(img, d, name):
+    p = os.path.join(d, name)
+    img.save(p)
+    return p
+
+
+def _linear_scale(rgb, k):
+    """An 8-bit sRGB colour with its display-linear value times k."""
+    return tuple(int(round(im.linear_to_srgb(im.LUT[v] * k) * 255)) for v in rgb)
+
+
+def make_noise_round(tmp, sides, shifts, card="veg-a", binary="0" * 64, poses=None):
+    """A round of same-binary sides: side i's capture is scene() with its leaf block's red raised by shifts[i] codes."""
+    rid = "noise-test"
+    rd = common.round_dir(rid)
+    man = {"id": rid, "cards": {card: {"name": card}}, "captures": {}, "sides": {}}
+    for i, (s, k) in enumerate(zip(sides, shifts)):
+        man["sides"][s] = {"size": [96, 54], "binary_sha256": binary if i == 0 else "0" * 64, "switch_digest": "d" * 64}
+        d = os.path.join(rd, "captures", s)
+        os.makedirs(d, exist_ok=True)
+        img = scene(96, 54)
+        ImageDraw.Draw(img).rectangle([0, 30, 40, 50], fill=(90 + k, 130, 50))
+        p = _save(img, d, card + ".png")
+        resolved = (poses or {}).get(s) or {"eye": [1.0, 2.0, 3.0], "yaw_deg": 10.0, "pitch_deg": 0.0, "fov_y_deg": 50.0}
+        man["captures"].setdefault(card, {})[s] = {"png": os.path.relpath(p, rd), "sha256": common.sha256_file(p), "valid": True, "problems": [], "resolved": resolved}
+    common.save_json(os.path.join(rd, "round.json"), man)
+    return rd
+
+
+class NoiseTests(TempDirs):
+    def test_identical_frames_are_zero(self):
+        p = _save(scene(), self.tmp, "a.png")
+        r = metrics.noise_pair(p, p)
+        self.assertTrue(r["identical"])
+        for k, reg in r["regions"].items():
+            if not reg.get("pixels"):
+                continue
+            self.assertEqual(reg["mad"]["u8"], 0.0, k)
+            self.assertEqual(reg["ev"]["p95_abs"], 0.0, k)
+            self.assertEqual(reg["share_changed"]["over_0"], 0.0, k)
+            self.assertEqual(reg["luminance"]["ev_of_means"], 0.0, k)
+
+    def test_mad_codes_and_shares(self):
+        a = _save(Image.new("RGB", (40, 30), (100, 100, 100)), self.tmp, "a.png")
+        b = _save(Image.new("RGB", (40, 30), (103, 100, 100)), self.tmp, "b.png")
+        f = metrics.noise_pair(a, b)["regions"]["frame"]
+        self.assertAlmostEqual(f["mad"]["u8"], 1.0)
+        self.assertAlmostEqual(f["mad"]["unit"] * 255.0, f["mad"]["u8"])
+        self.assertEqual(f["mad"]["per_channel_u8"], {"r": 3.0, "g": 0.0, "b": 0.0})
+        self.assertEqual((f["max_channel_u8"]["p50"], f["max_channel_u8"]["p99"], f["max_channel_u8"]["max"]), (3, 3, 3))
+        self.assertEqual((f["share_changed"]["over_0"], f["share_changed"]["over_1"], f["share_changed"]["over_4"]), (1.0, 1.0, 0.0))
+
+    def test_one_ev_in_half_the_frame(self):
+        base = (40, 60, 30)
+        a = Image.new("RGB", (40, 30), base)
+        b = a.copy()
+        ImageDraw.Draw(b).rectangle([0, 15, 39, 29], fill=_linear_scale(base, 2.0))
+        pa, pb = _save(a, self.tmp, "a.png"), _save(b, self.tmp, "b.png")
+        f = metrics.noise_pair(pa, pb)["regions"]["frame"]
+        self.assertAlmostEqual(f["ev"]["p95_abs"], 1.0, delta=0.03)
+        self.assertAlmostEqual(f["ev"]["mean_abs"], 0.5, delta=0.02)
+        self.assertAlmostEqual(f["ev"]["mean_signed"], 0.5, delta=0.02)
+        self.assertAlmostEqual(f["luminance"]["ev_of_means"], math.log2(1.5), delta=0.02)
+        # b against a: the sign turns, the magnitudes stay
+        g = metrics.noise_pair(pb, pa)["regions"]["frame"]
+        self.assertAlmostEqual(g["ev"]["mean_signed"], -f["ev"]["mean_signed"], places=9)
+        self.assertAlmostEqual(g["ev"]["mean_abs"], f["ev"]["mean_abs"], places=9)
+        self.assertEqual(g["mad"], f["mad"])
+
+    def test_percentile_helpers(self):
+        self.assertEqual(metrics._pct_with_zeros([1.0, 2.0], 2, 50), 0.5)
+        self.assertEqual(metrics._pct_with_zeros([], 4, 95), 0.0)
+        h = [0] * 256
+        h[0], h[3] = 2, 2
+        self.assertEqual(metrics._hist_pct(h, 50), im.percentile([0, 0, 3, 3], 50))
+        self.assertEqual(metrics._hist_pct(h, 100), 3)
+
+    def test_floor_is_the_largest_pair(self):
+        rd = make_noise_round(self.tmp, ["noise-a", "noise-b", "noise-c"], [0, 1, 3])
+        out = metrics.noise_round(rd, ["noise-a", "noise-b", "noise-c"])
+        cs = out["cards"]["veg-a"]
+        self.assertEqual([(p["a"], p["b"]) for p in cs["pairs"]], [("noise-a", "noise-b"), ("noise-a", "noise-c"), ("noise-b", "noise-c")])
+        for key in ("mad.u8", "ev.p95_abs", "max_channel_u8.p99"):
+            self.assertEqual(cs["floor"]["frame"][key], max(p["flat"]["frame"][key] for p in cs["pairs"]))
+        self.assertGreater(cs["floor"]["frame"]["mad.u8"], 0.0)
+        self.assertTrue(os.path.exists(os.path.join(rd, "metrics", "noise.json")))
+
+    def test_noise_refuses_another_binary_or_pose(self):
+        rd = make_noise_round(self.tmp, ["noise-a", "noise-b"], [0, 1], binary="1" * 64)
+        with self.assertRaises(common.Refused):
+            metrics.noise_round(rd, ["noise-a", "noise-b"])
+        shutil.rmtree(rd)
+        moved = {"noise-b": {"eye": [1.0, 2.0, 3.5], "yaw_deg": 10.0, "pitch_deg": 0.0, "fov_y_deg": 50.0}}
+        rd = make_noise_round(self.tmp, ["noise-a", "noise-b"], [0, 1], poses=moved)
+        with self.assertRaises(common.Refused):
+            metrics.noise_round(rd, ["noise-a", "noise-b"])
+
+    def test_refused_capture_is_skipped(self):
+        rd = make_noise_round(self.tmp, ["noise-a", "noise-b", "noise-c"], [0, 1, 3])
+        man = common.load_json(os.path.join(rd, "round.json"))
+        man["captures"]["veg-a"]["noise-c"].update({"valid": False, "problems": ["note: streaming did not settle"]})
+        common.save_json(os.path.join(rd, "round.json"), man)
+        cs = metrics.noise_round(rd, ["noise-a", "noise-b", "noise-c"])["cards"]["veg-a"]
+        self.assertEqual(len(cs["pairs"]), 1)
+        self.assertTrue(any("noise-c: refused" in s for s in cs["skipped"]))
+
+    def test_round_sets_before_after_against_the_floor(self):
+        rid, rd = make_round(self.tmp)
+        floor = {"mad.u8": 1e-6, "ev.p95_abs": 1e3}
+        noise = {"round": "n", "binary_sha256": "0" * 64, "size": [96, 54], "cards": {"veg-a": {"floor": {"frame": floor}}}}
+        np_ = os.path.join(self.tmp, "noise.json")
+        common.save_json(np_, noise)
+        metrics.cmd_round(argparse.Namespace(round_id=rid, max_edge=960, noise=np_))
+        s = common.load_json(os.path.join(rd, "metrics", "summary.json"))
+        ba = s["cards"]["veg-a"]["before_after_noise"]
+        self.assertTrue(ba["has_floor"])
+        self.assertTrue(ba["regions"]["frame"]["mad.u8"]["beyond_floor"])
+        self.assertFalse(ba["regions"]["frame"]["ev.p95_abs"]["beyond_floor"])
+        self.assertFalse(s["cards"]["veg-b"]["before_after_noise"]["has_floor"])
+        self.assertIsNone(s["cards"]["veg-b"]["before_after_noise"]["regions"]["frame"]["mad.u8"]["beyond_floor"])
+        noise["size"] = [192, 108]
+        common.save_json(np_, noise)
+        with self.assertRaises(common.Refused):
+            metrics.cmd_round(argparse.Namespace(round_id=rid, max_edge=960, noise=np_))
 
 
 class CardsCheckTests(unittest.TestCase):
