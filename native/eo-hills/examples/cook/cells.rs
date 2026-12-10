@@ -22,8 +22,8 @@
 use super::trees::{self as tc, CELL};
 use anyhow::{Context, Result, bail};
 use eo_data::roof_colours::PlanFrame;
-use eo_data::veg_cells::{self, Accum, Layer};
-use std::collections::{BTreeMap, HashMap};
+use eo_data::veg_cells::{self, AreaMerge, Layer};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -59,9 +59,8 @@ pub fn run(args: &[String]) -> Result<()> {
     let paths = eo_data::DataPaths::discover()?;
     let city = eo_data::City::load_at(&paths, 1.0).context("the city at 1:1")?;
     let frame = PlanFrame::from_meta(&city.meta);
-    let mut acc = Accum::new(CELL * CELL);
-    // the 1 m cells already read, and by which area
-    let mut owner: HashMap<(i64, i64), u16> = HashMap::new();
+    // each 1 m cell counted once, by the first area (by name) that read it
+    let mut acc = AreaMerge::new(CELL);
     let mut inputs = BTreeMap::new();
     for (ai, name) in names.iter().enumerate() {
         let ta = Instant::now();
@@ -75,26 +74,20 @@ pub fn run(args: &[String]) -> Result<()> {
         let near_fp = tc::near_footprints(&grid, &city);
         let found = tc::find_trees(&grid, &cells, &near_fp);
         let inside = tc::inside_rings(&grid, &rings);
-        let key = |x: f64, z: f64| ((x / CELL).floor() as i64, (z / CELL).floor() as i64);
         let (mut observed, mut veg) = (0u64, 0u64);
         for k in 0..grid.w * grid.h {
             if cells.hits[k] == 0 {
                 continue;
             }
             let (x, z) = grid.centre(k);
-            if *owner.entry(key(x, z)).or_insert(ai as u16) != ai as u16 {
-                continue;
+            if acc.sample_in(ai as u16, x, z, found.veg[k].then_some(found.chm[k]), inside[k]) {
+                observed += 1;
+                veg += found.veg[k] as u64;
             }
-            observed += 1;
-            veg += found.veg[k] as u64;
-            acc.sample_in(x, z, found.veg[k].then_some(found.chm[k]), inside[k]);
         }
         let mut stems = 0u32;
         for &(x, z, _, _) in &found.trees {
-            if owner.get(&key(x, z)) == Some(&(ai as u16)) {
-                acc.stem(x, z, None);
-                stems += 1;
-            }
+            stems += acc.stem(ai as u16, x, z, None) as u32;
         }
         inputs.insert(format!("external/lidar/{name}/PROVENANCE.json"), prov_sha);
         inputs.insert(format!("external/lidar/{name}/ept-data (SHA-256 of the files' digests in path order)"), files_sha);
@@ -115,8 +108,13 @@ pub fn run(args: &[String]) -> Result<()> {
     layer.status = veg_cells::Status::Ready;
     layer.source = "USGS 3D Elevation Program, CA_SanFrancisco_B23 (work unit CA_SanFrancisco_1_B23), Entwine Point Tiles on the AWS Open Data bucket usgs-lidar-public, as fetched by native/tools/fetch-lidar.py into external/lidar".into();
     layer.licence = "Public domain (U.S. Government work); attribution: U.S. Geological Survey, 3D Elevation Program".into();
+    // the vegetation rule's values read from the trees cook, so the text says what the cook did
     layer.method = format!(
-        "eo-hills cook cells (the trees cook's 1 m grid and vegetation rule: a cell at least 2 m up, off the footprints, a quarter of its returns not the last of their pulse, 5 such in its 3 x 3); areas: {}; observed: 1 m cells with a return; cover: vegetation cells over observed; heights: the 3 x 3 smoothed canopy height over the vegetation cells; stems: segmented crowns by centroid (a lower bound); inside: observed cells inside the area's mapped greens",
+        "eo-hills cook cells (the trees cook's {CELL} m grid and vegetation rule: a cell at least {} m up, not on or within {} m of a footprint, at least {} % of its returns not the last of their pulse, {} such cells in its 3 x 3, itself included); areas: {}; observed: {CELL} m cells with a return, each counted once (the first area by name); cover: vegetation cells over observed; heights: the 3 x 3 smoothed canopy height over the vegetation cells; stems: segmented crowns by centroid, in the area that owns their cell (a lower bound); inside: observed cells inside the area's mapped greens",
+        tc::MIN_RAISED_M,
+        tc::FOOTPRINT_CLEAR_M,
+        tc::VEG_SHARE * 100.0,
+        tc::VEG_COMPANY,
         names.join(", ")
     );
     layer.height_basis = "area".into();

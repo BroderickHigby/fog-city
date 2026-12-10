@@ -41,14 +41,12 @@ pub mod trees;
 
 use std::path::PathBuf;
 
-/// The cooked-data folder: `EO_NATIVE_CACHE`, else `native/cache`. The rule
-/// of `eo_assets::default_cache_dir`, repeated here so the hill builder does
-/// not depend on the model cooker.
+/// The cooked-data folder: `EO_NATIVE_CACHE`, else `native/cache`
+/// (`eo_data::native_cache_dir`: the rule of `eo_assets::default_cache_dir`,
+/// kept in eo-data so the hill builder does not depend on the model cooker
+/// and the readers of its files, such as `eo_data::veg_cells`, share it).
 pub fn cache_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("EO_NATIVE_CACHE") {
-        return p.into();
-    }
-    eo_data::native_dir().join("cache")
+    eo_data::native_cache_dir()
 }
 
 /// Worker threads for the cooks' parallel loops (two cores left free).

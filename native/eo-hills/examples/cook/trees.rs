@@ -61,7 +61,7 @@ pub(crate) const CELL: f64 = 1.0;
 /// The box round an area's rings (m): inside the 30 m the fetch adds.
 const BOX_MARGIN_M: f64 = 24.0;
 const R_MERC: f64 = 6378137.0;
-const MIN_RAISED_M: f64 = 2.0;
+pub(crate) const MIN_RAISED_M: f64 = 2.0;
 const MIN_TREE_M: f64 = 3.0;
 const MIN_CROWN_M2: f64 = 4.0;
 const CROWN_BASE_FRACTION: f64 = 0.3;
@@ -76,11 +76,11 @@ const MAX_TREE_M: f64 = 60.0;
 /// with no ground return round it before the grid's is taken (m).
 const GROUND_TRUST_M: f64 = 2.0;
 /// The share of a cell's returns that must not be the last of their pulse (the pilot's).
-const VEG_SHARE: f64 = 0.25;
+pub(crate) const VEG_SHARE: f64 = 0.25;
 /// Vegetation cells a vegetation cell needs in its 3 x 3 (itself included).
-const VEG_COMPANY: usize = 5;
+pub(crate) const VEG_COMPANY: usize = 5;
 /// Cells this near a footprint are not vegetation (eaves, walls).
-const FOOTPRINT_CLEAR_M: f64 = 1.0;
+pub(crate) const FOOTPRINT_CLEAR_M: f64 = 1.0;
 /// The ASPRS classes: ground, the two noise classes.
 const C_GROUND: u8 = 2;
 const C_NOISE: [u8; 2] = [7, 18];
