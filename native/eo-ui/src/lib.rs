@@ -17,6 +17,7 @@
 //! or two draw calls.
 
 pub mod clipper;
+pub mod contrast; // WCAG 2.2 text contrast: the play HUD halo's derivation and a frame's measure
 pub mod draw;
 pub mod icons;
 pub mod map;
@@ -380,6 +381,11 @@ pub struct HudReadout {
     pub frames_with_street_line: u64,
     /// Of those, frames that drew the radar plate (visibility "full").
     pub frames_with_radar: u64,
+    /// (`Ui::text_halo`) Of those, frames that drew the clock on its halo (`PLAY_TEXT_HALO`).
+    pub frames_with_clock_halo: u64,
+    /// The last frame's clock line box, x, y, w, h in the frame's pixels: where
+    /// `contrast::measure_text` reads the clock in a saved frame.
+    pub clock_box: [f32; 4],
     /// The last frame's street and district line, clock and compass.
     pub street_district: String,
     pub clock: String,
