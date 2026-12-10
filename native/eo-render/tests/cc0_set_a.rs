@@ -91,6 +91,7 @@ fn set_a_uses_load_only_their_sets_and_their_shaders_validate() {
         let asphalt = bits & rc::SET_A_ASPHALT_CRACKS != 0;
         assert_eq!(city.contains("cc0_street_asphalt_base(&f"), asphalt, "{name}: the 4K asphalt base");
         assert_eq!(city.contains("g = cc0_street_asphalt_agg(p"), asphalt, "{name}: the 4K aggregate");
+        assert_eq!(city.contains("CC0_L_ASPHALT_04, mean, mean_rough, mean_ao)"), asphalt, "{name}: the 4K fresh patches");
     }
 
     // back off: everything as it was, byte for byte

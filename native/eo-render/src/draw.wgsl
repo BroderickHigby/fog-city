@@ -645,14 +645,15 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx_raw: vec3<f32>, dpy_raw: vec3
             let puv = vec2<f32>(-uv.y, uv.x) * ST_PATCH_SCALE + ST_PATCH_OFFSET;
             let pgx = vec2<f32>(-gx.y, gx.x) * (k * ST_PATCH_SCALE);
             let pgy = vec2<f32>(-gy.y, gy.x) * (k * ST_PATCH_SCALE);
-// sf:STREET_ASPHALT_4K-
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS-
             let q = st_tap(puv, pgx, pgy, 0);
 // sf:end
-// sf:STREET_ASPHALT_4K+
-            // (`--no-street-asphalt-4k` off) the patch from the 4K clean asphalt, in metres (the same turn and offset)
+// sf:STREET_ASPHALT_4K&ASPHALT_CRACKS+
+            // (`--no-street-asphalt-4k` off, the play look's set A loaded) the patch from the base's own
+            // 4K `asphalt_04`, the same turn, rescale and offset in metres (cc0.wgsl `cc0_asphalt_scan`)
             var q: StTap;
             if (cc0_on(CC0_RUN_STREET)) {
-                q = cc0_asphalt_scan(puv * tile, pgx * (tile * sg), pgy * (tile * sg), CC0_L_CLEAN_ASPHALT, mean, mean_rough, mean_ao);
+                q = cc0_asphalt_scan(puv * tile, pgx * (tile * sg), pgy * (tile * sg), CC0_L_ASPHALT_04, mean, mean_rough, mean_ao);
             } else {
                 q = st_tap(puv, pgx, pgy, 0);
             }

@@ -2889,13 +2889,17 @@ const CC0_ASPHALT_BASE_CONTRAST: f32 = 0.276 / 0.154;
 // the 2K JS scan magnified to 18 m: its chips blown up to centimetre blobs up close).
 const CC0_ASPHALT_AGG_REPEATS: f32 = 2.5;
 
-// One CC0 asphalt set at `q` (metres in the street plane) as the street's scan terms (StTap):
-// normalised to its own mean, delivered at the street material's.
+// The base's asphalt set at `q` (metres in the street plane) as the street's scan terms (StTap):
+// normalised to its own mean and fine contrast, delivered at the street material's (the fresh
+// patches: the base's set turned and rescaled, as the 2K scan's were; the 4K `clean_asphalt`
+// was measured and rejected for them: 0.052 coefficient of variation at 1 cm, a fifth of the
+// 2K scan's, a featureless plane).
 fn cc0_asphalt_scan(q: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32, mean: vec3<f32>, mean_rough: f32, mean_ao: f32) -> StTap {
     let inv = cc0_linv(layer);
     let t = cc0_tap(q * inv, gx * inv, gy * inv, layer);
     var o: StTap;
-    o.albedo = t.alb.rgb / max(cc0_lmean(layer).rgb, vec3<f32>(1e-3)) * mean;
+    let ratio = t.alb.rgb / max(cc0_lmean(layer).rgb, vec3<f32>(1e-3));
+    o.albedo = max(vec3<f32>(1.0) + (ratio - vec3<f32>(1.0)) * CC0_ASPHALT_BASE_CONTRAST, vec3<f32>(0.0)) * mean;
     o.rough = t.rough / max(cc0_lmisc(layer).x, 0.05) * mean_rough;
     o.ao = clamp(t.ao / max(cc0_lmisc(layer).y, 0.05) * mean_ao, 0.0, 1.0);
     o.tn = vec2<f32>(t.n.x, -t.n.y);

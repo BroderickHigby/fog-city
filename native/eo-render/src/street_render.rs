@@ -17,10 +17,13 @@
 //!   stretched over 18 m (draw.wgsl `street_surface`). The base and aggregate
 //!   need `asphalt_04` loaded (the play look's set A, cc0.rs
 //!   `SET_A_PLAY_LOOK`; `--no-asphalt-cracks` unloads it and they fall back to
-//!   the 2K scan); the fresh patches read the 4K `clean_asphalt` in metres in
-//!   every mode. `worn_asphalt` and `clean_asphalt` were tried as the base and
-//!   rejected: a leaf-strewn brown path and a featureless new surface, both
-//!   measured smoother than the 2K scan in the road 5-40 m ahead.
+//!   the 2K scan), and so do the fresh patches (the same set turned and
+//!   rescaled, as the 2K scan's were). Its fine contrast is delivered at the
+//!   2K scan's (`CC0_ASPHALT_BASE_CONTRAST`, measured on both maps), as its
+//!   tone is at the material's mean. `worn_asphalt` and `clean_asphalt` were
+//!   tried and rejected: a leaf-strewn brown path, and a featureless new
+//!   surface (a fifth of the 2K scan's fine contrast), both measured smoother
+//!   than the 2K scan in the road 5-40 m ahead.
 //! * `--no-street-sharp`: every street sampler at 16x anisotropy (was 8x on
 //!   the street scans' sampler), and the TAAU mip bias (`--render-scale` < 1)
 //!   on every street, paint and bank texture read and footprint fade, not
@@ -172,7 +175,7 @@ mod tests {
         let on = city();
         validate("street render on", &on);
         // (the 4K base and aggregate need set A's `asphalt_04`: tests/cc0_set_a.rs checks them)
-        assert!(on.contains("CC0_L_CLEAN_ASPHALT, mean, mean_rough, mean_ao)"), "the fresh patches from the 4K set");
+        assert!(on.contains("fn cc0_asphalt_scan("), "the 4K asphalt's terms");
         assert!(on.contains("    gs = taau_grad_scale();\n    return gs;"), "the street takes the TAAU bias");
         assert!(on.contains("ST_SCAN_CUTOFF_M * CC0_VERGE_FADE_START"), "the banks reach the scan cutoff");
         assert!(on.contains("cc0_street_ground = cc0_plain && objects[in.object].lod_role == ST_LOD_STREET_NEAR;"), "the street ground is known");
@@ -181,7 +184,7 @@ mod tests {
         let off = super::with_shader_fixes_off(city);
         validate("street render off", &off);
         assert!(!off.contains("cc0_street_asphalt_base(&f"));
-        assert!(!off.contains("CC0_L_CLEAN_ASPHALT, mean, mean_rough, mean_ao)"));
+        assert!(!off.contains("fn cc0_asphalt_scan("));
         assert!(!off.contains("    gs = taau_grad_scale();\n    return gs;"));
         assert!(off.contains("smoothstep(140.0, 260.0, dist)"));
         assert!(!off.contains("cc0_street_ground"));
