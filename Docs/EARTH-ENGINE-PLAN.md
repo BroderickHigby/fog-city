@@ -16593,23 +16593,23 @@ because every other step's runs need the machine up. PF4 needs no new
 instrument to start: a pixel-equal saving is read from `bench_ab.py`'s
 serial sum and per-section shares, which exist today.
 
-| Order | Step | What players get | Switch | Size, rung | Depends on | Lane |
+| Step | Order | What players get | Switch | Size, rung | Depends on | Lane |
 | --- | --- | --- | --- | --- | --- | --- |
-| Gate, first | PF6.7 The machine guard in the tree (its tool step is TL16.5, 5.21) | - | None (a tool and its test) | Medium, 7 | None to start; the reserve is 42 GiB a run, every kind (8.1), until TL7 (9)'s table; TO2 | proof, harness |
-| 1 | PF4 Pixel-equal speedups | Room for every look step; `hyper` toward 10 ms; the places' cost paid back | One `--no-` per speedup | Large, 7 | PF11; PF2 (1) only for a pass with no timer | perf, light |
-| 2 | PF5 Worst frames and stalls | No 100 ms stall every 20 s | Per fix | Large, 8 | PF2 | perf, world |
-| 3 | PF8 Integrity numbers | No fighting surfaces, pops, shimmer, missed draws | None (gates) | Medium, 7 | QA7, ST16, CA2 | proof, streets |
-| 4 | PF13 The owner's display (new) | 4K and paced frames measured as played | None (counters) | Medium, 7 | PF11 | proof |
-| 5 | PF3 Draw encoding | A faster CPU frame on wide views | `--bounded-draws` (opt-in) | Large, 7 | PF2; PFD8 for the vendored step | perf |
-| 6 | PF6 Memory | Runs in 16 GB with an 8 GB card | `--no-texture-stream` (SU2); `--no-cell-streamer` (EN29); `--no-cache-budget` (EN11) | Large, 7 | EN11, EN14, EN29, SU2, B9 | world |
-| 7 | PF7 Load | A warm first frame not hostage to a shared cache | `--no-pipeline-archive` (the archive's own, inside EN26's `--no-change-graph`; 4.10's D17) | Medium, 7 | EN26, EN27, EN30, ST17 | world |
-| 8 | PF12 Disk and caches (new) | A relaunch writes nothing | `--no-cache-budget` (EN11) | Medium, 7 | EN11 | world |
-| 9 | PF14 Cost by the view (new) | Any place at San Francisco's cost | None (fixtures) | Large, 7 | EN5, contract 23 | world |
-| Gate | PF1 One budget table | - | None (data) | Medium, 7 | D2, PFD1 | proof |
-| Gate | PF2 Instruments | - | `--no-gpu-timers` (proposed) | Large, 7 | - | proof |
-| Gate | PF11 The owner's line, measured (new) | - | None (bench config) | Medium, 7 | EN12 | proof |
-| Gate | PF9 The failing tests | - | None | Per test | Each test's owner | all |
-| Gate | PF10 The default-cost guard | - | None | Medium, 7 | PF11, PFD5 | proof |
+| **PF6.7** The machine guard in the tree (its tool step is TL16.5, 5.21) | Gate, first | - | None (a tool and its test) | Medium, 7 | None to start; the reserve is 42 GiB a run, every kind (8.1), until TL7 (9)'s table; TO2 | proof, harness |
+| **PF4** Pixel-equal speedups | 1 | Room for every look step; `hyper` toward 10 ms; the places' cost paid back | One `--no-` per speedup | Large, 7 | PF11; PF2 (1) only for a pass with no timer | perf, light |
+| **PF5** Worst frames and stalls | 2 | No 100 ms stall every 20 s | Per fix | Large, 8 | PF2 | perf, world |
+| **PF8** Integrity numbers | 3 | No fighting surfaces, pops, shimmer, missed draws | None (gates) | Medium, 7 | QA7, ST16, CA2 | proof, streets |
+| **PF13** The owner's display (new) | 4 | 4K and paced frames measured as played | None (counters) | Medium, 7 | PF11 | proof |
+| **PF3** Draw encoding | 5 | A faster CPU frame on wide views | `--bounded-draws` (opt-in) | Large, 7 | PF2; PFD8 for the vendored step | perf |
+| **PF6** Memory | 6 | Runs in 16 GB with an 8 GB card | `--no-texture-stream` (SU2); `--no-cell-streamer` (EN29); `--no-cache-budget` (EN11) | Large, 7 | EN11, EN14, EN29, SU2, B9 | world |
+| **PF7** Load | 7 | A warm first frame not hostage to a shared cache | `--no-pipeline-archive` (the archive's own, inside EN26's `--no-change-graph`; 4.10's D17) | Medium, 7 | EN26, EN27, EN30, ST17 | world |
+| **PF12** Disk and caches (new) | 8 | A relaunch writes nothing | `--no-cache-budget` (EN11) | Medium, 7 | EN11 | world |
+| **PF14** Cost by the view (new) | 9 | Any place at San Francisco's cost | None (fixtures) | Large, 7 | EN5, contract 23 | world |
+| **PF1** One budget table | Gate | - | None (data) | Medium, 7 | D2, PFD1 | proof |
+| **PF2** Instruments | Gate | - | `--no-gpu-timers` (proposed) | Large, 7 | - | proof |
+| **PF11** The owner's line, measured (new) | Gate | - | None (bench config) | Medium, 7 | EN12 | proof |
+| **PF9** The failing tests | Gate | - | None | Per test | Each test's owner | all |
+| **PF10** The default-cost guard | Gate | - | None | Medium, 7 | PF11, PFD5 | proof |
 
 **Cost.** GPU is `bench_ab.py`'s serial sum and CPU its fastest
 render-thread frame, per path, A B B A, two rounds; "to measure" until
