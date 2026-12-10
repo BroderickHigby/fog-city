@@ -2622,6 +2622,26 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
                 let r1 = cross(dpy, n);
                 let r2 = cross(n, dpx);
                 let tq = r1 * duvx.x + r2 * duvy.x;
+// lv:on+
+                // (`--no-leaf-venation`) the model's venation program (props_leaf_vein.rs): a broad
+                // leaf's own veins in place of the grass blade's keel and ribs; the parallel class keeps them.
+                let lv = select(0u, pr_leaf_prog(inst.model), !thick && !is_spec_blade);
+                if (lv > PR_LV_PARALLEL && near > 0.0) {
+                    if (lv == PR_LV_PINNATE && dot(tq, tq) > 1e-24) {
+                        // a pinnate leaf keeps the blade's V fold at its midrib (without the
+                        // parallel ribs): the leaf's two halves take the light apart.
+                        let t = normalize(tq);
+                        let fold = sign(across) * 0.45 + across * abs(across) * 0.55;
+                        let nb = normalize(s.n - t * fold * near);
+                        if (all(nb == nb)) {
+                            s.n = nb;
+                        }
+                    }
+                    let vn = pr_leaf_vein(lv, in.uv, near, max(length(duvx), length(duvy)));
+                    s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, vn.y, vn.z);
+                    s.albedo = s.albedo * vn.x;
+                } else {
+// lv:end
                 if (!thick && near > 0.0 && dot(tq, tq) > 1e-24) {
                     let t = normalize(tq);
                     let fold = sign(across) * 0.45 + across * abs(across) * 0.55 + 0.18 * sin(across * 28.0);
@@ -2632,6 +2652,9 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
                     // a paler midrib and faint parallel veins.
                     s.albedo = s.albedo * (1.0 + near * (0.2 * exp(-across * across * 60.0) + 0.05 * cos(across * 28.0)));
                 }
+// lv:on+
+                }
+// lv:end
                 // dry, paler tips in the sun.
                 s.albedo = s.albedo * (1.0 + 0.12 * smoothstep(0.75, 1.0, along));
                 // Leaf optics. A green leaf's visible transmittance is close to its
@@ -2789,6 +2812,21 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
                 blade_t = s.albedo * vec3<f32>(0.96, 1.12, 0.28) * (0.28 + 0.48 * along);
                 blade_velvet = vec3<f32>(0.34, 0.38, 0.14) * (0.20 + 0.80 * along);
             } else {
+// lv:on+
+                // (`--no-leaf-venation`) a verge form with a program of its own (props_leaf_vein.rs):
+                // the bent grass and plantain parallel, the woodland ivy palmate; the roughness,
+                // the root's occlusion, the light through the leaf and the sheen as before.
+                let lv = pr_leaf_prog(inst.model);
+                if (lv != 0u) {
+                    let vn = pr_leaf_vein(lv, in.uv, near_k, max(length(duvx), length(duvy)));
+                    s.albedo = s.albedo * (vn.x + 0.12 * near_k * (mottle - 0.5));
+                    s.n = pr_uv_bump(s.n, dpx, dpy, duvx, duvy, vn.y + (mottle - 0.5) * 0.12 * near_k, vn.z);
+                    s.rough = clamp(mix(0.72, 0.60, near_k) + 0.10 * (mottle - 0.5), 0.54, 0.84);
+                    s.ao = s.ao * mix(0.66, 1.02, smoothstep(0.0, 0.08, in.local.y));
+                    blade_t = s.albedo * vec3<f32>(0.78, 1.04, 0.22) * 0.50;
+                    blade_velvet = vec3<f32>(0.26, 0.32, 0.14) * 0.75;
+                } else {
+// lv:end
                 // Soft velvety botanical satin with organic curved arcuate pinnate venation,
                 // 4K sub-mm reticulated tertiary vein web & serrated margin roll, grounded root AO,
                 // backlit chlorophyll SSS, and grazing cuticle velvet sheen.
@@ -2817,6 +2855,9 @@ fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
                 }
                 blade_t = s.albedo * vec3<f32>(0.78, 1.04, 0.22) * select(0.50, 0.70, is_park_bedding || is_park_monkey);
                 blade_velvet = vec3<f32>(0.26, 0.32, 0.14) * select(0.75, 1.0, is_park_bedding || is_park_monkey);
+// lv:on+
+                }
+// lv:end
             }
         } else if (is_park_bedding || is_park_monkey) {
             // Velvety flower petals & crimson salvia calyces: silky petal-rib micro-normals,

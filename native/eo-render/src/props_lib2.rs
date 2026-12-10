@@ -3680,8 +3680,8 @@ mod stand_in_tests {
                 let mut keep = true;
                 for l in src.split_inclusive('\n') {
                     match l.trim() {
-                        "// sl:on+" | "// yd:on+" | "// cr:on+" | "// cl:on+" | "// ld:on+" | "// llh:on+" => keep = false,
-                        "// sl:off+" | "// yd:off+" | "// cr:off+" | "// cl:off+" | "// ld:off+" | "// llh:off+" | "// sl:end" | "// yd:end" | "// cr:end" | "// cl:end" | "// ld:end" | "// llh:end" => keep = true,
+                        "// sl:on+" | "// yd:on+" | "// cr:on+" | "// cl:on+" | "// ld:on+" | "// llh:on+" | "// lv:on+" => keep = false,
+                        "// sl:off+" | "// yd:off+" | "// cr:off+" | "// cl:off+" | "// ld:off+" | "// llh:off+" | "// lv:off+" | "// sl:end" | "// yd:end" | "// cr:end" | "// cl:end" | "// ld:end" | "// llh:end" | "// lv:end" => keep = true,
                         _ if keep => out.push_str(l),
                         _ => {}
                     }
