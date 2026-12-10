@@ -1439,6 +1439,12 @@ fn main() -> Result<()> {
     // before), before any options are parsed or the subway reads the street's lift
     eo_street::StreetOptions::publish_street_fill()?;
     eo_data::one_ground::set(env_on("EO_CENSUS_ONE_GROUND"));
+    // play's measured ground behind the walks (`--street-relief`; `EO_CENSUS_STREET_RELIEF=0`: off,
+    // the cut slope as before), the cooked relief installed as main.rs installs it
+    eo_street::ground::set_street_relief(env_on("EO_CENSUS_STREET_RELIEF"));
+    if let Some((relief, id)) = eo_hills::relief::street_sampler(&eo_hills::cache_dir()) {
+        eo_street::ground::set_measured_relief(relief, id);
+    }
     // play's street switches (play.rs `play_look_defaults_with`: the street survey, the bike lanes'
     // green, Market brick; quality.rs: High's urban kerb edges)
     eo_street::options::set_tapers(true);
