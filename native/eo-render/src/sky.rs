@@ -2933,7 +2933,17 @@ impl SkyGpu {
         } else {
             atmo_g
         };
-        s.atmo_medium = [[atmo_m[0], atmo_m[1], atmo_m[2], 0.0], atmo_s, atmo_r, atmo_o, atmo_g];
+        // (`--spectral-air`, eo-look `features::spectral_air`) w's bit 16: the clear air's aerial
+        // perspective per colour channel (sky_volume.wgsl `vol_spectral_air_on`, sky_resolve.wgsl
+        // `rs_spectral_air_on`, landmarks_wire.wgsl `lm_spectral_air_on`): Koschmieder in each
+        // channel with the tables' Rayleigh and the aerosol's Angstrom law (`atmo_r`, `atmo_s`).
+        let atmo_g = if eo_look::features::spectral_air() {
+            spectral_air_report(&atm, m.sun.altitude_deg, cam.eye.y as f64);
+            [atmo_g[0], atmo_g[1], atmo_g[2], atmo_g[3] + 16.0]
+        } else {
+            atmo_g
+        };
+        s.atmo_medium =[[atmo_m[0], atmo_m[1], atmo_m[2], 0.0], atmo_s, atmo_r, atmo_o, atmo_g];
         let atmo_r0 = 6360.0_f32 + cam.eye.y.max(1.0) * 0.001_f32;
         s.atmo_view_key = Some((s.atmo_medium, [(m.sun.x as f32).to_bits(), (m.sun.y as f32).to_bits(), (m.sun.z as f32).to_bits()], atmo_r0.to_bits()));
         // (`--haze-medium`) how much the cinematic haze is the tables' medium: the physical
@@ -4510,6 +4520,64 @@ mod tests {
         assert!((36.0..42.0).contains(&v_km), "{v_km}");
     }
 
+    /// (`--spectral-air`) the resolve's copies of the cinematic haze's height law equal the
+    /// volume's; the volume, the resolve and the bridge wires validate with the law's bit read;
+    /// and over the measured clear day the law moves the colours the way Koschmieder per channel
+    /// does: the in-scatter bluer than the luminance law's near, the same at the horizon, and the
+    /// light let through warmer.
+    #[test]
+    fn spectral_air_mirrors_the_volume_validates_and_follows_koschmieder() {
+        let vol = crate::wgsl!("sky_volume.wgsl");
+        let rs = crate::wgsl!("sky_resolve.wgsl");
+        let wire = crate::wgsl!("landmarks_wire.wgsl");
+        let konst = |src: &str, name: &str| -> f32 {
+            let line = src.lines().find(|l| l.trim_start().starts_with(&format!("const {name}: f32 = "))).unwrap_or_else(|| panic!("{name}"));
+            line.split('=').nth(1).unwrap().trim().trim_end_matches(';').parse().unwrap()
+        };
+        for (r, v) in [("RS_AIR_HAZE_DEAD_M", "VOL_CINE_HAZE_DEAD_M"), ("RS_AIR_HAZE_H_M", "VOL_CINE_HAZE_H_M"), ("RS_AIR_GOLDEN_GAIN", "VOL_CINE_GOLDEN_GAIN")] {
+            assert_eq!(konst(rs, r), konst(vol, v), "{r} vs {v}");
+        }
+        for src in [vol, rs, wire] {
+            assert!(src.contains("(u32(skyu.atmo_g.w + 0.5) & 16u) != 0u"), "the law's bit");
+        }
+        // the volume and the resolve in the play look's features (and none, and all)
+        let play = crate::look::ShaderFeatures { aaa_buildings: crate::look::AAA_ALL, cinematic: true, camera: true, camera_bits: crate::cine_post::CAM_BITS_ALL, taa_polish: true, far_haze: true, ..crate::look::ShaderFeatures::ALL };
+        let (vol_src, _) = vol.split_once("// ---- noise module").expect("noise marker");
+        for (name, f) in [("none", crate::look::ShaderFeatures::NONE), ("play", play), ("play + air lens", crate::look::ShaderFeatures { air_lens: true, ..play })] {
+            crate::look::with_shader_features(f, || {
+                let common = crate::look::look_common_source();
+                let (vm, _) = validate_wgsl(&format!("sky_volume ({name})"), &format!("{common}\n{vol_src}\n{}", crate::wgsl!("sky_clouds.wgsl")));
+                assert!(vm.entry_points.iter().any(|e| e.name == "vol_main"), "{name}");
+                let rs_src = format!("{common}\n{}", crate::look::sf_select(rs));
+                assert!(rs_src.contains("rs_spectral_air_chroma(dist, ray, vol.a)"), "{name}");
+                let (rm, _) = validate_wgsl(&format!("sky_resolve ({name})"), &rs_src);
+                assert!(rm.entry_points.iter().any(|e| e.name == "resolve_fs"), "{name}");
+            });
+        }
+        // the bridge wires, each way the overlay builds them (landmarks.rs)
+        for (joints, round, sky_vertex) in [(false, false, false), (true, true, true), (false, true, true)] {
+            let src = format!("{}\nconst LM_WIRE_JOINTS: bool = {joints};\nconst LM_WIRE_ROUND: bool = {round};\nconst LM_WIRE_AERIAL_VERTEX: bool = {sky_vertex};\n{}", crate::look::city_shader_source_wire(), wire);
+            let _ = validate_wgsl(&format!("landmarks_wire ({joints}, {round}, {sky_vertex})"), &src);
+        }
+        // the measured clear day at the waterfront's eye (AERONET 2011 day, Angstrom 1.0)
+        let atm = eo_look::atmosphere::Atmosphere::coastal_clear();
+        let ext = spectral_air_ext(&atm, 2.0);
+        assert!(ext[2] > ext[1] && ext[1] > ext[0], "{ext:?}");
+        let (near_ins, near_tr) = spectral_air_gain(ext, 2.0);
+        let (far_ins, _) = spectral_air_gain(ext, 200.0);
+        // near: the in-scatter's blue over its red well above the luminance law's 1, and the light let through warmer
+        assert!(near_ins[2] / near_ins[0] > 1.4, "{near_ins:?}");
+        assert!(near_tr[0] > 1.0 && near_tr[2] < 1.0, "{near_tr:?}");
+        // the horizon: every channel's air saturated, the horizon's own colour
+        assert!(far_ins.iter().all(|g| (g - 1.0).abs() < 0.01), "{far_ins:?}");
+        // the luminance of the air laid on is the luminance law's (the eye's brightness kept)
+        for d in [1.0, 3.0, 10.0] {
+            let (ins, _) = spectral_air_gain(ext, d);
+            let l = eo_look::math::luminance(ins);
+            assert!((l - 1.0).abs() < 1e-6, "{d} km: {l}");
+        }
+    }
+
     #[test]
     fn auto_exposure_v2_tunnel_bore_uses_scene_meter_and_keeps_legacy_fallback() {
         let mut f = eo_look::LookFrame::new(14.0);
@@ -4847,6 +4915,59 @@ fn deck_law_report(sun_alt_deg: f64, overcast: f64, wetness: f64, amb_top: [f64;
         "deck-law: sun el {sun_alt_deg:.1} deg, overcast {overcast:.2}, wetness {wetness:.2}, volumetric clouds {volumetric}: sky irradiance / pi {l:.4} -> deck zenith luminance {:.4} (look units), horizon {:.4}",
         std::f64::consts::PI * l / deck_law::K1,
         std::f64::consts::PI * l / deck_law::K1 / deck_law::gradation_zenith(),
+    );
+}
+
+/// (`--spectral-air`) The clear air's extinction per channel (1/km, red / green / blue at
+/// eo-look `atmosphere::CHANNEL_NM`) at a height (m): the tables' Rayleigh over its scale
+/// height, the aerosol (scattering and absorption at 550 nm x its Angstrom law) over the
+/// cinematic haze's dead band and the aerosol's scale height (sky_volume.wgsl
+/// `vol_cine_density_at`, with `--haze-medium` the tables' own).
+fn spectral_air_ext(atm: &eo_look::atmosphere::Atmosphere, h_m: f64) -> [f64; 3] {
+    let ray = (-h_m.max(0.0) / (atm.rayleigh_h_km * 1000.0)).exp();
+    let mie = (-(h_m - 20.0).max(0.0) / (atm.aerosol_h_km * 1000.0)).exp();
+    [0, 1, 2].map(|i| atm.rayleigh[i] * ray + (atm.aerosol_scat + atm.aerosol_abs) * mie * atm.aerosol_spectral[i])
+}
+
+/// (`--spectral-air`) Over a path of `d_km` through extinction `ext` (1/km): the in-scatter's
+/// colour against the luminance law's, (1 - T(lambda)) / (1 - T_lum), and the transmittance's,
+/// T(lambda) / T_lum (Rec. 709 luminance weights, as the shaders).
+fn spectral_air_gain(ext: [f64; 3], d_km: f64) -> ([f64; 3], [f64; 3]) {
+    let t = ext.map(|e| (-e * d_km).exp());
+    let tl = eo_look::math::luminance(t);
+    (t.map(|x| (1.0 - x) / (1.0 - tl).max(1e-9)), t.map(|x| x / tl.max(1e-9)))
+}
+
+/// (`--spectral-air`) The law's reach, once per change of the medium or the eye's height band:
+/// the clear air's extinction per channel at the eye and what the channels do over 1, 3 and
+/// 10 km of level path (the in-scatter's colour gain and the transmittance's), so a capture's
+/// log shows the switch on and its size.
+fn spectral_air_report(atm: &eo_look::atmosphere::Atmosphere, sun_alt_deg: f64, eye_y: f64) {
+    static LAST: std::sync::Mutex<Option<[i64; 4]>> = std::sync::Mutex::new(None);
+    let ext = spectral_air_ext(atm, eye_y);
+    let key = [(ext[1] * 1e5) as i64, (ext[2] * 1e5) as i64, (eye_y / 50.0) as i64, (sun_alt_deg / 5.0) as i64];
+    {
+        let mut last = LAST.lock().unwrap();
+        if *last == Some(key) {
+            return;
+        }
+        *last = Some(key);
+    }
+    let fmt = |v: [f64; 3]| format!("{:.2}/{:.2}/{:.2}", v[0], v[1], v[2]);
+    let parts: Vec<String> = [1.0, 3.0, 10.0]
+        .iter()
+        .map(|&d| {
+            let (ins, tr) = spectral_air_gain(ext, d);
+            format!("{d:.0} km in-scatter {} transmittance {}", fmt(ins), fmt(tr))
+        })
+        .collect();
+    eprintln!(
+        "spectral-air: sun el {sun_alt_deg:.1} deg, eye {eye_y:.0} m: clear-air extinction r/g/b {:.4}/{:.4}/{:.4} per km (visibility {:.0} km); {}",
+        ext[0],
+        ext[1],
+        ext[2],
+        3.912 / ext[1].max(1e-9),
+        parts.join("; ")
     );
 }
 

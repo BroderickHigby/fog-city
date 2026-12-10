@@ -128,6 +128,28 @@ pub fn deck_law() -> bool {
     *DECK_LAW.get_or_init(|| deck_law_from_args(&std::env::args().collect::<Vec<_>>()))
 }
 
+/// (`--spectral-air`, off by default; `--no-spectral-air` the frame before) The clear air's
+/// aerial perspective is drawn per wavelength: Koschmieder's law in each colour channel,
+/// L = L_far (1 - exp(-tau(lambda))) laid over the scene x exp(-tau(lambda)) (the
+/// dichromatic atmospheric scattering model, Narasimhan & Nayar 2003), with tau from the
+/// atmosphere tables' own Rayleigh coefficients and the measured aerosol column's Angstrom law
+/// (`atmosphere::RAYLEIGH_SEA_LEVEL`, `Atmosphere::aerosol_spectral`). Before it, one
+/// luminance transmittance laid the horizon sky's colour over every distance, so the haze
+/// on a hill 2 km off had the white of the horizon at 40 km. The last of the two wins.
+pub const SPECTRAL_AIR_SWITCHES: &[&str] = &["--spectral-air", "--no-spectral-air"];
+
+/// `--spectral-air` from a command line (off unless asked; the last of the pair wins).
+pub fn spectral_air_from_args(args: &[String]) -> bool {
+    args.iter().rev().find(|a| SPECTRAL_AIR_SWITCHES.contains(&a.as_str())).is_some_and(|a| a == "--spectral-air")
+}
+
+static SPECTRAL_AIR: OnceLock<bool> = OnceLock::new();
+
+/// The process's `--spectral-air` (from `std::env::args` on first use).
+pub fn spectral_air() -> bool {
+    *SPECTRAL_AIR.get_or_init(|| spectral_air_from_args(&std::env::args().collect::<Vec<_>>()))
+}
+
 /// The colour and camera track's switch names (the roll-up first, then the
 /// kill switches); eo-app accepts them. `--no-gg3` (every round-3 track's
 /// roll-up) turns the colour track off too.
@@ -235,5 +257,14 @@ mod sky_fit_switch_tests {
         assert!(v(&["eo-app", "--play-look", "--deck-law"]));
         assert!(!v(&["eo-app", "--deck-law", "--no-deck-law"]));
         assert!(v(&["eo-app", "--no-deck-law", "--deck-law"]));
+    }
+
+    #[test]
+    fn spectral_air_is_off_unless_asked_and_the_last_switch_wins() {
+        let v = |a: &[&str]| spectral_air_from_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(!v(&["eo-app", "--play-look"]));
+        assert!(v(&["eo-app", "--play-look", "--spectral-air"]));
+        assert!(!v(&["eo-app", "--spectral-air", "--no-spectral-air"]));
+        assert!(v(&["eo-app", "--no-spectral-air", "--spectral-air"]));
     }
 }

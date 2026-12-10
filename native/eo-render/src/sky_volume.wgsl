@@ -649,6 +649,17 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     return vec4<f32>(insv * (1.0 - wv) + colw * wv, ta * (1.0 - wv));
 }
 
+/// (`--spectral-air`, `atmo_g.w` bit 16, sky.rs) the clear air's aerial perspective per colour
+/// channel: Koschmieder's law in each channel, the far air's light (the sky over the horizon in
+/// that azimuth) x (1 - exp(-tau(lambda))), tau from the tables' Rayleigh (`AT_RAY`) and the
+/// aerosol's Angstrom law (`atmo_s`, the measured column's at 550 nm = 1). The scene's own
+/// transmittance colour is the resolve's (sky_resolve.wgsl `rs_spectral_air_chroma`); the
+/// volume carries the luminance one. Before it one luminance transmittance gave every distance
+/// the horizon's colour.
+fn vol_spectral_air_on() -> bool {
+    return (u32(skyu.atmo_g.w + 0.5) & 16u) != 0u;
+}
+
 fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     let dh = dir.y * dist;
     let cine = vol_cine_on();
@@ -728,7 +739,9 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         aer = vol_cine_aerosol();
     }
     let ray = AT_RAY * 0.001 * exp(-max(eye_y + 0.5 * dh, 0.0) / 8000.0);
-    let tau = (ray + vec3<f32>(aer * dens)) * dist;
+    // (`--spectral-air`) the aerosol by its Angstrom law in each channel (`atmo_s`, 1 at 550 nm)
+    let spec_air = vol_spectral_air_on();
+    let tau = (ray + select(vec3<f32>(aer * dens), aer * dens * skyu.atmo_s.rgb, spec_air)) * dist;
     let t = exp(-tau);
     let dh_dir = normalize(vec3<f32>(dir.x, max(abs(dir.y), 0.03), dir.z));
     let dome = lk_sky_dome(dh_dir);
@@ -757,12 +770,22 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         col = mix(col, direct + col * VOL_CINE_SKY_SHARE, VOL_CINE_DIRECT_SHARE * share * vol_cine_day() * tv);
     }
     let tl = dot(t, vec3<f32>(0.2126, 0.7152, 0.0722));
+    // (`--spectral-air`) the in-scatter's weight in each channel, 1 - T(lambda): the far air's
+    // light at every distance by Koschmieder per channel (the blue gone first, so the air a hill
+    // 2 km off scatters in is bluer than the horizon's, and they meet at the horizon); without
+    // it, 1 - T_lum in all three.
+    var ins_w = vec3<f32>(1.0 - tl);
+    if (spec_air) {
+        ins_w = vec3<f32>(1.0) - t;
+    }
     if (!has_veil) {
         if (SF_AIR_LENS && air_w > 0.0) {
-            return mix(vec4<f32>(col * (1.0 - tl), tl), air, air_w);
+            return mix(vec4<f32>(col * ins_w, tl), air, air_w);
         }
-        return vec4<f32>(col * (1.0 - tl), tl);
+        return vec4<f32>(col * ins_w, tl);
     }
+    // (`--spectral-air`) under a veiling deck its grey light takes the clear air's share as before
+    ins_w = mix(ins_w, vec3<f32>(1.0 - tl), clamp(skyu.atmo3.x * wk, 0.0, 1.0));
     // the weather's veil takes the light under its deck (the light the
     // rain shafts and the fog bank are drawn with), not the clear-sky table's
     // horizon: the fogged far hills went pale blue against a grey fog bank.
@@ -791,9 +814,9 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
     // bluer and lighter than the fog round it).
     let colc = mix(col, colw, skyu.atmo3.x * wk);
     if (SF_AIR_LENS && air_w > 0.0) {
-        return mix(vec4<f32>(colc * (1.0 - tl) * (1.0 - wv) + colw * wv, tl * (1.0 - wv)), air, air_w);
+        return mix(vec4<f32>(colc * ins_w * (1.0 - wv) + colw * wv, tl * (1.0 - wv)), air, air_w);
     }
-    return vec4<f32>(colc * (1.0 - tl) * (1.0 - wv) + colw * wv, tl * (1.0 - wv));
+    return vec4<f32>(colc * ins_w * (1.0 - wv) + colw * wv, tl * (1.0 - wv));
 }
 
 /// the sun's transmittance from the top of the atmosphere to a
