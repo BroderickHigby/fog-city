@@ -1432,6 +1432,58 @@ const AG_CAR_FLAKE_METAL: f32 = 0.55;
 // the lacquer) and an old coat's chalking (a warm grey cast).
 const AG_CAR_BASE_COAT: f32 = 0.8;
 const AG_CAR_CHALK: vec3<f32> = vec3<f32>(0.96, 0.94, 0.89);
+
+// ---- (`--muni-livery`; agents.rs `set_muni_livery`: `ag.cam.w` is the city
+// bus's model index + 1, 0 without the switch, so nothing changes) The Muni
+// bus livery, silver with red bands, measured on a real Muni bus (Commons
+// "Mission and 30th Street with route 49 bus, April 2026", CC BY-SA 4.0;
+// engine-loop refs/vehicles/measure_muni_livery.py, muni-livery.json):
+// * the body's silver: the catalogue's own `silver` paint (agents-js.json
+//   paint_sets, #a6abaf), metallic as the catalogue's silvers are;
+// * the red: its chromaticity the photo's (linear G/R 0.149, B/R 0.200, the
+//   mean of the shaded lower band and the sunlit upper band), its luminance
+//   0.40 x the silver's: the geometric mean of the photo's two red-to-silver
+//   ratios, 0.648 on one shaded side panel (the metallic silver mirroring the
+//   dark street: an upper bound) and 0.25 against the sunlit roof (the roof
+//   facing the sky: a lower bound);
+// * the bands, in the body frame as fractions of the side window's height
+//   (the bus model's window 1.22-2.33 m; the photo's edges along the middle
+//   door): a red band 0.348 W tall 0.043 W over the windows' top, a red
+//   band 0.435 W tall under 0.391 W of silver below the windows' bottom.
+//   Only on the sides (the photo's front is silver).
+const AG_MUNI_SILVER_SRGB: vec3<f32> = vec3<f32>(166.0, 171.0, 175.0) / 255.0;
+const AG_MUNI_RED_CHROMA: vec3<f32> = vec3<f32>(1.0, 0.149, 0.200);
+const AG_MUNI_RED_OVER_SILVER_Y: f32 = 0.40;
+const AG_MUNI_WIN_BOTTOM: f32 = 1.22;
+const AG_MUNI_WIN_TOP: f32 = 2.33;
+const AG_MUNI_UP_GAP: f32 = 0.043;
+const AG_MUNI_UP_H: f32 = 0.348;
+const AG_MUNI_LOW_SILVER: f32 = 0.391;
+const AG_MUNI_LOW_H: f32 = 0.435;
+
+fn ag_muni_bus(model: u32) -> bool {
+    return ag.cam.w > 0.5 && u32(ag.cam.w + 0.5) == model + 1u;
+}
+
+// (`--muni-livery`) Is this body-frame point (normal `nb`) on a red band?
+fn ag_muni_red(local: vec3<f32>, nb: vec3<f32>) -> bool {
+    let w = AG_MUNI_WIN_TOP - AG_MUNI_WIN_BOTTOM;
+    let up0 = AG_MUNI_WIN_TOP + AG_MUNI_UP_GAP * w;
+    let low1 = AG_MUNI_WIN_BOTTOM - AG_MUNI_LOW_SILVER * w;
+    let side = abs(nb.x) > abs(nb.z);
+    let upper = local.y >= up0 && local.y <= up0 + AG_MUNI_UP_H * w;
+    let lower = local.y <= low1 && local.y >= low1 - AG_MUNI_LOW_H * w;
+    return side && (upper || lower);
+}
+
+// (`--muni-livery`) The livery's colour there, linear, before the base coat.
+fn ag_muni_albedo(red: bool) -> vec3<f32> {
+    let s = AG_MUNI_SILVER_SRGB;
+    let silver = select(pow((s + 0.055) / 1.055, vec3<f32>(2.4)), s / 12.92, s <= vec3<f32>(0.04045));
+    let ys = dot(silver, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let yc = dot(AG_MUNI_RED_CHROMA, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return select(silver, AG_MUNI_RED_CHROMA * (AG_MUNI_RED_OVER_SILVER_Y * ys / yc), red);
+}
 // A red or amber lamp's luminance (the brightest lamp, the brake at night)
 // held under this many times the exposure's white: past it the camera's
 // crosstalk (eo-look `tone::SENSOR_CROSSTALK`) whitens the core, as a real
@@ -1806,6 +1858,11 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
     // The base coat under the lacquer: the paint's colour as its pigment
     // gives it back through the lacquer both ways (the lacquer's own
     // reflection is the coat's), older paint chalked toward a warm grey.
+    let muni = ag_muni_bus(a.model) && (base.flags & AG_M_PAINT) != 0u;
+    let muni_red = muni && ag_muni_red(local, nb);
+    if (muni) {
+        (*g).s.albedo = ag_muni_albedo(muni_red); // (`--muni-livery`) the livery in place of the instance's paint
+    }
     if ((base.flags & AG_M_PAINT) != 0u) {
         (*g).s.albedo = (*g).s.albedo * AG_CAR_BASE_COAT * mix(vec3<f32>(1.0), AG_CAR_CHALK, age);
     }
@@ -1841,6 +1898,9 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
             flake = 1.0;
         } else if (pl >= 0.6) {
             flake = 0.0;
+        }
+        if (muni) {
+            flake = select(1.0, 0.0, muni_red); // (`--muni-livery`) a metallic silver, a solid red
         }
         if (role != AG_ROLE_LIVERY) {
             (*g).s.metal = AG_CAR_FLAKE_METAL * flake;

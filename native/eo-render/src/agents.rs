@@ -203,6 +203,24 @@ pub fn car_rt() -> bool {
     CAR_RT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `--muni-livery` (off by default, in every tier and the play look): the
+/// city bus (the `cityBus` body) drawn in the Muni livery measured on a real
+/// Muni bus (agents_draw.wgsl `ag_muni_albedo`): `AgParams::cam.w` carries its
+/// model index + 1, read when the library is uploaded (`AgentsGpu::new`). Off:
+/// `cam.w` 0, as before, and every bus keeps its paint.
+static MUNI_LIVERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_muni_livery(on: bool) {
+    MUNI_LIVERY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn muni_livery() -> bool {
+    MUNI_LIVERY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The body `--muni-livery` paints.
+pub const MUNI_LIVERY_BODY: &str = "cityBus";
+
 /// `--car-rt-maps` (with `--car-rt`; off by default, in every tier and the play look):
 /// the near cars' paint reads its reflection from each car's own traced environment map
 /// (agents_car_rt.rs, agents_rt_probe.wgsl, agents_rt_maps.wgsl) instead of `--car-rt`'s
@@ -934,6 +952,8 @@ pub struct AgentsGpu {
     count: AtomicU32,
     pub mesh_count: u32,
     pub model_count: u32,
+    /// (`--muni-livery`) the city bus's model index + 1 (`AgParams::cam.w`); 0 without the switch.
+    pub muni_model: u32,
     tiers: Tiers,
     clip_frames: [u32; 4],
     clip_base: [u32; 4],
@@ -2157,6 +2177,7 @@ impl AgentsGpu {
             count: AtomicU32::new(0),
             mesh_count,
             model_count: lib.models.len() as u32,
+            muni_model: if muni_livery() { lib.model(MUNI_LIVERY_BODY).map_or(0, |m| m + 1) } else { 0 },
             tiers: Tiers::from_js(&js).with_car_detail(car_detail),
             clip_frames: lib.meta.clip_frames.map(|frames| frames.max(1)),
             clip_base: lib.meta.clip_base,
@@ -2602,7 +2623,7 @@ impl AgentsGpu {
         let t = self.tiers;
         let p = AgParams {
             planes,
-            cam: [cam.eye.x, cam.eye.y, cam.eye.z, 0.0],
+            cam: [cam.eye.x, cam.eye.y, cam.eye.z, self.muni_model as f32], // w: (`--muni-livery`) the bus's model + 1
             counts: [self.count(), self.mesh_count, AGENT_CAPACITY, self.model_count],
             veh_radius: t.veh_radius,
             veh_cap: t.veh_cap,
