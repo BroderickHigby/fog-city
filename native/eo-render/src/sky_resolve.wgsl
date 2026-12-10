@@ -603,6 +603,15 @@ fn rs_photo_overcast_sky_w() -> f32 {
     return day_w * ov_w * low_beam * dry_w;
 }
 
+/// (`--overcast-measured`, `atmo_g.w` bit 4, sky.rs) a dry overcast sky stays at the luminance the
+/// deck and the meter give it: no display lift of its pixels below. Measured: with the lift the
+/// sky at 20 deg over the carriageway (albedo 0.10, cc0.rs `ASPHALT_ALBEDO`) was 11.2 x it,
+/// against 7.2 x for the CIE standard overcast sky (CIE S 011/E:2003 type 1) over a horizontal
+/// Lambertian surface of that albedo (rounds/r2/sky).
+fn rs_overcast_measured() -> bool {
+    return (u32(skyu.atmo_g.w + 0.5) & 4u) != 0u;
+}
+
 // (`--photo-tonemap`) Clean pale-blue far skyline horizon aerial scatter with a subtle warm
 // sunward horizon touch (`dist > 320 m`), leaving foreground park turf, trees, and non-golden
 // scenes 100% untouched.
@@ -631,7 +640,7 @@ fn rs_photo_sky(rgb: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
     }
     var c = rgb;
     let ov_sky = rs_photo_overcast_sky_w();
-    if (ov_sky > 0.001) {
+    if (ov_sky > 0.001 && !rs_overcast_measured()) {
         let cl = lk_luma(c);
         let elev = smoothstep(0.02, 0.45, clamp(ray.y, 0.0, 1.0));
         let crisp_wg = mix(c, vec3<f32>(cl) * vec3<f32>(0.996, 1.000, 1.010), 0.36 * ov_sky);

@@ -88,6 +88,26 @@ pub fn sky_fit() -> bool {
     *SKY_FIT.get_or_init(|| sky_fit_from_args(&std::env::args().collect::<Vec<_>>()))
 }
 
+/// (`--overcast-measured`, off by default; `--no-overcast-measured` the frame before) A dry
+/// daytime overcast sky is drawn at the luminance the deck and the meter give it, without
+/// the photographic look's display lift of the sky pixels (sky_resolve.wgsl `rs_photo_sky`:
+/// x 1.38 at the horizon to x 1.58 overhead, a target of sRGB 228-244, not a measurement).
+/// Measured against the CIE standard overcast sky over a horizontal surface of known
+/// albedo (rounds/r2/sky). The last of the two on the command line wins.
+pub const OVERCAST_MEASURED_SWITCHES: &[&str] = &["--overcast-measured", "--no-overcast-measured"];
+
+/// `--overcast-measured` from a command line (off unless asked; the last of the pair wins).
+pub fn overcast_measured_from_args(args: &[String]) -> bool {
+    args.iter().rev().find(|a| OVERCAST_MEASURED_SWITCHES.contains(&a.as_str())).is_some_and(|a| a == "--overcast-measured")
+}
+
+static OVERCAST_MEASURED: OnceLock<bool> = OnceLock::new();
+
+/// The process's `--overcast-measured` (from `std::env::args` on first use).
+pub fn overcast_measured() -> bool {
+    *OVERCAST_MEASURED.get_or_init(|| overcast_measured_from_args(&std::env::args().collect::<Vec<_>>()))
+}
+
 /// The colour and camera track's switch names (the roll-up first, then the
 /// kill switches); eo-app accepts them. `--no-gg3` (every round-3 track's
 /// roll-up) turns the colour track off too.
@@ -177,5 +197,14 @@ mod sky_fit_switch_tests {
         assert!(v(&["eo-app", "--play-look", "--sky-fit"]));
         assert!(!v(&["eo-app", "--sky-fit", "--no-sky-fit"]));
         assert!(v(&["eo-app", "--no-sky-fit", "--sky-fit"]));
+    }
+
+    #[test]
+    fn overcast_measured_is_off_unless_asked_and_the_last_switch_wins() {
+        let v = |a: &[&str]| overcast_measured_from_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(!v(&["eo-app", "--play-look"]));
+        assert!(v(&["eo-app", "--play-look", "--overcast-measured"]));
+        assert!(!v(&["eo-app", "--overcast-measured", "--no-overcast-measured"]));
+        assert!(v(&["eo-app", "--no-overcast-measured", "--overcast-measured"]));
     }
 }

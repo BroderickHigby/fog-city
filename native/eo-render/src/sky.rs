@@ -2915,6 +2915,15 @@ impl SkyGpu {
         } else {
             atmo_g
         };
+        // (`--overcast-measured`, eo-look `features::overcast_measured`) w's bit 4: the resolve
+        // leaves a dry overcast sky at the luminance the deck and the meter give it
+        // (sky_resolve.wgsl `rs_overcast_measured`, no display lift of the sky pixels).
+        let atmo_g = if eo_look::features::overcast_measured() {
+            overcast_measured_report(f.model.sun.altitude_deg, terms.weather.profile.overcast, terms.weather.profile.beam, terms.weather.wetness);
+            [atmo_g[0], atmo_g[1], atmo_g[2], atmo_g[3] + 4.0]
+        } else {
+            atmo_g
+        };
         s.atmo_medium = [[atmo_m[0], atmo_m[1], atmo_m[2], 0.0], atmo_s, atmo_r, atmo_o, atmo_g];
         let atmo_r0 = 6360.0_f32 + cam.eye.y.max(1.0) * 0.001_f32;
         s.atmo_view_key = Some((s.atmo_medium, [(m.sun.x as f32).to_bits(), (m.sun.y as f32).to_bits(), (m.sun.z as f32).to_bits()], atmo_r0.to_bits()));
@@ -4878,5 +4887,32 @@ fn sky_fit_report(medium: &[[f32; 4]; 5], sun: [f32; 3], r0_km: f32) {
         s[1].clamp(-1.0, 1.0).asin().to_degrees(),
         if moved > 0 { lo } else { 1.0 },
         if moved > 0 { hi } else { 1.0 }
+    );
+}
+
+/// (`--overcast-measured`) The reach counter: each time the weather moves, the CPU's estimate of
+/// the resolve's overcast-lift weight (sky_resolve.wgsl `rs_photo_overcast_sky_w`: day x overcast
+/// x low beam x dry, with the profile's beam standing for the decks' `cloud1.w`) that the switch
+/// now leaves out, and the lift it would have put on the sky (x 1.38 at the horizon, x 1.58 from
+/// 27 deg up). The lift exists only with `--photo-tonemap` compiled in (the play look's).
+fn overcast_measured_report(sun_alt_deg: f64, overcast: f64, beam: f64, wetness: f64) {
+    static LAST: std::sync::Mutex<Option<[i64; 4]>> = std::sync::Mutex::new(None);
+    let key = [(sun_alt_deg * 2.0) as i64, (overcast * 100.0) as i64, (beam * 100.0) as i64, (wetness * 100.0) as i64];
+    {
+        let mut last = LAST.lock().unwrap();
+        if *last == Some(key) {
+            return;
+        }
+        *last = Some(key);
+    }
+    let ss = |e0: f64, e1: f64, x: f64| {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let w = ss(0.035, 0.22, sun_alt_deg.to_radians().sin()) * ss(0.55, 0.90, overcast.clamp(0.0, 1.0)) * (1.0 - ss(0.25, 0.55, beam)) * (1.0 - ss(0.05, 0.35, wetness));
+    eprintln!(
+        "overcast-measured: sun el {sun_alt_deg:.1} deg, overcast {overcast:.2}, beam {beam:.2}, wetness {wetness:.2}: the sky lift left out has weight {w:.3} (it would have been x{:.2} at the horizon, x{:.2} from 27 deg up)",
+        1.0 + 0.38 * w,
+        1.0 + 0.58 * w
     );
 }
