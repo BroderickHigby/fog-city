@@ -7,8 +7,11 @@
 //!
 //! The buildings, streets and survey records here are test inputs. Every row
 //! value comes through the `Rulebook`: the bundled SF layer, with the fixture
-//! layer `fixtures/frontage-rows.json` above it standing in for the rows W2-1
-//! adds in B1.
+//! layer `fixtures/frontage-rows.json` above it, a verbatim copy of the rows
+//! W2-1 adds in B1. Two values are not rows yet (`fixtures/frontage-pending.json`:
+//! the dwelling guard's 36 in, a pending deviation, and a CBC stair width); the
+//! tests run both with B1 alone, the state at merge, and with those two added,
+//! the state once each open item closes.
 
 use eo_data::standards::{Rulebook, RulebookLayer};
 use eo_frontage::areas::{AreaList, AreaTrait, SourceArea};
@@ -31,6 +34,7 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/frontage-rows.json");
+const PENDING: &[u8] = include_bytes!("fixtures/frontage-pending.json");
 const SF: &[u8] = include_bytes!("../../../scripts/world-data/sources/california-street-standards.json");
 
 fn rulebook_with_fixture() -> Rulebook {
@@ -39,12 +43,22 @@ fn rulebook_with_fixture() -> Rulebook {
     Rulebook::from_chain_with_baseline(vec![fixture, sf], Some(Rulebook::sf_meta())).expect("chain")
 }
 
-fn rows() -> Rows {
+/// The rows at merge: the bundled SF layer and B1's rows.
+fn rows_b1() -> Rows {
     Rows::from_rulebook(&rulebook_with_fixture())
 }
 
+/// The bundled SF rulebook alone, the state before B1: every frontage row missing.
 fn rows_bundled() -> Rows {
     Rows::from_rulebook(&Rulebook::bundled("us-ca-sf").expect("bundled"))
+}
+
+/// The rows once the two open items close: B1's, the dwelling guard's 36 in
+/// (deviation `dwelling-guard-height-36in` approved) and a CBC stair width row.
+fn rows() -> Rows {
+    let p: serde_json::Value = serde_json::from_slice(PENDING).expect("pending fixture");
+    let v = |k: &str| p[k]["value"].as_f64().expect("pending value");
+    rows_b1().with(row::GUARD_HEIGHT_DWELLING, v("dwellingGuardHeight")).with(row::WIDTH_MIN_OTHER, v("cbcStairWidthMin"))
 }
 
 /// T_lvl: the rulebook's `level-change-vertical-max` (1/4 in), the gates' height tolerance.
@@ -256,6 +270,24 @@ fn check_gates(c: &Ctx, plan: &FrontagePlan) {
         assert_eq!(g.occupancy, occ);
         assert!(g.line.len() >= 2, "{id}: a guard is a line");
     }
+    // G7 with the guard's height held: no stair stands where it would need a
+    // guard, and every wall over the trigger lists its guard as held
+    if guard.is_none() {
+        assert!(plan.guards.is_empty(), "{id}: a guard drawn without its height");
+        match rows.get(row::GUARD_DROP) {
+            Some(t) => {
+                for s in &plan.stairs {
+                    let rise = s.landings[0].y - s.flights.last().unwrap().foot[1];
+                    assert!(rise <= t + tl, "{id}: a stair rising {rise:.2} m with its guard held");
+                }
+                let embed = rows.get(row::SLAB_EMBED).unwrap_or(0.0);
+                if plan.walls.iter().any(|w| w.kind == eo_frontage::walls::WallKind::PropertyLine && w.top.iter().zip(&w.foot).any(|(a, b)| a - b - embed > t + tl)) {
+                    assert!(plan.held.iter().any(|h| h.element == Element::Guard), "{id}: a wall over the trigger without its guard listed");
+                }
+            }
+            None => assert!(plan.stairs.is_empty(), "{id}: a stair with no guard trigger row"),
+        }
+    }
     for s in &plan.stairs {
         let riser_min = rows.get(row::RISER_MIN).unwrap();
         let riser_max = rows.get(riser_max_row).unwrap();
@@ -392,18 +424,28 @@ fn ground(c: &Ctx, s: f64, d: f64) -> f64 {
 // the matrix
 // ---------------------------------------------------------------------------
 
-#[test]
-fn frontage_plans_pass_the_gates_across_the_matrix() {
-    let _g = lock();
-    let rows = rows();
+/// What one run of the matrix built and held.
+#[derive(Debug, Default)]
+struct MatrixStats {
+    plans: usize,
+    stairs: usize,
+    guards: usize,
+    walls: usize,
+    drives: usize,
+    entries: usize,
+    bands: usize,
+    built: HashMap<Kind, usize>,
+    held: HashMap<Element, usize>,
+}
+
+/// Every typology on walks of 0 to 31 %, setbacks 0 to 4.6 m, measured yard
+/// offsets of -2 to +3 m and unmeasured, units 2, 6 and unknown, measured and
+/// held floor rise: each plan checked against the gates.
+fn run_matrix(rows: &Rows) -> MatrixStats {
     let grades = [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.31];
     let setbacks = [0.0, 0.46, 1.5, 3.0, 4.6];
     let deltas = [None, Some(-2.0), Some(0.0), Some(1.0), Some(3.0)];
-    let mut n = 0;
-    let mut stairs = 0;
-    let (mut guards, mut walls, mut drives, mut entries, mut bands) = (0, 0, 0, 0, 0);
-    let mut built = HashMap::<Kind, usize>::new();
-    let mut held_counts = HashMap::<Element, usize>::new();
+    let mut m = MatrixStats::default();
     for grade in grades {
         let st = street(grade);
         for setback in setbacks {
@@ -413,20 +455,20 @@ fn frontage_plans_pass_the_gates_across_the_matrix() {
                         for measured_r in [false, true] {
                             let input = building(kind, setback, units);
                             let sv = survey(&input, setback, delta, measured_r.then_some(1.4));
-                            let plan = plan_building(&input, &st, &rows, &sv, &no_areas());
-                            check_gates(&Ctx { input: &input, street: &st, rows: &rows, setback, survey: &sv }, &plan);
-                            n += 1;
-                            stairs += plan.stairs.len();
-                            guards += plan.guards.len();
-                            walls += plan.walls.len();
-                            drives += plan.drives.len();
-                            entries += plan.entries.len();
-                            bands += plan.base.len();
+                            let plan = plan_building(&input, &st, rows, &sv, &no_areas());
+                            check_gates(&Ctx { input: &input, street: &st, rows, setback, survey: &sv }, &plan);
+                            m.plans += 1;
+                            m.stairs += plan.stairs.len();
+                            m.guards += plan.guards.len();
+                            m.walls += plan.walls.len();
+                            m.drives += plan.drives.len();
+                            m.entries += plan.entries.len();
+                            m.bands += plan.base.len();
                             if !plan.stairs.is_empty() || !plan.entries.is_empty() || !plan.drives.is_empty() {
-                                *built.entry(kind).or_default() += 1;
+                                *m.built.entry(kind).or_default() += 1;
                             }
                             for h in &plan.held {
-                                *held_counts.entry(h.element).or_default() += 1;
+                                *m.held.entry(h.element).or_default() += 1;
                             }
                         }
                     }
@@ -434,22 +476,37 @@ fn frontage_plans_pass_the_gates_across_the_matrix() {
             }
         }
     }
-    eprintln!("frontage matrix: {n} plans, {stairs} stairs, {guards} guards, {walls} walls, {drives} drives, {entries} entries, {bands} base bands; built per kind {built:?}; held {held_counts:?}");
-    assert!(guards > 0 && walls > 0 && drives > 0 && entries > 0 && bands > 0);
-    // every kind builds something somewhere on the matrix
-    for k in KINDS {
-        assert!(built.get(&k).copied().unwrap_or(0) > 0, "{k:?} never built an element");
-    }
-    assert!(stairs > 0);
+    m
 }
 
 #[test]
-fn frontage_walks_flat_10_20_30_plan_stairs_drives_and_entries() {
+fn frontage_plans_pass_the_gates_across_the_matrix() {
+    let _g = lock();
+    // the open items closed: every element can be built somewhere
+    let m = run_matrix(&rows());
+    eprintln!("frontage matrix (B1 + pending): {m:?}");
+    assert!(m.guards > 0 && m.walls > 0 && m.drives > 0 && m.entries > 0 && m.bands > 0 && m.stairs > 0);
+    for k in KINDS {
+        assert!(m.built.get(&k).copied().unwrap_or(0) > 0, "{k:?} never built an element");
+    }
+    // at merge (B1 alone): the gates still hold; dwelling guards and CBC stairs wait, and so does every stair that needs either
+    let b1 = run_matrix(&rows_b1());
+    eprintln!("frontage matrix (B1 alone): {b1:?}");
+    assert!(b1.stairs < m.stairs, "held guards and widths hold stairs");
+    assert!(b1.held.get(&Element::Guard).copied().unwrap_or(0) > 0, "measured walls list their held guards");
+    assert!(b1.walls == m.walls && b1.drives == m.drives && b1.entries == m.entries && b1.bands == m.bands, "only stairs and guards wait");
+}
+
+#[test]
+fn frontage_walks_flat_10_20_30_plan_every_typology() {
     let _g = lock();
     let rows = rows();
+    let embed = rows.get(row::SLAB_EMBED).unwrap();
     for grade in [0.0, 0.10, 0.20, 0.30] {
         let st = street(grade);
-        // a Victorian row with a measured floor 1.4 m up and a 3 m yard: a straight stoop
+        let g_w = |s: f64| st.walk_y(X0 + s, 0.0);
+        let gates = |input: &FrontageInput, setback: f64, sv: &dyn SurveySource, p: &FrontagePlan| check_gates(&Ctx { input, street: &st, rows: &rows, setback, survey: sv }, p);
+        // T1: a Victorian row with a measured floor 1.4 m up and a 3 m yard: a straight stoop of dwelling rows
         let t1 = building(Kind::T1, 3.0, Some(2));
         let sv = survey(&t1, 3.0, Some(0.0), Some(1.4));
         let p = plan_building(&t1, &st, &rows, &sv, &no_areas());
@@ -462,31 +519,80 @@ fn frontage_walks_flat_10_20_30_plan_stairs_drives_and_entries() {
         let n: u32 = s.flights.iter().map(|f| f.risers).sum();
         assert_eq!(n, (rise / riser_max - 1e-4).ceil() as u32, "n = ceil(R / riserMax)");
         assert!(p.fit.as_ref().unwrap().suppress.stoop, "the frontage draws the stoop");
-        check_gates(&Ctx { input: &t1, street: &st, rows: &rows, setback: 3.0, survey: &sv }, &p);
-        // a garage-under house at zero setback: the sill level at the uphill jamb
+        assert!(!p.guards.is_empty(), "grade {grade}: a stoop 1.4 m up has its guards");
+        gates(&t1, 3.0, &sv, &p);
+        // T1 at merge (B1 alone): the dwelling guard waits on decision 3, so the stoop is the kit's
+        let p = plan_building(&t1, &st, &rows_b1(), &sv, &no_areas());
+        assert!(p.stairs.is_empty() && !p.fit.as_ref().unwrap().suppress.stoop, "grade {grade}");
+        assert!(held_has(&p, Element::Stair, |r| *r == Reason::Decision { number: 3 }), "grade {grade}: {:?}", p.held);
+        // T3: six units, the same measured floor: a stair of the CBC rows, handrail always
+        let t3 = building(Kind::T3, 3.0, Some(6));
+        let sv3 = survey(&t3, 3.0, Some(0.0), Some(1.4));
+        let p = plan_building(&t3, &st, &rows, &sv3, &no_areas());
+        assert_eq!(p.typology, Typology::T3Apartment);
+        assert_eq!(p.stairs.len(), 1, "grade {grade}: {:?}", p.held);
+        assert_eq!(p.stairs[0].occupancy, Occupancy::Other);
+        assert!(p.stairs[0].handrail.is_some());
+        assert!(p.stairs[0].flights.iter().all(|f| f.riser <= rows.get(row::RISER_MAX_OTHER).unwrap() + 1e-9));
+        gates(&t3, 3.0, &sv3, &p);
+        // T3 unmeasured: R is held, no stair, the kit keeps its floor
+        let p = plan_building(&t3, &st, &rows, &NoSurvey, &no_areas());
+        assert!(p.stairs.is_empty() && p.fit.as_ref().unwrap().floor_rise.is_none());
+        assert!(held_has(&p, Element::FloorRise, |r| matches!(r, Reason::Unmeasured { .. })));
+        // T2: a garage-under house at zero setback: the sill level at the uphill jamb, a step at the downhill one or held
         let t2 = building(Kind::T2, 0.0, Some(1));
         let p = plan_building(&t2, &st, &rows, &NoSurvey, &no_areas());
         assert_eq!(p.typology, Typology::T2GarageUnder);
-        let g_w = |s: f64| st.walk_y(X0 + s, 0.0);
         let dj = (g_w(3.6) - g_w(6.4)).abs();
-        let riser_max_other = rows.get(row::RISER_MAX_DWELLING).unwrap();
-        if dj <= riser_max_other {
+        if dj <= riser_max {
             assert_eq!(p.drives.len(), 1, "grade {grade}: {:?}", p.held);
             assert!((p.drives[0].sill_y - g_w(3.6).max(g_w(6.4))).abs() <= 1e-9);
+            assert!(p.drives[0].cut, "the global creator cuts the kerb at the door");
         } else {
-            assert!(p.held.iter().any(|h| h.element == Element::SillStep && h.reason == Reason::RisersDoNotFit), "grade {grade}");
+            assert!(p.drives.is_empty());
+            assert!(held_has(&p, Element::SillStep, |r| *r == Reason::RisersDoNotFit), "grade {grade}");
         }
-        // a storefront: flush or recessed at the walk, held on hill fronts (D5)
+        gates(&t2, 0.0, &NoSurvey, &p);
+        // T2 with a 4.6 m setback: a driveway ruled from the PL to the sill at every grade
+        let t2s = building(Kind::T2, 4.6, Some(1));
+        let p = plan_building(&t2s, &st, &rows, &NoSurvey, &no_areas());
+        assert_eq!(p.drives.len(), 1, "grade {grade}: {:?}", p.held);
+        assert_eq!(p.drives[0].meet, eo_frontage::drive::DoorMeet::Driveway);
+        gates(&t2s, 4.6, &NoSurvey, &p);
+        // T4: a storefront, flush or recessed at the walk, held on hill fronts (D5)
         let t4 = building(Kind::T4, 0.0, None);
         let p = plan_building(&t4, &st, &rows, &NoSurvey, &no_areas());
         assert_eq!(p.typology, Typology::T4Storefront);
         let bay_fall = grade * FRONT_W / 3.0;
         if bay_fall > rows.get(row::RISER_MAX_OTHER).unwrap() {
-            assert!(p.held.iter().any(|h| h.element == Element::SplitStorey), "grade {grade}: hill front held");
+            assert!(held_has(&p, Element::SplitStorey, |r| matches!(r, Reason::WaitsOn { .. })), "grade {grade}: hill front held");
             assert!(p.entries.is_empty());
+            assert!(p.fit.as_ref().unwrap().floor_rise.is_none(), "a held shop front keeps the kit's floor");
         } else {
             assert_eq!(p.entries.len(), 1, "grade {grade}: {:?}", p.held);
         }
+        gates(&t4, 0.0, &NoSurvey, &p);
+        // TG and TG house: a threshold door at the walk (R = 0), the base band from the walk down
+        for kind in [Kind::Tg, Kind::TgHouse] {
+            let tg = building(kind, 0.0, None);
+            let p = plan_building(&tg, &st, &rows, &NoSurvey, &no_areas());
+            assert_eq!(p.typology, if kind == Kind::Tg { Typology::Tg } else { Typology::TgHouse });
+            let lv = p.levels.as_ref().unwrap();
+            assert_eq!(lv.floor_rise, Some(0.0), "grade {grade}: R = 0");
+            assert_eq!(lv.opening("e0").unwrap().risers, Some(0), "a threshold door");
+            assert!(p.stairs.is_empty());
+            let band = &p.base[0];
+            for b in &band.stations {
+                assert!((b.bottom - (g_w(b.s) - embed)).abs() <= 1e-9, "grade {grade}: band bottom at the walk minus the slab");
+            }
+            gates(&tg, 0.0, &NoSurvey, &p);
+        }
+        // R0: a parking structure gets no frontage at any grade
+        let mut ex = building(Kind::Tg, 0.0, None);
+        ex.typology.excluded = Some(Exclusion::ParkingStructure);
+        let p = plan_building(&ex, &st, &rows, &NoSurvey, &no_areas());
+        assert_eq!(p.typology, Typology::None);
+        assert!(p.fit.is_none() && held_has(&p, Element::Building, |r| matches!(r, Reason::Excluded { .. })));
     }
 }
 
@@ -605,11 +711,11 @@ fn frontage_every_held_path() {
     let rows = rows();
     let st = street(0.05);
     let areas = no_areas();
-    // RowMissing: the bundled rulebook alone has no dwelling stair rows (B1)
+    // RowMissing: the bundled rulebook alone has no dwelling stair rows (B1's 2025 CRC riser first)
     let t1 = building(Kind::T1, 3.0, Some(2));
     let sv = survey(&t1, 3.0, Some(0.0), Some(1.4));
     let p = plan_building(&t1, &st, &rows_bundled(), &sv, &areas);
-    assert!(held_has(&p, Element::Stair, |r| matches!(r, Reason::RowMissing { id, .. } if id == "dwelling-stair-crc")), "{:?}", p.held);
+    assert!(held_has(&p, Element::Stair, |r| matches!(r, Reason::RowMissing { id, key } if id == row::RISER_MAX_DWELLING.id && key.as_deref() == row::RISER_MAX_DWELLING.key)), "{:?}", p.held);
     assert!(p.stairs.is_empty());
     assert!(held_has(&p, Element::BaseBand, |r| matches!(r, Reason::RowMissing { id, .. } if id == "sidewalk-slab-thickness-color-sf")));
     // RowMissing: a measured PL wall needs the slab row for its foot
@@ -706,12 +812,19 @@ fn frontage_every_held_path() {
     assert!(p.stairs.is_empty(), "no door gets two stairs");
     assert!(held_has(&p, Element::Stair, |r| *r == Reason::SiblingHeld));
     assert!(!p.fit.as_ref().unwrap().suppress.stoop);
-    // Handrail and guard rows missing: a fixture without dwelling-stair-guard-crc
-    let thin = Rows::from_rulebook(&rulebook_with_fixture()).with(row::RISER_MIN, rows.get(row::RISER_MIN).unwrap());
-    let thin = strip(thin, &[row::HANDRAIL_RISERS_MIN_DWELLING, row::GUARD_HEIGHT_DWELLING]);
+    // Handrail row missing: the closed-items rows without dwelling-stair-guard-crc's handrail count
     let sv = survey(&t1, 3.0, Some(0.0), Some(2.2));
+    let thin = strip(rows.clone(), &[row::HANDRAIL_RISERS_MIN_DWELLING]);
     let p = plan_building(&t1, &st, &thin, &sv, &areas);
     assert!(held_has(&p, Element::Handrail, |r| matches!(r, Reason::RowMissing { .. })), "{:?}", p.held);
+    // Guard height held (decision 3): B1 alone, a stoop 2.2 m up needs its guard, so the stair is held and the kit keeps its stoop
+    let p = plan_building(&t1, &st, &rows_b1(), &sv, &areas);
+    assert!(held_has(&p, Element::Stair, |r| *r == Reason::Decision { number: 3 }), "{:?}", p.held);
+    assert!(p.stairs.is_empty() && p.guards.is_empty() && !p.fit.as_ref().unwrap().suppress.stoop);
+    // Guard rows missing: no trigger row either, so any rise holds the stair
+    let p = plan_building(&t1, &st, &strip(rows_b1(), &[row::GUARD_DROP]), &sv, &areas);
+    assert!(held_has(&p, Element::Stair, |r| matches!(r, Reason::RowMissing { .. } | Reason::Decision { .. })), "{:?}", p.held);
+    assert!(p.stairs.is_empty() && p.guards.is_empty());
     // Area priors wait on the areas file (A4); an approximate polygon is decision 12
     let area = SourceArea {
         id: "sunset-hcs".into(),
@@ -742,6 +855,10 @@ fn strip(rows: Rows, drop: &[eo_frontage::input::RowRef]) -> Rows {
     }
     if let Some([lo, hi]) = rows.handrail_other() {
         out = out.with_handrail_other(lo, hi);
+    }
+    // the dwelling guard is the deviation, read on its own (not in `ALL`)
+    if let Some(v) = rows.get(row::GUARD_HEIGHT_DWELLING).filter(|_| !drop.contains(&row::GUARD_HEIGHT_DWELLING)) {
+        out = out.with(row::GUARD_HEIGHT_DWELLING, v);
     }
     out
 }

@@ -103,6 +103,8 @@ pub enum Source {
     Geometry { what: String },
     /// An owner decision of the design (section 14), by number.
     Decision { number: u8 },
+    /// An approved entry of `eo_data::standards::CALIFORNIA_STREET_DEVIATIONS`, by id.
+    Deviation { id: String },
     /// The kit's own planned building (F0: openings, storeys, slots).
     Kit { what: String },
 }

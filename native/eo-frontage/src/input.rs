@@ -295,8 +295,10 @@ impl RowRef {
 
 /// Every row the planner reads (gate G9), by id and key. Rows marked
 /// "frontage" are the candidate and new rows of design 8.1 that track W2-1
-/// adds to `california-street-standards.json` (commit B1); until they are
-/// there, the elements that need them are held.
+/// adds to `california-street-standards.json` (commit B1, `data(standards):
+/// frontage rows`); the ids and keys here are B1's, the same ones its
+/// `Rulebook::frontage_standards()` reads. Until B1 is merged, the elements
+/// that need them are held.
 pub mod row {
     use super::RowRef;
     // have: in the bundled SF rulebook today
@@ -312,38 +314,50 @@ pub mod row {
     pub const LEVEL_CHANGE_MAX: RowRef = RowRef::scalar("level-change-vertical-max");
     pub const THROUGHWAY: RowRef = RowRef::key("sidewalk-throughway-zone-sf", "default");
     // frontage (candidate and NEW rows, design 8.1; W2-1 commit B1)
-    pub const RISER_MAX_DWELLING: RowRef = RowRef::key("dwelling-stair-crc", "riserMax");
-    pub const TREAD_MIN_DWELLING: RowRef = RowRef::key("dwelling-stair-crc", "treadMin");
-    pub const UNIFORMITY: RowRef = RowRef::key("dwelling-stair-crc", "uniformityTolerance");
-    pub const WIDTH_MIN_DWELLING: RowRef = RowRef::key("dwelling-stair-crc", "widthMin");
+    /// 2025 CRC stair rows (NEW-S, design 7.3: the SSF 2025 CRC handout).
+    pub const RISER_MAX_DWELLING: RowRef = RowRef::key("dwelling-stair-guard-crc", "riserMax");
+    pub const TREAD_MIN_DWELLING: RowRef = RowRef::key("dwelling-stair-guard-crc", "treadMin");
+    pub const UNIFORMITY: RowRef = RowRef::key("dwelling-stair-guard-crc", "variationMax");
+    pub const WIDTH_MIN_DWELLING: RowRef = RowRef::key("dwelling-stair-guard-crc", "widthMin");
+    /// Landing depth and flight rise of a dwelling stair (candidate `dwelling-stair-crc`).
     pub const LANDING_DEPTH_DWELLING: RowRef = RowRef::key("dwelling-stair-crc", "landingDepthMin");
     pub const FLIGHT_RISE_MAX_DWELLING: RowRef = RowRef::key("dwelling-stair-crc", "flightRiseMax");
-    /// No CBC stair width row exists in the rulebook (design 7.3 "per CBC rows"): held until one is added.
+    /// No CBC stair width row exists, in the bundled rulebook or in B1 (design
+    /// 7.3 says "per CBC rows (have)", but none is there): a stair of any other
+    /// occupancy is held until one is added (CBC 1011.2).
     pub const WIDTH_MIN_OTHER: RowRef = RowRef::key("stair-width-min", "other");
     pub const HANDRAIL_RISERS_MIN_DWELLING: RowRef = RowRef::key("dwelling-stair-guard-crc", "handrailRisersMin");
     pub const HANDRAIL_MIN_DWELLING: RowRef = RowRef::key("dwelling-stair-guard-crc", "handrailHeightMin");
     pub const HANDRAIL_MAX_DWELLING: RowRef = RowRef::key("dwelling-stair-guard-crc", "handrailHeightMax");
-    pub const OPENING_SPHERE: RowRef = RowRef::key("dwelling-stair-guard-crc", "openingSphereMax");
+    pub const OPENING_SPHERE: RowRef = RowRef::key("dwelling-stair-guard-crc", "guardOpeningSphere");
     pub const GUARD_DROP: RowRef = RowRef::key("guard-required-drop", "dropTrigger");
     pub const GUARD_ZONE: RowRef = RowRef::key("guard-required-drop", "horizontalZone");
     /// 42 in (CBC 1015.3): guards of 3+ unit buildings and every other occupancy (owner decision 3).
-    pub const GUARD_HEIGHT_OTHER: RowRef = RowRef::key("guard-height", "min");
-    /// 36 in (CRC R312.1.2): guards of 1-2 unit dwellings (owner decision 3, 2026-12-09).
-    pub const GUARD_HEIGHT_DWELLING: RowRef = RowRef::key("guard-height", "dwellingMin");
+    pub const GUARD_HEIGHT_OTHER: RowRef = RowRef::key("guard-height-cbc-1015", "min");
+    /// 36 in (CRC R312.1.2): guards of 1-2 unit dwellings (owner decision 3,
+    /// 2026-12-09). Not a rulebook row: the recorded deviation
+    /// [`DWELLING_GUARD_DEVIATION`], read through `eo_data::standards::deviation`
+    /// only once it is approved; until then a dwelling's guard is held
+    /// (decision 3), and so is every element that needs one.
+    pub const GUARD_HEIGHT_DWELLING: RowRef = RowRef::scalar(DWELLING_GUARD_DEVIATION);
+    /// The deviation W2-1 records (B1) for the dwelling guard height.
+    pub const DWELLING_GUARD_DEVIATION: &str = "dwelling-guard-height-36in";
     pub const LANDING_DROP_DWELLING: RowRef = RowRef::key("exterior-door-landing-drop-dwelling", "dwellingDropMax");
     pub const LANDING_SLOPE_MAX: RowRef = RowRef::key("exterior-door-landing-drop-dwelling", "exteriorLandingSlopeMax");
     pub const STAIR_WIDTH_SHARE: RowRef = RowRef::key("front-setback-stairs-fences-sf", "stairWidthShareMax");
-    pub const WARP_RAIL_MIN: RowRef = RowRef::key("minor-sidewalk-encroachment-heights-sf", "warpedDrivewayRailingMin");
+    /// A warped driveway's rail or diverter (SFPW minor encroachment, node/35276; design G3).
+    pub const WARP_RAIL_MIN: RowRef = RowRef::key("warped-driveway-encroachment-sf", "railOrDiverterMin");
     pub const ENCROACH_WIDTH_SHARE: RowRef = RowRef::key("minor-sidewalk-encroachment-limits-sf", "widthShareMax");
     pub const ENCROACH_AREA_SHARE: RowRef = RowRef::key("minor-sidewalk-encroachment-limits-sf", "areaShareMax");
     pub const SLAB_EMBED: RowRef = RowRef::key("sidewalk-slab-thickness-color-sf", "thickness");
     pub const STEPPED_WALK_GRADE: RowRef = RowRef::scalar("sidewalk-stepped-steep-street-sf");
     /// 2025 CBC 1011.5.4.1: the bottom riser may vary across the width on a
     /// walk sloping at most 1:12 (NEW-S, design 7.3 step 6).
-    pub const BOTTOM_RISER_SLOPE: RowRef = RowRef::key("stair-bottom-riser-sloped-walk", "slopeMax");
+    pub const BOTTOM_RISER_SLOPE: RowRef = RowRef::key("stair-bottom-riser-sloped-walk", "slopeAcrossWidthMax");
 
-    /// Every scalar row above (the handrail band is read as a range).
-    pub const ALL: [RowRef; 34] = [
+    /// Every scalar row above read from the rulebook (the handrail band is read
+    /// as a range; the dwelling guard is the deviation, read on its own).
+    pub const ALL: [RowRef; 33] = [
         RISER_MIN,
         RISER_MAX_OTHER,
         TREAD_MIN_OTHER,
@@ -368,7 +382,6 @@ pub mod row {
         GUARD_DROP,
         GUARD_ZONE,
         GUARD_HEIGHT_OTHER,
-        GUARD_HEIGHT_DWELLING,
         LANDING_DROP_DWELLING,
         LANDING_SLOPE_MAX,
         STAIR_WIDTH_SHARE,
@@ -408,6 +421,10 @@ impl Rows {
         if let Ok([lo, hi]) = rb.metric_range(row::HANDRAIL_OTHER.id, "height") {
             values.insert((row::HANDRAIL_OTHER.id, Some("height-min")), lo);
             values.insert((row::HANDRAIL_OTHER.id, Some("height-max")), hi);
+        }
+        // a dwelling's guard: the owner's 36 in once the deviation is approved (decision 3)
+        if let Ok(v) = eo_data::standards::deviation(row::DWELLING_GUARD_DEVIATION) {
+            values.insert((row::GUARD_HEIGHT_DWELLING.id, row::GUARD_HEIGHT_DWELLING.key), v);
         }
         Self { values, tag: rb.layer_ids().join(">") }
     }

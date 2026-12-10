@@ -51,7 +51,10 @@ use crate::yard::FrontFrame;
 
 /// The guard rows for an occupancy (design 7.3, 7.6; owner decision 3:
 /// 36 in for one- and two-unit dwellings under the CRC, 42 in for three or
-/// more units and every other occupancy under the CBC).
+/// more units and every other occupancy under the CBC). The dwelling height
+/// is read only from the approved deviation `dwelling-guard-height-36in`;
+/// until the owner approves it in chat, a dwelling's guard is held
+/// (decision 3) and never drawn at a guessed or contrary height.
 #[derive(Clone, Debug)]
 pub struct GuardRule {
     pub trigger: f64,
@@ -67,12 +70,22 @@ pub fn guard_rule(rows: &Rows, occ: Occupancy) -> Result<GuardRule, Held> {
         Occupancy::Other => row::GUARD_HEIGHT_OTHER,
     };
     let get = |r: crate::input::RowRef| rows.get(r).ok_or_else(|| Held::new(Element::Guard, r.missing()));
-    let mut sources = vec![row::GUARD_DROP.source(), row::GUARD_ZONE.source(), h.source(), Source::Decision { number: 3 }];
+    let height_source = match occ {
+        Occupancy::Dwelling => Source::Deviation { id: row::DWELLING_GUARD_DEVIATION.to_string() },
+        Occupancy::Other => h.source(),
+    };
+    let mut sources = vec![row::GUARD_DROP.source(), row::GUARD_ZONE.source(), height_source, Source::Decision { number: 3 }];
     let sphere = rows.get(row::OPENING_SPHERE);
     if sphere.is_some() {
         sources.push(row::OPENING_SPHERE.source());
     }
-    Ok(GuardRule { trigger: get(row::GUARD_DROP)?, zone: get(row::GUARD_ZONE)?, height: get(h)?, sphere, sources })
+    let (trigger, zone) = (get(row::GUARD_DROP)?, get(row::GUARD_ZONE)?);
+    // a dwelling's 36 in is the owner's decision 3, read only once its deviation is approved
+    let height = match occ {
+        Occupancy::Dwelling => rows.get(h).ok_or_else(|| Held::new(Element::Guard, Reason::Decision { number: 3 }))?,
+        Occupancy::Other => get(h)?,
+    };
+    Ok(GuardRule { trigger, zone, height, sphere, sources })
 }
 
 /// Walls, terraces and guards of one front from the measured offsets

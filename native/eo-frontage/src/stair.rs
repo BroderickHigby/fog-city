@@ -392,7 +392,7 @@ pub fn solve(si: &StairInput, rows: &Rows) -> Result<(StairPlan, Vec<Guard>, Vec
             }
         },
     };
-    let guards = stair_guards(si, rows, &lay, &landings, &out_flights, &mut held);
+    let guards = stair_guards(si, rows, &lay, &landings, &out_flights)?;
     let plan = StairPlan {
         edge: edge.index,
         opening: door.id.clone(),
@@ -419,25 +419,42 @@ fn sd(frame: &FrontFrame, p: crate::P2) -> (f64, f64) {
 /// Guards on the stair's open sides (design 7.6, gate G7): wherever a
 /// walking surface stands more than the trigger above the record within the
 /// row's horizontal zone out from its edge.
-fn stair_guards(si: &StairInput, rows: &Rows, lay: &Layout, landings: &[Landing], flights: &[Flight], held: &mut Vec<Held>) -> Vec<Guard> {
+///
+/// A stair that needs a guard whose height is held (a missing row, or a
+/// dwelling's guard before decision 3 is recorded) is held itself, with the
+/// guard's reason: the building keeps today's stoop, and no open side over
+/// the trigger is drawn without its guard (G7). Where the trigger itself is
+/// missing, any rise holds the stair.
+fn stair_guards(si: &StairInput, rows: &Rows, lay: &Layout, landings: &[Landing], flights: &[Flight]) -> Result<Vec<Guard>, Held> {
+    let edge = si.frame.edge;
+    match crate::walls::guard_rule(rows, si.occupancy) {
+        Ok(g) => Ok(guard_lines(si, g.trigger, g.zone, lay, landings, flights)
+            .into_iter()
+            .map(|line| Guard { edge: edge.index, line, height: g.height, opening_sphere: g.sphere, occupancy: si.occupancy, sources: g.sources.clone() })
+            .collect()),
+        Err(h) => {
+            let need = match (rows.get(row::GUARD_DROP), rows.get(row::GUARD_ZONE)) {
+                (Some(trigger), Some(zone)) => !guard_lines(si, trigger, zone, lay, landings, flights).is_empty(),
+                _ => {
+                    let top = landings.first().map(|l| l.y).unwrap_or(0.0);
+                    let lowest = flights.last().map(|f| f.foot[1]).unwrap_or(top);
+                    top - lowest > EPS_M
+                }
+            };
+            if need { Err(Held::new(Element::Stair, h.reason)) } else { Ok(vec![]) }
+        }
+    }
+}
+
+/// The lines along the stair's open sides that drop more than `trigger`
+/// within `zone` out from their edge (design 7.6), at their walking surface.
+fn guard_lines(si: &StairInput, trigger: f64, zone: f64, lay: &Layout, landings: &[Landing], flights: &[Flight]) -> Vec<Vec<P3>> {
     let frame = si.frame;
     let edge = frame.edge;
-    let mut out = vec![];
-    let g = match crate::walls::guard_rule(rows, si.occupancy) {
-        Ok(g) => g,
-        Err(h) => {
-            let top = landings.first().map(|l| l.y).unwrap_or(0.0);
-            let lowest = flights.last().map(|f| f.foot[1]).unwrap_or(top);
-            // without the rows the trigger is unknown: held wherever any drop exists
-            if top - lowest > EPS_M {
-                held.push(h.on_edge(edge.index).at_opening(&si.door.id));
-            }
-            return out;
-        }
-    };
+    let mut out: Vec<Vec<P3>> = vec![];
     let drop_at = |s: f64, d: f64, y: f64, o: (f64, f64)| -> f64 {
         let a = ground(frame, si.survey, s, d);
-        let b = ground(frame, si.survey, s + o.0 * g.zone, d + o.1 * g.zone);
+        let b = ground(frame, si.survey, s + o.0 * zone, d + o.1 * zone);
         y - a.min(b)
     };
     // one side: points (s, d, y) along it and its outward direction; a guard over each run that drops past the trigger
@@ -449,7 +466,7 @@ fn stair_guards(si: &StairInput, rows: &Rows, lay: &Layout, landings: &[Landing]
         let mut run: Vec<crate::P3> = vec![];
         let mut flush = |run: &mut Vec<crate::P3>| {
             if run.len() >= 2 {
-                out.push(Guard { edge: edge.index, line: std::mem::take(run), height: g.height, opening_sphere: g.sphere, occupancy: si.occupancy, sources: g.sources.clone() });
+                out.push(std::mem::take(run));
             }
             run.clear();
         };
@@ -459,7 +476,7 @@ fn stair_guards(si: &StairInput, rows: &Rows, lay: &Layout, landings: &[Landing]
                 flush(&mut run);
                 continue;
             }
-            if drop_at(s, d, y, o) > g.trigger + EPS_M {
+            if drop_at(s, d, y, o) > trigger + EPS_M {
                 run.push(p3(edge.at(s, d), y));
             } else {
                 flush(&mut run);
