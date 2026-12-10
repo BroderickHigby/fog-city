@@ -170,6 +170,37 @@ fn cam_oklab_inv(c: vec3<f32>) -> vec3<f32> {
     );
 }
 
+/// (`--camera-colour`; CPU reference camera_colour.rs `render`) the camera's colour rendering on
+/// the display's linear light: the Oklab chroma C scaled by 1 + (G(L) - 1) v(C) n(C), G piecewise
+/// linear in lightness through `CAM_COLOUR_L` / `CAM_COLOUR_GAIN`, v = 1 / (1 + (C / C_SOFT)^2) (a
+/// strong colour gains less), n = smoothstep(0, C_NEUTRAL, C) (a grey stays grey); lightness and
+/// hue kept; then the display gamut's soft edge (`cam_gamut`).
+fn cam_colour(c0: vec3<f32>) -> vec3<f32> {
+    let x = max(c0, vec3<f32>(0.0));
+    let lab = cam_oklab(x);
+    let ch = length(lab.yz);
+    if (!(ch > 1e-6)) {
+        return x;
+    }
+    let l = lab.x;
+    var g = CAM_COLOUR_GAIN.x;
+    if (l > CAM_COLOUR_L.z) {
+        g = CAM_COLOUR_GAIN.z;
+    } else if (l > CAM_COLOUR_L.y) {
+        g = mix(CAM_COLOUR_GAIN.y, CAM_COLOUR_GAIN.z, (l - CAM_COLOUR_L.y) / (CAM_COLOUR_L.z - CAM_COLOUR_L.y));
+    } else if (l > CAM_COLOUR_L.x) {
+        g = mix(CAM_COLOUR_GAIN.x, CAM_COLOUR_GAIN.y, (l - CAM_COLOUR_L.x) / (CAM_COLOUR_L.y - CAM_COLOUR_L.x));
+    }
+    let q = ch / CAM_COLOUR_C_SOFT;
+    let v = 1.0 / (1.0 + q * q);
+    var n = 1.0;
+    if (CAM_COLOUR_C_NEUTRAL > 0.0) {
+        n = smoothstep(0.0, CAM_COLOUR_C_NEUTRAL, ch);
+    }
+    let k = 1.0 + (g - 1.0) * v * n;
+    return cam_gamut(max(cam_oklab_inv(vec3<f32>(l, lab.yz * k)), vec3<f32>(0.0)));
+}
+
 /// (`--camera-hue`, `SF_CAM_HUE`; CPU reference cine_post.rs `hue_tone`) the
 /// filmic curve on the luminance alone: a grey of the colour's luminance through
 /// `cam_agx` (so greys land where they did), the colour scaled by the display
@@ -1092,6 +1123,10 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         // gamut by the soft edge (`cam_gamut`), not clipped a channel at a time.
         if (SF_CAM_TONE) {
             d = to_srgb(cam_gamut(from_srgb(max(d, vec3<f32>(0.0)))));
+        }
+        // (`--camera-colour`) the camera's colour rendering, after the grade (camera_colour.rs).
+        if (SF_CAM_COLOUR) {
+            d = to_srgb(cam_colour(from_srgb(clamp(d, vec3<f32>(0.0), vec3<f32>(1.0)))));
         }
     }
     // film grain: one luminance pattern a little over a pixel across (`ph_grain` / `cam_grain_4k`,
