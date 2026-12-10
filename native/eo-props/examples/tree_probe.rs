@@ -14,10 +14,17 @@
 //! play look sets them (eo-app play.rs: `--street-survey` tapers, bikeways,
 //! survey parking, midblock crossings; `--bike-lane-green`, `--market-brick`,
 //! `--urban-curb-edges`; `--street-trees`, `--species-table`, `--allometry-fix`,
-//! `--young-trees`, `--inventory-trees`, `--tree-basins`, `--surveyed-furniture`);
-//! `--no-play` leaves every one at its default. The street and tree switches named
-//! on the command line (`--no-<name>`) are passed on. `--city` classes every
-//! inventory record instead: where it is lost, or placed, in a table and a TSV.
+//! `--young-trees`, `--tree-basins`, `--surveyed-furniture`); `--no-play` leaves
+//! every one at its default. The street and tree switches named on the command
+//! line (`--no-<name>`) are passed on; `--inventory-trees` (opt-in, not the play
+//! look's) appends the inventory's trees the exported list lacks. `--city` classes every
+//! inventory record instead: where it is lost, or placed, in a table and a TSV. A
+//! record no list tree is joined to, beside a list tree joined to another record,
+//! is counted apart (it shares that tree, whose fate is its own record's), so no
+//! list tree's fate is counted twice. A tree refused for `blocks-through-route` is
+//! measured as well: what its seat lacks of the through route's clearance, and the
+//! drawn footway behind the band's outer edge up to the first footprint, so the
+//! refusals the drawn paving would clear are counted.
 use std::collections::HashMap;
 
 const VALENCIA: [i64; 6] = [229174, 235590, 235591, 235592, 235593, 235594];
@@ -43,11 +50,12 @@ fn main() {
             ("species-table", eo_props::furniture::set_species_table),
             ("allometry-fix", eo_props::furniture::set_allometry_fix),
             ("young-trees", eo_props::furniture::set_young_trees),
-            ("inventory-trees", eo_props::inventory_trees::set_enabled),
         ] {
             f(!has(&format!("--no-{name}")));
         }
     }
+    // (opt-in in every mode) before the list is loaded.
+    eo_props::inventory_trees::set_enabled(has("--inventory-trees"));
     let ids: Vec<i64> = {
         let v: Vec<i64> = args.iter().filter_map(|a| a.parse().ok()).collect();
         if v.is_empty() { VALENCIA.to_vec() } else { v }
@@ -299,8 +307,11 @@ fn census(w: &eo_props::PropsWorld, table: &eo_data::tree_sizes::TreeSizes, join
         }
         best.map(|b| b.1)
     };
+    // the record each list tree is joined to.
+    let joined_by: HashMap<u32, u32> = joined_to.iter().flat_map(|(k, v)| v.iter().map(move |li| (*li, *k))).collect();
+    let through = through_route_room(w, &f, &fates, &owners);
     let mut by: BTreeMap<(String, String), usize> = BTreeMap::new();
-    let mut tsv = String::from("row\ttreeid\tsite\tlist\tfate\towner\twalk_m\n");
+    let mut tsv = String::from("row\ttreeid\tsite\tlist\tfate\towner\twalk_m\tshort_m\tpaved_behind_m\n");
     for (k, r) in table.trees.iter().enumerate() {
         let site = r.site.map(|s| table.sites[s as usize].clone()).unwrap_or_default();
         let class = if site.starts_with("Sidewalk: Curb side") {
@@ -312,8 +323,11 @@ fn census(w: &eo_props::PropsWorld, table: &eo_data::tree_sizes::TreeSizes, join
         } else {
             "yard and other"
         };
-        let li = joined_to.get(&(k as u32)).and_then(|v| v.first().copied()).or_else(|| near_list(r.x, r.z));
+        let joined = joined_to.get(&(k as u32)).and_then(|v| v.first().copied());
+        let li = joined.or_else(|| near_list(r.x, r.z));
         let (fate, owner) = match li {
+            // a list tree within 1 m, joined to another record: that record carries its fate.
+            Some(li) if joined.is_none() && joined_by.contains_key(&li) => ("shares a list tree joined to another record (not counted)".to_string(), None),
             Some(li) => list_fate(li),
             None => ("not in the game's list (none within 1 m)".into(), None),
         };
@@ -324,12 +338,15 @@ fn census(w: &eo_props::PropsWorld, table: &eo_data::tree_sizes::TreeSizes, join
             if lat >= 0.0 { e.walks[0] } else { e.walks[1] }
         });
         *by.entry((class.to_string(), fate.clone())).or_default() += 1;
+        let room = li.filter(|_| owner.is_some()).and_then(|li| through.get(&li));
         tsv.push_str(&format!(
-            "{k}\t{}\t{site}\t{}\t{fate}\t{}\t{}\n",
+            "{k}\t{}\t{site}\t{}\t{fate}\t{}\t{}\t{}\t{}\n",
             r.treeid,
             li.map(|v| v.to_string()).unwrap_or_default(),
             owner.map(|v| v.to_string()).unwrap_or_default(),
-            walk.map(|v| format!("{v:.2}")).unwrap_or_default()
+            walk.map(|v| format!("{v:.2}")).unwrap_or_default(),
+            room.map(|v| format!("{:.2}", v.0)).unwrap_or_default(),
+            room.map(|v| format!("{:.2}", v.1)).unwrap_or_default()
         ));
     }
     std::fs::write(out, tsv).unwrap();
@@ -346,4 +363,64 @@ fn census(w: &eo_props::PropsWorld, table: &eo_data::tree_sizes::TreeSizes, join
     for (fate, v) in tv {
         println!("  {fate:<60} {v:>7} ({:.2} %)", v as f64 * 100.0 / n as f64);
     }
+    // the through-route refusals, by what the drawn footway behind the band would give back.
+    let mut rows: Vec<(f64, f64)> = through.values().copied().collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let cleared = |m: f64| rows.iter().filter(|(short, behind)| *behind >= short + m).count();
+    println!(
+        "\nblocks-through-route: {} list trees refused; their seats lack {:.2} m of the clearance at the median ({:.2} m at the 90th percentile); the drawn footway behind the band's outer edge, up to the first footprint, would clear {} of them ({} with 0.10 m to spare), none behind it: {}",
+        rows.len(),
+        rows.get(rows.len() / 2).map_or(f64::NAN, |r| r.0),
+        rows.get(rows.len() * 9 / 10).map_or(f64::NAN, |r| r.0),
+        cleared(0.0),
+        cleared(0.10),
+        rows.iter().filter(|r| r.1 < 0.05).count()
+    );
+}
+
+/// (census) Each list tree refused `blocks-through-route`: (what its seat lacks of the through
+/// route's clearance, m; the drawn footway behind its band's outer edge up to the first
+/// building footprint, at most 6 m). Its seat as the walk's curb-zone seat puts it (the tree
+/// kind's depth from the band's inner edge, 0.06 m off the kerb); the band as the walk's at
+/// the ribbon's own half (a taper's narrower half is not read).
+fn through_route_room(w: &eo_props::PropsWorld, f: &eo_props::furniture::Furniture, fates: &HashMap<u32, (&'static str, u32)>, owners: &[Option<u32>]) -> HashMap<u32, (f64, f64)> {
+    let Some(kind) = f.kinds.iter().find(|k| k.id == "tree") else { return HashMap::new() };
+    let through = kind.through.unwrap_or(f.js.options.through_route);
+    let refused: Vec<(u32, u32)> = fates.iter().filter(|(li, (why, _))| *why == "blocks-through-route" && owners[**li as usize].is_some()).map(|(li, (_, ei))| (*li, *ei)).collect();
+    let threads = 6;
+    let chunk = refused.len().div_ceil(threads).max(1);
+    std::thread::scope(|s| {
+        refused
+            .chunks(chunk)
+            .map(|part| {
+                s.spawn(move || {
+                    let mut out = vec![];
+                    for &(li, ei) in part {
+                        let e = &w.street.plan.entries[ei as usize];
+                        let q = eo_props::trees::record(w, li);
+                        let Some((st, _, lat)) = eo_props::project(e, q.x, q.z) else { continue };
+                        let side = if lat >= 0.0 { 1.0 } else { -1.0 };
+                        let Some(band) = w.band(e, side, f.js.options.through_route) else { continue };
+                        let short = (band.inner + kind.depth + 0.06 + kind.depth) - (band.outer - through);
+                        let fr = eo_props::station_at(e, st, false);
+                        let mut behind = 0.0;
+                        for i in 1..=120 {
+                            let l = band.outer + i as f64 * 0.05;
+                            let (x, z) = (fr.x + fr.nx * side * l, fr.z + fr.nz * side * l);
+                            let footway = w.street.paved_layer_at(x, z).is_some_and(|layer| layer != eo_street::Layer::Carriageway);
+                            if !footway || w.street.buildings.contains(x, z) {
+                                break;
+                            }
+                            behind = i as f64 * 0.05;
+                        }
+                        out.push((li, (short, behind)));
+                    }
+                    out
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    })
 }
