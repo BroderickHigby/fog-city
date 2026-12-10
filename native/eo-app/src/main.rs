@@ -1621,6 +1621,9 @@ Display, world, capture, streaming & hardware:\n\
             "--traced-windows" | "--no-traced-windows" => {}
             // (on; `--no-pane-reflectance` gives clear kit panes the traced windows' own F0 again) read by eo_render::rooms::RoomFixes
             "--pane-reflectance" | "--no-pane-reflectance" => {}
+            // (BU6, off by default, not in the play look) a home's pane by day: covering and room keep the light
+            // the glass lets through, and a near pane shows its covering; read by eo_render::rooms::RoomFixes
+            "--window-daylight" | "--no-window-daylight" => {}
             // (opt-in; acts only with `--glass-rt`) read by eo_render::rt_reflect::glass_reproject_from_args
             "--glass-reproject" | "--no-glass-reproject" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
@@ -3808,6 +3811,17 @@ mod tests {
     #[test]
     fn the_pane_reflectance_switch_parses_in_every_mode() {
         for form in ["--pane-reflectance", "--no-pane-reflectance"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
+            assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+    }
+
+    /// `--window-daylight` / `--no-window-daylight` (eo-render `rooms::RoomFixes`) parse here,
+    /// with the play look and with `--connect`.
+    #[test]
+    fn the_window_daylight_switch_parses_in_every_mode() {
+        for form in ["--window-daylight", "--no-window-daylight"] {
             assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
             assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
             assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");

@@ -1106,6 +1106,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--window-glass" | "--no-window-glass" => {}
             // (on; `--no-pane-reflectance` gives clear kit panes the traced windows' own F0 again) read by eo_render::rooms::RoomFixes
             "--pane-reflectance" | "--no-pane-reflectance" => {}
+            // (BU6, off by default, not in the play look) read by eo_render::rooms::RoomFixes
+            "--window-daylight" | "--no-window-daylight" => {}
             // (`--traced-windows`; off by default, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
             "--traced-windows" | "--no-traced-windows" => {}
             // (opt-in; acts only with `--glass-rt`) read by eo_render::rt_reflect::glass_reproject_from_args
@@ -5863,6 +5865,15 @@ mod play_defaults_tests {
         for line in [&["--play", "--no-pane-reflectance"][..], &["--play", "--no-pane-reflectance", "--pane-reflectance"], &["--play", "--bench", "--no-pane-reflectance"]] {
             assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
         }
+    }
+
+    /// `--window-daylight` (eo-render `rooms::RoomFixes`) parses with `--play`; opt-in, not in the play look.
+    #[test]
+    fn play_takes_the_window_daylight_switch() {
+        for line in [&["--play", "--window-daylight"][..], &["--play", "--window-daylight", "--no-window-daylight"], &["--play", "--bench", "--window-daylight"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+        }
+        assert!(!play_look_switches().iter().any(|s| s.contains("window-daylight")), "opt-in, not part of the play look");
     }
 
     /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`) parses with `--play`.
