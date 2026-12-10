@@ -6664,6 +6664,7 @@ impl LookGpu {
         // (the uniform as before) without the option or an enclosure.
         let enc = self.options.interior_pbr.then_some(self.interior_enclosure).flatten();
         let enc_lanes = enc.map_or([0.0f32; 9], |e| [1.0, e.origin_xz[0], e.origin_xz[1], e.floor_y, e.ceiling_y, e.inv_across_xz[0], e.inv_across_xz[1], e.inv_back_xz[0], e.inv_back_xz[1]]);
+        crate::scene_light::note_exposure(exposure, m.sun.altitude_deg); // (`--scene-light-capture`; nothing when off)
         let u = LookUniform {
             key_dir: v4(f.key_dir, if shadows_on { f.shadow_strength } else { 0.0 }),
             key: v4(f.key, exposure), // adapted (f.exposure with every sky stage off)

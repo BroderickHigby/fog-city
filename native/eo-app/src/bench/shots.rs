@@ -106,6 +106,9 @@ const FRAME_S: f64 = 1.0 / 60.0;
 const TAA_MIN_FRAMES: usize = 48;
 const TAA_STEP: usize = 8;
 const TAA_MAX_FRAMES: usize = 320;
+/// (`--one-camera`) the frame cap while the meter converges as well (10 s at
+/// `FRAME_S`: the meter rises at `CAM_ADAPT_RATE_RISE`, 1.1 per second).
+const ONE_CAMERA_MAX_FRAMES: usize = 600;
 const TAA_RMS: f64 = 0.5;
 const TAA_STATIONARY: f64 = 0.1;
 /// A geodetic shot's far plane when neither the shot nor `--far` gives one:
@@ -1043,6 +1046,10 @@ impl Io<'_> {
         let mut last = (f64::NAN, f64::NAN);
         let mut trace = vec![];
         let mut converged = None;
+        // (`--one-camera`, CA1) a still waits for the meter to reach its reading as well
+        // (`eo_render::one_camera::SETTLED_EV`), within `ONE_CAMERA_MAX_FRAMES`.
+        let one_camera = eo_render::one_camera::enabled();
+        let mut meter_gap: Option<f64> = None;
         let img = loop {
             for _ in 0..TAA_STEP {
                 draw(self.ctx, self.renderer, self.attach, self.resolve, &self.targets.depth, cam);
@@ -1055,28 +1062,39 @@ impl Io<'_> {
             if let Some(p) = &prev {
                 last = difference(p, &img);
                 trace.push((frames, last.0, last.1));
+                let mut pix = None;
                 if last.0 <= TAA_RMS {
-                    converged = Some("under the RMS");
-                    break img;
+                    pix = Some("under the RMS");
                 }
                 if let [.., a, b, c] = trace.as_slice() {
                     let spread = |x: [f64; 3]| (x.iter().fold(f64::MIN, |m, v| m.max(*v)) - x.iter().fold(f64::MAX, |m, v| m.min(*v)), (x[0] + x[1] + x[2]) / 3.0);
                     let (rs, rm) = spread([a.1, b.1, c.1]);
                     let (ss, sm) = spread([a.2, b.2, c.2]);
-                    if rs <= TAA_STATIONARY * rm && ss <= 0.5 * sm.max(1e-5) {
-                        converged = Some("stationary: what is left changes every frame");
-                        break img;
+                    if pix.is_none() && rs <= TAA_STATIONARY * rm && ss <= 0.5 * sm.max(1e-5) {
+                        pix = Some("stationary: what is left changes every frame");
                     }
                 }
+                let meter_ok = !one_camera || {
+                    meter_gap = eo_render::one_camera::meter_gap_ev(self.ctx, self.renderer)?;
+                    meter_gap.is_none_or(|g| g.abs() <= eo_render::one_camera::SETTLED_EV)
+                };
+                if let Some(by) = pix.filter(|_| meter_ok) {
+                    converged = Some(by);
+                    break img;
+                }
             }
-            if frames >= TAA_MAX_FRAMES {
+            if frames >= if one_camera { ONE_CAMERA_MAX_FRAMES } else { TAA_MAX_FRAMES } {
                 break img;
             }
             prev = Some(img);
         };
         let (w, h) = (self.color.width(), self.color.height());
         write_png(png, w, h, &img)?;
+        // (`--scene-light-capture`, CA0; nothing when off) the frame's scene light beside it.
+        let scene_light = super::write_scene_light(self.ctx, self.renderer, png)?;
         Ok(json!({
+            "scene_light": scene_light,
+            "meter_gap_ev": meter_gap,
             "frames": frames, "converged": converged.is_some(), "by": converged, "rms_8bit": last.0, "share_over_8_levels": last.1,
             "trace_frame_rms_share": trace.iter().map(|t| json!([t.0, (t.1 * 1e3).round() / 1e3, (t.2 * 1e6).round() / 1e6])).collect::<Vec<_>>(),
             "rule": format!("two frames {TAA_STEP} apart (one jitter cycle) under {TAA_RMS} RMS (8-bit), or the last three such differences within {} % of their mean RMS and half of their mean share of channels more than 8 levels apart; at least {TAA_MIN_FRAMES} and at most {TAA_MAX_FRAMES} frames, the camera still", TAA_STATIONARY * 100.0),
@@ -1211,6 +1229,10 @@ pub fn common_json(io: &Io, mode: &str) -> Map<String, Value> {
     m.insert("width".into(), json!(io.color.width()));
     m.insert("height".into(), json!(io.color.height()));
     m.insert("switches".into(), switches_json(io.args));
+    // (`--camera-colour`) whether the camera's colour rendering drew this run, and its values.
+    m.insert("camera_colour".into(), eo_render::camera_colour::record());
+    // (`--camera-curve`) whether the display tone curve drew this run, and its values.
+    m.insert("camera_curve".into(), eo_render::camera_curve::record());
     m
 }
 

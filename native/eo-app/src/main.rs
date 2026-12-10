@@ -1740,6 +1740,16 @@ Display, world, capture, streaming & hardware:\n\
             "--window-daylight" | "--no-window-daylight" => {}
             // (opt-in; acts only with `--glass-rt`) read by eo_render::rt_reflect::glass_reproject_from_args
             "--glass-reproject" | "--no-glass-reproject" => {}
+            // (`--scene-light-capture`, CA0; off by default) read by eo_render::scene_light::enabled
+            "--scene-light-capture" | "--no-scene-light-capture" => {}
+            // (`--one-camera`, CA1; off by default) read by eo_render::one_camera::enabled
+            "--one-camera" | "--no-one-camera" => {}
+            // (`--sensor-noise`, CA1/CA2; off by default, acts with `--one-camera`) read by eo_render::sensor_noise::enabled
+            "--sensor-noise" | "--no-sensor-noise" => {}
+            // (`--camera-colour`, CA1/CA7; off by default) read by eo_render::camera_colour::enabled
+            "--camera-colour" | "--no-camera-colour" => {}
+            // (`--camera-curve`, CA7; off by default) read by eo_render::camera_curve::enabled
+            "--camera-curve" | "--no-camera-curve" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
             // the street geometry switches (`--no-road-seams`, `--no-street-ground`, `--one-ground`, ...), before any street world
@@ -4483,6 +4493,51 @@ mod tests {
             assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
             assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
             assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+    }
+
+    /// `--scene-light-capture` (eo-render `scene_light`, CA0) parses, with the play look.
+    #[test]
+    fn the_scene_light_capture_switch_parses() {
+        for form in [eo_render::scene_light::SWITCH, "--no-scene-light-capture"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
+        }
+    }
+
+    /// `--one-camera` (eo-render `one_camera`, CA1) parses, with the play look.
+    #[test]
+    fn the_one_camera_switch_parses() {
+        for form in [eo_render::one_camera::SWITCH, "--no-one-camera"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
+        }
+    }
+
+    /// `--sensor-noise` (eo-render `sensor_noise`, CA1/CA2) parses, with the play look.
+    #[test]
+    fn the_sensor_noise_switch_parses() {
+        for form in [eo_render::sensor_noise::SWITCH, "--no-sensor-noise"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--one-camera".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
+        }
+    }
+
+    /// `--camera-colour` (eo-render `camera_colour`) parses, with the play look.
+    #[test]
+    fn the_camera_colour_switch_parses() {
+        for form in [eo_render::camera_colour::SWITCH, eo_render::camera_colour::SWITCH_OFF] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
+        }
+    }
+
+    /// `--camera-curve` (eo-render `camera_curve`) parses, with the play look.
+    #[test]
+    fn the_camera_curve_switch_parses() {
+        for form in [eo_render::camera_curve::SWITCH, eo_render::camera_curve::SWITCH_OFF] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--scene-cards".into()]).is_ok(), "{form} with --play-look");
         }
     }
 

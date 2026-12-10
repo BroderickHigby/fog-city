@@ -2728,7 +2728,26 @@ pub(crate) fn capture(
     for _ in 0..20 {
         draw(ctx, renderer, attach, resolve, depth, cam);
     }
-    write_capture(ctx, color, path)
+    write_capture(ctx, color, path)?;
+    write_scene_light(ctx, renderer, path).map(|_| ())
+}
+
+/// (`--scene-light-capture`, plan step CA0) Beside the PNG `png` just written, the
+/// frame's scene light (`<stem>.scene.pfm`, linear cd/m2) and its record
+/// (`<stem>.scene.json`: units, exposure, the meter); returns the record. Off:
+/// nothing is read or written (Null).
+pub(crate) fn write_scene_light(ctx: &GpuContext, renderer: &Renderer, png: &std::path::Path) -> Result<serde_json::Value> {
+    if !eo_render::scene_light::enabled() {
+        return Ok(serde_json::Value::Null);
+    }
+    let s = eo_render::scene_light::read(ctx, renderer)?;
+    let pfm = png.with_extension("scene.pfm");
+    s.write_pfm(&pfm)?;
+    let mut rec = s.record();
+    rec["png"] = serde_json::json!(png.file_name().map(|n| n.to_string_lossy().to_string()));
+    std::fs::write(png.with_extension("scene.json"), serde_json::to_string_pretty(&rec)?)?;
+    eprintln!("scene-light: {} ({}x{}, ev100_hour {:?}, gain {:?})", pfm.display(), s.width, s.height, rec["ev100_hour"], rec["cam_state"]["gain"]);
+    Ok(rec)
 }
 
 /// The offscreen colour target written to `path` as a PNG.
