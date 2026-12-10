@@ -10,12 +10,14 @@ use std::sync::Arc;
 
 const SITES: [[f64; 2]; 3] = [[2224.0, -1612.0], [1899.0, -1818.0], [2066.0, -1729.0]];
 
-fn plan(on: bool) -> Vec<Wire> {
-    overhead::set_wire_gauge(on);
+/// The plan round the sites without and with the switch. The world and the city load once; each
+/// state gets its own overhead index (`install` replaces the world's), built after the switch is
+/// set, so nothing planned under one state is reused under the other.
+fn plans() -> (Vec<Wire>, Vec<Wire>) {
     let paths = eo_data::DataPaths::discover().unwrap();
     let w = Arc::new(eo_props::load_world(&paths).unwrap());
     let city = eo_data::City::load(&paths).unwrap();
-    overhead::install(&w, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
+    // each site's tile and its neighbours: an approach's run may be owned next door.
     let mut keys: Vec<(i32, i32)> = SITES
         .iter()
         .map(|s| eo_street::tile_key(s[0], s[1]))
@@ -23,7 +25,15 @@ fn plan(on: bool) -> Vec<Wire> {
         .collect();
     keys.sort();
     keys.dedup();
-    keys.iter().flat_map(|&k| overhead::plan_tile(&w, k).wires).collect()
+    let plan = |on: bool| -> Vec<Wire> {
+        overhead::set_wire_gauge(on);
+        overhead::install(&w, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
+        keys.iter().flat_map(|&k| overhead::plan_tile(&w, k).wires).collect()
+    };
+    let off = plan(false);
+    let on = plan(true);
+    overhead::set_wire_gauge(false);
+    (off, on)
 }
 
 fn to_wire(p: [f32; 3], w: &Wire) -> f32 {
@@ -42,9 +52,7 @@ fn to_wire(p: [f32; 3], w: &Wire) -> f32 {
 #[test]
 fn wire_gauge_strings_spans_to_the_fittings() {
     let _held = crate::OVERHEAD_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
-    let off = plan(false);
-    let on = plan(true);
-    overhead::set_wire_gauge(false);
+    let (off, on) = plans();
     let g = TrolleyGauge::get();
     let kinds = |v: &[Wire], k: WireKind| v.iter().filter(|w| w.kind == k).cloned().collect::<Vec<_>>();
     // contact wires: the same paths, at the 4/0 radius.

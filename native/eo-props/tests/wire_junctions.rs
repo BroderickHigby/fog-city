@@ -10,12 +10,13 @@ use std::sync::Arc;
 /// (the close poses wj-a, wj-b, wj-c of the props track's round 3).
 const SITES: [[f64; 2]; 3] = [[2224.0, -1612.0], [1899.0, -1818.0], [2066.0, -1729.0]];
 
-fn plan(on: bool) -> Vec<Wire> {
-    overhead::set_wire_junctions(on);
+/// The plan round the sites without and with the switch. The world and the city load once; each
+/// state gets its own overhead index (`install` replaces the world's), built after the switch is
+/// set, so nothing planned under one state is reused under the other.
+fn plans() -> (Vec<Wire>, Vec<Wire>) {
     let paths = eo_data::DataPaths::discover().unwrap();
     let w = Arc::new(eo_props::load_world(&paths).unwrap());
     let city = eo_data::City::load(&paths).unwrap();
-    overhead::install(&w, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
     // each site's tile and its neighbours: an approach's run may be owned next door.
     let mut keys: Vec<(i32, i32)> = SITES
         .iter()
@@ -24,7 +25,15 @@ fn plan(on: bool) -> Vec<Wire> {
         .collect();
     keys.sort();
     keys.dedup();
-    keys.iter().flat_map(|&k| overhead::plan_tile(&w, k).wires).collect()
+    let plan = |on: bool| -> Vec<Wire> {
+        overhead::set_wire_junctions(on);
+        overhead::install(&w, overhead::DropBuilding::from_city(&city.buildings)).unwrap();
+        keys.iter().flat_map(|&k| overhead::plan_tile(&w, k).wires).collect()
+    };
+    let off = plan(false);
+    let on = plan(true);
+    overhead::set_wire_junctions(false);
+    (off, on)
 }
 
 fn same(a: &Wire, b: &Wire) -> bool {
@@ -48,9 +57,7 @@ fn to_wire(p: [f32; 3], w: &Wire) -> f32 {
 #[test]
 fn wire_junctions_join_loose_contact_ends() {
     let _held = crate::OVERHEAD_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
-    let off = plan(false);
-    let on = plan(true);
-    overhead::set_wire_junctions(false);
+    let (off, on) = plans();
     for w in &off {
         assert!(on.iter().any(|o| same(o, w)), "a {:?} wire of the plan without the switch is gone with it", w.kind);
     }
