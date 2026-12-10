@@ -23078,6 +23078,18 @@ Where a line below says wave w2 is running, this update holds.
   (the font CC0, NOAA's predictions public domain, five written here with
   their sources named, Apache-2.0). Every command of that CI step passes
   locally.
+- **Three merge defects fixed (17:15).** The Tests run and the bench bot
+  found them at the S16 head. The play look stopped at launch with one
+  ground off: the station art is checked against its layout's hash bit
+  for bit, and the one ground's change to `street_footway_lift_m` summed
+  the stairwell lift as `road + (curb + fall)`, not main's
+  `(road + curb) + fall`, which moved two stairwell tops by one float bit.
+  Main's order is back, and both modes give the art's hash (measured).
+  Two Metal shader checks from the look branches did not build on Linux,
+  where wgpu has no Metal writer; they are gated like the others. The
+  frontage planner's test took "before B1" from the bundled table, which
+  carries B1's rows since `claude/frontage-data`; it now drops the
+  fixture's twelve rows from it.
 - **Disk: S28's first step applied.** A fresh dry run of
   `prune-superseded.py` at about 15:30 found one folder,
   `streets-fix-ground-wt/kit-tiles/6ba853d1a6307e8a` (15.2 GB, last
@@ -24661,6 +24673,12 @@ Applications of 12.1's step 0 are logged here first, one line each:
 `<date time> <session> <step 0 item> <file:line now reads> <done line
 checked>`. None yet: at 07:48 no item was applied, and this plan's run
 applies none (it edits no loop or machine file and starts nothing).
+
+**2026-12-10, 17:15 revision** (the same session):
+
+- **Three merge defects fixed** (the top of this part): the station art's
+  layout with one ground off, two Metal checks on Linux, and the frontage
+  test's rows before B1.
 
 **2026-12-10, 16:50 revision** (the same session, landing the pull
 request on the owner's word):
