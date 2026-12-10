@@ -134,6 +134,10 @@ const CUT_SLOPE: f64 = 1.0 / 1.5;
 /// a walk, `TERRAIN_CAP_MARGIN_M` on the ground plan): ground rising more than
 /// the slope gains over it stands on a wall at the slope's foot.
 const CUT_BAND_M: f64 = 9.0;
+/// (`--street-relief`) The measured cut fades back to the 8 m survey over the
+/// cut band's last two lattice steps, so the band's end is no step in the
+/// drawn ground (a tolerance of the lattice, not a measured value).
+const RELIEF_FADE_M: f64 = 2.0 * FINE_STEP_M;
 
 /// A lone lattice vertex under paving is sampled this far round it: under a
 /// sliver (fewer than two of four samples paved) it is open ground.
@@ -337,6 +341,47 @@ pub fn cut_slopes() -> bool {
     CUT_SLOPES.load(Ordering::Relaxed)
 }
 
+/// (`--street-relief`, TE1) whether, with the one ground (eo-data `one_ground`), the
+/// ground behind a walk cut into a hill is the measured ground (`set_measured_relief`)
+/// instead of the inferred `CUT_SLOPE`. Off by default; the play look turns it on.
+static STREET_RELIEF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A measured relief: how far the ground at game (x, z) stands over the 8 m survey
+/// there (the elevation grid as the carpet draws it), game metres; None where
+/// nothing is measured (eo-app installs the hill builder's cooked 2 m relief of the
+/// USGS 3DEP 1 m DEM, eo-hills `relief`).
+pub type MeasuredRelief = Arc<dyn Fn(f64, f64) -> Option<f64> + Send + Sync>;
+
+/// The installed measured relief and what identifies its data (the street world's
+/// cache key holds it while it is read).
+static MEASURED: std::sync::RwLock<Option<(MeasuredRelief, String)>> = std::sync::RwLock::new(None);
+
+/// eo-app, before the street world is built: `--street-relief` / `--no-street-relief`.
+pub fn set_street_relief(on: bool) {
+    STREET_RELIEF.store(on, Ordering::Relaxed);
+}
+
+/// Whether `--street-relief` is set (it acts only with the one ground and a measured
+/// relief installed: `measured_relief`).
+pub fn street_relief() -> bool {
+    STREET_RELIEF.load(Ordering::Relaxed)
+}
+
+/// Install (or replace) the measured relief, with an id of its data for the street
+/// world's cache key (eo-app: the cooked relief's file header).
+pub fn set_measured_relief(relief: MeasuredRelief, id: String) {
+    *MEASURED.write().unwrap_or_else(|e| e.into_inner()) = Some((relief, id));
+}
+
+/// The measured relief the street world reads: installed, `--street-relief` on and the
+/// one ground on; None otherwise (the inferred cut slope, as before).
+pub fn measured_relief() -> Option<(MeasuredRelief, String)> {
+    if !street_relief() || !eo_data::one_ground::on() {
+        return None;
+    }
+    MEASURED.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// The share of its own height the street ground keeps at a lattice vertex
 /// `d` metres from the nearest building footprint (0 in it, 1 from `HOLD_FADE_M` on).
 fn hold_weight(d: f64) -> f64 {
@@ -528,6 +573,9 @@ impl StreetWorld {
         let margin = 0.0;
         let cut = cut_slopes();
         let mut real: Option<f64> = None;
+        // (`--street-relief`) read once per call, only behind a walk
+        let mut measured_read = false;
+        let mut measured: Option<(MeasuredRelief, String)> = None;
         if let Some(list) = self.road_cells.get(&k) {
             for &id in list {
                 let (ei, a, b, _) = self.road_pieces[id as usize];
@@ -591,6 +639,24 @@ impl StreetWorld {
                 if dist > reach + margin || end_cap {
                     // past the walk: the cut slope from its back edge (`cut_slopes`)
                     if cut && dist <= reach + CUT_BAND_M {
+                        // (`--street-relief`, with the one ground) the measured ground, not an
+                        // inferred slope: the 8 m survey, lowered where the measured 2 m relief
+                        // falls under it (a cut the 8 m cell blurs), faded back to the survey
+                        // over the band's end. Where it stands over the walk, the walk's
+                        // retaining face meets it at the back edge (`edge_ground`).
+                        if !measured_read {
+                            measured = measured_relief();
+                            measured_read = true;
+                        }
+                        if let Some((m, _)) = &measured {
+                            let past = dist - reach;
+                            let t = ((CUT_BAND_M - past) / RELIEF_FADE_M).clamp(0.0, 1.0);
+                            let fade = t * t * (3.0 - 2.0 * t);
+                            let r = m(x, z).filter(|r| r.is_finite()).unwrap_or(0.0).min(0.0);
+                            let y = real.get_or_insert_with(|| self.terrain.grid.ground(x, z) + self.terrain.carpet_lift).to_owned() + r * fade;
+                            cap = Some(cap.map_or(y, |c: f64| c.min(y)));
+                            continue;
+                        }
                         if let Some(d) = self.geoms.get(ei as usize).and_then(|g| self.datum_at_station(g, station)) {
                             let edge = if walk > 0.0 { self.o.sidewalk_surface_y(d, reach, e.half) } else { self.o.cross_section_y(d, half_reach, e.half) };
                             let over = (real.get_or_insert_with(|| self.terrain.grid.ground(x, z) + self.terrain.carpet_lift).to_owned() - edge - CUT_SLOPE * CUT_BAND_M).max(0.0);

@@ -77,7 +77,13 @@ pub fn cache_tag() -> String {
     // (`--ground-level`; bump `ground-level-v<n>` whenever its output changes)
     let tag = if ground_level() { format!("{tag}+ground-level-v1") } else { tag };
     // (`--one-ground`, eo-data `one_ground`) the seats read the drawn ground; off: the key as before
-    format!("{tag}{}", eo_data::one_ground::cache_tag())
+    let tag = format!("{tag}{}", eo_data::one_ground::cache_tag());
+    // (`--street-relief`) the drawn ground behind a walk cut into a hill is the measured one
+    // (bump `street-relief-v<n>` whenever it draws differently); off: the key as before
+    match crate::ground::measured_relief() {
+        Some((_, id)) => format!("{tag}+street-relief-v1:{id}"),
+        None => tag,
+    }
 }
 
 static GROUND_LEVEL: AtomicBool = AtomicBool::new(false);

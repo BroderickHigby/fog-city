@@ -519,6 +519,9 @@ fn switches() -> Vec<(&'static str, bool)> {
         // (`--one-ground`, eo-data `one_ground`) the street datum, the carpet's cap and the
         // street ground's hold (its lifts are in the options too)
         ("ONE_GROUND", eo_data::one_ground::on()),
+        // (`--street-relief`) the ground behind a walk cut into a hill: measured, not the
+        // inferred slope (with the one ground; the measured data's id is keyed in `key`)
+        ("STREET_RELIEF", ground::street_relief()),
     ]
 }
 
@@ -585,6 +588,10 @@ pub fn key(o: &StreetOptions, city: &StreetCity, plan: &Plan, terrain: &Terrain,
     f.all(&buildings.rings);
     for (name, on) in switches() {
         f.put(&(name, on));
+    }
+    // (`--street-relief`) the measured relief the build reads, by its data's id
+    if let Some((_, id)) = crate::ground::measured_relief() {
+        f.put(&("MEASURED_RELIEF", id));
     }
     f.put(&eo_data::groundscale::scale());
     match eo_data::DataPaths::discover() {
